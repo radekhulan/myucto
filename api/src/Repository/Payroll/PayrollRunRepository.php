@@ -7,7 +7,9 @@ namespace MyInvoice\Repository\Payroll;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Run\PayrollRunInputSnapshot;
+use MyInvoice\Service\Payroll\Run\PayrollRunIssueGuidance;
 use MyInvoice\Service\Payroll\Run\PayrollRunPersonSummary;
+use MyInvoice\Service\Payroll\Run\PayrollRunSocialCapAllocation;
 use MyInvoice\Service\Payroll\Run\PayrollRunValidationMessageFormatter;
 use PDO;
 
@@ -1635,7 +1637,7 @@ final class PayrollRunRepository
                     requires_override, subject_ids_json
                FROM payroll_run_validations
               WHERE supplier_id = ? AND revision_id = ?
-                AND code NOT IN ("enforcement_manual_review", "statutory_calculation_manual_review")'
+                AND code NOT IN ("enforcement_manual_review", "statutory_calculation_manual_review", "social_cap_allocation_applied")'
         );
         $stmt->execute([$supplierId, $revisionId]);
         $stored = [];
@@ -1806,13 +1808,15 @@ final class PayrollRunRepository
         $delete = $this->db->pdo()->prepare(
             'DELETE FROM payroll_run_validations
               WHERE supplier_id = ? AND revision_id = ?
-                AND code = "statutory_calculation_manual_review"'
+                AND code IN ("statutory_calculation_manual_review", "social_cap_allocation_applied")'
         );
         $delete->execute([$supplierId, $revisionId]);
         $statutory = $result['statutory'] ?? null;
-        if (!is_array($statutory) || array_is_list($statutory)
-            || ($statutory['status'] ?? null) === 'calculated'
-        ) {
+        if (!is_array($statutory) || array_is_list($statutory)) {
+            return;
+        }
+        $this->recordAppliedSocialCapAllocations($supplierId, $revisionId, $statutory['people'] ?? []);
+        if (($statutory['status'] ?? null) === 'calculated') {
             return;
         }
         $insert = $this->db->pdo()->prepare(
@@ -1851,6 +1855,38 @@ final class PayrollRunRepository
                 $detail['remediation_path'],
             ]);
         }
+    }
+
+    /** @param list<array<string,mixed>> $people */
+    private function recordAppliedSocialCapAllocations(int $supplierId, int $revisionId, array $people): void
+    {
+        $rows = [];
+        $params = [];
+        foreach ($people as $person) {
+            $social = $person['social_insurance'] ?? null;
+            $evidence = $person['social_cap_allocation_evidence_reference'] ?? null;
+            $capped = $social['capped_assessment_base_minor_units'] ?? 0;
+            if (($social['status'] ?? null) !== 'calculated' || $evidence === null
+                || $capped <= 0 || $capped >= $social['participating_assessment_base_minor_units']
+            ) {
+                continue;
+            }
+            $employeeId = PayrollRunIssueGuidance::reference($person['person_reference'], 'employee');
+            $rows[] = '(?, ?, "info", "social_cap_allocation_applied", "employee", ?, ?, ?, 0)';
+            array_push(
+                $params, $supplierId, $revisionId, $employeeId,
+                sprintf('Zbytek ročního stropu %s Kč byl rozdělen podle doloženého pořadí.', number_format($capped / 100, 2, ',', ' ')),
+                PayrollRunSocialCapAllocation::REMEDIATION_PATH,
+            );
+        }
+        if ($rows === []) {
+            return;
+        }
+        $this->db->pdo()->prepare(
+            'INSERT INTO payroll_run_validations
+                (supplier_id, revision_id, severity, code, entity_type, entity_id, message, remediation_path, requires_override)
+             VALUES ' . implode(', ', $rows)
+        )->execute($params);
     }
 
     /**

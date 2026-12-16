@@ -1532,8 +1532,23 @@ Pokud pole necháte prázdné, hlášení se připraví bez tohoto údaje.
 **Úhrn měsíčních bonusů za minulý rok (leden od roku 2027).** Lednové hlášení
 uvádí úhrn měsíčních daňových bonusů vyplacených za předchozí rok. Bere se
 z roční kumulace daně (počáteční stav a schválené měsíce), stejně jako
-v ročním zúčtování; ručně se nezadává. Chybí-li počáteční stav roku, hlášení
-se zastaví.
+v ročním zúčtování. Úhrn se ručně nezadává. Pokud chybí, otevřete z nálezu
+**Počáteční stavy** zaměstnance a zkontrolujte předchozí rok i jednotlivé
+schválené měsíce. Po opravě připravte lednové hlášení znovu.
+
+U pracoviště v ČR vás nález dovede k chybějícímu číslu popisnému nebo PSČ
+v podmínkách vztahu. Pokud v aplikaci chybí platný číselník, správnou adresu
+neměňte. Ověření zopakujte po aktualizaci číselníku.
+
+**Roční limit spoření (kontrola 370 od roku 2027).** K příspěvku v hlášení
+se přičte osvobozená část z předchozích měsíců téhož roku za všechny vztahy
+osoby a čerpání z převzatých měsíců. Při kladné částce po lednu nelze
+bez přiřazení osoby přes OIČ potvrdit splnění limitu. Zkontrolujte také
+úplnost převzatých měsíců.
+
+**Kontroly 168, 170 a 270.** Místní test ověřuje toleranci pojistného a slevy.
+Dodatečné dolní meze v popisu kontrol by odmítly i některé správně
+zaokrouhlené částky. Po podání proto ověřte výsledek v protokolu ČSSZ.
 
 **Sleva po splatnosti (kontrola 290).** Hlášení, které se podává **po
 splatnosti pojistného** a uplatňuje **slevu na pojistném zaměstnavatele**,

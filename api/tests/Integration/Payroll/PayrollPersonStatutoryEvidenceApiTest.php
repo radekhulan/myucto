@@ -773,6 +773,19 @@ final class PayrollPersonStatutoryEvidenceApiTest extends TestCase
         );
     }
 
+    public function testMidMonthJurisdictionDoesNotSuggestChangingActualDates(): void
+    {
+        foreach (['effective_from', 'effective_to'] as $field) {
+            $payload = $this->completeEvidence();
+            $payload['sections']['social_jurisdictions'][0][$field] = '2026-06-15';
+            $response = $this->save($payload);
+            self::assertSame(422, $response->getStatusCode());
+            $message = (string) $this->json($response)['error']['message'];
+            self::assertStringContainsString('příslušnosti k sociálnímu pojištění', $message);
+            self::assertStringNotContainsString('social_jurisdictions', $message);
+        }
+    }
+
     public function testLegalFactWithoutEvidenceReferenceIsAccepted(): void
     {
         $payload = $this->completeEvidence();

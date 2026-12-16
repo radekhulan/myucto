@@ -1237,63 +1237,20 @@ final class PayrollPostingLineBuilder
             static fn (array $left, array $right): int =>
                 $left['key'] <=> $right['key'],
         );
-        $totalWeight = 0;
-        foreach ($buckets as $bucket) {
-            if ($bucket['weight'] <= 0) {
-                throw new \DomainException(
-                    'Závazkový účet nemá kladnou peněžní váhu.',
-                );
-            }
-            $totalWeight = $this->add($totalWeight, $bucket['weight']);
+        if ($buckets === []) {
+            throw new \DomainException('Srážku nelze přiřadit bez peněžního závazku.');
         }
-        if ($totalWeight === 0) {
-            throw new \DomainException(
-                'Srážku nelze přiřadit bez peněžního závazku.',
-            );
-        }
+        $amounts = PayrollPostingProportion::split($amount, array_column($buckets, 'weight'));
 
-        $allocated = 0;
-        $shares = [];
-        foreach ($buckets as $index => $bucket) {
-            $product = $this->multiply($amount, $bucket['weight']);
-            $share = intdiv($product, $totalWeight);
-            $shares[$index] = [
-                ...$bucket,
+        return array_map(
+            static fn (array $bucket, int $share): array => [
+                'key' => $bucket['key'],
+                'account_code' => $bucket['account_code'],
                 'amount' => $share,
-                'remainder' => $product % $totalWeight,
-            ];
-            $allocated = $this->add($allocated, $share);
-        }
-        $remainder = $amount - $allocated;
-        $order = array_keys($shares);
-        usort($order, static function (int $left, int $right) use ($shares): int {
-            $byRemainder = $shares[$right]['remainder']
-                <=> $shares[$left]['remainder'];
-            return $byRemainder !== 0
-                ? $byRemainder
-                : $shares[$left]['key'] <=> $shares[$right]['key'];
-        });
-        for ($i = 0; $i < $remainder; $i++) {
-            $index = $order[$i];
-            $share = $shares[$index];
-            $shares[$index] = [
-                'key' => $share['key'],
-                'account_code' => $share['account_code'],
-                'weight' => $share['weight'],
-                'amount' => $this->add($share['amount'], 1),
-                'remainder' => $share['remainder'],
-            ];
-        }
-        ksort($shares, SORT_NUMERIC);
-
-        return array_values(array_map(
-            static fn (array $share): array => [
-                'key' => $share['key'],
-                'account_code' => $share['account_code'],
-                'amount' => $share['amount'],
             ],
-            $shares,
-        ));
+            $buckets,
+            $amounts,
+        );
     }
 
     /**
@@ -1965,6 +1922,7 @@ final class PayrollPostingLineBuilder
                     // Starší revize klíč nemají; prázdný seznam znamená totéž co
                     // dřív — účtuje se výchozí předkontací zaměstnavatele.
                     'dimensions' => $employment['dimensions'] ?? [],
+                    'dimension_segments' => $employment['dimension_segments'] ?? null,
                 ];
             }
             ksort($employments, SORT_NUMERIC);
@@ -2598,6 +2556,40 @@ final class PayrollPostingLineBuilder
      */
     private function employmentParts(array $employmentSnapshot): array
     {
+        $segments = $employmentSnapshot['dimension_segments'] ?? null;
+        if ($segments === null) {
+            return $this->dimensionParts($employmentSnapshot);
+        }
+
+        $parts = [];
+        foreach ($this->rows($segments, 'employment.dimension_segments') as $segment) {
+            $days = $this->positiveInt($segment, 'days');
+            $segmentParts = $this->dimensionParts($segment);
+            $totalWeight = array_sum(array_column($segmentParts, 'weight'));
+            $denominator = 10_000 ** count(self::DIMENSION_PRIORITY);
+            if ($denominator % $totalWeight !== 0) {
+                throw new \DomainException('Podíly mzdových dimenzí v období nemají platnou společnou váhu.');
+            }
+            foreach ($segmentParts as $part) {
+                $part['weight'] *= intdiv($denominator, $totalWeight) * $days;
+                $key = serialize([$part['cost_center'], $part['dimensions'], $part['account']]);
+                if (isset($parts[$key])) {
+                    $parts[$key]['weight'] += $part['weight'];
+                } else {
+                    $parts[$key] = $part;
+                }
+            }
+        }
+
+        return $parts === [] ? [self::plainPart()] : array_values($parts);
+    }
+
+    /**
+     * @param array<string,mixed> $employmentSnapshot
+     * @return list<array{cost_center:?string,dimensions:array<int,int>,account:?string,weight:int}>
+     */
+    private function dimensionParts(array $employmentSnapshot): array
+    {
         $employmentAccount = $this->dimensionAccounts->resolve($employmentSnapshot);
         $dimensions = $employmentSnapshot['dimensions'] ?? null;
         if (!is_array($dimensions) || !array_is_list($dimensions)) {
@@ -2748,34 +2740,7 @@ final class PayrollPostingLineBuilder
      */
     private function splitByParts(int $amount, array $parts): array
     {
-        $negative = $amount < 0;
-        $absolute = $this->absolute($amount);
-        $totalWeight = 0;
-        foreach ($parts as $part) {
-            if ($part['weight'] <= 0) {
-                throw new \DomainException('Část pracovního vztahu nemá kladnou váhu.');
-            }
-            $totalWeight = $this->add($totalWeight, $part['weight']);
-        }
-        $shares = [];
-        $remainders = [];
-        $allocated = 0;
-        foreach ($parts as $index => $part) {
-            $product = $this->multiply($absolute, $part['weight']);
-            $shares[$index] = intdiv($product, $totalWeight);
-            $remainders[$index] = $product % $totalWeight;
-            $allocated = $this->add($allocated, $shares[$index]);
-        }
-        $order = array_keys($parts);
-        usort($order, static fn (int $left, int $right): int =>
-            ($remainders[$right] <=> $remainders[$left]) ?: ($left <=> $right));
-        for ($i = 0, $rest = $absolute - $allocated; $i < $rest; $i++) {
-            $shares[$order[$i]]++;
-        }
-
-        return $negative
-            ? array_map(static fn (int $share): int => -$share, $shares)
-            : $shares;
+        return PayrollPostingProportion::split($amount, array_column($parts, 'weight'));
     }
 
     private static function gcd(int $left, int $right): int

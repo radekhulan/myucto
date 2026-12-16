@@ -508,6 +508,31 @@ describe('CashDocumentEditor.vue', () => {
     expect(m.createDocument.mock.calls[0][0].post).toBe(false)
   })
 
+  it('nabídne výplatu mzdy jen pro korunový VPD v daňové evidenci a vystaví ho bez kontace', async () => {
+    const doubleEntry = await mountEditor()
+    const doubleEntryForm = (doubleEntry.vm as any).form
+    doubleEntryForm.doc_type = 'out'
+    await flushPromises()
+    expect(doubleEntry.text()).not.toContain('cash.purpose.payroll')
+    doubleEntry.unmount()
+
+    m.accountingMode = 'tax_evidence'
+    const wrapper = await mountEditor()
+    const vm = wrapper.vm as any
+    expect(wrapper.text()).not.toContain('cash.purpose.payroll')
+    vm.form.doc_type = 'out'
+    await flushPromises()
+    const payroll = wrapper.findAll('button').find(button => button.text() === 'cash.purpose.payroll')
+    expect(payroll).toBeDefined()
+    await payroll!.trigger('click')
+    vm.form.total_amount = 31930
+    vm.form.description = 'Výplata mzdy'
+    await vm.save(true)
+    expect(m.createDocument).toHaveBeenCalledWith(expect.objectContaining({
+      purpose: 'payroll', doc_type: 'out', post: true, vat_mode: 'none', rule_key: null, counter_account_code: null,
+    }))
+  })
+
   it('výchozí vystavení pořád posílá post:true', async () => {
     const wrapper = await mountEditor()
     const vm = wrapper.vm as any

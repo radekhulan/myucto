@@ -42,7 +42,7 @@ final class GarnishmentCalculator
             $policy = EnforcementDeductionPolicy2026::forRuleset($version);
         } catch (\Throwable) {
             $rulesetIssues[] = $rulesetId === null
-                ? 'payment_date_outside_ruleset_2026'
+                ? 'payment_date_outside_ruleset'
                 : 'enforcement_ruleset_incomplete';
         }
         if ($policy === null) {
@@ -1263,7 +1263,7 @@ final class GarnishmentCalculator
             $issues[] = 'invalid_payroll_period';
         }
         if (!$this->isDate($input->paymentDate)) {
-            $issues[] = 'payment_date_outside_ruleset_2026';
+            $issues[] = 'payment_date_outside_ruleset';
         } else {
             // § 4 nař. vlády č. 595/2006 Sb. žádá hodnoty ve výši platné
             // k 1. lednu roku, do něhož připadá den výplaty, a ty musí platit
@@ -1580,7 +1580,7 @@ final class GarnishmentCalculator
      * částek — tedy o vstupu, který je bez srážky bez vlivu.
      */
     private const RULESET_AVAILABILITY_ISSUES = [
-        'payment_date_outside_ruleset_2026',
+        'payment_date_outside_ruleset',
         'enforcement_ruleset_incomplete',
         'enforcement_ruleset_not_effective_for_whole_year',
     ];

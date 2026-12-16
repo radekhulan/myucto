@@ -13,6 +13,7 @@ use MyInvoice\Service\Payroll\Payment\PayrollPaymentEvidenceReference;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentReconciliationCommand;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentReconciliationService;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentReversalCommand;
+use MyInvoice\Service\Payroll\PayrollAccountingDefaults;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -40,6 +41,8 @@ final class PayrollPaymentPostingServiceTest extends TestCase
     private int $allocationId;
     private int $statementId;
     private int $liabilityId;
+    private int $employeeId;
+    private int $revisionId;
 
     protected function setUp(): void
     {
@@ -64,8 +67,13 @@ final class PayrollPaymentPostingServiceTest extends TestCase
             $sourceSupplierId,
         );
         $this->makeDoubleEntry();
-        $revisionId = $this->createRevisionWithFrozenAccounts();
-        $this->liabilityId = $this->insertLiability($revisionId, 'social_insurance');
+        $this->pdo->prepare(
+            'INSERT INTO payroll_employees (supplier_id, full_name, taxpayer_type, is_active)
+             VALUES (?, "Syntetická účetní osoba", "employee", 1)',
+        )->execute([$this->supplierId]);
+        $this->employeeId = (int) $this->pdo->lastInsertId();
+        $this->revisionId = $this->createRevisionWithFrozenAccounts();
+        $this->liabilityId = $this->insertLiability($this->revisionId, 'social_insurance');
         $this->allocationId = $this->insertAllocation($this->liabilityId, 100_000);
         $this->statementId = $this->insertBankStatement();
     }
@@ -113,6 +121,81 @@ final class PayrollPaymentPostingServiceTest extends TestCase
         self::assertSame(
             ['336.100|debit' => '1000.00', '221|credit' => '1000.00'],
             $this->lines((int) $posting['journal_entry_id']),
+        );
+    }
+
+    public function testNetWagePaymentClearsTheActualAnalyticAccountsAndReversesItsOwnSplit(): void
+    {
+        foreach ([['521', 'expense'], ['331.001', 'liability'], ['331.002', 'liability']] as [$code, $type]) {
+            $this->pdo->prepare(
+                'INSERT INTO chart_of_accounts
+                    (supplier_id, account_code, name, account_type, is_active)
+                 VALUES (?, ?, ?, ?, 1)',
+            )->execute([$this->supplierId, $code, $code, $type]);
+        }
+        $this->pdo->prepare(
+            'INSERT INTO payroll_posting_batches
+                (supplier_id, run_id, revision_id, entry_date, status, target_hash, delta_hash)
+             SELECT supplier_id, run_id, id, "2099-01-10", "prepared", REPEAT("a", 64), REPEAT("b", 64)
+               FROM payroll_run_revisions WHERE supplier_id = ? AND id = ?',
+        )->execute([$this->supplierId, $this->revisionId]);
+        $batchId = (int) $this->pdo->lastInsertId();
+        $allocation = $this->pdo->prepare(
+            'INSERT INTO payroll_posting_allocations
+                (supplier_id, batch_id, allocation_key, account_code, signed_minor, description)
+             VALUES (?, ?, ?, ?, ?, "Mzdový předpis")',
+        );
+        foreach ([
+            ['gross:employment:101:input:901:debit', '521', 70_000],
+            ['gross:employment:101:input:901:credit', '331.001', -70_000],
+            ['gross:employment:101:input:902:debit', '521', 30_000],
+            ['gross:employment:101:input:902:credit', '331.002', -30_000],
+        ] as $row) {
+            $allocation->execute([$this->supplierId, $batchId, ...$row]);
+        }
+        $entryId = $this->journalPosting->postDocument($this->supplierId, 'payroll', $this->revisionId, [
+            ['account_code' => '521', 'side' => 'debit', 'amount' => '1000.00'],
+            ['account_code' => '331.001', 'side' => 'credit', 'amount' => '700.00'],
+            ['account_code' => '331.002', 'side' => 'credit', 'amount' => '300.00'],
+        ], ['entry_date' => '2099-01-10', 'posted' => true]);
+        $this->pdo->prepare(
+            'UPDATE payroll_posting_batches SET status = "posted", journal_entry_id = ?, posted_at = NOW()
+              WHERE supplier_id = ? AND id = ?',
+        )->execute([$entryId, $this->supplierId, $batchId]);
+
+        $liabilityId = $this->insertLiability($this->revisionId, 'net_wage', '', $this->employeeId);
+        $this->allocationId = $this->insertAllocation($liabilityId, 100_000);
+        $transactionId = $this->insertBankTransaction('-401.01', 'částečná čistá mzda');
+        $matched = $this->matchTransaction($transactionId, 40_101, 'wage-partial-match');
+        $posting = $this->posting($matched);
+        self::assertSame('posted', $posting['posting_status']);
+        self::assertSame(
+            ['221|credit' => '401.01', '331.001|debit' => '280.71', '331.002|debit' => '120.30'],
+            $this->lines((int) $posting['journal_entry_id']),
+        );
+
+        $left = $this->matchTransaction(
+            $this->insertBankTransaction('-598.99', 'doplatek čisté mzdy'),
+            59_899,
+            'wage-final-match',
+        );
+        self::assertSame(
+            ['221|credit' => '598.99', '331.001|debit' => '419.29', '331.002|debit' => '179.70'],
+            $this->lines((int) $this->posting($left)['journal_entry_id']),
+        );
+
+        $refundId = $this->insertBankTransaction('401.01', 'vratka čisté mzdy');
+        $reversed = $this->service->reverse(new PayrollPaymentReversalCommand(
+            $this->supplierId,
+            $matched,
+            40_101,
+            PayrollPaymentEvidenceReference::bank($this->statementId, $refundId),
+            'wage-partial-reverse',
+            null,
+        ));
+        self::assertSame(
+            ['221|debit' => '401.01', '331.001|credit' => '280.71', '331.002|credit' => '120.30'],
+            $this->lines((int) $this->posting($reversed->id)['journal_entry_id']),
         );
     }
 
@@ -470,8 +553,8 @@ final class PayrollPaymentPostingServiceTest extends TestCase
     {
         $this->pdo->prepare(
             'INSERT INTO payroll_runs
-                (supplier_id, period_start, payment_date, status)
-             VALUES (?, "2099-01-01", "2099-01-10", "approved")',
+                (supplier_id, period_start, payment_date, status, current_revision_no)
+             VALUES (?, "2099-01-01", "2099-01-10", "approved", 1)',
         )->execute([$this->supplierId]);
         $runId = (int) $this->pdo->lastInsertId();
 
@@ -481,8 +564,15 @@ final class PayrollPaymentPostingServiceTest extends TestCase
                 'accounting_accounts' => [
                     'social_insurance_credit' => '336.100',
                     'health_insurance_credit' => '336.100',
-                ],
+                    'employment_gross_credit' => '331.002',
+                ] + PayrollAccountingDefaults::codes(),
             ],
+            'people' => [[
+                'employee' => ['id' => $this->employeeId],
+                'employments' => [[
+                    'employment' => ['id' => 101, 'relation_type' => 'employment'],
+                ]],
+            ]],
         ], JSON_THROW_ON_ERROR);
         $hash = hash('sha256', $snapshot);
         $this->pdo->prepare(
@@ -504,10 +594,17 @@ final class PayrollPaymentPostingServiceTest extends TestCase
             hash('sha256', "posting-revision-{$this->supplierId}", true),
         ]);
 
-        return (int) $this->pdo->lastInsertId();
+        $revisionId = (int) $this->pdo->lastInsertId();
+        $this->pdo->prepare(
+            'INSERT INTO payroll_run_persons
+                (supplier_id, revision_id, employee_id, result_json, result_hash, status)
+             VALUES (?, ?, ?, ?, ?, "calculated")',
+        )->execute([$this->supplierId, $revisionId, $this->employeeId, $snapshot, $hash]);
+
+        return $revisionId;
     }
 
-    private function insertLiability(int $revisionId, string $kind, string $suffix = ''): int
+    private function insertLiability(int $revisionId, string $kind, string $suffix = '', ?int $employeeId = null): int
     {
         $snapshot = '{"schema":"synthetic-liability.v1"}';
         $this->pdo->prepare(
@@ -516,11 +613,12 @@ final class PayrollPaymentPostingServiceTest extends TestCase
                  liability_kind, direction, recipient_reference, due_on,
                  currency_code, amount_minor, source_snapshot_json,
                  source_snapshot_hash, idempotency_key_hash)
-             VALUES (?, ?, NULL, ?, ?, "outgoing", "institution:cssz",
+             VALUES (?, ?, ?, ?, ?, "outgoing", "institution:cssz",
                      "2099-01-20", "CZK", 100000, ?, ?, ?)',
         )->execute([
             $this->supplierId,
             $revisionId,
+            $employeeId,
             "liability-{$kind}{$suffix}",
             $kind,
             $snapshot,

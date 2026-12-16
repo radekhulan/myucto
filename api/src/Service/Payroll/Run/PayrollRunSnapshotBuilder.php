@@ -262,6 +262,7 @@ final class PayrollRunSnapshotBuilder
             $supplierId,
             $employmentIds,
             $periodStart,
+            $periodEnd,
         );
         $absenceRows = $this->batch->absences(
             $supplierId,
@@ -892,7 +893,13 @@ final class PayrollRunSnapshotBuilder
                 'absences' => $absences,
                 'inputs' => $inputs,
                 'risky_savings_evidence' => $riskySavingsEvidence,
-                'dimensions' => $this->dimensions($dimensionRows[$employmentId] ?? [], $employmentId),
+                ...$this->dimensionSnapshot(
+                    $dimensionRows[$employmentId] ?? [],
+                    $employmentId,
+                    max($periodStart, $row['actual_start_date'] ?? $row['start_date'] ?? $periodStart),
+                    min($periodEnd, $row['end_date'] ?? $periodEnd),
+                    $periodStart,
+                ),
                 // Potvrzený odložený příjem (JMHZ 10548) za tento měsíc; jen
                 // tam, kde ho účetní potvrdila, ostatní vstup se nemění.
                 ...($deferredIncome === null ? [] : ['deferred_income' => $deferredIncome]),
@@ -1177,11 +1184,11 @@ final class PayrollRunSnapshotBuilder
         return sprintf(
             'Počet osob bez počátečních ročních úhrnů (pojistné a daň za dřívější'
             . ' měsíce roku): %d. Měsíční záloha i srážková daň se počítají za měsíc,'
-            . ' takže výpočet pokračuje od nuly; sociální pojištění zastaví jen u'
-            . ' příjmu, který mohl dosáhnout ročního maximálního vyměřovacího základu.'
-            . ' Úhrny potřebuje roční zúčtování a potvrzení o příjmech: naimportujte'
-            . ' je hromadně v Mzdy → Importy → JMHZ (počáteční stavy), u nového'
-            . ' zaměstnance bez dřívější mzdy stačí na kartě vztahu uložit nulový stav.',
+            . ' takže výpočet daně pokračuje. Od února při kladném základu sociálního pojištění'
+            . ' výpočet osoby počká na doložený úhrn kvůli ročnímu stropu.'
+            . ' Úhrny naimportujte hromadně v Mzdy → Importy → JMHZ (počáteční stavy).'
+            . ' Na kartě vztahu uložte nulový stav pouze tehdy, máte-li ověřeno,'
+            . ' že zaměstnanec u vás dříve v tomto roce neměl pojistný příjem.',
             $count,
         );
     }
@@ -3321,6 +3328,57 @@ final class PayrollRunSnapshotBuilder
             $result[] = $entry;
         }
         return $result;
+    }
+
+    /**
+     * @param list<array<string,mixed>> $rows
+     * @return array{dimensions:list<array<string,mixed>>,dimension_segments?:list<array{days:int,dimensions:list<array<string,mixed>>}>}
+     */
+    private function dimensionSnapshot(
+        array $rows,
+        int $employmentId,
+        string $start,
+        string $end,
+        string $periodStart,
+    ): array {
+        if ($rows === []) {
+            return ['dimensions' => []];
+        }
+        if ($start > $end) {
+            $start = $end = $periodStart;
+        }
+
+        $endExclusive = (new \DateTimeImmutable($end))->modify('+1 day')->format('Y-m-d');
+        $boundaries = [$start => true, $endExclusive => true];
+        foreach ($rows as $row) {
+            if ($row['effective_from'] > $start && $row['effective_from'] <= $end) {
+                $boundaries[$row['effective_from']] = true;
+            }
+            if ($row['effective_to'] >= $start && $row['effective_to'] < $end) {
+                $next = (new \DateTimeImmutable($row['effective_to']))->modify('+1 day')->format('Y-m-d');
+                $boundaries[$next] = true;
+            }
+        }
+        $dates = array_keys($boundaries);
+        sort($dates, SORT_STRING);
+        $segments = [];
+        for ($i = 0, $limit = count($dates) - 1; $i < $limit; $i++) {
+            $date = $dates[$i];
+            $dimensions = $this->dimensions(array_values(array_filter(
+                $rows,
+                static fn (array $row): bool => $row['effective_from'] <= $date && $row['effective_to'] >= $date,
+            )), $employmentId);
+            $days = (int) (new \DateTimeImmutable($date))->diff(new \DateTimeImmutable($dates[$i + 1]))->days;
+            $last = array_key_last($segments);
+            if ($last !== null && $segments[$last]['dimensions'] === $dimensions) {
+                $segments[$last]['days'] += $days;
+            } else {
+                $segments[] = ['days' => $days, 'dimensions' => $dimensions];
+            }
+        }
+
+        return ['dimensions' => $segments[0]['dimensions']]
+            + (count($segments) === 1 ? [] : ['dimension_segments' => $segments]);
     }
 
     /**

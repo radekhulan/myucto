@@ -59,6 +59,58 @@ final class PayrollCompanyDimensionPostingFlowTest extends TestCase
         $this->tearDownEnforcementRun();
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testDimensionChangeInThePayrollMonthReachesTheJournal(bool $startsMidMonth): void
+    {
+        if ($startsMidMonth) {
+            $this->db->pdo()->prepare(
+                'UPDATE payroll_employments SET start_date = "2026-06-15", actual_start_date = "2026-06-15"
+                  WHERE supplier_id = ? AND id = ?',
+            )->execute([$this->supplierId, $this->employmentId]);
+            $this->db->pdo()->prepare(
+                'UPDATE payroll_employment_terms
+                    SET planned_start_on = "2026-06-15", actual_start_on = "2026-06-15"
+                  WHERE supplier_id = ? AND employment_id = ?',
+            )->execute([$this->supplierId, $this->employmentId]);
+        }
+        $dimensionA = $this->payrollDimension('STR-A', $this->valueA);
+        $dimensionB = $this->payrollDimension('STR-B', $this->valueB);
+        $dimensions = $this->service(PayrollEmploymentDimensionService::class);
+        $dimensions->create(
+            $this->supplierId,
+            $this->employmentId,
+            ['dimension_id' => $dimensionA, 'valid_from' => '2026-01-01', 'valid_to' => '2026-06-14'],
+            $this->actorId,
+        );
+        $dimensions->create(
+            $this->supplierId,
+            $this->employmentId,
+            ['dimension_id' => $dimensionB, 'valid_from' => '2026-06-15'],
+            $this->actorId,
+        );
+
+        $run = $this->calculateEnforcementRun();
+        $this->approveEnforcementRun($run);
+        [$input, $result] = $this->revisionSnapshots($run['revision_id']);
+        self::assertNotNull($this->service(PayrollApprovedRevisionPostingService::class)->postManually(
+            $this->supplierId,
+            $run['revision_id'],
+            $input,
+            $result,
+            $this->actorId,
+        ));
+
+        $lines = $this->journalLines($run['revision_id']);
+        $expectedWages = $startsMidMonth
+            ? [$this->valueB => 3_500_000]
+            : [$this->valueA => 1_633_333, $this->valueB => 1_866_667];
+        self::assertSame($expectedWages, $this->byValue($lines, '521', 'debit'));
+        $insurance = $this->byValue($lines, '524', 'debit');
+        self::assertSame(array_keys($expectedWages), array_keys($insurance));
+        self::assertGreaterThan(0, $insurance[$this->valueB]);
+    }
+
     public function testSeventyThirtySplitReachesTheJournalAndTheCostReport(): void
     {
         $dimensionA = $this->payrollDimension('STR-A', $this->valueA);

@@ -40,8 +40,8 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzXmlException;
  * | `people[].employments[].state_prosecutor` (bool) | 10587 | formulář činnosti K–S (scénář 3) |
  * | `people[].employments[].risk_work.categories` (list `{code, worked_millihours, shift_count}`) | 10273, 10274, 10580 | při rizikové práci (IN29); `shift_count` při kódu 1 a hodinách > 0 (IN42) |
  * | `people[].employments[].sickness_insurance` (`{excluded_days_total, excluded_days:{omluvenaNepritomnost, pracovniNeschopnost, vyplaceniDavek}}` nebo `null`) | 10366, 10473–10475 | nepovinný; bez klíče se § 18 sečte ze sekcí ELDP |
- * | `people[].employments[].term.jmhz_workplace_house_number` (číslo nebo `null`) | 10552 | klíč u formulářů s místem výkonu práce mimo „Mimo ČR" (111111) |
- * | `people[].employments[].term.jmhz_workplace_postal_code` (`\d{5}` nebo `null`) | 10554 | dtto |
+ * | `people[].employments[].term.jmhz_workplace_house_number` (číslo) | 10552 | klíč u formulářů s místem výkonu práce mimo „Mimo ČR" (111111) |
+ * | `people[].employments[].term.jmhz_workplace_postal_code` (`\d{5}`) | 10554 | dtto |
  * | `people[].employments[].term.jmhz_workplace_address_point_code` | 10550 | nepovinný |
  * | `people[].employments[].term.jmhz_workplace_street` | 10551 | nepovinný |
  * | `people[].employments[].term.jmhz_workplace_orientation_number` | 10553 | nepovinný |
@@ -190,15 +190,7 @@ final class Jmhz2027DocumentContract
         ) {
             $missing[] = '10587';
         }
-        if (self::workplaceAddressRequired($employment)) {
-            $term = self::object($employment['term'] ?? null);
-            if (!array_key_exists(self::TERM_HOUSE_NUMBER, $term)) {
-                $missing[] = '10552';
-            }
-            if (!array_key_exists(self::TERM_POSTAL_CODE, $term)) {
-                $missing[] = '10554';
-            }
-        }
+        array_push($missing, ...self::missingWorkplaceAddress($employment));
         $risk = self::object($employment['risk_work'] ?? null);
         $codes = $risk['categorization_codes'] ?? null;
         if (is_array($codes) && $codes !== []
@@ -208,6 +200,23 @@ final class Jmhz2027DocumentContract
         }
 
         return array_values(array_unique($missing));
+    }
+
+    public static function missingWorkplaceAddress(array $employment): array
+    {
+        if (!self::workplaceAddressRequired($employment)) {
+            return [];
+        }
+        $term = self::object($employment['term'] ?? null);
+        $missing = [];
+        foreach ([self::TERM_HOUSE_NUMBER => '10552', self::TERM_POSTAL_CODE => '10554'] as $key => $id) {
+            $value = $term[$key] ?? null;
+            if ($value === null || (is_string($value) && trim($value) === '')) {
+                $missing[] = $id;
+            }
+        }
+
+        return $missing;
     }
 
     /**

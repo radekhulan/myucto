@@ -3943,18 +3943,9 @@ final class JmhzScenario1DocumentResolver
                 $blockers[] = $this->blocker(self::SOURCE_MISSING_2027, 'employment', $employmentId, ['10587']);
             }
         }
-        // Adresa jde do snímku vztahu celá, jakmile je zadaná aspoň jedna část
-        // (PayrollRunSnapshotBuilder); chybějící klíče = adresa nezadaná.
-        if (Jmhz2027DocumentContract::workplaceAddressRequired($employment)
-            && (!array_key_exists(Jmhz2027DocumentContract::TERM_HOUSE_NUMBER, $term)
-                || !array_key_exists(Jmhz2027DocumentContract::TERM_POSTAL_CODE, $term))
-        ) {
-            $blockers[] = $this->blocker(
-                self::SOURCE_MISSING_2027,
-                'employment',
-                $employmentId,
-                ['10550', '10551', '10552', '10553', '10554'],
-            );
+        $missingAddress = Jmhz2027DocumentContract::missingWorkplaceAddress($employment);
+        if ($missingAddress !== []) {
+            $blockers[] = $this->blocker(self::SOURCE_MISSING_2027, 'employment', $employmentId, $missingAddress);
         }
 
         return $employment;

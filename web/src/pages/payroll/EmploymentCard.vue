@@ -431,6 +431,15 @@ const versionEffectiveFrom = ref(todayIso())
  */
 const correctedEffectiveFrom = ref('')
 const saveError = ref('')
+const termsSettled = ref('')
+const startSettled = ref('')
+
+function settledMonth(error: unknown, code: string): string {
+  const detail = (error as { response?: { data?: { error?: { code?: string, settled_period?: unknown } } } })?.response?.data?.error
+  const period = detail?.settled_period
+  return detail?.code === code && typeof period === 'string' && /^\d{4}-(0[1-9]|1[0-2])(?:-01)?$/.test(period)
+    ? period.slice(0, 7) : ''
+}
 const hourlyMinimum = ref<{ minimum_hourly_40h_minor: number | null; ruleset_id: string | null } | null>(null)
 const minimumLoading = ref(false)
 let minimumRequest = 0
@@ -677,6 +686,7 @@ watch(() => termsForm.value?.remuneration_type, () => {
   if (!importedWageOffer.value) return
   importedWageOffer.value = false
   saveError.value = ''
+  termsSettled.value = ''
 })
 const endRecurringLabel = computed(() => {
   const offer = endRecurringOffer.value
@@ -812,6 +822,7 @@ function hydrate(employment: PayrollEmployment) {
   correctedEffectiveFrom.value = terms.effective_from ?? ''
   saveMode.value = 'correct'
   saveError.value = ''
+  termsSettled.value = ''
   invalidField.value = null
   endRecurringOffer.value = null
   importedWageOffer.value = false
@@ -993,6 +1004,7 @@ function applyAgreementTemplate(template: PayrollAgreementTemplate) {
   correctedEffectiveFrom.value = currentTerms.value?.effective_from ?? ''
   saveMode.value = 'version'
   saveError.value = ''
+  termsSettled.value = ''
   invalidField.value = null
 }
 
@@ -1053,6 +1065,7 @@ async function save(options: { endRecurringBase?: boolean, confirmImportedWageSw
     return false
   }
   saveError.value = ''
+  termsSettled.value = ''
   fieldWarnings.value = {}
   saveWarnings.value = []
   busy.value = true
@@ -1126,6 +1139,7 @@ async function save(options: { endRecurringBase?: boolean, confirmImportedWageSw
      * hotové mzdy — server ji odmítne a karta rovnou přepne na novou verzi,
      * aby uživatel nehledal, co má udělat jinak.
      */
+    termsSettled.value = settledMonth(error, 'payroll_terms_settled')
     if (detail?.code === 'payroll_terms_settled' && !effectiveFromCorrected.value) {
       saveMode.value = 'version'
       versionEffectiveFrom.value = defaultNewTermsDate.value
@@ -1188,6 +1202,7 @@ function keepImportedWage(): void {
   if (!form || !terms) return
   importedWageOffer.value = false
   saveError.value = ''
+  termsSettled.value = ''
   invalidField.value = null
   form.remuneration_type = terms.remuneration_type ?? null
   form.remuneration_basis_kind = terms.remuneration_basis_kind ?? null
@@ -1382,6 +1397,7 @@ const canCorrectActualStart = computed(() =>
 function startActualStartCorrection() {
   actualStartDraft.value = props.employment.actual_start_date ?? ''
   actualStartNote.value = ''
+  startSettled.value = ''
   correctingActualStart.value = true
 }
 
@@ -1403,6 +1419,7 @@ async function saveActualStart() {
     correctingActualStart.value = false
     toast.success(t('payroll.people.actual_start_correction.saved'))
   } catch (error) {
+    startSettled.value = settledMonth(error, 'payroll_actual_start_settled')
     toast.error(apiErrorMessage(error, t('payroll.people.mutation_failed')))
   } finally {
     busy.value = false
@@ -2783,7 +2800,11 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
           class="mb-3 rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-xs text-danger-700"
           data-test="terms-save-error"
           role="alert"
-        >{{ saveError }}</p>
+        >{{ saveError }}
+          <RouterLink v-if="termsSettled" class="underline" :to="{ name: 'payroll-runs', query: { period: termsSettled } }">
+            {{ t('payroll.people.open_settled_run', { period: termsSettled }) }}
+          </RouterLink>
+        </p>
         <div
           v-if="endRecurringOffer"
           class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning-500/40 bg-warning-50 px-3 py-2 text-xs text-warning-800"
@@ -2981,6 +3002,14 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
       @submit.prevent="saveActualStart"
     >
       <p class="text-sm font-medium text-neutral-900">{{ t('payroll.people.actual_start_correction.title') }}</p>
+      <RouterLink
+        v-if="startSettled"
+        class="text-sm underline"
+        data-test="actual-start-run"
+        :to="{ name: 'payroll-runs', query: { period: startSettled } }"
+      >
+        {{ t('payroll.people.open_settled_run', { period: startSettled }) }}
+      </RouterLink>
       <p class="mt-1 text-xs text-neutral-600">{{ t('payroll.people.actual_start_correction.hint', { origin: formatDate(employment.start_date) }) }}</p>
       <div class="mt-2 flex flex-wrap items-end gap-2">
         <label :class="FIELD">

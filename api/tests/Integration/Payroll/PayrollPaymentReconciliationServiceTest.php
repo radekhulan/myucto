@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Payroll;
 
 use DomainException;
+use MyInvoice\Service\Accounting\Cash\CashDocumentService;
+use MyInvoice\Service\Accounting\Cash\CashRegisterService;
+use MyInvoice\Service\TaxEvidence\CashJournalService;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Payroll\Payment\PayrollBankEvidenceGuard;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentEvidenceReference;
@@ -26,6 +29,9 @@ final class PayrollPaymentReconciliationServiceTest extends TestCase
     private Connection $connection;
     private PDO $pdo;
     private PayrollPaymentReconciliationService $service;
+    private CashJournalService $cashJournal;
+    private CashDocumentService $cashDocuments;
+    private CashRegisterService $cashRegisters;
     private PayrollPaymentReconciliationQueryService $queries;
     private int $supplierId;
     private int $allocationId;
@@ -52,6 +58,9 @@ final class PayrollPaymentReconciliationServiceTest extends TestCase
         $this->connection = $connection;
         $this->pdo = $connection->pdo();
         $this->service = $service;
+        $this->cashJournal = $container->get(CashJournalService::class);
+        $this->cashDocuments = $container->get(CashDocumentService::class);
+        $this->cashRegisters = $container->get(CashRegisterService::class);
         $this->queries = $queries;
         $this->pdo->beginTransaction();
 
@@ -85,6 +94,181 @@ final class PayrollPaymentReconciliationServiceTest extends TestCase
         if (isset($this->connection)) {
             $this->connection->close();
         }
+    }
+
+    public function testCashJournalCountsNetWageBothInsurancesAndTaxOnlyInThePaymentYear(): void
+    {
+        $this->pdo->prepare('UPDATE supplier SET accounting_mode = "tax_evidence" WHERE id = ?')->execute([$this->supplierId]);
+        [$revision, $employee] = $this->createApprovedRevision('2026-12-01');
+        foreach (['net_wage' => 31930, 'social_insurance' => 12760, 'health_insurance' => 5400, 'advance_tax' => 3430] as $kind => $amount) {
+            $id = $this->insertBankTransaction('2027-01-10', "-{$amount}.00", 'audit-' . $kind);
+            $description = match ($kind) {
+                'social_insurance' => 'ČSSZ',
+                'health_insurance' => 'Zdravotní pojišťovna',
+                'net_wage' => 'Mzda',
+                'advance_tax' => 'Záloha daň ze mzdy',
+            };
+            $this->pdo->prepare('UPDATE bank_transactions SET description = ? WHERE id = ?')->execute([$description, $id]);
+            $liability = $this->insertLiability($revision, $employee, $amount * 100, 'audit.' . $kind, '2027-01-10', $kind);
+            $allocation = $this->insertAllocation($liability, 'bank', $amount * 100, '2027-01-10');
+            $this->service->match(new PayrollPaymentReconciliationCommand(
+                $this->supplierId, $allocation, $amount * 100,
+                PayrollPaymentEvidenceReference::bank($this->statementId, $id), 'audit-' . $kind, null,
+            ));
+        }
+        $old = $this->cashJournal->build($this->supplierId, '2026-12-01', '2026-12-31');
+        $paid = $this->cashJournal->build($this->supplierId, '2027-01-01', '2027-01-31');
+        self::assertSame(0.0, $old['totals']['vydaj_danovy']);
+        self::assertCount(4, $paid['rows']);
+        self::assertSame(53520.0, $paid['totals']['vydaj_danovy']);
+        self::assertSame(0.0, $paid['totals']['nezarazeno']);
+        self::assertSame(0.0, $paid['totals']['vydaj_nedanovy']);
+    }
+
+    public function testCashJournalUsesOnlyActualPayrollPaymentsAndTheirReversals(): void
+    {
+        $pay = $this->insertBankTransaction('2099-12-30', '-600.00', 'journal-pay');
+        $override = $this->insertBankTransaction('2099-12-31', '-400.00', 'journal-override');
+        $reversal = $this->insertBankTransaction('2100-01-03', '150.00', 'journal-reversal');
+        $this->pdo->prepare('UPDATE bank_transactions SET description = "ČSSZ" WHERE id = ?')
+            ->execute([$pay]);
+        $this->pdo->prepare('UPDATE supplier SET accounting_mode = "tax_evidence" WHERE id = ?')
+            ->execute([$this->supplierId]);
+        $match = $this->service->match(new PayrollPaymentReconciliationCommand(
+            $this->supplierId, $this->allocationId, 50_000,
+            PayrollPaymentEvidenceReference::bank($this->statementId, $pay), 'journal-pay', null,
+        ));
+        $manual = $this->service->match(new PayrollPaymentReconciliationCommand(
+            $this->supplierId, $this->allocationId, 40_000,
+            PayrollPaymentEvidenceReference::bank($this->statementId, $override), 'journal-override', null,
+        ));
+        $this->service->reverse(new PayrollPaymentReversalCommand(
+            $this->supplierId, $match->id, 15_000,
+            PayrollPaymentEvidenceReference::bank($this->statementId, $reversal), 'journal-reversal', null,
+        ));
+        $this->pdo->prepare('INSERT INTO de_movement_classification
+            (supplier_id, source_type, bank_transaction_id, tax_bucket) VALUES (?, "bank", ?, "expense_nontax")')
+            ->execute([$this->supplierId, $override]);
+
+        $journal = $this->cashJournal;
+        $prior = $journal->build($this->supplierId, '2099-12-30', '2099-12-31');
+        self::assertSame(500.0, $prior['totals']['vydaj_danovy']);
+        self::assertSame(400.0, $prior['totals']['vydaj_nedanovy']);
+        self::assertSame(100.0, $prior['totals']['nezarazeno']);
+        self::assertCount(2, $prior['rows']);
+        self::assertContains('payroll_payment_allocation', array_column($prior['warnings'], 'type'));
+        $next = $journal->build($this->supplierId, '2100-01-01', '2100-01-31');
+        self::assertSame(-150.0, $next['totals']['vydaj_danovy']);
+        self::assertSame(0.0, $next['totals']['prijem_danovy']);
+        self::assertSame(0.0, $next['totals']['nezarazeno']);
+        self::assertCount(1, $next['rows']);
+
+        $returned = $this->insertBankTransaction('2100-01-04', '100.00', 'journal-manual-return');
+        $this->service->reverse(new PayrollPaymentReversalCommand(
+            $this->supplierId, $manual->id, 10_000,
+            PayrollPaymentEvidenceReference::bank($this->statementId, $returned), 'journal-manual-return', null,
+        ));
+        $review = $journal->build($this->supplierId, '2100-01-04', '2100-01-04');
+        self::assertContains('payroll_return_override', array_column($review['warnings'], 'type'));
+        self::assertTrue($review['rows'][0]['blocking']);
+        $this->pdo->prepare('INSERT INTO de_movement_classification
+            (supplier_id, source_type, bank_transaction_id, tax_bucket) VALUES (?, "bank", ?, "expense_nontax")')
+            ->execute([$this->supplierId, $returned]);
+        $resolved = $journal->build($this->supplierId, '2100-01-04', '2100-01-04');
+        self::assertNotContains('payroll_return_override', array_column($resolved['warnings'], 'type'));
+        self::assertSame(0.0, $resolved['totals']['vydaj_danovy']);
+        self::assertSame(-100.0, $resolved['totals']['vydaj_nedanovy']);
+
+        $other = $this->createIsolatedSupplier($this->pdo, $this->supplierId);
+        $foreign = $journal->build($other, '2099-12-30', '2100-01-31');
+        self::assertSame(0.0, $foreign['totals']['vydaj_danovy']);
+        self::assertSame([], $foreign['rows']);
+    }
+
+    public function testCashJournalKeepsAmbiguousPayrollPaymentsForManualClassification(): void
+    {
+        $transactionId = $this->insertBankTransaction('2099-01-20', '-40.00', 'journal-payroll-benefit');
+        $this->pdo->prepare('UPDATE supplier SET accounting_mode = "tax_evidence" WHERE id = ?')
+            ->execute([$this->supplierId]);
+        [$revisionId, $employeeId] = $this->createApprovedRevision('2099-02-01');
+        $benefit = $this->insertLiability($revisionId, $employeeId, 4000, 'benefit.journal', '2099-02-10', 'benefit');
+        $allocationId = $this->insertAllocation($benefit, 'bank', 4000);
+        $this->service->match(new PayrollPaymentReconciliationCommand(
+            $this->supplierId, $allocationId, 4000,
+            PayrollPaymentEvidenceReference::bank($this->statementId, $transactionId), 'journal-ambiguous', null,
+        ));
+        $before = $this->cashJournal->build($this->supplierId, '2099-01-01', '2099-01-31');
+        self::assertSame(0.0, $before['totals']['vydaj_danovy']);
+        self::assertSame(40.0, $before['totals']['nezarazeno']);
+        self::assertSame('payroll_payment_allocation', $before['warnings'][0]['type']);
+        self::assertTrue($before['warnings'][0]['blocking']);
+
+        $this->pdo->prepare('INSERT INTO de_movement_classification
+            (supplier_id, source_type, bank_transaction_id, tax_bucket) VALUES (?, "bank", ?, "expense_nontax")')
+            ->execute([$this->supplierId, $transactionId]);
+        $after = $this->cashJournal->build($this->supplierId, '2099-01-01', '2099-01-31');
+        self::assertSame(40.0, $after['totals']['vydaj_nedanovy']);
+        self::assertSame(0.0, $after['totals']['nezarazeno']);
+        self::assertSame([], $after['warnings']);
+    }
+
+    public function testPayrollEvidenceCannotChangeFinalizedCashJournal(): void
+    {
+        $transactionId = $this->insertBankTransaction('2099-01-20', '-1000.00', 'finalized-journal');
+        $this->pdo->prepare('UPDATE supplier SET accounting_mode = "tax_evidence" WHERE id = ?')
+            ->execute([$this->supplierId]);
+        $this->pdo->prepare('INSERT INTO tax_evidence_closings (supplier_id, year, status) VALUES (?, 2099, "final")')
+            ->execute([$this->supplierId]);
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('Roční uzávěrka daňové evidence 2099 je dokončená');
+        $this->service->match(new PayrollPaymentReconciliationCommand(
+            $this->supplierId, $this->allocationId, 100_000,
+            PayrollPaymentEvidenceReference::bank($this->statementId, $transactionId), 'finalized-journal', null,
+        ));
+    }
+
+    public function testCashPayrollDocumentCanBeMatchedAndCancelledInTaxEvidence(): void
+    {
+        $this->pdo->prepare('UPDATE supplier SET accounting_mode = "tax_evidence" WHERE id = ?')
+            ->execute([$this->supplierId]);
+        [$revisionId, $employeeId] = $this->createApprovedRevision('2026-01-01');
+        $liabilityId = $this->insertLiability($revisionId, $employeeId, 20_000, 'cash.journal', '2026-02-10');
+        $allocationId = $this->insertAllocation($liabilityId, 'cash', 20_000, '2026-02-10');
+        $registerId = $this->cashRegisters->create($this->supplierId, ['name' => 'Pokladna', 'account_code' => '211']);
+        $result = $this->cashDocuments->create($this->supplierId, [
+            'register_id' => $registerId,
+            'issue_date' => '2026-02-10',
+            'description' => 'Syntetická hotovostní mzda',
+            'purpose' => 'payroll',
+            'doc_type' => 'out',
+            'total_amount' => 200.00,
+        ], null);
+        $cashId = $result['id'];
+        $before = $this->cashJournal->build($this->supplierId, '2026-02-01', '2026-02-28');
+        self::assertSame(0.0, $before['totals']['vydaj_danovy']);
+        self::assertSame(200.0, $before['totals']['nezarazeno']);
+        self::assertContains('payroll_payment_allocation', array_column($before['warnings'], 'type'));
+        $evidence = $this->queries->searchOptions($this->supplierId, '2026-01', 'cash_evidence', ['direction' => 'outgoing']);
+        self::assertContains($cashId, array_column($evidence['items'], 'cash_document_id'));
+
+        $match = $this->service->match(new PayrollPaymentReconciliationCommand(
+            $this->supplierId, $allocationId, 20_000,
+            PayrollPaymentEvidenceReference::cash($cashId), 'cash-journal-match', null,
+        ));
+        $after = $this->cashJournal->build($this->supplierId, '2026-02-01', '2026-02-28');
+        self::assertSame(200.0, $after['totals']['vydaj_danovy']);
+        self::assertSame(0.0, $after['totals']['nezarazeno']);
+        self::assertCount(1, $after['rows']);
+        self::assertNull($result['journal_entry_id']);
+
+        $this->cashDocuments->reverse($this->supplierId, $cashId, ['reason' => 'Syntetické storno'], null);
+        $this->service->reverse(new PayrollPaymentReversalCommand(
+            $this->supplierId, $match->id, 20_000,
+            PayrollPaymentEvidenceReference::cash($cashId), 'cash-journal-reversal', null,
+        ));
+        $cancelled = $this->cashJournal->build($this->supplierId, '2026-02-01', '2026-02-28');
+        self::assertSame(0.0, $cancelled['totals']['vydaj_danovy']);
+        self::assertSame([], $cancelled['rows']);
     }
 
     public function testBankPartialMatchesReplayAndPartialThenFullReversalUseExactMinorUnits(): void
@@ -1150,6 +1334,7 @@ final class PayrollPaymentReconciliationServiceTest extends TestCase
         int $amountMinor,
         string $reference = 'net-wage.synthetic',
         string $dueOn = '2099-01-10',
+        string $kind = 'net_wage',
     ): int {
         $snapshot = '{"schema":"synthetic-liability.v1"}';
         $this->pdo->prepare(
@@ -1158,13 +1343,14 @@ final class PayrollPaymentReconciliationServiceTest extends TestCase
                  liability_kind, direction, recipient_reference, due_on,
                  currency_code, amount_minor, source_snapshot_json,
                  source_snapshot_hash, idempotency_key_hash)
-             VALUES (?, ?, ?, ?, "net_wage", "outgoing", ?,
+             VALUES (?, ?, ?, ?, ?, "outgoing", ?,
                      ?, "CZK", ?, ?, ?, ?)',
         )->execute([
             $this->supplierId,
             $revisionId,
             $employeeId,
             $reference,
+            $kind,
             'recipient:synthetic',
             $dueOn,
             $amountMinor,

@@ -395,6 +395,7 @@ final class PayrollRunCommandService
         int $expectedVersion,
         string $idempotencyKey,
         int $actorUserId,
+        mixed $socialCapAllocation = null,
     ): PayrollRunCommandResult {
         return $this->execute(
             $supplierId,
@@ -403,6 +404,7 @@ final class PayrollRunCommandService
             PayrollRunCommand::REFRESH_INPUTS,
             $idempotencyKey,
             $actorUserId,
+            socialCapAllocation: $socialCapAllocation,
         );
     }
 
@@ -852,6 +854,7 @@ final class PayrollRunCommandService
         ?string $reason = null,
         ?string $paymentDate = null,
         ?int $employeeId = null,
+        mixed $socialCapAllocation = null,
     ): PayrollRunCommandResult {
         $this->assertActor($actorUserId);
         if ($supplierId <= 0 || $runId <= 0 || $expectedVersion <= 0) {
@@ -881,6 +884,7 @@ final class PayrollRunCommandService
             'supplier_id' => $supplierId,
             ...($paymentDate === null ? [] : ['payment_date' => $paymentDate]),
             ...($employeeId === null ? [] : ['employee_id' => $employeeId]),
+            ...($socialCapAllocation === null ? [] : [PayrollRunSocialCapAllocation::FIELD => $socialCapAllocation]),
         ]));
 
         $pdo = $this->db->pdo();
@@ -1020,6 +1024,11 @@ final class PayrollRunCommandService
                 }
                 $peopleBefore = count(PayrollRunExclusionFilter::employeeIds($snapshot->data));
                 $snapshot = PayrollRunExclusionFilter::apply($snapshot, $excludedEmployees);
+                if ($socialCapAllocation !== null || $revision !== null) {
+                    $snapshot = PayrollRunSocialCapAllocation::apply(
+                        $snapshot, $revision, $socialCapAllocation, $actorUserId,
+                    );
+                }
                 if ($command === PayrollRunCommand::EXCLUDE_EMPLOYEE) {
                     $peopleAfter = count(PayrollRunExclusionFilter::employeeIds($snapshot->data));
                     if (!in_array((int) $employeeId, PayrollRunExclusionFilter::employeeIds($snapshot->data), true)

@@ -184,6 +184,11 @@ const isForeign = computed(() => registerCurrency.value !== 'CZK')
 const purposeOptions = computed<CashPurpose[]>(() => {
   // Valutová pokladna v1: jen prodej/nákup/ostatní (úhrady faktur a převody = korunová pokladna).
   if (isForeign.value) return form.doc_type === 'in' ? ['sale', 'other'] : ['purchase', 'other']
+  if (form.doc_type === 'out' && isTaxEvidence.value) {
+    const purposes: CashPurpose[] = ['purchase', 'purchase_payment', 'transfer', 'other', 'payroll']
+    if (supplierStore.currentSupplier?.allow_refund_invoices === true) purposes.splice(1, 0, 'invoice_payment')
+    return purposes
+  }
   return form.doc_type === 'in'
     // `purchase_payment` na příjmovém dokladu = VRATKA úhrady přijaté faktury
     // (vrácené zboží, přeplatek) — účtuje se opačným směrem a snižuje daňový výdaj.
@@ -239,7 +244,7 @@ watch([vatPayerAtDate, () => form.vat_mode, hydrating], ([payer, mode, loading])
   if (!loading && !payer && isDraft.value && mode === 'vat') form.vat_mode = 'none'
 })
 const isPayment = computed(() => form.purpose === 'invoice_payment' || form.purpose === 'purchase_payment')
-const hasPartner = computed(() => isTaxDoc.value || isPayment.value)
+const hasPartner = computed(() => isTaxDoc.value || isPayment.value || form.purpose === 'payroll')
 const isTransfer = computed(() => form.purpose === 'transfer')
 const isOther = computed(() => form.purpose === 'other')
 
@@ -1019,6 +1024,10 @@ const tipDismissed = ref(false)
             </button>
           </div>
         </div>
+
+        <p v-if="form.purpose === 'payroll'" class="text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-md px-3 py-2">
+          {{ t('cash.form.payroll_match_hint') }}
+        </p>
 
         <!-- (b) Úhrada faktury -->
         <template v-if="isPayment">

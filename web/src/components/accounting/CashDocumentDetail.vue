@@ -7,6 +7,7 @@ import { RouterLink } from 'vue-router'
 import { formatDate, formatMoney } from '@/composables/useFormat'
 import { btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { useAuthStore } from '@/stores/auth'
+import { useSupplierStore } from '@/stores/supplier'
 import { useSidePreview } from '@/composables/useSidePreview'
 import { documentsApi, type DocItem } from '@/api/documents'
 import LinkedDocumentsPanel from '@/components/documents/LinkedDocumentsPanel.vue'
@@ -27,6 +28,7 @@ defineProps<{ doc: CashDocument; purposeLabel: (purpose: string) => string }>()
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const supplierStore = useSupplierStore()
 
 // Originálem je první příloha, kterou prohlížeč umí zobrazit (sken účtenky nebo PDF).
 const preview = useSidePreview('cash_documents')
@@ -77,6 +79,14 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
         class="inline-flex items-center gap-1.5 text-sm text-primary-600 hover:text-primary-700 hover:underline">
         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chart" /></svg>
         {{ t('common.view_in_journal') }}
+      </RouterLink>
+    </div>
+    <div v-if="doc.purpose === 'payroll' && doc.status !== 'draft' && supplierStore.currentSupplier?.payroll_enabled && !auth.payrollModuleDisabled && auth.canRead('payroll.payments')"
+      class="mt-3 pt-3 border-t border-neutral-200">
+      <RouterLink :to="{ name: 'payroll-payments' }"
+        class="inline-flex items-center gap-1.5 text-sm text-primary-600 hover:text-primary-700 hover:underline">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+        {{ t('cash.form.open_payroll_payments') }}
       </RouterLink>
     </div>
     <EetCashDocumentBox v-if="doc.doc_type === 'in' && doc.status !== 'draft'" :cash-document-id="doc.id" :status="doc.status" />

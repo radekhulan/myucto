@@ -24,6 +24,7 @@ final class JmhzBlockerCatalog
         'registration',
         'employee_identity',
         'statutory_evidence',
+        'opening_balances',
         'dependants',
         'absences',
         'averages',
@@ -190,8 +191,8 @@ final class JmhzBlockerCatalog
         'jmhz_annual_evidence_source_missing' => 'annual_settlement',
         'jmhz_annual_request_source_missing' => 'annual_settlement',
         'jmhz_annual_request_status_unresolved' => 'annual_settlement',
-        'jmhz_annual_settlement_child_details_unsupported' => 'dependants',
-        'jmhz_annual_settlement_spouse_details_unsupported' => 'dependants',
+        'jmhz_annual_settlement_child_details_unsupported' => 'annual_settlement',
+        'jmhz_annual_settlement_spouse_details_unsupported' => 'annual_settlement',
         'jmhz_annual_settlement_performance_source_missing' => 'annual_settlement',
         'jmhz_annual_settlement_request_source_inconsistent' => 'annual_settlement',
         'jmhz_annual_settlement_result_incomplete' => 'annual_settlement',
@@ -786,14 +787,13 @@ final class JmhzBlockerCatalog
      * @var array<string,array{0:string,1:?string}>
      */
     private const SOURCE_MISSING_2027_BY_ATTRIBUTE = [
-        // Adresa místa výkonu práce (10550 až 10554): karta vztahu, podmínky.
-        // Nález nese celou adresu; povinné je číslo popisné a PSČ, ulice ne,
-        // proto skok na číslo popisné.
-        '10550' => ['employment_terms', 'jmhz_workplace_house_number'],
-        '10551' => ['employment_terms', 'jmhz_workplace_house_number'],
-        '10552' => ['employment_terms', 'jmhz_workplace_orientation_number'],
-        '10553' => ['employment_terms', 'jmhz_workplace_postal_code'],
-        '10554' => ['employment_terms', 'jmhz_workplace_address_point_code'],
+        '10550' => ['employment_terms', 'jmhz_workplace_address_point_code'],
+        '10551' => ['employment_terms', 'jmhz_workplace_street'],
+        '10552' => ['employment_terms', 'jmhz_workplace_house_number'],
+        '10553' => ['employment_terms', 'jmhz_workplace_orientation_number'],
+        '10554' => ['employment_terms', 'jmhz_workplace_postal_code'],
+        '10577' => ['opening_balances', null],
+        '10273' => ['time', null],
         // Příznak státního zástupce (10587): karta vztahu, podmínky.
         '10587' => ['employment_terms', 'jmhz_state_prosecutor'],
         // Den podpisu prohlášení poplatníka (10575): zákonná evidence osoby.

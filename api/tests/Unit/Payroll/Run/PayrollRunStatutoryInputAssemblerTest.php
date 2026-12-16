@@ -12,12 +12,15 @@ use MyInvoice\Service\Payroll\IncomeTax\MonthlyEmploymentIncomeTaxCalculator;
 use MyInvoice\Service\Payroll\IncomeTax\TaxCalculationStatus;
 use MyInvoice\Service\Payroll\IncomeTax\TaxRegime;
 use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets2026;
+use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets2027;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetDomain;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetProvider;
 use MyInvoice\Service\Payroll\RiskySavings\PayrollRiskySavingsRules;
 use MyInvoice\Service\Payroll\Run\PayrollRunStatutoryInputAssembler;
 use MyInvoice\Service\Payroll\SocialInsurance\SocialDiscountEvidence;
 use MyInvoice\Service\Payroll\SocialInsurance\SocialEmployerRateCategory;
+use MyInvoice\Service\Payroll\SocialInsurance\SocialInsuranceMonthCalculator;
+use MyInvoice\Service\Payroll\SocialInsurance\SocialInsuranceMonthInput;
 use MyInvoice\Service\Payroll\SocialInsurance\SocialPartTimeDiscountReason;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -712,6 +715,34 @@ final class PayrollRunStatutoryInputAssemblerTest extends TestCase
         self::assertSame(150_000, $assessable(false));
         self::assertNull($assessable(true));
         self::assertNull($assessable(null));
+    }
+
+    public function testPartTimeDiscountCountsPaidHolidayOnceAndOmitsUnpaidHoliday(): void
+    {
+        foreach ([
+            ['2026-04-30', CzechPayrollRulesets2026::provider(), 4_700_000, 8_000, 930_600, 1_165_600],
+            ['2027-01-31', CzechPayrollRulesets2027::provider(), 4_850_000, 4_000, 960_300, 1_202_800],
+        ] as [$date, $rules, $wage, $holiday, $withDiscount, $withoutDiscount]) {
+            foreach ([true, false] as $paid) {
+                $snapshot = $this->acceptedIntentSnapshot('not_applicable');
+                $month = $this->workMonth(80_000, $paid ? $holiday : 0);
+                $month['jmhz_work_summary']['derivation_version'] = 'jmhz-work-month.v9';
+                $month['jmhz_work_summary']['values']['holiday_millihours'] = $paid ? $holiday : null;
+                $month['jmhz_work_summary']['values']['holiday_unpaid_millihours'] = $paid ? null : $holiday;
+                $snapshot['people'][0]['employments'][0]['time_month'] = $month;
+                $snapshot['people'][0]['employments'][0]['inputs'][0]['amount_minor'] = $wage;
+                $social = (new PayrollRunStatutoryInputAssembler())->assemble($snapshot)->socialInsurance;
+
+                self::assertNotNull($social);
+                self::assertSame(
+                    80_000 + ($paid ? $holiday : 0),
+                    $social->people[0]->relationships[0]->partTimeDiscountAssessableMillihours,
+                );
+                $result = (new SocialInsuranceMonthCalculator($rules))
+                    ->calculate(new SocialInsuranceMonthInput($date, $social->people));
+                self::assertSame($paid ? $withDiscount : $withoutDiscount, $result->employerContributionMinorUnits);
+            }
+        }
     }
 
     /** @return array<string,mixed> */

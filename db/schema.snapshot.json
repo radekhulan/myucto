@@ -1365,7 +1365,8 @@
         "2459_supplier_purchase_entry_date_basis.sql",
         "2460_membership_reminders.sql",
         "2461_client_merge.sql",
-        "2462_payroll_component_jmhz_catalog_1_4_2_12_package.sql"
+        "2462_payroll_component_jmhz_catalog_1_4_2_12_package.sql",
+        "2463_cash_payroll_evidence.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -4424,7 +4425,7 @@
                 "partner_name": "varchar(255) NULL DEFAULT NULL",
                 "project_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "purchase_invoice_id": "bigint(20) unsigned NULL DEFAULT NULL",
-                "purpose": "enum('sale','purchase','invoice_payment','purchase_payment','transfer','other') NOT NULL",
+                "purpose": "enum('sale','purchase','invoice_payment','purchase_payment','transfer','other','payroll') NOT NULL",
                 "register_id": "bigint(20) unsigned NOT NULL",
                 "reversal_entry_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "rule_key": "varchar(64) NULL DEFAULT NULL",
@@ -33546,7 +33547,7 @@
         "trg_bank_transaction_payroll_evidence_update": "BEFORE UPDATE ON bank_transactions #da55400d2c698d29640eddb4279b09463e94ed3e",
         "trg_cars_driver_tenant_insert": "BEFORE INSERT ON cars #6b50ae5916fea8bf1699ddcfd33d174e98fd57bf",
         "trg_cars_driver_tenant_update": "BEFORE UPDATE ON cars #769d98e4af1086fa290b8efb0ae2c3768b203c87",
-        "trg_cash_document_payroll_evidence_update": "BEFORE UPDATE ON cash_documents #765c365081389d66ed822d89206aaccf0510f4b5",
+        "trg_cash_document_payroll_evidence_update": "BEFORE UPDATE ON cash_documents #e9bfd04528e363359309feaca86e0142e87d32df",
         "trg_cash_documents_drop_document_links": "AFTER DELETE ON cash_documents #7b69f57f49ff2ac0044ff177d6bc20aafe320838",
         "trg_document_links_cash_document_insert": "BEFORE INSERT ON document_links #dc7f3cea2c49f4e112ff44bc7795ff48e50e00ae",
         "trg_document_links_cash_document_update": "BEFORE UPDATE ON document_links #dc7f3cea2c49f4e112ff44bc7795ff48e50e00ae",
@@ -33833,7 +33834,7 @@
         "trg_payroll_jmhz_work_month_insert_guard": "BEFORE INSERT ON payroll_jmhz_work_month_revisions #7620c593e53bd06c332dc9330658d139197b9df7",
         "trg_payroll_jmhz_work_month_no_delete": "BEFORE DELETE ON payroll_jmhz_work_month_revisions #f9b6b570e9af37ab4b3393d378b9616b097ec028",
         "trg_payroll_jmhz_work_month_no_update": "BEFORE UPDATE ON payroll_jmhz_work_month_revisions #212193c6cfcad5da9fffc91755d121a8b3316edf",
-        "trg_payroll_match_global_evidence_insert": "BEFORE INSERT ON payroll_payment_matches #a78141af3fa3aadb2de6a03a1e2519da1cd4be4d",
+        "trg_payroll_match_global_evidence_insert": "BEFORE INSERT ON payroll_payment_matches #2101eed7e45927c92e9d8fef782ee2e006574255",
         "trg_payroll_net_result_immutable_delete": "BEFORE DELETE ON payroll_net_results #8e7051a45c0fe7ec2ebf9f846b47ca8d3aae76d2",
         "trg_payroll_net_result_immutable_update": "BEFORE UPDATE ON payroll_net_results #fc87905023d05b12c8dc4462aacfb6e3c599433c",
         "trg_payroll_net_result_period_insert": "BEFORE INSERT ON payroll_net_results #5de6156321d35e78755fb6660c45881477ef1359",

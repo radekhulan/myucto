@@ -563,9 +563,9 @@ final class JmhzExternalCodebookCatalog
     public static function unpublishedPeriodMessage(string $periodStart): string
     {
         return sprintf(
-            'Číselník obcí a států pro období %s ještě nebyl vyhlášen, pracoviště proto za tento měsíc '
+            'Číselník obcí a států pro období %s není v aplikaci dostupný, pracoviště proto za tento měsíc '
                 . 'nejde ověřit ani hromadně doplnit (týká se i správně vyplněné obce). Údaje pracoviště '
-                . 'neměňte; ověří se samy po vyhlášení číselníku a aktualizaci aplikace.',
+                . 'neměňte. Po aktualizaci číselníku spusťte ověření znovu.',
             substr($periodStart, 5, 2) . '/' . substr($periodStart, 0, 4),
         );
     }

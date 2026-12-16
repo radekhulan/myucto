@@ -206,6 +206,9 @@ final class TaxEvidenceBankRules
                 AND bt.match_status IN ('unmatched', 'ignored')
                 AND NOT EXISTS (SELECT 1 FROM invoice_payments ip WHERE ip.bank_transaction_id = bt.id AND ip.supplier_id = {$supplierId})
                 AND NOT EXISTS (SELECT 1 FROM payment_matches pm WHERE pm.bank_transaction_id = bt.id AND pm.supplier_id = {$supplierId})
+                AND NOT EXISTS (SELECT 1 FROM payroll_payment_matches pm
+                                WHERE pm.supplier_id = {$supplierId} AND pm.bank_statement_id = bt.statement_id
+                                  AND pm.bank_transaction_id = bt.id)
                 AND NOT EXISTS (SELECT 1 FROM de_movement_classification c
                                  WHERE c.supplier_id = {$supplierId} AND c.bank_transaction_id = bt.id)
                 AND NOT EXISTS (SELECT 1 FROM tax_evidence_closings c

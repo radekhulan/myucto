@@ -1222,10 +1222,37 @@ final class PayrollStatutoryAccumulatorRepository
      *    Je to neměnný snapshot CELÉHO roku včetně převzatých měsíců.
      *  - `year_closed` — uzavřený mzdový rok.
      *
-     * @return array{kind:string,reference:string}|null
+     * @return list<array{kind:string,reference:string}>
      */
-    public function openingLock(int $supplierId, int $employeeId, int $year): ?array
+    public function openingLocks(int $supplierId, int $employeeId, int $year): array
     {
+        $locks = [];
+        if ($this->db->hasTable('payroll_year_closures')) {
+            $stmt = $this->db->pdo()->prepare(
+                'SELECT status FROM payroll_year_closures
+                  WHERE supplier_id = ? AND calendar_year = ?'
+            );
+            $stmt->execute([$supplierId, $year]);
+            if ($stmt->fetchColumn() === 'closed') {
+                $locks[] = ['kind' => 'year_closed', 'reference' => (string) $year];
+            }
+        }
+
+        if ($this->db->hasTable('payroll_annual_document_revisions')) {
+            $stmt = $this->db->pdo()->prepare(
+                'SELECT purpose
+                   FROM payroll_annual_document_revisions
+                  WHERE supplier_id = ? AND employee_id = ? AND tax_year = ?
+                  ORDER BY id
+                  LIMIT 1'
+            );
+            $stmt->execute([$supplierId, $employeeId, $year]);
+            $purpose = $stmt->fetchColumn();
+            if (is_string($purpose) && $purpose !== '') {
+                $locks[] = ['kind' => 'annual_document', 'reference' => $purpose];
+            }
+        }
+
         $from = sprintf('%04d-01-01', $year);
         $to = sprintf('%04d-12-31', $year);
         $stmt = $this->db->pdo()->prepare(
@@ -1252,7 +1279,9 @@ final class PayrollStatutoryAccumulatorRepository
         $stmt->execute([$employeeId, $supplierId, $from, $to]);
         $period = $stmt->fetchColumn();
         if (is_string($period) && $period !== '') {
-            return ['kind' => 'submission', 'reference' => substr($period, 0, 7)];
+            $locks[] = ['kind' => 'submission', 'reference' => substr($period, 0, 7)];
+
+            return $locks;
         }
         // Měsíční hlášení vazbu na revizi nenese, běh zná jeho povinnost
         // (`payroll_run:<id>:…`). Bez toho by zámek po podání JMHZ nezabral.
@@ -1287,36 +1316,10 @@ final class PayrollStatutoryAccumulatorRepository
         $stmt->execute([$employeeId, $supplierId, $from, $to]);
         $period = $stmt->fetchColumn();
         if (is_string($period) && $period !== '') {
-            return ['kind' => 'submission', 'reference' => substr($period, 0, 7)];
+            $locks[] = ['kind' => 'submission', 'reference' => substr($period, 0, 7)];
         }
 
-        if ($this->db->hasTable('payroll_annual_document_revisions')) {
-            $stmt = $this->db->pdo()->prepare(
-                'SELECT purpose
-                   FROM payroll_annual_document_revisions
-                  WHERE supplier_id = ? AND employee_id = ? AND tax_year = ?
-                  ORDER BY id
-                  LIMIT 1'
-            );
-            $stmt->execute([$supplierId, $employeeId, $year]);
-            $purpose = $stmt->fetchColumn();
-            if (is_string($purpose) && $purpose !== '') {
-                return ['kind' => 'annual_document', 'reference' => $purpose];
-            }
-        }
-
-        if ($this->db->hasTable('payroll_year_closures')) {
-            $stmt = $this->db->pdo()->prepare(
-                'SELECT status FROM payroll_year_closures
-                  WHERE supplier_id = ? AND calendar_year = ?'
-            );
-            $stmt->execute([$supplierId, $year]);
-            if ($stmt->fetchColumn() === 'closed') {
-                return ['kind' => 'year_closed', 'reference' => (string) $year];
-            }
-        }
-
-        return null;
+        return $locks;
     }
 
     /**

@@ -6325,6 +6325,16 @@
         "payments": "Payouts and payments",
         "submissions": "Monthly overview of filings and reports"
       },
+      "social_cap": {
+        "open": "Document employment order",
+        "title": "Annual social insurance cap – {employee}",
+        "remainder": "The remaining assessment base for {period} is {amount}. Use the payroll evidence to set the order in which the remaining base is assigned to the employments.",
+        "relationship": "Employment {code} · assessment base {base}",
+        "choose_order": "Choose order",
+        "evidence": "Payroll evidence reference",
+        "save": "Save order and recalculate",
+        "unavailable": "Could not load the annual cap details. Open the latest payroll run result."
+      },
       "approve_confirm": {
         "title": "Approve the payroll for {period}?",
         "intro": "Approval is a binding step. Before you confirm it, this is what it locks:",
@@ -8955,6 +8965,7 @@
       "effective_from": "Terms effective from",
       "new_terms_effective_hint": "The latest version is effective from {date}. The new one can start no earlier than {min}.",
       "planned_start": "Planned start",
+      "open_settled_run": "Open the payroll run for {period}",
       "actual_start_correction": {
         "action": "Correct actual start",
         "title": "Correct the actual start",
@@ -9434,7 +9445,7 @@
           "tax_declarations": "Decides whether monthly credits and allowances apply, or tax is withheld without them. The start of the record is the first month of the credit: the month of starting work when signed within 30 days of the start, January when signed by 15 February, otherwise the month after the signature (§ 38k of the Income Tax Act). Record the signing date with a signed declaration.",
           "tax_residences": "A non-resident is taxed differently than a resident; a supporting reference can be stored optionally.",
           "tax_credit_claims": "Monthly tax credits for the taxpayer, disability and ZTP/P card holders. They apply only with a signed declaration; without a record the credit is not deducted and the tax advance is higher by its amount. Each kind of credit is its own series, so they may apply concurrently.",
-          "social_jurisdictions": "Whether the person is subject to Czech social insurance. A foreign regime needs a country; a supporting reference is optional.",
+          "social_jurisdictions": "Enter the country for a foreign regime. A supporting reference is optional. Automatic payroll does not support foreign regimes or mid-month changes of jurisdiction. Keep the actual dates from the documents.",
           "social_discount_claims": "Insurance discount for an employee drawing an old-age pension. If it is not claimed, pick “not claimed”.",
           "health_coverages": "Whether the person is subject to Czech health insurance and which insurer they are registered with.",
           "health_month_evidence": "Left empty means the employee pays the top-up to the minimum assessment base — that is what the law says. Add a record only for the exception: an obstacle on the employer's side, or the choice of employer when there are several.",
@@ -11709,7 +11720,7 @@
           "jmhz_verified_boolean_missing": "A mandatory yes/no choice has not been confirmed.",
           "jmhz_work_month_not_approved": "The month's working time has not been approved.",
           "jmhz_workplace_codebooks_unverified": "Verified workplace code-list data is missing.",
-          "jmhz_workplace_codebooks_not_published": "The municipality and country code list for the reported year has not been published yet, so the place of work cannot be verified.",
+          "jmhz_workplace_codebooks_not_published": "The municipality and country code list for the reported year is unavailable in this installation. The workplace cannot be verified yet.",
           "jmhz_preparation_not_ready": "The report sources are incomplete.",
           "jmhz_ordinary_evidence_missing": "The ordinary-profile legal facts are not confirmed.",
           "jmhz_attribute_10116_unresolved": "It has not been confirmed whether statutory or contractual wage deductions are reported.",
@@ -15265,6 +15276,7 @@
         "registration": "Open employment registration",
         "employee_identity": "Open personal data",
         "statutory_evidence": "Open statutory evidence",
+        "opening_balances": "Open opening balances",
         "dependants": "Open dependants",
         "absences": "Open absences",
         "averages": "Complete average earnings",
@@ -15285,7 +15297,7 @@
         "support": "Contact support"
       },
       "code_steps": {
-        "jmhz_workplace_codebooks_not_published": "Do not change the workplace data; neither editing the employment card nor bulk-filling the place of work helps. The Ministry of Finance publishes the municipality and country code list by decree, usually in December of the previous year. Prepare the report for this month once it is published and the application is updated (reopen a payroll run calculated before that for correction and recalculate it, the amounts do not change); you can calculate and approve the payroll for the month now."
+        "jmhz_workplace_codebooks_not_published": "Keep the workplace details unchanged. Prepare the report after updating the code list. You can calculate and approve payroll now. If the run was approved without workplace verification, reopen and recalculate it after the update."
       },
       "steps": {
         "employment_terms": "Correct the value in the employment terms on the employee card. A value frozen in the payroll run takes effect only after the run is recalculated; then prepare the report again.",
@@ -15294,6 +15306,7 @@
         "registration": "On the employment card, in the Registration section, file or complete the employee registration (REGZEC) and prepare the report again once it is accepted.",
         "employee_identity": "On the employee card, complete the personal data (name, date of birth, birth number) and prepare the report again.",
         "statutory_evidence": "On the employee card, in the statutory evidence, complete the taxpayer declaration or discounts and recalculate the run.",
+        "opening_balances": "Check opening balances and approved payroll for the previous year. Then prepare the January report again.",
         "dependants": "On the employee card, under dependants, complete the child or claim data and recalculate the run.",
         "absences": "In Absences, correct or add the absence of the employment and recalculate the run.",
         "averages": "In Absence and leave (Average earning tab), create and approve the average earnings of the employment and recalculate the run.",
@@ -15957,7 +15970,7 @@
         "jmhz_snapshot_hash_mismatch": "The frozen JMHZ preparation's fingerprint does not match the stored data. Prepare the report again.",
         "jmhz_spec_version_mismatch": "The report's data message uses a different specification year than the one that applies to its reporting period. ČSSZ would reject it; contact support.",
         "jmhz_spec_version_period_invalid": "The reporting period or event date of the submission is not a valid date, so the specification year cannot be determined. Check the period and prepare the submission again.",
-        "jmhz_spec_version_unavailable": "Reports for periods from 01/2027 follow the JMHZ 2027 specification. The municipality and country code list for 2027 has not been published yet, so the place of work cannot be verified and the report cannot be frozen or sent. Nothing is missing on your side because of this; do not change or fill in the workplace data. Prepare the report once the code list is published and the application is updated. Reports, corrections and cancellations for periods up to 12/2026 work as before; employee registrations (REGZEC) are not blocked by this.",
+        "jmhz_spec_version_unavailable": "Reports from January 2027 require the municipality and country code list for the reporting year. It is unavailable in this installation, so the report cannot be frozen or sent. Keep workplace details unchanged and prepare the report after updating the code list. Reports through December 2026 and employee registrations are unaffected.",
         "jmhz_spec_version_unknown": "The frozen submission carries an unknown JMHZ specification year, so it will not be built or sent. Contact support.",
         "jmhz_snapshot_invalid": "The saved JMHZ preparation has an invalid format and cannot be read. Prepare the report again.",
         "jmhz_snapshot_missing": "The saved JMHZ preparation needed for this report is missing. Prepare the report again.",
@@ -16025,7 +16038,7 @@
         "jmhz_work_month_not_approved": "The month's working time has not been approved.",
         "jmhz_work_summary_v2_missing": "The approved monthly work summary is missing.",
         "jmhz_workplace_codebooks_unverified": "Verified workplace code-list data is missing.",
-        "jmhz_workplace_codebooks_not_published": "The municipality and country code list for the reported year has not been published yet, so the place of work cannot be verified.",
+        "jmhz_workplace_codebooks_not_published": "The municipality and country code list for the reported year is unavailable in this installation. The workplace cannot be verified yet.",
         "jmhz_xml_2027_attribute_missing": "Reports for periods from January 2027 need data the preparation does not carry yet (the attributes are listed in the message). Prepare the report again; contact support if the problem persists.",
         "jmhz_xml_2027_value_inconsistent": "The payroll data does not meet the 2027 report rules (for example the annual settlement result, or both the advance income and the income under section 6(4) being positive). Check the payroll run and prepare the report again.",
         "jmhz_xml_attribute_unresolved": "The frozen JMHZ document does not have evidence for a required attribute, and it must not be auto-filled with zero or false. Prepare and freeze the report again; contact support if the problem persists.",
@@ -17489,7 +17502,8 @@
       "invoice_payment": "Issued invoice payment",
       "purchase_payment": "Received invoice payment",
       "transfer": "Bank ↔ cash transfer",
-      "other": "Other"
+      "other": "Other",
+      "payroll": "Wage payment"
     },
     "status": {
       "posted": "Posted",
@@ -17532,6 +17546,8 @@
       "entry_from_top": "From gross",
       "entry_from_bottom": "From base",
       "pick_invoice": "Select an invoice",
+      "payroll_match_hint": "After issuing the document, match it to the cash payment under Payroll → Payments. The cash journal treats the matched amount as a deductible expense.",
+      "open_payroll_payments": "Open payroll payments",
       "proforma_badge": "advance",
       "remaining": "Remaining",
       "counter_account": "Counter account",

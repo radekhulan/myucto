@@ -140,30 +140,38 @@ final readonly class PayrollOpeningBalanceService
      * běhu znamenal, že chybu nalezenou v listopadu už nešlo opravit vůbec.
      * Co ale jednou odešlo ven, se zpětně přepsat nesmí.
      *
-     * {@see PayrollStatutoryAccumulatorRepository::openingLock()}
+     * {@see PayrollStatutoryAccumulatorRepository::openingLocks()}
      */
     public function lockReason(int $supplierId, int $employeeId, int $year): ?string
     {
-        $lock = $this->accumulators->openingLock($supplierId, $employeeId, $year);
-        if ($lock === null) {
+        return $this->describeLocks($this->accumulators->openingLocks($supplierId, $employeeId, $year), $year);
+    }
+
+    private function describeLocks(array $locks, int $year): ?string
+    {
+        if ($locks === []) {
             return null;
         }
+        $reasons = [];
+        foreach ($locks as $lock) {
+            $reasons[] = match ($lock['kind']) {
+                'submission' => sprintf(
+                    'Za období %s je podané hlášení, které z těchto úhrnů vyšlo. Podaná čísla se zpětně '
+                        . 'nepřepisují. Opravu proveďte opravným hlášením za dotčené období.',
+                    $lock['reference'],
+                ),
+                'annual_document' => sprintf(
+                    'Za rok %d je vydaný roční doklad zaměstnance (%s). Ten je neměnným otiskem celého roku '
+                        . 'včetně převzatých měsíců, takže počáteční stavy už měnit nelze.',
+                    $year,
+                    $lock['reference'],
+                ),
+                'year_closed' => sprintf('Mzdový rok %d je uzavřený.', $year),
+                default => throw new \LogicException('Neznámý důvod zámku počátečních stavů.'),
+            };
+        }
 
-        return match ($lock['kind']) {
-            'submission' => sprintf(
-                'Za období %s je podané hlášení, které z těchhle úhrnů vyšlo. Podaná čísla se zpětně '
-                    . 'nepřepisují — opravu proveďte opravným hlášením za dotčené období.',
-                $lock['reference'],
-            ),
-            'annual_document' => sprintf(
-                'Za rok %d je vydaný roční doklad zaměstnance (%s). Ten je neměnným otiskem celého roku '
-                    . 'včetně převzatých měsíců, takže počáteční stavy už měnit nelze.',
-                $year,
-                $lock['reference'],
-            ),
-            'year_closed' => sprintf('Mzdový rok %d je uzavřený.', $year),
-            default => throw new \LogicException('Neznámý důvod zámku počátečních stavů.'),
-        };
+        return implode(' ', $reasons);
     }
 
     /**
@@ -176,24 +184,21 @@ final readonly class PayrollOpeningBalanceService
      */
     public function lockReasonForChange(int $supplierId, int $employeeId, int $year, array $months): ?string
     {
-        $lock = $this->accumulators->openingLock($supplierId, $employeeId, $year);
-        if ($lock === null) {
-            return null;
-        }
-        if ($lock['kind'] === 'submission') {
+        $locks = $this->accumulators->openingLocks($supplierId, $employeeId, $year);
+        if (($locks[0]['kind'] ?? null) === 'submission') {
             $stored = $this->current($supplierId, $employeeId, $year)['months'];
             if (self::reportedColumns($stored) == self::reportedColumns($months)) {
                 return null;
             }
         }
 
-        return $this->lockReason($supplierId, $employeeId, $year);
+        return $this->describeLocks($locks, $year);
     }
 
     /** Lze u zamčeného roku měnit aspoň údaje mimo podaná hlášení? */
     public function lockAllowsUnreportedChanges(int $supplierId, int $employeeId, int $year): bool
     {
-        return ($this->accumulators->openingLock($supplierId, $employeeId, $year)['kind'] ?? null) === 'submission';
+        return ($this->accumulators->openingLocks($supplierId, $employeeId, $year)[0]['kind'] ?? null) === 'submission';
     }
 
     /**

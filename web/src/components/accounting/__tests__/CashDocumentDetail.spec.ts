@@ -26,6 +26,7 @@ vi.mock('@/composables/useDimensions', () => ({
     options: () => [], treeOf: () => [], pathOf: () => [], labelOf: () => '', valueLabel: () => '',
   }),
 }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { payroll_enabled: true } }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: m.canRead, canWrite: m.canWrite }) }))
 vi.mock('@/components/documents/AttachmentCheckBadge.vue', () => ({
   default: {
@@ -65,6 +66,12 @@ describe('CashDocumentDetail — přílohy', () => {
     vi.clearAllMocks()
     m.canRead.mockReturnValue(true)
     m.canWrite.mockReturnValue(true)
+  })
+
+  it('nabídne přechod na mzdové platby z výplaty mzdy', () => {
+    const wrapper = mount(CashDocumentDetail, { props: { doc: doc({ purpose: 'payroll' }), purposeLabel: (p: string) => p } })
+    expect(wrapper.findComponent({ name: 'RouterLink' }).props('to')).toEqual({ name: 'payroll-payments' })
+    expect(m.canRead).toHaveBeenCalledWith('payroll.payments')
   })
 
   it('ukáže odznak porovnání s vytěženou přílohou tohoto dokladu', () => {

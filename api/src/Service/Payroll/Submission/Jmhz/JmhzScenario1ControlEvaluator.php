@@ -378,16 +378,7 @@ final class JmhzScenario1ControlEvaluator
                 . ' žádá katalog dolní mez 7,171 %, která by odmítla i správné'
                 . ' podání. Vynucuje se jen tolerance.',
         ];
-        if ($this->version !== JmhzSpecVersion::V2027) {
-            return $deviations;
-        }
-
-        return $deviations + [
-            370 => 'Katalog omezuje příspěvek na spoření (10417) částkou za'
-                . ' kalendářní rok. Z jednoho hlášení je vidět jen měsíc, proto'
-                . ' se vynucuje jen to, že mez nepřekročí měsíční hodnota; součet'
-                . ' za rok porovná ČSSZ.',
-        ];
+        return $deviations;
     }
 
     public function handles(int $controlId): bool
@@ -480,7 +471,7 @@ final class JmhzScenario1ControlEvaluator
             if (in_array($controlId, self::REMOVED_IN_2027, true)) {
                 throw new \OutOfBoundsException("Kontrola JMHZ {$controlId} ve verzi 2027 neexistuje.");
             }
-            $verdicts = $this->evaluate2027($controlId, $projection);
+            $verdicts = $this->evaluate2027($controlId, $projection, $context);
             if ($verdicts !== null) {
                 return $verdicts;
             }
@@ -5606,7 +5597,11 @@ final class JmhzScenario1ControlEvaluator
      *
      * @return list<JmhzControlVerdict>|null
      */
-    private function evaluate2027(int $controlId, JmhzAttributeProjection $projection): ?array
+    private function evaluate2027(
+        int $controlId,
+        JmhzAttributeProjection $projection,
+        JmhzControlContext $context,
+    ): ?array
     {
         return match ($controlId) {
             78 => $this->annualSettlementSum2027($projection),
@@ -5629,7 +5624,7 @@ final class JmhzScenario1ControlEvaluator
             362 => $this->deferredIncomeSingleEldpPeriod2027($projection),
             363 => $this->deferredIncomeAfterTerminationHasNoDays2027($projection),
             366 => $this->studentCreditEligibility2027($projection),
-            370 => $this->savingsContributionWithinLimit2027($projection),
+            370 => $this->savingsContributionWithinLimit2027($projection, $context),
             378 => $this->bonusTopUpWithoutChildCredit2027($projection),
             379 => $this->monthlyCreditLimits2027($projection),
             383 => $this->annualSettlementTopUpMinimum2027($projection),
@@ -6068,18 +6063,51 @@ final class JmhzScenario1ControlEvaluator
     }
 
     /** @return list<JmhzControlVerdict> */
-    private function savingsContributionWithinLimit2027(JmhzAttributeProjection $projection): array
-    {
-        $limit = $this->parameters->integerValue('source_row_25', $this->periodStart($projection));
-
-        return $this->perForm($projection, static function (JmhzAttributeScope $form) use ($limit): ?string {
+    private function savingsContributionWithinLimit2027(
+        JmhzAttributeProjection $projection,
+        JmhzControlContext $context,
+    ): array {
+        $period = $this->periodStart($projection);
+        $limit = $this->parameters->integerValue('source_row_25', $period);
+        $january = substr($period, 5, 2) === '01';
+        $reported = false;
+        $monthly = [];
+        $verdicts = [];
+        $part = JmhzAttributeProjection::PART_FORM;
+        foreach ($projection->forms() as $form) {
             $amount = $form->integer('10417');
-            if ($amount === null || $amount <= $limit) {
-                return null;
+            if ($amount === null) {
+                continue;
             }
+            $reported = true;
+            if ($amount <= 0) {
+                continue;
+            }
+            $person = $form->value('10051');
+            $key = $person ?? 'form-' . $form->ordinal;
+            $monthly[$key] = ($monthly[$key] ?? 0) + $amount;
+            $prior = $january ? 0 : ($context->priorSavingsMinor[$key] ?? null);
+            if ($monthly[$key] > $limit || (is_int($prior) && $prior + $monthly[$key] * 100 > $limit * 100)) {
+                $verdicts[] = JmhzControlVerdict::failed(
+                    $part,
+                    $form->ordinal,
+                    "Součet osvobozených příspěvků zaměstnavatele na spoření od ledna překračuje roční mez {$limit} Kč.",
+                );
+            } elseif (!is_int($prior) || $prior < 0) {
+                $verdicts[] = new JmhzControlVerdict(
+                    JmhzControlOutcome::Unverifiable,
+                    $part,
+                    $form->ordinal,
+                    'Pro kontrolu ročního limitu spoření chybí čerpání za předchozí měsíce. Ověřte OIČ a převzaté stavy zaměstnance.',
+                );
+            }
+        }
 
-            return "Příspěvek zaměstnavatele na produkty spoření {$amount} Kč překračuje roční mez {$limit} Kč.";
-        });
+        if (!$reported) {
+            return [JmhzControlVerdict::notApplicable($part, 'Žádná součást nevykazuje příspěvek na spoření.')];
+        }
+
+        return $verdicts === [] ? [JmhzControlVerdict::passed($part)] : $verdicts;
     }
 
     /** @return list<JmhzControlVerdict> */

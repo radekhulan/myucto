@@ -498,6 +498,9 @@ final class PayrollRunStatutoryInputAssembler
             $personReference,
             $periodStart,
         );
+        $allocation = $this->object($person[PayrollRunSocialCapAllocation::FIELD] ?? null);
+        $orderedEmploymentIds = $allocation['employment_ids'] ?? [];
+        $allocationOrders = is_array($orderedEmploymentIds) ? array_flip($orderedEmploymentIds) : [];
         $relationships = [];
         foreach ($employments as $employmentSnapshot) {
             $relationship = $this->socialRelationship(
@@ -506,6 +509,7 @@ final class PayrollRunStatutoryInputAssembler
                 $periodStart,
                 $periodEnd,
                 $riskySavingsRuleset,
+                $allocationOrders[$employmentSnapshot['employment']['id'] ?? 0] ?? null,
             );
             if ($relationship !== null) {
                 $relationships[] = $relationship;
@@ -552,6 +556,7 @@ final class PayrollRunStatutoryInputAssembler
         string $periodStart,
         string $periodEnd,
         ?array $riskySavingsRuleset,
+        ?int $annualMaximumAllocationOrder,
     ): ?SocialInsuranceRelationshipInput {
         if (!is_array($snapshot) || array_is_list($snapshot)) {
             $this->issue(
@@ -794,6 +799,7 @@ final class PayrollRunStatutoryInputAssembler
                 $components,
                 partTimeEmployerDiscount: $discountEvidence,
                 employerRateCategory: $rateCategory,
+                annualMaximumAllocationOrder: $annualMaximumAllocationOrder,
                 partTimeEmployerDiscountEvidenceReference: $discountEvidenceReference,
                 participationAggregationGroup: $mapping->aggregationGroup,
                 employerRateCategoryEvidenceReference: $rateCategoryEvidence,
@@ -1067,12 +1073,7 @@ final class PayrollRunStatutoryInputAssembler
         if ($worked === null || $paidUnworked === null) {
             return null;
         }
-        // Svátky v jinak pracovní dny přičítá souhrn od v7 do 10276 kvůli
-        // hlášení (pokyny MPSV). Pro § 7a se nezapočítávaly dřív a neodečtené
-        // by změnily nárok na slevu bez zákonného důvodu, jen verzí souhrnu.
-        $holiday = $this->nonNegativeInt($values['holiday_millihours'] ?? 0) ?? 0;
-
-        return $worked + $paidUnworked - $holiday;
+        return $worked + $paidUnworked;
     }
 
     /** Sjednaná týdenní pracovní doba v tisícinách hodiny (§ 7a odst. 2). */
@@ -1866,8 +1867,8 @@ final class PayrollRunStatutoryInputAssembler
             $periodStart,
         );
         if ($state === null) {
-            // Bez počátečního stavu se počítá od nuly; roční maximum hlídá
-            // výpočet (SocialInsuranceMonthCalculator, yearToDateUnknown).
+            // Nula je zástupná hodnota. Výpočet při neznámém ročním úhrnu
+            // dokončí jen měsíce bez kladného pojistného základu.
             return isset($this->missingAccumulators[$personReference]['social_insurance']) ? 0 : null;
         }
         $value = $this->nonNegativeInt(

@@ -22,6 +22,14 @@ function i18n(locale: 'cs' | 'en') {
 }
 
 describe('navigace nálezů měsíčního hlášení', () => {
+  it('otevře počáteční stavy osoby i při více vztazích', () => {
+    expect(jmhzRemediationTarget(
+      blocker({ code: 'jmhz_2027_source_missing', entity_type: 'person', remediation: { kind: 'opening_balances', field: null } }),
+      47,
+      { period: '2027-01', employments: [{ id: 1, employee_id: 47 }, { id: 2, employee_id: 47 }] },
+    )).toEqual({ name: 'payroll-people', query: { person: '47', panel: 'opening_balances' } })
+  })
+
   it('druh nápravy bere ze serveru a teprve bez něj odhaduje podle entity', () => {
     expect(jmhzRemediationKind(blocker({ remediation: { kind: 'averages', field: null } }))).toBe('averages')
     expect(jmhzRemediationKind(blocker({ entity_type: 'person' }))).toBe('employee_identity')

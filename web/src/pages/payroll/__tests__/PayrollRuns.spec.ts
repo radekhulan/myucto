@@ -6,6 +6,7 @@ import type { PayrollRun, PayrollRunReadiness, PayrollRunValidation } from '@/ap
 vi.mock('@/composables/useSessionAwarePolling', () => ({ useSessionAwarePolling: vi.fn() }))
 
 const m = vi.hoisted(() => ({
+  query: {} as Record<string, string>,
   runs: vi.fn(),
   runDetail: vi.fn(),
   runPeople: vi.fn(),
@@ -40,7 +41,7 @@ vi.mock('vue-router', () => ({
   RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' },
   useRouter: () => ({ push: m.push, replace: m.replace }),
   // Období si stránka drží v URL, ať přežije obnovení i sdílený odkaz.
-  useRoute: () => ({ query: {}, fullPath: '/payroll/runs?period=2026-02' }),
+  useRoute: () => ({ query: m.query, fullPath: '/payroll/runs?period=2026-02' }),
 }))
 
 vi.mock('@/api/payroll', () => ({
@@ -160,6 +161,7 @@ describe('PayrollRuns', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    m.query = {}
     m.canRead.mockReturnValue(true)
     m.canWrite.mockReturnValue(true)
     m.runs.mockResolvedValue([run()])
@@ -1567,6 +1569,80 @@ describe('PayrollRuns', () => {
     expect(m.error).not.toHaveBeenCalled()
     expect(document.body.querySelector('[data-test="run-override-error"]')?.textContent)
       .toContain('již nelze schválit')
+  })
+
+  it.each([false, true])('uloží pouze úplné a doložené pořadí při rozdělení ročního stropu, přímý odkaz %s', async direct => {
+    if (direct) m.query = { period: '2026-08', social_cap: '1' }
+    m.runs.mockResolvedValue([run({
+      status: 'calculated',
+      available_commands: ['refresh_inputs'],
+      validations: [validation({
+        severity: 'blocker',
+        code: 'statutory_calculation_manual_review',
+        entity_type: 'employee',
+        entity_id: 42,
+        message: 'K rozdělení zbývá 10 000,00 Kč.',
+        remediation_path: '/payroll/runs?social_cap=1',
+        requires_override: false,
+      })],
+    })])
+    m.runPerson.mockResolvedValue({
+      person: { full_name: 'Syntetická osoba', employments: [{ id: 21, code: 'HPP-A' }, { id: 22, code: 'HPP-B' }] },
+      result: { statutory: { social_insurance: {
+        unallocated_annual_maximum_base_minor_units: 1_000_000,
+        relationships: [
+          { relationship_id: 'employment:21', assessment_base_minor_units: 2_000_000, participation: { status: 'participates' } },
+          { relationship_id: 'employment:22', assessment_base_minor_units: 2_500_000, participation: { status: 'participates' } },
+        ],
+      } } },
+    })
+    m.commandRun.mockResolvedValue({ to_status: 'inputs_locked', outcome: null })
+
+    const wrapper = mount(PayrollRuns, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    if (!direct) await wrapper.get('[data-test="payroll-social-cap-open"]').trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.get('[data-test="payroll-social-cap-dialog"]')
+    const orders = dialog.findAll('select')
+    const save = () => wrapper.get('[data-test="payroll-social-cap-save"]')
+    expect(m.runPerson).toHaveBeenCalledWith(15, 42)
+    expect(save().attributes('disabled')).toBeDefined()
+    await dialog.get('input').setValue('synthetic:cap-document')
+    await orders[0]!.setValue('1')
+    await orders[1]!.setValue('1')
+    expect(save().attributes('disabled')).toBeDefined()
+    orders[0]!.element.selectedIndex = 2
+    await orders[0]!.trigger('change')
+    expect(orders.map(order => order.element.value)).toEqual(['2', '1'])
+    expect(save().attributes('disabled')).toBeUndefined()
+    await save().trigger('click')
+    await flushPromises()
+
+    expect(m.commandRun).toHaveBeenCalledWith(15, 'refresh_inputs', {
+      row_version: 2,
+      social_cap_allocation: { employee_id: 42, employment_ids: [22, 21], evidence_reference: 'synthetic:cap-document' },
+    }, expect.any(String))
+  })
+
+  it('nabídne úpravu doloženého pořadí zvlášť pro každou osobu se stejným zbytkem stropu', async () => {
+    m.runs.mockResolvedValue([run({
+      status: 'calculated',
+      available_commands: ['refresh_inputs'],
+      validations: [42, 43].map(employeeId => validation({
+        id: employeeId,
+        severity: 'info',
+        code: 'social_cap_allocation_applied',
+        entity_type: 'employee',
+        entity_id: employeeId,
+        message: 'Zbytek ročního stropu 10 000,00 Kč byl rozdělen podle doloženého pořadí.',
+        remediation_path: '/payroll/runs?social_cap=1',
+        requires_override: false,
+      })),
+    })])
+    const wrapper = mount(PayrollRuns)
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="payroll-social-cap-open"]')).toHaveLength(2)
   })
 
   it('shows who approved the exception and why, and lets it be taken back', async () => {

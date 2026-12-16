@@ -2425,7 +2425,7 @@ describe('EmploymentCard', () => {
 
     const wrapper = await mountCard(started, {
       props: { employment: started, canWrite: true },
-      global: { stubs: actionBarStub },
+      global: { stubs: { ...actionBarStub, RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' } } },
     })
     await wrapper.get('[data-test="action-correct-actual-start"]').trigger('click')
     const form = wrapper.get('[data-test="employment-actual-start-correction"]')
@@ -2434,6 +2434,13 @@ describe('EmploymentCard', () => {
       .find(component => form.element.contains(component.element))
     dateInput!.vm.$emit('update:modelValue', '2026-01-05')
     await wrapper.get('[data-test="employment-actual-start-note"]').setValue('Překlep v datu')
+
+    vi.mocked(payrollApi.correctEmploymentActualStart).mockRejectedValueOnce({
+      response: { data: { error: { code: 'payroll_actual_start_settled', settled_period: '2026-01-01', message: 'Uzavřeno' } } },
+    })
+    await form.trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[data-test="actual-start-run"]').attributes('data-to')).toBe(JSON.stringify({ name: 'payroll-runs', query: { period: '2026-01' } }))
 
     vi.mocked(payrollApi.correctEmploymentActualStart).mockResolvedValue({ ...started, actual_start_date: '2026-01-05', row_version: 2 })
     await form.trigger('submit')

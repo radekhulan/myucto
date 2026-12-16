@@ -135,6 +135,26 @@ final class PayrollOpeningBalanceLockTest extends TestCase
         );
     }
 
+    public function testFullYearLocksOverrideSubmissionEvenForUnreportedHealthChanges(): void
+    {
+        $month = $this->month(1, 4_000_000);
+        $this->service->save($this->supplierId, $this->employeeId, 2026, [$month], '', null);
+        $revisionId = $this->createApprovedRevision('2026-02-01');
+        $this->createSubmittedSubmission($revisionId, '2026-02-01', '2026-02-28');
+        $month['health_assessment_base_minor_units'] += 100;
+        self::assertNull($this->service->lockReasonForChange($this->supplierId, $this->employeeId, 2026, [$month]));
+        $this->createAnnualDocument(2026, 'taxable_income_advance_certificate');
+        self::assertFalse($this->service->lockAllowsUnreportedChanges($this->supplierId, $this->employeeId, 2026));
+        self::assertStringContainsString('roční doklad', (string) $this->service->lockReasonForChange($this->supplierId, $this->employeeId, 2026, [$month]));
+        $this->db->pdo()->prepare(
+            "INSERT INTO payroll_year_closures (supplier_id, calendar_year, status, row_version, closed_at)
+             VALUES (?, 2026, 'closed', 1, NOW())"
+        )->execute([$this->supplierId]);
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessageMatches('/uzavřený.*roční doklad.*podané hlášení/u');
+        $this->service->save($this->supplierId, $this->employeeId, 2026, [$month], '', null);
+    }
+
     /** Podání za jinou osobu se téhle nesmí dotknout. */
     public function testSubmissionForAnotherPersonLeavesTheOpeningEditable(): void
     {

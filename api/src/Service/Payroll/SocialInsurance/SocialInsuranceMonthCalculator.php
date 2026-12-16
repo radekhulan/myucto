@@ -383,18 +383,8 @@ final class SocialInsuranceMonthCalculator
                 $fact->assessmentBaseMinorUnits,
             );
         }
-        /*
-         * Neznámý úhrn předchozích měsíců roku (převzetí mezd v průběhu roku
-         * bez počátečních stavů) mění pojistné jen přes roční maximální
-         * vyměřovací základ (§ 15a zákona č. 589/1992 Sb.). Ten nemohl být
-         * dosažen, když ani měsíční základ násobený počtem měsíců roku do
-         * tohoto včetně na něj nedosáhne; jinak výpočet počká na počáteční stav.
-         */
-        if ($input->yearToDateUnknown && $participatingBase > 0) {
-            $months = (int) substr($calculationDate, 5, 2);
-            if ($participatingBase * $months >= $this->moneyParameter($ruleset, 'maximum_assessment_base.yearly')) {
-                $issues[] = 'annual_accumulator_missing';
-            }
+        if ($input->yearToDateUnknown && $participatingBase > 0 && substr($calculationDate, 5, 2) !== '01') {
+            $issues[] = 'annual_accumulator_missing';
         }
         $issues = array_values(array_unique($issues));
         sort($issues, SORT_STRING);
@@ -430,8 +420,8 @@ final class SocialInsuranceMonthCalculator
             ),
         );
         if (
-            $employee->cappedAssessmentBaseMinorUnits < $participatingBase
-            && $this->participatingRelationshipCount($decisions) > 1
+            $employee->cappedAssessmentBaseMinorUnits > 0
+            && $employee->cappedAssessmentBaseMinorUnits < $participatingBase
             && !$this->hasUnambiguousMaximumAllocationOrder($facts, $decisions)
         ) {
             $issues = ['annual_maximum_relationship_allocation_order_required'];
@@ -452,6 +442,7 @@ final class SocialInsuranceMonthCalculator
                 null,
                 $this->relationshipResults($facts, $decisions, []),
                 $issues,
+                $employee->cappedAssessmentBaseMinorUnits,
             );
         }
         $allocations = $this->allocateCappedBase(
@@ -510,7 +501,7 @@ final class SocialInsuranceMonthCalculator
                 $facts,
                 $decisions,
                 $allocations,
-                $this->partTimeDiscountOutcomes($ruleset, $facts),
+                $this->partTimeDiscountOutcomes($ruleset, $facts, $decisions),
                 $contributions,
             ),
             [],
@@ -652,11 +643,13 @@ final class SocialInsuranceMonthCalculator
      * doby (10373), takže se nesmí počítat podruhé jinde.
      *
      * @param list<SocialRelationshipFacts> $facts
+     * @param array<string,SocialParticipationDecision> $decisions
      * @return array<string,array{outcome:SocialPartTimeDiscountOutcome,weekly_millihours:int}>
      */
     private function partTimeDiscountOutcomes(
         PayrollRulesetVersion $ruleset,
         array $facts,
+        array $decisions,
     ): array {
         $claim = null;
         foreach ($facts as $fact) {
@@ -684,7 +677,9 @@ final class SocialInsuranceMonthCalculator
             if ($relationship->kind !== SocialEmploymentKind::Employment) {
                 continue;
             }
-            $baseSum = $this->add($baseSum, $fact->assessmentBaseMinorUnits);
+            if ($decisions[$relationship->relationshipId]->status === SocialParticipationStatus::Participates) {
+                $baseSum = $this->add($baseSum, $fact->assessmentBaseMinorUnits);
+            }
             $millihours = $this->add(
                 $millihours,
                 $relationship->partTimeDiscountAssessableMillihours ?? 0,
@@ -1001,16 +996,6 @@ final class SocialInsuranceMonthCalculator
         );
     }
 
-    /** @param array<string, SocialParticipationDecision> $decisions */
-    private function participatingRelationshipCount(array $decisions): int
-    {
-        return count(array_filter(
-            $decisions,
-            static fn (SocialParticipationDecision $decision): bool =>
-                $decision->status === SocialParticipationStatus::Participates,
-        ));
-    }
-
     /**
      * @param list<SocialRelationshipFacts> $facts
      * @param array<string, SocialParticipationDecision> $decisions
@@ -1021,20 +1006,15 @@ final class SocialInsuranceMonthCalculator
     ): bool {
         $orders = [];
         foreach ($facts as $fact) {
-            if (
-                $decisions[$fact->relationship->relationshipId]->status !==
-                SocialParticipationStatus::Participates
+            if ($fact->assessmentBaseMinorUnits > 0
+                && $decisions[$fact->relationship->relationshipId]->status === SocialParticipationStatus::Participates
             ) {
-                continue;
+                $orders[] = $fact->relationship->annualMaximumAllocationOrder;
             }
-            $order = $fact->relationship->annualMaximumAllocationOrder;
-            if ($order === null || in_array($order, $orders, true)) {
-                return false;
-            }
-            $orders[] = $order;
         }
 
-        return true;
+        return count($orders) <= 1
+            || (!in_array(null, $orders, true) && count(array_unique($orders)) === count($orders));
     }
 
     private function moneyParameter(PayrollRulesetVersion $ruleset, string $key): int

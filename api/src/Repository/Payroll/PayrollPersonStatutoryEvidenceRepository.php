@@ -1073,6 +1073,13 @@ final class PayrollPersonStatutoryEvidenceRepository
 
     private function assertMonthAligned(string $key, string $from, ?string $to): void
     {
+        if ($key === 'social_jurisdictions' && (substr($from, 8, 2) !== '01'
+            || ($to !== null && (new DateTimeImmutable($to))->format('Y-m-t') !== $to))) {
+            throw new InvalidArgumentException(
+                'Změnu příslušnosti k sociálnímu pojištění uprostřed měsíce zatím nelze zpracovat. '
+                . 'Neměňte skutečná data podle dokladů. Před schválením vyřešte tento měsíc s mzdovou účetní mimo automatický výpočet.',
+            );
+        }
         if (substr($from, 8, 2) !== '01') {
             throw new InvalidArgumentException(sprintf(
                 'Evidence „%s“ se zadává po celých měsících — začátek %s musí'

@@ -141,6 +141,7 @@ final readonly class JmhzScenario1XmlDryRunService
         // XSD hlídá tvar, katalog kontrol obsah. Teprve oboje dohromady říká,
         // jestli by ČSSZ podání přijala — a mezera v pokrytí katalogu se musí
         // projevit jako nepřipravenost, ne jako zelený test.
+        $prior = $this->documents->priorSavingsMinor($supplierId, $document);
         $reports = [];
         foreach ($result['packages'] as $package) {
             $reports[] = $this->controls->validate(
@@ -148,6 +149,7 @@ final readonly class JmhzScenario1XmlDryRunService
                 new JmhzControlContext(
                     PayrollSubmissionCalendar::today($this->clock->now()),
                     schemaValidated: true,
+                    priorSavingsMinor: $prior,
                 ),
             );
         }

@@ -491,7 +491,7 @@ hlášením najdete v [Přechodu mezd v průběhu roku](113_Prechod_mezd_v_prube
 | Rozpad daně ukazuje **Vyžaduje ruční kontrolu** | Prohlášení je vedené jako neověřené, u podepsaného chybí rezidence, nebo chybí nárok na dítě | Opravte podklad na kartě osoby a vytvořte novou revizi výpočtu. Chybějící záznam o prohlášení výpočet nezastaví ([§ 80.11.13](#801113-zakonne-vychozi-stavy-ve-vypoctu)). |
 | Nedokončený zákonný výpočet u většiny lidí po importu | Osoby nemají rezidenci ani příslušnost k pojištění | **Doplnit výchozí údaje (N osob)** ([§ 80.7](#807-krok-za-krokem-doplneni-zakonnych-udaju-po-importu)). |
 | Výpočet zdravotního pojištění skončí chybou | Osoba nemá zdravotní pojišťovnu (hlášení JMHZ ji nenese) a v měsíci jí vzniká účast na pojištění | U nálezu klikněte na **Zdravotní pojišťovny hromadně**. Dohodu bez účasti výpočet bez pojišťovny spočítá. |
-| Varování o chybějících počátečních ročních úhrnech | Mzdy roku jste převzali v jeho průběhu | Naimportujte počáteční stavy v `Mzdy → Podání a hlášení → Import podání ČSSZ`. Výpočet zatím pokračuje od nuly ([§ 80.11.13](#801113-zakonne-vychozi-stavy-ve-vypoctu)). |
+| Varování o chybějících počátečních ročních úhrnech | Mzdy roku jste převzali v jeho průběhu | Naimportujte počáteční stavy v `Mzdy → Podání a hlášení → Import podání ČSSZ`. Od února při kladném základu sociálního pojištění výpočet osoby počká na doložený úhrn ([§ 80.11.13](#801113-zakonne-vychozi-stavy-ve-vypoctu)). |
 | Varování, že příspěvek na stravování je celý zdaněný | Stravné MPSV na nový rok ještě nevyšlo | Po vyhlášení vyhlášky dorovnejte osvobozenou část opravou vstupu. |
 | Test JMHZ hlásí **Chybí ověřené číselníkové údaje pracoviště.** | Vztah nemá místo výkonu práce z číselníku ČSSZ | **Doplnit pracoviště**, pak nová revize běhu. |
 | Schválení zablokováno kvůli pravidlům | Legislativní pravidla pro období nejsou aktivní nebo úplná | Nechte aktivovat pravidla v `Mzdy → Nastavení mezd → Legislativní pravidla mezd`. |
@@ -878,11 +878,23 @@ s odkazem na hromadnou opravu:
   osobu zastaví. U pracovního poměru se chybějící údaj hlásí jako dřív.
   Kód pojišťovny vyžaduje registrace u ČSSZ (kód 999, není-li znám)
   a příslušnost měsíční hlášení JMHZ; to hlídají jejich kontroly.
-- **Počáteční roční úhrny** při převzetí mezd v průběhu roku: záloha, srážka
-  i slevy jsou měsíční, daň se proto počítá od nuly. Sociální pojištění
-  zastaví jen příjem, který mohl dosáhnout ročního maximálního vyměřovacího
-  základu (měsíční základ krát počet měsíců roku). Úhrny potřebuje roční
-  zúčtování a potvrzení o příjmech.
+- **Počáteční roční úhrny** při převzetí mezd v průběhu roku: měsíční výpočet
+  daně může pokračovat. V lednu ještě není co sčítat. Od února při kladném
+  základu sociálního pojištění doložte
+  dřívější základy u téhož zaměstnavatele kvůli ročnímu stropu. Údaje zapište
+  na kartě pracovního vztahu v části **Počáteční stavy** nebo je načtěte přes
+  **Mzdy → Importy → JMHZ**. Nulový stav uložte, pokud jste ověřili, že
+  zaměstnanec u vás dříve v tomto roce pojistný příjem neměl. Při nulovém
+  základu za aktuální měsíc úhrn výši pojistného neovlivní. Úhrny potřebuje
+  také roční zúčtování a potvrzení o příjmech.
+- **Roční strop sociálního pojištění** u souběžných vztahů: je-li strop už vyčerpán,
+  pojistné je nulové. Pokud zbývající část nestačí na všechny kladné základy,
+  v kontrolách vypočteného běhu klikněte na **Doložit pořadí vztahů**. Podle
+  podkladu vyberte pořadí od 1 pro vztah, kterému se zbývající základ přiřadí
+  jako první. Uveďte odkaz na doklad a použijte **Uložit pořadí a přepočítat**.
+  Pořadí se uloží do revize spolu s odkazem a autorem. Před schválením
+  je můžete ze stejného místa upravit. Při změně podkladů zaměstnance
+  jej posuďte znovu podle aktuálního výpočtu.
 - **Příspěvek na stravování** před vyhláškou o stravném na nový rok se
   schválí jako celý zdanitelný a pojistný příjem s poznámkou; osvobozenou
   část dorovnejte opravou po vyhlášení.

@@ -690,6 +690,30 @@ final class PayrollRunSnapshotBatchLoadTest extends TestCase
         self::assertTrue($term['tax_declaration_signed']);
     }
 
+    public function testDimensionAssignedOnMidMonthStartIsFrozen(): void
+    {
+        $this->seed(1);
+        $employmentId = $this->ids(
+            'SELECT id FROM payroll_employments WHERE supplier_id = ? ORDER BY id',
+            [$this->supplierId],
+        )[0];
+        $this->db->pdo()->prepare(
+            'UPDATE payroll_employments SET start_date = ?, actual_start_date = ? WHERE supplier_id = ? AND id = ?',
+        )->execute(['2026-06-15', '2026-06-15', $this->supplierId, $employmentId]);
+        $dimensionId = $this->seedDimension('activity', 'HOSPODARSKA', '521.200');
+        $this->assignDimension($employmentId, $dimensionId, '2026-06-15');
+
+        $employment = $this->build()->data['people'][0]['employments'][0];
+
+        self::assertSame($employmentId, $employment['employment']['id']);
+        self::assertSame([[
+            'type' => 'activity',
+            'code' => 'HOSPODARSKA',
+            'name' => 'HOSPODARSKA',
+            'default_account_code' => '521.200',
+        ]], $employment['dimensions']);
+    }
+
     public function testDimensionEffectiveAfterThePeriodIsNotFrozenIn(): void
     {
         $this->seed(1);

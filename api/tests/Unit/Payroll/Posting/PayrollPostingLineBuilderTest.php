@@ -2310,6 +2310,43 @@ final class PayrollPostingLineBuilderTest extends TestCase
         ], $net);
     }
 
+    public function testSplitOfThreeTypesKeepsExactAmountsForLargeWage(): void
+    {
+        $snapshot = $this->snapshotWithSplit(9_001, 999);
+        $employment = &$snapshot['people'][0]['employments'][0];
+        $employment['inputs'][0]['amount_minor'] = 13_000_000;
+        foreach (['project' => 8, 'activity' => 9] as $type => $typeId) {
+            foreach ([1 => 9_001, 2 => 999] as $index => $share) {
+                $employment['dimensions'][] = $this->dimension($type, strtoupper($type) . $index, null) + [
+                    'share_bp' => $share,
+                    'dimension_type_id' => $typeId,
+                    'dimension_value_id' => $typeId * 10 + $index,
+                ];
+            }
+        }
+        $result = $this->calculatedResult();
+        $result['source_snapshot_hash'] = $this->snapshotHash($snapshot);
+        $result['people'][0]['employments'][0] = $this->resultEmployment(101, 1, 13_000_000);
+        $result['people'][0]['totals']['cash_payable_minor'] += 12_900_000;
+        $result['people'][0]['payable_after_enforcement_minor'] += 12_900_000;
+        $sets = $this->statutorySetsWithRelationships();
+        $sets['net_pay']['people'][0]['result_snapshot']['net_payable_minor_units'] += 12_900_000;
+
+        $preview = $this->builder->build($snapshot, $result, $sets, PayrollAccountingDefaults::codes());
+
+        self::assertSame([
+            '7:71,8:81,9:91' => 9_480_159,
+            '7:71,8:81,9:92' => 1_052_181,
+            '7:71,8:82,9:91' => 1_052_181,
+            '7:71,8:82,9:92' => 116_779,
+            '7:72,8:81,9:91' => 1_052_181,
+            '7:72,8:81,9:92' => 116_779,
+            '7:72,8:82,9:91' => 116_779,
+            '7:72,8:82,9:92' => 12_961,
+        ], $this->dimensionMap($preview->lines, '521', 'debit'));
+        self::assertSame($preview->debitTotalMinor, $preview->creditTotalMinor);
+    }
+
     /**
      * Rozpad dvou typů najednou (středisko 70/30 × zakázka 50/50) dá čtyři
      * části s vahami 35/35/15/15 a každá nese obě firemní dimenze.

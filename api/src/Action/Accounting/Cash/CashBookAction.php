@@ -54,7 +54,7 @@ final class CashBookAction
     ];
 
     /** Hodnoty `cash_documents.purpose` (migrace 1019) — whitelist filtru knihy. */
-    private const PURPOSES = ['sale', 'purchase', 'invoice_payment', 'purchase_payment', 'transfer', 'other'];
+    private const PURPOSES = ['sale', 'purchase', 'invoice_payment', 'purchase_payment', 'transfer', 'other', 'payroll'];
 
     public function __construct(
         private readonly CashRegisterService $registers,

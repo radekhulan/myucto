@@ -36,9 +36,7 @@ final class TaxEvidenceYearLock
                 $pdo->beginTransaction();
             }
             try {
-                $lock = $pdo->prepare('SELECT id FROM supplier WHERE id = ? FOR UPDATE');
-                $lock->execute([$supplierId]);
-                $lock->closeCursor();
+                self::lockSupplier($pdo, $supplierId);
                 $result = $operation();
                 if ($ownTransaction) {
                     $pdo->commit();
@@ -61,6 +59,38 @@ final class TaxEvidenceYearLock
         $stmt->execute([$supplierId, $year]);
 
         return $stmt->fetchColumn() !== false;
+    }
+
+    public static function assertOpenForMovementMutation(Connection $db, int $supplierId, string $date, bool $isTaxEvidenceDocument = false): void
+    {
+        $year = (int) substr($date, 0, 4);
+        $pdo = $db->pdo();
+        if (!$isTaxEvidenceDocument) {
+            $supplier = $pdo->prepare(
+                "SELECT accounting_mode = 'tax_evidence' OR EXISTS (
+                    SELECT 1 FROM tax_evidence_closings WHERE supplier_id = supplier.id AND year = ? AND status = 'final'
+                ) FROM supplier WHERE id = ?"
+            );
+            $supplier->execute([$year, $supplierId]);
+            if (!(bool) $supplier->fetchColumn()) {
+                return;
+            }
+        }
+        self::lockSupplier($pdo, $supplierId);
+        $closing = $pdo->prepare(
+            "SELECT 1 FROM tax_evidence_closings WHERE supplier_id = ? AND year = ? AND status = 'final' FOR UPDATE"
+        );
+        $closing->execute([$supplierId, $year]);
+        if ($closing->fetchColumn() !== false) {
+            throw new \DomainException(self::message($year));
+        }
+    }
+
+    private static function lockSupplier(\PDO $pdo, int $supplierId): void
+    {
+        $lock = $pdo->prepare('SELECT id FROM supplier WHERE id = ? FOR UPDATE');
+        $lock->execute([$supplierId]);
+        $lock->closeCursor();
     }
 
     public static function message(int $year): string

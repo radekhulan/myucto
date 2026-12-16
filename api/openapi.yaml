@@ -25277,7 +25277,7 @@ paths:
         - { in: query, name: to, schema: { type: string, format: date } }
         - { in: query, name: q, schema: { type: string }, description: "Fulltext přes popis, partnera a číslo dokladu; diakritiku ignoruje" }
         - { in: query, name: doc_type, schema: { type: string, enum: [in, out] } }
-        - { in: query, name: purpose, schema: { type: string, enum: [sale, purchase, invoice_payment, purchase_payment, transfer, other] } }
+        - { in: query, name: purpose, schema: { type: string, enum: [sale, purchase, invoice_payment, purchase_payment, transfer, other, payroll] } }
         - { in: query, name: sort_dir, schema: { type: string, enum: [asc, desc], default: asc }, description: "desc = od nejnovějšího pohybu. Mění jen pořadí řádků a stránkování; `balance` je dál zůstatek po pohybu v chronologickém pořadí." }
         - { in: query, name: page, schema: { type: integer } }
         - { in: query, name: per_page, schema: { type: integer } }
@@ -25299,7 +25299,7 @@ paths:
         - { in: query, name: to, schema: { type: string, format: date } }
         - { in: query, name: q, schema: { type: string } }
         - { in: query, name: doc_type, schema: { type: string, enum: [in, out] } }
-        - { in: query, name: purpose, schema: { type: string, enum: [sale, purchase, invoice_payment, purchase_payment, transfer, other] } }
+        - { in: query, name: purpose, schema: { type: string, enum: [sale, purchase, invoice_payment, purchase_payment, transfer, other, payroll] } }
       responses:
         '200': { description: PDF, content: { application/pdf: { schema: { type: string, format: binary } } } }
 
@@ -26615,7 +26615,7 @@ paths:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: query, name: register_id, schema: { type: integer } }
         - { in: query, name: doc_type, schema: { type: string, enum: [in, out] } }
-        - { in: query, name: purpose, schema: { type: string, enum: [sale, purchase, invoice_payment, purchase_payment, transfer, other] } }
+        - { in: query, name: purpose, schema: { type: string, enum: [sale, purchase, invoice_payment, purchase_payment, transfer, other, payroll] } }
         - { in: query, name: status, schema: { type: string, enum: [draft, posted, reversed] } }
         - { in: query, name: from, schema: { type: string, format: date } }
         - { in: query, name: to, schema: { type: string, format: date } }
@@ -26659,7 +26659,7 @@ paths:
         - $ref: '#/components/parameters/SupplierIdHeader'
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [register_id, doc_type, purpose, issue_date, description, total_amount], properties: { register_id: { type: integer }, doc_type: { type: string, enum: [in, out] }, purpose: { type: string, enum: [sale, purchase, invoice_payment, purchase_payment, transfer, other] }, issue_date: { type: string, format: date }, tax_date: { type: string, format: date }, partner_name: { type: string }, partner_ic: { type: string }, partner_dic: { type: string }, description: { type: string }, vat_mode: { type: string, enum: [none, vat] }, total_amount: { type: number }, amount_foreign: { type: number, nullable: true, description: "Částka v měně pokladny u valutové pokladny (§11); CZK ekvivalent do total_amount dopočítá server" }, fx_rate: { type: number, description: "Ruční kurz; vynechte, ať se použije kurz ČNB k datu vystavení" }, vat_lines: { type: array, items: { type: object, properties: { vat_rate: { type: number }, base_amount: { type: number }, vat_amount: { type: number }, vat_deduction: { type: string, enum: [full, none, proportional, reduced], default: full, description: "Rozsah nároku na odpočet DPH řádku (§ 75/76)" }, vat_deduction_percent: { type: number, default: 100, description: "Poměrný / skutečný roční koeficient odpočtu v procentech (0–100)" }, tax_treatment: { type: string, enum: [deductible, non_deductible, not_expense], default: deductible, description: "Uznatelnost řádku pro daň z příjmů (§ 24/25), nezávislá na DPH" }, is_fixed_asset: { type: boolean, default: false, description: "Pořízení dlouhodobého majetku (§ 4 odst. 4) — hodnota se v přiznání uvede navíc na ř. 47. Uplatní se jen u výdajového dokladu (doc_type=out); u příjmového se ignoruje." } } } }, invoice_id: { type: integer }, purchase_invoice_id: { type: integer }, rule_key: { type: string }, counter_account_code: { $ref: '#/components/schemas/CashDocumentCounterAccountCode' }, post: { type: boolean, default: true }, eet_device_id: { type: integer, description: "Zařízení EET pro tržbu, když pokladna žádné namapované nemá" } } } } }
+        content: { application/json: { schema: { type: object, required: [register_id, doc_type, purpose, issue_date, description, total_amount], properties: { register_id: { type: integer }, doc_type: { type: string, enum: [in, out] }, purpose: { type: string, enum: [sale, purchase, invoice_payment, purchase_payment, transfer, other, payroll] }, issue_date: { type: string, format: date }, tax_date: { type: string, format: date }, partner_name: { type: string }, partner_ic: { type: string }, partner_dic: { type: string }, description: { type: string }, vat_mode: { type: string, enum: [none, vat] }, total_amount: { type: number }, amount_foreign: { type: number, nullable: true, description: "Částka v měně pokladny u valutové pokladny (§11); CZK ekvivalent do total_amount dopočítá server" }, fx_rate: { type: number, description: "Ruční kurz; vynechte, ať se použije kurz ČNB k datu vystavení" }, vat_lines: { type: array, items: { type: object, properties: { vat_rate: { type: number }, base_amount: { type: number }, vat_amount: { type: number }, vat_deduction: { type: string, enum: [full, none, proportional, reduced], default: full, description: "Rozsah nároku na odpočet DPH řádku (§ 75/76)" }, vat_deduction_percent: { type: number, default: 100, description: "Poměrný / skutečný roční koeficient odpočtu v procentech (0–100)" }, tax_treatment: { type: string, enum: [deductible, non_deductible, not_expense], default: deductible, description: "Uznatelnost řádku pro daň z příjmů (§ 24/25), nezávislá na DPH" }, is_fixed_asset: { type: boolean, default: false, description: "Pořízení dlouhodobého majetku (§ 4 odst. 4) — hodnota se v přiznání uvede navíc na ř. 47. Uplatní se jen u výdajového dokladu (doc_type=out); u příjmového se ignoruje." } } } }, invoice_id: { type: integer }, purchase_invoice_id: { type: integer }, rule_key: { type: string }, counter_account_code: { $ref: '#/components/schemas/CashDocumentCounterAccountCode' }, post: { type: boolean, default: true }, eet_device_id: { type: integer, description: "Zařízení EET pro tržbu, když pokladna žádné namapované nemá" } } } } }
       responses:
         '201': { description: Vytvořeno, content: { application/json: { schema: { type: object } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -55235,7 +55235,30 @@ components:
         employee_id: { type: integer, format: int64 }
         payable_after_enforcement_minor: { type: integer }
         payslip_document: { $ref: '#/components/schemas/PayrollPayslipDocument' }
-        statutory: { type: object, additionalProperties: true }
+        statutory:
+          type: object
+          additionalProperties: true
+          properties:
+            social_cap_allocation_evidence_reference:
+              type: string
+              description: Odkaz na doklad určující pořadí rozdělení ročního maxima mezi souběžné vztahy.
+            social_insurance:
+              type: [object, 'null']
+              additionalProperties: true
+              properties:
+                unallocated_annual_maximum_base_minor_units:
+                  type: integer
+                  description: Zbytek ročního maxima v haléřích čekající na rozdělení.
+                capped_assessment_base_minor_units: { type: integer }
+                relationships:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+                    properties:
+                      relationship_id: { type: string }
+                      assessment_base_minor_units: { type: integer }
+                      annual_maximum_allocation_order: { type: [integer, 'null'], minimum: 0 }
         enforcement: { type: object, additionalProperties: true }
 
     PayrollPayslipDocument:

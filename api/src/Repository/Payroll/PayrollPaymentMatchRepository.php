@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentBatchDiscardScope;
 use MyInvoice\Service\Payroll\PayrollYearCloseGuard;
+use MyInvoice\Service\TaxEvidence\TaxEvidenceYearLock;
 use PDO;
 
 final class PayrollPaymentMatchRepository
@@ -411,6 +412,11 @@ final class PayrollPaymentMatchRepository
                 'invoice_payment_id',
             ),
         ];
+    }
+
+    public function assertTaxEvidenceYearOpen(int $supplierId, string $date): void
+    {
+        TaxEvidenceYearLock::assertOpenForMovementMutation($this->db, $supplierId, $date);
     }
 
     public function evidenceUsedMinor(

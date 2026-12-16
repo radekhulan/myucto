@@ -1482,7 +1482,7 @@ final class GarnishmentCalculatorTest extends TestCase
         ));
 
         self::assertSame(GarnishmentStatus::ManualReview, $result->status);
-        self::assertContains('payment_date_outside_ruleset_2026', $result->issues);
+        self::assertContains('payment_date_outside_ruleset', $result->issues);
         self::assertSame(0, $result->totalWithheldMinorUnits);
     }
 
@@ -1555,7 +1555,7 @@ final class GarnishmentCalculatorTest extends TestCase
             ->calculate($withAgreement);
 
         self::assertSame(GarnishmentStatus::ManualReview, $result->status);
-        self::assertContains('payment_date_outside_ruleset_2026', $result->issues);
+        self::assertContains('payment_date_outside_ruleset', $result->issues);
     }
 
     public function testEverySupportedResultBalancesToGarnishableIncome(): void

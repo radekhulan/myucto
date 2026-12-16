@@ -1082,7 +1082,7 @@ final class PayrollPaymentReconciliationQueryService
                 AND cash_document.issue_date < ?
                 AND cash_document.total_amount <> 0
                 AND cash_document.status IN ("posted", "reversed")
-                AND cash_document.purpose = "other"
+                AND cash_document.purpose IN ("other", "payroll")
                 AND cash_document.invoice_id IS NULL
                 AND cash_document.purchase_invoice_id IS NULL
                 AND cash_document.invoice_payment_id IS NULL'

@@ -10,7 +10,7 @@ function supplierQuery(prefix: '?' | '&'): string {
 
 export type CashDocType = 'in' | 'out'                                   // in = PPD, out = VPD
 export type CashPurpose = 'sale' | 'purchase' | 'invoice_payment'
-                        | 'purchase_payment' | 'transfer' | 'other'      // šestihodnotový (O3/C3)
+                        | 'purchase_payment' | 'transfer' | 'other' | 'payroll'
 export type CashDocumentStatus = 'draft' | 'posted' | 'reversed'         // BE kanon (O2/C2)
 
 /** Rozsah nároku na odpočet DPH u řádku rozpadu (§ 75 poměrný / § 76 koeficient). */

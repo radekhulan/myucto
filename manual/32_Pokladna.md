@@ -192,6 +192,14 @@ Rozepsaný doklad (**Rozpracován**) nemá číslo ani zaúčtování. Vystavít
 > [!WARNING]
 > U dokladu nad **270 000 Kč** se zobrazí upozornění na zákon č. 254/2004 Sb., o omezení plateb v hotovosti. Platbu nad limit mezi týmiž osobami v jeden den je nutné uhradit bezhotovostně. Doklad se přesto uloží.
 
+### Hotovostní výplata mzdy v daňové evidenci
+
+1. V korunové pokladně otevřete **Výdej** a vyberte účel **Výplata mzdy**.
+2. Zadejte datum skutečné výplaty, skutečně vydanou částku a popis, poté doklad vystavte. Kontace, protiúčet a DPH se u výplaty mzdy nevyplňují.
+3. V detailu dokladu zvolte **Otevřít mzdové platby**. V **Mzdy → Platby** vyberte příslušnou mzdovou hotovostní platbu a spárujte s ní doklad. Podle čísla dokladu ověřte v peněžním deníku jeho částku a daňové zařazení.
+
+Při stornu výdajového dokladu dokončete také storno spárování v agendě **Mzdy → Platby**, aby se částka znovu objevila mezi neuhrazenými mzdovými závazky.
+
 ## 32.5 Krok za krokem: doklad s DPH
 
 DPH lze zapnout jen u účelů **Prodej** a **Nákup**. U úhrad faktur, převodů a ostatního je DPH vypnuté (u úhrady faktury nese daň sama faktura). Přepínač **S DPH** se nabízí jen firmě, která je k DUZP dokladu (bez DUZP k datu vystavení) plátcem DPH. Neplátce a identifikovaná osoba ho nevidí a aplikace doklad s DPH k takovému datu odmítne.
@@ -352,7 +360,7 @@ Hlavička obsahuje typ dokladu (příjem **P**, výdej **V**), **Pokladnu** (z a
 | Typ | Dostupné účely |
 |---|---|
 | Příjem (PPD) | Prodej (tržba), Úhrada faktury, Úhrada přijaté faktury (= **vratka**), Převod, Ostatní |
-| Výdej (VPD) | Nákup, Úhrada faktury (= **výplata dokladu k vyplacení**, jen se zapnutou volbou), Úhrada přijaté faktury, Převod, Ostatní |
+| Výdej (VPD) | Nákup, Úhrada faktury (= **výplata dokladu k vyplacení**, jen se zapnutou volbou), Úhrada přijaté faktury, Převod, Ostatní, Výplata mzdy (pouze v korunové pokladně v daňové evidenci) |
 
 **Výplata dokladu k vyplacení.** Se zapnutou volbou **Povolit vyúčtování s částkou k vyplacení** ([§ 95.5.6](95_Multi_supplier.md#958-krok-za-krokem-kopie-e-mailu-podekovani-za-uhradu-a-vyuctovani-k-vyplaceni)) nabídne VPD s účelem *Úhrada faktury* otevřené dobropisy a faktury se zápornou částkou k úhradě. Vyplácí se vždy celá částka k vrácení, zaúčtuje se MD 311 / D analytika pokladny a doklad se označí jako vyplacený. Storno nebo smazání VPD ho vrátí mezi otevřené. V daňové evidenci jde výplata do peněžního deníku jako záporný příjem.
 

@@ -67,8 +67,8 @@ final class PayrollE2ePodaniWorkplace2027Test extends TestCase
         self::assertNull($result['jmhz_external_codebook_overlay_key']);
         self::assertNull($result['jmhz_external_codebook_manifest_sha256']);
         self::assertSame(['workplace_codebook_not_published'], array_column($warnings, 'code'));
-        self::assertStringContainsString('ještě nebyl vyhlášen', $warnings[0]['message']);
-        self::assertStringContainsString('ověří se znovu', $warnings[0]['message']);
+        self::assertStringContainsString('není v aplikaci dostupný', $warnings[0]['message']);
+        self::assertStringContainsString('ověří znovu', $warnings[0]['message']);
     }
 
     public function testCoveredPeriodsBehaveAsBefore(): void

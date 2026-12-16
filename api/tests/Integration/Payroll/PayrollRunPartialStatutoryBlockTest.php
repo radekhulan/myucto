@@ -41,6 +41,7 @@ final class PayrollRunPartialStatutoryBlockTest extends TestCase
     private int $actorId;
     private int $componentId;
     private int $completeEmployeeId;
+    private int $completeEmploymentId;
     private int $missingEmployeeId;
     private int $missingEmploymentId;
 
@@ -104,13 +105,13 @@ final class PayrollRunPartialStatutoryBlockTest extends TestCase
         ], $this->actorId);
 
         $this->componentId = $this->seedComponent();
-        [$this->completeEmployeeId, $completeEmploymentId] =
+        [$this->completeEmployeeId, $this->completeEmploymentId] =
             $this->seedEmployee('SYN-UPLNY', 'Syntetický Úplný');
         [$this->missingEmployeeId, $this->missingEmploymentId] =
             $this->seedEmployee('SYN-BEZ-EVIDENCE', 'Syntetický Bez Evidence');
         $this->seedStatutoryEvidence($this->completeEmployeeId);
         foreach ([
-            [$this->completeEmployeeId, $completeEmploymentId],
+            [$this->completeEmployeeId, $this->completeEmploymentId],
             [$this->missingEmployeeId, $this->missingEmploymentId],
         ] as [$employeeId, $employmentId]) {
             $this->seedZeroOpenings($employeeId);
@@ -318,6 +319,105 @@ final class PayrollRunPartialStatutoryBlockTest extends TestCase
         self::assertSame('2026-09-01', $people[$this->missingEmployeeId]['known_from']);
     }
 
+    public function testDocumentedSocialCapOrderSurvivesRefreshAndIsRecheckedWhenRelationshipsChange(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE payroll_employments SET status = "archived" WHERE supplier_id = ? AND id = ?')
+            ->execute([$this->supplierId, $this->missingEmploymentId]);
+        $employeeId = $this->completeEmployeeId;
+        $firstId = $this->completeEmploymentId;
+        $secondId = $this->seedEmployment($employeeId, 'SYN-SOUBEH', false);
+        $this->seedWage($employeeId, $secondId);
+        $existing = $this->accumulators->openingBalance($this->supplierId, $employeeId, 2026, 'social_insurance');
+        $this->accumulators->appendOpeningBalance(
+            $this->supplierId, $employeeId, 2026, 'social_insurance',
+            ['assessment_base_minor_units' => 234_041_600],
+            'synthetic:remaining-cap', [],
+            'synthetic-social-opening-cap',
+            $existing['id'], $this->actorId,
+        );
+        $blocked = $this->calculateNewRun('social-cap');
+        $runId = (int) $blocked->run['id'];
+        $social = $this->statutoryOf($blocked->revision['result_snapshot'], $employeeId)['social_insurance'];
+        self::assertSame(['annual_maximum_relationship_allocation_order_required'], $social['issues']);
+        self::assertSame(1_000_000, $social['unallocated_annual_maximum_base_minor_units']);
+        $validations = $this->repository->validations($this->supplierId, (int) $blocked->revision['id']);
+        $paths = array_column($validations, null, 'remediation_path');
+        self::assertStringContainsString('10 000,00 Kč', $paths['/payroll/runs?social_cap=1']['message']);
+
+        try {
+            $this->runs->refreshInputs(
+                $this->supplierId, $runId, (int) $blocked->run['row_version'],
+                'bad-cap-order', $this->actorId,
+                ['employee_id' => $employeeId, 'employment_ids' => [$secondId, $this->missingEmploymentId], 'evidence_reference' => 'synthetic:cap-document'],
+            );
+            self::fail('Pořadí nesmí odkazovat na vztah, který se nepodílí na rozdělení.');
+        } catch (\DomainException $error) {
+            self::assertStringContainsString('kladný pojistný základ', $error->getMessage());
+        }
+
+        $input = ['employee_id' => $employeeId, 'employment_ids' => [$secondId, $firstId], 'evidence_reference' => 'synthetic:cap-document'];
+        $refreshed = $this->runs->refreshInputs(
+            $this->supplierId, $runId, (int) $blocked->run['row_version'],
+            'refresh-social-cap', $this->actorId, $input,
+        );
+        $people = $refreshed->revision['input_snapshot']['people'];
+        self::assertSame(
+            ['employment_ids' => [$secondId, $firstId], 'evidence_reference' => 'synthetic:cap-document', 'actor_user_id' => $this->actorId],
+            array_replace(['employment_ids' => null, 'evidence_reference' => null, 'actor_user_id' => null], $people[0]['social_cap_allocation']),
+        );
+
+        $calculated = $this->runs->calculate(
+            $this->supplierId, $runId, (int) $refreshed->run['row_version'], 'calculate-allocated-cap', $this->actorId,
+        );
+        $social = $this->statutoryOf($calculated->revision['result_snapshot'], $employeeId)['social_insurance'];
+        self::assertSame('calculated', $social['status']);
+        self::assertSame(71_000, $social['employee_contribution_minor_units']);
+        self::assertSame([
+            "employment:{$firstId}" => 0,
+            "employment:{$secondId}" => 1_000_000,
+        ], array_column($social['relationships'], 'capped_assessment_base_minor_units', 'relationship_id'));
+        self::assertSame(248_000, $calculated->revision['result_snapshot']['statutory']['employer_social_minor_units']);
+        $statutory = $this->statutoryOf($calculated->revision['result_snapshot'], $employeeId);
+        self::assertSame('synthetic:cap-document', $statutory['social_cap_allocation_evidence_reference']);
+        $validations = $this->repository->validations($this->supplierId, (int) $calculated->revision['id']);
+        $paths = array_column($validations, null, 'remediation_path');
+        self::assertSame('info', $paths['/payroll/runs?social_cap=1']['severity']);
+
+
+        $unchanged = $this->runs->refreshInputs(
+            $this->supplierId, $runId, (int) $calculated->run['row_version'], 'refresh-same-cap', $this->actorId,
+        );
+        self::assertSame($calculated->revision['id'], $unchanged->revision['id']);
+
+        $input['employment_ids'] = [$firstId, $secondId];
+        $input['evidence_reference'] = 'synthetic:revised-cap-document';
+        $revised = $this->runs->refreshInputs(
+            $this->supplierId, $runId, (int) $unchanged->run['row_version'],
+            'refresh-revised-cap', $this->actorId, $input,
+        );
+        $recalculated = $this->runs->calculate(
+            $this->supplierId, $runId, (int) $revised->run['row_version'], 'calculate-revised-cap', $this->actorId,
+        );
+        $social = $this->statutoryOf($recalculated->revision['result_snapshot'], $employeeId)['social_insurance'];
+        self::assertSame([
+            "employment:{$firstId}" => 1_000_000,
+            "employment:{$secondId}" => 0,
+        ], array_column($social['relationships'], 'capped_assessment_base_minor_units', 'relationship_id'));
+
+        $thirdId = $this->seedEmployment($employeeId, 'SYN-SOUBEH-2', false);
+        $this->seedWage($employeeId, $thirdId);
+        $changed = $this->runs->refreshInputs(
+            $this->supplierId, $runId, (int) $recalculated->run['row_version'], 'refresh-new-relation', $this->actorId,
+        );
+        self::assertArrayNotHasKey('social_cap_allocation', $changed->revision['input_snapshot']['people'][0]);
+        $rechecked = $this->runs->calculate(
+            $this->supplierId, $runId, (int) $changed->run['row_version'], 'calculate-new-relation', $this->actorId,
+        );
+        $social = $this->statutoryOf($rechecked->revision['result_snapshot'], $employeeId)['social_insurance'];
+        self::assertSame(['annual_maximum_relationship_allocation_order_required'], $social['issues']);
+    }
+
     private function calculateNewRun(string $key): \MyInvoice\Service\Payroll\Run\PayrollRunCommandResult
     {
         $run = $this->runs->createRun(
@@ -373,13 +473,19 @@ final class PayrollRunPartialStatutoryBlockTest extends TestCase
                 (supplier_id, employee_id, profile_status)
              VALUES (?, ?, "ready")'
         )->execute([$this->supplierId, $employeeId]);
+        return [$employeeId, $this->seedEmployment($employeeId, $code, true)];
+    }
+
+    private function seedEmployment(int $employeeId, string $code, bool $primary): int
+    {
+        $pdo = $this->db->pdo();
         $pdo->prepare(
             'INSERT INTO payroll_employments
                 (supplier_id, employee_id, code, relation_type, status,
                  start_date, actual_start_date, monthly_gross_minor, is_primary)
              VALUES (?, ?, ?, "employment", "active",
-                     "2026-01-01", "2026-01-01", ?, 1)'
-        )->execute([$this->supplierId, $employeeId, $code, self::WAGE_MINOR]);
+                     "2026-01-01", "2026-01-01", ?, ?)'
+        )->execute([$this->supplierId, $employeeId, $code, self::WAGE_MINOR, (int) $primary]);
         $employmentId = (int) $pdo->lastInsertId();
         $pdo->prepare(
             'INSERT INTO payroll_employment_terms
@@ -391,10 +497,10 @@ final class PayrollRunPartialStatutoryBlockTest extends TestCase
                  tax_declaration_signed, is_primary)
              VALUES (?, ?, "2026-01-01", "2026-01-01", "2026-01-01",
                      40, 10000, "automatic", "automatic", "advance",
-                     "unverified", 0, 1)'
-        )->execute([$this->supplierId, $employmentId]);
+                     "unverified", 0, ?)'
+        )->execute([$this->supplierId, $employmentId, (int) $primary]);
 
-        return [$employeeId, $employmentId];
+        return $employmentId;
     }
 
     private function seedStatutoryEvidence(int $employeeId): void

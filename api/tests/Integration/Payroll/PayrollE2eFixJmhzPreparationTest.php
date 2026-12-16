@@ -427,9 +427,9 @@ final class PayrollE2eFixJmhzPreparationTest extends TestCase
         self::assertSame(JmhzSpecPackageCatalog::UNAVAILABLE_CODE, $gate['code']);
         self::assertNull($gate['available_from']);
         foreach ([
-            'Číselník obcí a států pro tento rok ještě nebyl vyhlášen',
+            'Číselník obcí a států pro tento rok není v aplikaci dostupný',
             'údaje pracoviště neměňte ani nedoplňujte',
-            'po vyhlášení číselníku a aktualizaci aplikace',
+            'po aktualizaci číselníku',
             'Termín podání za 01/2027 je 22. 2. 2027',
         ] as $fragment) {
             self::assertStringContainsString($fragment, $gate['message']);
@@ -466,7 +466,7 @@ final class PayrollE2eFixJmhzPreparationTest extends TestCase
         }
         $address = array_values(array_filter(
             $tested['blockers'],
-            static fn (array $blocker): bool => in_array('10550', $blocker['attribute_ids'], true),
+            static fn (array $blocker): bool => in_array('10552', $blocker['attribute_ids'], true),
         ));
         self::assertCount(1, $address);
         self::assertTrue($address[0]['reason_specific']);

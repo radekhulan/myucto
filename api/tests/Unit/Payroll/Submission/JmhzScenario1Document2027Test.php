@@ -161,7 +161,7 @@ final class JmhzScenario1Document2027Test extends TestCase
         self::assertSame('blocked', $resolution->status());
         self::assertSame(
             [
-                [self::SOURCE_MISSING, 'employment', 101, ['10550', '10551', '10552', '10553', '10554']],
+                [self::SOURCE_MISSING, 'employment', 101, ['10552', '10554']],
                 [self::SOURCE_MISSING, 'person', 11, ['10577']],
                 [self::SOURCE_MISSING, 'revision', 301, ['10214']],
             ],
@@ -507,10 +507,30 @@ final class JmhzScenario1Document2027Test extends TestCase
         $domestic['people'][0]['employments'][0]['term']['jmhz_workplace_country_code'] = 'CZ';
 
         self::assertSame(
-            [[self::SOURCE_MISSING, 'employment', 101, ['10550', '10551', '10552', '10553', '10554']]],
+            [[self::SOURCE_MISSING, 'employment', 101, ['10552', '10554']]],
             $this->blockers($this->resolve($domestic, '2027-04-01')),
         );
         self::assertSame([], $this->blockers($this->resolve($this->completePayload('2027-04-01'), '2027-04-01')));
+    }
+
+    public function testPartialAddressNamesOnlyTheMissingMandatoryField(): void
+    {
+        $payload = $this->completePayload('2027-04-01');
+        $term = &$payload['people'][0]['employments'][0]['term'];
+        $term['jmhz_workplace_municipality_code'] = '582786';
+        $term['jmhz_workplace_country_code'] = 'CZ';
+        $term['jmhz_workplace_house_number'] = '12';
+        $term['jmhz_workplace_postal_code'] = null;
+        self::assertSame(
+            [[self::SOURCE_MISSING, 'employment', 101, ['10554']]],
+            $this->blockers($this->resolve($payload, '2027-04-01')),
+        );
+        $term['jmhz_workplace_postal_code'] = '60200';
+        $term['jmhz_workplace_house_number'] = ' ';
+        self::assertSame(
+            [[self::SOURCE_MISSING, 'employment', 101, ['10552']]],
+            $this->blockers($this->resolve($payload, '2027-04-01')),
+        );
     }
 
     /** Státní zástupce (10587) je povinný jen ve scénáři K až S. */

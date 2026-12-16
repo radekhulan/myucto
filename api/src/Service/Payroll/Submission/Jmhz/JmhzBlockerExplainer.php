@@ -108,7 +108,7 @@ final class JmhzBlockerExplainer
         'jmhz_apz_instrument_missing' => 'U pracovního vztahu je uvedený příspěvek aktivní politiky zaměstnanosti, '
             . 'ale chybí jeho druh (nástroj APZ).',
         'jmhz_child_claim_invalid' => 'Nárok na daňové zvýhodnění na dítě nemá přiřazené dítě nebo pořadí dítěte.',
-        'jmhz_workplace_codebooks_not_published' => 'Číselník obcí a států pro vykazovaný rok ještě nebyl vyhlášen, '
+        'jmhz_workplace_codebooks_not_published' => 'Číselník obcí a států pro vykazovaný rok není v aplikaci dostupný, '
             . 'proto nejde ověřit místo výkonu práce (obec, kód obce a stát) ani u správně vyplněného pracoviště.',
         'jmhz_employer_annual_collective_agreement_missing' => 'Za rok hlášení chybí roční údaje zaměstnavatele: typy kolektivních smluv (10214).',
         'jmhz_employer_annual_ownership_missing' => 'Za rok hlášení chybí roční údaje zaměstnavatele: forma vlastnictví (10220).',
@@ -297,11 +297,9 @@ final class JmhzBlockerExplainer
             . 'výdělek" s odůvodněním) a má přednost.',
         'jmhz_verified_boolean_missing' => 'Otevřete Mzdy → Zaměstnanci, na kartě pracovního vztahu v části Evidence pro ČSSZ zvolte u všech tří otázek Ano nebo Ne a uložte.',
         'jmhz_work_month_not_approved' => 'Otevřete Mzdy → Pracovní doba a měsíc schvalte.',
-        'jmhz_workplace_codebooks_not_published' => 'Údaje pracoviště neměňte, oprava na kartě vztahu ani hromadné '
-            . 'doplnění pracoviště nepomůže. Číselník obcí a států vydává Ministerstvo financí vyhláškou zpravidla '
-            . 'v prosinci předchozího roku. Hlášení za tento měsíc připravíte po jeho vyhlášení a aktualizaci aplikace '
-            . '(běh za měsíc spočítaný dřív pak otevřete k opravě a spočítáte znovu, částky se nezmění); mzdy za měsíc '
-            . 'můžete spočítat a schválit už teď. Hlášení, opravy i storna za období do 12/2026 podáte jako dosud.',
+        'jmhz_workplace_codebooks_not_published' => 'Údaje pracoviště neměňte. Hlášení připravíte po aktualizaci číselníku '
+            . 'v aplikaci. Mzdy můžete spočítat a schválit už teď. Pokud byl běh schválený bez ověření pracoviště, '
+            . 'po aktualizaci ho otevřete k opravě a přepočítejte.',
         'jmhz_work_summary_v2_missing' => 'Otevřete Mzdy → Pracovní doba a měsíc schvalte.',
         'jmhz_scenario1_earnings_vector_incomplete' => 'Otevřete Mzdy → Mzdové složky a doplňte zařazení.',
         'jmhz_negative_or_deferred_income_unsupported' => 'Otevřete Mzdy → Mzdové běhy a doplňte částku dotčené mzdové složky za měsíc.',
@@ -336,6 +334,8 @@ final class JmhzBlockerExplainer
         'jmhz_scenario1_pvpoj_source_mismatch' => 'Obnovte přehled a zkontrolujte mzdovou účtárnu pracovních vztahů.',
         'jmhz_annual_request_source_missing' => 'Otevřete Mzdy → Roční zúčtování a evidujte výslovně požádáno nebo nepožádáno.',
         'jmhz_annual_request_status_unresolved' => 'Otevřete Mzdy → Roční zúčtování a rozhodněte stav žádosti.',
+        'jmhz_annual_settlement_child_details_unsupported' => 'Zkontrolujte údaje dětí v uzamčeném výsledku ročního zúčtování. Změna na kartě zaměstnance ho nepřepíše. Opravu výsledku řešte s podporou před novou přípravou hlášení.',
+        'jmhz_annual_settlement_spouse_details_unsupported' => 'Zkontrolujte údaje manžela a dítěte v uzamčeném výsledku ročního zúčtování. Změna na kartě zaměstnance ho nepřepíše. Opravu výsledku řešte s podporou před novou přípravou hlášení.',
         'jmhz_annual_settlement_performance_source_missing' => 'Obnovte přípravu JMHZ nad uzamčenou evidencí výsledků ročního zúčtování.',
         'jmhz_scenario1_child_credit_caregiver_unknown' => 'Otevřete Mzdy → Zaměstnanci → Vyživované osoby a u nároku rozhodněte, zda tytéž děti vyživuje i jiná osoba.',
         'jmhz_scenario1_child_credit_caregiver_inconsistent' => 'Otevřete Mzdy → Zaměstnanci → Vyživované osoby a sjednoťte odpověď u všech nároků téže domácnosti.',
@@ -522,9 +522,14 @@ final class JmhzBlockerExplainer
         $kind = JmhzBlockerCatalog::remediationFor($code, $entityType, $attributeIds);
 
         return match ($kind['field'] ?? $kind['kind']) {
-            'jmhz_workplace_street', 'jmhz_workplace_house_number', 'jmhz_workplace_orientation_number',
-            'jmhz_workplace_postal_code', 'jmhz_workplace_address_point_code'
-                => 'Chybí adresa místa výkonu práce (číslo popisné a PSČ), kterou hlášení od ledna 2027 vyžaduje.',
+            'jmhz_workplace_house_number' => in_array('10554', $attributeIds, true)
+                ? 'Chybí adresa místa výkonu práce (číslo popisné a PSČ).'
+                : 'U místa výkonu práce chybí číslo popisné.',
+            'jmhz_workplace_postal_code' => 'U místa výkonu práce chybí PSČ.',
+            'jmhz_workplace_street', 'jmhz_workplace_orientation_number', 'jmhz_workplace_address_point_code'
+                => 'Zkontrolujte údaj adresy místa výkonu práce.',
+            'opening_balances' => 'Chybí úhrn vyplacených měsíčních daňových bonusů za předchozí rok.',
+            'time' => 'Chybí počet odpracovaných hodin v rizikové práci.',
             'jmhz_state_prosecutor' => 'Není vyplněno, zda jde o státního zástupce; hlášení od ledna 2027 ten údaj vyžaduje.',
             'statutory_evidence' => 'Chybí den podpisu prohlášení poplatníka, který hlášení od ledna 2027 vyžaduje.',
             'employer_annual' => self::REASONS['jmhz_employer_annual_collective_agreement_missing'],
@@ -543,11 +548,15 @@ final class JmhzBlockerExplainer
         if ($code === 'jmhz_2027_source_missing') {
             $kind = JmhzBlockerCatalog::remediationFor($code, $entityType, $attributeIds);
             $specific = match ($kind['field'] ?? $kind['kind']) {
-                'jmhz_workplace_street', 'jmhz_workplace_house_number', 'jmhz_workplace_orientation_number',
-                'jmhz_workplace_postal_code', 'jmhz_workplace_address_point_code'
-                    => 'Hlášení od ledna 2027 vyžaduje plnou adresu místa výkonu práce. Otevřete Mzdy → Zaměstnanci, '
-                        . 'na kartě pracovního vztahu v podmínkách doplňte ulici, číslo popisné a PSČ pracoviště, '
-                        . 'uložte a obnovte podklady mzdového běhu.',
+                'jmhz_workplace_house_number', 'jmhz_workplace_postal_code'
+                    => 'V podmínkách pracovního vztahu zkontrolujte číslo popisné a PSČ pracoviště. '
+                        . 'Doplňte chybějící údaj a obnovte podklady mzdového běhu.',
+                'jmhz_workplace_street', 'jmhz_workplace_orientation_number', 'jmhz_workplace_address_point_code'
+                    => 'V podmínkách pracovního vztahu zkontrolujte označené pole adresy pracoviště.',
+                'opening_balances' => 'Na kartě zaměstnance otevřete Počáteční stavy. Zkontrolujte údaje za předchozí rok '
+                    . 'a schválené mzdy za jeho jednotlivé měsíce. Potom znovu připravte lednové hlášení.',
+                'time' => 'V agendě Pracovní doba zkontrolujte vykázané hodiny vztahu za tento měsíc, '
+                    . 'schvalte podklady a přepočítejte mzdu.',
                 'jmhz_state_prosecutor' => 'Otevřete Mzdy → Zaměstnanci a na kartě pracovního vztahu v podmínkách '
                     . 'vyplňte, zda jde o státního zástupce; uložte a obnovte podklady mzdového běhu.',
                 'statutory_evidence' => 'Hlášení od ledna 2027 vyžaduje den podpisu prohlášení poplatníka. '

@@ -347,6 +347,13 @@ final class PayrollRunStatutoryCalculationService
             )
             ? 'calculated'
             : 'manual_review';
+        $socialCapEvidence = [];
+        foreach ($snapshot['people'] as $person) {
+            $allocation = $person[PayrollRunSocialCapAllocation::FIELD] ?? null;
+            if ($allocation !== null) {
+                $socialCapEvidence[$person['employee']['id']] = $allocation['evidence_reference'];
+            }
+        }
         $people = [];
         foreach ($netByEmployee as $employeeId => $netResult) {
             $personStatus = $netResult instanceof PayrollStatutoryBlockedPerson
@@ -364,6 +371,9 @@ final class PayrollRunStatutoryCalculationService
                 // Osoba vyřazená už na vstupu pojistné ani daň spočítané nemá;
                 // její důvody nese `net_pay`.
                 'social_insurance' => ($socialPeople[$employeeId] ?? null)?->jsonSerialize(),
+                ...(isset($socialCapEvidence[$employeeId])
+                    ? ['social_cap_allocation_evidence_reference' => $socialCapEvidence[$employeeId]]
+                    : []),
                 'health_insurance' => ($healthPeople[$employeeId] ?? null)?->jsonSerialize(),
                 'income_tax' => ($taxByEmployee[$employeeId] ?? null)?->jsonSerialize(),
                 'net_pay' => $netResult->jsonSerialize(),

@@ -25,6 +25,7 @@ final readonly class JmhzControlContext
          * si tuhle vrstvu zavolá nad cizím XML, je nesmí vydat za splněné.
          */
         public bool $schemaValidated = false,
+        public array $priorSavingsMinor = [],
     ) {
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/D', $evaluatedOn) !== 1) {
             throw new \InvalidArgumentException('Den vyhodnocení kontrol musí být ve tvaru RRRR-MM-DD.');

@@ -4,12 +4,14 @@ import { computed } from 'vue'
 import type { CashBookItem } from '@/api/cash'
 
 const m = vi.hoisted(() => ({
+  currentSupplier: { accounting_mode: 'double_entry' },
   listRegisters: vi.fn(),
   getBook: vi.fn(),
   setFlag: vi.fn(),
   flags: {} as Record<string, boolean>,
 }))
 
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: m.currentSupplier }) }))
 vi.mock('@/api/cash', () => ({
   cashApi: { listRegisters: m.listRegisters, getBook: m.getBook, bookPdfUrl: () => '/pdf' },
 }))
@@ -70,11 +72,22 @@ function report(items: CashBookItem[]) {
 describe('CashBook: pořadí řádků', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    m.currentSupplier.accounting_mode = 'double_entry'
     for (const k of Object.keys(m.flags)) delete m.flags[k]
     m.listRegisters.mockResolvedValue([{ id: 7, name: 'Pokladna', account_code: '211', is_default: true }])
     m.getBook.mockImplementation((_id: number, p: { sort_dir?: string }) =>
       Promise.resolve(report(p.sort_dir === 'desc' ? [...CHRONO].reverse() : CHRONO)),
     )
+  })
+
+  it('nabídne mzdový účel jen v daňové evidenci', async () => {
+    const books = mount(CashBook)
+    await flushPromises()
+    expect(books.find('option[value="payroll"]').exists()).toBe(false)
+    m.currentSupplier.accounting_mode = 'tax_evidence'
+    const evidence = mount(CashBook)
+    await flushPromises()
+    expect(evidence.get('option[value="payroll"]').text()).toBe('cash.purpose.payroll')
   })
 
   it('ve výchozím stavu řadí od nejstaršího a počáteční zůstatek je první řádek', async () => {

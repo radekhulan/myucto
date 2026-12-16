@@ -2655,7 +2655,11 @@ final class PayrollInputRepository
      *
      * Parametry v pořadí: firma, [osoba], první den roku, první den dalšího roku.
      */
-    public static function takenOverBasketSql(PayrollBenefitExemptionBasket $basket, bool $oneEmployee): string
+    public static function takenOverBasketSql(
+        PayrollBenefitExemptionBasket $basket,
+        bool $oneEmployee,
+        bool $includeUnknown = false,
+    ): string
     {
         $column = self::TAKEN_OVER_BASKET_COLUMNS[$basket->value]
             ?? throw new \InvalidArgumentException('Koš nemá převzaté čerpání.');
@@ -2665,8 +2669,8 @@ final class PayrollInputRepository
                  WHERE supplier_id = ?'
                  . ($oneEmployee ? ' AND employee_id = ?' : ' AND employee_id IS NOT NULL') . '
                    AND period_start >= ?
-                   AND period_start < ?
-                   AND ' . $column . ' IS NOT NULL
+                   AND period_start < ?'
+                 . ($includeUnknown ? '' : ' AND ' . $column . ' IS NOT NULL') . '
                  GROUP BY employee_id, period_start, COALESCE(employment_id, external_relationship_ref)';
     }
 

@@ -80,6 +80,10 @@ final class PayrollRunValidationMessageFormatter
                     continue;
                 }
                 $detail = PayrollRunIssueGuidance::describe($issue, $employeeId, $employmentId);
+                $remainder = $node['unallocated_annual_maximum_base_minor_units'] ?? null;
+                if ($issue === 'annual_maximum_relationship_allocation_order_required' && is_int($remainder)) {
+                    $detail['message'] .= sprintf(' K rozdělení zbývá %s Kč.', number_format($remainder / 100, 2, ',', ' '));
+                }
                 // Klíčem je to, co se uloží a co účetní uvidí, ne kód issue.
                 // Assembler hlásí tentýž problém v každé ze tří domén
                 // (`social_insurance:employment_term_missing:…`,

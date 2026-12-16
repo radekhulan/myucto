@@ -16,6 +16,7 @@ use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Repository\PostingRuleRepository;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
+use MyInvoice\Service\TaxEvidence\TaxEvidenceYearLock;
 use MyInvoice\Service\Accounting\AccountRoleResolver;
 use MyInvoice\Service\Accounting\AdvancePaidAccount;
 use MyInvoice\Service\Accounting\Closing\DocumentSeriesService;
@@ -66,6 +67,7 @@ final class CashDocumentService
         'purchase_payment' => ['out', 'in'],
         'transfer'         => ['in', 'out'],
         'other'            => ['in', 'out'],
+        'payroll'          => ['out'],
     ];
 
     /** Rozsah nároku na odpočet DPH řádku (§ 75/76) — zrcadlo ENUM v migraci 1120. */
@@ -603,6 +605,9 @@ final class CashDocumentService
             // musíme udělat tady — pro obě větve nad týmž datem.
             $hasJournal = $doc['journal_entry_id'] !== null;
             if (!$hasJournal) {
+                if ($doc['purpose'] === 'payroll' || ($doc['purpose'] === 'other' && $this->hasPayrollMatches($supplierId, $id))) {
+                    $this->assertPayrollTaxEvidenceYearOpen($supplierId, $doc['issue_date']);
+                }
                 $this->assertTaxDateUnlocked($supplierId, $entryDate ?? date('Y-m-d'));
             }
             $this->assertNoFollowUpDocuments($supplierId, $doc);
@@ -960,6 +965,9 @@ final class CashDocumentService
             throw new CashException('doc_not_draft', 'Zaúčtovat lze jen rozpracovaný (draft) doklad.');
         }
         $this->assertTaxDateUnlocked($supplierId, (string) ($doc['tax_date'] ?? $doc['issue_date']));
+        if ($doc['purpose'] === 'payroll') {
+            $this->assertPayrollTaxEvidenceYearOpen($supplierId, $doc['issue_date']);
+        }
 
         $register = $this->requireActiveRegister($supplierId, (int) $doc['register_id']);
         $doc['vat_lines'] = $this->documents->vatLinesFor($id);
@@ -1374,6 +1382,7 @@ final class CashDocumentService
                     $this->line($cashAccount, 'credit', $total),
                 ],
             'other' => $this->buildOther($supplierId, $doc, $cashAccount, $total),
+            'payroll' => throw new CashException('invalid_purpose_type', 'Historickou výplatu mzdy z daňové evidence posuďte při přechodu na účetnictví v rámci mzdových závazků.'),
             default => throw new CashException('invalid_purpose_type', 'Neznámý účel dokladu.'),
         };
     }
@@ -1735,6 +1744,17 @@ final class CashDocumentService
         }
         if (!in_array($docType, self::PURPOSE_MATRIX[$purpose], true)) {
             throw new CashException('invalid_purpose_type', 'Účel „' . $purpose . '" nelze použít pro tento typ dokladu.');
+        }
+        if ($purpose === 'payroll') {
+            if ($this->supplierAccountingMode($supplierId) !== 'tax_evidence') {
+                throw new CashException('invalid_purpose_type', 'Účel Výplata mzdy bez kontace je dostupný jen v daňové evidenci.');
+            }
+            if (($doc['rule_key'] ?? null) !== null || ($doc['counter_account_code'] ?? null) !== null) {
+                throw new CashException('counter_account_invalid', 'U výplaty mzdy v daňové evidenci se kontace ani protiúčet nezadávají.');
+            }
+            if (strtoupper((string) ($register['currency_code'] ?? 'CZK')) !== 'CZK') {
+                throw new CashException('foreign_register_purpose_unsupported', 'Hotovostní výplatu mzdy evidujte v korunové pokladně.');
+            }
         }
         // Valutová pokladna v1: jen prodej/nákup/ostatní pohyb účtované jedním kurzem
         // (žádný kurzový rozdíl při zaúčtování). Úhrady faktur (saldokonto 311/321 → FX
@@ -2820,6 +2840,24 @@ final class CashDocumentService
                     . (string) $ddkp . ' — zrušte nejdřív jeho, teprve pak pokladní doklad.',
                 409,
             );
+        }
+    }
+
+    private function hasPayrollMatches(int $supplierId, int $id): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT 1 FROM payroll_payment_matches WHERE supplier_id = ? AND cash_document_id = ? LIMIT 1'
+        );
+        $stmt->execute([$supplierId, $id]);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    private function assertPayrollTaxEvidenceYearOpen(int $supplierId, string $date): void
+    {
+        try {
+            TaxEvidenceYearLock::assertOpenForMovementMutation($this->db, $supplierId, $date, isTaxEvidenceDocument: true);
+        } catch (\DomainException $e) {
+            throw new CashException(TaxEvidenceYearLock::ERROR_CODE, $e->getMessage(), 409);
         }
     }
 

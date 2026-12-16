@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { cashApi, type CashRegister, type CashBookReport, type CashBookItem, type CashPurpose } from '@/api/cash'
 import { cashErrorMessage } from '@/api/cashErrors'
+import { useSupplierStore } from '@/stores/supplier'
 import { useToast } from '@/composables/useToast'
 import { formatDate, formatMoney } from '@/composables/useFormat'
 import ColumnPicker from '@/components/ui/ColumnPicker.vue'
@@ -39,7 +40,12 @@ function defaultRange(): { from: string; to: string } {
 const filters = reactive<{ from: string; to: string; q: string; doc_type: '' | 'in' | 'out'; purpose: '' | CashPurpose }>({
   from: defaultRange().from, to: defaultRange().to, q: '', doc_type: '', purpose: '',
 })
-const PURPOSES: CashPurpose[] = ['sale', 'purchase', 'invoice_payment', 'purchase_payment', 'transfer', 'other']
+const supplierStore = useSupplierStore()
+const purposes = computed<CashPurpose[]>(() => {
+  const options: CashPurpose[] = ['sale', 'purchase', 'invoice_payment', 'purchase_payment', 'transfer', 'other']
+  if (supplierStore.currentSupplier?.accounting_mode === 'tax_evidence') options.push('payroll')
+  return options
+})
 const filtersActive = computed(() => filters.q !== '' || filters.doc_type !== '' || filters.purpose !== '')
 
 function resetFilters() {
@@ -186,7 +192,7 @@ onMounted(async () => {
           <label class="block text-xs font-medium text-neutral-500 mb-1">{{ t('cash.col.purpose') }}</label>
           <select v-model="filters.purpose" @change="applyFilters" class="w-full h-9 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
             <option value="">{{ t('common.all') }}</option>
-            <option v-for="p in PURPOSES" :key="p" :value="p">{{ t(`cash.purpose.${p}`) }}</option>
+            <option v-for="p in purposes" :key="p" :value="p">{{ t(`cash.purpose.${p}`) }}</option>
           </select>
         </div>
         <div>

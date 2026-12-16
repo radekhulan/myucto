@@ -1411,7 +1411,11 @@ final class PayrollRunReadinessService
                     continue;
                 }
                 $employmentId = (int) ($employment['employment']['id'] ?? 0);
-                foreach ((array) ($employment['dimensions'] ?? []) as $dimension) {
+                $assigned = $employment['dimensions'] ?? [];
+                foreach ($employment['dimension_segments'] ?? [] as $segment) {
+                    array_push($assigned, ...$segment['dimensions']);
+                }
+                foreach ((array) $assigned as $dimension) {
                     if (!is_array($dimension)) {
                         continue;
                     }

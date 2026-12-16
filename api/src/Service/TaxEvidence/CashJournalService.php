@@ -118,7 +118,7 @@ final class CashJournalService
                     $totals[$bucketKeyMap[$bucket]] = round($totals[$bucketKeyMap[$bucket]] + $amt, 2);
                 }
             }
-            if ($c['unclassified']) {
+            if ($c['unclassified'] && !isset($c['payroll_allocated'])) {
                 $totals['nezarazeno'] = round($totals['nezarazeno'] + $r['amount'], 2);
                 $warnings[] = [
                     'source_type' => (string) $r['source_type'],
@@ -144,6 +144,38 @@ final class CashJournalService
             $unallocated = (float) ($c['unallocated'] ?? 0.0);
             if ($unallocated != 0.0) {
                 $totals['nezarazeno'] = round($totals['nezarazeno'] + $unallocated, 2);
+            }
+            if (($c['payroll_return_override'] ?? false) === true) {
+                $warnings[] = [
+                    'type'        => 'payroll_return_override',
+                    'source_type' => 'bank',
+                    'source_id'   => (int) $r['source_id'],
+                    'date'        => (string) $r['movement_date'],
+                    'direction'   => (string) $r['direction'],
+                    'amount'      => (float) $r['amount'],
+                    'blocking'    => true,
+                    'message'     => 'Původní mzdová platba byla zařazena ručně. Ověřte její daňové zařazení a v peněžním deníku zařaďte ručně také vratku.',
+                ];
+            }
+            if (($c['payroll_mismatch'] ?? false) === true) {
+                $warnings[] = [
+                    'type'        => 'payroll_payment_allocation',
+                    'source_type' => (string) $r['source_type'],
+                    'source_id'   => (int) $r['source_id'],
+                    'date'        => (string) $r['movement_date'],
+                    'direction'   => (string) $r['direction'],
+                    'amount'      => $unallocated > 0.0 ? $unallocated : (float) $r['amount'],
+                    'blocking'    => true,
+                    'message'     => sprintf(
+                        'Mzdový pohyb %s ze dne %s (%s Kč) je spárovaný ve výši %s Kč. Daňové zařazení má %s Kč. '
+                        . 'Zkontrolujte párování v agendě Mzdy → Platby nebo zařaďte pohyb ručně v peněžním deníku.',
+                        (string) $r['doc_no'],
+                        (string) $r['movement_date'],
+                        number_format((float) $r['amount'], 2, ',', ' '),
+                        number_format((float) $c['payroll_allocated'], 2, ',', ' '),
+                        number_format(abs((float) $c['base']), 2, ',', ' '),
+                    ),
+                ];
             }
             if (($c['allocation_issue'] ?? null) !== null) {
                 $over = $c['allocation_issue'] === 'over';
@@ -479,8 +511,12 @@ final class CashJournalService
         $invoiceIds = [];
         $bankIds = [];
         $legacyCashIds = [];
+        $payrollSources = ['bank' => [], 'cash' => []];
         $years = [];
         foreach ($raw as $r) {
+            if (isset($payrollSources[$r['source_type']])) {
+                $payrollSources[$r['source_type']][] = (int) $r['source_id'];
+            }
             if ($r['source_type'] === 'credit_note_offset') {
                 $corrections[] = (int) $r['source_id'];
             }
@@ -506,6 +542,7 @@ final class CashJournalService
             'corrections' => $corrections,
             'purchase_inputs' => $this->taxExpenses->purchaseInputs($supplierId, array_keys($invoiceIds), array_keys($years)),
             'fixed_asset_limits' => $limits,
+            'payroll_amounts' => $this->repo->payrollMatchedAmounts($supplierId, $payrollSources['bank'], $payrollSources['cash']),
             'legacy_cash_overpayments' => $this->repo->legacyCashOverpayments($supplierId, $legacyCashIds),
         ];
     }
@@ -553,10 +590,19 @@ final class CashJournalService
             return $this->offsetCorrectionAlloc($r, $supplierId, $batch);
         }
 
+        $payroll = $batch['payroll_amounts'][$source][(int) $r['source_id']] ?? null;
         // 0) Ruční override (1027) — nejvyšší priorita; celý pohyb do daného kbelíku.
         $override = $r['override_bucket'] ?? null;
         if ($override !== null && $override !== '') {
+            if ($payroll !== null && $direction === 'in' && in_array($override, ['expense_taxable', 'expense_nontax'], true)) {
+                return $this->single($override, -$amount, $override, $override === 'expense_taxable' ? -$amount : 0.0);
+            }
             return $this->wholeToBucket((string) $override, $amount, $direction, $r, $isVatPayer);
+        }
+
+        if ($payroll !== null || ($source === 'cash' && ($r['cash_purpose'] ?? null) === 'payroll')) {
+            $nativeAmount = $source === 'bank' ? (float) $r['bank_native_amount'] : $amount;
+            return $this->payrollExpenseAlloc($amount, $direction, $nativeAmount, $payroll ?? ['matched' => 0.0, 'taxable' => 0.0]);
         }
 
         // 1) Hotovost — self-klasifikace přes purpose.
@@ -1022,6 +1068,29 @@ final class CashJournalService
             'vat'          => $nontax,
             'unclassified' => false,
             'blocking'     => false,
+        ];
+    }
+
+    /** @param array{matched: float, taxable: float, manual_source?: bool} $payroll */
+    private function payrollExpenseAlloc(float $amount, string $direction, float $nativeAmount, array $payroll): array
+    {
+        $rate = $nativeAmount > 0.0 ? $amount / $nativeAmount : 0.0;
+        $allocated = round($rate * $payroll['matched'], 2);
+        $taxable = min($amount, round($rate * $payroll['taxable'], 2));
+        $mismatch = abs($payroll['matched'] - $nativeAmount) >= 0.005 || $payroll['taxable'] < $payroll['matched'];
+        $signed = $direction === 'out' ? $taxable : -$taxable;
+        $manualSource = $payroll['manual_source'] ?? false;
+        return [
+            'alloc' => $taxable > 0.0 ? ['expense_taxable' => $signed] : [],
+            'bucket' => $taxable > 0.0 ? 'expense_taxable' : 'nezarazeno',
+            'base' => $signed,
+            'vat' => 0.0,
+            'unclassified' => $taxable === 0.0 && $mismatch,
+            'blocking' => $mismatch || $manualSource,
+            'payroll_return_override' => $manualSource,
+            'unallocated' => round($amount - $taxable, 2),
+            'payroll_mismatch' => $mismatch,
+            'payroll_allocated' => $allocated,
         ];
     }
 

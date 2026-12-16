@@ -383,7 +383,13 @@ final class JmhzScenario1Control2027Test extends TestCase
         $savings = static fn (int $amount): string => Sample::document(Sample::form(Sample::bezPriznaku([
             'souhrnDataZec' => Sample::souhrnDataZec(['savings' => $amount]),
         ])));
-        self::assertSame(JmhzControlOutcome::Passed, $this->finding($this->validate($savings(50000)), 370)->outcome);
+        $withoutSavings = $this->validate(Sample::document(Sample::form(Sample::bezPriznaku())));
+        self::assertSame(JmhzControlOutcome::NotApplicable, $this->finding($withoutSavings, 370)->outcome);
+        self::assertSame(JmhzControlOutcome::Unverifiable, $this->finding($this->validate($savings(30000)), 370)->outcome);
+        $prior = ['1000000001' => 3_000_000];
+        self::assertSame(JmhzControlOutcome::Failed, $this->finding($this->validate($savings(30000), prior: $prior), 370)->outcome);
+        self::assertSame(JmhzControlOutcome::Passed, $this->finding($this->validate($savings(20000), prior: $prior), 370)->outcome);
+        self::assertSame(JmhzControlOutcome::Passed, $this->finding($this->validate($savings(50000), prior: ['1000000001' => 0]), 370)->outcome);
         self::assertSame(JmhzControlOutcome::Failed, $this->finding($this->validate($savings(50001)), 370)->outcome);
 
         $credits = static fn (bool $multiMonth, int $basic): string => Sample::document(Sample::form(Sample::bezPriznaku([
@@ -654,7 +660,7 @@ final class JmhzScenario1Control2027Test extends TestCase
         self::assertStringContainsString('10454', $missing->message);
     }
 
-    private function validate(string $xml, bool $schemaValid = true): JmhzControlEvaluationReport
+    private function validate(string $xml, bool $schemaValid = true, array $prior = []): JmhzControlEvaluationReport
     {
         if ($schemaValid) {
             $dom = new DOMDocument();
@@ -668,7 +674,7 @@ final class JmhzScenario1Control2027Test extends TestCase
             self::assertTrue($valid, 'Vzorek 2027 neprošel XSD 1.5.0.4: ' . implode('; ', $errors));
         }
 
-        return self::validator()->validate($xml, new JmhzControlContext('2027-05-10', schemaValidated: $schemaValid));
+        return self::validator()->validate($xml, new JmhzControlContext('2027-05-10', schemaValidated: $schemaValid, priorSavingsMinor: $prior));
     }
 
     private static function validator(): JmhzScenario1ControlValidator

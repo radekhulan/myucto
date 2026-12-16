@@ -266,7 +266,7 @@ jednoho z kbelíků podle § 7b a § 23 ZDP:
 | **Daňový příjem** | Inkaso vydané faktury (bez příznaku osvobození), tržba z pokladního dokladu s účelem „Prodej" |
 | **Osvobozený příjem** | Inkaso faktury s příznakem „osvobozeno od daně z příjmů" |
 | **Nedaňový příjem** | Složka DPH příjmu, pokladní doklad s účelem „Ostatní" na straně příjmu |
-| **Daňový výdaj** | Úhrada daňově uznatelné přijaté faktury nebo zaplacené provozní zálohy, nákup z pokladny s účelem „Nákup" |
+| **Daňový výdaj** | Úhrada daňově uznatelné přijaté faktury nebo zaplacené provozní zálohy, nákup z pokladny s účelem „Nákup", spárovaná úhrada mzdového závazku |
 | **Nedaňový výdaj** | Úhrada přijaté faktury bez příznaku uznatelnosti, odpočitatelná DPH, vlastní daň z příjmů a pojistné, pokladní doklad „Ostatní" na straně výdeje |
 | **Převod** | Pokladní doklad s účelem „Převod" (přesun hotovost a banka) |
 | **Soukromé** | Soukromé vklady a výběry (ruční zařazení) |
@@ -300,6 +300,10 @@ nahrazovat odhadem 1:1.
 Klasifikace pokladních dokladů se odvozuje automaticky ze zvoleného **Účelu dokladu** při vystavení PPD/VPD (Prodej, Nákup, Úhrada
 faktury, Převod, Ostatní, viz [§ 32.11.3 Hlavička dokladu a účel](32_Pokladna.md#32113-hlavicka-dokladu-a-ucel)). Chcete-li tedy ovlivnit, kam pohyb
 v peněžním deníku spadne, upravte účel na pokladním dokladu nebo daňové příznaky (uznatelnost, osvobození) na faktuře.
+
+Mzdové výdaje se promítají ke dni skutečné platby. V **Mzdy → Platby** spárujte jednotlivé úhrady čistých mezd, zálohové nebo srážkové daně a pojistného za zaměstnance. Deník použije spárovanou část bankovního nebo pokladního pohybu bez DPH. Vratka na bankovním výpisu snižuje výdaj ke dni přijetí. Pokud jste původní pohyb zařadili ručně, ověřte, jaký výdaj jste tehdy uplatnili, a podle toho ručně zařaďte také vratku. Do té doby deník hlásí překážku uzávěrky. Hotovostní výplatu evidujte [výdajovým pokladním dokladem](32_Pokladna.md#hotovostni-vyplata-mzdy-v-danove-evidenci).
+
+Částečná úhrada se započítá jen ve spárované výši. U plateb benefitů a ostatních mzdových závazků rozhodněte o daňovém zařazení ručně. Pokud součet spárování nebo uznatelných částek nesedí na částku pohybu, deník zobrazí varování s rozpisem. U již ručně zařazeného pohybu platí zvolené zařazení. Chcete-li použít zařazení podle spárované mzdy, v peněžním deníku ruční volbu zrušte.
 
 ### 74.9.6 Nezařazené pohyby a varování
 

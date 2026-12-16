@@ -107,6 +107,10 @@ export function jmhzRemediationTarget(
       return employeeId === null
         ? { name: 'payroll-people' }
         : { name: 'payroll-people', query: { person: String(employeeId), panel: 'registration_identity' } }
+    case 'opening_balances':
+      return employeeId === null
+        ? { name: 'payroll-people' }
+        : { name: 'payroll-people', query: { person: String(employeeId), panel: 'opening_balances' } }
     case 'statutory_evidence':
       return employeeId === null
         ? { name: 'payroll-people' }

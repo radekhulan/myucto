@@ -609,7 +609,9 @@ souběhu dvou dimenzí stejného typu. Vztah pro víc středisek rozdělíte tla
 **Rozdělit podílem**: typ, hodnoty a procenta (např. 70 % a 30 %), součet přesně
 100 %. Rozpad platí od zvoleného dne a dosavadní přiřazení téhož typu se den
 předtím ukončí. Rozdělení nákladů v deníku popisuje [Dimenze](114_Dimenze.md),
-část Mzdy.
+část Mzdy. U nástupu nebo skončení uprostřed měsíce se sledují dny trvání
+vztahu v daném měsíci. Pokud se přiřazení v těchto dnech změní, náklady se
+rozdělí podle počtu kalendářních dnů jednotlivých přiřazení a jejich podílů.
 
 Výchozí účet dimenze mění jen nákladovou stranu hrubé mzdy a použije se, jen
 když mzdová složka nemá vlastní předkontaci. Má-li vztah účet na víc dimenzích,

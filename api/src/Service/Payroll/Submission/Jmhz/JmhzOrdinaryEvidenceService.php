@@ -215,7 +215,8 @@ final readonly class JmhzOrdinaryEvidenceService
                 $scopes[] = [
                     'employee_id' => $employeeId,
                     'risk_shifts_optional' => ($term['social_employer_rate_category'] ?? null) === 'risk_employment'
-                        && ($revision['period_start'] ?? '') >= '2027-01-01'
+                        && is_string($revision['period_start'] ?? null)
+                        && JmhzSpecVersion::forPeriodStart($revision['period_start']) === JmhzSpecVersion::V2027
                         && is_array($values)
                         && Xml2027\Jmhz2027DocumentContract::riskShiftCountAllowed(
                             Xml2027\Jmhz2027DocumentContract::RISK_SHIFT_CODE,

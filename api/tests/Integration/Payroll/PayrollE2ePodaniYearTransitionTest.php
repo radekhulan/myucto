@@ -289,7 +289,7 @@ final class PayrollE2ePodaniYearTransitionTest extends TestCase
         self::assertSame('/payroll/submissions/jmhz', $codebooks['remediation_path']);
         self::assertSame([], $codebooks['bulk_actions']);
         self::assertSame(1, $codebooks['entity_total']);
-        self::assertStringContainsString('ještě nebyl vyhlášen', $codebooks['message']);
+        self::assertStringContainsString('není v aplikaci dostupný', $codebooks['message']);
         self::assertTrue($readiness['ready']);
         // Souhrn nepodepsaných prohlášení: tlačítko hromadného podpisu nese
         // počet osob, kterým podpis zapíše (DPP a DPČ), ne počet validací.
@@ -369,9 +369,9 @@ final class PayrollE2ePodaniYearTransitionTest extends TestCase
                 self::assertStringContainsString('den podpisu prohlášení', $blocker['action']);
                 continue;
             }
-            self::assertSame(['10550', '10551', '10552', '10553', '10554'], $blocker['attribute_ids']);
+            self::assertSame(['10552', '10554'], $blocker['attribute_ids']);
             self::assertSame(['kind' => 'employment_terms', 'field' => 'jmhz_workplace_house_number'], $blocker['remediation']);
-            self::assertStringContainsString('plnou adresu místa výkonu práce', $blocker['action']);
+            self::assertStringContainsString('číslo popisné a PSČ', $blocker['action']);
             self::assertSame(
                 '/payroll/people?' . http_build_query([
                     'employment' => $blocker['entity_id'],
@@ -397,8 +397,8 @@ final class PayrollE2ePodaniYearTransitionTest extends TestCase
         self::assertCount(7, $blockers, CanonicalJson::encode($blockers));
         foreach ($codebooks as $blocker) {
             self::assertSame(['kind' => 'manual', 'field' => null], $blocker['remediation']);
-            self::assertStringContainsString('nebyl vyhlášen', (string) $blocker['reason']);
-            self::assertStringContainsString('po jeho vyhlášení a aktualizaci aplikace', (string) $blocker['action']);
+            self::assertStringContainsString('není v aplikaci dostupný', (string) $blocker['reason']);
+            self::assertStringContainsString('po aktualizaci číselníku', (string) $blocker['action']);
             self::assertStringNotContainsString('Doplňte obec', (string) $blocker['action']);
         }
         /*
@@ -421,7 +421,7 @@ final class PayrollE2ePodaniYearTransitionTest extends TestCase
                 $bulk();
                 self::fail('Hromadné ověření pracoviště za 01/2027 nesmí projít bez číselníku 2027.');
             } catch (\InvalidArgumentException $exception) {
-                self::assertStringContainsString('pro období 01/2027 ještě nebyl vyhlášen', $exception->getMessage());
+                self::assertStringContainsString('pro období 01/2027 není v aplikaci dostupný', $exception->getMessage());
                 self::assertStringNotContainsString('neplatí v číselníku', $exception->getMessage());
             }
         }

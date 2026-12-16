@@ -556,11 +556,6 @@ final class PayrollRunSnapshotBatchLoader
      * střediska a vyrobilo jiné zaúčtování než původní — přesně to, co snapshot
      * existuje aby vyloučil.
      *
-     * Účinnost se posuzuje k PRVNÍMU DNI období, stejně jako historický zámek
-     * {@see \MyInvoice\Repository\Payroll\PayrollDimensionRepository::isUsedInApprovedRevision()},
-     * který porovnává `ed.valid_from <= run.period_start`. Jiné datum by znamenalo,
-     * že se dimenze do snapshotu dostane, ale nepůjde smazat — nebo naopak.
-     *
      * @param list<int> $employmentIds
      * @return array<int,list<array<string,mixed>>>
      */
@@ -568,6 +563,7 @@ final class PayrollRunSnapshotBatchLoader
         int $supplierId,
         array $employmentIds,
         string $periodStart,
+        string $periodEnd,
     ): array {
         // Firemní hodnota se bere jen tehdy, když ji firma vidí (vlastní, nebo
         // ze skupiny firem) — vazbu cizí hodnoty by deník uložil bez námitek,
@@ -575,6 +571,9 @@ final class PayrollRunSnapshotBatchLoader
         return $this->grouped($this->fetch(
             'SELECT d.dimension_type, d.code, d.name, d.default_account_code,
                     ed.share_percent,
+                    GREATEST(ed.valid_from, d.valid_from) AS effective_from,
+                    LEAST(COALESCE(ed.valid_to, "9999-12-31"),
+                          COALESCE(d.valid_to, "9999-12-31")) AS effective_to,
                     dv.type_id AS company_dimension_type_id,
                     dv.id AS company_dimension_value_id,
                     ed.employment_id AS ' . self::GROUP_KEY . '
@@ -596,10 +595,10 @@ final class PayrollRunSnapshotBatchLoader
                 AND d.is_active = 1
                 AND d.valid_from <= ?
                 AND (d.valid_to IS NULL OR d.valid_to >= ?)
-              ORDER BY d.dimension_type, d.code, d.id',
+              ORDER BY d.dimension_type, d.code, d.id, ed.valid_from',
             [$supplierId],
             $employmentIds,
-            [$periodStart, $periodStart, $periodStart, $periodStart],
+            [$periodEnd, $periodStart, $periodEnd, $periodStart],
         ));
     }
 

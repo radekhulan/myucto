@@ -311,8 +311,15 @@ final class PayrollDimensionRepository
                 AND run.id = rev.run_id
               WHERE ed.supplier_id = ?
                 AND ed.dimension_id = ?
-                AND ed.valid_from <= run.period_start
-                AND COALESCE(ed.valid_to, "9999-12-31") >= run.period_start
+                AND ed.valid_from <= GREATEST(run.period_start, LEAST(
+                    LAST_DAY(run.period_start),
+                    COALESCE(JSON_VALUE(rune.input_json, \'$.employment.end_date\'), "9999-12-31")
+                ))
+                AND COALESCE(ed.valid_to, "9999-12-31") >= GREATEST(
+                    run.period_start,
+                    COALESCE(JSON_VALUE(rune.input_json, \'$.employment.actual_start_date\'),
+                             JSON_VALUE(rune.input_json, \'$.employment.start_date\'), run.period_start)
+                )
               LIMIT 1',
         );
         $stmt->execute([$supplierId, $dimensionId]);

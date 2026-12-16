@@ -284,6 +284,12 @@ pokladní důkaz nesmí současně převzít fakturace ani jiné párování. Po
 který už spotřebovala mzda, aplikace v bance nenabídne k automatickému
 spárování s fakturou ani nedovolí přijmout návrh na jeho spárování.
 
+Při automatickém zaúčtování bankovní úhrady čisté mzdy se částka rozdělí
+podle zbývajících závazků na analytikách zaúčtovaného mzdového předpisu.
+Částečná úhrada použije jejich poměr a případné storno vychází z analytik
+původní úhrady. U platby před zaúčtováním předpisu se automatický zápis
+provede, pokud zmrazené předkontace jednoznačně určují závazkový účet.
+
 Filtr období patří mzdové revizi, ne datu vytvoření dávky. V nabídce důkazů
 proto zůstane i předčasná nebo opožděná platba k otevřenému závazku.
 

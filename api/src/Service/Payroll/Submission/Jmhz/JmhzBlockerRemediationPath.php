@@ -185,6 +185,7 @@ final class JmhzBlockerRemediationPath
             'registration' => $employmentId === null ? '/payroll/people' : $people($scope + ['panel' => 'registration']),
             'employee_identity' => $personOnly === null ? '/payroll/people' : $people($personOnly + ['panel' => 'registration_identity']),
             'statutory_evidence' => $personOnly === null ? '/payroll/people' : $people($personOnly + ['panel' => 'statutory_evidence']),
+            'opening_balances' => $personOnly === null ? '/payroll/people' : $people($personOnly + ['panel' => 'opening_balances']),
             'dependants' => $personOnly === null ? '/payroll/people' : $people($personOnly + ['panel' => 'dependants']),
             'deferred_income' => $scope === [] ? '/payroll/people' : $people($scope + ['panel' => 'deferred_income']),
             'absences' => '/payroll/absences?' . http_build_query(

@@ -19,6 +19,7 @@ import {
   type PayrollRunReadinessFinding,
   type PayrollRunRevisionHistory,
   type PayrollRunValidation,
+  type PayrollRunSocialCapAllocation,
 } from '@/api/payroll'
 import { apiErrorMessage } from '@/api/errors'
 import type { PermissionKey } from '@/security/permissions'
@@ -177,6 +178,68 @@ const commandBlockerLinks = ref<Record<number, string>>({})
 type DraftInputFailure = { message: string, count: number }
 const draftInputFailures = ref<Record<number, DraftInputFailure[]>>({})
 /** `group` = hromadné schválení celé skupiny kontrol jednoho kódu. */
+const socialCapPath = '/payroll/runs?social_cap=1'
+const pendingSocialCap = ref<{
+  run: PayrollRun
+  employeeId: number
+  name: string
+  remainder: number
+  relationships: Array<{ id: number, label: string, base: number, order: number }>
+} | null>(null)
+const socialCapEvidence = ref('')
+const socialCapLoading = ref(false)
+
+async function openSocialCap(run: PayrollRun, employeeId: number | null) {
+  if (employeeId === null || socialCapLoading.value) return
+  socialCapLoading.value = true
+  try {
+    const detail = await payrollApi.runPerson(run.id, employeeId)
+    const social = detail.result.statutory?.social_insurance
+    const remainder = social?.unallocated_annual_maximum_base_minor_units ?? social?.capped_assessment_base_minor_units
+    const relationships = (social?.relationships ?? [])
+      .filter(row => row.participation.status === 'participates' && row.assessment_base_minor_units > 0)
+      .map(row => {
+        const id = Number(row.relationship_id.replace(/^employment:/, ''))
+        return {
+          id,
+          label: detail.person.employments.find(employment => employment.id === id)?.code || '#' + id,
+          base: row.assessment_base_minor_units,
+          order: (row.annual_maximum_allocation_order ?? -1) + 1,
+        }
+      })
+    if (!remainder || relationships.length < 2) {
+      toast.error(t('payroll.runs.social_cap.unavailable'))
+      return
+    }
+    socialCapEvidence.value = detail.result.statutory?.social_cap_allocation_evidence_reference ?? ''
+    pendingSocialCap.value = { run, employeeId, name: detail.person.full_name, remainder, relationships }
+  } catch (error) {
+    toast.error(apiErrorMessage(error, t('payroll.runs.social_cap.unavailable')))
+  } finally {
+    socialCapLoading.value = false
+  }
+}
+
+const socialCapReady = computed(() => {
+  const people = pendingSocialCap.value?.relationships ?? []
+  const orders = people.map(relationship => relationship.order)
+  return socialCapEvidence.value.trim() !== '' && !orders.includes(0)
+    && new Set(orders).size === people.length
+})
+
+async function saveSocialCap() {
+  const pending = pendingSocialCap.value
+  if (pending === null || !socialCapReady.value || saving.value) return
+  const ids = [...pending.relationships].sort((a, b) => a.order - b.order).map(relationship => relationship.id)
+  await submitCommand(pending.run, 'refresh_inputs', undefined, {
+    social_cap_allocation: {
+      employee_id: pending.employeeId,
+      employment_ids: ids,
+      evidence_reference: socialCapEvidence.value.trim(),
+    },
+  })
+}
+
 const pendingOverride = ref<{ run: PayrollRun, validation: PayrollRunValidation, group?: DisplayValidation } | null>(null)
 const overrideReason = ref('')
 const overrideError = ref('')
@@ -398,7 +461,7 @@ function validationGroups(validations: PayrollRunValidation[], runPeriod: string
     const key = validation.requires_override
       ? overrideGroupKey(validation)
       : canGroup ? validationGroupingKey(validation)
-        : validation.severity !== 'blocker' ? warningGroupKey(validation)
+        : validation.severity !== 'blocker' && validation.code !== 'social_cap_allocation_applied' ? warningGroupKey(validation)
           : `validation-${validation.id}`
     let group = grouped.get(key)
     if (!group) {
@@ -545,7 +608,7 @@ function calculationWarningCount(run: PayrollRun): number {
 
 function sectionValidations(run: PayrollRun): PayrollRunValidation[] {
   return warningsAccepted(run) && !calculationWarningsOpen.value[run.id]
-    ? run.validations.filter(isBlockingValidation)
+    ? run.validations.filter(validation => isBlockingValidation(validation) || validation.code === 'social_cap_allocation_applied')
     : run.validations
 }
 
@@ -1068,7 +1131,7 @@ function sourceBlockerSteps(run: PayrollRun): SourceStep[] {
   if (!SOURCE_STEP_STATUSES.has(run.status)) return []
   const steps = new Set<SourceStep>()
   for (const validation of run.validations) {
-    if (validation.severity !== 'blocker') continue
+    if (validation.severity !== 'blocker' || validation.remediation_path === socialCapPath) continue
     for (const step of sourceStepFor(validation.code, [validation.remediation_path])) steps.add(step)
   }
   return orderedSourceSteps(steps)
@@ -1651,7 +1714,12 @@ async function submitCommand(
   run: PayrollRun,
   command: PayrollRunCommand,
   reason?: string,
-  extra: { payment_date?: string, employee_id?: number, employment_id?: number } = {},
+  extra: {
+    payment_date?: string
+    employee_id?: number
+    employment_id?: number
+    social_cap_allocation?: PayrollRunSocialCapAllocation
+  } = {},
   label?: string,
   donePrefix?: string,
 ) {
@@ -1685,6 +1753,7 @@ async function submitCommand(
           : t(`payroll.runs.outcome.${outcome}`),
       )
     }
+    if (extra.social_cap_allocation) pendingSocialCap.value = null
     pendingCommand.value = null
     commandReason.value = ''
     commandError.value = ''
@@ -2099,6 +2168,14 @@ function changePeriod() {
   offset.value = 0
   void load()
 }
+watch([() => route.query.social_cap, periodRun], ([requested, run]) => {
+  if (requested !== '1' || !run?.available_commands.includes('refresh_inputs') || !commandPermitted('refresh_inputs')) return
+  const finding = run.validations.find(item => item.remediation_path === socialCapPath && item.entity_id !== null)
+  if (!finding || pendingSocialCap.value || socialCapLoading.value) return
+  void router.replace({ query: { ...route.query, social_cap: undefined } })
+  void openSocialCap(run, finding.entity_id)
+})
+
 watch(() => route.query.period, () => {
   const next = payrollQueryPeriod(route.query, period.value)
   if (period.value === next) return
@@ -3485,7 +3562,19 @@ onMounted(() => { void load() })
               :test-id="`payroll-validation-${validation.id}-links`"
             >
               <template #item="{ item: link }">
+                <button
+                  v-if="validation.remediation_path === socialCapPath && run.available_commands.includes('refresh_inputs') && commandPermitted('refresh_inputs')"
+                  type="button"
+                  :class="btnOutlineSm('primary')"
+                  :disabled="saving || socialCapLoading"
+                  data-test="payroll-social-cap-open"
+                  @click="openSocialCap(run, validation.entity_id)"
+                >
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>
+                  {{ t('payroll.runs.social_cap.open') }}
+                </button>
                 <a
+                  v-else-if="validation.remediation_path !== socialCapPath"
                   :href="link.path"
                   data-test="payroll-validation-remediation"
                   :class="[btnOutlineSm('neutral'), 'inline-flex']"
@@ -4183,6 +4272,47 @@ onMounted(() => { void load() })
         </div>
       </template>
     </PayrollStatutoryBulkDefaultsDialog>
+
+    <Modal
+      v-if="pendingSocialCap"
+      :title="t('payroll.runs.social_cap.title', { employee: pendingSocialCap.name })"
+      width-class="max-w-xl"
+      @close="!saving && (pendingSocialCap = null)"
+    >
+      <div class="space-y-4 text-sm" data-test="payroll-social-cap-dialog">
+        <p>{{ t('payroll.runs.social_cap.remainder', {
+          period: formatPeriod(pendingSocialCap.run.period_start.slice(0, 7)),
+          amount: money(pendingSocialCap.remainder),
+        }) }}</p>
+        <div class="space-y-2">
+          <label
+            v-for="relationship in pendingSocialCap.relationships"
+            :key="relationship.id"
+            class="flex flex-wrap items-center justify-between gap-2"
+          >
+            <span>{{ t('payroll.runs.social_cap.relationship', { code: relationship.label, base: money(relationship.base) }) }}</span>
+            <select v-model.number="relationship.order" class="rounded-md border border-neutral-300 px-2 py-1">
+              <option :value="0">{{ t('payroll.runs.social_cap.choose_order') }}</option>
+              <option v-for="order in pendingSocialCap.relationships.length" :key="order" :value="order">{{ order }}</option>
+            </select>
+          </label>
+        </div>
+        <label class="block">
+          <span class="font-medium">{{ t('payroll.runs.social_cap.evidence') }}</span>
+          <input v-model="socialCapEvidence" maxlength="190" class="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2" />
+        </label>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" :class="btnOutline('neutral')" :disabled="saving" @click="pendingSocialCap = null">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.x" /></svg>
+            {{ t('common.cancel') }}
+          </button>
+          <button type="button" :class="btnFilled('primary')" :disabled="saving || !socialCapReady" data-test="payroll-social-cap-save" @click="saveSocialCap">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.check" /></svg>
+            {{ t('payroll.runs.social_cap.save') }}
+          </button>
+        </div>
+      </div>
+    </Modal>
 
     <Modal
       v-if="pendingApprove"

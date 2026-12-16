@@ -44,7 +44,7 @@ final class PayrollE2ePodaniEnforcementYearTest extends TestCase
         $run = $this->calculateEnforcementRun('2026-12-01', '2027-01-12');
 
         self::assertSame('manual_review', $run['enforcement']['status']);
-        self::assertContains('payment_date_outside_ruleset_2026', $run['enforcement']['issues']);
+        self::assertContains('payment_date_outside_ruleset', $run['enforcement']['issues']);
         self::assertSame(0, $run['enforcement']['total_withheld_minor_units']);
         $ruleset = array_values(array_filter(
             $run['validations'],
@@ -84,7 +84,7 @@ final class PayrollE2ePodaniEnforcementYearTest extends TestCase
 
         $run = $this->calculateEnforcementRun('2026-12-01', '2026-12-30');
 
-        self::assertNotContains('payment_date_outside_ruleset_2026', $run['enforcement']['issues']);
+        self::assertNotContains('payment_date_outside_ruleset', $run['enforcement']['issues']);
         self::assertSame('cz-payroll-2026.enforcement-deductions.v1', $run['enforcement']['ruleset_id']);
         self::assertSame([], array_values(array_filter(
             $run['validations'],

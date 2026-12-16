@@ -79,6 +79,39 @@ final class PayrollBenefitBasketOverviewRepository
 
     public function __construct(private readonly Connection $db) {}
 
+    public function priorSavingsMinor(int $supplierId, string $periodStart): array
+    {
+        $start = substr($periodStart, 0, 4) . '-01-01';
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT employee_id, SUM(contribution) AS total_minor, COUNT(*) - COUNT(contribution) AS missing
+               FROM (
+                    SELECT accumulator.employee_id, input.benefit_exempt_minor AS contribution
+                      FROM payroll_benefit_accumulators accumulator
+                      JOIN payroll_inputs input
+                        ON input.supplier_id = accumulator.supplier_id AND input.id = accumulator.input_id
+                      JOIN payroll_component_definitions component
+                        ON component.supplier_id = accumulator.supplier_id AND component.id = accumulator.component_id
+                     WHERE accumulator.supplier_id = ?
+                       AND accumulator.status = "active"
+                       AND input.period_start >= ? AND input.period_start < ?
+                       AND COALESCE(input.benefit_basket, component.exemption_basket) = "old_age_savings"
+                     UNION ALL
+                    SELECT taken.employee_id, taken.contribution
+                      FROM (' . PayrollInputRepository::takenOverBasketSql(PayrollBenefitExemptionBasket::OldAgeSavings, false, includeUnknown: true) . ') taken
+               ) history
+              GROUP BY employee_id'
+        );
+        $stmt->execute([$supplierId, $start, $periodStart, $supplierId, $start, $periodStart]);
+        $totals = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $totals[(int) $row['employee_id']] = (int) $row['missing'] > 0
+                ? null
+                : PayrollTimeValue::int($row['total_minor'], 'prior_savings_minor');
+        }
+
+        return $totals;
+    }
+
     /**
      * Stránka přehledu; jeden řádek = jedna osoba a jeden koš.
      *

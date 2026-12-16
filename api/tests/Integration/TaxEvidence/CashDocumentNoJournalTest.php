@@ -120,6 +120,24 @@ final class CashDocumentNoJournalTest extends TestCase
         self::assertSame(0, $this->journalEntryCountFor($this->teSupplierId, $res['id']), 'V DE nevzniká žádný zápis v deníku.');
     }
 
+    public function testTaxEvidenceCashPayrollCanBePostedWithoutAccounts(): void
+    {
+        $reg = $this->registers->create($this->teSupplierId, ['name' => 'Pokladna', 'account_code' => '211', 'is_default' => true]);
+        $result = $this->service->create($this->teSupplierId, [
+            'register_id' => $reg,
+            'issue_date' => self::YEAR . '-12-31',
+            'description' => 'Výplata čisté mzdy',
+            'purpose' => 'payroll',
+            'doc_type' => 'out',
+            'total_amount' => 31_930,
+            'post' => true,
+        ], $this->userId);
+        self::assertSame('posted', $result['status']);
+        self::assertNull($result['journal_entry_id']);
+        self::assertSame(0, $this->journalEntryCountFor($this->teSupplierId, $result['id']));
+        self::assertSame(0, $this->periodCount($this->teSupplierId));
+    }
+
     public function testTaxEvidenceNegativeCashBalanceUsesCashDocuments(): void
     {
         $reg = $this->registers->create($this->teSupplierId, [

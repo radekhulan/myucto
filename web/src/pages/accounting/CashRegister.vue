@@ -13,7 +13,7 @@ import { ref, onMounted, onBeforeUnmount, reactive, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useIsPhone } from '@/composables/useIsPhone'
 import { RouterLink, useRoute } from 'vue-router'
-import { cashApi, type CashRegister, type CashDocument, type CashDocumentStatus } from '@/api/cash'
+import { cashApi, type CashRegister, type CashDocument, type CashDocumentStatus, type CashPurpose } from '@/api/cash'
 import { accountingApi } from '@/api/accounting'
 import { useSupplierStore } from '@/stores/supplier'
 import { cashErrorMessage, cashWarningMessage } from '@/api/cashErrors'
@@ -100,7 +100,7 @@ function defaultRange(): { from: string; to: string } {
 const filters = reactive({
   register_id: '' as number | '',
   doc_type: '' as '' | 'in' | 'out',
-  purpose: '' as '' | 'sale' | 'purchase' | 'invoice_payment' | 'purchase_payment' | 'transfer' | 'other',
+  purpose: '' as '' | CashPurpose,
   status: '' as '' | CashDocumentStatus,
   from: defaultRange().from,
   to: defaultRange().to,
@@ -201,7 +201,7 @@ function buildQuery(): Record<string, string> {
 function applyQueryToPage(q: Record<string, string>) {
   filters.register_id = q.register_id ? Number(q.register_id) : ''
   filters.doc_type = (q.doc_type === 'in' || q.doc_type === 'out') ? q.doc_type : ''
-  filters.purpose = ['sale', 'purchase', 'invoice_payment', 'purchase_payment', 'transfer', 'other'].includes(q.purpose ?? '')
+  filters.purpose = ['sale', 'purchase', 'invoice_payment', 'purchase_payment', 'transfer', 'other', 'payroll'].includes(q.purpose ?? '')
     ? (q.purpose as typeof filters.purpose) : ''
   filters.status = (['draft', 'posted', 'reversed'] as const).includes(q.status as CashDocumentStatus)
     ? (q.status as CashDocumentStatus) : ''

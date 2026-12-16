@@ -10,7 +10,10 @@ use MyInvoice\Action\Payroll\PayrollInputsAction;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Repository\Payroll\PayrollBenefitBasketOverviewRepository;
 use MyInvoice\Repository\Payroll\PayrollTimeValue;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1DocumentService;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1NormalizedDocument;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -233,6 +236,11 @@ final class PayrollBenefitBasketOverviewApiTest extends TestCase
         $component = $this->createBasketComponent('PREH_PENZE_A', 'old_age_savings');
         $this->approve($component, 300_000, $this->employmentId, 'p-penze');
 
+        $repository = new PayrollBenefitBasketOverviewRepository($this->db);
+        self::assertSame([], $repository->priorSavingsMinor($this->foreignSupplierId, '2026-08-01'));
+        self::assertSame([$this->employeeId => 250_000], $repository->priorSavingsMinor($this->supplierId, '2026-07-01'));
+        self::assertSame([$this->employeeId => 550_000], $repository->priorSavingsMinor($this->supplierId, '2026-08-01'));
+
         $row = $this->rows($this->fetch(['year' => '2026', 'basket' => 'old_age_savings']))[0];
         self::assertSame(550_000, $row['used_minor']);
         self::assertSame(300_000, $row['exempt_minor']);
@@ -244,7 +252,26 @@ final class PayrollBenefitBasketOverviewApiTest extends TestCase
         self::assertContains(2025, $this->fetch(['year' => '2026'])['years']);
     }
 
-    private function insertTakenOverSavings(string $periodStart, string $relationRef, int $employmentId, int $contributionMinor): void
+    public function testAnnualSavingsControlUsesThePriorMonthsOfTheIdentifiedPerson(): void
+    {
+        $service = \MyInvoice\Tests\Support\PayrollTestContainer::build()?->get(JmhzScenario1DocumentService::class);
+        self::assertInstanceOf(JmhzScenario1DocumentService::class, $service);
+        $document = new JmhzScenario1NormalizedDocument([
+            'scope' => ['period_start' => '2027-04-01'],
+            'people' => [[
+                'employee_id' => $this->employeeId,
+                'summary' => ['employer_contributions_czk' => ['10417' => 30000]],
+                'employments' => [['identity' => ['person_external_identifier' => '1000000001']]],
+            ]],
+        ]);
+        $this->insertTakenOverSavings('2027-03-01', 'SYN-REL-1', $this->employmentId, 3_000_000);
+        $this->insertTakenOverSavings('2027-04-01', 'SYN-REL-1', $this->employmentId, 3_000_000);
+        self::assertSame(['1000000001' => 3_000_000], $service->priorSavingsMinor($this->supplierId, $document));
+        $this->insertTakenOverSavings('2027-02-01', 'SYN-REL-1', $this->employmentId, null);
+        self::assertSame(['1000000001' => null], $service->priorSavingsMinor($this->supplierId, $document));
+    }
+
+    private function insertTakenOverSavings(string $periodStart, string $relationRef, int $employmentId, ?int $contributionMinor): void
     {
         $this->db->pdo()->prepare(
             'INSERT INTO payroll_migration_reference_totals

@@ -29,6 +29,7 @@ final readonly class SocialPersonMonthResult implements JsonSerializable
         public ?CalculationStep $discountStep,
         public array $relationships,
         public array $issues,
+        public ?int $unallocatedAnnualMaximumBaseMinorUnits = null,
     ) {}
 
     /** @return array<string,mixed> */
@@ -59,6 +60,9 @@ final readonly class SocialPersonMonthResult implements JsonSerializable
                 $this->relationships,
             ),
             'issues' => $this->issues,
+            ...($this->unallocatedAnnualMaximumBaseMinorUnits === null ? [] : [
+                'unallocated_annual_maximum_base_minor_units' => $this->unallocatedAnnualMaximumBaseMinorUnits,
+            ]),
         ];
     }
 }

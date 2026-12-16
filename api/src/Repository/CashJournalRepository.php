@@ -46,6 +46,9 @@ final class CashJournalRepository
     /** Ochranný strop stránkování (řádky na dotaz). */
     private const MAX_LIMIT = 5000;
 
+    private const TAXABLE_PAYROLL_KINDS = '"net_wage", "social_insurance", "health_insurance", "advance_tax", "withholding_tax",
+        "deduction", "enforcement", "insolvency", "statutory_insurance", "risky_savings"';
+
     /** Projekce alokací bankovního pohybu pro nohy, které bankovním pohybem nejsou. */
     private const NO_BANK_ALLOCATION =
         'NULL AS bank_alloc_czk, NULL AS bank_alloc_native, NULL AS bank_alloc_cross_ccy, NULL AS bank_native_amount';
@@ -1525,6 +1528,66 @@ final class CashJournalRepository
     {
         return "(SELECT SUM(oia.amount) FROM other_item_allocations oia
                   WHERE oia.supplier_id = {$sid} AND oia.{$column} = {$sourceExpr} AND oia.reversed_on IS NULL)";
+    }
+
+    /**
+     * @param list<int> $bankIds
+     * @param list<int> $cashIds
+     * @return array<string,array<int,array{matched:float,taxable:float,manual_source?:bool}>>
+     */
+    public function payrollMatchedAmounts(int $supplierId, array $bankIds, array $cashIds): array
+    {
+        $amounts = ['bank' => [], 'cash' => []];
+        $pdo = $this->db->pdo();
+        $amountColumns = 'SUM(ABS(pm.amount_minor)) / 100 AS allocated,
+            SUM(CASE WHEN liability.liability_kind IN (' . self::TAXABLE_PAYROLL_KINDS . ')
+                     THEN ABS(pm.amount_minor) ELSE 0 END) / 100 AS taxable';
+        foreach (array_chunk($bankIds, 500) as $ids) {
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            $query = $pdo->prepare(
+                'SELECT STRAIGHT_JOIN bt.id, ' . $amountColumns . ',
+                          MAX(original_class.tax_bucket IS NOT NULL) AS manual_source
+                   FROM bank_transactions bt
+                   JOIN payroll_payment_matches pm FORCE INDEX (idx_payroll_payment_match_bank)
+                     ON pm.bank_statement_id = bt.statement_id AND pm.bank_transaction_id = bt.id
+                   JOIN payroll_payment_liabilities liability
+                     ON liability.supplier_id = pm.supplier_id AND liability.id = pm.liability_id
+              LEFT JOIN payroll_payment_matches original_match
+                     ON original_match.supplier_id = pm.supplier_id AND original_match.id = pm.source_match_id
+              LEFT JOIN de_movement_classification original_class
+                     ON original_class.supplier_id = pm.supplier_id
+                    AND original_class.source_type = "bank"
+                    AND original_class.bank_transaction_id = original_match.bank_transaction_id
+                  WHERE pm.supplier_id = ? AND bt.id IN (' . $placeholders . ')
+                    AND bt.source = "statement"
+                  GROUP BY bt.id'
+            );
+            $query->execute([$supplierId, ...$ids]);
+            foreach ($query as $row) {
+                $amounts['bank'][(int) $row['id']] = [
+                    'matched' => (float) $row['allocated'],
+                    'taxable' => (float) $row['taxable'],
+                    'manual_source' => (bool) $row['manual_source'],
+                ];
+            }
+        }
+        foreach (array_chunk($cashIds, 500) as $ids) {
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            $query = $pdo->prepare(
+                'SELECT STRAIGHT_JOIN pm.cash_document_id, ' . $amountColumns . '
+                   FROM payroll_payment_matches pm
+                   JOIN payroll_payment_liabilities liability
+                     ON liability.supplier_id = pm.supplier_id AND liability.id = pm.liability_id
+                  WHERE pm.supplier_id = ? AND pm.cash_document_id IN (' . $placeholders . ')
+                    AND pm.event_kind = "matched"
+                  GROUP BY pm.cash_document_id'
+            );
+            $query->execute([$supplierId, ...$ids]);
+            foreach ($query as $row) {
+                $amounts['cash'][(int) $row['cash_document_id']] = ['matched' => (float) $row['allocated'], 'taxable' => (float) $row['taxable']];
+            }
+        }
+        return $amounts;
     }
 
     private function castRow(array $r): array

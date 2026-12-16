@@ -233,7 +233,7 @@ final class JmhzControlRejectionCoverageTest extends TestCase
         $own = [];
         foreach ($evaluator->implementedControlIds() as $controlId) {
             try {
-                if ($method->invoke($evaluator, $controlId, $projection) !== null) {
+                if ($method->invoke($evaluator, $controlId, $projection, new JmhzControlContext('2027-05-10')) !== null) {
                     $own[$controlId] = true;
                 }
             } catch (\Throwable) {

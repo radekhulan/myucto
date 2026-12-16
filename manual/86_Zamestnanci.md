@@ -898,11 +898,12 @@ Prázdné pole uložení, výpočet ani podání neblokuje a aplikace žádný o
 nevymýšlí. Ověřené hodnoty jsou rozhodnutím uživatele, který za správnost
 odpovídá. Varianta **Neověřeno** se ukládá jako důvod ručního posouzení.
 
-**Příslušnost k sociálnímu pojištění a A1.** Podle ní se počítá pojistné. A1
-musí platit po celou dobu zahraniční příslušnosti v měsíci; končí-li dřív, mzda
-osoby se zastaví, dokud nedoplníte nové A1 nebo nezapíšete od dalšího dne
-českou příslušnost. Účast „zahraniční", stát cizích předpisů a platnost A1
-v podmínkách vztahu musí odpovídat, jinak výpočet ohlásí rozpor.
+**Příslušnost k sociálnímu pojištění a A1.** Platnost A1 evidujte podle
+dokladu. Automatický výpočet zatím nezpracuje zahraniční příslušnost ani
+změnu příslušnosti uprostřed měsíce. Skončí-li například A1 15. června
+a česká příslušnost začne 16. června, neposouvejte data na hranici měsíce.
+Výpočet za dotčenou osobu řešte s mzdovou účetní mimo automatické zpracování.
+Ruční volba účasti na pojištění tuto překážku neodstraní.
 
 #### Měsíce, navazování a uzavřená historie
 

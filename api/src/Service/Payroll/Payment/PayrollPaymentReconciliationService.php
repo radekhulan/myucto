@@ -96,6 +96,7 @@ final class PayrollPaymentReconciliationService
             $command,
             $idempotencyHash,
         ): PayrollPaymentReconciliationResult {
+            $this->posting?->lockNetWageRun($command->supplierId, 'allocation', $command->allocationId);
             $existing = $this->matches->findByIdempotency(
                 $command->supplierId,
                 $idempotencyHash,
@@ -209,6 +210,7 @@ final class PayrollPaymentReconciliationService
             $command,
             $idempotencyHash,
         ): PayrollIncomingRefundReconciliationResult {
+            $this->posting?->lockNetWageRun($command->supplierId, 'liability', $command->liabilityId);
             $existing = $this->matches->findByIdempotency(
                 $command->supplierId,
                 $idempotencyHash,
@@ -319,6 +321,7 @@ final class PayrollPaymentReconciliationService
             $command,
             $idempotencyHash,
         ): PayrollIncomingRefundReconciliationResult {
+            $this->posting?->lockNetWageRun($command->supplierId, 'match', $command->sourceMatchId);
             $existing = $this->matches->findByIdempotency(
                 $command->supplierId,
                 $idempotencyHash,
@@ -463,6 +466,7 @@ final class PayrollPaymentReconciliationService
             $command,
             $idempotencyHash,
         ): PayrollPaymentReconciliationResult {
+            $this->posting?->lockNetWageRun($command->supplierId, 'match', $command->sourceMatchId);
             $existing = $this->matches->findByIdempotency(
                 $command->supplierId,
                 $idempotencyHash,
@@ -793,6 +797,7 @@ final class PayrollPaymentReconciliationService
                 $liabilityCurrency,
             );
 
+            $this->matches->assertTaxEvidenceYearOpen($supplierId, $evidence['posted_at']);
             return $this->absolute($signedMinor);
         }
 
@@ -812,7 +817,7 @@ final class PayrollPaymentReconciliationService
         if ($evidence['invoice_id'] !== null
             || $evidence['purchase_invoice_id'] !== null
             || $evidence['invoice_payment_id'] !== null
-            || $evidence['purpose'] !== 'other'
+            || !in_array($evidence['purpose'], ['other', 'payroll'], true)
         ) {
             throw new DomainException(
                 'Pokladní doklad už vlastní fakturační párování.',
@@ -853,6 +858,9 @@ final class PayrollPaymentReconciliationService
             );
         }
 
+        if ($eventKind === 'matched') {
+            $this->matches->assertTaxEvidenceYearOpen($supplierId, $evidence['issue_date']);
+        }
         return $amountMinor;
     }
 

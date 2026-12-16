@@ -13,6 +13,42 @@ use PHPUnit\Framework\TestCase;
  */
 final class JmhzBlockerRemediationPathTest extends TestCase
 {
+    public function testFrozenAnnualRelativesLeadToTheSettledYear(): void
+    {
+        foreach (['child', 'spouse'] as $relative) {
+            $blocker = new JmhzScenario1Blocker('jmhz_annual_settlement_' . $relative . '_details_unsupported', 'person', 47, []);
+            self::assertSame('/payroll/annual-settlement?year=2026&person=47', JmhzBlockerRemediationPath::forBlocker($blocker, '2027-02-01'));
+            self::assertStringContainsString('uzamčen', $blocker->toArray()['action']);
+        }
+    }
+
+    public function testMissingAnnualBonusGoesToOpeningBalancesOfThePerson(): void
+    {
+        $blocker = new JmhzScenario1Blocker('jmhz_2027_source_missing', 'person', 47, ['10577']);
+        self::assertSame('/payroll/people?person=47&panel=opening_balances', JmhzBlockerRemediationPath::forBlocker($blocker, '2027-01-01'));
+        self::assertStringContainsString('bonusů za předchozí rok', $blocker->toArray()['reason']);
+        self::assertStringContainsString('Počáteční stavy', $blocker->toArray()['action']);
+    }
+
+    public function testMissingRiskHoursLinksToTheCorrectEmploymentAndMonth(): void
+    {
+        $blocker = new JmhzScenario1Blocker('jmhz_2027_source_missing', 'employment', 47, ['10273']);
+        self::assertSame('/payroll/time?employment=47&period=2027-01', JmhzBlockerRemediationPath::forBlocker($blocker, '2027-01-01'));
+        self::assertTrue($blocker->toArray()['needs_revision']);
+        self::assertStringContainsString('hodin', $blocker->toArray()['reason']);
+    }
+
+    public function testAddressTargetsFollowThe2027Dictionary(): void
+    {
+        foreach (['address_point_code', 'street', 'house_number', 'orientation_number', 'postal_code'] as $index => $field) {
+            $blocker = new JmhzScenario1Blocker('jmhz_2027_source_missing', 'employment', 47, [(string) (10550 + $index)]);
+            self::assertSame(
+                '/payroll/people?employment=47&panel=employment_terms&field=jmhz_workplace_' . $field,
+                JmhzBlockerRemediationPath::forBlocker($blocker, '2027-01-01'),
+            );
+        }
+    }
+
     /**
      * Roční údaje zaměstnavatele se vedou po letech. Bez roku otevřel odkaz
      * výchozí (už vyplněný) rok a účetní musela rok hlášení přepsat ručně.

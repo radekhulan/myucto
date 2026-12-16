@@ -294,7 +294,7 @@ final readonly class JmhzContentCorrectionSubmissionService
                 EpoEnvelope::appVersion() ?? '0',
             );
             $result = $this->validator->dryRunCorrectionPackages($resolution, $envelope, $plan);
-            $this->assertWholeCompanyControls($resolution, $identity, $current, $set);
+            $this->assertWholeCompanyControls($supplierId, $resolution, $identity, $current, $set);
             $obligation = $this->repository->findObligationOfSubmission(
                 $supplierId,
                 $environment,
@@ -784,6 +784,7 @@ final readonly class JmhzContentCorrectionSubmissionService
 
     /** @param array<string,array{employee_id:int,employment_id:int,person_external_identifier:string}> $current */
     private function assertWholeCompanyControls(
+        int $supplierId,
         JmhzScenario1Resolution $resolution,
         JmhzFrozenSubmissionIdentity $identity,
         array $current,
@@ -806,7 +807,11 @@ final readonly class JmhzContentCorrectionSubmissionService
         );
         $report = $this->controls->validate(
             $projection['xml'],
-            new JmhzControlContext($this->localDate(), null, true),
+            new JmhzControlContext(
+                $this->localDate(),
+                schemaValidated: true,
+                priorSavingsMinor: $this->documents->priorSavingsMinor($supplierId, $resolution->requireResolvedDocument()),
+            ),
         );
         if (!$report->submittable()) {
             $findings = array_map(

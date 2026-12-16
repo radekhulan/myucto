@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Payroll\SocialInsurance;
 
 use MyInvoice\Service\Payroll\Calculation\PayrollRounding;
+use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets2026;
+use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets2027;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetDomain;
 use MyInvoice\Service\Payroll\SocialInsurance\SocialAssessmentComponent;
 use MyInvoice\Service\Payroll\SocialInsurance\SocialCalculationStatus;
@@ -364,6 +366,98 @@ final class SocialInsuranceMonthCalculatorTest extends TestCase
             $result->issues,
         );
         self::assertNull($result->employerContributionMinorUnits);
+    }
+
+    public function testDecemberSocialCapRequiresVerifiedHistoryOnlyWhenItCanAffectThisMonthsInsurance(): void
+    {
+        foreach ([2026 => 235_041_600, 2027 => 247_982_400] as $year => $maximum) {
+            $relation = $this->relationship('hpp', SocialEmploymentKind::Employment, 6_000_000, 6_000_000);
+            $result = $this->calculateForYear($year, new SocialPersonMonthInput(
+                'person-1', SocialJurisdictionEvidence::CzechRegimeVerified, 0, [$relation], yearToDateUnknown: true,
+            ));
+            self::assertSame(SocialCalculationStatus::ManualReview, $result->status, (string) $year);
+            self::assertContains('person:person-1:annual_accumulator_missing', $result->issues);
+
+            $knownZero = $this->calculateForYear($year, $this->person('person-1', [$relation]));
+            self::assertSame(426_000, $knownZero->employeeContributionMinorUnits);
+            self::assertSame(1_488_000, $knownZero->employerContributionMinorUnits);
+
+            $knownCap = $this->calculateForYear($year, $this->person('person-1', [$relation], $maximum));
+            self::assertSame(0, $knownCap->employeeContributionMinorUnits);
+            self::assertSame(0, $knownCap->employerContributionMinorUnits);
+
+            $uninsured = $this->relationship('dpp', SocialEmploymentKind::Dpp, 800_000, 800_000);
+            $noBase = $this->calculateForYear($year, new SocialPersonMonthInput(
+                'person-1', SocialJurisdictionEvidence::CzechRegimeVerified, 0, [$uninsured], yearToDateUnknown: true,
+            ));
+            self::assertSame(SocialCalculationStatus::Calculated, $noBase->status);
+            self::assertSame(0, $noBase->cappedAssessmentBaseMinorUnits);
+        }
+    }
+
+    public function testAnnualMaximumAcrossTwoRelationshipsWithZeroOrPartialRemainder(): void
+    {
+        foreach ([2026 => 235_041_600, 2027 => 247_982_400] as $year => $maximum) {
+            $first = $this->relationship('hpp-1', SocialEmploymentKind::Employment, 2_000_000, 2_000_000);
+            $second = $this->relationship('hpp-2', SocialEmploymentKind::Employment, 2_500_000, 2_500_000);
+            $noRemainder = $this->calculateForYear($year, $this->person('person-1', [$first, $second], $maximum));
+            self::assertSame(SocialCalculationStatus::Calculated, $noRemainder->status, (string) $year);
+            self::assertSame(0, $noRemainder->employeeContributionMinorUnits);
+            self::assertSame(0, $noRemainder->employerContributionMinorUnits);
+            foreach ($noRemainder->people[0]->relationships as $relationship) {
+                self::assertSame(0, $relationship->cappedAssessmentBaseMinorUnits);
+            }
+
+            $partial = $this->calculateForYear($year, $this->person('person-1', [$first, $second], $maximum - 1_000_000));
+            self::assertSame(SocialCalculationStatus::ManualReview, $partial->status);
+            self::assertContains('person:person-1:annual_maximum_relationship_allocation_order_required', $partial->issues);
+
+            $zeroBase = $this->relationship('hpp-3', SocialEmploymentKind::Employment, 2_500_000, 0);
+            $singleBase = $this->calculateForYear($year, $this->person('person-1', [$first, $zeroBase], $maximum - 1_000_000));
+            self::assertSame(SocialCalculationStatus::Calculated, $singleBase->status);
+            self::assertSame(71_000, $singleBase->employeeContributionMinorUnits);
+            self::assertSame(248_000, $singleBase->employerContributionMinorUnits);
+        }
+    }
+
+    public function testUninsuredSmallScaleEmploymentAddsTimeButNoPartTimeDiscountBase(): void
+    {
+        foreach ([2026 => [7_200_000, 1_425_600], 2027 => [7_600_000, 1_504_800]] as $year => [$base, $contribution]) {
+            $result = $this->calculateForYear($year, $this->person('person-1', [
+                $this->relationship(
+                    'hpp-1',
+                    SocialEmploymentKind::Employment,
+                    $base,
+                    $base,
+                    partTimeDiscount: SocialDiscountEvidence::Verified,
+                    assessableMillihours: 128_000,
+                    weeklyMillihours: 28_000,
+                ),
+                $this->relationship(
+                    'hpp-2',
+                    SocialEmploymentKind::Employment,
+                    200_000,
+                    200_000,
+                    aggregationGroup: SocialParticipationAggregationGroup::SmallScaleCandidate,
+                    assessableMillihours: 8_000,
+                    weeklyMillihours: 2_000,
+                ),
+            ]));
+
+            [$insured, $uninsured] = $result->people[0]->relationships;
+            self::assertSame(SocialParticipationStatus::DoesNotParticipate, $uninsured->participation->status);
+            self::assertSame(SocialPartTimeDiscountOutcome::Applied, $insured->partTimeEmployerDiscountOutcome);
+            self::assertSame(30_000, $insured->partTimeDiscountWeeklyWorkingMillihoursTotal);
+            self::assertSame($contribution, $result->employerContributionMinorUnits);
+        }
+    }
+
+    private function calculateForYear(int $year, SocialPersonMonthInput $person): \MyInvoice\Service\Payroll\SocialInsurance\SocialInsuranceMonthResult
+    {
+        $rules = $year === 2026 ? CzechPayrollRulesets2026::provider() : CzechPayrollRulesets2027::provider();
+
+        return (new SocialInsuranceMonthCalculator($rules))
+            ->calculate(new SocialInsuranceMonthInput("{$year}-12-31", [$person]));
     }
 
     public function testAnnualMaximumIsIndependentForDifferentPeople(): void

@@ -144,11 +144,11 @@ final class JmhzSpecPackageCatalog
             throw new JmhzXmlException(
                 self::UNAVAILABLE_CODE,
                 'Hlášení se řídí specifikací ' . $version->label() . '. Číselník obcí'
-                    . ' a států pro tento rok ještě nebyl vyhlášen, takže místo výkonu práce'
+                    . ' a států pro tento rok není v aplikaci dostupný, takže místo výkonu práce'
                     . ' nejde ověřit a hlášení se nezmrazí ani neodešle. Na vaší straně kvůli'
-                    . ' tomu nic nechybí, údaje pracoviště neměňte ani nedoplňujte: hlášení připravíte po'
-                    . ' vyhlášení číselníku a aktualizaci aplikace. Hlášení, opravy i storna'
-                    . ' za období do 12/2026 podáte jako dosud; registrace zaměstnanců'
+                    . ' tomu nic nechybí, údaje pracoviště neměňte ani nedoplňujte. Hlášení připravíte po'
+                    . ' aktualizaci číselníku. Hlášení, opravy i storna'
+                    . ' za období do 12/2026 podáte jako dosud. Registrace zaměstnanců'
                     . ' (REGZEC) se tím neblokují.',
             );
         }

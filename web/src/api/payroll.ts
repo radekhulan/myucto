@@ -5177,6 +5177,7 @@ export type PayrollJmhzRemediationKind =
   | 'registration'
   | 'employee_identity'
   | 'statutory_evidence'
+  | 'opening_balances'
   | 'dependants'
   | 'absences'
   | 'averages'
@@ -7898,6 +7899,12 @@ export interface PayrollRunOutcome {
   details: Record<string, unknown>
 }
 
+export interface PayrollRunSocialCapAllocation {
+  employee_id: number
+  employment_ids: number[]
+  evidence_reference: string
+}
+
 export interface PayrollRunValidation {
   id: number
   severity: 'blocker' | 'warning' | 'info'
@@ -8120,6 +8127,17 @@ export interface PayrollRunResultPerson {
     status: 'calculated' | 'manual_review' | 'error'
     // Osoba vyřazená pro vlastní chybějící evidenci nemá výsledek daně, jen své důvody.
     income_tax?: PayrollIncomeTaxResult | null
+    social_cap_allocation_evidence_reference?: string
+    social_insurance?: {
+      capped_assessment_base_minor_units: number
+      unallocated_annual_maximum_base_minor_units?: number
+      relationships: Array<{
+        relationship_id: string
+        assessment_base_minor_units: number
+        annual_maximum_allocation_order: number | null
+        participation: { status: string }
+      }>
+    } | null
     issues?: string[]
   }
 }
@@ -11519,6 +11537,7 @@ export const payrollApi = {
       payment_date?: string
       employee_id?: number
       employment_id?: number
+      social_cap_allocation?: PayrollRunSocialCapAllocation
     },
     idempotencyKey: string,
   ) =>

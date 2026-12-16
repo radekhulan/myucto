@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Submission\Jmhz;
 
 use MyInvoice\Repository\Payroll\JmhzDeferralRepository;
+use MyInvoice\Repository\Payroll\PayrollBenefitBasketOverviewRepository;
 use MyInvoice\Repository\Payroll\PayrollEmployerSettingsRepository;
 use MyInvoice\Service\Payroll\Submission\CsszEmployerVariableSymbol;
 
@@ -18,7 +19,34 @@ final readonly class JmhzScenario1DocumentService
         private JmhzSpecialScenarioDocumentResolver $specialScenarios,
         private PayrollEmployerSettingsRepository $employerSettings,
         private JmhzDeferralRepository $deferrals,
+        private PayrollBenefitBasketOverviewRepository $baskets,
     ) {}
+
+    public function priorSavingsMinor(int $supplierId, JmhzScenario1NormalizedDocument $document): array
+    {
+        $period = $document->payload['scope']['period_start'] ?? null;
+        if (!is_string($period) || JmhzSpecVersion::forPeriodStart($period) !== JmhzSpecVersion::V2027 || substr($period, 5, 2) === '01') {
+            return [];
+        }
+        $history = null;
+        $amounts = [];
+        foreach ($document->payload['people'] as $person) {
+            if (($person['summary']['employer_contributions_czk']['10417'] ?? 0) <= 0) {
+                continue;
+            }
+            $history ??= $this->baskets->priorSavingsMinor($supplierId, $period);
+            $employeeId = $person['employee_id'];
+            $prior = array_key_exists($employeeId, $history) ? $history[$employeeId] : 0;
+            foreach ($person['employments'] as $employment) {
+                $identifier = $employment['identity']['person_external_identifier'] ?? null;
+                if (is_string($identifier) && $identifier !== '') {
+                    $amounts[$identifier] = $prior;
+                }
+            }
+        }
+
+        return $amounts;
+    }
 
     public function resolveScenario2(
         int $supplierId,

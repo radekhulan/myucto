@@ -1252,7 +1252,7 @@ final class PayrollRunsAction
                 $supplierId, $runId, $version, $idempotencyKey, $userId,
             ),
             'refresh_inputs' => $this->commands->refreshInputs(
-                $supplierId, $runId, $version, $idempotencyKey, $userId,
+                $supplierId, $runId, $version, $idempotencyKey, $userId, $body['social_cap_allocation'] ?? null,
             ),
             'review' => $this->commands->review(
                 $supplierId, $runId, $version, $idempotencyKey, $userId,

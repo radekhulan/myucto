@@ -62,7 +62,7 @@ final class PayrollEmploymentJmhzEvidenceCatalog
                     ? $e->getMessage()
                     : sprintf(
                         'Kód obce %s není ani v posledním vyhlášeném číselníku obcí CISOB (platném k %s). '
-                            . 'Číselník pro období od %s ještě nebyl vyhlášen; vyberte obec našeptávačem.',
+                            . 'Číselník pro období od %s není v aplikaci dostupný. Vyberte obec našeptávačem.',
                         $municipalityCode,
                         self::czechDate($validOn),
                         self::czechDate($termEffectiveOn),
@@ -112,8 +112,8 @@ final class PayrollEmploymentJmhzEvidenceCatalog
 
         return sprintf(
             'Obec a stát pracoviště odpovídají poslednímu vyhlášenému číselníku (platnému k %s). Číselník pro období '
-                . 'od %s ještě nebyl vyhlášen, takže pracoviště zatím není ověřené pro měsíční hlášení. Nic dalšího '
-                . 'dělat nemusíte; ověří se znovu po vyhlášení číselníku a aktualizaci aplikace.',
+                . 'od %s není v aplikaci dostupný, takže pracoviště zatím není ověřené pro měsíční hlášení. Nic dalšího '
+                . 'dělat nemusíte. Pracoviště se ověří znovu po aktualizaci číselníku.',
             self::czechDate($validOn),
             self::czechDate($termEffectiveOn),
         );

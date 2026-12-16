@@ -389,12 +389,13 @@ final readonly class JmhzSubmissionBridgeService
                 return $frozen;
             }
             $result = $this->validator->dryRun($resolution, $envelope);
+            $prior = $this->documents->priorSavingsMinor($supplierId, $document);
             // XSD hlídá tvar, katalog kontrol obsah. Nepropustná vada nebo
             // nepokrytá kontrola znamená, že by podání ČSSZ neprošlo — a pak
             // se nesmí založit vůbec nic; výjimka vrátí transakci zpět.
             $controls = $this->controls->validate(
                 $result['xml'],
-                new JmhzControlContext($this->localDate(), schemaValidated: true),
+                new JmhzControlContext($this->localDate(), schemaValidated: true, priorSavingsMinor: $prior),
             );
             if (!$controls->submittable()) {
                 throw new JmhzXmlException(
@@ -524,10 +525,11 @@ final readonly class JmhzSubmissionBridgeService
     ): array {
         $built = $this->validator->dryRunPackages($resolution, $envelope);
         $count = count($built['packages']);
+        $prior = $this->documents->priorSavingsMinor($supplierId, $resolution->requireResolvedDocument());
         foreach ($built['packages'] as $package) {
             $controls = $this->controls->validate(
                 $package['xml'],
-                new JmhzControlContext($this->localDate(), schemaValidated: true),
+                new JmhzControlContext($this->localDate(), schemaValidated: true, priorSavingsMinor: $prior),
             );
             if (!$controls->submittable()) {
                 throw new JmhzXmlException(
