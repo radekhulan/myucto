@@ -297,6 +297,53 @@ final class PurchaseDdkpPartialDrawdownTest extends BankPostingTestCase
     }
 
     /**
+     * Částečný odpočet nad částku faktury se odmítne (editor, uložení i zaúčtování), například
+     * ručně přepsaný odpočet 600,00 na faktuře za 484,00 se zbytkem zálohy 990,01. Odpočet,
+     * který zálohu vyčerpá, smí fakturu převýšit (vyúčtování s přeplatkem).
+     */
+    public function testPartialDeductionAboveInvoiceTotalIsRefusedUnlessItExhaustsTheAdvance(): void
+    {
+        [$advance] = $this->paidAdvanceWithDdkp('ZPF-INV');
+        $deduction = new PurchaseAdvanceDeduction($this->db);
+        $f1 = $this->final('PF-INV-1', $advance, '2099-10-15', [400.00, 84.00]);
+
+        $response = $this->deductionLines(['advance_id' => $advance, 'final_id' => $f1, 'amount' => '600']);
+        self::assertSame(422, $response['status'], json_encode($response['body']));
+        self::assertSame('advance_exceeds_invoice', $response['body']['error']['code'] ?? null);
+        self::assertStringContainsString('484,00', (string) ($response['body']['error']['message'] ?? ''));
+        $response = $this->deductionLines(['advance_id' => $advance, 'amount' => '600', 'invoice_total' => '484']);
+        self::assertSame(422, $response['status'], 'Neuložená faktura: částka z editoru.');
+        self::assertSame(200, $this->deductionLines(['advance_id' => $advance, 'final_id' => $f1, 'amount' => '484'])['status']);
+        $whole = $this->deductionLines(['advance_id' => $advance, 'final_id' => $f1, 'amount' => '990.01']);
+        self::assertSame(200, $whole['status'], 'Odpočet celého zbytku (přeplatek) projde.');
+
+        $this->insertDeduction($f1, $advance, -495.87, -104.13);
+        $deduction->clearHeaderAdvanceWhenDeducted($this->supplierId, $f1);
+        try {
+            (new PurchaseAdvanceLinks($this->db))->sync($this->supplierId, $f1);
+            self::fail('Částečný odpočet nad částku faktury se nesmí uložit.');
+        } catch (PurchaseAdvanceLinkException $e) {
+            self::assertSame('advance_exceeds_invoice', $e->errorCode);
+            self::assertSame(422, $e->status);
+        }
+        try {
+            $this->posting->buildFromPurchaseInvoice($this->supplierId, $f1);
+            self::fail('Částečný odpočet nad částku faktury se nesmí zaúčtovat.');
+        } catch (PostingException $e) {
+            self::assertSame('advance_settlement_ambiguous', $e->errorCode);
+            self::assertStringContainsString('převyšuje částku faktury', $e->getMessage());
+        }
+
+        // Vyúčtování celé zálohy s přeplatkem zůstává: faktura za 484,00 odečte 990,01.
+        $f2 = $this->final('PF-INV-2', $advance, '2099-10-20', [400.00, 84.00]);
+        $this->db->pdo()->prepare('DELETE FROM purchase_invoice_items WHERE purchase_invoice_id = ? AND advance_purchase_invoice_id IS NOT NULL')->execute([$f1]);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'cancelled' WHERE id = ?")->execute([$f1]);
+        $this->deduct($f2, $advance, $deduction->drawdown($this->supplierId, $advance, $f2)['lines']);
+        $l2 = $this->linesByAccountCode($this->postFinal($f2, '2099-10-20'));
+        self::assertSame(81819, self::cents($l2['314']['credit']), 'Celá záloha zúčtovaná, přeplatek zůstane na 321.');
+    }
+
+    /**
      * Daň DDKP na samostatné analytice dodavatele (314.611) převede každá faktura jen ve svém
      * podílu, obě analytiky skončí po všech čerpáních na nule.
      */

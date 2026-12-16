@@ -26611,6 +26611,7 @@
       "amount": "Deduct incl. VAT",
       "amount_hint": "Defaults to the remaining advance, at most the invoice total. The base and VAT of the deduction are split in the ratio of the tax documents on payment. If the vendor settles the whole advance with an overpayment, enter the whole remaining advance.",
       "amount_invalid": "Enter a positive amount up to the remaining advance {remaining}.",
+      "amount_over_invoice": "Part of the advance can be deducted only up to the invoice total {total}. More only when deducting the whole remaining advance (settlement with an overpayment).",
       "remaining": "Tax documents on payment {total}, other invoices deduct {drawn}, {remaining} remains.",
       "exhausted": "The advance is already fully deducted by other final invoices. Unlink it, or change the deduction on another invoice."
     },

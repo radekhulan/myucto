@@ -29,6 +29,16 @@ export function deductionAmountValid(info: PurchaseAdvanceDeduction | null | und
 }
 
 /**
+ * Část zálohy převyšuje částku faktury s DPH. Server ji odmítne, kromě odpočtu celého zbytku
+ * zálohy (vyúčtování s přeplatkem).
+ */
+export function deductionExceedsInvoice(info: PurchaseAdvanceDeduction | null | undefined, amount: number | null | undefined, invoiceTotal: number): boolean {
+  if (!info?.tax_document) return false
+  const value = Number(amount)
+  return value > (Number(invoiceTotal) || 0) + 0.01 && value < Number(info.remaining) - 0.01
+}
+
+/**
  * Řádky načtené bez částky (celý zbytek) stačí, když faktura bere celý zbytek: jinak je pro
  * zadanou částku spočítá server ({@link PurchaseAdvanceDeduction}).
  */

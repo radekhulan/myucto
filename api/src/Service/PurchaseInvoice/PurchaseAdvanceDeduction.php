@@ -421,11 +421,15 @@ final class PurchaseAdvanceDeduction
      * ({@see linesFromTaxDocuments()}); při postupném čerpání se DDKP téže sazby sčítají.
      * Záloha bez DDKP vrací totéž co {@see linesFromTaxDocuments()} bez zbytku.
      *
+     * `$invoiceTotal` = částka faktury s DPH před odpočtem téhle zálohy (editor posílá
+     * neuložený stav); bez ní se u uložené faktury vezme z dokladu. Částečné čerpání nad ni
+     * se odmítne ({@see assertPartialWithinInvoice()}).
+     *
      * @return array{tax_document:bool, total:float, drawn:float, remaining:float, amount:float,
      *               lines:list<array<string,mixed>>}
-     * @throws PurchaseAdvanceLinkException 422 částka mimo zbytek zálohy
+     * @throws PurchaseAdvanceLinkException 422 částka mimo zbytek zálohy nebo nad částku faktury
      */
-    public function drawdown(int $supplierId, int $advanceId, int $finalId = 0, ?float $amount = null): array
+    public function drawdown(int $supplierId, int $advanceId, int $finalId = 0, ?float $amount = null, ?float $invoiceTotal = null): array
     {
         $docs = $this->taxDocuments($supplierId, $advanceId);
         if ($docs === []) {
@@ -477,6 +481,15 @@ final class PurchaseAdvanceDeduction
                 sprintf('Ze zálohy %s zbývá k odečtení jen %s s DPH (daňové doklady k platbě %s, ostatní faktury odečítají %s).',
                     $this->advanceLabel($supplierId, $advanceId), self::money($available), self::money($total), self::money($drawnGross)),
                 422,
+            );
+        }
+        if ($invoiceTotal === null && $finalId > 0) {
+            $invoiceTotal = $this->invoiceTotalBefore($supplierId, $finalId, $advanceId);
+        }
+        if ($invoiceTotal !== null) {
+            self::assertPartialWithinInvoice(
+                $this->advanceLabel($supplierId, $advanceId), $amount, $invoiceTotal,
+                $amount >= $available - AdvanceDrawAllocation::TOLERANCE, AdvanceDrawAllocation::TOLERANCE,
             );
         }
         if ($drawn === [] && $amount >= $available - AdvanceDrawAllocation::TOLERANCE) {
@@ -597,6 +610,13 @@ final class PurchaseAdvanceDeduction
             }
             $own = round((float) $row['gross'], 2);
             $others = $this->drawnGrossByOthers($supplierId, $advanceId, $finalId);
+            self::assertPartialWithinInvoice(
+                $this->advanceLabel($supplierId, $advanceId),
+                $own,
+                $this->invoiceTotalBefore($supplierId, $finalId, $advanceId),
+                $own + $others >= $total - self::DRAW_TOLERANCE,
+                self::DRAW_TOLERANCE,
+            );
             if ($own + $others > $total + self::DRAW_TOLERANCE) {
                 throw new PurchaseAdvanceLinkException(
                     'advance_overdeducted',
@@ -613,6 +633,46 @@ final class PurchaseAdvanceDeduction
                 );
             }
         }
+    }
+
+    /**
+     * Částečné čerpání zálohy s DDKP nesmí převýšit částku konečné faktury s DPH před
+     * odpočtem téhle zálohy: faktura by jinak ze zálohy vzala víc, než sama fakturuje, a zbytek
+     * by zůstal jako přeplatek uprostřed čerpání. Výjimkou je čerpání, které zálohu vyčerpá
+     * (vyúčtování s přeplatkem, dodavatel vrací rozdíl). Stejné pravidlo hlídá zaúčtování
+     * (PostingService::appendPartialDeductedAdvanceSettlementPurchase).
+     *
+     * @throws PurchaseAdvanceLinkException 422
+     */
+    public static function assertPartialWithinInvoice(string $advanceLabel, float $draw, float $invoiceTotal, bool $exhausts, float $tolerance): void
+    {
+        if ($exhausts || $draw <= $invoiceTotal + $tolerance) {
+            return;
+        }
+        throw new PurchaseAdvanceLinkException(
+            'advance_exceeds_invoice',
+            sprintf(
+                'Odpočet zálohy %s (%s s DPH) převyšuje částku faktury %s s DPH. Část zálohy lze odečíst nejvýš do částky '
+                    . 'faktury; víc jen tehdy, když faktura odečítá celý zbytek zálohy (vyúčtování s přeplatkem).',
+                $advanceLabel,
+                self::money($draw),
+                self::money(max(0.0, $invoiceTotal)),
+            ),
+            422,
+        );
+    }
+
+    /** Částka konečné faktury s DPH před odpočtem zálohy `$advanceId` (v měně faktury). */
+    private function invoiceTotalBefore(int $supplierId, int $finalId, int $advanceId): float
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT f.total_with_vat - COALESCE((SELECT SUM(pii.total_with_vat) FROM purchase_invoice_items pii
+                                                   WHERE pii.purchase_invoice_id = f.id AND pii.advance_purchase_invoice_id = ?
+                                                     AND ' . self::deductionLineSql('pii') . '), 0)
+               FROM purchase_invoices f WHERE f.id = ? AND f.supplier_id = ?'
+        );
+        $stmt->execute([$advanceId, $finalId, $supplierId]);
+        return round((float) $stmt->fetchColumn(), 2);
     }
 
     /**

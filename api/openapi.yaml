@@ -16831,6 +16831,7 @@ paths:
         - { in: query, name: advance_id, required: true, schema: { type: integer, format: int64 } }
         - { in: query, name: final_id, required: false, schema: { type: integer, format: int64 }, description: "Uložená konečná faktura, jejíž vlastní odpočty se do čerpání ostatních nepočítají." }
         - { in: query, name: amount, required: false, schema: { type: number }, description: "Odečítaná část zálohy s DDKP s DPH. Bez ní celý zbytek." }
+        - { in: query, name: invoice_total, required: false, schema: { type: number }, description: "Částka konečné faktury s DPH před odpočtem téhle zálohy (neuložený stav editoru). Bez ní se u `final_id` vezme z dokladu." }
       responses:
         '200':
           description: OK
@@ -16861,7 +16862,7 @@ paths:
                         vat: { type: number, description: "Daň odpočtu (záporná)." }
                         gross: { type: number, description: "Odpočet s DPH (záporný)." }
         '400': { description: Chybí advance_id nebo neplatná částka }
-        '422': { description: "Částka není kladná nebo převyšuje zbytek zálohy (`advance_overdrawn`), nebo DDKP má v jedné sazbě různé klasifikace (`advance_partial_unsupported`)" }
+        '422': { description: "Částka není kladná nebo převyšuje zbytek zálohy (`advance_overdrawn`), část zálohy převyšuje částku faktury a zálohu nevyčerpá (`advance_exceeds_invoice`), nebo DDKP má v jedné sazbě různé klasifikace (`advance_partial_unsupported`)" }
 
   /api/v1/purchase-invoices/{id}/settlement-candidates:
     parameters:

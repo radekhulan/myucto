@@ -30,7 +30,7 @@ import {
   type PurchaseInvoiceBrief,
   type PurchaseAdvanceDeduction,
 } from '@/api/purchaseInvoices'
-import { cachedLinesCover, deductionAmountValid, deductionExhausted, deductsByLines, defaultDeductionAmount } from './purchaseAdvanceDeduction'
+import { cachedLinesCover, deductionAmountValid, deductionExceedsInvoice, deductionExhausted, deductsByLines, defaultDeductionAmount } from './purchaseAdvanceDeduction'
 import AdvancePickerModal from '@/components/purchase/AdvancePickerModal.vue'
 import {
   portalPurchaseInvoiceSubmissionsApi,
@@ -623,10 +623,15 @@ async function addAdvanceDeductionLines(advance: PurchaseInvoiceBrief) {
     toast.error(t('purchase_invoice.advance_deduction.amount_invalid', { remaining: formatMoney(info.remaining, advance.currency) }))
     return
   }
+  const invoiceTotal = totals.value.with_vat
+  if (deductionExceedsInvoice(info, amount, invoiceTotal)) {
+    toast.error(t('purchase_invoice.advance_deduction.amount_over_invoice', { total: formatMoney(invoiceTotal, advance.currency) }))
+    return
+  }
   let lines = info.lines
   if (!cachedLinesCover(info, amount)) {
     try {
-      lines = (await purchaseInvoicesApi.advanceDeduction(advance.id, { final_id: invoiceId.value, amount })).lines
+      lines = (await purchaseInvoicesApi.advanceDeduction(advance.id, { final_id: invoiceId.value, amount, invoice_total: invoiceTotal })).lines
     } catch (e) {
       toast.error(apiErrorMessage(e))
       return

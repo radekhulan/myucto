@@ -5160,7 +5160,9 @@ final class PostingService
      *     nesmí převýšit DDKP o víc než {@see ADVANCE_DEDUCTION_TOLERANCE_CZK},
      *   - zálohu nesmí současně odečítat hlavička (`advance_paid_amount`),
      *   - zaúčtovaná úhrada zálohy po dani DDKP a základu ostatních faktur musí základ
-     *     odpočtu pokrýt.
+     *     odpočtu pokrýt,
+     *   - odpočet, který zálohu nevyčerpá, nesmí převýšit částku faktury před odpočtem
+     *     ({@see PurchaseAdvanceDeduction::assertPartialWithinInvoice()}).
      * Zúčtuje se základ odpočtu 321 MD / 314 D. Faktura, jejíž odpočet zálohu vyčerpá,
      * zúčtuje přesný zbytek zálohy na 314 stejně jako vyúčtování jedinou fakturou, takže 314
      * skončí na nule i při haléřových rozdílech odpočtových řádků. Daň DDKP vedenou na jiném
@@ -5222,6 +5224,19 @@ final class PostingService
         $available = round($this->postedAdvancePaid($supplierId, $adv) - $ddkpVat - $others['base'], 2);
         $exhausts = abs($sumBase - $ddkpNet) <= self::ADVANCE_DEDUCTION_TOLERANCE_CZK
             && abs($sumVat - $ddkpVat) <= self::ADVANCE_DEDUCTION_TOLERANCE_CZK;
+        // Částečné čerpání jen do částky faktury před odpočtem téhle zálohy (v Kč), přeplatek
+        // smí vzniknout jen u čerpání, které zálohu vyčerpá.
+        try {
+            PurchaseAdvanceDeduction::assertPartialWithinInvoice(
+                '#' . $advId,
+                $deduction['gross'],
+                round((float) ($pi['total_with_vat'] ?? 0) * $this->fxRate($pi) + $deduction['gross'], 2),
+                $exhausts,
+                self::ADVANCE_DEDUCTION_TOLERANCE_CZK,
+            );
+        } catch (\MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinkException $e) {
+            throw new PostingException('advance_settlement_ambiguous', 'Konečná faktura #' . $finalId . ': ' . $e->getMessage());
+        }
         if ($exhausts ? abs($available - $deduction['base']) > self::ADVANCE_DEDUCTION_TOLERANCE_CZK
                       : $deduction['base'] > $available + self::ADVANCE_DEDUCTION_TOLERANCE_CZK) {
             throw new PostingException(

@@ -1195,13 +1195,15 @@ export const purchaseInvoicesApi = {
       .then(r => r.data.candidates),
   // Řádky odpočtu zálohy podle jejích DDKP (prázdné = záloha bez DDKP). `final_id` = uložená
   // konečná faktura (její odpočty se do čerpání ostatních nepočítají), `amount` = odečítaná
-  // část zálohy s DPH (bez ní celý zbytek).
-  advanceDeduction: (advanceId: number, opts: { final_id?: number | null; amount?: number | null } = {}) =>
+  // část zálohy s DPH (bez ní celý zbytek), `invoice_total` = neuložená částka faktury s DPH
+  // před odpočtem (část zálohy nad ni server odmítne, kromě celého zbytku).
+  advanceDeduction: (advanceId: number, opts: { final_id?: number | null; amount?: number | null; invoice_total?: number | null } = {}) =>
     api.get<PurchaseAdvanceDeduction>('/purchase-invoices/advance-deduction-lines', {
       params: {
         advance_id: advanceId,
         ...(opts.final_id ? { final_id: opts.final_id } : {}),
         ...(opts.amount !== undefined && opts.amount !== null ? { amount: opts.amount } : {}),
+        ...(opts.invoice_total !== undefined && opts.invoice_total !== null ? { invoice_total: opts.invoice_total } : {}),
       },
     }).then(r => r.data),
 

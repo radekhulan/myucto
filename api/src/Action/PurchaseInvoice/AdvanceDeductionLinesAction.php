@@ -12,7 +12,7 @@ use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
- * GET /api/purchase-invoices/advance-deduction-lines?advance_id=&final_id=&amount=
+ * GET /api/purchase-invoices/advance-deduction-lines?advance_id=&final_id=&amount=&invoice_total=
  *
  * Řádky odpočtu poskytnuté zálohy podle jejích daňových dokladů k platbě (DDKP): záporné
  * řádky se základem a daní po sazbách. Editor konečné faktury je vloží jako odpočtové
@@ -23,7 +23,9 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  * Zálohu s DDKP může odečítat víc konečných faktur postupně: odpověď nese `total` (DDKP
  * s DPH), `drawn` (odečítají ostatní faktury) a `remaining`. Bez `amount` jsou řádky
  * za celý zbytek, s `amount` (s DPH) za tuto část ({@see PurchaseAdvanceDeduction::drawdown()}).
- * Částka nad zbytek je validační chyba 422.
+ * Částka nad zbytek je validační chyba 422, stejně jako částečný odpočet nad částku faktury
+ * s DPH před odpočtem (`invoice_total` z editoru, jinak z uložené faktury `final_id`), pokud
+ * odpočet zálohu nevyčerpá.
  *
  * Záloha bez živého DDKP vrací prázdný seznam, kromě zálohy z počátečních stavů: ta dostane
  * jeden navržený řádek s DPH dopočtenou z částky zálohy (`opening_balance`,
@@ -49,10 +51,18 @@ final class AdvanceDeductionLinesAction
             }
             $amount = round($amount, 2);
         }
+        $invoiceTotal = null;
+        if (isset($query['invoice_total']) && $query['invoice_total'] !== '') {
+            $invoiceTotal = filter_var($query['invoice_total'], FILTER_VALIDATE_FLOAT);
+            if ($invoiceTotal === false || !is_finite($invoiceTotal)) {
+                return Json::error($response, 'invalid_amount', 'Částka faktury musí být číslo.', 400);
+            }
+            $invoiceTotal = round($invoiceTotal, 2);
+        }
         $supplierId = SupplierGuard::currentId($request);
 
         try {
-            $draw = $this->deduction->drawdown($supplierId, $advanceId, $finalId, $amount);
+            $draw = $this->deduction->drawdown($supplierId, $advanceId, $finalId, $amount, $invoiceTotal);
         } catch (PurchaseAdvanceLinkException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->status);
         }

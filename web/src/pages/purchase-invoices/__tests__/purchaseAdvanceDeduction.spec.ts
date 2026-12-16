@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PurchaseAdvanceDeduction } from '@/api/purchaseInvoices'
 import {
-  cachedLinesCover, deductionAmountValid, deductionExhausted, deductsByLines, defaultDeductionAmount,
+  cachedLinesCover, deductionAmountValid, deductionExceedsInvoice, deductionExhausted, deductsByLines, defaultDeductionAmount,
 } from '../purchaseAdvanceDeduction'
 
 // Postupné odečítání zálohy s DDKP víc konečnými fakturami: výchozí částka je zbytek
@@ -36,6 +36,14 @@ describe('purchaseAdvanceDeduction', () => {
     expect(deductionAmountValid(i, 20000.02)).toBe(false)
     expect(deductionAmountValid(i, 0)).toBe(false)
     expect(deductionAmountValid(i, Number.NaN)).toBe(false)
+  })
+
+  it('část zálohy nad částku faktury nejde, celý zbytek (přeplatek) ano', () => {
+    const i = info({ drawn: 5000, remaining: 95000 })
+    expect(deductionExceedsInvoice(i, 4998.03, 3854.83)).toBe(true)
+    expect(deductionExceedsInvoice(i, 3854.83, 3854.83)).toBe(false)
+    expect(deductionExceedsInvoice(i, 95000, 3854.83)).toBe(false)
+    expect(deductionExceedsInvoice(info({ tax_document: false, lines: [] }), 5000, 100)).toBe(false)
   })
 
   it('řádky za celý zbytek se použijí jen pro celý zbytek, jinak je spočítá server', () => {

@@ -17,7 +17,8 @@ export const API_PURCHASE_TOOLS = [
     query: {
       advance_id: { type: 'integer', description: 'ID zálohy.', minimum: 1 },
       final_id: { type: 'integer', description: 'ID uložené konečné faktury, jejíž vlastní odpočty se do čerpání ostatních nepočítají.', minimum: 1 },
-      amount: { type: 'number', description: 'Odečítaná část zálohy s DPH (nejvýš zbytek). Bez ní celý zbytek.' },
+      amount: { type: 'number', description: 'Odečítaná část zálohy s DPH (nejvýš zbytek a nejvýš částka faktury, kromě celého zbytku). Bez ní celý zbytek.' },
+      invoice_total: { type: 'number', description: 'Částka konečné faktury s DPH před odpočtem zálohy (neuložená faktura).' },
     },
     required: ['advance_id'],
   }),
