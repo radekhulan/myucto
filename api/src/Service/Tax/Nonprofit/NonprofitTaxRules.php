@@ -562,10 +562,16 @@ final class NonprofitTaxRules
 
     /**
      * Odmítnutí podkladů posouzení. `$field` je tečková cesta pole v rozhodnutí řádku (`facts.receipt.regime`), které
-     * chybu způsobilo: odpověď ho nese (NonprofitTaxAssessmentException::fieldDetails), editor ukáže chybu u pole.
+     * chybu způsobilo: odpověď ho nese (NonprofitTaxAssessmentException::details), editor ukáže chybu u pole.
      */
     public static function invalid(string $message, ?string $field = null): never
     {
         throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', $message, field: $field);
+    }
+
+    /** Neúplné posouzení konkrétního zdrojového řádku: odpověď nese `source_id` a pole, které je potřeba doplnit. */
+    public static function invalidRow(string $message, string $sourceId, string $field): never
+    {
+        throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', $message, field: $field, sourceId: $sourceId);
     }
 }

@@ -48457,6 +48457,7 @@
   },
   "nonprofitTaxJ6": {
     "title": "DPPO neziskové organizace",
+    "errorRow": "(Řádek podkladu {id}.)",
     "scope": "Pracovní plocha načítá vždy jen jednu stránku podkladů. Daňové posouzení ukládáte po dávkách a potvrzení se znovu vypočte z aktuálních účetních podkladů.",
     "currentSource": "Aktuální zdrojové podklady",
     "rows": "{count} účetních řádků",

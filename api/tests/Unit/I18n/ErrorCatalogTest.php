@@ -164,6 +164,17 @@ final class ErrorCatalogTest extends TestCase
         }
     }
 
+    public function testJ6RowActivityAndCohortMessagesAreBilingual(): void
+    {
+        foreach (['Řádek nemá druh činnosti.', 'Druh činnosti řádku nemá v konceptu doložení.',
+            'Dar přijatý na fond v nepodnikatelské činnosti musí mít na řádku fondu druh činnosti.',
+            'Zdroj nemá doloženou cenovou kohortu.', 'Cenová kohorta musí mít předem doložené podmínky.',
+            'Druh činnosti řádku nemá v konceptu průkazné doložení.', 'Cenová kohorta řádku nemá v konceptu průkazné doložení.'] as $cs) {
+            self::assertSame($cs, ErrorCatalog::lookup($cs, 'cs'));
+            self::assertNotSame($cs, ErrorCatalog::lookup($cs, 'en'), $cs);
+        }
+    }
+
     public function testEnLocaleReturnsInputForUnknownMessage(): void
     {
         self::assertSame(

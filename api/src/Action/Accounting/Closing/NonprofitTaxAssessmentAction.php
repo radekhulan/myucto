@@ -102,7 +102,7 @@ final class NonprofitTaxAssessmentAction
             $result = $work($this->currentSupplierId($request));
             return $result instanceof Response ? $result : Json::ok($response, $result);
         } catch (NonprofitTaxAssessmentException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->fieldDetails());
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->details());
         }
     }
 }

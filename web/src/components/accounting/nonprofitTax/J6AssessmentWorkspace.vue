@@ -198,6 +198,12 @@ function fieldOf(value: unknown): { field: string; source_id: string | null } | 
   const { field, source_id: sourceId } = errorValue as { field?: unknown; source_id?: unknown }
   return typeof field === 'string' && field !== '' ? { field, source_id: typeof sourceId === 'string' ? sourceId : null } : null
 }
+/** Řádek podkladu, kterého se chyba týká (`error.source_id` u chyby řádku), jinak null. */
+function sourceIdOf(value: unknown): string | null {
+  const errorValue = (value as { response?: { data?: { error?: unknown } } } | null)?.response?.data?.error
+  const id = errorValue && typeof errorValue === 'object' ? (errorValue as { source_id?: unknown }).source_id : null
+  return typeof id === 'string' && id !== '' ? id : null
+}
 function report(value: unknown) {
   const code = codeOf(value)
   errorField.value = fieldOf(value)
@@ -227,8 +233,11 @@ function report(value: unknown) {
   // Hláška zámku daru může vypsat období, která je nutné nejdřív odvolat; bez ní by uživatel nevěděl, jak dál.
   // Hlášku bez seznamu období nahradí překlad.
   const listsPeriods = code === 'nonprofit_tax_gift_election_locked' && /\d{4}-\d{2}-\d{2}/.test(apiErrorMessage(value, ''))
+  // Chyba řádku (`error.source_id`) z náhledu nebo potvrzení: k hlášce serveru připojit, kterého řádku podkladu se týká.
+  const rowId = sourceIdOf(value)
   const message = code === 'nonprofit_tax_facts_incomplete' || listsPeriods
-    ? apiErrorMessage(value, translated) : translated ?? apiErrorMessage(value)
+    ? apiErrorMessage(value, translated) + (rowId ? ' ' + t('nonprofitTaxJ6.errorRow', { id: sourceLabel(rowId) }) : '')
+    : translated ?? apiErrorMessage(value)
   // Nová hláška nahrazuje výsledky dřívějších obnov stavu profilu.
   const generation = ++errorGeneration
   // Profil se mezitím změnil (potvrzení v jiném okně): obnovit stav profilu a pole postavení.
@@ -611,12 +620,16 @@ function selectPreviewKind(kind: J6PreviewKind) {
   previewPageNo.value = 0
   void loadPreviewPage()
 }
+// Rychlé přepínání záložek nebo stránek náhledu: starší odpověď nesmí přepsat novější.
+let previewPageRequest = 0
 async function loadPreviewPage() {
   if (!draft.value || !preview.value) return
+  const request = ++previewPageRequest
   try {
-    previewPage.value = await nonprofitTaxJ6Api.previewPage(props.supplierId, props.periodId, draft.value.id,
+    const page = await nonprofitTaxJ6Api.previewPage(props.supplierId, props.periodId, draft.value.id,
       preview.value.preview_token, previewKind.value, previewPageNo.value)
-  } catch (value) { report(value) }
+    if (request === previewPageRequest) previewPage.value = page
+  } catch (value) { if (request === previewPageRequest) report(value) }
 }
 async function confirmAssessment(retry = false) {
   if (!draft.value || !acknowledged.value || !reason.value.trim() || busy.value) return

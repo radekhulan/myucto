@@ -45666,6 +45666,7 @@
   },
   "nonprofitTaxJ6": {
     "title": "Nonprofit corporate income tax",
+    "errorRow": "(Source row {id}.)",
     "scope": "The workspace loads one evidence page at a time. Tax decisions are saved in bounded batches and confirmation is recomputed from the current accounting source.",
     "currentSource": "Current source evidence",
     "rows": "{count} accounting rows",

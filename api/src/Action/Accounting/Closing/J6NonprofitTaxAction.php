@@ -863,10 +863,10 @@ final class J6NonprofitTaxAction
             $response = $result instanceof Response ? $result : Json::ok($response, $result);
             return $response->withHeader('Cache-Control', 'private, no-store')->withHeader('X-Content-Type-Options', 'nosniff');
         } catch (NonprofitTaxAssessmentException | TaxReturnException $error) {
-            // TaxReturnException nese čtení právního profilu DPPO (J6LegalProfileMatch::context). Chyba pole rozhodnutí nese
-            // cestu pole a řádek podkladu (NonprofitTaxAssessmentException::fieldDetails), editor ji ukáže u pole.
+            // TaxReturnException nese čtení právního profilu DPPO (J6LegalProfileMatch::context). Chyba řádku nese source_id
+            // a pole rozhodnutí (NonprofitTaxAssessmentException::details), editor ji ukáže u pole a plocha označí řádek.
             return Json::error($response, $error->errorCode, $error->getMessage(), $error->httpStatus,
-                $error instanceof NonprofitTaxAssessmentException ? $error->fieldDetails() : []);
+                $error instanceof NonprofitTaxAssessmentException ? $error->details() : []);
         } catch (\InvalidArgumentException $error) {
             return Json::error($response, 'invalid_input', 'Požadavek na daňové posouzení není platný.', 400);
         }
