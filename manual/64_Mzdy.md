@@ -161,14 +161,19 @@ firmě.
 Po volbě roku, měsíce a hrubé částky server načte sazby a minima přesně pro daný
 rok. Pokud roční konstanty chybí, výpočet se nesmí tiše provést sazbami jiného roku.
 
-Zjednodušeně platí:
+Od roku 2025 používá rekapitulace stejný výpočet zdravotního pojištění jako
+plné mzdy. Při hrubé mzdě 12 001 Kč za měsíc v roce 2026 vychází běžné měsíční pojistné
+1 621 Kč a pojistné z minima 3 024 Kč. Zaměstnanec tak doplatí 1 403 Kč.
+Doplatek se už samostatně nezaokrouhluje. Historická rekapitulace do roku 2024
+zachovává původní rozdělení se zaokrouhlením doplatku dolů. Uložené měsíce
+se nepřepočítávají.
 
 | Veličina | Výpočet v modulu |
 |---|---|
 | Sociální pojištění zaměstnance | hrubá mzda × roční sazba, zaokrouhleno nahoru na Kč |
-| Zdravotní pojištění zaměstnance | hrubá mzda × roční sazba, zaokrouhleno nahoru na Kč |
+| Zdravotní pojištění zaměstnance | od roku 2025 třetina běžného pojistného zaokrouhlená na celé Kč nahoru |
 | Zdravotní vyměřovací základ | vyšší z hrubé mzdy a zákonného minima daného roku |
-| Doplatek zaměstnance do minima | kladný rozdíl do minima × celková sazba ZP, zaokrouhleno dolů |
+| Doplatek zaměstnance do minima | od roku 2025 rozdíl mezi zaokrouhleným pojistným z minima a zaokrouhleným běžným pojistným, nejméně nula |
 | Zdravotní pojištění zaměstnavatele | doplněk, aby celkový odvod odpovídal sazbě z vyměřovacího základu |
 | Sociální pojištění zaměstnavatele | hrubá mzda × roční sazba, zaokrouhleno nahoru |
 | Základ pro zálohu na daň | hrubá mzda zaokrouhlená do 100 Kč na celé koruny nahoru, nad 100 Kč na celé stokoruny nahoru |

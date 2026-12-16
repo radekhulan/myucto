@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Payroll;
 
+use MyInvoice\Service\Payroll\Calculation\HealthMinimumTopUpPayer;
+use MyInvoice\Service\Payroll\Calculation\MonthlyHealthInsuranceCalculator;
+use MyInvoice\Service\Payroll\Calculation\MonthlyHealthInsuranceInput;
+use MyInvoice\Service\Payroll\Ruleset\CzechPayrollRulesets;
+use MyInvoice\Service\Tax\TaxConstants;
+
 /**
  * Rozpad měsíční mzdy ze závislé činnosti (§6 ZDP) — jádro mzdové rekapitulace.
  *
@@ -28,16 +34,6 @@ namespace MyInvoice\Service\Accounting\Payroll;
  * Je-li vyměřovací základ nižší než minimální (= minimální mzda), odvádí se
  * pojistné z minimálního základu a rozdíl 13,5 % × (min. mzda − hrubá mzda)
  * hradí v plné výši ZAMĚSTNANEC.
- *
- * ── Zaokrouhlení ────────────────────────────────────────────────────────────
- * Model odvozený z reálného deníku účetní (27 měsíců 2024–2026) a ověřený testy:
- *   - pojistné zaměstnance a úhrn ZP se zaokrouhluje na celé Kč NAHORU
- *     (§3 odst. 12 z. 592/1992 Sb., §5c z. 589/1992 Sb.)
- *   - doplatek do minimálního VZ se zaokrouhluje DOLŮ
- *   - ZP zaměstnavatele je DOPOČET do úhrnu 13,5 % z vyměřovacího základu,
- *     ne samostatně zaokrouhlených 9 %
- * Ten dopočet je podstatný: pro hrubou 4 000 / 2024 vychází 361 Kč, kdežto
- * zaokrouhlených 9 % by dalo 360 Kč a úhrn ZP by neseděl na 13,5 % z 18 900.
  *
  * ── Základ pro zálohu na daň (§38h odst. 1 ZDP) ─────────────────────────────
  * Záloha se NEPOČÍTÁ z hrubé mzdy přímo: základ se do 100 Kč zaokrouhlí na celé
@@ -194,27 +190,32 @@ final class PayrollCalculator
         }
 
         $employeeSocial = self::roundUp($socialBase * (float) $p['employee_social']);
-        // Zdravotní pojištění strop nemá (zrušen 2013) — počítá se z plné hrubé mzdy.
-        $employeeHealth = self::roundUp($gross * (float) $p['employee_health']);
-
-        // Doplatek do minimálního VZ hradí celý zaměstnanec; zaokrouhluje se dolů.
-        $healthMinTopup = (int) floor(
-            max(0.0, $minimumWage - $gross) * (float) $p['health_total']
-        );
-
-        // Úhrn ZP se zaokrouhluje JEDNOU, z vyměřovacího základu (13,5 %) — ne jako
-        // součet samostatně zaokrouhlených složek. Zaměstnavatel je dopočet do úhrnu,
-        // takže rozpad nemůže dát o korunu víc, než se reálně odvede na ZP.
-        $healthTotal = self::roundUp($assessmentBase * (float) $p['health_total']);
-
-        // Pojistka na to, aby složky VŽDY daly úhrn. U mikroskopické hrubé mzdy může
-        // ceil zaměstnancových 4,5 % převážit floor doplatku a součet úhrn přestřelit;
-        // dřívější `max(0, …)` sice udrželo zaměstnavatele nezáporného, ale rozpad pak
-        // tvrdil víc, než kolik `health_total` (a s ním `remittance_total`) uvádí.
-        // Ořezává se strana zaměstnance, protože úhrn je zákonná veličina.
-        $employeeHealth = min($employeeHealth, $healthTotal);
-        $healthMinTopup = min($healthMinTopup, $healthTotal - $employeeHealth);
-        $employerHealth = $healthTotal - $employeeHealth - $healthMinTopup;
+        $year = (int) ($c['year'] ?? 0);
+        if (TaxConstants::hasPayrollRuleset($year)) {
+            static $calculator = null;
+            $calculator ??= new MonthlyHealthInsuranceCalculator(CzechPayrollRulesets::provider());
+            $health = $calculator->calculate(
+                sprintf('%04d-01-01', $year),
+                new MonthlyHealthInsuranceInput(
+                    (int) round($gross * 100),
+                    true,
+                    (int) round($minimumWage * 100),
+                    HealthMinimumTopUpPayer::Employee,
+                ),
+            );
+            $employeeHealth = intdiv($health->employeeStandardContributionMinorUnits, 100);
+            $healthMinTopup = intdiv($health->employeeMinimumTopUpMinorUnits, 100);
+            $employerHealth = intdiv($health->employerContributionMinorUnits, 100);
+            $healthTotal = intdiv($health->totalContributionMinorUnits, 100);
+        } else {
+            $healthTotal = self::roundUp($assessmentBase * (float) $p['health_total']);
+            $employeeHealth = min(self::roundUp($gross * (float) $p['employee_health']), $healthTotal);
+            $healthMinTopup = min(
+                (int) floor(max(0.0, $minimumWage - $gross) * (float) $p['health_total']),
+                $healthTotal - $employeeHealth,
+            );
+            $employerHealth = $healthTotal - $employeeHealth - $healthMinTopup;
+        }
         // Strop §15a platí pro OBĚ strany — zaměstnavatel nad ním neplatí taky.
         $employerSocial = self::roundUp($socialBase * (float) $p['employer_social']);
 
