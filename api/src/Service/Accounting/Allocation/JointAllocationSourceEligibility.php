@@ -70,7 +70,7 @@ final class JointAllocationSourceEligibility
         $refused = self::fundReleaseLineIds($db, $supplierId, $sourceLineIds, true);
         if ($refused !== []) {
             throw new JointAllocationException('allocation_fund_release_cancel_period',
-                'Alokaci zúčtování fondu lze zrušit jen ke dni v účetním období alokace. Uzavřené období nejdřív znovu otevřete. Činnost a předběžné daňové zařazení pak určete přímo na zápisu zúčtování.', 409,
+                'Alokaci zúčtování fondu lze zrušit jen ke dni v účetním období alokace. Uzavřené období, které ještě není schválené, nejdřív znovu otevřete. Činnost a předběžné daňové zařazení pak určete přímo na zápisu zúčtování.', 409,
                 ['line_ids' => $refused, 'allocation_date' => $allocationDate]);
         }
     }

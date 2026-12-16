@@ -277,8 +277,8 @@ final class JointAllocationFundReleaseTest extends TestCase
     }
 
     /**
-     * Rozhoduje účetní období, ne kalendářní rok: u hospodářského roku 1. 7. – 30. 6. jde alokaci z prosince zrušit
-     * v únoru dalšího kalendářního roku, ale ne 1. 7., kdy začíná další období.
+     * Rozhoduje účetní období, ne kalendářní rok: v prodlouženém prvním období 1. 1. 2098 – 30. 6. 2099 jde alokaci
+     * z prosince zrušit v únoru dalšího kalendářního roku, ale ne 1. 7., kdy začíná hospodářský rok 1. 7. – 30. 6.
      */
     public function testFundReleaseCancelPeriodFollowsFiscalYear(): void
     {

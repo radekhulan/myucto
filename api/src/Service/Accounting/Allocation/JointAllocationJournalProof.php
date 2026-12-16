@@ -46,7 +46,6 @@ final class JointAllocationJournalProof
         $snapshot = JointAllocationKeyVersion::decodeSnapshot($batch);
         $sourceIds = array_map('intval', array_column($snapshot['source_lines'], 'id'));
         (new JointAllocationUseGuard($this->db))->assertOwnedSources($supplierId, (int) $batch['id'], $sourceIds);
-        JointAllocationSourceEligibility::assertFundReleaseCancelPeriod($this->db, $supplierId, $sourceIds, (int) $snapshot['period_id'], (int) $period['id'], $batch['target_date']);
         $stmt = $pdo->prepare('SELECT * FROM journal_entries WHERE supplier_id = ? AND id = ? FOR UPDATE');
         $stmt->execute([$supplierId, $batch['journal_entry_id']]);
         $entry = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -66,6 +65,7 @@ final class JointAllocationJournalProof
         if ($stmt->fetchColumn() !== false) {
             throw new JointAllocationException('allocation_source_in_use', 'Na účetní zápis navazuje další aktivní alokace.', 409);
         }
+        JointAllocationSourceEligibility::assertFundReleaseCancelPeriod($this->db, $supplierId, $sourceIds, (int) $snapshot['period_id'], (int) $period['id'], $batch['target_date']);
         $ids = array_map('intval', array_column($lines, 'id'));
         $assignments = new DimensionAssignmentRepository($this->db);
         $maps = [
