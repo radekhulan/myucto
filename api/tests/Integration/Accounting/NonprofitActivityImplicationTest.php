@@ -98,7 +98,7 @@ final class NonprofitActivityImplicationTest extends TestCase
         $this->implications->set($this->supplier, $this->vc, $economic, $this->actor);
         self::assertCount(2, $this->implications->list($this->supplier));
         try {
-            $this->implications->set($this->supplier, $this->hc, $catalog['activity_kind']['id'], $this->actor);
+            $this->implications->set($this->supplier, $this->hc, $catalog['tax_regime']['values']['subject'], $this->actor);
             self::fail('Cílem implikace smí být jen hlavní nebo hospodářská činnost.');
         } catch (DimensionException $e) {
             self::assertSame('invalid_dimension', $e->errorCode);
