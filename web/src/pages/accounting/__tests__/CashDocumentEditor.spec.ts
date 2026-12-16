@@ -508,28 +508,37 @@ describe('CashDocumentEditor.vue', () => {
     expect(m.createDocument.mock.calls[0][0].post).toBe(false)
   })
 
-  it('nabídne výplatu mzdy jen pro korunový VPD v daňové evidenci a vystaví ho bez kontace', async () => {
-    const doubleEntry = await mountEditor()
-    const doubleEntryForm = (doubleEntry.vm as any).form
-    doubleEntryForm.doc_type = 'out'
+  it.each(['double_entry', 'tax_evidence'] as const)('nenabídne mzdy v nevhodné pokladně (%s)', async mode => {
+    m.accountingMode = mode
+    if (mode === 'tax_evidence') {
+      m.listRegisters.mockResolvedValue([register({ currency_code: 'EUR', account_code: '211.500' })])
+    }
+    const wrapper = await mountEditor()
+    expect(wrapper.text()).not.toContain('cash.purpose.payroll')
+    const vm = wrapper.vm as any
+    vm.form.doc_type = 'out'
     await flushPromises()
-    expect(doubleEntry.text()).not.toContain('cash.purpose.payroll')
-    doubleEntry.unmount()
+    expect(wrapper.text()).not.toContain('cash.purpose.payroll')
+  })
 
+  it.each([
+    ['out', 'Výplata mzdy', 'cash.form.payroll_match_hint'],
+    ['in', 'Vratka mzdy', 'cash.form.payroll_refund_hint'],
+  ] as const)('v daňové evidenci vystaví korunový doklad bez kontace (%s)', async (type, description, hint) => {
     m.accountingMode = 'tax_evidence'
     const wrapper = await mountEditor()
     const vm = wrapper.vm as any
-    expect(wrapper.text()).not.toContain('cash.purpose.payroll')
-    vm.form.doc_type = 'out'
+    vm.form.doc_type = type
     await flushPromises()
     const payroll = wrapper.findAll('button').find(button => button.text() === 'cash.purpose.payroll')
     expect(payroll).toBeDefined()
     await payroll!.trigger('click')
+    expect(wrapper.text()).toContain(hint)
     vm.form.total_amount = 31930
-    vm.form.description = 'Výplata mzdy'
+    vm.form.description = description
     await vm.save(true)
     expect(m.createDocument).toHaveBeenCalledWith(expect.objectContaining({
-      purpose: 'payroll', doc_type: 'out', post: true, vat_mode: 'none', rule_key: null, counter_account_code: null,
+      purpose: 'payroll', doc_type: type, post: true, vat_mode: 'none', rule_key: null, counter_account_code: null,
     }))
   })
 
