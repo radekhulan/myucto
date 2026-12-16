@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Migration\Shared;
 
+use MyInvoice\Service\Client\ClientFieldLimits;
+
 /**
  * Identita firmy, kterou dávkový převod zakládá: poskládaná ze tří zdrojů v pořadí
  *
@@ -130,7 +132,11 @@ final class MigrationCompanyIdentity
      */
     public function supplierInput(): array
     {
-        $input = [
+        // Údaje ze zálohy, přiznání i ARES nemají zaručenou délku. Šířky adresy a IČO/DIČ
+        // v `supplier` se shodují s `clients` (hlídá MigrationCompanyIdentityTest), proto
+        // stejné pravidlo jako u karet z cizích dat: text se zkrátí, identifikátor,
+        // který se nevejde ani po normalizaci, se zahodí.
+        $input = ClientFieldLimits::fit([
             'company_name' => $this->name,
             'street' => $this->address['street'],
             'city' => $this->address['city'],
@@ -138,7 +144,8 @@ final class MigrationCompanyIdentity
             'email' => '',
             'ic' => $this->ico,
             'dic' => $this->dic,
-        ];
+        ]);
+        $input['zip'] ??= '';
         if ($this->vatPayer !== null) {
             $input['is_vat_payer'] = $this->vatPayer;
         }

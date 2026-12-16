@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Service\Migration\Shared;
 
+use MyInvoice\Service\Client\ClientFieldLimits;
 use MyInvoice\Service\Migration\Shared\FiledDppoFiling;
 use MyInvoice\Service\Migration\Shared\MigrationCompanyIdentity;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
@@ -107,5 +108,39 @@ final class MigrationCompanyIdentityTest extends TestCase
         $unknown = MigrationCompanyIdentity::merge('12345679', [], null, null, null, null);
         self::assertSame('Firma IČO 12345679', $unknown->name);
         self::assertCount(2, $unknown->notes);
+    }
+
+    /**
+     * Firma zakládaná převodem dostává údaje ze zálohy cizího programu bez zaručené délky.
+     * Delší název nebo adresa končily při INSERT do `supplier` chybou databáze 1406.
+     */
+    public function testSupplierInputFitsSupplierColumns(): void
+    {
+        $identity = new MigrationCompanyIdentity(
+            ico: '12345679', name: 'Vzorová firma ' . str_repeat('s velmi dlouhým názvem ', 10) . 's.r.o.',
+            dic: 'CZ12345679' . str_repeat('9', 15),
+            address: ['street' => 'Ukázková ' . str_repeat('12/3a ', 40), 'city' => str_repeat('Brno ', 30), 'zip' => '602 00 Brno-střed'],
+            vatPayer: true, vatSource: 'ares', taxpayerType: null, nace: null, category: null, audit: null,
+            firstPeriodStart: null, notes: [],
+        );
+        $input = $identity->supplierInput();
+
+        self::assertSame(190, mb_strlen($input['company_name']));
+        self::assertStringStartsWith('Vzorová firma s velmi', $input['company_name']);
+        self::assertSame(190, mb_strlen($input['street']));
+        self::assertSame(120, mb_strlen($input['city']));
+        self::assertSame('60200', $input['zip']);
+        self::assertSame('12345679', $input['ic']);
+        self::assertNull($input['dic'], 'useknuté DIČ by patřilo jiné firmě');
+    }
+
+    /** Pravidlo zakládání firmy půjčuje šířky z karet klientů; musí se shodovat se sloupci `supplier`. */
+    public function testSupplierColumnsMatchClientFieldLimits(): void
+    {
+        $snapshot = json_decode((string) file_get_contents(__DIR__ . '/../../../../../../db/schema.snapshot.json'), true);
+        foreach (['company_name', 'street', 'city', 'zip', 'ic', 'dic'] as $column) {
+            $type = (string) $snapshot['tables']['supplier']['columns'][$column];
+            self::assertMatchesRegularExpression('/^varchar\\(' . ClientFieldLimits::MAX_LENGTHS[$column] . '\\)/', $type, $column);
+        }
     }
 }
