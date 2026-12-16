@@ -820,7 +820,9 @@ final class NonprofitTaxSnapshotBatchReader
      * které se v období nevyrovnají se svým zrcadlem zrušení. Nové alokace zúčtování fondu modul alokací odmítá
      * (allocation_source_fund_release); starší alokace přeúčtovala na stejném účtu a cíle v alokačním zápisu řádek fondu
      * nemají, takže by se tiše posoudily jako běžný výnos podle buňky klíče, bez vazby na přijetí daru. Cíl se svým zrušením
-     * v témže období se vyruší ve stejné buňce a zdroj zůstává zúčtováním fondu, proto ho zachycení přijme. Starší čtečka
+     * v témže období se vyruší ve stejné buňce a zdroj zůstává zúčtováním fondu, proto ho zachycení přijme. Zrušení v jiném
+     * období modul alokací odmítá (allocation_fund_release_cancel_period); nevyrovnané zrcadlo tak nese jen zrušení provedené
+     * před tímto omezením a takové období zůstane odmítnuté, protože vazbu na fond nemá žádný z řádků. Starší čtečka
      * zúčtování fondu neposuzuje (zjištění fund_release_requires_paged u řádku fondu).
      *
      * @param array<int,array<string,mixed>> $rows @param array<int,array<string,mixed>> $carrier
@@ -877,7 +879,7 @@ final class NonprofitTaxSnapshotBatchReader
             number_format(abs((float) $refused['source']['signed_amount']), 2, ',', ' '));
         $span = $date($period['starts_on']) . ' – ' . $date($period['ends_on']);
         return new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', $refused['cancelled']
-            ? sprintf('%s zrušenou v jiném období, než ve kterém se zaúčtovala. Rozdělení ani jeho zrušení nejde navázat na přijetí daru '
+            ? sprintf('%s zrušenou dříve v jiném období, než ve kterém se zaúčtovala. Rozdělení ani jeho zrušení nejde navázat na přijetí daru '
                 . 'a podklady za období %s nelze zachytit.', $what, $span)
             : sprintf('%s a posouzení ho nemůže navázat na přijetí daru. Alokaci zrušte ke dni v období %s (uzavřené období nejdřív '
                 . 'znovu otevřete) a činnost a předběžné daňové zařazení určete přímo na zápisu zúčtování.', $what, $span), 422);

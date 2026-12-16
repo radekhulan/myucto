@@ -191,8 +191,9 @@ final class J6FundGiftReceiptTest extends TestCase
      * Pojistka pro dřívější data: alokaci ručního zúčtování fondu (D 911 / C 648) modul alokací už nepřipustí, dřívější
      * ale mohla vzniknout (simulace jako v JointAllocationFundReleaseTest: alokovat běžný výnos 648, pak účet protistrany
      * v datech přepnout na fond). Cíle nemají řádek fondu, zachycení je proto odmítne 422, i u loňského zúčtování
-     * alokovaného letos. Po zrušení v témže roce se cíle se zrušením vyruší a rok se zachytí; zrušení až v dalším roce
-     * cíle v roce zdroje nevyrovná a odmítnuté zůstávají oba roky.
+     * alokovaného letos. Po zrušení v témže roce se cíle se zrušením vyruší a rok se zachytí. Zrušení v dalším roce modul
+     * alokací odmítá (allocation_fund_release_cancel_period); zrušení provedené před tímto omezením (simulace: zrušit,
+     * pak přepnout protistranu) cíle v roce zdroje nevyrovná a odmítnuté zůstávají oba roky.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('earlierJointReleaseCancellation')]
     public function testEarlierJointAllocationOfFundReleaseIsRefusedUntilCancelled(?string $cancelOn, string $releasedOn): void
@@ -217,14 +218,28 @@ final class J6FundGiftReceiptTest extends TestCase
             self::assertNotEmpty($page->rows);
             return;
         }
-        (new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($this->db, new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter(
-            $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class))))->cancel($this->supplier, ['batch_id' => $batch['id'],
+        $allocations = new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($this->db, new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter(
+            $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class)));
+        $cancel = fn () => $allocations->cancel($this->supplier, ['batch_id' => $batch['id'],
             'target_date' => $cancelOn, 'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel']);
         if ($cancelOn >= '2027-01-01') {
-            $this->assertJointReleaseRefused(2026, 'zrušenou v jiném období');
-            $this->assertJointReleaseRefused(2027, 'zrušenou v jiném období');
+            try {
+                $cancel();
+                self::fail('Zrušení alokace zúčtování fondu v jiném období modul alokací odmítá.');
+            } catch (\MyInvoice\Service\Accounting\Allocation\JointAllocationException $refused) {
+                self::assertSame('allocation_fund_release_cancel_period', $refused->errorCode);
+            }
+            // Zrušení provedené před omezením: protistranu vrátit na běžný účet, zrušit, znovu přepnout na fond.
+            $counter = (int) $this->pdo->query("SELECT id FROM journal_entry_lines WHERE entry_id={$entry} AND id<>{$release}")->fetchColumn();
+            $switch = $this->pdo->prepare("UPDATE journal_entry_lines SET account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code=?) WHERE supplier_id=? AND id=?");
+            $switch->execute([$this->supplier, '221', $this->supplier, $counter]);
+            $cancel();
+            $switch->execute([$this->supplier, '911', $this->supplier, $counter]);
+            $this->assertJointReleaseRefused(2026, 'zrušenou dříve v jiném období');
+            $this->assertJointReleaseRefused(2027, 'zrušenou dříve v jiném období');
             return;
         }
+        $cancel();
         $rows = $this->readerRows(2026);
         self::assertSame($rows, $this->readerRows(2026, 1), 'Vyrovnání se zrušením nezávisí na hranici stránky.');
         self::assertSame($rows, $this->readerRows(2026, 500, true), 'Ani na zamykajícím čtení potvrzení.');
