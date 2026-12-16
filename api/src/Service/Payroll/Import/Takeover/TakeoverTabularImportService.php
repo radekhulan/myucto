@@ -98,6 +98,8 @@ final class TakeoverTabularImportService
      * vypisuje všechny.
      */
     private const OPTIONAL_COLUMNS = ['worked_hours', 'activity_code', 'external_relationship_ref'];
+    /** Šířky textových sloupců `payroll_migration_reference_totals` (db/schema.snapshot.json). */
+    private const TEXT_LENGTHS = ['activity_code' => 32, 'external_relationship_ref' => 64];
 
     /**
      * Nepovinné čerpání ročních košů benefitů (§ 6 odst. 9 písm. d) a m) ZDP) v převzatém
@@ -695,10 +697,12 @@ final class TakeoverTabularImportService
         if ($value === '') {
             return null;
         }
-        if (mb_strlen($value) > 64) {
+        $max = self::TEXT_LENGTHS[$column];
+        if (mb_strlen($value) > $max) {
             throw new \InvalidArgumentException(sprintf(
-                'Sloupec „%s" smí mít nejvýše 64 znaků.',
+                'Sloupec „%s" smí mít nejvýše %d znaků.',
                 $column,
+                $max,
             ));
         }
 
