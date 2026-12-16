@@ -129,6 +129,15 @@ final class StockIssueService
         return $this->supplierFlags($supplierId)['enabled'];
     }
 
+    /**
+     * Hýbe vystavení dokladu tohoto typu skladem? §5.4: proforma a daňový doklad k platbě
+     * ne (sklad hýbe až finál); storno řeší interní storno ({@see self::reverseForInvoice()}).
+     */
+    public static function invoiceTypeMovesStock(string $invoiceType): bool
+    {
+        return !in_array($invoiceType, ['proforma', 'tax_document', 'cancellation'], true);
+    }
+
     // ── auto-výdejka (§5.2) ──────────────────────────────────────────────────────
 
     /**
@@ -147,9 +156,7 @@ final class StockIssueService
         }
 
         $type = (string) ($invoice['invoice_type'] ?? '');
-        // §5.4: proforma a daňový doklad k platbě nehýbou skladem (sklad hýbe
-        // až finál); cancellation řeší interní storno (reverseForInvoice).
-        if (in_array($type, ['proforma', 'tax_document', 'cancellation'], true)) {
+        if (!self::invoiceTypeMovesStock($type)) {
             return;
         }
         if ($type === 'credit_note') {
