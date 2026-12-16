@@ -36,10 +36,29 @@ describe('personal dashboard layout', () => {
     expect(api.query).not.toHaveBeenCalled()
     expect(state.visible.value).toHaveLength(11)
   })
+  it('bez uložených widgetů načte katalog až při otevření editoru', async () => {
+    render(); await flushPromises()
+    expect(api.layout).toHaveBeenCalledTimes(1)
+    expect(api.catalog).not.toHaveBeenCalled()
+    expect(state.ready.value).toBe(true)
+    await state.edit()
+    expect(api.catalog).toHaveBeenCalledTimes(1)
+    expect(state.editing.value).toBe(true)
+    state.cancel(); await state.edit()
+    expect(api.catalog).toHaveBeenCalledTimes(1)
+  })
+  it('při chybě katalogu editor neotevře a nabídne nové načtení', async () => {
+    vi.mocked(api.catalog).mockRejectedValue(new Error('offline'))
+    render(); await flushPromises()
+    await state.edit()
+    expect(state.editing.value).toBe(false)
+    expect(state.error.value).toBe('loadError')
+    expect(state.layout.value).toEqual(defaultLayout('home'))
+  })
   it('keeps one task feed when adding a widget or restoring the original section', async () => {
     const todo = { type: 'actions.todo', titleKey: 'todo', descriptionKey: 'todo', options: {} }
     vi.mocked(api.catalog).mockResolvedValue({ board: 'home', widgets: [todo] })
-    render(); await flushPromises(); state.edit()
+    render(); await flushPromises(); await state.edit()
     state.add(todo)
     expect(state.draft.value!.items).toEqual(defaultLayout('home').items)
     state.remove('section-actions')
@@ -70,7 +89,7 @@ describe('personal dashboard layout', () => {
     render(); await flushPromises()
     expect(state.layout.value).toEqual(defaultLayout('home'))
     expect(state.error.value).toBe('loadError')
-    state.edit(); expect(state.editing.value).toBe(false)
+    await state.edit(); expect(state.editing.value).toBe(false)
   })
   it('preserves a temporarily forbidden widget when saving other edits', async () => {
     const layout = savedLayout()
@@ -79,12 +98,12 @@ describe('personal dashboard layout', () => {
     render(); await flushPromises()
     expect(state.visible.value.map(item => item.id)).toEqual(['synthetic-kpi'])
     expect(state.hiddenCount.value).toBe(1)
-    state.edit(); state.draft.value!.items[0]!.span = 8
+    await state.edit(); state.draft.value!.items[0]!.span = 8
     await state.persist()
     expect(api.save).toHaveBeenCalledWith('home', expect.objectContaining({ items: expect.arrayContaining([expect.objectContaining({ id: 'hidden' })]) }), 'a'.repeat(32))
   })
   it('keeps drafts on conflict and sends their revision without an automatic overwrite', async () => {
-    render(); await flushPromises(); state.edit()
+    render(); await flushPromises(); await state.edit()
     state.remove('section-sales')
     vi.mocked(api.save).mockRejectedValue({ response: { status: 409 } })
     await state.persist()
@@ -97,7 +116,7 @@ describe('personal dashboard layout', () => {
   })
   it('permits a demo preview but does not issue a save or reset', async () => {
     vi.mocked(api.layout).mockResolvedValue({ ...personal(), writable: false })
-    render(); await flushPromises(); state.edit(); state.remove('section-sales')
+    render(); await flushPromises(); await state.edit(); state.remove('section-sales')
     expect(state.visible.value.some(item => item.id === 'section-sales')).toBe(false)
     await state.persist(); await state.persist(true)
     expect(api.save).not.toHaveBeenCalled(); expect(api.reset).not.toHaveBeenCalled()
@@ -105,7 +124,7 @@ describe('personal dashboard layout', () => {
   })
   it('can reset a recovered invalid preference with the actual stored revision', async () => {
     vi.mocked(api.layout).mockResolvedValue({ ...personal(), recovered: true })
-    render(); await flushPromises(); state.edit()
+    render(); await flushPromises(); await state.edit()
     await state.persist(true)
     expect(api.reset).toHaveBeenCalledWith('home', 'a'.repeat(32))
     expect(state.recovered.value).toBe(false)
@@ -128,7 +147,7 @@ describe('personal dashboard layout', () => {
   })
   it('ignores an in-flight save response after the user context changes', async () => {
     let finishOld!: (value: LayoutResponse) => void
-    render(); await flushPromises(); state.edit()
+    render(); await flushPromises(); await state.edit()
     vi.mocked(api.save).mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))
     const pending = state.persist()
     stores.auth.user = { id: 72 }

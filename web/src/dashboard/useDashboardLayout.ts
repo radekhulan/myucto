@@ -18,6 +18,7 @@ export function useDashboardLayout(board: BoardId, api = dashboardLayoutApi) {
   const loading = ref(false)
   const saving = ref(false)
   const recovered = ref(false)
+  const ready = ref(false)
   const writable = ref(true)
   const error = ref('')
   const results = shallowRef<Record<string, WidgetResult>>({})
@@ -43,7 +44,7 @@ export function useDashboardLayout(board: BoardId, api = dashboardLayoutApi) {
   function invalidate() {
     epoch++; queryEpoch++
     catalog.value = null; saved.value = null; draft.value = null; results.value = {}
-    editing.value = false; loading.value = false; saving.value = false; error.value = ''; recovered.value = false
+    editing.value = false; loading.value = false; saving.value = false; error.value = ''; recovered.value = false; ready.value = false
   }
   async function query(): Promise<void> {
     const token = epoch; const request = ++queryEpoch
@@ -62,18 +63,41 @@ export function useDashboardLayout(board: BoardId, api = dashboardLayoutApi) {
     loading.value = true
     error.value = ''
     try {
-      const [available, personal] = await Promise.all([api.catalog(board), api.layout(board), import('@/i18n').then(({ ensureNamespaces }) => ensureNamespaces(['dashboardWidgets']))])
+      const personal = await api.layout(board)
       if (token !== epoch || editing.value) return
-      catalog.value = available; revision.value = personal.revision; recovered.value = personal.recovered
+      revision.value = personal.revision; recovered.value = personal.recovered
       writable.value = personal.writable !== false && !auth.isDemo
       saved.value = personal.layout ? cloneLayout(personal.layout) : null
-      await query()
+      ready.value = true
+      // Výchozí sestava katalog nepotřebuje; bez uložených widgetů se načte až při otevření editoru.
+      catalog.value = null
+      if (saved.value?.items.some(item => item.kind === 'widget')) {
+        if (!await loadCatalog(token)) return
+        await query()
+      } else results.value = {}
     } catch {
       if (token === epoch) error.value = 'loadError'
     } finally { if (token === epoch) loading.value = false }
   }
-  function edit() {
-    if (catalog.value && !loading.value) { draft.value = cloneLayout(layout.value); editing.value = true; error.value = '' }
+  async function loadCatalog(token: number): Promise<boolean> {
+    const [available] = await Promise.all([api.catalog(board), import('@/i18n').then(({ ensureNamespaces }) => ensureNamespaces(['dashboardWidgets']))])
+    if (token !== epoch) return false
+    catalog.value = available
+    return true
+  }
+  async function edit() {
+    if (editing.value || loading.value || !ready.value) return
+    if (!catalog.value) {
+      const token = epoch
+      loading.value = true; error.value = ''
+      try {
+        if (!await loadCatalog(token)) return
+      } catch {
+        if (token === epoch) error.value = 'loadError'
+        return
+      } finally { if (token === epoch) loading.value = false }
+    }
+    draft.value = cloneLayout(layout.value); editing.value = true; error.value = ''
   }
   function cancel() { if (!saving.value) { draft.value = null; editing.value = false; error.value = ''; void query() } }
   function remove(id: string) { if (draft.value && !saving.value) draft.value.items = draft.value.items.filter(item => item.id !== id) }
@@ -126,7 +150,7 @@ export function useDashboardLayout(board: BoardId, api = dashboardLayoutApi) {
   onActivated(() => { if (activated) void load(); activated = true })
   onBeforeUnmount(invalidate)
   useWindowRefresh(load, () => !editing.value && !saving.value, { partial: true })
-  return { board, catalog, layout, draft, personalized, hasTaskFeed, rendersTaskFeed, visible, hiddenCount, results, revision, editing, loading, saving, recovered, writable, error,
+  return { board, catalog, layout, draft, personalized, hasTaskFeed, rendersTaskFeed, visible, hiddenCount, results, revision, editing, loading, saving, recovered, ready, writable, error,
     load, query, edit, cancel, remove, move, add, addDivider, addSection, persist, reloadWidget }
 }
 export type DashboardLayoutState = ReturnType<typeof useDashboardLayout>
