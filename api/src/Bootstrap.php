@@ -237,6 +237,12 @@ final class Bootstrap
             \MyInvoice\Service\Currency\CnbYearRateSource::class => defined('PHPUNIT_COMPOSER_INSTALL') || getenv('MYINVOICE_CNB_OFFLINE') === '1'
                 ? \DI\get(\MyInvoice\Service\Currency\CnbOfflineYearRateSource::class)
                 : \DI\get(\MyInvoice\Service\Currency\CnbHttpYearRateSource::class),
+            // Sdílená cache veřejných zdrojů (public_data.proxy) je nepovinný parametr klientů
+            // ČNB a ARES (testy si je staví bez ní), autowiring ho nedoplní.
+            \MyInvoice\Service\Currency\CnbHttp::class =>
+                \DI\autowire()->constructorParameter('proxy', \DI\get(\MyInvoice\Service\PublicData\PublicDataProxy::class)),
+            \MyInvoice\Service\Ares\AresClient::class =>
+                \DI\autowire()->constructorParameter('proxy', \DI\get(\MyInvoice\Service\PublicData\PublicDataProxy::class)),
             \MyInvoice\Service\Currency\CnbRateHistory::class =>
                 \DI\autowire()->constructorParameter('config', \DI\get(\MyInvoice\Infrastructure\Config\Config::class)),
             \MyInvoice\Action\PurchaseInvoice\PaymentQrAction::class => \DI\autowire()->constructorParameter(

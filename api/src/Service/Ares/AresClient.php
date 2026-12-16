@@ -6,8 +6,10 @@ namespace MyInvoice\Service\Ares;
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\HandlerStack;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\PublicData\PublicDataProxy;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -23,11 +25,21 @@ final class AresClient
     /** Verze výkladu registrací DPH, sdílená i s cache výsledků VIES odvozených z ARES. */
     public const int NORMALIZATION_VERSION = 2;
 
+    /** @var null|callable */
+    private $handler;
+
+    /**
+     * @param null|callable $handler Guzzle handler přímých dotazů (testy podstrčí MockHandler)
+     */
     public function __construct(
         private readonly Config $config,
         private readonly Connection $db,
         private readonly LoggerInterface $logger,
-    ) {}
+        private readonly ?PublicDataProxy $proxy = null,
+        ?callable $handler = null,
+    ) {
+        $this->handler = $handler;
+    }
 
     /**
      * @return array{found:bool, data?:array<string,mixed>, source:'cache'|'fresh'}|null
@@ -58,10 +70,23 @@ final class AresClient
         $url  = $base . '/' . $ico;
         $timeout = (int) $this->config->get('ares.timeout', 5);
 
+        $headers = ['Accept' => 'application/json'];
+
+        // Sdílená cache veřejných zdrojů (public_data.proxy), když nic nevrátí, ptáme se ARES
+        // přímo. HTTP 404 z cache je platná odpověď (neexistující IČO), viz PublicDataProxy.
+        $proxied = $this->proxy?->fetch($url, $headers, static fn (string $body): bool => is_array(json_decode($body, true)));
+
         try {
-            $client = new Client(['timeout' => $timeout, 'connect_timeout' => $timeout]);
-            $resp = $client->get($url, ['http_errors' => false, 'headers' => ['Accept' => 'application/json']]);
-            $status = $resp->getStatusCode();
+            if ($proxied !== null) {
+                $status = $proxied['status'];
+                $rawBody = $proxied['body'];
+            } else {
+                $client = new Client(['timeout' => $timeout, 'connect_timeout' => $timeout]
+                    + ($this->handler !== null ? ['handler' => HandlerStack::create($this->handler)] : []));
+                $resp = $client->get($url, ['http_errors' => false, 'headers' => $headers]);
+                $status = $resp->getStatusCode();
+                $rawBody = (string) $resp->getBody();
+            }
 
             if ($status === 404) {
                 $payload = ['found' => false];
@@ -73,7 +98,7 @@ final class AresClient
                 return null;
             }
 
-            $body = json_decode((string) $resp->getBody(), true);
+            $body = json_decode($rawBody, true);
             if (!is_array($body)) {
                 return null;
             }

@@ -495,6 +495,16 @@ return [
         'cache_ttl' => 86400,                        // 24h cache odpovědí ARES (per IČO)
         'timeout'   => 5,                            // HTTP timeout v sekundách
     ],
+    // Sdílená cache veřejných zdrojů pro hosting s mnoha instancemi (kurzy ČNB, ARES).
+    // Cachující reverzní proxy dostane požadavek ve tvaru {proxy}/{host}{cesta}?{dotaz},
+    // např. http://127.0.0.1:8090/api.cnb.cz/cnbapi/exrates/daily?date=2026-12-16&lang=EN.
+    // Když proxy selže (spojení, timeout, HTTP 5xx, 403, prázdná odpověď), aplikace se ve
+    // stejném volání zeptá zdroje přímo a proxy na 10 minut vynechá. Ukázka konfigurace
+    // nginx: docker/public-data-proxy.nginx.conf.example. ENV: MYINVOICE_PUBLIC_DATA_PROXY.
+    'public_data' => [
+        'proxy'         => '',                       // základ URL proxy bez lomítka na konci; '' = vypnuto
+        'proxy_timeout' => 2,                        // timeout spojení i celého požadavku na proxy (s)
+    ],
     'vies' => [
         // REST API (preferováno, jednodušší než SOAP). Pattern: /ms/{COUNTRY}/vat/{VAT_NUMBER_BEZ_PREFIXU}
         'rest_api'  => 'https://ec.europa.eu/taxation_customs/vies/rest-api/ms',
