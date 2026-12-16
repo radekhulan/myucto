@@ -138,7 +138,11 @@ Počáteční zásoby naskladníte podle [§ 37.4.3](#3743-pocatecni-stav-zasob)
 4. Je-li k příjmu vedlejší náklad (doprava, clo, provize), přidejte ho jako
    **vedlejší pořizovací náklad** a zvolte, zda se rozpustí **podle hodnoty**,
    nebo **podle množství** (jen u rozpracované příjemky).
-5. Klikněte na **Zaúčtovat**. Chcete-li doklad dokončit později, klikněte na
+5. Pod řádky zkontrolujte **Celkem bez DPH**: hodnota příjemky se přepočítává při každé úpravě
+   množství, ceny i vedlejších nákladů. S vedlejšími náklady je vidět zvlášť součet položek
+   a vedlejších nákladů. Stejný součet je na řádku Celkem v PDF příjemky. U výdejky a převodky
+   se hodnota ukáže až po zaúčtování, protože se oceňuje v okamžiku výdeje.
+6. Klikněte na **Zaúčtovat**. Chcete-li doklad dokončit později, klikněte na
    **Uložit koncept**.
 
 **Jak poznáte, že je hotovo:** doklad má číslo tvaru `PRI-RRRR-NNNN`, stav

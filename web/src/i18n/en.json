@@ -18734,6 +18734,9 @@
       "counting_warning": "A stock take is in progress in this warehouse — movements are temporarily blocked.",
       "insufficient_stock_title": "Insufficient stock",
       "insufficient_stock_line": "{sku} — {name}: requested {requested}, available {available}",
+      "total_value": "Total excl. VAT",
+      "total_goods": "Items",
+      "total_extra": "Landed costs",
       "extra_cost_allocated": "Allocated landed costs"
     },
     "takes": {

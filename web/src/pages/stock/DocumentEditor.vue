@@ -400,6 +400,30 @@ function changeQty(row: LineRow, delta: number) {
 }
 
 const lineCount = computed(() => lines.value.filter(l => l.stock_item_id !== null).length)
+
+/** Částka v haléřích; toFixed odstraní šum desetinné aritmetiky (1,005 × 100). */
+function toHaler(value: number): number { return Math.round(Number((value * 100).toFixed(4))) }
+/**
+ * Hodnota dokladu bez DPH v haléřích, stejně jako řádek Celkem v PDF (součet hodnot řádků).
+ * Rozpracovanou příjemku počítá průběžně z množství, jednotkové ceny a vedlejších nákladů,
+ * zaúčtovaný doklad sčítá uložené hodnoty řádků. Výdejka a převodka mají hodnotu až po zaúčtování.
+ */
+const documentTotal = computed<{ total: number; goods: number; extra: number } | null>(() => {
+  const rows = lines.value.filter(row => row.stock_item_id !== null)
+  if (!rows.length || isLocationTransfer.value) return null
+  const extra = isReceipt.value
+    ? rows.reduce((sum, row) => sum + toHaler(Number(row.extra_cost || 0)), 0)
+      + (readOnly.value || hasStoredLandedCosts.value ? 0 : landedCosts.value.reduce((sum, cost) => sum + toHaler(Number(cost.amount || 0)), 0))
+    : 0
+  if (readOnly.value) {
+    if (rows.some(row => row.value_total === '')) return null
+    const total = rows.reduce((sum, row) => sum + toHaler(Number(row.value_total)), 0)
+    return { total, goods: total - extra, extra }
+  }
+  if (!isReceipt.value) return null
+  const goods = rows.reduce((sum, row) => sum + toHaler(Number(row.qty || 0) * Number(row.unit_cost || 0)), 0)
+  return { total: goods + extra, goods, extra }
+})
 function changeWarehouse(field: 'location_id' | 'location_to_id') {
   for (const row of lines.value) row[field] = null
   scanLocations[field === 'location_id' ? 'from' : 'to'] = null
@@ -1078,6 +1102,15 @@ async function prepareForm() {
               </div>
             </div>
           </div>
+        </div>
+        <div v-if="documentTotal" data-test="stock-document-total"
+          class="px-3 sm:px-5 py-3 border-t border-neutral-200 bg-neutral-50/60 rounded-b-lg flex flex-wrap items-baseline justify-end gap-x-6 gap-y-1 text-sm">
+          <span v-if="documentTotal.extra > 0" class="text-neutral-500">{{ t('stock.documents.total_goods') }}:
+            <span class="font-mono whitespace-nowrap">{{ formatMoney(documentTotal.goods / 100) }}</span></span>
+          <span v-if="documentTotal.extra > 0" class="text-neutral-500">{{ t('stock.documents.total_extra') }}:
+            <span class="font-mono whitespace-nowrap">{{ formatMoney(documentTotal.extra / 100) }}</span></span>
+          <span class="font-semibold text-neutral-800">{{ t('stock.documents.total_value') }}:
+            <span data-test="stock-document-total-value" class="font-mono whitespace-nowrap">{{ formatMoney(documentTotal.total / 100) }}</span></span>
         </div>
       </div>
 
