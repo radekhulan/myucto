@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import DashboardLayoutCanvas from '@/components/dashboard/layout/DashboardLayoutCanvas.vue'
 import type { DashboardLayoutState } from '../useDashboardLayout'
 import type { LayoutItem } from '../types'
@@ -29,11 +29,12 @@ describe('layout canvas keeps original content', () => {
     expect(mounted).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
-  it('adds a grid only for explicitly added widgets and retains the original section intact', () => {
+  it('adds a grid only for explicitly added widgets and retains the original section intact', async () => {
     const wrapper = mount(DashboardLayoutCanvas, { props: { state: state([item('sales'), item('synthetic', 'widget')]) }, slots: { sales: '<section class="original-sales"><h2>Original</h2></section>' } })
     expect(wrapper.classes()).toContain('dashboard-layout-grid')
     expect(wrapper.find('.original-sales').classes()).toContain('dashboard-original-section')
     expect(wrapper.find('.original-sales h2').text()).toBe('Original')
+    await vi.dynamicImportSettled(); await flushPromises()
     expect(wrapper.find('.synthetic-widget').exists()).toBe(true)
     wrapper.unmount()
   })

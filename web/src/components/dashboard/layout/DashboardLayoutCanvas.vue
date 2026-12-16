@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Comment, Fragment, cloneVNode, computed, h, isVNode, useSlots, type VNode } from 'vue'
-import DashboardWidgetCard from './DashboardWidgetCard.vue'
+import { Comment, Fragment, cloneVNode, computed, defineAsyncComponent, h, isVNode, useSlots, type VNode } from 'vue'
 import type { DashboardLayoutState } from '@/dashboard/useDashboardLayout'
 const props = defineProps<{ state: DashboardLayoutState }>()
 const slots = useSlots()
+// Přidané widgety a jejich vykreslovače patří jen uživatelům s vlastním rozložením.
+const DashboardWidgetCard = defineAsyncComponent(() => import('./DashboardWidgetCard.vue').then(module => module.default))
 const grid = computed(() => props.state.visible.value.some(item => item.kind !== 'section'))
 
 /** Sloty ponechávají původní DOM, komponenty a jejich self-gating; bez prázdných obalů. */

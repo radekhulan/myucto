@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { defineAsyncComponent, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
-import DashboardLayoutEditor from './DashboardLayoutEditor.vue'
 import type { DashboardLayoutState } from '@/dashboard/useDashboardLayout'
 const props = defineProps<{ state: DashboardLayoutState }>()
+// Editor se stahuje až při prvním otevření, výchozí Přehled ho nepotřebuje.
+const DashboardLayoutEditor = defineAsyncComponent(() => import('./DashboardLayoutEditor.vue').then(module => module.default))
 const { t } = useI18n()
 const dialog = ref(false)
 async function open() { if (!props.state.editing.value) await props.state.edit(); dialog.value = props.state.editing.value }

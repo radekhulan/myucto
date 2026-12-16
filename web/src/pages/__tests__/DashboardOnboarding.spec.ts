@@ -84,20 +84,21 @@ describe('dashboard onboarding', () => {
       Modal: { template: '<div role="dialog"><slot /><slot name="footer" /></div>' },
     } } })
     try {
-      await flushPromises()
+      await flushPromises(); await vi.dynamicImportSettled(); await flushPromises()
       expect(wrapper.findComponent({ name: 'OnboardingGuide' }).exists()).toBe(true)
       expect(wrapper.find('[data-layout-widget="my-kpis"]').exists()).toBe(true)
       expect(wrapper.findAllComponents({ name: 'ActionItemsWidget' })).toHaveLength(1)
       const edit = wrapper.findAll('button').find(button => button.text() === 'dashboardBoard.edit')
       expect(edit).toBeDefined()
       await edit!.trigger('click')
+      await vi.dynamicImportSettled(); await flushPromises()
       const editor = wrapper.get('[role="dialog"]')
       const todo = editor.findAll('article').find(card => card.text().includes('todo.help'))!
       expect(todo.get('button').attributes('disabled')).toBeDefined()
       const kpi = editor.findAll('article').find(card => card.text().includes('kpi.help'))!
       await kpi.get('button').trigger('click')
       await editor.findAll('button').find(button => button.text() === 'dashboardBoard.save')!.trigger('click')
-      await flushPromises()
+      await flushPromises(); await vi.dynamicImportSettled(); await flushPromises()
       expect(personal.save).toHaveBeenCalledWith('home', expect.objectContaining({ items: [
         actions, widget, expect.objectContaining({ type: 'business.kpi' }),
       ] }), '1')
