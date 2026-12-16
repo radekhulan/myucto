@@ -526,6 +526,12 @@ list připraven** a **Evidenční list podán** až po **Evidenční list přija
 9. Běží-li exekuce, oznamte skončení soudu nebo exekutorovi do týdne (viz
    [Srážky a exekuce](88_Srazky_a_exekuce.md#887-krok-za-krokem-skonceni-pracovniho-pomeru-povinneho)).
 
+Při převzetí odhlášky REGZEC A2 aplikace doplní dosud prázdný způsob
+skončení pracovního poměru, pokud ho kód určuje jednoznačně. Například kód 12
+znamená uplynutí sjednané doby. U organizačních a zdravotních důvodů či
+obecného kódu 15 ověřte způsob skončení podle dokumentu. Úmrtí se přebírá jen
+z výslovného příznaku. Již vyplněný údaj se nepřepíše.
+
 **Jak poznáte, že je hotovo:** Vztah má stav **Skončený**, položky výstupního
 checklistu jsou splněné a odhláška A2 je přijatá.
 
@@ -958,6 +964,11 @@ sdělení; nese den potvrzení, jinak dnešní datum. Obě data se ukládají
 samostatně tlačítkem **Uložit sdělení** a obsah hromadného oznámení nemění.
 
 #### Měsíční evidence zdravotního minima
+
+Poměr jedné třetiny za zaměstnance a dvou třetin za zaměstnavatele se používá
+u běžného pojistného. [U doplatku do minima rozhoduje příčina rozdílu](https://www.vzp.cz/platci/informace/zamestnavatel/vymerovaci-zaklad-a-vypocet-pojistneho/kdy-se-provadi-doplatek-do-minimalniho-vymerovaciho-zakladu).
+Například při běžném pojistném 2 700 Kč a doplatku 324 Kč bez překážky
+zaměstnavatele hradí zaměstnanec 900 + 324 Kč a zaměstnavatel 1 800 Kč.
 
 Evidence je **nepovinná**. Bez záznamu platí zákonný stav podle § 3 odst. 10
 zákona č. 592/1992 Sb.: doplatek do minimálního vyměřovacího základu hradí

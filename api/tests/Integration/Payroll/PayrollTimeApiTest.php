@@ -278,6 +278,80 @@ final class PayrollTimeApiTest extends TestCase
         self::assertSame(2, $all['total']);
     }
 
+    public function testUnpublishShiftsIsScopedToLocalMonthAndKeepsWorkEntries(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            'INSERT INTO payroll_time_months (supplier_id, employment_id, period_start, status, approved_at)
+             VALUES (?, ?, "2026-05-01", "approved", NOW())'
+        )->execute([$this->supplierId, $this->employmentId]);
+        $insert = $pdo->prepare(
+            'INSERT INTO payroll_shifts
+                (supplier_id, employment_id, series_key, starts_at_utc, ends_at_utc, timezone_name, break_minutes, status, published_at)
+             VALUES (?, ?, ?, ?, ?, "Europe/Prague", 0, ?, IF(? = "published", NOW(), NULL))'
+        );
+        foreach ([
+            ['2026-04-30 22:30:00', '2026-05-01 05:30:00', 'published'],
+            ['2026-05-03 06:00:00', '2026-05-03 14:00:00', 'published'],
+            ['2026-05-04 06:00:00', '2026-05-04 14:00:00', 'draft'],
+            ['2026-05-31 22:00:00', '2026-06-01 06:00:00', 'published'],
+        ] as [$start, $end, $status]) {
+            $insert->execute([$this->supplierId, $this->employmentId, bin2hex(random_bytes(16)), $start, $end, $status, $status]);
+        }
+        $pdo->prepare(
+            'INSERT INTO payroll_time_entries
+                (supplier_id, employment_id, series_key, category, starts_at_utc, ends_at_utc,
+                 timezone_name, break_minutes, source_kind, source_hash, status, approved_at)
+             VALUES (?, ?, ?, "regular", "2026-05-03 06:00:00", "2026-05-03 13:00:00",
+                     "Europe/Prague", 0, "manual", ?, "approved", NOW())'
+        )->execute([$this->supplierId, $this->employmentId, bin2hex(random_bytes(16)), random_bytes(32)]);
+        $request = fn (int $rowVersion) => $this->request('POST', '/api/payroll/time/months/2026-05/unpublish-shifts')
+            ->withParsedBody(['employment_id' => $this->employmentId, 'row_version' => $rowVersion]);
+        $args = ['period' => '2026-05'];
+        $response = $this->action->unpublishShifts($request(1), new Response(), $args);
+        self::assertSame(409, $response->getStatusCode(), (string) $response->getBody());
+        self::assertStringContainsString('schválen', $this->json($response)['error']['message']);
+        $pdo->prepare('UPDATE payroll_time_months SET status = "open", approved_at = NULL WHERE supplier_id = ? AND employment_id = ?')
+            ->execute([$this->supplierId, $this->employmentId]);
+
+        $pdo->prepare(
+            'INSERT INTO payroll_runs (supplier_id, period_start, payment_date, status, current_revision_no)
+             VALUES (?, "2026-05-01", "2026-06-10", "calculated", 1)'
+        )->execute([$this->supplierId]);
+        $run = (int) $pdo->lastInsertId();
+        $pdo->prepare(
+            'INSERT INTO payroll_run_revisions
+                (supplier_id, run_id, revision_no, status, schema_version, ruleset_manifest_hash,
+                 input_snapshot_json, input_snapshot_hash, idempotency_key_hash)
+             VALUES (?, ?, 1, "calculated", "v1", ?, "{}", ?, ?)'
+        )->execute([$this->supplierId, $run, str_repeat("a", 64), str_repeat("b", 64), random_bytes(32)]);
+        $revision = (int) $pdo->lastInsertId();
+        $pdo->prepare(
+            'INSERT INTO payroll_run_employments
+                (supplier_id, revision_id, employee_id, employment_id, period_start, input_json, input_hash)
+             SELECT supplier_id, ?, employee_id, id, "2026-05-01", "{}", ? FROM payroll_employments WHERE supplier_id = ? AND id = ?'
+        )->execute([$revision, str_repeat("c", 64), $this->supplierId, $this->employmentId]);
+        $blocked = $this->action->unpublishShifts($request(1), new Response(), $args);
+        self::assertSame(409, $blocked->getStatusCode(), (string) $blocked->getBody());
+        self::assertStringContainsString('mzdový běh', $this->json($blocked)['error']['message']);
+
+        $pdo->prepare('UPDATE payroll_runs SET status = "cancelled" WHERE supplier_id = ? AND id = ?')
+            ->execute([$this->supplierId, $run]);
+        $done = $this->action->unpublishShifts($request(1), new Response(), $args);
+        self::assertSame(200, $done->getStatusCode(), (string) $done->getBody());
+        self::assertCount(2, $this->json($done)['unpublished_shift_ids']);
+        self::assertSame(2, $this->json($done)['month']['row_version']);
+        $stmt = $pdo->prepare('SELECT status FROM payroll_shifts WHERE supplier_id = ? ORDER BY starts_at_utc');
+        $stmt->execute([$this->supplierId]);
+        self::assertSame(['superseded', 'superseded', 'draft', 'published'], $stmt->fetchAll(PDO::FETCH_COLUMN));
+        $stmt = $pdo->prepare('SELECT status FROM payroll_time_entries WHERE supplier_id = ?');
+        $stmt->execute([$this->supplierId]);
+        self::assertSame('approved', $stmt->fetchColumn());
+        $replay = $this->action->unpublishShifts($request(2), new Response(), $args);
+        self::assertSame(200, $replay->getStatusCode(), (string) $replay->getBody());
+        self::assertSame([], $this->json($replay)['unpublished_shift_ids']);
+    }
+
     public function testShiftLongerThanDayIsRejectedAndWrongShiftCanBeCancelled(): void
     {
         $shiftPayload = fn (string $start, string $end, int $monthVersion): array => [

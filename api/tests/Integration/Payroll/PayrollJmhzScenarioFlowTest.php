@@ -133,6 +133,64 @@ final class PayrollJmhzScenarioFlowTest extends TestCase
         );
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith([4_000_000, 'manual', 28_000, 2_240])]
+    #[\PHPUnit\Framework\Attributes\TestWith([3_826_100, 'manual', 28_000, 2_240])]
+    #[\PHPUnit\Framework\Attributes\TestWith([3_826_100, 'import', 10_000, 1_076])]
+    public function testMonthlyWageHolidayCompensationUsesEffectivePolicyAndReachesJmhz(int $base, string $kind, int $average, int $compensation): void
+    {
+        $policies = $this->container->get(\MyInvoice\Repository\Payroll\PayrollEmployerPolicyRepository::class);
+        $old = $policies->findEffective($this->supplierId, '2026-06-01');
+        self::assertIsArray($old);
+        $policies->update($this->supplierId, $old['id'], ['valid_to' => '2026-06-30'] + $old, $old['row_version'], $this->actors[0]);
+        $policyService = $this->container->get(\MyInvoice\Service\Payroll\Settings\PayrollEmployerPolicyService::class);
+        $policyService->save($this->supplierId, null, [
+            'valid_from' => '2026-07-01',
+            'pay_monthly_holiday_at_average' => true,
+        ] + $this->employerPolicy(), 0, $this->actors[0]);
+
+        $person = $this->hire('Syntetická Náhrada', 'female', '1986-02-14');
+        $this->db->pdo()->prepare('UPDATE payroll_employment_terms SET monthly_gross_minor = 4000000 WHERE supplier_id = ? AND employment_id = ?')
+            ->execute([$this->supplierId, $person['employment_id']]);
+        $this->db->pdo()->prepare('UPDATE payroll_average_earning_snapshots SET average_hourly_minor = ? WHERE supplier_id = ? AND id = ?')
+            ->execute([$average, $this->supplierId, $person['average_id']]);
+        $this->approveMonth($person['employment_id'], self::workdays(self::PERIOD));
+        $this->pay($person, $base);
+        if ($kind === 'import') {
+            $pdo = $this->db->pdo();
+            $pdo->prepare(
+                'INSERT INTO payroll_input_imports (supplier_id, period_start, source_kind, source_name, content_hash, status, row_count, accepted_count)
+                 VALUES (?, ?, "csv", "synthetic-base-wage.csv", ?, "accepted", 1, 1)',
+            )->execute([$this->supplierId, self::PERIOD_START, hash('sha256', 'synthetic baseline', true)]);
+            $importId = (int) $pdo->lastInsertId();
+            $pdo->prepare('UPDATE payroll_inputs SET source_kind = ?, import_id = ? WHERE supplier_id = ? AND employment_id = ? AND component_id = ?')
+                ->execute([$kind, $importId, $this->supplierId, $person['employment_id'], $this->baseComponentId]);
+        }
+
+        $xml = $this->submission('monthly-holiday-compensation');
+        self::assertStringContainsString("<form:svatky>{$compensation}</form:svatky>", $xml);
+        self::assertStringContainsString('<form:hodinyNeodpracNahrada>8.000</form:hodinyNeodpracNahrada>', $xml);
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT input_json, result_json FROM payroll_run_employments WHERE supplier_id = ? AND employment_id = ?',
+        );
+        $stmt->execute([$this->supplierId, $person['employment_id']]);
+        $frozen = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $result = json_decode($frozen['result_json'], true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(3_826_100, $result['totals']['average_earning_base_minor']);
+        self::assertSame(3_826_100 + 100 * $compensation, $result['totals']['source_amount_minor']);
+
+        $revisions = $this->db->pdo()->prepare('SELECT result_snapshot_json FROM payroll_run_revisions WHERE supplier_id = ? AND status = "approved"');
+        $revisions->execute([$this->supplierId]);
+        $revision = json_decode((string) $revisions->fetchColumn(), true, flags: JSON_THROW_ON_ERROR);
+        $payslip = $revision['people'][0]['payslip_document'];
+        $lines = array_column($payslip['income_lines'], 'amount_minor_units', 'label');
+        self::assertSame(100 * $compensation, $lines['Náhrada mzdy za svátek']);
+        $derivation = $this->container->get(\MyInvoice\Service\Payroll\Absence\AverageEarningDerivationService::class);
+        $suggestion = $derivation->suggest($this->supplierId, $person['employment_id'], 2026, 4);
+        $months = array_column($suggestion['months'], null, 'period_start');
+        self::assertSame(3_826_100, $months[self::PERIOD_START]['gross_earnings_minor']);
+        self::assertSame(10_560, $months[self::PERIOD_START]['worked_minutes']);
+    }
+
     /**
      * Docházka převzatá z docházkového systému: měsíční součty hodin bez
      * intervalů, hromadně schválené z dávky importu. Běh ani příprava hlášení

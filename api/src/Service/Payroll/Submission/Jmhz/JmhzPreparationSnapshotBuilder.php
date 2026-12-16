@@ -336,6 +336,7 @@ final class JmhzPreparationSnapshotBuilder
                         is_array($mapping) ? $mapping : null,
                         $component['tax_treatment'] ?? null,
                         $component['component_kind'] ?? null,
+                        $component['code'] ?? null,
                     );
                     $exemptPart = null;
                     if ($componentIssue !== null) {

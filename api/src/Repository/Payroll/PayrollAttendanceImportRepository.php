@@ -623,6 +623,7 @@ final class PayrollAttendanceImportRepository
         int $personCount,
         array $rows,
         ?int $userId,
+        bool $sourceApprovalMode = false,
     ): ?int {
         $pdo = $this->db->pdo();
         $metricCount = count(array_filter($rows, static fn (array $row): bool => $row['quantity_millihours'] !== null));
@@ -630,8 +631,8 @@ final class PayrollAttendanceImportRepository
             $pdo->prepare(
                 'INSERT INTO payroll_attendance_imports
                     (supplier_id, period_start, source_system, content_sha256, files_json,
-                     rules_json, person_count, metric_count, created_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                     rules_json, person_count, metric_count, created_by, source_approval_mode)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             )->execute([
                 $supplierId,
                 $periodStart,
@@ -642,6 +643,7 @@ final class PayrollAttendanceImportRepository
                 $personCount,
                 $metricCount,
                 $userId,
+                $sourceApprovalMode ? 1 : 0,
             ]);
         } catch (PDOException $e) {
             if (($e->errorInfo[1] ?? null) === 1062 || ($e->errorInfo[1] ?? null) === '1062') {
@@ -679,6 +681,29 @@ final class PayrollAttendanceImportRepository
                 SET input_import_id = ?
               WHERE supplier_id = ? AND id = ?'
         )->execute([$inputImportId, $supplierId, $importId]);
+    }
+
+    /** @return array<string,mixed>|null */
+    public function resultJson(int $supplierId, int $importId, bool $sourceApproval, bool $lock = false): ?array
+    {
+        $column = $sourceApproval ? 'source_approval_json' : 'apply_report_json';
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT {$column} FROM payroll_attendance_imports WHERE supplier_id = ? AND id = ?"
+            . ($lock ? ' FOR UPDATE' : ''),
+        );
+        $stmt->execute([$supplierId, $importId]);
+        $json = $stmt->fetchColumn();
+
+        return is_string($json) ? json_decode($json, true, 32, JSON_THROW_ON_ERROR) : null;
+    }
+
+    /** @param array<string,mixed> $result */
+    public function saveResultJson(int $supplierId, int $importId, array $result, bool $sourceApproval): void
+    {
+        $column = $sourceApproval ? 'source_approval_json' : 'apply_report_json';
+        $this->db->pdo()->prepare(
+            "UPDATE payroll_attendance_imports SET {$column} = ? WHERE supplier_id = ? AND id = ?",
+        )->execute([json_encode($result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $supplierId, $importId]);
     }
 
     /** @return list<array<string,mixed>> */
@@ -749,6 +774,7 @@ final class PayrollAttendanceImportRepository
         $stmt = $this->db->pdo()->prepare(
             'SELECT batch.id, batch.period_start, batch.source_system, batch.created_at,
                     batch.files_json, batch.person_count, batch.metric_count, batch.input_import_id,
+                    batch.source_approval_mode, batch.apply_report_json IS NOT NULL AS has_report,
                     creator.name AS created_by_name,
                     COALESCE(input_import.accepted_count, 0) AS input_count
                FROM payroll_attendance_imports batch
@@ -770,6 +796,8 @@ final class PayrollAttendanceImportRepository
             'id' => PayrollTimeValue::int($row['id'] ?? null, 'id'),
             'period' => substr((string) $row['period_start'], 0, 7),
             'source_system' => (string) $row['source_system'],
+            'source_approval_mode' => (bool) $row['source_approval_mode'],
+            'has_report' => (bool) $row['has_report'],
             'created_at' => (string) $row['created_at'],
             'created_by_name' => $row['created_by_name'] === null ? null : (string) $row['created_by_name'],
             'files' => is_array($files) ? array_values($files) : [],

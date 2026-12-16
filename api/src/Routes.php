@@ -1280,6 +1280,7 @@ final class Routes
             // do vzoru s číselným id a skončilo jako 404.
             $g->post('/inputs/approve-batch', [PayrollInputsAction::class, 'approveBatch']);
             $g->post('/inputs/cancel-batch', [PayrollInputsAction::class, 'cancelBatch']);
+            $g->post('/inputs/reverse-meal-batch', [PayrollInputsAction::class, 'reverseMealsBatch']);
             $g->post('/inputs/round-whole-crowns', [PayrollInputsAction::class, 'roundWholeCrowns']);
             $g->post('/inputs/{id:[0-9]+}/approve', [PayrollInputsAction::class, 'approve']);
             $g->post('/inputs/{id:[0-9]+}/cancel', [PayrollInputsAction::class, 'cancel']);
@@ -1320,6 +1321,7 @@ final class Routes
             $g->post('/imports/attendance/persons', [\MyInvoice\Action\Payroll\PayrollAttendanceImportAction::class, 'persons']);
             $g->get('/imports/attendance/batches', [\MyInvoice\Action\Payroll\PayrollAttendanceImportAction::class, 'batches']);
             $g->get('/imports/attendance/batches/{id:[0-9]+}', [\MyInvoice\Action\Payroll\PayrollAttendanceImportAction::class, 'batch']);
+            $g->get('/imports/attendance/batches/{id:[0-9]+}/report.xlsx', [\MyInvoice\Action\Payroll\PayrollAttendanceImportAction::class, 'report']);
             $g->get('/imports/attendance/batches/{id:[0-9]+}/comparison', [\MyInvoice\Action\Payroll\PayrollAttendanceImportAction::class, 'comparison']);
             $g->get('/imports/attendance/profiles', [\MyInvoice\Action\Payroll\PayrollAttendanceImportAction::class, 'profiles']);
             $g->post('/imports/attendance/profiles', [\MyInvoice\Action\Payroll\PayrollAttendanceImportAction::class, 'saveProfile']);
@@ -1534,6 +1536,10 @@ final class Routes
             // osob se stránkují zvlášť, aby odpověď nerostla s počtem lidí.
             $g->get('/runs/{id:[0-9]+}', [PayrollRunsAction::class, 'detail']);
             $g->get(
+                '/runs/{id:[0-9]+}/component-summary',
+                [\MyInvoice\Action\Payroll\PayrollRunComponentSummaryAction::class, 'view'],
+            );
+            $g->get(
                 '/runs/{id:[0-9]+}/people',
                 [\MyInvoice\Action\Payroll\PayrollRunPeopleAction::class, 'list'],
             );
@@ -1542,6 +1548,11 @@ final class Routes
                 [\MyInvoice\Action\Payroll\PayrollRunPeopleAction::class, 'detail'],
             );
             $g->post('/runs', [PayrollRunsAction::class, 'create']);
+            $g->get('/runs/{id:[0-9]+}/employment-repair', [PayrollRunsAction::class, 'employmentRepairDetails']);
+            $g->post(
+                '/runs/{id:[0-9]+}/employment-repair/{operation:release|recalculate|discard}',
+                [PayrollRunsAction::class, 'repairEmployment'],
+            );
             $g->delete('/runs/{id:[0-9]+}', [PayrollRunsAction::class, 'delete']);
             $g->post(
                 '/runs/{id:[0-9]+}/commands/{command:[a-z_]+}',
@@ -2705,8 +2716,10 @@ final class Routes
             );
             $g->get('/time/month', [PayrollTimeAction::class, 'month']);
             $g->get('/time/history', [PayrollTimeAction::class, 'history']);
+            $g->get('/time/calendars/{employmentId:[0-9]+}/draft', [PayrollTimeAction::class, 'calendarDraft']);
             $g->put('/time/calendars/{employmentId:[0-9]+}', [PayrollTimeAction::class, 'calendar']);
             $g->post('/time/shifts', [PayrollTimeAction::class, 'shift']);
+            $g->post('/time/months/{period:[0-9]{4}-[0-9]{2}}/unpublish-shifts', [PayrollTimeAction::class, 'unpublishShifts']);
             $g->post('/time/entries', [PayrollTimeAction::class, 'entry']);
             $g->post('/time/entries/batch', [PayrollTimeAction::class, 'entryBatch']);
             $g->post('/time/{kind:shifts|entries}/{id:[0-9]+}/cancel', [PayrollTimeAction::class, 'cancel']);
@@ -2833,6 +2846,9 @@ final class Routes
             $g->get('/time/context', [PayrollAbsenceAction::class, 'context']);
             $g->get('/time/absences', [PayrollAbsenceAction::class, 'list']);
             $g->post('/time/absences', [PayrollAbsenceAction::class, 'create']);
+            $g->post('/time/absences/batch-approval/preview', [PayrollAbsenceAction::class, 'previewBatchApproval']);
+            $g->post('/time/absences/batch-approval', [PayrollAbsenceAction::class, 'batchApproval']);
+            $g->post('/time/absences/sickness-window-carried/batch', [PayrollAbsenceAction::class, 'batchSicknessWindow']);
             $g->post('/time/absences/{id:[0-9]+}/decision', [PayrollAbsenceAction::class, 'decision']);
             $g->post('/time/absences/{id:[0-9]+}/cancel', [PayrollAbsenceAction::class, 'cancel']);
             $g->post('/time/absences/{id:[0-9]+}/childbirth', [PayrollAbsenceAction::class, 'childbirth']);

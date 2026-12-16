@@ -22,7 +22,7 @@ use ZipArchive;
 final class AttendanceWorkbookReader
 {
     public const MAX_SHEETS = 40;
-    public const MAX_ROWS = 10_000;
+    public const MAX_ROWS = 100_000;
     public const MAX_COLUMNS = 250;
     private const MAX_XLSX_PARTS = 400;
     private const MAX_XLSX_UNCOMPRESSED_BYTES = 40_000_000;
@@ -135,22 +135,27 @@ final class AttendanceWorkbookReader
 
         $result = [];
         foreach ($sheets as $sheetIndex => $sheet) {
-            $xml = $zip->getFromName($sheet['path']);
-            if ($xml === false) {
-                continue;
+            $stream = $zip->getStream($sheet['path']);
+            if ($stream === false) {
+                throw new \InvalidArgumentException("List „{$sheet['name']}“ v souboru „{$fileName}“ nelze načíst.");
             }
-            $result[] = $this->sheet($xml, $fileName, $fileIndex, $sheetIndex, $sheet['name'], $strings, $formats);
+            try {
+                $result[] = $this->sheet($stream, $fileName, $fileIndex, $sheetIndex, $sheet['name'], $strings, $formats);
+            } finally {
+                fclose($stream);
+            }
         }
 
         return $result;
     }
 
     /**
+     * @param resource $stream
      * @param list<string> $strings
      * @param array<int,string> $formats
      */
     private function sheet(
-        string $xml,
+        $stream,
         string $fileName,
         int $fileIndex,
         int $sheetIndex,
@@ -158,14 +163,14 @@ final class AttendanceWorkbookReader
         array $strings,
         array $formats,
     ): AttendanceSheet {
-        $reader = $this->reader($xml, $fileName);
+        $reader = \XMLReader::fromStream($stream, null, LIBXML_NONET | LIBXML_COMPACT);
         $rows = [];
         $maxRow = 0;
         $maxColumn = 0;
-        $truncated = false;
         $currentRow = 0;
         try {
             while ($reader->read()) {
+                $this->assertNoReaderDoctype($reader, $fileName);
                 if ($reader->nodeType !== \XMLReader::ELEMENT || $reader->namespaceURI !== self::NS_MAIN) {
                     continue;
                 }
@@ -177,14 +182,15 @@ final class AttendanceWorkbookReader
                     continue;
                 }
                 [$row, $column] = $this->reference((string) $reader->getAttribute('r'), $currentRow);
-                if ($row > self::MAX_ROWS + 1 || $column > self::MAX_COLUMNS) {
-                    $truncated = true;
-                    $reader->next();
-                    continue;
-                }
                 $cell = $this->cell($reader, $strings, $formats);
                 if ($cell->isEmpty()) {
                     continue;
+                }
+                if ($row > self::MAX_ROWS + 1 || $column > self::MAX_COLUMNS) {
+                    throw new \InvalidArgumentException(
+                        "List „{$name}“ v souboru „{$fileName}“ obsahuje data za limitem " . self::MAX_ROWS
+                        . ' řádků nebo ' . self::MAX_COLUMNS . ' sloupců. Rozdělte soubor.',
+                    );
                 }
                 $rows[$row][$column] = $cell;
                 $maxRow = max($maxRow, $row);
@@ -198,12 +204,7 @@ final class AttendanceWorkbookReader
             ksort($cells);
         }
         unset($cells);
-        $warnings = $truncated
-            ? ["List „{$name}“ v souboru „{$fileName}“ je větší než " . self::MAX_ROWS . ' řádků nebo '
-                . self::MAX_COLUMNS . ' sloupců; načetla se jen tato část.']
-            : [];
-
-        return new AttendanceSheet($fileName, $fileIndex, $sheetIndex, $name, $rows, $maxRow, $maxColumn, $warnings);
+        return new AttendanceSheet($fileName, $fileIndex, $sheetIndex, $name, $rows, $maxRow, $maxColumn);
     }
 
     /**
@@ -303,20 +304,22 @@ final class AttendanceWorkbookReader
     /** @return list<string> */
     private function sharedStrings(ZipArchive $zip, string $fileName): array
     {
-        $xml = $zip->getFromName('xl/sharedStrings.xml');
-        if ($xml === false) {
+        $stream = $zip->getStream('xl/sharedStrings.xml');
+        if ($stream === false) {
             return [];
         }
-        $reader = $this->reader($xml, $fileName);
+        $reader = \XMLReader::fromStream($stream, null, LIBXML_NONET | LIBXML_COMPACT);
         $strings = [];
         try {
             while ($reader->read()) {
+                $this->assertNoReaderDoctype($reader, $fileName);
                 if ($reader->nodeType === \XMLReader::ELEMENT && $reader->localName === 'si') {
                     $strings[] = $this->richText($reader);
                 }
             }
         } finally {
             $reader->close();
+            fclose($stream);
         }
 
         return $strings;
@@ -405,17 +408,13 @@ final class AttendanceWorkbookReader
         return $document;
     }
 
-    private function reader(string $xml, string $fileName): \XMLReader
+    private function assertNoReaderDoctype(\XMLReader $reader, string $fileName): void
     {
-        $this->assertNoDoctype($xml, $fileName);
-        $reader = \XMLReader::XML($xml, null, LIBXML_NONET | LIBXML_COMPACT);
-        if (!$reader instanceof \XMLReader) {
+        if ($reader->nodeType === \XMLReader::DOC_TYPE) {
             throw new \InvalidArgumentException(
-                "Soubor „{$fileName}“ se nepodařilo přečíst jako sešit Excelu. Otevřete ho v Excelu, uložte znovu a nahrajte.",
+                "Sešit „{$fileName}“ obsahuje nepovolené definice XML. Uložte ho v Excelu znovu jako .xlsx.",
             );
         }
-
-        return $reader;
     }
 
     private function assertNoDoctype(string $xml, string $fileName): void
@@ -443,11 +442,8 @@ final class AttendanceWorkbookReader
             $content = $converted;
         }
         $firstLine = '';
-        foreach (preg_split('/\r\n|\n|\r/', $content) ?: [] as $line) {
-            if (trim($line) !== '') {
-                $firstLine = $line;
-                break;
-            }
+        if (preg_match('/^[\r\n\t ]*([^\r\n]+)/', $content, $line) === 1) {
+            $firstLine = trim($line[1]);
         }
         if ($firstLine === '') {
             throw new \InvalidArgumentException("Soubor „{$fileName}“ je prázdný.");
@@ -481,12 +477,17 @@ final class AttendanceWorkbookReader
                 }
                 foreach ($values as $index => $raw) {
                     $column = $index + 1;
-                    if ($column > self::MAX_COLUMNS || $raw === null) {
+                    if ($raw === null) {
                         continue;
                     }
                     $text = trim($raw);
                     if ($text === '') {
                         continue;
+                    }
+                    if ($column > self::MAX_COLUMNS) {
+                        throw new \InvalidArgumentException(
+                            "Soubor „{$fileName}“ má víc než " . self::MAX_COLUMNS . ' sloupců. Rozdělte ho.',
+                        );
                     }
                     $upper = mb_strtoupper($text, 'UTF-8');
                     $rows[$rowNumber][$column] = match ($upper) {

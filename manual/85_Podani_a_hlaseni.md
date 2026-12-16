@@ -2614,6 +2614,14 @@ záměr na to na záložce záměrů slevy upozorní; byla-li přihláška podá
 lhůtě oznámení, záměr od zvoleného dne oznámit nelze a hláška vyzve ke
 zvolení pozdějšího dne.
 
+**Převzetí už přijatého záměru.** Pokud podával jiný program, otevřete
+**Převzít přijaté OZUSPOJ** nebo **Mzdy → Importy → JMHZ**. Nahrajte XML
+přijatého oznámení, vyberte správné prostředí a zadejte den doručení podle
+protokolu ČSSZ. Po kontrole osoby a vztahu potvrďte import. Podání se znovu
+neodesílá. K převzetí potřebujete právo zapisovat osoby i podání. Samotné
+převzetí přihlášky ani měsíčního hlášení přijetí záměru nedokládá.
+Tlačítko **Zapsat přijetí** patří k záměru ve stavu **Podáno**.
+
 **Odeslání OZUSPOJ.** Připravené oznámení jde v testovacím prostředí ČSSZ
 odeslat z fronty podání přes VREP (podepsané certifikátem jako JMHZ). Do
 ostrého prostředí ho aplikace neodešle; fronta to u řádku napíše a připravené

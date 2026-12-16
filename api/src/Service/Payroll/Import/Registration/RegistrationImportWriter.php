@@ -303,13 +303,13 @@ final class RegistrationImportWriter
                 );
                 $operations[] = $target === 'ended' ? 'terminated' : 'no_show';
             }
-            if (($steps['termination_reason'] ?? null) === 'death' && $employmentId !== null) {
+            if (($steps['termination_reason'] ?? null) !== null && $employmentId !== null) {
                 $this->optional('Způsob skončení', $notes, $operations, 'termination_reason', fn () => $this->terminationRecords->save(
                     $supplierId,
                     $employmentId,
                     [
-                        'termination_method' => 'death',
-                        'legal_ground' => 'none',
+                        'termination_method' => $steps['termination_reason'],
+                        'legal_ground' => $steps['termination_ground'],
                         'employee_stated_reason' => null,
                         'severance_multiple_override' => null,
                         'severance_override_reason' => null,

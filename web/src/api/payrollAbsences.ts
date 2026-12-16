@@ -19,6 +19,41 @@ export interface PayrollAbsenceDecisionResult {
   warnings?: Array<{ code: string, message: string, path: string }>
 }
 
+export interface AbsenceBatchFilter {
+  from: string
+  to: string
+  employment_id?: number
+  absence_type?: AbsenceType
+  absence_ids?: number[]
+  sickness_only?: boolean
+}
+
+export interface AbsenceBatchPreview {
+  total: number
+  sickness_total: number
+  selection_token: string
+}
+
+export interface AbsenceBatchIssue {
+  id: number
+  employment_id: number
+  full_name: string
+  employment_code: string
+  absence_type: AbsenceType
+  date_from: string
+  date_to: string
+  code: string
+  message: string
+}
+
+export interface AbsenceBatchResult {
+  approved: number
+  updated: number
+  unchanged: number
+  failures: AbsenceBatchIssue[]
+  warnings: Array<AbsenceBatchIssue & { path: string }>
+}
+
 /**
  * Druhy nepřítomnosti. Pořadí zrcadlí `payroll_absences.absence_type`
  * (kontrakt hlídá `PayrollEnumContractTest`).
@@ -123,10 +158,11 @@ export interface PayrollAbsence {
   /**
    * Jen u `dpn`/`quarantine`: dny 14denního okna náhrady mzdy (§ 192 ZP)
    * vyčerpané PŘED `date_from` u předchozího zaměstnavatele nebo předchozího
-   * mzdového programu. 0 = případ začal v MyÚčtu. Zapisuje se samostatnou
+   * mzdového programu. Zapisuje se samostatnou
    * akcí ({@link payrollAbsenceApi.setSicknessWindowCarried}).
    */
   sickness_window_carried_days: number
+  sickness_window_carried_confirmed?: boolean
   /** Jen u placené překážky: druh, podle kterého se určila sazba náhrady. */
   obstacle_kind?: ObstacleKind | null
   /** Sazba náhrady v bazických bodech (10 000 = 100 % průměru). */
@@ -468,13 +504,14 @@ export const payrollAbsenceApi = {
     from: string,
     to: string,
     employmentId?: number,
-    page?: { limit?: number, offset?: number },
+    page?: { limit?: number, offset?: number, absenceType?: AbsenceType },
   ) =>
     api.get<PayrollAbsencesPage>('/payroll/time/absences', {
       params: {
         from,
         to,
         employment_id: employmentId,
+        ...(page?.absenceType === undefined ? {} : { absence_type: page.absenceType }),
         ...(page?.limit === undefined ? {} : { limit: page.limit }),
         ...(page?.offset === undefined ? {} : { offset: page.offset }),
       },
@@ -488,6 +525,23 @@ export const payrollAbsenceApi = {
   createAbsence: (payload: AbsencePayload) =>
     api.post<{ absence: PayrollAbsence }>('/payroll/time/absences', payload)
       .then(response => response.data.absence),
+  previewBatchApproval: (filter: AbsenceBatchFilter) =>
+    api.post<AbsenceBatchPreview>('/payroll/time/absences/batch-approval/preview', filter)
+      .then(response => response.data),
+  batchApproval: (payload: AbsenceBatchFilter & {
+    selection_token: string
+    insurance_eligibility_confirmed: boolean
+    conflicting_benefit_excluded: boolean
+  }) =>
+    api.post<AbsenceBatchResult>('/payroll/time/absences/batch-approval', payload)
+      .then(response => response.data),
+  batchSicknessWindow: (payload: AbsenceBatchFilter & {
+    selection_token: string
+    mode: 'history' | 'fixed'
+    sickness_window_carried_days?: number
+  }) =>
+    api.post<AbsenceBatchResult>('/payroll/time/absences/sickness-window-carried/batch', payload)
+      .then(response => response.data),
   decide: (id: number, payload: {
     row_version: number
     decision: 'approved' | 'rejected'

@@ -503,6 +503,33 @@ final class PayrollRunRepository
         return $row === false ? null : self::castRun($row);
     }
 
+    /**
+     * @param list<int> $runIds
+     * @return array<int,array{employment_id:int,revision_id:int}>
+     */
+    public function activeEmploymentRepairs(int $supplierId, array $runIds): array
+    {
+        if ($runIds === []) {
+            return [];
+        }
+        $in = implode(', ', array_fill(0, count($runIds), '?'));
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT run_id, employment_id, revision_id
+               FROM payroll_run_employment_repairs
+              WHERE supplier_id = ? AND run_id IN ({$in}) AND active_key = 1"
+        );
+        $stmt->execute([$supplierId, ...$runIds]);
+        $result = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $result[(int) $row['run_id']] = [
+                'employment_id' => (int) $row['employment_id'],
+                'revision_id' => (int) $row['revision_id'],
+            ];
+        }
+
+        return $result;
+    }
+
     /** @return array<string,mixed>|null */
     public function lock(int $supplierId, int $runId): ?array
     {

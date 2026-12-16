@@ -5613,6 +5613,21 @@
       "delete_failed": "Prázdný mzdový běh se nepodařilo smazat.",
       "load_failed": "Mzdové běhy se nepodařilo načíst.",
       "inputs_link": "Mzdové vstupy a export",
+      "component_summary": {
+        "title": "Souhrn podle mzdových složek",
+        "revision": "{period} · revize {revision}",
+        "download": "Stáhnout XLSX",
+        "load_failed": "Souhrn mzdových složek se nepodařilo načíst.",
+        "download_failed": "Souhrn mzdových složek se nepodařilo stáhnout.",
+        "no_result": "Mzdový běh zatím nemá výsledek.",
+        "empty": "V tomto výsledku nejsou mzdové složky.",
+        "code": "Kód",
+        "name": "Mzdová složka",
+        "people": "Osoby",
+        "inputs": "Vstupy",
+        "amount": "Částka",
+        "total": "Celkem"
+      },
       "breakdown_show": "Zobrazit rozpad podle zaměstnanců",
       "breakdown_hide": "Skrýt rozpad podle zaměstnanců",
       "breakdown_failed": "Rozpad podle zaměstnanců se nepodařilo načíst. Zkuste to prosím znovu.",
@@ -5672,6 +5687,23 @@
         "hint": "U větší firmy může krok trvat desítky sekund. Stránku nechte otevřenou; opakované kliknutí ani obnovení stránky krok nespustí podruhé."
       },
       "command_done": "Stav mzdového běhu byl změněn.",
+      "employment_repair": {
+        "action": "Opravit vstupy",
+        "title": "Oprava vstupů pracovního vztahu",
+        "pending": "V běhu je otevřená oprava vstupů jednoho vztahu. Běh lze schválit po dokončení nebo zahození opravy.",
+        "resume": "Pokračovat v opravě",
+        "release_hint": "Výsledky zůstanou v běhu dostupné. Částky zapisujete v opravě a uloží se společně s přepočtem.",
+        "reason": "Důvod opravy",
+        "release": "Otevřít opravu vstupů",
+        "amounts_hint": "Upravte částky vstupů v Kč. Přepočet vytvoří novou revizi běhu. Na výplatních páskách se může změnit rozdělení nákladu zaměstnavatele na sociální pojištění. Mzdy a srážky ostatních osob zůstanou stejné.",
+        "recalculate": "Uložit a přepočítat vztah",
+        "discard": "Zahodit opravu",
+        "discard_confirm": "Zahodit rozpracovanou opravu vstupů vztahu?",
+        "done": "Vstupy vztahu byly opraveny a běh byl přepočten.",
+        "discarded": "Oprava vztahu byla zahozena.",
+        "failed": "Opravu vstupů se nepodařilo provést.",
+        "stale": "Oprava již není otevřená. Běh byl znovu načten."
+      },
       "command_toast": {
         "excluded": "{name}: osoba je z běhu vyřazená.",
         "included": "{name}: osoba je zpět v běhu.",
@@ -5820,6 +5852,9 @@
           "payable_after_enforcement_minor": "K výplatě po srážce"
         },
         "event": {
+          "employment_repair_release": "Otevřena oprava vstupů vztahu",
+          "employment_repair_recalculate": "Vstupy vztahu opraveny a přepočteny",
+          "employment_repair_discard": "Oprava vstupů vztahu zahozena",
           "created": "Běh vytvořen",
           "lock_inputs": "Vstupy uzamčeny",
           "calculate": "Mzdy spočítány",
@@ -7001,6 +7036,7 @@
         "discard_edit": "Zahodit neuložené změny mzdového vstupu?",
         "preview_failed": "Dopad vstupu se nepodařilo zkontrolovat.",
         "preview_status": {
+          "benefit_taxable": "Část příspěvku podléhá zdanění",
           "supported": "Vstup lze bezpečně zpracovat.",
           "manual_review": "Vstup vyžaduje ruční posouzení.",
           "not_supported": "Vstup není podporovaný.",
@@ -7016,7 +7052,7 @@
         "cancelled": "Měsíční vstup byl zrušen.",
         "cancel_failed": "Měsíční vstup se nepodařilo zrušit.",
         "reverse_benefit": "Stornovat benefit",
-        "locked_hint": "Vstup drží mzdový běh. Neschválený běh zrušte (vstupy ani docházka se nesmažou), pak vstup opravte nebo zrušte. Schválený běh opravíte jen opravnou revizí (Vyžádat opravu).",
+        "locked_hint": "Ve spočítaném neschváleném běhu lze v přehledu osob použít Opravit vstupy. Schválený běh otevřete k opravě přes Vyžádat opravu.",
         "locked_open_run": "Otevřít mzdový běh",
         "employment_open_end": "dosud",
         "employment_outside_period": {
@@ -7040,6 +7076,14 @@
           "calendar_day": "kalendářní dny bez rozvržených směn",
           "mixed": "souběh směn a kalendářních dnů podle pracovních vztahů"
         },
+        "meal_paid_count": "Počet poskytnutých příspěvků",
+        "meal_paid_count_hint": "Zadejte počet stejně vysokých příspěvků za doložené dny nebo směny splňující zákonné podmínky, pokud se zákonný a firemní počet liší.",
+        "meal_company_entitlement": "Dle firemní hranice {minutes} min vychází {count} příspěvků.",
+        "reverse_meals_confirm": "Stornovat {count} schválených příspěvků na stravování? Zadejte společný důvod storna.",
+        "reverse_meals_reason": "Důvod storna musí mít 1 až 190 znaků.",
+        "reverse_meals_done": "Stornováno {count} příspěvků na stravování.",
+        "reverse_meals_selected": "Stornovat příspěvky ({count})",
+        "meal_open_attendance": "Otevřít docházku vztahu {employment}",
         "meal_evidence_complete": "Docházkový podklad je úplný a uzavřený.",
         "meal_evidence_incomplete": "Podklad není úplný; vstup zatím nelze schválit jako osvobozený.",
         "meal_missing": {
@@ -7048,7 +7092,7 @@
           "attendance_missing": "Za období chybí docházka, směny i odpracovaný čas.",
           "attendance_month_open": "Docházkový měsíc není uzavřený.",
           "shift_schedule_missing": "Ve směnovém režimu chybí publikovaný rozvrh směn.",
-          "meal_basis_conflict": "Zvolený kalendářní režim je v rozporu s publikovanými směnami.",
+          "meal_basis_conflict": "Kalendářní režim koliduje s publikovanými směnami. V docházce otevřete Další akce a použijte Zrušit publikaci směn.",
           "calendar_day_break_allocation_missing": "U intervalu přes půlnoc není doloženo, ke kterému kalendářnímu dni patří přestávka. Rozdělte interval nebo zpřesněte evidenci."
         },
         "approve_all": "Schválit vše ({count})",
@@ -7082,7 +7126,7 @@
         "cancel_matching_confirm": "Zrušit {count} konceptů odpovídajících filtru? Zmizí ze seznamu a přestanou blokovat mzdový běh. Vrátit to nejde.",
         "round_whole_crowns": "Zaokrouhlit vstupy na celé koruny nahoru",
         "round_whole_crowns_hint": "Měsíční hlášení vykazuje výdělek v celých korunách. Vstupy s haléři v období se zaokrouhlí nahoru, ve prospěch zaměstnance.",
-        "round_whole_crowns_confirm": "Zaokrouhlit haléřové vstupy období nahoru na celé koruny? Změní se koncepty i schválené vstupy, které ještě nejsou uzamčené během.",
+        "round_whole_crowns_confirm": "Období {period}. Podle aktuálního filtru se zaokrouhlí nahoru {count} vstupů. Přeskočeno bude {skipped}.",
         "round_whole_crowns_ok": "Zaokrouhlit",
         "round_whole_crowns_done": "Zaokrouhleno vstupů: {count}. Nezměněno: {skipped}.",
         "round_whole_crowns_none": "V období nejsou vstupy s haléři, které by měsíční hlášení odmítlo.",
@@ -7106,7 +7150,7 @@
         "cancel_selected": "Zrušit vybrané",
         "cancel_selected_confirm": "Zrušit {count} vybraných konceptů? Vrátit to nejde.",
         "clear_selection": "Zrušit výběr",
-        "select_page": "Vybrat všechny koncepty na stránce",
+        "select_page": "Vybrat dostupné vstupy na stránce",
         "select_row": "Vybrat vstup",
         "time_delta": "Rozdíl po přepočtu docházky",
         "time_delta_hint": "Docházka se po schválení přepočítala a zapsal se jen rozdíl proti dřívějším vstupům téže složky. Do mzdy jde součet všech těchto vstupů za měsíc, zaokrouhlený jednou za měsíc a druh příplatku.",
@@ -7121,6 +7165,7 @@
         "edit_origin_hint": "Vstup vznikl importem. Zaměstnanec, vztah, složka i externí identifikátor zůstávají podle zdroje, upravit lze částku a množství."
       },
       "import": {
+        "meal_taxable": "Předběžná zdanitelná část příspěvků na stravování činí {amount}. Rozpad se ověří při schválení vstupů.",
         "title": "Import měsíčních vstupů",
         "hint": "Nejdřív spusťte náhled. Ten nic nezapisuje a ukáže platné řádky, chyby i duplicity. Použít lze pouze přesně stejný soubor a období, které prošly náhledem.",
         "columns_hint": "Sloupce: employment_id, employment_code, component_code, amount_minor, external_id; volitelně source_period a quantity_milliunits. Částky jsou v haléřích.",
@@ -8077,6 +8122,12 @@
         "long_warning": "Zápis trvá {hours} h, tedy déle než 12 hodin. Zkontrolujte, že datum konce sedí.",
         "save_and_next": "Uložit a další den"
       },
+      "unpublish_shifts": {
+        "action": "Zrušit publikaci směn",
+        "confirm": "Zrušit publikaci {count} směn pro {name} za {period}? Původní směny zůstanou v historii; odpracované záznamy se nemění.",
+        "done": "Zrušena publikace směn ({count}).",
+        "failed": "Publikaci směn se nepodařilo zrušit."
+      },
       "plan_shifts": {
         "action": "Rozvrhnout směny podle kalendáře",
         "short_hint": "Naplánuje směny na pracovní dny. Potřebné jen pro náhradu mzdy při nemoci a dovolené u nepravidelné pracovní doby.",
@@ -8127,7 +8178,7 @@
         "blocked_flag_category": "Hromadné vyplnění dává smysl jen u běžné práce a přesčasu. Příznaky (noční, víkend, svátek, ztížené prostředí) se zadávají ke konkrétním dnům.",
         "problems": {
           "unparsable": "Hodiny nejdou přečíst. Napište je jako „8“, „8:30“ nebo „7,5“.",
-          "delete_unsupported": "Zápis se z mřížky nemaže - smazání je revize s důvodem. Použijte řádkový editor.",
+          "delete_unsupported": "Pro smazání uloženého zápisu použijte koš u buňky. Pokud jeden den obsahuje více zápisů stejné kategorie, otevřete zápisy vztahu.",
           "locked": "Den má víc zápisů téže kategorie, takže ho jedno číslo nenahradí. Upravte ho v řádkovém editoru.",
           "crosses_midnight": "Den by přesáhl půlnoc. Směnu přes půlnoc zadejte v řádkovém editoru.",
           "invalid_wall_time": "Tenhle čas toho dne neexistuje (přechod na letní čas). Zadejte den v řádkovém editoru."
@@ -8148,10 +8199,15 @@
         }
       },
       "calendar": {
+        "edit_schedule": "Týdenní rozvrh",
+        "valid_from": "Nová verze platí od",
+        "minutes_per_day": "Minuty práce v jednotlivých dnech týdne",
+        "existing_date": "Pro tento den už verze existuje. Zvolte den nové změny rozvrhu.",
+        "load_failed": "Rozvrh se nepodařilo načíst.",
         "default_name": "Pravidelný pracovní týden",
         "create": "Založit kalendář",
         "short_hint": "Pracovní týden po-pá podle týdenní pracovní doby z podmínek vztahu, od prvního dne vztahu v měsíci.",
-        "new_version_hint": "Od 1. dne měsíce nastaví týden po-pá 8 h a nahradí dosavadní rozvrh. U zkráceného úvazku tím vzroste fond.",
+        "new_version_hint": "Od prvního dne vztahu ve vybraném měsíci nastaví týden po–pá podle sjednaného úvazku a uzavře předchozí verzi.",
         "new_version": "Nová verze kalendáře",
         "saved": "Historická verze pracovního kalendáře byla uložena.",
         "failed": "Kalendář se nepodařilo uložit."
@@ -9489,7 +9545,7 @@
           "social_jurisdictions": "U zahraničního režimu zadejte stát. Odkaz na podklad je volitelný. Automatický výpočet nepodporuje zahraniční režim ani změnu příslušnosti uprostřed měsíce. Data podle dokladů neposouvejte.",
           "social_discount_claims": "Sleva na pojistném u zaměstnance pobírajícího starobní důchod. Neuplatňuje-li se, zvolte „neuplatňuje se“.",
           "health_coverages": "Zda osoba podléhá českému zdravotnímu pojištění a u které pojišťovny je vedená.",
-          "health_month_evidence": "Nevyplněno znamená, že dopočet do minimálního vyměřovacího základu hradí zaměstnanec - tak to určuje zákon. Záznam zakládejte jen pro výjimku: překážku na straně zaměstnavatele nebo volbu zaměstnavatele při souběhu.",
+          "health_month_evidence": "Běžné pojistné platí z jedné třetiny zaměstnanec a ze dvou třetin zaměstnavatel. Doplatek do minima hradí celý zaměstnanec. Pokud rozdíl způsobila překážka na straně zaměstnavatele, hradí ho zaměstnavatel. Záznam přidejte pro doložení výjimky nebo volby zaměstnavatele při souběhu.",
           "health_minimum_reductions": "Na koho se minimální vyměřovací základ nevztahuje (§ 3 odst. 8 zákona č. 592/1992 Sb.): státní pojištěnec (poživatel důchodu, student, rodič na rodičovské…), držitel průkazu ZTP nebo ZTP/P, kdo dosáhl důchodového věku bez nároku na důchod, OSVČ platící zálohy alespoň z minima a kdo je jen příjemcem odměny pěstouna. Začne-li výjimka během měsíce, minimum se sníží poměrně podle dnů, proto se zadává s přesným datem. Doloženou slevu pracujícího důchodce, slevu na dani pro ZTP/P, nemoc, karanténu, ošetřování, mateřskou a rodičovskou výpočet započte sám, tady je zadávat nemusíte.",
           "health_other_employer_bases": "Při souběhu zaměstnání se minimum posuzuje z úhrnu vyměřovacích základů u všech zaměstnavatelů. Zadejte základ, který zaměstnanec za měsíc měl u jiného zaměstnavatele; kdo z nich doplatek odvádí, určíte v měsíční evidenci zdravotního minima.",
           "social_pension_age": "Den, kdy zaměstnanec dosáhl nebo dosáhne důchodového věku. Od něj má výdělečná činnost v evidenčním listu i v měsíčním hlášení kód D, a nepobírá-li starobní důchod, vedou se za něj odečítané doby. Nevyplněno znamená, že den neznáte; kód D pak nevznikne.",
@@ -9799,8 +9855,8 @@
         "label": "Režim nároku na stravování",
         "shift": "Práce rozvržená na směny",
         "calendar_day": "Výkon práce nerozvržený na směny",
-        "hint": "Určuje zákonnou větev § 6 odst. 9 písm. b) ZDP. Absence směn v docházce režim automaticky nemění.",
-        "locked": "Režim už nelze změnit, protože zaměstnanec má schválený příspěvek na stravování. Nejdřív příspěvek stornujte."
+        "hint": "Určuje zákonnou větev osvobození. Pro změnu od určitého dne uložte novou verzi podmínek.",
+        "locked": "Za období {period} je příspěvek na stravování schválený. Zvolte účinnost mimo toto období nebo příspěvek stornujte."
       },
       "not_applicable": "Netýká se",
       "reopen": "Vrátit",
@@ -12504,6 +12560,10 @@
       "rounding_label": "Krácená mzda a náhrady mzdy",
       "rounding_ceil": "Nahoru na celé koruny (§ 142 odst. 2 zákoníku práce)",
       "rounding_half_up": "Matematicky, jako předchozí mzdový program",
+      "meal_title": "Stravování",
+      "meal_minimum_label": "Firemní minimum práce v minutách",
+      "meal_minimum_hint": "Například 240 minut pro čtyři hodiny. Prázdné pole používá zákonné minimum. Zákonný limit osvobození se počítá samostatně.",
+      "meal_minimum_invalid": "Zadejte celé číslo od 180 do 1440 minut.",
       "posting_granularity_title": "Zaúčtování mezd",
       "posting_granularity_hint": "Jak se mzdový předpis zapíše do deníku. Souhrnně jsou řádky (ve formě jednoduchého zápisu dvojice) za celou firmu a středisko. Po zaměstnancích má každý zaměstnanec vlastní řádky s osobním číslem a pojistné zaměstnavatele se rozdělí na jeho pracovní vztahy, což se hodí pro controlling. Částky ani účty se nemění. Volba platí pro mzdové běhy přepočítané po uložení.",
       "posting_granularity_label": "Mzdový předpis",
@@ -12623,6 +12683,9 @@
         "travel_expenses": "Cestovní náhrady",
         "leave_entitlement_weeks": "Firemní výměra dovolené (týdny)",
         "leave_entitlement_weeks_hint": "Nejméně 4 týdny; běžná firemní výměra je 5. Výjimku lze nastavit na pracovním vztahu.",
+        "holiday_average": "Z měsíční mzdy odečíst svátek a vyplatit náhradu průměrem",
+        "holiday_average_hint": "Ve mzdovém běhu se použijí hodiny svátku ze schváleného pracovního měsíce a schválený průměr. Politika musí začínat prvním dnem měsíce a případně končit posledním dnem měsíce.",
+        "holiday_average_validity": "U náhrady za svátek zadejte platnost od prvního do posledního dne příslušných měsíců.",
         "automation": "Automatizace",
         "automation_title": "Schvalování a automatické kroky",
         "automation_hint": "Vypnuté automatické zaúčtování neznamená, že se neúčtuje - jen si zaúčtování schválené revize vyvoláte sami. Výpočet a přípravu plateb spouští účetní vždy ručně.",
@@ -14769,6 +14832,8 @@
     "discountIntents": {
       "title": "Záměr uplatňovat slevu na pojistném",
       "intro": "Sleva zaměstnavatele za kratší úvazky se vykazuje v měsíčním hlášení, ale nárok na ni zakládá jiné podání: oznámení záměru (OZUSPOJ). Bez něj Česká správa sociálního zabezpečení slevu neuzná a odečtené pojistné se stane dluhem. Sleva se ve výpočtu uplatní teprve u záměru, u kterého je zapsaný den doručení z protokolu ČSSZ.",
+      "importHint": "Pokud záměr již oznámil jiný program, nahrajte přijaté XML OZUSPOJ a doplňte den doručení z protokolu ČSSZ. Samotná přihláška zaměstnance záměr nedokládá.",
+      "importAccepted": "Převzít přijaté OZUSPOJ",
       "legalBasis": "§ 7a odst. 5, § 7c a § 23d až 23f zákona č. 589/1992 Sb.; datová věta OZUSPOJ23.",
       "person": "Osoba",
       "employment": "Pracovní vztah",
@@ -38141,7 +38206,7 @@
     },
     "bulk": {
       "title": "Hromadné schválení nepřítomností",
-      "hint": "Schválí se {count} nepřítomností. U dovolené se zároveň zapíše čerpání do knihy dovolené.",
+      "hint": "Podle zvoleného filtru čeká {count} nepřítomností. U dovolené se při schválení zapíše čerpání do knihy dovolené.",
       "select": "Vybrat nepřítomnost - {name}",
       "select_page": "Vybrat čekající na této stránce",
       "clear_selection": "Zrušit výběr",
@@ -38149,11 +38214,21 @@
       "confirm": "Schválit {count}",
       "approved": "Schváleno {count} nepřítomností.",
       "failed": "Nepodařilo se schválit {count} nepřítomností.",
-      "blocked_no_candidates": "Žádný z vybraných řádků nelze schválit hromadně.",
-      "excluded": {
-        "title": "Hromadně schválit nelze {count} řádků",
-        "sickness_checklist": "Nemoc a karanténa se schvalují až po potvrzení účasti na pojištění a vyloučení souběžné dávky - posuďte je na kartě jednotlivě."
-      }
+      "blocked_no_candidates": "Podle zvoleného filtru žádné nepřítomnosti na rozhodnutí nečekají.",
+      "approve_all": "Schválit všechny čekající",
+      "filter_type": "Druh nepřítomnosti",
+      "all_types": "Všechny druhy",
+      "sickness_count": "DPN a karantény v dávce ({count})",
+      "sickness_hint": "Potvrzení platí pro celou dávku. Případy bez potřebných podkladů uvidíte ve výpisu výjimek.",
+      "sickness_insurance": "U všech těchto DPN a karantén jsem ověřil/a účast na nemocenském pojištění.",
+      "sickness_benefit": "U všech těchto DPN a karantén jsem vyloučil/a souběh s jinou dávkou.",
+      "window_title": "Nastavit okno náhrady DPN",
+      "window_hint": "Ve výběru je {count} DPN a karantén ke schválení.",
+      "window_history": "Dopočítat z navazujících schválených částí",
+      "window_fixed": "Nastavit stejný počet dnů pro celý výběr",
+      "window_days": "Vyčerpané dny okna náhrady",
+      "window_updated": "Okno náhrady upraveno u {count} nepřítomností, beze změny u {unchanged}.",
+      "window_failed": "Okno náhrady se nepodařilo nastavit u {count} nepřítomností."
     },
     "tabs": {
       "label": "Agendy nepřítomností",
@@ -42674,6 +42749,27 @@
       }
     },
     "attendance": {
+      "source_absences": {
+        "option": "Převzít schválení ze zdrojového systému",
+        "hint": "Potvrďte, že nepřítomnosti v souborech schválil zdrojový systém. MyÚčto schválí doložené dny po běžných kontrolách a výjimky vypíše do protokolu. Měsíční součty těchto nepřítomností slouží v dávce ke kontrole.",
+        "compensation_blocked": "Náhrady vznikají ze schválených nepřítomností."
+      },
+      "report": {
+        "title": "Protokol importu",
+        "counts": "Zapsané vztahy {written} · Mzdové vstupy {inputs_written} · Přeskočené osoby {skipped} · Schváleno {approved} · Chyby a výjimky {errors}",
+        "download": "Stáhnout XLSX",
+        "download_failed": "Protokol se nepodařilo stáhnout.",
+        "only_errors": "Jen chyby a výjimky",
+        "more": "Zobrazit další řádky ({count})",
+        "open_absences": "Otevřít nepřítomnosti",
+        "status": {
+          "approved": "Schváleno",
+          "already_approved": "Již schváleno",
+          "skipped": "Přeskočeno",
+          "warning": "Upozornění",
+          "error": "Výjimka"
+        }
+      },
       "title": "Docházka",
       "hint": "Měsíční import podkladů z docházkového systému (např. GIRITON) ze souborů XLSX a CSV. Sloupce se rozpoznají podle profilu mapování, který se nastavuje jednou v záložce Mapování sloupců. Výsledkem je měsíční souhrn hodin a návrhy mzdových vstupů ke schválení.",
       "no_permission": "Nemáte oprávnění zapisovat mzdové vstupy. Import docházky proto nejde spustit.",

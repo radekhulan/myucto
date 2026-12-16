@@ -12,6 +12,7 @@ import { formatMoneyMinor as money } from '@/composables/useFormat'
 import { payrollQueryPeriod } from './payrollComponentsUi'
 import { payrollWallTimeToIso } from './payrollTime'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
+import { payrollPersonOptions } from '@/components/payroll/payrollPersonOptions'
 import PayrollPersonSearchSelect from '@/components/payroll/PayrollPersonSearchSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
@@ -138,12 +139,7 @@ const form = reactive({
 const items = ref<ItemForm[]>([])
 const meals = ref<MealForm[]>([])
 
-const personOptions = computed(() => Array.from(
-  new Map(employments.value.map(item => [item.employee_id, {
-    value: item.employee_id,
-    label: item.full_name,
-  }])).values(),
-))
+const personOptions = computed(() => payrollPersonOptions(employments.value))
 const employmentOptions = computed(() => employments.value
   .filter(item => item.employee_id === form.employee_id)
   .map(item => ({

@@ -55,6 +55,8 @@ use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetProvider;
  */
 final class PayrollComponentDefaults
 {
+    public const INJURY_INCOME_LOSS = 'NAHRADA_ZTRATA_VYDELKU';
+
     /**
      * Verze výchozí klasifikace, chronologicky. Sloupce řádku:
      *
@@ -185,6 +187,7 @@ final class PayrollComponentDefaults
                 // z odstupného. V JMHZ patří do úhrnu zúčtovaného příjmu, ne do
                 // rozpadu mzdy; zařazení je stejně jako u odstupného na účetní.
                 ['NAHRADA_271CA', 'Jednorázová náhrada při skončení (§ 271ca ZP)', 'severance', 'monetary', 'one_off', 'included', 'excluded', 'excluded', 'excluded', 'included', 'included', 'included', null, null],
+                [self::INJURY_INCOME_LOSS, 'Náhrada za ztrátu na výdělku při pracovním úrazu (§ 271a, § 271b ZP)', 'other', 'monetary', 'one_off', 'included', 'excluded', 'excluded', 'excluded', 'included', 'included', 'excluded', null, null],
                 ['NAHRADA_KONKURENCNI_DOLOZKA', 'Náhrada za konkurenční doložku', 'competitive_clause', 'monetary', 'one_off', 'manual_review', 'manual_review', 'manual_review', 'excluded', 'manual_review', 'manual_review', 'included', null, null],
                 ['DOPLATEK_MZDY', 'Doplatek mzdy za minulé období', 'backpay', 'monetary', 'one_off', 'included', 'included', 'included', 'included', 'included', 'included', 'included', null, null],
                 ['NEPENEZNI_PRIJEM', 'Nepeněžní příjem', 'non_cash', 'non_monetary', 'one_off', 'included', 'included', 'included', 'excluded', 'included', 'included', 'included', null, null],

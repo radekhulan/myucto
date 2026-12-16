@@ -32,15 +32,21 @@ final class PayrollMealShiftEvidenceRepository
      * `month_status` je NULL, když měsíc docházky vůbec nevznikl — to není totéž
      * jako otevřený měsíc, ale pro doloženost nároku je následek stejný.
      *
-     * @return list<array{employment_id:int, meal_entitlement_basis:string, month_status:?string}>
+     * @return list<array<string,mixed>>
      */
     public function employments(int $supplierId, int $employeeId, string $periodStart): array
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT employment.id AS employment_id,
                     employment.meal_entitlement_basis,
+                    COALESCE(employment.actual_start_date, employment.start_date, month.period_start) AS start_date,
+                    terms.effective_from, terms.effective_to, terms.meal_entitlement_basis AS terms_basis,
                     month.status AS month_status, month.work_source
                FROM payroll_employments employment
+               LEFT JOIN payroll_employment_terms terms
+                 ON terms.supplier_id = employment.supplier_id AND terms.employment_id = employment.id
+                AND terms.effective_from < DATE_ADD(?, INTERVAL 1 MONTH)
+                AND (terms.effective_to IS NULL OR terms.effective_to >= ?)
                LEFT JOIN payroll_time_months month
                  ON month.supplier_id = employment.supplier_id
                 AND month.employment_id = employment.id
@@ -50,9 +56,11 @@ final class PayrollMealShiftEvidenceRepository
                 AND employment.status IN ("active", "suspended", "ended")
                 AND COALESCE(employment.actual_start_date, employment.start_date, ?) < DATE_ADD(?, INTERVAL 1 MONTH)
                 AND (employment.end_date IS NULL OR employment.end_date >= ?)
-              ORDER BY employment.id'
+              ORDER BY employment.id, terms.effective_from DESC'
         );
         $stmt->execute([
+            $periodStart,
+            $periodStart,
             $periodStart,
             $supplierId,
             $employeeId,
@@ -62,17 +70,36 @@ final class PayrollMealShiftEvidenceRepository
         ]);
         $rows = [];
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
-            $rows[] = [
-                'employment_id' => (int) $row['employment_id'],
+            $id = (int) $row['employment_id'];
+            $rows[$id] ??= [
+                'employment_id' => $id,
                 'meal_entitlement_basis' => (string) $row['meal_entitlement_basis'],
-                'month_status' => $row['month_status'] === null
-                    ? null
-                    : (string) $row['month_status'],
-                'work_source' => $row['work_source'] === null ? null : (string) $row['work_source'],
+                'start_date' => $row['start_date'] ?? $periodStart,
+                'month_status' => $row['month_status'],
+                'work_source' => $row['work_source'],
+                'basis_versions' => [],
             ];
+            if ($row['terms_basis'] !== null) {
+                $rows[$id]['basis_versions'][] = [
+                    'from' => $row['effective_from'],
+                    'to' => $row['effective_to'],
+                    'basis' => $row['terms_basis'],
+                ];
+            }
         }
 
-        return $rows;
+        return array_values($rows);
+    }
+
+    public function companyMinimumWorkMinutes(int $supplierId): ?int
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT meal_minimum_work_minutes FROM payroll_employer_settings WHERE supplier_id = ?'
+        );
+        $stmt->execute([$supplierId]);
+        $minutes = $stmt->fetchColumn();
+
+        return $minutes === false || $minutes === null ? null : (int) $minutes;
     }
 
     /**

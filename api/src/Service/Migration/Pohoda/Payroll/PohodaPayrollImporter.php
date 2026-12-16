@@ -611,7 +611,7 @@ final class PohodaPayrollImporter
                 if (in_array($component['code'], PohodaPayrollCatalog::EXEMPT_BENEFITS, true)) {
                     $default = array_replace($default, array_intersect_key(PohodaPayrollCatalog::EXEMPT_BENEFIT_TREATMENT, $default));
                 }
-                if (JmhzComponentSourceRule::issueCode($default['jmhz_treatment'], null, $default['tax_treatment'], $default['component_kind']) === null) {
+                if (JmhzComponentSourceRule::issueCode($default['jmhz_treatment'], null, $default['tax_treatment'], $default['component_kind'], $component['code']) === null) {
                     continue;
                 }
                 $kindTarget = PayrollComponentJmhzMappingDefaults::targetFor($component['code'], $default['component_kind'], $default['frequency_kind'], $default['tax_treatment']);

@@ -16,7 +16,7 @@ final class PayrollEmployerPolicyRepository
         id, supplier_id, valid_from, valid_to, payday_day,
         payday_month_offset, payday_business_day_rule,
         balance_rounding_mode, home_office_policy, travel_expense_policy,
-        leave_entitlement_weeks,
+        leave_entitlement_weeks, pay_monthly_holiday_at_average,
         overtime_rate_bp, holiday_rate_bp, night_rate_bp, weekend_rate_bp,
         difficult_environment_rate_bp,
         overtime_fixed_hourly_minor, holiday_fixed_hourly_minor,
@@ -181,6 +181,7 @@ final class PayrollEmployerPolicyRepository
 
         try {
             $this->lockTenant($supplierId);
+            self::assertHolidayPolicyValidity($data);
             $this->assertNoOverlap(
                 $supplierId,
                 self::requiredString($data, 'valid_from'),
@@ -192,7 +193,7 @@ final class PayrollEmployerPolicyRepository
                     (supplier_id, valid_from, valid_to, payday_day,
                      payday_month_offset, payday_business_day_rule,
                      balance_rounding_mode, home_office_policy,
-                     travel_expense_policy, leave_entitlement_weeks,
+                     travel_expense_policy, leave_entitlement_weeks, pay_monthly_holiday_at_average,
                      overtime_rate_bp, holiday_rate_bp, night_rate_bp,
                      weekend_rate_bp, difficult_environment_rate_bp,
                      overtime_fixed_hourly_minor, holiday_fixed_hourly_minor,
@@ -202,7 +203,7 @@ final class PayrollEmployerPolicyRepository
                      delivery_verified_on, source_kind, source_reference,
                      created_by, updated_by)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                         ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                         ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             );
             $stmt->execute($this->writeValues(
                 $supplierId,
@@ -255,25 +256,27 @@ final class PayrollEmployerPolicyRepository
         try {
             $this->lockTenant($supplierId);
             $lock = $pdo->prepare(
-                'SELECT row_version
+                'SELECT row_version, pay_monthly_holiday_at_average
                    FROM payroll_employer_policies
                   WHERE supplier_id = ? AND id = ?
                   FOR UPDATE',
             );
             $lock->execute([$supplierId, $id]);
-            $current = $lock->fetchColumn();
+            $current = $lock->fetch(PDO::FETCH_ASSOC);
             if ($current === false) {
                 if ($ownsTransaction) {
                     $pdo->commit();
                 }
                 return null;
             }
-            $currentVersion = (int) $current;
+            $currentVersion = (int) $current['row_version'];
             if ($currentVersion !== $expectedVersion) {
                 throw new PayrollEmployerPolicyConflictException(
                     $currentVersion,
                 );
             }
+            $data += ['pay_monthly_holiday_at_average' => (bool) $current['pay_monthly_holiday_at_average']];
+            self::assertHolidayPolicyValidity($data);
             $this->assertNoOverlap(
                 $supplierId,
                 self::requiredString($data, 'valid_from'),
@@ -292,6 +295,7 @@ final class PayrollEmployerPolicyRepository
                         home_office_policy = ?,
                         travel_expense_policy = ?,
                         leave_entitlement_weeks = ?,
+                        pay_monthly_holiday_at_average = ?,
                         overtime_rate_bp = ?,
                         holiday_rate_bp = ?,
                         night_rate_bp = ?,
@@ -421,6 +425,19 @@ final class PayrollEmployerPolicyRepository
         }
     }
 
+    /** @param array<string,mixed> $data */
+    private static function assertHolidayPolicyValidity(array $data): void
+    {
+        if (!($data['pay_monthly_holiday_at_average'] ?? false)) {
+            return;
+        }
+        $from = self::requiredString($data, 'valid_from');
+        $to = self::nullableString($data, 'valid_to');
+        if (substr($from, 8) !== '01' || ($to !== null && (new \DateTimeImmutable($to))->format('Y-m-t') !== $to)) {
+            throw new \InvalidArgumentException('Politika s náhradou za svátek musí platit od prvního do posledního dne platných měsíců.');
+        }
+    }
+
     /**
      * @param array<string,mixed> $data
      * @return list<mixed>
@@ -444,6 +461,9 @@ final class PayrollEmployerPolicyRepository
             array_key_exists('leave_entitlement_weeks', $data)
                 ? self::requiredInt($data, 'leave_entitlement_weeks')
                 : 4,
+            array_key_exists('pay_monthly_holiday_at_average', $data)
+                ? (int) self::requiredBool($data, 'pay_monthly_holiday_at_average')
+                : 0,
         ];
         // Výchozí sazby příplatků v závazném pořadí (viz SURCHARGE_FIELDS).
         foreach (self::SURCHARGE_FIELDS as $field) {
@@ -510,6 +530,7 @@ final class PayrollEmployerPolicyRepository
             $row,
             'leave_entitlement_weeks',
         );
+        $row['pay_monthly_holiday_at_average'] = self::requiredBool($row, 'pay_monthly_holiday_at_average');
         $row['row_version'] = self::requiredInt($row, 'row_version');
         $row['automatic_posting_enabled'] = self::requiredBool(
             $row,

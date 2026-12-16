@@ -25,7 +25,9 @@ import { apiErrorMessage } from '@/api/errors'
 import type { PermissionKey } from '@/security/permissions'
 import { payrollAbsenceApi } from '@/api/payrollAbsences'
 import { usePayrollYearClosedToast } from '@/composables/usePayrollYearClosedToast'
+import PayrollRunEmploymentRepairPanel from '@/components/payroll/PayrollRunEmploymentRepairPanel.vue'
 import PayrollRunPeopleTable from '@/components/payroll/PayrollRunPeopleTable.vue'
+import PayrollRunComponentSummary from '@/components/payroll/PayrollRunComponentSummary.vue'
 import PayrollRunReadinessFindingRow from '@/components/payroll/PayrollRunReadinessFinding.vue'
 import PayrollMonthRollover from '@/components/payroll/PayrollMonthRollover.vue'
 import { btnFilled, btnFilledSm, btnOutline, btnOutlineSm, btnOutlineSmWrap, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
@@ -1904,6 +1906,16 @@ function askExclude(run: PayrollRun, validation: DisplayValidation): void {
   commandError.value = ''
 }
 
+const repairTarget = ref<{ runId: number, employmentId: number, label: string } | null>(null)
+
+function canRepairRunEmployment(run: PayrollRun): boolean {
+  return ['calculated', 'reviewed'].includes(run.status)
+    && run.revision_kind === 'regular'
+    && !run.employment_repair
+    && auth.canWrite('payroll.reopen')
+    && auth.canWrite('payroll.inputs.write')
+}
+
 function canExcludePeople(run: PayrollRun): boolean {
   return run.revision_kind !== 'correction'
     && run.revision_status !== 'approved'
@@ -3200,6 +3212,7 @@ onMounted(() => { void load() })
             </svg>
             {{ breakdownOpen[run.id] ? t('payroll.runs.breakdown_hide') : t('payroll.runs.breakdown_show') }}
           </button>
+          <PayrollRunComponentSummary v-if="run.result_snapshot" :run-id="run.id" :refresh-key="run.row_version" />
           <button
             type="button"
             :data-testid="`payroll-run-${run.id}-history-toggle`"
@@ -3356,6 +3369,14 @@ onMounted(() => { void load() })
           </div>
         </section>
 
+        <PayrollRunEmploymentRepairPanel
+          v-if="run.employment_repair || repairTarget?.runId === run.id"
+          :run="run"
+          :target="repairTarget?.runId === run.id ? repairTarget : null"
+          @close-target="repairTarget = null"
+          @changed="load({ preserveView: true })"
+        />
+
         <PayrollRunPeopleTable
           v-if="breakdownOpen[run.id] && run.result_snapshot"
           :run-id="run.id"
@@ -3363,6 +3384,8 @@ onMounted(() => { void load() })
           :period="run.period_start.slice(0, 7)"
           :approved="run.revision_status === 'approved'"
           :refresh-key="run.row_version"
+          :can-repair="canRepairRunEmployment(run)"
+          @repair="repairTarget = { runId: run.id, ...$event }"
           :can-exclude="canExcludePeople(run)"
           @exclude="askExcludePerson(run, $event)"
         />

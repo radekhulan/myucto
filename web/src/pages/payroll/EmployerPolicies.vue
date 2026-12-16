@@ -78,6 +78,7 @@ function newPolicy(): PayrollEmployerPolicyPayload {
     home_office_policy: 'not_used',
     travel_expense_policy: 'not_used',
     leave_entitlement_weeks: 5,
+    pay_monthly_holiday_at_average: false,
     // Prázdné výchozí sazby příplatků: firma je nemá sjednané, dokud je
     // nevyplní. Nula by znamenala „sjednáno nula procent", což u zákonného
     // příplatku není totéž — proto null.
@@ -260,6 +261,12 @@ const problems = computed<string[]>(() => {
     && (!/^\d{4}-\d{2}-\d{2}$/.test(validTo) || validTo < form.value.valid_from)) {
     list.push(t('payroll.employer.policies.validation_fields.valid_to'))
   }
+  if (form.value.pay_monthly_holiday_at_average) {
+    const end = validTo ? new Date(`${validTo}T12:00:00`) : null
+    if (!form.value.valid_from.endsWith('-01') || (end && end.getDate() !== new Date(end.getFullYear(), end.getMonth() + 1, 0).getDate())) {
+      list.push(t('payroll.employer.policies.holiday_average_validity'))
+    }
+  }
   if (!Number.isInteger(form.value.payday_day)
     || form.value.payday_day < 1
     || form.value.payday_day > 31) {
@@ -402,6 +409,7 @@ function edit(policy: PayrollEmployerPolicy) {
     home_office_policy: policy.home_office_policy,
     travel_expense_policy: policy.travel_expense_policy,
     leave_entitlement_weeks: policy.leave_entitlement_weeks,
+    pay_monthly_holiday_at_average: policy.pay_monthly_holiday_at_average ?? false,
     ...surchargesOf(policy),
     automatic_posting_enabled: policy.automatic_posting_enabled,
     delivery_channel: policy.delivery_channel,
@@ -939,6 +947,14 @@ onMounted(async () => {
           </span>
           <input v-model.number="form.leave_entitlement_weeks" type="number" min="4" max="12" step="1" :disabled="!canWrite" class="h-10 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm outline-none focus:border-payroll-500 focus:ring-2 focus:ring-payroll-500/20">
           <span class="mt-1 block text-xs text-neutral-500">{{ t('payroll.employer.policies.leave_entitlement_weeks_hint') }}</span>
+        </label>
+        <label class="block rounded-md border border-neutral-200 p-3">
+          <span class="flex items-start gap-2 text-sm font-medium text-neutral-700">
+            <input v-model="form.pay_monthly_holiday_at_average" type="checkbox" class="mt-1"
+              :disabled="!canWrite" data-test="monthly-holiday-average" />
+            {{ t('payroll.employer.policies.holiday_average') }}
+          </span>
+          <span class="mt-1 block text-xs text-neutral-500">{{ t('payroll.employer.policies.holiday_average_hint') }}</span>
         </label>
         <div>
           <span class="mb-1 block text-sm font-medium text-neutral-700">

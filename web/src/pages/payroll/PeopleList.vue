@@ -2786,6 +2786,7 @@ onMounted(async () => {
           :employment="employment"
           :can-open-agreement-templates="auth.canRead('payroll.settings')"
           :can-write="auth.canWrite('payroll.employment.write')"
+          :can-write-time="auth.canWrite('payroll.time.write')"
           :can-write-person="auth.canWrite('payroll.person.write')"
           :can-read-sensitive="auth.canRead('payroll.person.read_sensitive')"
           :can-read-documents="auth.canRead('payroll.documents')"

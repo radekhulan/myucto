@@ -554,7 +554,7 @@ final class AnonymizationPolicy
         'payroll_annual_settlement_requests' => ['annual_claims_note' => 'text', 'filing_obligation_reason' => 'text', 'note' => 'text', 'request_evidence_reference' => 'text'],
         'payroll_annual_settlement_spouse_claims' => ['evidence_reference' => 'text', 'note' => 'text'],
         'payroll_attendance_import_rows' => ['component_code' => 'keep', 'meaning' => 'keep', 'source_ref' => 'text'],
-        'payroll_attendance_imports' => ['content_sha256' => 'keep', 'files_json' => 'json', 'rules_json' => 'json', 'source_system' => 'keep'],
+        'payroll_attendance_imports' => ['apply_report_json' => 'json', 'source_approval_json' => 'json', 'content_sha256' => 'keep', 'files_json' => 'json', 'rules_json' => 'json', 'source_system' => 'keep'],
         'payroll_average_earning_snapshots' => ['input_hash' => 'keep', 'input_trace' => 'json', 'rationale' => 'text', 'ruleset_hash' => 'keep', 'ruleset_id' => 'keep'],
         'payroll_benefit_accumulators' => ['reversal_reason' => 'text'],
         'payroll_business_trip_items' => ['description' => 'text', 'document_reference' => 'text'],

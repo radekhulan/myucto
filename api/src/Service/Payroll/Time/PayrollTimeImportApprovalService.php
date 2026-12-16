@@ -143,6 +143,14 @@ final class PayrollTimeImportApprovalService
         }
         ksort($people);
         $writerExceptions = [];
+        if ($batch['source_approval_mode']) {
+            $sourceApproval = $this->imports->resultJson($supplierId, $importId, sourceApproval: true);
+            foreach ($sourceApproval['entries'] ?? [] as $entry) {
+                if ($entry['status'] === 'error') {
+                    $writerExceptions[(int) $entry['employment_id']] = 'Převzaté nepřítomnosti vyžadují kontrolu podle protokolu importu.';
+                }
+            }
+        }
         foreach ($writeResult['exceptions'] as $exception) {
             $writerExceptions[$exception['employment_id']] = $exception['message'];
         }

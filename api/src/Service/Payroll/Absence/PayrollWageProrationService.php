@@ -694,17 +694,7 @@ final class PayrollWageProrationService
         }
         $planned = $this->schedule->plannedMinutes($supplierId, $employmentId, $dates);
 
-        $remainingByDate = [];
-        if ($row['partial_first_minutes'] !== null) {
-            $remainingByDate[(string) $row['date_from']] = (int) $row['partial_first_minutes'];
-        }
-        if ($row['partial_last_minutes'] !== null) {
-            $lastDate = (string) $row['date_to'];
-            $lastLimit = (int) $row['partial_last_minutes'];
-            $remainingByDate[$lastDate] = isset($remainingByDate[$lastDate])
-                ? min($remainingByDate[$lastDate], $lastLimit)
-                : $lastLimit;
-        }
+        $remainingByDate = PayrollAbsenceDayCapacity::partialDays($row);
 
         $segments = [];
         foreach ($dates as $date) {
@@ -759,8 +749,7 @@ final class PayrollWageProrationService
      * Svátek se oceňuje obvyklou dobou podle rozvrhu kalendáře — tou, kterou
      * mzdový fond svátku přičítá ({@see PayrollMonthlyFundService::wageFundMinutes()}).
      * Svátek mimo obvyklý pracovní den nemá minut a nekrátí nic. Den, kdy
-     * nepřítomnost začíná nebo končí jen částí, se nebere: nepřítomen celý
-     * den nebyl.
+     * nepřítomnost začíná nebo končí jen částí, se uplatní minutový strop.
      *
      * @param array<string,mixed> $row
      * @param array<string,mixed> $holidays datum => cokoliv
@@ -781,22 +770,21 @@ final class PayrollWageProrationService
             if ($date < $first || $date > $last) {
                 continue;
             }
-            if (($date === (string) $row['date_from'] && ($row['partial_first_minutes'] ?? null) !== null)
-                || ($date === (string) $row['date_to'] && ($row['partial_last_minutes'] ?? null) !== null)
-            ) {
-                continue;
-            }
             $dates[] = $date;
         }
         if ($dates === []) {
             return 0;
         }
 
-        return array_sum($this->schedule->plannedMinutes(
+        $planned = $this->schedule->plannedMinutes(
             PayrollTimeValue::int($row['supplier_id'] ?? null, 'supplier_id'),
             PayrollTimeValue::int($row['employment_id'] ?? null, 'employment_id'),
             $dates,
-        ));
+        );
+        foreach (array_intersect_key(PayrollAbsenceDayCapacity::partialDays($row), $planned) as $date => $cap) {
+            $planned[$date] = min($planned[$date], $cap);
+        }
+        return array_sum($planned);
     }
 
     /** @param array<string,mixed> $row */

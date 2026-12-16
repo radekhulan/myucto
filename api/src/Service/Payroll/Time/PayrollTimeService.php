@@ -1099,6 +1099,23 @@ final class PayrollTimeService
     }
 
     /**
+     * @param array<string,mixed> $input
+     * @return array{month:array<string,mixed>,unpublished_shift_ids:list<int>}
+     */
+    public function unpublishShifts(int $supplierId, string $period, array $input, ?int $userId): array
+    {
+        [$periodStart] = $this->periodBounds($period);
+
+        return $this->repository->unpublishShifts(
+            $supplierId,
+            $this->positiveInt($input, 'employment_id'),
+            $periodStart,
+            $this->positiveInt($input, 'row_version'),
+            $userId,
+        );
+    }
+
+    /**
      * Zrušení chybné směny (`shift`) nebo záznamu času (`entry`) bez náhrady.
      *
      * @param 'shift'|'entry' $kind

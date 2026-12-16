@@ -28,37 +28,53 @@ final class PayrollWorkCalendarSchedule
      * @param list<string> $dates ISO data (Y-m-d)
      * @return array<string,int> datum => plánované minuty (jen kladné)
      */
-    public function plannedMinutes(int $supplierId, int $employmentId, array $dates): array
+    public function plannedMinutes(int $supplierId, int $employmentId, array $dates, bool $dailyOverrides = false, bool $lock = false): array
     {
         if ($dates === [] || !$this->db->hasTable('payroll_work_calendars')) {
             return [];
         }
         $stmt = $this->db->pdo()->prepare(
-            'SELECT week_pattern
+            'SELECT id, valid_from, valid_to, week_pattern
                FROM payroll_work_calendars
               WHERE supplier_id = ? AND employment_id = ?
                 AND valid_from <= ? AND (valid_to IS NULL OR valid_to >= ?)
-              ORDER BY valid_from DESC, id DESC
-              LIMIT 1'
+              ORDER BY valid_from DESC, id DESC' . ($lock ? ' FOR UPDATE' : '')
         );
+        $stmt->execute([$supplierId, $employmentId, max($dates), min($dates)]);
+        $versions = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        $overrides = [];
+        if ($dailyOverrides && $versions !== []) {
+            $ids = array_column($versions, 'id');
+            $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+            $days = $this->db->pdo()->prepare(
+                "SELECT calendar_id, day_date, planned_minutes
+                   FROM payroll_calendar_days
+                  WHERE supplier_id = ? AND calendar_id IN ({$placeholders})
+                    AND day_date BETWEEN ? AND ? AND day_kind <> 'holiday'" . ($lock ? ' FOR UPDATE' : ''),
+            );
+            $days->execute([$supplierId, ...$ids, min($dates), max($dates)]);
+            foreach ($days->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+                $overrides[$row['calendar_id']][$row['day_date']] = (int) $row['planned_minutes'];
+            }
+        }
+        foreach ($versions as &$version) {
+            $version['week_pattern'] = json_decode($version['week_pattern'], true);
+        }
+        unset($version);
+
         $minutes = [];
         foreach ($dates as $date) {
-            $stmt->execute([$supplierId, $employmentId, $date, $date]);
-            $pattern = $stmt->fetchColumn();
-            $stmt->closeCursor();
-            if (!is_string($pattern)) {
-                continue;
+            foreach ($versions as $version) {
+                if ($date < $version['valid_from'] || ($version['valid_to'] !== null && $date > $version['valid_to'])) {
+                    continue;
+                }
+                $weekday = (int) (new \DateTimeImmutable($date))->format('N');
+                $planned = $overrides[$version['id']][$date] ?? $version['week_pattern'][$weekday] ?? 0;
+                if (is_int($planned) && ($planned > 0 || $dailyOverrides)) {
+                    $minutes[$date] = $planned;
+                }
+                break;
             }
-            $decoded = json_decode($pattern, true);
-            if (!is_array($decoded)) {
-                continue;
-            }
-            $weekday = (int) (new \DateTimeImmutable($date))->format('N');
-            $planned = $decoded[$weekday] ?? 0;
-            if (!is_int($planned) || $planned <= 0) {
-                continue;
-            }
-            $minutes[$date] = $planned;
         }
 
         return $minutes;

@@ -33,6 +33,39 @@ final class PayrollE2eHpp2ComponentTest extends TestCase
         $this->tearDownPayrollFullFlow();
     }
 
+    public function testEmployerPaidInjuryLossIsTaxedOutsideInsuredWage(): void
+    {
+        $person = $this->hire('Syntetická Náhrada', 'female', '1988-03-14');
+        $this->approveMonth($person['employment_id'], self::workdays(self::PERIOD));
+        $this->input($person, 'MZDA_MESICNI', 4_000_000, 'base');
+        $this->input($person, 'NAHRADA_ZTRATA_VYDELKU', 500_000, 'injury');
+        $run = $this->approvedRun('injury');
+        $this->assertPayroll($run['person'], [
+            'taxable' => 4_500_000,
+            'social_base' => 4_000_000,
+            'health_base' => 4_000_000,
+            'social' => 284_000,
+            'health_employee' => 180_000,
+            'health_employer' => 360_000,
+            'advance' => 418_000,
+            'cash_income' => 4_500_000,
+            'non_cash_income' => 0,
+            'net' => 3_618_000,
+        ]);
+        $xml = $this->dryRunXml($run['revision_id'], 'injury');
+        self::assertStringNotContainsString('<form:mzdyZuctovane>5000</form:mzdyZuctovane>', $xml);
+        foreach ([
+            '<form:zuctovanoCelkem>45000</form:zuctovanoCelkem>',
+            '<form:mzdaZuctovana>40000</form:mzdaZuctovana>',
+            '<form:tarif>40000</form:tarif>',
+            '<form:zakladDane>45000</form:zakladDane>',
+            '<form:vypoctenaZaloha>6750</form:vypoctenaZaloha>',
+            '<form:mzdaCista>36180</form:mzdaCista>',
+        ] as $fragment) {
+            self::assertStringContainsString($fragment, $xml);
+        }
+    }
+
     /**
      * Pravidelná výkonnostní odměna 4 000 Kč, jednorázová odměna 5 000 Kč
      * a provize 3 000 Kč.

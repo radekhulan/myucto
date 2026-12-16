@@ -43,7 +43,13 @@ final class PayrollTimeImportHourlyAgreementService
         $periodStart = $period . '-01';
         $periodEnd = (new \DateTimeImmutable($periodStart))->modify('last day of this month')->format('Y-m-d');
         $people = [];
+        $sourceAbsenceEmployments = [];
         foreach ($this->imports->batchRows($supplierId, $importId) as $row) {
+            if ($batch['source_approval_mode'] && ($row['quantity_millihours'] ?? 0) > 0
+                && in_array($row['meaning'], AttendanceMeaning::SOURCE_APPROVAL_ABSENCES, true)
+            ) {
+                $sourceAbsenceEmployments[$row['employment_id']] = true;
+            }
             $people[$row['employment_id']] = [
                 'name' => $row['employee_name'],
                 'employment_code' => $row['employment_code'],
@@ -59,6 +65,13 @@ final class PayrollTimeImportHourlyAgreementService
         $previousImports = $this->adoptedImports($supplierId, $importId, $ids, $periodStart, $reason, $ordinaryReason);
 
         foreach ($terms as $employmentId => $conditions) {
+            if (isset($sourceAbsenceEmployments[$employmentId])) {
+                $result['exceptions'][] = [
+                    'employment_id' => $employmentId, ...$people[$employmentId], 'code' => 'hourly_separate_evidence',
+                    'message' => 'Podklady dohody zahrnují nepřítomnosti. Zkontrolujte protokol importu a doplňte podklady u konkrétní dohody.',
+                ];
+                continue;
+            }
             $month = $months[$employmentId] ?? null;
             $alreadyAdopted = isset($previousImports[$employmentId])
                 && self::sameImportedHours($previousImports[$employmentId], $month);

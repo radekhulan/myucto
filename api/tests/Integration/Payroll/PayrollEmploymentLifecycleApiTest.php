@@ -405,13 +405,15 @@ final class PayrollEmploymentLifecycleApiTest extends TestCase
             ['id' => (string) $employment['id']],
         );
         self::assertSame(422, $missing->getStatusCode(), (string) $missing->getBody());
-        self::assertSame(
-            'calendar_day',
-            $this->db->pdo()->query(
-                'SELECT meal_entitlement_basis FROM payroll_employments'
-                . ' WHERE id = ' . (int) $employment['id'],
-            )->fetchColumn(),
+        $basis = $this->db->pdo()->prepare(
+            'SELECT terms.meal_entitlement_basis, employment.meal_entitlement_basis
+               FROM payroll_employments employment
+               JOIN payroll_employment_terms terms ON terms.supplier_id = employment.supplier_id AND terms.employment_id = employment.id
+              WHERE employment.supplier_id = ? AND employment.id = ?
+              ORDER BY terms.effective_from DESC LIMIT 1',
         );
+        $basis->execute([$this->supplierId, $employment['id']]);
+        self::assertSame(['calendar_day', 'shift'], $basis->fetch(\PDO::FETCH_NUM));
 
         $invalid = $this->action->setMealEntitlementBasis(
             $this->request(

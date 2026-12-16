@@ -357,6 +357,7 @@ export type PayrollRemunerationType = 'monthly' | 'hourly'
 export type PayrollRemunerationBasisKind = 'wage_statement' | 'contract' | 'agreement' | 'internal_regulation' | 'collective_agreement'
 
 export interface PayrollEmploymentTerms {
+  meal_entitlement_basis?: PayrollMealEntitlementBasis | null
   remuneration_type?: PayrollRemunerationType | null
   hourly_rate_minor?: number | null
   remuneration_basis_kind?: PayrollRemunerationBasisKind | null
@@ -1686,6 +1687,20 @@ export interface PayrollCalendarDay {
   holiday_name: string | null
 }
 
+export interface PayrollCalendarVersionDraft {
+  name: string
+  timezone: string
+  schedule_type: 'regular' | 'irregular' | 'shift'
+  valid_from: string
+  valid_to: string | null
+  row_version: number
+  month_row_version: number
+  week_pattern: Record<string, number>
+  days: PayrollCalendarDay[]
+  month_open: boolean
+  current_valid_from: string | null
+}
+
 export interface PayrollWorkCalendar {
   id: number
   employment_id: number
@@ -2225,6 +2240,9 @@ export type PayrollExemptionBasis =
   | 'periodic_benefit_limit'
 
 export interface PayrollMealShiftEntitlement {
+  company_minimum_work_minutes?: number
+  company_count?: number | null
+  conflicting_employment_ids?: number[]
   period_start: string
   basis: 'shift' | 'calendar_day' | 'mixed'
   qualifying_count: number | null
@@ -3327,6 +3345,7 @@ export interface PayrollInputCancelBatchResult extends PayrollInputBatchProgress
 }
 
 export interface PayrollInputWholeCrownsResult {
+  preview_hash: string
   rounded: Array<{ id: number, employee_name: string, component_name: string, from_minor: number, to_minor: number }>
   skipped: Array<{ id: number, employee_name: string, component_name: string, amount_minor: number, reason: string }>
 }
@@ -3715,6 +3734,7 @@ export interface PayrollAccidentInsuranceRateSchedule {
 }
 
 export interface PayrollEmployerSettings {
+  meal_minimum_work_minutes?: number | null
   supplier_id: number
   row_version: number
   employer_registration_number: string | null
@@ -3746,6 +3766,7 @@ export interface PayrollOfficePayload {
 }
 
 export interface PayrollEmployerSettingsPayload {
+  meal_minimum_work_minutes?: number | null
   row_version: number
   default_office_code: string
   employer_registration_number: string | null
@@ -6272,6 +6293,7 @@ export interface PayrollEmployerPolicy {
   home_office_policy: PayrollOptionalPolicyState
   travel_expense_policy: PayrollOptionalPolicyState
   leave_entitlement_weeks: number
+  pay_monthly_holiday_at_average?: boolean
   /**
    * Výchozí sazby zákonných příplatků § 114 až § 118 pro celou firmu
    * (migrace 1846). Procento v bázových bodech, pevná částka v haléřích za
@@ -8295,6 +8317,18 @@ export interface PayrollRunExclusion {
   settled_revision_no: number | null
 }
 
+export interface PayrollRunEmploymentRepairInput {
+  id: number
+  row_version: number
+  amount_minor: number
+  component_name: string
+}
+
+export interface PayrollRunEmploymentRepair {
+  employment_id: number
+  inputs: PayrollRunEmploymentRepairInput[]
+}
+
 export interface PayrollRun {
   id: number
   supplier_id: number
@@ -8321,6 +8355,7 @@ export interface PayrollRun {
   delete_blocker: string | null
   result_snapshot: PayrollRunResultSnapshot | null
   available_commands: PayrollRunCommand[]
+  employment_repair?: { employment_id: number, revision_id: number } | null
   validations: PayrollRunValidation[]
   /** Kolik kontrol běhu je trvale skrytých — do `validations` se nedostanou. */
   hidden_validation_count?: number
@@ -11568,6 +11603,17 @@ export const payrollApi = {
     api.delete<void>(`/payroll/runs/${runId}`, {
       data: { row_version: rowVersion },
     }).then(() => undefined),
+  runEmploymentRepair: (id: number) =>
+    api.get<{ repair: PayrollRunEmploymentRepair | null }>(`/payroll/runs/${id}/employment-repair`)
+      .then(response => response.data.repair),
+  repairRunEmployment: (id: number, operation: 'release' | 'recalculate' | 'discard', payload: {
+    row_version: number
+    employment_id?: number
+    reason?: string
+    inputs?: Omit<PayrollRunEmploymentRepairInput, 'component_name'>[]
+  }) => api.post<{ run: PayrollRun, repair: PayrollRunEmploymentRepair | null }>(
+    `/payroll/runs/${id}/employment-repair/${operation}`, payload,
+  ).then(response => response.data),
   commandRun: (
     runId: number,
     command: PayrollRunCommand,
@@ -11718,6 +11764,9 @@ export const payrollApi = {
         ...(params?.manual_summary_offset !== undefined ? { manual_summary_offset: params.manual_summary_offset } : {}),
       },
     }).then(response => response.data),
+  timeCalendarDraft: (employmentId: number, date: string) =>
+    api.get<PayrollCalendarVersionDraft>(`/payroll/time/calendars/${employmentId}/draft`, { params: { date } })
+      .then(response => response.data),
   saveTimeCalendar: (employmentId: number, payload: Record<string, unknown>) =>
     api.put<{ calendar: PayrollWorkCalendar }>(`/payroll/time/calendars/${employmentId}`, payload)
       .then(response => response.data.calendar),
@@ -11728,6 +11777,10 @@ export const payrollApi = {
     api.post<{ entry: PayrollTimeEntry; month: PayrollTimeMonthState }>('/payroll/time/entries', payload)
       .then(response => response.data),
   /** Zrušení chybné směny nebo záznamu času bez náhrady (oprava jde přes `supersedes_id`). */
+  unpublishTimeShifts: (period: string, payload: { employment_id: number, row_version: number }) =>
+    api.post<{ month: PayrollTimeMonthState, unpublished_shift_ids: number[] }>(
+      `/payroll/time/months/${period}/unpublish-shifts`, payload,
+    ).then(response => response.data),
   cancelTimeRecord: (
     kind: 'shifts' | 'entries',
     id: number,
@@ -12103,13 +12156,19 @@ export const payrollApi = {
    * Haléřové vstupy období zaokrouhlí nahoru na celé koruny, aby je přijalo
    * měsíční hlášení. Uzamčené a vypočtené vstupy vrátí v `skipped` s důvodem.
    */
-  roundInputsWholeCrowns: (payload: { period: string, employment_id?: number | null }) =>
+  roundInputsWholeCrowns: (payload: {
+    period: string
+    filter: Record<string, string | number>
+  } & ({ dry_run: true } | { preview_hash: string })) =>
     api.post<PayrollInputWholeCrownsResult>('/payroll/inputs/round-whole-crowns', payload)
       .then(response => response.data),
   cancelInput: (id: number, rowVersion: number) =>
     api.post<{ input: PayrollInput }>(`/payroll/inputs/${id}/cancel`, {
       row_version: rowVersion,
     }).then(response => response.data.input),
+  reverseMealInputsBatch: (items: { id: number, row_version: number }[], reason: string) =>
+    api.post<{ reversed: number[], failed: PayrollInputBatchFailure[] }>('/payroll/inputs/reverse-meal-batch', { items, reason })
+      .then(response => response.data),
   reverseBenefitInput: (id: number, rowVersion: number, reason: string) =>
     api.post<{ input: PayrollInput }>(`/payroll/inputs/${id}/reverse-benefit`, {
       row_version: rowVersion,

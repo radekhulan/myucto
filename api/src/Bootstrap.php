@@ -395,6 +395,7 @@ final class Bootstrap
                         $c->get(
                             \MyInvoice\Repository\Payroll\PayrollEmployerPolicyRepository::class,
                         ),
+                        $c->get(\MyInvoice\Repository\Payroll\PayrollComponentRepository::class),
                     ),
             \MyInvoice\Service\Payroll\Settings\PayrollSetupFeaturesResolver::class =>
                 fn (ContainerInterface $c) =>

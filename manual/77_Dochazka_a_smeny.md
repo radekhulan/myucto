@@ -74,6 +74,13 @@ osob (například „1“); takové číslo se nepoužije ani k párování. Sou
 v souhrnu počítají jen osoby, které vstup opravdu dostanou. Složku, jejíž
 sloupec je v celém souboru prázdný, import nehlásí ani nezakládá.
 
+Přes **Další → Nová verze kalendáře** založíte od prvního dne vztahu ve
+vybraném měsíci rozvrh po–pá podle sjednaného úvazku. Chcete-li určit minuty
+pro jednotlivé dny týdne, otevřete na kartě pracovního vztahu **Týdenní rozvrh**,
+zvolte datum nové platnosti a zadejte minuty pro každý den, včetně víkendu.
+Uložením vznikne nová verze a předchozí skončí den před ní. Dosavadní výjimky
+dnů v nové platnosti se převezmou. Schválený měsíc změnu blokuje.
+
 Nahoře na stránce je průvodce **Jak zpracovat měsíc** se třemi kroky:
 odpracovaný čas, nepřítomnosti a schválení měsíce všem.
 
@@ -87,6 +94,8 @@ odpracovaný čas, nepřítomnosti a schválení měsíce všem.
    mřížce můžete použít **Vyplnit pracovní dny** nebo **Import z CSV nebo XLSX**.
    Volba **Načíst návrh z minulého měsíce** vyplní prázdné dny podle čísla dne
    v měsíci. Před **Uložit mřížku** zkontrolujte hodiny i data podle skutečnosti.
+   Chybný zápis zrušte košem u buňky a potvrďte. U více zápisů jedné kategorie
+   v témže dni otevřete zápisy vztahu a vyberte konkrétní záznam.
    Noční,
    víkendovou, svátkovou práci a ztížené prostředí zapište jako příznak
    **k** odpracované době, ne místo ní. Noc a víkend zapisovat nemusíte:
@@ -124,6 +133,19 @@ a období je připravené pro [mzdový běh](80_Mzdove_behy.md).
 > Po uzamčení vstupů se příplatky do běhu nedostanou a schválení měsíce
 > s příplatky skončí chybou. Pak v mzdovém běhu klikněte na **Zrušit běh**,
 > měsíc schvalte a v běhu dejte **Začít znovu a spočítat**.
+
+### Zrušení publikace směn za vztah a měsíc
+
+V **Docházce a směnách** vyberte správný měsíc. U pracovního vztahu otevřete
+**Další akce → Zrušit publikaci směn** a potvrďte zobrazený počet. Odvolané směny
+zůstanou v historii a přestanou se používat jako publikovaný rozvrh. Odpracované
+záznamy a koncepty směn zůstanou k dispozici.
+
+Akce je dostupná v otevřeném měsíci. U schváleného měsíce použijte
+**Znovu otevřít**. Pokud podklady drží mzdový běh, aplikace uvede jeho číslo a je
+potřeba podklady nejdřív uvolnit v **Mzdových bězích**. Po opravě docházku znovu
+schvalte a spusťte kontrolu dopadu příspěvku. Náhled příspěvku při konfliktu
+kalendářního režimu a publikovaných směn odkazuje na příslušný vztah a měsíc.
 
 ## 77.4 Krok za krokem: import docházky z CSV nebo XLSX
 

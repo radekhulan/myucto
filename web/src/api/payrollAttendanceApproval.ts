@@ -61,6 +61,7 @@ export interface AttendanceApplyWithTimePayload extends AttendanceApplyPayload {
   write_time_summary: boolean
   approve_clean_time_months: boolean
   materialize_absence_compensations: boolean
+  adopt_source_absence_approvals?: boolean
   adopt_hourly_agreement_hours?: boolean
   confirm_ordinary_agreement_months?: boolean
 }

@@ -16,6 +16,7 @@ use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveField;
 use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationFieldVocabulary;
 use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationIdentityService;
+use MyInvoice\Service\Payroll\Termination\PayrollTerminationReason;
 
 /**
  * Z věty registrace a stavu evidence spočítá, co by import udělal.
@@ -586,7 +587,7 @@ final class RegistrationImportPlanner
             if ($row['end_date'] === $end) {
                 $plan['operation'] = 'none';
                 $this->planIdentifiers($supplierId, $environment, $plan, $record, (int) $plan['_employee_id'], $row);
-                $this->planTerminationDetails($supplierId, $plan, $record, (int) $row['id']);
+                $this->planTerminationDetails($supplierId, $plan, $record, (int) $row['id'], (string) $row['relation_type']);
                 if ($plan['_steps']['identifiers']['person'] !== null
                     || $plan['_steps']['identifiers']['employment'] !== null
                 ) {
@@ -615,36 +616,52 @@ final class RegistrationImportPlanner
         }
         $plan['_steps']['terminate'] = ['target' => 'ended', 'on' => $end];
         $this->change($plan, 'end_date', 'Skončení vztahu', $row['end_date'], $end);
-        $this->planTerminationDetails($supplierId, $plan, $record, (int) $row['id']);
+        $this->planTerminationDetails($supplierId, $plan, $record, (int) $row['id'], (string) $row['relation_type']);
         $this->planIdentifiers($supplierId, $environment, $plan, $record, (int) $plan['_employee_id'], $row);
 
         return $this->finish($plan, $plan['blocker']);
     }
 
-    /**
-     * Úmrtí (`job@endbydeath`) se zapíše jako způsob skončení, pokud ho vztah
-     * ještě nemá; kód důvodu ukončení pro úřad práce (`unemplcomp`) se do
-     * evidence nepřebírá (vede se jako způsob a zákonný důvod skončení), jen se
-     * na něj upozorní.
-     *
-     * @param array<string,mixed> $plan
-     */
-    private function planTerminationDetails(int $supplierId, array &$plan, RegistrationRecord $record, int $employmentId): void
-    {
+    /** @param array<string,mixed> $plan */
+    private function planTerminationDetails(
+        int $supplierId,
+        array &$plan,
+        RegistrationRecord $record,
+        int $employmentId,
+        string $relationType,
+    ): void {
+        $code = $record->terminationReasonCode;
+        $reason = null;
         if ($record->endedByDeath) {
-            if ($this->lookup->hasTerminationRecord($supplierId, $employmentId)) {
-                $plan['warnings'][] = 'Věta hlásí skončení vztahu úmrtím zaměstnance; způsob skončení je na kartě '
-                    . 'vztahu už vyplněný, import ho nemění.';
-            } else {
-                $plan['_steps']['termination_reason'] = 'death';
-                $this->change($plan, 'termination_method', 'Způsob skončení', null, 'death');
-                $plan['warnings'][] = 'Věta hlásí skončení vztahu úmrtím zaměstnance, způsob skončení se zapíše '
-                    . 'jako úmrtí. Vypořádání (mzda do dne úmrtí, daň) zkontrolujte na kartě vztahu.';
-            }
+            $reason = new PayrollTerminationReason('death', 'none');
+            $plan['warnings'][] = 'Věta hlásí skončení vztahu úmrtím zaměstnance. Zkontrolujte vypořádání na kartě vztahu.';
+        } elseif ($code !== null && $record->serviceTerminationReasonCode === null
+            && in_array($record->unemploymentEmploymentType, [null, '1'], true)
+            && in_array($relationType, ['employment', 'small_scale_employment'], true)
+            && preg_match('/^[1-9]$/D', $record->activityCode ?? '') === 1
+        ) {
+            $reason = PayrollTerminationReason::fromUnambiguousRegzecCode($code);
         }
-        if ($record->terminationReasonCode !== null) {
-            $plan['warnings'][] = "Věta nese kód důvodu ukončení {$record->terminationReasonCode} z podkladů pro úřad "
-                . 'práce. Import ho nepřebírá; způsob a důvod skončení doplňte na kartě vztahu v části Skončení vztahu.';
+        if ($record->serviceTerminationReasonCode !== null) {
+            $plan['warnings'][] = "Služební poměr má kód ukončení {$record->serviceTerminationReasonCode}. "
+                . 'Zkontrolujte skončení ručně, služební poměr má vlastní číselník.';
+        }
+        if ($code !== null && ($reason === null || $record->endedByDeath)) {
+            $plan['warnings'][] = "Věta nese kód důvodu ukončení {$code} z podkladů pro úřad práce. "
+                . 'Samotný kód zde neurčuje způsob i zákonný důvod skončení. Zkontrolujte je na kartě vztahu.';
+        }
+        if ($reason === null) {
+            return;
+        }
+        if ($this->lookup->hasTerminationRecord($supplierId, $employmentId)) {
+            $plan['warnings'][] = 'Způsob skončení je na kartě vztahu už vyplněný. Import ho nemění.';
+            return;
+        }
+        $plan['_steps']['termination_reason'] = $reason->method;
+        $plan['_steps']['termination_ground'] = $reason->ground;
+        $this->change($plan, 'termination_method', 'Způsob skončení', null, $reason->method);
+        if ($reason->ground !== 'none') {
+            $this->change($plan, 'legal_ground', 'Zákonný důvod skončení', null, $reason->ground);
         }
     }
 

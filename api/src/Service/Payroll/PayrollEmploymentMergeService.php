@@ -160,6 +160,7 @@ final class PayrollEmploymentMergeService
         'payroll_pension_requests' => ['action' => self::BLOCK, 'reason' => 'submission'],
         'payroll_eldp_statements' => ['action' => self::BLOCK, 'reason' => 'eldp'],
         'payroll_eldp_statement_claims' => ['action' => self::BLOCK, 'reason' => 'eldp'],
+        'payroll_run_employment_repairs' => ['action' => self::BLOCK, 'reason' => 'run'],
         'payroll_run_employments' => ['action' => self::BLOCK, 'reason' => 'run'],
         'payroll_statutory_relationship_results' => ['action' => self::BLOCK, 'reason' => 'run'],
         'payroll_migration_reference_totals' => ['action' => self::BLOCK, 'reason' => 'takeover'],

@@ -230,6 +230,9 @@ final class PayrollRunStatutoryComponentMapper
      */
     private function reference(array $input, array $component): string
     {
+        if (PayrollMonthlyHolidayCompensation::isDerivedInput($input)) {
+            return 'monthly-holiday-compensation.' . -$input['id'];
+        }
         $id = $this->integer($input['id'] ?? null, 'input.id');
         if ($id <= 0) {
             throw new \UnexpectedValueException('input.id musí být kladné.');

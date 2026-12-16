@@ -138,6 +138,14 @@ final class PayrollEmployerSettingsValidator
         }
         $normalized['wage_rounding'] = $rounding === null ? null : (string) $rounding;
 
+        if (array_key_exists('meal_minimum_work_minutes', $input)) {
+            $minimum = $input['meal_minimum_work_minutes'];
+            if ($minimum !== null && (!is_int($minimum) || $minimum < 180 || $minimum > 1440)) {
+                throw new \InvalidArgumentException('Firemní minimum pro stravování musí být 180 až 1440 celých minut.');
+            }
+            $normalized['meal_minimum_work_minutes'] = $minimum;
+        }
+
         // Zaúčtování předpisu souhrnně, nebo po zaměstnancích; chybějící volba
         // nemění uloženou stejně jako u zaokrouhlení.
         $granularity = $postingRequired ? ($input['posting_granularity'] ?? null) : null;

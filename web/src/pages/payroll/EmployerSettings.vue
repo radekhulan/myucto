@@ -163,6 +163,7 @@ const form = reactive<EmployerSettingsForm>({
   payroll_contact_email: null,
   payroll_contact_phone: null,
   wage_rounding: 'ceil',
+  meal_minimum_work_minutes: null,
   posting_granularity: 'summary',
   accounts: { ...defaultAccounts },
 })
@@ -257,12 +258,17 @@ const officesValid = computed(() =>
   && duplicateOfficeCodes.value.size === 0
   && defaultOfficeValid.value,
 )
+const companyMealMinutesValid = computed(() => {
+  const minimum = form.meal_minimum_work_minutes
+  return minimum == null || (Number.isInteger(minimum) && minimum >= 180 && minimum <= 1440)
+})
 const isValid = computed(() =>
   emailValid.value
   && healthInsurerValid.value
   && socialSecurityOfficeCodeValid.value
   && accountsValid.value
-  && officesValid.value)
+  && officesValid.value
+  && companyMealMinutesValid.value)
 const showValidation = ref(false)
 
 function nullable(value: string | null): string | null {
@@ -288,6 +294,7 @@ function fillForm(value: PayrollEmployerSettings) {
   form.payroll_contact_email = value.payroll_contact_email
   form.payroll_contact_phone = value.payroll_contact_phone
   form.wage_rounding = value.wage_rounding ?? 'ceil'
+  form.meal_minimum_work_minutes = value.meal_minimum_work_minutes ?? null
   form.posting_granularity = value.posting_granularity ?? 'summary'
   // Sloučení, ne náhrada: server, který novou předkontaci ještě nezná (starší
   // API proti novějšímu klientovi, nedoběhlá migrace), by jinak nechal klíč
@@ -331,6 +338,7 @@ async function save() {
       payroll_contact_email: nullable(form.payroll_contact_email),
       payroll_contact_phone: nullable(form.payroll_contact_phone),
       wage_rounding: form.wage_rounding,
+      meal_minimum_work_minutes: form.meal_minimum_work_minutes,
       ...(postingRequired.value ? { posting_granularity: form.posting_granularity, accounts: normalizedAccounts() } : {}),
       offices: formOffices.value.map(office => ({
         code: office.code.trim().toUpperCase(),
@@ -855,6 +863,23 @@ onMounted(async () => {
             <option value="ceil">{{ t('payroll.employer.rounding_ceil') }}</option>
             <option value="half_up">{{ t('payroll.employer.rounding_half_up') }}</option>
           </select>
+        </label>
+      </section>
+
+      <section v-if="activeTab === 'employer'" class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6">
+        <h2 class="mb-2 text-lg font-semibold text-neutral-900">{{ t('payroll.employer.meal_title') }}</h2>
+        <label class="block max-w-xl">
+          <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.employer.meal_minimum_label') }}</span>
+          <input
+            :value="form.meal_minimum_work_minutes ?? ''"
+            type="number" min="180" max="1440" step="1" :disabled="!canWrite"
+            data-testid="meal-minimum-work-minutes"
+            :aria-invalid="!companyMealMinutesValid"
+            class="h-10 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm text-neutral-900 outline-none focus:border-payroll-500 focus:ring-2 focus:ring-payroll-500/20 disabled:bg-neutral-50 disabled:text-neutral-500"
+            @input="form.meal_minimum_work_minutes = ($event.target as HTMLInputElement).value === '' ? null : ($event.target as HTMLInputElement).valueAsNumber"
+          >
+          <span class="mt-1 block text-sm text-neutral-500">{{ t('payroll.employer.meal_minimum_hint') }}</span>
+          <span v-if="!companyMealMinutesValid" class="mt-1 block text-sm text-danger-700">{{ t('payroll.employer.meal_minimum_invalid') }}</span>
         </label>
       </section>
 

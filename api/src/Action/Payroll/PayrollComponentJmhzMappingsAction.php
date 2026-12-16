@@ -253,6 +253,7 @@ final class PayrollComponentJmhzMappingsAction
                     $treatment,
                     $component['tax_treatment'] ?? null,
                     $component['component_kind'] ?? null,
+                    $component['code'] ?? null,
                 ) ? 'outside_breakdown' : 'missing'),
             'manual_review' => 'manual_review',
             default => 'excluded',

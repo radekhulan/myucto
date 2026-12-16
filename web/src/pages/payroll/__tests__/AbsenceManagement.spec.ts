@@ -10,6 +10,9 @@ const m = vi.hoisted(() => ({
   averageSuggestion: vi.fn(),
   leaveLedger: vi.fn(),
   decide: vi.fn(),
+  previewBatchApproval: vi.fn(),
+  batchApproval: vi.fn(),
+  batchSicknessWindow: vi.fn(),
   createAbsence: vi.fn(),
   createAverage: vi.fn(),
   createEntitlement: vi.fn(),
@@ -61,6 +64,9 @@ vi.mock('@/api/payrollAbsences', () => ({
     averageSuggestion: m.averageSuggestion,
     leaveLedger: m.leaveLedger,
     decide: m.decide,
+    previewBatchApproval: m.previewBatchApproval,
+    batchApproval: m.batchApproval,
+    batchSicknessWindow: m.batchSicknessWindow,
     createAbsence: m.createAbsence,
     cancel: vi.fn(),
     createAverage: m.createAverage,
@@ -1819,69 +1825,75 @@ describe('AbsenceManagement', () => {
       wrapper.unmount()
     })
 
-    it('hromadně schválí vybrané a vyřazené řádky vypíše jménem i důvodem', async () => {
-      const wrapper = await mountAllEmployees(absencesPage([
-        absence({ id: 1, absence_type: 'vacation', full_name: 'Syntetická osoba' }),
-        absence({ id: 2, absence_type: 'dpn', full_name: 'Druhá syntetická osoba' }),
-      ]))
+    it('schválí výběr přes všechny stránky s jedním posouzením DPN za dávku', async () => {
+      const wrapper = await mountAllEmployees(fullFirstPage())
+      m.previewBatchApproval.mockResolvedValueOnce({ total: 30, sickness_total: 3, selection_token: 'batch-preview' })
+      m.batchApproval.mockResolvedValueOnce({ approved: 30, failures: [], warnings: [] })
 
-      await wrapper.get('[data-test="absence-select-all"]').trigger('click')
-      await wrapper.get('[data-test="bulk-approve-open"]').trigger('click')
+      await wrapper.get('[data-test="bulk-approve-all"]').trigger('click')
       await flushPromises()
-
-      const excluded = wrapper.get('[data-test="bulk-approve-excluded"]')
-      expect(excluded.text()).toContain('Druhá syntetická osoba')
-      expect(excluded.text()).toContain('payroll_absence.bulk.excluded.sickness_checklist')
-      expect(wrapper.findAll('[data-test="bulk-approve-excluded-row"]')).toHaveLength(1)
-
+      expect(wrapper.get('[data-test="bulk-preview-count"]').text()).toBe('payroll_absence.bulk.hint')
+      await wrapper.get('[data-test="bulk-dpn-insurance"]').setValue(true)
+      await wrapper.get('[data-test="bulk-dpn-benefit"]').setValue(true)
       await wrapper.get('[data-test="bulk-approve-form"]').trigger('submit')
       await flushPromises()
 
-      // DPN vyžaduje posouzení na kartě, takže do dávky nepatří.
-      expect(m.decide).toHaveBeenCalledTimes(1)
-      expect(m.decide).toHaveBeenCalledWith(1, { row_version: 1, decision: 'approved' })
+      expect(m.previewBatchApproval).toHaveBeenCalledWith(expect.objectContaining({ from: expect.any(String), to: expect.any(String) }))
+      expect(m.previewBatchApproval.mock.calls.at(-1)?.[0]).not.toHaveProperty('absence_ids')
+      expect(m.batchApproval).toHaveBeenCalledTimes(1)
+      expect(m.batchApproval).toHaveBeenCalledWith(expect.objectContaining({
+        selection_token: 'batch-preview',
+        insurance_eligibility_confirmed: true,
+        conflicting_benefit_excluded: true,
+      }))
+      expect(m.decide).not.toHaveBeenCalled()
       expect(m.toastSuccess).toHaveBeenCalledWith('payroll_absence.bulk.approved')
       wrapper.unmount()
     })
 
-    it('nic neschválí, když ve výběru zůstala jen nezpůsobilá nepřítomnost', async () => {
+    it('nastaví okno náhrady z navazujících záznamů vybraných DPN', async () => {
       const wrapper = await mountAllEmployees(absencesPage([
         absence({ id: 2, absence_type: 'dpn', full_name: 'Druhá syntetická osoba' }),
       ]))
+      m.previewBatchApproval.mockResolvedValueOnce({ total: 1, sickness_total: 1, selection_token: 'sickness-preview' })
+      m.batchSicknessWindow.mockResolvedValueOnce({ updated: 1, unchanged: 0, failures: [], warnings: [] })
 
       await wrapper.get('[data-test="absence-select-all"]').trigger('click')
-      await wrapper.get('[data-test="bulk-approve-open"]').trigger('click')
+      await wrapper.get('[data-test="bulk-window-open"]').trigger('click')
       await flushPromises()
-
-      expect(wrapper.get('[data-test="bulk-approve-confirm"]').attributes('disabled'))
-        .toBeDefined()
-      expect(wrapper.get('[data-test="bulk-approve-blocked"]').text())
-        .toBe('payroll_absence.bulk.blocked_no_candidates')
       await wrapper.get('[data-test="bulk-approve-form"]').trigger('submit')
       await flushPromises()
 
-      expect(m.decide).not.toHaveBeenCalled()
+      expect(m.batchSicknessWindow).toHaveBeenCalledWith(expect.objectContaining({
+        absence_ids: [2],
+        sickness_only: true,
+        selection_token: 'sickness-preview',
+        mode: 'history',
+      }))
+      expect(m.batchApproval).not.toHaveBeenCalled()
       wrapper.unmount()
     })
 
-    it('neúspěch dávky vypíše jménem a serverovou větou, ne jedním toastem', async () => {
+    it('neúspěch vybrané dávky vypíše jménem a serverovou větou', async () => {
+      const failure = absence({ id: 1, absence_type: 'vacation', full_name: 'Syntetická osoba' })
       const wrapper = await mountAllEmployees(absencesPage([
-        absence({ id: 1, absence_type: 'vacation', full_name: 'Syntetická osoba' }),
+        failure,
         absence({ id: 2, absence_type: 'vacation', full_name: 'Druhá syntetická osoba', employment_id: 13 }),
       ]))
-      m.decide.mockRejectedValueOnce({
-        response: {
-          data: {
-            error: {
-              code: 'leave_overdraw_confirmation_required',
-              message: 'Čerpání 960 minut přesahuje zůstatek dovolené 480 minut.',
-            },
-          },
-        },
+      m.previewBatchApproval.mockResolvedValueOnce({ total: 2, sickness_total: 0, selection_token: 'page-preview' })
+      m.batchApproval.mockResolvedValueOnce({
+        approved: 1,
+        warnings: [],
+        failures: [{
+          ...failure,
+          code: 'leave_overdraw_confirmation_required',
+          message: 'Čerpání 960 minut přesahuje zůstatek dovolené 480 minut.',
+        }],
       })
 
       await wrapper.get('[data-test="absence-select-all"]').trigger('click')
       await wrapper.get('[data-test="bulk-approve-open"]').trigger('click')
+      await flushPromises()
       await wrapper.get('[data-test="bulk-approve-form"]').trigger('submit')
       await flushPromises()
 
@@ -1889,8 +1901,7 @@ describe('AbsenceManagement', () => {
       expect(rows).toHaveLength(1)
       expect(rows[0].text()).toContain('Syntetická osoba')
       expect(rows[0].text()).toContain('Čerpání 960 minut přesahuje zůstatek dovolené 480 minut.')
-      // Druhá žádost prošla — dávka se na první chybě nezastavuje.
-      expect(m.decide).toHaveBeenCalledTimes(2)
+      expect(m.batchApproval).toHaveBeenCalledWith(expect.objectContaining({ absence_ids: [1, 2] }))
       wrapper.unmount()
     })
 

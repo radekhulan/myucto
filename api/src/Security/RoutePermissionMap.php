@@ -387,8 +387,11 @@ final class RoutePermissionMap
         ['POST', '#^/api/payroll/employments/[0-9]+/merge-into$#', 'payroll.employment.write', AccessLevel::WRITE],
         ['GET', '#^/api/payroll/time/month$#', 'payroll', AccessLevel::READ],
         ['GET', '#^/api/payroll/time/history$#', 'payroll', AccessLevel::READ],
+        ['GET', '#^/api/payroll/time/calendars/[0-9]+/draft$#', 'payroll.time.write', AccessLevel::WRITE],
+        ['POST', '#^/api/payroll/time/absences/(batch-approval(?:/preview)?|sickness-window-carried/batch)$#', 'payroll.time.write', AccessLevel::WRITE],
         ['*', '#^/api/payroll/time/calendars/[0-9]+$#', 'payroll.time.write', AccessLevel::WRITE],
         ['*', '#^/api/payroll/time/(shifts|entries(?:/batch)?|imports(?:/preview)?)$#', 'payroll.time.write', AccessLevel::WRITE],
+        ['POST', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/unpublish-shifts$#', 'payroll.time.write', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/approve$#', 'payroll.approve', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/manual-summary$#', 'payroll.time.write', AccessLevel::WRITE],
         ['*', '#^/api/payroll/time/months/[0-9]{4}-[0-9]{2}/imported-hours/[0-9]+/convert$#', 'payroll.time.write', AccessLevel::WRITE],
@@ -447,6 +450,9 @@ final class RoutePermissionMap
         ['GET', '#^/api/payroll/operational-reconciliation(?:/issues/[0-9]+)?$#', 'payroll', AccessLevel::READ],
         ['POST', '#^/api/payroll/operational-reconciliation/sweep$#', 'payroll', AccessLevel::WRITE],
         ['GET', '#^/api/payroll/runs/[0-9]+$#', 'payroll', AccessLevel::READ],
+        ['GET', '#^/api/payroll/runs/[0-9]+/employment-repair$#', 'payroll.reopen', AccessLevel::WRITE],
+        ['POST', '#^/api/payroll/runs/[0-9]+/employment-repair/(release|recalculate|discard)$#', 'payroll.reopen', AccessLevel::WRITE],
+        ['GET', '#^/api/payroll/runs/[0-9]+/component-summary$#', 'payroll', AccessLevel::READ],
         ['GET', '#^/api/payroll/runs/[0-9]+/people(/[0-9]+)?$#', 'payroll', AccessLevel::READ],
         ['POST', '#^/api/payroll/runs$#', 'payroll.inputs.write', AccessLevel::WRITE],
         ['DELETE', '#^/api/payroll/runs/[0-9]+$#', 'payroll.inputs.write', AccessLevel::WRITE],
@@ -708,6 +714,7 @@ final class RoutePermissionMap
         // Export je jen jiná podoba výpisu, proto stejné právo; musí předejít
         // catch-all níž, který by na něj chtěl zápis vstupů.
         ['GET', '#^/api/payroll/inputs/export\.(?:xlsx|pdf)$#', 'payroll', AccessLevel::READ],
+        ['POST', '#^/api/payroll/inputs/reverse-meal-batch$#', 'payroll.approve', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/inputs/approve-batch$#', 'payroll.approve', AccessLevel::WRITE],
         ['POST', '#^/api/payroll/inputs/[0-9]+/approve$#', 'payroll.approve', AccessLevel::WRITE],
         ['*', '#^/api/payroll/inputs(?:/.*)?$#', 'payroll.inputs.write', AccessLevel::WRITE],
@@ -727,6 +734,7 @@ final class RoutePermissionMap
         ['POST', '#^/api/payroll/imports/attendance/profiles(?:/import|/sample|/[0-9]+/copy)?$#', 'payroll.settings', AccessLevel::WRITE],
         ['DELETE', '#^/api/payroll/imports/attendance/profiles/[0-9]+$#', 'payroll.settings', AccessLevel::WRITE],
         // Šablona XLSX Vzoru MyÚčto je bez dat firmy; stáhne si ji každý, kdo importuje.
+        ['GET', '#^/api/payroll/imports/attendance/batches/[0-9]+/report\.xlsx$#', 'payroll.inputs.write', AccessLevel::WRITE],
         ['GET', '#^/api/payroll/imports/attendance/(batches(?:/[0-9]+)?|profiles(?:/[0-9]+/export)?|template)$#', 'payroll.inputs.write', AccessLevel::READ],
         ['POST', '#^/api/payroll/imports/attendance/(preview|apply)$#', 'payroll.inputs.write', AccessLevel::WRITE],
         ['GET', '#^/api/payroll/settings/activation$#', 'payroll.settings', AccessLevel::READ],

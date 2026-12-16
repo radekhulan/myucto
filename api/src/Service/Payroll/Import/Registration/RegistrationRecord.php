@@ -113,8 +113,10 @@ final readonly class RegistrationRecord
         public ?string $vcp = null,
         /** Vztah skončil úmrtím zaměstnance (`job@endbydeath`, 10225). */
         public bool $endedByDeath = false,
-        /** Kód důvodu ukončení z podkladů pro úřad práce (`unemplcomp@rsnterempl`/`rsnterrel`, 10380/10381). */
+        /** Kód důvodu ukončení z podkladů pro úřad práce (`unemplcomp@rsnterempl`, 10380). */
         public ?string $terminationReasonCode = null,
+        public ?string $serviceTerminationReasonCode = null,
+        public ?string $unemploymentEmploymentType = null,
     ) {}
 
     public function isCsszExport(): bool

@@ -80,6 +80,7 @@ final class PayrollE2eHppRemediationLinkCoverageTest extends TestCase
         '$riskySavingsPath' => 'testDynamicPathHelpersLeadToExistingPages',
         'self::dimensionSplitPath($employmentId)' => 'testDynamicPathHelpersLeadToExistingPages',
         'self::hourlyAverageMinimumLink($periodStart, $employmentId)' => 'testDynamicPathHelpersLeadToExistingPages',
+        '$storedValidation[\'remediation_path\']' => 'PayrollRunEmploymentRepairService přebírá uloženou cestu původní validace beze změny',
         '$validation->remediationPath' => 'jen předává hotovou cestu validace',
         '$e->remediationPath' => 'jen předává cestu PayrollRunSnapshotFixableException',
         '$exception->remediationPath' => 'jen předává cestu PayrollRunSnapshotFixableException',

@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Payroll\Document;
 use MyInvoice\Service\Payroll\PayrollAccountingDefaults;
 use MyInvoice\Service\Payroll\Accounting\PayrollAccountCode;
 use MyInvoice\Service\Payroll\Calculation\Money;
+use MyInvoice\Service\Payroll\Run\PayrollMonthlyHolidayCompensation;
 use MyInvoice\Service\Payroll\Component\PayrollExemptIncomeSplit;
 use MyInvoice\Service\Payroll\IncomeTax\SeparateTaxBaseRegime;
 use MyInvoice\Service\Payroll\Insurance\EmployerSocialInsuranceAllocation;
@@ -436,7 +437,9 @@ final class PayslipDocumentSnapshotMapper
                 $employmentSnapshot['inputs'] ?? null,
                 "vstupy vztahu {$employmentId}",
             ) as $input) {
-                $inputId = $this->positiveInt($input, 'id');
+                $inputId = PayrollMonthlyHolidayCompensation::isDerivedInput($input)
+                    ? $input['id']
+                    : $this->positiveInt($input, 'id');
                 if (isset($inputs[$inputId])) {
                     throw new \DomainException(
                         "Zmrazené vstupy vztahu {$employmentId} nejsou jednoznačné.",
@@ -453,7 +456,10 @@ final class PayslipDocumentSnapshotMapper
                 $employmentResult['inputs'] ?? null,
                 "výsledky vstupů vztahu {$employmentId}",
             ) as $inputResult) {
-                $inputId = $this->positiveInt($inputResult, 'input_id');
+                $reference = $inputResult['input_id'] ?? null;
+                $inputId = is_int($reference) && $reference < 0 && isset($inputs[$reference])
+                    ? $reference
+                    : $this->positiveInt($inputResult, 'input_id');
                 $input = $inputs[$inputId] ?? null;
                 if ($input === null) {
                     throw new \DomainException(

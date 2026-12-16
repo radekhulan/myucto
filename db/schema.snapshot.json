@@ -1367,7 +1367,12 @@
         "2461_client_merge.sql",
         "2462_payroll_component_jmhz_catalog_1_4_2_12_package.sql",
         "2463_cash_payroll_evidence.sql",
-        "2464_payroll_payment_evidence_corrections.sql"
+        "2464_payroll_payment_evidence_corrections.sql",
+        "2465_payroll_absence_sickness_window_confirmation.sql",
+        "2466_payroll_meal_entitlement_terms.sql",
+        "2467_payroll_attendance_apply_report.sql",
+        "2468_payroll_monthly_wage_holiday_compensation.sql",
+        "2469_payroll_run_employment_repairs.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -12908,6 +12913,7 @@
                 "partial_last_minutes": "int(10) unsigned NULL DEFAULT NULL",
                 "requested_by": "int(10) unsigned NULL DEFAULT NULL",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
+                "sickness_window_carried_confirmed": "tinyint(1) NOT NULL DEFAULT 0",
                 "sickness_window_carried_days": "smallint(5) unsigned NOT NULL DEFAULT 0",
                 "status": "enum('requested','approved','rejected','cancelled') NOT NULL DEFAULT 'requested'",
                 "supplier_id": "int(10) unsigned NOT NULL",
@@ -13565,6 +13571,7 @@
             "engine": "InnoDB",
             "collation": "utf8mb4_unicode_ci",
             "columns": {
+                "apply_report_json": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
                 "content_sha256": "binary(32) NOT NULL",
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
                 "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
@@ -13575,6 +13582,8 @@
                 "period_start": "date NOT NULL",
                 "person_count": "int(10) unsigned NOT NULL DEFAULT 0",
                 "rules_json": "longtext NOT NULL",
+                "source_approval_json": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
+                "source_approval_mode": "tinyint(1) NOT NULL DEFAULT 0",
                 "source_system": "varchar(32) NOT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL"
             },
@@ -13592,9 +13601,11 @@
                 "fk_payroll_attendance_import_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": {
+                "apply_report_json": "json_valid(`apply_report_json`)",
                 "chk_payroll_attendance_import_files": "json_valid(`files_json`)",
                 "chk_payroll_attendance_import_period": "dayofmonth(`period_start`) = 1",
-                "chk_payroll_attendance_import_rules": "json_valid(`rules_json`)"
+                "chk_payroll_attendance_import_rules": "json_valid(`rules_json`)",
+                "source_approval_json": "json_valid(`source_approval_json`)"
             }
         },
         "payroll_average_earning_snapshots": {
@@ -14838,6 +14849,7 @@
                 "night_rate_bp": "smallint(5) unsigned NULL DEFAULT NULL",
                 "overtime_fixed_hourly_minor": "int(10) unsigned NULL DEFAULT NULL",
                 "overtime_rate_bp": "smallint(5) unsigned NULL DEFAULT NULL",
+                "pay_monthly_holiday_at_average": "tinyint(1) NOT NULL DEFAULT 0",
                 "payday_business_day_rule": "varchar(32) NOT NULL",
                 "payday_day": "tinyint(3) unsigned NOT NULL",
                 "payday_month_offset": "tinyint(3) unsigned NOT NULL DEFAULT 1",
@@ -14868,6 +14880,7 @@
                 "chk_payroll_employer_policy_dates": "`valid_to` is null or `valid_to` >= `valid_from`",
                 "chk_payroll_employer_policy_delivery": "`delivery_channel` in ('disabled','employee_portal','smime_email','manual_handover')",
                 "chk_payroll_employer_policy_delivery_verification": "`delivery_channel` <> 'disabled' or `delivery_verified_on` is null",
+                "chk_payroll_employer_policy_holiday_average": "`pay_monthly_holiday_at_average` in (0,1)",
                 "chk_payroll_employer_policy_home_office": "`home_office_policy` in ('not_used','manual_review','configured')",
                 "chk_payroll_employer_policy_leave_weeks": "`leave_entitlement_weeks` between 4 and 12",
                 "chk_payroll_employer_policy_month_offset": "`payday_month_offset` in (0,1)",
@@ -14928,6 +14941,7 @@
                 "enforcement_fee_revenue_credit_account": "varchar(16) NOT NULL DEFAULT ''",
                 "health_insurance_credit_account": "varchar(10) NOT NULL DEFAULT '336'",
                 "income_tax_credit_account": "varchar(10) NOT NULL DEFAULT '342'",
+                "meal_minimum_work_minutes": "smallint(5) unsigned NULL DEFAULT NULL",
                 "non_deductible_benefit_debit_account": "varchar(16) NOT NULL DEFAULT '528'",
                 "other_deductions_credit_account": "varchar(10) NOT NULL DEFAULT '379'",
                 "partner_gross_credit_account": "varchar(10) NOT NULL DEFAULT '366'",
@@ -14960,6 +14974,7 @@
                 "fk_payroll_employer_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": {
+                "chk_payroll_employer_meal_minimum_work_minutes": "`meal_minimum_work_minutes` is null or `meal_minimum_work_minutes` between 180 and 1440",
                 "chk_payroll_employer_posting_granularity": "`posting_granularity` in ('summary','employee')",
                 "chk_payroll_employer_wage_rounding": "`wage_rounding` in ('ceil','half_up')"
             }
@@ -15377,6 +15392,7 @@
                 "jmhz_workplace_postal_code": "char(5) NULL DEFAULT NULL",
                 "jmhz_workplace_street": "varchar(50) NULL DEFAULT NULL",
                 "leave_entitlement_weeks_override": "smallint(5) unsigned NULL DEFAULT NULL",
+                "meal_entitlement_basis": "enum('shift','calendar_day') NULL DEFAULT NULL",
                 "monthly_gross_minor": "bigint(20) unsigned NULL DEFAULT NULL",
                 "office_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "other_withholding_eligibility": "enum('unverified','eligible','ineligible') NOT NULL DEFAULT 'unverified'",
@@ -16917,6 +16933,7 @@
                 "fk_payroll_input_created_by": "BTREE (created_by)",
                 "fk_payroll_input_import": "BTREE (supplier_id, import_id)",
                 "idx_payroll_input_employee": "BTREE (supplier_id, employee_id, period_start)",
+                "idx_payroll_input_meal_basis_lock": "BTREE (supplier_id, employee_id, benefit_basket, status, period_start)",
                 "idx_payroll_input_period_status": "BTREE (supplier_id, period_start, status)",
                 "idx_payroll_input_recurring": "BTREE (supplier_id, recurring_component_id, period_start)",
                 "uq_payroll_input_external": "UNIQUE BTREE (supplier_id, employment_id, period_start, external_dedupe_key)",
@@ -21309,6 +21326,33 @@
                 "chk_payroll_run_command_request_hash": "`request_hash` regexp '^[0-9a-f]{64}$'",
                 "result_json": "json_valid(`result_json`)"
             }
+        },
+        "payroll_run_employment_repairs": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "active_key": "tinyint(4) NULL DEFAULT NULL STORED GENERATED AS (if(`closed_at` is null,1,NULL))",
+                "closed_at": "datetime NULL DEFAULT NULL",
+                "employment_id": "bigint(20) unsigned NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "opened_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "revision_id": "bigint(20) unsigned NOT NULL",
+                "run_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_payroll_run_employment_repair_employment": "BTREE (supplier_id, employment_id)",
+                "idx_payroll_run_employment_repair_revision": "BTREE (supplier_id, revision_id)",
+                "uq_payroll_run_employment_repair_active": "UNIQUE BTREE (supplier_id, run_id, active_key)"
+            },
+            "foreign_keys": {
+                "fk_payroll_run_employment_repair_employment": "(supplier_id, employment_id) -> payroll_employments (supplier_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT",
+                "fk_payroll_run_employment_repair_revision": "(supplier_id, revision_id) -> payroll_run_revisions (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_payroll_run_employment_repair_run": "(supplier_id, run_id) -> payroll_runs (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
         },
         "payroll_run_employments": {
             "type": "BASE TABLE",

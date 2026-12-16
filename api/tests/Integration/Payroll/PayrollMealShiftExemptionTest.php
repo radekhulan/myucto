@@ -57,6 +57,7 @@ final class PayrollMealShiftExemptionTest extends TestCase
     private Connection $db;
     private PayrollComponentsAction $components;
     private PayrollEmploymentAction $employments;
+    private \MyInvoice\Service\Payroll\Component\PayrollInputImportService $imports;
     private PayrollInputsAction $inputs;
     private int $supplierId;
     private int $employeeId;
@@ -87,6 +88,7 @@ final class PayrollMealShiftExemptionTest extends TestCase
         $this->components = $components;
         $this->employments = $employments;
         $this->inputs = $inputs;
+        $this->imports = $container->get(\MyInvoice\Service\Payroll\Component\PayrollInputImportService::class);
 
         $pdo = $this->db->pdo();
         $sourceSupplierId = $this->firstId($pdo, 'supplier');
@@ -202,6 +204,10 @@ final class PayrollMealShiftExemptionTest extends TestCase
         $this->seedWorkedTime('2026-07-06 06:00', '2026-07-06 12:00', 0);
 
         $component = $this->createMealComponent('STRAVNE_PRESAH');
+        $preview = $this->basket($this->preview($component, self::MEAL_LIMIT_MINOR + 1));
+        self::assertTrue($preview['limit_exceeded']);
+        self::assertSame(1, $preview['taxable_minor']);
+
         self::assertSame(
             200,
             $this->approve($component, self::MEAL_LIMIT_MINOR + 1, 'stravne-presah')
@@ -293,6 +299,170 @@ final class PayrollMealShiftExemptionTest extends TestCase
                 . ' WHERE id = ' . $this->employmentId,
             )->fetchColumn(),
         );
+    }
+
+    public function testMealBasisVersionLocksOnlyOverlappingApprovedInputsAndKeepsHistoricalShifts(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            'INSERT INTO payroll_offices (supplier_id, code, name, is_active)
+             VALUES (?, "MAIN", "Syntetická účtárna", 1)'
+        )->execute([$this->supplierId]);
+        $office = (int) $pdo->lastInsertId();
+        $pdo->prepare(
+            'INSERT INTO payroll_employment_terms
+                (supplier_id, employment_id, office_id, effective_from, planned_start_on, actual_start_on)
+             VALUES (?, ?, ?, "2026-01-01", "2026-01-01", "2026-01-01")'
+        )->execute([$this->supplierId, $this->employmentId, $office]);
+        $this->approveAttendanceMonth();
+        $this->seedShift('2026-07-06 06:00', '2026-07-06 14:00', 0);
+        $this->seedWorkedTime('2026-07-06 06:00', '2026-07-06 10:00', 0);
+        $component = $this->createMealComponent('SYN_STRAVNE_VERZE');
+        self::assertSame(200, $this->approve($component, self::MEAL_LIMIT_MINOR, 'stravne-verze')->getStatusCode());
+
+        $change = function (string $from): ResponseInterface {
+            return $this->employments->addTerms(
+                $this->request('PUT', "/api/payroll/employments/{$this->employmentId}/terms")->withParsedBody([
+                    'row_version' => 1,
+                    'effective_from' => $from,
+                    'meal_entitlement_basis' => 'calendar_day',
+                    'change_reason' => 'Syntetická změna režimu',
+                ]),
+                new Response(),
+                ['id' => (string) $this->employmentId],
+            );
+        };
+
+        $blocked = $change('2026-07-15');
+        self::assertSame(409, $blocked->getStatusCode(), (string) $blocked->getBody());
+        self::assertSame('meal_entitlement_basis_locked', $this->json($blocked)['error']['code'] ?? null);
+        $future = $change('2026-08-15');
+        self::assertSame(200, $future->getStatusCode(), (string) $future->getBody());
+        $terms = $this->json($future)['employment']['terms'];
+        self::assertSame('calendar_day', $terms[0]['meal_entitlement_basis']);
+        self::assertSame('2026-08-15', $terms[0]['effective_from']);
+        self::assertSame('shift', $this->basket($this->preview($component, self::MEAL_LIMIT_MINOR))['entitlement']['basis']);
+        self::assertSame('shift', $this->frozenAllocation('stravne-verze')['entitlement_basis']);
+    }
+
+    public function testMealVersionCanSwitchDuringMonthWithoutDoubleCountingOvernightWork(): void
+    {
+        $this->db->pdo()->prepare(
+            'INSERT INTO payroll_employment_terms
+                (supplier_id, employment_id, effective_from, planned_start_on, meal_entitlement_basis)
+             VALUES (?, ?, "2026-07-15", "2026-01-01", "calendar_day")'
+        )->execute([$this->supplierId, $this->employmentId]);
+        $this->approveAttendanceMonth();
+        $this->seedShift('2026-07-14 18:00', '2026-07-15 05:00', 0);
+        $this->seedWorkedTime('2026-07-14 18:00', '2026-07-15 05:00', 0);
+        $this->seedWorkedTime('2026-07-16 08:00', '2026-07-16 12:00', 0);
+
+        $component = $this->createMealComponent('SYN_STRAVNE_PRELOM');
+        $basket = $this->basket($this->preview($component, 200));
+        self::assertSame('mixed', $basket['entitlement']['basis']);
+        self::assertSame(2, $basket['shift_entitlements']);
+    }
+
+    public function testCalendarDayCutoverDoesNotCountPreviousMonthsPublishedNightShiftTwice(): void
+    {
+        $this->db->pdo()->prepare(
+            'INSERT INTO payroll_employment_terms
+                (supplier_id, employment_id, effective_from, planned_start_on, meal_entitlement_basis)
+             VALUES (?, ?, "2026-07-01", "2026-01-01", "calendar_day")'
+        )->execute([$this->supplierId, $this->employmentId]);
+        $this->approveAttendanceMonth();
+        $this->seedShift('2026-06-30 20:00', '2026-07-01 05:00', 0);
+        $this->seedWorkedTime('2026-06-30 20:00', '2026-07-01 05:00', 0);
+        $this->seedWorkedTime('2026-07-02 08:00', '2026-07-02 12:00', 0);
+
+        $component = $this->createMealComponent('SYN_STRAVNE_HRANICE_REZIMU');
+        $basket = $this->basket($this->preview($component, 100));
+        self::assertSame('calendar_day', $basket['entitlement']['basis']);
+        self::assertSame(1, $basket['shift_entitlements']);
+    }
+
+    public function testCompanyThresholdLeavesTheStatutoryBenefitSplitIntact(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            'INSERT INTO payroll_offices (supplier_id, code, name) VALUES (?, "MAIN", "Syntetická účtárna")'
+        )->execute([$this->supplierId]);
+        $office = (int) $pdo->lastInsertId();
+        $pdo->prepare(
+            'INSERT INTO payroll_employer_settings (supplier_id, default_office_id, meal_minimum_work_minutes)
+             VALUES (?, ?, 240)'
+        )->execute([$this->supplierId, $office]);
+        $this->setMealBasis($this->employmentId, 'calendar_day');
+        $this->approveAttendanceMonth();
+        $this->seedWorkedTime('2026-07-06 06:00', '2026-07-06 09:00', 0);
+        $this->seedWorkedTime('2026-07-07 06:00', '2026-07-07 10:00', 0);
+
+        $component = $this->createMealComponent('SYN_STRAVNE_FIREMNI');
+        $amount = 2 * self::MEAL_LIMIT_MINOR;
+        $ambiguous = $this->preview($component, $amount);
+        self::assertSame('manual_review', $ambiguous['support_status']);
+        self::assertStringContainsString('skutečně poskytnutých', (string) $ambiguous['blocker']);
+        self::assertSame(409, $this->approve($component, $amount, 'stravne-bez-poctu')->getStatusCode());
+
+        $basket = $this->basket($this->preview($component, $amount, quantityMilliunits: 1_000));
+        self::assertSame(2, $basket['entitlement']['count']);
+        self::assertSame(240, $basket['entitlement']['company_minimum_work_minutes']);
+        self::assertSame(1, $basket['entitlement']['company_count']);
+        self::assertSame(self::MEAL_LIMIT_MINOR, $basket['exempt_minor']);
+        self::assertSame(self::MEAL_LIMIT_MINOR, $basket['taxable_minor']);
+        self::assertSame('manual_review', $this->preview($component, $amount, quantityMilliunits: 3_000)['support_status']);
+
+        $actual = $this->basket($this->preview($component, $amount, quantityMilliunits: 2_000));
+        self::assertSame($amount, $actual['exempt_minor']);
+        self::assertSame(0, $actual['taxable_minor']);
+        $headers = 'employment_id;employment_code;component_code;amount_minor;external_id;quantity_milliunits';
+        $row = "{$this->employmentId};SYN-STRAVNE;SYN_STRAVNE_FIREMNI;{$amount};stravne-import;2000";
+        $csv = $this->imports->preview($this->supplierId, self::PERIOD, 'csv', 'stravne.csv', $headers . "\n" . $row);
+        self::assertSame(1, $csv['accepted_count'], json_encode($csv['errors'], JSON_THROW_ON_ERROR));
+        self::assertSame(0, $csv['rows'][0]['impact']['exemption_basket']['taxable_minor']);
+
+        self::assertSame(200, $this->approve($component, $amount, 'stravne-s-poctem', quantityMilliunits: 2_000)->getStatusCode());
+        self::assertSame(['meal_per_shift', $amount, 0], $this->frozenSplit('stravne-s-poctem'));
+    }
+
+    public function testBulkMealReversalReleasesOnlySelectedUnlockedMealInputs(): void
+    {
+        $this->approveAttendanceMonth();
+        $this->seedShift('2026-07-06 06:00', '2026-07-06 14:00', 0);
+        $this->seedWorkedTime('2026-07-06 06:00', '2026-07-06 10:00', 0);
+        $component = $this->createMealComponent('SYN_STRAVNE_HROMADNE');
+        $rows = [];
+        foreach (['meal-1', 'meal-2', 'meal-locked', 'meal-stale'] as $key) {
+            $approved = $this->approve($component, 100, $key);
+            self::assertSame(200, $approved->getStatusCode(), (string) $approved->getBody());
+            $rows[$key] = $this->json($approved)['input'];
+        }
+        $this->db->pdo()->prepare('UPDATE payroll_inputs SET status = "locked" WHERE supplier_id = ? AND id = ?')
+            ->execute([$this->supplierId, $rows['meal-locked']['id']]);
+
+        $items = array_map(static fn (array $row): array => [
+            'id' => $row['id'],
+            'row_version' => $row['row_version'],
+        ], array_values($rows));
+        --$items[3]['row_version'];
+        $request = $this->request('POST', '/api/payroll/inputs/reverse-meal-batch')->withParsedBody([
+            'items' => $items,
+            'reason' => 'Syntetická hromadná oprava',
+        ]);
+        $response = $this->inputs->reverseMealsBatch($request, new Response());
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $result = $this->json($response);
+        self::assertSame([$rows['meal-1']['id'], $rows['meal-2']['id']], $result['reversed']);
+        self::assertSame(['input_state_conflict', 'row_version_conflict'], array_column($result['failed'], 'code'));
+
+        $stmt = $this->db->pdo()->prepare('SELECT status, reversal_reason FROM payroll_benefit_accumulators WHERE supplier_id = ? ORDER BY input_id');
+        $stmt->execute([$this->supplierId]);
+        self::assertSame([
+            ['status' => 'reversed', 'reversal_reason' => 'Syntetická hromadná oprava'],
+            ['status' => 'reversed', 'reversal_reason' => 'Syntetická hromadná oprava'],
+            ['status' => 'active', 'reversal_reason' => null],
+            ['status' => 'active', 'reversal_reason' => null],
+        ], $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
     /**
@@ -394,6 +564,33 @@ final class PayrollMealShiftExemptionTest extends TestCase
      * i ve větvi kalendářních dnů — zákon ji tam opakuje, a to ještě přísněji
      * (vylučuje i stravné sjednané smlouvou).
      */
+    public function testCalendarDayCountsOverlappingWorkOnceAndAddsSeparateIntervals(): void
+    {
+        $this->setMealBasis($this->employmentId, 'calendar_day');
+        $this->approveAttendanceMonth();
+
+        $this->seedWorkedTime('2026-07-06 06:00', '2026-07-06 12:00', 0, category: 'weekend');
+        $this->seedWorkedTime('2026-07-06 06:00', '2026-07-06 12:00', 0, category: 'overtime');
+        $this->seedWorkedTime('2026-07-07 06:00', '2026-07-07 07:30', 0);
+        $this->seedWorkedTime('2026-07-07 13:00', '2026-07-07 14:30', 0);
+        $this->seedWorkedTime('2026-07-08 06:00', '2026-07-08 08:00', 0);
+        $this->seedWorkedTime('2026-07-08 06:30', '2026-07-08 08:30', 0, category: 'overtime');
+
+        $component = $this->createMealComponent('SYN_STRAVNE_PREKRYV');
+        self::assertSame(2, $this->basket($this->preview($component, 200))['shift_entitlements']);
+    }
+
+    public function testShiftCountsAnIdenticalPremiumIntervalAndItsBreakOnce(): void
+    {
+        $this->approveAttendanceMonth();
+        $this->seedShift('2026-07-06 06:00', '2026-07-06 14:00', 30);
+        $this->seedWorkedTime('2026-07-06 06:00', '2026-07-06 09:00', 30);
+        $this->seedWorkedTime('2026-07-06 06:00', '2026-07-06 09:00', 30, category: 'overtime');
+
+        $component = $this->createMealComponent('SYN_STRAVNE_PRESTAVKA');
+        self::assertSame(0, $this->basket($this->preview($component, 100))['shift_entitlements']);
+    }
+
     public function testCalendarDayCoveredByABusinessTripMealAllowanceGrantsNothing(): void
     {
         $this->setMealBasis($this->employmentId, 'calendar_day');
@@ -723,6 +920,7 @@ final class PayrollMealShiftExemptionTest extends TestCase
         string $localEnd,
         int $breakMinutes,
         ?int $employmentId = null,
+        string $category = 'regular',
     ): void
     {
         $this->db->pdo()->prepare(
@@ -730,12 +928,13 @@ final class PayrollMealShiftExemptionTest extends TestCase
                 (supplier_id, employment_id, series_key, category, starts_at_utc,
                  ends_at_utc, timezone_name, break_minutes, source_kind, source_hash,
                  status, approved_at)
-             VALUES (?, ?, ?, "regular", ?, ?, "Europe/Prague", ?, "manual", ?,
+             VALUES (?, ?, ?, ?, ?, ?, "Europe/Prague", ?, "manual", ?,
                      "approved", NOW())'
         )->execute([
             $this->supplierId,
             $employmentId ?? $this->employmentId,
             bin2hex(random_bytes(16)),
+            $category,
             $this->utc($localStart),
             $this->utc($localEnd),
             $breakMinutes,
@@ -893,11 +1092,11 @@ final class PayrollMealShiftExemptionTest extends TestCase
     }
 
     /** @return array<string,mixed> */
-    private function preview(int $componentId, int $amountMinor): array
+    private function preview(int $componentId, int $amountMinor, ?int $quantityMilliunits = null): array
     {
         $response = $this->inputs->preview(
             $this->request('POST', '/api/payroll/inputs/preview')->withParsedBody(
-                $this->inputPayload($componentId, $amountMinor, 'preview', self::PERIOD),
+                $this->inputPayload($componentId, $amountMinor, 'preview', self::PERIOD, $quantityMilliunits),
             ),
             new Response(),
         );
@@ -911,10 +1110,11 @@ final class PayrollMealShiftExemptionTest extends TestCase
         int $amountMinor,
         string $externalId,
         string $period = self::PERIOD,
+        ?int $quantityMilliunits = null,
     ): ResponseInterface {
         $created = $this->inputs->create(
             $this->request('POST', '/api/payroll/inputs')->withParsedBody(
-                $this->inputPayload($componentId, $amountMinor, $externalId, $period),
+                $this->inputPayload($componentId, $amountMinor, $externalId, $period, $quantityMilliunits),
             ),
             new Response(),
         );
@@ -941,6 +1141,7 @@ final class PayrollMealShiftExemptionTest extends TestCase
         int $amountMinor,
         string $externalId,
         string $period,
+        ?int $quantityMilliunits = null,
     ): array {
         return [
             'employee_id' => $this->employeeId,
@@ -949,7 +1150,7 @@ final class PayrollMealShiftExemptionTest extends TestCase
             'period' => $period,
             'source_period' => null,
             'amount_minor' => $amountMinor,
-            'quantity_milliunits' => null,
+            'quantity_milliunits' => $quantityMilliunits,
             'source_kind' => 'manual',
             'external_id' => $externalId,
         ];

@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Payroll\Time;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\Payroll\PayrollAbsenceRepository;
+use MyInvoice\Service\Payroll\Absence\PayrollAbsenceDayCapacity;
 use MyInvoice\Service\Payroll\Absence\PayrollWageReplacementTitle;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzControlSourceCatalog;
@@ -506,7 +507,10 @@ final class PayrollJmhzWorkMonthSummaryBuilder
         $withHolidayTimeOff = in_array('holiday_compensatory_time_off', self::absenceTypes($absences), true);
         $version = $withHolidayTimeOff ? self::HOLIDAY_TIME_OFF_DERIVATION_VERSION : self::DERIVATION_VERSION;
         $employmentIssues = self::employmentIssues($employment);
-        $absenceIssues = [...self::absenceIssues($absences), ...self::workOnAbsenceDayIssues($entries, $absences)];
+        $absenceIssues = [
+            ...self::absenceIssues($absences),
+            ...$this->workOnAbsenceDayIssues($supplierId, $employmentId, $periodStart, $entries, $absences),
+        ];
         $source = [
             'schema_version' => $version,
             'specification' => self::specification(),
@@ -1064,61 +1068,63 @@ final class PayrollJmhzWorkMonthSummaryBuilder
     }
 
     /**
-     * Druhy nepřítomnosti, při kterých se v daný den nepracuje vůbec. Práce
-     * zapsaná do takového celého dne je chyba evidence, ne souběh.
-     */
-    private const FULL_DAY_ABSENCE_TYPES = [
-        'vacation', 'dpn', 'quarantine', 'ocr', 'long_term_care', 'ppm', 'paternity',
-        'parental', 'unpaid_leave', 'compensatory_time_off', 'holiday_compensatory_time_off',
-        'unexcused',
-    ];
-
-    /**
-     * Práce zapsaná do dne, který celý pokrývá schválená nepřítomnost.
-     *
-     * Obrazovka docházky dny nepřítomnosti při hromadném vyplnění přeskakuje,
-     * server to ale nehlídal: mřížka, import ani ruční zápis práci do dne DPN
-     * nebo rodičovské pustily a měsíc šel schválit. Souhrn JMHZ pak vykázal
-     * odpracované hodiny i neodpracované hodiny pro DPN za tytéž dny (u celého
-     * měsíce DPN 168 + 168 hodin při fondu 176) a náhrada mzdy se počítala
-     * vedle odpracované mzdy. První a poslední den s částečnou nepřítomností
-     * (`partial_*_minutes`) se nekontroluje, tam práce smysl má.
-     *
      * @param list<array<string,mixed>> $entries
      * @param list<array<string,mixed>> $absences
      * @return list<array{code:string,message:string}>
      */
-    private static function workOnAbsenceDayIssues(array $entries, array $absences): array
+    private function workOnAbsenceDayIssues(int $supplierId, int $employmentId, string $periodStart, array $entries, array $absences): array
     {
-        $absentDays = [];
-        foreach ($absences as $absence) {
-            if (($absence['status'] ?? null) !== 'approved'
-                || !in_array($absence['absence_type'] ?? null, self::FULL_DAY_ABSENCE_TYPES, true)
-            ) {
-                continue;
+        $approved = array_values(array_filter($absences, static fn (array $row): bool => $row['status'] === 'approved'));
+        if ($approved === []) {
+            return [];
+        }
+        $worked = PayrollAbsenceDayCapacity::workedByDay($entries);
+        $periodMonth = substr($periodStart, 0, 7);
+        $partials = $conflicts = $firstWorked = [];
+        $sicknessOnFirstDay = array_values(array_filter(
+            $approved,
+            static fn (array $row): bool => PayrollAbsenceRepository::isSickness($row) && isset($worked[$row['date_from']]),
+        ));
+        if ($sicknessOnFirstDay !== []) {
+            $ids = array_column($sicknessOnFirstDay, 'id');
+            $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+            $stmt = $this->db->pdo()->prepare(
+                "SELECT absence_id FROM payroll_sickness_events
+                  WHERE supplier_id = ? AND absence_id IN ({$placeholders}) AND first_day_fully_worked = 1",
+            );
+            $stmt->execute([$supplierId, ...$ids]);
+            $firstWorked = array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN), true);
+        }
+        $holidays = (new CzechHolidayCalendar())->forYear((int) substr($periodStart, 0, 4));
+        foreach ($approved as $absence) {
+            $from = $absence['date_from'];
+            $to = $absence['date_to'];
+            $partialDays = PayrollAbsenceDayCapacity::partialDays($absence);
+            if ($absence['absence_type'] === 'vacation') {
+                $partialDays = array_diff_key($partialDays, $holidays);
             }
-            $day = new \DateTimeImmutable((string) $absence['date_from']);
-            $last = new \DateTimeImmutable((string) $absence['date_to']);
-            for (; $day <= $last; $day = $day->modify('+1 day')) {
-                $date = $day->format('Y-m-d');
-                if (($date === $absence['date_from'] && $absence['partial_first_minutes'] !== null)
-                    || ($date === $absence['date_to'] && $absence['partial_last_minutes'] !== null)
+            if (isset($firstWorked[$absence['id']])) {
+                unset($partialDays[$from]);
+                $from = (new \DateTimeImmutable($from))->modify('+1 day')->format('Y-m-d');
+            }
+            foreach ($partialDays as $date => $minutes) {
+                if (substr($date, 0, 7) === $periodMonth) {
+                    $partials[$date] = ($partials[$date] ?? 0) + $minutes;
+                }
+            }
+            foreach ($worked as $date => $minutes) {
+                if ($date < $from || $date > $to || isset($partialDays[$date]) || $minutes <= 0
+                    || ($absence['absence_type'] === 'vacation' && isset($holidays[$date]))
                 ) {
                     continue;
                 }
-                $absentDays[$date] = true;
+                $conflicts[$date] = (new \DateTimeImmutable($date))->format('j. n.');
             }
         }
-        if ($absentDays === []) {
-            return [];
-        }
-        $utc = new \DateTimeZone('UTC');
-        $conflicts = [];
-        foreach ($entries as $entry) {
-            $date = (new \DateTimeImmutable((string) $entry['starts_at_utc'], $utc))
-                ->setTimezone(new \DateTimeZone((string) $entry['timezone_name']))
-                ->format('Y-m-d');
-            if (isset($absentDays[$date])) {
+        $fund = (new PayrollAbsenceDayCapacity($this->db))->planned($supplierId, $employmentId, array_keys($partials));
+        foreach ($partials as $date => $absenceMinutes) {
+            $work = $worked[$date] ?? 0;
+            if ((isset($fund[$date]) || $work > 0) && $absenceMinutes + $work > ($fund[$date] ?? 0)) {
                 $conflicts[$date] = (new \DateTimeImmutable($date))->format('j. n.');
             }
         }
@@ -1130,8 +1136,8 @@ final class PayrollJmhzWorkMonthSummaryBuilder
         return [[
             'code' => 'work_on_absence_day',
             'message' => sprintf(
-                'Ve dnech schválené celodenní nepřítomnosti (dovolená, DPN, rodičovská…) je zapsaná práce (%s). '
-                . 'Zápisy práce v těchto dnech smažte, nebo nepřítomnost opravte; potom měsíc schvalte.',
+                'Zapsaná práce a nepřítomnosti se nevejdou do fondu směny (%s). '
+                . 'Opravte zápisy práce nebo rozsah nepřítomností a pak měsíc schvalte.',
                 implode(', ', $conflicts),
             ),
         ]];
@@ -2072,37 +2078,21 @@ final class PayrollJmhzWorkMonthSummaryBuilder
             $planned = (int) ($matching[0]['week_pattern'][$weekday]
                 ?? $matching[0]['week_pattern'][(int) $weekday]
                 ?? 0);
-            $paidTimeOff = 0;
+            $covered = 0;
             foreach ($absences as $absence) {
                 $type = (string) ($absence['absence_type'] ?? '');
                 if ((string) $absence['date_from'] > $iso || (string) $absence['date_to'] < $iso) {
                     continue;
                 }
-                if (in_array($type, ['dpn', 'quarantine'], true)) {
-                    // Svátek uvnitř nemoci nese hodinový blok nemoci.
-                    continue 2;
-                }
-                if ($type === 'holiday_compensatory_time_off') {
-                    // Nový placený titul už nese vlastní hodiny v 10275/10276.
-                    // U částečného volna zbývá svátek jen za nepokrytou část dne.
-                    $covered = $planned;
-                    if ($absence['date_from'] === $iso && ($absence['partial_first_minutes'] ?? null) !== null) {
-                        $covered = min($covered, (int) $absence['partial_first_minutes']);
-                    }
-                    if ($absence['date_to'] === $iso && ($absence['partial_last_minutes'] ?? null) !== null) {
-                        $covered = min($covered, (int) $absence['partial_last_minutes']);
-                    }
-                    $paidTimeOff += $covered;
-                    continue;
-                }
-                if (PayrollWageReplacementTitle::holidayCutsMonthlyWage($type)) {
-                    // Mzda za svátek se neposkytuje: neodpracovaná hodina bez náhrady
-                    // (10275 ano, 10276 ne).
-                    $unpaid += $planned;
-                    continue 2;
+                $absenceMinutes = min($planned, PayrollAbsenceDayCapacity::partialMinutes($absence, $iso) ?? $planned);
+                if (PayrollAbsenceRepository::isSickness($absence) || $type === 'holiday_compensatory_time_off') {
+                    $covered += $absenceMinutes;
+                } elseif (PayrollWageReplacementTitle::holidayCutsMonthlyWage($type)) {
+                    $covered += $absenceMinutes;
+                    $unpaid += $absenceMinutes;
                 }
             }
-            $minutes += max(0, $planned - $paidTimeOff);
+            $minutes += max(0, $planned - $covered);
         }
 
         return [$minutes, $unpaid];

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { ref, type ComponentPublicInstance } from 'vue'
+import { reactive, ref, type ComponentPublicInstance } from 'vue'
 type SelectInstance = ComponentPublicInstance<{ modelValue: unknown }>
 
 vi.mock('@/components/workspace/WorkspaceTeleport.vue', () => ({ default: { template: '<div><slot /></div>' } }))
@@ -31,6 +31,7 @@ const m = vi.hoisted(() => ({
   createRecurringComponent: vi.fn(),
   createInput: vi.fn(),
   previewInput: vi.fn(),
+  reverseMealInputsBatch: vi.fn(),
   previewInputImport: vi.fn(),
   applyInputImport: vi.fn(),
   riskySavings: vi.fn(),
@@ -72,6 +73,7 @@ vi.mock('@/api/payroll', () => ({
     deleteRecurringComponent: m.deleteRecurringComponent,
     materializeRecurringComponents: vi.fn(),
     previewInput: m.previewInput,
+    reverseMealInputsBatch: m.reverseMealInputsBatch,
     createInput: m.createInput,
     updateInput: vi.fn(),
     approveInput: vi.fn(),
@@ -678,6 +680,11 @@ describe('PayrollComponents', () => {
    */
   it('does not round inputs when the confirmation dialog is cancelled', async () => {
     m.routeQuery = { employment: '12', period: '2026-05' }
+    m.roundInputsWholeCrowns.mockResolvedValueOnce({
+      preview_hash: 'abc',
+      rounded: [{ id: 9, employee_name: 'Syntetická osoba', component_name: 'Provize', from_minor: 123450, to_minor: 123500 }],
+      skipped: [],
+    })
     const wrapper = mount(PayrollComponents)
     await flushPromises()
 
@@ -687,7 +694,8 @@ describe('PayrollComponents', () => {
     await flushPromises()
 
     expect(wrapper.findComponent(ConfirmDialog).exists()).toBe(false)
-    expect(m.roundInputsWholeCrowns).not.toHaveBeenCalled()
+    expect(m.roundInputsWholeCrowns).toHaveBeenCalledTimes(1)
+    expect(m.roundInputsWholeCrowns).toHaveBeenCalledWith(expect.objectContaining({ dry_run: true }))
     wrapper.unmount()
   })
 
@@ -695,6 +703,7 @@ describe('PayrollComponents', () => {
     m.routeQuery = { employment: '12', period: '2026-05' }
     const confirm = vi.spyOn(window, 'confirm')
     m.roundInputsWholeCrowns.mockResolvedValue({
+      preview_hash: 'abc',
       rounded: [{ id: 9, employee_name: 'Syntetická osoba', component_name: 'Provize', from_minor: 123450, to_minor: 123500 }],
       skipped: [{ id: 10, employee_name: 'Syntetická osoba', component_name: 'Provize', amount_minor: 50050, reason: 'Uzamčeno během.' }],
     })
@@ -703,7 +712,7 @@ describe('PayrollComponents', () => {
 
     await wrapper.get('[data-testid="payroll-inputs-round-whole-crowns"]').trigger('click')
     await flushPromises()
-    expect(m.roundInputsWholeCrowns).not.toHaveBeenCalled()
+    expect(m.roundInputsWholeCrowns).toHaveBeenCalledWith({ period: '2026-05', filter: { employment_id: 12 }, dry_run: true })
     const dialog = wrapper.findComponent(ConfirmDialog)
     expect(dialog.exists()).toBe(true)
     dialog.vm.$emit('confirm')
@@ -711,7 +720,7 @@ describe('PayrollComponents', () => {
 
     expect(confirm).not.toHaveBeenCalled()
     expect(wrapper.findComponent(ConfirmDialog).exists()).toBe(false)
-    expect(m.roundInputsWholeCrowns).toHaveBeenCalledWith({ period: '2026-05', employment_id: 12 })
+    expect(m.roundInputsWholeCrowns).toHaveBeenLastCalledWith({ period: '2026-05', filter: { employment_id: 12 }, preview_hash: 'abc' })
     expect(wrapper.get('[data-testid="payroll-inputs-batch-failures"]').text())
       .toContain('Syntetická osoba · Provize: Uzamčeno během.')
     expect(m.toastSuccess).toHaveBeenCalledWith('payroll.components.inputs.round_whole_crowns_done')
@@ -1329,6 +1338,35 @@ describe('PayrollComponents', () => {
     wrapper.unmount()
   })
 
+  it('výběr jediné složky ve filtru zůstane ve vstupech', async () => {
+    m.routeQuery = reactive<Record<string, string>>({ tab: 'inputs' })
+    const wrapper = mount(PayrollComponents)
+    await flushPromises()
+    m.routeQuery.component = '5'
+    await flushPromises()
+    expect(wrapper.find('[data-testid="payroll-inputs-filter-component"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('vybere osobu myší podle čísla kteréhokoli z jejích vztahů', async () => {
+    m.absenceContext.mockResolvedValue([
+      { id: 12, employee_id: 8, code: 'SYN-HPP', full_name: 'První', relation_type: 'employment', status: 'active' },
+      { id: 13, employee_id: 8, code: 'SYN-DPP', full_name: 'První', relation_type: 'dpp', status: 'active' },
+      { id: 14, employee_id: 9, code: 'SYN-002', full_name: 'Druhá', relation_type: 'dpp', status: 'active' },
+    ])
+    const wrapper = mount(PayrollComponents)
+    await flushPromises()
+    const field = wrapper.get('[data-test="payroll-inputs-filter-employee"] input')
+    await field.trigger('focus')
+    await field.setValue('syn-hpp')
+    await vi.waitFor(() => expect(wrapper.findAll('[role="option"]')).toHaveLength(1))
+    const option = wrapper.get('[role="option"]')
+    expect(option.text()).toContain('SYN-DPP')
+    await option.trigger('click')
+    expect(m.routerReplace).toHaveBeenCalledWith({ query: expect.objectContaining({ employee: '8' }) })
+    wrapper.unmount()
+  })
+
   it('odkaz z blokace otevře zařazení konkrétní složky do JMHZ v číselníku', async () => {
     m.routeQuery = { tab: 'catalog', component: '5', panel: 'jmhz' }
     const wrapper = mount(PayrollComponents)
@@ -1562,8 +1600,63 @@ describe('PayrollComponents', () => {
 
     expect(wrapper.get('[data-testid="payroll-input-basket"]').text())
       .toContain('payroll.components.inputs.basket_usage')
+    expect(wrapper.get('[data-testid="payroll-input-preview"]').classes()).toContain('bg-warning-50')
     expect(wrapper.get('[data-testid="payroll-input-basket-over"]').text())
       .toContain('payroll.components.inputs.basket_over_limit')
+    wrapper.unmount()
+  })
+
+  it('reverses selected approved meal contributions with one reason', async () => {
+    const initial = await m.inputs()
+    const base = initial.items[0]
+    m.inputs.mockClear().mockResolvedValue({
+      total: 3,
+      items: [
+        { ...base, id: 9, status: 'approved', benefit_basket: 'meal_per_shift', row_version: 3 },
+        { ...base, id: 10, status: 'approved', benefit_basket: 'meal_per_shift', row_version: 4 },
+        { ...base, id: 11, status: 'locked', benefit_basket: 'meal_per_shift' },
+      ],
+    })
+    m.reverseMealInputsBatch.mockResolvedValue({ reversed: [9, 10], failed: [] })
+    const prompt = vi.spyOn(window, 'prompt').mockReturnValue('Syntetická oprava')
+    const wrapper = mount(PayrollComponents, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    await wrapper.findAll('button')
+      .find(button => button.text() === 'payroll.components.tabs.inputs')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="payroll-input-select-11"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="payroll-input-select-9"]').setValue(true)
+    await wrapper.get('[data-testid="payroll-input-select-10"]').setValue(true)
+    await wrapper.get('[data-testid="payroll-inputs-reverse-meals"]').trigger('click')
+    await flushPromises()
+    expect(prompt).toHaveBeenCalledTimes(1)
+    expect(m.reverseMealInputsBatch).toHaveBeenCalledWith([
+      { id: 9, row_version: 3 },
+      { id: 10, row_version: 4 },
+    ], 'Syntetická oprava')
+    prompt.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('offers the regular meal contribution as a manual monthly input', async () => {
+    m.components.mockResolvedValue([{
+      id: 21,
+      code: 'PRISPEVEK_STRAVOVANI',
+      name: 'Syntetický příspěvek na stravování',
+      is_active: true,
+      component_kind: 'benefit_meal',
+      frequency_kind: 'regular',
+      exemption_basket: 'meal_per_shift',
+    }])
+    const wrapper = mount(PayrollComponents)
+    await flushPromises()
+    await wrapper.findAll('button')
+      .find(button => button.text() === 'payroll.components.inputs.add')!.trigger('click')
+    await wrapper.get('[data-testid="payroll-input-amount"]').setValue('150')
+    await wrapper.findAll('button')
+      .find(button => button.text() === 'payroll.components.inputs.preview')!.trigger('click')
+    await flushPromises()
+    expect(m.previewInput).toHaveBeenCalledWith(expect.objectContaining({ component_id: 21 }))
     wrapper.unmount()
   })
 

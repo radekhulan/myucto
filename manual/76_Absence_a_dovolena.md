@@ -59,9 +59,13 @@ Kapitolu otevřete, když:
 > **Zaměstnanec**, **Pracovní vztah** a období **Od** a **Do**. Průměr a knihu
 > dovolené uvidíte jen pro jednoho vybraného zaměstnance.
 
-Tlačítko **Vybrat čekající na této stránce** označí čekající nepřítomnosti
-na právě otevřené stránce. Dialog hromadného schválení vypíše případy, které
-vyžadují samostatné posouzení.
+Tlačítko **Schválit všechny čekající** načte počet čekajících nepřítomností
+za celé období a všechny stránky podle vybraného pracovního vztahu a druhu.
+S prázdným výběrem pracovního vztahu platí filtr pro celou aktuální firmu.
+Pro ruční výběr několika záznamů použijte **Vybrat čekající na této stránce**
+nebo zaškrtávací políčka u karet a potom **Hromadně schválit**. Po dávce
+zůstane pod seznamem výpis výjimek s důvody a daty jednotlivých nepřítomností.
+Typicky jde o přečerpanou dovolenou, chybějící průměr nebo souběh s prací.
 
 ## 76.3 Krok za krokem: zapsat a schválit nepřítomnost
 
@@ -76,7 +80,11 @@ vyžadují samostatné posouzení.
    klikněte na **Přejít na Průměrný výdělek** a průměr nejdřív založte
    ([§ 76.4](#764-krok-za-krokem-prumerny-vydelek-pro-nahrady)).
 5. Začíná nebo končí nepřítomnost částí směny, vyplňte **Čerpání první den
-   (hodiny)** nebo **Čerpání poslední den (hodiny)**.
+   (hodiny)** nebo **Čerpání poslední den (hodiny)**. Například u osmihodinové
+   směny s půldnem dovolené a půldnem u lékaře zapište dva záznamy se stejným
+   datem a do **Čerpání první den (hodiny)** zadejte u každého 4 hodiny.
+   Součet nepřítomností a zapsané práce musí odpovídat fondu směny nebo být
+   nižší. Náhrada a čerpání dovolené se počítají jen za příslušnou část směny.
 6. Doplňte údaje, které formulář u daného druhu chce (druh překážky,
    očekávaný den porodu, potvrzení u nemoci) a případně **Poznámka**.
 7. Klikněte na **Založit absenci**. Nepřítomnost má stav **Ke schválení**.
@@ -261,8 +269,12 @@ dovolené (h:mm)** odpovídá skutečnosti.
    zaškrtněte **Zaměstnanec nemá nárok na náhradu (DPN bez nároku)**.
 6. Je-li důvod náhradu snížit, zvolte v **Snížení náhrady** odpovídající
    možnost a vyplňte **Důvod snížení**.
-7. Klikněte na **Založit absenci** a pak na **Schválit**. Nemoc a karanténa
-   se schvalují jednotlivě, hromadně ne.
+7. Klikněte na **Založit absenci** a pak na **Schválit**. Při hromadném
+   schválení můžete účast na nemocenském pojištění a vyloučení souběžné
+   dávky potvrdit jednou pro všechny DPN a karantény v dávce. Případy
+   s nejasným začátkem nebo oknem náhrady, chybějícím průměrem či rozporem
+   s docházkou se vypíšou jako výjimky. DPN bez nároku, s odpracovaným prvním
+   dnem nebo se snížením náhrady posuďte jednotlivě.
 8. Prodloužení nemoci zapište jako další část, která začíná den po konci
    předchozí. Schvalujte části popořadě.
 
@@ -351,7 +363,7 @@ listu se doba vykáže jako vyloučená doba.
 | *„Překážka je schválená, ale náhrada mzdy nevznikla“* | Na dny překážky nejsou rozvržené směny | Klikněte na **Rozvrhnout směny v docházce**, nebo zadejte náhradu jako mzdový vstup. |
 | *„U překážky chybí druh … schválit ji nelze.“* | Překážka zapsaná bez druhu | Zrušte ji a zapište znovu s vybraným **Druh překážky**. |
 | Uložení překážky odmítne chybějící podklad | U částečné nezaměstnanosti, jiné placené překážky nebo zvýšené sazby chybí **Důvod sazby / podklad** | Doplňte dohodu s odbory nebo vnitřní předpis. |
-| Nemoc nejde schválit hromadně | Nemoc a karanténa potřebují potvrzení účasti na pojištění | Schvalte je jednotlivě se zaškrtnutými potvrzeními. |
+| Nemoc zůstala po hromadném schválení mezi výjimkami | Chybí společné potvrzení nebo podklady ke konkrétní nepřítomnosti | Přečtěte si uvedený důvod a doplňte podklady nebo ji posuďte jednotlivě. |
 | Navazující část nemoci nejde schválit | Předchozí část ještě není schválená | Schvalujte části popořadě. |
 | Dovolená se zastaví dotazem na přečerpání | Zůstatek nestačí | Potvrďte **Poskytnout nad rámec nároku**, nebo zkraťte čerpání. |
 | U čerpání je upozornění, že nárok dosud nebyl určen | Pro rok chybí položka **Nárok** | Spočítejte nárok ([§ 76.5](#765-krok-za-krokem-dovolena)). |
@@ -668,7 +680,18 @@ začíná v dalším čtvrtletí, a odpracovaný první den se u ní nepotvrzuje
 Navazující část nejde schválit dřív než předchozí a předchozí nejde zrušit,
 dokud na ni navazuje schválená část. Ručně (**Upravit dny okna náhrady**)
 zapisujte vyčerpané dny jen u předchozího zaměstnavatele nebo
-v předchozím mzdovém programu.
+v předchozím mzdovém programu. **Nastavit okno náhrady DPN** použijte pro
+vybrané karty nebo pro všechny čekající DPN a karantény podle filtru.
+Vyberte dopočet ze schválených navazujících částí nebo zadejte společný
+počet dnů. Nulu zadejte jen tehdy, máte-li ověřeno, že před touto částí
+neuběhl žádný den okna. Dopočet bez doloženého začátku případu ponechá
+nepřítomnost ve výjimkách. U už spočítané náhrady je potřeba nejdřív storno.
+
+**Svátek a JMHZ.** Pokud podle rozvrhu připadá svátek na pracovní den během
+DPN, jeho hodiny patří do hodin DPN. V okně náhrady vstupují do části DPN
+s náhradou, za oknem do části bez náhrady zaměstnavatele. Ve svátečním
+bloku se tytéž hodiny podruhé nevykážou. Například při 56 hodinách DPN
+včetně směny připadající na svátek 28. října se za DPN vykáže 56 hodin.
 
 **DPN bez nároku.** Náhrada patří jen zaměstnanci účastnému nemocenského
 pojištění (§ 192 odst. 1 ZP). U DPP a zaměstnání malého rozsahu rozhoduje

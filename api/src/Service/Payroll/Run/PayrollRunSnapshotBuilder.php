@@ -120,6 +120,9 @@ final class PayrollRunSnapshotBuilder
             $supplierId,
             $periodStart,
         );
+        $monthlyHoliday = ($employerPolicy['pay_monthly_holiday_at_average'] ?? false)
+            ? new PayrollMonthlyHolidayCompensation($this->db, $this->rulesets, $supplierId, $periodStart, $periodEnd)
+            : null;
         $employer = $this->employerSnapshot($supplierId, $periodEnd);
 
         $employments = $this->employmentRows(
@@ -526,6 +529,20 @@ final class PayrollRunSnapshotBuilder
                 );
             }
             $inputs = $this->inputs($inputRows[$employmentId] ?? [], $hourlyFrozen['inputs']);
+            if ($monthlyHoliday !== null && $deferredIncome === null) {
+                try {
+                    $inputs = $monthlyHoliday->apply($row, $timeMonth, $inputs, isset($hourlyTerms[$employmentId]));
+                } catch (\DomainException $e) {
+                    $validations[] = new PayrollRunValidation(
+                        'blocker',
+                        'monthly_holiday_compensation_incomplete',
+                        'employment',
+                        $employmentId,
+                        $e->getMessage(),
+                        '/payroll/time?period=' . substr($periodStart, 0, 7) . '&employment=' . $employmentId,
+                    );
+                }
+            }
             foreach ($hourlyFrozen['invalid'][$employmentId] ?? [] as $invalidClaim) {
                 $validations[] = new PayrollRunValidation('blocker', 'hourly_claim_provenance_invalid', 'employment', $employmentId,
                     'Hodinový nárok nemá platný zmrazený podklad. Obnovte podklady mzdového běhu.');
@@ -1303,6 +1320,31 @@ final class PayrollRunSnapshotBuilder
         $monthlyParts = (new PayrollHourlyMonthlyParts($this->db))->forMany($supplierId, $periodStart, $eligibleRows, $hourlyTerms, false, \MyInvoice\Service\Payroll\PayrollHourlyWagePreview::minimumFundIds($hourlyContexts));
         foreach ($monthlyParts as $id => $part) $hourlyContexts[$id]['monthly_fund_source'] = $part['source'];
         $hourlyAverageCheck = (new \MyInvoice\Service\Payroll\PayrollHourlyAverageInputGuard($this->db))->invalidInputs($supplierId, $periodStart, $inputRows, $hourlyContexts);
+        $monthlyHolidayPolicy = $this->db->pdo()->prepare(
+            'SELECT pay_monthly_holiday_at_average FROM payroll_employer_policies
+              WHERE supplier_id = ? AND valid_from <= ? AND (valid_to IS NULL OR valid_to >= ?)
+              ORDER BY valid_from DESC LIMIT 1',
+        );
+        $monthlyHolidayPolicy->execute([$supplierId, $periodStart, $periodStart]);
+        $monthlyHoliday = (int) $monthlyHolidayPolicy->fetchColumn() === 1
+            ? new PayrollMonthlyHolidayCompensation($this->db, $this->rulesets, $supplierId, $periodStart, $periodEnd)
+            : null;
+        if ($monthlyHoliday !== null) {
+            $timeMonths = $this->batch->timeMonths($supplierId, $eligible, $periodStart);
+            $deferredIncomes = $this->deferredIncomes($supplierId, $periodStart);
+            foreach ($eligibleRows as $row) {
+                $employmentId = (int) $row['employment_id'];
+                if (isset($deferredIncomes[$employmentId])) {
+                    continue;
+                }
+                $month = isset($timeMonths[$employmentId]) ? $this->timeMonth($timeMonths[$employmentId]) : null;
+                try {
+                    $inputs[$employmentId] = $monthlyHoliday->apply($row, $month, $inputs[$employmentId], isset($hourlyTerms[$employmentId]));
+                } catch (\DomainException) {
+                    // Při ztrátě podkladu vypuštění odvozeného řádku vyvolá rozdíl proti uzamčené revizi.
+                }
+            }
+        }
         $employmentFacts = [];
         $averageEarnings = [];
         foreach ($eligibleRows as $row) {
@@ -1785,6 +1827,7 @@ final class PayrollRunSnapshotBuilder
             'id' => $id,
             'row_version' => $rowVersion,
             'automatic_posting_enabled' => $automaticPosting,
+            ...(($policy['pay_monthly_holiday_at_average'] ?? false) ? ['pay_monthly_holiday_at_average' => true] : []),
         ];
     }
 

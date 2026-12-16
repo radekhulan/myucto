@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Settings;
 
 use MyInvoice\Repository\Payroll\PayrollEmployerPolicyRepository;
+use MyInvoice\Repository\Payroll\PayrollComponentRepository;
 use MyInvoice\Service\Payroll\Time\Surcharge\PayrollSurchargeKind;
 
 final class PayrollEmployerPolicyService
@@ -66,6 +67,7 @@ final class PayrollEmployerPolicyService
 
     public function __construct(
         private readonly PayrollEmployerPolicyRepository $repository,
+        private readonly ?PayrollComponentRepository $components = null,
     ) {}
 
     /**
@@ -86,6 +88,9 @@ final class PayrollEmployerPolicyService
             throw new \InvalidArgumentException('row_version nesmí být záporné.');
         }
         $data = $this->normalize($input);
+        if ($data['pay_monthly_holiday_at_average'] ?? false) {
+            $this->components?->ensureDefaults($supplierId);
+        }
 
         if ($id === null) {
             if ($expectedVersion !== 0) {
@@ -153,6 +158,12 @@ final class PayrollEmployerPolicyService
                 12,
             ),
         ];
+        if (array_key_exists('pay_monthly_holiday_at_average', $input)) {
+            if (!is_bool($input['pay_monthly_holiday_at_average'])) {
+                throw new \InvalidArgumentException('Způsob náhrady mzdy za svátek nemá platnou hodnotu.');
+            }
+            $result['pay_monthly_holiday_at_average'] = $input['pay_monthly_holiday_at_average'];
+        }
         foreach (self::ENUMS as $field => $allowed) {
             $rawValue = $input[$field] ?? null;
             if (($rawValue === null || $rawValue === '')

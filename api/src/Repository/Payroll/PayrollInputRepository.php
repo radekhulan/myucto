@@ -10,6 +10,7 @@ use MyInvoice\Service\Payroll\Component\PayrollBenefitBasketSplit;
 use MyInvoice\Service\Payroll\Component\PayrollBenefitExemptionBasket;
 use MyInvoice\Service\Payroll\Component\PayrollFoodServiceTipService;
 use MyInvoice\Service\Payroll\Component\PayrollComponentDefinitionFactory;
+use MyInvoice\Service\Payroll\Component\PayrollMealAllocationException;
 use MyInvoice\Service\Payroll\Component\PayrollMealShiftEvidenceService;
 use MyInvoice\Service\Payroll\Component\PayrollNegativeAmountPolicy;
 use MyInvoice\Service\Payroll\Component\PayrollWholeCrowns;
@@ -781,7 +782,7 @@ final class PayrollInputRepository
                         input.status AS input_status,
                         input.employee_id,
                         input.component_id,
-                        input.amount_minor,
+                        input.amount_minor, input.quantity_milliunits,
                         input.period_start,
                         component.code,
                         component.name,
@@ -846,6 +847,7 @@ final class PayrollInputRepository
                 $employeeId,
                 PayrollTimeValue::int($row['amount_minor'] ?? null, 'amount_minor'),
                 PayrollTimeValue::string($row['period_start'] ?? null, 'period_start'),
+                $row['quantity_milliunits'] === null ? null : (int) $row['quantity_milliunits'],
             );
 
             $update = $pdo->prepare(
@@ -940,6 +942,7 @@ final class PayrollInputRepository
                 $employeeId,
                 $amountMinor,
                 $periodStart,
+                ($data['quantity_milliunits'] ?? null) === null ? null : (int) $data['quantity_milliunits'],
             );
             try {
                 $stmt = $pdo->prepare(
@@ -1163,6 +1166,7 @@ final class PayrollInputRepository
                 $employeeId,
                 $amountMinor,
                 $periodStart,
+                ($data['quantity_milliunits'] ?? null) === null ? null : (int) $data['quantity_milliunits'],
             );
             try {
                 $update = $pdo->prepare(
@@ -1305,6 +1309,7 @@ final class PayrollInputRepository
         int $employeeId,
         int $amountMinor,
         string $periodStart,
+        ?int $quantityMilliunits = null,
     ): array {
         $definition = $this->definitionFactory->fromArray($componentRow);
         try {
@@ -1372,7 +1377,7 @@ final class PayrollInputRepository
                             . '. Uzavřete docházku období a schvalte vstup znovu.',
                         );
                     }
-                    $entitlements = $entitlement->count();
+                    $entitlements = $entitlement->allocationCount($quantityMilliunits, $amountMinor);
                 }
                 $split = $this->basketSplit(
                     $supplierId,
@@ -1382,6 +1387,8 @@ final class PayrollInputRepository
                     $amountMinor,
                     $entitlements,
                 );
+            } catch (PayrollMealAllocationException $e) {
+                throw new PayrollInputApprovalException('meal_allocation_unverified', $e->getMessage());
             } catch (\MyInvoice\Service\Payroll\Ruleset\PayrollRulesetException $e) {
                 /*
                  * Stravné na nový rok ještě nevyšlo, takže osvobozenou část
@@ -2111,7 +2118,10 @@ final class PayrollInputRepository
         int $expectedVersion,
         int $userId,
         string $reason,
+        bool $mealOnly = false,
+        ?bool &$didReverse = null,
     ): ?array {
+        $didReverse = false;
         $reason = trim($reason);
         if ($reason === '' || mb_strlen($reason) > 190) {
             throw new \InvalidArgumentException(
@@ -2125,7 +2135,7 @@ final class PayrollInputRepository
         }
         try {
             $stmt = $pdo->prepare(
-                'SELECT id, status, row_version, period_start
+                'SELECT id, status, row_version, period_start, benefit_basket
                    FROM payroll_inputs
                   WHERE supplier_id = ? AND id = ?
                   FOR UPDATE'
@@ -2144,6 +2154,12 @@ final class PayrollInputRepository
                 $row['row_version'] ?? null,
                 'row_version',
             );
+            if ($mealOnly && $row['benefit_basket'] !== 'meal_per_shift') {
+                throw new PayrollInputCancellationException(
+                    'input_state_conflict',
+                    'Vybraný vstup není příspěvek na stravování s evidovaným čerpáním.',
+                );
+            }
             if ($status === 'cancelled' && !$this->hasActiveBenefit($pdo, $supplierId, $id)) {
                 if ($ownsTransaction) {
                     $pdo->commit();
@@ -2156,7 +2172,9 @@ final class PayrollInputRepository
             if ($status !== 'approved') {
                 throw new PayrollInputCancellationException(
                     'input_state_conflict',
-                    'Stornovat lze jen schválený mzdový vstup.',
+                    $status === 'locked'
+                        ? PayrollInputLockGuidance::message($pdo, $supplierId, $status, (string) $row['period_start'], 'stornovat')
+                        : 'Stornovat lze jen schválený mzdový vstup.',
                 );
             }
             if (!$this->hasActiveBenefit($pdo, $supplierId, $id)) {
@@ -2196,6 +2214,7 @@ final class PayrollInputRepository
             if ($ownsTransaction) {
                 $pdo->commit();
             }
+            $didReverse = true;
         } catch (\Throwable $e) {
             if ($ownsTransaction && $pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -2356,7 +2375,7 @@ final class PayrollInputRepository
      * s důvodem. Každý vstup ve vlastní transakci, jeden nezdar dávku nezastaví.
      *
      * @return array{rounded:list<array{id:int,employee_name:string,component_name:string,from_minor:int,to_minor:int}>,
-     *   skipped:list<array{id:int,employee_name:string,component_name:string,amount_minor:int,reason:string}>}
+     *   skipped:list<array{id:int,employee_name:string,component_name:string,amount_minor:int,reason:string}>, preview_hash:string}
      */
     public function roundUpToWholeCrowns(
         int $supplierId,
@@ -2364,7 +2383,15 @@ final class PayrollInputRepository
         ?int $employmentId,
         bool $includeApproved,
         ?int $userId,
+        ?PayrollInputFilter $filter = null,
+        bool $preview = false,
+        ?string $previewHash = null,
     ): array {
+        $filter ??= new PayrollInputFilter($periodStart, $employmentId);
+        if ($filter->periodStart !== $periodStart || $filter->periodEnd !== null || $filter->employmentId !== $employmentId) {
+            throw new \InvalidArgumentException('Filtr neodpovídá období nebo vztahu.');
+        }
+        $where = $filter->where($supplierId);
         $stmt = $this->db->pdo()->prepare(
             'SELECT input.id, input.status, input.row_version, input.amount_minor,
                     input.employee_id, input.employment_id, input.component_id,
@@ -2373,21 +2400,16 @@ final class PayrollInputRepository
                     input.source_snapshot_json IS NOT NULL AS has_source_snapshot,
                     input.benefit_taxable_minor,
                     component.jmhz_treatment, component.tax_treatment, component.exemption_basket,
-                    employee.full_name AS employee_name, component.name AS component_name
-               FROM payroll_inputs input
-               JOIN payroll_component_definitions component
-                 ON component.supplier_id = input.supplier_id
-                AND component.id = input.component_id
-               JOIN payroll_employees employee
-                 ON employee.supplier_id = input.supplier_id
-                AND employee.id = input.employee_id
+                    employee.full_name AS employee_name, component.name AS component_name,
+                    (' . $where['sql'] . ') AS selected
+               ' . self::FILTER_FROM . '
               WHERE input.supplier_id = ? AND input.period_start = ?
-                AND (? IS NULL OR input.employment_id = ?)
                 AND input.status IN ("draft", "approved", "locked")
                 AND MOD(input.amount_minor, 100) <> 0
               ORDER BY employee.full_name, input.id'
         );
-        $stmt->execute([$supplierId, $periodStart, $employmentId, $employmentId]);
+        self::bindAll($stmt, [...$where['params'], $supplierId, $periodStart]);
+        $stmt->execute();
         $rows = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             // Osvobozený benefit v koši (stravenkový paušál na zákonném limitu)
@@ -2404,10 +2426,20 @@ final class PayrollInputRepository
             }
         }
 
+        $hash = hash('sha256', json_encode(
+            [$supplierId, $includeApproved, $filter->toArray(), $rows],
+            JSON_THROW_ON_ERROR,
+        ));
+        if ($previewHash !== null && !hash_equals($hash, $previewHash)) {
+            throw new \InvalidArgumentException('Vstupy se změnily. Zkontrolujte nový náhled zaokrouhlení.');
+        }
         $rounded = [];
         $skipped = [];
         foreach (PayrollWholeCrowns::blockingInputs($rows) as $key) {
             $row = $rows[$key];
+            if (!(bool) $row['selected']) {
+                continue;
+            }
             $id = (int) $row['id'];
             $from = (int) $row['amount_minor'];
             $status = (string) $row['status'];
@@ -2435,6 +2467,10 @@ final class PayrollInputRepository
                 continue;
             }
             $to = PayrollWholeCrowns::roundUpMinor($from);
+            if ($preview) {
+                $rounded[] = $describe + ['from_minor' => $from, 'to_minor' => $to];
+                continue;
+            }
             $data = [
                 'employee_id' => (int) $row['employee_id'],
                 'employment_id' => (int) $row['employment_id'],
@@ -2470,7 +2506,7 @@ final class PayrollInputRepository
             $rounded[] = $describe + ['from_minor' => $from, 'to_minor' => $to];
         }
 
-        return ['rounded' => $rounded, 'skipped' => $skipped];
+        return ['rounded' => $rounded, 'skipped' => $skipped, 'preview_hash' => $hash];
     }
 
     /**

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Payroll\Submission\Jmhz;
 
+use MyInvoice\Service\Payroll\Component\PayrollComponentDefaults;
+
 /**
  * JEDINÉ pravidlo „co je se zařazením mzdové složky do JMHZ špatně".
  *
@@ -72,6 +74,7 @@ final class JmhzComponentSourceRule
         mixed $treatment,
         mixed $taxTreatment,
         mixed $componentKind,
+        mixed $componentCode = null,
     ): bool {
         if ($treatment !== 'included') {
             return false;
@@ -81,7 +84,8 @@ final class JmhzComponentSourceRule
         }
 
         return $taxTreatment === 'included'
-            && in_array($componentKind, self::TAXED_KINDS_OUTSIDE_WAGE_BREAKDOWN, true);
+            && (in_array($componentKind, self::TAXED_KINDS_OUTSIDE_WAGE_BREAKDOWN, true)
+                || ($componentKind === 'other' && $componentCode === PayrollComponentDefaults::INJURY_INCOME_LOSS));
     }
 
     /**
@@ -99,6 +103,7 @@ final class JmhzComponentSourceRule
         ?array $mapping,
         mixed $taxTreatment = null,
         mixed $componentKind = null,
+        mixed $componentCode = null,
     ): ?string {
         if ($treatment === 'manual_review') {
             return 'component_jmhz_manual_review';
@@ -115,7 +120,7 @@ final class JmhzComponentSourceRule
              * jen s druhy benefitů, pro které detailní atribut neexistuje.
              */
             if ($mapping === null
-                && self::belongsOutsideWageBreakdown($treatment, $taxTreatment, $componentKind)
+                && self::belongsOutsideWageBreakdown($treatment, $taxTreatment, $componentKind, $componentCode)
             ) {
                 return null;
             }

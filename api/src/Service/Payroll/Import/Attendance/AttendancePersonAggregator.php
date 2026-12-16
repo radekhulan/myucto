@@ -130,6 +130,7 @@ final class AttendancePersonAggregator
                 }
                 continue;
             }
+            $dated = $sheet->datedAbsences[$row][$column] ?? null;
             $values[] = [
                 'meaning' => $meaning,
                 'component_code' => $binding['component_code'],
@@ -137,6 +138,7 @@ final class AttendancePersonAggregator
                 'header' => $binding['header'],
                 'priority' => $priority,
                 'cell' => $cell,
+                'absence_days' => ($dated['meaning'] ?? null) === $meaning ? $dated['days'] : [],
                 'source' => $sheet->source($row, $column),
             ];
         }
@@ -224,6 +226,7 @@ final class AttendancePersonAggregator
             $money = AttendanceMeaning::isMoney($meaning);
             $primary = null;
             $conflicts = [];
+            $datedConflict = false;
             foreach ($items as $item) {
                 $parsed = $money
                     ? self::amountMinor($item['cell'])
@@ -234,8 +237,13 @@ final class AttendancePersonAggregator
                 }
                 $value = (int) $parsed['value'];
                 if ($primary === null) {
-                    $primary = ['value' => $value, 'source' => $item['source'], 'header' => $item['header']];
+                    $primary = ['value' => $value, 'source' => $item['source'], 'header' => $item['header'], 'absence_days' => $item['absence_days']];
                     continue;
+                }
+                if ($item['absence_days'] !== [] && $primary['absence_days'] !== []
+                    && self::dayEvidence($item['absence_days']) !== self::dayEvidence($primary['absence_days'])
+                ) {
+                    $datedConflict = true;
                 }
                 if ($value !== $primary['value'] && !in_array($value, array_column($conflicts, 'value'), true)) {
                     $conflicts[] = ['value' => $value, 'source' => $item['source']];
@@ -316,6 +324,9 @@ final class AttendancePersonAggregator
                 ], $conflicts),
             ];
             $internalMetrics[$meaning] = ['millihours' => $primary['value'], 'source' => $primary['source']];
+            if (!$datedConflict && $conflicts === [] && $primary['absence_days'] !== []) {
+                $internalMetrics[$meaning]['absence_days'] = $primary['absence_days'];
+            }
         }
         usort(
             $metrics,
@@ -404,6 +415,15 @@ final class AttendancePersonAggregator
             '_deductions' => $internalDeductions,
             '_sort' => AttendanceText::normalize((string) $group[0]['name']) . "\0" . $key,
         ];
+    }
+
+    /** @param list<array{date:string,minutes:int,fund:int,source:string}> $days @return list<array{string,int,int}> */
+    private static function dayEvidence(array $days): array
+    {
+        $values = array_map(static fn (array $day): array => [$day['date'], $day['minutes'], $day['fund']], $days);
+        sort($values);
+
+        return $values;
     }
 
     /**

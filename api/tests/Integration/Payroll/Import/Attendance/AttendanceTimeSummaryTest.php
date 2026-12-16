@@ -105,6 +105,28 @@ final class AttendanceTimeSummaryTest extends TestCase
         self::assertSame('entries', $month['work_source'] ?? null);
     }
 
+    public function testCalendarVersionDraftUsesContractedMinutesAndKeepsExistingDayOverrides(): void
+    {
+        $employmentId = $this->employment('ZAM-K', 'employment', '2026-01-01', '38.75');
+        $initial = $this->time->createCalendarVersion(
+            $this->supplierId, $employmentId, 'Syntetický rozvrh', 'Europe/Prague', 'regular',
+            [1 => 480, 2 => 480, 3 => 480, 4 => 480, 5 => 480, 6 => 0, 7 => 0],
+            2400, '2026-06-01', null, 0, 0,
+            [['day_date' => '2026-07-14', 'day_kind' => 'workday', 'planned_minutes' => 420,
+                'holiday_code' => null, 'holiday_name' => null, 'note' => null]],
+            $this->userId,
+        );
+        $draft = $this->provisioner->versionDraft($this->supplierId, $employmentId, self::JULY, true);
+        self::assertSame($initial['row_version'], $draft['row_version']);
+        self::assertSame([1 => 465, 2 => 465, 3 => 465, 4 => 465, 5 => 465, 6 => 0, 7 => 0], $draft['week_pattern']);
+        self::assertSame(420, $draft['days'][0]['planned_minutes']);
+        $saved = $this->service(\MyInvoice\Service\Payroll\Time\PayrollTimeService::class)->createCalendar(
+            $this->supplierId, $employmentId, $draft, $this->userId,
+        );
+        self::assertSame(2325, $saved['weekly_minutes']);
+        self::assertSame('2026-06-30', $this->time->calendar($this->supplierId, $employmentId, '2026-06-30')['valid_to']);
+    }
+
     /** Nástup v průběhu měsíce a zkrácený úvazek: kalendář začíná dnem nástupu. */
     public function testPartTimeMidMonthStartAndFundCheck(): void
     {

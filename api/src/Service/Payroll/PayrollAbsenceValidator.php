@@ -42,6 +42,11 @@ final class PayrollAbsenceValidator
         'holiday_compensatory_time_off',
     ];
 
+    public static function isType(string $type): bool
+    {
+        return in_array($type, self::TYPES, true);
+    }
+
     private const DOMAIN = PayrollRulesetDomain::CompensationAverages;
 
     /**
@@ -76,7 +81,7 @@ final class PayrollAbsenceValidator
     {
         $employmentId = $this->positiveInt($body, 'employment_id');
         $type = trim((string) ($body['absence_type'] ?? ''));
-        if (!in_array($type, self::TYPES, true)) {
+        if (!self::isType($type)) {
             throw new \InvalidArgumentException('Druh absence není platný.');
         }
         $from = $this->date($body['date_from'] ?? null, 'date_from');

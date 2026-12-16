@@ -24,6 +24,7 @@ final class PayrollComponentMinimumWage
                 'PRIPLATEK_ZTIZENE_PROSTREDI' => 'excluded',
                 'ODMENA_POHOTOVOST' => 'excluded',
                 'NAHRADA_VYDAJU_PREVZATA' => 'excluded',
+                PayrollComponentDefaults::INJURY_INCOME_LOSS => 'excluded',
             ],
             'kinds' => [
                 'base_wage' => 'included',

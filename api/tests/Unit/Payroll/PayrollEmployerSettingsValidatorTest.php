@@ -282,6 +282,17 @@ final class PayrollEmployerSettingsValidatorTest extends TestCase
     }
 
     /** @return array<string,mixed> */
+    public function testCompanyMealThresholdAcceptsFourHoursAndCanBeCleared(): void
+    {
+        $input = $this->input('111');
+        self::assertArrayNotHasKey('meal_minimum_work_minutes', $this->validator()->validate(1, $input));
+        self::assertSame(240, $this->validator()->validate(1, $input + ['meal_minimum_work_minutes' => 240])['meal_minimum_work_minutes']);
+        self::assertNull($this->validator()->validate(1, $input + ['meal_minimum_work_minutes' => null])['meal_minimum_work_minutes']);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->validator()->validate(1, $input + ['meal_minimum_work_minutes' => 179]);
+    }
+
     private function input(?string $insurerCode, ?string $socialSecurityOfficeCode = '110'): array
     {
         return [

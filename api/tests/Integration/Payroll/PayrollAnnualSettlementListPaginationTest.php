@@ -72,6 +72,26 @@ final class PayrollAnnualSettlementListPaginationTest extends TestCase
         }
     }
 
+    public function testPersonalNumberMatchesOnlyOnceAcrossEmployments(): void
+    {
+        $id = $this->seedEmployee();
+        $this->seedEmployee();
+        $pdo = $this->db->pdo();
+        $pdo->prepare('INSERT INTO payroll_offices (supplier_id, code, name, is_active) VALUES (?, "PERS", "Syntetická účtárna", 1)')
+            ->execute([$this->supplierId]);
+        $office = (int) $pdo->lastInsertId();
+        foreach (['TEST_1', 'TEST_2'] as $code) {
+            $pdo->prepare(
+                'INSERT INTO payroll_employments
+                    (supplier_id, employee_id, office_id, code, relation_type, status, start_date, actual_start_date, is_primary)
+                 VALUES (?, ?, ?, ?, "dpp", "active", "2026-01-01", "2026-01-01", 0)'
+            )->execute([$this->supplierId, $id, $office, $code]);
+        }
+        $page = $this->repository->listForYear($this->supplierId, self::YEAR, 2, 0, 'TEST_');
+        self::assertSame([$id], $this->ids($page));
+        self::assertSame(1, $page['total']);
+    }
+
     public function testPageIsBoundedAndTotalCountsTheWholeList(): void
     {
         for ($i = 0; $i < 6; ++$i) {

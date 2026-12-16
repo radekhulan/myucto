@@ -491,8 +491,9 @@ final class RegistrationXmlReader
             formerSurname: $this->attribute($name, 'ona'),
             vcp: $this->attribute($client, 'vcp'),
             endedByDeath: $this->attribute($job, 'endbydeath') === 'A',
-            terminationReasonCode: $this->attribute($unemployment, 'rsnterempl')
-                ?? $this->attribute($unemployment, 'rsnterrel'),
+            terminationReasonCode: $this->attribute($unemployment, 'rsnterempl'),
+            serviceTerminationReasonCode: $this->attribute($unemployment, 'rsnterrel'),
+            unemploymentEmploymentType: $this->attribute($unemployment, 'typeempl'),
         );
     }
 

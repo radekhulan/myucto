@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\Payroll\PayrollEmployerPolicyRepository;
+use MyInvoice\Repository\Payroll\PayrollInputFilter;
 use MyInvoice\Repository\Payroll\PayrollInputRepository;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Run\PayrollRunSnapshotBuilder;
@@ -89,6 +90,36 @@ final class PayrollInputWholeCrownsTest extends TestCase
         if (isset($this->db) && $this->db->pdo()->inTransaction()) {
             $this->db->pdo()->rollBack();
         }
+    }
+
+    public function testRoundingPreviewsOnlyFilteredRowsAndRejectsStalePreview(): void
+    {
+        $person = $this->employment('Syntetická Brigádnice');
+        $provision = $this->component('PROVIZE', 'Provize', 'included');
+        $weekend = $this->component('VIKEND', 'Víkendový příplatek', 'included');
+        $id = $this->input($person, $provision, 123_450, 'approved');
+        $other = $this->input($person, $weekend, 10_001, 'draft');
+        $filter = new PayrollInputFilter(self::PERIOD, componentIds: [$provision['id']]);
+        $round = fn (bool $preview, ?string $hash = null): array => $this->inputs->roundUpToWholeCrowns(
+            $this->supplierId, self::PERIOD, null, true, $this->actorId, $filter, $preview, $hash,
+        );
+        $amount = fn (int $row): int => (int) $this->db->pdo()
+            ->query("SELECT amount_minor FROM payroll_inputs WHERE id = {$row}")->fetchColumn();
+        $preview = $round(true);
+        self::assertSame([$id], array_column($preview['rounded'], 'id'));
+        self::assertSame(123_450, $amount($id));
+        $this->db->pdo()->exec("UPDATE payroll_inputs SET amount_minor = 123451 WHERE id = {$id}");
+        try {
+            $round(false, $preview['preview_hash']);
+            self::fail('Změněná data nelze zaokrouhlit bez nového náhledu.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertStringContainsString('náhled', $exception->getMessage());
+        }
+        self::assertSame(123_451, $amount($id));
+        $fresh = $round(true);
+        self::assertSame($fresh['rounded'], $round(false, $fresh['preview_hash'])['rounded']);
+        self::assertSame(123_500, $amount($id));
+        self::assertSame(10_001, $amount($other));
     }
 
     public function testHalereInputsBlockRunAndBulkRoundingFixesThemUp(): void

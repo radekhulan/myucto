@@ -253,6 +253,7 @@ final class PayrollEmploymentRepository
             // Rozhodnutí o mazání patří i do seznamu — jinak by frontend musel
             // nabízet akci naslepo a důvod blokace by se dozvěděl až po kliknutí.
             $deletion = $this->deletion->canDelete($supplierId, $employmentId);
+            $terms = $this->terms($supplierId, $employmentId);
             $result[] = [
                 'id' => $employmentId,
                 'employee_id' => (int) $row['employee_id'],
@@ -262,7 +263,7 @@ final class PayrollEmploymentRepository
                 'code' => (string) $row['code'],
                 'relation_type' => $relationType,
                 'statutory_partner' => (bool) $row['statutory_partner'],
-                'meal_entitlement_basis' => (string) $row['meal_entitlement_basis'],
+                'meal_entitlement_basis' => (string) ($terms[0]['meal_entitlement_basis'] ?? $row['meal_entitlement_basis']),
                 'status' => (string) $row['status'],
                 'is_primary' => (bool) $row['is_primary'],
                 'start_date' => $row['start_date'] === null ? null : (string) $row['start_date'],
@@ -291,7 +292,7 @@ final class PayrollEmploymentRepository
                 ),
                 'tax_declaration' => $taxDeclaration,
                 'health_insurer' => $healthInsurer,
-                'terms' => $this->terms($supplierId, $employmentId),
+                'terms' => $terms,
                 'settled_through' => $this->settledThrough($supplierId, $employmentId),
                 'locked_run_gaps' => $lockedRunGaps[$employmentId] ?? [],
                 'checklist' => $this->checklist($supplierId, $employmentId),
@@ -387,6 +388,7 @@ final class PayrollEmploymentRepository
             ]);
             $employmentId = (int) $this->db->pdo()->lastInsertId();
             $this->logReleasedPrimaries($supplierId, $employeeId, $releasedPrimaries, $employmentId, $primaryFrom, $userId);
+            $data['terms']['meal_entitlement_basis'] ??= $data['meal_entitlement_basis'];
             $this->insertTerms($supplierId, $employmentId, $data['terms'], $userId);
             $this->alignIdentityStart($supplierId, $employeeId);
             $this->insertEvent(
@@ -605,6 +607,8 @@ final class PayrollEmploymentRepository
                 'remuneration_basis_kind' => $previous['remuneration_basis_kind'] ?? null,
                 'remuneration_basis' => $previous['remuneration_basis'] ?? null,
             ];
+            $previousBasis = $previous['meal_entitlement_basis'] ?? (string) $employment['meal_entitlement_basis'];
+            $data['meal_entitlement_basis'] ??= $previous['meal_entitlement_basis'];
             $this->assertMonthlyTransition($previous, $data, $replaceMonthlyGross, $monthlyGrossMinor);
             $data['monthly_gross_minor'] = $data['remuneration_type'] === 'hourly' ? null : ($replaceMonthlyGross
                 ? $monthlyGrossMinor
@@ -654,6 +658,16 @@ final class PayrollEmploymentRepository
                     $predecessor,
                     $employment,
                 );
+            }
+
+            $newBasis = $data['meal_entitlement_basis'] ?? (string) $employment['meal_entitlement_basis'];
+            if ($previousBasis !== $newBasis) {
+                $this->assertMealBasisOpen($supplierId, $employeeId, min($storedFrom, $movedFrom), $storedTo);
+            } elseif ($movedFrom !== $storedFrom
+                && $previousBasis !== ($predecessor['meal_entitlement_basis'] ?? (string) $employment['meal_entitlement_basis'])
+            ) {
+                $movedTo = (new \DateTimeImmutable(max($storedFrom, $movedFrom)))->modify('-1 day')->format('Y-m-d');
+                $this->assertMealBasisOpen($supplierId, $employeeId, min($storedFrom, $movedFrom), $movedTo);
             }
 
             $this->updateTerms($supplierId, (int) $previous['id'], $data);
@@ -828,6 +842,11 @@ final class PayrollEmploymentRepository
             // Nová verze platí od svého data napořád — nesmí začít v měsíci,
             // za který je mzda zaúčtovaná nebo vyplacená, ani před ním.
             $this->assertTermsOpenFrom($supplierId, $employmentId, (string) $data['effective_from'], null);
+            $previousBasis = $previous['meal_entitlement_basis'] ?? (string) $employment['meal_entitlement_basis'];
+            $data['meal_entitlement_basis'] ??= $previous['meal_entitlement_basis'] ?? null;
+            if (($data['meal_entitlement_basis'] ?? $previousBasis) !== $previousBasis) {
+                $this->assertMealBasisOpen($supplierId, $employeeId, (string) $data['effective_from'], null);
+            }
             $this->assertRemunerationChange($supplierId, $employmentId, $previous, $data, $employment, null, null, $endRecurringBase, $userId);
             $data['monthly_gross_minor'] = $data['remuneration_type'] === 'hourly' ? null : ($replaceMonthlyGross
                 ? $monthlyGrossMinor
@@ -1427,52 +1446,33 @@ final class PayrollEmploymentRepository
             $ip,
             $userAgent,
         ): array {
-            $owner = $this->db->pdo()->prepare(
-                'SELECT employee_id
-                   FROM payroll_employments
-                  WHERE supplier_id = ? AND id = ?'
-            );
-            $owner->execute([$supplierId, $employmentId]);
-            $employeeId = $owner->fetchColumn();
-            if ($employeeId === false) {
-                throw new PayrollEmploymentNotFoundException('Pracovní vztah nebyl nalezen.');
-            }
-            $this->lockEmployee($supplierId, (int) $employeeId);
             $employment = $this->lockEmployment($supplierId, $employmentId, $expectedVersion);
-            $previous = (string) $employment['meal_entitlement_basis'];
+            $employeeId = (int) $employment['employee_id'];
+            $this->lockEmployee($supplierId, $employeeId);
+            $terms = $this->latestTermsForUpdate($supplierId, $employmentId);
+            $previous = $terms['meal_entitlement_basis'] ?? (string) $employment['meal_entitlement_basis'];
             if ($previous === $basis) {
-                return $this->find(
-                    $supplierId,
-                    (int) $employment['employee_id'],
-                    $employmentId,
-                );
+                return $this->find($supplierId, $employeeId, $employmentId);
             }
-            $activeMealInput = $this->db->pdo()->prepare(
-                'SELECT 1
-                   FROM payroll_inputs input
-                   JOIN payroll_benefit_accumulators accumulator
-                     ON accumulator.supplier_id = input.supplier_id
-                    AND accumulator.input_id = input.id
-                  WHERE input.supplier_id = ?
-                    AND input.employee_id = ?
-                    AND input.status IN ("approved", "locked")
-                    AND input.benefit_basket = "meal_per_shift"
-                    AND accumulator.status = "active"
-                  LIMIT 1'
-            );
-            $activeMealInput->execute([$supplierId, (int) $employeeId]);
-            if ($activeMealInput->fetchColumn() !== false) {
-                throw new PayrollMealEntitlementBasisLockedException();
+            $from = (string) ($terms['effective_from'] ?? $employment['actual_start_date'] ?? $employment['start_date'] ?? '2000-01-01');
+            $to = $terms['effective_to'] ?? null;
+            $this->assertMealBasisOpen($supplierId, $employeeId, $from, $to);
+
+            if ($terms === null) {
+                $this->db->pdo()->prepare(
+                    'UPDATE payroll_employments SET meal_entitlement_basis = ?
+                      WHERE supplier_id = ? AND id = ?'
+                )->execute([$basis, $supplierId, $employmentId]);
+            } else {
+                $this->db->pdo()->prepare(
+                    'UPDATE payroll_employment_terms SET meal_entitlement_basis = ?, row_version = row_version + 1
+                      WHERE supplier_id = ? AND id = ?'
+                )->execute([$basis, $supplierId, (int) $terms['id']]);
             }
-            $update = $this->db->pdo()->prepare(
-                'UPDATE payroll_employments
-                    SET meal_entitlement_basis = ?, row_version = row_version + 1
-                  WHERE supplier_id = ? AND id = ? AND row_version = ?'
-            );
-            $update->execute([$basis, $supplierId, $employmentId, $expectedVersion]);
-            if ($update->rowCount() !== 1) {
-                throw new PayrollEmploymentConflictException($expectedVersion);
-            }
+            $this->db->pdo()->prepare(
+                'UPDATE payroll_employments SET row_version = row_version + 1
+                  WHERE supplier_id = ? AND id = ?'
+            )->execute([$supplierId, $employmentId]);
             $this->activityLogger->log(
                 'payroll.employment.meal_entitlement_basis_changed',
                 $userId,
@@ -1486,6 +1486,30 @@ final class PayrollEmploymentRepository
 
             return $this->find($supplierId, (int) $employment['employee_id'], $employmentId);
         });
+    }
+
+    private function assertMealBasisOpen(int $supplierId, int $employeeId, string $from, ?string $to): void
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT period_start
+               FROM payroll_inputs FORCE INDEX (idx_payroll_input_meal_basis_lock)
+              WHERE supplier_id = ? AND employee_id = ?
+                AND benefit_basket = "meal_per_shift" AND status IN ("approved", "locked")
+                AND period_start >= ? AND period_start <= ?
+              ORDER BY period_start
+              LIMIT 1
+              FOR UPDATE'
+        );
+        $stmt->execute([
+            $supplierId,
+            $employeeId,
+            substr($from, 0, 7) . '-01',
+            $to === null ? '9999-12-01' : substr($to, 0, 7) . '-01',
+        ]);
+        $period = $stmt->fetchColumn();
+        if (is_string($period)) {
+            throw new PayrollMealEntitlementBasisLockedException($period);
+        }
     }
 
     /**
@@ -2378,7 +2402,7 @@ final class PayrollEmploymentRepository
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT terms.id, terms.office_id, office.code AS office_code,
-                    terms.effective_from, terms.effective_to,
+                    terms.effective_from, terms.effective_to, terms.meal_entitlement_basis,
                     terms.contract_signed_on, terms.planned_start_on,
                     terms.actual_start_on, terms.fixed_term_end_on,
                     terms.monthly_gross_minor, terms.remuneration_type,
@@ -2599,10 +2623,10 @@ final class PayrollEmploymentRepository
                  health_association_member,
                  jmhz_workplace_address_point_code, jmhz_workplace_street,
                  jmhz_workplace_house_number, jmhz_workplace_orientation_number,
-                 jmhz_workplace_postal_code, jmhz_state_prosecutor)
+                 jmhz_workplace_postal_code, jmhz_state_prosecutor, meal_entitlement_basis)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                      ?, ?, ?, ?, ?, ?, ?,
-                     ?, ?, ?, ?, ?, ?)'
+                     ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $supplierId,
             $employmentId,
@@ -2663,6 +2687,7 @@ final class PayrollEmploymentRepository
             $data['jmhz_risk_categorization_code'] ?? null,
             (int) ($data['health_association_member'] ?? false),
             ...self::workplaceAddressValues($data),
+            $data['meal_entitlement_basis'] ?? null,
         ]);
     }
 
@@ -2731,7 +2756,7 @@ final class PayrollEmploymentRepository
                  health_association_member = ?,
                  jmhz_workplace_address_point_code = ?, jmhz_workplace_street = ?,
                  jmhz_workplace_house_number = ?, jmhz_workplace_orientation_number = ?,
-                 jmhz_workplace_postal_code = ?, jmhz_state_prosecutor = ?,
+                 jmhz_workplace_postal_code = ?, jmhz_state_prosecutor = ?, meal_entitlement_basis = ?,
                  row_version = row_version + 1
                WHERE supplier_id = ? AND id = ?'
         )->execute([
@@ -2790,6 +2815,7 @@ final class PayrollEmploymentRepository
             $data['jmhz_risk_categorization_code'] ?? null,
             (int) ($data['health_association_member'] ?? false),
             ...self::workplaceAddressValues($data),
+            $data['meal_entitlement_basis'] ?? null,
             $supplierId,
             $termsId,
         ]);

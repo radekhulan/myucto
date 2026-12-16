@@ -5613,6 +5613,21 @@
       "delete_failed": "The empty payroll run could not be deleted.",
       "load_failed": "Payroll runs could not be loaded.",
       "inputs_link": "Payroll inputs and export",
+      "component_summary": {
+        "title": "Summary by pay component",
+        "revision": "{period} · revision {revision}",
+        "download": "Download XLSX",
+        "load_failed": "Could not load the pay component summary.",
+        "download_failed": "Could not download the pay component summary.",
+        "no_result": "The payroll run has no result yet.",
+        "empty": "There are no pay components in this result.",
+        "code": "Code",
+        "name": "Pay component",
+        "people": "People",
+        "inputs": "Inputs",
+        "amount": "Amount",
+        "total": "Total"
+      },
       "breakdown_show": "Show per-employee breakdown",
       "breakdown_hide": "Hide per-employee breakdown",
       "breakdown_failed": "The per-employee breakdown could not be loaded. Please try again.",
@@ -5672,6 +5687,23 @@
         "hint": "For a larger company the step can take tens of seconds. Keep the page open; clicking again or reloading the page will not run the step twice."
       },
       "command_done": "Payroll run status was changed.",
+      "employment_repair": {
+        "action": "Correct inputs",
+        "title": "Correct employment inputs",
+        "pending": "An employment input correction is open. Complete or discard it before approving the run.",
+        "resume": "Resume correction",
+        "release_hint": "Current results remain available. Your amount changes are saved together with the recalculation.",
+        "reason": "Reason for correction",
+        "release": "Open input correction",
+        "amounts_hint": "Edit the input amounts in CZK. Recalculation creates a new run revision. The allocation of the employer’s social insurance cost on payslips may change. Other employees’ wages and deductions stay the same.",
+        "recalculate": "Save and recalculate employment",
+        "discard": "Discard correction",
+        "discard_confirm": "Discard the open correction for this employment?",
+        "done": "The employment inputs were corrected and the run was recalculated.",
+        "discarded": "The employment correction was discarded.",
+        "failed": "Unable to correct the employment inputs.",
+        "stale": "The correction is no longer open. The run has been refreshed."
+      },
       "command_toast": {
         "excluded": "{name}: the person is excluded from the run.",
         "included": "{name}: the person is back in the run.",
@@ -5820,6 +5852,9 @@
           "payable_after_enforcement_minor": "Payable after enforcement"
         },
         "event": {
+          "employment_repair_release": "Employment input correction opened",
+          "employment_repair_recalculate": "Employment inputs corrected and recalculated",
+          "employment_repair_discard": "Employment input correction discarded",
           "created": "Run created",
           "lock_inputs": "Inputs locked",
           "calculate": "Payroll calculated",
@@ -7001,6 +7036,7 @@
         "discard_edit": "Discard unsaved changes to this payroll input?",
         "preview_failed": "The input impact could not be checked.",
         "preview_status": {
+          "benefit_taxable": "The contribution has a taxable amount",
           "supported": "The input can be processed safely.",
           "manual_review": "The input requires manual review.",
           "not_supported": "The input is not supported.",
@@ -7016,7 +7052,7 @@
         "cancelled": "The monthly input was cancelled.",
         "cancel_failed": "The monthly input could not be cancelled.",
         "reverse_benefit": "Reverse benefit",
-        "locked_hint": "A payroll run holds this input. Cancel an unapproved run (inputs and attendance are kept), then correct or cancel the input. An approved run can only be fixed with a correction revision (Request correction).",
+        "locked_hint": "For a calculated run awaiting approval, open the people table and select Correct inputs. For an approved run, select Request correction.",
         "locked_open_run": "Open payroll run",
         "employment_open_end": "ongoing",
         "employment_outside_period": {
@@ -7040,6 +7076,14 @@
           "calendar_day": "calendar days without scheduled shifts",
           "mixed": "scheduled shifts and calendar days evaluated per employment"
         },
+        "meal_paid_count": "Number of contributions paid",
+        "meal_paid_count_hint": "If the company and statutory counts differ, enter the number of equal contributions paid for documented days or shifts that meet the statutory conditions.",
+        "meal_company_entitlement": "The company threshold of {minutes} min qualifies for {count} contributions.",
+        "reverse_meals_confirm": "Reverse {count} approved meal contributions? Enter one reason for all reversals.",
+        "reverse_meals_reason": "Enter a reversal reason between 1 and 190 characters.",
+        "reverse_meals_done": "Reversed {count} meal contributions.",
+        "reverse_meals_selected": "Reverse meal contributions ({count})",
+        "meal_open_attendance": "Open attendance for {employment}",
         "meal_evidence_complete": "The attendance evidence is complete and closed.",
         "meal_evidence_incomplete": "The evidence is incomplete; the input cannot yet be approved as exempt.",
         "meal_missing": {
@@ -7048,7 +7092,7 @@
           "attendance_missing": "Attendance, shifts and worked time are missing for the period.",
           "attendance_month_open": "The attendance month is not closed.",
           "shift_schedule_missing": "The published shift schedule is missing for a shift-based employment.",
-          "meal_basis_conflict": "The selected calendar-day regime conflicts with published shifts.",
+          "meal_basis_conflict": "The calendar-day method conflicts with published shifts. Open attendance and select Unpublish shifts in More actions.",
           "calendar_day_break_allocation_missing": "A cross-midnight interval does not document which calendar day contains the break. Split the interval or provide more precise evidence."
         },
         "approve_all": "Approve all ({count})",
@@ -7082,7 +7126,7 @@
         "cancel_matching_confirm": "Cancel {count} drafts matching the filter? They disappear from the list and stop blocking the payroll run. This cannot be undone.",
         "round_whole_crowns": "Round inputs up to whole crowns",
         "round_whole_crowns_hint": "The monthly employer report states earnings in whole crowns. Inputs with hellers in the period are rounded up, in the employee's favour.",
-        "round_whole_crowns_confirm": "Round inputs with hellers in this period up to whole crowns? Drafts and approved inputs not yet locked by a payroll run will change.",
+        "round_whole_crowns_confirm": "Period {period}. The current filter selects {count} inputs to round up. Skipped inputs total {skipped}.",
         "round_whole_crowns_ok": "Round up",
         "round_whole_crowns_done": "Inputs rounded: {count}. Left unchanged: {skipped}.",
         "round_whole_crowns_none": "No inputs in this period have hellers that the monthly report would reject.",
@@ -7106,7 +7150,7 @@
         "cancel_selected": "Cancel selected",
         "cancel_selected_confirm": "Cancel {count} selected drafts? This cannot be undone.",
         "clear_selection": "Clear selection",
-        "select_page": "Select all drafts on this page",
+        "select_page": "Select all eligible inputs on this page",
         "select_row": "Select input",
         "time_delta": "Difference after attendance recalculation",
         "time_delta_hint": "Attendance was recalculated after approval and only the difference against the earlier inputs of the same component was recorded. Payroll uses the sum of all these inputs for the month, rounded once per month and surcharge type.",
@@ -7121,6 +7165,7 @@
         "edit_origin_hint": "This input comes from an import. Employee, employment, component and external identifier stay as imported; you can change the amount and quantity."
       },
       "import": {
+        "meal_taxable": "The estimated taxable portion of meal contributions is {amount}. The split is verified when the inputs are approved.",
         "title": "Monthly input import",
         "hint": "Run a preview first. It writes nothing and shows valid rows, errors and duplicates. Only the exact same file and period that were previewed can be applied.",
         "columns_hint": "Columns: employment_id, employment_code, component_code, amount_minor, external_id; source_period and quantity_milliunits are optional. Amounts are in minor currency units.",
@@ -8077,6 +8122,12 @@
         "long_warning": "The record lasts {hours} h, i.e. longer than 12 hours. Check that the end date is right.",
         "save_and_next": "Save and next day"
       },
+      "unpublish_shifts": {
+        "action": "Unpublish shifts",
+        "confirm": "Unpublish {count} shifts for {name} in {period}? The original shifts stay in history and work entries are kept.",
+        "done": "Unpublished {count} shifts.",
+        "failed": "Unable to unpublish the shifts."
+      },
       "plan_shifts": {
         "action": "Schedule shifts from calendar",
         "short_hint": "Plans shifts on working days. Only needed for wage compensation during sickness and holiday with irregular working hours.",
@@ -8127,7 +8178,7 @@
         "blocked_flag_category": "Bulk filling only makes sense for regular work and overtime. Flags (night, weekend, holiday, difficult environment) are entered on specific days.",
         "problems": {
           "unparsable": "The hours cannot be read. Write them as “8”, “8:30” or “7.5”.",
-          "delete_unsupported": "The grid does not delete records — deletion is a revision with a reason. Use the row editor.",
+          "delete_unsupported": "Use the trash button by a cell to cancel its saved entry. If the day has several entries of the same category, open the employment records.",
           "locked": "The day holds several records of the same category, so one number cannot replace them. Edit it in the row editor.",
           "crosses_midnight": "The day would run past midnight. Enter a shift across midnight in the row editor.",
           "invalid_wall_time": "That time does not exist on this day (daylight saving change). Enter the day in the row editor."
@@ -8148,10 +8199,15 @@
         }
       },
       "calendar": {
+        "edit_schedule": "Weekly schedule",
+        "valid_from": "New version effective from",
+        "minutes_per_day": "Working minutes for each day of the week",
+        "existing_date": "A version already starts on this date. Choose the effective date of the new schedule.",
+        "load_failed": "Could not load the schedule.",
         "default_name": "Regular working week",
         "create": "Create calendar",
         "short_hint": "Mon-Fri working week by the weekly working hours in the employment terms, from the first day of the employment in the month.",
-        "new_version_hint": "From day 1 of the month sets a Mon-Fri 8 h week and replaces the current schedule. For part-time work this raises the fund.",
+        "new_version_hint": "Creates a Mon–Fri week based on the contracted hours from the first employment day in the selected month and closes the previous version.",
         "new_version": "New calendar version",
         "saved": "The historical work-calendar version was saved.",
         "failed": "The calendar could not be saved."
@@ -9489,7 +9545,7 @@
           "social_jurisdictions": "Enter the country for a foreign regime. A supporting reference is optional. Automatic payroll does not support foreign regimes or mid-month changes of jurisdiction. Keep the actual dates from the documents.",
           "social_discount_claims": "Insurance discount for an employee drawing an old-age pension. If it is not claimed, pick “not claimed”.",
           "health_coverages": "Whether the person is subject to Czech health insurance and which insurer they are registered with.",
-          "health_month_evidence": "Left empty means the employee pays the top-up to the minimum assessment base — that is what the law says. Add a record only for the exception: an obstacle on the employer's side, or the choice of employer when there are several.",
+          "health_month_evidence": "The employee pays one third of the regular premium and the employer pays two thirds. The employee pays the full minimum top-up unless an obstacle on the employer’s side caused the shortfall. In that case the employer pays it. Add a record for an exception or to select the employer in concurrent employment.",
           "health_minimum_reductions": "Who the minimum assessment base does not apply to (Section 3(8) of Act No. 592/1992 Coll.): a state-insured person (pensioner, student, parent on parental leave…), a ZTP or ZTP/P card holder, someone who reached pension age without pension entitlement, a self-employed person paying advances at least from the minimum, and someone receiving only a foster carer reward. If the exception starts during a month, the minimum is reduced proportionally by days, so it is entered with an exact date. A documented working pensioner discount, the ZTP/P tax credit, sickness, quarantine, caring, maternity and parental leave are applied by the calculation itself; you do not need to enter them here.",
           "health_other_employer_bases": "With concurrent employments the minimum is assessed from the sum of the assessment bases with all employers. Enter the base the employee had with another employer for the month; which of them pays the top-up is set in the monthly evidence of the health minimum.",
           "social_pension_age": "The day the employee reached or will reach retirement age. From that day the activity has code D both in the pension insurance record and in the monthly report, and if no old-age pension is received, deducted periods are reported. Leave empty if you do not know the day; code D then does not arise.",
@@ -9799,8 +9855,8 @@
         "label": "Meal entitlement regime",
         "shift": "Work scheduled in shifts",
         "calendar_day": "Work not scheduled in shifts",
-        "hint": "Selects the statutory branch under Section 6(9)(b). Missing attendance shifts never changes the regime automatically.",
-        "locked": "The regime can no longer be changed because the employee has an approved meal contribution. Reverse the contribution first."
+        "hint": "Sets the statutory exemption method. Save a new version of the terms for a change effective on a specific date.",
+        "locked": "A meal contribution is already approved for {period}. Choose an effective date outside that period or reverse the contribution."
       },
       "not_applicable": "Not applicable",
       "reopen": "Reopen",
@@ -12504,6 +12560,10 @@
       "rounding_label": "Prorated wage and wage compensations",
       "rounding_ceil": "Up to whole crowns (Section 142(2) of the Labour Code)",
       "rounding_half_up": "Half up, as the previous payroll program did",
+      "meal_title": "Meal contributions",
+      "meal_minimum_label": "Company minimum work in minutes",
+      "meal_minimum_hint": "Enter 240 minutes for four hours, for example. Leave blank for the statutory minimum. The legal tax exemption limit is calculated separately.",
+      "meal_minimum_invalid": "Enter a whole number between 180 and 1440 minutes.",
       "posting_granularity_title": "Payroll posting",
       "posting_granularity_hint": "How the payroll charge is written to the journal. In summary the lines (pairs in the single entry form) are for the whole company and cost centre. Per employee each employee has own lines with the personal number and the employer insurance is split to the employee's employments, which suits controlling. Amounts and accounts do not change. The choice applies to payroll runs recalculated after saving.",
       "posting_granularity_label": "Payroll charge",
@@ -12623,6 +12683,9 @@
         "travel_expenses": "Travel expenses",
         "leave_entitlement_weeks": "Company leave allowance (weeks)",
         "leave_entitlement_weeks_hint": "At least 4 weeks; 5 is a common company allowance. An employment-level exception can override it.",
+        "holiday_average": "Reduce monthly wages for public holidays and pay compensation at average earnings",
+        "holiday_average_hint": "The payroll run uses holiday hours from the approved working month and the approved average earnings. The policy must start on the first day of a month and, if it ends, end on the last day of a month.",
+        "holiday_average_validity": "For holiday compensation, set an effective period that starts on the first day of a month and ends on the last day of a month.",
         "automation": "Automation",
         "automation_title": "Approval and automated steps",
         "automation_hint": "Automatic posting turned off does not mean nothing is posted — you simply trigger the posting of an approved revision yourself. Calculation and payment preparation are always started manually.",
@@ -14769,6 +14832,8 @@
     "discountIntents": {
       "title": "Insurance discount intent",
       "intro": "The employer discount for short working hours is reported in the monthly report, but the entitlement comes from a different filing: the notification of intent (OZUSPOJ). Without it the Czech Social Security Administration will not recognise the discount and the deducted premium becomes a debt. The discount is applied only once the intent carries the delivery date from the CSSA protocol.",
+      "importHint": "If another system already reported the intent, upload the accepted OZUSPOJ XML and enter the delivery date from the ČSSZ report. Employee registration alone does not establish an intent.",
+      "importAccepted": "Import accepted OZUSPOJ",
       "legalBasis": "Sections 7a(5), 7c and 23d-23f of Act No. 589/1992 Coll.; OZUSPOJ23 data message.",
       "person": "Person",
       "employment": "Employment",
@@ -38141,7 +38206,7 @@
     },
     "bulk": {
       "title": "Bulk absence approval",
-      "hint": "{count} absences will be approved. Annual leave is also recorded in the leave ledger.",
+      "hint": "{count} absences match the filter and await a decision. Approving leave records the hours in the leave ledger.",
       "select": "Select absence — {name}",
       "select_page": "Select pending on this page",
       "clear_selection": "Clear selection",
@@ -38149,11 +38214,21 @@
       "confirm": "Approve {count}",
       "approved": "{count} absences approved.",
       "failed": "{count} absences could not be approved.",
-      "blocked_no_candidates": "None of the selected rows can be approved in bulk.",
-      "excluded": {
-        "title": "{count} rows cannot be approved in bulk",
-        "sickness_checklist": "Sickness and quarantine are approved only after confirming insurance participation and ruling out a conflicting benefit — review them individually on the card."
-      }
+      "blocked_no_candidates": "No pending absences match the filter.",
+      "approve_all": "Approve all pending absences",
+      "filter_type": "Absence type",
+      "all_types": "All types",
+      "sickness_count": "Sickness and quarantine in this batch ({count})",
+      "sickness_hint": "These confirmations apply to the entire batch. Cases with missing evidence appear in the list of exceptions.",
+      "sickness_insurance": "I verified sickness insurance coverage for all these sickness and quarantine cases.",
+      "sickness_benefit": "I confirmed that no overlapping benefit is payable for any of these sickness and quarantine cases.",
+      "window_title": "Set sickness compensation window",
+      "window_hint": "The selection contains {count} sickness and quarantine cases awaiting a decision.",
+      "window_history": "Calculate from previous approved parts of the same case",
+      "window_fixed": "Set the same number of days for the entire selection",
+      "window_days": "Days of the compensation window already used",
+      "window_updated": "Updated {count} compensation windows. {unchanged} were already up to date.",
+      "window_failed": "Could not set the compensation window for {count} absences."
     },
     "tabs": {
       "label": "Absence records",
@@ -42674,6 +42749,27 @@
       }
     },
     "attendance": {
+      "source_absences": {
+        "option": "Use approvals from the source system",
+        "hint": "Confirm that the absences in the source files were approved. MyÚčto approves documented days after its usual checks and lists exceptions in the report. Monthly totals of these absences remain available in the batch for reconciliation.",
+        "compensation_blocked": "Compensation is created from approved absences."
+      },
+      "report": {
+        "title": "Import report",
+        "counts": "Employments written {written} · Pay inputs {inputs_written} · People skipped {skipped} · Approved {approved} · Errors and exceptions {errors}",
+        "download": "Download XLSX",
+        "download_failed": "Could not download the report.",
+        "only_errors": "Errors and exceptions only",
+        "more": "Show more rows ({count})",
+        "open_absences": "Open absences",
+        "status": {
+          "approved": "Approved",
+          "already_approved": "Already approved",
+          "skipped": "Skipped",
+          "warning": "Warning",
+          "error": "Exception"
+        }
+      },
       "title": "Attendance",
       "hint": "Monthly import of data from an attendance system (e.g. GIRITON) from XLSX and CSV files. Columns are recognised by the mapping profile, which you set up once on the Column mapping tab. The result is a monthly summary of hours and payroll input drafts awaiting approval.",
       "no_permission": "You are not allowed to write payroll inputs, so the attendance import cannot run.",

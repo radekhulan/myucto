@@ -12,6 +12,7 @@ import { useToast } from '@/composables/useToast'
 import { btnFilled, btnOutline, btnOutlineSm, btnOutlineSmWrap, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 // Formátování je sdílené (useFormat) — místní kopie se rozcházely v locale i tvaru.
 import { formatDate, formatMoneyMinor as money, formatPeriod } from '@/composables/useFormat'
+import { payrollPersonOptions } from '@/components/payroll/payrollPersonOptions'
 import PayrollPersonSearchSelect from '@/components/payroll/PayrollPersonSearchSelect.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -23,6 +24,9 @@ import { usePayrollYearClosedToast } from '@/composables/usePayrollYearClosedToa
 import { localPayrollPeriod, payrollQueryPeriod } from '@/pages/payroll/payrollComponentsUi'
 import {
   payrollAbsenceApi,
+  type AbsenceBatchFilter,
+  type AbsenceBatchIssue,
+  type AbsenceBatchPreview,
   type AbsencePayload,
   type AbsenceType,
   type AverageBulkSkipped,
@@ -144,6 +148,7 @@ const selectedEmployeeId = ref<number | null>(null)
 const selectedEmploymentId = ref<number | null>(null)
 const filterFrom = ref(monthStart)
 const filterTo = ref(monthEnd)
+const filterAbsenceType = ref<AbsenceType | null>(null)
 const leaveYear = ref(periodYear)
 const minimumFormYear = year - 5
 const maximumFormYear = year + 2
@@ -483,12 +488,7 @@ const hasNoEmployments = computed(() => !loading.value && !loadFailed.value && e
  * se ale vedou k jednomu vztahu, takže ty v tomhle režimu nemají co ukázat.
  */
 const allEmployees = computed(() => selectedEmploymentId.value === null)
-const personOptions = computed(() => Array.from(
-  new Map(employments.value.map(item => [item.employee_id, {
-    value: item.employee_id,
-    label: item.full_name,
-  }])).values(),
-))
+const personOptions = computed(() => payrollPersonOptions(employments.value))
 const employmentOptions = computed(() => employments.value
   .filter(item => item.employee_id === selectedEmployeeId.value)
   .map(item => ({
@@ -876,6 +876,7 @@ async function loadData() {
       payrollAbsenceApi.absencesPage(filterFrom.value, filterTo.value, employmentId ?? undefined, {
         limit: absencePageSize,
         offset: absenceOffset.value,
+        ...(filterAbsenceType.value ? { absenceType: filterAbsenceType.value } : {}),
       }),
       employmentId === null
         ? Promise.resolve<AverageSnapshot[]>([])
@@ -922,7 +923,7 @@ async function loadData() {
   }
 }
 
-const absenceDataKey = computed(() => JSON.stringify([selectedEmploymentId.value, filterFrom.value, filterTo.value, absenceOffset.value, leaveYear.value]))
+const absenceDataKey = computed(() => JSON.stringify([selectedEmploymentId.value, filterFrom.value, filterTo.value, filterAbsenceType.value, absenceOffset.value, leaveYear.value]))
 const currentAbsenceData = computed(() => loadedAbsenceKey.value === absenceDataKey.value)
 
 // Stránkuje sdílená `PaginationBar` (číslo stránky od jedné); server zná offset.
@@ -1149,49 +1150,23 @@ async function decide(
   }
 }
 
-/**
- * Hromadné schválení nad vybranými řádky.
- *
- * Why: rozhodnout několik set žádostí po jedné kartě je práce na celý den.
- * Dávka ale nesmí rozhodnout nic, co rozhodnutí teprve vyžaduje: u DPN
- * a karantény server schválení odmítne, dokud není potvrzena účast na pojištění
- * a vyloučen souběh dávky, a to je posouzení konkrétního případu. Takové řádky
- * se z dávky vyřadí — ale NEZAHODÍ: vypíšou se jménem i důvodem, ať je vidět,
- * koho zbývá odbavit ručně.
- */
-type BulkExclusion = { absenceId: number; name: string; reason: string }
-type ApproveFailure = { absenceId: number; name: string; message: string }
-
-const bulkApprovalOpen = ref(false)
-const approveFailures = ref<ApproveFailure[]>([])
+const bulkFilter = ref<AbsenceBatchFilter | null>(null)
+const bulkPreview = ref<AbsenceBatchPreview | null>(null)
+const bulkPreviewLoading = ref(false)
+const bulkError = ref('')
+const bulkConfirmInsurance = ref(false)
+const bulkConfirmBenefit = ref(false)
+const bulkWindowMode = ref<'history' | 'fixed'>('history')
+const bulkWindowDays = ref('')
+const bulkFixedDaysValid = computed(() => /^\d+$/.test(bulkWindowDays.value) && Number(bulkWindowDays.value) <= 21)
+const approveFailures = ref<AbsenceBatchIssue[]>([])
+const lastBatchWasWindow = ref(false)
+let bulkPreviewSequence = 0
 
 const selectableAbsences = computed(() =>
   absences.value.filter(item => item.status === 'requested'))
-const bulkSelectedItems = computed(() =>
-  selectableAbsences.value.filter(item => selectedAbsenceIds.value.includes(item.id)))
 const allRequestedSelected = computed(() => selectableAbsences.value.length > 0
   && selectableAbsences.value.every(item => selectedAbsenceIds.value.includes(item.id)))
-
-function bulkExclusionReason(item: PayrollAbsence): string | null {
-  if (['dpn', 'quarantine'].includes(item.absence_type)) {
-    return t('payroll_absence.bulk.excluded.sickness_checklist')
-  }
-  return null
-}
-
-const bulkCandidates = computed(() =>
-  bulkSelectedItems.value.filter(item => bulkExclusionReason(item) === null))
-const bulkExclusions = computed<BulkExclusion[]>(() => bulkSelectedItems.value
-  .map(item => ({ item, reason: bulkExclusionReason(item) }))
-  .filter((row): row is { item: PayrollAbsence; reason: string } => row.reason !== null)
-  .map(row => ({
-    absenceId: row.item.id,
-    name: row.item.full_name,
-    reason: row.reason,
-  })))
-const bulkBlockedReason = computed<string | null>(() => bulkCandidates.value.length === 0
-  ? t('payroll_absence.bulk.blocked_no_candidates')
-  : null)
 
 function toggleAbsenceSelection(id: number) {
   selectedAbsenceIds.value = selectedAbsenceIds.value.includes(id)
@@ -1205,61 +1180,88 @@ function toggleAllRequested() {
     : selectableAbsences.value.map(item => item.id)
 }
 
-function openBulkApproval() {
-  if (bulkSelectedItems.value.length === 0) return
-  approveFailures.value = []
-  bulkApprovalOpen.value = true
+async function openBulkApproval(scope: 'selected' | 'all', sicknessOnly = false) {
+  if (scope === 'selected' && selectedAbsenceIds.value.length === 0) return
+  const filter: AbsenceBatchFilter = {
+    from: filterFrom.value,
+    to: filterTo.value,
+    ...(selectedEmploymentId.value !== null ? { employment_id: selectedEmploymentId.value } : {}),
+    ...(filterAbsenceType.value ? { absence_type: filterAbsenceType.value } : {}),
+    ...(scope === 'selected' ? { absence_ids: [...selectedAbsenceIds.value] } : {}),
+    ...(sicknessOnly ? { sickness_only: true } : {}),
+  }
+  bulkFilter.value = filter
+  bulkConfirmInsurance.value = false
+  bulkConfirmBenefit.value = false
+  bulkWindowMode.value = 'history'
+  bulkWindowDays.value = ''
+  await loadBulkPreview(filter)
+}
+
+async function loadBulkPreview(filter: AbsenceBatchFilter) {
+  const sequence = ++bulkPreviewSequence
+  bulkPreviewLoading.value = true
+  bulkPreview.value = null
+  bulkError.value = ''
+  try {
+    const preview = await payrollAbsenceApi.previewBatchApproval(filter)
+    if (sequence === bulkPreviewSequence) bulkPreview.value = preview
+  } catch (error: unknown) {
+    if (sequence === bulkPreviewSequence) {
+      bulkError.value = apiErrorMessage(error, t('payroll_absence.messages.load_failed'))
+    }
+  } finally {
+    if (sequence === bulkPreviewSequence) bulkPreviewLoading.value = false
+  }
 }
 
 function closeBulkApproval() {
-  bulkApprovalOpen.value = false
+  if (saving.value) return
+  bulkPreviewSequence++
+  bulkFilter.value = null
 }
 
-async function approveSelected() {
-  const items = bulkCandidates.value
-  if (items.length === 0) return
+async function applyBulkApproval() {
+  const filter = bulkFilter.value
+  const preview = bulkPreview.value
+  if (!filter || !preview?.total || saving.value) return
+  const windowOnly = filter.sickness_only === true
+  if (windowOnly && bulkWindowMode.value === 'fixed' && !bulkFixedDaysValid.value) return
   saving.value = true
-  // Nesbírá se PRVNÍ chyba, ale VŠECHNY: „nepodařilo se schválit 3 žádosti"
-  // znamená otevřít tři karty a hádat, která na čem spadla. Přečerpaná dovolená
-  // sem dopadne jako chyba se serverovou větou — potvrdit ji smí jen člověk,
-  // který vidí konkrétní čísla, ne dávka.
-  const failures: ApproveFailure[] = []
-  let approved = 0
-  const withoutShifts: string[] = []
-  const warnings: typeof approvalWarnings.value = []
-  for (const item of items) {
-    try {
-      const result = await payrollAbsenceApi.decide(item.id, {
-        row_version: item.row_version,
-        decision: 'approved',
-      })
-      approved += 1
-      warnings.push(...collectApprovalWarnings(item, result))
-      if (result.calculation?.warning === 'obstacle_without_published_shifts') {
-        withoutShifts.push(item.full_name)
-      }
-    } catch (error: any) {
-      failures.push({
-        absenceId: item.id,
-        name: item.full_name,
-        message: error?.response?.data?.error?.message
-          ?? t('payroll_absence.messages.save_failed'),
-      })
+  bulkError.value = ''
+  try {
+    const payload = { ...filter, selection_token: preview.selection_token }
+    const result = windowOnly
+      ? await payrollAbsenceApi.batchSicknessWindow({
+          ...payload,
+          mode: bulkWindowMode.value,
+          ...(bulkWindowMode.value === 'fixed' ? { sickness_window_carried_days: Number(bulkWindowDays.value) } : {}),
+        })
+      : await payrollAbsenceApi.batchApproval({
+          ...payload,
+          insurance_eligibility_confirmed: bulkConfirmInsurance.value,
+          conflicting_benefit_excluded: bulkConfirmBenefit.value,
+        })
+    lastBatchWasWindow.value = windowOnly
+    approveFailures.value = result.failures
+    approvalWarnings.value = result.warnings.map(warning => ({ name: warning.full_name, ...warning }))
+    if (windowOnly) {
+      toast.success(t('payroll_absence.bulk.window_updated', { count: result.updated, unchanged: result.unchanged }))
+    } else if (result.approved > 0) {
+      toast.success(t('payroll_absence.bulk.approved', { count: result.approved }))
     }
+    if (result.approved > 0 || result.updated > 0) emit('changed')
+    bulkFilter.value = null
+    selectedAbsenceIds.value = []
+    await loadData()
+  } catch (error: unknown) {
+    bulkError.value = apiErrorMessage(error, t('payroll_absence.messages.save_failed'))
+    if (apiErrorCode(error) === 'absence_selection_changed') {
+      bulkPreview.value = null
+    }
+  } finally {
+    saving.value = false
   }
-  approveFailures.value = failures
-  approvalWarnings.value = warnings
-  if (approved > 0) {
-    emit('changed')
-    toast.success(t('payroll_absence.bulk.approved', { count: approved }))
-  }
-  if (withoutShifts.length > 0) {
-    toast.warning(t('payroll_absence.obstacle.without_shifts', { name: withoutShifts.join(', ') }))
-  }
-  bulkApprovalOpen.value = false
-  selectedAbsenceIds.value = []
-  await loadData()
-  saving.value = false
 }
 
 function clearApproveFailures() {
@@ -1724,6 +1726,12 @@ watch(selectedEmploymentId, () => {
 // uživatele nechat stát na stránce, která už neexistuje.
 watch([filterFrom, filterTo], () => {
   absenceOffset.value = 0
+  selectedAbsenceIds.value = []
+})
+watch(filterAbsenceType, () => {
+  absenceOffset.value = 0
+  selectedAbsenceIds.value = []
+  void loadData()
 })
 watch(leaveYear, (selectedYear, previousYear) => {
   entitlementForm.leave_year = selectedYear
@@ -1889,7 +1897,7 @@ onMounted(loadView)
 
     <template v-else>
     <section v-if="!inlineEntry" class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm">
-      <div class="grid gap-4 md:grid-cols-4">
+      <div class="grid gap-4 md:grid-cols-3 xl:grid-cols-5">
         <div>
           <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.employee') }}</span>
           <!--
@@ -1923,6 +1931,13 @@ onMounted(loadView)
         <label>
           <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.to') }}</span>
           <DateInput v-model="filterTo" :class="fieldClass" />
+        </label>
+        <label>
+          <span class="mb-1 block text-xs font-medium text-neutral-600">{{ t('payroll_absence.bulk.filter_type') }}</span>
+          <select v-model="filterAbsenceType" :class="fieldClass" data-test="absence-filter-type">
+            <option :value="null">{{ t('payroll_absence.bulk.all_types') }}</option>
+            <option v-for="option in absenceTypeOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </select>
         </label>
       </div>
       <div class="mt-3 flex flex-wrap items-center justify-end gap-2">
@@ -2204,10 +2219,11 @@ onMounted(loadView)
       <section v-if="!inlineEntry || absences.length > 0 || inlineSavedDraft">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-lg font-semibold text-neutral-900">{{ t('payroll_absence.absences.list') }}</h2>
-          <div v-if="!inlineEntry && canWrite && selectableAbsences.length > 0" class="flex flex-wrap gap-2">
+          <div v-if="!inlineEntry && canWrite" class="flex flex-wrap gap-2">
             <button
               type="button"
               :class="btnOutline('neutral')"
+              v-if="selectableAbsences.length > 0"
               data-test="absence-select-all"
               @click="toggleAllRequested"
             >
@@ -2220,10 +2236,22 @@ onMounted(loadView)
               :class="btnFilled('success')"
               data-test="bulk-approve-open"
               :disabled="saving"
-              @click="openBulkApproval"
+              @click="openBulkApproval('selected')"
             >
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.badgeCheck" /></svg>
               {{ t('payroll_absence.bulk.approve', { count: selectedAbsenceIds.length }) }}
+            </button>
+            <button type="button" :class="btnFilled('success')" data-test="bulk-approve-all"
+              :disabled="saving || !filterFrom || !filterTo || filterTo < filterFrom" @click="openBulkApproval('all')">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.badgeCheck" /></svg>
+              {{ t('payroll_absence.bulk.approve_all') }}
+            </button>
+            <button v-if="filterAbsenceType === null || ['dpn', 'quarantine'].includes(filterAbsenceType)"
+              type="button" :class="btnOutline('neutral')" data-test="bulk-window-open"
+              :disabled="saving || !filterFrom || !filterTo || filterTo < filterFrom"
+              @click="openBulkApproval(selectedAbsenceIds.length ? 'selected' : 'all', true)">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.clock" /></svg>
+              {{ t('payroll_absence.bulk.window_title') }}
             </button>
           </div>
         </div>
@@ -2238,7 +2266,7 @@ onMounted(loadView)
           class="mb-4 rounded-xl border border-danger-500/40 bg-danger-50 p-4 text-sm text-danger-700"
         >
           <div class="flex flex-wrap items-start justify-between gap-3">
-            <p class="font-semibold">{{ t('payroll_absence.bulk.failed', { count: approveFailures.length }) }}</p>
+            <p class="font-semibold">{{ t(lastBatchWasWindow ? 'payroll_absence.bulk.window_failed' : 'payroll_absence.bulk.failed', { count: approveFailures.length }) }}</p>
             <button :class="btnOutline('neutral')" @click="clearApproveFailures">
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg>
               {{ t('common.close') }}
@@ -2247,11 +2275,12 @@ onMounted(loadView)
           <ul class="mt-2 space-y-2">
             <li
               v-for="failure in approveFailures"
-              :key="failure.absenceId"
+              :key="failure.id"
               data-test="absence-approve-error-row"
               class="border-t border-danger-500/20 pt-2 first:border-t-0 first:pt-0"
             >
-              <p class="font-medium">{{ failure.name }}</p>
+              <p class="font-medium">{{ failure.full_name }} · {{ failure.employment_code }}</p>
+              <p>{{ t(`payroll_absence.types.${failure.absence_type}`) }} · {{ formatDate(failure.date_from) }} – {{ formatDate(failure.date_to) }}</p>
               <p class="mt-0.5 max-w-prose leading-snug">{{ failure.message }}</p>
             </li>
           </ul>
@@ -3167,48 +3196,67 @@ onMounted(loadView)
     />
 
     <Modal
-      v-if="bulkApprovalOpen"
-      :title="t('payroll_absence.bulk.title')"
+      v-if="bulkFilter"
+      :title="t(bulkFilter.sickness_only ? 'payroll_absence.bulk.window_title' : 'payroll_absence.bulk.title')"
       width-class="max-w-xl"
       @close="closeBulkApproval"
     >
-      <form data-test="bulk-approve-form" class="space-y-4" @submit.prevent="approveSelected">
-        <p class="max-w-prose text-sm text-neutral-600">
-          {{ t('payroll_absence.bulk.hint', { count: bulkCandidates.length }) }}
-        </p>
-
-        <section
-          v-if="bulkExclusions.length"
-          data-test="bulk-approve-excluded"
-          class="rounded-lg border border-warning-500/40 bg-warning-50 p-3 text-sm text-warning-700"
-        >
-          <p class="font-medium">{{ t('payroll_absence.bulk.excluded.title', { count: bulkExclusions.length }) }}</p>
-          <ul class="mt-2 space-y-1">
-            <li v-for="row in bulkExclusions" :key="row.absenceId" data-test="bulk-approve-excluded-row">
-              <span class="font-medium">{{ row.name }}</span> - {{ row.reason }}
-            </li>
-          </ul>
-        </section>
+      <form data-test="bulk-approve-form" class="space-y-4" @submit.prevent="applyBulkApproval">
+        <p v-if="bulkPreviewLoading" role="status" class="text-sm text-neutral-600">{{ t('common.loading') }}</p>
+        <p v-if="bulkError" role="alert" class="rounded-lg bg-danger-50 p-3 text-sm text-danger-700">{{ bulkError }}</p>
+        <template v-if="bulkPreview">
+          <p v-if="bulkPreview.total === 0" class="text-sm text-neutral-600">{{ t('payroll_absence.bulk.blocked_no_candidates') }}</p>
+          <p v-else class="max-w-prose text-sm text-neutral-600" data-test="bulk-preview-count">
+            {{ t(bulkFilter.sickness_only ? 'payroll_absence.bulk.window_hint' : 'payroll_absence.bulk.hint', { count: bulkPreview.total }) }}
+          </p>
+          <fieldset v-if="bulkFilter.sickness_only && bulkPreview.total > 0" class="space-y-2 text-sm text-neutral-700">
+            <label class="flex items-center gap-2">
+              <input v-model="bulkWindowMode" type="radio" value="history" name="sickness-window-mode" :disabled="saving" />
+              {{ t('payroll_absence.bulk.window_history') }}
+            </label>
+            <label class="flex items-center gap-2">
+              <input v-model="bulkWindowMode" type="radio" value="fixed" name="sickness-window-mode" :disabled="saving" />
+              {{ t('payroll_absence.bulk.window_fixed') }}
+            </label>
+            <label v-if="bulkWindowMode === 'fixed'" class="block">
+              <span class="mb-1 block">{{ t('payroll_absence.bulk.window_days') }}</span>
+              <input v-model="bulkWindowDays" type="text" inputmode="numeric" :class="fieldClass" :disabled="saving" />
+            </label>
+          </fieldset>
+          <fieldset v-else-if="bulkPreview.sickness_total > 0" class="space-y-2 rounded-lg border border-warning-500/40 bg-warning-50 p-3 text-sm text-warning-700">
+            <legend class="px-1 font-medium">{{ t('payroll_absence.bulk.sickness_count', { count: bulkPreview.sickness_total }) }}</legend>
+            <p>{{ t('payroll_absence.bulk.sickness_hint') }}</p>
+            <label class="flex items-start gap-2">
+              <input v-model="bulkConfirmInsurance" type="checkbox" class="mt-1" :disabled="saving" data-test="bulk-dpn-insurance" />
+              {{ t('payroll_absence.bulk.sickness_insurance') }}
+            </label>
+            <label class="flex items-start gap-2">
+              <input v-model="bulkConfirmBenefit" type="checkbox" class="mt-1" :disabled="saving" data-test="bulk-dpn-benefit" />
+              {{ t('payroll_absence.bulk.sickness_benefit') }}
+            </label>
+          </fieldset>
+        </template>
 
         <div class="flex flex-wrap justify-end gap-2">
           <button type="button" :class="btnOutline('neutral')" :disabled="saving" @click="closeBulkApproval">
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg>
             {{ t('common.cancel') }}
           </button>
-          <button
+          <button v-if="bulkError && !bulkPreview" type="button" :class="btnOutline('neutral')"
+            :disabled="bulkPreviewLoading" @click="loadBulkPreview(bulkFilter)">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.cycle" /></svg>
+            {{ t('common.refresh') }}
+          </button>
+          <button v-if="bulkPreview?.total"
             type="submit"
             data-test="bulk-approve-confirm"
             :class="btnFilled('success')"
-            :disabled="saving || Boolean(bulkBlockedReason)"
-            :title="disabledTitle(Boolean(bulkBlockedReason), bulkBlockedReason)"
+            :disabled="saving || (bulkFilter.sickness_only && bulkWindowMode === 'fixed' && !bulkFixedDaysValid)"
           >
             <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.badgeCheck" /></svg>
-            {{ t('payroll_absence.bulk.confirm', { count: bulkCandidates.length }) }}
+            {{ t(bulkFilter.sickness_only ? 'common.save' : 'payroll_absence.bulk.confirm', { count: bulkPreview.total }) }}
           </button>
         </div>
-        <p v-if="bulkBlockedReason" :class="BTN_DISABLED_NOTE" data-test="bulk-approve-blocked">
-          {{ bulkBlockedReason }}
-        </p>
       </form>
     </Modal>
   </div>

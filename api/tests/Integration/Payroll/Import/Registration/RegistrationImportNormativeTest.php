@@ -477,6 +477,33 @@ final class RegistrationImportNormativeTest extends TestCase
         }
     }
 
+    public function testDeregistrationOnlyImportsUnambiguousEmploymentReasons(): void
+    {
+        $birthNumber = RegistrationXmlFixtures::birthNumber('1990-01-15', 'female', 1);
+        $a1 = [$this->file('a1.xml', RegistrationXmlFixtures::regzecA1(['bno' => $birthNumber]))];
+        $id = (int) $this->apply($a1, [$this->previewKey($a1)])['results'][0]['employment_id'];
+        $xml = RegistrationXmlFixtures::regzecA2(
+            $birthNumber, RegistrationXmlFixtures::oic(7), self::OID_ONE, '2026-08-31', ['rsnterempl' => '12'],
+        );
+        foreach (['rsnterempl="4"', 'rsnterempl="5"', 'rsnterempl="7"', 'rsnterempl="15"', 'rsnterrel="12"', 'typeempl="2" rsnterempl="12"'] as $attribute) {
+            $input = [$this->file('a2.xml', str_replace('rsnterempl="12"', $attribute, $xml))];
+            $preview = $this->imports->preview($this->supplierId, 'test', $input)['records'][0];
+            self::assertNotContains('termination_method', array_column($preview['changes'], 'field'), $attribute);
+        }
+        $a2 = [$this->file('a2.xml', $xml)];
+        $record = $this->imports->preview($this->supplierId, 'test', $a2)['records'][0];
+        self::assertContains('termination_method', array_column($record['changes'], 'field'));
+        $result = $this->apply($a2, [$record['key']])['results'][0];
+        self::assertContains('termination_reason', $result['operations']);
+        $changed = [$this->file('a2-new.xml', str_replace('rsnterempl="12"', 'rsnterempl="13"', $xml))];
+        $repeat = $this->imports->preview($this->supplierId, 'test', $changed)['records'][0];
+        self::assertNotContains('termination_method', array_column($repeat['changes'], 'field'));
+        self::assertSame('fixed_term_expiry', $this->scalar(
+            'SELECT termination_method FROM payroll_employment_terminations WHERE supplier_id = ? AND employment_id = ?',
+            [$this->supplierId, $id],
+        ));
+    }
+
     /** IMP-08: skončení úmrtím se zapíše jako způsob skončení a kód důvodu pro úřad práce se oznámí. */
     public function testDeregistrationByDeathIsRecordedAndReasonCodeReported(): void
     {

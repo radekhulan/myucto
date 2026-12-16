@@ -152,6 +152,24 @@ describe('EmployerPolicies — výchozí sazby příplatků', () => {
     vi.clearAllMocks()
   })
 
+  it('uloží volbu náhrady za svátek ve verzi politiky', async () => {
+    const wrapper = await mountComponent(true, [policy({
+      valid_from: '2026-07-01',
+      valid_to: '2026-07-31',
+    })])
+    await wrapper.findAll('button').find(button => button.text().includes('common.edit'))!.trigger('click')
+    await wrapper.get('[data-test="monthly-holiday-average"]').setValue(true)
+    await wrapper.findAll('button').find(button => button.text().includes('common.save'))!.trigger('click')
+    await flushPromises()
+
+    expect(m.updateEmployerPolicy).toHaveBeenCalledWith(41, expect.objectContaining({
+      valid_from: '2026-07-01',
+      valid_to: '2026-07-31',
+      pay_monthly_holiday_at_average: true,
+    }))
+    wrapper.unmount()
+  })
+
   it('pošle procento jako bázové body', async () => {
     const wrapper = await mountComponent(true, [])
 

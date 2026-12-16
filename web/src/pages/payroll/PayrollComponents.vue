@@ -23,6 +23,7 @@ import {
   type PayrollComponentValueKind,
   type PayrollInput,
   type PayrollInputFacets,
+  type PayrollInputWholeCrownsResult,
   type PayrollInputGroup,
   type PayrollInputsSummary,
   type PayrollInputImportPayload,
@@ -45,6 +46,7 @@ import PayrollFileDropzone, {
 import { btnFilled, btnOutline, btnOutlineSm, disabledTitle, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 import CodeNameFields from '@/components/ui/CodeNameFields.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
+import { payrollPersonOptions } from '@/components/payroll/payrollPersonOptions'
 import PayrollPersonSearchSelect from '@/components/payroll/PayrollPersonSearchSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
@@ -167,6 +169,10 @@ const loading = ref(false)
 const loadFailed = ref(false)
 const saving = ref(false)
 const components = ref<PayrollComponent[]>([])
+const activeManualInputComponents = computed(() =>
+  components.value.filter(component => component.is_active
+    && (component.frequency_kind === 'one_off' || component.exemption_basket === 'meal_per_shift')),
+)
 const recurring = ref<PayrollRecurringComponent[]>([])
 const RECURRING_COLUMNS: ColumnDef[] = [
   { key: 'employment', labelKey: 'payroll.components.fields.employment', required: true },
@@ -497,15 +503,7 @@ const canApprove = computed(() => auth.canWrite('payroll.approve'))
 const activeRegularComponents = computed(() =>
   components.value.filter(component => component.is_active && component.frequency_kind === 'regular'),
 )
-const activeOneOffComponents = computed(() =>
-  components.value.filter(component => component.is_active && component.frequency_kind === 'one_off'),
-)
-const personOptions = computed(() => Array.from(
-  new Map(employments.value.map(item => [item.employee_id, {
-    value: item.employee_id,
-    label: item.full_name,
-  }])).values(),
-))
+const personOptions = computed(() => payrollPersonOptions(employments.value))
 /**
  * Výběr vztahu ukáže i období platnosti a stav: stará skončená a nová
  * dohoda téže osoby se jinak lišily jen kódem a vstup se snadno zadal na
@@ -546,7 +544,7 @@ const regularComponentOptions = computed(() => activeRegularComponents.value.map
   label: item.name,
   secondary: item.code,
 })))
-const oneOffComponentOptions = computed(() => activeOneOffComponents.value.map(item => ({
+const manualInputComponentOptions = computed(() => activeManualInputComponents.value.map(item => ({
   value: item.id,
   label: item.name,
   secondary: item.code,
@@ -557,11 +555,11 @@ const editingImported = computed(() =>
 // Import nese i pravidelné složky (docházka), které nabídka jednorázových nemá.
 const inputComponentOptions = computed(() => {
   const current = editingInput.value
-  if (current === null || oneOffComponentOptions.value.some(option => option.value === current.component_id)) {
-    return oneOffComponentOptions.value
+  if (current === null || manualInputComponentOptions.value.some(option => option.value === current.component_id)) {
+    return manualInputComponentOptions.value
   }
   return [
-    ...oneOffComponentOptions.value,
+    ...manualInputComponentOptions.value,
     { value: current.component_id, label: current.component_name, secondary: current.component_code },
   ]
 })
@@ -579,6 +577,12 @@ const importCanApply = computed(() =>
   && canApplyPayrollImport(importPreview.value, importPreviewFingerprint.value, importFingerprint.value),
 )
 const importIssues = computed(() => payrollImportIssues(importPreview.value))
+const importMealTaxableMinor = computed(() => (importPreview.value?.rows ?? []).reduce((total, row) => {
+  const basket = row.impact?.exemption_basket
+  return total + (basket?.basket === 'meal_per_shift' ? basket.taxable_minor : 0)
+}, 0))
+const manualMealInput = computed(() => components.value
+  .find(component => component.id === inputForm.value.component_id)?.exemption_basket === 'meal_per_shift')
 const manualInputPayload = computed<PayrollInputPayload | null>(() => {
   const amountMinor = parsePayrollAmountToMinor(inputForm.value.amount)
   const quantityMilliunits = parseScaledDecimal(inputForm.value.quantity, 1000)
@@ -609,6 +613,7 @@ const mealEntitlement = computed(() =>
   ?? inputPreview.value?.exemption_basket?.entitlement
   ?? null,
 )
+const previewHasTaxableBasket = computed(() => (inputPreview.value?.exemption_basket?.taxable_minor ?? 0) > 0)
 const mealEvidenceIncomplete = computed(() => mealEntitlement.value?.complete === false)
 const canSaveInput = computed(() =>
   manualInputPayload.value !== null
@@ -783,11 +788,11 @@ function newRecurringForm(): RecurringForm {
 
 function newInputForm(): InputForm {
   const employment = defaultEmployment()
+  const availableComponents = activeManualInputComponents.value
   return {
     employee_id: employment?.employee_id ?? null,
     employment_id: employment?.employment_id ?? null,
-    component_id: components.value.find(component =>
-      component.is_active && component.frequency_kind === 'one_off')?.id ?? null,
+    component_id: (availableComponents.find(component => component.frequency_kind === 'one_off') ?? availableComponents[0])?.id ?? null,
     source_period: '',
     amount: '',
     quantity: '',
@@ -953,7 +958,11 @@ async function load() {
  * otevře rovnou editor složky, s `panel=jmhz` její zařazení do hlášení.
  * Zařazení čeká na katalog JMHZ, jinak by editor ukázal prázdný cíl.
  */
-const requestedComponentId = ref<number | null>(payrollQueryId(route.query, 'component'))
+function catalogComponentId() {
+  return payrollQueryValue(route.query, 'tab') === 'catalog' ? payrollQueryId(route.query, 'component') : null
+}
+
+const requestedComponentId = ref<number | null>(catalogComponentId())
 
 async function openRequestedComponent(jmhzLoaded: Promise<void>) {
   const id = requestedComponentId.value
@@ -969,8 +978,7 @@ async function openRequestedComponent(jmhzLoaded: Promise<void>) {
   }
 }
 
-watch(() => route.query.component, () => {
-  const id = payrollQueryId(route.query, 'component')
+watch(catalogComponentId, (id) => {
   if (id === null) return
   requestedComponentId.value = id
   if (activeTab.value !== 'catalog') activeTab.value = 'catalog'
@@ -1089,7 +1097,7 @@ async function reloadPeriod() {
   selectedInputIds.value = []
   expandedGroups.value = {}
   void router.replace({
-    query: { ...payrollInputFiltersToQuery(route.query, inputFilters.value), period: period.value },
+    query: { ...payrollInputFiltersToQuery({ ...route.query, tab: 'inputs' }, inputFilters.value), period: period.value },
   })
   try {
     await loadInputsPage()
@@ -1474,7 +1482,7 @@ function applyInputFilters() {
   selectedInputIds.value = []
   expandedGroups.value = {}
   inputBatchFailures.value = []
-  void router.replace({ query: payrollInputFiltersToQuery(route.query, inputFilters.value) })
+  void router.replace({ query: payrollInputFiltersToQuery({ ...route.query, tab: 'inputs' }, inputFilters.value) })
   loadInputsPage().catch((error: any) => {
     toast.error(apiErrorMessage(error, t('payroll.components.load_failed')))
   })
@@ -1691,15 +1699,20 @@ function editInput(input: PayrollInput) {
 }
 
 async function previewManualInput() {
-  if (!manualInputPayload.value) {
+  const payload = manualInputPayload.value
+  const fingerprint = manualInputFingerprint.value
+  if (!payload) {
     inputError.value = t('payroll.components.validation_failed')
     return
   }
   inputError.value = ''
   saving.value = true
   try {
-    inputPreview.value = await payrollApi.previewInput(manualInputPayload.value)
-    inputPreviewFingerprint.value = manualInputFingerprint.value
+    const preview = await payrollApi.previewInput(payload)
+    if (fingerprint === manualInputFingerprint.value) {
+      inputPreview.value = preview
+      inputPreviewFingerprint.value = fingerprint
+    }
   } catch (error: any) {
     inputError.value = apiErrorMessage(error, t('payroll.components.inputs.preview_failed'))
   } finally {
@@ -1758,10 +1771,20 @@ const batchFilter = computed<Record<string, string | number>>(() => ({
   ...(focusEmploymentId.value !== null ? { employment_id: focusEmploymentId.value } : {}),
 }))
 
-const pageDraftIds = computed(() =>
-  inputs.value.filter(input => input.status === 'draft').map(input => input.id))
-const allPageDraftsSelected = computed(() => pageDraftIds.value.length > 0
-  && pageDraftIds.value.every(id => selectedInputIds.value.includes(id)))
+function canSelectMealForReversal(input: PayrollInput): boolean {
+  return canApprove.value && input.status === 'approved' && input.benefit_basket === 'meal_per_shift'
+}
+
+const selectedMeals = computed(() => inputs.value.filter(input =>
+  selectedInputIds.value.includes(input.id) && canSelectMealForReversal(input),
+))
+const selectedDraftIds = computed(() => inputs.value.filter(input =>
+  selectedInputIds.value.includes(input.id) && input.status === 'draft',
+).map(input => input.id))
+const pageInputSelectionIds = computed(() =>
+  inputs.value.filter(input => input.status === 'draft' || canSelectMealForReversal(input)).map(input => input.id))
+const allPageInputsSelected = computed(() => pageInputSelectionIds.value.length > 0
+  && pageInputSelectionIds.value.every(id => selectedInputIds.value.includes(id)))
 
 function isInputSelected(id: number): boolean {
   return selectedInputIds.value.includes(id)
@@ -1774,9 +1797,9 @@ function toggleInputSelection(id: number) {
 }
 
 function togglePageSelection() {
-  selectedInputIds.value = allPageDraftsSelected.value
-    ? selectedInputIds.value.filter(id => !pageDraftIds.value.includes(id))
-    : Array.from(new Set([...selectedInputIds.value, ...pageDraftIds.value]))
+  selectedInputIds.value = allPageInputsSelected.value
+    ? selectedInputIds.value.filter(id => !pageInputSelectionIds.value.includes(id))
+    : Array.from(new Set([...selectedInputIds.value, ...pageInputSelectionIds.value]))
 }
 
 function inputStatusClass(status: PayrollInput['status']): string {
@@ -1881,23 +1904,42 @@ async function cancelMatchingInputs() {
  * `inputs_not_whole_crowns`). Server bere jen vstupy, které by měsíční
  * hlášení odmítlo; co nezměnil, zůstane pod lištou s důvodem.
  */
-const roundConfirmOpen = ref(false)
+const roundPreview = ref<{
+  period: string
+  filter: Record<string, string | number>
+  result: PayrollInputWholeCrownsResult
+} | null>(null)
 
-function askRoundInputsWholeCrowns() {
-  if (batchDisabledInRange.value) return
-  roundConfirmOpen.value = true
+async function askRoundInputsWholeCrowns() {
+  if (batchDisabledInRange.value || saving.value) return
+  const payload = { period: period.value, filter: { ...batchFilter.value } }
+  saving.value = true
+  inputError.value = ''
+  inputBatchFailures.value = []
+  try {
+    const result = await payrollApi.roundInputsWholeCrowns({ ...payload, dry_run: true })
+    if (result.rounded.length || result.skipped.length) {
+      roundPreview.value = { ...payload, result }
+    } else {
+      toast.success(t('payroll.components.inputs.round_whole_crowns_none'))
+    }
+  } catch (error: any) {
+    inputError.value = apiErrorMessage(error, t('payroll.components.inputs.round_whole_crowns_failed'))
+  } finally {
+    saving.value = false
+  }
 }
 
 async function roundInputsWholeCrowns() {
-  roundConfirmOpen.value = false
-  if (batchDisabledInRange.value) return
-  inputError.value = ''
-  inputBatchFailures.value = []
+  const preview = roundPreview.value
+  roundPreview.value = null
+  if (!preview || !preview.result.rounded.length || batchDisabledInRange.value) return
   saving.value = true
   try {
     const result = await payrollApi.roundInputsWholeCrowns({
-      period: period.value,
-      employment_id: focusEmploymentId.value,
+      period: preview.period,
+      filter: preview.filter,
+      preview_hash: preview.result.preview_hash,
     })
     await loadInputsPage()
     inputBatchFailures.value = groupPayrollInputFailures(result.skipped.map(row => ({
@@ -1921,14 +1963,14 @@ async function roundInputsWholeCrowns() {
 }
 
 async function approveSelectedInputs() {
-  await runInputBatch('approve', [...selectedInputIds.value])
+  await runInputBatch('approve', selectedDraftIds.value)
 }
 
 async function cancelSelectedInputs() {
   if (!window.confirm(t('payroll.components.inputs.cancel_selected_confirm', {
-    count: selectedInputIds.value.length,
+    count: selectedDraftIds.value.length,
   }))) return
-  await runInputBatch('cancel', [...selectedInputIds.value])
+  await runInputBatch('cancel', selectedDraftIds.value)
 }
 
 /**
@@ -1957,6 +1999,34 @@ async function cancelInput(input: PayrollInput) {
     toast.success(t('payroll.components.inputs.cancelled'))
   } catch (error: any) {
     inputError.value = apiErrorMessage(error, t('payroll.components.inputs.cancel_failed'))
+  } finally {
+    saving.value = false
+  }
+}
+
+async function reverseSelectedMeals() {
+  const items = selectedMeals.value.map(input => ({ id: input.id, row_version: input.row_version }))
+  if (saving.value || items.length === 0) return
+  const reason = window.prompt(t('payroll.components.inputs.reverse_meals_confirm', { count: items.length }))
+  if (reason === null) return
+  if (reason.trim() === '' || reason.trim().length > 190) {
+    inputError.value = t('payroll.components.inputs.reverse_meals_reason')
+    return
+  }
+
+  saving.value = true
+  inputError.value = ''
+  inputBatchFailures.value = []
+  try {
+    const result = await payrollApi.reverseMealInputsBatch(items, reason.trim())
+    selectedInputIds.value = selectedInputIds.value.filter(id => !result.reversed.includes(id))
+    await loadInputsPage()
+    inputBatchFailures.value = groupPayrollInputFailures(result.failed)
+    if (result.reversed.length > 0) {
+      toast.success(t('payroll.components.inputs.reverse_meals_done', { count: result.reversed.length }))
+    }
+  } catch (error) {
+    inputError.value = apiErrorMessage(error, t('payroll.components.inputs.reverse_benefit_failed'))
   } finally {
     saving.value = false
   }
@@ -2427,7 +2497,11 @@ onMounted(load)
             <label class="block"><span class="mb-1 block text-xs text-neutral-600">{{ t('payroll.components.fields.employment') }}</span><SearchableSelect :model-value="inputForm.employment_id" data-test="payroll-input-employment" :options="inputEmploymentOptions" :clearable="false" :disabled="editingImported" :no-results-label="t('payroll.components.no_results')" accent="payroll" @update:model-value="selectInputEmployment($event)" /><span v-if="inputEmploymentPeriodWarning" class="mt-1 block text-xs font-medium text-warning-700" data-testid="payroll-input-employment-outside-period">{{ inputEmploymentPeriodWarning }}</span></label>
             <label class="block sm:col-span-2"><span class="mb-1 block text-xs text-neutral-600">{{ t('payroll.components.fields.component') }}</span><SearchableSelect :model-value="inputForm.component_id" :options="inputComponentOptions" :clearable="false" :disabled="editingImported" :no-results-label="t('payroll.components.no_results')" accent="payroll" @update:model-value="inputForm.component_id = $event" /></label>
             <label class="block"><span class="mb-1 block text-xs text-neutral-600">{{ t('payroll.components.fields.amount') }}</span><input v-model="inputForm.amount" data-testid="payroll-input-amount" inputmode="decimal" class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm"></label>
-            <label class="block"><span class="mb-1 block text-xs text-neutral-600">{{ t('payroll.components.fields.quantity') }}</span><input v-model="inputForm.quantity" data-testid="payroll-input-quantity" inputmode="decimal" class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm"></label>
+            <label class="block">
+              <span class="mb-1 block text-xs text-neutral-600">{{ t(manualMealInput ? 'payroll.components.inputs.meal_paid_count' : 'payroll.components.fields.quantity') }}</span>
+              <input v-model="inputForm.quantity" data-testid="payroll-input-quantity" :inputmode="manualMealInput ? 'numeric' : 'decimal'" class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm">
+              <span v-if="manualMealInput" class="mt-1 block text-xs text-neutral-500">{{ t('payroll.components.inputs.meal_paid_count_hint') }}</span>
+            </label>
           </div>
           <details class="mt-3 rounded-lg border border-neutral-200 p-3">
             <summary class="cursor-pointer text-sm font-medium">{{ t('payroll.components.inputs.source_details') }}</summary>
@@ -2443,13 +2517,16 @@ onMounted(load)
             :class="inputPreview.support_status === 'supported'
               && !inputPreview.annual_limit_exceeded
               && !mealEvidenceIncomplete
+              && !previewHasTaxableBasket
               && !inputPreview.employment_warning
               ? 'border-success-500/30 bg-success-50 text-success-700'
               : 'border-warning-500/40 bg-warning-50 text-warning-700'"
           >
             <p class="font-medium">{{ inputPreview.support_status === 'supported' && inputPreview.employment_warning
               ? t('payroll.components.inputs.preview_status.employment_outside_period')
-              : t(`payroll.components.inputs.preview_status.${inputPreview.support_status}`) }}</p>
+              : inputPreview.support_status === 'supported' && previewHasTaxableBasket
+                ? t('payroll.components.inputs.preview_status.benefit_taxable')
+                : t(`payroll.components.inputs.preview_status.${inputPreview.support_status}`) }}</p>
             <p v-if="inputPreview.employment_warning" class="mt-1" data-testid="payroll-input-preview-employment-warning">{{ inputPreview.employment_warning.message }}</p>
             <p v-if="inputPreview.blocker" class="mt-1">{{ inputPreview.blocker }}</p>
             <p v-if="inputPreview.annual_limit_minor !== null" class="mt-1">{{ t('payroll.components.inputs.annual_limit', { used: formatMoney(inputPreview.annual_used_minor), after: formatMoney(inputPreview.annual_after_minor), limit: formatMoney(inputPreview.annual_limit_minor) }) }}</p>
@@ -2487,6 +2564,12 @@ onMounted(load)
                   basis: t(`payroll.components.inputs.meal_basis.${mealEntitlement.basis}`),
                 }) }}
               </p>
+              <p v-if="mealEntitlement.company_count != null" class="mt-1" data-testid="payroll-input-company-meal-entitlement">
+                {{ t('payroll.components.inputs.meal_company_entitlement', {
+                  count: mealEntitlement.company_count,
+                  minutes: mealEntitlement.company_minimum_work_minutes,
+                }) }}
+              </p>
               <p v-if="mealEntitlement.complete" class="mt-1">
                 {{ t('payroll.components.inputs.meal_evidence_complete') }}
               </p>
@@ -2500,6 +2583,20 @@ onMounted(load)
                     :key="reason"
                   >
                     {{ t(`payroll.components.inputs.meal_missing.${reason}`) }}
+                    <div v-if="reason === 'meal_basis_conflict'" class="mt-1 flex flex-wrap gap-2">
+                      <RouterLink
+                        v-for="employmentId in mealEntitlement.conflicting_employment_ids ?? []"
+                        :key="employmentId"
+                        :to="{ name: 'payroll-time', query: { period: mealEntitlement.period_start.slice(0, 7), employment: String(employmentId) } }"
+                        :class="[btnOutlineSm('warning'), 'whitespace-nowrap']"
+                        data-testid="payroll-meal-conflict-attendance"
+                      >
+                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.calendar" /></svg>
+                        {{ t('payroll.components.inputs.meal_open_attendance', {
+                          employment: employments.find(item => item.employment_id === employmentId)?.code ?? employmentId,
+                        }) }}
+                      </RouterLink>
+                    </div>
                   </li>
                 </ul>
               </template>
@@ -2605,13 +2702,17 @@ onMounted(load)
 
           <div v-if="selectedInputIds.length > 0 && !batchDisabledInRange" class="flex flex-wrap items-center gap-2 border-b border-payroll-200 bg-payroll-50 px-4 py-2" data-testid="payroll-inputs-selection">
             <span class="text-sm font-medium text-payroll-700">{{ t('payroll.components.inputs.selection_count', { count: selectedInputIds.length }) }}</span>
-            <button v-if="canApprove" type="button" data-testid="payroll-inputs-approve-selected" :class="[btnOutline('success'), 'whitespace-nowrap']" :disabled="saving" @click="approveSelectedInputs">
+            <button v-if="canApprove && selectedDraftIds.length > 0" type="button" data-testid="payroll-inputs-approve-selected" :class="[btnOutline('success'), 'whitespace-nowrap']" :disabled="saving" @click="approveSelectedInputs">
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.badgeCheck" /></svg>
               {{ t('payroll.components.inputs.approve_selected') }}
             </button>
-            <button v-if="canWrite" type="button" data-testid="payroll-inputs-cancel-selected" :class="[btnOutline('danger'), 'whitespace-nowrap']" :disabled="saving" @click="cancelSelectedInputs">
+            <button v-if="canWrite && selectedDraftIds.length > 0" type="button" data-testid="payroll-inputs-cancel-selected" :class="[btnOutline('danger'), 'whitespace-nowrap']" :disabled="saving" @click="cancelSelectedInputs">
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.trash" /></svg>
               {{ t('payroll.components.inputs.cancel_selected') }}
+            </button>
+            <button v-if="selectedMeals.length > 0" type="button" data-testid="payroll-inputs-reverse-meals" :class="[btnOutline('danger'), 'whitespace-nowrap']" :disabled="saving" @click="reverseSelectedMeals">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.uturn" /></svg>
+              {{ t('payroll.components.inputs.reverse_meals_selected', { count: selectedMeals.length }) }}
             </button>
             <button type="button" :class="[btnOutline('neutral'), 'whitespace-nowrap']" @click="selectedInputIds = []">
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.x" /></svg>
@@ -2646,8 +2747,8 @@ onMounted(load)
             </template>
           </div>
           <template v-else-if="effectiveGroupBy === null">
-            <div data-layout="desktop" class="hidden overflow-x-auto md:block"><table v-column-labels="inputsTbl" class="min-w-full divide-y divide-neutral-200 text-sm" :class="inputsTbl.densityClass.value"><thead><tr class="text-left text-xs uppercase tracking-wide text-neutral-500"><th class="w-10 px-4 py-3"><input v-if="pageDraftIds.length > 0 && !batchDisabledInRange" type="checkbox" class="rounded border-neutral-300 text-payroll-600" data-testid="payroll-inputs-select-page" :checked="allPageDraftsSelected" :aria-label="t('payroll.components.inputs.select_page')" @change="togglePageSelection"></th><th v-if="rangeMode" class="px-4 py-3">{{ t('payroll.components.fields.period') }}</th><th class="px-4 py-3">{{ t('payroll.components.fields.employment') }}</th><th class="px-4 py-3">{{ t('payroll.components.fields.component') }}</th><th class="px-4 py-3">{{ t('payroll.components.fields.amount') }}</th><th v-if="inputsTbl.isVisible('source')" class="px-4 py-3">{{ t('payroll.components.fields.source') }}</th><th v-if="inputsTbl.isVisible('status')" class="px-4 py-3">{{ t('payroll.components.fields.status') }}</th><th v-if="inputsTbl.isVisible('external_id')" class="px-4 py-3">{{ t('payroll.components.fields.external_id') }}</th><th class="px-4 py-3 text-right">{{ t('payroll.components.fields.actions') }}</th></tr></thead><tbody class="divide-y divide-neutral-100"><tr v-for="input in inputs" :key="input.id" :class="isInputSelected(input.id) ? 'bg-payroll-50/60' : ''"><td class="px-4 py-3"><input v-if="input.status === 'draft' && !batchDisabledInRange" type="checkbox" class="rounded border-neutral-300 text-payroll-600" :data-testid="`payroll-input-select-${input.id}`" :checked="isInputSelected(input.id)" :aria-label="t('payroll.components.inputs.select_row')" @change="toggleInputSelection(input.id)"></td><td v-if="rangeMode" class="px-4 py-3 whitespace-nowrap font-medium tabular-nums text-neutral-900" :data-testid="`payroll-input-period-${input.id}`">{{ formatPeriod(input.period_start) }}</td><td class="px-4 py-3"><p class="font-medium text-neutral-900">{{ input.employee_name }}</p><p class="text-xs text-neutral-500">{{ relationLabel(input.relation_type) }}</p><p class="font-mono text-[11px] text-neutral-400">{{ input.employment_code }}</p></td><td class="px-4 py-3"><p>{{ input.component_name }}</p><p class="font-mono text-xs text-neutral-500">{{ input.component_code }}</p></td><td class="px-4 py-3 font-medium">{{ formatMoney(input.amount_minor) }}<span v-if="isTimeSurchargeDelta(input)" class="block text-[11px] font-normal text-neutral-500" :title="t('payroll.components.inputs.time_delta_hint')" :data-testid="`payroll-input-time-delta-${input.id}`">{{ t('payroll.components.inputs.time_delta') }}</span></td><td v-if="inputsTbl.isVisible('source')" class="px-4 py-3">{{ t(`payroll.components.source.${input.source_kind}`) }}</td><td v-if="inputsTbl.isVisible('status')" class="px-4 py-3"><span class="rounded-full px-2 py-1 text-xs font-medium" :class="inputStatusClass(input.status)">{{ t(`payroll.components.input_status.${input.status}`) }}</span></td><td v-if="inputsTbl.isVisible('external_id')" class="px-4 py-3 break-all font-mono text-xs text-neutral-500">{{ input.external_id ?? '—' }}</td><td class="px-4 py-3"><PayrollInputRowActions class="justify-end" :input="input" :can-write="canWrite" :can-approve="canApprove" :saving="saving" @edit="editInput" @cancel="cancelInput" @approve="approveInput" @reverse-benefit="reverseBenefitInput" /></td></tr></tbody></table></div>
-            <div data-layout="mobile" class="space-y-3 p-4 md:hidden"><article v-for="input in inputs" :key="input.id" class="rounded-lg border border-neutral-200 p-4" :class="isInputSelected(input.id) ? 'border-payroll-300 bg-payroll-50/60' : ''"><div class="flex flex-wrap items-start justify-between gap-2"><label class="flex items-start gap-2"><input v-if="input.status === 'draft' && !batchDisabledInRange" type="checkbox" class="mt-1 rounded border-neutral-300 text-payroll-600" :checked="isInputSelected(input.id)" :aria-label="t('payroll.components.inputs.select_row')" @change="toggleInputSelection(input.id)"><span><span class="block font-semibold text-neutral-900">{{ input.employee_name }}</span><span class="block text-xs text-neutral-500">{{ relationLabel(input.relation_type) }} · {{ input.component_code }}</span><span class="block font-mono text-[11px] text-neutral-400">{{ input.employment_code }}</span></span></label><span class="rounded-full px-2 py-1 text-xs font-medium" :class="inputStatusClass(input.status)">{{ t(`payroll.components.input_status.${input.status}`) }}</span></div><dl class="mt-3 grid grid-cols-2 gap-3 text-sm"><div v-if="rangeMode"><dt class="text-xs text-neutral-500">{{ t('payroll.components.fields.period') }}</dt><dd class="font-medium tabular-nums">{{ formatPeriod(input.period_start) }}</dd></div><div><dt class="text-xs text-neutral-500">{{ t('payroll.components.fields.component') }}</dt><dd>{{ input.component_name }}</dd></div><div><dt class="text-xs text-neutral-500">{{ t('payroll.components.fields.amount') }}</dt><dd class="font-semibold">{{ formatMoney(input.amount_minor) }}<span v-if="isTimeSurchargeDelta(input)" class="block text-[11px] font-normal text-neutral-500" :title="t('payroll.components.inputs.time_delta_hint')">{{ t('payroll.components.inputs.time_delta') }}</span></dd></div><div><dt class="text-xs text-neutral-500">{{ t('payroll.components.fields.source') }}</dt><dd>{{ t(`payroll.components.source.${input.source_kind}`) }}</dd></div><div><dt class="text-xs text-neutral-500">{{ t('payroll.components.fields.external_id') }}</dt><dd class="break-all font-mono text-xs">{{ input.external_id ?? '—' }}</dd></div></dl><PayrollInputRowActions class="mt-4" :input="input" :can-write="canWrite" :can-approve="canApprove" :saving="saving" @edit="editInput" @cancel="cancelInput" @approve="approveInput" @reverse-benefit="reverseBenefitInput" /></article></div>
+            <div data-layout="desktop" class="hidden overflow-x-auto md:block"><table v-column-labels="inputsTbl" class="min-w-full divide-y divide-neutral-200 text-sm" :class="inputsTbl.densityClass.value"><thead><tr class="text-left text-xs uppercase tracking-wide text-neutral-500"><th class="w-10 px-4 py-3"><input v-if="pageInputSelectionIds.length > 0 && !batchDisabledInRange" type="checkbox" class="rounded border-neutral-300 text-payroll-600" data-testid="payroll-inputs-select-page" :checked="allPageInputsSelected" :aria-label="t('payroll.components.inputs.select_page')" @change="togglePageSelection"></th><th v-if="rangeMode" class="px-4 py-3">{{ t('payroll.components.fields.period') }}</th><th class="px-4 py-3">{{ t('payroll.components.fields.employment') }}</th><th class="px-4 py-3">{{ t('payroll.components.fields.component') }}</th><th class="px-4 py-3">{{ t('payroll.components.fields.amount') }}</th><th v-if="inputsTbl.isVisible('source')" class="px-4 py-3">{{ t('payroll.components.fields.source') }}</th><th v-if="inputsTbl.isVisible('status')" class="px-4 py-3">{{ t('payroll.components.fields.status') }}</th><th v-if="inputsTbl.isVisible('external_id')" class="px-4 py-3">{{ t('payroll.components.fields.external_id') }}</th><th class="px-4 py-3 text-right">{{ t('payroll.components.fields.actions') }}</th></tr></thead><tbody class="divide-y divide-neutral-100"><tr v-for="input in inputs" :key="input.id" :class="isInputSelected(input.id) ? 'bg-payroll-50/60' : ''"><td class="px-4 py-3"><input v-if="(input.status === 'draft' || canSelectMealForReversal(input)) && !batchDisabledInRange" type="checkbox" class="rounded border-neutral-300 text-payroll-600" :data-testid="`payroll-input-select-${input.id}`" :checked="isInputSelected(input.id)" :aria-label="t('payroll.components.inputs.select_row')" @change="toggleInputSelection(input.id)"></td><td v-if="rangeMode" class="px-4 py-3 whitespace-nowrap font-medium tabular-nums text-neutral-900" :data-testid="`payroll-input-period-${input.id}`">{{ formatPeriod(input.period_start) }}</td><td class="px-4 py-3"><p class="font-medium text-neutral-900">{{ input.employee_name }}</p><p class="text-xs text-neutral-500">{{ relationLabel(input.relation_type) }}</p><p class="font-mono text-[11px] text-neutral-400">{{ input.employment_code }}</p></td><td class="px-4 py-3"><p>{{ input.component_name }}</p><p class="font-mono text-xs text-neutral-500">{{ input.component_code }}</p></td><td class="px-4 py-3 font-medium">{{ formatMoney(input.amount_minor) }}<span v-if="isTimeSurchargeDelta(input)" class="block text-[11px] font-normal text-neutral-500" :title="t('payroll.components.inputs.time_delta_hint')" :data-testid="`payroll-input-time-delta-${input.id}`">{{ t('payroll.components.inputs.time_delta') }}</span></td><td v-if="inputsTbl.isVisible('source')" class="px-4 py-3">{{ t(`payroll.components.source.${input.source_kind}`) }}</td><td v-if="inputsTbl.isVisible('status')" class="px-4 py-3"><span class="rounded-full px-2 py-1 text-xs font-medium" :class="inputStatusClass(input.status)">{{ t(`payroll.components.input_status.${input.status}`) }}</span></td><td v-if="inputsTbl.isVisible('external_id')" class="px-4 py-3 break-all font-mono text-xs text-neutral-500">{{ input.external_id ?? '—' }}</td><td class="px-4 py-3"><PayrollInputRowActions class="justify-end" :input="input" :can-write="canWrite" :can-approve="canApprove" :saving="saving" @edit="editInput" @cancel="cancelInput" @approve="approveInput" @reverse-benefit="reverseBenefitInput" /></td></tr></tbody></table></div>
+            <div data-layout="mobile" class="space-y-3 p-4 md:hidden"><article v-for="input in inputs" :key="input.id" class="rounded-lg border border-neutral-200 p-4" :class="isInputSelected(input.id) ? 'border-payroll-300 bg-payroll-50/60' : ''"><div class="flex flex-wrap items-start justify-between gap-2"><label class="flex items-start gap-2"><input v-if="(input.status === 'draft' || canSelectMealForReversal(input)) && !batchDisabledInRange" type="checkbox" class="mt-1 rounded border-neutral-300 text-payroll-600" :checked="isInputSelected(input.id)" :aria-label="t('payroll.components.inputs.select_row')" @change="toggleInputSelection(input.id)"><span><span class="block font-semibold text-neutral-900">{{ input.employee_name }}</span><span class="block text-xs text-neutral-500">{{ relationLabel(input.relation_type) }} · {{ input.component_code }}</span><span class="block font-mono text-[11px] text-neutral-400">{{ input.employment_code }}</span></span></label><span class="rounded-full px-2 py-1 text-xs font-medium" :class="inputStatusClass(input.status)">{{ t(`payroll.components.input_status.${input.status}`) }}</span></div><dl class="mt-3 grid grid-cols-2 gap-3 text-sm"><div v-if="rangeMode"><dt class="text-xs text-neutral-500">{{ t('payroll.components.fields.period') }}</dt><dd class="font-medium tabular-nums">{{ formatPeriod(input.period_start) }}</dd></div><div><dt class="text-xs text-neutral-500">{{ t('payroll.components.fields.component') }}</dt><dd>{{ input.component_name }}</dd></div><div><dt class="text-xs text-neutral-500">{{ t('payroll.components.fields.amount') }}</dt><dd class="font-semibold">{{ formatMoney(input.amount_minor) }}<span v-if="isTimeSurchargeDelta(input)" class="block text-[11px] font-normal text-neutral-500" :title="t('payroll.components.inputs.time_delta_hint')">{{ t('payroll.components.inputs.time_delta') }}</span></dd></div><div><dt class="text-xs text-neutral-500">{{ t('payroll.components.fields.source') }}</dt><dd>{{ t(`payroll.components.source.${input.source_kind}`) }}</dd></div><div><dt class="text-xs text-neutral-500">{{ t('payroll.components.fields.external_id') }}</dt><dd class="break-all font-mono text-xs">{{ input.external_id ?? '—' }}</dd></div></dl><PayrollInputRowActions class="mt-4" :input="input" :can-write="canWrite" :can-approve="canApprove" :saving="saving" @edit="editInput" @cancel="cancelInput" @approve="approveInput" @reverse-benefit="reverseBenefitInput" /></article></div>
           </template>
           <!--
             Seskupení: jeden řádek na člověka nebo složku se součty. U pěti set
@@ -2681,7 +2782,7 @@ onMounted(load)
                 <template v-else>
                   <div v-for="input in expandedGroups[group.key] ?? []" :key="input.id" class="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 py-2 last:border-b-0">
                     <label class="flex min-w-0 items-center gap-2 text-sm">
-                      <input v-if="input.status === 'draft' && !batchDisabledInRange" type="checkbox" class="rounded border-neutral-300 text-payroll-600" :checked="isInputSelected(input.id)" :aria-label="t('payroll.components.inputs.select_row')" @change="toggleInputSelection(input.id)">
+                      <input v-if="(input.status === 'draft' || canSelectMealForReversal(input)) && !batchDisabledInRange" type="checkbox" class="rounded border-neutral-300 text-payroll-600" :checked="isInputSelected(input.id)" :aria-label="t('payroll.components.inputs.select_row')" @change="toggleInputSelection(input.id)">
                       <span class="min-w-0">
                         <span class="block text-neutral-900">{{ effectiveGroupBy === 'employee' ? input.component_name : input.employee_name }}</span>
                         <span class="block font-mono text-[11px] text-neutral-400">{{ effectiveGroupBy === 'employee' ? input.component_code : input.employment_code }} · {{ t(`payroll.components.source.${input.source_kind}`) }}</span>
@@ -2742,6 +2843,9 @@ onMounted(load)
               <article class="rounded-lg bg-danger-50 p-3"><p class="text-xs text-danger-600">{{ t('payroll.components.import.rejected') }}</p><p class="mt-1 text-lg font-semibold text-danger-600">{{ importPreview.rejected_count }}</p></article>
               <article class="rounded-lg bg-warning-50 p-3"><p class="text-xs text-warning-700">{{ t('payroll.components.import.duplicates') }}</p><p class="mt-1 text-lg font-semibold text-warning-700">{{ importPreview.duplicate_count }}</p></article>
             </div>
+            <p v-if="importMealTaxableMinor > 0" class="rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-800">
+              {{ t('payroll.components.import.meal_taxable', { amount: formatMoney(importMealTaxableMinor) }) }}
+            </p>
             <div v-if="importIssues.length" class="overflow-hidden rounded-lg border border-neutral-200">
               <div data-layout="desktop" class="hidden overflow-x-auto md:block"><table class="min-w-full divide-y divide-neutral-200 text-sm"><thead><tr class="text-left text-xs uppercase tracking-wide text-neutral-500"><th class="px-3 py-2">{{ t('payroll.components.import.row') }}</th><th class="px-3 py-2">{{ t('payroll.components.import.issue_type') }}</th><th class="px-3 py-2">{{ t('payroll.components.import.field') }}</th><th class="px-3 py-2">{{ t('payroll.components.import.message') }}</th></tr></thead><tbody class="divide-y divide-neutral-100"><tr v-for="issue in importIssues" :key="`${issue.kind}-${issue.row_number}-${issue.error_code}`"><td class="px-3 py-2">{{ issue.row_number }}</td><td class="px-3 py-2"><span class="rounded-full px-2 py-1 text-xs font-medium" :class="issue.kind === 'duplicate' ? 'bg-warning-50 text-warning-700' : 'bg-danger-50 text-danger-600'">{{ t(`payroll.components.import.issue.${issue.kind}`) }}</span></td><td class="px-3 py-2 font-mono text-xs">{{ issue.field_name ?? '—' }}</td><td class="px-3 py-2">{{ issue.error_message }}</td></tr></tbody></table></div>
               <div data-layout="mobile" class="space-y-2 p-3 md:hidden"><article v-for="issue in importIssues" :key="`${issue.kind}-${issue.row_number}-${issue.error_code}`" class="rounded-md bg-neutral-50 p-3 text-sm"><div class="flex flex-wrap items-center justify-between gap-2"><strong>{{ t('payroll.components.import.row_number', { row: issue.row_number }) }}</strong><span class="rounded-full px-2 py-1 text-xs font-medium" :class="issue.kind === 'duplicate' ? 'bg-warning-50 text-warning-700' : 'bg-danger-50 text-danger-600'">{{ t(`payroll.components.import.issue.${issue.kind}`) }}</span></div><p class="mt-2">{{ issue.error_message }}</p><p v-if="issue.field_name" class="mt-1 font-mono text-xs text-neutral-500">{{ issue.field_name }}</p></article></div>
@@ -2752,14 +2856,24 @@ onMounted(load)
       </section>
     </template>
     <ConfirmDialog
-      v-if="roundConfirmOpen"
+      v-if="roundPreview"
       :title="t('payroll.components.inputs.round_whole_crowns')"
-      :message="t('payroll.components.inputs.round_whole_crowns_confirm')"
+      :message="t('payroll.components.inputs.round_whole_crowns_confirm', { period: roundPreview.period, count: roundPreview.result.rounded.length, skipped: roundPreview.result.skipped.length })"
       :confirm-label="t('payroll.components.inputs.round_whole_crowns_ok')"
       variant="warning"
-      :busy="saving"
+      :busy="saving || !roundPreview.result.rounded.length"
       @confirm="roundInputsWholeCrowns"
-      @cancel="roundConfirmOpen = false"
-    />
+      @cancel="roundPreview = null"
+    >
+      <ul class="mt-3 max-h-72 space-y-2 overflow-auto text-sm">
+        <li v-for="row in roundPreview.result.rounded" :key="row.id">
+          {{ row.employee_name }} · {{ row.component_name }}
+          <strong class="block">{{ formatMoney(row.from_minor) }} → {{ formatMoney(row.to_minor) }}</strong>
+        </li>
+        <li v-for="row in roundPreview.result.skipped" :key="row.id" class="text-warning-700">
+          {{ row.employee_name }} · {{ row.component_name }} · {{ row.reason }}
+        </li>
+      </ul>
+    </ConfirmDialog>
   </div>
 </template>

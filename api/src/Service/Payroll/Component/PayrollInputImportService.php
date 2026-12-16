@@ -320,13 +320,12 @@ final class PayrollInputImportService
             $componentCode,
             $periodStart,
         );
-        if ($component === null
-            || PayrollTimeValue::string(
-                $component['frequency_kind'] ?? null,
-                'frequency_kind',
-            ) !== 'one_off') {
+        if ($component === null || (
+            ($component['frequency_kind'] ?? null) !== 'one_off'
+            && ($component['exemption_basket'] ?? null) !== PayrollBenefitExemptionBasket::MealPerShift->value
+        )) {
             throw new \InvalidArgumentException(
-                'Jednorázová mzdová složka není v období jednoznačně účinná.'
+                'Jednorázová mzdová složka není v období jednoznačně účinná.',
             );
         }
 

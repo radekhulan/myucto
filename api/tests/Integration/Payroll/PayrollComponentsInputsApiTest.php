@@ -342,6 +342,7 @@ final class PayrollComponentsInputsApiTest extends TestCase
             'NAHRADA_MZDY_VOLNO_ZA_SVATEK',
             // Nezdaněná náhrada výdajů převzatá z jiného programu (PAMICA J03).
             'NAHRADA_VYDAJU_PREVZATA',
+            'NAHRADA_ZTRATA_VYDELKU',
             'NEPENEZNI_PRIJEM',
             'ODMENA',
             'ODMENA_POHOTOVOST',

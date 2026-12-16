@@ -7,6 +7,7 @@ namespace MyInvoice\Action\Payroll;
 use MyInvoice\Http\Json;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\AccountingModeRepository;
+use MyInvoice\Repository\Payroll\PayrollInputConflictException;
 use MyInvoice\Repository\Payroll\PayrollRunConflictException;
 use MyInvoice\Repository\Payroll\PayrollRunDeletionException;
 use MyInvoice\Repository\Payroll\PayrollRunIdempotencyException;
@@ -26,6 +27,8 @@ use MyInvoice\Service\Payroll\Run\PayrollRunAutoSettlementService;
 use MyInvoice\Service\Payroll\Run\PayrollRunCommand;
 use MyInvoice\Service\Payroll\Run\PayrollRunCommandResult;
 use MyInvoice\Service\Payroll\Run\PayrollRunCommandService;
+use MyInvoice\Service\Payroll\Run\PayrollRunEmploymentRepairException;
+use MyInvoice\Service\Payroll\Run\PayrollRunEmploymentRepairService;
 use MyInvoice\Service\Payroll\Run\PayrollRunPaymentsUnsettledException;
 use MyInvoice\Service\Payroll\Run\PayrollRunReadinessService;
 use MyInvoice\Service\Payroll\Run\PayrollRunSnapshotFixableException;
@@ -77,6 +80,7 @@ final class PayrollRunsAction
         private readonly \MyInvoice\Repository\Payroll\PayrollRunMissingEmploymentRepository $missingEmployments,
         private readonly \MyInvoice\Service\Payroll\Run\PayrollRunAverageChangeService $averageChanges,
         private readonly AccountingModeRepository $accountingModes,
+        private readonly PayrollRunEmploymentRepairService $employmentRepairs,
     ) {}
 
     /**
@@ -442,6 +446,10 @@ final class PayrollRunsAction
         } catch (\Throwable) {
             $averageChanges = [];
         }
+        $activeRepairs = $this->runs->activeEmploymentRepairs(
+            $this->currentSupplierId($request),
+            array_map(static fn (array $item): int => (int) $item['id'], $items),
+        );
         foreach ($items as &$item) {
             if ($postingRequired !== null) {
                 $item['posting_required'] = $postingRequired;
@@ -456,6 +464,7 @@ final class PayrollRunsAction
                     $item['revision_id'],
                     'run.revision_id',
                 );
+            $item['employment_repair'] = $activeRepairs[(int) $item['id']] ?? null;
             $item['available_commands'] = self::offeredCommands(
                 self::withCombinedCommand(array_map(
                     static fn ($command): string => $command->value,
@@ -468,6 +477,9 @@ final class PayrollRunsAction
                     ),
                 )),
             );
+            if ($item['employment_repair'] !== null) {
+                $item['available_commands'] = [];
+            }
             /*
              * Kolik závazků je doložených bankou nebo pokladnou a kolik ještě
              * čeká na výpis. Informace, ne úkol: obrazovka běhu z toho píše
@@ -866,6 +878,9 @@ final class PayrollRunsAction
         if ($run === null) {
             return Json::error($response, 'not_found', 'Mzdový běh neexistuje.', 404);
         }
+        $run['employment_repair'] = $this->runs->activeEmploymentRepairs(
+            $this->currentSupplierId($request), [(int) $run['id']],
+        )[(int) $run['id']] ?? null;
         $revisionId = ($run['revision_id'] ?? null) === null
             ? null
             : (int) $run['revision_id'];
@@ -891,6 +906,67 @@ final class PayrollRunsAction
         }
 
         return Json::ok($response, ['run' => $run]);
+    }
+
+    /** @param array<string,string> $args */
+    public function employmentRepairDetails(Request $request, Response $response, array $args): Response
+    {
+        if (($error = $this->authorize($request, $response, 'payroll.reopen', AccessLevel::WRITE)) !== null) {
+            return $error;
+        }
+        try {
+            return Json::ok($response, [
+                'repair' => $this->employmentRepairs->details($this->currentSupplierId($request), (int) ($args['id'] ?? 0)),
+            ]);
+        } catch (PayrollRunEmploymentRepairException $e) {
+            return Json::error($response, 'employment_repair_conflict', $e->getMessage(), 409);
+        }
+    }
+
+    /** @param array<string,string> $args */
+    public function repairEmployment(Request $request, Response $response, array $args): Response
+    {
+        if (($error = $this->authorize($request, $response, 'payroll.reopen', AccessLevel::WRITE)) !== null) {
+            return $error;
+        }
+        if (($error = $this->authorize($request, $response, 'payroll.inputs.write', AccessLevel::WRITE)) !== null) {
+            return $error;
+        }
+        $operation = $args['operation'] ?? '';
+        if ($operation === 'recalculate') {
+            foreach (['payroll.calculate', 'payroll.approve'] as $permission) {
+                if (($error = $this->authorize($request, $response, $permission, AccessLevel::WRITE)) !== null) {
+                    return $error;
+                }
+            }
+        }
+        $body = $this->input($request);
+        $version = $body['row_version'] ?? null;
+        if (!is_int($version) || $version < 1 || !in_array($operation, ['release', 'recalculate', 'discard'], true)) {
+            return Json::error($response, 'validation_failed', 'Zadejte platnou verzi běhu a akci opravy.', 422);
+        }
+        try {
+            return Json::ok($response, $this->employmentRepairs->apply(
+                $this->currentSupplierId($request),
+                (int) ($args['id'] ?? 0),
+                $version,
+                $operation,
+                $body,
+                $this->requiredUserId($request),
+            ));
+        } catch (PayrollYearClosedException $e) {
+            return self::yearClosedError($response, $e);
+        } catch (PayrollRunConflictException|PayrollInputConflictException $e) {
+            return Json::error($response, 'row_version_conflict', $e->getMessage(), 409, ['current_row_version' => $e->currentVersion]);
+        } catch (PayrollRunEmploymentRepairException $e) {
+            return Json::error($response, 'employment_repair_conflict', $e->getMessage(), 409);
+        } catch (\OutOfBoundsException $e) {
+            return Json::error($response, 'not_found', $e->getMessage(), 404);
+        } catch (\InvalidArgumentException|\DomainException $e) {
+            return Json::error($response, 'validation_failed', $e->getMessage(), 422);
+        } catch (\PDOException $e) {
+            return PayrollRunBusyResponse::from($response, $e) ?? throw $e;
+        }
     }
 
     /** @param array<string,string> $args */
@@ -1165,6 +1241,8 @@ final class PayrollRunsAction
                 409,
                 ['current_row_version' => $e->currentVersion],
             );
+        } catch (PayrollRunEmploymentRepairException $e) {
+            return Json::error($response, 'employment_repair_conflict', $e->getMessage(), 409);
         } catch (PayrollRunIdempotencyException $e) {
             return Json::error(
                 $response,

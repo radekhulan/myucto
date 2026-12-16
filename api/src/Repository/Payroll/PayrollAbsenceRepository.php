@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Payroll\Absence\AbsenceHolidaySegments;
 use MyInvoice\Service\Payroll\Absence\AbsenceHolidayTreatment;
 use MyInvoice\Service\Payroll\Absence\AbsenceRuleset;
+use MyInvoice\Service\Payroll\Absence\PayrollAbsenceDayCapacity;
 use MyInvoice\Service\Payroll\PayrollYearCloseGuard;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetProvider;
 use MyInvoice\Service\Payroll\Time\CzechHolidayCalendar;
@@ -69,6 +70,7 @@ final class PayrollAbsenceRepository
         ?int $employmentId = null,
         int $limit = self::LIST_DEFAULT_LIMIT,
         int $offset = 0,
+        ?string $absenceType = null,
     ): array {
         $limit = max(1, min(self::LIST_MAX_LIMIT, $limit));
         $offset = max(0, $offset);
@@ -78,6 +80,10 @@ final class PayrollAbsenceRepository
         if ($employmentId !== null) {
             $where .= ' AND absence.employment_id = ?';
             $params[] = $employmentId;
+        }
+        if ($absenceType !== null) {
+            $where .= ' AND absence.absence_type = ?';
+            $params[] = $absenceType;
         }
         $source = "FROM payroll_absences absence
                JOIN payroll_employments employment
@@ -119,6 +125,57 @@ final class PayrollAbsenceRepository
         ];
     }
 
+    public const BATCH_LIMIT = 5000;
+
+    /** @param list<int>|null $ids @return list<array<string,mixed>> */
+    public function batchRows(
+        int $supplierId,
+        string $from,
+        string $to,
+        ?int $employmentId,
+        ?string $absenceType,
+        ?array $ids,
+        bool $sicknessOnly,
+    ): array {
+        $where = "absence.supplier_id = ? AND absence.status = 'requested'
+            AND absence.date_from <= ? AND absence.date_to >= ?";
+        $params = [$supplierId, $to, $from];
+        if ($employmentId !== null) {
+            $where .= ' AND absence.employment_id = ?';
+            $params[] = $employmentId;
+        }
+        if ($absenceType !== null) {
+            $where .= ' AND absence.absence_type = ?';
+            $params[] = $absenceType;
+        }
+        if ($sicknessOnly) {
+            $where .= " AND absence.absence_type IN ('dpn', 'quarantine')";
+        }
+        if ($ids !== null) {
+            $where .= ' AND absence.id IN (' . implode(', ', array_fill(0, count($ids), '?')) . ')';
+            $params = [...$params, ...$ids];
+        }
+        $limit = self::BATCH_LIMIT + 1;
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT absence.id, absence.employment_id, absence.row_version, absence.absence_type,
+                    absence.date_from, absence.date_to, employee.full_name, employment.code AS employment_code
+               FROM payroll_absences absence
+               JOIN payroll_employments employment
+                 ON employment.supplier_id = absence.supplier_id AND employment.id = absence.employment_id
+               JOIN payroll_employees employee
+                 ON employee.supplier_id = employment.supplier_id AND employee.id = employment.employee_id
+              WHERE {$where}
+              ORDER BY absence.date_from, absence.id
+              LIMIT {$limit}",
+        );
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (count($rows) > self::BATCH_LIMIT) {
+            throw new \InvalidArgumentException('Dávka má více než ' . self::BATCH_LIMIT . ' nepřítomností. Zužte filtr.');
+        }
+        return $rows;
+    }
+
     /** @param array<string,mixed> $data @return array<string,mixed> */
     public function create(int $supplierId, array $data, ?int $userId): array
     {
@@ -137,13 +194,7 @@ final class PayrollAbsenceRepository
             if ($data['absence_type'] === 'holiday_compensatory_time_off') {
                 $this->assertHourlyHolidayTimeOff($supplierId, $data);
             }
-            $this->assertNoOverlap(
-                $supplierId,
-                (int) $data['employment_id'],
-                (string) $data['date_from'],
-                (string) $data['date_to'],
-                null,
-            );
+            $this->assertNoOverlap($supplierId, $data);
 
             if ($data['average_snapshot_id'] !== null) {
                 $this->assertApprovedAverage(
@@ -222,14 +273,9 @@ final class PayrollAbsenceRepository
             $pdo->beginTransaction();
         }
         try {
-            $absence = $this->find($supplierId, $id);
-            if ($absence !== null) {
-                $this->yearClose->assertOpenForDateRange(
-                    $supplierId,
-                    (string) $absence['date_from'],
-                    (string) $absence['date_to'],
-                );
-                if ($decision === 'approved' && $approvedAverageId !== null) {
+            $absence = $this->lockForDecision($supplierId, $id, $expectedVersion);
+            if ($decision === 'approved') {
+                if ($approvedAverageId !== null) {
                     $this->assertApprovedAverage(
                         $supplierId,
                         (int) $absence['employment_id'],
@@ -237,29 +283,10 @@ final class PayrollAbsenceRepository
                         (string) $absence['date_from'],
                     );
                 }
-                if ($decision === 'approved' && $absence['absence_type'] === 'holiday_compensatory_time_off') {
-                    $this->lockEmployment($supplierId, (int) $absence['employment_id']);
+                if ($absence['absence_type'] === 'holiday_compensatory_time_off') {
                     $this->assertHourlyHolidayTimeOff($supplierId, $absence);
                 }
-            }
-            /*
-             * Zamítnutí je vratné. Zamítnutá absence nic nematerializovala —
-             * nemá mzdový vstup, nečerpá dovolenou, neblokuje ani překryv —
-             * takže překliknuté „Zamítnout“ nesmí být konec. Jediné, co je
-             * potřeba ohlídat, je překryv: mezitím mohla vzniknout náhradní
-             * absence na stejné dny.
-             */
-            if ($absence !== null
-                && $decision === 'approved'
-                && ($absence['status'] ?? null) === 'rejected'
-            ) {
-                $this->assertNoOverlap(
-                    $supplierId,
-                    (int) $absence['employment_id'],
-                    (string) $absence['date_from'],
-                    (string) $absence['date_to'],
-                    $id,
-                );
+                $this->assertNoOverlap($supplierId, $absence, $id);
             }
             $stmt = $pdo->prepare(
                 "UPDATE payroll_absences
@@ -300,14 +327,7 @@ final class PayrollAbsenceRepository
             $pdo->beginTransaction();
         }
         try {
-            $absence = $this->find($supplierId, $id);
-            if ($absence !== null) {
-                $this->yearClose->assertOpenForDateRange(
-                    $supplierId,
-                    (string) $absence['date_from'],
-                    (string) $absence['date_to'],
-                );
-            }
+            $this->lockForCancellation($supplierId, $id, $expectedVersion);
             $stmt = $pdo->prepare(
                 "UPDATE payroll_absences
                     SET correction_pending = IF(status = 'approved', 1, correction_pending),
@@ -433,7 +453,7 @@ final class PayrollAbsenceRepository
     }
 
     /** @return array<string,mixed>|null */
-    public function find(int $supplierId, int $id): ?array
+    public function find(int $supplierId, int $id, bool $lock = false): ?array
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT absence.*, employment.code AS employment_code,
@@ -451,11 +471,51 @@ final class PayrollAbsenceRepository
                LEFT JOIN payroll_average_earning_snapshots average
                  ON average.supplier_id = absence.supplier_id
                 AND average.id = absence.average_snapshot_id
-              WHERE absence.supplier_id = ? AND absence.id = ?'
+              WHERE absence.supplier_id = ? AND absence.id = ?' . ($lock ? ' FOR UPDATE' : '')
         );
         $stmt->execute([$supplierId, $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return is_array($row) ? self::cast($row) : null;
+    }
+
+    /** @return array<string,mixed> */
+    public function lockForDecision(int $supplierId, int $id, int $expectedVersion): array
+    {
+        $absence = $this->lockAbsence($supplierId, $id);
+        if ($absence['row_version'] !== $expectedVersion
+            || !in_array($absence['status'], ['requested', 'rejected'], true)
+        ) {
+            $this->throwConflictOrInvalid($supplierId, $id, $expectedVersion);
+        }
+        return $absence;
+    }
+
+    /** @return array<string,mixed> */
+    public function lockForCancellation(int $supplierId, int $id, int $expectedVersion): array
+    {
+        $absence = $this->lockAbsence($supplierId, $id);
+        if ($absence['row_version'] !== $expectedVersion
+            || !in_array($absence['status'], ['requested', 'approved'], true)
+        ) {
+            $this->throwConflictOrInvalid($supplierId, $id, $expectedVersion);
+        }
+        return $absence;
+    }
+
+    /** @return array<string,mixed> */
+    private function lockAbsence(int $supplierId, int $id): array
+    {
+        $lookup = $this->db->pdo()->prepare(
+            'SELECT employment_id, date_from, date_to FROM payroll_absences WHERE supplier_id = ? AND id = ?',
+        );
+        $lookup->execute([$supplierId, $id]);
+        $source = $lookup->fetch(PDO::FETCH_ASSOC);
+        if ($source === false) {
+            throw new \InvalidArgumentException('Absence nebyla nalezena.');
+        }
+        $this->yearClose->assertOpenForDateRange($supplierId, $source['date_from'], $source['date_to']);
+        $this->lockEmployment($supplierId, (int) $source['employment_id']);
+        return $this->find($supplierId, $id, true) ?? throw new \InvalidArgumentException('Absence nebyla nalezena.');
     }
 
     /**
@@ -689,8 +749,8 @@ final class PayrollAbsenceRepository
      *
      * Dělení je čistý řez podle data: obě metody čtou tytéž publikované směny
      * a tutéž logiku částečně zameškaných směn, jen na disjunktních rozsazích
-     * dnů. Svátek se tu neřeší — mimo okno náhrady za něj zaměstnavatel nic
-     * neposkytuje, takže bez rozvržené směny je hodin nula.
+     * dnů. Pro souhrn JMHZ je směna připadající na svátek součástí
+     * nepřítomnosti i za oknem, kde zaměstnavatel náhradu mzdy neposkytuje.
      *
      * @param array<string,mixed> $absence
      * @return list<array{shift_id:?int,local_date:string,planned_minutes:int,eligible_minutes:int}>
@@ -698,6 +758,7 @@ final class PayrollAbsenceRepository
     public function publishedShiftSegmentsBeyondSicknessWindow(
         array $absence,
         bool $firstDayFullyWorked,
+        bool $includeHoliday = false,
     ): array {
         if (!self::isSickness($absence) || !$this->db->hasTable('payroll_shifts')) {
             return [];
@@ -715,7 +776,7 @@ final class PayrollAbsenceRepository
             $absence,
             $tailFrom,
             $bounds['to'],
-            AbsenceHolidayTreatment::Ignore,
+            $includeHoliday ? AbsenceHolidayTreatment::CompensateSickness : AbsenceHolidayTreatment::Ignore,
         );
     }
 
@@ -843,18 +904,23 @@ final class PayrollAbsenceRepository
         $stmt = $this->db->pdo()->prepare(
             "SELECT id, date_from, date_to, status FROM payroll_absences
               WHERE supplier_id = ? AND employment_id = ? AND absence_type = ?
-                AND date_to = ? AND id <> ? AND status IN ('requested', 'approved')
-              ORDER BY status = 'approved' DESC, id LIMIT 1"
+                AND date_from <= ? AND date_to <= ? AND id <> ? AND status IN ('requested', 'approved')
+              ORDER BY date_to DESC, status = 'approved' DESC, id FOR UPDATE",
         );
         $stmt->execute([
             $supplierId,
             (int) $absence['employment_id'],
             (string) $absence['absence_type'],
             $previousTo,
+            $previousTo,
             (int) $absence['id'],
         ]);
-        $previous = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!is_array($previous)) {
+        $byEnd = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $byEnd[$row['date_to']] ??= $row;
+        }
+        $previous = $byEnd[$previousTo] ?? null;
+        if ($previous === null) {
             return $result;
         }
         if ($previous['status'] !== 'approved') {
@@ -867,15 +933,23 @@ final class PayrollAbsenceRepository
             return $result;
         }
 
-        $start = $this->contiguousChainStart($supplierId, (int) $absence['id']);
-        $startRow = $start === null ? null : $this->find($supplierId, $start['id']);
-        if ($startRow === null || (int) $startRow['id'] === (int) $absence['id']) {
+        $start = $previous;
+        while (true) {
+            $dayBefore = (new \DateTimeImmutable((string) $start['date_from']))->modify('-1 day')->format('Y-m-d');
+            $earlier = $byEnd[$dayBefore] ?? null;
+            if ($earlier === null || $earlier['status'] !== 'approved') {
+                break;
+            }
+            $start = $earlier;
+        }
+        $startRow = $this->find($supplierId, (int) $start['id'], true);
+        if ($startRow === null) {
             return $result;
         }
         $event = $this->db->pdo()->prepare(
             'SELECT first_day_fully_worked, insurance_eligibility_confirmed
                FROM payroll_sickness_events WHERE supplier_id = ? AND absence_id = ?
-              ORDER BY id DESC LIMIT 1'
+              ORDER BY id DESC LIMIT 1 FOR UPDATE'
         );
         $event->execute([$supplierId, (int) $startRow['id']]);
         $flags = $event->fetch(PDO::FETCH_ASSOC);
@@ -921,7 +995,7 @@ final class PayrollAbsenceRepository
             "SELECT id, date_from, date_to FROM payroll_absences
               WHERE supplier_id = ? AND employment_id = ? AND absence_type = ?
                 AND date_from = ? AND id <> ? AND status = 'approved'
-              ORDER BY id LIMIT 1"
+              ORDER BY id LIMIT 1 FOR UPDATE"
         );
         $stmt->execute([
             $supplierId,
@@ -971,30 +1045,27 @@ final class PayrollAbsenceRepository
     public function setSicknessWindowCarriedDays(
         int $supplierId,
         int $id,
-        int $days,
+        ?int $days,
         ?int $expectedVersion = null,
     ): array {
-        if ($days < 0) {
-            throw new \InvalidArgumentException('Vyčerpaných dnů okna náhrady nemůže být záporný počet.');
-        }
         $pdo = $this->db->pdo();
         $ownsTransaction = !$pdo->inTransaction();
         if ($ownsTransaction) {
             $pdo->beginTransaction();
         }
         try {
-            $absence = $this->find($supplierId, $id)
-                ?? throw new \InvalidArgumentException('Nepřítomnost nebyla nalezena.');
+            $absence = $this->lockAbsence($supplierId, $id);
+            if ($expectedVersion !== null && $absence['row_version'] !== $expectedVersion) {
+                throw new PayrollAbsenceConflictException((int) $absence['row_version']);
+            }
+            if ($absence['status'] === 'cancelled') {
+                throw new \DomainException('Okno náhrady zrušené nepřítomnosti nelze měnit.');
+            }
             if (!self::isSickness($absence)) {
                 throw new \DomainException(
                     'Okno náhrady mzdy podle § 192 ZP má jen dočasná pracovní neschopnost a karanténa.'
                 );
             }
-            $this->yearClose->assertOpenForDateRange(
-                $supplierId,
-                (string) $absence['date_from'],
-                (string) $absence['date_to'],
-            );
             $computed = $pdo->prepare(
                 'SELECT COUNT(*) FROM payroll_sickness_events WHERE supplier_id = ? AND absence_id = ?'
             );
@@ -1005,25 +1076,30 @@ final class PayrollAbsenceRepository
                     . 'nastavte až po jejím stornu.'
                 );
             }
-            $sql = 'UPDATE payroll_absences
-                       SET sickness_window_carried_days = ?, row_version = row_version + 1
-                     WHERE supplier_id = ? AND id = ?';
-            $params = [$days, $supplierId, $id];
-            if ($expectedVersion !== null) {
-                $sql .= ' AND row_version = ?';
-                $params[] = $expectedVersion;
+            $window = AbsenceRuleset::forSicknessWindow($this->rulesets, (string) $absence['date_from'])
+                ->sicknessWindowCalendarDays();
+            if ($days !== null && ($days < 0 || $days > $window)) {
+                throw new \InvalidArgumentException('Zadejte vyčerpané dny od 0 do ' . $window . '.');
             }
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute($params);
-            if ($expectedVersion !== null && $stmt->rowCount() !== 1) {
-                $current = $pdo->prepare(
-                    'SELECT row_version FROM payroll_absences WHERE supplier_id = ? AND id = ?'
+            if ($days === null) {
+                $chain = $this->sicknessChain($supplierId, $absence);
+                $start = $chain['chain_start'];
+                if ($chain['pending_predecessor'] !== null || $start === null
+                    || ($chain['chain_start_event'] === null && self::carriedWindowDays($start) === 0
+                        && !($start['sickness_window_carried_confirmed'] ?? false))
+                ) {
+                    throw new \DomainException('Vyčerpané dny nelze dopočítat. Chybí schválený začátek neschopnosti s údaji o okně náhrady.');
+                }
+                $days = $chain['carried_days'];
+            }
+            if ($days !== self::carriedWindowDays($absence) || !$absence['sickness_window_carried_confirmed']) {
+                $stmt = $pdo->prepare(
+                    'UPDATE payroll_absences
+                        SET sickness_window_carried_days = ?, sickness_window_carried_confirmed = 1,
+                            row_version = row_version + 1
+                      WHERE supplier_id = ? AND id = ?'
                 );
-                $current->execute([$supplierId, $id]);
-                $currentVersion = $current->fetchColumn();
-                throw new PayrollAbsenceConflictException(
-                    $currentVersion !== false ? (int) $currentVersion : $expectedVersion,
-                );
+                $stmt->execute([$days, $supplierId, $id]);
             }
             if ($ownsTransaction) {
                 $pdo->commit();
@@ -1067,17 +1143,7 @@ final class PayrollAbsenceRepository
         ]);
 
         $segments = [];
-        $remainingByDate = [];
-        if ($absence['partial_first_minutes'] !== null) {
-            $remainingByDate[(string) $absence['date_from']] = (int) $absence['partial_first_minutes'];
-        }
-        if ($absence['partial_last_minutes'] !== null) {
-            $lastDate = (string) $absence['date_to'];
-            $lastLimit = (int) $absence['partial_last_minutes'];
-            $remainingByDate[$lastDate] = isset($remainingByDate[$lastDate])
-                ? min($remainingByDate[$lastDate], $lastLimit)
-                : $lastLimit;
-        }
+        $remainingByDate = PayrollAbsenceDayCapacity::partialDays($absence);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $shiftTimezone = new \DateTimeZone((string) $row['timezone_name']);
             $start = new \DateTimeImmutable((string) $row['starts_at_utc'], $utc);
@@ -1170,37 +1236,65 @@ final class PayrollAbsenceRepository
      * protože cesta ven (zrušit ten druhý, nebo zúžit rozsah) se odvíjí
      * právě od nich.
      */
-    private function assertNoOverlap(
-        int $supplierId,
-        int $employmentId,
-        string $dateFrom,
-        string $dateTo,
-        ?int $excludeId,
-    ): void {
-        $sql = "SELECT id, absence_type, date_from, date_to, status
+    /** @param array<string,mixed> $absence */
+    private function assertNoOverlap(int $supplierId, array $absence, ?int $excludeId = null): void
+    {
+        $employmentId = (int) $absence['employment_id'];
+        $sql = "SELECT id, absence_type, date_from, date_to, status, partial_first_minutes, partial_last_minutes
                    FROM payroll_absences
                   WHERE supplier_id = ? AND employment_id = ?
                     AND status IN ('requested','approved')
                     AND date_from <= ? AND date_to >= ?";
-        $params = [$supplierId, $employmentId, $dateTo, $dateFrom];
+        $params = [$supplierId, $employmentId, $absence['date_to'], $absence['date_from']];
         if ($excludeId !== null) {
             $sql .= ' AND id <> ?';
             $params[] = $excludeId;
         }
-        $stmt = $this->db->pdo()->prepare($sql . ' ORDER BY date_from LIMIT 1 FOR UPDATE');
+        $stmt = $this->db->pdo()->prepare($sql . ' ORDER BY date_from, id FOR UPDATE');
         $stmt->execute($params);
-        $conflict = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!is_array($conflict)) {
+        $own = PayrollAbsenceDayCapacity::partialDays($absence);
+        $totals = $own;
+        $firstConflict = null;
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $conflict) {
+            $from = max($absence['date_from'], $conflict['date_from']);
+            $to = min($absence['date_to'], $conflict['date_to']);
+            $other = PayrollAbsenceDayCapacity::partialDays($conflict);
+            $shared = array_intersect_key($own, $other);
+            $shared = array_filter($shared, static fn (string $day): bool => $from <= $day && $day <= $to, ARRAY_FILTER_USE_KEY);
+            $overlapDays = (int) (new \DateTimeImmutable($from))->diff(new \DateTimeImmutable($to))->days + 1;
+            if (count($shared) !== $overlapDays || (self::isSickness($absence) && self::isSickness($conflict))) {
+                throw new PayrollAbsenceOverlapException(
+                    (int) $conflict['id'],
+                    (string) $conflict['absence_type'],
+                    (string) $conflict['date_from'],
+                    (string) $conflict['date_to'],
+                    (string) $conflict['status'],
+                );
+            }
+            $firstConflict ??= (int) $conflict['id'];
+            foreach ($shared as $day => $minutes) {
+                $totals[$day] += $other[$day];
+            }
+        }
+        if ($totals === []) {
             return;
         }
 
-        throw new PayrollAbsenceOverlapException(
-            (int) $conflict['id'],
-            (string) $conflict['absence_type'],
-            (string) $conflict['date_from'],
-            (string) $conflict['date_to'],
-            (string) $conflict['status'],
-        );
+        $capacity = new PayrollAbsenceDayCapacity($this->db);
+        $fund = $capacity->planned($supplierId, $employmentId, array_keys($totals), true);
+        $worked = $capacity->worked($supplierId, $employmentId, min(array_keys($totals)), max(array_keys($totals)), true);
+        foreach ($totals as $day => $minutes) {
+            $work = $worked[$day] ?? 0;
+            if (!isset($fund[$day]) && $work === 0 && $minutes === $own[$day]) {
+                continue;
+            }
+            if ($minutes + $work > ($fund[$day] ?? 0)) {
+                throw new PayrollAbsenceOverlapException(
+                    $firstConflict,
+                    message: PayrollAbsenceDayCapacity::exceededMessage($day, $fund[$day] ?? 0, $minutes, $work),
+                );
+            }
+        }
     }
 
     /** Placené sváteční volno této cesty vypořádává výhradně hodinový claim. */
@@ -1274,6 +1368,7 @@ final class PayrollAbsenceRepository
             $row[$key] = $row[$key] === null ? null : (int) $row[$key];
         }
         $row['correction_pending'] = (bool) $row['correction_pending'];
+        $row['sickness_window_carried_confirmed'] = (bool) ($row['sickness_window_carried_confirmed'] ?? false);
         if (array_key_exists('lone_carer', $row)) {
             $row['lone_carer'] = (bool) $row['lone_carer'];
         }

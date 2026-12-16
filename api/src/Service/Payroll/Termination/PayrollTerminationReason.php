@@ -109,6 +109,25 @@ final readonly class PayrollTerminationReason
         }
     }
 
+    public static function fromUnambiguousRegzecCode(string $code): ?self
+    {
+        $match = null;
+        foreach (self::ALLOWED_GROUNDS as $method => $grounds) {
+            foreach ($grounds as $ground) {
+                $candidate = new self($method, $ground);
+                if ($candidate->regzecReasonCode() !== $code) {
+                    continue;
+                }
+                if ($match !== null) {
+                    return null;
+                }
+                $match = $candidate;
+            }
+        }
+
+        return $match;
+    }
+
     /**
      * Kód „CIS Důvod ukončení PPV" (atribut 10380) pro podklady Úřadu práce
      * v odhlášce REGZEC A2.

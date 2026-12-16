@@ -40,10 +40,12 @@ const props = defineProps<{
    */
   refreshKey?: number
   canExclude?: boolean
+  canRepair?: boolean
 }>()
 
 const emit = defineEmits<{
   exclude: [person: { employee_id: number, full_name: string }]
+  repair: [target: { employmentId: number, label: string }]
 }>()
 
 const PAGE_SIZE = 25
@@ -396,6 +398,16 @@ onBeforeUnmount(() => {
                     {{ t('payroll.runs.people_table.actions.payslip') }}
                   </RouterLink>
                   <button
+                    v-if="canRepair && person.employments.length === 1"
+                    type="button"
+                    :class="[btnOutlineSm('warning'), 'whitespace-nowrap']"
+                    :data-testid="`payroll-run-person-${person.employee_id}-repair`"
+                    @click="emit('repair', { employmentId: person.employments[0].id, label: person.full_name })"
+                  >
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
+                    {{ t('payroll.runs.employment_repair.action') }}
+                  </button>
+                  <button
                     v-if="canExclude"
                     type="button"
                     :class="btnOutlineSm('warning')"
@@ -467,6 +479,16 @@ onBeforeUnmount(() => {
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.download" /></svg>
               {{ t('payroll.runs.people_table.actions.payslip') }}
             </RouterLink>
+            <button
+              v-if="canRepair && person.employments.length === 1"
+              type="button"
+              :class="[btnOutlineSm('warning'), 'whitespace-nowrap']"
+              :data-testid="`payroll-run-person-mobile-${person.employee_id}-repair`"
+              @click="emit('repair', { employmentId: person.employments[0].id, label: person.full_name })"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
+              {{ t('payroll.runs.employment_repair.action') }}
+            </button>
             <button
               v-if="canExclude"
               type="button"

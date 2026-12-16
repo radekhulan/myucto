@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Payroll\Time;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\Payroll\PayrollAbsenceRepository;
 use MyInvoice\Service\Payroll\Absence\AbsenceHolidayTreatment;
+use MyInvoice\Service\Payroll\Absence\PayrollAbsenceDayCapacity;
 use PDO;
 
 /**
@@ -197,6 +198,7 @@ final class PayrollJmhzAbsenceHoursDeriver
                 $this->absences->publishedShiftSegmentsBeyondSicknessWindow(
                     $row,
                     $firstDayFullyWorked,
+                    includeHoliday: true,
                 ),
                 $periodStart,
                 $lastDay,
@@ -283,18 +285,9 @@ final class PayrollJmhzAbsenceHoursDeriver
                 return self::unsupported();
             }
             $row = $absence + ['supplier_id' => $supplierId, 'employment_id' => $employmentId];
+            $caps = PayrollAbsenceDayCapacity::partialDays($absence);
             if ($bucket !== 'sickness') {
                 $bounds = $this->absences->absenceBounds($row, false);
-                // Zameškaná část směny prvního a posledního dne, stejně jako
-                // {@see PayrollAbsenceRepository::publishedShiftSegments()}.
-                $caps = [];
-                if (($absence['partial_first_minutes'] ?? null) !== null) {
-                    $caps[(string) $absence['date_from']] = (int) $absence['partial_first_minutes'];
-                }
-                if (($absence['partial_last_minutes'] ?? null) !== null) {
-                    $last = (string) $absence['date_to'];
-                    $caps[$last] = min($caps[$last] ?? PHP_INT_MAX, (int) $absence['partial_last_minutes']);
-                }
                 // Placené sváteční volno může pokrýt rozvrženou směnu i ve svátek;
                 // souhrn potom tutéž dobu vyřadí z automatického svátečního bloku.
                 $buckets[$bucket] += $sum($bounds['from'], $bounds['to'], $bucket === 'holiday_time_off', $caps);
@@ -305,7 +298,7 @@ final class PayrollJmhzAbsenceHoursDeriver
             // jde odvodit; zasahuje-li do měsíce okno, bez události se nehádá.
             $event = $this->sicknessEvent($supplierId, $absence);
             $bounds = $this->absences->absenceBounds($row, $event['first_day_fully_worked'] ?? false);
-            $window = $sum($bounds['from'], $bounds['window_to'], true);
+            $window = $sum($bounds['from'], $bounds['window_to'], true, $caps);
             if ($event === null && $window > 0) {
                 return self::unsupported();
             }
@@ -315,6 +308,7 @@ final class PayrollJmhzAbsenceHoursDeriver
                 max($bounds['from'], $bounds['window_to']->modify('+1 day')),
                 $bounds['to'],
                 true,
+                $caps,
             );
         }
 

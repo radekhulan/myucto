@@ -5,21 +5,13 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll\Absence;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\Payroll\PayrollAbsenceOverlapException;
+use MyInvoice\Service\Payroll\Time\CzechHolidayCalendar;
+use MyInvoice\Service\Payroll\Time\PayrollWorkCalendarSchedule;
 use PDO;
 
-/**
- * Varování po schválení nepřítomnosti (C-22).
- *
- * Nemoc schválená přes dny, na které je zapsaná odpracovaná doba, prošla bez
- * jediné věty: mzdový běh pak za tytéž dny počítal mzdu i náhradu. A schválená
- * nepřítomnost v měsíci se schváleným během se do výplaty nedostane, dokud
- * nevznikne opravná revize — ani o tom obrazovka nemluvila. Obojí se neblokuje
- * (docházku i běh opraví účetní), jen se to řekne se jmény dnů a proklikem.
- */
 final readonly class PayrollAbsenceApprovalWarnings
 {
-    private const WORK_CATEGORIES = ['regular', 'overtime'];
-
     public function __construct(private Connection $db) {}
 
     /**
@@ -51,28 +43,16 @@ final readonly class PayrollAbsenceApprovalWarnings
             ];
         }
 
-        $placeholders = implode(', ', array_fill(0, count(self::WORK_CATEGORIES), '?'));
-        $worked = $this->db->pdo()->prepare(
-            "SELECT DISTINCT DATE(entry.starts_at_utc) AS day
-               FROM payroll_time_entries entry
-              WHERE entry.supplier_id = ? AND entry.employment_id = ?
-                AND entry.status IN ('draft', 'approved')
-                AND entry.source_kind <> 'schedule'
-                AND entry.category IN ({$placeholders})
-                AND DATE(entry.starts_at_utc) BETWEEN ? AND ?
-              ORDER BY day",
-        );
-        $worked->execute([$supplierId, $employmentId, ...self::WORK_CATEGORIES, $from, $to]);
         $days = array_map(
             static fn (string $day): string => (new \DateTimeImmutable($day))->format('j. n.'),
-            array_values(array_filter($worked->fetchAll(PDO::FETCH_COLUMN), static fn (string $day): bool => !isset($manualPeriods[substr($day, 0, 7) . '-01']))),
+            $this->workConflictDays($supplierId, $absence),
         );
         if ($days !== []) {
             $warnings[] = [
                 'code' => 'absence_overlaps_worked_time',
                 'message' => sprintf(
-                    'Na %s je v docházce zapsaná odpracovaná doba, přestože nepřítomnost je schválená. '
-                    . 'Mzdový běh by za tytéž dny počítal mzdu i náhradu. Opravte docházku (Mzdy → Pracovní doba).',
+                    'Zapsaná práce a nepřítomnost na %s se nevejdou do fondu směny. '
+                    . 'Opravte docházku (Mzdy → Pracovní doba) nebo rozsah nepřítomnosti.',
                     implode(', ', $days),
                 ),
                 'path' => '/payroll/time?employment=' . $employmentId . '&period=' . substr($from, 0, 7),
@@ -137,4 +117,72 @@ final readonly class PayrollAbsenceApprovalWarnings
 
         return $warnings;
     }
+
+    /** @param array<string,mixed> $absence */
+    public function assertNoWorkConflict(int $supplierId, array $absence): void
+    {
+        $days = $this->workConflictDays($supplierId, $absence, true);
+        if ($days !== []) {
+            throw new PayrollAbsenceOverlapException(
+                message: 'Zapsaná práce a nepřítomnost se nevejdou do fondu směny (' . implode(', ', $days) . '). '
+                    . 'Zkontrolujte docházku a rozsah nepřítomnosti. U DPN ověřte, zda byl první den odpracován celý.',
+            );
+        }
+    }
+
+    /** @param array<string,mixed> $absence @return list<string> */
+    private function workConflictDays(int $supplierId, array $absence, bool $lock = false): array
+    {
+        $employmentId = (int) $absence['employment_id'];
+        $capacity = new PayrollAbsenceDayCapacity($this->db);
+        $worked = $capacity->worked($supplierId, $employmentId, $absence['date_from'], $absence['date_to'], $lock);
+        if ($worked === []) {
+            return [];
+        }
+
+        if (($absence['absence_type'] ?? null) === 'vacation') {
+            $worked = array_diff_key($worked, PayrollWorkCalendarSchedule::holidaysBetween(
+                new CzechHolidayCalendar(),
+                $absence['date_from'],
+                $absence['date_to'],
+            ));
+        }
+        if (in_array($absence['absence_type'] ?? null, ['dpn', 'quarantine'], true) && isset($absence['id'])) {
+            $stmt = $this->db->pdo()->prepare(
+                'SELECT first_day_fully_worked FROM payroll_sickness_events WHERE supplier_id = ? AND absence_id = ?',
+            );
+            $stmt->execute([$supplierId, $absence['id']]);
+            if ((int) $stmt->fetchColumn() === 1) {
+                unset($worked[$absence['date_from']]);
+            }
+        }
+
+        $partialDays = array_intersect_key(PayrollAbsenceDayCapacity::partialDays($absence), $worked);
+        $fund = $capacity->planned($supplierId, $employmentId, array_keys($partialDays), $lock);
+        $conflicts = [];
+        foreach ($worked as $day => $work) {
+            if ($work <= 0) {
+                continue;
+            }
+            if (!isset($partialDays[$day])) {
+                $conflicts[] = $day;
+                continue;
+            }
+            $absent = 0;
+            $hasCurrent = false;
+            foreach ($capacity->activeOnDay($supplierId, $employmentId, $day) as $active) {
+                $absent += PayrollAbsenceDayCapacity::partialMinutes($active, $day) ?? ($fund[$day] ?? 0);
+                $hasCurrent = $hasCurrent || (int) ($active['id'] ?? 0) === (int) ($absence['id'] ?? -1);
+            }
+            if (!$hasCurrent) {
+                $absent += $partialDays[$day];
+            }
+            if ($absent + $work > ($fund[$day] ?? 0)) {
+                $conflicts[] = $day;
+            }
+        }
+        sort($conflicts);
+        return $conflicts;
+    }
+
 }

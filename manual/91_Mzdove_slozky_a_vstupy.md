@@ -34,6 +34,15 @@ pojištění, průměrný výdělek a výkazy. Vlastní složka se stejným kód
 zařazením zablokuje přípravu běhu. Název, četnost, účetní předkontace
 a cílová kolonka JMHZ zůstávají nastavitelné.
 
+Náhradu za ztrátu na výdělku při pracovním úrazu (§ 271a a § 271b) zadejte
+jednorázově v doložené hrubé částce jen tehdy, když ji zaměstnanci vyplácí
+firma. Pokud ji posílá přímo pojišťovna, znovu ji nezadávejte. Náhrada se
+daní, nepodléhá sociálnímu ani zdravotnímu pojistnému a nevstupuje do
+průměrného výdělku ani minimální mzdy. V JMHZ se zahrne do zúčtovaného
+příjmu 10286 bez zařazení do mzdy za práci nebo náhrad mzdy. Pro bolestné,
+náklady léčení ani jednorázovou náhradu při skončení podle § 271ca tuto
+složku nepoužívejte.
+
 ### 91.2.1 Jak je stránka uspořádaná
 
 `Mzdy → Mzdové složky a vstupy` má nahoře **Mzdové období** a záložky:
@@ -153,6 +162,41 @@ nehlásí neschválené vstupy.
 > [!TIP]
 > Mzdový běh u blokace neschválených vstupů odkazuje rovnou na koncepty měsíce
 > a nabízí jejich hromadné schválení.
+
+Pokud uzamčený běžný vstup potřebuje jen opravit částku, u dosud
+neschváleného běhu lze použít
+[opravu částky v jednom vztahu](80_Mzdove_behy.md#806c-krok-za-krokem-oprava-castky-v-jednom-vztahu).
+
+### Příspěvek na stravování
+
+V **Novém vstupu** vyberte **Příspěvek na stravování** a zadejte celkovou
+měsíční částku. Stejnou složku použijete i při importu. **Zkontrolovat dopad**
+ukáže počet doložených příspěvků, zákonný strop, osvobozenou a zdanitelnou část.
+Pokud se částka zcela nebo zčásti zdaní, náhled zobrazí varování. Před schválením
+uzavřete [docházku za měsíc](77_Dochazka_a_smeny.md#773-krok-za-krokem-dochazka-za-mesic).
+
+V podmínkách vztahu určuje **Režim nároku na stravování**, zda se vychází ze
+směn, nebo z kalendářních dnů. Změnu uložte jako novou verzi podmínek **od data**.
+Publikovaná směna se posuzuje podle režimu v den jejího začátku. Za měsíc s již
+schváleným příspěvkem lze použít novou účinnost až mimo období, kterého by se
+změna dotkla, případně příspěvek nejdřív stornovat.
+
+V **Nastavení zaměstnavatele → Stravování** lze vyplnit firemní minimum
+odpracované doby v minutách, například 240 pro čtyři hodiny. Náhled vedle
+zákonného počtu ukáže počet podle firemního pravidla. Pokud se oba počty liší,
+vyplňte **Počet poskytnutých příspěvků** za doložené směny nebo dny splňující
+zákonné podmínky. V CSV nebo XLSX uveďte počet v tisícinách ve sloupci
+`quantity_milliunits`, například 1000 pro jeden příspěvek. Náhled před
+schválením použije doložený počet a zákonnou částku osvobození za jeden
+příspěvek. Pokud firma příspěvek skutečně poskytla i za den splňující zákonné
+minimum pod firemním prahem, zahrňte tento den do počtu. Plnění za dny bez
+zákonného nároku zadejte samostatně na zdanitelnou složku. Překrývající se
+záznamy, například víkend a přesčas, tvoří jednu odpracovanou dobu.
+
+Pro opravu více schválených příspěvků je v **Měsíčních vstupech** zaškrtněte
+a zvolte **Stornovat příspěvky**. Potvrdíte jeden společný důvod. Vstupy uzamčené
+v běhu se vypíšou mezi výjimkami. Storno uvolní čerpání osvobození. Následně
+založte nový vstup se správnou částkou a zkontrolujte jeho dopad.
 
 ## 91.6 Krok za krokem: import vstupů z CSV nebo XLSX
 
@@ -333,8 +377,10 @@ výdělek v celých korunách a mzda se podle § 142 odst. 2 zákoníku práce
 zaokrouhluje nahoru. Vstup s haléři u složky zařazené do hlášení (typicky
 provize nebo příplatek z importu docházky) proto mzdový běh hlásí jako blokující
 kontrolu ještě před schválením, s výčtem vstupů a odkazem sem. Tlačítko
-zaokrouhlí haléřové vstupy období (případně jen zúženého vztahu) nahoru, a to
-koncepty i schválené vstupy, až je potvrdíte v dialogu; schválené jen uživatel s právem schvalovat vstupy.
+ukáže náhled pro všechny stránky podle současného filtru. Můžete vybrat i několik
+složek najednou. Uvidíte původní a novou částku a důvody přeskočení.
+Teprve potvrzením částky zaokrouhlíte nahoru. Pokud se podklady mezitím změní,
+otevřete náhled znovu. Schválené vstupy smí měnit jen uživatel s právem schvalovat vstupy.
 Dva vstupy téže složky, jejichž součet vyjde na celé koruny, nemění. Vstupy
 uzamčené během, vypočtené vstupy (hodinová mzda, pravidelná složka, náhrada)
 a vstupy navázané na vyúčtování cesty zůstanou beze změny a pod lištou je

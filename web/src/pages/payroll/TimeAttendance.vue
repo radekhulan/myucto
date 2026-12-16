@@ -21,6 +21,7 @@ import {
   type PayrollTimeOverview,
   type PayrollTimeOverviewItem,
 } from '@/api/payroll'
+import { apiErrorMessage } from '@/api/errors'
 import { payrollAbsenceApi, type PayrollAbsence } from '@/api/payrollAbsences'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import {
@@ -340,7 +341,7 @@ function importNeedsHourlyRate(item: TimeSourceItem): boolean {
 }
 /** Publikované směny měsíce; při přechodu z importu je jde převzít jako odpracovaný čas. */
 function publishedShiftCount(item: PayrollTimeOverviewItem): number {
-  return item.shifts.filter(shift => shift.status === 'published').length
+  return (item.shifts ?? []).filter(shift => shift.status === 'published').length
 }
 /*
  * Měsíc přešel z importu na směny. Rozdíl proti původnímu souhrnu jen
@@ -819,7 +820,12 @@ interface TimeRecordRow {
   inactive: boolean
 }
 const editingRecord = ref<{ kind: TimeRecordKind; id: number; rowVersion: number } | null>(null)
-const cancelCandidate = ref<TimeRecordRow | null>(null)
+const cancelCandidate = ref<{
+  row: Pick<TimeRecordRow, 'kind' | 'id' | 'rowVersion' | 'startsAt' | 'endsAt' | 'timezone' | 'label'>
+  employmentId: number
+  monthRowVersion: number
+  gridDate?: string
+} | null>(null)
 
 const selectedRecords = computed<TimeRecordRow[]>(() => {
   const item = selected.value
@@ -854,7 +860,7 @@ const selectedRecords = computed<TimeRecordRow[]>(() => {
   return rows.sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt))
 })
 
-function formatRecordRange(row: TimeRecordRow): string {
+function formatRecordRange(row: Pick<TimeRecordRow, 'startsAt' | 'endsAt' | 'timezone'>): string {
   const start = payrollIsoToWallTime(row.startsAt, row.timezone)
   const end = payrollIsoToWallTime(row.endsAt, row.timezone)
   const day = (value: string) => `${Number(value.slice(8, 10))}. ${Number(value.slice(5, 7))}.`
@@ -888,22 +894,63 @@ function editRecord(row: TimeRecordRow) {
   editingRecord.value = { kind: row.kind, id: row.id, rowVersion: row.rowVersion }
 }
 
-async function confirmCancelRecord() {
-  const row = cancelCandidate.value
+async function unpublishShifts(item: PayrollTimeOverviewItem) {
+  const count = publishedShiftCount(item)
+  if (saving.value || !canWrite.value || item.month.status !== 'open' || count === 0) return
+  const month = period.value
+  if (!window.confirm(t('payroll.time.unpublish_shifts.confirm', {
+    name: item.employment.full_name,
+    period: month,
+    count,
+  }))) return
+
+  saving.value = true
+  try {
+    const result = await payrollApi.unpublishTimeShifts(month, {
+      employment_id: item.employment.id,
+      row_version: item.month.row_version,
+    })
+    toast.success(t('payroll.time.unpublish_shifts.done', { count: result.unpublished_shift_ids.length }))
+    if (selected.value?.employment.id === item.employment.id
+      && editingRecord.value?.kind === 'shift'
+      && result.unpublished_shift_ids.includes(editingRecord.value.id)) {
+      editingRecord.value = null
+    }
+    await load()
+  } catch (error) {
+    toast.error(apiErrorMessage(error, t('payroll.time.unpublish_shifts.failed')))
+  } finally {
+    saving.value = false
+  }
+}
+
+function openRecordCancellation(row: TimeRecordRow) {
   const item = selected.value
-  if (!row || !item || row.inactive) return
+  if (!item || row.inactive) return
+  cancelCandidate.value = { row, employmentId: item.employment.id, monthRowVersion: item.month.row_version }
+}
+
+async function confirmCancelRecord() {
+  const candidate = cancelCandidate.value
+  if (!candidate || !canWrite.value) return
+  const { row, employmentId, monthRowVersion, gridDate } = candidate
   saving.value = true
   try {
     await payrollApi.cancelTimeRecord(row.kind === 'shift' ? 'shifts' : 'entries', row.id, {
-      employment_id: item.employment.id,
+      employment_id: employmentId,
       row_version: row.rowVersion,
-      month_row_version: item.month.row_version,
+      month_row_version: monthRowVersion,
     })
     toast.success(t('payroll.time.records.cancelled'))
     if (editingRecord.value?.id === row.id && editingRecord.value.kind === row.kind) {
       editingRecord.value = null
     }
     cancelCandidate.value = null
+    if (gridDate) {
+      const key = gridKey(employmentId, gridDate)
+      delete gridDrafts.value[key]
+      delete gridCellErrors.value[key]
+    }
     await load()
   } catch (error: any) {
     toast.error(error?.response?.data?.error?.message || t('payroll.time.records.cancel_failed'))
@@ -1030,17 +1077,15 @@ async function createCalendar(item: PayrollTimeOverviewItem) {
     // Bez kalendáře ho server složí z týdenní pracovní doby v podmínkách vztahu
     // od prvního dne vztahu v měsíci; pevný rozvrh 5 × 8 h dával zaměstnání
     // malého rozsahu fond plného úvazku a nástup uprostřed měsíce nepokryl.
-    await payrollApi.saveTimeCalendar(item.employment.id, item.calendar ? {
-      name: t('payroll.time.calendar.default_name'),
-      timezone: 'Europe/Prague',
-      schedule_type: 'regular',
-      valid_from: `${period.value}-01`,
-      valid_to: null,
-      row_version: item.calendar?.row_version ?? 0,
-      month_row_version: item.month.row_version,
-      week_pattern: { 1: 480, 2: 480, 3: 480, 4: 480, 5: 480, 6: 0, 7: 0 },
-      days: [],
-    } : { from_terms: true, period: period.value })
+    await payrollApi.saveTimeCalendar(item.employment.id, {
+      from_terms: true,
+      period: period.value,
+      ...(item.calendar ? {
+        new_version: true,
+        row_version: item.calendar.row_version,
+        month_row_version: item.month.row_version,
+      } : {}),
+    })
     toast.success(t('payroll.time.calendar.saved'))
     await load()
   } catch (error: any) {
@@ -2096,6 +2141,7 @@ const gridEditableCategory = computed(() => isWorkedCategory(gridCategory.value)
 const gridRows = computed(() => visibleItems.value.map(item => {
   const entries = usesDailyEntries(item) ? (item.entries ?? []) : []
   const cells = new Map<string, {
+    entry: ReturnType<typeof payrollGridCellState>['entry']
     minutes: number
     locked: boolean
     worked: number
@@ -2108,6 +2154,7 @@ const gridRows = computed(() => visibleItems.value.map(item => {
     const state = payrollGridCellState(entries, day.date, gridCategory.value)
     const plan = plans.get(day.date)
     cells.set(day.date, {
+      entry: state.entry,
       minutes: state.minutes,
       locked: !usesDailyEntries(item) || state.locked,
       worked: payrollGridWorkedMinutes(entries, day.date),
@@ -2199,6 +2246,21 @@ function gridValue(row: PayrollGridRow, date: string): string {
 
 function gridCellLocked(row: PayrollGridRow, date: string): boolean {
   return row.cells.get(date)?.locked ?? false
+}
+
+function openGridCancellation(gridRow: PayrollGridRow, date: string) {
+  const entry = gridRow.cells.get(date)?.entry
+  if (!entry || !canWrite.value || gridRow.item.month.status !== 'open') return
+  cancelCandidate.value = {
+    row: {
+      kind: 'entry', id: entry.id, rowVersion: entry.row_version,
+      startsAt: entry.starts_at, endsAt: entry.ends_at, timezone: entry.timezone_name,
+      label: `${gridRow.item.employment.full_name} · ${t(`payroll.time.category.${entry.category}`)}`,
+    },
+    employmentId: gridRow.item.employment.id,
+    monthRowVersion: gridRow.item.month.row_version,
+    gridDate: date,
+  }
 }
 
 function gridCellFlags(row: PayrollGridRow, date: string): string {
@@ -3055,7 +3117,7 @@ onMounted(async () => {
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
                 {{ t('payroll.time.records.edit') }}
               </button>
-              <button type="button" :class="[btnOutline('danger'), 'whitespace-nowrap']" :disabled="saving" data-test="time-record-cancel" @click="cancelCandidate = row">
+              <button type="button" :class="[btnOutline('danger'), 'whitespace-nowrap']" :disabled="saving" data-test="time-record-cancel" @click="openRecordCancellation(row)">
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.trash" /></svg>
                 {{ t('payroll.time.records.cancel') }}
               </button>
@@ -3075,7 +3137,7 @@ onMounted(async () => {
       @close="cancelCandidate = null"
     >
       <p class="text-sm text-neutral-700" data-test="time-record-cancel-text">
-        {{ t('payroll.time.records.cancel_text', { range: formatRecordRange(cancelCandidate), kind: cancelCandidate.label }) }}
+        {{ t('payroll.time.records.cancel_text', { range: formatRecordRange(cancelCandidate.row), kind: cancelCandidate.row.label }) }}
       </p>
       <div class="mt-4 flex flex-wrap justify-end gap-2">
         <button type="button" :class="btnOutline('neutral')" :disabled="saving" @click="cancelCandidate = null">
@@ -3284,6 +3346,18 @@ onMounted(async () => {
                   @input="setGridValue(row.item.employment.id, day.date, ($event.target as HTMLInputElement).value)"
                   @keydown="onGridKeydown($event, rowIndex, dayIndex)"
                 >
+                <button
+                  v-if="canWrite && row.item.month.status === 'open' && row.cells.get(day.date)?.entry"
+                  type="button"
+                  :class="[btnOutlineSm('danger'), 'mt-0.5 !h-6 !px-1']"
+                  :data-test="`grid-cancel-${row.item.employment.id}-${day.date}`"
+                  :aria-label="t('payroll.time.records.cancel')"
+                  :title="t('payroll.time.records.cancel')"
+                  :disabled="saving || gridSaving"
+                  @click="openGridCancellation(row, day.date)"
+                >
+                  <svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.trash" /></svg>
+                </button>
                 <span
                   v-if="gridCellFlags(row, day.date)"
                   class="mt-0.5 block text-[9px] leading-none text-payroll-600"
@@ -3498,6 +3572,10 @@ onMounted(async () => {
                 <details v-if="canWrite" class="relative" :data-test="`time-more-${item.employment.id}`">
                   <summary :class="[btnOutline('neutral'), 'list-none cursor-pointer whitespace-nowrap']"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.chevron" /></svg>{{ t('payroll.time.more_actions') }}</summary>
                   <div class="absolute right-0 z-20 mt-1 flex w-72 flex-col gap-1 rounded-lg border border-neutral-200 bg-surface p-2 text-left shadow-lg">
+                    <button v-if="item.month.status === 'open' && publishedShiftCount(item) > 0" type="button" class="flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm text-danger-700 hover:bg-danger-50" :disabled="saving" :data-test="`time-unpublish-shifts-${item.employment.id}`" @click="unpublishShifts(item)">
+                      <svg class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.uturn" /></svg>
+                      {{ t('payroll.time.unpublish_shifts.action') }}
+                    </button>
                     <button v-if="item.month.status === 'open'" type="button" class="flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-neutral-100" :disabled="saving" :title="t('payroll.time.plan_shifts.hint')" :data-test="`plan-shifts-${item.employment.id}`" @click="planShifts(item)"><svg class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.calendar" /></svg><span><span class="block font-medium">{{ t('payroll.time.plan_shifts.action') }}</span><span class="block text-xs text-neutral-500">{{ t('payroll.time.plan_shifts.short_hint') }}</span></span></button>
                     <button v-if="item.month.status === 'open'" type="button" class="flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-neutral-100" :disabled="saving" :data-work-calendar="item.employment.id" @click="createCalendar(item)"><svg class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.cycle" /></svg><span><span class="block font-medium">{{ t(item.calendar ? 'payroll.time.calendar.new_version' : 'payroll.time.calendar.create') }}</span><span class="block text-xs" :class="item.calendar ? 'text-warning-700' : 'text-neutral-500'">{{ t(item.calendar ? 'payroll.time.calendar.new_version_hint' : 'payroll.time.calendar.short_hint') }}</span></span></button>
                     <button type="button" class="flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-neutral-100" :disabled="saving" @click="openConsent(item)"><svg class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.doc" /></svg><span class="font-medium">{{ t('payroll.time.overtime.consent_action') }}</span></button>
@@ -3612,8 +3690,12 @@ onMounted(async () => {
             <button v-if="canWrite" :class="btnOutline('neutral')" :disabled="saving" @click="openCompensation(item)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.cycle" /></svg>{{ t('payroll.time.overtime.compensation_action') }}</button>
             <button v-if="canWrite && item.month.status === 'open'" :class="btnOutline('neutral')" :data-work-entries="item.employment.id" @click="openEditor(item)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.plus" /></svg>{{ t('payroll.time.add') }}</button>
             <RouterLink v-if="canWrite && item.month.status === 'open'" :to="absenceRoute(item)" :class="[btnOutline('neutral'), 'whitespace-nowrap']"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.calendar" /></svg>{{ t('payroll.time.absence_action') }}</RouterLink>
-            <button v-if="canWrite && item.month.status === 'open' && !item.calendar" :class="btnOutline('neutral')" :disabled="saving" :data-work-calendar="item.employment.id" @click="createCalendar(item)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.cycle" /></svg>{{ t('payroll.time.calendar.create') }}</button>
+            <button v-if="canWrite && item.month.status === 'open'" :class="btnOutline('neutral')" :disabled="saving" :data-work-calendar="item.employment.id" @click="createCalendar(item)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.cycle" /></svg>{{ t(item.calendar ? 'payroll.time.calendar.new_version' : 'payroll.time.calendar.create') }}</button>
             <button v-if="canWrite && item.month.status === 'open'" :class="btnOutline('neutral')" :disabled="saving" :title="t('payroll.time.plan_shifts.hint')" @click="planShifts(item)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.calendar" /></svg>{{ t('payroll.time.plan_shifts.action') }}</button>
+            <button v-if="canWrite && item.month.status === 'open' && publishedShiftCount(item) > 0" type="button" :class="[btnOutline('danger'), 'whitespace-nowrap']" :disabled="saving" :data-test="`time-unpublish-shifts-mobile-${item.employment.id}`" @click="unpublishShifts(item)">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.uturn" /></svg>
+              {{ t('payroll.time.unpublish_shifts.action') }}
+            </button>
             <button v-if="canApprove && item.month.status === 'open'" :class="btnOutline('success')" @click="openApproval(item)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.badgeCheck" /></svg>{{ t('payroll.time.approve') }}</button>
             <button v-if="canReopen && item.month.status === 'approved'" :class="btnOutline('warning')" @click="openReopen(item)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.uturn" /></svg>{{ t('payroll.time.reopen') }}</button>
           </div>

@@ -154,6 +154,24 @@ final class PayrollTimeAction
     }
 
     /** @param array<string,string> $args */
+    public function calendarDraft(Request $request, Response $response, array $args): Response
+    {
+        if (($error = $this->authorize($request, $response, 'payroll.time.write', AccessLevel::WRITE)) !== null) {
+            return $error;
+        }
+        try {
+            return Json::ok($response, $this->calendars->versionDraft(
+                $this->currentSupplierId($request),
+                $this->routeId($args, 'employmentId'),
+                $this->string($request->getQueryParams(), 'date'),
+                false,
+            ));
+        } catch (\InvalidArgumentException $e) {
+            return $this->validation($response, $e);
+        }
+    }
+
+    /** @param array<string,string> $args */
     public function calendar(Request $request, Response $response, array $args): Response
     {
         if (($error = $this->authorize(
@@ -167,7 +185,19 @@ final class PayrollTimeAction
         try {
             $input = $this->input($request);
             if (($input['from_terms'] ?? false) === true) {
-                return $this->calendarFromTerms($request, $response, $args, $input);
+                if (($input['new_version'] ?? false) !== true) {
+                    return $this->calendarFromTerms($request, $response, $args, $input);
+                }
+                $draft = $this->calendars->versionDraft(
+                    $this->currentSupplierId($request),
+                    $this->routeId($args, 'employmentId'),
+                    $this->string($input, 'period') . '-01',
+                    true,
+                );
+                $input = [
+                    'row_version' => $input['row_version'] ?? null,
+                    'month_row_version' => $input['month_row_version'] ?? null,
+                ] + $draft;
             }
             $calendar = $this->time->createCalendar(
                 $this->currentSupplierId($request),
@@ -314,6 +344,39 @@ final class PayrollTimeAction
                 ],
             );
             return Json::ok($response, $result, 201);
+        } catch (PayrollTimeLockedException $e) {
+            return Json::error($response, 'payroll_time_locked', $e->getMessage(), 409);
+        } catch (PayrollTimeConflictException $e) {
+            return $this->conflict($response, $e);
+        } catch (\InvalidArgumentException $e) {
+            return $this->validation($response, $e);
+        }
+    }
+
+    /** @param array<string,string> $args */
+    public function unpublishShifts(Request $request, Response $response, array $args): Response
+    {
+        if (($error = $this->authorize($request, $response, 'payroll.time.write', AccessLevel::WRITE)) !== null) {
+            return $error;
+        }
+        try {
+            $result = $this->time->unpublishShifts(
+                $this->currentSupplierId($request),
+                $this->routePeriod($args),
+                $this->input($request),
+                $this->userId($request),
+            );
+            if ($result['unpublished_shift_ids'] !== []) {
+                $month = $result['month'];
+                $this->audit($request, 'payroll.time.shifts_unpublished', 'payroll_time_month', (int) $month['id'], [
+                    'employment_id' => (int) $month['employment_id'],
+                    'period_start' => $month['period_start'],
+                    'unpublished_shift_ids' => $result['unpublished_shift_ids'],
+                ]);
+            }
+            return Json::ok($response, $result);
+        } catch (\OutOfBoundsException $e) {
+            return Json::error($response, 'not_found', $e->getMessage(), 404);
         } catch (PayrollTimeLockedException $e) {
             return Json::error($response, 'payroll_time_locked', $e->getMessage(), 409);
         } catch (PayrollTimeConflictException $e) {

@@ -209,6 +209,77 @@ final class AttendanceImportServiceTest extends TestCase
         self::assertCount(0, $this->service->batches($this->supplierId, '2026-05'));
     }
 
+    public function testBatchProtocolPersistsAfterReplayAndIsCompanyScoped(): void
+    {
+        $files = AttendanceFixture::scenario();
+        $rules = $this->rules($files);
+        $apply = fn (): array => $this->service->apply(
+            $this->supplierId, self::PERIOD, $files, $rules, [], true, true, $this->userId,
+        );
+        $id = $apply()['batch']['id'];
+        self::assertTrue($apply()['replayed']);
+        $report = $this->service->batch($this->supplierId, $id)['report'] ?? null;
+        self::assertIsArray($report);
+        self::assertSame(2, $report['counts']['written']);
+        self::assertSame(1, $report['counts']['skipped']);
+        self::assertSame(2, $report['counts']['errors']);
+        self::assertContains('error', array_column($report['entries'], 'status'));
+        self::assertContains('skipped', array_column($report['entries'], 'status'));
+        self::assertNull($this->service->batch($this->supplierId + 1, $id));
+    }
+
+    public function testSourceApprovalQueuesUndatedTotalsWithoutInventingAbsences(): void
+    {
+        $files = [AttendanceFixture::file('synteticky-souhrn.csv', "Zaměstnanec;Dovolená\nJana Testovací;8\n")];
+        $result = $this->service->apply(
+            $this->supplierId, self::PERIOD, $files, $this->rules($files), [], false, false, $this->userId,
+            writeTimeSummary: true, adoptSourceAbsenceApprovals: true,
+        );
+        self::assertSame(0, $result['source_absence_approval']['approved']);
+        self::assertSame('source_dates_missing', $result['source_absence_approval']['entries'][0]['code']);
+        self::assertSame(0, $this->countRows('SELECT COUNT(*) FROM payroll_absences WHERE supplier_id = ?', [$this->supplierId]));
+    }
+
+    public function testSourceApprovalUsesDocumentedDailyMinutesAndDoesNotDuplicateOnReplay(): void
+    {
+        $employmentId = $this->jana['employment_id'];
+        $this->db->pdo()->prepare(
+            "INSERT INTO payroll_employment_terms (supplier_id, employment_id, effective_from, planned_start_on, weekly_hours, monthly_gross_minor)
+             VALUES (?, ?, '2026-01-01', '2026-01-01', 38.75, 4200000)",
+        )->execute([$this->supplierId, $employmentId]);
+        $files = [AttendanceFixture::file('synteticke-dny.csv', implode("\n", [
+            'Jméno;Příjmení;Číslo;Datum;Fond;Neplacené volno;Dovolená',
+            'Jana;Testovací;ZAM-J;2026-06-01;7:45;3:00;0:00',
+            'Jana;Testovací;ZAM-J;2026-06-02;7:45;0:00;4:00',
+        ]))];
+        $apply = fn (): array => $this->service->apply(
+            $this->supplierId, self::PERIOD, $files, null, [], false, false, $this->userId,
+            writeTimeSummary: true, adoptSourceAbsenceApprovals: true,
+        );
+        $result = $apply();
+        self::assertSame(1, $result['source_absence_approval']['approved'], json_encode($result, JSON_UNESCAPED_UNICODE));
+        self::assertSame(1, $result['report']['counts']['errors']);
+        self::assertTrue($apply()['replayed']);
+        self::assertSame(1, $this->countRows(
+            "SELECT COUNT(*) FROM payroll_absences WHERE supplier_id = ? AND employment_id = ?
+                AND date_from = '2026-06-01' AND date_to = date_from AND status = 'approved'
+                AND absence_type = 'unpaid_leave' AND partial_first_minutes = 180",
+            [$this->supplierId, $employmentId],
+        ));
+        self::assertSame(1, $this->countRows('SELECT COUNT(*) FROM payroll_absences WHERE supplier_id = ?', [$this->supplierId]));
+        $time = $this->container->get(\MyInvoice\Repository\Payroll\PayrollTimeRepository::class);
+        $summary = $time->importSummary($this->supplierId, $employmentId, '2026-06-01');
+        self::assertArrayNotHasKey('unpaid_leave_hours', $summary['values']);
+        self::assertArrayNotHasKey('vacation_hours', $summary['values']);
+        self::assertSame(8500, $summary['values']['worked_hours']);
+        $ordinary = $this->service->apply(
+            $this->supplierId, self::PERIOD, $files, null, [], false, false, $this->userId, writeTimeSummary: true,
+        );
+        self::assertSame(0, $ordinary['time_summary']['written']);
+        self::assertCount(1, $ordinary['time_summary']['exceptions']);
+        self::assertSame($summary['id'], $time->importSummary($this->supplierId, $employmentId, '2026-06-01')['id']);
+    }
+
     public function testRepeatedApplyReturnsTheSameBatch(): void
     {
         $files = AttendanceFixture::scenario();
@@ -843,6 +914,17 @@ final class AttendanceImportServiceTest extends TestCase
         $detail = $action->batch($this->request('GET', "/api/payroll/imports/attendance/batches/{$batchId}"), new Response(), ['id' => (string) $batchId]);
         self::assertSame(200, $detail->getStatusCode(), $this->body($detail));
         self::assertSame($batchId, $this->json($detail)['batch']['id']);
+        $reportRequest = $this->request('GET', "/api/payroll/imports/attendance/batches/{$batchId}/report.xlsx");
+        $xls = $action->report($reportRequest, new Response(), ['id' => (string) $batchId]);
+        self::assertSame(200, $xls->getStatusCode());
+        $reportSheets = (new \MyInvoice\Service\Payroll\Import\Attendance\AttendanceWorkbookReader())->read(
+            'protokol.xlsx', 0, 'xlsx', $this->body($xls),
+        );
+        self::assertSame(['Souhrn', 'Výsledek', 'Zapsané podklady'], array_map(static fn ($sheet) => $sheet->name, $reportSheets));
+        self::assertSame(2.0, $reportSheets[0]->cell(3, 2)->number);
+        self::assertSame('Přeskočeno', $reportSheets[1]->cell(2, 1)->textValue());
+        $tokenReport = $action->report($reportRequest->withAttribute(AuthMiddleware::ATTR_METHOD, 'token'), new Response(), ['id' => (string) $batchId]);
+        self::assertNotSame(200, $tokenReport->getStatusCode());
 
         $missing = $action->preview(
             $this->request('POST', '/api/payroll/imports/attendance/preview')->withParsedBody(['period' => self::PERIOD, 'files' => []]),

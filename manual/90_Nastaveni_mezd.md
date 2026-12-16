@@ -192,6 +192,27 @@ hlásí uložení.
 **Jak poznáte, že je hotovo:** Kontrola připravenosti ukazuje „V pořádku …
 z … kontrol" bez blokujících nedostatků.
 
+### Náhrada svátku u měsíční mzdy
+
+U měsíční mzdy za svátek ve výchozím nastavení zůstává sjednaná mzda.
+Pokud se podle pravidel odměňování vaší firmy měsíční mzda o neodpracovaný
+svátek krátí, ukončete dosavadní politiku ke konci měsíce a v nové politice
+od prvního dne následujícího měsíce zapněte **Z měsíční mzdy odečíst svátek
+a vyplatit náhradu průměrem**.
+
+Schvalte docházku se správným fondem a hodinami neodpracovaného svátku
+a doplňte schválený průměr za příslušné čtvrtletí. Základní mzdový vstup lze
+připravit obvyklým způsobem bez krácení za svátek. Mzdový běh základní mzdu
+poměrně upraví a na pásce samostatně uvede **Náhradu mzdy za svátek**. Pokud
+základní mzda ve vstupu už přesně odpovídá částce po krácení, běh ji podruhé
+nekrátí. Náhrada se z běhu převezme do JMHZ a z výpočtu budoucího průměru
+se náhrada i její hodiny vyloučí.
+
+U práce ve svátek a při DPN se použije příslušná evidence docházky a DPN.
+Výpočet za měsíc s nejasnou výší základní mzdy nebo s duplicitním vstupem
+náhrady se zastaví a ukáže důvod. Uzamčený běh nese zmrazené podklady.
+Změníte-li je, použijte **Obnovit podklady**. [Výklad MPSV k § 115 ZP](https://ppropo.mpsv.cz/XIX4Mzdanahradnivolnonebonahrada)
+
 ## 90.9 Krok za krokem: profil REGZEL a roční údaje pro JMHZ
 
 **REGZEL profil zaměstnavatele** (jednou):
@@ -265,8 +286,24 @@ na kartě pracovního vztahu.
 5. Potvrďte případný nález o jiném měsíci nebo o dvojích vstupech a klikněte
    na **Použít (… osob)**.
 6. Návrhy mzdových vstupů schvalte před výpočtem běhu.
-7. Po výpočtu běhu můžete v historii importů kliknout na **Porovnat s výpočtem
+7. Otevřete dávku v historii importů. **Protokol importu** obsahuje počty
+   zapsaných vztahů, vstupů a schválení, přeskočené osoby a výjimky s označením
+   zdrojového řádku. Tlačítko **Stáhnout XLSX** vyexportuje i zapsané podklady.
+8. Po výpočtu běhu můžete v historii importů kliknout na **Porovnat s výpočtem
    mezd**.
+
+Pokud nepřítomnosti už schválil zdrojový systém, zapněte při zápisu souhrnu
+**Převzít schválení ze zdrojového systému**. Potřebujete i právo zapisovat
+pracovní dobu a schvalovat. MyÚčto použije typ, datum a minuty z doložených
+řádků stávajícího denního CSV nebo XML pro PAMICA. U měsíčního XLSX a CSV
+s pouhými součty chybějící den vypíše do protokolu k ručnímu doplnění.
+
+Automatické převzetí zahrnuje dovolenou, návštěvu lékaře, neplacené volno a
+neomluvenou nepřítomnost, pokud odpovídají rozvrhu a projdou běžnými kontrolami.
+Výjimky jako překryv, chybějící průměr, nejednoznačný druh a DPN řešte podle
+protokolu v Nepřítomnostech. Při této volbě zůstanou součty nepřítomností v
+podkladech dávky. Do pracovního měsíce a náhrad vstoupí z jejich datované
+evidence. Měsíc s výjimkou při schválení čistých měsíců z dávky zůstane otevřený.
 
 **Jak poznáte, že je hotovo:** V historii importů je dávka za měsíc a v mzdových
 vstupech jsou návrhy z ní.

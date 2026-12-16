@@ -36,6 +36,7 @@ import EmploymentAgendaPanel from './EmploymentAgendaPanel.vue'
 import PayrollAgreementTemplatePicker from './PayrollAgreementTemplatePicker.vue'
 import type { PayrollAgreementTemplate } from '@/api/payrollAgreementTemplates'
 import EmploymentDimensionsPanel from './EmploymentDimensionsPanel.vue'
+import EmploymentCalendarEditor from './EmploymentCalendarEditor.vue'
 import EmploymentDeferredIncomePanel from './EmploymentDeferredIncomePanel.vue'
 import EmploymentSurchargePolicyPanel from './EmploymentSurchargePolicyPanel.vue'
 import EmploymentExitDocumentsPanel from './EmploymentExitDocumentsPanel.vue'
@@ -65,6 +66,7 @@ import { apiErrorDetailCode, apiErrorDetails, apiErrorField, previousCalendarDay
 const props = defineProps<{
   employment: PayrollEmployment
   canWrite: boolean
+  canWriteTime?: boolean
   canOpenAgreementTemplates?: boolean
   canWritePerson?: boolean
   canReadSensitive?: boolean
@@ -816,7 +818,7 @@ function hydrate(employment: PayrollEmployment) {
   hourlyRateInput.value = minorToInput(terms.hourly_rate_minor ?? null)
   probableEarningInput.value = minorToInput(terms.probable_hourly_earning_minor ?? null)
   probableEarningOpen.value = probableEarningInput.value !== ''
-  mealBasis.value = employment.meal_entitlement_basis
+  mealBasis.value = terms.meal_entitlement_basis ?? employment.meal_entitlement_basis
   statutoryPartner.value = employment.statutory_partner ?? false
   versionEffectiveFrom.value = defaultNewTermsDate.value
   correctedEffectiveFrom.value = terms.effective_from ?? ''
@@ -1008,14 +1010,13 @@ function applyAgreementTemplate(template: PayrollAgreementTemplate) {
   invalidField.value = null
 }
 
-/**
- * Jedno společné Uložit pro celou kartu.
- *
- * Režim stravování má vlastní endpoint (není součástí verze podmínek), ale
- * uživateli je to jedno — je to jedno pole mezi ostatními. Ukládá se proto
- * jako první a `row_version` pro podmínky se bere z odpovědi, ne z propu:
- * dva zápisy za sebou by jinak druhý shodily na konflikt verzí.
- */
+function mealBasisChanged() {
+  const current = currentTerms.value?.meal_entitlement_basis ?? props.employment.meal_entitlement_basis
+  if (mealBasis.value === current || saveMode.value === 'version' || effectiveFromCorrected.value) return
+  saveMode.value = 'version'
+  versionEffectiveFrom.value = defaultNewTermsDate.value
+}
+
 async function save(options: { endRecurringBase?: boolean, confirmImportedWageSwitch?: boolean } = {}): Promise<boolean> {
   const form = termsForm.value
   if (!form || busy.value) return false
@@ -1071,15 +1072,6 @@ async function save(options: { endRecurringBase?: boolean, confirmImportedWageSw
   busy.value = true
   try {
     let rowVersion = props.employment.row_version
-    if (mealBasis.value !== props.employment.meal_entitlement_basis) {
-      const updated = await payrollApi.setEmploymentMealEntitlementBasis(
-        props.employment.id,
-        rowVersion,
-        mealBasis.value,
-      )
-      rowVersion = updated.row_version
-      emit('updated', updated)
-    }
     if (props.employment.relation_type === 'statutory_body'
       && statutoryPartner.value !== (props.employment.statutory_partner ?? false)) {
       const updated = await payrollApi.setEmploymentStatutoryPartner(
@@ -1094,6 +1086,7 @@ async function save(options: { endRecurringBase?: boolean, confirmImportedWageSw
     const { effective_from: _ignored, ...rest } = form
     const shared = {
       ...rest,
+      meal_entitlement_basis: mealBasis.value,
       remuneration_type: form.remuneration_type ?? null,
       hourly_rate_minor: hourlyRate,
       remuneration_basis: (form.remuneration_basis ?? '').trim() || null,
@@ -1132,7 +1125,7 @@ async function save(options: { endRecurringBase?: boolean, confirmImportedWageSw
     return true
   } catch (error) {
     const detail = (error as {
-      response?: { data?: { error?: { code?: string } } }
+      response?: { data?: { error?: { code?: string; period?: string } } }
     })?.response?.data?.error
     /*
      * „Z tohohle období je už zúčtováno." Oprava na místě by přepsala podklad
@@ -1145,7 +1138,9 @@ async function save(options: { endRecurringBase?: boolean, confirmImportedWageSw
       versionEffectiveFrom.value = defaultNewTermsDate.value
     }
     if (detail?.code === 'meal_entitlement_basis_locked') {
-      saveError.value = t('payroll.people.meal_entitlement_basis.locked')
+      saveError.value = detail.period
+        ? t('payroll.people.meal_entitlement_basis.locked', { period: detail.period })
+        : apiErrorMessage(error, t('payroll.people.mutation_failed'))
     } else {
       // Server jmenuje konkrétní pole („Nástroj APZ je povinný", „Nová smluvní
       // verze musí začínat později…"); obecné „nepovedlo se" ho jen zakrylo
@@ -2318,6 +2313,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
             {{ t('payroll.people.meal_entitlement_basis.label') }}
             <select
               v-model="mealBasis"
+              @change="mealBasisChanged"
               :disabled="!canEditTerms || busy"
               :class="INPUT"
               data-test="employment-meal-entitlement-basis"
@@ -3284,6 +3280,13 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
       :can-write-employment="canWrite"
       :can-write-person="canWritePerson === true"
       :can-read-sensitive="canReadSensitive === true"
+    />
+
+    <EmploymentCalendarEditor
+      v-if="canWriteTime && ['employment', 'small_scale_employment'].includes(employment.relation_type)"
+      :employment-id="employment.id"
+      :start-date="employment.actual_start_date ?? employment.start_date"
+      :end-date="employment.end_date"
     />
 
     <EmploymentDimensionsPanel

@@ -101,6 +101,59 @@ final class PayrollRunPeopleApiTest extends TestCase
         $this->tearDownPayrollFullFlow();
     }
 
+    public function testCalculatedRunComponentSummaryAndWorkbookUseFrozenResults(): void
+    {
+        $action = $this->container->get(\MyInvoice\Action\Payroll\PayrollRunComponentSummaryAction::class);
+        $path = "/api/payroll/runs/{$this->runId}/component-summary";
+        $request = $this->request('GET', $path);
+        $args = ['id' => (string) $this->runId];
+        $response = $action->view($request, new Response(), $args);
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $report = $this->json($response);
+        self::assertSame('calculated', $report['revision_status']);
+        self::assertSame($this->revisionId, $report['revision_id']);
+        self::assertSame(3_720_100, $report['total_minor']);
+        self::assertSame(['ODMENA_DPP_PPL'], array_column($report['items'], 'code'));
+        self::assertSame(4, $report['items'][0]['employee_count']);
+        self::assertSame(4, $report['items'][0]['input_count']);
+        self::assertSame(3_720_100, $report['items'][0]['amount_minor']);
+
+        $this->db->pdo()->prepare('UPDATE payroll_component_definitions SET name = ? WHERE supplier_id = ? AND code = ?')
+            ->execute(['Později přejmenovaná složka', $this->supplierId, 'ODMENA_DPP_PPL']);
+        self::assertSame($report, $this->json($action->view($request, new Response(), $args)));
+        $xlsx = $action->view($request->withQueryParams(['format' => 'xlsx']), new Response(), $args);
+        self::assertSame(200, $xlsx->getStatusCode());
+        $sheets = (new \MyInvoice\Service\Payroll\Import\Attendance\AttendanceWorkbookReader())->read(
+            'souhrn.xlsx', 0, 'xlsx', (string) $xlsx->getBody(),
+        );
+        self::assertSame('ODMENA_DPP_PPL', $sheets[0]->cell(5, 1)->textValue());
+        self::assertSame(37_201.0, $sheets[0]->cell(5, 5)->number);
+        $otherSupplier = $this->createIsolatedSupplier($this->db->pdo(), $this->supplierId);
+        $foreign = $request->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID, $otherSupplier);
+        self::assertSame(404, $action->view($foreign, new Response(), $args)->getStatusCode());
+    }
+
+    public function testComponentSummaryCountsDerivedHolidayAmountOnceWithRepeatedSourceIds(): void
+    {
+        $component = ['code' => 'NAHRADA_MZDY_SVATEK', 'name' => 'Syntetická náhrada svátku'];
+        $input = ['id' => -5, 'amount_minor' => 80_000, 'component' => $component];
+        $calculated = ['input_id' => -5, 'component_code' => $component['code'], 'totals' => ['source_amount_minor' => 80_000]];
+        $this->db->pdo()->prepare(
+            "UPDATE payroll_run_employments
+                SET input_json = JSON_ARRAY_APPEND(input_json, '$.inputs', JSON_EXTRACT(?, '$'), '$.inputs', JSON_EXTRACT(?, '$')),
+                    result_json = JSON_ARRAY_APPEND(result_json, '$.inputs', JSON_EXTRACT(?, '$'))
+              WHERE supplier_id = ? AND revision_id = ? AND employment_id = ?",
+        )->execute([
+            json_encode($input, JSON_THROW_ON_ERROR), json_encode($input, JSON_THROW_ON_ERROR),
+            json_encode($calculated, JSON_THROW_ON_ERROR), $this->supplierId, $this->revisionId, $this->persons['A']['employment_id'],
+        ]);
+        $summary = $this->container->get(\MyInvoice\Service\Payroll\Run\PayrollRunComponentSummary::class)
+            ->forRun($this->supplierId, $this->runId);
+        $items = array_column($summary['items'], null, 'code');
+        self::assertSame($component + ['employee_count' => 1, 'input_count' => 1, 'amount_minor' => 80_000], $items[$component['code']]);
+        self::assertSame(3_800_100, $summary['total_minor']);
+    }
+
     public function testPeoplePageMatchesManualCalculationAndSortsByCzechSurname(): void
     {
         $page = $this->page([]);

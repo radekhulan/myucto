@@ -89,7 +89,7 @@ const breakdownStub = (name: string) => ({
   template: `<div data-stub="${name}">{{ people.length }}|{{ personNames[people[0]?.employee_id] }}|{{ revisionId }}|{{ approved }}</div>`,
 })
 
-function mountTable(props: Partial<{ approved: boolean, refreshKey: number }> = {}) {
+function mountTable(props: Partial<{ approved: boolean, refreshKey: number, canRepair: boolean }> = {}) {
   return mount(PayrollRunPeopleTable, {
     props: { runId: 15, revisionId: 9, period: '2026-04', approved: true, ...props },
     global: {
@@ -113,6 +113,22 @@ describe('PayrollRunPeopleTable', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('nabídne opravu vstupů jen u osoby s jediným vztahem', async () => {
+    m.runPeople.mockResolvedValue(page({ items: [
+      person(),
+      person({ employee_id: 32, employments: [
+        { id: 8, code: 'D-008', relation_type: 'dpp' },
+        { id: 9, code: 'D-009', relation_type: 'dpp' },
+      ] }),
+    ] }))
+    const wrapper = mountTable({ approved: false, canRepair: true })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="payroll-run-person-32-repair"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="payroll-run-person-31-repair"]').trigger('click')
+    expect(wrapper.emitted('repair')).toEqual([[{ employmentId: 7, label: 'Cyril Syntetický' }]])
+    wrapper.unmount()
   })
 
   it('loads the first page from the server and shows amounts, employment, finding and totals', async () => {

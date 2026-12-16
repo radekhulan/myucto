@@ -12,6 +12,7 @@ import {
   type PayrollRiskySavingsItem,
   type PayrollRiskySavingsRiskFactor,
 } from '@/api/payroll'
+import { payrollPersonOptions } from '@/components/payroll/payrollPersonOptions'
 import PayrollPersonSearchSelect from '@/components/payroll/PayrollPersonSearchSelect.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -68,10 +69,7 @@ const evidenceReference = ref('')
 
 const canWrite = computed(() => auth.canWrite('payroll.inputs.write'))
 const canApprove = computed(() => auth.canWrite('payroll.approve'))
-const people = computed(() => Array.from(new Map(props.employments.map(item => [
-  item.employee_id,
-  { value: item.employee_id, label: item.full_name },
-])).values()))
+const people = computed(() => payrollPersonOptions(props.employments))
 const employmentOptions = computed(() => props.employments
   .filter(item => item.employee_id === employeeId.value)
   .map(item => ({

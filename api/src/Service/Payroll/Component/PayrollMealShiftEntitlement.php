@@ -43,6 +43,7 @@ final readonly class PayrollMealShiftEntitlement implements \JsonSerializable
     /**
      * @param list<string> $missing Kódy chybějícího podkladu, viz
      *        {@see PayrollMealShiftEvidenceService::MISSING_*}.
+     * @param list<int> $conflictingEmploymentIds
      */
     public function __construct(
         public string $periodStart,
@@ -51,6 +52,9 @@ final readonly class PayrollMealShiftEntitlement implements \JsonSerializable
         public int $secondContributionCount,
         public bool $complete,
         public array $missing = [],
+        public ?int $companyMinimumWorkMinutes = null,
+        public int $companyCount = 0,
+        public array $conflictingEmploymentIds = [],
     ) {
         if (!in_array(
             $basis,
@@ -74,6 +78,27 @@ final readonly class PayrollMealShiftEntitlement implements \JsonSerializable
         return $this->qualifyingCount + $this->secondContributionCount;
     }
 
+    public function allocationCount(?int $quantityMilliunits, int $amountMinor): int
+    {
+        $statutoryCount = $this->count();
+        if ($quantityMilliunits === null) {
+            if ($amountMinor > 0 && $this->companyMinimumWorkMinutes !== null && $this->companyCount !== $statutoryCount) {
+                throw new PayrollMealAllocationException(
+                    'Firemní a zákonný počet nároků se liší. Zadejte počet skutečně poskytnutých stejných příspěvků '
+                    . 'za doložené dny nebo směny splňující zákonné podmínky.',
+                );
+            }
+            return $statutoryCount;
+        }
+        if ($quantityMilliunits < 0 || $quantityMilliunits % 1000 !== 0 || intdiv($quantityMilliunits, 1000) > $statutoryCount) {
+            throw new PayrollMealAllocationException(
+                'Počet poskytnutých příspěvků musí být celé číslo od nuly do zákonného počtu doložených nároků.',
+            );
+        }
+
+        return intdiv($quantityMilliunits, 1000);
+    }
+
     /** @return array<string,mixed> */
     public function jsonSerialize(): array
     {
@@ -86,6 +111,13 @@ final readonly class PayrollMealShiftEntitlement implements \JsonSerializable
             'count' => $unknown ? null : $this->count(),
             'complete' => $this->complete,
             'missing' => $this->missing,
+            ...($this->companyMinimumWorkMinutes === null ? [] : [
+                'company_minimum_work_minutes' => $this->companyMinimumWorkMinutes,
+                'company_count' => $this->complete ? $this->companyCount : null,
+            ]),
+            ...($this->conflictingEmploymentIds === [] ? [] : [
+                'conflicting_employment_ids' => $this->conflictingEmploymentIds,
+            ]),
         ];
     }
 }

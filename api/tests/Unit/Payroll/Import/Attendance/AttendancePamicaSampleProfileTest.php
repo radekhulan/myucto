@@ -88,6 +88,17 @@ final class AttendancePamicaSampleProfileTest extends TestCase
         );
     }
 
+    public function testXmlRetainsOnlyDocumentedAbsenceDatesForSourceApproval(): void
+    {
+        $file = $this->file('dochazka.xml', self::xml());
+        $person = $this->persons([$file])['petr zkusebni'];
+        self::assertSame(['2026-03-02', '2026-03-03'], array_column($person['_metrics']['vacation_hours']['absence_days'], 'date'));
+        $invalid = str_replace('<do>2026-03-03</do>', '<do>2026-02-31</do>', self::xml());
+        $person = $this->persons([$this->file('dochazka.xml', $invalid)])['petr zkusebni'];
+        self::assertSame(8000, $person['_metrics']['vacation_hours']['millihours']);
+        self::assertArrayNotHasKey('absence_days', $person['_metrics']['vacation_hours']);
+    }
+
     public function testUnknownAbsenceCodeIsReportedNotImported(): void
     {
         $xml = str_replace('<kod>V02</kod>', '<kod>N99</kod>', self::xml());

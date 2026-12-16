@@ -275,6 +275,14 @@ final class AttendancePamicaExport
                 if (isset($headers[$header])) {
                     $minutes = self::csvMinutes($csv, $row, $headers[$header]);
                     $person['hours'][$meaning] = ($person['hours'][$meaning] ?? 0) + $minutes;
+                    if ($minutes > 0) {
+                        $person['absence_days'][$meaning][] = [
+                            'date' => $date->format('Y-m-d'),
+                            'minutes' => $minutes,
+                            'fund' => $fund,
+                            'source' => $csv->source($row, $headers[$header]),
+                        ];
+                    }
                     $absent += $minutes;
                 }
             }
@@ -348,7 +356,7 @@ final class AttendancePamicaExport
 
         $used = [];
         $otherCodes = [];
-        foreach (self::children(self::child($employee, 'nepritomnosti'), 'nepritomnost') as $absence) {
+        foreach (self::children(self::child($employee, 'nepritomnosti'), 'nepritomnost') as $absenceIndex => $absence) {
             $code = strtoupper(self::text($absence, 'kod'));
             $attendanceCode = self::text($absence, 'dochazka_kod');
             self::costCenter($person, $absence);
@@ -366,7 +374,8 @@ final class AttendancePamicaExport
             $fromNode = self::child($absence, 'od');
             $toNode = self::child($absence, 'do');
             $from = self::date((string) $fromNode?->textContent);
-            $to = self::date((string) $toNode?->textContent) ?? $from;
+            $documentedEnd = self::date((string) $toNode?->textContent);
+            $to = $documentedEnd ?? $from;
             if ($from === null || $to === null || $to < $from) {
                 $note("nepřítomnost {$code} nemá platné období od–do, nepřevedla se.");
                 continue;
@@ -374,6 +383,8 @@ final class AttendancePamicaExport
             $firstHours = self::partial($fromNode);
             $lastHours = $from == $to ? $firstHours : self::partial($toNode);
             $minutes = 0;
+            $sourceDays = [];
+            $rate = self::text($absence, 'proc_sazba');
             for ($day = $from; $day <= $to; $day = $day->modify('+1 day')) {
                 $key = $day->format('Y-m-d');
                 $free = max(0, ($schedule[$key] ?? 0) - ($used[$key] ?? 0));
@@ -385,9 +396,21 @@ final class AttendancePamicaExport
                 $taken = $limit === null ? $free : min($free, $limit);
                 $used[$key] = ($used[$key] ?? 0) + $taken;
                 $minutes += $taken;
+                if ($documentedEnd !== null && $taken > 0 && $taken === ($limit ?? ($schedule[$key] ?? 0))
+                    && ($rate === '' || self::decimal($rate) === 100.0)
+                ) {
+                    $sourceDays[] = [
+                        'date' => $key,
+                        'minutes' => $taken,
+                        'fund' => $schedule[$key] ?? 0,
+                        'source' => $fileName . '!zamestnanec[' . $position . ']/nepritomnost[' . ($absenceIndex + 1) . ']',
+                    ];
+                }
             }
             $person['hours'][$meaning] = ($person['hours'][$meaning] ?? 0) + $minutes;
-            $rate = self::text($absence, 'proc_sazba');
+            if ($sourceDays !== []) {
+                $person['absence_days'][$meaning] = [...($person['absence_days'][$meaning] ?? []), ...$sourceDays];
+            }
             if ($rate !== '' && $meaning !== 'other') {
                 $note("nepřítomnost {$code} má v souboru sazbu {$rate} %. MyÚčto počítá náhradu podle sazby v profilu mapování a zákona; zkontrolujte ji.");
             }
@@ -682,6 +705,7 @@ final class AttendancePamicaExport
             'extra' => 0,
             'presence' => null,
             'hours' => [],
+            'absence_days' => [],
             'money' => [],
         ];
     }
@@ -707,6 +731,7 @@ final class AttendancePamicaExport
         $sheetIndex = 0;
         foreach ($byPeriod as $period => $rows) {
             $grid = [];
+            $datedAbsences = [];
             foreach ($columns as $index => $column) {
                 $grid[1][$index + 1] = AttendanceCell::string($column['header']);
             }
@@ -716,6 +741,13 @@ final class AttendancePamicaExport
                     $cell = self::cell($person, $column);
                     if ($cell !== null) {
                         $grid[$row][$index + 1] = $cell;
+                        $meaning = $column['meaning'];
+                        if (isset($person['absence_days'][$meaning])) {
+                            $datedAbsences[$row][$index + 1] = [
+                                'meaning' => $meaning,
+                                'days' => $person['absence_days'][$meaning],
+                            ];
+                        }
                     }
                 }
             }
@@ -728,6 +760,7 @@ final class AttendancePamicaExport
                 count($rows) + 1,
                 count($columns),
                 $sheetIndex === 0 ? $warnings : [],
+                $datedAbsences,
             );
             ++$sheetIndex;
         }

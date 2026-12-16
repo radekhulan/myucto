@@ -711,6 +711,7 @@ final readonly class JmhzPreparationSnapshotService
                             : null,
                         $component['tax_treatment'] ?? null,
                         $component['component_kind'] ?? null,
+                        $component['code'] ?? null,
                     );
                     if ($code !== null) {
                         $issues[] = [

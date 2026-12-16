@@ -29,7 +29,8 @@ final class PayrollInputPreviewService
      *   employment_id:int,
      *   component_id:int,
      *   period_start:string,
-     *   amount_minor:int
+     *   amount_minor:int,
+     *   quantity_milliunits?:?int
      * } $input
      * @return array<string,mixed>
      */
@@ -105,7 +106,7 @@ final class PayrollInputPreviewService
                     $mealEntitlement,
                 );
             }
-        } catch (PayrollRulesetException $e) {
+        } catch (PayrollRulesetException|PayrollMealAllocationException $e) {
             $support = 'manual_review';
             $blocker = $e->getMessage();
         }
@@ -228,7 +229,7 @@ final class PayrollInputPreviewService
                     $definition->exemptionBasket,
                     $input['period_start'],
                     $input['amount_minor'],
-                    $entitlement?->count() ?? 0,
+                    $entitlement?->allocationCount($input['quantity_milliunits'] ?? null, $input['amount_minor']) ?? 0,
                 )->jsonSerialize(),
                 'entitlement' => $entitlement?->jsonSerialize(),
             ];

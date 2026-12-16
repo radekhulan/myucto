@@ -116,7 +116,9 @@ final class PayrollRunCalculator
                         ))->add(new Money($amountMinor))->minorUnits;
                     }
                     $inputResults[] = [
-                        'input_id' => $this->positiveInt($input['id'] ?? null, 'input.id'),
+                        'input_id' => PayrollMonthlyHolidayCompensation::isDerivedInput($input)
+                            ? $input['id']
+                            : $this->positiveInt($input['id'] ?? null, 'input.id'),
                         'component_code' => (string) ($component['code'] ?? ''),
                         'totals' => $inputTotals,
                         'withholding_candidate' => $impact->withholdingCandidate,

@@ -104,62 +104,104 @@ final class PayrollMealShiftEvidenceService
             $employments,
         );
 
-        $shifts = $this->inPeriod(
-            $this->repository->shifts($supplierId, $ids, $periodStart),
-            $periodStart,
-        );
+        $shiftRows = $this->repository->shifts($supplierId, $ids, $periodStart);
+        $shifts = $this->inPeriod($shiftRows, $periodStart);
+        $overnightShifts = array_values(array_filter(
+            $shiftRows,
+            fn (array $shift): bool => $this->localDay($shift) < $periodStart,
+        ));
         $worked = $this->repository->workedIntervals($supplierId, $ids, $periodStart);
-        $manualIds = [];
-        foreach ($employments as $employment) {
-            if (($employment['work_source'] ?? null) === 'manual_summary') {
-                $manualIds[$employment['employment_id']] = true;
-            }
-        }
-        $worked = array_values(array_filter($worked, static fn (array $row): bool => !isset($manualIds[$row['employment_id']])));
         $trips = $this->repository->mealAllowanceTrips($supplierId, $ids, $periodStart);
-        $missing = $this->missingEvidence($employments, $shifts, $worked, $periodStart);
+        $companyMinimum = $this->repository->companyMinimumWorkMinutes($supplierId);
+        $companyMinimum = $companyMinimum === null ? null : max($minimumWork, $companyMinimum);
 
         $qualifying = 0;
         $second = 0;
+        $companyCount = 0;
         $bases = [];
+        $missing = [];
+        $conflictingEmployments = [];
         foreach ($employments as $employment) {
             $employmentId = $employment['employment_id'];
+            $periodBasis = $this->basisOn($employment, max($periodStart, $employment['start_date']));
+            $employmentBases = [$periodBasis => true];
+            foreach ($employment['basis_versions'] as $version) {
+                if ($version['from'] >= $periodStart) {
+                    $employmentBases[$version['basis']] = true;
+                }
+            }
+            $bases += $employmentBases;
+
+            if ($employment['work_source'] === 'manual_summary') {
+                $missing[self::MANUAL_WORK_SOURCE_REQUIRES_REVIEW] = true;
+                continue;
+            }
+
             $employmentShifts = $this->forEmployment($shifts, $employmentId);
             $employmentWorked = $this->forEmployment($worked, $employmentId);
             $employmentTrips = $this->forEmployment($trips, $employmentId);
-            $basis = $employment['meal_entitlement_basis'];
-            if ($basis === PayrollMealShiftEntitlement::BASIS_CALENDAR_DAY) {
-                if ($this->hasAmbiguousCalendarDayBreak($employmentWorked, $periodStart)) {
-                    $employmentQualifying = 0;
-                    $employmentSecond = 0;
-                } else {
-                    [$employmentQualifying, $employmentSecond] = $this->byCalendarDay(
-                        $employmentWorked,
-                        $employmentTrips,
-                        $minimumWork,
-                        $secondDay,
-                        $periodStart,
-                    );
+            $shiftModeShifts = array_values(array_filter(
+                $employmentShifts,
+                fn (array $shift): bool => $this->basisOn($employment, $this->localDay($shift))
+                    === PayrollMealShiftEntitlement::BASIS_SHIFT,
+            ));
+            if ($employment['month_status'] === null) {
+                $missing[self::MISSING_ATTENDANCE] = true;
+            } elseif ($employment['month_status'] !== 'approved') {
+                $missing[self::MISSING_ATTENDANCE_MONTH] = true;
+            }
+
+            if (count($shiftModeShifts) !== count($employmentShifts)) {
+                $conflictingEmployments[] = $employmentId;
+                if ($employment['month_status'] !== null) {
+                    $missing[self::MEAL_BASIS_CONFLICT] = true;
                 }
-            } else {
-                [$employmentQualifying, $employmentSecond] = $this->byShift(
-                    $employmentShifts,
+            }
+            if (isset($employmentBases[PayrollMealShiftEntitlement::BASIS_SHIFT])) {
+                if ($employment['month_status'] !== null && $shiftModeShifts === []) {
+                    foreach ($this->inPeriod($employmentWorked, $periodStart) as $entry) {
+                        if ($this->basisOn($employment, $this->localDay($entry)) === PayrollMealShiftEntitlement::BASIS_SHIFT) {
+                            $missing[self::MISSING_SHIFT_SCHEDULE] = true;
+                            break;
+                        }
+                    }
+                }
+                [$first, $again, $company] = $this->byShift(
+                    $shiftModeShifts,
                     $employmentWorked,
                     $employmentTrips,
                     $minimumWork,
                     $secondShift,
+                    $companyMinimum,
                 );
+                $qualifying += $first;
+                $second += $again;
+                $companyCount += $company;
             }
-            $bases[$basis] = true;
-            $qualifying += $employmentQualifying;
-            $second += $employmentSecond;
+            if (isset($employmentBases[PayrollMealShiftEntitlement::BASIS_CALENDAR_DAY])) {
+                if ($this->hasAmbiguousCalendarDayBreak($employment, $employmentWorked, $periodStart)) {
+                    if ($employment['month_status'] !== null) {
+                        $missing[self::CALENDAR_DAY_BREAK_ALLOCATION_MISSING] = true;
+                    }
+                    continue;
+                }
+                [$first, $again, $company] = $this->byCalendarDay(
+                    $employment,
+                    $employmentWorked,
+                    $employmentTrips,
+                    [...$shiftModeShifts, ...$this->forEmployment($overnightShifts, $employmentId)],
+                    $minimumWork,
+                    $secondDay,
+                    $periodStart,
+                    $companyMinimum,
+                );
+                $qualifying += $first;
+                $second += $again;
+                $companyCount += $company;
+            }
         }
 
-        $basis = match (count($bases)) {
-            0 => PayrollMealShiftEntitlement::BASIS_CALENDAR_DAY,
-            1 => (string) array_key_first($bases),
-            default => PayrollMealShiftEntitlement::BASIS_MIXED,
-        };
+        $basis = count($bases) === 1 ? (string) array_key_first($bases) : PayrollMealShiftEntitlement::BASIS_MIXED;
 
         return new PayrollMealShiftEntitlement(
             $periodStart,
@@ -167,70 +209,23 @@ final class PayrollMealShiftEvidenceService
             $qualifying,
             $second,
             $missing === [],
-            $missing,
+            array_keys($missing),
+            $companyMinimum,
+            $companyCount,
+            $conflictingEmployments,
         );
     }
 
-    /**
-     * Co v podkladu chybí — a chybí-li něco, nárok se nesmí spočítat.
-     *
-     * Dvě různé situace, dva různé kódy:
-     *
-     *  - `attendance_missing`: osoba za období nemá ani měsíc docházky, ani směnu,
-     *    ani odpracovaný čas. Nula nároků by tu byla tvrzení, ne zjištění, a tiše
-     *    by zdanila celý příspěvek.
-     *  - `attendance_month_open`: podklad existuje, ale měsíc není uzavřený, takže
-     *    se počet směn může ještě změnit. Kontroluje se jen u vztahů, které
-     *    nějakou evidenci opravdu mají — jinak by statutární orgán bez docházky
-     *    blokoval schválení celé firmě.
-     *
-     * @param list<array{employment_id:int, meal_entitlement_basis:string, month_status:?string}> $employments
-     * @param list<array{employment_id:int, ...}> $shifts
-     * @param list<array{employment_id:int, ...}> $worked
-     * @return list<string>
-     */
-    private function missingEvidence(
-        array $employments,
-        array $shifts,
-        array $worked,
-        string $periodStart,
-    ): array
+    /** @param array<string,mixed> $employment */
+    private function basisOn(array $employment, string $day): string
     {
-        $reasons = [];
-        foreach ($employments as $employment) {
-            $id = $employment['employment_id'];
-            if (($employment['work_source'] ?? null) === 'manual_summary') {
-                $reasons[self::MANUAL_WORK_SOURCE_REQUIRES_REVIEW] = true;
-                continue;
-            }
-            $employmentShifts = $this->forEmployment($shifts, $id);
-            $employmentWorked = $this->forEmployment($worked, $id);
-            if ($employment['month_status'] === null) {
-                $reasons[self::MISSING_ATTENDANCE] = true;
-                continue;
-            }
-            if ($employment['month_status'] !== 'approved') {
-                $reasons[self::MISSING_ATTENDANCE_MONTH] = true;
-            }
-            if ($employment['meal_entitlement_basis'] === PayrollMealShiftEntitlement::BASIS_SHIFT
-                && $this->inPeriod($employmentWorked, $periodStart) !== []
-                && $employmentShifts === []
-            ) {
-                $reasons[self::MISSING_SHIFT_SCHEDULE] = true;
-            }
-            if ($employment['meal_entitlement_basis'] === PayrollMealShiftEntitlement::BASIS_CALENDAR_DAY
-                && $employmentShifts !== []
-            ) {
-                $reasons[self::MEAL_BASIS_CONFLICT] = true;
-            }
-            if ($employment['meal_entitlement_basis'] === PayrollMealShiftEntitlement::BASIS_CALENDAR_DAY
-                && $this->hasAmbiguousCalendarDayBreak($employmentWorked, $periodStart)
-            ) {
-                $reasons[self::CALENDAR_DAY_BREAK_ALLOCATION_MISSING] = true;
+        foreach ($employment['basis_versions'] as $version) {
+            if ($version['from'] <= $day && ($version['to'] === null || $version['to'] >= $day)) {
+                return $version['basis'];
             }
         }
 
-        return array_keys($reasons);
+        return $employment['meal_entitlement_basis'];
     }
 
     /**
@@ -254,7 +249,7 @@ final class PayrollMealShiftEvidenceService
      * @param list<array{starts_at_utc:string, ends_at_utc:string, timezone_name:string, break_minutes:int}> $shifts
      * @param list<array{starts_at_utc:string, ends_at_utc:string, timezone_name:string, break_minutes:int}> $worked
      * @param list<array{employment_id:int, starts_at_utc:string, ends_at_utc:string, timezone_name:string}> $trips
-     * @return array{0:int,1:int}
+     * @return array{int,int,int}
      */
     private function byShift(
         array $shifts,
@@ -262,77 +257,142 @@ final class PayrollMealShiftEvidenceService
         array $trips,
         int $minimumWork,
         int $secondShift,
+        ?int $companyMinimum,
     ): array {
         $qualifying = 0;
         $second = 0;
+        $companyCount = 0;
         foreach ($shifts as $shift) {
             [$start, $end] = $this->bounds($shift);
             if ($this->overlapsTrip($start, $end, $trips)) {
                 continue;
             }
-            $minutes = 0;
+            $intervals = [];
             foreach ($worked as $entry) {
                 [$entryStart, $entryEnd] = $this->bounds($entry);
-                $overlap = $this->overlapMinutes($start, $end, $entryStart, $entryEnd);
-                if ($overlap === 0) {
-                    continue;
+                $from = max($start, $entryStart);
+                $to = min($end, $entryEnd);
+                if ($to > $from) {
+                    $intervals[] = [$from, $to, $entry['break_minutes'], $entryStart, $entryEnd];
                 }
-                $minutes += $overlap - $entry['break_minutes'];
             }
-            if (max(0, $minutes) < $minimumWork) {
+            $minutes = $this->workedMinutes($intervals);
+            if ($minutes < $minimumWork) {
                 continue;
             }
             ++$qualifying;
-            if (intdiv($end - $start, 60) > $secondShift) {
-                ++$second;
+            $hasSecond = intdiv($end - $start, 60) > $secondShift;
+            $second += (int) $hasSecond;
+            if ($companyMinimum !== null && $minutes >= $companyMinimum) {
+                $companyCount += 1 + (int) $hasSecond;
             }
         }
 
-        return [$qualifying, $second];
+        return [$qualifying, $second, $companyCount];
     }
 
     /**
      * Větev kalendářních dnů — výkon práce není rozvržen na směny.
      *
+     * @param array<string,mixed> $employment
+     * @param list<array{starts_at_utc:string, ends_at_utc:string}> $shifts
      * @param list<array{starts_at_utc:string, ends_at_utc:string, timezone_name:string, break_minutes:int}> $worked
      * @param list<array{employment_id:int, starts_at_utc:string, ends_at_utc:string, timezone_name:string}> $trips
-     * @return array{0:int,1:int}
+     * @return array{int,int,int}
      */
     private function byCalendarDay(
+        array $employment,
         array $worked,
         array $trips,
+        array $shifts,
         int $minimumWork,
         int $secondDay,
         string $periodStart,
+        ?int $companyMinimum,
     ): array {
-        /** @var array<string,int> $days */
+        /** @var array<string,list<array{int,int,int,int,int}>> $days */
         $days = [];
         /** @var array<string,bool> $tripDays */
         $tripDays = [];
         foreach ($worked as $entry) {
-            foreach ($this->calendarDaySegments($entry) as [$day, $start, $end, $minutes]) {
-                if (substr($day, 0, 7) !== substr($periodStart, 0, 7)) {
+            [$entryStart, $entryEnd] = $this->bounds($entry);
+            foreach ($this->calendarDaySegments($entry) as [$day, $start, $end]) {
+                if (substr($day, 0, 7) !== substr($periodStart, 0, 7)
+                    || $this->basisOn($employment, $day) !== PayrollMealShiftEntitlement::BASIS_CALENDAR_DAY
+                ) {
                     continue;
                 }
-                $days[$day] = ($days[$day] ?? 0) + $minutes;
-                if ($this->overlapsTrip($start, $end, $trips)) {
+                foreach ($this->outsideShifts($start, $end, $shifts) as [$from, $to]) {
+                    $days[$day][] = [$from, $to, $entry['break_minutes'], $entryStart, $entryEnd];
+                }
+                $dayStart = new \DateTimeImmutable($day, new \DateTimeZone($entry['timezone_name']));
+                if ($this->overlapsTrip($dayStart->getTimestamp(), $dayStart->modify('+1 day')->getTimestamp(), $trips)) {
                     $tripDays[$day] = true;
                 }
             }
         }
         $qualifying = 0;
         $second = 0;
-        foreach ($days as $day => $minutes) {
+        $companyCount = 0;
+        foreach ($days as $day => $intervals) {
+            $minutes = $this->workedMinutes($intervals);
             if (isset($tripDays[$day]) || $minutes < $minimumWork) {
                 continue;
             }
             ++$qualifying;
-            if ($minutes >= $secondDay) {
-                ++$second;
+            $hasSecond = $minutes >= $secondDay;
+            $second += (int) $hasSecond;
+            if ($companyMinimum !== null && $minutes >= $companyMinimum) {
+                $companyCount += 1 + (int) $hasSecond;
             }
         }
 
-        return [$qualifying, $second];
+        return [$qualifying, $second, $companyCount];
+    }
+
+    /**
+     * @param list<array{starts_at_utc:string, ends_at_utc:string}> $shifts
+     * @return list<array{int,int}>
+     */
+    private function outsideShifts(int $start, int $end, array $shifts): array
+    {
+        $segments = [[$start, $end]];
+        foreach ($shifts as $shift) {
+            [$shiftStart, $shiftEnd] = $this->bounds($shift);
+            $remaining = [];
+            foreach ($segments as [$from, $to]) {
+                if ($to <= $shiftStart || $from >= $shiftEnd) {
+                    $remaining[] = [$from, $to];
+                    continue;
+                }
+                if ($from < $shiftStart) {
+                    $remaining[] = [$from, $shiftStart];
+                }
+                if ($shiftEnd < $to) {
+                    $remaining[] = [$shiftEnd, $to];
+                }
+            }
+            $segments = $remaining;
+        }
+
+        return $segments;
+    }
+
+    /** @param list<array{int,int,int,int,int}> $intervals */
+    private function workedMinutes(array $intervals): int
+    {
+        sort($intervals);
+        $coveredSeconds = 0;
+        $coveredTo = null;
+        $breaks = [];
+        foreach ($intervals as [$from, $to, $breakMinutes, $entryFrom, $entryTo]) {
+            $coveredSeconds += max(0, $to - max($from, $coveredTo ?? $from));
+            $coveredTo = max($coveredTo ?? $to, $to);
+            $entryKey = $entryFrom . ':' . $entryTo;
+            $breaks[$entryKey] = max($breaks[$entryKey] ?? 0, $breakMinutes);
+        }
+
+        return max(0, intdiv($coveredSeconds, 60) - array_sum($breaks));
     }
 
     /**
@@ -343,7 +403,7 @@ final class PayrollMealShiftEvidenceService
      * jako nedoložený podklad.
      *
      * @param array{starts_at_utc:string, ends_at_utc:string, timezone_name:string, break_minutes:int} $entry
-     * @return list<array{0:string,1:int,2:int,3:int}>
+     * @return list<array{0:string,1:int,2:int}>
      */
     private function calendarDaySegments(array $entry): array
     {
@@ -361,10 +421,6 @@ final class PayrollMealShiftEvidenceService
                 $cursor->format('Y-m-d'),
                 $startTimestamp,
                 $endTimestamp,
-                max(
-                    0,
-                    intdiv($endTimestamp - $startTimestamp, 60) - $entry['break_minutes'],
-                ),
             ];
             $cursor = $segmentEnd;
         }
@@ -373,27 +429,25 @@ final class PayrollMealShiftEvidenceService
     }
 
     /**
+     * @param array<string,mixed> $employment
      * @param list<array{starts_at_utc:string, ends_at_utc:string, timezone_name:string, break_minutes:int}> $worked
      */
-    private function hasAmbiguousCalendarDayBreak(array $worked, string $periodStart): bool
+    private function hasAmbiguousCalendarDayBreak(array $employment, array $worked, string $periodStart): bool
     {
-        $utc = new \DateTimeZone('UTC');
         foreach ($worked as $entry) {
             if ($entry['break_minutes'] <= 0) {
                 continue;
             }
-            $zone = new \DateTimeZone($entry['timezone_name']);
-            $start = (new \DateTimeImmutable($entry['starts_at_utc'], $utc))->setTimezone($zone);
-            $end = (new \DateTimeImmutable($entry['ends_at_utc'], $utc))->setTimezone($zone);
-            if ($end <= $start
-                || $start->format('Y-m-d') === $end->modify('-1 second')->format('Y-m-d')
-            ) {
+            $segments = $this->calendarDaySegments($entry);
+            if (count($segments) < 2) {
                 continue;
             }
-            $monthStart = new \DateTimeImmutable(substr($periodStart, 0, 7) . '-01', $zone);
-            $monthEnd = $monthStart->modify('first day of next month');
-            if ($start < $monthEnd && $end > $monthStart) {
-                return true;
+            foreach ($segments as [$day]) {
+                if (substr($day, 0, 7) === substr($periodStart, 0, 7)
+                    && $this->basisOn($employment, $day) === PayrollMealShiftEntitlement::BASIS_CALENDAR_DAY
+                ) {
+                    return true;
+                }
             }
         }
 

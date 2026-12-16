@@ -528,6 +528,9 @@ final class PayrollEmploymentValidator
         return [
             'office_id' => $officeId,
             'effective_from' => $effectiveFrom,
+            'meal_entitlement_basis' => isset($input['meal_entitlement_basis'])
+                ? $this->requiredMealEntitlementBasis($input)
+                : null,
             'contract_signed_on' => $this->optionalDate($input, 'contract_signed_on'),
             'planned_start_on' => $plannedStart,
             'actual_start_on' => $actualStart,

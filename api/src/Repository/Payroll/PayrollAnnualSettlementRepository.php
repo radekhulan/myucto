@@ -610,8 +610,13 @@ final class PayrollAnnualSettlementRepository
         $conditions = '';
         $filterParams = [];
         if ($search !== '') {
-            $conditions .= ' AND employee.full_name LIKE ?';
-            $filterParams[] = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $search) . '%';
+            $conditions .= ' AND (employee.full_name LIKE ? OR EXISTS (
+                SELECT 1 FROM payroll_employments search_employment
+                 WHERE search_employment.supplier_id = employee.supplier_id
+                   AND search_employment.employee_id = employee.id
+                   AND search_employment.code LIKE ?))';
+            $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $search) . '%';
+            array_push($filterParams, $like, $like);
         }
         $conditions .= match ($state) {
             'requested' => ' AND request.request_status = "requested" AND outcome.id IS NULL',

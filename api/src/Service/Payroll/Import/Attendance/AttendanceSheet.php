@@ -12,6 +12,7 @@ final class AttendanceSheet
     /**
      * @param array<int,array<int,AttendanceCell>> $rows řádek (od 1) → sloupec (od 1) → buňka
      * @param list<string> $warnings
+     * @param array<int,array<int,array{meaning:string,days:list<array{date:string,minutes:int,fund:int,source:string}>}>> $datedAbsences
      */
     public function __construct(
         public readonly string $file,
@@ -22,6 +23,7 @@ final class AttendanceSheet
         public readonly int $maxRow,
         public readonly int $maxColumn,
         public readonly array $warnings = [],
+        public readonly array $datedAbsences = [],
     ) {
     }
 

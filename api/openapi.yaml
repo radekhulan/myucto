@@ -37154,6 +37154,11 @@ paths:
         - { name: from, in: query, required: true, schema: { type: string, format: date } }
         - { name: to, in: query, required: true, schema: { type: string, format: date } }
         - { name: employment_id, in: query, schema: { type: integer, format: int64 } }
+        - name: absence_type
+          in: query
+          schema:
+            type: string
+            enum: [vacation, dpn, quarantine, ocr, long_term_care, ppm, paternity, parental, unpaid_leave, employee_obstacle, employer_obstacle, compensatory_time_off, unexcused, other, public_function, employee_obstacle_unpaid, invalid_termination, holiday_compensatory_time_off]
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
       responses:
@@ -54852,6 +54857,10 @@ components:
         id: { type: integer, format: int64 }
         effective_from: { type: string, format: date }
         effective_to: { type: [string, "null"], format: date }
+        meal_entitlement_basis:
+          type: [string, "null"]
+          enum: [shift, calendar_day, null]
+          description: Režim stravování účinný pro tuto verzi. Null přebírá výchozí režim vztahu.
         planned_start_on: { type: string, format: date }
         actual_start_on: { type: [string, "null"], format: date }
         remuneration_type:
@@ -54906,6 +54915,10 @@ components:
       required: [id, employee_id, code, relation_type, status, monthly_gross_minor, row_version, terms]
       additionalProperties: true
       properties:
+        meal_entitlement_basis:
+          type: string
+          enum: [shift, calendar_day]
+          description: Režim stravování poslední verze podmínek, případně výchozí režim staršího vztahu.
         id: { type: integer, format: int64 }
         employee_id: { type: integer, format: int64 }
         code: { type: string }
@@ -55120,6 +55133,13 @@ components:
         row_version: { type: integer, minimum: 1 }
         result_snapshot: { $ref: '#/components/schemas/PayrollRunResultSnapshot' }
         source_drift: { $ref: '#/components/schemas/PayrollRunSourceDrift' }
+        employment_repair:
+          type: [object, "null"]
+          description: Rozpracovaná oprava vstupů jednoho vztahu. Při opravě je běh možné číst, změny stavu běhu jsou pozastavené.
+          required: [employment_id, revision_id]
+          properties:
+            employment_id: { type: integer, format: int64 }
+            revision_id: { type: integer, format: int64 }
         missing_employments:
           type: array
           description: Jen v seznamu běhů. Pracovní vztahy, které do období uzavřeného běhu (schválený a dál) patří podle téhož pravidla jako snímek běhu, ale v jeho aktuální revizi nejsou. Prázdné u otevřených a převzatých běhů.
@@ -55878,8 +55898,11 @@ components:
               description: |
                 U `dpn`/`quarantine` počet kalendářních dnů okna náhrady mzdy (§ 192 ZP)
                 vyčerpaných PŘED `date_from` u předchozího zaměstnavatele nebo předchozího
-                mzdového programu. 0 = případ začal v MyÚčtu. U ostatních druhů absence
-                vždy 0. Zapisuje se samostatnou akcí, ne přes tento endpoint.
+                mzdového programu. U nuly může jít o dosud neověřený údaj. U ostatních
+                druhů absence vždy 0. Zapisuje se samostatnou akcí.
+            sickness_window_carried_confirmed:
+              type: boolean
+              description: Počet vyčerpaných dnů okna náhrady byl výslovně nastaven nebo odvozen ze schválené historie.
             row_version: { type: integer, minimum: 0 }
 
     PayrollAbsencesPage:

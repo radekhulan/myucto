@@ -38,9 +38,10 @@ final class PayrollAbsenceOverlapException extends \RuntimeException
         ?string $dateFrom = null,
         ?string $dateTo = null,
         ?string $status = null,
+        ?string $message = null,
     ) {
         parent::__construct(
-            $conflictId === null || $dateFrom === null || $dateTo === null
+            $message ?? ($conflictId === null || $dateFrom === null || $dateTo === null
                 ? 'Ve zvoleném období už existuje překrývající se nepřítomnost.'
                 : sprintf(
                     'Období se překrývá s už evidovanou nepřítomností: %s %s – %s (%s). '
@@ -49,7 +50,7 @@ final class PayrollAbsenceOverlapException extends \RuntimeException
                     $dateFrom,
                     $dateTo,
                     self::STATUS_LABELS[(string) $status] ?? (string) $status,
-                ),
+                )),
         );
     }
 }

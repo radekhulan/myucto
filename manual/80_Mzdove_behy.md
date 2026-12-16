@@ -384,6 +384,27 @@ novou revizi s novým datem a hned se přepočítá, protože na datu výplaty z
 zákonný výpočet i lhůty odvodů a hlášení. Datum schváleného běhu změnit nejde.
 Krok smí uživatel s právy „Vypočítat mzdy“ a „Spravovat mzdové vstupy“.
 
+## 80.6c Krok za krokem: oprava částky v jednom vztahu
+
+1. U spočítaného běhu otevřete **Přehled osob** a v řádku osoby klikněte na
+   **Opravit vstupy**. Zadejte důvod a zvolte **Otevřít opravu vstupů**.
+2. Upravte částku příslušného ručního nebo importovaného vstupu a klikněte
+   na **Uložit a přepočítat vztah**. Běh vytvoří novou revizi. Podklady
+   ostatních osob převezme z původní revize a ověří, že se jejich mzdy,
+   daně a srážky nezměnily. Na páskách se může změnit rozdělení nákladu
+   zaměstnavatele na sociální pojištění. Ten se zaokrouhluje za firmu.
+3. Během opravy nelze běh schválit. **Pokračovat v opravě** znovu otevře
+   formulář. Pomocí **Zahodit opravu** se vrátíte ke spočítanému běhu s
+   původními částkami.
+
+Tento postup slouží ke změně nezáporných částek běžných uzamčených vstupů
+v dosud neschváleném běhu, pokud má osoba v období jediný pracovní vztah.
+Příspěvky s čerpáním osvobození a vstupy odvozené z docházky, cest nebo jiného
+podkladu se upravují ve své agendě. Při souběhu více vztahů, změně dalších
+podkladů nebo dopadu do výpočtu jiné osoby aplikace uložení zastaví a důvod
+vypíše. U již schváleného běhu postupujte podle
+[Opravy schváleného měsíce](#805-krok-za-krokem-oprava-schvaleneho-mesice).
+
 ## 80.7 Krok za krokem: doplnění zákonných údajů po importu
 
 Po převzetí zaměstnanců z importu běh často hlásí nedokončený zákonný výpočet

@@ -15,6 +15,7 @@ use MyInvoice\Service\Payroll\Component\PayrollWholeCrowns;
 use MyInvoice\Service\Payroll\Import\Attendance\AttendanceImportService;
 use MyInvoice\Service\Payroll\Import\Attendance\AttendanceMyUctoTemplate;
 use MyInvoice\Service\Payroll\Import\Attendance\AttendancePamicaTemplate;
+use MyInvoice\Service\Payroll\Import\Attendance\AttendanceReportXlsx;
 use MyInvoice\Service\Payroll\Import\Attendance\AttendanceSampleProfiles;
 use MyInvoice\Service\Payroll\Import\Attendance\AttendanceSourceConfirmationRequired;
 use MyInvoice\Service\Payroll\Import\ImportFiles;
@@ -46,6 +47,7 @@ final class PayrollAttendanceImportAction
         private readonly PayrollTimeImportHourlyAgreementService $hourlyAgreementHours,
         private readonly AttendanceMyUctoTemplate $template,
         private readonly AttendancePamicaTemplate $pamicaTemplate,
+        private readonly AttendanceReportXlsx $reportXlsx,
     ) {
     }
 
@@ -81,14 +83,15 @@ final class PayrollAttendanceImportAction
             $body = $this->input($request);
             $adoptHourlyAgreementHours = ($body['adopt_hourly_agreement_hours'] ?? false) === true;
             $confirmOrdinaryAgreementMonths = ($body['confirm_ordinary_agreement_months'] ?? false) === true;
-            if ($adoptHourlyAgreementHours
+            $adoptSourceAbsenceApprovals = ($body['adopt_source_absence_approvals'] ?? false) === true;
+            if (($adoptHourlyAgreementHours || $adoptSourceAbsenceApprovals)
                 && ($error = $this->authorize($request, $response, 'payroll.time.write')) !== null
             ) {
                 return $error;
             }
             // Hromadné schválení měsíců při použití dávky je totéž jako
             // dodatečné schválení (approveTimeMonths) — stejné právo.
-            if ((($body['approve_clean_time_months'] ?? false) === true || $confirmOrdinaryAgreementMonths)
+            if ((($body['approve_clean_time_months'] ?? false) === true || $confirmOrdinaryAgreementMonths || $adoptSourceAbsenceApprovals)
                 && ($error = $this->authorize($request, $response, 'payroll.approve')) !== null
             ) {
                 return $error;
@@ -123,6 +126,7 @@ final class PayrollAttendanceImportAction
                 $this->roundWholeCrowns($body),
                 $adoptHourlyAgreementHours,
                 $confirmOrdinaryAgreementMonths,
+                $adoptSourceAbsenceApprovals,
             );
         } catch (AttendanceSourceConfirmationRequired $e) {
             return Json::error($response, 'source_confirmation_required', $e->getMessage(), 409, ['source_checks' => $e->checks]);
@@ -151,6 +155,7 @@ final class PayrollAttendanceImportAction
                 'time_summaries_written' => $timeSummary['written'] ?? 0,
                 'time_summary_exceptions' => count(is_array($timeSummary['exceptions'] ?? null) ? $timeSummary['exceptions'] : []),
                 'time_months_approved' => $timeApproval['approved'] ?? 0,
+                'source_absences_approved' => $result['source_absence_approval']['approved'] ?? 0,
                 'time_approval_exceptions' => self::exceptionCodes($timeApproval),
                 'hourly_agreement_hours_adopted' => $result['hourly_agreement_hours']['adopted'] ?? 0,
                 'hourly_agreement_months_approved' => $result['hourly_agreement_hours']['approved'] ?? 0,
@@ -329,6 +334,27 @@ final class PayrollAttendanceImportAction
         }
 
         return Json::ok($response, $detail);
+    }
+
+    /** @param array{id:string} $args */
+    public function report(Request $request, Response $response, array $args): Response
+    {
+        if (($error = $this->authorize($request, $response, 'payroll.inputs.write')) !== null) {
+            return $error;
+        }
+        $id = (int) $args['id'];
+        $detail = $this->imports->batch($this->currentSupplierId($request), $id);
+        if ($detail === null || $detail['report'] === null) {
+            return Json::error($response, 'not_found', 'Protokol importu nebyl nalezen.', 404);
+        }
+        $bytes = $this->reportXlsx->export($detail);
+        $response->getBody()->write($bytes);
+
+        return $response
+            ->withHeader('Content-Type', AttendanceReportXlsx::MIME)
+            ->withHeader('Content-Disposition', 'attachment; filename="protokol-dochazka-' . $id . '.xlsx"')
+            ->withHeader('X-Content-Type-Options', 'nosniff')
+            ->withHeader('Cache-Control', 'private, no-store');
     }
 
     /** @param array{id:string} $args */

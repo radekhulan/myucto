@@ -830,6 +830,23 @@ export interface AttendancePersonalNumberConflict {
   reason: string
 }
 
+export interface AttendanceApplyReportEntry {
+  status: 'approved' | 'already_approved' | 'skipped' | 'warning' | 'error'
+  message: string
+  person: string | null
+  source: string | null
+  employment_id: number | null
+  meaning: string | null
+  code: string | null
+  date: string | null
+  absence_id: number | null
+}
+
+export interface AttendanceApplyReport {
+  counts: { written: number; skipped: number; inputs_written: number; approved: number; errors: number }
+  entries: AttendanceApplyReportEntry[]
+}
+
 export interface AttendanceBatch {
   id: number
   period: string
@@ -840,11 +857,14 @@ export interface AttendanceBatch {
   person_count: number
   metric_count: number
   input_count: number
+  has_report?: boolean
 }
 
 export interface AttendanceApplyResult {
   replayed: boolean
   batch: AttendanceBatch
+  report?: AttendanceApplyReport
+  source_absence_approval?: { approved: number; entries: AttendanceApplyReportEntry[] }
   inputs: {
     import_id: number | null
     created: number
@@ -1165,8 +1185,10 @@ export const payrollImportsApi = {
       params: period ? { period } : undefined,
     }).then(response => response.data.batches),
   attendanceBatch: (id: number) =>
-    api.get<{ batch: AttendanceBatch; rows: AttendanceBatchRow[] }>(`/payroll/imports/attendance/batches/${id}`)
+    api.get<{ batch: AttendanceBatch; rows: AttendanceBatchRow[]; report?: AttendanceApplyReport | null }>(`/payroll/imports/attendance/batches/${id}`)
       .then(response => response.data),
+  downloadAttendanceReport: (id: number) =>
+    downloadApiFile(`/payroll/imports/attendance/batches/${id}/report.xlsx`, `protokol-dochazka-${id}.xlsx`),
   attendanceBatchComparison: (id: number) =>
     api.get<AttendanceBatchComparison>(`/payroll/imports/attendance/batches/${id}/comparison`)
       .then(response => response.data),

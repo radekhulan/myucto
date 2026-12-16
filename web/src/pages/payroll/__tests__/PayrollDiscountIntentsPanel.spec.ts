@@ -93,6 +93,21 @@ describe('PayrollDiscountIntentsPanel', () => {
     m.list.mockResolvedValue([])
   })
 
+  it('nabídne převzetí OZUSPOJ jen s oprávněním k osobám i podáním', async () => {
+    const mountPanel = () => mount(PayrollDiscountIntentsPanel, {
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a><slot /></a>' } } },
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.get('[data-test="discount-intents-import"]').exists()).toBe(true)
+    wrapper.unmount()
+    m.canWrite.mockImplementation((permission: string) => permission !== 'payroll.person.write')
+    const restricted = mountPanel()
+    await flushPromises()
+    expect(restricted.find('[data-test="discount-intents-import"]').exists()).toBe(false)
+    restricted.unmount()
+  })
+
   it('používá dark-mode tokeny na kartách a datumových polích', async () => {
     const wrapper = mount(PayrollDiscountIntentsPanel)
     await flushPromises()

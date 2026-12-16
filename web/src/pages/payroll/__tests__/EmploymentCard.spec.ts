@@ -1298,25 +1298,22 @@ describe('EmploymentCard', () => {
       .toContain('payroll.people.gross_invalid')
   })
 
-  /**
-   * Režim stravování má vlastní endpoint, ale pro uživatele je to jedno pole
-   * mezi ostatními — ukládá se tímtéž tlačítkem a podmínky pak musí jet
-   * s NOVOU verzí řádku, jinak by druhý zápis spadl na konflikt verzí.
-   */
-  it('uloží režim stravování i podmínky jedním tlačítkem a v pořadí', async () => {
+  it('uloží změnu režimu stravování a ostatní podmínky jednou datovanou verzí', async () => {
     const afterMeal = { ...employment(), meal_entitlement_basis: 'calendar_day' as const, row_version: 2 }
-    vi.mocked(payrollApi.setEmploymentMealEntitlementBasis).mockResolvedValue(afterMeal)
-    vi.mocked(payrollApi.correctEmploymentTerms).mockResolvedValue({ employment: afterMeal, warnings: [] })
+    vi.mocked(payrollApi.addEmploymentTerms).mockResolvedValue({ employment: afterMeal, warnings: [] })
     const wrapper = await mountCard()
 
     await wrapper.get('[data-test="employment-meal-entitlement-basis"]').setValue('calendar_day')
     await wrapper.get('[data-test="terms-weekly-hours"]').setValue('38.00')
+    await wrapper.get('[data-test="terms-effective-from"]').setValue('2027-01-19')
     await wrapper.get('form[data-test="employment-terms"]').trigger('submit')
     await flushPromises()
 
-    expect(payrollApi.setEmploymentMealEntitlementBasis)
-      .toHaveBeenCalledWith(10, 1, 'calendar_day')
-    expect(vi.mocked(payrollApi.correctEmploymentTerms).mock.calls.at(-1)?.[1]).toBe(2)
+    expect(payrollApi.setEmploymentMealEntitlementBasis).not.toHaveBeenCalled()
+    expect(payrollApi.addEmploymentTerms).toHaveBeenCalledWith(10, 1, expect.objectContaining({
+      meal_entitlement_basis: 'calendar_day',
+      effective_from: '2027-01-19',
+    }))
   })
 
   /** Příznak společníka je jen u výkonu funkce a ukládá se týmž tlačítkem jako podmínky. */
@@ -2532,12 +2529,13 @@ describe('EmploymentCard', () => {
   })
 
   it('česky vysvětlí zámek režimu stravování po schváleném příspěvku', async () => {
-    vi.mocked(payrollApi.setEmploymentMealEntitlementBasis).mockRejectedValue({
+    vi.mocked(payrollApi.addEmploymentTerms).mockRejectedValue({
       response: {
         data: {
           error: {
             code: 'meal_entitlement_basis_locked',
             message: 'Serverová technická zpráva.',
+            period: '2026-07',
           },
         },
       },

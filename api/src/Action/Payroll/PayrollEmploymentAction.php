@@ -913,6 +913,7 @@ final class PayrollEmploymentAction
                 'meal_entitlement_basis_locked',
                 $e->getMessage(),
                 409,
+                ['period' => substr($e->periodStart, 0, 7)],
             ),
             // Oprava na místě už nejde, ale nová verze ano — kód nese období,
             // od kterého je zúčtováno, aby frontend uměl nabídnout tu druhou cestu.

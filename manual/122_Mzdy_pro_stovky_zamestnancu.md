@@ -879,19 +879,38 @@ serveru. Na pomalejším stroji počítejte s dvoj- až trojnásobkem.
 | Kontrola před během | 1 až 2 s | |
 | Zamknutí, výpočet, schválení | jednotky sekund | |
 
+Měření syntetické firmy se 600 pracovními poměry na plný úvazek a 12 000
+řádky denního CSV (duben 2026, MyÚčto na Velínu, PHP 8.5 a MariaDB):
+
+<!-- cols: 60 40 -->
+| Krok | Čas |
+|---|---:|
+| Náhled / zápis docházky | 0,57 s / 2,02 s |
+| Schválení pracovních měsíců z dávky | 4,22 s |
+| Zamknutí vstupů / výpočet mezd / schválení běhu | 1,18 s / 4,55 s / 2,75 s |
+| Příprava řádného JMHZ / kontrola testovacího XML | 6,29 s / 7,99 s |
+
+Kontrolou prošlo všech 600 výsledků a testovací JMHZ. Nejvyšší přírůstek
+paměti PHP měl krok přípravy JMHZ (531 MB nad stavem procesu před krokem).
+Měření proběhlo bez odeslání hlášení a uvedené časy platí pro tuto sadu dat.
+
 Limity:
 
 <!-- cols: 50 50 -->
 | Co | Limit |
 |---|---|
 | Import: soubor / všechny soubory / počet souborů | 5 MB / 15 MB / 20 |
-| Import docházky: listy, řádky, sloupce v sešitu | 40 listů, 10 000 řádků, 250 sloupců |
+| Měsíční import docházky z XLSX nebo CSV | 40 listů v sešitu, 100 000 datových řádků na list, 250 sloupců |
 | Založení osob jedním požadavkem | 200 (obrazovka posílá po 50 u dohod, po 100 u docházky) |
 | Příprava přihlášek A1 a společné údaje A1 | 200 vztahů najednou |
 | Ukončit skončené dohody | 500 vztahů najednou |
 | Výplatní pravidla z karet osob | 500 osob najednou |
 | Schválit vše u blokace běhu | 500 vstupů najednou |
 | Roční zúčtování: hromadný stav žádosti | 1000 lidí najednou |
+
+Pokud jsou v souboru docházky data za limitem, import se zastaví. Rozdělte
+soubor po zaměstnancích tak, aby podklady jednoho vztahu za celý měsíc zůstaly
+pohromadě. U XLSX platí současně limit 40 MB rozbaleného obsahu sešitu.
 
 Doporučení:
 

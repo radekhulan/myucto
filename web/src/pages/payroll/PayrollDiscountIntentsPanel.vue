@@ -433,6 +433,17 @@ onMounted(async () => {
       <p class="mt-1 max-w-prose">
         {{ t('payroll.discountIntents.intro') }}
       </p>
+      <p class="mt-2 max-w-prose">
+        {{ t('payroll.discountIntents.importHint') }}
+        <RouterLink
+          v-if="canWrite && auth.canWrite('payroll.person.write')"
+          :to="{ name: 'payroll-imports', query: { tab: 'registration' } }"
+          data-test="discount-intents-import"
+          class="font-medium underline"
+        >
+          {{ t('payroll.discountIntents.importAccepted') }}
+        </RouterLink>
+      </p>
       <p class="mt-2 max-w-prose text-xs text-neutral-500">
         {{ t('payroll.discountIntents.legalBasis') }}
       </p>

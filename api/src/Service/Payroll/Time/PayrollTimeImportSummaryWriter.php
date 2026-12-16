@@ -76,6 +76,10 @@ final class PayrollTimeImportSummaryWriter
                 continue;
             }
             $employmentId = (int) $row['employment_id'];
+            $summaries[$employmentId] ??= ['values' => [], 'sources' => []];
+            if ($batch['source_approval_mode'] && in_array($meaning, AttendanceMeaning::SOURCE_APPROVAL_ABSENCES, true)) {
+                continue;
+            }
             $summaries[$employmentId]['values'][$meaning] = (int) $row['quantity_millihours'];
             $summaries[$employmentId]['sources'][$meaning] = [
                 'ref' => (string) $row['source'],

@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { personalNumberLabel } from '@/pages/payroll/employmentLifecycleUi'
 import {
   payrollImportsApi,
+  type AttendanceApplyReport,
   type AttendanceBatch,
   type AttendanceBatchComparison,
   type AttendanceBatchComparisonRow,
@@ -16,6 +17,7 @@ import { formatDateTime, formatMoneyMinor, formatPeriodNumeric } from '@/composa
 import { btnOutline, btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import AttendanceTimeApprovalResult from './AttendanceTimeApprovalResult.vue'
+import AttendanceApplyReportPanel from './AttendanceApplyReportPanel.vue'
 import { formatHours } from './importHelpers'
 
 const props = defineProps<{
@@ -115,6 +117,7 @@ const error = ref('')
 const onlyPeriod = ref(false)
 const expanded = ref<number | null>(null)
 const detail = ref<Record<number, AttendanceBatchRow[]>>({})
+const reports = ref<Record<number, AttendanceApplyReport>>({})
 const detailLoading = ref<number | null>(null)
 const detailError = ref('')
 
@@ -142,6 +145,7 @@ async function toggle(batch: AttendanceBatch) {
   try {
     const response = await payrollImportsApi.attendanceBatch(batch.id)
     detail.value[batch.id] = response.rows
+    if (response.report) reports.value[batch.id] = response.report
   } catch (err) {
     detailError.value = apiErrorMessage(err, t('payroll_imports.attendance.history.detail_failed'))
   } finally {
@@ -268,6 +272,7 @@ defineExpose({ reload })
         </div>
 
         <div v-if="expanded === batch.id" class="border-t border-neutral-100 bg-neutral-50/60 px-4 py-3">
+          <AttendanceApplyReportPanel v-if="reports[batch.id]" :report="reports[batch.id]" :batch-id="batch.id" :period="batch.period" />
           <div v-if="canAdoptHourly && detail[batch.id]?.some(row => row.meaning === 'worked_hours')" class="mb-3 space-y-2">
             <div class="flex flex-wrap gap-2">
               <button type="button" :class="btnOutlineSm('primary')" data-testid="attendance-history-adopt-hourly" :disabled="adoptingHourly !== null || approving !== null" @click="adoptHourly(batch)">

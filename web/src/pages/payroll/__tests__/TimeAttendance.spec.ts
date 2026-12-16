@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   saveTimeEntry: vi.fn(),
   saveShift: vi.fn(),
   cancelTimeRecord: vi.fn(),
+  unpublishTimeShifts: vi.fn(),
   absencesPage: vi.fn(),
   saveTimeEntryBatch: vi.fn(),
   previewTimeImport: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock('@/api/payroll', () => ({
     saveTimeEntry: m.saveTimeEntry,
     saveShift: m.saveShift,
     cancelTimeRecord: m.cancelTimeRecord,
+    unpublishTimeShifts: m.unpublishTimeShifts,
     saveTimeEntryBatch: m.saveTimeEntryBatch,
     previewTimeImport: m.previewTimeImport,
     importTime: m.importTime,
@@ -564,6 +566,34 @@ describe('TimeAttendance', () => {
     expect(wrapper.get('[data-test="time-record-save-blocked"]').text()).toBe('payroll.time.editor.blocked_too_long')
     expect(wrapper.get('[data-test="time-record-save"]').attributes('disabled')).toBeDefined()
     m.routeQuery = {}
+    wrapper.unmount()
+  })
+
+  it('odvolá publikované směny jen pro vybraný vztah a otevřený měsíc', async () => {
+    m.routeQuery = { period: '2026-09', employment: '12' }
+    const item = row(12, 'Syntetická osoba')
+    const shifts = [{
+      id: 5, employment_id: 12, status: 'published',
+      starts_at: '2026-09-15T08:00:00+02:00', ends_at: '2026-09-15T16:30:00+02:00',
+      timezone_name: 'Europe/Prague', break_minutes: 30, row_version: 3,
+    }]
+    m.timeMonth.mockResolvedValue({
+      items: [{ ...item, shifts }],
+      total: 1,
+      limit: 25,
+      offset: 0,
+    })
+    m.unpublishTimeShifts.mockResolvedValue({ unpublished_shift_ids: [5] })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const wrapper = mount(TimeAttendance)
+    await flushPromises()
+    await wrapper.get('[data-test="time-unpublish-shifts-12"]').trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(m.unpublishTimeShifts).toHaveBeenCalledWith('2026-09', { employment_id: 12, row_version: 1 })
+    expect(m.timeMonth).toHaveBeenCalledTimes(2)
+    confirm.mockRestore()
     wrapper.unmount()
   })
 
@@ -1999,6 +2029,49 @@ describe('TimeAttendance — měsíční mřížka', () => {
 
     await wrapper.find('[data-grid-pos="1-0"]').trigger('keydown', { key: 'ArrowRight' })
     expect((document.activeElement as HTMLElement).getAttribute('data-grid-pos')).toBe('1-1')
+    wrapper.unmount()
+  })
+
+  it('zruší vybraný zápis přímo z mřížky po potvrzení', async () => {
+    m.routeQuery = { period: '2026-02' }
+    const page = gridPage(['Osoba A'])
+    ;(page.items[0] as Record<string, unknown>).entries = [{
+      id: 45, category: 'regular', status: 'recorded', starts_at: '2026-02-02T08:00:00+01:00',
+      ends_at: '2026-02-02T16:00:00+01:00', timezone_name: 'Europe/Prague', net_minutes: 480, row_version: 2,
+    }]
+    m.timeMonth.mockResolvedValue(page)
+    m.cancelTimeRecord.mockResolvedValue({})
+    const wrapper = mount(TimeAttendance, GRID_MOUNT)
+    await flushPromises()
+
+    await wrapper.get('[data-test="grid-cancel-12-2026-02-02"]').trigger('click')
+    expect(m.cancelTimeRecord).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="time-record-cancel-confirm"]').trigger('click')
+    await flushPromises()
+    expect(m.cancelTimeRecord).toHaveBeenCalledWith('entries', 45, {
+      employment_id: 12, row_version: 2, month_row_version: 1,
+    })
+    m.routeQuery = {}
+    wrapper.unmount()
+  })
+
+  it('žádá novou verzi kalendáře ze sjednaného úvazku', async () => {
+    m.routeQuery = { period: '2026-02' }
+    const page = gridPage(['Osoba A'])
+    ;(page.items[0] as Record<string, unknown>).calendar = {
+      id: 11, row_version: 4, valid_from: '2026-01-01', week_pattern: { 1: 450 }, days: [],
+    }
+    m.timeMonth.mockResolvedValue(page)
+    m.saveTimeCalendar.mockResolvedValue({ id: 12 })
+    const wrapper = mount(TimeAttendance, GRID_MOUNT)
+    await flushPromises()
+
+    await wrapper.get('[data-work-calendar="12"]').trigger('click')
+    await flushPromises()
+    expect(m.saveTimeCalendar).toHaveBeenCalledWith(12, {
+      from_terms: true, new_version: true, period: '2026-02', row_version: 4, month_row_version: 1,
+    })
+    m.routeQuery = {}
     wrapper.unmount()
   })
 

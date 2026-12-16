@@ -74,6 +74,11 @@ zdanitelný příjem, základ daně, slevy, zvýhodnění na děti, zálohu na d
 schválené docházky měsíce a zbývající dovolená z knihy dovolené k poslednímu
 dni období; bez nich páska tyto údaje vynechá.
 
+**Souhrn podle mzdových složek.** V `Mzdy → Běhy` otevřete tuto akci na
+kartě vypočteného běhu. Uvidíte částku a počet osob i vstupů za každou složku
+aktuální revize, včetně revize před schválením. **Stáhnout XLSX** uloží tutéž
+sestavu s částkami v korunách.
+
 **Přehled mezd za měsíc.** Na záložce **Měsíční výstupy** zvolte období
 a klikněte na **Přehled mezd**. Stáhne se PDF se všemi zaměstnanci
 v jedné tabulce (hodiny, přesčasy, hrubá mzda, sociální a zdravotní

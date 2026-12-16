@@ -23,6 +23,7 @@ import ImportFilesDropzone from './ImportFilesDropzone.vue'
 import AttendancePersonsStep from './AttendancePersonsStep.vue'
 import AttendanceSummaryStep from './AttendanceSummaryStep.vue'
 import AttendanceBatchHistory from './AttendanceBatchHistory.vue'
+import AttendanceApplyReportPanel from './AttendanceApplyReportPanel.vue'
 import AttendanceRecognitionStrip from './AttendanceRecognitionStrip.vue'
 import AttendanceTimeApprovalResult from './AttendanceTimeApprovalResult.vue'
 import AttendanceTemplateDownload from './AttendanceTemplateDownload.vue'
@@ -95,6 +96,17 @@ watch([writeTimeSummary, hasAgreementOptions], ([summary, agreements]) => {
 })
 watch(adoptHourlyAgreementHours, enabled => { if (!enabled) confirmOrdinaryAgreementMonths.value = false })
 const materializeAbsenceCompensations = ref(false)
+const adoptSourceAbsences = ref(false)
+const canAdoptSourceAbsences = computed(() => props.canWrite && props.canApproveTime && props.canWriteTime)
+const hasSourceAbsences = computed(() => preview.value?.persons.some(person => person.metrics.some(metric =>
+  ['vacation_hours', 'sick_hours', 'doctor_hours', 'care_hours', 'paternity_hours', 'unpaid_leave_hours',
+    'unexcused_hours', 'obstacle_employee_hours', 'obstacle_employer_hours', 'compensatory_time_off_hours'].includes(metric.meaning)
+  && Number(metric.hours) > 0)))
+watch([writeTimeSummary, canAdoptSourceAbsences, hasSourceAbsences], ([summary, allowed, hasAbsences]) => {
+  if (!summary || !allowed || !hasAbsences) adoptSourceAbsences.value = false
+})
+watch(adoptSourceAbsences, enabled => { if (enabled) materializeAbsenceCompensations.value = false })
+watch(preview, () => { if (busy.value !== 'apply') adoptSourceAbsences.value = false })
 watch(writeTimeSummary, value => { if (!value) materializeAbsenceCompensations.value = false })
 watch(writeTimeSummary, value => { if (!value) approveCleanTimeMonths.value = false })
 const approveTimeBlockedReason = computed(() => {
@@ -357,6 +369,7 @@ async function apply() {
   busy.value = 'apply'
   const adoptHourly = writeTimeSummary.value && props.canWriteTime === true && adoptHourlyAgreementHours.value
   const confirmOrdinary = adoptHourly && props.canApproveTime === true && confirmOrdinaryAgreementMonths.value
+  const adoptSourceApprovals = writeTimeSummary.value && canAdoptSourceAbsences.value && adoptSourceAbsences.value
   error.value = ''
   autoCreateResult.value = null
   try {
@@ -396,7 +409,8 @@ async function apply() {
       ...(adoptHourly ? { adopt_hourly_agreement_hours: true } : {}),
       ...(confirmOrdinary ? { confirm_ordinary_agreement_months: true } : {}),
       approve_clean_time_months: writeTimeSummary.value && approveCleanTimeMonths.value && props.canApproveTime === true,
-      materialize_absence_compensations: writeTimeSummary.value && materializeAbsenceCompensations.value,
+      materialize_absence_compensations: writeTimeSummary.value && !adoptSourceApprovals && materializeAbsenceCompensations.value,
+      ...(adoptSourceApprovals ? { adopt_source_absence_approvals: true } : {}),
       confirm_source_checks: confirmSourceChecks.value,
       fill_registration_data: props.canCreatePersons && fillRegistrationData.value && registrationGapPersons.value.length > 0,
       adopt_probable_earnings: adoptProbableEarnings.value && probableChanges.value.length > 0,
@@ -702,10 +716,18 @@ async function approveTimeMonths() {
                 <span v-if="approveTimeBlockedReason && canWrite" class="mt-0.5 block" :class="BTN_DISABLED_NOTE" data-testid="attendance-approve-blocked">{{ approveTimeBlockedReason }}</span>
               </span>
             </label>
+            <label v-if="canAdoptSourceAbsences && hasSourceAbsences" class="ml-6 flex items-start gap-2 text-sm text-neutral-800">
+              <input v-model="adoptSourceAbsences" type="checkbox" data-testid="attendance-adopt-source-absences"
+                class="mt-0.5 rounded border-neutral-300 text-payroll-600" :disabled="busy !== null || !writeTimeSummary">
+              <span>
+                <span class="font-medium">{{ t('payroll_imports.attendance.source_absences.option') }}</span>
+                <span class="mt-0.5 block text-xs text-neutral-600">{{ t('payroll_imports.attendance.source_absences.hint') }}</span>
+              </span>
+            </label>
             <label class="ml-6 flex items-start gap-2 text-sm text-neutral-800">
               <input v-model="materializeAbsenceCompensations" type="checkbox" data-testid="attendance-materialize-absence-compensations" class="mt-0.5 rounded border-neutral-300 text-payroll-600"
-                :disabled="!canWrite || busy !== null || !writeTimeSummary"
-                :title="disabledTitle(!writeTimeSummary, t('payroll_imports.attendance_time.options.compensations_needs_summary'))">
+                :disabled="!canWrite || busy !== null || !writeTimeSummary || adoptSourceAbsences"
+                :title="disabledTitle(!writeTimeSummary || adoptSourceAbsences, t(adoptSourceAbsences ? 'payroll_imports.attendance.source_absences.compensation_blocked' : 'payroll_imports.attendance_time.options.compensations_needs_summary'))">
               <span>
                 <span class="font-medium">{{ t('payroll_imports.attendance_time.options.compensations') }}</span>
                 <span class="mt-0.5 block text-xs text-neutral-600">{{ t('payroll_imports.attendance_time.options.compensations_hint') }}</span>
@@ -807,6 +829,7 @@ async function approveTimeMonths() {
               <li v-for="item in result.inputs.errors" :key="`${item.row_number}-${item.error_message}`">{{ t('payroll_imports.attendance.result.error_row', { row: item.row_number, message: item.error_message }) }}</li>
             </ul>
           </div>
+          <AttendanceApplyReportPanel v-if="result.report" :report="result.report" :batch-id="result.batch.id" :period="result.batch.period" />
           <AttendanceTimeApprovalResult
             v-if="timeApproval || result.time_summary"
             :approval="timeApproval"

@@ -81,6 +81,10 @@ final class PayrollInputLockGuidance
             : 'Běh je schválený, oprava jde jen opravnou revizí: v Mzdy → Mzdové běhy otevřete '
                 . 'běh, zvolte „Vyžádat opravu“ (právo „Zkontrolovat mzdový běh“) a potom „Otevřít '
                 . 'opravu“ (právo „Odemknout schválený mzdový běh“).';
+        if (in_array($status, ['calculated', 'reviewed'], true)) {
+            $next = 'Pro změnu částky běžného vstupu lze v přehledu osob mzdového běhu použít „Opravit vstupy“. '
+                . $next;
+        }
 
         return sprintf(
             'Mzdový vstup za %s je uzamčený v mzdovém běhu č. %d (stav: %s), proto ho nelze %s. %s',

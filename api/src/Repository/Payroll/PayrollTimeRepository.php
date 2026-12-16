@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace MyInvoice\Repository\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Payroll\Absence\PayrollAbsenceDayCapacity;
+use MyInvoice\Service\Payroll\Import\Attendance\AttendanceMeaning;
+use MyInvoice\Service\Payroll\Import\Attendance\AttendanceSourceAbsenceAdopter;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenarioRequirementSourceCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecPackageCatalog;
@@ -733,6 +736,65 @@ final class PayrollTimeRepository
         ];
     }
 
+    /** @return array{month:array<string,mixed>,unpublished_shift_ids:list<int>} */
+    public function unpublishShifts(
+        int $supplierId,
+        int $employmentId,
+        string $periodStart,
+        int $monthVersion,
+        ?int $userId,
+    ): array {
+        $pdo = $this->db->pdo();
+        $scope = $this->beginTransactionScope();
+        try {
+            $supplierLock = $pdo->prepare('SELECT id FROM supplier WHERE id = ? FOR UPDATE');
+            $supplierLock->execute([$supplierId]);
+            $supplierLock->fetchColumn();
+
+            $month = $this->lockOpenMonth($supplierId, $employmentId, $periodStart, $monthVersion, $userId);
+            $run = $pdo->prepare(
+                'SELECT run.id
+                   FROM payroll_runs run
+                   JOIN payroll_run_revisions revision
+                     ON revision.supplier_id = run.supplier_id AND revision.run_id = run.id
+                    AND revision.revision_no = run.current_revision_no
+                   JOIN payroll_run_employments selected
+                     ON selected.supplier_id = revision.supplier_id AND selected.revision_id = revision.id
+                    AND selected.employment_id = ?
+                  WHERE run.supplier_id = ? AND run.period_start = ?
+                    AND run.status IN ("inputs_locked", "calculated", "reviewed", "approved", "posted",
+                                       "payment_ready", "paid", "closed", "correction_pending", "reopened")
+                  LIMIT 1
+                  FOR UPDATE'
+            );
+            $run->execute([$employmentId, $supplierId, $periodStart]);
+            $runId = $run->fetchColumn();
+            if ($runId !== false) {
+                throw new PayrollTimeLockedException(sprintf(
+                    'Směny drží mzdový běh č. %d. Nejprve uvolněte podklady v mzdových bězích.',
+                    $runId,
+                ));
+            }
+
+            $shifts = $this->publishedShiftsInPeriod($supplierId, [$employmentId], $periodStart, true)[$employmentId] ?? [];
+            $ids = array_map(static fn (array $shift): int => (int) $shift['id'], $shifts);
+            if ($ids !== []) {
+                $in = implode(', ', array_fill(0, count($ids), '?'));
+                $pdo->prepare(
+                    "UPDATE payroll_shifts SET status = 'superseded', row_version = row_version + 1
+                      WHERE supplier_id = ? AND employment_id = ? AND status = 'published' AND id IN ({$in})"
+                )->execute([$supplierId, $employmentId, ...$ids]);
+                $month = $this->touchMonth($month, $userId, sprintf('Zrušena publikace směn (%d).', count($ids)));
+            }
+            $this->commitTransactionScope($scope);
+        } catch (\Throwable $e) {
+            $this->rollBackTransactionScope($scope);
+            throw $e;
+        }
+
+        return ['month' => $month, 'unpublished_shift_ids' => $ids];
+    }
+
     /** @return array{entry:array<string,mixed>,month:array<string,mixed>} */
     public function saveEntry(
         int $supplierId,
@@ -836,6 +898,13 @@ final class PayrollTimeRepository
                 $difficultyFactorCount,
             ]);
             $id = (int) $pdo->lastInsertId();
+            if (in_array($category, ['regular', 'overtime'], true)) {
+                (new PayrollAbsenceDayCapacity($this->db))->assertAbsenceDayAllowsWork(
+                    $supplierId,
+                    $employmentId,
+                    PayrollAbsenceDayCapacity::localDate(['starts_at_utc' => $startsAtUtc, 'timezone_name' => $timezone]),
+                );
+            }
             $month = $this->touchMonth($month, $userId);
             $this->commitTransactionScope($scope);
         } catch (\Throwable $e) {
@@ -1763,7 +1832,7 @@ final class PayrollTimeRepository
      * @param list<int> $employmentIds
      * @return array<int,list<array<string,mixed>>>
      */
-    public function publishedShiftsInPeriod(int $supplierId, array $employmentIds, string $periodStart): array
+    public function publishedShiftsInPeriod(int $supplierId, array $employmentIds, string $periodStart, bool $lock = false): array
     {
         if ($employmentIds === []) {
             return [];
@@ -1775,7 +1844,7 @@ final class PayrollTimeRepository
             "SELECT * FROM payroll_shifts
               WHERE supplier_id = ? AND employment_id IN ($in) AND status = 'published'
                 AND starts_at_utc >= ? AND starts_at_utc < ?
-              ORDER BY employment_id, starts_at_utc, id"
+              ORDER BY employment_id, starts_at_utc, id" . ($lock ? " FOR UPDATE" : "")
         );
         $stmt->execute([$supplierId, ...$employmentIds, $candidateStart, $candidateEnd]);
         $result = [];
@@ -2025,6 +2094,18 @@ final class PayrollTimeRepository
         $scope = $this->beginTransactionScope();
         try {
             $this->lockEmployment($supplierId, $employmentId);
+            if (array_intersect_key(array_filter($values), array_fill_keys(AttendanceMeaning::SOURCE_APPROVAL_ABSENCES, true)) !== []) {
+                $end = (new \DateTimeImmutable($periodStart))->modify('first day of next month')->format('Y-m-d');
+                $absences = $pdo->prepare(
+                    "SELECT 1 FROM payroll_absences
+                      WHERE supplier_id = ? AND employment_id = ? AND date_from < ? AND date_to >= ?
+                        AND status = 'approved' AND note LIKE ? LIMIT 1 FOR UPDATE",
+                );
+                $absences->execute([$supplierId, $employmentId, $end, $periodStart, AttendanceSourceAbsenceAdopter::NOTE_PREFIX . '%']);
+                if ($absences->fetchColumn() !== false) {
+                    throw new \InvalidArgumentException('V měsíci už jsou schválené nepřítomnosti ze zdrojového systému. Použijte je znovu jako datované nepřítomnosti, měsíční součty by hodiny započítaly podruhé.');
+                }
+            }
             $stmt = $pdo->prepare(
                 'SELECT *
                    FROM payroll_time_months
@@ -2610,7 +2691,7 @@ final class PayrollTimeRepository
      * @param array<string,mixed> $month
      * @return array<string,mixed>
      */
-    private function touchMonth(array $month, ?int $userId): array
+    private function touchMonth(array $month, ?int $userId, ?string $reason = null): array
     {
         $currentVersion = PayrollTimeValue::int($month['row_version'] ?? null, 'row_version');
         $nextVersion = $currentVersion + 1;
@@ -2630,7 +2711,7 @@ final class PayrollTimeRepository
             throw new PayrollTimeConflictException($nextVersion);
         }
         $month['row_version'] = $nextVersion;
-        $this->insertMonthEvent($month, 'changed', null, $userId);
+        $this->insertMonthEvent($month, 'changed', $reason, $userId);
         return $month;
     }
 

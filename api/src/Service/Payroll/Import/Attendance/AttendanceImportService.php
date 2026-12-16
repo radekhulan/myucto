@@ -133,6 +133,7 @@ final class AttendanceImportService
         private readonly RegistrationImportWriter $registrationWriter,
         private readonly PayrollTaxDeclarationBulkSign $declarations,
         private readonly AttendanceRegistrationCodebooks $registrationCodebooks,
+        private readonly AttendanceSourceAbsenceAdopter $sourceAbsenceAdopter,
     ) {
     }
 
@@ -275,7 +276,11 @@ final class AttendanceImportService
         bool $roundWholeCrowns = false,
         bool $adoptHourlyAgreementHours = false,
         bool $confirmOrdinaryAgreementMonths = false,
+        bool $adoptSourceAbsenceApprovals = false,
     ): array {
+        if ($adoptSourceAbsenceApprovals && (!$writeTimeSummary || $materializeAbsenceCompensations)) {
+            throw new \InvalidArgumentException('Převzetí schválených nepřítomností vyžaduje zápis souhrnu docházky bez výpočtu náhrad z měsíčních součtů.');
+        }
         if ($approveCleanTimeMonths && !$writeTimeSummary) {
             throw new \InvalidArgumentException(
                 'Hromadné schválení pracovních měsíců vyžaduje zápis souhrnu docházky do pracovních měsíců.',
@@ -382,7 +387,8 @@ final class AttendanceImportService
         // Klíče jen při zapnutí, ať otisky dávek bez těchto voleb zůstanou stejné.
         ] + ($adoptMonthlyWage ? ['adopt_monthly_wage' => true] : [])
             + ($createDeductions ? ['create_deductions' => true] : [])
-            + ($roundWholeCrowns ? ['round_whole_crowns' => true] : []), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), true);
+            + ($roundWholeCrowns ? ['round_whole_crowns' => true] : [])
+            + ($adoptSourceAbsenceApprovals ? ['source_approval_mode' => true] : []), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), true);
 
         /*
          * Mzda se zapisuje až po dávce, vztah po vztahu, a to i při opakování
@@ -405,11 +411,29 @@ final class AttendanceImportService
          * téže dávky. Zápis je idempotentní a volba není v otisku dávky, takže
          * zapnutí nad už použitými podklady souhrn jen doplní.
          */
-        $timeSteps = function (int $importId) use ($supplierId, $userId, $writeTimeSummary, $approveCleanTimeMonths, $materializeAbsenceCompensations, $computed, $adoptHourlyAgreementHours, $confirmOrdinaryAgreementMonths): array {
+        $timeSteps = function (int $importId) use ($supplierId, $userId, $writeTimeSummary, $approveCleanTimeMonths, $materializeAbsenceCompensations, $computed, $adoptHourlyAgreementHours, $confirmOrdinaryAgreementMonths, $adoptSourceAbsenceApprovals, $assigned, $periodStart): array {
             if (!$writeTimeSummary) {
                 return ['time_summary' => null, 'time_approval' => null, 'absence_compensation' => null];
             }
-            $summary = $this->timeSummaries->writeFromBatch($supplierId, $importId, $userId);
+            $sourceApproval = null;
+            if ($adoptSourceAbsenceApprovals) {
+                [$summary, $sourceApproval] = $this->transactional(function () use ($supplierId, $importId, $periodStart, $assigned, $userId): array {
+                    $previous = $this->imports->resultJson($supplierId, $importId, sourceApproval: true, lock: true);
+                    $summary = $this->timeSummaries->writeFromBatch($supplierId, $importId, $userId);
+                    if ($previous !== null) {
+                        return [$summary, $previous];
+                    }
+                    $sourceApproval = $this->sourceAbsenceAdopter->adopt(
+                        $supplierId, $importId, $periodStart, $assigned,
+                        array_column($summary['exceptions'], 'message', 'employment_id'), $userId,
+                    );
+                    $this->imports->saveResultJson($supplierId, $importId, $sourceApproval, sourceApproval: true);
+
+                    return [$summary, $sourceApproval];
+                });
+            } else {
+                $summary = $this->timeSummaries->writeFromBatch($supplierId, $importId, $userId);
+            }
             $hourly = $adoptHourlyAgreementHours
                 ? $this->hourlyAgreementHours->adopt($supplierId, $importId, $userId, $confirmOrdinaryAgreementMonths) : null;
             $hourlyIds = $hourly['employment_ids'] ?? [];
@@ -437,7 +461,8 @@ final class AttendanceImportService
                         self::compensationRates($computed['rules']),
                     )
                     : null,
-            ] + ($hourly === null ? [] : ['hourly_agreement_hours' => $hourly]);
+            ] + ($hourly === null ? [] : ['hourly_agreement_hours' => $hourly])
+                + ($sourceApproval === null ? [] : ['source_absence_approval' => $sourceApproval]);
         };
 
         $assignedEmployments = array_fill_keys(
@@ -463,7 +488,8 @@ final class AttendanceImportService
 
         $existing = $this->imports->findBatchByHash($supplierId, $periodStart, $fingerprint);
         if ($existing !== null) {
-            return self::replay($existing, $skipped, $adoptWages()) + $timeSteps((int) $existing['id']) + $registration();
+            return $this->withApplyReport($supplierId, self::replay($existing, $skipped, $adoptWages())
+                + $timeSteps((int) $existing['id']) + $registration(), $computed);
         }
 
         $result = $this->transactional(function () use (
@@ -473,6 +499,7 @@ final class AttendanceImportService
             $files,
             $computed,
             $assigned,
+            $skipped,
             $fingerprint,
             $saveLinks,
             $createInputs,
@@ -480,6 +507,7 @@ final class AttendanceImportService
             $adoptPersonalNumbers,
             $createDeductions,
             $userId,
+            $adoptSourceAbsenceApprovals,
         ): ?array {
             $rows = [];
             foreach ($assigned as $item) {
@@ -537,6 +565,7 @@ final class AttendanceImportService
                 count($assigned),
                 $rows,
                 $userId,
+                $adoptSourceAbsenceApprovals,
             );
             if ($importId === null) {
                 return null;
@@ -575,6 +604,11 @@ final class AttendanceImportService
             $adoption = $adoptPersonalNumbers
                 ? $this->adoptPersonalNumbers($supplierId, $assigned, $userId)
                 : ['adopted' => 0, 'conflicts' => []];
+            $report = AttendanceApplyReport::build([
+                'replayed' => false, 'batch' => ['person_count' => count($assigned)],
+                'inputs' => $inputs, 'skipped_persons' => $skipped,
+            ], $computed, null);
+            $this->imports->saveResultJson($supplierId, $importId, array_diff_key($report, ['entries' => true]), sourceApproval: false);
 
             return [
                 'import_id' => $importId,
@@ -592,12 +626,13 @@ final class AttendanceImportService
             $winner = $this->imports->findBatchByHash($supplierId, $periodStart, $fingerprint)
                 ?? throw new \RuntimeException('Souběžně založenou dávku importu nelze načíst.');
 
-            return self::replay($winner, $skipped, $adoptWages()) + $timeSteps((int) $winner['id']) + $registration();
+            return $this->withApplyReport($supplierId, self::replay($winner, $skipped, $adoptWages())
+                + $timeSteps((int) $winner['id']) + $registration(), $computed);
         }
         $wages = $adoptWages();
         $time = $timeSteps((int) $result['import_id']) + $registration();
 
-        return [
+        return $this->withApplyReport($supplierId, [
             'replayed' => false,
             'batch' => self::publicBatch($this->imports->batch($supplierId, $result['import_id'])
                 ?? throw new \RuntimeException('Dávku importu nelze načíst.')),
@@ -611,7 +646,24 @@ final class AttendanceImportService
             'runs_needing_refresh' => $wages['runs_needing_refresh'],
             'skipped_persons' => $skipped,
             'deductions' => $result['deductions'],
-        ] + $time;
+        ] + $time, $computed);
+    }
+
+    /** @param array<string,mixed> $result @param array<string,mixed> $computed @return array<string,mixed> */
+    private function withApplyReport(int $supplierId, array $result, array $computed): array
+    {
+        $id = (int) $result['batch']['id'];
+        $report = $this->transactional(function () use ($supplierId, $id, $result, $computed): array {
+            $previous = $this->imports->resultJson($supplierId, $id, sourceApproval: false, lock: true);
+            $report = AttendanceApplyReport::build($result, $computed, $previous);
+            $this->imports->saveResultJson($supplierId, $id, array_diff_key($report, ['entries' => true]), sourceApproval: false);
+
+            return $report;
+        });
+        $result['batch']['has_report'] = true;
+        unset($report['groups']);
+
+        return $result + ['report' => $report];
     }
 
     /**
@@ -833,6 +885,7 @@ final class AttendanceImportService
 
         return [
             'batch' => self::publicBatch($batch),
+            'report' => $this->report($supplierId, $importId),
             'rows' => array_map(static fn (array $row): array => [
                 'employment_id' => $row['employment_id'],
                 'employee_name' => $row['employee_name'],
@@ -846,6 +899,19 @@ final class AttendanceImportService
                 'source' => $row['source'],
             ], $this->imports->batchRows($supplierId, $importId)),
         ];
+    }
+
+    /** @return array<string,mixed>|null */
+    public function report(int $supplierId, int $importId): ?array
+    {
+        $report = $this->imports->resultJson($supplierId, $importId, sourceApproval: false);
+        if ($report === null) {
+            return null;
+        }
+        $report['entries'] = array_merge([], ...array_values($report['groups']));
+        unset($report['groups']);
+
+        return $report;
     }
 
     /**
@@ -1610,7 +1676,10 @@ final class AttendanceImportService
                         (string) $component['amount_minor'],
                         "attendance:{$period}:{$employment['employment_id']}:{$code}",
                     ], ';', '"', '');
-                    $lines[count($lines) + 2] = $item['person']['display_name'] . ' · ' . $code;
+                    $lines[count($lines) + 2] = [
+                        'label' => $item['person']['display_name'] . ' · ' . $code,
+                        'source' => $component['source'],
+                    ];
                 }
             }
             if ($lines === []) {
@@ -1638,7 +1707,8 @@ final class AttendanceImportService
             );
             $errors[] = [
                 'row_number' => $rowNumber,
-                'error_message' => ($lines[$rowNumber] ?? "Řádek {$rowNumber}") . ': ' . implode(' ', array_filter($messages)),
+                'error_message' => ($lines[$rowNumber]['label'] ?? "Řádek {$rowNumber}") . ': ' . implode(' ', array_filter($messages)),
+                'source' => $lines[$rowNumber]['source'] ?? null,
             ];
         }
 
@@ -3377,7 +3447,7 @@ final class AttendanceImportService
      */
     private static function publicBatch(array $batch): array
     {
-        unset($batch['input_import_id']);
+        unset($batch['input_import_id'], $batch['source_approval_mode']);
 
         return $batch;
     }

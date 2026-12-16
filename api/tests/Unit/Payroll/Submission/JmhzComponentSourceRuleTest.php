@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Payroll\Submission;
 
+use MyInvoice\Service\Payroll\Component\PayrollComponentDefaults;
+use MyInvoice\Service\Payroll\Component\PayrollComponentMinimumWage;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzComponentSourceRule;
 use PHPUnit\Framework\TestCase;
 
@@ -14,6 +16,23 @@ use PHPUnit\Framework\TestCase;
  */
 final class JmhzComponentSourceRuleTest extends TestCase
 {
+    public function testWorkInjuryLossIsTaxedButNotPayForWork(): void
+    {
+        $code = 'NAHRADA_ZTRATA_VYDELKU';
+        $row = PayrollComponentDefaults::template($code);
+        self::assertNotNull($row);
+        self::assertSame('other', $row['component_kind']);
+        foreach (['tax', 'enforcement', 'jmhz'] as $name) {
+            self::assertSame('included', $row[$name . '_treatment']);
+        }
+        foreach (['social', 'social_participation', 'health', 'health_participation', 'average_earning'] as $name) {
+            self::assertSame('excluded', $row[$name . '_treatment']);
+        }
+        self::assertSame('excluded', PayrollComponentMinimumWage::resolve(['code' => $code] + $row)['treatment']);
+        self::assertNull(JmhzComponentSourceRule::issueCode('included', null, 'included', 'other', $code));
+        self::assertSame('component_jmhz_mapping_missing', JmhzComponentSourceRule::issueCode('included', null, 'included', 'other', 'JINA'));
+    }
+
     public function testIncludedComponentWithoutMappingIsAFinding(): void
     {
         self::assertSame(

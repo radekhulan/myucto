@@ -99,12 +99,22 @@ final class PayrollJmhzWorkOnAbsenceDayTest extends TestCase
     {
         $this->absence('dpn', '2026-09-10', '2026-09-30', 240);
         // První den neschopnosti s částečnou směnou a práce před neschopností.
-        $this->entry('2026-09-10');
+        $this->entry('2026-09-10', '10:00:00');
         $this->entry('2026-09-09');
 
         $preview = $this->builder->preview($this->supplierId, $this->employmentId, '2026-09-01');
 
         self::assertNotContains('work_on_absence_day', array_column($preview['issues'], 'code'));
+    }
+
+    public function testExcessMinutesOnPartialAbsenceDayBlockApproval(): void
+    {
+        $this->absence('vacation', '2026-09-10', '2026-09-10', 240);
+        $this->absence('unpaid_leave', '2026-09-10', '2026-09-10', 120);
+        $this->entry('2026-09-10', '10:00:00');
+
+        $preview = $this->builder->preview($this->supplierId, $this->employmentId, '2026-09-01');
+        self::assertContains('work_on_absence_day', array_column($preview['issues'], 'code'));
     }
 
     public function testRequestedAbsenceIsReportedOnlyAsNotFinal(): void
@@ -119,7 +129,7 @@ final class PayrollJmhzWorkOnAbsenceDayTest extends TestCase
         self::assertContains('absence_not_final', $codes);
     }
 
-    private function entry(string $day): void
+    private function entry(string $day, string $end = '14:00:00'): void
     {
         $this->db->pdo()->prepare(
             "INSERT INTO payroll_time_entries
@@ -131,7 +141,7 @@ final class PayrollJmhzWorkOnAbsenceDayTest extends TestCase
             $this->employmentId,
             bin2hex(random_bytes(16)),
             $day . ' 06:00:00',
-            $day . ' 14:00:00',
+            $day . ' ' . $end,
             random_bytes(32),
         ]);
     }

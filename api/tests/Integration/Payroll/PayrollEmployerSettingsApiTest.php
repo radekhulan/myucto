@@ -330,6 +330,23 @@ final class PayrollEmployerSettingsApiTest extends TestCase
         self::assertSame(422, $this->put($this->supplierId, $payload)->getStatusCode());
     }
 
+    public function testCompanyMealThresholdCanBeSavedInheritedAndCleared(): void
+    {
+        $payload = $this->payload('VZOROV', 'Syntetická účtárna');
+        $payload['meal_minimum_work_minutes'] = 240;
+        $first = $this->json($this->put($this->supplierId, $payload))['settings'];
+        self::assertSame(240, $first['meal_minimum_work_minutes']);
+
+        unset($payload['meal_minimum_work_minutes']);
+        $payload['row_version'] = $first['row_version'];
+        $updated = $this->json($this->put($this->supplierId, $payload))['settings'];
+        self::assertSame(240, $updated['meal_minimum_work_minutes']);
+
+        $payload['row_version'] = $updated['row_version'];
+        $payload['meal_minimum_work_minutes'] = null;
+        self::assertNull($this->json($this->put($this->supplierId, $payload))['settings']['meal_minimum_work_minutes']);
+    }
+
     public function testPostingGranularityIsSavedKeptWhenOmittedAndValidated(): void
     {
         $payload = $this->payload('VZOROV', 'Vzorová účtárna');

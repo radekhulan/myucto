@@ -7,6 +7,7 @@ import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 export interface PayrollPersonSearchOption {
   value: number
   label: string
+  secondary?: string
 }
 
 const DEFAULT_LIMIT = 25
@@ -56,9 +57,10 @@ const selectedOption = computed(() => {
 const truncated = computed(() => total.value > options.value.length)
 
 function localSearch(query: string): void {
-  const normalized = query.trim().toLocaleLowerCase()
+  const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase()
+  const normalized = fold(query.trim())
   const matches = (props.candidates ?? []).filter(option =>
-    normalized === '' || option.label.toLocaleLowerCase().includes(normalized),
+    normalized === '' || fold(option.label).includes(normalized) || fold(option.secondary ?? '').includes(normalized),
   )
   total.value = matches.length
   options.value = matches.slice(0, props.limit)

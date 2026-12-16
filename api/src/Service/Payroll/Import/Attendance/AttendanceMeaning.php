@@ -108,6 +108,12 @@ final class AttendanceMeaning
         'compensatory_time_off_hours',
     ];
 
+    public const SOURCE_APPROVAL_ABSENCES = [
+        'vacation_hours', 'sick_hours', 'doctor_hours', 'care_hours', 'paternity_hours',
+        'unpaid_leave_hours', 'unexcused_hours', 'obstacle_employee_hours',
+        'obstacle_employer_hours', 'compensatory_time_off_hours',
+    ];
+
     /** Kontrolní hodnoty z mzdového exportu — jen k porovnání, nic nezakládají. */
     public const REFERENCE = [
         'reference_gross',

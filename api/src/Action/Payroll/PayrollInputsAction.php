@@ -318,17 +318,30 @@ final class PayrollInputsAction
         $supplierId = $this->currentSupplierId($request);
         $userId = $this->userId($request);
         try {
-            $periodStart = $this->period($body['period'] ?? null);
-            $employmentId = self::narrowingId($body, 'employment_id');
+            $filter = $this->batchFilter($body);
+            $periodStart = $filter->periodStart;
+            $employmentId = $filter->employmentId;
+            $preview = array_key_exists('dry_run', $body) ? $body['dry_run'] : false;
+            $hash = $body['preview_hash'] ?? null;
+            if (!is_bool($preview) || (!$preview && (array_key_exists('filter', $body) || array_key_exists('preview_hash', $body))
+                && (!is_string($hash) || $hash === ''))) {
+                throw new \InvalidArgumentException('Nejdříve zkontrolujte náhled zaokrouhlení.');
+            }
             $result = $this->inputs->roundUpToWholeCrowns(
                 $supplierId,
                 $periodStart,
                 $employmentId,
                 RequestAuthorization::allows($request, 'payroll.approve', AccessLevel::WRITE),
                 $userId,
+                $filter,
+                $preview,
+                is_string($hash) ? $hash : null,
             );
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 422);
+        }
+        if ($preview) {
+            return Json::ok($response, $result);
         }
         $this->logger->log(
             'payroll.inputs.rounded_whole_crowns',
@@ -683,6 +696,57 @@ final class PayrollInputsAction
         }
         $this->audit($request, 'payroll.input.benefit_reversed', $input);
         return Json::ok($response, ['input' => $input]);
+    }
+
+    public function reverseMealsBatch(Request $request, Response $response): Response
+    {
+        if (($error = $this->authorize($request, $response, AccessLevel::WRITE, 'payroll.approve')) !== null) {
+            return $error;
+        }
+        $body = $this->input($request);
+        $items = $body['items'] ?? null;
+        $reason = $body['reason'] ?? null;
+        if (!is_string($reason) || ($reason = trim($reason)) === '' || mb_strlen($reason) > 190) {
+            return Json::error($response, 'validation_failed', 'Důvod storna musí mít 1 až 190 znaků.', 422);
+        }
+        if (!is_array($items) || !array_is_list($items) || $items === [] || count($items) > PayrollInputRepository::APPROVE_BATCH_MAX) {
+            return Json::error($response, 'validation_failed', 'Pro storno vyberte 1 až 500 příspěvků na stravování.', 422);
+        }
+        $versions = [];
+        foreach ($items as $item) {
+            $id = is_array($item) ? $this->rowVersion($item['id'] ?? null) : null;
+            $version = is_array($item) ? $this->rowVersion($item['row_version'] ?? null) : null;
+            if ($id === null || $version === null || isset($versions[$id])) {
+                return Json::error($response, 'validation_failed', 'Každý vstup musí mít jedinečné ID a platnou verzi.', 422);
+            }
+            $versions[$id] = $version;
+        }
+
+        $supplierId = $this->currentSupplierId($request);
+        $userId = $this->userId($request);
+        $reversed = [];
+        $failed = [];
+        foreach ($versions as $id => $version) {
+            try {
+                $input = $this->inputs->reverseBenefit($supplierId, $id, $version, $userId, $reason, true, $didReverse);
+            } catch (PayrollInputCancellationException $e) {
+                $failed[] = ['id' => $id, 'code' => $e->errorCode, 'message' => $e->getMessage()];
+                continue;
+            } catch (PayrollInputConflictException $e) {
+                $failed[] = ['id' => $id, 'code' => 'row_version_conflict', 'message' => $e->getMessage()];
+                continue;
+            }
+            if ($input === null) {
+                $failed[] = ['id' => $id, 'code' => 'not_found', 'message' => 'Mzdový vstup nebyl nalezen.'];
+                continue;
+            }
+            $reversed[] = $id;
+            if ($didReverse) {
+                $this->audit($request, 'payroll.input.benefit_reversed', $input);
+            }
+        }
+
+        return Json::ok($response, ['reversed' => $reversed, 'failed' => $failed]);
     }
 
     /**
