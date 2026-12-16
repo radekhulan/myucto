@@ -193,6 +193,29 @@ final class SetupBankRuleProposalsTest extends BankPostingTestCase
         self::assertNotNull($this->clusterByKey('out:vs:' . $monthly, true));
     }
 
+    /**
+     * Reference z výpisu delší než VS (sloupec pravidla má 10 znaků) nesmí být kritériem:
+     * založení pravidla by skončilo chybou 1406 a zkrácená by chytala jiné platby. Shluk
+     * i návrh pak stojí na textu zprávy a pravidlo jde založit.
+     */
+    public function testReferenceLongerThanVariableSymbolIsNotRuleCriterion(): void
+    {
+        $reference = '770001234567890';
+        foreach ([-2, -3, -4] as $monthsAgo) {
+            $this->postBank($this->tx(null, -800.0, $monthsAgo, ['variable_symbol' => $reference]), '518.990', '221.100', 800.0);
+        }
+        $this->tx(null, -800.0, -1, ['variable_symbol' => $reference]);
+
+        self::assertNull($this->clusterByKey('out:vs:' . $reference, false));
+        $cluster = $this->clusterByKey('out:message:synteticka platba', false);
+        self::assertNotNull($cluster);
+        self::assertNull($cluster['proposal']['variable_symbol']);
+        self::assertSame('synteticka platba', $cluster['proposal']['message_contains']);
+
+        $result = $this->proposals->apply($this->supplierId, $this->userId, [$cluster['proposal']], false, true);
+        self::assertSame(1, $result['created']);
+    }
+
     /** @param array<string,mixed> $over */
     private function tx(?string $account, float $amount, int $monthsAgo, array $over = []): int
     {

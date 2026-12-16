@@ -9,10 +9,14 @@ use MyInvoice\Repository\BankPostingRuleRepository;
 use MyInvoice\Repository\BankPostingSuggestionRepository;
 use MyInvoice\Service\Accounting\Bank\BankPostingPreview;
 use MyInvoice\Service\Accounting\Bank\BankRuleMatcher;
+use MyInvoice\Support\ColumnText;
 use PDO;
 
 final class AiSuggestionService
 {
+    /** Šířka `bank_posting_suggestions.note`, kam se ukládá dotaz „Zeptat se AI“. */
+    private const BANK_NOTE_LIMIT = 255;
+
     public function __construct(
         private readonly Connection $db,
         private readonly AiPayloadSanitizer $sanitizer,
@@ -170,8 +174,10 @@ final class AiSuggestionService
         // §12a — i uživatelský dotaz „Zeptat se AI" se persistuje stejnou cestou (createIfNoPending),
         // aby existoval audit trail (co AI navrhla + na jaký dotaz v note). Idempotence pending návrhů
         // zůstává: když už pending existuje, createIfNoPending vrátí ten stávající (žádná duplicita).
+        // Dotaz smí mít 500 znaků, poznámka návrhu (`bank_posting_suggestions.note`) jen
+        // BANK_NOTE_LIMIT: delší dotaz se v auditní stopě zkrátí s „…“, celý šel modelu.
         $note = $userQuery !== null
-            ? mb_substr(trim($userQuery), 0, 500)
+            ? ColumnText::fit($userQuery, self::BANK_NOTE_LIMIT)
             : ($source === 'knn' ? $result['reasoning'] : null);
         $created = $this->bankSuggestions->createIfNoPending([
             'supplier_id' => $supplierId,

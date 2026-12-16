@@ -10198,7 +10198,7 @@ paths:
                   rule: { $ref: '#/components/schemas/BankPostingRule' }
                   backfilled: { type: [integer, "null"] }
         '409': { description: dimensions_disabled (pravidlo s dimenzemi u firmy bez zapnutých dimenzí) }
-        '422': { description: rule_criteria_missing / rule_account_forbidden / account_not_found / invalid_bank_account / invalid_dimension / dimension_closed }
+        '422': { description: rule_criteria_missing / rule_account_forbidden / account_not_found / invalid_bank_account / invalid_dimension / dimension_closed / value_too_long (text delší než sloupec, pole field a max_length v těle chyby) }
 
   /api/v1/accounting/bank-posting-rules/dry-run:
     parameters:
@@ -10354,7 +10354,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/BankPostingRule' }
         '409': { description: rule_promotion_required / dimensions_disabled }
-        '422': { description: rule_account_forbidden / invalid_bank_account / invalid_dimension / dimension_closed }
+        '422': { description: rule_account_forbidden / invalid_bank_account / invalid_dimension / dimension_closed / value_too_long (text delší než sloupec, pole field a max_length v těle chyby) }
     delete:
       tags: [Accounting]
       summary: Smazání pravidla (suggestions FK SET NULL)

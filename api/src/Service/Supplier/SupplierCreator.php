@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Supplier;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
+use MyInvoice\Service\Bank\CurrencyBankAccountFields;
 use MyInvoice\Service\License\LicenseCapacityGate;
 
 /**
@@ -149,11 +150,11 @@ final class SupplierCreator
                     $pdo->prepare(
                         'UPDATE currencies SET account_number = ?, bank_code = ?, bank_name = ?, iban = ?, bic = ? WHERE id = ?'
                     )->execute([
-                        self::nullable($bank, 'account_number'),
-                        self::nullable($bank, 'bank_code'),
-                        self::nullable($bank, 'bank_name'),
-                        self::nullable($bank, 'iban'),
-                        self::nullable($bank, 'bic'),
+                        CurrencyBankAccountFields::normalizedField('account_number', $bank['account_number'] ?? null),
+                        CurrencyBankAccountFields::normalizedField('bank_code', $bank['bank_code'] ?? null),
+                        CurrencyBankAccountFields::normalizedField('bank_name', $bank['bank_name'] ?? null),
+                        CurrencyBankAccountFields::normalizedField('iban', $bank['iban'] ?? null),
+                        CurrencyBankAccountFields::normalizedField('bic', $bank['bic'] ?? null),
                         $targetCurId,
                     ]);
                 }

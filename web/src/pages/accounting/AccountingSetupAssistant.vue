@@ -1136,7 +1136,7 @@ onBeforeUnmount(stopPolling)
         </label>
         <label v-if="editingProposal.proposal_type === 'bank_rule'" class="block text-sm">
           {{ t('accounting.setup_assistant.fields.bank_message') }}
-          <input v-model="editForm.message_contains" maxlength="190" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 bg-surface px-2" />
+          <input v-model="editForm.message_contains" maxlength="120" class="mt-1 block h-9 w-full rounded-md border border-neutral-300 bg-surface px-2" />
           <span class="mt-1 block text-xs text-neutral-500">{{ t('accounting.setup_assistant.fields.bank_message_hint') }}</span>
         </label>
         <div v-if="editingProposal.proposal_type === 'posting_rule' || editingProposal.proposal_type === 'bank_rule'" class="grid grid-cols-1 gap-3 sm:grid-cols-2">

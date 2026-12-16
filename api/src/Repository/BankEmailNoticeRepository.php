@@ -9,9 +9,26 @@ use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Mail\Imap\ImapAuthSettings;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Bank\EmailNotice\BankEmailTextPreview;
+use MyInvoice\Support\ColumnText;
 
 final class BankEmailNoticeRepository
 {
+    /** Šířky textových sloupců záznamu zprávy (`bank_email_processed_messages`): text z e-mailu se zkrátí. */
+    private const MESSAGE_TEXT_LIMITS = ['sender' => 255, 'subject' => 500, 'error_message' => 1000];
+
+    /** Šířky sloupců `bank_transactions` pro volný text avíza: zkrátí se. */
+    private const NOTICE_TEXT_LIMITS = ['counterparty_name' => 190, 'description' => 255];
+
+    /**
+     * Šířky sloupců `bank_transactions` pro identifikátory z avíza. Delší hodnota (typicky
+     * vlastní vzor avíza zachytil víc textu) není platný symbol ani účet: vynechá se, zkrácená
+     * by párovala na jiný doklad. Pohyb vznikne bez ní a text zůstane v popisu.
+     */
+    private const NOTICE_IDENTIFIER_LIMITS = [
+        'variable_symbol' => 20, 'constant_symbol' => 10, 'counterparty_account' => 40,
+        'counterparty_bank' => 4, 'bank_ref' => 40,
+    ];
+
     public function __construct(
         private readonly Connection $db,
         private readonly SecretEncryption $secrets,
@@ -567,11 +584,11 @@ final class BankEmailNoticeRepository
             'target_supplier_id' => $target > 0 && $target !== $supplierId ? $target : null,
             'imap_account_id' => $data['imap_account_id'] ?? null,
             'imap_uid' => $data['imap_uid'] ?? null,
-            'message_id' => $this->nullable($data['message_id'] ?? null),
+            'message_id' => $this->clip($this->nullable($data['message_id'] ?? null), 255),
             'fallback_hash' => $fallbackHash,
             'message_date' => $data['message_date'] ?? null,
-            'sender' => $this->nullable($data['sender'] ?? null),
-            'subject' => $this->nullable($data['subject'] ?? null),
+            'sender' => ColumnText::fit($this->nullable($data['sender'] ?? null), self::MESSAGE_TEXT_LIMITS['sender']),
+            'subject' => ColumnText::fit($this->nullable($data['subject'] ?? null), self::MESSAGE_TEXT_LIMITS['subject']),
             'provider_id' => $data['provider_id'] ?? null,
             'provider_code' => $this->nullable($data['provider_code'] ?? null),
             'status' => (string) $data['status'],
@@ -580,7 +597,7 @@ final class BankEmailNoticeRepository
             'bank_statement_id' => $data['bank_statement_id'] ?? null,
             'bank_transaction_id' => $data['bank_transaction_id'] ?? null,
             'matched_invoice_id' => $data['matched_invoice_id'] ?? null,
-            'error_message' => $this->nullable($data['error_message'] ?? null),
+            'error_message' => ColumnText::fit($this->nullable($data['error_message'] ?? null), self::MESSAGE_TEXT_LIMITS['error_message']),
             'preview_ciphertext' => $ciphertext,
             'preview_truncated' => (int) $preview['truncated'],
         ]);
@@ -950,14 +967,14 @@ final class BankEmailNoticeRepository
             // NULL, ne jako prázdný řetězec — sloupec je nullable a párování i sestavy
             // testují „VS není". Parsery vracejí '' a bez tohohle převodu by v DB vznikly
             // dvě různé reprezentace téhož „nemá VS" (#45).
-            $notice->variableSymbol !== '' ? $notice->variableSymbol : null,
-            $notice->constantSymbol,
-            $notice->counterpartyAccount,
-            $notice->counterpartyBank,
-            $notice->counterpartyName,
+            self::noticeIdentifier('variable_symbol', $notice->variableSymbol !== '' ? $notice->variableSymbol : null),
+            self::noticeIdentifier('constant_symbol', $notice->constantSymbol),
+            self::noticeIdentifier('counterparty_account', $notice->counterpartyAccount),
+            self::noticeIdentifier('counterparty_bank', $notice->counterpartyBank),
+            ColumnText::fit($notice->counterpartyName, self::NOTICE_TEXT_LIMITS['counterparty_name']),
             \MyInvoice\Service\Bank\Card\CardNumberMask::last4FromText($notice->counterpartyName, $notice->message),
-            $notice->message,
-            $notice->bankRef,
+            ColumnText::fit($notice->message, self::NOTICE_TEXT_LIMITS['description']),
+            self::noticeIdentifier('bank_ref', $notice->bankRef),
             $tolerance,
         ]);
         $transactionId = (int) $pdo->lastInsertId();
@@ -1272,6 +1289,12 @@ final class BankEmailNoticeRepository
     {
         $value = trim((string) ($value ?? ''));
         return $value !== '' ? $value : null;
+    }
+
+    /** Identifikátor z avíza beze změny, nebo null, když je delší než sloupec (viz NOTICE_IDENTIFIER_LIMITS). */
+    private static function noticeIdentifier(string $column, ?string $value): ?string
+    {
+        return $value !== null && mb_strlen($value) > self::NOTICE_IDENTIFIER_LIMITS[$column] ? null : $value;
     }
 
     private function clip(?string $value, int $length): ?string

@@ -54,4 +54,11 @@ final class CurrencyBankAccountFieldsTest extends TestCase
         self::assertNull(CurrencyBankAccountFields::ukSortCode('GB33BUKB2020155555555'));
         self::assertNull(CurrencyBankAccountFields::ukSortCode(null));
     }
+
+    public function testIbanIsPrintedInGroupsOfFour(): void
+    {
+        self::assertSame('CZ65 0800 0000 1920 0014 5399', CurrencyBankAccountFields::displayIban('CZ6508000000192000145399'));
+        self::assertSame('CZ65 0800 0000 1920 0014 5399', CurrencyBankAccountFields::displayIban('cz65 0800 0000 1920 0014 5399'));
+        self::assertNull(CurrencyBankAccountFields::displayIban(null));
+    }
 }

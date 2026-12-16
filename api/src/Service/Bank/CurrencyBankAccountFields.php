@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Bank;
 
+use MyInvoice\Service\Payment\IbanValidator;
+
 /**
  * Bankovní údaje vlastního účtu (tabulka `currencies`): kontrola vstupu před uložením
  * a zahraniční kód banky pro doklady.
@@ -21,8 +23,17 @@ final class CurrencyBankAccountFields
      */
     private const MAX_LENGTH = ['account_number' => 30, 'bank_code' => 10, 'bank_name' => 120, 'iban' => 34, 'bic' => 11];
 
+    private const LABELS = [
+        'account_number' => 'Číslo účtu', 'bank_code' => 'Kód banky', 'bank_name' => 'Název banky',
+        'iban' => 'IBAN', 'bic' => 'BIC (SWIFT)',
+    ];
+
     /**
      * Chyby vstupu podle pole. Kontroluje jen pole, která požadavek posílá.
+     *
+     * IBAN a BIC jsou identifikátory účtu na dokladech, QR platbách a příkazech: nezkracují
+     * se, ověří se tvar (IBAN i kontrolní číslice mod 97) po odstranění mezer, ve kterém se
+     * i uloží ({@see normalizedField()}).
      *
      * @param array<string,mixed> $body
      * @return array<string,list<string>>
@@ -30,16 +41,21 @@ final class CurrencyBankAccountFields
     public static function validationErrors(array $body): array
     {
         $errors = [];
+        $validator = new IbanValidator();
         foreach (array_keys(self::MAX_LENGTH) as $field) {
             if (!array_key_exists($field, $body) || $body[$field] === null) continue;
             if (!is_scalar($body[$field])) {
-                $errors[$field] = ['Neplatná hodnota.'];
+                $errors[$field] = [sprintf('%s: neplatná hodnota.', self::LABELS[$field])];
                 continue;
             }
-            $value = trim((string) $body[$field]);
-            if ($value === '') continue;
-            if (mb_strlen($value) > self::MAX_LENGTH[$field]) {
-                $errors[$field] = [sprintf('Hodnota může mít nejvýše %d znaků.', self::MAX_LENGTH[$field])];
+            $value = self::normalizedField($field, $body[$field]);
+            if ($value === null) continue;
+            if ($field === 'iban' && !$validator->isValid($value)) {
+                $errors[$field] = ['IBAN není platný. Zkontrolujte kód země, kontrolní číslice a délku (nejvýše 34 znaků, např. CZ65 0800 0000 1920 0014 5399).'];
+            } elseif ($field === 'bic' && !$validator->isValidBic($value)) {
+                $errors[$field] = ['BIC (SWIFT) má 8 nebo 11 znaků: 4 písmena banky, 2 písmena země, 2 znaky lokality a případně 3 znaky pobočky (např. GIBACZPX).'];
+            } elseif (mb_strlen($value) > self::MAX_LENGTH[$field]) {
+                $errors[$field] = [sprintf('%s může mít nejvýše %d znaků.', self::LABELS[$field], self::MAX_LENGTH[$field])];
             } elseif ($field === 'bank_code' && preg_match('/^[A-Za-z0-9](?:[A-Za-z0-9 -]*[A-Za-z0-9])?$/D', $value) !== 1) {
                 $errors[$field] = ['Kód banky může obsahovat jen písmena, číslice, mezery a pomlčky (např. 0800 nebo sort code 60-84-64).'];
             }
@@ -52,6 +68,25 @@ final class CurrencyBankAccountFields
     {
         $value = trim((string) $value);
         return $value === '' ? null : $value;
+    }
+
+    /** Hodnota pole k uložení: IBAN a BIC bez mezer velkými písmeny, ostatní jako {@see normalized()}. */
+    public static function normalizedField(string $field, mixed $value): ?string
+    {
+        $value = self::normalized($value);
+        if ($value !== null && in_array($field, ['iban', 'bic'], true)) {
+            return strtoupper((string) preg_replace('/\s+/', '', $value));
+        }
+        return $value;
+    }
+
+    /** IBAN pro tisk po čtveřicích (CZ65 0800 0000 …); ukládá se a do QR platby jde bez mezer. */
+    public static function displayIban(?string $iban): ?string
+    {
+        if ($iban === null || trim($iban) === '') {
+            return $iban;
+        }
+        return trim(chunk_split(strtoupper((string) preg_replace('/\s+/', '', $iban)), 4, ' '));
     }
 
     /**

@@ -131,6 +131,28 @@ final class AiBankPipelineGatesTest extends BankPostingTestCase
         self::assertSame(1, $this->classifier->calls);
     }
 
+    /**
+     * Dotaz „Zeptat se AI“ smí mít 500 znaků, poznámka návrhu jen 255. Návrh musí vzniknout
+     * a dotaz zůstat v auditní stopě zkrácený, ne skončit chybou databáze 1406.
+     */
+    public function testLongQuestionIsKeptShortenedInSuggestionNote(): void
+    {
+        $tx = $this->transaction($this->statement(), -500, ['description' => 'SYNTH DLOUHY DOTAZ']);
+        $this->classifier->next = ['debit' => '518', 'credit' => '221', 'raw' => 0.97];
+        $question = str_repeat('Jde o poplatek za vedení účtu? ', 15);
+
+        $result = $this->ai->suggestBankNow($this->supplierId, $tx, $question);
+
+        self::assertTrue($result['ok'] ?? false, json_encode($result) ?: '');
+        $note = $this->db->pdo()->prepare('SELECT note FROM bank_posting_suggestions WHERE bank_transaction_id = ?');
+        $note->execute([$tx]);
+        $stored = (string) $note->fetchColumn();
+        self::assertLessThanOrEqual(255, mb_strlen($stored));
+        self::assertGreaterThan(250, mb_strlen($stored));
+        self::assertStringStartsWith('Jde o poplatek za vedení účtu?', $stored);
+        self::assertStringEndsWith('…', $stored);
+    }
+
     public function testPaymentToCentralBankAccountIsSettlementCaseNotLlm(): void
     {
         $tx = $this->transaction($this->statement(), -3200, [

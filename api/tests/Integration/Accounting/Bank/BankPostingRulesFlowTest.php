@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Accounting\Bank;
 
 use MyInvoice\Action\Accounting\Bank\BankPostingRuleAction;
+use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Automation\RuleProposalService;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -157,6 +159,63 @@ final class BankPostingRulesFlowTest extends BankPostingTestCase
         ]);
         self::assertSame(422, $res['status']);
         self::assertSame('rule_bank_side_required', $res['body']['error']['code'] ?? null);
+    }
+
+    /** @return iterable<string,array{array<string,string>,string}> */
+    public static function overlongRuleFields(): iterable
+    {
+        yield 'název' => [['name' => str_repeat('Ř', 121)], 'name'];
+        // Pravidlo z pohybu předvyplní text zprávy celým popisem (až 255 znaků).
+        yield 'text zprávy' => [['message_contains' => str_repeat('Platba za služby ', 8)], 'message_contains'];
+        yield 'popis' => [['description' => str_repeat('p', 256)], 'description'];
+        yield 'variabilní symbol' => [['variable_symbol' => '12345678901'], 'variable_symbol'];
+        yield 'kód banky' => [['counterparty_bank' => '01000100010'], 'counterparty_bank'];
+    }
+
+    /**
+     * Text pravidla delší než sloupec `bank_posting_rules` je chyba zadání (422 s polem),
+     * ne chyba databáze 1406. Nezkracuje se: zkrácený fragment nebo symbol by chytal jiné platby.
+     */
+    #[DataProvider('overlongRuleFields')]
+    public function testOverlongRuleTextIsRejected422OnCreateAndUpdate(array $field, string $key): void
+    {
+        $action = $this->container->get(BankPostingRuleAction::class);
+        $res = $this->callAction($action, 'create', 'POST', 'accountant', $field + [
+            'name' => 'Dlouhý text', 'direction' => 'outgoing', 'counterparty_account' => '904021',
+            'debit_account_code' => '518', 'credit_account_code' => '221',
+        ]);
+        self::assertSame(422, $res['status'], json_encode($res['body'], JSON_UNESCAPED_UNICODE) ?: '');
+        self::assertSame('value_too_long', $res['body']['error']['code'] ?? null);
+        self::assertSame($key, $res['body']['error']['field'] ?? null);
+
+        $ruleId = $this->rule([
+            'name' => 'Krátký', 'direction' => 'outgoing', 'counterparty_account' => '904022',
+            'debit_account_code' => '518', 'credit_account_code' => '221', 'mode' => 'suggest',
+        ]);
+        $update = $this->callAction($action, 'update', 'PUT', 'accountant', $field, ['id' => (string) $ruleId]);
+        self::assertSame(422, $update['status'], json_encode($update['body'], JSON_UNESCAPED_UNICODE) ?: '');
+        self::assertSame('value_too_long', $update['body']['error']['code'] ?? null);
+        self::assertSame('Krátký', $this->ruleRow($ruleId)['name']);
+    }
+
+    /** Pravidlo zakládané při ručním zaúčtování pohybu prochází stejnou kontrolou délky. */
+    public function testOverlongRuleFromManualPostingIsRejectedWithoutPosting(): void
+    {
+        $tx = $this->transaction($this->statement(), -500.00, ['counterparty_account' => '904023']);
+        try {
+            $this->service->postManual($this->supplierId, $tx, [
+                'debit_account_code' => '518', 'credit_account_code' => '221',
+                'create_rule' => [
+                    'name' => str_repeat('N', 121), 'direction' => 'outgoing', 'counterparty_account' => '904023',
+                    'debit_account_code' => '518', 'credit_account_code' => '221',
+                ],
+            ], $this->meta());
+            self::fail('Očekávána chyba value_too_long.');
+        } catch (PostingException $e) {
+            self::assertSame('value_too_long', $e->errorCode);
+            self::assertSame('name', $e->context['field'] ?? null);
+        }
+        self::assertSame(0, $this->entryCountForTx($tx), 'Odmítnuté pravidlo nesmí nechat pohyb zaúčtovaný.');
     }
 
     public function testGenericUpdateCannotBypassPromotionWorkflow(): void

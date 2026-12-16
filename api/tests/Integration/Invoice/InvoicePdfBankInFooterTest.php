@@ -94,7 +94,7 @@ final class InvoicePdfBankInFooterTest extends TestCase
 
         $footer = $this->pageFooter($html);
         self::assertStringContainsString('1000000005 / 0100', $footer);
-        self::assertStringContainsString('IBAN: CZ6501000000001000000005', $footer);
+        self::assertStringContainsString('IBAN: CZ65 0100 0000 0010 0000 0005', $footer);
         self::assertStringContainsString('BIC: KOMBCZPP', $footer);
         self::assertStringContainsString('Testovací banka', $footer);
 

@@ -173,7 +173,7 @@ defineExpose({ runDryRun, dryRun })
   <div class="space-y-3">
     <div>
       <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank.posting.rule_name') }}</label>
-      <input v-model="form.name" type="text" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+      <input v-model="form.name" type="text" maxlength="120" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
     </div>
 
     <div>
@@ -215,7 +215,7 @@ defineExpose({ runDryRun, dryRun })
       </div>
       <div>
         <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank.posting.rule_fragment') }}</label>
-        <input v-model="form.message_contains" type="text"
+        <input v-model="form.message_contains" type="text" maxlength="120"
           class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
         <p class="text-xs text-neutral-500 mt-0.5">{{ t('bank.posting.rule_message_hint') }}</p>
       </div>

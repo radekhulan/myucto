@@ -97,6 +97,12 @@ final class SettingsAction
      *
      * @var array<string, array<string, list<string>>>
      */
+    /** Šířky textových sloupců `currencies` mimo bankovní údaje: pole => [popisek, znaků]. */
+    private const CURRENCY_TEXT_LIMITS = [
+        'label' => ['Název účtu', 60], 'symbol' => ['Symbol měny', 8],
+        'name_cs' => ['Český název měny', 60], 'name_en' => ['Anglický název měny', 60],
+    ];
+
     public const CURRENCY_DELETE_BLOCKERS = [
         'documents' => [
             'invoices' => ['currency_id'],
@@ -442,6 +448,14 @@ final class SettingsAction
             if (trim((string) ($b[$f] ?? '')) === '') {
                 return Json::error($response, 'validation_failed', "Pole '$f' je povinné.", 400);
             }
+        }
+
+        if (isset($b['bank_account']) && is_array($b['bank_account'])
+            && ($bankErrors = CurrencyBankAccountFields::validationErrors($b['bank_account'])) !== []) {
+            return Json::error($response, 'validation_failed', (string) reset($bankErrors)[0], 422, ['fields' => array_combine(
+                array_map(static fn (string $field): string => 'bank_account.' . $field, array_keys($bankErrors)),
+                array_values($bankErrors),
+            )]);
         }
 
         // SEC-01: cizí bankovní účet nesmí projít ani přes zakládání nové firmy
@@ -1930,8 +1944,8 @@ final class SettingsAction
             return Json::error($response, 'validation_failed', 'Název účtu je povinný.', 400,
                 ['fields' => ['label' => ['Název účtu je povinný.']]]);
         }
-        if (($bankErrors = CurrencyBankAccountFields::validationErrors($body)) !== []) {
-            return Json::error($response, 'validation_failed', (string) reset($bankErrors)[0], 400, ['fields' => $bankErrors]);
+        if (($fieldErrors = self::currencyFieldErrors($body)) !== []) {
+            return Json::error($response, 'validation_failed', (string) reset($fieldErrors)[0], 422, ['fields' => $fieldErrors]);
         }
         $allowed = ['label', 'symbol', 'decimals', 'is_active', 'is_default', 'account_number', 'bank_code', 'bank_name', 'iban', 'bic'];
         $sets = [];
@@ -1947,7 +1961,7 @@ final class SettingsAction
                     // NOT NULL sloupec — prázdné ulož jako '' (ne null).
                     $params[] = (string) $body[$f];
                 } elseif (in_array($f, ['account_number', 'bank_code', 'bank_name', 'iban', 'bic'], true)) {
-                    $params[] = CurrencyBankAccountFields::normalized($body[$f]);
+                    $params[] = CurrencyBankAccountFields::normalizedField($f, $body[$f]);
                 } else {
                     $params[] = ($body[$f] === '' || $body[$f] === null) ? null : $body[$f];
                 }
@@ -1997,6 +2011,24 @@ final class SettingsAction
         ]);
 
         return $this->respondCurrencyById($response, $id);
+    }
+
+    /**
+     * Ruční zadání účtu v měně: bankovní údaje ({@see CurrencyBankAccountFields}) a texty
+     * delší než sloupec `currencies` jsou chyba zadání (422), ne chyba databáze.
+     *
+     * @param array<string,mixed> $body
+     * @return array<string,list<string>>
+     */
+    private static function currencyFieldErrors(array $body): array
+    {
+        $errors = CurrencyBankAccountFields::validationErrors($body);
+        foreach (self::CURRENCY_TEXT_LIMITS as $field => [$label, $limit]) {
+            if (is_scalar($body[$field] ?? null) && mb_strlen((string) $body[$field]) > $limit) {
+                $errors[$field] = [sprintf('%s může mít nejvýše %d znaků.', $label, $limit)];
+            }
+        }
+        return $errors;
     }
 
     private function respondCurrencyById(Response $response, int $id): Response
@@ -2224,8 +2256,8 @@ final class SettingsAction
         }
         $label = trim((string) ($b['label'] ?? "$code — výchozí"));
         if ($label === '') $label = $code;
-        if (($bankErrors = CurrencyBankAccountFields::validationErrors($b)) !== []) {
-            return Json::error($response, 'validation_failed', (string) reset($bankErrors)[0], 400, ['fields' => $bankErrors]);
+        if (($fieldErrors = self::currencyFieldErrors(['label' => $label] + $b)) !== []) {
+            return Json::error($response, 'validation_failed', (string) reset($fieldErrors)[0], 422, ['fields' => $fieldErrors]);
         }
         if (($claimed = $this->rejectForeignBankAccount($request, $response, $sid, $b)) !== null) {
             return $claimed;
@@ -2257,11 +2289,11 @@ final class SettingsAction
             (int) ($b['decimals'] ?? 2),
             array_key_exists('is_active', $b) ? ((int) (bool) $b['is_active']) : 1,
             $isDefault,
-            CurrencyBankAccountFields::normalized($b['account_number'] ?? null),
-            CurrencyBankAccountFields::normalized($b['bank_code'] ?? null),
-            CurrencyBankAccountFields::normalized($b['bank_name'] ?? null),
-            CurrencyBankAccountFields::normalized($b['iban'] ?? null),
-            CurrencyBankAccountFields::normalized($b['bic'] ?? null),
+            CurrencyBankAccountFields::normalizedField('account_number', $b['account_number'] ?? null),
+            CurrencyBankAccountFields::normalizedField('bank_code', $b['bank_code'] ?? null),
+            CurrencyBankAccountFields::normalizedField('bank_name', $b['bank_name'] ?? null),
+            CurrencyBankAccountFields::normalizedField('iban', $b['iban'] ?? null),
+            CurrencyBankAccountFields::normalizedField('bic', $b['bic'] ?? null),
         ]);
         $newId = (int) $pdo->lastInsertId();
         // Nová měna může rovnou nést vlastní účet (typicky EUR účet vedle CZK) —
