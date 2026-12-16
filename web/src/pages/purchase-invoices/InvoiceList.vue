@@ -39,6 +39,8 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
 import BulkActionBar from '@/components/ui/BulkActionBar.vue'
+import BulkSelectionTotals from '@/components/ui/BulkSelectionTotals.vue'
+import { selectionTotals, useSelectedRowSnapshots } from '@/utils/selectionTotals'
 import { useBookDownloadActions } from '@/composables/useBookDownloadActions'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import BulkActionsDialog from '@/components/bulk/BulkActionsDialog.vue'
@@ -282,6 +284,12 @@ function amountBarWidth(inv: PurchaseInvoiceListItem, g: PurchaseMonthGroup): st
 
 // Hromadné akce
 const selectedIds = ref<number[]>([])
+// Součet výběru v liště hromadných akcí: dobropis má zápornou částku už v datech jako v součtu měsíce, storno se nesčítá.
+const selectedRows = useSelectedRowSnapshots(selectedIds, () => groups.value.flatMap(group => group.invoices))
+const selectedTotals = computed(() => selectionTotals(selectedRows.value, (inv: PurchaseInvoiceListItem) => (
+  inv.status === 'cancelled' ? null
+    : { currency: inv.currency, without_vat: Number(inv.total_without_vat), with_vat: Number(inv.total_with_vat) }
+)))
 const bulkBusy = ref(false)
 
 /**
@@ -1222,6 +1230,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
     <!-- Hromadné akce v plovoucí liště u spodní hrany — u výběru řádků, ne
          v hlavičce mimo zorné pole (viz BulkActionBar). -->
     <BulkActionBar v-if="workTable" :count="selectedIds.length" @clear="selectedIds = []">
+        <template #summary><BulkSelectionTotals :totals="selectedTotals" /></template>
         <button v-if="(selectedIds.length > 0) && auth.canWrite('purchase_invoices.payment_orders') && !auth.isClientRole"
           @click="goToPaymentOrder"
           :class="btnOutline('primary')">

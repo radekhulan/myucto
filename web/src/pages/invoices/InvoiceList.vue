@@ -41,6 +41,8 @@ import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import MultiSelectFilter, { type MultiSelectOption } from '@/components/ui/MultiSelectFilter.vue'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
 import BulkActionBar from '@/components/ui/BulkActionBar.vue'
+import BulkSelectionTotals from '@/components/ui/BulkSelectionTotals.vue'
+import { selectionTotals, useSelectedRowSnapshots } from '@/utils/selectionTotals'
 import { useBookDownloadActions } from '@/composables/useBookDownloadActions'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import BulkActionsDialog from '@/components/bulk/BulkActionsDialog.vue'
@@ -387,6 +389,13 @@ function toggleExpand(inv: InvoiceListItem) {
 }
 
 const selectedIds = ref<number[]>([])
+// Součet výběru v liště hromadných akcí: dobropis se odečítá stejně jako v součtu měsíce, storno se nesčítá.
+const selectedRows = useSelectedRowSnapshots(selectedIds, () => groups.value.flatMap(group => group.invoices))
+const selectedTotals = computed(() => selectionTotals(selectedRows.value, (inv: InvoiceListItem) => {
+  if (inv.status === 'cancelled') return null
+  const signed = (value: number) => inv.invoice_type === 'credit_note' ? -Math.abs(Number(value)) : Number(value)
+  return { currency: inv.currency, without_vat: signed(inv.total_without_vat), with_vat: signed(inv.total_with_vat) }
+}))
 const bulkBusy = ref(false)
 const bulkPdfOpen = ref(false)
 const bulkPdfSign = ref(false)
@@ -1562,6 +1571,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
          řádky dole v tabulce, kdežto v hlavičce byly akce mimo zorné pole a
          navíc při každém výběru odsouvaly tlačítko „Nová faktura". -->
     <BulkActionBar v-if="workTable" :count="selectedIds.length" @clear="selectedIds = []">
+        <template #summary><BulkSelectionTotals :totals="selectedTotals" /></template>
         <button v-if="(issuableSelected.length > 0) && auth.canWrite('invoices.issue')"
           @click="bulkIssue"
           :disabled="bulkBusy"
