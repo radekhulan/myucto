@@ -29645,7 +29645,12 @@ paths:
                   type:
                   - string
                   - 'null'
-                  description: Prodejní cena bez DPH, nejvýš 6 desetinných míst; haléřová cena se vrací na dvě místa („12.50“).
+                  description: Prodejní cena bez DPH, nejvýš 6 desetinných míst; haléřová cena se vrací na dvě místa („12.50“). Se zadanou `sale_price_with_vat` ji server dopočte a poslanou hodnotu ignoruje.
+                sale_price_with_vat:
+                  type:
+                  - string
+                  - 'null'
+                  description: Prodejní cena s DPH (nezáporná, nejvýš 6 desetinných míst). Uloží se přesně jako zdroj pravdy pro doklady s cenami včetně DPH a `sale_price_without_vat` se z ní dopočte podle sazby karty na 6 míst (bez sazby je stejná). null = zadaná je cena bez DPH.
                 min_qty:
                   type:
                   - string
@@ -29753,6 +29758,9 @@ paths:
                 ean: { type: [string, "null"] }
                 vat_rate_id: { type: [integer, "null"] }
                 sale_price_without_vat: { type: [string, "null"] }
+                sale_price_with_vat:
+                  type: [string, "null"]
+                  description: Prodejní cena s DPH jako zdroj pravdy; cena bez DPH se dopočte podle sazby karty. null = zadaná je cena bez DPH. Bez klíče zůstává uložená cena s DPH jen tehdy, když se nemění cena bez DPH ani sazba.
                 min_qty: { type: [string, "null"] }
                 intrastat_cn8_code: { type: [string, "null"], pattern: '^[0-9]{8}$' }
                 intrastat_country_of_origin: { type: [string, "null"], pattern: '^[A-Z]{2}$' }
@@ -53678,6 +53686,12 @@ components:
         has_customer_prices:
           type: boolean
           description: Karta má aspoň jednu individuální cenu zákazníka (bez ohledu na odběratele a platnost). Vrací detail `/stock/items/{id}`.
+        sale_price_without_vat:
+          type: [string, 'null']
+          description: Standardní prodejní cena bez DPH za základní jednotku (CZK).
+        sale_price_with_vat:
+          type: [string, 'null']
+          description: Prodejní cena zadaná s DPH; null = zadaná je cena bez DPH. Doklad s cenami včetně DPH ji převezme přesně, když řádek nese standardní cenu karty se sazbou karty.
         effective_price:
           type: [string, 'null']
           description: Platná prodejní cena za základní jednotku bez DPH (CZK, dnes, bez odběratele; akční cena, pokud právě platí). Vrací seznam, detail a našeptávač `/stock/items`.
