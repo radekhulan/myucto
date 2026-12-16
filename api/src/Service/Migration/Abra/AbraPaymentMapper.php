@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Migration\Abra;
 
+use MyInvoice\Service\Migration\Shared\BankSymbols;
+
 /** Bankovní a pokladní pohyby a vazby úhrad z Flexi. */
 final class AbraPaymentMapper
 {
+    /** Šířka `bank_transactions.variable_symbol` (db/schema.snapshot.json); delší symbol se nezkracuje, zahodí se. */
+    private const BANK_VARIABLE_SYMBOL_LENGTH = 20;
+
     /** @param list<array<string,mixed>> $rows @return array<string,array<string,string>> */
     public static function bankAccountLookup(array $rows): array
     {
@@ -167,7 +172,7 @@ final class AbraPaymentMapper
             'accounting_code' => $bankAccount['accounting_code'] ?? '',
             'posted' => AbraSource::bool($row['zuctovano'] ?? null),
             'document_no' => mb_substr(trim((string) ($row['kod'] ?? $row['vypisCisDokl'] ?? $key)), 0, 50),
-            'variable_symbol' => mb_substr(preg_replace('/\D+/', '', (string) ($row['varSym'] ?? '')) ?: '', 0, 20),
+            'variable_symbol' => BankSymbols::digitsSymbol((string) ($row['varSym'] ?? ''), self::BANK_VARIABLE_SYMBOL_LENGTH) ?? '',
             'constant_symbol' => mb_substr(preg_replace('/\D+/', '', (string) ($row['konSym'] ?? '')) ?: '', 0, 10),
             'specific_symbol' => mb_substr(preg_replace('/\D+/', '', (string) ($row['specSym'] ?? '')) ?: '', 0, 20),
             'counterparty_account' => self::counterpartyAccount($row),

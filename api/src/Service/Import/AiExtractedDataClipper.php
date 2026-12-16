@@ -19,6 +19,7 @@ use MyInvoice\Service\Bank\VariableSymbolNormalizer;
  * Výjimkou je platební VS: delší než 10 číslic není variabilní symbol a oříznutý
  * by tiskl jiný symbol, než jaký doklad nese. Takový se zahodí a platební VS se
  * odvodí z čísla dokladu ({@see VariableSymbolNormalizer::forPurchasePayment()}).
+ * Pravidlo sdílí s ostatními importy ({@see VariableSymbolNormalizer::importedPurchaseSymbol()}).
  */
 final class AiExtractedDataClipper
 {
@@ -58,13 +59,10 @@ final class AiExtractedDataClipper
     {
         $vs = $data['payment']['variable_symbol'] ?? null;
         if (is_array($data['payment'] ?? null) && is_scalar($vs)) {
-            $vs = (string) $vs;
-            $digits = VariableSymbolNormalizer::digits($vs);
-            if (strlen($digits) > VariableSymbolNormalizer::MAX_LENGTH) {
-                $data['payment']['variable_symbol'] = null;
-            } elseif (mb_strlen($vs) > ($limits[self::PAYMENT_VS] ?? PHP_INT_MAX)) {
-                $data['payment']['variable_symbol'] = $digits !== '' ? $digits : null;
-            }
+            $data['payment']['variable_symbol'] = VariableSymbolNormalizer::importedPurchaseSymbol(
+                (string) $vs,
+                $limits[self::PAYMENT_VS] ?? PHP_INT_MAX,
+            );
         }
         unset($limits[self::PAYMENT_VS]);
 

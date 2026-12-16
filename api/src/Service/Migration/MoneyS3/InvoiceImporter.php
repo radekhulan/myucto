@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Migration\MoneyS3;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\MoneyS3ImportRepository;
+use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Migration\OssMigrationPolicy;
 use MyInvoice\Service\Migration\Shared\ForeignCurrencyDecision;
@@ -256,7 +257,7 @@ final class InvoiceImporter
                     noteBelowItems: self::note($docNo, $class['reasons'], $fx),
                     createdBy: $ctx->userId,
                     advancePaidAmount: $advancePaid,
-                    paymentVariableSymbol: mb_substr(trim((string) ($r['VarSymbol'] ?? '')), 0, 20) ?: null,
+                    paymentVariableSymbol: VariableSymbolNormalizer::importedPurchaseSymbol((string) ($r['VarSymbol'] ?? '')),
                     paymentMethod: self::paymentMethod((string) ($r['Uhrada'] ?? '')),
                     paidAt: $paidAt,
                     bookedAt: $unbooked ? null : (self::date($r, ['DatUcPr']) ?? $issue) . ' 00:00:00',

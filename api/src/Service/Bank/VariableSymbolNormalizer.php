@@ -27,6 +27,9 @@ final class VariableSymbolNormalizer
     /** Maximální délka VS dle bankovního standardu (SPAYD/tuzemský platební styk). */
     public const MAX_LENGTH = 10;
 
+    /** Šířka sloupce `purchase_invoices.payment_variable_symbol` (db/schema.snapshot.json). */
+    public const PURCHASE_COLUMN_LENGTH = 20;
+
     /** Jen číslice — odstraní vše ostatní (pomlčky, lomítka, mezery, písmena). */
     public static function digits(string $value): string
     {
@@ -87,6 +90,37 @@ final class VariableSymbolNormalizer
             return null;
         }
         return $vs === self::forPayment($documentNumber) ? null : $vs;
+    }
+
+    /**
+     * `payment_variable_symbol` pro přijatý doklad převzatý z cizího zdroje (ISDOC, AI
+     * vytěžení, převod z jiného účetního programu). Symbol se nikdy nezkracuje: useknutý
+     * by tiskl do příkazu a QR jiný symbol a párování s platbou by mířilo vedle.
+     *
+     *   - víc než 10 platných číslic (vodicí nuly se nepočítají) → null, není to VS, ale
+     *     reference platby, číslo objednávky a podobně,
+     *   - text delší než sloupec → jen číslice (bez nadbytečných vodicích nul),
+     *   - jinak beze změny, aby převod nepřišel o symbol, podle kterého páruje úhrady.
+     *
+     * Původní text zůstává v archivovaném zdrojovém souboru dokladu.
+     */
+    public static function importedPurchaseSymbol(?string $value, int $columnLength = self::PURCHASE_COLUMN_LENGTH): ?string
+    {
+        $value = trim((string) $value);
+        if ($value === '') {
+            return null;
+        }
+        $digits = self::digits($value);
+        if (strlen(ltrim($digits, '0')) > self::MAX_LENGTH) {
+            return null;
+        }
+        if (mb_strlen($value) <= $columnLength) {
+            return $value;
+        }
+        if (strlen($digits) > min(self::MAX_LENGTH, $columnLength)) {
+            $digits = ltrim($digits, '0');
+        }
+        return $digits !== '' ? $digits : null;
     }
 
     /**

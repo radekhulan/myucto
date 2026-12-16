@@ -84,6 +84,30 @@ final class VariableSymbolNormalizerTest extends TestCase
         self::assertSame($expected, VariableSymbolNormalizer::importedPaymentOverride($number, $vs));
     }
 
+    /** @return array<string, array{?string, ?string}> */
+    public static function importedPurchaseSymbolCases(): array
+    {
+        return [
+            'reference platby o 23 číslicích není VS' => ['B12345678901234567890123', null],
+            'jedenáct platných číslic není VS' => ['12345678901', null],
+            'VS se vodicími nulami nad 10 míst platí' => ['0000012345', '0000012345'],
+            'text v šířce sloupce zůstává pro párování' => ['FV-2026/0012', 'FV-2026/0012'],
+            'text delší než sloupec → jen číslice' => ['VS: 2026 0001 23 (uveďte prosím)', '2026000123'],
+            'zarovnání nulami delší než sloupec → bez vodicích nul' => [str_repeat('0', 18) . '1234567', '1234567'],
+            'mezery okolo pryč' => ['  2605002 ', '2605002'],
+            'prázdný' => ['   ', null],
+            'bez hodnoty' => [null, null],
+        ];
+    }
+
+    #[DataProvider('importedPurchaseSymbolCases')]
+    public function testImportedPurchaseSymbolNeverTruncates(?string $input, ?string $expected): void
+    {
+        $vs = VariableSymbolNormalizer::importedPurchaseSymbol($input);
+        self::assertSame($expected, $vs);
+        self::assertLessThanOrEqual(VariableSymbolNormalizer::PURCHASE_COLUMN_LENGTH, mb_strlen((string) $vs));
+    }
+
     public function testDashedAndNumericShareMatchingKey(): void
     {
         // Jádro #58: faktura uložená jako „2026-00001" a banka hlásí „202600001" —
