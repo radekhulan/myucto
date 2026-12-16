@@ -1192,6 +1192,13 @@ nepřepisuje.
 4. Vyplňte důvod a potvrďte zaúčtování. Aplikace znovu ověří aktuální zdroje,
    klíč, otevřené období a shodu náhledu. Změněný podklad vyžaduje nový náhled.
 
+Zúčtování fondu, tedy výnos na účtu 648 proti řádku fondu 911 ve stejné dvojici
+(u zápisu bez dvojic kdekoli v zápisu), ani jeho storno společně alokovat nelze.
+Takový řádek se mezi zdroji nenabízí a náhled ho odmítne. Přeúčtování by cílovým
+řádkům vzalo vazbu na fond a daňové posouzení by výnos z daru přes fond nemohlo
+spárovat s jeho přijetím. Činnost a předběžné daňové zařazení zúčtování určete
+přímo na jeho zápisu.
+
 Při tvorbě váženého klíče lze načíst **Návrh vah podle výnosů**. Zdrojové
 období je samostatné a oba jeho krajní dny jsou zahrnuté. Návrh sčítá
 zaúčtované výnosové řádky po celých trojicích systémových dimenzí, včetně

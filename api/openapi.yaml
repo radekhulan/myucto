@@ -4154,7 +4154,9 @@ paths:
       description: Pouze čtení v kontextu vybrané firmy a oprávnění accounting. Zápis klíčů, zaúčtování
         a storno jsou dostupné pouze ve webovém rozhraní. Předběžné daňové zařazení nenahrazuje potvrzené
         daňové posouzení. Výběr je poradní a stránkovaný; při zaúčtování se podklady znovu ověřují. Prázdná
-        stránka může mít next_before_id, protože kurzor postupuje i přes vyřazené řádky.
+        stránka může mít next_before_id, protože kurzor postupuje i přes vyřazené řádky. Vyřazené jsou
+        i řádky ručního zúčtování fondu (výnos 648 proti řádku fondu ve stejné dvojici, u řádku bez dvojice
+        kdekoli v zápisu) a jeho storna.
       parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - name: target_date

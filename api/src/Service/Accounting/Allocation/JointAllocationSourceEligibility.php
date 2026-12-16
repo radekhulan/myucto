@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Allocation;
 
+use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitManualFundRelease;
 
 final class JointAllocationSourceEligibility
 {
@@ -25,6 +27,30 @@ final class JointAllocationSourceEligibility
         }
         if (bccomp($line['amount'], '0', 2) === 0 && bccomp($line['amount_foreign'] ?? '0', '0', 2) === 0) {
             throw new JointAllocationException('allocation_empty_source', 'Zdrojový řádek nemá částku v účetní ani cizí měně.');
+        }
+    }
+
+    /**
+     * Ruční zúčtování fondu (i jeho storno) nelze alokovat: přeúčtování na stejném účtu vezme cílům vazbu na řádek
+     * fondu a J6 by výnos z daru posoudila jako běžný výnos podle buňky klíče. Kritérium sdílí s J6
+     * ({@see NonprofitManualFundRelease}). Zápisy modulu fondů chrání CapitalUseGuard.
+     *
+     * @param list<int> $lineIds
+     * @return list<int> řádky, které jsou zúčtováním fondu
+     */
+    public static function fundReleaseLineIds(Connection $db, int $supplierId, array $lineIds, bool $lock): array
+    {
+        return array_keys(NonprofitManualFundRelease::releaseLines($db, $supplierId, $lineIds, $lock));
+    }
+
+    /** @param list<int> $lineIds */
+    public static function assertNoFundRelease(Connection $db, int $supplierId, array $lineIds): void
+    {
+        $refused = self::fundReleaseLineIds($db, $supplierId, $lineIds, true);
+        if ($refused !== []) {
+            throw new JointAllocationException('allocation_source_fund_release',
+                'Zúčtování fondu (výnos 648 proti řádku fondu) nelze společně alokovat. Činnost a režim určete přímo na zápisu zúčtování.', 409,
+                ['line_ids' => $refused]);
         }
     }
 }

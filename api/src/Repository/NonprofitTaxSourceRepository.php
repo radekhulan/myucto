@@ -254,6 +254,8 @@ final class NonprofitTaxSourceRepository
      * zúčtování (debet 648) a převody z třídy 9 (příděl 931/932, převod mezi fondy; složený zápis bez dvojic s dalším
      * debetem se za převod nepovažuje, stránkovaná cesta ho vrátí jako zjištění), případně debet fondu ve stornu
      * takového přijetí (i storno dvojice). Řádek s dvojicí (`pair_no`) se posuzuje podle protistrany své dvojice.
+     * Výnos 648 se tu hledá šířeji než {@see \MyInvoice\Service\Tax\Nonprofit\NonprofitManualFundRelease} (řádek
+     * fondu na kterékoli straně): nález jen přesměruje na stránkovanou cestu, která páruje přesným kritériem.
      *
      * @return list<array{id:int|string,is_release:int|string}>
      */

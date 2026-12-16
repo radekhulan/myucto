@@ -7,10 +7,10 @@ namespace MyInvoice\Service\Tax\Nonprofit\Snapshot;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\JointAllocationReadRepository;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
-use MyInvoice\Service\Accounting\AccountingRoleProfile;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitFundOpening;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitManualFundRelease;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Service\Tax\Nonprofit\SourceFacts\NonprofitTaxSourceFactRegistry;
@@ -335,13 +335,6 @@ final class NonprofitTaxSnapshotBatchReader
             && ($entry['other_debit'] ?? false);
     }
 
-    /** Řádek fondu na opačné straně výnosu 648: z jeho dvojice, u řádku bez dvojice z celého zápisu. */
-    private static function fundLineOpposite(array $entry, mixed $pairNo, string $side): ?int
-    {
-        $scope = $pairNo !== null ? ($entry['pairs'][(int) $pairNo] ?? []) : $entry;
-        return $scope['fund'][$side === 'credit' ? 'debit' : 'credit'] ?? null;
-    }
-
     /** @param array<int,array<string,mixed>> $entries */
     private static function markFundLine(array &$entries, int $entryId, mixed $pairNo, string $role, string $side, int $lineId): void
     {
@@ -359,7 +352,7 @@ final class NonprofitTaxSnapshotBatchReader
         $scopes = [&$entries[$entryId]];
         if ($pairNo !== null) $scopes[] = &$entries[$entryId]['pairs'][(int) $pairNo];
         foreach ($scopes as &$scope) {
-            if ($role === 'fund') $scope['fund'][$side] = min($scope['fund'][$side] ?? PHP_INT_MAX, $lineId);
+            if ($role === 'fund') NonprofitManualFundRelease::markFund($scope, $side, $lineId);
             elseif ($role === 'release') $scope['release'][$side] = true;
             if ($role === 'other') $scope[$side === 'debit' ? 'other_debit' : 'other_credit'] = true;
             elseif ($role === 'equity' && $side === 'credit') $scope['equity_credit'] = true;
@@ -473,7 +466,7 @@ final class NonprofitTaxSnapshotBatchReader
                 // Zdroj evidovaný na počátečním stavu, který jen převádí zůstatek: čerpání odkáže na původní přijetí.
                 if ((bool) $event['receipt_carried']) $out[$id]['receipt_carried'] = true;
             } elseif (str_starts_with($row['account_code'], self::FUND_RELEASE_ACCOUNT)) {
-                $fundLine = self::fundLineOpposite($fundEntries[$entryId] ?? [], $row['pair_no'] ?? null, $row['side']);
+                $fundLine = NonprofitManualFundRelease::fundLineOpposite($fundEntries[$entryId] ?? [], $row['pair_no'] ?? null, $row['side']);
                 if ($fundLine === null) continue;
                 $out[$id] = ['mode' => 'manual', 'fund_line_id' => $fundLine];
                 // Storno celého zápisu i storno dvojice (řádek fondu ve stornovací dvojici) z dřívějšího období.
@@ -490,13 +483,13 @@ final class NonprofitTaxSnapshotBatchReader
         return $out;
     }
 
-    /** Zúčtování fondů podle směrné účtové osnovy pro neziskové účetní jednotky (vyhláška č. 504/2002 Sb.). */
-    public const string FUND_RELEASE_ACCOUNT = '648';
+    /** Zúčtování fondů ({@see NonprofitManualFundRelease}). */
+    public const string FUND_RELEASE_ACCOUNT = NonprofitManualFundRelease::RELEASE_ACCOUNT;
 
     /** Účet fondů rámce 504; hlavička snímku jiný rámec odmítne, takže se nemusí dohledávat v databázi. */
     private static function fundAccount(): string
     {
-        return (new AccountingRoleProfile(AccountingFrameworkService::CZ_504))->account('result.funds');
+        return NonprofitManualFundRelease::fundAccount();
     }
 
     /**

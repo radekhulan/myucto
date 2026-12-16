@@ -57,6 +57,8 @@ final class JointAllocationCandidateService
                 continue;
             }
         }
+        $releases = array_flip(JointAllocationSourceEligibility::fundReleaseLineIds($this->db, $supplierId, array_column($out, 'id'), false));
+        $out = array_values(array_filter($out, static fn (array $line): bool => !isset($releases[$line['id']])));
         $ids = array_column($out, 'id');
         $assignments = new DimensionAssignmentRepository($this->db);
         $dimensions = $assignments->lineDimensions($supplierId, $ids);
