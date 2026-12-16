@@ -6293,6 +6293,10 @@ paths:
           řádkových snapshotů dokladu, takže podporuje i historické sazby.
           Money S3 dovoluje nejvýše dvě různé nenulové sazby na jednom dokladu;
           třetí nenulová sazba export zastaví validační chybou.
+        - `abra_flexi` — ABRA Flexi (FlexiBee) XML, evidence `faktura-vydana`. Soubor
+          si zakládá vlastní typy dokladů (`MYUCTO_*`), doklad už naimportovaný Flexi
+          přeskočí. Zálohová faktura odečtená na faktuře se přibalí i mimo zvolené
+          období a typ dokladu. Doklad s položkou v režimu OSS export zastaví chybou.
         - `csv` — tabulkový přehled vydaných faktur v UTF-8
 
         Období: `month=YYYY-MM`, nebo `period=quarterly&year=YYYY&quarter=1..4`.
@@ -6300,7 +6304,7 @@ paths:
         shodné s výkazy DPH).
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
-        - { in: query, name: format, required: true, schema: { type: string, enum: [pdf-zip, isdoc, pohoda, stereo, money_s3, csv] } }
+        - { in: query, name: format, required: true, schema: { type: string, enum: [pdf-zip, isdoc, pohoda, stereo, money_s3, abra_flexi, csv] } }
         - { in: query, name: month, schema: { type: string, pattern: '^\d{4}-\d{2}$' } }
         - { in: query, name: period, schema: { type: string, enum: [monthly, quarterly] } }
         - { in: query, name: year, schema: { type: integer } }

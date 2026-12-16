@@ -241,7 +241,7 @@ podáno.
 | Export se zastavil kvůli neplatnému původnímu období opravy, chybějící zemi spotřeby, typu plnění nebo typu sazby | Řádek nelze přepočítat nebo zařadit | Opravte řádek podle hlášky, případně zadejte ruční kurz či částky |
 | EPO hlásí: musíte být přihlášeni v aplikaci MOSS/OSS | OSS přiznání se obecnou cestou EPO podat nedá | Přihlaste se do aplikace **MOSS/OSS** na Daňovém portálu a XML nahrajte tam ([§ 45.10.14](#451014-kde-se-oss-priznani-podava)) |
 | U OSS snapshotu v archivu chybí **Otevřít a podat v EPO** a panel **Přímé podání se ZAREP** | OSS se těmito kanály podat nedá | Podejte v aplikaci MOSS/OSS a snapshot označte jako podaný |
-| Export do Pohoda XML nebo Stereo XML doklad odmítl | Doklad nese OSS řádek a formát nemá kam zapsat zemi spotřeby | Doklad z exportu vyřaďte a OSS řádky vykažte přes `Daně → OSS přiznání` ([§ 45.10.11](#451011-doklad-navenek-dolozka-a-exporty)) |
+| Export do Pohoda XML, Stereo XML nebo ABRA Flexi XML doklad odmítl | Doklad nese OSS řádek a formát nemá kam zapsat zemi spotřeby | Doklad z exportu vyřaďte a OSS řádky vykažte přes `Daně → OSS přiznání` ([§ 45.10.11](#451011-doklad-navenek-dolozka-a-exporty)) |
 | Záložka **Rekonciliace** hlásí, že se dnešní náhled liší | Doklad byl po podání opraven nebo se změnil | Posuďte opravné podání za původní období ([§ 45.10.15](#451015-archiv-podani-rekonciliace-a-evidence-110f)) |
 | Zaúčtování dokladu skončilo chybou „nelze zaúčtovat" | Doklad nese jen OSS řádky a jde o daňový doklad k přijaté platbě (záloha) | V OSS se takový doklad nevydává. Daň se přiznává ke dni přijetí úplaty přímo v OSS přiznání |
 
@@ -700,6 +700,7 @@ V editoru nese OSS řádek informační štítek **Jedno správní místo**.
 |---|---|
 | **Pohoda XML** | Doklad s OSS řádkem se **neexportuje**. Export to řekne s vysvětlením |
 | **Stereo XML** | Totéž, doklad se odmítne s vysvětlením |
+| **ABRA Flexi XML** | Totéž, doklad se odmítne s vysvětlením |
 | **ISDOC** | Projde, ale OSS nijak neoznačuje, přenáší se jen procento sazby |
 
 Důvod odmítnutí u Pohoda XML: její formát vede sazbu DPH jako **výčet tuzemských

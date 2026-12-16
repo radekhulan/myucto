@@ -34155,6 +34155,8 @@
     "format_stereo_hint": "DocumentPack XML for importing issued invoices into Stereo.",
     "format_money_s3": "Money S3 XML",
     "format_money_s3_hint": "Issued-invoice XML list for direct import into Money S3.",
+    "format_abra_flexi": "ABRA Flexi XML",
+    "format_abra_flexi_hint": "Issued-document XML for import into ABRA Flexi (FlexiBee).",
     "format_isdoc": "ISDOC",
     "format_isdoc_hint": "Czech standard XML invoice (ISDOC 6.0.x), single or ZIP with multiple ISDOC.",
     "format_csv": "CSV table",

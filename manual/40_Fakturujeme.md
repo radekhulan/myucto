@@ -127,7 +127,7 @@ Pro službu klientovi mimo EU použijte sazbu `CZ-0` a do poznámky pod položka
 | „Doklad bez odběratele lze vystavit jen jako zjednodušený daňový doklad" | Doklad nemá vybraného klienta, ale zjednodušený doklad není zaškrtnutý; běžný daňový doklad vyžaduje odběratele (§ 29) | Vyberte odběratele, nebo zaškrtněte zjednodušený daňový doklad |
 | Import zahraničních dokladů končí chybou | U sazby členského státu zůstal stát `CZ` | Opravte pole Stát u sazby (viz [§ 40.9.6](#4096-ciselnik-sazeb-dph)) |
 | Checkbox **Reverse charge** chybí | Dodavatel je neplátce DPH | Neplátce RC vystavit nemůže |
-| Doklad s OSS řádkem nejde exportovat do Pohoda XML ani Stereo XML | Ty formáty nemají kam zapsat zemi spotřeby | Použijte jiný formát exportu, například ISDOC |
+| Doklad s OSS řádkem nejde exportovat do Pohoda XML, Stereo XML ani ABRA Flexi XML | Ty formáty nemají kam zapsat zemi spotřeby | Použijte jiný formát exportu, například ISDOC |
 
 ## 40.9 Podrobnosti a pravidla
 
@@ -394,7 +394,7 @@ plnění k ručnímu posouzení, hromadná úprava, doložka na dokladu, účtov
 - **Práh 10 000 EUR** aplikace sleduje na stránce OSS přiznání: čerpání za kalendářní rok, rozpad po zemích a upozornění od 80 % i po překročení. Přepočet je orientační a **režim sám nezapne**.
 - **Plnění, u kterých si systém není jistý**, označí k ručnímu posouzení. Najdete je filtrem **Místo plnění (OSS)** v seznamu faktur a vyřešíte hromadnou akcí **Nastavit OSS**.
 - **Historické doklady nemusíte zadávat ručně**, import vydaných faktur režim OSS odvodí sám (viz [Importy](21_Importy.md#2197-zahranicni-doklady-a-rezim-oss)).
-- **Doklad s OSS řádkem se neexportuje do Pohoda XML ani Stereo XML**, ty formáty nemají kam zapsat zemi spotřeby.
+- **Doklad s OSS řádkem se neexportuje do Pohoda XML, Stereo XML ani ABRA Flexi XML**, ty formáty nemají kam zapsat zemi spotřeby.
 
 **Příklad: slovenský spotřebitel, prodej zboží na dálku nad prahem.** Slovensko má
 od **1. 1. 2025** základní sazbu **23 %**. Faktura slovenskému spotřebiteli nad OSS
@@ -445,7 +445,7 @@ multi-jurisdikční podpora**, přiznání k DPH pro každou zemi řešte s mís
 - **ARES**, **VIES** a **registr plátců DPH (CRPDPH)**: doplnění údajů, ověření VAT ID, kontrola zveřejněných účtů a nespolehlivého plátce (§ 109).
 - Bankovní importy **GPC/ABO i PDF výpisů** (KB, Fio, ČSOB, Raiffeisenbank, Česká spořitelna, mBank, Creditas a další), e-mailová avíza z IMAP, chytré párování plateb a platební příkazy.
 - **AI extrakci přijatých dokladů** (Anthropic, Azure OpenAI, OpenAI, Google Gemini), vždy jen jako návrh k potvrzení člověkem.
-- Export pro účetní v šesti formátech: **PDF ZIP, ISDOC 6.0.2, Pohoda XML, Stereo XML, Money S3 XML, CSV**, plus hromadný měsíční ZIP.
+- Export pro účetní v sedmi formátech: **PDF ZIP, ISDOC 6.0.2, Pohoda XML, Stereo XML, Money S3 XML, ABRA Flexi XML, CSV**, plus hromadný měsíční ZIP.
 - **Podvojné účetnictví i daňovou evidenci**: účetní deník, hlavní knihu, předvahu, rozvahu, výsledovku, saldokonto, majetek a odpisy, uzávěrku, automat účtování.
 - **Sklad a e-shop**: skladové karty, příjemky/výdejky, inventury, oceňování klouzavým průměrem (volitelně FIFO), katalog, cenotvorbu z nákupní ceny.
 - **Mzdy**: [úplný mzdový modul](75_Uplne_mzdy.md) (osobní karty, pracovní vztahy, docházka, absence a dovolená, mzdové složky, mzdový běh, srážky a exekuce, výplatní pásky, mzdový list, platby odvodů a účetní můstek) i jednodušší [Mzdovou rekapitulaci](64_Mzdy.md).
@@ -468,7 +468,7 @@ multi-jurisdikční podpora**, přiznání k DPH pro každou zemi řešte s mís
 
 Standardní tok je: **MyÚčto vystaví doklady, zaúčtuje je, vygeneruje výkazy,
 uživatel nebo účetní je zkontroluje, podá se přímo z aplikace a archivuje se
-doručenka.** Export do Pohody, Sterea, Money S3 nebo ISDOC je **volitelný**, hodí se,
+doručenka.** Export do Pohody, Sterea, Money S3, ABRA Flexi nebo ISDOC je **volitelný**, hodí se,
 když část agendy řešíte jinde, ale není nutnou součástí postupu.
 
 ### 40.9.19 Když si nejste jisti
