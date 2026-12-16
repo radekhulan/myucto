@@ -60,6 +60,7 @@ function countInLayout(widget: WidgetDefinition) {
 const flashed = ref<string | null>(null)
 const addedType = ref<string | null>(null)
 const announcement = ref('')
+const editorRoot = ref<HTMLElement | null>(null)
 let feedbackTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => clearTimeout(feedbackTimer))
 async function added(before: Set<string>, type: string | null) {
@@ -72,7 +73,7 @@ async function added(before: Set<string>, type: string | null) {
   feedbackTimer = setTimeout(() => { flashed.value = null; addedType.value = null }, 2000)
   await nextTick()
   const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  document.querySelector(`[data-editor-item="${item.id}"]`)?.scrollIntoView?.({ behavior: reduced ? 'auto' : 'smooth', block: 'center' })
+  editorRoot.value?.querySelector(`[data-editor-item="${item.id}"]`)?.scrollIntoView?.({ behavior: reduced ? 'auto' : 'smooth', block: 'center' })
 }
 function currentIds() { return new Set(props.state.draft.value?.items.map(item => item.id) ?? []) }
 function addWidget(widget: WidgetDefinition) { const before = currentIds(); props.state.add(widget); void added(before, widget.type) }
@@ -81,7 +82,7 @@ function addDivider() { const before = currentIds(); props.state.addDivider(); v
 </script>
 <template>
   <Modal :title="t('dashboardLayout.title')" width-class="max-w-7xl" @close="!state.saving.value && emit('close')">
-    <div class="space-y-5">
+    <div ref="editorRoot" class="space-y-5">
       <p class="text-sm text-neutral-500">{{ t('dashboardLayout.help') }}</p>
       <p class="sr-only" role="status" aria-live="polite" data-test="editor-announcement">{{ announcement }}</p>
       <p v-if="!state.writable.value" role="status" class="text-sm text-warning-600">{{ t('dashboardLayout.demo') }}</p>

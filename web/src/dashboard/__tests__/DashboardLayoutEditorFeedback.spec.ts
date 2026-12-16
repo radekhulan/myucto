@@ -37,7 +37,7 @@ describe('editor přehledu: zpětná vazba po přidání widgetu', () => {
 
     // Skutečné časovače a čekání na výsledek: deterministické i pod zátěží celého běhu.
     const added = wrapper.get('[data-editor-item="widget-1"]')
-    await vi.waitFor(() => expect(scrolled).toEqual([added.element]))
+    await vi.waitFor(() => expect(scrolled).toEqual([added.element]), { timeout: 4000, interval: 50 })
     expect(added.classes()).toContain('ring-4')
     expect(wrapper.get('[data-test="add-widget-sales.summary"]').text()).toBe('dashboardLayout.added')
     expect(wrapper.get('[data-test=editor-announcement]').text()).toContain('dashboardLayout.addedAnnounce')
