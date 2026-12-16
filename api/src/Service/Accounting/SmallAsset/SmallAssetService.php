@@ -26,6 +26,16 @@ use PDO;
  */
 final class SmallAssetService
 {
+    /** Šířky textových sloupců karty (`small_assets`), které plní ruční karta i automatika z dokladu. */
+    public const TEXT_LIMITS = [
+        'document_ref' => 60,
+        'name' => 255,
+        'inventory_number' => 40,
+        'vendor_name' => 255,
+        'location' => 160,
+        'responsible_person' => 160,
+        'disposal_reason' => 255,
+    ];
     public function __construct(
         private readonly Connection $db,
         private readonly SmallAssetRepository $cards,
@@ -223,10 +233,11 @@ final class SmallAssetService
             $created[] = $this->cards->insert($supplierId, [
                 'purchase_invoice_id' => $purchaseInvoiceId,
                 'purchase_invoice_item_id' => (int) $row['id'],
-                'document_ref' => $header['document_ref'],
-                'name' => $name === '' ? 'Drobný majetek' : $name,
+                // Popis položky z dokladu (AI import slučuje položky) bývá delší než sloupec karty.
+                'document_ref' => self::fit($header['document_ref'], 'document_ref'),
+                'name' => self::fit($name === '' ? 'Drobný majetek' : $name, 'name'),
                 'vendor_client_id' => $header['vendor_id'],
-                'vendor_name' => $header['vendor_name'],
+                'vendor_name' => self::fit($header['vendor_name'], 'vendor_name'),
                 // Datum pořízení = datum plnění dokladu (fallback vystavení) — shodně
                 // s rokem, podle kterého se posuzuje limit §26/2 ZDP v klasifikátoru.
                 'acquisition_date' => $header['acquisition_date'],
@@ -588,5 +599,15 @@ final class SmallAssetService
                 ? (int) $row['parent_purchase_invoice_id'] : null,
             'czk_rate' => $czkRate,
         ];
+    }
+
+    /** Text z dokladu zkrácený na šířku sloupce karty; zkrácený končí „…“. */
+    public static function fit(?string $value, string $column): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        $limit = self::TEXT_LIMITS[$column];
+        return mb_strlen($value) <= $limit ? $value : rtrim(mb_substr($value, 0, $limit - 1)) . '…';
     }
 }

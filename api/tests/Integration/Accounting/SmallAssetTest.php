@@ -178,6 +178,35 @@ final class SmallAssetTest extends BankPostingTestCase
         self::assertSame([], $this->repo->forPurchaseInvoice($this->otherSupplierId(), $pf));
     }
 
+    /** Popis položky z dokladu delší než název karty (AI import slučuje položky) se zkrátí, ne 500. */
+    public function testGenerateShortensItemDescriptionLongerThanCardName(): void
+    {
+        $vendorId = $this->client('Alza.cz a.s.');
+        $long = str_repeat('Napájecí adaptér a tablet s klávesnicí, ', 8);
+        self::assertGreaterThan(255, mb_strlen($long));
+        $pf = $this->purchaseWithItems('PF-GEN-LONG', $vendorId, [[$long, 20014.66, 'small_asset']]);
+
+        $res = $this->callAction($this->action, 'generateFromPurchaseInvoice', 'POST', 'accountant', [], ['id' => (string) $pf]);
+        self::assertSame(201, $res['status'], json_encode($res['body'], JSON_UNESCAPED_UNICODE));
+        $name = (string) $res['body']['cards'][0]['name'];
+        self::assertSame(255, mb_strlen($name));
+        self::assertStringEndsWith('…', $name);
+        self::assertStringStartsWith('Napájecí adaptér a tablet', $name);
+    }
+
+    /** Ruční karta s textem delším než sloupec je chyba zadání (422), ne chyba databáze. */
+    public function testManualCardWithTooLongTextIsValidationError(): void
+    {
+        $res = $this->callAction($this->action, 'create', 'POST', 'accountant',
+            ['name' => str_repeat('x', 256), 'acquisition_date' => '2026-11-28', 'price' => 1000]);
+        self::assertSame(422, $res['status'], json_encode($res['body'], JSON_UNESCAPED_UNICODE));
+        self::assertSame('validation_failed', $res['body']['error']['code']);
+
+        $id = $this->card(['name' => 'Monitor']);
+        $res = $this->callAction($this->action, 'update', 'PATCH', 'accountant', ['location' => str_repeat('y', 161)], ['id' => (string) $id]);
+        self::assertSame(422, $res['status'], json_encode($res['body'], JSON_UNESCAPED_UNICODE));
+    }
+
     // ── RBAC ─────────────────────────────────────────────────────────────────
 
     public function testClientRoleCannotWriteCards(): void

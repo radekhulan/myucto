@@ -249,7 +249,7 @@ final class SmallAssetAction
         // uživatel vyplnil jen cenu za kus.
         $price = self::amount($body['price'] ?? null) ?? round($unitPrice * $quantity, 2);
 
-        return [
+        $card = [
             'purchase_invoice_id' => self::id($body['purchase_invoice_id'] ?? null),
             'purchase_invoice_item_id' => self::id($body['purchase_invoice_item_id'] ?? null),
             'cash_document_id' => self::id($body['cash_document_id'] ?? null),
@@ -270,6 +270,22 @@ final class SmallAssetAction
             // založená „vyřazená" karta nedala vyrobit kolem pravidel v dispose().
             'status' => 'in_use',
         ];
+        $this->assertTextLimits($card);
+        return $card;
+    }
+
+    /**
+     * Ruční zadání delší než sloupec karty je chyba zadání (422), ne chyba databáze.
+     *
+     * @param array<string,mixed> $fields
+     */
+    private function assertTextLimits(array $fields): void
+    {
+        foreach (SmallAssetService::TEXT_LIMITS as $key => $limit) {
+            if (is_string($fields[$key] ?? null) && mb_strlen($fields[$key]) > $limit) {
+                throw $this->err('validation_failed', sprintf('Pole %s může mít nejvýš %d znaků.', $key, $limit));
+            }
+        }
     }
 
     /**
@@ -332,6 +348,7 @@ final class SmallAssetAction
             }
             $fields['price'] = $price;
         }
+        $this->assertTextLimits($fields);
         return $fields;
     }
 
