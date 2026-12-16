@@ -26,6 +26,9 @@ final class VariableSymbolNormalizerTest extends TestCase
             'vodicí nuly zůstávají (platné pro banku)' => ['00012345', '00012345'],
             'delší než 10 číslic se ořízne na 10' => ['1234567890123', '1234567890'],
             'přesně 10 číslic projde' => ['1234567890', '1234567890'],
+            'delší s vodicími nulami nejdřív přijde o nuly' => ['000123456789', '123456789'],
+            'vodicí nuly delšího čísla se odstraní před ořezem' => ['00001234567890123', '1234567890'],
+            'samé nuly delší než 10 zůstanou nulami' => ['000000000000', '0000000000'],
             'nečíselný vstup → prázdno' => ['ABC-XYZ', ''],
             'prázdný vstup → prázdno' => ['', ''],
         ];

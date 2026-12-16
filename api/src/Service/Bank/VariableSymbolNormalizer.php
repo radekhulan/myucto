@@ -38,11 +38,16 @@ final class VariableSymbolNormalizer
 
     /**
      * VS vhodný pro platbu / QR / tisk: jen číslice, max 10 znaků.
-     * Vodicí nuly zachováváme — jsou platná součást VS a banka je akceptuje.
+     * Vodicí nuly zachováváme — jsou platná součást VS a banka je akceptuje. Delší
+     * číslo nejdřív přijde o vodicí nuly (`000123456789` → `123456789`), teprve
+     * potom se zkracuje, aby se z nul nestal jiný symbol.
      */
     public static function forPayment(string $value): string
     {
         $digits = self::digits($value);
+        if (strlen($digits) > self::MAX_LENGTH && ltrim($digits, '0') !== '') {
+            $digits = ltrim($digits, '0');
+        }
         return $digits === '' ? '' : substr($digits, 0, self::MAX_LENGTH);
     }
 
