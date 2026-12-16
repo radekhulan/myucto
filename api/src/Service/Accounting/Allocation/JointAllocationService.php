@@ -74,11 +74,10 @@ final class JointAllocationService
             if ($request['target_date'] < $batch['target_date']) {
                 throw new JointAllocationException('allocation_backdating', 'Zrušení nesmí předcházet původnímu přeúčtování.', 409);
             }
-            $period = (new JointAllocationPreviewService($this->db))->targetPeriod($supplierId, $request['target_date']);
+            (new JointAllocationPreviewService($this->db))->targetPeriod($supplierId, $request['target_date']);
             $snapshot = json_decode($batch['snapshot_json'], true, flags: JSON_THROW_ON_ERROR);
             $sourceIds = array_map('intval', array_column($snapshot['source_lines'], 'id'));
             (new JointAllocationUseGuard($this->db))->assertOwnedSources($supplierId, (int) $batch['id'], $sourceIds);
-            JointAllocationSourceEligibility::assertFundReleaseCancelPeriod($this->db, $supplierId, $sourceIds, $batch['target_date'], $period);
             $pdo = $this->db->pdo();
             $pdo->prepare('INSERT INTO joint_allocation_cancellations (supplier_id, batch_id, target_date, reason, idempotency_key, request_hash, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
                 ->execute([$supplierId, $batch['id'], $request['target_date'], $request['reason'], $request['idempotency_key'], $request['request_hash'], $actor]);

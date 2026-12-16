@@ -59,12 +59,12 @@ final class JointAllocationSourceEligibility
      * Cíle ani řádky zrušení nemají řádek fondu a J6 je umí vyrovnat jen se zrušením v témže období. Zrušení v jiném
      * období by v obou obdobích nechalo výnos bez vazby na fond, kterou už nelze doplnit: zrušení nejde vzít zpět
      * a kompenzace by v roce zrušení vyčerpala přijetí daru podruhé.
+     * Období se porovnává podle identity (období ze snímku dávky proti období dne zrušení), ne podle kalendářního roku.
      * @param list<int> $sourceLineIds zdroje ze snímku dávky
-     * @param array{starts_on:string,ends_on:string} $cancelPeriod období dne zrušení
      */
-    public static function assertFundReleaseCancelPeriod(Connection $db, int $supplierId, array $sourceLineIds, string $allocationDate, array $cancelPeriod): void
+    public static function assertFundReleaseCancelPeriod(Connection $db, int $supplierId, array $sourceLineIds, int $allocationPeriodId, int $cancelPeriodId, string $allocationDate): void
     {
-        if ($allocationDate >= $cancelPeriod['starts_on'] && $allocationDate <= $cancelPeriod['ends_on']) {
+        if ($allocationPeriodId === $cancelPeriodId) {
             return;
         }
         $refused = self::fundReleaseLineIds($db, $supplierId, $sourceLineIds, true);

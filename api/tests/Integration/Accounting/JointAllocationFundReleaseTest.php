@@ -44,10 +44,11 @@ final class JointAllocationFundReleaseTest extends TestCase
     private \Psr\Container\ContainerInterface $container;
     private int $supplier;
     private int $period;
-    private int $previousPeriod;
     /** @var array<string,int> */
     private array $accounts = [];
     private int $keyVersion;
+    /** @var list<array<string,int|string>> */
+    private array $keyCells = [];
     /** @var array<int,int> */
     private array $dimensions = [];
 
@@ -69,7 +70,7 @@ final class JointAllocationFundReleaseTest extends TestCase
         $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry' WHERE id = ?")->execute([$this->supplier]);
         (new ChartOfAccountsSeeder($this->db))->seedForSupplier($this->supplier);
         $periods = new AccountingPeriodRepository($this->db);
-        $this->previousPeriod = $periods->create($this->supplier, 2095, '2095-01-01', '2095-12-31');
+        $periods->create($this->supplier, 2095, '2095-01-01', '2095-12-31');
         $this->period = $periods->create($this->supplier, 2096, '2096-01-01', '2096-12-31');
         $periods->create($this->supplier, 2097, '2097-01-01', '2097-12-31');
         $stmt = $pdo->prepare('SELECT account_code, id FROM chart_of_accounts WHERE supplier_id = ?');
@@ -90,12 +91,13 @@ final class JointAllocationFundReleaseTest extends TestCase
         $subject = $catalog['tax_regime']['values']['subject'];
         $this->dimensions = [$catalog['activity']['id'] => $catalog['activity']['values']['main'],
             $catalog['activity_kind']['id'] => $sport, $catalog['tax_regime']['id'] => $subject];
+        $this->keyCells = [
+            ['activity' => $catalog['activity']['values']['main'], 'activity_kind' => $sport, 'tax_regime' => $subject, 'weight' => '3'],
+            ['activity' => $catalog['activity']['values']['economic'], 'activity_kind' => $sport, 'tax_regime' => $subject, 'weight' => '2'],
+        ];
         $this->keyVersion = (new JointAllocationKeyRepository($this->db))->create($this->supplier, 'HOURS', 'Syntetické hodiny', [
             'valid_from' => '2096-01-01', 'valid_to' => '2097-01-01', 'basis' => 'hours', 'explanation' => 'Syntetický klíč',
-            'cells' => [
-                ['activity' => $catalog['activity']['values']['main'], 'activity_kind' => $sport, 'tax_regime' => $subject, 'weight' => '3'],
-                ['activity' => $catalog['activity']['values']['economic'], 'activity_kind' => $sport, 'tax_regime' => $subject, 'weight' => '2'],
-            ]])['id'];
+            'cells' => $this->keyCells])['id'];
     }
 
     protected function tearDown(): void
@@ -275,6 +277,55 @@ final class JointAllocationFundReleaseTest extends TestCase
     }
 
     /**
+     * Rozhoduje účetní období, ne kalendářní rok: u hospodářského roku 1. 7. – 30. 6. jde alokaci z prosince zrušit
+     * v únoru dalšího kalendářního roku, ale ne 1. 7., kdy začíná další období.
+     */
+    public function testFundReleaseCancelPeriodFollowsFiscalYear(): void
+    {
+        $periods = new AccountingPeriodRepository($this->db);
+        $periods->create($this->supplier, 2098, '2098-01-01', '2099-06-30');
+        $periods->create($this->supplier, 2099, '2099-07-01', '2100-06-30');
+        foreach (['2098-01-01', '2099-07-01'] as $date) {
+            (new SystemDimensionCatalog($this->db))->ensureForFramework($this->supplier, $date);
+        }
+        $key = (new JointAllocationKeyRepository($this->db))->create($this->supplier, 'HOURS-FY', 'Syntetické hodiny HR', [
+            'valid_from' => '2098-01-01', 'valid_to' => '2100-07-01', 'basis' => 'hours', 'explanation' => 'Syntetický klíč',
+            'cells' => $this->keyCells])['id'];
+        $lines = [['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]];
+        $winter = $this->earlierAllocation($lines, 1, 0, '2098-12-15', '2098-03-01', $key);
+        self::assertSame('cancelled', $this->cancel($winter, '2099-02-01')['status']);
+        $next = $this->earlierAllocation($lines, 1, 0, '2099-06-30', '2098-03-01', $key);
+        $this->refusedCancel($next, '2099-07-01');
+    }
+
+    /** Dávka s více zdroji: stačí jeden zdroj, který je zúčtováním fondu. */
+    public function testBatchWithFundReleaseAmongSourcesCancelsOnlyInAllocationPeriod(): void
+    {
+        [$revenue] = $this->linesOn($this->entry([['221', 'debit', '200.00', null], ['648', 'credit', '200.00', null]]), '648');
+        $release = $this->entryLines($this->entry([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]]));
+        $batch = $this->allocate([$revenue, $release[1]], '2096-06-30');
+        $this->toFund($release[0]);
+        $this->refusedCancel($batch, '2097-01-15');
+        self::assertSame('cancelled', $this->cancel($batch, '2096-07-01')['status']);
+    }
+
+    /** Kontrolu nese i ověření zapisovače: zrušení založené mimo službu se v jiném období nezaúčtuje. */
+    public function testJournalWriterRefusesFundReleaseCancellationInLaterPeriod(): void
+    {
+        $batch = $this->earlierAllocation([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, 0, '2096-06-30');
+        $pdo = $this->db->pdo();
+        $pdo->prepare('INSERT INTO joint_allocation_cancellations (supplier_id, batch_id, target_date, reason, idempotency_key, request_hash) VALUES (?, ?, ?, ?, ?, ?)')
+            ->execute([$this->supplier, $batch, '2097-01-15', 'Syntetická oprava', 'synthetic-writer', str_repeat('b', 64)]);
+        $cancellation = (int) $pdo->lastInsertId();
+        try {
+            $this->container->get(JournalEntryRepository::class)->reverseCurrentAllocation($this->supplier, $cancellation);
+            self::fail('Zapisovač zaúčtoval zrušení alokace zúčtování fondu v jiném období.');
+        } catch (JointAllocationException $e) {
+            self::assertSame('allocation_fund_release_cancel_period', $e->errorCode);
+        }
+    }
+
+    /**
      * Rozhodnutí „není zúčtování fondu“ u zrušení v jiném období platí i v okamžiku zápisu zrušení: protistranu zdroje
      * nejde do konce transakce zrušení změnit (třeba přeúčtovat na fond). Zámek drží už zápis zrušení; sdílený zámek
      * při čtení zdroje je shodný s náhledem a provedením. Druhé spojení commituje, proto vlastní kopie testovací DB.
@@ -394,19 +445,30 @@ final class JointAllocationFundReleaseTest extends TestCase
      * Alokace provedená před kontrolou zdroje: alokuje se běžný řádek a protistrana se pak v datech změní na fond.
      * @param list<array{0:string,1:string,2:string,3:?int}> $lines
      */
-    private function earlierAllocation(array $lines, int $allocated, ?int $toFund, string $targetDate, ?string $entryDate = null): int
+    private function earlierAllocation(array $lines, int $allocated, ?int $toFund, string $targetDate, ?string $entryDate = null, ?int $keyVersion = null): int
     {
-        $entry = $this->entry($lines, $entryDate);
-        $ids = $this->entryLines($entry);
-        $line = $ids[$allocated];
-        $batch = $this->service()->apply($this->supplier, ['key_version_id' => $this->keyVersion, 'target_date' => $targetDate, 'source_line_ids' => [$line],
-            'preview_hash' => (new JointAllocationPreviewService($this->db))->preview($this->supplier, $this->keyVersion, $targetDate, [$line])['preview_hash'],
-            'idempotency_key' => 'synthetic-earlier-' . $line, 'reason' => 'Syntetická alokace']);
+        $ids = $this->entryLines($this->entry($lines, $entryDate));
+        $batch = $this->allocate([$ids[$allocated]], $targetDate, $keyVersion);
         if ($toFund !== null) {
-            $this->db->pdo()->prepare('UPDATE journal_entry_lines SET account_id = ? WHERE supplier_id = ? AND id = ?')
-                ->execute([$this->accounts['911'], $this->supplier, $ids[$toFund]]);
+            $this->toFund($ids[$toFund]);
         }
-        return $batch['id'];
+        return $batch;
+    }
+
+    /** @param list<int> $lines */
+    private function allocate(array $lines, string $targetDate, ?int $keyVersion = null): int
+    {
+        $keyVersion ??= $this->keyVersion;
+        return $this->service()->apply($this->supplier, ['key_version_id' => $keyVersion, 'target_date' => $targetDate, 'source_line_ids' => $lines,
+            'preview_hash' => (new JointAllocationPreviewService($this->db))->preview($this->supplier, $keyVersion, $targetDate, $lines)['preview_hash'],
+            'idempotency_key' => 'synthetic-earlier-' . implode('-', $lines), 'reason' => 'Syntetická alokace'])['id'];
+    }
+
+    /** Simulace dat před kontrolou zdroje: protistrana alokovaného výnosu se po alokaci změní na fond. */
+    private function toFund(int $line): void
+    {
+        $this->db->pdo()->prepare('UPDATE journal_entry_lines SET account_id = ? WHERE supplier_id = ? AND id = ?')
+            ->execute([$this->accounts['911'], $this->supplier, $line]);
     }
 
     private function cancel(int $batch, string $date, ?string $token = null): array
@@ -469,7 +531,9 @@ final class JointAllocationFundReleaseTest extends TestCase
             $prepared[] = $line;
         }
         $date ??= '2096-04-01';
-        $header = ['supplier_id' => $this->supplier, 'period_id' => $date < '2096-01-01' ? $this->previousPeriod : $this->period, 'entry_date' => $date,
+        $period = $this->db->pdo()->prepare('SELECT id FROM accounting_periods WHERE supplier_id = ? AND starts_on <= ? AND ends_on >= ?');
+        $period->execute([$this->supplier, $date, $date]);
+        $header = ['supplier_id' => $this->supplier, 'period_id' => (int) $period->fetchColumn(), 'entry_date' => $date,
             'source_type' => 'manual', 'posted_at' => $date . ' 12:00:00', 'description' => 'Syntetické zúčtování'];
         if (array_filter($lines, static fn (array $l): bool => $l[3] !== null) !== []) {
             // Dvojice nese jen zápis firmy účtující jednoduchou formou.
