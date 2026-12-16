@@ -84,6 +84,13 @@ final class PayrollPersonDataGapCatalogTest extends TestCase
         self::assertStringNotContainsString('payroll_person_contacts', $blocking);
     }
 
+    public function testDeclarationSignatureSeverityDependsOnTheReportedMonth(): void
+    {
+        self::assertSame('advisory', Catalog::describe('tax_declaration_signed_on', '2026-12-01')['severity']);
+        self::assertSame('blocking', Catalog::describe('tax_declaration_signed_on', '2027-01-01')['severity']);
+        self::assertSame('statutory.tax_declarations', Catalog::describe('tax_declaration_signed_on', '2027-01-01')['field']);
+    }
+
     public function testCountsSplitBySeverity(): void
     {
         $gaps = [

@@ -18,6 +18,18 @@ final class ErrorCatalog
 {
     /** @var array<string,string> CZ → EN */
     private const MAP = [
+        'Období musí být ve formátu RRRR-MM.' => 'Use the YYYY-MM format for the period.',
+        'Zkontrolujte období a stránkování seznamu prohlášení.' => 'Check the period and pagination for the declaration list.',
+        'Požadavek musí obsahovat seznam prohlášení k doplnění data.' => 'Supply the list of declarations whose signature dates you want to enter.',
+        'Vyberte 1 až 100 prohlášení k doplnění data.' => 'Select 1 to 100 declarations to enter their signature dates.',
+        'Každé prohlášení uveďte jednou, včetně aktuální verze záznamu.' => 'Include each declaration once, with its current record version.',
+        'Zadejte platné datum podpisu, které není v budoucnosti.' => 'Enter a valid signature date on or before today.',
+        'Potvrzení pozdního podpisu musí být ano nebo ne.' => 'Confirmation of a late signature must be yes or no.',
+        'Zkontrolujte údaje u označených prohlášení.' => 'Check the details of the indicated declarations.',
+        'Prohlášení už není možné doplnit z tohoto náhledu.' => 'This preview can no longer be used to update the declaration.',
+        'Podpis je až v pozdějším měsíci. Pro dřívější měsíce nedokládá podepsané prohlášení.' => 'The signature is from a later month and does not establish a signed declaration for the earlier months.',
+        'Prohlášení se mezitím změnilo. Obnovte seznam a zkontrolujte data podpisu.' => 'The declaration has changed. Refresh the list and review the signature dates.',
+        'Potvrďte, že zadané pozdější datum odpovídá skutečnému podpisu.' => 'Confirm that the later date is the actual date of signature.',
         'Ke sloučení karet nemáte oprávnění.' => 'You do not have permission to merge cards.',
         'Vyberte zdrojovou i cílovou kartu.' => 'Select both the source and the target card.',
         'Kartu nelze sloučit samu se sebou.' => 'A card cannot be merged with itself.',

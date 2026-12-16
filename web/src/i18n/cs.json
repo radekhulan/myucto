@@ -5199,6 +5199,32 @@
       "apply_failed": "Pojišťovny se nepodařilo uložit.",
       "retry": "Zkusit znovu"
     },
+    "declaration_signature_dates": {
+      "title": "Doplnit data podpisu prohlášení",
+      "intro": "Uveďte skutečné datum podpisu z prohlášení. Datum začátku účinnosti je pouze návrh k ověření. Uloží se jen označené záznamy.",
+      "person": "Zaměstnanec",
+      "number": "Osobní číslo",
+      "effective": "Účinnost od–do",
+      "signed_on": "Datum podpisu",
+      "select_all": "Vybrat všechny zobrazené záznamy",
+      "select_person": "Vybrat prohlášení osoby {name} platné od {date}",
+      "date_for": "Datum podpisu osoby {name} u prohlášení od {date}",
+      "open_ended": "dosud",
+      "previous": "Předchozí",
+      "next": "Další",
+      "reload": "Načíst znovu",
+      "late_confirmation": "Potvrzuji pozdější podpis. JMHZ prohlášení za měsíce před podpisem nezahrne.",
+      "confirmation": "Potvrzuji, že data u vybraných záznamů odpovídají skutečnému podpisu.",
+      "empty": "Žádné podepsané prohlášení s chybějícím datem.",
+      "load_failed": "Prohlášení se nepodařilo načíst.",
+      "save_failed": "Data podpisu se nepodařilo uložit.",
+      "stale": "Některé prohlášení se mezitím změnilo. Načtěte seznam znovu a změny zkontrolujte.",
+      "save": "Uložit data podpisu ({count})",
+      "saved": "Data podpisu uložena. Počet záznamů: {count}.",
+      "jmhz_required": "U podepsaného prohlášení poplatníka JMHZ od ledna 2027 vyžaduje datum podpisu.",
+      "advisory": "Od ledna 2027 je potřeba datum podpisu prohlášení u {count} zaměstnanců. | Od ledna 2027 je potřeba datum podpisu prohlášení u jednoho zaměstnance. | Od ledna 2027 je potřeba datum podpisu prohlášení u {count} zaměstnanců.",
+      "blocking": "Datum podpisu prohlášení chybí u {count} zaměstnanců. | Datum podpisu prohlášení chybí u jednoho zaměstnance. | Datum podpisu prohlášení chybí u {count} zaměstnanců."
+    },
     "declaration_sign_bulk": {
       "title": "Podepsaná prohlášení poplatníka hromadně",
       "intro": "Vybraným osobám zapíše do zákonné evidence prohlášení poplatníka jako Podepsáno, stejně jako karta osoby. Tím se uplatní základní sleva na poplatníka; ostatní slevy a děti zapište na kartě osoby. Podepsané prohlášení se nepřepíše a do měsíců uzavřených schválenou mzdou se nezapisuje.",
@@ -6371,7 +6397,8 @@
         "fill_probable_average": "Doplnit pravděpodobný výdělek ze sazby",
         "bulk": {
           "statutory_defaults": "Doplnit výchozí zákonné údaje od {period} ({count})",
-          "declaration_signed": "Podepsaná prohlášení hromadně",
+          "tax_declaration_signed_on": "Doplnit data podpisu prohlášení ({count})",
+        "declaration_signed": "Podepsaná prohlášení hromadně",
           "health_insurer": "Zdravotní pojišťovny hromadně ({count})",
           "workplace": "Doplnit místo výkonu práce ({count})",
           "closure": "Ukončit skončené dohody ({count})",
@@ -8291,6 +8318,7 @@
       "no_results_title": "Žádný zaměstnanec neodpovídá filtru",
       "no_results_description": "Upravte hledaný text nebo zvolte jiné zobrazení.",
       "filters": {
+        "tax_declaration_signed_on": "Chybí datum podpisu prohlášení",
         "active": "Aktivní",
         "all": "Všichni",
         "needs_setup": "K doplnění",
@@ -8371,6 +8399,7 @@
         "employment": "pracovní vztah"
       },
       "data_gap": {
+        "tax_declaration_signed_on": "datum podpisu prohlášení poplatníka",
         "jmhz_person_identifier": "OIČ / IK MPSV osoby (přiděluje ČSSZ)",
         "jmhz_employment_identifier": "ID PPV pracovního vztahu (přiděluje ČSSZ)",
         "jmhz_activity_code": "druh činnosti pro ČSSZ",
@@ -8387,6 +8416,7 @@
         "tax_declaration": "prohlášení poplatníka"
       },
       "data_gap_where": {
+        "tax_declaration_signed_on": "Zákonná evidence → Prohlášení poplatníka → Den podpisu",
         "employment": "založte ho dole na kartě, v sekci Pracovní vztahy",
         "name": "Další údaje → Identita → Historie jména",
         "identifier": "Další údaje → Kontakty → Identifikátory",
@@ -8414,6 +8444,7 @@
         "open": "Doplnit →"
       },
       "next_step": {
+        "tax_declaration_signed_on": "Další krok: doplňte datum podpisu prohlášení poplatníka.",
         "name": "Další krok: doplňte jméno a příjmení.",
         "residence": "Další krok: doplňte adresu trvalého pobytu.",
         "contact": "Další krok: doplňte e-mail nebo telefon.",
@@ -8430,6 +8461,7 @@
         "jmhz_activity_code": "Další krok: vyberte druh činnosti pro ČSSZ.",
         "ready": "Karta je připravená.",
         "action": {
+          "tax_declaration_signed_on": "Doplnit datum podpisu",
           "name": "Doplnit jméno",
           "residence": "Doplnit adresu",
           "contact": "Doplnit kontakt",

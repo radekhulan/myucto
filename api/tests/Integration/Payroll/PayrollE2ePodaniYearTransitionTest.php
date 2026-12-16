@@ -365,7 +365,7 @@ final class PayrollE2ePodaniYearTransitionTest extends TestCase
             if ($blocker['attribute_ids'] === ['10575']) {
                 self::assertSame('person', $blocker['entity_type']);
                 self::assertSame($firm['hpp']['employee_id'], $blocker['entity_id']);
-                self::assertSame(['kind' => 'statutory_evidence', 'field' => null], $blocker['remediation']);
+                self::assertSame(['kind' => 'statutory_evidence', 'field' => 'statutory.tax_declarations'], $blocker['remediation']);
                 self::assertStringContainsString('den podpisu prohlášení', $blocker['action']);
                 continue;
             }

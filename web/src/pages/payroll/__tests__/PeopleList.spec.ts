@@ -23,6 +23,8 @@ const m = vi.hoisted(() => ({
   saveStatutoryEvidence: vi.fn(),
   employmentAgendaSummary: vi.fn(),
   runsPage: vi.fn(),
+  declarationSignatureDates: vi.fn(),
+  saveDeclarationSignatureDates: vi.fn(),
 }))
 
 vi.mock('vue-router', () => ({
@@ -52,6 +54,8 @@ vi.mock('@/api/payroll', () => ({
     saveStatutoryEvidence: m.saveStatutoryEvidence,
     employmentAgendaSummary: m.employmentAgendaSummary,
     runsPage: m.runsPage,
+    declarationSignatureDates: m.declarationSignatureDates,
+    saveDeclarationSignatureDates: m.saveDeclarationSignatureDates,
   },
 }))
 
@@ -162,6 +166,8 @@ function serveRoster(params: PageParams) {
       || (filter === 'active' && item.is_active)
       || (filter === 'needs_setup' && item.needs_setup)
       || (filter === 'needs_data' && item.data_gaps.length > 0)
+      || (String(filter) === 'tax_declaration_signed_on'
+        && item.data_gaps.some(gap => String(gap.key) === 'tax_declaration_signed_on'))
       || (filter === 'blocking_data'
         && item.data_gaps.some(gap => gap.severity === 'blocking'))
       || (filter === 'dpp_hours_limit'
@@ -184,7 +190,7 @@ async function settleSearch() {
   await flushPromises()
 }
 
-function mountPage(employmentCardStub: unknown = true) {
+function mountPage(employmentCardStub: unknown = true, extraStubs = {}) {
   return mount(PeopleList, {
     global: {
       stubs: {
@@ -204,6 +210,7 @@ function mountPage(employmentCardStub: unknown = true) {
         },
         PayrollPersonProfilePanel: true,
         PayrollPersonStatutoryEvidencePanel: true,
+        ...extraStubs,
       },
     },
   })
@@ -346,6 +353,62 @@ describe('PeopleList toolbar and shared employee creation', () => {
 
     expect(m.runsPage).toHaveBeenCalledWith(undefined, { limit: 50 })
     expect(wrapper.get('[data-test="statutory-bulk-dialog"]').text()).toBe('2026-02-01')
+    wrapper.unmount()
+  })
+
+  it('doplní data z již podepsaných prohlášení až po potvrzení vybraného záznamu', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-03-10T12:00:00'))
+    m.routeQuery.filter = 'tax_declaration_signed_on'
+    m.routeQuery.period = '2027-01'
+    roster[0]!.data_gaps = [{
+      key: 'tax_declaration_signed_on',
+      severity: 'blocking', panel: 'statutory_evidence', field: 'statutory.tax_declarations',
+    } as PayrollPersonListItem['data_gaps'][number]]
+    m.declarationSignatureDates.mockResolvedValueOnce({
+      items: [{
+        id: 8, employee_id: 1, full_name: 'Alfa Aktivní', employee_number: '001',
+        effective_from: '2027-01-01', effective_to: null,
+        row_version: 3, suggested_signed_on: '2027-01-01',
+      }],
+      total: 1, next_after_id: null,
+    }).mockResolvedValue({ items: [], total: 0, next_after_id: null })
+    m.saveDeclarationSignatureDates.mockImplementation(async () => {
+      roster[0]!.data_gaps = []
+      return { updated: 1 }
+    })
+    const wrapper = mountPage(true, { teleport: true })
+    await flushPromises()
+    expect(m.peoplePage).toHaveBeenCalledWith(expect.objectContaining({ filter: 'tax_declaration_signed_on' }))
+    const action = wrapper.get('[data-test="action-declaration-signature-dates"]')
+    expect(action.isVisible()).toBe(true)
+    await action.trigger('click')
+    await flushPromises()
+
+    const signatureDate = () => wrapper.get<HTMLInputElement>('[data-test="declaration-signature-date-8"]')
+    const submit = () => wrapper.get<HTMLButtonElement>('[data-test="declaration-signature-dates-submit"]')
+    expect(signatureDate().element.value).toBe('01. 01. 2027')
+    expect(wrapper.text()).toContain('001')
+    expect(submit().element.disabled).toBe(true)
+    const checkbox = wrapper.get<HTMLInputElement>('[data-test="declaration-signature-select-8"]')
+    await checkbox.setValue(true)
+    expect(checkbox.element.checked).toBe(true)
+    expect(submit().text()).toContain('"count":1')
+    await signatureDate().setValue('02. 02. 2027')
+    await signatureDate().trigger('blur')
+    expect(signatureDate().element.value).toBe('02. 02. 2027')
+    await wrapper.get<HTMLInputElement>('[data-test="declaration-signature-confirm"]').setValue(true)
+    expect(submit().element.disabled).toBe(true)
+    await wrapper.get<HTMLInputElement>('[data-test="declaration-signature-late-8"]').setValue(true)
+    expect(submit().element.disabled).toBe(false)
+    await wrapper.get('form[data-test="declaration-signature-dates-dialog"]').trigger('submit')
+    await flushPromises()
+
+    expect(m.saveDeclarationSignatureDates).toHaveBeenCalledWith([{
+      id: 8, row_version: 3, signed_on: '2027-02-02', acknowledge_late_signature: true,
+    }])
+    expect(m.peoplePage).toHaveBeenCalledTimes(3)
+    expect(wrapper.get('[data-test="action-declaration-signature-dates"]').attributes('style')).toContain('display: none')
     wrapper.unmount()
   })
 

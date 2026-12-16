@@ -36615,13 +36615,14 @@ paths:
             `needs_setup` je starší, užší pohled (pětice podmínek uložení
             profilu). `needs_data` = osobě chybí cokoli z katalogu zákonných
             údajů, `blocking_data` = chybí něco, bez čeho měsíc neprojde.
+            `tax_declaration_signed_on` = chybí datum podpisu prohlášení platného od ledna 2027 nebo později.
             `dpp_hours_limit` = osoby, které na DPP v aktuálním roce dosáhly
             prahu upozornění nebo překročily limit 300 h.
             `run_finding` = osoby jednoho nálezu kontroly před během; vyžaduje
             `finding` a `period` (hotový odkaz nese `people_list_path` nálezu).
           schema:
             type: string
-            enum: [all, active, needs_setup, needs_data, blocking_data, dpp_hours_limit, run_finding]
+            enum: [all, active, needs_setup, needs_data, blocking_data, tax_declaration_signed_on, dpp_hours_limit, run_finding]
             default: active
         - { name: finding, in: query, description: 'Jen s filter=run_finding: kód nálezu kontroly před během.', schema: { type: string, pattern: '^[a-z0-9_]{1,100}$' } }
         - { name: period, in: query, description: 'Jen s filter=run_finding: období kontroly YYYY-MM.', schema: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' } }
@@ -54772,6 +54773,10 @@ components:
             - citizenship
             - birth_date
             - tax_declaration
+            - tax_declaration_signed_on
+            - jmhz_person_identifier
+            - jmhz_employment_identifier
+            - jmhz_activity_code
         severity:
           type: string
           description: |
@@ -55444,7 +55449,7 @@ components:
           items:
             type: object
             properties:
-              kind: { type: string, enum: [statutory_defaults, declaration_signed, health_insurer, workplace, closure, annual_settlement_request, annual_settlement_request_safe, payout_defaults] }
+              kind: { type: string, enum: [statutory_defaults, declaration_signed, tax_declaration_signed_on, health_insurer, workplace, closure, annual_settlement_request, annual_settlement_request_safe, payout_defaults] }
               count: { type: integer, minimum: 0 }
               employee_ids:
                 type: array

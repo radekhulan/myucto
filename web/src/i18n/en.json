@@ -5199,6 +5199,32 @@
       "apply_failed": "Could not save the insurers.",
       "retry": "Try again"
     },
+    "declaration_signature_dates": {
+      "title": "Fill in declaration signature dates",
+      "intro": "Enter the actual signature date from each declaration. The effective start date is a suggestion to verify. Your changes apply to the selected records.",
+      "person": "Employee",
+      "number": "Employee number",
+      "effective": "Effective from–to",
+      "signed_on": "Signature date",
+      "select_all": "Select all visible records",
+      "select_person": "Select the declaration for {name} effective from {date}",
+      "date_for": "Signature date for {name}, declaration effective from {date}",
+      "open_ended": "ongoing",
+      "previous": "Previous",
+      "next": "Next",
+      "reload": "Reload",
+      "late_confirmation": "I confirm the later signature date. JMHZ will omit this declaration for months before it was signed.",
+      "confirmation": "I confirm that the dates on the selected records match the actual signatures.",
+      "empty": "All signed declarations in this period have a signature date.",
+      "load_failed": "Could not load the declarations.",
+      "save_failed": "Could not save the signature dates.",
+      "stale": "A declaration has changed since you opened the list. Reload the list and review your changes.",
+      "save": "Save signature dates ({count})",
+      "saved": "Signature dates saved. Records updated: {count}.",
+      "jmhz_required": "JMHZ requires the signature date of a signed taxpayer declaration from January 2027.",
+      "advisory": "From January 2027, one employee needs a declaration signature date. | From January 2027, {count} employees need a declaration signature date.",
+      "blocking": "One employee is missing a declaration signature date. | {count} employees are missing a declaration signature date."
+    },
     "declaration_sign_bulk": {
       "title": "Signed taxpayer declarations in bulk",
       "intro": "Records the taxpayer declaration as Signed in the statutory records of the selected people, the same way as the person card. This applies the basic taxpayer credit; record other credits and children on the person card. A signed declaration is never overwritten and nothing is written into months closed by an approved payroll.",
@@ -6371,7 +6397,8 @@
         "fill_probable_average": "Fill in probable earnings from the rate",
         "bulk": {
           "statutory_defaults": "Fill in default statutory data from {period} ({count})",
-          "declaration_signed": "Signed declarations in bulk",
+          "tax_declaration_signed_on": "Fill in declaration signature dates ({count})",
+        "declaration_signed": "Signed declarations in bulk",
           "health_insurer": "Health insurers in bulk ({count})",
           "workplace": "Fill in place of work ({count})",
           "closure": "End finished agreements ({count})",
@@ -8291,6 +8318,7 @@
       "no_results_title": "No employee matches the filter",
       "no_results_description": "Change the search text or choose another view.",
       "filters": {
+        "tax_declaration_signed_on": "Missing declaration signature date",
         "active": "Active",
         "all": "All",
         "needs_setup": "Setup required",
@@ -8371,6 +8399,7 @@
         "employment": "employment relationship"
       },
       "data_gap": {
+        "tax_declaration_signed_on": "taxpayer declaration signature date",
         "jmhz_person_identifier": "personal identifier OIC / IK MPSV (assigned by the social security administration)",
         "jmhz_employment_identifier": "employment identifier ID PPV (assigned by the social security administration)",
         "jmhz_activity_code": "activity type for the social security administration",
@@ -8387,6 +8416,7 @@
         "tax_declaration": "taxpayer declaration"
       },
       "data_gap_where": {
+        "tax_declaration_signed_on": "Statutory records → Taxpayer declaration → Signature date",
         "employment": "create one at the bottom of the card, in Employment relationships",
         "name": "More details → Identity → Name history",
         "identifier": "More details → Contacts → Identifiers",
@@ -8414,6 +8444,7 @@
         "open": "Add →"
       },
       "next_step": {
+        "tax_declaration_signed_on": "Next step: enter the taxpayer declaration signature date.",
         "name": "Next step: add the first and last name.",
         "residence": "Next step: add the permanent residence address.",
         "contact": "Next step: add an email address or phone number.",
@@ -8430,6 +8461,7 @@
         "jmhz_activity_code": "Next step: choose the activity type for the CSSA.",
         "ready": "The employee card is ready.",
         "action": {
+          "tax_declaration_signed_on": "Enter the signature date",
           "name": "Add name",
           "residence": "Add address",
           "contact": "Add contact",

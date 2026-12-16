@@ -30,6 +30,13 @@ describe('závislosti dat mezi okny', () => {
     }
   })
 
+  it('uložení dat podpisu obnoví přípravu běhu i zákonnou evidenci osoby', () => {
+    const mutation = '/payroll/statutory-evidence/declaration-signature-dates'
+    expect(affected('/payroll/runs?period=2027-01', mutation)).toBe(true)
+    expect(affected('/payroll/people?person=8&panel=statutory_evidence', mutation)).toBe(true)
+    expect(affected('/payroll/submissions/jmhz?period=2027-01', mutation)).toBe(true)
+  })
+
   it('nesouvisející agenda okno neobnoví', () => {
     expect(affected('/payroll/people', '/invoices/5')).toBe(false)
     expect(affected('/invoices', '/logbook/trips/1')).toBe(false)

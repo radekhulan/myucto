@@ -1932,6 +1932,14 @@ final class Routes
                 '/statutory-evidence/declaration-signed-bulk/apply',
                 [\MyInvoice\Action\Payroll\PayrollTaxDeclarationBulkSignAction::class, 'apply'],
             );
+            $g->get(
+                '/statutory-evidence/declaration-signature-dates',
+                [\MyInvoice\Action\Payroll\PayrollTaxDeclarationSignatureDatesAction::class, 'preview'],
+            );
+            $g->post(
+                '/statutory-evidence/declaration-signature-dates',
+                [\MyInvoice\Action\Payroll\PayrollTaxDeclarationSignatureDatesAction::class, 'apply'],
+            );
             // Hromadné doplnění místa výkonu práce (obec a stát pro JMHZ).
             $g->post(
                 '/employments/workplace-bulk/preview',

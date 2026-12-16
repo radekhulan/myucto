@@ -19,6 +19,7 @@ export const PAYROLL_PEOPLE_FILTERS: readonly PayrollPeopleFilter[] = [
   'needs_setup',
   'needs_data',
   'blocking_data',
+  'tax_declaration_signed_on',
   'dpp_hours_limit',
   'run_finding',
 ]

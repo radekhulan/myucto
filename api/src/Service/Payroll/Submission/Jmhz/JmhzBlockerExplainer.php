@@ -531,7 +531,7 @@ final class JmhzBlockerExplainer
             'opening_balances' => 'Chybí úhrn vyplacených měsíčních daňových bonusů za předchozí rok.',
             'time' => 'Chybí počet odpracovaných hodin v rizikové práci.',
             'jmhz_state_prosecutor' => 'Není vyplněno, zda jde o státního zástupce; hlášení od ledna 2027 ten údaj vyžaduje.',
-            'statutory_evidence' => 'Chybí den podpisu prohlášení poplatníka, který hlášení od ledna 2027 vyžaduje.',
+            'statutory.tax_declarations' => $message ?? 'Chybí datum podpisu prohlášení poplatníka. Od ledna 2027 je v hlášení povinné.',
             'employer_annual' => self::REASONS['jmhz_employer_annual_collective_agreement_missing'],
             default => null,
         };
@@ -559,7 +559,7 @@ final class JmhzBlockerExplainer
                     . 'schvalte podklady a přepočítejte mzdu.',
                 'jmhz_state_prosecutor' => 'Otevřete Mzdy → Zaměstnanci a na kartě pracovního vztahu v podmínkách '
                     . 'vyplňte, zda jde o státního zástupce; uložte a obnovte podklady mzdového běhu.',
-                'statutory_evidence' => 'Hlášení od ledna 2027 vyžaduje den podpisu prohlášení poplatníka. '
+                'statutory.tax_declarations' => 'Hlášení od ledna 2027 vyžaduje den podpisu prohlášení poplatníka. '
                     . 'Otevřete Mzdy → Zaměstnanci, v zákonné evidenci osoby doplňte u prohlášení datum podpisu, '
                     . 'uložte a obnovte podklady mzdového běhu.',
                 'employer_annual' => self::ACTIONS['jmhz_employer_annual_collective_agreement_missing'],

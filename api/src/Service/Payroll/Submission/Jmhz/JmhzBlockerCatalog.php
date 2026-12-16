@@ -797,7 +797,7 @@ final class JmhzBlockerCatalog
         // Příznak státního zástupce (10587): karta vztahu, podmínky.
         '10587' => ['employment_terms', 'jmhz_state_prosecutor'],
         // Den podpisu prohlášení poplatníka (10575): zákonná evidence osoby.
-        '10575' => ['statutory_evidence', null],
+        '10575' => ['statutory_evidence', 'statutory.tax_declarations'],
         // Typy kolektivních smluv (10214): roční údaje zaměstnavatele.
         '10214' => ['employer_annual', null],
     ];

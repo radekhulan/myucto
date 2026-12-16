@@ -254,6 +254,8 @@ final class Bootstrap
                 ),
             // Historie podání předchozím programem je nepovinná kvůli testům mostu;
             // bez výslovného předání by kontrola duplicitního řádného hlášení neběžela.
+            \MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1XmlDryRunService::class =>
+                \DI\autowire()->constructorParameter('people', \DI\get(\MyInvoice\Repository\Payroll\PayrollPeopleRepository::class)),
             \MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionBridgeService::class =>
                 \DI\autowire()->constructorParameter(
                     'external',

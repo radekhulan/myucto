@@ -197,6 +197,12 @@ vlastní adresu, takže odkaz na ni můžete uložit nebo poslat.
 
 ## 85.3 Krok za krokem: měsíční hlášení JMHZ
 
+U podepsaného prohlášení poplatníka je od ledna 2027 v JMHZ povinné
+datum podpisu (10575). Z upozornění otevřete prohlášení konkrétního
+zaměstnance. U více chybějících dat použijte
+[**Doplnit data podpisu prohlášení**](86_Zamestnanci.md#8642-doplneni-data-na-podepsanych-prohlasenich).
+U schváleného běhu pak použijte opravnou revizi, aby si hlášení načetlo doplněné datum.
+
 Lhůta: 20. den následujícího měsíce (na pracovní den se posouvá).
 
 1. Spočítejte a schvalte mzdy v `Mzdy → Mzdové běhy`.

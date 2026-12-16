@@ -169,6 +169,7 @@ export type PayrollPersonDataGapKey =
   | 'citizenship'
   | 'birth_date'
   | 'tax_declaration'
+  | 'tax_declaration_signed_on'
   | 'jmhz_person_identifier'
   | 'jmhz_employment_identifier'
   | 'jmhz_activity_code'
@@ -636,6 +637,7 @@ export type PayrollPeopleFilter =
   | 'needs_setup'
   | 'needs_data'
   | 'blocking_data'
+  | 'tax_declaration_signed_on'
   | 'dpp_hours_limit'
   | 'run_finding'
 
@@ -1112,6 +1114,30 @@ export type PayrollDeclarationSignChange = 'add' | 'close_previous' | 'replace'
 
 /** Proč prohlášení platí od daného měsíce (§ 38k ZDP, TaxDeclarationEffectiveMonth). */
 export type PayrollDeclarationEffectiveBasis = 'employment_start' | 'year_start' | 'following_month' | 'after_frozen_period'
+
+export interface PayrollDeclarationSignatureDateCandidate {
+  id: number
+  employee_id: number
+  full_name: string
+  employee_number: string | null
+  effective_from: string
+  effective_to: string | null
+  row_version: number
+  suggested_signed_on: string
+}
+
+export interface PayrollDeclarationSignatureDatePage {
+  items: PayrollDeclarationSignatureDateCandidate[]
+  next_after_id: number | null
+  total: number
+}
+
+export interface PayrollDeclarationSignatureDateChange {
+  id: number
+  row_version: number
+  signed_on: string
+  acknowledge_late_signature?: boolean
+}
 
 export interface PayrollDeclarationSignPerson {
   employee_id: number
@@ -5209,6 +5235,8 @@ export interface PayrollJmhzXmlDryRunBlocker {
   action?: string
   message?: string | null
   remediation?: { kind: PayrollJmhzRemediationKind, field: string | null }
+  /** Hromadná náprava pro více zaměstnanců se stejnou chybou zdrojové evidence. */
+  bulk_remediation_path?: string | null
   /** Nález na vztahu nebo osobě, kvůli kterému lze vztah odložit z řádného hlášení. */
   deferrable?: boolean
   /**
@@ -8477,6 +8505,7 @@ export interface PayrollRunReadinessFinding {
 export type PayrollRunReadinessBulkKind =
   | 'statutory_defaults'
   | 'declaration_signed'
+  | 'tax_declaration_signed_on'
   | 'health_insurer'
   | 'workplace'
   | 'closure'
@@ -9450,6 +9479,16 @@ export const payrollApi = {
       '/payroll/statutory-evidence/health-insurer-bulk/apply',
       { assignments },
     ).then(response => response.data.result),
+  declarationSignatureDates: (params: { period?: string, after_id?: number }) =>
+    api.get<PayrollDeclarationSignatureDatePage>(
+      '/payroll/statutory-evidence/declaration-signature-dates',
+      { params },
+    ).then(response => response.data),
+  saveDeclarationSignatureDates: (items: PayrollDeclarationSignatureDateChange[]) =>
+    api.post<{ updated: number }>(
+      '/payroll/statutory-evidence/declaration-signature-dates',
+      { items },
+    ).then(response => response.data),
   /** Náhled hromadného zápisu podepsaných prohlášení; `employee_ids: null` = osoby se vztahem v roce. */
   declarationSignBulkPreview: (payload: { year: number, signed_on: string, employee_ids?: number[] | null }) =>
     api.post<{ preview: PayrollDeclarationSignPreview }>(

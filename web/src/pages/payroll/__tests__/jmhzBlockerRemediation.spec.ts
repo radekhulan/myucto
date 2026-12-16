@@ -30,6 +30,19 @@ describe('navigace nálezů měsíčního hlášení', () => {
     )).toEqual({ name: 'payroll-people', query: { person: '47', panel: 'opening_balances' } })
   })
 
+  it('u 10575 otevře datum podpisu přímo v zákonné evidenci', () => {
+    expect(jmhzRemediationTarget(
+      blocker({
+        code: 'jmhz_2027_source_missing', entity_type: 'person',
+        attribute_ids: ['10575'], remediation: { kind: 'statutory_evidence', field: 'statutory.tax_declarations' },
+      }),
+      47,
+      { period: '2027-01' },
+    )).toEqual({ name: 'payroll-people', query: {
+      person: '47', panel: 'statutory_evidence', field: 'statutory.tax_declarations',
+    } })
+  })
+
   it('druh nápravy bere ze serveru a teprve bez něj odhaduje podle entity', () => {
     expect(jmhzRemediationKind(blocker({ remediation: { kind: 'averages', field: null } }))).toBe('averages')
     expect(jmhzRemediationKind(blocker({ entity_type: 'person' }))).toBe('employee_identity')

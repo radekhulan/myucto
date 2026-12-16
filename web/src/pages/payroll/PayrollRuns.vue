@@ -1569,6 +1569,7 @@ type ReadinessEntity = PayrollRunReadinessFinding['entities'][number]
 const READINESS_BULK_ICONS: Record<PayrollRunReadinessBulkKind, string> = {
   statutory_defaults: ICONS.clipboardCheck,
   declaration_signed: ICONS.check,
+  tax_declaration_signed_on: ICONS.calendar,
   health_insurer: ICONS.clipboardCheck,
   workplace: ICONS.pin,
   closure: ICONS.archive,
@@ -1609,6 +1610,10 @@ function readinessEntitySearchText(entity: ReadinessEntity): string {
 function readinessFindingMessage(finding: PayrollRunReadinessFinding): string {
   if (finding.code === 'payout_rule_missing') return t('payroll.runs.readiness.payout_rule_missing')
   if (finding.code === 'person_data_gap' && finding.entities.length > 0) return t('payroll.runs.readiness.person_data_summary')
+  if (finding.code === 'tax_declaration_signed_on') {
+    const advisory = readinessBulkPeriod() < '2027-01'
+    return t(`payroll.declaration_signature_dates.${advisory ? 'advisory' : 'blocking'}`, { count: finding.count }, finding.count)
+  }
   return finding.message
 }
 
