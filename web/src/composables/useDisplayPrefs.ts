@@ -33,7 +33,7 @@ export const DISPLAY_DEFAULTS: ResolvedDisplayPrefs = {
   statement_unit: 'czk',
   estimate_open: true,
   statement_accrual_spread: true,
-  statement_inventory_valuation: false,
+  statement_inventory_valuation: true,
 }
 
 /** Uložené předvolby doplněné o výchozí hodnoty (neplatné hodnoty se ignorují). */

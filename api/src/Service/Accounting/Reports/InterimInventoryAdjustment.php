@@ -13,7 +13,7 @@ use MyInvoice\Service\Accounting\Closing\StockClosingValuation;
 use MyInvoice\Service\Stock\StockValuationMethod;
 
 /**
- * Průběžné ocenění zásob ve výkazech mimo deník (volba výkazu, výchozí vypnutá).
+ * Průběžné ocenění zásob ve výkazech mimo deník (volba výkazu, výchozí zapnutá).
  *
  * Firma účtující zásoby způsobem B (ČÚS 015) dává pořízení rovnou do 501/504 a účty
  * zásob 112/132/123 nese až krok uzávěrky „Zásoby" k rozvahovému dni. Průběžná výsledovka

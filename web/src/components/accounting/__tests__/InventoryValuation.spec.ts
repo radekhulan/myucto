@@ -69,18 +69,18 @@ describe('useInventoryValuation', () => {
     setLoadedDisplayPrefs({})
   })
 
-  it('bez předvolby je vypnuté, předvolba zobrazení ho zapne a přepnutí na výkazu má přednost', async () => {
+  it('bez předvolby je zapnuté, předvolba zobrazení ho vypne a přepnutí na výkazu má přednost', async () => {
     const pref = useInventoryValuation()
-    await pref.restore()
-    expect(pref.param()).toEqual({})
-
-    setLoadedDisplayPrefs({ statement_inventory_valuation: true })
     await pref.restore()
     expect(pref.param()).toEqual({ inventory_valuation: 1 })
 
-    pref.set(false)
+    setLoadedDisplayPrefs({ statement_inventory_valuation: false })
     await pref.restore()
-    expect(pref.enabled.value).toBe(false)
-    expect(stored.flags.inventory_valuation).toBe(false)
+    expect(pref.param()).toEqual({})
+
+    pref.set(true)
+    await pref.restore()
+    expect(pref.enabled.value).toBe(true)
+    expect(stored.flags.inventory_valuation).toBe(true)
   })
 })

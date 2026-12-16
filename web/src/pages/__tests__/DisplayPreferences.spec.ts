@@ -56,6 +56,7 @@ describe('Předvolby zobrazení', () => {
     expect(wrapper.get('[data-test="display-prefs-statement_hide_zero"]').attributes('aria-checked')).toBe('true')
     expect(wrapper.get('[data-test="display-prefs-statement_analytics"]').attributes('aria-checked')).toBe('true')
     expect(wrapper.get('[data-test="display-prefs-statement_accrual_spread"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.get('[data-test="display-prefs-statement_inventory_valuation"]').attributes('aria-checked')).toBe('true')
     expect(wrapper.get('[data-test="display-prefs-estimate_open"]').attributes('aria-checked')).toBe('true')
     const placement = wrapper.get('[data-test="display-prefs-preview_placement"]')
     expect(placement.find('[aria-checked="true"]').text()).toBe('display_prefs.preview_placement_side')

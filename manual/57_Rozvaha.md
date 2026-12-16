@@ -120,7 +120,7 @@ a používá členění tohoto rámce.
 - **Průběžné ocenění zásob** (jen firma se skladem účtovaným způsobem B) ukáže na účtech zásob
   112, 132 a 123 stav ze skladové evidence k rozvahovému dni, jako by proběhl krok uzávěrky
   Zásoby, a výsledek běžného období upraví o totéž; pravidla popisuje
-  [§ 58.7.8](58_Vysledovka_druhova.md#5878-prubezne-oceneni-zasob). Je nezávislé na předchozí volbě a výchozí vypnuté.
+  [§ 58.7.8](58_Vysledovka_druhova.md#5878-prubezne-oceneni-zasob). Je nezávislé na předchozí volbě a ve výchozím stavu zapnuté.
 
 Systém vybere verzi definice výkazu platnou k rozvahovému dni. Její kód se
 zobrazuje v záhlaví. Minulé období se sestaví z předchozího fiskálního období

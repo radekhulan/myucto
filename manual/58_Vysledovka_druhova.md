@@ -383,7 +383,7 @@ hospodaření je obsahují. Upravený účet je označený barvou a značkou, po
 tabulkou vysvětluje, že úprava v deníku není. Výsledek je stejný jako ve výkazu
 s volbou, rozvaha po účtech bilancuje. Stejně vypadá export PDF a XLSX po účtech.
 
-Volba je výchozí vypnutá; výchozí stav lze nastavit v Předvolbách zobrazení
+Volba je ve výchozím stavu zapnutá; výchozí stav lze změnit v Předvolbách zobrazení
 (`Profil → Předvolby zobrazení`). Aplikace si ji pak pamatuje pro každého uživatele a platí
 společně pro výsledovku v obou členěních, rozvahu i pohledy po účtech. Výkaz za hodnotu dimenze
 a výkazy podle vyhlášky 504 ji neuplatní. Podání účetní závěrky, přiznání
@@ -437,7 +437,7 @@ a **Účet 702 (po účtech)** a v [Měsíčním přehledu](63_Mesicni_report.md
 jako u průběžného časového rozlišení. **Odhad do konce roku** začíná výsledkem k datu včetně
 ocenění zásob.
 
-Volba je výchozí vypnutá; výchozí stav lze nastavit v Předvolbách zobrazení
+Volba je ve výchozím stavu zapnutá; výchozí stav lze změnit v Předvolbách zobrazení
 (`Profil → Předvolby zobrazení`). Aplikace si ji pak pamatuje pro každého uživatele. Výkaz za
 hodnotu dimenze a výkazy podle vyhlášky 504 ji neuplatní. Podání účetní závěrky, přiznání
 k dani z příjmů, uzávěrka ani kontroly ji nepoužívají nikdy.

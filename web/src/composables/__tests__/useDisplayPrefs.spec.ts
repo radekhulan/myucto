@@ -7,7 +7,7 @@ describe('resolveDisplayPrefs', () => {
     expect(DISPLAY_DEFAULTS).toMatchObject({
       posting_open: false, dimensions_open: false, preview_open: true, preview_placement: 'side',
       statement_hide_zero: true, statement_analytics: true, statement_unit: 'czk', estimate_open: true,
-      statement_accrual_spread: true,
+      statement_accrual_spread: true, statement_inventory_valuation: true,
     })
   })
 
