@@ -244,6 +244,69 @@ final class J6AuthoritativePagedCalculatorTest extends TestCase
             ['1' => ['evidence' => 'Syntetická činnost'], '2' => ['evidence' => 'Syntetická činnost s kohortami', 'cohorts' => ['A' => '']]]);
     }
 
+    /**
+     * Ostatní neúplná rozhodnutí řádku (pravidla v NonprofitTaxRules o řádku nevědí) nesou source_id řádku ve všech
+     * třech větvích: běžný řádek, přijetí na fond i úbytek fondu.
+     */
+    public function testIncompleteDecisionOfRowCarriesItsSourceId(): void
+    {
+        $base = $this->source('line:1', 'revenue', 10000, 1);
+        $ok = $this->decision('rent', 10000);
+        $this->assertRowRefused([$base, $this->source('line:2', 'revenue', 7000, 1)],
+            ['line:1' => $ok, 'line:2' => ['evidence' => ''] + $this->decision('rent', 7000)], 'line:2', null, 'Chybí průkazný podklad rozhodnutí.');
+        $this->assertRowRefused([$base, $this->source('line:2', 'expense', 7000, 1)],
+            ['line:1' => $ok, 'line:2' => $this->decision('cost', 9000)], 'line:2', null, 'Uznatelná část');
+        $this->assertRowRefused([$base, ['kind' => 'receipt'] + $this->source('line:2', 'receipt', 5000, 1)],
+            ['line:1' => $ok, 'line:2' => ['evidence' => ''] + $this->pendingGiftDecision()], 'line:2', null, 'Chybí průkazný podklad rozhodnutí.');
+        $this->assertRowRefused([$base, ['kind' => 'fund_decrease'] + $this->source('line:2', 'fund_decrease', -500, 1)],
+            ['line:1' => $ok, 'line:2' => $ok], 'line:2', null, 'Úbytek fondu se zápornou částkou');
+    }
+
+    /**
+     * Chyba vazby čerpání fondu na náklad vzniká až po zpracování řádků a patří k vazbě, ne k řádku zdroje:
+     * zůstává bez source_id (obal řádku ji nezasáhne). Chybný odkaz zúčtování na přijetí je chybou řádku zúčtování.
+     */
+    public function testFundReleaseCostErrorHasNoSourceId(): void
+    {
+        $release = ['id' => 'line:1', 'fund_release' => ['mode' => 'capital', 'cost_line_id' => 99, 'receipt_line_id' => 5,
+            'capital_endowment' => false]] + $this->source('line:1', 'revenue', 10000, 1);
+        $decision = ['title' => 'gift', 'evidence' => 'Syntetický doklad', 'deductible_cents' => 10000, 'legal_basis' => 'zdp_19b',
+            'facts' => ['claim_exemption' => true, 'receipt' => ['line_id' => 5]]];
+        // Chybný odkaz zúčtování na přijetí je naopak rozhodnutí tohoto řádku: nese jeho source_id.
+        $this->assertRowRefused([$release], ['line:1' => array_replace_recursive($decision, ['facts' => ['receipt' => ['line_id' => 6]]])],
+            'line:1', null, 'Čerpání fondu musí odkazovat na přijetí, ze kterého modul fondů čerpá.');
+        try {
+            $this->calculate([$release], ['line:1' => $decision]);
+            self::fail('Čerpání na náklad mimo posouzení mělo výpočet odmítnout.');
+        } catch (NonprofitTaxAssessmentException $failure) {
+            self::assertSame(['nonprofit_tax_facts_incomplete', 'Náklad hrazený z osvobozeného daru z fondu není součástí posouzení.', []],
+                [$failure->errorCode, $failure->getMessage(), $failure->details()]);
+        }
+    }
+
+    /** Obal řádku nepřepíše řádek ani pole, které chyba už nese, a jiné kódy než neúplné posouzení nemění. */
+    public function testForSourceKeepsExistingRowAndOtherCodes(): void
+    {
+        $row = new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', 'x', 422, 'line:1', 'cohort');
+        self::assertSame(['source_id' => 'line:1', 'field' => 'cohort'], $row->forSource('line:2')->details());
+        $other = new NonprofitTaxAssessmentException('nonprofit_tax_review_required', 'x', 409);
+        self::assertSame($other, $other->forSource('line:2'));
+        $plain = (new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', 'x'))->forSource('line:2');
+        self::assertSame([['source_id' => 'line:2'], 422, 'x'], [$plain->details(), $plain->httpStatus, $plain->getMessage()]);
+    }
+
+    /** Chyba celku (nesoulad řádků a rozhodnutí) zůstává bez source_id: obal řádku se jí netýká. */
+    public function testWholeAssessmentErrorHasNoSourceId(): void
+    {
+        try {
+            $this->calculate([$this->source('line:1', 'revenue', 10000, 1), $this->source('line:2', 'revenue', 7000, 1)],
+                ['line:1' => $this->decision('rent', 10000)]);
+            self::fail('Nesoulad řádků a rozhodnutí měl výpočet odmítnout.');
+        } catch (NonprofitTaxAssessmentException $failure) {
+            self::assertSame(['nonprofit_tax_facts_incomplete', []], [$failure->errorCode, $failure->details()], $failure->getMessage());
+        }
+    }
+
     /** Dar přijatý na fond v ročním testu činnosti: chybějící i nedoložený druh činnosti je chyba řádku fondu. */
     public function testPendingFundReceiptWithoutDocumentedActivityKindIsRowValidationError(): void
     {
@@ -263,13 +326,13 @@ final class J6AuthoritativePagedCalculatorTest extends TestCase
             $this->decisionProvider($assessment, $sources), $this->sink());
     }
 
-    private function assertRowRefused(array $sources, array $decisions, string $sourceId, string $field, string $message, ?array $activities = null): void
+    private function assertRowRefused(array $sources, array $decisions, string $sourceId, ?string $field, string $message, ?array $activities = null): void
     {
         try {
             $this->calculate($sources, $decisions, $activities);
             self::fail('Řádek ' . $sourceId . ' měl výpočet odmítnout.');
         } catch (NonprofitTaxAssessmentException $failure) {
-            self::assertSame(['nonprofit_tax_facts_incomplete', 422, ['source_id' => $sourceId, 'field' => $field]],
+            self::assertSame(['nonprofit_tax_facts_incomplete', 422, ['source_id' => $sourceId] + ($field === null ? [] : ['field' => $field])],
                 [$failure->errorCode, $failure->httpStatus, $failure->details()], $failure->getMessage());
             self::assertStringContainsString($message, $failure->getMessage());
         }

@@ -23,8 +23,8 @@ use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
 
 /**
- * Náhled J6 (`POST …/drafts/{id}/preview`) a druh činnosti řádku: nedoložený druh vrací chybu řádku
- * (422 se `source_id` a polem), ne chybu serveru. Syntetický úzký VPP, rok 2026.
+ * Náhled J6 (`POST …/drafts/{id}/preview`) a chyby řádku: nedoložený druh činnosti i jiné neúplné rozhodnutí
+ * vrací 422 se `source_id` řádku, ne chybu serveru. Syntetický úzký VPP, rok 2026.
  */
 final class J6PreviewActivityKindHttpTest extends TestCase
 {
@@ -102,6 +102,28 @@ final class J6PreviewActivityKindHttpTest extends TestCase
         self::assertSame(200, $status, json_encode($patched));
         $result = $this->preview($path, $patched['draft']['revision_no']);
         self::assertContains('line:' . $line, array_keys($result));
+    }
+
+    /** Jiné neúplné rozhodnutí řádku (prázdný průkazný podklad) vrací náhled i potvrzení se `source_id` toho řádku. */
+    public function testIncompleteDecisionPreviewAndConfirmNameTheSourceRow(): void
+    {
+        $line = $this->post('100.00');
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        $revision = $this->decide($path, $draft['revision_no'], ['line:' . $line => ['evidence' => ''] + $this->cost()]);
+
+        [$status, $body] = $this->http('POST', $path . '/preview', ['expected_revision' => $revision]);
+        self::assertSame(422, $status, json_encode($body));
+        self::assertSame(['nonprofit_tax_facts_incomplete', 'Chybí průkazný podklad rozhodnutí.', 'line:' . $line, null],
+            [$body['error']['code'], $body['error']['message'], $body['error']['source_id'] ?? null, $body['error']['field'] ?? null]);
+        // Potvrzení počítá jinou cestou (zmrazený snímek v transakci) a musí vrátit tutéž chybu řádku bez zápisu.
+        [$status, $body] = $this->http('POST', $path . '/confirm', ['expected_revision' => $revision, 'expected_assessment_id' => null,
+            'reason' => 'Synthetic confirmation', 'idempotency_key' => 'synthetic-row-error-' . $this->supplier]);
+        self::assertSame(422, $status, json_encode($body));
+        self::assertSame(['nonprofit_tax_facts_incomplete', 'line:' . $line], [$body['error']['code'], $body['error']['source_id'] ?? null]);
+        $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM nonprofit_tax_assessments WHERE supplier_id=? AND period_id=?');
+        $stmt->execute([$this->supplier, $this->period]);
+        self::assertSame(0, (int) $stmt->fetchColumn());
     }
 
     private function base(): string { return '/periods/' . $this->period . '/nonprofit-tax'; }

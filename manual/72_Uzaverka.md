@@ -1045,7 +1045,7 @@ zůstatky si zachovávají doložený původ pro následné kurzové přeceněn�
 
 ## 72.13 Daňové posouzení činností v rámci 504
 
-V průvodci uzávěrkou otevřete **Daňové posouzení činností**. Podklady vycházejí ze zaúčtovaných výsledkových řádků, jejich doloženého členění a společných alokací. Chybějící členění nebo neprůkaznou alokaci nejprve opravte v účetnictví. Když náhled odmítne řádek, jehož druh činnosti nebo cenová kohorta nemá v konceptu doložení, hláška uvede i označení řádku podkladu.
+V průvodci uzávěrkou otevřete **Daňové posouzení činností**. Podklady vycházejí ze zaúčtovaných výsledkových řádků, jejich doloženého členění a společných alokací. Chybějící členění nebo neprůkaznou alokaci nejprve opravte v účetnictví. Když náhled nebo potvrzení odmítne řádek, jehož rozhodnutí je neúplné (například chybí průkazný podklad nebo doložení druhu činnosti či cenové kohorty), hláška uvede i označení řádku podkladu.
 
 Krok **Daň z příjmů** bez úplných podkladů daň nenavrhne. Vysvětlí postup a nabídne tlačítko **Otevřít zjištění
 podkladů**, které otevře daňové posouzení se spočítaným souhrnem zjištění, **Hromadně doplnit členění**, které

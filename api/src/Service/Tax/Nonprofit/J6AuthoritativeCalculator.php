@@ -200,42 +200,49 @@ final class J6AuthoritativeCalculator
                 if ($sourceId === '' || $sourceId !== $decisionId || $sourceId === $previousId) {
                     NonprofitTaxRules::invalid('Každý zdrojový řádek musí mít právě jedno vlastní posouzení.');
                 }
-                $decision = $decisionRecord['payload'];
-                if (($source['kind'] ?? null) === 'receipt') {
-                    // Přijetí na fond je mimo výsledek hospodaření: nevstupuje do financování a do činnosti jen
-                    // jako dar úzkého VPP v nepodnikatelské činnosti (roční test § 18a).
-                    $row = self::classifyReceipt($source, $decision, $profile, $manual);
-                    if ($row['classification']['regime'] === 'pending') {
+                // Neúplné rozhodnutí tohoto řádku je chyba řádku: odpověď nese jeho source_id (pravidla v
+                // NonprofitTaxRules o řádku nevědí). Patří sem i odkaz zúčtování fondu na přijetí (facts.receipt
+                // tohoto řádku). Chyby celku a vazeb čerpání na náklad vznikají mimo tento blok.
+                try {
+                    $decision = $decisionRecord['payload'];
+                    if (($source['kind'] ?? null) === 'receipt') {
+                        // Přijetí na fond je mimo výsledek hospodaření: nevstupuje do financování a do činnosti jen
+                        // jako dar úzkého VPP v nepodnikatelské činnosti (roční test § 18a).
+                        $row = self::classifyReceipt($source, $decision, $profile, $manual);
+                        if ($row['classification']['regime'] === 'pending') {
+                            $activityKind = (string) ($source['activity_kind_id'] ?? '');
+                            $row['group'] = self::activityGroup($source, $decision,
+                                $activityKind === '' ? [] : [$activityKind => $working->activity($activityKind)]);
+                        }
+                    } elseif (($source['kind'] ?? null) === 'fund_decrease') {
+                        // Úbytek fondu je mimo výsledek hospodaření i činnost: výsledek jen nese rozhodnutí (vrácení daru
+                        // hlídá proti přijetí NonprofitGiftElectionGuard).
+                        if (!is_int($source['amount_cents'] ?? null)) NonprofitTaxRules::invalid('Částka zdroje musí být vyjádřena v celých haléřích.');
+                        // Záporný úbytek by strop přijetí zvětšil; oprava zápisu fondu patří do storna.
+                        if ($source['amount_cents'] <= 0) NonprofitTaxRules::invalid('Úbytek fondu se zápornou částkou je opravou zápisu: zaúčtujte ji stornem původního zápisu.');
+                        $row = $source + ['decision' => $decision, 'group' => 'receipt', 'deductible_cents' => 0,
+                            'classification' => NonprofitTaxRules::fundDecrease($decision)];
+                    } else {
                         $activityKind = (string) ($source['activity_kind_id'] ?? '');
-                        $row['group'] = self::activityGroup($source, $decision,
-                            $activityKind === '' ? [] : [$activityKind => $working->activity($activityKind)]);
-                    }
-                } elseif (($source['kind'] ?? null) === 'fund_decrease') {
-                    // Úbytek fondu je mimo výsledek hospodaření i činnost: výsledek jen nese rozhodnutí (vrácení daru
-                    // hlídá proti přijetí NonprofitGiftElectionGuard).
-                    if (!is_int($source['amount_cents'] ?? null)) NonprofitTaxRules::invalid('Částka zdroje musí být vyjádřena v celých haléřích.');
-                    // Záporný úbytek by strop přijetí zvětšil; oprava zápisu fondu patří do storna.
-                    if ($source['amount_cents'] <= 0) NonprofitTaxRules::invalid('Úbytek fondu se zápornou částkou je opravou zápisu: zaúčtujte ji stornem původního zápisu.');
-                    $row = $source + ['decision' => $decision, 'group' => 'receipt', 'deductible_cents' => 0,
-                        'classification' => NonprofitTaxRules::fundDecrease($decision)];
-                } else {
-                    $activityKind = (string) ($source['activity_kind_id'] ?? '');
-                    $row = $this->classifySource($source, $decision,
-                        $activityKind === '' ? [] : [$activityKind => $working->activity($activityKind)], $profile, $manual, $assertedProfile);
-                    $release = $source['fund_release'] ?? null;
-                    // § 25 odst. 1 písm. i): náklad hrazený z daru nebo dotace osvobozené či mimo předmět daně (stejné
-                    // režimy i tituly jako u financování nákladů) je v rozsahu čerpání nedaňový; fond ze zisku ne. U VPP
-                    // se nepoužije na prostředky z kapitálového dovybavení.
-                    if (is_array($release) && ($release['mode'] ?? null) === 'capital' && $release['cost_line_id'] !== null
-                        && NonprofitTaxRules::fundReleaseSourceRestrictsCost($decision['title'] ?? null)
-                        && !(($release['capital_endowment'] ?? false) === true && in_array($manual ? $assertedProfile : $profile, ['narrow_vpp', 'broad_vpp'], true))) {
-                        $cost = 'line:' . $release['cost_line_id'];
-                        if (NonprofitTaxRules::restrictsFundedCost($row['classification']['regime'])) {
-                            $exemptFunded[$cost] = ($exemptFunded[$cost] ?? 0) + $row['amount_cents'];
-                        } elseif ($row['classification']['regime'] === 'pending') {
-                            $pendingFunded[(string) $row['id']] = ['cost' => $cost, 'amount' => $row['amount_cents'], 'group' => (string) $row['group']];
+                        $row = $this->classifySource($source, $decision,
+                            $activityKind === '' ? [] : [$activityKind => $working->activity($activityKind)], $profile, $manual, $assertedProfile);
+                        $release = $source['fund_release'] ?? null;
+                        // § 25 odst. 1 písm. i): náklad hrazený z daru nebo dotace osvobozené či mimo předmět daně (stejné
+                        // režimy i tituly jako u financování nákladů) je v rozsahu čerpání nedaňový; fond ze zisku ne. U VPP
+                        // se nepoužije na prostředky z kapitálového dovybavení.
+                        if (is_array($release) && ($release['mode'] ?? null) === 'capital' && $release['cost_line_id'] !== null
+                            && NonprofitTaxRules::fundReleaseSourceRestrictsCost($decision['title'] ?? null)
+                            && !(($release['capital_endowment'] ?? false) === true && in_array($manual ? $assertedProfile : $profile, ['narrow_vpp', 'broad_vpp'], true))) {
+                            $cost = 'line:' . $release['cost_line_id'];
+                            if (NonprofitTaxRules::restrictsFundedCost($row['classification']['regime'])) {
+                                $exemptFunded[$cost] = ($exemptFunded[$cost] ?? 0) + $row['amount_cents'];
+                            } elseif ($row['classification']['regime'] === 'pending') {
+                                $pendingFunded[(string) $row['id']] = ['cost' => $cost, 'amount' => $row['amount_cents'], 'group' => (string) $row['group']];
+                            }
                         }
                     }
+                } catch (NonprofitTaxAssessmentException $error) {
+                    throw $error->forSource($sourceId);
                 }
                 $row['_source_row_hash'] = NonprofitTaxRules::hash(['domain' => 'J6SOURCE2', 'row' => $source]);
                 $row['_decision_record_hash'] = (string) ($decisionRecord['record_hash'] ?? NonprofitTaxRules::hash($decisionRecord));
@@ -262,6 +269,8 @@ final class J6AuthoritativeCalculator
             // § 25 odst. 1 písm. i): náklad, ke kterému modul fondů čerpal osvobozený dar, je v rozsahu čerpání
             // nedaňový. Čerpání patří vždy do období nákladu (CapitalService), náklad je tedy v tomto posouzení.
             // Řízené storno čerpání (výnos se záporným znaménkem) je ve stejném období: stornované čerpání náklad nekryje.
+            // Chyby vazby čerpání fondu na náklad (zde, applyLateFunded, exemptFundedCost) patří k vazbě zdroj–náklad,
+            // ne k jednomu zpracovanému řádku: source_id záměrně nenesou (příčina je v modulu fondů, náklad nemusí být v podkladu).
             foreach ($exemptFunded as $costId => $funded) {
                 if ($funded === 0) {
                     unset($exemptFunded[$costId]);
