@@ -282,7 +282,8 @@ final class AdvancesFromPaymentsAction
             return Json::error($response, 'forbidden', 'Chybí oprávnění pro párování banky nebo vystavení faktury.', 403);
         }
         // Interní akce webového rozhraní (mimo veřejné API): hromadně vystavuje daňové doklady.
-        if (!RequestAuthorization::isSessionAuth($request)) {
+        // Agendová brána: projde relace i token s plným zápisem, ostatní tokeny ne.
+        if (!RequestAuthorization::actsAsSession($request)) {
             return Json::sessionRequired($response, 'Vystavení záloh z plateb je dostupné jen z webového rozhraní.');
         }
         if (SupplierGuard::currentId($request) <= 0) {
