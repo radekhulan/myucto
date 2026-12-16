@@ -221,6 +221,12 @@ function codeOf(value: unknown): string | null {
   }
   return typeof (data as { code?: unknown }).code === 'string' ? (data as { code: string }).code : null
 }
+/** Řádek podkladu, kterého se chyba týká (`error.source_id` u chyby řádku z náhledu nebo potvrzení). */
+function sourceIdOf(value: unknown): string | null {
+  const errorValue = (value as { response?: { data?: { error?: unknown } } } | null)?.response?.data?.error
+  const id = errorValue && typeof errorValue === 'object' ? (errorValue as { source_id?: unknown }).source_id : null
+  return typeof id === 'string' && id !== '' ? id : null
+}
 function report(value: unknown) {
   const code = codeOf(value)
   if (code === 'nonprofit_tax_cursor_stale' || code === 'nonprofit_tax_draft_changed' || code === 'nonprofit_tax_assessment_changed') {
@@ -246,8 +252,10 @@ function report(value: unknown) {
   // Hláška zámku daru může vypsat období, která je nutné nejdřív odvolat; bez ní by uživatel nevěděl, jak dál.
   // Hlášku bez seznamu období nahradí překlad.
   const listsPeriods = code === 'nonprofit_tax_gift_election_locked' && /\d{4}-\d{2}-\d{2}/.test(apiErrorMessage(value, ''))
+  const rowId = sourceIdOf(value)
   const message = code === 'nonprofit_tax_facts_incomplete' || listsPeriods
-    ? apiErrorMessage(value, translated) : translated ?? apiErrorMessage(value)
+    ? apiErrorMessage(value, translated) + (rowId ? ' ' + t('nonprofitTaxJ6.errorRow', { id: rowId }) : '')
+    : translated ?? apiErrorMessage(value)
   // Nová hláška nahrazuje výsledky dřívějších obnov stavu profilu.
   const generation = ++errorGeneration
   // Profil se mezitím změnil (potvrzení v jiném okně): obnovit stav profilu a pole postavení.

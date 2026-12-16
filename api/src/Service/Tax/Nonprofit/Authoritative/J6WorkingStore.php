@@ -135,11 +135,11 @@ final class J6WorkingStore
         $stmt->execute([$this->identifier($id), NonprofitTaxRules::canonicalJson($payload), $recordHash]);
     }
 
-    public function activity(string $id): array
+    /** Doložení druhu činnosti z konceptu; null = koncept druh nedokládá (posoudí J6AuthoritativeCalculator::activityGroup). */
+    public function activity(string $id): ?array
     {
         $json = $this->scalar('SELECT payload_json FROM {activities} WHERE activity_kind_id=?', [$this->identifier($id)]);
-        if (!is_string($json)) throw new \UnexpectedValueException('J6 activity definition is missing.');
-        return json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        return is_string($json) ? json_decode($json, true, flags: JSON_THROW_ON_ERROR) : null;
     }
 
     public function activities(): iterable

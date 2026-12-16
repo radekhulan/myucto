@@ -207,8 +207,8 @@ final class J6AuthoritativeCalculator
                     $row = self::classifyReceipt($source, $decision, $profile, $manual);
                     if ($row['classification']['regime'] === 'pending') {
                         $activityKind = (string) ($source['activity_kind_id'] ?? '');
-                        if ($activityKind === '') NonprofitTaxRules::invalid('Dar přijatý na fond v nepodnikatelské činnosti musí mít na řádku fondu druh činnosti.');
-                        $row['group'] = self::activityGroup($source, $decision, [$activityKind => $working->activity($activityKind)]);
+                        $row['group'] = self::activityGroup($source, $decision,
+                            $activityKind === '' ? [] : [$activityKind => $working->activity($activityKind)]);
                     }
                 } elseif (($source['kind'] ?? null) === 'fund_decrease') {
                     // Úbytek fondu je mimo výsledek hospodaření i činnost: výsledek jen nese rozhodnutí (vrácení daru
@@ -221,7 +221,7 @@ final class J6AuthoritativeCalculator
                 } else {
                     $activityKind = (string) ($source['activity_kind_id'] ?? '');
                     $row = $this->classifySource($source, $decision,
-                        [$activityKind => $working->activity($activityKind)], $profile, $manual, $assertedProfile);
+                        $activityKind === '' ? [] : [$activityKind => $working->activity($activityKind)], $profile, $manual, $assertedProfile);
                     $release = $source['fund_release'] ?? null;
                     // § 25 odst. 1 písm. i): náklad hrazený z daru nebo dotace osvobozené či mimo předmět daně (stejné
                     // režimy i tituly jako u financování nákladů) je v rozsahu čerpání nedaňový; fond ze zisku ne. U VPP
@@ -642,20 +642,41 @@ final class J6AuthoritativeCalculator
         return $sink->result();
     }
 
-    /** Skupina ročního testu činnosti: druh činnosti zdroje a doložená cenová kohorta. */
+    /**
+     * Skupina ročního testu činnosti: druh činnosti zdroje a doložená cenová kohorta. Jediné místo pravidla
+     * „řádek potřebuje doložený druh činnosti a kohortu“ (i pro dar přijatý na fond v ročním testu):
+     * `$activities` = doložení z konceptu podle druhu, chybějící = nedoloženo. Chyby jsou chybami řádku
+     * (source_id, pole), ne chybou serveru.
+     */
     private static function activityGroup(array $source, array $decision, array $activities): string
     {
         $kind = (string) ($source['activity_kind_id'] ?? '');
-        NonprofitTaxRules::evidence($activities[$kind]['evidence'] ?? null);
+        $id = (string) ($source['id'] ?? '');
+        if ($kind === '') NonprofitTaxRules::invalidRow(match (true) {
+            ($source['kind'] ?? null) === 'receipt' => 'Dar přijatý na fond v nepodnikatelské činnosti musí mít na řádku fondu druh činnosti.',
+            default => 'Řádek nemá druh činnosti.',
+        }, $id, 'activity_kind_id');
+        if (!is_array($activities[$kind] ?? null)) NonprofitTaxRules::invalidRow('Druh činnosti řádku nemá v konceptu doložení.', $id, 'activity_kind_id');
+        self::activityEvidence($activities[$kind]['evidence'] ?? null, 'Druh činnosti řádku nemá v konceptu průkazné doložení.', $id, 'activity_kind_id');
         $cohort = (string) ($decision['cohort'] ?? '');
         $declared = $activities[$kind]['cohorts'] ?? [];
         if ($declared !== []) {
-            if ($cohort === '' || !array_key_exists($cohort, $declared)) NonprofitTaxRules::invalid('Zdroj nemá doloženou cenovou kohortu.');
-            NonprofitTaxRules::evidence($declared[$cohort]);
+            if ($cohort === '' || !array_key_exists($cohort, $declared)) NonprofitTaxRules::invalidRow('Zdroj nemá doloženou cenovou kohortu.', $id, 'cohort');
+            self::activityEvidence($declared[$cohort], 'Cenová kohorta řádku nemá v konceptu průkazné doložení.', $id, 'cohort');
         } elseif ($cohort !== '') {
-            NonprofitTaxRules::invalid('Cenová kohorta musí mít předem doložené podmínky.');
+            NonprofitTaxRules::invalidRow('Cenová kohorta musí mít předem doložené podmínky.', $id, 'cohort');
         }
         return $kind . ':' . $cohort;
+    }
+
+    /** Doložení druhu činnosti nebo kohorty platí podle `NonprofitTaxRules::evidence`; chybějící je chybou řádku. */
+    private static function activityEvidence(mixed $value, string $message, string $sourceId, string $field): void
+    {
+        try {
+            NonprofitTaxRules::evidence($value);
+        } catch (NonprofitTaxAssessmentException) {
+            NonprofitTaxRules::invalidRow($message, $sourceId, $field);
+        }
     }
 
     public function classifySource(array $source, array $decision, array $activities, string $profile, bool $manual, string $assertedProfile): array

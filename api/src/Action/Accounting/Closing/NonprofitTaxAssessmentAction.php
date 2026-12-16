@@ -102,6 +102,7 @@ final class NonprofitTaxAssessmentAction
             $result = $work($this->currentSupplierId($request));
             return $result instanceof Response ? $result : Json::ok($response, $result);
         } catch (NonprofitTaxAssessmentException $e) {
+            // Starší posouzení bez konceptu: odpověď zůstává bez `source_id`/`field` (rozšíření kontraktu nese jen J6 akce konceptu).
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         }
     }

@@ -498,6 +498,19 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     expect((w.get('[data-test=profile-evidence]').element as HTMLTextAreaElement).value).toBe('Synthetic typed evidence')
   })
 
+  it('shows the server message of a row error together with the source row it refers to', async () => {
+    api.currentDraft.mockResolvedValue(envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } })))
+    api.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'nonprofit_tax_facts_incomplete',
+      message: 'Druh činnosti řádku nemá v konceptu doložení.', source_id: 'line:42', field: 'activity_kind_id' } } } })
+    const w = render()
+    await flushPromises()
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    const alert = w.get('[role=alert]').text()
+    expect(alert).toContain('Druh činnosti řádku nemá v konceptu doložení.')
+    expect(alert).toContain('nonprofitTaxJ6.errorRow {"id":"line:42"}')
+  })
+
   it('marks the draft stale instead of showing a profile state of a newer draft revision', async () => {
     const pinned = status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } })
     api.currentDraft.mockResolvedValueOnce(envelope(pinned))

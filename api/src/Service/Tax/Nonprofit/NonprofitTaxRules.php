@@ -441,4 +441,10 @@ final class NonprofitTaxRules
     {
         throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', $message);
     }
+
+    /** Neúplné posouzení konkrétního zdrojového řádku: odpověď nese `source_id` a pole, které je potřeba doplnit. */
+    public static function invalidRow(string $message, string $sourceId, string $field): never
+    {
+        throw new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', $message, 422, $sourceId, $field);
+    }
 }

@@ -689,6 +689,21 @@ final class NonprofitTaxAssessmentTest extends TestCase
         return $entry;
     }
 
+    /** Starší cesta posouzení počítá stejným kalkulátorem: nedoložený druh činnosti je chyba řádku, ne chyba serveru. */
+    public function testUndocumentedActivityKindIsRowValidationError(): void
+    {
+        $this->post('602', '100.00');
+        $snapshot = $this->service->read($this->supplier, $this->period)['snapshot'];
+        self::assertSame([], $snapshot['findings']);
+        try {
+            $this->service->preview($this->supplier, $this->period, ['activities' => []] + $this->assessment($snapshot));
+            self::fail('Nedoložený druh činnosti musí posouzení odmítnout.');
+        } catch (NonprofitTaxAssessmentException $e) {
+            self::assertSame(['nonprofit_tax_facts_incomplete', 'Druh činnosti řádku nemá v konceptu doložení.',
+                ['source_id' => $snapshot['sources'][0]['id'], 'field' => 'activity_kind_id']], [$e->errorCode, $e->getMessage(), $e->details()]);
+        }
+    }
+
     public function testJointCellsNeutralizeOnlyProvenPoolAndCancellationReopensMissingEvidence(): void
     {
         $source = $this->post('518', '100.00', false);
