@@ -21138,6 +21138,7 @@ paths:
       - $ref: '#/components/parameters/DimensionValueId'
       - $ref: '#/components/parameters/DimensionDescendants'
       - $ref: '#/components/parameters/AccrualSpread'
+      - $ref: '#/components/parameters/InventoryValuation'
       responses:
         '200':
           description: OK
@@ -21203,6 +21204,7 @@ paths:
       - $ref: '#/components/parameters/DimensionValueId'
       - $ref: '#/components/parameters/DimensionDescendants'
       - $ref: '#/components/parameters/AccrualSpread'
+      - $ref: '#/components/parameters/InventoryValuation'
       responses:
         '200':
           description: Soubor výkazu
@@ -21226,6 +21228,7 @@ paths:
         - $ref: '#/components/parameters/DimensionValueId'
         - $ref: '#/components/parameters/DimensionDescendants'
         - $ref: '#/components/parameters/AccrualSpread'
+        - $ref: '#/components/parameters/InventoryValuation'
         - { in: query, name: period_id, required: true, schema: { type: integer } }
         - { in: query, name: as_of, description: "Den výkazu. Default u uzavřeného období jeho konec, u otevřeného min(konec období, dnešek); zaúčtované zápisy po tomto dni hlásí checks.later_entries.", schema: { type: string, format: date } }
         - { in: query, name: scope, schema: { type: string, enum: [auto, full, small, micro], default: auto } }
@@ -21248,6 +21251,7 @@ paths:
       - $ref: '#/components/parameters/DimensionValueId'
       - $ref: '#/components/parameters/DimensionDescendants'
       - $ref: '#/components/parameters/AccrualSpread'
+      - $ref: '#/components/parameters/InventoryValuation'
       - in: query
         name: period_id
         required: true
@@ -21360,6 +21364,7 @@ paths:
           enum: [0, 1]
           default: 1
       - $ref: '#/components/parameters/AccrualSpread'
+      - $ref: '#/components/parameters/InventoryValuation'
       responses:
         '200':
           description: OK
@@ -21391,6 +21396,7 @@ paths:
         - { in: query, name: hide_zero, description: "0 = ukázat i nulové účty", schema: { type: integer, enum: [0, 1], default: 1 } }
         - { in: query, name: analytics, description: "0 = jen syntetiky", schema: { type: integer, enum: [0, 1], default: 1 } }
         - $ref: '#/components/parameters/AccrualSpread'
+        - $ref: '#/components/parameters/InventoryValuation'
       responses:
         '200': { description: Soubor sestavy, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -22110,6 +22116,7 @@ paths:
         schema:
           type: string
       - $ref: '#/components/parameters/AccrualSpread'
+      - $ref: '#/components/parameters/InventoryValuation'
       responses:
         '200':
           description: OK
@@ -22132,6 +22139,7 @@ paths:
         - { in: query, name: month, required: true, schema: { type: integer, minimum: 1, maximum: 12 } }
         - { in: query, name: comment, schema: { type: string } }
         - $ref: '#/components/parameters/AccrualSpread'
+        - $ref: '#/components/parameters/InventoryValuation'
       responses:
         '200': { description: Soubor PDF, content: { application/pdf: { schema: { type: string, format: binary } } } }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -22158,6 +22166,7 @@ paths:
                 comment: { type: string }
                 subject_override: { type: string }
                 accrual_spread: { type: integer, enum: [0, 1], default: 0, description: "`1` = průběžné časové rozlišení mimo deník, stejně jako v náhledu." }
+                inventory_valuation: { type: integer, enum: [0, 1], default: 0, description: "`1` = průběžné ocenění zásob mimo deník, stejně jako v náhledu." }
       responses:
         '200': { description: "OK {sent_to, cc, document_id, sent_at}", content: { application/json: { schema: { type: object } } } }
         '400': { description: Chybí příjemci / neplatný e-mail, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -38906,6 +38915,11 @@ paths:
         description: '`1` = tabulka k datu je s průběžným časovým rozlišením a odpisy; můstek pak začíná VH k datu s úpravami a skupiny jsou bez části, kterou úpravy započetly.'
         schema: { type: integer, enum: [0, 1], default: 0 }
         required: false
+      - in: query
+        name: inventory_valuation
+        description: '`1` = tabulka k datu je s průběžným oceněním zásob; můstek pak začíná VH k datu s úpravou (`bridge.inventory_valuation`) a skupina ostatních zápisů je bez ní.'
+        schema: { type: integer, enum: [0, 1], default: 0 }
+        required: false
       responses:
         '200':
           description: OK
@@ -38929,6 +38943,7 @@ paths:
       - $ref: '#/components/parameters/DimensionValueId'
       - $ref: '#/components/parameters/DimensionDescendants'
       - $ref: '#/components/parameters/AccrualSpread'
+      - $ref: '#/components/parameters/InventoryValuation'
       - in: query
         name: period_id
         required: true
@@ -38977,6 +38992,7 @@ paths:
       - $ref: '#/components/parameters/DimensionValueId'
       - $ref: '#/components/parameters/DimensionDescendants'
       - $ref: '#/components/parameters/AccrualSpread'
+      - $ref: '#/components/parameters/InventoryValuation'
       - in: query
         name: period_id
         required: true
@@ -44505,6 +44521,21 @@ components:
         jediný měsíc až po jeho uplynutí), odpis za uplynulé celé měsíce. Stejně položka agendy
         Časové rozlišení a karta majetku, jejichž rozpuštění či odpis roku nese zápis s pozdějším
         datem. Výchozí `0` = výkaz z deníku beze změny.
+      schema: { type: integer, enum: [0, 1], default: 0 }
+
+    InventoryValuation:
+      in: query
+      name: inventory_valuation
+      required: false
+      description: |
+        `1` = průběžné ocenění zásob mimo deník (firma se skladem v podvojném účetnictví
+        účtující zásoby způsobem B). Výkaz k rozvahovému dni ukáže zásoby, jako by k tomu dni
+        proběhl krok uzávěrky Zásoby: stav zásob po druzích ze skladové evidence (stejné
+        ocenění jako krok, vážený průměr nebo účetní FIFO) doplní účty zásob 112/132/123 proti
+        501/504/583 a inventurní manka a přebytky přeúčtuje na 549/648. Úprava = stav ze skladu
+        − zůstatek účtu zásob v deníku k tomu dni. Do deníku se nic nezapisuje. Období
+        s provedeným krokem Zásoby nebo uzavřené se neupravuje; výkaz za hodnotu dimenze a výkazy
+        podle vyhlášky 504 volbu neuplatní. Nezávislá na `accrual_spread`. Výchozí `0`.
       schema: { type: integer, enum: [0, 1], default: 0 }
 
     PropertyAsOf:
@@ -59851,6 +59882,8 @@ components:
           description: Období je uzavřené; zůstatky jsou i tak před uzávěrkovým zápisem.
         accrual_spread:
           $ref: '#/components/schemas/StatementAccrualSpread'
+        inventory_valuation:
+          $ref: '#/components/schemas/StatementInventoryValuation'
         columns:
           $ref: '#/components/schemas/StatementAccountColumns'
         dimension:
@@ -67687,13 +67720,16 @@ components:
           format: date
         vh_as_of:
           type: number
-          description: VH před zdaněním ze zaúčtovaných zápisů do dne výkazu včetně; s `accrual_spread=1` včetně úprav průběžného rozlišení.
+          description: VH před zdaněním ze zaúčtovaných zápisů do dne výkazu včetně; s `accrual_spread=1` včetně úprav průběžného rozlišení, s `inventory_valuation=1` včetně průběžného ocenění zásob.
         vh_as_of_posted:
           type: number
           description: VH před zdaněním ze zaúčtovaných zápisů do dne výkazu včetně, bez úprav.
         accrual_spread:
           type: [number, 'null']
           description: Dopad úprav průběžného rozlišení na VH k datu; null bez volby.
+        inventory_valuation:
+          type: [number, 'null']
+          description: Dopad průběžného ocenění zásob na VH k datu; null bez volby nebo u firmy, které se nenabízí.
         groups:
           type: array
           description: Nenulové skupiny zaúčtovaných zápisů datovaných po dni výkazu do konce období, s volbou bez části započtené průběžným rozlišením (`spread`). vh_as_of + Σ amount = vh_posted.
@@ -70343,6 +70379,8 @@ components:
       properties:
         accrual_spread:
           $ref: '#/components/schemas/StatementAccrualSpread'
+        inventory_valuation:
+          $ref: '#/components/schemas/StatementInventoryValuation'
         dimension:
           anyOf:
           - $ref: '#/components/schemas/ReportDimensionFilter'
@@ -75857,6 +75895,36 @@ components:
               depreciation: { type: number }
               depreciation_assets: { type: integer }
           - type: 'null'
+    StatementInventoryValuation:
+      type: object
+      description: |
+        Průběžné ocenění zásob. Klíč je ve výstupu jen u firmy, které se volba nabízí (sklad
+        v podvojném účetnictví, způsob B), i s vypnutou volbou (`requested: false`).
+      required: [offered, requested, applied, status, reason]
+      properties:
+        offered: { type: boolean }
+        requested: { type: boolean, description: Volba `inventory_valuation=1` je zapnutá }
+        applied: { type: boolean, description: Úpravy jsou ve výkazu }
+        status:
+          type: string
+          enum: [off, applied, posted, unavailable, dimension]
+          description: '`posted` = krok Zásoby za období už proběhl nebo je období uzavřené (bez úpravy), `unavailable` = ocenění k datu není k dispozici (`reason`), `dimension` = výkaz za hodnotu dimenze volbu neuplatní.'
+        reason: { type: [string, 'null'], description: 'U `unavailable`: stock_import_running, stock_negative_value nebo posting_rule_missing.' }
+        closing:
+          type: object
+          description: Stav zásob ze skladové evidence k datu výkazu po druzích.
+          properties: { material: { type: number }, goods: { type: number }, product: { type: number } }
+        booked:
+          type: object
+          description: Zůstatek účtů zásob (112/132/123) v deníku k datu výkazu.
+          properties: { material: { type: number }, goods: { type: number }, product: { type: number } }
+        shortage: { type: number, description: Inventurní manka od začátku období (přeúčtování na 549) }
+        surplus: { type: number, description: Inventurní přebytky od začátku období (648) }
+        vh_effect: { type: number, description: 'O kolik úprava mění výsledek hospodaření: Σ (stav ze skladu − zůstatek účtu zásob)' }
+        valuation_method:
+          type: object
+          description: Jen při účetním FIFO účinném k datu výkazu.
+          properties: { method: { type: string, enum: [fifo, mixed] }, fifo_from: { type: [string, 'null'], format: date } }
     BalanceSheetReport:
       type: object
       required:
@@ -75874,6 +75942,8 @@ components:
       properties:
         accrual_spread:
           $ref: '#/components/schemas/StatementAccrualSpread'
+        inventory_valuation:
+          $ref: '#/components/schemas/StatementInventoryValuation'
         statement_type:
           type: string
           enum:

@@ -1449,31 +1449,22 @@ final class ClosingService
             $totals = $this->stockValuation->totals($supplierId, $startsOn, $endsOn);
             $valuationMethod = StockValuationMethod::forSupplier($this->db->pdo(), $supplierId, $endsOn);
 
+            $lines = $this->stockValuation->slotLines($supplierId, $totals);
             $slots = [
                 'closing' => [
                     'source_id' => ClosingSourceId::stockClosing($periodId),
                     'description' => 'Uzávěrka zásob (způsob B) — konečný stav k rozvahovému dni',
-                    'lines' => array_merge(
-                        $this->stockRuleLines($supplierId, 'stock.closing.material', $totals['closing']['material']),
-                        $this->stockRuleLines($supplierId, 'stock.closing.goods', $totals['closing']['goods']),
-                        $this->stockRuleLines($supplierId, 'stock.closing.product', $totals['closing']['product']),
-                    ),
+                    'lines' => $lines['closing'],
                 ],
                 'shortage' => [
                     'source_id' => ClosingSourceId::stockShortage($periodId),
                     'description' => 'Uzávěrka zásob (způsob B) — reklasifikace inventurních mank',
-                    'lines' => array_merge(
-                        $this->stockRuleLines($supplierId, 'stock.shortage.reclass.material', $totals['shortage']['material']),
-                        $this->stockRuleLines($supplierId, 'stock.shortage.reclass.goods', $totals['shortage']['goods']),
-                    ),
+                    'lines' => $lines['shortage'],
                 ],
                 'surplus' => [
                     'source_id' => ClosingSourceId::stockSurplus($periodId),
                     'description' => 'Uzávěrka zásob (způsob B) — inventurní přebytky',
-                    'lines' => array_merge(
-                        $this->stockRuleLines($supplierId, 'stock.surplus.material', $totals['surplus']['material']),
-                        $this->stockRuleLines($supplierId, 'stock.surplus.goods', $totals['surplus']['goods']),
-                    ),
+                    'lines' => $lines['surplus'],
                 ],
             ];
 
@@ -8602,23 +8593,10 @@ final class ClosingService
         }
     }
 
-    /**
-     * Krok „Zásoby" je povinný jen pro firmu se zapnutým skladem A podvojným
-     * účetnictvím (SKLAD §3.4) — jinak se v gatingu close_books nevyžaduje.
-     * Na instalaci bez modulu Sklad (MyEET) krok udělat nejde, takže ho neblokuje
-     * ani starý příznak stock_enabled uložený u firmy.
-     */
+    /** Týká se firmy krok „Zásoby"? ({@see StockClosingValuation::stepRequired()}) */
     private function stockStepRequired(int $supplierId): bool
     {
-        if (!\MyInvoice\Service\Stock\StockInstanceAvailability::allows($this->config)) {
-            return false;
-        }
-        $stmt = $this->db->pdo()->prepare('SELECT stock_enabled, accounting_mode FROM supplier WHERE id = ?');
-        $stmt->execute([$supplierId]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $row !== false
-            && (int) ($row['stock_enabled'] ?? 0) === 1
-            && (string) ($row['accounting_mode'] ?? '') === 'double_entry';
+        return $this->stockValuation->stepRequired($supplierId);
     }
 
     /**
@@ -8695,45 +8673,6 @@ final class ClosingService
         $stmt->execute([$supplierId]);
         $value = $stmt->fetchColumn();
         return $value === false || $value === null ? null : (string) $value;
-    }
-
-    /**
-     * MD/D pár řádků dle kontace pro nenulovou částku (haléřové porovnání);
-     * nula → žádné řádky (prázdné zápisy se neúčtují). Záporná hodnota = rozbitá
-     * skladová evidence (non-negative invariant A3) → 500, nic se nezapisuje.
-     *
-     * @return list<array{account_code:string, side:'debit'|'credit', amount:float}>
-     */
-    private function stockRuleLines(int $supplierId, string $ruleKey, float $amount): array
-    {
-        $cents = (int) round($amount * 100.0);
-        if ($cents < 0) {
-            throw new ClosingException(
-                'stock_negative_value',
-                'Záporná hodnota zásob pro kontaci "' . $ruleKey . '" (' . $amount . ' Kč) — skladová evidence není konzistentní.',
-                500,
-            );
-        }
-        if ($cents === 0) {
-            return [];
-        }
-        $rule = $this->rules->resolve($supplierId, $ruleKey);
-        if ($rule === null) {
-            throw new ClosingException('posting_rule_missing', 'Kontace "' . $ruleKey . '" není naseedovaná v posting_rules.');
-        }
-        $debit = $rule['debit_account_code'] ?? null;
-        $credit = $rule['credit_account_code'] ?? null;
-        if ($debit === null || $credit === null) {
-            throw new ClosingException(
-                'posting_rule_missing',
-                'Kontace "' . $ruleKey . '" nemá pevný pár MD/D — uzávěrka zásob vyžaduje obě strany.',
-            );
-        }
-        $amt = $cents / 100;
-        return [
-            ['account_code' => (string) $debit, 'side' => 'debit', 'amount' => $amt],
-            ['account_code' => (string) $credit, 'side' => 'credit', 'amount' => $amt],
-        ];
     }
 
     /**

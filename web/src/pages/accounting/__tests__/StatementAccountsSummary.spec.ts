@@ -31,6 +31,9 @@ vi.mock('@/composables/useAccrualSpread', () => ({
     return { enabled, restore: () => Promise.resolve(), set: vi.fn(), param: () => (enabled.value ? { accrual_spread: 1 } : {}) }
   },
 }))
+vi.mock('@/composables/useInventoryValuation', () => ({
+  useInventoryValuation: () => ({ enabled: ref(false), restore: () => Promise.resolve(), set: vi.fn(), param: () => ({}) }),
+}))
 vi.mock('@/composables/useFormat', () => ({ formatMoney: (value: number | null) => value === null || value === undefined ? '' : String(value), formatDate: (value: string) => value }))
 
 import BalanceSheet from '../BalanceSheet.vue'
@@ -93,7 +96,7 @@ describe.each(pages)('%s po účtech', (_name, page, part) => {
     expect(m.accounts).toHaveBeenCalledWith(expect.objectContaining({ accrual_spread: 1, columns: 1 }))
     expect(w.find('[data-test="accrual-spread-note"]').exists()).toBe(true)
     expect(m.estimate).toHaveBeenCalledTimes(1)
-    expect(m.estimate).toHaveBeenCalledWith(1, '2099-06-30', true)
+    expect(m.estimate).toHaveBeenCalledWith(1, '2099-06-30', true, false)
 
     URL.createObjectURL = vi.fn(() => 'blob:x')
     URL.revokeObjectURL = vi.fn()
@@ -131,7 +134,7 @@ describe.each(pages)('%s po účtech', (_name, page, part) => {
     const w = mount(page, { global: { stubs } })
     await flushPromises()
     expect(m.accounts.mock.calls[0]![0]).not.toHaveProperty('accrual_spread')
-    expect(m.estimate).toHaveBeenCalledWith(1, '2099-06-30', false)
+    expect(m.estimate).toHaveBeenCalledWith(1, '2099-06-30', false, false)
     expect(w.get('[data-test="accounts-summary-as-of"]').text()).toContain('-2291099.41')
     expect(w.find('[data-test="accounts-summary-spread-badge"]').exists()).toBe(false)
   })

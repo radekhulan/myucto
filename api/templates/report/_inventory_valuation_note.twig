@@ -1,0 +1,15 @@
+{# Poznámka k výkazu s průběžným oceněním zásob mimo deník (volba výkazu, sklad způsobem B). #}
+{% set iv = inventory_valuation|default(null) %}
+{% if iv and iv.requested|default(false) %}
+{% if iv.status == 'applied' %}
+<div class="header-scope"><strong>Průběžné ocenění zásob mimo deník.</strong>
+Zásoby jsou oceněné ze skladové evidence k {{ as_of|cz_date }}, jako by k tomu dni proběhl krok uzávěrky Zásoby:
+materiál {{ iv.closing.material|cz_money }} Kč, zboží {{ iv.closing.goods|cz_money }} Kč, výrobky {{ iv.closing.product|cz_money }} Kč{% if iv.valuation_method is defined %} ({{ iv.valuation_method.method == 'weighted_average' ? 'vážený průměr' : 'účetní FIFO od ' ~ iv.valuation_method.fifo_from|cz_date }}){% endif %}.
+{% if iv.shortage|default(0) != 0 or iv.surplus|default(0) != 0 %}Inventurní manka {{ iv.shortage|cz_money }} Kč jsou přeúčtovaná na 549, přebytky {{ iv.surplus|cz_money }} Kč na 648.
+{% endif %}Výsledek hospodaření se úpravou mění o {{ iv.vh_effect|cz_money }} Kč. Úprava není zaúčtovaná v deníku, nejde o výkaz účetní závěrky.</div>
+{% elseif iv.status == 'unavailable' %}
+<div class="header-scope"><strong>Průběžné ocenění zásob není k dispozici.</strong> Skladová evidence k {{ as_of|cz_date }} není úplná ({% if iv.reason == 'stock_import_running' %}běží převzetí skladové historie nebo počátečních stavů{% elseif iv.reason == 'stock_negative_value' %}záporná hodnota zásob{% else %}chybí kontace kroku Zásoby{% endif %}). Výkaz ukazuje stav deníku bez ocenění zásob.</div>
+{% elseif iv.status == 'posted' %}
+<div class="header-scope">Krok uzávěrky Zásoby za toto období už proběhl, zásoby nese deník a výkaz je neupravuje.</div>
+{% endif %}
+{% endif %}

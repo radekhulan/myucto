@@ -780,7 +780,10 @@ Sklad účtuje **způsobem B** podle ČÚS 015 (bod 4.3). V průběhu roku se sk
 pohyby neúčtují na účty, jen evidují. Do účetnictví se promítne až **uzávěrkový
 krok** (konečný a počáteční stav zásob, reklasifikace inventurních mank
 a přebytků, viz uzávěrka v modulu Účetnictví). Je to jediný podporovaný způsob
-účtování zásob, způsob A funkčně implementovaný není.
+účtování zásob, způsob A funkčně implementovaný není. Průběžný výsledek hospodaření se
+zásobami na skladě ukáže výsledovka i rozvaha s volbou **Průběžné ocenění zásob**: zásoby
+k datu výkazu převezme ze skladové evidence, jako by proběhl uzávěrkový krok, a do deníku nic
+nezapisuje ([§ 58.7.8](58_Vysledovka_druhova.md#5878-prubezne-oceneni-zasob)).
 
 ### 37.12.2 Skladové karty
 
@@ -2492,7 +2495,9 @@ proto vytvořte nový náhled a zkontrolujte, že odpovídá aktuálním paramet
 
 - Modul podporuje jen **způsob B** účtování zásob (průběžná evidence bez účtování,
   promítnutí do účetnictví až uzávěrkou). Způsob A funkční není, ačkoliv je pro něj
-  v datech i posuzovacích pravidlech připravené místo.
+  v datech i posuzovacích pravidlech připravené místo. Zásoby během roku do výsledku ručně
+  nepřičítejte, zaškrtněte ve výkazu **Průběžné ocenění zásob**
+  ([§ 58.7.8](58_Vysledovka_druhova.md#5878-prubezne-oceneni-zasob)).
 - Záporný stav zásob **nejde nijak povolit**. Nedostatek se musí vždy vyřešit
   příjmem nebo inventurou dřív, než doklad, který ho způsobuje, půjde zaúčtovat.
 - Dlouhá historie pohybů se zpracovává po dávkách. Příprava inventur a ocenění

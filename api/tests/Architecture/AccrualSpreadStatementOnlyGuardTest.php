@@ -8,13 +8,14 @@ use MyInvoice\Tests\Support\SourceCorpus;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Průběžné časové rozlišení mimo deník je jen pohled výkazu v Účetnictví → Výkazy
- * a manažerského Měsíčního přehledu. Podání (EPO/XML závěrky, DPPO), uzávěrka, balíček
+ * Průběžné časové rozlišení a průběžné ocenění zásob mimo deník jsou jen pohled výkazu
+ * v Účetnictví → Výkazy a manažerského Měsíčního přehledu. Podání (EPO/XML závěrky, DPPO), uzávěrka, balíček
  * závěrky, příloha, kontroly ani převody ho používat nesmí: počítají s deníkem tak, jak je.
  *
  * Brána hledá v `api/src` volání `->balanceSheet()`, `->incomeStatement()`,
  * `->incomeStatementByFunction()` a `->accountView()` (pohled po účtech) s víc než pěti
- * argumenty (šestý je volba `accrualSpread`) nebo s pojmenovaným argumentem `accrualSpread:`. Výjimku mají jen
+ * argumenty (šestý je volba `accrualSpread`, sedmý `inventoryValuation`) nebo s pojmenovaným argumentem
+ * `accrualSpread:` či `inventoryValuation:`. Výjimku mají jen
  * metody uvedené v ALLOWED. Skenují se tokeny, ne text.
  */
 final class AccrualSpreadStatementOnlyGuardTest extends TestCase
@@ -52,9 +53,10 @@ final class AccrualSpreadStatementOnlyGuardTest extends TestCase
                 public function a(): void { $this->statements->incomeStatement(1, 2, null, 'full', null, true); }
                 public function b(): void { $this->statements->balanceSheet(1, 2, null, 'full', accrualSpread: true); }
                 public function c(): void { $this->statements->balanceSheet(1, 2, f(3, 4), 'full', null,); }
+                public function d(): void { $this->statements->incomeStatement(1, 2, null, 'full', inventoryValuation: true); }
             }
             PHP;
-        self::assertSame([['a', 3], ['b', 4]], self::violations($source));
+        self::assertSame([['a', 3], ['b', 4], ['d', 6]], self::violations($source));
     }
 
     /**
@@ -119,7 +121,7 @@ final class AccrualSpreadStatementOnlyGuardTest extends TestCase
                 if (!(is_array($t) && in_array($t[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true))) {
                     $trailingComma = false;
                 }
-                if ($depth === 1 && is_array($t) && $t[0] === T_STRING && $t[1] === 'accrualSpread'
+                if ($depth === 1 && is_array($t) && $t[0] === T_STRING && in_array($t[1], ['accrualSpread', 'inventoryValuation'], true)
                     && (($tokens[$j + 1] ?? null) === ':')) {
                     $named = true;
                 }

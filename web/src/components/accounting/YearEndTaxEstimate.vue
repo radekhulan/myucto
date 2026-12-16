@@ -16,7 +16,9 @@ const props = withDefaults(defineProps<{
   format: (value: number | null | undefined) => string
   /** Tabulka je s průběžným rozlišením: odhad a můstek začnou VH k datu s ním. */
   accrualSpread?: boolean
-}>(), { asOf: '', part: 'profit_loss', accrualSpread: false })
+  /** Tabulka je s průběžným oceněním zásob: můstek začne VH k datu s ním. */
+  inventoryValuation?: boolean
+}>(), { asOf: '', part: 'profit_loss', accrualSpread: false, inventoryValuation: false })
 
 /** Načtený odhad (null při načítání nebo chybě) pro souhrn nad tabulkou, bez druhého requestu. */
 const emit = defineEmits<{ loaded: [estimate: YearEndTaxEstimate | null] }>()
@@ -37,7 +39,7 @@ async function load() {
   estimate.value = null
   emit('loaded', null)
   try {
-    const data = await accountingApi.getYearEndTaxEstimate(props.periodId, props.asOf || undefined, props.accrualSpread)
+    const data = await accountingApi.getYearEndTaxEstimate(props.periodId, props.asOf || undefined, props.accrualSpread, props.inventoryValuation)
     if (seq === requestSeq) {
       estimate.value = data
       emit('loaded', data)
@@ -50,13 +52,14 @@ async function load() {
   }
 }
 
-watch(() => [props.periodId, props.asOf, props.accrualSpread], () => { void load() }, { immediate: true })
+watch(() => [props.periodId, props.asOf, props.accrualSpread, props.inventoryValuation], () => { void load() }, { immediate: true })
 
 const fiscalYear = computed(() => String(estimate.value?.period.fiscal_year ?? ''))
 const endsOn = computed(() => formatDate(estimate.value?.period.ends_on ?? ''))
 const hasTax = computed(() => estimate.value?.tax !== undefined && estimate.value?.tax !== null)
 const bridge = computed(() => estimate.value?.bridge ?? null)
-const bridgeWithSpread = computed(() => bridge.value?.accrual_spread !== undefined && bridge.value?.accrual_spread !== null)
+const bridgeWithSpread = computed(() => (bridge.value?.accrual_spread !== undefined && bridge.value?.accrual_spread !== null)
+  || (bridge.value?.inventory_valuation !== undefined && bridge.value?.inventory_valuation !== null))
 
 function dppoLink(tab: 'podklady' | 'upravy' | 'nahled' | 'zalohy'): RouteLocationRaw {
   return { name: 'reports-income-tax', query: { year: fiscalYear.value, tab } }

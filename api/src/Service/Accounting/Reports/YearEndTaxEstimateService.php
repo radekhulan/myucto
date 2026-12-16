@@ -40,15 +40,17 @@ final class YearEndTaxEstimateService
         private readonly AccountingPeriodRepository $periods,
         private readonly TaxReturnService $taxReturns,
         private readonly InterimAccrualAdjustment $interimAccruals,
+        private readonly InterimInventoryAdjustment $interimInventory,
     ) {}
 
     /**
      * `$accrualSpread` = výsledovka k datu je s průběžným časovým rozlišením a odpisy; můstek
-     * pak začíná VH k datu s úpravami ({@see bridge()}).
+     * pak začíná VH k datu s úpravami ({@see bridge()}). `$inventoryValuation` totéž pro průběžné
+     * ocenění zásob ({@see InterimInventoryAdjustment}).
      *
      * @return array<string,mixed>
      */
-    public function estimate(int $supplierId, int $periodId, ?string $asOf = null, bool $accrualSpread = false): array
+    public function estimate(int $supplierId, int $periodId, ?string $asOf = null, bool $accrualSpread = false, bool $inventoryValuation = false): array
     {
         $period = $this->periods->findById($supplierId, $periodId);
         if ($period === null) {
@@ -99,7 +101,7 @@ final class YearEndTaxEstimateService
         $advances = round((float) ($result['advances_paid'] ?? 0), 2);
         $bridge = ($preview['podklady']['accounting_decree'] ?? '500') === '504'
             ? null
-            : $this->bridge($supplierId, $period, $asOf, $vhPosted, $accrualSpread);
+            : $this->bridge($supplierId, $period, $asOf, $vhPosted, $accrualSpread, $inventoryValuation);
         $closingItems = array_values((array) ($closing['items'] ?? []));
         $vhAfterTax = round($vhBeforeTax - $tax, 2);
         $balance = self::balanceEffects($closingItems, $tax, round($vhAfterTax - $vhPosted, 2));
@@ -208,10 +210,13 @@ final class YearEndTaxEstimateService
      * 07x/08x, jinak ostatní). Úprava bez zápisu s pozdějším datem (odklad dokladu, který
      * zaúčtuje až uzávěrka) tak skupinu sníží pod nulu. Součet zůstává `vh_posted` na haléř.
      *
+     * Průběžné ocenění zásob se do můstku promítne stejně: úprava účtů zásob jde do skupiny
+     * ostatních zápisů a VH k datu ji obsahuje (`inventory_valuation` = její dopad na VH).
+     *
      * @param array<string,mixed> $period
-     * @return array{as_of:string, ends_on:string, vh_as_of:float, vh_as_of_posted:float, accrual_spread:?float, groups:list<array{key:string,amount:float,spread?:float}>, vh_posted:float}|null
+     * @return array{as_of:string, ends_on:string, vh_as_of:float, vh_as_of_posted:float, accrual_spread:?float, inventory_valuation:?float, groups:list<array{key:string,amount:float,spread?:float}>, vh_posted:float}|null
      */
-    private function bridge(int $supplierId, array $period, ?string $asOf, float $vhPosted, bool $accrualSpread = false): ?array
+    private function bridge(int $supplierId, array $period, ?string $asOf, float $vhPosted, bool $accrualSpread = false, bool $inventoryValuation = false): ?array
     {
         $endsOn = (string) $period['ends_on'];
         if ($asOf === null || $asOf >= $endsOn) {
@@ -227,6 +232,17 @@ final class YearEndTaxEstimateService
                 }
             }
         }
+        $accrualTotal = array_sum($spreadCents);
+        $inventoryOn = $inventoryValuation && $this->interimInventory->offered($supplierId);
+        if ($inventoryOn) {
+            foreach ($this->interimInventory->compute($supplierId, $period, $asOf)['deltas'] as $code => $delta) {
+                $group = self::bridgeGroupOf((string) $code);
+                if ($group !== null) {
+                    $spreadCents[$group] += (int) round($delta * 100);
+                }
+            }
+        }
+        $withSpread = $accrualSpread || $inventoryOn;
         $spreadTotal = array_sum($spreadCents);
         $postedAsOfCents = (int) round($raw['as_of'] * 100);
         $totalCents = $postedAsOfCents + $spreadTotal;
@@ -235,7 +251,7 @@ final class YearEndTaxEstimateService
             $cents = (int) round($amount * 100) - $spreadCents[$key];
             $totalCents += $cents;
             if ($cents !== 0 || $spreadCents[$key] !== 0) {
-                $groups[] = ['key' => $key, 'amount' => round($cents / 100, 2)] + ($accrualSpread ? ['spread' => round($spreadCents[$key] / 100, 2)] : []);
+                $groups[] = ['key' => $key, 'amount' => round($cents / 100, 2)] + ($withSpread ? ['spread' => round($spreadCents[$key] / 100, 2)] : []);
             }
         }
         // Součet musí sedět na haléř (úpravy průběžného rozlišení se v něm odečtou). Nesedí jen při zaúčtování mezi dotazy: pak se můstek
@@ -250,7 +266,8 @@ final class YearEndTaxEstimateService
             'ends_on' => $endsOn,
             'vh_as_of' => round(($postedAsOfCents + $spreadTotal) / 100, 2),
             'vh_as_of_posted' => $raw['as_of'],
-            'accrual_spread' => $accrualSpread ? round($spreadTotal / 100, 2) : null,
+            'accrual_spread' => $accrualSpread ? round($accrualTotal / 100, 2) : null,
+            'inventory_valuation' => $inventoryOn ? round(($spreadTotal - $accrualTotal) / 100, 2) : null,
             'groups' => $groups,
             'vh_posted' => $vhPosted,
         ];

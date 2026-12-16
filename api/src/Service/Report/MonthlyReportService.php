@@ -42,11 +42,13 @@ final class MonthlyReportService
      * `$accrualSpread` = průběžné časové rozlišení mimo deník ve výsledovce i rozvaze. Měsíc je
      * dál rozdíl dvou YTD snímků, každý s rozlišením ke svému dni, takže za měsíc vyjde
      * poměrná část dokladu za ten měsíc. Rámec 504 volbu neuplatní (viz FinancialStatementService).
+     * `$inventoryValuation` = průběžné ocenění zásob mimo deník stejným způsobem: každý snímek
+     * má zásoby oceněné ke svému dni, měsíc tak nese změnu stavu zásob za měsíc.
      *
      * @return array<string,mixed>
      * @throws ReportException 404 pokud firma nebo účetní období neexistuje
      */
-    public function build(int $supplierId, int $year, int $month, ?string $comment = null, bool $accrualSpread = false): array
+    public function build(int $supplierId, int $year, int $month, ?string $comment = null, bool $accrualSpread = false, bool $inventoryValuation = false): array
     {
         if ($month < 1 || $month > 12) {
             throw new ReportException('invalid_month', 'Měsíc musí být 1–12.', 422);
@@ -64,16 +66,16 @@ final class MonthlyReportService
 
         $entity = $this->loadEntity($supplierId);
 
-        $incomeYtd = $this->statements->incomeStatement($supplierId, $periodId, $asOf, 'auto', null, $accrualSpread);
+        $incomeYtd = $this->statements->incomeStatement($supplierId, $periodId, $asOf, 'auto', null, $accrualSpread, $inventoryValuation);
         $is504 = ($incomeYtd['accounting_framework'] ?? '') === 'cz_504';
         $prevAsOf = (new \DateTimeImmutable($monthStart))->modify('-1 day')->format('Y-m-d');
         $incomeMonth = $prevAsOf >= (string) $period['starts_on']
-            ? $this->monthOnlyRows($incomeYtd, $this->statements->incomeStatement($supplierId, $periodId, $prevAsOf, 'auto', null, $accrualSpread))
+            ? $this->monthOnlyRows($incomeYtd, $this->statements->incomeStatement($supplierId, $periodId, $prevAsOf, 'auto', null, $accrualSpread, $inventoryValuation))
             : $incomeYtd['rows']; // leden fiskálního roku = měsíc == YTD
 
         $balanceSheet = $is504
             ? $this->statements->accountView($supplierId, $periodId, $asOf)
-            : $this->statements->balanceSheet($supplierId, $periodId, $asOf, 'auto', null, $accrualSpread);
+            : $this->statements->balanceSheet($supplierId, $periodId, $asOf, 'auto', null, $accrualSpread, $inventoryValuation);
 
         $saldoData = $this->saldo->build($supplierId, $periodId, $asOf);
         [$receivables, $receivablesOverdue] = $this->openBalances($saldoData['accounts'], ['311', '315', '314'], '311');

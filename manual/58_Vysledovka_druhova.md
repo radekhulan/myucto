@@ -31,9 +31,10 @@ Cesta: `Účetnictví → Výkaz zisku a ztráty`. Výkaz je dostupný jen pro p
 4. V poli **Rozsah** ponechte **Automaticky (dle kategorie ÚJ)**, nebo zvolte plný či zkrácený rozsah.
 5. Podle potřeby přepněte **Kč / tis. Kč**. PDF a XLSX zůstávají v korunách.
 6. Posíláte-li průběžnou výsledovku klientovi, zaškrtněte **Průběžné časové rozlišení a odpisy**. Náklady a výnosy dokladů s obdobím od–do se pak započtou jen poměrnou částí do data **Sestaveno k** a v nákladech budou účetní odpisy majetku za uplynulé měsíce (viz [§ 58.7.7](#5877-prubezne-casove-rozliseni-a-odpisy)).
-7. Pod výkazem zkontrolujte **Výsledek hospodaření za účetní období** a **Čistý obrat za účetní období**.
-8. Řádek rozbalte kliknutím. Uvidíte přímo namapované účty a jejich příspěvky. Kód účtu otevře opis od začátku období do data sestavení.
-9. Klikněte na **Export PDF** nebo **Export XLSX**.
+7. Má-li firma sklad účtovaný způsobem B, zaškrtněte pro průběžný výsledek **Průběžné ocenění zásob**. Zboží a materiál na skladě k datu **Sestaveno k** pak nejsou v nákladech, ale v zásobách, jako by proběhl krok uzávěrky Zásoby (viz [§ 58.7.8](#5878-prubezne-oceneni-zasob)).
+8. Pod výkazem zkontrolujte **Výsledek hospodaření za účetní období** a **Čistý obrat za účetní období**.
+9. Řádek rozbalte kliknutím. Uvidíte přímo namapované účty a jejich příspěvky. Kód účtu otevře opis od začátku období do data sestavení.
+10. Klikněte na **Export PDF** nebo **Export XLSX**.
 
 **Jak poznáte, že je hotovo:** Výkaz má vyplněné řádky, výsledek hospodaření odpovídá výsledku z výsledkových účtů a nad tabulkou není upozornění na nezařazený účet.
 
@@ -45,7 +46,7 @@ nevýdělečné organizaci, včetně hlavní a hospodářské činnosti.
 
 1. Otevřete `Účetnictví → Výkaz zisku a ztráty` a zvolte záložku **Účet 710 (po účtech)**.
 2. V otevřeném roce si nahoře přečtěte souhrn: **Výsledek hospodaření k** datu výkazu, zvýrazněný **Zaúčtovaný VH do** konce období a odhad před zdaněním a po zdanění. Klientce posílejte zaúčtovaný výsledek do konce období nebo výsledek s volbou **Průběžné časové rozlišení a odpisy**, ne holý výsledek k datu ([§ 58.7.6](#5876-vysledovka-po-uctech)).
-3. Pro stav jako po uzávěrce k datu výkazu zaškrtněte **Průběžné časové rozlišení a odpisy**. Upravené účty jsou označené a vysvětlené pod tabulkou ([§ 58.7.7](#5877-prubezne-casove-rozliseni-a-odpisy)).
+3. Pro stav jako po uzávěrce k datu výkazu zaškrtněte **Průběžné časové rozlišení a odpisy**, u firmy se skladem účtovaným způsobem B také **Průběžné ocenění zásob**. Upravené účty jsou označené a vysvětlené pod tabulkou ([§ 58.7.7](#5877-prubezne-casove-rozliseni-a-odpisy), [§ 58.7.8](#5878-prubezne-oceneni-zasob)).
 4. Projděte skupiny **Provozní činnost**, **Finanční činnost**, **Daň z příjmů** a **Převod podílu na výsledku hospodaření společníkům**. Náklady jsou vlevo, výnosy vpravo na jednom řádku.
 5. Pod finanční činností zkontrolujte řádek **Náklady celkem za všechny činnosti** a **Výnosy celkem za všechny činnosti**, potom mezisoučty **Provozní výsledek hospodaření**, **Finanční výsledek hospodaření**, **Výsledek hospodaření před zdaněním** a **po zdanění**.
 6. Klikněte na účet. Otevře se inventura účtu, odtud vede jeho opis.
@@ -386,6 +387,59 @@ Volba je výchozí vypnutá; výchozí stav lze nastavit v Předvolbách zobraze
 (`Profil → Předvolby zobrazení`). Aplikace si ji pak pamatuje pro každého uživatele a platí
 společně pro výsledovku v obou členěních, rozvahu i pohledy po účtech. Výkaz za hodnotu dimenze
 a výkazy podle vyhlášky 504 ji neuplatní. Podání účetní závěrky, přiznání
+k dani z příjmů, uzávěrka ani kontroly ji nepoužívají nikdy.
+
+### 58.7.8 Průběžné ocenění zásob
+
+Firma se skladem účtuje zásoby **způsobem B** ([§ 37.12.1](37_Sklad.md#37121-zapnuti-modulu)):
+nákup zboží a materiálu jde rovnou do nákladů (501, 504) a účty zásob 112, 132 a 123
+zaúčtuje až krok uzávěrky **Zásoby** k rozvahovému dni ([kap. 72](72_Uzaverka.md#7248-krok-9-zasoby)).
+Průběžná výsledovka proto ukazuje v nákladech i zboží a materiál, které ještě leží na skladě,
+a výsledek hospodaření je během roku nižší, než bude po uzávěrce. Zásoby do výkazu ručně
+připočítávat nemusíte.
+
+Volba **Průběžné ocenění zásob** výkaz k datu **Sestaveno k** sestaví tak, jako by k tomu dni
+proběhl krok **Zásoby**:
+
+- stav zásob po druzích se vezme ze skladové evidence k datu **Sestaveno k** stejně jako v kroku
+  uzávěrky a v sestavě **Ocenění k datu** (vážený průměr, při zapnutém účetním FIFO zbylé vrstvy
+  FIFO): materiál na 112 proti 501, zboží na 132 proti 504, výrobky na 123 proti 583,
+- inventurní manka od začátku období do data výkazu se přeúčtují na 549, přebytky na 648,
+  stejně jako v kroku uzávěrky,
+- výsledek hospodaření běžného období v rozvaze se upraví o totéž, takže rozvaha dál bilancuje.
+
+Úprava doplní účet zásob na stav ze skladové evidence: o kolik se stav zásob k datu výkazu
+liší od zůstatku účtu zásob v deníku k tomu dni, o tolik se změní účet zásob a opačně náklad
+(501, 504, 583). Při otevření roku se počáteční stav zásob rozpouští do nákladů, účet zásob je
+pak nulový a úprava je celý stav zásob, přesně jako zápis kroku. Nese-li účet zásob ještě
+počáteční stav (například počáteční stavy převzaté bez rozpuštění), výkaz ho rozpustí zároveň,
+takže v nákladech je počáteční stav, nákupy a odečtený stav ke dni výkazu.
+
+Příklad: počáteční stav zboží 500 Kč rozpuštěný do 504, nákup 1 000 Kč, na skladě k 30. 6. zboží
+za 900 Kč. Výsledovka bez volby má v 504 náklad 1 500 Kč, s volbou 600 Kč a výsledek je
+o 900 Kč vyšší.
+
+Výkaz se neupravuje, když je období uzavřené nebo krok **Zásoby** za toto období už proběhl;
+zásoby pak nese deník. Běží-li převzetí skladové historie nebo import počátečních stavů, je
+skladová evidence k datu výkazu neúplná a výkaz místo stavu zásob ukáže upozornění, že ocenění
+není k dispozici. Stejně upozorní na zápornou hodnotu zásob nebo chybějící kontaci kroku.
+
+Volba se nabízí jen firmě se zapnutou skladovou evidencí v podvojném účetnictví, která účtuje
+zásoby způsobem B; jinde se přepínač nezobrazí. Je nezávislá na volbě **Průběžné časové
+rozlišení a odpisy**, obě mohou být zapnuté zároveň. Do deníku se nic nezapisuje. Nad výkazem
+je poznámka se stavem zásob po druzích, inventurními rozdíly a změnou výsledku hospodaření,
+totéž je v záhlaví PDF a XLSX. Sloupec **Minulé období** se upraví stejným pravidlem k jeho
+konci (rok s provedeným krokem Zásoby beze změny).
+
+Volba je na výsledovce v obou členěních, v rozvaze, na záložkách **Účet 710 (po účtech)**
+a **Účet 702 (po účtech)** a v [Měsíčním přehledu](63_Mesicni_report.md). V pohledu po účtech je
+úprava přímo v obratech a konečném stavu dotčených účtů a upravené účty jsou označené stejně
+jako u průběžného časového rozlišení. **Odhad do konce roku** začíná výsledkem k datu včetně
+ocenění zásob.
+
+Volba je výchozí vypnutá; výchozí stav lze nastavit v Předvolbách zobrazení
+(`Profil → Předvolby zobrazení`). Aplikace si ji pak pamatuje pro každého uživatele. Výkaz za
+hodnotu dimenze a výkazy podle vyhlášky 504 ji neuplatní. Podání účetní závěrky, přiznání
 k dani z příjmů, uzávěrka ani kontroly ji nepoužívají nikdy.
 
 ## 58.8 Související kapitoly

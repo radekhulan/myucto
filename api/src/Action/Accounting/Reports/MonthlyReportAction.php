@@ -57,11 +57,11 @@ final class MonthlyReportAction
         $supplierId = $this->currentSupplierId($request);
         if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
 
-        [$year, $month, $comment, $spread, $errResp] = $this->readPeriodParams($request, $response);
+        [$year, $month, $comment, $spread, $errResp, $inventory] = $this->readPeriodParams($request, $response);
         if ($errResp !== null) return $errResp;
 
         try {
-            $data = $this->service->build($supplierId, $year, $month, $comment, $spread);
+            $data = $this->service->build($supplierId, $year, $month, $comment, $spread, $inventory);
         } catch (ReportException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\Throwable $e) {
@@ -77,11 +77,11 @@ final class MonthlyReportAction
         $supplierId = $this->currentSupplierId($request);
         if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
 
-        [$year, $month, $comment, $spread, $errResp] = $this->readPeriodParams($request, $response);
+        [$year, $month, $comment, $spread, $errResp, $inventory] = $this->readPeriodParams($request, $response);
         if ($errResp !== null) return $errResp;
 
         try {
-            $data = $this->service->build($supplierId, $year, $month, $comment, $spread);
+            $data = $this->service->build($supplierId, $year, $month, $comment, $spread, $inventory);
             $bytes = $this->pdf->render($data);
         } catch (ReportException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
@@ -113,6 +113,10 @@ final class MonthlyReportAction
         if ($spread === null) {
             return Json::error($response, 'validation_failed', 'accrual_spread musí být 0 nebo 1.', 422);
         }
+        $inventory = self::accrualSpreadFlag($body['inventory_valuation'] ?? '0');
+        if ($inventory === null) {
+            return Json::error($response, 'validation_failed', 'inventory_valuation musí být 0 nebo 1.', 422);
+        }
 
         if ($to === []) {
             return Json::error($response, 'no_recipients', 'Zadejte alespoň jednoho příjemce.', 400);
@@ -124,7 +128,7 @@ final class MonthlyReportAction
         }
 
         try {
-            $data = $this->service->build($supplierId, $year, $month, $comment !== '' ? $comment : null, $spread);
+            $data = $this->service->build($supplierId, $year, $month, $comment !== '' ? $comment : null, $spread, $inventory);
             $pdfBytes = $this->pdf->render($data);
         } catch (ReportException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
@@ -193,7 +197,7 @@ final class MonthlyReportAction
         $this->logger->log('monthly_report.sent', $userId, 'monthly_report', $sendId, [
             'to' => $to, 'cc' => $cc, 'year' => $year, 'month' => $month,
             'document_id' => $documentId, 'smtp_response' => $smtpResponse,
-        ] + ($spread ? ['accrual_spread' => true] : []), $ip, $request->getHeaderLine('User-Agent'), $supplierId);
+        ] + ($spread ? ['accrual_spread' => true] : []) + ($inventory ? ['inventory_valuation' => true] : []), $ip, $request->getHeaderLine('User-Agent'), $supplierId);
 
         return Json::ok($response, [
             'sent_to' => $to, 'cc' => $cc, 'document_id' => $documentId, 'sent_at' => date('Y-m-d H:i:s'),
@@ -210,7 +214,7 @@ final class MonthlyReportAction
     }
 
     /**
-     * @return array{0:int,1:int,2:?string,3:bool,4:?Response}
+     * @return array{0:int,1:int,2:?string,3:bool,4:?Response,5:bool}
      */
     private function readPeriodParams(Request $request, Response $response): array
     {
@@ -219,16 +223,20 @@ final class MonthlyReportAction
         $month = (int) ($q['month'] ?? 0);
         $comment = isset($q['comment']) && trim((string) $q['comment']) !== '' ? trim((string) $q['comment']) : null;
         if ($year < 2000 || $year > 2100 || $month < 1 || $month > 12) {
-            return [0, 0, null, false, Json::error($response, 'validation_failed', 'Zadejte platný rok a měsíc (1–12).', 422)];
+            return [0, 0, null, false, Json::error($response, 'validation_failed', 'Zadejte platný rok a měsíc (1–12).', 422), false];
         }
         $spread = self::accrualSpreadFlag($q['accrual_spread'] ?? '0');
         if ($spread === null) {
-            return [0, 0, null, false, Json::error($response, 'validation_failed', 'accrual_spread musí být 0 nebo 1.', 422)];
+            return [0, 0, null, false, Json::error($response, 'validation_failed', 'accrual_spread musí být 0 nebo 1.', 422), false];
         }
-        return [$year, $month, $comment, $spread, null];
+        $inventory = self::accrualSpreadFlag($q['inventory_valuation'] ?? '0');
+        if ($inventory === null) {
+            return [0, 0, null, false, Json::error($response, 'validation_failed', 'inventory_valuation musí být 0 nebo 1.', 422), false];
+        }
+        return [$year, $month, $comment, $spread, null, $inventory];
     }
 
-    /** Volba `accrual_spread` z dotazu nebo těla; null = neplatná hodnota. */
+    /** Volba `accrual_spread` či `inventory_valuation` z dotazu nebo těla; null = neplatná hodnota. */
     private static function accrualSpreadFlag(mixed $raw): ?bool
     {
         if (!is_scalar($raw)) {
