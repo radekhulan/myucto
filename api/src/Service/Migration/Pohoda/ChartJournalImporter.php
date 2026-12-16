@@ -14,6 +14,7 @@ use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\JournalDescriptionBuilder;
 use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Migration\MoneyS3\AccountCode;
 use MyInvoice\Service\Migration\Shared\ChartAccountCreator;
 use MyInvoice\Service\Migration\Shared\MigrationAccountRoleReconciler;
@@ -47,6 +48,7 @@ final class ChartJournalImporter
         private readonly PohodaImportRepository $map,
         private readonly EntryFormService $entryForms,
         private readonly MigrationAccountRoleReconciler $roles,
+        private readonly ActivityLogger $activity,
     ) {}
 
     public function chart(PohodaContext $ctx): void
@@ -214,6 +216,8 @@ final class ChartJournalImporter
         $forms = SourceJournalPairs::load($this->entryForms, $ctx->supplierId);
         $sameAccountRows = 0;
         $now = date('Y-m-d H:i:s');
+        $created = [];
+        $auditPayload = ['source' => 'pohoda_import', 'import_run_id' => $ctx->runId];
         $done = 0;
         $total = count($groups);
 
@@ -342,12 +346,20 @@ final class ChartJournalImporter
                 'posted_by' => $ctx->userOrNull(),
             ], $lines);
             $this->map->put($ctx->supplierId, PohodaImportRepository::KIND_JOURNAL_ENTRY, $key, $entryId, $ctx->runId);
+            $created[] = $entryId;
+            if (count($created) === ActivityLogger::ENTITY_BATCH_SIZE) {
+                $this->activity->logEntities('accounting.posted', $ctx->userOrNull(), 'journal_entry', $created, $auditPayload, $ctx->supplierId);
+                $created = [];
+            }
 
             $stats['entries']++;
             $stats['lines'] += count($lines);
             foreach ($lines as $l) {
                 $stats[$l['side']] += (float) $l['amount'];
             }
+        }
+        if ($created !== []) {
+            $this->activity->logEntities('accounting.posted', $ctx->userOrNull(), 'journal_entry', $created, $auditPayload, $ctx->supplierId);
         }
         $ctx->report(self::STEP_JOURNAL, $total, $total);
         $this->storePairingSymbols($ctx, $groups);

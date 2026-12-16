@@ -17,6 +17,8 @@ use MyInvoice\Infrastructure\Database\Connection;
  */
 class ActivityLogger
 {
+    public const ENTITY_BATCH_SIZE = 500;
+
     /**
      * Klíče, jejichž hodnota se do `activity_log` nezapíše.
      *
@@ -108,6 +110,33 @@ class ActivityLogger
         // Zapečetění hned po vložení, uvnitř TÉŽE transakce jako zapisovaná mutace —
         // jinak by při rollbacku zůstal v řetězu článek bez odpovídající změny.
         $this->hashChain?->seal((int) $this->db->pdo()->lastInsertId());
+    }
+
+    /** @param list<int> $entityIds */
+    public function logEntities(
+        string $action,
+        ?int $userId,
+        string $entityType,
+        array $entityIds,
+        array $payload,
+        int $supplierId,
+    ): void {
+        $data = json_encode($this->redact($payload), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $pdo = $this->db->pdo();
+        foreach (array_chunk($entityIds, self::ENTITY_BATCH_SIZE) as $batch) {
+            $values = implode(', ', array_fill(0, count($batch), '(?, ?, ?, ?, ?, ?)'));
+            $stmt = $pdo->prepare(
+                'INSERT INTO activity_log (supplier_id, user_id, action, entity_type, entity_id, payload) VALUES '
+                . $values . ' RETURNING id'
+            );
+            $params = [];
+            foreach ($batch as $entityId) {
+                array_push($params, $supplierId, $userId, $action, $entityType, $entityId, $data);
+            }
+            $stmt->execute($params);
+            $ids = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+            $this->hashChain?->sealMany($ids);
+        }
     }
 
     /** Auto-resolve supplier_id z entity podle entity_type. NULL pro cross-cutting akce. */

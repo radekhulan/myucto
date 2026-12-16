@@ -174,11 +174,19 @@ final class ActivityLogHashChain
      */
     public function seal(int $id): void
     {
-        if (!$this->isAvailable()) {
+        $this->sealMany([$id]);
+    }
+
+    /** @param list<int> $ids */
+    public function sealMany(array $ids): void
+    {
+        if ($ids === [] || !$this->isAvailable()) {
             return;
         }
         if (!$this->isDeferred()) {
-            $this->sealInTransaction($id);
+            foreach ($ids as $id) {
+                $this->sealInTransaction($id);
+            }
             return;
         }
         $pdo = $this->db->pdo();

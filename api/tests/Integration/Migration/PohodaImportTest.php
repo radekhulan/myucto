@@ -13,6 +13,7 @@ use MyInvoice\Service\Accounting\Assets\AssetService;
 use MyInvoice\Service\Accounting\Reports\SaldoService;
 use MyInvoice\Service\Accounting\Bank\BankPostingService;
 use MyInvoice\Service\Accounting\OperationType;
+use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\Pohoda\NonprofitActivityByCentre;
 use MyInvoice\Service\Migration\Pohoda\PohodaException;
@@ -225,6 +226,44 @@ final class PohodaImportTest extends TestCase
         self::assertFalse($repair->hasErrors(), $this->explain($repair));
         self::assertSame(1, $this->rows('invoice_payments', $supplierId, "amount = 1210.00 AND source = 'bank'"));
         self::assertSame($before, $this->snapshot($supplierId));
+    }
+
+    public function testTransferredJournalWritesOnePostingAuditPerEntry(): void
+    {
+        $supplierId = $this->supplier();
+        $importMap = new PohodaImportRepository($this->db);
+        $runId = $importMap->startRun($supplierId, null, 'import', ['year' => 2026], $this->userId);
+        $dir = SyntheticPohodaExport::write($this->tmp);
+        $export = PohodaExport::open($dir);
+        $audit = $this->db->pdo()->prepare(
+            "SELECT e.id, e.source_type, a.id AS audit_id, a.user_id, a.payload
+               FROM journal_entries e LEFT JOIN activity_log a
+                 ON a.supplier_id = e.supplier_id AND a.entity_type = 'journal_entry'
+                AND a.entity_id = e.id AND a.action = 'accounting.posted'
+              WHERE e.supplier_id = ? AND e.posted_at IS NOT NULL ORDER BY e.id, a.id"
+        );
+
+        $dryRun = $this->importer->run($supplierId, $this->userId, $export, true);
+        self::assertFalse($dryRun->hasErrors(), $this->explain($dryRun));
+        self::assertSame(0, $this->rows('activity_log', $supplierId, "entity_type = 'journal_entry'"));
+
+        $first = $this->importer->run($supplierId, $this->userId, $export, false, $runId);
+        self::assertFalse($first->hasErrors(), $this->explain($first));
+        $audit->execute([$supplierId]);
+        $rows = $audit->fetchAll(\PDO::FETCH_ASSOC);
+        self::assertCount(6, $rows);
+        self::assertContains('opening', array_column($rows, 'source_type'));
+        foreach ($rows as $row) {
+            self::assertNotNull($row['audit_id'], 'Chybí audit zaúčtovaného převzetí zápisu ' . $row['id']);
+            self::assertSame($this->userId, (int) $row['user_id']);
+            self::assertSame(['source' => 'pohoda_import', 'import_run_id' => $runId], json_decode($row['payload'], true, flags: JSON_THROW_ON_ERROR));
+        }
+
+        $secondRunId = $importMap->startRun($supplierId, null, 'import', ['year' => 2026], $this->userId);
+        $again = $this->importer->run($supplierId, $this->userId, $export, false, $secondRunId);
+        self::assertFalse($again->hasErrors(), $this->explain($again));
+        $audit->execute([$supplierId]);
+        self::assertSame($rows, $audit->fetchAll(\PDO::FETCH_ASSOC));
     }
 
     /**
