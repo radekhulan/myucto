@@ -49,7 +49,7 @@ final class JointAllocationSourceEligibility
         $refused = self::fundReleaseLineIds($db, $supplierId, $lineIds, true);
         if ($refused !== []) {
             throw new JointAllocationException('allocation_source_fund_release',
-                'Zúčtování fondu (výnos 648 proti řádku fondu) nelze společně alokovat. Činnost a režim určete přímo na zápisu zúčtování.', 409,
+                'Zúčtování fondu (výnos 648 proti řádku fondu) nelze společně alokovat. Činnost a předběžné daňové zařazení určete přímo na zápisu zúčtování.', 409,
                 ['line_ids' => $refused]);
         }
     }

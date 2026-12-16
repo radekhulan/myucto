@@ -164,6 +164,27 @@ final class JointAllocationFundReleaseTest extends TestCase
         self::assertSame($before, $this->allocationRows());
     }
 
+    /**
+     * Alokace zúčtování fondu provedená před touto kontrolou (simulovaná změnou účtu protistrany v datech) jde dál zrušit:
+     * zrušení zdroj znovu neposuzuje. Uvolněný řádek se pak mezi zdroji nenabízí a náhled ho odmítne.
+     */
+    public function testEarlierAllocationOfFundReleaseCanBeCancelled(): void
+    {
+        $entry = $this->entry([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]]);
+        [$line] = $this->linesOn($entry, '648');
+        $preview = new JointAllocationPreviewService($this->db);
+        $service = new JointAllocationService($this->db, new JointAllocationJournalAdapter($this->container->get(JournalEntryRepository::class)));
+        $batch = $service->apply($this->supplier, ['key_version_id' => $this->keyVersion, 'target_date' => '2096-06-30', 'source_line_ids' => [$line],
+            'preview_hash' => $preview->preview($this->supplier, $this->keyVersion, '2096-06-30', [$line])['preview_hash'],
+            'idempotency_key' => 'synthetic-earlier', 'reason' => 'Syntetická alokace']);
+        $this->db->pdo()->prepare('UPDATE journal_entry_lines SET account_id = ? WHERE supplier_id = ? AND entry_id = ? AND id <> ?')
+            ->execute([$this->accounts['911'], $this->supplier, $entry, $line]);
+        $cancelled = $service->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2096-07-01',
+            'reason' => 'Syntetická oprava', 'idempotency_key' => 'synthetic-earlier-cancel']);
+        self::assertSame('cancelled', $cancelled['status']);
+        $this->assertAllocation($line, true);
+    }
+
     /** Kritérium platí jen pro výnos 648: náklad proti kreditu fondu zúčtováním není a alokovat jde. */
     public function testExpenseAgainstFundCreditIsNotFundRelease(): void
     {

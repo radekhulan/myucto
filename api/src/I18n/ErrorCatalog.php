@@ -448,7 +448,7 @@ final class ErrorCatalog
         'Přeúčtování nesmí předcházet zdrojovému účetnímu případu.' => 'The reallocation date must not precede the source accounting transaction.',
         'Zdrojový řádek musí být zaúčtován v rámci 504.' => 'The source line must be posted under accounting framework 504.',
         'Řádek již patří k neměnné alokaci.' => 'The line already belongs to an immutable allocation.',
-        'Zúčtování fondu (výnos 648 proti řádku fondu) nelze společně alokovat. Činnost a režim určete přímo na zápisu zúčtování.' => 'A fund release (revenue 648 against a fund line) cannot be jointly allocated. Set the activity and regime directly on the release entry.',
+        'Zúčtování fondu (výnos 648 proti řádku fondu) nelze společně alokovat. Činnost a předběžné daňové zařazení určete přímo na zápisu zúčtování.' => 'A fund release (revenue 648 against a fund line) cannot be jointly allocated. Set the activity and the preliminary tax classification directly on the release entry.',
         'Zadejte kód a název alokačního klíče.' => 'Enter the allocation key code and name.',
         'Kód alokačního klíče již existuje.' => 'The allocation key code already exists.',
         'Alokační klíč nebyl nalezen.' => 'The allocation key was not found.',

@@ -266,14 +266,39 @@ final class J6FundGiftReceiptTest extends TestCase
         $stmt->execute([$this->supplier, $entry]);
         $releaseLines = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
         self::assertCount(count($expected), $releaseLines);
-        $rows = $this->readerRows(2026);
-        $shared = \MyInvoice\Service\Tax\Nonprofit\NonprofitManualFundRelease::releaseLines($this->db, $this->supplier, $releaseLines, false);
-        foreach ($releaseLines as $i => $line) {
-            $reader = $rows['line:' . $line]['fund_release'] ?? null;
-            self::assertSame($expected[$i], $reader !== null, 'čtečka ' . $line);
-            self::assertSame($reader === null ? null : ['mode' => 'manual', 'fund_line_id' => $shared[$line] ?? null],
-                $reader === null ? ($shared[$line] ?? null) : array_intersect_key($reader, ['mode' => 1, 'fund_line_id' => 1]), 'řádek ' . $line);
+        foreach ($releaseLines as $i => $line) self::assertSame($expected[$i], $this->releaseParity($line), 'řádek ' . $line);
+    }
+
+    /** Parita i pro storno celého zápisu, červené storno a čtení po jednom řádku (zápis rozdělený na hranici stránek). */
+    public function testJointAllocationRecognizesReversedReleaseLikeTheReader(): void
+    {
+        $entry = $this->entryOf($this->post('2026-04-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00']]));
+        $reversal = $this->container->get(PostingService::class)->reverse($this->supplier, $entry,
+            ['entry_date' => '2026-05-01', 'description' => 'Syntetické storno', 'posted_by' => $this->actor]);
+        $red = $this->entryOf($this->post('2026-06-01', [['911', 'debit', '200.00'], ['648', 'credit', '200.00']]));
+        $this->pdo->prepare('UPDATE journal_entry_lines SET is_red_storno = 1 WHERE supplier_id = ? AND entry_id = ?')->execute([$this->supplier, $red]);
+        foreach ([$this->lineOf($reversal, '648'), $this->lineOf($red, '648')] as $line) {
+            self::assertTrue($this->releaseParity($line, 1), 'řádek ' . $line);
+            self::assertTrue($this->releaseParity($line), 'řádek ' . $line);
         }
+    }
+
+    /** Rozpozná čtečka J6 (při dané velikosti stránky) a společná alokace řádek 648 shodně? Vrací, zda je zúčtováním fondu. */
+    private function releaseParity(int $line, int $pageSize = 500): bool
+    {
+        $reader = $this->container->get(NonprofitTaxSnapshotBatchReader::class);
+        $rows = [];
+        $cursor = null;
+        do {
+            $page = $reader->page($this->supplier, $this->periods[2026], $cursor, $pageSize);
+            foreach ($page->rows as $row) $rows[$row['id']] = $row;
+            $cursor = $page->nextCursor;
+        } while ($cursor !== null);
+        $release = $rows['line:' . $line]['fund_release'] ?? null;
+        $shared = \MyInvoice\Service\Tax\Nonprofit\NonprofitManualFundRelease::releaseLines($this->db, $this->supplier, [$line], false)[$line] ?? null;
+        self::assertSame($release === null ? null : $release['fund_line_id'], $shared, 'fund_line_id ' . $line);
+        if ($release !== null) self::assertSame('manual', $release['mode']);
+        return $shared !== null;
     }
 
     public function testManualReleaseOnFundReleaseAccountTakesOverReceiptDecisionAcrossPageBoundary(): void
