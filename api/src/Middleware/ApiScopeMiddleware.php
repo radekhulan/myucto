@@ -183,6 +183,9 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         '#^/api/accounting/periods/[0-9]+/nonprofit-tax/drafts?(/|$)#',
         // Zjištění podkladů vypisují řádky deníku s popisem zápisu; jen pro pracovní plochu v aplikaci.
         '#^/api/accounting/periods/[0-9]+/nonprofit-tax/source-findings(/|$)#',
+        // Podklad potvrzeného posouzení s kontextem pracovní plochy (popis zápisu, protistrana, filtr); veřejná
+        // zmrazená stránka zůstává na /nonprofit-tax-assessments/{id}/source.
+        '#^/api/accounting/periods/[0-9]+/nonprofit-tax/assessments/[0-9]+/source$#',
         // Hromadné členění podkladů mění dimenze zaúčtovaných řádků; jen účetní v aplikaci.
         '#^/api/accounting/periods/[0-9]+/nonprofit-tax/source-classification(/|$)#',
         '#^/api/accounting/nonprofit-dppo(/|$)#',

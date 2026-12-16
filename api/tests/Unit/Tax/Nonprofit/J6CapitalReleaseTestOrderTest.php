@@ -15,6 +15,8 @@ use PHPUnit\Framework\TestCase;
  * dává tentýž výsledek skupiny nákladu (režim a náklady testu) i řádku nákladu, u nákladu jiné činnosti i téže činnosti:
  * čerpání daru na majetek v nepodnikatelské činnosti úzkého VPP, jehož režim určí roční test tohoto roku (`pending`),
  * proti přímému daru v testu, s přijetím na fond z dřívějšího roku i s přijetím v témže posouzení.
+ * Totéž platí pro zúčtování neosvobozeného daru mimo majetek, které převezme výsledek ročního testu přijetí v témže
+ * posouzení (`takeover`): rozhoduje činnost a skupina přijetí.
  */
 final class J6CapitalReleaseTestOrderTest extends TestCase
 {
@@ -31,7 +33,7 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
      */
     public function testCapitalReleaseReducesCostOfAnotherActivityBeforeItsTestLikeDirectGift(): void
     {
-        foreach (['prior', 'tested'] as $receipt) {
+        foreach (['prior', 'tested', 'takeover'] as $receipt) {
             $outcomes = [];
             foreach (['direct', 'capital'] as $variant) {
                 $this->start();
@@ -53,7 +55,7 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
      */
     public function testCapitalReleaseReducesCostOfItsOwnActivityThroughConditionalCycleLikeDirectGift(): void
     {
-        foreach (['prior', 'tested'] as $receipt) {
+        foreach (['prior', 'tested', 'takeover'] as $receipt) {
             $outcomes = [];
             foreach (['direct', 'capital'] as $variant) {
                 $this->start();
@@ -73,7 +75,7 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
      */
     public function testCycleWithoutSingleSolutionNeedsReviewForCapitalReleaseLikeDirectGift(): void
     {
-        foreach (['prior', 'tested'] as $receipt) {
+        foreach (['prior', 'tested', 'takeover'] as $receipt) {
             foreach (['direct', 'capital'] as $variant) {
                 $this->start();
                 $this->source('line:5', 'expense', 80000, 1, $this->cost(80000));
@@ -89,15 +91,17 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
      */
     public function testCapitalReleaseOverCostFailsWithTheSameCodeInsideAndOutsideCycle(): void
     {
-        foreach ([[1, 50000, 'téže činnosti'], [2, 50000, 'jiné činnosti'], [2, 500000, 'jiné činnosti, čerpání zdanitelné']] as [$activity, $revenue, $case]) {
-            $this->start();
-            $this->source('line:1', 'revenue', $revenue, 1, ['title' => 'nonbusiness']);
-            $this->source('line:6', 'expense', 100000, 1, $this->cost(100000));
-            $this->source('line:5', 'expense', 10000, $activity, $this->cost(10000));
-            $this->gift('capital', 'prior', 1, 'line:5', 20000);
-            self::assertSame('nonprofit_tax_facts_incomplete', $this->failure(), $case);
-            // Neosvobozený dar v testu: hláška nesmí mluvit o osvobozeném daru.
-            self::assertSame('Čerpání daru z fondu přesahuje náklad, ke kterému patří.', $this->failureMessage(), $case);
+        foreach ([['prior', null], ['tested', null], ['takeover', null], ['takeover', 'out_of_scope']] as [$receipt, $declared]) {
+            foreach ([[1, 50000, 'téže činnosti'], [2, 50000, 'jiné činnosti'], [2, 500000, 'jiné činnosti, čerpání zdanitelné']] as [$activity, $revenue, $case]) {
+                $this->start();
+                $this->source('line:1', 'revenue', $revenue, 1, ['title' => 'nonbusiness']);
+                $this->source('line:6', 'expense', 100000, 1, $this->cost(100000));
+                $this->source('line:5', 'expense', 10000, $activity, $this->cost(10000));
+                $this->gift('capital', $receipt, 1, 'line:5', 20000, $declared);
+                self::assertSame('nonprofit_tax_facts_incomplete', $this->failure(), $receipt . ' ' . ($declared ?? '') . ': ' . $case);
+                // Neosvobozený dar v testu: hláška nesmí mluvit o osvobozeném daru.
+                self::assertSame('Čerpání daru z fondu přesahuje náklad, ke kterému patří.', $this->failureMessage(), $receipt . ': ' . $case);
+            }
         }
     }
 
@@ -108,20 +112,22 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
      */
     public function testCapitalReleaseWithFundingLinkOverCostFailsOnlyWhenCostStaysDeductible(): void
     {
-        foreach ([2 => 'nonprofit_tax_facts_incomplete', 1 => 'bez chyby'] as $activity => $expected) {
-            $this->start();
-            $this->source('line:1', 'revenue', 50000, 1, ['title' => 'nonbusiness']);
-            $this->source('line:6', 'expense', 500000, 1, $this->cost(500000));
-            $this->source('line:4', 'revenue', 500000, 2, ['title' => 'nonbusiness']);
-            $this->source('line:5', 'expense', 100000, $activity, $this->cost(100000));
-            $this->gift('capital', 'prior', 1, 'line:5', 60000);
-            $facts = ['claim_exemption' => false, 'asset_purpose' => false, 'income_treatment' => 'nonbusiness_activity',
-                'income_attribution_evidence' => self::EVIDENCE];
-            $this->source('line:7', 'revenue', 50000, 1, ['title' => 'gift', 'facts' => $facts]);
-            $this->assessment['funding'][] = ['source_id' => 'line:7', 'cost_id' => 'line:5', 'amount_cents' => 50000, 'evidence' => self::EVIDENCE];
-            self::assertSame($expected, $this->failure(), (string) $activity);
+        foreach (['prior', 'tested', 'takeover'] as $receipt) {
+            foreach ([2 => 'nonprofit_tax_facts_incomplete', 1 => 'bez chyby'] as $activity => $expected) {
+                $this->start();
+                $this->source('line:1', 'revenue', 50000, 1, ['title' => 'nonbusiness']);
+                $this->source('line:6', 'expense', 500000, 1, $this->cost(500000));
+                $this->source('line:4', 'revenue', 500000, 2, ['title' => 'nonbusiness']);
+                $this->source('line:5', 'expense', 100000, $activity, $this->cost(100000));
+                $this->gift('capital', $receipt, 1, 'line:5', 60000);
+                $facts = ['claim_exemption' => false, 'asset_purpose' => false, 'income_treatment' => 'nonbusiness_activity',
+                    'income_attribution_evidence' => self::EVIDENCE];
+                $this->source('line:7', 'revenue', 50000, 1, ['title' => 'gift', 'facts' => $facts]);
+                $this->assessment['funding'][] = ['source_id' => 'line:7', 'cost_id' => 'line:5', 'amount_cents' => 50000, 'evidence' => self::EVIDENCE];
+                self::assertSame($expected, $this->failure(), $receipt . ' ' . $activity);
+            }
+            self::assertSame(['out_of_scope', 0], array_slice($this->outcome(1, 'line:5'), 2), $receipt);
         }
-        self::assertSame(['out_of_scope', 0], array_slice($this->outcome(1, 'line:5'), 2));
     }
 
     /**
@@ -149,13 +155,25 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
         foreach ($outcomes as $case => $outcome) self::assertSame($outcomes['direct+direct'], $outcome, $case);
     }
 
-    /** Dar 200 činnosti `$activity` na náklad `$cost`: přímý dar s vazbou financování, nebo čerpání s přijetím z dřívějšího roku. */
+    /**
+     * Dar činnosti `$activity` na náklad `$cost`: přímý dar s vazbou financování (`direct`), čerpání modulu fondů s přijetím
+     * z dřívějšího roku (`capital`), nebo ruční zúčtování neosvobozeného daru mimo majetek s přijetím v témže posouzení
+     * (`release`, řádek přijetí `$receiptLine`), které převezme výsledek testu přijetí a náklad financuje vazbou financování.
+     */
     private function edge(string $variant, int $activity, string $cost, int $amount, int $line, int $receiptLine): void
     {
         $facts = ['claim_exemption' => false, 'asset_purpose' => $variant === 'capital', 'income_treatment' => 'nonbusiness_activity',
             'income_attribution_evidence' => self::EVIDENCE];
         if ($variant === 'direct') {
             $this->source('line:' . $line, 'revenue', $amount, $activity, ['title' => 'gift', 'facts' => $facts]);
+            $this->assessment['funding'][] = ['source_id' => 'line:' . $line, 'cost_id' => $cost, 'amount_cents' => $amount, 'evidence' => self::EVIDENCE];
+            return;
+        }
+        if ($variant === 'release') {
+            $this->source('line:' . $receiptLine, 'receipt', $amount, $activity, ['title' => 'gift', 'facts' => $facts]);
+            $this->source('line:' . $line, 'revenue', $amount, $activity, ['title' => 'gift', 'facts' => ['claim_exemption' => false,
+                'asset_purpose' => false, 'receipt' => ['line_id' => $receiptLine]]],
+                ['fund_release' => ['mode' => 'manual', 'receipt_line_id' => $receiptLine, 'capital_endowment' => false]]);
             $this->assessment['funding'][] = ['source_id' => 'line:' . $line, 'cost_id' => $cost, 'amount_cents' => $amount, 'evidence' => self::EVIDENCE];
             return;
         }
@@ -170,14 +188,18 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
      */
     public function testCostOverdrawnByCapitalReleaseAndFundingCountsAsZeroInTest(): void
     {
-        $this->start();
-        $this->source('line:1', 'revenue', 10000, 1, ['title' => 'nonbusiness']);
-        $this->source('line:6', 'expense', 500000, 1, $this->cost(500000));
-        $this->source('line:8', 'expense', 5000, 2, $this->cost(5000));
-        $this->source('line:5', 'expense', 100000, 2, $this->cost(100000));
-        $this->gift('capital', 'prior', 1, 'line:5', 60000);
-        $this->edge('direct', 1, 'line:5', 50000, 7, 0);
-        self::assertSame(['out_of_scope', 5000, 'out_of_scope', 0], $this->outcome(2, 'line:5'));
+        foreach (['prior', 'tested', 'takeover'] as $receipt) {
+            foreach (['direct', 'release'] as $funding) {
+                $this->start();
+                $this->source('line:1', 'revenue', 10000, 1, ['title' => 'nonbusiness']);
+                $this->source('line:6', 'expense', 500000, 1, $this->cost(500000));
+                $this->source('line:8', 'expense', 5000, 2, $this->cost(5000));
+                $this->source('line:5', 'expense', 100000, 2, $this->cost(100000));
+                $this->gift('capital', $receipt, 1, 'line:5', 60000);
+                $this->edge($funding, 1, 'line:5', 50000, 7, 12);
+                self::assertSame(['out_of_scope', 5000, 'out_of_scope', 0], $this->outcome(2, 'line:5'), $receipt . ' ' . $funding);
+            }
+        }
     }
 
     /**
@@ -187,13 +209,17 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
      */
     public function testCostOverdrawnInCycleCountsAsZeroInTest(): void
     {
-        $this->start();
-        $this->source('line:1', 'revenue', 85000, 1, ['title' => 'nonbusiness']);
-        $this->source('line:6', 'expense', 200000, 1, $this->cost(200000));
-        $this->source('line:5', 'expense', 100000, 1, $this->cost(100000));
-        $this->gift('capital', 'prior', 1, 'line:5', 60000);
-        $this->edge('direct', 1, 'line:5', 50000, 7, 0);
-        self::assertSame(['out_of_scope', 200000, 'out_of_scope', 0], $this->outcome(1, 'line:5'));
+        foreach (['prior', 'tested', 'takeover'] as $receipt) {
+            foreach (['direct', 'release'] as $funding) {
+                $this->start();
+                $this->source('line:1', 'revenue', 85000, 1, ['title' => 'nonbusiness']);
+                $this->source('line:6', 'expense', 200000, 1, $this->cost(200000));
+                $this->source('line:5', 'expense', 100000, 1, $this->cost(100000));
+                $this->gift('capital', $receipt, 1, 'line:5', 60000);
+                $this->edge($funding, 1, 'line:5', 50000, 7, 12);
+                self::assertSame(['out_of_scope', 200000, 'out_of_scope', 0], $this->outcome(1, 'line:5'), $receipt . ' ' . $funding);
+            }
+        }
     }
 
     /**
@@ -211,6 +237,33 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
         self::assertSame('bez chyby', $this->failure());
     }
 
+    /**
+     * Činnost daru vyjde předmětem daně (výnos 5 000, dar 200, náklad 1 000): zdanitelný dar náklad činnosti 2 (výnos 700,
+     * náklad 600, předmět daně) nekrátí, uznatelných zůstane 600. Čerpání i zúčtování s převzetím výsledku přijetí (neuvedeným
+     * i uvedeným „předmět daně“) dávají totéž co přímý dar; převzaté zúčtování přijetí zdaněného v témže roce se podruhé
+     * nezahrnuje (§ 23 odst. 4 písm. d) ZDP).
+     */
+    public function testSubjectGiftDoesNotRestrictCostLikeDirectGift(): void
+    {
+        $outcomes = [];
+        foreach (['direct' => 'prior', 'capital' => 'tested', 'takeover' => 'takeover', 'declared' => 'takeover'] as $case => $receipt) {
+            $this->start();
+            $this->source('line:1', 'revenue', 500000, 1, ['title' => 'nonbusiness']);
+            $this->source('line:6', 'expense', 100000, 1, $this->cost(100000));
+            $this->source('line:4', 'revenue', 70000, 2, ['title' => 'nonbusiness']);
+            $this->source('line:5', 'expense', 60000, 2, $this->cost(60000));
+            $this->gift($case === 'direct' ? 'direct' : 'capital', $receipt, 1, 'line:5', 20000, $case === 'declared' ? 'subject' : null);
+            $out = J6CalculatorFactory::legacy()->calculate($this->snapshot, $this->assessment);
+            $rows = array_column($out['rows'], null, 'id');
+            $outcomes[$case] = $this->outcome(2, 'line:5');
+            $release = $rows[$case === 'direct' ? 'line:2' : 'line:3']['classification'];
+            self::assertSame('subject', $release['regime'], $case);
+            if (in_array($case, ['takeover', 'declared'], true)) self::assertSame(['already_taxed', 'zdp_23_4d'], [$release['method'], $release['legal_basis']], $case);
+        }
+        self::assertSame(['subject', 60000, 'subject', 60000], $outcomes['direct']);
+        foreach ($outcomes as $case => $outcome) self::assertSame($outcomes['direct'], $outcome, $case);
+    }
+
     private function start(): void
     {
         $this->snapshot = ['period' => ['starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'], 'sources' => []];
@@ -220,9 +273,10 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
     /**
      * Dar činnosti v testu hradící náklad: přímo do výnosů s vazbou financování, nebo čerpání modulu fondů na náklad.
      * Čerpání je dar na majetek, jehož výnos jde do testu tohoto roku; přijetí na fond je z dřívějšího roku (`prior`),
-     * nebo řádek téhož posouzení (`tested`).
+     * nebo řádek téhož posouzení (`tested`). U `takeover` je čerpání neosvobozený dar mimo majetek s přijetím v témže
+     * posouzení, jehož výsledek testu převezme; `$declared` je u něj uvedený výsledek testu přijetí (`receipt.regime`).
      */
-    private function gift(string $variant, string $receipt, int $activity, string $cost, int $amount): void
+    private function gift(string $variant, string $receipt, int $activity, string $cost, int $amount, ?string $declared = null): void
     {
         $facts = ['claim_exemption' => false, 'asset_purpose' => false, 'income_treatment' => 'nonbusiness_activity',
             'income_attribution_evidence' => self::EVIDENCE];
@@ -232,6 +286,12 @@ final class J6CapitalReleaseTestOrderTest extends TestCase
             return;
         }
         $release = ['fund_release' => ['mode' => 'capital', 'receipt_line_id' => 2, 'cost_line_id' => (int) substr($cost, 5), 'capital_endowment' => false]];
+        if ($receipt === 'takeover') {
+            $this->source('line:2', 'receipt', $amount, $activity, ['title' => 'gift', 'facts' => $facts]);
+            $this->source('line:3', 'revenue', $amount, $activity, ['title' => 'gift', 'facts' => ['claim_exemption' => false,
+                'asset_purpose' => false, 'receipt' => ['line_id' => 2] + ($declared === null ? [] : ['regime' => $declared])]], $release);
+            return;
+        }
         $facts = ['asset_purpose' => true] + $facts;
         if ($receipt === 'tested') $this->source('line:2', 'receipt', $amount, $activity, ['title' => 'gift', 'facts' => $facts]);
         $this->source('line:3', 'revenue', $amount, $activity, ['title' => 'gift', 'facts' => $facts + ['receipt' => ['line_id' => 2]]], $release);

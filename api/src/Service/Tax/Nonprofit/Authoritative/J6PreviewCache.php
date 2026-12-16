@@ -34,8 +34,9 @@ final class J6PreviewCache
 
     public function read(string $token, J6PreviewIdentity $identity, string $kind, int $page, ?int $now = null): array
     {
+        // Souhrn činností (`activity`) je jen k zobrazení: do otisku náhledu nepatří, hash stránky se ověřuje stejně.
         if (in_array($kind, ['funding_reference', 'funding_history'], true)) J6SourceEvidencePageHasher::kind($kind);
-        else J6CalculationPageHasher::kind($kind);
+        elseif ($kind !== 'activity') J6CalculationPageHasher::kind($kind);
         if ($page < 0) throw new \InvalidArgumentException('J6 preview page is invalid.');
         $directory = $this->previewPath($token, true);
         $metadata = $this->metadata($directory);

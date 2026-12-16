@@ -45,6 +45,30 @@ final class J6HttpCursorTest extends TestCase
         ]);
     }
 
+    /** Kurzor téhož vlastníka, revize a stránkování s jiným filtrem je chybný požadavek (400), ne zastaralý kurzor. */
+    public function testCursorOfAnotherFilterIsInvalidInput(): void
+    {
+        $cursor = new J6HttpCursor($this->encryption());
+        foreach ([[['source_id' => 'line:1'], ['source_id' => 'line:2']], [null, ['source_id' => 'line:1']], [['source_id' => 'line:1'], null]] as [$from, $to]) {
+            $token = $cursor->encode($this->context() + ($from === null ? [] : ['filter' => $from]), 1);
+            try {
+                $cursor->decode($token, $this->context() + ($to === null ? [] : ['filter' => $to]));
+                self::fail('Cursor crossed its filter');
+            } catch (NonprofitTaxAssessmentException $error) {
+                self::assertSame(['invalid_input', 400], [$error->errorCode, $error->httpStatus], json_encode([$from, $to]));
+            }
+        }
+        $token = $cursor->encode($this->context() + ['filter' => ['source_id' => 'line:1']], 1);
+        $stale = $this->context();
+        $stale['revision']++;
+        try {
+            $cursor->decode($token, $stale + ['filter' => ['source_id' => 'line:2']]);
+            self::fail('Stale cursor was accepted');
+        } catch (NonprofitTaxAssessmentException $error) {
+            self::assertSame(['nonprofit_tax_cursor_stale', 409], [$error->errorCode, $error->httpStatus], 'Jiná revize je zastaralá i při jiném filtru.');
+        }
+    }
+
     #[DataProvider('boundaries')]
     public function testCursorCannotCrossAnyOwnerRevisionOrPoolBoundary(string $key): void
     {

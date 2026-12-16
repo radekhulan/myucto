@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Nonprofit;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6InBatch;
 use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
 use MyInvoice\Service\Accounting\AccountRoleResolver;
 use MyInvoice\Repository\NonprofitTaxSnapshotManifestRepository;
@@ -62,6 +63,9 @@ final readonly class NonprofitGiftElectionGuard
         private NonprofitFundDecreases $decreases,
         private NonprofitTaxSnapshotManifestRepository $manifests,
         private NonprofitLegalProfileService $legalProfiles,
+        // Mezipaměť z kontejneru (bez výchozí hodnoty: kontejner ji jinak nevloží a test by psal do skutečného úložiště).
+        private J6HistoryProjectionCache $historyCache,
+        private GiftElectionReadMemo $memo = new GiftElectionReadMemo(),
     ) {}
 
     /** Zařazení výnosu, které most DPPO vyloučí z výsledku (ř. 109, 110, 101, 100, 120, 140): storno s ním základ nesnižuje. */
@@ -81,10 +85,21 @@ final readonly class NonprofitGiftElectionGuard
      */
     public function assert(int $supplierId, int $periodId, iterable $current, ?string $profile, ?int $currentId = null): void
     {
+        $this->check($this->historyState($supplierId, $periodId, $profile, $currentId), $supplierId, $periodId, $current);
+    }
+
+    /**
+     * Kontroly {@see assert()} nad předem načteným stavem historie: potvrzení (stav se zámkem) i nabídka řádků přijetí
+     * ({@see receiptCandidates()}, stav bez zámku, jeden pro všechny posuzované řádky). Stav se předává hodnotou.
+     *
+     * @param array<string,mixed> $state {@see historyState()}
+     * @param iterable<array<string,mixed>> $current řádky potvrzované revize ve tvaru {@see electionRow()}
+     */
+    private function check(array $state, int $supplierId, int $periodId, iterable $current): void
+    {
         ['binds' => $binds, 'elections' => $elections, 'bound' => $bound, 'receipts' => $receipts, 'assessed' => $assessedReceipts,
             'releases' => $releases, 'drawn' => $drawn, 'manual' => $manual, 'fund_revenues' => $fundRevenues,
-            'reversal_rows' => $reversalRows, 'effective_revisions' => $effectiveRevisions]
-            = $this->historyState($supplierId, $periodId, $profile, $currentId);
+            'reversal_rows' => $reversalRows, 'effective_revisions' => $effectiveRevisions, 'current_read' => $read] = $state;
         $currentRows = [];
         $gifts = [];
         $others = [];
@@ -127,26 +142,27 @@ final readonly class NonprofitGiftElectionGuard
         }
         if (array_intersect_key($gifts, $others) !== []) self::inconsistent();
         $this->assertOwnElections($supplierId, $releases, $receipts, $assessedReceipts, $binds);
-        $this->assertReversalsKeepClassification($supplierId, $fundRevenues, $reversalRows, $currentRows, $effectiveRevisions);
+        $this->assertReversalsKeepClassification($supplierId, $fundRevenues, $reversalRows, $currentRows, $effectiveRevisions, $read);
         // Ruční zúčtování, jehož zápis je stornovaný, přijetí nečerpá (stornovací řádek je záporný): storno ruší zúčtování
         // celé, bez ohledu na rok, navázání stornovacího řádku a posouzení roku zúčtování (stejně v modulu fondů).
         // Ruční protizápis (záporné zúčtování bez storna) čerpání nevrací: nenese vazbu na zúčtování, které vyrovnává,
         // a po odvolání či přenavázání toho zúčtování by zvedl strop přijetí. Řádky potvrzované revize zůstanou
         // v kontrolách odkazu na přijetí i s nulovou částkou.
-        $voided = $this->decreases->voidedFundLines($supplierId, array_map(static fn (array $row): int => (int) $row['fund_line'], $manual), true);
+        $voided = $this->voided($supplierId, $manual, $read);
         foreach ($manual as $row) {
             $amount = isset($voided[(int) $row['fund_line']]) ? 0 : max(0, (int) $row['amount']);
             if ($row['period'] === null) $currentDrawn[$row['origin']] = ($currentDrawn[$row['origin']] ?? 0) + $amount;
             elseif ($amount > 0) $drawn[$row['period']][$row['origin']] = ($drawn[$row['period']][$row['origin']] ?? 0) + $amount;
         }
         // Úbytek potvrzované revize, jehož storno je už zaúčtované (v pozdějším roce), přijetí nesnižuje.
-        $reversed = $this->decreases->reversedLines($supplierId, array_column($currentReturns, 'line'), true);
+        $reversed = $this->memo->byId('reversed:' . (int) $read, array_map('intval', array_column($currentReturns, 'line')),
+            fn (array $ids): array => $this->decreases->reversedLines($supplierId, $ids, $read));
         foreach ($currentReturns as $row) {
             if (isset($reversed[(int) $row['line']])) $currentDrawn[$row['origin']] -= (int) $row['amount'];
         }
         // Úbytky fondu ostatních období (vrácení daru a jiná použití) snižují strop přijetí stejně jako v modulu fondů.
-        $returned = $this->decreases->returned($supplierId, [...array_keys($currentDrawn),
-            ...array_keys(array_filter($receipts, static fn (array $receipt): bool => $receipt['current']))], $periodId, true);
+        $returned = $this->returnedFrom($supplierId, array_values(array_unique([...array_keys($currentDrawn),
+            ...array_keys(array_filter($receipts, static fn (array $receipt): bool => $receipt['current']))])), $periodId, $read);
         if ($returned !== []) $drawn[self::RETURNS] = $returned;
         $this->assertReleases($supplierId, $releases, $receipts);
         $this->assertReceiptsCover($supplierId, $receipts, $drawn, $periodId, $releases, $currentDrawn);
@@ -165,11 +181,13 @@ final readonly class NonprofitGiftElectionGuard
      *
      * @return array<string, mixed>
      */
-    private function historyState(int $supplierId, int $periodId, ?string $profile, ?int $currentId): array
+    private function historyState(int $supplierId, int $periodId, ?string $profile, ?int $currentId, bool $currentRead = true,
+        bool $cachedHistory = false): array
     {
-        $history = array_values(array_filter($this->assessments->confirmedHistory($supplierId, true),
+        if ($cachedHistory && $currentRead) throw new \LogicException('Cached J6 history is read-only.');
+        $history = array_values(array_filter($this->assessments->confirmedHistory($supplierId, $currentRead),
             static fn (array $revision): bool => $currentId === null || (int) $revision['id'] !== $currentId));
-        [$binds, $historicalElectionKinds] = $this->historicalElectionKinds($supplierId, $periodId, $profile, $history);
+        [$binds, $historicalElectionKinds] = $this->historicalElectionKinds($supplierId, $periodId, $profile, $history, $currentRead);
         $elections = [];
         $bound = [];
         $uncertainElections = [];
@@ -194,7 +212,7 @@ final readonly class NonprofitGiftElectionGuard
             $electionKind = $historicalElectionKinds[$revisionId] ?? null;
             $drawn[$period] = [];
             if ($isEffective) $effectiveRevisions[$period] = $revision;
-            foreach ($this->rowsOf($revision) as $row) {
+            foreach ($cachedHistory ? $this->cachedRowsOf($revision) : $this->rowsOf($revision) as $row) {
                 // Jen zařazení a účelové určení: výnosy 648 všech let se drží do konce kontroly.
                 if ($isEffective && $row['fund_revenue']) $fundRevenues[$row['line']] = ['classification' => $row['classification'], 'asset' => $row['asset'],
                     'period' => $period, 'legacy' => !$row['fund_release_known']];
@@ -239,7 +257,7 @@ final readonly class NonprofitGiftElectionGuard
         }
         return ['binds' => $binds, 'elections' => $elections, 'bound' => $bound, 'receipts' => $receipts, 'assessed' => $assessedReceipts,
             'releases' => $releases, 'drawn' => $drawn, 'manual' => $manual, 'fund_revenues' => $fundRevenues,
-            'reversal_rows' => $reversalRows, 'effective_revisions' => $effectiveRevisions];
+            'reversal_rows' => $reversalRows, 'effective_revisions' => $effectiveRevisions, 'current_read' => $currentRead];
     }
 
     /**
@@ -322,12 +340,7 @@ final readonly class NonprofitGiftElectionGuard
         foreach ($releases as $release) {
             if (!$release['current'] && !$release['effective']) continue;
             $receipt = $receipts[$release['origin']] ?? null;
-            if ($receipt === null || ($release['returned'] ?? false)) continue;
-            $gift = $receipt['title'] === 'gift';
-            $same = $gift === ($release['title'] === 'gift') && (!$gift || ($release['claim_exemption'] === $receipt['claim_exemption']
-                && ($release['asset'] === null || $receipt['asset'] === null || $release['asset'] === $receipt['asset'])
-                && ($release['settled'] === null || $receipt['settled'] === null || $release['settled'] === $receipt['settled'])));
-            if ($same) continue;
+            if ($receipt === null || ($release['returned'] ?? false) || self::releaseTakesOverReceipt($release, $receipt)) continue;
             if ($release['current'] && $receipt['current']) self::inconsistent();
             if ($release['current']) self::locked();
             $lockedPeriods[$release['period']] = true;
@@ -365,6 +378,22 @@ final readonly class NonprofitGiftElectionGuard
             }
         }
         if ($periods !== []) $this->lockedByReleases($supplierId, array_keys($periods), 'cover');
+    }
+
+    /** @param list<array<string,mixed>> $manual ruční zúčtování @return array<int,mixed> stornované řádky fondu (zapamatované pro nabídku) */
+    private function voided(int $supplierId, array $manual, bool $read): array
+    {
+        return $this->memo->byId('voided:' . (int) $read, array_map(static fn (array $row): int => (int) $row['fund_line'], $manual),
+            fn (array $ids): array => $this->decreases->voidedFundLines($supplierId, $ids, $read));
+    }
+
+    /** Zúčtování převzalo rozhodnutí přijetí: titul, volbu osvobození, účelové určení a výsledek ročního testu ({@see assertReleases()}). */
+    private static function releaseTakesOverReceipt(array $release, array $receipt): bool
+    {
+        $gift = $receipt['title'] === 'gift';
+        return $gift === ($release['title'] === 'gift') && (!$gift || ($release['claim_exemption'] === $receipt['claim_exemption']
+            && ($release['asset'] === null || $receipt['asset'] === null || $release['asset'] === $receipt['asset'])
+            && ($release['settled'] === null || $receipt['settled'] === null || $release['settled'] === $receipt['settled'])));
     }
 
     /** @return array<int,int> období => id poslední revize, je-li potvrzená (odvolaná období chybí) */
@@ -411,10 +440,12 @@ final readonly class NonprofitGiftElectionGuard
      */
     private function lockedByReleases(int $supplierId, array $periods, string $reason): never
     {
-        $marks = implode(',', array_fill(0, count($periods), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT starts_on, ends_on FROM accounting_periods WHERE supplier_id=? AND id IN ({$marks}) ORDER BY starts_on");
-        $stmt->execute([$supplierId, ...$periods]);
-        $labels = implode(', ', array_map(static fn (array $bounds): string => $bounds['starts_on'] . ' – ' . $bounds['ends_on'], $stmt->fetchAll(PDO::FETCH_ASSOC)));
+        // Nabídka přijetí potřebuje jen výsledek kontroly, výpis období se čte jen u potvrzení.
+        if ($this->memo->active()) self::locked();
+        $bounds = J6InBatch::fetchAll($this->db->pdo(), 'SELECT starts_on, ends_on FROM accounting_periods WHERE supplier_id=? AND id IN ({in})',
+            [$supplierId], $periods);
+        usort($bounds, static fn (array $a, array $b): int => $a['starts_on'] <=> $b['starts_on']);
+        $labels = implode(', ', array_map(static fn (array $row): string => $row['starts_on'] . ' – ' . $row['ends_on'], $bounds));
         throw new NonprofitTaxAssessmentException('nonprofit_tax_gift_election_locked', match ($reason) {
             'revisable' => 'Rozhodnutí o daru přijatém na fond převzalo potvrzené zúčtování v obdobích ' . $labels
                 . '. Nejdřív posouzení těchto období odvolejte, potom potvrďte toto období a zúčtování posuďte znovu.',
@@ -443,13 +474,10 @@ final readonly class NonprofitGiftElectionGuard
     {
         $sources = array_filter(array_map(static fn (array $release): ?int => $release['current'] ? ($release['source_line'] ?? null) : null, $releases));
         $lines = $this->fundLines($supplierId, array_values(array_unique([...array_keys($drawn), ...$sources])));
-        $roles = AccountRoleResolver::fromConnection($this->db);
+        $roles = $this->memo->once('roles', fn (): AccountRoleResolver => AccountRoleResolver::fromConnection($this->db));
         foreach ($drawn as $line => $amount) {
             $receipt = $lines[$line] ?? null;
-            if ($receipt === null || $receipt['side'] !== 'credit'
-                || !str_starts_with($receipt['account_code'], $roles->forDate($supplierId, $receipt['entry_date'])->account('result.funds'))) {
-                NonprofitTaxRules::invalid('Odkaz na přijetí daru musí být kreditní řádek fondu.');
-            }
+            if (!self::isFundReceipt($roles, $supplierId, $receipt)) NonprofitTaxRules::invalid('Odkaz na přijetí daru musí být kreditní řádek fondu.');
             $available = self::available($receipt);
             if ($amount > $available) {
                 NonprofitTaxRules::invalid($available === 0 ? 'Stornované přijetí na fond nelze čerpat.'
@@ -459,50 +487,381 @@ final readonly class NonprofitGiftElectionGuard
         $fundLines = [];
         foreach ($releases as $release) {
             if (!$release['current']) continue;
-            $source = $release['source_line'] ?? null;
-            // Zdroj modulu fondů evidovaný na převedeném počátečním stavu: čerpání odkazuje na původní přijetí
-            // téže analytiky fondu (strop, volba i příděl ze zisku se posuzují u něj).
-            if ($source !== null && $source !== $release['origin']) {
-                if (!(bool) ($lines[$source]['carried'] ?? false)) NonprofitTaxRules::invalid('Čerpání fondu musí odkazovat na přijetí, ze kterého modul fondů čerpá.');
-                if (($lines[$release['origin']]['account_code'] ?? null) !== $lines[$source]['account_code']) {
-                    NonprofitTaxRules::invalid('Zúčtování fondu musí čerpat ze stejného analytického účtu fondu, na jehož řádek odkazuje.');
-                }
-                // Převedený zůstatek pochází z přijetí před otevřením; pozdější přijetí téže analytiky jeho původem není.
-                if (($lines[$release['origin']]['entry_date'] ?? '') >= $lines[$source]['entry_date']) {
-                    NonprofitTaxRules::invalid('Zdroj modulu fondů je evidovaný na počátečním stavu fondu. Odkažte na přijetí téže analytiky zaúčtované před tímto počátečním stavem.');
-                }
-            }
-            $origin = $lines[$release['origin']] ?? null;
-            if (($release['fund_line'] ?? null) !== null && $release['date'] !== null && ($origin['entry_date'] ?? '') > $release['date']) {
-                NonprofitTaxRules::invalid($release['returned']
-                    ? 'Úbytek fondu může odkazovat jen na přijetí daru zaúčtované nejpozději v den úbytku.'
-                    : 'Zúčtování fondu může odkazovat jen na přijetí zaúčtované nejpozději v den zúčtování.');
-            }
-            if ($release['returned'] ?? false) {
-                // Úbytek fondu snižuje strop jen přijatého daru, který mu předchází (ne příděl ze zisku ani částku, která není příjmem).
-                if ((bool) ($origin['from_profit'] ?? false) || ($receipts[$release['origin']]['title'] ?? 'gift') !== 'gift') {
-                    NonprofitTaxRules::invalid('Úbytek fondu může odkazovat jen na přijetí daru na fond, ne na příděl ze zisku nebo částku, která není příjmem.');
-                }
-            }
-            // Počáteční stav fondu, kterému předchází pohyb téhož účtu, jen převádí zůstatek z dřívějších období: čerpalo
-            // by se dvakrát (z přijetí i z jeho převodu) a původ zůstatku (dar, příděl ze zisku) je dohledatelný.
-            if ((bool) ($lines[$release['origin']]['carried'] ?? false)) {
-                NonprofitTaxRules::invalid($source !== null
-                    ? 'Zdroj modulu fondů je evidovaný na počátečním stavu fondu, který jen převádí zůstatek z dřívějšího období. V rozhodnutí čerpání odkažte na původní řádek přijetí na fond téže analytiky (u fondu ze zisku na jeho příděl).'
-                    : 'Počáteční stav fondu jen převádí zůstatek z dřívějšího období. Odkažte na řádek přijetí na fond, ze kterého se čerpá (u fondu ze zisku na jeho příděl).');
-            }
-            if ($release['title'] === 'gift') {
-                // Fond vytvořený přídělem ze zisku (vyhl. 504 § 9 odst. 2) není bezúplatný příjem: zúčtování z něj nemůže být darem.
-                if ((bool) ($lines[$release['origin']]['from_profit'] ?? false)) {
-                    NonprofitTaxRules::invalid('Řádek fondu vznikl přídělem ze zisku, jeho zúčtování nelze posoudit jako dar.');
-                }
-                if (!isset($receipts[$release['origin']]) && !$release['documented']) {
-                    NonprofitTaxRules::invalid('Přijetí daru nemá potvrzené posouzení svého období. Potvrďte nejdřív posouzení období přijetí, nebo doložte, jak se s darem v roce přijetí naložilo.');
-                }
-            }
+            $error = self::releaseError($release, $lines, $receipts);
+            if ($error !== null) NonprofitTaxRules::invalid($error);
             if (($release['fund_line'] ?? null) !== null) $fundLines[$release['fund_line']] = $release['origin'];
         }
-        $this->assertSameFundAccount($supplierId, $fundLines, $lines);
+        if ($fundLines === []) return;
+        $codes = $this->fundAccountCodes($supplierId, array_keys($fundLines));
+        foreach ($fundLines as $fundLine => $receipt) {
+            if (!isset($codes[$fundLine][$lines[$receipt]['account_code'] ?? ''])) {
+                NonprofitTaxRules::invalid('Zúčtování fondu musí čerpat ze stejného analytického účtu fondu, na jehož řádek odkazuje.');
+            }
+        }
+    }
+
+    /** Řádků deníku, které výběr kandidátů na odkaz na přijetí posoudí v jednom volání (10 dávek po 500). */
+    private const int CANDIDATE_BATCH = 500;
+    private const int CANDIDATE_BATCHES = 10;
+
+    /**
+     * Řádky deníku, které potvrzení přijme jako odkaz na přijetí (`facts.receipt.line_id`) u řádku podkladu konceptu:
+     * zúčtování z fondu (výnos s `fund_release`) nebo úbytek fondu. Výběr z deníku je jen hrubé zúžení (kreditní řádky
+     * účtů fondu, na které se smí odkazovat) a levné předběžné kontroly ({@see plausibleReceipts()}); o každém řádku
+     * pak rozhodnou tytéž kontroly jako při potvrzení ({@see check()}) nad potvrzenou historií (čtenou bez zámku)
+     * a řádky konceptu, které se téhož přijetí týkají (jeho rozhodnutí přijetí a ostatní čerpání, `$current`):
+     * shoda titulu a volby s rozhodnutím přijetí, nevratná volba, strop přijetí včetně čerpání téhož konceptu,
+     * odkaz na řádek fondu, datum, analytika a příděl ze zisku. Pravidlo kalkulátoru ({@see NonprofitTaxRules::fundReceipt()})
+     * se volá zvlášť. Kontrolu storna zúčtování z dřívějšího roku (zařazení výnosu) nabídka nepouští: nezávisí na odkazu
+     * na přijetí, ale na zařazení řádku, které vznikne až výpočtem.
+     *
+     * Rozhodnutí řádku podkladu (`$decision`): titul a fakta, která editor zná (`claim_exemption`, `asset_purpose`).
+     * Chybějící titul a fakta převezme z rozhodnutí přijetí (potvrzeného nebo v konceptu), jako to čerpání dělá; přijetí
+     * bez rozhodnutí se posoudí jako dar a u volby osvobození projde, je-li přijatelná aspoň jedna. Dar, jehož přijetí
+     * rozhodnutí nemá, projde jen s doložením zacházení (`needs_treatment_evidence`).
+     *
+     * @param array<string,mixed> $source řádek podkladu konceptu (`kind`, `line_id`, `date`, `amount_cents`, případně `fund_release`)
+     * @param array{title?: ?string, facts?: array<string,mixed>} $decision rozhodnutí řádku podkladu z editoru
+     * @param callable(list<int>): array<int,list<array<string,mixed>>> $current řádky konceptu ve tvaru {@see electionRow()}
+     *        k daným přijetím (rozhodnutí přijetí a čerpání ostatních řádků, bez řádku podkladu)
+     * @return array{rows: array<int,array<string,mixed>>, next: ?int} přijaté řádky podle id (vzestupně) a id, za kterým
+     *         výběr pokračuje
+     */
+    public function receiptCandidates(int $supplierId, int $periodId, array $source, array $decision, ?string $profile, int $after, int $limit,
+        callable $current): array
+    {
+        return $this->memo->run(fn (): array => $this->candidatePage($supplierId, $periodId, $source, $decision, $profile, $after, $limit, $current));
+    }
+
+    /** @return array{rows: array<int,array<string,mixed>>, next: ?int} */
+    private function candidatePage(int $supplierId, int $periodId, array $source, array $decision, ?string $profile, int $after, int $limit,
+        callable $current): array
+    {
+        if ($supplierId <= 0 || $after < 0 || $limit < 1 || $limit > 100) throw new \InvalidArgumentException('Receipt candidate page is invalid.');
+        $release = self::sourceRelease($source, $decision['title'] ?? null);
+        [$accounts, $codes] = $this->candidateAccounts($supplierId, $release);
+        if ($accounts === []) return ['rows' => [], 'next' => null];
+        $marks = implode(',', array_fill(0, count($accounts), '?'));
+        // Zúčtování a úbytek smí odkazovat jen na přijetí zaúčtované nejpozději v jejich den (releaseError): zúžení dotazu.
+        $dated = $release['fund_line'] !== null && $release['date'] !== null;
+        // Po indexu (firma, účet) v pořadí id: řádků účtů fondu je málo a dávka končí limitem (bez řazení celé firmy).
+        $stmt = $this->db->pdo()->prepare("SELECT STRAIGHT_JOIN r.id FROM journal_entry_lines r FORCE INDEX (idx_jel_supplier_account)
+            JOIN journal_entries e ON e.supplier_id=r.supplier_id AND e.id=r.entry_id
+            WHERE r.supplier_id=? AND r.account_id IN ({$marks}) AND r.side='credit' AND r.id>? AND e.posted_at IS NOT NULL"
+            . ($dated ? ' AND e.entry_date<=?' : '') . ' ORDER BY r.id LIMIT ' . self::CANDIDATE_BATCH);
+        $state = $index = null;
+        $rows = [];
+        for ($batch = 0; $batch < self::CANDIDATE_BATCHES; ++$batch) {
+            $stmt->execute([$supplierId, ...$accounts, $after, ...($dated ? [$release['date']] : [])]);
+            $ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+            if ($ids === []) return ['rows' => $rows, 'next' => null];
+            // Nabídka jen čte: potvrzená historie bez zámku (potvrzení si zámek bere samo), v jednom snímku transakce volajícího.
+            $state ??= $this->historyState($supplierId, $periodId, $profile, null, false, true);
+            if ($index === null) {
+                $index = self::offerIndex($state);
+                // Storna ručních zúčtování historie jedním dotazem pro celou nabídku (kontrola kandidáta čte jen svá přijetí).
+                $this->voided($supplierId, $state['manual'], false);
+            }
+            [$plausible, $lines] = $this->plausibleReceipts($supplierId, $source, $release, $codes, $state, $ids);
+            $draft = $plausible === [] ? [] : $current(array_keys($plausible));
+            $elsewhere = $plausible === [] ? [] : $this->drawnElsewhere($supplierId, $periodId, $state['drawn'], $state['manual'], array_keys($plausible));
+            // Čtení kontrol potvrzení pro celou dávku najednou (řádky přijetí načetl už předběžný výběr).
+            if ($plausible !== []) $this->openingLines($supplierId, array_keys($plausible));
+            foreach ($plausible as $id => $flags) {
+                $verdict = $this->evaluate($state, $index, $supplierId, $periodId, $source, $decision, $id, $draft[$id] ?? []);
+                if ($verdict === null) continue;
+                $drawnHere = 0;
+                foreach ($draft[$id] ?? [] as $row) if (($row['release'] ?? false) === true) $drawnHere += max(0, (int) $row['amount']);
+                $rows[$id] = ['remaining_cents' => self::available($lines[$id]) - ($elsewhere[$id] ?? 0) - $drawnHere] + $verdict + $flags;
+                if (count($rows) === $limit) return ['rows' => $rows, 'next' => $id];
+            }
+            $after = $ids[array_key_last($ids)];
+            if (count($ids) < self::CANDIDATE_BATCH) return ['rows' => $rows, 'next' => null];
+        }
+        return ['rows' => $rows, 'next' => $after];
+    }
+
+    /**
+     * Rozhodne o jednom řádku přijetí kontrolami potvrzení ({@see check()}): řádek podkladu odkazující na přijetí `$id`
+     * spolu s řádky konceptu téhož přijetí.
+     *
+     * @param array<string,mixed> $index {@see offerIndex()} stavu `$state`
+     * @param list<array<string,mixed>> $draft řádky konceptu téhož přijetí ({@see electionRow()})
+     * @return ?array{needs_treatment_evidence:bool, decided_in_draft:bool, receipt_title:?string, receipt_claim_exemption:mixed}
+     */
+    private function evaluate(array $state, array $index, int $supplierId, int $periodId, array $source, array $decision, int $id, array $draft): ?array
+    {
+        $receipt = null;
+        foreach ($draft as $row) if (($row['receipt'] ?? false) === true && $row['line'] === $row['origin']) $receipt = $row;
+        $inDraft = $receipt !== null;
+        $receipt ??= $state['receipts'][$id] ?? null;
+        $decrease = ($source['kind'] ?? null) === 'fund_decrease';
+        $facts = is_array($decision['facts'] ?? null) ? $decision['facts'] : [];
+        // Bez titulu v editoru se zkusí dar i titul výnosu, který darem není (strážce rozlišuje jen dar a ostatní):
+        // nabídne se přijetí, které potvrzení přijme aspoň s jedním z nich.
+        $titles = isset($decision['title']) ? [$decision['title']] : ($decrease ? ['gift_returned'] : ['gift', 'other_taxable']);
+        if (!array_key_exists('asset_purpose', $facts) && is_bool($receipt['asset'] ?? null)) $facts['asset_purpose'] = $receipt['asset'];
+        foreach ($titles as $title) {
+            $claims = array_key_exists('claim_exemption', $facts) ? [$facts['claim_exemption']]
+                : ($receipt !== null ? [$receipt['claim_exemption']] : ($title === 'gift' ? [false, true] : [null]));
+            foreach ([false, true] as $documented) {
+                // Doložení zacházení se zkouší jen u daru, jehož přijetí rozhodnutí nemá (jinak ho potvrzení nežádá).
+                if ($documented && ($title !== 'gift' || $receipt !== null)) break;
+                foreach ($claims as $claim) {
+                    // Výsledek ročního testu roku přijetí uvedený u odkazu v editoru porovná strážce stejně jako při potvrzení.
+                    $reference = ['line_id' => $id] + ($documented ? ['treatment_evidence' => 'nabídka'] : [])
+                        + (is_string($facts['receipt']['regime'] ?? null) ? ['regime' => $facts['receipt']['regime']] : []);
+                    $candidate = self::electionRow($source + ['decision' => ['title' => $title,
+                        'facts' => ['receipt' => $reference] + ($claim === null ? [] : ['claim_exemption' => $claim]) + $facts], 'classification' => []]);
+                    if ($candidate === null) return null;
+                    // Zařazení výnosu vznikne až výpočtem: kontrola storna zúčtování (assertReversalsKeepClassification) se nepouští.
+                    $candidate['fund_revenue'] = false;
+                    $candidate['reversed_line'] = null;
+                    $current = [$candidate, ...$draft];
+                    try {
+                        $this->check(self::offerState($state, $index, $current), $supplierId, $periodId, $current);
+                    } catch (NonprofitTaxAssessmentException) {
+                        continue;
+                    }
+                    return ['needs_treatment_evidence' => $documented, 'decided_in_draft' => $inDraft,
+                        'receipt_title' => $receipt === null ? null : (string) $receipt['title'],
+                        'receipt_claim_exemption' => $receipt['claim_exemption'] ?? null];
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Index potvrzené historie pro nabídku přijetí: stav historie je jeden pro celou nabídku, kontrola každého kandidáta
+     * ({@see check()}) pak dostane jen řádky historie, které její výsledek mohou ovlivnit ({@see offerState()}). Práce na
+     * kandidáta tak nezávisí na velikosti historie čerpání (bez indexu každá kontrola kopírovala a procházela celou historii).
+     * Kromě řádků podle přijetí (`origin`), řádku čerpání (`own`) a stornovaného výnosu nese index i to, co v historii
+     * neprojde samo o sobě a odmítne tak každého kandidáta: rozpor doložených prohlášení téhož čerpání (`conflicting`,
+     * assertOwnElections) a platné zúčtování, které nepřevzalo rozhodnutí svého přijetí (`failing`, assertReleases).
+     *
+     * @param array<string,mixed> $state {@see historyState()}
+     * @return array<string,mixed>
+     */
+    private static function offerIndex(array $state): array
+    {
+        $byOrigin = $byOwn = $manual = $reversals = $failing = $conflicting = $claims = [];
+        foreach ($state['releases'] as $position => $release) {
+            $byOrigin[$release['origin']][] = $position;
+            $byOwn[$release['own'] ?? $release['origin']][] = $position;
+            $origin = $release['origin'];
+            if (!$release['current'] && $release['title'] === 'gift' && ($release['documented'] ?? false)
+                && $release['revision'] <= ($state['assessed'][$origin] ?? PHP_INT_MAX) && !isset($state['assessed'][$origin])) {
+                if (array_key_exists($release['own'], $claims) && $claims[$release['own']] !== $release['claim_exemption']) $conflicting[$release['own']] = true;
+                $claims[$release['own']] = $release['claim_exemption'];
+            }
+            $receipt = $state['receipts'][$origin] ?? null;
+            if (($release['current'] || $release['effective']) && $receipt !== null && !($release['returned'] ?? false)
+                && !self::releaseTakesOverReceipt($release, $receipt)) {
+                $failing[$origin] = true;
+            }
+        }
+        foreach ($state['manual'] as $row) $manual[$row['origin']][] = $row;
+        foreach ($state['reversal_rows'] as $row) $reversals[$row['reversed_line']][] = $row;
+        return ['by_origin' => $byOrigin, 'by_own' => $byOwn, 'manual' => $manual, 'reversals' => $reversals,
+            'failing' => $failing, 'conflicting' => $conflicting];
+    }
+
+    /**
+     * Stav historie zúžený na řádky, které ovlivní kontrolu řádků `$current` ({@see check()}): čerpání a přijetí jejich
+     * přijetí, dřívější revize jejich čerpání (`own`), čerpání podle období jen jejich přijetí a storna jejich výnosů 648.
+     * Řádky historie, které kontrolu odmítnou samy o sobě ({@see offerIndex()}), zůstávají. Ostatní kontroly čtou historii
+     * jen pro přijetí a řádky potvrzované revize, takže zúžený stav dává týž výsledek jako celý.
+     *
+     * @param array<string,mixed> $state {@see historyState()}
+     * @param array<string,mixed> $index {@see offerIndex()}
+     * @param list<array<string,mixed>> $current
+     * @return array<string,mixed>
+     */
+    private static function offerState(array $state, array $index, array $current): array
+    {
+        $origins = $owns = $lines = [];
+        foreach ($current as $row) {
+            $origins[$row['origin']] = true;
+            if (($row['release'] ?? false) === true) $owns[$row['own'] ?? $row['origin']] = true;
+            if (($row['fund_revenue'] ?? false) === true) $lines[$row['line']] = true;
+        }
+        $origins += $index['failing'];
+        $owns += $index['conflicting'];
+        $positions = [];
+        foreach ($origins as $origin => $_) foreach ($index['by_origin'][$origin] ?? [] as $position) $positions[$position] = true;
+        foreach ($owns as $own => $_) foreach ($index['by_own'][$own] ?? [] as $position) $positions[$position] = true;
+        ksort($positions);
+        $releases = [];
+        foreach ($positions as $position => $_) $releases[] = $state['releases'][$position];
+        $manual = $reversals = [];
+        foreach ($origins as $origin => $_) foreach ($index['manual'][$origin] ?? [] as $row) $manual[] = $row;
+        foreach ($lines as $line => $_) foreach ($index['reversals'][$line] ?? [] as $row) $reversals[] = $row;
+        $drawn = [];
+        foreach ($state['drawn'] as $period => $byOrigin) $drawn[$period] = array_intersect_key($byOrigin, $origins);
+        return ['releases' => $releases, 'receipts' => array_intersect_key($state['receipts'], $origins), 'manual' => $manual,
+            'drawn' => $drawn, 'reversal_rows' => $reversals] + $state;
+    }
+
+    /**
+     * Účty, na jejichž kreditní řádky může čerpání odkazovat: u ručního zúčtování a úbytku účty fondu na straně čerpání
+     * ({@see fundAccountCodes()}), u zdroje modulu fondů účet jeho řádku přijetí (převedený počáteční stav odkazuje
+     * na přijetí téže analytiky).
+     *
+     * @return array{list<int>, array<string,int>} id účtů a kódy účtů fondu ručního zúčtování nebo úbytku
+     */
+    private function candidateAccounts(int $supplierId, array $release): array
+    {
+        if ($release['fund_line'] !== null) {
+            $codes = $this->fundAccountCodes($supplierId, [$release['fund_line']])[$release['fund_line']] ?? [];
+            return [array_values(array_unique($codes)), $codes];
+        }
+        $stmt = $this->db->pdo()->prepare('SELECT account_id FROM journal_entry_lines WHERE supplier_id=? AND id=?');
+        $stmt->execute([$supplierId, $release['source_line']]);
+        $account = $stmt->fetchColumn();
+        return [$account === false ? [] : [(int) $account], []];
+    }
+
+    /**
+     * Předběžné kontroly odkazu (podmínky nutné, ne postačující): kreditní řádek fondu, nestornované přijetí, pravidlo
+     * kalkulátoru, {@see releaseError()} vůči potvrzené historii (dar bez rozhodnutí přijetí s doložením) a shoda
+     * analytiky. Rozhodne až {@see evaluate()}.
+     *
+     * @param array<string,mixed> $release čerpání řádku podkladu ({@see sourceRelease()})
+     * @param array<string,int> $codes kódy účtů fondu ručního zúčtování nebo úbytku
+     * @param array<string,mixed> $state {@see historyState()} bez potvrzované revize
+     * @param list<int> $ids
+     * @return array{array<int,array{confirmed:bool, from_profit:bool}>, array<int|string,array<string,mixed>>} řádky a jejich údaje
+     */
+    private function plausibleReceipts(int $supplierId, array $source, array $release, array $codes, array $state, array $ids): array
+    {
+        $lines = $this->fundLines($supplierId, $ids);
+        $sourceLine = $release['source_line'];
+        if ($sourceLine !== null && !isset($lines[$sourceLine])) $lines += $this->fundLines($supplierId, [$sourceLine]);
+        $roles = $this->memo->once('roles', fn (): AccountRoleResolver => AccountRoleResolver::fromConnection($this->db));
+        $accepted = [];
+        foreach ($ids as $id) {
+            $line = $lines[$id] ?? null;
+            if (!self::isFundReceipt($roles, $supplierId, $line) || self::available($line) === 0) continue;
+            try {
+                if (is_array($source['fund_release'] ?? null)) NonprofitTaxRules::fundReceipt(['receipt' => ['line_id' => $id]], $source['fund_release']);
+            } catch (NonprofitTaxAssessmentException) {
+                continue;
+            }
+            // Titul a rozhodnutí přijetí v konceptu tu ještě nejsou: dar se předběžně posoudí s doložením (podmínka nutná).
+            $candidate = ['origin' => $id, 'documented' => true] + $release;
+            if (self::releaseError($candidate, $lines, []) !== null && self::releaseError(['title' => ''] + $candidate, $lines, []) !== null) continue;
+            if ($release['fund_line'] !== null && !isset($codes[$line['account_code']])) continue;
+            $accepted[$id] = ['confirmed' => isset($state['assessed'][$id]), 'from_profit' => (bool) $line['from_profit']];
+        }
+        return [$accepted, $lines];
+    }
+
+    /**
+     * Čerpání řádku podkladu pro hrubý výběr a předběžné kontroly ({@see plausibleReceipts()}), bez odkazu na přijetí.
+     *
+     * @param array<string,mixed> $source
+     * @return array<string,mixed>
+     */
+    private static function sourceRelease(array $source, ?string $title): array
+    {
+        $release = $source['fund_release'] ?? null;
+        $decrease = ($source['kind'] ?? null) === 'fund_decrease';
+        if (!$decrease && (($source['kind'] ?? null) !== 'revenue' || !is_array($release))) {
+            NonprofitTaxRules::invalid('Odkaz na přijetí daru patří jen k zúčtování fondu.', 'facts.receipt');
+        }
+        $line = (int) ($source['line_id'] ?? 0);
+        return ['own' => $line, 'line' => $line, 'current' => true, 'returned' => $decrease, 'documented' => false,
+            'fund_line' => $decrease ? $line : (($release['mode'] ?? null) === 'manual' ? (int) $release['fund_line_id'] : null),
+            'source_line' => !$decrease && ($release['mode'] ?? null) === 'capital' ? (int) $release['receipt_line_id'] : null,
+            'date' => is_string($source['date'] ?? null) ? $source['date'] : null, 'title' => (string) $title];
+    }
+
+    /**
+     * Čerpání přijetí platnými revizemi ostatních období než `$periodId`: zúčtování modulu fondů, ruční zúčtování
+     * bez storna ({@see NonprofitFundDecreases::voidedFundLines()}) a úbytky fondu ({@see NonprofitFundDecreases::returned()}).
+     *
+     * @param array<int,array<int,int>> $drawn období => řádek přijetí => čerpání ({@see historyState()})
+     * @param list<array<string,mixed>> $manual ruční zúčtování platných revizí
+     * @param list<int> $origins
+     * @return array<int,int> řádek přijetí => čerpání v haléřích
+     */
+    private function drawnElsewhere(int $supplierId, int $periodId, array $drawn, array $manual, array $origins): array
+    {
+        $wanted = array_fill_keys($origins, true);
+        $out = [];
+        foreach ($drawn as $period => $byOrigin) {
+            if ($period === $periodId) continue;
+            foreach (array_intersect_key($byOrigin, $wanted) as $origin => $amount) $out[$origin] = ($out[$origin] ?? 0) + $amount;
+        }
+        $manual = array_values(array_filter($manual, static fn (array $row): bool => $row['period'] !== $periodId && isset($wanted[$row['origin']])));
+        $voided = $manual === [] ? [] : $this->memo->byId('voided:0', array_map(static fn (array $row): int => (int) $row['fund_line'], $manual),
+            fn (array $ids): array => $this->decreases->voidedFundLines($supplierId, $ids));
+        foreach ($manual as $row) {
+            if (!isset($voided[(int) $row['fund_line']])) $out[$row['origin']] = ($out[$row['origin']] ?? 0) + max(0, (int) $row['amount']);
+        }
+        foreach ($this->returnedFrom($supplierId, $origins, $periodId, false) as $origin => $amount) $out[$origin] = ($out[$origin] ?? 0) + $amount;
+        return $out;
+    }
+
+    /** Kreditní řádek účtu fondů (role `result.funds` k datu řádku). */
+    private static function isFundReceipt(AccountRoleResolver $roles, int $supplierId, ?array $line): bool
+    {
+        return $line !== null && $line['side'] === 'credit'
+            && str_starts_with($line['account_code'], $roles->forDate($supplierId, $line['entry_date'])->account('result.funds'));
+    }
+
+    /**
+     * Kontroly odkazu jednoho čerpání na přijetí (`origin`) nad řádky {@see fundLines()}: zdroj modulu fondů na počátečním
+     * stavu, datum přijetí, úbytek jen z přijatého daru, převedený počáteční stav a dar z přídělu ze zisku.
+     *
+     * @param array<string,mixed> $release čerpání ve tvaru {@see rowsOf()}
+     * @param array<int|string,array<string,mixed>> $lines
+     * @param array<int,array<string,mixed>> $receipts řádek přijetí => jeho řádek posouzení
+     * @return ?string důvod odmítnutí, null = odkaz projde
+     */
+    private static function releaseError(array $release, array $lines, array $receipts): ?string
+    {
+        $source = $release['source_line'] ?? null;
+        // Zdroj modulu fondů evidovaný na převedeném počátečním stavu: čerpání odkazuje na původní přijetí
+        // téže analytiky fondu (strop, volba i příděl ze zisku se posuzují u něj).
+        if ($source !== null && $source !== $release['origin']) {
+            if (!(bool) ($lines[$source]['carried'] ?? false)) return 'Čerpání fondu musí odkazovat na přijetí, ze kterého modul fondů čerpá.';
+            if (($lines[$release['origin']]['account_code'] ?? null) !== $lines[$source]['account_code']) {
+                return 'Zúčtování fondu musí čerpat ze stejného analytického účtu fondu, na jehož řádek odkazuje.';
+            }
+            // Převedený zůstatek pochází z přijetí před otevřením; pozdější přijetí téže analytiky jeho původem není.
+            if (($lines[$release['origin']]['entry_date'] ?? '') >= $lines[$source]['entry_date']) {
+                return 'Zdroj modulu fondů je evidovaný na počátečním stavu fondu. Odkažte na přijetí téže analytiky zaúčtované před tímto počátečním stavem.';
+            }
+        }
+        $origin = $lines[$release['origin']] ?? null;
+        if (($release['fund_line'] ?? null) !== null && $release['date'] !== null && ($origin['entry_date'] ?? '') > $release['date']) {
+            return $release['returned']
+                ? 'Úbytek fondu může odkazovat jen na přijetí daru zaúčtované nejpozději v den úbytku.'
+                : 'Zúčtování fondu může odkazovat jen na přijetí zaúčtované nejpozději v den zúčtování.';
+        }
+        if ($release['returned'] ?? false) {
+            // Úbytek fondu snižuje strop jen přijatého daru, který mu předchází (ne příděl ze zisku ani částku, která není příjmem).
+            if ((bool) ($origin['from_profit'] ?? false) || ($receipts[$release['origin']]['title'] ?? 'gift') !== 'gift') {
+                return 'Úbytek fondu může odkazovat jen na přijetí daru na fond, ne na příděl ze zisku nebo částku, která není příjmem.';
+            }
+        }
+        // Počáteční stav fondu, kterému předchází pohyb téhož účtu, jen převádí zůstatek z dřívějších období: čerpalo
+        // by se dvakrát (z přijetí i z jeho převodu) a původ zůstatku (dar, příděl ze zisku) je dohledatelný.
+        if ((bool) ($lines[$release['origin']]['carried'] ?? false)) {
+            return $source !== null
+                ? 'Zdroj modulu fondů je evidovaný na počátečním stavu fondu, který jen převádí zůstatek z dřívějšího období. V rozhodnutí čerpání odkažte na původní řádek přijetí na fond téže analytiky (u fondu ze zisku na jeho příděl).'
+                : 'Počáteční stav fondu jen převádí zůstatek z dřívějšího období. Odkažte na řádek přijetí na fond, ze kterého se čerpá (u fondu ze zisku na jeho příděl).';
+        }
+        if ($release['title'] === 'gift') {
+            // Fond vytvořený přídělem ze zisku (vyhl. 504 § 9 odst. 2) není bezúplatný příjem: zúčtování z něj nemůže být darem.
+            if ((bool) ($lines[$release['origin']]['from_profit'] ?? false)) return 'Řádek fondu vznikl přídělem ze zisku, jeho zúčtování nelze posoudit jako dar.';
+            if (!isset($receipts[$release['origin']]) && !$release['documented']) {
+                return 'Přijetí daru nemá potvrzené posouzení svého období. Potvrďte nejdřív posouzení období přijetí, nebo doložte, jak se s darem v roce přijetí naložilo.';
+            }
+        }
+        return null;
     }
 
     /**
@@ -511,14 +870,28 @@ final readonly class NonprofitGiftElectionGuard
      * @param list<int> $ids
      * @return array<int,true>
      */
+    /**
+     * Úbytky fondu ostatních období podle přijetí ({@see NonprofitFundDecreases::returned()}).
+     *
+     * @param list<int> $origins
+     * @return array<int,int>
+     */
+    private function returnedFrom(int $supplierId, array $origins, int $periodId, bool $currentRead): array
+    {
+        return $this->memo->byId('returned:' . $periodId . ':' . (int) $currentRead, array_map('intval', $origins),
+            fn (array $ids): array => $this->decreases->returned($supplierId, $ids, $periodId, $currentRead));
+    }
+
     private function openingLines(int $supplierId, array $ids): array
     {
-        $marks = implode(',', array_fill(0, count($ids), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT l.id FROM journal_entry_lines l
+        return $this->memo->byId('opening', array_map('intval', $ids), fn (array $missing): array => $this->loadOpeningLines($supplierId, $missing));
+    }
+
+    private function loadOpeningLines(int $supplierId, array $ids): array
+    {
+        return array_fill_keys(array_map('intval', J6InBatch::fetchAll($this->db->pdo(), "SELECT l.id FROM journal_entry_lines l
             JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
-            WHERE l.supplier_id=? AND l.id IN ({$marks}) AND " . NonprofitFundOpening::entrySql('e'));
-        $stmt->execute([$supplierId, ...$ids]);
-        return array_fill_keys(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
+            WHERE l.supplier_id=? AND l.id IN ({in}) AND " . NonprofitFundOpening::entrySql('e'), [$supplierId], $ids, [], PDO::FETCH_COLUMN)), true);
     }
 
     /** Částka přijetí, kterou lze čerpat: stornované přijetí (celý zápis i dvojice) nulu. */
@@ -536,8 +909,13 @@ final readonly class NonprofitGiftElectionGuard
      */
     private function fundLines(int $supplierId, array $ids): array
     {
-        $marks = implode(',', array_fill(0, count($ids), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT l.id, e.entry_date, a.account_code, l.side, l.signed_amount,
+        if ($ids === []) return [];
+        return $this->memo->byId('lines', array_map('intval', $ids), fn (array $missing): array => $this->loadFundLines($supplierId, $missing));
+    }
+
+    private function loadFundLines(int $supplierId, array $ids): array
+    {
+        $rows = J6InBatch::fetchAll($this->db->pdo(), "SELECT l.id, e.entry_date, a.account_code, l.side, l.signed_amount,
                 (e.reversed_by IS NOT NULL OR pr.entry_id IS NOT NULL
                     OR EXISTS (SELECT 1 FROM journal_entries original WHERE original.supplier_id=e.supplier_id AND original.reversed_by=e.id)
                     OR EXISTS (SELECT 1 FROM journal_pair_reversals rp WHERE rp.supplier_id=l.supplier_id
@@ -551,42 +929,39 @@ final readonly class NonprofitGiftElectionGuard
             JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
             LEFT JOIN journal_pair_reversals pr ON pr.supplier_id=l.supplier_id AND pr.entry_id=l.entry_id AND pr.pair_no=l.pair_no
             JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
-            WHERE l.supplier_id=? AND l.id IN ({$marks}) AND e.posted_at IS NOT NULL ORDER BY l.id");
-        $stmt->execute([$supplierId, ...$ids]);
-        return array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id');
+            WHERE l.supplier_id=? AND l.id IN ({in}) AND e.posted_at IS NOT NULL ORDER BY l.id", [$supplierId], $ids);
+        return array_column($rows, null, 'id');
     }
 
     /**
      * Ruční zúčtování čerpá z analytického účtu fondu, na který odkazuje: fond ze zisku (jiná analytika) si nesmí
-     * vypůjčit rozhodnutí o daru. Porovnává se se řádky fondu na straně čerpání v téže dvojici, u zápisu bez dvojic
+     * vypůjčit rozhodnutí o daru. Účty třídy 9 na straně čerpání v téže dvojici jako řádek fondu, u zápisu bez dvojic
      * v celém zápisu (složený zápis smí čerpat z více fondů).
      *
-     * @param array<int,int> $fundLines řádek fondu ručního zúčtování => odkazovaný řádek
-     * @param array<int|string,array<string,mixed>> $lines odkazované řádky podle id
+     * @param list<int> $fundLines řádky fondu ručního zúčtování nebo úbytku
+     * @return array<int,array<string,int>> řádek fondu => kód účtu fondu => id účtu
      */
-    private function assertSameFundAccount(int $supplierId, array $fundLines, array $lines): void
+    private function fundAccountCodes(int $supplierId, array $fundLines): array
     {
-        if ($fundLines === []) return;
-        $marks = implode(',', array_fill(0, count($fundLines), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT f.id, a.account_code FROM journal_entry_lines f
+        return $this->memo->byId('codes', array_map('intval', $fundLines), fn (array $missing): array => $this->loadFundAccountCodes($supplierId, $missing));
+    }
+
+    private function loadFundAccountCodes(int $supplierId, array $fundLines): array
+    {
+        $rows = J6InBatch::fetchAll($this->db->pdo(), "SELECT f.id, a.account_code, a.id AS account_id FROM journal_entry_lines f
             JOIN journal_entry_lines o ON o.supplier_id=f.supplier_id AND o.entry_id=f.entry_id AND o.side=f.side
               AND (f.pair_no IS NULL OR o.pair_no=f.pair_no)
             JOIN chart_of_accounts a ON a.supplier_id=o.supplier_id AND a.id=o.account_id AND a.account_code LIKE '9%'
-            WHERE f.supplier_id=? AND f.id IN ({$marks}) ORDER BY f.id");
-        $stmt->execute([$supplierId, ...array_keys($fundLines)]);
+            WHERE f.supplier_id=? AND f.id IN ({in}) ORDER BY f.id", [$supplierId], $fundLines);
         $codes = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $codes[(int) $row['id']][$row['account_code']] = true;
-        foreach ($fundLines as $fundLine => $receipt) {
-            if (!isset($codes[$fundLine][$lines[$receipt]['account_code'] ?? ''])) {
-                NonprofitTaxRules::invalid('Zúčtování fondu musí čerpat ze stejného analytického účtu fondu, na jehož řádek odkazuje.');
-            }
-        }
+        foreach ($rows as $row) $codes[(int) $row['id']][$row['account_code']] = (int) $row['account_id'];
+        return $codes;
     }
 
     /** @param list<array<string,mixed>> $history @return array{bool,array<int,string>} */
-    private function historicalElectionKinds(int $supplierId, int $periodId, ?string $profile, array $history): array
+    private function historicalElectionKinds(int $supplierId, int $periodId, ?string $profile, array $history, bool $currentRead): array
     {
-        $legal = $this->legalProfiles->latest($supplierId, $periodId, true)['profile']['kind'] ?? null;
+        $legal = $this->legalProfiles->latest($supplierId, $periodId, $currentRead)['profile']['kind'] ?? null;
         $binds = self::binding($profile, $profile === $legal);
         $periodBinds = [$periodId => $binds];
         $kinds = [];
@@ -608,10 +983,26 @@ final readonly class NonprofitGiftElectionGuard
         return [$binds, $historical];
     }
 
-    /** Uložená (stránkovaná) revize: řádky i postavení z jejího výsledku. */
-    public function assertRevision(int $supplierId, array $revision, iterable $rows): void
+    /**
+     * Potvrzení stránkované revize konceptu s hlavičkou `$header`: postavení z {@see electionProfile()}, tedy stejné jako
+     * u nabídky přijetí a náhledu obnovy. Musí souhlasit se souhrnem právě spočítaného výsledku (stejný výpočet postavení).
+     */
+    public function assertRevision(int $supplierId, array $revision, iterable $rows, array $header): void
     {
-        $this->assert($supplierId, (int) $revision['period_id'], $rows, $this->funding->profile($revision), (int) $revision['id']);
+        $profile = self::electionProfile($header);
+        if ($profile !== $this->funding->profile($revision)) throw new \LogicException('J6 election profile differs from the calculated summary.');
+        $this->assert($supplierId, (int) $revision['period_id'], $rows, $profile, (int) $revision['id']);
+    }
+
+    /**
+     * Postavení, se kterým strážce posuzuje volby daru konceptu s hlavičkou `$header`: totéž, co výpočet uloží do souhrnu
+     * výsledku (J6AuthoritativeCalculator `profile`): u ruční metody `documented`, jinak postavení pravidel. Jediný zdroj pro
+     * potvrzení ({@see assertRevision()}), nabídku přijetí (J6ReceiptCandidates) i náhled obnovy (J6DraftRestorePlanner).
+     */
+    public static function electionProfile(array $header): ?string
+    {
+        $profile = \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner::posture($header)['profile'];
+        return $profile === '' ? null : $profile;
     }
 
     /** Postavení revize (uložené nebo právě spočítané `['result' => …]`) pro `assert()`. */
@@ -645,6 +1036,19 @@ final readonly class NonprofitGiftElectionGuard
     }
 
     /**
+     * Řádky potvrzené revize pro nabídku přijetí přes {@see J6HistoryProjectionCache} (klíč z id revize a kořenového
+     * otisku jejího výsledku). Revize ve starším formátu (řádky v JSON) se čtou přímo.
+     *
+     * @return iterable<array<string,mixed>>
+     */
+    private function cachedRowsOf(array $revision): iterable
+    {
+        $identity = J6FundingProjection::isPaged($revision) ? $this->funding->resultIdentity($revision) : null;
+        if ($identity === null) return $this->rowsOf($revision);
+        return $this->historyCache->rows((int) $revision['supplier_id'], (int) $revision['id'], $identity, fn (): iterable => $this->rowsOf($revision));
+    }
+
+    /**
      * Řádky uložené revize (původní i stránkované) v jednotném tvaru.
      *
      * @param array<string,mixed> $revision
@@ -655,59 +1059,79 @@ final readonly class NonprofitGiftElectionGuard
         // Stránkovaná revize nemá řádky v JSON; přečte je stejná projekce jako financování.
         foreach ($this->funding->resultPages($revision) as $rows) {
             foreach ($rows as $row) {
-                // Řádek bez původu (starší revize, ne dar) se s žádným darem nepáruje.
-                $receipt = $row['decision']['facts']['receipt'] ?? null;
-                $receiptLine = is_array($receipt) && is_int($receipt['line_id'] ?? null) ? $receipt['line_id'] : null;
-                // Čerpání modulu fondů zná svůj řádek přijetí i pod jiným titulem než dar: s darem ho pak nelze obejít.
-                $release = $row['fund_release'] ?? null;
-                if ($receiptLine === null && is_array($release) && ($release['mode'] ?? null) === 'capital') $receiptLine = (int) $release['receipt_line_id'];
-                $origin = $receiptLine ?? (int) ($row['origin']['line_id'] ?? 0);
-                if ($origin === 0) continue;
-                $isReceipt = ($row['kind'] ?? null) === 'receipt';
-                // Úbytek fondu s odkazem na přijetí (vrácení daru, dar poskytnutý z fondu, jiné použití) snižuje, co lze
-                // z přijetí čerpat: počítá se do stropu přijetí jako čerpání, titul ani volbu daru ale nepřebírá.
-                $returned = ($row['kind'] ?? null) === 'fund_decrease' && $receiptLine !== null;
-                $title = (string) ($row['decision']['title'] ?? '');
-                $claim = $row['decision']['facts']['claim_exemption'] ?? null;
-                $taxedGift = $title === 'gift' && $claim === false;
-                $asset = $row['decision']['facts']['asset_purpose'] ?? null;
-                // Účelové určení na hmotný majetek: u přijetí podle konečného zacházení (i ruční metody), u čerpání z fakt.
-                $asset = $isReceipt ? ($taxedGift ? ($row['classification']['method'] ?? null) === 'deferred' : null)
-                    : ($receiptLine !== null && is_bool($asset) ? $asset : null);
-                // Neosvobozený dar mimo majetek: přičtený v roce přijetí, nebo mimo předmět podle ročního testu činnosti (§ 18a).
-                $settled = !$taxedGift || $asset !== false ? null
-                    : ($isReceipt ? (($row['classification']['regime'] ?? null) === 'out_of_scope' ? 'out_of_scope' : 'subject')
-                        : (is_string($receipt['regime'] ?? null) ? $receipt['regime'] : 'subject'));
-                yield [
-                    'origin' => $origin,
-                    'own' => (int) ($row['origin']['line_id'] ?? 0),
-                    'line' => (int) ($row['line_id'] ?? 0),
-                    'fund_line' => is_array($release) && ($release['mode'] ?? null) === 'manual' ? (int) $release['fund_line_id']
-                        : ($returned ? (int) ($row['line_id'] ?? 0) : null),
-                    // Storno zúčtování z dřívějšího roku: řádek výnosu stornovaného zúčtování; výnos 648 (možné zúčtování) a zařazení.
-                    'reversed_line' => is_array($release) && is_int($release['reversed_line_id'] ?? null) ? $release['reversed_line_id'] : null,
-                    'fund_revenue' => ($row['kind'] ?? null) === 'revenue'
-                        && str_starts_with((string) ($row['account_code'] ?? ''), NonprofitTaxSnapshotBatchReader::FUND_RELEASE_ACCOUNT),
-                    // Výnos 648 posouzený podle pravidel bez fondu (revize před nimi) vazbu na fond nenese.
-                    'fund_release_known' => is_array($release),
-                    'classification' => [(string) ($row['classification']['regime'] ?? ''), (string) ($row['classification']['method'] ?? ''),
-                        (string) ($row['classification']['legal_basis'] ?? '')],
-                    'returned' => $returned,
-                    'date' => is_string($row['date'] ?? null) ? $row['date'] : null,
-                    // Řádek zdroje modulu fondů (u zdroje na převedeném počátečním stavu se liší od odkazovaného přijetí).
-                    'source_line' => is_array($release) && ($release['mode'] ?? null) === 'capital' ? (int) $release['receipt_line_id'] : null,
-                    'title' => $title,
-                    'claim_exemption' => $claim,
-                    'receipt' => $isReceipt,
-                    'release' => $receiptLine !== null,
-                    'asset' => $asset,
-                    'settled' => $settled,
-                    'documented' => is_array($receipt) && is_string($receipt['treatment_evidence'] ?? null)
-                        && trim($receipt['treatment_evidence']) !== '',
-                    'amount' => (int) ($row['amount_cents'] ?? 0),
-                ];
+                $election = self::electionRow($row);
+                if ($election !== null) yield $election;
             }
         }
+    }
+
+    /**
+     * Řádek výsledku (uložené revize, nebo řádek konceptu s rozhodnutím a zařazením) ve tvaru kontrol strážce.
+     * Jediný převod pro historii ({@see rowsOf()}), potvrzení i nabídku řádků přijetí ({@see receiptCandidates()}).
+     *
+     * @param array<string,mixed> $row
+     * @return ?array<string,mixed> null u řádku bez původu (s darem se nepáruje)
+     */
+    public static function electionRow(array $row): ?array
+    {
+        // Řádek bez původu (starší revize, ne dar) se s žádným darem nepáruje. Prázdná pole rozhodnutí jsou neuvedená
+        // (NonprofitTaxDecisionFields::normalize), stejně jako ve výpočtu.
+        $decision = NonprofitTaxDecisionFields::normalize(is_array($row['decision'] ?? null) ? $row['decision'] : []);
+        $receipt = $decision['facts']['receipt'] ?? null;
+        $receiptLine = is_array($receipt) && is_int($receipt['line_id'] ?? null) ? $receipt['line_id'] : null;
+        // Čerpání modulu fondů zná svůj řádek přijetí i pod jiným titulem než dar: s darem ho pak nelze obejít.
+        $release = $row['fund_release'] ?? null;
+        if ($receiptLine === null && is_array($release) && ($release['mode'] ?? null) === 'capital') $receiptLine = (int) $release['receipt_line_id'];
+        $origin = $receiptLine ?? (int) ($row['origin']['line_id'] ?? 0);
+        if ($origin === 0) return null;
+        $isReceipt = ($row['kind'] ?? null) === 'receipt';
+        // Úbytek fondu s odkazem na přijetí (vrácení daru, dar poskytnutý z fondu, jiné použití) snižuje, co lze
+        // z přijetí čerpat: počítá se do stropu přijetí jako čerpání, titul ani volbu daru ale nepřebírá.
+        $returned = ($row['kind'] ?? null) === 'fund_decrease' && $receiptLine !== null;
+        $title = (string) ($decision['title'] ?? '');
+        $claim = $decision['facts']['claim_exemption'] ?? null;
+        $taxedGift = $title === 'gift' && $claim === false;
+        $asset = $decision['facts']['asset_purpose'] ?? null;
+        // Účelové určení na hmotný majetek: u přijetí podle konečného zacházení (i ruční metody), u čerpání z fakt.
+        $asset = $isReceipt ? ($taxedGift ? ($row['classification']['method'] ?? null) === 'deferred' : null)
+            : ($receiptLine !== null && is_bool($asset) ? $asset : null);
+        // Neosvobozený dar mimo majetek: přičtený v roce přijetí, nebo mimo předmět podle ročního testu činnosti (§ 18a).
+        // Přijetí konceptu v ročním testu (`pending`, nabídka přijetí před výpočtem roku) výsledek ještě nemá: null = neporovnává
+        // se. Potvrzení i historie dostávají řádky s vyřešeným testem (J6AuthoritativeCalculator), `pending` v nich není.
+        // Zúčtování: výsledek uvedený u odkazu, jinak zařazení řádku (výpočet převezme výsledek testu přijetí v tomtéž
+        // posouzení, J6AuthoritativeCalculator::takeOverReceiptTest); řádek bez zařazení (kandidát nabídky) = zdaněný.
+        $settled = !$taxedGift || $asset !== false ? null
+            : ($isReceipt ? match ($row['classification']['regime'] ?? null) { 'out_of_scope' => 'out_of_scope', 'pending' => null, default => 'subject' }
+                : (is_string($receipt['regime'] ?? null) ? $receipt['regime']
+                    : (($row['classification']['regime'] ?? null) === 'out_of_scope' ? 'out_of_scope' : 'subject')));
+        return [
+            'origin' => $origin,
+            'own' => (int) ($row['origin']['line_id'] ?? 0),
+            'line' => (int) ($row['line_id'] ?? 0),
+            'fund_line' => is_array($release) && ($release['mode'] ?? null) === 'manual' ? (int) $release['fund_line_id']
+                : ($returned ? (int) ($row['line_id'] ?? 0) : null),
+            // Storno zúčtování z dřívějšího roku: řádek výnosu stornovaného zúčtování; výnos 648 (možné zúčtování) a zařazení.
+            'reversed_line' => is_array($release) && is_int($release['reversed_line_id'] ?? null) ? $release['reversed_line_id'] : null,
+            'fund_revenue' => ($row['kind'] ?? null) === 'revenue'
+                && str_starts_with((string) ($row['account_code'] ?? ''), NonprofitTaxSnapshotBatchReader::FUND_RELEASE_ACCOUNT),
+            // Výnos 648 posouzený podle pravidel bez fondu (revize před nimi) vazbu na fond nenese.
+            'fund_release_known' => is_array($release),
+            'classification' => [(string) ($row['classification']['regime'] ?? ''), (string) ($row['classification']['method'] ?? ''),
+                (string) ($row['classification']['legal_basis'] ?? '')],
+            'returned' => $returned,
+            'date' => is_string($row['date'] ?? null) ? $row['date'] : null,
+            // Řádek zdroje modulu fondů (u zdroje na převedeném počátečním stavu se liší od odkazovaného přijetí).
+            'source_line' => is_array($release) && ($release['mode'] ?? null) === 'capital' ? (int) $release['receipt_line_id'] : null,
+            'title' => $title,
+            'claim_exemption' => $claim,
+            'receipt' => $isReceipt,
+            'release' => $receiptLine !== null,
+            'asset' => $asset,
+            'settled' => $settled,
+            'documented' => is_array($receipt) && is_string($receipt['treatment_evidence'] ?? null)
+                && trim($receipt['treatment_evidence']) !== '',
+            'amount' => (int) ($row['amount_cents'] ?? 0),
+        ];
     }
 
     /**
@@ -723,7 +1147,8 @@ final readonly class NonprofitGiftElectionGuard
      * @param list<array<string,mixed>> $currentRows výnosy 648 a storna potvrzované revize
      * @param array<int,array<string,mixed>> $effectiveRevisions platná revize ostatních období podle období
      */
-    private function assertReversalsKeepClassification(int $supplierId, array $fundRevenues, array $reversalRows, array $currentRows, array $effectiveRevisions): void
+    private function assertReversalsKeepClassification(int $supplierId, array $fundRevenues, array $reversalRows, array $currentRows, array $effectiveRevisions,
+        bool $currentRead = true): void
     {
         // Revizi podle pravidel bez fondu v uzamčeném roce už přehodnotit nejde (rok prověří upozornění fund_rules_outdated,
         // případně dodatečné přiznání). Proti ní projde storno, které základ pozdějšího roku nesnižuje (vyrovná ř. 109,
@@ -738,7 +1163,7 @@ final readonly class NonprofitGiftElectionGuard
         $lockedLegacy = [];
         foreach ($legacyPeriods === [] ? [] : $this->lockedPeriods($supplierId, array_keys($legacyPeriods)) as $period => $_) {
             $revision = $effectiveRevisions[$period] ?? null;
-            if ($revision !== null && J6SourceRules::forRevision($revision, $this->manifests, true) === J6SourceRules::BASE) $lockedLegacy[$period] = true;
+            if ($revision !== null && $this->memo->once('rules:' . (int) $revision['id'] . ':' . (int) $currentRead, fn () => J6SourceRules::forRevision($revision, $this->manifests, $currentRead)) === J6SourceRules::BASE) $lockedLegacy[$period] = true;
         }
         $currentRevenues = [];
         foreach ($currentRows as $row) {
@@ -766,10 +1191,9 @@ final readonly class NonprofitGiftElectionGuard
      */
     private function lockedPeriods(int $supplierId, array $periods): array
     {
-        $marks = implode(',', array_fill(0, count($periods), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT id FROM accounting_periods WHERE supplier_id=? AND id IN ({$marks}) AND status NOT IN ('open','closing')");
-        $stmt->execute([$supplierId, ...$periods]);
-        return array_fill_keys(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
+        return array_fill_keys(array_map('intval', J6InBatch::fetchAll($this->db->pdo(),
+            "SELECT id FROM accounting_periods WHERE supplier_id=? AND id IN ({in}) AND status NOT IN ('open','closing')",
+            [$supplierId], $periods, [], PDO::FETCH_COLUMN)), true);
     }
 
     /**

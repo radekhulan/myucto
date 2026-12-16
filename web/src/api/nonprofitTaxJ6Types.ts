@@ -1,7 +1,7 @@
 import type { JournalSourceRef } from '@/utils/journalSourceLink'
 export type J6ProfileKind = 'narrow_vpp' | 'broad_vpp' | 'non_vpp' | 'svj' | 'documented'
 export type J6PoolKind = 'revenue' | 'expense'
-export type J6PreviewKind = 'decision' | 'result' | 'coverage' | 'usage' | 'funding_reference' | 'funding_history'
+export type J6PreviewKind = 'decision' | 'result' | 'coverage' | 'usage' | 'funding_reference' | 'funding_history' | 'activity'
 export type J6FrozenKind = 'decision' | 'result' | 'coverage' | 'usage'
 
 export interface J6Profile { kind: J6ProfileKind; evidence: string; entity_kind?: string }
@@ -50,7 +50,52 @@ export interface J6Capabilities {
   actions?: Record<J6DraftAction, J6ActionCapability>
   reason_code: string | null
 }
-export interface J6DraftEnvelope { draft: J6Draft; capabilities: J6Capabilities; legal_profile: J6LegalProfileStatus }
+export interface J6DraftEnvelope {
+  draft: J6Draft; capabilities: J6Capabilities; legal_profile: J6LegalProfileStatus
+  /** Povolené tituly a pole rozhodnutí podle postavení konceptu (NonprofitTaxDecisionSchema); null bez zvoleného postavení. */
+  decision_schema?: J6DecisionSchema | null
+}
+/** Větev schématu rozhodnutí, kterou pro řádek podkladu určí server (mapa `decision_kinds` vedle řádků stránky). */
+export type J6DecisionKind = 'revenue' | 'fund_release' | 'expense' | 'receipt' | 'fund_decrease' | 'svj_owner'
+/**
+ * Větev rozhodnutí řádku podle `NonprofitTaxRules::decisionBranch`; null = neznámý druh, pravidla ho odmítnou.
+ * `deductible_fixed_zero` (jen náklad): uznatelná část musí být 0 bez ohledu na rozhodnutí (neuznatelný zdrojový náklad,
+ * náklad SVJ s nativním podkladem).
+ */
+export interface J6DecisionKindRef { decision_kind: J6DecisionKind | null; decision_title_fixed?: string | null; deductible_fixed_zero?: boolean }
+export type J6DecisionFieldType = 'boolean' | 'cents' | 'text' | 'enum' | 'receipt'
+/** Podmínka pole: všechny klíče musí platit; `source.*` = vlastnost řádku podkladu, jinak fakt nebo pole rozhodnutí. */
+export type J6DecisionRequires = Record<string, string | number | boolean>
+/** Alternativa nabídky pole (`when`): pole se nabízí, když platí její `requires`; povinné, když má `required: true`. */
+export interface J6DecisionFieldWhen { requires?: J6DecisionRequires; required: boolean }
+/**
+ * Fakt rozhodnutí. Klíč s tečkou je vnořené pole (`receipt.regime` → `facts.receipt.regime`), ovládá ho editor zvlášť.
+ * `when`: pole se nabízí, jen když platí aspoň jedna alternativa (vedle `requires`); povinnost určí splněná alternativa.
+ */
+export interface J6DecisionFactField {
+  key: string; type: J6DecisionFieldType; required: boolean
+  requires?: J6DecisionRequires; values?: (string | number | boolean)[]; control?: 'receipt' | 'cohort'
+  when?: J6DecisionFieldWhen[]
+}
+export interface J6DecisionTopField {
+  required: boolean; allowed: boolean; type: J6DecisionFieldType
+  requires?: J6DecisionRequires; values?: (string | number | boolean)[]; control?: 'receipt' | 'cohort'
+  /** Kohorta: povinná, právě když druh činnosti řádku má doložené cenové skupiny; bez nich se neuvádí. */
+  required_when_declared?: boolean
+  /** Uznatelná část: musí být 0, když pole rozhodnutí (klíč) má jednu z hodnot; víc klíčů = stačí kterýkoli. */
+  zero_when?: Record<string, (string | number | boolean)[]>
+  /**
+   * Přípustné hodnoty podle jiného pole nebo faktu rozhodnutí (`final_method` podle `final_regime`, `final_regime` ručně
+   * doloženého daru podle `claim_exemption`): {pole: {hodnota pole jako v JSON: [hodnoty]}}. Dokud pole není vyplněné,
+   * editor nenabízí nic; jinou dvojici pravidla odmítnou.
+   */
+  values_by?: Record<string, Record<string, (string | number | boolean)[]>>
+}
+export type J6DecisionTopKey = 'evidence' | 'legal_basis' | 'cohort' | 'deductible_cents' | 'final_regime' | 'final_method'
+export interface J6DecisionTitleFields { facts: J6DecisionFactField[]; top: Record<J6DecisionTopKey, J6DecisionTopField> }
+export interface J6DecisionKindSchema { titles: string[]; title_fields: Record<string, J6DecisionTitleFields> }
+export type J6DecisionSchema = Record<Exclude<J6DecisionKind, 'svj_owner'>, J6DecisionKindSchema>
+  & { svj_owner: J6DecisionKindSchema & { by_legal_basis: Record<string, string> } }
 export interface J6Period { id: number; fiscal_year: number; starts_on: string; ends_on: string }
 export interface J6SnapshotHeader {
   schema: 'nonprofit-j6-source.v2'
@@ -95,7 +140,84 @@ export interface J6SourceRow {
 export type J6FindingCode = 'missing_activity' | 'missing_activity_kind' | 'missing_tax_regime' | 'invalid_activity' | 'invalid_tax_regime' | 'unknown_activity_origin' | 'unknown_activity_kind_origin' | 'unknown_tax_regime_origin' | 'joint_allocation_required' | 'joint_dimensions_changed'
   | 'fund_debit_requires_paged' | 'fund_entry_ambiguous' | 'fund_receipt_requires_paged' | 'fund_release_requires_paged'
 export interface J6SourceFinding { line_id: number; code: J6FindingCode }
-export interface J6DraftSourcePage { draft: J6Draft; rows: J6SourceRow[]; findings: J6SourceFinding[]; after: string | null }
+/**
+ * Kontext zápisu k řádku stránky podkladů podle současného deníku (ne podle snímku): doklad, popis,
+ * protistrana a zdroj pro proklik. Zápis smazaný od snímku v mapě chybí, podklad i tak platí.
+ */
+export interface J6SourceEntryContext extends Partial<JournalSourceRef> {
+  document_no: string | null
+  description: string | null
+  partner: string | null
+}
+/** Hodnota dimenze druhu činnosti (id → kód a název z číselníku firmy). */
+export interface J6ActivityKindRef { code: string | null; name: string | null }
+/** Kontext stránky podkladů; prázdná mapa přijde z PHP jako prázdné pole. */
+export interface J6SourcePageContext {
+  entries: Record<string, J6SourceEntryContext> | []
+  activity_kinds: Record<string, J6ActivityKindRef> | []
+  /** Větev rozhodnutí řádků stránky podle `id` řádku (draft source, podklad potvrzeného posouzení). */
+  decision_kinds?: Record<string, J6DecisionKindRef> | []
+}
+export interface J6DraftSourcePage extends J6SourcePageContext {
+  draft: J6Draft
+  rows: J6SourceRow[]
+  findings: J6SourceFinding[]
+  after: string | null
+  /** Rozhodnutí konceptu k řádkům stránky podle `id` řádku (`line:<id>`). */
+  decisions: Record<string, J6TaxDecision> | []
+}
+/** Filtr podkladů přes celý snímek; `decided` jen u konceptu. Stránka může být prázdná a přesto mít `after`. */
+export interface J6SourceFilter {
+  account_id?: number
+  kind?: J6SourceRow['kind']
+  activity_kind_id?: number
+  decided?: 'yes' | 'no'
+  /** Jeden řádek podkladu podle `id` (`line:<id>`); hledá se průchodem celého snímku jako ostatní filtry. */
+  source_id?: string
+}
+/** Řádek deníku, na který se smí odkazovat `facts.receipt.line_id`; nabízí ho server stejným pravidlem, jakým ho potvrzení ověří. */
+/** Údaje řádku a zápisu mohou chybět (řádek bez kontextu); token je nedostane nikdy. */
+export interface J6ReceiptCandidate {
+  id: string
+  line_id: number
+  date: string | null
+  entry_id: number | null
+  document_no: string | null
+  description: string | null
+  partner: string | null
+  account_id: number | null
+  account_code: string | null
+  account_name: string | null
+  amount_cents: number | null
+  period_id: number | null
+  fiscal_year: number | null
+  /** Přijetí posoudila potvrzená revize. */
+  confirmed: boolean
+  /** Přijetí rozhoduje tento koncept. */
+  decided_in_draft: boolean
+  /** Rozhodnutí potřebuje doložení zacházení v roce přijetí (`facts.receipt.treatment_evidence`). */
+  needs_treatment_evidence: boolean
+  /** Titul a volba osvobození, se kterými bylo přijetí posouzené (potvrzením nebo konceptem). */
+  receipt_title: string | null
+  receipt_claim_exemption: boolean | null
+  /** Řádek vznikl přídělem ze zisku (u daru a úbytku fondu se nenabízí). */
+  from_profit: boolean
+  /** Částka přijetí bez čerpání a úbytků platných revizí ostatních období. */
+  remaining_cents: number
+}
+/** Stránka může mít méně řádků než limit a přesto neprázdné `after`. */
+/** `source_check` = token ověření podkladů; klient ho pošle s dalším načtením nabídky téhož řádku (jiný titul či fakta). */
+export interface J6ReceiptCandidatePage { rows: J6ReceiptCandidate[]; after: string | null; source_check?: string | null }
+/** Stav vybraného řádku přijetí v nabídce (J6ReceiptPicker); `stale` = koncept je vůči deníku zastaralý. */
+export type J6ReceiptListing = 'listed' | 'pending' | 'unlisted' | 'stale'
+/**
+ * Ověření podkladů nabídky přijetí pro jedno otevření rozhodnutí řádku (drží editor, sdílí ho výběr přijetí i po skrytí):
+ * `token` = `source_check` serveru (propadlý token server jen ověří znovu), `pending` = běžící načtení bez tokenu, na jehož ověření další načtení počká,
+ * `refused` = odmítnutí kvůli obnově konceptu (zastaralé podklady, dřívější pravidla): platí do nové revize či otevření.
+ */
+export interface J6ReceiptSourceCheck { token: string | null; pending: Promise<unknown> | null; refused: unknown }
+/** Fakta rozhodnutí, která nabídka zohlední; chybějící převezme z rozhodnutí přijetí. */
+export interface J6ReceiptCandidateFacts { claim_exemption?: boolean; asset_purpose?: boolean; receipt_regime?: 'subject' | 'out_of_scope' }
 /** Zjištění podkladů období po účtu a kódu (jeden průchod podkladů na vyžádání). */
 export interface J6SourceFindingGroup { account_id: number; account_code: string; account_name: string | null; code: J6FindingCode; line_count: number }
 export interface J6SourceFindingSummary { source: J6CurrentSourceHeader; line_count: number; groups: J6SourceFindingGroup[] }
@@ -182,7 +304,10 @@ export interface J6ActivityRow { activity_kind_id: string; payload: J6TaxActivit
 export interface J6PoolRow { pool_kind: J6PoolKind; anchor: string; payload: J6TaxPool; record_hash: string }
 export interface J6LinkRow { source_id: string; cost_id: string; payload: J6TaxFundingLink; record_hash: string }
 export interface J6MemberRow { member_id: string }
-export interface J6DraftCollectionPage<T> { draft: J6Draft; rows: T[]; after: string | null }
+/** Kontext řádku deníku zmíněného v kolekci konceptu (kotva, člen, vazba, rozhodnutí) podle současného deníku. */
+export interface J6LineContext { entry_id: number; date: string | null; document_no: string | null; description: string | null; partner: string | null }
+/** Stránka kolekce konceptu; `lines` popisuje řádky deníku zmíněné na stránce (PHP prázdnou mapu posílá jako []). */
+export interface J6DraftCollectionPage<T> { draft: J6Draft; rows: T[]; after: string | null; lines?: Record<string, J6LineContext> | []; assessments?: Record<string, J6AssessmentRef> | [] }
 
 export interface J6PatchRequest<TUpsert, TDelete> { expected_revision: number; upserts: TUpsert[]; deletes: TDelete[] }
 export interface J6PreviewReceipt {
@@ -195,7 +320,48 @@ export interface J6PreviewReceipt {
   preview_token: string
   expires_in: 900
 }
-export interface J6PreviewPage { kind: J6PreviewKind; rows: Record<string, unknown>[]; next_page: number | null }
+/** Posouzení jiného roku, na které odkazuje stránka financování (mapa `assessments` vedle řádků). */
+export interface J6AssessmentRef { period_id: number; fiscal_year: number; revision_no: number; status: string }
+export interface J6PreviewPage { kind: J6PreviewKind; rows: Record<string, unknown>[]; next_page: number | null; lines?: Record<string, J6LineContext> | []; assessments?: Record<string, J6AssessmentRef> | [] }
+/** Řádek výsledku (J6AuthoritativeCalculator::finishRow): řádek podkladu s rozhodnutím a dopadem do základu daně. */
+export interface J6ResultRow extends J6SourceRow {
+  decision: J6TaxDecision
+  group: string
+  deductible_cents: number
+  classification: { regime: string; method: string; legal_basis: string | null }
+  adjustment_cents: number
+  funded_excluded_cents: number
+  fund_exempt_cents?: number
+  result_row_hash: string
+}
+/** Řádek výsledku dřívějšího posouzení, na který se odkazuje financování. */
+export interface J6FundingReferenceRow extends J6ResultRow { reference_assessment_id: number; reference_context_current: boolean; reference_current: boolean }
+export interface J6CoverageRow { source_id: string; source_line_id: number | null; source_row_hash: string; decision_record_hash: string; result_row_hash: string; coverage_record_hash: string }
+/** Záznam rozhodnutí v proudu náhledu podle druhu záznamu. */
+export interface J6DecisionRecordRow {
+  record_kind: 'activity' | 'source' | 'funding_pool' | 'funding_member' | 'funding_link'
+  decision_record_hash: string
+  source_id?: string
+  activity_kind_id?: string
+  pool_kind?: J6PoolKind
+  anchor?: string
+  member_id?: string
+  cost_id?: string
+  payload?: Record<string, unknown>
+}
+/** Čerpání zdroje financování (kotva) jeho členem. */
+export interface J6UsageRow { anchor: string; member_id: string; net_source_cents: number; prior_drawdown_cents: number; drawdown_cents: number; remaining_cents: number; usage_record_hash: string }
+export interface J6FundingHistoryRow extends J6UsageRow { assessment_id: number; period_id: number; status: string; current: boolean }
+/** Skupina ročního testu činnosti (druh činnosti × kohorta); jen v náhledu, mimo otisky. */
+export interface J6ActivityGroupRow {
+  group: string
+  activity_kind_id: string
+  cohort: string
+  revenue_cents: number
+  cost_cents: number
+  regime: 'subject' | 'out_of_scope'
+  contribution_cents: number
+}
 export type J6AssessmentStatus = 'confirmed' | 'withdrawn'
 export type J6StorageVersion = 'paged_v2' | 'legacy_json_v1' | 'legacy_json_v2'
 export interface J6BridgeSummary {
@@ -228,7 +394,11 @@ export interface J6AssessmentSummary {
 export interface J6HistoryHead { assessment_id: number | null; revision_no: number; status: J6AssessmentStatus | null }
 export interface J6AssessmentHistoryPage { head: J6HistoryHead; rows: J6AssessmentSummary[]; after: string | null }
 export interface J6PeriodSummary { source: J6CurrentSourceHeader; latest: J6AssessmentSummary | null }
-export interface J6CurrentDraft { draft: J6Draft | null; capabilities: J6Capabilities | null; actions?: Record<J6DraftAction, J6ActionCapability>; legal_profile: J6LegalProfileStatus }
+export interface J6CurrentDraft {
+  draft: J6Draft | null; capabilities: J6Capabilities | null; actions?: Record<J6DraftAction, J6ActionCapability>; legal_profile: J6LegalProfileStatus
+  /** Schéma rozhodnutí postavení rozpracovaného konceptu (jako v obálce konceptu); bez konceptu null. */
+  decision_schema?: J6DecisionSchema | null
+}
 export type J6RestoreKind = 'carried' | 'carried_result_changed' | 'review' | 'invalid' | 'changed' | 'vanished' | 'unverified' | 'new'
   | 'activity_carried' | 'activity_vanished' | 'pool_carried' | 'pool_review' | 'link_carried' | 'link_review' | 'blocking'
 export interface J6RestorePreview {
@@ -277,7 +447,9 @@ export interface J6WithdrawRequest { reason: string; idempotency_key: string }
 export interface J6ConvertRequest { expected_storage_version: J6StorageVersion; expected_input_hash: string; reason: string }
 export type J6DocumentFormat = 'pdf' | 'xlsx'
 export interface J6FrozenSourcePage { rows: J6SourceRow[]; findings: J6SourceFinding[]; after: string | null }
-export interface J6FrozenCalculationPage { kind: J6FrozenKind; rows: Record<string, unknown>[]; after: string | null }
+/** Podklad potvrzeného posouzení pro pracovní plochu: tytéž řádky jako veřejná stránka a k nim kontext. */
+export interface J6AssessmentSourcePage extends J6FrozenSourcePage, J6SourcePageContext {}
+export interface J6FrozenCalculationPage { kind: J6FrozenKind; rows: Record<string, unknown>[]; after: string | null; lines?: Record<string, J6LineContext> | []; assessments?: Record<string, J6AssessmentRef> | [] }
 
 /** Postavení vynechte, je-li potvrzený právní profil DPPO: server ho převezme a připne revizi. */
 export interface J6DraftOpenRequest { profile?: J6Profile; method?: J6Method }

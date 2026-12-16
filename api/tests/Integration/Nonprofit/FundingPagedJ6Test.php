@@ -93,6 +93,53 @@ final class FundingPagedJ6Test extends TestCase
         }
     }
 
+    /**
+     * Potvrzený účelový zdroj, jehož výnos nemá vlastníka účetního toku (rozpuštění časového rozlišení): nové stránkované
+     * potvrzení bez čerpání projde, čerpání zdroje odmítne touž chybou jako potvrzení krytí.
+     */
+    public function testConfirmedSourceWithoutEntryOwnerKeepsAssessmentWithoutDrawdown(): void
+    {
+        $this->accrualFundingSource();
+        self::assertGreaterThan(0, $this->pagedFundingAssessment(0));
+    }
+
+    public function testConfirmedSourceWithoutEntryOwnerRejectsDrawdown(): void
+    {
+        $this->accrualFundingSource();
+        try {
+            $this->pagedFundingAssessment(60000);
+            self::fail('Drawdown of a source without an entry owner was accepted.');
+        } catch (NonprofitTaxAssessmentException $failure) {
+            self::assertSame(['accounting_cost_coverage_source_invalid', 409], [$failure->errorCode, $failure->httpStatus]);
+        }
+    }
+
+    /**
+     * Pravidlo zdroje financování podle původu zápisu platí ve výpočtu a nabídce J6, ne v modulu účelových zdrojů:
+     * modul výnos rozpouštěný z časového rozlišení dál nabízí a revizi jeho politiky potvrdí.
+     */
+    public function testFundingModuleKeepsSourceWithoutEntryOwnerInChoicesAndRevision(): void
+    {
+        $this->accrualFundingSource();
+        $this->pagedFundingAssessment(0);
+        $service = $this->container->get(FundingService::class);
+
+        self::assertSame(['line:' . $this->income], array_column($service->choices($this->supplier, $this->period)['sources'], 'anchor'));
+        $policy = $this->fundingPolicy;
+        $policy['budget_cents'] = 75000;
+        $preview = $service->preview($this->supplier, $this->period, 'PRIVATE-SOURCE-KEY', $policy);
+        $revision = $service->confirm($this->supplier, $this->period, 'PRIVATE-SOURCE-KEY', $policy, $preview['input_hash'],
+            $preview['expected_revision'], self::PRIVATE_SENTINEL, 'accrual-budget', $this->actor);
+        self::assertSame(2, $revision['revision_no']);
+    }
+
+    private function accrualFundingSource(): void
+    {
+        $this->fundingSource(false);
+        $this->db->pdo()->prepare("UPDATE journal_entries e JOIN journal_entry_lines l ON l.supplier_id=e.supplier_id AND l.entry_id=e.id
+            SET e.source_type='accrual_release' WHERE l.supplier_id=? AND l.id=?")->execute([$this->supplier, $this->income]);
+    }
+
     public function testChoicesOfferGiftFromPagedAssessment(): void
     {
         $this->fundingSource(false);

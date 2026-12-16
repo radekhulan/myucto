@@ -4,17 +4,26 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
+use MyInvoice\Service\Anonymization\Streaming\CanonicalJsonProfile;
 use MyInvoice\Service\Anonymization\Streaming\CanonicalJsonSpool;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 
-final class J6PreviewSpoolSink implements J6CalculationSink
+/**
+ * Náhled výpočtu v dočasné cache. Vedle stránek, které tvoří otisk náhledu (`root_hashes`) a potvrzení,
+ * ukládá souhrn ročního testu činností (stránky `activity`) z projekce kalkulátoru pro pracovní plochu:
+ * ten do otisků, počtů ani potvrzení nevstupuje, je jen k zobrazení (#402 bod 5).
+ */
+final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionSink
 {
+    public const string ACTIVITY_SCHEMA = 'nonprofit-j6-preview-activity.v1';
+
     private readonly string $token;
     private readonly string $work;
     private ?J6CalculationHeader $header = null;
     private array $roots = [];
     private array $counts = [];
     private array $chunks = [];
+    private int $activityPages = 0;
     private bool $closed = false;
 
     public function __construct(
@@ -23,6 +32,7 @@ final class J6PreviewSpoolSink implements J6CalculationSink
         private readonly J6PreviewIdentity $identity,
         private readonly int $createdAt,
     ) {
+        $this->canonical = $canonical;
         $this->hasher = new J6CalculationPageHasher($canonical);
         $this->evidenceHasher = new J6SourceEvidencePageHasher($canonical);
         $this->token = bin2hex(random_bytes(32));
@@ -32,6 +42,7 @@ final class J6PreviewSpoolSink implements J6CalculationSink
         $this->write('.j6-preview-owner', ['token' => $this->token, 'created_at' => $createdAt]);
     }
 
+    private readonly CanonicalJsonSpool $canonical;
     private readonly J6CalculationPageHasher $hasher;
     private readonly J6SourceEvidencePageHasher $evidenceHasher;
 
@@ -59,6 +70,22 @@ final class J6PreviewSpoolSink implements J6CalculationSink
     public function appendFundingUsagePage(array $rows): void { $this->append('usage', $rows); }
     public function appendFundingReferencePage(array $rows): void { $this->append('funding_reference', $rows); }
     public function appendFundingHistoryPage(array $rows): void { $this->append('funding_history', $rows); }
+
+    /** Skupiny ročního testu činností (druh činnosti × kohorta) tak, jak je kalkulátor vyhodnotil. */
+    public function appendLegacyActivityPage(array $rows): void
+    {
+        $this->requireOpen();
+        if ($rows === []) return;
+        if (count($rows) > 500 || !array_is_list($rows)) throw new \InvalidArgumentException('J6 preview activity page is invalid.');
+        $payload = ['schema' => self::ACTIVITY_SCHEMA, 'kind' => 'activity', 'ordinal' => $this->activityPages, 'rows' => $rows];
+        $canonical = $this->canonical->canonicalize([NonprofitTaxRules::canonicalJson($payload)], CanonicalJsonProfile::NONPROFIT);
+        $this->write(sprintf('activity-%08d.json', $this->activityPages), ['payload' => $payload,
+            'descriptor' => ['ordinal' => $this->activityPages, 'chunk_hash' => $canonical->sha256, 'row_count' => count($rows)]]);
+        ++$this->activityPages;
+    }
+
+    /** Externí úpravy fondů náhled nezobrazuje; jsou ve stránkách výsledku. */
+    public function appendLegacyExternalAdjustmentPage(array $rows): void { $this->requireOpen(); }
 
     public function complete(array $summary): J6CalculationReceipt
     {
@@ -134,7 +161,7 @@ final class J6PreviewSpoolSink implements J6CalculationSink
 
     private function write(string $name, array $payload): void
     {
-        if (preg_match('/^(?:\.j6-preview-owner|metadata\.json|(?:decision|result|coverage|usage|funding_reference|funding_history)-[0-9]{8}\.json)$/D', $name) !== 1) {
+        if (preg_match('/^(?:\.j6-preview-owner|metadata\.json|(?:decision|result|coverage|usage|funding_reference|funding_history|activity)-[0-9]{8}\.json)$/D', $name) !== 1) {
             throw new \InvalidArgumentException('J6 preview filename is invalid.');
         }
         $path = $this->work . DIRECTORY_SEPARATOR . $name;

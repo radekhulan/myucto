@@ -169,6 +169,26 @@ final class SupplierDeleteDependencyTest extends TestCase
         self::assertGreaterThan(0, $payload['protected_tables']);
     }
 
+    /**
+     * Mezipaměť historie nabídky přijetí J6 (`storage/cache/j6-history/sup-N`) patří firmě: smazání firmy ji smaže
+     * spolu s ostatními soubory firmy (CompanyPurgeService přes ResetStorageScope::supplierPaths).
+     */
+    public function testCompanyDeletionRemovesJ6HistoryCache(): void
+    {
+        $directory = (new \MyInvoice\Service\Tax\Nonprofit\J6HistoryProjectionCache())->supplierDirectory($this->supplierC);
+        @mkdir($directory, 0770, true);
+        file_put_contents($directory . '/rev-1-synthetic.json', '[]');
+        try {
+            $res = $this->request('DELETE', '/api/suppliers/' . $this->supplierC, $this->mkAdminToken(), ['confirm' => '__TEST C3 supplier']);
+            self::assertSame(200, $res->getStatusCode(), (string) $res->getBody());
+            $this->supplierCDeleted = true;
+            self::assertDirectoryDoesNotExist($directory);
+        } finally {
+            @unlink($directory . '/rev-1-synthetic.json');
+            @rmdir($directory);
+        }
+    }
+
     public function testCompanyWithSvjHistoryIsPurgedCompletely(): void
     {
         $fixture = $this->chargeFixture($this->db);

@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, ref } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import Page from '@/pages/accounting/NonprofitTaxAssessment.vue'
+import type { J6DecisionSchema } from '@/api/nonprofitTaxJ6Types'
+import { useToast } from '@/composables/useToast'
 
 const mocks = vi.hoisted(() => ({
   currentSource: vi.fn(), openDraft: vi.fn(), getDraft: vi.fn(), resetDraft: vi.fn(), draftSource: vi.fn(),
@@ -10,14 +12,22 @@ const mocks = vi.hoisted(() => ({
   patchFundingMembers: vi.fn(), preview: vi.fn(), previewPage: vi.fn(), confirm: vi.fn(), history: vi.fn(),
   assessment: vi.fn(), frozenSource: vi.fn(), frozenPage: vi.fn(), export: vi.fn(), can: vi.fn(),
   periodSummary: vi.fn(), currentDraft: vi.fn(), withdraw: vi.fn(), convert: vi.fn(), document: vi.fn(),
+  receiptCandidates: vi.fn(), translations: {} as Record<string, string>,
 }))
 
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ params: { id: '7' } }) }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: ref('cs') }) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ params: { id: '7' }, query: {} }), useRouter: () => ({ replace: () => Promise.resolve() }) }))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
+vi.mock('@/api/dimensions', () => ({ dimensionsApi: { overview: () => Promise.resolve({ enabled: true, group: null, types: [], values: [] }) } }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => mocks.translations[key] ?? key, te: (key: string) => key in mocks.translations, locale: ref('cs') }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ can: mocks.can }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 22, domainLocked: true }) }))
 vi.mock('@/workspace/supplierContext', () => ({ requestSupplierId: () => '22' }))
+// Boční panel aplikace teleportuje obsah mimo komponentu; v testu stačí jeho sloty.
+vi.mock('@/components/ui/Drawer.vue', () => ({ default: defineComponent({
+  props: ['title', 'subtitle', 'widthClass'], emits: ['close'],
+  setup: (_, { slots }) => () => h('div', { 'data-test': 'drawer' }, [slots.default?.(), slots.footer?.()]),
+}) }))
 
 const header = {
   header: { schema: 'nonprofit-j6-source.v2', scope: 'current-period-source', supplier_id: 22, period_id: 7,
@@ -28,12 +38,45 @@ const header = {
 const draft = { id: 11, supplier_id: 22, period_id: 7, revision_no: 1, source_manifest_id: 13,
   source_input_hash: 'a'.repeat(64), header: { profile: { kind: 'narrow_vpp', evidence: 'Synthetic statutes' } },
   created_by: 3, created_at: '2027-01-02T00:00:00Z', updated_at: '2027-01-02T00:00:00Z' }
-const envelope = { draft, capabilities: { can_edit: true, can_preview: true, can_confirm: true, source_complete: true, reason_code: null } }
+// Schéma rozhodnutí ve tvaru NonprofitTaxDecisionSchema::forPosture (úzký VPP, metoda pravidel), jen tituly, které testy plochy posuzují.
+const field = (required: boolean, type: 'text' | 'cents' | 'enum', allowed = required) => ({ required, allowed, type })
+const revenueTop = { evidence: field(true, 'text'), legal_basis: field(false, 'text'), cohort: { ...field(false, 'text', true), control: 'cohort' as const },
+  deductible_cents: field(false, 'cents'), final_regime: field(false, 'enum'), final_method: field(false, 'enum') }
+const fundTop = { ...revenueTop, cohort: { ...revenueTop.cohort, allowed: false } }
+const receiptRef = (required: boolean, requires?: Record<string, string>) => ({ key: 'receipt', type: 'receipt' as const, required, control: 'receipt' as const, ...(requires ? { requires } : {}) })
+const decisionSchema = {
+  revenue: { titles: ['business', 'membership', 'bank_interest'], title_fields: {
+    business: { top: revenueTop, facts: [] },
+    membership: { top: revenueTop, facts: [{ key: 'qualifying_membership', type: 'boolean', required: true }] },
+    bank_interest: { top: revenueTop, facts: [{ key: 'domestic_bank_account', type: 'boolean', required: true, values: [true] },
+      { key: 'foundation_endowment', type: 'boolean', required: true },
+      { key: 'foundation_purpose_only', type: 'boolean', required: true, requires: { foundation_endowment: true }, values: [true] },
+      { key: 'gross_interest_cents', type: 'cents', required: true, requires: { foundation_endowment: false } },
+      { key: 'withholding_cents', type: 'cents', required: true, requires: { foundation_endowment: false } }] },
+  } },
+  fund_release: { titles: ['other_taxable', 'gift'], title_fields: {
+    other_taxable: { top: fundTop, facts: [receiptRef(true, { 'source.fund_release.mode': 'manual' })] },
+    gift: { top: fundTop, facts: [receiptRef(true), { key: 'claim_exemption', type: 'boolean', required: true },
+      { key: 'asset_purpose', type: 'boolean', required: true, requires: { claim_exemption: false } }] },
+  } },
+  expense: { titles: ['cost', 'excluded_cost'], title_fields: {
+    cost: { facts: [], top: { ...revenueTop, legal_basis: field(true, 'text'), deductible_cents: field(true, 'cents') } },
+    excluded_cost: { facts: [], top: { ...revenueTop, legal_basis: field(true, 'text'), deductible_cents: { ...field(true, 'cents'), values: [0] } } },
+  } },
+  receipt: { titles: ['not_income'], title_fields: { not_income: { top: fundTop, facts: [] } } },
+  fund_decrease: { titles: ['gift_given', 'gift_returned', 'other_use'], title_fields: {
+    gift_given: { top: fundTop, facts: [receiptRef(false)] }, gift_returned: { top: fundTop, facts: [receiptRef(true)] },
+    other_use: { top: fundTop, facts: [receiptRef(false)] },
+  } },
+  svj_owner: { titles: [], by_legal_basis: {}, title_fields: {} },
+} as J6DecisionSchema
+const envelope = { draft, capabilities: { can_edit: true, can_preview: true, can_confirm: true, source_complete: true, reason_code: null },
+  decision_schema: decisionSchema }
 const sourcePage = { draft, rows: [{ id: 'line:1', line_id: 1, entry_id: 2, line_no: 1, account_id: 3,
   account_code: '644', date: '2027-01-01', kind: 'revenue', amount_cents: 10000, activity: null,
   activity_kind_id: null, tax_regime: 'subject', mandatory_non_deductible: false, neutral: false, axes: [],
   provenance: {}, origin: { line_id: 1, type: 'journal', id: 2 }, source_type: 'journal', source_id: 2,
-  allocation: null, module_facts: [] }], findings: [], after: 'opaque-next-source' }
+  allocation: null, module_facts: [] }], findings: [], after: 'opaque-next-source', decision_kinds: { 'line:1': { decision_kind: 'revenue' } } }
 const emptyHead = { assessment_id: null, revision_no: 0, status: null }
 const pagedRevision = {
   id: 9, supplier_id: 22, period_id: 7, revision_no: 1, previous_id: null, status: 'confirmed',
@@ -46,14 +89,22 @@ const pagedRevision = {
 const ActionBar = defineComponent({ props: ['actions'], template: '<div><button v-for="action in actions" :key="action.key" :data-action="action.key" :disabled="action.disabled" @click="action.run">{{ action.label }}</button></div>' })
 function render() { return mount(Page, { attachTo: document.body, global: { stubs: { ActionBar } } }) }
 
+/** Texty úspěšných toastů (sdílený stav useToast). */
+function toastTexts(): string[] {
+  return useToast().toasts.value.filter(item => item.type === 'success').map(item => item.text)
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
+  useToast().toasts.value.splice(0)
+  mocks.translations = {}
   mocks.can.mockReturnValue(true)
   mocks.periodSummary.mockResolvedValue({ source: header, latest: null })
   mocks.currentDraft.mockResolvedValue({ draft: null, capabilities: null })
   mocks.history.mockResolvedValue({ head: emptyHead, rows: [], after: null })
   mocks.openDraft.mockResolvedValue(envelope)
   mocks.draftSource.mockResolvedValue(sourcePage)
+  mocks.activities.mockResolvedValue({ rows: [], after: null })
   mocks.decisions.mockResolvedValue({ draft, rows: [], after: null })
   mocks.preview.mockResolvedValue({
     header: {}, root_hashes: { decision: 'a', result: 'b', coverage: 'c', usage: 'd' },
@@ -82,15 +133,16 @@ function button(wrapper: ReturnType<typeof render>, key: string) {
   return wrapper.findAll('button').find(element => element.text() === `nonprofitTaxJ6.${key}`)!
 }
 
-function decisionField(wrapper: ReturnType<typeof render>, key: string, selector = 'input') {
-  return wrapper.findAll('label').find(label => label.text().startsWith(`nonprofitTaxJ6.${key}`))!.get(selector)
+/** „Posoudit“ u řádku tabulky podkladů (podle pořadí řádku na stránce). */
+async function assessRow(wrapper: ReturnType<typeof render>, index: number) {
+  await wrapper.findAll('[data-test="source-row"]')[index]!.findAll('button').find(element => element.text() === 'nonprofitTaxJ6.assess')!.trigger('click')
+  await flushPromises()
 }
 
 async function assessFirstSource(wrapper: ReturnType<typeof render>, title: string) {
-  await button(wrapper, 'assess').trigger('click')
-  await flushPromises()
-  await decisionField(wrapper, 'titleField').setValue(title)
-  await decisionField(wrapper, 'evidence', 'textarea').setValue('Synthetic evidence')
+  await assessRow(wrapper, 0)
+  await wrapper.get('[data-test="decision-title"]').setValue(title)
+  await wrapper.get('[data-test="decision-evidence"]').setValue('Synthetic evidence')
 }
 
 describe('bounded nonprofit J6 assessment workspace', () => {
@@ -105,7 +157,7 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     expect(wrapper.find('[data-action="resume"]').exists()).toBe(false)
     await openNewDraft(wrapper)
     expect(mocks.openDraft).toHaveBeenCalledWith(22, 7, { profile: { kind: 'narrow_vpp', evidence: 'Synthetic statutes' } })
-    expect(mocks.draftSource).toHaveBeenCalledWith(22, 7, 11, null, 100)
+    expect(mocks.draftSource).toHaveBeenCalledWith(22, 7, 11, null, 100, {})
     wrapper.unmount()
   })
 
@@ -115,7 +167,7 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     const wrapper = render()
     await flushPromises()
     expect(prompt).not.toHaveBeenCalled()
-    expect(mocks.draftSource).toHaveBeenCalledWith(22, 7, 11, null, 100)
+    expect(mocks.draftSource).toHaveBeenCalledWith(22, 7, 11, null, 100, {})
     expect((wrapper.get('[data-test="profile-evidence"]').element as HTMLTextAreaElement).value).toBe('Synthetic statutes')
     wrapper.unmount()
   })
@@ -147,31 +199,62 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     expect(mocks.draftSource).toHaveBeenCalledTimes(1)
     await wrapper.get('[data-test="source-next"]').trigger('click')
     await flushPromises()
-    expect(mocks.draftSource).toHaveBeenNthCalledWith(2, 22, 7, 11, 'opaque-next-source', 100)
+    expect(mocks.draftSource).toHaveBeenNthCalledWith(2, 22, 7, 11, 'opaque-next-source', 100, {})
     expect(mocks.draftSource).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
 
-  it.each([
-    [10000, '37,25', 3725],
-    [-10000, '-37.25', -3725],
-    [10000, '0', 0],
-  ])('saves signed deductible cents for expense %s and previews the new revision', async (amount, input, expected) => {
-    const expense = { ...sourcePage.rows[0], kind: 'expense', amount_cents: amount }
-    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [expense] })
+  it('opens the side editor for the assessed row without leaving the source and closes it again', async () => {
+    const release = { ...sourcePage.rows[0], account_code: '648', fund_release: { mode: 'capital', capital_source_id: 5, event_id: 9,
+      operation: 'release', receipt_line_id: 40, cost_line_id: 41 } }
+    const manual = { ...sourcePage.rows[0], id: 'line:2', line_id: 2, account_code: '648', fund_release: { mode: 'manual', fund_line_id: 77, prior_period_reversal: true } }
+    const receipt = { ...sourcePage.rows[0], id: 'line:40', line_id: 40, account_code: '911', kind: 'receipt', tax_regime: null }
+    const decrease = { ...sourcePage.rows[0], id: 'line:45', line_id: 45, account_code: '911', kind: 'fund_decrease', tax_regime: null }
+    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [release, manual, receipt, decrease], decision_kinds: {
+      'line:1': { decision_kind: 'fund_release' }, 'line:2': { decision_kind: 'fund_release' }, 'line:40': { decision_kind: 'receipt' }, 'line:45': { decision_kind: 'fund_decrease' } } })
+    const wrapper = render()
+    await flushPromises()
+    await openNewDraft(wrapper)
+    for (const label of ['fundReleaseCapital', 'fundReleaseManual', 'fundPriorPeriodReversal', 'fundReceiptRow']) expect(wrapper.text()).toContain(`nonprofitTaxJ6.${label}`)
+    expect(wrapper.get('[data-test="fund-decrease-row"]').text()).toBe('nonprofitTaxJ6.fundDecreaseRow')
+    expect(wrapper.find('[data-test="decision-editor"]').exists()).toBe(false)
+    await assessRow(wrapper, 3)
+    expect(wrapper.find('[data-test="decision-editor"]').exists()).toBe(true)
+    // Tituly větve úbytku fondu ze schématu serveru, ne tituly prvního řádku stránky.
+    expect(wrapper.get('[data-test="decision-title"]').findAll('option').map(option => option.attributes('value'))).toEqual(['', 'gift_given', 'gift_returned', 'other_use'])
+    expect(wrapper.find('[data-test="fund-decrease-hint"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="tab-source"]').attributes('aria-selected')).toBe('true')
+    expect(mocks.decisions).not.toHaveBeenCalled()
+    await button(wrapper, 'close').trigger('click')
+    expect(wrapper.find('[data-test="decision-editor"]').exists()).toBe(false)
+    await assessRow(wrapper, 0)
+    expect(wrapper.get('[data-test="decision-title"]').findAll('option').map(option => option.attributes('value'))).toEqual(['', 'other_taxable', 'gift'])
+    expect(wrapper.find('[data-test="receipt-hint"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('saves a decision from the side editor, confirms it with a toast, reloads the source and previews the new revision', async () => {
+    const expense = { ...sourcePage.rows[0], kind: 'expense', amount_cents: -10000 }
+    mocks.draftSource.mockResolvedValue({ ...sourcePage, rows: [expense], decision_kinds: { 'line:1': { decision_kind: 'expense' } } })
     mocks.patchDecisions.mockResolvedValueOnce({ ...envelope, draft: { ...draft, revision_no: 2 } })
     const wrapper = render()
     await flushPromises()
     await openNewDraft(wrapper)
     await assessFirstSource(wrapper, 'cost')
-    await decisionField(wrapper, 'deductibleBeforeFunding').setValue(input)
-    await button(wrapper, 'save').trigger('click')
+    await wrapper.get('[data-test="decision-legal-basis"]').setValue('§ 24')
+    await wrapper.get('[data-test="decision-deductible"]').setValue('-37.25')
+    const sourceLoads = mocks.draftSource.mock.calls.length
+    await wrapper.get('[data-test="decision-save"]').trigger('click')
     await flushPromises()
     expect(mocks.patchDecisions).toHaveBeenCalledWith(22, 7, 11, {
       expected_revision: 1,
-      upserts: [{ source_id: 'line:1', payload: expect.objectContaining({ deductible_cents: expected }) }],
+      upserts: [{ source_id: 'line:1', payload: expect.objectContaining({ title: 'cost', deductible_cents: -3725, legal_basis: '§ 24' }) }],
       deletes: [],
     })
+    expect(wrapper.find('[data-test="decision-editor"]').exists()).toBe(false)
+    expect(toastTexts()).toEqual(['nonprofitTaxJ6.decisionSaved'])
+    expect(mocks.draftSource.mock.calls.length).toBeGreaterThan(sourceLoads)
+    expect(wrapper.get('[data-test="tab-source"]').attributes('aria-selected')).toBe('true')
     await wrapper.get('[data-action="preview"]').trigger('click')
     await flushPromises()
     expect(mocks.preview).toHaveBeenCalledWith(22, 7, 11, 2)
@@ -179,186 +262,89 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     wrapper.unmount()
   })
 
-  it('identifies the deductible field for blank, malformed, excessive and wrong-sign amounts', async () => {
-    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [{ ...sourcePage.rows[0], kind: 'expense' }] })
+  it('keeps the source on the same page after saving a decision and shows the saved decision there', async () => {
+    const first = { ...sourcePage.rows[0], kind: 'expense', amount_cents: -10000 }
+    const second = { ...first, id: 'line:2', line_id: 2 }
+    const saved = { title: 'cost', evidence: 'Synthetic evidence', legal_basis: '§ 24', deductible_cents: -2500 }
+    let decided = false
+    mocks.draftSource.mockImplementation((_s: number, _p: number, _d: number, after: string | null) => Promise.resolve(after === 'opaque-next-source'
+      ? { ...sourcePage, rows: [second], after: null, decision_kinds: { 'line:2': { decision_kind: 'expense' } }, decisions: decided ? { 'line:2': saved } : {} }
+      : { ...sourcePage, rows: [first], decision_kinds: { 'line:1': { decision_kind: 'expense' } }, decisions: {} }))
+    mocks.patchDecisions.mockImplementationOnce(() => { decided = true; return Promise.resolve({ ...envelope, draft: { ...draft, revision_no: 2 } }) })
     const wrapper = render()
     await flushPromises()
     await openNewDraft(wrapper)
+    await wrapper.get('[data-test="source-next"]').trigger('click')
+    await flushPromises()
     await assessFirstSource(wrapper, 'cost')
-    const input = decisionField(wrapper, 'deductibleBeforeFunding')
-    for (const [value, error] of [['', 'deductibleRequired'], ['3,123', 'deductibleInvalid'], ['101', 'deductibleRange'], ['-10', 'deductibleRange']] as const) {
-      await input.setValue(value)
-      await button(wrapper, 'save').trigger('click')
-      expect(wrapper.get('[role="alert"]').text()).toBe(`nonprofitTaxJ6.${error}`)
-      expect(input.attributes('aria-describedby')).toBe(wrapper.get('[role="alert"]').attributes('id'))
-    }
-    expect(mocks.patchDecisions).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="decision-legal-basis"]').setValue('§ 24')
+    await wrapper.get('[data-test="decision-deductible"]').setValue('-25')
+    const sourceLoads = mocks.draftSource.mock.calls.length
+    await wrapper.get('[data-test="decision-save"]').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0].source_id).toBe('line:2')
+    // Týž kurzor druhé stránky, žádné načtení od začátku.
+    expect(mocks.draftSource.mock.calls.slice(sourceLoads).map(call => call[3])).toEqual(['opaque-next-source'])
+    expect(wrapper.findAll('[data-test="source-row"]')).toHaveLength(1)
+    expect(wrapper.get('[data-test="source-row"]').get('[data-test="source-decision"]').text()).not.toBe('nonprofitTaxJ6.source.notDecided')
+    // Zpět na první stránku vede dál tlačítko Předchozí.
+    expect(wrapper.get('[data-test="source-previous"]').attributes('disabled')).toBeUndefined()
     wrapper.unmount()
   })
 
-  it.each([[true, 'cost'], [false, 'excluded_cost']])('saves explicit zero for an expense with mandatory exclusion %s and title %s', async (excluded, title) => {
-    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [{ ...sourcePage.rows[0], kind: 'expense', mandatory_non_deductible: excluded }] })
-    mocks.patchDecisions.mockResolvedValueOnce(envelope)
-    const wrapper = render()
-    await flushPromises()
-    await openNewDraft(wrapper)
-    await assessFirstSource(wrapper, title)
-    const input = decisionField(wrapper, 'deductibleBeforeFunding').element as HTMLInputElement
-    expect(input.readOnly).toBe(true)
-    expect(input.value).toBe('0.00')
-    await button(wrapper, 'save').trigger('click')
-    await flushPromises()
-    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0].payload.deductible_cents).toBe(0)
-    wrapper.unmount()
-  })
-
-  it('restores the stored deductible amount for a decision outside the loaded source page', async () => {
-    const row = { source_id: 'line:81', payload: { title: 'cost', evidence: 'Stored evidence', deductible_cents: -150 }, record_hash: 'a'.repeat(64) }
-    mocks.decisions.mockResolvedValueOnce({ draft, rows: [row], after: null })
+  it('edits a stored decision from the decision list in the side editor, also for a row outside the loaded source page', async () => {
+    const row = { source_id: 'line:81', payload: { title: 'cost', evidence: 'Stored evidence', legal_basis: '§ 24', deductible_cents: -150 }, record_hash: 'a'.repeat(64) }
+    const expense = { ...sourcePage.rows[0], id: 'line:81', line_id: 81, kind: 'expense', amount_cents: -1000 }
+    mocks.draftSource.mockImplementation((_s: number, _p: number, _d: number, _a: unknown, _l: number, filter: { source_id?: string } = {}) =>
+      Promise.resolve(filter.source_id === 'line:81' ? { ...sourcePage, rows: [expense], after: null, decision_kinds: { 'line:81': { decision_kind: 'expense' } } } : sourcePage))
+    mocks.decisions.mockResolvedValue({ draft, rows: [row], after: null })
     mocks.patchDecisions.mockResolvedValueOnce(envelope)
     const wrapper = render()
     await flushPromises()
     await openNewDraft(wrapper)
     await button(wrapper, 'tabs.decisions').trigger('click')
     await flushPromises()
+    expect(wrapper.find('[data-test="decision-editor"]').exists()).toBe(false)
     await button(wrapper, 'edit').trigger('click')
-    expect((decisionField(wrapper, 'deductibleBeforeFunding').element as HTMLInputElement).value).toBe('-1.50')
-    await button(wrapper, 'save').trigger('click')
     await flushPromises()
-    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:81', payload: { ...row.payload, facts: {} } })
-    expect(mocks.draftSource).toHaveBeenCalledTimes(1)
+    expect(mocks.draftSource).toHaveBeenCalledWith(22, 7, 11, null, 1, { source_id: 'line:81' })
+    expect((wrapper.get('[data-test="decision-title"]').element as HTMLSelectElement).value).toBe('cost')
+    expect((wrapper.get('[data-test="decision-deductible"]').element as HTMLInputElement).value).toBe('-1.50')
+    await wrapper.get('[data-test="decision-save"]').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:81',
+      payload: { ...row.payload, facts: {} } })
+    expect(wrapper.find('[data-test="decision-editor"]').exists()).toBe(false)
+    expect(toastTexts()).toEqual(['nonprofitTaxJ6.decisionSaved'])
+    // Seznam rozhodnutí, ze kterého se editor otevřel, se obnoví.
+    expect(mocks.decisions).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-test="tab-decisions"]').attributes('aria-selected')).toBe('true')
     wrapper.unmount()
   })
 
-  it('links a fund release to its receipt line and offers receipt methods only for a fund receipt', async () => {
-    const release = { ...sourcePage.rows[0], account_code: '648', fund_release: { mode: 'capital', capital_source_id: 5, event_id: 9,
-      operation: 'release', receipt_line_id: 40, cost_line_id: 41 } }
-    const receipt = { ...sourcePage.rows[0], id: 'line:40', line_id: 40, account_code: '911', kind: 'receipt', tax_regime: null }
-    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [release, receipt] })
-    mocks.patchDecisions.mockResolvedValueOnce(envelope)
+  it('shows a refused save inside the open editor', async () => {
+    mocks.patchDecisions.mockRejectedValueOnce({ response: { status: 422, data: { error: { code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic refusal' } } } })
     const wrapper = render()
     await flushPromises()
     await openNewDraft(wrapper)
-    expect(wrapper.text()).toContain('nonprofitTaxJ6.fundReleaseCapital')
-    expect(wrapper.text()).toContain('nonprofitTaxJ6.fundReceiptRow')
-    await assessFirstSource(wrapper, 'gift')
-    const line = wrapper.get('[data-test="receipt-line"]').element as HTMLInputElement
-    expect([line.value, line.readOnly]).toEqual(['40', true])
-    expect(decisionField(wrapper, 'finalMethod', 'select').findAll('option').map(option => option.attributes('value')))
-      .toEqual(['', 'return', 'none', 'final_withholding'])
-    await button(wrapper, 'save').trigger('click')
+    await assessFirstSource(wrapper, 'business')
+    await wrapper.get('[data-test="decision-save"]').trigger('click')
     await flushPromises()
-    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:1',
-      payload: expect.objectContaining({ title: 'gift', facts: { receipt: { line_id: 40 } } }) })
+    expect(wrapper.find('[data-test="decision-editor"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="decision-error"]').text()).toBe('Synthetic refusal')
+    expect(toastTexts()).toEqual([])
     wrapper.unmount()
   })
 
-  it('sends the fund line of a manual release for another title and the receipt-year test result only for a gift', async () => {
-    const release = { ...sourcePage.rows[0], account_code: '648', fund_release: { mode: 'manual', fund_line_id: 77, prior_period_reversal: true } }
-    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [release] })
-    mocks.patchDecisions.mockResolvedValue(envelope)
-    const wrapper = render()
-    await flushPromises()
-    await openNewDraft(wrapper)
-    expect(wrapper.text()).toContain('nonprofitTaxJ6.fundReleaseManual')
-    expect(wrapper.text()).toContain('nonprofitTaxJ6.fundPriorPeriodReversal')
-    await assessFirstSource(wrapper, 'other_taxable')
-    await wrapper.get('[data-test="receipt-line"]').setValue('40')
-    expect(wrapper.text()).toContain('nonprofitTaxJ6.fundLine')
-    expect(wrapper.find('[data-test="receipt-regime"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="receipt-evidence"]').exists()).toBe(false)
-    await button(wrapper, 'save').trigger('click')
-    await flushPromises()
-    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0].payload.facts).toEqual({ receipt: { line_id: 40 } })
-    wrapper.unmount()
-    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [release] })
-    const gift = render()
-    await flushPromises()
-    await openNewDraft(gift)
-    await assessFirstSource(gift, 'gift')
-    await gift.get('[data-test="receipt-line"]').setValue('40')
-    // Storno daru mimo majetek: výsledek testu dál za rok přijetí.
-    expect(gift.text()).toMatch(/nonprofitTaxJ6\.receiptRegime(?!Subject|OutOfScope)/)
-    expect(gift.text()).not.toContain('nonprofitTaxJ6.reversedReleaseRegime')
-    // Storno daru na majetek: pole i volba „zdaněno“ mluví o roce stornovaného zúčtování a „zdaněno“ se posílá výslovně.
-    for (const [key, value] of [['asset_purpose', 'true'], ['claim_exemption', 'false']] as const) {
-      await button(gift, 'addFact').trigger('click')
-      await flushPromises()
-      const fact = gift.findAll('div.grid').filter(row => row.find('input[placeholder="nonprofitTaxJ6.factKey"]').exists()).at(-1)!
-      await fact.get('input[placeholder="nonprofitTaxJ6.factKey"]').setValue(key)
-      await fact.findAll('select')[0]!.setValue('boolean')
-      await fact.findAll('select')[1]!.setValue(value)
-    }
-    // Povinný výběr: zástupná volba bez hodnoty, kterou nejde vybrat.
-    expect(gift.get('[data-test="receipt-regime"] option[disabled]').attributes('value')).toBe('')
-    expect(gift.find('[data-test="receipt-regime"] option[value="subject"]').exists()).toBe(true)
-    expect(gift.text()).toMatch(/nonprofitTaxJ6\.reversedReleaseRegime(?!Subject)/)
-    expect(gift.text()).toContain('nonprofitTaxJ6.reversedReleaseRegimeSubject')
-    expect(gift.text()).not.toMatch(/nonprofitTaxJ6\.receiptRegime(?!OutOfScope)/)
-    await gift.get('[data-test="receipt-regime"]').setValue('subject')
-    // Osvobozený dar: výsledek testu se neuvádí a dříve zvolené „zdaněno“ se vynuluje (neodešle se skrytě).
-    const exemption = gift.findAll('div.grid').filter(row => {
-      const key = row.find('input[placeholder="nonprofitTaxJ6.factKey"]')
-      return key.exists() && (key.element as HTMLInputElement).value === 'claim_exemption'
-    }).at(0)!
-    await exemption.findAll('select')[1]!.setValue('true')
-    expect(gift.text()).not.toContain('nonprofitTaxJ6.reversedReleaseRegime')
-    expect(gift.find('[data-test="receipt-regime"] option[disabled]').exists()).toBe(false)
-    await button(gift, 'save').trigger('click')
-    await flushPromises()
-    expect(mocks.patchDecisions.mock.calls[1]![3].upserts[0].payload.facts).toEqual({ asset_purpose: true, claim_exemption: true, receipt: { line_id: 40 } })
-    gift.unmount()
-  })
-
-  it('assesses a fund decrease with its own hint, only the none method and an optional receipt reference', async () => {
-    const decrease = { ...sourcePage.rows[0], id: 'line:45', line_id: 45, account_code: '911', kind: 'fund_decrease', tax_regime: null }
-    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [decrease] })
-    mocks.patchDecisions.mockResolvedValueOnce(envelope)
-    const wrapper = render()
-    await flushPromises()
-    await openNewDraft(wrapper)
-    expect(wrapper.get('[data-test="fund-decrease-row"]').text()).toBe('nonprofitTaxJ6.fundDecreaseRow')
-    await assessFirstSource(wrapper, 'gift_returned')
-    expect(wrapper.find('[data-test="fund-decrease-hint"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="receipt-hint"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('nonprofitTaxJ6.receiptLine')
-    expect(decisionField(wrapper, 'finalMethod', 'select').findAll('option').map(option => option.attributes('value'))).toEqual(['', 'none'])
-    await wrapper.get('[data-test="receipt-line"]').setValue('40')
-    await button(wrapper, 'save').trigger('click')
-    await flushPromises()
-    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:45',
-      payload: expect.objectContaining({ title: 'gift_returned', facts: { receipt: { line_id: 40 } } }) })
-    wrapper.unmount()
-  })
-
-  it('offers receipt treatment methods for a fund receipt row', async () => {
-    const receipt = { ...sourcePage.rows[0], id: 'line:40', line_id: 40, account_code: '911', kind: 'receipt', tax_regime: null }
-    mocks.draftSource.mockResolvedValueOnce({ ...sourcePage, rows: [receipt] })
-    const wrapper = render()
-    await flushPromises()
-    await openNewDraft(wrapper)
-    await assessFirstSource(wrapper, 'gift')
-    expect(wrapper.find('[data-test="receipt-line"]').exists()).toBe(false)
-    expect(decisionField(wrapper, 'finalMethod', 'select').findAll('option').map(option => option.attributes('value')))
-      .toEqual(['', 'none', 'unbooked_addition', 'deferred'])
-    wrapper.unmount()
-  })
-
-  it('restores a stored receipt reference with documented treatment and keeps other facts flat', async () => {
-    const row = { source_id: 'line:81', payload: { title: 'gift', evidence: 'Stored evidence',
-      facts: { claim_exemption: false, receipt: { line_id: 40, treatment_evidence: 'Synthetic taxed in receipt year' } } }, record_hash: 'a'.repeat(64) }
-    mocks.decisions.mockResolvedValueOnce({ draft, rows: [row], after: null })
-    mocks.patchDecisions.mockResolvedValueOnce(envelope)
+  it('shows the translated text of a client-side error instead of its key', async () => {
+    mocks.translations = { 'nonprofitTaxJ6.pageLimit': 'Stránka může obsahovat nejvýše 100 záznamů.' }
+    mocks.decisions.mockRejectedValueOnce(new Error('nonprofitTaxJ6.pageLimit'))
     const wrapper = render()
     await flushPromises()
     await openNewDraft(wrapper)
     await button(wrapper, 'tabs.decisions').trigger('click')
     await flushPromises()
-    await button(wrapper, 'edit').trigger('click')
-    expect((wrapper.get('[data-test="receipt-evidence"]').element as HTMLTextAreaElement).value).toBe('Synthetic taxed in receipt year')
-    await button(wrapper, 'save').trigger('click')
-    await flushPromises()
-    expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0]).toEqual({ source_id: 'line:81', payload: row.payload })
+    expect(wrapper.get('[role="alert"]').text()).toBe('Stránka může obsahovat nejvýše 100 záznamů.')
     wrapper.unmount()
   })
 
@@ -370,8 +356,12 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     await flushPromises()
     await openNewDraft(wrapper)
     await assessFirstSource(wrapper, 'bank_interest')
+    await wrapper.get('[data-test="fact-domestic_bank_account"]').setValue('true')
+    await wrapper.get('[data-test="fact-foundation_endowment"]').setValue('true')
+    await wrapper.get('[data-test="fact-foundation_purpose_only"]').setValue('true')
+    expect(wrapper.find('[data-test="decision-deductible"]').exists()).toBe(false)
     expect(wrapper.find('input[inputmode="decimal"]').exists()).toBe(false)
-    await button(wrapper, 'save').trigger('click')
+    await wrapper.get('[data-test="decision-save"]').trigger('click')
     await flushPromises()
     expect(mocks.patchDecisions.mock.calls[0]![3].upserts[0].payload).not.toHaveProperty('deductible_cents')
     await wrapper.get('[data-action="preview"]').trigger('click')
@@ -400,6 +390,7 @@ describe('bounded nonprofit J6 assessment workspace', () => {
       idempotency_key: expect.any(String),
     }))
     expect(mocks.confirm.mock.calls[0]![3]).not.toHaveProperty('preview_token')
+    expect(toastTexts()).toEqual(['nonprofitTaxJ6.toast.confirmed'])
     wrapper.unmount()
   })
 
@@ -484,6 +475,7 @@ describe('bounded nonprofit J6 assessment workspace', () => {
     await flushPromises()
     expect(mocks.withdraw).toHaveBeenCalledWith(22, 7, 9, { reason: 'Synthetic correction', idempotency_key: expect.any(String) })
     expect(mocks.periodSummary).toHaveBeenCalledTimes(2)
+    expect(toastTexts()).toEqual(['nonprofitTaxJ6.toast.withdrawn'])
     wrapper.unmount()
   })
 

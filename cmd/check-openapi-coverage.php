@@ -302,6 +302,8 @@ $sessionActions = [
     'MyInvoice\\Action\\Eet\\EetRecordAction::invoice',
     // Přiřazení zkratek předkontací PAMICY čte jen editor v importu mezd, akce odmítá bearer token.
     'MyInvoice\\Action\\Accounting\\PayrollPostingImportAction::codeMap',
+    // Podklad potvrzeného posouzení J6 s kontextem pracovní plochy - akce i middleware odmítají bearer token.
+    'MyInvoice\\Action\\Accounting\\Closing\\J6NonprofitTaxAction::assessmentSource',
     // Oblíbené stránky uživatele - stav UI, akce je jen z webového rozhraní.
     'MyInvoice\\Action\\UserSettings\\FavoriteAction::list',
     'MyInvoice\\Action\\UserSettings\\FavoriteAction::create',

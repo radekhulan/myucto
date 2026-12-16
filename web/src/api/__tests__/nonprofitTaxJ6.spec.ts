@@ -95,4 +95,26 @@ describe('bounded nonprofit J6 HTTP v2 client', () => {
       ['/accounting/periods/7/nonprofit-tax/drafts/11/legal-profile', { expected_revision: 5 }],
     ])
   })
+
+  it('sends only the chosen source filters and reads the confirmed source through the workspace route', async () => {
+    calls.get.mockClear()
+    await nonprofitTaxJ6Api.draftSource(4, 7, 11, null, 100, { account_id: 41, kind: 'expense', activity_kind_id: 77, decided: 'no' })
+    await nonprofitTaxJ6Api.draftSource(4, 7, 11, 'opaque-filtered', 50, { kind: 'receipt' })
+    await nonprofitTaxJ6Api.assessmentSource(4, 7, 13, 'opaque-assessment', 100, { activity_kind_id: 77 })
+    expect(calls.get.mock.calls.map(call => [call[0], call[1]?.params])).toEqual([
+      ['/accounting/periods/7/nonprofit-tax/drafts/11/source', { account_id: '41', kind: 'expense', activity_kind_id: '77', decided: 'no', limit: 100 }],
+      ['/accounting/periods/7/nonprofit-tax/drafts/11/source', { kind: 'receipt', after: 'opaque-filtered', limit: 50 }],
+      ['/accounting/periods/7/nonprofit-tax/assessments/13/source', { activity_kind_id: '77', after: 'opaque-assessment', limit: 100 }],
+    ])
+  })
+
+  it('sends the stated receipt-year test result to the receipt offer only when it is set', async () => {
+    calls.get.mockClear()
+    await nonprofitTaxJ6Api.receiptCandidates(4, 7, 11, 'line:42', 'gift', { claim_exemption: false, asset_purpose: false, receipt_regime: 'out_of_scope' })
+    await nonprofitTaxJ6Api.receiptCandidates(4, 7, 11, 'line:42', 'gift', { claim_exemption: false, asset_purpose: false })
+    expect(calls.get.mock.calls.map(call => call[1]?.params)).toEqual([
+      { source_id: 'line:42', title: 'gift', claim_exemption: 'false', asset_purpose: 'false', receipt_regime: 'out_of_scope', limit: 100 },
+      { source_id: 'line:42', title: 'gift', claim_exemption: 'false', asset_purpose: 'false', limit: 100 },
+    ])
+  })
 })

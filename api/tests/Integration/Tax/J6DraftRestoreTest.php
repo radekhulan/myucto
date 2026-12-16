@@ -20,6 +20,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftGate;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6PreviewCache;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -182,6 +183,25 @@ final class J6DraftRestoreTest extends TestCase
         $resolved = $this->drafts()->resolveProposals($this->supplier, $this->period, $draft['id'], $restored['revision_no'],
             [['record_kind' => 'decision', 'record_key' => 'line:' . $gift], ['record_kind' => 'decision', 'record_key' => 'line:' . $cost]], [], $this->actor);
         $this->previewCalculation($resolved);
+    }
+
+    /**
+     * Uložený koncept s prázdnými poli (starší uložení bez normalizace: prázdný konečný režim, neuvedená volba osvobození,
+     * prázdná struktura přijetí) se při změně postavení třídí podle uvedených polí: řádek jen s fakty se přenese.
+     */
+    public function testPostureChangeCarriesDecisionWithBlankStoredChoices(): void
+    {
+        $business = $this->line('602', '100.00');
+        $draft = $this->activity($this->decide($this->open(['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']), [$business => $this->business()]));
+        $stored = $this->business() + ['final_regime' => '', 'facts' => ['claim_exemption' => null, 'receipt' => []]];
+        $this->pdo->prepare('UPDATE nonprofit_tax_draft_decisions SET payload_json=?,record_hash=? WHERE supplier_id=? AND draft_id=? AND source_id=?')
+            ->execute([NonprofitTaxRules::canonicalJson($stored), NonprofitTaxRules::hash(['domain' => 'J6DRAFT.decision', 'keys' => ['line:' . $business],
+                'payload' => $stored]), $this->supplier, $draft['id'], 'line:' . $business]);
+        $this->legal('broad_vpp', 'public_benefit_company', 0);
+
+        $preview = $this->restorePreview($draft);
+        self::assertTrue($preview['posture_changed']);
+        self::assertSame([1, 0, 0], [$preview['counts']['carried'], $preview['counts']['review'], $preview['counts']['proposals']]);
     }
 
     /**

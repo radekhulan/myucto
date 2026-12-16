@@ -4,9 +4,9 @@ import { requestSupplierId } from '@/workspace/supplierContext'
 import type {
   J6ActivityRow, J6AssessmentCompletion, J6AssessmentHistoryPage, J6AssessmentSummary, J6ConfirmRequest,
   J6ConvertRequest, J6CurrentDraft, J6CurrentSourceHeader, J6DecisionRow, J6DocumentFormat, J6PeriodSummary, J6WithdrawRequest, J6DraftCollectionPage, J6DraftEnvelope, J6DraftOpenRequest,
-  J6DraftResetRequest, J6DraftSourcePage, J6PinLegalProfileRequest, J6FrozenCalculationPage, J6FrozenKind, J6FrozenSourcePage,
+  J6DraftResetRequest, J6DraftSourcePage, J6SourceFilter, J6AssessmentSourcePage, J6PinLegalProfileRequest, J6FrozenCalculationPage, J6FrozenKind, J6FrozenSourcePage,
   J6LinkRow, J6MemberRow, J6PatchRequest, J6PoolKind, J6PoolRow, J6PreviewKind, J6PreviewPage,
-  J6PreviewReceipt, J6ClassificationBatch, J6ClassificationPreview, J6ClassificationRequest, J6ClassificationResult, J6SourceFindingFilter, J6SourceFindingPage, J6SourceFindingSummary,
+  J6PreviewReceipt, J6ReceiptCandidateFacts, J6ReceiptCandidatePage, J6ClassificationBatch, J6ClassificationPreview, J6ClassificationRequest, J6ClassificationResult, J6SourceFindingFilter, J6SourceFindingPage, J6SourceFindingSummary,
   J6TaxActivity, J6TaxDecision, J6TaxFundingLink, J6TaxPool, J6Proposal, J6ResolveProposalsRequest, J6RestoreKind, J6RestorePage, J6RestorePreview, J6RestorePreviewRequest, J6RestoreRequest,
 } from './nonprofitTaxJ6Types'
 
@@ -43,6 +43,16 @@ function patchCollection<T, D>(supplier: number, period: number, id: number, nam
   return api.patch<J6DraftEnvelope>(`${draft(period, id)}/${name}`, batch(body), options(supplier)).then(r => r.data)
 }
 function segment(value: string) { return encodeURIComponent(value) }
+/** Jen zadané filtry: bez filtru server vrací stránky i kurzory beze změny. */
+function sourceFilter(filter: J6SourceFilter): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (filter.account_id) out.account_id = String(filter.account_id)
+  if (filter.kind) out.kind = filter.kind
+  if (filter.activity_kind_id) out.activity_kind_id = String(filter.activity_kind_id)
+  if (filter.decided) out.decided = filter.decided
+  if (filter.source_id) out.source_id = filter.source_id
+  return out
+}
 
 export const nonprofitTaxJ6Api = {
   currentSource: (supplier: number, period: number) => api.get<J6CurrentSourceHeader>(`${base(period)}/source`, options(supplier)).then(r => r.data),
@@ -58,7 +68,20 @@ export const nonprofitTaxJ6Api = {
     if (!Number.isSafeInteger(body.expected_revision) || body.expected_revision <= 0 || body.apply.length + body.dismiss.length > MAX_BATCH) throw new Error('nonprofitTaxJ6.batchLimit')
     return api.post<J6DraftEnvelope>(`${draft(period, id)}/proposals/resolve`, body, options(supplier)).then(r => r.data)
   },
-  draftSource: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT) => api.get<J6DraftSourcePage>(`${draft(period, id)}/source`, { ...options(supplier), params: params(after, limit) }).then(r => r.data),
+  draftSource: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT, filter: J6SourceFilter = {}) => api.get<J6DraftSourcePage>(`${draft(period, id)}/source`, { ...options(supplier), params: { ...sourceFilter(filter), ...params(after, limit) } }).then(r => r.data),
+  /** Podklad potvrzeného posouzení s kontextem dokladů (interní routa plochy; veřejná `frozenSource` zůstává). */
+  /**
+   * Řádky přijetí, které smí odkazovat rozhodnutí k řádku podkladu `sourceId`; `title` = titul rozhodnutí (`gift` zapne kontroly daru).
+   * `sourceCheck` = token `source_check` z předchozí odpovědi téhož řádku: server podklady znovu neověřuje, dokud token platí.
+   */
+  receiptCandidates: (supplier: number, period: number, id: number, sourceId: string, title?: string, facts: J6ReceiptCandidateFacts = {}, after?: string | null, sourceCheck?: string | null, limit = PAGE_LIMIT) => api.get<J6ReceiptCandidatePage>(`${draft(period, id)}/receipt-candidates`, { ...options(supplier), params: {
+    source_id: sourceId, ...(title ? { title } : {}),
+    ...(facts.claim_exemption !== undefined ? { claim_exemption: String(facts.claim_exemption) } : {}),
+    ...(facts.asset_purpose !== undefined ? { asset_purpose: String(facts.asset_purpose) } : {}),
+    ...(facts.receipt_regime ? { receipt_regime: facts.receipt_regime } : {}),
+    ...(sourceCheck ? { source_check: sourceCheck } : {}),
+    ...params(after, limit) } }).then(r => r.data),
+  assessmentSource: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT, filter: Omit<J6SourceFilter, 'decided'> = {}) => api.get<J6AssessmentSourcePage>(`${base(period)}/assessments/${id}/source`, { ...options(supplier), params: { ...sourceFilter(filter), ...params(after, limit) } }).then(r => r.data),
   decisions: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT) => getCollection<J6DecisionRow>(supplier, period, id, 'decisions', after, limit),
   activities: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT) => getCollection<J6ActivityRow>(supplier, period, id, 'activities', after, limit),
   fundingPools: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT) => getCollection<J6PoolRow>(supplier, period, id, 'funding-pools', after, limit),

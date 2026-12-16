@@ -28,6 +28,29 @@ final class NonprofitTaxDecisionFieldsTest extends TestCase
         foreach (array_diff(array_unique($top[1]), ['facts']) as $field) self::assertArrayHasKey($field, NonprofitTaxDecisionFields::TOP, $field);
     }
 
+    /** Prázdný řetězec a null jsou neuvedené na nejvyšší úrovni i ve faktech; strukturovaný fakt bez hodnot zmizí celý. */
+    public function testNormalizeDropsBlankTopFieldsAndFacts(): void
+    {
+        self::assertSame(['title' => 'gift', 'facts' => ['claim_exemption' => false, 'receipt' => ['line_id' => 7]]],
+            NonprofitTaxDecisionFields::normalize(['title' => 'gift', 'final_regime' => '', 'facts' => ['claim_exemption' => false,
+                'income_treatment' => '', 'asset_purpose' => null, 'receipt' => ['line_id' => 7, 'regime' => '']]]));
+        self::assertSame(['title' => 'gift_returned', 'facts' => []],
+            NonprofitTaxDecisionFields::normalize(['title' => 'gift_returned', 'facts' => ['receipt' => ['regime' => null]]]));
+        self::assertSame(['title' => 'gift', 'facts' => ['claim_exemption' => false]],
+            NonprofitTaxDecisionFields::normalize(['title' => 'gift', 'facts' => ['claim_exemption' => false]]));
+        // Prázdná struktura (formulář bez vybraného přijetí) je neuvedený fakt.
+        self::assertSame(['title' => 'gift', 'facts' => ['claim_exemption' => false]],
+            NonprofitTaxDecisionFields::normalize(['title' => 'gift', 'facts' => ['claim_exemption' => false, 'receipt' => []]]));
+    }
+
+    /** Třídění pro obnovu čte rozhodnutí bez prázdných polí: neuvedená volba ani závěr revizi nevyžadují. */
+    public function testSplitIgnoresBlankChoicesAndConclusions(): void
+    {
+        self::assertSame(['facts' => ['title' => 'business', 'facts' => ['public_budget' => true]], 'review' => []],
+            NonprofitTaxDecisionFields::split(['title' => 'business', 'final_regime' => '', 'legal_basis' => null,
+                'facts' => ['public_budget' => true, 'claim_exemption' => null, 'income_treatment' => '', 'receipt' => []]]));
+    }
+
     public function testSplitKeepsFactsAndListsChoicesAndConclusions(): void
     {
         $split = NonprofitTaxDecisionFields::split(['title' => 'gift', 'evidence' => 'Syntetický doklad', 'final_regime' => 'exempt',

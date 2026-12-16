@@ -55,13 +55,55 @@ final class NonprofitTaxDecisionFields
         'income_attribution_evidence' => self::CHOICE,
     ];
 
+    /**
+     * Pole s prázdným řetězcem nebo null je neuvedené, na nejvyšší úrovni i ve `facts` (včetně polí strukturovaného
+     * faktu, např. `facts.receipt.regime`): pravidla část polí čtou přes `array_key_exists` (uvedený konečný režim úbytku
+     * fondu nebo zúčtování daru se musí shodovat s výsledkem) a uvedený výsledek testu přijetí se s převzatým porovnává,
+     * takže prázdná hodnota z formuláře by se jinak počítala jako uvedená. Fakt s prázdným polem nebo strukturou (`[]`)
+     * i strukturovaný fakt, který po odebrání prázdných polí nic neobsahuje, je neuvedený celý. Jediné místo této
+     * normalizace: uložení rozhodnutí do konceptu (J6AssessmentDraftService::patchDecisions), vstup pravidel
+     * (J6AuthoritativeCalculator::classifyRow a classifyDecision), řádek strážce volby daru
+     * (NonprofitGiftElectionGuard::electionRow) i třídění polí při obnově ({@see split()}), protože uložené koncepty
+     * prázdné hodnoty obsahovat mohou.
+     *
+     * @param array<string,mixed> $decision
+     * @return array<string,mixed>
+     */
+    public static function normalize(array $decision): array
+    {
+        foreach (array_keys(self::TOP) as $field) {
+            if (array_key_exists($field, $decision) && self::blank($decision[$field])) unset($decision[$field]);
+        }
+        if (is_array($decision['facts'] ?? null) && !array_is_list($decision['facts'])) {
+            foreach ($decision['facts'] as $name => $value) {
+                if (is_array($value) && $value !== [] && !array_is_list($value)) {
+                    $value = array_filter($value, static fn (mixed $item): bool => !self::blank($item));
+                    if ($value === []) {
+                        unset($decision['facts'][$name]);
+                        continue;
+                    }
+                    $decision['facts'][$name] = $value;
+                } elseif ($value === [] || self::blank($value)) {
+                    unset($decision['facts'][$name]);
+                }
+            }
+        }
+        return $decision;
+    }
+
+    private static function blank(mixed $value): bool
+    {
+        return $value === '' || $value === null;
+    }
+
     public static function classify(string $field, bool $inFacts = false): string
     {
         return ($inFacts ? self::FACTS : self::TOP)[$field] ?? self::CHOICE;
     }
 
     /**
-     * Rozdělí payload na část nezávislou na postavení a seznam polí k výslovné revizi.
+     * Rozdělí payload na část nezávislou na postavení a seznam polí k výslovné revizi. Třídí rozhodnutí bez prázdných
+     * polí ({@see normalize()}): neuvedené pole revizi nevyžaduje.
      *
      * @return array{facts: array<string,mixed>, review: list<string>} review = cesty polí (`facts.claim_exemption`)
      */
@@ -69,7 +111,7 @@ final class NonprofitTaxDecisionFields
     {
         $kept = [];
         $review = [];
-        foreach ($payload as $field => $value) {
+        foreach (self::normalize($payload) as $field => $value) {
             $field = (string) $field;
             // Prázdná fakta (UI je posílá vždy, uloží se jako []) nic nepřenášejí ani nevyžadují revizi.
             if ($field === 'facts' && $value === []) continue;
