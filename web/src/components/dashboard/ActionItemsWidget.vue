@@ -16,7 +16,11 @@ import { useSupplierStore } from '@/stores/supplier'
 import { usePaneActivity } from '@/workspace/paneActivity'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 
-const props = defineProps<{ messagesOnly?: boolean }>()
+const props = defineProps<{
+  messagesOnly?: boolean
+  providedData?: ActionItemsResult
+  reloadData?: () => Promise<ActionItemsResult>
+}>()
 const { t } = useI18n()
 const auth = useAuthStore()
 const toast = useToast()
@@ -186,9 +190,10 @@ async function restoreAllDismissed() {
  * Selhání je tiché a bez následků — zbytek seznamu je už zobrazený.
  */
 async function loadTaxBalance() {
+  const feed = actionItems.value
   try {
     const r = await crmApi.actionItemTaxBalance()
-    if (r.item && actionItems.value) {
+    if (r.item && feed && actionItems.value === feed) {
       appendItem(r.item)
     }
   } catch {
@@ -205,20 +210,29 @@ function appendItem(item: ActionItem) {
 }
 
 async function reload() {
+  if (props.reloadData) { await props.reloadData(); return }
   actionItems.value = await crmApi.actionItems()
   await loadTaxBalance()
 }
 
-watch(() => props.messagesOnly, async (messagesOnly) => {
+watch([() => props.messagesOnly, () => props.providedData], async ([messagesOnly, data], _, onCleanup) => {
   actionItems.value = null
   if (messagesOnly) return
+  let current = true
+  onCleanup(() => { current = false })
   try {
-    actionItems.value = await crmApi.actionItems()
+    if (data) {
+      // Lokální doplatek DPPO nesmí měnit položky z dávkové odpovědi editoru.
+      actionItems.value = { ...data, items: data.items.map(item => ({ ...item })) }
+    } else {
+      const result = await (props.reloadData ? props.reloadData() : crmApi.actionItems())
+      if (!current) return
+      actionItems.value = result
+    }
+    void loadTaxBalance()
   } catch {
-    // tichý fail — widget se prostě nezobrazí
-    return
+    // Oznámení o zprávách funguje i při chybě načtení úkolů.
   }
-  if (!props.messagesOnly) void loadTaxBalance()
 }, { immediate: true })
 </script>
 
