@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Invoice;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AdvanceDeductionRepository;
+use MyInvoice\Service\Accounting\AdvanceDrawAllocation;
 use MyInvoice\Support\Sql\AdvanceDrawSql;
 
 /**
@@ -443,27 +444,10 @@ final class AdvancePartialDrawdown
             ));
         }
 
+        // Rozdělení po sazbách sdílí s přijatou stranou (vyčerpání bere přesný zbytek sazeb).
         $lines = [];
-        if ($amount >= $available - self::TOLERANCE) {
-            // Vyčerpání zálohy: přesný zbytek každé sazby, ať součet odpočtů sedí na DDKP.
-            foreach ($rest as $rateId => $r) {
-                $lines[] = ['vat_rate_id' => $rateId] + $r;
-            }
-        } else {
-            $key = $basis === self::BASIS_NET ? 'base' : 'gross';
-            $allocated = 0.0;
-            $keys = array_keys($rest);
-            $last = end($keys);
-            foreach ($rest as $rateId => $r) {
-                $part = $rateId === $last
-                    ? round($amount - $allocated, 2)
-                    : round($amount * $r[$key] / $available, 2);
-                $allocated += $part;
-                $factor = 1 + $r['rate'] / 100;
-                $base = $key === 'base' ? $part : round($part / $factor, 2);
-                $gross = $key === 'gross' ? $part : round($part * $factor, 2);
-                $lines[] = ['vat_rate_id' => $rateId, 'base' => $base, 'gross' => $gross] + $r;
-            }
+        foreach (AdvanceDrawAllocation::split($rest, $amount, $basis) as $rateId => $part) {
+            $lines[] = ['vat_rate_id' => $rateId, 'base' => $part['base'], 'gross' => $part['gross']] + $rest[$rateId];
         }
         $drawGross = round(array_sum(array_column($lines, 'gross')), 2);
         $drawBase = round(array_sum(array_column($lines, 'base')), 2);
