@@ -6,6 +6,8 @@ namespace MyInvoice\Service\Migration\Pohoda\Payroll;
 
 use MyInvoice\Service\Migration\Pohoda\PohodaXml;
 use MyInvoice\Service\Payroll\Submission\Sickness\NempriCodebook;
+use MyInvoice\Service\Payroll\Submission\Sickness\SicknessDecisionNumber;
+use MyInvoice\Support\ColumnText;
 
 /**
  * Případy dávek nemocenského pojištění a náhrady mzdy z `91_mzdy.xml` (POHODA Mzdy / PAMICA).
@@ -37,6 +39,8 @@ final class PohodaPayrollSickness
 {
     /** Tabulky, které se čtou celé do paměti (jednotky až stovky řádků). */
     private const TABLES = ['ZAM', 'ZAMpomer', 'sMZneprit'];
+    /** Šířka `payroll_sickness_cases.cared_first_name` / `cared_last_name` (db/schema.snapshot.json). */
+    private const CARED_NAME_LENGTH = 100;
 
     /** Podání dávek z PAMICA: hlavičky, přílohy NEMPRI a hlášení HZUPN. */
     private const SUBMISSION_TABLES = ['NEMPRI', 'NEMPRIpol', 'NEMPRIpecovalDny', 'HZUPN', 'HZUPNpol'];
@@ -328,8 +332,8 @@ final class PohodaPayrollSickness
             }
             $fields['application_from'] = self::realDate(PohodaXml::date($row, 'OdeDne'));
             $fields['application_to'] = self::realDate(PohodaXml::date($row, 'DoDne'));
-            $fields['cared_first_name'] = self::textOrNull(PohodaXml::text($row, 'OsetrOsJmeno'));
-            $fields['cared_last_name'] = self::textOrNull(PohodaXml::text($row, 'OsetrOsPrij'));
+            $fields['cared_first_name'] = ColumnText::fit(self::textOrNull(PohodaXml::text($row, 'OsetrOsJmeno')), self::CARED_NAME_LENGTH);
+            $fields['cared_last_name'] = ColumnText::fit(self::textOrNull(PohodaXml::text($row, 'OsetrOsPrij')), self::CARED_NAME_LENGTH);
             $fields['cared_birth_date'] = self::realDate(PohodaXml::date($row, 'OsetrOsDatNar'));
             $fields['care_reason'] = match (true) {
                 self::bool(PohodaXml::text($row, 'Onemocnela')) => 'ill',
@@ -357,7 +361,7 @@ final class PohodaPayrollSickness
         return [
             'header' => PohodaXml::text($row, 'RefAg'),
             'period' => $period,
-            'decision_number' => self::textOrNull(PohodaXml::text($row, 'CisPotvrz')),
+            'decision_number' => SicknessDecisionNumber::imported(self::textOrNull(PohodaXml::text($row, 'CisPotvrz'))),
             'decisive_months' => $months,
             'fields' => array_filter($fields, static fn (mixed $value): bool => $value !== null),
         ];
@@ -386,7 +390,7 @@ final class PohodaPayrollSickness
         return [
             'header' => PohodaXml::text($row, 'RefAg'),
             'period' => $period,
-            'decision_number' => self::textOrNull(PohodaXml::text($row, 'CisloPotvrzeni')),
+            'decision_number' => SicknessDecisionNumber::imported(self::textOrNull(PohodaXml::text($row, 'CisloPotvrzeni'))),
             'fields' => array_filter([
                 'issued_on' => self::realDate(PohodaXml::date($row, 'DatumVystaveni')),
                 'returned_to_work' => $returned,

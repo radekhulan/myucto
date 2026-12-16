@@ -164,8 +164,35 @@ final class PohodaPayrollSicknessTest extends TestCase
         self::fail("Případ osobního čísla {$personalNumber} ve výsledku není.");
     }
 
-    /** Syntetický `91_mzdy.xml` s nepřítomnostmi; vrátí cestu k souboru. */
-    private function write(): string
+    /**
+     * Texty z PAMICA nemají v exportu zaručenou délku. Jméno ošetřované osoby delší než
+     * sloupec (100) se zkrátí, číslo rozhodnutí delší než nejdelší platné (18 znaků) se
+     * nezkracuje a nepřevezme. Dřív zápis případu skončil chybou databáze 1406.
+     */
+    public function testOverlongSubmissionTextsFitSicknessCaseColumns(): void
+    {
+        $result = PohodaPayrollSickness::read($this->write(
+            ['DruhDavky' => 'OSE', 'CisPotvrz' => '9000000000000000031234',
+                'OsetrOsJmeno' => str_repeat('Marie ', 30), 'OsetrOsPrij' => 'Testovací'],
+            ['CisloPotvrzeni' => 'POTVRZENI-' . str_repeat('9', 20)],
+        ), 2026, '2026-08');
+        $case = self::single($result['cases'], '1001');
+
+        self::assertNull($case['benefit_claim']['decision_number']);
+        self::assertNull($case['end_report']['decision_number']);
+        $name = $case['benefit_claim']['fields']['cared_first_name'];
+        self::assertSame(100, mb_strlen($name));
+        self::assertStringStartsWith('Marie Marie', $name);
+        self::assertSame('Testovací', $case['benefit_claim']['fields']['cared_last_name']);
+    }
+
+    /**
+     * Syntetický `91_mzdy.xml` s nepřítomnostmi; vrátí cestu k souboru.
+     *
+     * @param array<string,mixed> $claim  přepsané sloupce přílohy NEMPRIpol
+     * @param array<string,mixed> $report přepsané sloupce hlášení HZUPNpol
+     */
+    private function write(array $claim = [], array $report = []): string
     {
         $xml = '';
         $row = static function (string $table, array $cols) use (&$xml): void {
@@ -212,16 +239,16 @@ final class PohodaPayrollSicknessTest extends TestCase
         // Příloha k žádosti o dávku: číslo rozhodnutí a rozhodné období (první dva měsíce
         // ještě z předchozího roku), odeslaná a přijatá.
         $row('NEMPRI', ['ID' => 1, 'RefStavDP' => 7, 'DatPrij' => '2026-08-12T10:00:00', 'ElOdeslano' => 1]);
-        $row('NEMPRIpol', ['ID' => 1, 'RefAg' => 1, 'RokMZ' => 2026, 'MesicMZ' => 8, 'RefNeprit' => 2,
+        $row('NEMPRIpol', array_replace(['ID' => 1, 'RefAg' => 1, 'RokMZ' => 2026, 'MesicMZ' => 8, 'RefNeprit' => 2,
             'DruhDavky' => 'NEM', 'KodOSSZ' => '101', 'CisPotvrz' => '900000000000000003',
             'DatR1' => '2025-11-01', 'KcPrijR1' => 42000.5, 'VyldnyR1' => 0,
-            'DatR2' => '2025-12-01', 'KcPrijR2' => 30000, 'VyldnyR2' => 4]);
+            'DatR2' => '2025-12-01', 'KcPrijR2' => 30000, 'VyldnyR2' => 4], $claim));
         // Hlášení při ukončení neschopnosti, odeslané.
         $row('HZUPN', ['ID' => 4, 'RefStavDP' => 12, 'DatPrij' => '2026-08-06T09:00:00', 'ElOdeslano' => 1]);
-        $row('HZUPNpol', ['ID' => 7, 'RefAg' => 4, 'RefNeprit' => 2, 'RokMZ' => 2026, 'MesicMZ' => 8,
+        $row('HZUPNpol', array_replace(['ID' => 7, 'RefAg' => 4, 'RefNeprit' => 2, 'RokMZ' => 2026, 'MesicMZ' => 8,
             'CisloPotvrzeni' => '900000000000000003', 'DatumVystaveni' => '2026-08-06', 'NavratDoPrace' => 1,
             // PAMICA vyplní pracovní dobu i u zaměstnance, který poslední den nepracoval.
-            'DatumNavratuDoPrace' => '2026-08-06', 'PocetOdpracHodinPoslDenPD' => 0, 'PracovniDobaPoslDenPD' => 8]);
+            'DatumNavratuDoPrace' => '2026-08-06', 'PocetOdpracHodinPoslDenPD' => 0, 'PracovniDobaPoslDenPD' => 8], $report));
 
         // `MZnahr` ani `MZdavky` v souboru ZÁMĚRNĚ nejsou — přesně jako v reálném exportu.
 
