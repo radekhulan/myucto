@@ -155,8 +155,13 @@ final class PayrollJmhzScenarioFlowTest extends TestCase
             ->execute([$average, $this->supplierId, $person['average_id']]);
         $this->approveMonth($person['employment_id'], self::workdays(self::PERIOD));
         $this->pay($person, $base);
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            'INSERT INTO payroll_person_addresses
+                (supplier_id, employee_id, address_type, street_line, city, postal_code, country_code, effective_from)
+             VALUES (?, ?, "residence", "Zkušební 5", "Testov", "10000", "CZ", "2026-01-01")',
+        )->execute([$this->supplierId, $person['employee_id']]);
         if ($kind === 'import') {
-            $pdo = $this->db->pdo();
             $pdo->prepare(
                 'INSERT INTO payroll_input_imports (supplier_id, period_start, source_kind, source_name, content_hash, status, row_count, accepted_count)
                  VALUES (?, ?, "csv", "synthetic-base-wage.csv", ?, "accepted", 1, 1)',
@@ -166,6 +171,9 @@ final class PayrollJmhzScenarioFlowTest extends TestCase
                 ->execute([$kind, $importId, $this->supplierId, $person['employment_id'], $this->baseComponentId]);
         }
 
+        $pdo->prepare('INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status) VALUES (?, 2026, "2026-01-01", "2026-12-31", "open")')
+            ->execute([$this->supplierId]);
+        $this->container->get(\MyInvoice\Service\Accounting\ChartOfAccountsSeeder::class)->seedForSupplier($this->supplierId);
         $xml = $this->submission('monthly-holiday-compensation');
         self::assertStringContainsString("<form:svatky>{$compensation}</form:svatky>", $xml);
         self::assertStringContainsString('<form:hodinyNeodpracNahrada>8.000</form:hodinyNeodpracNahrada>', $xml);
@@ -189,6 +197,25 @@ final class PayrollJmhzScenarioFlowTest extends TestCase
         $months = array_column($suggestion['months'], null, 'period_start');
         self::assertSame(3_826_100, $months[self::PERIOD_START]['gross_earnings_minor']);
         self::assertSame(10_560, $months[self::PERIOD_START]['worked_minutes']);
+
+        $run = $pdo->prepare('SELECT id, row_version FROM payroll_runs WHERE supplier_id = ? AND period_start = ?');
+        $run->execute([$this->supplierId, self::PERIOD_START]);
+        $current = $run->fetch(\PDO::FETCH_ASSOC);
+        $posted = $this->runs->post($this->supplierId, (int) $current['id'], (int) $current['row_version'], 'holiday-posting', $this->actors[0]);
+        self::assertSame('posted', $posted->run['status']);
+        $report = $this->container->get(\MyInvoice\Service\Payroll\Report\PayrollPostingDetailReportService::class)
+            ->report($this->supplierId, self::PERIOD);
+        $components = array_column(
+            array_filter($report['rows'], static fn (array $row): bool => $row['component_code'] !== null),
+            'amount_minor',
+            'component_code',
+        );
+        self::assertSame(100 * $compensation, $components['NAHRADA_MZDY_SVATEK']);
+        self::assertSame(3_826_100, $components['MZDA_MESICNI_FLOW']);
+        $sheet = $this->container->get(\MyInvoice\Service\Payroll\Document\PayrollSheetSnapshotBuilder::class)
+            ->build($this->supplierId, $person['employee_id'], 2026, $this->actors[0]);
+        self::assertCount(1, $sheet['document']->months);
+        self::assertSame(3_826_100 + 100 * $compensation, $sheet['document']->months[0]->grossMinorUnits);
     }
 
     /**

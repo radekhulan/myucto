@@ -159,6 +159,33 @@ final class PayrollMonthlyHolidayCompensation
             && ($input['component']['code'] ?? null) === self::CODE;
     }
 
+    /** @param array<string,mixed> $result */
+    public static function isHolidayResult(array $result): bool
+    {
+        $id = $result['input_id'] ?? null;
+        return is_int($id) && $id < 0 && ($result['component_code'] ?? null) === self::CODE;
+    }
+
+    /**
+     * @param array<string,mixed> $result
+     * @param array<int,array<string,mixed>> $inputs
+     */
+    public static function derivedResultId(array $result, array $inputs): ?int
+    {
+        if (!self::isHolidayResult($result)) {
+            return null;
+        }
+        $id = $result['input_id'];
+        $input = $inputs[$id] ?? null;
+        if ($input === null || ($input['id'] ?? null) !== $id || !self::isDerivedInput($input)
+            || ($inputs[-$id]['component']['component_kind'] ?? null) !== 'base_wage'
+        ) {
+            return null;
+        }
+
+        return $id;
+    }
+
     /** @return array<string,mixed> */
     private function component(): array
     {

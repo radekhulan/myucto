@@ -44,6 +44,34 @@ final class PayrollRunSeveranceGarnishmentTest extends TestCase
     private const WAGE = 4_000_000;
     private const SEVERANCE = 12_000_000;
 
+    public function testHolidayCompensationRemainsPartOfWagesWhenSplittingSeverance(): void
+    {
+        $snapshot = $this->snapshot(3);
+        $gross = $this->grossResult();
+        $expected = $this->processor()->calculate($snapshot, $gross)['people'][0]['enforcement'];
+
+        $amount = 240_000;
+        $snapshot['people'][0]['employments'][0]['inputs'][0]['amount_minor'] -= $amount;
+        $snapshot['people'][0]['employments'][0]['inputs'][] = [
+            'id' => -self::WAGE_INPUT,
+            'component' => ['code' => 'NAHRADA_MZDY_SVATEK', 'component_kind' => 'compensation'],
+            'monthly_holiday_compensation' => ['base_input_id' => self::WAGE_INPUT],
+            'amount_minor' => $amount,
+        ];
+        $inputs = &$gross['people'][0]['employments'][0]['inputs'];
+        $inputs[] = [
+            'input_id' => -self::WAGE_INPUT,
+            'component_code' => 'NAHRADA_MZDY_SVATEK',
+            'totals' => array_fill_keys(array_keys($inputs[0]['totals']), $amount),
+        ];
+        $inputs[0]['totals'] = array_fill_keys(array_keys($inputs[0]['totals']), self::WAGE - $amount);
+
+        $actual = $this->processor()->calculate($snapshot, $gross)['people'][0]['enforcement'];
+        self::assertSame($expected['input']['severance_multiples'], $actual['input']['severance_multiples']);
+        self::assertSame(self::WAGE, $actual['input']['income']['garnishable_minor_units']);
+        self::assertSame($expected['result']['total_withheld_minor_units'], $actual['result']['total_withheld_minor_units']);
+    }
+
     public function testSeveranceIsGarnishedPerMultipleWithoutEmployerFee(): void
     {
         $person = $this->processor()->calculate(

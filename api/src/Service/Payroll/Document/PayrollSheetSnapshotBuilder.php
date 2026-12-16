@@ -10,6 +10,7 @@ use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Codebook\HealthInsurers;
 use MyInvoice\Service\Payroll\Component\PayrollExemptIncomeSplit;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
+use MyInvoice\Service\Payroll\Run\PayrollMonthlyHolidayCompensation;
 use MyInvoice\Service\Payroll\Security\PayrollRevealPurpose;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveData;
 use MyInvoice\Service\Payroll\Security\PayrollSensitiveField;
@@ -551,7 +552,9 @@ final class PayrollSheetSnapshotBuilder
             $inputs = [];
             foreach ($this->list($row['inputs'] ?? null, 'input.inputs') as $input) {
                 $input = $this->object($input, 'input.inputs[]');
-                $inputId = $this->positiveInt($input, 'id');
+                $inputId = PayrollMonthlyHolidayCompensation::isDerivedInput($input)
+                    ? $input['id']
+                    : $this->positiveInt($input, 'id');
                 if (isset($inputs[$inputId])) {
                     throw new \DomainException('Zmrazené mzdové vstupy nejsou jednoznačné.');
                 }
@@ -596,7 +599,8 @@ final class PayrollSheetSnapshotBuilder
             }
             foreach ($this->list($row['inputs'] ?? null, 'result.inputs') as $inputResult) {
                 $inputResult = $this->object($inputResult, 'result.inputs[]');
-                $inputId = $this->positiveInt($inputResult, 'input_id');
+                $inputId = PayrollMonthlyHolidayCompensation::derivedResultId($inputResult, $inputs)
+                    ?? $this->positiveInt($inputResult, 'input_id');
                 $input = $inputs[$inputId] ?? null;
                 if ($input === null) {
                     throw new \DomainException(

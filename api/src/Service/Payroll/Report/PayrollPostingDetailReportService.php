@@ -67,7 +67,7 @@ final class PayrollPostingDetailReportService
             foreach ($pairs as $pair) {
                 $side = $pair['debit'] ?? $pair['credit'];
                 $employeeId = $pair['debit']['employee']['id'] ?? $pair['credit']['employee']['id'] ?? null;
-                $input = preg_match('/employment:\d+:input:(\d+)/', $pair['unit'], $match) === 1
+                $input = preg_match('/employment:\d+:input:(-?\d+)/', $pair['unit'], $match) === 1
                     && str_starts_with($pair['unit'], 'gross:')
                     ? ($inputs[(int) $match[1]] ?? null)
                     : null;

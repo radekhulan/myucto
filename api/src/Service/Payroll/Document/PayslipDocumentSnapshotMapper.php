@@ -456,10 +456,8 @@ final class PayslipDocumentSnapshotMapper
                 $employmentResult['inputs'] ?? null,
                 "výsledky vstupů vztahu {$employmentId}",
             ) as $inputResult) {
-                $reference = $inputResult['input_id'] ?? null;
-                $inputId = is_int($reference) && $reference < 0 && isset($inputs[$reference])
-                    ? $reference
-                    : $this->positiveInt($inputResult, 'input_id');
+                $inputId = PayrollMonthlyHolidayCompensation::derivedResultId($inputResult, $inputs)
+                    ?? $this->positiveInt($inputResult, 'input_id');
                 $input = $inputs[$inputId] ?? null;
                 if ($input === null) {
                     throw new \DomainException(

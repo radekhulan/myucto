@@ -11,6 +11,7 @@ use MyInvoice\Service\Payroll\IncomeTax\SeparateTaxBaseRegime;
 use MyInvoice\Service\Payroll\PayrollAccountingDefaults;
 use MyInvoice\Service\Payroll\PayrollEmploymentAccountingClassifier;
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
+use MyInvoice\Service\Payroll\Run\PayrollMonthlyHolidayCompensation;
 use MyInvoice\Service\Payroll\Travel\BusinessTripMaterializer;
 
 final class PayrollPostingLineBuilder
@@ -130,7 +131,7 @@ final class PayrollPostingLineBuilder
                 $parts = $this->employmentParts($employmentSnapshot);
                 $partsByEmployment[$employmentId] = $parts;
                 $employmentsByEmployee[$employeeId][] = $employmentId;
-                $inputResults = $this->resultInputs($employmentResult);
+                $inputResults = $this->resultInputs($employmentResult, $employmentSnapshot['inputs']);
                 if (array_keys($employmentSnapshot['inputs'])
                     !== array_keys($inputResults)
                 ) {
@@ -1907,7 +1908,9 @@ final class PayrollPostingLineBuilder
                     $employment['inputs'] ?? null,
                     'snapshot.inputs',
                 ) as $input) {
-                    $inputId = $this->positiveInt($input, 'id');
+                    $inputId = PayrollMonthlyHolidayCompensation::isDerivedInput($input)
+                        ? $input['id']
+                        : $this->positiveInt($input, 'id');
                     if (isset($inputs[$inputId])) {
                         throw new \DomainException(
                             "Snapshot obsahuje input:{$inputId} vícekrát.",
@@ -1985,16 +1988,18 @@ final class PayrollPostingLineBuilder
 
     /**
      * @param array<string,mixed> $employment
+     * @param array<int,array<string,mixed>> $inputs
      * @return array<int,array<string,mixed>>
      */
-    private function resultInputs(array $employment): array
+    private function resultInputs(array $employment, array $inputs): array
     {
         $result = [];
         foreach ($this->rows(
             $employment['inputs'] ?? null,
             'result.inputs',
         ) as $input) {
-            $id = $this->positiveInt($input, 'input_id');
+            $id = PayrollMonthlyHolidayCompensation::derivedResultId($input, $inputs)
+                ?? $this->positiveInt($input, 'input_id');
             if (isset($result[$id])) {
                 throw new \DomainException(
                     "Výsledek obsahuje input:{$id} vícekrát.",

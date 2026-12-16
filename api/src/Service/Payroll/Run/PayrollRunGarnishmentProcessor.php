@@ -698,6 +698,9 @@ final class PayrollRunGarnishmentProcessor
         $resultInputs = [];
         foreach (self::rows($person['employments'] ?? [], 'result.employments') as $employment) {
             foreach (self::rows($employment['inputs'] ?? [], 'result.employment.inputs') as $input) {
+                if (PayrollMonthlyHolidayCompensation::isHolidayResult($input)) {
+                    continue;
+                }
                 $resultInputs[self::positiveInt($input, 'input_id')] = self::row(
                     $input['totals'] ?? null,
                     'result.input.totals',
