@@ -55,6 +55,29 @@ final class PinnedResourceEolGuardTest extends TestCase
         }
     }
 
+    public function testJmhzBundlesContainNoUnlistedFiles(): void
+    {
+        $unexpected = [];
+        foreach (['api/resources/payroll/jmhz', 'api/xsd/jmhz'] as $root) {
+            $directory = $this->repoRoot() . '/' . $root;
+            $manifest = $directory . '/SHA256SUMS';
+            self::assertFileExists($manifest);
+            $pinned = $this->pinnedFiles($manifest);
+            $files = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS),
+            );
+            foreach ($files as $file) {
+                $path = str_replace('\\', '/', $file->getPathname());
+                if ($path !== $manifest && $path !== $directory . '/README.md' && !isset($pinned[$path])) {
+                    $unexpected[] = $this->relative($path);
+                }
+            }
+        }
+
+        sort($unexpected);
+        self::assertSame([], $unexpected, 'Balíky JMHZ obsahují soubory mimo SHA256SUMS. Prověřte starší verze.');
+    }
+
     public function testEveryPinnedFileHasExplicitEolRule(): void
     {
         $paths = [];
