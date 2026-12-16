@@ -350,17 +350,18 @@ final class JmhzScenario1ControlEvaluator
     public function documentedDeviations(): array
     {
         return [
-            168 => 'Katalog uvádí vedle tolerance mez 7,171 %. ČSSZ přijala hlášení'
-                . ' za červenec 2026 s pojistným 320 Kč při základu 4 500 Kč'
-                . ' (7,111 %). Aplikace ověřuje toleranci vůči pojistnému 7,1 %.',
+            168 => 'Katalog uvádí vedle tolerance mez 7,171 %. Oficiální vzor ČSSZ'
+                . ' k Pokynům 1.4.14 vykazuje pojistné 11 173 Kč při základu 157 353 Kč.'
+                . ' Aplikace používá zákonnou dolní mez 7,1 % a toleranci směrem nahoru.',
             170 => 'Katalog uvádí vedle tolerance mez 6,565 %. Ze základu 1 000 Kč'
-                . ' však správná sleva činí 65 Kč (§ 7a zákona č. 589/1992 Sb.).'
-                . ' Aplikace ověřuje toleranci vůči slevě 6,5 %.',
+                . ' činí sleva 65 Kč (§ 7e zákona č. 589/1992 Sb.). Aplikace používá'
+                . ' zákonnou dolní mez 6,5 % a toleranci směrem nahoru.',
             270 => $this->version === JmhzSpecVersion::V2027
                 ? 'Katalog 2027 uvádí mez 7,171 %. Správná sleva ze základu 1 000 Kč'
-                    . ' činí 71 Kč. Aplikace ověřuje toleranci vůči slevě 7,1 %.'
-                : 'Katalog 2026 uvádí mez 7,1 % a v příkladu pracuje s 7,171 %.'
-                    . ' Aplikace ověřuje toleranci vůči slevě 7,1 %.',
+                    . ' činí 71 Kč (§ 7g zákona č. 589/1992 Sb.). Aplikace používá'
+                    . ' zákonnou dolní mez 7,1 % a toleranci směrem nahoru.'
+                : 'Katalog 2026 uvádí mez 7,1 % a v popisu tolerance příklad s 7,171 %.'
+                    . ' Aplikace používá dolní mez 7,1 % a toleranci směrem nahoru.',
         ];
     }
 
@@ -425,8 +426,8 @@ final class JmhzScenario1ControlEvaluator
     public function unenforcedParameterKeys(): array
     {
         return [
-            // Dolní meze nad tolerancí. Na doložených případech by jimi
-            // neprošlo ani zcela správné podání, viz `documentedDeviations()`.
+            // Hodnoty zvýšené o 1 % nejsou samostatné dolní meze.
+            // Znění podle ročníku a příklady viz `documentedDeviations()`.
             168 => ['source_row_8'],
             170 => ['source_row_10'],
             270 => ['source_row_8'],
@@ -1477,26 +1478,7 @@ final class JmhzScenario1ControlEvaluator
         return [JmhzControlVerdict::passed(JmhzAttributeProjection::PART_PVPOJ)];
     }
 
-    /**
-     * Kontrola 168 — pojistné za zaměstnance proti úhrnu vyměřovacích základů.
-     *
-     * Katalog dává dvě nezávislé tolerance a přijímá hodnotu, když projde
-     * aspoň jedna: relativní odchylku do 1 % a absolutní do 100 Kč. Důvod je
-     * v zaokrouhlování — pojistné se počítá a zaokrouhluje nahoru u každého
-     * zaměstnance zvlášť, takže úhrn nikdy nesedí na procento z celkového
-     * základu přesně.
-     *
-     * Text kontroly navíc žádá dolní mez 7,171 % z úhrnu základů. Ta se tady
-     * NEVYNUCUJE: na doloženém minimálním případě (základ 1 000 Kč, pojistné
-     * 71 Kč) by ji neprošlo ani zcela správné podání, protože 7,171 % z 1 000
-     * je 71,71 Kč. Uplatnit ji by znamenalo lokálně blokovat platná podání.
-     *
-     * Potvrzeno protokolem ČSSZ: reálně přijaté hlášení za 07/2026 má poměr
-     * 320 / 4 500 = 7,111 %, tedy pod doslovnou mezí, a přesto je „zpracováno
-     * a úplné". Mez se proto nevynucuje ani do budoucna.
-     *
-     * @return list<JmhzControlVerdict>
-     */
+    /** @return list<JmhzControlVerdict> */
     private function employeeInsuranceTolerance(JmhzAttributeProjection $projection): array
     {
         $pvpoj = $projection->pvpoj();
@@ -1521,26 +1503,16 @@ final class JmhzScenario1ControlEvaluator
             'source_row_7',
             $this->periodStart($projection),
         );
-        // |expected - employee| <= 100 Kč, počítáno bez dělení, ať se nekrátí
-        // zbytek: |numerator - employee * denominator| <= 100 * denominator.
-        $absoluteDeviation = abs($numerator - $employee * $denominator);
-        if ($absoluteDeviation <= 100 * $denominator) {
+        if ($this->withinEmployeeRoundingTolerance($employee, $numerator, $denominator)) {
             return [JmhzControlVerdict::passed(JmhzAttributeProjection::PART_PVPOJ)];
         }
-        // |1 - expected / employee| <= 0,01, opět bez dělení:
-        // |employee * denominator - numerator| <= employee * denominator / 100.
-        if ($employee !== 0
-            && $absoluteDeviation * 100 <= abs($employee * $denominator)
-        ) {
-            return [JmhzControlVerdict::passed(JmhzAttributeProjection::PART_PVPOJ)];
-        }
-        $expected = intdiv($numerator, $denominator);
+        $minimum = intdiv($numerator + $denominator - 1, $denominator);
 
         return [JmhzControlVerdict::failed(
             JmhzAttributeProjection::PART_PVPOJ,
             null,
             "Pojistné za zaměstnance {$employee} Kč je mimo toleranci vůči úhrnu"
-                . " vyměřovacích základů {$base} Kč; orientačně {$expected} Kč.",
+                . " vyměřovacích základů {$base} Kč. Zákonná dolní mez je {$minimum} Kč.",
         )];
     }
 
@@ -4617,13 +4589,7 @@ final class JmhzScenario1ControlEvaluator
         return [JmhzControlVerdict::passed(JmhzAttributeProjection::PART_PVPOJ)];
     }
 
-    /**
-     * Tolerance úhrnu slev proti procentu z vyměřovacích základů. Stejná úvaha
-     * jako u kontroly 168: sleva se počítá a zaokrouhluje u každého zaměstnance
-     * zvlášť, takže úhrn nikdy nesedí na procento z celku přesně.
-     *
-     * @return list<JmhzControlVerdict>
-     */
+    /** @return list<JmhzControlVerdict> */
     private function employeeDiscountTolerance(
         JmhzAttributeProjection $projection,
         string $discountId,
@@ -4657,19 +4623,28 @@ final class JmhzScenario1ControlEvaluator
             $rateKey,
             $this->periodStart($projection),
         );
-        $deviation = abs($numerator - $discount * $denominator);
-        if ($deviation <= 100 * $denominator
-            || $deviation * 100 <= abs($discount * $denominator)
-        ) {
+        if ($this->withinEmployeeRoundingTolerance($discount, $numerator, $denominator)) {
             return [JmhzControlVerdict::passed(JmhzAttributeProjection::PART_PVPOJ)];
         }
+        $minimum = intdiv($numerator + $denominator - 1, $denominator);
 
         return [JmhzControlVerdict::failed(
             JmhzAttributeProjection::PART_PVPOJ,
             null,
             "Úhrn slev {$discountId} = {$discount} Kč je mimo toleranci vůči úhrnu"
-                . " vyměřovacích základů {$base} Kč.",
+                . " vyměřovacích základů {$base} Kč. Zákonná dolní mez je {$minimum} Kč.",
         )];
+    }
+
+    private function withinEmployeeRoundingTolerance(int $amount, int $numerator, int $denominator): bool
+    {
+        // Součet částek zaokrouhlených nahoru nemůže být pod procentem z úhrnu.
+        // Odchylku nahoru pokryje 100 Kč nebo 1 % z vykázané částky.
+        $scaledAmount = $amount * $denominator;
+        $deviation = $scaledAmount - $numerator;
+
+        return $deviation >= 0
+            && ($deviation <= 100 * $denominator || $deviation * 100 <= $scaledAmount);
     }
 
     /** @return list<JmhzControlVerdict> */
