@@ -9,7 +9,7 @@ const m = vi.hoisted(() => ({
   setExpenseKinds: vi.fn(),
   dismissExtractionWarning: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
-  canWrite: vi.fn(() => true),
+  canWrite: vi.fn((_perm: string) => true),
 }))
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
