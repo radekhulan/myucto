@@ -31,7 +31,7 @@ final class PurchaseInboxAiRetryTest extends StockTestCase
             parent::tearDown();
         } finally {
             if ($this->inbox !== '' && is_dir($this->inbox)) {
-                foreach (glob($this->inbox . '/*.pdf') ?: [] as $file) {
+                foreach (glob($this->inbox . '/*') ?: [] as $file) {
                     unlink($file);
                 }
                 rmdir($this->inbox);
@@ -112,6 +112,37 @@ final class PurchaseInboxAiRetryTest extends StockTestCase
             $other->pdo()->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
             $other->close();
         }
+    }
+
+    /**
+     * Fotka v podatelně jde do AI jako převedené PDF, ale identitou dokladu i pokusů zůstává soubor z inboxu:
+     * kontrola změny souboru během skenu porovnává původní bajty fotky (převedené PDF má jiný otisk).
+     */
+    public function testPhotoGoesToAiAsPdfWithIdentityOfTheInboxFile(): void
+    {
+        if (!function_exists('imagecreatetruecolor') || !function_exists('imagejpeg')) {
+            self::markTestSkipped('GD není dostupné, fotku nelze vyrobit ani převést.');
+        }
+        unlink($this->inbox . '/dodaci-list.pdf');
+        $image = imagecreatetruecolor(40, 30);
+        ob_start();
+        imagejpeg($image);
+        $jpeg = (string) ob_get_clean();
+        $this->writePdf('uctenka.jpg', $jpeg);
+        $sha = hash('sha256', $jpeg);
+        $supplier = $this->configuredSupplier();
+        $extractor = $this->createMock(AiPdfExtractor::class);
+        $extractor->expects(self::once())->method('extractAndCreate')->with(
+            $supplier, $this->userId, self::stringStartsWith('%PDF'), null, 'uctenka.pdf',
+            self::anything(), self::anything(), self::anything(), self::anything(), self::anything(), $sha,
+        )->willReturn(['ok' => false, 'source' => 'ai_failed', 'error' => 'Poskytovatel dočasně nedostupný.']);
+
+        $result = $this->scanner($extractor)->scan($supplier, $this->userId);
+
+        self::assertSame(1, $result['failed'], json_encode($result['details'], JSON_UNESCAPED_UNICODE));
+        $query = $this->db->pdo()->prepare('SELECT attempts FROM purchase_invoice_inbox_ai_attempts WHERE supplier_id = ? AND sha256 = ?');
+        $query->execute([$supplier, $sha]);
+        self::assertSame(1, (int) $query->fetchColumn(), 'odklad opakování se vede podle otisku fotky z inboxu');
     }
 
     private function configuredSupplier(): int

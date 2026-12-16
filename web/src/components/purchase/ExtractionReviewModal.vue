@@ -379,10 +379,14 @@ async function persist(inv: PurchaseInvoice): Promise<PurchaseInvoice> {
   return updated
 }
 
-async function save(): Promise<void> {
+/**
+ * Uloží kontrolu ({@link persist}) a vyřídí hlášení zobrazená v okně; vrátí doklad, jak ho zná backend.
+ * `null` = uložení selhalo a hlášku už uživatel viděl. Sdílí ho „Uložit a další" i „Uložit a přijmout":
+ * přechod na přijato se tak nedělá nad dokladem, do kterého se ještě nepropsaly změny z okna.
+ */
+async function persistReview(): Promise<PurchaseInvoice | null> {
   const inv = invoice.value
-  if (!inv || saving.value) return
-  saving.value = true
+  if (!inv) return null
   try {
     let updated = await persist(inv)
     // Uložením uživatel potvrzuje, že doklad zkontroloval: body hlášení zobrazené v okně
@@ -394,9 +398,18 @@ async function save(): Promise<void> {
     }
     queue.value[index.value] = updated
     emit('updated', updated)
-    next()
+    return updated
   } catch (e) {
     toast.error(apiErrorMessage(e))
+    return null
+  }
+}
+
+async function save(): Promise<void> {
+  if (!invoice.value || saving.value) return
+  saving.value = true
+  try {
+    if (await persistReview()) next()
   } finally {
     saving.value = false
   }
@@ -470,6 +483,46 @@ async function confirmPaid(): Promise<void> {
     queue.value[index.value] = await purchaseInvoicesApi.get(inv.id).catch(() => inv)
   } finally {
     confirmingPaid.value = false
+  }
+}
+
+/**
+ * „Uložit a přijmout" — uložení kontroly a hned přechod koncept → přijato.
+ *
+ * Proč to tu je: dokud doklad zůstane konceptem, **nespáruje se s platbou**. Párování
+ * (automatické i ruční) bere jen stavy přijato / zaúčtováno / uhrazeno, takže uživateli,
+ * který doklad právě zkontroloval, zbývá po uložení ještě jeden krok jinde v aplikaci —
+ * a do té doby mu platba v bance leží nespárovaná. Po přechodu na přijato se navíc
+ * automaticky zkusí dohledat odeslaná platba ({@see PurchaseBankRematch}).
+ *
+ * Zaplacený doklad tuhle cestu nepotřebuje — ten má vlastní „potvrdit úhradu", které
+ * projde koncept → přijato → uhrazeno, proto se tlačítka vylučují.
+ */
+const canAccept = computed(() => auth.canWrite('purchase_invoices.transition')
+  && invoice.value?.status === 'draft' && !canConfirmPaid.value && !readOnlyReason.value)
+const accepting = ref(false)
+async function saveAndAccept(): Promise<void> {
+  const inv = invoice.value
+  if (!inv || !canAccept.value || saving.value || accepting.value) return
+  accepting.value = true
+  try {
+    if (!await persistReview()) return
+    const received = await purchaseInvoicesApi.transition(inv.id, 'received')
+    // Doklad vyžaduje schválení: zůstal konceptem a čeká na schvalovatele.
+    if (announceApprovalRequested(received, toast, t)) {
+      const pending = await purchaseInvoicesApi.get(inv.id).catch(() => received)
+      queue.value[index.value] = pending
+      emit('updated', pending)
+      return
+    }
+    queue.value[index.value] = received
+    emit('updated', received)
+    next()
+  } catch (e) {
+    toast.error(approvalErrorMessage(e, t))
+    queue.value[index.value] = await purchaseInvoicesApi.get(inv.id).catch(() => inv)
+  } finally {
+    accepting.value = false
   }
 }
 
@@ -671,10 +724,17 @@ onMounted(async () => {
           <button type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" :disabled="saving" @click="skip">
             {{ isLast ? t('purchase_invoice.extraction_review.close') : t('purchase_invoice.extraction_review.skip') }}
           </button>
-          <button type="button" :class="btnFilled('success')" class="whitespace-nowrap"
+          <!-- Vedle „Uložit a přijmout" ustoupí hlavní barva jemu; jinde zůstává uložení hlavní akcí. -->
+          <button type="button" :class="canAccept ? btnOutline('neutral') : btnFilled('success')" class="whitespace-nowrap"
             :disabled="saving || !!readOnlyReason" :title="disabledTitle(!!readOnlyReason, readOnlyReason)" @click="save">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
             {{ isLast ? t('purchase_invoice.extraction_review.save_finish') : t('purchase_invoice.extraction_review.save_next') }}
+          </button>
+          <button v-if="canAccept" type="button" :class="btnFilled('success')" class="whitespace-nowrap"
+            :disabled="saving || accepting" :title="t('purchase_invoice.extraction_review.save_accept_hint')"
+            data-test="review-save-accept" @click="saveAndAccept">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+            {{ t('purchase_invoice.extraction_review.save_accept') }}
           </button>
         </div>
       </div>

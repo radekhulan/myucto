@@ -169,6 +169,10 @@ pamatuje.
    štítkem u řádku.
 5. Klikněte na **Uložit a další** (u posledního dokladu **Uložit a dokončit**). Tlačítko **Přeskočit** nechá doklad beze změny;
    máte-li v okně neuložené volby, aplikace se před jejich zahozením zeptá (stejně u **Zpět** a zavření okna).
+   U konceptu máte vedle toho **Uložit a přijmout**: uloží kontrolu a doklad hned překlopí z konceptu na **přijato**. To se
+   vyplatí u dokladu, který jste právě zkontrolovali a víte, že je v pořádku. Dokud zůstane konceptem, **nespáruje se s platbou
+   z banky** (párování pracuje až se stavy přijato, zaúčtováno a uhrazeno); po přijetí se navíc automaticky dohledá už odeslaná
+   platba. Doklad, který je podle dokumentu zaplacený, má místo toho v hlášení **Potvrdit a označit jako uhrazenou**.
 
 **Jak poznáte, že je hotovo:** upozornění z detailu dokladu zmizelo a doklad přestal být „ke kontrole".
 

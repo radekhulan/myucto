@@ -1503,7 +1503,7 @@ v `cfg.php`:
 'purchase_invoice' => [
     'inbox_dir'         => 'C:/inetpub/wwwroot/myucto.cz/inbox',
     'inbox_recursive'   => true,
-    'allowed_exts'      => ['pdf', 'isdoc', 'isdocx', 'xml'],
+    'allowed_exts'      => ['pdf', 'isdoc', 'isdocx', 'xml', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'],
     'archive_storage'   => __DIR__ . '/storage/purchase-invoices',
 ],
 ```
@@ -1530,6 +1530,10 @@ V seznamu Přijaté faktury klikněte na **Nascanovat inbox**:
   nebo doplněný ISDOC může sken zpracovat. Doklad lze také nahrát ručně.
 - Po dočasné chybě poskytovatele se pokus odloží o 30 minut, 2 hodiny, 8 hodin
   a následně o 24 hodin po každém dalším selhání. Po úspěšném importu přes AI se evidence pokusů vymaže.
+- **Fotka dokladu** (`.jpg`, `.png`, `.webp`, `.heic`…) se chová jako čitelný obraz, ne jako data: aplikace ji na
+  vstupu převede na PDF (narovná podle EXIF, zmenší na delší hranu 1600 px) a dál běží stejná cesta jako u PDF,
+  tedy AI extrakce, nebo archivace k dokladu, leží-li vedle datový sourozenec. `HEIC`/`HEIF` z iPhonu potřebuje na
+  serveru Imagick; bez něj se fotka v reportu ohlásí jako chyba s návodem převést ji do JPEG.
 
 Okno po skončení zobrazí přehled: vytvořeno, přeskočeno, chyby a detail po souborech.
 

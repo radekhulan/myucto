@@ -8,7 +8,7 @@ declare(strict_types=1);
  * Konfigurace v cfg.php:
  *   'purchase_invoice' => [
  *     'inbox_dir' => 'C:/Users/.../Faktury/Inbox',  // adresář kam dodavatelé posílají PDF
- *     'allowed_exts' => ['pdf', 'isdoc', 'xml'],
+ *     'allowed_exts' => ['pdf', 'isdoc', 'isdocx', 'xml', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'gif', 'bmp'],
  *   ]
  *
  * Skenuje rekurzivně inbox_dir, hledá podporované soubory a seskupuje je do zásilek
