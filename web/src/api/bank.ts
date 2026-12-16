@@ -17,6 +17,20 @@ export interface BankPaymentCandidate {
   bank_code: string | null
 }
 
+/** Shrnutí párovaného dokladu pro záhlaví dialogu „Spárovat s bankou“. */
+export interface BankPaymentCandidateDocument {
+  id: number
+  type: 'invoice' | 'purchase_invoice'
+  number: string | null
+  variable_symbol: string | null
+  currency: string
+  issue_date: string | null
+  due_date: string | null
+  amount_to_pay: number
+  remaining: number
+  status: string
+}
+
 export type BankBatchMatchTarget = { type: 'invoice' | 'purchase_invoice'; id: number; ref: string | null }
 export const BANK_BATCH_MATCH_LIMIT = 100
 
@@ -634,7 +648,7 @@ export const bankApi = {
     api.get<{ candidates: MatchCandidate[]; fallback: boolean }>(`/bank-transactions/${txId}/match-candidates`, { params: { search, batch: batch ? '1' : undefined } })
       .then(r => r.data),
   paymentCandidates: (params: { invoiceId?: number; purchaseInvoiceId?: number; search?: string; page?: number; batch?: boolean }) =>
-    api.get<{ items: BankPaymentCandidate[]; total: number; page: number; pages: number; limit: number }>('/bank-transactions/payment-candidates', {
+    api.get<{ items: BankPaymentCandidate[]; total: number; page: number; pages: number; limit: number; document?: BankPaymentCandidateDocument }>('/bank-transactions/payment-candidates', {
       params: { invoice_id: params.invoiceId, purchase_invoice_id: params.purchaseInvoiceId, search: params.search, page: params.page, batch: params.batch ? '1' : undefined },
     }).then(r => r.data),
   previewBatchMatch: (target: BankBatchMatchTarget, ids: number[]) =>

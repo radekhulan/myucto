@@ -1,0 +1,101 @@
+# Ukázková sdílená cache veřejných zdrojů (kurzy ČNB, ARES) pro hosting s mnoha instancemi MyÚčta.
+#
+# Aplikace tento soubor nepoužívá, je to vzor pro provozovatele. Instance pak nastaví
+#   public_data.proxy = 'http://<adresa-cache>:8090'   (ENV MYINVOICE_PUBLIC_DATA_PROXY)
+# a GET na ČNB a ARES posílá ve tvaru {proxy}/{host}{cesta}?{dotaz}, například
+#   http://127.0.0.1:8090/api.cnb.cz/cnbapi/exrates/daily?date=2026-12-16&lang=EN
+# Popis v manuálu: kapitola 3, oddíl „Sdílená cache kurzů ČNB a ARES".
+#
+# Cache je záměrně bez aplikační logiky: pozná cílový server podle první části cesty,
+# pustí jen vyjmenované cesty (ostatní 403, aplikace se pak zeptá zdroje přímo) a doby
+# platnosti určuje sama podle cesty, hlavičky zdroje ignoruje.
+#
+# Soubor patří do kontextu `http { }` (např. /etc/nginx/conf.d/public-data-proxy.conf).
+# Cílové servery se přeloží při startu nginx; po změně jejich adres stačí `nginx -s reload`.
+
+proxy_cache_path /var/cache/nginx/public-data levels=1:2 keys_zone=public_data:10m
+                 max_size=1g inactive=7d use_temp_path=off;
+
+server {
+    # Jen interní síť hostingu, cache není určená pro internet.
+    listen 127.0.0.1:8090;
+    # listen 10.0.0.10:8090;
+    # allow 10.0.0.0/8;
+    # deny all;
+    server_name _;
+
+    if ($request_method !~ ^(GET|HEAD)$) {
+        return 405;
+    }
+
+    proxy_cache public_data;
+    proxy_cache_key $request_uri;
+    proxy_cache_lock on;
+    proxy_cache_lock_timeout 10s;
+    proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+    proxy_cache_background_update on;
+    proxy_ignore_headers Cache-Control Expires Set-Cookie Vary;
+    proxy_hide_header Set-Cookie;
+    add_header X-Cache-Status $upstream_cache_status always;
+
+    # Timeouty vůči zdroji. Aplikace čeká na cache jen krátce (public_data.proxy_timeout,
+    # výchozí 2 s) a pak se ptá zdroje sama, proxy_cache_lock ale dotaz dokončí a uloží.
+    proxy_connect_timeout 3s;
+    proxy_send_timeout 10s;
+    proxy_read_timeout 10s;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header User-Agent "MyUcto-public-data-cache/1.0";
+    proxy_set_header Cookie "";
+    proxy_set_header Authorization "";
+
+    # Hlavičku Host i jméno pro SNI a ověření certifikátu bere nginx z proxy_pass
+    # ($proxy_host = cílový server). Pozor: proxy_set_header uvnitř location by zrušil
+    # dědění všech hlaviček nastavených tady, proto se v location nenastavují.
+    proxy_ssl_server_name on;
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 3;
+    proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+
+    # --- API ČNB: denní kurzovní lístek (15 min) --------------------------------------
+    location = /api.cnb.cz/cnbapi/exrates/daily {
+        proxy_cache_valid 200 15m;
+        rewrite ^/api\.cnb\.cz(/.*)$ $1 break;
+        proxy_pass https://api.cnb.cz;
+    }
+
+    # --- API ČNB: kurzy za celý rok (1 h) ---------------------------------------------
+    location = /api.cnb.cz/cnbapi/exrates/daily-year {
+        proxy_cache_valid 200 1h;
+        rewrite ^/api\.cnb\.cz(/.*)$ $1 break;
+        proxy_pass https://api.cnb.cz;
+    }
+
+    # --- www.cnb.cz: denní textový feed (15 min) ---------------------------------------
+    location = /www.cnb.cz/cs/financni-trhy/devizovy-trh/kurzy-devizoveho-trhu/kurzy-devizoveho-trhu/denni_kurz.txt {
+        proxy_cache_valid 200 15m;
+        rewrite ^/www\.cnb\.cz(/.*)$ $1 break;
+        proxy_pass https://www.cnb.cz;
+    }
+
+    # --- www.cnb.cz: roční textový soubor (1 h) ----------------------------------------
+    location = /www.cnb.cz/cs/financni-trhy/devizovy-trh/kurzy-devizoveho-trhu/kurzy-devizoveho-trhu/rok.txt {
+        proxy_cache_valid 200 1h;
+        rewrite ^/www\.cnb\.cz(/.*)$ $1 break;
+        proxy_pass https://www.cnb.cz;
+    }
+
+    # --- ARES: ekonomický subjekt podle IČO (24 h, neexistující IČO 1 h) ---------------
+    location ~ "^/ares\.gov\.cz/ekonomicke-subjekty-v-be/rest/ekonomicke-subjekty/[0-9]{8}$" {
+        proxy_cache_valid 200 24h;
+        proxy_cache_valid 404 1h;
+        rewrite ^/ares\.gov\.cz(/.*)$ $1 break;
+        proxy_pass https://ares.gov.cz;
+    }
+
+    # Vše ostatní: mimo allowlist. Aplikace 403 bere jako poruchu cache a zeptá se zdroje.
+    location / {
+        return 403;
+    }
+}

@@ -470,6 +470,12 @@ final class Config
                 'cache_ttl' => 86400,
                 'timeout'   => 5,
             ],
+            // Sdílená cache veřejných zdrojů (kurzy ČNB, ARES) pro hosting s mnoha instancemi.
+            // Prázdné = vypnuto, viz PublicDataProxy.
+            'public_data' => [
+                'proxy'         => '',
+                'proxy_timeout' => 2,
+            ],
             'vies' => [
                 'rest_api'  => 'https://ec.europa.eu/taxation_customs/vies/rest-api/ms',
                 'wsdl'      => 'http://ec.europa.eu/taxation_customs/vies/services/checkVatService.wsdl',
@@ -632,6 +638,9 @@ final class Config
             'MYINVOICE_VIES_TIMEOUT'   => ['vies.timeout', 'int'],
             'MYINVOICE_CRPDPH_ENDPOINT' => ['crpdph.endpoint', 'string'],
             'MYINVOICE_CRPDPH_TIMEOUT'  => ['crpdph.timeout', 'int'],
+            // Sdílená cache kurzů ČNB a ARES (hosting s mnoha instancemi), viz PublicDataProxy
+            'MYINVOICE_PUBLIC_DATA_PROXY'         => ['public_data.proxy', 'string'],
+            'MYINVOICE_PUBLIC_DATA_PROXY_TIMEOUT' => ['public_data.proxy_timeout', 'float'],
 
             // Mzdy — schvalovatel dodaných legislativních sad (provozovatel instalace)
             'MYINVOICE_PAYROLL_RULESET_APPROVER' => ['payroll.ruleset.approver', 'string'],

@@ -22,6 +22,9 @@ import { useIsPhone } from '@/composables/useIsPhone'
  * Desktop: méně časté akce dá stránka do slotu `more`. Lišta je pak schová pod
  * tlačítko „Další", které otevře nabídku nad lištou, aby se lišta nezalomila do
  * dvou řádků přes tabulku. Na telefonu jsou v nabídce zespodu pod hlavními akcemi.
+ *
+ * Volitelný slot `summary` (např. součet vybraných dokladů) stojí hned za počtem
+ * vybraných; na telefonu v záhlaví nabídky zespodu. Stránky bez něj se nemění.
  */
 const props = defineProps<{
   /** Počet vybraných položek; při nule se lišta nevykresluje. */
@@ -137,6 +140,7 @@ onBeforeUnmount(() => {
           <span class="px-1.5 text-sm font-medium text-neutral-900 tabular-nums whitespace-nowrap">
             {{ t('common.bulk_selected', { n: count }) }}
           </span>
+          <span v-if="slots.summary" class="px-1.5" data-test="bulk-bar-summary"><slot name="summary" /></span>
           <span class="mx-1 h-5 w-px bg-neutral-300" aria-hidden="true"></span>
 
           <slot />
@@ -176,6 +180,7 @@ onBeforeUnmount(() => {
         role="dialog" :aria-label="t('common.bulk_actions')" data-test="bulk-bar-sheet"
         @click="onSheetClick">
         <div class="mb-2 px-1 text-sm font-medium text-neutral-700 tabular-nums">{{ t('common.bulk_selected', { n: count }) }}</div>
+        <div v-if="slots.summary" class="mb-2 px-1" data-test="bulk-bar-summary"><slot name="summary" /></div>
         <div class="flex flex-col gap-1.5">
           <slot />
           <slot name="more" />

@@ -86,6 +86,33 @@ final class BankMatchSearchTest extends BankPostingTestCase
         self::assertSame(1234.50, $body['items'][0]['amount']);
     }
 
+    public function testPaymentCandidatesReturnDocumentSummaryForDialogHeader(): void
+    {
+        $sale = $this->saleInvoice('209987011', $this->client('Syntetický klient záhlaví'), 1210);
+        $this->db->pdo()->prepare('UPDATE invoices SET paid_total = 210 WHERE id = ?')->execute([$sale]);
+        $action = $this->container->get(BankPaymentCandidatesAction::class);
+        $body = json_decode((string) $action->list($this->request(['invoice_id' => $sale]), new Response())->getBody(), true);
+        self::assertEquals([
+            'id' => $sale, 'type' => 'invoice', 'number' => '209987011', 'variable_symbol' => '209987011',
+            'currency' => 'CZK', 'issue_date' => self::YEAR . '-06-10', 'due_date' => self::YEAR . '-06-10',
+            'amount_to_pay' => 1210.0, 'remaining' => 1000.0, 'status' => 'issued',
+        ], $body['document']);
+
+        $purchase = $this->purchaseInvoice('SYN-HEAD-IN', $this->client('Syntetický dodavatel záhlaví'), 500);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET payment_variable_symbol = '20261234' WHERE id = ?")->execute([$purchase]);
+        $body = json_decode((string) $action->list($this->request(['purchase_invoice_id' => $purchase]), new Response())->getBody(), true);
+        self::assertEquals(['purchase_invoice', 'SYN-HEAD-IN', '20261234', 500.0, 500.0], [
+            $body['document']['type'], $body['document']['number'], $body['document']['variable_symbol'],
+            $body['document']['amount_to_pay'], $body['document']['remaining'],
+        ]);
+
+        // Doklad cizí firmy se neprozradí ani v souhrnu.
+        $this->db->pdo()->prepare('UPDATE invoices SET supplier_id = ? WHERE id = ?')->execute([$this->otherSupplierId(), $sale]);
+        $response = $action->list($this->request(['invoice_id' => $sale]), new Response());
+        self::assertSame(404, $response->getStatusCode());
+        self::assertArrayNotHasKey('document', json_decode((string) $response->getBody(), true));
+    }
+
     public function testReverseMatchReusesPurchaseAllocationAndPreservesOuterTransaction(): void
     {
         $purchase = $this->purchaseInvoice('SYN-REVERSE-PARTIAL', $this->client('Syntetický dodavatel úhrady'), 1200);

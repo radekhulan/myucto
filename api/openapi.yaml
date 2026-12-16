@@ -62331,13 +62331,28 @@ components:
 
     BankPaymentCandidatePage:
       type: object
-      required: [items, total, page, pages, limit]
+      required: [items, total, page, pages, limit, document]
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/BankPaymentCandidate' } }
         total: { type: integer }
         page: { type: integer, minimum: 1 }
         pages: { type: integer, minimum: 0 }
         limit: { type: integer, const: 25 }
+        document:
+          type: object
+          description: Shrnutí párovaného dokladu aktuální firmy (záhlaví dialogu párování).
+          required: [id, type, number, variable_symbol, currency, issue_date, due_date, amount_to_pay, remaining, status]
+          properties:
+            id: { type: integer, format: int64 }
+            type: { type: string, enum: [invoice, purchase_invoice] }
+            number: { type: [string, "null"], description: Číslo dokladu, u přijatého dokladu číslo dodavatele. }
+            variable_symbol: { type: [string, "null"] }
+            currency: { type: string }
+            issue_date: { type: [string, "null"], format: date }
+            due_date: { type: [string, "null"], format: date }
+            amount_to_pay: { type: number, description: Částka k úhradě v měně dokladu, u dobropisu záporná. }
+            remaining: { type: number, description: Zbývá uhradit v měně dokladu. }
+            status: { type: string }
 
     BankBatchMatchRequest:
       type: object

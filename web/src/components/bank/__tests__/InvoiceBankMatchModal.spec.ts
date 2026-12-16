@@ -77,6 +77,54 @@ describe('InvoiceBankMatchModal', () => {
     expect(w.find('[role="dialog"]').exists()).toBe(true)
   })
 
+  it('shows the document summary in the header and keeps the confirm bar outside the scrolling list', async () => {
+    m.paymentCandidates.mockResolvedValue({ ...result(), document: {
+      id: 19, type: 'invoice', number: 'TEST-DOC-19', variable_symbol: '2097019', currency: 'EUR',
+      issue_date: '2097-05-01', due_date: '2097-05-15', amount_to_pay: 1210, remaining: 1000, status: 'sent',
+    } })
+    const w = await open()
+    const summary = w.get('[data-test="invoice-bank-match-summary"]').text()
+    for (const text of ['1210 EUR', '1000 EUR', '2097019', 'EUR', '2097-05-01', 'bank.invoice_match.summary.remaining']) expect(summary).toContain(text)
+    const body = w.get('[data-test="invoice-bank-match-body"]')
+    const footer = w.get('[data-test="invoice-bank-match-footer"]')
+    expect(body.classes()).toContain('overflow-y-auto')
+    expect(body.find('[data-testid="confirm-match"]').exists()).toBe(false)
+    expect(footer.find('[data-testid="confirm-match"]').exists()).toBe(true)
+    expect(footer.classes()).toContain('shrink-0')
+    // Hledání summary nezahodí, i když nová stránka pohybů doklad nevrátí.
+    m.paymentCandidates.mockResolvedValueOnce(result([]))
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(w.find('[data-test="invoice-bank-match-summary"]').exists()).toBe(true)
+  })
+
+  it('confirms the selected payment with Enter outside the search field', async () => {
+    const w = await open()
+    await w.get('[role="dialog"]').trigger('keydown', { key: 'Enter' })
+    expect(m.matchDocument).not.toHaveBeenCalled()
+    await w.get('input[type="radio"]').setValue()
+    await w.get('input[type="search"]').trigger('keydown', { key: 'Enter' })
+    expect(m.matchDocument).not.toHaveBeenCalled()
+    await w.get('input[type="radio"]').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(m.matchDocument).toHaveBeenCalledWith(31, { id: 19, type: 'invoice', ref: 'TEST-DOC-19' })
+  })
+
+  it('confirms a candidate on double click, but not in batch mode', async () => {
+    const w = await open('purchase_invoice', true)
+    await w.get('[data-test="invoice-bank-match-candidate"]').trigger('dblclick')
+    await flushPromises()
+    expect(m.matchDocument).toHaveBeenCalledTimes(1)
+    expect(m.matchDocument).toHaveBeenCalledWith(31, { id: 19, type: 'purchase_invoice', ref: 'TEST-DOC-19' })
+    m.matchDocument.mockClear()
+    await w.get('[data-test="invoice-bank-batch-mode"]').trigger('click')
+    await flushPromises()
+    await w.get('[data-test="invoice-bank-match-candidate"]').trigger('dblclick')
+    await w.get('[role="dialog"]').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(m.matchDocument).not.toHaveBeenCalled()
+  })
+
   it('ignores obsolete search responses and debounces a new search', async () => {
     vi.useFakeTimers()
     let initialResolve!: (value: ReturnType<typeof result>) => void

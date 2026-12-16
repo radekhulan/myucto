@@ -134,6 +134,32 @@ describe('invoice list loading', () => {
     wrapper.unmount()
   })
 
+  it('shows the search text as a chip that its × and „Zrušit vše“ clear, including the URL', async () => {
+    const { wrapper, router } = await open({ q: 'synthetic', status: 'paid' })
+    const vm = wrapper.vm as unknown as {
+      filterChips: { key: string; value: string }[]; clearFilter: (key: string) => void; clearAllFilters: () => void
+      search: string; statusFilter: string
+    }
+    expect(vm.filterChips.find(c => c.key === 'search')).toMatchObject({ value: 'synthetic' })
+    vm.clearFilter('search')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(350)
+    expect(vm.search).toBe('')
+    expect(vm.statusFilter).toBe('paid')
+    expect(router.currentRoute.value.query.q).toBeUndefined()
+    expect(mocks.list).toHaveBeenLastCalledWith(expect.objectContaining({ q: undefined, status: 'paid' }))
+    vm.search = 'again'
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(350)
+    vm.clearAllFilters()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(350)
+    expect([vm.search, vm.statusFilter]).toEqual(['', ''])
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(vm.filterChips).toEqual([])
+    wrapper.unmount()
+  })
+
   it('resets through the menu once and keeps manual filters reactive', async () => {
     const { wrapper, router } = await open({ q: 'synthetic', status: 'paid' })
     await router.push('/invoices')

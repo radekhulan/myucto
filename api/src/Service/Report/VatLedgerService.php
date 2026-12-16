@@ -154,7 +154,10 @@ final class VatLedgerService
         }
         if ($documentIds === null) {
             foreach ($this->fetchCash($supplierId, $start, $end, $includeDrafts, null, null, $sourceLines) as $r) {
-                yield $this->normalize($r, $r['doc_type'] === 'in' ? 'sale' : 'purchase', $map, $bucket);
+                // Pokladní doklad se nečte po dokladech: samovyměření zůstává po řádcích.
+                $row = $this->normalize($r, $r['doc_type'] === 'in' ? 'sale' : 'purchase', $map, $bucket);
+                unset($row['_rc']);
+                yield $row;
             }
         }
     }
@@ -316,7 +319,91 @@ final class VatLedgerService
             unset($row['_fx']);
             $rows[$i] = $row;
         }
-        return array_values($rows);
+        return array_values(self::alignSelfAssessedVat($rows));
+    }
+
+    /**
+     * Samovyměřená daň reverse charge za doklad: § 37 písm. a) ZDPH počítá daň jako součin
+     * základu a sazby a § 146 odst. 3 daňového řádu nepřipouští zaokrouhlování ve dvou
+     * stupních. Daň se proto počítá ze SOUČTU základů v Kč (za doklad, sazbu a řádek
+     * přiznání) a haléřový rozdíl proti součtu po položkách se rozdělí na položky metodou
+     * největšího zbytku. Příklad: 1 219,25 + 41,45 + 365,78 Kč při 21 % dá po položkách
+     * 256,04 + 8,70 + 76,81 = 341,55 Kč, za doklad 1 626,48 × 21 % = 341,56 Kč. Řádky zůstávají
+     * po položkách, takže KH (A.2, B.1), přiznání, kniha DPH i účetní zápis ({@see \MyInvoice\Service\Accounting\PostingService})
+     * je jen sečtou. Stejně se dorovná zrcadlový odpočet včetně krácení podle § 75.
+     *
+     * @param array<int, array<string,mixed>> $rows normalizované řádky jednoho dokladu
+     * @return array<int, array<string,mixed>>
+     */
+    public static function alignSelfAssessedVat(array $rows): array
+    {
+        $groups = [];
+        foreach ($rows as $i => $row) {
+            $rc = $row['_rc'] ?? null;
+            unset($rows[$i]['_rc']);
+            if ($rc !== null) {
+                $groups[$rc['group']]['rate'] = (float) $rc['rate'];
+                $groups[$rc['group']]['ratio'] = $rc['ratio'];
+                $groups[$rc['group']]['rows'][] = $i;
+            }
+        }
+        foreach ($groups as $group) {
+            $keys = $group['rows'];
+            $base = [];
+            foreach ($keys as $i) {
+                $base[$i] = (float) $rows[$i]['base_czk'];
+            }
+            $vat = self::splitProduct($base, $group['rate'] / 100,
+                array_map(static fn (int $i): float => (float) $rows[$i]['vat_czk'], array_combine($keys, $keys)));
+            foreach ($vat as $i => $amount) {
+                $rows[$i]['vat_czk'] = $amount;
+                $rows[$i]['deduction_vat_czk'] = $amount;
+            }
+            if ($group['ratio'] !== null) {
+                $ratio = (float) $group['ratio'];
+                $current = static fn (string $key): array => array_map(static fn (int $i): float => (float) $rows[$i][$key], array_combine($keys, $keys));
+                foreach (self::splitProduct($base, $ratio, $current('deduction_base_czk')) as $i => $amount) {
+                    $rows[$i]['deduction_base_czk'] = $amount;
+                }
+                foreach (self::splitProduct($vat, $ratio, array_map(static fn (float $v): float => round($v * $ratio, 2), $vat)) as $i => $amount) {
+                    $rows[$i]['deduction_vat_czk'] = $amount;
+                }
+            }
+        }
+        return $rows;
+    }
+
+    /**
+     * Součin součtu částek a koeficientu zaokrouhlený jednou, rozdělený na řádky: výchozí
+     * jsou částky po řádcích (`$rounded`), rozdíl proti součinu součtu dostanou haléř po
+     * haléři řádky, jejichž přesný součin zaokrouhlení posunulo nejdál opačným směrem.
+     * Řádek s nulovou částkou haléř nedostane.
+     *
+     * @param array<int,float> $amounts
+     * @param array<int,float> $rounded
+     * @return array<int,float>
+     */
+    private static function splitProduct(array $amounts, float $factor, array $rounded): array
+    {
+        $cents = [];
+        $remainders = [];
+        foreach ($amounts as $i => $amount) {
+            $cents[$i] = (int) round($rounded[$i] * 100);
+            $remainders[$i] = $amount * $factor * 100 - $cents[$i];
+        }
+        $diff = (int) round(CzkRecap::multiplyHalfUp(round(array_sum($amounts), 2), $factor) * 100) - array_sum($cents);
+        if ($diff !== 0) {
+            $order = array_keys(array_filter($amounts, static fn (float $amount): bool => abs($amount) >= 0.005));
+            usort($order, static fn (int $a, int $b): int => $diff > 0
+                ? [$remainders[$b], $a] <=> [$remainders[$a], $b]
+                : [$remainders[$a], $a] <=> [$remainders[$b], $b]);
+            $step = $diff > 0 ? 1 : -1;
+            for ($k = 0, $n = count($order); $diff !== 0 && $n > 0; $k++) {
+                $cents[$order[$k % $n]] += $step;
+                $diff -= $step;
+            }
+        }
+        return array_map(static fn (int $c): float => $c / 100, $cents);
     }
 
     /**
@@ -505,6 +592,7 @@ final class VatLedgerService
         $ids = array_values(array_unique(array_map('intval', $cashIds)));
         foreach ($this->fetchCash($supplierId, null, null, false, $ids, $bucketYear) as $r) {
             $row = $this->normalize($r, $r['doc_type'] === 'in' ? 'sale' : 'purchase', $map, $bucket);
+            unset($row['_rc']);
             $id = $row['invoice_id'];
             $out[$id] ??= [
                 'claim_date'       => substr((string) $row['tax_date'], 0, 10),
@@ -1037,7 +1125,9 @@ final class VatLedgerService
                 $map = $this->ossClassificationMap($supplierId);
                 $bucket = $this->taxConstants->vatBucketThreshold((int) substr($start, 0, 4));
             }
-            yield $this->normalize($r, 'sale', $map, $bucket);
+            $row = $this->normalize($r, 'sale', $map, $bucket);
+            unset($row['_rc']);
+            yield $row;
         }
     }
 
@@ -1733,6 +1823,11 @@ final class VatLedgerService
         ] + ($fxBase !== null || $fxVat !== null ? [
             // Jen pro {@see alignForeignCurrencyGroups()}, ven se nevrací.
             '_fx' => ['group' => number_format((float) $r['vat_rate'], 2, '.', ''), 'rate' => $rate, 'base' => $fxBase, 'vat' => $fxVat],
+        ] : []) + ($rcSelfAssess && $projectionVatCzk === null ? [
+            // Jen pro {@see alignSelfAssessedVat()}, ven se nevrací. Převzatá daň z importu
+            // (`import_projection_vat_czk`) do přepočtu za doklad nevstupuje.
+            '_rc' => ['group' => number_format($vatRate, 2, '.', '') . '|' . $primaryLine . '|' . $secondaryLine,
+                'rate' => $vatRate, 'ratio' => $isPartialDeduction ? $deductionRatio : null],
         ] : []) + (array_key_exists('line_id', $r) ? [
             // Zdrojový řádek dokladu (položka faktury, rozpis DPH přijatého dokladu, řádek
             // DPH pokladního dokladu) jen pro rozpad podle dimenze ({@see ledgerRows()}).

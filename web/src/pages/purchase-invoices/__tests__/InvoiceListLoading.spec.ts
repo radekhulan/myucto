@@ -134,6 +134,31 @@ describe('purchase invoice list loading', () => {
     wrapper.unmount()
   })
 
+  it('shows the search text as a chip that its × and „Zrušit vše“ clear, including the URL', async () => {
+    const { wrapper, router } = await open({ year: '2099', q: 'synthetic', status: 'paid' })
+    const vm = wrapper.vm as unknown as {
+      filterChips: { key: string; value: string }[]; clearFilter: (key: string) => void; clearAllFilters: () => void
+      search: string; statusFilter: string
+    }
+    expect(vm.filterChips.find(c => c.key === 'search')).toMatchObject({ value: 'synthetic' })
+    vm.clearFilter('search')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(350)
+    expect(vm.search).toBe('')
+    expect(router.currentRoute.value.query).toEqual({ year: '2099', status: 'paid' })
+    expect(mocks.list).toHaveBeenLastCalledWith(expect.objectContaining({ q: undefined, status: 'paid' }))
+    vm.search = 'again'
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(350)
+    vm.clearAllFilters()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(350)
+    expect([vm.search, vm.statusFilter]).toEqual(['', ''])
+    expect(router.currentRoute.value.query).toEqual({ year: '2099' })
+    expect(vm.filterChips).toEqual([])
+    wrapper.unmount()
+  })
+
   it('defaults to all documents and resets document filters on menu navigation', async () => {
     const { wrapper, router } = await open({ has_visual_document: '0', has_structured_source: '1' })
     await router.push('/purchase-invoices')

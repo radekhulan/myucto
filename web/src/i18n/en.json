@@ -28481,6 +28481,11 @@
     "bulk_selected": "Selected: {n}",
     "bulk_clear": "Clear selection",
     "bulk_more": "More",
+    "search_label": "Search",
+    "search_clear": "Clear search",
+    "bulk_total": "total",
+    "bulk_total_without_vat": "{amount} excl. VAT",
+    "bulk_total_with_vat": "{amount} incl. VAT",
     "export": "Export",
     "preview": "Preview",
     "view": "View",
@@ -31159,7 +31164,14 @@
       "page": "{page} / {pages}, {total} total",
       "selected": "Payment {amount} on {date} for document {ref}",
       "confirm": "Match payment",
-      "matching": "Matching payment…"
+      "matching": "Matching payment…",
+      "summary": {
+        "amount_to_pay": "Amount due",
+        "remaining": "Remaining",
+        "variable_symbol": "Variable symbol",
+        "currency": "Currency",
+        "issue_date": "Issued"
+      }
     },
     "no_candidates": "No invoice matches the amount within ±14 days. Match manually by VS.",
     "match_by_vs": "Or match manually by VS",

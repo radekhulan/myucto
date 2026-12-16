@@ -335,6 +335,26 @@ describe('InvoiceDetail.vue — bankovní úhrady', () => {
     wrapper.unmount()
   })
 
+  // Lišta má :desktop-inline="2": u správce by Upravit (force) odsunulo párování do „…“.
+  it.each([
+    ['received', ['t-paid', 'bank-match', 'force-edit']],
+    ['paid', ['force-edit', 'bank-match']],
+  ] as const)('Spárovat s bankou stojí u neuhrazeného dokladu hned za úhradou (%s)', async (status, expected) => {
+    m.companyAdmin = true
+    m.get.mockResolvedValue(makeInvoice({ status, amount_to_pay: 1210, paid_amount: 0, remaining_amount: 1210 }))
+    const wrapper = mount(InvoiceDetail, { global: { stubs } })
+    await flushPromises()
+    try {
+      const actions = wrapper.getComponent({ name: 'ActionBar' }).props('actions') as { key: string; show?: unknown; tier?: string }[]
+      const inline = actions.filter(a => (a.show === undefined || !!a.show) && ['primary', 'secondary', undefined].includes(a.tier))
+      const ordered = [...inline.filter(a => a.tier === 'primary'), ...inline.filter(a => a.tier !== 'primary')].map(a => a.key)
+      expect(ordered.slice(0, expected.length)).toEqual(expected)
+    } finally {
+      m.companyAdmin = false
+      wrapper.unmount()
+    }
+  })
+
   it('zaplacená faktura s bank_payments → odkaz(y) na bankovní výpis se správným statement_id', async () => {
     m.get.mockResolvedValue(
       makeInvoice({
@@ -923,11 +943,11 @@ describe('InvoiceDetail.vue — nabídka akcí', () => {
     expect(items.find(a => a.key === 'force-edit')).toBeUndefined()
   })
 
-  it('správce má Upravit (force) první v liště, stále jako varovnou akci s potvrzením', async () => {
+  it('správce má Upravit (force) v liště hned za párováním s bankou, stále jako varovnou akci s potvrzením', async () => {
     m.companyAdmin = true
     m.get.mockResolvedValue(makeInvoice({ status: 'received' }))
     const items = await actionsOf()
-    expect(keysOf(items, 'secondary')[0]).toBe('force-edit')
+    expect(keysOf(items, 'secondary').slice(0, 2)).toEqual(['bank-match', 'force-edit'])
     const forceEdit = items.find(a => a.key === 'force-edit')!
     expect(forceEdit).toMatchObject({ label: 'purchase_invoice.force_edit', variant: 'warning' })
     expect(items.find(a => a.key === 'edit')).toBeUndefined()

@@ -388,6 +388,11 @@ KH). Po výběru sestavy lze sloupce dále jednotlivě upravit.
 | Dimenze | Hodnota dimenze (středisko, projekt …), viz níže. Jen se zapnutými dimenzemi |
 | Hledat | Volný text, viz [§ 14.11.9](#14119-vyhledavani) |
 
+Zapnuté filtry se pod lištou zobrazují jako štítky (např. **Stav: Zaplaceno**). Křížkem na
+štítku zrušíte jeden filtr, při více štítcích zruší všechny najednou **Zrušit vše**. Text
+v poli **Hledat** má vlastní štítek **Hledat: …**, takže ho vymaže jeho křížek i **Zrušit vše**.
+Rok se jako štítek nezobrazuje, má výchozí hodnotu.
+
 Filtr **Zaúčtování** jde do adresy (sdílitelný odkaz) a do [uložených
 filtrů](96_Nastaveni.md#968-krok-za-krokem-ulozene-filtry-a-zobrazeni-tabulek). Promítne se i do CSV
 exportu (řádky, ale ne samostatný sloupec, export neobsahuje příznak zaúčtování).
@@ -539,7 +544,11 @@ nadále pracují se skutečným prodlením.
 
 ### 14.11.7 Hromadné akce - přehled
 
-Po zaškrtnutí více faktur se nahoře objeví lišta s akcemi:
+Po zaškrtnutí faktur se u spodního okraje obrazovky objeví lišta s počtem vybraných
+a s akcemi. Hned za počtem ukazuje součet vybraných faktur **bez DPH** a **s DPH**, za
+každou měnu zvlášť. Dobropisy se odečítají, stornované doklady se nesčítají. Do součtu
+patří všechny vybrané faktury, i ty, které po změně filtru nebo hledání v seznamu už nejsou
+vidět. Na telefonu je součet v nabídce, kterou otevře tlačítko **Akce**.
 
 <!-- cols: 24 46 30 -->
 | Akce | Funkce | Aplikuje se na |
@@ -590,6 +599,9 @@ Pole **Hledat** hledá v:
 - jménu klienta,
 - popisu položek,
 - poznámce nad položkami i pod nimi. Stačí část textu, třeba výrobní číslo.
+
+Hledaný text vymažete křížkem na konci pole nebo klávesou **Esc** (v každém prohlížeči
+včetně Firefoxu), případně křížkem na štítku **Hledat: …** pod lištou filtrů.
 
 Číslo faktury, variabilní symbol i číslo objednávky hledá také společné hledání ve spodní
 liště.

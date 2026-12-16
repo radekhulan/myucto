@@ -227,7 +227,7 @@ final class CnbExchangeRateClient
         // z hostingu SaaS nedostupný, api.cnb.cz běžel). Nedostupný server se po prvním
         // selhání na deset minut přeskakuje, viz CnbHttp: zpětné dohledání dne by jinak
         // čekalo na timeout až osmkrát po sobě.
-        $api = $this->http->get(CnbOutage::API, CnbHttp::API_BASE . 'daily?date=' . $ymd . '&lang=EN', self::TIMEOUT_SEC);
+        $api = $this->http->get(CnbOutage::API, CnbHttp::API_BASE . 'daily?date=' . $ymd . '&lang=EN', self::TIMEOUT_SEC, CnbHttp::isJsonObject(...));
         if ($api !== null && $api['status'] === 200) {
             $rates = self::parseApi($api['body'], $ymd);
             if ($rates !== false) {
