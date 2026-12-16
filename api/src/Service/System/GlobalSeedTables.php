@@ -521,7 +521,7 @@ final class GlobalSeedTables
         'payroll_payment_export_download_grants', 'payroll_payment_export_hidden',
         'payroll_payment_export_idempotency_keys', 'payroll_payment_exports', 'payroll_payment_items',
         'payroll_payment_liabilities', 'payroll_payment_match_postings', 'payroll_payment_matches',
-        'payroll_payment_settlement_signals', 'payroll_payout_allocations', 'payroll_payout_rules',
+        'payroll_payment_settlement_signals', 'payroll_payment_unmatches', 'payroll_payout_allocations', 'payroll_payout_rules',
         'payroll_period_export_download_grants', 'payroll_period_export_job_attempts',
         'payroll_period_export_job_part_attempts', 'payroll_period_export_job_parts',
         'payroll_period_export_jobs', 'payroll_period_exports', 'payroll_period_ownership',

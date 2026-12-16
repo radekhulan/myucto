@@ -219,6 +219,25 @@ final class PayrollPaymentApiTest extends TestCase
         );
     }
 
+    public function testUnmatchRequiresAReasonAndSession(): void
+    {
+        $invalid = $this->action->unmatchPayment(
+            $this->request('session', 'POST')->withParsedBody(['reason' => '']),
+            new Response(),
+            ['matchId' => '1'],
+        );
+        self::assertSame(422, $invalid->getStatusCode());
+        self::assertSame('validation_failed', $this->json($invalid)['error']['code'] ?? null);
+
+        $bearer = $this->action->unmatchPayment(
+            $this->request('bearer', 'POST')->withParsedBody(['reason' => 'Syntetická účetní oprava']),
+            new Response(),
+            ['matchId' => '1'],
+        );
+        self::assertSame(403, $bearer->getStatusCode());
+        self::assertSame('session_required', $this->json($bearer)['error']['code'] ?? null);
+    }
+
     public function testListsPayerOptionsAndEmptyBatchesWithoutSecrets(): void
     {
         $optionsResponse = $this->action->listPayerOptions(

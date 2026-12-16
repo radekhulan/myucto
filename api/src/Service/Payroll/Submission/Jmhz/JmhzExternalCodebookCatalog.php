@@ -27,7 +27,12 @@ final class JmhzExternalCodebookCatalog
     public const DEFAULT_MANIFEST_SHA256 =
         '3d0f698c3ee8a742a15318753e467bbf3b7eb7f19e4d97cc9c31c006695d9d4d';
 
-    /** @var array<string,array{manifest_sha256:string,directory:string,snapshot_date:string,effective_from:string,effective_to:?string,verified_through:string,selectable:bool}> */
+    public const JANUARY_2027_OVERLAY_KEY =
+        'jmhz-external-codebooks-cisob-145-2026_czemalfa-2027-01-01-v1';
+    public const JANUARY_2027_MANIFEST_SHA256 =
+        'b05f98079feb2b6594243b48c10099ca2adb8f1b8a978ac2d26fa074c1a9c40e';
+
+    /** @var array<string,array{manifest_sha256:string,directory:string,source_directory?:string,snapshot_date:string,effective_from:string,effective_to:?string,verified_through:string,selectable:bool}> */
     private const PACKAGES = [
         self::HISTORICAL_OVERLAY_KEY => [
             'manifest_sha256' => self::HISTORICAL_MANIFEST_SHA256,
@@ -54,6 +59,16 @@ final class JmhzExternalCodebookCatalog
             'effective_from' => '2026-09-01',
             'effective_to' => '2026-12-31',
             'verified_through' => '2026-12-31',
+            'selectable' => true,
+        ],
+        self::JANUARY_2027_OVERLAY_KEY => [
+            'manifest_sha256' => self::JANUARY_2027_MANIFEST_SHA256,
+            'directory' => 'external-codebooks-2027-01-01',
+            'source_directory' => 'external-codebooks-2026-09-01',
+            'snapshot_date' => '2027-01-01',
+            'effective_from' => '2027-01-01',
+            'effective_to' => '2027-01-31',
+            'verified_through' => '2027-01-31',
             'selectable' => true,
         ],
     ];
@@ -134,13 +149,19 @@ final class JmhzExternalCodebookCatalog
     public function requireMunicipality(string $code, string $name, string $validOn): array
     {
         $entry = $this->requireMunicipalityCode($code, $validOn);
-        if (!hash_equals($entry['label'], $name)) {
+        if (!self::municipalityNameMatches($code, $entry['label'], $name)) {
             throw new JmhzCodebookValueException(
                 "Název obce neodpovídá připnutému číselníku CISOB pro kód {$code}.",
             );
         }
 
         return $entry;
+    }
+
+    private static function municipalityNameMatches(string $code, string $official, string $name): bool
+    {
+        return $name === $official
+            || ($code === '554782' && $official === 'Hlavní město Praha' && $name === 'Praha');
     }
 
     /** @return array<string,mixed> */
@@ -351,7 +372,7 @@ final class JmhzExternalCodebookCatalog
                 $municipalityCode,
             );
         }
-        if ($workPlace !== null && !hash_equals($official, $workPlace)) {
+        if ($workPlace !== null && !self::municipalityNameMatches($municipalityCode, $official, $workPlace)) {
             return sprintf(
                 'Místo výkonu práce „%s" neodpovídá úřednímu názvu obce „%s" (kód %s) v číselníku CISOB. '
                     . 'Na kartě pracovního vztahu ho opravte na „%s", uložte a obnovte podklady mzdového běhu.',
@@ -413,9 +434,11 @@ final class JmhzExternalCodebookCatalog
             throw new \UnexpectedValueException('Manifest externích číselníků JMHZ má neznámou identitu.');
         }
         $base = $payload['base_spec'] ?? null;
+        $version = JmhzSpecVersion::forPeriodStart($descriptor['effective_from']);
+        $spec = (new JmhzSpecPackageCatalog())->requirePin($version);
         if (!is_array($base)
-            || ($base['package_key'] ?? null) !== JmhzSpecPackageCatalog::DEFAULT_PACKAGE_KEY
-            || ($base['manifest_sha256'] ?? null) !== JmhzSpecPackageCatalog::DEFAULT_MANIFEST_SHA256
+            || ($base['package_key'] ?? null) !== $spec['package_key']
+            || ($base['manifest_sha256'] ?? null) !== $spec['manifest_sha256']
         ) {
             throw new \UnexpectedValueException('Manifest externích číselníků JMHZ má neplatný základ.');
         }
@@ -509,7 +532,8 @@ final class JmhzExternalCodebookCatalog
         if (!hash_equals($base['manifest_sha256'], $spec['manifest_sha256'])) {
             throw new \UnexpectedValueException('Overlay externích číselníků neodpovídá základní specifikaci JMHZ.');
         }
-        $this->verifySources($directory, $decoded['payload']);
+        $sources = $root . DIRECTORY_SEPARATOR . ($descriptor['source_directory'] ?? $descriptor['directory']);
+        $this->verifySources($sources, $decoded['payload']);
         $entries = [];
         foreach ($decoded['payload']['codebooks'] as $codebook) {
             $key = $codebook['codebook_key'];

@@ -1651,39 +1651,9 @@ final class JmhzScenario1Xml2027Serializer
             $node->appendChild($split);
         }
 
-        $list = $this->eldpList($dom, $employment);
-        if ($deferred === null) {
-            $node->appendChild($list);
-        } else {
-            $periods = $this->rows($deferred['periods'] ?? null);
-            if (count($periods) !== 1) {
-                $this->invalid(
-                    'jmhz_xml_deferred_income_periods_unsupported',
-                    'Odložený příjem nese právě jedno období ELDP.',
-                );
-            }
-            $block = $this->node($dom, Jmhz2027Schema::NS_FORM, 'form:eldpObdobi');
-            $period = $this->node($dom, Jmhz2027Schema::NS_FORM, 'form:obdobi');
-            $month = $this->int($periods[0]['month'] ?? null, '10537');
-            if ($month < 1 || $month > 12) {
-                $this->invalid(
-                    'jmhz_xml_deferred_income_period_invalid',
-                    'Měsíc odloženého příjmu musí být 1 až 12.',
-                );
-            }
-            $year = $this->int($periods[0]['year'] ?? null, '10538');
-            // Kontrola 351 (katalog 1.5.0.4): u typů 1, 4 a 5 nesmí 10537
-            // a 10538 nabývat hodnot, ELDP se váže k vykazovanému měsíci.
-            // Verze 2026 je u těchto typů uváděla (Pravidla podání 1.4.5,
-            // kap. 6 bod 3 c), XSD 1.5.0.3 je má `minOccurs="0"`.
-            if (!in_array($this->string($deferred['type'] ?? null, '10548'), self::DEFERRED_TYPES_WITHOUT_PERIOD, true)) {
-                $this->text($dom, $period, Jmhz2027Schema::NS_FORM, 'form:mesic', (string) $month);
-                $this->text($dom, $period, Jmhz2027Schema::NS_FORM, 'form:rok', (string) $year);
-            }
-            $period->appendChild($list);
-            $block->appendChild($period);
-            $node->appendChild($block);
-        }
+        $node->appendChild($deferred === null
+            ? $this->eldpList($dom, $employment)
+            : $this->deferredEldp($dom, $employment, $deferred));
 
         $sickness = $this->sicknessInsurance($dom, $employment, false);
         if ($sickness !== null) {
@@ -1758,6 +1728,55 @@ final class JmhzScenario1Xml2027Serializer
         }
 
         return $node;
+    }
+
+    /**
+     * @param array<string,mixed> $employment
+     * @param array<string,mixed> $deferred
+     */
+    private function deferredEldp(DOMDocument $dom, array $employment, array $deferred): DOMElement
+    {
+        $type = $this->string($deferred['type'] ?? null, '10548');
+        $dated = !in_array($type, self::DEFERRED_TYPES_WITHOUT_PERIOD, true);
+        $periods = $this->rows($deferred['periods'] ?? null);
+        $block = $this->node($dom, Jmhz2027Schema::NS_FORM, 'form:eldpObdobi');
+
+        if (!$dated) {
+            if (count($periods) > 1) {
+                $this->invalid(
+                    'jmhz_xml_deferred_income_periods_unsupported',
+                    'Odložený příjem tohoto typu nese právě jedno období ELDP bez měsíce a roku.',
+                );
+            }
+            $period = $this->node($dom, Jmhz2027Schema::NS_FORM, 'form:obdobi');
+            $period->appendChild($this->eldpList($dom, $employment));
+            $block->appendChild($period);
+
+            return $block;
+        }
+
+        if ($periods === []) {
+            $this->invalid('jmhz_xml_deferred_income_period_invalid', 'Chybí období odloženého příjmu.');
+        }
+        $multiplePeriods = count($periods) > 1;
+        foreach ($periods as $source) {
+            $month = $this->int($source['month'] ?? null, '10537');
+            if ($month < 1 || $month > 12) {
+                $this->invalid('jmhz_xml_deferred_income_period_invalid', 'Měsíc odloženého příjmu musí být 1 až 12.');
+            }
+            $year = $this->int($source['year'] ?? null, '10538');
+            $period = $this->node($dom, Jmhz2027Schema::NS_FORM, 'form:obdobi');
+            $this->text($dom, $period, Jmhz2027Schema::NS_FORM, 'form:mesic', (string) $month);
+            $this->text($dom, $period, Jmhz2027Schema::NS_FORM, 'form:rok', (string) $year);
+            $periodEmployment = $employment;
+            if ($multiplePeriods || array_key_exists('eldp_sections', $source)) {
+                $periodEmployment['eldp']['eldp_sections'] = $source['eldp_sections'] ?? null;
+            }
+            $period->appendChild($this->eldpList($dom, $periodEmployment));
+            $block->appendChild($period);
+        }
+
+        return $block;
     }
 
     /** @param array<string,mixed> $employment */

@@ -332,7 +332,8 @@ Pokud byly příplatky, zvolte **Zadat příplatky nebo náhrady**. Zadané hodi
 se uloží a otevřou se pole pro příplatky. Pokud hodiny ještě nemáte vyplněné,
 formulář vás přesune přímo na jejich zadání.
 Po opravě hodin dohody, ke které byly dříve potvrzené nulové příplatky,
-je schválení potvrdí znovu k opraveným hodinám. Příplatky zadané k původním
+vás aplikace před schválením vyzve k novému potvrzení. Pokud ho odmítnete,
+hodiny zůstanou uložené a můžete doplnit příplatky. Příplatky zadané k původním
 hodinám schválení měsíce nepustí, dokud je v **Zadat příplatky a náhrady**
 nepotvrdíte k aktuálním hodinám. Jsou-li hodiny schválené, ale náhled mzdy
 není úplný, panel to výslovně uvede a nabídne stejné tlačítko.

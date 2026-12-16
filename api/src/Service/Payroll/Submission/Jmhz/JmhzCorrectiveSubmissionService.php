@@ -256,7 +256,7 @@ final readonly class JmhzCorrectiveSubmissionService
             // obejít kontrolu, že v řádném hlášení zůstane aspoň jedna platná část.
             // Storno a oprava jdou ve verzi období původního hlášení: za 2026
             // tedy verzí 2026 i v roce 2027.
-            JmhzSpecPackageCatalog::requireBuildable($identity->specVersion);
+            JmhzSpecPackageCatalog::requireBuildableForPeriod(sprintf('%04d-%02d-01', $identity->year, $identity->month));
             $request = JmhzCancellationRequest::create(
                 $identity->submissionGuid,
                 $identity->variableSymbol,

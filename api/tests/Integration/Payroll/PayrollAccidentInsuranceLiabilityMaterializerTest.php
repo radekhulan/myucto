@@ -409,6 +409,29 @@ final class PayrollAccidentInsuranceLiabilityMaterializerTest extends TestCase
         );
     }
 
+    public function testNonprofitQuarterlyPremiumUsesItsDefaultInsuranceAccount(): void
+    {
+        $this->db->pdo()->prepare('DELETE FROM payroll_employer_settings WHERE supplier_id = ?')
+            ->execute([$this->supplierId]);
+        $this->pdoSetAccountingMode('double_entry');
+        $framework = new \MyInvoice\Service\Accounting\AccountingFrameworkService(
+            $this->db, new \MyInvoice\Repository\AccountingFrameworkRepository($this->db),
+        );
+        self::assertTrue($framework->adoptCz504BaselineForNewSupplier($this->supplierId));
+        (new \MyInvoice\Service\Accounting\ChartOfAccountsSeeder($this->db))->seedForSupplier($this->supplierId);
+        $this->rates->insert($this->supplierId, 'KOOP', '4.20', '2026-01-01', $this->actorId);
+        $this->createMonth('2026-01-01', 20_000_00);
+        $this->createMonth('2026-02-01', 30_000_00);
+        $revisionId = $this->createMonth('2026-03-01', 50_000_00);
+
+        $result = $this->materializer->materialize($this->supplierId, $revisionId, $this->actorId);
+        self::assertSame('posted', $result['posting']['status'] ?? null, (string) json_encode($result));
+        self::assertSame(
+            ['379.400|credit' => '420.00', '525|debit' => '420.00'],
+            $this->journalLines('payroll_accident_insurance', $result['liability_ids'][0]),
+        );
+    }
+
     /** Daňová evidence deník nemá — závazek vznikne, předpis ne. */
     public function testTaxEvidenceCreatesNoJournalEntry(): void
     {

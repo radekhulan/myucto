@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use MyInvoice\Service\Payroll\Ruleset\CanonicalJson;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecPackageCatalog;
 
 require dirname(__DIR__) . '/api/vendor/autoload.php';
 
@@ -123,22 +124,40 @@ final class JmhzExternalCodebookPackageBuilder
 
     public function build(string $sourceDirectory, string $outputPath): void
     {
-        $this->buildProfile('historical', $sourceDirectory, $outputPath);
+        $this->buildPackage(self::PROFILES['historical'], $sourceDirectory, $outputPath);
     }
 
     public function buildAugustCoverage(string $sourceDirectory, string $outputPath): void
     {
-        $this->buildProfile('august-coverage', $sourceDirectory, $outputPath);
+        $this->buildPackage(self::PROFILES['august-coverage'], $sourceDirectory, $outputPath);
     }
 
     public function buildSeptember2026(string $sourceDirectory, string $outputPath): void
     {
-        $this->buildProfile('september-2026', $sourceDirectory, $outputPath);
+        $this->buildPackage(self::PROFILES['september-2026'], $sourceDirectory, $outputPath);
     }
 
-    private function buildProfile(string $profileName, string $sourceDirectory, string $outputPath): void
+    public function buildJanuary2027(string $sourceDirectory, string $outputPath): void
     {
-        $profile = self::PROFILES[$profileName];
+        $profile = self::PROFILES['september-2026'];
+        $profile['package_key'] = 'jmhz-external-codebooks-cisob-145-2026_czemalfa-2027-01-01-v1';
+        $profile['snapshot_date'] = '2027-01-01';
+        $profile['effective_from'] = '2027-01-01';
+        $profile['effective_to'] = '2027-01-31';
+        $profile['verified_through'] = '2027-01-31';
+        $profile['retrieved_on'] = '2026-12-16';
+        $profile['country_source_metadata']['snapshot_on'] = '2027-01-01';
+        $profile['country_source_metadata']['export_url'] =
+            'https://apl2.czso.cz/iSMS/do_cis_export?kodcis=1186&typdat=0&datpohl=01.01.2027&cisjaz=203&format=2';
+        $profile['base_spec'] = [
+            'package_key' => JmhzSpecPackageCatalog::PACKAGE_KEY_2027,
+            'manifest_sha256' => JmhzSpecPackageCatalog::MANIFEST_SHA256_2027,
+        ];
+        $this->buildPackage($profile, $sourceDirectory, $outputPath);
+    }
+
+    private function buildPackage(array $profile, string $sourceDirectory, string $outputPath): void
+    {
         $municipalityFilename = $profile['municipality_filename'];
         $countryFilename = $profile['country_filename'];
         $municipalityPath = $sourceDirectory . DIRECTORY_SEPARATOR . $municipalityFilename;
@@ -180,7 +199,7 @@ final class JmhzExternalCodebookPackageBuilder
         $payload = [
             'schema_version' => 'jmhz-external-codebook-overlay.v1',
             'overlay_key' => $profile['package_key'],
-            'base_spec' => [
+            'base_spec' => $profile['base_spec'] ?? [
                 'package_key' => self::SPEC_PACKAGE_KEY,
                 'manifest_sha256' => self::SPEC_MANIFEST_SHA256,
             ],
@@ -446,7 +465,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     if (count($arguments) < 3 || count($arguments) > 4) {
         fwrite(
             STDERR,
-            "Použití: php JmhzExternalCodebookPackageBuilder.php <source-directory> <manifest.json> [historical|august-coverage|september-2026]\n",
+            "Použití: php JmhzExternalCodebookPackageBuilder.php <source-directory> <manifest.json> [historical|august-coverage|september-2026|january-2027]\n",
         );
         exit(2);
     }
@@ -455,6 +474,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
         'historical' => $builder->build($arguments[1], $arguments[2]),
         'august-coverage' => $builder->buildAugustCoverage($arguments[1], $arguments[2]),
         'september-2026' => $builder->buildSeptember2026($arguments[1], $arguments[2]),
+        'january-2027' => $builder->buildJanuary2027($arguments[1], $arguments[2]),
         default => throw new InvalidArgumentException('Neznámý profil externího číselníku JMHZ.'),
     };
 }

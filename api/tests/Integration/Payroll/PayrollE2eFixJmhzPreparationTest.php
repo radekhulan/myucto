@@ -13,7 +13,6 @@ use MyInvoice\Service\Payroll\Run\PayrollRunReadinessImpact;
 use MyInvoice\Service\Payroll\Run\PayrollRunReadinessService;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzDeadlinePolicy;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPreparationGate;
-use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecPackageCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionBridgeService;
 use MyInvoice\Service\Payroll\Submission\PayrollObligationService;
 use MyInvoice\Service\Payroll\Submission\PayrollMonthlyChecklistService;
@@ -378,14 +377,7 @@ final class PayrollE2eFixJmhzPreparationTest extends TestCase
         self::assertFalse($later['waiting_for_period_end']);
     }
 
-    /**
-     * B3: leden 2027, číselníky obcí a států pro rok nejsou vyhlášené.
-     * Přehled podání má přípravu zneaktivněnou s důvodem, radou (nic
-     * nevyplňovat) a termínem; test hlášení důvod nese jednou a nenabízí
-     * kroky, které nepomůžou (nález číselníků u každého vztahu, odložení,
-     * druhý nález k typům kolektivních smluv na mzdovém běhu).
-     */
-    public function testJanuary2027SaysWhyWhatToDoAndWhen(): void
+    public function testJanuary2027AllowsPreparationAndReportsMissingAnnualEvidence(): void
     {
         self::$now = '2027-02-05 12:00:00';
         $officeId = $this->createOffice('FIX', 'Syntetická účtárna', '1100001237');
@@ -406,9 +398,6 @@ final class PayrollE2eFixJmhzPreparationTest extends TestCase
         $this->createApprovedInput($person, $this->baseComponentId, 4_500_000, 'jan-base', '2027-01-01');
         $this->openYear2027($person['employee_id']);
 
-        // Kontrola před během: obě věci, na kterých lednové hlášení stojí,
-        // jsou vidět už před výpočtem. Roční údaje zaměstnavatele účetní
-        // doplnit může (odkaz nese rok 2027), číselníky ne.
         $annual = $this->readinessFinding('jmhz_employer_annual_collective_agreement_missing', '2027-01-01', '2027-02-12');
         self::assertNotNull($annual, 'Kontrola před během neohlásila roční údaje zaměstnavatele za rok 2027.');
         self::assertSame(PayrollRunReadinessImpact::IMPACT_ANYTIME, $annual['impact']);
@@ -416,44 +405,26 @@ final class PayrollE2eFixJmhzPreparationTest extends TestCase
             '/payroll/settings?tab=submissions&year=2027#jmhz-employer-annual-evidence',
             $annual['remediation_path'],
         );
-        self::assertNotNull($this->readinessFinding('jmhz_workplace_codebooks_not_published', '2027-01-01', '2027-02-12'));
+        self::assertNull($this->readinessFinding('jmhz_workplace_codebooks_not_published', '2027-01-01', '2027-02-12'));
 
         $run = $this->runPayrollMonth('2027-01-01', '2027-02-12', $officeId, 'jan');
         self::assertNotNull($run['approved'], CanonicalJson::encode($run['blockers']) . CanonicalJson::encode($run['warnings']));
 
         $rows = $this->checklistRows('2027-01');
         self::assertCount(1, $rows);
-        $gate = $rows[0]['action']['prepare_blocked'];
-        self::assertSame(JmhzSpecPackageCatalog::UNAVAILABLE_CODE, $gate['code']);
-        self::assertNull($gate['available_from']);
-        foreach ([
-            'Číselník obcí a států pro tento rok není v aplikaci dostupný',
-            'údaje pracoviště neměňte ani nedoplňujte',
-            'po aktualizaci číselníku',
-            'Termín podání za 01/2027 je 22. 2. 2027',
-        ] as $fragment) {
-            self::assertStringContainsString($fragment, $gate['message']);
-            self::assertStringContainsString($fragment, $rows[0]['action']['reason']);
-        }
-        self::assertStringNotContainsString('schéma je připnuté', $gate['message']);
-        self::assertStringNotContainsString('datové věty', $gate['message']);
-
-        $blocked = $this->prepareFromChecklist('2027-01');
-        self::assertSame(409, $blocked['status']);
-        self::assertSame($gate['message'], $blocked['body']['error']['message']);
-        self::assertSame(0, (int) $this->scalar(
-            'SELECT COUNT(*) FROM payroll_obligations WHERE supplier_id = ? AND agenda_code = "JMHZ25"',
-            [$this->supplierId],
-        ));
+        self::assertNull($rows[0]['action']['prepare_blocked']);
+        $prepared = $this->prepareFromChecklist('2027-01');
+        self::assertSame(409, $prepared['status'], CanonicalJson::encode($prepared['body']));
+        $reasons = array_column($prepared['body']['error']['details']['blockers'], 'code');
+        self::assertContains('jmhz_2027_source_missing', $reasons);
+        self::assertNotContains('jmhz_workplace_codebooks_not_published', $reasons);
 
         $preparation = $this->prepareJmhz((int) $run['approved']->revision['id'], 'jan-dry');
         $tested = $this->dryRunJmhz((int) $preparation['body']['id'], $officeId)['body'];
         self::assertSame('blocked', $tested['status']);
-        self::assertSame(JmhzSpecPackageCatalog::UNAVAILABLE_CODE, $tested['preparation_gate']['code']);
+        self::assertNull($tested['preparation_gate'] ?? null);
         $codes = array_column($tested['blockers'], 'code');
-        // Důvod nese závora jednou za hlášení a nic se neodkládá: odložení
-        // vztahu nepomůže, dokud nejde zmrazit ani hlášení za ostatní.
-        self::assertSame([], array_filter($tested['blockers'], static fn (array $blocker): bool => $blocker['deferrable'] === true));
+        self::assertNotContains('jmhz_workplace_codebooks_not_published', $codes);
         // Typy kolektivních smluv: jeden nález s místem opravy, ne druhý na mzdovém běhu.
         self::assertContains('jmhz_employer_annual_collective_agreement_missing', $codes);
         foreach ($tested['blockers'] as $blocker) {

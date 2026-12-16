@@ -10,17 +10,20 @@ use PDO;
 /** Tenant-scoped persistence historizovaného účetního rámce. */
 final class AccountingFrameworkRepository
 {
+    public static function forDateSql(): string
+    {
+        return 'SELECT accounting_framework
+            FROM supplier_accounting_frameworks
+            WHERE supplier_id = ? AND effective_from <= ?
+            ORDER BY effective_from DESC, id DESC
+            LIMIT 1';
+    }
+
     public function __construct(private readonly Connection $db) {}
 
     public function forDate(int $supplierId, string $date): ?string
     {
-        $stmt = $this->db->pdo()->prepare(
-            'SELECT accounting_framework
-               FROM supplier_accounting_frameworks
-              WHERE supplier_id = ? AND effective_from <= ?
-              ORDER BY effective_from DESC, id DESC
-              LIMIT 1'
-        );
+        $stmt = $this->db->pdo()->prepare(self::forDateSql());
         $stmt->execute([$supplierId, $date]);
         $framework = $stmt->fetchColumn();
 

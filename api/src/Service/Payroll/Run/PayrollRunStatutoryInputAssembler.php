@@ -972,6 +972,9 @@ final class PayrollRunStatutoryInputAssembler
                 $periodEnd,
             );
         }
+        if ($term['social_part_time_discount_intent'] === null) {
+            return [SocialDiscountEvidence::NotClaimed, null, null];
+        }
         $intent = OzuspojIntentEvidence::fromRow(
             $this->object($term['social_part_time_discount_intent'] ?? null) ?? [],
         );

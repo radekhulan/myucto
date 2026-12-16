@@ -271,11 +271,8 @@ final class PayrollE2eDppCalculationTest extends TestCase
         $preparation = $this->prepareJmhz($january, 'dpp-january-2027');
         self::assertSame(201, $preparation['status'], CanonicalJson::encode($preparation['body']));
         self::assertSame('blocked', $preparation['body']['readiness_status']);
-        // Nevyhlášený číselník obcí a států má vlastní nález, ne obecné
-        // „pracoviště neověřeno“: údaje na kartě vztahu jsou v pořádku
-        // a účetní má číst, že jde o číselník a že je měnit nemá.
         $codes = array_column($preparation['body']['issues'], 'code');
-        self::assertContains('jmhz_workplace_codebooks_not_published', $codes, CanonicalJson::encode($codes));
+        self::assertNotContains('jmhz_workplace_codebooks_not_published', $codes, CanonicalJson::encode($codes));
         self::assertNotContains('jmhz_workplace_codebooks_unverified', $codes, CanonicalJson::encode($codes));
         self::assertNotContains('jmhz_primary_employment_unresolved', $codes, 'Navazující dohoda přes přelom roku nemá být sporná.');
         $dry = $this->dryRunJmhz((int) $preparation['body']['id'], $this->officeId);
@@ -287,17 +284,7 @@ final class PayrollE2eDppCalculationTest extends TestCase
             self::assertNotSame('', trim((string) ($blocker['reason'] ?? '')), CanonicalJson::encode($blocker));
             self::assertNotSame('', trim((string) ($blocker['action'] ?? '')), CanonicalJson::encode($blocker));
         }
-        $workplace = array_values(array_filter(
-            $dry['body']['blockers'],
-            static fn (array $b): bool => $b['code'] === 'jmhz_workplace_codebooks_not_published',
-        ));
-        self::assertNotSame([], $workplace);
-        $said = mb_strtolower(
-            implode(' ', [$workplace[0]['reason'] ?? '', $workplace[0]['message'] ?? '', $workplace[0]['action'] ?? '']),
-            'UTF-8',
-        );
-        self::assertStringContainsString('číselník', $said, 'Blokace 01/2027 posílá účetní doplňovat pole, která jsou v pořádku.');
-        self::assertStringContainsString('neměňte', $said);
+        self::assertNotContains('jmhz_workplace_codebooks_not_published', array_column($dry['body']['blockers'], 'code'));
     }
 
     /**

@@ -8919,6 +8919,7 @@ export interface PayrollJmhzContentCorrectionForm {
   action: 'correct_values' | 'complete_form'
   /** Přijatý formulář se proti podání změnil; null = neporovnáno. */
   changed?: boolean | null
+  required?: boolean
 }
 
 export interface PayrollJmhzContentCorrectionPreparation {

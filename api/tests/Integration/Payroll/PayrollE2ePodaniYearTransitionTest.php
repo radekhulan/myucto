@@ -280,16 +280,7 @@ final class PayrollE2ePodaniYearTransitionTest extends TestCase
         $readiness = $this->container->get(\MyInvoice\Service\Payroll\Run\PayrollRunReadinessService::class)
             ->inspect($this->supplierId, '2027-01-01', '2027-02-12', $this->officeId);
         $findings = array_column($readiness['findings'], null, 'code');
-        // Kontrola před během řekne už teď, že hlášení za 01/2027 nepůjde
-        // zmrazit, jednou větou za firmu, bez odkazu a bez zastavení běhu.
-        $codebooks = $findings['jmhz_workplace_codebooks_not_published'] ?? null;
-        self::assertIsArray($codebooks, CanonicalJson::encode($readiness['findings']));
-        self::assertSame('info', $codebooks['severity']);
-        // Odkaz na záložku JMHZ v Mzdových podáních (route payroll-submissions-tab).
-        self::assertSame('/payroll/submissions/jmhz', $codebooks['remediation_path']);
-        self::assertSame([], $codebooks['bulk_actions']);
-        self::assertSame(1, $codebooks['entity_total']);
-        self::assertStringContainsString('není v aplikaci dostupný', $codebooks['message']);
+        self::assertArrayNotHasKey('jmhz_workplace_codebooks_not_published', $findings);
         self::assertTrue($readiness['ready']);
         // Souhrn nepodepsaných prohlášení: tlačítko hromadného podpisu nese
         // počet osob, kterým podpis zapíše (DPP a DPČ), ne počet validací.
@@ -331,31 +322,15 @@ final class PayrollE2ePodaniYearTransitionTest extends TestCase
         $this->assertPerson($people[$firm['dpc']['employee_id']], 'cz-payroll-2027.income-tax.v1', 0, 0, 0, 72_000, 0, 408_000);
         self::assertSame(500_000, $people[$firm['dpc']['employee_id']]['social_insurance']['relationships'][0]['participation']['threshold_minor_units']);
 
-        /*
-         * JMHZ za 01/2027: číselník obcí a států pro rok 2027 ještě nevyšel.
-         * Příprava se zastaví nálezem, který to říká, nenabízí opravu
-         * pracoviště (druh nápravy „manual", žádný odkaz) a nic neskončí 500.
-         */
         $this->saveEmployerAnnual(2027);
         $preparation = $this->prepareJmhz((int) $run['approved']->revision['id'], 'prechod-01');
         self::assertSame(201, $preparation['status'], CanonicalJson::encode($preparation['body']));
-        self::assertSame('blocked', $preparation['body']['readiness_status']);
-        self::assertSame(
-            ['jmhz_workplace_codebooks_not_published'],
-            array_values(array_unique(array_column($preparation['body']['issues'] ?? [], 'code'))),
-            CanonicalJson::encode($preparation['body']['issues'] ?? []),
-        );
+        self::assertSame('source_ready', $preparation['body']['readiness_status']);
+        self::assertSame([], $preparation['body']['issues']);
         $tested = $this->dryRunJmhz((int) $preparation['body']['id'], $this->officeId);
         self::assertSame(200, $tested['status'], CanonicalJson::encode($tested['body']));
         self::assertSame('blocked', $tested['body']['status']);
         $blockers = $tested['body']['blockers'];
-        /*
-         * Vedle číselníku chybí data, která účetní doplnit MŮŽE a má to vědět
-         * už teď: plná adresa pracoviště (10550 až 10554) u všech tří vztahů
-         * a den podpisu prohlášení (10575) u HPP. Tyhle nálezy vedou odkazem
-         * na kartu vztahu, resp. zákonnou evidenci osoby (dřív druh „manual"
-         * bez odkazu a s obecnou radou).
-         */
         $missing = array_values(array_filter(
             $blockers,
             static fn (array $blocker): bool => $blocker['code'] === 'jmhz_2027_source_missing',
@@ -389,44 +364,26 @@ final class PayrollE2ePodaniYearTransitionTest extends TestCase
                 ),
             );
         }
-        $codebooks = array_values(array_filter(
-            $blockers,
-            static fn (array $blocker): bool => $blocker['code'] === 'jmhz_workplace_codebooks_not_published',
-        ));
-        self::assertCount(3, $codebooks, CanonicalJson::encode($blockers));
-        self::assertCount(7, $blockers, CanonicalJson::encode($blockers));
-        foreach ($codebooks as $blocker) {
-            self::assertSame(['kind' => 'manual', 'field' => null], $blocker['remediation']);
-            self::assertStringContainsString('není v aplikaci dostupný', (string) $blocker['reason']);
-            self::assertStringContainsString('po aktualizaci číselníku', (string) $blocker['action']);
-            self::assertStringNotContainsString('Doplňte obec', (string) $blocker['action']);
-        }
-        /*
-         * Hromadné doplnění pracoviště za 01/2027 se SPRÁVNÝM kódem Prahy:
-         * dřív 422 „Obec 554782 nebo stát CZ neplatí v číselníku", což
-         * radilo opravu správného kódu. Teď věta o nevyhlášeném číselníku.
-         * Totéž hromadná úprava podmínek (stejné místo pravdy).
-         */
+        self::assertCount(4, $blockers, CanonicalJson::encode($blockers));
         $employmentIds = array_map(static fn (array $person): int => $person['employment_id'], array_values($firm));
         foreach ([
             fn () => $this->container->get(\MyInvoice\Service\Payroll\PayrollEmploymentWorkplaceBulkFill::class)
-                ->apply($this->supplierId, '2027-01-01', '554782', 'CZ', $employmentIds, $this->actors[0], null, null),
+                ->apply($this->supplierId, '2027-02-01', '554782', 'CZ', $employmentIds, $this->actors[0], null, null),
             fn () => $this->container->get(\MyInvoice\Service\Payroll\PayrollEmploymentTermsBulkEdit::class)
-                ->apply($this->supplierId, '2027-01-01', 'overwrite', [
+                ->apply($this->supplierId, '2027-02-01', 'overwrite', [
                     'jmhz_workplace_municipality_code' => '554782',
                     'jmhz_workplace_country_code' => 'CZ',
                 ], $employmentIds, $this->actors[0], null, null),
         ] as $bulk) {
             try {
                 $bulk();
-                self::fail('Hromadné ověření pracoviště za 01/2027 nesmí projít bez číselníku 2027.');
+                self::fail('Hromadné ověření pracoviště za 02/2027 nesmí projít bez číselníku 2027.');
             } catch (\InvalidArgumentException $exception) {
-                self::assertStringContainsString('pro období 01/2027 není v aplikaci dostupný', $exception->getMessage());
+                self::assertStringContainsString('pro období 02/2027 není v aplikaci dostupný', $exception->getMessage());
                 self::assertStringNotContainsString('neplatí v číselníku', $exception->getMessage());
             }
         }
 
-        // Zmrazení („Odeslat") odmítne verzi 2027 s vysvětlením, ne chybou serveru.
         $frozen = $this->freezeJmhzSubmission((int) $preparation['body']['id'], $this->officeId);
         self::assertContains($frozen['status'], [409, 422], CanonicalJson::encode($frozen['body']));
         self::assertStringNotContainsString('neumí', CanonicalJson::encode($frozen['body']));
@@ -449,7 +406,7 @@ final class PayrollE2ePodaniYearTransitionTest extends TestCase
         self::assertNull($catalog->workplaceMismatchMessage('554782', 'Hlavní město Praha', '2026-10-01', 'ZZ'));
         self::assertStringContainsString(
             'neodpovídá úřednímu názvu',
-            (string) $catalog->workplaceMismatchMessage('554782', 'Praha', '2026-10-01', 'CZ'),
+            (string) $catalog->workplaceMismatchMessage('554782', 'Praha 1', '2026-10-01', 'CZ'),
         );
         // Bez znalosti státu (starší volající) se chování nemění.
         self::assertNull($catalog->workplaceMismatchMessage('554782', 'Hlavní město Praha', '2026-10-01'));

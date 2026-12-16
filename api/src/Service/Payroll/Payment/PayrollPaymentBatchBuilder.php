@@ -551,7 +551,8 @@ final class PayrollPaymentBatchBuilder
             );
         }
         $open = $liability['amount_minor']
-            - $liability['allocated_minor'];
+            - $liability['allocated_minor']
+            - $liability['correction_reduction_minor'];
         if ($amount > $open) {
             throw new \DomainException(
                 'Požadovaná platba překračuje otevřenou částku závazku.',

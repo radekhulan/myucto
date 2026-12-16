@@ -1762,7 +1762,8 @@ měsíci i doplatek, typ 4 nestačí a hlášení vztah zastaví: potvrďte druh
 jako u příjmu po skončení (0 dnů, kód s „P" na druhé pozici, vyměřovací
 základ doplatku), pojistné za měsíc zúčtování a k tomu údaje ročního
 zúčtování; pravidla pro dohody a zaměstnání malého rozsahu jsou stejná jako
-u druhu 1. U dohody
+u druhu 1. Za období od ledna 2027 se u druhů 1, 4 a 5 vykazuje jeden blok
+ELDP bez samostatného měsíce a roku. U dohody
 o provedení práce nebo o pracovní činnosti aplikace typ 4 nepotvrdí: měsíc
 bez příjmu po skončení dohody zdravotní pojištění nespočítá, hlášení za ni
 podejte ručně přes ePortál ČSSZ.

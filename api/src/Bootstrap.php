@@ -910,6 +910,7 @@ final class Bootstrap
                 $c->get(\MyInvoice\Repository\Payroll\PayrollPaymentMatchRepository::class),
                 $c->get(\MyInvoice\Service\Payroll\Payment\PayrollPaymentPostingService::class),
                 $c->get(\MyInvoice\Repository\Payroll\PayrollPaymentSettlementSignalRepository::class),
+                $c->get(\MyInvoice\Service\Accounting\PostingService::class),
             ),
             // Totéž pro ?LoggerInterface v rozpoznávači úhrad.
             \MyInvoice\Service\Payroll\Payment\PayrollPaymentSettlementRecognizer::class => fn (ContainerInterface $c) => new \MyInvoice\Service\Payroll\Payment\PayrollPaymentSettlementRecognizer(

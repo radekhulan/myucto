@@ -111,6 +111,33 @@ final class PayrollCompanyDimensionPostingFlowTest extends TestCase
         self::assertGreaterThan(0, $insurance[$this->valueB]);
     }
 
+    public function testNonprofitReadinessNamesEmploymentWithoutActivityAndAcceptsACompanyDefault(): void
+    {
+        $framework = $this->service(\MyInvoice\Service\Accounting\AccountingFrameworkService::class);
+        self::assertTrue($framework->adoptCz504BaselineForNewSupplier($this->supplierId));
+        $system = $this->service(\MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog::class)
+            ->ensureForFramework($this->supplierId, '2026-06-01', $this->actorId);
+        $readiness = $this->service(\MyInvoice\Service\Payroll\Run\PayrollRunReadinessService::class);
+        $inspect = fn (): array => array_column(
+            $readiness->inspect($this->supplierId, '2026-06-01', '2026-07-15')['findings'], null, 'code',
+        );
+
+        $findings = $inspect();
+        self::assertArrayHasKey('payroll_activity_missing', $findings);
+        self::assertSame($this->employmentId, $findings['payroll_activity_missing']['entities'][0]['entity_id']);
+
+        $this->service(\MyInvoice\Service\Accounting\Dimension\DimensionRuleService::class)->create(
+            $this->supplierId,
+            [
+                'dimension_type_id' => $system['activity']['id'], 'account_mask' => '5,6',
+                'enforcement' => 'error', 'default_value_id' => $system['activity']['values']['main'],
+                'valid_from' => '2026-01-01',
+            ],
+            $this->actorId,
+        );
+        self::assertArrayNotHasKey('payroll_activity_missing', $inspect());
+    }
+
     public function testSeventyThirtySplitReachesTheJournalAndTheCostReport(): void
     {
         $dimensionA = $this->payrollDimension('STR-A', $this->valueA);

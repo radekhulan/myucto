@@ -15,6 +15,7 @@ use MyInvoice\Service\Payroll\Payment\PayrollPaymentReconciliationService;
 use MyInvoice\Service\Payroll\Payment\PayrollPaymentReversalCommand;
 use MyInvoice\Service\Payroll\PayrollAccountingDefaults;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use MyInvoice\Tests\Support\PayrollPaymentEvidenceTrait;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -31,6 +32,7 @@ use PHPUnit\Framework\TestCase;
 final class PayrollPaymentPostingServiceTest extends TestCase
 {
     use IsolatedSupplierTrait;
+    use PayrollPaymentEvidenceTrait;
 
     private Connection $connection;
     private PDO $pdo;
@@ -347,6 +349,42 @@ final class PayrollPaymentPostingServiceTest extends TestCase
         );
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith(['bank'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['cash'])]
+    public function testMovementPostedAgainstAnUnrelatedAccountCannotSettlePayroll(string $channel): void
+    {
+        $this->pdo->prepare(
+            'INSERT INTO chart_of_accounts (supplier_id, account_code, name, account_type)
+             VALUES (?, "518", "Služby", "expense"), (?, "211", "Pokladna", "asset")',
+        )->execute([$this->supplierId, $this->supplierId]);
+        if ($channel === 'bank') {
+            $transactionId = $this->insertBankTransaction('-1000.00', 'jiný výdaj');
+            $this->insertForeignEntry('bank', $transactionId, '518');
+            $evidence = PayrollPaymentEvidenceReference::bank($this->statementId, $transactionId);
+        } else {
+            $registerId = $this->seedCashRegister($this->pdo, $this->supplierId, 'posting-wrong-account');
+            $cashId = $this->seedCashDocument($this->pdo, $this->supplierId, $registerId, 'bad-posting');
+            $this->insertForeignEntry('cash', $cashId, '518', '211');
+            $this->allocationId = $this->insertAllocation(
+                $this->insertLiability($this->revisionId, 'social_insurance', '-cash'), 100_000, 'cash',
+            );
+            $evidence = PayrollPaymentEvidenceReference::cash($cashId);
+        }
+
+        try {
+            $this->service->match(new PayrollPaymentReconciliationCommand(
+                $this->supplierId, $this->allocationId, 100_000, $evidence, 'wrong-expense-account', null,
+            ));
+            self::fail('Pohyb na účtu služby nesmí uzavřít závazek sociálního pojištění.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertStringContainsString('336.100', $exception->getMessage());
+        }
+
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM payroll_payment_matches WHERE supplier_id = ?');
+        $statement->execute([$this->supplierId]);
+        self::assertSame(0, (int) $statement->fetchColumn());
+    }
+
     public function testPayrollMatchSupersedesPendingBankSuggestion(): void
     {
         $transactionId = $this->insertBankTransaction('-1000.00', 'pending');
@@ -524,6 +562,67 @@ final class PayrollPaymentPostingServiceTest extends TestCase
         self::assertNull($posting['journal_entry_id']);
     }
 
+    public function testUnmatchReversesOnlyThePayrollJournalAndReleasesTheBankMovement(): void
+    {
+        $transactionId = $this->insertBankTransaction('-1000.00', 'unmatch');
+        $evidence = PayrollPaymentEvidenceReference::bank($this->statementId, $transactionId);
+        $match = $this->service->match(new PayrollPaymentReconciliationCommand(
+            $this->supplierId, $this->allocationId, 100_000, $evidence, 'unmatch-wrong', null,
+        ));
+        $entryId = (int) $this->posting($match->id)['journal_entry_id'];
+        self::assertTrue($this->service->unmatch($this->supplierId, $match->id, 'Chybné přiřazení', null));
+        self::assertFalse($this->service->unmatch($this->supplierId, $match->id, 'Chybné přiřazení', null));
+
+        $reversalEntryId = (int) $this->entry($entryId)['reversed_by'];
+        self::assertGreaterThan(0, $reversalEntryId);
+        self::assertSame(['336.100|credit' => '1000.00', '221|debit' => '1000.00'], $this->lines($reversalEntryId));
+
+        $newMatch = $this->service->match(new PayrollPaymentReconciliationCommand(
+            $this->supplierId, $this->allocationId, 100_000, $evidence, 'unmatch-corrected', null,
+        ));
+        self::assertNotSame($match->id, $newMatch->id);
+        self::assertSame('posted', $this->posting($newMatch->id)['posting_status']);
+    }
+
+    public function testCashPayrollReturnPostsTheOppositeOfTheOriginalCashEntry(): void
+    {
+        $this->pdo->prepare('UPDATE supplier SET accounting_mode = "double_entry" WHERE id = ?')->execute([$this->supplierId]);
+        $this->pdo->prepare(
+            'INSERT INTO chart_of_accounts (supplier_id, account_code, name, account_type)
+             VALUES (?, "211", "Pokladna", "asset")'
+        )->execute([$this->supplierId]);
+        $this->pdo->prepare(
+            'INSERT INTO accounting_periods (supplier_id, fiscal_year, starts_on, ends_on, status)
+             VALUES (?, 2100, "2100-01-01", "2100-12-31", "open")'
+        )->execute([$this->supplierId]);
+        $container = \MyInvoice\Tests\Support\PayrollTestContainer::build();
+        $cashRegisters = $container->get(\MyInvoice\Service\Accounting\Cash\CashRegisterService::class);
+        $cashDocuments = $container->get(\MyInvoice\Service\Accounting\Cash\CashDocumentService::class);
+        $register = $cashRegisters->create($this->supplierId, ['name' => 'Syntetická pokladna', 'account_code' => '211']);
+        $liability = $this->insertLiability($this->revisionId, 'social_insurance', '-cash');
+        $allocation = $this->insertAllocation($liability, 100_000, 'cash');
+        $original = $cashDocuments->create($this->supplierId, [
+            'register_id' => $register, 'issue_date' => '2099-12-31', 'description' => 'Hotovostní platba',
+            'purpose' => 'other', 'counter_account_code' => '336.100', 'doc_type' => 'out', 'total_amount' => 1000.00,
+        ], null);
+        $match = $this->service->match(new PayrollPaymentReconciliationCommand(
+            $this->supplierId, $allocation, 100_000,
+            PayrollPaymentEvidenceReference::cash($original['id']), 'cash-posting', null,
+        ));
+        $refund = $cashDocuments->create($this->supplierId, [
+            'register_id' => $register, 'issue_date' => '2100-01-05', 'description' => 'Částečná vratka platby',
+            'purpose' => 'other', 'counter_account_code' => '336.100', 'doc_type' => 'in', 'total_amount' => 150.00,
+        ], null);
+        $reversal = $this->service->reverse(new PayrollPaymentReversalCommand(
+            $this->supplierId, $match->id, 15_000,
+            PayrollPaymentEvidenceReference::cash($refund['id']), 'cash-posting-refund', null,
+        ));
+        self::assertSame('2100-01-05', $reversal->actualPaymentDate);
+        self::assertSame('posted_elsewhere', $this->posting($reversal->id)['posting_status']);
+        self::assertSame(['336.100|credit' => '150.00', '211|debit' => '150.00'], $this->lines($refund['journal_entry_id']));
+        self::assertNull($this->entry($original['journal_entry_id'])['reversed_by']);
+    }
+
     // ── fixtures ────────────────────────────────────────────────────────────
 
     private function makeDoubleEntry(): void
@@ -629,7 +728,7 @@ final class PayrollPaymentPostingServiceTest extends TestCase
         return (int) $this->pdo->lastInsertId();
     }
 
-    private function insertAllocation(int $liabilityId, int $amountMinor): int
+    private function insertAllocation(int $liabilityId, int $amountMinor, string $channel = 'bank'): int
     {
         $reference = "posting-{$liabilityId}";
         $this->pdo->prepare(
@@ -638,11 +737,12 @@ final class PayrollPaymentPostingServiceTest extends TestCase
                  direction, planned_payment_date, currency_code,
                  payer_reference, declared_total_minor, declared_item_count,
                  snapshot_ciphertext, snapshot_hash, idempotency_key_hash)
-             VALUES (?, ?, "bank", "manual", "outgoing", "2099-01-10", "CZK",
+             VALUES (?, ?, ?, "manual", "outgoing", "2099-01-10", "CZK",
                      "payer:synthetic", ?, 1, ?, ?, ?)',
         )->execute([
             $this->supplierId,
             "batch-{$reference}",
+            $channel,
             $amountMinor,
             'enc:v2:synthetic-batch',
             hash('sha256', "batch-{$reference}"),
@@ -717,19 +817,12 @@ final class PayrollPaymentPostingServiceTest extends TestCase
     }
 
     /** Zápis, který si pohyb nárokoval PŘED mzdami (bankovní modul). */
-    private function insertForeignEntry(string $sourceType, int $sourceId): int
+    private function insertForeignEntry(string $sourceType, int $sourceId, string $debit = '336.100', string $credit = '221'): int
     {
-        $periodId = (int) $this->pdo->query(
-            "SELECT id FROM accounting_periods
-              WHERE supplier_id = {$this->supplierId} LIMIT 1",
-        )->fetchColumn();
-        $this->pdo->prepare(
-            'INSERT INTO journal_entries
-                (supplier_id, period_id, entry_date, source_type, source_id, posted_at)
-             VALUES (?, ?, "2099-01-20", ?, ?, NOW())',
-        )->execute([$this->supplierId, $periodId, $sourceType, $sourceId]);
-
-        return (int) $this->pdo->lastInsertId();
+        return $this->journalPosting->postDocument($this->supplierId, $sourceType, $sourceId, [
+            ['account_code' => $debit, 'side' => 'debit', 'amount' => '1000.00'],
+            ['account_code' => $credit, 'side' => 'credit', 'amount' => '1000.00'],
+        ], ['entry_date' => '2099-01-20', 'posted' => true]);
     }
 
     // ── čtení ───────────────────────────────────────────────────────────────

@@ -657,6 +657,24 @@ final class JmhzReportImportServiceTest extends TestCase
         self::assertStringContainsString('2026-02', (string) $opening['reason']);
     }
 
+    public function testImportDoesNotPersistAReportFromBeforeJmhzStarted(): void
+    {
+        $this->registerEmployee(withIdentifiers: true);
+        $person = JmhzReportFixtures::person(['oic' => $this->oic, 'id_ppv' => $this->idPpv]);
+        $valid = JmhzReportFixtures::report([$person], 2026, 1);
+        $old = str_replace('<rok>2026</rok>', '<rok>2025</rok>', $valid);
+        $files = [$this->file('novy-rok.xml', $valid), $this->file('stary-rok.xml', $old)];
+        $preview = $this->imports->preview($this->supplierId, 'test', $files);
+
+        self::assertNull($preview['files'][0]['error']);
+        self::assertStringContainsString('od ledna 2026', (string) $preview['files'][1]['error']);
+        $this->apply($files, array_column($preview['records'], 'key'));
+
+        $periods = $this->db->pdo()->prepare('SELECT period FROM payroll_external_jmhz_submissions WHERE supplier_id = ? ORDER BY period');
+        $periods->execute([$this->supplierId]);
+        self::assertSame(['2026-01'], $periods->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
     public function testBrokenAndForeignFilesAreReportedWhileOthersAreProcessed(): void
     {
         $valid = JmhzReportFixtures::report([JmhzReportFixtures::person()], 2026, 2);

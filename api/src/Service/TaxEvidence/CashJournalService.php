@@ -145,10 +145,22 @@ final class CashJournalService
             if ($unallocated != 0.0) {
                 $totals['nezarazeno'] = round($totals['nezarazeno'] + $unallocated, 2);
             }
+            if (($c['payroll_manual_override'] ?? false) === true) {
+                $warnings[] = [
+                    'type'        => 'payroll_manual_override',
+                    'source_type' => (string) $r['source_type'],
+                    'source_id'   => (int) $r['source_id'],
+                    'date'        => (string) $r['movement_date'],
+                    'direction'   => (string) $r['direction'],
+                    'amount'      => (float) $r['amount'],
+                    'blocking'    => false,
+                    'message'     => 'Ruční zařazení pohybu se liší od daňového zařazení podle mzdové úhrady.',
+                ];
+            }
             if (($c['payroll_return_override'] ?? false) === true) {
                 $warnings[] = [
                     'type'        => 'payroll_return_override',
-                    'source_type' => 'bank',
+                    'source_type' => (string) $r['source_type'],
                     'source_id'   => (int) $r['source_id'],
                     'date'        => (string) $r['movement_date'],
                     'direction'   => (string) $r['direction'],
@@ -513,6 +525,7 @@ final class CashJournalService
         $legacyCashIds = [];
         $payrollSources = ['bank' => [], 'cash' => []];
         $years = [];
+        $ruleYears = [];
         foreach ($raw as $r) {
             if (isset($payrollSources[$r['source_type']])) {
                 $payrollSources[$r['source_type']][] = (int) $r['source_id'];
@@ -525,6 +538,9 @@ final class CashJournalService
             if ($r['source_type'] === 'cash' && ($r['cash_purpose'] ?? '') === 'invoice_payment'
                 && ($r['invoice_id'] ?? null) !== null && ($r['inv_overpaid'] ?? null) === null) $legacyCashIds[] = (int) $r['source_id'];
             if (isset($r['movement_date'])) $years[(int) substr((string) $r['movement_date'], 0, 4)] = true;
+            if (!empty($r['override_from_rule'])) {
+                $ruleYears[(int) substr((string) $r['movement_date'], 0, 4)] = true;
+            }
         }
         $corrections = $this->repo->creditNoteOffsetCorrections($supplierId, $corrections);
         foreach ($corrections as $correction) {
@@ -542,6 +558,7 @@ final class CashJournalService
             'corrections' => $corrections,
             'purchase_inputs' => $this->taxExpenses->purchaseInputs($supplierId, array_keys($invoiceIds), array_keys($years)),
             'fixed_asset_limits' => $limits,
+            'final_years' => $this->repo->finalTaxEvidenceYears($supplierId, array_keys($ruleYears)),
             'payroll_amounts' => $this->repo->payrollMatchedAmounts($supplierId, $payrollSources['bank'], $payrollSources['cash']),
             'legacy_cash_overpayments' => $this->repo->legacyCashOverpayments($supplierId, $legacyCashIds),
         ];
@@ -591,18 +608,27 @@ final class CashJournalService
         }
 
         $payroll = $batch['payroll_amounts'][$source][(int) $r['source_id']] ?? null;
-        // 0) Ruční override (1027) — nejvyšší priorita; celý pohyb do daného kbelíku.
-        $override = $r['override_bucket'] ?? null;
-        if ($override !== null && $override !== '') {
-            if ($payroll !== null && $direction === 'in' && in_array($override, ['expense_taxable', 'expense_nontax'], true)) {
-                return $this->single($override, -$amount, $override, $override === 'expense_taxable' ? -$amount : 0.0);
-            }
-            return $this->wholeToBucket((string) $override, $amount, $direction, $r, $isVatPayer);
-        }
-
+        $payrollAllocation = null;
         if ($payroll !== null || ($source === 'cash' && ($r['cash_purpose'] ?? null) === 'payroll')) {
             $nativeAmount = $source === 'bank' ? (float) $r['bank_native_amount'] : $amount;
-            return $this->payrollExpenseAlloc($amount, $direction, $nativeAmount, $payroll ?? ['matched' => 0.0, 'taxable' => 0.0]);
+            $payrollAllocation = $this->payrollExpenseAlloc(
+                $amount, $direction, $nativeAmount, $payroll ?? ['matched' => 0.0, 'taxable' => 0.0],
+            );
+        }
+        $override = $r['override_bucket'] ?? null;
+        $overrideFromRule = (bool) ($r['override_from_rule'] ?? false)
+            && !isset($batch['final_years'][(int) substr((string) $r['movement_date'], 0, 4)]);
+        if ($override !== null && $override !== '' && !($overrideFromRule && $payroll !== null)) {
+            $classified = $payroll !== null && $direction === 'in' && in_array($override, ['expense_taxable', 'expense_nontax'], true)
+                ? $this->single($override, -$amount, $override, $override === 'expense_taxable' ? -$amount : 0.0)
+                : $this->wholeToBucket((string) $override, $amount, $direction, $r, $isVatPayer);
+            if ($payroll !== null && !(bool) ($r['override_from_rule'] ?? false) && $payrollAllocation['alloc'] !== []) {
+                $classified['payroll_manual_override'] = $classified['alloc'] !== $payrollAllocation['alloc'];
+            }
+            return $classified;
+        }
+        if ($payrollAllocation !== null) {
+            return $payrollAllocation;
         }
 
         // 1) Hotovost — self-klasifikace přes purpose.

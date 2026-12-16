@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Payroll\Posting;
 
 use MyInvoice\Repository\Payroll\PayrollPostingBatchRepository;
 use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
+use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Payroll\PayrollPeriodOwnedException;
 use MyInvoice\Service\Payroll\PayrollPeriodOwnershipService;
@@ -193,55 +194,68 @@ final class PayrollPostingAdapter
                 );
             }
 
-            $journalEntryId = $this->posting->postDocument(
-                $supplierId,
-                'payroll',
-                $revisionId,
-                array_map(static function (array $line): array {
-                    $mapped = [
-                        'account_code' => $line['account_code'],
-                        'side' => $line['side'],
-                        'amount' => self::decimal($line['amount_minor']),
-                    ];
-                    if (isset($line['pair_group'])) {
-                        $mapped['pair_group'] = $line['pair_group'];
-                    }
-                    if (isset($line['cost_center'])) {
-                        $mapped['cost_center'] = $line['cost_center'];
-                    }
-                    if (isset($line['line_text'])) {
-                        $mapped['line_text'] = $line['line_text'];
-                    }
-                    // Firemní dimenze řádku (typ → hodnota) jdou do deníku
-                    // stejnou cestou jako u ručního zápisu: PostingService je
-                    // předá DimensionStamperu jako výslovné dimenze řádku.
-                    if (isset($line['dimensions']) && $line['dimensions'] !== []) {
-                        $mapped['dimensions'] = $line['dimensions'];
-                    }
-                    return $mapped;
-                }, $journalLines),
-                [
-                    'entry_date' => $entryDate,
-                    'document_date' => $documentDate,
-                    'document_no' => sprintf(
-                        'MZ-%04d%02d-R%d',
-                        $year,
-                        $month,
-                        $context['revision_no'],
-                    ),
-                    'description' => sprintf(
-                        'Mzdový předpis %02d/%04d — revize %d',
-                        $month,
-                        $year,
-                        $context['revision_no'],
-                    ),
-                    'posted' => true,
-                    'posted_by' => $userId,
-                    'user_id' => $userId,
-                    'ip' => $meta['ip'] ?? null,
-                    'user_agent' => $meta['user_agent'] ?? null,
-                ],
-            );
+            try {
+                $journalEntryId = $this->posting->postDocument(
+                    $supplierId,
+                    'payroll',
+                    $revisionId,
+                    array_map(static function (array $line): array {
+                        $mapped = [
+                            'account_code' => $line['account_code'],
+                            'side' => $line['side'],
+                            'amount' => self::decimal($line['amount_minor']),
+                        ];
+                        if (isset($line['pair_group'])) {
+                            $mapped['pair_group'] = $line['pair_group'];
+                        }
+                        if (isset($line['cost_center'])) {
+                            $mapped['cost_center'] = $line['cost_center'];
+                        }
+                        if (isset($line['line_text'])) {
+                            $mapped['line_text'] = $line['line_text'];
+                        }
+                        // Firemní dimenze řádku (typ → hodnota) jdou do deníku
+                        // stejnou cestou jako u ručního zápisu: PostingService je
+                        // předá DimensionStamperu jako výslovné dimenze řádku.
+                        if (isset($line['dimensions']) && $line['dimensions'] !== []) {
+                            $mapped['dimensions'] = $line['dimensions'];
+                        }
+                        return $mapped;
+                    }, $journalLines),
+                    [
+                        'entry_date' => $entryDate,
+                        'document_date' => $documentDate,
+                        'document_no' => sprintf(
+                            'MZ-%04d%02d-R%d',
+                            $year,
+                            $month,
+                            $context['revision_no'],
+                        ),
+                        'description' => sprintf(
+                            'Mzdový předpis %02d/%04d — revize %d',
+                            $month,
+                            $year,
+                            $context['revision_no'],
+                        ),
+                        'posted' => true,
+                        'posted_by' => $userId,
+                        'user_id' => $userId,
+                        'ip' => $meta['ip'] ?? null,
+                        'user_agent' => $meta['user_agent'] ?? null,
+                    ],
+                );
+            } catch (PostingException $exception) {
+                if ($exception->errorCode !== 'dimension_required') {
+                    throw $exception;
+                }
+                throw new PostingException(
+                    $exception->errorCode,
+                    $exception->getMessage()
+                        . ' Mzdové dimenze této revize jsou už zmrazené. Upravte výchozí pravidlo dimenze, nebo doplňte dimenzi na kartě vztahu a přepočítejte mzdy opravnou revizí.',
+                    $exception->httpStatus,
+                    $exception->context,
+                );
+            }
             $this->batches->markPosted(
                 $supplierId,
                 $batchId,

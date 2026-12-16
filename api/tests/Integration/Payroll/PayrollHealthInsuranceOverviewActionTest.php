@@ -32,6 +32,8 @@ final class PayrollHealthInsuranceOverviewActionTest extends TestCase
     private int $userId;
     private int $revisionId;
 
+    private \DI\Container $container;
+
     protected function setUp(): void
     {
         $container = \MyInvoice\Tests\Support\PayrollTestContainer::build()
@@ -45,6 +47,7 @@ final class PayrollHealthInsuranceOverviewActionTest extends TestCase
                 'Zdravotní přehled není dostupný v DI kontejneru.',
             );
         }
+        $this->container = $container;
         $this->db = $db;
         $this->action = $action;
         foreach ([
@@ -242,6 +245,29 @@ final class PayrollHealthInsuranceOverviewActionTest extends TestCase
         // Splatnost nezaplacené části — bez ní klient nepozná „čeká na
         // úhradu" od „po splatnosti" a hlásil „uzávěrka blokována".
         self::assertSame('2026-07-20', $payment['due_on']);
+    }
+
+    public function testUnpaidHealthCorrectionReducesDueAmountWithoutExpectedRefund(): void
+    {
+        $pdo = $this->db->pdo();
+        $outgoingId = $this->healthLiability($pdo, $this->revisionId, 135_000);
+        $correctionId = $this->correctionRevision($pdo);
+        $this->healthResult(
+            $this->employeeIdForRevision($pdo, $correctionId), $correctionId, totalContributionMinor: 100_000,
+        );
+        $this->healthLiability($pdo, $correctionId, 35_000, 'incoming', $outgoingId);
+
+        $overview = $this->container->get(\MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthPaymentOverviewService::class)
+            ->overviewReport($this->supplierId, $correctionId)['overviews'][0];
+        $payment = (new \MyInvoice\Service\Payroll\Submission\HealthInsurance\HealthPaymentOverviewReconciliationService($this->db))
+            ->forOverview($overview);
+        self::assertSame(100_000, $payment['outgoing_remaining_minor']);
+        self::assertSame(0, $payment['incoming_remaining_minor']);
+
+        $deadlines = new \MyInvoice\Repository\Payroll\PayrollDeadlineOverviewRepository($this->db);
+        $items = $deadlines->levyDeadlines($this->supplierId, '2026-07-01', '2026-07-31');
+        self::assertSame([$outgoingId], array_map('intval', array_column($items, 'liability_id')));
+        self::assertSame([100_000], array_map('intval', array_column($items, 'amount_minor')));
     }
 
     public function testCorrectionRefundUsesDirectIncomingEvidence(): void

@@ -674,6 +674,7 @@ final class AnonymizationPolicy
         'payroll_payment_match_postings' => ['posting_skipped_reason' => 'keep'],
         'payroll_payment_matches' => ['evidence_currency_code' => 'keep', 'evidence_fact_hash' => 'keep', 'idempotency_key_hash' => 'keep'],
         'payroll_payment_settlement_signals' => ['note' => 'text'],
+        'payroll_payment_unmatches' => ['idempotency_key_hash' => 'keep', 'reason' => 'text', 'match_snapshot' => 'json'],
         'payroll_payout_allocations' => ['allocation_reference' => 'text', 'destination_reference' => 'text'],
         'payroll_payout_rules' => ['allocation_reference' => 'text', 'destination_reference' => 'text'],
         'payroll_period_export_job_attempts' => ['error_code' => 'keep', 'error_message' => 'text', 'lease_token' => 'keep'],

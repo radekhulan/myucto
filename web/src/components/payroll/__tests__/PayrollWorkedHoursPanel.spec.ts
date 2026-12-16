@@ -221,13 +221,34 @@ describe('PayrollWorkedHoursPanel', () => {
       }] })
     })
 
-    it('nulové příplatky k dřívějším hodinám znovu potvrdí k novému otisku a měsíc schválí', async () => {
+    it('po změně hodin bez nového potvrzení nepřepíše nuly, neschválí ani nepřejde dál', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+      try {
+        mocks.hourlyEvidence.mockResolvedValue(state(zeroSegment))
+        const wrapper = panel(evidence({ suggested_segments: [dateRange] }), { agreement: true, canReadEvidence: true, hourlyEnabled: true, canAdvance: true })
+        await wrapper.get('[data-test="worked-hours-duration-0"]').setValue('7:30')
+        await wrapper.get('[data-test="worked-hours-save-next"]').trigger('click')
+        await flushPromises()
+        expect(confirm).toHaveBeenCalledOnce()
+        expect(mocks.saveEvidence).not.toHaveBeenCalled()
+        expect(mocks.approve).not.toHaveBeenCalled()
+        expect(wrapper.emitted('advance')).toBeUndefined()
+        expect(wrapper.emitted('updated')).toHaveLength(1)
+      } finally {
+        confirm.mockRestore()
+      }
+    })
+
+    it('po potvrzení nulových příplatků k opraveným hodinám měsíc schválí', async ({ onTestFinished }) => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+      onTestFinished(() => confirm.mockRestore())
       mocks.hourlyEvidence.mockResolvedValue(state(zeroSegment))
       const wrapper = panel(evidence({ suggested_segments: [dateRange] }), { agreement: true, canReadEvidence: true, hourlyEnabled: true })
       await wrapper.get('[data-test="worked-hours-duration-0"]').setValue('7:30')
       await wrapper.get('[data-test="worked-hours-save-and-approve"]').trigger('click')
       await flushPromises()
       expect(mocks.saveEvidence).toHaveBeenCalledOnce()
+      expect(confirm).toHaveBeenCalledOnce()
       expect(mocks.saveEvidence).toHaveBeenCalledWith(12, expect.objectContaining({ row_version: 2, work_source_hash: 'b'.repeat(64),
         reason: 'payroll.worked_hours.inline.quick_resave_reason', premium_segments: [zeroSegment] }))
       expect(mocks.approve).toHaveBeenCalledOnce()

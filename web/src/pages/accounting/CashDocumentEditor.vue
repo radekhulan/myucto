@@ -192,7 +192,7 @@ const purposeOptions = computed<CashPurpose[]>(() => {
   return form.doc_type === 'in'
     // `purchase_payment` na příjmovém dokladu = VRATKA úhrady přijaté faktury
     // (vrácené zboží, přeplatek) — účtuje se opačným směrem a snižuje daňový výdaj.
-    ? ['sale', 'invoice_payment', 'purchase_payment', 'transfer', 'other']
+    ? ['sale', 'invoice_payment', 'purchase_payment', 'transfer', 'other', ...(isTaxEvidence.value ? ['payroll' as const] : [])]
     // `invoice_payment` na výdajovém dokladu = výplata dokladu k vyplacení (dobropis,
     // vyúčtování se zápornou částkou), jen se zapnutou volbou dodavatele.
     : supplierStore.currentSupplier?.allow_refund_invoices === true
@@ -1026,7 +1026,7 @@ const tipDismissed = ref(false)
         </div>
 
         <p v-if="form.purpose === 'payroll'" class="text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-md px-3 py-2">
-          {{ t('cash.form.payroll_match_hint') }}
+          {{ form.doc_type === 'in' ? t('cash.form.payroll_refund_hint') : t('cash.form.payroll_match_hint') }}
         </p>
 
         <!-- (b) Úhrada faktury -->

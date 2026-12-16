@@ -220,6 +220,15 @@ async function openSocialCap(run: PayrollRun, employeeId: number | null) {
   }
 }
 
+function suggestSocialCapOrder() {
+  const pending = pendingSocialCap.value
+  if (!pending) return
+  pendingSocialCap.value = {
+    ...pending,
+    relationships: pending.relationships.map((row, index) => ({ ...row, order: index + 1 })),
+  }
+}
+
 const socialCapReady = computed(() => {
   const people = pendingSocialCap.value?.relationships ?? []
   const orders = people.map(relationship => relationship.order)
@@ -4289,6 +4298,13 @@ onMounted(() => { void load() })
           period: formatPeriod(pendingSocialCap.run.period_start.slice(0, 7)),
           amount: money(pendingSocialCap.remainder),
         }) }}</p>
+        <button
+          type="button" :class="btnOutline('neutral')" :disabled="saving"
+          data-test="payroll-social-cap-suggest" @click="suggestSocialCapOrder"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.list" /></svg>
+          {{ t('payroll.runs.social_cap.suggest') }}
+        </button>
         <div class="space-y-2">
           <label
             v-for="relationship in pendingSocialCap.relationships"

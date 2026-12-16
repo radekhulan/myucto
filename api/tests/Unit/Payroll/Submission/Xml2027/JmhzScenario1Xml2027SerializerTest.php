@@ -19,8 +19,6 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSchemaCatalog;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1NormalizedDocument;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1Resolution;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzScenario1XmlValidator;
-use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecPackageCatalog;
-use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSubmissionEnvelope;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzXmlException;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzZeroAmendmentXmlSerializer;
@@ -34,10 +32,6 @@ use PHPUnit\Framework\TestCase;
  * Datová věta měsíčního hlášení 2027 (XSD 1.5.0.3) nad syntetickým
  * normalizovaným dokumentem, který už nese klíče kontraktu 2027
  * ({@see Jmhz2027DocumentContract}). Všechny hodnoty jsou smyšlené.
- *
- * Pojistka {@see JmhzSpecPackageCatalog::requireBuildable()} zůstává
- * v provozu zapnutá (verze 2027 není mezi sestavitelnými); testy ji
- * v validátoru nahrazují prázdnou bránou.
  */
 final class JmhzScenario1Xml2027SerializerTest extends TestCase
 {
@@ -130,6 +124,38 @@ final class JmhzScenario1Xml2027SerializerTest extends TestCase
             self::assertSame($withPeriod ? '12' : null, self::value($xpath, '//f:eldpObdobi/f:obdobi/f:mesic'), "typ {$type}");
             self::assertSame($withPeriod ? '2026' : null, self::value($xpath, '//f:eldpObdobi/f:obdobi/f:rok'), "typ {$type}");
         }
+    }
+
+    public function testDeferredIncomeWithoutDatedPeriodsKeepsItsOwnEldp(): void
+    {
+        $payload = self::payloadFor('scenario_8');
+        $payload['people'][0]['employments'][0]['eldp']['deferred_income'] = ['type' => '1'];
+
+        $xpath = self::xpath($this->validator()->dryRun(self::resolution($payload), self::envelope())['xml']);
+
+        self::assertSame(1, $xpath->query('//f:eldpObdobi/f:obdobi/f:eldpSeznam')->length);
+        self::assertSame(0, $xpath->query('//f:eldpObdobi/f:obdobi/f:mesic | //f:eldpObdobi/f:obdobi/f:rok')->length);
+    }
+
+    public function testDeferredIncomeWritesEachDatedPeriodWithItsOwnEldp(): void
+    {
+        $payload = self::payloadFor('scenario_8');
+        $eldp = &$payload['people'][0]['employments'][0]['eldp'];
+        $eldp['deferred_income'] = [
+            'type' => '2',
+            'periods' => [
+                ['month' => 11, 'year' => 2026, 'eldp_sections' => [['insurance_days' => 0, 'assessment_base_czk' => 500]]],
+                ['month' => 12, 'year' => 2026, 'eldp_sections' => [['insurance_days' => 0, 'assessment_base_czk' => 1_000]]],
+            ],
+        ];
+
+        $xpath = self::xpath($this->validator()->dryRun(self::resolution($payload), self::envelope())['xml']);
+        $path = '//f:odlozenyPrijem/f:pojisteni/f:eldpObdobi/f:obdobi';
+        self::assertSame(2, $xpath->query($path)->length);
+        self::assertSame('11', self::value($xpath, $path . '[1]/f:mesic'));
+        self::assertSame('12', self::value($xpath, $path . '[2]/f:mesic'));
+        self::assertSame('500', self::value($xpath, $path . '[1]/f:eldpSeznam/f:eldp/f:vymerovaciZaklad'));
+        self::assertSame('1000', self::value($xpath, $path . '[2]/f:eldpSeznam/f:eldp/f:vymerovaciZaklad'));
     }
 
     public function testStateProsecutorCarriesWorkCourseAndWage(): void
@@ -634,21 +660,17 @@ final class JmhzScenario1Xml2027SerializerTest extends TestCase
         self::fail('Období 12/2026 se podává verzí 2026.');
     }
 
-    /**
-     * Pojistka sestavitelnosti zůstává: bez injektované brány validátor
-     * hlášení za 01/2027 nesestaví, dokud integrátor nepřidá 2027 mezi
-     * sestavitelné verze.
-     */
-    public function testDefaultValidatorKeepsTheSerializableVersionGuard(): void
+    public function testJanuaryCanBeFrozenButFebruaryStillRequiresCodeBooks(): void
     {
-        try {
-            (new JmhzScenario1XmlValidator())->dryRun(self::resolution(self::fullPayload()), self::envelope());
-        } catch (JmhzXmlException $exception) {
-            self::assertSame(JmhzSpecPackageCatalog::UNAVAILABLE_CODE, $exception->validationCode);
-
-            return;
-        }
-        self::fail('Bez injektované brány se verze 2027 sestavit nesmí.');
+        $validator = new JmhzScenario1XmlValidator();
+        $xml = $validator->dryRun(self::resolution(self::fullPayload()), self::envelope())['xml'];
+        self::assertSame('1.5.0', $validator->validateFrozen($xml)['data_version']);
+        $february = str_replace('<mesic>1</mesic>', '<mesic>2</mesic>', $xml);
+        self::assertNotSame($xml, $february);
+        self::assertSame('1.5.0', $validator->validateImportedReport($february)['data_version']);
+        $this->expectException(JmhzXmlException::class);
+        $this->expectExceptionMessage('02/2027');
+        $validator->validateFrozen($february);
     }
 
     /**
@@ -708,7 +730,7 @@ final class JmhzScenario1Xml2027SerializerTest extends TestCase
 
     private function validator(): JmhzScenario1XmlValidator
     {
-        return new JmhzScenario1XmlValidator(buildableGate: static function (JmhzSpecVersion $version): void {});
+        return new JmhzScenario1XmlValidator();
     }
 
     private static function resolution(array $payload): JmhzScenario1Resolution

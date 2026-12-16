@@ -57,6 +57,12 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzXmlException;
  * - `summary.ozp_wage.payment_date` je 10589 (dříve 10347),
  * - `social_base.reported_income_czk` je 10476 „započitatelný příjem".
  *
+ * U odloženého příjmu typů 2, 3 a 6 obsahuje `eldp.deferred_income.periods`
+ * jednotlivé měsíce (`month`, `year`) s jejich vlastními `eldp_sections`.
+ * U staršího payloadu s jediným datovaným obdobím mohou sekce ležet v
+ * `eldp.eldp_sections`. Typy 1, 4 a 5 používají jednu společnou sadu sekcí
+ * `eldp.eldp_sections` bez vykazování měsíce a roku.
+ *
  * Zrušené atributy (10267, 10292–10296, 10310, 10347, 10411, 10412, 10416,
  * 10418, 10531–10533) serializér 2027 nepíše, i když je dokument nese.
  * 10311 a 10312 se za vykazovaná období roku 2027 nepíšou (aktualita MPSV

@@ -287,6 +287,12 @@ final class JmhzReportReader
         if ($month === null || $year === null || !checkdate($month, 1, $year)) {
             throw new RegistrationImportFileException('Hlášení nemá platný měsíc a rok.');
         }
+        if ($year < JmhzSpecVersion::FIRST_MONTHLY_REPORT_YEAR) {
+            throw new RegistrationImportFileException(sprintf(
+                'Měsíční hlášení JMHZ lze převzít až za období od ledna %d.',
+                JmhzSpecVersion::FIRST_MONTHLY_REPORT_YEAR,
+            ));
+        }
         try {
             if (JmhzSpecVersion::forPeriod($year, $month) !== $layout->version) {
                 throw new RegistrationImportFileException('Jmenný prostor hlášení neodpovídá vykazovanému období.');

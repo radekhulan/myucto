@@ -120,7 +120,7 @@ final class PayrollRunSnapshotBuilder
             $supplierId,
             $periodStart,
         );
-        $employer = $this->employerSnapshot($supplierId);
+        $employer = $this->employerSnapshot($supplierId, $periodEnd);
 
         $employments = $this->employmentRows(
             $supplierId,
@@ -1183,8 +1183,8 @@ final class PayrollRunSnapshotBuilder
     {
         return sprintf(
             'Počet osob bez počátečních ročních úhrnů (pojistné a daň za dřívější'
-            . ' měsíce roku): %d. Měsíční záloha i srážková daň se počítají za měsíc,'
-            . ' takže výpočet daně pokračuje. Od února při kladném základu sociálního pojištění'
+            . ' měsíce roku): %d. Měsíční záloha i srážková daň se počítají za měsíc'
+            . ' a roční úhrny pro ně nejsou potřeba. Od února při kladném základu sociálního pojištění'
             . ' výpočet osoby počká na doložený úhrn kvůli ročnímu stropu.'
             . ' Úhrny naimportujte hromadně v Mzdy → Importy → JMHZ (počáteční stavy).'
             . ' Na kartě vztahu uložte nulový stav pouze tehdy, máte-li ověřeno,'
@@ -2701,7 +2701,7 @@ final class PayrollRunSnapshotBuilder
                 $employmentId,
                 'Sleva na pojistném za kratší úvazek je zadaná, ale za období není doložený přijatý záměr (OZUSPOJ). Podle § 7a odst. 5 se bez něj sleva neuplatní.',
                 '/payroll/submissions/discount_intents?period=' . substr($periodStart, 0, 7),
-                true,
+                false,
             );
         }
         if ($intent !== null && $information !== null
@@ -3027,7 +3027,7 @@ final class PayrollRunSnapshotBuilder
      *   posting_granularity?:'employee'
      * }
      */
-    private function employerSnapshot(int $supplierId): array
+    private function employerSnapshot(int $supplierId, string $periodEnd): array
     {
         $statement = $this->db->pdo()->prepare(
             'SELECT COALESCE(NULLIF(display_name, ""), company_name) AS name, ic
@@ -3051,7 +3051,7 @@ final class PayrollRunSnapshotBuilder
         }
         $settings = ($this->employerSettings
             ?? new PayrollEmployerSettingsRepository($this->db))
-            ->get($supplierId);
+            ->get($supplierId, $periodEnd);
         $accounts = $settings['accounts'] ?? null;
         if (!is_array($accounts) || array_is_list($accounts)) {
             throw new PayrollRunSnapshotFixableException(

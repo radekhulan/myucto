@@ -30,6 +30,21 @@ uložené provenience s touto identitou se dál ověřují proti období.
 | CISOB od 1. 9. 2026 | `external-codebooks-2026-09-01/sb-2026-145-priloha-2-fragment-1836642.ttl` | [e-Sbírka, vyhláška č. 145/2026 Sb., příloha č. 2](https://e-sbirka.gov.cz/sb/2026/145/2026-09-01), [OpenData fragment 1836642](https://opendata.eselpoint.gov.cz/esel-esb/právní-akt-fragment/1836642) — **ruční zdroj** | `2263cd58c4dc589e42bc48f13f30db464ffce16e611762364c73f6a1c5bbc003` |
 | CZEMALFA (státy) | `external-codebooks-2026-09-01/CIS1186_CS_2026-08-26.csv` | [ČSÚ, číselník 1186](https://apl2.czso.cz/iSMS/cisdet.jsp?kodcis=1186) — **ruční zdroj**; bajtově shodný s otiskem ze 13. 8. | `940d3ebef6d42294da79c7611654a59aef5beead3a48ffbdffdac9d0f1c58886` |
 
+## Externí číselníky pro leden 2027
+
+Dne 16. 12. 2026 jsme porovnali dostupné exporty [ČSÚ 43](https://apl2.czso.cz/iSMS/cisinfo.jsp?kodcis=43)
+a [ČSÚ 1186](https://apl2.czso.cz/iSMS/cisinfo.jsp?kodcis=1186) pro 1. a 31. ledna 2027
+s přílohou č. 2 vyhlášky č. 145/2026 Sb. a s přibalenými státy. Oba dny jsou shodné.
+Všech 6 254 obcí z přílohy má odpovídající kód, u 554782 uznáváme také název Praha
+z ČSÚ. Čtyři vojenské újezdy mimo přílohu nepřidáváme. Shoduje se všech 250 států.
+Lednový manifest používá stejné zdrojové soubory jako září 2026 a slovník 2027.
+Před prvním podáním znovu prověřte případné změny vyhlášené po datu stažení.
+Pro únor a další měsíce je třeba ověřit nové období.
+
+```sh
+php tools/JmhzExternalCodebookPackageBuilder.php api/resources/payroll/jmhz/external-codebooks-2026-09-01 api/resources/payroll/jmhz/external-codebooks-2027-01-01/manifest.json january-2027
+```
+
 ## Balík specifikace pro rok 2027
 
 Vedle balíku 2026 leží balík `dictionary-1.5.0.4` pro vykazovaná období od

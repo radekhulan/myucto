@@ -114,7 +114,7 @@ readonly class JmhzFrozenPayloadReader
     }
 
     /**
-     * Těla formulářů osob (vše kromě hlavičky s GUID a typem) podle GUID formuláře.
+     * Obsah formulářů osob včetně příznaku primárního vztahu podle GUID formuláře.
      *
      * @return array<string,string>
      */
@@ -140,9 +140,12 @@ readonly class JmhzFrozenPayloadReader
                     foreach ($child->getElementsByTagNameNS('*', 'idFormulare') as $id) {
                         $guid = strtoupper(trim($id->textContent));
                     }
+                    foreach ($child->getElementsByTagNameNS('*', 'primarniPpv') as $primary) {
+                        $body .= (string) $primary->C14N(true);
+                    }
                     continue;
                 }
-                $body .= (string) $child->C14N();
+                $body .= (string) $child->C14N(true);
             }
             if ($guid !== null) {
                 $bodies[$guid] = (string) preg_replace('/>\s+</', '><', $body);

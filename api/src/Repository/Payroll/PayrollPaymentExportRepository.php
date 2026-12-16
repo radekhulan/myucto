@@ -6,6 +6,7 @@ namespace MyInvoice\Repository\Payroll;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
+use MyInvoice\Service\Payroll\Payment\PayrollPaymentBatchDiscardScope;
 use PDO;
 
 final class PayrollPaymentExportRepository
@@ -175,6 +176,45 @@ final class PayrollPaymentExportRepository
             'snapshot_hash' => self::hash($row, 'snapshot_hash'),
             'items' => $items,
         ];
+    }
+
+    public function hasAllocationsReducedByCorrection(int $supplierId, int $batchId): bool
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT liability.id, liability.amount_minor, revision.run_id,
+                    (SELECT COALESCE(SUM(open_allocation.amount_minor), 0)
+                       FROM payroll_payment_allocations open_allocation
+                      WHERE open_allocation.supplier_id = liability.supplier_id
+                        AND open_allocation.liability_id = liability.id
+                        AND ' . PayrollPaymentBatchDiscardScope::activeAllocation('open_allocation') . '
+                    ) AS allocated_minor
+               FROM payroll_payment_items item
+               JOIN payroll_payment_allocations allocation
+                 ON allocation.supplier_id = item.supplier_id AND allocation.item_id = item.id
+               JOIN payroll_payment_liabilities liability
+                 ON liability.supplier_id = allocation.supplier_id AND liability.id = allocation.liability_id
+               JOIN payroll_run_revisions revision
+                 ON revision.supplier_id = liability.supplier_id AND revision.id = liability.revision_id
+               JOIN payroll_runs run ON run.supplier_id = revision.supplier_id AND run.id = revision.run_id
+              WHERE item.supplier_id = ? AND item.batch_id = ?
+              ORDER BY liability.id
+                FOR UPDATE',
+        );
+        $statement->execute([$supplierId, $batchId]);
+        $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+        if ($rows === []) {
+            return false;
+        }
+        $reductions = PayrollLiabilityBalance::reductionsForRuns(
+            $this->db->pdo(),
+            $supplierId,
+            array_values(array_unique(array_map('intval', array_column($rows, 'run_id')))),
+        );
+
+        return array_any($rows, static fn (array $row): bool =>
+            isset($reductions[(int) $row['id']])
+            && (int) $row['allocated_minor'] > (int) $row['amount_minor'] - $reductions[(int) $row['id']],
+        );
     }
 
     /**

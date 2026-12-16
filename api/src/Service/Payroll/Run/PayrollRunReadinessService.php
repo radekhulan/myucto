@@ -151,6 +151,7 @@ final class PayrollRunReadinessService
         // Nulové počáteční úhrny, které doplní založení běhu.
         private readonly PayrollOpeningBalanceService $openingBalances,
         private readonly PayrollRunCalculationPipeline $calculation,
+        private readonly \MyInvoice\Service\Payroll\Posting\PayrollPostingActivityPreflight $postingActivity,
         private readonly PayrollStatutoryEvidenceBulkDefaults $statutoryBulk,
     ) {}
 
@@ -283,7 +284,15 @@ final class PayrollRunReadinessService
                     array_slice($conflicts, 0, self::MAX_ENTITIES),
                 ), array_column($conflicts, 'employee_id'), $periodStart, $paymentDate);
             }
-            $dryRun = $this->dryRunCalculation($supplierId, $periodStart, $snapshot->data);
+            $postingDate = (new \DateTimeImmutable($periodStart))->modify('last day of this month')->format('Y-m-d');
+            $activityType = $this->postingActivity->activityType($supplierId, $postingDate);
+            $dryRun = $this->dryRunCalculation($supplierId, $periodStart, $snapshot->data, $activityType !== null);
+            if ($activityType !== null) {
+                $activityFinding = $this->postingActivityFinding($supplierId, $postingDate, $activityType, $snapshot->data, $dryRun);
+                if ($activityFinding !== null) {
+                    $findings[] = $activityFinding;
+                }
+            }
             $payoutFinding = $this->payoutRuleFinding($periodStart, $snapshot->data, $dryRun);
             if ($payoutFinding !== null) {
                 $findings[] = $payoutFinding;
@@ -891,7 +900,7 @@ final class PayrollRunReadinessService
      * @param array<string,mixed> $snapshotData
      * @return array<string,mixed>|null
      */
-    private function dryRunCalculation(int $supplierId, string $periodStart, array $snapshotData): ?array
+    private function dryRunCalculation(int $supplierId, string $periodStart, array $snapshotData, bool $includePostingSets = false): ?array
     {
         try {
             $employeeIds = array_column(array_column($snapshotData['people'], 'employee'), 'id');
@@ -922,7 +931,7 @@ final class PayrollRunReadinessService
             }
             unset($person);
 
-            return $this->calculation->calculate($snapshotData, $supplierId, persist: false);
+            return $this->calculation->calculate($snapshotData, $supplierId, persist: false, includePostingSets: $includePostingSets);
         } catch (\Throwable) {
             return null;
         }
@@ -1389,6 +1398,47 @@ final class PayrollRunReadinessService
                 array_slice(array_keys($below), 0, self::MAX_ENTITIES),
                 array_slice(array_values($below), 0, self::MAX_ENTITIES),
             ),
+        );
+    }
+
+    private function postingActivityFinding(
+        int $supplierId,
+        string $postingDate,
+        int $typeId,
+        array $snapshot,
+        ?array $dryRun,
+    ): ?array {
+        try {
+            $missing = $this->postingActivity->missing($supplierId, $postingDate, $typeId, $snapshot, $dryRun);
+        } catch (\DomainException|\InvalidArgumentException) {
+            return null;
+        }
+        if ($missing === []) {
+            return null;
+        }
+        $entities = [];
+        $affected = array_fill_keys($missing, true);
+        foreach ($snapshot['people'] as $person) {
+            foreach ($person['employments'] as $row) {
+                $employment = $row['employment'];
+                $id = (int) $employment['id'];
+                if (isset($affected[$id])) {
+                    $entities[] = [
+                        'entity_type' => 'employment',
+                        'entity_id' => $id,
+                        'label' => $person['employee']['full_name'] . ' (' . $employment['code'] . ')',
+                        'remediation_path' => '/payroll/people?employment=' . $id,
+                    ];
+                }
+            }
+        }
+
+        return self::finding(
+            'payroll_activity_missing',
+            'Při zaúčtování mezd bude chybět povinná dimenze Činnost. Doplňte u vztahu mzdovou dimenzi navázanou na firemní hodnotu s přiřazenou Činností, případně nastavte výchozí Činnost ve Firma → Dimenze → Pravidla. U schválené revize se změny vztahu promítnou až po výpočtu opravné revize.',
+            count($entities) === 1 ? $entities[0]['remediation_path'] : '/payroll/people',
+            count($missing),
+            array_slice($entities, 0, self::MAX_ENTITIES),
         );
     }
 

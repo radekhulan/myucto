@@ -493,11 +493,11 @@ async function save(approveOrdinary = false, advance = false): Promise<void> {
       if (!await saveHours()) return
       updated = true
     }
-    successful = true
     if (approveOrdinary) {
       await approveOrdinaryMonth()
       updated = true
     }
+    successful = true
   } catch (failure) {
     approvalError.value = apiErrorMessage(failure, t('payroll.worked_hours.inline.quick_failed'))
     savedBeforeApprovalError.value = current.value.manual_summary !== null
@@ -531,6 +531,11 @@ async function approveOrdinaryMonth(): Promise<void> {
     && stored.difficult_exposures?.length === 0 && stored.holiday_work_days.length === 0 && stored.overtime_work_days.length === 0
     && !evidence.nonworked_holidays?.length && !evidence.holiday_time_off_grants?.length && !evidence.overtime_time_off_allocations?.length
   const staleEvidence = evidence !== null && evidence.work_source_hash !== undefined && evidence.work_source_hash !== state.work_source_hash
+  if (staleEvidence && zeroEvidence && !window.confirm(t('payroll.worked_hours.inline.confirm_corrected_hours', {
+    name: props.fullName, period: props.period,
+  }))) {
+    throw new Error(t('payroll.worked_hours.inline.quick_needs_detail'))
+  }
   if (state.row_version === 0 || (staleEvidence && zeroEvidence)) {
     await payrollApi.saveHourlyEvidence(props.employmentId, {
       period: props.period,

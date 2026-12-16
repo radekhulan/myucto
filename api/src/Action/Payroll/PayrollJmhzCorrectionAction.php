@@ -139,7 +139,9 @@ final class PayrollJmhzCorrectionAction
                 (int) $args['submissionId'],
                 $this->optionalPositiveInput($request, 'office_id'),
             );
-        } catch (JmhzXmlException|\InvalidArgumentException $exception) {
+        } catch (JmhzXmlException $exception) {
+            return $this->invalid($response, $exception->getMessage(), $exception->clientDetails());
+        } catch (\InvalidArgumentException $exception) {
             return $this->invalid($response, $exception->getMessage());
         } catch (\DomainException $exception) {
             return Json::error($response, 'conflict', $exception->getMessage(), 409);
@@ -172,7 +174,9 @@ final class PayrollJmhzCorrectionAction
                 $preparationId,
                 $officeId,
             );
-        } catch (JmhzXmlException|\InvalidArgumentException $exception) {
+        } catch (JmhzXmlException $exception) {
+            return $this->invalid($response, $exception->getMessage(), $exception->clientDetails());
+        } catch (\InvalidArgumentException $exception) {
             return $this->invalid($response, $exception->getMessage());
         } catch (\DomainException $exception) {
             return Json::error($response, 'conflict', $exception->getMessage(), 409);
@@ -209,7 +213,9 @@ final class PayrollJmhzCorrectionAction
                 $this->userId($request),
                 $officeId,
             );
-        } catch (JmhzXmlException|\InvalidArgumentException $exception) {
+        } catch (JmhzXmlException $exception) {
+            return $this->invalid($response, $exception->getMessage(), $exception->clientDetails());
+        } catch (\InvalidArgumentException $exception) {
             return $this->invalid($response, $exception->getMessage());
         } catch (\DomainException $exception) {
             return Json::error($response, 'conflict', $exception->getMessage(), 409);
@@ -390,9 +396,10 @@ final class PayrollJmhzCorrectionAction
         return in_array($value, ['test', 'production'], true) ? $value : null;
     }
 
-    private function invalid(Response $response, string $message): Response
+    /** @param array<string,mixed> $extra */
+    private function invalid(Response $response, string $message, array $extra = []): Response
     {
-        return Json::error($response, 'validation_failed', $message, 422)
+        return Json::error($response, 'validation_failed', $message, 422, $extra)
             ->withHeader('Cache-Control', 'private, no-store')
             ->withHeader('Pragma', 'no-cache');
     }

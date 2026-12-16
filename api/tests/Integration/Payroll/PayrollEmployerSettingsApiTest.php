@@ -131,6 +131,29 @@ final class PayrollEmployerSettingsApiTest extends TestCase
         ],$settings['accounts']);
     }
 
+    public function testNonprofitDefaultsFollowItsOwnChart(): void
+    {
+        $frameworks = new \MyInvoice\Service\Accounting\AccountingFrameworkService(
+            $this->db, new \MyInvoice\Repository\AccountingFrameworkRepository($this->db),
+        );
+        self::assertTrue($frameworks->adoptCz504BaselineForNewSupplier($this->supplierId));
+
+        $response = $this->action->get($this->request('GET', $this->supplierId), new Response());
+        self::assertSame(200, $response->getStatusCode());
+        $accounts = $this->json($response)['settings']['accounts'];
+        foreach ([
+            'accident_insurance_debit' => '525',
+            'accident_insurance_credit' => '379.400',
+            'enforcement_fee_revenue_credit' => '649',
+            'social_insurance_credit' => '336.100',
+            'health_insurance_credit' => '336.200',
+            'income_tax_credit' => '342.100',
+            'withholding_tax_credit' => '342.200',
+        ] as $key => $account) {
+            self::assertSame($account, $accounts[$key], $key);
+        }
+    }
+
     public function testAccountantCanReadOnlyOnboardingDefaultsForCurrentFirm(): void
     {
         $saved = $this->put($this->supplierId, $this->payload('VZOR', 'Vzorová účtárna'));

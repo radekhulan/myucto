@@ -1374,6 +1374,10 @@ final class Routes
             );
             $g->post('/payments/reconciliation/reversals', [PayrollPaymentAction::class, 'reversePayment']);
             $g->post(
+                '/payments/reconciliation/matches/{matchId:[0-9]+}/unmatch',
+                [PayrollPaymentAction::class, 'unmatchPayment'],
+            );
+            $g->post(
                 '/payments/reconciliation/incoming-refunds',
                 [PayrollPaymentAction::class, 'matchIncomingRefund'],
             );

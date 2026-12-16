@@ -255,6 +255,13 @@ svůj stav nemění a platební evidence se doplňuje dál. Tlačítko pro ručn
 potvrzení úhrady neexistuje. Celý klikací postup měsíce je v
 [§ 75.4](75_Uplne_mzdy.md#754-krok-za-krokem-zpracovani-mzdoveho-mesice).
 
+V nové účetní osnově 504 je výchozí účet zákonného pojištění odpovědnosti
+zaměstnavatele 525 a příjem z paušální náhrady plátce mzdy se účtuje na 649.
+Sociální a zdravotní pojištění i zálohová a srážková daň mají oddělené
+analytiky 336 a 342. Ve firmě s dříve uloženými předkontacemi zkontrolujte
+`Mzdy → Nastavení mezd → Automatické účtování` a nové účty nastavte
+pro další revize podle své osnovy.
+
 ## 80.5 Krok za krokem: oprava schváleného měsíce
 
 1. Na kartě schváleného běhu klikněte na **Vyžádat opravu**. Běh přejde do
@@ -481,6 +488,7 @@ hlášením najdete v [Přechodu mezd v průběhu roku](113_Prechod_mezd_v_prube
 | Hodinový nárok koliduje s ruční částkou, ručním příplatkem nebo jiným během | Pro tutéž mzdu existuje druhý podklad; blokován je jen tento vztah, ostatní se spočítají | Odkazem z blokace odeberte ruční vstup (příplatek) v rychlém měsíčním vstupu, případně dokončete nebo zrušte druhý běh, potom **Obnovit podklady**. |
 | „…: v období je nerozhodnutá nepřítomnost“ | Nepřítomnost v měsíci čeká na schválení nebo u ní běží oprava; platí pro měsíční i hodinovou mzdu | Nepřítomnost schvalte nebo zamítněte (opravu dokončete) v `Mzdy → Absence a dovolená`, potom **Obnovit podklady**. |
 | Schválení odmítnuto s výzvou k obnovení | Od zmrazení snímku přibyly nebo se změnily schválené podklady | Klikněte na **Obnovit podklady** a přepočítejte ([§ 80.6](#806-krok-za-krokem-obnoveni-podkladu-rozpracovaneho-behu)). |
+| Při kontrole před během chybí povinná dimenze **Činnost** | U účetního rámce 504 nemá některý náklad nebo výnos mzdového předpisu činnost | Otevřete uvedený vztah a doplňte mzdovou dimenzi navázanou na firemní hodnotu s přiřazenou Činností. Můžete také nastavit výchozí Činnost ve `Firma → Dimenze → Pravidla`. Po schválení se změna na vztahu projeví až v opravné revizi. |
 | Přepočet nevzal opravený údaj | **Přepočítat** počítá ze zmrazeného snímku | **Obnovit podklady**, u schváleného běhu **Vyžádat opravu**. |
 | Datum výplaty se neuloží | Je později než poslední den následujícího měsíce (§ 141 odst. 1 zákoníku práce) | Zadejte skutečné datum výplaty v zákonné lhůtě. |
 | „Mzdový běh č. N za toto období už existuje s datem výplaty…“ | Za období už je běh (i zrušený) s jiným datem | V běhu č. N klikněte na **Změnit datum výplaty** ([§ 80.6b](#806b-krok-za-krokem-zmena-data-vyplaty)). |
@@ -889,8 +897,9 @@ s odkazem na hromadnou opravu:
   také roční zúčtování a potvrzení o příjmech.
 - **Roční strop sociálního pojištění** u souběžných vztahů: je-li strop už vyčerpán,
   pojistné je nulové. Pokud zbývající část nestačí na všechny kladné základy,
-  v kontrolách vypočteného běhu klikněte na **Doložit pořadí vztahů**. Podle
-  podkladu vyberte pořadí od 1 pro vztah, kterému se zbývající základ přiřadí
+  v kontrolách vypočteného běhu klikněte na **Doložit pořadí vztahů**.
+  Tlačítko **Předvyplnit podle pořadí v seznamu** nabídne číslování shora dolů.
+  Návrh můžete změnit. Podle podkladu vyberte pořadí od 1 pro vztah, kterému se zbývající základ přiřadí
   jako první. Uveďte odkaz na doklad a použijte **Uložit pořadí a přepočítat**.
   Pořadí se uloží do revize spolu s odkazem a autorem. Před schválením
   je můžete ze stejného místa upravit. Při změně podkladů zaměstnance

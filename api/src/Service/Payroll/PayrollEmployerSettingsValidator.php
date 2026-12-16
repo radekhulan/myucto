@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Payroll;
 
 use MyInvoice\Repository\ChartOfAccountsRepository;
+use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Codebook\HealthInsurers;
 use MyInvoice\Service\Payroll\Calculation\PayrollWageRounding;
 use MyInvoice\Service\Payroll\Posting\PayrollPostingAccountPolicy;
@@ -59,7 +60,10 @@ final class PayrollEmployerSettingsValidator
         'employer_insurance_debit' => 'employer_insurance_cost',
     ];
 
-    public function __construct(private readonly ChartOfAccountsRepository $accounts) {}
+    public function __construct(
+        private readonly ChartOfAccountsRepository $accounts,
+        private readonly ?AccountingFrameworkService $frameworks = null,
+    ) {}
 
     /**
      * Kód OSSZ po ořezání mezer; totéž pravidlo platí pro převzetí z Nastavení
@@ -278,8 +282,11 @@ final class PayrollEmployerSettingsValidator
             throw new \InvalidArgumentException('Chybí nastavení účetních kontací.');
         }
         $available = $this->accounts->codeToIdMap($supplierId);
+        $framework = $this->frameworks?->forDate($supplierId, date('Y-m-d')) ?? AccountingFrameworkService::CZ_500;
+        $defaults = PayrollAccountingDefaults::codes($framework);
         $result = [];
         foreach (PayrollAccountingDefaults::ACCOUNTS as $key => $definition) {
+            $default = $defaults[$key] ?? $definition['code'];
             $code = trim((string) ($value[$key] ?? ''));
             // Předkontace, které do sady přibyly později, starší klient
             // neposílá. Doplní se výchozím účtem ze směrné osnovy — jinak by
@@ -301,13 +308,13 @@ final class PayrollEmployerSettingsValidator
             if ($code === ''
                 && PayrollAccountingDefaults::isNullable($key)
                 && (array_key_exists($key, $value)
-                    || ($available[$definition['code']]['is_active'] ?? false) !== true)
+                    || ($available[$default]['is_active'] ?? false) !== true)
             ) {
                 $result[$key] = '';
                 continue;
             }
             if ($code === '' && PayrollAccountingDefaults::isOptional($key)) {
-                $code = $definition['code'];
+                $code = $default;
                 // Výchozí účet už nemusí být SYNTETIKA: od Ú-08 (336.100/336.200)
                 // a Ú-13 (342.100/342.200) je analytický. Firma, která analytiku
                 // v osnově nemá, by na doplněné hodnotě spadla na

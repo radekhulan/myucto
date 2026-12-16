@@ -75,6 +75,18 @@ final class JmhzReportReaderTest extends TestCase
         self::assertSame('2026-02-01', $form->insuranceFrom);
     }
 
+    public function testJmhzCannotBeImportedFor2025(): void
+    {
+        $january = JmhzReportFixtures::report([JmhzReportFixtures::person()], 2026, 1);
+        self::assertSame('2026-01', $this->reader->read($january)->period());
+        $historical = str_replace('<rok>2026</rok>', '<rok>2025</rok>', $january);
+        self::assertNotSame($january, $historical);
+
+        $this->expectException(RegistrationImportFileException::class);
+        $this->expectExceptionMessage('od ledna 2026');
+        $this->reader->read($historical);
+    }
+
     public function testReads2027ReportIncludingSignedDeclarationAndNegativeWagePart(): void
     {
         $xml = str_replace(

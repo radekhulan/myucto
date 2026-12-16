@@ -21,6 +21,7 @@ declare(strict_types=1);
  *         signature:string
  *     }>,
  *     catalogs:array<string,array{
+ *         source_directory?:string,
  *         schema_version:string,
  *         identity_key:string,
  *         identity:string,
@@ -167,6 +168,21 @@ return [
             ],
             'external_reference_codebooks' => [],
             'base_manifest_sha256' => '2d73a43d98d8d6954fbaa54e718eaddc8578dba9a698911895c0f9886e8e4350',
+        ],
+        'external-codebooks-2027-01-01/manifest.json' => [
+            'source_directory' => 'external-codebooks-2026-09-01',
+            'schema_version' => 'jmhz-external-codebook-overlay.v1',
+            'identity_key' => 'overlay_key',
+            'identity' => 'jmhz-external-codebooks-cisob-145-2026_czemalfa-2027-01-01-v1',
+            'manifest_sha256' => 'b05f98079feb2b6594243b48c10099ca2adb8f1b8a978ac2d26fa074c1a9c40e',
+            'counts' => [
+                'codebooks' => 2,
+                'municipalities' => 6254,
+                'countries' => 250,
+                'entries' => 6504,
+            ],
+            'external_reference_codebooks' => [],
+            'base_manifest_sha256' => 'a14b6e05f548baf92c2e08bbd785f860340c7cb0c1a733c5da26b921fccd1d36',
         ],
     ],
 ];

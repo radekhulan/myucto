@@ -3895,6 +3895,7 @@
         "premium_attention": "Review the premium records below before approving.",
         "quick_failed": "The month could not be approved. The saved records were kept.",
         "quick_needs_detail": "Review the premium records or attendance summary for this month. The saved hours were kept.",
+        "confirm_corrected_hours": "{name}, {period}\nCheck night, weekend and holiday work after the change. Do you confirm that the corrected hours give rise to no premiums or compensation?",
         "quick_resave_reason": "Zero premiums and compensation confirmed for corrected hours",
         "open_details": "Open full approval in Attendance",
         "changed": "Attendance changed. Refresh the list and review the evidence again."
@@ -5001,7 +5002,14 @@
         "reversing": "Recording…",
         "reverse_success": "The payment reversal was recorded.",
         "reverse_failed": "The payment reversal could not be recorded.",
-        "cash_reversal_hint": "A cash reversal requires the same cash document in Reversed status.",
+        "cash_reversal_hint": "Issue a separate cash document in the opposite direction using the actual refund date and amount.",
+        "open_other_item": "Open other receivable or payable",
+        "open_bank_movement": "Open bank transaction",
+        "unmatch": "Unmatch payment",
+        "unmatch_hint": "Use this to correct an incorrect match. The liability will reopen and you can assign the transaction again. Any journal entry created by Payroll will be reversed.",
+        "unmatch_reason": "Reason for unmatching",
+        "unmatch_success": "Payment was unmatched.",
+        "unmatch_failed": "Could not unmatch the payment.",
         "history": "Payment and reversal history",
         "empty_history": "There is no actually matched payment in this period yet.",
         "event": {
@@ -6356,6 +6364,7 @@
         "title": "Annual social insurance cap – {employee}",
         "remainder": "The remaining assessment base for {period} is {amount}. Use the payroll evidence to set the order in which the remaining base is assigned to the employments.",
         "relationship": "Employment {code} · assessment base {base}",
+        "suggest": "Fill in the order shown in the list",
         "choose_order": "Choose order",
         "evidence": "Payroll evidence reference",
         "save": "Save order and recalculate",
@@ -11405,7 +11414,7 @@
         "correction": {
           "action": "Correct reported values",
           "title": "Content correction for {period}",
-          "description": "Select the current complete preparation after correcting payroll data. An accepted form is filed again in full with the same identity; a rejected or missing form is added as a new form. Summary and PVPOJ are always checked for everyone in the company.",
+          "description": "Select the current preparation after correcting payroll. The app selects all forms that changed, are missing or cannot be compared so that they match the summary and PVPOJ. You can add other forms.",
           "deadline_hint": "A wrongly claimed relief for this period can only be corrected until the 20th day of the following month. After that deadline, no correction can be filed.",
           "preparation_label": "Current JMHZ preparation",
           "preparation_placeholder": "Search by revision, date or period",
@@ -11415,6 +11424,7 @@
           "preparation_option": "Revision {revision} — created {created}",
           "preparation_period": "Period {period}",
           "preparation_auto": "The only eligible preparation was selected automatically: {preparation}",
+          "open_pending": "Open prepared correction #{id}",
           "preparation_load_failed": "Eligible current preparations could not be loaded safely.",
           "load": "Load form results",
           "loading": "Verifying signed protocols and resolving the effective form state…",
@@ -15431,7 +15441,7 @@
       },
       "correction_blocked": {
         "title": "Employments with a finding ({count}) cannot be corrected now",
-        "hint": "This does not stop correcting the other employments. Select them in a later correction once their data are complete."
+        "hint": "Complete the records for these employments and create a new preparation so the forms can be checked against the summary and PVPOJ."
       },
       "cancel_components": {
         "mode_label": "Scope of cancellation",
@@ -15617,6 +15627,10 @@
         "jmhz_component_mapping_hash_mismatch": "The fingerprint of the payroll component's JMHZ mapping does not match the frozen submission.",
         "jmhz_component_mapping_mismatch": "The payroll component's JMHZ mapping does not match the attached submission package.",
         "jmhz_component_snapshot_hash_mismatch": "The payroll component snapshot fingerprint does not match the frozen submission.",
+        "jmhz_content_correction_accepted_form_absent": "Include the missing accepted form in the preparation or cancel it.",
+        "jmhz_content_correction_full_set_blocked": "Resolve findings for all employments before correcting the report.",
+        "jmhz_content_correction_required_forms_missing": "Select every changed, missing or unverifiable form.",
+        "jmhz_effective_state_correction_pending": "Resolve the previous correction that is ready to send first.",
         "jmhz_content_correction_current_set_invalid": "The current JMHZ preparation does not have the company's complete set of forms or a specific person's form.",
         "jmhz_content_correction_deadline_expired": "The ten-year deadline for a content correction of this period has already expired.",
         "jmhz_content_correction_duplicate_employment": "The same employment relationship appears more than once in the content correction.",
@@ -17535,7 +17549,7 @@
       "purchase_payment": "Received invoice payment",
       "transfer": "Bank ↔ cash transfer",
       "other": "Other",
-      "payroll": "Wage payment"
+      "payroll": "Wage payment or refund"
     },
     "status": {
       "posted": "Posted",
@@ -17579,6 +17593,7 @@
       "entry_from_bottom": "From base",
       "pick_invoice": "Select an invoice",
       "payroll_match_hint": "After issuing the document, match it to the cash payment under Payroll → Payments. The cash journal treats the matched amount as a deductible expense.",
+      "payroll_refund_hint": "After issuing the document, select the original payment in Payroll → Payment orders and settlements → Reconciliation. Assign this document as its refund.",
       "open_payroll_payments": "Open payroll payments",
       "proforma_badge": "advance",
       "remaining": "Remaining",
@@ -35603,6 +35618,8 @@
       "totals_private": "Private",
       "totals_unclassified": "Unclassified",
       "totals_net": "Tax base (income − expense)",
+      "payroll_manual_override_warning": "The manual classification of {n} transactions differs from the classification based on their payroll match.",
+      "payroll_manual_override_row": "Payroll classification differs",
       "blocking_warning": "Warning: {n} issues prevent the tax base from being built correctly — see the list below.",
       "unclassified_warning": "Warning: {n} unclassified incoming movements are outside the tax base — classify them or you will understate income (tax-office risk).",
       "warning_times": "{n}×",

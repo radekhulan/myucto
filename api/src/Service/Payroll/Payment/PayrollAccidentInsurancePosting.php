@@ -81,7 +81,7 @@ final class PayrollAccidentInsurancePosting
             return self::outcome('already_posted', (int) $existing['id']);
         }
 
-        $accounts = $this->settings->get($supplierId)['accounts'] ?? [];
+        $accounts = $this->settings->get($supplierId, $entryDate)['accounts'] ?? [];
         $expense = self::account($accounts, 'accident_insurance_debit');
         $liability = self::account($accounts, 'accident_insurance_credit');
         $outgoing = $direction === 'outgoing';

@@ -744,6 +744,7 @@ final class PayrollPayoutRulesApiTest extends TestCase
             return [array_column($this->json($response)['people'], null, 'employee_id'), $this->questions() - $before];
         };
         $preview($people);
+        $preview(array_slice($people, 0, 2));
         [, $smallQueries] = $preview(array_slice($people, 0, 2));
         [$rows, $allQueries] = $preview($people);
         self::assertSame($smallQueries, $allQueries);

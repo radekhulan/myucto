@@ -17,6 +17,7 @@ final class PayrollE2eHppDiscountLinkTest extends TestCase
     public function testMissingIntentLinksToDiscountIntentsOfTheRunPeriod(): void
     {
         $validations = self::discountValidations(null, null);
+        self::assertFalse($validations[0]->requiresOverride);
 
         self::assertSame(
             ['part_time_discount_intent_missing' => '/payroll/submissions/discount_intents?period=2026-06'],

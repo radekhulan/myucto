@@ -491,6 +491,40 @@ final class PayrollRunPaymentSettlementGateTest extends TestCase
         );
     }
 
+    public function testUnpaidObligationIsReducedByCorrectionWithoutFakeRefund(): void
+    {
+        [$correctionRevisionId] = $this->insertIncomingCorrectionLiability(20_000);
+
+        $coverage = $this->settlement->inspect($this->supplierId, $correctionRevisionId);
+        self::assertSame(0, $coverage['incoming_unsettled_count']);
+        self::assertSame(80_000, $coverage['required_minor']);
+        self::assertSame([80_000], array_column($coverage['uncovered'], 'uncovered_minor'));
+
+        $list = (new \MyInvoice\Service\Payroll\Payment\PayrollPaymentQueryService($this->connection))
+            ->listForPeriod($this->supplierId, '2099-01');
+        self::assertSame(['outgoing'], array_column($list['items'], 'direction'));
+        self::assertSame([80_000], array_column($list['items'], 'amount_minor'));
+        self::assertSame(80_000, $this->reconciliationQueries->periodTotals($this->supplierId, '2099-01')['outgoing']['remaining_minor']);
+
+        $batchStatement = $this->pdo->prepare(
+            'SELECT item.batch_id FROM payroll_payment_items item
+               JOIN payroll_payment_allocations allocation
+                 ON allocation.supplier_id = item.supplier_id AND allocation.item_id = item.id
+              WHERE allocation.supplier_id = ? AND allocation.id = ?',
+        );
+        $batchStatement->execute([$this->supplierId, $this->allocationId]);
+        $batchId = (int) $batchStatement->fetchColumn();
+        self::assertGreaterThan(0, $batchId);
+        $exports = new \MyInvoice\Repository\Payroll\PayrollPaymentExportRepository($this->connection);
+        self::assertTrue($exports->hasAllocationsReducedByCorrection($this->supplierId, $batchId));
+
+        $yearClose = new \MyInvoice\Repository\Payroll\PayrollYearCloseRepository($this->connection);
+        self::assertSame(1, $yearClose->openLiabilityCount($this->supplierId, 2099));
+        $open = $yearClose->openLiabilities($this->supplierId, 2099, 20);
+        self::assertSame(['outgoing'], array_column($open, 'direction'));
+        self::assertSame([80_000], array_column($open, 'uncovered_minor'));
+    }
+
     public function testIncomingCorrectionIsBlockedAsUnresolvedRefund(): void
     {
         $statementId = $this->seedBankStatement(
@@ -857,6 +891,13 @@ final class PayrollRunPaymentSettlementGateTest extends TestCase
 
     public function testIncomingRefundAcceptsPostedCashReceiptAndItsReversal(): void
     {
+        $statementId = $this->seedBankStatement($this->pdo, $this->supplierId, 'settlement-gate-before-cash-refund');
+        $paymentId = $this->insertBankTransaction($statementId, '-1000.00', 'before-cash-refund');
+        $this->reconciliation->match(new PayrollPaymentReconciliationCommand(
+            $this->supplierId, $this->allocationId, 100_000,
+            PayrollPaymentEvidenceReference::bank($statementId, $paymentId),
+            'settlement-gate-before-cash-refund', $this->actorId,
+        ));
         [$correctionRevisionId, $incomingLiabilityId] =
             $this->insertIncomingCorrectionLiability(20_000);
         $registerId = $this->seedCashRegister(
@@ -891,7 +932,7 @@ final class PayrollRunPaymentSettlementGateTest extends TestCase
         );
         self::assertSame('cash', $match->evidenceKind);
         self::assertSame(
-            20_000,
+            120_000,
             $this->settlement->inspect(
                 $this->supplierId,
                 $correctionRevisionId,
@@ -916,7 +957,7 @@ final class PayrollRunPaymentSettlementGateTest extends TestCase
             $this->supplierId,
             $correctionRevisionId,
         );
-        self::assertSame(0, $coverage['settled_minor']);
+        self::assertSame(100_000, $coverage['settled_minor']);
         self::assertSame(1, $coverage['incoming_unsettled_count']);
     }
 

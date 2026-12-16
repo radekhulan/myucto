@@ -57,7 +57,7 @@ final readonly class JmhzPreparationGate
             return null;
         }
         try {
-            JmhzSpecPackageCatalog::requireBuildable(JmhzSpecVersion::forPeriodStart($periodStart));
+            JmhzSpecPackageCatalog::requireBuildableForPeriod($periodStart);
         } catch (JmhzXmlException $exception) {
             if ($exception->validationCode !== JmhzSpecPackageCatalog::UNAVAILABLE_CODE) {
                 throw $exception;

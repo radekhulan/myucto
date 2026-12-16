@@ -8,6 +8,7 @@ use DomainException;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\Payroll\PayrollPaymentMatchRepository;
 use MyInvoice\Repository\Payroll\PayrollPaymentSettlementSignalRepository;
+use MyInvoice\Service\Accounting\PostingService;
 
 final class PayrollPaymentReconciliationService
 {
@@ -32,6 +33,7 @@ final class PayrollPaymentReconciliationService
          * i poté, co ho zaplatila jiná platba, nebo by se naopak nezhasl vůbec.
          */
         private readonly ?PayrollPaymentSettlementSignalRepository $signals = null,
+        private readonly ?PostingService $journal = null,
     ) {}
 
     /**
@@ -376,14 +378,6 @@ final class PayrollPaymentReconciliationService
                 ? 'cash'
                 : 'bank';
             $this->assertChannel($sourceEvidenceKind, $command->evidence);
-            if ($command->evidence->kind === 'cash'
-                && $source['cash_document_id']
-                    !== $command->evidence->cashDocumentId
-            ) {
-                throw new DomainException(
-                    'Reverze hotovosti musí použít původní pokladní doklad.',
-                );
-            }
             $remaining = $source['amount_minor'] + $source['reversed_minor'];
             if ($remaining <= 0 || $command->amountMinor > $remaining) {
                 throw new DomainException(
@@ -438,6 +432,55 @@ final class PayrollPaymentReconciliationService
             $this->postMatch($command->supplierId, $stored, $command->matchedBy);
 
             return $this->incomingRefundResult($stored, false);
+        });
+    }
+
+    public function unmatch(int $supplierId, int $matchId, string $reason, ?int $userId): bool
+    {
+        $reason = mb_trim($reason);
+        if ($supplierId <= 0 || $matchId <= 0 || $reason === '' || mb_strlen($reason) > 500) {
+            throw new \InvalidArgumentException('Zrušení spárování vyžaduje důvod o délce 1 až 500 znaků.');
+        }
+
+        return $this->matches->transaction(function () use ($supplierId, $matchId, $reason, $userId): bool {
+            $this->posting?->lockNetWageRun($supplierId, 'match', $matchId);
+            $source = $this->matches->lockMatch($supplierId, $matchId);
+            if ($source === null) {
+                if ($this->matches->isUnmatched($supplierId, $matchId)) {
+                    return false;
+                }
+                throw new DomainException('Zdrojové spárování nebylo nalezeno.');
+            }
+            if ($source['event_kind'] !== 'matched' || $source['reversed_minor'] !== 0) {
+                throw new DomainException('Spárování s navazující vratkou ani samotnou vratku nelze zrušit.');
+            }
+            if ($source['allocation_id'] !== null) {
+                $this->matches->lockAllocation($supplierId, $source['allocation_id']);
+            } else {
+                $this->matches->lockIncomingLiability($supplierId, $source['liability_id']);
+            }
+            if ($source['bank_transaction_id'] !== null) {
+                $this->matches->lockBankEvidence($supplierId, $source['bank_statement_id'], $source['bank_transaction_id']);
+            } else {
+                $this->matches->lockCashEvidence($supplierId, $source['cash_document_id']);
+            }
+
+            $this->matches->assertUnmatchOpen($supplierId, $source['liability_id'], $source['actual_payment_date']);
+            $entry = $this->matches->lockOwnJournalForMatch($supplierId, $matchId);
+            $reversalEntryId = $entry['reversed_by'] ?? null;
+            if ($entry !== null && $reversalEntryId === null) {
+                if ($this->journal === null) {
+                    throw new \LogicException('Pro zrušení zaúčtovaného mzdového párování chybí účetní služba.');
+                }
+                $reversalEntryId = $this->journal->reverse($supplierId, $entry['id'], [
+                    'entry_date' => $entry['date'],
+                    'description' => mb_substr('Zrušení mzdového spárování #' . $matchId . ': ' . $reason, 0, 255),
+                    'user_id' => $userId,
+                    'posted_by' => $userId,
+                ]);
+            }
+            $this->matches->archiveMatch($supplierId, $matchId, $reason, $userId, $reversalEntryId);
+            return true;
         });
     }
 
@@ -533,14 +576,6 @@ final class PayrollPaymentReconciliationService
                 $allocation['channel'],
                 $command->evidence,
             );
-            if ($command->evidence->kind === 'cash'
-                && $source['cash_document_id']
-                    !== $command->evidence->cashDocumentId
-            ) {
-                throw new DomainException(
-                    'Reverze hotovosti musí použít původní pokladní doklad.',
-                );
-            }
             $remaining = $source['amount_minor']
                 + $source['reversed_minor'];
             if ($remaining <= 0 || $command->amountMinor > $remaining) {
@@ -752,6 +787,25 @@ final class PayrollPaymentReconciliationService
                     'Bankovní pohyb už vlastní jiná firma.',
                 );
             }
+            $otherItemId = $this->matches->otherItemIdForEvidence($supplierId, 'bank', $transactionId);
+            if ($otherItemId !== null) {
+                throw new PayrollEvidenceUnavailable(
+                    'payroll_evidence_other_item',
+                    'Bankovní pohyb už je spárován s ostatní položkou.',
+                    ['other_item_id' => $otherItemId],
+                );
+            }
+            if ($evidence['match_status'] === 'ignored' && in_array($evidence['ignore_origin'], ['manual', 'rule'], true)) {
+                throw new PayrollEvidenceUnavailable(
+                    'payroll_evidence_ignored',
+                    'Zrušte ignorování pohybu v Bance a pak jej spárujte ve mzdách.',
+                    [
+                        'bank_statement_id' => $statementId,
+                        'bank_transaction_id' => $transactionId,
+                        'ignore_note' => $evidence['ignore_note'],
+                    ],
+                );
+            }
             if ($evidence['matched_invoice_id'] !== null
                 || $evidence['match_status'] !== 'unmatched'
             ) {
@@ -814,6 +868,14 @@ final class PayrollPaymentReconciliationService
                 'Pokladní důkaz nebyl nalezen v aktuální firmě.',
             );
         }
+        $otherItemId = $this->matches->otherItemIdForEvidence($supplierId, 'cash', $cashDocumentId);
+        if ($otherItemId !== null) {
+            throw new PayrollEvidenceUnavailable(
+                'payroll_evidence_other_item',
+                'Pokladní doklad už je spárován s ostatní položkou.',
+                ['other_item_id' => $otherItemId],
+            );
+        }
         if ($evidence['invoice_id'] !== null
             || $evidence['purchase_invoice_id'] !== null
             || $evidence['invoice_payment_id'] !== null
@@ -823,29 +885,23 @@ final class PayrollPaymentReconciliationService
                 'Pokladní doklad už vlastní fakturační párování.',
             );
         }
-        $expectedStatus = $eventKind === 'matched'
-            ? 'posted'
-            : 'reversed';
-        if ($evidence['status'] !== $expectedStatus) {
+        $legacyCashReversal = $eventKind === 'reversed' && $source['cash_document_id'] === $cashDocumentId;
+        if ($evidence['status'] !== ($legacyCashReversal ? 'reversed' : 'posted')) {
             throw new DomainException(
                 'Stav pokladního dokladu neodpovídá platební události.',
             );
         }
-        $direction = $evidence['doc_type'] === 'out'
-            ? 'outgoing'
-            : ($evidence['doc_type'] === 'in' ? 'incoming' : null);
-        if ($direction === null || $direction !== $liabilityDirection) {
+        $direction = $evidence['doc_type'] === 'out' ? 'outgoing' : 'incoming';
+        $expectedDirection = $eventKind === 'matched' || $legacyCashReversal
+            ? $liabilityDirection
+            : $this->oppositeDirection($liabilityDirection);
+        if ($direction !== $expectedDirection) {
             throw new DomainException(
                 'Směr pokladního dokladu neodpovídá závazku.',
             );
         }
-        if ($eventKind === 'reversed'
-            && ($source === null
-                || $source['cash_document_id'] !== $cashDocumentId)
-        ) {
-            throw new DomainException(
-                'Pokladní reverze nenavazuje na původní platbu.',
-            );
+        if ($source !== null && $evidence['issue_date'] < $source['actual_payment_date']) {
+            throw new DomainException('Pokladní vratka nesmí předcházet datu původní výplaty.');
         }
         $this->assertCurrency(
             $evidence['currency_code'],
@@ -858,7 +914,7 @@ final class PayrollPaymentReconciliationService
             );
         }
 
-        if ($eventKind === 'matched') {
+        if (!$legacyCashReversal) {
             $this->matches->assertTaxEvidenceYearOpen($supplierId, $evidence['issue_date']);
         }
         return $amountMinor;

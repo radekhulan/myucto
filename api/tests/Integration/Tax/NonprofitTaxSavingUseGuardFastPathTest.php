@@ -8,6 +8,7 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxSavingUseGuard;
+use MyInvoice\Tests\Support\InnoDbRowLockCountTrait;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -18,6 +19,7 @@ use PHPUnit\Framework\TestCase;
  */
 final class NonprofitTaxSavingUseGuardFastPathTest extends TestCase
 {
+    use InnoDbRowLockCountTrait;
     use IsolatedSupplierTrait;
 
     private Connection $db;
@@ -82,14 +84,5 @@ final class NonprofitTaxSavingUseGuardFastPathTest extends TestCase
     private function questionCount(): int
     {
         return (int) $this->pdo->query("SHOW SESSION STATUS LIKE 'Questions'")->fetch(PDO::FETCH_NUM)[1];
-    }
-
-    private function rowsLocked(): int
-    {
-        // INFORMATION_SCHEMA.INNODB_TRX je mezipaměť obnovovaná nejvýš jednou za 0,1 s.
-        usleep(150_000);
-        $value = $this->pdo->query('SELECT trx_rows_locked FROM information_schema.INNODB_TRX WHERE trx_mysql_thread_id=CONNECTION_ID()')
-            ->fetchColumn();
-        return $value === false ? 0 : (int) $value;
     }
 }

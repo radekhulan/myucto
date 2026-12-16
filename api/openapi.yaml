@@ -36917,7 +36917,7 @@ paths:
     get:
       tags: [Payroll]
       summary: Seznam mzdových běhů
-      description: Pouze čtení. Přes bearer token nelze běh vytvořit ani řídit jeho stav. Kontrola připravenosti zachovává konkrétní důvod a odkaz každé dotčené entity; u rozdílných cílů nepoužívejte společný odkaz skupiny. U rozpracovaných běhů source_drift rozlišuje také změnu hodinových podmínek a odpracované doby proti zmrazenému podkladu.
+      description: Pouze čtení. Přes bearer token nelze běh vytvořit ani řídit jeho stav. Kontrola připravenosti zachovává konkrétní důvod a odkaz každé dotčené entity; u rozdílných cílů nepoužívejte společný odkaz skupiny. U rozpracovaných běhů source_drift rozlišuje také změnu hodinových podmínek a odpracované doby proti zmrazenému podkladu. V účetním rámci 504 může kontrola před během upozornit na chybějící Činnost při zaúčtování mezd.
       parameters:
         - { name: period, in: query, description: Měsíc YYYY-MM, schema: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
@@ -55420,7 +55420,9 @@ components:
     PayrollRunReadinessFinding:
       type: object
       properties:
-        code: { type: string }
+        code:
+          type: string
+          description: Identifikátor nálezu. Při chybějící povinné Činnosti na mzdovém předpisu ve 504 má hodnotu payroll_activity_missing.
         severity: { type: string, enum: [blocker, warning, info] }
         impact: { type: string, enum: [anytime, revision, approval, blocking] }
         scope: { type: string, enum: [setup, monthly, person] }

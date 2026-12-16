@@ -3895,6 +3895,7 @@
         "premium_attention": "Před schválením zkontrolujte podklady příplatků níže.",
         "quick_failed": "Měsíc se nepodařilo schválit. Uložené podklady zůstaly zachované.",
         "quick_needs_detail": "Tento měsíc vyžaduje kontrolu podkladů příplatků nebo souhrnu docházky. Uložené hodiny zůstaly zachované.",
+        "confirm_corrected_hours": "{name}, {period}\nPo opravě hodin znovu ověřte práci v noci, o víkendu a ve svátek. Potvrzujete, že za opravené hodiny nevznikl nárok na žádné příplatky ani náhrady?",
         "quick_resave_reason": "Nulové příplatky a náhrady potvrzené k opraveným hodinám",
         "open_details": "Otevřít celé schválení v docházce",
         "changed": "Docházka se mezitím změnila. Obnovte seznam a znovu zkontrolujte podklady."
@@ -5001,7 +5002,15 @@
         "reversing": "Zapisuji…",
         "reverse_success": "Reverze úhrady byla zapsána.",
         "reverse_failed": "Reverzi úhrady se nepodařilo zapsat.",
-        "cash_reversal_hint": "Hotovostní reverze vyžaduje tentýž pokladní doklad ve stavu Stornováno.",
+        "cash_reversal_hint": "Vystavte samostatný pokladní doklad opačného směru s datem a částkou skutečné vratky.",
+        "cash_reversal_hint": "Vystavte samostatný pokladní doklad opačného směru s datem a částkou skutečné vratky.",
+        "open_other_item": "Otevřít ostatní položku",
+        "open_bank_movement": "Otevřít pohyb v Bance",
+        "unmatch": "Zrušit spárování",
+        "unmatch_hint": "Použijte při omylu ve spárování. Závazek se znovu otevře a pohyb můžete přiřadit správně. Účetní zápis vytvořený mzdami se stornuje.",
+        "unmatch_reason": "Důvod zrušení spárování",
+        "unmatch_success": "Spárování bylo zrušeno.",
+        "unmatch_failed": "Spárování se nepodařilo zrušit.",
         "history": "Historie úhrad a reverzí",
         "empty_history": "V období zatím není žádná skutečně spárovaná úhrada.",
         "event": {
@@ -6356,6 +6365,7 @@
         "title": "Roční strop sociálního pojištění – {employee}",
         "remainder": "Za {period} zbývá do ročního stropu {amount}. Podle mzdového podkladu zvolte pořadí, v jakém se zbývající základ přiřadí ke vztahům.",
         "relationship": "Vztah {code} · základ {base}",
+        "suggest": "Předvyplnit podle pořadí v seznamu",
         "choose_order": "Zvolte pořadí",
         "evidence": "Odkaz na mzdový doklad",
         "save": "Uložit pořadí a přepočítat",
@@ -11405,7 +11415,7 @@
         "correction": {
           "action": "Opravit hodnoty hlášení",
           "title": "Obsahová oprava za období {period}",
-          "description": "Vyberte aktuální úplnou přípravu po opravě mzdových údajů. Přijatý formulář se odešle celý znovu se zachovanou identitou; odmítnutý nebo chybějící formulář se doplní jako nový. Souhrn a PVPOJ se vždy kontrolují za všechny osoby firmy.",
+          "description": "Vyberte aktuální přípravu po opravě mezd. Aplikace vybere všechny změněné, chybějící a neporovnatelné formuláře, aby odpovídaly souhrnu a PVPOJ. Můžete přidat i další formuláře.",
           "deadline_hint": "Chybně uplatněné slevy za tohle období lze opravit jen do 20. dne následujícího měsíce. Po termínu už oprava nejde podat.",
           "preparation_label": "Aktuální příprava JMHZ",
           "preparation_placeholder": "Vyhledejte přípravu podle revize, data nebo období",
@@ -11415,6 +11425,7 @@
           "preparation_option": "Revize {revision} - vytvořeno {created}",
           "preparation_period": "Období {period}",
           "preparation_auto": "Jediná způsobilá příprava byla vybrána automaticky: {preparation}",
+          "open_pending": "Otevřít připravenou opravu č. {id}",
           "preparation_load_failed": "Způsobilé aktuální přípravy se nepodařilo bezpečně načíst.",
           "load": "Načíst výsledky formulářů",
           "loading": "Ověřuji podepsané protokoly a skládám účinný stav formulářů…",
@@ -15431,7 +15442,7 @@
       },
       "correction_blocked": {
         "title": "Vztahy s nálezem ({count}) teď opravit nejde",
-        "hint": "Opravu ostatních vztahů nezastaví. Po doplnění dat je vyberte v další opravě."
+        "hint": "Doplňte podklady těchto vztahů a vytvořte novou přípravu. Z ní pak půjde ověřit soulad formulářů se souhrnem a PVPOJ."
       },
       "cancel_components": {
         "mode_label": "Rozsah storna",
@@ -15617,6 +15628,10 @@
         "jmhz_component_mapping_hash_mismatch": "Otisk mapování mzdové složky do JMHZ nesouhlasí se zmrazeným podáním.",
         "jmhz_component_mapping_mismatch": "Mapování mzdové složky do JMHZ neodpovídá zařazenému balíku podání.",
         "jmhz_component_snapshot_hash_mismatch": "Otisk snapshotu mzdové složky nesouhlasí se zmrazeným podáním.",
+        "jmhz_content_correction_accepted_form_absent": "Doplňte chybějící přijatý formulář do přípravy nebo ho stornujte.",
+        "jmhz_content_correction_full_set_blocked": "Před opravou vyřešte nálezy na všech vztazích v přípravě.",
+        "jmhz_content_correction_required_forms_missing": "Vyberte všechny změněné, chybějící a neporovnatelné formuláře.",
+        "jmhz_effective_state_correction_pending": "Nejdřív vyřešte předchozí opravu připravenou k odeslání.",
         "jmhz_content_correction_current_set_invalid": "Aktuální příprava JMHZ nemá úplný firemní set formulářů nebo formulář konkrétní osoby.",
         "jmhz_content_correction_deadline_expired": "Desetiletá lhůta pro obsahovou opravu tohoto období už uplynula.",
         "jmhz_content_correction_duplicate_employment": "Tentýž pracovněprávní vztah je v obsahové opravě uveden víc než jednou.",
@@ -17535,7 +17550,7 @@
       "purchase_payment": "Úhrada přijaté faktury",
       "transfer": "Převod banka ↔ pokladna",
       "other": "Ostatní",
-      "payroll": "Výplata mzdy"
+      "payroll": "Výplata mzdy a vratka"
     },
     "status": {
       "posted": "Vystaven",
@@ -17579,6 +17594,7 @@
       "entry_from_bottom": "Zadat zdola",
       "pick_invoice": "Vyberte fakturu",
       "payroll_match_hint": "Po vystavení spárujte doklad s hotovostní platbou v Mzdy → Platby. Peněžní deník zařadí spárovanou částku do daňových výdajů.",
+      "payroll_refund_hint": "Po vystavení vyberte původní úhradu v agendě Mzdy → Mzdové příkazy a úhrady → Spárování úhrad. Přiřaďte jí tento doklad jako vratku.",
       "open_payroll_payments": "Otevřít mzdové platby",
       "proforma_badge": "zálohová",
       "remaining": "Zbývá",
@@ -35603,6 +35619,8 @@
       "totals_private": "Soukromé",
       "totals_unclassified": "Nezařazeno",
       "totals_net": "Daňový základ (příjem − výdaj)",
+      "payroll_manual_override_warning": "Ruční zařazení u {n} pohybů se liší od daňového zařazení podle mzdové úhrady.",
+      "payroll_manual_override_row": "Rozpor s mzdovou úhradou",
       "blocking_warning": "Pozor: {n} problémů brání správnému sestavení daňového základu - viz seznam níže.",
       "unclassified_warning": "Pozor: {n} nezařazených příchozích pohybů je mimo daňový základ - zařaďte je, jinak podhodnotíte příjem (riziko FÚ).",
       "warning_times": "{n}×",

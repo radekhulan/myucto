@@ -77,6 +77,9 @@ spárování s výpisem ([§ 82.4](#824-krok-za-krokem-dolozit-uhrady)).
 2. Na záložce **Spárování úhrad** projděte závazky, které zůstaly otevřené.
 3. Vyberte závazek a kompatibilní bankovní pohyb nebo zaúčtovaný pokladní
    doklad a spárujte. Zapsat jde i částečnou úhradu.
+   Pokud už je pohyb zaúčtovaný, musí jeho kontace, částka a strana
+   vyrovnat mzdový závazek. Při nesouladu opravte pohyb v bance nebo
+   pokladně a spárujte ho znovu.
 4. Nemáte-li zatím výpis a víte, že je zaplaceno, klikněte u závazku na
    **Zaplatil jsem**. Termín zhasne, ale saldo se nezmění.
 
@@ -122,7 +125,7 @@ zahození jsou závazky zpět na záložce **Co zaplatit**.
 | Příkaz po splatnosti nejde vytvořit | Datum po splatnosti vyžaduje potvrzení | Zaškrtněte potvrzení pozdní platby (u pojistného hrozí penále, u daně a mzdy úrok z prodlení). |
 | Předání do banky je blokované | Minulé datum splatnosti, závazek s evidovanou úhradou nebo nevyřešeným avízem | Upravte datum, nebo vyřešte úhradu či avízo. |
 | Příkaz nejde zahodit ani přeplánovat | Je k němu doložená úhrada z výpisu | Nic nedělejte, platba proběhla. |
-| Záporný rozdíl odvodu nejde dát do dávky | Je to příchozí opravný závazek | Doložte vratku ([§ 82.5](#825-krok-za-krokem-prijata-vratka-od-instituce)). |
+| Po opravě klesl nebo zmizel odvod | Snížení předpisu se započetlo proti neuhrazeným částkám ve stejném řetězci revizí | Nový příkaz vytvořte ze zbývající částky. Skutečný přeplatek spárujte s přijatou vratkou ([§ 82.5](#825-krok-za-krokem-prijata-vratka-od-instituce)). |
 | Bankovní pohyb mzdy se nenabízí k faktuře | Pohyb už spotřebovala mzda | Je to v pořádku. Ruční označení faktury jako uhrazené tuto kontrolu nemá, u pohybu patřícího ke mzdám ho nepoužívejte. |
 
 Časté chyby: považovat export za odeslanou platbu, starý účet zaměstnance
@@ -172,9 +175,11 @@ a platební symboly. Od mezd za rok 2027 srážková daň ze mzdy nevzniká; zá
 ze samostatného základu podle § 6 odst. 4 se přičte k závazku zálohové daně.
 
 Opakované **Připravit závazky** je bezpečné a nevytvoří duplicity. Opravná
-revize nezapisuje znovu celou mzdu, jen rozdíl proti předchozím závazkům.
-Seznam ukazuje příjemce, druh závazku, způsob úhrady, splatnost, částku
-a stav.
+revize eviduje rozdíl proti předchozím závazkům. Snížení předpisu nejprve
+vyrovná dosud neuhrazené částky téhož závazku. Příchozí vratku k doložení
+uvidíte jen v rozsahu skutečného přeplatku. Stejný zůstatek kontroluje
+uzávěrka roku. Pokud se po opravě zmenšila částka v neodeslané dávce,
+zahoďte ji a připravte nový příkaz na zbývající částku.
 
 ### 82.8.3 Splatnosti a datum příkazu
 
@@ -278,11 +283,25 @@ a označení jde kdykoli zrušit. Účetně úhradu doloží až bankovní výpi
 
 ### 82.8.7 Spárování a vratky
 
-Historie párování je neměnná: vratka nebo storno nevynuluje původní záznam,
-ale přidá samostatnou reverzní událost s vlastním důkazem. Jeden bankovní nebo
-pokladní důkaz nesmí současně převzít fakturace ani jiné párování. Pohyb,
-který už spotřebovala mzda, aplikace v bance nenabídne k automatickému
-spárování s fakturou ani nedovolí přijmout návrh na jeho spárování.
+Skutečnou vratku zapište přes **Zapsat reverzi**. Vyberte původní úhradu
+a samostatný pohyb opačného směru s datem vratky. Vrácenou hotovost doložte
+příjmovým pokladním dokladem. V daňové evidenci použijte účel **Výplata mzdy
+a vratka**. V podvojném účetnictví použijte účel **Ostatní** a jako protiúčet
+zvolte účet původního mzdového závazku. Vrátit lze celou úhradu i její část.
+Původní doklad zůstává v období výplaty.
+
+Při chybném přiřazení zvolte v **Historii úhrad a reverzí** na příslušné
+úhradě **Zrušit spárování** a uveďte důvod. Závazek se znovu otevře a pohyb lze
+přiřadit správně. Účetní zápis vytvořený mzdami se stornuje v původním
+otevřeném období. Oprava vyžaduje otevřený účetní a mzdový rok a je dostupná
+u úhrady bez navazující vratky.
+
+Pohyb přiřazený k faktuře nebo k ostatní pohledávce či závazku se v nabídce
+nezobrazí. Je-li v bance označený **Ignorováno**, otevřete pohyb v Bance a
+zvolte **Zrušit ignorování**. V peněžním deníku určí zařazení podle
+spárované mzdové úhrady i u pohybu, na který se při importu použilo bankovní
+pravidlo. Výslovné ruční zařazení zůstává přednostní a při rozporu deník
+zobrazí upozornění.
 
 Při automatickém zaúčtování bankovní úhrady čisté mzdy se částka rozdělí
 podle zbývajících závazků na analytikách zaúčtovaného mzdového předpisu.
@@ -298,14 +317,13 @@ z plánovaného data výplaty ani z existence exportního souboru. Dokud nejsou
 všechny částky průkazně spárovány a vratky vyřešeny, aplikace závazek ani
 daňové potvrzení neoznačí za uhrazené.
 
-Záporný rozdíl institucionálního odvodu se zobrazí jako příchozí opravný
-závazek a do odchozí dávky ho vložit nejde. Vratku je nutné doložit skutečně
+Příchozí vratku po snížení institucionálního odvodu uvidíte v rozsahu
+přeplatku po započtení neuhrazených částek. Vratku doložte skutečně
 přijatým bankovním pohybem nebo zaúčtovaným příjmovým pokladním dokladem.
 Aplikace dovolí i částečné přijetí, ale vždy vyžaduje výslovné potvrzení
 účetní. Změna závazku, dokladu nebo částky potvrzení zruší. Příchozí vratka
 nevytváří odchozí dávku; případná reverze přidá samostatnou neměnnou událost
-s vlastním bankovním důkazem nebo naváže na stornovaný původní pokladní
-doklad.
+s bankovním nebo pokladním dokladem opačného směru.
 
 ### 82.8.8 Zahozený příkaz
 

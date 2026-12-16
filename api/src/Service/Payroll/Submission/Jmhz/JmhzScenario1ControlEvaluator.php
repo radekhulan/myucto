@@ -346,39 +346,22 @@ final class JmhzScenario1ControlEvaluator
         return array_replace(self::NOT_EVALUABLE, self::NOT_EVALUABLE_2027);
     }
 
-    /**
-     * Místa, kde se doslovné znění katalogu vědomě neuplatňuje, protože by
-     * neprošlo ani bezvadné podání. Patří do výstupu, ne jen do komentáře:
-     * účetní má vidět, kde se od textu odchylujeme.
-     *
-     * Ověřeno proti skutečnému protokolu ČSSZ. Referenční hlášení za 07/2026
-     * (VS 4442070407, podáno 4. 8. 2026) má základ 4 500 Kč a pojistné
-     * zaměstnance 320 Kč, tedy 7,111 % — doslovnou dolní mez 7,171 %
-     * (= 322,69 Kč) by neprošlo. Počet dnů 31 proti intervalu 1.–31. 7. by
-     * neprošel ani doslovné znění kontroly 134 (31 <= 30). ČSSZ přesto vrátila
-     * „Hlášení je zpracováno a je úplné" (stav 1). Doslovný text katalogu tedy
-     * skutečně odmítá platná podání a vynucovat ho by bylo chybné.
-     *
-     * @return array<int, string>
-     */
+    /** @return array<int, string> */
     public function documentedDeviations(): array
     {
-        $deviations = [
-            168 => 'Vedle tolerance žádá katalog i dolní mez 7,171 % z úhrnu'
-                . ' vyměřovacích základů. Na minimálním případě (základ 1 000 Kč,'
-                . ' pojistné 71 Kč) by ji neprošlo ani zcela správné podání,'
-                . ' protože pojistné se zaokrouhluje u každého zaměstnance zvlášť.'
-                . ' Vynucuje se jen tolerance; o skutečné mezi rozhodne protokol.',
-            170 => 'Vedle tolerance žádá katalog i dolní mez 6,565 % z úhrnu'
-                . ' vyměřovacích základů. Je to táž konstrukce jako u kontroly 168'
-                . ' a se stejným důsledkem: sleva se zaokrouhluje u každého'
-                . ' zaměstnance zvlášť, takže by mez neprošlo ani správné podání.'
-                . ' Vynucuje se jen tolerance; o mezi rozhodne protokol.',
-            270 => 'Táž konstrukce jako u kontroly 168 a 170 — vedle tolerance'
-                . ' žádá katalog dolní mez 7,171 %, která by odmítla i správné'
-                . ' podání. Vynucuje se jen tolerance.',
+        return [
+            168 => 'Katalog uvádí vedle tolerance mez 7,171 %. ČSSZ přijala hlášení'
+                . ' za červenec 2026 s pojistným 320 Kč při základu 4 500 Kč'
+                . ' (7,111 %). Aplikace ověřuje toleranci vůči pojistnému 7,1 %.',
+            170 => 'Katalog uvádí vedle tolerance mez 6,565 %. Ze základu 1 000 Kč'
+                . ' však správná sleva činí 65 Kč (§ 7a zákona č. 589/1992 Sb.).'
+                . ' Aplikace ověřuje toleranci vůči slevě 6,5 %.',
+            270 => $this->version === JmhzSpecVersion::V2027
+                ? 'Katalog 2027 uvádí mez 7,171 %. Správná sleva ze základu 1 000 Kč'
+                    . ' činí 71 Kč. Aplikace ověřuje toleranci vůči slevě 7,1 %.'
+                : 'Katalog 2026 uvádí mez 7,1 % a v příkladu pracuje s 7,171 %.'
+                    . ' Aplikace ověřuje toleranci vůči slevě 7,1 %.',
         ];
-        return $deviations;
     }
 
     public function handles(int $controlId): bool
@@ -6122,7 +6105,7 @@ final class JmhzScenario1ControlEvaluator
         foreach ($monthly as $key => ['amount_czk' => $amount, 'form_ordinal' => $ordinal]) {
             $prior = $january ? 0 : ($context->priorSavingsMinor[$key] ?? null);
             $exceeded = is_int($prior)
-                ? $prior + $amount * 100 > $limit * 100
+                ? $amount !== 0 && $prior + $amount * 100 > $limit * 100
                 : $amount > $limit;
             if ($exceeded) {
                 $verdicts[] = JmhzControlVerdict::failed(
