@@ -11,9 +11,9 @@ use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
- * POST /api/license/period {quote_token} — přechod z měsíčního předplatného na roční
- * (admin only). Licenční server strhne roční cenu z uložené karty a prodlouží
- * platnost o rok od konce už zaplaceného měsíce.
+ * POST /api/license/period {quote_token, checkout?} — přechod z měsíčního
+ * předplatného na roční. Pro checkout=true vrátí odkaz na GoPay, kde zákazník
+ * potvrdí roční platbu. Platnost se prodlouží od konce zaplaceného měsíce.
  *
  * Opačný směr neexistuje a už zaplacenou roční licenci nelze prodloužit dopředu;
  * server takový požadavek odmítne chybou `already_annual`.
@@ -32,15 +32,17 @@ final class AnnualSwitchAction
         if ($quoteToken === '') {
             return Json::error($response, 'quote_required', 'Nejdříve si nechte spočítat aktuální cenu.', 400);
         }
-        $result = $this->license->switchToAnnual($quoteToken);
+        $result = $this->license->switchToAnnual($quoteToken, ($body['checkout'] ?? false) === true);
         if (($result['ok'] ?? false) !== true) {
             $error = (string) ($result['error'] ?? 'change_failed');
             $message = $error === 'charge_failed'
                 ? 'Platbu se nepodařilo strhnout z uložené karty. Zaplatíte ji jinou kartou '
                     . 'přes odkaz níž — poslali jsme ho i e-mailem.'
                 : 'Přechod na roční předplatné se nezdařil.';
-            // ⚠️ `pay_url` musí projít až na obrazovku — viz TierChangeAction.
             $extra = isset($result['pay_url']) ? ['pay_url' => (string) $result['pay_url']] : [];
+            if (isset($result['order_id'])) {
+                $extra['order_id'] = (string) $result['order_id'];
+            }
             return Json::error($response, $error, $message, $error === 'server_unreachable' ? 503 : 422, $extra);
         }
         $state = $result['state_local'] ?? $this->license->current();

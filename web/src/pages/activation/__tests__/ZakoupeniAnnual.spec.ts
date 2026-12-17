@@ -20,6 +20,7 @@ const api = {
   annualSwitchQuote: vi.fn(),
   switchToAnnual: vi.fn(),
   waitForChange: vi.fn(),
+  waitForCheckout: vi.fn(),
 }
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
@@ -96,11 +97,16 @@ beforeEach(() => {
   api.annualSwitchQuote.mockReset()
   api.switchToAnnual.mockReset()
   api.waitForChange.mockReset()
+  api.waitForCheckout.mockReset()
   vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.spyOn(window, 'open').mockReturnValue(null)
 })
 
 describe('Zakoupeni.vue — přechod na roční předplatné', () => {
-  it('u měsíčního předplatného nabídne kalkulaci a po potvrzení strhne roční cenu', async () => {
+  it('otevře GoPay a zobrazí roční období až po potvrzení úhrady', async () => {
+    const replace = vi.fn()
+    vi.mocked(window.open).mockReturnValue({ location: { replace } } as unknown as Window)
+    const payUrl = 'https://gate.gopay.cz/gw/v3/test-payment'
     api.annualSwitchQuote.mockResolvedValue({
       current_period: 'month', new_period: 'year',
       amount: 6900, monthly_amount: 690, months_charged: 10, saving: 1380,
@@ -108,9 +114,11 @@ describe('Zakoupeni.vue — přechod na roční předplatné', () => {
       quote_token: 'period-quote', expires_at: null,
     })
     api.switchToAnnual.mockResolvedValue({
-      new_period: 'year', amount_charged: 6900, valid_until: 1_931_536_000,
-      pending: false, order_id: '42', state: status('year'),
+      new_period: 'year', amount_charged: null, valid_until: 1_931_536_000,
+      pending: true, order_id: '42', pay_url: payUrl, state: status('month'),
     })
+    let applyPayment!: (value: unknown) => void
+    api.waitForCheckout.mockReturnValue(new Promise(resolve => { applyPayment = resolve }))
 
     const wrapper = await mountPage()
     expect(wrapper.find('[data-annual-switch]').exists()).toBe(true)
@@ -123,9 +131,15 @@ describe('Zakoupeni.vue — přechod na roční předplatné', () => {
     await flushPromises()
 
     expect(api.switchToAnnual).toHaveBeenCalledWith('period-quote')
-    // Bez tokenu z kalkulace se nic nestrhává a bez obnovy stavu by obrazovka
-    // dál nabízela přechod, který už proběhl.
+    expect(replace).toHaveBeenCalledWith(payUrl)
+    expect(wrapper.find('[data-annual-checkout-link]').attributes('href')).toBe(payUrl)
+    expect(api.waitForCheckout).toHaveBeenCalledWith('42')
+    expect(auth.refresh).not.toHaveBeenCalled()
+
+    applyPayment({ applied: true, license: status('year') })
+    await flushPromises()
     expect(wrapper.find('[data-annual-switch]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('license.annual_success')
     expect(auth.refresh).toHaveBeenCalled()
   })
 

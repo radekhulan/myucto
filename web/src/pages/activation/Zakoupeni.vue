@@ -137,6 +137,7 @@ const annualQuote = ref<AnnualSwitchQuote | null>(null)
 const annualBusy = ref(false)
 const annualError = ref<string | null>(null)
 const annualSuccess = ref<string | null>(null)
+const annualPayLink = ref<string | null>(null)
 const payrollQuote = ref<PayrollQuote | null>(null)
 const payrollBusy = ref(false)
 const payrollError = ref<string | null>(null)
@@ -461,6 +462,8 @@ function upgradeErrMsg(e: unknown): string {
   const err = e as { response?: { data?: { error?: { code?: string; message?: string } } } }
   const error = err.response?.data?.error
   if (error?.code === 'recurrence_daily_limit') return t('license.recurrence_daily_limit')
+  if (error?.code === 'annual_checkout_pending') return t('license.annual_checkout_pending')
+  if (error?.code === 'annual_checkout_failed') return t('license.annual_checkout_failed')
   return error?.message ?? t('license.upgrade_failed')
 }
 
@@ -626,6 +629,7 @@ async function calcAnnualQuote(): Promise<void> {
   annualBusy.value = true
   annualError.value = null
   annualSuccess.value = null
+  annualPayLink.value = null
   try {
     annualQuote.value = await licenseApi.annualSwitchQuote()
   } catch (e: unknown) {
@@ -642,10 +646,18 @@ async function applyAnnualSwitch(): Promise<void> {
     amount: fmtAmount(quote.amount, quote.currency),
     date: fmtEffective(quote.new_period_end),
   }))) return
+  const tab = quote.amount > 0 ? window.open('', '_blank') : null
+  if (tab) tab.opener = null
   annualBusy.value = true
   annualError.value = null
+  annualPayLink.value = null
   try {
     let result = await licenseApi.switchToAnnual(quote.quote_token)
+    if (result.pay_url && result.order_id) {
+      followAnnualCheckout(result.pay_url, result.order_id, tab)
+      return
+    }
+    tab?.close()
     if (result.pending && result.order_id) {
       const settled = await licenseApi.waitForChange(result.order_id)
       if (settled.applied && settled.license) result = { ...result, pending: false, state: settled.license }
@@ -658,9 +670,30 @@ async function applyAnnualSwitch(): Promise<void> {
     await auth.refresh()
   } catch (e: unknown) {
     annualError.value = upgradeErrMsg(e)
+    const link = errPayLink(e)
+    if (link?.orderId) {
+      followAnnualCheckout(link.url, link.orderId, tab)
+    } else {
+      tab?.close()
+      annualPayLink.value = link?.url ?? null
+    }
   } finally {
     annualBusy.value = false
   }
+}
+
+function followAnnualCheckout(url: string, orderId: string, tab: Window | null): void {
+  annualQuote.value = null
+  annualPayLink.value = url
+  if (tab && !tab.closed) tab.location.replace(url)
+  void licenseApi.waitForCheckout(orderId).then(async result => {
+    if (!result.applied || !result.license || annualPayLink.value !== url) return
+    status.value = result.license
+    annualPayLink.value = null
+    annualError.value = null
+    annualSuccess.value = t('license.annual_success', { date: fmtEffective(result.license.valid_until) })
+    await auth.refresh()
+  }).catch(() => undefined)
 }
 
 async function calcPayrollQuote(enabled: boolean): Promise<void> {
@@ -1534,20 +1567,28 @@ onMounted(async () => {
           </button>
         </div>
         <div v-if="annualQuote" class="mt-4 rounded-md border border-success-300 bg-surface p-3 text-sm" data-annual-quote>
-          <p class="font-medium text-neutral-900">{{ t('license.upgrade_amount', { amount: fmtAmount(annualQuote.amount, annualQuote.currency) }) }}</p>
+          <p class="font-medium text-neutral-900">{{ t('license.annual_amount', { amount: fmtAmount(annualQuote.amount, annualQuote.currency) }) }}</p>
           <p class="mt-1 text-neutral-500">{{ t('license.annual_quote_detail', {
             months: annualQuote.months_charged,
             saving: fmtAmount(annualQuote.saving, annualQuote.currency),
           }) }}</p>
           <p class="mt-0.5 text-neutral-500">{{ t('license.annual_quote_valid_until', { date: fmtEffective(annualQuote.new_period_end) }) }}</p>
+          <p v-if="annualQuote.amount > 0" class="mt-0.5 text-neutral-500">{{ t('license.annual_checkout_renewal') }}</p>
           <button type="button" :disabled="annualBusy" :class="[btnFilled('success'), 'mt-3']" @click="applyAnnualSwitch" data-annual-pay-cta>
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-            {{ annualBusy ? t('license.upgrading') : t('license.upgrade_pay_cta') }}
+            {{ annualBusy ? t('license.annual_checkout_starting') : t(annualQuote.amount > 0 ? 'license.annual_pay_cta' : 'license.annual_activate_cta') }}
           </button>
         </div>
-        <p v-if="annualSuccess" class="mt-3 rounded-md border border-success-300 bg-success-50 p-3 text-sm text-success-700">{{ annualSuccess }}</p>
         <p v-if="annualError" class="mt-3 rounded-md border border-danger-500/40 bg-danger-50 p-3 text-sm text-danger-600">{{ annualError }}</p>
+        <div v-if="annualPayLink" class="mt-3 flex flex-wrap items-center gap-3">
+          <a :href="annualPayLink" target="_blank" rel="noopener" :class="btnOutline('success')" data-annual-checkout-link>
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.coin" /></svg>
+            {{ t('license.annual_checkout_continue') }}
+          </a>
+          <span class="text-sm text-neutral-600">{{ t('license.annual_checkout_status') }}</span>
+        </div>
       </section>
+      <p v-if="annualSuccess" class="mt-3 rounded-md border border-success-300 bg-success-50 p-3 text-sm text-success-700">{{ annualSuccess }}</p>
 
       <!-- In-place navýšení počtu uživatelů -->
       <section v-if="canUpgrade" id="upgrade" class="rounded-lg border border-primary-200 bg-primary-50/30 p-5">

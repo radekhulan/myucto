@@ -343,6 +343,28 @@ final class LicenseUpgradeActionTest extends TestCase
         self::assertSame('quote_required', $this->body($response)['error']['code']);
     }
 
+    public function testAnnualCheckoutReturnsPaymentUrlWithoutRenewingLicense(): void
+    {
+        $this->seedActivated();
+        $url = 'https://gate.gopay.cz/gw/v3/test-payment';
+        $this->client->expects($this->once())
+            ->method('annualSwitch')
+            ->with($this->anything(), $this->instanceId, 'period-quote', true)
+            ->willReturn(['ok' => true, 'pending' => true, 'new_period' => 'year', 'order_id' => 42, 'pay_url' => $url]);
+        $this->client->expects($this->never())->method('renew');
+
+        $response = $this->annualSwitch->__invoke(
+            $this->adminRequest(['quote_token' => 'period-quote', 'checkout' => true]),
+            new Psr7Response(),
+        );
+
+        self::assertSame(200, $response->getStatusCode());
+        $body = $this->body($response);
+        self::assertTrue($body['pending']);
+        self::assertSame('42', $body['order_id']);
+        self::assertSame($url, $body['pay_url']);
+    }
+
     public function testPaidAnnualSubscriptionRefusalIsPassedThroughAndNothingIsRenewed(): void
     {
         $this->seedActivated();

@@ -936,7 +936,7 @@ final class LicenseService
      *
      * @return array<string,mixed>
      */
-    public function switchToAnnual(string $quoteToken): array
+    public function switchToAnnual(string $quoteToken, bool $checkout = false): array
     {
         $row = $this->loadRow();
         $key = $this->keyOf($row);
@@ -944,7 +944,7 @@ final class LicenseService
             return ['ok' => false, 'error' => 'invalid_key'];
         }
         try {
-            $resp = $this->client->annualSwitch($key, $this->instanceIdOf($row), $quoteToken);
+            $resp = $this->client->annualSwitch($key, $this->instanceIdOf($row), $quoteToken, $checkout);
         } catch (LicenseNetworkException $e) {
             // ⚠️ `result_unknown`, ne „nepovedlo se". Roční částka mohla projít
             // a odpověď se cestou ztratit - druhý pokus na vlastní pěst by se
@@ -955,7 +955,7 @@ final class LicenseService
         if (($resp['ok'] ?? false) !== true && ($resp['error'] ?? '') !== 'charge_pending') {
             return $this->rejection($resp, 'change_failed');
         }
-        $pending = ($resp['error'] ?? '') === 'charge_pending';
+        $pending = ($resp['pending'] ?? false) === true || ($resp['error'] ?? '') === 'charge_pending';
         if (!$pending) {
             $this->forceRenew();
         }

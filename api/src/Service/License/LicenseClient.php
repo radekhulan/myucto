@@ -336,12 +336,13 @@ final class LicenseClient
     }
 
     /** @return array<string,mixed> */
-    public function annualSwitch(string $licenseKey, string $instanceId, string $quoteToken): array
+    public function annualSwitch(string $licenseKey, string $instanceId, string $quoteToken, bool $checkout = false): array
     {
         return $this->post('/api/license/period', [
             'license_key' => $licenseKey,
             'instance_id' => $instanceId,
             'quote_token' => $quoteToken,
+            'checkout'    => $checkout,
         ], self::CHARGE_TIMEOUT);
     }
 

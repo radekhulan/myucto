@@ -131,7 +131,8 @@ fakturou.
    předplatné**.
 2. Klikněte na **Spočítat cenu**. Aplikace ukáže celou roční částku, úsporu
    a datum, do kdy licence pak platí.
-3. Potvrďte. Částka se strhne z uložené karty.
+3. Klikněte na **Zaplatit roční předplatné** a potvrďte platbu v bráně GoPay.
+   Karta použitá při platbě se použije i pro další obnovu předplatného.
 
 **Jak poznáte, že je hotovo:** Aplikace ukáže hlášku, že předplatné je roční,
 a datum platnosti licence.

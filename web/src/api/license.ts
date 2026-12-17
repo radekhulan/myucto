@@ -446,6 +446,7 @@ export interface AnnualSwitchResult {
   valid_until: number | string | null
   pending: boolean
   order_id: string | null
+  pay_url?: string
   state: LicenseStatus
 }
 
@@ -682,7 +683,7 @@ export const licenseApi = {
     api.post<AnnualSwitchQuote>('/license/period/quote', {}).then((r) => r.data),
 
   switchToAnnual: (quote_token: string) =>
-    api.post<AnnualSwitchResult>('/license/period', { quote_token }).then((r) => r.data),
+    api.post<AnnualSwitchResult>('/license/period', { quote_token, checkout: true }).then((r) => r.data),
 
   payrollQuote: (enabled: boolean, payroll_employees_target: number, payroll_users_target: number) =>
     api.post<PayrollQuote>('/license/payroll/quote', {
