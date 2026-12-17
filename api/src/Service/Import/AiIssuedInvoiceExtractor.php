@@ -123,14 +123,14 @@ final class AiIssuedInvoiceExtractor
         }
         $data = (new AiExtractedDataClipper($this->db))->clipIssued((array) ($extracted['data'] ?? []));
 
-        // Doklad bez data vystavení (Košťátko: jen „Den odeslání faktury“, DUZP a splatnost):
-        // stejné náhradní datum jako u přijatých dokladů, s varováním ke kontrole.
+        // Doklad bez data vystavení: nejdřívější datum, které AI z dokladu přečetla, stejně
+        // jako u přijatých dokladů ({@see AiPdfExtractor::withIssueDateFallback()}), s varováním.
         $data = AiPdfExtractor::withIssueDateFallback($data, date('Y-m-d'));
         if (($data[AiPdfExtractor::ISSUE_DATE_FALLBACK] ?? false) === true) {
             $this->ossWarnings[] = sprintf(
                 'Na dokladu jsme nenašli datum vystavení, nastavili jsme %s (%s). Zkontrolujte datum vystavení i DUZP podle originálu.',
                 (new \DateTimeImmutable((string) $data['issue_date']))->format('j. n. Y'),
-                isset($data['tax_date']) && $data['tax_date'] === $data['issue_date'] ? 'DUZP z dokladu' : 'den importu',
+                AiPdfExtractor::issueDateFallbackSource($data),
             );
         }
         $data = self::completeAiItems($data);

@@ -175,4 +175,18 @@ final class InvoiceExtractionPromptDateLabelsTest extends TestCase
             'Kontrola fixtury: datum v čísle dokladu se musí lišit od data vystavení.',
         );
     }
+
+    /**
+     * Formulář „Faktura - daňový doklad“ bez data vystavení (jen Den splatnosti, Den
+     * odeslání faktury a DUZP): model vracel `issue_date` null a import doklad odmítl.
+     * Datum odeslání samotného dokladu je datem vystavení, odeslání zboží dál ne.
+     */
+    public function testInvoiceDispatchDateIsIssueDateWhenNoIssueLabel(): void
+    {
+        foreach ($this->prompts() as $name => $prompt) {
+            self::assertStringContainsString('Den odeslání faktury', $prompt, $name);
+            self::assertStringContainsString('Datum vyhotovení', $prompt, $name);
+            self::assertStringContainsString('(zboží, zásilky)', $prompt, $name);
+        }
+    }
 }

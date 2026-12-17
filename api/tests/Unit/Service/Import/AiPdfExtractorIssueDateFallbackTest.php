@@ -34,4 +34,17 @@ final class AiPdfExtractorIssueDateFallbackTest extends TestCase
             self::assertTrue($data[AiPdfExtractor::ISSUE_DATE_FALLBACK]);
         }
     }
+
+    /** Bez data vystavení se vezme nejdřívější datum, které AI přečetla, ne první v pořadí. */
+    public function testMissingIssueDateTakesEarliestOfReadDates(): void
+    {
+        $data = AiPdfExtractor::withIssueDateFallback(
+            ['issue_date' => null, 'tax_date' => '2026-11-26', 'delivery_date' => '2026-11-20', 'due_date' => '2026-12-21'], '2026-12-17');
+        self::assertSame('2026-11-20', $data['issue_date']);
+        self::assertSame('datum dodání z dokladu', AiPdfExtractor::issueDateFallbackSource($data));
+
+        $data = AiPdfExtractor::withIssueDateFallback(['issue_date' => null, 'tax_date' => null, 'due_date' => '2026-12-21'], '2026-12-17');
+        self::assertSame('2026-12-21', $data['issue_date']);
+        self::assertSame('splatnost z dokladu', AiPdfExtractor::issueDateFallbackSource($data));
+    }
 }

@@ -533,10 +533,12 @@ final class AiPdfExtractor
     }
 
     /**
-     * Účtenka bez data (paragon z pokladny, která datum netiskne, nebo nečitelná
-     * fotka) by jinak celou extrakci shodila na validaci. Doplní se DUZP, a když
-     * chybí i to, den importu; koncept pak nese varování ({@see self::ISSUE_DATE_FALLBACK})
-     * a datum zkontroluje účetní. Datum rozhoduje o období DPH, proto nejde mlčky.
+     * Doklad bez data vystavení (paragon, který datum netiskne, nečitelná fotka nebo
+     * formulář s kolonkami jen Den odeslání faktury, DUZP a splatnost) by jinak celou
+     * extrakci shodil na validaci. Doplní se nejdřívější datum, které AI z dokladu
+     * přečetla (DUZP, datum dodání, splatnost), a když není žádné, den importu; koncept
+     * pak nese varování ({@see self::ISSUE_DATE_FALLBACK}) a datum zkontroluje účetní.
+     * Datum rozhoduje o období DPH, proto nejde mlčky.
      *
      * @param array<string,mixed> $data
      * @return array<string,mixed>
@@ -554,10 +556,27 @@ final class AiPdfExtractor
         if ($valid($data['issue_date'] ?? null)) {
             return $data;
         }
-        $data['issue_date'] = $valid($data['tax_date'] ?? null) ? (string) $data['tax_date'] : $today;
+        $found = array_values(array_filter(
+            [$data['tax_date'] ?? null, $data['delivery_date'] ?? null, $data['due_date'] ?? null],
+            $valid,
+        ));
+        sort($found);
+        $data['issue_date'] = $found !== [] ? (string) $found[0] : $today;
         $data[self::ISSUE_DATE_FALLBACK] = true;
 
         return $data;
+    }
+
+    /** Odkud se vzalo náhradní datum vystavení ({@see withIssueDateFallback()}), pro varování na konceptu. */
+    public static function issueDateFallbackSource(array $data): string
+    {
+        $issue = (string) ($data['issue_date'] ?? '');
+        foreach (['tax_date' => 'DUZP z dokladu', 'delivery_date' => 'datum dodání z dokladu', 'due_date' => 'splatnost z dokladu'] as $key => $label) {
+            if ($issue !== '' && ($data[$key] ?? null) === $issue) {
+                return $label;
+            }
+        }
+        return 'den importu';
     }
 
     /**
@@ -1291,7 +1310,7 @@ final class AiPdfExtractor
                 'Na dokladu jsme nenašli datum vystavení, nastavili jsme %s (%s). '
                 . 'Zkontrolujte datum vystavení i DUZP podle originálu, rozhodují o období DPH.',
                 (new \DateTimeImmutable((string) $data['issue_date']))->format('j. n. Y'),
-                isset($data['tax_date']) && $data['tax_date'] === $data['issue_date'] ? 'DUZP z dokladu' : 'den importu',
+                self::issueDateFallbackSource($data),
             ));
         }
         if ($receivedAt['fell_back']) {

@@ -371,9 +371,14 @@ DŮLEŽITÉ k DATŮM (`issue_date`, `tax_date`, `due_date`) — NEJDŮLEŽITĚJ�
 - `issue_date` = DATUM VYSTAVENÍ dokladu. Popisky: „Datum vystavení", „Vystaveno",
   „Datum vystavení dokladu", „Vystavená dňa" / „Dátum vystavenia" (SK), „Date of issue",
   „Invoice date", „Issued".
+- Když doklad ŽÁDNÝ z těchto popisků nemá, je datem vystavení datum vyhotovení nebo odeslání
+  SAMOTNÉHO DOKLADU: „Den odeslání faktury", „Datum odeslání faktury", „Datum odeslání dokladu",
+  „Datum vyhotovení", „Vyhotoveno", „Datum vydání". Takový doklad (typicky formulář
+  „Faktura - daňový doklad" s kolonkami Den splatnosti, Den odeslání faktury a DUZP) datum
+  vystavení jinak neuvádí, null tam NEVRACEJ.
 - POPISKY, ZE KTERÝCH SE `issue_date` BRÁT NESMÍ — TOHLE JE NEJČASTĚJŠÍ CHYBA:
   „Datum objednávky", „Datum přijetí objednávky", „Datum objednání", „Order date",
-  „PO date", „Datum dodání", „Datum odeslání", „Datum expedice", „Datum tisku",
+  „PO date", „Datum dodání", „Datum odeslání" (zboží, zásilky), „Datum expedice", „Datum tisku",
   „Datum vytištění", „Datum splatnosti", „Období". Doklad běžně nese datum objednávky
   HNED VEDLE data vystavení (typicky e-shop / dodavatel elektroniky: „Číslo objednávky"
   a „Datum objednávky" nad „Datum vystavení" a „DUZP") a liší se o dny i týdny —
