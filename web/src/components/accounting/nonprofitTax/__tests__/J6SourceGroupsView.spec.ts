@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({ sourceGroups: vi.fn(), toast: vi.fn() }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: mocks.toast }) }))
 vi.mock('../j6Labels', async original => ({ ...(await original<typeof import('../j6Labels')>()), loadActivityKinds: () => Promise.resolve([]) }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key, te: (key: string) => key.startsWith('dimensions.system_values.activity.'), locale: ref('cs') }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key, te: (key: string) => key.startsWith('dimensions.system_values.activity.') || /^nonprofitTaxJ6\.groups\.exceptions\.(finding|fund_release)$/.test(key), locale: ref('cs') }) }))
 // Panel skupiny má vlastní spec; tady jen jeho události.
 vi.mock('../J6GroupDecisionPanel.vue', async () => {
   const { defineComponent: define, h: render } = await import('vue')
@@ -86,6 +86,50 @@ describe('J6SourceGroups', () => {
     expect(rows).toHaveLength(1)
     await rows[0]!.find('[data-test="group-show-rows"]').trigger('click')
     expect(wrapper.emitted('show-rows')).toEqual([[{ account_id: 60, kind: 'revenue', activity_kind_id: 77 }]])
+  })
+
+  it('shows an exception reason it does not know by its code', async () => {
+    mocks.sourceGroups.mockReset().mockResolvedValue({ revision: 4, groups: [group({ rows: 1, exceptions: { brand_new: 1 } as never })], declared_cohorts: [], after: null })
+    const wrapper = render()
+    await flushPromises()
+    expect(all(wrapper, 'group-row')[0]!.find('[data-test="group-exceptions"]').text()).toBe('brand_new (1)')
+  })
+
+  it('keeps the cohorts of the open group while the summary reloads and ignores an older summary answer', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await all(wrapper, 'group-row')[0]!.find('[data-test="group-decide"]').trigger('click')
+    expect(wrapper.find('[data-test="panel-stub"]').attributes('data-cohorts')).toBe('["members"]')
+    let releaseOld: (value: unknown) => void = () => undefined
+    mocks.sourceGroups.mockReturnValueOnce(new Promise(resolve => { releaseOld = resolve }))
+      .mockResolvedValueOnce({ revision: 6, groups: [group({ rows: 9, writable: 9 })], declared_cohorts: { 77: ['members', 'public'] }, after: null })
+    await wrapper.setProps({ reloadToken: 1 } as never)
+    await flushPromises()
+    // Souhrn se načítá: kohorty panelu zůstanou do dočtení.
+    expect(wrapper.find('[data-test="panel-stub"]').attributes('data-cohorts')).toBe('["members"]')
+    await wrapper.setProps({ reloadToken: 2 } as never)
+    await flushPromises()
+    expect(wrapper.find('[data-test="panel-stub"]').attributes('data-rows')).toBe('9')
+    expect(wrapper.find('[data-test="panel-stub"]').attributes('data-cohorts')).toBe('["members","public"]')
+    // Starší odpověď doběhne až po novější a nic nepřepíše.
+    releaseOld({ revision: 5, groups: [group({ rows: 4, writable: 4 })], declared_cohorts: [], after: null })
+    await flushPromises()
+    expect(wrapper.find('[data-test="panel-stub"]').attributes('data-rows')).toBe('9')
+    expect(wrapper.find('[data-test="panel-stub"]').attributes('data-cohorts')).toBe('["members","public"]')
+  })
+
+  it('offers a group decision only after the whole summary is read', async () => {
+    let release: (value: unknown) => void = () => undefined
+    mocks.sourceGroups.mockReset()
+      .mockResolvedValueOnce({ revision: 4, groups: [group({ rows: 2, writable: 2 })], declared_cohorts: [], after: 'part-1' })
+      .mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+    const wrapper = render()
+    await flushPromises()
+    // První část je vidět, ale počty skupiny jsou jen dílčí.
+    expect(all(wrapper, 'group-decide')[0]!.attributes('disabled')).toBeDefined()
+    release({ revision: 4, groups: [group({ rows: 3, writable: 3 })], declared_cohorts: [], after: null })
+    await flushPromises()
+    expect(all(wrapper, 'group-decide')[0]!.attributes('disabled')).toBeUndefined()
   })
 
   it('reloads the summary when the draft changes, but only after a running group write ends', async () => {

@@ -10,7 +10,7 @@ import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput } from '@/components/ui/formStyles'
 import { useToast } from '@/composables/useToast'
 import J6GroupDecisionPanel from './J6GroupDecisionPanel.vue'
-import { activityKindLabel, activityLabel, loadActivityKinds, money, regimeLabel, titleLabel } from './j6Labels'
+import { activityKindLabel, activityLabel, codeLabel, loadActivityKinds, money, regimeLabel, titleLabel } from './j6Labels'
 import {
   emptyGroups, exceptionCount, groupBlock, groupSourceFilter, groupState, mergeGroupPage, ROW_ONLY_BRANCHES, topCounts,
   type J6GroupState, type J6MergedGroup, type J6MergedGroups,
@@ -94,7 +94,7 @@ function titlesText(group: J6MergedGroup): string {
   return list.join(', ')
 }
 function exceptionsText(group: J6MergedGroup): string {
-  return Object.entries(group.exceptions).map(([reason, count]) => `${t('nonprofitTaxJ6.groups.exceptions.' + reason)} (${count})`).join(', ')
+  return Object.entries(group.exceptions).map(([reason, count]) => `${codeLabel(t, te, 'nonprofitTaxJ6.groups.exceptions', reason)} (${count})`).join(', ')
 }
 const STATE_CLASS: Record<J6GroupState, string> = {
   decided: 'bg-success-50 text-success-700',
@@ -102,11 +102,18 @@ const STATE_CLASS: Record<J6GroupState, string> = {
   open: 'bg-neutral-100 text-neutral-700',
   rowOnly: 'bg-neutral-100 text-neutral-600',
 }
+/** Skupinu jde rozhodnout až po načtení celého souhrnu: počty z části souhrnu jsou jen dílčí. */
 function canDecide(group: J6MergedGroup): boolean {
-  return !block.value && !props.busy && !running.value && group.writable > 0
+  return !block.value && !props.busy && !running.value && !loading.value && group.writable > 0
 }
-function declared(group: J6MergedGroup): string[] {
-  return group.activity_kind_id === null ? [] : merged.value.declaredCohorts[String(group.activity_kind_id)] ?? []
+function declared(groups: J6MergedGroups, group: J6MergedGroup): string[] {
+  return group.activity_kind_id === null ? [] : groups.declaredCohorts[String(group.activity_kind_id)] ?? []
+}
+/** Kohorty otevřené skupiny z úplného souhrnu; nové načtení souhrnu (po zápisu, po konfliktu) je do dočtení nemaže. */
+const openCohorts = ref<string[]>([])
+function openPanel(group: J6MergedGroup) {
+  openGroup.value = group
+  openCohorts.value = declared(merged.value, group)
 }
 function clearChip(key: string) {
   filter.value = { ...filter.value, [key]: key === 'open' ? false : '' }
@@ -134,7 +141,10 @@ async function load() {
       parts.value++
       after = page.after !== after ? page.after : null
     } while (after)
-    if (openGroup.value) openGroup.value = next.groups.get(openGroup.value.key) ?? openGroup.value
+    if (openGroup.value) {
+      openGroup.value = next.groups.get(openGroup.value.key) ?? openGroup.value
+      openCohorts.value = declared(next, openGroup.value)
+    }
   } catch (value) {
     if (current !== ticket) return
     failed.value = true
@@ -216,7 +226,7 @@ defineExpose({ reload: load })
         <p v-if="titlesText(group)" class="mt-1 text-xs text-neutral-600">{{ titlesText(group) }}</p>
         <p v-if="exceptionCount(group)" class="mt-1 text-xs text-warning-700">{{ exceptionsText(group) }}</p>
         <div class="mt-2 flex flex-wrap items-center gap-2">
-          <button v-if="!ROW_ONLY_BRANCHES.has(group.branch)" type="button" class="whitespace-nowrap" :class="btnOutline('primary')" data-test="group-decide" :disabled="!canDecide(group)" @click="openGroup = group">
+          <button v-if="!ROW_ONLY_BRANCHES.has(group.branch)" type="button" class="whitespace-nowrap" :class="btnOutline('primary')" data-test="group-decide" :disabled="!canDecide(group)" @click="openPanel(group)">
             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.clipboardCheck" /></svg>{{ t('nonprofitTaxJ6.groups.decide') }}
           </button>
           <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="group-show-rows" @click="showRows(group)">
@@ -259,7 +269,7 @@ defineExpose({ reload: load })
             </td>
             <td class="px-3 py-2 text-right">
               <div class="flex flex-col items-end gap-1">
-                <button v-if="!ROW_ONLY_BRANCHES.has(group.branch)" type="button" class="whitespace-nowrap" :class="btnOutline('primary')" data-test="group-decide" :disabled="!canDecide(group)" @click="openGroup = group">
+                <button v-if="!ROW_ONLY_BRANCHES.has(group.branch)" type="button" class="whitespace-nowrap" :class="btnOutline('primary')" data-test="group-decide" :disabled="!canDecide(group)" @click="openPanel(group)">
                   <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.clipboardCheck" /></svg>{{ t('nonprofitTaxJ6.groups.decide') }}
                 </button>
                 <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="group-show-rows" @click="showRows(group)">
@@ -275,7 +285,7 @@ defineExpose({ reload: load })
     </div>
 
     <J6GroupDecisionPanel v-if="openGroup" :key="openGroup.key" :supplier-id="supplierId" :period-id="periodId" :draft="draft" :schema="schema" :group="openGroup"
-      :declared-cohorts="declared(openGroup)" :label="groupLabel(openGroup)" :editable="editable && !block" :busy="busy && !running"
+      :declared-cohorts="openCohorts" :label="groupLabel(openGroup)" :editable="editable && !block" :busy="busy && !running"
       @close="openGroup = null" @written="written" @changed="envelope => emit('changed', envelope)" @failed="value => emit('failed', value)" @running="setRunning" />
   </section>
 </template>

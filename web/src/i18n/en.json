@@ -46639,6 +46639,7 @@
       "pageUnpick": "Clear on page",
       "unpickAll": "Clear whole selection",
       "pickEmpty": "There is no undecided row of the group on this page.",
+      "pickScanning": "Loading the rows of the group: {count} of {total}…",
       "pickDone": "Use selection"
     },
     "groupRevisionChanged": "The draft has changed in the meantime."

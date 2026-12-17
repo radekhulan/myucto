@@ -141,12 +141,20 @@ function messageOf(value: unknown): string {
   if (code && te('nonprofitTaxJ6.errors.' + code)) return t('nonprofitTaxJ6.errors.' + code)
   return apiErrorMessage(value)
 }
-/** Chyba ověření nebo zápisu: souběžná změna konceptu se obnoví pokračováním, zastaralé podklady ukáže plocha. */
+/**
+ * Chyba ověření nebo zápisu: zastaralé podklady ukáže plocha. Souběžnou změnu konceptu plocha hned načte (koncept i souhrn
+ * skupin), aby zůstala aktuální i po zavření panelu; ověření od nové revize spustí Pokračovat.
+ */
 function failedWith(value: unknown) {
   const code = apiErrorCode(value)
   conflict.value = CONFLICTS.has(code) || (value instanceof Error && value.message === 'nonprofitTaxJ6.groupRevisionChanged')
   message.value = conflict.value ? t('nonprofitTaxJ6.groups.conflict') : messageOf(value)
   if (code === 'nonprofit_tax_draft_source_stale' || code === 'nonprofit_tax_draft_rules_changed') emit('failed', value)
+  if (conflict.value) void nonprofitTaxJ6Api.getDraft(props.supplierId, props.periodId, props.draft.id).then(envelope => emit('changed', envelope)).catch(() => undefined)
+}
+/** Během ověření a zápisu panel nejde zavřít (Esc, křížek, podklad): výsledek dávek by se ztratil. Přerušit ho zastaví. */
+function close() {
+  if (!running.value) emit('close')
 }
 
 /** Šablona z formuláře; null = chyba u pole (v `problems`). */
@@ -214,13 +222,13 @@ function pickDone(ids: Set<string> | null) {
 }
 const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error => ({
   ...error,
-  line: journalLineLabel(t, locale.value, error.source_id, null),
+  line: journalLineLabel(t, locale.value, error.source_id, writer.result.value?.lines[error.source_id]),
   field: decisionFieldLabel(t, te, error.field),
 })))
 </script>
 
 <template>
-  <Drawer :title="t('nonprofitTaxJ6.groups.panelTitle', { group: label })" :subtitle="subtitle" width-class="max-w-2xl" @close="emit('close')">
+  <Drawer :title="t('nonprofitTaxJ6.groups.panelTitle', { group: label })" :subtitle="subtitle" width-class="max-w-2xl" @close="close">
     <J6GroupRowPicker v-if="picking" :supplier-id="supplierId" :period-id="periodId" :draft-id="draft.id" :group="group" :selected="selected"
       @done="pickDone" @cancel="picking = false" @failed="value => emit('failed', value)" />
     <div v-else class="space-y-4" data-test="group-panel">

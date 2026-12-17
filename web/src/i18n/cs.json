@@ -49394,6 +49394,7 @@
       "pageUnpick": "Zrušit na stránce",
       "unpickAll": "Zrušit celý výběr",
       "pickEmpty": "Na této stránce není žádný nerozhodnutý řádek skupiny.",
+      "pickScanning": "Načítám řádky skupiny: {count} z {total}…",
       "pickDone": "Použít výběr"
     },
     "groupRevisionChanged": "Koncept se mezitím změnil."

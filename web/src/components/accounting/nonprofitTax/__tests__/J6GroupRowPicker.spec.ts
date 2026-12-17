@@ -54,6 +54,22 @@ describe('J6GroupRowPicker', () => {
     expect(wrapper.emitted('done')).toEqual([[new Set(['line:1', 'line:5'])]])
   })
 
+  it('shows how many rows of a large group it has read and stops reading when it is closed', async () => {
+    let release: (value: unknown) => void = () => undefined
+    mocks.sourceGroupRows.mockReset()
+      .mockResolvedValueOnce({ revision: 4, rows: [{ source_id: 'line:1', decision_hash: null, exception: null },
+        { source_id: 'line:2', decision_hash: null, exception: 'finding' }], after: 'c1' })
+      .mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.find('[data-test="group-pick-loading"]').text()).toBe('nonprofitTaxJ6.groups.pickScanning {"count":2,"total":3}')
+    wrapper.unmount()
+    release({ revision: 4, rows: [{ source_id: 'line:3', decision_hash: null, exception: null }], after: 'c2' })
+    await flushPromises()
+    expect(mocks.sourceGroupRows).toHaveBeenCalledTimes(2)
+    expect(mocks.draftSource).not.toHaveBeenCalled()
+  })
+
   it('keeps an earlier selection and drops rows that are no longer offered', async () => {
     const wrapper = render(new Set(['line:3', 'line:2', 'line:9']))
     await flushPromises()

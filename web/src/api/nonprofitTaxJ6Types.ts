@@ -364,6 +364,8 @@ export interface J6SourceGroupCheck {
   errors: J6SourceGroupCheckError[]
   /** Rozhodnutí přijatých řádků přesně tak, jak se zapíší přes PATCH rozhodnutí. */
   decisions: { source_id: string; payload: J6TaxDecision }[]
+  /** Doklad, datum a protistrana odmítnutých řádků (`errors[].source_id`); prázdná mapa přichází jako pole. */
+  lines?: Record<string, J6LineContext> | []
 }
 export interface J6PreviewReceipt {
   header: Record<string, unknown>

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({ sourceGroupRows: vi.fn(), sourceGroupCheck: vi
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key, te: () => false, locale: ref('cs') }) }))
 vi.mock('@/components/ui/Drawer.vue', () => ({ default: defineComponent({
+  name: 'DrawerStub',
   props: ['title', 'subtitle', 'widthClass'], emits: ['close'],
   setup: (_, { slots }) => () => h('div', { 'data-test': 'drawer' }, [slots.default?.(), slots.footer?.()]),
 }) }))
@@ -131,7 +132,8 @@ describe('J6GroupDecisionPanel', () => {
 
   it('shows refused rows with their field and forbids writing', async () => {
     mocks.sourceGroupCheck.mockResolvedValue({ revision: 4, checked: 2, refused: 1,
-      errors: [{ source_id: 'line:2', code: 'nonprofit_tax_facts_incomplete', field: 'title', message: 'Synthetic refusal' }], decisions: [decision('line:1')] })
+      errors: [{ source_id: 'line:2', code: 'nonprofit_tax_facts_incomplete', field: 'title', message: 'Synthetic refusal' }], decisions: [decision('line:1')],
+      lines: { 'line:2': { entry_id: 9, date: '2026-03-02', document_no: 'SYN-DOC-2', description: null, partner: 'Synthetic partner' } } })
     const scroll = vi.fn()
     Element.prototype.scrollIntoView = scroll
     const wrapper = render()
@@ -142,6 +144,8 @@ describe('J6GroupDecisionPanel', () => {
     expect(scroll.mock.contexts).toEqual([find(wrapper, 'group-check-result').element])
     expect(find(wrapper, 'group-check-error').text()).toContain('Synthetic refusal')
     expect(find(wrapper, 'group-check-error').text()).toContain('nonprofitTaxJ6.titleField')
+    // Odmítnutý řádek s dokladem a protistranou, ne s interním id řádku deníku.
+    expect(find(wrapper, 'group-check-error').text()).toContain('SYN-DOC-2')
     expect(find(wrapper, 'group-write').attributes('disabled')).toBeDefined()
   })
 
@@ -177,15 +181,36 @@ describe('J6GroupDecisionPanel', () => {
     // První dávka je zapsaná: plocha převezme koncept, panel zůstane otevřený.
     expect(wrapper.emitted('written')).toEqual([[{ draft: { id: 11, revision_no: 5 } }, false]])
     expect(find(wrapper, 'group-progress').text()).toContain('"done":1,"total":2')
+    // Plocha převezme aktuální koncept hned po konfliktu, i když uživatel panel zavře bez pokračování.
+    expect(wrapper.emitted('changed')).toEqual([[{ draft: { id: 11, revision_no: 9 }, capabilities: {} }]])
 
     mocks.sourceGroupRows.mockResolvedValue({ revision: 9, rows: [{ source_id: 'line:2', decision_hash: null, exception: null }], after: null })
     mocks.sourceGroupCheck.mockResolvedValue({ revision: 9, checked: 1, refused: 0, errors: [], decisions: [decision('line:2')] })
     await find(wrapper, 'group-resume').trigger('click')
     await flushPromises()
-    expect(wrapper.emitted('changed')).toEqual([[{ draft: { id: 11, revision_no: 9 }, capabilities: {} }]])
+    expect(wrapper.emitted('changed')).toHaveLength(2)
     expect(mocks.sourceGroupRows.mock.calls.at(-1)![4]).toBe(true)
     expect(mocks.sourceGroupCheck.mock.calls.at(-1)![3]).toMatchObject({ revision: 9, source_ids: ['line:2'] })
     expect(find(wrapper, 'group-write').exists()).toBe(true)
+  })
+
+  it('cannot be closed while the rows are being written, only stopped', async () => {
+    let release: (value: unknown) => void = () => undefined
+    mocks.patchDecisions.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    await find(wrapper, 'group-write').trigger('click')
+    await flushPromises()
+    // Esc, křížek nebo podklad zavírá přes událost Draweru.
+    wrapper.findComponent({ name: 'DrawerStub' }).vm.$emit('close')
+    expect(wrapper.emitted('close')).toBeUndefined()
+    release({ draft: { id: 11, revision_no: 5 } })
+    await flushPromises()
+    expect(wrapper.emitted('written')).toEqual([[{ draft: { id: 11, revision_no: 5 } }, true]])
+    wrapper.findComponent({ name: 'DrawerStub' }).vm.$emit('close')
+    expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
   it('reports a stale source to the workspace', async () => {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
@@ -40,12 +40,18 @@ const shown = computed(() => {
   })
 })
 
+/** Načtené stránky seznamu způsobilých řádků (průběh u velké skupiny); zavřený výběr čtení ukončí. */
+const scanned = ref(0)
+let alive = true
+onBeforeUnmount(() => { alive = false })
 async function loadEligible() {
   const ids = new Set<string>()
   let position: string | null = null
   do {
     const page = await nonprofitTaxJ6Api.sourceGroupRows(props.supplierId, props.periodId, props.draftId, props.group.key, true, position)
+    if (!alive) return
     for (const row of page.rows) if (row.exception === null) ids.add(row.source_id)
+    scanned.value += page.rows.length
     position = page.after !== position ? page.after : null
   } while (position)
   eligible.value = ids
@@ -97,6 +103,7 @@ function done() {
 onMounted(async () => {
   try {
     await loadEligible()
+    if (!alive) return
     await load(null)
   } catch (value) {
     loading.value = false
@@ -127,7 +134,7 @@ onMounted(async () => {
         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.groups.unpickAll') }}
       </button>
     </div>
-    <p v-if="loading" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.loading') }}</p>
+    <p v-if="loading" class="text-sm text-neutral-600" data-test="group-pick-loading">{{ eligible.size || !scanned ? t('nonprofitTaxJ6.loading') : t('nonprofitTaxJ6.groups.pickScanning', { count: scanned, total: group.rows - group.decided }) }}</p>
     <p v-else-if="!shown.length" data-test="group-pick-empty" class="rounded-lg border border-neutral-200 bg-surface p-3 text-sm text-neutral-600">
       {{ t(after ? 'nonprofitTaxJ6.source.continueSearch' : 'nonprofitTaxJ6.groups.pickEmpty') }}
     </p>

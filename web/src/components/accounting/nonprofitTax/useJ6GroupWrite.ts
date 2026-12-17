@@ -1,6 +1,7 @@
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
-import type { J6DraftEnvelope, J6SourceGroupCheckError, J6TaxDecision } from '@/api/nonprofitTaxJ6Types'
+import type { J6DraftEnvelope, J6LineContext, J6SourceGroupCheckError, J6TaxDecision } from '@/api/nonprofitTaxJ6Types'
+import { contextMap } from './j6SourceView'
 
 /** Nejvýše tolik chyb pravidel ukáže panel skupiny (server vrací prvních 20 z každé dávky). */
 export const GROUP_ERROR_LIMIT = 20
@@ -16,6 +17,8 @@ export interface J6GroupCheckResult {
   writable: number
   refused: number
   errors: J6SourceGroupCheckError[]
+  /** Doklad odmítnutých řádků z `errors` (popisek místo id řádku deníku). */
+  lines: Record<string, J6LineContext>
   /** Nerozhodnuté řádky skupiny, které zůstávají na rozhodnutí po řádku (zjištění, větev po řádku). */
   exceptions: number
   /** Nerozhodnuté řádky bez výjimky, které uživatel do výběru nezahrnul. */
@@ -61,7 +64,7 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
     result.value = null
     failure.value = null
     done.value = 0
-    const out: J6GroupCheckResult = { revision, batches: [], writable: 0, refused: 0, errors: [], exceptions: 0, unselected: 0 }
+    const out: J6GroupCheckResult = { revision, batches: [], writable: 0, refused: 0, errors: [], lines: {}, exceptions: 0, unselected: 0 }
     try {
       let after: string | null = null
       do {
@@ -80,6 +83,7 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
           if (!active(current)) return null
           out.refused += checked.refused
           out.errors.push(...checked.errors.slice(0, GROUP_ERROR_LIMIT - out.errors.length))
+          Object.assign(out.lines, contextMap(checked.lines))
           if (checked.decisions.length) out.batches.push(checked.decisions)
           out.writable += checked.decisions.length
           done.value += checked.checked
