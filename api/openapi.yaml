@@ -3824,7 +3824,7 @@ paths:
             alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů).
         '422':
           description: Podklady nejde posoudit (`nonprofit_tax_facts_incomplete`, např. ruční zúčtování fondu 648 rozdělené
-            dřívější společnou alokací, která se v období nevyrovná se svým zrušením).
+            dřívější společnou alokací, kterou lze v jejím období ještě zrušit).
   /api/v1/accounting/periods/{periodId}/nonprofit-tax/source:
     get:
       tags:
@@ -3854,7 +3854,7 @@ paths:
             alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů).
         '422':
           description: Podklady nejde posoudit (`nonprofit_tax_facts_incomplete`, např. ruční zúčtování fondu 648 rozdělené
-            dřívější společnou alokací, která se v období nevyrovná se svým zrušením).
+            dřívější společnou alokací, kterou lze v jejím období ještě zrušit).
   /api/v1/accounting/periods/{id}/nonprofit-tax/history:
     get:
       tags:

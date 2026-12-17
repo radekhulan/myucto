@@ -193,7 +193,8 @@ final class J6FundGiftReceiptTest extends TestCase
      * v datech přepnout na fond). Cíle nemají řádek fondu, zachycení je proto odmítne 422, i u loňského zúčtování
      * alokovaného letos. Po zrušení v témže roce se cíle se zrušením vyruší a rok se zachytí. Zrušení v dalším roce modul
      * alokací odmítá (allocation_fund_release_cancel_period); zrušení provedené před tímto omezením (simulace: zrušit
-     * v období alokace, pak zápis zrušení v datech přesunout) cíle v roce alokace nevyrovná a odmítnuté zůstávají oba roky.
+     * v období alokace, pak zápis zrušení v datech přesunout) napravit nejde, oba roky se proto zachytí jako ve starší
+     * čtečce: cíle i zrušení jako běžný výnos podle buňky, bez vazby na fond.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('earlierJointReleaseCancellation')]
     public function testEarlierJointAllocationOfFundReleaseIsRefusedUntilCancelled(?string $cancelOn, string $releasedOn): void
@@ -236,8 +237,14 @@ final class J6FundGiftReceiptTest extends TestCase
                 SET e.entry_date=?, e.period_id=? WHERE c.supplier_id=? AND c.batch_id=?')->execute([$cancelOn, $this->periods[2027], $this->supplier, $batch['id']]);
             $this->pdo->prepare('UPDATE joint_allocation_cancellations SET target_date=? WHERE supplier_id=? AND batch_id=?')
                 ->execute([$cancelOn, $this->supplier, $batch['id']]);
-            $this->assertJointReleaseRefused(2026, 'zrušenou v jiném období, než je období alokace');
-            $this->assertJointReleaseRefused(2027, 'zrušenou v jiném období, než je období alokace');
+            foreach ([2026 => 'target', 2027 => 'cancellation_target'] as $year => $role) {
+                $rows = $this->readerRows($year);
+                self::assertSame($rows, $this->readerRows($year, 1), (string) $year);
+                self::assertSame($rows, $this->readerRows($year, 500, true), (string) $year);
+                $allocated = array_filter($rows, static fn (array $row): bool => ($row['allocation']['role'] ?? null) === $role);
+                self::assertCount(2, $allocated, (string) $year);
+                foreach ($allocated as $row) self::assertArrayNotHasKey('fund_release', $row, 'Cíl nemá vazbu na fond.');
+            }
             return;
         }
         $cancel();
@@ -329,11 +336,11 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
-     * Známý limit: potvrzení pozdějšího roku s financováním (pooly, vazby) přepočítává otisky dřívějších potvrzených posouzení
+     * Pozdější rok: potvrzení s financováním (pooly, vazby) přepočítává otisky dřívějších potvrzených posouzení
      * stránkovanou čtečkou, takže odmítnutí dřívějšího období (zde neodstraněná dřívější alokace zúčtování fondu) zastaví
      * i potvrzení dalšího roku (stačí pool ze stejného roku). Potvrzení bez financování historii nečte a projde; po zrušení
-     * alokace v jejím období projde pozdější rok i s financováním. Kde zrušení v období alokace nejde (schválené či uzamčené
-     * období, starší zrušení přes období), zůstává pozdější rok s financováním odmítnutý: otevřená otázka pro maintainera.
+     * alokace v jejím období projde pozdější rok i s financováním. Ve schváleném období zrušení nejde, pojistka proto
+     * neodmítá a pozdější rok projde.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('earlierPeriodState')]
     public function testRefusedEarlierPeriodAlsoStopsConfirmingLaterYear(string $state): void
@@ -359,7 +366,8 @@ final class J6FundGiftReceiptTest extends TestCase
         $allocations = new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($this->db, new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter(
             $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class)));
         if ($state === 'approved') {
-            // Schválené období: alokaci v něm zrušit nejde a pozdější rok s financováním zůstává odmítnutý.
+            // Schválené období: alokaci v něm zrušit nejde, odmítnutí by bylo trvalé. Období se zachytí jako ve starší čtečce
+            // (cíle jako běžný výnos) a pozdější rok s financováním projde.
             $this->pdo->prepare("UPDATE accounting_periods SET status='approved' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2026]]);
             try {
                 $allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava',
@@ -368,8 +376,10 @@ final class J6FundGiftReceiptTest extends TestCase
             } catch (\Throwable $refused) {
                 self::assertNotInstanceOf(\PHPUnit\Framework\AssertionFailedError::class, $refused);
             }
-            $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $later([['pool_kind' => 'expense', 'anchor' => 'line:' . $cost,
-                'payload' => ['evidence' => self::EVIDENCE]]], 'approved'), 'Alokaci zrušte ke dni v období 1. 1. 2026 – 31. 12. 2026');
+            $targets = array_filter($this->readerRows(2026), static fn (array $row): bool => ($row['allocation']['role'] ?? null) === 'target');
+            self::assertCount(2, $targets);
+            self::assertNotSame(0, $later([['pool_kind' => 'expense', 'anchor' => 'line:' . $cost, 'payload' => ['evidence' => self::EVIDENCE]]],
+                'approved')['id']);
             return;
         }
         // Cesta ven: zrušení v období alokace, pak pozdější rok projde i s financováním.
@@ -377,6 +387,41 @@ final class J6FundGiftReceiptTest extends TestCase
             'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel']);
         self::assertNotSame(0, $later([['pool_kind' => 'expense', 'anchor' => 'line:' . $cost, 'payload' => ['evidence' => self::EVIDENCE]]],
             'after-cancel')['id']);
+    }
+
+    /**
+     * Uzavřené období jde znovu otevřít jen do konce následujícího období (§ 17 odst. 7 ZoÚ, reopen_deadline_passed). Ve
+     * lhůtě pojistka odmítá s návodem, po ní alokaci zrušit nejde a období se zachytí jako ve starší čtečce.
+     */
+    public function testEarlierFundReleaseAllocationInClosedPeriodIsRefusedOnlyUntilReopenDeadline(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false)]);
+        $entry = $this->entryOf($this->post('2026-04-01', [['221', 'debit', '300.00'], ['648', 'credit', '300.00']]));
+        $release = $this->lineOf($entry, '648');
+        $this->allocateJointly($release);
+        $this->pdo->prepare("UPDATE journal_entry_lines SET account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code='911')
+            WHERE supplier_id=? AND entry_id=? AND id<>?")->execute([$this->supplier, $this->supplier, $entry, $release]);
+        $reader = fn (string $today): NonprofitTaxSnapshotBatchReader => new NonprofitTaxSnapshotBatchReader($this->db,
+            $this->container->get(\MyInvoice\Service\Accounting\AccountingFrameworkService::class), new \MyInvoice\Repository\JointAllocationReadRepository($this->db),
+            new \MyInvoice\Service\Tax\Nonprofit\SourceFacts\NonprofitTaxSourceFactRegistry(), new \Symfony\Component\Clock\MockClock($today . ' 12:00:00', 'Europe/Prague'));
+        $refused = function (string $today, string $why) use ($reader): void {
+            try {
+                $reader($today)->page($this->supplier, $this->periods[2026], null, 500, false);
+                self::fail($why);
+            } catch (NonprofitTaxAssessmentException $refused) {
+                self::assertSame('nonprofit_tax_facts_incomplete', $refused->errorCode, $why);
+                self::assertStringContainsString('nejdřív znovu otevřete', $refused->getMessage(), $why);
+            }
+        };
+        $refused('2028-01-01', 'V otevřeném období jde alokaci zrušit kdykoli, lhůta se ho netýká.');
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2026]]);
+        $refused('2027-12-31', 'Ve lhůtě pro znovuotevření pojistka odmítá.');
+        $rows = $reader('2028-01-01')->page($this->supplier, $this->periods[2026], null, 500, false)->rows;
+        self::assertCount(2, array_filter($rows, static fn (array $row): bool => ($row['allocation']['role'] ?? null) === 'target'));
+        // Lhůta končí koncem skutečného následujícího období (prodloužené období při změně účetního období), ne kalendářního roku.
+        $this->pdo->prepare("UPDATE accounting_periods SET ends_on='2028-06-30' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2027]]);
+        $refused('2028-01-01', 'Do konce prodlouženého následujícího období jde období znovu otevřít.');
     }
 
     public static function earlierPeriodState(): array

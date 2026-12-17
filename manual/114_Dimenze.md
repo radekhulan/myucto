@@ -1205,10 +1205,12 @@ uzamčené, nejdřív znovu otevřete. Byla-li alokace výnosu už dříve zruš
 v jiném účetním období, nejde zápis výnosu změnit tak, aby v něm nově
 vzniklo zúčtování fondu, protože daňové posouzení by výnos nemohlo vyrovnat se zrušením
 alokace.
-Dokud dřívější alokace zúčtování fondu není v témže období zrušená, zachycení
-podkladů daňového posouzení (podle pravidel s dary přes fond) období odmítne
-a uvede zápis i období. Alokaci zrušenou dříve v jiném období, než je období
-alokace, posouzení nepřijme; ve schváleném nebo uzamčeném období alokaci zrušit nelze.
+Dokud dřívější alokace zúčtování fondu není zrušená, zachycení podkladů daňového
+posouzení (podle pravidel s dary přes fond) období odmítne a uvede zápis
+i období, pokud alokaci v jejím období ještě zrušit jde. Ve schváleném období,
+v uzavřeném období po lhůtě pro jeho znovuotevření a u alokace zrušené dříve
+v jiném období to nejde; tam se cíle alokace zachytí jako běžný výnos podle
+buňky klíče, bez vazby na přijetí daru.
 Po zrušení v období alokace nese vazbu na přijetí daru zdrojový řádek 648. Řádky
 alokace a jejího zrušení se po kombinacích vyruší; v posouzení je zařaďte
 jednotně (například hromadně), jinak by se jejich součet nevyrovnal. Má-li zdroj
@@ -1217,8 +1219,6 @@ zdroji posouzení neodblokuje.
 Má-li období alokace potvrzené posouzení a alokace v něm zrušená není, odmítne se
 i potvrzení pozdějšího roku, které pracuje s financováním (pooly nebo vazbami na
 zdroje financování).
-To platí i tam, kde alokaci zrušit nejde (schválené nebo uzamčené období, alokace
-zrušená dříve v jiném období).
 
 Při tvorbě váženého klíče lze načíst **Návrh vah podle výnosů**. Zdrojové
 období je samostatné a oba jeho krajní dny jsou zahrnuté. Návrh sčítá
