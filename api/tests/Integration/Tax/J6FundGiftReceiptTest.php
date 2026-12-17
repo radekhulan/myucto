@@ -256,7 +256,8 @@ final class J6FundGiftReceiptTest extends TestCase
     /**
      * Posouzení dřívější alokace zúčtování fondu bez jejího zrušení: rozhodnutí o daru u zdroje dává stejný výsledek jako
      * zúčtování bez alokace (testManualReleaseOnFundReleaseAccountTakesOverReceiptDecisionAcrossPageBoundary): výnos z daru
-     * 300 Kč na řádku 140. Zdroj bez členění má zjištění sám a členění se doplní přímo na něm.
+     * 300 Kč na řádku 140. Zdroj bez členění má zjištění sám; zdroj aktivní alokace měnit nejde (allocation_source_in_use),
+     * členění se proto doplní na zdroji až po zrušení alokace v jejím období.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('sourceDimensions')]
     public function testEarlierFundReleaseAllocationConfirmsLikeUnallocatedRelease(bool $undimensioned): void
@@ -267,7 +268,7 @@ final class J6FundGiftReceiptTest extends TestCase
         $release = $this->lineOf($entry, '648');
         // Převzatý zdroj bez členění: alokace je typicky doplňuje.
         if ($undimensioned) $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=?')->execute([$this->supplier, $release]);
-        $this->allocateJointly($release);
+        $batch = $this->allocateJointly($release);
         $this->pdo->prepare("UPDATE journal_entry_lines SET account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code='911')
             WHERE supplier_id=? AND entry_id=? AND id<>?")->execute([$this->supplier, $this->supplier, $entry, $release]);
         $decisions = [$this->releaseDecision($release, $receipt, false)];
@@ -282,9 +283,18 @@ final class J6FundGiftReceiptTest extends TestCase
             self::assertSame([$release], array_keys($findings), 'Chybějící členění hlásí jen zdroj.');
             self::assertContains('missing_activity', $findings[$release]);
             $this->expectFailure('nonprofit_tax_sources_incomplete', fn () => $this->confirm(2026, 'non_vpp', $decisions, 'undimensioned'));
-            // Činnost a předběžné daňové zařazení se určí přímo na zápisu zúčtování.
-            foreach ($this->dimensions as $type => $value) $this->pdo->prepare("INSERT INTO journal_entry_line_dimensions(supplier_id,line_id,dimension_type_id,dimension_value_id,assignment_origin)
-                VALUES(?,?,?,?,'explicit')")->execute([$this->supplier, $release, $type, $value]);
+            $dimensions = $this->container->get(\MyInvoice\Repository\DimensionAssignmentRepository::class);
+            $origins = array_fill_keys(array_keys($this->dimensions), ['origin' => 'explicit', 'ref' => null]);
+            try {
+                $dimensions->replaceLineDimensions($this->supplier, $release, $this->dimensions, $origins);
+                self::fail('Zdroj aktivní alokace měnit nejde.');
+            } catch (\MyInvoice\Service\Accounting\PostingException $inUse) {
+                self::assertSame('allocation_source_in_use', $inUse->errorCode);
+            }
+            (new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($this->db, new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter(
+                $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class))))->cancel($this->supplier, ['batch_id' => $batch['id'],
+                'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel']);
+            self::assertTrue($dimensions->replaceLineDimensions($this->supplier, $release, $this->dimensions, $origins));
         }
         $assessment = $this->confirm(2026, 'non_vpp', $decisions);
         $rows = $this->rows($assessment);
@@ -298,7 +308,7 @@ final class J6FundGiftReceiptTest extends TestCase
         return ['zdroj s členěním' => [false], 'zdroj bez členění' => [true]];
     }
 
-    /** Alokace výnosu 648 bez řádku fondu (jiný výnos) zůstává běžným výnosem: pojistka ji neodmítne. */
+    /** Alokace výnosu 648 bez řádku fondu (jiný výnos) zůstává běžným výnosem s alokací. */
     public function testJointAllocationOfNonFundRevenueOn648IsCaptured(): void
     {
         $revenue = $this->lineOf($this->entryOf($this->post('2026-04-01', [['221', 'debit', '300.00'], ['648', 'credit', '300.00']])), '648');

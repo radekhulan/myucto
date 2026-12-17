@@ -949,7 +949,7 @@ final class NonprofitTaxSnapshotBatchReader
     private static function ledgerLinesSql(int $count): string
     {
         return 'SELECT STRAIGHT_JOIN l.id,l.entry_id,l.line_no,l.account_id,l.side,l.signed_amount,l.amount_foreign,l.currency_code,l.fx_rate,
-                    e.period_id,e.entry_date,e.document_no,e.source_type,e.source_id,e.reversed_by,a.account_code,a.account_type,a.tax_deductibility AS base_tax_deductibility
+                    e.period_id,e.entry_date,e.source_type,e.source_id,e.reversed_by,a.account_code,a.account_type,a.tax_deductibility AS base_tax_deductibility
                 FROM journal_entry_lines l FORCE INDEX (PRIMARY) JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
                 JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
                 WHERE l.supplier_id=? AND l.id IN (' . implode(',', array_fill(0, $count, '?')) . ') ORDER BY l.id';

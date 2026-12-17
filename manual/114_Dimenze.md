@@ -1205,12 +1205,13 @@ uzamčené, nejdřív znovu otevřete. Byla-li alokace výnosu už dříve zruš
 v jiném účetním období, nejde zápis výnosu změnit tak, aby v něm nově
 vzniklo zúčtování fondu, protože daňové posouzení by výnos nemohlo vyrovnat se zrušením
 alokace.
-Dřívější alokace zúčtování fondu, která vznikla před tímto omezením, do daňového
-posouzení (podle pravidel s dary přes fond) nevstupuje: zdrojový řádek 648 zůstává
-zúčtováním fondu s vazbou na přijetí daru a kompenzace, cíle ani jejich zrušení se
-neposuzují. Výsledek je stejný jako u zúčtování bez alokace, alokaci proto rušit
-nemusíte. Činnost a předběžné daňové zařazení zúčtování určete přímo na jeho zápisu;
-chybí-li, posouzení je hlásí u zdrojového řádku.
+Alokace zúčtování fondu, která už v datech je, do daňového posouzení (podle
+pravidel s dary přes fond) nevstupuje: zdrojový řádek 648 zůstává zúčtováním fondu
+s vazbou na přijetí daru a kompenzace, cíle ani jejich zrušení se neposuzují.
+Výsledek je stejný jako u zúčtování bez alokace, alokaci proto rušit nemusíte.
+Chybějící činnost nebo předběžné daňové zařazení posouzení hlásí u zdrojového
+řádku; zdroj alokace měnit nejde, členění na něm proto doplníte až po zrušení
+alokace ke dni v jejím období.
 
 Při tvorbě váženého klíče lze načíst **Návrh vah podle výnosů**. Zdrojové
 období je samostatné a oba jeho krajní dny jsou zahrnuté. Návrh sčítá
