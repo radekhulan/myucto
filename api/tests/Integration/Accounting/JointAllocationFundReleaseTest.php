@@ -76,7 +76,7 @@ final class JointAllocationFundReleaseTest extends TestCase
         $stmt = $pdo->prepare('SELECT account_code, id FROM chart_of_accounts WHERE supplier_id = ?');
         $stmt->execute([$this->supplier]);
         $this->accounts = array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
-        foreach (['911' => 'equity', '648' => 'revenue', '221' => 'asset', '518' => 'expense'] as $code => $type) {
+        foreach (['911' => 'equity', '648' => 'revenue', '649' => 'revenue', '221' => 'asset', '518' => 'expense'] as $code => $type) {
             if (isset($this->accounts[$code])) continue;
             $pdo->prepare('INSERT INTO chart_of_accounts (supplier_id, account_code, name, account_type) VALUES (?, ?, ?, ?)')
                 ->execute([$this->supplier, (string) $code, 'Syntetický účet ' . $code, $type]);
@@ -204,8 +204,8 @@ final class JointAllocationFundReleaseTest extends TestCase
     }
 
     /**
-     * @return array<string,array{0:list<array{0:string,1:string,2:string,3:?int}>,1:int,2:int}>
-     *   řádky zápisu, pořadí alokovaného řádku a pořadí řádku protistrany, který se po alokaci změní na fond
+     * @return array<string,array{0:list<array{0:string,1:string,2:string,3:?int}>,1:int,2:?int}>
+     *   řádky zápisu, pořadí alokovaného řádku a pořadí řádku protistrany, který se po alokaci změní na fond (null = zůstane)
      */
     public static function earlierReleases(): array
     {
@@ -216,16 +216,22 @@ final class JointAllocationFundReleaseTest extends TestCase
             'složený zápis: alokovaná dvojice fondu' => [[
                 ['221', 'debit', '300.00', 1], ['648', 'credit', '300.00', 1],
                 ['221', 'debit', '200.00', 2], ['648', 'credit', '200.00', 2]], 1, 0],
+            // Výnos na 648 se zúčtováním fondu může stát až po zrušení (protistrana přeúčtovaná na fond).
+            'výnos 648 bez fondu' => [[['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, null],
+            'složený zápis: dvojice jiného výnosu na 648 vedle dvojice fondu' => [[
+                ['911', 'debit', '300.00', 1], ['648', 'credit', '300.00', 1],
+                ['221', 'debit', '200.00', 2], ['648', 'credit', '200.00', 2]], 3, null],
         ];
     }
 
     /**
-     * Dřívější alokaci zúčtování fondu jde zrušit jen ke dni v období alokace. Zrušení v dalším roce by v J6 nechalo
-     * cíle a řádky zrušení v obou letech bez vazby na fond natrvalo odmítnuté.
+     * Alokaci výnosu na 648 (zúčtování fondu i běžný výnos, který se zúčtováním může stát) jde zrušit jen ke dni
+     * v období alokace. Zrušení v dalším roce by v J6 nechalo cíle a řádky zrušení v obou letech bez vazby na fond
+     * natrvalo odmítnuté.
      * @param list<array{0:string,1:string,2:string,3:?int}> $lines
      */
     #[DataProvider('earlierReleases')]
-    public function testEarlierFundReleaseAllocationCancelsOnlyInAllocationPeriod(array $lines, int $allocated, int $toFund): void
+    public function testEarlierFundReleaseAllocationCancelsOnlyInAllocationPeriod(array $lines, int $allocated, ?int $toFund): void
     {
         $batch = $this->earlierAllocation($lines, $allocated, $toFund, '2096-06-30');
         $this->refusedCancel($batch, '2097-01-15');
@@ -233,10 +239,17 @@ final class JointAllocationFundReleaseTest extends TestCase
         self::assertSame('cancelled', $this->cancel($batch, '2096-12-31')['status']);
     }
 
-    /** Zdroj z minulého roku alokovaný letos: rozhoduje období alokace, ne období zdroje. */
-    public function testEarlierAllocationOfPreviousYearReleaseCancelsInAllocationYear(): void
+    /** @return array<string,array{?int}> */
+    public static function previousYearSources(): array
     {
-        $batch = $this->earlierAllocation([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, 0, '2096-06-30', '2095-11-01');
+        return ['zúčtování fondu' => [0], 'výnos 648 bez fondu' => [null]];
+    }
+
+    /** Zdroj na 648 z minulého roku alokovaný letos: rozhoduje období alokace, ne období zdroje. */
+    #[DataProvider('previousYearSources')]
+    public function testEarlierAllocationOfPreviousYearReleaseCancelsInAllocationYear(?int $toFund): void
+    {
+        $batch = $this->earlierAllocation([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, $toFund, '2096-06-30', '2095-11-01');
         $this->refusedCancel($batch, '2097-01-15');
         self::assertSame('cancelled', $this->cancel($batch, '2096-07-01')['status']);
     }
@@ -245,17 +258,17 @@ final class JointAllocationFundReleaseTest extends TestCase
     public static function ordinarySources(): array
     {
         return [
-            'běžný výnos 648' => [[['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1],
+            'výnos na jiném účtu (649)' => [[['221', 'debit', '300.00', null], ['649', 'credit', '300.00', null]], 1],
             'náklad' => [[['518', 'debit', '300.00', null], ['221', 'credit', '300.00', null]], 0],
             'náklad proti kreditu fondu' => [[['518', 'debit', '300.00', null], ['911', 'credit', '300.00', null]], 0],
-            'složený zápis: alokovaná dvojice jiného výnosu' => [[
+            'složený zápis: dvojice výnosu 649 vedle dvojice fondu' => [[
                 ['911', 'debit', '300.00', 1], ['648', 'credit', '300.00', 1],
-                ['221', 'debit', '200.00', 2], ['648', 'credit', '200.00', 2]], 3],
+                ['221', 'debit', '200.00', 2], ['649', 'credit', '200.00', 2]], 3],
         ];
     }
 
     /**
-     * Alokace jiného zdroje než zúčtování fondu jde zrušit i v dalším roce.
+     * Alokace zdroje na jiném účtu než 648 jde zrušit i v dalším roce.
      * @param list<array{0:string,1:string,2:string,3:?int}> $lines
      */
     #[DataProvider('ordinarySources')]
@@ -298,10 +311,10 @@ final class JointAllocationFundReleaseTest extends TestCase
         $this->refusedCancel($next, '2099-07-01');
     }
 
-    /** Dávka s více zdroji: stačí jeden zdroj, který je zúčtováním fondu. */
+    /** Dávka s více zdroji: stačí jeden zdroj na 648. */
     public function testBatchWithFundReleaseAmongSourcesCancelsOnlyInAllocationPeriod(): void
     {
-        [$revenue] = $this->linesOn($this->entry([['221', 'debit', '200.00', null], ['648', 'credit', '200.00', null]]), '648');
+        [$revenue] = $this->linesOn($this->entry([['221', 'debit', '200.00', null], ['649', 'credit', '200.00', null]]), '649');
         $release = $this->entryLines($this->entry([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]]));
         $batch = $this->allocate([$revenue, $release[1]], '2096-06-30');
         $this->toFund($release[0]);
@@ -326,8 +339,8 @@ final class JointAllocationFundReleaseTest extends TestCase
     }
 
     /**
-     * Rozhodnutí „není zúčtování fondu“ u zrušení v jiném období platí i v okamžiku zápisu zrušení: protistranu zdroje
-     * nejde do konce transakce zrušení změnit (třeba přeúčtovat na fond). Zámek drží už zápis zrušení; sdílený zámek
+     * Rozhodnutí „zdroj není na 648“ u zrušení v jiném období platí i v okamžiku zápisu zrušení: zápis zdroje
+     * nejde do konce transakce zrušení změnit. Zámek drží už zápis zrušení; sdílený zámek
      * při čtení zdroje je shodný s náhledem a provedením. Druhé spojení commituje, proto vlastní kopie testovací DB.
      */
     public function testCancelInLaterPeriodLocksSourceEntryAgainstChange(): void
@@ -341,8 +354,8 @@ final class JointAllocationFundReleaseTest extends TestCase
         $pdo = $db->pdo();
         try {
             $this->fixture();
-            $entry = $this->entry([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]]);
-            [$line] = $this->linesOn($entry, '648');
+            $entry = $this->entry([['221', 'debit', '300.00', null], ['649', 'credit', '300.00', null]]);
+            [$line] = $this->linesOn($entry, '649');
             [$counter] = $this->linesOn($entry, '221');
             $batch = $this->service()->apply($this->supplier, ['key_version_id' => $this->keyVersion, 'target_date' => '2096-06-30', 'source_line_ids' => [$line],
                 'preview_hash' => (new JointAllocationPreviewService($db))->preview($this->supplier, $this->keyVersion, '2096-06-30', [$line])['preview_hash'],

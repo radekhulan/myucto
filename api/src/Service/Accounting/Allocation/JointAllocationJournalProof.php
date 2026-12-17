@@ -65,7 +65,7 @@ final class JointAllocationJournalProof
         if ($stmt->fetchColumn() !== false) {
             throw new JointAllocationException('allocation_source_in_use', 'Na účetní zápis navazuje další aktivní alokace.', 409);
         }
-        JointAllocationSourceEligibility::assertFundReleaseCancelPeriod($this->db, $supplierId, $sourceIds, (int) $snapshot['period_id'], (int) $period['id'], $batch['target_date']);
+        JointAllocationSourceEligibility::assertReleaseAccountCancelPeriod($this->db, $supplierId, $sourceIds, (int) $snapshot['period_id'], (int) $period['id'], $batch['target_date']);
         $ids = array_map('intval', array_column($lines, 'id'));
         $assignments = new DimensionAssignmentRepository($this->db);
         $maps = [

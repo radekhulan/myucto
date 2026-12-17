@@ -55,22 +55,24 @@ final class JointAllocationSourceEligibility
     }
 
     /**
-     * Alokaci ručního zúčtování fondu provedenou před kontrolou zdroje jde zrušit jen ke dni v účetním období alokace.
-     * Cíle ani řádky zrušení nemají řádek fondu a J6 je umí vyrovnat jen se zrušením v témže období. Zrušení v jiném
-     * období by v obou obdobích nechalo výnos bez vazby na fond, kterou už nelze doplnit: zrušení nejde vzít zpět
-     * a kompenzace by v roce zrušení vyčerpala přijetí daru podruhé.
+     * Alokaci výnosu na účtu zúčtování fondů (648) jde zrušit jen ke dni v účetním období alokace. Cíle ani řádky zrušení
+     * nemají řádek fondu a J6 je umí vyrovnat se zúčtováním fondu jen při zrušení v témže období. Zdroj se zúčtováním
+     * fondu může stát i až po zrušení (protistrana přeúčtovaná na fond), proto omezení platí pro každý zdroj na 648,
+     * ne jen pro zdroj, který je zúčtováním fondu v okamžiku zrušení. Zrušení v jiném období by pak v obou obdobích
+     * nechalo výnos bez vazby na fond, kterou už nelze doplnit: zrušení nejde vzít zpět a kompenzace by v roce zrušení
+     * vyčerpala přijetí daru podruhé.
      * Období se porovnává podle identity (období ze snímku dávky proti období dne zrušení), ne podle kalendářního roku.
      * @param list<int> $sourceLineIds zdroje ze snímku dávky
      */
-    public static function assertFundReleaseCancelPeriod(Connection $db, int $supplierId, array $sourceLineIds, int $allocationPeriodId, int $cancelPeriodId, string $allocationDate): void
+    public static function assertReleaseAccountCancelPeriod(Connection $db, int $supplierId, array $sourceLineIds, int $allocationPeriodId, int $cancelPeriodId, string $allocationDate): void
     {
         if ($allocationPeriodId === $cancelPeriodId) {
             return;
         }
-        $refused = self::fundReleaseLineIds($db, $supplierId, $sourceLineIds, true);
+        $refused = array_map(static fn (array $line): int => (int) $line['id'], NonprofitManualFundRelease::releaseAccountLines($db, $supplierId, $sourceLineIds, true));
         if ($refused !== []) {
             throw new JointAllocationException('allocation_fund_release_cancel_period',
-                'Alokaci zúčtování fondu lze zrušit jen ke dni v účetním období alokace. Uzavřené období, které ještě není schválené, nejdřív znovu otevřete. Činnost a předběžné daňové zařazení pak určete přímo na zápisu zúčtování.', 409,
+                'Alokaci výnosu na účtu 648 (zúčtování fondů) lze zrušit jen ke dni v účetním období alokace. Uzavřené období, které není schválené ani uzamčené, nejdřív znovu otevřete. Činnost a předběžné daňové zařazení pak určete přímo na zdrojovém zápisu.', 409,
                 ['line_ids' => $refused, 'allocation_date' => $allocationDate]);
         }
     }

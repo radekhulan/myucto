@@ -48,6 +48,30 @@ final class NonprofitManualFundRelease
     }
 
     /**
+     * Které z daných řádků jsou na účtu zúčtování fondů (648), bez ohledu na řádek fondu v zápisu. Čte se po primárním
+     * klíči; zámek je sdílený jako v {@see releaseLines()}.
+     *
+     * @param list<int> $lineIds
+     * @return list<array{id:int|string,entry_id:int|string,pair_no:int|string|null,side:string}>
+     */
+    public static function releaseAccountLines(Connection $db, int $supplierId, array $lineIds, bool $lock): array
+    {
+        $lineIds = array_values(array_unique(array_map('intval', $lineIds)));
+        sort($lineIds, SORT_NUMERIC);
+        $suffix = $lock ? ' LOCK IN SHARE MODE' : '';
+        $lines = [];
+        foreach (array_chunk($lineIds, 500) as $chunk) {
+            $marks = implode(',', array_fill(0, count($chunk), '?'));
+            $stmt = $db->pdo()->prepare("SELECT l.id, l.entry_id, l.pair_no, l.side FROM journal_entry_lines l
+                JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
+                WHERE l.supplier_id=? AND l.id IN ({$marks}) AND a.account_code LIKE ? ORDER BY l.id" . $suffix);
+            $stmt->execute([$supplierId, ...$chunk, self::RELEASE_ACCOUNT . '%']);
+            array_push($lines, ...$stmt->fetchAll(PDO::FETCH_ASSOC));
+        }
+        return $lines;
+    }
+
+    /**
      * Které z daných řádků jsou ručním zúčtováním fondu. Čte řádky 648 a řádky fondu jejich zápisů.
      * Zámek je sdílený: brání změně řádků zápisu do konce transakce volajícího, ale výhradně nezamyká řádek účtu
      * fondu, na který se souběžně účtuje (kontrola cizího klíče bere sdílený zámek). Řádky fondu se čtou po indexu
@@ -58,19 +82,8 @@ final class NonprofitManualFundRelease
      */
     public static function releaseLines(Connection $db, int $supplierId, array $lineIds, bool $lock): array
     {
-        $lineIds = array_values(array_unique(array_map('intval', $lineIds)));
-        if ($lineIds === []) return [];
-        sort($lineIds, SORT_NUMERIC);
+        $releases = self::releaseAccountLines($db, $supplierId, $lineIds, $lock);
         $suffix = $lock ? ' LOCK IN SHARE MODE' : '';
-        $releases = [];
-        foreach (array_chunk($lineIds, 500) as $chunk) {
-            $marks = implode(',', array_fill(0, count($chunk), '?'));
-            $stmt = $db->pdo()->prepare("SELECT l.id, l.entry_id, l.pair_no, l.side FROM journal_entry_lines l
-                JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
-                WHERE l.supplier_id=? AND l.id IN ({$marks}) AND a.account_code LIKE ? ORDER BY l.id" . $suffix);
-            $stmt->execute([$supplierId, ...$chunk, self::RELEASE_ACCOUNT . '%']);
-            array_push($releases, ...$stmt->fetchAll(PDO::FETCH_ASSOC));
-        }
         if ($releases === []) return [];
         $entryIds = array_values(array_unique(array_map(static fn (array $r): int => (int) $r['entry_id'], $releases)));
         sort($entryIds, SORT_NUMERIC);
