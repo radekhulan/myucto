@@ -366,12 +366,14 @@ final class JointAllocationFundReleaseTest extends TestCase
             $other = new PDO('mysql:host=' . $config->get('db.host') . ';port=' . $config->get('db.port', 3306) . ';dbname=' . $config->get('db.name') . ';charset=utf8mb4',
                 $config->get('db.user'), $config->get('db.pass', ''), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
             $other->exec('SET SESSION innodb_lock_wait_timeout = 1');
-            try {
-                // Řádkový zámek, ne UPDATE: změnu účtu by zablokovala už kontrola cizího klíče na zamčené osnově.
-                $other->prepare('SELECT id FROM journal_entry_lines WHERE supplier_id = ? AND id = ? FOR UPDATE')->execute([$this->supplier, $counter]);
-                self::fail('Protistranu zdroje šlo během zrušení změnit na fond.');
-            } catch (\PDOException $e) {
-                self::assertSame(1205, (int) ($e->errorInfo[1] ?? 0), $e->getMessage());
+            // Řádkový zámek, ne UPDATE: změnu účtu by zablokovala už kontrola cizího klíče na zamčené osnově.
+            foreach (['zdrojový řádek (účet rozhoduje o omezení)' => $line, 'protistrana zdroje' => $counter] as $what => $id) {
+                try {
+                    $other->prepare('SELECT id FROM journal_entry_lines WHERE supplier_id = ? AND id = ? FOR UPDATE')->execute([$this->supplier, $id]);
+                    self::fail($what . ': řádek šlo během zrušení změnit (třeba přeúčtovat na 648 nebo na fond).');
+                } catch (\PDOException $e) {
+                    self::assertSame(1205, (int) ($e->errorInfo[1] ?? 0), $what . ': ' . $e->getMessage());
+                }
             }
         } finally {
             if ($pdo->inTransaction()) $pdo->rollBack();
