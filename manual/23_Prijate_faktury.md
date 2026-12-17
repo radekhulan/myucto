@@ -1029,7 +1029,9 @@ kombinace podnikatelské služby a osobní spotřeby společníka se zaúčtuje 
 dostupné u dokladů s reverse charge.
 
 V daňové evidenci se účet u alokace nezadává. Do daňových výdajů v peněžním deníku jde jen podnikatelská část, osobní
-a nedaňová část výdajem není. Úhrada z banky zůstane spárovaná na celou částku dokladu.
+a nedaňová část je v deníku nedaňovým výdajem. Platí to pro úhradu z banky i z pokladny a také pro pohyb, který jste
+v peněžním deníku ručně nebo bankovním pravidlem zařadili jako daňový výdaj. Částečná úhrada se rozdělí ve stejném
+poměru. Úhrada z banky zůstane spárovaná na celou částku dokladu.
 
 **Rozpis má přednost před hlavičkou.** Do přiznání a kontrolního hlášení jde nárok na odpočet z jednotlivých částí
 rozpisu, hlavička ani položky o něm nerozhodují. Detail proto v kartě **Daňové zařazení** ukazuje nárok **podle rozpisu

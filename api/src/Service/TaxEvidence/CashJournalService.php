@@ -621,7 +621,8 @@ final class CashJournalService
         if ($override !== null && $override !== '' && !($overrideFromRule && $payroll !== null)) {
             $classified = $payroll !== null && $direction === 'in' && in_array($override, ['expense_taxable', 'expense_nontax'], true)
                 ? $this->single($override, -$amount, $override, $override === 'expense_taxable' ? -$amount : 0.0)
-                : $this->wholeToBucket((string) $override, $amount, $direction, $r, $isVatPayer);
+                : $this->wholeToBucket((string) $override, $amount, $direction, $r, $isVatPayer,
+                    $supplierId, $year, $batch['purchase_inputs'] ?? null);
             if ($payroll !== null && !(bool) ($r['override_from_rule'] ?? false) && $payrollAllocation['alloc'] !== []) {
                 $classified['payroll_manual_override'] = $classified['alloc'] !== $payrollAllocation['alloc'];
             }
@@ -815,8 +816,11 @@ final class CashJournalService
                            'pi_with_vat' => $basis['gross_' . $phase]]);
                     if ($context !== null && $p['kind'] === 'legacy_bank') $payment['inv_overpaid'] = $amount * $shares[$phase];
                     // Ruční klasifikace má vlastní prioritu i nad osvobozením, majetkem a odpočtem.
+                    // Faktura s řádkovým rozpisem se dělí podle rozpisu jako řádek úhrady
+                    // (#555); zápočet podíl rozpisu nemění, oprava tak u ní nic nepřerozdělí.
                     $allocations[$phase] = $this->wholeToBucket($p['override_bucket'], $amount, $p['direction'], $payment,
-                        $context !== null ? (bool) $payment['override_is_vat_payer'] : $isVatPayer);
+                        $context !== null ? (bool) $payment['override_is_vat_payer'] : $isVatPayer,
+                        $supplierId, (int) substr($p['date'], 0, 4), $batch['purchase_inputs'] ?? null);
                 }
                 foreach ($allocations['after']['alloc'] as $bucket => $value) {
                     $overrideAlloc[$bucket] = ($overrideAlloc[$bucket] ?? 0.0) + $value - ($allocations['before']['alloc'][$bucket] ?? 0.0);
@@ -1227,7 +1231,16 @@ final class CashJournalService
      *
      * @return array{alloc:array<string,float>, bucket:string, base:float, vat:float, unclassified:bool, blocking:bool}
      */
-    private function wholeToBucket(string $bucket, float $amount, string $direction, array $r = [], bool $isVatPayer = false): array
+    private function wholeToBucket(
+        string $bucket,
+        float $amount,
+        string $direction,
+        array $r = [],
+        bool $isVatPayer = false,
+        int $supplierId = 0,
+        int $year = 0,
+        ?array $purchaseInputs = null,
+    ): array
     {
         $known = ['income_taxable', 'income_exempt', 'income_nontax',
                   'expense_taxable', 'expense_nontax', 'transfer', 'private'];
@@ -1244,6 +1257,21 @@ final class CashJournalService
             return $this->single($bucket, $base, $bucket, $base, round($amount - $base, 2));
         }
         if ($bucket === 'expense_taxable' && ($r['purchase_invoice_id'] ?? null) !== null) {
+            // #555: osobní a nedaňové řádky rozpisu faktury zůstávají nedaňovým výdajem
+            // i u ručně zařazeného pohybu, stejně jako u automatického (expenseAlloc).
+            $allocated = $supplierId > 0 ? $this->taxExpenses->forClassifiedPurchasePayment(
+                $supplierId, (int) $r['purchase_invoice_id'], $amount, $isVatPayer, $year, $purchaseInputs,
+            ) : null;
+            if ($allocated !== null) {
+                $nontax = round($amount - $allocated, 2);
+                $alloc = $allocated != 0.0 ? ['expense_taxable' => $allocated] : [];
+                if ($nontax != 0.0) {
+                    $alloc['expense_nontax'] = $nontax;
+                }
+                return ['alloc' => $alloc, 'bucket' => $allocated != 0.0 ? $bucket : 'expense_nontax',
+                        'base' => $allocated, 'vat' => $nontax,
+                        'unclassified' => false, 'blocking' => false];
+            }
             $base = $this->prorateBase($amount, $r['pi_vat'] ?? null, $r['pi_with_vat'] ?? null, $isVatPayer);
             return $this->single($bucket, $base, $bucket, $base, round($amount - $base, 2));
         }

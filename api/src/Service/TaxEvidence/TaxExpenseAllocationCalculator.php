@@ -564,6 +564,44 @@ final class TaxExpenseAllocationCalculator
         return round(min($amount, max(0.0, $taxable)), 2);
     }
 
+    /**
+     * #555: daňová část pohybu, který uživatel nebo bankovní pravidlo ručně zařadil jako
+     * daňový výdaj, podle řádkového rozpisu přijaté faktury. Ruční zařazení rozhoduje
+     * o druhu pohybu a má přednost před bránami dokladu (nedaňový doklad, odpisovaný
+     * majetek), osobní a nedaňové řádky rozpisu ale výdajem nejsou ani tak: jinak by
+     * osobní část leasingu skončila v daňových výdajích celá. Dělí se stejně jako
+     * automatické zařazení ({@see taxableAmount()}), takže i částečná úhrada nese poměrnou
+     * část. Bez rozpisu vrací null a volající dělí úhradu jen poměrem DPH dokladu.
+     *
+     * @param array<string,array>|null $inputs podklady načtené dávkou ({@see purchaseInputs()})
+     */
+    public function forClassifiedPurchasePayment(
+        int $supplierId,
+        int $purchaseInvoiceId,
+        float $paidAmount,
+        bool $isVatPayer,
+        int $year,
+        ?array $inputs = null,
+    ): ?float {
+        if ($inputs !== null && isset($inputs['invoices'][$purchaseInvoiceId])) {
+            $invoice = $inputs['invoices'][$purchaseInvoiceId];
+            $allocations = $inputs['allocations'][$purchaseInvoiceId] ?? [];
+        } else {
+            $inputs = null;
+            $stmt = $this->db->pdo()->prepare(
+                'SELECT id, total_vat, total_with_vat, vat_deduction, vat_deduction_percent
+                   FROM purchase_invoices WHERE id = ? AND supplier_id = ?'
+            );
+            $stmt->execute([$purchaseInvoiceId, $supplierId]);
+            $invoice = $stmt->fetch(PDO::FETCH_ASSOC);
+            $allocations = $invoice === false ? [] : $this->allocations($supplierId, $purchaseInvoiceId);
+        }
+        if ($invoice === false || $allocations === []) {
+            return null;
+        }
+        return round($this->taxableAmount($supplierId, $invoice, $allocations, $paidAmount, $isVatPayer, $year, inputs: $inputs), 2);
+    }
+
     /** @return list<array<string,mixed>> */
     private function allocations(int $supplierId, int $purchaseInvoiceId): array
     {
