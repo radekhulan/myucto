@@ -115,14 +115,14 @@ if ($report['unmatched'] !== []) {
 
 $b = $report['totals']['before'];
 $a = $report['totals']['after'];
-echo PHP_EOL . 'Kontrolní součty            před              po         rozdíl' . PHP_EOL;
-$line = static fn (string $label, float $x, float $y) => printf("  %-22s %14s  %14s  %13s\n", $label, $money($x), $money($y), $money(round($y - $x, 2)));
+printf("\n  %s %s  %14s  %s\n", mb_str_pad('Kontrolní součty', 22), mb_str_pad('před', 14, ' ', STR_PAD_LEFT), 'po', mb_str_pad('rozdíl', 13, ' ', STR_PAD_LEFT));
+$line = static fn (string $label, float $x, float $y) => printf("  %s %14s  %14s  %13s\n", mb_str_pad($label, 22), $money($x), $money($y), $money(round($y - $x, 2)));
 $line('čerpání celkem', (float) $b['deductions'], (float) $a['deductions']);
 $line('z toho převzaté', (float) $b['imported'], (float) $a['imported']);
 $line('nevyčerpané zálohy 324', (float) $b['open_advances'], (float) $a['open_advances']);
 $line('přečerpané zálohy 324', (float) $b['overdrawn'], (float) $a['overdrawn']);
-printf("  %-22s %14d  %14d\n", 'otevřených záloh', $b['open_count'], $a['open_count']);
-printf("  %-22s %14d  %14d\n", 'přečerpaných faktur', $b['overdeducted_finals'], $a['overdeducted_finals']);
+printf("  %s %14d  %14d\n", mb_str_pad('otevřených záloh', 22), $b['open_count'], $a['open_count']);
+printf("  %s %14d  %14d\n", mb_str_pad('přečerpaných faktur', 22), $b['overdeducted_finals'], $a['overdeducted_finals']);
 
 $diff = round((float) $a['deductions'] - (float) $b['deductions'], 2);
 if (abs($diff) >= 0.005) {

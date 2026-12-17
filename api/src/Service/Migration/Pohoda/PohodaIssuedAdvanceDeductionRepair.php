@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Pohoda;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\AdvanceDeductionRepository;
 use MyInvoice\Repository\PohodaImportRepository;
 use MyInvoice\Repository\SaldoRepository;
@@ -85,6 +86,9 @@ final class PohodaIssuedAdvanceDeductionRepair
             $report['committed'] = $commit;
             return $report;
         } catch (\Throwable $e) {
+            if (TransactionFailure::rollbackIfAborted($pdo, $e)) {
+                throw $e;
+            }
             if ($nested) {
                 if ($pdo->inTransaction()) {
                     $pdo->exec('ROLLBACK TO SAVEPOINT ' . self::SAVEPOINT);
@@ -178,7 +182,7 @@ final class PohodaIssuedAdvanceDeductionRepair
         $delete = [];
         $insert = [];
         $unmatched = [];
-        $numbers = $this->numbers($supplierId, array_unique([...$advanceIds, ...array_merge([], ...array_map('array_keys', $plan['deductions'] ?? []))]));
+        $numbers = $this->numbers($supplierId, array_unique([...$advanceIds, ...array_merge([], ...array_map('array_keys', $plan['deductions']))]));
         foreach (array_keys($needs) as $id) {
             if (isset($skip[$id])) {
                 continue;
@@ -318,7 +322,7 @@ final class PohodaIssuedAdvanceDeductionRepair
         $account = $this->saldo->resolveAccount($supplierId, '324');
         if ($account !== null) {
             foreach ($this->saldo->openItems($supplierId, (int) $account['id'], AdvanceDeductionRepository::ANY_DATE, '324') as $item) {
-                if (($item['doc_type'] ?? '') !== self::DOC_TYPE) {
+                if ($item['doc_type'] !== self::DOC_TYPE) {
                     continue;
                 }
                 // Přijatá záloha je na 324 dal - saldokonto ji vede se záporným znaménkem.
