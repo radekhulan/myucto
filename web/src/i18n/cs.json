@@ -48902,7 +48902,7 @@
       "nonprofit_tax_draft_proposal_not_found": "Návrh přenosu už neexistuje. Obnovte přehled.",
       "nonprofit_tax_draft_proposal_conflict": "Záznam jste po obnově konceptu upravili; návrh by úpravu přepsal. Návrh zahoďte, nebo úpravu vraťte.",
       "nonprofit_tax_draft_proposals_none": "Koncept nemá nevyřízené návrhy přenosu.",
-      "group_template_per_row": "Šablona vyžaduje údaj, který patří jednomu řádku. Rozhodněte tyto řádky jednotlivě.",
+      "nonprofit_tax_group_template_per_row": "Šablona vyžaduje údaj, který patří jednomu řádku. Rozhodněte tyto řádky jednotlivě.",
       "nonprofit_tax_group_rows_invalid": "Řádky dávky už neodpovídají skupině. Obnovte souhrn skupin a zkuste to znovu."
     },
     "sourceFindings": {
@@ -49354,7 +49354,7 @@
         "proposals": "Koncept má nevyřízené návrhy z obnovy. Nejdřív je převezměte nebo zamítněte, pak půjde rozhodovat po skupinách.",
         "sourceStale": "Podklady se od založení konceptu změnily. Nejdřív koncept obnovte.",
         "rulesChanged": "Pravidla výpočtu se od založení konceptu změnila. Nejdřív koncept obnovte.",
-        "noSchema": "Nejdřív zvolte daňové postavení poplatníka."
+        "noSchema": "Koncept nemá daňové postavení poplatníka. Zvolte ho a koncept obnovte, pak půjde rozhodovat po skupinách."
       },
       "blockedAction": {
         "sourceStale": "Obnovit koncept",

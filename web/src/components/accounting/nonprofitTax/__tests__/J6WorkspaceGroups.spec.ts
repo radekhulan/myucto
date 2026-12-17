@@ -123,7 +123,7 @@ describe('J6 workspace source groups', () => {
     w.unmount()
   })
 
-  it('moves focus to pending restore proposals and to the posture choice', async () => {
+  it('moves focus to pending restore proposals; a posture already chosen is taken over by the restore', async () => {
     api.currentDraft.mockResolvedValue({ draft, capabilities: { ...capabilities, pending_proposals: 2 }, legal_profile: legal, decision_schema: {} })
     api.proposals.mockResolvedValue({ rows: [], after: null })
     const w = render(true)
@@ -134,8 +134,29 @@ describe('J6 workspace source groups', () => {
     expect(document.activeElement).toBe(w.get('[data-test=carry-proposals]').element)
     stub.vm.$emit('resolve', 'noSchema')
     await flushPromises()
+    expect(document.activeElement).toBe(w.get('[data-test=restore-panel]').element)
+    w.unmount()
+  })
+
+  it('moves focus to the posture choice while the draft has no valid posture', async () => {
+    api.currentDraft.mockResolvedValue({ draft: { ...draft, header: { profile: { kind: '', evidence: '' } } }, capabilities, legal_profile: legal, decision_schema: null })
+    const w = render(true)
+    const stub = await groupsMode(w)
+    stub.vm.$emit('resolve', 'noSchema')
+    await flushPromises()
+    expect(w.find('[data-test=restore-panel]').exists()).toBe(false)
     expect(document.activeElement).toBe(w.get('[data-test=profile-kind]').element)
     w.unmount()
+  })
+
+  it('does not leave the groups for the rows while a group write runs', async () => {
+    const w = render()
+    const stub = await groupsMode(w)
+    stub.vm.$emit('running', true)
+    stub.vm.$emit('show-rows', { account_id: 41 })
+    await flushPromises()
+    expect(w.find('[data-test=groups-stub]').exists()).toBe(true)
+    expect(router.replace).not.toHaveBeenCalledWith(expect.objectContaining({ query: expect.objectContaining({ account_id: expect.anything() }) }))
   })
 
   it('offers the findings fix only while the live source has findings', async () => {

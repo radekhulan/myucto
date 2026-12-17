@@ -22,10 +22,14 @@ const cost: J6DecisionTitleFields = { top, facts: [] }
 const excluded: J6DecisionTitleFields = { top: { ...top, deductible_cents: { required: true, allowed: true, type: 'cents', values: [0] } }, facts: [] }
 const interest: J6DecisionTitleFields = { top: { ...top, deductible_cents: { ...off, type: 'cents' } }, facts: [
   { key: 'gross_interest_cents', type: 'cents', required: true }, { key: 'withholding_cents', type: 'cents', required: true }] }
+// Hrubý úrok a srážka jen při konečné srážkové dani: pole na řádek vyvolá až volba způsobu zdanění.
+const withheld: J6DecisionTitleFields = { top: { ...top, deductible_cents: { ...off, type: 'cents' },
+  final_method: { required: true, allowed: true, type: 'enum', values: ['return', 'final_withholding'] } }, facts: [
+  { key: 'gross_interest_cents', type: 'cents', required: true, requires: { final_method: 'final_withholding' } }] }
 const membership: J6DecisionTitleFields = { top: { ...top, deductible_cents: { ...off, type: 'cents' } }, facts: [{ key: 'qualifying_membership', type: 'boolean', required: true }] }
 const kindSchema = (titles: string[], fields: Record<string, J6DecisionTitleFields>) => ({ titles, title_fields: fields })
 const schema = {
-  revenue: kindSchema(['membership', 'bank_interest'], { membership, bank_interest: interest }),
+  revenue: kindSchema(['membership', 'bank_interest', 'withheld_interest'], { membership, bank_interest: interest, withheld_interest: withheld }),
   expense: kindSchema(['cost', 'excluded_cost'], { cost, excluded_cost: excluded }),
   fund_release: kindSchema([], {}), receipt: kindSchema([], {}), fund_decrease: kindSchema([], {}), svj_owner: { ...kindSchema([], {}), by_legal_basis: {} },
 } as J6DecisionSchema
@@ -115,6 +119,20 @@ describe('J6GroupDecisionPanel', () => {
     expect(find(wrapper, 'fact-gross_interest_cents').exists()).toBe(false)
     expect(find(wrapper, 'fact-withholding_cents').exists()).toBe(false)
     expect(find(wrapper, 'group-check').attributes('disabled')).toBeDefined()
+  })
+
+  it('keeps the choice that brought per-row fields so it can be taken back', async () => {
+    const wrapper = render({ group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) })
+    await find(wrapper, 'group-title').setValue('withheld_interest')
+    await find(wrapper, 'decision-evidence').setValue('Synthetic evidence')
+    await find(wrapper, 'decision-final_method').setValue('final_withholding')
+    expect(find(wrapper, 'group-per-row').exists()).toBe(true)
+    expect(find(wrapper, 'fact-gross_interest_cents').exists()).toBe(false)
+    expect(find(wrapper, 'group-check').attributes('disabled')).toBeDefined()
+    expect((find(wrapper, 'decision-evidence').element as HTMLInputElement).value).toBe('Synthetic evidence')
+    await find(wrapper, 'decision-final_method').setValue('return')
+    expect(find(wrapper, 'group-per-row').exists()).toBe(false)
+    expect(find(wrapper, 'group-check').attributes('disabled')).toBeUndefined()
   })
 
   it('requires one of the declared cohorts of the activity before the check', async () => {

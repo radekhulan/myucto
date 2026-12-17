@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Tax;
 
+use MyInvoice\I18n\Locale;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\ApiScopeMiddleware;
@@ -344,7 +345,8 @@ final class J6SourceGroupsHttpTest extends TestCase
 
         // Odmítnutá šablona: náhled skončí na prvním řádku podkladu stejnou chybou, jakou ověření hlásí u téhož řádku.
         [$status, $refused] = $this->check($path, $revision, $zero, $costTemplate, 'full', array_column($none['decisions'], 'source_id'));
-        self::assertSame([422, 'nonprofit_tax_group_rows_invalid'], [$status, $refused['error']['code']], 'Rozhodnuté řádky do dávky nepatří.');
+        self::assertSame([422, 'nonprofit_tax_group_rows_invalid', $none['decisions'][0]['source_id']], [$status, $refused['error']['code'], $refused['error']['source_id'] ?? null],
+            'Rozhodnuté řádky do dávky nepatří; chyba pojmenuje první z nich.');
         $revision = $this->patch($path, 'decisions', $revision, [], array_map(static fn (array $item): array => ['source_id' => $item['source_id']], $none['decisions']));
         [, $refused] = $this->check($path, $revision, $zero, $costTemplate, 'full', $ids($zero));
         $revision = $this->patch($path, 'decisions', $revision, array_map(static fn (string $id): array => ['source_id' => $id,
@@ -358,7 +360,7 @@ final class J6SourceGroupsHttpTest extends TestCase
 
     /**
      * Šablona s polem na řádek (úrok úzkého VPP mimo nadační jistinu: hrubý úrok a srážka) a skupina rozhodovaná po řádku
-     * jsou 422 `group_template_per_row`; úrok z nadační jistiny pole na řádek nemá. Řádek cizí skupiny, rozhodnutý nebo
+     * jsou 422 `nonprofit_tax_group_template_per_row`; úrok z nadační jistiny pole na řádek nemá. Řádek cizí skupiny, rozhodnutý nebo
      * mimo snímek je 422, jiná revize 409, chybný tvar 400. Nedoložený druh činnosti řádek odmítne (ne chyba serveru).
      */
     public function testCheckRefusesPerRowTemplatesAndForeignRows(): void
@@ -376,18 +378,38 @@ final class J6SourceGroupsHttpTest extends TestCase
         $ids = fn (string $group): array => array_column($this->rows($path, $group, true), 'source_id');
         $bank = ['title' => 'bank_interest', 'evidence' => 'Syntetický výpis', 'facts' => ['domestic_bank_account' => true, 'foundation_endowment' => false]];
         [$status, $body] = $this->check($path, $revision, $interest, $bank, null, $ids($interest));
-        self::assertSame([422, 'group_template_per_row', 'facts.gross_interest_cents'], [$status, $body['error']['code'], $body['error']['field'] ?? null]);
+        self::assertSame([422, 'nonprofit_tax_group_template_per_row', 'facts.gross_interest_cents'], [$status, $body['error']['code'], $body['error']['field'] ?? null]);
         $bank['facts'] = ['domestic_bank_account' => true, 'foundation_endowment' => true, 'foundation_purpose_only' => true];
         [$status, $body] = $this->check($path, $revision, $interest, $bank, null, $ids($interest));
         self::assertSame([200, 0], [$status, $body['refused']], json_encode($body));
+        // Údaj na řádek mimo podmínku by se zapsal do všech řádků skupiny: šablona s ním neprojde.
+        [$status, $body] = $this->check($path, $revision, $interest, ['facts' => $bank['facts'] + ['gross_interest_cents' => 12345]] + $bank, null, $ids($interest));
+        self::assertSame([422, 'nonprofit_tax_group_template_per_row', 'facts.gross_interest_cents'], [$status, $body['error']['code'], $body['error']['field'] ?? null]);
+        $locale = Locale::current();
+        Locale::set('en');
+        try {
+            [, $english] = $this->check($path, $revision, $interest, ['facts' => $bank['facts'] + ['gross_interest_cents' => 12345]] + $bank, null, $ids($interest));
+        } finally {
+            Locale::set($locale);
+        }
+        self::assertSame('The template requires a value that belongs to a single row. Decide these rows one by one.', $english['error']['message'] ?? null, json_encode($english));
         [$status, $body] = $this->check($path, $revision, 'fund_release|' . $this->accounts['644'] . '|main|' . $this->kind . '|out_of_scope', $bank, null, $ids($interest));
-        self::assertSame([422, 'group_template_per_row'], [$status, $body['error']['code']]);
+        self::assertSame([422, 'nonprofit_tax_group_template_per_row'], [$status, $body['error']['code']]);
         // Druh činnosti tábora koncept nedokládá: pravidla řádek odmítnou jako náhled (chyba řádku u pole druhu činnosti),
         // server neselže. Odmítnutý řádek nese doklad, ne jen id řádku deníku.
         [$status, $body] = $this->check($path, $revision, $camp, $bank, null, $ids($camp));
         self::assertSame([200, 1, 'nonprofit_tax_facts_incomplete', 'activity_kind_id', 'Druh činnosti řádku nemá v konceptu doložení.'], [$status, $body['refused'],
             $body['errors'][0]['code'], $body['errors'][0]['field'], $body['errors'][0]['message']], json_encode($body));
         self::assertSame('SYN-G-1', $body['lines'][$body['errors'][0]['source_id']]['document_no'] ?? null, json_encode($body['lines'] ?? null));
+        // Hláška odmítnutého řádku jde v odpovědi 200 mimo Json::error: v anglickém rozhraní ji ověření přeloží samo.
+        $locale = Locale::current();
+        Locale::set('en');
+        try {
+            [, $english] = $this->check($path, $revision, $camp, $bank, null, $ids($camp));
+        } finally {
+            Locale::set($locale);
+        }
+        self::assertSame('The activity kind of the row is not documented in the draft.', $english['errors'][0]['message'] ?? null, json_encode($english));
         // Řádek bez druhu činnosti má zjištění podkladu: ve skupině je výjimkou a do skupinového zápisu nejde (řeší se zjištění).
         $neutral = 'revenue|' . $this->accounts['602'] . '|main||out_of_scope';
         self::assertSame([1, 0, ['finding' => 1]], [$this->summary($path)[$neutral]['rows'] ?? null, $this->summary($path)[$neutral]['writable'] ?? null,

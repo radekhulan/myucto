@@ -74,8 +74,9 @@ const fields = computed(() => fieldsFor(props.schema, kind.value, title.value))
 const facts = computed(() => activeFacts(fields.value, values.value, null))
 /** Pole na řádek, která šablona titulu vyžaduje: skupinu pak nejde rozhodnout jednou šablonou. */
 const perRow = computed(() => facts.value.filter(field => PER_ROW_FACTS.has(field.key)))
-// Pole na řádek se nikdy nevykreslí: titul s nimi formulář nahradí upozorněním (`perRow`).
-const plainFacts = computed(() => facts.value.filter(field => !ownControl(field)))
+// Pole na řádek se nevykreslí, místo nich je upozornění (`perRow`); ostatní pole zůstanou, aby šlo volbu, která pole
+// na řádek vyvolala (způsob zdanění, nadační jistina), vrátit.
+const plainFacts = computed(() => facts.value.filter(field => !ownControl(field) && !PER_ROW_FACTS.has(field.key)))
 const top = (key: J6DecisionTopKey) => topField(fields.value, key, values.value, null)
 const legalBasis = computed(() => top('legal_basis'))
 const deductible = computed(() => top('deductible_cents'))
@@ -245,7 +246,7 @@ const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error =
         <p v-if="perRow.length" data-test="group-per-row" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">
           {{ t('nonprofitTaxJ6.groups.perRow', { fields: perRow.map(field => factFieldLabel(t, te, field.key)).join(', ') }) }}
         </p>
-        <J6DecisionFields v-else-if="fields" v-model:values="values" :facts="plainFacts" :legal-basis="legalBasis" :final-regime="finalRegime" :final-method="finalMethod"
+        <J6DecisionFields v-if="fields" v-model:values="values" :facts="plainFacts" :legal-basis="legalBasis" :final-regime="finalRegime" :final-method="finalMethod"
           :editable="editable && !running" :problem="problem" :options="options">
           <fieldset v-if="expense" class="space-y-1">
             <legend class="mb-1 text-sm">{{ t('nonprofitTaxJ6.deductibleBeforeFunding') }}<RequiredMark /></legend>

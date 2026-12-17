@@ -46147,7 +46147,7 @@
       "nonprofit_tax_draft_proposal_not_found": "The carry-over proposal no longer exists. Reload the overview.",
       "nonprofit_tax_draft_proposal_conflict": "You edited the record after the restore; the proposal would overwrite your change. Discard the proposal or revert the change.",
       "nonprofit_tax_draft_proposals_none": "The draft has no unresolved carry-over proposals.",
-      "group_template_per_row": "The template needs a value that belongs to a single row. Decide these rows one by one.",
+      "nonprofit_tax_group_template_per_row": "The template needs a value that belongs to a single row. Decide these rows one by one.",
       "nonprofit_tax_group_rows_invalid": "The batch rows no longer match the group. Reload the group summary and try again."
     },
     "sourceFindings": {
@@ -46599,7 +46599,7 @@
         "proposals": "The draft has pending restore proposals. Apply or dismiss them first, then you can decide by groups.",
         "sourceStale": "The source has changed since the draft was opened. Restore the draft first.",
         "rulesChanged": "The calculation rules have changed since the draft was opened. Restore the draft first.",
-        "noSchema": "Choose the taxpayer's tax posture first."
+        "noSchema": "The draft has no tax posture of the taxpayer. Choose it and restore the draft, then you can decide by groups."
       },
       "blockedAction": {
         "sourceStale": "Restore draft",

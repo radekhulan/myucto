@@ -558,6 +558,8 @@ function groupRunningChanged(value: boolean) {
 }
 /** „Zobrazit řádky“ skupiny: tabulka podkladu s filtrem skupiny (filtr tabulky žije v URL). */
 async function showGroupRows(filter: J6SourceFilter) {
+  // Odpojení souhrnu skupin by uprostřed zápisu ukončilo smyčku dávek.
+  if (groupRunning.value) return
   await router.replace({ query: sourceFilterToQuery(route.query, filter) }).catch(() => {})
   sourceMode.value = 'rows'
 }
@@ -663,7 +665,8 @@ async function resolveGroupBlock(block: J6GroupBlock) {
     return focusTarget(findings?.$el as HTMLElement | undefined)
   }
   if (block === 'proposals') return focusTarget(proposalsPanel.value?.$el as HTMLElement | undefined)
-  if (block === 'noSchema') focusTarget(profileSelect.value)
+  // Schéma rozhodnutí plyne z postavení v hlavičce konceptu: zvolené postavení převezme až obnova konceptu.
+  if (block === 'noSchema') return canRestore.value && profileValid.value ? openRestore() : focusTarget(profileSelect.value)
 }
 /** @returns true, když změna proběhla */
 async function mutate(run: () => Promise<J6DraftEnvelope>, reload: Tab): Promise<boolean> {
@@ -892,7 +895,7 @@ onMounted(() => {
       </div>
       <J6SourceGroups v-if="active === 'source' && !stale && sourceMode === 'groups'" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
         :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :busy="busy" :reload-token="sourceKey"
-                :resolvable="groupResolvable" :restore-disabled="!canRestore || !profileValid" :restore-reason="restoreReason"
+        :resolvable="groupResolvable" :restore-disabled="!canRestore || !profileValid" :restore-reason="restoreReason"
         @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @show-rows="showGroupRows" @resolve="resolveGroupBlock" />
       <J6SourceTable v-else-if="active === 'source' && !stale" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
         :as-of="periodEnd" :editable="editable" @assess="assessSource" @rows="sourceLoaded" @failed="report" />

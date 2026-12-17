@@ -20,7 +20,7 @@ use PDO;
  *
  * Šablona nenese pole, která se liší řádek od řádku: uznatelnou část určí volba `full` (celá částka řádku) nebo `none`
  * (nula) a šablonu, které schéma rozhodnutí nabídne pole na řádek ({@see PER_ROW_FACTS}), odmítne celou
- * (`group_template_per_row`). Rozhodují pole schématu pro titul a postavení ({@see NonprofitTaxDecisionSchema}),
+ * (`nonprofit_tax_group_template_per_row`). Rozhodují pole schématu pro titul a postavení ({@see NonprofitTaxDecisionSchema}),
  * ne seznam účtů. Ověřené rozhodnutí vrací služba po řádcích; klient zapíše právě je.
  */
 final readonly class J6GroupTemplateCheck
@@ -67,7 +67,7 @@ final readonly class J6GroupTemplateCheck
     public function check(J6DraftContext $context, array $draft, callable $chunk, array $key, array $template, ?string $deductible, array $sourceIds): array
     {
         if (in_array($key['branch'], J6SourceGroupKey::ROW_ONLY_BRANCHES, true)) {
-            throw new NonprofitTaxAssessmentException('group_template_per_row', 'Řádky této skupiny se rozhodují jednotlivě.', 422);
+            throw new NonprofitTaxAssessmentException('nonprofit_tax_group_template_per_row', 'Řádky této skupiny se rozhodují jednotlivě.', 422);
         }
         if (array_key_exists('deductible_cents', $template)) throw new \InvalidArgumentException('Template must not carry a deductible amount.');
         $expense = str_starts_with($key['branch'], 'expense');
@@ -118,10 +118,13 @@ final readonly class J6GroupTemplateCheck
         $title = $template['title'] ?? null;
         $fields = is_array($schema) && is_string($title) ? ((array) $schema['title_fields'])[$title] ?? null : null;
         if ($fields === null) return;
+        $facts = is_array($template['facts'] ?? null) ? $template['facts'] : [];
         foreach ($fields['facts'] as $fact) {
             if (!in_array($fact['key'], self::PER_ROW_FACTS, true)) continue;
-            if (self::satisfied($fact['requires'] ?? [], $template)) {
-                throw new NonprofitTaxAssessmentException('group_template_per_row', 'Šablona vyžaduje údaj, který patří jednomu řádku. Rozhodněte tyto řádky jednotlivě.',
+            // Údaj na řádek nepatří do šablony ani mimo podmínku: zapsal by se do všech řádků skupiny a pravidla by ho četla,
+            // jakmile by se podmínka u jednoho řádku splnila.
+            if (array_key_exists($fact['key'], $facts) || self::satisfied($fact['requires'] ?? [], $template)) {
+                throw new NonprofitTaxAssessmentException('nonprofit_tax_group_template_per_row', 'Šablona vyžaduje údaj, který patří jednomu řádku. Rozhodněte tyto řádky jednotlivě.',
                     422, 'facts.' . $fact['key']);
             }
         }
@@ -182,7 +185,7 @@ final readonly class J6GroupTemplateCheck
             if ($item === null || J6SourceGroupKey::encode(J6SourceGroupKey::of($item['row'])) !== $wanted
                 || J6SourceGroupKey::exception($item['row'], $codes) !== null || isset($decided['line:' . $line])) {
                 throw new NonprofitTaxAssessmentException('nonprofit_tax_group_rows_invalid',
-                    'Dávka obsahuje řádek, který do skupinového zápisu nepatří. Načtěte řádky skupiny znovu.', 422);
+                    'Dávka obsahuje řádek, který do skupinového zápisu nepatří. Načtěte řádky skupiny znovu.', 422, null, 'line:' . $line);
             }
             $rows['line:' . $line] = $item['row'];
         }

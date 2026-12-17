@@ -6,6 +6,8 @@ namespace MyInvoice\Action\Accounting\Closing;
 
 use MyInvoice\Action\Accounting\AccountingActionSupport;
 use MyInvoice\Http\Json;
+use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
@@ -337,6 +339,9 @@ final class J6NonprofitTaxAction
             $result = $this->groupCheck->check($context, $draft, $this->queries->sourceChunks($context), $key, $body['template'],
                 $body['deductible'] ?? null, $body['source_ids']);
             $this->queries->assertCurrent($context);
+            // Hlášky odmítnutých řádků jdou v odpovědi 200, ne přes Json::error: přeloží se stejně jako chyba náhledu.
+            $result['errors'] = array_map(static fn (array $error): array => ['message' => ErrorCatalog::lookup($error['message'], Locale::current())] + $error,
+                $result['errors']);
             // Odmítnuté řádky s dokladem, datem a protistranou (jako kolekce konceptu), ne jen s id řádku deníku.
             return ['revision' => $draft['revision_no']] + $result + ['lines' => $this->lines($request, $supplier, $result['errors'], ['source_id'])];
         });
