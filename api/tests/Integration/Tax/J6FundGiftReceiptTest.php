@@ -302,6 +302,16 @@ final class J6FundGiftReceiptTest extends TestCase
             } catch (NonprofitTaxAssessmentException $failure) {
                 self::assertStringContainsString('úplné průkazné sémantické členění', $failure->getMessage());
             }
+            $findings = [];
+            $cursor = null;
+            do {
+                $page = $this->container->get(NonprofitTaxSnapshotBatchReader::class)->page($this->supplier, $this->periods[2026], $cursor, 500, false);
+                foreach ($page->findings as $finding) $findings['line:' . $finding['line_id']] = true;
+                $cursor = $page->nextCursor;
+            } while ($cursor !== null);
+            $pool = array_keys(array_filter($rows, static fn (array $row): bool => !isset($row['allocation']) && $row['id'] !== 'line:' . $release));
+            self::assertCount(2, $pool, 'Kompenzace a kompenzace zrušení.');
+            self::assertEqualsCanonicalizing($pool, array_keys($findings), 'Nálezy nesou jen kompenzace, zdroj má členění doplněné.');
             return;
         }
         $assessment = $this->confirm(2026, 'non_vpp', $decisions);
@@ -321,8 +331,9 @@ final class J6FundGiftReceiptTest extends TestCase
     /**
      * Známý limit: potvrzení pozdějšího roku s financováním (pooly, vazby) přepočítává otisky dřívějších potvrzených posouzení
      * stránkovanou čtečkou, takže odmítnutí dřívějšího období (zde neodstraněná dřívější alokace zúčtování fondu) zastaví
-     * i potvrzení dalšího roku. Potvrzení bez financování historii nečte a projde; po zrušení alokace v jejím období je
-     * potvrzené posouzení 2026 jen neaktuální a pozdější rok projde i s financováním.
+     * i potvrzení dalšího roku (stačí pool ze stejného roku). Potvrzení bez financování historii nečte a projde; po zrušení
+     * alokace v jejím období projde pozdější rok i s financováním. Kde zrušení v období alokace nejde (schválené či uzamčené
+     * období, starší zrušení přes období), zůstává pozdější rok s financováním odmítnutý: otevřená otázka pro maintainera.
      */
     public function testRefusedEarlierPeriodAlsoStopsConfirmingLaterYear(): void
     {
@@ -343,8 +354,8 @@ final class J6FundGiftReceiptTest extends TestCase
             [array_replace_recursive($this->nonbusinessCost($cost, 10000), ['payload' => ['final_regime' => 'subject']])], $key, $method, $pools);
         self::assertNotSame(0, $later([], 'without-funding')['id'], 'Bez financování se historie nepřepočítává.');
         $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $later([['pool_kind' => 'expense', 'anchor' => 'line:' . $cost,
-            'payload' => ['evidence' => self::EVIDENCE]]], 'with-funding'), 'je rozdělené dřívější společnou alokací');
-        // Cesta ven: zrušení v období alokace; potvrzené posouzení 2026 je pak jen neaktuální a pozdější rok projde.
+            'payload' => ['evidence' => self::EVIDENCE]]], 'with-funding'), 'Alokaci zrušte ke dni v období 1. 1. 2026 – 31. 12. 2026');
+        // Cesta ven: zrušení v období alokace, pak pozdější rok projde i s financováním.
         (new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($this->db, new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter(
             $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class))))->cancel($this->supplier, ['batch_id' => $batch['id'],
             'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel']);

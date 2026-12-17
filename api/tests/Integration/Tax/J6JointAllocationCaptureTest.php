@@ -445,16 +445,31 @@ final class J6JointAllocationCaptureTest extends TestCase
     }
 
     /**
-     * Známý limit (shodně se starší čtečkou v masteru): po zrušení alokace modul alokací dovolí zdrojový zápis odúčtovat
+     * Známý limit (shodně se starší čtečkou v masteru): po zrušení alokace modul alokací dovolí zdrojový zápis odúčtovat, přepsat
      * i změnit, zrušená dávka ale v období zůstává a původ jejích cílů pak nejde doložit. Zachycení odmítne 409, nepočítá tiše.
      */
     #[DataProvider('changedSourceOfCancelledAllocation')]
-    public function testChangedSourceOfCancelledAllocationIsRefusedLikeLegacyReader(bool $purge, bool $rebook = false): void
+    public function testChangedSourceOfCancelledAllocationIsRefusedLikeLegacyReader(bool $purge, bool $rebook = false, bool $rewrite = false): void
     {
         $source = $this->post('100.00', true);
         $batch = $this->allocate($source, 'apply');
         $this->allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
             'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel']);
+        if ($rewrite) {
+            // Přeúčtování zdrojového dokladu (PostingService::rewriteExisting): zápis zůstane, řádky dostanou nová id.
+            $entry = $this->pdo->query("SELECT e.* FROM journal_entries e JOIN journal_entry_lines l ON l.entry_id=e.id WHERE l.id={$source}")->fetch(PDO::FETCH_ASSOC);
+            $dimensions = [];
+            foreach (['activity', 'activity_kind', 'tax_regime'] as $axis) $dimensions[$this->catalog[$axis]['id']] = $this->cells[0][$axis];
+            $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class)->replace((int) $entry['id'], ['supplier_id' => $this->supplier,
+                'period_id' => (int) $entry['period_id'], 'entry_date' => $entry['entry_date'], 'description' => $entry['description'],
+                'source_type' => $entry['source_type'], 'posted_at' => $entry['posted_at']],
+                [['account_id' => $this->accounts['518'], 'side' => 'debit', 'amount' => '100.00', 'dimensions' => $dimensions,
+                    'dimension_origins' => array_fill_keys(array_keys($dimensions), ['origin' => 'explicit', 'ref' => null])],
+                    ['account_id' => $this->accounts['221'], 'side' => 'credit', 'amount' => '100.00']]);
+            self::assertFalse($this->pdo->query("SELECT 1 FROM journal_entry_lines WHERE id={$source}")->fetchColumn(), 'Přepis zápisu dává řádkům nová id.');
+            $this->assertBothRefuseJointChanged();
+            return;
+        }
         if ($rebook) {
             // Přeúčtování zdroje službou deníku: guard alokací po zrušení (bez nároku) změnu pustí.
             $entry = $this->pdo->query("SELECT e.id, e.row_version FROM journal_entries e JOIN journal_entry_lines l ON l.entry_id=e.id WHERE l.id={$source}")->fetch(PDO::FETCH_ASSOC);
@@ -481,7 +496,8 @@ final class J6JointAllocationCaptureTest extends TestCase
 
     public static function changedSourceOfCancelledAllocation(): array
     {
-        return ['odúčtování' => [true], 'změna částky' => [false], 'přeúčtování na jiný účet' => [false, true]];
+        return ['odúčtování' => [true], 'změna částky' => [false], 'přeúčtování na jiný účet' => [false, true],
+            'přepis zápisu s novými id' => [false, false, true]];
     }
 
     public static function changedRoles(): array

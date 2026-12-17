@@ -1211,9 +1211,13 @@ a uvede zápis i období. Alokaci zrušenou dříve v jiném období, než je ob
 alokace, posouzení nepřijme; ve schváleném nebo uzamčeném období alokaci zrušit nelze.
 Po zrušení v období alokace nese vazbu na přijetí daru zdrojový řádek 648. Řádky
 alokace a jejího zrušení se po kombinacích vyruší; v posouzení je zařaďte
-jednotně (například hromadně), jinak by se jejich součet nevyrovnal.
-Dokud alokace zrušená není, odmítne posouzení i potvrzení pozdějšího roku, které
-pracuje s financováním z dřívějších let; po zrušení projde.
+jednotně (například hromadně), jinak by se jejich součet nevyrovnal. Má-li zdroj
+zúčtování prázdné členění, nese ho i kompenzace v zápisu alokace a doplnění na
+zdroji posouzení zatím neodblokuje.
+Dokud alokace v období alokace zrušená není, odmítne se i potvrzení pozdějšího
+roku, které pracuje s financováním (pooly nebo vazbami na zdroje financování).
+To platí i tam, kde alokaci zrušit nejde (schválené nebo uzamčené období, alokace
+zrušená dříve v jiném období).
 
 Při tvorbě váženého klíče lze načíst **Návrh vah podle výnosů**. Zdrojové
 období je samostatné a oba jeho krajní dny jsou zahrnuté. Návrh sčítá
