@@ -1235,12 +1235,14 @@ Předběžné daňové zařazení nenahrazuje potvrzené daňové posouzení.
 Zrušená alokace se v podkladech daňového posouzení činností vyrovná: alokační
 zápis ani protizápis do podkladů nevstupují a zdrojový řádek se posuzuje jako
 běžný řádek se svým členěním. Zdrojový doklad pak jde opravit i odúčtovat.
-Posouzení potvrzené dřív platí dál. Opravíte-li zdroj zrušené alokace v roce,
-který je ještě otevřený, posouzení zastará a potvrďte ho znovu. Rozepsaný
-koncept z dřívějška obnovte. Byla-li alokace dříve zrušena v jiném účetním období,
-než je období alokace, v období alokace platí: účet, stranu ani částku zdrojového
-řádku neměňte a zdrojový zápis nemažte, podklady by původ jejích cílů nedoložily.
-Opravu zaúčtujte samostatným opravným zápisem.
+Posouzení potvrzené dřív platí dál, dokud zdroj neopravíte. Opravíte-li zdroj
+zrušené alokace v roce, který je ještě otevřený, posouzení zastará a potvrďte ho
+znovu. Rozepsaný koncept z dřívějška obnovte. Byla-li alokace dříve zrušena
+v jiném účetním období, než je období alokace, v období alokace platí: účet,
+stranu ani částku zdrojového řádku neměňte a zdrojový zápis nemažte. Po takové
+změně podklady daňového posouzení obou období původ cílů alokace nedoloží
+a skončí chybou, dokud zdrojový řádek nevrátíte do původní podoby. Opravu
+zaúčtujte samostatným opravným zápisem.
 
 Náhled a historii může číst uživatel s právem číst účetnictví. Klíče,
 zaúčtování a storno vyžadují právo zápisu a přihlášení přes web nebo API

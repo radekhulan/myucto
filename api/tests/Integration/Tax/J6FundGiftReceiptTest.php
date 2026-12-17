@@ -300,6 +300,13 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertSame($earlierRules, J6SourceRules::of(json_decode((string) $manifest->fetchColumn(), true)));
         $rules = $this->container->get(J6RevisionRules::class);
         $latest = fn (): array => $this->container->get(NonprofitTaxAssessmentRepository::class)->latest($this->supplier, $this->periods[2026], false);
+        // Bez revize vrací pravidla bez čtení období i v kontejneru se starší verzí (dřív null jako revize).
+        set_error_handler(static fn (int $no, string $message): never => throw new \ErrorException($message, 0, $no));
+        try {
+            self::assertSame(J6SourceRules::LATEST, $this->rulesContainer($earlierRules)->get(J6RevisionRules::class)->forRevision(null));
+        } finally {
+            restore_error_handler();
+        }
         $check = fn (): array => $this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2026], true);
         self::assertSame($earlierRules, $rules->forRevision($latest()));
         self::assertSame([[], []], [$check()['findings'], $check()['warnings']], 'Otevřené období: revize beze změny dat platí.');

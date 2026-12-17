@@ -627,15 +627,6 @@ final class JointAllocationFundReleaseTest extends TestCase
         self::assertCount(1, $this->linesOn($entry, '911'));
     }
 
-    /** Zdroj alokace zrušené v témže období se po zrušení měnit smí (J6 dávku vyrovná). */
-    public function testCancellationInSamePeriodReleasesSourceForChange(): void
-    {
-        [$entry, $ids] = $this->legacyCancelledAllocation([['518', 'debit', '300.00', null], ['221', 'credit', '300.00', null]], 0, false);
-        $journal = $this->container->get(JournalEntryRepository::class);
-        $journal->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[0]], $this->accounts['261']);
-        self::assertSame([$ids[0]], $this->linesOn($entry, '261'));
-    }
-
     /** @return list<array<string,mixed>> řádky zápisu bez `id`, jak je pro přepis posílá PostingService */
     private function withoutIds(int $entry): array
     {

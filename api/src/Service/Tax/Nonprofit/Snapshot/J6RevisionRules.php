@@ -62,7 +62,7 @@ final class J6RevisionRules
     public function forRevision(?array $revision, bool $currentRead = false): string
     {
         $rules = J6SourceRules::forRevision($revision, $this->manifests, $currentRead);
-        if ($rules === $this->rules) return $rules;
+        if ($revision === null || $rules === $this->rules) return $rules;
         [$supplierId, $periodId] = [(int) $revision['supplier_id'], (int) $revision['period_id']];
         return $this->periodOpen($supplierId, $periodId, $currentRead) && $this->superseded($rules, $supplierId, $periodId, $currentRead, true)
             ? $this->rules : $rules;
