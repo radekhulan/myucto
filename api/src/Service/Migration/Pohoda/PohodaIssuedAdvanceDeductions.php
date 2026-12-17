@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Pohoda;
 
 use MyInvoice\Infrastructure\Database\Connection;
-use MyInvoice\Service\Accounting\AdvanceSettlementEvidenceReader;
-use MyInvoice\Service\Invoice\IssuedCzkAmounts;
+use MyInvoice\Repository\AdvanceDeductionRepository;
+use MyInvoice\Repository\SaldoRepository;
 use PDO;
 
 /**
@@ -20,9 +20,8 @@ use PDO;
  *      (POHODA páruje čerpání symbolem zálohy), u více záloh se stejným symbolem od nejstarší,
  *   2. číslo zálohy (nebo jejího daňového dokladu k platbě) v textu položky konečné faktury,
  *      typicky odpočtový řádek „Odpočet zálohy 25V110016" ({@see InvoiceImporter}), v pořadí
- *      položek; čerpá se nejvýš zůstatek zálohy,
- *   3. jen faktura, které symbol ani text nic neříkají: zálohy téhož odběratele od nejstarší,
- *      nejvýš do jejich zůstatku.
+ *      položek,
+ *   3. jen faktura, které symbol ani text nic neříkají: zálohy téhož odběratele od nejstarší.
  * Všechny tři kroky berou jen zálohu téhož odběratele vystavenou nejpozději k DUZP konečné
  * faktury (bez DUZP k datu vystavení). Odkaz textem nebo symbolem připouští i zálohu
  * vystavenou mezi DUZP a vystavením faktury: doklad může uvádět jen to, co v den vystavení
@@ -31,8 +30,13 @@ use PDO;
  * Kroky 1 a 2 se provedou pro všechny faktury dřív než krok 3, takže faktura s dřívějším
  * datem nevyčerpá podle data zálohu, kterou výslovně odečítá pozdější faktura.
  *
- * Zůstatek zálohy = přijatá úhrada v Kč − strana čerpání faktur navázaných na proformu
- * (`parent_invoice_id`) − čerpání po dvojicích, které se nepřepočítává.
+ * Zůstatek zálohy je její otevřená částka v saldokontu 324 ({@see SaldoRepository::openItems()},
+ * stejně jako párování převodu Money S3): přijatá úhrada zaúčtovaná na 324 snížená o čerpání
+ * navázanými doklady, po dvojicích i odpočtovými řádky. Záloha, kterou saldokonto nevede jako
+ * otevřenou (vyrovnaná v deníku převodu, z doby před převodem, nezaúčtovaná úhrada), se
+ * nečerpá nikdy a čerpá se nejvýš do otevřené částky; přečerpat zálohu tak nejde. Odkaz
+ * v textu na takovou zálohu znamená „už vyrovnáno" ({@see UNMATCHED_SETTLED}), faktura se
+ * pak podle data nedoplňuje.
  */
 final class PohodaIssuedAdvanceDeductions
 {
@@ -43,6 +47,8 @@ final class PohodaIssuedAdvanceDeductions
     public const UNMATCHED_SYMBOL = 'symbol';
     public const UNMATCHED_TEXT = 'text';
     public const UNMATCHED_DATE = 'date';
+    /** Faktura odkazuje na zálohu, kterou saldokonto už vede jako vyrovnanou. */
+    public const UNMATCHED_SETTLED = 'settled';
 
     private const EPSILON = 0.005;
 
@@ -53,21 +59,21 @@ final class PohodaIssuedAdvanceDeductions
      *
      * `$finalIds = null`: konečné faktury bez jakéhokoli čerpání po dvojicích (převod),
      * potřeba = strana čerpání zápisů faktury na 324. Jinak jen zadané faktury a potřeba
-     * z `$needs` (opravný nástroj ji bere ze služby čerpání). `$excludeRowIds` = řádky
-     * čerpání, které se přepočítávají a zůstatek zálohy proto nesnižují. `$skipFinal`
-     * vyřadí fakturu (rok mimo převod).
+     * z `$needs` (opravný nástroj ji bere ze služby čerpání). `$capacity` = zůstatky záloh
+     * (bez něj {@see capacities()}); opravný nástroj je měří bez čerpání, které přepočítává.
+     * `$skipFinal` vyřadí fakturu (rok mimo převod).
      *
      * @param list<int>|null $finalIds
-     * @param list<int> $excludeRowIds
      * @param array<int,float>|null $needs
      * @param (callable(array<string,mixed>):bool)|null $skipFinal
+     * @param array<int,float>|null $capacity
      * @return array{advances:array<int,array<string,mixed>>, finals:list<array<string,mixed>>,
      *               deductions:array<int,array<int,float>>, methods:array<int,array<int,string>>,
      *               unmatched:array<int,array{amount:float,reason:string}>}
      */
-    public function plan(int $supplierId, ?array $finalIds = null, array $excludeRowIds = [], ?array $needs = null, ?callable $skipFinal = null): array
+    public function plan(int $supplierId, ?array $finalIds = null, ?array $needs = null, ?callable $skipFinal = null, ?array $capacity = null): array
     {
-        $advances = $this->advances($supplierId, $excludeRowIds);
+        $advances = $this->advances($supplierId, $capacity ?? $this->capacities($supplierId));
         if ($advances === [] || $finalIds === []) {
             return ['advances' => $advances, 'finals' => [], 'deductions' => [], 'methods' => [], 'unmatched' => []];
         }
@@ -86,6 +92,44 @@ final class PohodaIssuedAdvanceDeductions
             $finals[$i]['refs'] = self::textRefs($texts[$f['id']] ?? [], $index[$f['client']] ?? []);
         }
         return ['advances' => $advances, 'finals' => $finals] + self::allocate($advances, $finals);
+    }
+
+    /**
+     * Otevřené částky záloh v saldokontu 324 (záloha => Kč). Záloha, kterou saldokonto
+     * nevede jako otevřenou, ve výsledku není.
+     *
+     * @return array<int,float>
+     */
+    public function capacities(int $supplierId): array
+    {
+        $saldo = new SaldoRepository($this->db);
+        $account = $saldo->resolveAccount($supplierId, '324');
+        if ($account === null) {
+            return [];
+        }
+        $out = [];
+        foreach ($saldo->openItems($supplierId, (int) $account['id'], AdvanceDeductionRepository::ANY_DATE, '324') as $item) {
+            if ($item['doc_type'] !== 'invoice') {
+                continue;
+            }
+            // Přijatá záloha je na 324 dal - saldokonto ji vede se záporným znaménkem.
+            $remaining = -SaldoRepository::settlementAmounts((float) $item['booked_signed'], (float) $item['paid_ratio'])['remaining'];
+            if ($remaining >= 0.01) {
+                $out[(int) $item['doc_id']] = round($remaining, 2);
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Které z faktur mají stranu čerpání na 324 v zápisech, se kterými pravidlo počítá.
+     *
+     * @param list<int> $finalIds
+     * @return list<int>
+     */
+    public function finalIdsWithDeductionSide(int $supplierId, array $finalIds): array
+    {
+        return $finalIds === [] ? [] : array_column($this->finals($supplierId, $finalIds), 'id');
     }
 
     /**
@@ -147,12 +191,14 @@ final class PohodaIssuedAdvanceDeductions
                 }
             }
         }
-        // 2) Číslo zálohy v textu položek faktury.
+        // 2) Číslo zálohy v textu položek faktury. Záloha bez zůstatku už na začátku je
+        //    vyrovnaná jinak (deník, jiné čerpání): odkaz na ni je „už vyrovnáno".
         foreach ($finals as $f) {
             if (($f['refs'] ?? []) === []) {
                 continue;
             }
-            $explicit[$f['id']] = self::UNMATCHED_TEXT;
+            $settled = array_filter($f['refs'], static fn (int $id): bool => isset($advances[$id]) && (float) $advances[$id]['left'] < 0.01);
+            $explicit[$f['id']] = $settled !== [] ? self::UNMATCHED_SETTLED : self::UNMATCHED_TEXT;
             $limit = self::referenceLimit($f);
             foreach ($f['refs'] as $advanceId) {
                 $take($f, (int) $advanceId, self::METHOD_TEXT, $limit);
@@ -217,41 +263,25 @@ final class PohodaIssuedAdvanceDeductions
     }
 
     /**
-     * Zálohy firmy se zůstatkem k čerpání (vzestupně podle data vystavení).
+     * Zálohy firmy (vzestupně podle data vystavení) se zůstatkem podle `$capacity`.
      *
-     * @param list<int> $excludeRowIds
+     * @param array<int,float> $capacity
      * @return array<int,array{client:int, date:string, left:float, number:string}>
      */
-    private function advances(int $supplierId, array $excludeRowIds): array
+    private function advances(int $supplierId, array $capacity): array
     {
-        $s = $supplierId;
-        $account = "(ca.account_code LIKE '324%' OR COALESCE(pa.account_code, '') LIKE '324%')";
-        $advanceAccount = "fca.account_code LIKE '324%'";
-        $bankReceipt = AdvanceSettlementEvidenceReader::proformaBankReceiptCzkSql($advanceAccount);
-        $cashReceipt = AdvanceSettlementEvidenceReader::proformaCashReceiptCzkSql($advanceAccount);
-        $fallback = IssuedCzkAmounts::allocationSql('ipf', 'ip.amount', 'ip.amount');
-        $exclude = $excludeRowIds === [] ? '' : ' AND iad.id NOT IN (' . implode(',', array_map('intval', $excludeRowIds)) . ')';
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT id, client_id, issue_date, varsymbol FROM invoices
+              WHERE supplier_id = ? AND invoice_type = 'proforma' AND status NOT IN ('draft', 'cancelled')
+              ORDER BY issue_date, id"
+        );
+        $stmt->execute([$supplierId]);
         $out = [];
-        foreach ($this->db->pdo()->query(
-            "SELECT ipf.id, ipf.client_id, ipf.issue_date, ipf.varsymbol,
-                    (SELECT COALESCE(SUM(CASE WHEN ipf.import_amount_to_pay_czk IS NULL THEN ip.amount
-                                             ELSE COALESCE({$bankReceipt}, {$cashReceipt}, {$fallback}) END), 0)
-                       FROM invoice_payments ip WHERE ip.supplier_id = ipf.supplier_id AND ip.invoice_id = ipf.id) AS paid,
-                    (SELECT COALESCE(SUM(l.signed_amount), 0) FROM invoices ch
-                       JOIN journal_entries e ON e.supplier_id = ch.supplier_id AND e.source_type = 'invoice' AND e.source_id = ch.id AND e.reversed_by IS NULL
-                       JOIN journal_entry_lines l ON l.entry_id = e.id AND l.side = 'debit'
-                       JOIN chart_of_accounts ca ON ca.id = l.account_id LEFT JOIN chart_of_accounts pa ON pa.id = ca.parent_id
-                      WHERE ch.supplier_id = ipf.supplier_id AND ch.parent_invoice_id = ipf.id AND {$account}) AS linked,
-                    (SELECT COALESCE(SUM(iad.amount), 0) FROM invoice_advance_deductions iad
-                      WHERE iad.supplier_id = ipf.supplier_id AND iad.advance_invoice_id = ipf.id{$exclude}) AS deducted
-               FROM invoices ipf
-              WHERE ipf.supplier_id = {$s} AND ipf.invoice_type = 'proforma' AND ipf.status NOT IN ('draft', 'cancelled')
-              ORDER BY ipf.issue_date, ipf.id"
-        )->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $out[(int) $r['id']] = [
                 'client' => (int) $r['client_id'],
                 'date'   => (string) $r['issue_date'],
-                'left'   => round((float) $r['paid'] - (float) $r['linked'] - (float) $r['deducted'], 2),
+                'left'   => round($capacity[(int) $r['id']] ?? 0.0, 2),
                 'number' => (string) $r['varsymbol'],
             ];
         }

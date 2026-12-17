@@ -1337,7 +1337,7 @@ final class DocumentLinker
     {
         $s = $ctx->supplierId;
         $plan = (new PohodaIssuedAdvanceDeductions($this->db))
-            ->plan($s, null, [], null, static fn (array $f): bool => $ctx->skipsDate($f['entry_date']));
+            ->plan($s, null, null, static fn (array $f): bool => $ctx->skipsDate($f['entry_date']));
         if ($plan['deductions'] === []) {
             return;
         }

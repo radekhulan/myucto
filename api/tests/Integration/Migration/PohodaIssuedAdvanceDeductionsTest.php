@@ -141,6 +141,39 @@ final class PohodaIssuedAdvanceDeductionsTest extends BankPostingTestCase
             'Součet čerpání klesne jen o čerpání zálohy vystavené po DUZP.');
     }
 
+    /**
+     * Záloha, kterou saldokonto 324 nevede jako otevřenou (úhrada převzatá z minulého roku,
+     * vyrovnaná v deníku převodu), se podle textu položky znovu nečerpá: převod ani opravný
+     * nástroj ji nepřečerpají, odkaz na ni je „už vyrovnáno".
+     */
+    public function testAdvanceSettledOutsideSaldoIsNeverDrawnAgain(): void
+    {
+        $this->docs['S1'] = $this->settledProforma('25V900001', '01-05', 1000.0);
+        $this->docs['OLD'] = $this->final('FV-OLD', '03-10', 1000.0, ['Servis', 'Odpočet zálohy 25V900001']);
+
+        $this->runLinker();
+        self::assertSame([], $this->deductionsOf('OLD'), 'Vyrovnanou zálohu převod znovu nečerpá ani nedoplní podle data.');
+        self::assertSame(['C1' => 1000.0, 'C2' => 1000.0], $this->deductionsOf('EARLY'), 'Otevřené zálohy čerpá dál jen faktura bez odkazu.');
+        $plan = (new \MyInvoice\Service\Migration\Pohoda\PohodaIssuedAdvanceDeductions($this->db))->plan($this->supplierId, [$this->docs['OLD']], [$this->docs['OLD'] => 1000.0]);
+        self::assertSame(['amount' => 1000.0, 'reason' => 'settled'], $plan['unmatched'][$this->docs['OLD']]);
+
+        // Dřívější převod ji čerpal podruhé: nástroj čerpání zruší a přečerpání vypíše.
+        $this->db->pdo()->prepare('DELETE FROM invoice_advance_deductions WHERE supplier_id = ? AND final_invoice_id = ?')->execute([$this->supplierId, $this->docs['EARLY']]);
+        $this->imported('OLD', ['S1' => 1000.0]);
+        $repair = $this->container->get(PohodaIssuedAdvanceDeductionRepair::class);
+        $dry = $repair->run($this->supplierId, false);
+        self::assertFalse($dry['refused']);
+        self::assertSame([['25V900001', 1000.0, 0.0]], array_map(static fn (array $o): array => [$o['advance_no'], $o['drawn'], $o['capacity']], $dry['overdrawn_before']),
+            'Přečerpání před změnou nástroj odhalí i u zálohy, kterou saldokonto nevede.');
+        self::assertSame([], $dry['overdrawn_after']);
+        self::assertSame(0, $dry['totals']['after']['overdrawn_count']);
+        self::assertSame([[$this->docs['OLD'], '25V900001', 1000.0]], array_map(static fn (array $r): array => [$r['final_id'], $r['advance_no'], $r['amount']],
+            array_values(array_filter($dry['delete'], fn (array $r): bool => $r['final_id'] === $this->docs['OLD']))));
+        self::assertSame([], array_values(array_filter($dry['insert'], fn (array $r): bool => $r['advance_id'] === $this->docs['S1'])),
+            'Vyrovnanou zálohu nástroj nikomu nepřiřadí.');
+        self::assertSame('settled', array_values(array_filter($dry['unmatched'], fn (array $u): bool => $u['final_id'] === $this->docs['OLD']))[0]['reason'] ?? null);
+    }
+
     // ── fixtures ─────────────────────────────────────────────────────────────
 
     private function runLinker(): ImportProtocol
@@ -165,6 +198,18 @@ final class PohodaIssuedAdvanceDeductionsTest extends BankPostingTestCase
         $tx = $this->transaction($this->statementId(), $amount, ['posted_at' => $date]);
         $this->invoicePayment($id, $tx, $amount);
         $this->postEntry('bank', $tx, $date, [['221', 'debit', $amount], ['324', 'credit', $amount]]);
+        return $id;
+    }
+
+    /** Proforma uhrazená v minulém roce (úhrada převzatá bez zápisu na 324): saldokonto ji nevede. */
+    private function settledProforma(string $number, string $monthDay, float $amount): int
+    {
+        $id = $this->saleInvoice($number, $this->client, $amount, 'proforma', 'paid');
+        $date = self::YEAR . '-' . $monthDay;
+        $this->db->pdo()->prepare('UPDATE invoices SET issue_date = ?, tax_date = ?, due_date = ?, paid_total = ? WHERE id = ?')->execute([$date, $date, $date, $amount, $id]);
+        $this->db->pdo()->prepare("INSERT INTO invoice_payments (supplier_id, invoice_id, paid_on, amount, currency, source, note)
+            VALUES (?, ?, ?, ?, 'CZK', 'settlement', 'Převzato z POHODY, úhrada v minulém roce')")
+            ->execute([$this->supplierId, $id, (self::YEAR - 1) . '-12-31', $amount]);
         return $id;
     }
 

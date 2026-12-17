@@ -34,6 +34,12 @@ use PDO;
  *   - faktura bez zaúčtované strany čerpání v Kč (cizí měna, nezaúčtovaná) a faktura
  *     v uzavřeném účetním období (bez `$includeClosed`): čerpání se ponechá a dál snižuje
  *     zůstatek svých záloh.
+ * Zůstatek zálohy je její otevřená částka v saldokontu 324 bez přepočítávaných čerpání
+ * ({@see PohodaIssuedAdvanceDeductions::capacities()}): záloha vyrovnaná v deníku převodu nebo
+ * jiným čerpáním se znovu nečerpá. Změna, po které by čerpání některé zálohy přepočítávanými
+ * fakturami převýšilo tento zůstatek, se nezapíše vůbec (`refused`) a zálohy se vypíšou;
+ * přečerpání před změnou se vypíše také.
+ *
  * Faktura v období s podaným přiznáním nebo kontrolním hlášením se přepočítá s upozorněním:
  * čerpání po dvojicích nemění deník, DPH ani daňové doklady, jen saldokonto 324.
  *
@@ -53,6 +59,7 @@ final class PohodaIssuedAdvanceDeductionRepair
     private const DOC_TYPE = 'invoice';
     private const EPSILON = 0.005;
     private const SAVEPOINT = 'pohoda_advance_deduction_repair';
+    private const CAPACITY_SAVEPOINT = 'pohoda_advance_deduction_capacity';
 
     public function __construct(
         private readonly Connection $db,
@@ -154,25 +161,21 @@ final class PohodaIssuedAdvanceDeductionRepair
         }
 
         // Faktury, které pravidlo převodu nezná (bez strany čerpání v zápisech), se ponechají.
-        $plan = null;
-        for ($pass = 0; $pass < 2; $pass++) {
-            $scope = array_values(array_diff($finalIds, array_keys($skip)));
-            $exclude = [];
-            foreach ($scope as $id) {
-                foreach ($byFinal[$id] as $r) {
-                    $exclude[] = $r['id'];
-                }
-            }
-            $plan = (new PohodaIssuedAdvanceDeductions($this->db))->plan($supplierId, $scope, $exclude, $needs);
-            $planned = array_column($plan['finals'], 'id');
-            $missing = array_diff($scope, $planned);
-            if ($missing === []) {
-                break;
-            }
-            foreach ($missing as $id) {
-                $skip[$id] = 'Faktura nemá stranu čerpání na 324 v zápisech převzatých z POHODY.';
+        $allocator = new PohodaIssuedAdvanceDeductions($this->db);
+        $scope = array_values(array_diff($finalIds, array_keys($skip)));
+        foreach (array_diff($scope, $allocator->finalIdsWithDeductionSide($supplierId, $scope)) as $id) {
+            $skip[$id] = 'Faktura nemá stranu čerpání na 324 v zápisech převzatých z POHODY.';
+        }
+        $scope = array_values(array_diff($finalIds, array_keys($skip)));
+        $exclude = [];
+        foreach ($scope as $id) {
+            foreach ($byFinal[$id] as $r) {
+                $exclude[] = $r['id'];
             }
         }
+        // Zůstatky záloh podle saldokonta 324 bez přepočítávaných čerpání.
+        $capacity = $this->capacityWithout($supplierId, $exclude, $allocator);
+        $plan = $allocator->plan($supplierId, $scope, $needs, null, $capacity);
         foreach ($skip as $id => $reason) {
             $finals[$id]['status'] = 'skipped';
             $finals[$id]['reason'] = $reason;
@@ -216,7 +219,34 @@ final class PohodaIssuedAdvanceDeductionRepair
             }
         }
 
+        // Přečerpání: čerpání zálohy přepočítávanými fakturami nad její zůstatek v saldokontu
+        // (měřený bez nich). Před změnou se jen vypíše, po změně by se nic nezapsalo.
+        $beforeByAdvance = [];
+        $afterByAdvance = [];
+        foreach ($scope as $id) {
+            foreach ($byFinal[$id] as $r) {
+                $beforeByAdvance[$r['advance_id']] = round(($beforeByAdvance[$r['advance_id']] ?? 0.0) + $r['amount'], 2);
+            }
+            $after = $finals[$id]['status'] === 'changed' ? $finals[$id]['after'] : $finals[$id]['before'];
+            foreach ($after as $advanceId => $amount) {
+                $afterByAdvance[$advanceId] = round(($afterByAdvance[$advanceId] ?? 0.0) + $amount, 2);
+            }
+        }
+        $overdrawnBefore = self::overdrawn($beforeByAdvance, $capacity, $numbers);
+        $overdrawnAfter = self::overdrawn($afterByAdvance, $capacity, $numbers);
+        $refused = $overdrawnAfter !== [];
+        if ($refused) {
+            foreach ($finals as $id => $f) {
+                if ($f['status'] === 'changed') {
+                    $finals[$id]['warnings'][] = 'Nezapíše se: změna by přečerpala zálohu.';
+                }
+            }
+        }
+
         $pdo = $this->db->pdo();
+        if ($refused) {
+            $delete = $insert = [];
+        }
         if ($delete !== []) {
             foreach (array_chunk(array_column($delete, 'id'), 500) as $chunk) {
                 $pdo->prepare('DELETE FROM invoice_advance_deductions WHERE supplier_id = ? AND source = \'import\' AND id IN (' . implode(',', array_map('intval', $chunk)) . ')')
@@ -229,7 +259,7 @@ final class PohodaIssuedAdvanceDeductionRepair
         }
         if ($audit) {
             foreach ($finals as $f) {
-                if ($f['status'] === 'changed') {
+                if ($f['status'] === 'changed' && !$refused) {
                     $this->activity->log(self::AUDIT_ACTION, $userId, 'invoice', $f['final_id'], [
                         'source'      => 'repair-pohoda-advance-deductions',
                         'document_no' => $f['final_no'],
@@ -244,10 +274,18 @@ final class PohodaIssuedAdvanceDeductionRepair
             $finals[$id]['before'] = self::labelled($f['before'], $numbers);
             $finals[$id]['after'] = self::labelled($f['after'], $numbers);
         }
+        $afterTotals = $this->totals($supplierId);
+        $before['overdrawn'] = round(array_sum(array_column($overdrawnBefore, 'excess')), 2);
+        $before['overdrawn_count'] = count($overdrawnBefore);
+        $afterTotals['overdrawn'] = round(array_sum(array_column($refused ? $overdrawnBefore : $overdrawnAfter, 'excess')), 2);
+        $afterTotals['overdrawn_count'] = count($refused ? $overdrawnBefore : $overdrawnAfter);
         return [
             'supplier_id' => $supplierId,
             'committed'   => false,
-            'totals'      => ['before' => $before, 'after' => $this->totals($supplierId)],
+            'refused'     => $refused,
+            'overdrawn_before' => $overdrawnBefore,
+            'overdrawn_after'  => $overdrawnAfter,
+            'totals'      => ['before' => $before, 'after' => $afterTotals],
             'finals'      => array_values($finals),
             'delete'      => $delete,
             'insert'      => $insert,
@@ -306,7 +344,7 @@ final class PohodaIssuedAdvanceDeductionRepair
      * Kontrolní součty: čerpání po dvojicích (všechna a převzatá) a nevyčerpané zálohy podle
      * saldokonta 324 ({@see SaldoRepository::openItems()}, stejně jako párování převodů).
      *
-     * @return array{deductions:float, imported:float, rows:int, open_advances:float, open_count:int, overdrawn:float, overdeducted_finals:int}
+     * @return array{deductions:float, imported:float, rows:int, open_advances:float, open_count:int, overdeducted_finals:int}
      */
     private function totals(int $supplierId): array
     {
@@ -318,7 +356,6 @@ final class PohodaIssuedAdvanceDeductionRepair
         [$sum, $imported, $count] = $stmt->fetch(PDO::FETCH_NUM);
         $open = 0.0;
         $openCount = 0;
-        $overdrawn = 0.0;
         $account = $this->saldo->resolveAccount($supplierId, '324');
         if ($account !== null) {
             foreach ($this->saldo->openItems($supplierId, (int) $account['id'], AdvanceDeductionRepository::ANY_DATE, '324') as $item) {
@@ -330,8 +367,6 @@ final class PohodaIssuedAdvanceDeductionRepair
                 if ($remaining >= 0.01) {
                     $open += $remaining;
                     $openCount++;
-                } elseif ($remaining <= -0.01) {
-                    $overdrawn += -$remaining;
                 }
             }
         }
@@ -341,9 +376,60 @@ final class PohodaIssuedAdvanceDeductionRepair
             'rows'                => (int) $count,
             'open_advances'       => round($open, 2),
             'open_count'          => $openCount,
-            'overdrawn'           => round($overdrawn, 2),
             'overdeducted_finals' => count($this->service->deductionIssues($supplierId, '324')),
         ];
+    }
+
+    /**
+     * Zůstatky záloh v saldokontu 324, jako by čerpání `$rowIds` neexistovala: změří se pod
+     * savepointem, ve kterém se řádky smažou, a smazání se hned vrátí.
+     *
+     * @param list<int> $rowIds
+     * @return array<int,float>
+     */
+    private function capacityWithout(int $supplierId, array $rowIds, PohodaIssuedAdvanceDeductions $allocator): array
+    {
+        if ($rowIds === []) {
+            return $allocator->capacities($supplierId);
+        }
+        $pdo = $this->db->pdo();
+        $pdo->exec('SAVEPOINT ' . self::CAPACITY_SAVEPOINT);
+        try {
+            foreach (array_chunk($rowIds, 500) as $chunk) {
+                $pdo->prepare('DELETE FROM invoice_advance_deductions WHERE supplier_id = ? AND id IN (' . implode(',', array_map('intval', $chunk)) . ')')
+                    ->execute([$supplierId]);
+            }
+            $capacity = $allocator->capacities($supplierId);
+        } catch (\Throwable $e) {
+            if (!TransactionFailure::rollbackIfAborted($pdo, $e) && $pdo->inTransaction()) {
+                $pdo->exec('ROLLBACK TO SAVEPOINT ' . self::CAPACITY_SAVEPOINT);
+            }
+            throw $e;
+        }
+        $pdo->exec('ROLLBACK TO SAVEPOINT ' . self::CAPACITY_SAVEPOINT);
+        return $capacity;
+    }
+
+    /**
+     * Zálohy, jejichž čerpání převyšuje zůstatek v saldokontu.
+     *
+     * @param array<int,float> $drawn záloha => čerpání
+     * @param array<int,float> $capacity záloha => zůstatek
+     * @param array<int,string> $numbers
+     * @return list<array{advance_id:int, advance_no:string, drawn:float, capacity:float, excess:float}>
+     */
+    private static function overdrawn(array $drawn, array $capacity, array $numbers): array
+    {
+        $out = [];
+        ksort($drawn);
+        foreach ($drawn as $id => $amount) {
+            $cap = round($capacity[$id] ?? 0.0, 2);
+            if ($amount > $cap + self::EPSILON) {
+                $out[] = ['advance_id' => $id, 'advance_no' => $numbers[$id] ?? '#' . $id, 'drawn' => $amount, 'capacity' => $cap,
+                    'excess' => round($amount - $cap, 2)];
+            }
+        }
+        return $out;
     }
 
     /**
