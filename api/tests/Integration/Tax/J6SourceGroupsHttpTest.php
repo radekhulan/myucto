@@ -134,8 +134,9 @@ final class J6SourceGroupsHttpTest extends TestCase
         [$status] = $this->http('PATCH', $this->base() . '/drafts/' . $foreign['id'] . '/decisions', ['expected_revision' => $foreign['revision_no'],
             'deletes' => [], 'upserts' => [['source_id' => $sportCostIds[1], 'payload' => ['title' => 'review', 'evidence' => 'Cizí koncept']]]]);
         self::assertSame(200, $status);
-        [$status] = $this->http('GET', $path . '/source-groups');
-        self::assertSame(404, $status, 'Koncept jiného uživatele se nečte.');
+        $statuses = [$this->http('GET', $path . '/source-groups')[0], $this->http('GET', $path . '/source-groups/rows', query: ['group' => $sportCost])[0],
+            $this->check($path, $patched['draft']['revision_no'], $sportCost, ['title' => 'review', 'evidence' => 'Cizí'], 'full', [$sportCostIds[2]])[0]];
+        self::assertSame([404, 404, 404], $statuses, 'Koncept jiného uživatele se nečte ani neověřuje.');
         $this->actor = $main;
 
         $groups = $this->summary($path);
@@ -154,6 +155,21 @@ final class J6SourceGroupsHttpTest extends TestCase
         $undecided = array_column($this->rows($path, $sportCost, true), 'source_id');
         self::assertCount(517, $undecided);
         self::assertSame([], array_intersect($decided, $undecided));
+
+        // Kohorta s číselným názvem: mapa kohort zůstane v JSON objektem (seznam by klient zahodil jako prázdnou mapu).
+        $campRow = array_values(array_filter($source, fn (array $row): bool => $row['kind'] === 'revenue' && $row['activity_kind_id'] === $this->camp))[0]['id'];
+        [$status, $numbered] = $this->http('PATCH', $path . '/decisions', ['expected_revision' => $patched['draft']['revision_no'], 'deletes' => [],
+            'upserts' => [['source_id' => $campRow, 'payload' => ['title' => 'review', 'evidence' => 'Syntetické rozhodnutí', 'cohort' => '0']]]]);
+        self::assertSame(200, $status, json_encode($numbered));
+        $raw = [];
+        $after = null;
+        do {
+            [, $part, $body] = $this->http('GET', $path . '/source-groups', query: $after === null ? [] : ['after' => $after]);
+            foreach (json_decode($body, false, 512, JSON_THROW_ON_ERROR)->groups as $group) $raw[$group->key] = $group;
+            $after = $part['after'];
+        } while ($after !== null);
+        self::assertEquals((object) ['0' => 1], $raw[$campRevenue]->cohorts);
+        self::assertInstanceOf(\stdClass::class, $raw[$sportCost]->exceptions, 'Prázdná mapa je objekt.');
     }
 
     /**
@@ -199,9 +215,11 @@ final class J6SourceGroupsHttpTest extends TestCase
         [$foreign, $foreignPeriod] = $this->company('CIZI', 'Cizí druh');
         $original = $this->supplier;
         $this->supplier = $foreign;
-        [$status] = $this->http('GET', '/periods/' . $foreignPeriod . '/nonprofit-tax/drafts/' . $draft['id'] . '/source-groups');
+        $foreignPath = '/periods/' . $foreignPeriod . '/nonprofit-tax/drafts/' . $draft['id'];
+        $statuses = [$this->http('GET', $foreignPath . '/source-groups')[0], $this->http('GET', $foreignPath . '/source-groups/rows', query: ['group' => $cost])[0],
+            $this->check($foreignPath, $draft['revision_no'], $cost, ['title' => 'review', 'evidence' => 'Cizí'], 'full', ['line:1'])[0]];
         $this->supplier = $original;
-        self::assertSame(404, $status, 'Koncept jiné firmy se nečte.');
+        self::assertSame([404, 404, 404], $statuses, 'Koncept jiné firmy se nečte ani neověřuje.');
     }
 
     /** Změna revize konceptu během průchodu: ověření po průchodu je 409 (rozhodnutí čtená k chunkům patří k revizi). */
@@ -348,7 +366,7 @@ final class J6SourceGroupsHttpTest extends TestCase
         $this->pdo->prepare('INSERT INTO dimension_values(type_id,supplier_id,code,name) VALUES(?,?,?,?)')
             ->execute([$this->catalog['tax_regime']['id'], $this->supplier, 'JINY', 'Syntetický režim bez významu']);
         $odd = (int) $this->pdo->lastInsertId();
-        $this->bulk(6, fn (int $index): array => [$index < 2 ? '644' : '602', $index === 1 ? $this->camp : $this->kind, $index >= 4 ? $odd : null]);
+        $this->bulk(7, fn (int $index): array => [$index < 2 ? '644' : '602', match (true) { $index === 1 => $this->camp, $index === 6 => null, default => $this->kind }, $index >= 4 && $index < 6 ? $odd : null]);
         $draft = $this->open()['draft'];
         $path = $this->base() . '/drafts/' . $draft['id'];
         $revision = $this->patch($path, 'activities', $draft['revision_no'], [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetická činnost']]]);
@@ -364,10 +382,19 @@ final class J6SourceGroupsHttpTest extends TestCase
         self::assertSame([200, 0], [$status, $body['refused']], json_encode($body));
         [$status, $body] = $this->check($path, $revision, 'fund_release|' . $this->accounts['644'] . '|main|' . $this->kind . '|out_of_scope', $bank, null, $ids($interest));
         self::assertSame([422, 'group_template_per_row'], [$status, $body['error']['code']]);
-        // Druh činnosti tábora koncept nedokládá: pravidla řádek odmítnou, server neselže.
+        // Druh činnosti tábora koncept nedokládá: pravidla řádek odmítnou jako náhled (chyba řádku u pole druhu činnosti),
+        // server neselže. Odmítnutý řádek nese doklad, ne jen id řádku deníku.
         [$status, $body] = $this->check($path, $revision, $camp, $bank, null, $ids($camp));
-        self::assertSame([200, 1, 'nonprofit_tax_facts_incomplete', 'Druh činnosti řádku nemá v konceptu doložení.'], [$status, $body['refused'],
-            $body['errors'][0]['code'], $body['errors'][0]['message']], json_encode($body));
+        self::assertSame([200, 1, 'nonprofit_tax_facts_incomplete', 'activity_kind_id', 'Druh činnosti řádku nemá v konceptu doložení.'], [$status, $body['refused'],
+            $body['errors'][0]['code'], $body['errors'][0]['field'], $body['errors'][0]['message']], json_encode($body));
+        self::assertSame('SYN-G-1', $body['lines'][$body['errors'][0]['source_id']]['document_no'] ?? null, json_encode($body['lines'] ?? null));
+        // Řádek bez druhu činnosti má zjištění podkladu: ve skupině je výjimkou a do skupinového zápisu nejde (řeší se zjištění).
+        $neutral = 'revenue|' . $this->accounts['602'] . '|main||out_of_scope';
+        self::assertSame([1, 0, ['finding' => 1]], [$this->summary($path)[$neutral]['rows'] ?? null, $this->summary($path)[$neutral]['writable'] ?? null,
+            $this->summary($path)[$neutral]['exceptions'] ?? null]);
+        [$status, $body] = $this->check($path, $revision, $neutral, ['title' => 'membership', 'evidence' => 'Syntetické stanovy',
+            'facts' => ['qualifying_membership' => true]], null, $ids($neutral));
+        self::assertSame([422, 'nonprofit_tax_group_rows_invalid'], [$status, $body['error']['code']], json_encode($body));
 
         $membership = ['title' => 'membership', 'evidence' => 'Syntetické stanovy', 'facts' => ['qualifying_membership' => true]];
         $own = $ids($revenue);
@@ -564,6 +591,7 @@ final class J6SourceGroupsHttpTest extends TestCase
                 [, $kind] = $shaped = $shape($chunk[(int) $entry - $first]);
                 foreach (['activity' => $this->catalog['activity']['values']['main'], 'activity_kind' => $kind,
                     'tax_regime' => $shaped[2] ?? $this->catalog['tax_regime']['values']['out_of_scope']] as $axis => $value) {
+                    if ($value === null) continue;
                     array_push($dimensions, $this->supplier, (int) $line, $this->catalog[$axis]['id'], $value);
                 }
             }
@@ -625,6 +653,6 @@ final class J6SourceGroupsHttpTest extends TestCase
             ->withAttribute(TenantDomainMiddleware::ATTR_CONTEXT, new TenantDomainContext('canonical', 'example.test', 'https://example.test'))
             ->withHeader('Origin', 'https://example.test')->withHeader('X-CSRF-Token', 'synthetic-j6-groups-csrf');
         $response = $this->app->handle($request);
-        return [$response->getStatusCode(), json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR)];
+        return [$response->getStatusCode(), json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR), (string) $response->getBody()];
     }
 }

@@ -82,10 +82,10 @@ final readonly class J6GroupTemplateCheck
 
         $rows = $this->rows($context, $draft, $chunk, $lines, $key);
         // Doložení druhu činnosti z konceptu jako v náhledu (J6WorkingStore::activity); všechny řádky skupiny mají týž druh.
-        // Řádek bez doloženého druhu činnosti náhled neprojde (výpočet tu skončí chybou mimo pravidla); ověření ho odmítne
-        // jako chybu řádku.
+        // Nedoložený druh (null) odmítnou pravidla výpočtu stejnou chybou řádku jako náhled (pole `activity_kind_id`).
+        // Řádek bez druhu činnosti má zjištění podkladu, do dávky se nedostane (výjimka skupiny).
         $declared = $this->activity($context, (string) ($key['activity_kind_id'] ?? ''));
-        $activity = static fn (string $kind): array => $declared ?? NonprofitTaxRules::invalid('Druh činnosti řádku nemá v konceptu doložení.');
+        $activity = static fn (string $kind): ?array => $declared;
 
         $refused = 0;
         $errors = $decisions = [];

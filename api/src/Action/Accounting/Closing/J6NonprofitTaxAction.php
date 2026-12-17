@@ -281,7 +281,10 @@ final class J6NonprofitTaxAction
             if (!is_int($after) || $after < -1) throw new \InvalidArgumentException('Source group cursor is invalid.');
             $summary = $this->groupScan->summary($this->queries->sourceChunks($context), $supplier, $draft['id'], $after);
             $this->queries->assertCurrent($context);
-            return ['revision' => $draft['revision_no'], 'groups' => $summary['groups'], 'declared_cohorts' => $summary['declared_cohorts'],
+            // Mapy skupiny vždy jako JSON objekt: kohorta pojmenovaná „0“, „1“ … by se jinak serializovala jako seznam.
+            $groups = array_map(static fn (array $group): array => ['exceptions' => (object) $group['exceptions'], 'titles' => (object) $group['titles'],
+                'cohorts' => (object) $group['cohorts']] + $group, $summary['groups']);
+            return ['revision' => $draft['revision_no'], 'groups' => $groups, 'declared_cohorts' => $summary['declared_cohorts'],
                 'after' => $summary['next'] === null ? null : $this->cursors->encode($binding, $summary['next'])];
         });
     }
@@ -334,7 +337,8 @@ final class J6NonprofitTaxAction
             $result = $this->groupCheck->check($context, $draft, $this->queries->sourceChunks($context), $key, $body['template'],
                 $body['deductible'] ?? null, $body['source_ids']);
             $this->queries->assertCurrent($context);
-            return ['revision' => $draft['revision_no']] + $result;
+            // Odmítnuté řádky s dokladem, datem a protistranou (jako kolekce konceptu), ne jen s id řádku deníku.
+            return ['revision' => $draft['revision_no']] + $result + ['lines' => $this->lines($request, $supplier, $result['errors'], ['source_id'])];
         });
     }
 
