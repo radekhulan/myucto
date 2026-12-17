@@ -188,16 +188,15 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
-     * Pojistka pro dřívější data: alokaci ručního zúčtování fondu (D 911 / C 648) modul alokací už nepřipustí, dřívější
-     * ale mohla vzniknout (simulace jako v JointAllocationFundReleaseTest: alokovat běžný výnos 648, pak účet protistrany
-     * v datech přepnout na fond). Cíle nemají řádek fondu, zachycení je proto odmítne 422, i u loňského zúčtování
-     * alokovaného letos. Po zrušení v témže roce se cíle se zrušením vyruší a rok se zachytí. Zrušení v dalším roce modul
-     * alokací odmítá (allocation_fund_release_cancel_period); zrušení provedené před tímto omezením (simulace: zrušit
-     * v období alokace, pak zápis zrušení v datech přesunout) napravit nejde, oba roky se proto zachytí jako ve starší
-     * čtečce: cíle i zrušení jako běžný výnos podle buňky, bez vazby na fond.
+     * Dřívější alokace ručního zúčtování fondu (D 911 / C 648): modul alokací ji už nepřipustí, dřívější ale mohla vzniknout
+     * (simulace jako v JointAllocationFundReleaseTest: alokovat běžný výnos 648, pak účet protistrany v datech přepnout na
+     * fond). Podle pravidel s dary přes fond do posouzení nevstupuje: zdroj zůstává zúčtováním fondu a kompenzace, cíle i jejich
+     * zrušení se vynechají ve všech letech, i u loňského zúčtování, zrušení v témže roce a zrušení přes rok provedeného před
+     * omezením (simulace: zrušit v období alokace, pak zápis zrušení v datech přesunout). Podle pravidel bez darů přes fond
+     * je 648 běžný výnos a cíle se zachytí.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('earlierJointReleaseCancellation')]
-    public function testEarlierJointAllocationOfFundReleaseIsRefusedUntilCancelled(?string $cancelOn, string $releasedOn): void
+    public function testEarlierJointAllocationOfFundReleaseIsLeftOutOfAssessment(?string $cancelOn, string $releasedOn): void
     {
         $receipt = $this->receive('2025-03-01', '1000.00');
         $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true)]);
@@ -207,54 +206,43 @@ final class J6FundGiftReceiptTest extends TestCase
         $this->pdo->prepare("UPDATE journal_entry_lines SET account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code='911')
             WHERE supplier_id=? AND entry_id=? AND id<>?")->execute([$this->supplier, $this->supplier, $entry, $release]);
         $fundLine = $this->lineOf($entry, '911');
-        $this->assertJointReleaseRefused(2026, 'určete přímo na zápisu zúčtování');
-        foreach (['source', 'summary'] as $route) {
-            [$status, $body] = $this->http('/periods/' . $this->periods[2026] . '/nonprofit-tax/' . $route, []);
-            self::assertSame([422, 'nonprofit_tax_facts_incomplete'], [$status, $body['error']['code'] ?? null], 'OpenAPI 422 u ' . $route);
-        }
+        $releaseYear = (int) substr($releasedOn, 0, 4);
+        $years = [2026 => true];
         if ($cancelOn === null) {
-            // Podle pravidel bez darů přes fond je 648 běžný výnos (fundReleases neběží) a zachycení projde.
+            foreach (['source', 'summary'] as $route) {
+                [$status] = $this->http('/periods/' . $this->periods[2026] . '/nonprofit-tax/' . $route, []);
+                self::assertSame(200, $status, $route);
+            }
+            // Podle pravidel bez darů přes fond je 648 běžný výnos (fundReleases neběží) a cíle se zachytí.
             $page = $this->container->get(NonprofitTaxSnapshotBatchReader::class)->page($this->supplier, $this->periods[2026], null, 500,
                 rules: \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules::BASE);
-            self::assertNotEmpty($page->rows);
-            return;
-        }
-        $allocations = new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($this->db, new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter(
-            $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class)));
-        $cancel = fn () => $allocations->cancel($this->supplier, ['batch_id' => $batch['id'],
-            'target_date' => $cancelOn, 'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel']);
-        if ($cancelOn >= '2027-01-01') {
-            try {
-                $cancel();
-                self::fail('Zrušení alokace zúčtování fondu v jiném období modul alokací odmítá.');
-            } catch (\MyInvoice\Service\Accounting\Allocation\JointAllocationException $refused) {
-                self::assertSame('allocation_fund_release_cancel_period', $refused->errorCode);
+            self::assertCount(2, array_filter($page->rows, static fn (array $row): bool => ($row['allocation']['role'] ?? null) === 'target'));
+        } else {
+            $allocations = new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($this->db, new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter(
+                $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class)));
+            if ($cancelOn >= '2027-01-01') {
+                try {
+                    $allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => $cancelOn, 'reason' => 'Syntetická oprava',
+                        'idempotency_key' => 'joint-cancel']);
+                    self::fail('Zrušení alokace zúčtování fondu v jiném období modul alokací odmítá.');
+                } catch (\MyInvoice\Service\Accounting\Allocation\JointAllocationException $refused) {
+                    self::assertSame('allocation_fund_release_cancel_period', $refused->errorCode);
+                }
             }
-            // Zrušení provedené před omezením: zrušit v období alokace, pak zápis zrušení v datech přesunout do dalšího roku.
             $allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
                 'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel-old']);
-            $this->pdo->prepare('UPDATE journal_entries e JOIN joint_allocation_cancellations c ON c.supplier_id=e.supplier_id AND c.reversal_entry_id=e.id
-                SET e.entry_date=?, e.period_id=? WHERE c.supplier_id=? AND c.batch_id=?')->execute([$cancelOn, $this->periods[2027], $this->supplier, $batch['id']]);
-            $this->pdo->prepare('UPDATE joint_allocation_cancellations SET target_date=? WHERE supplier_id=? AND batch_id=?')
-                ->execute([$cancelOn, $this->supplier, $batch['id']]);
-            foreach ([2026 => 'target', 2027 => 'cancellation_target'] as $year => $role) {
-                $rows = $this->readerRows($year);
-                self::assertSame($rows, $this->readerRows($year, 1), (string) $year);
-                self::assertSame($rows, $this->readerRows($year, 500, true), (string) $year);
-                $allocated = array_filter($rows, static fn (array $row): bool => ($row['allocation']['role'] ?? null) === $role);
-                self::assertCount(2, $allocated, (string) $year);
-                foreach ($allocated as $row) self::assertArrayNotHasKey('fund_release', $row, 'Cíl nemá vazbu na fond.');
+            if ($cancelOn >= '2027-01-01') {
+                $this->pdo->prepare('UPDATE journal_entries e JOIN joint_allocation_cancellations c ON c.supplier_id=e.supplier_id AND c.reversal_entry_id=e.id
+                    SET e.entry_date=?, e.period_id=? WHERE c.supplier_id=? AND c.batch_id=?')->execute([$cancelOn, $this->periods[2027], $this->supplier, $batch['id']]);
+                $this->pdo->prepare('UPDATE joint_allocation_cancellations SET target_date=? WHERE supplier_id=? AND batch_id=?')
+                    ->execute([$cancelOn, $this->supplier, $batch['id']]);
+                $years[2027] = true;
             }
-            return;
         }
-        $cancel();
-        $rows = $this->readerRows(2026);
-        self::assertSame($rows, $this->readerRows(2026, 1), 'Vyrovnání se zrušením nezávisí na hranici stránky.');
-        self::assertSame($rows, $this->readerRows(2026, 500, true), 'Ani na zamykajícím čtení potvrzení.');
-        self::assertSame(['target' => 2, 'cancellation_target' => 2], array_count_values(array_filter(array_map(
-            static fn (array $row): ?string => $row['allocation']['role'] ?? null, $rows))), 'Cíle se zrušením v témže roce vstupují celé.');
-        if ($releasedOn < '2026-01-01') return;
-        self::assertSame($fundLine, $rows['line:' . $release]['fund_release']['fund_line_id'] ?? null, 'Zdroj zůstává zúčtováním fondu.');
+        $years[$releaseYear] = true;
+        foreach (array_keys($years) as $year) {
+            $this->assertFundAllocationLeftOut($year, $year === $releaseYear ? [$release] : [], $release, $fundLine);
+        }
     }
 
     public static function earlierJointReleaseCancellation(): array
@@ -266,12 +254,12 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
-     * Cesta ven podle hlášky pojistky: dřívější alokace zúčtování fondu zrušená v období alokace, pak potvrzení J6 s rozhodnutím
-     * o daru u zdroje a jednotným zařazením řádků alokace. Výsledek se rovná témuž zúčtování bez alokace
-     * (testManualReleaseOnFundReleaseAccountTakesOverReceiptDecisionAcrossPageBoundary): výnos z daru 300 Kč na řádku 140.
+     * Posouzení dřívější alokace zúčtování fondu bez jejího zrušení: rozhodnutí o daru u zdroje dává stejný výsledek jako
+     * zúčtování bez alokace (testManualReleaseOnFundReleaseAccountTakesOverReceiptDecisionAcrossPageBoundary): výnos z daru
+     * 300 Kč na řádku 140. Zdroj bez členění má zjištění sám a členění se doplní přímo na něm.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('sourceDimensions')]
-    public function testEarlierFundReleaseAllocationCancelledInItsPeriodConfirmsLikeUnallocatedRelease(bool $undimensioned): void
+    public function testEarlierFundReleaseAllocationConfirmsLikeUnallocatedRelease(bool $undimensioned): void
     {
         $receipt = $this->receive('2025-03-01', '1000.00');
         $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false)]);
@@ -279,154 +267,30 @@ final class J6FundGiftReceiptTest extends TestCase
         $release = $this->lineOf($entry, '648');
         // Převzatý zdroj bez členění: alokace je typicky doplňuje.
         if ($undimensioned) $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=?')->execute([$this->supplier, $release]);
-        $batch = $this->allocateJointly($release);
+        $this->allocateJointly($release);
         $this->pdo->prepare("UPDATE journal_entry_lines SET account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code='911')
             WHERE supplier_id=? AND entry_id=? AND id<>?")->execute([$this->supplier, $this->supplier, $entry, $release]);
-        $this->assertJointReleaseRefused(2026, 'určete přímo na zápisu zúčtování');
-        (new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($this->db, new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter(
-            $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class))))->cancel($this->supplier, ['batch_id' => $batch['id'],
-            'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel']);
-        if ($undimensioned) {
-            // Krok hlášky: činnost a předběžné daňové zařazení určit přímo na zápisu zúčtování.
-            foreach ($this->dimensions as $type => $value) $this->pdo->prepare("INSERT INTO journal_entry_line_dimensions(supplier_id,line_id,dimension_type_id,dimension_value_id,assignment_origin)
-                VALUES(?,?,?,?,'explicit')")->execute([$this->supplier, $release, $type, $value]);
-        }
-        // Zdroj nese zúčtování fondu; kompenzace, kompenzace zrušení, cíle a jejich zrušení se po buňkách vyruší a dostanou
-        // stejné zařazení (v aplikaci hromadně), takže výsledek odpovídá zúčtování bez alokace.
-        $rows = $this->readerRows(2026);
-        self::assertSame(['mode' => 'manual', 'fund_line_id' => $this->lineOf($entry, '911')], $rows['line:' . $release]['fund_release'] ?? null);
-        $allocated = array_values(array_diff(array_keys($rows), ['line:' . $release]));
-        self::assertCount(6, $allocated);
-        self::assertSame(0, array_sum(array_map(static fn (string $id): int => $rows[$id]['amount_cents'], $allocated)));
         $decisions = [$this->releaseDecision($release, $receipt, false)];
-        foreach ($allocated as $id) $decisions[] = ['source_id' => $id, 'payload' => ['title' => 'other_taxable', 'evidence' => self::EVIDENCE, 'facts' => []]];
         if ($undimensioned) {
-            // Známý limit (navazující verze pravidel J6 vyřadí vyrovnané páry zrušené alokace): kompenzace v neměnném
-            // alokačním zápisu nesou původní chybějící členění zdroje, které doplnění na zdroji neopraví.
-            try {
-                $this->confirm(2026, 'non_vpp', $decisions);
-                self::fail('Kompenzace bez členění zatím brání potvrzení.');
-            } catch (NonprofitTaxAssessmentException $failure) {
-                self::assertStringContainsString('úplné průkazné sémantické členění', $failure->getMessage());
-            }
             $findings = [];
             $cursor = null;
             do {
                 $page = $this->container->get(NonprofitTaxSnapshotBatchReader::class)->page($this->supplier, $this->periods[2026], $cursor, 500, false);
-                foreach ($page->findings as $finding) $findings['line:' . $finding['line_id']] = true;
+                foreach ($page->findings as $finding) $findings[$finding['line_id']][] = $finding['code'];
                 $cursor = $page->nextCursor;
             } while ($cursor !== null);
-            $pool = array_keys(array_filter($rows, static fn (array $row): bool => !isset($row['allocation']) && $row['id'] !== 'line:' . $release));
-            self::assertCount(2, $pool, 'Kompenzace a kompenzace zrušení.');
-            self::assertEqualsCanonicalizing($pool, array_keys($findings), 'Nálezy nesou jen kompenzace, zdroj má členění doplněné.');
-            return;
+            self::assertSame([$release], array_keys($findings), 'Chybějící členění hlásí jen zdroj.');
+            self::assertContains('missing_activity', $findings[$release]);
+            $this->expectFailure('nonprofit_tax_sources_incomplete', fn () => $this->confirm(2026, 'non_vpp', $decisions, 'undimensioned'));
+            // Činnost a předběžné daňové zařazení se určí přímo na zápisu zúčtování.
+            foreach ($this->dimensions as $type => $value) $this->pdo->prepare("INSERT INTO journal_entry_line_dimensions(supplier_id,line_id,dimension_type_id,dimension_value_id,assignment_origin)
+                VALUES(?,?,?,?,'explicit')")->execute([$this->supplier, $release, $type, $value]);
         }
         $assessment = $this->confirm(2026, 'non_vpp', $decisions);
         $rows = $this->rows($assessment);
+        self::assertSame(['line:' . $release], array_keys($rows));
         self::assertSame('zdp_23_4d', $rows['line:' . $release]['classification']['legal_basis']);
         self::assertSame(30000, $this->bridge($assessment)['line_cents'][140]);
-        // Vědomě bez kontroly symetrie (manuál žádá jednotné zařazení): s veřejně prospěšnou činností jiný titul u jednoho
-        // řádku alokace změní most, výnos se vyrovná jen při jednotném zařazení.
-        $uniform = $this->bridge($this->confirm(2026, 'narrow_vpp', $decisions, 'uniform'))['line_cents'];
-        $mixed = $decisions;
-        $mixed[1]['payload']['title'] = 'nonbusiness';
-        $other = $this->bridge($this->confirm(2026, 'narrow_vpp', $mixed, 'mixed'))['line_cents'];
-        self::assertSame([30000, 0], [$uniform[140], $uniform[101]]);
-        self::assertSame(abs($rows[$mixed[1]['source_id']]['amount_cents']), abs($other[101]), 'Nevyrovnaný řádek alokace posune základ.');
-    }
-
-    /**
-     * Pozdější rok: potvrzení s financováním (pooly, vazby) přepočítává otisky dřívějších potvrzených posouzení
-     * stránkovanou čtečkou, takže odmítnutí dřívějšího období (zde neodstraněná dřívější alokace zúčtování fondu) zastaví
-     * i potvrzení dalšího roku (stačí pool ze stejného roku). Potvrzení bez financování historii nečte a projde; po zrušení
-     * alokace v jejím období projde pozdější rok i s financováním. Ve schváleném období zrušení nejde, pojistka proto
-     * neodmítá a pozdější rok projde.
-     */
-    #[\PHPUnit\Framework\Attributes\DataProvider('earlierPeriodState')]
-    public function testRefusedEarlierPeriodAlsoStopsConfirmingLaterYear(string $state): void
-    {
-        $receipt = $this->receive('2025-02-01', '1000.00');
-        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false)]);
-        $entry = $this->entryOf($this->post('2026-04-01', [['221', 'debit', '300.00'], ['648', 'credit', '300.00']]));
-        $release = $this->lineOf($entry, '648');
-        $this->confirm(2026, 'non_vpp', [['source_id' => 'line:' . $release, 'payload' => ['title' => 'other_taxable', 'evidence' => self::EVIDENCE, 'facts' => []]]]);
-        $batch = $this->allocateJointly($release);
-        $this->pdo->prepare("UPDATE journal_entry_lines SET account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code='911')
-            WHERE supplier_id=? AND entry_id=? AND id<>?")->execute([$this->supplier, $this->supplier, $entry, $release]);
-        $this->assertJointReleaseRefused(2026, 'určete přímo na zápisu zúčtování');
-        $method = ['mode' => 'documented_manual', 'valid_from' => '2027-01-01', 'valid_to' => '2027-12-31',
-            'evidence' => self::EVIDENCE, 'legal_basis' => 'Syntetický doložený postup'];
-        $this->legalProfile(2027, 'narrow_vpp');
-        $cost = $this->lineOf($this->entryOf($this->post('2027-03-01', [['518', 'debit', '100.00'], ['221', 'credit', '100.00']])), '518');
-        $later = fn (array $pools, string $key) => $this->confirm(2027, 'narrow_vpp',
-            [array_replace_recursive($this->nonbusinessCost($cost, 10000), ['payload' => ['final_regime' => 'subject']])], $key, $method, $pools);
-        self::assertNotSame(0, $later([], 'without-funding')['id'], 'Bez financování se historie nepřepočítává.');
-        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $later([['pool_kind' => 'expense', 'anchor' => 'line:' . $cost,
-            'payload' => ['evidence' => self::EVIDENCE]]], 'with-funding'), 'Alokaci zrušte ke dni v období 1. 1. 2026 – 31. 12. 2026');
-        $allocations = new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($this->db, new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter(
-            $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class)));
-        if ($state === 'approved') {
-            // Schválené období: alokaci v něm zrušit nejde, odmítnutí by bylo trvalé. Období se zachytí jako ve starší čtečce
-            // (cíle jako běžný výnos) a pozdější rok s financováním projde.
-            $this->pdo->prepare("UPDATE accounting_periods SET status='approved' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2026]]);
-            try {
-                $allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava',
-                    'idempotency_key' => 'joint-cancel']);
-                self::fail('Ve schváleném období alokaci zrušit nejde.');
-            } catch (\Throwable $refused) {
-                self::assertNotInstanceOf(\PHPUnit\Framework\AssertionFailedError::class, $refused);
-            }
-            $targets = array_filter($this->readerRows(2026), static fn (array $row): bool => ($row['allocation']['role'] ?? null) === 'target');
-            self::assertCount(2, $targets);
-            self::assertNotSame(0, $later([['pool_kind' => 'expense', 'anchor' => 'line:' . $cost, 'payload' => ['evidence' => self::EVIDENCE]]],
-                'approved')['id']);
-            return;
-        }
-        // Cesta ven: zrušení v období alokace, pak pozdější rok projde i s financováním.
-        $allocations->cancel($this->supplier, ['batch_id' => $batch['id'],
-            'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel']);
-        self::assertNotSame(0, $later([['pool_kind' => 'expense', 'anchor' => 'line:' . $cost, 'payload' => ['evidence' => self::EVIDENCE]]],
-            'after-cancel')['id']);
-    }
-
-    /**
-     * Uzavřené období jde znovu otevřít jen do konce následujícího období (§ 17 odst. 7 ZoÚ, reopen_deadline_passed). Ve
-     * lhůtě pojistka odmítá s návodem, po ní alokaci zrušit nejde a období se zachytí jako ve starší čtečce.
-     */
-    public function testEarlierFundReleaseAllocationInClosedPeriodIsRefusedOnlyUntilReopenDeadline(): void
-    {
-        $receipt = $this->receive('2025-03-01', '1000.00');
-        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false)]);
-        $entry = $this->entryOf($this->post('2026-04-01', [['221', 'debit', '300.00'], ['648', 'credit', '300.00']]));
-        $release = $this->lineOf($entry, '648');
-        $this->allocateJointly($release);
-        $this->pdo->prepare("UPDATE journal_entry_lines SET account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code='911')
-            WHERE supplier_id=? AND entry_id=? AND id<>?")->execute([$this->supplier, $this->supplier, $entry, $release]);
-        $reader = fn (string $today): NonprofitTaxSnapshotBatchReader => new NonprofitTaxSnapshotBatchReader($this->db,
-            $this->container->get(\MyInvoice\Service\Accounting\AccountingFrameworkService::class), new \MyInvoice\Repository\JointAllocationReadRepository($this->db),
-            new \MyInvoice\Service\Tax\Nonprofit\SourceFacts\NonprofitTaxSourceFactRegistry(), new \Symfony\Component\Clock\MockClock($today . ' 12:00:00', 'Europe/Prague'));
-        $refused = function (string $today, string $why) use ($reader): void {
-            try {
-                $reader($today)->page($this->supplier, $this->periods[2026], null, 500, false);
-                self::fail($why);
-            } catch (NonprofitTaxAssessmentException $refused) {
-                self::assertSame('nonprofit_tax_facts_incomplete', $refused->errorCode, $why);
-                self::assertStringContainsString('nejdřív znovu otevřete', $refused->getMessage(), $why);
-            }
-        };
-        $refused('2028-01-01', 'V otevřeném období jde alokaci zrušit kdykoli, lhůta se ho netýká.');
-        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2026]]);
-        $refused('2027-12-31', 'Ve lhůtě pro znovuotevření pojistka odmítá.');
-        $rows = $reader('2028-01-01')->page($this->supplier, $this->periods[2026], null, 500, false)->rows;
-        self::assertCount(2, array_filter($rows, static fn (array $row): bool => ($row['allocation']['role'] ?? null) === 'target'));
-        // Lhůta končí koncem skutečného následujícího období (prodloužené období při změně účetního období), ne kalendářního roku.
-        $this->pdo->prepare("UPDATE accounting_periods SET ends_on='2028-06-30' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2027]]);
-        $refused('2028-01-01', 'Do konce prodlouženého následujícího období jde období znovu otevřít.');
-    }
-
-    public static function earlierPeriodState(): array
-    {
-        return ['otevřené' => ['open'], 'schválené' => ['approved']];
     }
 
     public static function sourceDimensions(): array
@@ -445,11 +309,11 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
-     * Pojistka u dalších tvarů dřívějšího zúčtování fondu podle sdíleného kritéria: storno zúčtování (D 648 / C 911)
-     * a alokovaná dvojice fondu ve složeném zápisu (druhá dvojice je jiný výnos na 648).
+     * Další tvary dřívějšího zúčtování fondu podle sdíleného kritéria: storno zúčtování (D 648 / C 911) a alokovaná dvojice
+     * fondu ve složeném zápisu (druhá dvojice je jiný výnos na 648 a zůstává). Alokace do posouzení nevstupuje.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('earlierFundReleaseShapes')]
-    public function testEarlierJointAllocationOfOtherFundReleaseShapesIsRefused(string $shape): void
+    public function testEarlierJointAllocationOfOtherFundReleaseShapesIsLeftOutOfAssessment(string $shape): void
     {
         $receipt = $this->receive('2025-03-01', '1000.00');
         $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true)]);
@@ -460,13 +324,14 @@ final class J6FundGiftReceiptTest extends TestCase
         $stmt = $this->pdo->prepare("SELECT l.id, l.pair_no FROM journal_entry_lines l JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
             WHERE l.supplier_id=? AND l.entry_id=? AND a.account_code=? ORDER BY l.id");
         $stmt->execute([$this->supplier, $entry, '648']);
-        $release = (int) $stmt->fetchColumn();
+        $own = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        $release = $own[0];
         $this->allocateJointly($release);
         $stmt->execute([$this->supplier, $entry, '221']);
         $counter = (int) $stmt->fetchColumn();
         $this->pdo->prepare("UPDATE journal_entry_lines SET account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code='911')
             WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->supplier, $counter]);
-        $this->assertJointReleaseRefused(2026, 'určete přímo na zápisu zúčtování');
+        $this->assertFundAllocationLeftOut(2026, $own, $release, $counter);
     }
 
     public static function earlierFundReleaseShapes(): array
@@ -487,17 +352,28 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertCount(2, array_filter($this->readerRows(2026), static fn (array $row): bool => ($row['allocation']['role'] ?? null) === 'target'));
     }
 
-    private function assertJointReleaseRefused(int $year, string $advice): void
+    /**
+     * Alokace zúčtování fondu do podkladu nevstupuje: na 648 zůstávají jen vlastní řádky zápisu, zdroj nese vazbu na fond.
+     * Stejně na stránce 500, 1 i při zamykajícím čtení.
+     *
+     * @param list<int> $own řádky 648 zápisu zdroje v roce (bez řádků alokace)
+     */
+    private function assertFundAllocationLeftOut(int $year, array $own, int $release, int $fundLine): void
     {
-        foreach ([[500, false], [1, false], [500, true]] as [$limit, $currentRead]) try {
-            $this->readerRows($year, $limit, $currentRead);
-            self::fail('Dřívější alokace zúčtování fondu musela zachycení ' . $year . ' odmítnout.');
-        } catch (NonprofitTaxAssessmentException $failure) {
-            self::assertSame(['nonprofit_tax_facts_incomplete', 422], [$failure->errorCode, $failure->httpStatus]);
-            self::assertStringContainsString('1. 1. ' . $year . ' – 31. 12. ' . $year, $failure->getMessage(), 'Hláška uvádí období.');
-            self::assertStringContainsString($advice, $failure->getMessage());
-            self::assertMatchesRegularExpression('/ze zápisu (\S+ )?ze dne \d+\. \d+\. \d{4} na 300,00 Kč/u', $failure->getMessage(), 'Hláška uvádí zápis zdroje.');
-            self::assertStringNotContainsString('#', $failure->getMessage(), 'Bez interního id.');
+        // Pořadí klíčů skládá readerRows ze stránek (přijetí daru stránka vrací před řádky podkladu), porovnává se obsah.
+        $read = function (int $limit, bool $currentRead) use ($year): array {
+            $rows = $this->readerRows($year, $limit, $currentRead);
+            ksort($rows);
+            return $rows;
+        };
+        $rows = $read(500, false);
+        self::assertSame($rows, $read(1, false), 'Nezávisí na hranici stránky (' . $year . ').');
+        self::assertSame($rows, $read(500, true), 'Ani na zamykajícím čtení (' . $year . ').');
+        $on648 = array_keys(array_filter($rows, static fn (array $row): bool => str_starts_with((string) ($row['account_code'] ?? ''), '648')));
+        self::assertEqualsCanonicalizing(array_map(static fn (int $id): string => 'line:' . $id, $own), $on648, 'Jen řádky zápisu zdroje (' . $year . ').');
+        if (in_array($release, $own, true)) {
+            self::assertNull($rows['line:' . $release]['allocation']);
+            self::assertSame($fundLine, $rows['line:' . $release]['fund_release']['fund_line_id'] ?? null, 'Zdroj zůstává zúčtováním fondu.');
         }
     }
 

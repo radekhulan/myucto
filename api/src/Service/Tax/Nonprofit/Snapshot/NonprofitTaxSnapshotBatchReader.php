@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Nonprofit\Snapshot;
 
 use MyInvoice\Infrastructure\Database\Connection;
-use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\JointAllocationReadRepository;
 use MyInvoice\Repository\NonprofitTaxSourceRepository;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
@@ -17,8 +16,6 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Service\Tax\Nonprofit\SourceFacts\NonprofitTaxSourceFactRegistry;
 use PDO;
-use Psr\Clock\ClockInterface;
-use Symfony\Component\Clock\NativeClock;
 
 final class NonprofitTaxSnapshotBatchReader
 {
@@ -27,7 +24,6 @@ final class NonprofitTaxSnapshotBatchReader
         private readonly AccountingFrameworkService $frameworks,
         private readonly JointAllocationReadRepository $joint,
         private readonly NonprofitTaxSourceFactRegistry $facts,
-        private readonly ClockInterface $clock = new NativeClock(),
     ) {}
 
     /** @param string $rules verze pravidel čtečky ({@see J6SourceRules}); potvrzené posouzení se ověřuje ve své verzi */
@@ -216,15 +212,16 @@ final class NonprofitTaxSnapshotBatchReader
         $neutral = $this->neutralLines($supplierId, $period, $rows, $projections, $currentRead);
         $releases = !$fundGifts ? [] : $this->fundReleases($supplierId, array_filter($rows,
             static fn (array $row): bool => str_starts_with($row['account_code'], '6')), $fundEntries, $reversals, $pairReversals, $period['starts_on'], $currentRead);
-        $fundTargets = !$fundGifts ? [] : $this->jointFundReleaseTargets($supplierId, $period, $rows, $carrier, $ultimateIds, $projections, $originLines, $currentRead);
+        $fundAllocations = !$fundGifts ? [] : $this->jointFundReleaseLines($supplierId, $rows, $carrier, $ultimateIds, $currentRead);
         $out = [];
         $findings = $fundFindings;
         foreach ($rows as $id => $row) {
             $projection = $carrier[$id] ?? null;
             if ($projection !== null) NonprofitTaxSourceRepository::assertJointLedgerLine($row, $projection);
-            if (isset($fundTargets[$id])) throw self::jointFundReleaseRefusal($period, $fundTargets[$id]);
+            // Alokace zúčtování fondu do podkladu nevstupuje, zdroj zůstává zúčtováním fondu (jointFundReleaseLines).
+            if (($fundAllocations[$id] ?? null) === false) continue;
             // Neutrální pool alokace do podkladu nevstupuje (NonprofitTaxSourceRepository::neutralJointLineIds).
-            if (isset($neutral[$id])) continue;
+            if (isset($neutral[$id]) && !isset($fundAllocations[$id])) continue;
             $kind = str_starts_with($row['account_code'], '6') ? 'revenue' : 'expense';
             $amount = self::cents($row['signed_amount']) * (($row['side'] === 'credit') === ($kind === 'revenue') ? 1 : -1);
             // Členění z alokace nese jen cíl (a jeho zrušení). Zdroj a kompenzace mimo neutrální pool se čtou jako běžné
@@ -820,74 +817,36 @@ final class NonprofitTaxSnapshotBatchReader
     }
 
     /**
-     * Pojistka pro dřívější data: cíle společné alokace ručního zúčtování fondu (zdroj podle NonprofitManualFundRelease),
-     * které se v období nevyrovnají se svým zrcadlem zrušení. Nové alokace zúčtování fondu modul alokací odmítá
-     * (allocation_source_fund_release); starší alokace přeúčtovala na stejném účtu a cíle v alokačním zápisu řádek fondu
-     * nemají, takže by se posoudily jako běžný výnos podle buňky klíče, bez vazby na přijetí daru (přezdanění, nikdy
-     * nedostatečné zdanění). Cíl se svým zrušením v témže období se vyruší ve stejné buňce a zdroj zůstává zúčtováním
-     * fondu, proto ho zachycení přijme.
+     * Dřívější alokace ručního zúčtování fondu (zdroj podle NonprofitManualFundRelease). Nové alokace zúčtování fondu modul
+     * alokací odmítá (allocation_source_fund_release); starší alokace přeúčtovala na stejném účtu a cíle v alokačním zápisu
+     * řádek fondu nemají. Kdyby vstoupily do podkladu, posoudily by se jako běžný výnos podle buňky klíče bez vazby na přijetí
+     * daru a kompenzace by výnos přesunula mezi buňkami, i přes roky. Napojit je na fond nejde: NonprofitGiftElectionGuard
+     * sčítá čerpání jako max(0, částka), kladný cíl by čerpal přijetí a záporné zrcadlo zrušení by ho nevrátilo.
      *
-     * Odmítá se jen to, co uživatel umí napravit zrušením alokace v jejím období (allocation_fund_release_cancel_period):
-     * neschválené období, které je otevřené nebo ho lze ve lhůtě § 17 odst. 7 ZoÚ znovu otevřít (pravidla akce znovuotevření
-     * přes AccountingPeriodRepository). Schválené období, období po lhůtě a alokaci zrušenou dříve v jiném období napravit
-     * nejde; jejich cíle se zachytí jako ve starší čtečce, jinak by období i každý pozdější rok s financováním zůstaly trvale
-     * odmítnuté. Přechod je jednosměrný (z odmítnutí do zachycení), otisk potvrzené revize proto nezávisí na dni čtení.
-     * Napojit cíle na fond nejde: NonprofitGiftElectionGuard sčítá čerpání jako max(0, částka), takže kladný cíl by čerpal
-     * přijetí a záporné zrcadlo zrušení by ho nevrátilo. Starší čtečka zúčtování fondu neposuzuje (zjištění
-     * fund_release_requires_paged u řádku fondu).
+     * Podle pravidel s dary přes fond proto alokace zúčtování fondu do posouzení nevstupuje: zdroj zůstává zúčtováním fondu
+     * (true, i když by s kompenzací tvořil neutrální pool) a kompenzace, cíle a jejich zrušení se vynechají (false). Výsledek
+     * je stejný jako u zúčtování bez alokace a nezávisí na stránce ani na stavu období: rozhoduje jen zápis zdroje. Období
+     * s takovou alokací dřív potvrdit nešlo (pád 500), otisky potvrzených revizí se proto nemění. Starší čtečka zúčtování
+     * fondu neposuzuje (zjištění fund_release_requires_paged u řádku fondu).
      *
      * @param array<int,array<string,mixed>> $rows @param array<int,array<string,mixed>> $carrier
-     * @param array<int,int> $ultimateIds konečný zdroj řádku @param array<int,array<int,array<string,mixed>>> $projections
-     * @param array<int,array<string,mixed>> $sources řádky konečných zdrojů
-     * @return array<int,array<string,mixed>> odmítnutý cíl → řádek konečného zdroje
+     * @param array<int,int> $ultimateIds konečný zdroj řádku
+     * @return array<int,bool> řádek alokace zúčtování fondu → zůstává (zdroj) / vynechá se (ostatní role)
      */
-    private function jointFundReleaseTargets(int $supplierId, array $period, array $rows, array $carrier, array $ultimateIds,
-        array $projections, array $sources, bool $currentRead): array
+    private function jointFundReleaseLines(int $supplierId, array $rows, array $carrier, array $ultimateIds, bool $currentRead): array
     {
-        // Zrušený cíl se zachytí: zrcadlo v období ho vyruší, zrcadlo mimo období je zrušení před omezením přes období,
-        // které napravit nejde. Odmítá se jen cíl nezrušené alokace.
-        $cancelled = [];
-        foreach ($projections as $projection) foreach ($projection as $line) {
-            if ($line['mirrors_line_id'] !== null) $cancelled[(int) $line['mirrors_line_id']] = true;
-        }
         $candidates = [];
         foreach ($rows as $id => $row) {
-            $projection = $carrier[$id] ?? null;
-            // Zdroj je na stejném účtu (alokace přeúčtovává jen členění).
-            if ($projection !== null && $projection['role'] === 'target' && !isset($cancelled[(int) $id])
-                && str_starts_with($row['account_code'], NonprofitManualFundRelease::RELEASE_ACCOUNT)) $candidates[$id] = $ultimateIds[$id];
+            // Alokace přeúčtovává jen členění, všechny řádky dávky jsou na účtu zdroje.
+            if (isset($carrier[$id]) && str_starts_with($row['account_code'], NonprofitManualFundRelease::RELEASE_ACCOUNT)) $candidates[$id] = $ultimateIds[$id];
         }
-        if ($candidates === [] || !$this->cancellableInPeriod($supplierId, $period, $currentRead)) return [];
-        $releases = NonprofitManualFundRelease::releaseLines($this->db, $supplierId, array_values($candidates), $currentRead);
-        $refused = [];
-        foreach ($candidates as $id => $sourceId) if (isset($releases[$sourceId])) $refused[$id] = $sources[$sourceId];
-        return $refused;
-    }
-
-    /**
-     * Lze alokaci s cíli v období ještě zrušit ke dni v období? Ne ve schváleném období (nevratné, approval_is_final)
-     * a ne v neotevřeném období po lhůtě pro znovuotevření (reopen_deadline_passed); data stejná jako u akce znovuotevření.
-     */
-    private function cancellableInPeriod(int $supplierId, array $period, bool $currentRead): bool
-    {
-        if ($period['status'] === 'approved') return false;
-        if ($period['status'] === 'open') return true;
-        $periods = new AccountingPeriodRepository($this->db, $this->clock);
-        $next = $periods->nextPeriod($supplierId, $period['ends_on'], $currentRead);
-        return $periods->expiredReopenDeadline($period['ends_on'], $next['ends_on'] ?? null) === null;
-    }
-
-    /** @param array<string,mixed> $source řádek konečného zdroje */
-    private static function jointFundReleaseRefusal(array $period, array $source): NonprofitTaxAssessmentException
-    {
-        $date = static fn (string $value): string => (new \DateTimeImmutable($value))->format('j. n. Y');
-        $number = (string) ($source['document_no'] ?? '');
-        $span = $date($period['starts_on']) . ' – ' . $date($period['ends_on']);
-        return new NonprofitTaxAssessmentException('nonprofit_tax_facts_incomplete', sprintf('Zúčtování fondu (648) ze zápisu %sze dne %s '
-            . 'na %s Kč je rozdělené dřívější společnou alokací a posouzení ho nemůže navázat na přijetí daru. Alokaci zrušte ke dni '
-            . 'v období %s (uzavřené období, které ještě není schválené ani uzamčené, nejdřív znovu otevřete) a činnost a předběžné '
-            . 'daňové zařazení určete přímo na zápisu zúčtování.', $number !== '' ? $number . ' ' : '', $date($source['entry_date']),
-            number_format(abs((float) $source['signed_amount']), 2, ',', ' '), $span), 422);
+        if ($candidates === []) return [];
+        $releases = NonprofitManualFundRelease::releaseLines($this->db, $supplierId, array_values(array_unique($candidates)), $currentRead);
+        $out = [];
+        foreach ($candidates as $id => $sourceId) {
+            if (isset($releases[$sourceId])) $out[$id] = $carrier[$id]['role'] === 'source';
+        }
+        return $out;
     }
 
     /** @param list<int> $batchIds @return array<int,array<int,array<string,mixed>>> */
