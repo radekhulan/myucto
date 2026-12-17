@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting\Allocation;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Accounting\JournalLineAmount;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitManualFundRelease;
 use PDO;
@@ -20,7 +21,7 @@ use PDO;
  * (podle `entry_id` ve snímku dávky), nesmí změnou získat další zúčtování fondu: nesmí přibýt řádek zúčtování (počet
  * podle strany a znaménka; přepis zápisu i výměna řádků zakládají nová `id`) a zúčtováním se nesmí stát řádek, který
  * v zápisu zůstává. Hlídá se celý zápis, ne jen zdrojový řádek, protože po přepisu se zdroj podle `id` nepozná.
- * Změna, která zúčtování ruší, nebo oprava částky či analytiky existujícího zúčtování prochází.
+ * Změna, která zúčtování ruší, snížení jeho částky nebo oprava analytiky existujícího zúčtování prochází.
  */
 final class JointAllocationLegacyCancellationGuard
 {
@@ -47,6 +48,11 @@ final class JointAllocationLegacyCancellationGuard
         foreach (array_count_values($after['kinds']) as $kind => $count) {
             if ($count > ($counted[$kind] ?? 0)) $grows = true;
         }
+        // Sloučení dvojic nebo přepis s novými `id` může zúčtování rozšířit beze změny počtu řádků
+        // (221/648 300 + 911/648 100 → 911/648 400). Rozhoduje proto i součet částek podle druhu.
+        foreach ($after['cents'] as $kind => $cents) {
+            if ($cents > ($before['cents'][$kind] ?? 0)) $grows = true;
+        }
         if (!$grows) return;
         $sources = $this->crossPeriodCancelledSources($supplierId, $entryId);
         if ($sources !== []) {
@@ -57,11 +63,11 @@ final class JointAllocationLegacyCancellationGuard
     }
 
     /**
-     * Řádky 648, které jsou v daném stavu zápisu zúčtováním fondu: jejich `id` (u řádků, které ho mají) a druh podle
-     * strany a znaménka, podle kterého se počítá přírůstek.
+     * Řádky 648, které jsou v daném stavu zápisu zúčtováním fondu: jejich `id` (u řádků, které ho mají), druh podle
+     * strany a znaménka a součet částek podle druhu v haléřích, podle kterých se počítá přírůstek.
      * @param list<array<string,mixed>> $lines
      * @param array<int,string> $codes
-     * @return array{ids:array<int,true>,kinds:list<string>}
+     * @return array{ids:array<int,true>,kinds:list<string>,cents:array<string,int>}
      */
     private static function releases(array $lines, array $codes): array
     {
@@ -75,12 +81,14 @@ final class JointAllocationLegacyCancellationGuard
                 NonprofitManualFundRelease::markFund($entry['pairs'][(int) $line['pair_no']], (string) $line['side'], $i + 1);
             }
         }
-        $out = ['ids' => [], 'kinds' => []];
+        $out = ['ids' => [], 'kinds' => [], 'cents' => []];
         if ($entry === null) return $out;
         foreach ($lines as $line) {
             if (str_starts_with($codes[(int) $line['account_id']] ?? '', NonprofitManualFundRelease::RELEASE_ACCOUNT)
                 && NonprofitManualFundRelease::fundLineOpposite($entry, $line['pair_no'] ?? null, (string) $line['side']) !== null) {
-                $out['kinds'][] = $line['side'] . '|' . (!empty($line['is_red_storno']) ? 1 : 0);
+                $kind = $line['side'] . '|' . (!empty($line['is_red_storno']) ? 1 : 0);
+                $out['kinds'][] = $kind;
+                $out['cents'][$kind] = ($out['cents'][$kind] ?? 0) + abs(JournalLineAmount::cents($line['amount'] ?? 0));
                 if (isset($line['id'])) $out['ids'][(int) $line['id']] = true;
             }
         }

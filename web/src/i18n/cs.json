@@ -48294,7 +48294,7 @@
     "openJournal": "Otevřít alokační zápis",
     "openSource": "Otevřít doklad nebo zápis",
     "preview": "Zkontrolovat náhled",
-    "cancelPeriodRestricted": "Výnos na účtu 648 (zúčtování fondů): alokaci půjde zrušit jen ke dni v účetním období alokace.",
+    "cancelPeriodRestricted": "Výnos na účtu 648 (zúčtování fondů): alokaci půjde zrušit jen ke dni v účetním období alokace. Schválené nebo uzamčené období už otevřít nejde.",
     "cancelPeriodRestrictedDetail": "Alokace obsahuje výnos na účtu 648 (zúčtování fondů): zrušit ji lze jen ke dni v účetním období alokace.",
     "previewHelp": "Náhled obsahuje vyrovnávací řádek původního přiřazení a samostatné cílové řádky. Při zaúčtování se znovu ověří aktuální zdroj, klíč a otevřené cílové období.",
     "reason": "Důvod účetního přeúčtování",

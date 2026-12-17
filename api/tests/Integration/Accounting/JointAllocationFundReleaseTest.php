@@ -595,6 +595,40 @@ final class JointAllocationFundReleaseTest extends TestCase
     }
 
     /**
+     * Sloučení zdroje se zúčtováním do jedné dvojice: počet řádků zúčtování se nemění (1 → 1), jeho částka ale
+     * přibude o výnos zdroje (100 → 400). Rozhoduje i součet částek.
+     */
+    public function testLegacyCrossPeriodCancellationBlocksMergeIntoExistingRelease(): void
+    {
+        [$entry, $ids] = $this->legacyCancelledAllocation([['221', 'debit', '300.00', 1], ['648', 'credit', '300.00', 1],
+            ['911', 'debit', '100.00', 2], ['648', 'credit', '100.00', 2]], 1, true);
+        $this->refusedFundChange(fn () => $this->container->get(JournalEntryRepository::class)->replaceSomeLines(
+            $entry, $this->supplier, $this->rowVersion($entry), $ids, [
+                ['account_id' => $this->accounts['911'], 'side' => 'debit', 'amount' => '400.00', 'pair_no' => 1],
+                ['account_id' => $this->accounts['648'], 'side' => 'credit', 'amount' => '400.00', 'pair_no' => 1, 'dimensions' => $this->dimensions,
+                    'dimension_origins' => array_fill_keys(array_keys($this->dimensions), ['origin' => 'explicit', 'ref' => null])],
+            ]));
+    }
+
+    /**
+     * Přepis celého zápisu (všechna `id` nová) s prohozením protistran dvojic s různou částkou: zúčtováním se stane
+     * větší výnos zdroje (100 → 300), počet řádků zúčtování zůstává 1.
+     */
+    public function testLegacyCrossPeriodCancellationBlocksRewriteSwapWithDifferentAmounts(): void
+    {
+        [$entry] = $this->legacyCancelledAllocation([['221', 'debit', '300.00', 1], ['648', 'credit', '300.00', 1],
+            ['911', 'debit', '100.00', 2], ['648', 'credit', '100.00', 2]], 1, true);
+        $journal = $this->container->get(JournalEntryRepository::class);
+        $lines = $this->withoutIds($entry);
+        $accounts = array_map(static fn (array $l): int => (int) $l['account_id'], $lines);
+        foreach ($lines as $i => $line) {
+            if ($accounts[$i] === $this->accounts['221']) $lines[$i]['account_id'] = $this->accounts['911'];
+            elseif ($accounts[$i] === $this->accounts['911']) $lines[$i]['account_id'] = $this->accounts['221'];
+        }
+        $this->refusedFundChange(fn () => $journal->replace($entry, $journal->findForUpdate($entry, $this->supplier), $lines));
+    }
+
+    /**
      * Pojistka hlídá celý zápis zdroje: zúčtování fondu nepřibude ani v jiné dvojici s 648 (po přepisu se zdroj
      * podle `id` nepozná, proto rozsah zápisu).
      */

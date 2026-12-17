@@ -83,7 +83,7 @@ final class JointAllocationSourceEligibility
         $refused = array_map(static fn (array $line): int => (int) $line['id'], NonprofitManualFundRelease::releaseAccountLines($db, $supplierId, $sourceLineIds, true));
         if ($refused !== []) {
             throw new JointAllocationException('allocation_fund_release_cancel_period',
-                'Alokaci výnosu na účtu 648 (zúčtování fondů) lze zrušit jen ke dni v účetním období alokace. Uzavřené období, které není schválené ani uzamčené, nejdřív znovu otevřete. Činnost a předběžné daňové zařazení pak určete přímo na zdrojovém zápisu.', 409,
+                'Alokaci výnosu na účtu 648 (zúčtování fondů) lze zrušit jen ke dni v účetním období alokace. Uzavřené období nejdřív znovu otevřete: vezměte zpět kroky Uzavření knih a Otevření nového roku. Schválené nebo uzamčené období ani období po lhůtě pro znovuotevření už otevřít nejde a alokace pak zůstává konečná. Činnost a předběžné daňové zařazení po zrušení určete přímo na zdrojovém zápisu.', 409,
                 ['line_ids' => $refused, 'allocation_date' => $allocationDate]);
         }
     }

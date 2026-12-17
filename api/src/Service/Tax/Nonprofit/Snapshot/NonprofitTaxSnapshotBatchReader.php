@@ -857,7 +857,7 @@ final class NonprofitTaxSnapshotBatchReader
             foreach (array_chunk($batchIds, 500) as $chunk) foreach ($this->joint->ledgerProjectionsForBatches($supplierId, $chunk, $currentRead) as $id => $projection) $out[$id] = $projection;
         } catch (\MyInvoice\Service\Accounting\Allocation\JointAllocationException $failure) {
             // Jako starší čtečka (buildSnapshot): nesouhlasný alokační zápis je změněný podklad, ne chyba serveru.
-            throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', $failure->getMessage(), 409);
+            throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', $failure->getMessage(), 409, previous: $failure);
         }
         return $out;
     }

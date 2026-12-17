@@ -1200,8 +1200,10 @@ spárovat s jeho přijetím. Činnost a předběžné daňové zařazení zúčt
 přímo na jeho zápisu. Alokaci výnosu na účtu 648 (zúčtování fondů) lze zrušit
 jen ke dni v účetním období alokace, i když zdroj zúčtováním fondu není: stát se
 jím může i později, třeba přeúčtováním protistrany na fond. Náhled i detail
-alokace na takový zdroj upozorní. Uzavřené období, které není schválené ani
-uzamčené, nejdřív znovu otevřete. Byla-li alokace výnosu už dříve zrušena
+alokace na takový zdroj upozorní. Uzavřené období nejdřív znovu otevřete
+(vezměte zpět kroky Uzavření knih a Otevření nového roku). Schválené nebo
+uzamčené období ani období po lhůtě pro znovuotevření už otevřít nejde a alokace
+výnosu na účtu 648 pak zůstává konečná. Byla-li alokace výnosu už dříve zrušena
 v jiném účetním období, nejde zápis výnosu změnit tak, aby v něm nově
 vzniklo zúčtování fondu, protože daňové posouzení by výnos nemohlo vyrovnat se zrušením
 alokace.

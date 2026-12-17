@@ -18,6 +18,8 @@ final class ErrorCatalog
 {
     /** @var array<string,string> CZ → EN */
     private const MAP = [
+        'Chybí účetní zápis neměnné alokace.' => 'The journal entry of the immutable allocation is missing.',
+        'Původní řádek společné alokace není dohledatelný.' => 'The original line of the joint allocation cannot be found.',
         'Některý text je delší, než pole dovoluje. Zkraťte ho a uložte znovu.' => 'Some text is longer than the field allows. Shorten it and save again.',
         'Období musí být ve formátu RRRR-MM.' => 'Use the YYYY-MM format for the period.',
         'Zkontrolujte období a stránkování seznamu prohlášení.' => 'Check the period and pagination for the declaration list.',
@@ -449,7 +451,7 @@ final class ErrorCatalog
         'Zdrojový řádek musí být zaúčtován v rámci 504.' => 'The source line must be posted under accounting framework 504.',
         'Řádek již patří k neměnné alokaci.' => 'The line already belongs to an immutable allocation.',
         'Výnos na účtu 648 v tomto zápisu byl zdrojem společné alokace zrušené v jiném účetním období, než je období alokace. Změna, po které v zápisu nově vzniká zúčtování fondu, proto není možná: daňové posouzení by výnos nemohlo vyrovnat se zrušením alokace.' => 'Revenue on account 648 in this entry was the source of a joint allocation cancelled in a different accounting period than the allocation. A change that creates a new fund release in the entry is therefore not possible: the tax assessment could not reconcile the revenue with the cancellation of the allocation.',
-        'Alokaci výnosu na účtu 648 (zúčtování fondů) lze zrušit jen ke dni v účetním období alokace. Uzavřené období, které není schválené ani uzamčené, nejdřív znovu otevřete. Činnost a předběžné daňové zařazení pak určete přímo na zdrojovém zápisu.' => 'An allocation of revenue on account 648 (fund releases) can only be cancelled as of a date in the accounting period of the allocation. Reopen a closed period that is neither approved nor locked first. Then set the activity and the preliminary tax classification directly on the source entry.',
+        'Alokaci výnosu na účtu 648 (zúčtování fondů) lze zrušit jen ke dni v účetním období alokace. Uzavřené období nejdřív znovu otevřete: vezměte zpět kroky Uzavření knih a Otevření nového roku. Schválené nebo uzamčené období ani období po lhůtě pro znovuotevření už otevřít nejde a alokace pak zůstává konečná. Činnost a předběžné daňové zařazení po zrušení určete přímo na zdrojovém zápisu.' => 'An allocation of revenue on account 648 (fund releases) can only be cancelled as of a date in the accounting period of the allocation. Reopen a closed period first by withdrawing the Close the books and Open the new year steps. An approved or locked period, or one past the reopening deadline, cannot be reopened, and the allocation then stays final. After cancelling, set the activity and the preliminary tax classification directly on the source entry.',
         'Zúčtování fondu (výnos 648 proti řádku fondu) nelze společně alokovat. Činnost a předběžné daňové zařazení určete přímo na zápisu zúčtování.' => 'A fund release (revenue 648 against a fund line) cannot be jointly allocated. Set the activity and the preliminary tax classification directly on the release entry.',
         'Zadejte kód a název alokačního klíče.' => 'Enter the allocation key code and name.',
         'Kód alokačního klíče již existuje.' => 'The allocation key code already exists.',
