@@ -48960,7 +48960,7 @@
       "done": "Hotovo: členění doplněno {changed} řádkům, doložen původ {documented} přiřazením (rozhodnutí č. {batch}).",
       "skipped": "Přeskočeno {lines} řádků ve {entries} zápisech. Otevřete zápis, odstraňte důvod a rozhodnutí zopakujte:"
     },
-    "rulesChanged": "Koncept vznikl podle dřívějších pravidel a období dnes obsahuje dary přes fond (účet 911). Potvrdit ho nejde. Obnovte koncept: rozhodnutí u nezměněných řádků zůstanou, nové řádky fondu doplníte a co převzít nejde, uvidíte v náhledu obnovy.",
+    "rulesChanged": "Koncept vznikl podle dřívějších pravidel a nejnovější pravidla čtou podklady období jinak: období obsahuje dary přes fond (účet 911) nebo společnou alokaci zrušenou v témže období. Potvrdit ho nejde. Obnovte koncept: rozhodnutí u nezměněných řádků zůstanou, nové řádky doplníte a co převzít nejde, uvidíte v náhledu obnovy.",
     "restore": {
       "open": "Obnovit koncept",
       "title": "Obnova konceptu",
@@ -49235,7 +49235,7 @@
       "failed": "Nepodařilo se načíst řádky přijetí. Bez nich nejde ověřit vybraný řádek, uložení počká na jejich načtení.",
       "truncated": "Zobrazena jen část řádků. Další načtete tlačítkem Načíst další řádky.",
       "sourceStale": "Účetní podklady se od založení konceptu změnily, řádky přijetí proto nejde nabídnout ani ověřit. Odkaz na přijetí uložíte po obnově konceptu.",
-      "rulesChanged": "Podklady konceptu vznikly podle dřívějších pravidel a období dnes obsahuje řádky fondu, řádky přijetí proto nejde nabídnout ani ověřit. Odkaz na přijetí uložíte po obnově konceptu."
+      "rulesChanged": "Podklady konceptu vznikly podle dřívějších pravidel a období dnes obsahuje řádky fondu nebo společnou alokaci zrušenou v témže období, řádky přijetí proto nejde nabídnout ani ověřit. Odkaz na přijetí uložíte po obnově konceptu."
     },
     "decisionNeedsSource": "Nejdřív vyberte řádek podkladu tlačítkem Posoudit v záložce Podklady.",
     "decisionNeedsTitle": "Vyplňte právní titul rozhodnutí.",

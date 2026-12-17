@@ -1240,9 +1240,9 @@ daňového posouzení činností vyrovná: alokační zápis ani protizápis do 
 nevstupují a zdrojový řádek se posuzuje jako běžný řádek se svým členěním.
 Zdrojový doklad pak jde opravit i odúčtovat. Alokace zrušená až v dalším období
 v období alokace platí; zdrojový doklad po takovém zrušení neměňte, podklady
-obou období by jeho původ nedoložily. Posouzení potvrzené dřív v roce, který je
-ještě otevřený, po této úpravě neodpovídá podkladům a potvrďte ho znovu; rozepsaný
-koncept obnovte. Posouzení uzamčeného roku platí dál.
+obou období by jeho původ nedoložily. Posouzení potvrzené dřív platí dál. Opravíte-li
+zdroj alokace zrušené v témže roce, který je ještě otevřený, posouzení zastará
+a potvrďte ho znovu. Rozepsaný koncept z dřívějška obnovte.
 
 Náhled a historii může číst uživatel s právem číst účetnictví. Klíče,
 zaúčtování a storno vyžadují právo zápisu a přihlášení přes web nebo API

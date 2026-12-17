@@ -23,17 +23,18 @@ use MyInvoice\Service\Tax\Nonprofit\SourceFacts\NonprofitTaxSourceFactRegistry;
  * pravidly, takže zastará a posouzení se potvrdí znovu. Uzamčené období potvrdit znovu nejde, revize v něm zůstane
  * platná a {@see outdated()} vrátí upozornění (oprava je rozhodnutí poplatníka, dodatečné přiznání).
  *
- * Stejně se revize podle verze bez {@see J6SourceRules::CANCELLED_ALLOCATIONS} ověřuje v otevřeném období nejnovějšími
- * pravidly, má-li období alokaci zrušenou v témže období ({@see hasCancelledAllocations()}): podle své verze by ověřovala
- * zdroj zrušené dávky (po jeho opravě 409 v kontrole uzávěrky i v historii financování dalších let) a nesla zjištění
- * řádků alokace, která opravit nejde. Uzamčené období se tím nemění a upozornění nedostane: data se v něm nemění
- * a pravidla fund-gifts.v1 řádky dávky ukazovala všechny (nic nevynechala jako BASE řádky fondu), rozhodnutí o nich
- * potvrdil poplatník. Revize BASE v uzamčeném období bez řádků fondu tak zůstává beze změny i se zrušenou alokací.
+ * Revize podle verze bez {@see J6SourceRules::CANCELLED_ALLOCATIONS} se ověřuje ve své verzi i v období s alokací
+ * zrušenou v témže období, takže beze změny dat platí dál. Nejnovějšími pravidly se v otevřeném období ověřuje, až když
+ * podle své verze podklady sestavit nejde, protože se po zrušení změnil zdroj zrušené dávky (409
+ * nonprofit_tax_joint_changed, {@see jointChangedUnder()}): zastará a potvrdí se znovu, místo aby trvale blokovala
+ * kontrolu uzávěrky i historii financování dalších let. Uzamčené období se nemění a upozornění nedostane: data se v něm
+ * nemění a pravidla fund-gifts.v1 řádky dávky ukazovala všechny, rozhodnutí o nich potvrdil poplatník.
  *
  * Rozepsaný koncept ({@see forDraft()}) se ověřuje ve verzi svých podkladů stejně. Koncept podle dřívější verze
  * v období, které podle nejnovějších pravidel obsahuje řádky fondu (u BASE) nebo alokaci zrušenou v témže období,
  * potvrdit nejde: vrátí `nonprofit_tax_draft_rules_changed` a podklady konceptu se obnoví se zachováním rozhodnutí
- * u nezměněných řádků.
+ * u nezměněných řádků. Koncept se na rozdíl od revize převádí hned: podle dřívější verze nese u kompenzací zdroje bez
+ * členění zjištění, která doplnění na zdroji neopraví, a potvrdit by ho nešlo ani beze změny dat.
  */
 final class J6RevisionRules
 {
@@ -63,20 +64,40 @@ final class J6RevisionRules
         $rules = J6SourceRules::forRevision($revision, $this->manifests, $currentRead);
         if ($rules === $this->rules) return $rules;
         [$supplierId, $periodId] = [(int) $revision['supplier_id'], (int) $revision['period_id']];
-        return $this->periodOpen($supplierId, $periodId, $currentRead) && $this->superseded($rules, $supplierId, $periodId, $currentRead)
+        return $this->periodOpen($supplierId, $periodId, $currentRead) && $this->superseded($rules, $supplierId, $periodId, $currentRead, true)
             ? $this->rules : $rules;
     }
 
     /**
      * Čtou nejnovější pravidla období jinak než verze revize nebo konceptu tak, že ji nahrazují? Řádky fondu
      * ({@see hasFundSources()}) proti {@see J6SourceRules::BASE}, alokace zrušená v témže období proti verzím bez
-     * {@see J6SourceRules::CANCELLED_ALLOCATIONS}.
+     * {@see J6SourceRules::CANCELLED_ALLOCATIONS}; u revize jen tehdy, když ji podle její verze ověřit nejde.
      */
-    private function superseded(string $rules, int $supplierId, int $periodId, bool $currentRead): bool
+    private function superseded(string $rules, int $supplierId, int $periodId, bool $currentRead, bool $revision = false): bool
     {
         if (J6SourceRules::cancelledAllocations($this->rules) && !J6SourceRules::cancelledAllocations($rules)
-            && $this->hasCancelledAllocations($supplierId, $periodId, $currentRead)) return true;
+            && $this->hasCancelledAllocations($supplierId, $periodId, $currentRead)
+            && (!$revision || $this->jointChangedUnder($rules, $supplierId, $periodId, $currentRead))) return true;
         return $rules === J6SourceRules::BASE && J6SourceRules::fundGifts($this->rules) && $this->hasFundSources($supplierId, $periodId, $currentRead);
+    }
+
+    /**
+     * Nejdou podklady období podle verze $rules sestavit, protože alokace v nich neodpovídá deníku (409
+     * nonprofit_tax_joint_changed, typicky změněný zdroj zrušené dávky)? Stránkovaná čtečka odmítá stejně jako starší
+     * (parita obou čteček), proto rozhoduje i za legacy revize. Čte celé období, ale jen v otevřeném období se zrušenou
+     * alokací. Jiná chyba čtečky se nepřevádí: vrátí ji ověření revize ve své verzi.
+     */
+    private function jointChangedUnder(string $rules, int $supplierId, int $periodId, bool $currentRead): bool
+    {
+        try {
+            $after = null;
+            do {
+                $after = $this->reader->page($supplierId, $periodId, $after, 500, $currentRead, $rules)->nextCursor;
+            } while ($after !== null);
+        } catch (NonprofitTaxAssessmentException $failure) {
+            return $failure->errorCode === 'nonprofit_tax_joint_changed';
+        }
+        return false;
     }
 
     /**

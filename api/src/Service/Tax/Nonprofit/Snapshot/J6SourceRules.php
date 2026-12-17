@@ -29,8 +29,9 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
  * - {@see CANCELLED_ALLOCATIONS}: navíc vyřadí společnou alokaci zrušenou v témže období (řádky alokačního zápisu i jejich
  *   zrcadla ve zrušení se vyrovnají v téže buňce, {@see \MyInvoice\Repository\NonprofitTaxSourceRepository::cancelledJointBatchIds()}).
  *   Součet řádků v žádné buňce se tím nemění, jen řádky a otisk podkladů. Revize podle dřívější verze se ověřuje podle
- *   své verze, jen v otevřeném období se zrušenou alokací nejnovějšími pravidly (zastará a potvrdí se znovu, koncept
- *   se obnoví); uzamčené období upozornění nedostane ({@see J6RevisionRules}).
+ *   své verze; nejnovějšími pravidly jen v otevřeném období, kde podle své verze podklady sestavit nejde (změněný zdroj
+ *   zrušené dávky, 409): pak zastará a potvrdí se znovu. Koncept podle dřívější verze v období se zrušenou alokací
+ *   se obnoví; uzamčené období upozornění nedostane ({@see J6RevisionRules}).
  *
  * Verze jsou kumulativní: každá obsahuje pravidla všech předchozích ({@see atLeast()}).
  */

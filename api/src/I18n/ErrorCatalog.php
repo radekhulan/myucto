@@ -380,6 +380,7 @@ final class ErrorCatalog
         'Řádek má více společných alokací.' => 'The line has more than one joint allocation.',
         'Uzavření knih vyžaduje aktuální potvrzené daňové posouzení činností.' => 'Closing the books requires a current confirmed tax assessment of activities.',
         'Podklady alokace neodpovídají uloženému otisku.' => 'The allocation evidence does not match its stored hash.',
+        'Podklady konceptu vznikly podle dřívějších pravidel, období dnes obsahuje řádky fondu nebo alokaci zrušenou v témže období. Obnovte koncept.' => 'The draft sources were captured under earlier rules and the period now contains fund lines or an allocation cancelled within the same period. Restore the draft.',
         'Zadejte neprázdný seznam vah v rozhodném pořadí.' => 'Enter a non-empty list of weights in the required order.',
         'Částka musí být desetinné číslo nejvýše na dvě místa.' => 'The amount must be a decimal number with no more than two decimal places.',
         'Zadejte neprázdný seznam společných alokačních kombinací.' => 'Enter a non-empty list of joint allocation combinations.',

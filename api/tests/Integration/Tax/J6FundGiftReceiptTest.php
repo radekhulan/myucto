@@ -246,12 +246,12 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
-     * Revize potvrzená podle pravidel fund-gifts.v1 v roce s alokací zrušenou v témže roce. V otevřeném období se ověřuje
-     * nejnovějšími pravidly (J6RevisionRules::forRevision): zastará a potvrdí se znovu, takže oprava zdroje zrušené dávky
-     * ji nezablokuje 409 (podle fund-gifts.v1 by se ověřoval i zdroj zrušené dávky). V uzamčeném období se ověřuje podle
-     * své verze a upozornění nedostane (fund-gifts.v1 ukazovala všechny řádky dávky, data uzamčeného období se nemění).
+     * Revize potvrzená podle pravidel fund-gifts.v1 v roce s alokací zrušenou v témže roce se ověřuje podle své verze
+     * a beze změny dat platí dál, v otevřeném i uzamčeném období (bez upozornění). Až oprava zdroje zrušené dávky, po které
+     * ji podle fund-gifts.v1 ověřit nejde (409), ji v otevřeném období převede na nejnovější pravidla
+     * (J6RevisionRules::forRevision): zastará a potvrdí se znovu, místo aby kontrolu uzávěrky blokovala 409.
      */
-    public function testRevisionUnderEarlierRulesWithCancelledAllocationIsReassessedInOpenPeriod(): void
+    public function testRevisionUnderEarlierRulesWithCancelledAllocationIsReassessedAfterItsSourceChanges(): void
     {
         $this->legalProfiles('narrow_vpp');
         $cost = $this->lineOf($this->entryOf($this->post('2026-06-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
@@ -270,9 +270,8 @@ final class J6FundGiftReceiptTest extends TestCase
         $rules = $this->container->get(J6RevisionRules::class);
         $latest = fn (): array => $this->container->get(NonprofitTaxAssessmentRepository::class)->latest($this->supplier, $this->periods[2026], false);
         $check = fn (): array => $this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2026], true);
-        self::assertSame(J6SourceRules::LATEST, $rules->forRevision($latest()));
-        self::assertSame([[['code' => 'assessment_stale']], []], [$check()['findings'], $check()['warnings']],
-            'Otevřené období: revize podle fund-gifts.v1 zastará.');
+        self::assertSame(J6SourceRules::FUND_GIFTS, $rules->forRevision($latest()));
+        self::assertSame([[], []], [$check()['findings'], $check()['warnings']], 'Otevřené období: revize beze změny dat platí.');
         $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2026]]);
         self::assertSame(J6SourceRules::FUND_GIFTS, $rules->forRevision($latest()));
         self::assertFalse($rules->outdated($latest()));
@@ -281,6 +280,7 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertSame(['line:' . $cost], array_keys($this->readerRows(2026)), 'Nové zachycení zrušenou dávku vyřadí.');
 
         $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount+1 WHERE supplier_id=? AND entry_id=?')->execute([$this->supplier, $this->entryOf($cost)]);
+        self::assertSame(J6SourceRules::LATEST, $rules->forRevision($latest()));
         self::assertSame([['code' => 'assessment_stale']], $check()['findings'], 'Oprava zdroje revizi jen nechá zastaralou, bez 409.');
         $this->confirm(2026, 'narrow_vpp', [$this->costDecision($cost, 80100)], 'latest');
         self::assertSame([[], []], [$check()['findings'], $check()['warnings']], 'Nové potvrzení podle nejnovějších pravidel platí.');
@@ -319,8 +319,15 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertSame($changed, $rules->draftRulesChanged($draft));
         self::assertFalse($this->rulesContainer(J6SourceRules::FUND_GIFTS)->get(J6RevisionRules::class)->draftRulesChanged($draft),
             'Před nasazením koncept nezastaral.');
-        if (!$changed) return;
+        if (!$changed) {
+            // V roce zrušení je jen protizápis: alokace z dřívějšího roku v něm zrušená v témže období není (metodika roku
+            // 2027 koncept zatím nepovolí, rozhoduje sonda).
+            self::assertFalse($rules->hasCancelledAllocations($this->supplier, $this->periods[2027]), 'Rok zrušení koncept nezastará.');
+            return;
+        }
         $this->expectFailure('nonprofit_tax_draft_rules_changed', fn () => $rules->forDraft($draft));
+        $message = J6RevisionRules::rulesChangedError()->getMessage();
+        self::assertNotSame($message, \MyInvoice\I18n\ErrorCatalog::lookup($message, 'en'), 'Hláška má anglický překlad.');
         $drafts = $this->container->get(J6AssessmentDraftService::class);
         $preview = $drafts->restorePreview($this->supplier, $this->periods[2026], $draft['id'], $draft['revision_no'], null, null, $this->actor);
         $restored = $drafts->restore($this->supplier, $this->periods[2026], $draft['id'], $draft['revision_no'], $preview['plan_hash'], null, null, $this->actor);
