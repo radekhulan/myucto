@@ -76,7 +76,7 @@ final class JointAllocationFundReleaseTest extends TestCase
         $stmt = $pdo->prepare('SELECT account_code, id FROM chart_of_accounts WHERE supplier_id = ?');
         $stmt->execute([$this->supplier]);
         $this->accounts = array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
-        foreach (['911' => 'equity', '648' => 'revenue', '649' => 'revenue', '221' => 'asset', '518' => 'expense'] as $code => $type) {
+        foreach (['911' => 'equity', '648' => 'revenue', '649' => 'revenue', '221' => 'asset', '261' => 'asset', '518' => 'expense'] as $code => $type) {
             if (isset($this->accounts[$code])) continue;
             $pdo->prepare('INSERT INTO chart_of_accounts (supplier_id, account_code, name, account_type) VALUES (?, ?, ?, ?)')
                 ->execute([$this->supplier, (string) $code, 'Syntetický účet ' . $code, $type]);
@@ -434,6 +434,91 @@ final class JointAllocationFundReleaseTest extends TestCase
         self::assertSame('allocation_fund_release_cancel_period', json_decode((string) $response->getBody(), true)['error']['code'] ?? null, (string) $response->getBody());
         self::assertSame($before, $this->allocationRows());
         self::assertSame('applied', $this->batchStatus($batch));
+    }
+
+    /**
+     * Starší data: alokace zrušená v jiném období (před omezením data zrušení). Zrušení proběhne ve stejném období
+     * a jeho datum se pak v datech posune do dalšího roku.
+     * @param list<array{0:string,1:string,2:string,3:?int}> $lines
+     * @return array{int,list<int>} zápis zdroje a jeho řádky
+     */
+    private function legacyCancelledAllocation(array $lines, int $allocated, bool $crossPeriod): array
+    {
+        $entry = $this->entry($lines);
+        $ids = $this->entryLines($entry);
+        $batch = $this->allocate([$ids[$allocated]], '2096-06-30');
+        $this->cancel($batch, '2096-07-01');
+        if ($crossPeriod) {
+            $this->db->pdo()->prepare("UPDATE joint_allocation_cancellations SET target_date = '2097-01-15' WHERE supplier_id = ? AND batch_id = ?")
+                ->execute([$this->supplier, $batch]);
+        }
+        return [$entry, $ids];
+    }
+
+    private function rowVersion(int $entry): int
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT row_version FROM journal_entries WHERE supplier_id = ? AND id = ?');
+        $stmt->execute([$this->supplier, $entry]);
+        return (int) $stmt->fetchColumn();
+    }
+
+    private function refusedFundChange(callable $work): void
+    {
+        try {
+            $work();
+            self::fail('Zápis zdroje alokace zrušené v jiném období nesmí dostat řádek fondu.');
+        } catch (\MyInvoice\Service\Accounting\PostingException $e) {
+            self::assertSame(['allocation_legacy_cancellation_fund_change', 409], [$e->errorCode, $e->httpStatus], $e->getMessage());
+            self::assertNotSame($e->getMessage(), ErrorCatalog::lookup($e->getMessage(), 'en'), $e->getMessage());
+        }
+    }
+
+    /**
+     * Výnos 648 alokovaný v roce 2096 a alokace zrušená v roce 2097 starší verzí: přeúčtování protistrany na fond
+     * by z něj udělalo zúčtování fondu a J6 by oba roky natrvalo odmítlo. Přeúčtování i výměna řádků to odmítnou.
+     */
+    public function testLegacyCrossPeriodCancellationBlocksFundCounterLine(): void
+    {
+        [$entry, $ids] = $this->legacyCancelledAllocation([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, true);
+        $journal = $this->container->get(JournalEntryRepository::class);
+        $this->refusedFundChange(fn () => $journal->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[0]], $this->accounts['911']));
+        $this->refusedFundChange(fn () => $journal->replaceSomeLines($entry, $this->supplier, $this->rowVersion($entry), [$ids[0]],
+            [['account_id' => $this->accounts['911'], 'side' => 'debit', 'amount' => '300.00']]));
+        $current = $journal->findForUpdate($entry, $this->supplier);
+        $lines = array_map(fn (array $l): array => (int) $l['id'] === $ids[0] ? ['account_id' => $this->accounts['911']] + $l : $l, $current['lines']);
+        $this->refusedFundChange(fn () => $journal->replace($entry, $current, $lines));
+        $stmt = $this->db->pdo()->prepare('SELECT account_id FROM journal_entry_lines WHERE supplier_id = ? AND id = ?');
+        $stmt->execute([$this->supplier, $ids[0]]);
+        self::assertSame($this->accounts['221'], (int) $stmt->fetchColumn());
+    }
+
+    /** Změna, která řádky fondu nemění, zůstává povolená i u zdroje alokace zrušené v jiném období. */
+    public function testLegacyCrossPeriodCancellationAllowsChangeWithoutFundLines(): void
+    {
+        [$entry, $ids] = $this->legacyCancelledAllocation([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, true);
+        $this->container->get(JournalEntryRepository::class)->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[0]], $this->accounts['261']);
+        self::assertSame([$ids[0]], $this->linesOn($entry, '261'));
+    }
+
+    /** @return array<string,array{0:list<array{0:string,1:string,2:string,3:?int}>,1:int,2:bool}> */
+    public static function allowedFundCounterLines(): array
+    {
+        return [
+            'zrušení ve stejném období' => [[['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, false],
+            'zdroj na 649 zrušený v jiném období' => [[['221', 'debit', '300.00', null], ['649', 'credit', '300.00', null]], 1, true],
+        ];
+    }
+
+    /**
+     * Přeúčtování protistrany na fond jde, když je zrušení ve stejném období nebo zdroj není na 648.
+     * @param list<array{0:string,1:string,2:string,3:?int}> $lines
+     */
+    #[DataProvider('allowedFundCounterLines')]
+    public function testFundCounterLineIsAllowedOtherwise(array $lines, int $allocated, bool $crossPeriod): void
+    {
+        [$entry, $ids] = $this->legacyCancelledAllocation($lines, $allocated, $crossPeriod);
+        $this->container->get(JournalEntryRepository::class)->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[0]], $this->accounts['911']);
+        self::assertSame([$ids[0]], $this->linesOn($entry, '911'));
     }
 
     /** Kritérium platí jen pro výnos 648: náklad proti kreditu fondu zúčtováním není a alokovat jde. */

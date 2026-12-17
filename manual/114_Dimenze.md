@@ -1201,7 +1201,9 @@ přímo na jeho zápisu. Alokaci výnosu na účtu 648 (zúčtování fondů) lz
 jen ke dni v účetním období alokace, i když zdroj zúčtováním fondu není: stát se
 jím může i později, třeba přeúčtováním protistrany na fond. Náhled i detail
 alokace na takový zdroj upozorní. Uzavřené období, které není schválené ani
-uzamčené, nejdřív znovu otevřete.
+uzamčené, nejdřív znovu otevřete. Byla-li alokace výnosu na účtu 648 už dříve
+zrušena v jiném účetním období, nejde v jeho zápisu přidat ani změnit řádek
+fondu, protože daňové posouzení by výnos nemohlo vyrovnat se zrušením alokace.
 
 Při tvorbě váženého klíče lze načíst **Návrh vah podle výnosů**. Zdrojové
 období je samostatné a oba jeho krajní dny jsou zahrnuté. Návrh sčítá
