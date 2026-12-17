@@ -159,7 +159,9 @@ a má vystavený daňový doklad k přijaté platbě.
    variabilního symbolu ([§ 15.4.3](#1543-konecna-faktura-k-zaloze-s-danovym-dokladem-jak-nezdvojit-dph)),
    otevře se záložka **Celé zálohy** s nimi předvybranými, jinak záložka **Část zálohy**.
 3. Na záložce **Část zálohy** vyberte zálohovou fakturu. U každé zálohy vidíte čísla jejích daňových dokladů, kolik
-   z ní ještě zbývá a kolik z ní faktura už čerpá.
+   z ní ještě zbývá a kolik z ní faktura už čerpá. Zálohu, kterou už čerpá jiná konečná faktura
+   v saldokontu (převod z účetního programu nebo **Vyrovnat**), okno ukáže s upozorněním a odečíst
+   ji nejde, odpočet by ji čerpal podruhé. Zbytek takové zálohy vyrovnejte v saldokontu.
 4. Zadejte částku a zvolte, jak ji zadáváte: **s DPH**, **bez DPH**, nebo **% z plnění
    faktury** (u procenta okno ukáže odpovídající částku s DPH). Výchozí částka je zbytek
    zálohy, nejvýš ta část plnění, kterou ještě nekryjí jiné zálohy.

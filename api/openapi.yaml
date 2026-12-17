@@ -16385,11 +16385,19 @@ paths:
                       description: >-
                         Platební variabilní symbol zálohy (není-li, její číslo) se shoduje s variabilním
                         symbolem faktury (platebním, jinak číslem dokladu); porovnává se bez úvodních nul.
+                    saldo_drawn: { type: number, description: Čerpání zálohy konečnými fakturami v saldokontu (převod z účetního programu nebo Vyrovnat) v Kč. }
+                    saldo_blocked:
+                      type: boolean
+                      description: >-
+                        Zálohu nejde odečíst: čerpá ji konečná faktura v saldokontu, nebo tato faktura sama čerpá
+                        zálohu v saldokontu. Odpočet by čerpání zdvojil a POST ho odmítne; zbytek zálohy se vyrovná
+                        v saldokontu.
                     suggested:
                       type: boolean
                       description: >-
-                        Návrh k odečtení: shoda VS (`vs_match`), zaúčtovaná úhrada (`receipt_posted`), faktura
-                        zálohu ještě nečerpá, záloha má nevyčerpanou částku a je vystavená nejpozději k DUZP faktury.
+                        Návrh k odečtení: shoda VS (`vs_match`), zaúčtovaná úhrada (`receipt_posted`), záloha není
+                        čerpaná v saldokontu (`saldo_blocked`), faktura zálohu ještě nečerpá, záloha má nevyčerpanou
+                        částku a je vystavená nejpozději k DUZP faktury.
         '409': { description: Doklad není koncept běžné faktury }
     post:
       tags: [InvoiceOps]
@@ -58848,7 +58856,8 @@ components:
           type: [string, "null"]
           description: >-
             Proč se faktura přeskočí: `not_found`, `not_drawable`, `no_variable_symbol`, `no_match`,
-            `receipt_not_posted`, `already_drawn`, `header_advance_mismatch`, `refund_not_allowed`
+            `receipt_not_posted`, `saldo_drawn` (zálohy se shodným VS čerpá konečná faktura v saldokontu),
+            `already_drawn`, `header_advance_mismatch`, `refund_not_allowed`
             (přeplatek k vrácení, firma nemá povolené vyúčtování s částkou k vyplacení), `period_closed`,
             `document_locked`, `journal_post_forbidden`, `period_filed`; u apply i kód chyby čerpání
             nebo účtování (`drawdown_failed`, `advance_receipt_not_posted`, …), u neočekávané chyby

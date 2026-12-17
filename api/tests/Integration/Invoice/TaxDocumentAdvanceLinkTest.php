@@ -168,6 +168,44 @@ final class TaxDocumentAdvanceLinkTest extends BankPostingTestCase
         self::assertStringContainsString('zálohu už čerpá konečná faktura', $error['error']['message']);
     }
 
+    /**
+     * Zálohu čerpanou jinou konečnou fakturou v saldokontu (převod z POHODY, Vyrovnat) návrh
+     * odečtu nenabídne jako volnou: odpočet by ji čerpal podruhé a pojistka vazby ho odmítne.
+     */
+    public function testDrawdownCandidatesDoNotOfferAdvanceDrawnInSaldo(): void
+    {
+        $this->db->pdo()->prepare("UPDATE supplier SET accounting_mode = 'tax_evidence' WHERE id = ?")->execute([$this->supplierId]);
+        $advance = $this->invoice('proforma', status: 'paid');
+        $td = $this->invoice('tax_document');
+        $this->addVatItem($advance);
+        $this->addVatItem($td);
+        $this->call('link', $td, ['advance_id' => $advance]);
+        $other = $this->invoice('invoice');
+        $this->db->pdo()->prepare("INSERT INTO invoice_advance_deductions (supplier_id, final_invoice_id, advance_invoice_id, amount, source)
+            VALUES (?, ?, ?, 1210, 'import')")->execute([$this->supplierId, $other, $advance]);
+        $draft = $this->invoice('invoice', status: 'draft');
+        $this->addVatItem($draft);
+        $this->db->pdo()->prepare("UPDATE invoices SET payment_variable_symbol = '77001' WHERE id IN (?, ?)")->execute([$advance, $draft]);
+
+        $drawdown = $this->container->get(AdvancePartialDrawdown::class);
+        $candidates = $drawdown->candidates($this->supplierId, $draft);
+        self::assertCount(1, $candidates);
+        self::assertTrue($candidates[0]['vs_match']);
+        self::assertFalse($candidates[0]['suggested'], 'Návrh podle VS ji nepředvybere.');
+        self::assertTrue($candidates[0]['saldo_blocked'], 'Záloha čerpaná v saldokontu je označená.');
+        self::assertSame(1210.0, $candidates[0]['saldo_drawn']);
+        self::assertSame([], $this->container->get(InvoiceRepository::class)->finalCandidates($advance, $this->supplierId),
+            'Ani z detailu zálohy se k propojení nenabízí žádná faktura.');
+        $preview = $this->container->get(\MyInvoice\Service\Invoice\AdvanceVsDrawdown::class)->previewOne($this->supplierId, $draft);
+        self::assertSame([false, 'saldo_drawn'], [$preview['ready'], $preview['reason']]);
+        try {
+            $drawdown->applyFull($this->supplierId, $draft, [$advance]);
+            self::fail('Odpočet zálohy čerpané v saldokontu musí pojistka odmítnout.');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('čerpaná konečnou fakturou v saldokontu', $e->getMessage());
+        }
+    }
+
     #[TestWith(['row'])]
     #[TestWith(['saldo'])]
     public function testUnlinkRejectsDrawWithoutParentOnFinal(string $source): void

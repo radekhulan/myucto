@@ -743,6 +743,11 @@ final class InvoiceRepository
         if ($proforma === null || (int) ($proforma['supplier_id'] ?? 0) !== $supplierId) {
             return [];
         }
+        // Proformu čerpanou konečnou fakturou v saldokontu linkAdvance odmítne
+        // ({@see AdvanceDeductionRepository::assertLinkAllowed()}), nabídka by jen zklamala.
+        if (AdvanceDeductionRepository::advanceHasDeductions($this->db->pdo(), 'invoice', $proformaId)) {
+            return [];
+        }
         $stmt = $this->db->pdo()->prepare(
             "SELECT i.id, i.varsymbol, i.invoice_type, i.status, i.issue_date,
                     i.total_with_vat, cur.code AS currency

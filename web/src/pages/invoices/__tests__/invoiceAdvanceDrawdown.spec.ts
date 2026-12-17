@@ -137,6 +137,12 @@ describe('odečtení celých záloh', () => {
     expect(defaultWholeSelection([gas(5, { drawn: 400 }), gas(6)])).toEqual([5])
   })
 
+  it('zálohu čerpanou konečnou fakturou v saldokontu nenabídne k odečtení', () => {
+    const list = [gas(1, { suggested: true, vs_match: true }), gas(2, { saldo_blocked: true, saldo_drawn: 1000 })]
+    expect(defaultWholeSelection(list)).toEqual([1])
+    expect(allRemainingSelection(list)).toEqual([1])
+  })
+
   it('spočítá přeplatek vyúčtování: plnění minus celé zálohy a hlavičková záloha', () => {
     const supply: InvoiceAdvanceDrawdownSummary = { supply: { gross: 10296.50, base: 8509.50 }, drawdowns: [] }
     const list = Array.from({ length: 12 }, (_, i) => gas(i + 1))

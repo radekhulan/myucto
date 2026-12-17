@@ -545,6 +545,7 @@ Soubory `90_majetek.xml`, `91_mzdy.xml` a `92_sklad.xml` jsou stejné jako u dat
 | předkontace | pravidla zaúčtování se zkratkou z POHODY |
 | přijaté a vydané faktury | doklady se stavem zaúčtováno nebo uhrazeno; doklad nejisté daňové povahy jako koncept k ruční kontrole |
 | dobropisy (opravné a storno doklady) | vazba na opravovanou fakturu podle čísla v textu dokladu („Opravný daňový doklad k daňovému dokladu č. …“, „Storno přijaté faktury č. …“). Číslo se hledá mezi fakturami téhož partnera vystavenými nejpozději v den dobropisu, u přijatých i jako číslo dokladu dodavatele; vazba se doplní jen při jediné shodě. S vazbou jde dobropis započíst s fakturou tlačítkem **Započíst s fakturou**. U firem převedených dříve vazby doplní opravný převod vazeb nebo skript `api/bin/repair-pohoda-credit-note-parents.php` |
+| čerpání přijatých záloh vydanou fakturou (řádek zápisu faktury na 324 bez vazby na zálohu) | čerpání zálohy v saldokontu. Zálohu určí párovací symbol řádku zápisu, jinak číslo zálohy nebo jejího daňového dokladu k platbě v položce faktury („Odpočet zálohy 25V110016“). Jen faktura, která zálohu neuvádí, čerpá zálohy odběratele od nejstarší. Vždy se čerpají jen zálohy vystavené nejpozději k DUZP faktury a nejvýš do jejich zůstatku. U firem převedených dříve čerpání přepočítá skript `api/bin/repair-pohoda-advance-deductions.php`, viz níže |
 | ostatní pohledávky a závazky bez DPH | otevřené položky s jednoznačným již převedeným účetním zápisem na 315 nebo 325 |
 | vydané doklady v režimu OSS (členění mimo přiznání, daň, stát MOSS) | plnění v režimu OSS včetně země spotřeby, typu sazby a typu plnění |
 | interní daňové doklady | daňové doklady k platbě a samovyměření DPH u přijatých faktur; daňový doklad k platbě dostane vazbu na zálohu podle vazby v exportu, nebo podle čísla zálohy v textu dokladu („Daňový doklad k přijaté platbě (zálohová faktura č. …)“), sedí-li odběratel nebo dodavatel i celková částka |
@@ -1207,6 +1208,22 @@ a zahraniční plnění v přenesení daňové povinnosti s daty v různých mě
 se opravou nemění, mění se jen DUZP v kontrolním hlášení a případně datum nákladu. Zápisy
 převzaté z deníku POHODY zůstávají beze změny. Každý opravený doklad má záznam
 v auditní stopě a opakované spuštění už opravené doklady nemění.
+
+**Čerpání přijatých záloh u dříve převedených firem.** Starší převod přiřazoval čerpání
+záloh vydanými fakturami podle data od nejstarší zálohy odběratele, bez ohledu na číslo
+zálohy v položce „Odpočet zálohy …“ a na datum vystavení zálohy. Saldokonto pak ukazuje
+zálohu čerpanou jinou fakturou, než kterou ji odečítá, a novou konečnou fakturu se skutečně
+volnou zálohou nejde vystavit (hláška „Záloha je už čerpaná konečnou fakturou v saldokontu“).
+Správce instalace čerpání přepočítá příkazem
+`php api/bin/repair-pohoda-advance-deductions.php --supplier=<id firmy>`. Bez `--commit` jen
+vypíše faktury, u kterých se čerpání změní (před a po), řádky ke smazání a k zapsání,
+čerpání, které podle pravidla nemá zálohu (a proč), a kontrolní součty: součet čerpání
+a nevyčerpané zálohy podle saldokonta 324 před opravou a po ní. Mění se jen převzatá
+čerpání faktur, u kterých nový výpočet nesouhlasí; čerpání zadané v saldokontu zůstává.
+Faktury v uzavřeném účetním období se přepočítají jen s `--include-closed`, faktury
+v období s podaným přiznáním nebo kontrolním hlášením se přepočítají s upozorněním: čerpání
+nemění deník, DPH ani daňové doklady, jen saldokonto 324. Celé se zapíše v jedné transakci,
+každá změněná faktura má záznam v auditní stopě a opakované spuštění nic nemění.
 
 **Ostatní závazky převedené jako přijaté faktury.** Firma převedená verzí starší než
 6.72 má ostatní závazky bez členění DPH s nulovou daní (mzdy, odvody, nájem od neplátce,

@@ -143,6 +143,9 @@ final class AdvanceVsDrawdown
             if (array_filter($matched, static fn (array $c): bool => !$c['receipt_posted'] && (float) $c['available'] > self::TOLERANCE) !== []) {
                 return self::skip($row, 'receipt_not_posted', 'Zálohy se stejným VS nemají zaúčtovanou úhradu (banka nebo pokladna). Zaúčtujte nejdřív úhrady záloh.');
             }
+            if (array_filter($matched, static fn (array $c): bool => !empty($c['saldo_blocked']) && (float) $c['available'] > self::TOLERANCE) !== []) {
+                return self::skip($row, 'saldo_drawn', 'Zálohy se stejným VS čerpá konečná faktura v saldokontu (převod nebo Vyrovnat). Zbytek zálohy vyrovnejte v saldokontu, odpočet na faktuře by čerpání zdvojil.');
+            }
             if (array_filter($matched, static fn (array $c): bool => (float) $c['drawn'] > 0.0) !== []) {
                 return self::skip($row, 'already_drawn', 'Faktura už zálohy se stejným VS čerpá.');
             }

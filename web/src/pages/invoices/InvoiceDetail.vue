@@ -1721,9 +1721,9 @@ const drawdownAmountValid = computed(() => {
   return a <= drawdownLimit.value + 0.005
 })
 
-/** Zálohu bez zaúčtované úhrady čerpání v podvojném účetnictví odmítne (advance_receipt_not_posted). */
+/** Zálohu bez zaúčtované úhrady (advance_receipt_not_posted) ani zálohu čerpanou v saldokontu čerpání odmítne. */
 function drawdownSelectable(c: AdvanceDrawdownCandidate): boolean {
-  return c.receipt_posted !== false
+  return c.receipt_posted !== false && c.saldo_blocked !== true
 }
 
 function drawdownLimitFor(c: AdvanceDrawdownCandidate, mode: AdvanceDrawdownMode): number {
@@ -3580,7 +3580,13 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
                         {{ t('invoice.advance_drawdown.vs_match') }}
                       </span>
                       <span v-if="cand.tax_documents" class="block text-xs text-neutral-500 truncate">{{ cand.tax_documents }}</span>
-                      <span v-if="cand.receipt_posted === false" class="block text-xs text-warning-700">
+                      <span v-if="cand.saldo_blocked" class="block text-xs text-warning-700" data-test="drawdown-saldo-blocked">
+                        {{ Number(cand.saldo_drawn) > 0.005
+                          ? t('invoice.advance_drawdown.saldo_blocked', { amount: formatMoney(Number(cand.saldo_drawn), 'CZK') })
+                          : t('invoice.advance_drawdown.saldo_blocked_final') }}
+                        <RouterLink to="/accounting/saldo" class="underline">{{ t('invoice.advance_drawdown.open_saldo') }}</RouterLink>
+                      </span>
+                      <span v-else-if="cand.receipt_posted === false" class="block text-xs text-warning-700">
                         {{ t('invoice.advance_drawdown.receipt_not_posted') }}
                         <RouterLink :to="`/invoices/${cand.id}`" class="underline">{{ t('invoice.advance_drawdown.open_advance') }}</RouterLink>
                       </span>
@@ -3634,7 +3640,13 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
                     <span class="min-w-0">
                       <span class="font-mono text-sm">{{ cand.varsymbol || ('#' + cand.id) }}</span>
                       <span v-if="cand.tax_documents" class="block text-xs text-neutral-500 truncate">{{ cand.tax_documents }}</span>
-                      <span v-if="!drawdownSelectable(cand)" class="block text-xs text-warning-700" data-test="drawdown-receipt-not-posted">
+                      <span v-if="cand.saldo_blocked" class="block text-xs text-warning-700" data-test="drawdown-saldo-blocked">
+                        {{ Number(cand.saldo_drawn) > 0.005
+                          ? t('invoice.advance_drawdown.saldo_blocked', { amount: formatMoney(Number(cand.saldo_drawn), 'CZK') })
+                          : t('invoice.advance_drawdown.saldo_blocked_final') }}
+                        <RouterLink to="/accounting/saldo" class="underline">{{ t('invoice.advance_drawdown.open_saldo') }}</RouterLink>
+                      </span>
+                      <span v-else-if="!drawdownSelectable(cand)" class="block text-xs text-warning-700" data-test="drawdown-receipt-not-posted">
                         {{ t('invoice.advance_drawdown.receipt_not_posted') }}
                         <RouterLink :to="`/invoices/${cand.id}`" class="underline">{{ t('invoice.advance_drawdown.open_advance') }}</RouterLink>
                       </span>

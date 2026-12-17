@@ -121,6 +121,10 @@ export interface AdvanceDrawdownCandidate {
   payment_variable_symbol?: string | null
   /** Variabilní symbol platby zálohy odpovídá VS vyúčtování. */
   vs_match?: boolean
+  /** Čerpání zálohy konečnými fakturami v saldokontu (Kč). */
+  saldo_drawn?: number
+  /** Zálohu nejde odečíst: čerpá ji faktura v saldokontu, nebo tato faktura sama čerpá zálohu v saldokontu. */
+  saldo_blocked?: boolean
   /** Záloha je navržená k odečtení (shoda VS, úhrada zaúčtovaná, vystavená nejpozději k DUZP). */
   suggested?: boolean
 }

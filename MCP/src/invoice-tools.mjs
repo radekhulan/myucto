@@ -502,7 +502,9 @@ export const INVOICE_TOOLS = [
       + '`payment_variable_symbol` je platební VS zálohy; `vs_match` = VS zálohy (platební, jinak její číslo) '
       + 'se shoduje s VS faktury, takové zálohy jsou v seznamu první. `suggested` = návrh k odečtení: shoda VS, '
       + 'zaúčtovaná úhrada (`receipt_posted`), faktura ji ještě nečerpá, má nevyčerpanou částku a je vystavená '
-      + 'nejpozději k DUZP faktury (souhrn návrhu vrací `get_invoice_advance_drawdown_suggestions`).',
+      + 'nejpozději k DUZP faktury (souhrn návrhu vrací `get_invoice_advance_drawdown_suggestions`). '
+      + '`saldo_blocked` = zálohu čerpá konečná faktura v saldokontu (`saldo_drawn` Kč, převod nebo Vyrovnat), '
+      + 'nebo faktura sama čerpá zálohu v saldokontu; odečíst ji nejde, zbytek se vyrovná v saldokontu.',
     inputSchema: schema({ id: id('ID konceptu faktury.') }, ['id']),
     write: false,
     run: (c, a, tool) => c.get(`/invoices/${seg(a.id)}/advance-drawdown`, null, tool),
@@ -645,7 +647,7 @@ export const INVOICE_TOOLS = [
       'Pro vybrané faktury (nejvýš 50) ukáže, které zálohy téhož odběratele se shodným variabilním symbolem by '
       + 'se odečetly celé (`advances`, `advances_gross`), částku k úhradě po odečtení (`amount_to_pay_after`, '
       + 'záporná = přeplatek k vrácení, `overpayment`) a u faktur, které se přeskočí, důvod (`ready: false`, '
-      + '`reason`, `message`: např. `no_match`, `receipt_not_posted`, `already_drawn`, `header_advance_mismatch`, '
+      + '`reason`, `message`: např. `no_match`, `receipt_not_posted`, `saldo_drawn`, `already_drawn`, `header_advance_mismatch`, '
       + '`period_closed`, `period_filed`). `other_clients` upozorní na zálohy se stejným VS na kartě jiného '
       + 'odběratele. Nic nemění, server ale vyžaduje právo zápisu faktur. Provede se přes '
       + '`apply_invoice_advance_drawdown_by_vs`.',

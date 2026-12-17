@@ -47,9 +47,9 @@ export function defaultDrawdownAmount(
 export type AdvanceDrawdownTab = 'whole' | 'part'
 export const ADVANCE_DRAWDOWN_TABS: readonly AdvanceDrawdownTab[] = ['whole', 'part']
 
-/** Zálohu jde odečíst celou: úhrada je zaúčtovaná a zbývá z ní něco k čerpání. */
+/** Zálohu jde odečíst celou: úhrada je zaúčtovaná, nečerpá ji saldokonto a zbývá z ní něco k čerpání. */
 export function wholeDrawdownSelectable(candidate: AdvanceDrawdownCandidate): boolean {
-  return candidate.receipt_posted !== false && Number(candidate.available) > 0.005
+  return candidate.receipt_posted !== false && candidate.saldo_blocked !== true && Number(candidate.available) > 0.005
 }
 
 /**

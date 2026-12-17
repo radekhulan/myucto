@@ -162,23 +162,37 @@ final class AdvancePartialDrawdown
      * nejpozději k DUZP faktury (nebo s daňovým dokladem k platbě přijaté do DUZP), s nevyčerpanou částkou, se zaúčtovanou úhradou a zatím
      * nečerpaná touto fakturou; takové zálohy dialog předvybere k odečtení celé.
      *
+     * Zálohu čerpanou konečnou fakturou v saldokontu (`invoice_advance_deductions`, převod
+     * nebo Vyrovnat) odečtový řádek neumí sdílet: saldokonto by ji čerpalo dvakrát a zápis
+     * odpočtu odmítne {@see AdvanceDeductionRepository::assertLinkAllowed()}. Taková záloha
+     * má `saldo_blocked` a čerpání v saldokontu `saldo_drawn` a navržená není; totéž platí
+     * pro všechny zálohy, pokud tato faktura sama čerpá zálohu v saldokontu.
+     *
      * @return list<array{id:int, varsymbol:?string, payment_variable_symbol:?string, issue_date:string, total_with_vat:float,
      *                    available:float, available_base:float, drawn:float, drawn_base:float, tax_documents:string,
-     *                    receipt_posted:bool, vs_match:bool, suggested:bool}>
+     *                    receipt_posted:bool, vs_match:bool, saldo_drawn:float, saldo_blocked:bool, suggested:bool}>
      */
     public function candidates(int $supplierId, int $invoiceId): array
     {
         $invoice = $this->draftInvoice($supplierId, $invoiceId, false, true);
-        $own = $this->ownDraws($invoiceId, $this->parentProforma($supplierId, $invoice));
+        $parentProforma = $this->parentProforma($supplierId, $invoice);
+        $own = $this->ownDraws($invoiceId, $parentProforma);
         $ownSql = $own === [] ? '' : ' OR p.id IN (' . implode(',', array_map('intval', array_keys($own))) . ')';
         $vsKey = self::finalVsKey($invoice);
         $taxDate = (string) ($invoice['tax_date'] ?? $invoice['issue_date'] ?? '');
+        $finalSaldo = $this->db->pdo()->prepare('SELECT 1 FROM invoice_advance_deductions WHERE supplier_id = ? AND final_invoice_id = ? LIMIT 1');
+        $finalSaldo->execute([$supplierId, $invoiceId]);
+        $finalHasSaldo = $finalSaldo->fetchColumn() !== false;
         $stmt = $this->db->pdo()->prepare(
             "SELECT p.id, p.varsymbol, p.payment_variable_symbol, p.issue_date, p.total_with_vat,
                     (? <> '' AND COALESCE(p.payment_variable_symbol_match_key, p.varsymbol_match_key) = ?) AS vs_match,
                     (SELECT MIN(td.tax_date) FROM invoices td
                       WHERE td.supplier_id = p.supplier_id AND td.parent_invoice_id = p.id
-                        AND td.invoice_type = 'tax_document' AND td.status NOT IN ('draft', 'cancelled')) AS first_tax_date
+                        AND td.invoice_type = 'tax_document' AND td.status NOT IN ('draft', 'cancelled')) AS first_tax_date,
+                    (SELECT COUNT(*) FROM invoice_advance_deductions iad
+                      WHERE iad.supplier_id = p.supplier_id AND iad.advance_invoice_id = p.id) AS saldo_rows,
+                    (SELECT COALESCE(SUM(iad.amount), 0) FROM invoice_advance_deductions iad
+                      WHERE iad.supplier_id = p.supplier_id AND iad.advance_invoice_id = p.id) AS saldo_drawn
                FROM invoices p
               WHERE p.supplier_id = ? AND p.client_id = ? AND p.currency_id = ?
                 AND p.invoice_type = 'proforma' AND p.status NOT IN ('draft', 'cancelled')
@@ -208,6 +222,10 @@ final class AdvancePartialDrawdown
             }
             $vsMatch = (int) $row['vs_match'] === 1;
             $receiptPosted = $receipts->covers($supplierId, $id, 0.0, $postsAccounting);
+            // Zálohu čerpanou po dvojicích v saldokontu (převod, Vyrovnat), nebo fakturu, která
+            // tak už čerpá, odečtový řádek odmítne stejně jako vazbu
+            // ({@see AdvanceDeductionRepository::assertLinkAllowed()}); proto se nenabízí.
+            $saldoBlocked = !isset($own[$id]) && $parentProforma !== $id && ((int) $row['saldo_rows'] > 0 || $finalHasSaldo);
             $out[] = [
                 'id'             => $id,
                 'varsymbol'      => $row['varsymbol'],
@@ -223,9 +241,13 @@ final class AdvancePartialDrawdown
                 // úhrady zálohy čerpání POST odmítne (advance_receipt_not_posted).
                 'receipt_posted' => $receiptPosted,
                 'vs_match'       => $vsMatch,
+                // Čerpání zálohy jinými konečnými fakturami v saldokontu (Kč) a zda ji kvůli němu
+                // (nebo kvůli čerpání této faktury v saldokontu) nejde odečíst.
+                'saldo_drawn'    => round((float) $row['saldo_drawn'], 2),
+                'saldo_blocked'  => $saldoBlocked,
                 // Do DUZP faktury: záloha vystavená do DUZP, nebo přijatá (DDKP) do DUZP. Druhé
                 // platí pro zálohy vystavené zpětně k už přijatým platbám, jen kvůli DDKP.
-                'suggested'      => $vsMatch && $receiptPosted && !isset($own[$id]) && $available > self::TOLERANCE
+                'suggested'      => $vsMatch && $receiptPosted && !$saldoBlocked && !isset($own[$id]) && $available > self::TOLERANCE
                     && ($taxDate === '' || (string) $row['issue_date'] <= $taxDate
                         || ($row['first_tax_date'] !== null && (string) $row['first_tax_date'] <= $taxDate)),
             ];
