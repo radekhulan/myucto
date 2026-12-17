@@ -19,6 +19,12 @@ use PDO;
 
 final class NonprofitTaxSnapshotBatchReader
 {
+    /** Dávka nebo její zrušení k datu v období. */
+    private const POOL_DATES = '((b.target_date>=? AND b.target_date<=?) OR (c.target_date>=? AND c.target_date<=?))';
+
+    /** Zdroje zrušených dávek z neměnného snímku (cancelledBatchSources). @var array<int,array<int,list<int>>> */
+    private array $cancelledSources = [];
+
     public function __construct(
         private readonly Connection $db,
         private readonly AccountingFrameworkService $frameworks,
@@ -1071,34 +1077,72 @@ final class NonprofitTaxSnapshotBatchReader
     /**
      * Dávky poolů daných zdrojů v období (výběr období jako NonprofitTaxSourceRepository): aktivní dávka zdroje (nárok zdroje
      * má nejvýš jedna) a zrušené dávky se zdrojem mezi danými řádky. Nárok se zrušením maže a zdroje zrušené dávky jsou jen
-     * v neměnném snímku, proto se zrušení firmy (výjimečná oprava) zúží podle snímku v databázi, ne načtením projekcí.
+     * v neměnném snímku (cancelledBatchSources).
      *
      * @param list<int> $sourceIds @return list<int>
      */
     private function poolBatchIds(int $supplierId, array $sourceIds, array $period, bool $currentRead): array
     {
         $batchIds = [];
-        $dates = '((b.target_date>=? AND b.target_date<=?) OR (c.target_date>=? AND c.target_date<=?))';
-        $range = [$period['starts_on'], $period['ends_on'], $period['starts_on'], $period['ends_on']];
-        // Souběh s provedením a zrušením alokace serializuje zámek období (lockPeriods); zámek nároků (FOR UPDATE za UNION
-        // platí jen pro poslední větev, proto jsou nároky poslední) je pojistka i pro zápis mimo službu alokací. Větve
-        // v závorkách by sledování savepointů (LoggingPdo) vzalo jako hranici transakce. Zrušení nalezených dávek zamkne
-        // ledgerProjectionsForBatches.
+        $wanted = array_fill_keys(array_map('intval', $sourceIds), true);
+        foreach ($this->cancelledBatchSources($supplierId, $period) as $batchId => $sources) {
+            foreach ($sources as $source) {
+                if (isset($wanted[$source])) {
+                    $batchIds[$batchId] = $batchId;
+                    break;
+                }
+            }
+        }
+        // Souběh s provedením a zrušením alokace serializuje zámek období (lockPeriods); zámek nároků je pojistka i pro zápis
+        // mimo službu alokací. Zrušení nalezených dávek zamkne ledgerProjectionsForBatches.
         foreach (array_chunk($sourceIds, 500) as $chunk) {
-            $stmt = $this->db->pdo()->prepare("SELECT c.batch_id FROM joint_allocation_cancellations c
-                    JOIN joint_allocation_batches b ON b.supplier_id=c.supplier_id AND b.id=c.batch_id
-                    WHERE c.supplier_id=? AND c.reversal_entry_id IS NOT NULL AND b.journal_entry_id IS NOT NULL AND {$dates}
-                      AND JSON_OVERLAPS(JSON_EXTRACT(b.snapshot_json, '$.plan.sources[*].source_line_id'), ?)
-                UNION SELECT sc.batch_id FROM joint_allocation_source_claims sc
+            $stmt = $this->db->pdo()->prepare("SELECT sc.batch_id FROM joint_allocation_source_claims sc
                     JOIN joint_allocation_batches b ON b.supplier_id=sc.supplier_id AND b.id=sc.batch_id
                     LEFT JOIN joint_allocation_cancellations c ON c.supplier_id=b.supplier_id AND c.batch_id=b.id
-                    WHERE sc.supplier_id=? AND sc.line_id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ") AND b.journal_entry_id IS NOT NULL AND {$dates}
+                    WHERE sc.supplier_id=? AND sc.line_id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ") AND b.journal_entry_id IS NOT NULL
+                      AND " . self::POOL_DATES . "
                 ORDER BY 1" . $this->lock($currentRead));
-            $stmt->execute([$supplierId, ...$range, json_encode(array_map('intval', $chunk), JSON_THROW_ON_ERROR), $supplierId, ...$chunk, ...$range]);
+            $stmt->execute([$supplierId, ...$chunk, ...self::poolDateRange($period)]);
             foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) $batchIds[(int) $id] = (int) $id;
         }
         ksort($batchIds, SORT_NUMERIC);
         return array_values($batchIds);
+    }
+
+    /** @return list<string> */
+    private static function poolDateRange(array $period): array
+    {
+        return [$period['starts_on'], $period['ends_on'], $period['starts_on'], $period['ends_on']];
+    }
+
+    /**
+     * Zrušené dávky období → zdrojové řádky z jejich neměnného snímku. Id zrušených dávek se čtou na každé stránce znovu
+     * (bez snímku, levně), zdroje ze snímku jen jednou za život čtečky: snímek dávky se po zápisu nemění, takže zapamatované
+     * zdroje nezastarají a pozdější zrušení se najde. Dřív se snímky všech zrušení firmy parsovaly na každé stránce.
+     * Zrušení firmy jsou výjimečná oprava, sken podle firmy bez snímku je levný.
+     *
+     * @return array<int,list<int>>
+     */
+    private function cancelledBatchSources(int $supplierId, array $period): array
+    {
+        $stmt = $this->db->pdo()->prepare("SELECT c.batch_id FROM joint_allocation_cancellations c
+                JOIN joint_allocation_batches b ON b.supplier_id=c.supplier_id AND b.id=c.batch_id
+                WHERE c.supplier_id=? AND c.reversal_entry_id IS NOT NULL AND b.journal_entry_id IS NOT NULL AND " . self::POOL_DATES . "
+                ORDER BY c.batch_id");
+        $stmt->execute([$supplierId, ...self::poolDateRange($period)]);
+        $ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        $known = $this->cancelledSources[$supplierId] ?? [];
+        foreach (array_chunk(array_values(array_diff($ids, array_keys($known))), 500) as $chunk) {
+            $stmt = $this->db->pdo()->prepare("SELECT b.id, JSON_EXTRACT(b.snapshot_json, '$.plan.sources[*].source_line_id') AS sources
+                FROM joint_allocation_batches b FORCE INDEX (PRIMARY)
+                WHERE b.supplier_id=? AND b.id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ") ORDER BY b.id");
+            $stmt->execute([$supplierId, ...$chunk]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $batch) {
+                $known[(int) $batch['id']] = array_map('intval', (array) json_decode((string) ($batch['sources'] ?? '[]'), true, 4, JSON_THROW_ON_ERROR));
+            }
+        }
+        $this->cancelledSources[$supplierId] = $known;
+        return array_intersect_key($known, array_flip($ids));
     }
 
     private function lock(bool $currentRead): string

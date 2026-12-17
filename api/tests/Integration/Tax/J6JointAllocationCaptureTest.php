@@ -556,6 +556,41 @@ final class J6JointAllocationCaptureTest extends TestCase
         $this->assertBothRefuseJointChanged();
     }
 
+    /**
+     * Zdroje zrušených dávek období čte stránkovaná čtečka z neměnného snímku jen jednou na dávku, ne na každé stránce; id
+     * zrušených dávek ale čte znovu, takže zrušení provedené po předchozím čtení najde. Výsledek je stejný jako starší čtečky.
+     */
+    public function testCancelledBatchSourcesAreParsedOncePerBatch(): void
+    {
+        $first = $this->post('100.00', true);
+        $batch = (int) $this->allocate($first, 'apply')['id'];
+        $this->allocations->cancel($this->supplier, ['batch_id' => $batch, 'target_date' => '2026-07-01',
+            'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel']);
+        $reader = $this->container->get(NonprofitTaxSnapshotBatchReader::class);
+        $sources = new \ReflectionMethod($reader, 'cancelledBatchSources');
+        $stmt = $this->pdo->prepare('SELECT starts_on, ends_on FROM accounting_periods WHERE supplier_id=? AND id=?');
+        $stmt->execute([$this->supplier, $this->period]);
+        $period = $stmt->fetch(PDO::FETCH_ASSOC);
+        self::assertSame([$batch => [$first]], $sources->invoke($reader, $this->supplier, $period));
+        // Snímek se po zápisu nemění; kdyby ho čtečka parsovala znovu, umělá změna v databázi by se projevila.
+        $original = $this->pdo->query("SELECT snapshot_json FROM joint_allocation_batches WHERE id={$batch}")->fetchColumn();
+        $this->pdo->prepare("UPDATE joint_allocation_batches SET snapshot_json=JSON_SET(snapshot_json, '$.plan.sources[0].source_line_id', 0)
+            WHERE supplier_id=? AND id=?")->execute([$this->supplier, $batch]);
+        self::assertSame([$batch => [$first]], $sources->invoke($reader, $this->supplier, $period));
+        $this->pdo->prepare('UPDATE joint_allocation_batches SET snapshot_json=? WHERE supplier_id=? AND id=?')->execute([$original, $this->supplier, $batch]);
+        $second = $this->post('50.00', true);
+        $other = (int) $this->allocate($second, 'apply-2')['id'];
+        $this->allocations->cancel($this->supplier, ['batch_id' => $other, 'target_date' => '2026-07-01',
+            'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel-2']);
+        self::assertSame([$batch => [$first], $other => [$second]], $sources->invoke($reader, $this->supplier, $period),
+            'Pozdější zrušení se najde.');
+        $stmt->execute([$this->supplier, $this->next]);
+        self::assertSame([], $sources->invoke($reader, $this->supplier, $stmt->fetch(PDO::FETCH_ASSOC)), 'Zapamatované dávky jiného období se nevrací.');
+        $pool = new \ReflectionMethod($reader, 'poolBatchIds');
+        self::assertSame([$other], $pool->invoke($reader, $this->supplier, [$second], $period, false), 'Jen dávky daného zdroje.');
+        $this->assertSameAsLegacy(2);
+    }
+
     /** Dávka s nárokem bez alokačního zápisu (allocation_incomplete): obě čtečky ji přeskočí a zdroj čtou běžně. */
     public function testClaimedBatchWithoutEntryIsSkippedLikeLegacyReader(): void
     {
