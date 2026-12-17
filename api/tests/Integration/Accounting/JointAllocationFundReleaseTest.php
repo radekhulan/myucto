@@ -354,6 +354,25 @@ final class JointAllocationFundReleaseTest extends TestCase
         self::assertSame([], ($body['data'] ?? $body)['cancel_period_restricted_line_ids']);
     }
 
+    /**
+     * Detail dávky nese konec účetního období alokace (horní mez data zrušení ve formuláři): zrušit ke dni konce období
+     * jde, ke dni po něm ne.
+     */
+    public function testHttpDetailReturnsEndOfAllocationPeriod(): void
+    {
+        $batch = $this->earlierAllocation([['518', 'debit', '300.00', null], ['221', 'credit', '300.00', null]], 0, null, '2096-06-30');
+        $http = (new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('GET', '/api/accounting/joint-allocations/batches/' . $batch)
+            ->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplier)
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER, ['id' => 1, 'role' => 'admin'])
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD, 'session');
+        $response = $this->container->get(\MyInvoice\Action\Accounting\JointAllocationAction::class)->detail($http, new \Slim\Psr7\Response(), ['id' => (string) $batch]);
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $body = json_decode((string) $response->getBody(), true);
+        self::assertSame('2096-12-31', ($body['data'] ?? $body)['period_ends_on'] ?? null);
+        $this->refusedCancel($batch, '2097-01-01', 'allocation_cancel_period');
+        self::assertSame('cancelled', $this->cancel($batch, '2096-12-31')['status']);
+    }
+
     /** Dávka s více zdroji: stačí jeden zdroj na 648. */
     public function testBatchWithFundReleaseAmongSourcesCancelsOnlyInAllocationPeriod(): void
     {

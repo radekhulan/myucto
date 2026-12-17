@@ -247,6 +247,22 @@ it('warns in the cancellation form of every batch', async () => {
   expect(wrapper!.find('[data-test="cancel-period-restricted-detail"]').exists()).toBe(true)
 })
 
+it('limits the cancellation date to the accounting period of the allocation and explains the range', async () => {
+  mocks.batches.mockResolvedValue([batch])
+  mocks.detail.mockResolvedValueOnce({ ...batch, snapshot: preview, cancellation: null, audit: [], period_ends_on: '2096-12-31', cancel_period_restricted_line_ids: [] })
+  render(true); await flushPromises()
+  await button('detail').trigger('click'); await flushPromises()
+  const date = wrapper!.findAllComponents(DateInput).at(-1)!
+  expect([date.props('min'), date.props('max')]).toEqual(['2096-06-30', '2096-12-31'])
+  expect(wrapper!.find('[data-test="cancel-date-hint"]').text()).toBe('jointAllocations.cancelDateHint')
+  const form = wrapper!.findAll('form').at(-1)!
+  const input = form.find('input[type="text"]')
+  await input.setValue('01/01/2097'); await input.trigger('blur')
+  await form.findAll('input').at(-1)!.setValue('Synthetic cancellation evidence')
+  await form.trigger('submit'); await flushPromises()
+  expect(mocks.cancel).not.toHaveBeenCalled()
+})
+
 it('opens the allocation from a link with its id', async () => {
   mocks.route.query = { batch: '33' }
   render(); await flushPromises()

@@ -1225,7 +1225,8 @@ Návrh nepotvrzuje daňovou ani právní správnost zvoleného rozdělení.
 Historie obsahuje neměnné podklady, odkaz do deníku, audit a případné storno.
 Použitý zdroj ani vytvořený alokační zápis nelze ručně změnit či smazat.
 Zrušení alokace vyžaduje důvod a datum v účetním období alokace, které je
-otevřené. Uzavřené období nejdřív znovu otevřete (vezměte zpět kroky Uzavření
+otevřené. Pole data zrušení v detailu alokace nabídne jen dny od data alokace
+do konce jejího účetního období. Uzavřené období nejdřív znovu otevřete (vezměte zpět kroky Uzavření
 knih a Otevření nového roku). Schválené nebo uzamčené období ani období po lhůtě
 pro znovuotevření už otevřít nejde a alokace pak zůstává konečná. Náhled i detail
 alokace na to upozorní. Zrušení vytvoří přesný protizápis a uvolní zdrojové řádky

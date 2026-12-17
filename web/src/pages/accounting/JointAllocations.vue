@@ -269,9 +269,10 @@ async function moreHistory() {
       <form v-if="canWrite && !detail.cancellation" ref="cancellationForm" class="space-y-3 border-t border-neutral-200 pt-3" @submit.prevent="cancel">
         <p class="text-sm text-warning-700">{{ t('jointAllocations.cancelHelp') }}</p>
         <p class="text-sm text-warning-700" data-test="cancel-period-restricted-detail">{{ t('jointAllocations.cancelPeriodRestrictedDetail') }}</p>
-        <div class="flex flex-wrap items-end gap-3"><label class="flex flex-col gap-1 text-sm">{{ t('jointAllocations.cancelDate') }}<DateInput v-model="cancelDate" required :disabled="busy" :min="detail.target_date" class="h-9 rounded border border-neutral-300 px-2" /></label>
+        <div class="flex flex-wrap items-end gap-3"><label class="flex flex-col gap-1 text-sm">{{ t('jointAllocations.cancelDate') }}<DateInput v-model="cancelDate" required :disabled="busy" :min="detail.target_date" :max="detail.period_ends_on ?? undefined" aria-describedby="joint-cancel-date-hint" class="h-9 rounded border border-neutral-300 px-2" /></label>
           <label class="flex flex-1 flex-col gap-1 text-sm">{{ t('jointAllocations.reason') }}<input v-model="cancelReason" required :disabled="busy" maxlength="4000" class="h-9 rounded border border-neutral-300 bg-surface px-2" /></label>
           <button type="submit" :class="btnFilled('danger')" :disabled="busy || !cancelDate || !cancelReason.trim()"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path :d="ICONS.x" /></svg>{{ t('jointAllocations.cancel') }}</button></div>
+        <p id="joint-cancel-date-hint" class="text-xs text-neutral-500" data-test="cancel-date-hint">{{ detail.period_ends_on ? t('jointAllocations.cancelDateHint', { from: formatDate(detail.target_date), to: formatDate(detail.period_ends_on) }) : t('jointAllocations.cancelDateHintFrom', { from: formatDate(detail.target_date) }) }}</p>
       </form>
     </section>
   </div>

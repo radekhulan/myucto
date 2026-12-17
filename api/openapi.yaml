@@ -50413,8 +50413,17 @@ components:
         - snapshot
         - cancellation
         - audit
+        - period_ends_on
         - cancel_period_restricted_line_ids
         properties:
+          period_ends_on:
+            type:
+            - string
+            - 'null'
+            format: date
+            description: Konec účetního období alokace (období ze snímku). Alokaci lze zrušit jen ke dni od data alokace
+              (target_date) do tohoto dne; zrušení k pozdějšímu dni odmítne allocation_cancel_period
+              nebo allocation_fund_release_cancel_period.
           supplier_id:
             type: integer
             minimum: 1

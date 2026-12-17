@@ -85,6 +85,8 @@ export interface JointBatch {
 }
 export interface JointDetail extends JointBatch {
   snapshot: JointPreview
+  /** Konec účetního období alokace: zrušit ji jde jen ke dni od data alokace do tohoto dne. */
+  period_ends_on?: string | null
   cancellation: { target_date: string; reason: string; reversal_entry_id: number } | null
   audit: { action: string; actor_source: string; created_at: string }[]
   /** Zdroje na účtu zúčtování fondů (648): zrušit lze jen ke dni v období alokace. */

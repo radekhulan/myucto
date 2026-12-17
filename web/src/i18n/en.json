@@ -45530,7 +45530,9 @@
     "validTo": "Effective until (exclusive)",
     "version": "Key version",
     "weight": "Weight",
-    "weighted": "Weights of complete combinations"
+    "weighted": "Weights of complete combinations",
+    "cancelDateHint": "A date from the allocation date ({from}) to the end of its accounting period ({to}).",
+    "cancelDateHintFrom": "A date from the allocation date ({from}) within its accounting period."
   },
   "propertyRegistry": {
     "active": "Active",

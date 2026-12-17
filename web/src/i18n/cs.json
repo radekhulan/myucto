@@ -48351,7 +48351,9 @@
     "validTo": "Účinnost do (tento den již neplatí)",
     "version": "Verze klíče",
     "weight": "Váha",
-    "weighted": "Váhy úplných kombinací"
+    "weighted": "Váhy úplných kombinací",
+    "cancelDateHint": "Den od data alokace ({from}) do konce jejího účetního období ({to}).",
+    "cancelDateHintFrom": "Den od data alokace ({from}) v jejím účetním období."
   },
   "propertySettlements": {
     "title": "Vyúčtování služeb SVJ",
