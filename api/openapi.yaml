@@ -41681,6 +41681,30 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/SalesOrderReturnWrite'
+  /api/v1/stock/sales-orders/{id}/pdf:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Stock]
+      summary: PDF prodejní objednávky
+      operationId: publicStockSalesOrdersIdPdfGet
+      description: Řádky a součty tak, jak jsou uložené na objednávce. Objednávka není daňový doklad.
+      responses:
+        '200':
+          description: PDF
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/stock/fulfillment/tasks:
     get:
       tags:

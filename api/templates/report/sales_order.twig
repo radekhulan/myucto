@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<title>Objednávka</title>
+<style>
+    body { font-family: montserrat, dejavusans, sans-serif; font-size: 9pt; color: #15131D; }
+    .doc-title { font-size: 16pt; font-weight: bold; }
+    .doc-number { font-size: 12pt; font-weight: bold; text-align: right; }
+    .doc-status { font-size: 9pt; font-weight: bold; color: #B42318; text-align: right; }
+    table.head { width: 100%; border-collapse: collapse; margin-bottom: 5mm; }
+    table.head td { vertical-align: top; padding: 0; }
+    .party-table { width: 100%; border-collapse: collapse; margin-bottom: 5mm; }
+    .party-table td { vertical-align: top; width: 50%; padding: 2.5mm 3mm; border: 0.3pt solid #ccc; }
+    .party-label { font-size: 7.5pt; color: #777; margin-bottom: 1mm; }
+    .party-name { font-size: 10pt; font-weight: bold; }
+    .meta-table { width: 100%; border-collapse: collapse; margin-bottom: 5mm; }
+    .meta-table td { padding: 1.2mm 3mm; font-size: 9pt; border-bottom: 0.2pt solid #eee; }
+    .meta-label { color: #777; width: 40mm; }
+    table.lines { width: 100%; border-collapse: collapse; margin-bottom: 5mm; }
+    table.lines th { font-size: 7.5pt; color: #555; text-align: left; padding: 1.2mm 2mm; border-bottom: 0.3pt solid #ccc; }
+    table.lines th.num { text-align: right; }
+    table.lines td { font-size: 9pt; padding: 1.2mm 2mm; border-bottom: 0.2pt solid #eee; }
+    table.lines td.num { text-align: right; }
+    table.lines tfoot td { font-weight: bold; border-top: 0.5pt solid #333; }
+    .note { font-size: 8pt; color: #555; }
+</style>
+</head>
+<body>
+{% set customer = order.customer_snapshot %}
+{% set with_vat = order.prices_include_vat %}
+
+<table class="head">
+    <tr>
+        <td style="width:60%;">
+            <div class="doc-title">Objednávka</div>
+        </td>
+        <td style="width:40%;">
+            <div class="doc-number">{{ order.order_number }}</div>
+            {% if state_label %}<div class="doc-status">{{ state_label }}</div>{% endif %}
+        </td>
+    </tr>
+</table>
+
+<table class="party-table">
+    <tr>
+        <td>
+            <div class="party-label">Dodavatel</div>
+            <div class="party-name">{{ supplier.company_name }}</div>
+            {% if supplier.street %}<div>{{ supplier.street }}</div>{% endif %}
+            {% if supplier.zip or supplier.city %}<div>{{ supplier.zip }} {{ supplier.city }}</div>{% endif %}
+            {% if supplier.ic %}<div>IČ: {{ supplier.ic }}</div>{% endif %}
+            {% if supplier.dic %}<div>DIČ: {{ supplier.dic }}</div>{% endif %}
+        </td>
+        <td>
+            <div class="party-label">Odběratel</div>
+            <div class="party-name">{{ customer.company_name ?: (customer.first_name ~ ' ' ~ customer.last_name)|trim }}</div>
+            {% if customer.street %}<div>{{ customer.street }}</div>{% endif %}
+            {% if customer.zip or customer.city %}<div>{{ customer.zip }} {{ customer.city }}</div>{% endif %}
+            {% if customer.ic %}<div>IČ: {{ customer.ic }}</div>{% endif %}
+            {% if customer.dic %}<div>DIČ: {{ customer.dic }}</div>{% endif %}
+        </td>
+    </tr>
+</table>
+
+<table class="meta-table">
+    <tr>
+        <td class="meta-label">Datum objednávky</td>
+        <td>{{ order.created_at|cz_date }}</td>
+    </tr>
+    {% if order.confirmed_at %}
+    <tr>
+        <td class="meta-label">Potvrzeno</td>
+        <td>{{ order.confirmed_at|cz_date }}</td>
+    </tr>
+    {% endif %}
+    {% if order.commercial_status == 'confirmed' and order.reservation_expires_at %}
+    <tr>
+        <td class="meta-label">Rezervace platí do</td>
+        <td>{{ order.reservation_expires_at|date('d.m.Y H:i') }}</td>
+    </tr>
+    {% endif %}
+    <tr>
+        <td class="meta-label">Měna</td>
+        <td>{{ order.currency_code }}</td>
+    </tr>
+</table>
+
+<table class="lines">
+    <thead>
+        <tr>
+            <th>#</th>
+            <th>Kód</th>
+            <th>Položka</th>
+            <th class="num">Objednáno</th>
+            <th>MJ</th>
+            <th class="num">Cena/MJ {{ with_vat ? 's DPH' : 'bez DPH' }}</th>
+            {% if has_discount %}<th class="num">Sleva</th>{% endif %}
+            <th class="num">DPH</th>
+            <th class="num">Celkem {{ with_vat ? 's DPH' : 'bez DPH' }}</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for l in order.lines %}
+            <tr>
+                <td>{{ l.line_no }}</td>
+                <td>{{ l.sku_snapshot }}</td>
+                <td>{{ l.description }}</td>
+                <td class="num">{{ l.quantity|number_format(3, ',', ' ')|trim('0', 'right')|trim(',', 'right') }}</td>
+                <td>{{ l.unit }}</td>
+                {# Cena má až 6 desetinných míst: celé haléře jako peníze, jemnější bez koncových nul (porovnání v textu, ne ve floatech). #}
+                {% set price = l.unit_price|number_format(6, ',', ' ') %}
+                <td class="num">{{ price ends with '0000' ? price|slice(0, -4) : price|trim('0', 'right') }}</td>
+                {% if has_discount %}<td class="num">{{ l.discount_percent|number_format(2, ',', ' ')|trim('0', 'right')|trim(',', 'right') }} %</td>{% endif %}
+                <td class="num">{{ l.vat_rate_snapshot|number_format(2, ',', ' ')|trim('0', 'right')|trim(',', 'right') }} %</td>
+                <td class="num">{{ (with_vat ? l.total_with_vat : l.total_without_vat)|cz_money }}</td>
+            </tr>
+        {% endfor %}
+    </tbody>
+    <tfoot>
+        <tr>
+            <td colspan="{{ has_discount ? 8 : 7 }}">Celkem bez DPH</td>
+            <td class="num">{{ order.total_without_vat|cz_money }}</td>
+        </tr>
+        <tr>
+            <td colspan="{{ has_discount ? 8 : 7 }}">DPH</td>
+            <td class="num">{{ order.total_vat|cz_money }}</td>
+        </tr>
+        <tr>
+            <td colspan="{{ has_discount ? 8 : 7 }}">Celkem včetně DPH</td>
+            <td class="num">{{ order.total_with_vat|cz_money }} {{ order.currency_code }}</td>
+        </tr>
+    </tfoot>
+</table>
+
+<div class="note">Objednávka není daňový doklad.</div>
+
+</body>
+</html>

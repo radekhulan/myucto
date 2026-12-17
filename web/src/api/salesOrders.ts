@@ -1,3 +1,4 @@
+import { requestSupplierId } from '@/workspace/supplierContext'
 import { api } from './client'
 import type { CatalogJob } from './catalogJobs'
 
@@ -92,6 +93,14 @@ function operationKey(prefix: string): string {
   return `${prefix}:${crypto.randomUUID()}`
 }
 
+function downloadUrl(path: string): string {
+  const sid = requestSupplierId()
+  const params = new URLSearchParams()
+  if (sid && /^\d+$/.test(sid)) params.set('supplier_id', sid)
+  const qs = params.toString()
+  return `/api${path}${qs ? (path.includes('?') ? '&' : '?') + qs : ''}`
+}
+
 export const salesOrdersApi = {
   list: (params: Record<string, string | number> = {}) =>
     api.get<SalesOrderListResponse>('/stock/sales-orders', { params }).then(r => r.data),
@@ -108,4 +117,5 @@ export const salesOrdersApi = {
   enqueueExpiry: () => api.post<CatalogJob>('/stock/sales-orders/expiry-jobs').then(r => r.data),
   expiryJob: (id: number) => api.get<CatalogJob>(`/stock/sales-orders/expiry-jobs/${id}`).then(r => r.data),
   runExpiryBatch: () => api.post<CatalogJob | { status: 'idle' }>('/stock/sales-orders/expiry-jobs/run').then(r => r.data),
+  pdfUrl: (id: number) => downloadUrl(`/stock/sales-orders/${id}/pdf`),
 }

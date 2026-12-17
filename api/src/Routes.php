@@ -5055,6 +5055,7 @@ final class Routes
             $g->post  ('/sales-orders/{id:[0-9]+}/payment-status',   [\MyInvoice\Action\Stock\SalesOrderAction::class, 'payment']);
             $g->post  ('/sales-orders/{id:[0-9]+}/invoice',          [\MyInvoice\Action\Stock\SalesOrderAction::class, 'invoice']);
             $g->post  ('/sales-orders/{id:[0-9]+}/returns',          [\MyInvoice\Action\Stock\SalesOrderAction::class, 'createReturn']);
+            $g->get   ('/sales-orders/{id:[0-9]+}/pdf',              [\MyInvoice\Action\Stock\SalesOrderAction::class, 'pdf']);
 
             // Objednávky dodavatelům (fáze 1) — literální /bulk PŘED generickým /{id}.
             $g->post  ('/purchase-orders/bulk',                    [\MyInvoice\Action\Stock\PurchaseOrderBulkAction::class, 'create']);
