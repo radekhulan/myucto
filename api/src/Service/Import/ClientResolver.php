@@ -65,8 +65,13 @@ final class ClientResolver
      * popisků polí (`DIČ`, `zemi`, `název`), prázdný = nic.
      *
      * Rozpor je jen tam, kde údaj nesou OBĚ strany. Název se porovnává klíčem bez právní
-     * formy a diakritiky ({@see CompanyIdNormalizer::nameKey()}) a jen tehdy, když shodu
-     * nepotvrdilo DIČ — přejmenovaná firma se stejným IČO i DIČ je pořád táž firma.
+     * formy a diakritiky ({@see CompanyIdNormalizer::nameKey()}), u jména osoby i bez ohledu
+     * na pořadí slov a tituly ({@see CompanyIdNormalizer::nameTokensKey()}), a jen tehdy,
+     * když shodu nepotvrdilo DIČ — přejmenovaná firma se stejným IČO i DIČ je pořád táž firma.
+     *
+     * Jiné DIČ u stejného IČO rozporem není, když jde o fyzickou osobu (OSVČ), u které se
+     * DIČ z rodného čísla a „CZ + IČO" běžně střídají ({@see self::personDicVariant()}).
+     * Identitu pak musí potvrdit název; volající nesoulad DIČ ohlásí varováním.
      *
      * @param array<string,mixed> $document
      * @param array<string,mixed> $card
@@ -78,7 +83,7 @@ final class ClientResolver
         $docDic = CompanyIdNormalizer::dic(isset($document['dic']) ? (string) $document['dic'] : null);
         $cardDic = CompanyIdNormalizer::dic(isset($card['dic']) ? (string) $card['dic'] : null);
         $dicConfirmed = ImportedClientIdentity::sameDic($docDic, $cardDic);
-        if ($docDic !== null && $cardDic !== null && !$dicConfirmed) {
+        if ($docDic !== null && $cardDic !== null && !$dicConfirmed && !self::personDicVariant($document, $card)) {
             $conflicts[] = 'DIČ';
         }
         $docCountry = strtoupper(trim((string) ($document['country_iso2'] ?? '')));
@@ -86,13 +91,88 @@ final class ClientResolver
         if ($docCountry !== '' && $cardCountry !== '' && $docCountry !== $cardCountry) {
             $conflicts[] = 'zemi';
         }
-        $docName = CompanyIdNormalizer::nameKey(isset($document['company_name']) ? (string) $document['company_name'] : null);
-        $cardName = CompanyIdNormalizer::nameKey(isset($card['company_name']) ? (string) $card['company_name'] : null);
-        if (!$dicConfirmed && $docName !== null && $cardName !== null && $docName !== $cardName) {
+        $docNameRaw = isset($document['company_name']) ? (string) $document['company_name'] : null;
+        $cardNameRaw = isset($card['company_name']) ? (string) $card['company_name'] : null;
+        $docName = CompanyIdNormalizer::nameKey($docNameRaw);
+        $cardName = CompanyIdNormalizer::nameKey($cardNameRaw);
+        if (!$dicConfirmed && $docName !== null && $cardName !== null && $docName !== $cardName
+            && CompanyIdNormalizer::nameTokensKey($docNameRaw) !== CompanyIdNormalizer::nameTokensKey($cardNameRaw)) {
             $conflicts[] = 'název';
         }
 
         return $conflicts;
+    }
+
+    /**
+     * Doklad a karta (nebo registr) se stejným českým IČO, jejichž DIČ se liší jen tím, že
+     * jedno je „CZ + IČO" a druhé DIČ fyzické osoby z rodného čísla (CZ + 9 nebo 10 číslic).
+     * U OSVČ jde o tentýž subjekt: zdrojový systém často dosadí DIČ z IČO, karta nese DIČ
+     * z registru. Jiné IČO, zahraniční DIČ, dvě různá DIČ z rodného čísla ani skupinové DIČ
+     * (CZ699…) sem nepatří a zůstávají rozporem.
+     *
+     * @param array<string,mixed> $document
+     * @param array<string,mixed> $card
+     */
+    public static function personDicVariant(array $document, array $card): bool
+    {
+        $ic = CompanyIdNormalizer::ic(isset($document['ic']) ? (string) $document['ic'] : null);
+        if ($ic === null || strlen($ic) !== 8 || $ic !== CompanyIdNormalizer::ic(isset($card['ic']) ? (string) $card['ic'] : null)) {
+            return false;
+        }
+        $digits = static function (mixed $dic): ?string {
+            $dic = CompanyIdNormalizer::dic(is_scalar($dic) ? (string) $dic : null);
+            return $dic !== null && preg_match('/^(?:CZ)?(\d+)$/', $dic, $m) === 1 ? $m[1] : null;
+        };
+        $docDigits = $digits($document['dic'] ?? null);
+        $cardDigits = $digits($card['dic'] ?? null);
+        if ($docDigits === null || $cardDigits === null) {
+            return false;
+        }
+
+        return ($docDigits === $ic && self::isBirthNumberDic($cardDigits))
+            || ($cardDigits === $ic && self::isBirthNumberDic($docDigits));
+    }
+
+    /** Číslice DIČ fyzické osoby: rodné číslo (9 číslic do roku 1953, jinak 10 s kontrolní číslicí). */
+    private static function isBirthNumberDic(string $digits): bool
+    {
+        if (str_starts_with($digits, '699')) {
+            return false;
+        }
+        $len = strlen($digits);
+        if ($len === 9) {
+            return true;
+        }
+        if ($len !== 10) {
+            return false;
+        }
+        // Kontrolní číslice = prvních 9 číslic modulo 11, zbytek 10 se zapisuje jako 0.
+        return (int) substr($digits, 0, 9) % 11 % 10 === (int) $digits[9];
+    }
+
+    /**
+     * Varování k dokladu, jehož odběratel se spároval se stejným IČO, ale s jiným DIČ
+     * ({@see self::personDicVariant()}).
+     *
+     * @param array<string,mixed> $document
+     * @param array<string,mixed> $card
+     */
+    private static function personDicWarning(array $document, array $card, string $where): ?string
+    {
+        if (!self::personDicVariant($document, $card)) {
+            return null;
+        }
+
+        return sprintf(
+            'Odběratel „%s" s IČO %s má na dokladu DIČ %s, ale %s vede DIČ %s. Doklad jsme podle IČO spárovali, '
+                . 'protože u fyzické osoby (OSVČ) se DIČ z rodného čísla a DIČ z IČO běžně liší. Ověřte, které DIČ '
+                . 'je správné, a případně ho opravte na kartě odběratele nebo ve zdrojovém systému.',
+            trim((string) ($document['company_name'] ?? '')) ?: '?',
+            (string) CompanyIdNormalizer::ic((string) $document['ic']),
+            (string) CompanyIdNormalizer::dic((string) $document['dic']),
+            $where,
+            (string) CompanyIdNormalizer::dic((string) $card['dic']),
+        );
     }
 
     /**
@@ -166,16 +246,26 @@ final class ClientResolver
         if ($ic !== null && $strict) {
             // Mezi kartami se stejným IČO se hledá první, kterou doklad nevyvrací.
             $stmt = $this->db->pdo()->prepare(
-                'SELECT id, company_name, dic, ' . self::COUNTRY_SQL . ' FROM clients WHERE supplier_id = ? AND '
+                'SELECT id, company_name, ic, dic, ' . self::COUNTRY_SQL . ' FROM clients WHERE supplier_id = ? AND '
                     . CompanyIdNormalizer::icSql('ic') . ' = ?'
                     . ' ORDER BY archived_at IS NULL DESC, company_name = ? DESC, id LIMIT 20'
             );
             $stmt->execute([$supplierId, $ic, $companyName]);
             $cards = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            // Karta se shodným DIČ má přednost před kartou OSVČ s jiným tvarem DIČ.
+            $variant = null;
             foreach ($cards as $card) {
-                if (self::identityConflicts($parsed, $card) === []) {
+                if (self::identityConflicts($parsed, $card) !== []) {
+                    continue;
+                }
+                if (!self::personDicVariant($parsed, $card)) {
                     return ['id' => (int) $card['id'], 'created' => false, 'warnings' => []];
                 }
+                $variant ??= $card;
+            }
+            if ($variant !== null) {
+                $where = sprintf('karta odběratele #%d', (int) $variant['id']);
+                return ['id' => (int) $variant['id'], 'created' => false, 'warnings' => [(string) self::personDicWarning($parsed, $variant, $where)]];
             }
             if ($cards !== []) {
                 $icContradicted = true;
@@ -321,6 +411,8 @@ final class ClientResolver
                     $warnings[] = self::conflictWarning($parsed, $ic, $aresIdentity, 'registr ARES');
                     $aresData = null;
                     $icContradicted = true;
+                } elseif (($dicWarning = self::personDicWarning($parsed, $aresIdentity, 'registr ARES')) !== null) {
+                    $warnings[] = $dicWarning;
                 }
             }
         }
@@ -507,8 +599,9 @@ final class ClientResolver
      * z jiného místa se nespáruje: vznikne nová karta a varování s odkazem na stejnojmennou kartu.
      * Karta bez adresy se spáruje, je-li jediná, s varováním (adresa nejde ověřit).
      *
-     * Kandidáty zúží prefix KTERÉHOKOLI slova jména po indexu `company_name` (collation
-     * nerozlišuje velikost písmen ani diakritiku), klíč se porovná v PHP.
+     * Kandidáty zúží výskyt VŠECH slov jména bez titulů kdekoli v `company_name` („Ing. Jan
+     * Novák" i „Novák Jan, Ph.D." obsahují „Jan" i „Novák"; collation nerozlišuje velikost
+     * písmen ani diakritiku), klíč se porovná v PHP.
      *
      * @param array<string,mixed> $parsed
      * @return array{id:?int, warnings:list<string>}
@@ -517,19 +610,24 @@ final class ClientResolver
     {
         $name = trim((string) ($parsed['company_name'] ?? ''));
         $key = CompanyIdNormalizer::nameTokensKey($name);
+        $keyTokens = $key !== null ? explode(' ', $key) : [];
         preg_match_all('/[\p{L}\p{N}]{2,}/u', $name, $m);
-        $words = array_slice(array_values(array_unique($m[0])), 0, 4);
+        // Tituly („Ing.", „Ph.D.") klíč neurčují, kandidáta proto nezužují.
+        $words = array_slice(array_values(array_filter(
+            array_unique($m[0]),
+            static fn (string $w): bool => in_array(CompanyIdNormalizer::nameKey($w), $keyTokens, true),
+        )), 0, 4);
         if ($key === null || $words === []) {
             return ['id' => null, 'warnings' => []];
         }
-        $like = implode(' OR ', array_fill(0, count($words), 'company_name LIKE ?'));
+        $like = implode(' AND ', array_fill(0, count($words), 'company_name LIKE ?'));
         $stmt = $this->db->pdo()->prepare(
             "SELECT id, company_name, zip, city FROM clients
               WHERE supplier_id = ? AND (ic IS NULL OR ic = '') AND (dic IS NULL OR dic = '') AND ({$like})
               ORDER BY archived_at IS NULL DESC, company_name = ? DESC, id
               LIMIT 200"
         );
-        $stmt->execute([$supplierId, ...array_map(static fn (string $w): string => $w . '%', $words), $name]);
+        $stmt->execute([$supplierId, ...array_map(static fn (string $w): string => '%' . $w . '%', $words), $name]);
         $same = array_values(array_filter(
             $stmt->fetchAll(\PDO::FETCH_ASSOC),
             static fn (array $row): bool => CompanyIdNormalizer::nameTokensKey((string) $row['company_name']) === $key,

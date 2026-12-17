@@ -105,4 +105,47 @@ final class CompanyIdNormalizerTest extends TestCase
         self::assertNull(CompanyIdNormalizer::nameKey(null));
         self::assertNull(CompanyIdNormalizer::nameKey(' , . '));
     }
+
+    // ── nameTokensKey() ──────────────────────────────────────────────────
+
+    public function testNameTokensKeyIgnoresWordOrder(): void
+    {
+        self::assertSame('jan novak', CompanyIdNormalizer::nameTokensKey('Novák Jan'));
+        self::assertSame('jan novak', CompanyIdNormalizer::nameTokensKey('Jan Novák'));
+    }
+
+    public function testNameTokensKeyIgnoresAcademicTitlesBeforeAndAfterName(): void
+    {
+        foreach ([
+            'Ing. Marek Pokusný',
+            'Pokusný Marek, Ing.',
+            'Ing Marek Pokusný',
+            'Mgr. Bc. Marek Pokusný',
+            'MUDr. Marek Pokusný, Ph.D.',
+            'Pokusný Marek PhD',
+            'doc. Ing. Marek Pokusný, CSc., MBA',
+            'prof. RNDr. Marek Pokusný, DrSc.',
+            'JUDr. PhDr. Marek Pokusný, LL.M.',
+            'Ing. arch. Marek Pokusný',
+            'Marek Pokusný, DiS.',
+            'MVDr. Pokusný Marek',
+            'Dr. Marek Pokusný',
+        ] as $name) {
+            self::assertSame('marek pokusny', CompanyIdNormalizer::nameTokensKey($name), $name);
+        }
+    }
+
+    public function testNameTokensKeyKeepsNameMadeOnlyOfTitles(): void
+    {
+        self::assertSame('ing', CompanyIdNormalizer::nameTokensKey('Ing.'));
+        self::assertNull(CompanyIdNormalizer::nameTokensKey(''));
+    }
+
+    public function testTitlesDoNotChangeCompanyNameKey(): void
+    {
+        // Název firmy porovnává nameKey(): tituly v něm zůstávají, „Dr. Max" není „Max".
+        self::assertSame('dr max', CompanyIdNormalizer::nameKey('Dr. Max s.r.o.'));
+        self::assertNotSame(CompanyIdNormalizer::nameKey('Dr. Max s.r.o.'), CompanyIdNormalizer::nameKey('Max s.r.o.'));
+        self::assertSame('ing servis', CompanyIdNormalizer::nameKey('ING Servis a.s.'));
+    }
 }

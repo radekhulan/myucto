@@ -117,9 +117,29 @@ final class CompanyIdNormalizer
     }
 
     /**
-     * Klíč názvu nezávislý na pořadí slov: {@see self::nameKey()} se seřazenými slovy.
-     * Jméno fyzické osoby se v různých systémech píše „Novák Jan" i „Jan Novák"; obě
-     * podoby dají „jan novak".
+     * Akademické tituly a vědecké hodnosti jako tokeny po {@see self::plainKey()} normalizaci.
+     * Víceslovné tvary vznikají z teček uvnitř zkratky („Ph.D." → „ph d").
+     */
+    private const PERSON_TITLE_SEQUENCES = [
+        ['dr', 'h', 'c'], ['ph', 'd'], ['th', 'd'], ['ll', 'm'], ['ll', 'b'], ['ing', 'arch'],
+    ];
+
+    private const PERSON_TITLE_TOKENS = [
+        'bc', 'bca', 'ing', 'ingarch', 'mgr', 'mga', 'mudr', 'mddr', 'mvdr', 'judr', 'phdr', 'rndr',
+        'paeddr', 'pharmdr', 'thdr', 'thlic', 'thmgr', 'thbc', 'icdr', 'rsdr', 'dr', 'drsc', 'csc',
+        'phd', 'thd', 'artd', 'dis', 'mba', 'emba', 'dba', 'mpa', 'msc', 'bsc', 'llm', 'llb',
+        'doc', 'prof',
+    ];
+
+    /**
+     * Klíč jména osoby nezávislý na pořadí slov a na titulech: {@see self::nameKey()} se
+     * seřazenými slovy, bez akademických titulů a hodností před jménem i za ním. Jméno
+     * fyzické osoby se v různých systémech píše „Novák Jan", „Jan Novák" i „Ing. Jan Novák,
+     * Ph.D."; všechny podoby dají „jan novak".
+     *
+     * Jen pro jména osob (párování odběratele bez IČO a DIČ, shoda jména u stejného IČO).
+     * Název firmy porovnává {@see self::nameKey()}, kde tituly zůstávají („Dr. Max").
+     * Skládá-li se jméno jen z titulů, zůstanou.
      */
     public static function nameTokensKey(?string $name): ?string
     {
@@ -128,8 +148,35 @@ final class CompanyIdNormalizer
             return null;
         }
         $tokens = explode(' ', $key);
+        $withoutTitles = self::withoutPersonTitles($tokens);
+        if ($withoutTitles !== []) {
+            $tokens = $withoutTitles;
+        }
         sort($tokens, SORT_STRING);
 
         return implode(' ', $tokens);
+    }
+
+    /**
+     * @param list<string> $tokens
+     * @return list<string>
+     */
+    private static function withoutPersonTitles(array $tokens): array
+    {
+        $out = [];
+        $count = count($tokens);
+        for ($i = 0; $i < $count; $i++) {
+            foreach (self::PERSON_TITLE_SEQUENCES as $sequence) {
+                if (array_slice($tokens, $i, count($sequence)) === $sequence) {
+                    $i += count($sequence) - 1;
+                    continue 2;
+                }
+            }
+            if (!in_array($tokens[$i], self::PERSON_TITLE_TOKENS, true)) {
+                $out[] = $tokens[$i];
+            }
+        }
+
+        return $out;
     }
 }
