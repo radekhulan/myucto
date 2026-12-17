@@ -9,10 +9,14 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Service\Invoice\CzkRecap;
 use MyInvoice\Support\ExchangeRateDate;
+use MyInvoice\Support\Sql\CreditNoteOriginalRateSql;
 
 /**
  * Po každém Create/Update faktury: pokud měna ≠ CZK, zjistí kurz CNB pro issue_date
  * (s fallbackem den-zpět + last-known) a uloží do `invoices.exchange_rate`.
+ *
+ * Dobropis s vazbou na opravovaný doklad ve stejné měně převezme jeho kurz (§ 42 odst. 7
+ * ZDPH, {@see CreditNoteOriginalRateSql}); ČNB ani pevný kurz se pro něj nehledá.
  *
  * Vrací metadata pro UI (warning toast po uložení) — null pokud se nic neaplikuje
  * (CZK faktura) nebo pokud DB neobsahuje žádný kurz pro danou měnu (ani last-known).
@@ -32,7 +36,7 @@ final class ExchangeRateApplier
      *   rate: float,
      *   rate_date: string,
      *   fallback_used: bool,
-     *   source: 'cache'|'fresh'|'last_known'|'fixed',
+     *   source: 'cache'|'fresh'|'last_known'|'fixed'|'original',
      *   fixed_missing: bool
      * }|null
      */
@@ -40,16 +44,8 @@ final class ExchangeRateApplier
     {
         // Kurz se váže k DUZP (§ 4 odst. 5 / § 8 ZDPH — den vzniku daňové povinnosti),
         // ne k datu vystavení. Fallback na issue_date řeší SSOT ExchangeRateDate.
-        $rateDate = ExchangeRateDate::invoiceSql('i');
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT i.supplier_id, {$rateDate} AS rate_date, cur.code AS currency
-               FROM invoices i
-               JOIN currencies cur ON cur.id = i.currency_id
-              WHERE i.id = ?"
-        );
-        $stmt->execute([$invoiceId]);
-        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
-        if ($row === false) return null;
+        $row = $this->rateRow($invoiceId);
+        if ($row === null) return null;
 
         $code = strtoupper((string) $row['currency']);
         if ($code === 'CZK') {
@@ -58,7 +54,7 @@ final class ExchangeRateApplier
             return null;
         }
 
-        $result = $this->resolveFor(
+        $result = self::originalRate($row) ?? $this->resolveFor(
             (int) $row['supplier_id'],
             $code,
             (string) $row['rate_date'],
@@ -150,24 +146,14 @@ final class ExchangeRateApplier
      *   rate: float,
      *   rate_date: string,
      *   fallback_used: bool,
-     *   source: 'cache'|'fresh'|'last_known'|'fixed',
+     *   source: 'cache'|'fresh'|'last_known'|'fixed'|'original',
      *   fixed_missing: bool
      * }|null
      */
     public function ensureRate(int $invoiceId, bool $persist = true): ?array
     {
-        $rateDate = ExchangeRateDate::invoiceSql('i');
-        $stmt = $this->db->pdo()->prepare(
-            "SELECT i.supplier_id, i.exchange_rate,
-                    {$rateDate} AS rate_date,
-                    cur.code AS currency
-               FROM invoices i
-               JOIN currencies cur ON cur.id = i.currency_id
-              WHERE i.id = ?"
-        );
-        $stmt->execute([$invoiceId]);
-        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
-        if ($row === false) return null;
+        $row = $this->rateRow($invoiceId);
+        if ($row === null) return null;
         if (strtoupper((string) $row['currency']) === 'CZK') return null;
         if ($row['exchange_rate'] !== null) return null;
 
@@ -175,11 +161,80 @@ final class ExchangeRateApplier
             return $this->applyToInvoice($invoiceId);
         }
 
-        return $this->resolveFor(
+        return self::originalRate($row) ?? $this->resolveFor(
             (int) $row['supplier_id'],
             (string) $row['currency'],
             (string) $row['rate_date'],
         );
+    }
+
+    /**
+     * Rozhodný den kurzu uloženého dokladu: u dobropisu, který přebírá kurz opravovaného
+     * dokladu, rozhodný den toho dokladu. Proti němu se kurz srovnává s ČNB
+     * ({@see CnbRateDeviationChecker::deviationWarning()}), jinak by správně převzatý
+     * kurz hlásil odchylku.
+     */
+    public function rateReferenceDate(int $invoiceId): ?string
+    {
+        $row = $this->rateRow($invoiceId);
+        if ($row === null || $row['rate_date'] === null) return null;
+
+        return (string) $row['rate_date'];
+    }
+
+    /**
+     * Měna, rozhodný den a případný kurz opravovaného dokladu jedním dotazem.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function rateRow(int $invoiceId): ?array
+    {
+        $join = CreditNoteOriginalRateSql::joinSql('i', 'o');
+        $rateDate = CreditNoteOriginalRateSql::rateDateSql('i', 'o');
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT i.supplier_id, i.exchange_rate,
+                    {$rateDate} AS rate_date,
+                    cur.code AS currency,
+                    o.exchange_rate AS original_rate,
+                    o.exchange_rate_date AS original_rate_date
+               FROM invoices i
+               JOIN currencies cur ON cur.id = i.currency_id
+               {$join}
+              WHERE i.id = ?"
+        );
+        $stmt->execute([$invoiceId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+
+        return $row === false ? null : $row;
+    }
+
+    /**
+     * Kurz opravovaného dokladu pro dobropis (§ 42 odst. 7 ZDPH), nebo NULL.
+     *
+     * @param array<string,mixed> $row řádek z {@see rateRow()}
+     * @return array{
+     *   currency: string,
+     *   rate: float,
+     *   rate_date: string,
+     *   fallback_used: bool,
+     *   source: 'original',
+     *   fixed_missing: bool
+     * }|null
+     */
+    private static function originalRate(array $row): ?array
+    {
+        if ($row['original_rate'] === null || (float) $row['original_rate'] <= 0) {
+            return null;
+        }
+
+        return [
+            'currency'      => strtoupper((string) $row['currency']),
+            'rate'          => (float) $row['original_rate'],
+            'rate_date'     => (string) ($row['original_rate_date'] ?? $row['rate_date']),
+            'fallback_used' => false,
+            'source'        => 'original',
+            'fixed_missing' => false,
+        ];
     }
 
     /**
@@ -189,7 +244,7 @@ final class ExchangeRateApplier
      *   rate: float,
      *   rate_date: string,
      *   fallback_used: bool,
-     *   source: 'cache'|'fresh'|'last_known'|'fixed',
+     *   source: 'cache'|'fresh'|'last_known'|'fixed'|'original',
      *   fixed_missing: bool
      * }|null $resolved
      * @return array<string,mixed>

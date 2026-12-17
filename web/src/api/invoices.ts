@@ -808,7 +808,8 @@ export interface ExchangeRateMeta {
   rate: number
   rate_date: string
   fallback_used: boolean
-  source: 'cache' | 'fresh' | 'last_known' | 'fixed'
+  /** `original` = dobropis převzal kurz opravovaného dokladu (§ 42 odst. 7 ZDPH). */
+  source: 'cache' | 'fresh' | 'last_known' | 'fixed' | 'original'
   /** Firma je v pevném kurzovém režimu (§24/7), ale pro toto období/měnu není
    *  pevný kurz nastavený — doklad se přesto uložil s denním kurzem ČNB. */
   fixed_missing?: boolean

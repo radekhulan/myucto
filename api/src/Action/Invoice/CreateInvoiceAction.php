@@ -298,7 +298,9 @@ final class CreateInvoiceAction
             $dev = $this->rateChecker->deviationWarning(
                 SupplierGuard::currentId($request),
                 (string) ($invoice['currency'] ?? ''),
-                (string) ($invoice['effective_tax_date'] ?? $invoice['tax_date'] ?? $invoice['issue_date'] ?? ''),
+                // Dobropis s kurzem opravovaného dokladu se srovnává k rozhodnému dni toho dokladu.
+                $this->rateApplier->rateReferenceDate($id)
+                    ?? (string) ($invoice['effective_tax_date'] ?? $invoice['tax_date'] ?? $invoice['issue_date'] ?? ''),
                 ($invoice['exchange_rate'] ?? null) !== null ? (float) $invoice['exchange_rate'] : null,
             );
             if ($dev !== null) {
