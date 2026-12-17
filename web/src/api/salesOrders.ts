@@ -24,6 +24,11 @@ export interface SalesOrderLine {
   total_with_vat: string
   product_snapshot: Record<string, unknown>
   component_snapshot: Array<Record<string, unknown>>
+  /** Jen u řádku s jednou skladovou položkou (jinak null). */
+  qty_reserved?: string | null
+  qty_consumed?: string | null
+  qty_released?: string | null
+  qty_releasable?: string | null
 }
 
 export interface SalesOrderReservation {
@@ -59,6 +64,7 @@ export interface SalesOrder {
   row_version: number
   invoice_id: number | null
   fulfillment_task_id?: number | null
+  fulfillment_task_status?: 'picking' | 'packing' | 'partially_shipped' | 'shipped' | 'cancelled' | null
   created_at: string
   lines?: SalesOrderLine[]
   reservations?: SalesOrderReservation[]
@@ -111,6 +117,8 @@ export const salesOrdersApi = {
   confirm: (id: number) => api.post<SalesOrder>(`/stock/sales-orders/${id}/confirm`, {}, { headers: { 'Idempotency-Key': operationKey('confirm') } }).then(r => r.data),
   reserveRemainder: (id: number) => api.post<SalesOrder>(`/stock/sales-orders/${id}/confirm`, {}, { headers: { 'Idempotency-Key': operationKey('reserve-remainder') } }).then(r => r.data),
   cancel: (id: number) => api.post<SalesOrder>(`/stock/sales-orders/${id}/cancel`, {}, { headers: { 'Idempotency-Key': operationKey('cancel') } }).then(r => r.data),
+  releaseReservation: (id: number, line_uuid: string, quantity: string) =>
+    api.post<SalesOrder>(`/stock/sales-orders/${id}/release`, { line_uuid, quantity }, { headers: { 'Idempotency-Key': operationKey('release') } }).then(r => r.data),
   payment: (id: number, payment_status: SalesOrderPaymentStatus, row_version: number) =>
     api.post<SalesOrder>(`/stock/sales-orders/${id}/payment-status`, { payment_status, row_version }).then(r => r.data),
   invoice: (id: number) => api.post<{ id: number }>(`/stock/sales-orders/${id}/invoice`, {}, { headers: { 'Idempotency-Key': operationKey('invoice') } }).then(r => r.data),

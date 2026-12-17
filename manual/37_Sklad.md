@@ -2438,6 +2438,20 @@ vypršení platnosti uvolní pouze dosud nespotřebovaný zbytek. Hromadné uvol
 prošlých rezervací běží jako trvalá úloha a obrazovka ukazuje skutečný počet
 zpracovaných objednávek.
 
+Když odběratel část objednávky odřekne dřív, než se vychystá, použijte pod tabulkou
+řádků u potvrzené objednávky akci **Uvolnit z rezervace**. Zadáte množství nejvýše do
+výše rezervovaného a dosud nevydaného zbytku řádku. Řádek ani snapshot objednávky se
+nemění, uvolněné množství se jen vede zvlášť. Přestane být rezervované (zvýší volnou
+zásobu i množství k prodeji v e-shopu), **Rezervovat zbývající množství** ho znovu
+nerezervuje a faktura z objednávky ho nezahrne: řádek bez zbývajícího množství na
+faktuře chybí a když jsou uvolněné všechny řádky, faktura nevznikne. Když jsou uvolněná
+celá objednaná množství všech řádků, stav expedice se vrátí na **Bez rezervace**. Zbývá-li
+na některém řádku dosud nerezervovaný nedostatek, objednávka zůstane ve frontě nedostatků
+a zbytek jde dorezervovat akcí **Rezervovat zbývající množství**. Uvolnit lze jen řádek
+s jednou skladovou položkou (ne sadu), a to dokud k objednávce neexistuje faktura a dokud
+nezačalo vychystání. Po zahájení vychystání už rezervaci uvolnit nelze. Opakované
+odeslání se stejným klíčem nic neuvolní dvakrát.
+
 Akce **Vytvořit fakturu** založí jeden koncept vydané faktury a zachová režim
 **Ceny obsahují DPH**. Opakování akce vrátí stejný doklad. Faktura se automaticky
 nevystaví a běžná fakturace nezískává žádný nový povinný krok. Platební stav lze

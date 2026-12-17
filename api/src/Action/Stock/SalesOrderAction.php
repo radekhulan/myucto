@@ -123,6 +123,16 @@ final class SalesOrderAction
         );
     }
 
+    public function releaseReservation(Request $request, Response $response, array $args): Response
+    {
+        return $this->operation($request, $response, $args, fn (int $supplierId, int $id, array $body): array =>
+            $this->orders->releaseReservation(
+                $supplierId, $id, (string) ($body['line_uuid'] ?? ''), (string) ($body['quantity'] ?? ''),
+                $this->idempotencyKey($request, $body),
+            )
+        );
+    }
+
     public function payment(Request $request, Response $response, array $args): Response
     {
         return $this->operation($request, $response, $args, fn (int $supplierId, int $id, array $body): array =>

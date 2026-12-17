@@ -70,6 +70,12 @@ final class SalesOrderInvoiceService
             $orderLineKeys = [];
             $quotedItems = $quote === null ? [] : $this->approvedItems($quote);
             foreach ($order['lines'] as $index => $line) {
+                // Uvolněné množství zákazník odřekl: fakturuje se jen zbytek, řádek bez zbytku se vynechá.
+                $invoicedQty = (string) $line['quantity'];
+                if ($line['qty_released'] !== null) {
+                    $invoicedQty = bcsub($invoicedQty, (string) $line['qty_released'], 3);
+                    if (bccomp($invoicedQty, '0', 3) <= 0) continue;
+                }
                 if ($line['component_snapshot'] !== []) {
                     $orderLineKeys[$index] = (string) $line['line_uuid'];
                 }
@@ -84,7 +90,7 @@ final class SalesOrderInvoiceService
                     }
                     $quoteKeys[$index] = $quoteKey;
                     if (!empty($quotedItem['duration_minutes'])) {
-                        $minutes = (int) round((float) $line['quantity'] * 60);
+                        $minutes = (int) round((float) $invoicedQty * 60);
                     }
                 }
                 $effectivePrice = bcmul(
@@ -96,7 +102,7 @@ final class SalesOrderInvoiceService
                 if ($plan->isRejected()) throw new SalesOrderException('invoice_tax_review_required', $plan->errorMessage() ?? 'Daňové zařazení vyžaduje kontrolu.', 422);
                 $items[] = [
                     'description' => (string) $line['description'],
-                    'quantity' => (string) $line['quantity'],
+                    'quantity' => $invoicedQty,
                     'duration_minutes' => $minutes,
                     'unit' => (string) $line['unit'],
                     'unit_price_without_vat' => $effectivePrice,
@@ -104,6 +110,9 @@ final class SalesOrderInvoiceService
                     'warehouse_id' => $line['warehouse_id'],
                     'order_index' => $index,
                 ] + $plan->itemColumns();
+            }
+            if ($items === []) {
+                throw new SalesOrderException('nothing_to_invoice', 'Všechny řádky objednávky jsou uvolněné, není co fakturovat.', 409);
             }
             if ($quote !== null && ((int) $order['client_id'] !== (int) $quote['client_id']
                 || (int) $order['currency_id'] !== (int) $quote['currency_id']
