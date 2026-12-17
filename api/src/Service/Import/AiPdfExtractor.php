@@ -46,6 +46,8 @@ final class AiPdfExtractor
 {
     /** Příznak v datech extrakce: datum vystavení na dokladu chybělo a bylo doplněno. */
     public const ISSUE_DATE_FALLBACK = '_issue_date_fallback';
+    /** Upozornění z doplnění výstupu AI ({@see AiExtractedDocumentCompletion}) pro koncept. */
+    public const COMPLETION_WARNINGS = '_completion_warnings';
 
     private readonly LoggerInterface $logger;
 
@@ -264,6 +266,13 @@ final class AiPdfExtractor
         );
         $data = self::withIssueDateFallback($yearCheck['data'], date('Y-m-d'));
         $data = (new AiExtractedDataClipper($this->db))->clipPurchase($data);
+        // Chybějící měnu, popis, cenu nebo položky raději doplníme s upozorněním na konceptu,
+        // než abychom doklad odmítli celý ({@see AiExtractedDocumentCompletion}).
+        if (is_array($data['vendor'] ?? null) && (!empty($data['vendor']['company_name']) || !empty($data['vendor']['ic']))) {
+            $completed = (new AiExtractedDocumentCompletion($this->db))->complete($supplierId, $data);
+            $data = $completed['data'];
+            $data[self::COMPLETION_WARNINGS] = $completed['warnings'];
+        }
 
         $validationError = $this->validateAiData($data);
         if ($validationError !== null) {
@@ -1305,6 +1314,9 @@ final class AiPdfExtractor
         // Doplněné datum (doklad žádné nenesl) je NÁHRADA, ne údaj z dokladu. Uživatel to
         // musí vidět (žluté upozornění), ne se to dozvědět až v knize DPH. Append až po
         // setExtractionWarning() zápisech výš, které by hlášku přepsaly.
+        foreach ((array) ($data[self::COMPLETION_WARNINGS] ?? []) as $warning) {
+            $this->repo->appendExtractionWarning($id, $supplierId, (string) $warning);
+        }
         if (($data[self::ISSUE_DATE_FALLBACK] ?? false) === true) {
             $this->repo->appendExtractionWarning($id, $supplierId, sprintf(
                 'Na dokladu jsme nenašli datum vystavení, nastavili jsme %s (%s). '

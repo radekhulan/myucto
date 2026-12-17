@@ -133,7 +133,9 @@ final class AiIssuedInvoiceExtractor
                 AiPdfExtractor::issueDateFallbackSource($data),
             );
         }
-        $data = self::completeAiItems($data);
+        $completed = (new AiExtractedDocumentCompletion($this->db))->complete($supplierId, $data);
+        $data = $completed['data'];
+        array_push($this->ossWarnings, ...$completed['warnings']);
         $validationError = $this->validateAiData($data);
         if ($validationError !== null) {
             return [
@@ -377,36 +379,6 @@ final class AiIssuedInvoiceExtractor
     /**
      * @param array<string,mixed> $data
      */
-    /**
-     * Doplní položky, kterým AI vynechala údaj, který doklad jednoznačně určuje: řádek bez
-     * množství („Fakturujeme Vám úklidové práce … 2 790,00 Kč“) má množství 1 a cenu
-     * z řádkové částky. Zakládání konceptu množství 1 doplňuje stejně ({@see mapItems()});
-     * bez toho kontrola odmítla celý doklad a dávka ukázala jen „failed“.
-     *
-     * @param array<string,mixed> $data
-     * @return array<string,mixed>
-     */
-    private static function completeAiItems(array $data): array
-    {
-        if (!isset($data['items']) || !is_array($data['items'])) {
-            return $data;
-        }
-        foreach ($data['items'] as $i => $item) {
-            if (!is_array($item)) continue;
-            $lineTotal = isset($item['line_total_without_vat']) && is_numeric($item['line_total_without_vat'])
-                ? (float) $item['line_total_without_vat'] : null;
-            if (!isset($item['quantity']) || !is_numeric($item['quantity'])) {
-                $item['quantity'] = 1;
-            }
-            if ((!isset($item['unit_price_without_vat']) || !is_numeric($item['unit_price_without_vat']))
-                && $lineTotal !== null && (float) $item['quantity'] != 0.0) {
-                $item['unit_price_without_vat'] = round($lineTotal / (float) $item['quantity'], 6);
-            }
-            $data['items'][$i] = $item;
-        }
-        return $data;
-    }
-
     private function validateAiData(array $data): ?string
     {
         if (empty($data['issue_date']) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $data['issue_date'])) {

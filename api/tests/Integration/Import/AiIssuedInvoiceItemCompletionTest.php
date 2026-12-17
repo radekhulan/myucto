@@ -51,13 +51,43 @@ final class AiIssuedInvoiceItemCompletionTest extends StockTestCase
         self::assertEqualsWithDelta(300.0, (float) $rows[1][1], 0.0001);
     }
 
-    public function testItemWithoutAnyPriceIsRejectedWithReadableReason(): void
+    /** Položka bez ceny i řádkové částky: koncept vznikne s cenou 0 a upozorněním, doklad se neodmítne. */
+    public function testItemWithoutPriceIsCreatedWithWarning(): void
     {
-        $out = $this->extract([['description' => 'Úklidové práce', 'quantity' => 1, 'vat_rate' => 21]]);
+        $out = $this->extract([
+            ['description' => 'Úklidové práce', 'quantity' => 1, 'unit_price_without_vat' => 1000, 'vat_rate' => 21],
+            ['description' => null, 'quantity' => 1, 'vat_rate' => 21],
+        ]);
+
+        self::assertTrue($out['ok'], $out['error'] ?? '');
+        $warnings = implode(' | ', $out['warnings'] ?? []);
+        self::assertStringContainsString('Položka 2 nemá na dokladu čitelný popis', $warnings);
+        self::assertStringContainsString('Položka 2 nemá na dokladu čitelnou cenu', $warnings);
+    }
+
+    /** Bez položek, ale s celkovou částkou: jedna položka s částkou a upozornění; bez měny měna firmy. */
+    public function testMissingItemsAndCurrencyAreCompletedWithWarnings(): void
+    {
+        $out = $this->extract([], ['currency' => null, 'total_without_vat' => 4800, 'vat_recap' => [['rate' => 21, 'base' => 4800, 'vat' => 1008]]]);
+
+        self::assertTrue($out['ok'], $out['error'] ?? '');
+        $stmt = $this->db->pdo()->prepare('SELECT quantity, unit_price_without_vat FROM invoice_items WHERE invoice_id = ?');
+        $stmt->execute([$out['invoice_id']]);
+        $rows = $stmt->fetchAll(\PDO::FETCH_NUM);
+        self::assertCount(1, $rows);
+        self::assertEqualsWithDelta(4800.0, (float) $rows[0][1], 0.0001);
+        $warnings = implode(' | ', $out['warnings'] ?? []);
+        self::assertStringContainsString('nepřečetla položky', $warnings);
+        self::assertStringContainsString('nenašli měnu', $warnings);
+    }
+
+    /** Výstup bez jediné částky je slabé vytěžení: odmítne se dál, ať nevznikne prázdný koncept. */
+    public function testExtractionWithoutAnyAmountIsStillRejected(): void
+    {
+        $out = $this->extract([]);
 
         self::assertFalse($out['ok']);
         self::assertSame('ai_invalid', $out['source']);
-        self::assertStringContainsString('položka 1 nemá cenu', (string) $out['error']);
     }
 
     /**
