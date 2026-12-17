@@ -1213,9 +1213,10 @@ Po zrušení v období alokace nese vazbu na přijetí daru zdrojový řádek 64
 alokace a jejího zrušení se po kombinacích vyruší; v posouzení je zařaďte
 jednotně (například hromadně), jinak by se jejich součet nevyrovnal. Má-li zdroj
 zúčtování prázdné členění, nese ho i kompenzace v zápisu alokace a doplnění na
-zdroji posouzení zatím neodblokuje.
-Dokud alokace v období alokace zrušená není, odmítne se i potvrzení pozdějšího
-roku, které pracuje s financováním (pooly nebo vazbami na zdroje financování).
+zdroji posouzení neodblokuje.
+Má-li období alokace potvrzené posouzení a alokace v něm zrušená není, odmítne se
+i potvrzení pozdějšího roku, které pracuje s financováním (pooly nebo vazbami na
+zdroje financování).
 To platí i tam, kde alokaci zrušit nejde (schválené nebo uzamčené období, alokace
 zrušená dříve v jiném období).
 

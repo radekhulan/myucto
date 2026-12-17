@@ -335,7 +335,8 @@ final class J6FundGiftReceiptTest extends TestCase
      * alokace v jejím období projde pozdější rok i s financováním. Kde zrušení v období alokace nejde (schválené či uzamčené
      * období, starší zrušení přes období), zůstává pozdější rok s financováním odmítnutý: otevřená otázka pro maintainera.
      */
-    public function testRefusedEarlierPeriodAlsoStopsConfirmingLaterYear(): void
+    #[\PHPUnit\Framework\Attributes\DataProvider('earlierPeriodState')]
+    public function testRefusedEarlierPeriodAlsoStopsConfirmingLaterYear(string $state): void
     {
         $receipt = $this->receive('2025-02-01', '1000.00');
         $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false)]);
@@ -355,12 +356,32 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertNotSame(0, $later([], 'without-funding')['id'], 'Bez financování se historie nepřepočítává.');
         $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $later([['pool_kind' => 'expense', 'anchor' => 'line:' . $cost,
             'payload' => ['evidence' => self::EVIDENCE]]], 'with-funding'), 'Alokaci zrušte ke dni v období 1. 1. 2026 – 31. 12. 2026');
+        $allocations = new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($this->db, new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter(
+            $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class)));
+        if ($state === 'approved') {
+            // Schválené období: alokaci v něm zrušit nejde a pozdější rok s financováním zůstává odmítnutý.
+            $this->pdo->prepare("UPDATE accounting_periods SET status='approved' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2026]]);
+            try {
+                $allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava',
+                    'idempotency_key' => 'joint-cancel']);
+                self::fail('Ve schváleném období alokaci zrušit nejde.');
+            } catch (\Throwable $refused) {
+                self::assertNotInstanceOf(\PHPUnit\Framework\AssertionFailedError::class, $refused);
+            }
+            $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $later([['pool_kind' => 'expense', 'anchor' => 'line:' . $cost,
+                'payload' => ['evidence' => self::EVIDENCE]]], 'approved'), 'Alokaci zrušte ke dni v období 1. 1. 2026 – 31. 12. 2026');
+            return;
+        }
         // Cesta ven: zrušení v období alokace, pak pozdější rok projde i s financováním.
-        (new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($this->db, new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter(
-            $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class))))->cancel($this->supplier, ['batch_id' => $batch['id'],
+        $allocations->cancel($this->supplier, ['batch_id' => $batch['id'],
             'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel']);
         self::assertNotSame(0, $later([['pool_kind' => 'expense', 'anchor' => 'line:' . $cost, 'payload' => ['evidence' => self::EVIDENCE]]],
             'after-cancel')['id']);
+    }
+
+    public static function earlierPeriodState(): array
+    {
+        return ['otevřené' => ['open'], 'schválené' => ['approved']];
     }
 
     public static function sourceDimensions(): array
