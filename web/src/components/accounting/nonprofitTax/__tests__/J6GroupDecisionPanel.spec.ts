@@ -183,6 +183,9 @@ describe('J6GroupDecisionPanel', () => {
     expect(find(wrapper, 'group-selection').text()).toContain('{"count":1}')
     expect(find(wrapper, 'group-exclude-refused').exists()).toBe(false)
     expect(find(wrapper, 'group-write').attributes('disabled')).toBeUndefined()
+    // Jiná šablona může vyřazený řádek přijmout: výběr se vrátí na všechny nerozhodnuté.
+    await find(wrapper, 'decision-evidence').setValue('Other synthetic evidence')
+    expect(find(wrapper, 'group-selection').text()).toContain('nonprofitTaxJ6.groups.allRows')
   })
 
   it('drops the previous check when the template changes', async () => {

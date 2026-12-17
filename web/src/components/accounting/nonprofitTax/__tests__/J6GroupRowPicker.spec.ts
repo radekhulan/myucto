@@ -26,7 +26,7 @@ beforeEach(() => {
   mocks.sourceGroupRows.mockResolvedValue({ revision: 4, rows: [
     { source_id: 'line:1', decision_hash: null, exception: null }, { source_id: 'line:2', decision_hash: null, exception: 'finding' },
     { source_id: 'line:3', decision_hash: null, exception: null }, { source_id: 'line:5', decision_hash: null, exception: null }], after: null })
-  // Stránka podkladu s filtrem účtu může nést i řádky sousední skupiny (line:4) a výjimky (line:2).
+  // Stránka podkladu s filtrem skupiny nese i výjimky (line:2) a řádky mimo seznam způsobilých (line:4); výběr je nenabídne.
   mocks.draftSource.mockResolvedValue(page([sourceRow(3, 'Anna Synthetic'), sourceRow(1, 'Zdenek Synthetic'), sourceRow(5, 'Marek Synthetic'), sourceRow(2, 'Bara Synthetic'), sourceRow(4, 'Cyril Synthetic')]))
 })
 
@@ -77,5 +77,46 @@ describe('J6GroupRowPicker', () => {
     expect((wrapper.find('[data-test="group-pick-line:1"]').element as HTMLInputElement).checked).toBe(false)
     await wrapper.find('[data-test="group-pick-none"]').trigger('click')
     expect(wrapper.find('[data-test="group-pick-done"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('reads a smaller group whole: search and sort work across pages and select only the shown rows', async () => {
+    mocks.draftSource.mockReset()
+      .mockResolvedValueOnce(page([sourceRow(3, 'Anna Synthetic'), sourceRow(1, 'Zdenek Synthetic')], 'p1'))
+      .mockResolvedValueOnce(page([sourceRow(5, 'Obec Synthetic')], null))
+    const wrapper = render()
+    await flushPromises()
+    expect(mocks.draftSource.mock.calls.map(call => call[3])).toEqual([null, 'p1'])
+    expect(ids(wrapper)).toEqual(['group-pick-line:1', 'group-pick-line:3', 'group-pick-line:5'])
+    expect(wrapper.find('[data-test="group-pick-paged"]').exists()).toBe(false)
+    expect(wrapper.findAll('button').map(button => button.text())).not.toContain('nonprofitTaxJ6.next')
+    await wrapper.find('[data-test="group-pick-search"]').setValue('obec')
+    expect(ids(wrapper)).toEqual(['group-pick-line:5'])
+    await wrapper.find('[data-test="group-pick-page-none"]').trigger('click')
+    expect(wrapper.find('[data-test="group-pick-page-none"]').text()).toBe('nonprofitTaxJ6.groups.shownUnpick')
+    await wrapper.find('[data-test="group-pick-search"]').setValue('')
+    await wrapper.find('[data-test="group-pick-sort"]').setValue('partner')
+    expect(ids(wrapper)).toEqual(['group-pick-line:3', 'group-pick-line:5', 'group-pick-line:1'])
+    await wrapper.find('[data-test="group-pick-done"]').trigger('click')
+    expect(wrapper.emitted('done')).toEqual([[new Set(['line:1', 'line:3'])]])
+  })
+
+  it('browses a large group by pages and keeps paging locked while a page loads', async () => {
+    const many = Array.from({ length: 1001 }, (_, index) => ({ source_id: `line:${index + 1}`, decision_hash: null, exception: null }))
+    mocks.sourceGroupRows.mockReset().mockResolvedValue({ revision: 4, rows: many, after: null })
+    let late: (value: unknown) => void = () => undefined
+    mocks.draftSource.mockReset()
+      .mockResolvedValueOnce(page([sourceRow(1, 'Anna Synthetic')], 'p1'))
+      .mockReturnValueOnce(new Promise(resolve => { late = resolve }))
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.find('[data-test="group-pick-paged"]').text()).toContain('{"limit":1000}')
+    const paging = () => wrapper.findAll('button').filter(button => ['nonprofitTaxJ6.previous', 'nonprofitTaxJ6.next'].includes(button.text()))
+    await paging()[1]!.trigger('click')
+    // Během načítání stránky nejde přejít jinam, pozdní odpověď proto nepřepíše jinou stránku.
+    expect(paging().map(button => button.attributes('disabled') !== undefined)).toEqual([true, true])
+    late(page([sourceRow(3, 'Zdenek Synthetic')], null))
+    await flushPromises()
+    expect(ids(wrapper)).toEqual(['group-pick-line:3'])
+    expect(paging()[0]!.attributes('disabled')).toBeUndefined()
   })
 })

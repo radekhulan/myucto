@@ -125,7 +125,7 @@ describe('J6SourceGroups', () => {
     const rows = all(wrapper, 'group-row')
     expect(rows).toHaveLength(1)
     await rows[0]!.find('[data-test="group-show-rows"]').trigger('click')
-    expect(wrapper.emitted('show-rows')).toEqual([[{ account_id: 60, kind: 'revenue', activity_kind_id: 77 }]])
+    expect(wrapper.emitted('show-rows')).toEqual([[{ group: 'revenue|60|main|77|subject' }]])
   })
 
   it('shows an exception reason it does not know by its code', async () => {

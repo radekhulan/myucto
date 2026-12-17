@@ -13,6 +13,7 @@ import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput } from '@/components/ui/formStyles'
 import { journalEntryLink, journalSourceLink } from '@/utils/journalSourceLink'
 import { activityKindLabel, dateLabel, loadActivityKinds, money, regimeLabel, titleLabel } from './j6Labels'
+import { parseGroupKey } from './j6SourceGroups'
 import { sameSourceFilter, sourceFilterFromQuery, sourceFilterToQuery, sourceViews, type J6SourceView } from './j6SourceView'
 
 /**
@@ -88,15 +89,27 @@ const chips = computed<FilterChip[]>(() => {
       value: activityKindLabel(t, activityKinds.value.find(kind => kind.id === value.activity_kind_id), value.activity_kind_id) })
   }
   if (value.decided) out.push({ key: 'decided', label: t('nonprofitTaxJ6.source.decided'), value: t('nonprofitTaxJ6.source.decidedValues.' + value.decided) })
+  if (value.group) out.push({ key: 'group', label: t('nonprofitTaxJ6.groups.groupFilter'), value: groupChipValue(value.group) })
   return out
 })
 
+/** Skupina z „Zobrazit řádky“ souhrnu skupin: větev, kód účtu a druh činnosti místo surového klíče. */
+function groupChipValue(key: string): string {
+  const parsed = parseGroupKey(key)
+  if (!parsed) return key
+  const branch = 'nonprofitTaxJ6.groups.branches.' + parsed.branch.replace(':', '_')
+  const account = accounts.value.find(item => item.id === parsed.account_id)?.account_code ?? String(parsed.account_id)
+  const kind = parsed.activity_kind_id === null ? null
+    : activityKindLabel(t, activityKinds.value.find(item => item.id === parsed.activity_kind_id), parsed.activity_kind_id)
+  return [te(branch) ? t(branch) : parsed.branch, account, kind].filter(Boolean).join(' · ')
+}
 function setFilter(next: J6SourceFilter) {
   const clean: J6SourceFilter = {}
   if (next.account_id) clean.account_id = next.account_id
   if (next.kind) clean.kind = next.kind
   if (next.activity_kind_id) clean.activity_kind_id = next.activity_kind_id
   if (next.decided && isDraft.value) clean.decided = next.decided
+  if (next.group) clean.group = next.group
   if (sameSourceFilter(clean, filter.value)) return
   filter.value = clean
   if (syncUrl.value) void router.replace({ query: sourceFilterToQuery(route.query, clean) }).catch(() => {})

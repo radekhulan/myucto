@@ -11,13 +11,17 @@ import { sourceViews, type J6SourceView } from './j6SourceView'
 /**
  * Výběr řádků skupiny pro skupinový zápis (rozdělení kohort, darů od různých dárců). Nabízí jen nerozhodnuté řádky
  * skupiny bez výjimky (seznam skupiny ze serveru); doklad, popis a protistranu ukazuje podle stránek podkladu s filtrem
- * skupiny (server ho vyhodnotí klíčem skupiny, stránka tedy nese jen řádky skupiny). Řazení platí v rámci stránky.
+ * skupiny (server ho vyhodnotí klíčem skupiny, stránka tedy nese jen řádky skupiny). Do PICK_ALL_LIMIT nerozhodnutých
+ * řádků načte všechny stránky a hledání (doklad, protistrana, popis) i řazení platí pro celou skupinu; větší skupina se
+ * prochází po stránkách a hledání s řazením platí na stránce (serverové hledání podle kontextu zápisu je navazující krok).
  */
 const props = defineProps<{ supplierId: number; periodId: number; draftId: number; group: J6MergedGroup; selected: ReadonlySet<string> | null }>()
 const emit = defineEmits<{ done: [ids: Set<string> | null]; cancel: []; failed: [error: unknown] }>()
 const { t, locale } = useI18n()
 
 const PAGE_LIMIT = 100
+/** Nejvýš tolik řádků výběr načte celé (10 stránek podkladu); víc = procházení po stránkách. */
+const PICK_ALL_LIMIT = 1000
 type Sort = 'date' | 'document' | 'partner' | 'amount'
 const eligible = ref<Set<string>>(new Set())
 const choice = ref<Set<string>>(new Set())
@@ -27,10 +31,15 @@ const cursor = ref<string | null>(null)
 const back = ref<(string | null)[]>([])
 const loading = ref(true)
 const sort = ref<Sort>('date')
+const search = ref('')
+/** Celá skupina je načtená: hledání a řazení platí napříč stránkami, stránkování se nenabízí. */
+const whole = ref(false)
 let ticket = 0
 
 const shown = computed(() => {
-  const list = views.value.filter(view => eligible.value.has(view.row.id))
+  const needle = search.value.trim().toLocaleLowerCase(locale.value)
+  const list = views.value.filter(view => eligible.value.has(view.row.id) && (!needle
+    || [view.entry?.document_no, view.entry?.partner, view.entry?.description].some(text => text?.toLocaleLowerCase(locale.value).includes(needle))))
   const key = (view: J6SourceView): string | number => sort.value === 'amount' ? view.row.amount_cents
     : sort.value === 'document' ? view.entry?.document_no ?? '' : sort.value === 'partner' ? view.entry?.partner ?? '' : view.row.date
   return [...list].sort((a, b) => {
@@ -87,6 +96,27 @@ function pageAll(on: boolean) {
   }
   choice.value = next
 }
+/** Celá skupina do PICK_ALL_LIMIT řádků: všechny stránky podkladu s filtrem skupiny za sebou (průběh jako u seznamu). */
+async function loadWhole() {
+  const current = ++ticket
+  loading.value = true
+  const all: J6SourceView[] = []
+  let position: string | null = null
+  try {
+    do {
+      const page = await nonprofitTaxJ6Api.draftSource(props.supplierId, props.periodId, props.draftId, position, PAGE_LIMIT, { group: props.group.key, decided: 'no' })
+      if (current !== ticket || !alive) return
+      all.push(...sourceViews(page))
+      position = page.after !== position ? page.after : null
+    } while (position)
+    views.value = all
+    whole.value = true
+  } catch (value) {
+    if (current === ticket) emit('failed', value)
+  } finally {
+    if (current === ticket) loading.value = false
+  }
+}
 async function next() {
   if (!after.value) return
   back.value.push(cursor.value)
@@ -104,7 +134,8 @@ onMounted(async () => {
   try {
     await loadEligible()
     if (!alive) return
-    await load(null)
+    if (eligible.value.size <= PICK_ALL_LIMIT) await loadWhole()
+    else await load(null)
   } catch (value) {
     loading.value = false
     emit('failed', value)
@@ -117,6 +148,9 @@ onMounted(async () => {
     <p class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.groups.pickHint') }}</p>
     <div class="flex flex-wrap items-end justify-between gap-2">
       <p class="text-sm" data-test="group-pick-count">{{ t('nonprofitTaxJ6.groups.pickCount', { count: choice.size, total: eligible.size }) }}</p>
+      <label class="flex flex-col text-xs text-neutral-600">{{ t('nonprofitTaxJ6.groups.pickSearch') }}
+        <input v-model="search" type="search" data-test="group-pick-search" maxlength="200" :class="formInput" class="mt-1 h-9 min-w-[12rem]" :placeholder="t('nonprofitTaxJ6.groups.pickSearchPlaceholder')" />
+      </label>
       <label class="flex flex-col text-xs text-neutral-600">{{ t('nonprofitTaxJ6.groups.sort') }}
         <select v-model="sort" data-test="group-pick-sort" :class="formInput" class="mt-1 h-9">
           <option v-for="value in (['date', 'document', 'partner', 'amount'] as const)" :key="value" :value="value">{{ t('nonprofitTaxJ6.groups.sorts.' + value) }}</option>
@@ -125,10 +159,10 @@ onMounted(async () => {
     </div>
     <div class="flex flex-wrap gap-2">
       <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="group-pick-page-all" :disabled="!shown.length" @click="pageAll(true)">
-        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t('nonprofitTaxJ6.groups.pagePick') }}
+        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.check" /></svg>{{ t(whole ? 'nonprofitTaxJ6.groups.shownPick' : 'nonprofitTaxJ6.groups.pagePick') }}
       </button>
       <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="group-pick-page-none" :disabled="!shown.length" @click="pageAll(false)">
-        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t('nonprofitTaxJ6.groups.pageUnpick') }}
+        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t(whole ? 'nonprofitTaxJ6.groups.shownUnpick' : 'nonprofitTaxJ6.groups.pageUnpick') }}
       </button>
       <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="group-pick-none" :disabled="!choice.size" @click="choice = new Set()">
         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.groups.unpickAll') }}
@@ -136,7 +170,7 @@ onMounted(async () => {
     </div>
     <p v-if="loading" class="text-sm text-neutral-600" data-test="group-pick-loading">{{ eligible.size || !scanned ? t('nonprofitTaxJ6.loading') : t('nonprofitTaxJ6.groups.pickScanning', { count: scanned, total: group.rows - group.decided }) }}</p>
     <p v-else-if="!shown.length" data-test="group-pick-empty" class="rounded-lg border border-neutral-200 bg-surface p-3 text-sm text-neutral-600">
-      {{ t(after ? 'nonprofitTaxJ6.source.continueSearch' : 'nonprofitTaxJ6.groups.pickEmpty') }}
+      {{ t(search.trim() ? 'nonprofitTaxJ6.source.noMatch' : after ? 'nonprofitTaxJ6.source.continueSearch' : 'nonprofitTaxJ6.groups.pickEmpty') }}
     </p>
     <ul v-else class="divide-y divide-neutral-100 rounded-lg border border-neutral-200 bg-surface">
       <li v-for="view in shown" :key="view.row.id" data-test="group-pick-row">
@@ -152,7 +186,8 @@ onMounted(async () => {
         </label>
       </li>
     </ul>
-    <div class="flex flex-wrap gap-2">
+    <p v-if="!whole && !loading" data-test="group-pick-paged" class="text-xs text-neutral-500">{{ t('nonprofitTaxJ6.groups.pickPaged', { limit: PICK_ALL_LIMIT }) }}</p>
+    <div v-if="!whole" class="flex flex-wrap gap-2">
       <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading || !back.length" @click="previous"><svg class="h-4 w-4 shrink-0 rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.previous') }}</button>
       <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading || !after" @click="next"><svg class="h-4 w-4 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.chevron" /></svg>{{ t('nonprofitTaxJ6.next') }}</button>
     </div>

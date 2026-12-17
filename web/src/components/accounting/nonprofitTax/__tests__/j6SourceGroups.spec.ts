@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { J6Capabilities, J6SourceGroup } from '@/api/nonprofitTaxJ6Types'
-import { emptyGroups, groupBlock, groupSourceFilter, groupState, mergeGroupPage, topCounts } from '../j6SourceGroups'
+import { emptyGroups, groupBlock, groupSourceFilter, groupState, mergeGroupPage, parseGroupKey, topCounts } from '../j6SourceGroups'
 
 function group(extra: Partial<J6SourceGroup> = {}): J6SourceGroup {
   return { key: 'expense|41|main|77|subject', branch: 'expense', account_id: 41, activity: 'main', activity_kind_id: 77, tax_regime: 'subject',
@@ -49,12 +49,11 @@ describe('source group summary', () => {
     expect(groupBlock(null, true, true)).toBe('readOnly')
   })
 
-  it('filters the source table by account, row kind and activity kind of the group', () => {
-    expect(groupSourceFilter(group())).toEqual({ account_id: 41, kind: 'expense', activity_kind_id: 77 })
-    expect(groupSourceFilter(group({ branch: 'expense:zero', activity_kind_id: null }))).toEqual({ account_id: 41, kind: 'expense' })
-    expect(groupSourceFilter(group({ branch: 'revenue' }))).toMatchObject({ kind: 'revenue' })
-    expect(groupSourceFilter(group({ branch: 'receipt' }))).toMatchObject({ kind: 'receipt' })
-    expect(groupSourceFilter(group({ branch: 'fund_release' }))).toEqual({ account_id: 41, activity_kind_id: 77 })
+  it('filters the source table by the group key and reads it back for the filter chip', () => {
+    expect(groupSourceFilter(group())).toEqual({ group: 'expense|41|main|77|subject' })
+    expect(parseGroupKey('expense:zero|41|main||subject')).toEqual({ branch: 'expense:zero', account_id: 41, activity_kind_id: null })
+    expect(parseGroupKey('expense|41|main|77|subject')).toEqual({ branch: 'expense', account_id: 41, activity_kind_id: 77 })
+    expect(parseGroupKey('expense|0|main||')).toBeNull()
   })
 
   it('lists the most frequent titles and sums the rest', () => {

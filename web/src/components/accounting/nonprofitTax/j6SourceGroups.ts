@@ -1,5 +1,5 @@
 import type { J6Capabilities, J6DecisionKind, J6SourceFilter, J6SourceGroup, J6SourceGroupException, J6SourceGroupPage } from '@/api/nonprofitTaxJ6Types'
-import { contextMap } from './j6SourceView'
+import { contextMap, GROUP_KEY } from './j6SourceView'
 
 /** Skupina sečtená ze všech částí souhrnu: mapy jako objekty (PHP posílá prázdnou mapu jako pole). */
 export interface J6MergedGroup extends Omit<J6SourceGroup, 'exceptions' | 'titles' | 'cohorts'> {
@@ -90,13 +90,16 @@ export function groupBlock(capabilities: J6Capabilities | null | undefined, edit
 }
 
 /**
- * Filtr tabulky podkladu pro „Zobrazit řádky“: účet, druh řádku a druh činnosti skupiny. Činnost a daňový režim filtr
- * podkladu nezná, tabulka proto může ukázat i řádky sousední skupiny téhož účtu.
+ * Filtr tabulky podkladu pro „Zobrazit řádky“: klíč skupiny, který server vyhodnotí stejně jako souhrn (jen řádky skupiny,
+ * bez analytik a sousedních skupin téhož účtu).
  */
-export function groupSourceFilter(group: Pick<J6SourceGroup, 'account_id' | 'branch' | 'activity_kind_id'>): J6SourceFilter {
-  const filter: J6SourceFilter = { account_id: group.account_id }
-  const kind = groupDecisionKind(group) ?? (group.branch === 'receipt' || group.branch === 'fund_decrease' ? group.branch : null)
-  if (kind === 'revenue' || kind === 'expense' || kind === 'receipt' || kind === 'fund_decrease') filter.kind = kind
-  if (group.activity_kind_id) filter.activity_kind_id = group.activity_kind_id
-  return filter
+export function groupSourceFilter(group: Pick<J6SourceGroup, 'key'>): J6SourceFilter {
+  return { group: group.key }
+}
+
+/** Popis klíče skupiny pro čip filtru: větev, účet (kód podle id) a druh činnosti; neznámý tvar = null. */
+export function parseGroupKey(key: string): { branch: string; account_id: number; activity_kind_id: number | null } | null {
+  const match = GROUP_KEY.exec(key)
+  if (!match) return null
+  return { branch: match[1]!, account_id: Number(match[2]), activity_kind_id: match[3] ? Number(match[3]) : null }
 }

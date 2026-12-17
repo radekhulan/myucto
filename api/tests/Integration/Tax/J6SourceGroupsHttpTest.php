@@ -314,7 +314,7 @@ final class J6SourceGroupsHttpTest extends TestCase
     public function testCheckAgreesWithThePreview(): void
     {
         $this->bulk(6, fn (int $index): array => [['602', '501', '518'][$index % 3], $this->kind]);
-        // Druhý náklad 501 je storno (záporná částka): celá uznatelná část nese znaménko řádku a náhled ji musí přijmout.
+        // Druhý náklad 501 je záporný (opravný zápis na straně Dal): celá uznatelná část nese znaménko řádku a náhled ji musí přijmout.
         $storno = $this->pdo->prepare("SELECT l.entry_id FROM journal_entry_lines l JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
             WHERE l.supplier_id=? AND l.account_id=? AND e.document_no='SYN-G-4'");
         $storno->execute([$this->supplier, $this->accounts['501']]);
