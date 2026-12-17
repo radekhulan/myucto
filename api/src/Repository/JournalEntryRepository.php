@@ -814,7 +814,7 @@ final class JournalEntryRepository
         if ($previous === null || $previous['reversed_by'] !== null) {
             throw new PostingException('entry_reversed', 'Zápis #' . $id . ' byl mezitím stornován — přepis není možný (§35).');
         }
-        (new \MyInvoice\Service\Accounting\Allocation\JointAllocationLegacyCancellationGuard($this->db))->assertEntryChange((int) $header['supplier_id'], $previous['lines'], $lines);
+        (new \MyInvoice\Service\Accounting\Allocation\JointAllocationLegacyCancellationGuard($this->db))->assertEntryChange((int) $header['supplier_id'], $id, $previous['lines'], $lines);
         if ((new \MyInvoice\Service\Accounting\Closing\AssetReserveSourceUseGuard($this->db, $this))->assertEntryChange(
             (int) $header['supplier_id'], $id, $lines, $header['entry_date'], $header,
         )) return;
@@ -915,7 +915,7 @@ final class JournalEntryRepository
             unset($addLines[$i]['id']);
             $addLines[$i]['line_no'] = $nextLineNo + $i;
         }
-        (new \MyInvoice\Service\Accounting\Allocation\JointAllocationLegacyCancellationGuard($this->db))->assertEntryChange($supplierId, $entry['lines'], [...$retained, ...$addLines]);
+        (new \MyInvoice\Service\Accounting\Allocation\JointAllocationLegacyCancellationGuard($this->db))->assertEntryChange($supplierId, $entryId, $entry['lines'], [...$retained, ...$addLines]);
         if ((new \MyInvoice\Service\Accounting\Closing\AssetReserveSourceUseGuard($this->db, $this))->assertEntryChange(
             $supplierId, $entryId, [...$retained, ...$addLines], $entry['entry_date'], $entry)) return;
         if ((new \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxSavingUseGuard($this->db, $this))->assertEntryChange($supplierId, $entryId, [...$retained, ...$addLines], $entry['entry_date'], $entry)) return;
@@ -1001,7 +1001,7 @@ final class JournalEntryRepository
         }
         (new \MyInvoice\Service\Accounting\JournalSettlementUseGuard($this->db))->assertLinesRemovable($supplierId, $entryId, $lineIds);
         $result = array_map(static fn (array $l): array => isset($ids[(int) $l['id']]) ? ['account_id' => $accountId] + $l : $l, $entry['lines']);
-        (new \MyInvoice\Service\Accounting\Allocation\JointAllocationLegacyCancellationGuard($this->db))->assertEntryChange($supplierId, $entry['lines'], $result);
+        (new \MyInvoice\Service\Accounting\Allocation\JointAllocationLegacyCancellationGuard($this->db))->assertEntryChange($supplierId, $entryId, $entry['lines'], $result);
         foreach ([
             new \MyInvoice\Service\Accounting\Closing\AssetReserveSourceUseGuard($this->db, $this),
             new \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxSavingUseGuard($this->db, $this),
