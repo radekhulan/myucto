@@ -1007,6 +1007,24 @@ export interface PurchaseRenumberPlan {
 }
 
 
+/** Záloha k navázání samostatného DDKP (GET /purchase-invoices/{id}/tax-document-advance-candidates). */
+export interface TaxDocumentAdvanceCandidate {
+  id: number
+  varsymbol: string | null
+  vendor_invoice_number: string | null
+  issue_date: string
+  status: string
+  total_with_vat: number
+  /** Součet DDKP už navázaných na zálohu. */
+  covered: number
+  remaining: number
+  /** DDKP se vejde do zbytku zálohy. */
+  fits: boolean
+  /** Návrh podle pravidla párování; `key` = klíč, podle kterého. */
+  suggested: boolean
+  key: 'advance_number_in_text' | 'same_vendor_document_number' | 'vendor_amount_payment_date' | null
+}
+
 export const purchaseInvoicesApi = {
   previewPaymentRegistry: (input: { vendor_id: number; invoice_id?: number | null; account_number: string; bank_code: string; iban: string }) =>
     api.post<{ account_verified: PaymentAccountVerified; checked_at: string | null; unreliable: boolean | null }>(
@@ -1187,6 +1205,14 @@ export const purchaseInvoicesApi = {
   unlinkAdvance: (id: number, advanceId?: number) =>
     api.delete<PurchaseInvoice>(`/purchase-invoices/${id}/link-advance`,
       advanceId !== undefined ? { params: { advance_id: advanceId } } : undefined).then(r => r.data),
+  // Samostatný DDKP → uhrazená záloha (vazba parent_purchase_invoice_id bez úpravy dokladu).
+  taxDocumentAdvanceCandidates: (id: number) =>
+    api.get<{ candidates: TaxDocumentAdvanceCandidate[] }>(`/purchase-invoices/${id}/tax-document-advance-candidates`)
+      .then(r => r.data.candidates),
+  linkTaxDocumentAdvance: (id: number, advanceId: number) =>
+    api.post<PurchaseInvoice>(`/purchase-invoices/${id}/tax-document-advance`, { advance_id: advanceId }).then(r => r.data),
+  unlinkTaxDocumentAdvance: (id: number) =>
+    api.delete<PurchaseInvoice>(`/purchase-invoices/${id}/tax-document-advance`).then(r => r.data),
   dismissAdvanceSuggestion: (id: number) =>
     api.delete<PurchaseInvoice>(`/purchase-invoices/${id}/advance-suggestion`).then(r => r.data),
   // Nová (neuložená) konečná faktura: zálohy dodavatele k navázání při uložení.

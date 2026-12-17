@@ -26684,7 +26684,21 @@
       "pick_vendor": "Nejprve vyberte dodavatele.",
       "no_candidates": "Žádné zálohy od tohoto dodavatele k propojení.",
       "for_advance": "Daňový doklad k záloze",
-      "missing": "Daňový doklad k platbě zatím není propojen se zálohou - v úpravách vyberte uhrazenou zálohu, aby DPH správně navázala na vyúčtování."
+      "missing": "Daňový doklad k platbě zatím není propojen se zálohou. Navažte ho na uhrazenou zálohu, aby DPH správně navázala na vyúčtování.",
+      "link": "Navázat na zálohu",
+      "unlink": "Zrušit vazbu",
+      "linked": "Daňový doklad k platbě je navázaný na zálohu.",
+      "unlinked": "Vazba na zálohu je zrušená.",
+      "unlink_confirm": "Zrušit vazbu daňového dokladu k platbě na zálohu? DDKP se pak v odpočtu záloh nabídne samostatně.",
+      "modal_title": "Navázat na uhrazenou zálohu",
+      "modal_hint": "Zálohy téhož dodavatele ve stejné měně. Zápis ani DPH dokladu se nezmění; zálohu, do které se doklad nevejde, vybrat nelze.",
+      "suggested": "Navrženo: {key}",
+      "exceeds": "Daňový doklad se do zbytku zálohy nevejde",
+      "key": {
+        "advance_number_in_text": "číslo zálohy v textu dokladu",
+        "same_vendor_document_number": "stejné číslo dokladu dodavatele",
+        "vendor_amount_payment_date": "částka a datum úhrady zálohy"
+      }
     },
     "scan_inbox": {
       "title": "Scan inbox přijatých faktur",

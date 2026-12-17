@@ -15,6 +15,7 @@ import PdfDropzone from '@/components/purchase/PdfDropzone.vue'
 import ExtractionWarningText from '@/components/purchase/ExtractionWarningText.vue'
 import PurchaseItemMeta from '@/components/purchase/PurchaseItemMeta.vue'
 import AdvancePickerModal from '@/components/purchase/AdvancePickerModal.vue'
+import TaxDocumentAdvanceModal from '@/components/purchase/TaxDocumentAdvanceModal.vue'
 import CreditNoteOffsetNotice from '@/components/invoices/CreditNoteOffsetNotice.vue'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
@@ -323,6 +324,46 @@ async function unlinkAdvance(targetId?: number, advance?: PurchaseInvoiceBrief) 
       invoice.value = await purchaseInvoicesApi.unlinkAdvance(invoice.value.id, advance?.id)
     }
     toast.success(advance ? t('purchase_invoice.advance_link.unlinked_one') : t('purchase_invoice.advance_link.unlinked'))
+    purchaseInvoicesApi.activity(id.value).then(a => { activity.value = a }).catch(() => {})
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+  } finally {
+    linkingAdvance.value = false
+  }
+}
+
+// Samostatný DDKP → uhrazená záloha. Vazba se ukládá hned (bez úpravy dokladu), zaúčtování
+// ani DPH DDKP nemění; zkontroluje ji server (dodavatel, měna, částka zálohy). Koncept
+// vybírá zálohu v editoru.
+const taxDocumentAdvanceOpen = ref(false)
+const canChangeTaxDocumentAdvance = computed(() => {
+  const inv = invoice.value
+  return !!inv && inv.document_kind === 'tax_document' && inv.status !== 'cancelled' && inv.status !== 'draft'
+    && auth.canWrite('purchase_invoices') && !lockedForMe.value
+})
+
+async function linkTaxDocumentAdvance(advanceId: number) {
+  if (!invoice.value || linkingAdvance.value) return
+  linkingAdvance.value = true
+  try {
+    invoice.value = await purchaseInvoicesApi.linkTaxDocumentAdvance(invoice.value.id, advanceId)
+    taxDocumentAdvanceOpen.value = false
+    toast.success(t('purchase_invoice.tax_document_link.linked'))
+    purchaseInvoicesApi.activity(id.value).then(a => { activity.value = a }).catch(() => {})
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+  } finally {
+    linkingAdvance.value = false
+  }
+}
+
+async function unlinkTaxDocumentAdvance() {
+  if (!invoice.value || linkingAdvance.value) return
+  if (!confirm(t('purchase_invoice.tax_document_link.unlink_confirm'))) return
+  linkingAdvance.value = true
+  try {
+    invoice.value = await purchaseInvoicesApi.unlinkTaxDocumentAdvance(invoice.value.id)
+    toast.success(t('purchase_invoice.tax_document_link.unlinked'))
     purchaseInvoicesApi.activity(id.value).then(a => { activity.value = a }).catch(() => {})
   } catch (e) {
     toast.error(apiErrorMessage(e))
@@ -1497,7 +1538,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
 
       <!-- ═══ DDKP (daňový doklad k platbě §28 ZDPH) → vazba na uhrazenou zálohu ═══ -->
       <div v-if="invoice.document_kind === 'tax_document' && invoice.linked_parent"
-        class="flex items-center justify-between gap-3 bg-primary-50 border border-primary-200 rounded-lg px-4 py-2.5 text-sm">
+        class="flex flex-wrap items-center justify-between gap-3 bg-primary-50 border border-primary-200 rounded-lg px-4 py-2.5 text-sm" data-test="tax-document-linked">
         <span class="text-primary-700 min-w-0">
           {{ t('purchase_invoice.tax_document_link.for_advance') }}
           <RouterLink :to="`/purchase-invoices/${invoice.linked_parent.id}`" class="font-mono font-medium hover:underline">
@@ -1505,15 +1546,21 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
           </RouterLink>
           <span class="text-primary-700/70 font-mono">({{ formatMoney(invoice.linked_parent.total_with_vat, invoice.linked_parent.currency) }})</span>
         </span>
-        <RouterLink :to="`/purchase-invoices/${invoice.id}/edit`" v-if="auth.canWrite('purchase_invoices') && !lockedForMe"
-          class="cursor-pointer text-xs px-2 py-1 border border-neutral-300 rounded text-neutral-600 hover:bg-neutral-50 shrink-0 bg-surface">
-          {{ t('common.edit') }}
-        </RouterLink>
+        <button v-if="canChangeTaxDocumentAdvance" type="button" @click="unlinkTaxDocumentAdvance" :disabled="linkingAdvance"
+          :class="btnOutlineSm('neutral')" class="whitespace-nowrap" data-test="tax-document-unlink">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
+          {{ t('purchase_invoice.tax_document_link.unlink') }}
+        </button>
       </div>
-      <!-- DDKP bez navázané zálohy i finální faktury → upozorni, že vazba chybí -->
+      <!-- DDKP bez navázané zálohy i finální faktury → upozorni, že vazba chybí, a nabídni ji -->
       <div v-else-if="invoice.document_kind === 'tax_document' && !invoice.settled_by"
-        class="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 text-sm text-amber-800">
-        {{ t('purchase_invoice.tax_document_link.missing') }}
+        class="flex flex-wrap items-center justify-between gap-3 bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 text-sm" data-test="tax-document-missing">
+        <span class="text-amber-800 min-w-0">{{ t('purchase_invoice.tax_document_link.missing') }}</span>
+        <button v-if="canChangeTaxDocumentAdvance" type="button" @click="taxDocumentAdvanceOpen = true" :disabled="linkingAdvance"
+          :class="btnOutlineSm('primary')" class="whitespace-nowrap" data-test="tax-document-link">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+          {{ t('purchase_invoice.tax_document_link.link') }}
+        </button>
       </div>
 
       <!-- ═══ Záloha/DDKP nespárovaná, ale zůstatek na 314 + pravděpodobná faktura existuje (task #17) ═══ -->
@@ -2138,6 +2185,10 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
           </div>
         </template>
       </div>
+
+      <TaxDocumentAdvanceModal v-if="invoice.document_kind === 'tax_document'" :open="taxDocumentAdvanceOpen"
+        :tax-document-id="invoice.id" :currency="invoice.currency" :busy="linkingAdvance"
+        @pick="linkTaxDocumentAdvance" @close="taxDocumentAdvanceOpen = false" />
 
       <!-- Modal výběru zálohy k propojení (sdílený s editorem konečné faktury) -->
       <AdvancePickerModal :open="advanceModalOpen"

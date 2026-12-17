@@ -11,6 +11,9 @@ const m = vi.hoisted(() => ({
   receiptList: vi.fn(),
   unlinkAdvance: vi.fn(),
   settlementCandidates: vi.fn(),
+  taxDocumentAdvanceCandidates: vi.fn(),
+  linkTaxDocumentAdvance: vi.fn(),
+  unlinkTaxDocumentAdvance: vi.fn(),
   push: vi.fn(),
   route: null as null | { params: { id: string } },
   stockEnabled: false,
@@ -50,6 +53,9 @@ vi.mock('@/api/purchaseInvoices', () => ({
     activity: m.activity,
     unlinkAdvance: m.unlinkAdvance,
     settlementCandidates: m.settlementCandidates,
+    taxDocumentAdvanceCandidates: m.taxDocumentAdvanceCandidates,
+    linkTaxDocumentAdvance: m.linkTaxDocumentAdvance,
+    unlinkTaxDocumentAdvance: m.unlinkTaxDocumentAdvance,
     openingBalance: m.openingBalance,
     markOpeningBalance: m.markOpeningBalance,
     unmarkOpeningBalance: m.unmarkOpeningBalance,
@@ -555,6 +561,55 @@ describe('InvoiceDetail.vue — vazba daňového dokladu k platbě', () => {
 
     expect(wrapper.text()).toContain('purchase_invoice.advance_link.settled_by')
     expect(wrapper.text()).not.toContain('purchase_invoice.tax_document_link.missing')
+  })
+
+  it('naváže uhrazený DDKP na navrženou zálohu z detailu a vazbu zase zruší', async () => {
+    const advance = {
+      id: 901, varsymbol: 'ZAL-901', vendor_invoice_number: 'Z-901', document_kind: 'advance' as const,
+      issue_date: '2026-04-08', total_with_vat: 1210, currency: 'CZK', status: 'paid' as const,
+    }
+    m.get.mockResolvedValue(makeInvoice({ document_kind: 'tax_document', status: 'paid' }))
+    m.taxDocumentAdvanceCandidates.mockResolvedValue([
+      { id: 901, varsymbol: 'ZAL-901', vendor_invoice_number: 'Z-901', issue_date: '2026-04-08', status: 'paid',
+        total_with_vat: 1210, covered: 0, remaining: 1210, fits: true, suggested: true, key: 'vendor_amount_payment_date' },
+      { id: 902, varsymbol: 'ZAL-902', vendor_invoice_number: 'Z-902', issue_date: '2026-03-08', status: 'paid',
+        total_with_vat: 1210, covered: 1210, remaining: 0, fits: false, suggested: false, key: null },
+    ])
+    m.linkTaxDocumentAdvance.mockResolvedValue(makeInvoice({
+      document_kind: 'tax_document', status: 'paid', parent_purchase_invoice_id: 901, linked_parent: advance,
+    }))
+    m.unlinkTaxDocumentAdvance.mockResolvedValue(makeInvoice({ document_kind: 'tax_document', status: 'paid' }))
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const wrapper = mount(InvoiceDetail, { global: { stubs } })
+    await flushPromises()
+
+    await wrapper.get('[data-test="tax-document-link"]').trigger('click')
+    await flushPromises()
+    const options = wrapper.findAll('[data-test="tax-document-advance-candidate"]')
+    expect(options).toHaveLength(2)
+    expect(options[0].text()).toContain('purchase_invoice.tax_document_link.suggested')
+    expect(options[1].attributes('disabled')).toBeDefined()
+
+    await options[0].trigger('click')
+    await flushPromises()
+    expect(m.linkTaxDocumentAdvance).toHaveBeenCalledWith(258, 901)
+    expect(wrapper.find('[data-test="tax-document-linked"]').text()).toContain('ZAL-901')
+    expect(wrapper.find('[data-test="tax-document-missing"]').exists()).toBe(false)
+
+    await wrapper.get('[data-test="tax-document-unlink"]').trigger('click')
+    await flushPromises()
+    expect(m.unlinkTaxDocumentAdvance).toHaveBeenCalledWith(258)
+    expect(wrapper.find('[data-test="tax-document-missing"]').exists()).toBe(true)
+    confirmSpy.mockRestore()
+  })
+
+  it('koncept DDKP vazbu z detailu nenabízí (vybírá se v úpravě)', async () => {
+    m.get.mockResolvedValue(makeInvoice({ document_kind: 'tax_document', status: 'draft' }))
+    const wrapper = mount(InvoiceDetail, { global: { stubs } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="tax-document-missing"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="tax-document-link"]').exists()).toBe(false)
   })
 })
 

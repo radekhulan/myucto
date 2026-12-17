@@ -213,7 +213,7 @@ final class RoutePermissionMap
         // Doklad převzatý z počátečních stavů: vazba na otevírací zápis je účetní úkon.
         ['GET', '#^/api/purchase-invoices/[0-9]+/opening-balance$#', 'purchase_invoices', AccessLevel::READ],
         ['*', '#^/api/purchase-invoices/[0-9]+/opening-balance$#', 'accounting.journal.post', AccessLevel::WRITE],
-        ['DELETE', '#^/api/purchase-invoices/[0-9]+/(link-advance|advance-suggestion|pdf)$#', 'purchase_invoices', AccessLevel::WRITE],
+        ['DELETE', '#^/api/purchase-invoices/[0-9]+/(link-advance|tax-document-advance|advance-suggestion|pdf)$#', 'purchase_invoices', AccessLevel::WRITE],
         ['DELETE', '#^/api/purchase-invoices/[0-9]+(/|$)#', 'purchase_invoices.delete', AccessLevel::WRITE],
         ['POST', '#^/api/purchase-invoices$#', 'purchase_invoices.create', AccessLevel::WRITE],
         ['GET', '#^/api/purchase-invoices(/|$)#', 'purchase_invoices', AccessLevel::READ],
