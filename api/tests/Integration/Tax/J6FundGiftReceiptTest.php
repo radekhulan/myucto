@@ -192,8 +192,8 @@ final class J6FundGiftReceiptTest extends TestCase
      * ale mohla vzniknout (simulace jako v JointAllocationFundReleaseTest: alokovat běžný výnos 648, pak účet protistrany
      * v datech přepnout na fond). Cíle nemají řádek fondu, zachycení je proto odmítne 422, i u loňského zúčtování
      * alokovaného letos. Po zrušení v témže roce se cíle se zrušením vyruší a rok se zachytí. Zrušení v dalším roce modul
-     * alokací odmítá (allocation_fund_release_cancel_period); zrušení provedené před tímto omezením (simulace: zrušit,
-     * pak přepnout protistranu) cíle v roce zdroje nevyrovná a odmítnuté zůstávají oba roky.
+     * alokací odmítá (allocation_fund_release_cancel_period); zrušení provedené před tímto omezením (simulace: zrušit
+     * v období alokace, pak zápis zrušení v datech přesunout) cíle v roce alokace nevyrovná a odmítnuté zůstávají oba roky.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('earlierJointReleaseCancellation')]
     public function testEarlierJointAllocationOfFundReleaseIsRefusedUntilCancelled(?string $cancelOn, string $releasedOn): void
@@ -229,12 +229,13 @@ final class J6FundGiftReceiptTest extends TestCase
             } catch (\MyInvoice\Service\Accounting\Allocation\JointAllocationException $refused) {
                 self::assertSame('allocation_fund_release_cancel_period', $refused->errorCode);
             }
-            // Zrušení provedené před omezením: protistranu vrátit na běžný účet, zrušit, znovu přepnout na fond.
-            $counter = (int) $this->pdo->query("SELECT id FROM journal_entry_lines WHERE entry_id={$entry} AND id<>{$release}")->fetchColumn();
-            $switch = $this->pdo->prepare("UPDATE journal_entry_lines SET account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code=?) WHERE supplier_id=? AND id=?");
-            $switch->execute([$this->supplier, '221', $this->supplier, $counter]);
-            $cancel();
-            $switch->execute([$this->supplier, '911', $this->supplier, $counter]);
+            // Zrušení provedené před omezením: zrušit v období alokace, pak zápis zrušení v datech přesunout do dalšího roku.
+            $allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
+                'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel-old']);
+            $this->pdo->prepare('UPDATE journal_entries e JOIN joint_allocation_cancellations c ON c.supplier_id=e.supplier_id AND c.reversal_entry_id=e.id
+                SET e.entry_date=?, e.period_id=? WHERE c.supplier_id=? AND c.batch_id=?')->execute([$cancelOn, $this->periods[2027], $this->supplier, $batch['id']]);
+            $this->pdo->prepare('UPDATE joint_allocation_cancellations SET target_date=? WHERE supplier_id=? AND batch_id=?')
+                ->execute([$cancelOn, $this->supplier, $batch['id']]);
             $this->assertJointReleaseRefused(2026, 'zrušenou v jiném období, než je období alokace');
             $this->assertJointReleaseRefused(2027, 'zrušenou v jiném období, než je období alokace');
             return;
