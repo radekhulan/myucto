@@ -101,7 +101,7 @@ async function confirmResolve() {
 </script>
 
 <template>
-  <section data-test="carry-proposals" class="space-y-3 rounded-lg border border-warning-300 bg-warning-50 p-4 text-sm text-warning-900">
+  <section data-test="carry-proposals" tabindex="-1" class="focus:outline-none space-y-3 rounded-lg border border-warning-300 bg-warning-50 p-4 text-sm text-warning-900">
     <div>
       <h3 class="text-base font-semibold">{{ t('nonprofitTaxJ6.proposals.title', { count: props.count }) }}</h3>
       <p class="mt-1 max-w-3xl">{{ t('nonprofitTaxJ6.proposals.help') }}</p>

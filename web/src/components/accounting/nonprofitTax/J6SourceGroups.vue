@@ -13,7 +13,7 @@ import J6GroupDecisionPanel from './J6GroupDecisionPanel.vue'
 import { activityKindLabel, activityLabel, codeLabel, loadActivityKinds, money, regimeLabel, titleLabel } from './j6Labels'
 import {
   emptyGroups, exceptionCount, groupBlock, groupSourceFilter, groupState, mergeGroupPage, ROW_ONLY_BRANCHES, topCounts,
-  type J6GroupState, type J6MergedGroup, type J6MergedGroups,
+  type J6GroupBlock, type J6GroupState, type J6MergedGroup, type J6MergedGroups,
 } from './j6SourceGroups'
 
 /**
@@ -32,12 +32,18 @@ const props = defineProps<{
   busy: boolean
   /** Změna = koncept se změnil jinde (uložení, obnova): souhrn se načte znovu, během zápisu skupiny až po jeho konci. */
   reloadToken: number
+  /** Důvody blokace, u kterých plocha nabízí nápravu (cíl je na ploše vidět). */
+  resolvable?: readonly J6GroupBlock[]
+  /** Obnova konceptu (náprava zastaralého snímku a pravidel) teď nejde; důvod ze serveru nebo null. */
+  restoreDisabled?: boolean
+  restoreReason?: string | null
 }>()
 const emit = defineEmits<{
   changed: [envelope: J6DraftEnvelope]
   failed: [error: unknown]
   running: [value: boolean]
   'show-rows': [filter: J6SourceFilter]
+  resolve: [block: J6GroupBlock]
 }>()
 const { t, te, locale } = useI18n()
 const toast = useToast()
@@ -56,6 +62,16 @@ let reloadPending = false
 let ticket = 0
 
 const block = computed(() => groupBlock(props.capabilities, props.editable, !!props.schema))
+const RESOLVE_ICONS: Partial<Record<J6GroupBlock, string>> = {
+  sourceStale: ICONS.uturn, rulesChanged: ICONS.uturn, sourceIncomplete: ICONS.eye, proposals: ICONS.clipboardCheck, noSchema: ICONS.edit,
+}
+/** Náprava blokace: obnova konceptu, zjištění, návrhy obnovy nebo postavení. Bez práva úprav není co napravit. */
+const resolveAction = computed(() => {
+  const value = block.value
+  if (!value || !RESOLVE_ICONS[value] || !(props.resolvable ?? []).includes(value)) return null
+  const restore = value === 'sourceStale' || value === 'rulesChanged'
+  return { block: value, icon: RESOLVE_ICONS[value]!, disabled: restore && !!props.restoreDisabled, reason: restore ? props.restoreReason ?? null : null }
+})
 const groups = computed(() => [...merged.value.groups.values()].sort((a, b) => (a.account_code ?? '').localeCompare(b.account_code ?? '') || a.key.localeCompare(b.key)))
 const accounts = computed(() => [...new Set(groups.value.map(group => group.account_code ?? String(group.account_id)))])
 const activities = computed(() => [...new Set(groups.value.map(group => group.activity_kind_id).filter((id): id is number => id !== null))])
@@ -180,7 +196,14 @@ defineExpose({ reload: load })
 
 <template>
   <section class="space-y-3" data-test="j6-source-groups">
-    <p v-if="block" data-test="groups-blocked" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ t('nonprofitTaxJ6.groups.blocked.' + block) }}</p>
+    <div v-if="block" data-test="groups-blocked" role="status" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">
+      <p>{{ t('nonprofitTaxJ6.groups.blocked.' + block) }}</p>
+      <button v-if="resolveAction" type="button" data-test="groups-blocked-resolve" class="mt-2 w-full justify-center whitespace-nowrap sm:w-auto" :class="btnOutline('warning')"
+        :disabled="resolveAction.disabled" @click="emit('resolve', resolveAction.block)">
+        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="resolveAction.icon" /></svg>{{ t('nonprofitTaxJ6.groups.blockedAction.' + resolveAction.block) }}
+      </button>
+      <p v-if="resolveAction?.disabled && resolveAction.reason" data-test="groups-blocked-reason" class="mt-1 text-xs">{{ resolveAction.reason }}</p>
+    </div>
     <FilterBar :active-count="chips.length" :chips="chips" @clear="clearChip" @clear-all="filter = { account: '', branch: '', activity: '', open: false }">
       <label class="flex flex-col text-xs text-neutral-600">{{ t('nonprofitTaxJ6.source.account') }}
         <select v-model="filter.account" data-test="groups-filter-account" :class="formInput" class="mt-1 h-9 min-w-[8rem]">

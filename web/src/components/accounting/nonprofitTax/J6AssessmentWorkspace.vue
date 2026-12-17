@@ -33,6 +33,7 @@ import J6SourceTable from './J6SourceTable.vue'
 import { mergeJ6Envelope } from './j6Envelope'
 import { dateLabel, journalLineLabel, loadActivityKinds, regimeLabel, titleLabel } from './j6Labels'
 import { contextMap, sourceFilterToQuery, type J6SourceView } from './j6SourceView'
+import type { J6GroupBlock } from './j6SourceGroups'
 
 const props = defineProps<{ supplierId: number; periodId: number; canManage: boolean; reloadKey: number; showFindings?: boolean; showBulk?: boolean }>()
 const { t, te, locale } = useI18n()
@@ -626,11 +627,43 @@ const restorePanel = ref<InstanceType<typeof J6DraftRestorePanel> | null>(null)
 async function restoreFromEditor() {
   if (!canRestore.value || !profileValid.value) return
   editorTarget.value = null
+  await openRestore()
+}
+/** Otevře panel obnovy konceptu, posune ho do zobrazení a předá mu fokus. */
+async function openRestore() {
+  if (!canRestore.value || !profileValid.value) return
   restoreOpen.value = true
   await nextTick()
-  const panel = restorePanel.value?.$el as HTMLElement | undefined
-  panel?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
-  panel?.focus({ preventScroll: true })
+  focusTarget(restorePanel.value?.$el as HTMLElement | undefined)
+}
+function focusTarget(el: HTMLElement | null | undefined) {
+  el?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  el?.focus({ preventScroll: true })
+}
+const findingsPanel = ref<InstanceType<typeof J6SourceFindings> | null>(null)
+const proposalsPanel = ref<InstanceType<typeof J6CarryProposals> | null>(null)
+const profileSelect = ref<HTMLSelectElement | null>(null)
+/**
+ * Náprava blokace skupinového režimu (#566: chyba blokující výkaz nabízí nápravu). Cíle jsou nad záložkami plochy;
+ * nabízí se jen ty, které jsou právě vidět a jdou použít.
+ */
+const groupResolvable = computed<J6GroupBlock[]>(() => {
+  const blocks: J6GroupBlock[] = []
+  if (props.canManage && draft.value) blocks.push('sourceStale', 'rulesChanged')
+  if ((current.value?.finding_count ?? 0) > 0) blocks.push('sourceIncomplete')
+  if (props.canManage && draft.value && pendingProposals.value > 0) blocks.push('proposals')
+  if (!profileLocked.value && !(draft.value && !editable.value)) blocks.push('noSchema')
+  return blocks
+})
+async function resolveGroupBlock(block: J6GroupBlock) {
+  if (block === 'sourceStale' || block === 'rulesChanged') return openRestore()
+  if (block === 'sourceIncomplete') {
+    const findings = findingsPanel.value
+    findings?.ensureSummary()
+    return focusTarget(findings?.$el as HTMLElement | undefined)
+  }
+  if (block === 'proposals') return focusTarget(proposalsPanel.value?.$el as HTMLElement | undefined)
+  if (block === 'noSchema') focusTarget(profileSelect.value)
 }
 /** @returns true, když změna proběhla */
 async function mutate(run: () => Promise<J6DraftEnvelope>, reload: Tab): Promise<boolean> {
@@ -767,7 +800,7 @@ onMounted(() => {
         <template v-if="latest.conversion_required"> · {{ t('nonprofitTaxJ6.conversionRequired') }}</template>
         <template v-if="latest.legal_profile"> · <span data-test="latest-legal-profile">{{ t('nonprofitTaxJ6.legalProfile.latest', { revision: latest.legal_profile.revision_no }) }}</span></template>
       </p>
-      <J6SourceFindings v-if="current.finding_count > 0" :key="current.input_hash" :current-hash="current.input_hash" :supplier-id="props.supplierId" :period-id="props.periodId" :autoload="props.showFindings" :bulk="props.showBulk" />
+      <J6SourceFindings v-if="current.finding_count > 0" ref="findingsPanel" :key="current.input_hash" :current-hash="current.input_hash" :supplier-id="props.supplierId" :period-id="props.periodId" :autoload="props.showFindings" :bulk="props.showBulk" />
       <div v-if="props.canManage" data-test="legal-profile-status" role="status"
         :class="['rounded-lg border p-3 text-sm', legalState === 'conflict' ? 'border-warning-300 bg-warning-50 text-warning-800' : 'border-neutral-200 bg-neutral-50 text-neutral-700']">
         <template v-if="legalState === 'conflict'">
@@ -804,12 +837,12 @@ onMounted(() => {
       <J6DraftRestorePanel v-if="props.canManage && draft && restoreOpen" ref="restorePanel" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
         :body="restoreBody" :disabled="!canRestore || !profileValid" @restored="adoptChanged" @close="restoreOpen = false; busy = false"
         @failed="report" @busy="(value: boolean) => { busy = value }" />
-      <J6CarryProposals v-if="props.canManage && draft && pendingProposals > 0" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
+      <J6CarryProposals v-if="props.canManage && draft && pendingProposals > 0" ref="proposalsPanel" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
         :count="pendingProposals" :disabled="!editable || busy || !serverAllows('resolve')" :disabled-reason="serverReason('resolve')" @resolved="adoptChanged" @failed="report"
         @busy="(value: boolean) => { busy = value }" />
       <div class="grid gap-3 md:grid-cols-2">
         <label :class="formLabel">{{ t('nonprofitTaxJ6.profile') }}
-          <select v-model="profileKind" data-test="profile-kind" :class="formInput" class="mt-1" :disabled="profileLocked || (!!draft && !editable)">
+          <select ref="profileSelect" v-model="profileKind" data-test="profile-kind" :class="formInput" class="mt-1" :disabled="profileLocked || (!!draft && !editable)">
             <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
             <option v-for="kind in ['narrow_vpp','broad_vpp','non_vpp','svj','documented']" :key="kind" :value="kind">{{ t('nonprofitTaxJ6.profiles.' + kind) }}</option>
           </select>
@@ -859,7 +892,8 @@ onMounted(() => {
       </div>
       <J6SourceGroups v-if="active === 'source' && !stale && sourceMode === 'groups'" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
         :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :busy="busy" :reload-token="sourceKey"
-        @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @show-rows="showGroupRows" />
+                :resolvable="groupResolvable" :restore-disabled="!canRestore || !profileValid" :restore-reason="restoreReason"
+        @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @show-rows="showGroupRows" @resolve="resolveGroupBlock" />
       <J6SourceTable v-else-if="active === 'source' && !stale" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
         :as-of="periodEnd" :editable="editable" @assess="assessSource" @rows="sourceLoaded" @failed="report" />
 

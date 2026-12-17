@@ -49350,11 +49350,18 @@
       "showRows": "Zobrazit řádky",
       "blocked": {
         "readOnly": "Skupinové rozhodnutí je dostupné jen v konceptu, který smíte upravovat.",
-        "sourceIncomplete": "Podklad konceptu není úplný. Nejdřív vyřešte zjištění v podkladech, pak půjde rozhodovat po skupinách.",
+        "sourceIncomplete": "Podklad konceptu není úplný. Nejdřív vyřešte zjištění v podkladech a koncept obnovte, pak půjde rozhodovat po skupinách.",
         "proposals": "Koncept má nevyřízené návrhy z obnovy. Nejdřív je převezměte nebo zamítněte, pak půjde rozhodovat po skupinách.",
         "sourceStale": "Podklady se od založení konceptu změnily. Nejdřív koncept obnovte.",
         "rulesChanged": "Pravidla výpočtu se od založení konceptu změnila. Nejdřív koncept obnovte.",
         "noSchema": "Nejdřív zvolte daňové postavení poplatníka."
+      },
+      "blockedAction": {
+        "sourceStale": "Obnovit koncept",
+        "rulesChanged": "Obnovit koncept",
+        "sourceIncomplete": "Zobrazit zjištění",
+        "proposals": "Vyřídit návrhy obnovy",
+        "noSchema": "Zvolit postavení"
       },
       "writtenAll": "Rozhodnutí skupiny jsou zapsaná.",
       "panelTitle": "Rozhodnutí skupiny {group}",

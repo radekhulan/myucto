@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import J6AssessmentWorkspace from '../J6AssessmentWorkspace.vue'
 
 const api = vi.hoisted(() => ({
-  periodSummary: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), activities: vi.fn(), decisions: vi.fn(),
+  periodSummary: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), activities: vi.fn(), decisions: vi.fn(), proposals: vi.fn(),
 }))
 const router = vi.hoisted(() => ({ replace: vi.fn() }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
@@ -17,7 +17,8 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({
 vi.mock('../J6SourceGroups.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return { default: defineComponent({
-    name: 'GroupsStub', props: ['draft', 'capabilities', 'editable', 'busy', 'reloadToken'], emits: ['changed', 'failed', 'running', 'show-rows'],
+    name: 'GroupsStub', props: ['draft', 'capabilities', 'editable', 'busy', 'reloadToken', 'resolvable', 'restoreDisabled', 'restoreReason'],
+    emits: ['changed', 'failed', 'running', 'show-rows', 'resolve'],
     setup: props => () => h('div', { 'data-test': 'groups-stub', 'data-token': props.reloadToken, 'data-revision': (props.draft as { revision_no: number }).revision_no }),
   }) }
 })
@@ -30,9 +31,15 @@ const draft = { id: 11, supplier_id: 1, period_id: 7, revision_no: 3, source_man
 const capabilities = { can_edit: true, can_preview: true, can_confirm: true, source_complete: true, reason_code: null }
 const legal = { state: 'manual', current: null, pinned: null, pinnable: false }
 
-function render() {
+function render(attach = false) {
   return mount(J6AssessmentWorkspace, { props: { supplierId: 1, periodId: 7, canManage: true, reloadKey: 0 },
-    global: { stubs: { RouterLink, ActionBar, J6SourceFindings: true } } })
+    global: { stubs: { RouterLink, ActionBar, J6SourceFindings: true } }, ...(attach ? { attachTo: document.body } : {}) })
+}
+async function groupsMode(w: ReturnType<typeof render>) {
+  await flushPromises()
+  await w.get('[data-test=source-mode-groups]').trigger('click')
+  await flushPromises()
+  return w.getComponent({ name: 'GroupsStub' })
 }
 
 beforeEach(() => {
@@ -101,5 +108,40 @@ describe('J6 workspace source groups', () => {
     stub.vm.$emit('running', false)
     await flushPromises()
     expect(api.currentDraft.mock.calls.length).toBe(loads + 1)
+  })
+
+  it('resolves a stale snapshot from the group block by opening the restore panel with focus', async () => {
+    const w = render(true)
+    const stub = await groupsMode(w)
+    expect(stub.props('resolvable')).toEqual(['sourceStale', 'rulesChanged', 'noSchema'])
+    expect(stub.props('restoreDisabled')).toBe(false)
+    expect(w.find('[data-test=restore-panel]').exists()).toBe(false)
+    stub.vm.$emit('resolve', 'sourceStale')
+    await flushPromises()
+    const panel = w.get('[data-test=restore-panel]')
+    expect(document.activeElement).toBe(panel.element)
+    w.unmount()
+  })
+
+  it('moves focus to pending restore proposals and to the posture choice', async () => {
+    api.currentDraft.mockResolvedValue({ draft, capabilities: { ...capabilities, pending_proposals: 2 }, legal_profile: legal, decision_schema: {} })
+    api.proposals.mockResolvedValue({ rows: [], after: null })
+    const w = render(true)
+    const stub = await groupsMode(w)
+    expect(stub.props('resolvable')).toContain('proposals')
+    stub.vm.$emit('resolve', 'proposals')
+    await flushPromises()
+    expect(document.activeElement).toBe(w.get('[data-test=carry-proposals]').element)
+    stub.vm.$emit('resolve', 'noSchema')
+    await flushPromises()
+    expect(document.activeElement).toBe(w.get('[data-test=profile-kind]').element)
+    w.unmount()
+  })
+
+  it('offers the findings fix only while the live source has findings', async () => {
+    api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 12, finding_count: 3 }, latest: null })
+    const w = render()
+    const stub = await groupsMode(w)
+    expect(stub.props('resolvable')).toContain('sourceIncomplete')
   })
 })

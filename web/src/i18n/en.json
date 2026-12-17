@@ -46595,11 +46595,18 @@
       "showRows": "Show rows",
       "blocked": {
         "readOnly": "Group decisions are only available in a draft you may edit.",
-        "sourceIncomplete": "The draft source is incomplete. Resolve the source findings first, then you can decide by groups.",
+        "sourceIncomplete": "The draft source is incomplete. Resolve the source findings and restore the draft first, then you can decide by groups.",
         "proposals": "The draft has pending restore proposals. Apply or dismiss them first, then you can decide by groups.",
         "sourceStale": "The source has changed since the draft was opened. Restore the draft first.",
         "rulesChanged": "The calculation rules have changed since the draft was opened. Restore the draft first.",
         "noSchema": "Choose the taxpayer's tax posture first."
+      },
+      "blockedAction": {
+        "sourceStale": "Restore draft",
+        "rulesChanged": "Restore draft",
+        "sourceIncomplete": "Show findings",
+        "proposals": "Handle restore proposals",
+        "noSchema": "Choose posture"
       },
       "writtenAll": "The group decisions have been saved.",
       "panelTitle": "Group decision {group}",

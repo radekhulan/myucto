@@ -76,6 +76,45 @@ describe('J6SourceGroups', () => {
     expect(all(wrapper, 'group-row')[0]!.find('[data-test="group-decide"]').attributes('disabled')).toBeDefined()
   })
 
+  it('offers the fix for the block the workspace can resolve, never without the right to edit', async () => {
+    const cases: [Partial<J6Capabilities>, string][] = [
+      [{ source_stale: true }, 'sourceStale'], [{ reason_code: 'nonprofit_tax_draft_rules_changed' }, 'rulesChanged'],
+      [{ source_complete: false }, 'sourceIncomplete'], [{ pending_proposals: 2 }, 'proposals'],
+    ]
+    const resolvable = ['sourceStale', 'rulesChanged', 'sourceIncomplete', 'proposals', 'noSchema', 'readOnly']
+    for (const [extra, block] of cases) {
+      const wrapper = render({ capabilities: capabilities(extra), resolvable })
+      await flushPromises()
+      const button = wrapper.get('[data-test="groups-blocked-resolve"]')
+      expect(button.text()).toBe('nonprofitTaxJ6.groups.blockedAction.' + block)
+      await button.trigger('click')
+      expect(wrapper.emitted('resolve')).toEqual([[block]])
+    }
+    const noSchema = render({ schema: null, resolvable })
+    await flushPromises()
+    expect(noSchema.get('[data-test="groups-blocked-resolve"]').text()).toBe('nonprofitTaxJ6.groups.blockedAction.noSchema')
+    const readOnly = render({ editable: false, resolvable })
+    await flushPromises()
+    expect(readOnly.find('[data-test="groups-blocked"]').exists()).toBe(true)
+    expect(readOnly.find('[data-test="groups-blocked-resolve"]').exists()).toBe(false)
+    // Cíl nápravy na ploše není (např. bez zjištění v živém podkladu): jen text.
+    const hidden = render({ capabilities: capabilities({ source_complete: false }), resolvable: ['proposals'] })
+    await flushPromises()
+    expect(hidden.find('[data-test="groups-blocked-resolve"]').exists()).toBe(false)
+  })
+
+  it('disables the restore fix with the server reason when restore is not possible', async () => {
+    const wrapper = render({ capabilities: capabilities({ source_stale: true }), resolvable: ['sourceStale'], restoreDisabled: true, restoreReason: 'Restore is off' })
+    await flushPromises()
+    expect(wrapper.get('[data-test="groups-blocked-resolve"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-test="groups-blocked-reason"]').text()).toBe('Restore is off')
+    // Důvod obnovy nepatří k jiné nápravě.
+    const proposals = render({ capabilities: capabilities({ pending_proposals: 1 }), resolvable: ['proposals'], restoreDisabled: true, restoreReason: 'Restore is off' })
+    await flushPromises()
+    expect(proposals.get('[data-test="groups-blocked-resolve"]').attributes('disabled')).toBeUndefined()
+    expect(proposals.find('[data-test="groups-blocked-reason"]').exists()).toBe(false)
+  })
+
   it('filters groups to undecided ones and opens the rows of a group in the source table', async () => {
     mocks.sourceGroups.mockReset()
     mocks.sourceGroups.mockResolvedValueOnce({ revision: 4, groups: [group({ rows: 2, decided: 2 }), group({ key: 'revenue|60|main|77|subject', branch: 'revenue', account_id: 60, account_code: '602000', rows: 1 })], declared_cohorts: [], after: null })
