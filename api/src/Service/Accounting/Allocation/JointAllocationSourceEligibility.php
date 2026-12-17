@@ -55,6 +55,17 @@ final class JointAllocationSourceEligibility
     }
 
     /**
+     * Zdroje, jejichž alokaci půjde zrušit jen ke dni v období alokace ({@see assertReleaseAccountCancelPeriod()}).
+     * Náhled je ukazuje jako upozornění; čte se bez zámku.
+     * @param list<int> $sourceLineIds
+     * @return list<int>
+     */
+    public static function cancelPeriodRestrictedLineIds(Connection $db, int $supplierId, array $sourceLineIds): array
+    {
+        return array_map(static fn (array $line): int => (int) $line['id'], NonprofitManualFundRelease::releaseAccountLines($db, $supplierId, $sourceLineIds, false));
+    }
+
+    /**
      * Alokaci výnosu na účtu zúčtování fondů (648) jde zrušit jen ke dni v účetním období alokace. Cíle ani řádky zrušení
      * nemají řádek fondu a J6 je umí vyrovnat se zúčtováním fondu jen při zrušení v témže období. Zdroj se zúčtováním
      * fondu může stát i až po zrušení (protistrana přeúčtovaná na fond), proto omezení platí pro každý zdroj na 648,

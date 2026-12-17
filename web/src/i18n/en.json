@@ -45473,6 +45473,8 @@
     "openJournal": "Open allocation entry",
     "openSource": "Open document or entry",
     "preview": "Review preview",
+    "cancelPeriodRestricted": "Revenue on account 648 (fund releases): this allocation can only be cancelled as of a date in the accounting period of the allocation.",
+    "cancelPeriodRestrictedDetail": "The allocation includes revenue on account 648 (fund releases): it can only be cancelled as of a date in the accounting period of the allocation.",
     "previewHelp": "The preview includes a compensation line for the original assignment and separate target lines. Posting rechecks the current source, key and open destination period.",
     "reason": "Reason for reclassification",
     "reasonRequired": "Enter a reason before posting.",

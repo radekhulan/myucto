@@ -52,7 +52,11 @@ final class JointAllocationAction
 
     public function detail(Request $request, Response $response, array $args): Response
     {
-        return $this->run($request, $response, false, fn (int $supplierId): array => (new JointAllocationReadRepository($this->db))->find($supplierId, (int) ($args['id'] ?? 0)));
+        return $this->run($request, $response, false, function (int $supplierId) use ($args): array {
+            $detail = (new JointAllocationReadRepository($this->db))->find($supplierId, (int) ($args['id'] ?? 0));
+            return $detail + ['cancel_period_restricted_line_ids' => \MyInvoice\Service\Accounting\Allocation\JointAllocationSourceEligibility::cancelPeriodRestrictedLineIds(
+                $this->db, $supplierId, array_map('intval', array_column($detail['snapshot']['source_lines'] ?? [], 'id')))];
+        });
     }
 
     public function createKey(Request $request, Response $response): Response
@@ -80,8 +84,11 @@ final class JointAllocationAction
             if (!is_int($body['key_version_id'] ?? null) || $body['key_version_id'] <= 0 || !is_array($body['source_line_ids'] ?? null)) {
                 throw new JointAllocationException('allocation_invalid_id', 'Vyberte verzi klíče a zdrojové řádky.');
             }
-            return (new JointAllocationPreviewService($this->db))->preview($supplierId, $body['key_version_id'],
+            $preview = (new JointAllocationPreviewService($this->db))->preview($supplierId, $body['key_version_id'],
                 JointAllocationKeyVersion::date($body['target_date'] ?? null), $body['source_line_ids'], \MyInvoice\Service\Accounting\Allocation\JointAllocationExactCells::normalize($body['exact_cells'] ?? []));
+            // Upozornění mimo neměnný náhled (snímek a jeho otisk se nemění).
+            return $preview + ['cancel_period_restricted_line_ids' => \MyInvoice\Service\Accounting\Allocation\JointAllocationSourceEligibility::cancelPeriodRestrictedLineIds(
+                $this->db, $supplierId, array_map('intval', array_column($preview['source_lines'], 'id')))];
         });
     }
 

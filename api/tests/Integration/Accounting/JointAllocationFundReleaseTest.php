@@ -311,6 +311,44 @@ final class JointAllocationFundReleaseTest extends TestCase
         $this->refusedCancel($next, '2099-07-01');
     }
 
+    /** Náhled přes HTTP upozorní na zdroje na 648, jejichž alokaci půjde zrušit jen v období alokace; otisk náhledu to nemění. */
+    public function testHttpPreviewMarksSourcesOn648WhoseCancellationIsRestricted(): void
+    {
+        [$release] = $this->linesOn($this->entry([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]]), '648');
+        [$other] = $this->linesOn($this->entry([['221', 'debit', '200.00', null], ['649', 'credit', '200.00', null]]), '649');
+        $http = (new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('POST', '/api/accounting/joint-allocations/preview')
+            ->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplier)
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER, ['id' => 1, 'role' => 'admin'])
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD, 'session')
+            ->withParsedBody(['key_version_id' => $this->keyVersion, 'target_date' => '2096-06-30', 'source_line_ids' => [$other, $release]]);
+        $response = $this->container->get(\MyInvoice\Action\Accounting\JointAllocationAction::class)->preview($http, new \Slim\Psr7\Response());
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $body = json_decode((string) $response->getBody(), true);
+        $preview = $body['data'] ?? $body;
+        self::assertSame([$release], $preview['cancel_period_restricted_line_ids']);
+        self::assertSame('applied', $this->service()->apply($this->supplier, ['key_version_id' => $this->keyVersion, 'target_date' => '2096-06-30',
+            'source_line_ids' => [$other, $release], 'preview_hash' => $preview['preview_hash'], 'idempotency_key' => 'synthetic-marked',
+            'reason' => 'Syntetická alokace'])['status']);
+    }
+
+    /** Detail dávky (i přes /api/v1) u formuláře zrušení upozorní na zdroj na 648, u jiného zdroje ne. */
+    public function testHttpDetailMarksBatchWhoseCancellationIsRestricted(): void
+    {
+        $restricted = $this->earlierAllocation([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, null, '2096-06-30');
+        $free = $this->earlierAllocation([['221', 'debit', '300.00', null], ['649', 'credit', '300.00', null]], 1, null, '2096-06-30');
+        $action = $this->container->get(\MyInvoice\Action\Accounting\JointAllocationAction::class);
+        foreach ([$restricted => 1, $free => 0] as $batch => $count) {
+            $http = (new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('GET', '/api/accounting/joint-allocations/batches/' . $batch)
+                ->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplier)
+                ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER, ['id' => 1, 'role' => 'admin'])
+                ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD, 'session');
+            $response = $action->detail($http, new \Slim\Psr7\Response(), ['id' => (string) $batch]);
+            self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+            $body = json_decode((string) $response->getBody(), true);
+            self::assertCount($count, ($body['data'] ?? $body)['cancel_period_restricted_line_ids']);
+        }
+    }
+
     /** Dávka s více zdroji: stačí jeden zdroj na 648. */
     public function testBatchWithFundReleaseAmongSourcesCancelsOnlyInAllocationPeriod(): void
     {

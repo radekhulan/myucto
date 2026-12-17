@@ -1199,8 +1199,9 @@ Takový řádek se mezi zdroji nenabízí a náhled ho odmítne. Přeúčtován�
 spárovat s jeho přijetím. Činnost a předběžné daňové zařazení zúčtování určete
 přímo na jeho zápisu. Alokaci výnosu na účtu 648 (zúčtování fondů) lze zrušit
 jen ke dni v účetním období alokace, i když zdroj zúčtováním fondu není: stát se
-jím může i později, třeba přeúčtováním protistrany na fond. Uzavřené období,
-které není schválené ani uzamčené, nejdřív znovu otevřete.
+jím může i později, třeba přeúčtováním protistrany na fond. Náhled i detail
+alokace na takový zdroj upozorní. Uzavřené období, které není schválené ani
+uzamčené, nejdřív znovu otevřete.
 
 Při tvorbě váženého klíče lze načíst **Návrh vah podle výnosů**. Zdrojové
 období je samostatné a oba jeho krajní dny jsou zahrnuté. Návrh sčítá
