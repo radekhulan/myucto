@@ -150,6 +150,7 @@ final class JointAllocationPreviewService
             JointAllocationSourceEligibility::assert($line, $targetDate, $framework->forDateForUpdate($supplierId, $line['source_date']));
             $lines[$index]['id'] = (int) $line['id'];
         }
+        JointAllocationSourceEligibility::assertNoFundRelease($this->db, $supplierId, $ids);
         $assignments = new DimensionAssignmentRepository($this->db);
         $maps = [
             'dimensions' => $assignments->lineDimensions($supplierId, $ids, true),

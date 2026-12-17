@@ -119,7 +119,7 @@ export const DIMENSION_TOOLS = [
     'Neměnné verze doložených klíčů, účinnost a společné kombinace dimenzí. Předběžné daňové zařazení není potvrzeným daňovým posouzením.',
     {}, [], (c, _a, tool) => c.get('/accounting/joint-allocations/keys', null, tool)),
   read('list_joint_allocation_candidates', 'Zdroje společné alokace',
-    'Poradní výběr výsledkových řádků pro cílové datum. Pokračujte přes next_before_id i po prázdné stránce; zápis znovu ověřuje aktuální podklady.',
+    'Poradní výběr výsledkových řádků pro cílové datum. Ruční zúčtování fondu (výnos 648 proti řádku fondu) a jeho storno se nenabízí. Pokračujte přes next_before_id i po prázdné stránce; zápis znovu ověřuje aktuální podklady.',
     { target_date: date('Datum přeúčtování do otevřeného období rámce 504.'), ...range,
       search: str('Text v čísle dokladu, popisu nebo účtu.'), before_id: int('Kurzor next_before_id z předchozí stránky.') },
     ['target_date'], (c, a, tool) => c.get('/accounting/joint-allocations/candidates',

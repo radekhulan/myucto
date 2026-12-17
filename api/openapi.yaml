@@ -3789,6 +3789,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NonprofitTaxRead'
+        '409':
+          description: Podklady nesouhlasí s neměnnými záznamy (např. `nonprofit_tax_joint_changed`, řádek společné
+            alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů).
   /api/v1/accounting/periods/{periodId}/nonprofit-tax/summary:
     get:
       tags:
@@ -3816,6 +3819,9 @@ paths:
                 $ref: '#/components/schemas/NonprofitTaxPeriodSummary'
         '404':
           description: Účetní období nebylo nalezeno.
+        '409':
+          description: Podklady nesouhlasí s neměnnými záznamy (např. `nonprofit_tax_joint_changed`, řádek společné
+            alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů).
   /api/v1/accounting/periods/{periodId}/nonprofit-tax/source:
     get:
       tags:
@@ -3840,6 +3846,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NonprofitTaxSourceHeader'
+        '409':
+          description: Podklady nesouhlasí s neměnnými záznamy (např. `nonprofit_tax_joint_changed`, řádek společné
+            alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů).
   /api/v1/accounting/periods/{id}/nonprofit-tax/history:
     get:
       tags:
@@ -4154,7 +4163,9 @@ paths:
       description: Pouze čtení v kontextu vybrané firmy a oprávnění accounting. Zápis klíčů, zaúčtování
         a storno jsou dostupné pouze ve webovém rozhraní. Předběžné daňové zařazení nenahrazuje potvrzené
         daňové posouzení. Výběr je poradní a stránkovaný; při zaúčtování se podklady znovu ověřují. Prázdná
-        stránka může mít next_before_id, protože kurzor postupuje i přes vyřazené řádky.
+        stránka může mít next_before_id, protože kurzor postupuje i přes vyřazené řádky. Vyřazené jsou
+        i řádky ručního zúčtování fondu (výnos 648 proti řádku fondu ve stejné dvojici, u řádku bez dvojice
+        kdekoli v zápisu) a jeho storna.
       parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - name: target_date
@@ -50388,6 +50399,7 @@ components:
         - snapshot
         - cancellation
         - audit
+        - cancel_period_restricted_line_ids
         properties:
           supplier_id:
             type: integer
@@ -50408,6 +50420,13 @@ components:
             type: array
             items:
               $ref: '#/components/schemas/JointAllocationAudit'
+          cancel_period_restricted_line_ids:
+            type: array
+            description: Zdrojové řádky na účtu 648 (zúčtování fondů) podle jejich aktuálního účtu. Alokaci
+              s takovým zdrojem lze zrušit jen ke dni v účetním období alokace. U zrušené alokace je pole prázdné.
+            items:
+              type: integer
+              minimum: 1
     JointAllocationListedVersion:
       allOf:
       - $ref: '#/components/schemas/JointAllocationVersion'

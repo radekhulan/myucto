@@ -1192,6 +1192,29 @@ nepřepisuje.
 4. Vyplňte důvod a potvrďte zaúčtování. Aplikace znovu ověří aktuální zdroje,
    klíč, otevřené období a shodu náhledu. Změněný podklad vyžaduje nový náhled.
 
+Zúčtování fondu, tedy výnos na účtu 648 proti řádku fondu 911 ve stejné dvojici
+(u zápisu bez dvojic kdekoli v zápisu), ani jeho storno společně alokovat nelze.
+Takový řádek se mezi zdroji nenabízí a náhled ho odmítne. Přeúčtování by cílovým
+řádkům vzalo vazbu na fond a daňové posouzení by výnos z daru přes fond nemohlo
+spárovat s jeho přijetím. Činnost a předběžné daňové zařazení zúčtování určete
+přímo na jeho zápisu. Alokaci výnosu na účtu 648 (zúčtování fondů) lze zrušit
+jen ke dni v účetním období alokace, i když zdroj zúčtováním fondu není: stát se
+jím může i později, třeba přeúčtováním protistrany na fond. Náhled i detail
+alokace na takový zdroj upozorní. Uzavřené období nejdřív znovu otevřete
+(vezměte zpět kroky Uzavření knih a Otevření nového roku). Schválené nebo
+uzamčené období ani období po lhůtě pro znovuotevření už otevřít nejde a alokace
+výnosu na účtu 648 pak zůstává konečná. Byla-li alokace výnosu už dříve zrušena
+v jiném účetním období, nejde zápis výnosu změnit tak, aby v něm nově
+vzniklo zúčtování fondu, protože daňové posouzení by výnos nemohlo vyrovnat se zrušením
+alokace.
+Alokace zúčtování fondu, která už v datech je, do daňového posouzení (podle
+pravidel s dary přes fond) nevstupuje: zdrojový řádek 648 zůstává zúčtováním fondu
+s vazbou na přijetí daru a kompenzace, cíle ani jejich zrušení se neposuzují.
+Výsledek je stejný jako u zúčtování bez alokace. Má-li zdrojový řádek činnost
+a předběžné daňové zařazení, alokaci rušit nemusíte. Chybí-li, posouzení je hlásí
+u zdrojového řádku; zdroj alokace měnit nejde, členění na něm proto doplníte až po
+zrušení alokace ke dni v jejím období.
+
 Při tvorbě váženého klíče lze načíst **Návrh vah podle výnosů**. Zdrojové
 období je samostatné a oba jeho krajní dny jsou zahrnuté. Návrh sčítá
 zaúčtované výnosové řádky po celých trojicích systémových dimenzí, včetně
