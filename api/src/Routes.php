@@ -948,6 +948,10 @@ final class Routes
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/link-advance',     LinkAdvancePurchaseInvoiceAction::class);
         $app->delete ('/api/purchase-invoices/{id:[0-9]+}/link-advance',     UnlinkAdvancePurchaseInvoiceAction::class);
         $app->delete ('/api/purchase-invoices/{id:[0-9]+}/advance-suggestion', DismissAdvanceSuggestionAction::class);
+        // Vazba samostatného DDKP na uhrazenou zálohu z detailu DDKP (bez úpravy dokladu)
+        $app->get    ('/api/purchase-invoices/{id:[0-9]+}/tax-document-advance-candidates', [\MyInvoice\Action\PurchaseInvoice\TaxDocumentAdvanceAction::class, 'candidates']);
+        $app->post   ('/api/purchase-invoices/{id:[0-9]+}/tax-document-advance', [\MyInvoice\Action\PurchaseInvoice\TaxDocumentAdvanceAction::class, 'link']);
+        $app->delete ('/api/purchase-invoices/{id:[0-9]+}/tax-document-advance', [\MyInvoice\Action\PurchaseInvoice\TaxDocumentAdvanceAction::class, 'unlink']);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/pdf',            UploadPurchaseInvoicePdfAction::class);
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/pdf',            DownloadPurchaseInvoicePdfAction::class);
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/source',         DownloadPurchaseInvoiceSourceAction::class);

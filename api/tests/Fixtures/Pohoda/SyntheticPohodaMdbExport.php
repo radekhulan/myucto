@@ -41,6 +41,21 @@ final class SyntheticPohodaMdbExport
     public const MISSING_ADVANCE_TAX_DOCUMENT = 'TEST-DDP5';
     /** {@see RECEIVED_TAX_DOCUMENT} váže úhrada i u zálohy {@see TEXT_ADVANCE}. */
     public const SCENARIO_TWO_ADVANCES = 'two_advances';
+    /**
+     * Přijaté DDKP bez RefDD se zastaralým číslem zálohy v textu (záloha jiného dodavatele):
+     * záloha placená dvěma úhradami, záloha se stejným číslem dokladu dodavatele, dvě zálohy
+     * se stejnou úhradou (nejednoznačné) a opravný záporný DDKP.
+     */
+    public const SCENARIO_STALE_TEXT = 'stale_text';
+    public const STALE_FOREIGN_ADVANCE = 'TEST-ZFP9';
+    public const STALE_SPLIT_ADVANCE = 'TEST-ZFP6';
+    public const STALE_SPLIT_TAX_DOCUMENTS = ['TEST-DDP6', 'TEST-DDP7'];
+    public const STALE_NUMBER_ADVANCE = 'TEST-ZFP7';
+    public const STALE_NUMBER_TAX_DOCUMENT = 'TEST-DDP8';
+    public const STALE_VENDOR_NUMBER = 'TEST-VEND-777';
+    public const STALE_TWIN_ADVANCES = ['TEST-ZFQ1', 'TEST-ZFQ2'];
+    public const STALE_AMBIGUOUS_TAX_DOCUMENT = 'TEST-DDQ1';
+    public const STALE_NEGATIVE_TAX_DOCUMENT = 'TEST-DDP9';
 
     /** Tabulky, které převod z MDB vyžaduje (mohou být prázdné). */
     private const TABLES = ['pUD', 'pOS', 'sDPH', 'sDPHTp', 'pPK', 'FA', 'FApol', 'AD', 'sUcet', 'sZeme', 'sCMeny', 'sFormUh', 'BV', 'BVpol', 'HO', 'HOpol', 'pINT', 'pINTpol', 'Uhrady'];
@@ -410,6 +425,58 @@ final class SyntheticPohodaMdbExport
             self::SCENARIO_TWO_ADVANCES => [
                 'Uhrady' => [$payment('5', '13', '44', self::TEXT_ADVANCE, '28', '23', 'TEST-B2', $bankDate, '0', '103')],
             ],
+            self::SCENARIO_STALE_TEXT => (static function () use ($journal, $taxDocument, $payment, $vendor, $text, $date): array {
+                $other = ['Firma' => 'Dodavatel Druhý s.r.o.', 'ICO' => '22334459', 'DIC' => 'CZ22334459'];
+                $stale = $text . ' (zálohová faktura č. ' . self::STALE_FOREIGN_ADVANCE . ')';
+                [$split1, $split2] = self::STALE_SPLIT_TAX_DOCUMENTS;
+                [$twin1, $twin2] = self::STALE_TWIN_ADVANCES;
+                $bank = static fn (string $id, string $number, string $day, string $amount): array =>
+                    ['ID' => $id, 'RelTpBV' => '2', 'Cislo' => $number, 'Datum' => $day, 'RefUcet' => '1', 'Kc0' => $amount] + $vendor;
+                return [
+                    'pUD' => [
+                        $journal('51', '28', '51', 'TEST-B6', '2026-03-10', '1000', '314001', '221001'),
+                        $journal('52', '28', '52', 'TEST-B7', '2026-03-16', '210', '314001', '221001'),
+                        $journal('53', '28', '53', 'TEST-B8', '2026-03-25', '242', '314001', '221001'),
+                        $journal('54', '28', '54', 'TEST-B9', '2026-03-25', '242', '314001', '221001'),
+                        $journal('55', '29', '501', $split1, '2026-03-10', '173.55', '343011', '314001'),
+                        $journal('56', '29', '502', $split2, '2026-03-16', '36.45', '343011', '314001'),
+                        $journal('57', '29', '503', self::STALE_NUMBER_TAX_DOCUMENT, '2026-03-20', '105', '343011', '314001'),
+                        $journal('58', '29', '504', self::STALE_AMBIGUOUS_TAX_DOCUMENT, '2026-03-25', '42', '343011', '314001'),
+                        $journal('59', '29', '505', self::STALE_NEGATIVE_TAX_DOCUMENT, '2026-03-28', '-21', '343011', '314001'),
+                    ],
+                    'FA' => [
+                        ['ID' => '51', 'Cislo' => self::STALE_FOREIGN_ADVANCE, 'RelTpFak' => '14', 'Datum' => $date, 'RelPk' => '3', 'Kc0' => '500'] + $other,
+                        ['ID' => '52', 'Cislo' => self::STALE_SPLIT_ADVANCE, 'RelTpFak' => '14', 'Datum' => $date, 'RelPk' => '3',
+                            'Kc0' => '1210', 'KcLikv' => '0', 'DatLikv' => '2026-03-16'] + $vendor,
+                        ['ID' => '53', 'Cislo' => self::STALE_NUMBER_ADVANCE, 'RelTpFak' => '14', 'Datum' => $date, 'RelPk' => '3',
+                            'Kc0' => '605', 'PDoklad' => self::STALE_VENDOR_NUMBER] + $vendor,
+                        ['ID' => '54', 'Cislo' => $twin1, 'RelTpFak' => '14', 'Datum' => $date, 'RelPk' => '3',
+                            'Kc0' => '242', 'KcLikv' => '0', 'DatLikv' => '2026-03-25'] + $vendor,
+                        ['ID' => '55', 'Cislo' => $twin2, 'RelTpFak' => '14', 'Datum' => $date, 'RelPk' => '3',
+                            'Kc0' => '242', 'KcLikv' => '0', 'DatLikv' => '2026-03-25'] + $vendor,
+                    ],
+                    'BV' => [
+                        $bank('51', 'TEST-B6', '2026-03-10', '1000'),
+                        $bank('52', 'TEST-B7', '2026-03-16', '210'),
+                        $bank('53', 'TEST-B8', '2026-03-25', '242'),
+                        $bank('54', 'TEST-B9', '2026-03-25', '242'),
+                    ],
+                    'pINT' => [
+                        $taxDocument('501', $split1, '2026-03-10', '2', '826.45', '173.55', $stale) + $vendor,
+                        $taxDocument('502', $split2, '2026-03-16', '2', '173.55', '36.45', $stale) + $vendor,
+                        $taxDocument('503', self::STALE_NUMBER_TAX_DOCUMENT, '2026-03-20', '2', '500', '105', $text) + ['PDoklad' => self::STALE_VENDOR_NUMBER] + $vendor,
+                        $taxDocument('504', self::STALE_AMBIGUOUS_TAX_DOCUMENT, '2026-03-25', '2', '200', '42', $text) + $vendor,
+                        $taxDocument('505', self::STALE_NEGATIVE_TAX_DOCUMENT, '2026-03-28', '2', '-100', '-21',
+                            $text . ' (zálohová faktura č. ' . self::STALE_SPLIT_ADVANCE . ')') + $vendor,
+                    ],
+                    'Uhrady' => [
+                        $payment('51', '52', '44', self::STALE_SPLIT_ADVANCE, '28', '51', 'TEST-B6', '2026-03-10', '1000', '0'),
+                        $payment('52', '52', '44', self::STALE_SPLIT_ADVANCE, '28', '52', 'TEST-B7', '2026-03-16', '210', '0'),
+                        $payment('53', '54', '44', $twin1, '28', '53', 'TEST-B8', '2026-03-25', '242', '0'),
+                        $payment('54', '55', '44', $twin2, '28', '54', 'TEST-B9', '2026-03-25', '242', '0'),
+                    ],
+                ];
+            })(),
         };
         foreach ($add as $table => $rows) {
             $tables[$table] = [...$tables[$table] ?? [], ...$rows];

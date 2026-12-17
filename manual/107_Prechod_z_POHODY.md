@@ -548,7 +548,7 @@ Soubory `90_majetek.xml`, `91_mzdy.xml` a `92_sklad.xml` jsou stejné jako u dat
 | čerpání přijatých záloh vydanou fakturou (řádek zápisu faktury na 324 bez vazby na zálohu) | čerpání zálohy v saldokontu. Zálohu určí párovací symbol řádku zápisu, jinak číslo zálohy nebo jejího daňového dokladu k platbě v položce faktury („Odpočet zálohy 25V110016“). Jen faktura, která zálohu neuvádí, čerpá zálohy odběratele od nejstarší. Vždy se čerpají jen zálohy vystavené nejpozději k DUZP faktury, které saldokonto 324 vede jako otevřené, a nejvýš do jejich otevřené částky. Záloha vyrovnaná jinak (v deníku převodu, úhradou z minulého roku, jiným čerpáním) se znovu nečerpá U firem převedených dříve čerpání přepočítá skript `api/bin/repair-pohoda-advance-deductions.php`, viz níže |
 | ostatní pohledávky a závazky bez DPH | otevřené položky s jednoznačným již převedeným účetním zápisem na 315 nebo 325 |
 | vydané doklady v režimu OSS (členění mimo přiznání, daň, stát MOSS) | plnění v režimu OSS včetně země spotřeby, typu sazby a typu plnění |
-| interní daňové doklady | daňové doklady k platbě a samovyměření DPH u přijatých faktur; daňový doklad k platbě dostane vazbu na zálohu podle vazby v exportu, nebo podle čísla zálohy v textu dokladu („Daňový doklad k přijaté platbě (zálohová faktura č. …)“), sedí-li odběratel nebo dodavatel i celková částka |
+| interní daňové doklady | daňové doklady k platbě a samovyměření DPH u přijatých faktur; daňový doklad k platbě dostane vazbu na zálohu podle vazby v exportu, nebo podle čísla zálohy v textu dokladu („Daňový doklad k přijaté platbě (zálohová faktura č. …)“), sedí-li odběratel nebo dodavatel i celková částka. Přijatý daňový doklad k platbě, kterému zálohu neurčí ani text (POHODA ho u přečíslovaných záloh nechává zastaralý), dostane zálohu téhož dodavatele podle stejného čísla dokladu dodavatele, nebo podle úhrady zálohy ve výši dokladu zaplacené nejvýš 7 dní od jeho data plnění (záloha placená po částech tak dostane doklad ke každé úhradě). Doklad, který odpovídá víc zálohám nebo úhradám, a záporný (opravný) doklad bez stejného čísla dokladu dodavatele zůstanou bez vazby v protokolu převodu; navážete je v detailu dokladu tlačítkem **Navázat na zálohu**. U firem převedených dříve vazby doplní skript `api/bin/repair-pohoda-purchase-ddkp-links.php`, viz níže |
 | interní doklady | záznam v agendě Účetnictví → Interní doklady nad zápisem v deníku, s číslem z POHODY. Druh se odvodí: Zápočet (doklad hradí jiné doklady nebo text začíná na zápočet), Kurzový rozdíl (jen 563/663 proti pohledávce nebo závazku), Dohadná položka (časové rozlišení a dohady na účtech 381, 383, 384, 385, 388, 389), jinak Ostatní. Partner se převezme z řádků zápisu v deníku, jen když je jediný: známý se naváže na kartu, neznámý zůstane jménem na dokladu, karta se nezakládá. Export převodníkem musí být vytvořený aktuální verzí nástroje, starší export partnera v deníku nenese |
 | pokladny a pokladní doklady | pokladny a zaúčtované pokladní doklady |
 | bankovní účty a bankovní doklady | výpisy podle čísla výpisu v POHODĚ, bankovní pohyby; zůstatky jsou dopočtené z počátečního stavu v deníku a dorovná je první nahraný výpis banky se stavem |
@@ -1224,6 +1224,18 @@ Faktury v uzavřeném účetním období se přepočítají jen s `--include-clo
 v období s podaným přiznáním nebo kontrolním hlášením se přepočítají s upozorněním: čerpání
 nemění deník, DPH ani daňové doklady, jen saldokonto 324. Celé se zapíše v jedné transakci,
 každá změněná faktura má záznam v auditní stopě a opakované spuštění nic nemění.
+
+**Vazby přijatých daňových dokladů k platbě u dříve převedených firem.** Starší převod navázal přijatý
+daňový doklad k platbě (DDKP) na zálohu jen podle vazby v exportu nebo podle čísla zálohy v textu dokladu.
+DDKP se zastaralým číslem zálohy zůstal samostatný: v odpočtu záloh se nabízí zvlášť, záloha nevypadá
+vyúčtovaná a zaúčtování konečné faktury zálohy skončí hláškou o nejednoznačném vyúčtování. Správce instalace
+vazby doplní příkazem `php api/bin/repair-pohoda-purchase-ddkp-links.php --supplier=<id firmy>`. Bez `--commit`
+jen vypíše navržené vazby s klíčem, podle kterého vznikly, DDKP k ruční kontrole (například DDKP, který konečná
+faktura vyúčtovává jako samostatnou zálohu), nejednoznačné a záporné DDKP a DDKP bez klíče. U navržené vazby uvede
+konečné faktury zálohy, které nemají odpočtový řádek zálohy z DDKP, a podané či uzavřené období. Vazba nemění
+zápis DDKP ani konečných faktur, DPH, přiznání ani kontrolní hlášení. S `--commit` se vazby zapíšou v jedné
+transakci, každá se záznamem v auditní stopě; opakované spuštění nic nemění. `--all` vypíše souhrn všech firem
+převedených z POHODY (jen nanečisto). Zbylé DDKP navážete v detailu dokladu tlačítkem **Navázat na zálohu**.
 
 **Ostatní závazky převedené jako přijaté faktury.** Firma převedená verzí starší než
 6.72 má ostatní závazky bez členění DPH s nulovou daní (mzdy, odvody, nájem od neplátce,

@@ -16938,6 +16938,81 @@ paths:
         '200': { description: OK }
         '409': { description: Zaúčtovaná faktura nebo záloha, kterou faktura nevyúčtovává }
 
+  /api/v1/purchase-invoices/{id}/tax-document-advance-candidates:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer, format: int64 }
+        description: ID přijatého daňového dokladu k platbě (DDKP, `document_kind=tax_document`).
+    get:
+      tags: [Purchase invoices]
+      summary: Zálohy, na které lze navázat samostatný daňový doklad k platbě (DDKP)
+      description: "Nestornované přijaté zálohy téhož dodavatele ve stejné měně. `suggested` označí zálohu, kterou navrhuje pravidlo párování (`key`: `advance_number_in_text`, `same_vendor_document_number`, `vendor_amount_payment_date`); `fits` = DDKP se vejde do zbytku zálohy (`remaining` = částka zálohy bez už navázaných DDKP)."
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  candidates:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer, format: int64 }
+                        varsymbol: { type: string, nullable: true }
+                        vendor_invoice_number: { type: string, nullable: true }
+                        issue_date: { type: string, format: date }
+                        status: { type: string }
+                        total_with_vat: { type: number }
+                        covered: { type: number, description: "Součet DDKP už navázaných na zálohu." }
+                        remaining: { type: number }
+                        fits: { type: boolean }
+                        suggested: { type: boolean }
+                        key: { type: string, nullable: true, enum: [advance_number_in_text, same_vendor_document_number, vendor_amount_payment_date, null] }
+        '404': { description: Doklad nenalezen nebo není DDKP }
+
+  /api/v1/purchase-invoices/{id}/tax-document-advance:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer, format: int64 }
+        description: ID přijatého daňového dokladu k platbě (DDKP, `document_kind=tax_document`).
+    post:
+      tags: [Purchase invoices]
+      summary: Naváže samostatný DDKP na uhrazenou zálohu
+      description: "Nastaví `parent_purchase_invoice_id` bez úpravy dokladu. Vazba nemění zápis DDKP ani evidenci DPH a KH, proto ji lze uložit i u zaúčtovaného DDKP a v podaném nebo uzavřeném období. Záporný (opravný) DDKP lze navázat, pokud navázané DDKP zálohy nepůjdou pod nulu."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [advance_id]
+              properties:
+                advance_id: { type: integer, format: int64 }
+      responses:
+        '200': { description: 'OK (aktualizovaný doklad vč. linked_parent)' }
+        '400': { description: Chybí advance_id }
+        '404': { description: Doklad nenalezen nebo není DDKP }
+        '403': { description: "Doklad je pro klienta uzamčený (`document_locked`) nebo chybí oprávnění k zápisu přijatých faktur." }
+        '409': { description: "`tax_document_linked` (DDKP už navázaný), `tax_document_settles_final` (DDKP vyúčtovává konečná faktura jako samostatnou zálohu), `cancelled`, `draft` (koncept se navazuje v úpravě dokladu)" }
+        '422': { description: "`invalid_advance` (není přijatá záloha), `advance_mismatch` (jiný dodavatel nebo měna), `tax_document_exceeds_advance` (DDKP zálohy by překročily její částku)" }
+    delete:
+      tags: [Purchase invoices]
+      summary: Zruší vazbu DDKP na zálohu
+      responses:
+        '200': { description: OK }
+        '404': { description: Doklad nenalezen nebo není DDKP }
+        '403': { description: "Doklad je pro klienta uzamčený (`document_locked`) nebo chybí oprávnění k zápisu přijatých faktur." }
+        '409': { description: "`not_linked`, `advance_drawn` (zálohu už vyúčtovává konečná faktura)" }
+
   /api/v1/purchase-invoices/{id}/advance-suggestion:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'

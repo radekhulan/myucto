@@ -194,14 +194,50 @@ final class PohodaDocumentLinkerTest extends TestCase
         self::assertContains('tax_document_refs_missing', self::messageCodes($this->protocol, 'link'), $this->explain());
     }
 
+    /**
+     * Přijaté DDKP bez RefDD se zastaralým číslem zálohy v textu: záloha podle úhrady
+     * z POHODY (i po částech) nebo stejného čísla dokladu dodavatele, nejednoznačné a záporné
+     * DDKP bez vazby v protokolu ({@see \MyInvoice\Service\PurchaseInvoice\PurchaseTaxDocumentAdvanceMatcher}).
+     */
+    public function testReceivedTaxDocumentsWithStaleTextLinkByPaymentOrVendorNumber(): void
+    {
+        $this->importMdbTaxDocuments(true, Mdb::SCENARIO_STALE_TEXT);
+
+        [$split1, $split2] = Mdb::STALE_SPLIT_TAX_DOCUMENTS;
+        $split = $this->purchase(Mdb::STALE_SPLIT_ADVANCE);
+        foreach ([$split1, $split2, Mdb::STALE_NUMBER_TAX_DOCUMENT, Mdb::STALE_AMBIGUOUS_TAX_DOCUMENT, Mdb::STALE_NEGATIVE_TAX_DOCUMENT] as $number) {
+            self::assertSame('tax_document', $this->column('purchase_invoices', 'document_kind', $number), "DDKP {$number} je převedený: " . $this->explain());
+        }
+        self::assertSame([$split, $split], [
+            $this->column('purchase_invoices', 'parent_purchase_invoice_id', $split1),
+            $this->column('purchase_invoices', 'parent_purchase_invoice_id', $split2),
+        ], 'Záloha placená dvěma úhradami: DDKP ke každé úhradě, text odkazuje na zálohu jiného dodavatele. ' . $this->explain());
+        self::assertSame($this->purchase(Mdb::STALE_NUMBER_ADVANCE),
+            $this->column('purchase_invoices', 'parent_purchase_invoice_id', Mdb::STALE_NUMBER_TAX_DOCUMENT), 'Stejné číslo dokladu dodavatele.');
+        self::assertNull($this->column('purchase_invoices', 'parent_purchase_invoice_id', Mdb::STALE_AMBIGUOUS_TAX_DOCUMENT));
+        self::assertNull($this->column('purchase_invoices', 'parent_purchase_invoice_id', Mdb::STALE_NEGATIVE_TAX_DOCUMENT));
+        self::assertNull($this->column('purchase_invoices', 'parent_purchase_invoice_id', Mdb::STALE_FOREIGN_ADVANCE));
+
+        $counts = self::stepCounts($this->protocol, 'link');
+        self::assertSame(2, $counts['tax_document_advance_by_vendor_amount_payment_date'] ?? 0, $this->explain());
+        self::assertSame(1, $counts['tax_document_advance_by_same_vendor_document_number'] ?? 0, $this->explain());
+        $codes = self::messageCodes($this->protocol, 'link');
+        self::assertContains('tax_document_advance_ambiguous', $codes);
+        self::assertContains('tax_document_negative_unlinked', $codes);
+
+        $again = $this->import(false);
+        self::assertArrayNotHasKey('tax_document_advance_by_vendor_amount_payment_date', self::stepCounts($again, 'link'), 'Opakovaný převod nic nezdvojí.');
+        self::assertSame($split, $this->column('purchase_invoices', 'parent_purchase_invoice_id', $split2));
+    }
+
     /** P2-c: upozornění na starý export počítá vazby provedené v tomto běhu a DDKP, které zůstaly bez vazby. */
     public function testOldExportWarningCountsLinksMadeInThisRun(): void
     {
         $this->importMdbTaxDocuments(false);
-        self::assertSame(['count' => 6, 'by_text' => 2, 'unlinked' => 4], self::message($this->protocol, 'link', 'tax_document_refs_missing')['context'] ?? null);
+        self::assertSame(['count' => 6, 'by_text' => 2, 'by_keys' => 0, 'unlinked' => 4], self::message($this->protocol, 'link', 'tax_document_refs_missing')['context'] ?? null);
 
         $again = $this->import(false);
-        self::assertSame(['count' => 6, 'by_text' => 0, 'unlinked' => 4], self::message($again, 'link', 'tax_document_refs_missing')['context'] ?? null, $this->explain($again));
+        self::assertSame(['count' => 6, 'by_text' => 0, 'by_keys' => 0, 'unlinked' => 4], self::message($again, 'link', 'tax_document_refs_missing')['context'] ?? null, $this->explain($again));
     }
 
     /** P1-a: převod opraví vazbu DDKP z textu staršího exportu podle RefDD, platba zálohy B dostane DDKP. */

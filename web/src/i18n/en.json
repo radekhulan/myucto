@@ -26684,7 +26684,21 @@
       "pick_vendor": "Select a vendor first.",
       "no_candidates": "No advances from this vendor to link.",
       "for_advance": "Tax document for advance",
-      "missing": "This tax document for payment is not linked to an advance yet — edit it and pick the paid advance so the VAT ties correctly to the settlement."
+      "missing": "This tax document for payment is not linked to an advance yet. Link it to the paid advance so the VAT ties correctly to the settlement.",
+      "link": "Link to advance",
+      "unlink": "Remove link",
+      "linked": "The tax document for payment is linked to the advance.",
+      "unlinked": "The link to the advance was removed.",
+      "unlink_confirm": "Remove the link between this tax document for payment and the advance? The document will then be offered separately in advance deductions.",
+      "modal_title": "Link to a paid advance",
+      "modal_hint": "Advances from the same vendor in the same currency. The document's posting and VAT stay unchanged; an advance the document does not fit into cannot be selected.",
+      "suggested": "Suggested: {key}",
+      "exceeds": "The tax document does not fit into the rest of the advance",
+      "key": {
+        "advance_number_in_text": "advance number in the document text",
+        "same_vendor_document_number": "same vendor document number",
+        "vendor_amount_payment_date": "amount and date of the advance payment"
+      }
     },
     "scan_inbox": {
       "title": "Scan received invoices inbox",

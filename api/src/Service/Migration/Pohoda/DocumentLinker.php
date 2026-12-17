@@ -17,6 +17,9 @@ use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\Shared\JournalEntryLinker;
 use MyInvoice\Service\Migration\Shared\ReconciliationTolerance;
+use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinkException;
+use MyInvoice\Service\PurchaseInvoice\PurchaseTaxDocumentAdvanceLink;
+use MyInvoice\Service\PurchaseInvoice\PurchaseTaxDocumentAdvanceMatcher;
 use MyInvoice\Service\Vat\FiledVatPeriodLookup;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
 use PDO;
@@ -316,7 +319,10 @@ final class DocumentLinker
      * Rozhoduje úhrada zálohy, ke které POHODA DDKP vystavila (`Uhrady.RefDD`,
      * {@see linkTaxDocumentByPayment()}). Text DDKP s číslem zálohy je jen záložní cesta pro
      * DDKP, ke kterému žádná úhrada nevede; POHODA ho u přečíslovaných záloh a splátek nechává
-     * zastaralý.
+     * zastaralý. Přijatý DDKP, který nenaváže ani text, dostane zálohu podle dalších klíčů
+     * ({@see linkPurchaseTaxDocumentsByKeys()}). Vydané DDKP je nemají: vydaný DDKP váže
+     * k záloze i platbu (`invoice_payments.tax_document_invoice_id`), odhad podle částky
+     * a data by ji navázal bez úhrady z POHODY.
      */
     private function linkTaxDocumentsToAdvances(PohodaContext $ctx): void
     {
@@ -325,6 +331,7 @@ final class DocumentLinker
         $this->locks->reset();
         $hasRefDD = $ctx->export->hasTaxDocumentPaymentRefs();
         $byText = 0;
+        $byKeys = 0;
         $seen = 0;
         $unlinked = 0;
         // Úhrady s DDKP ze všech řádků `Uhrady`, i odfiltrovaných rokem a k zálohám mimo export:
@@ -387,6 +394,7 @@ final class DocumentLinker
                   WHERE t.id = ? AND t.supplier_id = ? AND t.{$partner} = a.{$partner} AND ABS(t.total_with_vat - a.total_with_vat) < 0.01"
             );
             $seenIds = [];
+            $byPayment = [];
             foreach ($ctx->export->records('internal', 'intDoc') as $record) {
                 $header = PohodaXml::get($record, 'intDocHeader');
                 $number = PohodaXml::text($header, 'number/numberRequested');
@@ -400,6 +408,7 @@ final class DocumentLinker
                 $seenIds[] = (int) $taxDocumentId;
                 $pohodaId = PohodaXml::text($header, 'id');
                 if (isset($refTargets[$pohodaId])) {
+                    $byPayment[(int) $taxDocumentId] = true;
                     $this->linkTaxDocumentByPayment($ctx, $c, (int) $taxDocumentId, $number, $refTargets[$pohodaId], $byRefDD[$pohodaId] ?? [], $advanceNumbers, $paymentSources);
                     continue;
                 }
@@ -433,6 +442,9 @@ final class DocumentLinker
                     }
                 }
             }
+            if ($docType === 'purchase_invoice') {
+                $byKeys += $this->linkPurchaseTaxDocumentsByKeys($ctx, array_values(array_diff($seenIds, array_keys($byPayment))));
+            }
             if (!$hasRefDD && $seenIds !== []) {
                 foreach (array_chunk($seenIds, 1000) as $chunk) {
                     $stmt = $pdo->prepare("SELECT COUNT(*) FROM {$table} WHERE supplier_id = ? AND id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ") AND {$column} IS NULL");
@@ -443,10 +455,73 @@ final class DocumentLinker
         }
         if (!$hasRefDD && $seen > 0 && $ctx->export->hasMdbAccounting()) {
             $p->warn(self::STEP_LINK, 'tax_document_refs_missing', 'Export POHODY je z dřívější verze exportního skriptu a nenese vazbu daňových dokladů k platbě (DDKP) na úhradu zálohy. '
-                . "Z {$seen} DDKP se v tomto převodu podle textu navázalo {$byText}, bez vazby na zálohu zůstává {$unlinked}. "
+                . "Z {$seen} DDKP se v tomto převodu podle textu navázalo {$byText}, podle úhrady nebo čísla dokladu dodavatele {$byKeys}, bez vazby na zálohu zůstává {$unlinked}. "
                 . 'Pro přesné párování (i u záloh placených po částech) vyexportujte data aktuálním skriptem z průvodce převodu a převod spusťte znovu.',
-                ['count' => $seen, 'by_text' => $byText, 'unlinked' => $unlinked]);
+                ['count' => $seen, 'by_text' => $byText, 'by_keys' => $byKeys, 'unlinked' => $unlinked]);
         }
+    }
+
+    /**
+     * Přijaté DDKP bez vazby z úhrady (`RefDD`), z odkazu v dokladu ani z ověřeného textu:
+     * záloha podle {@see PurchaseTaxDocumentAdvanceMatcher} (číslo zálohy v textu s částkou
+     * úhrady, stejné číslo dokladu dodavatele, dodavatel + částka + datum úhrady zálohy
+     * z POHODY). Nejednoznačné a záporné DDKP zůstanou bez vazby v protokolu. Stejné pravidlo
+     * doplňuje vazby už převedeným firmám ({@see PohodaPurchaseTaxDocumentLinkRepair}).
+     *
+     * @param list<int> $taxDocumentIds DDKP z tohoto převodu
+     * @return int počet nových vazeb
+     */
+    private function linkPurchaseTaxDocumentsByKeys(PohodaContext $ctx, array $taxDocumentIds): int
+    {
+        $p = $ctx->protocol;
+        $links = new PurchaseTaxDocumentAdvanceLink($this->db);
+        $docs = array_values(array_filter($links->taxDocuments($ctx->supplierId, $taxDocumentIds),
+            static fn (array $d): bool => $d['status'] !== 'draft'));
+        if ($docs === []) {
+            return 0;
+        }
+        // Úhrady záloh z POHODY: převod je do databáze zapíše až v kroku úhrad.
+        $payments = [];
+        foreach ($ctx->liquidations as $l) {
+            if ($l['doc'] === 'purchase_invoice' && ($l['date'] ?? null) !== null && abs((float) $l['amount']) >= 0.005) {
+                $payments[(int) $l['id']][] = ['date' => (string) $l['date'], 'amount' => abs(round((float) $l['amount'], 2))];
+            }
+        }
+        $advances = $links->advances($ctx->supplierId, array_column($docs, 'vendor_id'), $payments);
+        $match = (new PurchaseTaxDocumentAdvanceMatcher())->match($docs, $advances);
+        $docNumbers = array_column($docs, 'number', 'id');
+        $advanceNumbers = array_column($advances, 'number', 'id');
+        $linked = 0;
+        foreach ($match['links'] as $l) {
+            $number = (string) ($docNumbers[$l['tax_document_id']] ?? '');
+            $advance = (string) ($advanceNumbers[$l['advance_id']] ?? '');
+            $context = ['document_no' => $number, 'advance_no' => $advance, 'key' => $l['key']];
+            try {
+                $links->link($ctx->supplierId, $l['tax_document_id'], $l['advance_id']);
+            } catch (PurchaseAdvanceLinkException $e) {
+                $p->warn(self::STEP_LINK, 'tax_document_advance_rejected', "DDKP {$number} k záloze {$advance} převod nenavázal: {$e->getMessage()}", $context);
+                continue;
+            }
+            $linked++;
+            $p->count(self::STEP_LINK, 'tax_document_advance_linked');
+            $p->count(self::STEP_LINK, 'tax_document_advance_by_' . $l['key']);
+            $p->info(self::STEP_LINK, 'tax_document_advance_by_key', "DDKP {$number} převod navázal na zálohu {$advance} podle klíče: "
+                . PurchaseTaxDocumentAdvanceMatcher::describe($l['key']) . '.', $context);
+        }
+        foreach ($match['ambiguous'] as $a) {
+            $number = (string) ($docNumbers[$a['tax_document_id']] ?? '');
+            $candidates = array_map(static fn (int $id): string => (string) ($advanceNumbers[$id] ?? $id), $a['advance_ids']);
+            $p->warn(self::STEP_LINK, 'tax_document_advance_ambiguous', "DDKP {$number} nelze navázat na zálohu jednoznačně ({$a['reason']}: " . implode(', ', $candidates)
+                . '). DDKP zůstal bez vazby; zálohu vyberte v detailu DDKP.', ['document_no' => $number, 'advances' => $candidates, 'key' => $a['key']]);
+        }
+        foreach ($match['negative'] as $n) {
+            $number = (string) ($docNumbers[$n['tax_document_id']] ?? '');
+            $hints = array_map(static fn (int $id): string => (string) ($advanceNumbers[$id] ?? $id), $n['hint_advance_ids']);
+            $p->warn(self::STEP_LINK, 'tax_document_negative_unlinked', "Záporný (opravný) DDKP {$number} převod na zálohu nenavázal: kromě stejného čísla dokladu dodavatele "
+                . 'není jeho záloha jistá' . ($hints !== [] ? ' (text odkazuje na ' . implode(', ', $hints) . ')' : '') . '. Zkontrolujte ho a případně navažte v detailu DDKP.',
+                ['document_no' => $number, 'advances' => $hints]);
+        }
+        return $linked;
     }
 
     /**
