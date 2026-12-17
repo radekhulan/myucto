@@ -17,9 +17,10 @@ use PDO;
  *
  * Rozhoduje výsledný stav podle kritéria J6 ({@see NonprofitManualFundRelease::fundLineOpposite()}): řádek 648 proti
  * řádku fondu ve stejné dvojici, u řádku bez dvojice v celém zápisu. Zápis, ve kterém byl zdroj takové dávky na 648
- * (podle `entry_id` ve snímku dávky), nesmí změnou získat další zúčtování fondu. Řádky se porovnávají podle obsahu
- * (účet, strana, částka, znaménko), ne podle `id`: přepis zápisu i výměna řádků zakládají nová `id`. Změna, která
- * zúčtování ruší nebo se ho netýká, prochází.
+ * (podle `entry_id` ve snímku dávky), nesmí změnou získat další zúčtování fondu: nesmí přibýt řádek zúčtování (počet
+ * podle strany a znaménka; přepis zápisu i výměna řádků zakládají nová `id`) a zúčtováním se nesmí stát řádek, který
+ * v zápisu zůstává. Hlídá se celý zápis, ne jen zdrojový řádek, protože po přepisu se zdroj podle `id` nepozná.
+ * Změna, která zúčtování ruší, nebo oprava částky či analytiky existujícího zúčtování prochází.
  */
 final class JointAllocationLegacyCancellationGuard
 {
@@ -37,25 +38,30 @@ final class JointAllocationLegacyCancellationGuard
         $stmt = $this->db->pdo()->prepare("SELECT id, account_code FROM chart_of_accounts WHERE supplier_id = ? AND id IN ({$marks})");
         $stmt->execute([$supplierId, ...$accountIds]);
         $codes = array_map('strval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
-        $before = array_count_values(self::releases($currentLines, $codes));
-        $grows = false;
-        foreach (array_count_values(self::releases($replacementLines, $codes)) as $release => $count) {
-            if ($count > ($before[$release] ?? 0)) $grows = true;
+        $before = self::releases($currentLines, $codes);
+        $after = self::releases($replacementLines, $codes);
+        // Řádek, který v zápisu zůstává a zúčtováním nově je (třeba prohozením protistran dvou dvojic s 648).
+        $existing = array_flip(array_map(static fn (array $l): int => (int) $l['id'], $currentLines));
+        $grows = array_diff_key(array_intersect_key($after['ids'], $existing), $before['ids']) !== [];
+        $counted = array_count_values($before['kinds']);
+        foreach (array_count_values($after['kinds']) as $kind => $count) {
+            if ($count > ($counted[$kind] ?? 0)) $grows = true;
         }
         if (!$grows) return;
         $sources = $this->crossPeriodCancelledSources($supplierId, $entryId);
         if ($sources !== []) {
             throw new PostingException('allocation_legacy_cancellation_fund_change',
-                'Výnos na účtu 648 v tomto zápisu byl zdrojem společné alokace zrušené v jiném účetním období, než je období alokace. Změna, která z něj dělá zúčtování fondu, proto není možná: daňové posouzení by výnos nemohlo vyrovnat se zrušením alokace.',
-                409, ['line_ids' => $sources]);
+                'Výnos na účtu 648 v tomto zápisu byl zdrojem společné alokace zrušené v jiném účetním období, než je období alokace. Změna, která v zápisu přidává zúčtování fondu, proto není možná: daňové posouzení by výnos nemohlo vyrovnat se zrušením alokace.',
+                409, ['entry_id' => $entryId, 'line_ids' => $sources]);
         }
     }
 
     /**
-     * Otisky (účet, strana, částka, znaménko) řádků 648, které jsou v daném stavu zápisu zúčtováním fondu.
+     * Řádky 648, které jsou v daném stavu zápisu zúčtováním fondu: jejich `id` (u řádků, které ho mají) a druh podle
+     * strany a znaménka, podle kterého se počítá přírůstek.
      * @param list<array<string,mixed>> $lines
      * @param array<int,string> $codes
-     * @return list<string>
+     * @return array{ids:array<int,true>,kinds:list<string>}
      */
     private static function releases(array $lines, array $codes): array
     {
@@ -69,12 +75,13 @@ final class JointAllocationLegacyCancellationGuard
                 NonprofitManualFundRelease::markFund($entry['pairs'][(int) $line['pair_no']], (string) $line['side'], $i + 1);
             }
         }
-        if ($entry === null) return [];
-        $out = [];
+        $out = ['ids' => [], 'kinds' => []];
+        if ($entry === null) return $out;
         foreach ($lines as $line) {
             if (str_starts_with($codes[(int) $line['account_id']] ?? '', NonprofitManualFundRelease::RELEASE_ACCOUNT)
                 && NonprofitManualFundRelease::fundLineOpposite($entry, $line['pair_no'] ?? null, (string) $line['side']) !== null) {
-                $out[] = implode('|', [(int) $line['account_id'], (string) $line['side'], sprintf('%.2f', (float) $line['amount']), !empty($line['is_red_storno']) ? 1 : 0]);
+                $out['kinds'][] = $line['side'] . '|' . (!empty($line['is_red_storno']) ? 1 : 0);
+                if (isset($line['id'])) $out['ids'][(int) $line['id']] = true;
             }
         }
         return $out;
@@ -91,8 +98,8 @@ final class JointAllocationLegacyCancellationGuard
         $stmt = $this->db->pdo()->prepare("SELECT DISTINCT s.id
             FROM joint_allocation_cancellations c
             JOIN joint_allocation_batches b ON b.supplier_id = c.supplier_id AND b.id = c.batch_id
-            JOIN JSON_TABLE(b.snapshot_json, '$.source_lines[*]' COLUMNS (id BIGINT UNSIGNED PATH '$.id', entry_id BIGINT UNSIGNED PATH '$.entry_id', account_code VARCHAR(20) PATH '$.account_code')) s
             JOIN journal_entries r ON r.supplier_id = c.supplier_id AND r.id = c.reversal_entry_id
+            JOIN JSON_TABLE(b.snapshot_json, '$.source_lines[*]' COLUMNS (id BIGINT UNSIGNED PATH '$.id', entry_id BIGINT UNSIGNED PATH '$.entry_id', account_code VARCHAR(20) PATH '$.account_code')) s
             WHERE c.supplier_id = ? AND s.entry_id = ? AND s.account_code LIKE ?
               AND r.period_id <> CAST(JSON_VALUE(b.snapshot_json, '$.period_id') AS UNSIGNED)
             ORDER BY s.id");

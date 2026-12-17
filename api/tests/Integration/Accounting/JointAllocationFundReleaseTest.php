@@ -479,6 +479,7 @@ final class JointAllocationFundReleaseTest extends TestCase
             self::fail('Zápis zdroje alokace zrušené v jiném období nesmí dostat řádek fondu.');
         } catch (\MyInvoice\Service\Accounting\PostingException $e) {
             self::assertSame(['allocation_legacy_cancellation_fund_change', 409], [$e->errorCode, $e->httpStatus], $e->getMessage());
+            self::assertArrayHasKey('entry_id', $e->context);
             self::assertNotSame($e->getMessage(), ErrorCatalog::lookup($e->getMessage(), 'en'), $e->getMessage());
         }
     }
@@ -579,6 +580,43 @@ final class JointAllocationFundReleaseTest extends TestCase
         $journal->replace($entry, $journal->findForUpdate($entry, $this->supplier), $this->withoutIds($entry));
         $ids = $this->entryLines($entry);
         $this->refusedFundChange(fn () => $journal->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[0]], $this->accounts['911']));
+    }
+
+    /** Prohození protistran dvou dvojic s 648 v jednom kroku: počet zúčtování se nemění, zdroj se ale zúčtováním stane. */
+    public function testLegacyCrossPeriodCancellationBlocksSwapWithEqualRelease(): void
+    {
+        [$entry, $ids] = $this->legacyCancelledAllocation([['221', 'debit', '300.00', 1], ['648', 'credit', '300.00', 1],
+            ['911', 'debit', '300.00', 2], ['648', 'credit', '300.00', 2]], 1, true);
+        $this->refusedFundChange(fn () => $this->container->get(JournalEntryRepository::class)->replaceSomeLines(
+            $entry, $this->supplier, $this->rowVersion($entry), [$ids[0], $ids[2]], [
+                ['account_id' => $this->accounts['911'], 'side' => 'debit', 'amount' => '300.00', 'pair_no' => 1],
+                ['account_id' => $this->accounts['221'], 'side' => 'debit', 'amount' => '300.00', 'pair_no' => 2],
+            ]));
+    }
+
+    /**
+     * Pojistka hlídá celý zápis zdroje: zúčtování fondu nepřibude ani v jiné dvojici s 648 (po přepisu se zdroj
+     * podle `id` nepozná, proto rozsah zápisu).
+     */
+    public function testLegacyCrossPeriodCancellationBlocksReleaseInOtherPairOfEntry(): void
+    {
+        [$entry, $ids] = $this->legacyCancelledAllocation([['221', 'debit', '300.00', 1], ['648', 'credit', '300.00', 1],
+            ['221', 'debit', '100.00', 2], ['648', 'credit', '100.00', 2]], 1, true);
+        $this->refusedFundChange(fn () => $this->container->get(JournalEntryRepository::class)->reassignLineAccounts(
+            $entry, $this->supplier, $this->rowVersion($entry), [$ids[2]], $this->accounts['911']));
+    }
+
+    /** Oprava částky zúčtování fondu, které už v zápisu je, prochází. */
+    public function testLegacyCrossPeriodCancellationAllowsAmountCorrectionOfRelease(): void
+    {
+        [$entry, $ids] = $this->legacyCancelledAllocation([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, true);
+        $this->toFund($ids[0]);
+        $this->container->get(JournalEntryRepository::class)->replaceSomeLines($entry, $this->supplier, $this->rowVersion($entry), [$ids[0], $ids[1]], [
+            ['account_id' => $this->accounts['911'], 'side' => 'debit', 'amount' => '280.00'],
+            ['account_id' => $this->accounts['648'], 'side' => 'credit', 'amount' => '280.00', 'dimensions' => $this->dimensions,
+                'dimension_origins' => array_fill_keys(array_keys($this->dimensions), ['origin' => 'explicit', 'ref' => null])],
+        ]);
+        self::assertCount(1, $this->linesOn($entry, '648'));
     }
 
     /** Pojistka se týká jen zápisu zdroje: jiný zápis s výnosem 648 smí dostat protistranu na fondu. */
