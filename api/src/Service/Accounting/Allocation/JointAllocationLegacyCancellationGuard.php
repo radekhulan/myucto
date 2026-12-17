@@ -51,7 +51,7 @@ final class JointAllocationLegacyCancellationGuard
         $sources = $this->crossPeriodCancelledSources($supplierId, $entryId);
         if ($sources !== []) {
             throw new PostingException('allocation_legacy_cancellation_fund_change',
-                'Výnos na účtu 648 v tomto zápisu byl zdrojem společné alokace zrušené v jiném účetním období, než je období alokace. Změna, která v zápisu přidává zúčtování fondu, proto není možná: daňové posouzení by výnos nemohlo vyrovnat se zrušením alokace.',
+                'Výnos na účtu 648 v tomto zápisu byl zdrojem společné alokace zrušené v jiném účetním období, než je období alokace. Změna, po které v zápisu nově vzniká zúčtování fondu, proto není možná: daňové posouzení by výnos nemohlo vyrovnat se zrušením alokace.',
                 409, ['entry_id' => $entryId, 'line_ids' => $sources]);
         }
     }

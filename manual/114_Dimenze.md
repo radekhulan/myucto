@@ -1202,8 +1202,8 @@ jen ke dni v účetním období alokace, i když zdroj zúčtováním fondu nen�
 jím může i později, třeba přeúčtováním protistrany na fond. Náhled i detail
 alokace na takový zdroj upozorní. Uzavřené období, které není schválené ani
 uzamčené, nejdřív znovu otevřete. Byla-li alokace výnosu už dříve zrušena
-v jiném účetním období, nejde zápis výnosu změnit tak, aby v něm přibylo
-zúčtování fondu, protože daňové posouzení by výnos nemohlo vyrovnat se zrušením
+v jiném účetním období, nejde zápis výnosu změnit tak, aby v něm nově
+vzniklo zúčtování fondu, protože daňové posouzení by výnos nemohlo vyrovnat se zrušením
 alokace.
 
 Při tvorbě váženého klíče lze načíst **Návrh vah podle výnosů**. Zdrojové
