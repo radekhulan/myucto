@@ -14,7 +14,7 @@ import J6DecisionFields from './J6DecisionFields.vue'
 import J6GroupRowPicker from './J6GroupRowPicker.vue'
 import { activeFacts, allowedValues, factsPayload, fieldsFor, missingRequired, ownControl, titlesFor, topField, type J6FormValues } from './j6DecisionForm'
 import { decisionFieldLabel, factFieldLabel, journalLineLabel, money, titleLabel } from './j6Labels'
-import { groupDecisionKind, type J6MergedGroup } from './j6SourceGroups'
+import { groupDecisionKind, PER_ROW_FACTS, type J6MergedGroup } from './j6SourceGroups'
 import { useJ6GroupWrite } from './useJ6GroupWrite'
 
 /**
@@ -48,7 +48,6 @@ const emit = defineEmits<{
 const { t, te, locale } = useI18n()
 
 /** Fakta, jejichž hodnota patří jednomu řádku (J6GroupTemplateCheck::PER_ROW_FACTS). */
-const PER_ROW_FACTS = new Set(['gross_interest_cents', 'withholding_cents'])
 const REGIMES = ['subject', 'exempt', 'out_of_scope']
 const METHODS = ['return', 'none', 'final_withholding', 'unbooked_addition', 'deferred']
 const INCOME_TREATMENTS = ['nonbusiness_activity', 'separate_taxable_income']
@@ -196,6 +195,17 @@ async function check(revision = props.draft.revision_no) {
   // Výsledek je pod formulářem: bez posunu by odmítnuté řádky zůstaly mimo viditelnou část panelu.
   if (result) void nextTick(() => resultBox.value?.scrollIntoView?.({ block: 'nearest' }))
 }
+/**
+ * Cesta ven z odmítnutých řádků (zápis jde jen bez nich): výběr se zúží na řádky, které ověření přijalo, a ověří se znovu.
+ * Odmítnuté řádky zůstanou nerozhodnuté pro rozhodnutí po řádku.
+ */
+async function excludeRefused() {
+  const result = writer.result.value
+  if (!result || !result.refused || !result.writable || running.value) return
+  selected.value = new Set(result.batches.flat().map(decision => decision.source_id))
+  writer.reset()
+  await check(result.revision)
+}
 async function write() {
   if (!canWrite.value) return
   message.value = ''
@@ -288,6 +298,10 @@ const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error =
           <p v-if="writer.result.value.unselected" class="text-neutral-700">{{ t('nonprofitTaxJ6.groups.checkUnselected', { count: writer.result.value.unselected }) }}</p>
           <template v-if="writer.result.value.refused">
             <p>{{ t('nonprofitTaxJ6.groups.refusedHint') }}</p>
+            <button v-if="writer.result.value.writable" type="button" data-test="group-exclude-refused" class="whitespace-nowrap" :class="btnOutline('warning')"
+              :disabled="running || busy || !editable" @click="excludeRefused">
+              <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.minus" /></svg>{{ t('nonprofitTaxJ6.groups.excludeRefused', { count: writer.result.value.refused }) }}
+            </button>
             <ul class="space-y-1" data-test="group-check-errors">
               <li v-for="error in errorRows" :key="error.source_id" data-test="group-check-error">
                 <strong>{{ error.line }}</strong><template v-if="error.field"> · {{ error.field }}</template>: {{ error.message }}

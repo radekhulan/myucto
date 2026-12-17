@@ -51,6 +51,7 @@ function sourceFilter(filter: J6SourceFilter): Record<string, string> {
   if (filter.activity_kind_id) out.activity_kind_id = String(filter.activity_kind_id)
   if (filter.decided) out.decided = filter.decided
   if (filter.source_id) out.source_id = filter.source_id
+  if (filter.group) out.group = filter.group
   return out
 }
 

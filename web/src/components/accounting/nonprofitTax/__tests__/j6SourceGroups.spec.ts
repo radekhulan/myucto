@@ -39,6 +39,7 @@ describe('source group summary', () => {
   it('allows group decisions only on a complete, current, editable draft without pending proposals and with a posture', () => {
     expect(groupBlock(capabilities(), true, true)).toBeNull()
     expect(groupBlock(capabilities(), false, true)).toBe('readOnly')
+    expect(groupBlock(capabilities({ source_complete: false, reason_code: 'nonprofit_tax_draft_source_not_captured' }), true, true)).toBe('sourceNotCaptured')
     expect(groupBlock(capabilities({ can_edit: false }), true, true)).toBe('readOnly')
     expect(groupBlock(capabilities({ reason_code: 'nonprofit_tax_draft_rules_changed' }), true, true)).toBe('rulesChanged')
     expect(groupBlock(capabilities({ source_stale: true }), true, true)).toBe('sourceStale')

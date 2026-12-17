@@ -5,13 +5,13 @@ import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput } from '@/components/ui/formStyles'
 import { dateLabel, money } from './j6Labels'
-import { groupSourceFilter, type J6MergedGroup } from './j6SourceGroups'
+import type { J6MergedGroup } from './j6SourceGroups'
 import { sourceViews, type J6SourceView } from './j6SourceView'
 
 /**
  * Výběr řádků skupiny pro skupinový zápis (rozdělení kohort, darů od různých dárců). Nabízí jen nerozhodnuté řádky
- * skupiny bez výjimky (seznam skupiny ze serveru); doklad, popis a protistranu ukazuje podle stránek podkladu
- * s filtrem účtu a druhu činnosti skupiny. Kontext stránky slouží jen k zobrazení a řazení na stránce.
+ * skupiny bez výjimky (seznam skupiny ze serveru); doklad, popis a protistranu ukazuje podle stránek podkladu s filtrem
+ * skupiny (server ho vyhodnotí klíčem skupiny, stránka tedy nese jen řádky skupiny). Řazení platí v rámci stránky.
  */
 const props = defineProps<{ supplierId: number; periodId: number; draftId: number; group: J6MergedGroup; selected: ReadonlySet<string> | null }>()
 const emit = defineEmits<{ done: [ids: Set<string> | null]; cancel: []; failed: [error: unknown] }>()
@@ -62,7 +62,7 @@ async function load(position: string | null) {
   loading.value = true
   try {
     const page = await nonprofitTaxJ6Api.draftSource(props.supplierId, props.periodId, props.draftId, position, PAGE_LIMIT,
-      { ...groupSourceFilter(props.group), decided: 'no' })
+      { group: props.group.key, decided: 'no' })
     if (current !== ticket) return
     views.value = sourceViews(page)
     after.value = page.after

@@ -12,7 +12,7 @@ import { useToast } from '@/composables/useToast'
 import J6GroupDecisionPanel from './J6GroupDecisionPanel.vue'
 import { activityKindLabel, activityLabel, codeLabel, loadActivityKinds, money, regimeLabel, titleLabel } from './j6Labels'
 import {
-  emptyGroups, exceptionCount, groupBlock, groupSourceFilter, groupState, mergeGroupPage, ROW_ONLY_BRANCHES, topCounts,
+  emptyGroups, exceptionCount, GROUP_BRANCHES, groupBlock, groupSourceFilter, groupState, mergeGroupPage, ROW_ONLY_BRANCHES, topCounts,
   type J6GroupBlock, type J6GroupState, type J6MergedGroup, type J6MergedGroups,
 } from './j6SourceGroups'
 
@@ -48,7 +48,7 @@ const emit = defineEmits<{
 const { t, te, locale } = useI18n()
 const toast = useToast()
 
-const BRANCHES = ['revenue', 'expense', 'expense:zero', 'fund_release', 'svj_owner', 'receipt', 'fund_decrease', 'unknown'] as const
+const BRANCHES = GROUP_BRANCHES
 const merged = shallowRef<J6MergedGroups>(emptyGroups())
 const loading = ref(false)
 const parts = ref(0)
@@ -63,13 +63,13 @@ let ticket = 0
 
 const block = computed(() => groupBlock(props.capabilities, props.editable, !!props.schema))
 const RESOLVE_ICONS: Partial<Record<J6GroupBlock, string>> = {
-  sourceStale: ICONS.uturn, rulesChanged: ICONS.uturn, sourceIncomplete: ICONS.eye, proposals: ICONS.clipboardCheck, noSchema: ICONS.edit,
+  sourceStale: ICONS.uturn, rulesChanged: ICONS.uturn, sourceNotCaptured: ICONS.uturn, sourceIncomplete: ICONS.eye, proposals: ICONS.clipboardCheck, noSchema: ICONS.edit,
 }
 /** Náprava blokace: obnova konceptu, zjištění, návrhy obnovy nebo postavení. Bez práva úprav není co napravit. */
 const resolveAction = computed(() => {
   const value = block.value
   if (!value || !RESOLVE_ICONS[value] || !(props.resolvable ?? []).includes(value)) return null
-  const restore = value === 'sourceStale' || value === 'rulesChanged'
+  const restore = value === 'sourceStale' || value === 'rulesChanged' || value === 'sourceNotCaptured'
   return { block: value, icon: RESOLVE_ICONS[value]!, disabled: restore && !!props.restoreDisabled, reason: restore ? props.restoreReason ?? null : null }
 })
 const groups = computed(() => [...merged.value.groups.values()].sort((a, b) => (a.account_code ?? '').localeCompare(b.account_code ?? '') || a.key.localeCompare(b.key)))

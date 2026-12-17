@@ -49354,11 +49354,13 @@
         "proposals": "Koncept má nevyřízené návrhy z obnovy. Nejdřív je převezměte nebo zamítněte, pak půjde rozhodovat po skupinách.",
         "sourceStale": "Podklady se od založení konceptu změnily. Nejdřív koncept obnovte.",
         "rulesChanged": "Pravidla výpočtu se od založení konceptu změnila. Nejdřív koncept obnovte.",
+        "sourceNotCaptured": "Koncept nemá zachycený neměnný podklad. Nejdřív koncept obnovte.",
         "noSchema": "Koncept nemá daňové postavení poplatníka. Zvolte ho a koncept obnovte, pak půjde rozhodovat po skupinách."
       },
       "blockedAction": {
         "sourceStale": "Obnovit koncept",
         "rulesChanged": "Obnovit koncept",
+        "sourceNotCaptured": "Obnovit koncept",
         "sourceIncomplete": "Zobrazit zjištění",
         "proposals": "Vyřídit návrhy obnovy",
         "noSchema": "Zvolit postavení"
@@ -49381,6 +49383,7 @@
       "checkExceptions": "Výjimky, které zůstávají na rozhodnutí po řádku: {count}",
       "checkUnselected": "Nevybrané řádky (nezapíší se): {count}",
       "refusedHint": "Šablonu nelze zapsat, dokud ji pravidla u některého řádku odmítají. Upravte šablonu, nebo odmítnuté řádky vyřaďte výběrem.",
+      "excludeRefused": "Vyřadit odmítnuté řádky z výběru ({count})",
       "moreErrors": "Další odmítnuté řádky: {count}",
       "written": "Zapsáno {done} z {total}",
       "stop": "Přerušit",

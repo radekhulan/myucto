@@ -122,10 +122,12 @@ describe('bounded nonprofit J6 HTTP v2 client', () => {
     calls.get.mockClear()
     await nonprofitTaxJ6Api.draftSource(4, 7, 11, null, 100, { account_id: 41, kind: 'expense', activity_kind_id: 77, decided: 'no' })
     await nonprofitTaxJ6Api.draftSource(4, 7, 11, 'opaque-filtered', 50, { kind: 'receipt' })
+    await nonprofitTaxJ6Api.draftSource(4, 7, 11, null, 100, { group: 'revenue|60|main|77|subject', decided: 'no' })
     await nonprofitTaxJ6Api.assessmentSource(4, 7, 13, 'opaque-assessment', 100, { activity_kind_id: 77 })
     expect(calls.get.mock.calls.map(call => [call[0], call[1]?.params])).toEqual([
       ['/accounting/periods/7/nonprofit-tax/drafts/11/source', { account_id: '41', kind: 'expense', activity_kind_id: '77', decided: 'no', limit: 100 }],
       ['/accounting/periods/7/nonprofit-tax/drafts/11/source', { kind: 'receipt', after: 'opaque-filtered', limit: 50 }],
+      ['/accounting/periods/7/nonprofit-tax/drafts/11/source', { decided: 'no', group: 'revenue|60|main|77|subject', limit: 100 }],
       ['/accounting/periods/7/nonprofit-tax/assessments/13/source', { activity_kind_id: '77', after: 'opaque-assessment', limit: 100 }],
     ])
   })

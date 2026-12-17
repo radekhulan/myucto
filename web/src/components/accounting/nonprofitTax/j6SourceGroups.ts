@@ -11,6 +11,10 @@ export interface J6MergedGroups { groups: Map<string, J6MergedGroup>; declaredCo
 
 /** Větve, které se rozhodují jen po řádku (J6SourceGroupKey::ROW_ONLY_BRANCHES): skupina je jen přehled. */
 export const ROW_ONLY_BRANCHES: ReadonlySet<string> = new Set(['fund_release', 'svj_owner', 'receipt', 'fund_decrease', 'unknown'])
+/** Větve klíče skupiny v pořadí filtru (J6SourceGroupKey::BRANCHES). */
+export const GROUP_BRANCHES = ['revenue', 'expense', 'expense:zero', 'fund_release', 'svj_owner', 'receipt', 'fund_decrease', 'unknown'] as const
+/** Fakta, která patří jednomu řádku (J6GroupTemplateCheck::PER_ROW_FACTS): šablona skupiny je nenabízí. */
+export const PER_ROW_FACTS: ReadonlySet<string> = new Set(['gross_interest_cents', 'withholding_cents'])
 
 export function emptyGroups(): J6MergedGroups {
   return { groups: new Map(), declaredCohorts: {} }
@@ -68,7 +72,7 @@ export function topCounts(map: Record<string, number>, limit = 5): { items: [str
   return { items: sorted.slice(0, limit), other: sorted.slice(limit).reduce((sum, [, count]) => sum + count, 0) }
 }
 
-export type J6GroupBlock = 'readOnly' | 'sourceIncomplete' | 'proposals' | 'sourceStale' | 'rulesChanged' | 'noSchema'
+export type J6GroupBlock = 'readOnly' | 'sourceIncomplete' | 'proposals' | 'sourceStale' | 'rulesChanged' | 'sourceNotCaptured' | 'noSchema'
 /**
  * Proč skupinový zápis nejde (null = jde): jen u úplného podkladu bez čekajících návrhů obnovy, nad aktuálním snímkem
  * a pravidly, s právem úprav a se zvoleným postavením (schéma rozhodnutí).
@@ -76,6 +80,8 @@ export type J6GroupBlock = 'readOnly' | 'sourceIncomplete' | 'proposals' | 'sour
 export function groupBlock(capabilities: J6Capabilities | null | undefined, editable: boolean, hasSchema: boolean): J6GroupBlock | null {
   if (!editable || !capabilities?.can_edit) return 'readOnly'
   if (capabilities.reason_code === 'nonprofit_tax_draft_rules_changed') return 'rulesChanged'
+  // Koncept bez neměnného snímku podkladu (založený před jeho zachycením) nemá zjištění, jen obnovu.
+  if (capabilities.reason_code === 'nonprofit_tax_draft_source_not_captured') return 'sourceNotCaptured'
   if (capabilities.source_stale === true) return 'sourceStale'
   if (!capabilities.source_complete) return 'sourceIncomplete'
   if ((capabilities.pending_proposals ?? 0) > 0) return 'proposals'

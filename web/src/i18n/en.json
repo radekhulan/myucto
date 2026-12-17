@@ -46599,11 +46599,13 @@
         "proposals": "The draft has pending restore proposals. Apply or dismiss them first, then you can decide by groups.",
         "sourceStale": "The source has changed since the draft was opened. Restore the draft first.",
         "rulesChanged": "The calculation rules have changed since the draft was opened. Restore the draft first.",
+        "sourceNotCaptured": "The draft has no captured immutable source. Restore the draft first.",
         "noSchema": "The draft has no tax posture of the taxpayer. Choose it and restore the draft, then you can decide by groups."
       },
       "blockedAction": {
         "sourceStale": "Restore draft",
         "rulesChanged": "Restore draft",
+        "sourceNotCaptured": "Restore draft",
         "sourceIncomplete": "Show findings",
         "proposals": "Handle restore proposals",
         "noSchema": "Choose posture"
@@ -46626,6 +46628,7 @@
       "checkExceptions": "Exceptions left for row-by-row decisions: {count}",
       "checkUnselected": "Rows not selected (will not be saved): {count}",
       "refusedHint": "The template cannot be saved while the rules refuse it for some row. Change the template or leave the refused rows out of the selection.",
+      "excludeRefused": "Remove refused rows from the selection ({count})",
       "moreErrors": "More refused rows: {count}",
       "written": "Saved {done} of {total}",
       "stop": "Stop",

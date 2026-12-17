@@ -174,6 +174,8 @@ export interface J6SourceFilter {
   decided?: 'yes' | 'no'
   /** Jeden řádek podkladu podle `id` (`line:<id>`); hledá se průchodem celého snímku jako ostatní filtry. */
   source_id?: string
+  /** Skupina řádků podle klíče skupiny (výběr řádků skupinového zápisu); server ji vyhodnotí stejným klíčem jako souhrn skupin. */
+  group?: string
 }
 /** Řádek deníku, na který se smí odkazovat `facts.receipt.line_id`; nabízí ho server stejným pravidlem, jakým ho potvrzení ověří. */
 /** Údaje řádku a zápisu mohou chybět (řádek bez kontextu); token je nedostane nikdy. */

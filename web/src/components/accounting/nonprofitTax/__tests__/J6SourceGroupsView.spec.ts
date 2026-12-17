@@ -80,8 +80,9 @@ describe('J6SourceGroups', () => {
     const cases: [Partial<J6Capabilities>, string][] = [
       [{ source_stale: true }, 'sourceStale'], [{ reason_code: 'nonprofit_tax_draft_rules_changed' }, 'rulesChanged'],
       [{ source_complete: false }, 'sourceIncomplete'], [{ pending_proposals: 2 }, 'proposals'],
+      [{ source_complete: false, reason_code: 'nonprofit_tax_draft_source_not_captured' }, 'sourceNotCaptured'],
     ]
-    const resolvable = ['sourceStale', 'rulesChanged', 'sourceIncomplete', 'proposals', 'noSchema', 'readOnly']
+    const resolvable = ['sourceStale', 'rulesChanged', 'sourceNotCaptured', 'sourceIncomplete', 'proposals', 'noSchema', 'readOnly']
     for (const [extra, block] of cases) {
       const wrapper = render({ capabilities: capabilities(extra), resolvable })
       await flushPromises()

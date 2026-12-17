@@ -113,7 +113,7 @@ describe('J6 workspace source groups', () => {
   it('resolves a stale snapshot from the group block by opening the restore panel with focus', async () => {
     const w = render(true)
     const stub = await groupsMode(w)
-    expect(stub.props('resolvable')).toEqual(['sourceStale', 'rulesChanged', 'noSchema'])
+    expect(stub.props('resolvable')).toEqual(['sourceStale', 'rulesChanged', 'sourceNotCaptured', 'noSchema'])
     expect(stub.props('restoreDisabled')).toBe(false)
     expect(w.find('[data-test=restore-panel]').exists()).toBe(false)
     stub.vm.$emit('resolve', 'sourceStale')

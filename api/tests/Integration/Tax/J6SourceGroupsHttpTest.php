@@ -314,6 +314,12 @@ final class J6SourceGroupsHttpTest extends TestCase
     public function testCheckAgreesWithThePreview(): void
     {
         $this->bulk(6, fn (int $index): array => [['602', '501', '518'][$index % 3], $this->kind]);
+        // Druhý náklad 501 je storno (záporná částka): celá uznatelná část nese znaménko řádku a náhled ji musí přijmout.
+        $storno = $this->pdo->prepare("SELECT l.entry_id FROM journal_entry_lines l JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
+            WHERE l.supplier_id=? AND l.account_id=? AND e.document_no='SYN-G-4'");
+        $storno->execute([$this->supplier, $this->accounts['501']]);
+        $this->pdo->prepare("UPDATE journal_entry_lines SET amount='4.00', side=IF(line_no=1,'credit','debit') WHERE supplier_id=? AND entry_id=?")
+            ->execute([$this->supplier, (int) $storno->fetchColumn()]);
         $draft = $this->open()['draft'];
         $path = $this->base() . '/drafts/' . $draft['id'];
         $revision = $this->patch($path, 'activities', $draft['revision_no'], [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetická činnost']]]);
@@ -332,7 +338,7 @@ final class J6SourceGroupsHttpTest extends TestCase
         self::assertSame([$expected, $expected], array_column($checked['decisions'], 'payload'), 'Rozhodnutí bez prázdných polí, jak je uloží PATCH.');
         $costTemplate = ['title' => 'nonbusiness_cost', 'evidence' => 'Syntetický účel', 'legal_basis' => 'Syntetický podklad'];
         [$status, $full] = $this->check($path, $revision, $cost, $costTemplate, 'full', $ids($cost));
-        self::assertSame([200, 0, [1000, 1000]], [$status, $full['refused'], array_column(array_column($full['decisions'], 'payload'), 'deductible_cents')]);
+        self::assertSame([200, 0, [1000, -400]], [$status, $full['refused'], array_column(array_column($full['decisions'], 'payload'), 'deductible_cents')], json_encode($full));
         [$status, $fixed] = $this->check($path, $revision, $zero, $costTemplate, 'full', $ids($zero));
         self::assertSame([200, 2, 'deductible_cents', []], [$status, $fixed['refused'], $fixed['errors'][0]['field'], $fixed['decisions']], json_encode($fixed));
         [$status, $none] = $this->check($path, $revision, $zero, $costTemplate, 'none', $ids($zero));
@@ -376,6 +382,18 @@ final class J6SourceGroupsHttpTest extends TestCase
         $camp = 'revenue|' . $this->accounts['644'] . '|main|' . $this->camp . '|out_of_scope';
         $revenue = 'revenue|' . $this->accounts['602'] . '|main|' . $this->kind . '|out_of_scope';
         $ids = fn (string $group): array => array_column($this->rows($path, $group, true), 'source_id');
+        // Výběr řádků skupiny jde přes filtr podkladu `group` (klíč skupiny, SSOT): úrok a tábor sdílí účet 644,
+        // filtr účtu ukáže oba řádky, filtr skupiny jen řádky skupiny shodné se seznamem skupiny.
+        [$status, $byAccount] = $this->http('GET', $path . '/source', query: ['account_id' => (string) $this->accounts['644'], 'limit' => '100']);
+        [$status, $byGroup] = $this->http('GET', $path . '/source', query: ['group' => $interest, 'decided' => 'no', 'limit' => '100']);
+        self::assertSame([200, 2, $ids($interest)], [$status, count($byAccount['rows']), array_column($byGroup['rows'], 'id')], json_encode($byGroup));
+        [, $groupOnly] = $this->http('GET', $path . '/source', query: ['group' => $interest, 'limit' => '100']);
+        self::assertSame($ids($interest), array_column($groupOnly['rows'], 'id'), 'Filtr jen skupinou (bez stavu rozhodnutí) se také uplatní.');
+        // Skupina patří do vazby kurzoru: kurzor stránky skupiny bez filtru skupiny neprojde.
+        [, $first] = $this->http('GET', $path . '/source', query: ['group' => $revenue, 'limit' => '1']);
+        self::assertNotNull($first['after'], json_encode($first));
+        self::assertSame(400, $this->http('GET', $path . '/source', query: ['limit' => '1', 'after' => $first['after']])[0]);
+        self::assertSame(400, $this->http('GET', $path . '/source', query: ['group' => 'revenue|0|main||'])[0]);
         $bank = ['title' => 'bank_interest', 'evidence' => 'Syntetický výpis', 'facts' => ['domestic_bank_account' => true, 'foundation_endowment' => false]];
         [$status, $body] = $this->check($path, $revision, $interest, $bank, null, $ids($interest));
         self::assertSame([422, 'nonprofit_tax_group_template_per_row', 'facts.gross_interest_cents'], [$status, $body['error']['code'], $body['error']['field'] ?? null]);

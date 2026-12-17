@@ -1,0 +1,21 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { GROUP_BRANCHES, PER_ROW_FACTS, ROW_ONLY_BRANCHES } from '../j6SourceGroups'
+
+// Seznamy klienta jsou kopie konstant serveru; bez vazby by nové pole na řádek panel nabídl a server odmítl až po ověření.
+const service = resolve(__dirname, '../../../../../../api/src/Service/Tax/Nonprofit/Authoritative')
+function phpList(file: string, name: string): string[] {
+  const source = readFileSync(resolve(service, file), 'utf8')
+  const match = source.match(new RegExp(`const array ${name} = \\[([^\\]]*)\\]`))
+  if (!match) throw new Error(`${name} not found in ${file}`)
+  return [...match[1]!.matchAll(/'([^']+)'/g)].map(item => item[1]!)
+}
+
+describe('J6 group constants match the server', () => {
+  it('keeps the branches, row-only branches and per-row facts in step with PHP', () => {
+    expect([...GROUP_BRANCHES]).toEqual(phpList('J6SourceGroupKey.php', 'BRANCHES'))
+    expect([...ROW_ONLY_BRANCHES]).toEqual(phpList('J6SourceGroupKey.php', 'ROW_ONLY_BRANCHES'))
+    expect([...PER_ROW_FACTS]).toEqual(phpList('J6GroupTemplateCheck.php', 'PER_ROW_FACTS'))
+  })
+})

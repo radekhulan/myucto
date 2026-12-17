@@ -167,6 +167,24 @@ describe('J6GroupDecisionPanel', () => {
     expect(find(wrapper, 'group-write').attributes('disabled')).toBeDefined()
   })
 
+  it('removes the refused rows from the selection, checks again and lets the accepted rows be written', async () => {
+    mocks.sourceGroupCheck.mockResolvedValueOnce({ revision: 4, checked: 2, refused: 1,
+      errors: [{ source_id: 'line:2', code: 'nonprofit_tax_facts_incomplete', field: 'title', message: 'Synthetic refusal' }], decisions: [decision('line:1')], lines: {} })
+      .mockResolvedValueOnce({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [decision('line:1')], lines: {} })
+    Element.prototype.scrollIntoView = vi.fn()
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-exclude-refused').text()).toContain('{"count":1}')
+    await find(wrapper, 'group-exclude-refused').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupCheck.mock.calls[1]![3]).toMatchObject({ revision: 4, source_ids: ['line:1'] })
+    expect(find(wrapper, 'group-selection').text()).toContain('{"count":1}')
+    expect(find(wrapper, 'group-exclude-refused').exists()).toBe(false)
+    expect(find(wrapper, 'group-write').attributes('disabled')).toBeUndefined()
+  })
+
   it('drops the previous check when the template changes', async () => {
     const wrapper = render()
     await fill(wrapper)

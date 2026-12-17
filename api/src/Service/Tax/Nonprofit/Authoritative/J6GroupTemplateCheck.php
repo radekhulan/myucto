@@ -192,7 +192,11 @@ final readonly class J6GroupTemplateCheck
         return $rows;
     }
 
-    /** Doložení druhu činnosti v konceptu (záznam po primárním klíči), null = nedoložený. */
+    /**
+     * Doložení druhu činnosti v konceptu (záznam po primárním klíči), null = nedoložený. Náhled čte týž `payload_json`
+     * přes {@see J6WorkingStore::activity()}, ale z pracovních tabulek výpočtu, které ověření nemá; obsah je shodný
+     * (parita drží J6SourceGroupsHttpTest, nedoložený druh i doložená činnost).
+     */
     private function activity(J6DraftContext $context, string $kind): ?array
     {
         $stmt = $this->db->pdo()->prepare('SELECT payload_json FROM nonprofit_tax_draft_activities WHERE supplier_id=? AND draft_id=? AND activity_kind_id=?');

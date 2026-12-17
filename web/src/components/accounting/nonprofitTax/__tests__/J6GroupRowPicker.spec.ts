@@ -35,7 +35,7 @@ describe('J6GroupRowPicker', () => {
     const wrapper = render()
     await flushPromises()
     expect(mocks.sourceGroupRows.mock.calls[0]!.slice(3)).toEqual([group.key, true, null])
-    expect(mocks.draftSource.mock.calls[0]![5]).toEqual({ account_id: 60, kind: 'revenue', activity_kind_id: 77, decided: 'no' })
+    expect(mocks.draftSource.mock.calls[0]![5]).toEqual({ group: 'revenue|60|main|77|subject', decided: 'no' })
     expect(ids(wrapper)).toEqual(['group-pick-line:1', 'group-pick-line:3', 'group-pick-line:5'])
     expect(wrapper.find('[data-test="group-pick-count"]').text()).toContain('"count":3,"total":3')
     // Vše vybráno = žádné omezení výběrem.
