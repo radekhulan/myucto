@@ -257,11 +257,8 @@ final class PurchaseInvoiceRepository
                     "SELECT EXISTS (
                               SELECT 1 FROM purchase_invoices pi
                                WHERE pi.supplier_id = ? AND pi.vendor_id = ?
-                                 AND (pi.document_kind = 'advance'
-                                      OR (pi.document_kind = 'tax_document' AND pi.parent_purchase_invoice_id IS NULL))
-                                 AND pi.status != 'cancelled'
                                  AND pi.id <> ?
-                                 AND " . PurchaseAdvanceDraw::drawableSql('pi') . "
+                                 AND " . self::advanceCandidateSql('pi') . "
                             )"
                 );
                 $q->execute([$supplierId, $vendorId, $id]);
@@ -1999,6 +1996,19 @@ final class PurchaseInvoiceRepository
         )->execute([$registerId !== null && $registerId > 0 ? $registerId : null, $id, $supplierId]);
     }
 
+    /**
+     * Vyúčtování s přeplatkem (`advance_overpayment`): odpočty záloh smí převýšit částku
+     * faktury ({@see \MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDeduction::assertPartialWithinInvoice()}).
+     * Smysl má jen u konečné faktury; u jiného druhu dokladu se uloží vždy 0.
+     */
+    public function setAdvanceOverpayment(int $id, int $supplierId, bool $overpayment): void
+    {
+        $this->db->pdo()->prepare(
+            "UPDATE purchase_invoices SET advance_overpayment = CASE WHEN document_kind = 'invoice' THEN ? ELSE 0 END
+              WHERE id = ? AND supplier_id = ?"
+        )->execute([$overpayment ? 1 : 0, $id, $supplierId]);
+    }
+
     /** Předvolená forma úhrady dodavatele; null = neurčeno (nebo sloupec ještě není). */
     private function vendorDefaultPaymentMethod(int $vendorId): ?string
     {
@@ -3691,6 +3701,20 @@ final class PurchaseInvoiceRepository
      * Jádro {@see advanceCandidates()} pro doklad, který ještě nemusí být uložený (editor
      * nové konečné faktury): dodavatel, měna a částka z formuláře, `$excludeId` = doklad sám.
      *
+     * Nabízí zálohové faktury a samostatné DDKP (nákup kartou) s kladnou částkou:
+     *   - zálohovou fakturu, dokud z ní něco zbývá, i když ji už čerpá jiná faktura,
+     *     převod nebo saldokonto ({@see PurchaseAdvanceDraw}),
+     *   - samostatný DDKP jen tehdy, když ho ještě nic nevyúčtovalo a dodavatel nemá
+     *     zálohovou fakturu bez DDKP na stejnou částku: takový DDKP k ní patří (převod
+     *     z účetního programu ho nemusel navázat) a faktura vyúčtuje zálohu, ne DDKP zvlášť.
+     *     Jinak by šla tatáž záloha odečíst dvakrát,
+     *   - opravný (záporný) DDKP ani zálohu s nulovou či zápornou částkou nikdy: nejde o úhradu,
+     *     kterou by konečná faktura mohla odečíst.
+     * Každý kandidát nese druh dokladu, způsob odpočtu (`deduction_mode`: `tax_document` =
+     * řádky podle DDKP, `opening` = řádek s DPH u zálohy z počátečních stavů, `header` =
+     * uhrazená záloha v hlavičce), čísla navázaných DDKP a zbytek k čerpání (`remaining`;
+     * null u zálohy odečítané hlavičkou, kterou zatím nic nečerpá).
+     *
      * @return list<array<string,mixed>>
      */
     public function advanceCandidatesFor(int $vendorId, int $currencyId, float $totalWithVat, int $supplierId, int $excludeId = 0): array
@@ -3702,21 +3726,20 @@ final class PurchaseInvoiceRepository
         $stmt = $this->db->pdo()->prepare(
             "SELECT pi.id, pi.varsymbol, pi.vendor_invoice_number, pi.document_kind,
                     pi.status, pi.issue_date, pi.total_with_vat, pi.paid_amount_invoice_ccy, cur.code AS currency,
-                    " . AdvanceSettledSql::purchase('pi') . " AS partially_drawn
+                    " . AdvanceSettledSql::purchase('pi') . " AS partially_drawn,
+                    " . \MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDeduction::advanceHasTaxDocumentSql('pi') . " AS has_tax_document,
+                    " . \MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDeduction::advanceFromOpeningSql('pi') . " AS opening_balance,
+                    (SELECT GROUP_CONCAT(COALESCE(NULLIF(td.vendor_invoice_number, ''), NULLIF(td.varsymbol, ''), CONCAT('#', td.id))
+                                         ORDER BY td.issue_date, td.id SEPARATOR ', ')
+                       FROM purchase_invoices td
+                      WHERE td.supplier_id = pi.supplier_id AND td.parent_purchase_invoice_id = pi.id
+                        AND td.document_kind = 'tax_document' AND td.status NOT IN ('draft', 'cancelled')) AS tax_document_numbers
                FROM purchase_invoices pi
                JOIN currencies cur ON cur.id = pi.currency_id
               WHERE pi.supplier_id = ?
                 AND pi.vendor_id = ?
-                -- Kromě zálohových faktur i SAMOSTATNÉ daňové doklady k platbě: u nákupu
-                -- placeného kartou je takový doklad jedinou zálohou, která existuje.
-                -- DDKP patřící k zálohové faktuře se nabízet nesmí — vyúčtuje se přes ni,
-                -- jinak by šla tatáž záloha vyúčtovat dvakrát.
-                AND (pi.document_kind = 'advance'
-                     OR (pi.document_kind = 'tax_document' AND pi.parent_purchase_invoice_id IS NULL))
-                AND pi.status != 'cancelled'
+                AND " . self::advanceCandidateSql('pi') . "
                 AND pi.id <> ?
-                -- Záloha už čerpaná jinou fakturou se nabízí, dokud z ní něco zbývá (PurchaseAdvanceDraw).
-                AND " . PurchaseAdvanceDraw::drawableSql('pi') . "
               ORDER BY (pi.currency_id = ?) DESC,
                        ABS(pi.total_with_vat - ?) ASC,
                        pi.issue_date DESC, pi.id DESC
@@ -3724,20 +3747,25 @@ final class PurchaseInvoiceRepository
         );
         $stmt->execute([$supplierId, $vendorId, $excludeId, $currencyId, $totalWithVat]);
         $draws = new PurchaseAdvanceDraw($this->db);
+        $deduction = new \MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDeduction($this->db);
         $own = $excludeId > 0 ? (new PurchaseAdvanceLinks($this->db))->advanceIds($supplierId, $excludeId) : [];
         $out = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
             if (in_array((int) $r['id'], $own, true)) {
                 continue;
             }
-            // Zbytek zálohy jen u zálohy, kterou už čerpá jiná faktura; nezaplacenou
-            // nevyúčtovanou zálohu lze navázat i předem.
+            $mode = (int) $r['has_tax_document'] === 1 ? 'tax_document' : ((int) $r['opening_balance'] === 1 ? 'opening' : 'header');
+            // Zbytek zálohy u zálohy, kterou už čerpá jiná faktura, a u zálohy odečítané
+            // řádky (DDKP, počáteční stavy); nezaplacenou nevyúčtovanou zálohu odečítanou
+            // hlavičkou lze navázat i předem.
             $remaining = null;
             if ((int) $r['partially_drawn'] === 1) {
                 $remaining = $draws->balance($supplierId, $r, $excludeId)['remaining'];
                 if ($remaining <= 0.005) {
                     continue;
                 }
+            } elseif ($mode !== 'header') {
+                $remaining = $deduction->deductionTotal($supplierId, (int) $r['id']);
             }
             $out[] = [
                 'id'                    => (int) $r['id'],
@@ -3749,9 +3777,42 @@ final class PurchaseInvoiceRepository
                 'total_with_vat'        => (float) $r['total_with_vat'],
                 'currency'              => (string) $r['currency'],
                 'remaining'             => $remaining,
+                'deduction_mode'        => $mode,
+                'opening_reason'        => $mode === 'opening' ? $deduction->openingAdvanceReason($supplierId, (int) $r['id']) : null,
+                'tax_document_numbers'  => $r['tax_document_numbers'] !== null && (string) $r['document_kind'] === 'advance'
+                    ? (string) $r['tax_document_numbers'] : null,
             ];
         }
         return $out;
+    }
+
+    /**
+     * Doklad `$alias` lze nabídnout konečné faktuře k odečtení zálohy ({@see advanceCandidatesFor()}):
+     *   - zálohová faktura s kladnou částkou, dokud ji lze čerpat ({@see PurchaseAdvanceDraw::drawableSql()}),
+     *   - SAMOSTATNÝ daňový doklad k platbě s kladnou částkou: u nákupu placeného kartou je
+     *     jedinou zálohou, která existuje. DDKP patřící k zálohové faktuře se nabízet nesmí
+     *     (vyúčtuje se přes ni), stejně jako samostatný DDKP, ke kterému má dodavatel zálohovou
+     *     fakturu bez DDKP na stejnou částku vystavenou nejpozději v den DDKP: patří k ní,
+     *     jen ho převod nenavázal. Jinak by šla tatáž záloha vyúčtovat dvakrát.
+     * Opravný (záporný) DDKP ani záloha s nulovou částkou nejsou úhrada k odečtení.
+     */
+    public static function advanceCandidateSql(string $alias): string
+    {
+        if (preg_match('/^[a-z_][a-z0-9_]*$/D', $alias) !== 1) {
+            throw new \InvalidArgumentException('Neplatný alias.');
+        }
+        return "({$alias}.total_with_vat > 0 AND {$alias}.status != 'cancelled'
+                 AND ({$alias}.document_kind = 'advance'
+                      OR ({$alias}.document_kind = 'tax_document' AND {$alias}.parent_purchase_invoice_id IS NULL
+                          AND NOT EXISTS (SELECT 1 FROM purchase_invoices own_adv
+                                           WHERE own_adv.supplier_id = {$alias}.supplier_id AND own_adv.vendor_id = {$alias}.vendor_id
+                                             AND own_adv.document_kind = 'advance' AND own_adv.currency_id = {$alias}.currency_id
+                                             AND own_adv.status NOT IN ('draft', 'cancelled')
+                                             AND own_adv.issue_date <= {$alias}.issue_date
+                                             AND ABS(own_adv.total_with_vat - {$alias}.total_with_vat) < 0.005
+                                             AND NOT " . \MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDeduction::advanceHasTaxDocumentSql('own_adv') . ")))
+                 -- Záloha už čerpaná jinou fakturou se nabízí, dokud z ní něco zbývá (PurchaseAdvanceDraw).
+                 AND " . PurchaseAdvanceDraw::drawableSql($alias) . ')';
     }
 
     /**
@@ -4861,6 +4922,9 @@ final class PurchaseInvoiceRepository
         $row['reverse_charge'] = isset($row['reverse_charge']) ? (bool) $row['reverse_charge'] : false;
         $row['prices_include_vat'] = isset($row['prices_include_vat']) ? (bool) $row['prices_include_vat'] : false;
         $row['is_fixed_asset'] = isset($row['is_fixed_asset']) ? (bool) $row['is_fixed_asset'] : false;
+        if (array_key_exists('advance_overpayment', $row)) {
+            $row['advance_overpayment'] = (bool) $row['advance_overpayment'];
+        }
         // §DM — jen v seznamu (list() ho počítá přes EXISTS). Podmíněně: v detailu sloupec
         // není a natvrdo dosazené false by lhalo o dokladu, který drobný majetek má.
         if (array_key_exists('has_small_asset', $row)) {

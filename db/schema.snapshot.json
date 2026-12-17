@@ -1373,7 +1373,8 @@
         "2467_payroll_attendance_apply_report.sql",
         "2468_payroll_monthly_wage_holiday_compensation.sql",
         "2469_payroll_run_employment_repairs.sql",
-        "2470_stock_items_sale_price_with_vat.sql"
+        "2470_stock_items_sale_price_with_vat.sql",
+        "2471_purchase_invoices_advance_overpayment.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -26239,6 +26240,7 @@
             "collation": "utf8mb4_unicode_ci",
             "columns": {
                 "advance_link_suggested_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "advance_overpayment": "tinyint(1) NOT NULL DEFAULT 0",
                 "advance_paid_amount": "decimal(12,2) NOT NULL DEFAULT 0.00",
                 "advance_purchase_invoice_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "amount_to_pay": "decimal(12,2) NULL DEFAULT NULL STORED GENERATED AS (`total_with_vat` - `advance_paid_amount`)",

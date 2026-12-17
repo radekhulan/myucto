@@ -23,11 +23,15 @@ use MyInvoice\Service\Accounting\PostingException;
  *     přepočet kurzem zálohy).
  * Faktury storno a koncepty se nepočítají.
  *
- * Zálohovou fakturu s daňovým dokladem k platbě (DDKP) čerpají konečné faktury odpočtovými
- * řádky: čerpání = jejich částka s DPH ({@see PurchaseAdvanceDeduction::drawnByOthers()},
- * tam se počítají i koncepty, protože jejich řádky už zálohu odečítají) a zbytek = DDKP
- * minus čerpání. Zálohu z počátečních stavů a samostatný DDKP vyúčtuje jediná faktura
- * ({@see PurchaseAdvanceLinks::assertShareable()}).
+ * Zálohovou fakturu s daňovým dokladem k platbě (DDKP) a zálohu z počátečních stavů čerpají
+ * konečné faktury odpočtovými řádky: čerpání = jejich částka s DPH
+ * ({@see PurchaseAdvanceDeduction::drawnByOthers()}, tam se počítají i koncepty, protože jejich
+ * řádky už zálohu odečítají) a zbytek = DDKP (záloha) minus čerpání. Samostatný DDKP vyúčtuje
+ * jediná faktura ({@see PurchaseAdvanceLinks::assertShareable()}).
+ *
+ * Do čerpání patří i řádky `purchase_advance_deductions` z převodu a ze saldokonta
+ * ({@see ledgerDrawnByOthers()}): převzatou zálohu, kterou převzaté konečné faktury čerpaly
+ * jen zčásti, nabídne MyÚčto další faktuře se zbytkem po nich.
  *
  * Korunová hodnota čerpání se bere z úhrad zálohy postupně ({@see czkPart()}), takže
  * všechna čerpání dají dohromady přesně koruny, které za zálohu odešly.
@@ -36,70 +40,103 @@ final class PurchaseAdvanceDraw
 {
     public function __construct(private readonly Connection $db) {}
 
-    /** Čerpání zálohy ostatními konečnými fakturami (bez `$finalId`), v měně zálohy. */
+    /**
+     * Čerpání zálohy ostatními konečnými fakturami (bez `$finalId`), v měně zálohy, ve stejné
+     * míře jako zbytek v {@see balance()}: u zálohy odečítané odpočtovými řádky (DDKP, počáteční
+     * stavy) s DPH, u ostatních uhrazenou částkou. Patří sem i čerpání z převodu a ze
+     * saldokonta ({@see ledgerDrawnByOthers()}), jinak by převzatá záloha čerpaná převzatými
+     * fakturami ukazovala celou částku jako zbytek a šla by odečíst podruhé.
+     */
     public function drawnByOthers(int $supplierId, int $advanceId, int $finalId): float
     {
         $deduction = new PurchaseAdvanceDeduction($this->db);
-        if ($deduction->taxDocuments($supplierId, $advanceId) !== []) {
-            // Záloha s DDKP: odpočtové řádky ostatních faktur (s DPH). Řádek čerpání nese jen
-            // jejich základ v Kč, proto se nesčítá. Přičte se uhrazená záloha v hlavičce faktur
-            // bez odpočtového řádku (neplátce ji smí odečíst v hlavičce), ať se nic nečerpá dvakrát.
-            $header = $this->db->pdo()->prepare(
-                "SELECT COALESCE(SUM(LEAST(f.advance_paid_amount, f.total_with_vat)), 0)
-                   FROM purchase_invoices f
-                  WHERE f.supplier_id = ? AND f.advance_purchase_invoice_id = ? AND f.id <> ?
-                    AND f.status NOT IN ('draft', 'cancelled')
-                    AND NOT " . PurchaseAdvanceDeduction::finalHasDeductionSql('f')
-            );
-            $header->execute([$supplierId, $advanceId, $finalId]);
-            return round($deduction->drawnGrossByOthers($supplierId, $advanceId, $finalId) + max(0.0, (float) $header->fetchColumn()), 2);
+        $header = $this->db->pdo()->prepare(
+            "SELECT COALESCE(SUM(LEAST(f.advance_paid_amount, f.total_with_vat)), 0)
+               FROM purchase_invoices f
+              WHERE f.supplier_id = ? AND f.advance_purchase_invoice_id = ? AND f.id <> ?
+                AND f.status NOT IN ('draft', 'cancelled')
+                AND NOT " . PurchaseAdvanceDeduction::finalHasDeductionSql('f')
+        );
+        $header->execute([$supplierId, $advanceId, $finalId]);
+        $headerDrawn = max(0.0, (float) $header->fetchColumn());
+        if ($deduction->requiresDeductionLine($supplierId, $advanceId)) {
+            // Záloha s DDKP nebo z počátečních stavů: odpočtové řádky ostatních faktur (s DPH)
+            // včetně čerpání převodu a saldokonta přepočteného na částku s DPH. Řádek čerpání
+            // document nese jen základ řádků v Kč, proto se nesčítá. Přičte se uhrazená záloha
+            // v hlavičce faktur bez odpočtového řádku (neplátce ji smí odečíst v hlavičce),
+            // ať se nic nečerpá dvakrát.
+            return round($deduction->drawnGrossByOthers($supplierId, $advanceId, $finalId) + $headerDrawn, 2);
         }
         $stmt = $this->db->pdo()->prepare(
-            "SELECT
-                (SELECT COALESCE(SUM(LEAST(f.advance_paid_amount, f.total_with_vat)), 0)
-                   FROM purchase_invoices f
-                  WHERE f.supplier_id = ? AND f.advance_purchase_invoice_id = ? AND f.id <> ?
-                    AND f.status NOT IN ('draft', 'cancelled')
-                    AND NOT " . PurchaseAdvanceDeduction::finalHasDeductionSql('f') . ")
-              + (SELECT COALESCE(SUM(COALESCE(pad.amount_foreign,
+            "SELECT COALESCE(SUM(COALESCE(pad.amount_foreign,
                          CASE WHEN UPPER(cur.code) = 'CZK' OR a.exchange_rate IS NULL OR a.exchange_rate <= 0 THEN pad.amount
                               ELSE ROUND(pad.amount / a.exchange_rate, 2) END)), 0)
-                   FROM purchase_advance_deductions pad
-                   JOIN purchase_invoices a ON a.id = pad.advance_invoice_id AND a.supplier_id = pad.supplier_id
-                   JOIN currencies cur ON cur.id = a.currency_id
-                   JOIN purchase_invoices pf ON pf.id = pad.final_invoice_id AND pf.supplier_id = pad.supplier_id
-                  WHERE pad.supplier_id = ? AND pad.advance_invoice_id = ? AND pad.final_invoice_id <> ?
-                    AND pf.status NOT IN ('draft', 'cancelled'))"
+               FROM purchase_advance_deductions pad
+               JOIN purchase_invoices a ON a.id = pad.advance_invoice_id AND a.supplier_id = pad.supplier_id
+               JOIN currencies cur ON cur.id = a.currency_id
+               JOIN purchase_invoices pf ON pf.id = pad.final_invoice_id AND pf.supplier_id = pad.supplier_id
+              WHERE pad.supplier_id = ? AND pad.advance_invoice_id = ? AND pad.final_invoice_id <> ?
+                AND pad.source = '" . PurchaseAdvanceLinks::SOURCE . "'
+                AND pf.status NOT IN ('draft', 'cancelled')"
         );
-        $stmt->execute([$supplierId, $advanceId, $finalId, $supplierId, $advanceId, $finalId]);
-        return round(max(0.0, (float) $stmt->fetchColumn()), 2);
+        $stmt->execute([$supplierId, $advanceId, $finalId]);
+        $ledger = $this->ledgerDrawnByOthers($supplierId, $advanceId, $finalId);
+        return round(max(0.0, $headerDrawn + (float) $stmt->fetchColumn() + $ledger['foreign']), 2);
+    }
+
+    /**
+     * Čerpání zálohy konečnými fakturami (bez `$finalId`), které nevzniklo vazbou v MyÚčtu:
+     * řádky `purchase_advance_deductions` ze zdroje `import` (převod z účetního programu)
+     * a `saldo` (Vyrovnat v saldokontu). Řádek nese korunovou částku, o kterou faktura
+     * snížila zálohu na 314 (u zálohy s uplatněnou daní základ), `foreign` je táž částka
+     * v měně zálohy. Nepočítá se storno faktury, ani faktura, která tutéž zálohu čerpá
+     * vazbou hlavičkou nebo odpočtovým řádkem (to se počítá jinde, nesmí se sečíst dvakrát).
+     *
+     * @return array{foreign:float, czk:float}
+     */
+    public function ledgerDrawnByOthers(int $supplierId, int $advanceId, int $finalId): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT COALESCE(SUM(COALESCE(pad.amount_foreign,
+                         CASE WHEN UPPER(cur.code) = 'CZK' OR a.exchange_rate IS NULL OR a.exchange_rate <= 0 THEN pad.amount
+                              ELSE ROUND(pad.amount / a.exchange_rate, 2) END)), 0) AS foreign_amount,
+                    COALESCE(SUM(pad.amount), 0) AS czk
+               FROM purchase_advance_deductions pad
+               JOIN purchase_invoices a ON a.id = pad.advance_invoice_id AND a.supplier_id = pad.supplier_id
+               JOIN currencies cur ON cur.id = a.currency_id
+               JOIN purchase_invoices pf ON pf.id = pad.final_invoice_id AND pf.supplier_id = pad.supplier_id
+              WHERE pad.supplier_id = ? AND pad.advance_invoice_id = ? AND pad.final_invoice_id <> ?
+                AND pad.source <> '" . PurchaseAdvanceLinks::SOURCE . "'
+                AND pf.status <> 'cancelled'
+                AND (pf.advance_purchase_invoice_id IS NULL OR pf.advance_purchase_invoice_id <> pad.advance_invoice_id)
+                AND NOT " . PurchaseAdvanceDeduction::finalDeductsAdvanceSql('pf', 'pad.advance_invoice_id')
+        );
+        $stmt->execute([$supplierId, $advanceId, $finalId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+        return ['foreign' => round(max(0.0, (float) ($row['foreign_amount'] ?? 0)), 2), 'czk' => round(max(0.0, (float) ($row['czk'] ?? 0)), 2)];
     }
 
     /**
      * Záloha `$alias` (alias v dotazu) se smí nabídnout další konečné faktuře: ještě není
-     * vyúčtovaná, nebo jde o zálohovou fakturu (i s DDKP), kterou čerpá jen vazba konečných
-     * faktur (hlavička, řádky document), a není z počátečních stavů. Jestli z ní něco
-     * zbývá, rozhodne {@see balance()}.
+     * vyúčtovaná, nebo jde o zálohovou fakturu (s DDKP i bez, z počátečních stavů i převzatou
+     * s čerpáním z převodu či saldokonta), ze které čerpají jednotlivé faktury po částech.
+     * Jestli z ní něco zbývá, rozhodne {@see balance()}. Samostatný DDKP (nákup kartou)
+     * vyúčtuje jediná faktura.
      */
     public static function drawableSql(string $alias): string
     {
         if (preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/D', $alias) !== 1) {
             throw new \InvalidArgumentException('Neplatný alias zálohy.');
         }
-        return '(NOT ' . \MyInvoice\Support\Sql\AdvanceSettledSql::purchase($alias) . "
-                 OR ({$alias}.document_kind = 'advance'
-                     AND NOT " . PurchaseAdvanceDeduction::advanceFromOpeningSql($alias) . "
-                     AND NOT EXISTS (SELECT 1 FROM purchase_advance_deductions drw_pad
-                                      WHERE drw_pad.supplier_id = {$alias}.supplier_id
-                                        AND drw_pad.advance_invoice_id = {$alias}.id
-                                        AND drw_pad.source <> '" . PurchaseAdvanceLinks::SOURCE . "')))";
+        return '(NOT ' . \MyInvoice\Support\Sql\AdvanceSettledSql::purchase($alias) . " OR {$alias}.document_kind = 'advance')";
     }
 
     /**
      * Stav čerpání zálohy v její měně: uhrazeno, čerpáno konečnými fakturami (bez `$finalId`)
-     * a zbytek. Záloha s DDKP má zbytek z DDKP (s DPH) po odpočtech ostatních faktur.
-     * `shareable` = zálohu smí čerpat další faktura (ne z počátečních stavů, ne samostatný
-     * DDKP a bez čerpání ze saldokonta či převodu).
+     * a zbytek. Záloha s DDKP má zbytek z DDKP (s DPH), záloha z počátečních stavů z celé
+     * zálohy (s DPH), obojí po odpočtech ostatních faktur a čerpání převodu a saldokonta.
+     * `shareable` = zálohu smí čerpat další faktura (zálohová faktura, ne samostatný DDKP
+     * už vyúčtovaný jinou fakturou).
      *
      * @param array<string,mixed> $advance řádek zálohy (id, status, total_with_vat, paid_amount_invoice_ccy, document_kind)
      * @return array{paid:float, drawn:float, remaining:float, shareable:bool}
@@ -113,19 +150,26 @@ final class PurchaseAdvanceDraw
             'SELECT 1 FROM purchase_invoices a WHERE a.id = ? AND a.supplier_id = ? AND ' . self::drawableSql('a')
         );
         $stmt->execute([$advanceId, $supplierId]);
-        $ddkp = (new PurchaseAdvanceDeduction($this->db))->taxDocumentGross($supplierId, $advanceId);
+        $deductible = (new PurchaseAdvanceDeduction($this->db))->deductionTotal($supplierId, $advanceId);
         return [
             'paid'      => $paid,
             'drawn'     => $drawn,
-            'remaining' => round(max(0.0, ($ddkp > 0.0 ? $ddkp : $paid) - $drawn), 2),
+            'remaining' => round(max(0.0, ($deductible > 0.0 ? $deductible : $paid) - $drawn), 2),
             'shareable' => $stmt->fetchColumn() !== false,
         ];
     }
 
-    /** Vyúčtovává zálohu (hlavičkou nebo řádkem document) i jiná faktura než `$finalId`? */
+    /**
+     * Čerpá zálohu i jiná faktura než `$finalId`: vazbou (hlavičkou nebo řádkem document),
+     * převodem nebo v saldokontu ({@see ledgerDrawnByOthers()})? Taková záloha se další
+     * faktuře připojí řádkem čerpání, ne hlavičkou: vazba hlavičkou by v saldokontu 314
+     * přiřadila záloze celou stranu čerpání faktury a s čerpáním po dvojicích se nesnese
+     * ({@see \MyInvoice\Repository\AdvanceDeductionRepository::assertLinkAllowed()}).
+     */
     public function isShared(int $supplierId, int $advanceId, int $finalId): bool
     {
-        return array_diff((new PurchaseAdvanceLinks($this->db))->finalIds($supplierId, $advanceId), [$finalId]) !== [];
+        return array_diff((new PurchaseAdvanceLinks($this->db))->finalIds($supplierId, $advanceId), [$finalId]) !== []
+            || $this->ledgerDrawnByOthers($supplierId, $advanceId, $finalId)['foreign'] > 0.005;
     }
 
     /**

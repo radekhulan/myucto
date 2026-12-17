@@ -269,6 +269,11 @@ final class CreatePurchaseInvoiceAction
             // Až PO recompute — volba dominantního kódu váží podle total_with_vat, které
             // kalkulátor dopočítává.
             $this->repo->syncHeaderClassificationFromItems($id, $supplierId);
+            // Vyúčtování s přeplatkem: příznak musí platit dřív, než kontrola odpočtů záloh
+            // ({@see PurchaseAdvanceLinks::sync()}) posoudí odpočty nad částku faktury.
+            if (array_key_exists('advance_overpayment', $body)) {
+                $this->repo->setAdvanceOverpayment($id, $supplierId, filter_var($body['advance_overpayment'], FILTER_VALIDATE_BOOLEAN));
+            }
             // Záloha vybraná už v editoru nového dokladu: vazba vzniká v téže transakci,
             // aby přijetí dokladu níž zaúčtovalo konečnou fakturu i s vyúčtováním zálohy.
             // Víc záloh (`advance_purchase_invoice_ids`): první jde do hlavičky, další se přidají

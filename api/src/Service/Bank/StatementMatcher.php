@@ -2189,7 +2189,8 @@ final class StatementMatcher
                     pi.exchange_rate, cur.code AS currency,
                     CASE WHEN pi.payment_variable_symbol = ? OR pi.varsymbol = ? OR pi.vendor_invoice_number = ? THEN 2 ELSE 1 END AS vs_match_rank
                FROM purchase_invoices pi LEFT JOIN currencies cur ON cur.id = pi.currency_id
-              WHERE pi.supplier_id = ? AND pi.document_kind = 'credit_note'
+              WHERE pi.supplier_id = ? AND " . \MyInvoice\Service\PurchaseInvoice\PurchaseRefundDocument::refundDocumentSql('pi') . "
+                -- Vratka dobropisu i přeplatku konečné faktury (vyúčtování záloh s přeplatkem).
                 -- 'paid' v setu ze stejného důvodu jako v matchPurchase(): dobropis bývá
                 -- označený za uhrazený ručně dřív, než dorazí výpis. Bez něj transakce
                 -- visí ve výpisu nespárovaná a úhrada se nezaúčtuje (221/321), takže
