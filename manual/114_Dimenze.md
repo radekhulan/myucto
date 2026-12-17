@@ -1208,10 +1208,10 @@ alokace.
 Alokace zúčtování fondu, která už v datech je, do daňového posouzení (podle
 pravidel s dary přes fond) nevstupuje: zdrojový řádek 648 zůstává zúčtováním fondu
 s vazbou na přijetí daru a kompenzace, cíle ani jejich zrušení se neposuzují.
-Výsledek je stejný jako u zúčtování bez alokace, alokaci proto rušit nemusíte.
-Chybějící činnost nebo předběžné daňové zařazení posouzení hlásí u zdrojového
-řádku; zdroj alokace měnit nejde, členění na něm proto doplníte až po zrušení
-alokace ke dni v jejím období.
+Výsledek je stejný jako u zúčtování bez alokace. Má-li zdrojový řádek činnost
+a předběžné daňové zařazení, alokaci rušit nemusíte. Chybí-li, posouzení je hlásí
+u zdrojového řádku; zdroj alokace měnit nejde, členění na něm proto doplníte až po
+zrušení alokace ke dni v jejím období.
 
 Při tvorbě váženého klíče lze načíst **Návrh vah podle výnosů**. Zdrojové
 období je samostatné a oba jeho krajní dny jsou zahrnuté. Návrh sčítá
