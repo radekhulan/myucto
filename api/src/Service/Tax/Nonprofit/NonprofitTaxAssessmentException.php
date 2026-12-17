@@ -18,6 +18,7 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
         public readonly ?string $field = null,
         public readonly ?string $sourceId = null,
         ?\Throwable $previous = null,
+        public readonly array $context = [],
     ) {
         parent::__construct($message, 0, $previous);
     }
@@ -46,12 +47,16 @@ final class NonprofitTaxAssessmentException extends \RuntimeException
     public function forSource(string $sourceId): self
     {
         if ($this->sourceId !== null || ($this->field === null && $this->errorCode !== 'nonprofit_tax_facts_incomplete')) return $this;
-        return new self($this->errorCode, $this->getMessage(), $this->httpStatus, $this->field, $sourceId, $this);
+        return new self($this->errorCode, $this->getMessage(), $this->httpStatus, $this->field, $sourceId, $this, $this->context);
     }
 
-    /** Doplňující pole chybové odpovědi (`source_id`, `field`); u chyby bez řádku a pole prázdné. @return array<string,string> */
+    /**
+     * Doplňující pole chybové odpovědi (`source_id`, `field` a kontext chyby, např. `joint` u nonprofit_tax_joint_changed,
+     * {@see J6JointChangeDetails}); u chyby bez řádku, pole a kontextu prázdné.
+     * @return array<string,mixed>
+     */
     public function details(): array
     {
-        return array_filter(['source_id' => $this->sourceId, 'field' => $this->field], static fn (?string $value): bool => $value !== null);
+        return array_filter(['source_id' => $this->sourceId, 'field' => $this->field], static fn (?string $value): bool => $value !== null) + $this->context;
     }
 }

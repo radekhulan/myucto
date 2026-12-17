@@ -825,6 +825,70 @@ final class J6JointAllocationCaptureTest extends TestCase
         $this->assertBothRefuseJointChanged(period: $this->next);
     }
 
+    public static function changedSourcesOfNextYearCancellation(): array
+    {
+        return ['přeúčtovaný zdroj' => ['account', 'rebook'], 'změněná částka' => ['amount', 'support'], 'smazaný zápis zdroje' => ['missing', 'support']];
+    }
+
+    /**
+     * Zdroj alokace zrušené v dalším roce (starší data), změněný dřív, než ho pojistka zamkla: obě období odmítnou 409
+     * a hláška pojmenuje alokaci (datum, důvod, zrušení) a zdrojový zápis (popis, datum, účet, strana a částka v alokaci
+     * a v deníku) bez interních id; id nese `error.joint` pro odkazy. Přeúčtovaný zdroj jde vrátit přeúčtováním zpět
+     * (náprava `rebook`) a obě období se pak sestaví; změněnou částku ani smazaný řádek vrátit nejde (`support`).
+     */
+    #[DataProvider('changedSourcesOfNextYearCancellation')]
+    public function testChangedSourceOfNextYearCancellationNamesAllocationAndRemedy(string $reason, string $remedy): void
+    {
+        $source = $this->post('100.00', true);
+        $entry = (int) $this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id=' . $source)->fetchColumn();
+        $batch = $this->allocate($source, 'apply');
+        $this->cancelInNextYear($batch['id'], 'cancel');
+        $other = (int) $this->pdo->query("SELECT id FROM chart_of_accounts WHERE supplier_id={$this->supplier} AND account_code='501'")->fetchColumn();
+        self::assertGreaterThan(0, $other, 'Osnova 504 musí mít účet 501.');
+        match ($reason) {
+            'account' => $this->pdo->prepare('UPDATE journal_entry_lines SET account_id=? WHERE supplier_id=? AND id=?')->execute([$other, $this->supplier, $source]),
+            'amount' => $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount+1 WHERE supplier_id=? AND entry_id=?')->execute([$this->supplier, $entry]),
+            'missing' => $this->deleteEntry($entry),
+        };
+        $expected = match ($remedy) {
+            'rebook' => \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6JointChangeDetails::MESSAGE_REBOOK,
+            default => $reason === 'missing' ? \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6JointChangeDetails::MESSAGE_MISSING
+                : \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6JointChangeDetails::MESSAGE_CHANGED,
+        };
+        foreach ([$this->period, $this->next] as $period) foreach (['source', 'summary', ''] as $route) {
+            [$status, $body] = $this->http('GET', rtrim('/periods/' . $period . '/nonprofit-tax/' . $route, '/'));
+            $error = $body['error'] ?? [];
+            self::assertSame([409, 'nonprofit_tax_joint_changed'], [$status, $error['code'] ?? null], $route . ': ' . json_encode($body));
+            $message = (string) $error['message'];
+            self::assertStringStartsWith($expected, $message, $route);
+            self::assertStringContainsString('alokace ze dne 30. 6. 2026 (Syntetická alokace), zrušená ke dni 5. 1. 2027', $message);
+            self::assertStringContainsString('zdrojový zápis Syntetický společný náklad ze dne 1. 6. 2026', $message);
+            self::assertStringContainsString('v alokaci účet 518 MD 100,00 Kč', $message);
+            self::assertStringNotContainsString((string) $source, preg_replace('/\d+[,.]\d{2}|\d{1,2}\. \d{1,2}\. \d{4}|účet \d+/u', '', $message), 'Hláška bez interních id.');
+            self::assertNotSame($message, \MyInvoice\I18n\ErrorCatalog::lookup($message, 'en'));
+            $joint = $error['joint'] ?? [];
+            self::assertSame([$reason, $remedy, 'source', $batch['id'], '2026-06-30', '2027-01-05', $source, $reason === 'missing' ? null : $entry, '518'],
+                [$joint['reason'] ?? null, $joint['remedy'] ?? null, $joint['role'] ?? null, $joint['batch_id'] ?? null, $joint['allocation_date'] ?? null,
+                    $joint['cancellation_date'] ?? null, $joint['line_id'] ?? null, array_key_exists('entry_id', $joint) ? $joint['entry_id'] : 'chybí', $joint['expected']['account_code'] ?? null]);
+            self::assertSame(match ($reason) { 'account' => ['account_code' => '501', 'side' => 'debit', 'amount' => '100.00'],
+                'amount' => ['account_code' => '518', 'side' => 'debit', 'amount' => '101.00'], 'missing' => null }, array_key_exists('actual', $joint) ? $joint['actual'] : 'chybí');
+        }
+        if ($remedy !== 'rebook') return;
+        $journal = $this->container->get(JournalEntryRepository::class);
+        $version = (int) $this->pdo->query('SELECT row_version FROM journal_entries WHERE id=' . $entry)->fetchColumn();
+        $journal->reassignLineAccounts($entry, $this->supplier, $version, [$source], $this->accounts['518']);
+        $this->assertSameAsLegacy(2);
+        $this->assertSameAsLegacy(3, $this->next);
+    }
+
+    private function deleteEntry(int $entry): void
+    {
+        foreach (['DELETE d FROM journal_entry_line_dimensions d JOIN journal_entry_lines l ON l.id=d.line_id WHERE l.supplier_id=? AND l.entry_id=?',
+            'DELETE FROM journal_entry_lines WHERE supplier_id=? AND entry_id=?', 'DELETE FROM journal_entries WHERE supplier_id=? AND id=?'] as $sql) {
+            $this->pdo->prepare($sql)->execute([$this->supplier, $entry]);
+        }
+    }
+
     public static function changedSourceOfCancelledAllocation(): array
     {
         return ['odúčtování' => [true], 'změna částky' => [false], 'přeúčtování na jiný účet' => [false, true],

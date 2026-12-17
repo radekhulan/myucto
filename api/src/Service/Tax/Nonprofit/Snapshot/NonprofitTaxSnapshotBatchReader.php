@@ -985,7 +985,9 @@ final class NonprofitTaxSnapshotBatchReader
         // Až po filtru definic účtů: řádek alokace na účtu bez platné definice k datu se nedá doložit (starší čtečka
         // ho nenajde v deníku období a odmítne stejně), jinak by původ cíle tiše převzal cíl sám.
         if ($out !== []) $this->applyAccountDefinitions($supplierId, $out, $currentRead);
-        if ($complete && count($out) !== count(array_unique($lineIds))) throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', 'Původní řádek společné alokace není dohledatelný.', 409);
+        if ($complete && count($out) !== count(array_unique($lineIds))) {
+            throw NonprofitTaxSourceRepository::jointLineMissing('Původní řádek společné alokace není dohledatelný.', array_values(array_diff(array_unique($lineIds), array_keys($out))));
+        }
         return $out;
     }
 

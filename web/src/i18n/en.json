@@ -46474,6 +46474,27 @@
     "incomeTreatments": {
       "nonbusiness_activity": "Non-business activity income (annual activity test)",
       "separate_taxable_income": "Separately taxable income (added to the tax base)"
+    },
+    "jointChange": {
+      "rebookIntro": "The source line of the joint allocation is posted to a different account than at allocation, so the sources cannot be compiled. Repost the line back to the account from the allocation (keep its side and amount); make any further correction of the source by reversing the entry and posting a new one.",
+      "changedIntro": "A joint allocation line in the ledger does not match the allocation (account, side or amount), so the sources cannot be compiled. The allocation state cannot be restored on the same line; only a data fix can repair the sources, please contact MyÚčto support.",
+      "missingIntro": "The source line of the joint allocation is no longer in the ledger (the entry was deleted or rewritten with new lines), so the sources cannot be compiled. It cannot be restored; only a data fix can repair the sources, please contact MyÚčto support.",
+      "allocation": "Allocation of {date} ({reason})",
+      "cancelled": ", cancelled as of {date}",
+      "sourceEntry": "Source entry: {label}, {date}",
+      "allocationEntry": "Allocation entry: {label}, {date}",
+      "noLabel": "no document number",
+      "expected": "In the allocation",
+      "actual": "In the ledger",
+      "missing": "In the ledger: the line is missing",
+      "line": "account {account}, {side} {amount}",
+      "sides": {
+        "debit": "Dr",
+        "credit": "Cr"
+      },
+      "rebook": "Repost back to account {account}",
+      "openEntry": "Open source entry",
+      "openAllocation": "Open allocation"
     }
   },
   "propertyPayments": {

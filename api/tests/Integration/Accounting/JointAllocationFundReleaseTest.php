@@ -71,7 +71,7 @@ final class JointAllocationFundReleaseTest extends TestCase
         $stmt = $pdo->prepare('SELECT account_code, id FROM chart_of_accounts WHERE supplier_id = ?');
         $stmt->execute([$this->supplier]);
         $this->accounts = array_map('intval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
-        foreach (['911' => 'equity', '648' => 'revenue', '649' => 'revenue', '221' => 'asset', '261' => 'asset', '518' => 'expense'] as $code => $type) {
+        foreach (['911' => 'equity', '648' => 'revenue', '649' => 'revenue', '221' => 'asset', '261' => 'asset', '518' => 'expense', '501' => 'expense'] as $code => $type) {
             if (isset($this->accounts[$code])) continue;
             $pdo->prepare('INSERT INTO chart_of_accounts (supplier_id, account_code, name, account_type) VALUES (?, ?, ?, ?)')
                 ->execute([$this->supplier, (string) $code, 'Syntetický účet ' . $code, $type]);
@@ -459,13 +459,16 @@ final class JointAllocationFundReleaseTest extends TestCase
 
     /**
      * Obchvat po krocích: výnos 648 na 649, protistrana na fond, výnos zpět na 648. Rozhoduje výsledný stav,
-     * poslední krok udělá zúčtování fondu a odmítne se.
+     * poslední krok udělá zúčtování fondu a odmítne se. Přeúčtování zdroje na 649 odmítne už zámek zdroje; zdroj
+     * přeúčtovaný na 649 dřív (starší data, mimo pojistky) se smí vrátit na 648 jen bez fondu v protistraně.
      */
     public function testLegacyCrossPeriodCancellationBlocksStepwiseRelease(): void
     {
         [$entry, $ids] = $this->legacyCancelledAllocation([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, true);
         $journal = $this->container->get(JournalEntryRepository::class);
-        $journal->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[1]], $this->accounts['649']);
+        $this->refusedSourceChange(fn () => $journal->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[1]], $this->accounts['649']));
+        $this->db->pdo()->prepare('UPDATE journal_entry_lines SET account_id = ? WHERE supplier_id = ? AND id = ?')
+            ->execute([$this->accounts['649'], $this->supplier, $ids[1]]);
         $journal->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[0]], $this->accounts['911']);
         $this->refusedFundChange(fn () => $journal->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[1]], $this->accounts['648']));
     }
@@ -525,14 +528,15 @@ final class JointAllocationFundReleaseTest extends TestCase
 
     /**
      * Obchvat přes nová `id`: přepis zápisu bez věcné změny (řádky bez `id`, jak je posílá PostingService), pak
-     * protistrana na fond. Zápis se pozná podle snímku, druhý krok se odmítne.
+     * protistrana na fond. Přepis by zdroj nahradil řádkem s novým `id`, odmítne ho zámek zdroje; protistrana
+     * na fond se pak odmítne jako zúčtování fondu.
      */
     public function testLegacyCrossPeriodCancellationBlocksReleaseAfterRewrite(): void
     {
-        [$entry] = $this->legacyCancelledAllocation([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, true);
+        [$entry, $ids] = $this->legacyCancelledAllocation([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, true);
         $journal = $this->container->get(JournalEntryRepository::class);
-        $journal->replace($entry, $journal->findForUpdate($entry, $this->supplier), $this->withoutIds($entry));
-        $ids = $this->entryLines($entry);
+        $this->refusedSourceChange(fn () => $journal->replace($entry, $journal->findForUpdate($entry, $this->supplier), $this->withoutIds($entry)));
+        self::assertSame($ids, $this->entryLines($entry));
         $this->refusedFundChange(fn () => $journal->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[0]], $this->accounts['911']));
     }
 
@@ -594,17 +598,20 @@ final class JointAllocationFundReleaseTest extends TestCase
             $entry, $this->supplier, $this->rowVersion($entry), [$ids[2]], $this->accounts['911']));
     }
 
-    /** Oprava částky zúčtování fondu, které už v zápisu je, prochází. */
-    public function testLegacyCrossPeriodCancellationAllowsAmountCorrectionOfRelease(): void
+    /**
+     * Oprava částky zúčtování fondu, které už v zápisu je, výměnou řádků: zúčtování nepřibývá, výměna by ale zdroj
+     * nahradila řádkem s jinou částkou a novým `id` (J6 by obě období odmítlo), odmítne ji zámek zdroje.
+     */
+    public function testLegacyCrossPeriodCancellationRefusesAmountCorrectionOfReleaseSource(): void
     {
         [$entry, $ids] = $this->legacyCancelledAllocation([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, true);
         $this->toFund($ids[0]);
-        $this->container->get(JournalEntryRepository::class)->replaceSomeLines($entry, $this->supplier, $this->rowVersion($entry), [$ids[0], $ids[1]], [
+        $this->refusedSourceChange(fn () => $this->container->get(JournalEntryRepository::class)->replaceSomeLines($entry, $this->supplier, $this->rowVersion($entry), [$ids[0], $ids[1]], [
             ['account_id' => $this->accounts['911'], 'side' => 'debit', 'amount' => '280.00'],
             ['account_id' => $this->accounts['648'], 'side' => 'credit', 'amount' => '280.00', 'dimensions' => $this->dimensions,
                 'dimension_origins' => array_fill_keys(array_keys($this->dimensions), ['origin' => 'explicit', 'ref' => null])],
-        ]);
-        self::assertCount(1, $this->linesOn($entry, '648'));
+        ]));
+        self::assertSame($ids, $this->entryLines($entry));
     }
 
     /** Pojistka se týká jen zápisu zdroje: jiný zápis s výnosem 648 smí dostat protistranu na fondu. */
@@ -617,14 +624,17 @@ final class JointAllocationFundReleaseTest extends TestCase
         self::assertSame([$ids[0]], $this->linesOn($other, '911'));
     }
 
-    /** Přepis zápisu, který už zúčtováním je, bez věcné změny zúčtování projde. */
-    public function testLegacyCrossPeriodCancellationAllowsRewriteOfAlreadyReleasedSource(): void
+    /**
+     * Přepis zápisu, který už zúčtováním je, bez věcné změny zúčtování: zúčtování nepřibývá (pojistka 648 projde),
+     * přepis ale zakládá nová `id` a zdroj by v deníku nebyl, odmítne ho zámek zdroje.
+     */
+    public function testLegacyCrossPeriodCancellationRefusesRewriteOfAlreadyReleasedSource(): void
     {
         [$entry, $ids] = $this->legacyCancelledAllocation([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, true);
         $this->toFund($ids[0]);
         $journal = $this->container->get(JournalEntryRepository::class);
-        $journal->replace($entry, $journal->findForUpdate($entry, $this->supplier), $this->withoutIds($entry));
-        self::assertCount(1, $this->linesOn($entry, '911'));
+        $this->refusedSourceChange(fn () => $journal->replace($entry, $journal->findForUpdate($entry, $this->supplier), $this->withoutIds($entry)));
+        self::assertSame($ids, $this->entryLines($entry));
     }
 
     /** @return list<array<string,mixed>> řádky zápisu bez `id`, jak je pro přepis posílá PostingService */
@@ -642,12 +652,115 @@ final class JointAllocationFundReleaseTest extends TestCase
         }, $lines);
     }
 
-    /** Zdroj na 649 zrušený v jiném období se smí přeúčtovat na 648 proti fondu: pojistka platí jen pro zdroje na 648. */
-    public function testLegacyCrossPeriodCancellationOf649SourceAllowsRebookTo648(): void
+    /**
+     * Zdroj na 649 zrušený v jiném období: přeúčtování na 648 proti fondu není přírůstkem zúčtování podle pojistky 648
+     * (zdroj na 648 nebyl), změnou účtu zdroje by ale J6 obě období odmítlo; odmítne ho zámek zdroje.
+     */
+    public function testLegacyCrossPeriodCancellationOf649SourceRefusesRebookTo648(): void
     {
         [$entry, $ids] = $this->legacyCancelledAllocation([['911', 'debit', '300.00', null], ['649', 'credit', '300.00', null]], 1, true);
-        $this->container->get(JournalEntryRepository::class)->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[1]], $this->accounts['648']);
-        self::assertSame([$ids[1]], $this->linesOn($entry, '648'));
+        $this->refusedSourceChange(fn () => $this->container->get(JournalEntryRepository::class)->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[1]], $this->accounts['648']));
+        self::assertSame([$ids[1]], $this->linesOn($entry, '649'));
+    }
+
+    /** @return array<string,array{0:string}> */
+    public static function sourceChanges(): array
+    {
+        return ['přeúčtování zdroje' => ['rebook'], 'výměna zdroje s jinou částkou' => ['amount'],
+            'přepis zápisu' => ['rewrite'], 'smazání zápisu' => ['delete']];
+    }
+
+    /**
+     * Zdroj alokace zrušené v jiném období starší verzí na kterémkoli účtu (tady náklad 518): v období alokace alokace
+     * dál platí a J6 v obou obdobích ověřuje zdroj podle `id`, účtu, strany a částky. Změna účtu, výměna řádku s jinou
+     * částkou, přepis i smazání zápisu by obě období trvale zablokovaly (409 nonprofit_tax_joint_changed); odmítnou se.
+     */
+    #[DataProvider('sourceChanges')]
+    public function testLegacyCrossPeriodCancellationLocksSourceOnAnyAccount(string $change): void
+    {
+        [$entry, $ids] = $this->legacyCancelledAllocation([['518', 'debit', '300.00', null], ['221', 'credit', '300.00', null]], 0, true);
+        $journal = $this->container->get(JournalEntryRepository::class);
+        $before = $this->lineStates($entry);
+        if ($change === 'delete') {
+            $response = $this->deleteEntry($entry);
+            self::assertSame(409, $response->getStatusCode(), (string) $response->getBody());
+            self::assertSame('allocation_legacy_cancellation_source_locked', json_decode((string) $response->getBody(), true)['error']['code'] ?? null, (string) $response->getBody());
+        } else {
+            $this->refusedSourceChange(match ($change) {
+                'rebook' => fn () => $journal->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[0]], $this->accounts['501']),
+                'amount' => fn () => $journal->replaceSomeLines($entry, $this->supplier, $this->rowVersion($entry), $ids, [
+                    ['account_id' => $this->accounts['518'], 'side' => 'debit', 'amount' => '280.00', 'dimensions' => $this->dimensions,
+                        'dimension_origins' => array_fill_keys(array_keys($this->dimensions), ['origin' => 'explicit', 'ref' => null])],
+                    ['account_id' => $this->accounts['221'], 'side' => 'credit', 'amount' => '280.00']]),
+                'rewrite' => fn () => $journal->replace($entry, $journal->findForUpdate($entry, $this->supplier), $this->withoutIds($entry)),
+            });
+        }
+        self::assertSame($before, $this->lineStates($entry));
+    }
+
+    /**
+     * Změny, které zdroj alokace zrušené v jiném období ponechají, projdou: přeúčtování protistrany, storno zápisu
+     * (doporučená oprava zdroje) i vrácení zdroje změněného dřív (starší data) přeúčtováním zpět na účet z alokace.
+     */
+    public function testLegacyCrossPeriodCancellationAllowsChangesKeepingSource(): void
+    {
+        [$entry, $ids] = $this->legacyCancelledAllocation([['518', 'debit', '300.00', null], ['221', 'credit', '300.00', null]], 0, true);
+        $journal = $this->container->get(JournalEntryRepository::class);
+        $journal->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[1]], $this->accounts['261']);
+        self::assertSame([$ids[1]], $this->linesOn($entry, '261'));
+        // Zdroj přeúčtovaný ještě před zámkem: vrácení na účet z alokace projde, další změna účtu ne.
+        $this->db->pdo()->prepare('UPDATE journal_entry_lines SET account_id = ? WHERE supplier_id = ? AND id = ?')
+            ->execute([$this->accounts['501'], $this->supplier, $ids[0]]);
+        $journal->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[1]], $this->accounts['221']);
+        $this->refusedSourceChange(fn () => $journal->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[0]], $this->accounts['649']));
+        $journal->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[0]], $this->accounts['518']);
+        self::assertSame([$ids[0]], $this->linesOn($entry, '518'));
+        $reversal = $this->container->get(PostingService::class)->reverseManual($this->supplier, $entry, ['entry_date' => '2097-02-01']);
+        self::assertGreaterThan(0, $reversal);
+        self::assertSame($ids, $this->entryLines($entry));
+    }
+
+    /** Zdroj alokace zrušené v témže období je volný: změna částky výměnou řádků i přepis zápisu projdou. */
+    public function testSamePeriodCancellationLeavesSourceFree(): void
+    {
+        [$entry, $ids] = $this->legacyCancelledAllocation([['518', 'debit', '300.00', null], ['221', 'credit', '300.00', null]], 0, false);
+        $journal = $this->container->get(JournalEntryRepository::class);
+        $journal->replaceSomeLines($entry, $this->supplier, $this->rowVersion($entry), $ids, [
+            ['account_id' => $this->accounts['518'], 'side' => 'debit', 'amount' => '280.00', 'dimensions' => $this->dimensions,
+                'dimension_origins' => array_fill_keys(array_keys($this->dimensions), ['origin' => 'explicit', 'ref' => null])],
+            ['account_id' => $this->accounts['221'], 'side' => 'credit', 'amount' => '280.00']]);
+        $journal->replace($entry, $journal->findForUpdate($entry, $this->supplier), $this->withoutIds($entry));
+        self::assertCount(1, $this->linesOn($entry, '518'));
+        self::assertNotContains($ids[0], $this->entryLines($entry));
+    }
+
+    private function refusedSourceChange(callable $work): void
+    {
+        try {
+            $work();
+            self::fail('Zdroj alokace zrušené v jiném období nesmí jít změnit.');
+        } catch (\MyInvoice\Service\Accounting\PostingException $e) {
+            self::assertSame(['allocation_legacy_cancellation_source_locked', 409], [$e->errorCode, $e->httpStatus], $e->getMessage());
+            self::assertNotEmpty($e->context['line_ids'] ?? []);
+            self::assertNotSame($e->getMessage(), ErrorCatalog::lookup($e->getMessage(), 'en'), $e->getMessage());
+        }
+    }
+
+    /** @return list<array{id:int,account_id:int,side:string,amount:string}> */
+    private function lineStates(int $entry): array
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT id, account_id, side, amount FROM journal_entry_lines WHERE supplier_id = ? AND entry_id = ? ORDER BY id');
+        $stmt->execute([$this->supplier, $entry]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    private function deleteEntry(int $entry): \Psr\Http\Message\ResponseInterface
+    {
+        $http = (new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('DELETE', '/api/accounting/journal/' . $entry)
+            ->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplier)
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER, ['id' => 1, 'role' => 'admin'])
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD, 'session');
+        return $this->container->get(\MyInvoice\Action\Accounting\JournalAction::class)->delete($http, new \Slim\Psr7\Response(), ['id' => (string) $entry]);
     }
 
     /** Výměna zdroje 648 i protistrany za nový řádek 648 proti fondu: nové `id` pojistku neobejde. */

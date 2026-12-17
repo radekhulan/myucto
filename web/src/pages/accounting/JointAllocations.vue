@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { api } from '@/api/client'
 import type { DimensionOverview } from '@/api/dimensions'
@@ -15,6 +15,7 @@ import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { dimensionValueName } from '@/utils/dimensionValueLabel'
 
 const { t, te } = useI18n()
+const route = useRoute()
 const auth = useAuthStore()
 const supplier = useSupplierStore()
 const canWrite = computed(() => auth.canWrite('accounting'))
@@ -81,10 +82,21 @@ async function run(work: (sid: number, current: () => boolean) => Promise<void>)
     }
   } finally { if (current()) busy.value = false }
 }
+/** Alokace z odkazu (`?batch=`), např. z hlášky daňového posouzení činností o změněném zdroji. */
+function linkedBatch(): number | null {
+  const value = route?.query.batch
+  const id = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : null
+  return id
+}
 async function load() {
   await run(async (sid, current) => {
     const [keys, overview, history] = await Promise.all([service.keys(sid), api.get<DimensionOverview>('/accounting/dimensions', { headers: { 'X-Supplier-Id': String(sid) } }), service.batches(sid)])
     if (current()) { versions.value = keys; catalog.value = overview.data; batches.value = history }
+    const linked = linkedBatch()
+    if (linked !== null) {
+      const result = await service.detail(sid, linked)
+      if (current()) { detail.value = result; cancelDate.value = ''; cancelReason.value = '' }
+    }
   })
 }
 function invalidate() { preview.value = null; applyToken = crypto.randomUUID() }

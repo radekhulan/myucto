@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting\Allocation;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\JointAllocationReadRepository;
+use MyInvoice\Repository\NonprofitTaxSourceRepository;
 use MyInvoice\Service\Accounting\JournalLineAmount;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitManualFundRelease;
@@ -22,6 +24,15 @@ use PDO;
  * podle strany a znaménka; přepis zápisu i výměna řádků zakládají nová `id`) a zúčtováním se nesmí stát řádek, který
  * v zápisu zůstává. Hlídá se celý zápis, ne jen zdrojový řádek, protože po přepisu se zdroj podle `id` nepozná.
  * Změna, která zúčtování ruší, snížení jeho částky nebo oprava analytiky existujícího zúčtování prochází.
+ *
+ * Zdroj takové alokace na kterémkoli účtu je navíc zamčený ({@see assertNoSourcesIn()}, {@see assertSourcesKept()}):
+ * v období alokace alokace dál platí a J6 v obou obdobích ověřuje zdroj podle `id` řádku, účtu, strany a částky
+ * proti snímku dávky (NonprofitTaxSourceRepository::jointLedgerLineMatches(), stejně jako u platné alokace). Změna
+ * zdroje by obě období trvale zablokovala (409 nonprofit_tax_joint_changed), zrušení přitom nejde vzít zpět. Zdroj
+ * proto nejde smazat, znovu zaúčtovat (přepis zakládá nová `id`), odúčtovat ani mu změnit účet, stranu nebo částku.
+ * Projde změna, která zdroj ponechá (jiné řádky, dimenze, popis), storno zápisu a vrácení zdroje do stavu z alokace
+ * (přeúčtování zpět na účet ze snímku). Pojistka 648 výše zůstává: zúčtováním fondu se zdroj stane i změnou
+ * protistrany, kterou zámek zdroje nepozná.
  */
 final class JointAllocationLegacyCancellationGuard
 {
@@ -30,8 +41,109 @@ final class JointAllocationLegacyCancellationGuard
     /**
      * @param list<array<string,mixed>> $currentLines řádky zápisu před změnou (s `id` a `account_id`)
      * @param list<array<string,mixed>> $replacementLines řádky po změně (zachované řádky s `id`, nové bez něj)
+     * @param bool $retainsLineIds false = změna vloží všechny řádky znovu s novými `id` (přepis zápisu), i když
+     *   náhradní řádky `id` nesou
      */
-    public function assertEntryChange(int $supplierId, int $entryId, array $currentLines, array $replacementLines): void
+    public function assertEntryChange(int $supplierId, int $entryId, array $currentLines, array $replacementLines, bool $retainsLineIds = true): void
+    {
+        $this->assertFundReleaseKept($supplierId, $entryId, $currentLines, $replacementLines);
+        $this->assertSourcesKept($supplierId, $entryId, $currentLines,
+            $retainsLineIds ? $replacementLines : array_map(static fn (array $l): array => array_diff_key($l, ['id' => true]), $replacementLines));
+    }
+
+    /**
+     * Zápisy, které se mažou, odúčtovávají nebo jinak mění celé (bez kontroly jednotlivých řádků), nesmí obsahovat zdroj
+     * alokace zrušené v jiném období.
+     * @param list<int> $entryIds
+     */
+    public function assertNoSourcesIn(int $supplierId, array $entryIds): void
+    {
+        $sources = $this->crossPeriodSources($supplierId, $entryIds);
+        if ($sources !== []) throw self::sourceLocked($sources);
+    }
+
+    /**
+     * Zdroj alokace zrušené v jiném období musí po změně zůstat týmž řádkem (`id`) a buď odpovídat snímku dávky, nebo
+     * mít stejný účet, stranu a částku jako před změnou (starší data, kde se zdroj změnil dřív, zámek dál nezhorší, ale
+     * jiné řádky zápisu jdou upravit). Vrácení do stavu z alokace tak projde.
+     * @param list<array<string,mixed>> $currentLines @param list<array<string,mixed>> $replacementLines
+     */
+    private function assertSourcesKept(int $supplierId, int $entryId, array $currentLines, array $replacementLines): void
+    {
+        $sources = $this->crossPeriodSources($supplierId, [$entryId]);
+        if ($sources === []) return;
+        $before = $after = [];
+        foreach ($currentLines as $line) if (isset($line['id'])) $before[(int) $line['id']] = self::ledgerState($line);
+        foreach ($replacementLines as $line) if (isset($line['id'])) $after[(int) $line['id']] = self::ledgerState($line);
+        $refused = [];
+        foreach ($sources as $source) {
+            $state = $after[$source['line_id']] ?? null;
+            if ($state !== null && (NonprofitTaxSourceRepository::jointLedgerLineMatches($state, $source['projection'])
+                || $state === ($before[$source['line_id']] ?? null))) continue;
+            $refused[] = $source;
+        }
+        if ($refused !== []) throw self::sourceLocked($refused);
+    }
+
+    /** @param array<string,mixed> $line @return array{account_id:int,side:string,signed_amount:string} */
+    private static function ledgerState(array $line): array
+    {
+        return ['account_id' => (int) $line['account_id'], 'side' => (string) $line['side'],
+            'signed_amount' => bcdiv((string) JournalLineAmount::signedCents(['amount' => $line['amount'] ?? 0, 'is_red_storno' => !empty($line['is_red_storno'])]), '100', 2)];
+    }
+
+    /** @param list<array{line_id:int,entry_id:int,batch_id:int,allocation_date:string,projection:array<string,mixed>}> $sources */
+    private static function sourceLocked(array $sources): PostingException
+    {
+        return new PostingException('allocation_legacy_cancellation_source_locked',
+            'Řádek zápisu je zdrojem společné alokace zrušené v jiném účetním období, než je období alokace. V období alokace alokace dál platí a daňové posouzení činností ověřuje její zdroj, proto zdrojový řádek nejde smazat, znovu zaúčtovat ani změnit jeho účet, stranu nebo částku. Opravu zdroje proveďte stornem zápisu a novým zápisem.',
+            409, ['entry_ids' => array_values(array_unique(array_column($sources, 'entry_id'))),
+                'line_ids' => array_values(array_unique(array_column($sources, 'line_id'))),
+                'batch_ids' => array_values(array_unique(array_column($sources, 'batch_id'))),
+                'allocation_date' => $sources[0]['allocation_date']]);
+    }
+
+    /**
+     * Zdroje alokací zrušených v jiném účetním období, než je období alokace, v daných zápisech: řádek a zápis podle
+     * snímku dávky a projekce zdroje ({@see JointAllocationReadRepository::sourceProjection()}). Období zrušení se bere
+     * z jeho zápisu, stejně jako v J6. Dávek se zrušením je ve firmě málo; bez nich dotaz nic nečte.
+     * @param list<int> $entryIds
+     * @return list<array{line_id:int,entry_id:int,batch_id:int,allocation_date:string,projection:array<string,mixed>}>
+     */
+    public function crossPeriodSources(int $supplierId, array $entryIds): array
+    {
+        $entryIds = array_values(array_unique(array_map('intval', $entryIds)));
+        $rows = [];
+        foreach (array_chunk($entryIds, 500) as $chunk) {
+            $marks = implode(',', array_fill(0, count($chunk), '?'));
+            $stmt = $this->db->pdo()->prepare("SELECT b.id, b.target_date, b.snapshot_json
+                FROM joint_allocation_cancellations c
+                JOIN joint_allocation_batches b ON b.supplier_id = c.supplier_id AND b.id = c.batch_id
+                JOIN journal_entries r ON r.supplier_id = c.supplier_id AND r.id = c.reversal_entry_id
+                WHERE c.supplier_id = ? AND r.period_id <> CAST(JSON_VALUE(b.snapshot_json, '$.period_id') AS UNSIGNED)
+                  AND EXISTS (SELECT 1 FROM JSON_TABLE(b.snapshot_json, '$.source_lines[*]' COLUMNS (entry_id BIGINT UNSIGNED PATH '$.entry_id')) s
+                      WHERE s.entry_id IN ({$marks}))
+                ORDER BY b.id");
+            $stmt->execute([$supplierId, ...$chunk]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $rows[(int) $row['id']] = $row;
+        }
+        $wanted = array_flip($entryIds);
+        $out = [];
+        foreach ($rows as $batchId => $row) {
+            $snapshot = json_decode((string) $row['snapshot_json'], true, flags: JSON_THROW_ON_ERROR);
+            foreach ($snapshot['source_lines'] ?? [] as $source) {
+                if (!isset($wanted[(int) $source['entry_id']])) continue;
+                $out[] = ['line_id' => (int) $source['id'], 'entry_id' => (int) $source['entry_id'], 'batch_id' => $batchId,
+                    'allocation_date' => (string) $row['target_date'], 'projection' => JointAllocationReadRepository::sourceProjection($source)];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * @param list<array<string,mixed>> $currentLines @param list<array<string,mixed>> $replacementLines
+     */
+    private function assertFundReleaseKept(int $supplierId, int $entryId, array $currentLines, array $replacementLines): void
     {
         $accountIds = array_values(array_unique(array_map(static fn (array $l): int => (int) $l['account_id'], [...$currentLines, ...$replacementLines])));
         if ($accountIds === []) return;

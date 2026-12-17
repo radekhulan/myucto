@@ -49265,6 +49265,27 @@
     "incomeTreatments": {
       "nonbusiness_activity": "Příjem nepodnikatelské činnosti (roční test činnosti)",
       "separate_taxable_income": "Samostatně zdanitelný příjem (přičte se k základu)"
+    },
+    "jointChange": {
+      "rebookIntro": "Zdrojový řádek společné alokace je v deníku na jiném účtu než při alokaci, proto podklady nejde sestavit. Přeúčtujte řádek zpět na účet z alokace (stranu a částku ponechte); další opravu zdroje proveďte stornem zápisu a novým zápisem.",
+      "changedIntro": "Řádek společné alokace v deníku nesouhlasí s alokací (účet, strana nebo částka), proto podklady nejde sestavit. Stav z alokace na témže řádku vrátit nejde; podklady opraví jen zásah do dat, obraťte se na podporu MyÚčto.",
+      "missingIntro": "Zdrojový řádek společné alokace už v deníku není (zápis byl smazán nebo přepsán s novými řádky), proto podklady nejde sestavit. Obnovit ho nejde; podklady opraví jen zásah do dat, obraťte se na podporu MyÚčto.",
+      "allocation": "Alokace ze dne {date} ({reason})",
+      "cancelled": ", zrušená ke dni {date}",
+      "sourceEntry": "Zdrojový zápis: {label}, {date}",
+      "allocationEntry": "Zápis alokace: {label}, {date}",
+      "noLabel": "bez čísla dokladu",
+      "expected": "V alokaci",
+      "actual": "V deníku",
+      "missing": "V deníku: řádek chybí",
+      "line": "účet {account}, {side} {amount}",
+      "sides": {
+        "debit": "MD",
+        "credit": "D"
+      },
+      "rebook": "Přeúčtovat zpět na účet {account}",
+      "openEntry": "Otevřít zdrojový zápis",
+      "openAllocation": "Otevřít alokaci"
     }
   },
   "propertyServiceLifecycle": {

@@ -79,6 +79,7 @@ final class J6NonprofitTaxAction
         private readonly J6SourcePageContext $sourceContext,
         private readonly J6SourceFilterScan $filterScan,
         private readonly J6ReceiptCandidates $receiptCandidates,
+        private readonly \MyInvoice\Infrastructure\Database\Connection $db,
     ) {}
 
     public function source(Request $request, Response $response, array $args): Response
@@ -865,6 +866,10 @@ final class J6NonprofitTaxAction
         } catch (NonprofitTaxAssessmentException | TaxReturnException $error) {
             // TaxReturnException nese čtení právního profilu DPPO (J6LegalProfileMatch::context). Chyba řádku nese source_id
             // a pole rozhodnutí (NonprofitTaxAssessmentException::details), editor ji ukáže u pole a plocha označí řádek.
+            // Nesouhlas se společnou alokací pojmenuje alokaci a řádek (plocha nabídne odkazy a nápravu).
+            if ($error instanceof NonprofitTaxAssessmentException) {
+                $error = \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6JointChangeDetails::describe($this->db, $this->currentSupplierId($request), $error);
+            }
             return Json::error($response, $error->errorCode, $error->getMessage(), $error->httpStatus,
                 $error instanceof NonprofitTaxAssessmentException ? $error->details() : []);
         } catch (\InvalidArgumentException $error) {

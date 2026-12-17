@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { reactive } from 'vue'
 
-const mocks = vi.hoisted(() => ({ keys: vi.fn(), candidates: vi.fn(), preview: vi.fn(), apply: vi.fn(), batches: vi.fn(), detail: vi.fn(), cancel: vi.fn(), get: vi.fn(), write: true, supplier: { currentSupplierId: 1 } }))
+const mocks = vi.hoisted(() => ({ keys: vi.fn(), candidates: vi.fn(), preview: vi.fn(), apply: vi.fn(), batches: vi.fn(), detail: vi.fn(), cancel: vi.fn(), get: vi.fn(), write: true, supplier: { currentSupplierId: 1 }, route: { query: {} as Record<string, string> } }))
+vi.mock('vue-router', () => ({ useRoute: () => mocks.route, RouterLink: { template: '<a><slot /></a>' } }))
 vi.mock('@/api/jointAllocations', () => ({ jointAxes: ['activity', 'activity_kind', 'tax_regime'], jointAllocationsApi: mocks }))
 vi.mock('@/api/client', () => ({ api: { get: mocks.get } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => mocks.write }) }))
@@ -33,6 +34,7 @@ const section = (key: string) => wrapper!.findAll('section').find(item => item.f
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.write = true
+  mocks.route.query = {}
   useSupplierStore().currentSupplierId = 1
   mocks.keys.mockResolvedValue([version]); mocks.batches.mockResolvedValue([])
   mocks.get.mockResolvedValue({ data: { types: [], values: [{ id: 91, name: 'Synthetic room A' }, { id: 92, name: 'Synthetic room B' }] } })
@@ -243,4 +245,11 @@ it('warns in the cancellation form of every batch', async () => {
   render(true); await flushPromises()
   await button('detail').trigger('click'); await flushPromises()
   expect(wrapper!.find('[data-test="cancel-period-restricted-detail"]').exists()).toBe(true)
+})
+
+it('opens the allocation from a link with its id', async () => {
+  mocks.route.query = { batch: '33' }
+  render(); await flushPromises()
+  expect(mocks.detail).toHaveBeenCalledWith(1, 33)
+  expect(section('detail').text()).toContain('Synthetic actual use')
 })

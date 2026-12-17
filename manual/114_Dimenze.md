@@ -1238,11 +1238,19 @@ běžný řádek se svým členěním. Zdrojový doklad pak jde opravit i odúč
 Posouzení potvrzené dřív platí dál, dokud zdroj neopravíte. Opravíte-li zdroj
 zrušené alokace v roce, který je ještě otevřený, posouzení zastará a potvrďte ho
 znovu. Rozepsaný koncept z dřívějška obnovte. Byla-li alokace dříve zrušena
-v jiném účetním období, než je období alokace, v období alokace platí: účet,
-stranu ani částku zdrojového řádku neměňte a zdrojový zápis nemažte. Po takové
-změně podklady daňového posouzení obou období původ cílů alokace nedoloží
-a skončí chybou, dokud zdrojový řádek nevrátíte do původní podoby. Opravu
-zaúčtujte samostatným opravným zápisem.
+v jiném účetním období, než je období alokace, v období alokace platí a její
+zdrojový řádek zůstává zamčený: zdrojový zápis nejde smazat, znovu zaúčtovat ani
+změnit účet, stranu nebo částku zdrojového řádku. Storno zápisu, členění
+a přeúčtování ostatních řádků zápisu projdou; opravu zdroje zaúčtujte stornem
+a novým zápisem.
+Změnil-li se zdrojový řádek dřív, podklady daňového posouzení obou období původ
+cílů alokace nedoloží a skončí chybou. Hláška uvede alokaci (datum, důvod,
+zrušení) a zdrojový zápis s účtem, stranou a částkou v alokaci a v deníku
+a nabídne odkazy na zápis a na alokaci. Zdrojový řádek přeúčtovaný na jiný účet
+vrátíte přeúčtováním zpět na účet z alokace (Účetnictví → Přeúčtovat doklady),
+odkaz z hlášky formulář předvyplní. Změněnou stranu nebo částku ani smazaný či
+přepsaný řádek vrátit nejde; podklady pak opraví jen zásah do dat, obraťte se
+na podporu MyÚčto.
 
 Náhled a historii může číst uživatel s právem číst účetnictví. Klíče,
 zaúčtování a storno vyžadují právo zápisu a přihlášení přes web nebo API

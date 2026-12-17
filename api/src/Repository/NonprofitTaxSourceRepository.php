@@ -220,7 +220,7 @@ final class NonprofitTaxSourceRepository
         if (isset($references[$lineId])) return $references[$lineId]['resolved'];
         $seen[$lineId] = true;
         $rows = $this->ledgerRows($supplierId, 'l.id = ?', [$lineId], $currentRead);
-        if (count($rows) !== 1) throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', 'Původní náklad společné alokace není dohledatelný.', 409);
+        if (count($rows) !== 1) throw self::jointLineMissing('Původní náklad společné alokace není dohledatelný.', [$lineId]);
         $line = $rows[0];
         $stmt = $this->db->pdo()->prepare('SELECT b.id FROM joint_allocation_batches b
             LEFT JOIN joint_allocation_cancellations c ON c.batch_id = b.id AND c.supplier_id = b.supplier_id
@@ -326,12 +326,32 @@ final class NonprofitTaxSourceRepository
         return implode('|', $cell) . '#' . implode('|', $splits);
     }
 
+    /**
+     * Ověření řádku deníku proti projekci společné alokace (účet, strana a částka se znaménkem), SSOT pro obě čtečky
+     * podkladů J6 i pojistku zdrojů alokací zrušených v jiném období (JointAllocationLegacyCancellationGuard).
+     * Kontext chyby (`joint`) nese dávku a řádek; čitelné označení doplní {@see \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6JointChangeDetails}.
+     */
     public static function assertJointLedgerLine(array $actual, array $projected): void
     {
-        if ((int) $actual['account_id'] !== $projected['account_id'] || $actual['side'] !== $projected['side']
-            || self::cents($actual['signed_amount']) !== (int) $projected['signed_amount_cents']) {
-            throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', 'Deník nesouhlasí s neměnnou společnou alokací.', 409);
+        if (!self::jointLedgerLineMatches($actual, $projected)) {
+            throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', 'Deník nesouhlasí s neměnnou společnou alokací.', 409,
+                context: ['joint' => ['reason' => 'changed', 'batch_id' => (int) $projected['batch_id'], 'line_id' => (int) ($projected['line_id'] ?? $actual['id'] ?? 0),
+                    'role' => (string) $projected['role']]]);
         }
+    }
+
+    /** @param array{account_id:int|string,side:string,signed_amount:string} $actual @param array<string,mixed> $projected */
+    public static function jointLedgerLineMatches(array $actual, array $projected): bool
+    {
+        return (int) $actual['account_id'] === (int) $projected['account_id'] && $actual['side'] === $projected['side']
+            && self::cents((string) $actual['signed_amount']) === (int) $projected['signed_amount_cents'];
+    }
+
+    /** Chybějící řádek společné alokace v deníku (smazaný, přepsaný nebo vyřazený filtrem definic účtů). @param list<int> $lineIds */
+    public static function jointLineMissing(string $message, array $lineIds): NonprofitTaxAssessmentException
+    {
+        return new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', $message, 409,
+            context: ['joint' => ['reason' => 'missing', 'line_id' => (int) ($lineIds[0] ?? 0), 'line_ids' => array_values(array_map('intval', $lineIds))]]);
     }
 
     /**
