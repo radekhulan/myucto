@@ -99,7 +99,7 @@ final class JointAllocationLegacyCancellationGuard
             FROM joint_allocation_cancellations c
             JOIN joint_allocation_batches b ON b.supplier_id = c.supplier_id AND b.id = c.batch_id
             JOIN journal_entries r ON r.supplier_id = c.supplier_id AND r.id = c.reversal_entry_id
-            JOIN JSON_TABLE(b.snapshot_json, '$.source_lines[*]' COLUMNS (id BIGINT UNSIGNED PATH '$.id', entry_id BIGINT UNSIGNED PATH '$.entry_id', account_code VARCHAR(20) PATH '$.account_code')) s
+            JOIN JSON_TABLE(b.snapshot_json, '$.source_lines[*]' COLUMNS (id BIGINT UNSIGNED PATH '$.id', entry_id BIGINT UNSIGNED PATH '$.entry_id', account_code VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci PATH '$.account_code')) s
             WHERE c.supplier_id = ? AND s.entry_id = ? AND s.account_code LIKE ?
               AND r.period_id <> CAST(JSON_VALUE(b.snapshot_json, '$.period_id') AS UNSIGNED)
             ORDER BY s.id");
