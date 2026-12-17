@@ -1,0 +1,138 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Přepočet čerpání přijatých záloh (324) vydanými fakturami převzatými z POHODY.
+ *
+ * Dřívější převod přiřazoval čerpání podle data od nejstarší zálohy odběratele, bez ohledu
+ * na číslo zálohy v položce „Odpočet zálohy …" a na datum vystavení zálohy. Nástroj
+ * přepočítá importovaná čerpání (`invoice_advance_deductions`, zdroj `import`) pravidlem
+ * převodu a nahradí jen ta, která nesouhlasí. Čerpání zadané v saldokontu nemění.
+ * Pravidla jsou v {@see \MyInvoice\Service\Migration\Pohoda\PohodaIssuedAdvanceDeductionRepair}.
+ *
+ * Vypíše řádky ke smazání a k zapsání, faktury s nepřiřazeným čerpáním (a proč) a kontrolní
+ * součty před a po: součet čerpání a nevyčerpané zálohy podle saldokonta 324.
+ *
+ * Použití:
+ *   php api/bin/repair-pohoda-advance-deductions.php --supplier=45                  # nanečisto
+ *   php api/bin/repair-pohoda-advance-deductions.php --supplier=45 --commit
+ *   php api/bin/repair-pohoda-advance-deductions.php --supplier=45 --include-closed # i uzavřená účetní období
+ *   php api/bin/repair-pohoda-advance-deductions.php --supplier=45 --quiet          # jen souhrn
+ */
+
+if (PHP_SAPI !== 'cli') {
+    exit("Pouze z příkazové řádky.\n");
+}
+
+require __DIR__ . '/../vendor/autoload.php';
+
+use MyInvoice\Bootstrap;
+use MyInvoice\Service\Migration\Pohoda\PohodaIssuedAdvanceDeductionRepair;
+use MyInvoice\Service\Migration\Pohoda\PohodaIssuedAdvanceDeductions;
+
+$commit = in_array('--commit', $argv, true);
+$quiet = in_array('--quiet', $argv, true);
+$includeClosed = in_array('--include-closed', $argv, true);
+$supplierId = null;
+foreach (array_slice($argv, 1) as $arg) {
+    if (str_starts_with($arg, '--supplier=')) {
+        $id = filter_var(substr($arg, 11), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($id === false) {
+            fwrite(STDERR, "Neplatné --supplier.\n");
+            exit(2);
+        }
+        $supplierId = $id;
+    } elseif (!in_array($arg, ['--commit', '--quiet', '--include-closed'], true)) {
+        fwrite(STDERR, "Neznámý parametr {$arg}.\n");
+        exit(2);
+    }
+}
+if ($supplierId === null) {
+    fwrite(STDERR, "Zadejte --supplier=ID.\n");
+    exit(2);
+}
+
+$money = static fn (float $v): string => number_format($v, 2, ',', ' ');
+$methods = [
+    PohodaIssuedAdvanceDeductions::METHOD_SYMBOL => 'symbol',
+    PohodaIssuedAdvanceDeductions::METHOD_TEXT   => 'text položky',
+    PohodaIssuedAdvanceDeductions::METHOD_DATE   => 'podle data',
+];
+$reasons = [
+    PohodaIssuedAdvanceDeductions::UNMATCHED_SYMBOL => 'zálohy podle párovacího symbolu nemají zůstatek',
+    PohodaIssuedAdvanceDeductions::UNMATCHED_TEXT   => 'zálohy uvedené v textu položek nemají zůstatek nebo jsou vystavené po faktuře',
+    PohodaIssuedAdvanceDeductions::UNMATCHED_DATE   => 'odběratel nemá zálohu se zůstatkem vystavenou do DUZP',
+    'pair_exists'                                   => 'dvojici už spojuje čerpání v saldokontu',
+];
+
+$report = Bootstrap::buildContainer()->get(PohodaIssuedAdvanceDeductionRepair::class)->run($supplierId, $commit, $includeClosed);
+
+echo ($commit ? '' : '[NANEČISTO] ') . "Čerpání přijatých záloh převzatá z POHODY, firma {$supplierId}" . PHP_EOL;
+$counts = ['changed' => 0, 'unchanged' => 0, 'skipped' => 0];
+foreach ($report['finals'] as $f) {
+    $counts[$f['status']]++;
+}
+printf("Konečné faktury s převzatým čerpáním: %d (ke změně %d, beze změny %d, ponecháno %d)\n",
+    count($report['finals']), $counts['changed'], $counts['unchanged'], $counts['skipped']);
+
+$pairs = static fn (array $list): string => $list === [] ? '-' : implode(', ', array_map(
+    static fn (array $p): string => $p['advance_no'] . ' ' . number_format($p['amount'], 2, ',', ' '), $list));
+if (!$quiet) {
+    foreach ($report['finals'] as $f) {
+        if ($f['status'] === 'unchanged' && $f['warnings'] === []) {
+            continue;
+        }
+        printf("\nFaktura %s (#%d, DUZP %s): %s\n", $f['final_no'], $f['final_id'], $f['tax_date'] ?? '-',
+            $f['status'] === 'changed' ? 'ZMĚNA' : ($f['status'] === 'skipped' ? 'ponecháno, ' . $f['reason'] : 'beze změny'));
+        printf("  před: %s\n", $pairs($f['before']));
+        if ($f['status'] === 'changed') {
+            printf("  po:   %s\n", $pairs($f['after']));
+        }
+        foreach ($f['warnings'] as $w) {
+            echo "  UPOZORNĚNÍ: {$w}\n";
+        }
+    }
+    if ($report['delete'] !== []) {
+        echo PHP_EOL . 'Řádky ke smazání (' . count($report['delete']) . '):' . PHP_EOL;
+        foreach ($report['delete'] as $r) {
+            printf("  - #%d  faktura %-14s záloha %-14s %14s Kč\n", $r['id'], $r['final_no'], $r['advance_no'], $money($r['amount']));
+        }
+    }
+    if ($report['insert'] !== []) {
+        echo PHP_EOL . 'Řádky k zapsání (' . count($report['insert']) . '):' . PHP_EOL;
+        foreach ($report['insert'] as $r) {
+            printf("  + faktura %-14s záloha %-14s %14s Kč  (%s)\n", $r['final_no'], $r['advance_no'], $money($r['amount']), $methods[$r['method']] ?? $r['method']);
+        }
+    }
+}
+if ($report['unmatched'] !== []) {
+    echo PHP_EOL . 'Nepřiřazené čerpání (' . count($report['unmatched']) . ' faktur):' . PHP_EOL;
+    foreach ($report['unmatched'] as $u) {
+        printf("  faktura %-14s %14s Kč  %s\n", $u['final_no'], $money($u['amount']), $reasons[$u['reason']] ?? $u['reason']);
+    }
+}
+
+$b = $report['totals']['before'];
+$a = $report['totals']['after'];
+echo PHP_EOL . 'Kontrolní součty            před              po         rozdíl' . PHP_EOL;
+$line = static fn (string $label, float $x, float $y) => printf("  %-22s %14s  %14s  %13s\n", $label, $money($x), $money($y), $money(round($y - $x, 2)));
+$line('čerpání celkem', (float) $b['deductions'], (float) $a['deductions']);
+$line('z toho převzaté', (float) $b['imported'], (float) $a['imported']);
+$line('nevyčerpané zálohy 324', (float) $b['open_advances'], (float) $a['open_advances']);
+$line('přečerpané zálohy 324', (float) $b['overdrawn'], (float) $a['overdrawn']);
+printf("  %-22s %14d  %14d\n", 'otevřených záloh', $b['open_count'], $a['open_count']);
+printf("  %-22s %14d  %14d\n", 'přečerpaných faktur', $b['overdeducted_finals'], $a['overdeducted_finals']);
+
+$diff = round((float) $a['deductions'] - (float) $b['deductions'], 2);
+if (abs($diff) >= 0.005) {
+    $lost = array_sum(array_column($report['unmatched'], 'amount'));
+    echo PHP_EOL . 'Součet čerpání se mění o ' . $money($diff) . ' Kč: '
+        . ($diff < 0
+            ? 'část převzatého čerpání nemá podle pravidla zálohu (viz Nepřiřazené čerpání, celkem ' . $money($lost) . ' Kč); dřív čerpala zálohu jiné faktury nebo vystavenou po DUZP.'
+            : 'faktury dostaly čerpání, které jim převod dřív nepřiřadil, protože jejich zálohy čerpala jiná faktura.')
+        . PHP_EOL;
+}
+if (!$commit && $report['delete'] !== []) {
+    echo PHP_EOL . 'Nic nezměněno. Změny zapíše spuštění s --commit.' . PHP_EOL;
+}

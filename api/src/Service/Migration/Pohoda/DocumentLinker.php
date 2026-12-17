@@ -8,7 +8,6 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\PohodaImportRepository;
 use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
-use MyInvoice\Service\Accounting\AdvanceSettlementEvidenceReader;
 use MyInvoice\Service\Accounting\DocumentLockService;
 use MyInvoice\Service\Accounting\FiscalCalendar;
 use MyInvoice\Service\Accounting\OtherItemException;
@@ -1329,105 +1328,33 @@ final class DocumentLinker
 
     /**
      * Čerpání přijatých záloh (324) konečnou fakturou bez vazby na zálohu: POHODA ho vede jen
-     * řádkem zápisu faktury na zálohový účet. Zrcadlo odpočtu u přijatých záloh
-     * ({@see inferAdvanceSettlements()}): faktura čerpá zálohy téhož odběratele od nejstarší,
-     * nejvýš do jejich zůstatku (`invoice_advance_deductions`). Opakovaný převod nic nezdvojí.
+     * řádkem zápisu faktury na zálohový účet. Faktura čerpá zálohy podle párovacího symbolu,
+     * čísla zálohy v textu položek, a jen bez odkazu podle data, vždy jen zálohy vystavené
+     * do DUZP ({@see PohodaIssuedAdvanceDeductions}). Výsledek je `invoice_advance_deductions`
+     * se zdrojem `import`. Opakovaný převod nic nezdvojí: faktura s čerpáním se znovu nepáruje.
      */
     private function inferIssuedAdvanceDeductions(PohodaContext $ctx): void
     {
-        $pdo = $this->db->pdo();
         $s = $ctx->supplierId;
-        $account = "(ca.account_code LIKE '324%' OR COALESCE(pa.account_code, '') LIKE '324%')";
-        $advanceAccount = "fca.account_code LIKE '324%'";
-        $bankReceipt = AdvanceSettlementEvidenceReader::proformaBankReceiptCzkSql($advanceAccount);
-        $cashReceipt = AdvanceSettlementEvidenceReader::proformaCashReceiptCzkSql($advanceAccount);
-        $fallback = IssuedCzkAmounts::allocationSql('ipf', 'ip.amount', 'ip.amount');
-        $advances = [];
-        $bySymbol = [];
-        foreach ($pdo->query(
-            "SELECT ipf.id, ipf.client_id, ipf.varsymbol,
-                    (SELECT COALESCE(SUM(CASE WHEN ipf.import_amount_to_pay_czk IS NULL THEN ip.amount
-                                             ELSE COALESCE({$bankReceipt}, {$cashReceipt}, {$fallback}) END), 0)
-                       FROM invoice_payments ip WHERE ip.supplier_id = ipf.supplier_id AND ip.invoice_id = ipf.id) AS paid,
-                    (SELECT COALESCE(SUM(l.signed_amount), 0) FROM invoices ch
-                       JOIN journal_entries e ON e.supplier_id = ch.supplier_id AND e.source_type = 'invoice' AND e.source_id = ch.id AND e.reversed_by IS NULL
-                       JOIN journal_entry_lines l ON l.entry_id = e.id AND l.side = 'debit'
-                       JOIN chart_of_accounts ca ON ca.id = l.account_id LEFT JOIN chart_of_accounts pa ON pa.id = ca.parent_id
-                      WHERE ch.supplier_id = ipf.supplier_id AND ch.parent_invoice_id = ipf.id AND {$account}) AS linked,
-                    (SELECT COALESCE(SUM(iad.amount), 0) FROM invoice_advance_deductions iad WHERE iad.supplier_id = ipf.supplier_id AND iad.advance_invoice_id = ipf.id) AS deducted
-               FROM invoices ipf
-              WHERE ipf.supplier_id = {$s} AND ipf.invoice_type = 'proforma' AND ipf.status NOT IN ('draft', 'cancelled')
-              ORDER BY ipf.issue_date, ipf.id"
-        )->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            $advances[(int) $r['id']] = ['client' => (int) $r['client_id'], 'left' => round((float) $r['paid'] - (float) $r['linked'] - (float) $r['deducted'], 2)];
-            $symbol = preg_replace('/\D+/', '', (string) $r['varsymbol']) ?? '';
-            if ($symbol !== '') {
-                $bySymbol[$symbol][(int) $r['id']] = true;
-            }
-        }
-        if ($advances === []) {
+        $plan = (new PohodaIssuedAdvanceDeductions($this->db))
+            ->plan($s, null, [], null, static fn (array $f): bool => $ctx->skipsDate($f['entry_date']));
+        if ($plan['deductions'] === []) {
             return;
         }
-        // Čerpání, které POHODA páruje symbolem zálohy na řádku konečné faktury.
-        $deduct = $pdo->prepare("INSERT IGNORE INTO invoice_advance_deductions (supplier_id, final_invoice_id, advance_invoice_id, amount, source, created_by) VALUES (?, ?, ?, ?, 'import', ?)");
-        foreach ($pdo->query(
-            "SELECT f.id, p.pairing_symbol, MAX(e.entry_date) AS entry_date, SUM(l.signed_amount) AS amount
-               FROM invoices f
-               JOIN journal_entries e ON e.supplier_id = f.supplier_id AND e.source_type = 'invoice' AND e.source_id = f.id AND e.reversed_by IS NULL
-               JOIN journal_entry_lines l ON l.entry_id = e.id AND l.side = 'debit'
-               JOIN journal_line_pairing p ON p.supplier_id = l.supplier_id AND p.entry_id = l.entry_id AND p.line_no = l.line_no
-               JOIN chart_of_accounts ca ON ca.id = l.account_id LEFT JOIN chart_of_accounts pa ON pa.id = ca.parent_id
-              WHERE f.supplier_id = {$s} AND f.invoice_type = 'invoice' AND f.parent_invoice_id IS NULL
-                AND f.status NOT IN ('draft', 'cancelled') AND {$account}
-                AND NOT EXISTS (SELECT 1 FROM invoice_advance_deductions iad WHERE iad.supplier_id = f.supplier_id AND iad.final_invoice_id = f.id)
-              GROUP BY f.id, p.pairing_symbol"
-        )->fetchAll(PDO::FETCH_ASSOC) as $f) {
-            if ($ctx->skipsDate($f['entry_date'])) {
-                continue;
-            }
-            $amount = round((float) $f['amount'], 2);
-            foreach (array_keys($bySymbol[preg_replace('/\D+/', '', (string) $f['pairing_symbol']) ?? ''] ?? []) as $advanceId) {
-                if ($amount < 0.01 || $advances[$advanceId]['left'] < 0.01) {
-                    continue;
-                }
-                $take = round(min($amount, $advances[$advanceId]['left']), 2);
-                $deduct->execute([$s, (int) $f['id'], $advanceId, number_format($take, 2, '.', ''), $ctx->userOrNull()]);
-                $advances[$advanceId]['left'] = round($advances[$advanceId]['left'] - $take, 2);
-                $amount = round($amount - $take, 2);
-                $ctx->protocol->count(self::STEP_PAYMENTS, 'advance_deduction_by_symbol');
+        $deduct = $this->db->pdo()->prepare("INSERT IGNORE INTO invoice_advance_deductions (supplier_id, final_invoice_id, advance_invoice_id, amount, source, created_by) VALUES (?, ?, ?, ?, 'import', ?)");
+        $keys = [
+            PohodaIssuedAdvanceDeductions::METHOD_SYMBOL => 'advance_deduction_by_symbol',
+            PohodaIssuedAdvanceDeductions::METHOD_TEXT   => 'advance_deduction_by_text',
+            PohodaIssuedAdvanceDeductions::METHOD_DATE   => 'advance_deduction_inferred',
+        ];
+        foreach ($plan['deductions'] as $finalId => $advances) {
+            foreach ($advances as $advanceId => $amount) {
+                $deduct->execute([$s, $finalId, $advanceId, number_format($amount, 2, '.', ''), $ctx->userOrNull()]);
+                $ctx->protocol->count(self::STEP_PAYMENTS, $keys[$plan['methods'][$finalId][$advanceId]]);
             }
         }
-        $finals = $pdo->query(
-            "SELECT f.id, f.client_id, MIN(e.entry_date) AS entry_date, SUM(l.signed_amount) AS debit
-               FROM invoices f
-               JOIN journal_entries e ON e.supplier_id = f.supplier_id AND e.source_type = 'invoice' AND e.source_id = f.id AND e.reversed_by IS NULL
-               JOIN journal_entry_lines l ON l.entry_id = e.id AND l.side = 'debit'
-               JOIN chart_of_accounts ca ON ca.id = l.account_id LEFT JOIN chart_of_accounts pa ON pa.id = ca.parent_id
-              WHERE f.supplier_id = {$s} AND f.invoice_type = 'invoice' AND f.parent_invoice_id IS NULL
-                AND f.status NOT IN ('draft', 'cancelled') AND {$account}
-                AND NOT EXISTS (SELECT 1 FROM invoice_advance_deductions iad WHERE iad.supplier_id = f.supplier_id AND iad.final_invoice_id = f.id)
-              GROUP BY f.id, f.client_id
-              ORDER BY entry_date, f.id"
-        )->fetchAll(PDO::FETCH_ASSOC);
-        foreach ($finals as $f) {
-            if ($ctx->skipsDate($f['entry_date'])) {
-                continue;
-            }
-            $debit = round((float) $f['debit'], 2);
-            foreach ($advances as $advanceId => &$advance) {
-                if ($debit < 0.01) {
-                    break;
-                }
-                if ($advance['client'] !== (int) $f['client_id'] || $advance['left'] < 0.01) {
-                    continue;
-                }
-                $take = round(min($debit, $advance['left']), 2);
-                $deduct->execute([$s, (int) $f['id'], $advanceId, number_format($take, 2, '.', ''), $ctx->userOrNull()]);
-                $advance['left'] = round($advance['left'] - $take, 2);
-                $debit = round($debit - $take, 2);
-                $ctx->protocol->count(self::STEP_PAYMENTS, 'advance_deduction_inferred');
-            }
-            unset($advance);
+        if ($plan['unmatched'] !== []) {
+            $ctx->protocol->setCount(self::STEP_PAYMENTS, 'advance_deduction_unmatched', count($plan['unmatched']));
         }
     }
 
