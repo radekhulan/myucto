@@ -48870,7 +48870,7 @@
       "nonprofit_tax_facts_incomplete": "Chybí rozhodné skutečnosti nebo jejich důkaz.",
       "nonprofit_tax_framework_unsupported": "Účetní rámec nebo období není pro tento výpočet podporované.",
       "nonprofit_tax_preview_not_found": "Náhled vypršel nebo už nepatří aktuální revizi. Připravte nový náhled.",
-      "nonprofit_tax_draft_rules_changed": "Koncept vznikl podle dřívějších pravidel a období dnes obsahuje dary přes fond. Obnovte koncept.",
+      "nonprofit_tax_draft_rules_changed": "Koncept vznikl podle dřívějších pravidel a období dnes obsahuje dary přes fond nebo alokaci zrušenou v témže období. Obnovte koncept.",
       "nonprofit_tax_draft_rules_unchecked": "Po úpravě konceptu se neověřovalo, zda podklady odpovídají platným pravidlům. Načtěte koncept znovu.",
       "nonprofit_tax_legal_profile_conflict": "Postavení konceptu nesouhlasí s potvrzeným právním profilem DPPO nebo modulem SVJ. Použijte „Obnovit koncept“, převezme aktuální postavení.",
       "nonprofit_tax_legal_profile_mismatch": "Zadané postavení nesouhlasí s potvrzeným právním profilem DPPO. Formulář jsme obnovili podle profilu, akci zopakujte.",

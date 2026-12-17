@@ -1235,6 +1235,15 @@ protizápis a uvolní zdrojové řádky pro nové doložené rozdělení. Opakov
 operace nevytváří další zápis. Předběžné daňové zařazení nenahrazuje potvrzené
 daňové posouzení.
 
+Alokace zrušená ke dni ve stejném účetním období jako alokace se v podkladech
+daňového posouzení činností vyrovná: alokační zápis ani protizápis do podkladů
+nevstupují a zdrojový řádek se posuzuje jako běžný řádek se svým členěním.
+Zdrojový doklad pak jde opravit i odúčtovat. Alokace zrušená až v dalším období
+v období alokace platí; zdrojový doklad po takovém zrušení neměňte, podklady
+obou období by jeho původ nedoložily. Posouzení potvrzené dřív v roce, který je
+ještě otevřený, po této úpravě neodpovídá podkladům a potvrďte ho znovu; rozepsaný
+koncept obnovte. Posouzení uzamčeného roku platí dál.
+
 Náhled a historii může číst uživatel s právem číst účetnictví. Klíče,
 zaúčtování a storno vyžadují právo zápisu a přihlášení přes web nebo API
 token s [Plným zápisem](103_API.md#103973-plny-zapis-tokenem-systemwrite).

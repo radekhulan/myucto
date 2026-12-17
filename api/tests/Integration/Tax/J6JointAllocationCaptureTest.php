@@ -25,9 +25,12 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFactProjection;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitSourceClassificationService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService;
+use MyInvoice\Repository\NonprofitTaxSourceRepository;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader;
 use MyInvoice\Service\Tenant\TenantDomainContext;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use MyInvoice\Tests\Support\J6GoldenNormalizer;
 use MyInvoice\Tests\Support\SupplierCascadeCleanup;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -181,9 +184,12 @@ final class J6JointAllocationCaptureTest extends TestCase
     /**
      * Zrušená a znovu provedená alokace téhož zdroje v jednom období: pool zdroje tvoří všechny dávky (zdroj,
      * kompenzace obou dávek a kompenzace zrušení) a má nulový součet, takže nevstupuje nikdo z nich. Pool jen
-     * po dávce by vrátil kompenzaci zrušené dávky a její zrušení jako dva řádky k rozhodnutí.
+     * po dávce by vrátil kompenzaci zrušené dávky a její zrušení jako dva řádky k rozhodnutí. Podle pravidel
+     * fund-gifts.v1 (potvrzené revize) vstupují cíle zrušené dávky i jejich zrušení; nejnovější pravidla zrušenou
+     * dávku vyřadí celou (vyrovná se v téže buňce), zůstanou cíle nového provedení.
      */
-    public function testReallocationAfterCancellationMatchesLegacyReader(): void
+    #[DataProvider('rules')]
+    public function testReallocationAfterCancellationMatchesLegacyReader(string $rules): void
     {
         $source = $this->post('100.00', false);
         $first = $this->allocate($source, 'apply-first');
@@ -194,11 +200,13 @@ final class J6JointAllocationCaptureTest extends TestCase
         $stmt = $this->pdo->prepare("SELECT DISTINCT JSON_TYPE(JSON_EXTRACT(snapshot_json, '$.plan.sources[0].source_line_id')) FROM joint_allocation_batches WHERE supplier_id=?");
         $stmt->execute([$this->supplier]);
         self::assertSame(['INTEGER'], $stmt->fetchAll(PDO::FETCH_COLUMN));
-        [$rows, $findings] = $this->paged(500);
+        $earlier = !J6SourceRules::cancelledAllocations($rules);
+        [$rows, $findings] = $this->paged(500, null, $rules);
         self::assertSame([], $findings);
-        self::assertSame(['target', 'target', 'cancellation_target', 'cancellation_target', 'target', 'target'],
+        self::assertSame($earlier ? ['target', 'target', 'cancellation_target', 'cancellation_target', 'target', 'target'] : ['target', 'target'],
             array_values(array_map(static fn (array $row): string => $row['allocation']['role'], $rows)));
-        $this->assertSameAsLegacy(6);
+        if (!$earlier) self::assertSame([6000, 4000], array_values(array_column($rows, 'amount_cents')));
+        $this->assertSameAsLegacy($earlier ? 6 : 2, null, $rules);
     }
 
     /**
@@ -281,8 +289,10 @@ final class J6JointAllocationCaptureTest extends TestCase
     /**
      * Jedna dávka se dvěma zdroji zrušená a znovu provedená jen pro první zdroj: pool prvního zdroje je nulový a nevstupuje,
      * pool druhého (zdroj, kompenzace a její zrušení) nulový není a vstupuje celý. Pool se počítá po zdrojích, ne po dávkách.
+     * Nejnovější pravidla zrušenou dávku vyřadí celou: zůstane druhý zdroj jako běžný řádek a cíle nového provedení prvního.
      */
-    public function testBatchWithTwoSourcesReallocatingOneMatchesLegacyReader(): void
+    #[DataProvider('rules')]
+    public function testBatchWithTwoSourcesReallocatingOneMatchesLegacyReader(string $rules): void
     {
         $first = $this->post('100.00', false);
         $second = $this->post('50.00', true);
@@ -290,10 +300,10 @@ final class J6JointAllocationCaptureTest extends TestCase
         $this->allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
             'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel-both']);
         $this->allocate($first, 'apply-first', '2026-07-02');
-        [$rows] = $this->paged(1);
+        [$rows] = $this->paged(1, null, $rules);
         self::assertArrayNotHasKey('line:' . $first, $rows);
         self::assertArrayHasKey('line:' . $second, $rows);
-        $this->assertSameAsLegacy(13);
+        $this->assertSameAsLegacy(J6SourceRules::cancelledAllocations($rules) ? 3 : 13, null, $rules);
     }
 
     /**
@@ -346,15 +356,17 @@ final class J6JointAllocationCaptureTest extends TestCase
      * Zrušená alokace bez nového provedení: pool zdroje nemá nulový součet, takže zdroj, kompenzace i její zrušení
      * vstupují jako běžné řádky s vlastními dimenzemi (starší čtečka je tak čte vždy). Kompenzace nese dimenze zdroje,
      * nejsou to dimenze modulu alokace, proto se nesmí hlásit jako změněné členění alokace (`joint_dimensions_changed`).
+     * Tak čtou období pravidla fund-gifts.v1, podle kterých se dál ověřují dříve potvrzené revize.
      */
     #[DataProvider('sourceDimensions')]
     public function testCancelledAllocationReadsPoolLinesLikeLegacyReader(bool $dimensions): void
     {
+        $rules = J6SourceRules::FUND_GIFTS;
         $source = $this->post('100.00', $dimensions);
         $batch = $this->allocate($source, 'apply');
         $this->allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
             'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel']);
-        [$rows, $findings] = $this->paged(500);
+        [$rows, $findings] = $this->paged(500, null, $rules);
         self::assertArrayHasKey('line:' . $source, $rows);
         self::assertNotContains('joint_dimensions_changed', array_column($findings, 'code'));
         $expected = [];
@@ -363,19 +375,138 @@ final class J6JointAllocationCaptureTest extends TestCase
         }
         self::assertSame(self::sorted($expected), self::sorted(array_values(array_filter($findings, static fn (array $f): bool => str_starts_with($f['code'], 'missing_')))));
         // Řádky poolu nesou původ členění z vlastních dimenzí (vstupuje do otisku faktu) stejně jako ve starší čtečce.
-        $legacy = array_column($this->container->get(NonprofitTaxAssessmentService::class)->read($this->supplier, $this->period)['snapshot']['sources'], null, 'id');
+        $legacy = array_column($this->legacySnapshot(null, $rules)['sources'], null, 'id');
         foreach ([$source, ...$this->allocationLines($batch, 'compensation')] as $line) {
             self::assertSame(J6SourceFactProjection::of($legacy['line:' . $line])['provenance'], J6SourceFactProjection::of($rows['line:' . $line])['provenance']);
         }
+        $this->assertSameAsLegacy(7, null, $rules);
+    }
+
+    /**
+     * Alokace zrušená v témže období bez nového provedení: řádky alokačního zápisu a jejich zrcadla ve zrušení se vyrovnají
+     * v téže buňce, takže podle nejnovějších pravidel do podkladu nevstupují. Zůstane jen zdroj jako běžný řádek s vlastními
+     * dimenzemi; bez dimenzí nese zjištění jen on (dřív i kompenzace v neměnném alokačním zápisu, které opravit nejde).
+     */
+    #[DataProvider('sourceDimensions')]
+    public function testCancelledAllocationLeavesOnlyItsSource(bool $dimensions): void
+    {
+        $source = $this->post('100.00', $dimensions);
+        $batch = $this->allocate($source, 'apply');
+        $this->allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
+            'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel']);
+        [$rows, $findings] = $this->paged(500);
+        self::assertSame(['line:' . $source], array_keys($rows));
+        self::assertSame([10000, null], [$rows['line:' . $source]['amount_cents'], $rows['line:' . $source]['allocation']]);
+        $expected = [];
+        if (!$dimensions) foreach (['activity', 'activity_kind', 'tax_regime'] as $axis) {
+            array_push($expected, ['line_id' => $source, 'code' => 'missing_' . $axis], ['line_id' => $source, 'code' => 'unknown_' . $axis . '_origin']);
+        }
+        self::assertSame(self::sorted($expected), $findings);
+        self::assertEqualsCanonicalizing(array_merge($this->allocationLines($batch, 'compensation'), $this->allocationLines($batch, 'target')),
+            $this->legacySnapshot()['neutral_line_ids']);
+        $this->assertSameAsLegacy(1);
+    }
+
+    /**
+     * Alokace loňského nákladu provedená a zrušená letos: zdroj je mimo období, páry alokace a zrušení se letos vyrovnají,
+     * takže podle nejnovějších pravidel letos nevstupuje nic (dřív cíle a jejich zrušení s původem loňského zdroje).
+     */
+    #[DataProvider('sourceDimensions')]
+    public function testLastYearSourceAllocatedAndCancelledThisYearIsNeutral(bool $dimensions): void
+    {
+        $source = $this->post('100.00', $dimensions, '2025-12-15');
+        $batch = $this->allocate($source, 'apply', '2026-01-06');
+        $this->allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
+            'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel']);
+        // Dřív: kompenzace a její zrušení tvoří nulový pool, cíle a jejich zrušení vstupují (původ loňského zdroje).
+        $this->assertSameAsLegacy(4, null, J6SourceRules::FUND_GIFTS);
+        [$rows, $findings] = $this->paged(1);
+        self::assertSame([[], []], [$rows, $findings]);
+        $this->assertSameAsLegacy(0);
+    }
+
+    /**
+     * Řádek zrušené dávky s ručně změněným členěním (zrcadlo zrušení v jiné činnosti než řádek alokace) se se svým párem
+     * nevyrovná v téže buňce: dávka se nevyřadí a období se čte jako podle dřívějších pravidel, se zjištěním u změněného řádku.
+     */
+    public function testCancelledAllocationWithChangedCellIsReadLikeEarlierRules(): void
+    {
+        $source = $this->post('100.00', true);
+        $batch = $this->allocate($source, 'apply');
+        $this->allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
+            'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel']);
+        $mirror = $this->allocationLines($batch, 'target')[2];
+        $this->pdo->prepare('UPDATE journal_entry_line_dimensions SET dimension_value_id=? WHERE supplier_id=? AND line_id=? AND dimension_type_id=?')
+            ->execute([$this->otherActivity($mirror), $this->supplier, $mirror, $this->catalog['activity']['id']]);
+        [$earlier, $earlierFindings] = $this->paged(500, null, J6SourceRules::FUND_GIFTS);
+        [$rows, $findings] = $this->paged(500);
+        self::assertSame(array_map(self::facts(...), $earlier), array_map(self::facts(...), $rows));
+        self::assertSame($earlierFindings, $findings);
+        self::assertContains(['line_id' => $mirror, 'code' => 'joint_dimensions_changed'], $findings);
         $this->assertSameAsLegacy(7);
     }
 
     /**
-     * Zdroj a kompenzace zrušené alokace bez dimenzí jsou běžné řádky, ne řádky z alokace (`allocation` null jako ve starší
-     * čtečce), takže je hromadná klasifikace zdrojů nabídne; s projekcí v `allocation` by je tiše přeskočila. Zdroj doplní,
-     * zápisy modulu alokace (kompenzace a její zrušení) odmítne s důvodem ve výsledku, zjištění u nich zůstanou v obou čtečkách.
+     * Zdroj s rozpadem činnosti (60 : 40), alokovaný a zrušený v témže období: kompenzace přebírá rozpad zdroje a zrcadlo
+     * zrušení rozpad kompenzace, dvojice se tedy vyrovná a dávka do podkladu nevstupuje. Zůstane zdroj se zjištěními
+     * k rozpadu. Se změněným rozpadem zrcadla se dvojice nevyrovná a období se čte jako podle dřívějších pravidel.
      */
-    public function testCancelledAllocationPoolLinesCanBeClassifiedInBulk(): void
+    #[DataProvider('changedSplit')]
+    public function testCancelledAllocationOfSplitSourceComparesSplits(bool $changeMirror): void
+    {
+        $source = $this->post('100.00', true);
+        $activity = $this->catalog['activity']['id'];
+        $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=? AND dimension_type_id=?')->execute([$this->supplier, $source, $activity]);
+        foreach ([[$this->cells[0]['activity'], '0.6'], [$this->cells[1]['activity'], '0.4']] as [$value, $share]) {
+            $this->pdo->prepare('INSERT INTO journal_entry_line_dimension_splits(line_id,dimension_type_id,dimension_value_id,supplier_id,share) VALUES(?,?,?,?,?)')
+                ->execute([$source, $activity, $value, $this->supplier, $share]);
+        }
+        $batch = $this->allocate($source, 'apply');
+        $this->allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
+            'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel']);
+        $compensations = $this->allocationLines($batch, 'compensation');
+        $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM journal_entry_line_dimension_splits WHERE supplier_id=? AND line_id=?');
+        foreach ($compensations as $line) {
+            $stmt->execute([$this->supplier, $line]);
+            self::assertSame(2, (int) $stmt->fetchColumn(), 'Kompenzace i její zrušení nesou rozpad zdroje.');
+        }
+        if ($changeMirror) {
+            $this->pdo->prepare('UPDATE journal_entry_line_dimension_splits SET share=0.5 WHERE supplier_id=? AND line_id=?')
+                ->execute([$this->supplier, $compensations[1]]);
+            [$earlier, $earlierFindings] = $this->paged(500, null, J6SourceRules::FUND_GIFTS);
+            [$rows, $findings] = $this->paged(500);
+            self::assertSame([array_map(self::facts(...), $earlier), $earlierFindings], [array_map(self::facts(...), $rows), $findings]);
+            $this->assertSameAsLegacy(7);
+            return;
+        }
+        [$rows, $findings] = $this->paged(1);
+        self::assertSame(['line:' . $source], array_keys($rows));
+        self::assertSame([$source], array_values(array_unique(array_column($findings, 'line_id'))));
+        self::assertContains(['line_id' => $source, 'code' => 'joint_allocation_required'], $findings);
+        $this->assertSameAsLegacy(1);
+    }
+
+    public static function changedSplit(): array
+    {
+        return ['shodný rozpad' => [false], 'změněný rozpad zrcadla' => [true]];
+    }
+
+    /** Hodnota činnosti řádku zaměněná za druhou buňku klíče (hlavní ↔ hospodářská). */
+    private function otherActivity(int $line): int
+    {
+        $stmt = $this->pdo->prepare('SELECT dimension_value_id FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=? AND dimension_type_id=?');
+        $stmt->execute([$this->supplier, $line, $this->catalog['activity']['id']]);
+        $current = (int) $stmt->fetchColumn();
+        return $current === $this->cells[0]['activity'] ? $this->cells[1]['activity'] : $this->cells[0]['activity'];
+    }
+
+    /**
+     * Zdroj zrušené alokace bez dimenzí je běžný řádek (`allocation` null), takže ho hromadná klasifikace zdrojů nabídne a doplní.
+     * Kompenzace a její zrušení (zápisy modulu alokace, které klasifikace změnit nesmí) podle nejnovějších pravidel do podkladu
+     * nevstupují, takže je nenabídne a žádné neopravitelné zjištění po klasifikaci nezůstane. Podle fund-gifts.v1 (ověření
+     * dříve potvrzených revizí) zůstávají zdroj i kompenzace běžnými řádky a zjištění u kompenzací trvá jako dřív.
+     */
+    public function testCancelledAllocationSourceCanBeClassifiedInBulk(): void
     {
         $this->pdo->prepare('UPDATE supplier SET dimensions_enabled=1 WHERE id=?')->execute([$this->supplier]);
         $source = $this->post('100.00', false);
@@ -383,18 +514,23 @@ final class J6JointAllocationCaptureTest extends TestCase
         $this->allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
             'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel']);
         [$rows] = $this->paged(500);
-        $pool = [$source, ...$this->allocationLines($batch, 'compensation')];
-        foreach ($pool as $line) self::assertNull($rows['line:' . $line]['allocation']);
+        self::assertSame(['line:' . $source], array_keys($rows));
+        self::assertNull($rows['line:' . $source]['allocation']);
         $classification = $this->container->get(NonprofitSourceClassificationService::class);
         $body = ['filter' => ['accounts' => ['518']], 'values' => array_intersect_key($this->cells[0], array_flip(['activity', 'activity_kind', 'tax_regime']))];
         $preview = $classification->preview($this->supplier, $this->period, $body);
-        self::assertEqualsCanonicalizing($pool, array_column($preview['sample'], 'line_id'));
+        self::assertSame([$source], array_column($preview['sample'], 'line_id'));
         $result = $classification->apply($this->supplier, $this->period, $body, $preview['plan_hash'], 'Syntetické rozhodnutí', $this->actor);
-        self::assertSame([1, 2], [$result['changed_lines'], $result['skipped_lines']]);
+        self::assertSame([1, 0], [$result['changed_lines'], $result['skipped_lines']]);
         [, $findings] = $this->paged(500);
+        self::assertSame([], $findings);
+        $this->assertSameAsLegacy(1);
+        [$earlier, $earlierFindings] = $this->paged(500, rules: J6SourceRules::FUND_GIFTS);
+        $pool = [$source, ...$this->allocationLines($batch, 'compensation')];
+        foreach ($pool as $line) self::assertNull($earlier['line:' . $line]['allocation']);
         self::assertEqualsCanonicalizing(array_slice($pool, 1), array_values(array_unique(array_column(
-            array_filter($findings, static fn (array $f): bool => str_starts_with($f['code'], 'missing_')), 'line_id'))));
-        $this->assertSameAsLegacy(7);
+            array_filter($earlierFindings, static fn (array $f): bool => str_starts_with($f['code'], 'missing_')), 'line_id'))));
+        $this->assertSameAsLegacy(7, rules: J6SourceRules::FUND_GIFTS);
     }
 
     public static function sourceDimensions(): array
@@ -445,11 +581,14 @@ final class J6JointAllocationCaptureTest extends TestCase
     }
 
     /**
-     * Známý limit (shodně se starší čtečkou v masteru): po zrušení alokace modul alokací dovolí zdrojový zápis odúčtovat, přepsat
-     * i změnit, zrušená dávka ale v období zůstává a původ jejích cílů pak nejde doložit. Zachycení odmítne 409, nepočítá tiše.
+     * Po zrušení alokace modul alokací dovolí zdrojový zápis odúčtovat, změnit, přeúčtovat i přepsat (přepis dává řádkům nová
+     * id, PostingService::rewriteExisting). Podle nejnovějších pravidel se dávka zrušená v témže období vyrovná a původ jejích
+     * cílů se nedokládá: zachycení projde se zdrojem tak, jak je dnes v deníku. Podle pravidel fund-gifts.v1 (ověření dříve
+     * potvrzených revizí) obě čtečky dál odmítnou 409, takže revize potvrzená před změnou zdroje zastará a potvrdí se znovu
+     * podle nových pravidel.
      */
     #[DataProvider('changedSourceOfCancelledAllocation')]
-    public function testChangedSourceOfCancelledAllocationIsRefusedLikeLegacyReader(bool $purge, bool $rebook = false, bool $rewrite = false): void
+    public function testChangedSourceOfCancelledAllocationIsCaptured(bool $purge, bool $rebook = false, bool $rewrite = false): void
     {
         $source = $this->post('100.00', true);
         $batch = $this->allocate($source, 'apply');
@@ -467,10 +606,8 @@ final class J6JointAllocationCaptureTest extends TestCase
                     'dimension_origins' => array_fill_keys(array_keys($dimensions), ['origin' => 'explicit', 'ref' => null])],
                     ['account_id' => $this->accounts['221'], 'side' => 'credit', 'amount' => '100.00']]);
             self::assertFalse($this->pdo->query("SELECT 1 FROM journal_entry_lines WHERE id={$source}")->fetchColumn(), 'Přepis zápisu dává řádkům nová id.');
-            $this->assertBothRefuseJointChanged();
-            return;
-        }
-        if ($rebook) {
+            $expected = ['line:' . (int) $this->pdo->query("SELECT id FROM journal_entry_lines WHERE entry_id={$entry['id']} AND account_id={$this->accounts['518']}")->fetchColumn() => 10000];
+        } elseif ($rebook) {
             // Přeúčtování zdroje službou deníku: guard alokací po zrušení (bez nároku) změnu pustí.
             $entry = $this->pdo->query("SELECT e.id, e.row_version FROM journal_entries e JOIN journal_entry_lines l ON l.entry_id=e.id WHERE l.id={$source}")->fetch(PDO::FETCH_ASSOC);
             $other = (int) $this->pdo->query("SELECT id FROM chart_of_accounts WHERE supplier_id={$this->supplier} AND account_code LIKE '5%'
@@ -478,20 +615,150 @@ final class J6JointAllocationCaptureTest extends TestCase
             self::assertGreaterThan(0, $other);
             $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class)->reassignLineAccounts((int) $entry['id'], $this->supplier,
                 (int) $entry['row_version'], [$source], $other);
-            $this->assertBothRefuseJointChanged();
-            return;
-        }
-        if (!$purge) {
+            $expected = ['line:' . $source => 10000];
+        } elseif (!$purge) {
             $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount+1 WHERE supplier_id=? AND entry_id=(SELECT entry_id FROM (SELECT entry_id FROM journal_entry_lines WHERE id=?) x)')
                 ->execute([$this->supplier, $source]);
-            $this->assertBothRefuseJointChanged();
-            return;
+            $expected = ['line:' . $source => 10100];
+        } else {
+            $entry = (int) $this->pdo->query("SELECT entry_id FROM journal_entry_lines WHERE id={$source}")->fetchColumn();
+            $this->container->get(\MyInvoice\Service\Accounting\DocumentJournalPurge::class)->purgeEntry($this->supplier, $entry, 'manual', null,
+                ['user_id' => $this->actor], 'Syntetická oprava dokladu', false, static function (): void {});
+            self::assertFalse($this->pdo->query("SELECT 1 FROM journal_entry_lines WHERE id={$source}")->fetchColumn(), 'Zdroj zrušené alokace jde odúčtovat.');
+            $expected = [];
         }
-        $entry = (int) $this->pdo->query("SELECT entry_id FROM journal_entry_lines WHERE id={$source}")->fetchColumn();
-        $this->container->get(\MyInvoice\Service\Accounting\DocumentJournalPurge::class)->purgeEntry($this->supplier, $entry, 'manual', null,
-            ['user_id' => $this->actor], 'Syntetická oprava dokladu', false, static function (): void {});
-        self::assertFalse($this->pdo->query("SELECT 1 FROM journal_entry_lines WHERE id={$source}")->fetchColumn(), 'Zdroj zrušené alokace jde odúčtovat.');
+        $this->assertBothRefuseJointChanged(J6SourceRules::FUND_GIFTS);
+        [$rows, $findings] = $this->paged(500);
+        self::assertSame([], $findings);
+        self::assertSame($expected, array_column($rows, 'amount_cents', 'id'));
+        $this->assertSameAsLegacy(count($expected));
+        [$status, $body] = $this->http('POST', '/periods/' . $this->period . '/nonprofit-tax/draft', ['profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']]);
+        self::assertSame(200, $status, json_encode($body));
+    }
+
+    /**
+     * Potvrzené revize podle pravidel fund-gifts.v1 se ověřují proti podkladům sestaveným podle téže verze: výstup obou čteček
+     * podle ní musí zůstat shodný s kódem před zavedením nejnovějších pravidel, jinak by revize v obdobích se zrušenou alokací
+     * zastaraly. Fixtura je výstup čtečky z revize 693b23608 (před nejnovějšími pravidly) nad stejnými syntetickými daty;
+     * vygenerovat ji jde jen tamním kódem: tento test s `J6_GOLDEN_WRITE=<soubor>`. Id jsou nahrazena pořadím výskytu.
+     *
+     * Data: zrušení bez nového provedení (zdroj bez dimenzí), zrušení a nové provedení, platná alokace, zrušení v dalším roce,
+     * loňský zdroj alokovaný a zrušený letos; rok alokace i rok zrušení, stránky po jednom a po třech řádcích.
+     */
+    public function testEarlierRulesReadCancelledAllocationsAsBefore(): void
+    {
+        $cancelled = $this->allocate($this->post('100.00', false), 'golden-a');
+        $this->allocations->cancel($this->supplier, ['batch_id' => $cancelled['id'], 'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'golden-a-cancel']);
+        $reallocated = $this->post('50.00', true);
+        $first = $this->allocate($reallocated, 'golden-b');
+        $this->allocations->cancel($this->supplier, ['batch_id' => $first['id'], 'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'golden-b-cancel']);
+        $this->allocate($reallocated, 'golden-b2', '2026-07-02');
+        $this->allocate($this->post('80.00', true), 'golden-c');
+        $nextYear = $this->allocate($this->post('30.00', true), 'golden-d');
+        $this->allocations->cancel($this->supplier, ['batch_id' => $nextYear['id'], 'target_date' => '2027-01-05', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'golden-d-cancel']);
+        $lastYear = $this->allocate($this->post('40.00', false, '2025-12-15'), 'golden-e', '2026-01-06');
+        $this->allocations->cancel($this->supplier, ['batch_id' => $lastYear['id'], 'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'golden-e-cancel']);
+        $this->post('20.00', true);
+
+        $rules = J6SourceRules::FUND_GIFTS;
+        $reader = $this->container->get(NonprofitTaxSnapshotBatchReader::class);
+        $actual = [];
+        foreach (['2026' => $this->period, '2027' => $this->next] as $year => $period) {
+            $actual[$year] = ['header' => $reader->header($this->supplier, $period, false, $rules)->data];
+            foreach ([1, 3] as $limit) {
+                $cursor = null;
+                do {
+                    $page = $reader->page($this->supplier, $period, $cursor, $limit, rules: $rules);
+                    $actual[$year]['pages_' . $limit][] = ['rows' => $page->rows, 'findings' => $page->findings, 'next' => $page->nextCursor?->toArray()];
+                    $cursor = $page->nextCursor;
+                } while ($cursor !== null);
+            }
+            $actual[$year]['legacy'] = array_intersect_key($this->legacySnapshot($period, $rules),
+                array_flip(['sources', 'findings', 'neutral_line_ids', 'source_rules']));
+        }
+        $legacy = $actual['2026']['legacy'];
+        $json = json_encode(J6GoldenNormalizer::normalize($actual), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+        $write = getenv('J6_GOLDEN_WRITE');
+        if (is_string($write) && $write !== '') {
+            file_put_contents($write, $json);
+            self::markTestIncomplete('Fixtura zapsána do ' . $write);
+        }
+        self::assertSame($rules, $actual['2026']['header'][J6SourceRules::KEY]);
+        self::assertGreaterThan(10, count($legacy['sources']), 'Data musí dát řádky zrušených alokací, jinak test nic neověřuje.');
+        self::assertSame(file_get_contents(__DIR__ . '/../../Fixtures/nonprofit-tax/j6-fund-gifts-cancelled-allocations-golden.json'), $json,
+            'Podklady podle pravidel fund-gifts.v1 se liší od verze před nejnovějšími pravidly.');
+    }
+
+    /**
+     * Období bez zrušené alokace (platná alokace a běžný náklad): nejnovější pravidla vrátí stejné stránky i snímek starší
+     * čtečky jako fund-gifts.v1, liší se jen verze v hlavičce. Vyřazení se týká jen zrušených dávek.
+     */
+    public function testPeriodWithoutCancelledAllocationReadsTheSameUnderLatestRules(): void
+    {
+        $this->allocate($this->post('100.00', false), 'apply');
+        $this->post('20.00', true);
+        $reader = $this->container->get(NonprofitTaxSnapshotBatchReader::class);
+        $read = function (string $rules) use ($reader): array {
+            $pages = [];
+            $cursor = null;
+            do {
+                $page = $reader->page($this->supplier, $this->period, $cursor, 2, rules: $rules);
+                $pages[] = [$page->rows, $page->findings, $page->nextCursor?->toArray()];
+                $cursor = $page->nextCursor;
+            } while ($cursor !== null);
+            $header = $reader->header($this->supplier, $this->period, false, $rules)->data;
+            $legacy = $this->legacySnapshot(null, $rules);
+            unset($header[J6SourceRules::KEY], $legacy[J6SourceRules::KEY], $legacy['input_hash']);
+            return [$pages, $header, $legacy];
+        };
+        self::assertSame($read(J6SourceRules::FUND_GIFTS), $read(J6SourceRules::LATEST));
+        self::assertSame(J6SourceRules::LATEST, $reader->header($this->supplier, $this->period, false)->data[J6SourceRules::KEY]);
+    }
+
+    /**
+     * Zdroj změněný mezi zrušením a novým provedením v témže období: snímek zrušené dávky nese původní částku, nová dávka
+     * změněnou. Zrušená dávka se vyrovná a zdroj se proti jejímu snímku neověřuje ani na stránce, která zdroj nemá a dávky
+     * jeho poolu dohledává (kompenzace nového provedení). Pool zdroje s novou kompenzací je nulový, vstupují jen nové cíle.
+     * Podle pravidel fund-gifts.v1 obě čtečky odmítnou 409 (původ cílů zrušené dávky nesouhlasí).
+     */
+    public function testSourceChangedBetweenCancellationAndReallocation(): void
+    {
+        $source = $this->post('100.00', true);
+        $first = $this->allocate($source, 'apply-first');
+        $this->allocations->cancel($this->supplier, ['batch_id' => $first['id'], 'target_date' => '2026-07-01',
+            'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel-first']);
+        $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount+1 WHERE supplier_id=? AND entry_id=(SELECT entry_id FROM (SELECT entry_id FROM journal_entry_lines WHERE id=?) x)')
+            ->execute([$this->supplier, $source]);
+        $this->allocate($source, 'apply-second', '2026-07-02');
+        $this->assertBothRefuseJointChanged(J6SourceRules::FUND_GIFTS);
+        [$rows, $findings] = $this->paged(1);
+        self::assertSame([], $findings);
+        self::assertSame([6060, 4040], array_values(array_column($rows, 'amount_cents')));
+        $this->assertSameAsLegacy(2);
+    }
+
+    /**
+     * Rozhodnutí: alokace zrušená až v dalším období se nevyrovná v žádném z nich. V roce alokace platila (cíle s původem
+     * zdroje), zrušení je událostí dalšího roku; obě období čtou nejnovější pravidla stejně jako fund-gifts.v1. Zdroj změněný
+     * po takovém zrušení (modul alokací ho po zrušení uvolní bez ohledu na datum zrušení) proto obě období dál odmítnou 409:
+     * známý limit modulu alokací, ne čtečky (zrušení k datu v dalším roce, dokud rok alokace není uzavřený).
+     */
+    public function testCancellationInNextYearKeepsBothYearsAsEarlierRules(): void
+    {
+        $source = $this->post('100.00', true);
+        $batch = $this->allocate($source, 'apply');
+        $this->allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2027-01-05',
+            'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel']);
+        foreach ([$this->period => 2, $this->next => 3] as $period => $count) {
+            [$earlier, $earlierFindings] = $this->paged(500, $period, J6SourceRules::FUND_GIFTS);
+            self::assertSame([array_map(self::facts(...), $earlier), $earlierFindings],
+                [array_map(self::facts(...), $this->paged(500, $period)[0]), $this->paged(500, $period)[1]]);
+            $this->assertSameAsLegacy($count, $period);
+        }
+        $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount+1 WHERE supplier_id=? AND entry_id=(SELECT entry_id FROM (SELECT entry_id FROM journal_entry_lines WHERE id=?) x)')
+            ->execute([$this->supplier, $source]);
         $this->assertBothRefuseJointChanged();
+        $this->assertBothRefuseJointChanged(period: $this->next);
     }
 
     public static function changedSourceOfCancelledAllocation(): array
@@ -530,9 +797,10 @@ final class J6JointAllocationCaptureTest extends TestCase
         ]);
     }
 
-    private function assertBothRefuseJointChanged(): void
+    private function assertBothRefuseJointChanged(string $rules = J6SourceRules::LATEST, ?int $period = null): void
     {
-        foreach (['paged' => fn () => $this->paged(500), 'paged po řádku' => fn () => $this->paged(1), 'legacy' => fn () => $this->legacy()] as $reader => $read) {
+        foreach (['paged' => fn () => $this->paged(500, $period, $rules), 'paged po řádku' => fn () => $this->paged(1, $period, $rules),
+            'legacy' => fn () => $this->legacy($period, $rules)] as $reader => $read) {
             try {
                 $read();
                 self::fail($reader . ': zachycení muselo alokaci odmítnout.');
@@ -564,13 +832,13 @@ final class J6JointAllocationCaptureTest extends TestCase
      * Stejné řádky (id, částka, činnost, druh, režim, neuznatelnost, původ) a zjištění jako starší čtečka, při celé stránce
      * i po jednom řádku; otisk faktů řádku (J6SourceFactProjection) nezávisí na hranici stránky.
      */
-    private function assertSameAsLegacy(int $expectedRows, ?int $period = null): void
+    private function assertSameAsLegacy(int $expectedRows, ?int $period = null, string $rules = J6SourceRules::LATEST): void
     {
-        [$legacyRows, $legacyFindings] = $this->legacy($period);
+        [$legacyRows, $legacyFindings] = $this->legacy($period, $rules);
         self::assertCount($expectedRows, $legacyRows);
         $hashes = [];
         foreach ([500, 1] as $limit) {
-            [$rows, $findings] = $this->paged($limit, $period);
+            [$rows, $findings] = $this->paged($limit, $period, $rules);
             self::assertSame($legacyRows, array_map(self::facts(...), $rows), 'Řádky, limit stránky ' . $limit);
             self::assertSame($legacyFindings, $findings, 'Zjištění, limit stránky ' . $limit);
             $hashes[$limit] = array_map(J6SourceFactProjection::hash(...), $rows);
@@ -587,13 +855,13 @@ final class J6JointAllocationCaptureTest extends TestCase
     }
 
     /** @return array{0: array<string,array>, 1: list<array{line_id:int,code:string}>} */
-    private function paged(int $limit, ?int $period = null): array
+    private function paged(int $limit, ?int $period = null, string $rules = J6SourceRules::LATEST): array
     {
         $reader = $this->container->get(NonprofitTaxSnapshotBatchReader::class);
         $rows = $findings = [];
         $cursor = null;
         do {
-            $page = $reader->page($this->supplier, $period ?? $this->period, $cursor, $limit);
+            $page = $reader->page($this->supplier, $period ?? $this->period, $cursor, $limit, rules: $rules);
             foreach ($page->rows as $row) $rows[$row['id']] = $row;
             foreach ($page->findings as $finding) $findings[] = ['line_id' => (int) $finding['line_id'], 'code' => $finding['code']];
             $cursor = $page->nextCursor;
@@ -602,13 +870,25 @@ final class J6JointAllocationCaptureTest extends TestCase
         return [$rows, self::sorted($findings)];
     }
 
-    private function legacy(?int $period = null): array
+    private function legacy(?int $period = null, string $rules = J6SourceRules::LATEST): array
     {
-        $snapshot = $this->container->get(NonprofitTaxAssessmentService::class)->read($this->supplier, $period ?? $this->period)['snapshot'];
+        $snapshot = $this->legacySnapshot($period, $rules);
         $rows = [];
         foreach ($snapshot['sources'] as $row) $rows[$row['id']] = self::facts($row);
         ksort($rows, SORT_NATURAL);
         return [$rows, self::sorted(array_map(static fn (array $f): array => ['line_id' => (int) $f['line_id'], 'code' => $f['code']], $snapshot['findings']))];
+    }
+
+    /** Snímek starší čtečky podle dané verze pravidel (potvrzená revize se ověřuje ve své verzi). */
+    private function legacySnapshot(?int $period = null, string $rules = J6SourceRules::LATEST): array
+    {
+        return $this->container->get(NonprofitTaxSourceRepository::class)->snapshot($this->supplier, $period ?? $this->period, false, $rules);
+    }
+
+    /** Pravidla potvrzených revizí před zavedením zrušené alokace a nejnovější pravidla. */
+    public static function rules(): array
+    {
+        return ['pravidla fund-gifts.v1' => [J6SourceRules::FUND_GIFTS], 'nejnovější pravidla' => [J6SourceRules::LATEST]];
     }
 
     private static function sorted(array $findings): array

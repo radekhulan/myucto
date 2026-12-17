@@ -23,10 +23,17 @@ use MyInvoice\Service\Tax\Nonprofit\SourceFacts\NonprofitTaxSourceFactRegistry;
  * pravidly, takže zastará a posouzení se potvrdí znovu. Uzamčené období potvrdit znovu nejde, revize v něm zůstane
  * platná a {@see outdated()} vrátí upozornění (oprava je rozhodnutí poplatníka, dodatečné přiznání).
  *
- * Rozepsaný koncept ({@see forDraft()}) se ověřuje ve verzi svých podkladů stejně. Koncept podle
- * {@see J6SourceRules::BASE} v období, jehož podklady podle nejnovějších pravidel obsahují řádky fondu, potvrdit
- * nejde (podle starých pravidel by posouzení řádky fondu vynechalo): vrátí `nonprofit_tax_draft_rules_changed`
- * a podklady konceptu se obnoví se zachováním rozhodnutí u nezměněných řádků.
+ * Stejně se revize podle verze bez {@see J6SourceRules::CANCELLED_ALLOCATIONS} ověřuje v otevřeném období nejnovějšími
+ * pravidly, má-li období alokaci zrušenou v témže období ({@see hasCancelledAllocations()}): podle své verze by ověřovala
+ * zdroj zrušené dávky (po jeho opravě 409 v kontrole uzávěrky i v historii financování dalších let) a nesla zjištění
+ * řádků alokace, která opravit nejde. Uzamčené období se tím nemění a upozornění nedostane: data se v něm nemění
+ * a pravidla fund-gifts.v1 řádky dávky ukazovala všechny (nic nevynechala jako BASE řádky fondu), rozhodnutí o nich
+ * potvrdil poplatník. Revize BASE v uzamčeném období bez řádků fondu tak zůstává beze změny i se zrušenou alokací.
+ *
+ * Rozepsaný koncept ({@see forDraft()}) se ověřuje ve verzi svých podkladů stejně. Koncept podle dřívější verze
+ * v období, které podle nejnovějších pravidel obsahuje řádky fondu (u BASE) nebo alokaci zrušenou v témže období,
+ * potvrdit nejde: vrátí `nonprofit_tax_draft_rules_changed` a podklady konceptu se obnoví se zachováním rozhodnutí
+ * u nezměněných řádků.
  */
 final class J6RevisionRules
 {
@@ -54,10 +61,39 @@ final class J6RevisionRules
     public function forRevision(?array $revision, bool $currentRead = false): string
     {
         $rules = J6SourceRules::forRevision($revision, $this->manifests, $currentRead);
-        if ($rules !== J6SourceRules::BASE) return $rules;
+        if ($rules === $this->rules) return $rules;
         [$supplierId, $periodId] = [(int) $revision['supplier_id'], (int) $revision['period_id']];
-        return $this->periodOpen($supplierId, $periodId, $currentRead) && $this->hasFundSources($supplierId, $periodId, $currentRead)
-            ? J6SourceRules::LATEST : J6SourceRules::BASE;
+        return $this->periodOpen($supplierId, $periodId, $currentRead) && $this->superseded($rules, $supplierId, $periodId, $currentRead)
+            ? $this->rules : $rules;
+    }
+
+    /**
+     * Čtou nejnovější pravidla období jinak než verze revize nebo konceptu tak, že ji nahrazují? Řádky fondu
+     * ({@see hasFundSources()}) proti {@see J6SourceRules::BASE}, alokace zrušená v témže období proti verzím bez
+     * {@see J6SourceRules::CANCELLED_ALLOCATIONS}.
+     */
+    private function superseded(string $rules, int $supplierId, int $periodId, bool $currentRead): bool
+    {
+        if (J6SourceRules::cancelledAllocations($this->rules) && !J6SourceRules::cancelledAllocations($rules)
+            && $this->hasCancelledAllocations($supplierId, $periodId, $currentRead)) return true;
+        return $rules === J6SourceRules::BASE && J6SourceRules::fundGifts($this->rules) && $this->hasFundSources($supplierId, $periodId, $currentRead);
+    }
+
+    /**
+     * Má období alokaci zrušenou v témže období (alokační zápis i protizápis zrušení jsou zápisy období)? Nadmnožina
+     * {@see \MyInvoice\Repository\NonprofitTaxSourceRepository::cancelledJointBatchIds()}: ta navíc vyžaduje shodné
+     * členění dvojic, které se liší jen po ručním zásahu do deníku; takové období se pak jen znovu potvrdí. Zrušení
+     * jsou vzácná, dotaz jde po zrušeních dodavatele.
+     */
+    public function hasCancelledAllocations(int $supplierId, int $periodId, bool $currentRead = false): bool
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT 1 FROM joint_allocation_cancellations c
+            JOIN joint_allocation_batches b ON b.supplier_id=c.supplier_id AND b.id=c.batch_id
+            JOIN journal_entries eb ON eb.supplier_id=b.supplier_id AND eb.id=b.journal_entry_id
+            JOIN journal_entries ec ON ec.supplier_id=c.supplier_id AND ec.id=c.reversal_entry_id
+            WHERE c.supplier_id=? AND eb.period_id=? AND ec.period_id=? LIMIT 1' . ($currentRead ? ' FOR UPDATE' : ''));
+        $stmt->execute([$supplierId, $periodId, $periodId]);
+        return $stmt->fetchColumn() !== false;
     }
 
     /** Verze pravidel, podle které vznikl zmrazený snímek konceptu (bez sondy podkladů). */
@@ -76,7 +112,7 @@ final class J6RevisionRules
     public function forDraft(array $draft, bool $currentRead = false): string
     {
         $rules = J6SourceRules::forDraft($draft, $this->manifests, $currentRead);
-        if ($rules !== J6SourceRules::BASE || !$this->draftRulesChanged($draft, $currentRead)) return $rules;
+        if (!$this->draftRulesChanged($draft, $currentRead)) return $rules;
         if ((int) ($draft['source_manifest_id'] ?? 0) <= 0) {
             throw new NonprofitTaxAssessmentException('nonprofit_tax_draft_source_not_captured', 'Koncept nemá neměnný stránkovaný zdroj.', 409);
         }
@@ -87,19 +123,20 @@ final class J6RevisionRules
     public static function rulesChangedError(): NonprofitTaxAssessmentException
     {
         return new NonprofitTaxAssessmentException('nonprofit_tax_draft_rules_changed',
-            'Podklady konceptu vznikly podle dřívějších pravidel a období dnes obsahuje řádky fondu. Obnovte koncept.', 409);
+            'Podklady konceptu vznikly podle dřívějších pravidel, období dnes obsahuje řádky fondu nebo alokaci zrušenou v témže období. Obnovte koncept.', 409);
     }
 
     /**
-     * Koncept podle {@see J6SourceRules::BASE} v období, jehož podklady podle nejnovějších pravidel obsahují řádky
-     * fondu (nebo je podle nich nejde sestavit): potvrdit ho nejde, podklady je třeba obnovit.
+     * Koncept podle dřívější verze v období, které nejnovější pravidla čtou jinak ({@see superseded()}: řádky fondu
+     * u {@see J6SourceRules::BASE}, nebo je podle nich nejde sestavit; alokace zrušená v témže období): potvrdit ho
+     * nejde, podklady je třeba obnovit.
      */
     public function draftRulesChanged(array $draft, bool $currentRead = false): bool
     {
-        if ($this->rules === J6SourceRules::BASE
-            || J6SourceRules::forDraft($draft, $this->manifests, $currentRead) !== J6SourceRules::BASE) return false;
+        $rules = J6SourceRules::forDraft($draft, $this->manifests, $currentRead);
+        if ($rules === $this->rules) return false;
         try {
-            return $this->hasFundSources((int) $draft['supplier_id'], (int) $draft['period_id'], $currentRead);
+            return $this->superseded($rules, (int) $draft['supplier_id'], (int) $draft['period_id'], $currentRead);
         } catch (NonprofitTaxAssessmentException) {
             // Podklady podle nejnovějších pravidel nejdou sestavit (např. zápis modulu fondů bez události): podle starých
             // pravidel by se potvrdilo bez nich. Potvrdit nejde a obnovení podkladů vrátí důvod ze čtečky, dokud se zápis neopraví.

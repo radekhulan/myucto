@@ -21,7 +21,7 @@ use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules;
  * - source_stale: podklady se od snímku konceptu změnily; null = nezjišťováno. Otisk podkladů prochází celé
  *   období: načtení konceptu ho převezme z přehledu období (current_input_hash), jinak spočítá; odpověď úprav
  *   ho nezjišťuje a náhled i potvrzení ho ověří samy,
- * - rules_changed: koncept podle dřívějších pravidel v období s řádky fondu (J6RevisionRules::draftRulesChanged);
+ * - rules_changed: koncept podle dřívějších pravidel v období, které nejnovější pravidla čtou jinak (J6RevisionRules::draftRulesChanged);
  *   null = nezjišťováno (odpověď úprav): náhled ani potvrzení se nenabídnou, klient ponechá poslední zjištěný stav,
  * - pending_proposals: nevyřízené návrhy přenosu po obnově.
  *

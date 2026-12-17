@@ -46079,7 +46079,7 @@
       "nonprofit_tax_facts_incomplete": "Required facts or their evidence are missing.",
       "nonprofit_tax_framework_unsupported": "The accounting framework or period is not supported for this calculation.",
       "nonprofit_tax_preview_not_found": "The preview expired or no longer belongs to the current revision. Prepare a new preview.",
-      "nonprofit_tax_draft_rules_changed": "The draft was created under earlier rules and the period now contains gifts received on a fund. Restore the draft.",
+      "nonprofit_tax_draft_rules_changed": "The draft was created under earlier rules and the period now contains gifts received on a fund or a joint allocation cancelled within the same period. Restore the draft.",
       "nonprofit_tax_draft_rules_unchecked": "After the draft edit it was not checked whether the sources match the current rules. Reload the draft.",
       "nonprofit_tax_legal_profile_conflict": "The draft position does not match the confirmed CIT legal profile or the SVJ module. Use \"Restore draft\" to adopt the current position.",
       "nonprofit_tax_legal_profile_mismatch": "The entered posture does not match the confirmed CIT legal profile. The form was refreshed from the profile; repeat the action.",

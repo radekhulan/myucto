@@ -84,8 +84,14 @@ final class NonprofitTaxSourceRepository
                 throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', $failure->getMessage(), 409);
             }
             $projections[(string) $batchId] = $projection;
+        }
+        $cancelled = self::cancelledJointBatchIds($projections, $byId, $dimensions, $rules);
+        foreach ($projections as $projection) {
             foreach ($projection as $id => $line) {
                 if (!isset($byId[$id])) continue;
+                // Zdroj alokace zrušené v témže období se proti jejímu snímku neověřuje: dávka už nic nepřeúčtovává
+                // a zdroj jde po zrušení opravit i odúčtovat.
+                if ($line['role'] === 'source' && isset($cancelled[(int) $line['batch_id']])) continue;
                 $actual = $byId[$id];
                 self::assertJointLedgerLine($actual, $line);
                 if (!in_array($line['role'], self::JOINT_POOL_ROLES, true)) {
@@ -95,7 +101,7 @@ final class NonprofitTaxSourceRepository
                 if ($line['role'] !== 'source') $attributions[$id] = $projection[$line['source_line_id']];
             }
         }
-        $neutral = self::neutralJointLineIds($projections, $byId);
+        $neutral = self::neutralJointLineIds($projections, $byId, $cancelled);
         $sources = $findings = $references = [];
         $accountingResult = 0;
         foreach ($ledger as $line) {
@@ -243,24 +249,81 @@ final class NonprofitTaxSourceRepository
      * původ i daňová fakta nesou cílové řádky, takže do podkladu nevstupuje. Kdyby se jeho řádky rozhodovaly,
      * nesymetrické rozhodnutí by náklad odečetlo dvakrát.
      *
+     * Dávka zrušená v témže období ({@see cancelledJointBatchIds()}) do poolu zdroje nepatří a neutrální jsou všechny
+     * její řádky alokačního zápisu i zrušení.
+     *
      * @param iterable<array<int,array<string,mixed>>> $projections projekce dávek (JointAllocationReadRepository)
      * @param array<int,array<string,mixed>> $periodLines řádky deníku období podle id (`side`, `signed_amount`)
+     * @param array<int,true> $cancelledBatchIds dávky zrušené v témže období podle {@see cancelledJointBatchIds()}
      * @return array<int,true>
      */
-    public static function neutralJointLineIds(iterable $projections, array $periodLines): array
+    public static function neutralJointLineIds(iterable $projections, array $periodLines, array $cancelledBatchIds): array
     {
-        $pools = [];
+        $pools = $neutral = [];
         foreach ($projections as $projection) foreach ($projection as $id => $line) {
+            if (isset($cancelledBatchIds[(int) $line['batch_id']])) {
+                if ($line['role'] !== 'source') $neutral[(int) $id] = true;
+                continue;
+            }
             if (!isset($periodLines[$id]) || !in_array($line['role'], self::JOINT_POOL_ROLES, true)) continue;
             $pools[(int) $line['source_line_id']][(int) $id] = $periodLines[$id];
         }
-        $neutral = [];
         foreach ($pools as $lines) {
             $sum = 0;
             foreach ($lines as $line) $sum += self::cents($line['signed_amount']) * ($line['side'] === 'debit' ? 1 : -1);
             if ($sum === 0) foreach (array_keys($lines) as $id) $neutral[$id] = true;
         }
         return $neutral;
+    }
+
+    /**
+     * Společné alokace zrušené v témže období (od pravidel {@see J6SourceRules::CANCELLED_ALLOCATIONS}; SSOT pro starší
+     * i stránkovanou čtečku). Zrušení zapíše ke každému řádku alokačního zápisu (kompenzace i cíle) zrcadlo se stejným
+     * účtem a opačnou částkou. Jsou-li všechny řádky dávky i jejich zrcadla mezi řádky období a každá dvojice má stejné
+     * členění pro J6 (činnost, druh, režim včetně rozpadu, {@see jointCell()}), vyrovnají se v téže buňce: dávka nic nepřeúčtovává a do podkladu
+     * nevstupuje, ani zdroj se proti jejímu snímku neověřuje (po zrušení ho modul alokací dovolí opravit i odúčtovat).
+     * Zrušení v dalším období (cíle v roce N, zrušení v N+1) se nevyrovná v žádném z nich: v roce N alokace platila
+     * a zrušení je událostí roku N+1, obě období čtou řádky dávky jako dřív.
+     *
+     * @param iterable<array<int,array<string,mixed>>> $projections projekce dávek (JointAllocationReadRepository)
+     * @param array<int,array<string,mixed>> $periodLines řádky deníku období podle id (stejný výběr jako {@see neutralJointLineIds()})
+     * @param array<int,array{axes?:array<string,array<string,mixed>>,splits?:list<array<string,mixed>>}> $dimensions členění řádků podle id
+     * @return array<int,true> id dávek
+     */
+    public static function cancelledJointBatchIds(iterable $projections, array $periodLines, array $dimensions, string $rules): array
+    {
+        if (!J6SourceRules::cancelledAllocations($rules)) return [];
+        $out = $broken = [];
+        foreach ($projections as $projection) foreach ($projection as $id => $line) {
+            if ($line['role'] === 'source' || $line['status'] !== 'cancelled') continue;
+            $batchId = (int) $line['batch_id'];
+            $mirror = $line['mirrors_line_id'] ?? null;
+            // Každý řádek dávky (i zrcadlo) musí být řádkem období; zrcadlo navíc ve stejné buňce jako jeho řádek.
+            if (!isset($periodLines[$id]) || ($mirror !== null
+                && self::jointCell($dimensions[(int) $id] ?? []) !== self::jointCell($dimensions[(int) $mirror] ?? []))) {
+                $broken[$batchId] = true;
+            }
+            $out[$batchId] = true;
+        }
+        return array_diff_key($out, $broken);
+    }
+
+    /**
+     * Buňka J6 řádku: hodnoty os činnost, druh a režim a rozpad členění podle podílů (kompenzace přebírá rozpad zdroje
+     * a zrcadlo zrušení rozpad svého řádku). Dva řádky se vyrovnají, jen když se shodují v obojím.
+     */
+    private static function jointCell(array $dimensions): string
+    {
+        $cell = [];
+        foreach (['activity', 'activity_kind', 'tax_regime'] as $axis) {
+            $cell[] = isset($dimensions['axes'][$axis]) ? $dimensions['axes'][$axis]['type_id'] . ':' . $dimensions['axes'][$axis]['value_id'] : '-';
+        }
+        $splits = [];
+        foreach ($dimensions['splits'] ?? [] as $split) {
+            $splits[] = (int) $split['dimension_type_id'] . ':' . (int) $split['dimension_value_id'] . ':' . bcadd((string) $split['share'], '0', 10);
+        }
+        sort($splits, SORT_STRING);
+        return implode('|', $cell) . '#' . implode('|', $splits);
     }
 
     public static function assertJointLedgerLine(array $actual, array $projected): void

@@ -29,7 +29,7 @@ final readonly class J6AssessmentPreviewService
                 $context->revision, $context->sourceInputHash);
             $identity = new J6PreviewIdentity($context->actor, $context->supplierId, $context->periodId,
                 $context->draftId, $context->revision, $context->sourceInputHash, J6LegalProfileMatch::headHash($legal));
-            // Koncept podle dřívějších pravidel v období s řádky fondu odmítne stejnou chybou jako příznak (rulesChangedError).
+            // Koncept podle dřívějších pravidel v období, které nejnovější pravidla čtou jinak, odmítne stejnou chybou jako příznak (rulesChangedError).
             $rules = $this->sources->draftRules($draft, true);
             try {
                 return $this->calculator->calculate($this->sources->create($context->supplierId, $context->periodId, true, $rules),
