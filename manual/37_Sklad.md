@@ -656,6 +656,7 @@ a doplnění zásob ho začne navrhovat znovu. Zavřenou objednávku vrátíte t
 3. Po doplnění skladu klikněte na detailu na **Rezervovat zbývající množství**.
 4. Fakturu založíte akcí **Vytvořit fakturu**. Vznikne koncept vydané faktury,
    automaticky se nevystaví.
+5. Objednávku pro odběratele stáhnete tlačítkem **PDF**.
 
 ## 37.9 Krok za krokem: sestavy a ocenění
 
@@ -2445,6 +2446,11 @@ měnit nezávisle a sám o sobě nemění sklad.
 Vratka rozlišuje peněžní řešení, například dobropis nebo refundaci, od fyzického
 návratu zboží. Naskladnění vráceného zboží se provádí přes zásilku a skladový
 protidoklad. Peněžní vypořádání tento pohyb samo nespouští.
+
+Tlačítko **PDF** na detailu objednávky stáhne objednávku k tisku nebo k odeslání
+odběrateli: dodavatel, odběratel, řádky s objednaným množstvím, cenami a sazbou DPH
+a součty tak, jak jsou na objednávce uložené. Stav objednávky je v záhlaví.
+Objednávka není daňový doklad.
 
 ### 37.12.15 Intrastat export pro InstatEvo
 

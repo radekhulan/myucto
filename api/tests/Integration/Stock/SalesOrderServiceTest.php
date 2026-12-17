@@ -655,6 +655,50 @@ final class SalesOrderServiceTest extends StockTestCase
         }
     }
 
+    public function testOrderPdfPrintsStoredLinesAndIsScopedToSupplier(): void
+    {
+        $supplierId = $this->createSupplier();
+        $clientId = $this->client($supplierId, 'Odběratel PDF s.r.o.');
+        $warehouseId = $this->warehouse($supplierId);
+        $itemId = $this->item($supplierId, 'SO-PDF');
+        $this->receiveStock($supplierId, $warehouseId, $itemId, '5.000', 20.0, date('Y-m-d', strtotime('-1 day')));
+        $draft = $this->draft($supplierId, $clientId, $warehouseId, $itemId, 'TEST-SO-PDF/1', '2.500');
+        $draft['lines'][0]['discount_percent'] = '10';
+        $draft['lines'][] = ['description' => 'Doprava', 'quantity' => '1', 'unit_price' => '1.2345', 'vat_rate_id' => $this->vatRateId];
+        $draft['lines'][] = ['description' => 'Balné', 'quantity' => '1', 'unit_price' => '20.1', 'vat_rate_id' => $this->vatRateId];
+        $draft['reservation_expires_at'] = '2099-12-20 14:30:00';
+        $order = $this->orders->create($supplierId, $draft, $this->userId);
+        $order = $this->orders->confirm($supplierId, (int) $order['id'], 'confirm-pdf');
+
+        $action = $this->container->get(\MyInvoice\Action\Stock\SalesOrderAction::class);
+        $request = fn (int $sid) => (new \Slim\Psr7\Factory\ServerRequestFactory())
+            ->createServerRequest('GET', '/api/stock/sales-orders/' . $order['id'] . '/pdf')
+            ->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID, $sid);
+
+        $pdf = $action->pdf($request($supplierId), new \Slim\Psr7\Response(), ['id' => (string) $order['id']]);
+        self::assertSame(200, $pdf->getStatusCode());
+        self::assertSame('application/pdf', $pdf->getHeaderLine('Content-Type'));
+        self::assertStringContainsString('filename="objednavka-TEST-SO-PDF_1.pdf"', $pdf->getHeaderLine('Content-Disposition'));
+        self::assertStringStartsWith('%PDF', (string) $pdf->getBody());
+
+        $foreign = $action->pdf($request($this->createSupplier()), new \Slim\Psr7\Response(), ['id' => (string) $order['id']]);
+        self::assertSame(404, $foreign->getStatusCode());
+
+        $renderer = $this->container->get(\MyInvoice\Service\Pdf\SalesOrderPdfRenderer::class);
+        $html = (fn (array $data): string => $this->renderTemplate('sales_order.twig', $data))
+            ->call($renderer, ['order' => $order, 'supplier' => [], 'state_label' => 'Potvrzená', 'has_discount' => true]);
+        self::assertStringContainsString('TEST-SO-PDF/1', $html);
+        self::assertStringContainsString('Odběratel PDF s.r.o.', $html);
+        self::assertStringContainsString('<td class="num">2,5</td>', $html);
+        self::assertStringContainsString('<td class="num">10 %</td>', $html);
+        self::assertStringContainsString('<td class="num">100,00</td>', $html);
+        self::assertStringContainsString('<td class="num">1,2345</td>', $html);
+        self::assertStringContainsString('<td class="num">20,10</td>', $html);
+        self::assertStringContainsString('20.12.2099 14:30', $html);
+        self::assertStringContainsString('<td class="num">225,00</td>', $html);
+        self::assertStringContainsString((string) number_format((float) $order['total_with_vat'], 2, ',', ' '), $html);
+    }
+
     private function insertFulfillmentAllocation(
         int $supplierId,
         string $sourceType,

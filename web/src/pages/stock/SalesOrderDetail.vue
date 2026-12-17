@@ -155,6 +155,7 @@ const actions = computed<ActionItem[]>(() => [
   { key: 'reserve-remainder', label: t('sales_orders.reserve_remainder'), icon: 'check', tier: 'primary', variant: 'success', show: hasReservationShortage.value, loading: acting.value, run: reserveRemainder },
   { key: 'invoice', label: t('sales_orders.create_invoice'), icon: 'box', tier: 'secondary', variant: 'neutral', show: auth.canWrite('invoices.create') && (order.value?.commercial_status === 'confirmed' || order.value?.commercial_status === 'completed'), run: createInvoice },
   { key: 'fulfillment', label: t('stock.fulfillment.title'), icon: 'box', tier: 'secondary', variant: 'neutral', show: auth.canWrite('stock.documents.write') && !!order.value?.reservations?.some(row => Number(row.remaining_qty) > 0), run: openFulfillment },
+  { key: 'pdf', label: t('stock.orders.pdf'), icon: 'download', tier: 'secondary', variant: 'neutral', show: !!order.value, run: () => window.open(salesOrdersApi.pdfUrl(order.value!.id), '_blank', 'noopener') },
   { key: 'cancel', label: t('sales_orders.cancel'), icon: 'x', tier: 'overflow', variant: 'danger', show: !!order.value && ['draft', 'confirmed'].includes(order.value.commercial_status), run: cancelOrder },
 ])
 

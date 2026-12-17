@@ -9,6 +9,7 @@ use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Service\Pdf\SalesOrderPdfRenderer;
 use MyInvoice\Service\Stock\SalesOrderException;
 use MyInvoice\Service\Stock\SalesOrderExpiryJobService;
 use MyInvoice\Service\Stock\SalesOrderInvoiceService;
@@ -26,6 +27,7 @@ final class SalesOrderAction
         private readonly SalesOrderService $orders,
         private readonly SalesOrderInvoiceService $invoices,
         private readonly SalesOrderExpiryJobService $expiryJobs,
+        private readonly SalesOrderPdfRenderer $pdfRenderer,
     ) {}
 
     public function list(Request $request, Response $response): Response
@@ -46,6 +48,30 @@ final class SalesOrderAction
         if (!$this->stock($request, $response, $error)) return $error;
         $order = $this->orders->detail($this->currentSupplierId($request), (int) $args['id']);
         return $order === null ? Json::error($response, 'not_found', 'Objednávka nenalezena.', 404) : Json::ok($response, $order);
+    }
+
+    public function pdf(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->stock($request, $response, $error)) return $error;
+        $supplierId = $this->currentSupplierId($request);
+        $order = $this->orders->detail($supplierId, (int) $args['id']);
+        if ($order === null) return Json::error($response, 'not_found', 'Objednávka nenalezena.', 404);
+
+        $stmt = $this->db->pdo()->prepare('SELECT company_name, street, city, zip, ic, dic FROM supplier WHERE id = ?');
+        $stmt->execute([$supplierId]);
+        $bytes = $this->pdfRenderer->render([
+            'order'    => $order,
+            'supplier' => $stmt->fetch(\PDO::FETCH_ASSOC) ?: [],
+        ]);
+        // Číslo objednávky zadává uživatel (nebo e-shop), do hlavičky jde jen bezpečná podoba.
+        $filename = 'objednavka-' . preg_replace('/[^A-Za-z0-9._-]/', '_', (string) $order['order_number']) . '.pdf';
+
+        $response->getBody()->write($bytes);
+        return $response
+            ->withHeader('Content-Type', 'application/pdf')
+            ->withHeader('Content-Disposition', 'inline; filename="' . $filename . '"')
+            ->withHeader('Content-Length', (string) strlen($bytes))
+            ->withHeader('Cache-Control', 'private, no-store');
     }
 
     public function shortages(Request $request, Response $response): Response
