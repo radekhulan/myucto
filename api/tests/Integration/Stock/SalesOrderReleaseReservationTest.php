@@ -100,7 +100,7 @@ final class SalesOrderReleaseReservationTest extends StockTestCase
         self::assertSame([], $this->orders->shortageQueue($supplierId));
     }
 
-    public function testFullyReleasedPartiallyReservedOrderLeavesShortageQueueAndIsNotReReserved(): void
+    public function testReleasingReservedPartOfPartiallyReservedLineKeepsRemainingShortage(): void
     {
         $supplierId = $this->createSupplier();
         $warehouseId = $this->warehouse($supplierId);
@@ -113,13 +113,86 @@ final class SalesOrderReleaseReservationTest extends StockTestCase
         self::assertSame('partially_reserved', $order['fulfillment_status']);
         self::assertCount(1, $this->orders->shortageQueue($supplierId));
 
+        // Zákazník odřekl 2 z 5 ks; zbylé 3 ks dál chce, takže nedostatek zůstává ve frontě.
         $order = $this->orders->releaseReservation($supplierId, $order['id'], $order['lines'][0]['line_uuid'], '2.000', 'rel-short');
-        self::assertSame('unfulfilled', $order['fulfillment_status']);
-        self::assertSame([], $this->orders->shortageQueue($supplierId));
+        self::assertSame('partially_reserved', $order['fulfillment_status']);
+        self::assertCount(1, $this->orders->shortageQueue($supplierId));
+        self::assertSame(0, $this->committed($supplierId, $warehouseId, $itemId));
+
         $this->receiveStock($supplierId, $warehouseId, $itemId, '10.000', 20.0, date('Y-m-d'));
         $order = $this->orders->confirm($supplierId, $order['id'], 'rel-short-confirm-again');
-        self::assertSame('2.000', $order['reservations'][0]['qty_reserved']);
-        self::assertSame(0, $this->committed($supplierId, $warehouseId, $itemId));
+        self::assertSame('reserved', $order['fulfillment_status']);
+        self::assertSame('5.000', $order['reservations'][0]['qty_reserved']);
+        self::assertSame('3.000', $order['reservations'][0]['remaining_qty']);
+        self::assertSame(3000, $this->committed($supplierId, $warehouseId, $itemId), 'dorezervuje se jen neodřeknutý zbytek');
+        self::assertSame([], $this->orders->shortageQueue($supplierId));
+    }
+
+    public function testReleasingWholeLineOfMultiLineOrderKeepsShortageOfOtherLine(): void
+    {
+        $supplierId = $this->createSupplier();
+        $warehouseId = $this->warehouse($supplierId);
+        $itemA = $this->item($supplierId, 'REL-ML-A');
+        $itemB = $this->item($supplierId, 'REL-ML-B');
+        $this->receiveStock($supplierId, $warehouseId, $itemA, '10.000', 20.0, date('Y-m-d', strtotime('-1 day')));
+        $this->receiveStock($supplierId, $warehouseId, $itemB, '1.000', 20.0, date('Y-m-d', strtotime('-1 day')));
+        $payload = $this->draft($supplierId, $this->client($supplierId), $warehouseId, $itemA, 'TEST-SO-REL-ML', '5.000');
+        $payload['lines'][] = ['stock_item_id' => $itemB, 'quantity' => '3.000'] + $payload['lines'][0];
+        $payload['allocation_policy'] = 'partial';
+        $order = $this->orders->create($supplierId, $payload, $this->userId);
+        $order = $this->orders->confirm($supplierId, $order['id'], 'rel-ml-confirm');
+        self::assertSame('partially_reserved', $order['fulfillment_status']);
+
+        $order = $this->orders->releaseReservation($supplierId, $order['id'], $order['lines'][0]['line_uuid'], '5.000', 'rel-ml-a');
+        $order = $this->orders->releaseReservation($supplierId, $order['id'], $order['lines'][1]['line_uuid'], '1.000', 'rel-ml-b');
+
+        // Nic rezervovaného nezbylo, ale řádek B pořád chce 2 ks: stav ani fronta nedostatků se nemění.
+        self::assertSame('partially_reserved', $order['fulfillment_status']);
+        $queue = $this->orders->shortageQueue($supplierId);
+        self::assertCount(1, $queue);
+        self::assertSame($order['lines'][1]['line_uuid'], $queue[0]['line_uuid']);
+
+        $this->receiveStock($supplierId, $warehouseId, $itemB, '10.000', 20.0, date('Y-m-d'));
+        $order = $this->orders->confirm($supplierId, $order['id'], 'rel-ml-confirm-again');
+        self::assertSame('reserved', $order['fulfillment_status']);
+        self::assertSame(0, $this->committed($supplierId, $warehouseId, $itemA), 'odřeknutý řádek A se znovu nerezervuje');
+        self::assertSame(2000, $this->committed($supplierId, $warehouseId, $itemB));
+    }
+
+    public function testReleasingEverythingOfMultiLineOrderMakesItUnfulfilled(): void
+    {
+        $supplierId = $this->createSupplier();
+        $warehouseId = $this->warehouse($supplierId);
+        $itemA = $this->item($supplierId, 'REL-MLALL-A');
+        $itemB = $this->item($supplierId, 'REL-MLALL-B');
+        foreach ([$itemA, $itemB] as $itemId) {
+            $this->receiveStock($supplierId, $warehouseId, $itemId, '10.000', 20.0, date('Y-m-d', strtotime('-1 day')));
+        }
+        $payload = $this->draft($supplierId, $this->client($supplierId), $warehouseId, $itemA, 'TEST-SO-REL-MLALL', '5.000');
+        $payload['lines'][] = ['stock_item_id' => $itemB, 'quantity' => '3.000'] + $payload['lines'][0];
+        $order = $this->orders->create($supplierId, $payload, $this->userId);
+        $order = $this->orders->confirm($supplierId, $order['id'], 'rel-mlall-confirm');
+
+        $order = $this->orders->releaseReservation($supplierId, $order['id'], $order['lines'][0]['line_uuid'], '5.000', 'rel-mlall-a');
+        self::assertSame('reserved', $order['fulfillment_status'], 'řádek B je dál rezervovaný');
+        $order = $this->orders->releaseReservation($supplierId, $order['id'], $order['lines'][1]['line_uuid'], '3.000', 'rel-mlall-b');
+
+        self::assertSame('unfulfilled', $order['fulfillment_status']);
+        self::assertSame([], $this->orders->shortageQueue($supplierId));
+    }
+
+    public function testReleaseIsAllowedAfterFulfillmentTaskWasCancelled(): void
+    {
+        [$supplierId, , , $order] = $this->confirmedOrder('2.000', '2.000');
+        $task = $this->container->get(FulfillmentService::class)->createTask($supplierId, 'sales_order', $order['order_uuid'], $this->userId);
+        $this->db->pdo()->prepare('UPDATE fulfillment_tasks SET status = "cancelled" WHERE supplier_id = ? AND id = ?')
+            ->execute([$supplierId, (int) $task['id']]);
+
+        $detail = $this->orders->detail($supplierId, $order['id']);
+        self::assertSame('cancelled', $detail['fulfillment_task_status']);
+
+        $released = $this->orders->releaseReservation($supplierId, $order['id'], $order['lines'][0]['line_uuid'], '1.000', 'rel-cancelled-task');
+        self::assertSame('1.000', $released['lines'][0]['qty_released']);
     }
 
     public function testInvoiceFromOrderBillsOnlyUnreleasedQuantityAndReleaseAfterInvoiceIsRejected(): void

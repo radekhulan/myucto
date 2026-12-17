@@ -95,7 +95,7 @@ final class SalesOrderService
     {
         $where = is_int($id) || ctype_digit((string) $id) ? 'o.id = ?' : 'o.order_uuid = ?';
         $stmt = $this->db->pdo()->prepare(
-            'SELECT o.*, c.company_name AS client_name, l.invoice_id, ft.id AS fulfillment_task_id
+            'SELECT o.*, c.company_name AS client_name, l.invoice_id, ft.id AS fulfillment_task_id, ft.status AS fulfillment_task_status
                FROM sales_orders o
                JOIN clients c ON c.id = o.client_id AND c.supplier_id = o.supplier_id
           LEFT JOIN sales_order_invoice_links l ON l.order_id = o.id AND l.supplier_id = o.supplier_id
@@ -442,7 +442,7 @@ final class SalesOrderService
             );
             $guard->execute([$supplierId, $order['order_uuid']]);
             if ($guard->fetchColumn() !== false) {
-                throw new SalesOrderException('release_fulfillment_started', 'Objednávka se už vychystává. Úlohu vychystání nejdřív zrušte.', 409);
+                throw new SalesOrderException('release_fulfillment_started', 'Objednávka se už vychystává. Po zahájení vychystání už rezervaci uvolnit nelze.', 409);
             }
             $lineStmt = $pdo->prepare('SELECT * FROM sales_order_lines WHERE supplier_id = ? AND order_id = ? AND line_uuid = ?');
             $lineStmt->execute([$supplierId, $id, $lineUuid]);
@@ -468,16 +468,10 @@ final class SalesOrderService
             $pdo->prepare('UPDATE sales_order_reservations SET qty_released = ?, status = ? WHERE supplier_id = ? AND id = ?')
                 ->execute([$released, $status, $supplierId, $reservation['id']]);
 
-            // Nezbylo-li na objednávce nic rezervovaného ani vydaného, není co dál vychystávat ani doplňovat:
-            // 'unfulfilled' vypadne z fronty nedostatků a confirm() ji nebude znovu rezervovat.
-            $totals = $pdo->prepare(
-                'SELECT COALESCE(SUM(GREATEST(qty_reserved - qty_consumed - qty_released, 0)), 0) remaining, COALESCE(SUM(qty_consumed), 0) consumed
-                   FROM sales_order_reservations WHERE supplier_id = ? AND order_id = ?'
-            );
-            $totals->execute([$supplierId, $id]);
-            $sum = $totals->fetch(PDO::FETCH_ASSOC);
-            $fulfillment = bccomp((string) $sum['remaining'], '0', 3) <= 0 && bccomp((string) $sum['consumed'], '0', 3) <= 0
-                ? 'unfulfilled' : (string) $order['fulfillment_status'];
+            // 'unfulfilled' jen když zákazník odřekl celé požadované množství všech komponent: objednávka pak
+            // vypadne z fronty nedostatků a confirm() ji nebude znovu rezervovat. Zbývá-li někde nedostatek
+            // (požadováno − uvolněno > 0), stav zůstává, aby šel zbytek dorezervovat.
+            $fulfillment = $this->allComponentsReleased($supplierId, $id) ? 'unfulfilled' : (string) $order['fulfillment_status'];
             $update = $pdo->prepare(
                 'UPDATE sales_orders SET fulfillment_status = ?, row_version = row_version + 1 WHERE supplier_id = ? AND id = ? AND row_version = ?'
             );
@@ -514,6 +508,26 @@ final class SalesOrderService
         $components = $line['component_snapshot'] ?? [];
         return is_array($components) && count($components) === 1
             && bccomp((string) ($components[0]['quantity'] ?? '0'), (string) $line['quantity'], 3) === 0;
+    }
+
+    /** Uvolněné množství pokrývá požadované množství každé komponenty každého řádku objednávky. */
+    private function allComponentsReleased(int $supplierId, int $orderId): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT order_line_id, component_no, qty_released FROM sales_order_reservations WHERE supplier_id = ? AND order_id = ?'
+        );
+        $stmt->execute([$supplierId, $orderId]);
+        $releasedT = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+            $releasedT[(int) $row['order_line_id'] . ':' . (int) $row['component_no']] = StockValuation::qtyToT((string) $row['qty_released']);
+        }
+        foreach ($this->rawLines($supplierId, $orderId) as $line) {
+            foreach ($line['component_snapshot'] as $componentNo => $component) {
+                $requiredT = StockValuation::qtyToT((string) ($component['quantity'] ?? '0'));
+                if ($requiredT - ($releasedT[$line['id'] . ':' . $componentNo] ?? 0) > 0) return false;
+            }
+        }
+        return true;
     }
 
     public function expire(int $supplierId, int $id): array

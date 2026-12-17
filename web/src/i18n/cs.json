@@ -40365,7 +40365,7 @@
     "release_title": "Rezervace po řádcích",
     "release_hint": "Uvolněné množství přestane být rezervované, nedoplní se při dalším potvrzení a nebude na faktuře z objednávky. Řádek objednávky se nemění.",
     "release_blocked_invoice": "K objednávce už existuje faktura, rezervaci nelze uvolnit.",
-    "release_blocked_task": "Objednávka se vychystává, rezervaci nelze uvolnit. Nejdřív zrušte úlohu vychystání.",
+    "release_blocked_task": "Objednávka se už vychystává. Po zahájení vychystání už rezervaci uvolnit nelze.",
     "release_reserved": "Rezervováno",
     "release_consumed": "Vydáno",
     "release_released": "Uvolněno",

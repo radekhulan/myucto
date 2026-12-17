@@ -2443,11 +2443,13 @@ výše rezervovaného a dosud nevydaného zbytku řádku. Řádek ani snapshot o
 nemění, uvolněné množství se jen vede zvlášť. Přestane být rezervované (zvýší volnou
 zásobu i množství k prodeji v e-shopu), **Rezervovat zbývající množství** ho znovu
 nerezervuje a faktura z objednávky ho nezahrne: řádek bez zbývajícího množství na
-faktuře chybí a když jsou uvolněné všechny řádky, faktura nevznikne. Zbývá-li na
-objednávce po uvolnění vše nulové, stav expedice se vrátí na **Bez rezervace**. Uvolnit lze
-jen řádek s jednou skladovou položkou (ne sadu), a to dokud k objednávce neexistuje
-faktura a dokud neběží úloha vychystání. Opakované odeslání se stejným klíčem nic
-neuvolní dvakrát.
+faktuře chybí a když jsou uvolněné všechny řádky, faktura nevznikne. Když jsou uvolněná
+celá objednaná množství všech řádků, stav expedice se vrátí na **Bez rezervace**. Zbývá-li
+na některém řádku dosud nerezervovaný nedostatek, objednávka zůstane ve frontě nedostatků
+a zbytek jde dorezervovat akcí **Rezervovat zbývající množství**. Uvolnit lze jen řádek
+s jednou skladovou položkou (ne sadu), a to dokud k objednávce neexistuje faktura a dokud
+nezačalo vychystání. Po zahájení vychystání už rezervaci uvolnit nelze. Opakované
+odeslání se stejným klíčem nic neuvolní dvakrát.
 
 Akce **Vytvořit fakturu** založí jeden koncept vydané faktury a zachová režim
 **Ceny obsahují DPH**. Opakování akce vrátí stejný doklad. Faktura se automaticky

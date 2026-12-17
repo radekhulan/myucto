@@ -52903,6 +52903,7 @@ components:
         row_version: { type: integer }
         invoice_id: { type: integer, format: int64, nullable: true }
         fulfillment_task_id: { type: integer, format: int64, nullable: true, description: ID existujícího vychystání v detailu objednávky. }
+        fulfillment_task_status: { type: string, enum: [picking, packing, partially_shipped, shipped, cancelled], nullable: true, description: Stav vychystání v detailu objednávky. Uvolnit rezervaci lze jen bez vychystání nebo se zrušeným vychystáním. }
         lines:
           type: array
           items:
@@ -52917,6 +52918,10 @@ components:
               vat_rate_snapshot: { type: string }
               product_snapshot: { type: object, additionalProperties: true }
               component_snapshot: { type: array, items: { type: object, additionalProperties: true } }
+              qty_reserved: { type: string, nullable: true, description: Rezervované množství v detailu objednávky. Jen u řádku s jednou skladovou položkou, jinak null. }
+              qty_consumed: { type: string, nullable: true, description: Vydané množství z rezervace. Jen u řádku s jednou skladovou položkou, jinak null. }
+              qty_released: { type: string, nullable: true, description: Uvolněné (odřeknuté) množství. Jen u řádku s jednou skladovou položkou, jinak null. }
+              qty_releasable: { type: string, nullable: true, description: Množství, které lze ještě uvolnit (rezervované, nevydané a neuvolněné). Jen u řádku s jednou skladovou položkou, jinak null. }
         reservations:
           type: array
           items:

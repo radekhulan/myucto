@@ -37,6 +37,7 @@ const lines = ref<LineForm[]>([blankLine()])
 const editable = computed(() => !order.value || order.value.commercial_status === 'draft')
 const hasReservationShortage = computed(() => {
   if (!order.value || order.value.commercial_status !== 'confirmed') return false
+  if (!['partially_reserved', 'partially_fulfilled'].includes(order.value.fulfillment_status)) return false
   const reserved = new Map((order.value.reservations ?? []).map(row => [row.source_line_id, Number(row.qty_reserved)]))
   return (order.value.lines ?? []).some(line => line.component_snapshot.some((component, componentNo) => {
     const required = Number(component.quantity ?? 0)

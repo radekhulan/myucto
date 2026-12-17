@@ -63,6 +63,7 @@ export interface SalesOrder {
   row_version: number
   invoice_id: number | null
   fulfillment_task_id?: number | null
+  fulfillment_task_status?: 'picking' | 'packing' | 'partially_shipped' | 'shipped' | 'cancelled' | null
   created_at: string
   lines?: SalesOrderLine[]
   reservations?: SalesOrderReservation[]

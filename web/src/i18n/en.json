@@ -40365,7 +40365,7 @@
     "release_title": "Reservation by line",
     "release_hint": "Released quantity stops being reserved, is not topped up on the next confirmation and will not be on the invoice created from the order. The order line itself does not change.",
     "release_blocked_invoice": "An invoice already exists for this order, the reservation cannot be released.",
-    "release_blocked_task": "The order is being picked, the reservation cannot be released. Cancel the picking task first.",
+    "release_blocked_task": "The order is already being picked. Once picking has started, the reservation can no longer be released.",
     "release_reserved": "Reserved",
     "release_consumed": "Issued",
     "release_released": "Released",
