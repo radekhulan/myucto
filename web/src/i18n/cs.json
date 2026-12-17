@@ -36325,6 +36325,7 @@
       "drop_pdf": "Klikněte nebo přetáhněte PDF / fotku / .isdoc / .isdocx (1 nebo více)",
       "only_pdf": "Soubor musí být PDF.",
       "batch_title": "Dávka {n} PDF",
+      "batch_failed_unknown": "Extrakce selhala bez dalšího popisu. Zkuste soubor nahrát znovu.",
       "batch_run": "Spustit dávku",
       "batch_running": "Zpracovávám…",
       "batch_done": "Dávka dokončena - {n} úspěšně",

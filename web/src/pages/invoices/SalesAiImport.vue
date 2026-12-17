@@ -77,6 +77,12 @@ interface BatchItem {
   result: any
 }
 const aiBatchQueue = ref<BatchItem[]>([])
+/** Důvod selhání položky dávky (chyba API nebo výsledek extrakce), aby „failed“ nebylo bez vysvětlení. */
+function batchError(item: BatchItem): string {
+  const r = item.result
+  const message = typeof r?.error === 'string' ? r.error : r?.error?.message
+  return message ? String(message) : t('integrations.ai.batch_failed_unknown')
+}
 const aiBatchRunning = ref(false)
 
 async function runAiBatch() {
@@ -245,6 +251,10 @@ onMounted(() => {
               :to="`/invoices/${item.result.invoice_id}/edit`"
               class="text-primary-600 hover:underline text-[10px]">→</RouterLink>
           </div>
+          <p v-for="(item, idx) in aiBatchQueue.filter(x => x.status === 'failed')" :key="'e' + idx"
+             class="mt-1 rounded-md bg-danger-50 border border-danger-500/40 px-2 py-1 text-danger-700" data-test="ai-batch-error">
+            <span class="font-mono">{{ item.file.name }}</span>: {{ batchError(item) }}
+          </p>
           <ul v-for="(item, idx) in aiBatchQueue.filter(x => x.result?.warnings?.length)" :key="'w' + idx"
               class="mt-1 rounded-md bg-warning-50 border border-warning-500/40 px-2 py-1 text-warning-700 list-disc list-inside">
             <li class="font-mono list-none">{{ item.file.name }}</li>

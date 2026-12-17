@@ -123,6 +123,17 @@ final class AiIssuedInvoiceExtractor
         }
         $data = (new AiExtractedDataClipper($this->db))->clipIssued((array) ($extracted['data'] ?? []));
 
+        // Doklad bez data vystavení (Košťátko: jen „Den odeslání faktury“, DUZP a splatnost):
+        // stejné náhradní datum jako u přijatých dokladů, s varováním ke kontrole.
+        $data = AiPdfExtractor::withIssueDateFallback($data, date('Y-m-d'));
+        if (($data[AiPdfExtractor::ISSUE_DATE_FALLBACK] ?? false) === true) {
+            $this->ossWarnings[] = sprintf(
+                'Na dokladu jsme nenašli datum vystavení, nastavili jsme %s (%s). Zkontrolujte datum vystavení i DUZP podle originálu.',
+                (new \DateTimeImmutable((string) $data['issue_date']))->format('j. n. Y'),
+                isset($data['tax_date']) && $data['tax_date'] === $data['issue_date'] ? 'DUZP z dokladu' : 'den importu',
+            );
+        }
+        $data = self::completeAiItems($data);
         $validationError = $this->validateAiData($data);
         if ($validationError !== null) {
             return [
@@ -366,22 +377,51 @@ final class AiIssuedInvoiceExtractor
     /**
      * @param array<string,mixed> $data
      */
+    /**
+     * Doplní položky, kterým AI vynechala údaj, který doklad jednoznačně určuje: řádek bez
+     * množství („Fakturujeme Vám úklidové práce … 2 790,00 Kč“) má množství 1 a cenu
+     * z řádkové částky. Zakládání konceptu množství 1 doplňuje stejně ({@see mapItems()});
+     * bez toho kontrola odmítla celý doklad a dávka ukázala jen „failed“.
+     *
+     * @param array<string,mixed> $data
+     * @return array<string,mixed>
+     */
+    private static function completeAiItems(array $data): array
+    {
+        if (!isset($data['items']) || !is_array($data['items'])) {
+            return $data;
+        }
+        foreach ($data['items'] as $i => $item) {
+            if (!is_array($item)) continue;
+            $lineTotal = isset($item['line_total_without_vat']) && is_numeric($item['line_total_without_vat'])
+                ? (float) $item['line_total_without_vat'] : null;
+            if (!isset($item['quantity']) || !is_numeric($item['quantity'])) {
+                $item['quantity'] = 1;
+            }
+            if ((!isset($item['unit_price_without_vat']) || !is_numeric($item['unit_price_without_vat']))
+                && $lineTotal !== null && (float) $item['quantity'] != 0.0) {
+                $item['unit_price_without_vat'] = round($lineTotal / (float) $item['quantity'], 6);
+            }
+            $data['items'][$i] = $item;
+        }
+        return $data;
+    }
+
     private function validateAiData(array $data): ?string
     {
         if (empty($data['issue_date']) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $data['issue_date'])) {
-            return 'invalid issue_date (musí být YYYY-MM-DD)';
+            return 'AI nepřečetla datum vystavení';
         }
         $currency = strtoupper((string) ($data['currency'] ?? ''));
         if ($currency === '' || !preg_match('/^[A-Z]{3}$/', $currency)) {
-            return 'invalid currency (musí být ISO 4217, např. CZK)';
+            return 'AI nepřečetla měnu dokladu';
         }
         if (!isset($data['items']) || !is_array($data['items']) || empty($data['items'])) {
-            return 'chybí items (alespoň jedna položka)';
+            return 'AI nepřečetla žádnou položku dokladu';
         }
         foreach ($data['items'] as $i => $item) {
-            if (empty($item['description'])) return "item[{$i}] chybí description";
-            if (!isset($item['quantity'])) return "item[{$i}] chybí quantity";
-            if (!isset($item['unit_price_without_vat'])) return "item[{$i}] chybí unit_price_without_vat";
+            if (empty($item['description'])) return 'položka ' . ($i + 1) . ' nemá popis (AI ho z dokladu nepřečetla)';
+            if (!isset($item['unit_price_without_vat'])) return 'položka ' . ($i + 1) . ' nemá cenu (AI ji z dokladu nepřečetla)';
         }
         return null;
     }

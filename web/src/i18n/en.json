@@ -36325,6 +36325,7 @@
       "drop_pdf": "Click or drop PDF / photo / .isdoc / .isdocx (1 or more)",
       "only_pdf": "File must be a PDF.",
       "batch_title": "Batch of {n} PDFs",
+      "batch_failed_unknown": "Extraction failed without further detail. Try uploading the file again.",
       "batch_run": "Run batch",
       "batch_running": "Processing…",
       "batch_done": "Batch done — {n} successful",

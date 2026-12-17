@@ -83,7 +83,7 @@ final class AiExtractPdfIssuedAction
                 'usage'    => $result['usage'] ?? null,
                 'pdf_size' => $size,
                 'pdf_name' => $file->getClientFilename(),
-            ],
+            ] + ($result['ok'] ? [] : ['error' => mb_substr((string) ($result['error'] ?? ''), 0, 300)]),
             $ip, $request->getHeaderLine('User-Agent'),
         );
 
