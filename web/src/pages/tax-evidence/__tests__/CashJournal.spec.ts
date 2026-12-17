@@ -69,6 +69,19 @@ describe('cash journal classification filter', () => {
     expect(cells[1]?.find('cash-journal-source-link-stub').exists()).toBe(false)
   })
 
+  it('shows the taxable part next to the class when it differs from the whole payment (#555)', async () => {
+    const base = report().rows[0]!
+    api.cashJournal.mockResolvedValue(report({ rows: [
+      { ...base, source_id: 2, direction: 'out', income: null, expense: 6085.84, bucket: 'expense_taxable', base: 4868.67, vat: 1217.17 },
+      { ...base, source_id: 3, direction: 'out', income: null, expense: 500, bucket: 'expense_taxable', base: 500, vat: 0 },
+    ] }))
+    const { wrapper } = await setup()
+    const parts = wrapper.findAll('[data-test=cash-journal-taxable-part]')
+    expect(parts).toHaveLength(1)
+    expect(parts[0]!.text()).toContain('tax_evidence.cash_journal.taxable_part')
+    expect(parts[0]!.text()).toContain('4')
+  })
+
   it('loads URL classification and dates once, preserving period when its chip is removed', async () => {
     const { wrapper, router } = await setup('?year=2025&from=2025-02-01&to=2025-03-01&classification=expense_taxable&other=keep')
     expect(api.cashJournal).toHaveBeenCalledTimes(1)

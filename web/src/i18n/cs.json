@@ -35804,6 +35804,7 @@
       "class_transfer": "Převod",
       "class_private": "Soukromé",
       "class_unclassified": "Nezařazeno",
+      "taxable_part": "daňově {amount}",
       "classify_placeholder": "Zařadit…",
       "classify_reset": "Zrušit ruční zařazení",
       "classify_saved": "Klasifikace uložena.",

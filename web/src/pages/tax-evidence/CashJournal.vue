@@ -184,6 +184,18 @@ watch([report, focusedSource, loading], async () => {
   row?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
 }, { flush: 'post' })
 
+/**
+ * Daňová část pohybu, když se liší od celé platby: rozdělení přijaté faktury na
+ * podnikatelskou a osobní část, DPH plátce, krácení. Sloupec Základ je ve výchozím
+ * zobrazení skrytý, bez tohoto údaje by řádek působil, že daňová je celá platba.
+ */
+function taxablePart(row: CashJournalRow): number | null {
+  if (row.bucket !== 'expense_taxable' && row.bucket !== 'income_taxable') return null
+  const amount = row.bucket === 'expense_taxable' ? row.expense : row.income
+  if (amount == null || row.base == null) return null
+  return Math.abs(Math.abs(row.base) - Math.abs(amount)) >= 0.005 ? Math.abs(row.base) : null
+}
+
 function classLabel(bucket: string): string {
   const key = CLASS_KEY[bucket]
   return key ? t(key) : bucket
@@ -558,6 +570,9 @@ function onNotesChanged(notes: CashJournalNote[]) {
               <td v-if="tbl.isVisible('class')" class="px-3 py-2 whitespace-nowrap">
                 <div class="flex items-center gap-1.5">
                   <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium" :class="classBadge(row)">{{ classLabel(row.bucket) }}</span>
+                  <span v-if="taxablePart(row) !== null" class="text-xs text-neutral-500" data-test="cash-journal-taxable-part">
+                    {{ t('tax_evidence.cash_journal.taxable_part', { amount: formatMoney(taxablePart(row)!) }) }}
+                  </span>
                   <span v-if="payrollOverrideSources.has(rowKey(row))" class="text-xs text-warning-700">
                     {{ t('tax_evidence.cash_journal.payroll_manual_override_row') }}
                   </span>

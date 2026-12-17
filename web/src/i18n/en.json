@@ -35804,6 +35804,7 @@
       "class_transfer": "Transfer",
       "class_private": "Private",
       "class_unclassified": "Unclassified",
+      "taxable_part": "taxable {amount}",
       "classify_placeholder": "Classify…",
       "classify_reset": "Clear manual classification",
       "classify_saved": "Classification saved.",
