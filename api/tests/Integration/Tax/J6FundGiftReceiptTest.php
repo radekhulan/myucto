@@ -303,6 +303,33 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertSame(30000, $this->bridge($assessment)['line_cents'][140]);
     }
 
+    /**
+     * Hromadné doplnění členění v J6 nabídne zdroj alokace zúčtování fondu bez členění (řádek podkladu bez `allocation`),
+     * provedení zápis přeskočí s důvodem allocation_source_in_use a radou zrušit nejdřív alokaci, stejně jako přeskakuje
+     * zápisy modulu alokace (J6JointAllocationCaptureTest::testCancelledAllocationPoolLinesCanBeClassifiedInBulk).
+     */
+    public function testBulkClassificationSkipsSourceOfActiveFundReleaseAllocationWithAdvice(): void
+    {
+        $this->pdo->prepare('UPDATE supplier SET dimensions_enabled=1 WHERE id=?')->execute([$this->supplier]);
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false)]);
+        $entry = $this->entryOf($this->post('2026-04-01', [['221', 'debit', '300.00'], ['648', 'credit', '300.00']]));
+        $release = $this->lineOf($entry, '648');
+        $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=?')->execute([$this->supplier, $release]);
+        $this->allocateJointly($release);
+        $this->pdo->prepare("UPDATE journal_entry_lines SET account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code='911')
+            WHERE supplier_id=? AND entry_id=? AND id<>?")->execute([$this->supplier, $this->supplier, $entry, $release]);
+        $classification = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitSourceClassificationService::class);
+        $body = ['filter' => ['accounts' => ['648']], 'values' => ['activity' => $this->axes['activity']['values']['main'],
+            'activity_kind' => $this->kind, 'tax_regime' => $this->axes['tax_regime']['values']['subject']]];
+        $preview = $classification->preview($this->supplier, $this->periods[2026], $body);
+        self::assertSame([$release], array_column($preview['sample'], 'line_id'));
+        $result = $classification->apply($this->supplier, $this->periods[2026], $body, $preview['plan_hash'], 'Syntetické rozhodnutí', $this->actor);
+        self::assertSame([0, 1], [$result['changed_lines'], $result['skipped_lines']]);
+        self::assertSame('allocation_source_in_use', $result['skipped'][0]['code']);
+        self::assertStringContainsString('nejprve zrušte alokaci', $result['skipped'][0]['message']);
+    }
+
     public static function sourceDimensions(): array
     {
         return ['zdroj s členěním' => [false], 'zdroj bez členění' => [true]];
