@@ -41547,6 +41547,57 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/SalesOrderIdempotencyWrite'
+  /api/v1/stock/sales-orders/{id}/release:
+    post:
+      tags:
+      - Stock
+      summary: Uvolnění části rezervace řádku potvrzené objednávky
+      operationId: publicStockSalesOrdersIdReleasePost
+      parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 191
+        description: Stabilní klíč operace. Musí být v hlavičce nebo v idempotency_key těla.
+      responses:
+        '200':
+          description: Úspěšná odpověď
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesOrder'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Konflikt stavu (objednávka není potvrzená, už má fakturu nebo se vychystává) nebo souběžná změna
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+      description: Vyžaduje scope read_write. Řádky ani snímek objednávky se nemění. Uvolněné množství přestane být
+        rezervované, nedoplní se při dalším potvrzení a nefakturuje se. Funguje jen u řádku s jednou skladovou položkou.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SalesOrderReleaseWrite'
   /api/v1/stock/sales-orders/{id}/payment-status:
     post:
       tags:
@@ -74789,6 +74840,21 @@ components:
     SalesOrderIdempotencyWrite:
       type: object
       properties:
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 191
+    SalesOrderReleaseWrite:
+      type: object
+      required:
+      - line_uuid
+      - quantity
+      properties:
+        line_uuid:
+          type: string
+        quantity:
+          type: string
+          description: Uvolňované množství (nejvýše rezervované a dosud nevydané), nejvýše 3 desetinná místa.
         idempotency_key:
           type: string
           minLength: 1

@@ -5052,6 +5052,7 @@ final class Routes
             $g->put   ('/sales-orders/{id:[0-9]+}',                  [\MyInvoice\Action\Stock\SalesOrderAction::class, 'update']);
             $g->post  ('/sales-orders/{id:[0-9]+}/confirm',          [\MyInvoice\Action\Stock\SalesOrderAction::class, 'confirm']);
             $g->post  ('/sales-orders/{id:[0-9]+}/cancel',           [\MyInvoice\Action\Stock\SalesOrderAction::class, 'cancel']);
+            $g->post  ('/sales-orders/{id:[0-9]+}/release',          [\MyInvoice\Action\Stock\SalesOrderAction::class, 'releaseReservation']);
             $g->post  ('/sales-orders/{id:[0-9]+}/payment-status',   [\MyInvoice\Action\Stock\SalesOrderAction::class, 'payment']);
             $g->post  ('/sales-orders/{id:[0-9]+}/invoice',          [\MyInvoice\Action\Stock\SalesOrderAction::class, 'invoice']);
             $g->post  ('/sales-orders/{id:[0-9]+}/returns',          [\MyInvoice\Action\Stock\SalesOrderAction::class, 'createReturn']);
