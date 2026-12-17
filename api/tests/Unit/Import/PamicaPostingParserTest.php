@@ -161,6 +161,28 @@ final class PamicaPostingParserTest extends TestCase
         (new PamicaPostingParser())->parse($xml);
     }
 
+    /** Haléřové zaokrouhlení pojistného se stejným zaúčtováním jako kladná položka se do ní sečte (PAMICA -0,01). */
+    public function testNegativeRoundingOnSamePostingIsMergedIntoPositiveLine(): void
+    {
+        $postings = self::line('inv', '524000/336001', '23066.01') . self::line('inv', '524000/336001', '-0.01')
+            . self::line('inv', '331000/336001', '6606');
+        $item = (new PamicaPostingParser())->parse(self::pack(self::commitment(details: $postings)))['commitments'][0];
+
+        self::assertSame('payable', $item['side']);
+        self::assertSame(29672.0, $item['amount']);
+        self::assertCount(2, $item['lines']);
+        self::assertSame(23066.0, $item['lines'][0]['amount']);
+        self::assertSame(6606.0, $item['lines'][1]['amount']);
+    }
+
+    /** Záporná položka na jiném zaúčtování, než má kladná položka, se dál odmítne. */
+    public function testNegativeLineOnOtherPostingIsStillRejected(): void
+    {
+        $postings = self::line('inv', '524000/336001', '23066') . self::line('inv', '331000/336001', '-10');
+        $this->expectExceptionMessage('Opravu zpracujte samostatně v MyÚčtu');
+        (new PamicaPostingParser())->parse(self::pack(self::commitment(details: $postings)));
+    }
+
     public function testNegativeWageWithoutPostingIsAReceivable(): void
     {
         $xml = self::pack(self::commitment(header: self::accounting('inv', 'BEZ331000'), amount: '-580'));

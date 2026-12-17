@@ -406,6 +406,7 @@ final class PamicaPostingParser
         if (count($lines) > self::MAX_LINES) {
             throw new PamicaPostingException('too_many_lines', "{$label} má víc než " . self::MAX_LINES . ' položek.');
         }
+        $lines = self::mergeNegativeIntoSamePosting($lines);
         $amount = self::sum($lines);
         $negativeLines = array_filter($lines, static fn (array $line): bool => $line['amount'] < 0);
         $isWageReceivable = count($negativeLines) === count($lines)
@@ -621,6 +622,32 @@ final class PamicaPostingParser
     }
 
     /** @param list<array<string,mixed>> $lines */
+    /**
+     * Záporná položka se stejným zaúčtováním (MD, Dal, zkratka, BEZ) jako kladná položka téhož závazku je jen
+     * snížení té položky, typicky haléřové zaokrouhlení pojistného (23 066,01 a -0,01 na 524/336). Sečte se do ní,
+     * pokud položka zůstane kladná; zaúčtování závazku se tím nemění. Ostatní záporné položky (srážka daně,
+     * pohledávka bez zaúčtování, skutečná oprava) rozhoduje kontrola níže beze změny.
+     *
+     * @param list<array<string,mixed>> $lines
+     * @return list<array<string,mixed>>
+     */
+    private static function mergeNegativeIntoSamePosting(array $lines): array
+    {
+        $key = static fn (array $l): string => json_encode([$l['debit'], $l['credit'], $l['code'], $l['without_posting'], $l['tax_offset'] ?? false]);
+        foreach ($lines as $i => $line) {
+            if ($line['amount'] >= 0 || ($line['tax_offset'] ?? false) || $line['credit'] === null) continue;
+            foreach ($lines as $j => $target) {
+                if ($j === $i || !isset($lines[$j]) || $target['amount'] <= 0 || $key($target) !== $key($line)) continue;
+                $merged = self::sum([$target, $line]);
+                if ($merged <= 0) continue;
+                $lines[$j]['amount'] = $merged;
+                unset($lines[$i]);
+                break;
+            }
+        }
+        return array_values($lines);
+    }
+
     private static function sum(array $lines): float
     {
         $cents = 0;
