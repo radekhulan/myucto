@@ -179,6 +179,38 @@ final class InvoicePaymentService
     }
 
     /**
+     * Proč vydaný doklad platbu nepřijímá (hláška s cestou v UI), null = druh dokladu platby
+     * přijímá (faktura, zálohová faktura). Stav dokladu a doklad k vyplacení posuzuje
+     * {@see recordPayment()} zvlášť.
+     *
+     * Kladný opravný doklad (vrubopis, `credit_note` s kladnou částkou) je sice pohledávka,
+     * ale platby se k němu záměrně neevidují: párování podle VS hledá jen faktury a zálohové
+     * faktury, ruční označení úhrady ho odmítá ({@see markRefunded()}) a evidence plateb
+     * dobropisů nese jen zápočty. Platba evidovaná jedinou cestou by se s ostatními rozešla
+     * (stav, upomínky, saldo 311), proto se odmítne s vysvětlením.
+     *
+     * @param array<string,mixed> $invoice řádek dokladu (invoice_type, amount_to_pay, varsymbol)
+     */
+    public static function notPayableReason(array $invoice): ?string
+    {
+        $type = (string) ($invoice['invoice_type'] ?? '');
+        if (in_array($type, self::PAYABLE_TYPES, true)) {
+            return null;
+        }
+        $label = trim((string) ($invoice['varsymbol'] ?? ''));
+        $label = $label !== '' ? $label : '#' . (int) ($invoice['id'] ?? 0);
+        return match ($type) {
+            'tax_document' => 'Doklad ' . $label . ' je daňový doklad k přijaté platbě a platbu nepřijímá: platba patří na zálohovou '
+                . 'fakturu, ke které doklad vznikl. Spárujte pohyb se zálohovou fakturou.',
+            'credit_note' => 'Doklad ' . $label . ' je opravný daňový doklad. Platby se evidují jen u faktur a zálohových faktur, '
+                . 'kladný opravný doklad (vrubopis) proto spárovat nejde. Pohyb zaúčtujte bez párování (u pohybu Zaúčtovat…, '
+                . 'protiúčet 311 a partner dokladu), nebo doplatek vyfakturujte běžnou fakturou a pohyb spárujte s ní.',
+            default => 'Doklad ' . $label . ' platby nepřijímá, evidují se jen u faktur a zálohových faktur. Spárujte pohyb s fakturou, '
+                . 'ke které doklad patří, nebo ho zaúčtujte bez párování (u pohybu Zaúčtovat…).',
+        };
+    }
+
+    /**
      * Zaeviduje platbu (v měně faktury) a přepočítá paid_total + lifecycle status.
      *
      * Bankovní platba (`source = 'bank'`) se řídí jediným pravidlem pro všechny cesty
@@ -218,7 +250,7 @@ final class InvoicePaymentService
         $pdo = $this->db->pdo();
         $stmt = $pdo->prepare(
             'SELECT i.id, i.supplier_id, i.client_id, i.invoice_type, i.status, i.amount_to_pay, i.paid_total,
-                    i.parent_invoice_id, cur.code AS currency
+                    i.parent_invoice_id, i.varsymbol, cur.code AS currency
                FROM invoices i
                JOIN currencies cur ON cur.id = i.currency_id
               WHERE i.id = ?'
@@ -228,8 +260,9 @@ final class InvoicePaymentService
         if ($invoice === false) {
             throw new \RuntimeException('Faktura nenalezena.');
         }
-        if (!in_array((string) $invoice['invoice_type'], self::PAYABLE_TYPES, true)) {
-            throw new \RuntimeException('Platby lze evidovat jen u faktur a zálohových faktur.');
+        $notPayable = self::notPayableReason($invoice);
+        if ($notPayable !== null) {
+            throw new InvoiceNotPayableException($notPayable);
         }
         if (!in_array((string) $invoice['status'], self::PAYABLE_STATUSES, true)) {
             throw new \RuntimeException('Platby lze evidovat jen u vystaveného dokladu.');
