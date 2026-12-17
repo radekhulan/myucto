@@ -16,9 +16,9 @@ use PDO;
  * stal až po zrušení, by J6 v obou obdobích nemohlo vyrovnat se zrušením alokace: zrušení nejde vzít zpět.
  *
  * Rozhoduje výsledný stav podle kritéria J6 ({@see NonprofitManualFundRelease::fundLineOpposite()}): řádek 648 proti
- * řádku fondu ve stejné dvojici, u řádku bez dvojice v celém zápisu. Zakázané je jen to, aby se řádek touto změnou
- * zúčtováním fondu stal; změna, která zúčtování ruší nebo se ho netýká, prochází. Zdroj se dohledává podle `id`
- * řádku, které zachovává jen přeúčtování a částečná výměna řádků; celý přepis zápisu zakládá řádky nové.
+ * řádku fondu ve stejné dvojici, u řádku bez dvojice v celém zápisu. Zápis, který obsahuje zdroj takové dávky na 648
+ * (podle snímku dávky), nesmí změnou získat nové zúčtování fondu, ani na novém řádku: přepis zápisu i výměna řádků
+ * zakládají nová `id` a zdroj by se jimi jen nahradil. Změna, která zúčtování ruší nebo se ho netýká, prochází.
  */
 final class JointAllocationLegacyCancellationGuard
 {
@@ -36,9 +36,9 @@ final class JointAllocationLegacyCancellationGuard
         $stmt = $this->db->pdo()->prepare("SELECT id, account_code FROM chart_of_accounts WHERE supplier_id = ? AND id IN ({$marks})");
         $stmt->execute([$supplierId, ...$accountIds]);
         $codes = array_map('strval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
-        $created = array_values(array_diff(self::releases($replacementLines, $codes), self::releases($currentLines, $codes)));
-        if ($created === []) return;
-        $sources = $this->crossPeriodCancelledSources($supplierId, $created);
+        if (array_diff(self::releases($replacementLines, $codes), self::releases($currentLines, $codes)) === []) return;
+        // Zdroj mohl být mezitím přeúčtovaný z 648 jinam; účet 648 rozhoduje podle snímku dávky.
+        $sources = $this->crossPeriodCancelledSources($supplierId, array_map(static fn (array $l): int => (int) $l['id'], $currentLines));
         if ($sources !== []) {
             throw new PostingException('allocation_legacy_cancellation_fund_change',
                 'Výnos na účtu 648 v tomto zápisu byl zdrojem společné alokace zrušené v jiném účetním období, než je období alokace. Změna, která z něj dělá zúčtování fondu, proto není možná: daňové posouzení by výnos nemohlo vyrovnat se zrušením alokace.',
@@ -47,7 +47,8 @@ final class JointAllocationLegacyCancellationGuard
     }
 
     /**
-     * Řádky 648 s `id`, které jsou v daném stavu zápisu zúčtováním fondu.
+     * Řádky 648, které jsou v daném stavu zápisu zúčtováním fondu; nový řádek bez `id` má záporný zástupný identifikátor,
+     * takže je vždy nový.
      * @param list<array<string,mixed>> $lines
      * @param array<int,string> $codes
      * @return list<int>
@@ -67,20 +68,19 @@ final class JointAllocationLegacyCancellationGuard
         }
         if ($entry === null) return [];
         $out = [];
-        foreach ($lines as $line) {
-            if (isset($line['id']) && str_starts_with($codes[(int) $line['account_id']] ?? '', NonprofitManualFundRelease::RELEASE_ACCOUNT)
+        foreach ($lines as $i => $line) {
+            if (str_starts_with($codes[(int) $line['account_id']] ?? '', NonprofitManualFundRelease::RELEASE_ACCOUNT)
                 && NonprofitManualFundRelease::fundLineOpposite($entry, $line['pair_no'] ?? null, (string) $line['side']) !== null) {
-                $out[] = (int) $line['id'];
+                $out[] = isset($line['id']) ? (int) $line['id'] : -1 - $i;
             }
         }
         return $out;
     }
 
     /**
-     * Které z řádků byly zdrojem alokace, jejíž zrušení je v jiném účetním období než alokace (podle snímku dávky).
-     * Vazba zdroje na dávku po zrušení zaniká, proto se zdroje čtou ze snímků zrušených dávek firmy. Dotaz běží jen
-     * u změny, která nově vytváří zúčtování fondu. Datum zrušení je datem zápisu zrušení, podle kterého období
-     * posuzuje J6.
+     * Které z řádků byly zdrojem na 648 (podle snímku dávky) alokace, jejíž zápis zrušení je v jiném účetním období
+     * než alokace. Období zrušení se bere z jeho zápisu, stejně jako v J6. Vazba zdroje na dávku po zrušení zaniká,
+     * proto se zdroje čtou ze snímků zrušených dávek firmy; dotaz běží jen u změny, která nově vytváří zúčtování fondu.
      * @param list<int> $lineIds
      * @return list<int>
      */
@@ -90,12 +90,12 @@ final class JointAllocationLegacyCancellationGuard
         $stmt = $this->db->pdo()->prepare("SELECT DISTINCT s.id
             FROM joint_allocation_cancellations c
             JOIN joint_allocation_batches b ON b.supplier_id = c.supplier_id AND b.id = c.batch_id
-            JOIN JSON_TABLE(b.snapshot_json, '$.source_lines[*]' COLUMNS (id BIGINT UNSIGNED PATH '$.id')) s
-            JOIN accounting_periods p ON p.supplier_id = c.supplier_id AND p.starts_on <= c.target_date AND p.ends_on >= c.target_date
-            WHERE c.supplier_id = ? AND s.id IN ({$marks})
-              AND p.id <> CAST(JSON_VALUE(b.snapshot_json, '$.period_id') AS UNSIGNED)
+            JOIN JSON_TABLE(b.snapshot_json, '$.source_lines[*]' COLUMNS (id BIGINT UNSIGNED PATH '$.id', account_code VARCHAR(20) PATH '$.account_code')) s
+            JOIN journal_entries r ON r.supplier_id = c.supplier_id AND r.id = c.reversal_entry_id
+            WHERE c.supplier_id = ? AND s.id IN ({$marks}) AND s.account_code LIKE ?
+              AND r.period_id <> CAST(JSON_VALUE(b.snapshot_json, '$.period_id') AS UNSIGNED)
             ORDER BY s.id");
-        $stmt->execute([$supplierId, ...$lineIds]);
+        $stmt->execute([$supplierId, ...$lineIds, NonprofitManualFundRelease::RELEASE_ACCOUNT . '%']);
         return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
     }
 }

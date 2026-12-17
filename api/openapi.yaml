@@ -50413,8 +50413,8 @@ components:
               $ref: '#/components/schemas/JointAllocationAudit'
           cancel_period_restricted_line_ids:
             type: array
-            description: Zdrojové řádky na účtu 648 (zúčtování fondů). Alokaci s takovým zdrojem lze zrušit
-              jen ke dni v účetním období alokace.
+            description: Zdrojové řádky na účtu 648 (zúčtování fondů) podle jejich aktuálního účtu. Alokaci
+              s takovým zdrojem lze zrušit jen ke dni v účetním období alokace. U zrušené alokace je pole prázdné.
             items:
               type: integer
               minimum: 1

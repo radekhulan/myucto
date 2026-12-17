@@ -54,7 +54,8 @@ final class JointAllocationAction
     {
         return $this->run($request, $response, false, function (int $supplierId) use ($args): array {
             $detail = (new JointAllocationReadRepository($this->db))->find($supplierId, (int) ($args['id'] ?? 0));
-            return $detail + ['cancel_period_restricted_line_ids' => \MyInvoice\Service\Accounting\Allocation\JointAllocationSourceEligibility::cancelPeriodRestrictedLineIds(
+            // Zrušenou dávku už zrušit nejde, upozornění nemá význam.
+            return $detail + ['cancel_period_restricted_line_ids' => $detail['cancellation'] !== null ? [] : \MyInvoice\Service\Accounting\Allocation\JointAllocationSourceEligibility::cancelPeriodRestrictedLineIds(
                 $this->db, $supplierId, array_map('intval', array_column($detail['snapshot']['source_lines'] ?? [], 'id')))];
         });
     }

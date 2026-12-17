@@ -347,6 +347,14 @@ final class JointAllocationFundReleaseTest extends TestCase
             $body = json_decode((string) $response->getBody(), true);
             self::assertCount($count, ($body['data'] ?? $body)['cancel_period_restricted_line_ids']);
         }
+        // Zrušenou dávku už zrušit nejde: upozornění zmizí.
+        $this->cancel($restricted, '2096-07-01');
+        $http = (new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('GET', '/api/accounting/joint-allocations/batches/' . $restricted)
+            ->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplier)
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER, ['id' => 1, 'role' => 'admin'])
+            ->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD, 'session');
+        $body = json_decode((string) $action->detail($http, new \Slim\Psr7\Response(), ['id' => (string) $restricted])->getBody(), true);
+        self::assertSame([], ($body['data'] ?? $body)['cancel_period_restricted_line_ids']);
     }
 
     /** Dávka s více zdroji: stačí jeden zdroj na 648. */
@@ -449,11 +457,8 @@ final class JointAllocationFundReleaseTest extends TestCase
         $batch = $this->allocate([$ids[$allocated]], '2096-06-30');
         $this->cancel($batch, '2096-07-01');
         if ($crossPeriod) {
-            // Datum zrušení i jeho zápisu (podle něj posuzuje období J6) do dalšího roku.
-            $pdo = $this->db->pdo();
-            $pdo->prepare("UPDATE joint_allocation_cancellations SET target_date = '2097-01-15' WHERE supplier_id = ? AND batch_id = ?")
-                ->execute([$this->supplier, $batch]);
-            $pdo->prepare("UPDATE journal_entries e JOIN joint_allocation_cancellations c ON c.supplier_id = e.supplier_id AND c.reversal_entry_id = e.id
+            // Jen zápis zrušení do dalšího roku: období zrušení se posuzuje podle něj, stejně jako v J6.
+            $this->db->pdo()->prepare("UPDATE journal_entries e JOIN joint_allocation_cancellations c ON c.supplier_id = e.supplier_id AND c.reversal_entry_id = e.id
                 JOIN accounting_periods p ON p.supplier_id = e.supplier_id AND p.starts_on = '2097-01-01'
                 SET e.entry_date = '2097-01-15', e.period_id = p.id WHERE c.supplier_id = ? AND c.batch_id = ?")->execute([$this->supplier, $batch]);
         }
@@ -561,6 +566,26 @@ final class JointAllocationFundReleaseTest extends TestCase
             'zrušení ve stejném období' => [[['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, false],
             'zdroj na 649 zrušený v jiném období' => [[['221', 'debit', '300.00', null], ['649', 'credit', '300.00', null]], 1, true],
         ];
+    }
+
+    /** Zdroj na 649 zrušený v jiném období se smí přeúčtovat na 648 proti fondu: pojistka platí jen pro zdroje na 648. */
+    public function testLegacyCrossPeriodCancellationOf649SourceAllowsRebookTo648(): void
+    {
+        [$entry, $ids] = $this->legacyCancelledAllocation([['911', 'debit', '300.00', null], ['649', 'credit', '300.00', null]], 1, true);
+        $this->container->get(JournalEntryRepository::class)->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[1]], $this->accounts['648']);
+        self::assertSame([$ids[1]], $this->linesOn($entry, '648'));
+    }
+
+    /** Výměna zdroje 648 i protistrany za nový řádek 648 proti fondu: nové `id` pojistku neobejde. */
+    public function testLegacyCrossPeriodCancellationBlocksReplacedSourceLine(): void
+    {
+        [$entry, $ids] = $this->legacyCancelledAllocation([['221', 'debit', '300.00', null], ['648', 'credit', '300.00', null]], 1, true);
+        $journal = $this->container->get(JournalEntryRepository::class);
+        $this->refusedFundChange(fn () => $journal->replaceSomeLines($entry, $this->supplier, $this->rowVersion($entry), [$ids[0], $ids[1]], [
+            ['account_id' => $this->accounts['911'], 'side' => 'debit', 'amount' => '300.00'],
+            ['account_id' => $this->accounts['648'], 'side' => 'credit', 'amount' => '300.00'],
+        ]));
+        self::assertSame($ids, $this->entryLines($entry));
     }
 
     /**
