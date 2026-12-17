@@ -376,7 +376,7 @@ final class PayrollRunPartialStatutoryBlockTest extends TestCase
         self::assertSame([
             "employment:{$firstId}" => 0,
             "employment:{$secondId}" => 1_000_000,
-        ], array_column($social['relationships'], 'capped_assessment_base_minor_units', 'relationship_id'));
+        ], self::cappedBasesByRelationship($social));
         self::assertSame(248_000, $calculated->revision['result_snapshot']['statutory']['employer_social_minor_units']);
         $statutory = $this->statutoryOf($calculated->revision['result_snapshot'], $employeeId);
         self::assertSame('synthetic:cap-document', $statutory['social_cap_allocation_evidence_reference']);
@@ -403,7 +403,7 @@ final class PayrollRunPartialStatutoryBlockTest extends TestCase
         self::assertSame([
             "employment:{$firstId}" => 1_000_000,
             "employment:{$secondId}" => 0,
-        ], array_column($social['relationships'], 'capped_assessment_base_minor_units', 'relationship_id'));
+        ], self::cappedBasesByRelationship($social));
 
         $thirdId = $this->seedEmployment($employeeId, 'SYN-SOUBEH-2', false);
         $this->seedWage($employeeId, $thirdId);
@@ -649,5 +649,19 @@ final class PayrollRunPartialStatutoryBlockTest extends TestCase
         ]);
 
         return (int) $this->db->pdo()->lastInsertId();
+    }
+
+    /**
+     * Výpočet řadí vztahy podle textového ID, takže `employment:101` je před `employment:99`.
+     * Porovnáváme podle ID v přirozeném pořadí, ať test nezávisí na počtu číslic ID.
+     *
+     * @param array<string,mixed> $social
+     * @return array<string,int>
+     */
+    private static function cappedBasesByRelationship(array $social): array
+    {
+        $bases = array_column($social['relationships'], 'capped_assessment_base_minor_units', 'relationship_id');
+        ksort($bases, SORT_NATURAL);
+        return $bases;
     }
 }
