@@ -1197,13 +1197,7 @@ Zúčtování fondu, tedy výnos na účtu 648 proti řádku fondu 911 ve stejn�
 Takový řádek se mezi zdroji nenabízí a náhled ho odmítne. Přeúčtování by cílovým
 řádkům vzalo vazbu na fond a daňové posouzení by výnos z daru přes fond nemohlo
 spárovat s jeho přijetím. Činnost a předběžné daňové zařazení zúčtování určete
-přímo na jeho zápisu. Alokaci výnosu na účtu 648 (zúčtování fondů) lze zrušit
-jen ke dni v účetním období alokace, i když zdroj zúčtováním fondu není: stát se
-jím může i později, třeba přeúčtováním protistrany na fond. Náhled i detail
-alokace na takový zdroj upozorní. Uzavřené období nejdřív znovu otevřete
-(vezměte zpět kroky Uzavření knih a Otevření nového roku). Schválené nebo
-uzamčené období ani období po lhůtě pro znovuotevření už otevřít nejde a alokace
-výnosu na účtu 648 pak zůstává konečná. Byla-li alokace výnosu už dříve zrušena
+přímo na jeho zápisu. Byla-li alokace výnosu na účtu 648 už dříve zrušena
 v jiném účetním období, nejde zápis výnosu změnit tak, aby v něm nově
 vzniklo zúčtování fondu, protože daňové posouzení by výnos nemohlo vyrovnat se zrušením
 alokace.
@@ -1230,19 +1224,23 @@ Návrh nepotvrzuje daňovou ani právní správnost zvoleného rozdělení.
 
 Historie obsahuje neměnné podklady, odkaz do deníku, audit a případné storno.
 Použitý zdroj ani vytvořený alokační zápis nelze ručně změnit či smazat.
-Zrušení alokace vyžaduje datum v otevřeném období a důvod. Vytvoří přesný
-protizápis a uvolní zdrojové řádky pro nové doložené rozdělení. Opakování stejné
-operace nevytváří další zápis. Předběžné daňové zařazení nenahrazuje potvrzené
-daňové posouzení.
+Zrušení alokace vyžaduje důvod a datum v účetním období alokace, které je
+otevřené. Uzavřené období nejdřív znovu otevřete (vezměte zpět kroky Uzavření
+knih a Otevření nového roku). Schválené nebo uzamčené období ani období po lhůtě
+pro znovuotevření už otevřít nejde a alokace pak zůstává konečná. Náhled i detail
+alokace na to upozorní. Zrušení vytvoří přesný protizápis a uvolní zdrojové řádky
+pro nové doložené rozdělení. Opakování stejné operace nevytváří další zápis.
+Předběžné daňové zařazení nenahrazuje potvrzené daňové posouzení.
 
-Alokace zrušená ke dni ve stejném účetním období jako alokace se v podkladech
-daňového posouzení činností vyrovná: alokační zápis ani protizápis do podkladů
-nevstupují a zdrojový řádek se posuzuje jako běžný řádek se svým členěním.
-Zdrojový doklad pak jde opravit i odúčtovat. Alokace zrušená až v dalším období
-v období alokace platí; zdrojový doklad po takovém zrušení neměňte, podklady
-obou období by jeho původ nedoložily. Posouzení potvrzené dřív platí dál. Opravíte-li
-zdroj alokace zrušené v témže roce, který je ještě otevřený, posouzení zastará
-a potvrďte ho znovu. Rozepsaný koncept z dřívějška obnovte.
+Zrušená alokace se v podkladech daňového posouzení činností vyrovná: alokační
+zápis ani protizápis do podkladů nevstupují a zdrojový řádek se posuzuje jako
+běžný řádek se svým členěním. Zdrojový doklad pak jde opravit i odúčtovat.
+Posouzení potvrzené dřív platí dál. Opravíte-li zdroj zrušené alokace v roce,
+který je ještě otevřený, posouzení zastará a potvrďte ho znovu. Rozepsaný
+koncept z dřívějška obnovte. Byla-li alokace dříve zrušena v jiném účetním období,
+než je období alokace, v období alokace platí: účet, stranu ani částku zdrojového
+řádku neměňte a zdrojový zápis nemažte, podklady by původ jejích cílů nedoložily.
+Opravu zaúčtujte samostatným opravným zápisem.
 
 Náhled a historii může číst uživatel s právem číst účetnictví. Klíče,
 zaúčtování a storno vyžadují právo zápisu a přihlášení přes web nebo API

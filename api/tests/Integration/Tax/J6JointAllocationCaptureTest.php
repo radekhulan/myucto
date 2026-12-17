@@ -210,7 +210,7 @@ final class J6JointAllocationCaptureTest extends TestCase
     }
 
     /**
-     * Alokace loňského nákladu provedená v prosinci, zrušená a znovu provedená v lednu: v tomto roce je z poolu zdroje
+     * Alokace loňského nákladu provedená v prosinci, zrušená (starší data) a znovu provedená v lednu: v tomto roce je z poolu zdroje
      * jen zrušení kompenzace a nová kompenzace (součet nula), takže nevstupují. Stránka s novou kompenzací zrušenou
      * dávku sama nenačte; bez jejího dohledání by kompenzace vstoupila jako řádek a zrušení ne (podle hranice stránky).
      */
@@ -218,8 +218,7 @@ final class J6JointAllocationCaptureTest extends TestCase
     {
         $source = $this->post('100.00', false, '2025-06-01');
         $first = $this->allocate($source, 'apply-first', '2025-12-31');
-        $this->allocations->cancel($this->supplier, ['batch_id' => $first['id'], 'target_date' => '2026-01-05',
-            'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel-first']);
+        $this->cancelInNextYear($first['id'], 'cancel-first', '2025-12-31', '2026-01-05', $this->period);
         $this->allocate($source, 'apply-second', '2026-01-06');
         [$rows, $findings] = $this->paged(500);
         self::assertSame([], $findings);
@@ -237,12 +236,31 @@ final class J6JointAllocationCaptureTest extends TestCase
     {
         $source = $this->post('100.00', true);
         $batch = $this->allocate($source, 'apply');
-        $this->allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2027-01-05',
-            'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel']);
+        $this->cancelInNextYear($batch['id'], 'cancel');
         [$rows] = $this->paged(1);
         self::assertArrayNotHasKey('line:' . $source, $rows);
         $this->assertSameAsLegacy(2);
         // V roce zrušení je jen zrušení kompenzace (pool bez zdroje, nenulový) a zrušení cílů: vstupují jako řádky.
+        $this->assertSameAsLegacy(3, $this->next);
+    }
+
+    /**
+     * Starší data: zdroj bez dimenzí alokovaný v roce 2026 a alokace zrušená v roce 2027. V roce zrušení vstupuje
+     * zrušení kompenzace s dimenzemi převzatými ze zdroje (prázdnými), zjištění missing_* nese řádek protizápisu.
+     * Nejnovější pravidla ho čtou stejně jako fund-gifts.v1 (dávka zrušená v jiném období se nevyrovná); nové takové
+     * zrušení modul alokací odmítne.
+     */
+    public function testAllocationOfUndimensionedSourceCancelledNextYearReadsAsEarlierRules(): void
+    {
+        $source = $this->post('100.00', false);
+        $batch = $this->allocate($source, 'apply');
+        $this->cancelInNextYear($batch['id'], 'cancel');
+        $mirror = $this->cancellationEntry($batch['id']);
+        [$rows, $findings] = $this->paged(500, $this->next);
+        self::assertSame([$mirror], array_values(array_unique(array_map(fn (array $f): int => (int) $this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id=' . (int) $f['line_id'])->fetchColumn(), $findings))));
+        self::assertContains('missing_activity', array_column($findings, 'code'));
+        self::assertSame([array_map(self::facts(...), $rows), $findings],
+            [array_map(self::facts(...), $this->paged(500, $this->next, J6SourceRules::FUND_GIFTS)[0]), $this->paged(500, $this->next, J6SourceRules::FUND_GIFTS)[1]]);
         $this->assertSameAsLegacy(3, $this->next);
     }
 
@@ -629,6 +647,9 @@ final class J6JointAllocationCaptureTest extends TestCase
         $batch = $this->allocate($source, 'apply');
         $this->allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
             'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel']);
+        // Cílená sonda J6RevisionRules (místo čtení celého období): beze změny zdroje revize podle dřívějších pravidel platí.
+        $probe = fn (): bool => $this->container->get(NonprofitTaxSnapshotBatchReader::class)->cancelledSourcesChanged($this->supplier, [$batch['id']], false);
+        self::assertFalse($probe());
         if ($rewrite) {
             // Přeúčtování zdrojového dokladu (PostingService::rewriteExisting): zápis zůstane, řádky dostanou nová id.
             $entry = $this->pdo->query("SELECT e.* FROM journal_entries e JOIN journal_entry_lines l ON l.entry_id=e.id WHERE l.id={$source}")->fetch(PDO::FETCH_ASSOC);
@@ -663,9 +684,11 @@ final class J6JointAllocationCaptureTest extends TestCase
             $expected = [];
         }
         $this->assertBothRefuseJointChanged(J6SourceRules::FUND_GIFTS);
+        self::assertTrue($probe(), 'Sonda pozná změnu, kvůli které čtečky podle fund-gifts.v1 odmítnou 409.');
         [$rows, $findings] = $this->paged(500);
         self::assertSame([], $findings);
         self::assertSame($expected, array_column($rows, 'amount_cents', 'id'));
+        if ($rebook) self::assertSame([(int) $other], array_values(array_map(static fn (array $row): int => (int) $row['account_id'], $rows)), 'Přeúčtovaný zdroj má nový účet z deníku, ne účet ze snímku zrušené dávky.');
         $this->assertSameAsLegacy(count($expected));
         [$status, $body] = $this->http('POST', '/periods/' . $this->period . '/nonprofit-tax/draft', ['profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy']]);
         self::assertSame(200, $status, json_encode($body));
@@ -690,7 +713,7 @@ final class J6JointAllocationCaptureTest extends TestCase
         $this->allocate($reallocated, 'golden-b2', '2026-07-02');
         $this->allocate($this->post('80.00', true), 'golden-c');
         $nextYear = $this->allocate($this->post('30.00', true), 'golden-d');
-        $this->allocations->cancel($this->supplier, ['batch_id' => $nextYear['id'], 'target_date' => '2027-01-05', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'golden-d-cancel']);
+        $this->cancelInNextYear($nextYear['id'], 'golden-d-cancel');
         $lastYear = $this->allocate($this->post('40.00', false, '2025-12-15'), 'golden-e', '2026-01-06');
         $this->allocations->cancel($this->supplier, ['batch_id' => $lastYear['id'], 'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'golden-e-cancel']);
         $this->post('20.00', true);
@@ -773,17 +796,23 @@ final class J6JointAllocationCaptureTest extends TestCase
     }
 
     /**
-     * Rozhodnutí: alokace zrušená až v dalším období se nevyrovná v žádném z nich. V roce alokace platila (cíle s původem
-     * zdroje), zrušení je událostí dalšího roku; obě období čtou nejnovější pravidla stejně jako fund-gifts.v1. Zdroj změněný
-     * po takovém zrušení (modul alokací ho po zrušení uvolní bez ohledu na datum zrušení) proto obě období dál odmítnou 409:
-     * známý limit modulu alokací, ne čtečky (zrušení k datu v dalším roce, dokud rok alokace není uzavřený).
+     * Rozhodnutí: alokace zrušená až v dalším období (starší data, dnes modul alokací zrušení mimo období alokace odmítne)
+     * se nevyrovná v žádném z nich. V roce alokace platila (cíle s původem zdroje), zrušení je událostí dalšího roku; obě
+     * období čtou nejnovější pravidla stejně jako fund-gifts.v1. Zdroj změněný po takovém zrušení obě období odmítnou 409
+     * stejně jako u platné alokace (nová taková zrušení modul alokací nepřipustí).
      */
     public function testCancellationInNextYearKeepsBothYearsAsEarlierRules(): void
     {
         $source = $this->post('100.00', true);
         $batch = $this->allocate($source, 'apply');
-        $this->allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2027-01-05',
-            'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel']);
+        try {
+            $this->allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2027-01-05',
+                'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel-next']);
+            self::fail('Zrušení k datu v dalším roce modul alokací odmítá.');
+        } catch (\MyInvoice\Service\Accounting\Allocation\JointAllocationException $refused) {
+            self::assertSame(['allocation_cancel_period', 409], [$refused->errorCode, $refused->httpStatus]);
+        }
+        $this->cancelInNextYear($batch['id'], 'cancel');
         foreach ([$this->period => 2, $this->next => 3] as $period => $count) {
             [$earlier, $earlierFindings] = $this->paged(500, $period, J6SourceRules::FUND_GIFTS);
             self::assertSame([array_map(self::facts(...), $earlier), $earlierFindings],
@@ -853,6 +882,20 @@ final class J6JointAllocationCaptureTest extends TestCase
         $stmt->execute([$this->supplier, $batch['journal_entry_id'], $this->cancellationEntry($batch['id']) ?? 0]);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $line) if (((int) $line['line_no'] === 0) === ($role === 'compensation')) $out[] = (int) $line['id'];
         return $out;
+    }
+
+    /**
+     * Starší data: alokace zrušená k datu v dalším roce (dnes modul alokací zrušení mimo období alokace odmítne). Zrušení
+     * proběhne v roce alokace a protizápis se pak v datech posune do dalšího roku.
+     */
+    private function cancelInNextYear(int $batch, string $idempotency, string $within = '2026-07-01', string $date = '2027-01-05', ?int $period = null): void
+    {
+        $this->allocations->cancel($this->supplier, ['batch_id' => $batch, 'target_date' => $within,
+            'reason' => 'Syntetická oprava', 'idempotency_key' => $idempotency]);
+        $this->pdo->prepare('UPDATE journal_entries e JOIN joint_allocation_cancellations c ON c.supplier_id=e.supplier_id AND c.reversal_entry_id=e.id
+            SET e.entry_date=?, e.period_id=? WHERE c.supplier_id=? AND c.batch_id=?')->execute([$date, $period ?? $this->next, $this->supplier, $batch]);
+        $this->pdo->prepare('UPDATE joint_allocation_cancellations SET target_date=? WHERE supplier_id=? AND batch_id=?')
+            ->execute([$date, $this->supplier, $batch]);
     }
 
     private function cancellationEntry(int $batch): ?int

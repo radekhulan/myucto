@@ -811,6 +811,33 @@ final class NonprofitTaxSnapshotBatchReader
                 ORDER BY d.line_id,d.dimension_type_id,d.dimension_value_id";
     }
 
+    /**
+     * Neodpovídá deníku zdroj některé dávky zrušené v témže období (zdroj změněný, přeúčtovaný, přepsaný nebo odúčtovaný
+     * po zrušení)? Podle pravidel bez {@see J6SourceRules::CANCELLED_ALLOCATIONS} by podklady období skončily 409
+     * nonprofit_tax_joint_changed (původ cílů zrušené dávky se ověřuje přes zdroj); cancelled-allocations.v1 takovou dávku
+     * vyřadí. Ověří jen zdroje těchto dávek stejným pravidlem jako čtečky
+     * ({@see NonprofitTaxSourceRepository::assertJointLedgerLine()}), bez čtení celého období.
+     *
+     * @param list<int> $batchIds dávky zrušené v témže období ({@see J6RevisionRules::hasCancelledAllocations()})
+     */
+    public function cancelledSourcesChanged(int $supplierId, array $batchIds, bool $currentRead): bool
+    {
+        if ($batchIds === []) return false;
+        try {
+            $sources = [];
+            foreach ($this->projections($supplierId, $batchIds, $currentRead) as $projection) foreach ($projection as $lineId => $line) {
+                if ($line['role'] === 'source') $sources[(int) $lineId] = $line;
+            }
+            $ledger = $this->ledgerLinesByIds($supplierId, array_keys($sources), $currentRead, false);
+            if (count($ledger) !== count($sources)) return true;
+            foreach ($ledger as $lineId => $row) NonprofitTaxSourceRepository::assertJointLedgerLine($row, $sources[$lineId]);
+        } catch (NonprofitTaxAssessmentException $failure) {
+            if ($failure->errorCode === 'nonprofit_tax_joint_changed') return true;
+            throw $failure;
+        }
+        return false;
+    }
+
     /** @param array<int,array<string,mixed>> $rows @return list<int> */
     private function pageBatchIds(int $supplierId, array $rows, array $period, bool $currentRead): array
     {

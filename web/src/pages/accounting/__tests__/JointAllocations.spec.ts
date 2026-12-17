@@ -223,30 +223,24 @@ it('blocks apply for an invalid visible date even when an older preview exists',
   expect(mocks.apply).not.toHaveBeenCalled()
 })
 
-it('warns in the preview when a source on account 648 can only be cancelled within the allocation period', async () => {
+it('warns in every preview that the allocation can only be cancelled within the allocation period', async () => {
   mocks.keys.mockResolvedValue([{ ...version, allocation_mode: 'weighted' }])
-  for (const [restricted, shown] of [[[88], true], [[], false]] as const) {
-    mocks.preview.mockResolvedValueOnce({ ...preview, cancel_period_restricted_line_ids: restricted })
-    render(true); await flushPromises()
-    await wrapper!.find('select').setValue('3')
-    const date = wrapper!.findAllComponents(DateInput)[0]!.find('input[type="text"]')
-    await date.setValue('06/30/2096'); await date.trigger('blur')
-    await searchSources(); await flushPromises()
-    await wrapper!.find('input[type="checkbox"]').setValue(true); await flushPromises()
-    await button('preview').trigger('click'); await flushPromises()
-    expect(wrapper!.text()).toContain('jointAllocations.previewHelp')
-    expect(wrapper!.find('[data-test="cancel-period-restricted"]').exists()).toBe(shown)
-    wrapper!.unmount(); wrapper = null
-  }
+  mocks.preview.mockResolvedValueOnce({ ...preview, cancel_period_restricted_line_ids: [] })
+  render(true); await flushPromises()
+  await wrapper!.find('select').setValue('3')
+  const date = wrapper!.findAllComponents(DateInput)[0]!.find('input[type="text"]')
+  await date.setValue('06/30/2096'); await date.trigger('blur')
+  await searchSources(); await flushPromises()
+  await wrapper!.find('input[type="checkbox"]').setValue(true); await flushPromises()
+  await button('preview').trigger('click'); await flushPromises()
+  expect(wrapper!.text()).toContain('jointAllocations.previewHelp')
+  expect(wrapper!.findAll('[data-test="cancel-period-restricted"]')).toHaveLength(1)
 })
 
-it('warns in the cancellation form of a batch with a source on account 648', async () => {
+it('warns in the cancellation form of every batch', async () => {
   mocks.batches.mockResolvedValue([batch])
-  for (const [restricted, shown] of [[[88], true], [[], false]] as const) {
-    mocks.detail.mockResolvedValueOnce({ ...batch, snapshot: preview, cancellation: null, audit: [], cancel_period_restricted_line_ids: restricted })
-    render(true); await flushPromises()
-    await button('detail').trigger('click'); await flushPromises()
-    expect(wrapper!.find('[data-test="cancel-period-restricted-detail"]').exists()).toBe(shown)
-    wrapper!.unmount(); wrapper = null
-  }
+  mocks.detail.mockResolvedValueOnce({ ...batch, snapshot: preview, cancellation: null, audit: [], cancel_period_restricted_line_ids: [] })
+  render(true); await flushPromises()
+  await button('detail').trigger('click'); await flushPromises()
+  expect(wrapper!.find('[data-test="cancel-period-restricted-detail"]').exists()).toBe(true)
 })

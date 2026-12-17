@@ -13,7 +13,7 @@ use PDO;
 /**
  * Změna zápisu nesmí udělat ruční zúčtování fondu ze zdroje společné alokace, která byla zrušena v jiném účetním
  * období, než je období alokace. Takové zrušení vzniklo před omezením data zrušení
- * ({@see JointAllocationSourceEligibility::assertReleaseAccountCancelPeriod()}). Zdroj, který by se zúčtováním fondu
+ * ({@see JointAllocationSourceEligibility::assertCancelPeriod()}). Zdroj, který by se zúčtováním fondu
  * stal až po zrušení, by J6 v obou obdobích nemohlo vyrovnat se zrušením alokace: zrušení nejde vzít zpět.
  *
  * Rozhoduje výsledný stav podle kritéria J6 ({@see NonprofitManualFundRelease::fundLineOpposite()}): řádek 648 proti

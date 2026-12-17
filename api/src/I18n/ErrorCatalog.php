@@ -380,6 +380,7 @@ final class ErrorCatalog
         'Řádek má více společných alokací.' => 'The line has more than one joint allocation.',
         'Uzavření knih vyžaduje aktuální potvrzené daňové posouzení činností.' => 'Closing the books requires a current confirmed tax assessment of activities.',
         'Podklady alokace neodpovídají uloženému otisku.' => 'The allocation evidence does not match its stored hash.',
+        'Alokaci lze zrušit jen ke dni v účetním období alokace. Uzavřené období nejdřív znovu otevřete: vezměte zpět kroky Uzavření knih a Otevření nového roku. Schválené nebo uzamčené období ani období po lhůtě pro znovuotevření už otevřít nejde a alokace pak zůstává konečná.' => 'An allocation can only be cancelled as of a date in the accounting period of the allocation. Reopen a closed period first: revert the Close books and Open new year steps. An approved or locked period, or a period past the reopening deadline, cannot be reopened and the allocation then stays final.',
         'Podklady konceptu vznikly podle dřívějších pravidel, období dnes obsahuje řádky fondu nebo alokaci zrušenou v témže období. Obnovte koncept.' => 'The draft sources were captured under earlier rules and the period now contains fund lines or an allocation cancelled within the same period. Restore the draft.',
         'Zadejte neprázdný seznam vah v rozhodném pořadí.' => 'Enter a non-empty list of weights in the required order.',
         'Částka musí být desetinné číslo nejvýše na dvě místa.' => 'The amount must be a decimal number with no more than two decimal places.',

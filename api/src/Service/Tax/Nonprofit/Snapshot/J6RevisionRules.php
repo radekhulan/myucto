@@ -26,7 +26,7 @@ use MyInvoice\Service\Tax\Nonprofit\SourceFacts\NonprofitTaxSourceFactRegistry;
  * Revize podle verze bez {@see J6SourceRules::CANCELLED_ALLOCATIONS} se ověřuje ve své verzi i v období s alokací
  * zrušenou v témže období, takže beze změny dat platí dál. Nejnovějšími pravidly se v otevřeném období ověřuje, až když
  * podle své verze podklady sestavit nejde, protože se po zrušení změnil zdroj zrušené dávky (409
- * nonprofit_tax_joint_changed, {@see jointChangedUnder()}): zastará a potvrdí se znovu, místo aby trvale blokovala
+ * nonprofit_tax_joint_changed, {@see NonprofitTaxSnapshotBatchReader::cancelledSourcesChanged()}): zastará a potvrdí se znovu, místo aby trvale blokovala
  * kontrolu uzávěrky i historii financování dalších let. Uzamčené období se nemění a upozornění nedostane: data se v něm
  * nemění a pravidla fund-gifts.v1 řádky dávky ukazovala všechny, rozhodnutí o nich potvrdil poplatník.
  *
@@ -76,28 +76,9 @@ final class J6RevisionRules
     private function superseded(string $rules, int $supplierId, int $periodId, bool $currentRead, bool $revision = false): bool
     {
         if (J6SourceRules::cancelledAllocations($this->rules) && !J6SourceRules::cancelledAllocations($rules)
-            && $this->hasCancelledAllocations($supplierId, $periodId, $currentRead)
-            && (!$revision || $this->jointChangedUnder($rules, $supplierId, $periodId, $currentRead))) return true;
+            && ($revision ? $this->reader->cancelledSourcesChanged($supplierId, $this->cancelledBatchIds($supplierId, $periodId, $currentRead), $currentRead)
+                : $this->hasCancelledAllocations($supplierId, $periodId, $currentRead))) return true;
         return $rules === J6SourceRules::BASE && J6SourceRules::fundGifts($this->rules) && $this->hasFundSources($supplierId, $periodId, $currentRead);
-    }
-
-    /**
-     * Nejdou podklady období podle verze $rules sestavit, protože alokace v nich neodpovídá deníku (409
-     * nonprofit_tax_joint_changed, typicky změněný zdroj zrušené dávky)? Stránkovaná čtečka odmítá stejně jako starší
-     * (parita obou čteček), proto rozhoduje i za legacy revize. Čte celé období, ale jen v otevřeném období se zrušenou
-     * alokací. Jiná chyba čtečky se nepřevádí: vrátí ji ověření revize ve své verzi.
-     */
-    private function jointChangedUnder(string $rules, int $supplierId, int $periodId, bool $currentRead): bool
-    {
-        try {
-            $after = null;
-            do {
-                $after = $this->reader->page($supplierId, $periodId, $after, 500, $currentRead, $rules)->nextCursor;
-            } while ($after !== null);
-        } catch (NonprofitTaxAssessmentException $failure) {
-            return $failure->errorCode === 'nonprofit_tax_joint_changed';
-        }
-        return false;
     }
 
     /**
@@ -108,13 +89,24 @@ final class J6RevisionRules
      */
     public function hasCancelledAllocations(int $supplierId, int $periodId, bool $currentRead = false): bool
     {
-        $stmt = $this->db->pdo()->prepare('SELECT 1 FROM joint_allocation_cancellations c
+        return $this->cancelledBatchIds($supplierId, $periodId, $currentRead, 1) !== [];
+    }
+
+    /**
+     * Zámek při currentRead drží řádky zrušení, dávek a jejich alokačních zápisů a zápisů zrušení: ty jsou neměnné
+     * (JointAllocationUseGuard::assertNotAllocationEntries), souběžný zápis do období je nezamyká.
+     * @return list<int> dávky zrušené v témže období
+     */
+    private function cancelledBatchIds(int $supplierId, int $periodId, bool $currentRead, ?int $limit = null): array
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT c.batch_id FROM joint_allocation_cancellations c
             JOIN joint_allocation_batches b ON b.supplier_id=c.supplier_id AND b.id=c.batch_id
             JOIN journal_entries eb ON eb.supplier_id=b.supplier_id AND eb.id=b.journal_entry_id
             JOIN journal_entries ec ON ec.supplier_id=c.supplier_id AND ec.id=c.reversal_entry_id
-            WHERE c.supplier_id=? AND eb.period_id=? AND ec.period_id=? LIMIT 1' . ($currentRead ? ' FOR UPDATE' : ''));
+            WHERE c.supplier_id=? AND eb.period_id=? AND ec.period_id=? ORDER BY c.batch_id' . ($limit !== null ? ' LIMIT ' . $limit : '')
+            . ($currentRead ? ' FOR UPDATE' : ''));
         $stmt->execute([$supplierId, $periodId, $periodId]);
-        return $stmt->fetchColumn() !== false;
+        return array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
     }
 
     /** Verze pravidel, podle které vznikl zmrazený snímek konceptu (bez sondy podkladů). */

@@ -6,7 +6,6 @@ namespace MyInvoice\Tests\Integration\Accounting;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\I18n\ErrorCatalog;
-use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\DimensionRepository;
@@ -21,7 +20,6 @@ use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
-use MyInvoice\Tests\Support\OwnedSandboxDatabase;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -36,9 +34,6 @@ use PHPUnit\Framework\TestCase;
 final class JointAllocationFundReleaseTest extends TestCase
 {
     use IsolatedSupplierTrait;
-    use OwnedSandboxDatabase;
-
-    private const SANDBOX = 'joint_fund_release_lock';
 
     private Connection $db;
     private \Psr\Container\ContainerInterface $container;
@@ -268,14 +263,16 @@ final class JointAllocationFundReleaseTest extends TestCase
     }
 
     /**
-     * Alokace zdroje na jiném účtu než 648 jde zrušit i v dalším roce.
+     * I alokaci zdroje na jiném účtu než 648 jde zrušit jen ke dni v období alokace (obecná hláška bez 648): zrušení
+     * v dalším roce by v roce alokace nechalo platnou alokaci se zdrojem uvolněným ke změně a J6 by je nevyrovnalo.
      * @param list<array{0:string,1:string,2:string,3:?int}> $lines
      */
     #[DataProvider('ordinarySources')]
-    public function testOrdinaryAllocationCancelsInLaterYear(array $lines, int $allocated): void
+    public function testOrdinaryAllocationCancelsOnlyInAllocationPeriod(array $lines, int $allocated): void
     {
         $batch = $this->earlierAllocation($lines, $allocated, null, '2096-06-30');
-        self::assertSame('cancelled', $this->cancel($batch, '2097-01-15')['status']);
+        $this->refusedCancel($batch, '2097-01-15', 'allocation_cancel_period');
+        self::assertSame('cancelled', $this->cancel($batch, '2096-12-31')['status']);
     }
 
     /** Hranice období: alokaci ke dni konce i začátku období jde zrušit týž den, první den dalšího období už ne. */
@@ -381,49 +378,6 @@ final class JointAllocationFundReleaseTest extends TestCase
             self::fail('Zapisovač zaúčtoval zrušení alokace zúčtování fondu v jiném období.');
         } catch (JointAllocationException $e) {
             self::assertSame('allocation_fund_release_cancel_period', $e->errorCode);
-        }
-    }
-
-    /**
-     * Rozhodnutí „zdroj není na 648“ u zrušení v jiném období platí i v okamžiku zápisu zrušení: zápis zdroje
-     * nejde do konce transakce zrušení změnit. Zámek drží už zápis zrušení; sdílený zámek
-     * při čtení zdroje je shodný s náhledem a provedením. Druhé spojení commituje, proto vlastní kopie testovací DB.
-     */
-    public function testCancelInLaterPeriodLocksSourceEntryAgainstChange(): void
-    {
-        $this->db->pdo()->rollBack();
-        $db = self::sandboxConnection(self::SANDBOX);
-        $this->container = Bootstrap::buildContainer();
-        $this->container->set(Config::class, self::sandboxConfig(self::SANDBOX));
-        $this->container->set(Connection::class, $db);
-        $this->db = $db;
-        $pdo = $db->pdo();
-        try {
-            $this->fixture();
-            $entry = $this->entry([['221', 'debit', '300.00', null], ['649', 'credit', '300.00', null]]);
-            [$line] = $this->linesOn($entry, '649');
-            [$counter] = $this->linesOn($entry, '221');
-            $batch = $this->service()->apply($this->supplier, ['key_version_id' => $this->keyVersion, 'target_date' => '2096-06-30', 'source_line_ids' => [$line],
-                'preview_hash' => (new JointAllocationPreviewService($db))->preview($this->supplier, $this->keyVersion, '2096-06-30', [$line])['preview_hash'],
-                'idempotency_key' => 'synthetic-lock', 'reason' => 'Syntetická alokace'])['id'];
-            $pdo->beginTransaction();
-            self::assertSame('cancelled', $this->cancel($batch, '2097-01-15')['status']);
-            $config = self::sandboxConfig(self::SANDBOX);
-            $other = new PDO('mysql:host=' . $config->get('db.host') . ';port=' . $config->get('db.port', 3306) . ';dbname=' . $config->get('db.name') . ';charset=utf8mb4',
-                $config->get('db.user'), $config->get('db.pass', ''), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-            $other->exec('SET SESSION innodb_lock_wait_timeout = 1');
-            // Řádkový zámek, ne UPDATE: změnu účtu by zablokovala už kontrola cizího klíče na zamčené osnově.
-            foreach (['zdrojový řádek (účet rozhoduje o omezení)' => $line, 'protistrana zdroje' => $counter] as $what => $id) {
-                try {
-                    $other->prepare('SELECT id FROM journal_entry_lines WHERE supplier_id = ? AND id = ? FOR UPDATE')->execute([$this->supplier, $id]);
-                    self::fail($what . ': řádek šlo během zrušení změnit (třeba přeúčtovat na 648 nebo na fond).');
-                } catch (\PDOException $e) {
-                    self::assertSame(1205, (int) ($e->errorInfo[1] ?? 0), $what . ': ' . $e->getMessage());
-                }
-            }
-        } finally {
-            if ($pdo->inTransaction()) $pdo->rollBack();
-            $db->close();
         }
     }
 
@@ -673,6 +627,15 @@ final class JointAllocationFundReleaseTest extends TestCase
         self::assertCount(1, $this->linesOn($entry, '911'));
     }
 
+    /** Zdroj alokace zrušené v témže období se po zrušení měnit smí (J6 dávku vyrovná). */
+    public function testCancellationInSamePeriodReleasesSourceForChange(): void
+    {
+        [$entry, $ids] = $this->legacyCancelledAllocation([['518', 'debit', '300.00', null], ['221', 'credit', '300.00', null]], 0, false);
+        $journal = $this->container->get(JournalEntryRepository::class);
+        $journal->reassignLineAccounts($entry, $this->supplier, $this->rowVersion($entry), [$ids[0]], $this->accounts['261']);
+        self::assertSame([$ids[0]], $this->linesOn($entry, '261'));
+    }
+
     /** @return list<array<string,mixed>> řádky zápisu bez `id`, jak je pro přepis posílá PostingService */
     private function withoutIds(int $entry): array
     {
@@ -815,14 +778,14 @@ final class JointAllocationFundReleaseTest extends TestCase
     }
 
     /** Zrušení ke dni mimo období alokace odmítne bez zápisu zrušení a dávka zůstane provedená. */
-    private function refusedCancel(int $batch, string $date): void
+    private function refusedCancel(int $batch, string $date, string $code = 'allocation_fund_release_cancel_period'): void
     {
         $before = $this->allocationRows();
         try {
             $this->cancel($batch, $date);
-            self::fail('Zrušení alokace zúčtování fondu mimo období alokace musí být odmítnuto.');
+            self::fail('Zrušení alokace mimo období alokace musí být odmítnuto.');
         } catch (JointAllocationException $e) {
-            self::assertSame(['allocation_fund_release_cancel_period', 409], [$e->errorCode, $e->httpStatus], $e->getMessage());
+            self::assertSame([$code, 409], [$e->errorCode, $e->httpStatus], $e->getMessage());
             self::assertTranslated($e);
         }
         self::assertSame($before, $this->allocationRows());
