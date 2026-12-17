@@ -188,12 +188,42 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /**
+     * Starší data: alokace zúčtování fondu (D 911 / C 648) zrušená v jiném období (dnes modul alokací takové zrušení
+     * odmítne). J6 zdroj v roce alokace ověřuje proti deníku i u zúčtování fondu (alokaci vynechá až potom): beze změny
+     * zdroje obě verze pravidel rok alokace přečtou, po změně částky zdroje obě odmítnou 409 stejně jako u platné alokace.
+     */
+    public function testReleaseSourceOfAllocationCancelledInOtherPeriodIsVerified(): void
+    {
+        $receipt = $this->receive('2025-03-01', '1000.00');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, true)]);
+        $entry = $this->entryOf($this->post('2026-04-01', [['221', 'debit', '300.00'], ['648', 'credit', '300.00']]));
+        $release = $this->lineOf($entry, '648');
+        $batch = $this->allocateJointly($release);
+        $this->pdo->prepare("UPDATE journal_entry_lines SET account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code='911')
+            WHERE supplier_id=? AND entry_id=? AND id<>?")->execute([$this->supplier, $this->supplier, $entry, $release]);
+        $this->jointAllocations()->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'c']);
+        $this->pdo->prepare('UPDATE journal_entries e JOIN joint_allocation_cancellations c ON c.supplier_id=e.supplier_id AND c.reversal_entry_id=e.id
+            SET e.entry_date=?, e.period_id=? WHERE c.supplier_id=? AND c.batch_id=?')->execute(['2027-02-01', $this->periods[2027], $this->supplier, $batch['id']]);
+        $reader = $this->container->get(NonprofitTaxSnapshotBatchReader::class);
+        foreach ([J6SourceRules::FUND_GIFTS, J6SourceRules::LATEST] as $rules) $reader->page($this->supplier, $this->periods[2026], null, 500, rules: $rules);
+        $this->pdo->prepare('UPDATE journal_entry_lines SET amount=280 WHERE supplier_id=? AND entry_id=?')->execute([$this->supplier, $entry]);
+        foreach ([J6SourceRules::FUND_GIFTS, J6SourceRules::LATEST] as $rules) {
+            try {
+                $reader->page($this->supplier, $this->periods[2026], null, 500, rules: $rules);
+                self::fail('Změněný zdroj J6 odmítne: ' . $rules);
+            } catch (NonprofitTaxAssessmentException $changed) {
+                self::assertSame('nonprofit_tax_joint_changed', $changed->errorCode, $rules);
+            }
+        }
+    }
+
+    /**
      * Dřívější alokace ručního zúčtování fondu (D 911 / C 648): modul alokací ji už nepřipustí, dřívější ale mohla vzniknout
      * (simulace jako v JointAllocationFundReleaseTest: alokovat běžný výnos 648, pak účet protistrany v datech přepnout na
      * fond). Podle pravidel s dary přes fond do posouzení nevstupuje: zdroj zůstává zúčtováním fondu a kompenzace, cíle i jejich
      * zrušení se vynechají ve všech letech, i u loňského zúčtování, zrušení v témže roce a zrušení přes rok provedeného před
      * omezením (simulace: zrušit v období alokace, pak zápis zrušení v datech přesunout). Podle pravidel bez darů přes fond
-     * je 648 běžný výnos a cíle se zachytí.
+     * je 648 běžný výnos a cíle se zachytí. Pravidla fund-gifts.v1 i cancelled-allocations.v1 čtou stejně (assertFundAllocationLeftOut).
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('earlierJointReleaseCancellation')]
     public function testEarlierJointAllocationOfFundReleaseIsLeftOutOfAssessment(?string $cancelOn, string $releasedOn): void
@@ -243,6 +273,127 @@ final class J6FundGiftReceiptTest extends TestCase
         foreach (array_keys($years) as $year) {
             $this->assertFundAllocationLeftOut($year, $year === $releaseYear ? [$release] : [], $release, $fundLine);
         }
+    }
+
+    /**
+     * Revize potvrzená podle dřívějších pravidel (fund-gifts.v1, base) v roce s alokací zrušenou v témže roce se ověřuje podle své verze
+     * a beze změny dat platí dál, v otevřeném i uzamčeném období (bez upozornění). Až oprava zdroje zrušené dávky, po které
+     * ji podle její verze ověřit nejde (409), ji v otevřeném období převede na nejnovější pravidla
+     * (J6RevisionRules::forRevision): zastará a potvrdí se znovu, místo aby kontrolu uzávěrky blokovala 409.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('earlierRules')]
+    public function testRevisionUnderEarlierRulesWithCancelledAllocationIsReassessedAfterItsSourceChanges(string $earlierRules): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $cost = $this->lineOf($this->entryOf($this->post('2026-06-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $batch = $this->allocateJointly($cost);
+        $this->jointAllocations()->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
+            'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel']);
+        $earlier = $this->container->get(NonprofitTaxSnapshotBatchReader::class)->page($this->supplier, $this->periods[2026], null, 500,
+            rules: $earlierRules)->rows;
+        self::assertCount(7, $earlier, 'Podle dřívějších pravidel vstupuje zdroj, kompenzace, cíle i jejich zrušení.');
+        $decisions = array_map(fn (array $row): array => $this->costDecision($row['line_id'], $row['amount_cents']), $earlier);
+        $revision = $this->confirm(2026, 'narrow_vpp', $decisions, 'earlier', via: $this->rulesContainer($earlierRules));
+        $manifest = $this->pdo->prepare('SELECT m.header_json FROM nonprofit_tax_assessments a
+            JOIN nonprofit_tax_snapshot_manifests m ON m.supplier_id=a.supplier_id AND m.id=a.source_manifest_id WHERE a.supplier_id=? AND a.id=?');
+        $manifest->execute([$this->supplier, $revision['id']]);
+        self::assertSame($earlierRules, J6SourceRules::of(json_decode((string) $manifest->fetchColumn(), true)));
+        $rules = $this->container->get(J6RevisionRules::class);
+        $latest = fn (): array => $this->container->get(NonprofitTaxAssessmentRepository::class)->latest($this->supplier, $this->periods[2026], false);
+        // Bez revize vrací pravidla bez čtení období i v kontejneru se starší verzí (dřív null jako revize).
+        set_error_handler(static fn (int $no, string $message): never => throw new \ErrorException($message, 0, $no));
+        try {
+            self::assertSame(J6SourceRules::LATEST, $this->rulesContainer($earlierRules)->get(J6RevisionRules::class)->forRevision(null));
+        } finally {
+            restore_error_handler();
+        }
+        $check = fn (): array => $this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2026], true);
+        self::assertSame($earlierRules, $rules->forRevision($latest()));
+        self::assertSame([[], []], [$check()['findings'], $check()['warnings']], 'Otevřené období: revize beze změny dat platí.');
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2026]]);
+        self::assertSame($earlierRules, $rules->forRevision($latest()));
+        self::assertFalse($rules->outdated($latest()));
+        self::assertSame([[], []], [$check()['findings'], $check()['warnings']], 'Uzamčené období: platí, bez upozornění.');
+        $this->pdo->prepare("UPDATE accounting_periods SET status='open' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2026]]);
+        self::assertSame(['line:' . $cost], array_keys($this->readerRows(2026)), 'Nové zachycení zrušenou dávku vyřadí.');
+
+        $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount+1 WHERE supplier_id=? AND entry_id=?')->execute([$this->supplier, $this->entryOf($cost)]);
+        self::assertSame(J6SourceRules::LATEST, $rules->forRevision($latest()));
+        self::assertSame([['code' => 'assessment_stale']], $check()['findings'], 'Oprava zdroje revizi jen nechá zastaralou, bez 409.');
+        // Historie financování dalšího roku ověřuje revizi stejným pravidlem (J6CurrentFundingEvidenceProvider): bez 409.
+        $history = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentFundingEvidenceProvider::class)->fundingHistoryPages(
+            new \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReadContext($this->supplier, $this->periods[2027], \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReadMode::CURRENT, currentRead: true));
+        self::assertSame([], array_filter(array_merge([], ...iterator_to_array($history, false)), static fn (array $row): bool => $row['current'] === true),
+            'Revize 2026 po opravě zdroje není aktuální, historie ji čte bez chyby.');
+        $this->confirm(2026, 'narrow_vpp', [$this->costDecision($cost, 80100)], 'latest');
+        self::assertSame([[], []], [$check()['findings'], $check()['warnings']], 'Nové potvrzení podle nejnovějších pravidel platí.');
+    }
+
+    /** @return array<string,array{string}> */
+    public static function earlierRules(): array
+    {
+        return ['fund-gifts.v1' => [J6SourceRules::FUND_GIFTS], 'base' => [J6SourceRules::BASE]];
+    }
+
+    /** Revize podle fund-gifts.v1 v otevřeném období bez zrušené alokace (alokace platí) se ověřuje podle své verze a platí. */
+    public function testRevisionUnderEarlierRulesWithoutCancelledAllocationStaysCurrent(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $cost = $this->lineOf($this->entryOf($this->post('2026-06-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $this->allocateJointly($cost);
+        $rows = $this->container->get(NonprofitTaxSnapshotBatchReader::class)->page($this->supplier, $this->periods[2026], null, 500,
+            rules: J6SourceRules::FUND_GIFTS)->rows;
+        $this->confirm(2026, 'narrow_vpp', array_map(fn (array $row): array => $this->costDecision($row['line_id'], $row['amount_cents']), $rows),
+            'earlier', via: $this->rulesContainer(J6SourceRules::FUND_GIFTS));
+        $latest = $this->container->get(NonprofitTaxAssessmentRepository::class)->latest($this->supplier, $this->periods[2026], false);
+        self::assertSame(J6SourceRules::FUND_GIFTS, $this->container->get(J6RevisionRules::class)->forRevision($latest));
+        $check = $this->container->get(NonprofitTaxAssessmentGuard::class)->closingCheck($this->supplier, $this->periods[2026], true);
+        self::assertSame([[], []], [$check['findings'], $check['warnings']]);
+    }
+
+    /**
+     * Koncept podle fund-gifts.v1 v roce, kde je alokace zrušená v témže roce: potvrdit ho nejde (rules_changed), obnova
+     * ho převede na nejnovější pravidla. Koncept ve stejném roce s alokací zrušenou až v dalším roce zůstává beze změny.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('cancellationDates')]
+    public function testEarlierRulesDraftWithCancelledAllocationMustBeRestored(string $cancelledOn, bool $changed): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $cost = $this->lineOf($this->entryOf($this->post('2026-06-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $batch = $this->allocateJointly($cost);
+        $this->jointAllocations()->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
+            'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel']);
+        if ($cancelledOn >= '2027-01-01') {
+            // Starší data: zrušení k datu v dalším roce (dnes ho modul alokací odmítne) vznikne posunem protizápisu.
+            $this->pdo->prepare('UPDATE journal_entries e JOIN joint_allocation_cancellations c ON c.supplier_id=e.supplier_id AND c.reversal_entry_id=e.id
+                SET e.entry_date=?, e.period_id=? WHERE c.supplier_id=? AND c.batch_id=?')->execute([$cancelledOn, $this->periods[2027], $this->supplier, $batch['id']]);
+            $this->pdo->prepare('UPDATE joint_allocation_cancellations SET target_date=? WHERE supplier_id=? AND batch_id=?')
+                ->execute([$cancelledOn, $this->supplier, $batch['id']]);
+        }
+        $draft = $this->openDraft(2026, 'narrow_vpp', [], $this->rulesContainer(J6SourceRules::FUND_GIFTS));
+        $rules = $this->container->get(J6RevisionRules::class);
+        self::assertSame($changed, $rules->draftRulesChanged($draft));
+        self::assertFalse($this->rulesContainer(J6SourceRules::FUND_GIFTS)->get(J6RevisionRules::class)->draftRulesChanged($draft),
+            'Před nasazením koncept nezastaral.');
+        if (!$changed) {
+            // V roce zrušení je jen protizápis: alokace z dřívějšího roku v něm zrušená v témže období není (metodika roku
+            // 2027 koncept zatím nepovolí, rozhoduje sonda).
+            self::assertFalse($rules->hasCancelledAllocations($this->supplier, $this->periods[2027]), 'Rok zrušení koncept nezastará.');
+            return;
+        }
+        $this->expectFailure('nonprofit_tax_draft_rules_changed', fn () => $rules->forDraft($draft));
+        $message = J6RevisionRules::rulesChangedError()->getMessage();
+        self::assertNotSame($message, \MyInvoice\I18n\ErrorCatalog::lookup($message, 'en'), 'Hláška má anglický překlad.');
+        $drafts = $this->container->get(J6AssessmentDraftService::class);
+        $preview = $drafts->restorePreview($this->supplier, $this->periods[2026], $draft['id'], $draft['revision_no'], null, null, $this->actor);
+        $restored = $drafts->restore($this->supplier, $this->periods[2026], $draft['id'], $draft['revision_no'], $preview['plan_hash'], null, null, $this->actor);
+        self::assertSame(J6SourceRules::LATEST, $rules->capturedRules($restored));
+        self::assertFalse($rules->draftRulesChanged($restored));
+    }
+
+    public static function cancellationDates(): array
+    {
+        return ['zrušení v témže roce' => ['2026-07-01', true], 'zrušení v dalším roce' => ['2027-02-01', false]];
     }
 
     public static function earlierJointReleaseCancellation(): array
@@ -398,12 +549,14 @@ final class J6FundGiftReceiptTest extends TestCase
     private function assertFundAllocationLeftOut(int $year, array $own, int $release, int $fundLine): void
     {
         // Pořadí klíčů skládá readerRows ze stránek (přijetí daru stránka vrací před řádky podkladu), porovnává se obsah.
-        $read = function (int $limit, bool $currentRead) use ($year): array {
-            $rows = $this->readerRows($year, $limit, $currentRead);
+        $read = function (int $limit, bool $currentRead, string $rules = J6SourceRules::LATEST) use ($year): array {
+            $rows = $this->readerRows($year, $limit, $currentRead, $rules);
             ksort($rows);
             return $rows;
         };
         $rows = $read(500, false);
+        // Alokace zúčtování fondu nevstupuje podle žádné verze s dary přes fond; zrušená dávka na tom nic nemění.
+        self::assertSame($rows, $read(500, false, J6SourceRules::FUND_GIFTS), 'fund-gifts.v1 čte stejně (' . $year . ').');
         self::assertSame($rows, $read(1, false), 'Nezávisí na hranici stránky (' . $year . ').');
         self::assertSame($rows, $read(500, true), 'Ani na zamykajícím čtení (' . $year . ').');
         $on648 = array_keys(array_filter($rows, static fn (array $row): bool => str_starts_with((string) ($row['account_code'] ?? ''), '648')));
@@ -4286,14 +4439,20 @@ final class J6FundGiftReceiptTest extends TestCase
     /** Kontejner, jehož nové podklady se sestavují podle pravidel čtečky před přijetím na fond (stav před nasazením). */
     private function baseRulesContainer(): ContainerInterface
     {
+        return $this->rulesContainer(J6SourceRules::BASE);
+    }
+
+    /** Kontejner, jehož nové podklady se sestavují podle dřívější verze pravidel čtečky (stav před jejím nasazením). */
+    private function rulesContainer(string $rules): ContainerInterface
+    {
         $container = Bootstrap::buildContainer();
         $container->set(Connection::class, $this->db);
         $container->set(NonprofitTaxSnapshotMaterializer::class, new NonprofitTaxSnapshotMaterializer($this->db,
             $container->get(NonprofitTaxSnapshotBatchReader::class), $container->get(NonprofitTaxSnapshotHasher::class),
-            $container->get(NonprofitTaxSnapshotManifestRepository::class), J6SourceRules::BASE));
+            $container->get(NonprofitTaxSnapshotManifestRepository::class), $rules));
         // Před nasazením koncept podle dřívějších pravidel nezastaral (potvrzení nekontrolovalo řádky fondu).
         $container->set(J6RevisionRules::class, new J6RevisionRules($this->db, $container->get(NonprofitTaxSnapshotBatchReader::class),
-            $container->get(NonprofitTaxSnapshotManifestRepository::class), J6SourceRules::BASE));
+            $container->get(NonprofitTaxSnapshotManifestRepository::class), $rules));
         return $container;
     }
 
@@ -4450,10 +4609,15 @@ final class J6FundGiftReceiptTest extends TestCase
                 ['activity' => $this->axes['activity']['values']['economic'], 'activity_kind' => $this->kind, 'tax_regime' => $subject, 'weight' => '2'],
             ]])['id'];
         $preview = (new \MyInvoice\Service\Accounting\Allocation\JointAllocationPreviewService($this->db))->preview($this->supplier, $key, '2026-06-30', [$line]);
-        return (new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($this->db, new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter(
-            $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class))))->apply($this->supplier, ['key_version_id' => $key,
+        return $this->jointAllocations()->apply($this->supplier, ['key_version_id' => $key,
             'target_date' => '2026-06-30', 'source_line_ids' => [$line], 'preview_hash' => $preview['preview_hash'],
             'idempotency_key' => 'joint-' . $line, 'reason' => 'Syntetická alokace']);
+    }
+
+    private function jointAllocations(): \MyInvoice\Service\Accounting\Allocation\JointAllocationService
+    {
+        return new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($this->db, new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter(
+            $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class)));
     }
 
     /** @param list<array{0:string,1:string,2:int}> $map účet, strana, číslo dvojice */
@@ -4475,7 +4639,7 @@ final class J6FundGiftReceiptTest extends TestCase
     }
 
     /** @return array<string,array<string,mixed>> */
-    private function readerRows(int $year, int $limit = 500, bool $currentRead = false): array
+    private function readerRows(int $year, int $limit = 500, bool $currentRead = false, string $rules = J6SourceRules::LATEST): array
     {
         $reader = $this->container->get(NonprofitTaxSnapshotBatchReader::class);
         $rows = [];
@@ -4484,7 +4648,7 @@ final class J6FundGiftReceiptTest extends TestCase
         if ($own) $this->pdo->beginTransaction();
         try {
             do {
-                $page = $reader->page($this->supplier, $this->periods[$year], $after, $limit, $currentRead);
+                $page = $reader->page($this->supplier, $this->periods[$year], $after, $limit, $currentRead, $rules);
                 foreach ($page->rows as $row) $rows[$row['id']] = $row;
                 $after = $page->nextCursor;
             } while ($after !== null);

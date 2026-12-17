@@ -127,7 +127,22 @@ final class JointAllocationUseGuard
         }
     }
 
+    /**
+     * Zápisy jdou smazat, odúčtovat nebo celé znovu zaúčtovat: nejsou alokačními zápisy, nemají řádek vázaný aktivní
+     * alokací ani zdroj alokace zrušené v jiném období (JointAllocationLegacyCancellationGuard).
+     */
     public function assertEntriesMutable(int $supplierId, array $entryIds): void
+    {
+        $this->assertEntriesMutableKeepingLegacySources($supplierId, $entryIds);
+        (new JointAllocationLegacyCancellationGuard($this->db))->assertNoSourcesIn($supplierId, $entryIds);
+    }
+
+    /**
+     * Jako {@see assertEntriesMutable()} bez zámku zdrojů alokací zrušených v jiném období. Jen pro změny, které takový
+     * zdroj ponechají (dimenze, storno), nebo které ho ověří po řádcích
+     * (JointAllocationLegacyCancellationGuard::assertEntryChange()).
+     */
+    public function assertEntriesMutableKeepingLegacySources(int $supplierId, array $entryIds): void
     {
         (new DimensionPeriodGuard($this->db))->lockPeriods($supplierId);
         $entryIds = array_values(array_unique(array_map('intval', $entryIds)));
@@ -156,7 +171,8 @@ final class JointAllocationUseGuard
     public function assertSourcesMutable(int $supplierId, array $sources): void
     {
         $entries = (new DimensionPeriodGuard($this->db))->lockSources($supplierId, $sources);
-        $this->assertEntriesMutable($supplierId, array_map('intval', array_keys($entries)));
+        // Jen dimenze dokladu (DimensionAssignmentRepository, DimensionService): zdroj zrušené alokace se nemění.
+        $this->assertEntriesMutableKeepingLegacySources($supplierId, array_map('intval', array_keys($entries)));
     }
 
     public function assertDocumentMutable(int $supplierId, string $docType, int $docId): void

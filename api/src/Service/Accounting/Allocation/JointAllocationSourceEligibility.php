@@ -55,8 +55,8 @@ final class JointAllocationSourceEligibility
     }
 
     /**
-     * Zdroje, jejichž alokaci půjde zrušit jen ke dni v období alokace ({@see assertReleaseAccountCancelPeriod()}).
-     * Náhled je ukazuje jako upozornění; čte se bez zámku.
+     * Zdroje na účtu 648 (zúčtování fondů), u kterých zrušení v jiném období odmítne zvláštní hláška
+     * ({@see assertCancelPeriod()}).
      * @param list<int> $sourceLineIds
      * @return list<int>
      */
@@ -66,16 +66,17 @@ final class JointAllocationSourceEligibility
     }
 
     /**
-     * Alokaci výnosu na účtu zúčtování fondů (648) jde zrušit jen ke dni v účetním období alokace. Cíle ani řádky zrušení
-     * nemají řádek fondu a J6 je umí vyrovnat se zúčtováním fondu jen při zrušení v témže období. Zdroj se zúčtováním
-     * fondu může stát i až po zrušení (protistrana přeúčtovaná na fond), proto omezení platí pro každý zdroj na 648,
-     * ne jen pro zdroj, který je zúčtováním fondu v okamžiku zrušení. Zrušení v jiném období by pak v obou obdobích
-     * nechalo výnos bez vazby na fond, kterou už nelze doplnit: zrušení nejde vzít zpět a kompenzace by v roce zrušení
-     * vyčerpala přijetí daru podruhé.
+     * Alokaci jde zrušit jen ke dni v účetním období alokace. Zrušení uvolní zdroj ke změně; zrušení v pozdějším období
+     * by v období alokace nechalo platnou alokaci, jejíž zdroj se pak může změnit, přepsat i odúčtovat, a podklady
+     * daňového posouzení činností období alokace by původ jejích cílů nedoložily (J6 vyrovná alokaci se zrušením jen
+     * v témže období). Pro zrušení, která v jiném období vznikla dřív, platí JointAllocationLegacyCancellationGuard.
+     *
+     * U výnosu na účtu zúčtování fondů (648) platí zvláštní hláška: cíle ani řádky zrušení nemají řádek fondu a zdroj
+     * se zúčtováním fondu může stát i až po zrušení (protistrana přeúčtovaná na fond), proto ji dostane každý zdroj na 648.
      * Období se porovnává podle identity (období ze snímku dávky proti období dne zrušení), ne podle kalendářního roku.
      * @param list<int> $sourceLineIds zdroje ze snímku dávky
      */
-    public static function assertReleaseAccountCancelPeriod(Connection $db, int $supplierId, array $sourceLineIds, int $allocationPeriodId, int $cancelPeriodId, string $allocationDate): void
+    public static function assertCancelPeriod(Connection $db, int $supplierId, array $sourceLineIds, int $allocationPeriodId, int $cancelPeriodId, string $allocationDate): void
     {
         if ($allocationPeriodId === $cancelPeriodId) {
             return;
@@ -86,5 +87,8 @@ final class JointAllocationSourceEligibility
                 'Alokaci výnosu na účtu 648 (zúčtování fondů) lze zrušit jen ke dni v účetním období alokace. Uzavřené období nejdřív znovu otevřete: vezměte zpět kroky Uzavření knih a Otevření nového roku. Schválené nebo uzamčené období ani období po lhůtě pro znovuotevření už otevřít nejde a alokace pak zůstává konečná. Činnost a předběžné daňové zařazení po zrušení určete přímo na zdrojovém zápisu.', 409,
                 ['line_ids' => $refused, 'allocation_date' => $allocationDate]);
         }
+        throw new JointAllocationException('allocation_cancel_period',
+            'Alokaci lze zrušit jen ke dni v účetním období alokace. Uzavřené období nejdřív znovu otevřete: vezměte zpět kroky Uzavření knih a Otevření nového roku. Schválené nebo uzamčené období ani období po lhůtě pro znovuotevření už otevřít nejde a alokace pak zůstává konečná.', 409,
+            ['allocation_date' => $allocationDate]);
     }
 }

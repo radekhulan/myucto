@@ -20,7 +20,7 @@ final class NonprofitTaxAssessmentAction
     use AccountingActionSupport;
 
     public function __construct(private readonly NonprofitTaxAssessmentService $service, private readonly NonprofitTaxAssessmentExporter $exporter,
-        private readonly NonprofitTaxDocumentRenderer $documents) {}
+        private readonly NonprofitTaxDocumentRenderer $documents, private readonly \MyInvoice\Infrastructure\Database\Connection $db) {}
 
     public function read(Request $request, Response $response, array $args): Response
     {
@@ -102,6 +102,7 @@ final class NonprofitTaxAssessmentAction
             $result = $work($this->currentSupplierId($request));
             return $result instanceof Response ? $result : Json::ok($response, $result);
         } catch (NonprofitTaxAssessmentException $e) {
+            $e = \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6JointChangeDetails::describe($this->db, $this->currentSupplierId($request), $e);
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->details());
         }
     }

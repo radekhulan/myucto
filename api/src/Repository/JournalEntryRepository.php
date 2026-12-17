@@ -687,7 +687,8 @@ final class JournalEntryRepository
         (new MembershipUseGuard($this->db))->assertEntriesMutable($supplierId, [$sourceEntryId]);
         (new \MyInvoice\Service\Accounting\Closing\SecuritiesDebt504UseGuard($this->db))->assertEntriesMutable($supplierId, [$sourceEntryId]);
         $source = $this->currentEntryForDimensionWrite($sourceEntryId, $supplierId);
-        (new JointAllocationUseGuard($this->db))->assertEntriesMutable($supplierId, [$sourceEntryId]);
+        // Storno zdroj zrušené alokace ponechá (je i doporučenou opravou zdroje), zámek starších zrušení se ho netýká.
+        (new JointAllocationUseGuard($this->db))->assertEntriesMutableKeepingLegacySources($supplierId, [$sourceEntryId]);
         (new \MyInvoice\Service\Accounting\Closing\AssetReserveSourceUseGuard($this->db, $this))->assertReversal($supplierId, $sourceEntryId);
         $invalid = static fn (): PostingException => new PostingException('invalid_reversal_source', 'Protizápis neodpovídá živému zaúčtovanému zdroji.', 422);
         if ($source !== null) {
@@ -810,11 +811,12 @@ final class JournalEntryRepository
         (new MembershipUseGuard($this->db))->assertEntriesMutable((int) $header['supplier_id'], [$id]);
         (new IssuanceUseGuard($this->db))->assertPostingEntriesMutable((int) $header['supplier_id'], [$id]);
         $previous = $this->currentEntryForDimensionWrite($id, (int) $header['supplier_id']);
-        (new JointAllocationUseGuard($this->db))->assertEntriesMutable((int) $header['supplier_id'], [$id]);
+        (new JointAllocationUseGuard($this->db))->assertEntriesMutableKeepingLegacySources((int) $header['supplier_id'], [$id]);
         if ($previous === null || $previous['reversed_by'] !== null) {
             throw new PostingException('entry_reversed', 'Zápis #' . $id . ' byl mezitím stornován — přepis není možný (§35).');
         }
-        (new \MyInvoice\Service\Accounting\Allocation\JointAllocationLegacyCancellationGuard($this->db))->assertEntryChange((int) $header['supplier_id'], $id, $previous['lines'], $lines);
+        // Přepis vloží všechny řádky znovu s novými `id`.
+        (new \MyInvoice\Service\Accounting\Allocation\JointAllocationLegacyCancellationGuard($this->db))->assertEntryChange((int) $header['supplier_id'], $id, $previous['lines'], $lines, false);
         if ((new \MyInvoice\Service\Accounting\Closing\AssetReserveSourceUseGuard($this->db, $this))->assertEntryChange(
             (int) $header['supplier_id'], $id, $lines, $header['entry_date'], $header,
         )) return;
@@ -897,7 +899,7 @@ final class JournalEntryRepository
         (new MembershipUseGuard($this->db))->assertEntriesMutable($supplierId, [$entryId]);
         (new IssuanceUseGuard($this->db))->assertPostingEntriesMutable($supplierId, [$entryId]);
         $entry = $this->currentEntryForDimensionWrite($entryId, $supplierId);
-        (new JointAllocationUseGuard($this->db))->assertEntriesMutable($supplierId, [$entryId]);
+        (new JointAllocationUseGuard($this->db))->assertEntriesMutableKeepingLegacySources($supplierId, [$entryId]);
         if ($entry === null || $entry['reversed_by'] !== null || (int) $entry['row_version'] !== $expectedRowVersion) {
             throw new PostingException('version_conflict', 'Zápis #' . $entryId . ' se mezitím změnil nebo byl stornován — načtěte aktuální stav.', 409);
         }
@@ -990,7 +992,7 @@ final class JournalEntryRepository
         (new MembershipUseGuard($this->db))->assertEntriesMutable($supplierId, [$entryId]);
         (new IssuanceUseGuard($this->db))->assertPostingEntriesMutable($supplierId, [$entryId]);
         $entry = $this->currentEntryForDimensionWrite($entryId, $supplierId);
-        (new JointAllocationUseGuard($this->db))->assertEntriesMutable($supplierId, [$entryId]);
+        (new JointAllocationUseGuard($this->db))->assertEntriesMutableKeepingLegacySources($supplierId, [$entryId]);
         if ($entry === null || $entry['reversed_by'] !== null || (int) $entry['row_version'] !== $expectedRowVersion) {
             throw new PostingException('version_conflict', 'Zápis #' . $entryId . ' se mezitím změnil nebo byl stornován - načtěte aktuální stav.', 409);
         }
@@ -1387,7 +1389,7 @@ final class JournalEntryRepository
             (new SystemDimensionWritePolicy($this->db))->lockContext($supplierId);
             (new IssuanceUseGuard($this->db))->assertPostingEntriesMutable($supplierId, [$id, $reversalEntryId]);
             (new \MyInvoice\Service\Property\Payments\Workflow\PaymentMutationContext($this->db))->assertEntriesMutable($supplierId, [$id, $reversalEntryId]);
-            (new JointAllocationUseGuard($this->db))->assertEntriesMutable($supplierId, [$id]);
+            (new JointAllocationUseGuard($this->db))->assertEntriesMutableKeepingLegacySources($supplierId, [$id]);
             (new \MyInvoice\Service\Accounting\Closing\AssetReserveSourceUseGuard($this->db, $this))->assertReversal($supplierId, $id);
             return $this->setReversedByLocked($id, $supplierId, $reversalEntryId);
         });

@@ -19,26 +19,37 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
  * pro {@see BASE}; další verze pravidel musí v {@see J6RevisionRules} rozhodnout, zda zastarají i revize podle
  * dřívější nenulové verze.
  *
- * Totéž platí pro rozepsaný koncept ({@see forDraft()}): ověřuje se ve verzi svých podkladů. Koncept podle
- * {@see BASE}, jehož období podle nejnovějších pravidel obsahuje řádky fondu, potvrdit nejde; podklady se obnoví
- * se zachováním použitelných rozhodnutí ({@see J6RevisionRules::forDraft()}).
+ * Totéž platí pro rozepsaný koncept ({@see forDraft()}): ověřuje se ve verzi svých podkladů. Koncept podle dřívější
+ * verze, jehož období nejnovější pravidla čtou jinak (řádky fondu u {@see BASE}, alokace zrušená v témže období),
+ * potvrdit nejde; podklady se obnoví se zachováním použitelných rozhodnutí ({@see J6RevisionRules::forDraft()}).
  *
  * - {@see BASE}: podklady bez přijetí na fond a bez vazby zúčtování fondu (hlavička i snímek bez klíče {@see KEY}).
  * - {@see FUND_GIFTS}: přijetí na fond (911) jako zdroj `receipt`, vazba zúčtování fondu `fund_release`
  *   a zjištění, která k nim patří.
+ * - {@see CANCELLED_ALLOCATIONS}: navíc vyřadí společnou alokaci zrušenou v témže období (řádky alokačního zápisu i jejich
+ *   zrcadla ve zrušení se vyrovnají v téže buňce, {@see \MyInvoice\Repository\NonprofitTaxSourceRepository::cancelledJointBatchIds()}).
+ *   Součet řádků v žádné buňce se tím nemění, jen řádky a otisk podkladů. Revize podle dřívější verze se ověřuje podle
+ *   své verze; nejnovějšími pravidly jen v otevřeném období, kde podle své verze podklady sestavit nejde (změněný zdroj
+ *   zrušené dávky, 409): pak zastará a potvrdí se znovu. Koncept podle dřívější verze v období se zrušenou alokací
+ *   se obnoví; uzamčené období upozornění nedostane ({@see J6RevisionRules}).
+ *
+ * Verze jsou kumulativní: každá obsahuje pravidla všech předchozích ({@see atLeast()}).
  */
 final class J6SourceRules
 {
     public const string KEY = 'source_rules';
     public const string BASE = 'base';
     public const string FUND_GIFTS = 'fund-gifts.v1';
-    public const string LATEST = self::FUND_GIFTS;
+    public const string CANCELLED_ALLOCATIONS = 'cancelled-allocations.v1';
+    public const string LATEST = self::CANCELLED_ALLOCATIONS;
+    /** Podporované verze od nejstarší ({@see BASE} se do hlavičky nezapisuje). */
+    public const array VERSIONS = [self::BASE, self::FUND_GIFTS, self::CANCELLED_ALLOCATIONS];
 
     /** Verze uložená v hlavičce stránkovaného snímku nebo v legacy snímku; bez klíče {@see BASE}. */
     public static function of(array $headerOrSnapshot): string
     {
         $rules = $headerOrSnapshot[self::KEY] ?? self::BASE;
-        if (!in_array($rules, [self::BASE, self::FUND_GIFTS], true)) {
+        if (!in_array($rules, self::VERSIONS, true)) {
             throw new \UnexpectedValueException('J6 source rules version is not supported.');
         }
         return $rules;
@@ -54,7 +65,20 @@ final class J6SourceRules
 
     public static function fundGifts(string $rules): bool
     {
-        return self::of([self::KEY => $rules]) !== self::BASE;
+        return self::atLeast($rules, self::FUND_GIFTS);
+    }
+
+    /** Zrušená společná alokace v témže období je neutrální ({@see CANCELLED_ALLOCATIONS}). */
+    public static function cancelledAllocations(string $rules): bool
+    {
+        return self::atLeast($rules, self::CANCELLED_ALLOCATIONS);
+    }
+
+    /** Obsahuje verze `$rules` pravidla verze `$version`? */
+    public static function atLeast(string $rules, string $version): bool
+    {
+        $index = array_flip(self::VERSIONS);
+        return $index[self::of([self::KEY => $rules])] >= $index[self::of([self::KEY => $version])];
     }
 
     /**

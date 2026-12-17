@@ -54,8 +54,13 @@ final class JointAllocationAction
     {
         return $this->run($request, $response, false, function (int $supplierId) use ($args): array {
             $detail = (new JointAllocationReadRepository($this->db))->find($supplierId, (int) ($args['id'] ?? 0));
+            // Konec účetního období alokace: zrušit ji jde jen ke dni od data alokace do něj (JointAllocationSourceEligibility::assertCancelPeriod).
+            $period = $this->db->pdo()->prepare('SELECT ends_on FROM accounting_periods WHERE supplier_id = ? AND id = ?');
+            $period->execute([$supplierId, (int) ($detail['snapshot']['period_id'] ?? 0)]);
+            $endsOn = $period->fetchColumn();
             // Zrušenou dávku už zrušit nejde, upozornění nemá význam.
-            return $detail + ['cancel_period_restricted_line_ids' => $detail['cancellation'] !== null ? [] : \MyInvoice\Service\Accounting\Allocation\JointAllocationSourceEligibility::cancelPeriodRestrictedLineIds(
+            return $detail + ['period_ends_on' => $endsOn === false ? null : (string) $endsOn,
+                'cancel_period_restricted_line_ids' => $detail['cancellation'] !== null ? [] : \MyInvoice\Service\Accounting\Allocation\JointAllocationSourceEligibility::cancelPeriodRestrictedLineIds(
                 $this->db, $supplierId, array_map('intval', array_column($detail['snapshot']['source_lines'] ?? [], 'id')))];
         });
     }

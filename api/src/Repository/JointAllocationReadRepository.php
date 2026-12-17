@@ -243,6 +243,18 @@ final class JointAllocationReadRepository
         }
     }
 
+    /**
+     * Projekce zdrojového řádku ze snímku dávky (účet, strana, částka se znaménkem), stejná jako v {@see ledgerProjection()}.
+     * Pro pojistku zdrojů alokací zrušených v jiném období (JointAllocationLegacyCancellationGuard), která tak ověřuje
+     * totéž co čtečky podkladů J6 (NonprofitTaxSourceRepository::jointLedgerLineMatches()).
+     * @param array<string,mixed> $source řádek `source_lines` snímku
+     * @return array<string,mixed>
+     */
+    public static function sourceProjection(array $source): array
+    {
+        return self::projectLine($source);
+    }
+
     private static function projectLine(array $line): array
     {
         $cents = bcmul($line['amount'], '100', 0);

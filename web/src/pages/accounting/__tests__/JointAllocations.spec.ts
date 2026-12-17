@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { reactive } from 'vue'
 
-const mocks = vi.hoisted(() => ({ keys: vi.fn(), candidates: vi.fn(), preview: vi.fn(), apply: vi.fn(), batches: vi.fn(), detail: vi.fn(), cancel: vi.fn(), get: vi.fn(), write: true, supplier: { currentSupplierId: 1 } }))
+const mocks = vi.hoisted(() => ({ keys: vi.fn(), candidates: vi.fn(), preview: vi.fn(), apply: vi.fn(), batches: vi.fn(), detail: vi.fn(), cancel: vi.fn(), get: vi.fn(), write: true, supplier: { currentSupplierId: 1 }, route: { query: {} as Record<string, string> } }))
+vi.mock('vue-router', () => ({ useRoute: () => mocks.route, RouterLink: { template: '<a><slot /></a>' } }))
 vi.mock('@/api/jointAllocations', () => ({ jointAxes: ['activity', 'activity_kind', 'tax_regime'], jointAllocationsApi: mocks }))
 vi.mock('@/api/client', () => ({ api: { get: mocks.get } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => mocks.write }) }))
@@ -33,6 +34,7 @@ const section = (key: string) => wrapper!.findAll('section').find(item => item.f
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.write = true
+  mocks.route.query = {}
   useSupplierStore().currentSupplierId = 1
   mocks.keys.mockResolvedValue([version]); mocks.batches.mockResolvedValue([])
   mocks.get.mockResolvedValue({ data: { types: [], values: [{ id: 91, name: 'Synthetic room A' }, { id: 92, name: 'Synthetic room B' }] } })
@@ -223,30 +225,47 @@ it('blocks apply for an invalid visible date even when an older preview exists',
   expect(mocks.apply).not.toHaveBeenCalled()
 })
 
-it('warns in the preview when a source on account 648 can only be cancelled within the allocation period', async () => {
+it('warns in every preview that the allocation can only be cancelled within the allocation period', async () => {
   mocks.keys.mockResolvedValue([{ ...version, allocation_mode: 'weighted' }])
-  for (const [restricted, shown] of [[[88], true], [[], false]] as const) {
-    mocks.preview.mockResolvedValueOnce({ ...preview, cancel_period_restricted_line_ids: restricted })
-    render(true); await flushPromises()
-    await wrapper!.find('select').setValue('3')
-    const date = wrapper!.findAllComponents(DateInput)[0]!.find('input[type="text"]')
-    await date.setValue('06/30/2096'); await date.trigger('blur')
-    await searchSources(); await flushPromises()
-    await wrapper!.find('input[type="checkbox"]').setValue(true); await flushPromises()
-    await button('preview').trigger('click'); await flushPromises()
-    expect(wrapper!.text()).toContain('jointAllocations.previewHelp')
-    expect(wrapper!.find('[data-test="cancel-period-restricted"]').exists()).toBe(shown)
-    wrapper!.unmount(); wrapper = null
-  }
+  mocks.preview.mockResolvedValueOnce({ ...preview, cancel_period_restricted_line_ids: [] })
+  render(true); await flushPromises()
+  await wrapper!.find('select').setValue('3')
+  const date = wrapper!.findAllComponents(DateInput)[0]!.find('input[type="text"]')
+  await date.setValue('06/30/2096'); await date.trigger('blur')
+  await searchSources(); await flushPromises()
+  await wrapper!.find('input[type="checkbox"]').setValue(true); await flushPromises()
+  await button('preview').trigger('click'); await flushPromises()
+  expect(wrapper!.text()).toContain('jointAllocations.previewHelp')
+  expect(wrapper!.findAll('[data-test="cancel-period-restricted"]')).toHaveLength(1)
 })
 
-it('warns in the cancellation form of a batch with a source on account 648', async () => {
+it('warns in the cancellation form of every batch', async () => {
   mocks.batches.mockResolvedValue([batch])
-  for (const [restricted, shown] of [[[88], true], [[], false]] as const) {
-    mocks.detail.mockResolvedValueOnce({ ...batch, snapshot: preview, cancellation: null, audit: [], cancel_period_restricted_line_ids: restricted })
-    render(true); await flushPromises()
-    await button('detail').trigger('click'); await flushPromises()
-    expect(wrapper!.find('[data-test="cancel-period-restricted-detail"]').exists()).toBe(shown)
-    wrapper!.unmount(); wrapper = null
-  }
+  mocks.detail.mockResolvedValueOnce({ ...batch, snapshot: preview, cancellation: null, audit: [], cancel_period_restricted_line_ids: [] })
+  render(true); await flushPromises()
+  await button('detail').trigger('click'); await flushPromises()
+  expect(wrapper!.find('[data-test="cancel-period-restricted-detail"]').exists()).toBe(true)
+})
+
+it('limits the cancellation date to the accounting period of the allocation and explains the range', async () => {
+  mocks.batches.mockResolvedValue([batch])
+  mocks.detail.mockResolvedValueOnce({ ...batch, snapshot: preview, cancellation: null, audit: [], period_ends_on: '2096-12-31', cancel_period_restricted_line_ids: [] })
+  render(true); await flushPromises()
+  await button('detail').trigger('click'); await flushPromises()
+  const date = wrapper!.findAllComponents(DateInput).at(-1)!
+  expect([date.props('min'), date.props('max')]).toEqual(['2096-06-30', '2096-12-31'])
+  expect(wrapper!.find('[data-test="cancel-date-hint"]').text()).toBe('jointAllocations.cancelDateHint')
+  const form = wrapper!.findAll('form').at(-1)!
+  const input = form.find('input[type="text"]')
+  await input.setValue('01/01/2097'); await input.trigger('blur')
+  await form.findAll('input').at(-1)!.setValue('Synthetic cancellation evidence')
+  await form.trigger('submit'); await flushPromises()
+  expect(mocks.cancel).not.toHaveBeenCalled()
+})
+
+it('opens the allocation from a link with its id', async () => {
+  mocks.route.query = { batch: '33' }
+  render(); await flushPromises()
+  expect(mocks.detail).toHaveBeenCalledWith(1, 33)
+  expect(section('detail').text()).toContain('Synthetic actual use')
 })

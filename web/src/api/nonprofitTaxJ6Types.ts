@@ -456,3 +456,28 @@ export interface J6DraftOpenRequest { profile?: J6Profile; method?: J6Method }
 export interface J6PinLegalProfileRequest { expected_revision: number }
 export interface J6DraftResetRequest extends J6DraftOpenRequest { expected_revision: number }
 export interface J6ConfirmRequest { expected_revision: number; expected_assessment_id: number | null; reason: string; idempotency_key: string }
+
+/** Stav řádku společné alokace v alokaci a v deníku (`error.joint` u 409 nonprofit_tax_joint_changed). */
+export interface J6JointLineState {
+  account_code: string
+  side: 'debit' | 'credit'
+  /** Částka v Kč, červený řádek záporně. */
+  amount: string
+}
+/** Řádek společné alokace, který v deníku nesouhlasí s alokací nebo chybí (`error.joint`, NonprofitTaxJointChange v OpenAPI). */
+export interface J6JointChange {
+  reason: 'account' | 'amount' | 'missing'
+  remedy: 'rebook' | 'support'
+  role: string
+  batch_id: number
+  allocation_date: string
+  allocation_reason: string
+  cancellation_date: string | null
+  line_id: number
+  line_ids: number[]
+  entry_id: number | null
+  entry_date: string | null
+  document_label: string | null
+  expected: J6JointLineState
+  actual: J6JointLineState | null
+}

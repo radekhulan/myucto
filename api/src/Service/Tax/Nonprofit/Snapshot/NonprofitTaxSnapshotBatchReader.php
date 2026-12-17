@@ -19,6 +19,12 @@ use PDO;
 
 final class NonprofitTaxSnapshotBatchReader
 {
+    /** Dávka nebo její zrušení k datu v období. */
+    private const POOL_DATES = '((b.target_date>=? AND b.target_date<=?) OR (c.target_date>=? AND c.target_date<=?))';
+
+    /** Zdroje zrušených dávek z neměnného snímku (cancelledBatchSources). @var array<int,array<int,list<int>>> */
+    private array $cancelledSources = [];
+
     public function __construct(
         private readonly Connection $db,
         private readonly AccountingFrameworkService $frameworks,
@@ -205,19 +211,28 @@ final class NonprofitTaxSnapshotBatchReader
         $batchIds = $this->pageBatchIds($supplierId, $rows, $period, $currentRead);
         $projections = $this->projections($supplierId, $batchIds, $currentRead);
         $carrier = $this->carrierMap($projections);
-        $ultimateIds = $this->ultimateSourceIds($supplierId, $rows, $carrier, $projections, $currentRead);
+        // Řádky alokace zrušené v témže období (NonprofitTaxSourceRepository::cancelledJointBatchIds) jsou neutrální: jejich
+        // původ se nedohledává (zdroj mohl být po zrušení opraven nebo odúčtován).
+        $cancelled = $this->cancelledBatchIds($supplierId, $period, $projections, $currentRead, $rules);
+        $live = array_filter($rows, static fn (array $row, int $id): bool => !isset($cancelled[(int) ($carrier[$id]['batch_id'] ?? 0)])
+            || $carrier[$id]['role'] === 'source', ARRAY_FILTER_USE_BOTH);
+        $ultimateIds = $this->ultimateSourceIds($supplierId, $live, $carrier, $projections, $currentRead);
         $originLines = $this->ledgerLinesByIds($supplierId, array_values(array_unique($ultimateIds)), $currentRead);
-        $allTaxRows = $rows + $originLines;
+        $allTaxRows = $live + $originLines;
         $purchaseDeductibility = $this->purchaseDeductibility($supplierId, $allTaxRows, $currentRead);
-        $neutral = $this->neutralLines($supplierId, $period, $rows, $projections, $currentRead);
-        $releases = !$fundGifts ? [] : $this->fundReleases($supplierId, array_filter($rows,
+        $neutral = $this->neutralLines($supplierId, $period, $rows, $projections, $currentRead, $rules, $cancelled);
+        $releases = !$fundGifts ? [] : $this->fundReleases($supplierId, array_filter($live,
             static fn (array $row): bool => str_starts_with($row['account_code'], '6')), $fundEntries, $reversals, $pairReversals, $period['starts_on'], $currentRead);
-        $fundAllocations = !$fundGifts ? [] : $this->jointFundReleaseLines($supplierId, $rows, $carrier, $ultimateIds, $currentRead);
+        // Řádky dávky zrušené v témže období jsou neutrální a nemají konečný zdroj (ultimateSourceIds jen z $live).
+        $fundAllocations = !$fundGifts ? [] : $this->jointFundReleaseLines($supplierId, $live, $carrier, $ultimateIds, $currentRead);
         $out = [];
         $findings = $fundFindings;
         foreach ($rows as $id => $row) {
             $projection = $carrier[$id] ?? null;
-            if ($projection !== null) NonprofitTaxSourceRepository::assertJointLedgerLine($row, $projection);
+            // Zdroj se proti snímku dávky zrušené v témže období neověřuje (jako ve starší čtečce); aktivní dávku zdroje ověří pool.
+            if ($projection !== null && !($projection['role'] === 'source' && isset($cancelled[(int) $projection['batch_id']]))) {
+                NonprofitTaxSourceRepository::assertJointLedgerLine($row, $projection);
+            }
             // Alokace zúčtování fondu do podkladu nevstupuje, zdroj zůstává zúčtováním fondu (jointFundReleaseLines).
             if (($fundAllocations[$id] ?? null) === false) continue;
             // Neutrální pool alokace do podkladu nevstupuje (NonprofitTaxSourceRepository::neutralJointLineIds).
@@ -796,6 +811,33 @@ final class NonprofitTaxSnapshotBatchReader
                 ORDER BY d.line_id,d.dimension_type_id,d.dimension_value_id";
     }
 
+    /**
+     * Neodpovídá deníku zdroj některé dávky zrušené v témže období (zdroj změněný, přeúčtovaný, přepsaný nebo odúčtovaný
+     * po zrušení)? Podle pravidel bez {@see J6SourceRules::CANCELLED_ALLOCATIONS} by podklady období skončily 409
+     * nonprofit_tax_joint_changed (původ cílů zrušené dávky se ověřuje přes zdroj); cancelled-allocations.v1 takovou dávku
+     * vyřadí. Ověří jen zdroje těchto dávek stejným pravidlem jako čtečky
+     * ({@see NonprofitTaxSourceRepository::assertJointLedgerLine()}), bez čtení celého období.
+     *
+     * @param list<int> $batchIds dávky zrušené v témže období ({@see J6RevisionRules::hasCancelledAllocations()})
+     */
+    public function cancelledSourcesChanged(int $supplierId, array $batchIds, bool $currentRead): bool
+    {
+        if ($batchIds === []) return false;
+        try {
+            $sources = [];
+            foreach ($this->projections($supplierId, $batchIds, $currentRead) as $projection) foreach ($projection as $lineId => $line) {
+                if ($line['role'] === 'source') $sources[(int) $lineId] = $line;
+            }
+            $ledger = $this->ledgerLinesByIds($supplierId, array_keys($sources), $currentRead, false);
+            if (count($ledger) !== count($sources)) return true;
+            foreach ($ledger as $lineId => $row) NonprofitTaxSourceRepository::assertJointLedgerLine($row, $sources[$lineId]);
+        } catch (NonprofitTaxAssessmentException $failure) {
+            if ($failure->errorCode === 'nonprofit_tax_joint_changed') return true;
+            throw $failure;
+        }
+        return false;
+    }
+
     /** @param array<int,array<string,mixed>> $rows @return list<int> */
     private function pageBatchIds(int $supplierId, array $rows, array $period, bool $currentRead): array
     {
@@ -827,7 +869,8 @@ final class NonprofitTaxSnapshotBatchReader
      * (true, i když by s kompenzací tvořil neutrální pool) a kompenzace, cíle a jejich zrušení se vynechají (false). Výsledek
      * je stejný jako u zúčtování bez alokace a nezávisí na stránce ani na stavu období: rozhoduje jen zápis zdroje. Období
      * s takovou alokací dřív potvrdit nešlo (pád 500), otisky potvrzených revizí se proto nemění. Starší čtečka zúčtování
-     * fondu neposuzuje (zjištění fund_release_requires_paged u řádku fondu).
+     * fondu neposuzuje (zjištění fund_release_requires_paged u řádku fondu). Od pravidel cancelled-allocations.v1 volající předává jen $live: řádky
+     * dávky zrušené v témže období jsou neutrální (NonprofitTaxSourceRepository::cancelledJointBatchIds), výsledek je stejný.
      *
      * @param array<int,array<string,mixed>> $rows @param array<int,array<string,mixed>> $carrier
      * @param array<int,int> $ultimateIds konečný zdroj řádku
@@ -919,8 +962,12 @@ final class NonprofitTaxSnapshotBatchReader
         return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
     }
 
-    /** @param list<int> $lineIds @return array<int,array<string,mixed>> */
-    private function ledgerLinesByIds(int $supplierId, array $lineIds, bool $currentRead): array
+    /**
+     * @param list<int> $lineIds
+     * @param bool $complete chybějící řádek (i vyřazený filtrem definic účtů) je změněný podklad; jinak se jen vynechá
+     * @return array<int,array<string,mixed>>
+     */
+    private function ledgerLinesByIds(int $supplierId, array $lineIds, bool $currentRead, bool $complete = true): array
     {
         $out = [];
         foreach (array_chunk($lineIds, 500) as $chunk) {
@@ -938,7 +985,9 @@ final class NonprofitTaxSnapshotBatchReader
         // Až po filtru definic účtů: řádek alokace na účtu bez platné definice k datu se nedá doložit (starší čtečka
         // ho nenajde v deníku období a odmítne stejně), jinak by původ cíle tiše převzal cíl sám.
         if ($out !== []) $this->applyAccountDefinitions($supplierId, $out, $currentRead);
-        if (count($out) !== count(array_unique($lineIds))) throw new NonprofitTaxAssessmentException('nonprofit_tax_joint_changed', 'Původní řádek společné alokace není dohledatelný.', 409);
+        if ($complete && count($out) !== count(array_unique($lineIds))) {
+            throw NonprofitTaxSourceRepository::jointLineMissing('Původní řádek společné alokace není dohledatelný.', array_values(array_diff(array_unique($lineIds), array_keys($out))));
+        }
         return $out;
     }
 
@@ -990,67 +1039,139 @@ final class NonprofitTaxSnapshotBatchReader
      *
      * @param array<int,array<string,mixed>> $rows @param array<int,array<int,array<string,mixed>>> $projections @return array<int,true>
      */
-    private function neutralLines(int $supplierId, array $period, array $rows, array $projections, bool $currentRead): array
+    private function neutralLines(int $supplierId, array $period, array $rows, array $projections, bool $currentRead, string $rules,
+        array $cancelled): array
     {
+        // $cancelled pokrývá dávky stránky. ultimateSourceIds přidává projekce jen řetězu alokací, který nevzniká: řádek
+        // alokace ani zrušení podle JointAllocationSourceEligibility zdrojem další alokace být nemůže.
         $sources = array_fill_keys(array_keys($rows), true);
         $others = [];
         foreach ($projections as $projection) foreach ($projection as $line) {
             $source = (int) $line['source_line_id'];
-            if (in_array($line['role'], NonprofitTaxSourceRepository::JOINT_POOL_ROLES, true) && !isset($sources[$source])) $others[$source] = $sources[$source] = true;
+            if (in_array($line['role'], NonprofitTaxSourceRepository::JOINT_POOL_ROLES, true) && !isset($cancelled[(int) $line['batch_id']])
+                && !isset($sources[$source])) $others[$source] = $sources[$source] = true;
         }
         // Dávky zdrojů z řádků stránky načetl už pageBatchIds; dohledávají se jen zdroje mimo stránku.
         if ($others !== []) {
-            $missing = array_values(array_diff($this->poolBatchIds($supplierId, array_keys($others), $period, $currentRead), array_keys($projections)));
-            $projections += $this->projections($supplierId, $missing, $currentRead);
+            $missing = $this->projections($supplierId, array_values(array_diff($this->poolBatchIds($supplierId, array_keys($others), $period, $currentRead),
+                array_keys($projections))), $currentRead);
+            $cancelled += $this->cancelledBatchIds($supplierId, $period, $missing, $currentRead, $rules);
+            $projections += $missing;
         }
         $pool = [];
         foreach ($projections as $projection) foreach ($projection as $lineId => $line) {
-            if (in_array($line['role'], NonprofitTaxSourceRepository::JOINT_POOL_ROLES, true) && isset($sources[(int) $line['source_line_id']])) $pool[(int) $lineId] = $line;
+            if (in_array($line['role'], NonprofitTaxSourceRepository::JOINT_POOL_ROLES, true) && !isset($cancelled[(int) $line['batch_id']])
+                && isset($sources[(int) $line['source_line_id']])) $pool[(int) $lineId] = $line;
         }
-        if ($pool === []) return [];
-        $actual = $this->ledgerLinesByIds($supplierId, array_keys($pool), $currentRead);
         $periodLines = [];
-        foreach ($pool as $lineId => $line) {
-            $row = $actual[$lineId];
-            NonprofitTaxSourceRepository::assertJointLedgerLine($row, $line);
-            if ($row['entry_date'] < $period['starts_on'] || $row['entry_date'] > $period['ends_on']
-                || !preg_match('/^[56]/D', $row['account_code']) || str_starts_with($row['account_code'], '59')) continue;
+        foreach ($pool === [] ? [] : $this->ledgerLinesByIds($supplierId, array_keys($pool), $currentRead) as $lineId => $row) {
+            NonprofitTaxSourceRepository::assertJointLedgerLine($row, $pool[$lineId]);
+            if (self::inPeriod($row, $period)) $periodLines[$lineId] = $row;
+        }
+        return NonprofitTaxSourceRepository::neutralJointLineIds($projections, $periodLines, $cancelled);
+    }
+
+    /**
+     * Dávky zrušené v témže období podle NonprofitTaxSourceRepository::cancelledJointBatchIds. Rozhoduje o celé dávce, proto
+     * se čtou všechny její řádky alokačního zápisu i zrušení, i ty na jiných stránkách (výsledek nezávisí na hranici stránky).
+     * Řádky v období se ověří proti neměnné alokaci jako ve starší čtečce.
+     *
+     * @param array<int,array<int,array<string,mixed>>> $projections @return array<int,true>
+     */
+    private function cancelledBatchIds(int $supplierId, array $period, array $projections, bool $currentRead, string $rules): array
+    {
+        if (!J6SourceRules::cancelledAllocations($rules)) return [];
+        $lines = [];
+        foreach ($projections as $projection) foreach ($projection as $lineId => $line) {
+            if ($line['role'] !== 'source' && $line['status'] === 'cancelled') $lines[(int) $lineId] = $line;
+        }
+        if ($lines === []) return [];
+        $periodLines = $dimensions = [];
+        foreach ($this->ledgerLinesByIds($supplierId, array_keys($lines), $currentRead, false) as $lineId => $row) {
+            if (!self::inPeriod($row, $period)) continue;
+            NonprofitTaxSourceRepository::assertJointLedgerLine($row, $lines[$lineId]);
             $periodLines[$lineId] = $row;
         }
-        return NonprofitTaxSourceRepository::neutralJointLineIds($projections, $periodLines);
+        foreach (array_chunk(array_keys($periodLines), 500) as $chunk) $dimensions += $this->dimensions($supplierId, $chunk, $currentRead);
+        return NonprofitTaxSourceRepository::cancelledJointBatchIds($projections, $periodLines, $dimensions, $rules);
+    }
+
+    /** Řádek deníku období jako ve starší čtečce (datum, účty 5 a 6 bez 59; definice účtu filtruje ledgerLinesByIds). */
+    private static function inPeriod(array $row, array $period): bool
+    {
+        return $row['entry_date'] >= $period['starts_on'] && $row['entry_date'] <= $period['ends_on']
+            && preg_match('/^[56]/D', $row['account_code']) === 1 && !str_starts_with($row['account_code'], '59');
     }
 
     /**
      * Dávky poolů daných zdrojů v období (výběr období jako NonprofitTaxSourceRepository): aktivní dávka zdroje (nárok zdroje
      * má nejvýš jedna) a zrušené dávky se zdrojem mezi danými řádky. Nárok se zrušením maže a zdroje zrušené dávky jsou jen
-     * v neměnném snímku, proto se zrušení firmy (výjimečná oprava) zúží podle snímku v databázi, ne načtením projekcí.
+     * v neměnném snímku (cancelledBatchSources).
      *
      * @param list<int> $sourceIds @return list<int>
      */
     private function poolBatchIds(int $supplierId, array $sourceIds, array $period, bool $currentRead): array
     {
         $batchIds = [];
-        $dates = '((b.target_date>=? AND b.target_date<=?) OR (c.target_date>=? AND c.target_date<=?))';
-        $range = [$period['starts_on'], $period['ends_on'], $period['starts_on'], $period['ends_on']];
-        // Souběh s provedením a zrušením alokace serializuje zámek období (lockPeriods); zámek nároků (FOR UPDATE za UNION
-        // platí jen pro poslední větev, proto jsou nároky poslední) je pojistka i pro zápis mimo službu alokací. Větve
-        // v závorkách by sledování savepointů (LoggingPdo) vzalo jako hranici transakce. Zrušení nalezených dávek zamkne
-        // ledgerProjectionsForBatches.
+        $wanted = array_fill_keys(array_map('intval', $sourceIds), true);
+        foreach ($this->cancelledBatchSources($supplierId, $period) as $batchId => $sources) {
+            foreach ($sources as $source) {
+                if (isset($wanted[$source])) {
+                    $batchIds[$batchId] = $batchId;
+                    break;
+                }
+            }
+        }
+        // Souběh s provedením a zrušením alokace serializuje zámek období (lockPeriods); zámek nároků je pojistka i pro zápis
+        // mimo službu alokací. Zrušení nalezených dávek zamkne ledgerProjectionsForBatches.
         foreach (array_chunk($sourceIds, 500) as $chunk) {
-            $stmt = $this->db->pdo()->prepare("SELECT c.batch_id FROM joint_allocation_cancellations c
-                    JOIN joint_allocation_batches b ON b.supplier_id=c.supplier_id AND b.id=c.batch_id
-                    WHERE c.supplier_id=? AND c.reversal_entry_id IS NOT NULL AND b.journal_entry_id IS NOT NULL AND {$dates}
-                      AND JSON_OVERLAPS(JSON_EXTRACT(b.snapshot_json, '$.plan.sources[*].source_line_id'), ?)
-                UNION SELECT sc.batch_id FROM joint_allocation_source_claims sc
+            $stmt = $this->db->pdo()->prepare("SELECT sc.batch_id FROM joint_allocation_source_claims sc
                     JOIN joint_allocation_batches b ON b.supplier_id=sc.supplier_id AND b.id=sc.batch_id
                     LEFT JOIN joint_allocation_cancellations c ON c.supplier_id=b.supplier_id AND c.batch_id=b.id
-                    WHERE sc.supplier_id=? AND sc.line_id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ") AND b.journal_entry_id IS NOT NULL AND {$dates}
+                    WHERE sc.supplier_id=? AND sc.line_id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ") AND b.journal_entry_id IS NOT NULL
+                      AND " . self::POOL_DATES . "
                 ORDER BY 1" . $this->lock($currentRead));
-            $stmt->execute([$supplierId, ...$range, json_encode(array_map('intval', $chunk), JSON_THROW_ON_ERROR), $supplierId, ...$chunk, ...$range]);
+            $stmt->execute([$supplierId, ...$chunk, ...self::poolDateRange($period)]);
             foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) $batchIds[(int) $id] = (int) $id;
         }
         ksort($batchIds, SORT_NUMERIC);
         return array_values($batchIds);
+    }
+
+    /** @return list<string> */
+    private static function poolDateRange(array $period): array
+    {
+        return [$period['starts_on'], $period['ends_on'], $period['starts_on'], $period['ends_on']];
+    }
+
+    /**
+     * Zrušené dávky období → zdrojové řádky z jejich neměnného snímku. Id zrušených dávek se čtou na každé stránce znovu
+     * (bez snímku, levně), zdroje ze snímku jen jednou za život čtečky: snímek dávky se po zápisu nemění, takže zapamatované
+     * zdroje nezastarají a pozdější zrušení se najde. Dřív se snímky všech zrušení firmy parsovaly na každé stránce.
+     * Zrušení firmy jsou výjimečná oprava, sken podle firmy bez snímku je levný.
+     *
+     * @return array<int,list<int>>
+     */
+    private function cancelledBatchSources(int $supplierId, array $period): array
+    {
+        $stmt = $this->db->pdo()->prepare("SELECT c.batch_id FROM joint_allocation_cancellations c
+                JOIN joint_allocation_batches b ON b.supplier_id=c.supplier_id AND b.id=c.batch_id
+                WHERE c.supplier_id=? AND c.reversal_entry_id IS NOT NULL AND b.journal_entry_id IS NOT NULL AND " . self::POOL_DATES . "
+                ORDER BY c.batch_id");
+        $stmt->execute([$supplierId, ...self::poolDateRange($period)]);
+        $ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        $known = $this->cancelledSources[$supplierId] ?? [];
+        foreach (array_chunk(array_values(array_diff($ids, array_keys($known))), 500) as $chunk) {
+            $stmt = $this->db->pdo()->prepare("SELECT b.id, JSON_EXTRACT(b.snapshot_json, '$.plan.sources[*].source_line_id') AS sources
+                FROM joint_allocation_batches b FORCE INDEX (PRIMARY)
+                WHERE b.supplier_id=? AND b.id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ") ORDER BY b.id");
+            $stmt->execute([$supplierId, ...$chunk]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $batch) {
+                $known[(int) $batch['id']] = array_map('intval', (array) json_decode((string) ($batch['sources'] ?? '[]'), true, 4, JSON_THROW_ON_ERROR));
+            }
+        }
+        $this->cancelledSources[$supplierId] = $known;
+        return array_intersect_key($known, array_flip($ids));
     }
 
     private function lock(bool $currentRead): string

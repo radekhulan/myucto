@@ -7,7 +7,7 @@ import type { DimensionValue } from '@/api/dimensions'
 import type {
   J6AssessmentHistoryPage, J6AssessmentSummary, J6CurrentSourceHeader, J6DecisionRow, J6LineContext, J6DraftEnvelope,
   J6DraftOpenRequest, J6LegalProfileStatus, J6PreviewKind,
-  J6PreviewPage, J6PreviewReceipt, J6ProfileKind, J6TaxDecision, J6CurrentDraft, J6DraftAction,
+  J6PreviewPage, J6PreviewReceipt, J6ProfileKind, J6TaxDecision, J6CurrentDraft, J6DraftAction, J6JointChange,
 } from '@/api/nonprofitTaxJ6Types'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
@@ -22,6 +22,7 @@ import J6DecisionEditor from './J6DecisionEditor.vue'
 import J6DraftRestorePanel from './J6DraftRestorePanel.vue'
 import J6FundingPanel from './J6FundingPanel.vue'
 import J6HistoryPanel from './J6HistoryPanel.vue'
+import J6JointChangeNotice from './J6JointChangeNotice.vue'
 import { useTabList } from '@/composables/useTabList'
 import J6PreviewTables from './J6PreviewTables.vue'
 import J6SourceFindings from './J6SourceFindings.vue'
@@ -46,6 +47,8 @@ const error = ref('')
 const errorField = ref<{ field: string; source_id: string | null } | null>(null)
 /** Kód poslední chyby serveru; editor podle něj nezopakuje chybu, kterou už ukazuje u pole (zastaralá nabídka přijetí). */
 const errorCode = ref<string | null>(null)
+/** Řádek společné alokace, který v deníku nesouhlasí s alokací (409 nonprofit_tax_joint_changed s `error.joint`). */
+const jointChange = ref<J6JointChange | null>(null)
 const stale = ref(false)
 const current = ref<J6CurrentSourceHeader | null>(null)
 const envelope = ref<J6DraftEnvelope | null>(null)
@@ -198,6 +201,13 @@ function fieldOf(value: unknown): { field: string; source_id: string | null } | 
   const { field, source_id: sourceId } = errorValue as { field?: unknown; source_id?: unknown }
   return typeof field === 'string' && field !== '' ? { field, source_id: typeof sourceId === 'string' ? sourceId : null } : null
 }
+/** Alokace a řádek z chyby nonprofit_tax_joint_changed (`error.joint`), jinak null. */
+function jointOf(value: unknown): J6JointChange | null {
+  const errorValue = (value as { response?: { data?: { error?: unknown } } } | null)?.response?.data?.error
+  const joint = errorValue && typeof errorValue === 'object' ? (errorValue as { joint?: unknown }).joint : null
+  return joint && typeof joint === 'object' && typeof (joint as { batch_id?: unknown }).batch_id === 'number'
+    && typeof (joint as { expected?: unknown }).expected === 'object' ? joint as J6JointChange : null
+}
 /** Řádek podkladu, kterého se chyba týká (`error.source_id` u chyby řádku), jinak null. */
 function sourceIdOf(value: unknown): string | null {
   const errorValue = (value as { response?: { data?: { error?: unknown } } } | null)?.response?.data?.error
@@ -208,6 +218,7 @@ function report(value: unknown) {
   const code = codeOf(value)
   errorField.value = fieldOf(value)
   errorCode.value = code
+  jointChange.value = code === 'nonprofit_tax_joint_changed' ? jointOf(value) : null
   if (code === 'nonprofit_tax_cursor_stale' || code === 'nonprofit_tax_draft_changed' || code === 'nonprofit_tax_assessment_changed') {
     stale.value = true
     invalidatePages()
@@ -235,9 +246,13 @@ function report(value: unknown) {
   const listsPeriods = code === 'nonprofit_tax_gift_election_locked' && /\d{4}-\d{2}-\d{2}/.test(apiErrorMessage(value, ''))
   // Chyba řádku (`error.source_id`) z náhledu nebo potvrzení: k hlášce serveru připojit, kterého řádku podkladu se týká.
   const rowId = sourceIdOf(value)
-  const message = code === 'nonprofit_tax_facts_incomplete' || listsPeriods
-    ? apiErrorMessage(value, translated) + (rowId ? ' ' + t('nonprofitTaxJ6.errorRow', { id: sourceLabel(rowId) }) : '')
-    : translated ?? apiErrorMessage(value)
+  // Nesouhlas se společnou alokací: náprava v jazyce uživatele, alokaci a řádek s odkazy ukáže J6JointChangeNotice.
+  const joint = jointChange.value
+  const message = joint
+    ? t('nonprofitTaxJ6.jointChange.' + (joint.remedy === 'rebook' ? 'rebookIntro' : joint.reason === 'missing' ? 'missingIntro' : 'changedIntro'))
+    : code === 'nonprofit_tax_facts_incomplete' || listsPeriods
+      ? apiErrorMessage(value, translated) + (rowId ? ' ' + t('nonprofitTaxJ6.errorRow', { id: sourceLabel(rowId) }) : '')
+      : translated ?? apiErrorMessage(value)
   // Nová hláška nahrazuje výsledky dřívějších obnov stavu profilu.
   const generation = ++errorGeneration
   // Profil se mezitím změnil (potvrzení v jiném okně): obnovit stav profilu a pole postavení.
@@ -265,6 +280,7 @@ function clearError() {
   error.value = ''
   errorField.value = null
   errorCode.value = null
+  jointChange.value = null
 }
 function requestBody(): J6DraftOpenRequest {
   let body: J6DraftOpenRequest = {}
@@ -376,6 +392,7 @@ function historyNotice(message: string) {
   error.value = message
   errorField.value = null
   errorCode.value = null
+  jointChange.value = null
 }
 function idempotencyKey() {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
@@ -695,6 +712,7 @@ onMounted(() => {
     </header>
     <ActionBar :actions="actions" />
     <p v-if="error" role="alert" class="rounded-lg border border-danger-300 bg-danger-50 p-4 text-danger-700">{{ error }}</p>
+    <J6JointChangeNotice v-if="error && jointChange" :joint="jointChange" />
     <p v-if="stale" class="rounded-lg border border-warning-300 bg-warning-50 p-4 text-warning-800">{{ t('nonprofitTaxJ6.stale') }}</p>
     <p v-if="rulesChanged && !stale" data-test="rules-changed" class="rounded-lg border border-warning-300 bg-warning-50 p-4 text-warning-800">{{ t('nonprofitTaxJ6.rulesChanged') }}</p>
 

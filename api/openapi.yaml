@@ -3791,7 +3791,12 @@ paths:
                 $ref: '#/components/schemas/NonprofitTaxRead'
         '409':
           description: Podklady nesouhlasí s neměnnými záznamy (např. `nonprofit_tax_joint_changed`, řádek společné
-            alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů).
+            alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů). U nesouhlasu řádku alokace
+            nese `error.joint` alokaci, řádek a postup nápravy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/accounting/periods/{periodId}/nonprofit-tax/summary:
     get:
       tags:
@@ -3821,7 +3826,12 @@ paths:
           description: Účetní období nebylo nalezeno.
         '409':
           description: Podklady nesouhlasí s neměnnými záznamy (např. `nonprofit_tax_joint_changed`, řádek společné
-            alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů).
+            alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů). U nesouhlasu řádku alokace
+            nese `error.joint` alokaci, řádek a postup nápravy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/accounting/periods/{periodId}/nonprofit-tax/source:
     get:
       tags:
@@ -3848,7 +3858,12 @@ paths:
                 $ref: '#/components/schemas/NonprofitTaxSourceHeader'
         '409':
           description: Podklady nesouhlasí s neměnnými záznamy (např. `nonprofit_tax_joint_changed`, řádek společné
-            alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů).
+            alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů). U nesouhlasu řádku alokace
+            nese `error.joint` alokaci, řádek a postup nápravy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/accounting/periods/{id}/nonprofit-tax/history:
     get:
       tags:
@@ -49750,9 +49765,8 @@ components:
               type: string
             source_rules:
               type: string
-              enum:
-              - fund-gifts.v1
-              description: Version of the source reader rules. Missing = rules without gifts received on the fund (assessments confirmed before them keep being verified under those rules).
+              enum: [fund-gifts.v1, cancelled-allocations.v1]
+              description: Version of the source reader rules. Missing = rules without gifts received on the fund. fund-gifts.v1 adds gifts received on the fund and fund releases; cancelled-allocations.v1 (current) also leaves out a joint allocation cancelled within the same period (its lines and their cancellation mirrors net to zero in the same cell). Assessments confirmed under an earlier version keep being verified under it.
         row_count:
           type: integer
           minimum: 0
@@ -50573,8 +50587,17 @@ components:
         - snapshot
         - cancellation
         - audit
+        - period_ends_on
         - cancel_period_restricted_line_ids
         properties:
+          period_ends_on:
+            type:
+            - string
+            - 'null'
+            format: date
+            description: Konec účetního období alokace (období ze snímku). Alokaci lze zrušit jen ke dni od data alokace
+              (target_date) do tohoto dne; zrušení k pozdějšímu dni odmítne allocation_cancel_period
+              nebo allocation_fund_release_cancel_period.
           supplier_id:
             type: integer
             minimum: 1
@@ -50596,8 +50619,10 @@ components:
               $ref: '#/components/schemas/JointAllocationAudit'
           cancel_period_restricted_line_ids:
             type: array
-            description: Zdrojové řádky na účtu 648 (zúčtování fondů) podle jejich aktuálního účtu. Alokaci
-              s takovým zdrojem lze zrušit jen ke dni v účetním období alokace. U zrušené alokace je pole prázdné.
+            description: Zdrojové řádky na účtu 648 (zúčtování fondů) podle jejich aktuálního účtu. Každou alokaci
+              lze zrušit jen ke dni v účetním období alokace; u alokace s takovým zdrojem zrušení v jiném období
+              odmítne kód allocation_fund_release_cancel_period, u ostatních allocation_cancel_period. U zrušené
+              alokace je pole prázdné.
             items:
               type: integer
               minimum: 1
@@ -59094,6 +59119,42 @@ components:
           type: [string, "null"]
           enum: [access_changed, token_viewer_limited, file_unavailable, not_ready, null]
           description: U hotového balíčku důvod, proč ho teď nejde stáhnout (stejný jako odpověď stažení), jinak null
+    NonprofitTaxJointChange:
+      type: object
+      description: |
+        Popis chyby `nonprofit_tax_joint_changed` u řádku společné alokace, který v deníku nesouhlasí s neměnnou
+        alokací nebo v něm chybí. Text hlášky popisuje alokaci a řádek čitelně (bez interních id); id jsou jen tady.
+        Náprava `rebook`: zdroj zrušené alokace je na jiném účtu než při alokaci, přeúčtováním zpět na účet
+        z `expected` se podklady opraví. `support`: stav z alokace na témže řádku vrátit nejde (změněná strana nebo
+        částka, smazaný nebo přepsaný řádek, změněný řádek alokačního zápisu).
+      required: [reason, remedy, role, batch_id, allocation_date, allocation_reason, cancellation_date, line_id, line_ids,
+        entry_id, entry_date, document_label, expected, actual]
+      properties:
+        reason: { type: string, enum: [account, amount, missing], description: 'account = jiný účet (strana a částka sedí), amount = jiná strana nebo částka, missing = řádek v deníku není.' }
+        remedy: { type: string, enum: [rebook, support] }
+        role: { type: string, description: 'Role řádku v alokaci (source = zdroj, ostatní = řádek alokačního zápisu nebo jeho zrušení).' }
+        batch_id: { type: integer, minimum: 1, description: 'Alokace (GET /accounting/joint-allocations/batches/{id}).' }
+        allocation_date: { type: string, format: date }
+        allocation_reason: { type: string }
+        cancellation_date: { type: [string, 'null'], format: date }
+        line_id: { type: integer, minimum: 1 }
+        line_ids: { type: array, items: { type: integer, minimum: 1 } }
+        entry_id: { type: [integer, 'null'], minimum: 1, description: 'Zápis řádku, pokud v deníku ještě je.' }
+        entry_date: { type: [string, 'null'], format: date }
+        document_label: { type: [string, 'null'], description: 'Číslo dokladu, jinak popis zápisu.' }
+        expected:
+          $ref: '#/components/schemas/NonprofitTaxJointLineState'
+        actual:
+          anyOf:
+          - $ref: '#/components/schemas/NonprofitTaxJointLineState'
+          - type: 'null'
+    NonprofitTaxJointLineState:
+      type: object
+      required: [account_code, side, amount]
+      properties:
+        account_code: { type: string }
+        side: { type: string, enum: [debit, credit] }
+        amount: { type: string, description: 'Částka v Kč, červený (záporný) řádek se znaménkem minus.' }
     Error:
       type: object
       required: [error]
@@ -59113,6 +59174,8 @@ components:
             message: { type: string, example: "Pole 'name' je povinné." }
             field: { type: string, description: 'Pole vstupu, ke kterému chyba patří (např. title_template u opakování ostatní položky).' }
             tokens: { type: array, items: { type: string }, description: 'Neznámé zástupné znaky šablony názvu (other_items.error.unknown_title_placeholder).' }
+            joint:
+              $ref: '#/components/schemas/NonprofitTaxJointChange'
             fields:
               type: object
               description: |

@@ -12,6 +12,7 @@ use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use MyInvoice\Tests\Support\J6GoldenNormalizer;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -41,7 +42,7 @@ final class J6BaseRulesGoldenTest extends TestCase
         $pdo->beginTransaction();
         try {
             [$supplier, $period] = $this->dataset($c, $pdo);
-            $actual = self::normalize($this->read($c->get(NonprofitTaxSnapshotBatchReader::class), $supplier, $period));
+            $actual = J6GoldenNormalizer::normalize($this->read($c->get(NonprofitTaxSnapshotBatchReader::class), $supplier, $period));
         } finally {
             $pdo->rollBack();
         }
@@ -111,36 +112,4 @@ final class J6BaseRulesGoldenTest extends TestCase
         return [$supplier, $period];
     }
 
-    /** Id (klíče `id`, `*_id`, `*_ids`, číselné klíče map a řetězce `druh:číslo`) nahradí pořadím prvního výskytu podle druhu. */
-    private static function normalize(array $value): array
-    {
-        $ids = [];
-        $walk = static function (mixed $node, string $kind) use (&$walk, &$ids): mixed {
-            // Řádky a zápisy mají jedno číslování napříč klíči (`line:N`, `line_id`, `lineId`, `*_line_id`), aby se
-            // poznalo, když čtečka do různých polí dá jiný řádek.
-            $map = static function (string $kind, int|string $id) use (&$ids): int {
-                $space = strtolower($kind);
-                if (!str_contains($space, '#key')) {
-                    if (str_contains($space, 'line')) $space = 'line';
-                    elseif (str_contains($space, 'entry')) $space = 'entry';
-                }
-                return $ids[$space][$id] ??= count($ids[$space] ?? []) + 1;
-            };
-            if (is_array($node)) {
-                $list = array_is_list($node);
-                $out = [];
-                foreach ($node as $key => $item) {
-                    $childKind = $list ? $kind : (string) $key;
-                    $outKey = !$list && is_int($key) ? '#' . $map($kind . '#key', $key) : $key;
-                    $out[$outKey] = $walk($item, $childKind);
-                }
-                return $out;
-            }
-            $idKey = $kind === 'id' || str_ends_with($kind, '_id') || str_ends_with($kind, '_ids') || $kind === 'entryId' || $kind === 'lineId';
-            if (is_int($node) && $idKey) return '#' . $map($kind, $node);
-            if (is_string($node) && preg_match('/^([a-z_]+):(\d+)$/', $node, $m)) return $m[1] . ':#' . $map($m[1], $m[2]);
-            return $node;
-        };
-        return $walk($value, '');
-    }
 }

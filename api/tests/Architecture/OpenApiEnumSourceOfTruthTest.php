@@ -41,6 +41,13 @@ final class OpenApiEnumSourceOfTruthTest extends TestCase
         );
     }
 
+    /** Verze pravidel podkladů J6 v hlavičce zachycení (BASE klíč nezapisuje). */
+    public function testJ6SourceRulesCoverAllStampedVersions(): void
+    {
+        $this->assertEveryEnumNamed('source_rules', array_values(array_diff(
+            \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules::VERSIONS, [\MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules::BASE])));
+    }
+
     public function testPurchaseDocumentKindsCoverWholeDomain(): void
     {
         $this->assertEveryEnumNamed('document_kind', PurchaseInvoiceValidation::ALLOWED_DOC_KINDS);
