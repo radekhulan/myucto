@@ -1415,7 +1415,9 @@ final class BankPostingService
     }
 
     /**
-     * Korunová vratka přijatého dobropisu. Cizí vratka vyžaduje doložit měnu
+     * Korunová vratka přijatého dobropisu nebo přeplatku konečné faktury (vyúčtování záloh
+     * s přeplatkem, `amount_to_pay` < 0: pohledávka za dodavatelem na saldokontu faktury,
+     * {@see \MyInvoice\Service\PurchaseInvoice\PurchaseRefundDocument}). Cizí vratka vyžaduje doložit měnu
      * a vratkovou alokaci včetně znaménka předpisu (i červeného storna).
      */
     private function incomingPurchaseRefundCounter(int $supplierId, int $pfId): string
@@ -1425,8 +1427,10 @@ final class BankPostingService
             throw new PostingException('document_not_posted', 'Přijatý dobropis #' . $pfId . ' neexistuje.');
         }
         // P1.15: doklad reálně existuje, jen není dobropis — platba je vratka, patří na
-        // dobropis, ne na běžnou fakturu (stalo se u vratky Adaptic, bt 1171).
-        if ((string) $pf['document_kind'] !== 'credit_note') {
+        // dobropis, ne na běžnou fakturu (stalo se u vratky Adaptic, bt 1171). Konečná
+        // faktura se zápornou částkou k úhradě (přeplatek záloh) vratku přijmout smí.
+        if ((string) $pf['document_kind'] !== 'credit_note'
+            && !\MyInvoice\Service\PurchaseInvoice\PurchaseRefundDocument::isRefundDocument($pf)) {
             throw new PostingException(
                 'refund_target_not_credit_note',
                 'Platba je navázaná na přijatou fakturu #' . $pfId . ', ne na dobropis — vratka patří na dobropis.',

@@ -12,7 +12,7 @@ use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
- * GET /api/purchase-invoices/advance-deduction-lines?advance_id=&final_id=&amount=&invoice_total=
+ * GET /api/purchase-invoices/advance-deduction-lines?advance_id=&final_id=&amount=&invoice_total=&overpayment=
  *
  * Řádky odpočtu poskytnuté zálohy podle jejích daňových dokladů k platbě (DDKP): záporné
  * řádky se základem a daní po sazbách. Editor konečné faktury je vloží jako odpočtové
@@ -27,9 +27,11 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  * s DPH před odpočtem (`invoice_total` z editoru, jinak z uložené faktury `final_id`), pokud
  * odpočet zálohu nevyčerpá.
  *
- * Záloha bez živého DDKP vrací prázdný seznam, kromě zálohy z počátečních stavů: ta dostane
- * jeden navržený řádek s DPH dopočtenou z částky zálohy (`opening_balance`,
- * {@see PurchaseAdvanceDeduction::openingAdvanceLine()}).
+ * Záloha bez živého DDKP vrací prázdný seznam, kromě zálohy z počátečních stavů: ta se
+ * odečítá stejně po částech jako záloha s DDKP, jen z celé zálohy s DPH dopočtenou z její
+ * částky (`opening_balance`, `opening_reason`, {@see PurchaseAdvanceDeduction::openingAdvanceLine()}).
+ * `overpayment=1` = editor označil fakturu jako vyúčtování s přeplatkem (částečný odpočet
+ * smí převýšit částku faktury); bez něj platí příznak uložené faktury `final_id`.
  */
 final class AdvanceDeductionLinesAction
 {
@@ -59,17 +61,25 @@ final class AdvanceDeductionLinesAction
             }
             $invoiceTotal = round($invoiceTotal, 2);
         }
+        $overpayment = null;
+        if (isset($query['overpayment']) && $query['overpayment'] !== '') {
+            $overpayment = filter_var($query['overpayment'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($overpayment === null) {
+                return Json::error($response, 'invalid_overpayment', 'Příznak vyúčtování s přeplatkem musí být 0 nebo 1.', 400);
+            }
+        }
         $supplierId = SupplierGuard::currentId($request);
 
         try {
-            $draw = $this->deduction->drawdown($supplierId, $advanceId, $finalId, $amount, $invoiceTotal);
+            $draw = $this->deduction->drawdown($supplierId, $advanceId, $finalId, $amount, $invoiceTotal, $overpayment);
         } catch (PurchaseAdvanceLinkException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->status);
         }
         $lines = $draw['lines'];
         return Json::ok($response, [
             'advance_id'      => $advanceId,
-            'opening_balance' => $lines !== [] && ($lines[0]['opening_balance'] ?? false) === true,
+            'opening_balance' => $draw['opening_balance'],
+            'opening_reason'  => $draw['opening_balance'] ? $this->deduction->openingAdvanceReason($supplierId, $advanceId) : null,
             'tax_document'    => $draw['tax_document'],
             'total'           => $draw['total'],
             'drawn'           => $draw['drawn'],

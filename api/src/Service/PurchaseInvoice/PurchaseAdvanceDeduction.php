@@ -7,6 +7,7 @@ namespace MyInvoice\Service\PurchaseInvoice;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\AdvanceDrawAllocation;
 use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
+use MyInvoice\Service\Accounting\TakenOverRecord;
 use MyInvoice\Service\Vat\VatStatusService;
 use PDO;
 
@@ -82,17 +83,54 @@ final class PurchaseAdvanceDeduction
     }
 
     /**
-     * Záloha z počátečních stavů (alias zálohy): zálohová faktura převzatá z předchozího
-     * programu jako doklad zastoupený v počátečních stavech
-     * ({@see OpeningBalanceDocuments}), bez živého DDKP v systému. DDKP i úhrada proběhly
-     * v předchozím programu, DPH z ní je uplatněná a na 314 leží jen základ. Konečná
-     * faktura ji proto musí odečíst řádkem s DPH stejně jako zálohu s DDKP.
+     * Záloha z počátečních stavů (alias zálohy): zálohová faktura bez živého DDKP v systému,
+     * jejíž DDKP i úhrada proběhly v předchozím programu. DPH z ní je uplatněná a na 314
+     * leží jen základ, konečná faktura ji proto musí odečíst řádkem s DPH stejně jako zálohu
+     * s DDKP. Dvě podoby:
+     *   - doklad zastoupený v počátečních stavech vazbou na otevírací zápis
+     *     ({@see OpeningBalanceDocuments}),
+     *   - záloha převzatá jen s počátečním stavem účtu 314 bez vazby na doklad
+     *     ({@see advanceBeforeAccountingStartSql()}), typicky převod z POHODY.
      */
     public static function advanceFromOpeningSql(string $advance): string
     {
         self::assertAlias($advance);
         return "({$advance}.document_kind = 'advance' AND NOT " . self::advanceHasTaxDocumentSql($advance) . '
-                 AND ' . OpeningBalanceDocuments::inOpeningSql('purchase_invoice', $advance) . ')';
+                 AND (' . OpeningBalanceDocuments::inOpeningSql('purchase_invoice', $advance) . '
+                      OR ' . self::advanceBeforeAccountingStartSql($advance) . '))';
+    }
+
+    /**
+     * Uhrazená záloha s DUZP před začátkem účetnictví v MyÚčtu (`supplier.accounting_starts_on`),
+     * kterou MyÚčto neeviduje jako uhrazenou (žádné párování s bankou ani pokladní doklad):
+     * zaplatila se i vyúčtovala daňovým dokladem v předchozím programu a do MyÚčta přišla
+     * jen jako doklad, její zůstatek na 314 nese počáteční stav účtu. Převod ji tak zapisuje
+     * běžně: zálohový list s řádky v sazbě DPH, bez DDKP (ten zůstal v předchozím programu)
+     * a s čerpáním převzatých konečných faktur po dvojicích, které odečítají jen základ (314)
+     * a daň vracejí řádkem s DPH (343). Odečíst ji bez DPH by daň zálohy uplatnilo podruhé.
+     *
+     * DPH ze zálohy se uplatnila jen tehdy, když dodavatel i firma byli k jejímu DUZP plátci
+     * DPH; jinak DDKP nevznikl a záloha se odečítá v hlavičce jako dosud. Výjimku (DPH
+     * z převzaté zálohy se neuplatnila) řeší uživatel ručním zúčtováním, upozorní ho editor.
+     */
+    public static function advanceBeforeAccountingStartSql(string $advance): string
+    {
+        self::assertAlias($advance);
+        $date = "COALESCE({$advance}.tax_date, {$advance}.issue_date)";
+        $payer = VatStatusService::payerAtExpr(
+            "{$advance}.supplier_id",
+            $date,
+            "(SELECT bas_sp.is_vat_payer FROM supplier bas_sp WHERE bas_sp.id = {$advance}.supplier_id)",
+        );
+        return "({$advance}.status = 'paid'
+                 AND {$date} < (SELECT bas_s.accounting_starts_on FROM supplier bas_s WHERE bas_s.id = {$advance}.supplier_id)
+                 AND COALESCE({$advance}.vendor_is_vat_payer,
+                              (SELECT bas_c.is_vat_payer FROM clients bas_c WHERE bas_c.id = {$advance}.vendor_id), 1) = 1
+                 AND {$payer} = 1
+                 AND NOT EXISTS (SELECT 1 FROM payment_matches bas_pm
+                                  WHERE bas_pm.supplier_id = {$advance}.supplier_id AND bas_pm.purchase_invoice_id = {$advance}.id)
+                 AND NOT EXISTS (SELECT 1 FROM cash_documents bas_cd
+                                  WHERE bas_cd.supplier_id = {$advance}.supplier_id AND bas_cd.purchase_invoice_id = {$advance}.id))";
     }
 
     /** Zálohu `$advance` musí konečná faktura odečíst odpočtovým řádkem (DDKP nebo počáteční stavy). */
@@ -107,6 +145,11 @@ final class PurchaseAdvanceDeduction
      * z DDKP neuplatnil (DDKP se mu neúčtuje), takže zálohu odečte v plné výši bez řádku.
      * Zaúčtovaný DDKP z doby registrace daň uplatnil a odpočet dál vyžaduje
      * (shodně s PostingService::nonPayerIgnoresTaxDocuments).
+     *
+     * Konečnou fakturu převzatou z předchozího programu ({@see TakenOverRecord}) u zálohy
+     * uhrazené před začátkem účetnictví ({@see advanceBeforeAccountingStartSql()}) kontrola
+     * nehlásí: odečetla ji v předchozím programu řádky, které převod neoznačuje vazbou
+     * na zálohu, a daň z ní je v deníku převzatá tak, jak ji zaúčtoval zdroj.
      */
     public static function finalRequiresDeductionLineSql(string $final, string $advance): string
     {
@@ -117,7 +160,11 @@ final class PurchaseAdvanceDeduction
             "COALESCE({$final}.tax_date, {$final}.issue_date)",
             "(SELECT req_s.is_vat_payer FROM supplier req_s WHERE req_s.id = {$final}.supplier_id)",
         );
-        return '(' . self::advanceFromOpeningSql($advance) . '
+        $opening = "({$advance}.document_kind = 'advance' AND NOT " . self::advanceHasTaxDocumentSql($advance) . '
+                     AND (' . OpeningBalanceDocuments::inOpeningSql('purchase_invoice', $advance) . '
+                          OR (' . self::advanceBeforeAccountingStartSql($advance) . '
+                              AND NOT ' . TakenOverRecord::documentSql('purchase_invoice', $final) . ')))';
+        return '(' . $opening . '
                  OR (' . self::advanceHasTaxDocumentSql($advance) . "
                      AND ({$payer} = 1
                           OR EXISTS (SELECT 1 FROM purchase_invoices req_td
@@ -137,6 +184,24 @@ final class PurchaseAdvanceDeduction
         );
         $stmt->execute([$advanceId, $supplierId]);
         return $stmt->fetchColumn() !== false;
+    }
+
+    /**
+     * Proč je záloha z počátečních stavů ({@see advanceFromOpeningSql()}): `opening_entry` =
+     * vazba na otevírací zápis, `before_accounting_start` = uhrazená před začátkem účetnictví
+     * v MyÚčtu ({@see advanceBeforeAccountingStartSql()}), null = není z počátečních stavů.
+     */
+    public function openingAdvanceReason(int $supplierId, int $advanceId): ?string
+    {
+        if (!$this->isOpeningAdvance($supplierId, $advanceId)) {
+            return null;
+        }
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT 1 FROM purchase_invoices a WHERE a.id = ? AND a.supplier_id = ? AND '
+                . OpeningBalanceDocuments::inOpeningSql('purchase_invoice', 'a')
+        );
+        $stmt->execute([$advanceId, $supplierId]);
+        return $stmt->fetchColumn() !== false ? 'opening_entry' : 'before_accounting_start';
     }
 
     /** Odečítá se záloha odpočtovým řádkem (má živý DDKP, nebo je z počátečních stavů)? */
@@ -409,35 +474,45 @@ final class PurchaseAdvanceDeduction
     }
 
     /**
-     * Odečtení zálohy s DDKP konečnou fakturou `$finalId` (0 = doklad ještě není uložený):
-     * kolik DDKP přiznaly, kolik už odečítají ostatní konečné faktury, kolik zbývá a řádky
-     * odpočtu pro částku `$amount` s DPH (null = celý zbytek). Editor je vloží do faktury.
+     * Odečtení zálohy konečnou fakturou `$finalId` (0 = doklad ještě není uložený) po částech:
+     * kolik záloha dává k odečtení, kolik už odečítají ostatní konečné faktury, kolik zbývá
+     * a řádky odpočtu pro částku `$amount` s DPH (null = celý zbytek). Editor je vloží do faktury.
+     * Takhle se odečítá záloha s DDKP (k odečtení = DDKP) i záloha z počátečních stavů
+     * ({@see advanceFromOpeningSql()}, k odečtení = navržený řádek {@see openingAdvanceLine()}).
      *
      * Rozdělení na sazby DPH je sdílené s vydanou stranou ({@see AdvanceDrawAllocation}):
      * čerpání, které zálohu vyčerpá, bere přesný zbytek základu i částky s DPH každé
      * sazby, takže odpočty všech faktur dají dohromady přesně DDKP. Zbytek se počítá
-     * z uložených odpočtových řádků ostatních faktur ({@see drawnByOthers()}). Dokud zálohu
-     * nikdo neodečítá a faktura bere celou, řádky jsou za každý DDKP a sazbu zvlášť
-     * ({@see linesFromTaxDocuments()}); při postupném čerpání se DDKP téže sazby sčítají.
-     * Záloha bez DDKP vrací totéž co {@see linesFromTaxDocuments()} bez zbytku.
+     * z uložených odpočtových řádků ostatních faktur a z čerpání převodu a saldokonta
+     * ({@see drawnByOthers()}). Dokud zálohu nikdo neodečítá a faktura bere celou, řádky jsou
+     * za každý DDKP a sazbu zvlášť ({@see linesFromTaxDocuments()}); při postupném čerpání se
+     * DDKP téže sazby sčítají. Ostatní zálohy (odečítá je hlavička) vrací prázdné řádky.
      *
      * `$invoiceTotal` = částka faktury s DPH před odpočtem téhle zálohy (editor posílá
      * neuložený stav); bez ní se u uložené faktury vezme z dokladu. Částečné čerpání nad ni
-     * se odmítne ({@see assertPartialWithinInvoice()}).
+     * se odmítne, ledaže faktura je vyúčtování s přeplatkem ({@see assertPartialWithinInvoice()};
+     * `$overpayment` z editoru, jinak příznak uložené faktury).
      *
-     * @return array{tax_document:bool, total:float, drawn:float, remaining:float, amount:float,
+     * @return array{tax_document:bool, opening_balance:bool, total:float, drawn:float, remaining:float, amount:float,
      *               lines:list<array<string,mixed>>}
      * @throws PurchaseAdvanceLinkException 422 částka mimo zbytek zálohy nebo nad částku faktury
      */
-    public function drawdown(int $supplierId, int $advanceId, int $finalId = 0, ?float $amount = null, ?float $invoiceTotal = null): array
-    {
+    public function drawdown(
+        int $supplierId,
+        int $advanceId,
+        int $finalId = 0,
+        ?float $amount = null,
+        ?float $invoiceTotal = null,
+        ?bool $overpayment = null,
+    ): array {
         $docs = $this->taxDocuments($supplierId, $advanceId);
-        if ($docs === []) {
-            return ['tax_document' => false, 'total' => 0.0, 'drawn' => 0.0, 'remaining' => 0.0, 'amount' => 0.0,
-                'lines' => $this->linesFromTaxDocuments($supplierId, $advanceId)];
+        $opening = $docs === [] && $this->isOpeningAdvance($supplierId, $advanceId);
+        $groups = $this->deductionGroups($supplierId, $advanceId, $docs);
+        if ($groups === []) {
+            return ['tax_document' => $docs !== [], 'opening_balance' => $opening, 'total' => 0.0, 'drawn' => 0.0,
+                'remaining' => 0.0, 'amount' => 0.0, 'lines' => $this->linesFromTaxDocuments($supplierId, $advanceId)];
         }
-        $groups = $this->taxDocumentRateGroups($docs);
-        $drawn = $this->drawnByOthers($supplierId, $advanceId, $finalId);
+        $drawn = $this->drawnByOthers($supplierId, $advanceId, $finalId, $groups);
         $total = 0.0;
         $drawnGross = 0.0;
         $rest = [];
@@ -459,7 +534,7 @@ final class PurchaseAdvanceDeduction
             $available += $r['gross'];
         }
         $available = round($available, 2);
-        $out = ['tax_document' => true, 'total' => $total, 'drawn' => $drawnGross, 'remaining' => $available];
+        $out = ['tax_document' => $docs !== [], 'opening_balance' => $opening, 'total' => $total, 'drawn' => $drawnGross, 'remaining' => $available];
         if ($available <= AdvanceDrawAllocation::TOLERANCE) {
             if ($amount === null) {
                 return $out + ['amount' => 0.0, 'lines' => []];
@@ -478,18 +553,22 @@ final class PurchaseAdvanceDeduction
         if ($amount > $available + AdvanceDrawAllocation::TOLERANCE) {
             throw new PurchaseAdvanceLinkException(
                 'advance_overdrawn',
-                sprintf('Ze zálohy %s zbývá k odečtení jen %s s DPH (daňové doklady k platbě %s, ostatní faktury odečítají %s).',
+                sprintf($opening
+                    ? 'Ze zálohy %s zbývá k odečtení jen %s s DPH (záloha %s, ostatní faktury odečítají %s).'
+                    : 'Ze zálohy %s zbývá k odečtení jen %s s DPH (daňové doklady k platbě %s, ostatní faktury odečítají %s).',
                     $this->advanceLabel($supplierId, $advanceId), self::money($available), self::money($total), self::money($drawnGross)),
                 422,
             );
         }
-        if ($invoiceTotal === null && $finalId > 0) {
-            $invoiceTotal = $this->invoiceTotalBefore($supplierId, $finalId, $advanceId);
+        if ($finalId > 0) {
+            $invoiceTotal ??= $this->invoiceTotalBefore($supplierId, $finalId, $advanceId);
+            $overpayment ??= $this->finalAllowsOverpayment($supplierId, $finalId);
         }
         if ($invoiceTotal !== null) {
             self::assertPartialWithinInvoice(
                 $this->advanceLabel($supplierId, $advanceId), $amount, $invoiceTotal,
                 $amount >= $available - AdvanceDrawAllocation::TOLERANCE, AdvanceDrawAllocation::TOLERANCE,
+                $overpayment ?? false,
             );
         }
         if ($drawn === [] && $amount >= $available - AdvanceDrawAllocation::TOLERANCE) {
@@ -508,14 +587,14 @@ final class PurchaseAdvanceDeduction
             }
             $lines[] = [
                 'tax_document_id'         => count($g['documents']) === 1 ? $g['documents'][0] : null,
-                'tax_document_number'     => implode(', ', $g['numbers']),
+                'tax_document_number'     => $opening ? null : implode(', ', $g['numbers']),
                 'vat_rate_id'             => $rateId,
                 'vat_rate'                => $g['rate'],
                 'vat_classification_code' => $g['code'],
                 'base'                    => -$part['base'],
                 'vat'                     => -round($part['gross'] - $part['base'], 2),
                 'gross'                   => -$part['gross'],
-                'opening_balance'         => false,
+                'opening_balance'         => $opening,
             ];
         }
         $drawGross = 0.0;
@@ -526,14 +605,60 @@ final class PurchaseAdvanceDeduction
     }
 
     /**
-     * Odpočtové řádky zálohy na ostatních konečných fakturách (bez `$finalId`), po sazbách
-     * DPH v měně zálohy jako kladná čísla. Stornované faktury se nepočítají, koncepty ano:
-     * jejich řádky už zálohu odečítají a dvě faktury nesmí vzít tentýž zbytek (stejně jako
-     * na vydané straně, AdvancePartialDrawdown::drawnGroups).
+     * Skupiny po sazbách DPH, které záloha dává k odečtení odpočtovými řádky: řádky živých
+     * DDKP ({@see taxDocumentRateGroups()}), u zálohy z počátečních stavů jediná skupina
+     * navrženého řádku ({@see openingAdvanceLine()}). Ostatní zálohy (odečítá je hlavička)
+     * nemají žádnou.
      *
+     * @param list<array<string,mixed>>|null $docs {@see taxDocuments()}, null = načíst
+     * @return array<int, array{base:float, gross:float, rate:float, code:?string, code_conflict:bool,
+     *                          documents:list<int>, numbers:list<string>}>
+     */
+    private function deductionGroups(int $supplierId, int $advanceId, ?array $docs = null): array
+    {
+        $docs ??= $this->taxDocuments($supplierId, $advanceId);
+        if ($docs !== []) {
+            return $this->taxDocumentRateGroups($docs);
+        }
+        $line = $this->isOpeningAdvance($supplierId, $advanceId) ? $this->openingAdvanceLine($supplierId, $advanceId) : null;
+        if ($line === null || (int) round($line['gross'] * 100) === 0) {
+            return [];
+        }
+        return [$line['vat_rate_id'] => [
+            'base' => -$line['base'], 'gross' => -$line['gross'], 'rate' => $line['vat_rate'], 'code' => null,
+            'code_conflict' => false, 'documents' => [], 'numbers' => [],
+        ]];
+    }
+
+    /**
+     * Kolik záloha dává k odečtení odpočtovými řádky s DPH v její měně: DDKP, u zálohy
+     * z počátečních stavů celá záloha. 0 = zálohu odečítá hlavička.
+     */
+    public function deductionTotal(int $supplierId, int $advanceId): float
+    {
+        $sum = 0.0;
+        foreach ($this->deductionGroups($supplierId, $advanceId) as $g) {
+            $sum += $g['gross'];
+        }
+        return round($sum, 2);
+    }
+
+    /**
+     * Odpočet zálohy na ostatních konečných fakturách (bez `$finalId`), po sazbách DPH v měně
+     * zálohy jako kladná čísla. Dvě složky:
+     *   - odpočtové řádky ({@see otherDrawRows()}): stornované faktury se nepočítají, koncepty
+     *     ano, jejich řádky už zálohu odečítají a dvě faktury nesmí vzít tentýž zbytek (stejně
+     *     jako na vydané straně, AdvancePartialDrawdown::drawnGroups),
+     *   - čerpání z převodu a ze saldokonta ({@see PurchaseAdvanceDraw::ledgerDrawnByOthers()}):
+     *     nese jen částku, o kterou faktura snížila zálohu na 314, tedy základ (daň zálohy
+     *     čerpal DDKP). Na sazby se rozdělí v poměru zbývajícího základu skupin a daň se
+     *     dopočte sazbou ({@see AdvanceDrawAllocation::split()}). Bez toho by záloha čerpaná
+     *     převzatými fakturami ukazovala celý DDKP jako zbytek a šla by odečíst podruhé.
+     *
+     * @param array<int, array{base:float, gross:float, rate:float}>|null $groups {@see deductionGroups()}, null = načíst
      * @return array<int, array{base:float, vat:float, gross:float}>
      */
-    public function drawnByOthers(int $supplierId, int $advanceId, int $finalId): array
+    public function drawnByOthers(int $supplierId, int $advanceId, int $finalId, ?array $groups = null): array
     {
         $out = [];
         foreach ($this->otherDrawRows($supplierId, $advanceId, $finalId) as $r) {
@@ -542,6 +667,12 @@ final class PurchaseAdvanceDeduction
             $out[$rateId]['base'] = round($out[$rateId]['base'] + $r['base'], 2);
             $out[$rateId]['vat'] = round($out[$rateId]['vat'] + $r['vat'], 2);
             $out[$rateId]['gross'] = round($out[$rateId]['gross'] + $r['gross'], 2);
+        }
+        foreach ($this->ledgerAllocation($supplierId, $advanceId, $finalId, $out, $groups)['groups'] as $rateId => $part) {
+            $out[$rateId] ??= ['base' => 0.0, 'vat' => 0.0, 'gross' => 0.0];
+            $out[$rateId]['base'] = round($out[$rateId]['base'] + $part['base'], 2);
+            $out[$rateId]['vat'] = round($out[$rateId]['vat'] + $part['gross'] - $part['base'], 2);
+            $out[$rateId]['gross'] = round($out[$rateId]['gross'] + $part['gross'], 2);
         }
         return $out;
     }
@@ -557,8 +688,9 @@ final class PurchaseAdvanceDeduction
     }
 
     /**
-     * Odpočet zálohy ostatními konečnými fakturami ({@see drawnByOthers()}) v Kč, každá faktura
-     * svým kurzem stejně jako její zaúčtování.
+     * Odpočet zálohy ostatními konečnými fakturami ({@see drawnByOthers()}) v Kč: odpočtové
+     * řádky každé faktury jejím kurzem stejně jako její zaúčtování, čerpání převodu
+     * a saldokonta korunami, o které snížilo účet zálohy (daň jeho podílem).
      *
      * @return array{base:float, vat:float}
      */
@@ -566,11 +698,52 @@ final class PurchaseAdvanceDeduction
     {
         $base = 0.0;
         $vat = 0.0;
+        $lines = [];
         foreach ($this->otherDrawRows($supplierId, $advanceId, $finalId) as $r) {
             $base += round($r['base'] * $r['rate'], 2);
             $vat += round($r['vat'] * $r['rate'], 2);
+            $lines[$r['vat_rate_id']] ??= ['base' => 0.0, 'vat' => 0.0, 'gross' => 0.0];
+            $lines[$r['vat_rate_id']]['base'] += $r['base'];
+            $lines[$r['vat_rate_id']]['gross'] += $r['gross'];
+        }
+        $ledger = $this->ledgerAllocation($supplierId, $advanceId, $finalId, $lines);
+        if ($ledger['groups'] !== []) {
+            $rate = $ledger['foreign'] > 0.0 ? $ledger['czk'] / $ledger['foreign'] : 1.0;
+            $base += $ledger['czk'];
+            foreach ($ledger['groups'] as $part) {
+                $vat += round(($part['gross'] - $part['base']) * $rate, 2);
+            }
         }
         return ['base' => round($base, 2), 'vat' => round($vat, 2)];
+    }
+
+    /**
+     * Čerpání zálohy převodem a saldokontem rozdělené na sazby DPH (`groups`, kladná čísla
+     * v měně zálohy) a jeho výše na 314 v měně zálohy (`foreign`) a v Kč (`czk`).
+     *
+     * @param array<int, array{base:float, gross:float}> $linesDrawn odpočtové řádky ostatních faktur po sazbách
+     * @param array<int, array{base:float, gross:float, rate:float}>|null $groups {@see deductionGroups()}, null = načíst
+     * @return array{groups:array<int, array{base:float, gross:float}>, foreign:float, czk:float}
+     */
+    private function ledgerAllocation(int $supplierId, int $advanceId, int $finalId, array $linesDrawn, ?array $groups = null): array
+    {
+        $ledger = (new PurchaseAdvanceDraw($this->db))->ledgerDrawnByOthers($supplierId, $advanceId, $finalId);
+        if ($ledger['foreign'] <= AdvanceDrawAllocation::TOLERANCE) {
+            return ['groups' => [], 'foreign' => 0.0, 'czk' => 0.0];
+        }
+        $rest = [];
+        foreach ($groups ?? $this->deductionGroups($supplierId, $advanceId) as $rateId => $g) {
+            $restBase = round($g['base'] - ($linesDrawn[$rateId]['base'] ?? 0.0), 2);
+            $restGross = round($g['gross'] - ($linesDrawn[$rateId]['gross'] ?? 0.0), 2);
+            if ($restBase > AdvanceDrawAllocation::TOLERANCE && $restGross > AdvanceDrawAllocation::TOLERANCE) {
+                $rest[$rateId] = ['base' => $restBase, 'gross' => $restGross, 'rate' => $g['rate']];
+            }
+        }
+        return [
+            'groups'  => AdvanceDrawAllocation::split($rest, $ledger['foreign'], AdvanceDrawAllocation::BASIS_NET),
+            'foreign' => $ledger['foreign'],
+            'czk'     => $ledger['czk'],
+        ];
     }
 
     /** Σ živých DDKP zálohy s DPH v jejich měně. */
@@ -584,10 +757,12 @@ final class PurchaseAdvanceDeduction
     }
 
     /**
-     * Odpočty záloh s DDKP na faktuře `$finalId` spolu s ostatními konečnými fakturami
-     * nesmí převýšit DDKP (s tolerancí {@see DRAW_TOLERANCE}). Volá se při každém uložení
-     * řádků a vazby ({@see PurchaseAdvanceLinks::sync()}) a při vrácení faktury ze storna
-     * (její odpočty se tím znovu oživí, proto se tu stav faktury neposuzuje).
+     * Odpočty záloh s DDKP a záloh z počátečních stavů na faktuře `$finalId` spolu
+     * s ostatními konečnými fakturami (i čerpáním převodu a saldokonta) nesmí převýšit, co
+     * záloha dává k odečtení ({@see deductionTotal()}), s tolerancí {@see DRAW_TOLERANCE}.
+     * Volá se při každém uložení řádků a vazby ({@see PurchaseAdvanceLinks::sync()}) a při
+     * vrácení faktury ze storna (její odpočty se tím znovu oživí, proto se tu stav faktury
+     * neposuzuje).
      *
      * @throws PurchaseAdvanceLinkException 422 s čísly pro uživatele
      */
@@ -602,9 +777,10 @@ final class PurchaseAdvanceDeduction
               GROUP BY pii.advance_purchase_invoice_id'
         );
         $stmt->execute([$finalId, $supplierId]);
+        $overpayment = $this->finalAllowsOverpayment($supplierId, $finalId);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
             $advanceId = (int) $row['advance_id'];
-            $total = $this->taxDocumentGross($supplierId, $advanceId);
+            $total = $this->deductionTotal($supplierId, $advanceId);
             if ($total <= 0.0) {
                 continue;
             }
@@ -616,13 +792,18 @@ final class PurchaseAdvanceDeduction
                 $this->invoiceTotalBefore($supplierId, $finalId, $advanceId),
                 $own + $others >= $total - self::DRAW_TOLERANCE,
                 self::DRAW_TOLERANCE,
+                $overpayment,
             );
             if ($own + $others > $total + self::DRAW_TOLERANCE) {
+                $opening = $this->taxDocuments($supplierId, $advanceId) === [];
                 throw new PurchaseAdvanceLinkException(
                     'advance_overdeducted',
                     sprintf(
-                        'Odpočet zálohy %s (%s) převyšuje zbytek jejích daňových dokladů k platbě: DDKP %s, ostatní konečné '
-                            . 'faktury odečítají %s, zbývá %s. Opravte odpočtové řádky.',
+                        $opening
+                            ? 'Odpočet zálohy %s (%s) převyšuje její zbytek: záloha %s, ostatní konečné faktury odečítají %s, '
+                                . 'zbývá %s. Opravte odpočtové řádky.'
+                            : 'Odpočet zálohy %s (%s) převyšuje zbytek jejích daňových dokladů k platbě: DDKP %s, ostatní konečné '
+                                . 'faktury odečítají %s, zbývá %s. Opravte odpočtové řádky.',
                         $this->advanceLabel($supplierId, $advanceId),
                         self::money($own),
                         self::money($total),
@@ -636,30 +817,55 @@ final class PurchaseAdvanceDeduction
     }
 
     /**
-     * Částečné čerpání zálohy s DDKP nesmí převýšit částku konečné faktury s DPH před
-     * odpočtem téhle zálohy: faktura by jinak ze zálohy vzala víc, než sama fakturuje, a zbytek
-     * by zůstal jako přeplatek uprostřed čerpání. Výjimkou je čerpání, které zálohu vyčerpá
-     * (vyúčtování s přeplatkem, dodavatel vrací rozdíl). Stejné pravidlo hlídá zaúčtování
-     * (PostingService::appendPartialDeductedAdvanceSettlementPurchase).
+     * Částečné čerpání zálohy nesmí převýšit částku konečné faktury s DPH před odpočtem
+     * téhle zálohy: faktura by jinak ze zálohy vzala víc, než sama fakturuje, a zbytek by
+     * zůstal jako přeplatek uprostřed čerpání. Částka před odpočtem téhle zálohy už je
+     * snížená o odpočty ostatních záloh, takže dohromady odpočty fakturu nepřevýší.
+     *
+     * Výjimky (vyúčtování s přeplatkem, dodavatel rozdíl vrací):
+     *   - čerpání, které zálohu vyčerpá,
+     *   - faktura výslovně označená jako vyúčtování s přeplatkem (`$overpayment`,
+     *     `purchase_invoices.advance_overpayment`): vyúčtování energií odečítá části víc záloh
+     *     podle odběrných míst a výsledek bývá záporný. Přeplatek pak zůstane jako záporná
+     *     částka k úhradě a pohledávka za dodavatelem na 321.
+     * Stejné pravidlo hlídá zaúčtování (PostingService::appendPartialDeductedAdvanceSettlementPurchase).
      *
      * @throws PurchaseAdvanceLinkException 422
      */
-    public static function assertPartialWithinInvoice(string $advanceLabel, float $draw, float $invoiceTotal, bool $exhausts, float $tolerance): void
-    {
-        if ($exhausts || $draw <= $invoiceTotal + $tolerance) {
+    public static function assertPartialWithinInvoice(
+        string $advanceLabel,
+        float $draw,
+        float $invoiceTotal,
+        bool $exhausts,
+        float $tolerance,
+        bool $overpayment = false,
+    ): void {
+        if ($exhausts || $overpayment || $draw <= $invoiceTotal + $tolerance) {
             return;
         }
         throw new PurchaseAdvanceLinkException(
             'advance_exceeds_invoice',
             sprintf(
                 'Odpočet zálohy %s (%s s DPH) převyšuje částku faktury %s s DPH. Část zálohy lze odečíst nejvýš do částky '
-                    . 'faktury; víc jen tehdy, když faktura odečítá celý zbytek zálohy (vyúčtování s přeplatkem).',
+                    . 'faktury; víc jen tehdy, když faktura odečítá celý zbytek zálohy, nebo když fakturu označíte jako '
+                    . 'vyúčtování s přeplatkem (v editoru u záloh). Přeplatek pak dodavatel vrací.',
                 $advanceLabel,
                 self::money($draw),
                 self::money(max(0.0, $invoiceTotal)),
             ),
             422,
         );
+    }
+
+    /** Je konečná faktura označená jako vyúčtování s přeplatkem (`advance_overpayment`)? */
+    public function finalAllowsOverpayment(int $supplierId, int $finalId): bool
+    {
+        if ($finalId <= 0) {
+            return false;
+        }
+        $stmt = $this->db->pdo()->prepare('SELECT advance_overpayment FROM purchase_invoices WHERE id = ? AND supplier_id = ?');
+        $stmt->execute([$finalId, $supplierId]);
+        return (int) $stmt->fetchColumn() === 1;
     }
 
     /** Částka konečné faktury s DPH před odpočtem zálohy `$advanceId` (v měně faktury). */

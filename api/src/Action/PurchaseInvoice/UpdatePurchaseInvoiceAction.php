@@ -88,7 +88,7 @@ final class UpdatePurchaseInvoiceAction
     private const FINANCIAL_FIELDS = [
         'vendor_id', 'vendor_invoice_number', 'document_kind',
         'issue_date', 'tax_date', 'due_date', 'received_at', 'currency_id',
-        'reverse_charge', 'prices_include_vat', 'advance_paid_amount',
+        'reverse_charge', 'prices_include_vat', 'advance_paid_amount', 'advance_overpayment',
         'vat_classification_code', 'vat_deduction', 'vat_deduction_percent',
         'tax_deductible', 'is_fixed_asset', 'expense_category_id', 'varsymbol',
         // Zakázka (issue #29) je analytická dimenze zaúčtovaného nákladu — její změna
@@ -446,6 +446,11 @@ final class UpdatePurchaseInvoiceAction
             $this->repo->syncHeaderClassificationFromItems($id, $supplierId);
             // Odpočet zálohy na řádku už zálohu z celkové částky odečetl; hlavička ji
             // odečíst nesmí, jinak by K úhradě zálohu odečetlo podruhé.
+            // Vyúčtování s přeplatkem: příznak musí platit dřív, než kontrola odpočtů záloh
+            // ({@see PurchaseAdvanceLinks::sync()}) posoudí odpočty nad částku faktury.
+            if (array_key_exists('advance_overpayment', $body)) {
+                $this->repo->setAdvanceOverpayment($id, $supplierId, filter_var($body['advance_overpayment'], FILTER_VALIDATE_BOOLEAN));
+            }
             (new PurchaseAdvanceDeduction($this->db))->clearHeaderAdvanceWhenDeducted($supplierId, $id);
             // Faktura s víc zálohami: částky čerpání a uhrazené zálohy v hlavičce podle řádků.
             (new PurchaseAdvanceLinks($this->db))->sync($supplierId, $id);

@@ -3543,6 +3543,12 @@ final class BankStatementAction
         }
         $this->clientAccess->assertDocuments($request, 'invoice', [$invoiceId]);
         $refundDocument = RefundDocument::isRefundDocument($invoice);
+        // Druh dokladu, který platby nepřijímá (opravný doklad, DDKP, kalendář …), se odmítne
+        // dřív, než párování cokoli zapíše: 422 s cestou v UI, ne chyba serveru.
+        $notPayable = $refundDocument ? null : InvoicePaymentService::notPayableReason($invoice);
+        if ($notPayable !== null) {
+            return Json::error($response, \MyInvoice\Service\Invoice\InvoiceNotPayableException::CODE, $notPayable, 422);
+        }
         if (
             in_array($invoice['status'], ['issued', 'sent', 'reminded'], true)
             && !$refundDocument
@@ -3707,6 +3713,9 @@ final class BankStatementAction
             // vazbu na pohyb) — druhá platba by ji přeplatila a zápis odúčtoval 311 podruhé.
             self::rollbackAtomic($pdo, $own, $savepoint, $e);
             return Json::error($response, InvoiceAlreadySettledException::CODE, $e->getMessage(), 409);
+        } catch (\MyInvoice\Service\Invoice\InvoiceNotPayableException $e) {
+            self::rollbackAtomic($pdo, $own, $savepoint, $e);
+            return Json::error($response, \MyInvoice\Service\Invoice\InvoiceNotPayableException::CODE, $e->getMessage(), 422);
         } catch (\Throwable $e) {
             self::rollbackAtomic($pdo, $own, $savepoint, $e);
             if (TransactionFailure::aborted($e)) throw $e;
@@ -4628,13 +4637,16 @@ final class BankStatementAction
         $statementId = (int) ($txRow['statement_id'] ?? 0);
         $absAmount = abs((float) ($txRow['amount'] ?? 0));
         $txCurrency = isset($txRow['currency']) && $txRow['currency'] !== null ? strtoupper((string) $txRow['currency']) : null;
-        $creditRefund = (string) ($pi['document_kind'] ?? '') === 'credit_note'
-            && (float) ($pi['amount_to_pay'] ?? 0) < 0;
+        // Vratka dodavatele: přijatý dobropis i konečná faktura s přeplatkem záloh
+        // (záporná částka k úhradě, PurchaseRefundDocument).
+        $creditRefund = \MyInvoice\Service\PurchaseInvoice\PurchaseRefundDocument::isRefundDocument($pi);
         if ($creditRefund && (float) ($txRow['amount'] ?? 0) <= 0) {
             return Json::error(
                 $response,
                 'purchase_credit_refund_requires_incoming',
-                'Přijatý dobropis lze spárovat jen s příchozí vratkou.',
+                (string) $pi['document_kind'] === 'credit_note'
+                    ? 'Přijatý dobropis lze spárovat jen s příchozí vratkou.'
+                    : 'Faktura s přeplatkem záloh (záporná částka k úhradě) se páruje s příchozí platbou, kterou dodavatel přeplatek vrací.',
                 409,
             );
         }

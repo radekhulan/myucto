@@ -280,6 +280,11 @@ odpočtovými řádky za svou část ([§ 23.8.1](#2381-vyuctovani-zalohy-ke-kte
 Zálohy můžete navázat i přímo v editoru finální faktury: v boxu pod druhem dokladu klikněte na **Spárovat se zálohou**,
 další přidáte tlačítkem **Přidat zálohu**. U nové faktury se vazby uloží spolu s dokladem.
 
+Nabídka záloh u každé ukazuje druh dokladu (**Záloha**, nebo **Daňový doklad k platbě**), u zálohy čísla jejích DDKP,
+způsob odpočtu a zbytek k čerpání. Samostatný daňový doklad k platbě (nákup kartou bez zálohové faktury) se nabízí,
+jen když ho ještě nic nevyúčtovalo a dodavatel nemá zálohovou fakturu bez DDKP na stejnou částku: takový DDKP k ní
+patří a faktura odečte zálohu. Opravný (záporný) DDKP se k odečtení nenabízí.
+
 Pravidla propojení a jejich dopad na náklady, daň a DPH jsou v [§ 23.11.16](#231116-propojeni-zalohy-s-vyuctovaci-fakturou-proti-dvojimu-zapocteni).
 
 ### 23.8.1 Vyúčtování zálohy, ke které dodavatel vystavil daňový doklad k platbě
@@ -293,8 +298,9 @@ přinést jen rozdíl.
    [§ 23.8.2](#2382-navazani-danoveho-dokladu-k-platbe-na-zalohu).
 2. Zadejte konečnou fakturu tak, jak ji poslal dodavatel, tedy položky plnění v plné výši.
 3. Navažte ji na zálohu (**Spárovat se zálohou** v editoru nebo v detailu).
-4. U zálohy zkontrolujte částku **Odečíst s DPH**. Předvyplněný je zbytek zálohy, nejvýš částka faktury. Zadejte
-   částku, kterou zálohu odečítá doklad dodavatele: odečítá-li celou zálohu i s přeplatkem, zadejte celý zbytek.
+4. U zálohy zkontrolujte částku **Odečíst s DPH**. Předvyplněný je zbytek zálohy, nejvýš částka faktury (u vyúčtování
+   s přeplatkem celý zbytek). Zadejte částku, kterou zálohu odečítá doklad dodavatele: odečítá-li celou zálohu
+   i s přeplatkem, zadejte celý zbytek.
 5. Klikněte na **Doplnit odpočet zálohy z DDKP**. Aplikace přidá záporné řádky se základem a daní, označené jako
    **Odpočet zálohy**: při odečtu celé zálohy za každý DDKP a sazbu DPH, při odečtu části za každou sazbu DPH
    v poměru DDKP. Částky porovnejte s odpočtem zálohy na dokladu dodavatele.
@@ -304,9 +310,13 @@ Když faktura vyúčtovává víc záloh, nabídka **Doplnit odpočet zálohy z 
 a tlačítko **Vložit odpočty všech záloh** je doplní najednou, každou s předvyplněnou částkou. Každý odpočtový řádek
 nese číslo své zálohy.
 Záloha bez DDKP odpočtový řádek nemá: faktura ji odečte v hlavičce jako **Uhrazenou zálohu**.
-Výjimkou je záloha převzatá v počátečních stavech, jejíž DDKP i úhrada proběhly v předchozím programu: odečte se
-odpočtovým řádkem v plné částce zálohy s DPH dopočtenou ze základní sazby (nebo ze sazby na záloze), stejně jako
-ji uvádí doklad dodavatele.
+Výjimkou je záloha z počátečních stavů, jejíž DDKP i úhrada proběhly v předchozím programu a DPH z ní je uplatněná:
+odečte se odpočtovým řádkem s DPH dopočtenou ze sazby na záloze (nebo ze základní sazby), stejně jako ji uvádí doklad
+dodavatele, a to celá i jen zčásti (tlačítko **Doplnit odpočet zálohy s DPH**). Za zálohu z počátečních stavů se
+považuje záloha navázaná na otevírací zápis a také uhrazená záloha s datem před začátkem účetnictví v MyÚčtu, kterou
+MyÚčto nemá spárovanou s bankou ani pokladnou a nemá k ní DDKP, pokud firma i dodavatel byli k jejímu datu plátci
+DPH (typicky zálohy převzaté převodem z POHODY, Money S3 a dalších programů). Editor ji u zálohy označí. Pokud jste
+DPH z takové zálohy výjimečně neuplatnili, odpočet nevkládejte a vyúčtování zálohy zaúčtujte ručně.
 
 **Jak poznáte, že je hotovo:** faktura má celkovou částku po odečtu zálohy (při přeplatku zápornou), **Uhrazená záloha**
 v hlavičce je nulová a zápis v deníku obsahuje náklad za plnění, DPH faktury (MD 343), vrácení DPH z DDKP (D 343)
@@ -321,9 +331,12 @@ Na 321 zůstane přeplatek 84,55 Kč, který vám dodavatel vrátí (po zaokrouh
 **Jedna záloha, víc konečných faktur.** Dodavatel (typicky distributor energií) vystaví jednu zálohu s DDKP
 a z ní odečítá měsíční konečné faktury, každá jen část. Každou fakturu navažte na zálohu (druhou a další i tlačítkem
 **Čerpat další fakturou** v detailu zálohy) a doplňte odpočet s částkou z dokladu dodavatele. U zálohy editor
-ukazuje, kolik z DDKP odečítají jiné faktury a kolik zbývá. Víc než zbytek odečíst nejde, uložení i doplnění odpočtu
+ukazuje, kolik z DDKP odečítají jiné faktury a kolik zbývá. Do čerpání se počítají i konečné faktury převzaté
+převodem z jiného programu a čerpání zadané v saldokontu (**Vyrovnat**), takže převzatá záloha čerpaná jen zčásti se
+nabízí se skutečným zbytkem. Víc než zbytek odečíst nejde, uložení i doplnění odpočtu
 skončí hláškou se zbývající částkou. Část zálohy jde odečíst nejvýš do částky faktury s DPH, víc jen tehdy, když
-faktura odečítá celý zbytek zálohy (vyúčtování s přeplatkem); jinak doplnění odpočtu, uložení i zaúčtování skončí hláškou. Odpočet se rozdělí na základ a DPH v poměru DDKP. Faktura, která zálohu
+faktura odečítá celý zbytek zálohy, nebo je označená jako vyúčtování s přeplatkem (viz níž); jinak doplnění odpočtu,
+uložení i zaúčtování skončí hláškou. Odpočet se rozdělí na základ a DPH v poměru DDKP. Faktura, která zálohu
 vyčerpá, dostane přesný zbytek základu i daně každé sazby, takže odpočty všech faktur dají dohromady přesně DDKP.
 Každá faktura zaúčtuje jen svou část: vrácení DPH z DDKP (D 343) ve výši své daně odpočtu a zúčtování MD 321 / D 314
 ve výši svého základu. Faktura, která zálohu vyčerpá, zúčtuje přesný zbytek zálohy na 314. Do přiznání k DPH
@@ -335,8 +348,25 @@ Příklad: záloha 990,01 Kč, DDKP 818,19 + 171,82 DPH. Říjnová faktura ode�
 500,00 (413,22 + 86,78), prosincová zbytek 240,01 (198,36 + 41,65). Říjnový zápis má D 343 43,39 a MD 321 / D 314
 206,61, prosincový MD 321 / D 314 198,36. Po prosinci je účet 314 zálohy na nule.
 
-Mezi víc konečných faktur se nedělí samostatný DDKP (nákup kartou bez zálohové faktury) a záloha převzatá
-v počátečních stavech, každou vyúčtuje jediná faktura.
+Mezi víc konečných faktur se nedělí samostatný DDKP (nákup kartou bez zálohové faktury), vyúčtuje ho jediná faktura.
+Záloha z počátečních stavů se dělí stejně jako záloha s DDKP, jen z celé částky zálohy.
+
+**Vyúčtování s přeplatkem.** Dodavatel energií často vyúčtuje odběrné místo jednou fakturou, která odečítá části
+víc záloh, a odpočty převýší plnění: faktura vyjde záporná a dodavatel přeplatek vrátí. Postup:
+
+1. Navažte na fakturu všechny zálohy, které odečítá (**Přidat zálohu**).
+2. Zapněte v boxu záloh **Vyúčtování s přeplatkem**. Odpočty pak smí dohromady převýšit částku faktury a předvyplněná
+   částka **Odečíst s DPH** je celý zbytek zálohy.
+3. U každé zálohy zadejte částku odpočtu z dokladu dodavatele a klikněte na **Doplnit odpočet zálohy z DDKP**.
+4. Doklad uložte a zaúčtujte.
+
+**Jak poznáte, že je hotovo:** **K úhradě** je záporná částka (přeplatek), editor ji u volby ukazuje. V deníku je
+náklad a DPH plnění, vrácení DPH každé zálohy ve výši její daně odpočtu (D 343), zúčtování základu každé zálohy
+(MD 321 / D 314) a na 321 zůstane přeplatek na straně MD jako pohledávka za dodavatelem. V přiznání k DPH
+a kontrolním hlášení jde za období faktury rozdíl daně plnění a vrácené daně záloh, klidně záporný. Vrácený přeplatek
+(příchozí platba od dodavatele) spárujte v bance s fakturou, párování podle variabilního symbolu ho najde samo stejně
+jako vratku dobropisu. Zaúčtuje se MD 221 / D 321 a pohledávka zmizí. V daňové evidenci je vratka záporným výdajem
+ve složení faktury (základ a DPH), stejně jako vratka dobropisu.
 
 **Neplátce DPH.** Firma, která k DUZP konečné faktury není plátcem DPH, daň z DDKP neuplatňuje. DDKP se jí neúčtuje
 (zaúčtování skončí hláškou, že firma není k jeho DUZP plátcem) a upozornění na chybějící odpočet zálohy se jí
@@ -404,7 +434,8 @@ Tento postup je pro správce. Dodavatelé vám posílají PDF e-mailem nebo mát
 | Konečnou fakturu k záloze s DDKP nejde zaúčtovat, detail hlásí chybějící odpočet zálohy | Faktura zálohu neodečítá, DPH z DDKP by se uplatnila podruhé | Klikněte na **Doplnit odpočet zálohy z DDKP**, viz [§ 23.8.1](#2381-vyuctovani-zalohy-ke-ktere-dodavatel-vystavil-danovy-doklad-k-platbe) |
 | Zaúčtování konečné faktury hlásí, že odpočet zálohy nesedí s DDKP nebo s úhradou zálohy | Odpočty zálohy na všech konečných fakturách dohromady převyšují základ nebo daň DDKP, nebo úhrada zálohy není celá zaúčtovaná | Opravte odpočtové řádky podle DDKP, zaúčtujte úhradu zálohy, případně zapište zúčtování ručním zápisem |
 | Uložení nebo **Doplnit odpočet zálohy z DDKP** hlásí, že odpočet převyšuje zbytek zálohy | Část DDKP už odečítají jiné konečné faktury (i koncepty) | Zadejte nejvýš zbývající částku z hlášky, nebo opravte odpočet na jiné faktuře |
-| Uložení, **Doplnit odpočet zálohy z DDKP** nebo zaúčtování hlásí, že odpočet zálohy převyšuje částku faktury | Část zálohy je vyšší než faktura a zálohu nevyčerpá | Odečtěte nejvýš částku faktury podle dokladu dodavatele. Přeplatek je možný jen při odečtu celého zbytku zálohy |
+| Uložení, **Doplnit odpočet zálohy z DDKP** nebo zaúčtování hlásí, že odpočet zálohy převyšuje částku faktury | Část zálohy je vyšší než faktura a zálohu nevyčerpá | Odečtěte nejvýš částku faktury podle dokladu dodavatele. Vyúčtovává-li dodavatel zálohy s přeplatkem, zapněte v boxu záloh **Vyúčtování s přeplatkem** |
+| Konečnou fakturu se zálohou z doby před začátkem účetnictví nejde zaúčtovat, hláška říká, že záloha je převzatá v počátečních stavech | DPH ze zálohy se uplatnila v předchozím programu, bez odpočtu s DPH by se uplatnila podruhé | U zálohy klikněte na **Doplnit odpočet zálohy s DPH** a zadejte částku z dokladu dodavatele |
 | Zaúčtování zálohy neproběhlo automaticky | Odpočet zálohy s DDKP u faktury bez plného nároku na odpočet, s přenesenou daňovou povinností nebo s rozpisem DPH | Postupujte podle hlášky, zúčtování zapište ručním zápisem |
 
 ## 23.11 Podrobnosti a pravidla
@@ -1377,14 +1408,17 @@ na zálohu, kterou už vyúčtovává jiná, faktura čerpá jen **zbytek záloh
 a v detailu zálohy je tlačítko **Čerpat další fakturou**. Vyčerpanou zálohu další faktura navázat nemůže, aplikace to
 odmítne hláškou s čerpanou částkou. Zálohovou fakturu s daňovým dokladem k platbě odečítá každá faktura odpočtovými
 řádky za svou část DDKP, čerpání a zbytek se počítají z DDKP s DPH ([§ 23.8.1](#2381-vyuctovani-zalohy-ke-ktere-dodavatel-vystavil-danovy-doklad-k-platbe)).
-Mezi víc faktur se nedělí samostatný DDKP, záloha převzatá v počátečních stavech ani záloha, kterou už čerpá faktura
-v saldokontu.
+Zálohu z počátečních stavů odečítají faktury stejně po částech z celé zálohy s DPH. Do čerpání se počítají i převzaté
+konečné faktury z převodu a čerpání zadané v saldokontu (**Vyrovnat**); další faktura se k takové záloze připojí
+řádkem čerpání a čerpá jen zbytek. Mezi víc faktur se nedělí jen samostatný DDKP.
 
 **Nákup zaplacený kartou (bez zálohové faktury).** Když dodavatel žádnou zálohovou fakturu nevystaví a místo ní pošle
 rovnou **daňový doklad k platbě** (typ dokladu *Daňový doklad k platbě*, § 28 odst. 8 ZDPH), typicky u platby kartou,
 chová se tento samostatný DDKP jako záloha: box **Zálohová faktura** ho na finální faktuře nabídne mezi kandidáty stejně
 jako zálohovou fakturu, spáruje se stejným tlačítkem a propojení funguje symetricky (z detailu DDKP i z detailu finální
 faktury). DDKP, který už patří k jiné zálohové faktuře, se mezi kandidáty nenabízí, vyúčtovává se přes tu zálohu, ne přímo.
+Stejně se nenabízí samostatný DDKP, ke kterému má dodavatel zálohovou fakturu bez DDKP na stejnou částku (patří k ní,
+jen nemá vazbu), a opravný DDKP se zápornou částkou.
 
 **Špatně určený typ dokladu.** Běžná faktura mívá v hlavičce nadpis „Daňový doklad", to ještě není daňový doklad
 k platbě. Pokud takový doklad přesto skončí jako *Daňový doklad k platbě*, přepněte typ v editoru zpět na *Faktura* a uložte.

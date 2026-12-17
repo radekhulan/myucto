@@ -332,8 +332,17 @@ export interface PurchaseInvoiceBrief {
   issue_date: string | null
   total_with_vat: number
   currency: string
-  /** Kandidát k propojení: zbytek zálohy, kterou už čerpá jiná faktura (v její měně). */
+  /** Kandidát k propojení: zbytek zálohy k čerpání v její měně (null = záloha odečítaná hlavičkou, zatím nečerpaná). */
   remaining?: number | null
+  /**
+   * Kandidát k propojení: jak ji faktura odečte. `tax_document` = řádky podle daňového dokladu
+   * k platbě, `opening` = řádek s DPH (záloha z počátečních stavů), `header` = uhrazená záloha v hlavičce.
+   */
+  deduction_mode?: 'tax_document' | 'opening' | 'header'
+  /** Záloha z počátečních stavů: vazba na otevírací zápis, nebo uhrazená před začátkem účetnictví v MyÚčtu. */
+  opening_reason?: 'opening_entry' | 'before_accounting_start' | null
+  /** Čísla daňových dokladů k platbě navázaných na zálohovou fakturu. */
+  tax_document_numbers?: string | null
 }
 
 /** Čerpání zálohy konečnými fakturami v měně zálohy. */
@@ -475,6 +484,8 @@ export interface PurchaseInvoice {
   total_with_vat: number
   rounding: number
   advance_paid_amount: number
+  /** Vyúčtování s přeplatkem: odpočty záloh smí převýšit částku faktury (migrace 2471). */
+  advance_overpayment?: boolean
   amount_to_pay: number
   /** Uhrazeno / zbývá uhradit v měně dokladu (banka, pokladna, zápočty). */
   paid_amount?: number
@@ -788,6 +799,7 @@ export interface PurchaseInvoicePayload {
   note_above_items?: string | null
   note_below_items?: string | null
   advance_paid_amount?: number
+  advance_overpayment?: boolean
   rounding?: number
   payment_currency_id?: number | null
   payment_exchange_rate?: number | null
@@ -868,6 +880,8 @@ export interface PurchaseAdvanceDeductionLine {
 export interface PurchaseAdvanceDeduction {
   advance_id: number
   opening_balance: boolean
+  /** Proč je záloha z počátečních stavů (vazba na otevírací zápis / uhrazená před začátkem účetnictví). */
+  opening_reason: 'opening_entry' | 'before_accounting_start' | null
   tax_document: boolean
   total: number
   drawn: number
@@ -1223,13 +1237,14 @@ export const purchaseInvoicesApi = {
   // konečná faktura (její odpočty se do čerpání ostatních nepočítají), `amount` = odečítaná
   // část zálohy s DPH (bez ní celý zbytek), `invoice_total` = neuložená částka faktury s DPH
   // před odpočtem (část zálohy nad ni server odmítne, kromě celého zbytku).
-  advanceDeduction: (advanceId: number, opts: { final_id?: number | null; amount?: number | null; invoice_total?: number | null } = {}) =>
+  advanceDeduction: (advanceId: number, opts: { final_id?: number | null; amount?: number | null; invoice_total?: number | null; overpayment?: boolean | null } = {}) =>
     api.get<PurchaseAdvanceDeduction>('/purchase-invoices/advance-deduction-lines', {
       params: {
         advance_id: advanceId,
         ...(opts.final_id ? { final_id: opts.final_id } : {}),
         ...(opts.amount !== undefined && opts.amount !== null ? { amount: opts.amount } : {}),
         ...(opts.invoice_total !== undefined && opts.invoice_total !== null ? { invoice_total: opts.invoice_total } : {}),
+        ...(opts.overpayment !== undefined && opts.overpayment !== null ? { overpayment: opts.overpayment ? 1 : 0 } : {}),
       },
     }).then(r => r.data),
 

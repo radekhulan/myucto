@@ -4219,10 +4219,17 @@ final class PostingService
      * zálohová faktura převzatá z předchozího programu, kde proběhla úhrada i DDKP. DPH z ní
      * je uplatněná a na 314 leží jen základ, v MyÚčtu ale DDKP ani úhrada zaúčtované nejsou.
      * Faktura ji proto musí odečíst odpočtovým řádkem s DPH, jak ji uvádí doklad dodavatele;
-     * daň řádku vrací odpočet (343 D) stejně jako u zálohy s DDKP. Místo kontroly proti DDKP
-     * musí hrubá částka odpočtu sedět s částkou zálohy v toleranci
-     * {@see ADVANCE_DEDUCTION_TOLERANCE_CZK}. Zúčtuje se základ odpočtu 321 MD / 314 D
-     * (zbytek zálohy na 314 po DPH), takže 314 zálohy skončí na nule.
+     * daň řádku vrací odpočet (343 D) stejně jako u zálohy s DDKP.
+     *
+     * Zálohu může odečítat i víc konečných faktur postupně (vyúčtování energií po odběrných
+     * místech), včetně převzatých faktur s čerpáním z převodu ({@see PurchaseAdvanceDraw::ledgerDrawnByOthers()}):
+     *   - odpočty této faktury s ostatními (s DPH, v Kč) nesmí převýšit zálohu o víc než
+     *     {@see ADVANCE_DEDUCTION_TOLERANCE_CZK} (místo kontroly proti DDKP),
+     *   - zálohu nesmí současně odečítat hlavička (`advance_paid_amount`),
+     *   - částečný odpočet nad částku faktury jen u vyúčtování s přeplatkem
+     *     ({@see PurchaseAdvanceDeduction::assertPartialWithinInvoice()}).
+     * Zúčtuje se základ odpočtu 321 MD / 314 D. Odpočet, který zálohu vyčerpá, zúčtuje přesný
+     * zbytek základu zálohy po ostatních fakturách, takže 314 zálohy skončí na nule.
      *
      * @param array<string,mixed> $pi
      * @param array<string,mixed> $adv
@@ -4233,7 +4240,11 @@ final class PostingService
     {
         $advId = (int) $adv['id'];
         $finalId = (int) $pi['id'];
-        $advanceGross = round((float) ($adv['total_with_vat'] ?? 0) * $this->fxRate($adv), 2);
+        $advanceDeduction = new PurchaseAdvanceDeduction($this->db);
+        $advRate = $this->fxRate($adv);
+        $advanceGross = round((float) ($adv['total_with_vat'] ?? 0) * $advRate, 2);
+        $proposal = $advanceDeduction->openingAdvanceLine($supplierId, $advId);
+        $advanceBase = $proposal !== null ? round(-$proposal['base'] * $advRate, 2) : $advanceGross;
         if (!$deduction['active']) {
             throw new PostingException(
                 'advance_settlement_ambiguous',
@@ -4243,15 +4254,20 @@ final class PostingService
                     . 'odpočet zálohy („Doplnit odpočet zálohy").',
             );
         }
-        if (abs($deduction['gross'] - $advanceGross) > self::ADVANCE_DEDUCTION_TOLERANCE_CZK) {
+        $others = $advanceDeduction->drawnByOthersCzk($supplierId, $advId, $finalId);
+        $othersGross = round($others['base'] + $others['vat'], 2);
+        $sumGross = round($deduction['gross'] + $othersGross, 2);
+        if (self::cents($deduction['gross']) <= 0 || $sumGross > $advanceGross + self::ADVANCE_DEDUCTION_TOLERANCE_CZK) {
             throw new PostingException(
                 'advance_settlement_ambiguous',
                 sprintf(
-                    'Konečná faktura #%d odečítá zálohu #%d z počátečních stavů částkou %.2f Kč s DPH, ale záloha je na %.2f Kč. '
-                        . 'Odpočet zálohy musí odpovídat její částce. Opravte odpočtový řádek, nebo zaúčtujte ručně.',
+                    'Konečná faktura #%d odečítá zálohu #%d z počátečních stavů částkou %.2f Kč s DPH, ostatní konečné faktury '
+                        . '%.2f Kč, ale záloha je na %.2f Kč. Odpočty zálohy nesmí dohromady převýšit její částku. Opravte '
+                        . 'odpočtový řádek, nebo zaúčtujte ručně.',
                     $finalId,
                     $advId,
                     $deduction['gross'],
+                    $othersGross,
                     $advanceGross,
                 ),
             );
@@ -4264,15 +4280,35 @@ final class PostingService
                     . 'Uhrazenou zálohu v hlavičce vynulujte.',
             );
         }
-        if (self::cents($deduction['base']) <= 0) {
+        $exhausts = abs($sumGross - $advanceGross) <= self::ADVANCE_DEDUCTION_TOLERANCE_CZK;
+        try {
+            PurchaseAdvanceDeduction::assertPartialWithinInvoice(
+                '#' . $advId,
+                $deduction['gross'],
+                round((float) ($pi['total_with_vat'] ?? 0) * $this->fxRate($pi) + $deduction['gross'], 2),
+                $exhausts,
+                self::ADVANCE_DEDUCTION_TOLERANCE_CZK,
+                $advanceDeduction->finalAllowsOverpayment($supplierId, $finalId),
+            );
+        } catch (\MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinkException $e) {
+            throw new PostingException('advance_settlement_ambiguous', 'Konečná faktura #' . $finalId . ': ' . $e->getMessage());
+        }
+        $amount = $deduction['base'];
+        if ($exhausts) {
+            $rest = round($advanceBase - $others['base'], 2);
+            if (abs($rest - $deduction['base']) <= self::ADVANCE_DEDUCTION_TOLERANCE_CZK) {
+                $amount = $rest;
+            }
+        }
+        if (self::cents($amount) <= 0) {
             return;
         }
         ['debit' => $draw, 'credit' => $advAcc, 'on_saldo' => $onSaldo] = $this->purchaseAdvanceSettlementAccounts($supplierId, $advId, $documentSaldo);
         if ($onSaldo) {
             return;
         }
-        $lines[] = $this->pairHint($this->line($draw, 'debit', $deduction['base'], null), 'pair_group', 'advance');
-        $lines[] = $this->pairHint($this->line($advAcc, 'credit', $deduction['base'], null), 'pair_group', 'advance');
+        $lines[] = $this->pairHint($this->line($draw, 'debit', $amount, null), 'pair_group', 'advance');
+        $lines[] = $this->pairHint($this->line($advAcc, 'credit', $amount, null), 'pair_group', 'advance');
     }
 
     /**
@@ -5162,7 +5198,8 @@ final class PostingService
      *   - zaúčtovaná úhrada zálohy po dani DDKP a základu ostatních faktur musí základ
      *     odpočtu pokrýt,
      *   - odpočet, který zálohu nevyčerpá, nesmí převýšit částku faktury před odpočtem
-     *     ({@see PurchaseAdvanceDeduction::assertPartialWithinInvoice()}).
+     *     ({@see PurchaseAdvanceDeduction::assertPartialWithinInvoice()}), ledaže je faktura
+     *     označená jako vyúčtování s přeplatkem (`advance_overpayment`).
      * Zúčtuje se základ odpočtu 321 MD / 314 D. Faktura, jejíž odpočet zálohu vyčerpá,
      * zúčtuje přesný zbytek zálohy na 314 stejně jako vyúčtování jedinou fakturou, takže 314
      * skončí na nule i při haléřových rozdílech odpočtových řádků. Daň DDKP vedenou na jiném
@@ -5233,6 +5270,7 @@ final class PostingService
                 round((float) ($pi['total_with_vat'] ?? 0) * $this->fxRate($pi) + $deduction['gross'], 2),
                 $exhausts,
                 self::ADVANCE_DEDUCTION_TOLERANCE_CZK,
+                (new PurchaseAdvanceDeduction($this->db))->finalAllowsOverpayment($supplierId, $finalId),
             );
         } catch (\MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinkException $e) {
             throw new PostingException('advance_settlement_ambiguous', 'Konečná faktura #' . $finalId . ': ' . $e->getMessage());

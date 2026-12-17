@@ -26615,7 +26615,13 @@
       "ai_suggestion_title": "AI link suggestion",
       "ai_suggestion_body": "This invoice likely settles advance",
       "confirm": "Confirm",
-      "dismiss": "Dismiss"
+      "dismiss": "Dismiss",
+      "kind_advance": "Advance",
+      "kind_tax_document": "Tax document on payment",
+      "candidate_ddkp": "Tax documents: {numbers}",
+      "candidate_opening": "From opening balances, deducted with a line including VAT",
+      "candidate_before_start": "Paid before accounting started, no tax document in MyÚčto, deducted with a line including VAT",
+      "candidate_header": "No tax document on payment, deducted in the header"
     },
     "advance_deduction": {
       "missing": "The advance has a tax document on payment and its VAT has already been deducted. The invoice must deduct the advance, otherwise the VAT is deducted twice and the document cannot be posted.",
@@ -26626,15 +26632,22 @@
       "pick_vendor": "Choose the supplier and currency to link an advance.",
       "line_description": "Advance deduction, tax document {number}",
       "line_description_opening": "Deduction of advance {number} from opening balances",
-      "opening_hint": "Advance from opening balances: its VAT was claimed in the previous system, the invoice deducts it with a line whose VAT is calculated from the advance amount.",
+      "opening_hint": "Advance from opening balances: its VAT was claimed in the previous system, the invoice deducts it with a line whose VAT is calculated from the advance amount (also partially).",
       "badge": "Advance deduction",
       "badge_hint": "The line deducts an advance with a tax document on payment. It is not an expense, it settles the advance on 314.",
       "amount": "Deduct incl. VAT",
-      "amount_hint": "Defaults to the remaining advance, at most the invoice total. The base and VAT of the deduction are split in the ratio of the tax documents on payment. If the vendor settles the whole advance with an overpayment, enter the whole remaining advance.",
+      "amount_hint": "Defaults to the remaining advance, at most the invoice total. The base and VAT of the deduction are split in the ratio of the tax documents on payment. If the vendor deducts parts of advances above the invoice total, turn on settlement with an overpayment.",
       "amount_invalid": "Enter a positive amount up to the remaining advance {remaining}.",
-      "amount_over_invoice": "Part of the advance can be deducted only up to the invoice total {total}. More only when deducting the whole remaining advance (settlement with an overpayment).",
+      "amount_over_invoice": "Part of the advance can be deducted only up to the invoice total {total}. More only when deducting the whole remaining advance, or with settlement with an overpayment turned on.",
       "remaining": "Tax documents on payment {total}, other invoices deduct {drawn}, {remaining} remains.",
-      "exhausted": "The advance is already fully deducted by other final invoices. Unlink it, or change the deduction on another invoice."
+      "exhausted": "The advance is already fully deducted by other final invoices. Unlink it, or change the deduction on another invoice.",
+      "missing_opening": "The advance comes from opening balances: its VAT was claimed in the previous system. The invoice must deduct it with a line including VAT, otherwise the VAT is claimed twice and the document cannot be posted.",
+      "add_opening": "Add advance deduction with VAT",
+      "remaining_opening": "Advance {total}, other invoices and the data transfer deduct {drawn}, {remaining} remains.",
+      "opening_before_start_hint": "The advance was paid before accounting started in MyÚčto and has no tax document on payment in MyÚčto: its VAT was claimed in the previous system, so it is deducted with a line including VAT. If you did not claim the VAT of the advance, do not add the deduction and post the settlement manually.",
+      "overpayment": "Settlement with an overpayment",
+      "overpayment_hint": "Advance deductions may exceed the invoice total (utility settlement per supply point). The amount to pay is negative: a receivable from the vendor, settled by matching the vendor's refund in the bank to this invoice.",
+      "overpayment_amount": "Overpayment the vendor refunds: {amount}."
     },
     "bank_payment": {
       "title": "Bank payment",
