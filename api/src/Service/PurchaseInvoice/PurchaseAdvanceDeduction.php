@@ -7,6 +7,7 @@ namespace MyInvoice\Service\PurchaseInvoice;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\AdvanceDrawAllocation;
 use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
+use MyInvoice\Service\Accounting\TakenOverRecord;
 use MyInvoice\Service\Vat\VatStatusService;
 use PDO;
 
@@ -144,6 +145,11 @@ final class PurchaseAdvanceDeduction
      * z DDKP neuplatnil (DDKP se mu neúčtuje), takže zálohu odečte v plné výši bez řádku.
      * Zaúčtovaný DDKP z doby registrace daň uplatnil a odpočet dál vyžaduje
      * (shodně s PostingService::nonPayerIgnoresTaxDocuments).
+     *
+     * Konečnou fakturu převzatou z předchozího programu ({@see TakenOverRecord}) u zálohy
+     * uhrazené před začátkem účetnictví ({@see advanceBeforeAccountingStartSql()}) kontrola
+     * nehlásí: odečetla ji v předchozím programu řádky, které převod neoznačuje vazbou
+     * na zálohu, a daň z ní je v deníku převzatá tak, jak ji zaúčtoval zdroj.
      */
     public static function finalRequiresDeductionLineSql(string $final, string $advance): string
     {
@@ -154,7 +160,11 @@ final class PurchaseAdvanceDeduction
             "COALESCE({$final}.tax_date, {$final}.issue_date)",
             "(SELECT req_s.is_vat_payer FROM supplier req_s WHERE req_s.id = {$final}.supplier_id)",
         );
-        return '(' . self::advanceFromOpeningSql($advance) . '
+        $opening = "({$advance}.document_kind = 'advance' AND NOT " . self::advanceHasTaxDocumentSql($advance) . '
+                     AND (' . OpeningBalanceDocuments::inOpeningSql('purchase_invoice', $advance) . '
+                          OR (' . self::advanceBeforeAccountingStartSql($advance) . '
+                              AND NOT ' . TakenOverRecord::documentSql('purchase_invoice', $final) . ')))';
+        return '(' . $opening . '
                  OR (' . self::advanceHasTaxDocumentSql($advance) . "
                      AND ({$payer} = 1
                           OR EXISTS (SELECT 1 FROM purchase_invoices req_td

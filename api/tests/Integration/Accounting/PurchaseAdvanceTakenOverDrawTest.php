@@ -151,6 +151,16 @@ final class PurchaseAdvanceTakenOverDrawTest extends BankPostingTestCase
         $this->payAdvance($paidHere, 1210.00, '2099-01-05');
         self::assertFalse($deduction->isOpeningAdvance($this->supplierId, $paidHere), 'Záloha uhrazená v MyÚčtu má mít DDKP v MyÚčtu.');
 
+        // Převzatá konečná faktura s vazbou hlavičkou: odpočet proběhl v předchozím programu
+        // (řádky bez vazby na zálohu), kontrola dvojího odpočtu ji nehlásí.
+        $takenAdvance = $this->takenOverAdvance('ZAL-2098-T', $vendor, [[500.00, 105.00]]);
+        $takenFinal = $this->purchase('PF-PS-T', $vendor, 'invoice', null, '2099-01-25', [[600.00, 126.00], [-500.00, -105.00]]);
+        $pdo->prepare('UPDATE purchase_invoices SET advance_purchase_invoice_id = ?, status = ? WHERE id = ?')->execute([$takenAdvance, 'booked', $takenFinal]);
+        self::assertTrue($deduction->finalMissingDeduction($this->supplierId, $takenFinal), 'Bez mapy převodu by šlo o dvojí odpočet.');
+        $pdo->prepare("INSERT INTO pohoda_import_map (supplier_id, kind, pohoda_key, target_id) VALUES (?, 'purchase_invoice', ?, ?)")
+            ->execute([$this->supplierId, 'received|PF-PS-T|2099-01-25', $takenFinal]);
+        self::assertFalse($deduction->finalMissingDeduction($this->supplierId, $takenFinal), 'Převzatou fakturu kontrola nehlásí.');
+
         $final = $this->purchase('PF-PS-1', $vendor, 'invoice', null, '2099-03-15', [[2000.00, 420.00]]);
         $offered = $this->candidate($final, $advance);
         self::assertNotNull($offered);
@@ -260,6 +270,10 @@ final class PurchaseAdvanceTakenOverDrawTest extends BankPostingTestCase
             "SELECT id FROM journal_entries WHERE supplier_id={$this->supplierId} AND source_type='bank' AND source_id={$tx} AND reversed_by IS NULL"
         )->fetchColumn();
         self::assertSame(0, self::cents($this->accountSums([$entry, $refund])['321'] ?? 0), 'Vrácený přeplatek vyrovná 321 faktury.');
+        // Peněžní deník (daňová evidence): vratka přeplatku je záporný výdaj ve složení faktury
+        // (základ 300 z 363, zbytek DPH), stejně jako vratka přijatého dobropisu.
+        self::assertSame(30000, self::cents($this->container->get(\MyInvoice\Service\TaxEvidence\TaxExpenseAllocationCalculator::class)
+            ->forPurchaseInvoice($this->supplierId, $final, 363.00, true, self::YEAR, 80000.0)));
         self::assertSame(0, self::cents($this->accountSums([$p1, $d1, $p2, $d2, $entry])['314'] ?? 0) - self::cents(2 * 600.00),
             'Na 314 obou záloh zůstal jen nečerpaný základ (2 × 600).');
     }
