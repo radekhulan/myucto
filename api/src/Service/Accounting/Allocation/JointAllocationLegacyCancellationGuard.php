@@ -10,11 +10,15 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitManualFundRelease;
 use PDO;
 
 /**
- * Zápis, jehož výnos na účtu zúčtování fondů (648) byl zdrojem společné alokace zrušené v jiném účetním období, než
- * je období alokace, nesmí změnit řádky fondu. Takové zrušení vzniklo před omezením data zrušení
- * ({@see JointAllocationSourceEligibility::assertReleaseAccountCancelPeriod()}). Doplněním nebo změnou řádku fondu by
- * se zdroj stal zúčtováním fondu a J6 by cíle alokace v obou obdobích nemohlo vyrovnat: zrušení nejde vzít zpět.
- * Kontroluje se jen změna, která mění řádky fondu v zápisu s řádkem 648; ostatní změny zápisu tím nejsou dotčené.
+ * Změna zápisu nesmí udělat ruční zúčtování fondu ze zdroje společné alokace, která byla zrušena v jiném účetním
+ * období, než je období alokace. Takové zrušení vzniklo před omezením data zrušení
+ * ({@see JointAllocationSourceEligibility::assertReleaseAccountCancelPeriod()}). Zdroj, který by se zúčtováním fondu
+ * stal až po zrušení, by J6 v obou obdobích nemohlo vyrovnat se zrušením alokace: zrušení nejde vzít zpět.
+ *
+ * Rozhoduje výsledný stav podle kritéria J6 ({@see NonprofitManualFundRelease::fundLineOpposite()}): řádek 648 proti
+ * řádku fondu ve stejné dvojici, u řádku bez dvojice v celém zápisu. Zakázané je jen to, aby se řádek touto změnou
+ * zúčtováním fondu stal; změna, která zúčtování ruší nebo se ho netýká, prochází. Zdroj se dohledává podle `id`
+ * řádku, které zachovává jen přeúčtování a částečná výměna řádků; celý přepis zápisu zakládá řádky nové.
  */
 final class JointAllocationLegacyCancellationGuard
 {
@@ -22,7 +26,7 @@ final class JointAllocationLegacyCancellationGuard
 
     /**
      * @param list<array<string,mixed>> $currentLines řádky zápisu před změnou (s `id` a `account_id`)
-     * @param list<array<string,mixed>> $replacementLines řádky po změně
+     * @param list<array<string,mixed>> $replacementLines řádky po změně (zachované řádky s `id`, nové bez něj)
      */
     public function assertEntryChange(int $supplierId, array $currentLines, array $replacementLines): void
     {
@@ -32,43 +36,51 @@ final class JointAllocationLegacyCancellationGuard
         $stmt = $this->db->pdo()->prepare("SELECT id, account_code FROM chart_of_accounts WHERE supplier_id = ? AND id IN ({$marks})");
         $stmt->execute([$supplierId, ...$accountIds]);
         $codes = array_map('strval', $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
-        $fund = NonprofitManualFundRelease::fundAccount();
-        $releaseLineIds = [];
-        foreach ($currentLines as $line) {
-            if (str_starts_with($codes[(int) $line['account_id']] ?? '', NonprofitManualFundRelease::RELEASE_ACCOUNT)) {
-                $releaseLineIds[] = (int) $line['id'];
-            }
-        }
-        if ($releaseLineIds === [] || self::fundLines($currentLines, $codes, $fund) === self::fundLines($replacementLines, $codes, $fund)) {
-            return;
-        }
-        $sources = $this->crossPeriodCancelledSources($supplierId, $releaseLineIds);
+        $created = array_values(array_diff(self::releases($replacementLines, $codes), self::releases($currentLines, $codes)));
+        if ($created === []) return;
+        $sources = $this->crossPeriodCancelledSources($supplierId, $created);
         if ($sources !== []) {
             throw new PostingException('allocation_legacy_cancellation_fund_change',
-                'Výnos na účtu 648 v tomto zápisu byl zdrojem společné alokace zrušené v jiném účetním období, než je období alokace. Řádky fondu v zápisu proto nelze přidat ani změnit, daňové posouzení by výnos nemohlo vyrovnat se zrušením alokace.',
+                'Výnos na účtu 648 v tomto zápisu byl zdrojem společné alokace zrušené v jiném účetním období, než je období alokace. Změna, která z něj dělá zúčtování fondu, proto není možná: daňové posouzení by výnos nemohlo vyrovnat se zrušením alokace.',
                 409, ['line_ids' => $sources]);
         }
     }
 
     /**
+     * Řádky 648 s `id`, které jsou v daném stavu zápisu zúčtováním fondu.
      * @param list<array<string,mixed>> $lines
      * @param array<int,string> $codes
-     * @return list<string> setříděné otisky řádků fondu (účet, strana, částka, znaménko, dvojice)
+     * @return list<int>
      */
-    private static function fundLines(array $lines, array $codes, string $fund): array
+    private static function releases(array $lines, array $codes): array
     {
+        $fund = NonprofitManualFundRelease::fundAccount();
+        $entry = null;
+        foreach ($lines as $i => $line) {
+            if (!str_starts_with($codes[(int) $line['account_id']] ?? '', $fund)) continue;
+            // Nový řádek bez `id` dostane záporný zástupný identifikátor: rozhoduje jen, zda řádek fondu existuje.
+            $id = isset($line['id']) ? (int) $line['id'] : -1 - $i;
+            NonprofitManualFundRelease::markFund($entry, (string) $line['side'], $id);
+            if (($line['pair_no'] ?? null) !== null) {
+                NonprofitManualFundRelease::markFund($entry['pairs'][(int) $line['pair_no']], (string) $line['side'], $id);
+            }
+        }
+        if ($entry === null) return [];
         $out = [];
         foreach ($lines as $line) {
-            if (!str_starts_with($codes[(int) $line['account_id']] ?? '', $fund)) continue;
-            $out[] = implode('|', [(int) $line['account_id'], (string) $line['side'], sprintf('%.2f', (float) $line['amount']),
-                !empty($line['is_red_storno']) ? 1 : 0, $line['pair_no'] ?? '']);
+            if (isset($line['id']) && str_starts_with($codes[(int) $line['account_id']] ?? '', NonprofitManualFundRelease::RELEASE_ACCOUNT)
+                && NonprofitManualFundRelease::fundLineOpposite($entry, $line['pair_no'] ?? null, (string) $line['side']) !== null) {
+                $out[] = (int) $line['id'];
+            }
         }
-        sort($out);
         return $out;
     }
 
     /**
      * Které z řádků byly zdrojem alokace, jejíž zrušení je v jiném účetním období než alokace (podle snímku dávky).
+     * Vazba zdroje na dávku po zrušení zaniká, proto se zdroje čtou ze snímků zrušených dávek firmy. Dotaz běží jen
+     * u změny, která nově vytváří zúčtování fondu. Datum zrušení je datem zápisu zrušení, podle kterého období
+     * posuzuje J6.
      * @param list<int> $lineIds
      * @return list<int>
      */

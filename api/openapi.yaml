@@ -50390,6 +50390,7 @@ components:
         - snapshot
         - cancellation
         - audit
+        - cancel_period_restricted_line_ids
         properties:
           supplier_id:
             type: integer
