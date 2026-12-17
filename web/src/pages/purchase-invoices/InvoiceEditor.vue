@@ -30,7 +30,7 @@ import {
   type PurchaseInvoiceBrief,
   type PurchaseAdvanceDeduction,
 } from '@/api/purchaseInvoices'
-import { cachedLinesCover, deductionAmountValid, deductionExceedsInvoice, deductionExhausted, deductsByLines, defaultDeductionAmount } from './purchaseAdvanceDeduction'
+import { cachedLinesCover, deductionAmountValid, deductionExceedsInvoice, deductionExhausted, deductsByLines, defaultDeductionAmount, partialDeduction } from './purchaseAdvanceDeduction'
 import AdvancePickerModal from '@/components/purchase/AdvancePickerModal.vue'
 import {
   portalPurchaseInvoiceSubmissionsApi,
@@ -381,6 +381,7 @@ const form = ref<{
   payment_method: PaymentMethod
   cash_register_id: number | null
   advance_paid_amount: number
+  advance_overpayment: boolean
   rounding: number
   payment_currency_id: number | null
   payment_exchange_rate: number | null
@@ -425,6 +426,7 @@ const form = ref<{
   payment_method: 'bank_transfer',
   cash_register_id: null,
   advance_paid_amount: 0,
+  advance_overpayment: false,
   rounding: 0,
   payment_currency_id: null,
   payment_exchange_rate: null,
@@ -524,11 +526,19 @@ function advanceDeductionExhausted(advanceId: number): boolean {
 const advancesMissingDeduction = computed(() =>
   linkedAdvances.value.filter(a => advanceHasDdkp(a.id) && !hasAdvanceDeductionLine(a.id) && !advanceDeductionExhausted(a.id)))
 
-// Odečítaná částka zálohy s DDKP: zadaná uživatelem, jinak zbytek zálohy nejvýš do částky faktury.
+// Odečítaná částka zálohy: zadaná uživatelem, jinak zbytek zálohy nejvýš do částky faktury
+// (u vyúčtování s přeplatkem celý zbytek).
 function deductionAmountFor(advanceId: number): number {
   const typed = advanceDeductionAmount.value[advanceId]
-  return typed !== null && typed !== undefined ? Number(typed) : defaultDeductionAmount(advanceDeductionInfo.value[advanceId], totals.value.with_vat)
+  return typed !== null && typed !== undefined
+    ? Number(typed)
+    : defaultDeductionAmount(advanceDeductionInfo.value[advanceId], totals.value.with_vat, form.value.advance_overpayment)
 }
+function advancePartial(advanceId: number): boolean {
+  return partialDeduction(advanceDeductionInfo.value[advanceId])
+}
+// Volba „vyúčtování s přeplatkem" má smysl jen u záloh odečítaných řádky po částech.
+const advanceOverpaymentAvailable = computed(() => linkedAdvances.value.some(a => advancePartial(a.id)))
 
 watch(() => linkedAdvances.value.map(a => a.id).join(','), async () => {
   const ids = linkedAdvances.value.map(a => a.id)
@@ -624,14 +634,16 @@ async function addAdvanceDeductionLines(advance: PurchaseInvoiceBrief) {
     return
   }
   const invoiceTotal = totals.value.with_vat
-  if (deductionExceedsInvoice(info, amount, invoiceTotal)) {
+  if (deductionExceedsInvoice(info, amount, invoiceTotal, form.value.advance_overpayment)) {
     toast.error(t('purchase_invoice.advance_deduction.amount_over_invoice', { total: formatMoney(invoiceTotal, advance.currency) }))
     return
   }
   let lines = info.lines
   if (!cachedLinesCover(info, amount)) {
     try {
-      lines = (await purchaseInvoicesApi.advanceDeduction(advance.id, { final_id: invoiceId.value, amount, invoice_total: invoiceTotal })).lines
+      lines = (await purchaseInvoicesApi.advanceDeduction(advance.id, {
+        final_id: invoiceId.value, amount, invoice_total: invoiceTotal, overpayment: form.value.advance_overpayment,
+      })).lines
     } catch (e) {
       toast.error(apiErrorMessage(e))
       return
@@ -1280,6 +1292,7 @@ function populate(inv: PurchaseInvoice) {
   form.value.payment_method = inv.payment_method || 'bank_transfer'
   form.value.cash_register_id = inv.cash_register_id ?? null
   form.value.advance_paid_amount = inv.advance_paid_amount
+  form.value.advance_overpayment = !!inv.advance_overpayment
   form.value.rounding = Number(inv.rounding) || 0
   form.value.payment_currency_id = inv.payment_currency_id
   form.value.payment_exchange_rate = inv.payment_exchange_rate
@@ -2169,6 +2182,8 @@ function buildPayload(): PurchaseInvoicePayload {
       // „Hotově" — jinak natvrdo null, ať přepnutí na převod zruší i dřív založený VPD.
       cash_register_id: form.value.payment_method === 'cash' ? form.value.cash_register_id : null,
       advance_paid_amount: form.value.advance_paid_amount,
+      // Vyúčtování s přeplatkem: odpočty záloh smí převýšit částku faktury (jen konečná faktura).
+      advance_overpayment: form.value.document_kind === 'invoice' && form.value.advance_overpayment,
       rounding: form.value.rounding,
       payment_currency_id: form.value.payment_currency_id,
       payment_exchange_rate: form.value.payment_exchange_rate,
@@ -2753,7 +2768,7 @@ const tipDismissed = ref(false)
                   <span class="text-neutral-500 font-mono ml-1">({{ formatMoney(adv.total_with_vat, adv.currency) }})</span>
                 </span>
                 <div class="flex flex-wrap items-center gap-2">
-                  <label v-if="advanceDeductionInfo[adv.id]?.tax_document && !hasAdvanceDeductionLine(adv.id) && !advanceDeductionExhausted(adv.id)"
+                  <label v-if="advancePartial(adv.id) && !hasAdvanceDeductionLine(adv.id) && !advanceDeductionExhausted(adv.id)"
                     class="flex items-center gap-1.5 text-xs text-neutral-600 whitespace-nowrap">
                     {{ t('purchase_invoice.advance_deduction.amount') }}
                     <input type="number" step="0.01" min="0.01" :max="advanceDeductionInfo[adv.id]?.remaining"
@@ -2764,7 +2779,7 @@ const tipDismissed = ref(false)
                   <button v-if="advanceHasDdkp(adv.id) && !hasAdvanceDeductionLine(adv.id) && !advanceDeductionExhausted(adv.id)" type="button" :class="btnFilledSm('warning')"
                     @click="addAdvanceDeductionLines(adv)" data-test="add-advance-deduction">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
-                    {{ t('purchase_invoice.advance_deduction.add') }}
+                    {{ t(advanceDeductionInfo[adv.id]?.tax_document ? 'purchase_invoice.advance_deduction.add' : 'purchase_invoice.advance_deduction.add_opening') }}
                   </button>
                   <button type="button" :class="btnOutlineSm('neutral')" :disabled="advanceBusy"
                     @click="unlinkAdvanceInEditor(adv)" data-test="editor-advance-unlink">
@@ -2775,23 +2790,37 @@ const tipDismissed = ref(false)
               </div>
               <p v-if="advanceDeductionExhausted(adv.id) && !hasAdvanceDeductionLine(adv.id)" class="text-xs text-warning-700"
                 data-test="advance-deduction-exhausted">{{ t('purchase_invoice.advance_deduction.exhausted') }}</p>
-              <p v-else-if="advanceHasDdkp(adv.id) && !hasAdvanceDeductionLine(adv.id)" class="text-xs text-warning-700">{{ t('purchase_invoice.advance_deduction.missing') }}</p>
+              <p v-else-if="advanceHasDdkp(adv.id) && !hasAdvanceDeductionLine(adv.id)" class="text-xs text-warning-700">
+                {{ t(advanceDeductionInfo[adv.id]?.tax_document ? 'purchase_invoice.advance_deduction.missing' : 'purchase_invoice.advance_deduction.missing_opening') }}
+              </p>
               <p v-else-if="hasAdvanceDeductionLine(adv.id)" class="text-xs text-neutral-600">{{ t('purchase_invoice.advance_deduction.present') }}</p>
               <p v-else-if="advanceDeductionInfo[adv.id]" class="text-xs text-neutral-600">{{ t('purchase_invoice.advance_deduction.no_ddkp') }}</p>
-              <p v-if="advanceDeductionInfo[adv.id]?.tax_document && !hasAdvanceDeductionLine(adv.id) && Number(advanceDeductionInfo[adv.id]?.drawn) > 0.005"
+              <p v-if="advancePartial(adv.id) && !hasAdvanceDeductionLine(adv.id) && Number(advanceDeductionInfo[adv.id]?.drawn) > 0.005"
                 class="text-xs text-neutral-600" data-test="advance-deduction-remaining">
-                {{ t('purchase_invoice.advance_deduction.remaining', {
+                {{ t(advanceDeductionInfo[adv.id]?.tax_document ? 'purchase_invoice.advance_deduction.remaining' : 'purchase_invoice.advance_deduction.remaining_opening', {
                   total: formatMoney(advanceDeductionInfo[adv.id]?.total ?? 0, adv.currency),
                   drawn: formatMoney(advanceDeductionInfo[adv.id]?.drawn ?? 0, adv.currency),
                   remaining: formatMoney(advanceDeductionInfo[adv.id]?.remaining ?? 0, adv.currency),
                 }) }}
               </p>
-              <p v-if="advanceDeductionInfo[adv.id]?.tax_document && !hasAdvanceDeductionLine(adv.id) && !advanceDeductionExhausted(adv.id)"
+              <p v-if="advancePartial(adv.id) && !hasAdvanceDeductionLine(adv.id) && !advanceDeductionExhausted(adv.id)"
                 class="text-xs text-neutral-500">{{ t('purchase_invoice.advance_deduction.amount_hint') }}</p>
-              <p v-if="advanceDeductionInfo[adv.id]?.lines.some(l => l.opening_balance)" class="text-xs text-neutral-600"
+              <p v-if="advanceDeductionInfo[adv.id]?.opening_reason === 'before_accounting_start'" class="text-xs text-warning-700"
+                data-test="advance-opening-before-start">{{ t('purchase_invoice.advance_deduction.opening_before_start_hint') }}</p>
+              <p v-else-if="advanceDeductionInfo[adv.id]?.opening_balance" class="text-xs text-neutral-600"
                 data-test="advance-opening-hint">{{ t('purchase_invoice.advance_deduction.opening_hint') }}</p>
             </li>
           </ul>
+          <label v-if="advanceOverpaymentAvailable" class="flex items-start gap-2 text-sm text-neutral-700" data-test="advance-overpayment">
+            <input v-model="form.advance_overpayment" type="checkbox" class="mt-0.5 rounded border-neutral-300" />
+            <span>
+              {{ t('purchase_invoice.advance_deduction.overpayment') }}
+              <span class="block text-xs text-neutral-500">{{ t('purchase_invoice.advance_deduction.overpayment_hint') }}</span>
+              <span v-if="form.advance_overpayment && totals.with_vat < -0.005" class="block text-xs text-primary-700" data-test="advance-overpayment-amount">
+                {{ t('purchase_invoice.advance_deduction.overpayment_amount', { amount: formatMoney(-totals.with_vat, linkedAdvances[0]?.currency ?? '') }) }}
+              </span>
+            </span>
+          </label>
         </div>
         <AdvancePickerModal :open="advancePickerOpen"
           :title="t('purchase_invoice.advance_link.modal_title')"

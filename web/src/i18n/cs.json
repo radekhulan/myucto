@@ -26615,7 +26615,13 @@
       "ai_suggestion_title": "AI návrh propojení",
       "ai_suggestion_body": "Tato faktura zřejmě vyúčtovává zálohu",
       "confirm": "Potvrdit",
-      "dismiss": "Zamítnout"
+      "dismiss": "Zamítnout",
+      "kind_advance": "Záloha",
+      "kind_tax_document": "Daňový doklad k platbě",
+      "candidate_ddkp": "DDKP: {numbers}",
+      "candidate_opening": "Z počátečních stavů, odečte se řádkem s DPH",
+      "candidate_before_start": "Uhrazená před začátkem účetnictví bez DDKP v MyÚčtu, odečte se řádkem s DPH",
+      "candidate_header": "Bez daňového dokladu k platbě, odečte se v hlavičce"
     },
     "advance_deduction": {
       "missing": "K záloze je daňový doklad k platbě (DDKP) a jeho DPH je už uplatněná. Faktura musí zálohu odečíst, jinak se DPH uplatní podruhé a doklad nepůjde zaúčtovat.",
@@ -26626,15 +26632,22 @@
       "pick_vendor": "Zálohu lze navázat po výběru dodavatele a měny.",
       "line_description": "Odpočet zálohy, daňový doklad {number}",
       "line_description_opening": "Odpočet zálohy {number} z počátečních stavů",
-      "opening_hint": "Záloha z počátečních stavů: DPH z ní byla uplatněná v předchozím programu, faktura ji odečte řádkem s DPH dopočtenou z částky zálohy.",
+      "opening_hint": "Záloha z počátečních stavů: DPH z ní byla uplatněná v předchozím programu, faktura ji odečte řádkem s DPH dopočtenou z částky zálohy (i jen zčásti).",
       "badge": "Odpočet zálohy",
       "badge_hint": "Řádek odečítá zálohu s daňovým dokladem k platbě. Nejde na náklad, zúčtuje zálohu na 314.",
       "amount": "Odečíst s DPH",
-      "amount_hint": "Výchozí je zbytek zálohy, nejvýš částka faktury. Základ a DPH odpočtu se rozdělí v poměru daňových dokladů k platbě. Vyúčtuje-li dodavatel celou zálohu s přeplatkem, zadejte celý zbytek zálohy.",
+      "amount_hint": "Výchozí je zbytek zálohy, nejvýš částka faktury. Základ a DPH odpočtu se rozdělí v poměru daňových dokladů k platbě. Odečítá-li dodavatel části záloh nad částku faktury, zapněte vyúčtování s přeplatkem.",
       "amount_invalid": "Zadejte kladnou částku nejvýš do zbytku zálohy {remaining}.",
-      "amount_over_invoice": "Část zálohy lze odečíst nejvýš do částky faktury {total}. Víc jen při odečtu celého zbytku zálohy (vyúčtování s přeplatkem).",
+      "amount_over_invoice": "Část zálohy lze odečíst nejvýš do částky faktury {total}. Víc jen při odečtu celého zbytku zálohy, nebo když zapnete vyúčtování s přeplatkem.",
       "remaining": "Daňové doklady k platbě {total}, jiné faktury odečítají {drawn}, zbývá {remaining}.",
-      "exhausted": "Záloha je už celá odečtená jinými konečnými fakturami. Odpojte ji, nebo upravte odpočet na jiné faktuře."
+      "exhausted": "Záloha je už celá odečtená jinými konečnými fakturami. Odpojte ji, nebo upravte odpočet na jiné faktuře.",
+      "missing_opening": "Záloha je z počátečních stavů: DPH z ní se uplatnila v předchozím programu. Faktura ji musí odečíst řádkem s DPH, jinak se DPH uplatní podruhé a doklad nepůjde zaúčtovat.",
+      "add_opening": "Doplnit odpočet zálohy s DPH",
+      "remaining_opening": "Záloha {total}, jiné faktury a převod odečítají {drawn}, zbývá {remaining}.",
+      "opening_before_start_hint": "Záloha je uhrazená před začátkem účetnictví v MyÚčtu a daňový doklad k platbě v MyÚčtu nemá: DPH z ní se uplatnila v předchozím programu, proto se odečítá řádkem s DPH. Pokud jste DPH ze zálohy neuplatnili, odpočet nevkládejte a vyúčtování zálohy zaúčtujte ručně.",
+      "overpayment": "Vyúčtování s přeplatkem",
+      "overpayment_hint": "Odpočty záloh smí převýšit částku faktury (vyúčtování energií po odběrných místech). K úhradě vyjde záporná částka: pohledávka za dodavatelem, kterou vrácená platba z banky spáruje s touto fakturou.",
+      "overpayment_amount": "Přeplatek, který dodavatel vrací: {amount}."
     },
     "bank_payment": {
       "title": "Úhrada v bance",

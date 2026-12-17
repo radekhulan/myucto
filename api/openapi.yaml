@@ -9872,7 +9872,9 @@ paths:
             (`state_changed`, `invalid_status`), nesedí měna (`currency_mismatch`),
             typ dokladu (`invalid_type`), klient (`client_mismatch`, `no_client`),
             součet u sloučené úhrady (`sum_mismatch`), nebo doklad nemá co uhradit
-            (`nothing_to_pay`, `cannot_reconcile`). `invoice_already_settled` =
+            (`nothing_to_pay`, `cannot_reconcile`). `purchase_credit_refund_requires_incoming` =
+            přijatý dobropis nebo konečná faktura s přeplatkem záloh (záporná částka k úhradě)
+            se páruje jen s příchozí vratkou dodavatele. `invoice_already_settled` =
             fakturu už evidované platby plně kryjí, druhá platba by ji přeplatila.
             Platba vyšší než zbývající částka se zaeviduje jen do výše zbytku.
             Pro souhrnnou úhradu je `payout_amount_mismatch` částka vyšší než
@@ -9883,7 +9885,10 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '422':
-          description: Neplatný rozpad (`invalid_payout_allocations`) nebo výpis či měna pohybu (`invalid_payout_source`).
+          description: |
+            Neplatný rozpad (`invalid_payout_allocations`) nebo výpis či měna pohybu (`invalid_payout_source`).
+            `invoice_not_payable` = vystavený doklad platby nepřijímá (není faktura ani zálohová faktura:
+            daňový doklad k přijaté platbě, kladný opravný doklad, kalendář); hláška říká, co udělat.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -16806,7 +16811,16 @@ paths:
     get:
       tags: [Purchase invoices]
       summary: Nespárované zálohové přijaté faktury téhož dodavatele
-      description: Nabízí i zálohu, kterou už čerpá jiná konečná faktura, dokud z ní něco zbývá; u ní `remaining` = zbytek v měně zálohy (jinak null).
+      description: |
+        Zálohové faktury a samostatné daňové doklady k platbě (nákup kartou) s kladnou částkou. Nabízí i zálohu,
+        kterou už čerpá jiná konečná faktura, převod z účetního programu nebo saldokonto, dokud z ní něco zbývá.
+        Samostatný DDKP se nenabízí, když ho už něco vyúčtovalo nebo když má dodavatel zálohovou fakturu bez DDKP
+        na stejnou částku (patří k ní). Položka: `id`, `varsymbol`, `vendor_invoice_number`, `document_kind`
+        (`advance` / `tax_document`), `status`, `issue_date`, `total_with_vat`, `currency`, `remaining` (zbytek
+        k čerpání v měně zálohy; null u zálohy odečítané hlavičkou, kterou zatím nic nečerpá), `deduction_mode`
+        (`tax_document` = odpočtové řádky podle DDKP, `opening` = řádek s DPH u zálohy z počátečních stavů,
+        `header` = uhrazená záloha v hlavičce), `opening_reason` (`opening_entry` / `before_accounting_start` / null)
+        a `tax_document_numbers` (čísla DDKP zálohové faktury, nebo null).
       responses:
         '200':
           description: OK
@@ -16851,6 +16865,7 @@ paths:
         - { in: query, name: final_id, required: false, schema: { type: integer, format: int64 }, description: "Uložená konečná faktura, jejíž vlastní odpočty se do čerpání ostatních nepočítají." }
         - { in: query, name: amount, required: false, schema: { type: number }, description: "Odečítaná část zálohy s DDKP s DPH. Bez ní celý zbytek." }
         - { in: query, name: invoice_total, required: false, schema: { type: number }, description: "Částka konečné faktury s DPH před odpočtem téhle zálohy (neuložený stav editoru). Bez ní se u `final_id` vezme z dokladu." }
+        - { in: query, name: overpayment, required: false, schema: { type: integer, enum: [0, 1] }, description: "Vyúčtování s přeplatkem z editoru: částečný odpočet smí převýšit částku faktury. Bez něj platí příznak `advance_overpayment` uložené faktury `final_id`." }
       responses:
         '200':
           description: OK
@@ -16860,11 +16875,12 @@ paths:
                 type: object
                 properties:
                   advance_id: { type: integer, format: int64 }
-                  opening_balance: { type: boolean, description: "Záloha převzatá v počátečních stavech bez DDKP v systému, řádek je navržený z její částky." }
+                  opening_balance: { type: boolean, description: "Záloha z počátečních stavů bez DDKP v systému (DPH uplatněná v předchozím programu), odečítá se řádkem s DPH dopočtenou z její částky, celá nebo po částech." }
+                  opening_reason: { type: [string, "null"], enum: [opening_entry, before_accounting_start, null], description: "Proč je záloha z počátečních stavů: vazba na otevírací zápis, nebo uhrazená před začátkem účetnictví v MyÚčtu bez úhrady v MyÚčtu (plátce i dodavatel plátcem DPH)." }
                   tax_document: { type: boolean, description: "Záloha má živý daňový doklad k platbě." }
-                  total: { type: number, description: "DDKP zálohy s DPH (0 bez DDKP)." }
-                  drawn: { type: number, description: "Odpočet zálohy s DPH na ostatních konečných fakturách." }
-                  remaining: { type: number, description: "Zbytek DDKP s DPH k odečtení." }
+                  total: { type: number, description: "Kolik záloha dává k odečtení s DPH: DDKP, u zálohy z počátečních stavů celá záloha (0 u zálohy odečítané hlavičkou)." }
+                  drawn: { type: number, description: "Odpočet zálohy s DPH na ostatních konečných fakturách, včetně čerpání převodu z účetního programu a saldokonta (jejich základ přepočtený na částku s DPH)." }
+                  remaining: { type: number, description: "Zbytek s DPH k odečtení." }
                   amount: { type: number, description: "Odpočet s DPH, za který jsou řádky." }
                   lines:
                     type: array
@@ -64368,6 +64384,7 @@ components:
         total_with_vat: { type: number }
         rounding: { type: number }
         advance_paid_amount: { type: number }
+        advance_overpayment: { type: boolean, description: "Vyúčtování s přeplatkem: částečné odpočty záloh smí převýšit částku faktury, k úhradě pak vyjde záporná částka (pohledávka za dodavatelem, vratku páruje banka)." }
         amount_to_pay: { type: number }
         paid_amount: { type: number, description: "Uhrazeno v měně dokladu (banka, pokladna, oba zápočty); stav paid bez evidované úhrady = celá částka." }
         remaining_amount: { type: number, description: "Zbývá uhradit v měně dokladu = amount_to_pay − paid_amount." }
