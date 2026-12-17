@@ -449,12 +449,23 @@ final class J6JointAllocationCaptureTest extends TestCase
      * i změnit, zrušená dávka ale v období zůstává a původ jejích cílů pak nejde doložit. Zachycení odmítne 409, nepočítá tiše.
      */
     #[DataProvider('changedSourceOfCancelledAllocation')]
-    public function testChangedSourceOfCancelledAllocationIsRefusedLikeLegacyReader(bool $purge): void
+    public function testChangedSourceOfCancelledAllocationIsRefusedLikeLegacyReader(bool $purge, bool $rebook = false): void
     {
         $source = $this->post('100.00', true);
         $batch = $this->allocate($source, 'apply');
         $this->allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
             'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel']);
+        if ($rebook) {
+            // Přeúčtování zdroje službou deníku: guard alokací po zrušení (bez nároku) změnu pustí.
+            $entry = $this->pdo->query("SELECT e.id, e.row_version FROM journal_entries e JOIN journal_entry_lines l ON l.entry_id=e.id WHERE l.id={$source}")->fetch(PDO::FETCH_ASSOC);
+            $other = (int) $this->pdo->query("SELECT id FROM chart_of_accounts WHERE supplier_id={$this->supplier} AND account_code LIKE '5%'
+                AND id<>{$this->accounts['518']} AND is_active=1 ORDER BY account_code LIMIT 1")->fetchColumn();
+            self::assertGreaterThan(0, $other);
+            $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class)->reassignLineAccounts((int) $entry['id'], $this->supplier,
+                (int) $entry['row_version'], [$source], $other);
+            $this->assertBothRefuseJointChanged();
+            return;
+        }
         if (!$purge) {
             $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount+1 WHERE supplier_id=? AND entry_id=(SELECT entry_id FROM (SELECT entry_id FROM journal_entry_lines WHERE id=?) x)')
                 ->execute([$this->supplier, $source]);
@@ -470,7 +481,7 @@ final class J6JointAllocationCaptureTest extends TestCase
 
     public static function changedSourceOfCancelledAllocation(): array
     {
-        return ['odúčtování' => [true], 'změna částky' => [false]];
+        return ['odúčtování' => [true], 'změna částky' => [false], 'přeúčtování na jiný účet' => [false, true]];
     }
 
     public static function changedRoles(): array
