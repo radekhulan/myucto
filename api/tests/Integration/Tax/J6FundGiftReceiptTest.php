@@ -263,12 +263,15 @@ final class J6FundGiftReceiptTest extends TestCase
      * o daru u zdroje a jednotným zařazením řádků alokace. Výsledek se rovná témuž zúčtování bez alokace
      * (testManualReleaseOnFundReleaseAccountTakesOverReceiptDecisionAcrossPageBoundary): výnos z daru 300 Kč na řádku 140.
      */
-    public function testEarlierFundReleaseAllocationCancelledInItsPeriodConfirmsLikeUnallocatedRelease(): void
+    #[\PHPUnit\Framework\Attributes\DataProvider('sourceDimensions')]
+    public function testEarlierFundReleaseAllocationCancelledInItsPeriodConfirmsLikeUnallocatedRelease(bool $undimensioned): void
     {
         $receipt = $this->receive('2025-03-01', '1000.00');
         $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false)]);
         $entry = $this->entryOf($this->post('2026-04-01', [['221', 'debit', '300.00'], ['648', 'credit', '300.00']]));
         $release = $this->lineOf($entry, '648');
+        // Převzatý zdroj bez členění: alokace je typicky doplňuje.
+        if ($undimensioned) $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=?')->execute([$this->supplier, $release]);
         $batch = $this->allocateJointly($release);
         $this->pdo->prepare("UPDATE journal_entry_lines SET account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code='911')
             WHERE supplier_id=? AND entry_id=? AND id<>?")->execute([$this->supplier, $this->supplier, $entry, $release]);
@@ -276,6 +279,11 @@ final class J6FundGiftReceiptTest extends TestCase
         (new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($this->db, new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter(
             $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class))))->cancel($this->supplier, ['batch_id' => $batch['id'],
             'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel']);
+        if ($undimensioned) {
+            // Krok hlášky: činnost a předběžné daňové zařazení určit přímo na zápisu zúčtování.
+            foreach ($this->dimensions as $type => $value) $this->pdo->prepare("INSERT INTO journal_entry_line_dimensions(supplier_id,line_id,dimension_type_id,dimension_value_id,assignment_origin)
+                VALUES(?,?,?,?,'explicit')")->execute([$this->supplier, $release, $type, $value]);
+        }
         // Zdroj nese zúčtování fondu; kompenzace, kompenzace zrušení, cíle a jejich zrušení se po buňkách vyruší a dostanou
         // stejné zařazení (v aplikaci hromadně), takže výsledek odpovídá zúčtování bez alokace.
         $rows = $this->readerRows(2026);
@@ -285,10 +293,68 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertSame(0, array_sum(array_map(static fn (string $id): int => $rows[$id]['amount_cents'], $allocated)));
         $decisions = [$this->releaseDecision($release, $receipt, false)];
         foreach ($allocated as $id) $decisions[] = ['source_id' => $id, 'payload' => ['title' => 'other_taxable', 'evidence' => self::EVIDENCE, 'facts' => []]];
+        if ($undimensioned) {
+            // Známý limit (navazující verze pravidel J6 vyřadí vyrovnané páry zrušené alokace): kompenzace v neměnném
+            // alokačním zápisu nesou původní chybějící členění zdroje, které doplnění na zdroji neopraví.
+            try {
+                $this->confirm(2026, 'non_vpp', $decisions);
+                self::fail('Kompenzace bez členění zatím brání potvrzení.');
+            } catch (NonprofitTaxAssessmentException $failure) {
+                self::assertStringContainsString('úplné průkazné sémantické členění', $failure->getMessage());
+            }
+            return;
+        }
         $assessment = $this->confirm(2026, 'non_vpp', $decisions);
         $rows = $this->rows($assessment);
         self::assertSame('zdp_23_4d', $rows['line:' . $release]['classification']['legal_basis']);
         self::assertSame(30000, $this->bridge($assessment)['line_cents'][140]);
+        // Vědomě bez kontroly symetrie (manuál žádá jednotné zařazení): s veřejně prospěšnou činností jiný titul u jednoho
+        // řádku alokace změní most, výnos se vyrovná jen při jednotném zařazení.
+        $uniform = $this->bridge($this->confirm(2026, 'narrow_vpp', $decisions, 'uniform'))['line_cents'];
+        $mixed = $decisions;
+        $mixed[1]['payload']['title'] = 'nonbusiness';
+        $other = $this->bridge($this->confirm(2026, 'narrow_vpp', $mixed, 'mixed'))['line_cents'];
+        self::assertSame([30000, 0], [$uniform[140], $uniform[101]]);
+        self::assertSame(abs($rows[$mixed[1]['source_id']]['amount_cents']), abs($other[101]), 'Nevyrovnaný řádek alokace posune základ.');
+    }
+
+    /**
+     * Známý limit: potvrzení pozdějšího roku s financováním (pooly, vazby) přepočítává otisky dřívějších potvrzených posouzení
+     * stránkovanou čtečkou, takže odmítnutí dřívějšího období (zde neodstraněná dřívější alokace zúčtování fondu) zastaví
+     * i potvrzení dalšího roku. Potvrzení bez financování historii nečte a projde; po zrušení alokace v jejím období je
+     * potvrzené posouzení 2026 jen neaktuální a pozdější rok projde i s financováním.
+     */
+    public function testRefusedEarlierPeriodAlsoStopsConfirmingLaterYear(): void
+    {
+        $receipt = $this->receive('2025-02-01', '1000.00');
+        $this->confirm(2025, 'broad_vpp', [$this->receiptDecision($receipt, false)]);
+        $entry = $this->entryOf($this->post('2026-04-01', [['221', 'debit', '300.00'], ['648', 'credit', '300.00']]));
+        $release = $this->lineOf($entry, '648');
+        $this->confirm(2026, 'non_vpp', [['source_id' => 'line:' . $release, 'payload' => ['title' => 'other_taxable', 'evidence' => self::EVIDENCE, 'facts' => []]]]);
+        $batch = $this->allocateJointly($release);
+        $this->pdo->prepare("UPDATE journal_entry_lines SET account_id=(SELECT id FROM chart_of_accounts WHERE supplier_id=? AND account_code='911')
+            WHERE supplier_id=? AND entry_id=? AND id<>?")->execute([$this->supplier, $this->supplier, $entry, $release]);
+        $this->assertJointReleaseRefused(2026, 'určete přímo na zápisu zúčtování');
+        $method = ['mode' => 'documented_manual', 'valid_from' => '2027-01-01', 'valid_to' => '2027-12-31',
+            'evidence' => self::EVIDENCE, 'legal_basis' => 'Syntetický doložený postup'];
+        $this->legalProfile(2027, 'narrow_vpp');
+        $cost = $this->lineOf($this->entryOf($this->post('2027-03-01', [['518', 'debit', '100.00'], ['221', 'credit', '100.00']])), '518');
+        $later = fn (array $pools, string $key) => $this->confirm(2027, 'narrow_vpp',
+            [array_replace_recursive($this->nonbusinessCost($cost, 10000), ['payload' => ['final_regime' => 'subject']])], $key, $method, $pools);
+        self::assertNotSame(0, $later([], 'without-funding')['id'], 'Bez financování se historie nepřepočítává.');
+        $this->expectFailure('nonprofit_tax_facts_incomplete', fn () => $later([['pool_kind' => 'expense', 'anchor' => 'line:' . $cost,
+            'payload' => ['evidence' => self::EVIDENCE]]], 'with-funding'), 'je rozdělené dřívější společnou alokací');
+        // Cesta ven: zrušení v období alokace; potvrzené posouzení 2026 je pak jen neaktuální a pozdější rok projde.
+        (new \MyInvoice\Service\Accounting\Allocation\JointAllocationService($this->db, new \MyInvoice\Service\Accounting\Allocation\JointAllocationJournalAdapter(
+            $this->container->get(\MyInvoice\Repository\JournalEntryRepository::class))))->cancel($this->supplier, ['batch_id' => $batch['id'],
+            'target_date' => '2026-07-01', 'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel']);
+        self::assertNotSame(0, $later([['pool_kind' => 'expense', 'anchor' => 'line:' . $cost, 'payload' => ['evidence' => self::EVIDENCE]]],
+            'after-cancel')['id']);
+    }
+
+    public static function sourceDimensions(): array
+    {
+        return ['zdroj s členěním' => [false], 'zdroj bez členění' => [true]];
     }
 
     /** Alokace výnosu 648 bez řádku fondu (jiný výnos) zůstává běžným výnosem: pojistka ji neodmítne. */

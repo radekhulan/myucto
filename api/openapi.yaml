@@ -3789,6 +3789,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NonprofitTaxRead'
+        '409':
+          description: Podklady nesouhlasí s neměnnými záznamy (např. `nonprofit_tax_joint_changed`, řádek společné
+            alokace v deníku nesouhlasí s alokací nebo nejde doložit původ jejích cílů).
   /api/v1/accounting/periods/{periodId}/nonprofit-tax/summary:
     get:
       tags:

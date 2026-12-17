@@ -437,9 +437,9 @@ final class J6JointAllocationCaptureTest extends TestCase
         $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=?')->execute([$this->supplier, $target]);
         $this->pdo->prepare('DELETE FROM journal_entry_lines WHERE supplier_id=? AND id=?')->execute([$this->supplier, $target]);
         $this->assertBothRefuseJointChanged();
-        // Veřejná hlavička podkladů i souhrn období (OpenAPI 409) čtou stránkovanou čtečkou.
-        foreach (['source', 'summary'] as $route) {
-            [$status, $body] = $this->http('GET', '/periods/' . $this->period . '/nonprofit-tax/' . $route);
+        // Veřejná hlavička podkladů i souhrn období čtou stránkovanou čtečkou, čtení podkladů starší (všude OpenAPI 409).
+        foreach (['source', 'summary', ''] as $route) {
+            [$status, $body] = $this->http('GET', rtrim('/periods/' . $this->period . '/nonprofit-tax/' . $route, '/'));
             self::assertSame([409, 'nonprofit_tax_joint_changed'], [$status, $body['error']['code'] ?? null], $route);
         }
     }
