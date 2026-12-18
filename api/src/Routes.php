@@ -357,6 +357,7 @@ use MyInvoice\Action\Accounting\Reports\SmallAssetReportAction;
 use MyInvoice\Action\Accounting\Reports\TrialBalanceAction;
 use MyInvoice\Action\License\LicenseBillingAction;
 use MyInvoice\Action\License\LicenseStatusAction;
+use MyInvoice\Action\License\LicenseSummaryAction;
 use MyInvoice\Action\License\ActivateLicenseAction;
 use MyInvoice\Action\License\DeactivateLicenseAction;
 use MyInvoice\Action\License\RefreshLicenseAction;
@@ -569,6 +570,7 @@ final class Routes
 
         // Licencování a aktivace (E4) — admin only (RoutePermissionMap → superadmin).
         $app->get ('/api/license/status',        LicenseStatusAction::class);
+        $app->get ('/api/license/summary',       LicenseSummaryAction::class);
         // ⚠️ Jediná výjimka z té brány: dunning stav (co dlužím, dokdy, kde zaplatit)
         // vidí i běžný admin — jinak se o neúspěšné platbě dozví až tím, že
         // instalace přestane fungovat. Rozsah viz BillingSnapshot::dunning().

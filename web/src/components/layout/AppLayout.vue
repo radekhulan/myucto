@@ -15,6 +15,7 @@ import { CHROME_FILLED_PRIMARY, ICONS as ACTION_ICONS } from '@/components/ui/bu
 import { ensurePrefsLoaded } from '@/composables/useUserPrefs'
 import { useNavOrder } from '@/composables/useNavOrder'
 import { usePurchaseApprovalCount } from '@/composables/usePurchaseApprovalCount'
+import { useSessionAwarePolling } from '@/composables/useSessionAwarePolling'
 import SupplierSwitcher from './SupplierSwitcher.vue'
 import GlobalSearch from './GlobalSearch.vue'
 import CommandPalette from './CommandPalette.vue'
@@ -95,6 +96,8 @@ const workspaceNavigation = useWorkspaceNavigation()
 const activeRoute = computed(() => router.resolve(workspace.activeFullPath))
 const canExtractPurchase = computed(() => canUsePurchaseAiExtraction(auth, supplierStore.currentSupplier))
 const clientExperience = computed(() => usesClientNavigation(auth.isClientRole, auth.domainContext))
+useSessionAwarePolling(auth.refreshManagedLicense, 2 * 60_000, () =>
+  auth.profileHydrated && auth.isManagedInstallation && auth.isSuperadmin && !clientExperience.value)
 const desktopSearchRef = ref<InstanceType<typeof GlobalSearch> | null>(null)
 const mobileSearchRef = ref<InstanceType<typeof GlobalSearch> | null>(null)
 
@@ -1930,9 +1933,10 @@ watch([() => supplierStore.currentSupplierId, clientExperience, () => auth.canRe
   if (id && !client && canApprove) void approvalCount.refresh()
 }, { immediate: true })
 
-function refreshPurchaseApprovalNav(supplierId: number, path: string) {
-  if (supplierId !== supplierStore.currentSupplierId || clientExperience.value || !auth.canRead('purchase_invoices.approve')) return
-  if (/^\/(?:purchase-approval-workflow\/settings|purchase-invoice-approvals\/\d+\/decide|purchase-invoices\/\d+\/(?:transition|approvals\/(?:request|cancel)))$/.test(path)) {
+function refreshNavigationAfterMutation(supplierId: number, path: string) {
+  if (supplierId !== supplierStore.currentSupplierId || clientExperience.value) return
+  if (path === '/settings/supplier') void auth.refresh({ reuseDomainContext: true })
+  if (auth.canRead('purchase_invoices.approve') && /^\/(?:purchase-approval-workflow\/settings|purchase-invoice-approvals\/\d+\/decide|purchase-invoices\/\d+\/(?:transition|approvals\/(?:request|cancel)))$/.test(path)) {
     void approvalCount.refresh(true)
   }
 }
@@ -2450,7 +2454,7 @@ onBeforeUnmount(() => {
               </WorkspaceNavLink>
             </span>
           </div>
-          <WorkspaceHost :accent-for="sectionAccent" :agenda-for="sectionAgenda" :menu-items="searchMenuItems" @data-mutation="refreshPurchaseApprovalNav" />
+          <WorkspaceHost :accent-for="sectionAccent" :agenda-for="sectionAgenda" :menu-items="searchMenuItems" @data-mutation="refreshNavigationAfterMutation" />
         </main>
 
         <!-- Patička je stejné „chrome" jako topbar (globální hledání, jazyk, motiv),

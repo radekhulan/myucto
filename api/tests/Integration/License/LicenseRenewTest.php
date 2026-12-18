@@ -4,18 +4,27 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\License;
 
+use MyInvoice\Action\License\LicenseSummaryAction;
 use MyInvoice\Bootstrap;
+use MyInvoice\Infrastructure\Cache\RedisFactory;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\LicenseMiddleware;
+use MyInvoice\Middleware\RateLimitMiddleware;
+use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\License\LicenseClient;
 use MyInvoice\Service\License\LicenseNetworkException;
 use MyInvoice\Service\License\LicenseService;
 use MyInvoice\Service\License\LicenseState;
 use MyInvoice\Service\License\LicenseTokenVerifier;
 use MyInvoice\Service\System\InstanceEntitlement;
+use MyInvoice\Service\System\ManagedModeGuard;
 use MyInvoice\Tests\Support\LicenseTokenTrait;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Slim\Psr7\Factory\ResponseFactory;
+use Slim\Psr7\Factory\ServerRequestFactory;
 
 /**
  * LicenseService::renewIfDue() — denní mutex (atomický UPDATE last_check_at) a
@@ -157,6 +166,48 @@ final class LicenseRenewTest extends TestCase
         $this->service->refreshPaidCapacityIfChanged();
 
         self::assertSame($lastCheck, $this->row()['last_check_at']);
+    }
+
+    public function testManagedSummaryShowsPayrollPaidOutsideTheAppWithoutAnOrderId(): void
+    {
+        $this->prime(date('Y-m-d H:i:s', time() - 300));
+        $this->subscription(['state' => 'active', 'auto_renew' => true, 'next_charge_at' => time() + 10 * 86400]);
+        $before = $this->service->current();
+        self::assertFalse($before->hasPayrollFeatures());
+        $this->client->expects($this->once())->method('paidCapacityChanged')
+            ->willReturn(['ok' => true, 'renew_required' => true]);
+        $this->client->expects($this->once())->method('renew')->willReturn([
+            'ok' => true,
+            'token' => $this->token([
+                'nonce' => 'payroll-paid',
+                'payroll_enabled' => true,
+                'payroll_tier' => 'up_to_25',
+                'payroll_max_employees' => 25,
+                'payroll_users_licensed' => 1,
+            ]),
+        ]);
+
+        $config = new Config(['app' => ['managed' => true], 'rate_limits' => ['enabled' => false]]);
+        $responses = new ResponseFactory();
+        $action = new LicenseSummaryAction(
+            $this->service,
+            new ManagedModeGuard($config),
+            new RateLimitMiddleware($config, new RedisFactory($config), $responses, new IpMatcher(), $this->db),
+        );
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/license/summary')
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
+            ->withAttribute(LicenseMiddleware::ATTR_STATE, $before);
+
+        $denied = $action($request->withAttribute(AuthMiddleware::ATTR_USER, ['id' => 2, 'role' => 'accountant']), $responses->createResponse());
+        self::assertSame(403, $denied->getStatusCode());
+
+        $response = $action($request->withAttribute(AuthMiddleware::ATTR_USER, ['id' => 1, 'role' => 'admin']), $responses->createResponse());
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('no-store', $response->getHeaderLine('Cache-Control'));
+        $body = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertTrue($body['payroll_features']);
+        self::assertSame('up_to_25', $body['payroll_tier']);
+        self::assertSame(1, $body['payroll_users_licensed']);
     }
 
     public function testScheduledRenewRepeatsHourlyNearNextCharge(): void
