@@ -44,6 +44,12 @@ final class PayrollTimeCsvImportService
         private readonly PayrollInputTabularParser $parser,
     ) {}
 
+    public function template(): string
+    {
+        return "\xEF\xBB\xBF" . implode(';', self::CANONICAL_COLUMNS) . "\r\n"
+            . ';ZAM-001;2026-09-01T08:00:00+02:00;2026-09-01T16:30:00+02:00;Europe/Prague;regular;30;ukazka-2026-09-01' . "\r\n";
+    }
+
     /** @return array<string,mixed> */
     public function preview(
         int $supplierId,

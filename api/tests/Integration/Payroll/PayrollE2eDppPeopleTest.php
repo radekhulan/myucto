@@ -138,6 +138,105 @@ final class PayrollE2eDppPeopleTest extends TestCase
         self::assertStringContainsString('<form:platnostOd>2026-04-13</form:platnostOd><form:platnostDo>2026-04-24</form:platnostDo><form:pocetDnu>12</form:pocetDnu><form:vymerovaciZaklad>15000</form:vymerovaciZaklad>', $xml);
     }
 
+    public function testDailyPlanImportAndManualEntryProduceTheSameAgreementPayroll(): void
+    {
+        $imported = $this->hire('Syntetická Importovaná', 'female', '1993-04-14', 'dpp', 'dpp', true);
+        $manual = $this->hire('Syntetická Ruční', 'female', '1993-04-14', 'dpp', 'dpp', true);
+        $dates = ['2026-04-07', '2026-04-08', '2026-04-09', '2026-04-10'];
+        foreach ([$imported, $manual] as $person) {
+            $id = $person['employment_id'];
+            $average = $this->probableAverage($id, 2, 20_000);
+            self::assertSame(200, $average[0], $average[2] ?? '');
+            $entitlement = $this->absences->createEntitlement(
+                $this->request('POST', '/api/payroll/absences/entitlement')->withParsedBody([
+                    'employment_id' => $id,
+                    'leave_year' => 2026,
+                    'weekly_minutes' => 1200,
+                    'entitlement_weeks' => 4,
+                    'continuous_calendar_days' => 90,
+                    'worked_equivalent_minutes' => 7200,
+                    'rationale' => 'Syntetický doložený nárok před čerpáním.',
+                ]),
+                new \Slim\Psr7\Response(),
+            );
+            self::assertSame(201, $entitlement->getStatusCode(), (string) $entitlement->getBody());
+        }
+
+        $confirmation = ['insurance_eligibility_confirmed' => true, 'conflicting_benefit_excluded' => true];
+        $this->publishShifts($manual['employment_id'], $dates);
+        $this->createApprovedAbsence($manual['employment_id'], 'vacation', $dates[1], $dates[1]);
+        $this->createApprovedAbsence($manual['employment_id'], 'employee_obstacle', $dates[2], $dates[2], extra: [
+            'obstacle_kind' => 'medical_examination', 'partial_first_minutes' => 120,
+        ]);
+        $this->createApprovedAbsence($manual['employment_id'], 'dpn', $dates[3], $dates[3], decisionExtra: $confirmation);
+
+        $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $code = 'FLOW-' . $imported['sequence'];
+        $book->getActiveSheet()->fromArray([
+            ['Osobní číslo', 'Datum', 'Začátek', 'Konec', 'Přestávka (min)', 'Typ', 'Poznámka'],
+            ...array_map(static fn (string $date): array => [$code, $date, '08:00', '16:30', 30, 'směna', ''], $dates),
+            [$code, $dates[1], '', '', null, 'dovolená', ''],
+            [$code, $dates[2], '08:00', '10:00', 0, 'lékař', ''],
+            [$code, $dates[3], '', '', null, 'nemoc', ''],
+        ]);
+        $file = tempnam(sys_get_temp_dir(), 'daily-plan-e2e-');
+        self::assertIsString($file);
+        try {
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($file);
+            $payload = $confirmation + [
+                'kind' => 'daily_plan', 'period' => self::PERIOD, 'format' => 'xlsx',
+                'original_name' => 'synteticka-dohoda.xlsx', 'content' => base64_encode((string) file_get_contents($file)),
+                'publish_shifts' => true, 'approve_absences' => true,
+            ];
+        } finally {
+            unlink($file);
+            $book->disconnectWorksheets();
+        }
+        $plan = $this->time->previewImport($this->request('POST', '/api/payroll/time/imports/preview')
+            ->withParsedBody($payload), new \Slim\Psr7\Response());
+        self::assertSame(200, $plan->getStatusCode(), (string) $plan->getBody());
+        $preview = $this->json($plan)['preview'];
+        self::assertSame([], $preview['errors']);
+        self::assertSame(7, $preview['accepted_rows']);
+        $applied = $this->time->import($this->request('POST', '/api/payroll/time/imports')
+            ->withParsedBody($payload + ['preview_token' => $preview['preview_token']]), new \Slim\Psr7\Response());
+        self::assertSame(201, $applied->getStatusCode(), (string) $applied->getBody());
+
+        foreach ([$imported, $manual] as $person) {
+            $month = $this->approveTimeMonth($person['employment_id'], self::PERIOD, [$dates[0]], dailyMinutes: 240);
+            self::assertSame(200, $month->getStatusCode(), (string) $month->getBody());
+            $this->pay($person, 1_500_000);
+        }
+
+        $run = $this->runPayrollMonth(self::PERIOD_START, self::PAYDAY, $this->officeId, 'daily-plan-dpp');
+        self::assertSame([], $run['blockers'], CanonicalJson::encode($run['blockers']));
+        self::assertNotNull($run['approved'], CanonicalJson::encode($run['warnings']));
+        $people = $run['approved']->revision['result_snapshot']['statutory']['people'];
+        self::assertCount(2, $people);
+        $inputs = $this->db->pdo()->prepare(
+            "SELECT component.code, CAST(input.amount_minor AS SIGNED) AS amount
+               FROM payroll_inputs input
+               JOIN payroll_component_definitions component
+                 ON component.supplier_id = input.supplier_id AND component.id = input.component_id
+              WHERE input.supplier_id = ? AND input.employment_id = ? AND input.period_start = ?
+                AND input.source_kind = 'absence'
+              ORDER BY component.code"
+        );
+        $inputs->execute([$this->supplierId, $manual['employment_id'], self::PERIOD_START]);
+        $manualInputs = $inputs->fetchAll(\PDO::FETCH_KEY_PAIR);
+        self::assertCount(3, $manualInputs);
+        $inputs->execute([$this->supplierId, $imported['employment_id'], self::PERIOD_START]);
+        self::assertSame($manualInputs, $inputs->fetchAll(\PDO::FETCH_KEY_PAIR));
+        $amounts = static fn (array $item): array => [
+            $item['net_payable_minor_units'],
+            $item['income_tax']['advance_tax']['taxable_income_minor_units'],
+            $item['social_insurance']['employee_contribution_minor_units'],
+            $item['health_insurance']['employee_contribution_minor_units'],
+        ];
+        self::assertSame($amounts($people[0]), $amounts($people[1]));
+        self::assertGreaterThan(1_500_000, $people[0]['income_tax']['advance_tax']['taxable_income_minor_units']);
+    }
+
     /**
      * Dovolená na DPP a roční limit 300 hodin (§ 75 a § 77 odst. 8 ZP).
      * Náhrada za den dovolené se směnou 8 h při pravděpodobném výdělku

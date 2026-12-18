@@ -8213,6 +8213,39 @@
         "failed": "The calendar could not be saved."
       },
       "import": {
+        "daily": {
+          "tab_entries": "Time worked",
+          "tab_daily_plan": "Daily shift plans and absences",
+          "template_csv": "Download CSV template",
+          "template_xlsx": "Download XLSX template",
+          "template_failed": "The template could not be downloaded.",
+          "hint": "Shifts are saved as drafts and absences as requests. To publish or approve them immediately, set the options before previewing.",
+          "drop_hint": "Drop an XLSX file here or click to browse",
+          "publish": "Publish shifts from the actual schedule immediately",
+          "approve": "Approve absences that meet the requirements immediately",
+          "insurance_confirmed": "Sickness insurance eligibility has been verified for all imported sickness cases",
+          "benefit_excluded": "A conflicting benefit has been ruled out for all imported sickness cases",
+          "blocked": "There are no rows ready to save in the preview.",
+          "report": "Import report no. {id}",
+          "replayed": "This import has already been applied.",
+          "type": {
+            "shift": "Shift",
+            "vacation": "Annual leave",
+            "employee_obstacle": "Medical examination",
+            "dpn": "Sickness",
+            "ocr": "Care leave",
+            "unpaid_leave": "Unpaid leave",
+            "holiday": "Public holiday"
+          },
+          "status": {
+            "draft": "Draft",
+            "published": "Published",
+            "requested": "Pending approval",
+            "approved": "Approved",
+            "holiday": "Public holiday verified",
+            "duplicate": "Already recorded"
+          }
+        },
         "button": "Import",
         "title": "Import time data",
         "hint": "CSV and XLSX: employment_code, optional employment_id, starts_at, ends_at, timezone, category, break_minutes and a unique external_id. Preview writes nothing; only rows shown as valid can be imported.",

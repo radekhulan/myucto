@@ -16,6 +16,9 @@ const m = vi.hoisted(() => ({
   absencesPage: vi.fn(),
   saveTimeEntryBatch: vi.fn(),
   previewTimeImport: vi.fn(),
+  previewDailyPlanImport: vi.fn(),
+  importDailyPlan: vi.fn(),
+  downloadTimeImportTemplate: vi.fn(),
   importTime: vi.fn(),
   approveTimeMonth: vi.fn(),
   reopenTimeMonth: vi.fn(),
@@ -48,6 +51,9 @@ vi.mock('@/api/payroll', () => ({
     unpublishTimeShifts: m.unpublishTimeShifts,
     saveTimeEntryBatch: m.saveTimeEntryBatch,
     previewTimeImport: m.previewTimeImport,
+    previewDailyPlanImport: m.previewDailyPlanImport,
+    importDailyPlan: m.importDailyPlan,
+    downloadTimeImportTemplate: m.downloadTimeImportTemplate,
     importTime: m.importTime,
     approveTimeMonth: m.approveTimeMonth,
     reopenTimeMonth: m.reopenTimeMonth,
@@ -886,6 +892,51 @@ describe('TimeAttendance', () => {
       content: 'UEsDBA==',
     }))
     expect(wrapper.text()).toContain('payroll.time.import.xlsx_security')
+  })
+
+  it('previews daily plans, invalidates the preview when options change, and shows the report', async () => {
+    m.routeQuery = { period: '2026-09' }
+    const result = {
+      supported: true, preview_token: 'a'.repeat(64), total_rows: 1, accepted_rows: 1, rejected_rows: 0,
+      duplicate_rows: 0, errors: [], rows: [{ date: '2026-09-01', row_number: 2, code: 'SYN-1', type: 'shift', status: 'draft' }],
+    }
+    m.previewDailyPlanImport.mockResolvedValue(result)
+    m.importDailyPlan.mockResolvedValue({ ...result, id: 8 })
+    const wrapper = mount(TimeAttendance)
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'payroll.time.import.button')!.trigger('click')
+    await wrapper.get('[data-test="time-import-template"]').trigger('click')
+    expect(m.downloadTimeImportTemplate).toHaveBeenLastCalledWith('entries')
+    await wrapper.get('[data-test="time-import-kind-daily_plan"]').trigger('click')
+    await wrapper.get('[data-test="time-import-template"]').trigger('click')
+    expect(m.downloadTimeImportTemplate).toHaveBeenLastCalledWith('daily_plan')
+
+    const file = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], 'plan.xlsx')
+    await wrapper.get('[data-testid="payroll-time-import-dropzone"]').trigger('drop', {
+      dataTransfer: { files: [file] },
+    })
+    const previewButton = wrapper.findAll('button').find(button => button.text() === 'payroll.time.import.preview')!
+    await vi.waitFor(() => expect(previewButton.attributes('disabled')).toBeUndefined())
+    await previewButton.trigger('click')
+    await flushPromises()
+    expect(m.previewDailyPlanImport).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'daily_plan', publish_shifts: false, approve_absences: false,
+    }))
+    expect(wrapper.get('[data-test="time-import-daily-row"]').text()).toContain('SYN-1')
+    expect(m.importDailyPlan).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-test="time-import-publish-shifts"]').setValue(true)
+    expect(wrapper.find('[data-test="time-import-apply"]').exists()).toBe(false)
+    await previewButton.trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="time-import-apply"]').trigger('click')
+    await flushPromises()
+    expect(m.importDailyPlan).toHaveBeenCalledWith(expect.objectContaining({
+      publish_shifts: true, preview_token: 'a'.repeat(64),
+    }))
+    expect(wrapper.get('[data-test="time-import-daily-result"]').text()).toContain('payroll.time.import.daily.report')
+    m.routeQuery = {}
+    wrapper.unmount()
   })
 
   it('rejects an XLSX over five megabytes before FileReader or API use', async () => {

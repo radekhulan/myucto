@@ -2184,6 +2184,41 @@ export interface PayrollTimeImportPreview {
   errors: PayrollTimeImportError[]
 }
 
+export interface PayrollDailyPlanRow {
+  row_number: number
+  code: string
+  date: string
+  type: 'shift' | 'vacation' | 'employee_obstacle' | 'dpn' | 'ocr' | 'unpaid_leave' | 'holiday'
+  starts_at: string | null
+  ends_at: string | null
+  break_minutes: number
+  net_minutes: number | null
+  status: 'draft' | 'published' | 'requested' | 'approved' | 'holiday' | 'duplicate'
+}
+
+export interface PayrollDailyPlanPreview extends PayrollTimeImportPreview {
+  preview_token: string
+  rows: PayrollDailyPlanRow[]
+}
+
+export type PayrollDailyPlanResult = Pick<PayrollTimeImportPreview, 'total_rows' | 'accepted_rows' | 'rejected_rows' | 'duplicate_rows' | 'errors'> & {
+  id: number
+  rows?: PayrollDailyPlanRow[]
+  replayed?: boolean
+}
+
+export interface PayrollDailyPlanPayload {
+  kind: 'daily_plan'
+  period: string
+  format: 'xlsx'
+  original_name: string
+  content: string
+  publish_shifts: boolean
+  approve_absences: boolean
+  insurance_eligibility_confirmed: boolean
+  conflicting_benefit_excluded: boolean
+}
+
 export type PayrollComponentKind =
   | 'base_wage'
   | 'hourly_wage'
@@ -11859,6 +11894,16 @@ export const payrollApi = {
   }) =>
     api.post<{ period: PayrollOvertimeAveragingPeriod }>('/payroll/time/overtime-averaging-periods', payload)
       .then(response => response.data.period),
+  downloadTimeImportTemplate: (kind: 'entries' | 'daily_plan') => downloadApiFile(
+    `/payroll/time/imports/template?kind=${kind}`,
+    kind === 'entries' ? 'myucto-zaznamy-casu.csv' : 'myucto-plan-a-nepritomnosti.xlsx',
+  ),
+  previewDailyPlanImport: (payload: PayrollDailyPlanPayload) =>
+    api.post<{ preview: PayrollDailyPlanPreview }>('/payroll/time/imports/preview', payload)
+      .then(response => response.data.preview),
+  importDailyPlan: (payload: PayrollDailyPlanPayload & { preview_token: string }) =>
+    api.post<{ import: PayrollDailyPlanResult }>('/payroll/time/imports', payload)
+      .then(response => response.data.import),
   previewTimeImport: (payload: { period: string; format: 'csv' | 'xlsx'; original_name: string; content: string }) =>
     api.post<{ preview: PayrollTimeImportPreview }>('/payroll/time/imports/preview', payload)
       .then(response => response.data.preview),

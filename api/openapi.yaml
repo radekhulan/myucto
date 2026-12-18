@@ -37214,6 +37214,116 @@ paths:
         '409': { description: Výsledek pro revizi není dostupný, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/ValidationFailed' }
 
+  /api/payroll/time/imports/template:
+    get:
+      tags: [Payroll]
+      summary: Stáhnout šablonu importu docházky
+      description: Interní cesta webové aplikace. Vyžaduje relaci a právo číst mzdy.
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - in: query
+          name: kind
+          description: Šablona odpracovaného času (CSV) nebo plánu směn a nepřítomností po dnech (XLSX).
+          schema: { type: string, enum: [entries, daily_plan], default: entries }
+      responses:
+        '200':
+          description: Stažitelná šablona
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/payroll/time/imports/preview:
+    post:
+      tags: [Payroll]
+      summary: Zobrazit náhled importu docházky
+      description: Interní cesta webové aplikace s právem payroll.time.write. Vrací stav a chyby řádků. Pro denní plán vrací také token pro potvrzení stejného souboru a voleb.
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - $ref: '#/components/parameters/PayrollTimeImportCsrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/PayrollTimeEntriesImportRequest'
+                - $ref: '#/components/schemas/PayrollDailyPlanImportRequest'
+      responses:
+        '200':
+          description: Náhled bez uložených změn
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [preview]
+                properties:
+                  preview:
+                    allOf:
+                      - $ref: '#/components/schemas/PayrollTimeImportReport'
+                      - type: object
+                        properties:
+                          supported: { type: boolean }
+                          period: { type: string }
+                          preview_token: { type: string, pattern: '^[a-f0-9]{64}$' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Současný zápis do docházky }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/payroll/time/imports:
+    post:
+      tags: [Payroll]
+      summary: Potvrdit import docházky
+      description: |
+        Interní cesta webové aplikace s právem payroll.time.write. U denního plánu
+        ukládá přijatelné řádky z náhledu. Opakování potvrzeného požadavku vrací
+        původní protokol. Stejné řádky se znovu nevytvoří ani v jiném souboru.
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - $ref: '#/components/parameters/PayrollTimeImportCsrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/PayrollTimeEntriesImportRequest'
+                - allOf:
+                    - $ref: '#/components/schemas/PayrollDailyPlanImportRequest'
+                    - type: object
+                      required: [preview_token]
+                      properties:
+                        preview_token: { type: string, pattern: '^[a-f0-9]{64}$' }
+      responses:
+        '201':
+          description: Protokol importu
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [import]
+                properties:
+                  import:
+                    allOf:
+                      - $ref: '#/components/schemas/PayrollTimeImportReport'
+                      - type: object
+                        required: [id]
+                        properties:
+                          id: { type: integer, format: int64 }
+                          replayed: { type: boolean }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Současný zápis do docházky }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/payroll/time/month:
     get:
       tags: [Payroll]
@@ -44565,6 +44675,11 @@ components:
         HTTP vývoji změnit konfigurací; produkční výchozí používá prefix `__Host-`.
 
   parameters:
+    PayrollTimeImportCsrf:
+      in: header
+      name: X-CSRF-Token
+      required: true
+      schema: { type: string }
     EetIdempotencyKey:
       in: header
       name: Idempotency-Key
@@ -55871,6 +55986,67 @@ components:
         Zobrazené období celé předchází prvnímu mzdovému období firmy, takže ho
         zpracoval předchozí program. Data se dál vypisují, jen nejde o rozdělanou
         práci - mzdový běh za takové období nejde založit.
+
+    PayrollTimeEntriesImportRequest:
+      type: object
+      required: [period, format, original_name, content]
+      properties:
+        kind: { const: entries }
+        period: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+        format: { type: string, enum: [csv, xlsx] }
+        original_name: { type: string }
+        content:
+          type: string
+          description: Text CSV nebo XLSX zakódovaný base64. Původní soubor má nejvýše 5 MB.
+
+    PayrollDailyPlanImportRequest:
+      type: object
+      required: [kind, period, format, original_name, content]
+      properties:
+        kind: { const: daily_plan }
+        period: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+        format: { const: xlsx }
+        original_name: { type: string }
+        content:
+          type: string
+          contentEncoding: base64
+          contentMediaType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+          description: Soubor XLSX do 5 MB a 2 000 datových řádků.
+        publish_shifts: { type: boolean, default: false }
+        approve_absences: { type: boolean, default: false }
+        insurance_eligibility_confirmed: { type: boolean, default: false }
+        conflicting_benefit_excluded: { type: boolean, default: false }
+
+    PayrollTimeImportReport:
+      type: object
+      required: [total_rows, accepted_rows, rejected_rows, duplicate_rows, errors]
+      properties:
+        total_rows: { type: integer, minimum: 0 }
+        accepted_rows: { type: integer, minimum: 0 }
+        rejected_rows: { type: integer, minimum: 0 }
+        duplicate_rows: { type: integer, minimum: 0 }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [row_number, error_code, error_message]
+            properties:
+              row_number: { type: integer }
+              error_code: { type: string }
+              error_message: { type: string }
+              field_name: { type: [string, "null"] }
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              row_number: { type: integer }
+              code: { type: string }
+              date: { type: string, format: date }
+              type: { type: string, enum: [shift, vacation, employee_obstacle, dpn, ocr, unpaid_leave, holiday] }
+              starts_at: { type: [string, "null"], format: date-time }
+              ends_at: { type: [string, "null"], format: date-time }
+              status: { type: string, enum: [draft, published, requested, approved, holiday, duplicate] }
 
     PayrollTimeOverview:
       type: object

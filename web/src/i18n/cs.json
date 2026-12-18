@@ -8213,6 +8213,39 @@
         "failed": "Kalendář se nepodařilo uložit."
       },
       "import": {
+        "daily": {
+          "tab_entries": "Odpracovaný čas",
+          "tab_daily_plan": "Plán a nepřítomnosti po dnech",
+          "template_csv": "Stáhnout šablonu CSV",
+          "template_xlsx": "Stáhnout šablonu XLSX",
+          "template_failed": "Šablonu se nepodařilo stáhnout.",
+          "hint": "Směny se zapisují jako koncepty a nepřítomnosti jako žádosti. Chcete-li je rovnou publikovat nebo schválit, nastavte volby před náhledem.",
+          "drop_hint": "Přetáhněte sem soubor XLSX nebo klikněte pro výběr",
+          "publish": "Rovnou publikovat směny podle skutečného rozvrhu",
+          "approve": "Rovnou schválit nepřítomnosti, které splní podmínky",
+          "insurance_confirmed": "U všech importovaných neschopností je ověřena účast na nemocenském pojištění",
+          "benefit_excluded": "U všech importovaných neschopností je vyloučen souběh dávky",
+          "blocked": "V náhledu není žádný řádek připravený k uložení.",
+          "report": "Protokol importu č. {id}",
+          "replayed": "Tento import už byl použit.",
+          "type": {
+            "shift": "Směna",
+            "vacation": "Dovolená",
+            "employee_obstacle": "Lékař",
+            "dpn": "Nemoc",
+            "ocr": "OČR",
+            "unpaid_leave": "Neplacené volno",
+            "holiday": "Svátek"
+          },
+          "status": {
+            "draft": "Koncept",
+            "published": "Publikováno",
+            "requested": "Ke schválení",
+            "approved": "Schváleno",
+            "holiday": "Zákonný svátek ověřen",
+            "duplicate": "Již evidováno"
+          }
+        },
         "button": "Import",
         "title": "Import docházky",
         "hint": "CSV i XLSX: employment_code, volitelně employment_id, starts_at, ends_at, timezone, category, break_minutes a jedinečné external_id. Náhled nic nezapisuje; importuje se jen to, co předem uvidíte jako platné.",

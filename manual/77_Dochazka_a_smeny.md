@@ -332,6 +332,9 @@ CSV a XLSX používají stejnou datovou větu, stejnou kontrolu a stejný
 výsledek. Import slouží pro docházkové systémy i vlastní tabulku. Chybné
 řádky se neopravují odhadem.
 
+V záložce **Odpracovaný čas** použijte **Stáhnout šablonu CSV**.
+Ukázkový řádek nahraďte vlastními záznamy.
+
 Povinné sloupce:
 
 - `employment_code`: označení pracovního vztahu z karty zaměstnance,
@@ -359,6 +362,39 @@ lze po přerušení spojení bezpečně zopakovat. Párování probíhá jen uvn
 zvolené firmy a podle osobního čísla (kódu vztahu), nezávisle na tom, kolik
 zaměstnanců je načteno v přehledu. Postup je stejný pro deset i pět set
 zaměstnanců.
+
+### Plán a nepřítomnosti po dnech
+
+1. V **Docházce a směnách** vyberte měsíc, otevřete import a zvolte
+   **Plán a nepřítomnosti po dnech**. Stáhněte šablonu XLSX.
+2. Vyplňte **Osobní číslo** kódem konkrétního pracovního vztahu,
+   **Datum**, **Začátek**, **Konec**, **Přestávka (min)**, **Typ**
+   a volitelnou **Poznámku**. Zadejte jeden řádek na vztah, datum a typ.
+   Typ je **směna**, **dovolená**, **lékař**, **nemoc**, **OČR**,
+   **neplacené volno** nebo **svátek**. Časy jsou místní časy Prahy.
+   U směny s koncem před začátkem se konec uloží v následujícím dni.
+   U dovolené, lékaře a neplaceného volna můžete časy nechat prázdné
+   pro celý den nebo uvést rozsah částečné absence.
+3. Nemoc a OČR zapisujte po kalendářních dnech, včetně víkendů a svátků.
+   Import spojí navazující dny téhož případu do jednoho intervalu.
+   Pokud už je část případu v aplikaci, ověřte jeho návaznost.
+   Typ **svátek** ověří datum podle zákonného kalendáře. Případná práce
+   ve svátek se eviduje v záložce **Odpracovaný čas**.
+4. Výchozí volby ukládají směny jako koncepty a nepřítomnosti jako žádosti.
+   Pokud chcete ihned dopočítat náhrady, zvolte publikaci a schválení
+   ještě před náhledem. Pro schválení dovolené musí být určen nárok
+   a musí pokrýt čerpání. U nemoci potvrďte účast na nemocenském pojištění
+   a vyloučení souběhu dávky jen tehdy, máte-li je doložené u všech
+   importovaných neschopností.
+5. Otevřete **Náhled**, zkontrolujte kódy, data, typy, stavy a případné chyby.
+   Kolize s existující směnou, překryvy absencí a schválené měsíce aplikace
+   označí v protokolu. Po potvrzení uloží přijatelné řádky.
+   Totožný vztah, den, typ a hodnoty se podruhé nezapíší. Pokud změna
+   souboru mění již uložený řádek, opravte ho v příslušné agendě.
+
+Import přijímá XLSX do 5 MB a nejvýše 2 000 datových řádků. Pro mzdový
+výpočet doplňte také skutečně odpracovanou dobu, například ze šablony CSV.
+Publikované směny slouží jako rozvrh pro vyhodnocení nepřítomností.
 
 ### 77.9.2 Bezpečnost a limity XLSX
 
