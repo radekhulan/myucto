@@ -61,7 +61,10 @@ describe('J6 workspace source groups', () => {
     expect(w.find('[data-test=groups-stub]').exists()).toBe(false)
     await w.get('[data-test=source-mode-groups]').trigger('click')
     expect(w.find('[data-test=j6-source-table]').exists()).toBe(false)
-    expect(w.get('[data-test=source-mode-groups]').attributes('aria-pressed')).toBe('true')
+    // Přepínač pohledu jsou sdílené záložky plochy (role tab, aria-selected), ne řada tlačítek.
+    expect(w.get('[data-test=source-mode-groups]').attributes()).toMatchObject({ role: 'tab', 'aria-selected': 'true' })
+    expect(w.get('[data-test=source-mode-rows]').attributes('aria-selected')).toBe('false')
+    expect(w.get('[data-test=groups-stub]').attributes('role')).toBe('tabpanel')
     const stub = w.getComponent({ name: 'GroupsStub' })
     expect(stub.props('capabilities')).toEqual(capabilities)
     expect(stub.props('editable')).toBe(true)

@@ -81,7 +81,8 @@ const sourceViewList = ref<J6SourceView[]>([])
 const sourceKey = ref(0)
 const sourceTable = ref<InstanceType<typeof J6SourceTable> | null>(null)
 /** Podklad po řádcích, nebo po skupinách (rozhodnutí skupiny jednou šablonou). */
-const sourceMode = ref<'rows' | 'groups'>('rows')
+const SOURCE_MODES = ['rows', 'groups'] as const
+const sourceMode = ref<(typeof SOURCE_MODES)[number]>('rows')
 /** Probíhá ověření nebo zápis skupiny: obnova přehledu (návrat do záložky) počká na jeho konec. */
 const groupRunning = ref(false)
 let overviewPending = false
@@ -118,6 +119,13 @@ const heading = computed(() => {
 })
 const mainTabs = useTabList('j6-tabs', () => TABS, () => active.value, tab => { void selectTab(tab) })
 const previewTabs = useTabList('j6-preview', () => PREVIEW_KINDS, () => previewKind.value, selectPreviewKind)
+/** Přepínač podkladu po řádcích / po skupinách stejnými záložkami jako sousední části plochy. */
+const sourceTabs = useTabList('j6-source-mode', () => SOURCE_MODES, () => sourceMode.value, selectSourceMode)
+function selectSourceMode(mode: (typeof SOURCE_MODES)[number]) {
+  // Přepnutí by odpojilo souhrn skupin a uprostřed zápisu ukončilo smyčku dávek.
+  if (groupRunning.value) return
+  sourceMode.value = mode
+}
 /** Záložky stejným stylem jako sousední obrazovky (podtržená aktivní záložka, vzor Časové rozlišení). */
 function tabClass(selected: boolean): string {
   return selected ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'
@@ -888,18 +896,18 @@ onMounted(() => {
       </div>
 
       <div v-if="active !== 'history'" v-bind="mainTabs.panel(active)">
-      <div v-if="active === 'source' && !stale" role="group" class="mb-3 inline-flex rounded-lg border border-neutral-200 bg-surface p-0.5" :aria-label="t('nonprofitTaxJ6.groups.view')">
-        <button v-for="mode in (['rows', 'groups'] as const)" :key="mode" type="button" :data-test="'source-mode-' + mode" :aria-pressed="sourceMode === mode"
-          class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm" :class="sourceMode === mode ? 'bg-primary-50 font-medium text-primary-700' : 'text-neutral-600 hover:bg-neutral-50'"
-          :disabled="groupRunning" @click="sourceMode = mode">
+      <div v-if="active === 'source' && !stale" role="tablist" class="mb-3 flex gap-1 overflow-x-auto border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.groups.view')">
+        <button v-for="mode in SOURCE_MODES" :key="mode" type="button" v-bind="sourceTabs.tab(mode)" :data-test="'source-mode-' + mode"
+          class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition disabled:cursor-not-allowed disabled:opacity-60" :class="tabClass(sourceMode === mode)"
+          :disabled="groupRunning" @click="selectSourceMode(mode)" @keydown="sourceTabs.onKeydown">
           <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="mode === 'rows' ? ICONS.list : ICONS.table" /></svg>{{ t('nonprofitTaxJ6.groups.modes.' + mode) }}
         </button>
       </div>
-      <J6SourceGroups v-if="active === 'source' && !stale && sourceMode === 'groups'" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
+      <J6SourceGroups v-if="active === 'source' && !stale && sourceMode === 'groups'" v-bind="sourceTabs.panel('groups')" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
         :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :busy="busy" :reload-token="sourceKey"
         :resolvable="groupResolvable" :restore-disabled="!canRestore || !profileValid" :restore-reason="restoreReason"
         @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @show-rows="showGroupRows" @resolve="resolveGroupBlock" />
-      <J6SourceTable v-else-if="active === 'source' && !stale" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
+      <J6SourceTable v-else-if="active === 'source' && !stale" v-bind="sourceTabs.panel('rows')" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
         :as-of="periodEnd" :editable="editable" @assess="assessSource" @rows="sourceLoaded" @failed="report" />
 
       <section v-else-if="active === 'decisions'" class="space-y-4">
