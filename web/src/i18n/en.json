@@ -33607,6 +33607,7 @@
     "delete_confirm": "Really delete the holiday {name}? This changes filing deadlines for every company in the instance."
   },
   "vat_classifications": {
+    "report_targets": "VAT return lines {lines} · Control statement section {section}",
     "hint": "MF ČR codes for VAT return (DPHDP3) and control statement (KH). Global seed is read-only; you can add custom codes for your tenant.",
     "empty": "No codes.",
     "new": "New code",

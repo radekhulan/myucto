@@ -33607,6 +33607,7 @@
     "delete_confirm": "Opravdu smazat svátek {name}? Posun lhůt podání se tím změní všem firmám v instanci."
   },
   "vat_classifications": {
+    "report_targets": "Přiznání k DPH, řádky {lines} · KH, oddíl {section}",
     "hint": "Kódy MF ČR pro DPH přiznání (DPHDP3) a kontrolní hlášení (KH). Globální seed je read-only; můžete přidat vlastní kódy pro váš tenant.",
     "empty": "Žádné kódy.",
     "new": "Nový kód",

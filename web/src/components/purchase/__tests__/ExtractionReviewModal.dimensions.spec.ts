@@ -179,7 +179,9 @@ describe('ExtractionReviewModal — dimenze', () => {
 
     const selects = wrapper.findAll('[data-test="review-item-vat-classification"]')
     expect(selects).toHaveLength(2)
-    await selects[0].setValue('24e')
+    await selects[0].get('input').trigger('focus')
+    await selects[0].get('input').setValue('24e')
+    await selects[0].get('input').trigger('keydown', { key: 'Enter' })
     await saveButton(wrapper).trigger('click')
     await flushPromises()
 
@@ -197,9 +199,9 @@ describe('ExtractionReviewModal — dimenze', () => {
     const kind = wrapper.get('[data-test="review-item-expense-kind"]')
     const vat = wrapper.get('[data-test="review-item-vat-classification"]')
     await kind.setValue('small_asset')
-    expect((vat.element as HTMLSelectElement).value).toBe('23')
+    expect(vat.get<HTMLInputElement>('input').element.value).toBe('23')
     await kind.setValue('small_intangible')
-    expect((vat.element as HTMLSelectElement).value).toBe('24e')
+    expect(vat.get<HTMLInputElement>('input').element.value).toBe('24e')
     await kind.setValue('material')
     await saveButton(wrapper).trigger('click')
     await flushPromises()

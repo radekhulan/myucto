@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VatClassificationSelect from '@/components/ui/VatClassificationSelect.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import DocumentFieldHint from '@/components/documents/DocumentFieldHint.vue'
@@ -3248,15 +3249,12 @@ const tipDismissed = ref(false)
                     @rule-applied="(r: PostingRule) => applyItemRule(it, r)" />
                   <label class="flex items-center gap-2">
                     <span class="shrink-0">{{ t('purchase_invoice.items.vat_classification') }}</span>
-                    <select v-model="it.vat_classification_code" :aria-label="t('purchase_invoice.items.vat_classification')"
-                      data-test="item-vat-classification"
-                      class="w-40 max-w-full h-8 px-1 border rounded bg-surface text-sm text-neutral-900"
-                      :class="itemClassDiffers(it) || itemVatConflict(it) ? 'border-warning-500' : 'border-neutral-300'">
-                      <option :value="null">{{ t('purchase_invoice.items.vat_classification_auto') }}</option>
-                      <option v-for="vc in vatClassificationOptions" :key="vc.id" :value="vc.code">
-                        {{ vc.code }} - {{ vc.label.length > 50 ? vc.label.slice(0, 50) + '…' : vc.label }}
-                      </option>
-                    </select>
+                    <VatClassificationSelect v-model="it.vat_classification_code"
+                      :aria-label="t('purchase_invoice.items.vat_classification')" data-test="item-vat-classification"
+                      class="w-40 max-w-full"
+                      :input-class="itemClassDiffers(it) || itemVatConflict(it) ? '!h-8 !border-warning-500' : '!h-8'"
+                      :classifications="vatClassificationOptions"
+                      :placeholder="t('purchase_invoice.items.vat_classification_auto')" />
                   </label>
                   <span v-if="itemVatConflict(it)" class="basis-full text-warning-700" :class="accountingView ? 'text-right' : ''" data-test="item-vat-conflict">
                     {{ t('purchase_invoice.items.vat_state_conflict', { code: itemVat(it).effectiveCode ?? '' }) }}
@@ -3427,14 +3425,11 @@ const tipDismissed = ref(false)
                   @rule-applied="(r: PostingRule) => applyItemRule(it, r)" />
                 <label class="mt-2 block text-xs text-neutral-600">
                   {{ t('purchase_invoice.items.vat_classification') }}
-                  <select v-model="it.vat_classification_code" :aria-label="t('purchase_invoice.items.vat_classification')"
-                    class="mt-1 w-full h-10 px-2 border rounded bg-surface text-sm"
-                    :class="itemClassDiffers(it) || itemVatConflict(it) ? 'border-warning-500' : 'border-neutral-300'">
-                    <option :value="null">{{ t('purchase_invoice.items.vat_classification_auto') }}</option>
-                    <option v-for="vc in vatClassificationOptions" :key="vc.id" :value="vc.code">
-                      {{ vc.code }} - {{ vc.label.length > 40 ? vc.label.slice(0, 40) + '…' : vc.label }}
-                    </option>
-                  </select>
+                  <VatClassificationSelect v-model="it.vat_classification_code"
+                    :aria-label="t('purchase_invoice.items.vat_classification')" class="mt-1 w-full"
+                    :input-class="itemClassDiffers(it) || itemVatConflict(it) ? '!border-warning-500' : ''"
+                    :classifications="vatClassificationOptions"
+                    :placeholder="t('purchase_invoice.items.vat_classification_auto')" />
                 </label>
                 <p v-if="itemVatConflict(it)" class="mt-1 text-xs text-warning-700">
                   {{ t('purchase_invoice.items.vat_state_conflict', { code: itemVat(it).effectiveCode ?? '' }) }}
@@ -3796,12 +3791,8 @@ const tipDismissed = ref(false)
           </div>
           <div>
             <label class="block text-xs text-neutral-500 mb-1">{{ t('purchase_invoice.classification.vat_classification') }}</label>
-            <select v-model="form.vat_classification_code" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
-              <option :value="null">— {{ t('purchase_invoice.classification.no_vat_class') }} —</option>
-              <option v-for="vc in vatClassificationOptions" :key="vc.id" :value="vc.code">
-                {{ vc.code }} - {{ vc.label.length > 60 ? vc.label.slice(0, 60) + '…' : vc.label }}
-              </option>
-            </select>
+            <VatClassificationSelect v-model="form.vat_classification_code" class="w-full"
+              :classifications="vatClassificationOptions" :placeholder="t('purchase_invoice.classification.no_vat_class')" />
             <div v-if="itemsDifferFromHeader" class="mt-1 flex flex-wrap items-center gap-2 text-xs text-warning-700" data-test="items-differ-from-header">
               <span>{{ t('purchase_invoice.classification.items_differ') }}</span>
               <button type="button" class="cursor-pointer px-2 h-7 inline-flex items-center gap-1 whitespace-nowrap rounded border border-warning-500 text-warning-700 hover:bg-warning-50"
