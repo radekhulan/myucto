@@ -25,6 +25,11 @@ export interface J6GroupCheckResult {
   unselected: number
   /** Řádky vyřazené z tohoto ověření tlačítkem „Vyřadit odmítnuté“ (zůstávají na rozhodnutí po řádku). */
   excluded: number
+  /**
+   * Všechny odmítnuté řádky: odeslané minus přijaté (rozhodnutí z ověření). `errors` jsou jen ukázka (server vrací
+   * nejvýš 20 chyb na dávku), vyřazení odmítnutých proto stojí na této úplné množině.
+   */
+  refusedIds: string[]
 }
 
 export interface J6GroupTemplate {
@@ -68,7 +73,7 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
     result.value = null
     failure.value = null
     done.value = 0
-    const out: J6GroupCheckResult = { revision, batches: [], writable: 0, refused: 0, errors: [], lines: {}, exceptions: 0, unselected: 0, excluded: 0 }
+    const out: J6GroupCheckResult = { revision, batches: [], writable: 0, refused: 0, errors: [], lines: {}, exceptions: 0, unselected: 0, excluded: 0, refusedIds: [] }
     try {
       let after: string | null = null
       do {
@@ -87,6 +92,8 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
             { revision, group: request.group, template: request.template, deductible: request.deductible, source_ids: ids })
           if (!active(current)) return null
           out.refused += checked.refused
+          const accepted = new Set(checked.decisions.map(decision => decision.source_id))
+          out.refusedIds.push(...ids.filter(id => !accepted.has(id)))
           out.errors.push(...checked.errors.slice(0, GROUP_ERROR_LIMIT - out.errors.length))
           Object.assign(out.lines, contextMap(checked.lines))
           if (checked.decisions.length) out.batches.push(checked.decisions)

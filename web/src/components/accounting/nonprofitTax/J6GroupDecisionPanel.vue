@@ -208,7 +208,7 @@ async function check(revision = props.draft.revision_no) {
 async function excludeRefused() {
   const result = writer.result.value
   if (!result || !result.refused || !result.writable || running.value) return
-  excluded.value = new Set([...(excluded.value ?? []), ...result.errors.map(error => error.source_id)])
+  excluded.value = new Set([...(excluded.value ?? []), ...result.refusedIds])
   writer.reset()
   await check(result.revision)
 }
