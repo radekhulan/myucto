@@ -118,14 +118,14 @@ function problem(key: string): string {
   return problems.value[key] ?? ''
 }
 function presetTitle() {
-  if (titles.value.length === 1 && title.value !== titles.value[0]) title.value = titles.value[0]!
+  if (titles.value.length === 1 && title.value !== titles.value[0]) title.value = autoFilled.title = titles.value[0]!
 }
 /** Jediná přípustná hodnota konečného režimu nebo způsobu se doplní sama, nepřípustná se vyprázdní (jako editor řádku). */
 function presetFixedTop() {
   for (const [key, field] of [['final_regime', finalRegime.value], ['final_method', finalMethod.value]] as const) {
     if (!field) continue
     const list = options(field, key)
-    if (list.length === 1) values.value[key] = list[0]!
+    if (list.length === 1) values.value[key] = autoFilled[key] = list[0]!
     else if (values.value[key] && !list.includes(values.value[key]!)) values.value[key] = ''
   }
 }
@@ -134,18 +134,22 @@ watch(() => [finalRegime.value, finalMethod.value].map((field, index) => field ?
 watch(facts, list => {
   for (const field of list) if (values.value[field.key] === undefined) values.value[field.key] = ''
 }, { immediate: true })
+/** Hodnoty, které doplnila jediná přípustná volba (titul, konečný režim, způsob), ne uživatel. */
+const autoFilled: Record<string, string> = {}
 /**
- * Otisk šablony a výběru. Prázdná pole se nepočítají: schéma převzaté po konfliktu (obnova s jiným postavením) doplní
- * nové pole prázdné a šablona se tím nemění.
+ * Otisk šablony a výběru. Prázdná pole ani hodnoty doplněné jedinou přípustnou volbou se nepočítají: schéma převzaté
+ * po konfliktu (obnova s jiným postavením) doplní nové pole prázdné nebo jedinou volbou a šablonu uživatele tím nemění.
  */
-const templateKey = computed(() => JSON.stringify([title.value, Object.entries(values.value).filter(([, value]) => value !== '' && value !== undefined)
+const templateKey = computed(() => JSON.stringify([title.value === autoFilled.title ? '' : title.value, Object.entries(values.value)
+  .filter(([key, value]) => value !== '' && value !== undefined && value !== autoFilled[key])
   .sort(([a], [b]) => a.localeCompare(b)), deductibleChoice.value, selected.value ? [...selected.value].sort() : null]))
 // Změna šablony nebo výběru zneplatní předchozí ověření: zapsat jde jen to, co se právě ověřilo. Hláška i nabídka
 // pokračování patřily předchozímu ověření nebo zápisu, nová šablona začíná ověřením.
 watch(templateKey, () => {
+  if (running.value) return
   problems.value = {}
   excluded.value = null
-  if (running.value) return
+  checkedSnapshot = undefined
   message.value = ''
   conflict.value = false
   if (phase.value !== 'idle') writer.reset()
@@ -168,7 +172,8 @@ function failedWith(value: unknown) {
   const code = apiErrorCode(value)
   conflict.value = CONFLICTS.has(code) || (value instanceof Error && value.message === 'nonprofitTaxJ6.groupRevisionChanged')
   message.value = conflict.value ? t('nonprofitTaxJ6.groups.conflict') : messageOf(value)
-  if (code === 'nonprofit_tax_draft_source_stale' || code === 'nonprofit_tax_draft_rules_changed') return emit('failed', value)
+  // Zastaralé podklady, změněná pravidla a koncept smazaný v jiné záložce řeší plocha (pruh obnovy, chyba konceptu).
+  if (code === 'nonprofit_tax_draft_source_stale' || code === 'nonprofit_tax_draft_rules_changed' || code === 'nonprofit_tax_draft_not_found') return emit('failed', value)
   // Odmítnutí podmínkou režimu (uzamčené období, návrhy obnovy, profil, právo): plocha koncept načte znovu, aby souhrn
   // skupin zablokoval a Pokračovat nevracelo dokola tutéž chybu.
   const status = (value as { response?: { status?: number } } | null)?.response?.status

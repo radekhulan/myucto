@@ -27,6 +27,11 @@ describe('J6 group constants match the server', () => {
     const codes = new Set(['J6DraftAvailability.php', 'J6LegalProfileMatch.php'].flatMap(file =>
       [...readFileSync(resolve(service, file), 'utf8').matchAll(/'(nonprofit_tax_[a-z_]+)'/g)].map(item => item[1]!)))
     codes.add('nonprofit_tax_draft_rules_changed')
+    // Nečitelný profil: J6DraftGate předá chybu čtení profilu (NonprofitLegalProfileService::assessmentContext) jako důvod.
+    const profile = readFileSync(resolve(service, '../NonprofitLegalProfileService.php'), 'utf8')
+    const context = profile.slice(profile.indexOf('function assessmentContext'), profile.indexOf('function', profile.indexOf('function assessmentContext') + 10))
+    for (const item of context.matchAll(/'(nonprofit_legal_profile_[a-z_]+)'/g)) codes.add(item[1]!)
+    for (const code of ['nonprofit_legal_profile_invalid', 'nonprofit_legal_profile_proof_invalid']) codes.add(code)
     for (const locale of [cs, en]) {
       const errors = (locale as { nonprofitTaxJ6: { errors: Record<string, string> } }).nonprofitTaxJ6.errors
       expect([...codes].filter(code => !errors[code])).toEqual([])

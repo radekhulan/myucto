@@ -77,7 +77,7 @@ describe('J6SourceGroups', () => {
   })
 
   it('shows the server reason when the group action is refused for another reason', async () => {
-    const wrapper = render({ capabilities: capabilities({ actions: { group: { allowed: false, code: 'nonprofit_tax_legal_profile_conflict', message: 'Syntetický důvod.' } } as never }) })
+    const wrapper = render({ capabilities: capabilities({ actions: { group: { allowed: false, code: 'nonprofit_tax_period_locked', message: 'Syntetický důvod.' } } as never }) })
     await flushPromises()
     expect(wrapper.find('[data-test="groups-blocked"]').text()).toBe('nonprofitTaxJ6.groups.blocked.notAllowed {"reason":"Syntetický důvod."}')
     expect(all(wrapper, 'group-row')[0]!.find('[data-test="group-decide"]').attributes('disabled')).toBeDefined()
@@ -88,8 +88,9 @@ describe('J6SourceGroups', () => {
       [{ source_stale: true }, 'sourceStale'], [{ reason_code: 'nonprofit_tax_draft_rules_changed' }, 'rulesChanged'],
       [{ source_complete: false }, 'sourceIncomplete'], [{ pending_proposals: 2 }, 'proposals'],
       [{ source_complete: false, reason_code: 'nonprofit_tax_draft_source_not_captured' }, 'sourceNotCaptured'],
+      [{ actions: { group: { allowed: false, code: 'nonprofit_tax_legal_profile_conflict', message: 'Syntetický konflikt.' } } as never }, 'profileConflict'],
     ]
-    const resolvable = ['sourceStale', 'rulesChanged', 'sourceNotCaptured', 'sourceIncomplete', 'proposals', 'noSchema', 'readOnly']
+    const resolvable = ['sourceStale', 'rulesChanged', 'sourceNotCaptured', 'profileConflict', 'sourceIncomplete', 'proposals', 'noSchema', 'readOnly']
     for (const [extra, block] of cases) {
       const wrapper = render({ capabilities: capabilities(extra), resolvable })
       await flushPromises()

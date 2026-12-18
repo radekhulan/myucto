@@ -410,6 +410,48 @@ describe('J6GroupDecisionPanel', () => {
     expect(find(wrapper, 'group-error').text()).toBe('nonprofitTaxJ6.groups.conflictSnapshot')
   })
 
+  it('keeps the conflict message when the adopted schema fills its only allowed value', async () => {
+    mocks.patchDecisions.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
+    mocks.getDraft.mockResolvedValue({ draft: { id: 11, revision_no: 5 }, capabilities: {} })
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    await find(wrapper, 'group-write').trigger('click')
+    await flushPromises()
+    // Nové postavení připouští jediný způsob zdanění: panel ho doplní sám, šablonu uživatele to nemění.
+    const single: J6DecisionTitleFields = { top: { ...top, final_method: { required: true, allowed: true, type: 'enum', values: ['return'] } }, facts: [] }
+    await wrapper.setProps({ schema: { ...schema, expense: kindSchema(['cost', 'excluded_cost'], { cost: single, excluded_cost: excluded }) } } as never)
+    await flushPromises()
+    expect(find(wrapper, 'group-error').text()).toBe('nonprofitTaxJ6.groups.conflict')
+    expect(find(wrapper, 'group-resume').exists()).toBe(true)
+  })
+
+  it('compares a conflict of a changed template with the current snapshot, not the one of the former template', async () => {
+    mocks.patchDecisions.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
+    const wrapper = render({ draft: { id: 11, revision_no: 4, source_input_hash: 'snapshot-a' } })
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    await wrapper.setProps({ draft: { id: 11, revision_no: 5, source_input_hash: 'snapshot-b' } } as never)
+    await find(wrapper, 'decision-evidence').setValue('Other synthetic evidence')
+    mocks.sourceGroupCheck.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
+    mocks.getDraft.mockResolvedValueOnce({ draft: { id: 11, revision_no: 6, source_input_hash: 'snapshot-b' }, capabilities: {} })
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-error').text()).toBe('nonprofitTaxJ6.groups.conflict')
+  })
+
+  it('hands a draft deleted meanwhile over to the page', async () => {
+    const gone = { response: { status: 404, data: { error: { code: 'nonprofit_tax_draft_not_found' } } } }
+    mocks.sourceGroupCheck.mockRejectedValueOnce(gone)
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('failed')).toEqual([[gone]])
+  })
+
   it('cannot be closed while the rows are being written, only stopped', async () => {
     let release: (value: unknown) => void = () => undefined
     mocks.patchDecisions.mockReturnValueOnce(new Promise(resolve => { release = resolve }))

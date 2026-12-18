@@ -651,14 +651,14 @@ const profileSelect = ref<HTMLSelectElement | null>(null)
  */
 const groupResolvable = computed<J6GroupBlock[]>(() => {
   const blocks: J6GroupBlock[] = []
-  if (props.canManage && draft.value) blocks.push('sourceStale', 'rulesChanged', 'sourceNotCaptured')
+  if (props.canManage && draft.value) blocks.push('sourceStale', 'rulesChanged', 'sourceNotCaptured', 'profileConflict')
   if ((current.value?.finding_count ?? 0) > 0) blocks.push('sourceIncomplete')
   if (props.canManage && draft.value && pendingProposals.value > 0) blocks.push('proposals')
   if (!profileLocked.value && !(draft.value && !editable.value)) blocks.push('noSchema')
   return blocks
 })
 async function resolveGroupBlock(block: J6GroupBlock) {
-  if (block === 'sourceStale' || block === 'rulesChanged' || block === 'sourceNotCaptured') return openRestore()
+  if (block === 'sourceStale' || block === 'rulesChanged' || block === 'sourceNotCaptured' || block === 'profileConflict') return openRestore()
   if (block === 'sourceIncomplete') {
     const findings = findingsPanel.value
     findings?.ensureSummary()

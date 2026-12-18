@@ -69,13 +69,13 @@ const blockReason = computed(() => {
   return te('nonprofitTaxJ6.errors.' + action.code) ? t('nonprofitTaxJ6.errors.' + action.code) : action.message ?? ''
 })
 const RESOLVE_ICONS: Partial<Record<J6GroupBlock, string>> = {
-  sourceStale: ICONS.uturn, rulesChanged: ICONS.uturn, sourceNotCaptured: ICONS.uturn, sourceIncomplete: ICONS.eye, proposals: ICONS.clipboardCheck, noSchema: ICONS.edit,
+  sourceStale: ICONS.uturn, rulesChanged: ICONS.uturn, sourceNotCaptured: ICONS.uturn, profileConflict: ICONS.uturn, sourceIncomplete: ICONS.eye, proposals: ICONS.clipboardCheck, noSchema: ICONS.edit,
 }
 /** Náprava blokace: obnova konceptu, zjištění, návrhy obnovy nebo postavení. Bez práva úprav není co napravit. */
 const resolveAction = computed(() => {
   const value = block.value
   if (!value || !RESOLVE_ICONS[value] || !(props.resolvable ?? []).includes(value)) return null
-  const restore = value === 'sourceStale' || value === 'rulesChanged' || value === 'sourceNotCaptured'
+  const restore = value === 'sourceStale' || value === 'rulesChanged' || value === 'sourceNotCaptured' || value === 'profileConflict'
   return { block: value, icon: RESOLVE_ICONS[value]!, disabled: restore && !!props.restoreDisabled, reason: restore ? props.restoreReason ?? null : null }
 })
 const groups = computed(() => [...merged.value.groups.values()].sort((a, b) => (a.account_code ?? '').localeCompare(b.account_code ?? '') || a.key.localeCompare(b.key)))
