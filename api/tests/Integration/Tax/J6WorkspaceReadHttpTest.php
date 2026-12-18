@@ -500,6 +500,8 @@ final class J6WorkspaceReadHttpTest extends TestCase
             'upserts' => [['source_id' => $giftId, 'cost_id' => $costId, 'payload' => ['amount_cents' => 5000, 'evidence' => 'Syntetická vazba']]]]);
         self::assertSame(200, $status, json_encode($patched));
 
+        $oneValid = $this->selects(fn () => $this->http('GET', $path . '/decisions', query: ['limit' => '1']));
+
         // Rozhodnutí k řádku jiné firmy a k řádku, který v deníku už není (zapsané přímo, mimo kontrolu snímku).
         [$foreign] = $this->company('CIZI', 'Cizí druh');
         $this->pdo->prepare("INSERT INTO journal_entries(supplier_id,period_id,entry_date,document_no,source_type,description,posted_at)
@@ -536,9 +538,8 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertSame(400, $status, 'Stránka s mapou řádků má strop 100 záznamů.');
 
         // Mapa se čte dávkou: počet dotazů nezávisí na počtu řádků stránky a přibude nejvýš o tři (řádky + seznam deníku).
-        $two = $this->selects(fn () => $this->http('GET', $path . '/decisions', query: ['limit' => '1']));
         $all = $this->selects(fn () => $this->http('GET', $path . '/decisions'));
-        self::assertSame($two, $all);
+        self::assertSame($oneValid, $all);
         self::assertLessThanOrEqual(3, $all - $none);
     }
 

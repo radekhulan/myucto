@@ -47,6 +47,7 @@ final class SystemWriteTokenGuardTest extends TestCase
         'Action/Eet/EetCertificatesAction.php' => 'certifikáty EET',
         'Action/InstanceAdmin/InstanceAdminAction.php' => 'správa instance',
         'Action/Invoice/UpdateInvoiceAction.php' => 'schopnost #355 rozlišuje kanál, ne bránu agendy',
+        'Action/License/LicenseSummaryAction.php' => 'obnova rozsahu licence správcem hostované instalace v přihlášené relaci',
         'Action/License/PurchaseCompleteAction.php' => 'licence',
         'Action/License/PurchaseStartAction.php' => 'licence',
         'Action/Logbook/OdometerSourceAction.php' => 'připojení účtu u výrobce vozidla',
