@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Import;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Export\IsdocExporter;
 use MyInvoice\Service\Invoice\TimeBilling;
@@ -341,7 +342,7 @@ final class IsdocParser
         }
 
         $itemBases = [];
-        foreach ($items as $item) {
+        foreach (InvoiceItemKind::amountLines($items) as $item) {
             if (($item['vat_rate'] ?? null) === null) {
                 return [];
             }
@@ -541,6 +542,19 @@ final class IsdocParser
         $unitPriceLocalRaw = $this->text($xpath, 'i:UnitPrice', $line) ?: '0';
         $unitPriceLocal = (float) $unitPriceLocalRaw;
         $preciseUnitPrice = $durationMinutes !== null || self::hasSubcentPrecision($unitPriceLocalRaw);
+        $description = $this->text($xpath, 'i:Item/i:Description', $line);
+        if ($description !== '' && $durationMinutes === null && (!$qtyEl instanceof \DOMElement || $quantity === 0.0)
+            && $unitPriceLocal === 0.0) {
+            $amounts = $xpath->query('i:LineExtensionAmount|i:LineExtensionAmountCurr|i:LineExtensionAmountTaxInclusive|i:LineExtensionAmountTaxInclusiveCurr|i:LineExtensionTaxAmount|i:LineExtensionTaxAmountCurr|i:UnitPriceTaxInclusive', $line);
+            $hasValue = false;
+            foreach ($amounts ?: [] as $amount) {
+                $hasValue = $hasValue || (float) $amount->textContent !== 0.0;
+            }
+            if (!$hasValue) {
+                return InvoiceItemKind::normalize(['item_kind' => InvoiceItemKind::TEXT, 'description' => $description])
+                    + ['vat_rate' => 0.0];
+            }
+        }
 
         // <LineExtensionAmount> = celková částka řádku bez DPH PO slevě. ISDOC 6.0.x
         // nemá na řádce dedikovaný discount element — sleva se promítá jen tím, že
@@ -622,7 +636,7 @@ final class IsdocParser
         }
 
         return [
-            'description'            => $this->text($xpath, 'i:Item/i:Description', $line),
+            'description'            => $description,
             // Kód položky prodávajícího: podle něj páruje pravidla výnosů vydaných faktur.
             'seller_item_code'       => $this->text($xpath, 'i:Item/i:SellersItemIdentification/i:ID', $line) ?: null,
             'item_ean'               => $this->text($xpath, 'i:Item/i:CatalogueItemIdentification/i:ID', $line) ?: null,

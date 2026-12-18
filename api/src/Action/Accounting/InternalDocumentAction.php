@@ -15,6 +15,7 @@ use MyInvoice\Service\Accounting\InternalDocumentException;
 use MyInvoice\Service\Accounting\InternalDocumentService;
 use MyInvoice\Service\Accounting\JournalLinkService;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Document\DocumentClone;
 use MyInvoice\Service\Export\CsvWriter;
 use MyInvoice\Service\IpMatcher;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -81,12 +82,36 @@ final class InternalDocumentAction
         });
     }
 
+    public function clone(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->guard($request, $response, 'accounting.journal.write', AccessLevel::WRITE, $err)
+            || !$this->requirePermission($request, $response, 'accounting', AccessLevel::READ, $err)) return $err;
+        return $this->run($request, $response, fn (): array => DocumentClone::internal(
+            $this->service->get($this->currentSupplierId($request), (int) $args['id']),
+            date('Y-m-d'),
+        ));
+    }
+
     public function create(Request $request, Response $response): Response
     {
         if (!$this->guard($request, $response, 'accounting.journal.write', AccessLevel::WRITE, $err)) return $err;
-        return $this->run($request, $response, function () use ($request) {
-            $doc = $this->service->create($this->currentSupplierId($request), $this->body($request), $this->userId($request));
-            $this->log($request, 'internal_document.created', (int) $doc['id']);
+        $body = $this->body($request);
+        try {
+            $sourceId = DocumentClone::sourceId($body);
+        } catch (\InvalidArgumentException $e) {
+            return Json::error($response, 'validation_failed', $e->getMessage(), 422);
+        }
+        if ($sourceId !== null && !$this->requirePermission($request, $response, 'accounting', AccessLevel::READ, $err)) return $err;
+        return $this->run($request, $response, function () use ($request, $sourceId, $body) {
+            $supplierId = $this->currentSupplierId($request);
+            if ($sourceId !== null) {
+                $this->service->get($supplierId, $sourceId);
+            }
+            $doc = $this->service->create($supplierId, $body, $this->userId($request),
+                $sourceId === null ? null : fn (int $id) => $this->log($request, 'internal_document.cloned', $id, ['source_id' => $sourceId]));
+            if ($sourceId === null) {
+                $this->log($request, 'internal_document.created', (int) $doc['id']);
+            }
             return $doc;
         }, 201);
     }

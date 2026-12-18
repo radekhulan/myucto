@@ -15,6 +15,27 @@ use MyInvoice\Infrastructure\Database\TransactionFailure;
 
 final class PayrollAbsenceDecisionService
 {
+    /** @param array<string,mixed> $absence */
+    private function missingShifts(array $absence): PayrollAbsenceShiftsMissingException
+    {
+        return new PayrollAbsenceShiftsMissingException(
+            (int) $absence['employment_id'],
+            (string) $absence['date_from'],
+            (string) $absence['date_to'],
+        );
+    }
+
+    /** @param array<string,mixed> $absence */
+    private function usesCalendarScheduleThroughout(array $absence, ?string $from = null, ?string $to = null): bool
+    {
+        return $this->absences->usesCalendarScheduleThroughout(
+            (int) $absence['supplier_id'],
+            (int) $absence['employment_id'],
+            $from ?? (string) $absence['date_from'],
+            $to ?? (string) $absence['date_to'],
+        );
+    }
+
     private const SAVEPOINT = 'payroll_absence_decision';
 
     public function __construct(
@@ -99,8 +120,15 @@ final class PayrollAbsenceDecisionService
                     $absence,
                     false,
                     AbsenceHolidayTreatment::ExcludeFromLeave,
+                    requireCalendarCoverage: true,
                 );
                 $minutes = array_sum(array_column($segments, 'eligible_minutes'));
+                if ($minutes === 0) {
+                    if ($this->usesCalendarScheduleThroughout($absence)) {
+                        throw new \InvalidArgumentException('Dovolenou lze čerpat pouze v rozvržené pracovní době. Ve zvolených dnech není podle rozvrhu co čerpat.');
+                    }
+                    throw $this->missingShifts($absence);
+                }
                 $calculation = $this->leave->recordTaken(
                     $absence,
                     $minutes,
@@ -167,12 +195,10 @@ final class PayrollAbsenceDecisionService
                     $absence,
                     $userId,
                 );
-                if ($strict && ($calculation['warning'] ?? null) === 'obstacle_without_published_shifts') {
-                    throw new PayrollAbsenceShiftsMissingException(
-                        (int) $absence['employment_id'],
-                        (string) $absence['date_from'],
-                        (string) $absence['date_to'],
-                    );
+                if ($strict && ($calculation['warning'] ?? null) === 'obstacle_without_published_shifts'
+                    && !$this->usesCalendarScheduleThroughout($absence)
+                ) {
+                    throw $this->missingShifts($absence);
                 }
             }
             // § 97 zák. č. 187/2006 Sb.: lhůta NEMPRI běží od události, ne
@@ -334,18 +360,19 @@ final class PayrollAbsenceDecisionService
                 $absence,
                 $firstWorked,
                 AbsenceHolidayTreatment::CompensateSickness,
+                requireCalendarCoverage: true,
             );
+            $tail = ($segments === [] || $strict)
+                ? $this->absences->publishedShiftSegmentsBeyondSicknessWindow($absence, $firstWorked, requireCalendarCoverage: true)
+                : [];
             if ($segments === []) {
                 $bounds = $this->absences->absenceBounds($absence, $firstWorked);
                 $windowEmpty = $bounds['window_to'] < $bounds['from'];
                 if (!$windowEmpty
-                    && $this->absences->publishedShiftSegmentsBeyondSicknessWindow($absence, $firstWorked) === []
+                    && $tail === []
+                    && !$this->usesCalendarScheduleThroughout($absence, $bounds['from']->format('Y-m-d'), $bounds['to']->format('Y-m-d'))
                 ) {
-                    throw new PayrollAbsenceShiftsMissingException(
-                        (int) $absence['employment_id'],
-                        (string) $absence['date_from'],
-                        (string) $absence['date_to'],
-                    );
+                    throw $this->missingShifts($absence);
                 }
                 if (!$reduction->isNone()) {
                     throw new \InvalidArgumentException(

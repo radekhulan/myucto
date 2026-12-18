@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\PurchaseInvoice;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Http\GuardsDocumentLock;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SessionOnlyAccountingAct;
@@ -117,7 +118,7 @@ final class SetPurchaseInvoiceExpenseKindsAction
         }
 
         $current = [];
-        foreach ((array) ($existing['items'] ?? []) as $item) {
+        foreach (InvoiceItemKind::amountLines((array) ($existing['items'] ?? [])) as $item) {
             $current[(int) $item['id']] = $item;
         }
         $sources = $this->db->pdo()->prepare(

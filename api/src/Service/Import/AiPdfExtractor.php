@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Import;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Bootstrap;
 use MyInvoice\Http\IsoDate;
 use MyInvoice\Infrastructure\Config\Config;
@@ -666,6 +667,16 @@ final class AiPdfExtractor
     private function createDraft(array $data, int $supplierId, int $userId, int $vendorId, ?bool $vendorIsVatPayer = null, bool &$existed = false, bool $requireReview = false, bool $withoutItems = false): int
     {
         $existed = false;
+        $textRows = [];
+        $amountPosition = 0;
+        foreach ($data['items'] as $line) {
+            if (InvoiceItemKind::isText($line)) {
+                $textRows[] = [$amountPosition, (string) $line['description']];
+            } else {
+                $amountPosition++;
+            }
+        }
+        $data['items'] = InvoiceItemKind::amountLines($data['items']);
         // Datum, ke kterému se páruje sazba — DUZP s fallbackem na vystavení, tedy
         // stejná definice „rozhodného data", jakou používá zbytek importní vrstvy.
         $rateDate = (string) ($data['tax_date'] ?? '') ?: (string) ($data['issue_date'] ?? date('Y-m-d'));
@@ -996,7 +1007,6 @@ final class AiPdfExtractor
         // Návrh NEZAPISUJEME na řádek — §DM „Návrh se ukáže v editoru, uživatel potvrdí,
         // neúčtovat naslepo". Uživateli ho doručí varování dokladu (níž).
         $kindProposals = array_filter($kindProposals, static fn (?ExpenseKindSuggestion $p): bool => $p !== null);
-        $expenseKindWarning = AiExpenseKindProposal::warningText($kindProposals, $items);
 
         // Reverse charge auto-detect: vendor je v EU/3.zemi A všechny řádky mají vat_rate=0
         // → typicky přenesená daňová povinnost (Čech přijímá službu/zboží ze zahraničí).
@@ -1150,6 +1160,24 @@ final class AiPdfExtractor
             $data['tax_date'] ?? null,
         );
 
+        if (!$withoutItems) {
+            foreach (array_reverse($textRows) as [$position, $text]) {
+                $index = min($position, count($items));
+                array_splice($items, $index, 0, [InvoiceItemKind::normalize([
+                    'item_kind' => InvoiceItemKind::TEXT, 'description' => $text,
+                ]) + ['vat_rate_id' => $defaultVatRateId]]);
+                $shifted = [];
+                foreach ($kindProposals as $key => $proposal) {
+                    $shifted[$key < $index ? $key : $key + 1] = $proposal;
+                }
+                $kindProposals = $shifted;
+            }
+            foreach ($items as $index => &$item) {
+                $item['order_index'] = $index;
+            }
+            unset($item);
+        }
+        $expenseKindWarning = AiExpenseKindProposal::warningText($kindProposals, $items);
         $payload = [
             'vendor_id'             => $vendorId,
             'vendor_is_vat_payer'   => $invoiceVendorIsVatPayer,
@@ -2223,6 +2251,7 @@ final class AiPdfExtractor
                     if ($desc === '') continue;
                     $placeholderItems[] = [
                         'description'            => $desc,
+                        'item_kind'              => InvoiceItemKind::isText($aiItem) ? InvoiceItemKind::TEXT : InvoiceItemKind::STANDARD,
                         'quantity'               => 0.0,
                         'unit'                   => (string) ($aiItem['unit'] ?? 'ks'),
                         'unit_price_without_vat' => 0.0,

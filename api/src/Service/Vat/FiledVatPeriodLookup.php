@@ -43,7 +43,7 @@ final class FiledVatPeriodLookup
      * `$includeSummaryReport = true` počítá i podané souhrnné hlášení (vynucená úprava
      * přes API token, která je přísnější než správce v relaci).
      */
-    public function describe(int $supplierId, string $refDate, bool $includeOss = true, bool $includeSummaryReport = false): ?string
+    public function describe(int $supplierId, string $refDate, bool $includeOss = true, bool $includeSummaryReport = false, bool $currentRead = false): ?string
     {
         $year = (int) substr($refDate, 0, 4);
         $month = (int) substr($refDate, 5, 2);
@@ -55,10 +55,10 @@ final class FiledVatPeriodLookup
         }
         foreach ($forms as [$form, $label]) {
             $variants = self::VARIANTS_BY_FORM[$form];
-            if ($this->submissions->findLatestForPeriod($supplierId, $form, $year, $month, null, $variants) !== null) {
+            if ($this->submissions->findLatestForPeriod($supplierId, $form, $year, $month, null, $variants, $currentRead) !== null) {
                 return sprintf('%s za %d/%d', $label, $month, $year);
             }
-            if ($this->submissions->findLatestForPeriod($supplierId, $form, $year, null, $quarter, $variants) !== null) {
+            if ($this->submissions->findLatestForPeriod($supplierId, $form, $year, null, $quarter, $variants, $currentRead) !== null) {
                 return sprintf('%s za Q%d %d', $label, $quarter, $year);
             }
         }
@@ -69,6 +69,7 @@ final class FiledVatPeriodLookup
             null,
             $quarter,
             self::VARIANTS_BY_FORM['ossei1'],
+            $currentRead,
         ) !== null) {
             return sprintf('OSS přiznání za %s', OssPeriod::quarterCode($refDate) ?? ('Q' . $quarter . ' ' . $year));
         }

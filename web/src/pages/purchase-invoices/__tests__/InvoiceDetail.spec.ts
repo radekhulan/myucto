@@ -1030,7 +1030,7 @@ describe('InvoiceDetail.vue — nabídka akcí', () => {
     expect(group('vendor')).toBe('common.action_groups.communication')
     expect(group('expense-template')).toBe('common.action_groups.accounting')
     expect(group('posting-rule')).toBe('common.action_groups.accounting')
-    for (const key of ['exp-pdf', 'exp-isdoc', 'exp-pohoda']) expect(group(key), key).toBe('common.action_groups.documents')
+    for (const key of ['clone', 'exp-pdf', 'exp-isdoc', 'exp-pohoda']) expect(group(key), key).toBe('common.action_groups.documents')
     const destructive = keysOf(items, 'destructive')
     expect(destructive).toContain('t-cancelled')
     for (const key of destructive) expect(items.find(a => a.key === key)?.variant, key).toBe('danger')

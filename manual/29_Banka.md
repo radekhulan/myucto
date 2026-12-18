@@ -753,7 +753,7 @@ Kromě ručního nahrání GPC/ABO nebo PDF ([§ 29.3](#293-krok-za-krokem-nahra
 |---|---|---|---|---|
 | **KB Business (KB+)** | 0100 | Extra služba API Business: OAuth2, ADAA (pohyby, Plus) nebo STATDA (výpisy KM, Basic) + BATCHDA (dávky) | ano | ano, se souhlasem `bpisp` ([§ 29.13.20.6](#2913206-kb-business-kb-rozsireni-o-odesilani-davek-batchda)) |
 | **Fio banka** (ČR i SR) | 2010, 8330 | API token vázaný na konkrétní účet | ano | ano |
-| **ČSOB** | 0300 | CEB Business Connector: číslo smlouvy + komunikační certifikát | ano | ano |
+| **ČSOB** | 0300 | CEB Business Connector: číslo smlouvy + komunikační certifikát ([postup připojení](30_Bankovni_ucty.md#301151-csob-0300)) | ano | ano |
 | **Raiffeisenbank** | 5500 | Premium API: Client ID + certifikát | ano | ano |
 | **Česká spořitelna** | 0800 | Premium Accounts API v3 + Premium Payments API v1: OAuth2 Authorization Code | ano | ano, tuzemské CZK se souhlasem `siblings.payments`, podpis v George ([§ 30.11.5.2](30_Bankovni_ucty.md#301152-ceska-sporitelna-0800)) |
 | **Banka CREDITAS** | 2250 | Bearer token, volitelně mTLS certifikát | ano | ano |

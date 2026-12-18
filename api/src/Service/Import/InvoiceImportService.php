@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Import;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\ClientBankAccountRepository;
 use MyInvoice\Repository\InvoiceRepository;
@@ -2174,6 +2175,10 @@ final class InvoiceImportService
         $signSum = 0.0;
 
         foreach (array_values($items) as $i => $item) {
+            if (InvoiceItemKind::isText($item)) {
+                $plan['rows'][] = InvoiceItemKind::normalize($item) + ['order_index' => $i];
+                continue;
+            }
             $label = 'Položka č. ' . ($i + 1);
             // Sazba, kterou nedá ani soubor, ani číselník, je tvrdá chyba dokladu.
             // Přetypování `null` na 0.0 by z ní udělalo osvobozené plnění — a nulová sazba
@@ -2750,7 +2755,15 @@ final class InvoiceImportService
     {
         if (empty($rows)) return;
 
-        $revenueAccounts = $this->revenueRuleAccounts($supplierId, array_values($rows));
+        $rows = array_values($rows);
+        $revenueAccounts = $this->revenueRuleAccounts($supplierId,
+            array_filter($rows, static fn (array $row): bool => !InvoiceItemKind::isText($row)));
+        $textRateId = InvoiceItemKind::textRowRateId($rows, $this->db->pdo());
+        $insertText = $textRateId > 0 ? $this->db->pdo()->prepare(
+            "INSERT INTO invoice_items (invoice_id, description, item_kind, quantity, unit, unit_price_without_vat,
+                 vat_rate_id, vat_rate_snapshot, total_without_vat, total_vat, total_with_vat, order_index)
+             SELECT ?, ?, 'text', 0, '', 0, id, rate_percent, 0, 0, 0, ? FROM vat_rates WHERE id = ?"
+        ) : null;
 
         // Názvy sloupců jsou zároveň klíči `OssItemDecision::toItemColumns()`, takže se
         // seznam a dosazované hodnoty nemohou rozejít pořadím.
@@ -2773,7 +2786,12 @@ final class InvoiceImportService
             . ')'
         );
 
-        foreach (array_values($rows) as $i => $row) {
+        foreach ($rows as $i => $row) {
+            if (InvoiceItemKind::isText($row)) {
+                if ($insertText === null) throw new \LogicException('Chybí výchozí sazba DPH.');
+                $insertText->execute([$invoiceId, $row['description'], $i, $textRateId]);
+                continue;
+            }
             $row = TimeBilling::normalizeInvoiceItem($row);
             $params = [
                 $invoiceId,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\PurchaseInvoice;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Http\GuardsDocumentLock;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SessionOnlyAccountingAct;
@@ -290,7 +291,7 @@ final class ChangePurchaseInvoiceVatTreatmentAction
 
         $items = [];
         $storedItems = [];
-        foreach ((array) ($existing['items'] ?? []) as $it) {
+        foreach (InvoiceItemKind::amountLines((array) ($existing['items'] ?? [])) as $it) {
             $storedItems[(int) $it['id']] = ($it['vat_classification_code'] ?? null) ?: null;
         }
         if (array_key_exists('items', $body)) {

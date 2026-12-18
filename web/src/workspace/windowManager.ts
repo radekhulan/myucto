@@ -94,7 +94,7 @@ export interface WorkspaceWindowManager {
   reauthorize: () => Promise<void>
   switchCompany: (id: number, to?: RouteLocationRaw) => Promise<void>
   focusPane: (id: PaneId) => void
-  updateFrames: () => void
+  updateFrames: (refreshAuth?: boolean) => void
 }
 
 export function createWindowManager(options: WindowManagerOptions): WorkspaceWindowManager {
@@ -793,7 +793,10 @@ export function createWindowManager(options: WindowManagerOptions): WorkspaceWin
       }
     }),
     focusPane: id => windowFor(id)?.surface?.focus(),
-    updateFrames: () => { for (const runtime of runtimes.values()) runtime.surface?.update(); positionSurfaces() },
+    updateFrames: (refreshAuth = false) => {
+      for (const runtime of runtimes.values()) runtime.surface?.update(refreshAuth && runtime.state.paneId !== null)
+      positionSurfaces()
+    },
     destroy: () => {
       destroyed = true
       clearTimeout(staleTimer)

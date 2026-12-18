@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Validation;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
+
 use MyInvoice\Http\IsoDate;
 use MyInvoice\Service\Tax\Vat\EuAcquisitionTaxDate;
 use MyInvoice\Support\PaymentMethods;
@@ -144,29 +146,7 @@ final class PurchaseInvoiceValidation
             }
         }
 
-        // Items
-        $items = $data['items'] ?? [];
-        if (!is_array($items)) {
-            $err['items'][] = 'items musí být pole';
-        } else {
-            foreach (array_values($items) as $i => $item) {
-                if (!is_array($item)) {
-                    $err["items.{$i}"][] = 'Neplatná položka';
-                    continue;
-                }
-                $itemErrors = InvoiceAmountPolicy::validateItem($item, $i);
-                if (!empty($itemErrors)) {
-                    $err = array_merge($err, $itemErrors);
-                }
-                // VAT rate musí existovat v číselníku
-                if ($vatRates !== null) {
-                    $rateId = (int) ($item['vat_rate_id'] ?? 0);
-                    if ($rateId === 0 || !array_key_exists($rateId, $vatRates)) {
-                        $err["items.{$i}.vat_rate_id"][] = 'Neznámá DPH sazba';
-                    }
-                }
-            }
-        }
+        $err = array_merge($err, self::items($data['items'] ?? [], $vatRates));
 
         $advance = (float) ($data['advance_paid_amount'] ?? 0);
         if ($advance < 0) {
@@ -180,6 +160,40 @@ final class PurchaseInvoiceValidation
             }
         }
 
+        return $err;
+    }
+
+    public static function items(mixed $items, ?array $vatRates): array
+    {
+        $err = [];
+        if (!is_array($items)) {
+            $err['items'][] = 'items musí být pole';
+        } else {
+            foreach (array_values($items) as $i => $item) {
+                if (!is_array($item)) {
+                    $err["items.{$i}"][] = 'Neplatná položka';
+                    continue;
+                }
+                $itemErrors = InvoiceAmountPolicy::validateItem($item, $i, allowText: true);
+                if (InvoiceItemKind::isText($item)) {
+                    foreach (['quantity', 'unit_price_without_vat', 'duration_minutes'] as $field) {
+                        if (isset($item[$field]) && (!is_numeric($item[$field]) || (float) $item[$field] !== 0.0)) {
+                            $itemErrors["items.{$i}.{$field}"][] = 'U textového řádku vynechte množství, cenu a dobu trvání nebo zadejte nulu.';
+                        }
+                    }
+                }
+                if (!empty($itemErrors)) {
+                    $err = array_merge($err, $itemErrors);
+                }
+                // VAT rate musí existovat v číselníku
+                if ($vatRates !== null && !InvoiceItemKind::isText($item)) {
+                    $rateId = (int) ($item['vat_rate_id'] ?? 0);
+                    if ($rateId === 0 || !array_key_exists($rateId, $vatRates)) {
+                        $err["items.{$i}.vat_rate_id"][] = 'Neznámá DPH sazba';
+                    }
+                }
+            }
+        }
         return $err;
     }
 

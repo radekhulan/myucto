@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Stock;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Infrastructure\Database\Connection;
 use PDO;
 
@@ -125,10 +126,11 @@ final class StockReferenceGuard
             );
         } else {
             [$table, $parentColumn, $parentTable] = self::VIA_PARENT[$column];
+            $amountLine = $column === 'purchase_invoice_item_id' ? ' AND ' . InvoiceItemKind::sqlAmountLine('c') : '';
             $stmt = $this->db->pdo()->prepare(
                 "SELECT c.id FROM `{$table}` c
                    JOIN `{$parentTable}` p ON p.id = c.`{$parentColumn}`
-                  WHERE c.id IN ({$place}) AND p.supplier_id = ?"
+                  WHERE c.id IN ({$place}) AND p.supplier_id = ?{$amountLine}"
             );
         }
         $stmt->execute([...$ids, $supplierId]);

@@ -14,8 +14,11 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 const auth = reactive({
   isSuperadmin: true,
   isManagedInstallation: false,
+  license: null as { payroll_enabled: boolean, payroll_tier: string | null, payroll_users_licensed: number } | null,
   refresh: vi.fn(async () => undefined),
 })
+
+const supplier = reactive({ currentSupplier: { id: 1, payroll_enabled: false } })
 
 const api = {
   status: vi.fn(),
@@ -37,6 +40,7 @@ const api = {
 }
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => supplier }))
 vi.mock('@/api/license', () => ({ licenseApi: api }))
 vi.mock('@/api/instanceStatus', () => ({
   ensureInstanceDunning: vi.fn(async () => undefined),
@@ -115,6 +119,7 @@ async function mountPage() {
       { path: '/activation/purchase', component: { template: '<div />' } },
       { path: '/activation/license', component: { template: '<div />' } },
       { path: '/activation/terms', component: { template: '<div />' } },
+      { path: '/admin/settings', component: { template: '<div />' } },
       { path: '/hosting', component: { template: '<div />' } },
     ],
   })
@@ -129,6 +134,8 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/activation/purchase')
   vi.stubGlobal('confirm', () => true)
   auth.isSuperadmin = true
+  auth.license = null
+  supplier.currentSupplier.payroll_enabled = false
   auth.refresh.mockClear()
   for (const fn of Object.values(api)) fn.mockReset()
   api.resumePendingChanges.mockResolvedValue([])
@@ -343,5 +350,28 @@ describe('zrušené, ale zaplacené předplatné', () => {
     expect(button.text()).toContain('license.pay_other_card_cta')
     expect(button.attributes('href')).toBe(PAY_URL)
     expect(api.changePayroll).not.toHaveBeenCalled()
+  })
+
+  it('po úhradě mimo aplikaci obnoví mzdová oprávnění a odkáže na zapnutí mezd ve firmě', async () => {
+    auth.license = { payroll_enabled: false, payroll_tier: null, payroll_users_licensed: 0 }
+    api.status.mockResolvedValue({
+      ...status(invoicePaid({ state: 'active', auto_renew: true })),
+      payroll_features: true,
+      payroll_enabled: true,
+      payroll_tier: 'up_to_25',
+      payroll_max_employees: 25,
+    })
+
+    const wrapper = await mountPage()
+    const payroll = wrapper.get('#payroll-addon')
+    expect(api.status).toHaveBeenCalledWith(undefined, true)
+    expect(auth.refresh).toHaveBeenCalledOnce()
+    expect(api.changePayroll).not.toHaveBeenCalled()
+    expect(payroll.get('a[href="/admin/settings?tab=accounting"]').text()).toBe('license.payroll_company_setup_cta')
+
+    supplier.currentSupplier.payroll_enabled = true
+    await flushPromises()
+    expect(payroll.find('a[href="/admin/settings?tab=accounting"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 })

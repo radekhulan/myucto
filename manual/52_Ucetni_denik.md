@@ -1368,7 +1368,9 @@ Dialog ukáže **řádky zápisu, který v deníku opravdu je**, a nechá je zm�
 i doplnit. U převzaté skupiny zobrazí všechny její členy a předvyplní jejich
 stávající řádky; potvrzení stornuje celou původní skupinu a zapíše nový předpis,
 i když skupina obsahuje jen jediný zápis. Zápis musí zůstat vyrovnaný (Σ MD = Σ Dal).
-U běžného zápisu rozhoduje o způsobu přeúčtování stav účetního období:
+U běžného zápisu rozhoduje o způsobu přeúčtování stav účetního období. Pro interní
+a pokladní doklady platí podmínky v [§ 52.14.15.4](#5214154-preuctovani-storno-smazani-a-vazba-na-denik)
+a [§ 32.11.6](32_Pokladna.md#32116-preuctovani-a-storno-dokladu).
 
 | Stav období | Co se stane |
 |---|---|
@@ -1940,6 +1942,11 @@ Tlačítkem **Rozdělit kontaci** rozdělíte protiúčet až na 50 řádků, na
 nájemné na nájem a zálohy na služby. Součet řádků musí přesně odpovídat částce
 položky. Účet pohledávky nebo závazku zůstává jeden v celé částce kvůli saldu
 a párování úhrad; protiúčet nesmí být shodný s ním ani začínat 315 nebo 325.
+
+Při volbě protiúčtu **343 nebo 349** včetně analytik vás editor upozorní,
+že ostatní položky nevstupují do přiznání k DPH. Upozornění platí i při rozdělení
+kontace a nebrání uložení. Zdanitelné plnění zadejte jako fakturu. Zaúčtované
+položky s těmito protiúčty najdete v měsíční kontrole s odkazem na konkrétní doklad.
 
 **Zaúčtovat** nejdřív ukáže dialog s řádky budoucího zápisu (MD a D s účty
 a částkami po doplnění z profilu druhu); chybí-li protiúčet, dialog na to upozorní.
@@ -2545,9 +2552,15 @@ a stav. Filtrovat jde podle stavu, druhu, partnera, období (datum dokladu od a 
 a textu (číslo, popis, partner, poznámka). Sloupce se řadí kliknutím na záhlaví.
 Tlačítko **Export CSV** stáhne doklady podle aktuálních filtrů.
 
-#### 52.14.15.4 Storno, smazání a vazba na deník
+#### 52.14.15.4 Přeúčtování, storno, smazání a vazba na deník
 
 - **Koncept** jde upravit i smazat.
+- **Zaúčtovaný doklad** opravíte přes **Přeúčtovat** v jeho detailu. Upravte řádky
+  kontace a ověřte, že součet MD odpovídá součtu Dal. Číslo dokladu, číslo zápisu
+  a datum se zachovají. Původní kontaci najdete v detailu v části **Historie zápisu**.
+- Přeúčtování vyžaduje otevřené a nezamčené účetní období. U zápisu z uzávěrky
+  nebo dokladu v zápočtu detail vysvětlí důvod blokace. Pro opravu stornem otevřete
+  **Stornovat**. Je-li doklad součástí zápočtu, opravte jej v agendě zápočtů.
 - **Zaúčtovaný doklad** stornujete v jeho detailu tlačítkem **Stornovat**. Vznikne
   protizápis k zápisu dokladu a doklad přejde do stavu **Stornováno**. Do zamčeného nebo
   uzavřeného období storno nepůjde, zvolte datum v otevřeném období.
@@ -2573,7 +2586,8 @@ Přílohy (dohodu o zápočtu, podklad k odpisu) připojíte v detailu dokladu v
 Seznam a detail vidí uživatel s přístupem k účetnictví. Koncept zakládá a upravuje,
 kdo smí zapisovat ruční zápisy; stejné oprávnění stačí na poznámku vystaveného dokladu,
 změna popisu potřebuje navíc zápis do účetnictví. Zaúčtování, storno a vytvoření dokladu
-nad ručním zápisem vyžadují oprávnění zaúčtovat v deníku. **Smazat i se zápisem** potřebuje
+nad ručním zápisem vyžadují oprávnění zaúčtovat v deníku. Pro přeúčtování je třeba
+také oprávnění zapisovat do účetnictví. **Smazat i se zápisem** potřebuje
 stejná oprávnění jako smazání zápisu v deníku.
 
 #### 52.14.15.6 Návrh od AI asistenta
@@ -2613,6 +2627,10 @@ zápisu v deníku a změní se i tam, proto to jde jen v otevřeném období (st
 popisu zápisu tužkou v deníku). Řádky kontace, částky a data zůstávají zamčené, jejich
 opravu řeší storno nebo smazání. Každá změna se zapíše do historie dokladu s hodnotou
 před a po.
+
+#### Kopírování interního dokladu
+
+V detailu interního dokladu nebo v nabídce **…** v jeho řádku seznamu zvolte **Kopírovat**. Otevře se formulář nového interního dokladu s dnešním datem, převzatým popisem, partnerem a kontací. Upravte potřebné údaje a uložte koncept. Číslo dokladu se přidělí při jeho zaúčtování. Přílohy, vazby na ostatní doklady a účetní zápis zůstávají u původního dokladu.
 
 #### 52.14.15.8 Krok za krokem: opakovaný interní doklad
 

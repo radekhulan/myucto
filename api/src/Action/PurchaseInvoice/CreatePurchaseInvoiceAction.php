@@ -22,6 +22,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\DocumentLockService;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Document\DocumentClone;
 use MyInvoice\Service\Ares\CrpDphClient;
 use MyInvoice\Service\Currency\CnbRateDeviationChecker;
 use MyInvoice\Service\Invoice\PurchaseInvoiceCalculator;
@@ -76,6 +77,26 @@ final class CreatePurchaseInvoiceAction
 
         $body = (array) ($request->getParsedBody() ?? []);
         unset($body['effective_cost_date']);
+        try {
+            $sourceId = DocumentClone::sourceId($body);
+        } catch (\InvalidArgumentException $e) {
+            return Json::error($response, 'validation_failed', $e->getMessage(), 422);
+        }
+        if ($sourceId !== null) {
+            if (!RequestAuthorization::allows($request, 'purchase_invoices.create', AccessLevel::WRITE)
+                || !RequestAuthorization::allows($request, 'purchase_invoices', AccessLevel::READ)) {
+                return Json::error($response, 'forbidden', 'Pro tuto akci nemáte oprávnění.', 403);
+            }
+            if ($this->repo->find($sourceId, $supplierId) === null) {
+                return Json::error($response, 'not_found', 'Přijatá faktura nenalezena.', 404);
+            }
+            $body['status'] = 'draft';
+            foreach (['submission_id', 'parent_purchase_invoice_id', 'advance_purchase_invoice_id', 'advance_purchase_invoice_ids',
+                'advance_paid_amount', 'advance_overpayment', 'paid_amount_invoice_ccy', 'paid_amount_payment_ccy',
+                'payment_currency_id', 'payment_exchange_rate', 'exchange_diff_base', 'receive_with_payment', 'vendor_snapshot'] as $field) {
+                unset($body[$field]);
+            }
+        }
         if (IsoDate::isBlank($body['received_at'] ?? null)) {
             unset($body['received_at'], $body['received_at_source']);
         }
@@ -320,6 +341,10 @@ final class CreatePurchaseInvoiceAction
                 );
             }
             $this->clients->markAsVendor((int) $vendor['id'], $supplierId);
+            if ($sourceId !== null) {
+                $this->logger->log('purchase_invoice.cloned', $userId, 'purchase_invoice', $id, ['source_id' => $sourceId],
+                    $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'), $supplierId);
+            }
             if ($ownTransaction) $pdo->commit();
         } catch (PurchaseInvoiceSubmissionException $e) {
             if ($ownTransaction && $pdo->inTransaction()) $pdo->rollBack();

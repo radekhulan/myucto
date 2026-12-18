@@ -339,7 +339,8 @@ final class AnonymizationPolicy
         'accounting_corrections' => ['final_credit' => 'keep', 'final_debit' => 'keep', 'model' => 'keep', 'prompt_version' => 'keep', 'reason' => 'text', 'suggested_credit' => 'keep', 'suggested_debit' => 'keep'],
         'accounting_document_series' => ['number_format' => 'keep', 'prefix' => 'keep'],
         'accounting_fixed_exchange_rates' => ['currency_code' => 'keep'],
-        'accounting_opening_balances' => ['account_code' => 'keep', 'note' => 'text'],
+        'accounting_opening_balances' => ['account_code' => 'keep', 'note' => 'text', 'dimensions' => 'keep', 'dimension_hash' => 'keep'],
+        'accounting_opening_xlsx_imports' => ['file_hash' => 'keep'],
         'accounting_periods' => ['approval_body' => 'text', 'approval_decision_ref' => 'text', 'approval_document_hash' => 'keep', 'created_reason' => 'keep'],
         // Hromadné úlohy účtování: řádky kontace před a po (kódy účtů a částky), popis a číslo
         // dokladu jako v deníku, důvody jsou strojové kódy.
@@ -767,6 +768,7 @@ final class AnonymizationPolicy
         'payroll_takeover_runs' => ['input_snapshot_hash' => 'keep', 'input_snapshot_json' => 'json', 'result_snapshot_hash' => 'keep', 'result_snapshot_json' => 'json', 'takeover_sources' => 'keep'],
         'payroll_time_entries' => ['series_key' => 'keep', 'source_hash' => 'keep', 'source_reference' => 'text', 'timezone_name' => 'keep'],
         'payroll_time_import_errors' => ['error_code' => 'keep', 'error_message' => 'text', 'field_name' => 'keep', 'row_hash' => 'keep'],
+        'payroll_daily_plan_import_rows' => ['payload_hash' => 'keep', 'note' => 'text'],
         'payroll_time_imports' => ['content_hash' => 'keep', 'original_name' => 'file_name'],
         'payroll_time_month_events' => ['jmhz_work_summary_hash' => 'keep', 'reason' => 'text', 'snapshot_hash' => 'keep'],
         'payroll_time_month_import_summaries' => ['content_sha256' => 'keep', 'sources_json' => 'json', 'values_json' => 'keep'],

@@ -22,6 +22,7 @@ final class TimeBillingPdfPresenter
             $rawUnitPrice = (float) ($item['unit_price_without_vat'] ?? 0);
 
             return [
+                'item_kind' => $item['item_kind'] ?? 'standard',
                 'description' => $item['description'] ?? '',
                 'stock_item_id' => isset($item['stock_item_id']) ? (int) $item['stock_item_id'] : null,
                 'quantity' => $quantity,

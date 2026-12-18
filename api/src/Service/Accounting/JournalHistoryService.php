@@ -55,6 +55,17 @@ final class JournalHistoryService
         $headers = $raw['headers'];
         $lines = $raw['lines'];
         $activity = $this->loadActivity($id);
+        $reposts = [];
+        $legacyActivity = [];
+        foreach ($activity as $item) {
+            if ($item['action'] === 'journal_entry.reposted' && isset($item['payload']['row_version'])) {
+                $reposts[(int) $item['payload']['row_version']] = array_intersect_key($item, array_flip([
+                    'action', 'user_id', 'user_name', 'created_at',
+                ]));
+            } else {
+                $legacyActivity[] = $item;
+            }
+        }
 
         $versions = [];
         $prevHeader = null;
@@ -102,13 +113,13 @@ final class JournalHistoryService
             // Vznik zápisu (první verze) nese autora taky (§ 35 odst. 3 ZoÚ: kdo a kdy
             // u každé verze): záznam zaúčtování v activity_log, jinak kdo zápis zaúčtoval.
             if ($prevHeader === null) {
-                $changedBy = $this->nearestActivity($activity, (string) $h['valid_from'], $usedActivity)
+                $changedBy = $this->nearestActivity($legacyActivity, (string) $h['valid_from'], $usedActivity)
                     ?? self::postedBy($h);
             } else {
                 $isReversalTransition = $prevHeader['reversed_by'] === null && $h['reversed_by'] !== null;
                 $changedBy = $isReversalTransition
                     ? $this->reversalActivity((int) $h['reversed_by'])
-                    : $this->nearestActivity($activity, (string) $h['valid_from'], $usedActivity);
+                    : ($reposts[(int) $h['row_version']] ?? $this->nearestActivity($legacyActivity, (string) $h['valid_from'], $usedActivity));
             }
 
             $versions[] = [

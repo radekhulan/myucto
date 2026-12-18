@@ -7,6 +7,7 @@
  * filtru; ten jde zvolit jen tehdy, když jich není víc, než kolik jedna akce zpracuje.
  * Textová pole se posílají se zpožděním, aby každý úhoz neposlal dotaz.
  */
+import VatClassificationSelect from '@/components/ui/VatClassificationSelect.vue'
 import { computed, onMounted, onUnmounted, reactive, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -269,12 +270,10 @@ onUnmounted(() => {
       </div>
       <div>
         <label class="block text-xs font-medium text-neutral-500 mb-1" for="bulk-items-vat-code">{{ t('bulk_actions.items_vat_code') }}</label>
-        <select id="bulk-items-vat-code" v-model="form.vatCode" :disabled="disabled"
-          class="w-full h-9 px-2 border border-neutral-300 rounded-md bg-surface" data-test="bulk-items-vat-code">
-          <option value="">{{ t('bulk_actions.items_any') }}</option>
-          <option value="none">{{ t('bulk_actions.items_vat_code_none') }}</option>
-          <option v-for="c in classifications" :key="c.id" :value="c.code">{{ c.code }} · {{ c.label }}</option>
-        </select>
+        <VatClassificationSelect input-id="bulk-items-vat-code" :model-value="form.vatCode"
+          @update:model-value="form.vatCode = $event ?? ''" :disabled="disabled" class="w-full" input-class="!h-9"
+          data-test="bulk-items-vat-code" :none-label="t('bulk_actions.items_vat_code_none')"
+          :classifications="classifications" :placeholder="t('bulk_actions.items_any')" />
       </div>
       <div>
         <label class="block text-xs font-medium text-neutral-500 mb-1" for="bulk-items-vat-rate">{{ t('bulk_actions.items_vat_rate') }}</label>

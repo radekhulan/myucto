@@ -215,11 +215,18 @@ final class PurchaseInvoiceValidationTest extends TestCase
         $invoice = ['document_kind' => 'invoice', 'total_without_vat' => 1000.0];
         self::assertSame([], PurchaseInvoiceValidation::warnings($invoice));
     }
-    /**
-     * Přijatá faktura textový řádek nezná a uloží ho jako běžnou položku. item_kind
-     * 'text' proto nesmí obejít kontroly položky (tady zákaz záporného množství
-     * i ceny zároveň), ani v SetPurchaseInvoiceItemsAction, která volá totéž pravidlo.
-     */
+
+    public function testTextAcceptsOnlyMissingOrZeroQuantityAndPrice(): void
+    {
+        $text = ['item_kind' => 'text', 'description' => 'Nadpis'];
+        foreach (['quantity', 'unit_price_without_vat', 'duration_minutes'] as $field) {
+            foreach ([1, -1, 'chyba'] as $value) {
+                self::assertArrayHasKey("items.0.{$field}", PurchaseInvoiceValidation::items([$text + [$field => $value]], []));
+            }
+        }
+        self::assertSame([], PurchaseInvoiceValidation::items([$text, $text + ['quantity' => 0, 'unit_price_without_vat' => '0.00']], []));
+    }
+
     public function testTextKindDoesNotBypassItemRules(): void
     {
         $data = $this->validBase();

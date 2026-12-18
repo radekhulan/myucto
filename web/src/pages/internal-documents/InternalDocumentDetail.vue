@@ -2,6 +2,7 @@
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import { computed, onMounted, ref, watch } from 'vue'
+import { documentCloneRoute } from '@/utils/documentClone'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { accountingApi, type ChartAccount } from '@/api/accounting'
@@ -20,6 +21,9 @@ import LinkedDocumentsPanel from '@/components/documents/LinkedDocumentsPanel.vu
 import AccrualSourcePanel from '@/components/accounting/AccrualSourcePanel.vue'
 import LockedPeriodAckModal from '@/components/accounting/LockedPeriodAckModal.vue'
 import InternalDocumentScheduleModal from '@/components/accounting/InternalDocumentScheduleModal.vue'
+import JournalEntryHistory from '@/components/accounting/JournalEntryHistory.vue'
+import RepostModal from '@/components/accounting/RepostModal.vue'
+import { useInPlaceRepost } from '@/composables/useInPlaceRepost'
 import { useLockedPeriodAck } from '@/composables/useLockedPeriodAck'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { journalSourceLabel } from '@/utils/codeLabel'
@@ -47,6 +51,25 @@ const lockedAck = useLockedPeriodAck()
 
 const canWrite = computed(() => auth.canWrite('accounting.journal.write'))
 const canPost = computed(() => auth.canWrite('accounting.journal.post'))
+const repost = useInPlaceRepost('internal-documents', () => {
+  const current = doc.value
+  return current?.id === id.value && current.status === 'posted' && current.journal_entry_id
+    && canPost.value && auth.canWrite('accounting') ? current.id : null
+})
+
+async function onReposted() {
+  repost.updated()
+  await load()
+  toast.success(t('accounting.repost.done'))
+}
+
+function openReverse() {
+  repost.open.value = false
+  reverseReason.value = ''
+  reverseDate.value = appIsoDate()
+  reverseOpen.value = true
+}
+
 const repeatOpen = ref(false)
 // Smazání zaúčtovaného dokladu i se zápisem: stejná práva jako smazání zápisu v deníku.
 const canDeletePosted = computed(() => canWrite.value && canPost.value && auth.canWrite('accounting'))
@@ -201,8 +224,12 @@ const actions = computed<ActionItem[]>(() => {
   return [
     { key: 'post', label: t('internal_documents.post'), icon: 'check', tier: 'primary', variant: 'success',
       show: current.status === 'draft' && canPost.value, disabled: busy.value, run: () => void post() },
+    { key: 'clone', label: t('common.clone_document'), icon: 'copy', tier: 'overflow', variant: 'neutral',
+      show: canWrite.value, to: documentCloneRoute('internal', current.id) },
     { key: 'edit', label: t('common.edit'), icon: 'edit', tier: 'secondary', variant: 'neutral',
       show: current.status === 'draft' && canWrite.value, to: { name: 'accounting-internal-document-edit', params: { id: id.value } } },
+    { key: 'repost', label: t('accounting.repost.action'), icon: 'cycle', tier: 'secondary', variant: 'warning',
+      show: repost.canRepost.value, disabled: busy.value, run: () => { if (!blockDemoMutation()) repost.open.value = true } },
     { key: 'journal', label: t('internal_documents.open_journal'), icon: 'doc', tier: 'secondary', variant: 'primary',
       show: !!current.journal_entry_id, to: { name: 'accounting-journal', query: { entry_id: String(current.journal_entry_id) } } },
     { key: 'repeat', label: t('internal_documents.schedules.repeat'), icon: 'cycle', tier: 'secondary', variant: 'neutral',
@@ -216,7 +243,7 @@ const actions = computed<ActionItem[]>(() => {
       show: current.status !== 'draft' && canWrite.value, disabled: busy.value, run: openText },
     { key: 'reverse', label: t('internal_documents.reverse'), icon: 'uturn', tier: 'overflow', variant: 'warning',
       show: current.status === 'posted' && canPost.value, disabled: busy.value,
-      run: () => { reverseReason.value = ''; reverseDate.value = appIsoDate(); reverseOpen.value = true } },
+      run: openReverse },
     { key: 'delete', label: t('common.delete'), icon: 'trash', tier: 'overflow', variant: 'danger',
       show: current.status === 'draft' && canWrite.value, disabled: busy.value, run: () => void remove() },
     { key: 'delete_posted', label: t('internal_documents.delete_posted'), icon: 'trash', tier: 'overflow', variant: 'danger',
@@ -252,6 +279,16 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
           <ActionBar :actions="actions" />
         </div>
       </div>
+
+      <div v-if="repost.blockedReason.value" class="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-warning-200 bg-warning-50 p-3 text-sm text-warning-800">
+        <p>{{ t(`accounting.repost.in_place_reasons.${repost.blockedReason.value}`) }}</p>
+        <button type="button" :class="btnOutline('warning')" @click="openReverse">
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.uturn" /></svg>
+          {{ t('accounting.repost.use_storno') }}
+        </button>
+      </div>
+      <RepostModal v-if="repost.open.value" :open="repost.open.value" source="internal-documents" :doc-id="doc.id"
+        :doc-label="doc.document_no" @close="repost.open.value = false" @reverse="openReverse" @reposted="onReposted" />
 
       <div class="grid gap-4 lg:grid-cols-3">
         <section data-density-card class="rounded-lg border border-neutral-200 bg-surface p-4 lg:col-span-2">
@@ -337,6 +374,9 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
       </section>
 
       <AccrualSourcePanel v-if="doc.status === 'posted' && auth.canRead('accounting.accruals')" class="mt-4 block" source-type="internal_document" :source-id="id" />
+
+      <JournalEntryHistory v-if="doc.journal_entry_id && auth.canRead('accounting')"
+        :key="`${doc.journal_entry_id}-${repost.revision.value}`" :entry-id="doc.journal_entry_id" />
 
       <LinkedDocumentsPanel v-if="auth.canRead('documents')" class="mt-4" entity-type="internal_document" :entity-id="id"
         :uploadable="canWrite" :readonly="!canWrite" :upload-folder-path="documentFolderPath" :title="t('internal_documents.attachments')" />

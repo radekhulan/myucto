@@ -22,6 +22,7 @@ import { useDemoMode } from '@/composables/useDemoMode'
 import { useDimensions } from '@/composables/useDimensions'
 import { formatMoney } from '@/composables/useFormat'
 import { appIsoDate } from '@/utils/date'
+import { documentCloneSource } from '@/utils/documentClone'
 import {
   autoBalanceAmount, autoBalanceIndex, balancingLine, emptyLine, isBalanced, lineTotals, resolvedLines,
   type DraftLine,
@@ -46,6 +47,8 @@ const pageId = useId()
 
 const editId = computed(() => Number(route.params.id || 0))
 const isEdit = computed(() => editId.value > 0)
+const copyFrom = computed(() => isEdit.value ? undefined : documentCloneSource(route.query.copy_from))
+const cloneReady = ref(false)
 const canPost = computed(() => auth.canWrite('accounting.journal.post'))
 const loading = ref(false)
 const saving = ref(false)
@@ -195,10 +198,11 @@ function errorMessage(e: any): string {
  *   doklad jde uložit jen jako koncept.
  */
 async function save(post = false) {
-  if (saving.value || blockDemoMutation()) return
+  if (loading.value || saving.value || (copyFrom.value && !cloneReady.value) || blockDemoMutation()) return
+  if (copyFrom.value) post = false
   error.value = ''
   if (!form.title.trim() || !form.document_date) { error.value = t('internal_documents.validation_required'); return }
-  const body = payload()
+  const body = { ...payload(), ...(copyFrom.value ? { cloned_from_id: copyFrom.value } : {}) }
   if (body.lines.some(line => !line.account_code || !(line.amount > 0))) { error.value = t('internal_documents.lines_incomplete'); return }
   if (post && !balanced.value) { error.value = t('internal_documents.not_balanced'); return }
   saving.value = true
@@ -275,6 +279,25 @@ async function load() {
           : [emptyLine('debit'), emptyLine('credit')]
         links.value = doc.document_links.map(link => ({ ...link, label: `${docTypeLabel(link.doc_type)} ${link.doc_title || `#${link.doc_id}`}` }))
       }))
+    } else if (copyFrom.value) {
+      const sourceId = copyFrom.value
+      cloneReady.value = false
+      requests.push(internalDocumentsApi.clonePreview(sourceId).then(doc => {
+        if (copyFrom.value !== sourceId) return
+        form.kind = doc.kind
+        form.title = doc.title
+        form.document_date = doc.document_date
+        form.entry_date = doc.entry_date
+        form.partner_id = doc.partner_id
+        form.partner_name = doc.partner_name || ''
+        form.note = doc.note || ''
+        lines.value = doc.lines.length ? doc.lines.map(line => ({
+          ...line, amount: Number(line.amount), cost_center: line.cost_center || '', dimensions: { ...line.dimensions },
+        })) : [emptyLine('debit'), emptyLine('credit')]
+        links.value = []
+        numberSeriesId.value = undefined
+        cloneReady.value = true
+      }))
     } else {
       const template = INTERNAL_DOCUMENT_TEMPLATES.find(tpl => tpl.key === route.query.template)
       if (template) applyTemplate(template)
@@ -288,6 +311,9 @@ async function load() {
 }
 
 onMounted(load)
+watch(copyFrom, id => {
+  if (id) void load()
+})
 const workEditor = useDocumentWorkEditor({
   ready: () => !loading.value,
   state: () => ({ form, lines: lines.value, links: links.value, series: numberSeriesId.value }),
@@ -456,7 +482,7 @@ const tipDismissed = ref(false)
       <p v-if="error" class="text-sm text-danger-600" role="alert" data-test="error">{{ error }}</p>
 
       <div class="flex flex-wrap gap-2">
-        <button v-if="canPost" type="button" :disabled="saving || !balanced" data-test="save-post" :class="btnFilled('success')" @click="save(true)">
+        <button v-if="canPost && !copyFrom" type="button" :disabled="saving || !balanced" data-test="save-post" :class="btnFilled('success')" @click="save(true)">
           <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
           {{ saving ? t('common.saving') : t('internal_documents.save_and_post') }}
         </button>

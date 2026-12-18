@@ -90,6 +90,10 @@ Přílohy jsou volitelné a **Chybí** neznamená chybu účetního dokladu.
 **Jak poznáte, že je hotovo:** faktura je v seznamu ve stavu **Koncept** a v hlavičce detailu je
 štítek **ISDOC** (strojově čitelný originál se uchová jako důkazní stopa).
 
+### Kopírování přijaté faktury
+
+V detailu faktury nebo v nabídce **…** v řádku seznamu zvolte **Kopírovat**. Formulář přenese dodavatele, položky a způsob zadání jejich cen. Datum vystavení se nastaví na dnešek. Před uložením doplňte číslo dokladu dodavatele a zkontrolujte variabilní symbol, DUZP, datum přijetí a platební údaje. Uložený koncept přijměte a zaúčtujte jako nový doklad. Originální soubor, přílohy, úhrady, párování a vazby na zálohy nebo opravovaný doklad patří k původní faktuře.
+
 ### 23.3.2 Z běžného PDF nebo fotky
 
 1. Otevřete `Nákup → Přijaté faktury` a klikněte na **+ Nová přijatá faktura**.
@@ -817,6 +821,14 @@ Tlačítkem **+ Přidat položku** přidáte řádek. U každého řádku se zad
 - volitelně klasifikační kód DPH pro výkazy DPH (sekce Daně, výchozí podle sazby).
 
 Souhrn dole se přepočítá automaticky po každé změně.
+
+Tlačítkem **+ Textový řádek** přidáte popisnou poznámku z dokladu, například číslo
+zakázky nebo nadpis skupiny položek. U běžné položky s vyplněným popisem a nulovým
+množstvím zvolte **Převést na textový řádek**. Popis se zachová. Text uvidíte v detailu
+a v PDF vystaveném z evidence. Na součty, DPH, kontrolní hlášení, účetní zápis, návrhy
+kontace ani příjem na sklad textové řádky nemají vliv. Při zápisu přes API u řádku
+s typem `text` vynechte množství, cenu a dobu trvání nebo zadejte nulu.
+Nenulové hodnoty aplikace odmítne, aby se z faktury omylem neztratila částka.
 
 #### Druh výdaje po jednotlivých řádcích
 

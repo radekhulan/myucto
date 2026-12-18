@@ -17,7 +17,7 @@ use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinkException;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks;
 use MyInvoice\Service\PurchaseInvoice\PurchaseItemReferenceException;
-use MyInvoice\Service\Validation\InvoiceAmountPolicy;
+use MyInvoice\Service\Validation\PurchaseInvoiceValidation;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -79,19 +79,7 @@ final class SetPurchaseInvoiceItemsAction
             return Json::error($response, 'validation_failed', 'items musí být pole', 400, ['fields' => ['items' => ['items musí být pole']]]);
         }
 
-        $vatRates = $this->repo->vatRateMap();
-        $errors = [];
-        foreach (array_values($items) as $i => $item) {
-            if (!is_array($item)) {
-                $errors["items.{$i}"][] = 'Neplatná položka';
-                continue;
-            }
-            $errors = array_merge($errors, InvoiceAmountPolicy::validateItem($item, $i));
-            $rateId = (int) ($item['vat_rate_id'] ?? 0);
-            if ($rateId === 0 || !array_key_exists($rateId, $vatRates)) {
-                $errors["items.{$i}.vat_rate_id"][] = 'Neznámá DPH sazba';
-            }
-        }
+        $errors = PurchaseInvoiceValidation::items($items, $this->repo->vatRateMap());
         if (!empty($errors)) {
             return Json::error($response, 'validation_failed', 'Validace selhala', 400, ['fields' => $errors]);
         }

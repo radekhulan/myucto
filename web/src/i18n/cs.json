@@ -644,6 +644,7 @@
     "eur_installment_components_required": "U každé splátky v EUR vyplňte doloženou jistinu, úrok a poplatek. Pro složku, která se neplatí, zadejte 0.",
     "counterparty_account": "Účet protistrany",
     "counterparty_account_placeholder": "předčíslí-číslo/kód banky nebo IBAN",
+    "vat_counter_warning": "Ostatní položky nevstupují do přiznání k DPH. Zdanitelné plnění zadejte jako fakturu.",
     "counterparty_account_hint": "Podle účtu se k položce nabízejí úhrady z banky.",
     "counterparty_account_invalid": "Zadejte účet protistrany ve tvaru předčíslí-číslo/kód banky nebo IBAN.",
     "counterparty_saved": "Účet protistrany uložen.",
@@ -8028,7 +8029,12 @@
         "hours_unit": "hodin",
         "standard_fund_hint": "Kolik hodin má měsíc na plný úvazek: 8 hodin za každý pracovní den včetně svátků v jinak pracovní den (pokyny MPSV). Předvyplněno ze zákonné týdenní doby (40 h) - přepište, pokud u vás platí kratší. U jednatele, společníka a člena orgánu (druh činnosti K a N až S) je podle pokynů MPSV 0.",
         "agreed_fund_hint": "Kolik hodin má za měsíc odpracovat tenhle člověk podle smlouvy.",
-        "agreed_fund_hint_agreement": "U dohody předpokládaný rozsah práce v měsíci včetně plánované dovolené. Bez rozvrhu směn se navrhuje odpracovaná doba, ne týdenní úvazek z karty.",
+        "agreed_fund_hint_agreement": "U dohody potvrďte předpokládanou práci v měsíci včetně plánované dovolené. Odhad z týdenní doby počítá pondělí až pátek včetně svátků. Při jiném rozvrhu ho upravte.",
+        "fund_source_calendar": "Zdroj návrhu 10260 je pracovní kalendář.",
+        "fund_source_worked": "Základem návrhu 10260 je odpracovaná doba a dovolená.",
+        "fund_source_weekly": "Návrh 10260 vychází ze sjednané týdenní doby.",
+        "fund_source_manual": "Hodnotu 10260 jste upravili ručně.",
+        "use_weekly_estimate": "Použít odhad {hours} h ({weekly} h týdně × {days} dní / 5)",
         "holiday_hours_hint": "Svátky v jinak pracovní dny: {hours} h. Nezadávejte je do neodpracovaných hodin níže - aplikace je při schválení přičte k celkovým i placeným neodpracovaným hodinám sama (pokyny MPSV k 10275 a 10276)."
       },
       "bulk": {
@@ -8130,11 +8136,18 @@
       },
       "plan_shifts": {
         "action": "Rozvrhnout směny podle kalendáře",
-        "short_hint": "Naplánuje směny na pracovní dny. Potřebné jen pro náhradu mzdy při nemoci a dovolené u nepravidelné pracovní doby.",
-        "hint": "Založí publikované směny na všechny pracovní dny měsíce podle pracovního kalendáře vztahu (bez kalendáře pondělí až pátek po 8 h). Dny, které už směnu mají, přeskočí. Směny potřebuje náhrada mzdy při DPN i za dovolenou.",
-        "nothing": "Všechny pracovní dny měsíce už směnu mají.",
-        "done": "Založeno směn: {count} ({name}).",
-        "failed": "Rozvrh se zastavil po {count} směnách: {message}"
+        "short_hint": "Připraví směny z platného pracovního kalendáře.",
+        "hint": "Zobrazí náhled směn pro pracovní dny podle kalendáře vztahu.",
+        "nothing": "V kalendáři pro tento měsíc nejsou další směny k rozvržení.",
+        "failed": "Rozvrh se zastavil po {count} směnách: {message}",
+        "existing_plan": "Přeskočeno. Vztah už má v tomto měsíci koncept nebo publikovanou směnu.",
+        "missing_calendar": "Přeskočeno. Chybí platný pracovní kalendář.",
+        "preview": "Náhled směn pro období {period}",
+        "start_time": "Začátek směn podle skutečného rozvrhu",
+        "count": "Směny v náhledu ({count})",
+        "confirm_hint": "Před publikováním zkontrolujte časy a seznam dnů podle písemného rozvrhu, se kterým zaměstnance seznamujete.",
+        "confirm": "Publikovat směny ({count})",
+        "bulk_done": "Publikované směny: {count}."
       },
       "grid": {
         "title": "Měsíční mřížka docházky",
@@ -8213,6 +8226,39 @@
         "failed": "Kalendář se nepodařilo uložit."
       },
       "import": {
+        "daily": {
+          "tab_entries": "Odpracovaný čas",
+          "tab_daily_plan": "Plán a nepřítomnosti po dnech",
+          "template_csv": "Stáhnout šablonu CSV",
+          "template_xlsx": "Stáhnout šablonu XLSX",
+          "template_failed": "Šablonu se nepodařilo stáhnout.",
+          "hint": "Směny se zapisují jako koncepty a nepřítomnosti jako žádosti. Chcete-li je rovnou publikovat nebo schválit, nastavte volby před náhledem.",
+          "drop_hint": "Přetáhněte sem soubor XLSX nebo klikněte pro výběr",
+          "publish": "Rovnou publikovat směny podle skutečného rozvrhu",
+          "approve": "Rovnou schválit nepřítomnosti, které splní podmínky",
+          "insurance_confirmed": "U všech importovaných neschopností je ověřena účast na nemocenském pojištění",
+          "benefit_excluded": "U všech importovaných neschopností je vyloučen souběh dávky",
+          "blocked": "V náhledu není žádný řádek připravený k uložení.",
+          "report": "Protokol importu č. {id}",
+          "replayed": "Tento import už byl použit.",
+          "type": {
+            "shift": "Směna",
+            "vacation": "Dovolená",
+            "employee_obstacle": "Lékař",
+            "dpn": "Nemoc",
+            "ocr": "OČR",
+            "unpaid_leave": "Neplacené volno",
+            "holiday": "Svátek"
+          },
+          "status": {
+            "draft": "Koncept",
+            "published": "Publikováno",
+            "requested": "Ke schválení",
+            "approved": "Schváleno",
+            "holiday": "Zákonný svátek ověřen",
+            "duplicate": "Již evidováno"
+          }
+        },
         "button": "Import",
         "title": "Import docházky",
         "hint": "CSV i XLSX: employment_code, volitelně employment_id, starts_at, ends_at, timezone, category, break_minutes a jedinečné external_id. Náhled nic nezapisuje; importuje se jen to, co předem uvidíte jako platné.",
@@ -9073,6 +9119,13 @@
       "actual_start": "Skutečný nástup",
       "fixed_end": "Doba určitá do",
       "weekly_hours": "Týdenní hodiny",
+      "work_schedule_mode": {
+        "label": "Rozvržení pracovní doby",
+        "calendar": "Rovnoměrně podle pracovního kalendáře",
+        "shift_plan": "Podle plánu směn",
+        "default": "Výchozí podle typu vztahu a úvazku",
+        "hint": "U rovnoměrného rozvrhu pokryje platný pracovní kalendář dny bez publikované směny. Zvolte režim podle skutečného rozvrhu."
+      },
       "leave_entitlement_weeks_override": "Výjimka z výměry dovolené (týdny)",
       "leave_entitlement_weeks_override_hint": "Ponechte prázdné pro převzetí firemní výměry. Minimum jsou 4 týdny.",
       "probable_earning_open": "Zadat pravděpodobný výdělek (§ 355 ZP)",
@@ -22374,6 +22427,9 @@
       "deactivated_due_to_usage": "Středisko je použité v účetních zápisech nebo šablonách, proto bylo pouze deaktivováno."
     },
     "posting_errors": {
+      "repost_cash_lines_fixed": "Přeúčtováním pokladního dokladu nelze měnit částky, strany MD a Dal ani počet řádků.",
+      "repost_cash_account_fixed": "Účet pokladny a účty DPH nelze přeúčtováním změnit.",
+      "repost_invalid_fields": "Přeúčtováním lze upravit jen povolené údaje kontace.",
       "generic": "Doklad se nepodařilo zaúčtovat.",
       "not_found": "Doklad nebyl nalezen.",
       "entry_not_found": "Doklad neexistuje.",
@@ -22421,6 +22477,16 @@
       "badge_tooltip": "Částku dokladu nese otevírací zápis ze dne {date}."
     },
     "repost": {
+      "cash_hint": "Upravte protiúčty nebo dimenze. Částky, data a údaje EET se opravují stornem dokladu.",
+      "use_storno": "Otevřít storno",
+      "in_place_reasons": {
+        "period_not_open": "Zápis je v uzavřeném období nebo v uzávěrce.",
+        "date_locked": "Datum zápisu nebo plnění spadá pod zámek účtování.",
+        "repost_vat_filed": "Za období tohoto plnění už bylo podáno přiznání k DPH nebo kontrolní hlášení.",
+        "repost_offset": "Doklad je součástí zápočtu. Opravu proveďte v agendě zápočtu.",
+        "repost_managed_entry": "Zaúčtování dokladu spravuje navazující účetní operace.",
+        "entry_reversed": "Zápis už byl stornován."
+      },
       "action": "Přeúčtovat",
       "title": "Přeúčtování dokladu",
       "document": "Doklad",
@@ -22724,6 +22790,8 @@
       "global": "Globální",
       "edit_title": "Úprava předkontace",
       "at_least_one": "Zadejte alespoň MD nebo Dal účet.",
+      "rounding_loss": "Zaokrouhlení - náklad",
+      "rounding_gain": "Zaokrouhlení - výnos",
       "vat_rates_title": "Účty DPH podle sazby",
       "vat_common": "Společný účet {account}",
       "vat_use_common": "Použít společný účet",
@@ -24885,6 +24953,7 @@
         "dimension_account_map_invalid": "Mapa účtotvorné dimenze míří na analytiku, která už neodpovídá syntetice (rodič, druh nebo daňová uznatelnost)",
         "cnb_rate_deviation": "Kurz na dokladu se odchyluje od denního kurzu ČNB",
         "payment_match_audit": "Spárované platby, které nesedí (měna, částka, kurzový rozdíl, protistrana)",
+        "other_item_vat_counter_account": "Protiúčet 343 nebo 349 v ostatních položkách mimo přiznání k DPH",
         "other_item_installments_overdue": "Splátky ostatních položek po splatnosti bez úhrady",
         "other_item_account_balance": "Zůstatek účtů ostatních pohledávek a závazků nesedí na otevřené položky",
         "clearing_accounts_open": "Zúčtovací (průběžné) účty s otevřeným zůstatkem k rozvahovému dni",
@@ -27724,6 +27793,8 @@
     "payroll_needs_purchase": "Mzdový doplněk je samostatně placený modul. Objednáte ho na MyÚčto.cz - po zaplacení se rozsah propíše do licence sám.",
     "payroll_buy_on_web": "Objednat mzdový doplněk na MyÚčto.cz",
     "payroll_change_success": "Mzdový doplněk byl změněn a nový rozsah licence je aktivní.",
+    "payroll_company_setup": "Mzdový doplněk je aktivní. V nastavení této firmy zaškrtněte Vést mzdy a změnu uložte. V menu se objeví sekce Mzdy.",
+    "payroll_company_setup_cta": "Otevřít nastavení firmy",
     "payroll_payment_failed": "Doplatek za změnu mezd se nepodařilo strhnout. Nový rozsah licence se aktivuje po úhradě.",
     "renewal_title": "Automatické prodlužování",
     "renewal_on": "Licence se automaticky prodlužuje",
@@ -28414,6 +28485,7 @@
     }
   },
   "common": {
+    "clone_document": "Kopírovat",
     "unsaved": {
       "title": "Neuložené změny",
       "message": "Formulář má neuložené změny. Chcete je zahodit a pokračovat?",
@@ -29799,6 +29871,8 @@
     "add_text_row": "+ Textový řádek",
     "text_row": "Textový řádek",
     "text_row_placeholder": "Text mezi položkami, třeba nadpis oddílu nebo poznámka",
+    "text_row_zero_quantity": "Řádek bez množství použijte jako textový řádek.",
+    "convert_to_text_row": "Převést na textový řádek",
     "text_row_hint": "Jen text na dokladu, do částek ani DPH nevstupuje.",
     "no_items": "Žádné položky.",
     "add_first": "Přidat první",
@@ -33582,6 +33656,7 @@
     "delete_confirm": "Opravdu smazat svátek {name}? Posun lhůt podání se tím změní všem firmám v instanci."
   },
   "vat_classifications": {
+    "report_targets": "Přiznání k DPH, řádky {lines} · KH, oddíl {section}",
     "hint": "Kódy MF ČR pro DPH přiznání (DPHDP3) a kontrolní hlášení (KH). Globální seed je read-only; můžete přidat vlastní kódy pro váš tenant.",
     "empty": "Žádné kódy.",
     "new": "Nový kód",
@@ -37936,6 +38011,75 @@
       "resolve_document_request": "Vyřešit požadavek"
     }
   },
+  "openingXlsx": {
+    "import_balance": "Importovat z Excelu",
+    "template": "Stáhnout šablonu XLSX",
+    "file": "Soubor XLSX",
+    "preview": "Zkontrolovat nanečisto",
+    "working": "Zpracovává se soubor XLSX…",
+    "balance_summary": "Řádků k načtení {count} · MD {debit} Kč · Dal {credit} Kč",
+    "fix_balance": "Součet MD a Dal se liší. Rozdíl opravte v tabulce před uložením.",
+    "confirm_account": "Založit analytický účet {account} s názvem „{name}“?",
+    "create_account": "Založit účet {account}",
+    "replace_balance": "Nahradit řádky v tabulce obsahem souboru?",
+    "load_rows": "Načíst do tabulky",
+    "dimensions": "Dimenze",
+    "dimension_placeholder": "typ=hodnota",
+    "invoice_import": "Import faktur",
+    "items_import": "Otevřené položky k datu zahájení",
+    "items_hint": "Použijte jednu šablonu pro aktuální agendu. Po kontrole nanečisto potvrďte doklady, dřívější úhrady a údaje nových partnerů.",
+    "report": "Protokol k datu {date}",
+    "download_report": "Stáhnout protokol",
+    "row_issue": "Řádek {row} · {message}",
+    "account": "Účet",
+    "balance_czk": "Otevírací stav v Kč",
+    "documents_czk": "Doklady v Kč",
+    "difference_czk": "Rozdíl v Kč",
+    "coverage_warning": "Součet dokladů se liší od otevírací rozvahy. Zkontrolujte účty a částky.",
+    "number": "Číslo dokladu",
+    "partner": "Partner",
+    "total": "Celkem",
+    "paid": "Dříve uhrazeno",
+    "remaining": "Zbývá uhradit",
+    "apply": "Potvrdit import ({count})",
+    "done": "Importováno dokladů {count}.",
+    "partner_role": "Doplní se role v adresáři",
+    "partner_source": {
+      "existing": "Existující karta",
+      "ares": "Nová karta z ARES",
+      "file": "Nová karta z tabulky",
+      "ares_not_found": "IČO nenalezeno v ARES, použije se název z tabulky"
+    },
+    "issue": {
+      "balance_amount": "Zadejte kladnou částku na MD nebo Dal.",
+      "balance_account": "Zkontrolujte účet {value}. Počáteční účet rozvažný doplňuje systém.",
+      "account_missing": "Účet {value} chybí v aktivní účtové osnově.",
+      "dimension": "Neplatná nebo opakovaná dimenze {value}.",
+      "duplicate_row": "Účet {value} se na stejné straně a se stejnými dimenzemi opakuje.",
+      "duplicate_document": "Doklad se opakuje v souboru nebo už existuje.",
+      "document_type": "Typ dokladu neodpovídá zvolené agendě.",
+      "document_number": "Zkontrolujte číslo dokladu a variabilní symbol. VS smí mít nejvýše 10 číslic.",
+      "document_date": "Zkontrolujte data. Vystavení a DUZP musí předcházet dni zahájení.",
+      "currency": "Zkontrolujte aktivní měnu a kladný kurz. CZK má kurz 1.",
+      "document_amount": "Zkontrolujte kladnou celkovou částku a zůstatek mezi nulou a celkovou částkou. Běžná faktura musí mít otevřený zůstatek.",
+      "document_account": "Zadejte aktivní účet 311, 321, 314 či 324 podle typu dokladu nebo jeho analytiku.",
+      "partner_identity": "Zkontrolujte IČO nebo název partnera.",
+      "partner_ambiguous": "V adresáři je více shodných karet nebo je karta archivovaná. Prověřte adresář.",
+      "partner_permission": "Chybí oprávnění k založení karty nebo doplnění její role.",
+      "partner_changed": "Karta partnera se mezitím změnila. Zopakujte náhled.",
+      "partner_not_found": "ARES IČO nenašel. Doplňte název partnera.",
+      "ares_unavailable": "ARES je dočasně nedostupný. Zopakujte kontrolu později."
+    },
+    "error": {
+      "opening_xlsx_duplicate": "Tento soubor již byl importován.",
+      "opening_xlsx_entry_missing": "Import vyžaduje zaúčtovanou otevírací rozvahu v otevřeném a nezamčeném období.",
+      "opening_xlsx_preview_changed": "Podklady importu se změnily nebo obsahují chyby. Zopakujte kontrolu nanečisto.",
+      "opening_xlsx_file": "Nahrajte soubor XLSX do velikosti 5 MB.",
+      "opening_xlsx_size": "Soubor musí obsahovat 1 až 500 datových řádků.",
+      "opening_xlsx_duplicate_document": "Mezitím vznikl doklad se stejným číslem. Zopakujte kontrolu nanečisto.",
+      "opening_xlsx_vat_rate": "V číselníku chybí česká nulová sazba DPH."
+    }
+  },
   "activation": {
     "title": "Aktivace podvojného účetnictví",
     "subtitle": "Bezpečně zkontrolujte a doúčtujte historii před zapnutím podvojného účetnictví.",
@@ -38313,7 +38457,7 @@
     "manual_work_time_unverifiable": "Ruční měsíční souhrn nedokládá konkrétní odpracované dny. Souběh nepřítomnosti a práce ověřte podle podkladů.",
     "title": "Absence a dovolená",
     "shifts_missing": {
-      "open": "Rozvrhnout směny v docházce"
+      "open": "Otevřít kalendář a směny v docházce"
     },
     "subtitle": "Evidence nepřítomností, snapshoty průměrného výdělku a auditovatelný ledger dovolené.",
     "manual_review": "Vyžaduje ruční kontrolu",

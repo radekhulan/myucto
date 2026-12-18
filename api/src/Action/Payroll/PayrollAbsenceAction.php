@@ -261,7 +261,9 @@ final class PayrollAbsenceAction
                     $e instanceof PayrollAbsenceShiftsMissingException => 'absence_shifts_missing',
                     $e instanceof PayrollAbsenceOverlapException => 'absence_overlap',
                     default => 'validation_failed',
-                }, 'message' => $e->getMessage()];
+                }, 'message' => $e->getMessage()] + ($e instanceof PayrollAbsenceShiftsMissingException
+                    ? ['employment_id' => $e->employmentId, 'period' => $e->period(), 'calendar_on' => $e->calendarMissing ? $e->dateFrom : null]
+                    : []);
             }
         }
         return Json::ok($response, [
@@ -358,6 +360,7 @@ final class PayrollAbsenceAction
             return Json::error($response, 'absence_shifts_missing', $e->getMessage(), 422, [
                 'employment_id' => $e->employmentId,
                 'period' => $e->period(),
+                'calendar_on' => $e->calendarMissing ? $e->dateFrom : null,
             ]);
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 422);

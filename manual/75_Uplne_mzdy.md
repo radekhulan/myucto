@@ -85,6 +85,9 @@ s docházkovým systémem), projděte měsíc podle kapitoly
 1. **Mzdový doplněk.** Přepínač **Vést mzdy** je dostupný jen s aktivovaným
    mzdovým doplňkem. Bez něj je v `Firma → Nastavení` tlačítko
    **Aktivovat mzdový doplněk**.
+   Po úhradě si hostovaná aplikace aktualizuje licenci automaticky. V sekci
+   **Mzdový doplněk** na stránce `Systém → Zakoupení` se zobrazí odkaz do nastavení
+   vybrané firmy, pokud v ní vedení mezd ještě není zapnuté.
 2. **Oprávnění k nastavení mezd.** Mzdy zapne jen uživatel s právem na
    nastavení mezd. Ostatní práva přidělte účetní podle toho, co bude dělat
    (přehled v [§ 75.7.9](#7579-opravneni)).

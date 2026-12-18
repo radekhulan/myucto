@@ -145,6 +145,9 @@ const inheritedAccount = computed(() =>
   originProfile.value?.[form.side === 'receivable' ? 'debit_account_code' : 'credit_account_code'] ?? null)
 const inheritedCounter = computed(() =>
   originProfile.value?.[form.side === 'receivable' ? 'credit_account_code' : 'debit_account_code'] ?? null)
+const vatCounterWarning = computed(() => isDoubleEntry.value && (splitPosting.value
+  ? postingLines.value.some(line => /^(343|349)/.test(line.account_code?.trim() ?? ''))
+  : /^(343|349)/.test((form.counter_account_code || inheritedCounter.value || '').trim())))
 const accountPlaceholder = computed(() => inheritedAccount.value
   ? t('other_items.posting.inherited_placeholder', { account: inheritedAccount.value })
   : t('other_items.posting.default_placeholder', { account: form.side === 'receivable' ? '315' : '325' }))
@@ -557,6 +560,9 @@ onMounted(async () => {
             <ChartAccountSelect v-model="form.counter_account_code" :accounts="accountChoices" :placeholder="counterPlaceholder" :disabled="accountsUnavailable" class="mt-1 block" />
           </label>
         </div>
+        <p v-if="vatCounterWarning" data-test="vat-counter-warning" role="status" class="mt-2 text-sm text-warning-700">
+          {{ t('other_items.vat_counter_warning') }}
+        </p>
         <div v-if="originSuggestion" class="mt-2 flex flex-wrap items-center gap-2 text-xs" data-test="origin-suggestion">
           <span class="text-neutral-600">{{ t('other_items.posting.suggested_for_kind', { kind: selectedKind?.name || t(`other_items.kind_by_side.${form.side}.${form.kind}`), debit: originSuggestion.debit, credit: originSuggestion.credit }) }}</span>
           <button type="button" :class="[btnOutlineSm('neutral'), 'whitespace-nowrap']" data-test="origin-suggestion-use" @click="applySuggestion">

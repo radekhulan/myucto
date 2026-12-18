@@ -14,6 +14,7 @@ use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Migration\Pohoda\PohodaStock;
 use MyInvoice\Service\Stock\StockItemIntrastatValidator;
 use MyInvoice\Service\Vat\VatStatusService;
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Service\Invoice\OverduePolicy;
 use MyInvoice\Service\Invoice\TimeBilling;
 use MyInvoice\Service\License\CommercialFeatureAccess;
@@ -713,7 +714,7 @@ final class PurchaseInvoiceRepository
     public function itemsFor(int $purchaseInvoiceId): array
     {
         $stmt = $this->db->pdo()->prepare(
-             'SELECT pii.id, pii.purchase_invoice_id, pii.description, pii.quantity, pii.duration_minutes, pii.unit,
+             'SELECT pii.id, pii.purchase_invoice_id, pii.description, pii.item_kind, pii.quantity, pii.duration_minutes, pii.unit,
                     pii.unit_price_without_vat, pii.vat_rate_id, pii.vat_rate_snapshot,
                     pii.total_without_vat, pii.total_vat, pii.total_with_vat,
                     pii.order_index, pii.vat_classification_code, pii.is_fixed_asset,
@@ -769,7 +770,7 @@ final class PurchaseInvoiceRepository
                     MIN(pii.expense_rule_id) AS rule_id
                FROM purchase_invoice_items pii
                JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
-              WHERE pii.purchase_invoice_id = ? AND pi.supplier_id = ?'
+              WHERE pii.purchase_invoice_id = ? AND pi.supplier_id = ? AND ' . InvoiceItemKind::sqlAmountLine('pii')
         );
         $stmt->execute([$purchaseInvoiceId, $supplierId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
@@ -886,7 +887,7 @@ final class PurchaseInvoiceRepository
             'SELECT vat_rate_snapshot, SUM(total_without_vat) AS base_amount,
                     SUM(total_vat) AS vat_amount
                FROM purchase_invoice_items
-              WHERE purchase_invoice_id = ?
+              WHERE purchase_invoice_id = ? AND ' . InvoiceItemKind::sqlAmountLine() . '
               GROUP BY vat_rate_snapshot'
         );
         $expectedStmt->execute([$purchaseInvoiceId]);
@@ -2609,7 +2610,7 @@ final class PurchaseInvoiceRepository
 
         $columns = implode(', ', StoredPurchaseItemColumns::COLUMNS);
         $old = $pdo->prepare(
-            "SELECT id, description, {$columns} FROM purchase_invoice_items
+            "SELECT id, description, item_kind, {$columns} FROM purchase_invoice_items
               WHERE purchase_invoice_id = ? ORDER BY order_index, id FOR UPDATE"
         );
         $old->execute([$purchaseInvoiceId]);
@@ -2620,7 +2621,9 @@ final class PurchaseInvoiceRepository
         PurchaseItemReferences::guardReceipts($pdo, $supplierId, array_values(array_diff_key($storedOrder, array_flip($matches))));
         $items = StoredPurchaseItemColumns::carryOver($items, $stored, $matches);
         $items = array_map(
-            static fn (array $item): array => TimeBilling::normalizeInvoiceItem($item),
+            static fn (array $item): array => InvoiceItemKind::isText($item)
+                ? InvoiceItemKind::normalize($item)
+                : TimeBilling::normalizeInvoiceItem($item),
             $items,
         );
         // Uložené řádky s tuzemským kódem a jejich daň PŘED přepisem: nezměněný řádek
@@ -2657,6 +2660,11 @@ final class PurchaseInvoiceRepository
         $replacementIds = [];
         $newOrder = [];
 
+        $insertText = $pdo->prepare(
+            "INSERT INTO purchase_invoice_items (purchase_invoice_id, description, item_kind, quantity, unit,
+                 unit_price_without_vat, vat_rate_id, vat_rate_snapshot, order_index)
+             VALUES (?, ?, 'text', 0, '', 0, ?, ?, ?)"
+        );
         $stmt = $pdo->prepare(
             'INSERT INTO purchase_invoice_items
                 (purchase_invoice_id, description, quantity, duration_minutes, unit, unit_price_without_vat,
@@ -2670,6 +2678,7 @@ final class PurchaseInvoiceRepository
         );
 
         $vatRates = $this->vatRateMap();
+        $textRateId = InvoiceItemKind::textRowRateId($items, $pdo, $vatRates);
 
         // Reverse charge + země dodavatele — určuje klasifikační kód:
         //   CZ vendor → '40'/'41'/'42' (tuzemsko podle sazby)
@@ -2744,7 +2753,16 @@ final class PurchaseInvoiceRepository
 
         $originCountries = $this->knownOriginCountries($items);
 
-        foreach (array_values($items) as $i => $item) {
+        foreach ($items as $i => $item) {
+            $orderIndex = (int) ($item['order_index'] ?? $i);
+            if (InvoiceItemKind::isText($item)) {
+                $insertText->execute([
+                    $purchaseInvoiceId, (string) $item['description'], $textRateId, $vatRates[$textRateId] ?? 0, $orderIndex,
+                ]);
+                $newOrder[(int) $pdo->lastInsertId()] = $orderIndex;
+                continue;
+            }
+
             $vatRateId = (int) ($item['vat_rate_id'] ?? 0);
             $rate = $vatRates[$vatRateId] ?? 0.0;
             $sid = isset($item['stock_item_id']) && $item['stock_item_id'] !== null && $item['stock_item_id'] !== ''
@@ -2785,7 +2803,6 @@ final class PurchaseInvoiceRepository
             [$accrualFrom, $accrualTo] = self::normalizeAccrualRange($item['accrual_from'] ?? null, $item['accrual_to'] ?? null);
             $posting = ItemPostingAccounts::normalizeInput($item);
 
-            $orderIndex = (int) ($item['order_index'] ?? $i);
             $stmt->execute([
                 $purchaseInvoiceId,
                 (string) ($item['description'] ?? ''),
@@ -4892,7 +4909,7 @@ final class PurchaseInvoiceRepository
     private function buildVatBreakdown(array $items): array
     {
         $buckets = [];
-        foreach ($items as $item) {
+        foreach (InvoiceItemKind::amountLines($items) as $item) {
             $rate = (float) ($item['vat_rate_snapshot'] ?? 0);
             $key = number_format($rate, 2, '.', '');
             if (!isset($buckets[$key])) {

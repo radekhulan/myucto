@@ -21,7 +21,7 @@ import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   accountingApi, postingErrorMessage,
-  type ChartAccount, type JournalPostingSource, type RepostPlan,
+  type ChartAccount, type JournalRepostSource, type RepostPlan,
 } from '@/api/accounting'
 import {
   dimensionsApi, compactDimensions,
@@ -41,7 +41,7 @@ import { useToast } from '@/composables/useToast'
 const props = defineProps<{
   open: boolean
   /** `bank-transactions` = bankovní pohyb; bankovní invarianty (221 = částka výpisu) hlídá server. */
-  source: JournalPostingSource
+  source: JournalRepostSource
   docId: number
   /** Popisek dokladu do hlavičky (číslo faktury, u banky popis pohybu). */
   docLabel?: string | null
@@ -52,11 +52,17 @@ const props = defineProps<{
   proposedAccounts?: { debit: string; credit: string } | null
 }>()
 
-const emit = defineEmits<{ close: []; reposted: []; dimensionsSaved: [] }>()
+const emit = defineEmits<{ close: []; reposted: []; dimensionsSaved: []; reverse: [] }>()
 
 const { t } = useI18n()
 const toast = useToast()
 const dims = useDimensions()
+const originSource = computed(() => {
+  const source = props.source
+  return source === 'cash-documents' || source === 'internal-documents' ? null : source
+})
+const cashSource = computed(() => props.source === 'cash-documents')
+const dimensionSource = computed(() => props.source === 'internal-documents' ? null : props.source)
 
 const dimHeader = ref<DimensionMap>({})
 const dimSaved = ref('{}')
@@ -66,21 +72,22 @@ const dimSaving = ref(false)
 let previewTimer: ReturnType<typeof setTimeout> | null = null
 let previewSeq = 0
 
-const dimsShown = computed(() => dims.enabled.value && dims.documentTypes.value.length > 0)
+const dimsShown = computed(() => dimensionSource.value !== null && dims.enabled.value && dims.documentTypes.value.length > 0)
 const dimsDirty = computed(() => JSON.stringify(compactDimensions(dimHeader.value)) !== dimSaved.value)
 const dimsRefused = computed(() => dimsDirty.value && dimPreview.value?.refused === true)
 const canSaveDimensions = computed(() =>
-  dimsShown.value && dims.canEdit.value && dimsDirty.value && !dimsRefused.value
+  !!originSource.value && dimsShown.value && dims.canEdit.value && dimsDirty.value && !dimsRefused.value
   && !dimPreviewLoading.value && !dimSaving.value && !saving.value)
 
 async function loadDimensions(): Promise<void> {
   dimHeader.value = {}
   dimSaved.value = '{}'
   dimPreview.value = null
-  if (!dims.enabled.value) return
+  const source = dimensionSource.value
+  if (!source || !dims.enabled.value) return
   try {
     await dims.load()
-    const data = await dimensionsApi.getDocument(props.source, props.docId)
+    const data = await dimensionsApi.getDocument(source, props.docId)
     dimHeader.value = { ...data.header }
     dimSaved.value = JSON.stringify(compactDimensions(data.header))
   } catch {
@@ -91,15 +98,18 @@ async function loadDimensions(): Promise<void> {
 /** Náhled, co ponesou řádky zápisu — počítá ho server stejnou cestou jako uložení. */
 function schedulePreview(): void {
   if (previewTimer) clearTimeout(previewTimer)
-  if (!dimsDirty.value) {
+  const source = dimensionSource.value
+  if (!source || !dimsDirty.value) {
+    previewSeq++
     dimPreview.value = null
+    dimPreviewLoading.value = false
     return
   }
   dimPreviewLoading.value = true
   previewTimer = setTimeout(async () => {
     const seq = ++previewSeq
     try {
-      const result = await dimensionsApi.previewDocument(props.source, props.docId, { header: dimHeader.value })
+      const result = await dimensionsApi.previewDocument(source, props.docId, { header: dimHeader.value })
       if (seq === previewSeq) dimPreview.value = result
     } catch {
       if (seq === previewSeq) dimPreview.value = null
@@ -113,11 +123,12 @@ watch(dimHeader, schedulePreview, { deep: true })
 onBeforeUnmount(() => { if (previewTimer) clearTimeout(previewTimer) })
 
 async function saveDimensionsOnly(): Promise<void> {
-  if (!canSaveDimensions.value) return
+  const source = dimensionSource.value
+  if (!source || !canSaveDimensions.value) return
   dimSaving.value = true
   error.value = ''
   try {
-    const result = await dimensionsApi.saveDocument(props.source, props.docId, { header: dimHeader.value })
+    const result = await dimensionsApi.saveDocument(source, props.docId, { header: dimHeader.value })
     toast.success(result.restamp.lines > 0
       ? t('dimensions.saved_restamped', { count: result.restamp.lines })
       : t('dimensions.saved'))
@@ -196,12 +207,16 @@ watch(() => [props.open, props.docId], ([open]) => {
 
 const proposalApplied = ref(false)
 
-function editableLines(source: Array<{ account_code: string | null; side: 'debit' | 'credit'; amount: number | string | null; is_red_storno?: boolean }>) {
+function editableLines(source: RepostPlan['lines']): EditorLine[] {
   return source.map(l => ({
     account_code: l.account_code ?? '',
     side: l.side,
-    amount: l.amount === null ? null : Number(l.amount),
+    amount: Number(l.amount),
     is_red_storno: l.is_red_storno,
+    account_locked: l.account_locked,
+    pair_no: l.pair_no,
+    cost_center: l.cost_center,
+    line_text: l.line_text,
   }))
 }
 
@@ -249,9 +264,10 @@ function applyProposal(): void {
 const postingChanged = computed(() => {
   if (!plan.value) return false
   if (description.value.trim() !== (plan.value.description ?? '').trim()) return true
-  const key = (ls: Array<{ account_code: string | null; side: string; amount: number | string | null; is_red_storno?: boolean }>) =>
-    ls.map(l => `${l.side}|${(l.account_code ?? '').trim()}|${Math.round(Number(l.amount ?? 0) * 100)}|${l.is_red_storno ? 1 : 0}`).sort().join(';')
-  return key(lines.value) !== key(plan.value.lines)
+  if (props.source === 'internal-documents') {
+    return JSON.stringify(lines.value) !== JSON.stringify(editableLines(plan.value.lines))
+  }
+  return linesKeyOf(lines.value) !== linesKeyOf(plan.value.lines)
 })
 
 function scheduleLinesPlan(): void {
@@ -303,6 +319,7 @@ const notesOnly = computed(() => notesPending.value && !postingChanged.value && 
 const canSubmit = computed(() => notesOnly.value
   ? !loading.value && !saving.value
   : !!plan.value && !blocked.value && !loading.value && !saving.value && !linesPlanLoading.value
+    && (originSource.value !== null || postingChanged.value || dimsDirty.value)
     && (editorRef.value?.valid ?? false)
     && (!needsShiftConfirm.value || confirmShift.value))
 
@@ -328,9 +345,13 @@ async function submit(): Promise<void> {
         side: l.side,
         amount: l.amount ?? 0,
         is_red_storno: l.is_red_storno,
+        ...(props.source === 'internal-documents' ? {
+          pair_no: l.pair_no || undefined,
+          line_text: l.line_text || undefined,
+          cost_center: l.cost_center || undefined,
+        } : {}),
       })),
-      description: description.value.trim() || null,
-      confirm_date_shift: confirmShift.value,
+      ...(originSource.value ? { description: description.value.trim() || null, confirm_date_shift: confirmShift.value } : {}),
       ...(plan.value?.posting_entries ? { expected_posting_entries: plan.value.posting_entries.map(({ id, row_version }) => ({ id, row_version })) } : {}),
       ...(dimsShown.value && dimsDirty.value ? { dimensions: { header: compactDimensions(dimHeader.value) } } : {}),
     })
@@ -338,6 +359,10 @@ async function submit(): Promise<void> {
     emit('close')
   } catch (e: any) {
     const code = e?.response?.data?.error?.code
+    if (code === 'repost_requires_storno') {
+      await load()
+      return
+    }
     error.value = code === 'split_in_locked_period' || code === 'invalid_dimension'
       ? (e?.response?.data?.error?.message || t('common.error'))
       : postingErrorMessage(t, e)
@@ -409,11 +434,14 @@ async function submit(): Promise<void> {
               ? t('accounting.repost.strategy_replace_in_place', { date: formatDate(effectivePlan.entry_date) })
               : t(`accounting.repost.strategy_${effectivePlan.strategy}`) }}
           </p>
-          <p v-if="blocked" class="mt-1">
+          <p v-if="blocked && originSource" class="mt-1">
             {{ t(`accounting.repost.blocked_${plan.reason_code === 'date_locked' ? 'date_locked' : 'period_not_open'}`, {
               date: plan.locked_until ? formatDate(plan.locked_until) : '',
               status: plan.period_status ?? '',
             }) }}
+          </p>
+          <p v-else-if="blocked" class="mt-1" data-test="in-place-repost-blocked">
+            {{ t(`accounting.repost.in_place_reasons.${plan.reason_code || 'repost_managed_entry'}`) }}
           </p>
           <p v-else-if="effectivePlan.strategy === 'reverse' && effectivePlan.tax_neutral_violation" class="mt-1"
             data-test="repost-violation">
@@ -455,11 +483,11 @@ async function submit(): Promise<void> {
              se týž zásah bude opakovat u každého dalšího dokladu. U bankovního
              pohybu je to zároveň jediné místo, kde se šablona ukazuje: řádek výpisu
              na ni místo nemá. -->
-        <PostingOriginRow :source="source" :doc-id="docId" />
+        <PostingOriginRow v-if="originSource" :source="originSource" :doc-id="docId" />
 
         <!-- Dimenze jsou jen analytika: samotná změna přeúčtování nepotřebuje a jde
              i tam, kde je přeúčtování zablokované (uzavřené období). -->
-        <section v-if="dimsShown" class="space-y-2 rounded-md border border-neutral-200 p-3" data-test="repost-dimensions">
+        <section v-if="dimsShown && (originSource || !blocked)" class="space-y-2 rounded-md border border-neutral-200 p-3" data-test="repost-dimensions">
           <h4 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('accounting.repost.dimensions_title') }}</h4>
           <DimensionFields v-model="dimHeader" :disabled="!dims.canEdit.value || saving || dimSaving" teleport />
           <p class="text-xs text-neutral-500">{{ t('accounting.repost.dimensions_hint') }}</p>
@@ -482,13 +510,15 @@ async function submit(): Promise<void> {
         </section>
 
         <template v-if="!blocked">
-          <label class="block text-sm">
+          <label v-if="originSource" class="block text-sm">
             <span class="block text-neutral-500 mb-1">{{ t('accounting.repost.description') }}</span>
             <input v-model="description" type="text"
               class="w-full h-10 px-2 border border-neutral-300 rounded-md text-sm" />
           </label>
 
-          <JournalLinesEditor ref="editorRef" v-model="lines" :accounts="accounts" list-id="repost-coa" />
+          <JournalLinesEditor ref="editorRef" v-model="lines" :accounts="accounts"
+            :posting-form="source === 'internal-documents' ? plan.posting_form : undefined"
+            :accounts-only="cashSource" list-id="repost-coa" />
 
           <!-- Posun data se NIKDY nedělá potichu: zamčené období nedovolí zapsat
                k původnímu datu, ale rozdíl v deníku uvidí až účetní závěrka. -->
@@ -502,25 +532,30 @@ async function submit(): Promise<void> {
             </span>
           </label>
 
-          <p class="text-xs text-neutral-500">{{ t('accounting.repost.hint') }}</p>
+          <p class="text-xs text-neutral-500">{{ t(cashSource ? 'accounting.repost.cash_hint' : 'accounting.repost.hint') }}</p>
         </template>
 
         <!-- Poznámky zápisu — tatáž komponenta jako v deníku a u bankovního pohybu.
              Ukládají se hned a nezávisle na přeúčtování (jdou psát i u zablokovaného);
              přeúčtování stornem je přenese na nový zápis. -->
-        <JournalEntryNotes ref="notesRef" :entry-id="plan.entry_id" data-test="repost-notes" />
+        <JournalEntryNotes v-if="originSource" ref="notesRef" :entry-id="plan.entry_id" data-test="repost-notes" />
       </template>
 
       <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-neutral-200">
         <button type="button" :class="btnOutline('neutral')" @click="emit('close')">
           {{ t('common.cancel') }}
         </button>
-        <button v-if="dimsShown && dims.canEdit.value && dimsDirty" type="button" :class="btnOutline('primary')"
+        <button v-if="originSource && dimsShown && dims.canEdit.value && dimsDirty" type="button" :class="btnOutline('primary')"
           class="whitespace-nowrap" :disabled="!canSaveDimensions" data-test="repost-save-dimensions" @click="saveDimensionsOnly">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.tag" /></svg>
           {{ dimSaving ? t('common.saving') : t('accounting.repost.save_dimensions_only') }}
         </button>
-        <button type="button" :class="btnFilled(notesOnly ? 'primary' : 'warning')" :disabled="!canSubmit" data-test="repost-submit" @click="submit">
+        <button v-if="blocked && !originSource && !plan?.already_reversed" type="button" :class="btnOutline('warning')"
+          @click="emit('reverse')">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.uturn" /></svg>
+          {{ t('accounting.repost.use_storno') }}
+        </button>
+        <button v-else type="button" :class="btnFilled(notesOnly ? 'primary' : 'warning')" :disabled="!canSubmit" data-test="repost-submit" @click="submit">
           {{ saving ? t('common.saving') : (notesOnly ? t('accounting.repost.save_note') : t('accounting.repost.confirm')) }}
         </button>
       </div>

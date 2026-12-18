@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Report;
 
+use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionException;
@@ -932,6 +933,7 @@ final class VatLedgerService
          LEFT JOIN currencies cur ON cur.id = i.currency_id
          {$voucherJoin}
              WHERE i.supplier_id = ?
+               AND NOT " . OpeningBalanceDocuments::xlsxImportedSql('invoice', 'i') . "
                AND {$statusFilter}
                AND i.invoice_type NOT IN ('proforma', 'penalty','rent_calendar','advance_calendar')
                {$ossFilter}
@@ -1352,6 +1354,7 @@ final class VatLedgerService
             : ['', '', ''];
         $statusFilter = $includeDrafts ? "pi.status != 'cancelled'" : "pi.status NOT IN ('draft', 'cancelled')";
         [$ownFilter, $ownParams] = self::idFilter('own.id', $invoiceIds);
+        $amountLine = InvoiceItemKind::sqlAmountLine('i');
         $projectionVatColumn = $this->db->hasColumn('purchase_invoice_items', 'import_projection_vat_czk')
             ? 'i.import_projection_vat_czk' : 'NULL';
         // Práh základní/snížená sazba pro fallback klasifikaci — per rok období.
@@ -1506,6 +1509,7 @@ final class VatLedgerService
                       -- celou, bez něj tedy položky VŠECH firem instalace na každé volání.
                       JOIN purchase_invoices own ON own.id = i.purchase_invoice_id AND own.supplier_id = ? {$ownFilter}
                      WHERE {$claimWindow}
+                       AND {$amountLine}
                        AND i.import_tax_excluded = 0
                        AND NOT EXISTS (
                                SELECT 1 FROM purchase_invoice_vat_allocations a
@@ -1524,6 +1528,7 @@ final class VatLedgerService
                    ) pii ON pii.purchase_invoice_id = pi.id
          LEFT JOIN currencies cur ON cur.id = pi.currency_id
              WHERE pi.supplier_id = ?
+               AND NOT " . OpeningBalanceDocuments::xlsxImportedSql('purchase_invoice', 'pi') . "
                AND {$statusFilter}
                -- Zálohová / proforma (advance) NENÍ daňový doklad → ven z DPH evidence,
                -- symetricky k výstupní straně (fetchSales: invoice_type != 'proforma').

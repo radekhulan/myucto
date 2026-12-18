@@ -110,6 +110,19 @@ describe('OtherItemEditor partner', () => {
     expect(m.update).toHaveBeenLastCalledWith(42, expect.objectContaining({ currency: 'EUR', exchange_rate: null, amount: 1200 }))
   })
 
+  it.each([
+    ['343.001', [], true],
+    [null, [{ account_code: '518', amount: 700 }, { account_code: '349.9', amount: 500 }], true],
+    ['518', [], false],
+  ] as const)('upozorní na protiúčet DPH %s i při rozdělení', async (counter, lines, warning) => {
+    m.supplier.accounting_mode = 'double_entry'
+    m.listAccounts.mockResolvedValue([])
+    m.get.mockResolvedValue({ ...(await m.get()), counter_account_code: counter, posting_lines: lines })
+    const wrapper = shallowMount(OtherItemEditor)
+    await flushPromises()
+    expect(wrapper.find('[data-test="vat-counter-warning"]').exists()).toBe(warning)
+  })
+
   it('načte uložený kurz a při rozdělení kontace používá přepočet v Kč', async () => {
     m.supplier.accounting_mode = 'double_entry'
     m.listAccounts.mockResolvedValue([])

@@ -96,6 +96,7 @@ final class PayrollEmploymentMergeService
         ],
         'payroll_time_month_import_summaries' => ['action' => self::MOVE, 'handler' => 'time_month_child'],
         'payroll_time_month_manual_summaries' => ['action' => self::MOVE, 'handler' => 'time_month_child'],
+        'payroll_daily_plan_import_rows' => ['action' => self::MOVE, 'unique' => ['work_on', 'row_kind']],
         'payroll_time_entries' => ['action' => self::MOVE, 'unique' => ['source_kind', 'source_hash']],
         // Kalendáře se přesunou, jen když je cíl nemá. Jinak platí kalendář
         // cíle a směny zdroje se na něj přepojí.
@@ -1180,6 +1181,7 @@ final class PayrollEmploymentMergeService
     private static function tableLabel(string $table): string
     {
         return match ($table) {
+            'payroll_daily_plan_import_rows' => 'řádek denního plánu stejného typu ve stejný den',
             'payroll_time_entries' => 'časový záznam docházky',
             'payroll_attendance_import_rows' => 'řádek téhož importu docházky',
             'payroll_employment_deferred_incomes' => 'odložený příjem za týž měsíc',

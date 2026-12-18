@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\PurchaseInvoice;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
+
 /**
  * Sloupce řádku přijaté faktury, které náhrada položek NEPOSLALA, se převezmou z uloženého řádku.
  *
@@ -70,6 +72,8 @@ final class StoredPurchaseItemColumns
                 $matches[$index] = $index;
             }
         }
+        $matches = array_filter($matches, static fn (int $old, int $new): bool =>
+            InvoiceItemKind::isText($stored[$old]) === InvoiceItemKind::isText($items[$new]), ARRAY_FILTER_USE_BOTH);
         $claims = array_count_values($matches);
 
         return array_filter($matches, static fn (int $index): bool => $claims[$index] === 1);

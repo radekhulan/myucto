@@ -5,6 +5,7 @@
  * (RequestAuthorization::canChangePurchaseVatTreatment), zámku období a podaném období
  * DPH; modal jen sbírá změny a provede uživatele potvrzeními, která server vyžádá.
  */
+import VatClassificationSelect from '@/components/ui/VatClassificationSelect.vue'
 import { computed, reactive, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -135,13 +136,8 @@ async function save() {
       </div>
       <div>
         <label :for="`${uid}-code`" class="block text-xs font-medium text-neutral-500 mb-1">{{ t('purchase_invoice.classification.vat_classification') }}</label>
-        <select :id="`${uid}-code`" v-model="header.vat_classification_code"
-          class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
-          <option :value="null">— {{ t('purchase_invoice.classification.no_vat_class') }} —</option>
-          <option v-for="vc in vatClassifications" :key="vc.id" :value="vc.code">
-            {{ vc.code }} - {{ vc.label.length > 50 ? vc.label.slice(0, 50) + '…' : vc.label }}
-          </option>
-        </select>
+        <VatClassificationSelect :input-id="`${uid}-code`" v-model="header.vat_classification_code" class="w-full"
+          :classifications="vatClassifications" :placeholder="t('purchase_invoice.classification.no_vat_class')" />
       </div>
     </div>
 
@@ -165,13 +161,10 @@ async function save() {
       <h4 class="text-xs font-medium text-neutral-600 mb-2">{{ t('purchase_invoice.vat_treatment.change.items') }}</h4>
       <div v-for="it in invoice.items" :key="it.id" class="flex flex-wrap items-center gap-2 py-1.5 border-t border-neutral-100 text-sm" data-test="vat-treatment-item">
         <span class="flex-1 min-w-40">{{ it.description }} <span class="text-xs text-neutral-500">{{ it.vat_rate_snapshot }}%</span></span>
-        <select v-if="it.id" v-model="itemCodes[it.id]" :aria-label="t('purchase_invoice.items.vat_classification')"
-          class="w-64 max-w-full h-9 px-2 border border-neutral-300 rounded-md bg-surface text-sm">
-          <option v-if="!it.vat_classification_code" value="">—</option>
-          <option v-for="vc in vatClassifications" :key="vc.id" :value="vc.code">
-            {{ vc.code }} - {{ vc.label.length > 40 ? vc.label.slice(0, 40) + '…' : vc.label }}
-          </option>
-        </select>
+        <VatClassificationSelect v-if="it.id" :model-value="itemCodes[it.id]"
+          @update:model-value="itemCodes[it.id] = $event ?? ''" :aria-label="t('purchase_invoice.items.vat_classification')"
+          class="w-64 max-w-full" input-class="!h-9" :clearable="!it.vat_classification_code"
+          :classifications="vatClassifications" :placeholder="t('purchase_invoice.items.vat_classification')" />
       </div>
     </div>
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Import;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\Accrual\AccrualPeriodDetector;
@@ -353,6 +354,10 @@ final class AiIssuedInvoiceExtractor
         $items = [];
         foreach (array_values($lines) as $idx => $line) {
             $line = (array) $line;
+            if (InvoiceItemKind::isText($line)) {
+                $items[] = ['description' => $line['description'], 'item_kind' => InvoiceItemKind::TEXT, 'order_index' => $idx];
+                continue;
+            }
             // Období plnění (časové rozlišení 384): hodnota z modelu, jinak rozpoznání
             // z popisu. ISDOC období nenese, u něj rozhoduje jen popis.
             $accrual = AccrualPeriodDetector::resolveForItem(

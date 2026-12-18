@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VatClassificationSelect from '@/components/ui/VatClassificationSelect.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import InfoToggle from '@/components/ui/InfoToggle.vue'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
@@ -99,7 +100,8 @@ import RowActionsMenu, { type RowAction } from '@/components/ui/RowActionsMenu.v
 import NumberSeriesSelect from '@/components/numberSeries/NumberSeriesSelect.vue'
 import { useDocumentDimensions, applyPrefill } from '@/composables/useDocumentDimensions'
 import { durationTotal, isPreciseUnitPrice, isTimeItem, itemAmount, itemQuantity, syncCreditNoteItemSign, timeItemTotals, unitPriceForAmount, validateDurationInputs, workHours, workRowTotal } from '@/utils/timeBilling'
-import { amountItems, blankTextItem, isTextItem, textItemPayload } from '@/utils/invoiceTextRow'
+import ConvertToTextItem from '@/components/invoice/ConvertToTextItem.vue'
+import { amountItems, blankTextItem, canConvertToTextItem, isTextItem, textItemPayload } from '@/utils/invoiceTextRow'
 import { groupInvoiceStockAvailability, invoiceStockAvailabilityKey, stockSearchBadge } from './invoiceStockAvailability'
 import { unchangedRows, useUnitDecimals } from '@/composables/useUnitDecimals'
 import { useUnitLabels } from '@/composables/useUnitLabels'
@@ -2217,6 +2219,15 @@ function addTextItem() {
   focusLastRow('[data-row-input="inv-text"]', paneDom.root())
 }
 
+function convertToTextItem(index: number) {
+  const item = form.value.items[index]
+  if (!item || !canConvertToTextItem(item)) return
+  form.value.items[index] = {
+    ...blankTextItem(index, defaultVatRateId()),
+    description: item.description,
+  } as InvoiceItem
+}
+
 /**
  * Enter v množství: popis dalšího řádku, za posledním řádkem nový řádek. Formulář
  * se Enterem z množství neukládá (dřív implicitní submit); uložení zůstává na Ctrl+S
@@ -4316,6 +4327,7 @@ const tipDismissed = ref(false)
                 <input v-else v-model="item.quantity" v-math="quantityMathDecimals(item.unit)" type="text" inputmode="decimal" enterkeyhint="next"
                   data-row-qty="inv-item" :aria-label="t('invoice.items_table.qty')" @keydown.enter="onQtyEnter($event, i)"
                   :class="['w-full h-9 px-2 border rounded text-right font-mono text-sm', itemHasBothNegative(item) || itemQtyTooPrecise(item) ? 'border-danger-400' : 'border-neutral-300']" />
+                <ConvertToTextItem v-if="canConvertToTextItem(item)" @convert="convertToTextItem(i)" />
                 <p v-if="itemQtyTooPrecise(item)" data-test="qty-decimals-warning" class="mt-1 text-xs text-danger-600">
                   {{ t('invoice.quantity_decimals_warning', { unit: item.unit, n: unitDecimalsFor(item.unit) }) }}
                 </p>
@@ -4414,13 +4426,10 @@ const tipDismissed = ref(false)
                     <label v-if="itemVatEditable(item)" :title="t('invoice.item_details.vat_classification_hint')"
                       class="flex items-center gap-2">
                       <span class="whitespace-nowrap">{{ t('invoice.item_details.vat_classification') }}</span>
-                      <select :value="itemVatCode(item) ?? ''" data-test="invoice-item-vat-classification"
-                        class="w-40 max-w-full h-8 px-1 border border-neutral-300 rounded bg-surface text-sm text-neutral-900"
-                        @change="setItemVatCode(item, ($event.target as HTMLSelectElement).value)">
-                        <option value="">{{ t('invoice.item_details.vat_classification_auto') }}</option>
-                        <option v-for="vc in vatClassifications" :key="vc.id" :value="vc.code">{{ vc.code }} - {{ vc.label.length > 50 ? vc.label.slice(0, 50) + '…' : vc.label }}</option>
-                        <option v-if="itemVatCode(item) && !vatClassifications.some(vc => vc.code === itemVatCode(item))" :value="itemVatCode(item) ?? ''">{{ itemVatCode(item) }}</option>
-                      </select>
+                      <VatClassificationSelect :model-value="itemVatCode(item)" data-test="invoice-item-vat-classification"
+                        class="w-40 max-w-full" input-class="!h-8" @update:model-value="setItemVatCode(item, $event ?? '')"
+                        :classifications="vatClassifications"
+                        :placeholder="t('invoice.item_details.vat_classification_auto')" />
                     </label>
                   </div>
                   <ItemAccrualFields v-if="accountingView" inline :description="item.description"
@@ -4638,12 +4647,9 @@ const tipDismissed = ref(false)
                 @rule-applied="(r: PostingRule) => applyItemRule(item, r)" />
               <label v-if="itemVatEditable(item) && itemDetailsOpen.has(item)" class="mt-1.5 block text-xs font-medium text-neutral-600">
                 <span class="mb-1 block">{{ t('invoice.item_details.vat_classification') }}</span>
-                <select :value="itemVatCode(item) ?? ''" class="w-full h-10 px-2 border border-neutral-300 rounded bg-surface text-sm"
-                  @change="setItemVatCode(item, ($event.target as HTMLSelectElement).value)">
-                  <option value="">{{ t('invoice.item_details.vat_classification_auto') }}</option>
-                  <option v-for="vc in vatClassifications" :key="vc.id" :value="vc.code">{{ vc.code }} - {{ vc.label.length > 40 ? vc.label.slice(0, 40) + '…' : vc.label }}</option>
-                  <option v-if="itemVatCode(item) && !vatClassifications.some(vc => vc.code === itemVatCode(item))" :value="itemVatCode(item) ?? ''">{{ itemVatCode(item) }}</option>
-                </select>
+                <VatClassificationSelect :model-value="itemVatCode(item)" class="w-full"
+                  @update:model-value="setItemVatCode(item, $event ?? '')" :classifications="vatClassifications"
+                  :placeholder="t('invoice.item_details.vat_classification_auto')" />
                 <span class="mt-1 block font-normal text-neutral-500">{{ t('invoice.item_details.vat_classification_hint') }}</span>
               </label>
               <div v-if="stockRowBaseQtyText(item) || stockRowPriceBadge(item)" class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
@@ -4731,6 +4737,7 @@ const tipDismissed = ref(false)
                 <input v-else v-model="item.quantity" v-math="quantityMathDecimals(item.unit)" type="text" inputmode="decimal" enterkeyhint="next"
                   data-row-qty="inv-item" :aria-label="t('invoice.items_table.qty')" @keydown.enter="onQtyEnter($event, i)"
                   :class="['w-full h-10 px-3 border rounded text-right font-mono text-sm', itemHasBothNegative(item) || itemQtyTooPrecise(item) ? 'border-danger-400' : 'border-neutral-300']" />
+                <ConvertToTextItem v-if="canConvertToTextItem(item)" @convert="convertToTextItem(i)" />
                 <p v-if="itemQtyTooPrecise(item)" class="mt-1 text-xs text-danger-600">
                   {{ t('invoice.quantity_decimals_warning', { unit: item.unit, n: unitDecimalsFor(item.unit) }) }}
                 </p>
@@ -4808,12 +4815,8 @@ const tipDismissed = ref(false)
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label class="block text-xs text-neutral-500 mb-1">{{ t('invoice.classification.vat_classification') }}</label>
-            <select v-model="form.vat_classification_code" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
-              <option :value="null">— {{ t('invoice.classification.no_vat_class') }} —</option>
-              <option v-for="vc in vatClassifications" :key="vc.id" :value="vc.code">
-                {{ vc.code }} - {{ vc.label.length > 60 ? vc.label.slice(0, 60) + '…' : vc.label }}
-              </option>
-            </select>
+            <VatClassificationSelect v-model="form.vat_classification_code" class="w-full"
+              :classifications="vatClassifications" :placeholder="t('invoice.classification.no_vat_class')" />
             <p class="text-xs text-neutral-500 mt-1">{{ t('invoice.classification.vat_classification_hint') }}</p>
           </div>
           <div>

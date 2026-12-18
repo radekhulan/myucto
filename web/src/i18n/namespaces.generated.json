@@ -135,6 +135,7 @@
     "nonprofitTaxNative",
     "number_series",
     "number_template",
+    "openingXlsx",
     "oss_rates",
     "other_items",
     "pamica",
@@ -381,6 +382,7 @@
       "payment_method",
       "project",
       "time_billing",
+      "vat_classifications",
       "workReportDisplay",
       "work_report_billing"
     ],
@@ -422,6 +424,7 @@
       "settings",
       "stock",
       "time_billing",
+      "vat_classifications",
       "workReportDisplay",
       "work_report_billing"
     ],
@@ -474,6 +477,7 @@
       "settings",
       "stock",
       "time_billing",
+      "vat_classifications",
       "workReportDisplay",
       "work_report_billing"
     ],
@@ -482,18 +486,22 @@
       "dimensions",
       "export",
       "imports",
+      "openingXlsx",
       "payroll_posting_import",
       "pohodaSchedule",
-      "purchase_invoice"
+      "purchase_invoice",
+      "vat_classifications"
     ],
     "invoices-import": [
       "aiGateway",
       "dimensions",
       "export",
       "imports",
+      "openingXlsx",
       "payroll_posting_import",
       "pohodaSchedule",
-      "purchase_invoice"
+      "purchase_invoice",
+      "vat_classifications"
     ],
     "purchase-invoices": [
       "bulk_actions",
@@ -504,7 +512,8 @@
       "lock",
       "other_items",
       "payment_method",
-      "purchase_invoice"
+      "purchase_invoice",
+      "vat_classifications"
     ],
     "purchase-invoice-submissions": [
       "capture_photo",
@@ -515,25 +524,30 @@
       "purchase_cloud",
       "purchase_email",
       "purchase_invoice",
-      "purchase_submissions"
+      "purchase_submissions",
+      "vat_classifications"
     ],
     "purchase-invoices-export": [
       "aiGateway",
       "dimensions",
       "export",
       "imports",
+      "openingXlsx",
       "payroll_posting_import",
       "pohodaSchedule",
-      "purchase_invoice"
+      "purchase_invoice",
+      "vat_classifications"
     ],
     "purchase-invoices-import": [
       "aiGateway",
       "dimensions",
       "export",
       "imports",
+      "openingXlsx",
       "payroll_posting_import",
       "pohodaSchedule",
-      "purchase_invoice"
+      "purchase_invoice",
+      "vat_classifications"
     ],
     "imports-overview": [
       "migration_overview"
@@ -617,7 +631,8 @@
       "capture_photo",
       "dimensions",
       "integrations",
-      "purchase_invoice"
+      "purchase_invoice",
+      "vat_classifications"
     ],
     "purchase-invoice-new": [
       "accounting_view",
@@ -635,6 +650,7 @@
       "purchase_submissions",
       "settings",
       "time_billing",
+      "vat_classifications",
       "vendor"
     ],
     "purchase-invoice-detail": [
@@ -656,6 +672,7 @@
       "payment_order",
       "purchase_invoice",
       "stock",
+      "vat_classifications",
       "vendor"
     ],
     "purchase-invoice-edit": [
@@ -674,6 +691,7 @@
       "purchase_submissions",
       "settings",
       "time_billing",
+      "vat_classifications",
       "vendor"
     ],
     "documents": [
@@ -851,7 +869,8 @@
       "documents",
       "internal_documents",
       "linked_documents",
-      "other_items"
+      "other_items",
+      "vat_classifications"
     ],
     "accounting-journal-new": [
       "dimensions"
@@ -868,6 +887,7 @@
     ],
     "accounting-internal-document-detail": [
       "accruals",
+      "dimensions",
       "documents",
       "internal_documents",
       "linked_documents"
@@ -1290,6 +1310,7 @@
       "payment_method",
       "purchase_invoice",
       "settings",
+      "vat_classifications",
       "vendor"
     ],
     "gopay": [
@@ -1355,7 +1376,8 @@
       "workReportDisplay"
     ],
     "accounting-activation": [
-      "activation"
+      "activation",
+      "openingXlsx"
     ],
     "admin-branding": [
       "settings",
@@ -1576,6 +1598,7 @@
       "recurring",
       "settings",
       "time_billing",
+      "vat_classifications",
       "work_report_billing"
     ],
     "recurring-detail": [
@@ -1595,6 +1618,7 @@
       "recurring",
       "settings",
       "time_billing",
+      "vat_classifications",
       "work_report_billing"
     ],
     "admin-diagnostics": [

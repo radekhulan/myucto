@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentCloneMenu from '@/components/documents/DocumentCloneMenu.vue'
 import { useDocumentListFilters, type FetchDocumentListInsights } from '@/composables/useDocumentListFilters'
 import DocumentListFilterPanel from '@/components/document-list/DocumentListFilterPanel.vue'
 import DocumentListFilterActions from '@/components/document-list/DocumentListFilterActions.vue'
@@ -517,7 +518,7 @@ async function refreshWorkRows() {
           <RouterLink v-if="linkFor(linkedDocument)" :to="linkFor(linkedDocument)!.to" class="text-primary-600 hover:underline">{{ linkFor(linkedDocument)!.label }}</RouterLink>
         </div>
         <p class="text-sm mb-3 break-words">{{ linkedDocument.description }}</p>
-        <CashDocumentDetail :doc="linkedDocument" :purpose-label="purposeLabel" />
+        <CashDocumentDetail @reverse="openReverse" :doc="linkedDocument" :purpose-label="purposeLabel" />
       </template>
     </section>
 
@@ -649,7 +650,7 @@ async function refreshWorkRows() {
           <div v-if="linkedWorkDocument?.id === id" :key="id">
             <h2 class="mb-2 break-words text-base font-semibold">{{ linkedWorkDocument.doc_number || linkedWorkDocument.description }}</h2>
             <p class="mb-3 break-words text-sm">{{ linkedWorkDocument.description }}</p>
-            <CashDocumentDetail :doc="linkedWorkDocument" :purpose-label="purposeLabel" />
+            <CashDocumentDetail @reverse="openReverse" :doc="linkedWorkDocument" :purpose-label="purposeLabel" />
           </div>
           <p v-else role="status" class="text-sm text-neutral-500">{{ t(workDocumentLoading ? 'common.loading' : 'common.document_work.empty_form') }}</p>
         </template>
@@ -724,6 +725,7 @@ async function refreshWorkRows() {
                        btnIconSm + ICONS — dvě reprezentace téže akce. -->
                   <td class="px-3 py-2 text-right whitespace-nowrap" @click.stop>
                     <div class="inline-flex items-center gap-1.5">
+                      <DocumentCloneMenu kind="cash" :id="d.id" />
                       <RouterLink v-if="auth.canWrite('cash.document.write') && d.status === 'draft'"
                         :to="{ name: 'accounting-cash-edit', params: { id: d.id } }"
                         :title="t('common.edit')" :aria-label="t('common.edit')" :class="btnIconSm('neutral')">
@@ -756,7 +758,7 @@ async function refreshWorkRows() {
                 <!-- Detail -->
                 <tr v-if="expandedId === d.id">
                   <td :colspan="visibleColCount" class="px-4 py-3 bg-neutral-50">
-                    <CashDocumentDetail :doc="d" :purpose-label="purposeLabel" />
+                    <CashDocumentDetail @reverse="openReverse" :doc="d" :purpose-label="purposeLabel" />
                   </td>
                 </tr>
               </template>
@@ -801,10 +803,11 @@ async function refreshWorkRows() {
               <span v-else class="text-neutral-400">{{ purposeLabel(d.purpose) }}</span>
             </div>
 
-            <CashDocumentDetail v-if="expandedId === d.id" :doc="d" :purpose-label="purposeLabel"
+            <CashDocumentDetail @reverse="openReverse" v-if="expandedId === d.id" :doc="d" :purpose-label="purposeLabel"
               class="pt-2 border-t border-neutral-100" />
 
             <div class="flex flex-wrap items-center justify-end gap-1.5 pt-1 max-md:gap-2 max-md:[&>*]:min-h-10 max-md:[&>*]:min-w-10" @click.stop>
+              <DocumentCloneMenu kind="cash" :id="d.id" />
               <RouterLink v-if="auth.canWrite('cash.document.write') && d.status === 'draft'"
                 :to="{ name: 'accounting-cash-edit', params: { id: d.id } }"
                 :title="t('common.edit')" :aria-label="t('common.edit')" :class="btnIconSm('neutral')">

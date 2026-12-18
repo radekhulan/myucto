@@ -2695,6 +2695,14 @@ onMounted(async () => {
             />
             <FieldNote :error="newEmploymentFieldError('office_id')" />
           </label>
+          <label class="text-xs text-neutral-600">
+            {{ t('payroll.people.work_schedule_mode.label') }}
+            <select v-model="newEmployment.terms.work_schedule_mode" class="mt-1 w-full rounded-md border border-neutral-300 bg-surface px-3 py-2 text-sm" data-test="new-employment-work-schedule-mode">
+              <option :value="undefined">{{ t('payroll.people.work_schedule_mode.default') }}</option>
+              <option value="calendar">{{ t('payroll.people.work_schedule_mode.calendar') }}</option>
+              <option value="shift_plan">{{ t('payroll.people.work_schedule_mode.shift_plan') }}</option>
+            </select>
+          </label>
           <label class="text-xs text-neutral-600">{{ t('payroll.people.weekly_hours') }}<input v-model="newEmployment.terms.weekly_hours" inputmode="decimal" :class="['mt-1 w-full rounded-md border bg-surface px-3 py-2 text-sm', newEmploymentFieldClass('weekly_hours')]" data-test="new-employment-weekly-hours"><FieldNote :error="newEmploymentFieldError('weekly_hours')" /></label>
           <label class="text-xs text-neutral-600">
             {{ t('payroll.people.remuneration.type') }}

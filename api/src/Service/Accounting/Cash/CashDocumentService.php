@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Cash;
 
+use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
 use MyInvoice\Service\NumberSeries\NumberSeriesAllocator;
 use MyInvoice\Service\NumberSeries\NumberSeriesException;
 use MyInvoice\Service\NumberSeries\NumberSeriesKinds;
@@ -14,6 +15,7 @@ use MyInvoice\Repository\CashDocumentRepository;
 use MyInvoice\Repository\CashRegisterRepository;
 use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Repository\PostingRuleRepository;
+use MyInvoice\Service\Accounting\DocumentRoundingAccounts;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\TaxEvidence\TaxEvidenceYearLock;
@@ -114,6 +116,7 @@ final class CashDocumentService
         ?string $receivedAt = null,
         ?int $existingEventId = null,
         ?string $receiptContactContext = null,
+        ?\Closure $audit = null,
     ): array
     {
         // Výdej čísla zamyká horký řádek řady PPD/VPD (firma × řada × rok). Souběžný doklad
@@ -121,13 +124,14 @@ final class CashDocumentService
         // proto při odvolání zopakuje celá. V cizí transakci chybu dostane její vlastník.
         return TransactionFailure::retrying(
             $this->db->pdo(),
-            fn (): array => $this->createOnce($supplierId, $data, $userId, $receivedAt, $existingEventId, $receiptContactContext),
+            fn (): array => $this->createOnce($supplierId, $data, $userId, $receivedAt, $existingEventId, $receiptContactContext, $audit),
         );
     }
 
     /** @return array<string,mixed> */
     private function createOnce(
         int $supplierId, array $data, ?int $userId, ?string $receivedAt, ?int $existingEventId, ?string $receiptContactContext,
+        ?\Closure $audit,
     ): array
     {
         $doc = $this->fillPartnerFromLinkedDocument($supplierId, $this->normalize($data));
@@ -162,6 +166,7 @@ final class CashDocumentService
             } else {
                 $result = ['doc_number' => null, 'journal_entry_id' => null, 'status' => 'draft', 'warnings' => []];
             }
+            $audit?->__invoke($docId);
             if ($ownTx) {
                 $pdo->commit();
             }
@@ -1445,7 +1450,8 @@ final class CashDocumentService
         if (!$refund && $invoiceId !== null && $this->invoiceType($supplierId, $invoiceId) === 'proforma') {
             return [
                 $this->line($cashAccount, 'debit', $total),
-                $this->line($this->ruleAccount($supplierId, 'advance.received.collection', 'credit', '324'), 'credit', $total),
+                $this->line(OpeningBalanceDocuments::importedAccount($this->db->pdo(), $supplierId, 'invoice', $invoiceId)['account_code']
+                    ?? $this->ruleAccount($supplierId, 'advance.received.collection', 'credit', '324'), 'credit', $total),
             ];
         }
         if ($invoiceId !== null) {
@@ -1548,7 +1554,7 @@ final class CashDocumentService
         return [
             $this->line($payable, 'debit', $nominal),
             $this->line($cashAccount, 'credit', $total),
-            FxSettlementPosting::supplementaryLine($profile->account($difference > 0 ? 'rounding.loss' : 'rounding.gain'),
+            FxSettlementPosting::supplementaryLine(DocumentRoundingAccounts::resolve($this->rules, $supplierId, $difference > 0, $profile),
                 $difference > 0 ? 'debit' : 'credit', abs($difference) / 100),
         ];
     }

@@ -667,6 +667,11 @@ Když zvolíte kód pro základní sazbu, ale řádek nese sníženou (nebo obr�
 
 ### 41.13.11 Ruční volba klasifikace
 
+Do výběru **Členění DPH** napište kód nebo část popisu, klidně bez diakritiky.
+Pod tučným kódem je celý popis. Po najetí na položku nebo vybraný kód uvidíte
+také řádky přiznání a oddíl kontrolního hlášení podle číselníku. Pomlčka
+označuje nevyplněný údaj. Kód potvrdíte kliknutím nebo klávesou Enter.
+
 V editoru faktury (vystavené i přijaté) je sekce **Klasifikace** s výběrem kódu. Můžete:
 
 - nechat pole prázdné, použije se automatika,

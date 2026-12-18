@@ -6061,6 +6061,37 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /api/v1/invoices/opening-items-xlsx/template:
+    get:
+      tags: [Invoices]
+      summary: Stáhnout XLSX šablonu počátečních stavů vydaných dokladů
+      description: Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním pro import, zápis, tvorbu, vystavování a úhrady faktur a účtování deníku.
+      parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
+      responses:
+        '200': { $ref: '#/components/responses/OpeningXlsxTemplate' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/invoices/opening-items-xlsx:
+    post:
+      tags: [Invoices]
+      summary: Náhled nebo potvrzení importu počátečních stavů vydaných dokladů
+      description: |
+        Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním pro import, zápis, tvorbu, vystavování a úhrady faktur a účtování deníku.
+        Potvrzení vyžaduje stejný soubor a otisk úspěšného náhledu. Pro založení nebo změnu
+        partnera se zvlášť ověřují oprávnění k adresáři.
+      parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/OpeningItemsXlsxRequest' }
+      responses:
+        '200': { description: Náhled importu, content: { application/json: { schema: { $ref: '#/components/schemas/OpeningItemsXlsxReport' } } } }
+        '201': { description: Protokol potvrzeného importu, content: { application/json: { schema: { $ref: '#/components/schemas/OpeningItemsXlsxReport' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Rozvaha není dostupná, soubor se opakuje nebo se náhled změnil. }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/invoices/import:
     post:
       tags: [Invoices]
@@ -11087,6 +11118,78 @@ paths:
       responses:
         '200': { description: "OK {rows, totals}", content: { application/json: { schema: { type: object } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Settings]
+      summary: Uložit návrh otevírací rozvahy
+      description: Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním ke správě účetních období. U importované dávky uložte otisk vrácený náhledem.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rows]
+              properties:
+                rows: { type: array, items: { $ref: '#/components/schemas/OpeningBalanceXlsxRow' } }
+                file_hash: { type: string, pattern: '^[a-f0-9]{64}$' }
+      responses:
+        '200': { description: Uložený návrh, content: { application/json: { schema: { $ref: '#/components/schemas/OpeningBalanceDraft' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Rozvahu nelze upravit nebo soubor již byl importován. }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/settings/accounting-activation/opening/xlsx:
+    post:
+      tags: [Settings]
+      summary: Zkontrolovat otevírací rozvahu z XLSX nanečisto
+      description: Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním ke správě účetních období.
+      parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: 'XLSX do 5 MB a 500 řádků.' }
+      responses:
+        '200': { description: Náhled rozvahy, content: { application/json: { schema: { $ref: '#/components/schemas/OpeningBalanceXlsxPreview' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Rozvahu nelze upravit nebo soubor již byl importován. }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/settings/accounting-activation/opening/xlsx/template:
+    get:
+      tags: [Settings]
+      summary: Stáhnout šablonu XLSX pro otevírací rozvahu
+      description: Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním ke správě účetních období.
+      parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
+      responses:
+        '200': { $ref: '#/components/responses/OpeningXlsxTemplate' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/settings/accounting-activation/opening/xlsx/analytic:
+    post:
+      tags: [Settings]
+      summary: Založit chybějící analytický účet k datu zahájení
+      description: Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním ke správě účetních období a zápisem do účetnictví.
+      parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [account_code, name]
+              properties:
+                account_code: { type: string, pattern: '^[0-9]{3}\.[0-9A-Za-z]{1,6}$' }
+                name: { type: string, minLength: 1, maxLength: 190 }
+      responses:
+        '201': { description: Účet založen, content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: integer } } } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Konflikt v účtové osnově nebo v otevíracím období. }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
 
   /api/v1/settings/accounting-activation/jobs:
     parameters:
@@ -13307,6 +13410,21 @@ paths:
                           action: { type: string, enum: [deferred] }
                           reason: { type: string, enum: [api_token] }
         '400': { description: Validation error }
+
+  /api/v1/purchase-invoices/{id}/clone:
+    get:
+      tags: [Purchase invoices]
+      summary: Připravit kopii přijaté faktury
+      description: |
+        Vrací vybraná pole pro koncept s dnešním datem. Vyžaduje oprávnění pro čtení a vytváření přijatých faktur.
+        Doklad vznikne až po odeslání návrhu na POST agendy s polem cloned_from_id.
+      parameters:
+        - { $ref: '#/components/parameters/SupplierIdHeader' }
+        - { in: path, name: id, required: true, description: ID zdrojového dokladu, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Předvyplněná data pro nový koncept, content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseInvoiceClonePreview' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/purchase-invoices/{id}:
     parameters:
@@ -19891,9 +20009,12 @@ paths:
 
 
         `bank-transactions` je bankovní pohyb; v deníku má zdroj `bank`.
+        Interní a pokladní doklady připouštějí pouze přepis na místě.
+        Při zámku, zápočtu nebo podaném přiznání za období pokladního dokladu
+        s DPH vrací plán strategii blocked a důvod v reason_code.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
-        - { in: path, name: source, required: true, schema: { type: string, enum: [invoices, purchase-invoices, bank-transactions] } }
+        - { in: path, name: source, required: true, schema: { type: string, enum: [invoices, purchase-invoices, bank-transactions, internal-documents, cash-documents] } }
         - { in: path, name: id, required: true, schema: { type: integer } }
       responses:
         '200':
@@ -19917,7 +20038,7 @@ paths:
         `strategy: reverse` a v `tax_neutral_violation` důvod, proč přepis na místě nejde.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
-        - { in: path, name: source, required: true, schema: { type: string, enum: [invoices, purchase-invoices, bank-transactions] } }
+        - { in: path, name: source, required: true, schema: { type: string, enum: [invoices, purchase-invoices, bank-transactions, internal-documents, cash-documents] } }
         - { in: path, name: id, required: true, schema: { type: integer } }
       requestBody:
         required: true
@@ -19966,9 +20087,14 @@ paths:
         U `bank-transactions` platí navíc bankovní invarianty ručního zaúčtování:
         pohyb na účtu 221 musí sedět na částku výpisu a bankovní noha se doplní na
         analytiku vlastního účtu. Nesedící řádky vrátí 422.
+
+        U interních a pokladních dokladů se zachová číslo i datum zápisu.
+        Povoleny jsou jen lines a expected_posting_entries, u pokladny také
+        dimensions.header. Pokladna navíc zachovává počet a pořadí řádků,
+        částky, strany a chráněné účty. Blokovaný plán nevytvoří storno.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
-        - { in: path, name: source, required: true, schema: { type: string, enum: [invoices, purchase-invoices, bank-transactions] } }
+        - { in: path, name: source, required: true, schema: { type: string, enum: [invoices, purchase-invoices, bank-transactions, internal-documents, cash-documents] } }
         - { in: path, name: id, required: true, schema: { type: integer } }
       requestBody:
         required: true
@@ -26610,6 +26736,21 @@ paths:
         '200': { description: Plán. }
         '404': { description: Plán nenalezen. }
 
+  /api/v1/accounting/internal-documents/{id}/clone:
+    get:
+      tags: [Accounting]
+      summary: Připravit kopii interního dokladu
+      description: |
+        Vrací vybraná pole pro koncept s dnešním datem. Vyžaduje oprávnění pro čtení účetnictví a zápis konceptů do deníku.
+        Doklad vznikne až po odeslání návrhu na POST agendy s polem cloned_from_id.
+      parameters:
+        - { $ref: '#/components/parameters/SupplierIdHeader' }
+        - { in: path, name: id, required: true, description: ID zdrojového dokladu, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Předvyplněná data pro nový koncept, content: { application/json: { schema: { $ref: '#/components/schemas/InternalDocumentInput' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/v1/accounting/internal-documents/{id}:
     parameters:
       - { $ref: '#/components/parameters/SupplierIdHeader' }
@@ -26806,7 +26947,7 @@ paths:
         - $ref: '#/components/parameters/SupplierIdHeader'
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [register_id, doc_type, purpose, issue_date, description, total_amount], properties: { register_id: { type: integer }, doc_type: { type: string, enum: [in, out] }, purpose: { type: string, enum: [sale, purchase, invoice_payment, purchase_payment, transfer, other, payroll] }, issue_date: { type: string, format: date }, tax_date: { type: string, format: date }, partner_name: { type: string }, partner_ic: { type: string }, partner_dic: { type: string }, description: { type: string }, vat_mode: { type: string, enum: [none, vat] }, total_amount: { type: number }, amount_foreign: { type: number, nullable: true, description: "Částka v měně pokladny u valutové pokladny (§11); CZK ekvivalent do total_amount dopočítá server" }, fx_rate: { type: number, description: "Ruční kurz; vynechte, ať se použije kurz ČNB k datu vystavení" }, vat_lines: { type: array, items: { type: object, properties: { vat_rate: { type: number }, base_amount: { type: number }, vat_amount: { type: number }, vat_deduction: { type: string, enum: [full, none, proportional, reduced], default: full, description: "Rozsah nároku na odpočet DPH řádku (§ 75/76)" }, vat_deduction_percent: { type: number, default: 100, description: "Poměrný / skutečný roční koeficient odpočtu v procentech (0–100)" }, tax_treatment: { type: string, enum: [deductible, non_deductible, not_expense], default: deductible, description: "Uznatelnost řádku pro daň z příjmů (§ 24/25), nezávislá na DPH" }, is_fixed_asset: { type: boolean, default: false, description: "Pořízení dlouhodobého majetku (§ 4 odst. 4) — hodnota se v přiznání uvede navíc na ř. 47. Uplatní se jen u výdajového dokladu (doc_type=out); u příjmového se ignoruje." } } } }, invoice_id: { type: integer }, purchase_invoice_id: { type: integer }, rule_key: { type: string }, counter_account_code: { $ref: '#/components/schemas/CashDocumentCounterAccountCode' }, post: { type: boolean, default: true }, eet_device_id: { type: integer, description: "Zařízení EET pro tržbu, když pokladna žádné namapované nemá" } } } } }
+        content: { application/json: { schema: { type: object, required: [register_id, doc_type, purpose, issue_date, description, total_amount], properties: { cloned_from_id: { type: integer, minimum: 1, description: 'Zdroj kopie v aktuální firmě, vytvoří se pouze koncept.' }, register_id: { type: integer }, doc_type: { type: string, enum: [in, out] }, purpose: { type: string, enum: [sale, purchase, invoice_payment, purchase_payment, transfer, other, payroll] }, issue_date: { type: string, format: date }, tax_date: { type: string, format: date }, partner_name: { type: string }, partner_ic: { type: string }, partner_dic: { type: string }, description: { type: string }, vat_mode: { type: string, enum: [none, vat] }, total_amount: { type: number }, amount_foreign: { type: number, nullable: true, description: "Částka v měně pokladny u valutové pokladny (§11); CZK ekvivalent do total_amount dopočítá server" }, fx_rate: { type: number, description: "Ruční kurz; vynechte, ať se použije kurz ČNB k datu vystavení" }, vat_lines: { type: array, items: { type: object, properties: { vat_rate: { type: number }, base_amount: { type: number }, vat_amount: { type: number }, vat_deduction: { type: string, enum: [full, none, proportional, reduced], default: full, description: "Rozsah nároku na odpočet DPH řádku (§ 75/76)" }, vat_deduction_percent: { type: number, default: 100, description: "Poměrný / skutečný roční koeficient odpočtu v procentech (0–100)" }, tax_treatment: { type: string, enum: [deductible, non_deductible, not_expense], default: deductible, description: "Uznatelnost řádku pro daň z příjmů (§ 24/25), nezávislá na DPH" }, is_fixed_asset: { type: boolean, default: false, description: "Pořízení dlouhodobého majetku (§ 4 odst. 4) — hodnota se v přiznání uvede navíc na ř. 47. Uplatní se jen u výdajového dokladu (doc_type=out); u příjmového se ignoruje." } } } }, invoice_id: { type: integer }, purchase_invoice_id: { type: integer }, rule_key: { type: string }, counter_account_code: { $ref: '#/components/schemas/CashDocumentCounterAccountCode' }, post: { type: boolean, default: true }, eet_device_id: { type: integer, description: "Zařízení EET pro tržbu, když pokladna žádné namapované nemá" } } } } }
       responses:
         '201': { description: Vytvořeno, content: { application/json: { schema: { type: object } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -26896,6 +27037,21 @@ paths:
                   is_vat_payer: { type: boolean }
                   is_identified: { type: boolean }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/accounting/cash-documents/{id}/clone:
+    get:
+      tags: [Accounting]
+      summary: Připravit kopii pokladního dokladu
+      description: |
+        Vrací vybraná pole pro koncept s dnešním datem. Vyžaduje oprávnění pro zápis pokladních dokladů.
+        Doklad vznikne až po odeslání návrhu na POST agendy s polem cloned_from_id.
+      parameters:
+        - { $ref: '#/components/parameters/SupplierIdHeader' }
+        - { in: path, name: id, required: true, description: ID zdrojového dokladu, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Předvyplněná data pro nový koncept, content: { application/json: { schema: { $ref: '#/components/schemas/CashDocumentClonePreview' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/accounting/cash-documents/{id}:
     get:
@@ -37214,6 +37370,116 @@ paths:
         '409': { description: Výsledek pro revizi není dostupný, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/ValidationFailed' }
 
+  /api/payroll/time/imports/template:
+    get:
+      tags: [Payroll]
+      summary: Stáhnout šablonu importu docházky
+      description: Interní cesta webové aplikace. Vyžaduje relaci a právo číst mzdy.
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - in: query
+          name: kind
+          description: Šablona odpracovaného času (CSV) nebo plánu směn a nepřítomností po dnech (XLSX).
+          schema: { type: string, enum: [entries, daily_plan], default: entries }
+      responses:
+        '200':
+          description: Stažitelná šablona
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/payroll/time/imports/preview:
+    post:
+      tags: [Payroll]
+      summary: Zobrazit náhled importu docházky
+      description: Interní cesta webové aplikace s právem payroll.time.write. Vrací stav a chyby řádků. Pro denní plán vrací také token pro potvrzení stejného souboru a voleb.
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - $ref: '#/components/parameters/PayrollTimeImportCsrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/PayrollTimeEntriesImportRequest'
+                - $ref: '#/components/schemas/PayrollDailyPlanImportRequest'
+      responses:
+        '200':
+          description: Náhled bez uložených změn
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [preview]
+                properties:
+                  preview:
+                    allOf:
+                      - $ref: '#/components/schemas/PayrollTimeImportReport'
+                      - type: object
+                        properties:
+                          supported: { type: boolean }
+                          period: { type: string }
+                          preview_token: { type: string, pattern: '^[a-f0-9]{64}$' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Současný zápis do docházky }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/payroll/time/imports:
+    post:
+      tags: [Payroll]
+      summary: Potvrdit import docházky
+      description: |
+        Interní cesta webové aplikace s právem payroll.time.write. U denního plánu
+        ukládá přijatelné řádky z náhledu. Opakování potvrzeného požadavku vrací
+        původní protokol. Stejné řádky se znovu nevytvoří ani v jiném souboru.
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - $ref: '#/components/parameters/PayrollTimeImportCsrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/PayrollTimeEntriesImportRequest'
+                - allOf:
+                    - $ref: '#/components/schemas/PayrollDailyPlanImportRequest'
+                    - type: object
+                      required: [preview_token]
+                      properties:
+                        preview_token: { type: string, pattern: '^[a-f0-9]{64}$' }
+      responses:
+        '201':
+          description: Protokol importu
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [import]
+                properties:
+                  import:
+                    allOf:
+                      - $ref: '#/components/schemas/PayrollTimeImportReport'
+                      - type: object
+                        required: [id]
+                        properties:
+                          id: { type: integer, format: int64 }
+                          replayed: { type: boolean }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Současný zápis do docházky }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/payroll/time/month:
     get:
       tags: [Payroll]
@@ -40246,6 +40512,37 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CreateRefundOrderPayload'
+  /api/v1/purchase-invoices/opening-items-xlsx/template:
+    get:
+      tags: [Purchase invoices]
+      summary: Stáhnout XLSX šablonu počátečních stavů přijatých dokladů
+      description: Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním pro import, zápis, tvorbu a změnu stavu přijatých faktur a účtování deníku.
+      parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
+      responses:
+        '200': { $ref: '#/components/responses/OpeningXlsxTemplate' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/purchase-invoices/opening-items-xlsx:
+    post:
+      tags: [Purchase invoices]
+      summary: Náhled nebo potvrzení importu počátečních stavů přijatých dokladů
+      description: |
+        Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním pro import, zápis, tvorbu a změnu stavu přijatých faktur a účtování deníku.
+        Potvrzení vyžaduje stejný soubor a otisk úspěšného náhledu. Pro založení nebo změnu
+        partnera se zvlášť ověřují oprávnění k adresáři.
+      parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/OpeningItemsXlsxRequest' }
+      responses:
+        '200': { description: Náhled importu, content: { application/json: { schema: { $ref: '#/components/schemas/OpeningItemsXlsxReport' } } } }
+        '201': { description: Protokol potvrzeného importu, content: { application/json: { schema: { $ref: '#/components/schemas/OpeningItemsXlsxReport' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Rozvaha není dostupná, soubor se opakuje nebo se náhled změnil. }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/purchase-invoices/import-structured:
     post:
       tags:
@@ -44565,6 +44862,11 @@ components:
         HTTP vývoji změnit konfigurací; produkční výchozí používá prefix `__Host-`.
 
   parameters:
+    PayrollTimeImportCsrf:
+      in: header
+      name: X-CSRF-Token
+      required: true
+      schema: { type: string }
     EetIdempotencyKey:
       in: header
       name: Idempotency-Key
@@ -44783,6 +45085,11 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    OpeningXlsxTemplate:
+      description: Šablona XLSX.
+      content:
+        application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+          schema: { type: string, format: binary }
     Forbidden:
       description: >-
         Nedostatečné oprávnění (role). U účtu mobilní ukázky také
@@ -44855,6 +45162,133 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
   schemas:
+    OpeningBalanceXlsxRow:
+      type: object
+      required: [account_code, side, amount]
+      properties:
+        account_code: { type: string, maxLength: 10 }
+        account_name: { type: string }
+        side: { type: string, enum: [debit, credit] }
+        amount: { type: number, exclusiveMinimum: 0 }
+        note: { type: [string, 'null'], maxLength: 255 }
+        dimension_codes: { type: string, description: 'Dvojice typ=hodnota oddělené středníkem.' }
+
+    OpeningBalanceDraft:
+      type: object
+      required: [rows, totals, hash]
+      properties:
+        rows: { type: array, items: { $ref: '#/components/schemas/OpeningBalanceXlsxRow' } }
+        totals: { $ref: '#/components/schemas/OpeningXlsxTotals' }
+        hash: { type: string }
+
+    OpeningXlsxTotals:
+      type: object
+      required: [debit, credit, balanced]
+      properties:
+        debit: { type: number }
+        credit: { type: number }
+        balanced: { type: boolean }
+
+    OpeningXlsxRowError:
+      type: object
+      required: [row, code]
+      properties:
+        row: { type: integer, minimum: 2 }
+        code: { type: string }
+        value: { type: string }
+
+    OpeningBalanceXlsxPreview:
+      type: object
+      required: [rows, errors, totals, file_hash, missing_accounts]
+      properties:
+        rows: { type: array, items: { $ref: '#/components/schemas/OpeningBalanceXlsxRow' } }
+        errors: { type: array, items: { $ref: '#/components/schemas/OpeningXlsxRowError' } }
+        totals: { $ref: '#/components/schemas/OpeningXlsxTotals' }
+        file_hash: { type: string, pattern: '^[a-f0-9]{64}$' }
+        missing_accounts:
+          type: array
+          items:
+            type: object
+            required: [account_code, name, parent_id]
+            properties:
+              account_code: { type: string }
+              name: { type: string }
+              parent_id: { type: integer }
+
+    OpeningItemsXlsxRequest:
+      type: object
+      required: [file]
+      properties:
+        file: { type: string, format: binary, description: 'XLSX do 5 MB a 500 řádků.' }
+        mode: { type: string, enum: [preview, apply], default: preview }
+        preview_hash: { type: string, pattern: '^[a-f0-9]{64}$' }
+      allOf:
+        - if: { required: [mode], properties: { mode: { const: apply } } }
+          then: { required: [preview_hash] }
+
+    OpeningItemsXlsxReport:
+      type: object
+      required: [rows, errors, partners, coverage, opening_date, preview_hash]
+      properties:
+        rows:
+          type: array
+          items:
+            type: object
+            required: [row, number, account, currency, total, paid, remaining, partner_key]
+            properties:
+              row: { type: integer }
+              number: { type: string }
+              account: { type: string }
+              currency: { type: string }
+              total: { type: number }
+              paid: { type: number }
+              remaining: { type: number }
+              partner_key: { type: string }
+        errors: { type: array, items: { $ref: '#/components/schemas/OpeningXlsxRowError' } }
+        partners: { type: object, additionalProperties: { type: object } }
+        coverage:
+          type: array
+          items:
+            type: object
+            required: [account, opening, documents, difference]
+            properties:
+              account: { type: string }
+              opening: { type: number }
+              documents: { type: number }
+              difference: { type: number }
+        opening_date: { type: string, format: date }
+        preview_hash: { type: string }
+        documents:
+          type: array
+          items:
+            type: object
+            required: [id, row, number]
+            properties:
+              id: { type: integer }
+              row: { type: integer }
+              number: { type: string }
+    CashDocumentClonePreview:
+      type: object
+      required: [register_id, doc_type, purpose, issue_date, description, total_amount, post]
+      properties:
+        register_id: { type: integer }
+        doc_type: { type: string, enum: [in, out] }
+        purpose: { type: string }
+        issue_date: { type: string, format: date }
+        tax_date: { type: string, format: date }
+        description: { type: string }
+        total_amount: { type: number }
+        amount_foreign: { type: [number, 'null'] }
+        fx_rate: { type: 'null' }
+        partner_name: { type: [string, 'null'] }
+        partner_ic: { type: [string, 'null'] }
+        partner_dic: { type: [string, 'null'] }
+        vat_mode: { type: string, enum: [none, vat] }
+        vat_lines: { type: array, items: { type: object } }
+        rule_key: { type: [string, 'null'] }
+        counter_account_code: { type: [string, 'null'] }
+        post: { const: false }
+
     PaymentOrderDownloadFormat:
       description: Varianta pdf_qr uvádí u nezpůsobilé platby údaje a důvod vynechání kódu.
       type: string
@@ -52311,6 +52745,15 @@ components:
           required: [id, status, paid_amount, remaining_amount]
           properties:
             id: { type: integer, format: int64 }
+            warnings:
+              type: array
+              description: Nezávazná upozornění k položce včetně protiúčtů 343 a 349 mimo přiznání k DPH.
+              items:
+                type: object
+                required: [code, message]
+                properties:
+                  code: { type: string, example: other_item_vat_counter_account }
+                  message: { type: string }
             status: { type: string, enum: [draft, confirmed, posted, reversed, cancelled] }
             document_no: { type: [string, 'null'], description: Číslo z řady druhu s vlastní řadou, jinak ze společné řady OP/OZ. }
             kind_name: { type: [string, 'null'], description: Název vlastního druhu (kind_id); null u vestavěného druhu. }
@@ -52420,6 +52863,7 @@ components:
       type: object
       required: [title, document_date]
       properties:
+        cloned_from_id: { type: integer, minimum: 1, description: 'Při založení kopie ID čitelného zdrojového dokladu z aktuální firmy.' }
         kind: { type: string, enum: [other, offset, reclassification, write_off, fx_difference, correction, accrual], default: other }
         title: { type: string, maxLength: 255 }
         document_date: { type: string, format: date }
@@ -55138,6 +55582,10 @@ components:
           type: [string, "null"]
           enum: [shift, calendar_day, null]
           description: Režim stravování účinný pro tuto verzi. Null přebírá výchozí režim vztahu.
+        work_schedule_mode:
+          type: string
+          enum: [shift_plan, calendar]
+          description: Zdroj rozvrhu účinný pro tuto verzi pracovních podmínek.
         planned_start_on: { type: string, format: date }
         actual_start_on: { type: [string, "null"], format: date }
         remuneration_type:
@@ -55872,6 +56320,67 @@ components:
         zpracoval předchozí program. Data se dál vypisují, jen nejde o rozdělanou
         práci - mzdový běh za takové období nejde založit.
 
+    PayrollTimeEntriesImportRequest:
+      type: object
+      required: [period, format, original_name, content]
+      properties:
+        kind: { const: entries }
+        period: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+        format: { type: string, enum: [csv, xlsx] }
+        original_name: { type: string }
+        content:
+          type: string
+          description: Text CSV nebo XLSX zakódovaný base64. Původní soubor má nejvýše 5 MB.
+
+    PayrollDailyPlanImportRequest:
+      type: object
+      required: [kind, period, format, original_name, content]
+      properties:
+        kind: { const: daily_plan }
+        period: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+        format: { const: xlsx }
+        original_name: { type: string }
+        content:
+          type: string
+          contentEncoding: base64
+          contentMediaType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+          description: Soubor XLSX do 5 MB a 2 000 datových řádků.
+        publish_shifts: { type: boolean, default: false }
+        approve_absences: { type: boolean, default: false }
+        insurance_eligibility_confirmed: { type: boolean, default: false }
+        conflicting_benefit_excluded: { type: boolean, default: false }
+
+    PayrollTimeImportReport:
+      type: object
+      required: [total_rows, accepted_rows, rejected_rows, duplicate_rows, errors]
+      properties:
+        total_rows: { type: integer, minimum: 0 }
+        accepted_rows: { type: integer, minimum: 0 }
+        rejected_rows: { type: integer, minimum: 0 }
+        duplicate_rows: { type: integer, minimum: 0 }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [row_number, error_code, error_message]
+            properties:
+              row_number: { type: integer }
+              error_code: { type: string }
+              error_message: { type: string }
+              field_name: { type: [string, "null"] }
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              row_number: { type: integer }
+              code: { type: string }
+              date: { type: string, format: date }
+              type: { type: string, enum: [shift, vacation, employee_obstacle, dpn, ocr, unpaid_leave, holiday] }
+              starts_at: { type: [string, "null"], format: date-time }
+              ends_at: { type: [string, "null"], format: date-time }
+              status: { type: string, enum: [draft, published, requested, approved, holiday, duplicate] }
+
     PayrollTimeOverview:
       type: object
       required: [period, items, total, limit, offset]
@@ -55885,6 +56394,19 @@ components:
             type: object
             additionalProperties: true
             properties:
+              calendar:
+                type: [object, "null"]
+                additionalProperties: true
+                properties:
+                  versions:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                      properties:
+                        timezone_name:
+                          type: string
+                          description: Časové pásmo dané verze pracovního kalendáře.
               month: { $ref: '#/components/schemas/PayrollTimeMonthState' }
               summary: { $ref: '#/components/schemas/PayrollTimeSummary' }
               manual_summary: { $ref: '#/components/schemas/PayrollManualTimeSummary' }
@@ -55938,6 +56460,15 @@ components:
           properties:
             derivation_version: { type: string }
             source_snapshot_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+            agreement_fund:
+              type: object
+              description: U DPP a DPČ zdroj návrhu 10260 a volitelný odhad z týdenních hodin. Hodnotu potvrzuje uživatel.
+              required: [source, weekly_estimate_hours]
+              properties:
+                source: { type: string, enum: [calendar, worked] }
+                weekly_estimate_hours: { type: [string, "null"] }
+                weekly_hours: { type: string }
+                weekdays: { type: integer, minimum: 1, maximum: 23 }
             suggestions:
               type: object
               additionalProperties: true
@@ -64076,6 +64607,7 @@ components:
         id: { type: integer }
         purchase_invoice_id: { type: integer }
         description: { type: string }
+        item_kind: { type: string, enum: [standard, text], default: standard }
         quantity: { type: number }
         duration_minutes: { type: [integer, "null"], minimum: -599999999, maximum: 599999999, description: "Přesná délka časové položky v minutách; NULL používá legacy `quantity`." }
         unit: { type: string }
@@ -64149,10 +64681,22 @@ components:
     PurchaseInvoiceItemPayload:
       type: object
       description: "Uložení nahrazuje celý seznam položek. U jednoznačně spárované položky se převezmou vynechané hodnoty `stock_item_id`, `seller_item_code`, `item_ean`, `intrastat_cn8_code`, `intrastat_country_of_origin`, `expense_account_code`, `counter_account_code`, `posting_rule_key`, `accrual_from`, `accrual_to`, `advance_purchase_invoice_id` a `purchase_order_line_id`. Explicitní `null` hodnotu smaže. Řádek se páruje podle `id`, bez něj podle pořadí při shodném popisu."
-      required: [description, quantity, unit_price_without_vat, vat_rate_id]
+      required: [description]
+      if:
+        required: [item_kind]
+        properties:
+          item_kind: { const: text }
+      then:
+        properties:
+          quantity: { const: 0 }
+          unit_price_without_vat: { const: 0 }
+          duration_minutes: { enum: [0, null] }
+      else:
+        required: [quantity, unit_price_without_vat, vat_rate_id]
       properties:
         id: { type: integer, description: "ID uloženého řádku z detailu dokladu. Uveďte ho, pokud měníte popis nebo pořadí. Slouží k přenosu vazeb a vynechaných sloupců na řádek s novým ID." }
         description: { type: string }
+        item_kind: { type: string, enum: [standard, text], default: standard }
         quantity: { type: number }
         duration_minutes: { type: [integer, "null"], minimum: -599999999, maximum: 599999999, description: "Volitelná přesná délka v celých minutách. Vyžaduje hodinovou jednotku a prázdný `stock_item_id`; vynecháno/NULL zachová legacy výpočet." }
         unit: { type: string, default: ks }
@@ -64266,7 +64810,7 @@ components:
         date_shifted: { type: boolean, description: target_date se liší od entry_date — provedení vyžaduje potvrzení }
         reason_code:
           type: [string, "null"]
-          enum: [period_not_open, date_locked, entry_reversed, tax_neutral_rewrite, posting_group, null]
+          enum: [period_not_open, date_locked, entry_reversed, tax_neutral_rewrite, posting_group, repost_offset, repost_vat_filed, repost_managed_entry, null]
           description: >-
             Proč nejde přepsat na místě (resp. proč je operace blokovaná);
             `tax_neutral_rewrite` = přepis na místě v zamčeném datu
@@ -64297,6 +64841,7 @@ components:
           items:
             type: object
             properties:
+              account_locked: { type: boolean, description: Chráněný účet pokladny nebo DPH }
               account_code: { type: [string, "null"] }
               account_name: { type: [string, "null"] }
               side: { type: string, enum: [debit, credit] }
@@ -64985,11 +65530,47 @@ components:
         default_offset_on: { type: [string, "null"], format: date }
         default_target_id: { type: [integer, "null"] }
 
+    PurchaseInvoiceClonePreview:
+      type: object
+      required: [vendor_id, vendor_invoice_number, issue_date, due_date, currency_id, tax_date, received_at, payment_variable_symbol, varsymbol, items]
+      properties:
+        vendor_id: { type: integer }
+        vendor_company_name: { type: [string, "null"] }
+        vendor_is_vat_payer: { type: [boolean, "null"] }
+        vendor_invoice_number: { const: '' }
+        payment_variable_symbol: { const: '' }
+        varsymbol: { type: "null" }
+        issue_date: { type: string, format: date }
+        due_date: { type: string, format: date }
+        tax_date: { type: "null" }
+        received_at: { type: "null" }
+        currency_id: { type: integer }
+        document_kind: { type: string }
+        reverse_charge: { type: boolean }
+        prices_include_vat: { type: boolean }
+        is_fixed_asset: { type: boolean }
+        vat_deduction: { type: string }
+        vat_deduction_percent: { type: [number, "null"] }
+        tax_deductible: { type: boolean }
+        language: { type: string }
+        note_above_items: { type: [string, "null"] }
+        note_below_items: { type: [string, "null"] }
+        payment_method: { type: string }
+        rounding: { type: number }
+        expense_category_id: { type: [integer, "null"] }
+        project_id: { type: [integer, "null"] }
+        vat_classification_code: { type: [string, "null"] }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PurchaseInvoiceItemPayload' }
+
     PurchaseInvoicePayload:
       allOf:
         - { $ref: '#/components/schemas/PurchaseInvoiceFields' }
         - type: object
           required: [vendor_id, vendor_invoice_number, issue_date, due_date, currency_id, items]
+          properties:
+            cloned_from_id: { type: integer, minimum: 1, description: 'ID čitelného zdrojového dokladu z aktuální firmy. Při kopírování se uloží vždy koncept.' }
 
     PurchaseInvoiceFields:
       type: object

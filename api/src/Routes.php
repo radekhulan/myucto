@@ -357,6 +357,7 @@ use MyInvoice\Action\Accounting\Reports\SmallAssetReportAction;
 use MyInvoice\Action\Accounting\Reports\TrialBalanceAction;
 use MyInvoice\Action\License\LicenseBillingAction;
 use MyInvoice\Action\License\LicenseStatusAction;
+use MyInvoice\Action\License\LicenseSummaryAction;
 use MyInvoice\Action\License\ActivateLicenseAction;
 use MyInvoice\Action\License\DeactivateLicenseAction;
 use MyInvoice\Action\License\RefreshLicenseAction;
@@ -569,6 +570,7 @@ final class Routes
 
         // Licencování a aktivace (E4) — admin only (RoutePermissionMap → superadmin).
         $app->get ('/api/license/status',        LicenseStatusAction::class);
+        $app->get ('/api/license/summary',       LicenseSummaryAction::class);
         // ⚠️ Jediná výjimka z té brány: dunning stav (co dlužím, dokdy, kde zaplatit)
         // vidí i běžný admin — jinak se o neúspěšné platbě dozví až tím, že
         // instalace přestane fungovat. Rozsah viz BillingSnapshot::dunning().
@@ -768,6 +770,8 @@ final class Routes
         $app->post   ('/api/invoices/recycling-fee-templates', [\MyInvoice\Action\Invoice\RecyclingFeeAction::class, 'templates']);
         $app->get    ('/api/invoices/recycling-fees',          [\MyInvoice\Action\Invoice\RecyclingFeeAction::class, 'summary']);
         // Převzetí faktury/dobropisu už vystaveného jinde (e-shop) bez přepočtu (issue #145).
+        $app->get('/api/invoices/opening-items-xlsx/template', [\MyInvoice\Action\Accounting\OpeningXlsxAction::class, 'issuedTemplate']);
+        $app->post('/api/invoices/opening-items-xlsx', [\MyInvoice\Action\Accounting\OpeningXlsxAction::class, 'issuedImport']);
         $app->post   ('/api/invoices/import',       \MyInvoice\Action\Invoice\ImportIssuedInvoiceAction::class);
         $app->get    ('/api/invoices/{id:[0-9]+}',  GetInvoiceAction::class);
         $app->get    ('/api/invoices/{id:[0-9]+}/items', GetInvoiceItemsAction::class);
@@ -897,6 +901,8 @@ final class Routes
         $app->post   ('/api/purchase-invoice-submissions/{id:[0-9]+}/move', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'move']);
         $app->delete ('/api/purchase-invoice-submissions/{id:[0-9]+}', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'delete']);
 
+        $app->get('/api/purchase-invoices/opening-items-xlsx/template', [\MyInvoice\Action\Accounting\OpeningXlsxAction::class, 'purchaseTemplate']);
+        $app->post('/api/purchase-invoices/opening-items-xlsx', [\MyInvoice\Action\Accounting\OpeningXlsxAction::class, 'purchaseImport']);
         $app->post   ('/api/purchase-invoices/scan-inbox',                ScanInboxAction::class);
         $app->post   ('/api/purchase-invoices/import-structured',         ImportStructuredPurchaseInvoiceAction::class);
         $app->post   ('/api/purchase-invoices/import-ai',                 AiExtractPdfAction::class);
@@ -920,6 +926,7 @@ final class Routes
         $app->put    ('/api/purchase-invoices/{id:[0-9]+}',                UpdatePurchaseInvoiceAction::class);
         $app->delete ('/api/purchase-invoices/{id:[0-9]+}',                DeletePurchaseInvoiceAction::class);
         $app->put    ('/api/purchase-invoices/{id:[0-9]+}/items',          SetPurchaseInvoiceItemsAction::class);
+        $app->get    ('/api/purchase-invoices/{id:[0-9]+}/clone',         \MyInvoice\Action\PurchaseInvoice\ClonePurchaseInvoiceAction::class);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/exchange-rate', SetPurchaseInvoiceExchangeRateAction::class);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/transition',     TransitionPurchaseInvoiceStatusAction::class);
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/opening-balance', [\MyInvoice\Action\Accounting\OpeningBalanceDocumentAction::class, 'purchaseState']);
@@ -2741,6 +2748,7 @@ final class Routes
                 '/time/overtime-averaging-periods',
                 [PayrollTimeAction::class, 'overtimeAveragingPeriod'],
             );
+            $g->get('/time/imports/template', [PayrollTimeAction::class, 'importTemplate']);
             $g->post('/time/imports/preview', [PayrollTimeAction::class, 'previewImport']);
             $g->post('/time/imports', [PayrollTimeAction::class, 'import']);
             $g->post('/time/months/{period:[0-9]{4}-[0-9]{2}}/approve', [PayrollTimeAction::class, 'approve']);
@@ -3083,11 +3091,11 @@ final class Routes
             // `bank-transactions` = bankovní pohyb (v deníku zdroj `bank`); bankovní
             // invarianty (221 = částka výpisu, analytika vlastního účtu) hlídá
             // BankPostingService, ne obecná cesta.
-            $g->get   ('/journal/repost-plan/{source:invoices|purchase-invoices|bank-transactions}/{id:[0-9]+}',
+            $g->get   ('/journal/repost-plan/{source:invoices|purchase-invoices|bank-transactions|internal-documents|cash-documents}/{id:[0-9]+}',
                 [JournalAction::class, 'repostPlan']);
-            $g->post  ('/journal/repost-plan/{source:invoices|purchase-invoices|bank-transactions}/{id:[0-9]+}',
+            $g->post  ('/journal/repost-plan/{source:invoices|purchase-invoices|bank-transactions|internal-documents|cash-documents}/{id:[0-9]+}',
                 [JournalAction::class, 'repostPlan']);
-            $g->post  ('/journal/repost/{source:invoices|purchase-invoices|bank-transactions}/{id:[0-9]+}',
+            $g->post  ('/journal/repost/{source:invoices|purchase-invoices|bank-transactions|internal-documents|cash-documents}/{id:[0-9]+}',
                 [JournalAction::class, 'repost']);
             // Podle jaké šablony (předkontace / pravidla) kontace vznikla a kde se opraví.
             $g->get   ('/journal/posting-origin/{source:invoices|purchase-invoices|bank-transactions}/{id:[0-9]+}',
@@ -3793,6 +3801,7 @@ final class Routes
             $g->delete('/internal-documents/schedules/{id:[0-9]+}',        [\MyInvoice\Action\Accounting\InternalDocumentScheduleAction::class, 'delete']);
             $g->post  ('/internal-documents/schedules/{id:[0-9]+}/generate', [\MyInvoice\Action\Accounting\InternalDocumentScheduleAction::class, 'generate']);
             $g->get   ('/internal-documents/{id:[0-9]+}',           [\MyInvoice\Action\Accounting\InternalDocumentAction::class, 'get']);
+            $g->get   ('/internal-documents/{id:[0-9]+}/clone', [\MyInvoice\Action\Accounting\InternalDocumentAction::class, 'clone']);
             $g->put   ('/internal-documents/{id:[0-9]+}',           [\MyInvoice\Action\Accounting\InternalDocumentAction::class, 'update']);
             $g->delete('/internal-documents/{id:[0-9]+}',           [\MyInvoice\Action\Accounting\InternalDocumentAction::class, 'delete']);
             $g->put   ('/internal-documents/{id:[0-9]+}/text',      [\MyInvoice\Action\Accounting\InternalDocumentAction::class, 'updateText']);
@@ -3806,6 +3815,7 @@ final class Routes
             $g->get   ('/cash-documents/number-series',        [\MyInvoice\Action\NumberSeries\NumberSeriesOptionsAction::class, 'cash']);
             $g->put   ('/cash-documents/number-series/default', [\MyInvoice\Action\NumberSeries\NumberSeriesOptionsAction::class, 'setCashDefault']);
             $g->get   ('/cash-documents/{id:[0-9]+}',          [\MyInvoice\Action\Accounting\Cash\CashDocumentAction::class, 'get']);
+            $g->get   ('/cash-documents/{id:[0-9]+}/clone', [\MyInvoice\Action\Accounting\Cash\CashDocumentAction::class, 'clone']);
             $g->put   ('/cash-documents/{id:[0-9]+}',          [\MyInvoice\Action\Accounting\Cash\CashDocumentAction::class, 'update']);
             $g->delete('/cash-documents/{id:[0-9]+}',          [\MyInvoice\Action\Accounting\Cash\CashDocumentAction::class, 'delete']);
             $g->post  ('/cash-documents/{id:[0-9]+}/post',     [\MyInvoice\Action\Accounting\Cash\CashDocumentAction::class, 'post']);
@@ -4393,6 +4403,9 @@ final class Routes
         $app->post('/api/settings/accounting-activation/start', [AccountingActivationAction::class, 'start']);
         $app->get ('/api/settings/accounting-activation/opening', [AccountingActivationAction::class, 'opening']);
         $app->put ('/api/settings/accounting-activation/opening', [AccountingActivationAction::class, 'saveOpening']);
+        $app->get('/api/settings/accounting-activation/opening/xlsx/template', [\MyInvoice\Action\Accounting\OpeningXlsxAction::class, 'balanceTemplate']);
+        $app->post('/api/settings/accounting-activation/opening/xlsx', [\MyInvoice\Action\Accounting\OpeningXlsxAction::class, 'balancePreview']);
+        $app->post('/api/settings/accounting-activation/opening/xlsx/analytic', [\MyInvoice\Action\Accounting\OpeningXlsxAction::class, 'createAnalytic']);
         $app->post('/api/settings/accounting-activation/opening/prefill', [AccountingActivationAction::class, 'prefillOpening']);
         $app->post('/api/settings/accounting-activation/dry-run', [AccountingActivationAction::class, 'dryRun']);
         $app->post('/api/settings/accounting-activation/execute', [AccountingActivationAction::class, 'execute']);

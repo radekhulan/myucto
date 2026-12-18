@@ -25,6 +25,35 @@ final class OtherItemMonthlyCheck
         private readonly ClosingRepository $closing,
     ) {}
 
+    public function vatCounterAccounts(int $supplierId, string $rangeFrom, string $rangeTo): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT DISTINCT oi.id, oi.document_no AS doc_no, oi.partner_name, oi.title AS note, oi.amount, oi.currency
+               FROM journal_entries e
+               JOIN other_items oi ON oi.supplier_id = e.supplier_id AND oi.id = e.source_id AND oi.journal_entry_id = e.id
+               JOIN journal_entry_lines l ON l.supplier_id = e.supplier_id AND l.entry_id = e.id
+               JOIN chart_of_accounts a ON a.supplier_id = e.supplier_id AND a.id = l.account_id
+              WHERE e.supplier_id = ? AND e.source_type = 'other_item'
+                AND e.entry_date BETWEEN ? AND ? AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+                AND oi.deleted_at IS NULL AND oi.status = 'posted'
+                AND l.side = IF(oi.side = 'payable', 'debit', 'credit')
+                AND (a.account_code LIKE '343%' OR a.account_code LIKE '349%')
+              ORDER BY oi.id"
+        );
+        $stmt->execute([$supplierId, $rangeFrom, $rangeTo]);
+        $findings = [];
+        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $findings[] = ['doc_type' => 'other_item', 'id' => (int) $row['id'], 'amount' => (float) $row['amount']] + $row;
+        }
+
+        return [
+            'key' => 'other_item_vat_counter_account',
+            'severity' => 'warning',
+            'ok' => $findings === [],
+            'value' => ['count' => count($findings), 'items' => $findings],
+        ];
+    }
+
     /**
      * Splátky s datem splatnosti do konce kontrolovaného rozsahu, které mají zbytek k úhradě.
      * Jeden nález na položku, ne na splátku.

@@ -263,6 +263,7 @@ final class MyuctoImportProfile
     ];
     /** References without a declared database foreign key. */
     public const EXTRA_REFERENCES = [
+        'journal_entry_document_links' => ['opening_account_id' => 'chart_of_accounts'],
         'purchase_invoice_items' => ['expense_category_id' => 'expense_categories'],
         'clients' => ['default_expense_category_id' => 'expense_categories', 'default_revenue_category_id' => 'revenue_categories'],
         'projects' => ['default_revenue_category_id' => 'revenue_categories'],

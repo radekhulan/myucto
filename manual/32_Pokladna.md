@@ -200,6 +200,10 @@ Rozepsaný doklad (**Rozpracován**) nemá číslo ani zaúčtování. Vystavít
 
 Pokud zaměstnanec vrátí celou výplatu nebo její část, vystavte v pokladně **Příjem** s účelem **Výplata mzdy a vratka**, skutečným datem vratky a vrácenou částkou. V agendě [Mzdové příkazy a úhrady](82_Platby_a_uhrady.md#8287-sparovani-a-vratky) vyberte původní úhradu a přiřaďte jí příjmový doklad jako vratku. Peněžní deník sníží daňové výdaje v období vratky. Přímé storno dokladu se mzdovou vazbou je zablokováno.
 
+### Kopírování pokladního dokladu
+
+V detailu dokladu nebo v nabídce **…** v řádku pokladny zvolte **Kopírovat**. Otevře se nový formulář s dnešním datem a převzatými údaji o pohybu. Pokud zdroj hradil fakturu nebo mzdu, kopie se otevře jako **Ostatní**. Zkontrolujte účel a doplňte předkontaci, pokud ji tento účel vyžaduje. Tlačítko **Uložit koncept** uloží rozpracovaný doklad. Číslo z řady a případný záznam EET vzniknou při vystavení nového dokladu. Přílohy, evidenční kódy EET a párování úhrady patří k původnímu dokladu.
+
 ## 32.5 Krok za krokem: doklad s DPH
 
 DPH lze zapnout jen u účelů **Prodej** a **Nákup**. U úhrad faktur, převodů a ostatního je DPH vypnuté (u úhrady faktury nese daň sama faktura). Přepínač **S DPH** se nabízí jen firmě, která je k DUZP dokladu (bez DUZP k datu vystavení) plátcem DPH. Neplátce a identifikovaná osoba ho nevidí a aplikace doklad s DPH k takovému datu odmítne.
@@ -402,9 +406,20 @@ Doklad uložíte dvojím způsobem. **Vystavit** doklad rovnou zaúčtuje a při
 > [!WARNING]
 > **Limit plateb v hotovosti.** U dokladu nad **270 000 Kč** se zobrazí upozornění na zákon č. 254/2004 Sb., o omezení plateb v hotovosti. Platbu nad tento limit provedenou mezi týmiž osobami v jeden den je nutné uhradit bezhotovostně. Nejde o blokaci: doklad se uloží i zaúčtuje, upozornění jen připomíná povinnost plátce.
 
-### 32.11.6 Storno dokladu
+### 32.11.6 Přeúčtování a storno dokladu
 
-Ručně vystavený zaúčtovaný doklad nelze opravit ani smazat; jedinou cestou k opravě je **storno** (ikona zpětné šipky u řádku v seznamu). Storno vyžaduje:
+V podvojném účetnictví rozbalte zaúčtovaný pokladní doklad v seznamu a zvolte
+**Přeúčtovat**. Upravíte protiúčty a dimenze. Přeúčtování zachová číslo dokladu
+i zápisu, datum, částky, účet pokladny, účty DPH a údaje EET. Původní kontace je
+v detailu v části **Historie zápisu**.
+
+Přeúčtovat lze v otevřeném a nezamčeném účetním období. U dokladu s DPH musí být
+období plnění dosud nepodané. Akce vyžaduje právo upravovat pokladní doklady,
+zapisovat do účetnictví a účtovat v deníku. Když je přeúčtování blokované, detail
+ukáže důvod a nabídne **Otevřít storno**.
+
+Při opravě částky, data nebo údajů EET použijte **Storno dokladu** (ikona zpětné
+šipky u řádku v seznamu). Storno vyžaduje:
 
 - **Důvod storna**: povinné textové pole, vloží se do popisu protizápisu.
 - **Datum**: volitelné. Necháte-li je prázdné, protizápis se zaúčtuje **k datu původního zápisu**, takže oprava zůstane ve stejném období jako doklad. Na dnešní datum se posune jen tehdy, když je původní období uzamčené.

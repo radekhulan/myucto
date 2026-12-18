@@ -357,6 +357,7 @@ export type PayrollRemunerationType = 'monthly' | 'hourly'
 export type PayrollRemunerationBasisKind = 'wage_statement' | 'contract' | 'agreement' | 'internal_regulation' | 'collective_agreement'
 
 export interface PayrollEmploymentTerms {
+  work_schedule_mode?: 'shift_plan' | 'calendar' | null
   meal_entitlement_basis?: PayrollMealEntitlementBasis | null
   remuneration_type?: PayrollRemunerationType | null
   hourly_rate_minor?: number | null
@@ -1714,6 +1715,7 @@ export interface PayrollWorkCalendar {
   row_version: number
   fund_minutes: number
   days: PayrollCalendarDay[]
+  versions?: Array<Pick<PayrollWorkCalendar, 'id' | 'valid_from' | 'valid_to' | 'timezone_name'>>
 }
 
 export interface PayrollShift {
@@ -1750,6 +1752,12 @@ export interface PayrollTimeEntry {
 }
 
 export interface PayrollJmhzWorkSummaryPreview {
+  agreement_fund?: {
+    source: 'calendar' | 'worked'
+    weekly_estimate_hours: string | null
+    weekly_hours?: string
+    weekdays?: number
+  }
   derivation_version: string
   control_catalog_key: string | null
   control_manifest_sha256: string | null
@@ -1981,6 +1989,7 @@ export interface PayrollTimeOverviewItem {
     relation_type: PayrollRelationType
     status: string
     start_date: string | null
+    actual_start_date?: string | null
     end_date: string | null
     full_name: string
   }
@@ -2182,6 +2191,41 @@ export interface PayrollTimeImportPreview {
   rejected_rows: number
   duplicate_rows: number
   errors: PayrollTimeImportError[]
+}
+
+export interface PayrollDailyPlanRow {
+  row_number: number
+  code: string
+  date: string
+  type: 'shift' | 'vacation' | 'employee_obstacle' | 'dpn' | 'ocr' | 'unpaid_leave' | 'holiday'
+  starts_at: string | null
+  ends_at: string | null
+  break_minutes: number
+  net_minutes: number | null
+  status: 'draft' | 'published' | 'requested' | 'approved' | 'holiday' | 'duplicate'
+}
+
+export interface PayrollDailyPlanPreview extends PayrollTimeImportPreview {
+  preview_token: string
+  rows: PayrollDailyPlanRow[]
+}
+
+export type PayrollDailyPlanResult = Pick<PayrollTimeImportPreview, 'total_rows' | 'accepted_rows' | 'rejected_rows' | 'duplicate_rows' | 'errors'> & {
+  id: number
+  rows?: PayrollDailyPlanRow[]
+  replayed?: boolean
+}
+
+export interface PayrollDailyPlanPayload {
+  kind: 'daily_plan'
+  period: string
+  format: 'xlsx'
+  original_name: string
+  content: string
+  publish_shifts: boolean
+  approve_absences: boolean
+  insurance_eligibility_confirmed: boolean
+  conflicting_benefit_excluded: boolean
 }
 
 export type PayrollComponentKind =
@@ -11859,6 +11903,16 @@ export const payrollApi = {
   }) =>
     api.post<{ period: PayrollOvertimeAveragingPeriod }>('/payroll/time/overtime-averaging-periods', payload)
       .then(response => response.data.period),
+  downloadTimeImportTemplate: (kind: 'entries' | 'daily_plan') => downloadApiFile(
+    `/payroll/time/imports/template?kind=${kind}`,
+    kind === 'entries' ? 'myucto-zaznamy-casu.csv' : 'myucto-plan-a-nepritomnosti.xlsx',
+  ),
+  previewDailyPlanImport: (payload: PayrollDailyPlanPayload) =>
+    api.post<{ preview: PayrollDailyPlanPreview }>('/payroll/time/imports/preview', payload)
+      .then(response => response.data.preview),
+  importDailyPlan: (payload: PayrollDailyPlanPayload & { preview_token: string }) =>
+    api.post<{ import: PayrollDailyPlanResult }>('/payroll/time/imports', payload)
+      .then(response => response.data.import),
   previewTimeImport: (payload: { period: string; format: 'csv' | 'xlsx'; original_name: string; content: string }) =>
     api.post<{ preview: PayrollTimeImportPreview }>('/payroll/time/imports/preview', payload)
       .then(response => response.data.preview),

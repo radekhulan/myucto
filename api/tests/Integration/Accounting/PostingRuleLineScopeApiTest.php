@@ -15,6 +15,23 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('integration')]
 final class PostingRuleLineScopeApiTest extends BankPostingTestCase
 {
+    public function testRoundingRulesRequireCorrectClassAndSide(): void
+    {
+        $action = $this->container->get(PostingRuleAction::class);
+        foreach ([
+            ['loss', '602', null, 422],
+            ['gain', null, '518', 422],
+            ['gain', '518', '602', 422],
+            ['loss', '518', null, 200],
+            ['gain', null, '602', 200],
+        ] as [$key, $debit, $credit, $status]) {
+            $res = $this->callAction($action, 'put', 'PUT', 'accountant', [
+                'debit_account_code' => $debit, 'credit_account_code' => $credit,
+            ], ['rule_key' => 'invoice.rounding.' . $key]);
+            self::assertSame($status, $res['status']);
+        }
+    }
+
     public function testListMarksOnlyInvoiceRulesOfGivenDirection(): void
     {
         $res = $this->callAction($this->container->get(PostingRuleAction::class), 'list', 'GET', 'accountant');

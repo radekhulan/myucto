@@ -109,6 +109,12 @@ final class OpeningBalanceDocumentMarker
             if (!$state['in_opening']) {
                 throw new OpeningBalanceDocumentException('not_in_opening', 'Doklad není označený jako převzatý z počátečních stavů.');
             }
+            if (OpeningBalanceDocuments::wasXlsxImported($this->db->pdo(), $supplierId, $docType, $docId)) {
+                throw new OpeningBalanceDocumentException(
+                    'opening_xlsx_link_required',
+                    'Souhrnný doklad importovaný z Excelu musí zůstat navázaný na počáteční stavy.',
+                );
+            }
             $period = $this->db->pdo()->prepare('SELECT period_id FROM journal_entries WHERE id = ? AND supplier_id = ?');
             $period->execute([(int) $state['entry_id'], $supplierId]);
             $this->assertPeriodOpen($supplierId, (int) $period->fetchColumn());

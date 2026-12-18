@@ -18,6 +18,16 @@ final class ErrorCatalog
 {
     /** @var array<string,string> CZ → EN */
     private const MAP = [
+        'Souhrnný doklad importovaný z Excelu musí zůstat navázaný na počáteční stavy.' => 'A summary document imported from Excel must remain linked to the opening balances.',
+        'Souhrnný doklad z počátečních stavů nelze samostatně zaúčtovat.' => 'A summary document from the opening balances cannot be posted independently.',
+        'Nahrajte soubor XLSX do velikosti 5 MB.' => 'Upload an XLSX file of up to 5 MB.',
+        'Soubor musí obsahovat 1 až 500 datových řádků.' => 'The file must contain 1 to 500 data rows.',
+        'Tento soubor již byl importován.' => 'This file has already been imported.',
+        'Podklady importu se změnily nebo obsahují chyby. Zopakujte kontrolu nanečisto.' => 'The import data changed or contains errors. Preview the import again.',
+        'Import vyžaduje zaúčtovanou otevírací rozvahu v otevřeném a nezamčeném období.' => 'The import requires a posted opening balance in an open, unlocked period.',
+        'Spusťte kontrolu nanečisto a potvrďte její výsledek.' => 'Preview the import and confirm the result.',
+        'V číselníku chybí česká nulová sazba DPH.' => 'The Czech zero VAT rate is missing.',
+
         'Chybí účetní zápis neměnné alokace.' => 'The journal entry of the immutable allocation is missing.',
         'Původní řádek společné alokace není dohledatelný.' => 'The original line of the joint allocation cannot be found.',
         'Některý text je delší, než pole dovoluje. Zkraťte ho a uložte znovu.' => 'Some text is longer than the field allows. Shorten it and save again.',
