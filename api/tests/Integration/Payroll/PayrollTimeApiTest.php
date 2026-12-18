@@ -1257,6 +1257,8 @@ final class PayrollTimeApiTest extends TestCase
             new Response(),
         ))['items'][0]['jmhz_work_summary']['preview'];
         self::assertSame('7.5', $withoutCalendar['suggestions']['agreed_fund_hours']);
+        self::assertSame('worked', $withoutCalendar['agreement_fund']['source']);
+        self::assertNull($withoutCalendar['agreement_fund']['weekly_estimate_hours']);
         self::assertSame('99', $withoutCalendar['suggestions']['weekly_work_hours']);
         self::assertSame(0, $withoutCalendar['suggestions']['evidence_days']);
         self::assertSame([], $withoutCalendar['issues']);
@@ -1274,6 +1276,31 @@ final class PayrollTimeApiTest extends TestCase
             new Response(),
         ))['items'][0]['jmhz_work_summary']['preview'];
         self::assertSame('168', $withCalendar['suggestions']['agreed_fund_hours']);
+        self::assertSame('calendar', $withCalendar['agreement_fund']['source']);
+        self::assertNull($withCalendar['agreement_fund']['weekly_estimate_hours']);
+    }
+
+    public function testDpcEstimateUsesActualTermAndWeekdaysIncludingHolidays(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE payroll_employments SET relation_type = 'dpc' WHERE supplier_id = ? AND id = ?")
+            ->execute([$this->supplierId, $this->employmentId]);
+        $pdo->prepare('INSERT INTO payroll_employment_terms
+                (supplier_id, employment_id, effective_from, planned_start_on, weekly_hours, workload_basis_points)
+             VALUES (?, ?, ?, ?, ?, ?)')
+            ->execute([$this->supplierId, $this->employmentId, '2026-01-01', '2026-01-01', '12.25', 5000]);
+        $preview = fn () => $this->json($this->action->month(
+            $this->request('GET', '/api/payroll/time/month')->withQueryParams(['period' => '2026-05']),
+            new Response(),
+        ))['items'][0]['jmhz_work_summary']['preview'];
+        $month = $preview();
+        self::assertSame('51.45', $month['agreement_fund']['weekly_estimate_hours']);
+        self::assertSame(21, $month['agreement_fund']['weekdays']);
+        self::assertSame('99', $month['suggestions']['weekly_work_hours']);
+        $pdo->prepare("UPDATE payroll_employment_terms SET effective_to = '2026-05-15'
+                       WHERE supplier_id = ? AND employment_id = ?")
+            ->execute([$this->supplierId, $this->employmentId]);
+        self::assertNull($preview()['agreement_fund']['weekly_estimate_hours']);
     }
 
     /**

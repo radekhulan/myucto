@@ -8029,7 +8029,12 @@
         "hours_unit": "hodin",
         "standard_fund_hint": "Kolik hodin má měsíc na plný úvazek: 8 hodin za každý pracovní den včetně svátků v jinak pracovní den (pokyny MPSV). Předvyplněno ze zákonné týdenní doby (40 h) - přepište, pokud u vás platí kratší. U jednatele, společníka a člena orgánu (druh činnosti K a N až S) je podle pokynů MPSV 0.",
         "agreed_fund_hint": "Kolik hodin má za měsíc odpracovat tenhle člověk podle smlouvy.",
-        "agreed_fund_hint_agreement": "U dohody předpokládaný rozsah práce v měsíci včetně plánované dovolené. Bez rozvrhu směn se navrhuje odpracovaná doba, ne týdenní úvazek z karty.",
+        "agreed_fund_hint_agreement": "U dohody potvrďte předpokládanou práci v měsíci včetně plánované dovolené. Odhad z týdenní doby počítá pondělí až pátek včetně svátků. Při jiném rozvrhu ho upravte.",
+        "fund_source_calendar": "Zdroj návrhu 10260 je pracovní kalendář.",
+        "fund_source_worked": "Základem návrhu 10260 je odpracovaná doba a dovolená.",
+        "fund_source_weekly": "Návrh 10260 vychází ze sjednané týdenní doby.",
+        "fund_source_manual": "Hodnotu 10260 jste upravili ručně.",
+        "use_weekly_estimate": "Použít odhad {hours} h ({weekly} h týdně × {days} dní / 5)",
         "holiday_hours_hint": "Svátky v jinak pracovní dny: {hours} h. Nezadávejte je do neodpracovaných hodin níže - aplikace je při schválení přičte k celkovým i placeným neodpracovaným hodinám sama (pokyny MPSV k 10275 a 10276)."
       },
       "bulk": {
