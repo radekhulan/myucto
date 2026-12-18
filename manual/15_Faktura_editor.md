@@ -1082,7 +1082,8 @@ exportech. Liší-li se kurz na dokladu od denního kurzu ČNB, aplikace na to u
 - **Dobropis** k faktuře nebo k daňovému dokladu k přijaté platbě ve stejné měně převezme kurz
   opravovaného dokladu (§ 42 odst. 7 ZDPH), kurz ČNB ke dni dobropisu se nehledá. Dobropis bez
   vazby na původní doklad dostane kurz ke svému dni. Kurz lze ručně změnit, například na kurz
-  prvního pracovního dne roku u souhrnného opravného dokladu podle § 45 odst. 4.
+  prvního pracovního dne roku, ve kterém nastal důvod opravy, u souhrnného opravného dokladu
+  podle § 45 odst. 4.
 
 **Co se přepočítává:**
 

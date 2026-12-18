@@ -22,8 +22,9 @@ use MyInvoice\Support\ExchangeRateDate;
  * hledá se kurz k JEHO rozhodnému dni, ne ke dni dobropisu. Ostatní doklady (dobropis
  * bez vazby, jiná měna) dál berou kurz ke svému rozhodnému dni ({@see ExchangeRateDate}).
  *
- * Kurz prvního pracovního dne roku (§ 42 odst. 7 písm. a) bod 2) jde jen u souhrnného
- * opravného dokladu podle § 45 odst. 4; ten se zadává ručním kurzem na dokladu.
+ * Kurz prvního pracovního dne roku, ve kterém nastal důvod opravy (§ 42 odst. 7 písm. a)
+ * bod 2), jde jen u souhrnného opravného dokladu podle § 45 odst. 4; ten se zadává ručním
+ * kurzem na dokladu.
  */
 final class CreditNoteOriginalRateSql
 {
