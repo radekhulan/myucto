@@ -22724,6 +22724,8 @@
       "global": "Globální",
       "edit_title": "Úprava předkontace",
       "at_least_one": "Zadejte alespoň MD nebo Dal účet.",
+      "rounding_loss": "Zaokrouhlení - náklad",
+      "rounding_gain": "Zaokrouhlení - výnos",
       "vat_rates_title": "Účty DPH podle sazby",
       "vat_common": "Společný účet {account}",
       "vat_use_common": "Použít společný účet",

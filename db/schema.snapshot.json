@@ -1374,7 +1374,8 @@
         "2468_payroll_monthly_wage_holiday_compensation.sql",
         "2469_payroll_run_employment_repairs.sql",
         "2470_stock_items_sale_price_with_vat.sql",
-        "2471_purchase_invoices_advance_overpayment.sql"
+        "2471_purchase_invoices_advance_overpayment.sql",
+        "2472_document_rounding_rules.sql"
     ],
     "tables": {
         "abra_flexi_connections": {

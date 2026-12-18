@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Accounting\Codebooks;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Repository\PostingRuleRepository;
+use MyInvoice\Service\Accounting\DocumentRoundingAccounts;
 use MyInvoice\Service\Accounting\Vat\VatPostingAccounts;
 
 /**
@@ -120,6 +121,11 @@ final class PostingRulesImportService extends AbstractCodebookImportService
                 continue;
             }
 
+            $roundingError = DocumentRoundingAccounts::validationError($key, $desiredDebit, $desiredCredit);
+            if ($roundingError !== null) {
+                $reportRows[$line] = $this->err($row, $roundingError);
+                continue;
+            }
             if ($rateRule !== null) {
                 $error = VatPostingAccounts::validationError($chart, $effective, $rateRule[0], $desiredDebit, $desiredCredit);
                 if ($error !== null) {

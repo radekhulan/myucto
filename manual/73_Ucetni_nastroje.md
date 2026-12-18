@@ -84,6 +84,13 @@ Předkontace jsou efektivní mapa systémových účetních operací na výchoz�
 3. Změňte **MD účet** nebo **Dal účet** (aspoň jedna strana musí být vyplněná; každý kód musí existovat a být aktivní v osnově firmy).
 4. Klikněte na **Uložit**. Vznikne firemní předkontace (sloupec **Původ**: **Firemní**), výchozí globální pravidlo se nemění.
 
+**Haléřové vyrovnání faktur a pokladních úhrad** nastavíte ve dvou pravidlech.
+U **Zaokrouhlení - náklad** vyberte aktivní účet třídy 5 na MD (běžně 548).
+U **Zaokrouhlení - výnos** vyberte aktivní účet třídy 6 na Dal (běžně 648).
+Nastavení platí pro danou firmu při dalším zaúčtování vydané i přijaté faktury
+a při dorovnání nákupu v pokladně. Již zaúčtované zápisy se tím nezmění.
+Banka a platební karty mají vlastní pravidla.
+
 **Doplnění podle analytik:** tlačítkem **Doplnit podle osnovy** posunete kontace ze syntetik na analytiky firmy
 (postup viz [Šablony a pravidla](65_Sablony.md)).
 

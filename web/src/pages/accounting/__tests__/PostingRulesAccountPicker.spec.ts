@@ -73,3 +73,14 @@ it('Escape v dialogu nové analytiky zavře jen dialog, okno předkontace zůsta
   expect(wrapper.find('input[id$="-pr-debit"]').exists()).toBe(false)
   wrapper.unmount()
 })
+
+it('u haléřového vyrovnání nabídne pouze příslušnou stranu', async () => {
+  m.listPostingRules.mockResolvedValue({
+    'invoice.rounding.loss': { rule_key: 'invoice.rounding.loss', description: 'Zaokrouhlení', debit_account_code: '518', credit_account_code: null },
+  })
+  const wrapper = await openEdit()
+  expect(wrapper.text()).toContain('accounting.posting_rules.rounding_loss')
+  expect(wrapper.find('input[id$="-pr-debit"]').exists()).toBe(true)
+  expect(wrapper.find('input[id$="-pr-credit"]').exists()).toBe(false)
+  wrapper.unmount()
+})

@@ -9,6 +9,7 @@ use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Repository\PostingRuleRepository;
+use MyInvoice\Service\Accounting\DocumentRoundingAccounts;
 use MyInvoice\Service\Accounting\PostingRuleChartAlignmentService;
 use MyInvoice\Service\Accounting\PostingRuleLineScope;
 use MyInvoice\Service\Accounting\Vat\VatPostingAccounts;
@@ -80,6 +81,10 @@ final class PostingRuleAction
         $credit = array_key_exists('credit_account_code', $body)
             ? $this->nullableString($body['credit_account_code'])
             : $this->nullableString($existing['credit_account_code'] ?? null);
+        $roundingError = DocumentRoundingAccounts::validationError($ruleKey, $debit, $credit);
+        if ($roundingError !== null) {
+            return Json::error($response, 'validation_failed', $roundingError, 422);
+        }
         if ($rateRule !== null) {
             $error = VatPostingAccounts::validationError(
                 $this->accounts->listForTenant($supplierId, true),
@@ -96,6 +101,9 @@ final class PostingRuleAction
         // Účty musí existovat v osnově firmy (jinak by pravidlo bylo nezaúčtovatelné).
         $codeMap = $this->accounts->codeToIdMap($supplierId);
         foreach (['debit_account_code' => $debit, 'credit_account_code' => $credit] as $field => $code) {
+            if ($code !== null && str_starts_with(strtolower($ruleKey), 'invoice.rounding.') && empty($codeMap[$code]['is_active'])) {
+                return Json::error($response, 'unknown_account', "Účet {$code} není v aktivní osnově firmy.", 422);
+            }
             if ($code !== null && !isset($codeMap[$code])) {
                 return Json::error($response, 'unknown_account', "Účet {$code} není v účtové osnově firmy — nejdřív ho založ.", 422);
             }

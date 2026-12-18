@@ -14,6 +14,7 @@ use MyInvoice\Repository\CashDocumentRepository;
 use MyInvoice\Repository\CashRegisterRepository;
 use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Repository\PostingRuleRepository;
+use MyInvoice\Service\Accounting\DocumentRoundingAccounts;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\TaxEvidence\TaxEvidenceYearLock;
@@ -1548,7 +1549,7 @@ final class CashDocumentService
         return [
             $this->line($payable, 'debit', $nominal),
             $this->line($cashAccount, 'credit', $total),
-            FxSettlementPosting::supplementaryLine($profile->account($difference > 0 ? 'rounding.loss' : 'rounding.gain'),
+            FxSettlementPosting::supplementaryLine(DocumentRoundingAccounts::resolve($this->rules, $supplierId, $difference > 0, $profile),
                 $difference > 0 ? 'debit' : 'credit', abs($difference) / 100),
         ];
     }

@@ -1413,6 +1413,28 @@ final class PostingServiceTest extends TestCase
         }
     }
 
+    public function testRoundingOverridesApplyToBothSidesOfInvoicePosting(): void
+    {
+        $rules = new PostingRuleRepository($this->db);
+        $rules->upsertOverride($this->supplierId, 'invoice.rounding.loss', '518', null, 'Zaokrouhlení');
+        $rules->upsertOverride($this->supplierId, 'invoice.rounding.gain', null, '602', 'Zaokrouhlení');
+        $vendor = $this->client('Dodavatel a.s.', false, true);
+        $purchase = $this->purchase('PF-2099-R7', $vendor, '40', false, 2000.00, 420.00, 21.00);
+        $this->db->pdo()->prepare('UPDATE purchase_invoices SET total_with_vat = 2420.01 WHERE id = ?')->execute([$purchase]);
+        $sale = $this->sale('FV-2099-R7', $this->client('Odběratel s.r.o.', true, false), '1', 1000.00, 210.00, 21.00);
+        $this->db->pdo()->prepare('UPDATE invoices SET total_with_vat = 1210.01 WHERE id = ?')->execute([$sale]);
+
+        foreach ([
+            [$this->posting->buildFromPurchaseInvoice($this->supplierId, $purchase), '518', 'debit'],
+            [$this->posting->buildFromInvoice($this->supplierId, $sale), '602', 'credit'],
+        ] as [$lines, $expected, $side]) {
+            $rounding = array_values(array_filter($lines, static fn (array $line): bool => $line['amount'] === 0.01));
+            self::assertCount(1, $rounding);
+            self::assertSame($expected, $rounding[0]['account_code']);
+            self::assertSame($side, $rounding[0]['side']);
+        }
+    }
+
     public function testPurchaseInvoiceRoundingResidualPostsExpenseSide(): void
     {
         // Regrese (audit H2): u PŘIJATÉ faktury je celková částka na straně D (321),

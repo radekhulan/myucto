@@ -22724,6 +22724,8 @@
       "global": "Global",
       "edit_title": "Edit posting rule",
       "at_least_one": "Enter at least a debit or credit account.",
+      "rounding_loss": "Rounding expense",
+      "rounding_gain": "Rounding income",
       "vat_rates_title": "VAT accounts by rate",
       "vat_common": "Shared account {account}",
       "vat_use_common": "Use shared account",
