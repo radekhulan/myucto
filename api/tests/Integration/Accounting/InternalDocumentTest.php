@@ -16,6 +16,9 @@ use MyInvoice\Repository\DocumentLinkRepository;
 use MyInvoice\Repository\DocumentRepository;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
+use MyInvoice\Service\Accounting\DocumentRepostService;
+use MyInvoice\Service\Accounting\JournalHistoryService;
+use MyInvoice\Service\Accounting\Reports\TrialBalanceService;
 use MyInvoice\Service\Accounting\InternalDocumentException;
 use MyInvoice\Service\Accounting\InternalDocumentService;
 use MyInvoice\Service\Accounting\ManualJournalEntryService;
@@ -120,6 +123,95 @@ final class InternalDocumentTest extends TestCase
             self::fail('Druhé zaúčtování musí být odmítnuto.');
         } catch (InternalDocumentException $e) {
             self::assertSame('not_draft', $e->errorCode);
+        }
+    }
+
+    public function testInPlaceRepostKeepsIdentityAndHistoryAndMovesTurnover(): void
+    {
+        $draft = $this->service->create($this->supplierId, $this->input(['kind' => 'reclassification']), null);
+        $id = (int) $draft['id'];
+        $document = $this->service->post($this->supplierId, $id, $this->audit());
+        $entryId = (int) $document['journal_entry_id'];
+        $entry = $this->entry($entryId);
+        $repost = $this->container->get(DocumentRepostService::class);
+        $plan = $repost->plan($this->supplierId, 'internal_document', $id);
+        self::assertSame('replace', $plan['strategy']);
+        $lines = [
+            ['account_code' => '518', 'side' => 'debit', 'amount' => 1500],
+            ['account_code' => '311', 'side' => 'credit', 'amount' => 1500],
+        ];
+        $body = ['lines' => $lines, 'expected_posting_entries' => $plan['posting_entries']];
+        $args = ['id' => $id, 'source' => 'internal-documents'];
+        $action = $this->container->get(JournalAction::class);
+        $denied = $action->repost($this->request('POST', ['accounting' => 2])->withParsedBody($body), new Response(), $args);
+        self::assertSame(403, $denied->getStatusCode());
+
+        $request = $this->request('POST', ['accounting' => 2, 'accounting.journal.post' => 2])->withParsedBody($body);
+        $response = $action->repost($request, new Response(), $args);
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $result = $this->data($response)['repost'];
+        self::assertSame($entryId, $result['entry_id']);
+        self::assertNull($result['reversal_entry_id']);
+        $after = $this->entry($entryId);
+        foreach (['id', 'document_no', 'document_date', 'entry_date', 'posted_at', 'posted_by'] as $field) {
+            self::assertSame($entry[$field], $after[$field]);
+        }
+        self::assertNull($after['reversed_by']);
+        $current = $this->service->get($this->supplierId, $id);
+        self::assertSame($document['document_no'], $current['document_no']);
+        self::assertSame($entryId, $current['journal_entry_id']);
+        self::assertSame(['518', '311'], array_column($current['lines'], 'account_code'));
+
+        $trial = $this->container->get(TrialBalanceService::class)->build($this->supplierId, $this->periodId, null, null);
+        $turnover = array_column($trial['rows'], 'turnover_md', 'account_code');
+        self::assertArrayNotHasKey('321', $turnover);
+        self::assertEquals(1500, $turnover['518']);
+
+        $history = $this->container->get(JournalHistoryService::class)->build($entryId, $this->supplierId);
+        self::assertSame(['518', '311'], array_column($history['versions'][0]['lines'], 'account_code'));
+        self::assertSame(['321', '311'], array_column($history['versions'][1]['lines'], 'account_code'));
+        self::assertSame('journal_entry.reposted', $history['versions'][0]['changed_by']['action']);
+        $audit = array_values(array_filter($history['activity'], static fn (array $a): bool => $a['action'] === 'journal_entry.reposted'));
+        self::assertCount(1, $audit);
+        self::assertSame(['321', '311'], array_column($audit[0]['payload']['before'], 'account_code'));
+        self::assertSame(['518', '311'], array_column($audit[0]['payload']['after'], 'account_code'));
+
+        $stale = $action->repost($request, new Response(), $args);
+        self::assertSame(409, $stale->getStatusCode());
+        self::assertSame('version_conflict', $this->error($stale));
+    }
+
+    public function testInPlaceRepostBlocksOffsetsDateLockAndClosing(): void
+    {
+        $repost = $this->container->get(DocumentRepostService::class);
+        $offset = $this->service->create($this->supplierId, $this->input(), null);
+        $this->service->post($this->supplierId, (int) $offset['id'], $this->audit());
+        self::assertSame('repost_offset', $repost->plan($this->supplierId, 'internal_document', (int) $offset['id'])['reason_code']);
+
+        $doc = $this->service->create($this->supplierId, $this->input(['kind' => 'reclassification']), null);
+        $id = (int) $doc['id'];
+        $doc = $this->service->post($this->supplierId, $id, $this->audit());
+        $this->pdo->prepare('INSERT INTO accounting_supplier_settings (supplier_id, locked_until) VALUES (?, ?)
+            ON DUPLICATE KEY UPDATE locked_until = VALUES(locked_until)')->execute([$this->supplierId, $doc['entry_date']]);
+        $plan = $repost->plan($this->supplierId, 'internal_document', $id);
+        self::assertSame('blocked', $plan['strategy']);
+        self::assertSame('date_locked', $plan['reason_code']);
+        try {
+            $repost->repost($this->supplierId, 'internal_document', $id, $doc['lines'], $this->audit(), true);
+            self::fail('Přeúčtování nesmí obejít zámek ani vytvořit storno.');
+        } catch (PostingException $e) {
+            self::assertSame('repost_requires_storno', $e->errorCode);
+            self::assertSame('date_locked', $e->context['reason_code']);
+        }
+        self::assertNull($this->entry((int) $doc['journal_entry_id'])['reversed_by']);
+        $this->pdo->prepare("UPDATE accounting_periods SET status = 'closing' WHERE supplier_id = ? AND id = ?")
+            ->execute([$this->supplierId, $this->periodId]);
+        self::assertSame('period_not_open', $repost->plan($this->supplierId, 'internal_document', $id)['reason_code']);
+        try {
+            $repost->plan($this->otherSupplierId, 'internal_document', $id);
+            self::fail('Náhled nesmí načíst doklad jiné firmy.');
+        } catch (PostingException $e) {
+            self::assertSame(404, $e->httpStatus);
         }
     }
 

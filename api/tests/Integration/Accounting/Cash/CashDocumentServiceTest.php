@@ -20,6 +20,12 @@ use MyInvoice\Service\Accounting\Closing\DocumentSeriesService;
 use MyInvoice\Service\Accounting\Cash\CashRegisterService;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\DocumentLockService;
+use MyInvoice\Action\Accounting\JournalAction;
+use MyInvoice\Repository\DimensionAssignmentRepository;
+use MyInvoice\Repository\TaxSubmissionRepository;
+use MyInvoice\Security\EffectiveRole;
+use MyInvoice\Service\Accounting\Dimension\DimensionService;
+use MyInvoice\Service\Accounting\DocumentRepostService;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Invoice\InvoicePaymentService;
@@ -115,6 +121,68 @@ final class CashDocumentServiceTest extends TestCase
             }
             $this->db->close();
         }
+    }
+
+    public function testInPlaceRepostKeepsCashEvidenceAndAppliesDimensionsUntilVatIsFiled(): void
+    {
+        $reg = $this->makeRegister();
+        $sale = $this->service->create($this->supplierId, $this->doc([
+            'purpose' => 'sale', 'doc_type' => 'in', 'total_amount' => 1210, 'vat_mode' => 'vat',
+            'vat_lines' => [['vat_rate' => 21, 'base_amount' => 1000, 'vat_amount' => 210]],
+        ], $reg), $this->userId);
+        $docId = (int) $sale['id'];
+        $entryId = (int) $sale['journal_entry_id'];
+        $before = $this->service->get($this->supplierId, $docId);
+        $container = Bootstrap::buildContainer();
+        $container->set(Connection::class, $this->db);
+        $repost = $container->get(DocumentRepostService::class);
+        $dimensions = $container->get(DimensionService::class);
+        $dimensions->setEnabled($this->supplierId, true);
+        $type = $dimensions->ensureDefaultTypes($this->supplierId, ['stredisko'])['cost_center'];
+        $value = $dimensions->createValue($this->supplierId, $type, ['code' => 'CASH', 'name' => 'Testovací středisko'])['id'];
+        $plan = $repost->plan($this->supplierId, 'cash', $docId);
+        self::assertSame('replace', $plan['strategy']);
+        $lines = array_map(static function (array $line): array {
+            return [
+                'account_code' => $line['account_code'] === '602' ? '604' : $line['account_code'],
+                'amount' => $line['amount'], 'side' => $line['side'],
+            ];
+        }, $plan['lines']);
+        $permissions = ['accounting' => 2, 'accounting.journal.post' => 2, 'cash' => 2, 'cash.document.write' => 2];
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/accounting/journal/repost/cash-documents/' . $docId)
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'accountant'])
+            ->withAttribute('auth.effective_role', new EffectiveRole(0, 'Test', 'staff', true, $permissions, 'custom'));
+        $body = ['lines' => $lines, 'dimensions' => ['header' => [$type => $value]], 'expected_posting_entries' => $plan['posting_entries']];
+        $args = ['source' => 'cash-documents', 'id' => $docId];
+        $action = $container->get(JournalAction::class);
+        $forbiddenField = $action->repost($request->withParsedBody($body + ['issue_date' => '2099-06-16']), new Psr7Response(), $args);
+        self::assertSame(422, $forbiddenField->getStatusCode());
+        $wrongAmounts = $body;
+        $wrongAmounts['lines'][0]['amount']++;
+        $invalid = $action->repost($request->withParsedBody($wrongAmounts), new Psr7Response(), $args);
+        self::assertSame(422, $invalid->getStatusCode());
+        self::assertEmpty($container->get(DimensionAssignmentRepository::class)->entryLineDimensions($this->supplierId, $entryId));
+
+        $response = $action->repost($request->withParsedBody($body), new Psr7Response(), $args);
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        self::assertSame($before, $this->service->get($this->supplierId, $docId));
+        self::assertEquals(1000, $this->linesByAccountCode($entryId)['604']['credit']);
+        self::assertEquals(1210, $this->linesByAccountCode($entryId)['211']['debit']);
+        self::assertEquals(210, $this->linesByAccountCode($entryId)['343.200']['credit']);
+        self::assertContains([$type => $value], $container->get(DimensionAssignmentRepository::class)->entryLineDimensions($this->supplierId, $entryId));
+        self::assertNull($this->journal->find($entryId, $this->supplierId)['reversed_by']);
+
+        $container->get(TaxSubmissionRepository::class)->archive(
+            $this->supplierId, 'dphdp3', self::YEAR, null, 2, '<synthetic/>', [], 'passed', [], $this->userId, status: 'submitted',
+        );
+        $blocked = $repost->plan($this->supplierId, 'cash', $docId);
+        self::assertSame('blocked', $blocked['strategy']);
+        self::assertSame('repost_vat_filed', $blocked['reason_code']);
+        $body['expected_posting_entries'] = $blocked['posting_entries'];
+        $refused = $action->repost($request->withParsedBody($body), new Psr7Response(), $args);
+        self::assertSame(409, $refused->getStatusCode());
+        self::assertStringContainsString('repost_vat_filed', (string) $refused->getBody());
     }
 
     public function testDoubleEntryWithVatBreakdown(): void

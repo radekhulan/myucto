@@ -1368,7 +1368,9 @@ Dialog ukáže **řádky zápisu, který v deníku opravdu je**, a nechá je zm�
 i doplnit. U převzaté skupiny zobrazí všechny její členy a předvyplní jejich
 stávající řádky; potvrzení stornuje celou původní skupinu a zapíše nový předpis,
 i když skupina obsahuje jen jediný zápis. Zápis musí zůstat vyrovnaný (Σ MD = Σ Dal).
-U běžného zápisu rozhoduje o způsobu přeúčtování stav účetního období:
+U běžného zápisu rozhoduje o způsobu přeúčtování stav účetního období. Pro interní
+a pokladní doklady platí podmínky v [§ 52.14.15.4](#5214154-preuctovani-storno-smazani-a-vazba-na-denik)
+a [§ 32.11.6](32_Pokladna.md#32116-preuctovani-a-storno-dokladu).
 
 | Stav období | Co se stane |
 |---|---|
@@ -2550,9 +2552,15 @@ a stav. Filtrovat jde podle stavu, druhu, partnera, období (datum dokladu od a 
 a textu (číslo, popis, partner, poznámka). Sloupce se řadí kliknutím na záhlaví.
 Tlačítko **Export CSV** stáhne doklady podle aktuálních filtrů.
 
-#### 52.14.15.4 Storno, smazání a vazba na deník
+#### 52.14.15.4 Přeúčtování, storno, smazání a vazba na deník
 
 - **Koncept** jde upravit i smazat.
+- **Zaúčtovaný doklad** opravíte přes **Přeúčtovat** v jeho detailu. Upravte řádky
+  kontace a ověřte, že součet MD odpovídá součtu Dal. Číslo dokladu, číslo zápisu
+  a datum se zachovají. Původní kontaci najdete v detailu v části **Historie zápisu**.
+- Přeúčtování vyžaduje otevřené a nezamčené účetní období. U zápisu z uzávěrky
+  nebo dokladu v zápočtu detail vysvětlí důvod blokace. Pro opravu stornem otevřete
+  **Stornovat**. Je-li doklad součástí zápočtu, opravte jej v agendě zápočtů.
 - **Zaúčtovaný doklad** stornujete v jeho detailu tlačítkem **Stornovat**. Vznikne
   protizápis k zápisu dokladu a doklad přejde do stavu **Stornováno**. Do zamčeného nebo
   uzavřeného období storno nepůjde, zvolte datum v otevřeném období.
@@ -2578,7 +2586,8 @@ Přílohy (dohodu o zápočtu, podklad k odpisu) připojíte v detailu dokladu v
 Seznam a detail vidí uživatel s přístupem k účetnictví. Koncept zakládá a upravuje,
 kdo smí zapisovat ruční zápisy; stejné oprávnění stačí na poznámku vystaveného dokladu,
 změna popisu potřebuje navíc zápis do účetnictví. Zaúčtování, storno a vytvoření dokladu
-nad ručním zápisem vyžadují oprávnění zaúčtovat v deníku. **Smazat i se zápisem** potřebuje
+nad ručním zápisem vyžadují oprávnění zaúčtovat v deníku. Pro přeúčtování je třeba
+také oprávnění zapisovat do účetnictví. **Smazat i se zápisem** potřebuje
 stejná oprávnění jako smazání zápisu v deníku.
 
 #### 52.14.15.6 Návrh od AI asistenta

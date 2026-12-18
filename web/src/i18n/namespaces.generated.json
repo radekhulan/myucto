@@ -882,6 +882,7 @@
     ],
     "accounting-internal-document-detail": [
       "accruals",
+      "dimensions",
       "documents",
       "internal_documents",
       "linked_documents"

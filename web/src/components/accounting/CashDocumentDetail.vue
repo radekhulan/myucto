@@ -16,6 +16,11 @@ import DocumentDimensionsPanel from '@/components/dimensions/DocumentDimensionsP
 import AttachmentCheckBadge from '@/components/documents/AttachmentCheckBadge.vue'
 import EetCashDocumentBox from '@/components/eet/EetCashDocumentBox.vue'
 import type { CashDocument } from '@/api/cash'
+import RepostModal from './RepostModal.vue'
+import JournalEntryHistory from './JournalEntryHistory.vue'
+import { useInPlaceRepost } from '@/composables/useInPlaceRepost'
+import { useToast } from '@/composables/useToast'
+import { useDemoMode } from '@/composables/useDemoMode'
 
 /**
  * Rozbalený detail pokladního dokladu.
@@ -24,11 +29,28 @@ import type { CashDocument } from '@/api/cash'
  * řádek i mobilní karta — a duplikovat třicet řádků markupu znamená, že se
  * jedna z kopií dřív nebo později rozejde.
  */
-defineProps<{ doc: CashDocument; purposeLabel: (purpose: string) => string }>()
+const props = defineProps<{ doc: CashDocument; purposeLabel: (purpose: string) => string }>()
+const emit = defineEmits<{ reverse: [doc: CashDocument] }>()
 
 const { t } = useI18n()
 const auth = useAuthStore()
 const supplierStore = useSupplierStore()
+const toast = useToast()
+const { blockDemoMutation } = useDemoMode()
+const repost = useInPlaceRepost('cash-documents', () => props.doc.status === 'posted' && props.doc.journal_entry_id
+  && auth.canRead('cash') && auth.canWrite('cash.document.write') && auth.canWrite('accounting')
+  && auth.canWrite('accounting.journal.post') ? props.doc.id : null)
+
+function onReposted() {
+  repost.updated()
+  toast.success(t('accounting.repost.done'))
+}
+
+function openReverse() {
+  repost.open.value = false
+  emit('reverse', props.doc)
+}
+
 
 // Originálem je první příloha, kterou prohlížeč umí zobrazit (sken účtenky nebo PDF).
 const preview = useSidePreview('cash_documents')
@@ -81,6 +103,25 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
         {{ t('common.view_in_journal') }}
       </RouterLink>
     </div>
+    <div v-if="repost.canRepost.value || repost.blockedReason.value" class="mt-3 flex flex-wrap items-center gap-2" @click.stop>
+      <button v-if="repost.canRepost.value" type="button" :class="btnOutline('warning')"
+        @click="!blockDemoMutation() && (repost.open.value = true)">
+        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.cycle" /></svg>
+        {{ t('accounting.repost.action') }}
+      </button>
+      <template v-else>
+        <p class="text-sm text-warning-800">{{ t(`accounting.repost.in_place_reasons.${repost.blockedReason.value}`) }}</p>
+        <button type="button" :class="btnOutline('warning')" @click="openReverse">
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.uturn" /></svg>
+          {{ t('accounting.repost.use_storno') }}
+        </button>
+      </template>
+    </div>
+    <div v-if="doc.journal_entry_id && auth.canRead('accounting')" class="mt-3" @click.stop>
+      <JournalEntryHistory :key="`${doc.journal_entry_id}-${repost.revision.value}`" :entry-id="doc.journal_entry_id" />
+    </div>
+    <RepostModal v-if="repost.open.value" :open="repost.open.value" source="cash-documents" :doc-id="doc.id"
+      :doc-label="doc.doc_number" @close="repost.open.value = false" @reverse="openReverse" @reposted="onReposted" />
     <div v-if="doc.purpose === 'payroll' && doc.status !== 'draft' && supplierStore.currentSupplier?.payroll_enabled && !auth.payrollModuleDisabled && auth.canRead('payroll.payments')"
       class="mt-3 pt-3 border-t border-neutral-200">
       <RouterLink :to="{ name: 'payroll-payments' }"
@@ -107,6 +148,6 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
         :title="t('linked_documents.title')" @docs="linkedDocs = $event" />
     </div>
     <!-- Dimenze dokladu (Firma → Dimenze) — promítnou se i do jeho zaúčtování. -->
-    <DocumentDimensionsPanel class="mt-3" doc-type="cash-documents" :doc-id="doc.id" @click.stop />
+    <DocumentDimensionsPanel :key="repost.revision.value" class="mt-3" doc-type="cash-documents" :doc-id="doc.id" @click.stop />
   </DocumentPreviewSplit>
 </template>

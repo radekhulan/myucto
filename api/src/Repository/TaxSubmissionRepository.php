@@ -107,6 +107,7 @@ final class TaxSubmissionRepository
         ?int $month,
         ?int $quarter,
         array $variants,
+        bool $currentRead = false,
     ): ?array {
         $variants = array_values(array_filter($variants, static fn ($v) => $v !== ''));
         if ($variants === []) {
@@ -129,7 +130,7 @@ final class TaxSubmissionRepository
                 AND status IN ('submitted','accepted')
                 AND validation_status <> 'failed'
            ORDER BY submitted_at DESC, generated_at DESC, id DESC
-              LIMIT 1";
+              LIMIT 1" . ($currentRead ? ' FOR UPDATE' : '');
         $params = array_merge(
             [$supplierId, $formCode, $year, $month !== null ? $month : $quarter],
             $variants,

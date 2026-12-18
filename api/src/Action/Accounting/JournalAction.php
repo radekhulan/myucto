@@ -612,6 +612,8 @@ final class JournalAction
         return match ($segment) {
             'purchase-invoices' => 'purchase_invoice',
             'bank-transactions' => 'bank',
+            'internal-documents' => 'internal_document',
+            'cash-documents' => 'cash',
             default             => 'invoice',
         };
     }
@@ -632,6 +634,7 @@ final class JournalAction
         if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
 
         $sourceType = self::repostSourceType((string) ($args['source'] ?? ''));
+        if ($sourceType === 'cash' && !$this->requirePermission($request, $response, 'cash', AccessLevel::READ, $err)) return $err;
         $docId = (int) ($args['id'] ?? 0);
         if ($docId <= 0) {
             return Json::error($response, 'validation_failed', 'Neplatné ID dokladu.', 422);
@@ -689,6 +692,7 @@ final class JournalAction
         if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
 
         $sourceType = self::repostSourceType((string) ($args['source'] ?? ''));
+        if ($sourceType === 'cash' && !$this->requireCashDocumentWrite($request, $response, $err)) return $err;
         // Bankovní pohyb žádnou hlavičku „zaúčtováno kým" nemá (a `bank_transactions`
         // ani sloupec `supplier_id` — tenant se odvozuje z výpisu), takže se tabulka
         // dokladu doplňuje jen u faktur. Vlastnictví pohybu ověřuje
@@ -729,6 +733,10 @@ final class JournalAction
                 }
             }
             $meta['expected_posting_entries'] = $expected;
+        }
+
+        if (in_array($sourceType, DocumentRepostService::IN_PLACE_SOURCES, true)) {
+            return $this->repostInPlaceDocument($request, $response, $sourceType, $supplierId, $docId, $body, $lines, $meta);
         }
 
         // Dimenze z dialogu se ukládají v TÉŽE transakci jako přeúčtování: nový zápis
@@ -810,6 +818,35 @@ final class JournalAction
             )->execute([$this->userId($request), $docId, $supplierId]);
         }
 
+        $entry = $this->journal->find((int) $result['entry_id'], $supplierId);
+        $entry['repost'] = $result;
+        return Json::ok($response, $entry);
+    }
+
+    private function repostInPlaceDocument(Request $request, Response $response, string $sourceType, int $supplierId, int $docId, array $body, array $lines, array $meta): Response
+    {
+        if (!$this->requirePermission($request, $response, 'accounting.journal.post', AccessLevel::WRITE, $err)) return $err;
+        $fields = ['lines', 'expected_posting_entries'];
+        if ($sourceType === 'cash') $fields[] = 'dimensions';
+        if (array_diff(array_keys($body), $fields) !== []) {
+            return Json::error($response, 'repost_invalid_fields', 'Přeúčtováním lze upravit jen povolené údaje kontace.', 422);
+        }
+
+        $saveDimensions = null;
+        if (array_key_exists('dimensions', $body)) {
+            $dimensions = $body['dimensions'];
+            if (!is_array($dimensions) || !is_array($dimensions['header'] ?? null) || array_diff(array_keys($dimensions), ['header']) !== []) {
+                return Json::error($response, 'repost_invalid_fields', 'Zadejte platné dimenze hlavičky pokladního dokladu.', 422);
+            }
+            $saveDimensions = fn (): array => $this->dimensions->saveDocument($supplierId, 'cash_document', $docId, $dimensions['header'], null, true);
+        }
+        try {
+            $result = $this->repost->repost($supplierId, $sourceType, $docId, $lines, $meta, saveDimensions: $saveDimensions);
+        } catch (DimensionException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        } catch (\Throwable $e) {
+            return $this->mapPostingError($response, $e);
+        }
         $entry = $this->journal->find((int) $result['entry_id'], $supplierId);
         $entry['repost'] = $result;
         return Json::ok($response, $entry);
