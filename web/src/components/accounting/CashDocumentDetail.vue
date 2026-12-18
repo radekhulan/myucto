@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentCloneMenu from '@/components/documents/DocumentCloneMenu.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import { computed, ref } from 'vue'
@@ -65,6 +66,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
     :src="original ? documentsApi.previewUrl(original.id) : null" :file-name="original?.title" :doc-type="original?.doc_type"
     side-class="h-[70vh] min-h-[24rem]" :form-density="documentDensity" isolate-clicks>
     <div class="mb-2 flex justify-end" @click.stop>
+      <DocumentCloneMenu kind="cash" :id="doc.id" />
       <DensityToggle :ctrl="densityControl" document-appearance data-test="document-density-toggle" />
     </div>
     <div data-density-grid class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">

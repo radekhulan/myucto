@@ -2628,6 +2628,10 @@ popisu zápisu tužkou v deníku). Řádky kontace, částky a data zůstávají
 opravu řeší storno nebo smazání. Každá změna se zapíše do historie dokladu s hodnotou
 před a po.
 
+#### Kopírování interního dokladu
+
+V detailu interního dokladu nebo v nabídce **…** v jeho řádku seznamu zvolte **Kopírovat**. Otevře se formulář nového interního dokladu s dnešním datem, převzatým popisem, partnerem a kontací. Upravte potřebné údaje a uložte koncept. Číslo dokladu se přidělí při jeho zaúčtování. Přílohy, vazby na ostatní doklady a účetní zápis zůstávají u původního dokladu.
+
 #### 52.14.15.8 Krok za krokem: opakovaný interní doklad
 
 Nájem, úroky z úvěru, měsíční daň z elektřiny, splátka leasingu nebo dohadná položka se

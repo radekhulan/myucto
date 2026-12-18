@@ -85,6 +85,7 @@ export interface CashDocument {
 }
 
 export interface CreateCashDocumentPayload {
+  cloned_from_id?: number
   register_id: number; doc_type: CashDocType; purpose: CashPurpose
   /** Řada z číselníku (víc řad v jedné pokladně); vynechané = beze změny, null = výchozí řada. */
   number_series_id?: number | null
@@ -210,6 +211,7 @@ export const cashApi = {
 
   listDocuments: (f: CashDocumentFilters) =>
     api.get<CashDocumentListResponse>('/accounting/cash-documents', { params: f }).then(r => r.data),
+  clonePreview: (id: number) => api.get<CreateCashDocumentPayload>(`/accounting/cash-documents/${id}/clone`).then(r => r.data),
   getDocument: (id: number) =>
     api.get<CashDocument>(`/accounting/cash-documents/${id}`).then(r => r.data),
   createDocument: (p: CreateCashDocumentPayload) =>

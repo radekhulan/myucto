@@ -116,6 +116,7 @@ final class CashDocumentService
         ?string $receivedAt = null,
         ?int $existingEventId = null,
         ?string $receiptContactContext = null,
+        ?\Closure $audit = null,
     ): array
     {
         // Výdej čísla zamyká horký řádek řady PPD/VPD (firma × řada × rok). Souběžný doklad
@@ -123,13 +124,14 @@ final class CashDocumentService
         // proto při odvolání zopakuje celá. V cizí transakci chybu dostane její vlastník.
         return TransactionFailure::retrying(
             $this->db->pdo(),
-            fn (): array => $this->createOnce($supplierId, $data, $userId, $receivedAt, $existingEventId, $receiptContactContext),
+            fn (): array => $this->createOnce($supplierId, $data, $userId, $receivedAt, $existingEventId, $receiptContactContext, $audit),
         );
     }
 
     /** @return array<string,mixed> */
     private function createOnce(
         int $supplierId, array $data, ?int $userId, ?string $receivedAt, ?int $existingEventId, ?string $receiptContactContext,
+        ?\Closure $audit,
     ): array
     {
         $doc = $this->fillPartnerFromLinkedDocument($supplierId, $this->normalize($data));
@@ -164,6 +166,7 @@ final class CashDocumentService
             } else {
                 $result = ['doc_number' => null, 'journal_entry_id' => null, 'status' => 'draft', 'warnings' => []];
             }
+            $audit?->__invoke($docId);
             if ($ownTx) {
                 $pdo->commit();
             }

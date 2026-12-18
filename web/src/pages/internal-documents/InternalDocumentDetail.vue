@@ -2,6 +2,7 @@
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import { computed, onMounted, ref, watch } from 'vue'
+import { documentCloneRoute } from '@/utils/documentClone'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { accountingApi, type ChartAccount } from '@/api/accounting'
@@ -223,6 +224,8 @@ const actions = computed<ActionItem[]>(() => {
   return [
     { key: 'post', label: t('internal_documents.post'), icon: 'check', tier: 'primary', variant: 'success',
       show: current.status === 'draft' && canPost.value, disabled: busy.value, run: () => void post() },
+    { key: 'clone', label: t('common.clone_document'), icon: 'copy', tier: 'overflow', variant: 'neutral',
+      show: canWrite.value, to: documentCloneRoute('internal', current.id) },
     { key: 'edit', label: t('common.edit'), icon: 'edit', tier: 'secondary', variant: 'neutral',
       show: current.status === 'draft' && canWrite.value, to: { name: 'accounting-internal-document-edit', params: { id: id.value } } },
     { key: 'repost', label: t('accounting.repost.action'), icon: 'cycle', tier: 'secondary', variant: 'warning',

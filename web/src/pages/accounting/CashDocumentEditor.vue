@@ -5,6 +5,7 @@ import DocumentFieldHint from '@/components/documents/DocumentFieldHint.vue'
 import DocumentTipDismiss from '@/components/documents/DocumentTipDismiss.vue'
 import { useDocumentWorkEditor } from '@/composables/useDocumentWorkEditor'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick, useId } from 'vue'
+import { documentCloneSource } from '@/utils/documentClone'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import {
@@ -73,6 +74,8 @@ const error = ref('')
 // doklad backend přes PUT odmítne (`doc_not_draft`) — opravuje se stornem.
 const editId = computed(() => Number(route.params.id ?? 0) || 0)
 const isEdit = computed(() => editId.value > 0)
+const copyFrom = computed(() => isEdit.value ? undefined : documentCloneSource(route.query.copy_from))
+const cloneReady = ref(false)
 const loadedStatus = ref<CashDocumentStatus | null>(null)
 const isDraft = computed(() => !isEdit.value || loadedStatus.value === 'draft')
 // Plnění formuláře z API nesmí spustit reset-watchery určené pro ruční přepnutí.
@@ -343,6 +346,8 @@ onMounted(async () => {
   }
   if (editId.value > 0) {
     await loadDocument(editId.value)
+  } else if (copyFrom.value) {
+    await loadClone(copyFrom.value)
   } else {
     // Výběr pokladny z query, jinak výchozí.
     const qReg = Number(route.query.register_id || 0)
@@ -397,6 +402,39 @@ const numberSeriesId = ref<number | null | undefined>(undefined)
 const seriesOption = ref<{ prefix: string | null; name: string } | null>(null)
 // Nápověda pod datem ukazuje vybranou řadu, ne napevno PPD.
 const seriesHintPrefix = computed(() => seriesOption.value ? (seriesOption.value.prefix || seriesOption.value.name || '') : '')
+
+async function loadClone(id: number): Promise<void> {
+  cloneReady.value = false
+  hydrating.value = true
+  try {
+    const doc = await cashApi.clonePreview(id)
+    if (copyFrom.value !== id) return
+    form.register_id = registers.value.some(register => register.id === doc.register_id && register.is_active) ? doc.register_id : ''
+    form.doc_type = doc.doc_type
+    form.purpose = doc.purpose
+    form.issue_date = doc.issue_date
+    form.tax_date = doc.tax_date || doc.issue_date
+    form.partner_name = doc.partner_name ?? ''
+    form.partner_ic = doc.partner_ic ?? ''
+    form.partner_dic = doc.partner_dic ?? ''
+    form.description = doc.description
+    form.vat_mode = doc.vat_mode ?? 'none'
+    form.total_amount = doc.amount_foreign ?? doc.total_amount
+    form.rule_key = doc.rule_key ?? ''
+    form.counter_account_code = doc.counter_account_code ?? ''
+    vatLines.value = doc.vat_lines ?? []
+    cloneReady.value = true
+  } catch (e: any) {
+    error.value = cashErrorMessage(e, t)
+  } finally {
+    await nextTick()
+    hydrating.value = false
+  }
+}
+
+watch(copyFrom, id => {
+  if (id) void loadClone(id)
+})
 
 async function loadDocument(id: number): Promise<void> {
   hydrating.value = true
@@ -752,7 +790,7 @@ const vatBreakdownInvalid = computed(() => vatBreakdownVisible.value && (!vatMat
 
 const canSubmit = computed(() =>
   form.register_id !== '' && Number(form.total_amount) > 0 && form.description.trim() !== ''
-  && !purchaseOverLimit.value && !vatBreakdownInvalid.value && !saving.value,
+  && !purchaseOverLimit.value && !vatBreakdownInvalid.value && !saving.value && (!copyFrom.value || cloneReady.value),
 )
 
 /** Věta pod zašedlým tlačítkem — proč uložit nejde (konvence buttonStyles.ts). */
@@ -772,7 +810,11 @@ const blockedReason = computed<string | null>(() => {
  * přestože je backend umí (POST … {post:false}, PUT {id}, POST {id}/post).
  */
 async function save(post = true, next = false) {
-  if (saving.value) return
+  if (saving.value || (copyFrom.value && !cloneReady.value)) return
+  if (copyFrom.value) {
+    post = false
+    next = false
+  }
   error.value = ''
   if (isEdit.value && !isDraft.value) { error.value = t('cash.error.doc_not_draft'); return }
   if (form.register_id === '') { error.value = t('cash.validation.register'); return }
@@ -794,6 +836,7 @@ async function save(post = true, next = false) {
   // každé pole formuláře a nepoužité/prázdné explicitně jako null.
   const withVat = isTaxDoc.value && form.vat_mode === 'vat'
   const payload: CreateCashDocumentPayload = {
+    ...(copyFrom.value ? { cloned_from_id: copyFrom.value } : {}),
     register_id: Number(form.register_id),
     doc_type: form.doc_type,
     number_series_id: numberSeriesId.value,
@@ -913,7 +956,7 @@ const showPostingPreview = computed(() => !isPhone.value || postingPreviewOpen.v
 const phoneFooterActions = computed<RowAction[]>(() => [
   {
     key: 'post-and-next', label: t('cash.post_and_next'), icon: 'plus', variant: 'primary',
-    run: () => { void save(true, true) }, show: !isEdit.value,
+    run: () => { void save(true, true) }, show: !isEdit.value && !copyFrom.value,
     disabled: !canSubmit.value, disabledReason: blockedReason.value ?? undefined,
   },
   {
@@ -1277,7 +1320,7 @@ const tipDismissed = ref(false)
             <button @click="save(true)" :disabled="!canSubmit" :class="btnFilled('primary')" class="flex-1 justify-center"
               :title="disabledTitle(!canSubmit, blockedReason)" data-test="cash-phone-post">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-              {{ saving ? t('common.saving') : t('cash.post_document') }}
+              {{ saving ? t('common.saving') : t(copyFrom ? 'cash.save_draft' : 'cash.post_document') }}
             </button>
             <RowActionsMenu :actions="phoneFooterActions" :inline-count="0" />
           </div>
@@ -1286,12 +1329,12 @@ const tipDismissed = ref(false)
         <div v-else class="border-t border-neutral-200 pt-3 flex flex-col items-end gap-1.5">
           <div class="flex flex-wrap justify-end gap-2">
             <RouterLink to="/accounting/cash" :class="btnOutline('neutral')">{{ t('common.cancel') }}</RouterLink>
-            <button @click="save(false)" :disabled="!canSubmit" :class="btnOutline('neutral')"
+            <button v-if="!copyFrom" @click="save(false)" :disabled="!canSubmit" :class="btnOutline('neutral')"
               :title="disabledTitle(!canSubmit, blockedReason)">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.doc" /></svg>
               {{ t('cash.save_draft') }}
             </button>
-            <button v-if="!isEdit" @click="save(true, true)" :disabled="!canSubmit" :class="btnOutline('primary')"
+            <button v-if="!isEdit && !copyFrom" @click="save(true, true)" :disabled="!canSubmit" :class="btnOutline('primary')"
               :title="disabledTitle(!canSubmit, blockedReason)" data-test="cash-post-and-next">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
               {{ t('cash.post_and_next') }}
@@ -1299,7 +1342,7 @@ const tipDismissed = ref(false)
             <button @click="save(true)" :disabled="!canSubmit" :class="btnFilled('primary')"
               :title="disabledTitle(!canSubmit, blockedReason)">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-              {{ saving ? t('common.saving') : t('cash.post_document') }}
+              {{ saving ? t('common.saving') : t(copyFrom ? 'cash.save_draft' : 'cash.post_document') }}
             </button>
           </div>
           <p v-if="blockedReason" :class="[BTN_DISABLED_NOTE, 'md:text-right']">{{ blockedReason }}</p>

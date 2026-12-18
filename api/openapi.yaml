@@ -13411,6 +13411,21 @@ paths:
                           reason: { type: string, enum: [api_token] }
         '400': { description: Validation error }
 
+  /api/v1/purchase-invoices/{id}/clone:
+    get:
+      tags: [Purchase invoices]
+      summary: Připravit kopii přijaté faktury
+      description: |
+        Vrací vybraná pole pro koncept s dnešním datem. Vyžaduje oprávnění pro čtení a vytváření přijatých faktur.
+        Doklad vznikne až po odeslání návrhu na POST agendy s polem cloned_from_id.
+      parameters:
+        - { $ref: '#/components/parameters/SupplierIdHeader' }
+        - { in: path, name: id, required: true, description: ID zdrojového dokladu, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Předvyplněná data pro nový koncept, content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseInvoicePayload' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/v1/purchase-invoices/{id}:
     parameters:
       - in: path
@@ -26721,6 +26736,21 @@ paths:
         '200': { description: Plán. }
         '404': { description: Plán nenalezen. }
 
+  /api/v1/accounting/internal-documents/{id}/clone:
+    get:
+      tags: [Accounting]
+      summary: Připravit kopii interního dokladu
+      description: |
+        Vrací vybraná pole pro koncept s dnešním datem. Vyžaduje oprávnění pro čtení účetnictví a zápis konceptů do deníku.
+        Doklad vznikne až po odeslání návrhu na POST agendy s polem cloned_from_id.
+      parameters:
+        - { $ref: '#/components/parameters/SupplierIdHeader' }
+        - { in: path, name: id, required: true, description: ID zdrojového dokladu, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Předvyplněná data pro nový koncept, content: { application/json: { schema: { $ref: '#/components/schemas/InternalDocumentInput' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/v1/accounting/internal-documents/{id}:
     parameters:
       - { $ref: '#/components/parameters/SupplierIdHeader' }
@@ -26917,7 +26947,7 @@ paths:
         - $ref: '#/components/parameters/SupplierIdHeader'
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [register_id, doc_type, purpose, issue_date, description, total_amount], properties: { register_id: { type: integer }, doc_type: { type: string, enum: [in, out] }, purpose: { type: string, enum: [sale, purchase, invoice_payment, purchase_payment, transfer, other, payroll] }, issue_date: { type: string, format: date }, tax_date: { type: string, format: date }, partner_name: { type: string }, partner_ic: { type: string }, partner_dic: { type: string }, description: { type: string }, vat_mode: { type: string, enum: [none, vat] }, total_amount: { type: number }, amount_foreign: { type: number, nullable: true, description: "Částka v měně pokladny u valutové pokladny (§11); CZK ekvivalent do total_amount dopočítá server" }, fx_rate: { type: number, description: "Ruční kurz; vynechte, ať se použije kurz ČNB k datu vystavení" }, vat_lines: { type: array, items: { type: object, properties: { vat_rate: { type: number }, base_amount: { type: number }, vat_amount: { type: number }, vat_deduction: { type: string, enum: [full, none, proportional, reduced], default: full, description: "Rozsah nároku na odpočet DPH řádku (§ 75/76)" }, vat_deduction_percent: { type: number, default: 100, description: "Poměrný / skutečný roční koeficient odpočtu v procentech (0–100)" }, tax_treatment: { type: string, enum: [deductible, non_deductible, not_expense], default: deductible, description: "Uznatelnost řádku pro daň z příjmů (§ 24/25), nezávislá na DPH" }, is_fixed_asset: { type: boolean, default: false, description: "Pořízení dlouhodobého majetku (§ 4 odst. 4) — hodnota se v přiznání uvede navíc na ř. 47. Uplatní se jen u výdajového dokladu (doc_type=out); u příjmového se ignoruje." } } } }, invoice_id: { type: integer }, purchase_invoice_id: { type: integer }, rule_key: { type: string }, counter_account_code: { $ref: '#/components/schemas/CashDocumentCounterAccountCode' }, post: { type: boolean, default: true }, eet_device_id: { type: integer, description: "Zařízení EET pro tržbu, když pokladna žádné namapované nemá" } } } } }
+        content: { application/json: { schema: { type: object, required: [register_id, doc_type, purpose, issue_date, description, total_amount], properties: { cloned_from_id: { type: integer, minimum: 1, description: 'Zdroj kopie v aktuální firmě, vytvoří se pouze koncept.' }, register_id: { type: integer }, doc_type: { type: string, enum: [in, out] }, purpose: { type: string, enum: [sale, purchase, invoice_payment, purchase_payment, transfer, other, payroll] }, issue_date: { type: string, format: date }, tax_date: { type: string, format: date }, partner_name: { type: string }, partner_ic: { type: string }, partner_dic: { type: string }, description: { type: string }, vat_mode: { type: string, enum: [none, vat] }, total_amount: { type: number }, amount_foreign: { type: number, nullable: true, description: "Částka v měně pokladny u valutové pokladny (§11); CZK ekvivalent do total_amount dopočítá server" }, fx_rate: { type: number, description: "Ruční kurz; vynechte, ať se použije kurz ČNB k datu vystavení" }, vat_lines: { type: array, items: { type: object, properties: { vat_rate: { type: number }, base_amount: { type: number }, vat_amount: { type: number }, vat_deduction: { type: string, enum: [full, none, proportional, reduced], default: full, description: "Rozsah nároku na odpočet DPH řádku (§ 75/76)" }, vat_deduction_percent: { type: number, default: 100, description: "Poměrný / skutečný roční koeficient odpočtu v procentech (0–100)" }, tax_treatment: { type: string, enum: [deductible, non_deductible, not_expense], default: deductible, description: "Uznatelnost řádku pro daň z příjmů (§ 24/25), nezávislá na DPH" }, is_fixed_asset: { type: boolean, default: false, description: "Pořízení dlouhodobého majetku (§ 4 odst. 4) — hodnota se v přiznání uvede navíc na ř. 47. Uplatní se jen u výdajového dokladu (doc_type=out); u příjmového se ignoruje." } } } }, invoice_id: { type: integer }, purchase_invoice_id: { type: integer }, rule_key: { type: string }, counter_account_code: { $ref: '#/components/schemas/CashDocumentCounterAccountCode' }, post: { type: boolean, default: true }, eet_device_id: { type: integer, description: "Zařízení EET pro tržbu, když pokladna žádné namapované nemá" } } } } }
       responses:
         '201': { description: Vytvořeno, content: { application/json: { schema: { type: object } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -27007,6 +27037,21 @@ paths:
                   is_vat_payer: { type: boolean }
                   is_identified: { type: boolean }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/accounting/cash-documents/{id}/clone:
+    get:
+      tags: [Accounting]
+      summary: Připravit kopii pokladního dokladu
+      description: |
+        Vrací vybraná pole pro koncept s dnešním datem. Vyžaduje oprávnění pro zápis pokladních dokladů.
+        Doklad vznikne až po odeslání návrhu na POST agendy s polem cloned_from_id.
+      parameters:
+        - { $ref: '#/components/parameters/SupplierIdHeader' }
+        - { in: path, name: id, required: true, description: ID zdrojového dokladu, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Předvyplněná data pro nový koncept, content: { application/json: { schema: { $ref: '#/components/schemas/CashDocumentClonePreview' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/accounting/cash-documents/{id}:
     get:
@@ -45222,6 +45267,27 @@ components:
               id: { type: integer }
               row: { type: integer }
               number: { type: string }
+    CashDocumentClonePreview:
+      type: object
+      required: [register_id, doc_type, purpose, issue_date, description, total_amount, post]
+      properties:
+        register_id: { type: integer }
+        doc_type: { type: string, enum: [in, out] }
+        purpose: { type: string }
+        issue_date: { type: string, format: date }
+        tax_date: { type: string, format: date }
+        description: { type: string }
+        total_amount: { type: number }
+        amount_foreign: { type: [number, 'null'] }
+        fx_rate: { type: 'null' }
+        partner_name: { type: [string, 'null'] }
+        partner_ic: { type: [string, 'null'] }
+        partner_dic: { type: [string, 'null'] }
+        vat_mode: { type: string, enum: [none, vat] }
+        vat_lines: { type: array, items: { type: object } }
+        rule_key: { type: [string, 'null'] }
+        counter_account_code: { type: [string, 'null'] }
+        post: { const: false }
 
     PaymentOrderDownloadFormat:
       description: Varianta pdf_qr uvádí u nezpůsobilé platby údaje a důvod vynechání kódu.
@@ -52797,6 +52863,7 @@ components:
       type: object
       required: [title, document_date]
       properties:
+        cloned_from_id: { type: integer, minimum: 1, description: 'Při založení kopie ID čitelného zdrojového dokladu z aktuální firmy.' }
         kind: { type: string, enum: [other, offset, reclassification, write_off, fx_difference, correction, accrual], default: other }
         title: { type: string, maxLength: 255 }
         document_date: { type: string, format: date }
@@ -65463,6 +65530,8 @@ components:
         - { $ref: '#/components/schemas/PurchaseInvoiceFields' }
         - type: object
           required: [vendor_id, vendor_invoice_number, issue_date, due_date, currency_id, items]
+          properties:
+            cloned_from_id: { type: integer, minimum: 1, description: 'ID čitelného zdrojového dokladu z aktuální firmy. Při kopírování se uloží vždy koncept.' }
 
     PurchaseInvoiceFields:
       type: object
