@@ -42,7 +42,7 @@ final class FakeCnbYearRateSource implements CnbYearRateSource
                 continue;
             }
             $key = $d->format('Y-m-d');
-            $usd = round(22 + (int) $d->format('z') / 1000, 3);
+            $usd = self::usd($key);
             $jpy = round(15 + (int) $d->format('z') / 1000, 3);
             $this->supplied[$key] = ['EUR' => self::eur($key), 'USD' => $usd, 'JPY' => round($jpy / 100, 6)];
             $lines[] = sprintf('%s|%s|%s|%s', $d->format('d.m.Y'), self::num(self::eur($key)), self::num($usd), self::num($jpy));
@@ -54,6 +54,12 @@ final class FakeCnbYearRateSource implements CnbYearRateSource
     public static function eur(string $date): float
     {
         return round(25 + (int) (new \DateTimeImmutable($date))->format('z') / 1000, 3);
+    }
+
+    /** Syntetický kurz USD ke dni, který falešný lístek vyhlásí. */
+    public static function usd(string $date): float
+    {
+        return round(22 + (int) (new \DateTimeImmutable($date))->format('z') / 1000, 3);
     }
 
     private static function num(float $value): string

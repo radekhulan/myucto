@@ -39,6 +39,13 @@ final class CnbRateHistory
         'PLN', 'RON', 'RUB', 'SEK', 'SGD', 'SIT', 'SKK', 'THB', 'TRY', 'USD', 'XDR', 'ZAR',
     ];
 
+    /**
+     * První den, kdy ČNB měnu vyhlásila, u měn zavedených po roce 1991. Před ním kurz
+     * neexistuje a chybějící den mezerou není ani bez staženého ročního souboru: převod
+     * agendy vedené od devadesátých let jinak chtěl EUR i za roky 1997-1998 (#573).
+     */
+    private const FIRST_PUBLISHED = ['EUR' => '1999-01-04'];
+
     /** @var array<int,array{days:array<string,array<string,float>>}|null> rok => stažený soubor (null = selhalo) */
     private array $fetched = [];
 
@@ -294,9 +301,10 @@ final class CnbRateHistory
                 }
             }
             $dates = [];
+            $first = self::FIRST_PUBLISHED[$code] ?? null;
             for ($d = new \DateTimeImmutable($from); $d->format('Y-m-d') <= $to; $d = $d->modify('+1 day')) {
                 $key = $d->format('Y-m-d');
-                if (isset($present[$code][$key]) || !CzechWorkingDays::isWorkingDay($d)) {
+                if (isset($present[$code][$key]) || !CzechWorkingDays::isWorkingDay($d) || ($first !== null && $key < $first)) {
                     continue;
                 }
                 $year = (int) $d->format('Y');

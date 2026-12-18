@@ -44,46 +44,46 @@ final class CnbRateHistoryTest extends TestCase
     {
         $history = new CnbRateHistory($this->db, new FakeCnbYearRateSource());
         // 23. 12. 1995 sobota … 2. 1. 1996 úterý; 25.+26. 12. a 1. 1. svátky.
-        $coverage = $history->coverage(['eur', 'CZK'], '1995-12-23', '1996-01-02');
+        $coverage = $history->coverage(['usd', 'CZK'], '1995-12-23', '1996-01-02');
 
-        self::assertSame(['EUR'], $coverage->currencies);
+        self::assertSame(['USD'], $coverage->currencies);
         self::assertFalse($coverage->complete());
-        self::assertSame(['1995-12-27', '1995-12-28', '1995-12-29', '1996-01-02'], $coverage->missing['EUR']);
+        self::assertSame(['1995-12-27', '1995-12-28', '1995-12-29', '1996-01-02'], $coverage->missing['USD']);
         self::assertSame([1995, 1996], $coverage->missingYears());
         self::assertSame('php api/bin/backfill-cnb-rates.php --from=1995 --to=1996 --apply', $coverage->backfillCommand());
-        self::assertStringContainsString('EUR 27. 12. 1995 - 2. 1. 1996', $coverage->describeMissing());
+        self::assertStringContainsString('USD 27. 12. 1995 - 2. 1. 1996', $coverage->describeMissing());
     }
 
     public function testWeekendAndHolidayAreCoveredByPreviousPublishedDay(): void
     {
-        $this->insertRates('EUR', ['1996-04-04', '1996-04-05', '1996-04-09']);
+        $this->insertRates('USD', ['1996-04-04', '1996-04-05', '1996-04-09']);
         $history = new CnbRateHistory($this->db, new FakeCnbYearRateSource());
         // 6.+7. 4. 1996 víkend, 8. 4. Velikonoční pondělí.
-        $coverage = $history->coverage(['EUR'], '1996-04-04', '1996-04-09');
+        $coverage = $history->coverage(['USD'], '1996-04-04', '1996-04-09');
 
         self::assertTrue($coverage->complete());
         self::assertSame(3, $coverage->cachedDays);
-        self::assertSame(25.0, $history->rateOn('EUR', '1996-04-08'), 'svátek kryje kurz pátku');
-        self::assertNull($history->rateOn('EUR', '1996-04-03'), 'bez kurzu v týdnu před dnem kurz chybí');
+        self::assertSame(25.0, $history->rateOn('USD', '1996-04-08'), 'svátek kryje kurz pátku');
+        self::assertNull($history->rateOn('USD', '1996-04-03'), 'bez kurzu v týdnu před dnem kurz chybí');
     }
 
     public function testEnsureFetchesBothYearsAcrossYearBoundaryOnce(): void
     {
-        $this->insertRates('EUR', ['1995-12-27']);
+        $this->insertRates('USD', ['1995-12-27']);
         $source = new FakeCnbYearRateSource();
         $history = new CnbRateHistory($this->db, $source);
 
-        $coverage = $history->ensure(['EUR', 'USD'], CnbRateHistory::requiredFrom('1996-01-01'), '1996-01-31');
+        $coverage = $history->ensure(['USD', 'JPY'], CnbRateHistory::requiredFrom('1996-01-01'), '1996-01-31');
 
         self::assertTrue($coverage->complete(), $coverage->describeMissing());
         self::assertSame([1995, 1996], $source->calls);
         self::assertSame([1995, 1996], $coverage->fetchedYears);
         self::assertSame(1, $coverage->cachedDays);
         self::assertGreaterThan(20, $coverage->fetchedDays);
-        self::assertSame(FakeCnbYearRateSource::eur('1996-01-02'), $history->rateOn('EUR', '1996-01-02'));
+        self::assertSame(FakeCnbYearRateSource::usd('1996-01-02'), $history->rateOn('USD', '1996-01-02'));
         self::assertEqualsWithDelta(0.15001, $history->rateOn('JPY', '1996-01-02'), 1e-6, 'JPY za 100 jednotek se dělí');
 
-        $again = $history->ensure(['EUR', 'USD'], CnbRateHistory::requiredFrom('1996-01-01'), '1996-01-31');
+        $again = $history->ensure(['USD', 'JPY'], CnbRateHistory::requiredFrom('1996-01-01'), '1996-01-31');
         self::assertTrue($again->complete());
         self::assertSame([1995, 1996], $source->calls, 'pokrytá tabulka už síť nevolá');
     }
@@ -94,23 +94,23 @@ final class CnbRateHistoryTest extends TestCase
         $source = new FakeCnbYearRateSource();
         $history = new CnbRateHistory($this->db, $source);
         $this->db->pdo()->exec('SAVEPOINT dry_run');
-        self::assertTrue($history->ensure(['EUR'], '1996-03-01', '1996-03-31')->complete());
+        self::assertTrue($history->ensure(['USD'], '1996-03-01', '1996-03-31')->complete());
         $this->db->pdo()->exec('ROLLBACK TO SAVEPOINT dry_run');
-        self::assertFalse($history->coverage(['EUR'], '1996-03-01', '1996-03-31')->complete());
+        self::assertFalse($history->coverage(['USD'], '1996-03-01', '1996-03-31')->complete());
 
-        self::assertTrue($history->ensure(['EUR'], '1996-03-01', '1996-03-31')->complete());
+        self::assertTrue($history->ensure(['USD'], '1996-03-01', '1996-03-31')->complete());
         self::assertSame([1996], $source->calls);
     }
 
     public function testEnsureReportsNetworkFailure(): void
     {
         $source = new FakeCnbYearRateSource(fail: true);
-        $coverage = (new CnbRateHistory($this->db, $source))->ensure(['EUR'], '1996-03-01', '1996-03-31');
+        $coverage = (new CnbRateHistory($this->db, $source))->ensure(['USD'], '1996-03-01', '1996-03-31');
 
         self::assertFalse($coverage->complete());
         self::assertSame([1996], $coverage->failedYears);
         self::assertSame([1996], $source->calls);
-        self::assertCount(21, $coverage->missing['EUR']);
+        self::assertCount(21, $coverage->missing['USD']);
     }
 
     public function testWorkingDayMissingInCnbYearFileIsNotAGap(): void
@@ -118,10 +118,28 @@ final class CnbRateHistoryTest extends TestCase
         $source = new FakeCnbYearRateSource(unpublished: ['1996-03-14']);
         $history = new CnbRateHistory($this->db, $source);
 
-        self::assertContains('1996-03-14', $history->coverage(['EUR'], '1996-03-11', '1996-03-15')->missing['EUR']);
-        $coverage = $history->ensure(['EUR'], '1996-03-11', '1996-03-15');
+        self::assertContains('1996-03-14', $history->coverage(['USD'], '1996-03-11', '1996-03-15')->missing['USD']);
+        $coverage = $history->ensure(['USD'], '1996-03-11', '1996-03-15');
         self::assertTrue($coverage->complete(), 'den, který ČNB nevyhlásila, kryje předchozí kurz');
-        self::assertSame(FakeCnbYearRateSource::eur('1996-03-13'), $history->rateOn('EUR', '1996-03-14'));
+        self::assertSame(FakeCnbYearRateSource::usd('1996-03-13'), $history->rateOn('USD', '1996-03-14'));
+    }
+
+    /** #573: agenda vedená od roku 1997 chtěla kurzy EUR i před jeho zavedením. */
+    public function testEuroIsNotRequiredBeforeCnbStartedPublishingIt(): void
+    {
+        $this->db->pdo()->exec("DELETE FROM exchange_rates WHERE currency_code = 'EUR' AND rate_date < '1999-01-11'");
+        $this->insertRates('EUR', ['1999-01-04', '1999-01-05', '1999-01-06', '1999-01-07', '1999-01-08']);
+        $source = new FakeCnbYearRateSource(fail: true);
+        $history = new CnbRateHistory($this->db, $source);
+
+        $coverage = $history->ensure(['EUR'], '1997-11-25', '1999-01-08');
+
+        self::assertTrue($coverage->complete(), $coverage->describeMissing());
+        self::assertSame([], $source->calls, 'bez mezery se ČNB nevolá');
+
+        $this->db->pdo()->exec("DELETE FROM exchange_rates WHERE currency_code = 'EUR' AND rate_date = '1999-01-04'");
+        self::assertSame(['1999-01-04'], $history->coverage(['EUR'], '1998-12-28', '1999-01-05')->missing['EUR'] ?? [],
+            'od prvního vyhlášení je chybějící kurz EUR dál mezerou');
     }
 
     public function testUnknownCurrencyIsReportedWithoutNetwork(): void

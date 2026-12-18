@@ -56,7 +56,7 @@ final class CnbRateGapFillerTest extends TestCase
         $source = new FakeCnbYearRateSource();
         $filler = $this->filler($source);
 
-        $report = $filler->fill($this->today, ['EUR', 'USD']);
+        $report = $filler->fill($this->today, ['USD', 'JPY']);
 
         self::assertNull($report['error']);
         self::assertSame([1995, 1996], $source->calls, 'jeden požadavek na rok');
@@ -65,35 +65,35 @@ final class CnbRateGapFillerTest extends TestCase
         self::assertGreaterThan(300, $report['gap_days']);
         self::assertSame($report['gap_days'], $report['fetched_days']);
         self::assertSame(0, $report['missing_days']);
-        self::assertSame(FakeCnbYearRateSource::eur('1995-01-03'),
-            (new CnbRateHistory($this->db, $source))->rateOn('EUR', '1995-01-03'));
+        self::assertSame(FakeCnbYearRateSource::usd('1995-01-03'),
+            (new CnbRateHistory($this->db, $source))->rateOn('USD', '1995-01-03'));
 
-        $again = $filler->fill($this->today, ['EUR', 'USD']);
+        $again = $filler->fill($this->today, ['USD', 'JPY']);
         self::assertSame(0, $again['gap_days']);
         self::assertSame([1995, 1996], $source->calls, 'úplná tabulka síť nevolá');
     }
 
     public function testStoredRatesAreNotOverwritten(): void
     {
-        $this->db->pdo()->exec("INSERT INTO exchange_rates (rate_date, currency_code, rate) VALUES ('1996-03-04', 'EUR', 99)");
+        $this->db->pdo()->exec("INSERT INTO exchange_rates (rate_date, currency_code, rate) VALUES ('1996-03-04', 'USD', 99)");
 
-        $this->filler(new FakeCnbYearRateSource())->fill($this->today, ['EUR']);
+        $this->filler(new FakeCnbYearRateSource())->fill($this->today, ['USD']);
 
-        self::assertSame(99.0, (new CnbRateHistory($this->db, new FakeCnbYearRateSource()))->rateOn('EUR', '1996-03-04'));
+        self::assertSame(99.0, (new CnbRateHistory($this->db, new FakeCnbYearRateSource()))->rateOn('USD', '1996-03-04'));
     }
 
     public function testNetworkFailureIsReportedWithoutException(): void
     {
         $source = new FakeCnbYearRateSource(fail: true);
 
-        $report = $this->filler($source)->fill($this->today, ['EUR']);
+        $report = $this->filler($source)->fill($this->today, ['USD']);
 
         self::assertNull($report['error']);
         self::assertSame([1995, 1996], $report['failed_years']);
         self::assertSame(0, $report['fetched_days']);
         self::assertSame($report['gap_days'], $report['missing_days']);
         self::assertGreaterThan(0, $report['missing_days']);
-        self::assertStringContainsString('EUR 2. 1. 1995', $report['missing']);
+        self::assertStringContainsString('USD 2. 1. 1995', $report['missing']);
     }
 
     public function testUnexpectedErrorIsReportedWithoutException(): void
@@ -105,7 +105,7 @@ final class CnbRateGapFillerTest extends TestCase
             }
         };
 
-        $report = $this->filler($source)->fill($this->today, ['EUR']);
+        $report = $this->filler($source)->fill($this->today, ['USD']);
 
         self::assertSame('spojení přerušeno', $report['error']);
     }
@@ -114,7 +114,7 @@ final class CnbRateGapFillerTest extends TestCase
     {
         $source = new FakeCnbYearRateSource();
 
-        $report = $this->filler($source)->fill($this->today, ['EUR'], apply: false);
+        $report = $this->filler($source)->fill($this->today, ['USD'], apply: false);
 
         self::assertSame([], $source->calls);
         self::assertGreaterThan(0, $report['gap_days']);
@@ -138,18 +138,18 @@ final class CnbRateGapFillerTest extends TestCase
 
     public function testDiagnosticsWarnsAboutGap(): void
     {
-        $this->db->pdo()->exec("INSERT INTO exchange_rates (rate_date, currency_code, rate) VALUES ('1996-03-04', 'EUR', 25)");
+        $this->db->pdo()->exec("INSERT INTO exchange_rates (rate_date, currency_code, rate) VALUES ('1996-03-04', 'USD', 25)");
         $source = new FakeCnbYearRateSource();
         $diagnostics = new CnbRateDiagnostics($this->filler($source));
 
-        $check = $diagnostics->check($this->today, ['EUR']);
+        $check = $diagnostics->check($this->today, ['USD']);
 
         self::assertSame('cnb_rates', $check['id']);
         self::assertSame('warn', $check['status']);
         self::assertSame('1. 1. 1995 - 14. 6. 1996', $check['expected']);
-        self::assertSame('EUR', $check['info']);
+        self::assertSame('USD', $check['info']);
         self::assertGreaterThan(300, $check['meta']['missing_days']);
-        self::assertStringStartsWith($check['meta']['missing_days'] . ': EUR 2. 1. 1995 - ', $check['actual']);
+        self::assertStringStartsWith($check['meta']['missing_days'] . ': USD 2. 1. 1995 - ', $check['actual']);
         self::assertSame('php api/bin/backfill-cnb-rates.php --from=1995 --to=1996 --apply', $check['meta']['command']);
         self::assertSame([], $source->calls, 'Diagnostika síť nevolá');
     }
@@ -158,9 +158,9 @@ final class CnbRateGapFillerTest extends TestCase
     {
         $source = new FakeCnbYearRateSource();
         $filler = $this->filler($source);
-        $filler->fill($this->today, ['EUR']);
+        $filler->fill($this->today, ['USD']);
 
-        $check = (new CnbRateDiagnostics($filler))->check($this->today, ['EUR']);
+        $check = (new CnbRateDiagnostics($filler))->check($this->today, ['USD']);
 
         self::assertSame('ok', $check['status']);
         self::assertSame('', $check['actual']);
