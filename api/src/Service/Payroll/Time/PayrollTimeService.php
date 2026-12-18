@@ -650,6 +650,7 @@ final class PayrollTimeService
                 static fn (array $version): array => [
                     'id' => $version['id'],
                     'name' => $version['name'],
+                    'timezone_name' => $version['timezone_name'],
                     'valid_from' => $version['valid_from'],
                     'valid_to' => $version['valid_to'],
                     'row_version' => $version['row_version'],

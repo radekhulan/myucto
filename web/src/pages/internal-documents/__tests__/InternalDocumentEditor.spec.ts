@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({
   create: vi.fn(),
+  clonePreview: vi.fn(),
   update: vi.fn(),
   get: vi.fn(),
   post: vi.fn(),
@@ -27,7 +28,7 @@ vi.mock('@/api/internalDocuments', async () => {
   const actual = await vi.importActual<typeof import('@/api/internalDocuments')>('@/api/internalDocuments')
   return {
     ...actual,
-    internalDocumentsApi: { create: m.create, update: m.update, get: m.get, post: m.post },
+    internalDocumentsApi: { create: m.create, update: m.update, get: m.get, post: m.post, clonePreview: m.clonePreview },
   }
 })
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: m.canWrite }) }))
@@ -109,6 +110,30 @@ describe('InternalDocumentEditor rychlé zadání', () => {
     }))
     expect(m.post).toHaveBeenCalledWith(77)
     expect(m.routerPush).toHaveBeenCalledWith({ name: 'accounting-internal-document-detail', params: { id: 77 } })
+    wrapper.unmount()
+  })
+
+  it('předvyplní kopii bez zápisu a první uložení vytvoří koncept se zdrojovým ID', async () => {
+    m.route.query = { copy_from: '17' }
+    m.clonePreview.mockResolvedValue({
+      kind: 'other', title: 'Předvyplněná kopie', note: null,
+      document_date: '2099-06-15', entry_date: '2099-06-15', partner_id: null, partner_name: null,
+      lines: [
+        { account_code: '311', side: 'debit', amount: 125 },
+        { account_code: '321', side: 'credit', amount: 125 },
+      ],
+    })
+    const wrapper = await mountEditor()
+    expect(m.clonePreview).toHaveBeenCalledWith(17)
+    expect(m.create).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-test="title"]').element).toHaveProperty('value', 'Předvyplněná kopie')
+    expect(wrapper.find('[data-test="save-post"]').exists()).toBe(false)
+    await wrapper.find('form').trigger('keydown', { key: 's', ctrlKey: true })
+    await flushPromises()
+    expect(m.create).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Předvyplněná kopie', cloned_from_id: 17, document_links: [],
+    }))
+    expect(m.post).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

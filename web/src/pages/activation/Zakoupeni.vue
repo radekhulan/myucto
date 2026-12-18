@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
+import { useSupplierStore } from '@/stores/supplier'
 import { licenseApi, type AnnualSwitchQuote, type LicenseStatus, type LicenseStateKind, type PayrollPaymentRetry, type PayrollQuote, type TierQuote, type UpgradeQuote } from '@/api/license'
 import { formatQuotaBytes } from '@/api/storageQuota'
 import { ensureInstanceDunning, instanceStatus } from '@/api/instanceStatus'
@@ -14,6 +15,7 @@ import { pageLocation, replacePageLocation } from '@/workspace/pageLocation'
 
 const { t, te, tm, rt } = useI18n()
 const auth = useAuthStore()
+const supplierStore = useSupplierStore()
 const route = useRoute()
 const router = useRouter()
 
@@ -380,12 +382,19 @@ async function load() {
       await ensureInstanceDunning({ managed: auth.isManagedInstallation })
       return
     }
-    status.value = await licenseApi.status(undefined, true)
+    const current = await licenseApi.status(undefined, true)
+    status.value = current
     // Výchozí cílový počet = aktuální aktivní počet uživatelů.
     upgradeUsers.value = Math.max(status.value.users_active, 1)
     targetTier.value = status.value.tier ?? 'single'
     payrollEmployeesTarget.value = status.value.payroll_employees_active
     payrollUsersTarget.value = Math.max(status.value.payroll_users_active, status.value.payroll_users_licensed, 1)
+    const previous = auth.license
+    if (previous && (previous.payroll_enabled !== current.payroll_enabled
+      || previous.payroll_tier !== current.payroll_tier
+      || previous.payroll_users_licensed !== current.payroll_users_licensed)) {
+      await auth.refresh({ reuseDomainContext: true })
+    }
   } catch (e: unknown) {
     errorMsg.value = (e as Error)?.message ?? 'Nepodařilo se načíst stav licence.'
   } finally {
@@ -1478,6 +1487,14 @@ onMounted(async () => {
           <div><dt class="text-neutral-500">{{ t('license.payroll_employees') }}</dt><dd class="font-medium">{{ status.payroll_employees_active }} / {{ status.payroll_max_employees ?? t('license.unlimited') }}</dd></div>
           <div><dt class="text-neutral-500">{{ t('license.payroll_users') }}</dt><dd class="font-medium">{{ status.payroll_users_active }} / {{ status.payroll_users_licensed }}</dd></div>
         </dl>
+
+        <div v-if="status.payroll_enabled && status.payroll_features && supplierStore.currentSupplier?.payroll_enabled === false" class="mt-3 rounded-md border border-success-300 bg-success-50 p-3 text-sm text-success-700">
+          <p>{{ t('license.payroll_company_setup') }}</p>
+          <RouterLink to="/admin/settings?tab=accounting" :class="[btnOutline('success'), 'mt-2']">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.settings" /></svg>
+            {{ t('license.payroll_company_setup_cta') }}
+          </RouterLink>
+        </div>
 
         <template v-if="!canUpgrade">
           <p class="mt-3 text-sm text-neutral-600">{{ t('license.payroll_needs_purchase') }}</p>

@@ -82,7 +82,7 @@ final class PayrollObstacleInputMaterializer
         );
         $this->components->ensureDefaults($supplierId);
 
-        $segments = $this->absences->publishedShiftSegments($absence, false, AbsenceHolidayTreatment::Ignore);
+        $segments = $this->absences->publishedShiftSegments($absence, false, requireCalendarCoverage: true);
         $holidays = PayrollWorkCalendarSchedule::holidaysBetween(
             $this->holidays,
             (string) $absence['date_from'],

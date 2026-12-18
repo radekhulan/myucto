@@ -347,6 +347,9 @@ final class VatClassificationMapperTest extends TestCase
 
     private function createSchema(): void
     {
+        $this->pdo->exec("CREATE TABLE journal_entry_document_links (
+            supplier_id INTEGER, doc_type TEXT, doc_id INTEGER, opening_account_id INTEGER
+        )");
         // Minimální schema pro VatClassificationMapper queries. Žádné FK, žádné
         // indexy — jen tabulky a sloupce čtené v aggregateForDphPriznani.
         $this->pdo->exec("CREATE TABLE currencies (
@@ -411,6 +414,7 @@ final class VatClassificationMapperTest extends TestCase
         )");
 
         $this->pdo->exec("CREATE TABLE purchase_invoice_items (
+            item_kind TEXT NOT NULL DEFAULT 'standard',
             id INTEGER PRIMARY KEY,
             purchase_invoice_id INTEGER NOT NULL,
             vat_rate_snapshot REAL NOT NULL,

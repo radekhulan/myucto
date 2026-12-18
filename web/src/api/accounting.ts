@@ -274,6 +274,8 @@ export type JournalSectionSource = JournalDocumentSource | 'other-items'
  * nemá (kontace visí na řádku výpisu), ale zápis v deníku má a opravit se dá taky.
  */
 export type JournalPostingSource = JournalDocumentSource | 'bank-transactions'
+export type JournalInPlaceSource = 'internal-documents' | 'cash-documents'
+export type JournalRepostSource = JournalPostingSource | JournalInPlaceSource
 
 /**
  * Vztah zápisu k dokladu v sekci Zaúčtování. Záloha (zálohová PF, proforma) vlastní
@@ -2614,6 +2616,7 @@ export const POSTING_ERROR_CODES = [
   // Přeúčtování: datum je zamčené (§35 soft-close) resp. storno i oprava by padly
   // na jiné datum než původní zápis a uživatel to ještě nepotvrdil.
   'date_locked', 'repost_date_shift_confirmation_required', 'version_conflict',
+  'repost_cash_lines_fixed', 'repost_cash_account_fixed', 'repost_invalid_fields',
   // Protiúčet a předkontace řádku faktury (zaúčtování už při zadání dokladu).
   'mixed_counter_accounts', 'invalid_counter_account', 'counter_account_with_advance',
   'counter_account_not_applicable', 'invalid_posting_rule',
@@ -2785,14 +2788,25 @@ export interface RepostPlan {
   needs_reversal: boolean
   target_date: string | null
   date_shifted: boolean
-  reason_code: 'period_not_open' | 'date_locked' | 'entry_reversed' | 'tax_neutral_rewrite' | 'posting_group' | null
+  reason_code: 'period_not_open' | 'date_locked' | 'entry_reversed' | 'tax_neutral_rewrite' | 'posting_group' | 'repost_vat_filed' | 'repost_offset' | 'repost_managed_entry' | null
   posting_entries?: Array<{ id: number; entry_date: string; row_version: number }>
   suggested_lines?: RepostPlan['lines']
   /** Zamčené datum v otevřeném roce: přesun mezi účty téže třídy bez daňového dopadu se přepíše na místě. */
   tax_neutral_available: boolean
   /** Proč opravené řádky nejdou přepsat na místě (jen u plánu počítaného nad řádky). */
   tax_neutral_violation?: RepostTaxNeutralViolation | null
-  lines: Array<{ account_code: string | null; account_name: string | null; side: 'debit' | 'credit'; amount: number; is_red_storno?: boolean }>
+  posting_form?: EntryForm
+  lines: Array<{
+    account_code: string | null
+    account_name: string | null
+    side: 'debit' | 'credit'
+    amount: number
+    is_red_storno?: boolean
+    account_locked?: boolean
+    pair_no?: number | null
+    line_text?: string | null
+    cost_center?: string | null
+  }>
 }
 
 export type RepostTaxNeutralViolation =
@@ -2993,12 +3007,12 @@ export const accountingApi = {
     api.post<BulkPostReport>('/accounting/journal/post-purchases-bulk', { ids }).then(r => r.data),
   // Přeúčtování už zaúčtovaného dokladu. Plán se ptá TÉŽE služby, která operaci
   // provede, takže se náhled s výsledkem nemůže rozejít.
-  repostPlan: (source: JournalPostingSource, id: number) =>
+  repostPlan: (source: JournalRepostSource, id: number) =>
     api.get<RepostPlan>(`/accounting/journal/repost-plan/${source}/${id}`).then(r => r.data),
   /** Totéž rozhodnutí nad opravenými řádky z dialogu (na místě × storno), bez zápisu. */
-  repostPlanForLines: (source: JournalPostingSource, id: number, lines: RepostPayload['lines']) =>
+  repostPlanForLines: (source: JournalRepostSource, id: number, lines: RepostPayload['lines']) =>
     api.post<RepostPlan>(`/accounting/journal/repost-plan/${source}/${id}`, { lines }).then(r => r.data),
-  repost:(source: JournalPostingSource, id: number, payload: RepostPayload) =>
+  repost:(source: JournalRepostSource, id: number, payload: RepostPayload) =>
     api.post<JournalEntryDetail & { repost: RepostResult }>(
       `/accounting/journal/repost/${source}/${id}`, payload).then(r => r.data),
   /** Podle jaké šablony kontace vznikla a kde se ta šablona opraví. */

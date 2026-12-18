@@ -96,6 +96,7 @@ final class PurchaseAdvanceDeduction
     {
         self::assertAlias($advance);
         return "({$advance}.document_kind = 'advance' AND NOT " . self::advanceHasTaxDocumentSql($advance) . '
+                 AND NOT ' . OpeningBalanceDocuments::xlsxImportedSql('purchase_invoice', $advance) . '
                  AND (' . OpeningBalanceDocuments::inOpeningSql('purchase_invoice', $advance) . '
                       OR ' . self::advanceBeforeAccountingStartSql($advance) . '))';
     }
@@ -161,6 +162,7 @@ final class PurchaseAdvanceDeduction
             "(SELECT req_s.is_vat_payer FROM supplier req_s WHERE req_s.id = {$final}.supplier_id)",
         );
         $opening = "({$advance}.document_kind = 'advance' AND NOT " . self::advanceHasTaxDocumentSql($advance) . '
+                     AND NOT ' . OpeningBalanceDocuments::xlsxImportedSql('purchase_invoice', $advance) . '
                      AND (' . OpeningBalanceDocuments::inOpeningSql('purchase_invoice', $advance) . '
                           OR (' . self::advanceBeforeAccountingStartSql($advance) . '
                               AND NOT ' . TakenOverRecord::documentSql('purchase_invoice', $final) . ')))';

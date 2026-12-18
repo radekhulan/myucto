@@ -105,6 +105,7 @@ final class PostingPairCoverageTest extends TestCase
             'Service/Accounting/DocumentAutoPoster.php::post::postDocument' => ['shape' => 'builder', 'test' => self::PAIR . 'InvoicePairsTest::testIssuedInvoiceWithTwoVatRatesIsPairedAgainst311'],
             'Service/Accounting/DocumentJournalSync.php::reconcileForceEdit::postDocument' => ['shape' => 'builder', 'test' => self::PAIR . 'InvoicePairsTest::testIssuedInvoiceWithTwoVatRatesIsPairedAgainst311'],
             'Service/Accounting/DocumentJournalSync.php::repostForceEdit::postDocument' => ['shape' => 'builder', 'test' => self::PAIR . 'InvoicePairsTest::testPurchaseInvoiceIsPairedAgainst321'],
+            'Service/Accounting/DocumentRepostService.php::repostInPlace::postDocument' => ['shape' => 'user', 'test' => $user],
             'Service/Accounting/DocumentRepostService.php::repostOnce::postDocument' => ['shape' => 'user', 'test' => $user],
             'Service/Accounting/GoPay/GoPayMovementPoster.php::postOnce::postDocument' => ['shape' => 'one', 'test' => $one],
             'Service/Accounting/InvoicePostingProposal.php::prepared::prepareDocumentLines' => ['shape' => 'builder', 'test' => self::PAIR . 'InvoicePairsTest::testIssuedInvoiceWithTwoVatRatesIsPairedAgainst311'],

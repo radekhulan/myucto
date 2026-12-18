@@ -132,6 +132,9 @@
   </thead>
   <tbody>
     {% for item in items %}
+    {% if item.item_kind == 'text' %}
+    <tr><td colspan="6">{{ item.description|nl2br }}</td></tr>
+    {% else %}
     <tr>
       <td class="num">{{ loop.index }}.</td>
       <td>{{ item.description }}</td>
@@ -140,6 +143,7 @@
       <td class="num">{{ item.vat_rate|number_format(0) }}%</td>
       <td class="num">{{ item.line_total|number_format(2, ',', ' ') }} {{ currency }}</td>
     </tr>
+    {% endif %}
     {% else %}
     <tr><td colspan="6" class="empty">{% if locale == 'en' %}No items{% else %}Žádné položky{% endif %}</td></tr>
     {% endfor %}

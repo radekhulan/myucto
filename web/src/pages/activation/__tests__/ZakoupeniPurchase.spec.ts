@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 const auth = reactive({
@@ -79,7 +80,7 @@ async function mountPage(path = '/activation/purchase') {
   })
   await router.push(path)
   await router.isReady()
-  const wrapper = mount(Zakoupeni, { global: { plugins: [router] } })
+  const wrapper = mount(Zakoupeni, { global: { plugins: [router, createPinia()] } })
   await flushPromises()
   return wrapper
 }

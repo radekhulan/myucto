@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Expense;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\ExpenseClassificationRuleRepository;
 use MyInvoice\Service\ActivityLogger;
@@ -160,7 +161,7 @@ final class ExpenseAutoClassifier
             'SELECT pii.id, pii.description
                FROM purchase_invoice_items pii
                JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
-              WHERE pii.purchase_invoice_id = ? AND pi.supplier_id = ?'
+              WHERE pii.purchase_invoice_id = ? AND pi.supplier_id = ? AND ' . InvoiceItemKind::sqlAmountLine('pii')
         );
         $stmt->execute([$purchaseInvoiceId, $supplierId]);
         $out = [];
@@ -179,7 +180,7 @@ final class ExpenseAutoClassifier
             'SELECT pii.id, pii.description, pii.expense_kind, pii.expense_account_code, pii.expense_classification_source
                FROM purchase_invoice_items pii
                JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
-              WHERE pii.purchase_invoice_id = ? AND pi.supplier_id = ?'
+              WHERE pii.purchase_invoice_id = ? AND pi.supplier_id = ? AND ' . InvoiceItemKind::sqlAmountLine('pii')
         );
         $stmt->execute([$purchaseInvoiceId, $supplierId]);
         $out = [];

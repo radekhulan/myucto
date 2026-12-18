@@ -225,6 +225,15 @@ final class InvoiceAmountPolicyTest extends TestCase
         self::assertArrayNotHasKey('items.0.quantity', $err);
     }
 
+    public function testInvoiceEditorsCanConvertDescribedZeroQuantityToText(): void
+    {
+        $line = ['description' => 'Nadpis oddílu', 'quantity' => 0, 'unit_price_without_vat' => 0, 'vat_rate_id' => 1];
+        self::assertSame(['items.0.quantity' => ['Řádek bez množství použijte jako textový řádek.']],
+            InvoiceAmountPolicy::validateItem($line, 0, allowText: true));
+        self::assertSame([], InvoiceAmountPolicy::validateItem(['description' => 'Nadpis oddílu', 'item_kind' => 'text'], 0, allowText: true));
+        self::assertSame(['items.0.quantity' => ['Množství nesmí být 0.']], InvoiceAmountPolicy::validateItem($line, 0));
+    }
+
     public function testValidateItemRejectsBothNegative(): void
     {
         $err = InvoiceAmountPolicy::validateItem(

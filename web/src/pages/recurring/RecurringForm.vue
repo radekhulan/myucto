@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VatClassificationSelect from '@/components/ui/VatClassificationSelect.vue'
 import { ref, reactive, computed, onMounted, watch, nextTick, useId } from 'vue'
 import TagInput from '@/components/documents/TagInput.vue'
 import { btnOutline, ICONS } from '@/components/ui/buttonStyles'
@@ -324,11 +325,6 @@ function vatRatesForItem(item: FormItem): VatRate[] {
  * a kód plnění 3 v souhrnném hlášení místo ř. 20 a kódu 0.
  */
 const vatClassifications = ref<VatClassification[]>([])
-
-function vatClassificationLabel(c: VatClassification): string {
-  const label = c.label.length > 48 ? `${c.label.slice(0, 48)}…` : c.label
-  return `${c.code} - ${label}`
-}
 
 function vatRateLabel(r: VatRate): string {
   const prefix = r.country !== 'CZ' ? `${r.country} ` : ''
@@ -1454,13 +1450,9 @@ async function submit() {
                   </label>
                   <label v-if="itemVatEditable(it)" :title="t('recurring.vat_classification_hint')" class="flex items-center gap-2 text-xs text-neutral-500">
                     <span class="whitespace-nowrap">{{ t('recurring.vat_classification') }}</span>
-                    <select v-model="it.vat_classification_code" data-test="recurring-item-vat-classification"
-                      class="w-72 max-w-full h-8 px-1 border border-neutral-300 rounded bg-surface text-sm text-neutral-900">
-                      <option :value="null">{{ t('recurring.vat_classification_auto') }}</option>
-                      <option v-for="vc in vatClassifications" :key="vc.id" :value="vc.code">{{ vatClassificationLabel(vc) }}</option>
-                      <option v-if="it.vat_classification_code && !vatClassifications.some(vc => vc.code === it.vat_classification_code)"
-                        :value="it.vat_classification_code">{{ it.vat_classification_code }}</option>
-                    </select>
+                    <VatClassificationSelect v-model="it.vat_classification_code"
+                      data-test="recurring-item-vat-classification" class="w-72 max-w-full" input-class="!h-8"
+                      :classifications="vatClassifications" :placeholder="t('recurring.vat_classification_auto')" />
                   </label>
                 </div>
               </td>
@@ -1611,12 +1603,8 @@ async function submit() {
             </div>
             <div v-if="itemVatEditable(it) && itemDetailsOpen.has(it)">
               <label class="block text-xs font-medium text-neutral-600 mb-1">{{ t('recurring.vat_classification') }}</label>
-              <select v-model="it.vat_classification_code" class="w-full h-10 px-2 border border-neutral-300 rounded bg-surface text-sm">
-                <option :value="null">{{ t('recurring.vat_classification_auto') }}</option>
-                <option v-for="vc in vatClassifications" :key="vc.id" :value="vc.code">{{ vatClassificationLabel(vc) }}</option>
-                <option v-if="it.vat_classification_code && !vatClassifications.some(vc => vc.code === it.vat_classification_code)"
-                  :value="it.vat_classification_code">{{ it.vat_classification_code }}</option>
-              </select>
+              <VatClassificationSelect v-model="it.vat_classification_code" class="w-full"
+                :classifications="vatClassifications" :placeholder="t('recurring.vat_classification_auto')" />
               <p class="mt-1 text-xs text-neutral-500">{{ t('recurring.vat_classification_hint') }}</p>
             </div>
             <div v-if="ossAvailable || it.oss_applicable" class="border border-neutral-200 rounded-md p-2">

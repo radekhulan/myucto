@@ -48,7 +48,7 @@ založí účtový rozvrh a systémové předkontace.
 
 ## 68.4 Krok za krokem: otevírací rozvaha
 
-1. V kroku **Otevírací rozvaha** klikněte na **Předvyplnit z daňové evidence**. Aplikace sestaví návrh k dni před zahájením (viz [§ 68.9.1](#6891-predvyplneni-z-prechodoveho-mustku)).
+1. V kroku **Otevírací rozvaha** zvolte zdroj řádků. **Předvyplnit z daňové evidence** sestaví návrh k dni před zahájením (viz [§ 68.9.1](#6891-predvyplneni-z-prechodoveho-mustku)). Stav připravený v tabulce načtete přes **Importovat z Excelu**.
 2. Zkontrolujte řádky. Další přidáte tlačítkem **Přidat řádek**. Každý řádek má **Účet**, **Stranu** (MD/Dal), kladnou **Částku** a **Poznámku**. Počáteční rozvažný účet nezadávejte: protiúčet doplní systém sám, 701 v rámci 500 nebo 961 v rámci 504.
 3. Doplňte ostatní aktiva, pasiva, oprávky, kapitál, daně a další zůstatky podle průkazných podkladů.
 4. Sledujte stav bilance: **✓ vyrovnáno**, nebo **Σ MD ≠ Σ D - opravte rozvahu**.
@@ -61,8 +61,18 @@ vedené v této aplikaci, takže u firmy přecházející z jiného programu nen
 **Jak poznáte, že je hotovo:** Rozvaha je vyrovnaná a průvodce přejde na krok **Kontrola**.
 
 > [!WARNING]
-> Stejný účet nesmí být na stejné straně dvakrát. Součet MD a Dal musí být vyrovnaný na haléř. Návrh
-> nenahrazuje inventuru. Přeskočení rozvahy je vedlejší akce s potvrzením, ne hlavní tlačítko.
+> Stejný účet smí mít na stejné straně více řádků, pokud se liší přiřazenými dimenzemi. Součet MD a Dal musí být vyrovnaný na haléř.
+
+### Import otevírací rozvahy z Excelu
+
+1. Stáhněte **šablonu XLSX** a na prvním listu vyplňte sloupce **Účet**, **MD** a **Dal**. **Název** je nepovinný a přenese se jako poznámka. Částky uvádějte v Kč. Počáteční rozvažný účet doplní průvodce.
+2. Do nepovinného sloupce **Dimenze** zadejte kódy ve tvaru `typ=hodnota`. Více dimenzí oddělte středníkem. Kódy najdete v `Firma → Dimenze`. Pro rozpis jednoho účtu podle dimenze použijte samostatné řádky.
+3. Přes **Importovat z Excelu** načtěte soubor a zkontrolujte součty a chyby podle čísla řádku. Chybějící analytiku můžete potvrzením založit v náhledu, pokud máte právo upravovat účtovou osnovu a existuje nadřazený účet.
+4. Klikněte na **Načíst do tabulky**. Řádky můžete upravit v průvodci. Vyrovnaný návrh uložte tlačítkem **Uložit a pokračovat**. Otevírací zápis vznikne až po pokračování ke kroku zaúčtování.
+
+Načítá se první list s maximálně 500 datovými řádky. Vzorce před importem nahraďte hodnotami. Po uložení průvodce stejný soubor znovu nepřijme. Uložený návrh můžete dál upravit v tabulce.
+
+Otevřené pohledávky, závazky a zálohy doplňte po zaúčtování rozvahy přes [import otevřených položek](21_Importy.md#2141-otevrene-polozky-k-datu-zahajeni-z-excelu).
 
 ## 68.5 Krok za krokem: kontrola nanečisto
 

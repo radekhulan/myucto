@@ -1024,7 +1024,7 @@ const overdrawPrompt = ref<{
  * i s odkazem, kde případ doplní — a když případ nevznikl, proč.
  */
 const sicknessNotice = ref<{ text: string, warning: boolean, to: RouteLocationRaw | null } | null>(null)
-const shiftsMissing = ref<{ name: string, employmentId: number, period: string, message: string } | null>(null)
+const shiftsMissing = ref<{ name: string, employmentId: number, period: string, message: string, calendarOn?: string } | null>(null)
 /** Co po schválení opravit jinde: docházka přes dny nepřítomnosti, schválený běh (C-22). */
 const approvalWarnings = ref<Array<{ name: string, code: string, message: string, path: string }>>([])
 
@@ -1141,6 +1141,7 @@ async function decide(
         employmentId: payload.employment_id,
         period: typeof payload.period === 'string' ? payload.period : item.date_from.slice(0, 7),
         message: payload.message,
+        calendarOn: typeof payload.calendar_on === 'string' ? payload.calendar_on : undefined,
       }
       return
     }
@@ -1866,7 +1867,7 @@ onMounted(loadView)
         <strong>{{ shiftsMissing.name }}:</strong> {{ shiftsMissing.message }}
       </span>
       <RouterLink
-        :to="{ path: '/payroll/time', query: { employment: String(shiftsMissing.employmentId), period: shiftsMissing.period } }"
+        :to="{ path: '/payroll/time', query: { employment: String(shiftsMissing.employmentId), period: shiftsMissing.period, ...(shiftsMissing.calendarOn ? { calendar_on: shiftsMissing.calendarOn } : {}) } }"
         :target="inlineEntry ? '_blank' : undefined"
         :rel="inlineEntry ? 'noopener' : undefined"
         :class="[btnFilled('primary'), 'whitespace-nowrap']"
@@ -2282,6 +2283,11 @@ onMounted(loadView)
               <p class="font-medium">{{ failure.full_name }} · {{ failure.employment_code }}</p>
               <p>{{ t(`payroll_absence.types.${failure.absence_type}`) }} · {{ formatDate(failure.date_from) }} – {{ formatDate(failure.date_to) }}</p>
               <p class="mt-0.5 max-w-prose leading-snug">{{ failure.message }}</p>
+              <RouterLink v-if="failure.code === 'absence_shifts_missing'"
+                :to="{ name: 'payroll-time', query: { employment: String(failure.employment_id), period: failure.period ?? failure.date_from.slice(0, 7), ...(failure.calendar_on ? { calendar_on: failure.calendar_on } : {}) } }"
+                class="text-primary-700 underline">
+                {{ t('payroll_absence.shifts_missing.open') }}
+              </RouterLink>
             </li>
           </ul>
         </section>

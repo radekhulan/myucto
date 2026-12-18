@@ -85,6 +85,26 @@ final class StockReceiptTest extends StockTestCase
         self::assertGreaterThan(0, (int) $receipt['id']);
     }
 
+    public function testTextLineDoesNotBecomeAStockReceiptCandidate(): void
+    {
+        $supplierId = $this->createSupplier();
+        $vendor = $this->client($supplierId, 'Testovací dodavatel');
+        $stockItem = $this->item($supplierId, 'PF-TEXT-CARD');
+        $invoiceId = $this->purchaseInvoice($supplierId, $vendor);
+        $repo = $this->container->get(\MyInvoice\Repository\PurchaseInvoiceRepository::class);
+        $repo->replaceItems($invoiceId, [
+            ['description' => 'Nadpis oddílu', 'item_kind' => 'text', 'stock_item_id' => $stockItem,
+                'quantity' => 5, 'unit_price_without_vat' => 99, 'vat_rate_id' => $this->vatRateId],
+            ['description' => 'Zboží', 'stock_item_id' => $stockItem, 'quantity' => 2,
+                'unit_price_without_vat' => 50, 'vat_rate_id' => $this->vatRateId],
+        ]);
+        [$text, $goods] = $repo->itemsFor($invoiceId);
+        self::assertNull($text['stock_item_id']);
+        $proposal = $this->receipts->proposeForPurchaseInvoice($supplierId, $invoiceId);
+        self::assertSame([$goods['id']], array_column($proposal['lines'], 'purchase_invoice_item_id'));
+        self::assertSame([], $proposal['uncoded_lines']);
+    }
+
     public function testPartialReceiptsDecreaseRemainingQty(): void
     {
         $supplierId = $this->createSupplier();

@@ -35,8 +35,8 @@ final class InternalDocumentService
 {
     public const KINDS = ['other', 'offset', 'reclassification', 'write_off', 'fx_difference', 'correction', 'accrual'];
 
-    private const MAX_LINES = 200;
-    private const MAX_AMOUNT = 999999999999.99;
+    public const MAX_LINES = 200;
+    public const MAX_AMOUNT = 999999999999.99;
 
     public function __construct(
         private readonly Connection $db,
@@ -68,13 +68,14 @@ final class InternalDocumentService
         return $this->documents->exportRows($supplierId, self::listFilters($filters));
     }
 
-    public function create(int $supplierId, array $input, ?int $userId): array
+    public function create(int $supplierId, array $input, ?int $userId, ?\Closure $audit = null): array
     {
         $data = $this->normalize($supplierId, $input);
-        $id = $this->inTransaction(function () use ($supplierId, $data, $userId, $input): int {
+        $id = $this->inTransaction(function () use ($supplierId, $data, $userId, $input, $audit): int {
             $id = $this->documents->insert($supplierId, $data, $userId);
             $this->documents->replaceLines($supplierId, $id, $data['lines']);
             self::seriesGuard(fn () => $this->numberSeriesSelection->apply('internal_documents', $supplierId, $id, $input, 'manual', 0, $userId, isNew: true));
+            $audit?->__invoke($id);
             return $id;
         });
         return $this->get($supplierId, $id);

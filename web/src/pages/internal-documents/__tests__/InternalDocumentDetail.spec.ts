@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({
   get: vi.fn(),
+  repostPlan: vi.fn(),
   updateText: vi.fn(),
   removePosted: vi.fn(),
   push: vi.fn(),
@@ -14,7 +15,7 @@ const m = vi.hoisted(() => ({
 vi.mock('@/api/internalDocuments', () => ({
   internalDocumentsApi: { get: m.get, updateText: m.updateText, removePosted: m.removePosted },
 }))
-vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: vi.fn().mockResolvedValue([]), accountingDocumentPdfUrl: vi.fn((source: string, id: number) => `/pdf/${source}/${id}`) } }))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: vi.fn().mockResolvedValue([]), repostPlan: m.repostPlan, accountingDocumentPdfUrl: vi.fn((source: string, id: number) => `/pdf/${source}/${id}`) } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => true, canRead: (p: string) => p === 'accounting' && m.accountingRead, get hasCommercialFeatures() { return m.commercial } }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ get currentSupplier() { return { accounting_mode: m.mode } } }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn(), success: vi.fn() }) }))
@@ -33,6 +34,8 @@ vi.mock('vue-i18n', async importOriginal => ({
 import InternalDocumentDetail from '../InternalDocumentDetail.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import InternalDocumentScheduleModal from '@/components/accounting/InternalDocumentScheduleModal.vue'
+import RepostModal from '@/components/accounting/RepostModal.vue'
+import JournalEntryHistory from '@/components/accounting/JournalEntryHistory.vue'
 
 const ModalStub = { template: '<div><slot /><slot name="footer" /></div>' }
 
@@ -55,6 +58,7 @@ describe('InternalDocumentDetail', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     m.get.mockResolvedValue(doc())
+    m.repostPlan.mockReset().mockResolvedValue(null)
     m.mode = 'double_entry'
     m.commercial = true
     m.accountingRead = true
@@ -82,6 +86,34 @@ describe('InternalDocumentDetail', () => {
       await flushPromises()
       expect(actions(wrapper).find(a => a.key === 'accounting_document')!.show, label).toBe(false)
     }
+  })
+
+  it('otevře přeúčtování na místě a ukáže historii původního zápisu', async () => {
+    m.get.mockResolvedValue(doc({ kind: 'reclassification' }))
+    m.repostPlan.mockResolvedValue({ strategy: 'replace' })
+    const wrapper = shallowMount(InternalDocumentDetail)
+    await flushPromises()
+    expect(m.repostPlan).toHaveBeenCalledWith('internal-documents', 7)
+    expect(wrapper.findComponent(JournalEntryHistory).props('entryId')).toBe(55)
+    const item = actions(wrapper).find(a => a.key === 'repost')!
+    expect(item.show).toBe(true)
+    item.run!()
+    await flushPromises()
+    expect(wrapper.findComponent(RepostModal).props()).toMatchObject({ source: 'internal-documents', docId: 7 })
+    wrapper.findComponent(RepostModal).vm.$emit('reposted')
+    await flushPromises()
+    expect(m.get).toHaveBeenCalledTimes(2)
+  })
+
+  it('v zamčeném období zobrazí důvod a otevře storno', async () => {
+    m.repostPlan.mockResolvedValue({ strategy: 'blocked', reason_code: 'date_locked' })
+    const wrapper = shallowMount(InternalDocumentDetail, { global: { stubs: { Modal: ModalStub } } })
+    await flushPromises()
+    expect(actions(wrapper).find(a => a.key === 'repost')?.show).toBe(false)
+    expect(wrapper.text()).toContain('accounting.repost.in_place_reasons.date_locked')
+    await wrapper.findAll('button').find(b => b.text() === 'accounting.repost.use_storno')!.trigger('click')
+    expect(wrapper.findComponent(RepostModal).exists()).toBe(false)
+    expect(wrapper.text()).toContain('internal_documents.reverse')
   })
 
   it('u zaúčtovaného dokladu uloží jen změněnou poznámku a popis', async () => {

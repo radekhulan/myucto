@@ -6,9 +6,12 @@ import { stubSplitWidth } from '@/components/documents/__tests__/previewSplitTes
 const m = vi.hoisted(() => ({
   canRead: vi.fn(),
   canWrite: vi.fn(),
+  repostPlan: vi.fn(),
   prefs: { value: {} as { flags?: Record<string, boolean> } },
   patchPagePrefs: vi.fn(),
 }))
+
+vi.mock('@/api/accounting', () => ({ accountingApi: { repostPlan: m.repostPlan } }))
 
 vi.mock('@/composables/useUserPrefs', () => ({
   ensurePrefsLoaded: () => Promise.resolve(),
@@ -66,6 +69,18 @@ describe('CashDocumentDetail — přílohy', () => {
     vi.clearAllMocks()
     m.canRead.mockReturnValue(true)
     m.canWrite.mockReturnValue(true)
+  })
+
+  it('u pokladního dokladu v podaném období nabídne storno s důvodem', async () => {
+    m.repostPlan.mockResolvedValueOnce({ strategy: 'blocked', reason_code: 'repost_vat_filed' })
+    const document = doc({ journal_entry_id: 50 })
+    const wrapper = mount(CashDocumentDetail, { props: { doc: document, purposeLabel: (p: string) => p } })
+    await flushPromises()
+    expect(m.repostPlan).toHaveBeenCalledWith('cash-documents', 42)
+    expect(wrapper.text()).toContain('accounting.repost.in_place_reasons.repost_vat_filed')
+    expect(wrapper.text()).not.toContain('accounting.repost.action')
+    await wrapper.findAll('button').find(b => b.text() === 'accounting.repost.use_storno')!.trigger('click')
+    expect(wrapper.emitted('reverse')).toEqual([[document]])
   })
 
   it('nabídne přechod na mzdové platby z výplaty mzdy', () => {

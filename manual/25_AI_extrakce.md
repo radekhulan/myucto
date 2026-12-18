@@ -289,6 +289,9 @@ Pokud levnější model (Haiku 4.5) vrátí slabý výsledek (dodavatel se shodu
 od celku), extraktor automaticky zkusí znovu se silnějším modelem (Sonnet 4.6, zhruba 4krát dražší za extrakci). Pokud máte
 Sonnet jako výchozí, opakování se přeskočí.
 
+Popisný řádek mezi položkami bez množství a částky se ukládá jako **textový řádek**.
+Je vidět v editoru dokladu a AI k němu nenavrhuje druh výdaje ani kontaci.
+
 ### 25.9.4 Katastrofální mismatch (placeholder)
 
 Když ani silnější model nezvládne rozparsovat řádky (typicky komplexní vícesloupcové servisní faktury) a součet řádků se liší

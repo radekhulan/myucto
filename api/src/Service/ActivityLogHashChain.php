@@ -64,6 +64,7 @@ final class ActivityLogHashChain
         'bank_match.auto_posted',
         'accounting.description_edited',
         'accounting.reposted',
+        'journal_entry.reposted',
         'accounting.reversed',
         'purchase_invoice.transitioned',
         'bank_transfer.fx_residual',

@@ -10,6 +10,9 @@ import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-rout
 import { safeReturnPath } from './jmhzFreezeBlockers'
 import {
   payrollApi,
+  type PayrollDailyPlanPayload,
+  type PayrollDailyPlanPreview,
+  type PayrollDailyPlanResult,
   type PayrollOvertimeAveragingBasis,
   type PayrollOvertimeAveragingPeriod,
   type PayrollOvertimeProtectionKind,
@@ -41,6 +44,7 @@ import {
   payrollMonthDays,
   type PayrollGridCellProblem,
   type PayrollGridMoveKey,
+  type PayrollPlannedShift,
 } from '@/pages/payroll/payrollTimeGrid'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -77,6 +81,7 @@ import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useTablePrefs, type ColumnDef } from '@/composables/useTablePrefs'
 import { isApplePlatform } from '@/utils/clientPlatform'
 import DateInput from '@/components/ui/DateInput.vue'
+import EmploymentCalendarEditor from './EmploymentCalendarEditor.vue'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -176,10 +181,14 @@ const recordLongWarning = computed<string | null>(() => {
   if (minutes === null || minutes <= 12 * 60 || minutes > 24 * 60) return null
   return t('payroll.time.editor.long_warning', { hours: formatPayrollMinutes(minutes) })
 })
-const importBlockedReason = computed<string | null>(() =>
-  importPreview.value && !importPreview.value.supported
-    ? t('payroll.time.import.blocked_unsupported')
-    : null)
+const importBlockedReason = computed<string | null>(() => {
+  if (!importPreview.value) return null
+  if (!importPreview.value.supported) return t('payroll.time.import.blocked_unsupported')
+  if (importKind.value === 'daily_plan' && !importPreview.value.accepted_rows && !importPreview.value.duplicate_rows) {
+    return t('payroll.time.import.daily.blocked')
+  }
+  return null
+})
 
 const startsAt = ref('')
 const endsAt = ref('')
@@ -231,11 +240,26 @@ const selectedTimezone = computed(() => ({
   value: timezone.value,
   label: timezone.value,
 }))
+const importKind = ref<'entries' | 'daily_plan'>('entries')
+const dailyPublishShifts = ref(false)
+const dailyApproveAbsences = ref(false)
+const dailyInsuranceConfirmed = ref(false)
+const dailyBenefitExcluded = ref(false)
+const dailyReport = ref<PayrollDailyPlanResult | null>(null)
+let importFileSequence = 0
 const importName = ref('')
 const importFormat = ref<'csv' | 'xlsx'>('csv')
 const importContent = ref('')
 const importFileError = ref('')
-const importPreview = ref<PayrollTimeImportPreview | null>(null)
+const importPreview = ref<PayrollTimeImportPreview | PayrollDailyPlanPreview | null>(null)
+const dailyPreview = computed(() => importPreview.value && 'preview_token' in importPreview.value
+  ? importPreview.value : null)
+watch([period, dailyPublishShifts, dailyApproveAbsences, dailyInsuranceConfirmed, dailyBenefitExcluded], () => {
+  if (importKind.value === 'daily_plan') {
+    importPreview.value = null
+    dailyReport.value = null
+  }
+})
 const IMPORT_MAX_BYTES = 5_000_000
 const selectedEmploymentIds = ref<number[]>([])
 const approvalItem = ref<PayrollTimeOverviewItem | null>(null)
@@ -601,6 +625,14 @@ const approvalWeeklyWorkNotStated = computed(() =>
 
 const approvalIsAgreement = computed(() =>
   ['dpp', 'dpc'].includes(approvalItem.value?.employment.relation_type ?? ''))
+
+const agreementFund = computed(() => approvalItem.value?.jmhz_work_summary.preview?.agreement_fund)
+const agreementSource = computed(() => {
+  const preview = approvalItem.value?.jmhz_work_summary.preview
+  if (approvalAgreedFund.value === preview?.suggestions.agreed_fund_hours) return agreementFund.value?.source
+  if (approvalAgreedFund.value === agreementFund.value?.weekly_estimate_hours) return 'weekly'
+  return 'manual'
+})
 
 const approvalRoundedHours = computed(() =>
   approvalItem.value?.jmhz_work_summary.preview?.rounded_suggestions?.includes('worked_hours') ?? false)
@@ -2013,7 +2045,38 @@ async function reopen() {
   }
 }
 
+function selectImportKind(kind: 'entries' | 'daily_plan') {
+  if (kind === importKind.value) return
+  importKind.value = kind
+  clearImportSelection()
+  importFileError.value = ''
+}
+
+async function downloadImportTemplate() {
+  try {
+    await payrollApi.downloadTimeImportTemplate(importKind.value)
+  } catch (error) {
+    toast.error(apiErrorMessage(error, t('payroll.time.import.daily.template_failed')))
+  }
+}
+
+function dailyImportPayload(): PayrollDailyPlanPayload {
+  return {
+    kind: 'daily_plan',
+    period: period.value,
+    format: 'xlsx',
+    original_name: importName.value,
+    content: importContent.value,
+    publish_shifts: dailyPublishShifts.value,
+    approve_absences: dailyApproveAbsences.value,
+    insurance_eligibility_confirmed: dailyApproveAbsences.value && dailyInsuranceConfirmed.value,
+    conflicting_benefit_excluded: dailyApproveAbsences.value && dailyBenefitExcluded.value,
+  }
+}
+
 function clearImportSelection() {
+  importFileSequence++
+  dailyReport.value = null
   importName.value = ''
   importContent.value = ''
   importPreview.value = null
@@ -2024,14 +2087,17 @@ async function loadImportFile(file: File) {
     rejectImportFile('file_too_large')
     return
   }
+  const sequence = ++importFileSequence
   importFileError.value = ''
   importName.value = file.name
+  dailyReport.value = null
   importFormat.value = file.name.toLowerCase().endsWith('.xlsx') ? 'xlsx' : 'csv'
   importContent.value = ''
   importPreview.value = null
   try {
     if (importFormat.value === 'csv') {
-      importContent.value = await file.text()
+      const content = await file.text()
+      if (sequence === importFileSequence) importContent.value = content
     } else {
       const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
         const reader = new FileReader()
@@ -2047,9 +2113,10 @@ async function loadImportFile(file: File) {
       for (let offset = 0; offset < bytes.length; offset += 32_768) {
         chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 32_768)))
       }
-      importContent.value = btoa(chunks.join(''))
+      if (sequence === importFileSequence) importContent.value = btoa(chunks.join(''))
     }
   } catch {
+    if (sequence !== importFileSequence) return
     clearImportSelection()
     importFileError.value = t('payroll.time.import.read_failed')
     toast.error(importFileError.value)
@@ -2065,6 +2132,13 @@ function rejectImportFile(reason: PayrollFileRejectReason) {
 async function previewImport() {
   saving.value = true
   try {
+    if (importKind.value === 'daily_plan') {
+      dailyReport.value = null
+      const payload = dailyImportPayload()
+      const preview = await payrollApi.previewDailyPlanImport(payload)
+      if (payload.period === period.value) importPreview.value = preview
+      return
+    }
     importPreview.value = await payrollApi.previewTimeImport({
       period: period.value,
       format: importFormat.value,
@@ -2079,8 +2153,15 @@ async function previewImport() {
 }
 
 async function applyImport() {
+  if (!canWrite.value || saving.value || importBlockedReason.value !== null || !importPreview.value) return
   saving.value = true
   try {
+    if (dailyPreview.value) {
+      dailyReport.value = await payrollApi.importDailyPlan({ ...dailyImportPayload(), preview_token: dailyPreview.value.preview_token })
+      importPreview.value = null
+      await load()
+      return
+    }
     await payrollApi.importTime({
       period: period.value,
       format: importFormat.value,
@@ -2416,34 +2497,66 @@ async function loadMonthAbsences(): Promise<PayrollAbsence[]> {
   return all
 }
 
-/*
- * Rozvrhnout směny podle kalendáře (Q8-19). Náhrada mzdy při DPN i za
- * dovolenou se počítá z neodpracovaných směn; bez nich se nepřítomnost
- * neschválí. Směny se zakládají po jedné (každá zvedá verzi měsíce), jen do
- * dnů, které ještě směnu nemají, a rovnou publikované.
- */
-async function planShifts(item: PayrollTimeOverviewItem) {
-  if (!canWrite.value || item.month.status !== 'open') return
-  const plans = payrollDayPlans(item, payrollMonthDays(period.value), GRID_FALLBACK_MINUTES)
+const bulkShiftPlan = ref<{ period: string; items: PayrollTimeOverviewItem[]; skipExisting: boolean } | null>(null)
+const shiftPlanStart = ref('08:00')
+const shiftPlanFailures = ref<Array<{ name: string; message: string }>>([])
+const shiftPlanStartValid = computed(() => /^([01]\d|2[0-3]):[0-5]\d$/.test(shiftPlanStart.value))
+
+type CalendarPlannedShift = PayrollPlannedShift & { calendarId: number; timezone: string }
+
+function shiftsFromCalendar(item: PayrollTimeOverviewItem, startTime: string): CalendarPlannedShift[] {
+  const calendar = item.calendar
+  if (!calendar) return []
+  const from = item.employment.actual_start_date ?? item.employment.start_date
+  const to = item.employment.end_date
+  const calendarDays = calendar.days.filter(day => (!from || day.date >= from) && (!to || day.date <= to))
+  const plans = new Map(calendarDays.map(day => [day.date, {
+    kind: day.day_kind,
+    plannedMinutes: day.planned_minutes,
+    holidayName: day.holiday_name,
+  }]))
   const existing = new Set((item.shifts ?? []).map(shift =>
     payrollIsoToWallTime(shift.starts_at, shift.timezone_name).slice(0, 10)))
-  const planned = payrollPlannedShifts(plans, existing)
-  if (planned.length === 0) {
-    toast.info(t('payroll.time.plan_shifts.nothing'))
-    return
-  }
-  saving.value = true
+  return payrollPlannedShifts(plans, existing, startTime).flatMap(shift => {
+    const version = (calendar.versions ?? [calendar]).find(cal =>
+      cal.valid_from <= shift.date && (cal.valid_to === null || cal.valid_to >= shift.date))
+    if (!version) return []
+    return [{ ...shift, calendarId: version.id, timezone: version.timezone_name ?? calendar.timezone_name }]
+  })
+}
+
+const shiftPlanPreview = computed(() => (bulkShiftPlan.value?.items ?? []).map(item => {
+  const reason = bulkShiftPlan.value?.skipExisting && item.shifts?.length ? 'existing_plan' : !item.calendar ? 'missing_calendar' : null
+  const shifts = reason ? [] : shiftsFromCalendar(item, shiftPlanStart.value)
+  return { item, shifts, reason: reason ?? (shifts.length === 0 ? 'nothing' : null) }
+}))
+const shiftPlanCount = computed(() =>
+  shiftPlanPreview.value.reduce((sum, row) => sum + row.shifts.length, 0))
+
+function openBulkShiftPlan() {
+  openShiftPlan(bulkSelectedItems.value, true)
+}
+
+function openShiftPlan(items: PayrollTimeOverviewItem[], skipExisting: boolean) {
+  if (!canWrite.value || items.length === 0 || items.some(item => item.month.status !== 'open')) return
+  shiftPlanStart.value = '08:00'
+  shiftPlanFailures.value = []
+  bulkShiftPlan.value = { period: period.value, items, skipExisting }
+}
+
+async function savePlannedShifts(item: PayrollTimeOverviewItem, shifts: CalendarPlannedShift[]) {
   let monthVersion = item.month.row_version
   let created = 0
-  const shiftZone = item.calendar?.timezone_name || 'Europe/Prague'
   try {
-    for (const shift of planned) {
+    for (const shift of shifts) {
+      const startsAt = payrollWallTimeToIso(shift.startsAt, shift.timezone)
+      const endsAt = payrollWallTimeToIso(shift.endsAt, shift.timezone)
       const result = await payrollApi.saveShift({
         employment_id: item.employment.id,
-        calendar_id: item.calendar?.id ?? null,
-        starts_at: payrollWallTimeToIso(shift.startsAt, shiftZone),
-        ends_at: payrollWallTimeToIso(shift.endsAt, shiftZone),
-        timezone: shiftZone,
+        calendar_id: shift.calendarId,
+        starts_at: startsAt,
+        ends_at: endsAt,
+        timezone: shift.timezone,
         break_minutes: shift.breakMinutes,
         remote_work: false,
         standby_minutes: 0,
@@ -2453,14 +2566,36 @@ async function planShifts(item: PayrollTimeOverviewItem) {
         supersedes_id: null,
       })
       monthVersion = result.month.row_version
-      created += 1
+      created++
     }
-    toast.success(t('payroll.time.plan_shifts.done', { count: created, name: item.employment.full_name }))
-  } catch (error: any) {
-    toast.error(t('payroll.time.plan_shifts.failed', {
-      count: created,
-      message: error?.response?.data?.error?.message ?? '',
-    }))
+    return { created, error: null }
+  } catch (error) {
+    return { created, error: apiErrorMessage(error, t('payroll.time.save_failed')) }
+  }
+}
+
+async function confirmBulkShiftPlan() {
+  if (!canWrite.value || saving.value || !shiftPlanStartValid.value || shiftPlanCount.value === 0
+    || bulkShiftPlan.value?.period !== period.value) return
+  saving.value = true
+  const rows = shiftPlanPreview.value
+  const failures = []
+  let created = 0
+  try {
+    for (const row of rows) {
+      if (row.shifts.length === 0) continue
+      const result = await savePlannedShifts(row.item, row.shifts)
+      created += result.created
+      if (result.error) {
+        failures.push({
+          name: row.item.employment.full_name,
+          message: t('payroll.time.plan_shifts.failed', { count: result.created, message: result.error }),
+        })
+      }
+    }
+    shiftPlanFailures.value = failures
+    bulkShiftPlan.value = null
+    if (created > 0) toast.success(t('payroll.time.plan_shifts.bulk_done', { count: created }))
   } finally {
     saving.value = false
     await load()
@@ -2921,6 +3056,21 @@ onMounted(async () => {
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.cycle" /></svg>
           {{ t('payroll.time.reload') }}
         </button>
+        <button v-if="!historyVisible && canWrite && bulkSelectedItems.length"
+          type="button" :class="btnOutline('primary')" :disabled="saving || loading"
+          data-test="bulk-plan-shifts-open" @click="openBulkShiftPlan">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.calendar" /></svg>
+          {{ t('payroll.time.plan_shifts.action') }}
+        </button>
+        <EmploymentCalendarEditor
+          v-if="!historyVisible && canWrite && focusEmploymentId && visibleItems[0]?.month.status === 'open'"
+          :employment-id="focusEmploymentId"
+          :start-date="visibleItems[0].employment.actual_start_date ?? visibleItems[0].employment.start_date"
+          :end-date="visibleItems[0].employment.end_date"
+          :date="payrollQueryValue(route.query, 'calendar_on') ?? `${period}-01`"
+          :label="t(visibleItems[0].calendar ? 'payroll.time.calendar.edit_schedule' : 'payroll.time.calendar.create')"
+          @saved="load"
+        />
         <button
           v-if="!historyVisible && canApprove && selectedEmploymentIds.length > 0"
           data-test="bulk-approve-open"
@@ -2933,6 +3083,42 @@ onMounted(async () => {
         </button>
       </div>
     </section>
+
+    <Modal v-if="bulkShiftPlan" :title="t('payroll.time.plan_shifts.action')" width-class="max-w-2xl"
+      @close="!saving && (bulkShiftPlan = null)">
+      <p class="text-sm text-neutral-700">{{ t('payroll.time.plan_shifts.preview', { period: formatPeriod(bulkShiftPlan.period) }) }}</p>
+      <label class="mt-3 block text-sm font-medium text-neutral-700">
+        {{ t('payroll.time.plan_shifts.start_time') }}
+        <input v-model="shiftPlanStart" type="time" required :disabled="saving" data-test="bulk-plan-shifts-time"
+          class="ml-2 h-9 rounded-md border border-neutral-300 bg-surface px-2">
+      </label>
+      <ul class="mt-4 max-h-80 divide-y divide-neutral-200 overflow-auto rounded-md border border-neutral-200 text-sm">
+        <li v-for="row in shiftPlanPreview" :key="row.item.employment.id" class="px-3 py-2" data-test="bulk-plan-shifts-row">
+          <p class="font-medium">{{ row.item.employment.full_name }} · {{ row.item.employment.code }}</p>
+          <p v-if="row.reason" class="text-neutral-600">{{ t(`payroll.time.plan_shifts.${row.reason}`) }}</p>
+          <details v-else>
+            <summary class="cursor-pointer text-neutral-700">{{ t('payroll.time.plan_shifts.count', { count: row.shifts.length }) }}</summary>
+            <ul class="mt-1 grid grid-cols-2 gap-1">
+              <li v-for="shift in row.shifts" :key="shift.date" class="tabular-nums">
+                {{ shift.date }} · {{ shift.startsAt.slice(11) }}–{{ shift.endsAt.slice(11) }}
+              </li>
+            </ul>
+          </details>
+        </li>
+      </ul>
+      <p class="mt-3 text-xs text-neutral-600">{{ t('payroll.time.plan_shifts.confirm_hint') }}</p>
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <button type="button" :class="btnOutline('neutral')" :disabled="saving" @click="bulkShiftPlan = null">{{ t('common.cancel') }}</button>
+        <button type="button" :class="btnFilled('primary')" :disabled="saving || !shiftPlanStartValid || !shiftPlanCount"
+          data-test="bulk-plan-shifts-confirm" @click="confirmBulkShiftPlan">
+          {{ t('payroll.time.plan_shifts.confirm', { count: shiftPlanCount }) }}
+        </button>
+      </div>
+    </Modal>
+
+    <ul v-if="shiftPlanFailures.length" role="alert" class="space-y-1 rounded-xl border border-danger-200 bg-danger-50 p-4 text-sm text-danger-700">
+      <li v-for="failure in shiftPlanFailures" :key="failure.name"><strong>{{ failure.name }}</strong> · {{ failure.message }}</li>
+    </ul>
 
     <!--
       Schválení materializuje zákonné příplatky, takže spadne i na chybějícím
@@ -3153,16 +3339,38 @@ onMounted(async () => {
 
     <section v-if="importOpen" class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6">
       <h2 class="text-lg font-semibold text-neutral-900">{{ t('payroll.time.import.title') }}</h2>
-      <p class="mt-1 text-sm text-neutral-500">{{ t('payroll.time.import.hint') }}</p>
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <button v-for="kind in (['entries', 'daily_plan'] as const)" :key="kind" type="button"
+          :class="importKind === kind ? btnFilled('primary') : btnOutline('neutral')"
+          :aria-pressed="importKind === kind" :disabled="saving" :data-test="`time-import-kind-${kind}`"
+          @click="selectImportKind(kind)">
+          {{ t(`payroll.time.import.daily.tab_${kind}`) }}
+        </button>
+        <button type="button" :class="btnOutline('neutral')" data-test="time-import-template" @click="downloadImportTemplate">
+          {{ t(importKind === 'daily_plan' ? 'payroll.time.import.daily.template_xlsx' : 'payroll.time.import.daily.template_csv') }}
+        </button>
+      </div>
+      <p class="mt-3 text-sm text-neutral-600">{{ t(importKind === 'daily_plan' ? 'payroll.time.import.daily.hint' : 'payroll.time.import.hint') }}</p>
+      <fieldset v-if="importKind === 'daily_plan'" :disabled="saving" class="mt-3 space-y-2 text-sm text-neutral-700">
+        <label class="flex items-center gap-2"><input v-model="dailyPublishShifts" type="checkbox" data-test="time-import-publish-shifts"> {{ t('payroll.time.import.daily.publish') }}</label>
+        <label class="flex items-center gap-2"><input v-model="dailyApproveAbsences" type="checkbox" data-test="time-import-approve-absences"> {{ t('payroll.time.import.daily.approve') }}</label>
+        <div v-if="dailyApproveAbsences" class="ml-5 space-y-2">
+          <label class="flex items-center gap-2"><input v-model="dailyInsuranceConfirmed" type="checkbox"> {{ t('payroll.time.import.daily.insurance_confirmed') }}</label>
+          <label class="flex items-center gap-2"><input v-model="dailyBenefitExcluded" type="checkbox"> {{ t('payroll.time.import.daily.benefit_excluded') }}</label>
+        </div>
+      </fieldset>
       <div class="mt-4 space-y-4">
         <PayrollFileDropzone
+          :key="importKind"
+          :accept="importKind === 'daily_plan' ? '.xlsx' : '.csv,.xlsx'"
+          :allowed-extensions="importKind === 'daily_plan' ? ['xlsx'] : ['csv', 'xlsx']"
           dropzone-test-id="payroll-time-import-dropzone"
           input-test-id="payroll-time-import-file"
           selected-test-id="payroll-time-import-selected"
           :disabled="saving"
           :selected-file-name="importName"
           :error="importFileError"
-          :drop-hint="t('payroll.time.import.drop_hint')"
+          :drop-hint="t(importKind === 'daily_plan' ? 'payroll.time.import.daily.drop_hint' : 'payroll.time.import.drop_hint')"
           :drop-active-hint="t('payroll.time.import.drop_active')"
           :file-hint="t('payroll.time.import.file_limit')"
           :choose-file-text="t('payroll.time.import.choose_file')"
@@ -3178,7 +3386,7 @@ onMounted(async () => {
           <div v-if="importPreview" class="flex flex-col gap-1.5">
             <button
               :class="btnFilled('primary')"
-              :disabled="saving || !importPreview.supported"
+              :disabled="saving || importBlockedReason !== null"
               :title="disabledTitle(importBlockedReason !== null, importBlockedReason)"
               data-test="time-import-apply"
               @click="applyImport"
@@ -3192,11 +3400,24 @@ onMounted(async () => {
           </div>
         </div>
       </div>
-      <div v-if="importPreview" class="mt-4 rounded-lg bg-neutral-50 p-4 text-sm">
-        <p>{{ t('payroll.time.import.summary', importPreview) }}</p>
-        <p v-if="importFormat === 'xlsx'" class="mt-2 text-neutral-600">{{ t('payroll.time.import.xlsx_security') }}</p>
-        <ul v-if="importPreview.errors.length" class="mt-3 space-y-1 text-danger-600">
-          <li v-for="error in importPreview.errors" :key="`${error.row_number}-${error.error_code}`">
+      <div v-if="importPreview || dailyReport" class="mt-4 rounded-lg bg-neutral-50 p-4 text-sm" role="status">
+        <p v-if="dailyReport" class="font-medium" data-test="time-import-daily-result">
+          {{ t('payroll.time.import.daily.report', { id: dailyReport.id }) }}
+          <span v-if="dailyReport.replayed">{{ t('payroll.time.import.daily.replayed') }}</span>
+        </p>
+        <p>{{ t('payroll.time.import.summary', { ...dailyReport, ...importPreview }) }}</p>
+        <p v-if="importPreview && importFormat === 'xlsx'" class="mt-2 text-neutral-600">{{ t('payroll.time.import.xlsx_security') }}</p>
+        <ul v-if="dailyPreview?.rows.length || dailyReport?.rows?.length" class="mt-3 max-h-72 divide-y divide-neutral-200 overflow-auto">
+          <li v-for="row in (dailyPreview?.rows ?? dailyReport?.rows ?? [])" :key="row.row_number" class="flex flex-wrap gap-x-3 gap-y-1 py-2" data-test="time-import-daily-row">
+            <span class="font-medium">{{ row.row_number }} · {{ row.code }}</span>
+            <span>{{ row.date }}</span>
+            <span>{{ t(`payroll.time.import.daily.type.${row.type}`) }}</span>
+            <span v-if="row.starts_at && row.ends_at">{{ row.starts_at.slice(11, 16) }}–{{ row.ends_at.slice(11, 16) }}</span>
+            <span>{{ t(`payroll.time.import.daily.status.${row.status}`) }}</span>
+          </li>
+        </ul>
+        <ul v-if="importPreview?.errors.length || dailyReport?.errors.length" class="mt-3 max-h-72 space-y-1 overflow-auto text-danger-600">
+          <li v-for="error in (importPreview?.errors ?? dailyReport?.errors ?? [])" :key="`${error.row_number}-${error.error_code}`">
             {{ t('payroll.time.import.row_error', { row: error.row_number, message: error.error_message }) }}
           </li>
         </ul>
@@ -3576,7 +3797,7 @@ onMounted(async () => {
                       <svg class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.uturn" /></svg>
                       {{ t('payroll.time.unpublish_shifts.action') }}
                     </button>
-                    <button v-if="item.month.status === 'open'" type="button" class="flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-neutral-100" :disabled="saving" :title="t('payroll.time.plan_shifts.hint')" :data-test="`plan-shifts-${item.employment.id}`" @click="planShifts(item)"><svg class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.calendar" /></svg><span><span class="block font-medium">{{ t('payroll.time.plan_shifts.action') }}</span><span class="block text-xs text-neutral-500">{{ t('payroll.time.plan_shifts.short_hint') }}</span></span></button>
+                    <button v-if="item.month.status === 'open'" type="button" class="flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-neutral-100" :disabled="saving" :title="t('payroll.time.plan_shifts.hint')" :data-test="`plan-shifts-${item.employment.id}`" @click="openShiftPlan([item], false)"><svg class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.calendar" /></svg><span><span class="block font-medium">{{ t('payroll.time.plan_shifts.action') }}</span><span class="block text-xs text-neutral-500">{{ t('payroll.time.plan_shifts.short_hint') }}</span></span></button>
                     <button v-if="item.month.status === 'open'" type="button" class="flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-neutral-100" :disabled="saving" :data-work-calendar="item.employment.id" @click="createCalendar(item)"><svg class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.cycle" /></svg><span><span class="block font-medium">{{ t(item.calendar ? 'payroll.time.calendar.new_version' : 'payroll.time.calendar.create') }}</span><span class="block text-xs" :class="item.calendar ? 'text-warning-700' : 'text-neutral-500'">{{ t(item.calendar ? 'payroll.time.calendar.new_version_hint' : 'payroll.time.calendar.short_hint') }}</span></span></button>
                     <button type="button" class="flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-neutral-100" :disabled="saving" @click="openConsent(item)"><svg class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.doc" /></svg><span class="font-medium">{{ t('payroll.time.overtime.consent_action') }}</span></button>
                   </div>
@@ -3691,7 +3912,7 @@ onMounted(async () => {
             <button v-if="canWrite && item.month.status === 'open'" :class="btnOutline('neutral')" :data-work-entries="item.employment.id" @click="openEditor(item)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.plus" /></svg>{{ t('payroll.time.add') }}</button>
             <RouterLink v-if="canWrite && item.month.status === 'open'" :to="absenceRoute(item)" :class="[btnOutline('neutral'), 'whitespace-nowrap']"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.calendar" /></svg>{{ t('payroll.time.absence_action') }}</RouterLink>
             <button v-if="canWrite && item.month.status === 'open'" :class="btnOutline('neutral')" :disabled="saving" :data-work-calendar="item.employment.id" @click="createCalendar(item)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.cycle" /></svg>{{ t(item.calendar ? 'payroll.time.calendar.new_version' : 'payroll.time.calendar.create') }}</button>
-            <button v-if="canWrite && item.month.status === 'open'" :class="btnOutline('neutral')" :disabled="saving" :title="t('payroll.time.plan_shifts.hint')" @click="planShifts(item)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.calendar" /></svg>{{ t('payroll.time.plan_shifts.action') }}</button>
+            <button v-if="canWrite && item.month.status === 'open'" :class="btnOutline('neutral')" :disabled="saving" :title="t('payroll.time.plan_shifts.hint')" @click="openShiftPlan([item], false)"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.calendar" /></svg>{{ t('payroll.time.plan_shifts.action') }}</button>
             <button v-if="canWrite && item.month.status === 'open' && publishedShiftCount(item) > 0" type="button" :class="[btnOutline('danger'), 'whitespace-nowrap']" :disabled="saving" :data-test="`time-unpublish-shifts-mobile-${item.employment.id}`" @click="unpublishShifts(item)">
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="ICONS.uturn" /></svg>
               {{ t('payroll.time.unpublish_shifts.action') }}
@@ -3778,11 +3999,20 @@ onMounted(async () => {
                  kde zjistit, co se do nich píše. -->
             <span class="mt-1 block text-xs text-neutral-500">{{ t('payroll.time.jmhz.standard_fund_hint') }}</span>
           </label>
-          <label class="block">
-            <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.time.jmhz.agreed_fund') }}</span>
-            <input v-model="approvalAgreedFund" data-test="jmhz-agreed-fund" inputmode="decimal" required class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm">
+          <div>
+            <label class="block">
+              <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.time.jmhz.agreed_fund') }}</span>
+              <input v-model="approvalAgreedFund" data-test="jmhz-agreed-fund" inputmode="decimal" required class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm">
+            </label>
+            <div v-if="agreementFund" class="mt-1 space-y-1 text-xs">
+              <p data-test="jmhz-fund-source">{{ t('payroll.time.jmhz.fund_source_' + agreementSource) }}</p>
+              <button v-if="agreementFund.weekly_estimate_hours" type="button" class="text-left font-medium text-payroll-700 underline"
+                data-test="jmhz-fund-estimate" @click="approvalAgreedFund = agreementFund.weekly_estimate_hours">
+                {{ t('payroll.time.jmhz.use_weekly_estimate', { hours: agreementFund.weekly_estimate_hours, days: agreementFund.weekdays, weekly: agreementFund.weekly_hours }) }}
+              </button>
+            </div>
             <span class="mt-1 block text-xs text-neutral-500" data-test="jmhz-agreed-fund-hint">{{ t(approvalIsAgreement ? 'payroll.time.jmhz.agreed_fund_hint_agreement' : 'payroll.time.jmhz.agreed_fund_hint') }}</span>
-          </label>
+          </div>
           <div v-if="approvalWeeklyWorkNotStated" class="block" data-test="jmhz-weekly-work-not-stated">
             <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.time.jmhz.weekly_work') }}</span>
             <p class="flex h-9 items-center text-sm text-neutral-700">{{ t('payroll.time.jmhz.weekly_work_not_stated') }}</p>

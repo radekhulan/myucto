@@ -13,6 +13,8 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\BankStatementOwnershipResolver;
 use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Repository\ClosingRepository;
+use MyInvoice\Repository\DimensionRepository;
+use MyInvoice\Service\Payroll\Component\PayrollInputTabularParser;
 use MyInvoice\Service\Accounting\Bank\BankAnalyticAssigner;
 use MyInvoice\Service\Accounting\Bank\BankAnalyticResolver;
 use MyInvoice\Service\Accounting\Cash\CashRegisterService;
@@ -65,10 +67,10 @@ final class OpeningBalanceService
     public function draft(int $supplierId): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT a.account_code, c.name AS account_name, a.side, a.amount, a.note, a.source
+            'SELECT a.account_code, c.name AS account_name, a.side, a.amount, a.note, a.source, a.dimensions
                FROM accounting_opening_balances a
           LEFT JOIN chart_of_accounts c ON c.supplier_id = a.supplier_id AND c.account_code = a.account_code
-              WHERE a.supplier_id = ? ORDER BY a.account_code, a.side'
+              WHERE a.supplier_id = ? ORDER BY a.account_code, a.side, a.id'
         );
         $stmt->execute([$supplierId]);
         $rows = array_map(static fn (array $row): array => [
@@ -78,13 +80,28 @@ final class OpeningBalanceService
             'amount' => (float) $row['amount'],
             'note' => $row['note'] === null ? null : (string) $row['note'],
             'source' => (string) $row['source'],
+            'dimensions' => json_decode((string) $row['dimensions'], true) ?? [],
         ], $stmt->fetchAll(PDO::FETCH_ASSOC));
+        if (array_filter(array_column($rows, 'dimensions')) !== []) {
+            $codes = [];
+            foreach (OpeningBalanceXlsx::dimensionCodes(new DimensionRepository($this->db), $supplierId, true) as $code => [$type, $value]) {
+                $codes[$type][$value] = $code;
+            }
+            foreach ($rows as &$row) {
+                $labels = [];
+                foreach ($row['dimensions'] as $type => $value) {
+                    $labels[] = $codes[$type][$value] ?? "{$type}={$value}";
+                }
+                $row['dimension_codes'] = implode('; ', $labels);
+            }
+            unset($row);
+        }
         return ['rows' => $rows, 'totals' => $this->totals($rows), 'hash' => $this->hashRows($rows)];
     }
 
-    public function saveDraft(int $supplierId, array $rows): array
+    public function saveDraft(int $supplierId, array $rows, ?string $fileHash = null, ?string $startsOn = null): array
     {
-        return $this->replace($supplierId, $rows, 'manual');
+        return $this->replace($supplierId, $rows, 'manual', $fileHash, $startsOn);
     }
 
     /**
@@ -190,11 +207,11 @@ final class OpeningBalanceService
             }
             $amount = (float) $row['amount'];
             if ($row['side'] === 'debit') {
-                $lines[] = ['account_code' => $row['account_code'], 'side' => 'debit', 'amount' => $amount];
+                $lines[] = ['account_code' => $row['account_code'], 'side' => 'debit', 'amount' => $amount, 'dimensions' => $row['dimensions']];
                 $lines[] = ['account_code' => $openingAccount, 'side' => 'credit', 'amount' => $amount];
             } else {
                 $lines[] = ['account_code' => $openingAccount, 'side' => 'debit', 'amount' => $amount];
-                $lines[] = ['account_code' => $row['account_code'], 'side' => 'credit', 'amount' => $amount];
+                $lines[] = ['account_code' => $row['account_code'], 'side' => 'credit', 'amount' => $amount, 'dimensions' => $row['dimensions']];
             }
         }
         PostingService::assertBalanced($lines);
@@ -229,10 +246,15 @@ final class OpeningBalanceService
         }
     }
 
-    private function replace(int $supplierId, array $rows, string $source): array
+    private function replace(int $supplierId, array $rows, string $source, ?string $fileHash = null, ?string $startsOn = null): array
     {
         $clean = [];
         $seen = [];
+        $accountMap = $this->accounts->codeToIdMap($supplierId, $startsOn);
+        $dimensionCodes = [];
+        if (array_filter(array_column($rows, 'dimension_codes')) !== []) {
+            $dimensionCodes = OpeningBalanceXlsx::dimensionCodes(new DimensionRepository($this->db), $supplierId);
+        }
         // Index řádku putuje do PostingException::$context → do JSON chyby → do editoru,
         // který dotčený řádek zvýrazní. Bez něj uživatel u dvacetiřádkové rozvahy jen
         // čte, že „něco" je špatně, a hledá to metodou pokus-omyl.
@@ -242,35 +264,50 @@ final class OpeningBalanceService
             $code = trim((string) ($row['account_code'] ?? ''));
             $side = (string) ($row['side'] ?? '');
             $amount = round((float) ($row['amount'] ?? 0), 2);
-            if ($code === '701') throw new PostingException('opening_701_forbidden', 'Účet 701 doplní systém automaticky.', 400, $at);
-            $account = $this->accounts->findByCode($supplierId, $code);
+            if (substr($code, 0, 3) === '701') throw new PostingException('opening_701_forbidden', 'Účet 701 doplní systém automaticky.', 400, $at);
+            $account = $accountMap[$code] ?? null;
             // Kód účtu je schválně až na konci věty: ErrorCatalog umí prefix-match, takže
             // hláška s proměnnou zůstane přeložitelná (jinak by v EN zůstala česky).
             if ($account === null || !$account['is_active']) throw new PostingException('validation_failed', 'Účet není v aktivní účtové osnově: ' . $code, 400, $at);
             if (!in_array($side, ['debit', 'credit'], true) || $amount <= 0) throw new PostingException('validation_failed', 'Strana musí být MD nebo D a částka musí být kladná.', 400, $at);
-            $key = $code . ':' . $side;
+            try {
+                $dimensions = OpeningBalanceXlsx::parseDimensions(trim((string) ($row['dimension_codes'] ?? '')), $dimensionCodes);
+            } catch (\InvalidArgumentException $e) {
+                throw new PostingException('opening_xlsx_dimension', 'Neplatná dimenze: ' . $e->getMessage(), 422, $at);
+            }
+            $dimensionJson = $dimensions === [] ? null : json_encode($dimensions, JSON_THROW_ON_ERROR);
+            $dimensionHash = $dimensionJson === null ? '' : hash('sha256', $dimensionJson);
+            $key = $code . ':' . $side . ':' . $dimensionHash;
             if (isset($seen[$key])) throw new PostingException('validation_failed', 'Účet je na stejné straně uveden vícekrát: ' . $code, 400, $at);
             $seen[$key] = true;
             $clean[] = [
                 'account_code' => $code,
                 'side' => $side,
                 'amount' => $amount,
-                'note' => trim((string) ($row['note'] ?? '')) ?: null,
+                'note' => mb_substr(trim((string) ($row['note'] ?? '')), 0, 255) ?: null,
                 'source' => $source,
+                'dimensions' => $dimensionJson,
+                'dimension_hash' => $dimensionHash,
             ];
         }
 
+        if ($fileHash !== null && ($clean === [] || !$this->totals($clean)['balanced'])) {
+            throw new PostingException('opening_unbalanced', 'Otevírací rozvaha není vyrovnaná.', 422);
+        }
         $pdo = $this->db->pdo();
         $ownTx = !$pdo->inTransaction();
         if ($ownTx) $pdo->beginTransaction();
         try {
+            if ($fileHash !== null) {
+                (new OpeningXlsx($this->db, new PayrollInputTabularParser()))->register($supplierId, 'balance', $fileHash);
+            }
             $pdo->prepare('DELETE FROM accounting_opening_balances WHERE supplier_id = ?')->execute([$supplierId]);
             $insert = $pdo->prepare(
-                'INSERT INTO accounting_opening_balances (supplier_id, account_code, side, amount, note, source)
-                 VALUES (?, ?, ?, ?, ?, ?)'
+                'INSERT INTO accounting_opening_balances (supplier_id, account_code, side, amount, note, source, dimensions, dimension_hash)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
             );
             foreach ($clean as $row) {
-                $insert->execute([$supplierId, $row['account_code'], $row['side'], $row['amount'], $row['note'], $row['source']]);
+                $insert->execute([$supplierId, $row['account_code'], $row['side'], $row['amount'], $row['note'], $row['source'], $row['dimensions'], $row['dimension_hash']]);
             }
             if ($ownTx) $pdo->commit();
         } catch (\Throwable $e) {
@@ -297,7 +334,7 @@ final class OpeningBalanceService
     {
         $normalized = array_map(static fn (array $row): array => [
             (string) $row['account_code'], (string) $row['side'], number_format((float) $row['amount'], 2, '.', ''), (string) ($row['note'] ?? ''),
-        ], $rows);
+        ] + (!empty($row['dimensions']) ? [4 => $row['dimensions']] : []), $rows);
         usort($normalized, static fn (array $a, array $b): int => $a <=> $b);
         return hash('sha256', json_encode($normalized, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }

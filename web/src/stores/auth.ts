@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { authApi, type User, type SetupStatus, type SessionState, type DomainContext, type MyeetRenewalCompany } from '@/api/auth'
-import type { LicenseSummary } from '@/api/license'
+import { licenseApi, type LicenseSummary } from '@/api/license'
 import { setCsrfToken, setDomainSupplierLock } from '@/api/client'
 import { domainLoginRequestContext, setDomainLoginCanonicalOrigin } from '@/security/domainLoginContext'
 import { markPortalLoggedOut } from '@/security/portalLogout'
@@ -171,6 +171,15 @@ export const useAuthStore = defineStore('auth', () => {
   function setMfaPolicy(required: boolean, methods: Array<'passkey' | 'totp'>) {
     requireMfa.value = required
     allowedMfaMethods.value = methods
+  }
+
+  async function refreshManagedLicense(signal: AbortSignal) {
+    const generation = refreshGeneration
+    const previous = license.value
+    const summary = await licenseApi.managedSummary(signal)
+    if (!signal.aborted && !permissionsLoading.value && generation === refreshGeneration && previous === license.value) {
+      license.value = summary
+    }
   }
 
   async function refresh({ reuseDomainContext = false, suppressLoginRedirect = false } = {}) {
@@ -408,6 +417,7 @@ export const useAuthStore = defineStore('auth', () => {
     setSessionCsrfToken,
     setMfaPolicy,
     setLockedSession,
+    refreshManagedLicense,
     refresh,
     login,
     logout,

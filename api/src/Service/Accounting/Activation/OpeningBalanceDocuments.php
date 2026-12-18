@@ -92,4 +92,50 @@ final class OpeningBalanceDocuments
         $stmt->execute([$docId, $supplierId]);
         return $stmt->fetchColumn() !== false;
     }
+    public static function xlsxImportedSql(string $docType, string $alias): string
+    {
+        if (!in_array($docType, ['invoice', 'purchase_invoice'], true) || preg_match('/^[a-z_][a-z0-9_]*$/D', $alias) !== 1) {
+            throw new \InvalidArgumentException('Neplatný typ dokladu nebo alias.');
+        }
+        return "EXISTS (SELECT 1 FROM journal_entry_document_links ox
+                         WHERE ox.supplier_id = {$alias}.supplier_id AND ox.doc_type = '{$docType}'
+                           AND ox.doc_id = {$alias}.id AND ox.opening_account_id IS NOT NULL)";
+    }
+
+    public static function wasXlsxImported(\PDO $pdo, int $supplierId, string $docType, int $docId): bool
+    {
+        $table = match ($docType) {
+            'invoice' => 'invoices',
+            'purchase_invoice' => 'purchase_invoices',
+            default => throw new \InvalidArgumentException('Neplatný typ dokladu.'),
+        };
+        $stmt = $pdo->prepare("SELECT 1 FROM {$table} d WHERE d.supplier_id = ? AND d.id = ? AND " . self::xlsxImportedSql($docType, 'd'));
+        $stmt->execute([$supplierId, $docId]);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    public static function importedAccounts(\PDO $pdo, int $supplierId, string $docType, array $docIds): array
+    {
+        if ($docIds === [] || !in_array($docType, ['invoice', 'purchase_invoice'], true)) {
+            return [];
+        }
+        $in = implode(',', array_fill(0, count($docIds), '?'));
+        $stmt = $pdo->prepare(
+            "SELECT l.doc_id, a.account_code, l.opening_fx_rate, l.opening_amount
+               FROM journal_entry_document_links l
+               JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
+               JOIN chart_of_accounts a ON a.id = l.opening_account_id AND a.supplier_id = l.supplier_id
+              WHERE l.supplier_id = ? AND l.doc_type = ? AND l.doc_id IN ({$in})
+                AND e.source_type = 'opening' AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+              ORDER BY e.entry_date, e.id"
+        );
+        $stmt->execute([$supplierId, $docType, ...$docIds]);
+        return array_column($stmt->fetchAll(\PDO::FETCH_ASSOC), null, 'doc_id');
+    }
+
+    public static function importedAccount(\PDO $pdo, int $supplierId, string $docType, int $docId): ?array
+    {
+        return self::importedAccounts($pdo, $supplierId, $docType, [$docId])[$docId] ?? null;
+    }
+
 }

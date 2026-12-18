@@ -6,7 +6,7 @@ import WorkspaceTeleport from '@/components/workspace/WorkspaceTeleport.vue'
  * `keywords` jsou další názvy, podle kterých se položka má najít, ale nemají
  * se zobrazovat (oficiální název státu, kód ISO…).
  */
-type Option = { value: T; label: string; secondary?: string; keywords?: string }
+type Option = { value: T; label: string; secondary?: string; keywords?: string; title?: string }
 
 const props = withDefaults(defineProps<{
   modelValue: T | null
@@ -378,6 +378,7 @@ onUnmounted(() => {
         :key="String(o.value)"
         :id="`${listboxId}-option-${i}`"
         :data-idx="i"
+        :title="o.title"
         role="option"
         :aria-selected="o.value === modelValue"
         type="button"
@@ -391,8 +392,10 @@ onUnmounted(() => {
             : 'text-neutral-900',
         ]"
       >
-        <div :class="wrapOptions ? 'break-words' : 'truncate'">{{ o.label }}</div>
-        <div v-if="o.secondary" class="text-xs text-neutral-500" :class="wrapOptions ? 'break-words' : 'truncate'">{{ o.secondary }}</div>
+        <slot name="option" :option="o">
+          <div :class="wrapOptions ? 'break-words' : 'truncate'">{{ o.label }}</div>
+          <div v-if="o.secondary" class="text-xs text-neutral-500" :class="wrapOptions ? 'break-words' : 'truncate'">{{ o.secondary }}</div>
+        </slot>
       </button>
       <!-- Oříznutí se PŘIZNÁVÁ. Bez téhle věty by uživatel četl neúplnou
            nabídku jako úplnou a hledanou položku považoval za neexistující. -->

@@ -128,6 +128,21 @@ klientské role.
 PDF bez vloženého ISDOC patří do `Nákup → AI import`, případně do scan inboxu
 (viz [§ 21.9.14](#21914-import-prijatych-faktur-pravidla-a-scan-inbox)).
 
+### 21.4.1 Otevřené položky k datu zahájení z Excelu
+
+Zaúčtujte [otevírací rozvahu](68_Aktivace_ucetnictvi.md#684-krok-za-krokem-oteviraci-rozvaha) v otevřeném období. Pak v `Prodej → Import` nebo `Nákup → Import` vyberte **Otevřené položky k datu zahájení** a stáhněte šablonu XLSX. Pro každou agendu použijte vlastní soubor.
+
+- Do sloupce **Typ** zadejte `vydaná` v prodeji, `přijatá` v nákupu nebo `záloha` v odpovídající agendě. Použijte účty **311** pro pohledávku, **321** pro závazek, **324** pro přijatou zálohu od odběratele nebo **314** pro zálohu poskytnutou dodavateli. Můžete uvést přesnou analytiku, například `311.001`.
+- Doplňte číslo dokladu, VS, údaje partnera, data, měnu, celkovou částku a zůstatek k zahájení. **Datum vystavení** i **DUZP** musí předcházet dni zahájení. Prázdné DUZP se převezme z data vystavení. Datum můžete zadat jako datum Excelu nebo ve formátu RRRR-MM-DD. Pro měnu CZK použijte prázdný kurz nebo 1. U cizí měny uveďte kurz v Kč za jednotku v ocenění počátečního stavu.
+- Rozdíl **Částka celkem** a **Zbývá uhradit** se převezme jako historická úhrada. U běžné faktury musí být zůstatek k úhradě kladný. Na účtu záloh je otevřená dříve zaplacená, dosud nevyúčtovaná část. U plně zaplacené zálohy uveďte jako zůstatek k úhradě nulu. Import zachycuje souhrn, doklady k DPH a případné dřívější částečné vyúčtování je třeba doložit samostatně.
+- Aplikace hledá partnera podle IČO. Nové karty ukáže v náhledu včetně údajů z ARES. U položek bez IČO nebo při nenalezení IČO v ARES použije název ze souboru po potvrzení. Více odpovídajících karet vyřešte nejdřív v adresáři.
+
+Klikněte na **Zkontrolovat nanečisto**. Protokol zobrazí připravené doklady, dřívější úhrady, partnery a porovnání součtu s rozvahou v Kč. Rozdíl je varování. Před potvrzením prověřte účty, zůstatky a případné dříve načtené dávky. Chybný řádek opravte v souboru a kontrolu zopakujte.
+
+**Potvrdit import** vytvoří faktury se souhrnným řádkem a označením převzetí z počátečních stavů. Jejich předpis už nese otevírací zápis. Historická úhrada se zaznamená jen evidenčně. Pozdější úhradu párujte běžným způsobem v bance. Aplikace použije účet položky z počátečních stavů. Protokol si můžete stáhnout a z výsledku otevřít jednotlivé doklady.
+
+Načítá se první list s nejvýše 500 datovými řádky a soubor do 5 MB. Ukládejte hodnoty bez vzorců. Stejný potvrzený soubor nelze znovu importovat; aplikace kontroluje i shodná čísla dokladů.
+
 ## 21.5 Krok za krokem: import z iDokladu
 
 ### 21.5.1 Získání přístupových údajů

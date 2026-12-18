@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Accounting;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Repository\PostingRuleRepository;
+use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
 use MyInvoice\Service\Accounting\Pair\JournalPairer;
 use PDO;
 
@@ -224,10 +225,11 @@ final class FxSettlementPosting
     public function predpisSaldo(int $supplierId, array $predpis, string $code): array
     {
         if ($predpis['opening'] ?? false) {
+            $import = OpeningBalanceDocuments::importedAccount($this->db->pdo(), $supplierId, $predpis['doc_type'], $predpis['doc_id']);
             return [
-                'code' => $this->openingSaldoCode($supplierId, $predpis, $code),
+                'code' => $import['account_code'] ?? $this->openingSaldoCode($supplierId, $predpis, $code),
                 'entry_ids' => $predpis['entry_ids'],
-                'fx_rate' => null,
+                'fx_rate' => isset($import['opening_fx_rate']) ? (float) $import['opening_fx_rate'] : null,
                 'opening' => true,
             ];
         }
@@ -336,6 +338,7 @@ final class FxSettlementPosting
                 }
             }
         }
+        $imported = OpeningBalanceDocuments::importedAccounts($this->db->pdo(), $supplierId, $docType, array_keys($opening));
         $byEntry = [];
         foreach ($groups->lines($supplierId, array_values($entryIds)) as $line) {
             $byEntry[(int) $line['entry_id']][] = $line;
@@ -355,7 +358,7 @@ final class FxSettlementPosting
             $codes = array_values(array_unique(array_column($byEntry[$predpis['entry_ids'][0]] ?? [], 'account_code')));
             if ($predpis['opening'] ?? false) {
                 $matches = array_values(array_filter($codes, static fn (string $code): bool => SaldoAccountMatch::belongsTo($code, $fallback)));
-                $accounts[$docId] = self::openingCode($predpis, $fallback, $matches);
+                $accounts[$docId] = $imported[$docId]['account_code'] ?? self::openingCode($predpis, $fallback, $matches);
                 continue;
             }
             $code = $docType === 'purchase_invoice'
@@ -382,14 +385,14 @@ final class FxSettlementPosting
     {
         // Počáteční stav cizoměnové pohledávky nese kurz k rozvahovému dni (přecenění),
         // ne kurz dokladu; otevírací zápis kurz jednotlivého dokladu nezná.
+        if ($saldo['fx_rate'] !== null) {
+            return $saldo['fx_rate'];
+        }
         if ($saldo['opening'] ?? false) {
             throw new PostingException(
                 'fx_not_supported',
                 'Cizoměnový doklad z počátečních stavů se automaticky neúčtuje, úhradu zaúčtujte ručně.',
             );
-        }
-        if ($saldo['fx_rate'] !== null) {
-            return $saldo['fx_rate'];
         }
         foreach ($saldo['entry_ids'] as $entryId) {
             foreach ($this->journal->linesForEntry($entryId, $supplierId) as $l) {

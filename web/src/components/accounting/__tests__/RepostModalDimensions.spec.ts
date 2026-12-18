@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import type { JournalRepostSource } from '@/api/accounting'
 
 const m = vi.hoisted(() => ({
   plan: {} as Record<string, unknown>,
@@ -46,7 +47,7 @@ vi.mock('@/components/dimensions/DimensionFields.vue', () => ({
   default: { name: 'DimensionFields', props: ['modelValue', 'disabled', 'teleport'], emits: ['update:modelValue'], template: '<div class="fields" />' },
 }))
 vi.mock('@/components/accounting/JournalLinesEditor.vue', () => ({
-  default: { name: 'JournalLinesEditor', props: ['modelValue', 'accounts', 'listId'], setup: () => ({ valid: true }), template: '<div />' },
+  default: { name: 'JournalLinesEditor', props: ['modelValue', 'accounts', 'listId', 'accountsOnly'], setup: () => ({ valid: true }), template: '<div />' },
 }))
 
 import RepostModal from '@/components/accounting/RepostModal.vue'
@@ -60,8 +61,8 @@ function plan(strategy: 'replace' | 'reverse' | 'blocked') {
   }
 }
 
-async function mountModal() {
-  const wrapper = mount(RepostModal, { props: { open: true, source: 'purchase-invoices' as const, docId: 42 } })
+async function mountModal(source: JournalRepostSource = 'purchase-invoices') {
+  const wrapper = mount(RepostModal, { props: { open: true, source, docId: 42 } })
   await flushPromises()
   return wrapper
 }
@@ -129,6 +130,22 @@ describe('RepostModal — dimenze dokladu', () => {
       dimensions: { header: { 1: 7 } },
     }))
     expect(m.saveDocument).not.toHaveBeenCalled()
+  })
+
+  it('u pokladního dokladu odešle dimenze s neměnnými částkami bez změny popisu', async () => {
+    m.plan = plan('replace')
+    const wrapper = await mountModal('cash-documents')
+    expect(wrapper.findComponent({ name: 'JournalLinesEditor' }).props('accountsOnly')).toBe(true)
+    expect(wrapper.get('[data-test="repost-submit"]').attributes('disabled')).toBeDefined()
+    await changeDimension(wrapper)
+    expect(wrapper.find('[data-test="repost-save-dimensions"]').exists()).toBe(false)
+    await wrapper.get('[data-test="repost-submit"]').trigger('click')
+    await flushPromises()
+    expect(m.repost).toHaveBeenCalledWith('cash-documents', 42, expect.objectContaining({
+      dimensions: { header: { 1: 7 } },
+      lines: expect.arrayContaining([expect.objectContaining({ amount: 100 })]),
+    }))
+    expect(m.repost.mock.calls[0][2]).not.toHaveProperty('description')
   })
 
   it('beze změny dimenzí přeúčtování dimenze neposílá', async () => {

@@ -20,6 +20,7 @@ export interface OpeningBalanceRow {
   side: 'debit' | 'credit'
   amount: number
   note?: string | null
+  dimension_codes?: string
   source?: 'manual' | 'transition_report'
 }
 
@@ -127,7 +128,7 @@ export const activationApi = {
   status: () => api.get<ActivationStatus>('/settings/accounting-activation/status').then(r => r.data),
   start: (starts_on: string) => api.post<ActivationStatus>('/settings/accounting-activation/start', { starts_on }).then(r => r.data),
   opening: () => api.get<OpeningDraft>('/settings/accounting-activation/opening').then(r => r.data),
-  saveOpening: (rows: OpeningBalanceRow[]) => api.put<OpeningDraft>('/settings/accounting-activation/opening', { rows }).then(r => r.data),
+  saveOpening: (rows: OpeningBalanceRow[], fileHash?: string) => api.put<OpeningDraft>('/settings/accounting-activation/opening', { rows, file_hash: fileHash }).then(r => r.data),
   prefillOpening: () => api.post<OpeningDraft>('/settings/accounting-activation/opening/prefill', {}).then(r => r.data),
   dryRun: () => api.post<{ job_id: number; status: BackfillJobStatus }>('/settings/accounting-activation/dry-run', {}).then(r => r.data),
   execute: (force?: ForceActivationPayload) => api.post<{ job_id: number; status: BackfillJobStatus }>(

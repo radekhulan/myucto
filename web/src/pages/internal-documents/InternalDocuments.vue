@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentCloneMenu from '@/components/documents/DocumentCloneMenu.vue'
 import { useDocumentListFilters, type FetchDocumentListInsights } from '@/composables/useDocumentListFilters'
 import DocumentListFilterPanel from '@/components/document-list/DocumentListFilterPanel.vue'
 import DocumentListFilterActions from '@/components/document-list/DocumentListFilterActions.vue'
@@ -371,6 +372,7 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(doc => ({
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.eye" /></svg>
                     {{ t('common.detail') }}
                   </RouterLink>
+                  <DocumentCloneMenu kind="internal" :id="doc.id" />
                   <RouterLink v-if="doc.status === 'draft' && canWrite" :to="{ name: 'accounting-internal-document-edit', params: { id: doc.id } }" :class="btnOutlineSm('neutral')">
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
                     {{ t('common.edit') }}
@@ -407,6 +409,7 @@ const workRows = computed<DocumentWorkRow[]>(() => items.value.map(doc => ({
               <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.eye" /></svg>
               {{ t('common.detail') }}
             </RouterLink>
+            <DocumentCloneMenu kind="internal" :id="doc.id" />
             <RouterLink v-if="doc.status === 'draft' && canWrite" :to="{ name: 'accounting-internal-document-edit', params: { id: doc.id } }" :class="btnOutlineSm('neutral')">
               <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
               {{ t('common.edit') }}

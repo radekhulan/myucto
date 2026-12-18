@@ -592,6 +592,9 @@ export const licenseApi = {
   status: (signal?: AbortSignal, checkPaidCapacity = false) =>
     api.get<LicenseStatus>('/license/status', { signal, params: checkPaidCapacity ? { check_paid_capacity: '1' } : undefined }).then((r) => r.data),
 
+  managedSummary: (signal: AbortSignal) =>
+    api.get<LicenseSummary>('/license/summary', { signal }).then((r) => r.data),
+
   /**
    * Dunning stav — dostupný i BĚŽNÉMU adminovi, ne jen superadminovi.
    *

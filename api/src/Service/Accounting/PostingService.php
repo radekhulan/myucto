@@ -33,6 +33,7 @@ use MyInvoice\Service\Accounting\Revenue\RevenueRuleMatcher;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Invoice\AdvanceOverpaymentPolicy;
 use MyInvoice\Service\Invoice\InvoiceOtherItemPayments;
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Invoice\MultiPurposeVoucher;
 use MyInvoice\Service\Payroll\Payment\PayrollBankEvidenceGuard;
@@ -459,11 +460,11 @@ final class PostingService
      * @throws UnbalancedEntryException když Σ MD ≠ Σ D
      * @throws PostingException při chybějícím účtu / zavřeném / chybějícím období
      */
-    public function postDocument(int $supplierId, string $sourceType, ?int $sourceId, array $lines, array $meta): int
+    public function postDocument(int $supplierId, string $sourceType, ?int $sourceId, array $lines, array $meta, ?int $rewriteEntryId = null): int
     {
         return TransactionFailure::retrying(
             $this->db->pdo(),
-            fn (): int => $this->postDocumentOnce($supplierId, $sourceType, $sourceId, $lines, $meta),
+            fn (): int => $this->postDocumentOnce($supplierId, $sourceType, $sourceId, $lines, $meta, rewriteEntryId: $rewriteEntryId),
         );
     }
 
@@ -564,7 +565,7 @@ final class PostingService
      * @param list<array{account_code:string, side:'debit'|'credit', amount:float|int|string, cost_center?:?string}> $lines
      * @param array<string,mixed> $meta
      */
-    private function postDocumentOnce(int $supplierId, string $sourceType, ?int $sourceId, array $lines, array $meta, ?IssuancePostingBatchContext $batchContext = null): int
+    private function postDocumentOnce(int $supplierId, string $sourceType, ?int $sourceId, array $lines, array $meta, ?IssuancePostingBatchContext $batchContext = null, ?int $rewriteEntryId = null): int
     {
         if ($lines === []) {
             throw new PostingException('empty_entry', 'Účetní zápis nemá žádné řádky.');
@@ -774,9 +775,20 @@ final class PostingService
             // stornovaného dokladu chybou `entry_reversed` a doklad se nedal zaúčtovat
             // znovu vůbec. Kontrola `entry_reversed` v rewriteExisting zůstává jako
             // pojistka pro volající, kteří si existující zápis dohledají jinak.
-            $existing = $sourceId !== null
-                ? $this->journal->findActiveBySourceForUpdate($supplierId, $sourceType, $sourceId)
-                : null;
+            $existing = $rewriteEntryId !== null
+                ? $this->journal->findForUpdate($rewriteEntryId, $supplierId)
+                : ($sourceId === null ? null : $this->journal->findActiveBySourceForUpdate($supplierId, $sourceType, $sourceId));
+
+            if ($rewriteEntryId !== null) {
+                if ($existing === null || $existing['posted_at'] === null
+                    || $existing['source_type'] !== $sourceType || $existing['source_id'] !== $sourceId
+                    || $existing['entry_date'] !== $entryDate || (int) $existing['period_id'] !== (int) $period['id']) {
+                    throw new PostingException('version_conflict', 'Původní zaúčtování dokladu se mezitím změnilo.', 409);
+                }
+                $header = array_replace($header, array_intersect_key($existing, array_flip([
+                    'document_date', 'document_no', 'description', 'posted_at', 'posted_by',
+                ])));
+            }
 
             if ($existing !== null) {
                 if ($batchContext !== null) throw new \LogicException('Property issuance batch source changed after preflight.');
@@ -2054,6 +2066,7 @@ final class PostingService
         // DDKP (daňový doklad k přijaté platbě, §28/2/d ZDPH) NENÍ běžná faktura:
         // zákazník už zaplatil zálohu (zaúčtováno 221/324), doklad jen přiznává DPH ze
         // zálohy → 324/343, ŽÁDNÉ 311, ŽÁDNÝ výnos 602 (viz buildAdvanceVatDocumentLines).
+        $this->assertNotXlsxOpeningDocument($supplierId, 'invoice', $invoiceId);
         if ($invoiceType === 'tax_document' && OpeningBalanceDocuments::isInOpening($this->db->pdo(), $supplierId, 'invoice', $invoiceId)) {
             throw self::openingTaxDocumentException('Daňový doklad k přijaté platbě #' . $invoiceId);
         }
@@ -2192,7 +2205,7 @@ final class PostingService
             $ossAccount = $this->ruleCode($supplierId, 'oss.output.vat', 'credit', self::OSS_OUTPUT_VAT_ACCOUNT);
             $lines[] = $this->line($ossAccount, $vatSide($ossVat), abs($ossVat), $cc);
         }
-        $this->appendRounding($lines, $totalCzk, $net + $vat + $ossNet + $ossVat + $voucherNet, $cc, $isCreditNote);
+        $this->appendRounding($lines, $supplierId, $totalCzk, $net + $vat + $ossNet + $ossVat + $voucherNet, $cc, $isCreditNote);
 
         // Vyúčtovací faktura z proformy (parent_invoice_id → proforma): DOPLŇ zúčtování
         // skutečně přijaté zálohy 324 MD / 311 D (self-balanced pár — nemění vyváženost
@@ -2242,6 +2255,9 @@ final class PostingService
             );
         }
         $draw = $this->ruleCode($supplierId, $ruleKey, 'debit', '324');
+        if ($ruleKey === 'advance.received.vatdocument' && !empty($inv['parent_invoice_id'])) {
+            $draw = OpeningBalanceDocuments::importedAccount($this->db->pdo(), $supplierId, 'invoice', (int) $inv['parent_invoice_id'])['account_code'] ?? $draw;
+        }
         $cc = $opts['cost_center'] ?? null;
         $lines = [];
         foreach ($amounts as $code => $amount) {
@@ -2427,6 +2443,7 @@ final class PostingService
         // DPH ze zálohy 343/314, NIKDY náklad. Musí být PŘED běžnou větví, jinak by se základ
         // chybně naúčtoval na 518 (dvojí náklad s vyúčtovací fakturou). Zrcadlo vydané strany
         // (invoice_type='tax_document' → buildAdvanceVatDocumentLines).
+        $this->assertNotXlsxOpeningDocument($supplierId, 'purchase_invoice', $purchaseInvoiceId);
         if ((string) ($pi['document_kind'] ?? '') === 'tax_document'
             && OpeningBalanceDocuments::isInOpening($this->db->pdo(), $supplierId, 'purchase_invoice', $purchaseInvoiceId)) {
             throw self::openingTaxDocumentException('Přijatý daňový doklad k platbě #' . $purchaseInvoiceId);
@@ -2597,7 +2614,7 @@ final class PostingService
                 $this->appendVatLines($lines, $vatByRate, $inputAccounts, $deductibleSupplierVat, $expenseSide, $isCreditNote, $cc, $share);
             }
             $lines[] = $this->withForeign($this->line($payable, $payableSide, abs($totalCzk), $cc), $pi, $rate);
-            $this->appendRounding($lines, $totalCzk, $net + $supplierVat, $cc, $totalOnCredit);
+            $this->appendRounding($lines, $supplierId, $totalCzk, $net + $supplierVat, $cc, $totalOnCredit);
         } elseif ($vatDeduction === 'none') {
             $expenseAmount = round($net + $vat + ($nonPayerDeduction ? $deduction['vat'] : 0.0), 2);
             $this->appendSplit($lines, $weights, $expense, self::sideBySign($expenseAmount, $expenseSide, $isCreditNote), $expenseAmount, $cc);
@@ -2607,7 +2624,7 @@ final class PostingService
                 $rate,
                 $nonPayerDeduction ? (float) $pi['total_with_vat'] + $deduction['foreign_gross'] : null,
             );
-            $this->appendRounding($lines, $totalCzk, $expenseAmount, $cc, $totalOnCredit);
+            $this->appendRounding($lines, $supplierId, $totalCzk, $expenseAmount, $cc, $totalOnCredit);
         } elseif ($vatDeduction === 'proportional') {
             $deductibleVat    = round($vat * $pct, 2);
             $nonDeductibleVat = round($vat - $deductibleVat, 2);
@@ -2615,7 +2632,7 @@ final class PostingService
             $this->appendSplit($lines, $weights, $expense, self::sideBySign($expenseAmount, $expenseSide, $isCreditNote), $expenseAmount, $cc);
             $this->appendVatLines($lines, $vatByRate, $inputAccounts, $deductibleVat, $expenseSide, $isCreditNote, $cc, $pct);
             $lines[] = $this->withForeign($this->line($payable, $payableSide, abs($totalCzk), $cc), $pi, $rate);
-            $this->appendRounding($lines, $totalCzk, $expenseAmount + $deductibleVat, $cc, $totalOnCredit);
+            $this->appendRounding($lines, $supplierId, $totalCzk, $expenseAmount + $deductibleVat, $cc, $totalOnCredit);
         } elseif ($deduction['active']) {
             // Daň konečné faktury a vrácení odpočtu z DDKP jako dva řádky 343: v účtu je
             // vidět plná daň plnění i daň, kterou už uplatnil DDKP. Součet = daň z evidence.
@@ -2635,12 +2652,12 @@ final class PostingService
                 $rate,
                 (float) $pi['total_with_vat'] + $deduction['foreign_base'],
             );
-            $this->appendRounding($lines, $totalCzk, $net + $vat, $cc, $totalOnCredit);
+            $this->appendRounding($lines, $supplierId, $totalCzk, $net + $vat, $cc, $totalOnCredit);
         } else {
             $this->appendSplit($lines, $weights, $expense, self::sideBySign($net, $expenseSide, $isCreditNote), $net, $cc);
             $this->appendVatLines($lines, $vatByRate, $inputAccounts, $vat, $expenseSide, $isCreditNote, $cc);
             $lines[] = $this->withForeign($this->line($payable, $payableSide, abs($totalCzk), $cc), $pi, $rate);
-            $this->appendRounding($lines, $totalCzk, $net + $vat, $cc, $totalOnCredit);
+            $this->appendRounding($lines, $supplierId, $totalCzk, $net + $vat, $cc, $totalOnCredit);
         }
 
         // Finální PF navázaná na zaplacenou zálohu (advance_purchase_invoice_id): DOPLŇ
@@ -2718,6 +2735,9 @@ final class PostingService
                 ? $draw
                 : $this->ruleCode($supplierId, AdvancePaidAccount::VAT_DOCUMENT_RULE, 'credit', '314'),
         );
+        if ($ruleKey === AdvancePaidAccount::VAT_DOCUMENT_RULE && !empty($pi['parent_purchase_invoice_id'])) {
+            $draw = OpeningBalanceDocuments::importedAccount($this->db->pdo(), $supplierId, 'purchase_invoice', (int) $pi['parent_purchase_invoice_id'])['account_code'] ?? $draw;
+        }
         $cc = $opts['cost_center'] ?? null;
         $lines = [];
         foreach ($amounts as $code => $amount) {
@@ -2767,7 +2787,7 @@ final class PostingService
             'SELECT id, description, vat_rate_snapshot, expense_kind, expense_account_code, posting_rule_key,
                     expense_classification_source, total_without_vat, total_vat, stock_item_id, is_fixed_asset
                FROM purchase_invoice_items
-              WHERE purchase_invoice_id = ?'
+              WHERE purchase_invoice_id = ? AND ' . InvoiceItemKind::sqlAmountLine()
         );
         $stmt->execute([$purchaseInvoiceId]);
         $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -3228,7 +3248,7 @@ final class PostingService
         $pct = max(0.0, min(100.0, (float) ($pi['vat_deduction_percent'] ?? 100))) / 100.0;
 
         $stmt = $this->db->pdo()->prepare(
-            'SELECT id, total_without_vat, total_vat FROM purchase_invoice_items WHERE purchase_invoice_id = ?'
+            'SELECT id, total_without_vat, total_vat FROM purchase_invoice_items WHERE purchase_invoice_id = ? AND ' . InvoiceItemKind::sqlAmountLine()
         );
         $stmt->execute([$purchaseInvoiceId]);
         $nets = [];
@@ -3582,7 +3602,7 @@ final class PostingService
             self::postedSaldoOpt($opts),
         );
         $lines[] = $this->withForeign($this->line($payable, $payableSide, abs($totalCzk), $cc), $pi, $rate);
-        $this->appendRounding($lines, $totalCzk, $allocatedCzk, $cc, !$isCreditNote);
+        $this->appendRounding($lines, $supplierId, $totalCzk, $allocatedCzk, $cc, !$isCreditNote);
         $documentSaldo = $payable;
         $this->appendAdvanceSettlementPurchase($supplierId, $pi, $lines, $payable, $entryDate);
         return $lines;
@@ -3670,7 +3690,8 @@ final class PostingService
         $stmt = $this->db->pdo()->prepare(
             $direction === 'purchase'
                 ? 'SELECT counter_account_code, posting_rule_key FROM purchase_invoice_items
-                    WHERE purchase_invoice_id = ? AND (counter_account_code IS NOT NULL OR posting_rule_key IS NOT NULL)'
+                    WHERE purchase_invoice_id = ? AND (counter_account_code IS NOT NULL OR posting_rule_key IS NOT NULL)
+                      AND ' . InvoiceItemKind::sqlAmountLine()
                 : 'SELECT counter_account_code, posting_rule_key FROM invoice_items
                     WHERE invoice_id = ? AND (counter_account_code IS NOT NULL OR posting_rule_key IS NOT NULL)'
         );
@@ -3904,7 +3925,7 @@ final class PostingService
             return; // proforma nezaplacena / žádné inkaso na 324 → běžná faktura beze změny
         }
 
-        ['debit' => $draw, 'credit' => $recv, 'on_saldo' => $onSaldo] = $this->advanceSettlementAccounts($supplierId, 'sale', $documentSaldo);
+        ['debit' => $draw, 'credit' => $recv, 'on_saldo' => $onSaldo] = $this->receivedAdvanceSettlementAccounts($supplierId, $parentId, $documentSaldo);
         if ($onSaldo) {
             // Záloha vedená přímo na pohledávce (předkontace 311/311): pár MD 311 / D 311
             // se vyruší, na saldo ani výsledek nemá vliv a jen zdvojí obrat zápisu.
@@ -3960,7 +3981,7 @@ final class PostingService
         if (self::cents($amount) <= 0) {
             return;
         }
-        ['debit' => $draw, 'credit' => $recv, 'on_saldo' => $onSaldo] = $this->advanceSettlementAccounts($supplierId, 'sale', $documentSaldo);
+        ['debit' => $draw, 'credit' => $recv, 'on_saldo' => $onSaldo] = $this->receivedAdvanceSettlementAccounts($supplierId, $parentId, $documentSaldo);
         if ($onSaldo) {
             return;
         }
@@ -4136,7 +4157,7 @@ final class PostingService
         $nominal = round($foreign * $this->fxRate($final), 2);
         ['debit' => $debit, 'credit' => $credit, 'on_saldo' => $onSaldo] = $side === 'purchase'
             ? $this->purchaseAdvanceSettlementAccounts($supplierId, (int) $advance['id'], $documentSaldo)
-            : $this->advanceSettlementAccounts($supplierId, $side, $documentSaldo);
+            : $this->receivedAdvanceSettlementAccounts($supplierId, (int) $advance['id'], $documentSaldo);
         if ($onSaldo) {
             if (self::cents($historical - $nominal) !== 0) {
                 throw new PostingException(
@@ -4206,7 +4227,7 @@ final class PostingService
     {
         $accounts = $side === 'purchase'
             ? $this->purchaseAdvanceSettlementAccounts($supplierId, (int) $advance['id'])
-            : $this->advanceSettlementAccounts($supplierId, $side);
+            : $this->receivedAdvanceSettlementAccounts($supplierId, (int) $advance['id']);
         $code = $accounts[$side === 'sale' ? 'debit' : 'credit'];
         return (new AdvanceSettlementEvidenceReader($this->db))->tracedBankAdvance(
             $supplierId, $side, (int) $advance['id'], (string) $advance['currency_code'],
@@ -4394,6 +4415,17 @@ final class PostingService
         }
     }
 
+    private function receivedAdvanceSettlementAccounts(int $supplierId, int $advanceId, ?string $documentSaldo = null): array
+    {
+        $accounts = $this->advanceSettlementAccounts($supplierId, 'sale', $documentSaldo);
+        $imported = OpeningBalanceDocuments::importedAccount($this->db->pdo(), $supplierId, 'invoice', $advanceId);
+        if ($imported !== null) {
+            $accounts['debit'] = $imported['account_code'];
+            $accounts['on_saldo'] = $accounts['debit'] === $accounts['credit'];
+        }
+        return $accounts;
+    }
+
     /**
      * Účet zálohy dává předkontace, účet saldokonta dává předpis konečné faktury.
      * Shodné účty v předkontaci znamenají zálohu vedenou přímo na saldokontu.
@@ -4485,7 +4517,8 @@ final class PostingService
         $evidence = new AdvanceSettlementEvidenceReader($this->db);
         // Převzatá proforma s korunami ze zdroje: přijatá záloha v Kč podle zdroje.
         if (($proforma['import_amount_to_pay_czk'] ?? null) !== null) {
-            $account = $this->ruleCode($supplierId, 'advance.received.collection', 'credit', '324');
+            $account = OpeningBalanceDocuments::importedAccount($this->db->pdo(), $supplierId, 'invoice', (int) $proforma['id'])['account_code']
+                ?? $this->ruleCode($supplierId, 'advance.received.collection', 'credit', '324');
             return $evidence->importedAdvanceReceivedCzk($supplierId, (int) $proforma['id'], $account);
         }
         $received = $evidence->advanceReceived($supplierId, (int) $proforma['id']);
@@ -4575,6 +4608,13 @@ final class PostingService
                 . 'Nezaúčtovává se. Má-li se zaúčtovat, nejdřív zrušte jeho označení jako převzatého z počátečních stavů.',
             409,
         );
+    }
+
+    private function assertNotXlsxOpeningDocument(int $supplierId, string $docType, int $id): void
+    {
+        if (OpeningBalanceDocuments::wasXlsxImported($this->db->pdo(), $supplierId, $docType, $id)) {
+            throw new PostingException('document_in_opening_balance', 'Souhrnný doklad z počátečních stavů nelze samostatně zaúčtovat.', 409);
+        }
     }
 
     /** Odmítnutí zápisu do zamčeného data; text sdílí ostrý zápis i kontrola nanečisto. */
@@ -6371,7 +6411,7 @@ final class PostingService
     {
         $sign = VatLedgerService::purchaseDocumentSign((string) ($pi['document_kind'] ?? ''), (float) ($pi['total_with_vat'] ?? 0));
         $stmt = $this->db->pdo()->prepare(
-            'SELECT total_without_vat, total_vat, vat_rate_snapshot FROM purchase_invoice_items WHERE purchase_invoice_id = ?'
+            'SELECT total_without_vat, total_vat, vat_rate_snapshot FROM purchase_invoice_items WHERE purchase_invoice_id = ? AND ' . InvoiceItemKind::sqlAmountLine()
         );
         $stmt->execute([(int) $pi['id']]);
         $net = 0.0;
@@ -6609,7 +6649,7 @@ final class PostingService
      *
      * @param list<array{account_code:string, side:'debit'|'credit', amount:float, cost_center?:?string}> $lines
      */
-    private function appendRounding(array &$lines, float $totalCzk, float $ledgerTotal, ?string $cc, bool $totalOnCredit = false): void
+    private function appendRounding(array &$lines, int $supplierId, float $totalCzk, float $ledgerTotal, ?string $cc, bool $totalOnCredit = false): void
     {
         // abs(): u dobropisu (a zrcadlově u přijaté faktury) jsou totalCzk/ledgerTotal
         // SIGNED (záporné), ale skutečně zaúčtované řádky vždy abs() — porovnání musí
@@ -6638,10 +6678,11 @@ final class PostingService
         }
         // `pair_role` = haléřový řádek: v jednoduchém zápisu se páruje postupně s velkým
         // řádkem své strany (JournalPairer, krok c). Složená forma klíč zahodí.
+        $account = DocumentRoundingAccounts::resolve($this->rules, $supplierId, $cents < 0);
         if ($cents > 0) {
-            $lines[] = $this->pairHint($this->line('648', 'credit', $cents / 100, $cc), 'pair_role', JournalPairer::ROLE_ROUNDING);
+            $lines[] = $this->pairHint($this->line($account, 'credit', $cents / 100, $cc), 'pair_role', JournalPairer::ROLE_ROUNDING);
         } else {
-            $lines[] = $this->pairHint($this->line('548', 'debit', -$cents / 100, $cc), 'pair_role', JournalPairer::ROLE_ROUNDING);
+            $lines[] = $this->pairHint($this->line($account, 'debit', -$cents / 100, $cc), 'pair_role', JournalPairer::ROLE_ROUNDING);
         }
     }
 }

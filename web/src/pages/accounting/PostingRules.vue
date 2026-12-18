@@ -86,7 +86,11 @@ async function load() {
       accountingApi.listAccounts({ includeInactive: true }),
       codebooksApi.vatRates(),
     ])
-    rules.value = Object.values(map).sort((a, b) => a.rule_key.localeCompare(b.rule_key))
+    rules.value = Object.values(map).map(rule => {
+      if (rule.rule_key === 'invoice.rounding.loss') return { ...rule, description: t('accounting.posting_rules.rounding_loss') }
+      if (rule.rule_key === 'invoice.rounding.gain') return { ...rule, description: t('accounting.posting_rules.rounding_gain') }
+      return rule
+    }).sort((a, b) => a.rule_key.localeCompare(b.rule_key))
     accounts.value = accs
     vatRates.value = rates.map(rate => rate.rate_percent)
   } finally {
@@ -271,15 +275,15 @@ function accountName(code: string | null): string {
               <option v-for="a in rateAccounts" :key="a.id" :value="a.account_code">{{ accountName(a.account_code) }}</option>
             </select>
           </label>
-          <div v-if="!rateGroup">
+          <div v-if="!rateGroup && form.rule_key !== 'invoice.rounding.gain'">
             <label :for="`${pageId}-pr-debit`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.posting_rules.debit') }}</label>
-            <ChartAccountSelect v-model="form.debit_account_code" :accounts="accounts" :input-id="`${pageId}-pr-debit`"
+            <ChartAccountSelect v-model="form.debit_account_code" :accounts="form.rule_key.startsWith('invoice.rounding.') ? pickable.filter(a => a.account_code.startsWith('5')) : accounts" :input-id="`${pageId}-pr-debit`"
               :placeholder="t('accounting.template.account_search')" allow-create :create-name="form.description"
               @created="a => accounts.push(a)" />
           </div>
-          <div v-if="!rateGroup">
+          <div v-if="!rateGroup && form.rule_key !== 'invoice.rounding.loss'">
             <label :for="`${pageId}-pr-credit`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.posting_rules.credit') }}</label>
-            <ChartAccountSelect v-model="form.credit_account_code" :accounts="accounts" :input-id="`${pageId}-pr-credit`"
+            <ChartAccountSelect v-model="form.credit_account_code" :accounts="form.rule_key.startsWith('invoice.rounding.') ? pickable.filter(a => a.account_code.startsWith('6')) : accounts" :input-id="`${pageId}-pr-credit`"
               :placeholder="t('accounting.template.account_search')" allow-create :create-name="form.description"
               @created="a => accounts.push(a)" />
           </div>

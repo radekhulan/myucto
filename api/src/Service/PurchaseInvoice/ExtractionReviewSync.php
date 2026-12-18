@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\PurchaseInvoice;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Import\AiExpenseKindProposal;
 use MyInvoice\Service\Import\AiPdfExtractor;
@@ -113,7 +114,7 @@ final class ExtractionReviewSync
     private function itemRows(int $invoiceId): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT order_index, description, expense_kind FROM purchase_invoice_items WHERE purchase_invoice_id = ?'
+            'SELECT order_index, description, expense_kind FROM purchase_invoice_items WHERE purchase_invoice_id = ? AND ' . InvoiceItemKind::sqlAmountLine()
         );
         $stmt->execute([$invoiceId]);
         $rows = [];

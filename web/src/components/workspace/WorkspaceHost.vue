@@ -263,6 +263,8 @@ watch(() => auth.user?.id, () => {
   void windows.open(primaryRouter.currentRoute.value.fullPath, 'primary')
 }, { flush: 'sync' })
 watch([locale, isDark, shortcuts.effectiveBindings, () => auth.csrfToken], () => windows.updateFrames(), { deep: true, flush: 'sync' })
+watch([() => auth.hasPayrollFeatures, () => auth.license?.payroll_tier, () => auth.license?.payroll_users_licensed],
+  () => windows.updateFrames(true))
 function reloadShortcuts(): void { void shortcuts.load(true) }
 watch(() => auth.permissions, () => { void windows.reauthorize() }, { deep: true })
 watch(() => props.menuItems, items => { workspaceMenuItems.value = plainMenuItems(items ?? []) }, { immediate: true })

@@ -82,6 +82,7 @@ export interface OtherItemOccurrence {
 }
 
 export interface OtherItem {
+  warnings?: Array<{ code: string; message: string }>
   id: string | number
   source_kind: string
   source_id: number | string

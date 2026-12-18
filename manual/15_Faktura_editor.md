@@ -882,6 +882,10 @@ Tlačítko **+ Textový řádek** vloží mezi položky řádek jen s textem, na
 kam patří, a v PDF, na web faktuře i v detailu se vytiskne přes celou šířku tabulky
 položek, bez množství a cen.
 
+U běžné položky s vyplněným popisem a nulovým množstvím aplikace zobrazí hlášku
+„Řádek bez množství použijte jako textový řádek.“ Tlačítko **Převést na textový
+řádek** zachová popis a odstraní účetní údaje položky.
+
 Textový řádek je jen text na dokladu:
 
 - nemá množství, cenu ani sazbu DPH a do součtů, rekapitulace DPH, přiznání k DPH,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting;
 
+use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
@@ -574,7 +575,7 @@ final class AdvanceSettlementEvidenceReader
         );
         $stmt->execute([$supplierId, $advanceId, $supplierId, $advanceId]);
 
-        $czk = 0.0;
+        $czk = (float) (OpeningBalanceDocuments::importedAccount($this->db->pdo(), $supplierId, 'purchase_invoice', $advanceId)['opening_amount'] ?? 0.0);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $amount = (float) $row['amount'];
             if ((int) round($amount * 100) === 0) {

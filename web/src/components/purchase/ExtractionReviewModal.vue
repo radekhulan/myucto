@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import VatClassificationSelect from '@/components/ui/VatClassificationSelect.vue'
+import { isTextItem } from '@/utils/invoiceTextRow'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -119,7 +121,7 @@ const proposals = computed(() => {
   return map
 })
 
-const items = computed(() => (invoice.value?.items ?? []).filter((it) => it.id !== undefined))
+const items = computed(() => (invoice.value?.items ?? []).filter(it => it.id !== undefined && !isTextItem(it)))
 const otherWarning = computed(() => withoutExpenseKindSection(invoice.value?.extraction_warning))
 
 function proposalFor(orderIndex: number) {
@@ -684,15 +686,10 @@ onMounted(async () => {
               <ChartAccountSelect v-if="accountsForExpenseKind(kinds[it.id as number]).length && !auth.isClientRole" v-model="accounts[it.id as number]"
                 class="w-full" compact :accounts="accountsForExpenseKind(kinds[it.id as number])" :disabled="!!readOnlyReason"
                 :aria-label="t('purchase_invoice.items.expense_account')" />
-              <select v-if="showVatCodes" v-model="vatCodes[it.id as number]" :disabled="!!readOnlyReason"
-                :aria-label="t('purchase_invoice.items.vat_classification')" :title="t('purchase_invoice.items.vat_classification')"
-                data-test="review-item-vat-classification"
-                class="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm bg-surface disabled:opacity-60">
-                <option v-if="!vatCodes[it.id as number]" :value="null" disabled>{{ t('purchase_invoice.items.vat_classification') }}</option>
-                <option v-for="vc in vatClassifications" :key="vc.id" :value="vc.code">
-                  {{ vc.code }} - {{ vc.label.length > 40 ? vc.label.slice(0, 40) + '…' : vc.label }}
-                </option>
-              </select>
+              <VatClassificationSelect v-if="showVatCodes" v-model="vatCodes[it.id as number]" :disabled="!!readOnlyReason"
+                :aria-label="t('purchase_invoice.items.vat_classification')" data-test="review-item-vat-classification"
+                class="w-full" :clearable="false" :classifications="vatClassifications"
+                :placeholder="t('purchase_invoice.items.vat_classification')" />
             </div>
             <div v-if="dimsShown && openItemDims.has(it.id as number)" class="sm:col-span-2" data-test="review-item-dimensions">
               <DimensionFields compact :model-value="itemDims(it.id)" :types="editableTypes(itemNoOf(it.id))" :disabled="!dimsEditable"

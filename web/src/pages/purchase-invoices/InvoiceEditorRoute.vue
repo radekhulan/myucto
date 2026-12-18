@@ -15,6 +15,9 @@ const generation = ref(0)
 watch(() => route.params.id, (next, previous) => {
   if (route.name === 'purchase-invoice-edit' && previous && next && next !== previous) generation.value++
 })
+watch(() => route.query.copy_from, (next, previous) => {
+  if (route.name === 'purchase-invoice-new' && next !== previous) generation.value++
+})
 </script>
 
 <template>

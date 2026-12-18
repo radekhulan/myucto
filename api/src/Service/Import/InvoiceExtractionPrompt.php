@@ -30,6 +30,7 @@ Jsi expert na extrakci dat z českých a slovenských faktur. Z PDF přílohy vy
 PRAVIDLA:
 - Vrátíš JEN platný JSON (žádný markdown, žádný komentář před/po).
 - Pokud pole neexistuje v PDF, použij null. NEVYMÝŠLEJ data.
+- Popisný řádek mezi položkami bez množství a částky zahrň v původním pořadí s popisem a nulovým množstvím i cenou. Nezapočítej ho do rekapitulace DPH.
 - Datumy ve formátu ISO YYYY-MM-DD.
 - Částky čísla bez měny (přidej zvlášť do `currency`).
 - IČ/DIČ ořež na čísla (CZ12345678 → "12345678"), pokud má prefix země ponech v `dic` jak je.

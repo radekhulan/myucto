@@ -19,7 +19,7 @@ Kapitolu otevřete, když:
 <!-- cols: 26 40 34 -->
 | Kdy | Co udělat | Kde v aplikaci |
 |---|---|---|
-| na začátku měsíce | Rozvrhnout směny (jen nepravidelná pracovní doba) | `Mzdy → Docházka a směny`, u řádku **Další → Rozvrhnout směny podle kalendáře** |
+| před začátkem období | Připravit rozvrh pracovní doby | `Mzdy → Docházka a směny`, **Rozvrhnout směny podle kalendáře** pro vybrané vztahy nebo u jednotlivého řádku |
 | průběžně | Zapisovat skutečnost, přesčas a příznaky | `Mzdy → Docházka a směny` |
 | průběžně | Zadat dovolenou, nemoc a jinou nepřítomnost | `Mzdy → Docházka a směny`, **Zadat nepřítomnost** nebo u řádku **Nepřítomnost** |
 | před mzdovým během | Schválit měsíc docházky všem | `Mzdy → Docházka a směny`, **Schválit měsíc všem** |
@@ -87,9 +87,10 @@ odpracovaný čas, nepřítomnosti a schválení měsíce všem.
 1. Otevřete `Mzdy → Docházka a směny` a zvolte měsíc v poli **Období**.
 2. Dovolenou, nemoc, ošetřovné a jiné nepřítomnosti zadejte tlačítkem
    **Zadat nepřítomnost** (nebo **Nepřítomnost** u řádku zaměstnance).
-   Mřížka pak tyto dny vynechá. U nepravidelné pracovní doby zkontrolujte
-   naplánované směny: u řádku **Další → Rozvrhnout směny podle kalendáře**.
-   Směny potřebuje náhrada mzdy při nemoci a za dovolenou.
+   Mřížka pak tyto dny vynechá. Zkontrolujte pracovní rozvrh v dotčených
+   dnech. U režimu **Podle plánu směn** zkontrolujte publikované směny.
+   U rovnoměrného režimu stačí na dny bez publikované směny platný
+   rovnoměrný kalendář vztahu.
 3. Doplňte skutečně odpracovaný čas (**Skutečně odpracovaný čas**). V měsíční
    mřížce můžete použít **Vyplnit pracovní dny** nebo **Import z CSV nebo XLSX**.
    Volba **Načíst návrh z minulého měsíce** vyplní prázdné dny podle čísla dne
@@ -133,6 +134,28 @@ a období je připravené pro [mzdový běh](80_Mzdove_behy.md).
 > Po uzamčení vstupů se příplatky do běhu nedostanou a schválení měsíce
 > s příplatky skončí chybou. Pak v mzdovém běhu klikněte na **Zrušit běh**,
 > měsíc schvalte a v běhu dejte **Začít znovu a spočítat**.
+
+### Rozvrhnout směny podle kalendáře
+
+1. Vyberte období a zaškrtněte otevřené vztahy. Klikněte na **Rozvrhnout
+   směny podle kalendáře**.
+2. V náhledu nastavte začátek směn podle skutečného rozvrhu a otevřete si
+   seznam dnů a časů u každého vztahu. Aplikace zohlední platnost kalendáře
+   i denní výjimky. Vztahy bez kalendáře a vztahy s konceptem nebo
+   publikovanou směnou v měsíci označí k přeskočení.
+3. Potvrďte **Publikovat směny**. Chybějící dny vztahu s existujícím
+   plánem můžete doplnit stejnou akcí u jeho řádku.
+
+U dohody doplňte jednotlivé skutečně rozvržené směny nebo založte
+pracovní kalendář podle skutečného týdenního rozvrhu. Začněte odkazem
+z hlášky v **Absencích** a zvolte **Založit kalendář**.
+Použijte vlastní dny a minuty. Zadaný týdenní rozsah dohody ani zákonná
+dvacetihodinová doba pro výpočet nároku na dovolenou směny neurčují.
+
+Rozvrh zaměstnanci sdělte podle § 84 zákoníku práce zpravidla alespoň dva
+týdny před začátkem období. U DPP a DPČ platí zpravidla nejméně tři dny
+před směnou nebo rozvrhovaným obdobím (§ 74 odst. 2). Domluvená lhůta může
+být jiná. Publikace v docházce ukládá plán do MyÚčta.
 
 ### Zrušení publikace směn za vztah a měsíc
 
@@ -310,6 +333,14 @@ k atributu 10261. Dní v evidenčním stavu je u dohody vždy 0. Sjednaný úvaz
 za měsíc se u dohody bez rozvrhu navrhne jako odpracovaná doba včetně
 dovolené (předpokládaný rozsah podle pokynů k atributu 10260).
 
+V potvrzení pracovního souhrnu vidíte zdroj návrhu. Přednost má úplný pracovní
+kalendář. Pokud dohoda kalendář nemá a sjednaná týdenní doba platí beze změny
+po celou část měsíce, kdy dohoda trvá, můžete zvolit **Použít odhad**.
+Například při 10 hodinách týdně a 15 dnech od pondělí do pátku včetně svátků
+vychází odhad na 30 hodin. Zkontrolujte skutečný plán včetně plánované dovolené
+a počet hodin případně přepište. Hromadné schválení odhad z týdenní doby
+nepřebírá.
+
 #### Historie po měsících
 
 Když je seznam zúžený na jeden pracovní vztah (například odkazem **Docházka**
@@ -331,6 +362,9 @@ ho nezahodí. Zrušením zúžení na jeden vztah se rozsah vrací na **Měsíc*
 CSV a XLSX používají stejnou datovou větu, stejnou kontrolu a stejný
 výsledek. Import slouží pro docházkové systémy i vlastní tabulku. Chybné
 řádky se neopravují odhadem.
+
+V záložce **Odpracovaný čas** použijte **Stáhnout šablonu CSV**.
+Ukázkový řádek nahraďte vlastními záznamy.
 
 Povinné sloupce:
 
@@ -359,6 +393,39 @@ lze po přerušení spojení bezpečně zopakovat. Párování probíhá jen uvn
 zvolené firmy a podle osobního čísla (kódu vztahu), nezávisle na tom, kolik
 zaměstnanců je načteno v přehledu. Postup je stejný pro deset i pět set
 zaměstnanců.
+
+### Plán a nepřítomnosti po dnech
+
+1. V **Docházce a směnách** vyberte měsíc, otevřete import a zvolte
+   **Plán a nepřítomnosti po dnech**. Stáhněte šablonu XLSX.
+2. Vyplňte **Osobní číslo** kódem konkrétního pracovního vztahu,
+   **Datum**, **Začátek**, **Konec**, **Přestávka (min)**, **Typ**
+   a volitelnou **Poznámku**. Zadejte jeden řádek na vztah, datum a typ.
+   Typ je **směna**, **dovolená**, **lékař**, **nemoc**, **OČR**,
+   **neplacené volno** nebo **svátek**. Časy jsou místní časy Prahy.
+   U směny s koncem před začátkem se konec uloží v následujícím dni.
+   U dovolené, lékaře a neplaceného volna můžete časy nechat prázdné
+   pro celý den nebo uvést rozsah částečné absence.
+3. Nemoc a OČR zapisujte po kalendářních dnech, včetně víkendů a svátků.
+   Import spojí navazující dny téhož případu do jednoho intervalu.
+   Pokud už je část případu v aplikaci, ověřte jeho návaznost.
+   Typ **svátek** ověří datum podle zákonného kalendáře. Případná práce
+   ve svátek se eviduje v záložce **Odpracovaný čas**.
+4. Výchozí volby ukládají směny jako koncepty a nepřítomnosti jako žádosti.
+   Pokud chcete ihned dopočítat náhrady, zvolte publikaci a schválení
+   ještě před náhledem. Pro schválení dovolené musí být určen nárok
+   a musí pokrýt čerpání. U nemoci potvrďte účast na nemocenském pojištění
+   a vyloučení souběhu dávky jen tehdy, máte-li je doložené u všech
+   importovaných neschopností.
+5. Otevřete **Náhled**, zkontrolujte kódy, data, typy, stavy a případné chyby.
+   Kolize s existující směnou, překryvy absencí a schválené měsíce aplikace
+   označí v protokolu. Po potvrzení uloží přijatelné řádky.
+   Totožný vztah, den, typ a hodnoty se podruhé nezapíší. Pokud změna
+   souboru mění již uložený řádek, opravte ho v příslušné agendě.
+
+Import přijímá XLSX do 5 MB a nejvýše 2 000 datových řádků. Pro mzdový
+výpočet doplňte také skutečně odpracovanou dobu, například ze šablony CSV.
+Publikované směny slouží jako rozvrh pro vyhodnocení nepřítomností.
 
 ### 77.9.2 Bezpečnost a limity XLSX
 

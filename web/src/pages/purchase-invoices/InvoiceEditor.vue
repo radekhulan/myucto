@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VatClassificationSelect from '@/components/ui/VatClassificationSelect.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
 import DocumentFieldHint from '@/components/documents/DocumentFieldHint.vue'
@@ -9,6 +10,7 @@ import { ref, reactive, computed, toRaw, onMounted, onBeforeUnmount, nextTick, w
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useIsPhone } from '@/composables/useIsPhone'
 // RouterLink se používá i v Add Currency modalu — import už pokrývá
+import { documentCloneSource } from '@/utils/documentClone'
 import { useI18n } from 'vue-i18n'
 import {
   purchaseInvoicesApi,
@@ -106,6 +108,8 @@ import { useDimensions } from '@/composables/useDimensions'
 import DurationInput from '@/components/ui/DurationInput.vue'
 import { useListNavigation } from '@/composables/useListNavigation'
 import { isPreciseUnitPrice, isTimeItem, itemAmount, itemQuantity, timeItemTotals, unitPriceForAmount, validateDurationInputs } from '@/utils/timeBilling'
+import ConvertToTextItem from '@/components/invoice/ConvertToTextItem.vue'
+import { amountItems, blankTextItem, canConvertToTextItem, isTextItem, textItemPayload } from '@/utils/invoiceTextRow'
 
 const route = useRoute()
 const router = useRouter()
@@ -347,6 +351,8 @@ const docDims = useDocumentDimensions('purchase-invoices')
 const dimensionCatalog = useDimensions()
 
 const today = appIsoDate()
+const copyFrom = computed(() => isEdit.value ? undefined : documentCloneSource(route.query.copy_from))
+const cloneReady = ref(false)
 
 const form = ref<{
   vendor_id: number | null
@@ -973,6 +979,11 @@ onMounted(async () => {
       const czk = currencies.value.find(c => c.code === 'CZK')
       if (czk) form.value.currency_id = czk.id
     }
+    if (copyFrom.value) {
+      await loadClone(copyFrom.value)
+      loaded.value = true
+      return
+    }
     await loadSubmissionOrigin()
     // Pre-fill vendor_id z ?vendor_id= (např. klik 'Nová přijatá faktura' v clientDetail)
     const qVendor = Number(route.query.vendor_id)
@@ -1000,6 +1011,51 @@ watch(submissionId, (next, previous) => {
   if (!loaded.value || isEdit.value || next === previous) return
   void loadSubmissionOrigin()
 })
+
+async function loadClone(id: number) {
+  try {
+    const source = await purchaseInvoicesApi.clonePreview(id)
+    windowVendor.value = { id: source.vendor_id, name: source.vendor_company_name ?? '' }
+    Object.assign(form.value, {
+      vendor_id: source.vendor_id,
+      document_kind: source.document_kind ?? 'invoice',
+      issue_date: source.issue_date,
+      due_date: source.due_date,
+      tax_date: '',
+      received_at: '',
+      currency_id: source.currency_id,
+      exchange_rate_date: source.issue_date,
+      reverse_charge: source.reverse_charge ?? false,
+      prices_include_vat: source.prices_include_vat ?? false,
+      vendor_is_vat_payer: source.vendor_is_vat_payer ?? true,
+      is_fixed_asset: source.is_fixed_asset ?? false,
+      vat_deduction: source.vat_deduction ?? 'full',
+      vat_deduction_percent: source.vat_deduction_percent ?? 100,
+      tax_deductible: source.tax_deductible ?? true,
+      language: source.language ?? 'cs',
+      note_above_items: source.note_above_items ?? '',
+      note_below_items: source.note_below_items ?? '',
+      payment_method: source.payment_method ?? 'bank_transfer',
+      rounding: source.rounding ?? 0,
+      expense_category_id: source.expense_category_id ?? null,
+      project_id: source.project_id ?? null,
+      vat_classification_code: source.vat_classification_code ?? null,
+      items: source.items.map((item, index) => ({
+        ...item,
+        quantity: item.quantity ?? 0,
+        unit: item.unit ?? '',
+        unit_price_without_vat: item.unit_price_without_vat ?? 0,
+        vat_rate_id: item.vat_rate_id ?? 0,
+        order_index: index,
+      })),
+    })
+    hydrateStockSelections()
+    if (!form.value.items.length) addItem(false)
+    cloneReady.value = true
+  } catch (e) {
+    error.value = apiErrorMessage(e)
+  }
+}
 
 async function loadCodebooks() {
   // Zakázky a účtová osnova jsou nepovinné (klientská role je nevidí, chyba editor neshodí)
@@ -1162,7 +1218,7 @@ function fallbackAccountFor(it: PurchaseInvoiceItem): string {
 const vendorHistoryTargets = computed(() => {
   if (!vendorHistory.value || !showItemAccount.value || hasVatAllocations.value) return []
   if ((form.value.vendor_id ?? null) !== vendorHistoryVendorId.value) return []
-  return form.value.items.filter(it => it.expense_kind !== 'fixed_asset' && !it.expense_account_code
+  return amountItems(form.value.items).filter(it => it.expense_kind !== 'fixed_asset' && !it.expense_account_code
     && !(it.id != null && expenseSuggestions.value[it.id]?.source === 'rule'))
 })
 const vendorHistoryVisible = computed(() => !vendorHistoryDismissed.value && vendorHistoryTargets.value.length > 0)
@@ -1314,7 +1370,7 @@ function populate(inv: PurchaseInvoice) {
   // na 0 — starý příznak platil pro celý doklad, tak ho tak i přeneseme (uživatel může
   // po řádcích upřesnit). Klasifikované položky nepřepisujeme.
   if (form.value.is_fixed_asset && !form.value.items.some(it => it.expense_kind)) {
-    form.value.items.forEach(it => { it.expense_kind = 'fixed_asset' })
+    amountItems(form.value.items).forEach(it => { it.expense_kind = 'fixed_asset' })
   }
   hydrateStockSelections()
   extractionWarning.value = inv.extraction_warning ?? null
@@ -1385,7 +1441,7 @@ function itemGoodsCodesShown(it: PurchaseInvoiceItem): boolean {
   return !!it.stock_item_id || it.expense_kind === 'material'
     || !!it.seller_item_code?.trim() || !!it.item_ean?.trim() || goodsCodesRevealed.has(it)
 }
-const { accountingView, accountingViewAllowed, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen)
+const { accountingView, accountingViewAllowed, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen, it => !isTextItem(it))
 /** Časové rozlišení se zadává v účetním pohledu, mimo něj má položka jen příznak. */
 const showAccrual = computed(() => accountingView.value)
 function hasAccrual(it: PurchaseInvoiceItem): boolean {
@@ -1423,7 +1479,7 @@ function itemVat(it: PurchaseInvoiceItem) {
   return itemVatState(it.vat_classification_code, headerVat.value, vatAllocations.value.length > 0, vatClassifications.value, tenantIsVatPayer.value)
 }
 function itemVatConflict(it: PurchaseInvoiceItem): boolean {
-  return itemConflictsWithHeader(it.vat_classification_code, headerVat.value, vatAllocations.value.length > 0, vatClassifications.value, tenantIsVatPayer.value)
+  return !isTextItem(it) && itemConflictsWithHeader(it.vat_classification_code, headerVat.value, vatAllocations.value.length > 0, vatClassifications.value, tenantIsVatPayer.value)
 }
 const itemsConflictWithHeader = computed(() => form.value.items.some(itemVatConflict))
 const headerDiffersFromRozpis = computed(() => headerDiffersFromAllocations(headerVat.value, vatAllocations.value))
@@ -1542,7 +1598,7 @@ const itemsDifferFromHeader = computed(() => form.value.items.some(itemClassDiff
 function applyHeaderClassificationToItems() {
   const code = form.value.vat_classification_code
   if (!code) return
-  for (const it of form.value.items) it.vat_classification_code = code
+  for (const it of amountItems(form.value.items)) it.vat_classification_code = code
 }
 
 // Změna druhu nákladu přepne u samovyměření kód zboží ↔ služba (23 ↔ 24e, 25 ↔ 24).
@@ -1619,6 +1675,23 @@ function addItem(hideDropzone = true) {
   }
 }
 
+function addTextItem() {
+  const rate = vatRates.value.find(v => v.is_default)?.id || vatRates.value[0]?.id || 1
+  form.value.items.push(blankTextItem(form.value.items.length, rate))
+  dropzoneVisible.value = false
+  focusLastRow('[data-row-input="pur-text"]', paneDom.root())
+}
+
+function convertToTextItem(index: number) {
+  const item = form.value.items[index]
+  if (!item || !canConvertToTextItem(item)) return
+  form.value.items[index] = {
+    ...blankTextItem(index, item.vat_rate_id),
+    description: item.description,
+    id: item.id,
+  }
+}
+
 function removeItem(idx: number) {
   form.value.items.splice(idx, 1)
 }
@@ -1689,7 +1762,7 @@ function vatRateLabel(r: VatRate): string {
 // Vypočtená rekapitulace (per sazba) ze součtu řádků — default hodnoty.
 const computedRecap = computed(() => {
   const map = new Map<number, { rate: number; base: number; vat: number }>()
-  for (const it of form.value.items) {
+  for (const it of amountItems(form.value.items)) {
     const t = itemTotal(it)
     const rate = itemVatRate(it)
     const cur = map.get(rate) ?? { rate, base: 0, vat: 0 }
@@ -1728,7 +1801,7 @@ function defaultAllocationAccount(usage: PurchaseVatAllocation['usage_type']): s
 // Účet MD podnikatelské části: shodný nákladový účet všech položek dané sazby (po založení
 // alokací se účty položek do zápisu nepromítají), jinak výchozí účet.
 function businessAllocationAccount(rate: number): string {
-  const accounts = new Set(form.value.items.filter(it => itemVatRate(it) === Number(rate)).map(it => it.expense_account_code ?? null))
+  const accounts = new Set(amountItems(form.value.items).filter(it => itemVatRate(it) === Number(rate)).map(it => it.expense_account_code ?? null))
   const [only] = [...accounts]
   return accounts.size === 1 && only ? only : defaultAllocationAccount('business')
 }
@@ -2086,7 +2159,7 @@ async function onForceModeChosen(mode: PurchaseForceMode) {
 
 async function submit() {
   if (blockDemoMutation()) return
-  if (submitting.value) return
+  if (submitting.value || (copyFrom.value && !cloneReady.value)) return
   if (!validateDurationInputs(paneDom.root())) return
   if (submissionId.value && !submission.value) {
     error.value = t('purchase_submissions.editor_origin_unavailable')
@@ -2111,7 +2184,7 @@ async function submit() {
       const force = String(route.query.force ?? '') === '1'
       inv = await purchaseInvoicesApi.update(invoiceId.value, payload, force, forceMode.value ?? undefined)
     } else {
-      inv = await purchaseInvoicesApi.create(payload)
+      inv = await purchaseInvoicesApi.create({ ...payload, ...(copyFrom.value ? { cloned_from_id: copyFrom.value } : {}) })
     }
     await docDims.save(inv.id, itemDimsSnapshot)
     // Upload pending PDF pokud byl drop před save
@@ -2209,7 +2282,14 @@ function buildPayload(): PurchaseInvoicePayload {
       // Ruční rekapitulace DPH dle dokladu (§ 73) — [] vyčistí případný starý override.
       vat_overrides: buildVatOverridesPayload(),
       vat_allocations: vatAllocations.value.map((a, i) => ({ ...a, order_index: i })),
-      items: form.value.items.map((it, i) => ({
+      items: form.value.items.map((it, i) => isTextItem(it) ? ({
+        ...textItemPayload(it, i),
+        ...(it.id !== undefined ? { id: it.id } : {}),
+        quantity: 0,
+        unit: '',
+        unit_price_without_vat: 0,
+        vat_rate_id: it.vat_rate_id,
+      }) : ({
         ...(isEdit.value && it.id != null ? { id: it.id } : {}),
         description: it.description,
         quantity: itemQuantity(it),
@@ -2245,7 +2325,7 @@ const previewMissing = computed<string[]>(() => {
   if (!form.value.vendor_id) missing.push('partner')
   if (form.value.vendor_invoice_number.trim() === '') missing.push('number')
   if (!form.value.currency_id) missing.push('currency')
-  const filled = form.value.items.filter(it =>
+  const filled = amountItems(form.value.items).filter(it =>
     (it.description || '').trim() !== '' || (Number(it.unit_price_without_vat) || 0) !== 0)
   if (filled.length === 0) missing.push('items')
   else if (!filled.every(it => (it.description || '').trim() !== '' && (Number(it.unit_price_without_vat) || 0) !== 0)) missing.push('item_detail')
@@ -2255,14 +2335,14 @@ const previewPayload = computed<PurchaseInvoicePayload | null>(() => {
   if (!editorPosting.enabled.value || previewMissing.value.length > 0) return null
   const payload = buildPayload()
   // Prázdné řádky do náhledu neposíláme, uložení by je odmítlo.
-  return { ...payload, items: payload.items.filter(it =>
+  return { ...payload, items: amountItems(payload.items).filter(it =>
     (it.description || '').trim() !== '' || (Number(it.unit_price_without_vat) || 0) !== 0) }
 })
 
 let postAfterSave = false
 /** Uložit a zaúčtovat: uloží doklad stejnou cestou jako Uložit a pak ho zaúčtuje. */
 async function saveAndPost() {
-  if (!editorPosting.canPost.value) return
+  if (!editorPosting.canPost.value || copyFrom.value) return
   postAfterSave = true
   try {
     await submit()
@@ -3006,6 +3086,10 @@ const tipDismissed = ref(false)
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.book" /></svg>
               {{ accountingView ? t('accounting_view.hide') : t('accounting_view.show') }}
             </button>
+            <button type="button" @click="addTextItem" data-test="purchase-add-text-row" :title="t('invoice.text_row_hint')"
+              :class="[btnOutline('neutral'), 'h-8 whitespace-nowrap']">
+              {{ t('invoice.add_text_row') }}
+            </button>
             <button type="button" @click="addItem()" class="cursor-pointer px-3 h-8 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-md font-medium inline-flex items-center gap-1.5 whitespace-nowrap">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
               {{ t('purchase_invoice.items.add') }}
@@ -3050,6 +3134,20 @@ const tipDismissed = ref(false)
           </thead>
           <tbody>
             <template v-for="(it, i) in form.items" :key="rowKey(it)">
+            <tr v-if="isTextItem(it)" class="border-t border-neutral-200 bg-neutral-50/60" data-test="purchase-text-row">
+              <td :colspan="itemColumns - 1" class="py-2 pl-5 pr-2">
+                <textarea v-model="it.description" rows="2" data-row-input="pur-text"
+                  :aria-label="t('invoice.text_row')" :placeholder="t('invoice.text_row_placeholder')"
+                  class="block w-full min-h-9 max-h-40 px-2 py-1.5 border border-neutral-300 rounded text-sm bg-surface resize-y [field-sizing:content]" />
+                <p v-if="fieldErr(`items.${i}.description`)" class="mt-1 text-xs text-danger-600">{{ fieldErr(`items.${i}.description`) }}</p>
+              </td>
+              <td class="py-2 pr-3 text-right">
+                <button type="button" @click="removeItem(i)" :title="t('common.delete')" :aria-label="t('common.delete')" :class="btnIconSm('danger')">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
+                </button>
+              </td>
+            </tr>
+            <template v-else>
             <tr class="border-t border-neutral-200 align-top" :class="needsKindAttention(it) ? (accountingView ? 'bg-danger-50/40' : 'bg-danger-50/40 outline outline-2 -outline-offset-2 outline-danger-500/60') : ''">
               <td class="py-2 pl-5 pr-2">
                 <div class="flex items-start gap-1">
@@ -3084,6 +3182,7 @@ const tipDismissed = ref(false)
               <td class="py-2 px-1">
                 <DurationInput v-if="isTimeItem(it)" v-model="it.quantity" v-model:duration-minutes="it.duration_minutes" :allow-negative="true" />
                 <input v-else v-model="it.quantity" v-math="2" type="text" inputmode="decimal" class="w-full h-9 px-2 border border-neutral-300 rounded text-sm text-right font-mono" />
+                <ConvertToTextItem v-if="canConvertToTextItem(it)" @convert="convertToTextItem(i)" />
               </td>
               <td class="py-2 px-1">
                 <select v-model="it.unit" data-item-unit @change="onItemUnitChange(it)" class="w-full h-9 px-1 border border-neutral-300 rounded bg-surface text-sm">
@@ -3248,15 +3347,12 @@ const tipDismissed = ref(false)
                     @rule-applied="(r: PostingRule) => applyItemRule(it, r)" />
                   <label class="flex items-center gap-2">
                     <span class="shrink-0">{{ t('purchase_invoice.items.vat_classification') }}</span>
-                    <select v-model="it.vat_classification_code" :aria-label="t('purchase_invoice.items.vat_classification')"
-                      data-test="item-vat-classification"
-                      class="w-40 max-w-full h-8 px-1 border rounded bg-surface text-sm text-neutral-900"
-                      :class="itemClassDiffers(it) || itemVatConflict(it) ? 'border-warning-500' : 'border-neutral-300'">
-                      <option :value="null">{{ t('purchase_invoice.items.vat_classification_auto') }}</option>
-                      <option v-for="vc in vatClassificationOptions" :key="vc.id" :value="vc.code">
-                        {{ vc.code }} - {{ vc.label.length > 50 ? vc.label.slice(0, 50) + '…' : vc.label }}
-                      </option>
-                    </select>
+                    <VatClassificationSelect v-model="it.vat_classification_code"
+                      :aria-label="t('purchase_invoice.items.vat_classification')" data-test="item-vat-classification"
+                      class="w-40 max-w-full"
+                      :input-class="itemClassDiffers(it) || itemVatConflict(it) ? '!h-8 !border-warning-500' : '!h-8'"
+                      :classifications="vatClassificationOptions"
+                      :placeholder="t('purchase_invoice.items.vat_classification_auto')" />
                   </label>
                   <span v-if="itemVatConflict(it)" class="basis-full text-warning-700" :class="accountingView ? 'text-right' : ''" data-test="item-vat-conflict">
                     {{ t('purchase_invoice.items.vat_state_conflict', { code: itemVat(it).effectiveCode ?? '' }) }}
@@ -3308,6 +3404,7 @@ const tipDismissed = ref(false)
               </td>
             </tr>
             </template>
+            </template>
           </tbody>
         </table>
         </div>
@@ -3319,11 +3416,18 @@ const tipDismissed = ref(false)
             <div class="flex items-center justify-between text-xs text-neutral-500">
               <span class="font-mono">#{{ i + 1 }}</span>
               <span class="flex-1"></span>
-              <ItemDimensionsToggle v-if="docDims.enabled.value" class="mr-2"
+              <ItemDimensionsToggle v-if="!isTextItem(it) && docDims.enabled.value" class="mr-2"
                 :open="docDims.isItemOpen(it)" :filled="docDims.itemHasDims(it)" :disabled="!docDims.canEdit.value"
                 @toggle="docDims.toggleItem(it)" />
               <button type="button" @click="removeItem(i)" class="cursor-pointer w-8 h-8 inline-flex items-center justify-center border border-danger-500/40 text-danger-500 hover:bg-danger-50 rounded text-lg leading-none" :title="t('purchase_invoice.items.remove')">✕</button>
             </div>
+            <div v-if="isTextItem(it)" data-test="purchase-text-row-mobile">
+              <label class="block text-xs font-medium text-neutral-600 mb-1">{{ t('invoice.text_row') }}</label>
+              <textarea v-model="it.description" rows="2" data-row-input="pur-text" :placeholder="t('invoice.text_row_placeholder')"
+                class="block w-full min-h-11 max-h-40 px-3 py-2 border border-neutral-300 rounded text-sm bg-surface resize-y [field-sizing:content]" />
+              <p v-if="fieldErr(`items.${i}.description`)" class="mt-1 text-xs text-danger-600">{{ fieldErr(`items.${i}.description`) }}</p>
+            </div>
+            <template v-else>
             <div>
               <label class="block text-xs font-medium text-neutral-600 mb-1">{{ t('purchase_invoice.items.description') }}</label>
               <StockDescriptionField
@@ -3354,6 +3458,7 @@ const tipDismissed = ref(false)
                 <label class="block text-xs font-medium text-neutral-600 mb-1">{{ t('purchase_invoice.items.quantity') }}</label>
                 <DurationInput v-if="isTimeItem(it)" v-model="it.quantity" v-model:duration-minutes="it.duration_minutes" :allow-negative="true" />
                 <input v-else v-model="it.quantity" v-math="2" type="text" inputmode="decimal" class="w-full h-10 px-3 border border-neutral-300 rounded text-sm text-right font-mono" />
+                <ConvertToTextItem v-if="canConvertToTextItem(it)" @convert="convertToTextItem(i)" />
               </div>
               <div>
                 <label class="block text-xs font-medium text-neutral-600 mb-1">{{ t('purchase_invoice.items.unit') }}</label>
@@ -3427,14 +3532,11 @@ const tipDismissed = ref(false)
                   @rule-applied="(r: PostingRule) => applyItemRule(it, r)" />
                 <label class="mt-2 block text-xs text-neutral-600">
                   {{ t('purchase_invoice.items.vat_classification') }}
-                  <select v-model="it.vat_classification_code" :aria-label="t('purchase_invoice.items.vat_classification')"
-                    class="mt-1 w-full h-10 px-2 border rounded bg-surface text-sm"
-                    :class="itemClassDiffers(it) || itemVatConflict(it) ? 'border-warning-500' : 'border-neutral-300'">
-                    <option :value="null">{{ t('purchase_invoice.items.vat_classification_auto') }}</option>
-                    <option v-for="vc in vatClassificationOptions" :key="vc.id" :value="vc.code">
-                      {{ vc.code }} - {{ vc.label.length > 40 ? vc.label.slice(0, 40) + '…' : vc.label }}
-                    </option>
-                  </select>
+                  <VatClassificationSelect v-model="it.vat_classification_code"
+                    :aria-label="t('purchase_invoice.items.vat_classification')" class="mt-1 w-full"
+                    :input-class="itemClassDiffers(it) || itemVatConflict(it) ? '!border-warning-500' : ''"
+                    :classifications="vatClassificationOptions"
+                    :placeholder="t('purchase_invoice.items.vat_classification_auto')" />
                 </label>
                 <p v-if="itemVatConflict(it)" class="mt-1 text-xs text-warning-700">
                   {{ t('purchase_invoice.items.vat_state_conflict', { code: itemVat(it).effectiveCode ?? '' }) }}
@@ -3506,6 +3608,7 @@ const tipDismissed = ref(false)
                 type="text" inputmode="decimal" :title="t('purchase_invoice.items.gross_edit_hint')"
                 class="w-32 h-9 px-2 border border-neutral-300 rounded text-sm text-right font-mono font-semibold" />
             </div>
+            </template>
           </div>
         </div>
 
@@ -3796,12 +3899,8 @@ const tipDismissed = ref(false)
           </div>
           <div>
             <label class="block text-xs text-neutral-500 mb-1">{{ t('purchase_invoice.classification.vat_classification') }}</label>
-            <select v-model="form.vat_classification_code" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
-              <option :value="null">— {{ t('purchase_invoice.classification.no_vat_class') }} —</option>
-              <option v-for="vc in vatClassificationOptions" :key="vc.id" :value="vc.code">
-                {{ vc.code }} - {{ vc.label.length > 60 ? vc.label.slice(0, 60) + '…' : vc.label }}
-              </option>
-            </select>
+            <VatClassificationSelect v-model="form.vat_classification_code" class="w-full"
+              :classifications="vatClassificationOptions" :placeholder="t('purchase_invoice.classification.no_vat_class')" />
             <div v-if="itemsDifferFromHeader" class="mt-1 flex flex-wrap items-center gap-2 text-xs text-warning-700" data-test="items-differ-from-header">
               <span>{{ t('purchase_invoice.classification.items_differ') }}</span>
               <button type="button" class="cursor-pointer px-2 h-7 inline-flex items-center gap-1 whitespace-nowrap rounded border border-warning-500 text-warning-700 hover:bg-warning-50"
@@ -3952,13 +4051,13 @@ const tipDismissed = ref(false)
           {{ t('purchase_invoice.actions.open_next') }}
         </label>
         <div class="flex flex-wrap items-center gap-2 max-md:w-full max-md:flex-nowrap">
-          <button v-if="editorPosting.canPost.value" type="button" :disabled="submitting" data-test="save-and-post"
+          <button v-if="editorPosting.canPost.value && !copyFrom" type="button" :disabled="submitting" data-test="save-and-post"
             :title="t('accounting.editor_posting.save_and_post_hint_purchase')"
             :class="btnFilled('success')" class="whitespace-nowrap max-md:h-11 max-md:shrink-0 max-md:px-3 max-md:text-xs" @click="saveAndPost">
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
             {{ t('accounting.editor_posting.save_and_post') }}
           </button>
-          <button type="submit" :disabled="submitting" data-test="purchase-editor-save" class="cursor-pointer px-5 h-10 inline-flex items-center text-sm font-medium bg-primary-600 hover:bg-primary-700 text-white rounded-md disabled:opacity-50 whitespace-nowrap max-md:order-first max-md:h-11 max-md:flex-1 max-md:justify-center max-md:text-base">
+          <button type="submit" :disabled="submitting || (!!copyFrom && !cloneReady)" data-test="purchase-editor-save" class="cursor-pointer px-5 h-10 inline-flex items-center text-sm font-medium bg-primary-600 hover:bg-primary-700 text-white rounded-md disabled:opacity-50 whitespace-nowrap max-md:order-first max-md:h-11 max-md:flex-1 max-md:justify-center max-md:text-base">
             {{ submitting ? '…' : t('purchase_invoice.actions.save') }}
           </button>
         </div>

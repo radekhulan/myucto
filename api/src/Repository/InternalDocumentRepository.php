@@ -277,6 +277,14 @@ final class InternalDocumentRepository
         return $stmt->rowCount() === 1;
     }
 
+    public function updatePostedAmount(int $supplierId, int $id, float $amount, ?int $userId): void
+    {
+        $this->db->pdo()->prepare(
+            "UPDATE internal_documents SET amount = ?, updated_by = ?, row_version = row_version + 1
+              WHERE supplier_id = ? AND id = ? AND status = 'posted'"
+        )->execute([$amount, $userId, $supplierId, $id]);
+    }
+
     public function setPosted(int $supplierId, int $id, string $documentNo, int $entryId, ?int $userId): void
     {
         $this->db->pdo()->prepare(

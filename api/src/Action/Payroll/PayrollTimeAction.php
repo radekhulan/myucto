@@ -6,6 +6,7 @@ namespace MyInvoice\Action\Payroll;
 
 use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\Payroll\PayrollTimeConflictException;
 use MyInvoice\Repository\Payroll\PayrollTimeLockedException;
@@ -16,6 +17,8 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Payroll\PayrollHistoricalPeriodService;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
+use MyInvoice\Service\Payroll\Time\PayrollDailyPlanImport;
+use MyInvoice\Service\Payroll\Time\PayrollDailyPlanWorkbook;
 use MyInvoice\Service\Payroll\Time\PayrollEmploymentCalendarProvisioner;
 use MyInvoice\Service\Payroll\Time\PayrollJmhzWorkSummaryConflictException;
 use MyInvoice\Service\Payroll\Time\PayrollJmhzWorkSummaryIncompleteException;
@@ -43,6 +46,8 @@ final class PayrollTimeAction
         private readonly PayrollStandbyInputMaterializer $standbyInputs,
         private readonly \MyInvoice\Service\Payroll\Absence\AverageEarningBatchService $averageBatch,
         private readonly PayrollEmploymentCalendarProvisioner $calendars,
+        private readonly PayrollDailyPlanImport $dailyPlan,
+        private readonly PayrollDailyPlanWorkbook $dailyPlanWorkbook,
     ) {}
 
     public function month(Request $request, Response $response): Response
@@ -749,6 +754,56 @@ final class PayrollTimeAction
         }
     }
 
+    public function importTemplate(Request $request, Response $response): Response
+    {
+        if (($error = $this->authorize($request, $response, 'payroll', AccessLevel::READ)) !== null) {
+            return $error;
+        }
+        $kind = $request->getQueryParams()['kind'] ?? 'entries';
+        [$bytes, $filename, $mime] = match ($kind) {
+            'entries' => [$this->imports->template(), 'myucto-zaznamy-casu.csv', 'text/csv; charset=utf-8'],
+            'daily_plan' => [$this->dailyPlanWorkbook->template(), 'myucto-plan-a-nepritomnosti.xlsx',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+            default => [null, null, null],
+        };
+        if ($bytes === null) {
+            return $this->validation($response, new \InvalidArgumentException('Druh importní šablony není podporován.'));
+        }
+        $response->getBody()->write($bytes);
+        return $response
+            ->withHeader('Content-Type', $mime)
+            ->withHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
+            ->withHeader('X-Content-Type-Options', 'nosniff')
+            ->withHeader('Cache-Control', 'private, no-store');
+    }
+
+    /** @param array<string,mixed> $input */
+    private function dailyPlanImport(Request $request, Response $response, array $input, bool $apply): Response
+    {
+        try {
+            $result = TransactionFailure::retrying($this->db->pdo(), fn (): array => $this->dailyPlan->run(
+                $this->currentSupplierId($request), $input, $this->userId($request), $apply,
+            ));
+            if (!$apply) {
+                return Json::ok($response, ['preview' => $result]);
+            }
+            $this->audit($request, 'payroll.time.daily_plan_import_recorded', 'payroll_time_import', (int) $result['id'], [
+                'accepted_rows' => (int) $result['accepted_rows'],
+                'rejected_rows' => (int) $result['rejected_rows'],
+                'duplicate_rows' => (int) $result['duplicate_rows'],
+                'replayed' => ($result['replayed'] ?? false) === true,
+            ]);
+            return Json::ok($response, ['import' => $result], 201);
+        } catch (\DomainException|\InvalidArgumentException $e) {
+            return Json::error($response, 'validation_failed', $e->getMessage(), 422);
+        } catch (\PDOException $e) {
+            if (TransactionFailure::lockConflict($e)) {
+                return Json::error($response, 'payroll_time_conflict', 'Docházku právě mění jiný požadavek. Načtěte nový náhled.', 409);
+            }
+            throw $e;
+        }
+    }
+
     public function previewImport(Request $request, Response $response): Response
     {
         if (($error = $this->authorize(
@@ -761,6 +816,9 @@ final class PayrollTimeAction
         }
         try {
             $input = $this->input($request);
+            if (($input['kind'] ?? null) === 'daily_plan') {
+                return $this->dailyPlanImport($request, $response, $input, false);
+            }
             $preview = $this->imports->preview(
                 $this->currentSupplierId($request),
                 $this->string($input, 'period'),
@@ -787,6 +845,9 @@ final class PayrollTimeAction
         }
         try {
             $input = $this->input($request);
+            if (($input['kind'] ?? null) === 'daily_plan') {
+                return $this->dailyPlanImport($request, $response, $input, true);
+            }
             $result = $this->imports->import(
                 $this->currentSupplierId($request),
                 $this->string($input, 'period'),

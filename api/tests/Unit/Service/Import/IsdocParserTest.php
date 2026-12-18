@@ -92,6 +92,24 @@ XML;
         self::assertSame(21.0, $inv['items'][0]['vat_rate']);
     }
 
+    public function testIsdocDistinguishesTextFromZeroQuantityWithAnAmount(): void
+    {
+        $xml = str_replace('</InvoiceLines>', '
+            <InvoiceLine>
+                <InvoicedQuantity>0</InvoicedQuantity><UnitPrice>0</UnitPrice><LineExtensionAmount>0</LineExtensionAmount>
+                <Item><Description>Nadpis oddílu</Description></Item>
+            </InvoiceLine>
+            <InvoiceLine>
+                <InvoicedQuantity>0</InvoicedQuantity><UnitPrice>100</UnitPrice><LineExtensionAmount>100</LineExtensionAmount>
+                <Item><Description>Služba</Description></Item><ClassifiedTaxCategory><Percent>21</Percent></ClassifiedTaxCategory>
+            </InvoiceLine>
+        </InvoiceLines>', $this->minimalIsdoc());
+        $items = $this->parser->parse($xml)['invoices'][0]['items'];
+        self::assertSame('text', $items[1]['item_kind']);
+        self::assertSame('Nadpis oddílu', $items[1]['description']);
+        self::assertArrayNotHasKey('item_kind', $items[2]);
+    }
+
     public function testLegacyLineKeepsEffectiveUnitPriceTolerance(): void
     {
         $xml = str_replace(

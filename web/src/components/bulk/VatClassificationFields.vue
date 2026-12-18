@@ -3,6 +3,7 @@
  * Parametry hromadné změny členění DPH: kód z číselníku členění podle směru dokladu,
  * u položek volitelně nová sazba a předvolba „Mimo předmět DPH".
  */
+import VatClassificationSelect from '@/components/ui/VatClassificationSelect.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vatClassificationsApi, type VatClassification } from '@/api/vatClassifications'
@@ -64,11 +65,9 @@ watch(() => props.withRate, on => {
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div>
         <label class="block text-xs font-medium text-neutral-500 mb-1" for="bulk-vat-code">{{ t('bulk_actions.vat_code_label') }}</label>
-        <select id="bulk-vat-code" v-model="code" :disabled="disabled"
-          class="w-full h-10 px-2 border border-neutral-300 rounded-md bg-surface" data-test="bulk-vat-code">
-          <option value="">{{ t('bulk_actions.vat_code_placeholder') }}</option>
-          <option v-for="c in codeOptions" :key="c.id" :value="c.code">{{ c.code }} · {{ c.label }}</option>
-        </select>
+        <VatClassificationSelect input-id="bulk-vat-code" :model-value="code" @update:model-value="code = $event ?? ''"
+          :disabled="disabled" class="w-full" data-test="bulk-vat-code" :classifications="codeOptions"
+          :placeholder="t('bulk_actions.vat_code_placeholder')" />
       </div>
       <div v-if="withRate">
         <label class="block text-xs font-medium text-neutral-500 mb-1" for="bulk-vat-rate">{{ t('bulk_actions.vat_rate_label') }}</label>

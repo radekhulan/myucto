@@ -45,9 +45,9 @@ const money = (value: number) => new Intl.NumberFormat('cs-CZ', { minimumFractio
 <template>
   <div class="space-y-3">
     <div class="overflow-x-auto rounded-lg border border-neutral-200">
-      <table class="w-full min-w-[760px] text-sm">
+      <table class="w-full min-w-[940px] text-sm">
         <thead class="bg-neutral-50 text-left text-xs uppercase tracking-wide text-neutral-500">
-          <tr><th class="px-3 py-2">{{ t('activation.account') }}</th><th class="px-3 py-2">{{ t('activation.side') }}</th><th class="px-3 py-2">{{ t('activation.amount') }}</th><th class="px-3 py-2">{{ t('activation.note') }}</th><th class="w-12"></th></tr>
+          <tr><th class="px-3 py-2">{{ t('activation.account') }}</th><th class="px-3 py-2">{{ t('activation.side') }}</th><th class="px-3 py-2">{{ t('activation.amount') }}</th><th class="px-3 py-2">{{ t('activation.note') }}</th><th class="px-3 py-2">{{ t('openingXlsx.dimensions') }}</th><th class="w-12"></th></tr>
         </thead>
         <tbody class="divide-y divide-neutral-100">
           <tr v-for="(row, index) in pagedRows" :key="pageOffset + index" :class="pageOffset + index === invalidIndex ? 'bg-danger-50' : ''">
@@ -55,9 +55,10 @@ const money = (value: number) => new Intl.NumberFormat('cs-CZ', { minimumFractio
             <td class="px-3 py-2"><select v-model="row.side" class="h-9 rounded-md border border-neutral-300 px-2"><option value="debit">MD</option><option value="credit">D</option></select></td>
             <td class="px-3 py-2"><input v-model.number="row.amount" type="number" min="0.01" step="0.01" class="h-9 w-36 rounded-md border border-neutral-300 px-2 text-right font-mono" /></td>
             <td class="px-3 py-2"><input v-model.trim="row.note" class="h-9 w-full rounded-md border border-neutral-300 px-2" /></td>
+            <td class="px-3 py-2"><input v-model.trim="row.dimension_codes" :aria-label="t('openingXlsx.dimensions')" :placeholder="t('openingXlsx.dimension_placeholder')" class="h-9 w-44 rounded-md border border-neutral-300 px-2" /></td>
             <td class="px-2 py-2"><button type="button" :class="btnOutlineSm('danger')" :title="t('common.delete')" @click="removeRow(pageOffset + index)"><svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg></button></td>
           </tr>
-          <EmptyState v-if="rows.length === 0" :colspan="5" dense accent="neutral" icon="coin" :title="t('activation.opening_empty')" />
+          <EmptyState v-if="rows.length === 0" :colspan="6" dense accent="neutral" icon="coin" :title="t('activation.opening_empty')" />
         </tbody>
       </table>
       <PaginationBar embedded :page="page" :per-page="perPage" :total="rows.length" @update:page="page = $event" />

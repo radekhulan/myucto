@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Bank;
 
+use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
 use MyInvoice\Service\Integration\InvoiceWebhookEvents;
 use MyInvoice\Service\Accounting\EntryForm\EntryFormService;
 use MyInvoice\Service\Accounting\DocumentEntryNumber;
@@ -1318,7 +1319,7 @@ final class BankPostingService
             throw new PostingException('fx_not_supported', 'Cizoměnovou fakturu ve smíšené korunové úhradě zaúčtujte ručně.');
         }
         if ((string) $inv['invoice_type'] === 'proforma') {
-            return $this->advancePaymentAccount($supplierId, true);
+            return $this->advancePaymentAccount($supplierId, true, $invoiceId);
         }
         return $this->predpisSaldo($supplierId, $this->predpis(
             $supplierId, 'invoice', $invoiceId, false,
@@ -1687,14 +1688,14 @@ final class BankPostingService
         if ((string) $inv['invoice_type'] === 'proforma') {
             throw new PostingException('cross_currency', 'Cizoměnová úhrada korunové proformy vyžaduje ruční ověření.');
         }
-        $this->predpis($supplierId, 'invoice', $invoiceId, false, 'Vydaná faktura #' . $invoiceId . ' nemá zaúčtovaný předpis.');
+        $predpis = $this->predpis($supplierId, 'invoice', $invoiceId, false, 'Vydaná faktura #' . $invoiceId . ' nemá zaúčtovaný předpis.');
         $allocCzk = $allocAmount !== null
             ? round((float) $allocAmount, 2)
             : round((float) ($inv['amount_to_pay'] ?? 0) - (float) ($inv['paid_total'] ?? 0), 2);
         if ($allocCzk <= 0.0) {
             throw new PostingException('allocation_mismatch', 'CZK částka úhrady faktury #' . $invoiceId . ' není kladná.');
         }
-        return [$receivable, $allocCzk];
+        return [($predpis['opening'] ?? false) ? $this->predpisSaldo($supplierId, $predpis, $receivable)['code'] : $receivable, $allocCzk];
     }
 
     /**
@@ -1941,14 +1942,14 @@ final class BankPostingService
             throw new PostingException('cross_currency', 'Měna úhrady neodpovídá měně faktury #' . $invoiceId . '.');
         }
         if ((string) $inv['invoice_type'] === 'proforma') {
-            return [$this->advancePaymentAccount($supplierId, true), $paymentRate, round($amount * $paymentRate, 2), true];
+            return [$this->advancePaymentAccount($supplierId, true, $invoiceId), $paymentRate, round($amount * $paymentRate, 2), true];
         }
         $saldo = $this->predpisSaldo($supplierId, $this->predpis(
             $supplierId, 'invoice', $invoiceId, false,
             'Vydaná faktura #' . $invoiceId . ' nemá zaúčtovaný předpis.',
         ), $receivable);
         $rate = $this->predpisFxRate($supplierId, $saldo, $inv);
-        $counter = $inv['import_amount_to_pay_czk'] !== null ? $saldo['code'] : $receivable;
+        $counter = $inv['import_amount_to_pay_czk'] !== null || ($saldo['opening'] ?? false) ? $saldo['code'] : $receivable;
         return [$counter, $rate, $this->incomingPredpisAmount($supplierId, $inv, $amount, $rate, $paymentId, $saldo, $date), false];
     }
 
@@ -2005,17 +2006,21 @@ final class BankPostingService
         $originalCzk = round($amount * $rate, 2);
         $czk = $this->fxSettlement()->carryingAmount($supplierId, $saldo, 'purchase_invoice', $pfId, (string) $tx['posted_at'],
             (float) $pf['amount_to_pay'], $previous, $amount, $originalCzk);
-        return [$czk === $originalCzk ? $payable : $saldo['code'], $rate, $czk, false];
+        return [$czk === $originalCzk && !($saldo['opening'] ?? false) ? $payable : $saldo['code'], $rate, $czk, false];
     }
 
     /**
      * Účet zálohy úhrady: přijatá záloha z předkontace, poskytnutá záloha přijatého dokladu
      * `$purchaseInvoiceId` z karty dodavatele, jinak z předkontace ({@see AdvancePaidAccount::forPayment}).
      */
-    private function advancePaymentAccount(int $supplierId, bool $incoming, ?int $purchaseInvoiceId = null): string
+    private function advancePaymentAccount(int $supplierId, bool $incoming, ?int $documentId = null): string
     {
         if (!$incoming) {
-            return (new AdvancePaidAccount($this->db, $this->postingRules))->forPayment($supplierId, $purchaseInvoiceId);
+            return (new AdvancePaidAccount($this->db, $this->postingRules))->forPayment($supplierId, $documentId);
+        }
+        $import = OpeningBalanceDocuments::importedAccount($this->db->pdo(), $supplierId, 'invoice', $documentId ?? 0);
+        if ($import !== null) {
+            return $import['account_code'];
         }
         $rule = $this->postingRules->resolve($supplierId, 'advance.received.collection');
         return ($rule['credit_account_code'] ?? null) ?: '324';

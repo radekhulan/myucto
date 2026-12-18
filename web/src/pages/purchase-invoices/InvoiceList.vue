@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentCloneMenu from '@/components/documents/DocumentCloneMenu.vue'
 import { useDocumentListFilters, type FetchDocumentListInsights } from '@/composables/useDocumentListFilters'
 import DocumentListFilterPanel from '@/components/document-list/DocumentListFilterPanel.vue'
 import DocumentListFilterActions from '@/components/document-list/DocumentListFilterActions.vue'
@@ -1744,6 +1745,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                   </td>
                 </template>
                   <td class="px-1 py-2.5 w-8 text-center" @click.stop>
+                    <DocumentCloneMenu kind="purchase" :id="inv.id" />
                     <button type="button"
                       class="cursor-pointer inline-flex h-6 w-6 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-700"
                       :aria-expanded="expandedId === inv.id"
@@ -1810,6 +1812,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
             :class="[rowClass(inv), flashedIds.has(inv.id) ? 'row-flash' : '']"
           >
             <div class="flex items-start gap-3">
+              <DocumentCloneMenu kind="purchase" :id="inv.id" />
               <!-- Telefon: zaškrtávátko s plochou 44 px (label kolem, mimo telefon display:contents). -->
               <label data-test="card-select-hit" class="contents max-md:flex max-md:shrink-0 max-md:items-start max-md:justify-center max-md:w-11 max-md:h-11 max-md:-m-3 max-md:p-3 max-md:cursor-pointer" @click.stop>
                 <input
