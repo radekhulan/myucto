@@ -1066,7 +1066,7 @@ const purchaseActions = computed<ActionItem[]>(() => {
   const groups = documentActionGroups(t)
 
   // Upravit (koncept) i Upravit (force) jako první sekundární akce: v hlavičce hned vedle hlavního kroku.
-  items.push({ key: 'clone', label: t('common.clone_document'), icon: 'copy', tier: 'overflow', variant: 'neutral',
+  items.push({ key: 'clone', label: t('common.clone_document'), icon: 'copy', tier: 'overflow', group: groups.documents, variant: 'neutral',
     show: auth.canWrite('purchase_invoices.create'), to: documentCloneRoute('purchase', inv.id) })
   items.push({ key: 'edit', label: t('common.edit'), icon: 'edit', tier: 'secondary', variant: 'success',
     show: canEdit.value && w && !lockedForMe.value, to: `/purchase-invoices/${inv.id}/edit` })

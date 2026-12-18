@@ -183,8 +183,9 @@ final class CashDocumentAction
         try {
             if ($sourceId !== null) {
                 $this->service->get($supplierId, $sourceId);
-                $body['post'] = false;
-                unset($body['invoice_id'], $body['purchase_invoice_id'], $body['settled_document_amount'], $body['eet_device_id']);
+                $body = ['post' => false] + array_diff_key($body, array_flip([
+                    'invoice_id', 'purchase_invoice_id', 'settled_document_amount', 'eet_device_id',
+                ]));
             }
             $result = $this->service->create($supplierId, $body, $this->userId($request),
                 audit: $sourceId === null ? null : fn (int $id) => $this->log($request, 'cash_document.cloned', $id, ['source_id' => $sourceId]));

@@ -21,6 +21,10 @@ final class BankAdvanceFxTest extends TestCase
         $pdo = new \PDO('sqlite::memory:');
         $pdo->exec("CREATE TABLE currencies (id INT, code TEXT);
             INSERT INTO currencies VALUES (1, 'EUR');
+            CREATE TABLE journal_entry_document_links (supplier_id INT, doc_type TEXT, doc_id INT, entry_id INT,
+                opening_account_id INT, opening_fx_rate DECIMAL, opening_amount DECIMAL);
+            CREATE TABLE journal_entries (id INT, supplier_id INT, source_type TEXT, posted_at TEXT, reversed_by INT, entry_date TEXT);
+            CREATE TABLE chart_of_accounts (id INT, supplier_id INT, account_code TEXT);
             CREATE TABLE invoices (id INT, supplier_id INT, invoice_type TEXT, status TEXT, exchange_rate DECIMAL,
                 amount_to_pay DECIMAL, paid_total DECIMAL, currency_id INT, parent_invoice_id INT, import_amount_to_pay_czk DECIMAL);
             INSERT INTO invoices VALUES (10, 1, 'proforma', 'paid', 24, 100, 100, 1, NULL, NULL);

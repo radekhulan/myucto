@@ -196,7 +196,7 @@ final class MixedReverseChargeSaveTest extends TestCase
         $id = $this->createInvoice(reverseCharge: false, items: $lines);
         $this->db->pdo()->prepare("UPDATE clients SET dic = 'CZ22222220' WHERE id = ?")->execute([$this->vendorId]);
         $text = ['description' => 'Projekt a dodací podmínky', 'item_kind' => 'text',
-            'quantity' => 9, 'unit_price_without_vat' => 999, 'vat_classification_code' => '5', 'expense_kind' => 'fixed_asset'];
+            'quantity' => 0, 'unit_price_without_vat' => 0, 'vat_classification_code' => '5', 'expense_kind' => 'fixed_asset'];
         $setStatus = fn (string $status) => $this->db->pdo()->prepare('UPDATE purchase_invoices SET status = ? WHERE id = ?')->execute([$status, $id]);
         $setStatus('received');
         $beforePosting = $this->posting->buildFromPurchaseInvoice($this->supplierId, $id);
@@ -206,6 +206,12 @@ final class MixedReverseChargeSaveTest extends TestCase
         $beforeKh = $this->kh->documentSections($this->supplierId, self::YEAR, self::MONTH);
         foreach (['PUT dokladu', 'PUT položek'] as $endpoint) {
             $setStatus('draft');
+            $conflict = [array_replace($text, ['quantity' => 9, 'unit_price_without_vat' => 999]), ...$lines];
+            $rejected = $endpoint === 'PUT dokladu'
+                ? $this->put($id, $this->payload(false, $conflict))
+                : self::decode(($this->setItems)($this->request('PUT', ['items' => $conflict]), new Psr7Response(), ['id' => (string) $id]));
+            self::assertSame(400, $rejected['status']);
+            self::assertSame(24200.0, $this->totalWithVat($id));
             $withText = [$text, ...$lines];
             $res = $endpoint === 'PUT dokladu'
                 ? $this->put($id, $this->payload(false, $withText))

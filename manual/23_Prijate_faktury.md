@@ -826,7 +826,9 @@ Tlačítkem **+ Textový řádek** přidáte popisnou poznámku z dokladu, např
 zakázky nebo nadpis skupiny položek. U běžné položky s vyplněným popisem a nulovým
 množstvím zvolte **Převést na textový řádek**. Popis se zachová. Text uvidíte v detailu
 a v PDF vystaveném z evidence. Na součty, DPH, kontrolní hlášení, účetní zápis, návrhy
-kontace ani příjem na sklad textové řádky nemají vliv.
+kontace ani příjem na sklad textové řádky nemají vliv. Při zápisu přes API u řádku
+s typem `text` vynechte množství, cenu a dobu trvání nebo zadejte nulu.
+Nenulové hodnoty aplikace odmítne, aby se z faktury omylem neztratila částka.
 
 #### Druh výdaje po jednotlivých řádcích
 

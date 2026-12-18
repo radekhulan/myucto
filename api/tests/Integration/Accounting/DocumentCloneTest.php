@@ -111,6 +111,8 @@ final class DocumentCloneTest extends BankPostingTestCase
         $repo->replaceItems($source, [[
             'description' => 'Syntetická položka', 'quantity' => 1.0, 'unit' => 'ks', 'unit_price_without_vat' => 121.0,
             'vat_rate_id' => $rateId, 'total_without_vat' => 100.0, 'total_vat' => 21.0, 'total_with_vat' => 121.0,
+        ], [
+            'item_kind' => 'text', 'description' => 'Dodatečný text', 'order_index' => 1,
         ]]);
         $action = $this->container->get(ClonePurchaseInvoiceAction::class);
         $count = $this->countForTenant('purchase_invoices');
@@ -123,6 +125,7 @@ final class DocumentCloneTest extends BankPostingTestCase
         self::assertNull($clone['body']['received_at']);
         self::assertTrue($clone['body']['prices_include_vat']);
         self::assertSame('standard', $clone['body']['items'][0]['item_kind']);
+        self::assertSame(['item_kind' => 'text', 'description' => 'Dodatečný text'], $clone['body']['items'][1]);
         foreach (['id', 'pdf_path', 'payment_account_number', 'left_to_pay', 'settled_outside_amount', 'paid_amount_invoice_ccy', 'bank_transaction_id'] as $field) {
             self::assertArrayNotHasKey($field, $clone['body']);
         }

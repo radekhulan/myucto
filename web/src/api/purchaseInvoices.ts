@@ -768,8 +768,13 @@ export interface PurchaseMonthGroup {
   invoices: PurchaseInvoiceListItem[]
 }
 
-export type PurchaseClonePreview = Omit<PurchaseInvoicePayload, 'items'> & {
-  vendor_company_name?: string
+export type PurchaseClonePreview = Omit<PurchaseInvoicePayload, 'items' | 'received_at' | 'vendor_is_vat_payer' | 'cloned_from_id'> & {
+  vendor_company_name?: string | null
+  vendor_is_vat_payer?: boolean | null
+  received_at: null
+  tax_date: null
+  varsymbol: null
+  payment_variable_symbol: ''
   items: Array<Partial<PurchaseInvoiceItem> & { description: string; item_kind?: 'standard' | 'text' }>
 }
 

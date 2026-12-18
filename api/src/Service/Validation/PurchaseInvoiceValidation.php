@@ -175,6 +175,13 @@ final class PurchaseInvoiceValidation
                     continue;
                 }
                 $itemErrors = InvoiceAmountPolicy::validateItem($item, $i, allowText: true);
+                if (InvoiceItemKind::isText($item)) {
+                    foreach (['quantity', 'unit_price_without_vat', 'duration_minutes'] as $field) {
+                        if (isset($item[$field]) && (!is_numeric($item[$field]) || (float) $item[$field] !== 0.0)) {
+                            $itemErrors["items.{$i}.{$field}"][] = 'U textového řádku vynechte množství, cenu a dobu trvání nebo zadejte nulu.';
+                        }
+                    }
+                }
                 if (!empty($itemErrors)) {
                     $err = array_merge($err, $itemErrors);
                 }
