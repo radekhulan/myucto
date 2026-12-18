@@ -459,11 +459,11 @@ final class PostingService
      * @throws UnbalancedEntryException když Σ MD ≠ Σ D
      * @throws PostingException při chybějícím účtu / zavřeném / chybějícím období
      */
-    public function postDocument(int $supplierId, string $sourceType, ?int $sourceId, array $lines, array $meta): int
+    public function postDocument(int $supplierId, string $sourceType, ?int $sourceId, array $lines, array $meta, ?int $rewriteEntryId = null): int
     {
         return TransactionFailure::retrying(
             $this->db->pdo(),
-            fn (): int => $this->postDocumentOnce($supplierId, $sourceType, $sourceId, $lines, $meta),
+            fn (): int => $this->postDocumentOnce($supplierId, $sourceType, $sourceId, $lines, $meta, rewriteEntryId: $rewriteEntryId),
         );
     }
 
@@ -564,7 +564,7 @@ final class PostingService
      * @param list<array{account_code:string, side:'debit'|'credit', amount:float|int|string, cost_center?:?string}> $lines
      * @param array<string,mixed> $meta
      */
-    private function postDocumentOnce(int $supplierId, string $sourceType, ?int $sourceId, array $lines, array $meta, ?IssuancePostingBatchContext $batchContext = null): int
+    private function postDocumentOnce(int $supplierId, string $sourceType, ?int $sourceId, array $lines, array $meta, ?IssuancePostingBatchContext $batchContext = null, ?int $rewriteEntryId = null): int
     {
         if ($lines === []) {
             throw new PostingException('empty_entry', 'Účetní zápis nemá žádné řádky.');
@@ -774,9 +774,20 @@ final class PostingService
             // stornovaného dokladu chybou `entry_reversed` a doklad se nedal zaúčtovat
             // znovu vůbec. Kontrola `entry_reversed` v rewriteExisting zůstává jako
             // pojistka pro volající, kteří si existující zápis dohledají jinak.
-            $existing = $sourceId !== null
-                ? $this->journal->findActiveBySourceForUpdate($supplierId, $sourceType, $sourceId)
-                : null;
+            $existing = $rewriteEntryId !== null
+                ? $this->journal->findForUpdate($rewriteEntryId, $supplierId)
+                : ($sourceId === null ? null : $this->journal->findActiveBySourceForUpdate($supplierId, $sourceType, $sourceId));
+
+            if ($rewriteEntryId !== null) {
+                if ($existing === null || $existing['posted_at'] === null
+                    || $existing['source_type'] !== $sourceType || $existing['source_id'] !== $sourceId
+                    || $existing['entry_date'] !== $entryDate || (int) $existing['period_id'] !== (int) $period['id']) {
+                    throw new PostingException('version_conflict', 'Původní zaúčtování dokladu se mezitím změnilo.', 409);
+                }
+                $header = array_replace($header, array_intersect_key($existing, array_flip([
+                    'document_date', 'document_no', 'description', 'posted_at', 'posted_by',
+                ])));
+            }
 
             if ($existing !== null) {
                 if ($batchContext !== null) throw new \LogicException('Property issuance batch source changed after preflight.');

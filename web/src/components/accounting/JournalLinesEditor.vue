@@ -19,6 +19,7 @@ import type { ChartAccount, EntryForm } from '@/api/accounting'
 export interface EditorLine {
   is_red_storno?: boolean
   account_code: string
+  account_locked?: boolean
   side: 'debit' | 'credit'
   amount: number | null
   description?: string | null
@@ -36,6 +37,7 @@ const props = withDefaults(defineProps<{
   withDescription?: boolean
   postingForm?: EntryForm
   disabled?: boolean
+  accountsOnly?: boolean
   /** Vlastní id datalistu — dvě instance na stránce si jinak přepíšou nabídku. */
   listId?: string
 }>(), {
@@ -104,14 +106,14 @@ defineExpose({ balanced, complete, valid: computed(() => balanced.value && compl
 <template>
   <div class="space-y-1.5">
     <div v-for="(l, i) in modelValue" :key="i" class="flex items-start gap-1.5" :class="{ 'flex-wrap rounded-md border border-neutral-200 p-2': postingForm }">
-      <select v-model="l.side" :disabled="disabled"
+      <select v-model="l.side" :disabled="disabled || accountsOnly"
         class="h-10 px-2 border border-neutral-300 rounded-md text-xs shrink-0">
         <option value="debit">{{ t('accounting.lines_editor.debit') }}</option>
         <option value="credit">{{ t('accounting.lines_editor.credit') }}</option>
       </select>
 
       <div class="flex-1 min-w-0">
-        <input v-model="l.account_code" :list="accountListId" :disabled="disabled" type="text"
+        <input v-model="l.account_code" :list="accountListId" :disabled="disabled || l.account_locked" type="text"
           :placeholder="t('accounting.lines_editor.account')" :aria-label="t('accounting.lines_editor.account')"
           class="w-full h-10 px-2 border border-neutral-300 rounded-md text-sm font-mono" />
         <div v-if="l.account_code && accountByCode[l.account_code]" class="text-xs text-neutral-500 mt-0.5 truncate">
@@ -127,11 +129,11 @@ defineExpose({ balanced, complete, valid: computed(() => balanced.value && compl
         class="w-40 h-10 px-2 border border-neutral-300 rounded-md text-sm shrink-0" />
 
       <span v-if="l.is_red_storno" class="text-xs text-danger-600">{{ t('accounting.journal.red_storno') }}</span>
-      <input v-model.number="l.amount" :disabled="disabled" type="number" step="0.01" min="0"
+      <input v-model.number="l.amount" :disabled="disabled || accountsOnly" type="number" step="0.01" min="0"
         class="w-28 h-10 px-2 border border-neutral-300 rounded-md text-sm font-mono text-right shrink-0"
         :class="postingForm ? 'max-sm:w-18' : ''" :aria-label="t('accounting.manual.amount')" />
 
-      <button type="button" class="h-10 px-2 text-neutral-400 hover:text-danger-500 shrink-0"
+      <button v-if="!accountsOnly" type="button" class="h-10 px-2 text-neutral-400 hover:text-danger-500 shrink-0"
         :disabled="disabled || modelValue.length <= minLines" @click="removeLine(i)">×</button>
 
       <div v-if="postingForm" class="grid w-full gap-1.5 sm:grid-cols-3 text-xs text-neutral-600">
@@ -153,7 +155,7 @@ defineExpose({ balanced, complete, valid: computed(() => balanced.value && compl
       </div>
     </div>
 
-    <button v-if="!disabled" type="button" class="text-xs text-primary-600 hover:underline" @click="addLine">
+    <button v-if="!disabled && !accountsOnly" type="button" class="text-xs text-primary-600 hover:underline" @click="addLine">
       + {{ t('accounting.lines_editor.add_line') }}
     </button>
 

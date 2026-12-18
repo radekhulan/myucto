@@ -35,8 +35,8 @@ final class InternalDocumentService
 {
     public const KINDS = ['other', 'offset', 'reclassification', 'write_off', 'fx_difference', 'correction', 'accrual'];
 
-    private const MAX_LINES = 200;
-    private const MAX_AMOUNT = 999999999999.99;
+    public const MAX_LINES = 200;
+    public const MAX_AMOUNT = 999999999999.99;
 
     public function __construct(
         private readonly Connection $db,

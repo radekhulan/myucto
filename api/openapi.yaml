@@ -19891,9 +19891,12 @@ paths:
 
 
         `bank-transactions` je bankovní pohyb; v deníku má zdroj `bank`.
+        Interní a pokladní doklady připouštějí pouze přepis na místě.
+        Při zámku, zápočtu nebo podaném přiznání za období pokladního dokladu
+        s DPH vrací plán strategii blocked a důvod v reason_code.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
-        - { in: path, name: source, required: true, schema: { type: string, enum: [invoices, purchase-invoices, bank-transactions] } }
+        - { in: path, name: source, required: true, schema: { type: string, enum: [invoices, purchase-invoices, bank-transactions, internal-documents, cash-documents] } }
         - { in: path, name: id, required: true, schema: { type: integer } }
       responses:
         '200':
@@ -19917,7 +19920,7 @@ paths:
         `strategy: reverse` a v `tax_neutral_violation` důvod, proč přepis na místě nejde.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
-        - { in: path, name: source, required: true, schema: { type: string, enum: [invoices, purchase-invoices, bank-transactions] } }
+        - { in: path, name: source, required: true, schema: { type: string, enum: [invoices, purchase-invoices, bank-transactions, internal-documents, cash-documents] } }
         - { in: path, name: id, required: true, schema: { type: integer } }
       requestBody:
         required: true
@@ -19966,9 +19969,14 @@ paths:
         U `bank-transactions` platí navíc bankovní invarianty ručního zaúčtování:
         pohyb na účtu 221 musí sedět na částku výpisu a bankovní noha se doplní na
         analytiku vlastního účtu. Nesedící řádky vrátí 422.
+
+        U interních a pokladních dokladů se zachová číslo i datum zápisu.
+        Povoleny jsou jen lines a expected_posting_entries, u pokladny také
+        dimensions.header. Pokladna navíc zachovává počet a pořadí řádků,
+        částky, strany a chráněné účty. Blokovaný plán nevytvoří storno.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
-        - { in: path, name: source, required: true, schema: { type: string, enum: [invoices, purchase-invoices, bank-transactions] } }
+        - { in: path, name: source, required: true, schema: { type: string, enum: [invoices, purchase-invoices, bank-transactions, internal-documents, cash-documents] } }
         - { in: path, name: id, required: true, schema: { type: integer } }
       requestBody:
         required: true
@@ -64266,7 +64274,7 @@ components:
         date_shifted: { type: boolean, description: target_date se liší od entry_date — provedení vyžaduje potvrzení }
         reason_code:
           type: [string, "null"]
-          enum: [period_not_open, date_locked, entry_reversed, tax_neutral_rewrite, posting_group, null]
+          enum: [period_not_open, date_locked, entry_reversed, tax_neutral_rewrite, posting_group, repost_offset, repost_vat_filed, repost_managed_entry, null]
           description: >-
             Proč nejde přepsat na místě (resp. proč je operace blokovaná);
             `tax_neutral_rewrite` = přepis na místě v zamčeném datu
@@ -64297,6 +64305,7 @@ components:
           items:
             type: object
             properties:
+              account_locked: { type: boolean, description: Chráněný účet pokladny nebo DPH }
               account_code: { type: [string, "null"] }
               account_name: { type: [string, "null"] }
               side: { type: string, enum: [debit, credit] }

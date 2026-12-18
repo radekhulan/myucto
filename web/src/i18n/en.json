@@ -22374,6 +22374,9 @@
       "deactivated_due_to_usage": "The cost center is used in journal entries or templates, so it was only deactivated."
     },
     "posting_errors": {
+      "repost_cash_lines_fixed": "Reposting a cash document cannot change amounts, debit or credit sides, or the number of lines.",
+      "repost_cash_account_fixed": "Reposting cannot change the cash register account or VAT accounts.",
+      "repost_invalid_fields": "Reposting can only change supported posting details.",
       "generic": "The document could not be posted.",
       "not_found": "Document not found.",
       "entry_not_found": "The document does not exist.",
@@ -22421,6 +22424,16 @@
       "badge_tooltip": "The document amount is carried by the opening entry dated {date}."
     },
     "repost": {
+      "cash_hint": "Change the offsetting accounts or dimensions. Reverse the document to correct amounts, dates or EET data.",
+      "use_storno": "Open reversal",
+      "in_place_reasons": {
+        "period_not_open": "The entry belongs to a closed period or a period undergoing year-end closing.",
+        "date_locked": "The posting date or taxable supply date is locked.",
+        "repost_vat_filed": "A VAT return or control statement has already been filed for this taxable supply period.",
+        "repost_offset": "The document belongs to a settlement by offset. Make the correction in the offsets section.",
+        "repost_managed_entry": "A related accounting operation manages this posting.",
+        "entry_reversed": "The entry has already been reversed."
+      },
       "action": "Re-post",
       "title": "Re-post document",
       "document": "Document",

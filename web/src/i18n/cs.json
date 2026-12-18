@@ -22374,6 +22374,9 @@
       "deactivated_due_to_usage": "Středisko je použité v účetních zápisech nebo šablonách, proto bylo pouze deaktivováno."
     },
     "posting_errors": {
+      "repost_cash_lines_fixed": "Přeúčtováním pokladního dokladu nelze měnit částky, strany MD a Dal ani počet řádků.",
+      "repost_cash_account_fixed": "Účet pokladny a účty DPH nelze přeúčtováním změnit.",
+      "repost_invalid_fields": "Přeúčtováním lze upravit jen povolené údaje kontace.",
       "generic": "Doklad se nepodařilo zaúčtovat.",
       "not_found": "Doklad nebyl nalezen.",
       "entry_not_found": "Doklad neexistuje.",
@@ -22421,6 +22424,16 @@
       "badge_tooltip": "Částku dokladu nese otevírací zápis ze dne {date}."
     },
     "repost": {
+      "cash_hint": "Upravte protiúčty nebo dimenze. Částky, data a údaje EET se opravují stornem dokladu.",
+      "use_storno": "Otevřít storno",
+      "in_place_reasons": {
+        "period_not_open": "Zápis je v uzavřeném období nebo v uzávěrce.",
+        "date_locked": "Datum zápisu nebo plnění spadá pod zámek účtování.",
+        "repost_vat_filed": "Za období tohoto plnění už bylo podáno přiznání k DPH nebo kontrolní hlášení.",
+        "repost_offset": "Doklad je součástí zápočtu. Opravu proveďte v agendě zápočtu.",
+        "repost_managed_entry": "Zaúčtování dokladu spravuje navazující účetní operace.",
+        "entry_reversed": "Zápis už byl stornován."
+      },
       "action": "Přeúčtovat",
       "title": "Přeúčtování dokladu",
       "document": "Doklad",
