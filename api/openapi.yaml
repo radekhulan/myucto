@@ -6061,6 +6061,37 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /api/v1/invoices/opening-items-xlsx/template:
+    get:
+      tags: [Invoices]
+      summary: Stáhnout XLSX šablonu počátečních stavů vydaných dokladů
+      description: Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním pro import, zápis, tvorbu, vystavování a úhrady faktur a účtování deníku.
+      parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
+      responses:
+        '200': { $ref: '#/components/responses/OpeningXlsxTemplate' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/invoices/opening-items-xlsx:
+    post:
+      tags: [Invoices]
+      summary: Náhled nebo potvrzení importu počátečních stavů vydaných dokladů
+      description: |
+        Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním pro import, zápis, tvorbu, vystavování a úhrady faktur a účtování deníku.
+        Potvrzení vyžaduje stejný soubor a otisk úspěšného náhledu. Pro založení nebo změnu
+        partnera se zvlášť ověřují oprávnění k adresáři.
+      parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/OpeningItemsXlsxRequest' }
+      responses:
+        '200': { description: Náhled importu, content: { application/json: { schema: { $ref: '#/components/schemas/OpeningItemsXlsxReport' } } } }
+        '201': { description: Protokol potvrzeného importu, content: { application/json: { schema: { $ref: '#/components/schemas/OpeningItemsXlsxReport' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Rozvaha není dostupná, soubor se opakuje nebo se náhled změnil. }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/invoices/import:
     post:
       tags: [Invoices]
@@ -11087,6 +11118,78 @@ paths:
       responses:
         '200': { description: "OK {rows, totals}", content: { application/json: { schema: { type: object } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Settings]
+      summary: Uložit návrh otevírací rozvahy
+      description: Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním ke správě účetních období. U importované dávky uložte otisk vrácený náhledem.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rows]
+              properties:
+                rows: { type: array, items: { $ref: '#/components/schemas/OpeningBalanceXlsxRow' } }
+                file_hash: { type: string, pattern: '^[a-f0-9]{64}$' }
+      responses:
+        '200': { description: Uložený návrh, content: { application/json: { schema: { $ref: '#/components/schemas/OpeningBalanceDraft' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Rozvahu nelze upravit nebo soubor již byl importován. }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/settings/accounting-activation/opening/xlsx:
+    post:
+      tags: [Settings]
+      summary: Zkontrolovat otevírací rozvahu z XLSX nanečisto
+      description: Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním ke správě účetních období.
+      parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: 'XLSX do 5 MB a 500 řádků.' }
+      responses:
+        '200': { description: Náhled rozvahy, content: { application/json: { schema: { $ref: '#/components/schemas/OpeningBalanceXlsxPreview' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Rozvahu nelze upravit nebo soubor již byl importován. }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
+  /api/v1/settings/accounting-activation/opening/xlsx/template:
+    get:
+      tags: [Settings]
+      summary: Stáhnout šablonu XLSX pro otevírací rozvahu
+      description: Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním ke správě účetních období.
+      parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
+      responses:
+        '200': { $ref: '#/components/responses/OpeningXlsxTemplate' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/settings/accounting-activation/opening/xlsx/analytic:
+    post:
+      tags: [Settings]
+      summary: Založit chybějící analytický účet k datu zahájení
+      description: Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním ke správě účetních období a zápisem do účetnictví.
+      parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [account_code, name]
+              properties:
+                account_code: { type: string, pattern: '^[0-9]{3}\.[0-9A-Za-z]{1,6}$' }
+                name: { type: string, minLength: 1, maxLength: 190 }
+      responses:
+        '201': { description: Účet založen, content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: integer } } } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Konflikt v účtové osnově nebo v otevíracím období. }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
 
   /api/v1/settings/accounting-activation/jobs:
     parameters:
@@ -40246,6 +40349,37 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CreateRefundOrderPayload'
+  /api/v1/purchase-invoices/opening-items-xlsx/template:
+    get:
+      tags: [Purchase invoices]
+      summary: Stáhnout XLSX šablonu počátečních stavů přijatých dokladů
+      description: Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním pro import, zápis, tvorbu a změnu stavu přijatých faktur a účtování deníku.
+      parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
+      responses:
+        '200': { $ref: '#/components/responses/OpeningXlsxTemplate' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/purchase-invoices/opening-items-xlsx:
+    post:
+      tags: [Purchase invoices]
+      summary: Náhled nebo potvrzení importu počátečních stavů přijatých dokladů
+      description: |
+        Přihlášená relace nebo token s plným zápisem (system_write) s oprávněním pro import, zápis, tvorbu a změnu stavu přijatých faktur a účtování deníku.
+        Potvrzení vyžaduje stejný soubor a otisk úspěšného náhledu. Pro založení nebo změnu
+        partnera se zvlášť ověřují oprávnění k adresáři.
+      parameters: [{ $ref: '#/components/parameters/SupplierIdHeader' }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: '#/components/schemas/OpeningItemsXlsxRequest' }
+      responses:
+        '200': { description: Náhled importu, content: { application/json: { schema: { $ref: '#/components/schemas/OpeningItemsXlsxReport' } } } }
+        '201': { description: Protokol potvrzeného importu, content: { application/json: { schema: { $ref: '#/components/schemas/OpeningItemsXlsxReport' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Rozvaha není dostupná, soubor se opakuje nebo se náhled změnil. }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/purchase-invoices/import-structured:
     post:
       tags:
@@ -44783,6 +44917,11 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    OpeningXlsxTemplate:
+      description: Šablona XLSX.
+      content:
+        application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+          schema: { type: string, format: binary }
     Forbidden:
       description: >-
         Nedostatečné oprávnění (role). U účtu mobilní ukázky také
@@ -44855,6 +44994,112 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
   schemas:
+    OpeningBalanceXlsxRow:
+      type: object
+      required: [account_code, side, amount]
+      properties:
+        account_code: { type: string, maxLength: 10 }
+        account_name: { type: string }
+        side: { type: string, enum: [debit, credit] }
+        amount: { type: number, exclusiveMinimum: 0 }
+        note: { type: [string, 'null'], maxLength: 255 }
+        dimension_codes: { type: string, description: 'Dvojice typ=hodnota oddělené středníkem.' }
+
+    OpeningBalanceDraft:
+      type: object
+      required: [rows, totals, hash]
+      properties:
+        rows: { type: array, items: { $ref: '#/components/schemas/OpeningBalanceXlsxRow' } }
+        totals: { $ref: '#/components/schemas/OpeningXlsxTotals' }
+        hash: { type: string }
+
+    OpeningXlsxTotals:
+      type: object
+      required: [debit, credit, balanced]
+      properties:
+        debit: { type: number }
+        credit: { type: number }
+        balanced: { type: boolean }
+
+    OpeningXlsxRowError:
+      type: object
+      required: [row, code]
+      properties:
+        row: { type: integer, minimum: 2 }
+        code: { type: string }
+        value: { type: string }
+
+    OpeningBalanceXlsxPreview:
+      type: object
+      required: [rows, errors, totals, file_hash, missing_accounts]
+      properties:
+        rows: { type: array, items: { $ref: '#/components/schemas/OpeningBalanceXlsxRow' } }
+        errors: { type: array, items: { $ref: '#/components/schemas/OpeningXlsxRowError' } }
+        totals: { $ref: '#/components/schemas/OpeningXlsxTotals' }
+        file_hash: { type: string, pattern: '^[a-f0-9]{64}$' }
+        missing_accounts:
+          type: array
+          items:
+            type: object
+            required: [account_code, name, parent_id]
+            properties:
+              account_code: { type: string }
+              name: { type: string }
+              parent_id: { type: integer }
+
+    OpeningItemsXlsxRequest:
+      type: object
+      required: [file]
+      properties:
+        file: { type: string, format: binary, description: 'XLSX do 5 MB a 500 řádků.' }
+        mode: { type: string, enum: [preview, apply], default: preview }
+        preview_hash: { type: string, pattern: '^[a-f0-9]{64}$' }
+      allOf:
+        - if: { required: [mode], properties: { mode: { const: apply } } }
+          then: { required: [preview_hash] }
+
+    OpeningItemsXlsxReport:
+      type: object
+      required: [rows, errors, partners, coverage, opening_date, preview_hash]
+      properties:
+        rows:
+          type: array
+          items:
+            type: object
+            required: [row, number, account, currency, total, paid, remaining, partner_key]
+            properties:
+              row: { type: integer }
+              number: { type: string }
+              account: { type: string }
+              currency: { type: string }
+              total: { type: number }
+              paid: { type: number }
+              remaining: { type: number }
+              partner_key: { type: string }
+        errors: { type: array, items: { $ref: '#/components/schemas/OpeningXlsxRowError' } }
+        partners: { type: object, additionalProperties: { type: object } }
+        coverage:
+          type: array
+          items:
+            type: object
+            required: [account, opening, documents, difference]
+            properties:
+              account: { type: string }
+              opening: { type: number }
+              documents: { type: number }
+              difference: { type: number }
+        opening_date: { type: string, format: date }
+        preview_hash: { type: string }
+        documents:
+          type: array
+          items:
+            type: object
+            required: [id, row, number]
+            properties:
+              id: { type: integer }
+              row: { type: integer }
+              number: { type: string }
+
     PaymentOrderDownloadFormat:
       description: Varianta pdf_qr uvádí u nezpůsobilé platby údaje a důvod vynechání kódu.
       type: string

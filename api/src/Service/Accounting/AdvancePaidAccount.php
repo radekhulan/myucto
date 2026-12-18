@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting;
 
+use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Repository\PostingRuleRepository;
@@ -82,10 +83,13 @@ final class AdvancePaidAccount
     public function forPayment(int $supplierId, ?int $purchaseInvoiceId): string
     {
         $rule = $this->rulePaymentAccount($supplierId);
-        if ($purchaseInvoiceId === null || $purchaseInvoiceId <= 0 || !self::onAdvanceSynthetic($rule)) {
+        if ($purchaseInvoiceId === null || $purchaseInvoiceId <= 0) {
             return $rule;
         }
-        return $this->vendorAccounts($supplierId, $purchaseInvoiceId)['payment'] ?? $rule;
+        $imported = OpeningBalanceDocuments::importedAccount($this->db->pdo(), $supplierId, 'purchase_invoice', $purchaseInvoiceId);
+        return $imported['account_code'] ?? (self::onAdvanceSynthetic($rule)
+            ? ($this->vendorAccounts($supplierId, $purchaseInvoiceId)['payment'] ?? $rule)
+            : $rule);
     }
 
     /**
@@ -112,6 +116,10 @@ final class AdvancePaidAccount
      */
     public function settlementCredit(int $supplierId, int $advanceId, string $ruleCredit, \Closure $redirect): string
     {
+        $imported = OpeningBalanceDocuments::importedAccount($this->db->pdo(), $supplierId, 'purchase_invoice', $advanceId);
+        if ($imported !== null) {
+            return $imported['account_code'];
+        }
         if (!self::onAdvanceSynthetic($ruleCredit)) {
             return $ruleCredit;
         }

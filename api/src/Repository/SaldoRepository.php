@@ -224,7 +224,7 @@ final class SaldoRepository
         }
 
         try {
-            if ($accountCode === '324') {
+            if (str_starts_with((string) $accountCode, '324')) {
                 $result = array_merge(
                     $this->fetchReceivedAdvances($supplierId, $accountId, $asOf, $limit, $partnerId, $dueBefore, $orderByDue),
                     $withOverdrawnAdvances && $dueBefore === null
@@ -232,7 +232,7 @@ final class SaldoRepository
                         : [],
                     $this->fetchOpenOtherItems($supplierId, $accountId, $asOf, $limit, $partnerId, $dueBefore, $orderByDue),
                 );
-            } elseif ($accountCode === '314') {
+            } elseif (str_starts_with((string) $accountCode, '314')) {
                 $result = array_merge(
                     $this->fetchPaidAdvances($supplierId, $accountId, $asOf, $limit, $partnerId, $dueBefore, $orderByDue),
                     $this->fetchOpeningDocuments($supplierId, $accountId, $asOf, 'advances', $partnerId, $dueBefore),
@@ -566,7 +566,7 @@ final class SaldoRepository
             "EXISTS (SELECT 1 FROM journal_entry_document_links ol
                        JOIN journal_entries oe ON oe.id = ol.entry_id AND oe.supplier_id = ol.supplier_id
                        JOIN journal_entry_lines oln ON oln.entry_id = oe.id AND oln.supplier_id = oe.supplier_id
-                       JOIN chart_of_accounts oca ON oca.id = oln.account_id
+                       JOIN chart_of_accounts oca ON oca.id = COALESCE(ol.opening_account_id, oln.account_id) AND oca.supplier_id = ol.supplier_id
                       WHERE ol.supplier_id = {$alias}.supplier_id AND ol.doc_type = '{$docType}' AND ol.doc_id = {$alias}.id
                         AND oe.source_type = 'opening' AND oe.posted_at IS NOT NULL AND oe.reversed_by IS NULL
                         AND oe.entry_date <= ?
@@ -688,6 +688,7 @@ final class SaldoRepository
                   JOIN clients cl ON cl.id = d.vendor_id
                   JOIN currencies cur ON cur.id = d.currency_id
                  WHERE d.supplier_id = {$supplierId} AND d.status NOT IN ('draft', 'cancelled') AND d.document_kind = 'advance'
+                   AND NOT " . OpeningBalanceDocuments::xlsxImportedSql('purchase_invoice', 'd') . "
                    AND " . $onOpening('purchase_invoice', 'd') . self::partnerSql($partnerId) . self::dueBeforeSql('d', $dueBefore);
         $stmt = $pdo->prepare($sql);
         $stmt->execute(self::asOfParams($sql, $asOf));
@@ -1402,10 +1403,10 @@ final class SaldoRepository
                                  FROM journal_entry_document_links ocl
                                  JOIN journal_entries oce ON oce.id = ocl.entry_id AND oce.supplier_id = ocl.supplier_id
                                  JOIN journal_entry_lines ocn ON ocn.entry_id = oce.id AND ocn.supplier_id = oce.supplier_id
-                                 JOIN chart_of_accounts oca ON oca.id = ocn.account_id
+                                 JOIN chart_of_accounts oca ON oca.id = COALESCE(ocl.opening_account_id, ocn.account_id) AND oca.supplier_id = ocl.supplier_id
                                 WHERE ocl.supplier_id = ipf.supplier_id AND ocl.doc_type = \'invoice\' AND ocl.doc_id = ipf.id
                                   AND oce.source_type = \'opening\' AND oce.posted_at IS NOT NULL AND oce.reversed_by IS NULL
-                                  AND oce.entry_date <= x.as_of AND ocn.side = \'credit\'
+                                  AND oce.entry_date <= x.as_of AND (ocl.opening_account_id IS NOT NULL OR ocn.side = \'credit\')
                                   AND (oca.id = x.account_id OR oca.parent_id = x.account_id)
                            ))';
             $openingVatCte = ",
@@ -1740,6 +1741,17 @@ final class SaldoRepository
                                 AND l.side = 'debit'
                                 AND (ca.id = x.account_id OR ca.parent_id = x.account_id)
                          )
+                      UNION ALL
+                      SELECT l.doc_id, l.opening_amount
+                        FROM params x
+                        JOIN journal_entries e ON e.supplier_id = x.supplier_id AND e.source_type = 'opening'
+                             AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL AND e.entry_date <= x.as_of
+                        JOIN journal_entry_document_links l ON l.supplier_id = e.supplier_id AND l.entry_id = e.id
+                             AND l.doc_type = 'purchase_invoice' AND l.opening_amount > 0
+                        JOIN chart_of_accounts ca ON ca.id = l.opening_account_id AND ca.supplier_id = l.supplier_id
+                        JOIN purchase_invoices opa ON opa.id = l.doc_id AND opa.supplier_id = l.supplier_id
+                             AND opa.document_kind = 'advance' AND opa.status NOT IN ('draft', 'cancelled')
+                       WHERE ca.id = x.account_id OR ca.parent_id = x.account_id
                   ) movements
                  GROUP BY advance_id
             ), settled_child AS (

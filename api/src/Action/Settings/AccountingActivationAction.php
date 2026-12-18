@@ -126,9 +126,23 @@ final class AccountingActivationAction
         if (($error = $this->requireAdmin($request, $response)) !== null) return $error;
         try {
             $body = (array) ($request->getParsedBody() ?? []);
+            $supplierId = SupplierGuard::currentId($request);
+            $startsOn = $this->startsOn($supplierId);
+            $fileHash = is_string($body['file_hash'] ?? null) ? $body['file_hash'] : null;
+            if ($fileHash !== null) {
+                if ($startsOn === null || !RequestAuthorization::actsAsSession($request)) {
+                    return Json::error($response, 'activation_wrong_state', 'Nejdřív zvolte datum zahájení.', 409);
+                }
+                $blocker = $this->opening->postBlocker($supplierId, $startsOn);
+                if ($blocker !== null) {
+                    return Json::error($response, $blocker['code'], $blocker['message'], $blocker['status']);
+                }
+            }
             return Json::ok($response, $this->opening->saveDraft(
-                SupplierGuard::currentId($request),
+                $supplierId,
                 is_array($body['rows'] ?? null) ? $body['rows'] : [],
+                $fileHash,
+                $startsOn,
             ));
         } catch (PostingException $e) {
             // $context nese index vadného řádku — editor podle něj chybu ukáže na místě.

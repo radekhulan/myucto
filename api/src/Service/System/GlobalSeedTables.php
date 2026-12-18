@@ -377,7 +377,7 @@ final class GlobalSeedTables
         'property_service_policy_versions', 'property_service_settlement_objections', 'anonymized_clone_submission_provenance',
         'accounting_archives', 'accounting_backfill_jobs', 'accounting_balance_inventory',
         'accounting_balance_inventory_items', 'accounting_closing_steps', 'fx_settlement_decisions', 'accounting_corrections',
-        'accounting_opening_balances', 'accounting_receivable_provisions',
+        'accounting_opening_balances', 'accounting_opening_xlsx_imports', 'accounting_receivable_provisions',
         'accounting_bulk_items', 'accounting_reclassification_items', 'accounting_setup_proposals', 'accounting_setup_rule_bundles',
         'accounting_setup_runs',
         'activity_log', 'activity_log_chain_head', 'activity_log_redactions',

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Cash;
 
+use MyInvoice\Service\Accounting\Activation\OpeningBalanceDocuments;
 use MyInvoice\Service\NumberSeries\NumberSeriesAllocator;
 use MyInvoice\Service\NumberSeries\NumberSeriesException;
 use MyInvoice\Service\NumberSeries\NumberSeriesKinds;
@@ -1445,7 +1446,8 @@ final class CashDocumentService
         if (!$refund && $invoiceId !== null && $this->invoiceType($supplierId, $invoiceId) === 'proforma') {
             return [
                 $this->line($cashAccount, 'debit', $total),
-                $this->line($this->ruleAccount($supplierId, 'advance.received.collection', 'credit', '324'), 'credit', $total),
+                $this->line(OpeningBalanceDocuments::importedAccount($this->db->pdo(), $supplierId, 'invoice', $invoiceId)['account_code']
+                    ?? $this->ruleAccount($supplierId, 'advance.received.collection', 'credit', '324'), 'credit', $total),
             ];
         }
         if ($invoiceId !== null) {

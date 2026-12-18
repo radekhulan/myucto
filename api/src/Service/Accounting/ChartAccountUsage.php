@@ -72,6 +72,7 @@ final class ChartAccountUsage
             'nastavení GoPay',
         ],
         'invoice_settlements' => [['account_id'], 'zápočty faktur'],
+        'journal_entry_document_links' => [['opening_account_id'], 'doklady z počátečních stavů'],
         'nonprofit_membership_charge_operations' => [['receivable_account_id', 'revenue_account_id'], 'členské příspěvky'],
     ];
 

@@ -770,6 +770,8 @@ final class Routes
         $app->post   ('/api/invoices/recycling-fee-templates', [\MyInvoice\Action\Invoice\RecyclingFeeAction::class, 'templates']);
         $app->get    ('/api/invoices/recycling-fees',          [\MyInvoice\Action\Invoice\RecyclingFeeAction::class, 'summary']);
         // Převzetí faktury/dobropisu už vystaveného jinde (e-shop) bez přepočtu (issue #145).
+        $app->get('/api/invoices/opening-items-xlsx/template', [\MyInvoice\Action\Accounting\OpeningXlsxAction::class, 'issuedTemplate']);
+        $app->post('/api/invoices/opening-items-xlsx', [\MyInvoice\Action\Accounting\OpeningXlsxAction::class, 'issuedImport']);
         $app->post   ('/api/invoices/import',       \MyInvoice\Action\Invoice\ImportIssuedInvoiceAction::class);
         $app->get    ('/api/invoices/{id:[0-9]+}',  GetInvoiceAction::class);
         $app->get    ('/api/invoices/{id:[0-9]+}/items', GetInvoiceItemsAction::class);
@@ -899,6 +901,8 @@ final class Routes
         $app->post   ('/api/purchase-invoice-submissions/{id:[0-9]+}/move', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'move']);
         $app->delete ('/api/purchase-invoice-submissions/{id:[0-9]+}', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'delete']);
 
+        $app->get('/api/purchase-invoices/opening-items-xlsx/template', [\MyInvoice\Action\Accounting\OpeningXlsxAction::class, 'purchaseTemplate']);
+        $app->post('/api/purchase-invoices/opening-items-xlsx', [\MyInvoice\Action\Accounting\OpeningXlsxAction::class, 'purchaseImport']);
         $app->post   ('/api/purchase-invoices/scan-inbox',                ScanInboxAction::class);
         $app->post   ('/api/purchase-invoices/import-structured',         ImportStructuredPurchaseInvoiceAction::class);
         $app->post   ('/api/purchase-invoices/import-ai',                 AiExtractPdfAction::class);
@@ -4392,6 +4396,9 @@ final class Routes
         $app->post('/api/settings/accounting-activation/start', [AccountingActivationAction::class, 'start']);
         $app->get ('/api/settings/accounting-activation/opening', [AccountingActivationAction::class, 'opening']);
         $app->put ('/api/settings/accounting-activation/opening', [AccountingActivationAction::class, 'saveOpening']);
+        $app->get('/api/settings/accounting-activation/opening/xlsx/template', [\MyInvoice\Action\Accounting\OpeningXlsxAction::class, 'balanceTemplate']);
+        $app->post('/api/settings/accounting-activation/opening/xlsx', [\MyInvoice\Action\Accounting\OpeningXlsxAction::class, 'balancePreview']);
+        $app->post('/api/settings/accounting-activation/opening/xlsx/analytic', [\MyInvoice\Action\Accounting\OpeningXlsxAction::class, 'createAnalytic']);
         $app->post('/api/settings/accounting-activation/opening/prefill', [AccountingActivationAction::class, 'prefillOpening']);
         $app->post('/api/settings/accounting-activation/dry-run', [AccountingActivationAction::class, 'dryRun']);
         $app->post('/api/settings/accounting-activation/execute', [AccountingActivationAction::class, 'execute']);

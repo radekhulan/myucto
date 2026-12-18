@@ -135,6 +135,7 @@
     "nonprofitTaxNative",
     "number_series",
     "number_template",
+    "openingXlsx",
     "oss_rates",
     "other_items",
     "pamica",
@@ -482,6 +483,7 @@
       "dimensions",
       "export",
       "imports",
+      "openingXlsx",
       "payroll_posting_import",
       "pohodaSchedule",
       "purchase_invoice"
@@ -491,6 +493,7 @@
       "dimensions",
       "export",
       "imports",
+      "openingXlsx",
       "payroll_posting_import",
       "pohodaSchedule",
       "purchase_invoice"
@@ -522,6 +525,7 @@
       "dimensions",
       "export",
       "imports",
+      "openingXlsx",
       "payroll_posting_import",
       "pohodaSchedule",
       "purchase_invoice"
@@ -531,6 +535,7 @@
       "dimensions",
       "export",
       "imports",
+      "openingXlsx",
       "payroll_posting_import",
       "pohodaSchedule",
       "purchase_invoice"
@@ -1354,7 +1359,8 @@
       "workReportDisplay"
     ],
     "accounting-activation": [
-      "activation"
+      "activation",
+      "openingXlsx"
     ],
     "admin-branding": [
       "settings",

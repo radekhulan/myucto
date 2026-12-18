@@ -1374,7 +1374,8 @@
         "2468_payroll_monthly_wage_holiday_compensation.sql",
         "2469_payroll_run_employment_repairs.sql",
         "2470_stock_items_sale_price_with_vat.sql",
-        "2471_purchase_invoices_advance_overpayment.sql"
+        "2471_purchase_invoices_advance_overpayment.sql",
+        "2474_opening_xlsx_import.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -1951,6 +1952,8 @@
                 "account_code": "varchar(10) NOT NULL",
                 "amount": "decimal(14,2) NOT NULL",
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "dimension_hash": "char(64) NOT NULL DEFAULT ''",
+                "dimensions": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
                 "id": "int(10) unsigned NOT NULL AUTO_INCREMENT",
                 "note": "varchar(255) NULL DEFAULT NULL",
                 "side": "enum('debit','credit') NOT NULL",
@@ -1960,10 +1963,30 @@
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
-                "uq_aob": "UNIQUE BTREE (supplier_id, account_code, side)"
+                "uq_aob_dimension": "UNIQUE BTREE (supplier_id, account_code, side, dimension_hash)"
             },
             "foreign_keys": {
                 "fk_aob_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "dimensions": "json_valid(`dimensions`)"
+            }
+        },
+        "accounting_opening_xlsx_imports": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "file_hash": "binary(32) NOT NULL",
+                "import_kind": "enum('balance','issued','purchase') NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, import_kind, file_hash)"
+            },
+            "foreign_keys": {
+                "fk_opening_xlsx_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
         },
@@ -8990,12 +9013,16 @@
                 "fx_revaluation": "tinyint(1) NOT NULL DEFAULT 0",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "note": "varchar(255) NULL DEFAULT NULL",
+                "opening_account_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "opening_amount": "decimal(14,2) NULL DEFAULT NULL",
+                "opening_fx_rate": "decimal(12,6) NULL DEFAULT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL"
             },
             "indexes": {
                 "PRIMARY": "UNIQUE BTREE (id)",
                 "fk_jedl_user": "BTREE (created_by)",
                 "idx_jedl_doc": "BTREE (supplier_id, doc_type, doc_id)",
+                "idx_jedl_opening_account": "BTREE (supplier_id, opening_account_id)",
                 "uq_jedl_entry_doc": "UNIQUE BTREE (supplier_id, entry_id, doc_type, doc_id)"
             },
             "foreign_keys": {

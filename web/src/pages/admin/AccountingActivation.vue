@@ -8,6 +8,8 @@ import { useToast } from '@/composables/useToast'
 import { useNavOrder } from '@/composables/useNavOrder'
 import { useAuthStore } from '@/stores/auth'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
+import type { OpeningBalanceXlsxPreview } from '@/api/openingXlsx'
+import OpeningBalanceXlsxImport from '@/components/settings/activation/OpeningBalanceXlsxImport.vue'
 import OpeningBalanceEditor from '@/components/settings/activation/OpeningBalanceEditor.vue'
 import BackfillReportView from '@/components/settings/activation/BackfillReportView.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
@@ -15,7 +17,7 @@ import PaginationBar from '@/components/ui/PaginationBar.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import Modal from '@/components/ui/Modal.vue'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const router = useRouter()
 const toast = useToast()
 const auth = useAuthStore()
@@ -25,6 +27,7 @@ const status = ref<ActivationStatus | null>(null)
 const currentStep = ref(1)
 const startsOn = ref(`${new Date().getFullYear()}-01-01`)
 const rows = ref<OpeningBalanceRow[]>([])
+const openingFileHash = ref<string>()
 const job = ref<BackfillJob | null>(null)
 const busy = ref(false)
 const executeConfirmed = ref(false)
@@ -44,6 +47,9 @@ function errorMessage(error: any): string {
   const payload = error?.response?.data?.error
   const code = String(payload?.code || '')
   const serverMessage = String(payload?.message ?? '').trim()
+  if (code.startsWith('opening_xlsx_') && te(`openingXlsx.error.${code}`)) {
+    return t(`openingXlsx.error.${code}`)
+  }
   if (code && !GENERIC_ERROR_CODES.has(code)) {
     const key = `activation.error.${code}`
     const translated = t(key)
@@ -229,7 +235,14 @@ function showJob(selected: BackfillJob) {
 
 async function loadOpening() {
   const draft = await activationApi.opening()
+  openingFileHash.value = undefined
   rows.value = draft.rows.map(row => ({ ...row }))
+}
+
+function loadImportedBalance(preview: OpeningBalanceXlsxPreview) {
+  rows.value = preview.rows
+  openingFileHash.value = preview.file_hash
+  invalidRow.value = null
 }
 
 async function startActivation() {
@@ -248,6 +261,7 @@ async function prefill() {
   invalidRow.value = null
   try {
     const draft = await activationApi.prefillOpening()
+    openingFileHash.value = undefined
     rows.value = draft.rows.map(row => ({ ...row }))
     toast.success(rows.value.length ? t('activation.prefill_done') : t('activation.prefill_empty'))
   } catch (error: any) {
@@ -260,7 +274,8 @@ async function saveOpening() {
   busy.value = true
   invalidRow.value = null
   try {
-    const draft = await activationApi.saveOpening(rows.value)
+    const draft = await activationApi.saveOpening(rows.value, openingFileHash.value)
+    openingFileHash.value = undefined
     rows.value = draft.rows.map(row => ({ ...row }))
     if (!draft.totals.balanced) {
       toast.error(t('activation.opening_unbalanced'))
@@ -422,6 +437,7 @@ onBeforeUnmount(() => { if (pollTimer) clearTimeout(pollTimer) })
         <div v-if="status?.locked_until" class="mb-4 rounded-lg border border-warning-500/30 bg-warning-50 px-4 py-3 text-sm text-warning-700">{{ t('activation.locked_notice', { date: status.locked_until }) }}</div>
         <div v-if="activated" class="mb-4 rounded-lg border border-primary-500/30 bg-primary-50 px-4 py-3 text-sm text-primary-700">{{ t('activation.opening_amend_hint') }}</div>
         <div v-if="!rows.length" class="mb-4 rounded-lg border border-warning-500/30 bg-warning-50 px-4 py-3 text-sm text-warning-700">{{ t('activation.opening_empty_notice') }}</div>
+        <OpeningBalanceXlsxImport :has-rows="rows.length > 0" :disabled="busy || !openingEditable" @load="loadImportedBalance" />
         <OpeningBalanceEditor v-model="rows" :invalid-index="invalidRow" />
       </template>
       <template v-else-if="currentStep === 3">
