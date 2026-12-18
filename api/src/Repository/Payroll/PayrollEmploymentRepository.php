@@ -609,6 +609,7 @@ final class PayrollEmploymentRepository
             ];
             $previousBasis = $previous['meal_entitlement_basis'] ?? (string) $employment['meal_entitlement_basis'];
             $data['meal_entitlement_basis'] ??= $previous['meal_entitlement_basis'];
+            $data['work_schedule_mode'] ??= $previous['work_schedule_mode'];
             $this->assertMonthlyTransition($previous, $data, $replaceMonthlyGross, $monthlyGrossMinor);
             $data['monthly_gross_minor'] = $data['remuneration_type'] === 'hourly' ? null : ($replaceMonthlyGross
                 ? $monthlyGrossMinor
@@ -844,6 +845,7 @@ final class PayrollEmploymentRepository
             $this->assertTermsOpenFrom($supplierId, $employmentId, (string) $data['effective_from'], null);
             $previousBasis = $previous['meal_entitlement_basis'] ?? (string) $employment['meal_entitlement_basis'];
             $data['meal_entitlement_basis'] ??= $previous['meal_entitlement_basis'] ?? null;
+            $data['work_schedule_mode'] ??= $previous['work_schedule_mode'] ?? 'shift_plan';
             if (($data['meal_entitlement_basis'] ?? $previousBasis) !== $previousBasis) {
                 $this->assertMealBasisOpen($supplierId, $employeeId, (string) $data['effective_from'], null);
             }
@@ -2407,7 +2409,7 @@ final class PayrollEmploymentRepository
                     terms.actual_start_on, terms.fixed_term_end_on,
                     terms.monthly_gross_minor, terms.remuneration_type,
                     terms.hourly_rate_minor, terms.remuneration_basis_kind, terms.remuneration_basis,
-                    terms.weekly_hours, terms.leave_entitlement_weeks_override,
+                    terms.weekly_hours, terms.work_schedule_mode, terms.leave_entitlement_weeks_override,
                     terms.probable_hourly_earning_minor,
                     terms.probable_earning_rationale,
                     terms.workload_basis_points,
@@ -2623,10 +2625,10 @@ final class PayrollEmploymentRepository
                  health_association_member,
                  jmhz_workplace_address_point_code, jmhz_workplace_street,
                  jmhz_workplace_house_number, jmhz_workplace_orientation_number,
-                 jmhz_workplace_postal_code, jmhz_state_prosecutor, meal_entitlement_basis)
+                 jmhz_workplace_postal_code, jmhz_state_prosecutor, meal_entitlement_basis, work_schedule_mode)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                      ?, ?, ?, ?, ?, ?, ?,
-                     ?, ?, ?, ?, ?, ?, ?)'
+                     ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $supplierId,
             $employmentId,
@@ -2688,6 +2690,7 @@ final class PayrollEmploymentRepository
             (int) ($data['health_association_member'] ?? false),
             ...self::workplaceAddressValues($data),
             $data['meal_entitlement_basis'] ?? null,
+            $data['work_schedule_mode'] ?? 'shift_plan',
         ]);
     }
 
@@ -2757,6 +2760,7 @@ final class PayrollEmploymentRepository
                  jmhz_workplace_address_point_code = ?, jmhz_workplace_street = ?,
                  jmhz_workplace_house_number = ?, jmhz_workplace_orientation_number = ?,
                  jmhz_workplace_postal_code = ?, jmhz_state_prosecutor = ?, meal_entitlement_basis = ?,
+                 work_schedule_mode = ?,
                  row_version = row_version + 1
                WHERE supplier_id = ? AND id = ?'
         )->execute([
@@ -2816,6 +2820,7 @@ final class PayrollEmploymentRepository
             (int) ($data['health_association_member'] ?? false),
             ...self::workplaceAddressValues($data),
             $data['meal_entitlement_basis'] ?? null,
+            $data['work_schedule_mode'] ?? 'shift_plan',
             $supplierId,
             $termsId,
         ]);

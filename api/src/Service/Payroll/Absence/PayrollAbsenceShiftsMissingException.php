@@ -17,14 +17,11 @@ final class PayrollAbsenceShiftsMissingException extends \InvalidArgumentExcepti
         public readonly int $employmentId,
         public readonly string $dateFrom,
         public readonly string $dateTo,
+        public readonly bool $calendarMissing = false,
     ) {
-        parent::__construct(sprintf(
-            'Náhrada mzdy při DPN se počítá z neodpracovaných směn, ale pracovní vztah nemá '
-            . 'v době %s až %s žádnou publikovanou směnu. Otevřete Docházku a směny a použijte '
-            . '„Rozvrhnout směny podle kalendáře“; pak nepřítomnost schvalte znovu.',
-            $dateFrom,
-            $dateTo,
-        ));
+        parent::__construct($calendarMissing
+            ? "Ke dni {$dateFrom} chybí platný rovnoměrný pracovní kalendář i publikovaná směna. V Docházce a směnách doplňte skutečný rozvrh vztahu a schválení zopakujte."
+            : "Pracovní vztah nemá v době {$dateFrom} až {$dateTo} žádnou publikovanou směnu. V Docházce a směnách zadejte skutečné směny nebo použijte „Rozvrhnout směny podle kalendáře“. Pokud kalendář chybí, založte ho podle sjednaného rozvrhu.");
     }
 
     public function period(): string

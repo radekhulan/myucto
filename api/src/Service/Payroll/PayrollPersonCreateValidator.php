@@ -207,6 +207,7 @@ final class PayrollPersonCreateValidator
                 'remuneration_basis_kind' => $input['remuneration_basis_kind'] ?? null,
                 'remuneration_basis' => $input['remuneration_basis'] ?? null,
                 'weekly_hours' => $weeklyHours,
+                'work_schedule_mode' => $input['work_schedule_mode'] ?? null,
                 /*
                  * Úvazek se dosazoval natvrdo na 10 000 bazických bodů, takže
                  * dvacetihodinový úvazek platil hned po založení za plný. Na tom

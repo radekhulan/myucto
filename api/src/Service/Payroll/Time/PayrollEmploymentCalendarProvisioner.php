@@ -164,7 +164,8 @@ final class PayrollEmploymentCalendarProvisioner
         }
         $current = $this->repository->calendar($supplierId, $employmentId, $validFrom);
         $weeklyMinutes = PayrollAbsenceRepository::weeklyMinutesFromHours($facts['weekly_hours']);
-        if (($fromTerms || $current === null) && $weeklyMinutes === null) {
+        $manualAgreement = !$fromTerms && $current === null && in_array($facts['relation_type'], self::AGREEMENTS, true);
+        if (!$manualAgreement && ($fromTerms || $current === null) && $weeklyMinutes === null) {
             throw new \InvalidArgumentException(self::issueMessage(self::ISSUE_WEEKLY_HOURS_MISSING));
         }
 
@@ -186,14 +187,16 @@ final class PayrollEmploymentCalendarProvisioner
 
 
         return [
-            'name' => $useCurrent ? $current['name'] : sprintf(self::NAME_PREFIX . '%s h týdně', self::hours($weeklyMinutes)),
+            'name' => $useCurrent ? $current['name'] : ($manualAgreement
+                ? 'Pracovní kalendář dohody'
+                : sprintf(self::NAME_PREFIX . '%s h týdně', self::hours($weeklyMinutes))),
             'timezone' => $current['timezone_name'] ?? 'Europe/Prague',
             'schedule_type' => $useCurrent ? $current['schedule_type'] : 'regular',
             'valid_from' => $validFrom,
             'valid_to' => $validTo,
             'row_version' => (int) ($current['row_version'] ?? 0),
             'month_row_version' => (int) ($month['row_version'] ?? 0),
-            'week_pattern' => $useCurrent ? $current['week_pattern'] : self::weekPattern($weeklyMinutes),
+            'week_pattern' => $useCurrent ? $current['week_pattern'] : self::weekPattern($manualAgreement ? 0 : $weeklyMinutes),
             'days' => $days,
             'month_open' => ($month['status'] ?? 'open') === 'open',
             'current_valid_from' => $current['valid_from'] ?? null,

@@ -1375,7 +1375,8 @@
         "2469_payroll_run_employment_repairs.sql",
         "2470_stock_items_sale_price_with_vat.sql",
         "2471_purchase_invoices_advance_overpayment.sql",
-        "2472_document_rounding_rules.sql"
+        "2472_document_rounding_rules.sql",
+        "2473_payroll_work_schedule_mode.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -15419,6 +15420,7 @@
                 "tax_regime": "enum('advance','withholding','foreign','manual_review') NOT NULL DEFAULT 'advance'",
                 "weekly_hours": "decimal(5,2) NULL DEFAULT NULL",
                 "work_place": "varchar(255) NULL DEFAULT NULL",
+                "work_schedule_mode": "enum('shift_plan','calendar') NOT NULL DEFAULT 'shift_plan'",
                 "workload_basis_points": "smallint(5) unsigned NOT NULL DEFAULT 10000"
             },
             "indexes": {

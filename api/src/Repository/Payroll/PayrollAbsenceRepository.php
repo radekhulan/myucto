@@ -9,6 +9,7 @@ use MyInvoice\Service\Payroll\Absence\AbsenceHolidaySegments;
 use MyInvoice\Service\Payroll\Absence\AbsenceHolidayTreatment;
 use MyInvoice\Service\Payroll\Absence\AbsenceRuleset;
 use MyInvoice\Service\Payroll\Absence\PayrollAbsenceDayCapacity;
+use MyInvoice\Service\Payroll\Absence\PayrollAbsenceShiftsMissingException;
 use MyInvoice\Service\Payroll\PayrollYearCloseGuard;
 use MyInvoice\Service\Payroll\Ruleset\PayrollRulesetProvider;
 use MyInvoice\Service\Payroll\Time\CzechHolidayCalendar;
@@ -629,6 +630,41 @@ final class PayrollAbsenceRepository
         return $stmt->fetchColumn() !== false;
     }
 
+    public function usesCalendarSchedule(int $supplierId, int $employmentId, string $from, string $to): bool
+    {
+        return $this->calendarScheduleRanges($supplierId, $employmentId, $from, $to) !== [];
+    }
+
+    /** @return list<array{effective_from:string,effective_to:?string}> */
+    private function calendarScheduleRanges(int $supplierId, int $employmentId, string $from, string $to): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT effective_from, effective_to
+               FROM payroll_employment_terms
+              WHERE supplier_id = ? AND employment_id = ? AND work_schedule_mode = 'calendar'
+                AND effective_from <= ? AND (effective_to IS NULL OR effective_to >= ?)
+              ORDER BY effective_from"
+        );
+        $stmt->execute([$supplierId, $employmentId, $to, $from]);
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function usesCalendarScheduleThroughout(int $supplierId, int $employmentId, string $from, string $to): bool
+    {
+        foreach ($this->calendarScheduleRanges($supplierId, $employmentId, $from, $to) as $range) {
+            if ($range['effective_from'] > $from) {
+                return false;
+            }
+            if ($range['effective_to'] === null || $range['effective_to'] >= $to) {
+                return true;
+            }
+            $from = (new \DateTimeImmutable($range['effective_to']))->modify('+1 day')->format('Y-m-d');
+        }
+
+        return false;
+    }
+
     /**
      * @return list<array{shift_id:?int,local_date:string,planned_minutes:int,eligible_minutes:int}>
      */
@@ -636,6 +672,7 @@ final class PayrollAbsenceRepository
         array $absence,
         bool $firstDayFullyWorked,
         AbsenceHolidayTreatment $holidayTreatment = AbsenceHolidayTreatment::Ignore,
+        bool $requireCalendarCoverage = false,
     ): array {
         if (!$this->db->hasTable('payroll_shifts')) {
             return [];
@@ -645,7 +682,7 @@ final class PayrollAbsenceRepository
             return [];
         }
 
-        return $this->segmentsBetween($absence, $bounds['from'], $bounds['window_to'], $holidayTreatment);
+        return $this->segmentsBetween($absence, $bounds['from'], $bounds['window_to'], $holidayTreatment, $requireCalendarCoverage);
     }
 
     /**
@@ -759,6 +796,7 @@ final class PayrollAbsenceRepository
         array $absence,
         bool $firstDayFullyWorked,
         bool $includeHoliday = false,
+        bool $requireCalendarCoverage = false,
     ): array {
         if (!self::isSickness($absence) || !$this->db->hasTable('payroll_shifts')) {
             return [];
@@ -777,6 +815,7 @@ final class PayrollAbsenceRepository
             $tailFrom,
             $bounds['to'],
             $includeHoliday ? AbsenceHolidayTreatment::CompensateSickness : AbsenceHolidayTreatment::Ignore,
+            $requireCalendarCoverage,
         );
     }
 
@@ -1124,10 +1163,18 @@ final class PayrollAbsenceRepository
         \DateTimeImmutable $windowFrom,
         \DateTimeImmutable $windowTo,
         AbsenceHolidayTreatment $holidayTreatment,
+        bool $requireCalendarCoverage,
     ): array {
         $utc = new \DateTimeZone('UTC');
-        $queryFrom = $windowFrom->setTime(0, 0)->setTimezone($utc)->format('Y-m-d H:i:s');
-        $queryTo = $windowTo->modify('+1 day')->setTime(0, 0)->setTimezone($utc)->format('Y-m-d H:i:s');
+        $from = $windowFrom->format('Y-m-d');
+        $to = $windowTo->format('Y-m-d');
+        $supplierId = (int) $absence['supplier_id'];
+        $employmentId = (int) $absence['employment_id'];
+        $ranges = $this->calendarScheduleRanges($supplierId, $employmentId, $from, $to);
+        $queryStart = $ranges === [] ? $windowFrom : $windowFrom->modify('-1 day');
+        $queryEnd = $ranges === [] ? $windowTo : $windowTo->modify('+1 day');
+        $queryFrom = $queryStart->setTime(0, 0)->setTimezone($utc)->format('Y-m-d H:i:s');
+        $queryTo = $queryEnd->modify('+1 day')->setTime(0, 0)->setTimezone($utc)->format('Y-m-d H:i:s');
         $stmt = $this->db->pdo()->prepare(
             "SELECT id, starts_at_utc, ends_at_utc, timezone_name, break_minutes
                FROM payroll_shifts
@@ -1143,61 +1190,95 @@ final class PayrollAbsenceRepository
         ]);
 
         $segments = [];
-        $remainingByDate = PayrollAbsenceDayCapacity::partialDays($absence);
+        $publishedDates = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $shiftTimezone = new \DateTimeZone((string) $row['timezone_name']);
             $start = new \DateTimeImmutable((string) $row['starts_at_utc'], $utc);
             $end = new \DateTimeImmutable((string) $row['ends_at_utc'], $utc);
             $localDate = $start->setTimezone($shiftTimezone)->format('Y-m-d');
-            if ($localDate < $windowFrom->format('Y-m-d') || $localDate > $windowTo->format('Y-m-d')) {
+            if ($localDate < $from || $localDate > $to) {
                 continue;
             }
+            $publishedDates[$localDate] = true;
             $minutes = intdiv($end->getTimestamp() - $start->getTimestamp(), 60)
                 - (int) $row['break_minutes'];
             if ($minutes <= 0) {
-                continue;
-            }
-            $eligible = $minutes;
-            if (array_key_exists($localDate, $remainingByDate)) {
-                $eligible = min($eligible, $remainingByDate[$localDate]);
-                $remainingByDate[$localDate] -= $eligible;
-            }
-            if ($eligible <= 0) {
                 continue;
             }
             $segments[] = [
                 'shift_id' => (int) $row['id'],
                 'local_date' => $localDate,
                 'planned_minutes' => $minutes,
-                'eligible_minutes' => $eligible,
             ];
         }
 
-        if ($holidayTreatment === AbsenceHolidayTreatment::Ignore) {
-            return $segments;
+        $calendarDates = [];
+        foreach ($ranges as $range) {
+            $start = max($from, $range['effective_from']);
+            $end = min($to, $range['effective_to'] ?? $to);
+            for ($day = new \DateTimeImmutable($start); $day->format('Y-m-d') <= $end; $day = $day->modify('+1 day')) {
+                $date = $day->format('Y-m-d');
+                if (!isset($publishedDates[$date])) {
+                    $calendarDates[] = $date;
+                }
+            }
+        }
+        $holidays = $ranges !== [] || $holidayTreatment !== AbsenceHolidayTreatment::Ignore
+            ? PayrollWorkCalendarSchedule::holidaysBetween($this->holidayCalendar, $from, $to)
+            : [];
+        $calendar = new PayrollWorkCalendarSchedule($this->db);
+        $regularDays = $calendar->regularDays($supplierId, $employmentId, $calendarDates, $holidays);
+        foreach ($calendarDates as $date) {
+            if ($requireCalendarCoverage && !isset($regularDays[$date])) {
+                throw new PayrollAbsenceShiftsMissingException(
+                    $employmentId,
+                    $date,
+                    $date,
+                    calendarMissing: true,
+                );
+            }
+            $minutes = $regularDays[$date]['work'] ?? 0;
+            if ($minutes > 0) {
+                $segments[] = ['shift_id' => null, 'local_date' => $date, 'planned_minutes' => $minutes];
+            }
+        }
+        if ($calendarDates !== []) {
+            usort($segments, static fn (array $a, array $b): int => $a['local_date'] <=> $b['local_date']);
         }
 
-        $holidays = PayrollWorkCalendarSchedule::holidaysBetween(
-            $this->holidayCalendar,
-            $windowFrom->format('Y-m-d'),
-            $windowTo->format('Y-m-d'),
-        );
-        if ($holidays === []) {
+        $eligibleSegments = [];
+        $remainingByDate = PayrollAbsenceDayCapacity::partialDays($absence);
+        foreach ($segments as $segment) {
+            $date = $segment['local_date'];
+            $eligible = $segment['planned_minutes'];
+            if (array_key_exists($date, $remainingByDate)) {
+                $eligible = min($eligible, $remainingByDate[$date]);
+                $remainingByDate[$date] -= $eligible;
+            }
+            if ($eligible > 0) {
+                $eligibleSegments[] = $segment + ['eligible_minutes' => $eligible];
+            }
+        }
+        $segments = $eligibleSegments;
+        if ($holidayTreatment === AbsenceHolidayTreatment::Ignore || $holidays === []) {
             return $segments;
         }
         if ($holidayTreatment === AbsenceHolidayTreatment::ExcludeFromLeave) {
             return AbsenceHolidaySegments::excludeFromLeave($segments, $holidays);
         }
 
-        return AbsenceHolidaySegments::compensateSickness(
-            $segments,
-            (new PayrollWorkCalendarSchedule($this->db))->plannedMinutes(
-                (int) $absence['supplier_id'],
-                (int) $absence['employment_id'],
-                array_keys($holidays),
-            ),
-            $remainingByDate,
-        );
+        $legacyHolidays = array_diff(array_keys($holidays), $calendarDates);
+        if ($ranges !== []) {
+            $legacyHolidays = array_diff($legacyHolidays, array_keys($publishedDates));
+        }
+        $holidayMinutes = $calendar->plannedMinutes($supplierId, $employmentId, $legacyHolidays);
+        foreach ($regularDays as $date => $day) {
+            if ($day['holiday'] > 0) {
+                $holidayMinutes[$date] = $day['holiday'];
+            }
+        }
+
+        return AbsenceHolidaySegments::compensateSickness($segments, $holidayMinutes, $remainingByDate);
     }
 
     private function assertApprovedAverage(

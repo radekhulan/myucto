@@ -81,6 +81,73 @@ final class PayrollWorkCalendarSchedule
     }
 
     /**
+     * @param list<string> $dates
+     * @param array<string,mixed> $holidays
+     * @return array<string,array{work:int,holiday:int}> datum => minuty, včetně volna
+     */
+    public function regularDays(int $supplierId, int $employmentId, array $dates, array $holidays): array
+    {
+        if ($dates === [] || !$this->db->hasTable('payroll_work_calendars')) {
+            return [];
+        }
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT id, valid_from, valid_to, week_pattern, schedule_type
+               FROM payroll_work_calendars
+              WHERE supplier_id = ? AND employment_id = ?
+                AND valid_from <= ? AND (valid_to IS NULL OR valid_to >= ?)
+              ORDER BY valid_from DESC, id DESC'
+        );
+        $stmt->execute([$supplierId, $employmentId, max($dates), min($dates)]);
+        $versions = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        if ($versions === []) {
+            return [];
+        }
+
+        $ids = array_column($versions, 'id');
+        $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT calendar_id, day_date, day_kind, planned_minutes
+               FROM payroll_calendar_days
+              WHERE supplier_id = ? AND calendar_id IN ({$placeholders})
+                AND day_date BETWEEN ? AND ?"
+        );
+        $stmt->execute([$supplierId, ...$ids, min($dates), max($dates)]);
+        $overrides = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $overrides[$row['calendar_id']][$row['day_date']] = $row;
+        }
+        foreach ($versions as &$version) {
+            $version['week_pattern'] = json_decode($version['week_pattern'], true);
+        }
+        unset($version);
+
+        $days = [];
+        foreach ($dates as $date) {
+            foreach ($versions as $version) {
+                if ($date < $version['valid_from'] || ($version['valid_to'] !== null && $date > $version['valid_to'])) {
+                    continue;
+                }
+                if ($version['schedule_type'] !== 'regular') {
+                    break;
+                }
+                $weekday = (int) (new \DateTimeImmutable($date))->format('N');
+                $planned = (int) ($version['week_pattern'][$weekday] ?? 0);
+                $override = $overrides[$version['id']][$date] ?? null;
+                $holiday = isset($holidays[$date]);
+                $kind = $override['day_kind'] ?? ($holiday ? 'holiday' : 'workday');
+                $minutes = (int) ($override['planned_minutes'] ?? $planned);
+                $days[$date] = [
+                    'work' => $kind === 'workday' ? $minutes : 0,
+                    'holiday' => $holiday && $kind === 'holiday' ? $planned : 0,
+                ];
+                break;
+            }
+        }
+
+        return $days;
+    }
+
+    /**
      * Svátky v uzavřeném rozsahu dat.
      *
      * @return array<string,array{code:string,name:string}>

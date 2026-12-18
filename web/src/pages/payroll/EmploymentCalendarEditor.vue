@@ -9,7 +9,10 @@ import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { useToast } from '@/composables/useToast'
 import { todayIso } from './employmentLifecycleUi'
 
-const props = defineProps<{ employmentId: number; startDate: string | null; endDate: string | null }>()
+const props = defineProps<{
+  employmentId: number; startDate: string | null; endDate: string | null; date?: string; label?: string
+}>()
+const emit = defineEmits<{ saved: [] }>()
 const { t } = useI18n()
 const toast = useToast()
 const days = [1, 2, 3, 4, 5, 6, 7]
@@ -26,7 +29,7 @@ const blocked = computed(() => {
 })
 
 function show() {
-  const today = todayIso()
+  const today = props.date ?? todayIso()
   effectiveOn.value = props.startDate && props.startDate > today ? props.startDate
     : props.endDate && props.endDate < today ? props.endDate : today
   open.value = true
@@ -59,6 +62,7 @@ async function save() {
     await payrollApi.saveTimeCalendar(props.employmentId, payload)
     toast.success(t('payroll.time.calendar.saved'))
     open.value = false
+    emit('saved')
   } catch (failure) {
     error.value = apiErrorMessage(failure, t('payroll.time.calendar.failed'))
   } finally {
@@ -70,9 +74,9 @@ async function save() {
 <template>
   <button type="button" :class="btnOutline('neutral')" data-test="employment-calendar-editor" @click="show">
     <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.calendar" /></svg>
-    {{ t('payroll.time.calendar.edit_schedule') }}
+    {{ label ?? t('payroll.time.calendar.edit_schedule') }}
   </button>
-  <Modal v-if="open" :title="t('payroll.time.calendar.edit_schedule')" width-class="max-w-lg" @close="!saving && (open = false)">
+  <Modal v-if="open" :title="label ?? t('payroll.time.calendar.edit_schedule')" width-class="max-w-lg" @close="!saving && (open = false)">
     <form class="space-y-4" data-test="employment-calendar-form" @submit.prevent="save">
       <label class="block max-w-xs text-sm font-medium text-neutral-700">
         {{ t('payroll.time.calendar.valid_from') }}
