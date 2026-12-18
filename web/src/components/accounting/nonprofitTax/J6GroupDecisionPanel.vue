@@ -72,6 +72,8 @@ const message = ref('')
 const conflict = ref(false)
 /** Otisk snímku podkladů, nad kterým proběhlo poslední úspěšné ověření (porovná ho hláška konfliktu). */
 let checkedSnapshot: string | undefined
+/** Otisk šablony posledního úspěšného ověření (zapsat jde jen ji). */
+const checkedKey = ref<string | null>(null)
 const resultBox = ref<HTMLElement | null>(null)
 
 const kind = computed(() => groupDecisionKind(props.group))
@@ -107,7 +109,8 @@ const phase = writer.phase
 const running = computed(() => phase.value === 'checking' || phase.value === 'writing')
 const target = computed(() => selected.value ? selected.value.size : props.group.writable)
 const canCheck = computed(() => props.editable && !props.busy && !running.value && !!props.schema && !!kind.value && perRow.value.length === 0 && target.value > 0)
-const canWrite = computed(() => props.editable && !props.busy && phase.value === 'checked' && !!writer.result.value && writer.result.value.refused === 0 && writer.result.value.writable > 0)
+const canWrite = computed(() => props.editable && !props.busy && phase.value === 'checked' && checkedKey.value === templateKey.value
+  && !!writer.result.value && writer.result.value.refused === 0 && writer.result.value.writable > 0)
 const subtitle = computed(() => t('nonprofitTaxJ6.groups.panelSubtitle', { rows: props.group.rows, decided: props.group.decided, amount: money(locale.value, props.group.amount_cents) }))
 
 function options(field: J6DecisionFactField | J6DecisionTopField, key: string): string[] {
@@ -118,14 +121,14 @@ function problem(key: string): string {
   return problems.value[key] ?? ''
 }
 function presetTitle() {
-  if (titles.value.length === 1 && title.value !== titles.value[0]) title.value = autoFilled.title = titles.value[0]!
+  if (titles.value.length === 1 && title.value !== titles.value[0]) title.value = titles.value[0]!
 }
 /** Jediná přípustná hodnota konečného režimu nebo způsobu se doplní sama, nepřípustná se vyprázdní (jako editor řádku). */
 function presetFixedTop() {
   for (const [key, field] of [['final_regime', finalRegime.value], ['final_method', finalMethod.value]] as const) {
     if (!field) continue
     const list = options(field, key)
-    if (list.length === 1) values.value[key] = autoFilled[key] = list[0]!
+    if (list.length === 1) values.value[key] = list[0]!
     else if (values.value[key] && !list.includes(values.value[key]!)) values.value[key] = ''
   }
 }
@@ -134,21 +137,19 @@ watch(() => [finalRegime.value, finalMethod.value].map((field, index) => field ?
 watch(facts, list => {
   for (const field of list) if (values.value[field.key] === undefined) values.value[field.key] = ''
 }, { immediate: true })
-/** Hodnoty, které doplnila jediná přípustná volba (titul, konečný režim, způsob), ne uživatel. */
-const autoFilled: Record<string, string> = {}
 /**
- * Otisk šablony a výběru. Prázdná pole ani hodnoty doplněné jedinou přípustnou volbou se nepočítají: schéma převzaté
- * po konfliktu (obnova s jiným postavením) doplní nové pole prázdné nebo jedinou volbou a šablonu uživatele tím nemění.
+ * Otisk šablony a výběru. Prázdná pole se nepočítají (šablona je neodesílá): schéma převzaté po konfliktu doplní nové pole
+ * prázdné a šablona se tím nemění. Doplní-li schéma hodnotu (jediná přípustná volba), je to jiná šablona a ověří se znovu.
  */
-const templateKey = computed(() => JSON.stringify([title.value === autoFilled.title ? '' : title.value, Object.entries(values.value)
-  .filter(([key, value]) => value !== '' && value !== undefined && value !== autoFilled[key])
+const templateKey = computed(() => JSON.stringify([title.value, Object.entries(values.value)
+  .filter(([, value]) => value !== '' && value !== undefined)
   .sort(([a], [b]) => a.localeCompare(b)), deductibleChoice.value, selected.value ? [...selected.value].sort() : null]))
-// Změna šablony nebo výběru zneplatní předchozí ověření: zapsat jde jen to, co se právě ověřilo. Hláška i nabídka
-// pokračování patřily předchozímu ověření nebo zápisu, nová šablona začíná ověřením.
+// Změna šablony nebo výběru zneplatní předchozí ověření: hláška i nabídka pokračování patřily předchozímu ověření nebo
+// zápisu, nová šablona začíná ověřením. Zapsat jde jen šablonu s otiskem ověření (canWrite), i když se změnila během běhu.
 watch(templateKey, () => {
-  if (running.value) return
   problems.value = {}
   excluded.value = null
+  if (running.value) return
   checkedSnapshot = undefined
   message.value = ''
   conflict.value = false
@@ -225,8 +226,10 @@ async function check(revision = props.draft.revision_no, snapshot = props.draft.
   if (!payload) return
   message.value = ''
   conflict.value = false
+  // Otisk šablony, kterou ověření skutečně sestavilo: změna formuláře během běhu (převzaté schéma) zápis nepustí.
+  const key = templateKey.value
   const result = await writer.check({ group: props.group.key, template: payload, deductible: deductibleValue.value, selected: selected.value, excluded: excluded.value }, revision)
-  if (result) checkedSnapshot = snapshot
+  if (result) { checkedSnapshot = snapshot; checkedKey.value = key }
   if (!result && writer.failure.value) failedWith(writer.failure.value)
   // Výsledek je pod formulářem: bez posunu by odmítnuté řádky zůstaly mimo viditelnou část panelu.
   if (result) void nextTick(() => resultBox.value?.scrollIntoView?.({ block: 'nearest' }))

@@ -410,7 +410,7 @@ describe('J6GroupDecisionPanel', () => {
     expect(find(wrapper, 'group-error').text()).toBe('nonprofitTaxJ6.groups.conflictSnapshot')
   })
 
-  it('keeps the conflict message when the adopted schema fills its only allowed value', async () => {
+  it('asks for a new check when the adopted schema fills its only allowed value (a different template)', async () => {
     mocks.patchDecisions.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
     mocks.getDraft.mockResolvedValue({ draft: { id: 11, revision_no: 5 }, capabilities: {} })
     const wrapper = render()
@@ -419,12 +419,33 @@ describe('J6GroupDecisionPanel', () => {
     await flushPromises()
     await find(wrapper, 'group-write').trigger('click')
     await flushPromises()
-    // Nové postavení připouští jediný způsob zdanění: panel ho doplní sám, šablonu uživatele to nemění.
+    // Nové postavení připouští jediný způsob zdanění: panel ho doplní sám, šablona je jiná a ověří se znovu.
     const single: J6DecisionTitleFields = { top: { ...top, final_method: { required: true, allowed: true, type: 'enum', values: ['return'] } }, facts: [] }
     await wrapper.setProps({ schema: { ...schema, expense: kindSchema(['cost', 'excluded_cost'], { cost: single, excluded_cost: excluded }) } } as never)
     await flushPromises()
-    expect(find(wrapper, 'group-error').text()).toBe('nonprofitTaxJ6.groups.conflict')
-    expect(find(wrapper, 'group-resume').exists()).toBe(true)
+    expect(find(wrapper, 'group-error').exists()).toBe(false)
+    expect(find(wrapper, 'group-resume').exists()).toBe(false)
+    expect(find(wrapper, 'group-check').attributes('disabled')).toBeUndefined()
+  })
+
+  it('fills the only title of a kind on open', () => {
+    const wrapper = render({ schema: { ...schema, expense: kindSchema(['cost'], { cost }) } })
+    expect((find(wrapper, 'group-title').element as HTMLSelectElement).value).toBe('cost')
+    expect(find(wrapper, 'group-title').attributes('disabled')).toBeDefined()
+  })
+
+  it('does not offer to write a check whose template changed while it ran', async () => {
+    let release: (value: unknown) => void = () => undefined
+    mocks.sourceGroupCheck.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    // Během ověření převezme panel schéma s jedinou volbou způsobu zdanění: formulář ukazuje jinou šablonu, než se ověřuje.
+    const single: J6DecisionTitleFields = { top: { ...top, final_method: { required: true, allowed: true, type: 'enum', values: ['return'] } }, facts: [] }
+    await wrapper.setProps({ schema: { ...schema, expense: kindSchema(['cost', 'excluded_cost'], { cost: single, excluded_cost: excluded }) } } as never)
+    release({ revision: 4, checked: 3, refused: 0, errors: [], decisions: [decision('line:1'), decision('line:2'), decision('line:3')], lines: {} })
+    await flushPromises()
+    expect(find(wrapper, 'group-write').exists() && find(wrapper, 'group-write').attributes('disabled') === undefined).toBe(false)
   })
 
   it('compares a conflict of a changed template with the current snapshot, not the one of the former template', async () => {

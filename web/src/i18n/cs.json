@@ -49357,7 +49357,7 @@
       "showRows": "Zobrazit řádky",
       "blocked": {
         "readOnly": "Skupinové rozhodnutí je dostupné jen v konceptu, který smíte upravovat.",
-        "profileConflict": "Postavení konceptu nesouhlasí s potvrzeným právním profilem. Nejdřív koncept obnovte, převezme aktuální postavení.",
+        "profileConflict": "Postavení konceptu nesouhlasí s potvrzeným právním profilem nebo modulem SVJ. Nejdřív koncept obnovte, převezme aktuální postavení.",
         "notAllowed": "Skupinové rozhodování teď nejde: {reason}",
         "sourceIncomplete": "Podklad konceptu není úplný. Nejdřív vyřešte zjištění v podkladech a koncept obnovte, pak půjde rozhodovat po skupinách.",
         "proposals": "Koncept má nevyřízené návrhy z obnovy. Nejdřív je převezměte nebo zamítněte, pak půjde rozhodovat po skupinách.",

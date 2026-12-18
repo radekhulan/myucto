@@ -46602,7 +46602,7 @@
       "showRows": "Show rows",
       "blocked": {
         "readOnly": "Group decisions are only available in a draft you may edit.",
-        "profileConflict": "The draft posture does not match the confirmed legal profile. Restore the draft first; it takes over the current posture.",
+        "profileConflict": "The draft posture does not match the confirmed legal profile or the SVJ module. Restore the draft first; it takes over the current posture.",
         "notAllowed": "Group decisions are not available now: {reason}",
         "sourceIncomplete": "The draft source is incomplete. Resolve the source findings and restore the draft first, then you can decide by groups.",
         "proposals": "The draft has pending restore proposals. Apply or dismiss them first, then you can decide by groups.",
