@@ -25,11 +25,12 @@ use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules;
  *   null = nezjišťováno (odpověď úprav): náhled ani potvrzení se nenabídnou, klient ponechá poslední zjištěný stav,
  * - pending_proposals: nevyřízené návrhy přenosu po obnově.
  *
- * Matice kopíruje skutečné chování: náhled stav období nekontroluje (jen výpočet), potvrzení ano.
+ * Matice kopíruje skutečné chování: náhled stav období nekontroluje (jen výpočet), potvrzení ano. Skupinové rozhodování
+ * (`group`, ověření šablony skupiny) má podmínky náhledu a otevřené období, protože ověřuje šablonu k zápisu.
  */
 final class J6DraftAvailability
 {
-    public const array ACTIONS = ['open', 'restore', 'reset', 'pin', 'preview', 'confirm', 'resolve'];
+    public const array ACTIONS = ['open', 'restore', 'reset', 'pin', 'preview', 'confirm', 'resolve', 'group'];
 
     /** @return array<string, array{allowed: bool, code: ?string, message: ?string}> */
     public static function evaluate(array $state): array

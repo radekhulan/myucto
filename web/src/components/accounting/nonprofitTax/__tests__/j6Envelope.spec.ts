@@ -41,6 +41,15 @@ describe('J6 envelope after a draft edit', () => {
     expect(merged.actions?.preview).toEqual(allowed)
   })
 
+  it('keeps the last known group action of the same snapshot when the edit skipped the probe', () => {
+    const locked: J6ActionCapability = { allowed: false, code: 'nonprofit_tax_legal_profile_conflict', message: 'Syntetický konflikt.' }
+    const before = env(1, 'a', caps({ actions: actions({ group: locked }) }))
+    const after = env(1, 'a', caps({ ...skipped, actions: actions({ preview: unchecked, confirm: unchecked, group: unchecked }) }))
+    expect(mergeJ6Envelope(before, after).capabilities.actions?.group).toEqual(locked)
+    // Starší odpověď bez příznaku skupin ho nevyrobí.
+    expect(mergeJ6Envelope(env(1, 'a', changed), env(1, 'a', skipped)).capabilities.actions?.group).toBeUndefined()
+  })
+
   it('keeps a server reason that the edit itself found (pending proposals) instead of the earlier state', () => {
     const pending: J6ActionCapability = { allowed: false, code: 'nonprofit_tax_draft_proposals_pending', message: 'Vyřiďte návrhy.' }
     const next = caps({ rules_checked: false, can_preview: false, can_confirm: false, actions: actions({ preview: pending, confirm: pending }) })

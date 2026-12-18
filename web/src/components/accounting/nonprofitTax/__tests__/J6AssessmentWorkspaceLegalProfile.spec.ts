@@ -247,7 +247,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     const blocked = { allowed: false, code: 'nonprofit_tax_draft_proposals_pending', message: 'x' }
     const allowed = { allowed: true, code: null, message: null }
     pending.capabilities = { ...pending.capabilities, can_preview: false, can_confirm: false, pending_proposals: 1, source_stale: false,
-      actions: { open: allowed, restore: blocked, reset: allowed, pin: blocked, preview: blocked, confirm: blocked, resolve: allowed } }
+      actions: { open: allowed, restore: blocked, reset: allowed, pin: blocked, preview: blocked, confirm: blocked, resolve: allowed, group: blocked } }
     api.currentDraft.mockResolvedValue(pending)
     api.proposals.mockResolvedValue({ draft: pending.draft, rows: [{ record_kind: 'decision', record_key: 'line:5', candidate_key: 'line:5',
       reason: 'changed', payload: { title: 'business' }, detail: { row: null, title: 'business' }, created_revision: 3 }], after: null })
@@ -805,7 +805,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     const pending = envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } }))
     const locked = { allowed: false, code: 'nonprofit_tax_period_locked', message: 'Zamčeno.' }
     pending.capabilities = { ...pending.capabilities, can_preview: false, can_confirm: false, pending_proposals: 1, source_stale: false,
-      actions: { open: locked, restore: locked, reset: locked, pin: locked, preview: locked, confirm: locked, resolve: locked } }
+      actions: { open: locked, restore: locked, reset: locked, pin: locked, preview: locked, confirm: locked, resolve: locked, group: locked } }
     api.currentDraft.mockResolvedValue(pending)
     api.proposals.mockResolvedValue({ draft: pending.draft, rows: [{ record_kind: 'decision', record_key: 'line:5', candidate_key: 'line:5',
       reason: 'changed', payload: { title: 'business' }, detail: { row: null, title: 'business' }, created_revision: 3 }], after: null })
@@ -822,7 +822,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     const allowed = { allowed: true, code: null, message: null }
     const pending = { allowed: false, code: 'nonprofit_tax_draft_proposals_pending', message: 'Nevyřízené návrhy.' }
     outdated.capabilities = { ...outdated.capabilities, pending_proposals: 0, source_stale: false,
-      actions: { open: allowed, restore: allowed, reset: allowed, pin: pending, preview: allowed, confirm: allowed, resolve: allowed } }
+      actions: { open: allowed, restore: allowed, reset: allowed, pin: pending, preview: allowed, confirm: allowed, resolve: allowed, group: pending } }
     api.currentDraft.mockResolvedValue(outdated)
     const w = render()
     await flushPromises()

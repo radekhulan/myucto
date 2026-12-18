@@ -70,6 +70,8 @@ const problems = ref<Record<string, string>>({})
 const message = ref('')
 /** Poslední chyba byla souběžná změna konceptu: pokračování nejdřív načte aktuální koncept. */
 const conflict = ref(false)
+/** Otisk snímku podkladů, nad kterým proběhlo poslední úspěšné ověření (porovná ho hláška konfliktu). */
+let checkedSnapshot: string | undefined
 const resultBox = ref<HTMLElement | null>(null)
 
 const kind = computed(() => groupDecisionKind(props.group))
@@ -132,16 +134,23 @@ watch(() => [finalRegime.value, finalMethod.value].map((field, index) => field ?
 watch(facts, list => {
   for (const field of list) if (values.value[field.key] === undefined) values.value[field.key] = ''
 }, { immediate: true })
-// Změna šablony nebo výběru zneplatní předchozí ověření: zapsat jde jen to, co se právě ověřilo.
+// Změna šablony nebo výběru zneplatní předchozí ověření: zapsat jde jen to, co se právě ověřilo. Přerušený zápis zůstane
+// k pokračování (to šablonu ověří znovu): změnu pole může udělat i převzaté schéma po konfliktu (obnova s jiným postavením).
 watch([title, values, deductibleChoice, selected], () => {
   problems.value = {}
   excluded.value = null
+  if (!running.value && phase.value !== 'idle' && phase.value !== 'stopped') writer.reset()
+}, { deep: true })
+/**
+ * Úprava šablony nebo výběru uživatelem: hláška i nabídka pokračování patřily předchozímu ověření nebo zápisu, nová šablona
+ * začíná ověřením. Jen uživatelská změna (událost formuláře), ne doplnění polí ze schématu po převzetí konceptu.
+ */
+function userEdited() {
   if (running.value) return
-  // Hláška i nabídka pokračování patřily předchozímu ověření nebo zápisu: nová šablona začíná ověřením.
   message.value = ''
   conflict.value = false
   if (phase.value !== 'idle') writer.reset()
-}, { deep: true })
+}
 watch(running, value => emit('running', value))
 // Zavřený panel smyčku ukončí (useJ6GroupWrite); plocha nesmí zůstat ve stavu „probíhá zápis“.
 onBeforeUnmount(() => { if (running.value) emit('running', false) })
@@ -162,9 +171,9 @@ function failedWith(value: unknown) {
   message.value = conflict.value ? t('nonprofitTaxJ6.groups.conflict') : messageOf(value)
   if (code === 'nonprofit_tax_draft_source_stale' || code === 'nonprofit_tax_draft_rules_changed') emit('failed', value)
   if (!conflict.value) return
-  // Snímek podkladů z doby ověření: jiný snímek po načtení (obnova konceptu v jiné záložce) panel řekne zvlášť,
-  // protože pokračování pak ověří šablonu nad jinými řádky, než jaké uživatel viděl.
-  const snapshot = props.draft.source_input_hash
+  // Snímek podkladů z doby ověření (plocha mohla mezitím převzít obnovený koncept): jiný snímek po načtení panel řekne
+  // zvlášť, protože pokračování pak ověří šablonu nad jinými řádky, než jaké uživatel viděl.
+  const snapshot = checkedSnapshot ?? props.draft.source_input_hash
   void nonprofitTaxJ6Api.getDraft(props.supplierId, props.periodId, props.draft.id).then(envelope => {
     if (envelope.draft && envelope.draft.source_input_hash !== snapshot && conflict.value) message.value = t('nonprofitTaxJ6.groups.conflictSnapshot')
     emit('changed', envelope)
@@ -202,13 +211,14 @@ function template(): J6TaxDecision | null {
   return Object.keys(found).length ? null : payload
 }
 
-async function check(revision = props.draft.revision_no) {
+async function check(revision = props.draft.revision_no, snapshot = props.draft.source_input_hash) {
   if (!canCheck.value) return
   const payload = template()
   if (!payload) return
   message.value = ''
   conflict.value = false
   const result = await writer.check({ group: props.group.key, template: payload, deductible: deductibleValue.value, selected: selected.value, excluded: excluded.value }, revision)
+  if (result) checkedSnapshot = snapshot
   if (!result && writer.failure.value) failedWith(writer.failure.value)
   // Výsledek je pod formulářem: bez posunu by odmítnuté řádky zůstaly mimo viditelnou část panelu.
   if (result) void nextTick(() => resultBox.value?.scrollIntoView?.({ block: 'nearest' }))
@@ -222,7 +232,7 @@ async function excludeRefused() {
   if (!result || !result.refused || !result.writable || running.value) return
   excluded.value = new Set([...(excluded.value ?? []), ...result.refusedIds])
   writer.reset()
-  await check(result.revision)
+  await check(result.revision, checkedSnapshot)
 }
 async function write() {
   if (!canWrite.value) return
@@ -243,10 +253,11 @@ async function resume() {
     const envelope = await nonprofitTaxJ6Api.getDraft(props.supplierId, props.periodId, props.draft.id)
     emit('changed', envelope)
     writer.reset()
-    await check(envelope.draft.revision_no)
+    await check(envelope.draft.revision_no, envelope.draft.source_input_hash)
   } catch (value) { failedWith(value) }
 }
 function pickDone(ids: Set<string> | null) {
+  userEdited()
   selected.value = ids
   picking.value = false
 }
@@ -261,7 +272,7 @@ const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error =
   <Drawer :title="t('nonprofitTaxJ6.groups.panelTitle', { group: label })" :subtitle="subtitle" width-class="max-w-2xl" @close="close">
     <J6GroupRowPicker v-if="picking" :supplier-id="supplierId" :period-id="periodId" :draft-id="draft.id" :group="group" :selected="selected"
       @done="pickDone" @cancel="picking = false" @failed="value => emit('failed', value)" />
-    <div v-else class="space-y-4" data-test="group-panel">
+    <div v-else class="space-y-4" data-test="group-panel" @input="userEdited" @change="userEdited">
       <p v-if="!schema" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ t('nonprofitTaxJ6.decisionNeedsProfile') }}</p>
       <template v-else>
         <p class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.groups.panelHint') }}</p>

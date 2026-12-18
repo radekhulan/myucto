@@ -72,10 +72,12 @@ export function topCounts(map: Record<string, number>, limit = 5): { items: [str
   return { items: sorted.slice(0, limit), other: sorted.slice(limit).reduce((sum, [, count]) => sum + count, 0) }
 }
 
-export type J6GroupBlock = 'readOnly' | 'sourceIncomplete' | 'proposals' | 'sourceStale' | 'rulesChanged' | 'sourceNotCaptured' | 'noSchema'
+export type J6GroupBlock = 'readOnly' | 'sourceIncomplete' | 'proposals' | 'sourceStale' | 'rulesChanged' | 'sourceNotCaptured' | 'noSchema' | 'notAllowed'
 /**
  * Proč skupinový zápis nejde (null = jde): jen u úplného podkladu bez čekajících návrhů obnovy, nad aktuálním snímkem
- * a pravidly, s právem úprav a se zvoleným postavením (schéma rozhodnutí).
+ * a pravidly, s právem úprav a se zvoleným postavením (schéma rozhodnutí). Ostatní důvody serveru (příznak
+ * `actions.group`, např. konflikt s právním profilem nebo uzamčené období) jsou `notAllowed` s důvodem ze serveru;
+ * `rules_unchecked` po úpravě konceptu blokaci nedělá (stav pravidel zná plocha z posledního načtení).
  */
 export function groupBlock(capabilities: J6Capabilities | null | undefined, editable: boolean, hasSchema: boolean): J6GroupBlock | null {
   if (!editable || !capabilities?.can_edit) return 'readOnly'
@@ -86,6 +88,8 @@ export function groupBlock(capabilities: J6Capabilities | null | undefined, edit
   if (!capabilities.source_complete) return 'sourceIncomplete'
   if ((capabilities.pending_proposals ?? 0) > 0) return 'proposals'
   if (!hasSchema) return 'noSchema'
+  const group = capabilities.actions?.group
+  if (group && !group.allowed && group.code !== 'nonprofit_tax_draft_rules_unchecked') return 'notAllowed'
   return null
 }
 

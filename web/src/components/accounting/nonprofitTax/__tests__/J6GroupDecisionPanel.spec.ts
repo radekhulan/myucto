@@ -331,6 +331,38 @@ describe('J6GroupDecisionPanel', () => {
     expect(find(wrapper, 'group-error').text()).toBe('nonprofitTaxJ6.groups.conflictSnapshot')
   })
 
+  it('compares the snapshot of the check, not the one the page adopted before the write', async () => {
+    mocks.patchDecisions.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
+    const wrapper = render({ draft: { id: 11, revision_no: 4, source_input_hash: 'snapshot-a' } })
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    // Plocha mezi ověřením a zápisem převezme obnovený koncept: otisk z doby ověření zůstává ten, který uživatel viděl.
+    await wrapper.setProps({ draft: { id: 11, revision_no: 6, source_input_hash: 'snapshot-b' } } as never)
+    mocks.getDraft.mockResolvedValueOnce({ draft: { id: 11, revision_no: 6, source_input_hash: 'snapshot-b' }, capabilities: {} })
+    await find(wrapper, 'group-write').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-error').text()).toBe('nonprofitTaxJ6.groups.conflictSnapshot')
+  })
+
+  it('keeps the conflict message and the resume offer when the adopted schema adds a field', async () => {
+    mocks.patchDecisions.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
+    mocks.getDraft.mockResolvedValue({ draft: { id: 11, revision_no: 5 }, capabilities: {} })
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    await find(wrapper, 'group-write').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-error').text()).toBe('nonprofitTaxJ6.groups.conflict')
+    // Obnova s jiným postavením: nové schéma doplní pole šablony bez zásahu uživatele.
+    const extra: J6DecisionTitleFields = { top, facts: [{ key: 'qualifying_membership', type: 'boolean', required: false }] }
+    await wrapper.setProps({ schema: { ...schema, expense: kindSchema(['cost', 'excluded_cost'], { cost: extra, excluded_cost: excluded }) } } as never)
+    await flushPromises()
+    expect(find(wrapper, 'group-error').text()).toBe('nonprofitTaxJ6.groups.conflict')
+    expect(find(wrapper, 'group-resume').exists()).toBe(true)
+  })
+
   it('cannot be closed while the rows are being written, only stopped', async () => {
     let release: (value: unknown) => void = () => undefined
     mocks.patchDecisions.mockReturnValueOnce(new Promise(resolve => { release = resolve }))

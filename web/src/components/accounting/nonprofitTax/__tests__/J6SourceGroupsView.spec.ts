@@ -76,6 +76,13 @@ describe('J6SourceGroups', () => {
     expect(all(wrapper, 'group-row')[0]!.find('[data-test="group-decide"]').attributes('disabled')).toBeDefined()
   })
 
+  it('shows the server reason when the group action is refused for another reason', async () => {
+    const wrapper = render({ capabilities: capabilities({ actions: { group: { allowed: false, code: 'nonprofit_tax_legal_profile_conflict', message: 'Syntetický důvod.' } } as never }) })
+    await flushPromises()
+    expect(wrapper.find('[data-test="groups-blocked"]').text()).toBe('nonprofitTaxJ6.groups.blocked.notAllowed {"reason":"Syntetický důvod."}')
+    expect(all(wrapper, 'group-row')[0]!.find('[data-test="group-decide"]').attributes('disabled')).toBeDefined()
+  })
+
   it('offers the fix for the block the workspace can resolve, never without the right to edit', async () => {
     const cases: [Partial<J6Capabilities>, string][] = [
       [{ source_stale: true }, 'sourceStale'], [{ reason_code: 'nonprofit_tax_draft_rules_changed' }, 'rulesChanged'],

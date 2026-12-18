@@ -62,6 +62,12 @@ let reloadPending = false
 let ticket = 0
 
 const block = computed(() => groupBlock(props.capabilities, props.editable, !!props.schema))
+/** Důvod serveru u blokace `notAllowed`: přeložený kód chyby, jinak zpráva serveru. */
+const blockReason = computed(() => {
+  const action = props.capabilities?.actions?.group
+  if (!action?.code) return ''
+  return te('nonprofitTaxJ6.errors.' + action.code) ? t('nonprofitTaxJ6.errors.' + action.code) : action.message ?? ''
+})
 const RESOLVE_ICONS: Partial<Record<J6GroupBlock, string>> = {
   sourceStale: ICONS.uturn, rulesChanged: ICONS.uturn, sourceNotCaptured: ICONS.uturn, sourceIncomplete: ICONS.eye, proposals: ICONS.clipboardCheck, noSchema: ICONS.edit,
 }
@@ -198,7 +204,7 @@ defineExpose({ reload: load })
 <template>
   <section class="space-y-3" data-test="j6-source-groups">
     <div v-if="block" data-test="groups-blocked" role="status" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">
-      <p>{{ t('nonprofitTaxJ6.groups.blocked.' + block) }}</p>
+      <p>{{ block === 'notAllowed' ? t('nonprofitTaxJ6.groups.blocked.notAllowed', { reason: blockReason }) : t('nonprofitTaxJ6.groups.blocked.' + block) }}</p>
       <button v-if="resolveAction" type="button" data-test="groups-blocked-resolve" class="mt-2 w-full justify-center whitespace-nowrap sm:w-auto" :class="btnOutline('warning')"
         :disabled="resolveAction.disabled" @click="emit('resolve', resolveAction.block)">
         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="resolveAction.icon" /></svg>{{ t('nonprofitTaxJ6.groups.blockedAction.' + resolveAction.block) }}

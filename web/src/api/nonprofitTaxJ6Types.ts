@@ -34,7 +34,7 @@ export interface J6Draft {
   created_at: string
   updated_at: string
 }
-export type J6DraftAction = 'open' | 'restore' | 'reset' | 'pin' | 'preview' | 'confirm' | 'resolve'
+export type J6DraftAction = 'open' | 'restore' | 'reset' | 'pin' | 'preview' | 'confirm' | 'resolve' | 'group'
 /** Dostupnost akce podle serveru (J6DraftAvailability); stejný důvod server vrátí při odmítnutí. */
 export interface J6ActionCapability { allowed: boolean; code: string | null; message: string | null }
 export interface J6Capabilities {

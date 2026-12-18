@@ -49350,6 +49350,7 @@
       "showRows": "Zobrazit řádky",
       "blocked": {
         "readOnly": "Skupinové rozhodnutí je dostupné jen v konceptu, který smíte upravovat.",
+        "notAllowed": "Skupinové rozhodování teď nejde: {reason}",
         "sourceIncomplete": "Podklad konceptu není úplný. Nejdřív vyřešte zjištění v podkladech a koncept obnovte, pak půjde rozhodovat po skupinách.",
         "proposals": "Koncept má nevyřízené návrhy z obnovy. Nejdřív je převezměte nebo zamítněte, pak půjde rozhodovat po skupinách.",
         "sourceStale": "Podklady se od založení konceptu změnily. Nejdřív koncept obnovte.",

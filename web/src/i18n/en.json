@@ -46595,6 +46595,7 @@
       "showRows": "Show rows",
       "blocked": {
         "readOnly": "Group decisions are only available in a draft you may edit.",
+        "notAllowed": "Group decisions are not available now: {reason}",
         "sourceIncomplete": "The draft source is incomplete. Resolve the source findings and restore the draft first, then you can decide by groups.",
         "proposals": "The draft has pending restore proposals. Apply or dismiss them first, then you can decide by groups.",
         "sourceStale": "The source has changed since the draft was opened. Restore the draft first.",

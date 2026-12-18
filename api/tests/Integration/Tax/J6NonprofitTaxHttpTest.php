@@ -115,7 +115,7 @@ final class J6NonprofitTaxHttpTest extends TestCase
         self::assertSame(400, $status);
         [$status, $restored] = $this->http('POST', $path . '/restore', $revision + ['plan_hash' => $preview['plan_hash']]);
         self::assertSame(200, $status, json_encode($restored));
-        self::assertSame(['open', 'restore', 'reset', 'pin', 'preview', 'confirm', 'resolve'], array_keys($restored['capabilities']['actions']));
+        self::assertSame(['open', 'restore', 'reset', 'pin', 'preview', 'confirm', 'resolve', 'group'], array_keys($restored['capabilities']['actions']));
         self::assertSame([0, null], [$restored['capabilities']['pending_proposals'], $restored['capabilities']['source_stale']]);
         // Zastarání z otisku podkladů, který spočítal přehled období (bez druhého průchodu podkladů).
         [$status, $current] = $this->http('GET', $this->base() . '/draft');

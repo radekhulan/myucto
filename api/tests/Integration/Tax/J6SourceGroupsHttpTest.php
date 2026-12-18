@@ -492,7 +492,7 @@ final class J6SourceGroupsHttpTest extends TestCase
     }
 
     /**
-     * Skupinový režim má podmínky náhledu i na serveru (J6DraftAvailability, akce `preview`), ne jen v klientovi: podklad
+     * Skupinový režim má podmínky i na serveru (J6DraftAvailability, akce `group`), ne jen v klientovi: podklad
      * se zjištěním (řádek bez druhu činnosti, režim bez významu) ověření odmítne 409 `nonprofit_tax_sources_incomplete`,
      * i když souhrn skupin i výběr řádků dál fungují (zjištění jsou ve skupinách výjimkou, writable 0).
      */
@@ -513,6 +513,48 @@ final class J6SourceGroupsHttpTest extends TestCase
         $membership = ['title' => 'membership', 'evidence' => 'Syntetické stanovy', 'facts' => ['qualifying_membership' => true]];
         [$status, $body] = $this->check($path, $revision, $revenue, $membership, null, array_column($this->rows($path, $revenue, true), 'source_id'));
         self::assertSame([409, 'nonprofit_tax_sources_incomplete'], [$status, $body['error']['code'] ?? null], json_encode($body));
+        // Druhá linie obrany pod podmínkami režimu: řádek se zjištěním (výjimka skupiny) do skupinové dávky nejde ani při
+        // přímém volání ověření (kdyby se podmínka úplného podkladu jednou zúžila).
+        $queries = $this->container->get(J6AssessmentDraftQueryService::class);
+        $current = $queries->get($this->supplier, $this->period, $draft['id'], $this->actor);
+        $context = new J6DraftContext($this->supplier, $this->period, $current['id'], $current['revision_no'], $this->actor, $current['source_input_hash']);
+        try {
+            $this->container->get(J6GroupTemplateCheck::class)->check($context, $current, $queries->sourceChunks($context),
+                \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceGroupKey::decode($neutral), $membership, null,
+                array_column($this->rows($path, $neutral, true), 'source_id'));
+            self::fail('Řádek se zjištěním prošel do skupinové dávky.');
+        } catch (NonprofitTaxAssessmentException $error) {
+            self::assertSame([422, 'nonprofit_tax_group_rows_invalid'], [$error->httpStatus, $error->errorCode]);
+        }
+    }
+
+    /**
+     * Nevyřízené návrhy přenosu z obnovy a uzamčené období ověření šablony odmítne stejným kódem, jaký nese příznak
+     * `capabilities.actions.group` (klient z něj skupiny blokuje). Náhled uzamčené období pouští, skupinové ověření ne:
+     * ověřuje šablonu k zápisu, který by v uzamčeném období odmítl až první PATCH.
+     */
+    public function testCheckRefusesPendingProposalsAndALockedPeriod(): void
+    {
+        $this->bulk(2, fn (int $index): array => ['602', $this->kind]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        $revision = $this->patch($path, 'activities', $draft['revision_no'], [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetická činnost']]]);
+        $revenue = 'revenue|' . $this->accounts['602'] . '|main|' . $this->kind . '|out_of_scope';
+        $ids = array_column($this->rows($path, $revenue, true), 'source_id');
+        $membership = ['title' => 'membership', 'evidence' => 'Syntetické stanovy', 'facts' => ['qualifying_membership' => true]];
+        $flag = fn (): array => $this->http('GET', $path)[1]['capabilities']['actions']['group'] ?? [];
+        self::assertSame([200, true], [$this->check($path, $revision, $revenue, $membership, null, $ids)[0], $flag()['allowed'] ?? null]);
+        // Návrh přenosu, jaký zakládá obnova (J6DraftRestorePlan): řádek, který už v podkladech není.
+        $this->pdo->prepare("INSERT INTO nonprofit_tax_draft_carry_proposals(supplier_id,draft_id,record_kind,record_key,candidate_key,reason,payload_json,detail_json,created_revision)
+            VALUES(?,?,'decision','line:999999999',NULL,'source_missing','{}','{}',?)")->execute([$this->supplier, $draft['id'], $revision]);
+        [$status, $body] = $this->check($path, $revision, $revenue, $membership, null, $ids);
+        self::assertSame([409, 'nonprofit_tax_draft_proposals_pending', 'nonprofit_tax_draft_proposals_pending'],
+            [$status, $body['error']['code'] ?? null, $flag()['code'] ?? null], json_encode($body));
+        $this->pdo->prepare('DELETE FROM nonprofit_tax_draft_carry_proposals WHERE supplier_id=? AND draft_id=?')->execute([$this->supplier, $draft['id']]);
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE id=?")->execute([$this->period]);
+        [$status, $body] = $this->check($path, $revision, $revenue, $membership, null, $ids);
+        self::assertSame([409, 'nonprofit_tax_period_locked', 'nonprofit_tax_period_locked'], [$status, $body['error']['code'] ?? null, $flag()['code'] ?? null], json_encode($body));
+        self::assertTrue($this->http('GET', $path)[1]['capabilities']['actions']['preview']['allowed'] ?? null, 'Náhled uzamčené období pouští.');
     }
 
     /**

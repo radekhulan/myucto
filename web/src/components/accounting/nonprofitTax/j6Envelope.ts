@@ -18,8 +18,8 @@ export function mergeJ6Envelope(previous: J6DraftEnvelope | null, next: J6DraftE
   const actions = capabilities.actions
   if (capabilities.rules_checked === false && actions) {
     const known = previous.capabilities?.actions
-    const pick = (key: 'preview' | 'confirm'): J6ActionCapability => actions[key].code === RULES_UNCHECKED && known?.[key] ? known[key] : actions[key]
-    const merged = { ...actions, preview: pick('preview'), confirm: pick('confirm') }
+    const pick = (key: 'preview' | 'confirm' | 'group'): J6ActionCapability | undefined => actions[key]?.code === RULES_UNCHECKED && known?.[key] ? known[key] : actions[key]
+    const merged = { ...actions, preview: pick('preview')!, confirm: pick('confirm')!, ...(actions.group ? { group: pick('group')! } : {}) }
     capabilities = { ...capabilities, actions: merged, can_preview: merged.preview.allowed, can_confirm: merged.confirm.allowed,
       reason_code: merged.preview.code === RULES_CHANGED ? RULES_CHANGED : capabilities.reason_code }
   }

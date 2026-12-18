@@ -47,6 +47,12 @@ describe('source group summary', () => {
     expect(groupBlock(capabilities({ pending_proposals: 2 }), true, true)).toBe('proposals')
     expect(groupBlock(capabilities(), true, false)).toBe('noSchema')
     expect(groupBlock(null, true, true)).toBe('readOnly')
+    // Ostatní důvody serveru (příznak actions.group); neověřená pravidla po úpravě konceptu blokaci nedělají.
+    const group = (code: string) => capabilities({ actions: { group: { allowed: false, code, message: 'Syntetický důvod serveru.' } } as never })
+    expect(groupBlock(group('nonprofit_tax_legal_profile_conflict'), true, true)).toBe('notAllowed')
+    expect(groupBlock(group('nonprofit_tax_period_locked'), true, true)).toBe('notAllowed')
+    expect(groupBlock(group('nonprofit_tax_draft_rules_unchecked'), true, true)).toBeNull()
+    expect(groupBlock(capabilities({ actions: { group: { allowed: true, code: null, message: null } } as never }), true, true)).toBeNull()
   })
 
   it('filters the source table by the group key and reads it back for the filter chip', () => {
