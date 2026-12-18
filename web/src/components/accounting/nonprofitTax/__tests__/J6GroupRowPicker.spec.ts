@@ -16,8 +16,8 @@ function page(rows: ReturnType<typeof sourceRow>[], after: string | null = null)
   return { rows: rows.map(item => item.row), findings: [], after, activity_kinds: [], decisions: {},
     entries: Object.fromEntries(rows.map(item => [String(item.row.entry_id), { document_no: `DOC-${item.row.line_id}`, description: null, partner: item.partner }])) }
 }
-function render(selected: Set<string> | null = null) {
-  return mount(J6GroupRowPicker, { props: { supplierId: 22, periodId: 7, draftId: 11, group, selected } })
+function render(selected: Set<string> | null = null, groupOverride: Partial<J6MergedGroup> = {}) {
+  return mount(J6GroupRowPicker, { props: { supplierId: 22, periodId: 7, draftId: 11, group: { ...group, ...groupOverride }, selected } })
 }
 const ids = (wrapper: ReturnType<typeof render>) => wrapper.findAll('[data-test="group-pick-row"]').map(row => row.find('input').attributes('data-test'))
 
@@ -106,13 +106,14 @@ describe('J6GroupRowPicker', () => {
   })
 
   it('browses a large group by pages and keeps paging locked while a page loads', async () => {
-    const many = Array.from({ length: 1001 }, (_, index) => ({ source_id: `line:${index + 1}`, decision_hash: null, exception: null }))
-    mocks.sourceGroupRows.mockReset().mockResolvedValue({ revision: 4, rows: many, after: null })
+    // Málo způsobilých řádků, ale přes 1000 nerozhodnutých i s výjimkami: stránky podkladu je nesou, proto po stránkách.
+    mocks.sourceGroupRows.mockReset().mockResolvedValue({ revision: 4, rows: [{ source_id: 'line:1', decision_hash: null, exception: null },
+      { source_id: 'line:3', decision_hash: null, exception: null }, { source_id: 'line:9', decision_hash: null, exception: 'finding' }], after: null })
     let late: (value: unknown) => void = () => undefined
     mocks.draftSource.mockReset()
       .mockResolvedValueOnce(page([sourceRow(1, 'Anna Synthetic')], 'p1'))
       .mockReturnValueOnce(new Promise(resolve => { late = resolve }))
-    const wrapper = render()
+    const wrapper = render(null, { rows: 1101, decided: 100 })
     await flushPromises()
     expect(wrapper.find('[data-test="group-pick-paged"]').text()).toContain('{"limit":1000}')
     const paging = () => wrapper.findAll('button').filter(button => ['nonprofitTaxJ6.previous', 'nonprofitTaxJ6.next'].includes(button.text()))

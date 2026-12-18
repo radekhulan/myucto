@@ -61,10 +61,10 @@ const deductibleChoice = ref<'full' | 'none'>('full')
 const selected = ref<Set<string> | null>(null)
 const picking = ref(false)
 /**
- * Výběr zúžilo „Vyřadit odmítnuté“: platí jen pro šablonu, kterou pravidla u vyřazených řádků odmítla. Drží výběr
- * před zúžením (null = všechny nerozhodnuté, jinak ruční výběr); undefined = výběr zúžený není.
+ * Řádky vyřazené z ověření tlačítkem „Vyřadit odmítnuté“. Výběr nemění a platí jen pro šablonu a výběr, které je
+ * odmítly: každá změna šablony nebo výběru vyřazení zruší (jiná šablona je může přijmout).
  */
-const beforeNarrow = ref<Set<string> | null | undefined>(undefined)
+const excluded = ref<Set<string> | null>(null)
 const problems = ref<Record<string, string>>({})
 const message = ref('')
 /** Poslední chyba byla souběžná změna konceptu: pokračování nejdřív načte aktuální koncept. */
@@ -134,13 +134,8 @@ watch(facts, list => {
 // Změna šablony nebo výběru zneplatní předchozí ověření: zapsat jde jen to, co se právě ověřilo.
 watch([title, values, deductibleChoice, selected], () => {
   problems.value = {}
+  excluded.value = null
   if (!running.value && phase.value !== 'idle') writer.reset()
-}, { deep: true })
-// Jiná šablona může vyřazené řádky přijmout: výběr se vrátí do stavu před vyřazením (ruční výběr zůstane ručním).
-watch([title, values, deductibleChoice], () => {
-  if (beforeNarrow.value === undefined) return
-  selected.value = beforeNarrow.value
-  beforeNarrow.value = undefined
 }, { deep: true })
 watch(running, value => emit('running', value))
 // Zavřený panel smyčku ukončí (useJ6GroupWrite); plocha nesmí zůstat ve stavu „probíhá zápis“.
@@ -201,20 +196,19 @@ async function check(revision = props.draft.revision_no) {
   if (!payload) return
   message.value = ''
   conflict.value = false
-  const result = await writer.check({ group: props.group.key, template: payload, deductible: deductibleValue.value, selected: selected.value }, revision)
+  const result = await writer.check({ group: props.group.key, template: payload, deductible: deductibleValue.value, selected: selected.value, excluded: excluded.value }, revision)
   if (!result && writer.failure.value) failedWith(writer.failure.value)
   // Výsledek je pod formulářem: bez posunu by odmítnuté řádky zůstaly mimo viditelnou část panelu.
   if (result) void nextTick(() => resultBox.value?.scrollIntoView?.({ block: 'nearest' }))
 }
 /**
- * Cesta ven z odmítnutých řádků (zápis jde jen bez nich): výběr se zúží na řádky, které ověření přijalo, a ověří se znovu.
- * Odmítnuté řádky zůstanou nerozhodnuté pro rozhodnutí po řádku.
+ * Cesta ven z odmítnutých řádků (zápis jde jen bez nich): odmítnuté řádky se vyřadí z ověření této šablony a ověří se
+ * znovu. Výběr zůstane beze změny, odmítnuté řádky zůstanou nerozhodnuté pro rozhodnutí po řádku.
  */
 async function excludeRefused() {
   const result = writer.result.value
   if (!result || !result.refused || !result.writable || running.value) return
-  if (beforeNarrow.value === undefined) beforeNarrow.value = selected.value
-  selected.value = new Set(result.batches.flat().map(decision => decision.source_id))
+  excluded.value = new Set([...(excluded.value ?? []), ...result.errors.map(error => error.source_id)])
   writer.reset()
   await check(result.revision)
 }
@@ -240,7 +234,6 @@ async function resume() {
   } catch (value) { failedWith(value) }
 }
 function pickDone(ids: Set<string> | null) {
-  beforeNarrow.value = undefined
   selected.value = ids
   picking.value = false
 }
@@ -309,6 +302,7 @@ const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error =
           <p data-test="group-check-counts">{{ t('nonprofitTaxJ6.groups.checkCounts', { writable: writer.result.value.writable, refused: writer.result.value.refused }) }}</p>
           <p v-if="writer.result.value.exceptions" class="text-neutral-700">{{ t('nonprofitTaxJ6.groups.checkExceptions', { count: writer.result.value.exceptions }) }}</p>
           <p v-if="writer.result.value.unselected" class="text-neutral-700">{{ t('nonprofitTaxJ6.groups.checkUnselected', { count: writer.result.value.unselected }) }}</p>
+          <p v-if="writer.result.value.excluded" class="text-neutral-700" data-test="group-check-excluded">{{ t('nonprofitTaxJ6.groups.checkExcluded', { count: writer.result.value.excluded }) }}</p>
           <template v-if="writer.result.value.refused">
             <p>{{ t('nonprofitTaxJ6.groups.refusedHint') }}</p>
             <button v-if="writer.result.value.writable" type="button" data-test="group-exclude-refused" class="whitespace-nowrap" :class="btnOutline('warning')"

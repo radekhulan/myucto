@@ -20,8 +20,12 @@ const emit = defineEmits<{ done: [ids: Set<string> | null]; cancel: []; failed: 
 const { t, locale } = useI18n()
 
 const PAGE_LIMIT = 100
-/** Nejvýš tolik řádků výběr načte celé (10 stránek podkladu); víc = procházení po stránkách. */
+/**
+ * Nejvýš tolik nerozhodnutých řádků skupiny (i s výjimkami, které stránky podkladu nesou) výběr načte celé (10 stránek
+ * podkladu); víc = procházení po stránkách.
+ */
 const PICK_ALL_LIMIT = 1000
+const undecided = computed(() => Math.max(0, props.group.rows - props.group.decided))
 type Sort = 'date' | 'document' | 'partner' | 'amount'
 const eligible = ref<Set<string>>(new Set())
 const choice = ref<Set<string>>(new Set())
@@ -138,7 +142,7 @@ onMounted(async () => {
   try {
     await loadEligible()
     if (!alive) return
-    if (eligible.value.size <= PICK_ALL_LIMIT) await loadWhole()
+    if (undecided.value <= PICK_ALL_LIMIT) await loadWhole()
     else await load(null)
   } catch (value) {
     loading.value = false
@@ -172,7 +176,7 @@ onMounted(async () => {
         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.groups.unpickAll') }}
       </button>
     </div>
-    <p v-if="loading" class="text-sm text-neutral-600" data-test="group-pick-loading">{{ reading !== null ? t('nonprofitTaxJ6.groups.pickReading', { count: reading, total: eligible.size }) : eligible.size || !scanned ? t('nonprofitTaxJ6.loading') : t('nonprofitTaxJ6.groups.pickScanning', { count: scanned, total: group.rows - group.decided }) }}</p>
+    <p v-if="loading" class="text-sm text-neutral-600" data-test="group-pick-loading">{{ reading !== null ? t('nonprofitTaxJ6.groups.pickReading', { count: reading, total: undecided }) : eligible.size || !scanned ? t('nonprofitTaxJ6.loading') : t('nonprofitTaxJ6.groups.pickScanning', { count: scanned, total: group.rows - group.decided }) }}</p>
     <p v-else-if="!shown.length" data-test="group-pick-empty" class="rounded-lg border border-neutral-200 bg-surface p-3 text-sm text-neutral-600">
       {{ t(search.trim() ? 'nonprofitTaxJ6.source.noMatch' : after ? 'nonprofitTaxJ6.source.continueSearch' : 'nonprofitTaxJ6.groups.pickEmpty') }}
     </p>

@@ -167,7 +167,7 @@ describe('J6GroupDecisionPanel', () => {
     expect(find(wrapper, 'group-write').attributes('disabled')).toBeDefined()
   })
 
-  it('removes the refused rows from the selection, checks again and lets the accepted rows be written', async () => {
+  it('removes the refused rows from the check without touching the selection and lets the accepted rows be written', async () => {
     mocks.sourceGroupCheck.mockResolvedValueOnce({ revision: 4, checked: 2, refused: 1,
       errors: [{ source_id: 'line:2', code: 'nonprofit_tax_facts_incomplete', field: 'title', message: 'Synthetic refusal' }], decisions: [decision('line:1')], lines: {} })
       .mockResolvedValueOnce({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [decision('line:1')], lines: {} })
@@ -180,18 +180,15 @@ describe('J6GroupDecisionPanel', () => {
     await find(wrapper, 'group-exclude-refused').trigger('click')
     await flushPromises()
     expect(mocks.sourceGroupCheck.mock.calls[1]![3]).toMatchObject({ revision: 4, source_ids: ['line:1'] })
-    expect(find(wrapper, 'group-selection').text()).toContain('{"count":1}')
+    expect(find(wrapper, 'group-check-excluded').text()).toContain('{"count":1}')
+    expect(find(wrapper, 'group-selection').text()).toContain('nonprofitTaxJ6.groups.allRows')
     expect(find(wrapper, 'group-exclude-refused').exists()).toBe(false)
     expect(find(wrapper, 'group-write').attributes('disabled')).toBeUndefined()
-    // Jiná šablona může vyřazený řádek přijmout: výběr se vrátí na všechny nerozhodnuté.
-    await find(wrapper, 'decision-evidence').setValue('Other synthetic evidence')
-    expect(find(wrapper, 'group-selection').text()).toContain('nonprofitTaxJ6.groups.allRows')
   })
 
-  it('returns a narrowed manual selection to the manual rows, not to the whole group, when the template changes', async () => {
-    mocks.sourceGroupCheck.mockResolvedValueOnce({ revision: 4, checked: 2, refused: 1,
+  it('cancels the removal of refused rows when the template or the selection changes', async () => {
+    mocks.sourceGroupCheck.mockResolvedValue({ revision: 4, checked: 2, refused: 1,
       errors: [{ source_id: 'line:2', code: 'nonprofit_tax_facts_incomplete', field: 'title', message: 'Synthetic refusal' }], decisions: [decision('line:1')], lines: {} })
-      .mockResolvedValueOnce({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [decision('line:1')], lines: {} })
     Element.prototype.scrollIntoView = vi.fn()
     const wrapper = render({}, { J6GroupRowPicker: { name: 'J6GroupRowPicker', template: '<div />', emits: ['done', 'cancel', 'failed'] } })
     await fill(wrapper)
@@ -202,10 +199,22 @@ describe('J6GroupDecisionPanel', () => {
     await flushPromises()
     await find(wrapper, 'group-exclude-refused').trigger('click')
     await flushPromises()
-    expect(find(wrapper, 'group-selection').text()).toContain('{"count":1}')
-    await find(wrapper, 'decision-evidence').setValue('Other synthetic evidence')
-    // Ruční výběr dvou řádků, ne celá skupina (ta by nesla i řádky jiné kohorty).
+    // Ruční výběr zůstane ručním výběrem dvou řádků, vyřazení platí jen pro toto ověření.
     expect(find(wrapper, 'group-selection').text()).toContain('{"count":2}')
+    expect(mocks.sourceGroupCheck.mock.calls.at(-1)![3]).toMatchObject({ source_ids: ['line:1'] })
+    // Jiná šablona může vyřazený řádek přijmout: další ověření ho znovu zahrne.
+    await find(wrapper, 'decision-evidence').setValue('Other synthetic evidence')
+    expect(find(wrapper, 'group-check-result').exists()).toBe(false)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupCheck.mock.calls.at(-1)![3]).toMatchObject({ source_ids: ['line:1', 'line:2'] })
+    // Stejně tak změna výběru (Vybrat všechny).
+    await find(wrapper, 'group-exclude-refused').trigger('click')
+    await flushPromises()
+    await find(wrapper, 'group-select-all').trigger('click')
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupCheck.mock.calls.at(-1)![3]).toMatchObject({ source_ids: ['line:1', 'line:2'] })
   })
 
   it('drops the previous check when the template changes', async () => {
