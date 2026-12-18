@@ -60,7 +60,7 @@ final class SalesOrderAction
         $stmt = $this->db->pdo()->prepare('SELECT company_name, street, city, zip, ic, dic FROM supplier WHERE id = ?');
         $stmt->execute([$supplierId]);
         $bytes = $this->pdfRenderer->render([
-            'order'    => $order,
+            'order'    => SalesOrderService::withoutReleased($order),
             'supplier' => $stmt->fetch(\PDO::FETCH_ASSOC) ?: [],
         ]);
         // Číslo objednávky zadává uživatel (nebo e-shop), do hlavičky jde jen bezpečná podoba.
