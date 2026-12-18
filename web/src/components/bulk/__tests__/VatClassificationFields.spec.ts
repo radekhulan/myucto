@@ -1,3 +1,4 @@
+import VatClassificationSelect from '@/components/ui/VatClassificationSelect.vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
@@ -33,7 +34,7 @@ describe('VatClassificationFields', () => {
     const wrapper = mount(VatClassificationFields, { props: { direction: 'purchase', withRate: true, code: '', rateId: null } })
     await flushPromises()
     expect(m.classifications).toHaveBeenCalledWith('purchase')
-    expect(wrapper.findAll('[data-test="bulk-vat-code"] option').map(o => o.attributes('value'))).toEqual(['', 'A1', 'mimo'])
+    expect(wrapper.findAllComponents(VatClassificationSelect).filter(c => c.attributes('data-test') === 'bulk-vat-code')[0].props('classifications').map(c => c.code)).toEqual(['A1', 'mimo'])
     expect(wrapper.findAll('[data-test="bulk-vat-rate"] option').map(o => o.attributes('value'))).toEqual(['', '1', '7', '6'])
 
     await wrapper.get('[data-test="bulk-vat-outside"]').trigger('click')

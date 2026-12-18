@@ -1,3 +1,4 @@
+import VatClassificationSelect from '@/components/ui/VatClassificationSelect.vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
@@ -96,7 +97,8 @@ describe('BulkItemFinder', () => {
     await flushPromises()
     vi.useFakeTimers()
 
-    await wrapper.get('[data-test="bulk-items-vat-code"]').setValue('none')
+    wrapper.getComponent(VatClassificationSelect).vm.$emit('update:modelValue', 'none')
+    await flushPromises()
     await wrapper.get('[data-test="bulk-items-q"]').setValue('kon')
     await wrapper.get('[data-test="bulk-items-q"]').setValue('konz')
     await wrapper.get('[data-test="bulk-items-account"]').setValue(' 60 ')

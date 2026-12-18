@@ -1,3 +1,4 @@
+import VatClassificationSelect from '@/components/ui/VatClassificationSelect.vue'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import type { PurchaseInvoice, PurchaseInvoiceItem } from '@/api/purchaseInvoices'
@@ -269,7 +270,9 @@ describe('InvoiceEditor.vue — návrh časového rozlišení z textu položky',
     expect(wrapper.find('[data-test="items-differ-from-header"]').exists()).toBe(true)
 
     await openItemDetails(wrapper)
-    await wrapper.findAll('[data-test="item-vat-classification"]')[0].setValue('24e')
+    await wrapper.findAll('[data-test="item-vat-classification"]')[0].get('input').trigger('focus')
+    await wrapper.findAll('[data-test="item-vat-classification"]')[0].get('input').setValue('24e')
+    await wrapper.findAll('[data-test="item-vat-classification"]')[0].get('input').trigger('keydown', { key: 'Enter' })
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     const payload = m.update.mock.calls[0][1]
@@ -293,7 +296,7 @@ describe('InvoiceEditor.vue — návrh časového rozlišení z textu položky',
       vat_treatment: { source: 'header', effective: 'none', parts: [], items: [], warnings: [], tenant_is_vat_payer: false },
     } as unknown as Partial<PurchaseInvoice>)
     await openItemDetails(wrapper)
-    const options = wrapper.findAll('[data-test="item-vat-classification"]')[1].findAll('option').slice(1).map(o => o.attributes('value'))
+    const options = wrapper.findAllComponents(VatClassificationSelect).filter(c => c.attributes('data-test') === 'item-vat-classification')[1].props('classifications').map(c => c.code)
     expect(options).toEqual(['40', 'mimo', '24e'])
     expect(wrapper.find('[data-test="item-vat-conflict"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="items-conflict-with-header"]').exists()).toBe(false)
