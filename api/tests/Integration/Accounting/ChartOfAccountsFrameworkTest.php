@@ -168,7 +168,7 @@ final class ChartOfAccountsFrameworkTest extends TestCase
             '500 equity' => ['411;Kapitál;equity;credit;'],
             '500 closing' => ['701;Otevření;closing;;'],
             '500 financial revenue' => ['663;Kurs;revenue;credit;'],
-            'unknown group' => ['151;Záloha;asset;debit;'],
+            'unknown group' => ['091;Opravná položka;asset;credit;'],
             'wrong funds role' => ['911;Fond;asset;debit;'],
             'wrong closing role' => ['961;Otevření;equity;credit;'],
             'wrong expense side' => ['544;Úrok;expense;credit;'],

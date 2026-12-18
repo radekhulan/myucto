@@ -9,7 +9,7 @@ final class ChartOfAccounts504Policy
     private const GROUP_TYPES = [
         '01' => ['asset'], '02' => ['asset'], '03' => ['asset'], '04' => ['asset'],
         '05' => ['asset'], '06' => ['asset'], '07' => ['asset'], '08' => ['asset'],
-        '11' => ['asset'], '12' => ['asset'], '13' => ['asset'],
+        '11' => ['asset'], '12' => ['asset'], '13' => ['asset'], '15' => ['asset'],
         '21' => ['asset'], '22' => ['asset'], '23' => ['liability'], '24' => ['liability'],
         '25' => ['asset', 'liability'], '26' => ['asset'],
         '31' => ['asset'], '32' => ['liability'], '33' => ['asset', 'liability'],

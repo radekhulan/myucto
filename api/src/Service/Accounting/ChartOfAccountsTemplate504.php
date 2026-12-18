@@ -7,7 +7,8 @@ namespace MyInvoice\Service\Accounting;
 /**
  * Aplikační výchozí syntetiky v závazných skupinách přílohy č. 3 vyhlášky 504/2002 Sb.
  * report_rows odkazují na řádky EPO UR/US/UT, nejsou hotovou agregací výkazu:
- * 314 se rozděluje dle účelu zálohy, 389 dle splatnosti, saldní účty dle strany.
+ * Zálohy na zásoby vedou 151/152 (UR.51), 314 jen provozní zálohy; dlouhodobé dohadné
+ * položky vede analytika 389.900 (US.19), ostatní 389 (US.43); saldní účty dle strany.
  * 931 patří jen do počátečního stavu, 933 jen do konečného stavu; 395/398 se vypořádají.
  */
 final class ChartOfAccountsTemplate504
@@ -58,6 +59,8 @@ final class ChartOfAccountsTemplate504
         ['code' => '131', 'name' => 'Pořizované zboží', 'type' => 'asset', 'normal_side' => 'debit', 'report_rows' => ['UR:49']],
         ['code' => '132', 'name' => 'Zboží na skladě a v prodejnách', 'type' => 'asset', 'normal_side' => 'debit', 'report_rows' => ['UR:49']],
         ['code' => '139', 'name' => 'Zboží na cestě', 'type' => 'asset', 'normal_side' => 'debit', 'report_rows' => ['UR:50']],
+        ['code' => '151', 'name' => 'Poskytnuté zálohy na materiál', 'type' => 'asset', 'normal_side' => 'debit', 'report_rows' => ['UR:51']],
+        ['code' => '152', 'name' => 'Poskytnuté zálohy na zboží', 'type' => 'asset', 'normal_side' => 'debit', 'report_rows' => ['UR:51']],
         ['code' => '211', 'name' => 'Pokladna', 'type' => 'asset', 'normal_side' => 'debit', 'report_rows' => ['UR:73']],
         ['code' => '213', 'name' => 'Ceniny', 'type' => 'asset', 'normal_side' => 'debit', 'report_rows' => ['UR:74']],
         ['code' => '221', 'name' => 'Peněžní prostředky na účtech', 'type' => 'asset', 'normal_side' => 'debit', 'report_rows' => ['UR:75']],
@@ -73,7 +76,7 @@ final class ChartOfAccountsTemplate504
         ['code' => '311', 'name' => 'Odběratelé', 'type' => 'asset', 'normal_side' => 'debit', 'report_rows' => ['UR:53']],
         ['code' => '312', 'name' => 'Směnky k inkasu', 'type' => 'asset', 'normal_side' => 'debit', 'report_rows' => ['UR:54']],
         ['code' => '313', 'name' => 'Pohledávky za eskontované cenné papíry', 'type' => 'asset', 'normal_side' => 'debit', 'report_rows' => ['UR:55']],
-        ['code' => '314', 'name' => 'Poskytnuté provozní zálohy', 'type' => 'asset', 'normal_side' => 'debit', 'report_rows' => ['UR:56', 'UR:51']],
+        ['code' => '314', 'name' => 'Poskytnuté provozní zálohy', 'type' => 'asset', 'normal_side' => 'debit', 'report_rows' => ['UR:56']],
         ['code' => '315', 'name' => 'Ostatní pohledávky', 'type' => 'asset', 'normal_side' => 'debit', 'report_rows' => ['UR:57']],
         ['code' => '321', 'name' => 'Dodavatelé', 'type' => 'liability', 'normal_side' => 'credit', 'report_rows' => ['US:22']],
         ['code' => '322', 'name' => 'Směnky k úhradě', 'type' => 'liability', 'normal_side' => 'credit', 'report_rows' => ['US:23']],
@@ -91,8 +94,8 @@ final class ChartOfAccountsTemplate504
         ['code' => '342.200', 'name' => 'Srážková daň ze závislé činnosti', 'type' => 'liability', 'normal_side' => null, 'parent_code' => '342', 'report_rows' => ['UR:61', 'US:30']],
         ['code' => '343', 'name' => 'Daň z přidané hodnoty', 'type' => 'liability', 'normal_side' => null, 'report_rows' => ['UR:62', 'US:31']],
         ['code' => '345', 'name' => 'Ostatní daně a poplatky', 'type' => 'liability', 'normal_side' => null, 'report_rows' => ['UR:63', 'US:32']],
-        ['code' => '346', 'name' => 'Zúčtování se státním rozpočtem', 'type' => 'liability', 'normal_side' => null, 'report_rows' => ['UR:64', 'US:33']],
-        ['code' => '348', 'name' => 'Zúčtování s rozpočtem orgánů územních samosprávných celků', 'type' => 'liability', 'normal_side' => null, 'report_rows' => ['UR:65', 'US:34']],
+        ['code' => '346', 'name' => 'Nároky na dotace a ostatní zúčtování se státním rozpočtem', 'type' => 'liability', 'normal_side' => null, 'report_rows' => ['UR:64', 'US:33']],
+        ['code' => '348', 'name' => 'Nároky na dotace a ostatní zúčtování s rozpočtem orgánů územních samosprávných celků', 'type' => 'liability', 'normal_side' => null, 'report_rows' => ['UR:65', 'US:34']],
         ['code' => '358', 'name' => 'Pohledávky za společníky sdruženými ve společnosti', 'type' => 'asset', 'normal_side' => 'debit', 'report_rows' => ['UR:66']],
         ['code' => '367', 'name' => 'Závazky z upsaných nesplacených cenných papírů a podílů', 'type' => 'liability', 'normal_side' => 'credit', 'report_rows' => ['US:35']],
         ['code' => '368', 'name' => 'Závazky ke společníkům sdruženým ve společnosti', 'type' => 'liability', 'normal_side' => 'credit', 'report_rows' => ['US:36']],
@@ -141,8 +144,8 @@ final class ChartOfAccountsTemplate504
         ['code' => '552', 'name' => 'Zůstatková cena prodaného dlouhodobého nehmotného a hmotného majetku', 'type' => 'expense', 'normal_side' => 'debit', 'report_rows' => ['UT:31'], 'tax_assessment' => 'unassessed'],
         ['code' => '553', 'name' => 'Prodané cenné papíry a podíly', 'type' => 'expense', 'normal_side' => 'debit', 'report_rows' => ['UT:32'], 'tax_assessment' => 'unassessed'],
         ['code' => '554', 'name' => 'Prodaný materiál', 'type' => 'expense', 'normal_side' => 'debit', 'report_rows' => ['UT:33'], 'tax_assessment' => 'unassessed'],
-        ['code' => '556', 'name' => 'Tvorba a použití zákonných rezerv', 'type' => 'expense', 'normal_side' => 'debit', 'report_rows' => ['UT:34'], 'tax_assessment' => 'unassessed'],
-        ['code' => '559', 'name' => 'Tvorba a použití zákonných opravných položek', 'type' => 'expense', 'normal_side' => 'debit', 'report_rows' => ['UT:34'], 'tax_assessment' => 'unassessed'],
+        ['code' => '556', 'name' => 'Tvorba a použití rezerv', 'type' => 'expense', 'normal_side' => 'debit', 'report_rows' => ['UT:34'], 'tax_assessment' => 'unassessed'],
+        ['code' => '559', 'name' => 'Tvorba a použití opravných položek', 'type' => 'expense', 'normal_side' => 'debit', 'report_rows' => ['UT:34'], 'tax_assessment' => 'unassessed'],
         ['code' => '561', 'name' => 'Změna stavu zásob nedokončené výroby', 'type' => 'expense', 'normal_side' => null, 'report_rows' => ['UT:10'], 'tax_assessment' => 'unassessed'],
         ['code' => '562', 'name' => 'Změna stavu zásob polotovarů', 'type' => 'expense', 'normal_side' => null, 'report_rows' => ['UT:10'], 'tax_assessment' => 'unassessed'],
         ['code' => '563', 'name' => 'Změna stavu zásob výrobků', 'type' => 'expense', 'normal_side' => null, 'report_rows' => ['UT:10'], 'tax_assessment' => 'unassessed'],
@@ -180,7 +183,7 @@ final class ChartOfAccountsTemplate504
         ['code' => '931', 'name' => 'Výsledek hospodaření ve schvalovacím řízení', 'type' => 'equity', 'normal_side' => null, 'report_rows' => ['US:8']],
         ['code' => '932', 'name' => 'Nerozdělený zisk, neuhrazená ztráta minulých let', 'type' => 'equity', 'normal_side' => null, 'report_rows' => ['US:9']],
         ['code' => '933', 'name' => 'Účet výsledku hospodaření', 'type' => 'equity', 'normal_side' => null, 'report_rows' => ['US:7', 'UT:63']],
-        ['code' => '941', 'name' => 'Zákonné rezervy', 'type' => 'liability', 'normal_side' => 'credit', 'report_rows' => ['US:12']],
+        ['code' => '941', 'name' => 'Rezervy', 'type' => 'liability', 'normal_side' => 'credit', 'report_rows' => ['US:12']],
         ['code' => '951', 'name' => 'Dlouhodobé úvěry', 'type' => 'liability', 'normal_side' => 'credit', 'report_rows' => ['US:14']],
         ['code' => '953', 'name' => 'Vydané dluhopisy', 'type' => 'liability', 'normal_side' => 'credit', 'report_rows' => ['US:15']],
         ['code' => '954', 'name' => 'Závazky z pronájmu', 'type' => 'liability', 'normal_side' => 'credit', 'report_rows' => ['US:16']],
@@ -193,6 +196,7 @@ final class ChartOfAccountsTemplate504
         ['code' => '981', 'name' => 'Podrozvahová evidence pohledávek', 'type' => 'offbalance', 'normal_side' => 'debit', 'report_rows' => []],
         ['code' => '991', 'name' => 'Podrozvahová evidence závazků', 'type' => 'offbalance', 'normal_side' => 'credit', 'report_rows' => []],
         ['code' => '999', 'name' => 'Vyrovnávací účet k podrozvahovým účtům', 'type' => 'offbalance', 'normal_side' => null, 'report_rows' => []],
+        ['code' => '389.900', 'name' => 'Dlouhodobé dohadné účty pasivní', 'type' => 'liability', 'normal_side' => 'credit', 'parent_code' => '389', 'report_rows' => ['US:19']],
         ['code' => '379.900', 'name' => 'Neidentifikované platby', 'type' => 'liability', 'normal_side' => 'credit', 'parent_code' => '379', 'report_rows' => ['US:38']],
         ['code' => '379.910', 'name' => 'Kredity a vratky vlastníků', 'type' => 'liability', 'normal_side' => 'credit', 'parent_code' => '379', 'report_rows' => ['US:38']],
         ['code' => '379.920', 'name' => 'Příjmy vlastníků ze společných částí', 'type' => 'liability', 'normal_side' => 'credit', 'parent_code' => '379', 'report_rows' => ['US:38']],

@@ -274,6 +274,31 @@ final class Statement504Test extends TestCase
         self::assertSame(10000.0, $liabilities['US.38']['end']);
     }
 
+    public function testInventoryAdvancesAndLongTermAccruedLiabilitiesHaveTheirOwnRows(): void
+    {
+        foreach (['151' => 'asset', '152' => 'asset', '389' => 'liability'] as $code => $type) {
+            $this->pdo->prepare('INSERT INTO chart_of_accounts (supplier_id,account_code,name,account_type) VALUES (?,?,?,?)')
+                ->execute([$this->supplier, (string) $code, 'Synthetic ' . $code, $type]);
+            $this->accounts[(string) $code] = (int) $this->pdo->lastInsertId();
+        }
+        $this->pdo->prepare("INSERT INTO chart_of_accounts (supplier_id,account_code,name,account_type,is_synthetic,parent_id) VALUES (?,'389.900','Dlouhodobé',?,0,?)")
+            ->execute([$this->supplier, 'liability', $this->accounts['389']]);
+        $this->accounts['389.900'] = (int) $this->pdo->lastInsertId();
+
+        $this->post('2098-07-01', '221', '901', 50_000, null, 'opening');
+        $this->post('2099-01-01', '151', '221', 3_000);
+        $this->post('2099-01-01', '152', '221', 2_000);
+        $this->post('2099-01-01', '221', '389.900', 7_000);
+        $this->post('2099-01-01', '221', '389', 1_000);
+
+        $out = $this->statements->balanceSheet($this->supplier, $this->period, '2099-06-30', 'full');
+        $assets = array_column($out['assets'], null, 'row_code');
+        $liabilities = array_column($out['liabilities'], null, 'row_code');
+        self::assertSame(5_000.0, $assets['UR.51']['end']);
+        self::assertSame(7_000.0, $liabilities['US.19']['end']);
+        self::assertSame(1_000.0, $liabilities['US.43']['end']);
+    }
+
     public function testLargeEntityCannotForceReduced504Scope(): void
     {
         $this->post('2098-07-01', '221', '602', 400_000_000, 'main');

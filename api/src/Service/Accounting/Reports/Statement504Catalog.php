@@ -20,6 +20,9 @@ final class Statement504Catalog
 
     private const BANK_ACCOUNTS = ['220', '221'];
 
+    /** Analytiky s vlastním řádkem: dlouhodobé dohadné účty pasivní (B.II.6.). */
+    private const ANALYTIC_BALANCE_MAP = ['389.900' => 'US.19'];
+
     /**
      * Oboustranné zúčtovací účty: zůstatek podle znaménka do aktiv (UR) nebo pasiv (US).
      * Sdílí je ostatní pohledávky a závazky ({@see \MyInvoice\Service\Accounting\OtherItemBalanceAccount}).
@@ -94,7 +97,7 @@ final class Statement504Catalog
             '379' => 'US.38', '231' => 'US.39', '232' => 'US.40', '241' => 'US.41',
             '255' => 'US.42', '389' => 'US.43', '249' => 'US.44',
             '383' => 'US.46', '384' => 'US.47',
-        ] + self::GROUP_BALANCE_MAP;
+        ] + self::GROUP_BALANCE_MAP + self::ANALYTIC_BALANCE_MAP;
     }
 
     public static function isGroupAccount(string $code): bool
@@ -112,6 +115,11 @@ final class Statement504Catalog
         }
         if (in_array($synthetic, self::BANK_ACCOUNTS, true) && $balance < 0) {
             return 'US.39';
+        }
+        foreach (self::ANALYTIC_BALANCE_MAP as $prefix => $row) {
+            if (str_starts_with($code, $prefix)) {
+                return $row;
+            }
         }
         return self::balanceMap()[$synthetic] ?? null;
     }

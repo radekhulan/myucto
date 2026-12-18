@@ -14,8 +14,8 @@ final class ChartOfAccountsTemplate504Test extends TestCase
     public function testFullTemplateHasUniqueCodesValidRolesAndResolvedParents(): void
     {
         $accounts = array_column(ChartOfAccountsTemplate504::ACCOUNTS, null, 'code');
-        self::assertCount(191, $accounts);
-        self::assertSame(191, ChartOfAccountsTemplate504::count());
+        self::assertCount(194, $accounts);
+        self::assertSame(194, ChartOfAccountsTemplate504::count());
         $classes = [];
         foreach (ChartOfAccountsTemplate504::ACCOUNTS as $account) {
             $code = $account['code'];
@@ -25,7 +25,7 @@ final class ChartOfAccountsTemplate504Test extends TestCase
                 $parent = $accounts[$account['parent_code']];
                 self::assertSame($parent['type'], $account['type']);
                 self::assertSame($parent['normal_side'], $account['normal_side']);
-                self::assertSame($parent['report_rows'], $account['report_rows']);
+                self::assertSame([], array_diff($account['report_rows'], $parent['report_rows']), $code);
             }
             if (in_array($account['type'], ['expense', 'revenue'], true)) {
                 self::assertSame('unassessed', $account['tax_assessment']);
@@ -36,7 +36,7 @@ final class ChartOfAccountsTemplate504Test extends TestCase
             }
         }
         self::assertSame([0, 1, 2, 3, 5, 6, 9], array_keys($classes));
-        foreach (['151', '411', '431', '701', '702', '710', '963', '552.100', '501.900'] as $code) {
+        foreach (['411', '431', '701', '702', '710', '963', '552.100', '501.900'] as $code) {
             self::assertArrayNotHasKey($code, $accounts);
         }
     }
@@ -60,6 +60,11 @@ final class ChartOfAccountsTemplate504Test extends TestCase
             ['932', 'equity', null, ['US:9']],
             ['933', 'equity', null, ['US:7', 'UT:63']],
             ['961', 'closing', null, []],
+            ['151', 'asset', 'debit', ['UR:51']],
+            ['152', 'asset', 'debit', ['UR:51']],
+            ['314', 'asset', 'debit', ['UR:56']],
+            ['389', 'liability', 'credit', ['US:19', 'US:43']],
+            ['389.900', 'liability', 'credit', ['US:19']],
             ['962', 'closing', null, []],
             ['549.100', 'expense', 'debit', ['UT:28']],
             ['544', 'expense', 'debit', ['UT:24']],
