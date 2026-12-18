@@ -977,6 +977,7 @@
       "dimensions"
     ],
     "accounting-nonprofit-tax": [
+      "dimensions",
       "nonprofitTax",
       "nonprofitTaxJ6",
       "nonprofitTaxNative"

@@ -119,6 +119,30 @@ describe('J6 source table', () => {
     expect(api.draftSource).toHaveBeenLastCalledWith(1, 7, 11, null, 100, { kind: 'expense', activity_kind_id: 77, decided: 'no' })
   })
 
+  it('takes the group filter of „Show rows“ from the URL, shows it as a chip and drops it with the chip', async () => {
+    state.route.query = { j6_group: 'revenue|41|main||subject' }
+    const w = render()
+    await flushPromises()
+    expect(api.draftSource).toHaveBeenCalledWith(1, 7, 11, null, 100, { group: 'revenue|41|main||subject' })
+    expect(w.text()).toContain('nonprofitTaxJ6.groups.groupFilter')
+    expect(w.text()).toContain('revenue · 602')
+    // Skupiny téhož účtu s jiným daňovým režimem se v čipu liší.
+    const chip = (w.getComponent({ name: 'FilterBar' }).props('chips') as { key: string; value: string }[]).find(item => item.key === 'group')
+    expect(chip?.value).toBe('revenue · 602 · main · nonprofitTax.regimes.subject')
+    // Další filtr skupinu zúží, filtr skupiny zůstane.
+    await w.get('[data-test=source-filter-kind]').setValue('revenue')
+    await flushPromises()
+    expect(api.draftSource).toHaveBeenLastCalledWith(1, 7, 11, null, 100, { kind: 'revenue', group: 'revenue|41|main||subject' })
+    w.getComponent({ name: 'FilterBar' }).vm.$emit('clear', 'group')
+    await flushPromises()
+    expect(api.draftSource).toHaveBeenLastCalledWith(1, 7, 11, null, 100, { kind: 'revenue' })
+    // Neplatný tvar klíče z URL se nepoužije.
+    state.route.query = { j6_group: 'revenue|0|main||' }
+    render()
+    await flushPromises()
+    expect(api.draftSource).toHaveBeenLastCalledWith(1, 7, 11, null, 100, {})
+  })
+
   it('continues an empty filtered page with the server cursor and restarts paging when the filter changes', async () => {
     api.draftSource.mockResolvedValueOnce(page({ rows: [], after: 'scan-1' })).mockResolvedValueOnce(page({ after: null }))
     const w = render()

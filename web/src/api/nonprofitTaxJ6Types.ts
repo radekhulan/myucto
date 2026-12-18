@@ -34,7 +34,7 @@ export interface J6Draft {
   created_at: string
   updated_at: string
 }
-export type J6DraftAction = 'open' | 'restore' | 'reset' | 'pin' | 'preview' | 'confirm' | 'resolve'
+export type J6DraftAction = 'open' | 'restore' | 'reset' | 'pin' | 'preview' | 'confirm' | 'resolve' | 'group'
 /** Dostupnost akce podle serveru (J6DraftAvailability); stejný důvod server vrátí při odmítnutí. */
 export interface J6ActionCapability { allowed: boolean; code: string | null; message: string | null }
 export interface J6Capabilities {
@@ -174,6 +174,8 @@ export interface J6SourceFilter {
   decided?: 'yes' | 'no'
   /** Jeden řádek podkladu podle `id` (`line:<id>`); hledá se průchodem celého snímku jako ostatní filtry. */
   source_id?: string
+  /** Skupina řádků podle klíče skupiny (výběr řádků skupinového zápisu); server ji vyhodnotí stejným klíčem jako souhrn skupin. */
+  group?: string
 }
 /** Řádek deníku, na který se smí odkazovat `facts.receipt.line_id`; nabízí ho server stejným pravidlem, jakým ho potvrzení ověří. */
 /** Údaje řádku a zápisu mohou chybět (řádek bez kontextu); token je nedostane nikdy. */
@@ -310,6 +312,63 @@ export interface J6LineContext { entry_id: number; date: string | null; document
 export interface J6DraftCollectionPage<T> { draft: J6Draft; rows: T[]; after: string | null; lines?: Record<string, J6LineContext> | []; assessments?: Record<string, J6AssessmentRef> | [] }
 
 export interface J6PatchRequest<TUpsert, TDelete> { expected_revision: number; upserts: TUpsert[]; deletes: TDelete[] }
+/**
+ * Větev skupiny podkladu (J6SourceGroupKey::BRANCHES): větev pravidel řádku, `expense:zero` = náklad s pevně nulovou
+ * uznatelnou částí, `unknown` = řádek, který pravidla neznají.
+ */
+export type J6SourceGroupBranch = 'revenue' | 'expense' | 'expense:zero' | 'fund_release' | 'svj_owner' | 'receipt' | 'fund_decrease' | 'unknown'
+/** Důvod, proč řádek skupiny zůstává na rozhodnutí po řádku: zjištění podkladu nebo větev rozhodovaná jen po řádku. */
+export type J6SourceGroupException = 'finding' | 'fund_release' | 'svj_owner' | 'receipt' | 'fund_decrease' | 'unknown'
+/**
+ * Skupina řádků podkladu z jedné části souhrnu (J6SourceGroupScan::summary). Počty a mapy se mezi částmi sčítají podle `key`.
+ * PHP vrací prázdnou mapu jako prázdné pole.
+ */
+export interface J6SourceGroup {
+  key: string
+  branch: J6SourceGroupBranch
+  account_id: number
+  activity: string | null
+  activity_kind_id: number | null
+  tax_regime: string | null
+  account_code: string | null
+  rows: number
+  amount_cents: number
+  decided: number
+  /** Nerozhodnuté řádky bez výjimky: co skupinový zápis zapíše. */
+  writable: number
+  exceptions: Partial<Record<J6SourceGroupException, number>> | []
+  titles: Record<string, number> | []
+  cohorts: Record<string, number> | []
+}
+export interface J6SourceGroupPage {
+  revision: number
+  groups: J6SourceGroup[]
+  /** Doložené kohorty druhů činnosti skupin této části (druh činnosti => kohorty). */
+  declared_cohorts: Record<string, string[]> | []
+  after: string | null
+}
+export interface J6SourceGroupRow { source_id: string; decision_hash: string | null; exception: J6SourceGroupException | null }
+export interface J6SourceGroupRowPage { revision: number; rows: J6SourceGroupRow[]; after: string | null }
+/** Ověření šablony nad jednou dávkou řádků skupiny; `deductible` jen u nákladu (`full` = celá částka řádku, `none` = 0). */
+export interface J6SourceGroupCheckRequest {
+  revision: number
+  group: string
+  template: J6TaxDecision
+  deductible: 'full' | 'none' | null
+  source_ids: string[]
+}
+export interface J6SourceGroupCheckError { source_id: string; code: string; field: string | null; message: string }
+export interface J6SourceGroupCheck {
+  revision: number
+  checked: number
+  refused: number
+  /** Prvních 20 chyb pravidel dávky. */
+  errors: J6SourceGroupCheckError[]
+  /** Rozhodnutí přijatých řádků přesně tak, jak se zapíší přes PATCH rozhodnutí. */
+  decisions: { source_id: string; payload: J6TaxDecision }[]
+  /** Doklad, datum a protistrana odmítnutých řádků (`errors[].source_id`); prázdná mapa přichází jako pole. */
+  lines?: Record<string, J6LineContext> | []
+}
 export interface J6PreviewReceipt {
   header: Record<string, unknown>
   root_hashes: Record<J6FrozenKind, string>

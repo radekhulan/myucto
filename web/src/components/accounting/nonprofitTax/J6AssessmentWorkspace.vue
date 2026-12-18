@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import { apiErrorMessage } from '@/api/errors'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { DimensionValue } from '@/api/dimensions'
@@ -8,6 +9,7 @@ import type {
   J6AssessmentHistoryPage, J6AssessmentSummary, J6CurrentSourceHeader, J6DecisionRow, J6LineContext, J6DraftEnvelope,
   J6DraftOpenRequest, J6LegalProfileStatus, J6PreviewKind,
   J6PreviewPage, J6PreviewReceipt, J6ProfileKind, J6TaxDecision, J6CurrentDraft, J6DraftAction, J6JointChange,
+  J6SourceFilter,
 } from '@/api/nonprofitTaxJ6Types'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
@@ -26,10 +28,12 @@ import J6JointChangeNotice from './J6JointChangeNotice.vue'
 import { useTabList } from '@/composables/useTabList'
 import J6PreviewTables from './J6PreviewTables.vue'
 import J6SourceFindings from './J6SourceFindings.vue'
+import J6SourceGroups from './J6SourceGroups.vue'
 import J6SourceTable from './J6SourceTable.vue'
 import { mergeJ6Envelope } from './j6Envelope'
 import { dateLabel, journalLineLabel, loadActivityKinds, regimeLabel, titleLabel } from './j6Labels'
-import { contextMap, type J6SourceView } from './j6SourceView'
+import { contextMap, sourceFilterToQuery, type J6SourceView } from './j6SourceView'
+import type { J6GroupBlock } from './j6SourceGroups'
 
 const props = defineProps<{ supplierId: number; periodId: number; canManage: boolean; reloadKey: number; showFindings?: boolean; showBulk?: boolean }>()
 const { t, te, locale } = useI18n()
@@ -76,6 +80,14 @@ const sourceViewList = ref<J6SourceView[]>([])
 /** Změna klíče tabulku podkladů znovu připojí: nová stránka od začátku se stejným filtrem z URL. */
 const sourceKey = ref(0)
 const sourceTable = ref<InstanceType<typeof J6SourceTable> | null>(null)
+/** Podklad po řádcích, nebo po skupinách (rozhodnutí skupiny jednou šablonou). */
+const SOURCE_MODES = ['rows', 'groups'] as const
+const sourceMode = ref<(typeof SOURCE_MODES)[number]>('rows')
+/** Probíhá ověření nebo zápis skupiny: obnova přehledu (návrat do záložky) počká na jeho konec. */
+const groupRunning = ref(false)
+let overviewPending = false
+const route = useRoute()
+const router = useRouter()
 const decisions = ref<J6DecisionRow[]>([])
 /** Doklad a popis řádků seznamu rozhodnutí podle současného deníku (ze stránky rozhodnutí). */
 const decisionLines = ref<Record<string, J6LineContext>>({})
@@ -107,6 +119,13 @@ const heading = computed(() => {
 })
 const mainTabs = useTabList('j6-tabs', () => TABS, () => active.value, tab => { void selectTab(tab) })
 const previewTabs = useTabList('j6-preview', () => PREVIEW_KINDS, () => previewKind.value, selectPreviewKind)
+/** Přepínač podkladu po řádcích / po skupinách stejnými záložkami jako sousední části plochy. */
+const sourceTabs = useTabList('j6-source-mode', () => SOURCE_MODES, () => sourceMode.value, selectSourceMode)
+function selectSourceMode(mode: (typeof SOURCE_MODES)[number]) {
+  // Přepnutí by odpojilo souhrn skupin a uprostřed zápisu ukončilo smyčku dávek.
+  if (groupRunning.value) return
+  sourceMode.value = mode
+}
 /** Záložky stejným stylem jako sousední obrazovky (podtržená aktivní záložka, vzor Časové rozlišení). */
 function tabClass(selected: boolean): string {
   return selected ? 'border-primary-600 font-medium text-primary-700' : 'border-transparent text-neutral-600 hover:text-neutral-900'
@@ -219,7 +238,9 @@ function report(value: unknown) {
   errorField.value = fieldOf(value)
   errorCode.value = code
   jointChange.value = code === 'nonprofit_tax_joint_changed' ? jointOf(value) : null
-  if (code === 'nonprofit_tax_cursor_stale' || code === 'nonprofit_tax_draft_changed' || code === 'nonprofit_tax_assessment_changed') {
+  // Koncept smazaný v jiné záložce (draft_not_found) je zastaralá plocha stejně jako změněný koncept: úpravy se zamknou.
+  if (code === 'nonprofit_tax_cursor_stale' || code === 'nonprofit_tax_draft_changed' || code === 'nonprofit_tax_assessment_changed'
+    || code === 'nonprofit_tax_draft_not_found') {
     stale.value = true
     invalidatePages()
   }
@@ -532,7 +553,30 @@ function adoptPanel(next: J6DraftEnvelope) {
   adopt(next)
 }
 
+/** Zapsané dávky skupiny nebo koncept obnovený po souběžné změně: převzít obálku, souhrn skupin se načte znovu. */
+function adoptGroups(next: J6DraftEnvelope) {
+  clearError()
+  adopt(next)
+}
+function groupRunningChanged(value: boolean) {
+  groupRunning.value = value
+  busy.value = value
+  if (!value && overviewPending) {
+    overviewPending = false
+    void loadOverview()
+  }
+}
+/** „Zobrazit řádky“ skupiny: tabulka podkladu s filtrem skupiny (filtr tabulky žije v URL). */
+async function showGroupRows(filter: J6SourceFilter) {
+  // Odpojení souhrnu skupin by uprostřed zápisu ukončilo smyčku dávek.
+  if (groupRunning.value) return
+  await router.replace({ query: sourceFilterToQuery(route.query, filter) }).catch(() => {})
+  sourceMode.value = 'rows'
+}
+
 async function selectTab(tab: Tab) {
+  // Záložka podkladů drží panel skupiny: přepnutím během zápisu by se smyčka zápisu přerušila uprostřed.
+  if (groupRunning.value && tab !== active.value) return
   active.value = tab
   collectionCursor.value = null
   collectionBack.value = []
@@ -595,11 +639,44 @@ const restorePanel = ref<InstanceType<typeof J6DraftRestorePanel> | null>(null)
 async function restoreFromEditor() {
   if (!canRestore.value || !profileValid.value) return
   editorTarget.value = null
+  await openRestore()
+}
+/** Otevře panel obnovy konceptu, posune ho do zobrazení a předá mu fokus. */
+async function openRestore() {
+  if (!canRestore.value || !profileValid.value) return
   restoreOpen.value = true
   await nextTick()
-  const panel = restorePanel.value?.$el as HTMLElement | undefined
-  panel?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
-  panel?.focus({ preventScroll: true })
+  focusTarget(restorePanel.value?.$el as HTMLElement | undefined)
+}
+function focusTarget(el: HTMLElement | null | undefined) {
+  el?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  el?.focus({ preventScroll: true })
+}
+const findingsPanel = ref<InstanceType<typeof J6SourceFindings> | null>(null)
+const proposalsPanel = ref<InstanceType<typeof J6CarryProposals> | null>(null)
+const profileSelect = ref<HTMLSelectElement | null>(null)
+/**
+ * Náprava blokace skupinového režimu (#566: chyba blokující výkaz nabízí nápravu). Cíle jsou nad záložkami plochy;
+ * nabízí se jen ty, které jsou právě vidět a jdou použít.
+ */
+const groupResolvable = computed<J6GroupBlock[]>(() => {
+  const blocks: J6GroupBlock[] = []
+  if (props.canManage && draft.value) blocks.push('sourceStale', 'rulesChanged', 'sourceNotCaptured', 'profileConflict')
+  if ((current.value?.finding_count ?? 0) > 0) blocks.push('sourceIncomplete')
+  if (props.canManage && draft.value && pendingProposals.value > 0) blocks.push('proposals')
+  if (!profileLocked.value && !(draft.value && !editable.value)) blocks.push('noSchema')
+  return blocks
+})
+async function resolveGroupBlock(block: J6GroupBlock) {
+  if (block === 'sourceStale' || block === 'rulesChanged' || block === 'sourceNotCaptured' || block === 'profileConflict') return openRestore()
+  if (block === 'sourceIncomplete') {
+    const findings = findingsPanel.value
+    findings?.ensureSummary()
+    return focusTarget(findings?.$el as HTMLElement | undefined)
+  }
+  if (block === 'proposals') return focusTarget(proposalsPanel.value?.$el as HTMLElement | undefined)
+  // Schéma rozhodnutí plyne z postavení v hlavičce konceptu: zvolené postavení převezme až obnova konceptu.
+  if (block === 'noSchema') return canRestore.value && profileValid.value ? openRestore() : focusTarget(profileSelect.value)
 }
 /** @returns true, když změna proběhla */
 async function mutate(run: () => Promise<J6DraftEnvelope>, reload: Tab): Promise<boolean> {
@@ -695,7 +772,10 @@ watch(manualMethod, () => {
   // Bez konceptu nebo se zamčeným profilem ukáže výběr, co převezme založení nebo reset s ruční metodou.
   if (!draft.value || profileLocked.value) syncProfileFields()
 })
-watch(() => props.reloadKey, () => { void loadOverview() })
+watch(() => props.reloadKey, () => {
+  if (groupRunning.value) overviewPending = true
+  else void loadOverview()
+})
 // Volba „zdaněno“ storna daru na majetek se po změně faktů (osvobození, jiný účel) nesmí odeslat skrytě.
 onMounted(() => {
   void loadOverview()
@@ -733,7 +813,7 @@ onMounted(() => {
         <template v-if="latest.conversion_required"> · {{ t('nonprofitTaxJ6.conversionRequired') }}</template>
         <template v-if="latest.legal_profile"> · <span data-test="latest-legal-profile">{{ t('nonprofitTaxJ6.legalProfile.latest', { revision: latest.legal_profile.revision_no }) }}</span></template>
       </p>
-      <J6SourceFindings v-if="current.finding_count > 0" :key="current.input_hash" :current-hash="current.input_hash" :supplier-id="props.supplierId" :period-id="props.periodId" :autoload="props.showFindings" :bulk="props.showBulk" />
+      <J6SourceFindings v-if="current.finding_count > 0" ref="findingsPanel" :key="current.input_hash" :current-hash="current.input_hash" :supplier-id="props.supplierId" :period-id="props.periodId" :autoload="props.showFindings" :bulk="props.showBulk" />
       <div v-if="props.canManage" data-test="legal-profile-status" role="status"
         :class="['rounded-lg border p-3 text-sm', legalState === 'conflict' ? 'border-warning-300 bg-warning-50 text-warning-800' : 'border-neutral-200 bg-neutral-50 text-neutral-700']">
         <template v-if="legalState === 'conflict'">
@@ -770,12 +850,12 @@ onMounted(() => {
       <J6DraftRestorePanel v-if="props.canManage && draft && restoreOpen" ref="restorePanel" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
         :body="restoreBody" :disabled="!canRestore || !profileValid" @restored="adoptChanged" @close="restoreOpen = false; busy = false"
         @failed="report" @busy="(value: boolean) => { busy = value }" />
-      <J6CarryProposals v-if="props.canManage && draft && pendingProposals > 0" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
+      <J6CarryProposals v-if="props.canManage && draft && pendingProposals > 0" ref="proposalsPanel" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
         :count="pendingProposals" :disabled="!editable || busy || !serverAllows('resolve')" :disabled-reason="serverReason('resolve')" @resolved="adoptChanged" @failed="report"
         @busy="(value: boolean) => { busy = value }" />
       <div class="grid gap-3 md:grid-cols-2">
         <label :class="formLabel">{{ t('nonprofitTaxJ6.profile') }}
-          <select v-model="profileKind" data-test="profile-kind" :class="formInput" class="mt-1" :disabled="profileLocked || (!!draft && !editable)">
+          <select ref="profileSelect" v-model="profileKind" data-test="profile-kind" :class="formInput" class="mt-1" :disabled="profileLocked || (!!draft && !editable)">
             <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
             <option v-for="kind in ['narrow_vpp','broad_vpp','non_vpp','svj','documented']" :key="kind" :value="kind">{{ t('nonprofitTaxJ6.profiles.' + kind) }}</option>
           </select>
@@ -816,7 +896,18 @@ onMounted(() => {
       </div>
 
       <div v-if="active !== 'history'" v-bind="mainTabs.panel(active)">
-      <J6SourceTable v-if="active === 'source' && !stale" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
+      <div v-if="active === 'source' && !stale" role="tablist" class="mb-3 flex gap-1 overflow-x-auto border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.groups.view')">
+        <button v-for="mode in SOURCE_MODES" :key="mode" type="button" v-bind="sourceTabs.tab(mode)" :data-test="'source-mode-' + mode"
+          class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition disabled:cursor-not-allowed disabled:opacity-60" :class="tabClass(sourceMode === mode)"
+          :disabled="groupRunning" @click="selectSourceMode(mode)" @keydown="sourceTabs.onKeydown">
+          <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="mode === 'rows' ? ICONS.list : ICONS.table" /></svg>{{ t('nonprofitTaxJ6.groups.modes.' + mode) }}
+        </button>
+      </div>
+      <J6SourceGroups v-if="active === 'source' && !stale && sourceMode === 'groups'" v-bind="sourceTabs.panel('groups')" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
+        :capabilities="capabilities" :schema="envelope?.decision_schema ?? null" :editable="editable" :busy="busy" :reload-token="sourceKey"
+        :resolvable="groupResolvable" :restore-disabled="!canRestore || !profileValid" :restore-reason="restoreReason"
+        @changed="adoptGroups" @failed="report" @running="groupRunningChanged" @show-rows="showGroupRows" @resolve="resolveGroupBlock" />
+      <J6SourceTable v-else-if="active === 'source' && !stale" v-bind="sourceTabs.panel('rows')" ref="sourceTable" :key="sourceKey" :supplier-id="props.supplierId" :period-id="props.periodId" :draft-id="draft.id"
         :as-of="periodEnd" :editable="editable" @assess="assessSource" @rows="sourceLoaded" @failed="report" />
 
       <section v-else-if="active === 'decisions'" class="space-y-4">

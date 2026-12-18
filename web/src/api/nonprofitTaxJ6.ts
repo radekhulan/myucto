@@ -6,7 +6,7 @@ import type {
   J6ConvertRequest, J6CurrentDraft, J6CurrentSourceHeader, J6DecisionRow, J6DocumentFormat, J6PeriodSummary, J6WithdrawRequest, J6DraftCollectionPage, J6DraftEnvelope, J6DraftOpenRequest,
   J6DraftResetRequest, J6DraftSourcePage, J6SourceFilter, J6AssessmentSourcePage, J6PinLegalProfileRequest, J6FrozenCalculationPage, J6FrozenKind, J6FrozenSourcePage,
   J6LinkRow, J6MemberRow, J6PatchRequest, J6PoolKind, J6PoolRow, J6PreviewKind, J6PreviewPage,
-  J6PreviewReceipt, J6ReceiptCandidateFacts, J6ReceiptCandidatePage, J6ClassificationBatch, J6ClassificationPreview, J6ClassificationRequest, J6ClassificationResult, J6SourceFindingFilter, J6SourceFindingPage, J6SourceFindingSummary,
+  J6PreviewReceipt, J6ReceiptCandidateFacts, J6ReceiptCandidatePage, J6SourceGroupCheck, J6SourceGroupCheckRequest, J6SourceGroupPage, J6SourceGroupRowPage, J6ClassificationBatch, J6ClassificationPreview, J6ClassificationRequest, J6ClassificationResult, J6SourceFindingFilter, J6SourceFindingPage, J6SourceFindingSummary,
   J6TaxActivity, J6TaxDecision, J6TaxFundingLink, J6TaxPool, J6Proposal, J6ResolveProposalsRequest, J6RestoreKind, J6RestorePage, J6RestorePreview, J6RestorePreviewRequest, J6RestoreRequest,
 } from './nonprofitTaxJ6Types'
 
@@ -51,6 +51,7 @@ function sourceFilter(filter: J6SourceFilter): Record<string, string> {
   if (filter.activity_kind_id) out.activity_kind_id = String(filter.activity_kind_id)
   if (filter.decided) out.decided = filter.decided
   if (filter.source_id) out.source_id = filter.source_id
+  if (filter.group) out.group = filter.group
   return out
 }
 
@@ -69,6 +70,15 @@ export const nonprofitTaxJ6Api = {
     return api.post<J6DraftEnvelope>(`${draft(period, id)}/proposals/resolve`, body, options(supplier)).then(r => r.data)
   },
   draftSource: (supplier: number, period: number, id: number, after?: string | null, limit = PAGE_LIMIT, filter: J6SourceFilter = {}) => api.get<J6DraftSourcePage>(`${draft(period, id)}/source`, { ...options(supplier), params: { ...sourceFilter(filter), ...params(after, limit) } }).then(r => r.data),
+  /** Částečný souhrn skupin podkladu konceptu (nejvýš 40 chunků snímku na volání); části sčítá klient podle klíče skupiny. */
+  sourceGroups: (supplier: number, period: number, id: number, after?: string | null) => api.get<J6SourceGroupPage>(`${draft(period, id)}/source-groups`, { ...options(supplier), params: after ? { after } : {} }).then(r => r.data),
+  /** Řádky jedné skupiny po nejvýše 500 (= dávka zápisu); `undecided` jen nerozhodnuté. */
+  sourceGroupRows: (supplier: number, period: number, id: number, group: string, undecided: boolean, after?: string | null) => api.get<J6SourceGroupRowPage>(`${draft(period, id)}/source-groups/rows`, { ...options(supplier), params: { group, ...(undecided ? { undecided: '1' } : {}), ...(after ? { after } : {}) } }).then(r => r.data),
+  /** Ověření šablony rozhodnutí skupiny nad jednou stránkou seznamu skupiny (nejvýš 500 řádků); nic nezapisuje. */
+  sourceGroupCheck: (supplier: number, period: number, id: number, body: J6SourceGroupCheckRequest) => {
+    if (!Number.isSafeInteger(body.revision) || body.revision <= 0 || body.source_ids.length === 0 || body.source_ids.length > MAX_BATCH) throw new Error('nonprofitTaxJ6.batchLimit')
+    return api.post<J6SourceGroupCheck>(`${draft(period, id)}/source-groups/check`, body, options(supplier)).then(r => r.data)
+  },
   /** Podklad potvrzeného posouzení s kontextem dokladů (interní routa plochy; veřejná `frozenSource` zůstává). */
   /**
    * Řádky přijetí, které smí odkazovat rozhodnutí k řádku podkladu `sourceId`; `title` = titul rozhodnutí (`gift` zapne kontroly daru).

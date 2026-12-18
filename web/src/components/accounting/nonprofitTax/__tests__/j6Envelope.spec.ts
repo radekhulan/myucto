@@ -41,6 +41,19 @@ describe('J6 envelope after a draft edit', () => {
     expect(merged.actions?.preview).toEqual(allowed)
   })
 
+  it('keeps the last known group action of the same snapshot only for reasons behind the rules check', () => {
+    const locked: J6ActionCapability = { allowed: false, code: 'nonprofit_tax_legal_profile_conflict', message: 'Syntetický konflikt.' }
+    const before = env(1, 'a', caps({ actions: actions({ group: locked }) }))
+    const after = env(1, 'a', caps({ ...skipped, actions: actions({ preview: unchecked, confirm: unchecked, group: unchecked }) }))
+    // Důvod vyhodnocený před změnou pravidel (profil) nová odpověď už prošla: starý důvod se nepřevezme.
+    expect(mergeJ6Envelope(before, after).capabilities.actions?.group).toEqual(unchecked)
+    const incomplete: J6ActionCapability = { allowed: false, code: 'nonprofit_tax_sources_incomplete', message: 'Neúplný podklad.' }
+    expect(mergeJ6Envelope(env(1, 'a', caps({ actions: actions({ group: incomplete }) })), after).capabilities.actions?.group).toEqual(incomplete)
+    expect(mergeJ6Envelope(env(1, 'a', caps({ actions: actions({ group: allowed }) })), after).capabilities.actions?.group).toEqual(allowed)
+    // Starší odpověď bez příznaku skupin ho nevyrobí.
+    expect(mergeJ6Envelope(env(1, 'a', changed), env(1, 'a', skipped)).capabilities.actions?.group).toBeUndefined()
+  })
+
   it('keeps a server reason that the edit itself found (pending proposals) instead of the earlier state', () => {
     const pending: J6ActionCapability = { allowed: false, code: 'nonprofit_tax_draft_proposals_pending', message: 'Vyřiďte návrhy.' }
     const next = caps({ rules_checked: false, can_preview: false, can_confirm: false, actions: actions({ preview: pending, confirm: pending }) })

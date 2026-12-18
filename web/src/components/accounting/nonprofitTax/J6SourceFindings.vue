@@ -121,6 +121,12 @@ async function onClassified() {
   await loadSummary()
 }
 
+/** Proklik z blokace jinde na ploše: načte souhrn, jen když ještě není načtený (rozpracované řádky zjištění nezahodí). */
+function ensureSummary() {
+  if (!summary.value && !loading.value) void loadSummary()
+}
+defineExpose({ ensureSummary })
+
 /** Proklik z průvodce uzávěrkou chce zjištění rovnou vidět, ne hledat tlačítko. */
 onMounted(() => {
   if (props.bulk && canClassify.value) openBulk(null)
@@ -138,7 +144,7 @@ watch(() => [props.supplierId, props.periodId], () => {
 </script>
 
 <template>
-  <div class="space-y-3 border-t border-neutral-200 pt-4" data-test="source-findings">
+  <div class="space-y-3 border-t border-neutral-200 pt-4 focus:outline-none" tabindex="-1" data-test="source-findings">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h3 class="font-semibold">{{ t('nonprofitTaxJ6.sourceFindings.title') }}</h3>

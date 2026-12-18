@@ -11,7 +11,23 @@ export function codeLabel(t: Translate, te: Exists, prefix: string, code: string
 }
 export const regimeLabel = (t: Translate, te: Exists, code: string | null | undefined) => codeLabel(t, te, 'nonprofitTax.regimes', code)
 export const titleLabel = (t: Translate, te: Exists, code: string | null | undefined) => codeLabel(t, te, 'nonprofitTax.titles', code)
+export const activityLabel = (t: Translate, te: Exists, code: string | null | undefined) => codeLabel(t, te, 'dimensions.system_values.activity', code)
 export const methodLabel = (t: Translate, te: Exists, code: string | null | undefined) => codeLabel(t, te, 'nonprofitTaxJ6.restore.methods', code)
+
+/** Popisek faktu rozhodnutí (`facts.<klíč>`), bez překladu klíč. */
+export function factFieldLabel(t: Translate, te: Exists, key: string): string {
+  return te('nonprofitTax.facts.' + key) ? t('nonprofitTax.facts.' + key) : te('nonprofitTaxJ6.factFields.' + key) ? t('nonprofitTaxJ6.factFields.' + key) : key
+}
+const DECISION_FIELD_KEYS: Record<string, string> = {
+  title: 'nonprofitTaxJ6.titleField', evidence: 'nonprofitTaxJ6.evidence', legal_basis: 'nonprofitTaxJ6.legalBasis', cohort: 'nonprofitTaxJ6.cohort',
+  deductible_cents: 'nonprofitTaxJ6.deductibleBeforeFunding', final_regime: 'nonprofitTaxJ6.regime', final_method: 'nonprofitTaxJ6.finalMethod',
+}
+/** Popisek pole rozhodnutí podle cesty z chyby serveru (`error.field`, např. `facts.claim_exemption`); null = bez pole. */
+export function decisionFieldLabel(t: Translate, te: Exists, path: string | null | undefined): string {
+  if (!path) return ''
+  if (path.startsWith('facts.')) return factFieldLabel(t, te, path.slice('facts.'.length))
+  return DECISION_FIELD_KEYS[path] ? t(DECISION_FIELD_KEYS[path]!) : path
+}
 
 /** Název druhu činnosti „kód – název“, bez číselníku jen přeložený zástupný text s id. */
 export function activityKindLabel(t: Translate, ref: J6ActivityKindRef | DimensionValue | null | undefined, id: number | string | null | undefined): string {

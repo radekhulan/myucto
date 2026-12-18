@@ -6,6 +6,8 @@ namespace MyInvoice\Action\Accounting\Closing;
 
 use MyInvoice\Action\Accounting\AccountingActionSupport;
 use MyInvoice\Http\Json;
+use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
@@ -21,6 +23,7 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftAvailability;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftGate;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftRestorePlanner;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6GroupTemplateCheck;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HttpCursor;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegacyAssessmentConversionService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegalProfileMatch;
@@ -28,6 +31,8 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReceiptCandidates;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFindingService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilter;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFilterScan;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceGroupKey;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceGroupScan;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourcePageContext;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxDecisionSchema;
@@ -78,6 +83,8 @@ final class J6NonprofitTaxAction
         private readonly J6DraftSourceStaleness $staleness,
         private readonly J6SourcePageContext $sourceContext,
         private readonly J6SourceFilterScan $filterScan,
+        private readonly J6SourceGroupScan $groupScan,
+        private readonly J6GroupTemplateCheck $groupCheck,
         private readonly J6ReceiptCandidates $receiptCandidates,
         private readonly \MyInvoice\Infrastructure\Database\Connection $db,
     ) {}
@@ -257,6 +264,93 @@ final class J6NonprofitTaxAction
                 return $page;
             }, $filter, $supplier, $draft['id'], $position, $limit, $binding, $draft['source_manifest_id'] ?? null);
             return ['draft' => $view] + $slice + $this->rowContext($request, $supplier, $slice['rows'], $draft['id']);
+        });
+    }
+
+    /**
+     * Částečný souhrn skupin podkladu konceptu pro rozhodnutí po skupinách ({@see J6SourceGroupScan::summary()}): nejvýše
+     * rozpočet chunků na volání, klient části sčítá podle klíče a pokračuje kurzorem `after`. Kurzor i souhrn patří k revizi
+     * konceptu: uložení rozhodnutí mezi voláními kurzor zneplatní (409), souhrn se načte znovu. Změna revize během průchodu
+     * je také 409 (rozhodnutí čtená k chunkům by patřila k různým revizím).
+     */
+    public function sourceGroups(Request $request, Response $response, array $args): Response
+    {
+        return $this->draftHandle($request, $response, false, function(int $supplier) use ($request, $args): array {
+            $draft = $this->draft($request, $supplier, $args);
+            $context = $this->context($request, $draft);
+            $binding = $this->binding($request, $draft, 'draft', 'source_groups', J6SourceGroupScan::SCAN_CHUNKS);
+            $after = $this->after($request, $binding) ?? -1;
+            if (!is_int($after) || $after < -1) throw new \InvalidArgumentException('Source group cursor is invalid.');
+            $summary = $this->groupScan->summary($this->queries->sourceChunks($context), $supplier, $draft['id'], $after);
+            $this->queries->assertCurrent($context);
+            // Mapy skupiny vždy jako JSON objekt: kohorta pojmenovaná „0“, „1“ … by se jinak serializovala jako seznam.
+            $groups = array_map(static fn (array $group): array => ['exceptions' => (object) $group['exceptions'], 'titles' => (object) $group['titles'],
+                'cohorts' => (object) $group['cohorts']] + $group, $summary['groups']);
+            return ['revision' => $draft['revision_no'], 'groups' => $groups, 'declared_cohorts' => $summary['declared_cohorts'],
+                'after' => $summary['next'] === null ? null : $this->cursors->encode($binding, $summary['next'])];
+        });
+    }
+
+    /**
+     * Řádky jedné skupiny (`group` = {@see J6SourceGroupKey::encode()}) po nejvýše 500 (= dávka PATCH rozhodnutí):
+     * `source_id`, otisk rozhodnutí a důvod výjimky, bez kontextu deníku; `undecided=1` jen nerozhodnuté. Kurzor je vázaný
+     * na revizi konceptu (409) a na skupinu a volbu `undecided` (jiný filtr 400).
+     */
+    public function sourceGroupRows(Request $request, Response $response, array $args): Response
+    {
+        return $this->draftHandle($request, $response, false, function(int $supplier) use ($request, $args): array {
+            $draft = $this->draft($request, $supplier, $args);
+            $context = $this->context($request, $draft);
+            $query = $request->getQueryParams();
+            $group = $query['group'] ?? null;
+            if (!is_string($group)) throw new \InvalidArgumentException('Source group key is required.');
+            $key = J6SourceGroupKey::decode($group);
+            $undecided = $this->filter($query, 'undecided', '/^[01]$/D') === '1';
+            $binding = $this->binding($request, $draft, 'draft', 'source_group_rows', J6SourceGroupScan::MAX_ROWS)
+                + ['filter' => ['group' => $group, 'undecided' => $undecided]];
+            $position = $this->after($request, $binding) ?? ['after_ordinal' => -1, 'row_offset' => 0];
+            if (!is_array($position) || array_keys($position) !== ['after_ordinal', 'row_offset'] || !is_int($position['after_ordinal'])
+                || !is_int($position['row_offset'])) throw new \InvalidArgumentException('Source group cursor is invalid.');
+            $page = $this->groupScan->rows($this->queries->sourceChunks($context), $supplier, $draft['id'], $key, $undecided, $position);
+            $this->queries->assertCurrent($context);
+            return ['revision' => $draft['revision_no'], 'rows' => $page['rows'],
+                'after' => $page['next'] === null ? null : $this->cursors->encode($binding, $page['next'])];
+        });
+    }
+
+    /**
+     * Ověření šablony rozhodnutí skupiny nad dávkou nejvýše 500 řádků ({@see J6GroupTemplateCheck}): tělo `revision`
+     * (revize, ze které klient řádky načetl; jiná = 409), `group`, `template` (rozhodnutí bez uznatelné části),
+     * `deductible` (`full` / `none` u nákladu, jinak null) a `source_ids` (nerozhodnuté řádky skupiny bez výjimky, z jedné
+     * stránky seznamu skupiny). Vrací počet ověřených a odmítnutých řádků, prvních 20 chyb pravidel a rozhodnutí
+     * přijatých řádků k zápisu. Jen čte; zápis jde přes PATCH decisions.
+     */
+    public function sourceGroupCheck(Request $request, Response $response, array $args): Response
+    {
+        return $this->draftHandle($request, $response, false, function(int $supplier) use ($request, $args): array {
+            $body = $this->body($request, ['revision', 'group', 'template', 'deductible', 'source_ids'], ['revision', 'group', 'template', 'source_ids']);
+            if (!is_string($body['group']) || !is_array($body['template']) || ($body['template'] !== [] && array_is_list($body['template']))
+                || !is_array($body['source_ids']) || !(($body['deductible'] ?? null) === null || is_string($body['deductible']))) {
+                throw new \InvalidArgumentException('Group check fields are invalid.');
+            }
+            $key = J6SourceGroupKey::decode($body['group']);
+            $draft = $this->draft($request, $supplier, $args);
+            $context = $this->context($request, $draft, $this->positive($body['revision']));
+            // Skupinový režim (úplný podklad, žádné nevyřízené návrhy obnovy, shoda s profilem, právo úprav, otevřené období)
+            // server vynutí stejným zdrojem jako příznak `capabilities.actions.group`, ne jen klient. Sondu změny pravidel
+            // a zastarání podkladů (průchod celého období) nedělá; ověří je náhled a potvrzení, klient je zná z načtení
+            // konceptu (jako J6DraftGate::enter).
+            $state = $this->gate->state($draft['supplier_id'], $draft['period_id'], $draft, $this->canEdit($request), false, probeRules: false);
+            $state['rules_changed'] ??= false;
+            J6DraftAvailability::assert('group', $state);
+            $result = $this->groupCheck->check($context, $draft, $this->queries->sourceChunks($context), $key, $body['template'],
+                $body['deductible'] ?? null, $body['source_ids']);
+            $this->queries->assertCurrent($context);
+            // Hlášky odmítnutých řádků jdou v odpovědi 200, ne přes Json::error: přeloží se stejně jako chyba náhledu.
+            $result['errors'] = array_map(static fn (array $error): array => ['message' => ErrorCatalog::lookup($error['message'], Locale::current())] + $error,
+                $result['errors']);
+            // Odmítnuté řádky s dokladem, datem a protistranou (jako kolekce konceptu), ne jen s id řádku deníku.
+            return ['revision' => $draft['revision_no']] + $result + ['lines' => $this->lines($request, $supplier, $result['errors'], ['source_id'])];
         });
     }
 

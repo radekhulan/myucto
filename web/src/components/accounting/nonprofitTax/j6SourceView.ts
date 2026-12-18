@@ -15,7 +15,9 @@ export interface J6SourceView {
 
 const SOURCE_KINDS: J6SourceRow['kind'][] = ['revenue', 'expense', 'receipt', 'fund_decrease']
 /** Klíče filtrů podkladů v URL; předpona je odliší od ostatních parametrů stránky (období, zjištění). */
-export const SOURCE_FILTER_QUERY = { account_id: 'j6_account', kind: 'j6_kind', activity_kind_id: 'j6_activity', decided: 'j6_decided' } as const
+/** Tvar klíče z J6SourceGroupKey::encode (větev|účet|činnost|druh činnosti|režim); obsah ověří server. */
+export const GROUP_KEY = /^([a-z_]{1,32}(?::zero)?)\|([1-9][0-9]{0,18})\|([a-z_]{0,32})\|([1-9][0-9]{0,18})?\|([a-z_]{0,32})$/
+export const SOURCE_FILTER_QUERY = { account_id: 'j6_account', kind: 'j6_kind', activity_kind_id: 'j6_activity', decided: 'j6_decided', group: 'j6_group' } as const
 
 /** PHP vrací prázdnou mapu jako prázdné pole. */
 export function contextMap<T>(value: Record<string, T> | [] | undefined | null): Record<string, T> {
@@ -61,6 +63,8 @@ export function sourceFilterFromQuery(query: LocationQuery, allowDecided: boolea
   if (activity) filter.activity_kind_id = activity
   const decided = single(query[SOURCE_FILTER_QUERY.decided])
   if (allowDecided && (decided === 'yes' || decided === 'no')) filter.decided = decided
+  const group = single(query[SOURCE_FILTER_QUERY.group])
+  if (group && GROUP_KEY.test(group)) filter.group = group
   return filter
 }
 
