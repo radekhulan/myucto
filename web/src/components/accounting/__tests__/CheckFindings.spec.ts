@@ -109,9 +109,9 @@ it('ukáže upozornění posouzení J6 bez blokace (uzamčené období podle pra
 })
 
 describe('CheckFindings - ostatní položky', () => {
-  it('nález typu other_item odkazuje na detail položky', async () => {
+  it.each(['other_item_installments_overdue', 'other_item_vat_counter_account'])('nález %s odkazuje na detail položky', async checkKey => {
     const wrapper = mount(CheckFindings, {
-      props: { checkKey: 'other_item_installments_overdue', label: 'OI', value: { kind: 'document', count: 1,
+      props: { checkKey, label: 'OI', value: { kind: 'document', count: 1,
         findings: [{ doc_type: 'other_item', doc_id: 42, doc_no: 'OP1', amount: 500 }] } },
       global: { stubs: {
         RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' },

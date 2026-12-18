@@ -52311,6 +52311,15 @@ components:
           required: [id, status, paid_amount, remaining_amount]
           properties:
             id: { type: integer, format: int64 }
+            warnings:
+              type: array
+              description: Nezávazná upozornění k položce včetně protiúčtů 343 a 349 mimo přiznání k DPH.
+              items:
+                type: object
+                required: [code, message]
+                properties:
+                  code: { type: string, example: other_item_vat_counter_account }
+                  message: { type: string }
             status: { type: string, enum: [draft, confirmed, posted, reversed, cancelled] }
             document_no: { type: [string, 'null'], description: Číslo z řady druhu s vlastní řadou, jinak ze společné řady OP/OZ. }
             kind_name: { type: [string, 'null'], description: Název vlastního druhu (kind_id); null u vestavěného druhu. }

@@ -7254,6 +7254,9 @@ final class ClosingService
             $checks[] = $this->checkPaymentMatchAudit($supplierId, $rangeFrom, $rangeTo);
         }
 
+        if ($wants('other_item_vat_counter_account')) {
+            $checks[] = $this->otherItemChecks->vatCounterAccounts($supplierId, $rangeFrom, $rangeTo);
+        }
         if ($wants('other_item_installments_overdue')) {
             $checks[] = $this->otherItemChecks->overdueInstallments($supplierId, $rangeTo);
         }

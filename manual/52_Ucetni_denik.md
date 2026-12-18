@@ -1941,6 +1941,11 @@ nájemné na nájem a zálohy na služby. Součet řádků musí přesně odpov�
 položky. Účet pohledávky nebo závazku zůstává jeden v celé částce kvůli saldu
 a párování úhrad; protiúčet nesmí být shodný s ním ani začínat 315 nebo 325.
 
+Při volbě protiúčtu **343 nebo 349** včetně analytik vás editor upozorní,
+že ostatní položky nevstupují do přiznání k DPH. Upozornění platí i při rozdělení
+kontace a nebrání uložení. Zdanitelné plnění zadejte jako fakturu. Zaúčtované
+položky s těmito protiúčty najdete v měsíční kontrole s odkazem na konkrétní doklad.
+
 **Zaúčtovat** nejdřív ukáže dialog s řádky budoucího zápisu (MD a D s účty
 a částkami po doplnění z profilu druhu); chybí-li protiúčet, dialog na to upozorní.
 Po potvrzení přidělí položce číslo z řady OP (pohledávky) nebo OZ (závazky),

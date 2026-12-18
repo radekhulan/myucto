@@ -74,6 +74,33 @@ final class OtherItemMonthlyCheckTest extends TestCase
         }
     }
 
+    public function testVatCounterAccountWarnsOnSaveAndInPostingMonthWithoutBlocking(): void
+    {
+        $base = [
+            'side' => 'payable', 'kind' => 'other', 'title' => 'Kontrola DPH',
+            'issued_on' => self::YEAR . '-01-02', 'accounting_on' => self::YEAR . '-02-02',
+            'due_on' => self::YEAR . '-03-31', 'currency' => 'CZK', 'amount' => 100,
+        ];
+        foreach (['349.9', '343.100'] as $code) {
+            $draft = $this->items->create($this->supplierId, $base + ['counter_account_code' => $code], $this->userId);
+            self::assertSame('other_item_vat_counter_account', $draft['warnings'][0]['code'] ?? null);
+        }
+        $item = $this->items->create($this->supplierId, $base + [
+            'posting_lines' => [
+                ['account_code' => '518', 'amount' => 79],
+                ['account_code' => '343.100', 'amount' => 21],
+            ],
+        ], $this->userId);
+        self::assertSame('other_item_vat_counter_account', $item['warnings'][0]['code'] ?? null);
+        $this->items->post($this->supplierId, $item['id'], $this->userId);
+        self::assertTrue($this->check('other_item_vat_counter_account', '01-31')['ok']);
+        $check = $this->check('other_item_vat_counter_account', '02-28');
+        self::assertSame('warning', $check['severity']);
+        self::assertSame(1, $check['value']['count']);
+        self::assertSame($item['id'], $check['value']['findings'][0]['doc_id']);
+        self::assertSame('other_item', $check['value']['findings'][0]['doc_type']);
+    }
+
     public function testOverdueInstallmentIsFoundPerItemAndPaidOneIsNot(): void
     {
         $open = $this->item('Nezaplacený úvěr', [['01-10', 1000], ['02-10', 1000], ['09-10', 1000]]);
