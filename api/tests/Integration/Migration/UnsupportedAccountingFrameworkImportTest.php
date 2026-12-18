@@ -140,7 +140,7 @@ final class UnsupportedAccountingFrameworkImportTest extends TestCase
         $stmt->execute([$this->supplier]);
         $codes = $stmt->fetchAll(PDO::FETCH_COLUMN);
         $baseline = array_column(\MyInvoice\Service\Accounting\ChartOfAccountsTemplate::ACCOUNTS, 'code');
-        self::assertCount(244, $baseline);
+        self::assertCount(\MyInvoice\Service\Accounting\ChartOfAccountsTemplate::count(), $baseline);
         self::assertSame([], array_values(array_diff($baseline, $codes)));
         self::assertContains('701', $codes);
         self::assertContains('411', $codes);

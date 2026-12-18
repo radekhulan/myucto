@@ -603,11 +603,11 @@ final class PamicaPostingImportTest extends TestCase
 
     public function testMissingSyntheticAccountIsReported(): void
     {
-        $xml = str_replace('331000/342000', '331000/349000', $this->xml);
+        $xml = str_replace('331000/342000', '331000/359000', $this->xml);
         $preview = $this->service->preview($this->supplierId, $xml);
         $check = array_column($preview['checks'], null, 'code')['accounts_missing'];
         self::assertSame('error', $check['level']);
-        self::assertStringContainsString('349', $check['message']);
+        self::assertStringContainsString('359', $check['message']);
         self::assertFalse($preview['can_apply_with_new_accounts']);
         try {
             $this->service->apply($this->supplierId, $xml, null, true, $this->audit());
