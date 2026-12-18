@@ -74,7 +74,7 @@ const PURCHASE_HEADER_FIELDS = [
  * v `db/schema.snapshot.json`.
  */
 export const PURCHASE_ITEM_FIELDS = [
-  'id', 'description', 'quantity', 'duration_minutes', 'unit', 'unit_price_without_vat',
+  'id', 'item_kind', 'description', 'quantity', 'duration_minutes', 'unit', 'unit_price_without_vat',
   'vat_rate_id', 'order_index', 'vat_classification_code', 'is_fixed_asset',
   'expense_kind', 'expense_account_code', 'counter_account_code', 'posting_rule_key',
   'accrual_from', 'accrual_to', 'stock_item_id',
