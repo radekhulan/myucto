@@ -152,7 +152,11 @@ final class J6SourceGroupsHttpTest extends TestCase
         $stmt = $this->pdo->prepare('SELECT source_id, record_hash FROM nonprofit_tax_draft_decisions WHERE supplier_id=? AND draft_id=? ORDER BY source_id');
         $stmt->execute([$this->supplier, $draft['id']]);
         $hashes = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
-        self::assertSame($hashes, array_filter($listed, static fn (?string $hash): bool => $hash !== null));
+        // Seznam řádků jde v pořadí podkladu, SQL řadí `source_id` jako řetězec: porovnává se obsah mapy, ne pořadí.
+        $listedHashes = array_filter($listed, static fn (?string $hash): bool => $hash !== null);
+        ksort($hashes);
+        ksort($listedHashes);
+        self::assertSame($hashes, $listedHashes);
         $undecided = array_column($this->rows($path, $sportCost, true), 'source_id');
         self::assertCount(517, $undecided);
         self::assertSame([], array_intersect($decided, $undecided));
