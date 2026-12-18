@@ -66,7 +66,17 @@ final class OtherItemService
         $item['occurrence'] = $this->scheduleOccurrence($supplierId, $id);
         if ($this->isDoubleEntry($supplierId)) {
             $item['posting_overrides'] = (object) $this->postingProfiles->overridesForItem($supplierId, $id);
-            $item['posting_rules'] = (object) $this->postingResolver->forItem($supplierId, $item);
+            $rules = $this->postingResolver->forItem($supplierId, $item);
+            $item['posting_rules'] = (object) $rules;
+            foreach ($rules[OtherItemPostingEvent::Origin->value]['posting_lines'] ?? [] as $line) {
+                if (preg_match('/^(343|349)/', (string) $line['account_code'])) {
+                    $item['warnings'][] = [
+                        'code' => 'other_item_vat_counter_account',
+                        'message' => 'Ostatní položky nevstupují do přiznání k DPH. Zdanitelné plnění zadejte jako fakturu.',
+                    ];
+                    break;
+                }
+            }
         }
         return $item;
     }
