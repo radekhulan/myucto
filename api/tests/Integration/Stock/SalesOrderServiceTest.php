@@ -699,6 +699,56 @@ final class SalesOrderServiceTest extends StockTestCase
         self::assertStringContainsString((string) number_format((float) $order['total_with_vat'], 2, ',', ' '), $html);
     }
 
+    public function testOrderPrintSkipsReleasedQuantityLikeInvoice(): void
+    {
+        $supplierId = $this->createSupplier();
+        $clientId = $this->client($supplierId, 'Odběratel uvolnění s.r.o.');
+        $warehouseId = $this->warehouse($supplierId);
+        $itemId = $this->item($supplierId, 'SO-REL');
+        $this->receiveStock($supplierId, $warehouseId, $itemId, '20.000', 20.0, date('Y-m-d', strtotime('-1 day')));
+        $lines = fn (string $a, string $b): array => [
+            ['stock_item_id' => $itemId, 'warehouse_id' => $warehouseId, 'quantity' => $a, 'unit_price' => '33.333', 'discount_percent' => '10', 'vat_rate_id' => $this->vatRateId],
+            ['stock_item_id' => $itemId, 'warehouse_id' => $warehouseId, 'quantity' => $b, 'unit_price' => '100', 'vat_rate_id' => $this->vatRateId],
+            ['description' => 'Doprava', 'quantity' => '1', 'unit_price' => '10', 'vat_rate_id' => $this->vatRateId],
+        ];
+        $draft = $this->draft($supplierId, $clientId, $warehouseId, $itemId, 'TEST-SO-REL/1');
+        $draft['lines'] = $lines('3', '2');
+        $order = $this->orders->confirm($supplierId, (int) $this->orders->create($supplierId, $draft, $this->userId)['id'], 'confirm-rel');
+
+        // Bez uvolnění se tisk nemění.
+        self::assertSame($order, SalesOrderService::withoutReleased($order));
+        $plain = (fn (array $data): string => $this->renderTemplate('sales_order.twig', $data))
+            ->call($this->container->get(\MyInvoice\Service\Pdf\SalesOrderPdfRenderer::class), ['order' => $order, 'supplier' => [], 'state_label' => '', 'has_discount' => false]);
+        self::assertStringContainsString('>Objednáno</th>', $plain);
+
+        $this->orders->releaseReservation($supplierId, (int) $order['id'], $order['lines'][0]['line_uuid'], '1', 'rel-part');
+        $this->orders->releaseReservation($supplierId, (int) $order['id'], $order['lines'][1]['line_uuid'], '2', 'rel-full');
+        $order = $this->orders->detail($supplierId, (int) $order['id']);
+        $printed = SalesOrderService::withoutReleased($order);
+
+        self::assertSame([1, 3], array_map(fn ($l) => (int) $l['line_no'], $printed['lines']));
+        self::assertSame('2.000', $printed['lines'][0]['quantity']);
+        self::assertSame('3.000', $printed['lines'][0]['qty_ordered']);
+        self::assertArrayNotHasKey('qty_ordered', $printed['lines'][1]);
+
+        // Součty jsou stejné, jako kdyby se objednalo rovnou zbylé množství.
+        $draft['order_number'] = 'TEST-SO-REL/2';
+        $draft['lines'] = [$lines('2', '1')[0], $lines('2', '1')[2]];
+        $expected = $this->orders->create($supplierId, $draft, $this->userId);
+        foreach (['total_without_vat', 'total_vat', 'total_with_vat'] as $key) {
+            self::assertSame($expected[$key], $printed[$key], $key);
+        }
+        self::assertSame($expected['lines'][0]['total_with_vat'], $printed['lines'][0]['total_with_vat']);
+
+        $renderer = $this->container->get(\MyInvoice\Service\Pdf\SalesOrderPdfRenderer::class);
+        $html = (fn (array $data): string => $this->renderTemplate('sales_order.twig', $data))
+            ->call($renderer, ['order' => $printed, 'supplier' => [], 'state_label' => '', 'has_discount' => true]);
+        self::assertStringContainsString('Objednáno 3, uvolněno 1', $html);
+        self::assertStringContainsString('>Množství</th>', $html);
+        self::assertStringNotContainsString('>Objednáno</th>', $html);
+        self::assertStringContainsString('Doprava', $html);
+    }
+
     private function insertFulfillmentAllocation(
         int $supplierId,
         string $sourceType,
