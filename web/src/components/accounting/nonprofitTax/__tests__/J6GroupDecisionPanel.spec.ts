@@ -446,6 +446,20 @@ describe('J6GroupDecisionPanel', () => {
     release({ revision: 4, checked: 3, refused: 0, errors: [], decisions: [decision('line:1'), decision('line:2'), decision('line:3')], lines: {} })
     await flushPromises()
     expect(find(wrapper, 'group-write').exists() && find(wrapper, 'group-write').attributes('disabled') === undefined).toBe(false)
+    // Cesta ven: výsledek cizí šablony zmizí a panel nabídne nové ověření (ani vyřazení odmítnutých nad cizím výsledkem).
+    expect(find(wrapper, 'group-check-result').exists()).toBe(false)
+    expect(find(wrapper, 'group-check').attributes('disabled')).toBeUndefined()
+  })
+
+  it('asks for a new check when the adopted schema locks the deductible part at zero', async () => {
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-write').attributes('disabled')).toBeUndefined()
+    await wrapper.setProps({ schema: { ...schema, expense: kindSchema(['cost', 'excluded_cost'], { cost: excluded, excluded_cost: excluded }) } } as never)
+    await flushPromises()
+    expect(find(wrapper, 'group-write').exists() && find(wrapper, 'group-write').attributes('disabled') === undefined).toBe(false)
   })
 
   it('compares a conflict of a changed template with the current snapshot, not the one of the former template', async () => {

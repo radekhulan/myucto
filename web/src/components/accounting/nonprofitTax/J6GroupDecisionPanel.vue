@@ -138,12 +138,19 @@ watch(facts, list => {
   for (const field of list) if (values.value[field.key] === undefined) values.value[field.key] = ''
 }, { immediate: true })
 /**
- * Otisk šablony a výběru. Prázdná pole se nepočítají (šablona je neodesílá): schéma převzaté po konfliktu doplní nové pole
- * prázdné a šablona se tím nemění. Doplní-li schéma hodnotu (jediná přípustná volba), je to jiná šablona a ověří se znovu.
+ * Otisk šablony a výběru: jen pole, která šablona podle aktuálního schématu odesílá (jako template()), a odeslaná uznatelná
+ * část. Prázdná pole se nepočítají: schéma převzaté po konfliktu doplní nové pole prázdné a šablona se tím nemění. Doplní-li
+ * schéma hodnotu (jediná přípustná volba) nebo zamkne uznatelnou část, je to jiná šablona a ověří se znovu.
  */
-const templateKey = computed(() => JSON.stringify([title.value, Object.entries(values.value)
-  .filter(([, value]) => value !== '' && value !== undefined)
-  .sort(([a], [b]) => a.localeCompare(b)), deductibleChoice.value, selected.value ? [...selected.value].sort() : null]))
+const templateKey = computed(() => {
+  const sent = ['evidence', ...plainFacts.value.map(field => field.key)]
+  if (finalRegime.value) sent.push('final_regime')
+  if (finalMethod.value) sent.push('final_method')
+  if (legalBasis.value) sent.push('legal_basis')
+  if (cohortField.value) sent.push('cohort')
+  return JSON.stringify([title.value, sent.sort().map(key => [key, values.value[key] ?? '']).filter(([, value]) => value !== ''),
+    deductibleValue.value, selected.value ? [...selected.value].sort() : null])
+})
 // Změna šablony nebo výběru zneplatní předchozí ověření: hláška i nabídka pokračování patřily předchozímu ověření nebo
 // zápisu, nová šablona začíná ověřením. Zapsat jde jen šablonu s otiskem ověření (canWrite), i když se změnila během běhu.
 watch(templateKey, () => {
@@ -230,6 +237,8 @@ async function check(revision = props.draft.revision_no, snapshot = props.draft.
   const key = templateKey.value
   const result = await writer.check({ group: props.group.key, template: payload, deductible: deductibleValue.value, selected: selected.value, excluded: excluded.value }, revision)
   if (result) { checkedSnapshot = snapshot; checkedKey.value = key }
+  // Šablona se během ověření změnila (převzaté schéma): výsledek patří jiné šabloně, panel nabídne nové ověření.
+  if (result && key !== templateKey.value) return writer.reset()
   if (!result && writer.failure.value) failedWith(writer.failure.value)
   // Výsledek je pod formulářem: bez posunu by odmítnuté řádky zůstaly mimo viditelnou část panelu.
   if (result) void nextTick(() => resultBox.value?.scrollIntoView?.({ block: 'nearest' }))

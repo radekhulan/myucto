@@ -123,6 +123,17 @@ describe('J6 workspace source groups', () => {
     w.unmount()
   })
 
+  it('treats a draft deleted meanwhile as a stale page', async () => {
+    const w = render(true)
+    const stub = await groupsMode(w)
+    expect(stub.props('editable')).toBe(true)
+    stub.vm.$emit('failed', { response: { status: 404, data: { error: { code: 'nonprofit_tax_draft_not_found' } } } })
+    await flushPromises()
+    // Zastaralá plocha: skupiny zmizí a plocha nabídne nové načtení (stejně jako po změně konceptu).
+    expect(w.find('[data-test=groups-stub]').exists()).toBe(false)
+    w.unmount()
+  })
+
   it('resolves a conflict with the confirmed legal profile by opening the restore panel', async () => {
     const w = render(true)
     const stub = await groupsMode(w)

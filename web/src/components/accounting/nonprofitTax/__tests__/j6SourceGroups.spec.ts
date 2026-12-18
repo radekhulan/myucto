@@ -50,6 +50,7 @@ describe('source group summary', () => {
     // Ostatní důvody serveru (příznak actions.group); neověřená pravidla po úpravě konceptu blokaci nedělají.
     const group = (code: string) => capabilities({ actions: { group: { allowed: false, code, message: 'Syntetický důvod serveru.' } } as never })
     expect(groupBlock(group('nonprofit_tax_legal_profile_conflict'), true, true)).toBe('profileConflict')
+    expect(groupBlock(group('nonprofit_tax_legal_profile_conflict'), true, false)).toBe('profileConflict')
     expect(groupBlock(group('nonprofit_tax_legal_profile_unavailable'), true, true)).toBe('notAllowed')
     expect(groupBlock(group('nonprofit_tax_period_locked'), true, true)).toBe('notAllowed')
     expect(groupBlock(group('nonprofit_tax_draft_rules_unchecked'), true, true)).toBeNull()

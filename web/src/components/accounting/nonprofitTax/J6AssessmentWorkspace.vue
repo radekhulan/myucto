@@ -230,7 +230,9 @@ function report(value: unknown) {
   errorField.value = fieldOf(value)
   errorCode.value = code
   jointChange.value = code === 'nonprofit_tax_joint_changed' ? jointOf(value) : null
-  if (code === 'nonprofit_tax_cursor_stale' || code === 'nonprofit_tax_draft_changed' || code === 'nonprofit_tax_assessment_changed') {
+  // Koncept smazaný v jiné záložce (draft_not_found) je zastaralá plocha stejně jako změněný koncept: úpravy se zamknou.
+  if (code === 'nonprofit_tax_cursor_stale' || code === 'nonprofit_tax_draft_changed' || code === 'nonprofit_tax_assessment_changed'
+    || code === 'nonprofit_tax_draft_not_found') {
     stale.value = true
     invalidatePages()
   }

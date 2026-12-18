@@ -75,8 +75,9 @@ export function topCounts(map: Record<string, number>, limit = 5): { items: [str
 export type J6GroupBlock = 'readOnly' | 'sourceIncomplete' | 'proposals' | 'sourceStale' | 'rulesChanged' | 'sourceNotCaptured' | 'noSchema' | 'profileConflict' | 'notAllowed'
 /**
  * Proč skupinový zápis nejde (null = jde): jen u úplného podkladu bez čekajících návrhů obnovy, nad aktuálním snímkem
- * a pravidly, s právem úprav a se zvoleným postavením (schéma rozhodnutí). Ostatní důvody serveru (příznak
- * `actions.group`, např. konflikt s právním profilem nebo uzamčené období) jsou `notAllowed` s důvodem ze serveru;
+ * a pravidly, s právem úprav a se zvoleným postavením (schéma rozhodnutí). Rozpor s potvrzeným profilem (příznak
+ * `actions.group`) je `profileConflict` s nabídkou obnovy, i u konceptu bez schématu (obnova převezme postavení profilu).
+ * Ostatní důvody serveru (např. uzamčené období) jsou `notAllowed` s důvodem ze serveru;
  * `rules_unchecked` po úpravě konceptu blokaci nedělá (stav pravidel zná plocha z posledního načtení).
  */
 export function groupBlock(capabilities: J6Capabilities | null | undefined, editable: boolean, hasSchema: boolean): J6GroupBlock | null {
@@ -87,10 +88,10 @@ export function groupBlock(capabilities: J6Capabilities | null | undefined, edit
   if (capabilities.source_stale === true) return 'sourceStale'
   if (!capabilities.source_complete) return 'sourceIncomplete'
   if ((capabilities.pending_proposals ?? 0) > 0) return 'proposals'
-  if (!hasSchema) return 'noSchema'
   const group = capabilities.actions?.group
   // Rozpor s potvrzeným profilem napraví obnova konceptu (převezme aktuální postavení).
   if (group && !group.allowed && group.code === 'nonprofit_tax_legal_profile_conflict') return 'profileConflict'
+  if (!hasSchema) return 'noSchema'
   if (group && !group.allowed && group.code !== 'nonprofit_tax_draft_rules_unchecked') return 'notAllowed'
   return null
 }
