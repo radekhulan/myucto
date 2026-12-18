@@ -650,6 +650,9 @@ a doplnění zásob ho začne navrhovat znovu. Zavřenou objednávku vrátíte t
 ### 37.8.1 Prodejní objednávka s rezervací
 
 1. Otevřete `Prodej → Prodejní objednávky` a objednávku zadejte.
+   Nabídka zboží u řádku ukazuje stav skladu vybraného skladu řádku a po výběru
+   zboží se doplní cena podle odběratele (cenová hladina, individuální cena), kterou
+   můžete přepsat.
 2. **Potvrzením** objednávky se zásoba rezervuje na konkrétním skladu. Nestačí-li
    zásoba, platí zvolená politika: **Vše, nebo nic** potvrzení odmítne,
    **Povolit částečnou rezervaci** rezervuje dostupné a objednávku zařadí do fronty nedostatků.

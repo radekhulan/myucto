@@ -92,7 +92,7 @@
             <th>#</th>
             <th>Kód</th>
             <th>Položka</th>
-            <th class="num">Objednáno</th>
+            <th class="num">{{ order.has_released ?? false ? 'Množství' : 'Objednáno' }}</th>
             <th>MJ</th>
             <th class="num">Cena/MJ {{ with_vat ? 's DPH' : 'bez DPH' }}</th>
             {% if has_discount %}<th class="num">Sleva</th>{% endif %}
@@ -105,7 +105,7 @@
             <tr>
                 <td>{{ l.line_no }}</td>
                 <td>{{ l.sku_snapshot }}</td>
-                <td>{{ l.description }}</td>
+                <td>{{ l.description }}{% if l.qty_ordered is defined %}<div class="note">Objednáno {{ l.qty_ordered|number_format(3, ',', ' ')|trim('0', 'right')|trim(',', 'right') }}, uvolněno {{ (l.qty_ordered - l.quantity)|number_format(3, ',', ' ')|trim('0', 'right')|trim(',', 'right') }}</div>{% endif %}</td>
                 <td class="num">{{ l.quantity|number_format(3, ',', ' ')|trim('0', 'right')|trim(',', 'right') }}</td>
                 <td>{{ l.unit }}</td>
                 {# Cena má až 6 desetinných míst: celé haléře jako peníze, jemnější bez koncových nul (porovnání v textu, ne ve floatech). #}

@@ -740,6 +740,51 @@ final class SalesOrderService
         return $data;
     }
 
+    /**
+     * Objednávka pro tisk: řádky bez uvolněného množství, stejně jako je fakturuje
+     * {@see SalesOrderInvoiceService}. Úplně uvolněný řádek vypadne, u částečně
+     * uvolněného je `quantity` zbytek a `qty_ordered` původní množství. Součty se
+     * přepočtou přes {@see self::lineTotals()} jako v normalizeDraft. Bez uvolnění
+     * zůstává objednávka beze změny, stejně tak zrušená (zrušení uvolní celou
+     * rezervaci, tisk by jinak ztratil všechny řádky).
+     */
+    public static function withoutReleased(array $order): array
+    {
+        if (($order['commercial_status'] ?? null) === 'cancelled') return $order;
+        $hasRelease = false;
+        foreach ($order['lines'] as $line) {
+            if ($line['qty_released'] !== null && bccomp((string) $line['qty_released'], '0', 3) > 0) $hasRelease = true;
+        }
+        if (!$hasRelease) return $order;
+        $lines = [];
+        $totalNet = $totalVat = $totalGross = 0.0;
+        foreach ($order['lines'] as $line) {
+            if ($line['qty_released'] !== null) {
+                $remaining = bcsub((string) $line['quantity'], (string) $line['qty_released'], 3);
+                if (bccomp($remaining, '0', 3) <= 0) continue;
+                if (bccomp((string) $line['qty_released'], '0', 3) > 0) {
+                    $line['qty_ordered'] = $line['quantity'];
+                    $line['quantity'] = $remaining;
+                    [$net, $tax, $gross] = self::lineTotals($remaining, (string) $line['unit_price'], (string) $line['discount_percent'],
+                        (string) $line['vat_rate_snapshot'], (bool) $order['prices_include_vat']);
+                    $line['total_without_vat'] = number_format($net, 2, '.', '');
+                    $line['total_vat'] = number_format($tax, 2, '.', '');
+                    $line['total_with_vat'] = number_format($gross, 2, '.', '');
+                }
+            }
+            $totalNet += (float) $line['total_without_vat'];
+            $totalVat += (float) $line['total_vat'];
+            $totalGross += (float) $line['total_with_vat'];
+            $lines[] = $line;
+        }
+        $order['lines'] = $lines;
+        $order['has_released'] = true;
+        $order['total_without_vat'] = number_format($totalNet, 2, '.', '');
+        $order['total_vat'] = number_format($totalVat, 2, '.', '');
+        $order['total_with_vat'] = number_format($totalGross, 2, '.', '');
+        return $order;
+    }
+
     /** @return array{0:float,1:float,2:float} [bez DPH, DPH, s DPH] */
     private static function lineTotals(string $qty, string $unitPrice, string $discount, string $vatRate, bool $pricesIncludeVat): array
     {
