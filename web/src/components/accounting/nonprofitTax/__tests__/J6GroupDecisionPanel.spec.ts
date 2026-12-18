@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref, type Component } from 'vue'
 import type { J6DecisionSchema, J6DecisionTitleFields } from '@/api/nonprofitTaxJ6Types'
 import J6GroupDecisionPanel from '../J6GroupDecisionPanel.vue'
@@ -48,6 +48,17 @@ async function fill(wrapper: ReturnType<typeof render>, title = 'cost') {
   await find(wrapper, 'decision-evidence').setValue('Synthetic evidence')
 }
 const decision = (id: string) => ({ source_id: id, payload: { title: 'cost', evidence: 'Synthetic evidence', deductible_cents: -100 } })
+
+// Na HTMLElement, ne na Element: jiné specy téhož workeru (vmThreads) tam mají vlastní scrollIntoView,
+// který by mock na Element zastínil (stejně jako v J6WorkspaceTables.spec.ts).
+const originalScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+function mockScroll(scroll: () => void): void {
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: scroll, configurable: true, writable: true })
+}
+afterEach(() => {
+  if (originalScroll) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScroll)
+  else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+})
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -153,13 +164,13 @@ describe('J6GroupDecisionPanel', () => {
       errors: [{ source_id: 'line:2', code: 'nonprofit_tax_facts_incomplete', field: 'title', message: 'Synthetic refusal' }], decisions: [decision('line:1')],
       lines: { 'line:2': { entry_id: 9, date: '2026-03-02', document_no: 'SYN-DOC-2', description: null, partner: 'Synthetic partner' } } })
     const scroll = vi.fn()
-    Element.prototype.scrollIntoView = scroll
+    mockScroll(scroll)
     const wrapper = render()
     await fill(wrapper)
     await find(wrapper, 'group-check').trigger('click')
     await flushPromises()
-    // Výsledek ověření se posune do viditelné části panelu (posun čeká na vykreslení výsledku).
-    await vi.waitFor(() => expect(scroll.mock.contexts).toEqual([find(wrapper, 'group-check-result').element]))
+    // Výsledek ověření se posune do viditelné části panelu.
+    expect(scroll.mock.contexts).toEqual([find(wrapper, 'group-check-result').element])
     expect(find(wrapper, 'group-check-error').text()).toContain('Synthetic refusal')
     expect(find(wrapper, 'group-check-error').text()).toContain('nonprofitTaxJ6.titleField')
     // Odmítnutý řádek s dokladem a protistranou, ne s interním id řádku deníku.
@@ -171,7 +182,7 @@ describe('J6GroupDecisionPanel', () => {
     mocks.sourceGroupCheck.mockResolvedValueOnce({ revision: 4, checked: 2, refused: 1,
       errors: [{ source_id: 'line:2', code: 'nonprofit_tax_facts_incomplete', field: 'title', message: 'Synthetic refusal' }], decisions: [decision('line:1')], lines: {} })
       .mockResolvedValueOnce({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [decision('line:1')], lines: {} })
-    Element.prototype.scrollIntoView = vi.fn()
+    mockScroll(vi.fn())
     const wrapper = render()
     await fill(wrapper)
     await find(wrapper, 'group-check').trigger('click')
@@ -194,7 +205,7 @@ describe('J6GroupDecisionPanel', () => {
     // Server vrací jen ukázku chyb (nejvýš 20 na dávku): tady žádnou, odmítnutý je přesto line:2.
     mocks.sourceGroupCheck.mockResolvedValueOnce({ revision: 4, checked: 2, refused: 1, errors: [], decisions: [decision('line:1')], lines: {} })
       .mockResolvedValueOnce({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [decision('line:1')], lines: {} })
-    Element.prototype.scrollIntoView = vi.fn()
+    mockScroll(vi.fn())
     const wrapper = render()
     await fill(wrapper)
     await find(wrapper, 'group-check').trigger('click')
@@ -209,7 +220,7 @@ describe('J6GroupDecisionPanel', () => {
   it('cancels the removal of refused rows when the template or the selection changes', async () => {
     mocks.sourceGroupCheck.mockResolvedValue({ revision: 4, checked: 2, refused: 1,
       errors: [{ source_id: 'line:2', code: 'nonprofit_tax_facts_incomplete', field: 'title', message: 'Synthetic refusal' }], decisions: [decision('line:1')], lines: {} })
-    Element.prototype.scrollIntoView = vi.fn()
+    mockScroll(vi.fn())
     const wrapper = render({}, { J6GroupRowPicker: { name: 'J6GroupRowPicker', template: '<div />', emits: ['done', 'cancel', 'failed'] } })
     await fill(wrapper)
     await find(wrapper, 'group-pick').trigger('click')
@@ -288,7 +299,7 @@ describe('J6GroupDecisionPanel', () => {
       .mockResolvedValue({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [decision('line:1')], lines: {} })
     mocks.patchDecisions.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
     mocks.getDraft.mockResolvedValue({ draft: { id: 11, revision_no: 4 }, capabilities: {} })
-    Element.prototype.scrollIntoView = vi.fn()
+    mockScroll(vi.fn())
     const wrapper = render()
     await fill(wrapper)
     await find(wrapper, 'group-check').trigger('click')
