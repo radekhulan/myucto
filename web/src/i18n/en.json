@@ -8028,7 +8028,12 @@
         "hours_unit": "hours",
         "standard_fund_hint": "How many hours the month has at full time: 8 hours for every working day including public holidays falling on a working day (MPSV instructions). Prefilled from the statutory weekly hours (40 h) — overwrite if yours is shorter. For an executive, partner or board member (activity K and N to S) the MPSV instructions require 0.",
         "agreed_fund_hint": "How many hours this person is contracted to work this month.",
-        "agreed_fund_hint_agreement": "For an agreement, the expected scope of work in the month including planned leave. Without a shift schedule the hours worked are suggested, not the weekly hours from the card.",
+        "agreed_fund_hint_agreement": "Confirm the expected work for the month including planned leave. The weekly estimate counts Monday to Friday including holidays. Adjust it for other schedules.",
+        "fund_source_calendar": "The 10260 suggestion uses the work calendar.",
+        "fund_source_worked": "The 10260 suggestion uses hours worked and leave.",
+        "fund_source_weekly": "The 10260 estimate uses agreed weekly hours.",
+        "fund_source_manual": "You edited 10260 manually.",
+        "use_weekly_estimate": "Use estimate of {hours} h ({weekly} h per week × {days} days / 5)",
         "holiday_hours_hint": "Public holidays on working days: {hours} h. Do not enter them in the unworked hours below — on approval the app adds them to the total and the paid unworked hours itself (MPSV instructions for 10275 and 10276)."
       },
       "bulk": {

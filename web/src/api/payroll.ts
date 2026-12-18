@@ -1750,6 +1750,12 @@ export interface PayrollTimeEntry {
 }
 
 export interface PayrollJmhzWorkSummaryPreview {
+  agreement_fund?: {
+    source: 'calendar' | 'worked'
+    weekly_estimate_hours: string | null
+    weekly_hours?: string
+    weekdays?: number
+  }
   derivation_version: string
   control_catalog_key: string | null
   control_manifest_sha256: string | null

@@ -602,6 +602,14 @@ const approvalWeeklyWorkNotStated = computed(() =>
 const approvalIsAgreement = computed(() =>
   ['dpp', 'dpc'].includes(approvalItem.value?.employment.relation_type ?? ''))
 
+const agreementFund = computed(() => approvalItem.value?.jmhz_work_summary.preview?.agreement_fund)
+const agreementSource = computed(() => {
+  const preview = approvalItem.value?.jmhz_work_summary.preview
+  if (approvalAgreedFund.value === preview?.suggestions.agreed_fund_hours) return agreementFund.value?.source
+  if (approvalAgreedFund.value === agreementFund.value?.weekly_estimate_hours) return 'weekly'
+  return 'manual'
+})
+
 const approvalRoundedHours = computed(() =>
   approvalItem.value?.jmhz_work_summary.preview?.rounded_suggestions?.includes('worked_hours') ?? false)
 
@@ -3778,11 +3786,20 @@ onMounted(async () => {
                  kde zjistit, co se do nich píše. -->
             <span class="mt-1 block text-xs text-neutral-500">{{ t('payroll.time.jmhz.standard_fund_hint') }}</span>
           </label>
-          <label class="block">
-            <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.time.jmhz.agreed_fund') }}</span>
-            <input v-model="approvalAgreedFund" data-test="jmhz-agreed-fund" inputmode="decimal" required class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm">
+          <div>
+            <label class="block">
+              <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.time.jmhz.agreed_fund') }}</span>
+              <input v-model="approvalAgreedFund" data-test="jmhz-agreed-fund" inputmode="decimal" required class="h-9 w-full rounded-md border border-neutral-300 bg-surface px-3 text-sm">
+            </label>
+            <div v-if="agreementFund" class="mt-1 space-y-1 text-xs">
+              <p data-test="jmhz-fund-source">{{ t('payroll.time.jmhz.fund_source_' + agreementSource) }}</p>
+              <button v-if="agreementFund.weekly_estimate_hours" type="button" class="text-left font-medium text-payroll-700 underline"
+                data-test="jmhz-fund-estimate" @click="approvalAgreedFund = agreementFund.weekly_estimate_hours">
+                {{ t('payroll.time.jmhz.use_weekly_estimate', { hours: agreementFund.weekly_estimate_hours, days: agreementFund.weekdays, weekly: agreementFund.weekly_hours }) }}
+              </button>
+            </div>
             <span class="mt-1 block text-xs text-neutral-500" data-test="jmhz-agreed-fund-hint">{{ t(approvalIsAgreement ? 'payroll.time.jmhz.agreed_fund_hint_agreement' : 'payroll.time.jmhz.agreed_fund_hint') }}</span>
-          </label>
+          </div>
           <div v-if="approvalWeeklyWorkNotStated" class="block" data-test="jmhz-weekly-work-not-stated">
             <span class="mb-1 block text-sm font-medium text-neutral-700">{{ t('payroll.time.jmhz.weekly_work') }}</span>
             <p class="flex h-9 items-center text-sm text-neutral-700">{{ t('payroll.time.jmhz.weekly_work_not_stated') }}</p>

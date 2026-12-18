@@ -1056,6 +1056,7 @@ describe('TimeAttendance', () => {
           preview: {
             derivation_version: 'jmhz-work-month.v9',
             source_snapshot_sha256: 'a'.repeat(64),
+            agreement_fund: { source: 'worked', weekly_hours: '12.25', weekdays: 15, weekly_estimate_hours: '36.75' },
             suggestions: {
               standard_fund_hours: '120',
               agreed_fund_hours: '32.417',
@@ -1089,6 +1090,15 @@ describe('TimeAttendance', () => {
       .toBe('payroll.time.jmhz.evidence_days_agreement')
     expect(wrapper.get('[data-test="jmhz-agreed-fund-hint"]').text())
       .toBe('payroll.time.jmhz.agreed_fund_hint_agreement')
+    const source = wrapper.get('[data-test="jmhz-fund-source"]')
+    const fund = wrapper.get<HTMLInputElement>('[data-test="jmhz-agreed-fund"]')
+    expect(source.text()).toContain('fund_source_worked')
+    await wrapper.get('[data-test="jmhz-fund-estimate"]').trigger('click')
+    expect(fund.element.value).toBe('36.75')
+    expect(source.text()).toContain('fund_source_weekly')
+    await fund.setValue('34')
+    expect(source.text()).toContain('fund_source_manual')
+    await fund.setValue('32.417')
     expect(wrapper.find('[data-test="jmhz-worked-rounded"]').exists()).toBe(true)
     expect(wrapper.get('[data-test="jmhz-work-summary-form"] button[type="submit"]')
       .attributes('disabled')).toBeUndefined()

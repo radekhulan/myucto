@@ -55938,6 +55938,15 @@ components:
           properties:
             derivation_version: { type: string }
             source_snapshot_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+            agreement_fund:
+              type: object
+              description: U DPP a DPČ zdroj návrhu 10260 a volitelný odhad z týdenních hodin. Hodnotu potvrzuje uživatel.
+              required: [source, weekly_estimate_hours]
+              properties:
+                source: { type: string, enum: [calendar, worked] }
+                weekly_estimate_hours: { type: [string, "null"] }
+                weekly_hours: { type: string }
+                weekdays: { type: integer, minimum: 1, maximum: 23 }
             suggestions:
               type: object
               additionalProperties: true

@@ -488,7 +488,7 @@ final class PayrollJmhzWorkMonthSummaryBuilder
             $absences,
             $calendars,
         );
-        [$agreedMinutes, $calendarIssues] = match (true) {
+        [$agreedMinutes, $calendarIssues, $agreementFund] = array_pad(match (true) {
             !self::requiresShiftCalendar($employment['relation_type']) => [0, []],
             self::isAgreement($employment['relation_type']) => self::agreementFundMinutes(
                 $employment,
@@ -499,7 +499,7 @@ final class PayrollJmhzWorkMonthSummaryBuilder
                 $derivedAbsences['supported'] ? (int) ($derivedAbsences['minutes']['vacation'] ?? 0) : 0,
             ),
             default => self::agreedFundMinutes($calendars, $evidenceFrom, $evidenceTo),
-        };
+        }, 3, null);
         [$holidayMinutes, $unpaidHolidayMinutes] = !self::requiresShiftCalendar($employment['relation_type'])
             || self::isAgreement($employment['relation_type'])
                 ? [0, 0]
@@ -532,6 +532,7 @@ final class PayrollJmhzWorkMonthSummaryBuilder
             'derivation_version' => $version,
             'work_source' => 'entries',
             'relation_type' => $employment['relation_type'],
+            ...($agreementFund === null ? [] : ['agreement_fund' => $agreementFund]),
             'source_snapshot_json' => $sourceJson,
             'source_snapshot_sha256' => hash('sha256', $sourceJson),
             'suggestions' => [
@@ -628,7 +629,7 @@ final class PayrollJmhzWorkMonthSummaryBuilder
         $workedSuggestion = $projectedWorked === null
             ? null
             : self::millihoursSuggestion($projectedWorked);
-        [$agreedSuggestion, $calendarIssues] = match (true) {
+        [$agreedSuggestion, $calendarIssues, $agreementFund] = array_pad(match (true) {
             !self::requiresShiftCalendar($employment['relation_type']) => ['0', []],
             self::isAgreement($employment['relation_type']) => self::importAgreementFund(
                 $employment,
@@ -643,7 +644,7 @@ final class PayrollJmhzWorkMonthSummaryBuilder
 
                 return [self::minutesSuggestion($minutes), $issues];
             })(),
-        };
+        }, 3, null);
         $sourceIssues = self::entriesStartInPeriod($entries, $periodStart)
             ? [[
                 'code' => 'work_source_conflict',
@@ -689,6 +690,7 @@ final class PayrollJmhzWorkMonthSummaryBuilder
             'derivation_version' => $version,
             'work_source' => $sourceKind,
             'relation_type' => $employment['relation_type'],
+            ...($agreementFund === null ? [] : ['agreement_fund' => $agreementFund]),
             'source_snapshot_json' => $sourceJson,
             'source_snapshot_sha256' => hash('sha256', $sourceJson),
             'suggestions' => [
@@ -1011,7 +1013,7 @@ final class PayrollJmhzWorkMonthSummaryBuilder
      *
      * @param array<string,mixed> $employment
      * @param list<array<string,mixed>> $calendars
-     * @return array{?string,list<array<string,string>>}
+     * @return array{?string,list<array<string,string>>,array<string,mixed>}
      */
     private static function importAgreementFund(
         array $employment,
@@ -1025,12 +1027,14 @@ final class PayrollJmhzWorkMonthSummaryBuilder
             ? null
             : self::millihoursSuggestion(self::agreementFallbackFund($workedMillihours, $vacationMillihours));
         [$from, $to] = self::employmentInterval($employment, $period, $periodEnd);
-        if ($from === null || $calendars === []) {
-            return [$fallback, []];
+        if ($from !== null && $calendars !== []) {
+            [$planned, $issues] = self::agreedFundMinutes($calendars, $from, $to);
+            if ($issues === []) {
+                return [self::minutesSuggestion($planned), [], ['source' => 'calendar', 'weekly_estimate_hours' => null]];
+            }
         }
-        [$planned, $issues] = self::agreedFundMinutes($calendars, $from, $to);
 
-        return $issues === [] ? [self::minutesSuggestion($planned), []] : [$fallback, []];
+        return [$fallback, [], self::agreementEstimate($employment, $from, $to, $calendars === [])];
     }
 
     /**
@@ -1917,7 +1921,7 @@ final class PayrollJmhzWorkMonthSummaryBuilder
      * @param array<string,mixed> $employment
      * @param list<array<string,mixed>> $calendars
      * @param array{minutes:int,days:int,overtime_minutes:int} $worked
-     * @return array{int,list<array<string,string>>}
+     * @return array{int,list<array<string,string>>,array<string,mixed>}
      */
     private static function agreementFundMinutes(
         array $employment,
@@ -1929,12 +1933,50 @@ final class PayrollJmhzWorkMonthSummaryBuilder
     ): array {
         $fallback = self::agreementFallbackFund($worked['minutes'], $vacationMinutes);
         [$from, $to] = self::employmentInterval($employment, $period, $periodEnd);
-        if ($from === null || $calendars === []) {
-            return [$fallback, []];
+        if ($from !== null && $calendars !== []) {
+            [$planned, $issues] = self::agreedFundMinutes($calendars, $from, $to);
+            if ($issues === []) {
+                return [$planned, [], ['source' => 'calendar', 'weekly_estimate_hours' => null]];
+            }
         }
-        [$planned, $issues] = self::agreedFundMinutes($calendars, $from, $to);
 
-        return $issues === [] ? [$planned, []] : [$fallback, []];
+        return [$fallback, [], self::agreementEstimate($employment, $from, $to, $calendars === [])];
+    }
+
+    private static function agreementEstimate(
+        array $employment,
+        ?\DateTimeImmutable $from,
+        ?\DateTimeImmutable $to,
+        bool $withoutCalendar,
+    ): array {
+        $fallback = ['source' => 'worked', 'weekly_estimate_hours' => null];
+        $weekly = $employment['weekly_hours'];
+        if (!$withoutCalendar || $from === null || $to === null || !is_numeric($weekly) || (float) $weekly <= 0) {
+            return $fallback;
+        }
+        $weekdays = 0;
+        for ($date = $from; $date <= $to; $date = $date->modify('+1 day')) {
+            $iso = $date->format('Y-m-d');
+            $terms = array_filter($employment['term_versions'], static fn (array $term): bool =>
+                $term['effective_from'] <= $iso && ($term['effective_to'] === null || $term['effective_to'] >= $iso));
+            if (count($terms) !== 1) {
+                return $fallback;
+            }
+            if ((int) $date->format('N') <= 5) {
+                ++$weekdays;
+            }
+        }
+        if ($weekdays === 0) {
+            return $fallback;
+        }
+        $centihours = (int) round((float) $weekly * 100);
+
+        return [
+            'source' => 'worked',
+            'weekly_hours' => $weekly,
+            'weekdays' => $weekdays,
+            'weekly_estimate_hours' => self::millihoursSuggestion($centihours * 2 * $weekdays),
+        ];
     }
 
     /**

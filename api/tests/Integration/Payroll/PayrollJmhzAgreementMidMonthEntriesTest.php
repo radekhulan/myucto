@@ -98,6 +98,9 @@ final class PayrollJmhzAgreementMidMonthEntriesTest extends TestCase
         self::assertSame(4, $preview['suggestions']['worked_days']);
         // Dohoda bez rozvrhu: předpokládaný rozsah = odpracovaná doba (bez dovolené).
         self::assertSame('32.417', $preview['suggestions']['agreed_fund_hours']);
+        self::assertSame('worked', $preview['agreement_fund']['source']);
+        self::assertSame(15, $preview['agreement_fund']['weekdays']);
+        self::assertSame('120', $preview['agreement_fund']['weekly_estimate_hours']);
         // 10265 u dohody 0, 10261 kód 99, ne týdenní úvazek z karty.
         self::assertSame(0, $preview['suggestions']['evidence_days']);
         self::assertSame('99', $preview['suggestions']['weekly_work_hours']);

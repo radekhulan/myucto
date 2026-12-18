@@ -310,6 +310,14 @@ k atributu 10261. Dní v evidenčním stavu je u dohody vždy 0. Sjednaný úvaz
 za měsíc se u dohody bez rozvrhu navrhne jako odpracovaná doba včetně
 dovolené (předpokládaný rozsah podle pokynů k atributu 10260).
 
+V potvrzení pracovního souhrnu vidíte zdroj návrhu. Přednost má úplný pracovní
+kalendář. Pokud dohoda kalendář nemá a sjednaná týdenní doba platí beze změny
+po celou část měsíce, kdy dohoda trvá, můžete zvolit **Použít odhad**.
+Například při 10 hodinách týdně a 15 dnech od pondělí do pátku včetně svátků
+vychází odhad na 30 hodin. Zkontrolujte skutečný plán včetně plánované dovolené
+a počet hodin případně přepište. Hromadné schválení odhad z týdenní doby
+nepřebírá.
+
 #### Historie po měsících
 
 Když je seznam zúžený na jeden pracovní vztah (například odkazem **Docházka**
