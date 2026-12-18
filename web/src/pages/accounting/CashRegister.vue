@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentCloneMenu from '@/components/documents/DocumentCloneMenu.vue'
 import { useDocumentListFilters, type FetchDocumentListInsights } from '@/composables/useDocumentListFilters'
 import DocumentListFilterPanel from '@/components/document-list/DocumentListFilterPanel.vue'
 import DocumentListFilterActions from '@/components/document-list/DocumentListFilterActions.vue'
@@ -724,6 +725,7 @@ async function refreshWorkRows() {
                        btnIconSm + ICONS — dvě reprezentace téže akce. -->
                   <td class="px-3 py-2 text-right whitespace-nowrap" @click.stop>
                     <div class="inline-flex items-center gap-1.5">
+                      <DocumentCloneMenu kind="cash" :id="d.id" />
                       <RouterLink v-if="auth.canWrite('cash.document.write') && d.status === 'draft'"
                         :to="{ name: 'accounting-cash-edit', params: { id: d.id } }"
                         :title="t('common.edit')" :aria-label="t('common.edit')" :class="btnIconSm('neutral')">
@@ -805,6 +807,7 @@ async function refreshWorkRows() {
               class="pt-2 border-t border-neutral-100" />
 
             <div class="flex flex-wrap items-center justify-end gap-1.5 pt-1 max-md:gap-2 max-md:[&>*]:min-h-10 max-md:[&>*]:min-w-10" @click.stop>
+              <DocumentCloneMenu kind="cash" :id="d.id" />
               <RouterLink v-if="auth.canWrite('cash.document.write') && d.status === 'draft'"
                 :to="{ name: 'accounting-cash-edit', params: { id: d.id } }"
                 :title="t('common.edit')" :aria-label="t('common.edit')" :class="btnIconSm('neutral')">

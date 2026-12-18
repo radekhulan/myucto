@@ -12,6 +12,7 @@ use MyInvoice\Service\Accounting\Cash\CashDocumentService;
 use MyInvoice\Service\Accounting\Cash\CashException;
 use MyInvoice\Service\Accounting\Cash\CashRulePresets;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Document\DocumentClone;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Pdf\CashDocumentPdfRenderer;
 use MyInvoice\Service\Vat\VatStatusService;
@@ -154,6 +155,19 @@ final class CashDocumentAction
         }
     }
 
+    public function clone(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->requireCashDocumentWrite($request, $response, $err)) {
+            return $err;
+        }
+        try {
+            $document = $this->service->get($this->currentSupplierId($request), (int) $args['id']);
+            return Json::ok($response, DocumentClone::cash($document, date('Y-m-d')));
+        } catch (\Throwable $e) {
+            return $this->mapCashError($response, $e);
+        }
+    }
+
     public function create(Request $request, Response $response): Response
     {
         if (!$this->requireCashDocumentWrite($request, $response, $err)) {
@@ -162,9 +176,22 @@ final class CashDocumentAction
         $supplierId = $this->currentSupplierId($request);
         $body = (array) ($request->getParsedBody() ?? []);
         try {
-            $result = $this->service->create($supplierId, $body, $this->userId($request));
-            $this->log($request, $result['status'] === 'posted' ? 'cash.document_posted' : 'cash.document_created',
-                (int) $result['id'], ['doc_number' => $result['doc_number']]);
+            $sourceId = DocumentClone::sourceId($body);
+        } catch (\InvalidArgumentException $e) {
+            return Json::error($response, 'validation_failed', $e->getMessage(), 422);
+        }
+        try {
+            if ($sourceId !== null) {
+                $this->service->get($supplierId, $sourceId);
+                $body['post'] = false;
+                unset($body['invoice_id'], $body['purchase_invoice_id'], $body['settled_document_amount'], $body['eet_device_id']);
+            }
+            $result = $this->service->create($supplierId, $body, $this->userId($request),
+                audit: $sourceId === null ? null : fn (int $id) => $this->log($request, 'cash_document.cloned', $id, ['source_id' => $sourceId]));
+            if ($sourceId === null) {
+                $action = $result['status'] === 'posted' ? 'cash.document_posted' : 'cash.document_created';
+                $this->log($request, $action, (int) $result['id'], ['doc_number' => $result['doc_number']]);
+            }
             if ($result['status'] === 'posted') {
                 $this->autoFueling($supplierId, (int) $result['id'], $this->userId($request));
             }

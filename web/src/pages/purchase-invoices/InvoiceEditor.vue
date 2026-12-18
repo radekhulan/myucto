@@ -9,6 +9,7 @@ import { ref, reactive, computed, toRaw, onMounted, onBeforeUnmount, nextTick, w
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useIsPhone } from '@/composables/useIsPhone'
 // RouterLink se používá i v Add Currency modalu — import už pokrývá
+import { documentCloneSource } from '@/utils/documentClone'
 import { useI18n } from 'vue-i18n'
 import {
   purchaseInvoicesApi,
@@ -347,6 +348,8 @@ const docDims = useDocumentDimensions('purchase-invoices')
 const dimensionCatalog = useDimensions()
 
 const today = appIsoDate()
+const copyFrom = computed(() => isEdit.value ? undefined : documentCloneSource(route.query.copy_from))
+const cloneReady = ref(false)
 
 const form = ref<{
   vendor_id: number | null
@@ -973,6 +976,11 @@ onMounted(async () => {
       const czk = currencies.value.find(c => c.code === 'CZK')
       if (czk) form.value.currency_id = czk.id
     }
+    if (copyFrom.value) {
+      await loadClone(copyFrom.value)
+      loaded.value = true
+      return
+    }
     await loadSubmissionOrigin()
     // Pre-fill vendor_id z ?vendor_id= (např. klik 'Nová přijatá faktura' v clientDetail)
     const qVendor = Number(route.query.vendor_id)
@@ -1000,6 +1008,51 @@ watch(submissionId, (next, previous) => {
   if (!loaded.value || isEdit.value || next === previous) return
   void loadSubmissionOrigin()
 })
+
+async function loadClone(id: number) {
+  try {
+    const source = await purchaseInvoicesApi.clonePreview(id)
+    windowVendor.value = { id: source.vendor_id, name: source.vendor_company_name ?? '' }
+    Object.assign(form.value, {
+      vendor_id: source.vendor_id,
+      document_kind: source.document_kind ?? 'invoice',
+      issue_date: source.issue_date,
+      due_date: source.due_date,
+      tax_date: '',
+      received_at: '',
+      currency_id: source.currency_id,
+      exchange_rate_date: source.issue_date,
+      reverse_charge: source.reverse_charge ?? false,
+      prices_include_vat: source.prices_include_vat ?? false,
+      vendor_is_vat_payer: source.vendor_is_vat_payer ?? true,
+      is_fixed_asset: source.is_fixed_asset ?? false,
+      vat_deduction: source.vat_deduction ?? 'full',
+      vat_deduction_percent: source.vat_deduction_percent ?? 100,
+      tax_deductible: source.tax_deductible ?? true,
+      language: source.language ?? 'cs',
+      note_above_items: source.note_above_items ?? '',
+      note_below_items: source.note_below_items ?? '',
+      payment_method: source.payment_method ?? 'bank_transfer',
+      rounding: source.rounding ?? 0,
+      expense_category_id: source.expense_category_id ?? null,
+      project_id: source.project_id ?? null,
+      vat_classification_code: source.vat_classification_code ?? null,
+      items: source.items.map((item, index) => ({
+        ...item,
+        quantity: item.quantity ?? 0,
+        unit: item.unit ?? '',
+        unit_price_without_vat: item.unit_price_without_vat ?? 0,
+        vat_rate_id: item.vat_rate_id ?? 0,
+        order_index: index,
+      })),
+    })
+    hydrateStockSelections()
+    if (!form.value.items.length) addItem(false)
+    cloneReady.value = true
+  } catch (e) {
+    error.value = apiErrorMessage(e)
+  }
+}
 
 async function loadCodebooks() {
   // Zakázky a účtová osnova jsou nepovinné (klientská role je nevidí, chyba editor neshodí)
@@ -2086,7 +2139,7 @@ async function onForceModeChosen(mode: PurchaseForceMode) {
 
 async function submit() {
   if (blockDemoMutation()) return
-  if (submitting.value) return
+  if (submitting.value || (copyFrom.value && !cloneReady.value)) return
   if (!validateDurationInputs(paneDom.root())) return
   if (submissionId.value && !submission.value) {
     error.value = t('purchase_submissions.editor_origin_unavailable')
@@ -2111,7 +2164,7 @@ async function submit() {
       const force = String(route.query.force ?? '') === '1'
       inv = await purchaseInvoicesApi.update(invoiceId.value, payload, force, forceMode.value ?? undefined)
     } else {
-      inv = await purchaseInvoicesApi.create(payload)
+      inv = await purchaseInvoicesApi.create({ ...payload, ...(copyFrom.value ? { cloned_from_id: copyFrom.value } : {}) })
     }
     await docDims.save(inv.id, itemDimsSnapshot)
     // Upload pending PDF pokud byl drop před save
@@ -2210,6 +2263,9 @@ function buildPayload(): PurchaseInvoicePayload {
       vat_overrides: buildVatOverridesPayload(),
       vat_allocations: vatAllocations.value.map((a, i) => ({ ...a, order_index: i })),
       items: form.value.items.map((it, i) => ({
+        ...(copyFrom.value && (it as PurchaseInvoiceItem & { item_kind?: string }).item_kind
+          ? { item_kind: (it as PurchaseInvoiceItem & { item_kind?: string }).item_kind }
+          : {}),
         ...(isEdit.value && it.id != null ? { id: it.id } : {}),
         description: it.description,
         quantity: itemQuantity(it),
@@ -2262,7 +2318,7 @@ const previewPayload = computed<PurchaseInvoicePayload | null>(() => {
 let postAfterSave = false
 /** Uložit a zaúčtovat: uloží doklad stejnou cestou jako Uložit a pak ho zaúčtuje. */
 async function saveAndPost() {
-  if (!editorPosting.canPost.value) return
+  if (!editorPosting.canPost.value || copyFrom.value) return
   postAfterSave = true
   try {
     await submit()
@@ -3952,13 +4008,13 @@ const tipDismissed = ref(false)
           {{ t('purchase_invoice.actions.open_next') }}
         </label>
         <div class="flex flex-wrap items-center gap-2 max-md:w-full max-md:flex-nowrap">
-          <button v-if="editorPosting.canPost.value" type="button" :disabled="submitting" data-test="save-and-post"
+          <button v-if="editorPosting.canPost.value && !copyFrom" type="button" :disabled="submitting" data-test="save-and-post"
             :title="t('accounting.editor_posting.save_and_post_hint_purchase')"
             :class="btnFilled('success')" class="whitespace-nowrap max-md:h-11 max-md:shrink-0 max-md:px-3 max-md:text-xs" @click="saveAndPost">
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
             {{ t('accounting.editor_posting.save_and_post') }}
           </button>
-          <button type="submit" :disabled="submitting" data-test="purchase-editor-save" class="cursor-pointer px-5 h-10 inline-flex items-center text-sm font-medium bg-primary-600 hover:bg-primary-700 text-white rounded-md disabled:opacity-50 whitespace-nowrap max-md:order-first max-md:h-11 max-md:flex-1 max-md:justify-center max-md:text-base">
+          <button type="submit" :disabled="submitting || (!!copyFrom && !cloneReady)" data-test="purchase-editor-save" class="cursor-pointer px-5 h-10 inline-flex items-center text-sm font-medium bg-primary-600 hover:bg-primary-700 text-white rounded-md disabled:opacity-50 whitespace-nowrap max-md:order-first max-md:h-11 max-md:flex-1 max-md:justify-center max-md:text-base">
             {{ submitting ? '…' : t('purchase_invoice.actions.save') }}
           </button>
         </div>

@@ -28416,6 +28416,7 @@
     }
   },
   "common": {
+    "clone_document": "Kopírovat",
     "unsaved": {
       "title": "Neuložené změny",
       "message": "Formulář má neuložené změny. Chcete je zahodit a pokračovat?",

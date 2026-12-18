@@ -22,6 +22,7 @@ import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { createReusableTemplate } from '@vueuse/core'
 import { useIsPhone } from '@/composables/useIsPhone'
 import PdfCanvasViewer from '@/components/documents/PdfCanvasViewer.vue'
+import { documentCloneRoute } from '@/utils/documentClone'
 import { useI18n } from 'vue-i18n'
 import { purchaseInvoicesApi, type PurchaseInvoice, type PurchaseInvoiceStatus, type PurchaseInvoiceBrief, type PaymentQrResponse, type VatDeduction, type PurchaseForceMode } from '@/api/purchaseInvoices'
 import { formatMoney, formatUnitPrice, formatDate } from '@/composables/useFormat'
@@ -1064,6 +1065,8 @@ const purchaseActions = computed<ActionItem[]>(() => {
   const groups = documentActionGroups(t)
 
   // Upravit (koncept) i Upravit (force) jako první sekundární akce: v hlavičce hned vedle hlavního kroku.
+  items.push({ key: 'clone', label: t('common.clone_document'), icon: 'copy', tier: 'overflow', variant: 'neutral',
+    show: auth.canWrite('purchase_invoices.create'), to: documentCloneRoute('purchase', inv.id) })
   items.push({ key: 'edit', label: t('common.edit'), icon: 'edit', tier: 'secondary', variant: 'success',
     show: canEdit.value && w && !lockedForMe.value, to: `/purchase-invoices/${inv.id}/edit` })
   items.push({ key: 'force-edit', label: t('purchase_invoice.force_edit'), icon: 'edit', tier: 'secondary', variant: 'warning',

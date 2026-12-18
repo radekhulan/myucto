@@ -767,7 +767,13 @@ export interface PurchaseMonthGroup {
   invoices: PurchaseInvoiceListItem[]
 }
 
+export type PurchaseClonePreview = Omit<PurchaseInvoicePayload, 'items'> & {
+  vendor_company_name?: string
+  items: Array<Partial<PurchaseInvoiceItem> & { description: string; item_kind?: 'standard' | 'text' }>
+}
+
 export interface PurchaseInvoicePayload {
+  cloned_from_id?: number
   /** Řada z číselníku (jen doklad bez čísla); vynechané = beze změny, null = výchozí řada. */
   number_series_id?: number | null
   /** Staging originál, který účetní tímto ručním zápisem zpracovává. */
@@ -1065,6 +1071,7 @@ export const purchaseInvoicesApi = {
     ).then(r => r.data)
   },
 
+  clonePreview: (id: number) => api.get<PurchaseClonePreview>(`/purchase-invoices/${id}/clone`).then(r => r.data),
   get:    (id: number) => api.get<PurchaseInvoice>(`/purchase-invoices/${id}`).then(r => r.data),
   openingBalance: (id: number) =>
     api.get<{ opening_balance: OpeningBalanceState }>(`/purchase-invoices/${id}/opening-balance`).then(r => r.data.opening_balance),

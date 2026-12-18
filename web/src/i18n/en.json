@@ -28416,6 +28416,7 @@
     }
   },
   "common": {
+    "clone_document": "Copy",
     "unsaved": {
       "title": "Unsaved changes",
       "message": "The form has unsaved changes. Do you want to discard them and continue?",

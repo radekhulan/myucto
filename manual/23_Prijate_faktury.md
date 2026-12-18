@@ -90,6 +90,10 @@ Přílohy jsou volitelné a **Chybí** neznamená chybu účetního dokladu.
 **Jak poznáte, že je hotovo:** faktura je v seznamu ve stavu **Koncept** a v hlavičce detailu je
 štítek **ISDOC** (strojově čitelný originál se uchová jako důkazní stopa).
 
+### Kopírování přijaté faktury
+
+V detailu faktury nebo v nabídce **…** v řádku seznamu zvolte **Kopírovat**. Formulář přenese dodavatele, položky a způsob zadání jejich cen. Datum vystavení se nastaví na dnešek. Před uložením doplňte číslo dokladu dodavatele a zkontrolujte variabilní symbol, DUZP, datum přijetí a platební údaje. Uložený koncept přijměte a zaúčtujte jako nový doklad. Originální soubor, přílohy, úhrady, párování a vazby na zálohy nebo opravovaný doklad patří k původní faktuře.
+
 ### 23.3.2 Z běžného PDF nebo fotky
 
 1. Otevřete `Nákup → Přijaté faktury` a klikněte na **+ Nová přijatá faktura**.

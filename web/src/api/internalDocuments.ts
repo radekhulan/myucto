@@ -56,6 +56,7 @@ export interface InternalDocument {
 }
 
 export interface InternalDocumentPayload {
+  cloned_from_id?: number
   /** Řada z číselníku; vynechané = beze změny, null = výchozí řada interních dokladů. */
   number_series_id?: number | null
   kind: InternalDocumentKind
@@ -192,6 +193,7 @@ export const internalDocumentSchedulesApi = {
 export const internalDocumentsApi = {
   list: (params: InternalDocumentFilters) =>
     api.get<InternalDocumentList>('/accounting/internal-documents', { params }).then(r => r.data),
+  clonePreview: (id: number) => api.get<InternalDocumentPayload>(`/accounting/internal-documents/${id}/clone`).then(r => r.data),
   get: (id: number) => api.get<InternalDocument>(`/accounting/internal-documents/${id}`).then(r => r.data),
   create: (payload: InternalDocumentPayload) =>
     api.post<InternalDocument>('/accounting/internal-documents', payload).then(r => r.data),

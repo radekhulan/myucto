@@ -922,6 +922,7 @@ final class Routes
         $app->put    ('/api/purchase-invoices/{id:[0-9]+}',                UpdatePurchaseInvoiceAction::class);
         $app->delete ('/api/purchase-invoices/{id:[0-9]+}',                DeletePurchaseInvoiceAction::class);
         $app->put    ('/api/purchase-invoices/{id:[0-9]+}/items',          SetPurchaseInvoiceItemsAction::class);
+        $app->get    ('/api/purchase-invoices/{id:[0-9]+}/clone',         \MyInvoice\Action\PurchaseInvoice\ClonePurchaseInvoiceAction::class);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/exchange-rate', SetPurchaseInvoiceExchangeRateAction::class);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/transition',     TransitionPurchaseInvoiceStatusAction::class);
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/opening-balance', [\MyInvoice\Action\Accounting\OpeningBalanceDocumentAction::class, 'purchaseState']);
@@ -3792,6 +3793,7 @@ final class Routes
             $g->delete('/internal-documents/schedules/{id:[0-9]+}',        [\MyInvoice\Action\Accounting\InternalDocumentScheduleAction::class, 'delete']);
             $g->post  ('/internal-documents/schedules/{id:[0-9]+}/generate', [\MyInvoice\Action\Accounting\InternalDocumentScheduleAction::class, 'generate']);
             $g->get   ('/internal-documents/{id:[0-9]+}',           [\MyInvoice\Action\Accounting\InternalDocumentAction::class, 'get']);
+            $g->get   ('/internal-documents/{id:[0-9]+}/clone', [\MyInvoice\Action\Accounting\InternalDocumentAction::class, 'clone']);
             $g->put   ('/internal-documents/{id:[0-9]+}',           [\MyInvoice\Action\Accounting\InternalDocumentAction::class, 'update']);
             $g->delete('/internal-documents/{id:[0-9]+}',           [\MyInvoice\Action\Accounting\InternalDocumentAction::class, 'delete']);
             $g->put   ('/internal-documents/{id:[0-9]+}/text',      [\MyInvoice\Action\Accounting\InternalDocumentAction::class, 'updateText']);
@@ -3805,6 +3807,7 @@ final class Routes
             $g->get   ('/cash-documents/number-series',        [\MyInvoice\Action\NumberSeries\NumberSeriesOptionsAction::class, 'cash']);
             $g->put   ('/cash-documents/number-series/default', [\MyInvoice\Action\NumberSeries\NumberSeriesOptionsAction::class, 'setCashDefault']);
             $g->get   ('/cash-documents/{id:[0-9]+}',          [\MyInvoice\Action\Accounting\Cash\CashDocumentAction::class, 'get']);
+            $g->get   ('/cash-documents/{id:[0-9]+}/clone', [\MyInvoice\Action\Accounting\Cash\CashDocumentAction::class, 'clone']);
             $g->put   ('/cash-documents/{id:[0-9]+}',          [\MyInvoice\Action\Accounting\Cash\CashDocumentAction::class, 'update']);
             $g->delete('/cash-documents/{id:[0-9]+}',          [\MyInvoice\Action\Accounting\Cash\CashDocumentAction::class, 'delete']);
             $g->post  ('/cash-documents/{id:[0-9]+}/post',     [\MyInvoice\Action\Accounting\Cash\CashDocumentAction::class, 'post']);
