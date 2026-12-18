@@ -158,8 +158,8 @@ describe('J6GroupDecisionPanel', () => {
     await fill(wrapper)
     await find(wrapper, 'group-check').trigger('click')
     await flushPromises()
-    // Výsledek ověření se posune do viditelné části panelu.
-    expect(scroll.mock.contexts).toEqual([find(wrapper, 'group-check-result').element])
+    // Výsledek ověření se posune do viditelné části panelu (posun čeká na vykreslení výsledku).
+    await vi.waitFor(() => expect(scroll.mock.contexts).toEqual([find(wrapper, 'group-check-result').element]))
     expect(find(wrapper, 'group-check-error').text()).toContain('Synthetic refusal')
     expect(find(wrapper, 'group-check-error').text()).toContain('nonprofitTaxJ6.titleField')
     // Odmítnutý řádek s dokladem a protistranou, ne s interním id řádku deníku.
