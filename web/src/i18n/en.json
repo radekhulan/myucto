@@ -46612,6 +46612,7 @@
       },
       "writtenAll": "The group decisions have been saved.",
       "writtenLeft": "The template is saved. Rows of the group left for a row-by-row decision: {count} (exceptions, unselected or removed refused rows).",
+      "conflictSnapshot": "The draft was meanwhile restored over new source data. Continuing checks the template again over the new snapshot; review the counts in the group summary.",
       "panelTitle": "Group decision {group}",
       "panelSubtitle": "Rows: {rows}, decided: {decided}, total {amount}",
       "panelHint": "The template applies to all undecided rows of the group without an exception (or only to the selected ones). Before saving, the server checks it with the calculation rules on every row; links between rows (funding, the annual activity test) are checked by the preview.",

@@ -161,7 +161,14 @@ function failedWith(value: unknown) {
   conflict.value = CONFLICTS.has(code) || (value instanceof Error && value.message === 'nonprofitTaxJ6.groupRevisionChanged')
   message.value = conflict.value ? t('nonprofitTaxJ6.groups.conflict') : messageOf(value)
   if (code === 'nonprofit_tax_draft_source_stale' || code === 'nonprofit_tax_draft_rules_changed') emit('failed', value)
-  if (conflict.value) void nonprofitTaxJ6Api.getDraft(props.supplierId, props.periodId, props.draft.id).then(envelope => emit('changed', envelope)).catch(() => undefined)
+  if (!conflict.value) return
+  // Snímek podkladů z doby ověření: jiný snímek po načtení (obnova konceptu v jiné záložce) panel řekne zvlášť,
+  // protože pokračování pak ověří šablonu nad jinými řádky, než jaké uživatel viděl.
+  const snapshot = props.draft.source_input_hash
+  void nonprofitTaxJ6Api.getDraft(props.supplierId, props.periodId, props.draft.id).then(envelope => {
+    if (envelope.draft && envelope.draft.source_input_hash !== snapshot && conflict.value) message.value = t('nonprofitTaxJ6.groups.conflictSnapshot')
+    emit('changed', envelope)
+  }).catch(() => undefined)
 }
 /** Během ověření a zápisu panel nejde zavřít (Esc, křížek, podklad): výsledek dávek by se ztratil. Přerušit ho zastaví. */
 function close() {

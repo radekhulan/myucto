@@ -318,6 +318,19 @@ describe('J6GroupDecisionPanel', () => {
     expect(find(wrapper, 'group-resume').exists()).toBe(false)
   })
 
+  it('says when the conflict came from a draft restored over a new source snapshot', async () => {
+    mocks.patchDecisions.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
+    const wrapper = render({ draft: { id: 11, revision_no: 4, source_input_hash: 'snapshot-a' } })
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    // Obnova konceptu v jiné záložce: nový snímek podkladů, pokračování ověří jiné řádky (stejný snímek = obecný konflikt, test výše).
+    mocks.getDraft.mockResolvedValueOnce({ draft: { id: 11, revision_no: 6, source_input_hash: 'snapshot-b' }, capabilities: {} })
+    await find(wrapper, 'group-write').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-error').text()).toBe('nonprofitTaxJ6.groups.conflictSnapshot')
+  })
+
   it('cannot be closed while the rows are being written, only stopped', async () => {
     let release: (value: unknown) => void = () => undefined
     mocks.patchDecisions.mockReturnValueOnce(new Promise(resolve => { release = resolve }))

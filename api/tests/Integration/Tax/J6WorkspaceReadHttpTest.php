@@ -125,6 +125,7 @@ final class J6WorkspaceReadHttpTest extends TestCase
     public function testFrozenSourceCarriesContextAndThePublicPageStaysUnchanged(): void
     {
         $cost = $this->entry('2026-04-01', [['518', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-ID-3', 'Syntetický náklad zmrazený');
+        $this->entry('2026-04-02', [['501', 'debit', true], ['221', 'credit', false]], 'manual', null, 'SYN-ID-4', 'Syntetický náklad jiného účtu');
         $assessment = $this->confirmed();
         [$status, $public] = $this->http('GET', '/nonprofit-tax-assessments/' . $assessment . '/source');
         self::assertSame(200, $status, json_encode($public));
@@ -137,6 +138,13 @@ final class J6WorkspaceReadHttpTest extends TestCase
         self::assertArrayNotHasKey('decisions', $page);
         self::assertSame('SYN-ID-3', $page['entries'][$cost]['document_no']);
         self::assertSame('Syntetický druh sport', $page['activity_kinds'][$this->kind]['name']);
+        // Filtr skupiny (klíč J6SourceGroupKey) platí i pro podklad schváleného posouzení: odkaz z konceptu se zachovaným
+        // `j6_group` ukáže řádky téže skupiny ve zmrazeném podkladu, ne celý podklad.
+        $row = array_values(array_filter($page['rows'], static fn (array $item): bool => $item['entry_id'] === $cost))[0];
+        $key = \MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceGroupKey::encode(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceGroupKey::of($row));
+        [$status, $grouped] = $this->http('GET', $path, query: ['group' => $key]);
+        self::assertSame([200, [$row['id']]], [$status, array_column($grouped['rows'], 'id')], json_encode($grouped));
+        self::assertGreaterThan(1, count($page['rows']), 'Podklad má i řádky jiných skupin.');
 
         [$status] = $this->http('GET', $path, auth: 'bearer', permissions: ['accounting' => 1]);
         self::assertSame(403, $status, 'Podklad s kontextem je jen pro přihlášenou relaci.');
