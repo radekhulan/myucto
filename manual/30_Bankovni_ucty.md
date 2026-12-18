@@ -268,9 +268,13 @@ Načítání pohybů podporuje Fio ČR (kód **2010**) i Fio SR (kód **8330**) 
 
 #### 30.11.5.1 ČSOB (0300)
 
-ČSOB používá službu CEB Business Connector. V CEB aktivujte službu, získejte komunikační certifikát a povolte mu požadovaná oprávnění ke smlouvě. V MyÚčtu vyplňte **Číslo smlouvy ČSOB CEB**, vyberte certifikát `.p12` nebo `.pfx` a zadejte jeho heslo, pokud je chráněný. Účet musí mít zapnuté **Aktivní účet**. Ověření kontroluje certifikát a přístup ke smlouvě, nikoli existenci pohybů. Připojit lze i nový účet bez výpisů. Samotný přístup ke smlouvě nepotvrzuje bankovní oprávnění ke konkrétnímu účtu; číslo účtu a měna se kontrolují při importu každého výpisu nebo avíza. Prázdný seznam nevytváří žádný umělý výpis.
+1. **Stáhněte nástroj ČSOB Business Connector pro tvorbu certifikátu do účetního programu.** Najdete ho v části **Dokumenty a software ke stažení** na [stránce ČSOB Business Connector](https://www.csob.cz/firmy/prehled-on-line-kanalu-a-aplikaci/business-connector). V nástroji vytvořte žádost, nahrajte ji do ČSOB CEB a vydaný certifikát spárujte a vyexportujte s privátním klíčem. Podrobný postup uvádí [návod ČSOB k Business Connectoru](https://www.csob.cz/firmy/jaknato/business-connector).
+2. **Povolte služby v ČSOB CEB.** V **Nastavení → Business Connector** ověřte, že je komunikační certifikát zaregistrovaný, a v části **Účty** povolte stahování výpisů a avíz pro konkrétní účet na dané smlouvě. V **Účty → Výpisy a avíza → Nastavení** zapněte vytváření denních výpisů **GPC** a průběžných avíz **BBF**. Pokud chcete z MyÚčta posílat platební příkazy, povolte v nastavení Business Connectoru také odesílání platebních dávek pro daný účet.
+3. **Připojte účet v MyÚčtu.** Vyplňte **Číslo smlouvy ČSOB CEB**, vyberte certifikát `.p12` nebo `.pfx` a zadejte jeho heslo, pokud je jím chráněný. Účet musí mít zapnuté **Aktivní účet**.
 
-Datum při načítání určuje vytvoření souboru v bance. V CEB povolte vytváření a stahování výpisů ve formátu GPC a průběžných avíz ve formátu BBF. Oba formáty načítá tlačítko **Načíst výpisy a avíza** i pravidelná synchronizace. Avíza doplňují pohyby a průběžný zůstatek, denní výpis je následně potvrdí. Předané platební příkazy je nutné zkontrolovat a autorizovat v bankovnictví.
+Ověření kontroluje certifikát a přístup ke smlouvě. Připojit lze i nový účet bez výpisů. Oprávnění ke konkrétnímu účtu nastavujete v CEB. MyÚčto ověřuje číslo účtu a měnu při importu každého výpisu nebo avíza. Prázdný seznam nevytváří žádný umělý výpis.
+
+Datum při načítání určuje vytvoření souboru v bance. Oba formáty načítá tlačítko **Načíst výpisy a avíza** i pravidelná synchronizace. Avíza doplňují pohyby a průběžný zůstatek, denní výpis je následně potvrdí. Předané platební příkazy je nutné zkontrolovat a autorizovat v bankovnictví.
 
 Business Connector zpřístupní jen soubory vytvořené po aktivaci služby, starší pohyby nahrajte jednorázově ručně jako výpisy GPC z CEB. Denní výpis vzniká obvykle následující ráno a jen za den, kdy byl na účtu pohyb.
 
