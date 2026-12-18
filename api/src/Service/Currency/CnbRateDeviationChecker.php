@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingSupplierSettingsRepository;
 use MyInvoice\Support\ExchangeRateDate;
+use MyInvoice\Support\Sql\CreditNoteOriginalRateSql;
 use PDO;
 use Throwable;
 
@@ -201,12 +202,17 @@ final class CnbRateDeviationChecker
     private function candidateDocs(int $supplierId, string $from, string $to): array
     {
         $purchaseRateDate = ExchangeRateDate::purchaseSql('pi');
+        // Dobropis s kurzem opravovaného dokladu (§ 42 odst. 7 ZDPH) se srovnává s ČNB k jeho
+        // rozhodnému dni, ne ke dni dobropisu. Do rozsahu ale patří podle vlastního data.
+        $originalJoin = CreditNoteOriginalRateSql::joinSql('i', 'o');
+        $invoiceRateDate = CreditNoteOriginalRateSql::rateDateSql('i', 'o');
         $stmt = $this->db->pdo()->prepare(
             "SELECT 'invoice' AS doc_type, i.id AS id, i.varsymbol AS doc_no, cur.code AS currency,
-                    i.exchange_rate AS exchange_rate, i.effective_tax_date AS rate_date,
+                    i.exchange_rate AS exchange_rate, {$invoiceRateDate} AS rate_date,
                     i.total_with_vat AS total_with_vat
                FROM invoices i
                JOIN currencies cur ON cur.id = i.currency_id
+               {$originalJoin}
               WHERE i.supplier_id = ? AND cur.code <> 'CZK'
                 AND i.exchange_rate IS NOT NULL AND i.exchange_rate > 0
                 AND i.status NOT IN ('draft','cancelled')
