@@ -283,6 +283,7 @@ final class RoutePermissionMapTest extends TestCase
             ['POST', '/api/payroll/time/shifts', 'payroll.time.write', AccessLevel::WRITE],
             ['POST', '/api/payroll/time/entries', 'payroll.time.write', AccessLevel::WRITE],
             ['POST', '/api/payroll/time/entries/batch', 'payroll.time.write', AccessLevel::WRITE],
+            ['GET', '/api/payroll/time/imports/template', 'payroll', AccessLevel::READ],
             ['POST', '/api/payroll/time/imports/preview', 'payroll.time.write', AccessLevel::WRITE],
             ['POST', '/api/payroll/time/imports', 'payroll.time.write', AccessLevel::WRITE],
             ['POST', '/api/payroll/time/months/2026-05/approve', 'payroll.approve', AccessLevel::WRITE],

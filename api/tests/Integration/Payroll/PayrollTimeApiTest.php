@@ -1846,6 +1846,156 @@ final class PayrollTimeApiTest extends TestCase
         self::assertSame(0, $preview['duplicate_rows']);
     }
 
+    public function testDailyPlanImportPreviewsDraftsAndRequestsAndReplaysByBusinessKey(): void
+    {
+        $rows = [
+            ['SYN-TIME-1', '2026-07-01', '08:00', '16:30', 30, 'směna', 'Zkušební řádek'],
+            ['SYN-TIME-1', '2026-07-01', '08:00', '16:30', 30, 'směna', 'Zkušební řádek'],
+            ['SYN-TIME-1', '2026-07-02', '', '', null, 'dovolená', ''],
+            ['SYN-TIME-1', '2026-07-03', 0.375, 0.5, 0, 'lékař', ''],
+            ['SYN-TIME-1', '2026-07-06', '', '', null, 'svátek', ''],
+            ['SYN-TIME-1', '2026-07-07', '', '', null, 'nemoc', ''],
+            ['SYN-TIME-1', '2026-07-08', '', '', null, 'nemoc', ''],
+            ['SYN-TIME-1', '2026-07-09', '', '', null, 'OČR', ''],
+            ['SYN-TIME-1', '2026-07-10', '', '', null, 'neplacené volno', ''],
+            ['UNKNOWN', '2026-07-17', '', '', null, 'dovolená', ''],
+            ['SYN-TIME-1', '2026-07-15', '08:00', '16:00', '=15+15', 'směna', ''],
+        ];
+        $payload = $this->dailyPlanPayload($rows);
+        $preview = $this->dailyPlanPreview($payload);
+        self::assertSame(8, $preview['accepted_rows']);
+        self::assertSame(2, $preview['rejected_rows']);
+        self::assertSame(1, $preview['duplicate_rows']);
+        self::assertSame(['draft', 'duplicate', 'requested', 'requested', 'holiday', 'requested', 'requested', 'requested', 'requested'], array_column($preview['rows'], 'status'));
+        self::assertStringContainsString('vzorec', $preview['errors'][1]['error_message']);
+        self::assertSame(180, $preview['rows'][3]['net_minutes']);
+        foreach (['payroll_daily_plan_import_rows', 'payroll_shifts', 'payroll_absences', 'payroll_time_months', 'payroll_time_imports'] as $table) {
+            self::assertSame(0, $this->countRows($table));
+        }
+
+        $apply = $this->action->import(
+            $this->request('POST', '/api/payroll/time/imports')->withParsedBody($payload + ['preview_token' => $preview['preview_token']]),
+            new Response(),
+        );
+        self::assertSame(201, $apply->getStatusCode(), (string) $apply->getBody());
+        $report = $this->json($apply)['import'];
+        self::assertSame(8, $report['accepted_rows']);
+        self::assertSame(2, $report['rejected_rows']);
+        self::assertSame(8, $this->countRows('payroll_daily_plan_import_rows'));
+        self::assertSame(1, $this->countRows('payroll_shifts'));
+        self::assertSame(5, $this->countRows('payroll_absences'));
+        self::assertSame(0, $this->countRows('payroll_inputs'));
+
+        $replay = $this->action->import($this->request('POST', '/api/payroll/time/imports')
+            ->withParsedBody($payload + ['preview_token' => $preview['preview_token']]), new Response());
+        self::assertSame(201, $replay->getStatusCode());
+        self::assertTrue($this->json($replay)['import']['replayed']);
+        self::assertSame($report['id'], (int) $this->json($replay)['import']['id']);
+
+        $reordered = $this->dailyPlanPreview($this->dailyPlanPayload(array_reverse($rows)));
+        self::assertSame(0, $reordered['accepted_rows']);
+        self::assertSame(9, $reordered['duplicate_rows']);
+        $changed = $this->dailyPlanPreview($this->dailyPlanPayload([
+            ['SYN-TIME-1', '2026-07-01', '08:00', '12:00', 0, 'směna', ''],
+        ]));
+        self::assertSame(1, $changed['rejected_rows']);
+        self::assertStringContainsString('odlišný řádek', $changed['errors'][0]['error_message']);
+        self::assertSame(1, $this->countRows('payroll_shifts'));
+    }
+
+    public function testDailyPlanRefusesAutomaticVacationApprovalWithoutEntitlement(): void
+    {
+        $payload = $this->dailyPlanPayload([
+            ['SYN-TIME-1', '2026-07-02', '', '', null, 'dovolená', ''],
+        ]);
+        $automatic = $this->dailyPlanPreview($payload + ['approve_absences' => true]);
+        self::assertSame(0, $automatic['accepted_rows']);
+        self::assertSame(1, $automatic['rejected_rows']);
+        self::assertStringContainsString('určete nárok', $automatic['errors'][0]['error_message']);
+        self::assertSame(0, $this->countRows('payroll_absences'));
+
+        $requests = $this->dailyPlanPreview($payload);
+        self::assertSame(1, $requests['accepted_rows']);
+        self::assertSame('requested', $requests['rows'][0]['status']);
+    }
+
+    public function testDailyPlanRequiresFreshPreviewAndRespectsExistingShiftsAndLockedMonths(): void
+    {
+        $rows = [['SYN-TIME-1', '2026-07-02', '08:00', '16:30', 30, 'směna', '']];
+        $payload = $this->dailyPlanPayload($rows);
+        $preview = $this->dailyPlanPreview($payload);
+        self::assertSame(1, $preview['accepted_rows']);
+        $changedOptions = $this->action->import($this->request('POST', '/api/payroll/time/imports')->withParsedBody(
+            $payload + ['preview_token' => $preview['preview_token'], 'publish_shifts' => true],
+        ), new Response());
+        self::assertSame(422, $changedOptions->getStatusCode());
+        self::assertSame(0, $this->countRows('payroll_shifts'));
+
+        $save = $this->action->shift($this->request('POST', '/api/payroll/time/shifts')->withParsedBody([
+            'employment_id' => $this->employmentId, 'starts_at' => '2026-07-02T08:30:00+02:00',
+            'ends_at' => '2026-07-02T12:30:00+02:00', 'timezone' => 'Europe/Prague',
+            'break_minutes' => 0, 'standby_minutes' => 0, 'remote_work' => false,
+            'publish' => false, 'row_version' => 0, 'month_row_version' => 0,
+        ]), new Response());
+        self::assertSame(201, $save->getStatusCode(), (string) $save->getBody());
+        $collision = $this->dailyPlanPreview($payload);
+        self::assertSame(1, $collision['rejected_rows']);
+        self::assertStringContainsString('už má pracovní vztah směnu', $collision['errors'][0]['error_message']);
+        $this->db->pdo()->prepare("UPDATE payroll_time_months SET status = 'approved', approved_at = NOW(), approved_by = ?
+                                  WHERE supplier_id = ? AND employment_id = ?")
+            ->execute([$this->userId, $this->supplierId, $this->employmentId]);
+        $locked = $this->dailyPlanPreview($payload);
+        self::assertSame(1, $locked['rejected_rows']);
+        self::assertStringContainsString('už schválená', $locked['errors'][0]['error_message']);
+    }
+
+    public function testDailyPlanAndTimeEntryTemplatesDownloadWithSessionPermissions(): void
+    {
+        foreach (['daily_plan' => 'xlsx', 'entries' => 'csv'] as $kind => $extension) {
+            $template = $this->action->importTemplate($this->request('GET', '/api/payroll/time/imports/template')
+                ->withQueryParams(['kind' => $kind]), new Response());
+            self::assertSame(200, $template->getStatusCode());
+            self::assertStringContainsString('.' . $extension, $template->getHeaderLine('Content-Disposition'));
+            if ($kind === 'entries') {
+                self::assertStringContainsString('employment_id;employment_code;starts_at;', (string) $template->getBody());
+            } else {
+                $parsed = (new \MyInvoice\Service\Payroll\Time\PayrollDailyPlanWorkbook())->read((string) $template->getBody());
+                self::assertSame('směna', $parsed[0]['type']);
+            }
+        }
+        $reader = new EffectiveRole(0, 'Test', 'staff', true, ['payroll' => AccessLevel::READ->value]);
+        $request = $this->request('POST', '/api/payroll/time/imports')
+            ->withAttribute('auth.effective_role', $reader)
+            ->withParsedBody($this->dailyPlanPayload([['SYN-TIME-1', '2026-07-01', '', '', '', 'dovolená', '']])
+                + ['approve_absences' => true, 'publish_shifts' => true]);
+        self::assertSame(403, $this->action->previewImport($request, new Response())->getStatusCode());
+        self::assertSame(403, $this->action->import($request, new Response())->getStatusCode());
+        $denied = $this->action->previewImport($this->request('POST', '/api/payroll/time/imports/preview', authMethod: 'bearer')
+            ->withParsedBody($this->dailyPlanPayload([['SYN-TIME-1', '2026-07-01', '08:00', '16:30', 30, 'směna', '']])), new Response());
+        self::assertSame(403, $denied->getStatusCode());
+    }
+
+    /** @param list<list<mixed>> $rows @return array<string,mixed> */
+    private function dailyPlanPayload(array $rows): array
+    {
+        return [
+            'kind' => 'daily_plan', 'period' => '2026-07', 'format' => 'xlsx', 'original_name' => 'synteticky-plan.xlsx',
+            'content' => base64_encode($this->xlsx([
+                ['Osobní číslo', 'Datum', 'Začátek', 'Konec', 'Přestávka (min)', 'Typ', 'Poznámka'],
+                ...$rows,
+            ])),
+        ];
+    }
+
+    /** @param array<string,mixed> $payload @return array<string,mixed> */
+    private function dailyPlanPreview(array $payload): array
+    {
+        $response = $this->action->previewImport($this->request('POST', '/api/payroll/time/imports/preview')
+            ->withParsedBody($payload), new Response());
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        return $this->json($response)['preview'];
+    }
+
     public function testXlsxPreviewPartialImportAndReplayAreIdempotent(): void
     {
         $content = $this->xlsx([
@@ -2204,7 +2354,7 @@ final class PayrollTimeApiTest extends TestCase
         return (int) $stmt->fetchColumn();
     }
 
-    /** @param list<list<string|int>> $rows */
+    /** @param list<list<mixed>> $rows */
     private function xlsx(array $rows): string
     {
         $spreadsheet = new Spreadsheet();

@@ -738,7 +738,7 @@ final class PayrollLeaveRepository
      * úprava nárok nestanoví — jsou to pohyby nad výměrou, která pořád chybí, a
      * brát je jako doklad nároku by z neurčeného stavu udělalo tvrzený zůstatek.
      */
-    private function hasDeterminedEntitlement(int $supplierId, int $employmentId, int $year): bool
+    public function hasDeterminedEntitlement(int $supplierId, int $employmentId, int $year): bool
     {
         $stmt = $this->db->pdo()->prepare(
             "SELECT 1

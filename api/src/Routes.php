@@ -2747,6 +2747,7 @@ final class Routes
                 '/time/overtime-averaging-periods',
                 [PayrollTimeAction::class, 'overtimeAveragingPeriod'],
             );
+            $g->get('/time/imports/template', [PayrollTimeAction::class, 'importTemplate']);
             $g->post('/time/imports/preview', [PayrollTimeAction::class, 'previewImport']);
             $g->post('/time/imports', [PayrollTimeAction::class, 'import']);
             $g->post('/time/months/{period:[0-9]{4}-[0-9]{2}}/approve', [PayrollTimeAction::class, 'approve']);

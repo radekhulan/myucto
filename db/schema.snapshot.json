@@ -1378,7 +1378,8 @@
         "2472_document_rounding_rules.sql",
         "2473_payroll_work_schedule_mode.sql",
         "2474_opening_xlsx_import.sql",
-        "2475_purchase_invoice_text_rows.sql"
+        "2475_purchase_invoice_text_rows.sql",
+        "2476_payroll_daily_plan_import_rows.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -13974,6 +13975,28 @@
                 "chk_payroll_component_jmhz_mapping_target": "`target_attribute_id` in ('10328','10329','10330','10331','10332','10333','10334','10335','10336','10337','10338','10339','10340','10341','10342','10343','10417','10418','10292','10293','10294','10295','10296')",
                 "chk_payroll_component_jmhz_mapping_version": "`row_version` > 0"
             }
+        },
+        "payroll_daily_plan_import_rows": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
+                "employment_id": "bigint(20) unsigned NOT NULL",
+                "note": "varchar(1000) NULL DEFAULT NULL",
+                "payload_hash": "binary(32) NOT NULL",
+                "record_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "row_kind": "enum('shift','vacation','employee_obstacle','dpn','ocr','unpaid_leave','holiday') NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "work_on": "date NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, employment_id, work_on, row_kind)"
+            },
+            "foreign_keys": {
+                "fk_daily_plan_import_employment": "(supplier_id, employment_id) -> payroll_employments (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
         },
         "payroll_data_migration_markers": {
             "type": "BASE TABLE",

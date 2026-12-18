@@ -10,6 +10,9 @@ import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-rout
 import { safeReturnPath } from './jmhzFreezeBlockers'
 import {
   payrollApi,
+  type PayrollDailyPlanPayload,
+  type PayrollDailyPlanPreview,
+  type PayrollDailyPlanResult,
   type PayrollOvertimeAveragingBasis,
   type PayrollOvertimeAveragingPeriod,
   type PayrollOvertimeProtectionKind,
@@ -178,10 +181,14 @@ const recordLongWarning = computed<string | null>(() => {
   if (minutes === null || minutes <= 12 * 60 || minutes > 24 * 60) return null
   return t('payroll.time.editor.long_warning', { hours: formatPayrollMinutes(minutes) })
 })
-const importBlockedReason = computed<string | null>(() =>
-  importPreview.value && !importPreview.value.supported
-    ? t('payroll.time.import.blocked_unsupported')
-    : null)
+const importBlockedReason = computed<string | null>(() => {
+  if (!importPreview.value) return null
+  if (!importPreview.value.supported) return t('payroll.time.import.blocked_unsupported')
+  if (importKind.value === 'daily_plan' && !importPreview.value.accepted_rows && !importPreview.value.duplicate_rows) {
+    return t('payroll.time.import.daily.blocked')
+  }
+  return null
+})
 
 const startsAt = ref('')
 const endsAt = ref('')
@@ -233,11 +240,26 @@ const selectedTimezone = computed(() => ({
   value: timezone.value,
   label: timezone.value,
 }))
+const importKind = ref<'entries' | 'daily_plan'>('entries')
+const dailyPublishShifts = ref(false)
+const dailyApproveAbsences = ref(false)
+const dailyInsuranceConfirmed = ref(false)
+const dailyBenefitExcluded = ref(false)
+const dailyReport = ref<PayrollDailyPlanResult | null>(null)
+let importFileSequence = 0
 const importName = ref('')
 const importFormat = ref<'csv' | 'xlsx'>('csv')
 const importContent = ref('')
 const importFileError = ref('')
-const importPreview = ref<PayrollTimeImportPreview | null>(null)
+const importPreview = ref<PayrollTimeImportPreview | PayrollDailyPlanPreview | null>(null)
+const dailyPreview = computed(() => importPreview.value && 'preview_token' in importPreview.value
+  ? importPreview.value : null)
+watch([period, dailyPublishShifts, dailyApproveAbsences, dailyInsuranceConfirmed, dailyBenefitExcluded], () => {
+  if (importKind.value === 'daily_plan') {
+    importPreview.value = null
+    dailyReport.value = null
+  }
+})
 const IMPORT_MAX_BYTES = 5_000_000
 const selectedEmploymentIds = ref<number[]>([])
 const approvalItem = ref<PayrollTimeOverviewItem | null>(null)
@@ -2023,7 +2045,38 @@ async function reopen() {
   }
 }
 
+function selectImportKind(kind: 'entries' | 'daily_plan') {
+  if (kind === importKind.value) return
+  importKind.value = kind
+  clearImportSelection()
+  importFileError.value = ''
+}
+
+async function downloadImportTemplate() {
+  try {
+    await payrollApi.downloadTimeImportTemplate(importKind.value)
+  } catch (error) {
+    toast.error(apiErrorMessage(error, t('payroll.time.import.daily.template_failed')))
+  }
+}
+
+function dailyImportPayload(): PayrollDailyPlanPayload {
+  return {
+    kind: 'daily_plan',
+    period: period.value,
+    format: 'xlsx',
+    original_name: importName.value,
+    content: importContent.value,
+    publish_shifts: dailyPublishShifts.value,
+    approve_absences: dailyApproveAbsences.value,
+    insurance_eligibility_confirmed: dailyApproveAbsences.value && dailyInsuranceConfirmed.value,
+    conflicting_benefit_excluded: dailyApproveAbsences.value && dailyBenefitExcluded.value,
+  }
+}
+
 function clearImportSelection() {
+  importFileSequence++
+  dailyReport.value = null
   importName.value = ''
   importContent.value = ''
   importPreview.value = null
@@ -2034,14 +2087,17 @@ async function loadImportFile(file: File) {
     rejectImportFile('file_too_large')
     return
   }
+  const sequence = ++importFileSequence
   importFileError.value = ''
   importName.value = file.name
+  dailyReport.value = null
   importFormat.value = file.name.toLowerCase().endsWith('.xlsx') ? 'xlsx' : 'csv'
   importContent.value = ''
   importPreview.value = null
   try {
     if (importFormat.value === 'csv') {
-      importContent.value = await file.text()
+      const content = await file.text()
+      if (sequence === importFileSequence) importContent.value = content
     } else {
       const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
         const reader = new FileReader()
@@ -2057,9 +2113,10 @@ async function loadImportFile(file: File) {
       for (let offset = 0; offset < bytes.length; offset += 32_768) {
         chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 32_768)))
       }
-      importContent.value = btoa(chunks.join(''))
+      if (sequence === importFileSequence) importContent.value = btoa(chunks.join(''))
     }
   } catch {
+    if (sequence !== importFileSequence) return
     clearImportSelection()
     importFileError.value = t('payroll.time.import.read_failed')
     toast.error(importFileError.value)
@@ -2075,6 +2132,13 @@ function rejectImportFile(reason: PayrollFileRejectReason) {
 async function previewImport() {
   saving.value = true
   try {
+    if (importKind.value === 'daily_plan') {
+      dailyReport.value = null
+      const payload = dailyImportPayload()
+      const preview = await payrollApi.previewDailyPlanImport(payload)
+      if (payload.period === period.value) importPreview.value = preview
+      return
+    }
     importPreview.value = await payrollApi.previewTimeImport({
       period: period.value,
       format: importFormat.value,
@@ -2089,8 +2153,15 @@ async function previewImport() {
 }
 
 async function applyImport() {
+  if (!canWrite.value || saving.value || importBlockedReason.value !== null || !importPreview.value) return
   saving.value = true
   try {
+    if (dailyPreview.value) {
+      dailyReport.value = await payrollApi.importDailyPlan({ ...dailyImportPayload(), preview_token: dailyPreview.value.preview_token })
+      importPreview.value = null
+      await load()
+      return
+    }
     await payrollApi.importTime({
       period: period.value,
       format: importFormat.value,
@@ -3268,16 +3339,38 @@ onMounted(async () => {
 
     <section v-if="importOpen" class="rounded-xl border border-neutral-200 bg-surface p-4 shadow-sm sm:p-6">
       <h2 class="text-lg font-semibold text-neutral-900">{{ t('payroll.time.import.title') }}</h2>
-      <p class="mt-1 text-sm text-neutral-500">{{ t('payroll.time.import.hint') }}</p>
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <button v-for="kind in (['entries', 'daily_plan'] as const)" :key="kind" type="button"
+          :class="importKind === kind ? btnFilled('primary') : btnOutline('neutral')"
+          :aria-pressed="importKind === kind" :disabled="saving" :data-test="`time-import-kind-${kind}`"
+          @click="selectImportKind(kind)">
+          {{ t(`payroll.time.import.daily.tab_${kind}`) }}
+        </button>
+        <button type="button" :class="btnOutline('neutral')" data-test="time-import-template" @click="downloadImportTemplate">
+          {{ t(importKind === 'daily_plan' ? 'payroll.time.import.daily.template_xlsx' : 'payroll.time.import.daily.template_csv') }}
+        </button>
+      </div>
+      <p class="mt-3 text-sm text-neutral-600">{{ t(importKind === 'daily_plan' ? 'payroll.time.import.daily.hint' : 'payroll.time.import.hint') }}</p>
+      <fieldset v-if="importKind === 'daily_plan'" :disabled="saving" class="mt-3 space-y-2 text-sm text-neutral-700">
+        <label class="flex items-center gap-2"><input v-model="dailyPublishShifts" type="checkbox" data-test="time-import-publish-shifts"> {{ t('payroll.time.import.daily.publish') }}</label>
+        <label class="flex items-center gap-2"><input v-model="dailyApproveAbsences" type="checkbox" data-test="time-import-approve-absences"> {{ t('payroll.time.import.daily.approve') }}</label>
+        <div v-if="dailyApproveAbsences" class="ml-5 space-y-2">
+          <label class="flex items-center gap-2"><input v-model="dailyInsuranceConfirmed" type="checkbox"> {{ t('payroll.time.import.daily.insurance_confirmed') }}</label>
+          <label class="flex items-center gap-2"><input v-model="dailyBenefitExcluded" type="checkbox"> {{ t('payroll.time.import.daily.benefit_excluded') }}</label>
+        </div>
+      </fieldset>
       <div class="mt-4 space-y-4">
         <PayrollFileDropzone
+          :key="importKind"
+          :accept="importKind === 'daily_plan' ? '.xlsx' : '.csv,.xlsx'"
+          :allowed-extensions="importKind === 'daily_plan' ? ['xlsx'] : ['csv', 'xlsx']"
           dropzone-test-id="payroll-time-import-dropzone"
           input-test-id="payroll-time-import-file"
           selected-test-id="payroll-time-import-selected"
           :disabled="saving"
           :selected-file-name="importName"
           :error="importFileError"
-          :drop-hint="t('payroll.time.import.drop_hint')"
+          :drop-hint="t(importKind === 'daily_plan' ? 'payroll.time.import.daily.drop_hint' : 'payroll.time.import.drop_hint')"
           :drop-active-hint="t('payroll.time.import.drop_active')"
           :file-hint="t('payroll.time.import.file_limit')"
           :choose-file-text="t('payroll.time.import.choose_file')"
@@ -3293,7 +3386,7 @@ onMounted(async () => {
           <div v-if="importPreview" class="flex flex-col gap-1.5">
             <button
               :class="btnFilled('primary')"
-              :disabled="saving || !importPreview.supported"
+              :disabled="saving || importBlockedReason !== null"
               :title="disabledTitle(importBlockedReason !== null, importBlockedReason)"
               data-test="time-import-apply"
               @click="applyImport"
@@ -3307,11 +3400,24 @@ onMounted(async () => {
           </div>
         </div>
       </div>
-      <div v-if="importPreview" class="mt-4 rounded-lg bg-neutral-50 p-4 text-sm">
-        <p>{{ t('payroll.time.import.summary', importPreview) }}</p>
-        <p v-if="importFormat === 'xlsx'" class="mt-2 text-neutral-600">{{ t('payroll.time.import.xlsx_security') }}</p>
-        <ul v-if="importPreview.errors.length" class="mt-3 space-y-1 text-danger-600">
-          <li v-for="error in importPreview.errors" :key="`${error.row_number}-${error.error_code}`">
+      <div v-if="importPreview || dailyReport" class="mt-4 rounded-lg bg-neutral-50 p-4 text-sm" role="status">
+        <p v-if="dailyReport" class="font-medium" data-test="time-import-daily-result">
+          {{ t('payroll.time.import.daily.report', { id: dailyReport.id }) }}
+          <span v-if="dailyReport.replayed">{{ t('payroll.time.import.daily.replayed') }}</span>
+        </p>
+        <p>{{ t('payroll.time.import.summary', { ...dailyReport, ...importPreview }) }}</p>
+        <p v-if="importPreview && importFormat === 'xlsx'" class="mt-2 text-neutral-600">{{ t('payroll.time.import.xlsx_security') }}</p>
+        <ul v-if="dailyPreview?.rows.length || dailyReport?.rows?.length" class="mt-3 max-h-72 divide-y divide-neutral-200 overflow-auto">
+          <li v-for="row in (dailyPreview?.rows ?? dailyReport?.rows ?? [])" :key="row.row_number" class="flex flex-wrap gap-x-3 gap-y-1 py-2" data-test="time-import-daily-row">
+            <span class="font-medium">{{ row.row_number }} · {{ row.code }}</span>
+            <span>{{ row.date }}</span>
+            <span>{{ t(`payroll.time.import.daily.type.${row.type}`) }}</span>
+            <span v-if="row.starts_at && row.ends_at">{{ row.starts_at.slice(11, 16) }}–{{ row.ends_at.slice(11, 16) }}</span>
+            <span>{{ t(`payroll.time.import.daily.status.${row.status}`) }}</span>
+          </li>
+        </ul>
+        <ul v-if="importPreview?.errors.length || dailyReport?.errors.length" class="mt-3 max-h-72 space-y-1 overflow-auto text-danger-600">
+          <li v-for="error in (importPreview?.errors ?? dailyReport?.errors ?? [])" :key="`${error.row_number}-${error.error_code}`">
             {{ t('payroll.time.import.row_error', { row: error.row_number, message: error.error_message }) }}
           </li>
         </ul>

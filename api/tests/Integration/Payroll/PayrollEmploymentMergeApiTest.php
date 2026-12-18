@@ -254,6 +254,10 @@ final class PayrollEmploymentMergeApiTest extends TestCase
         $manual = $this->employment('DPP-9', 'dpp', '2026-02-07', false, null);
         $pdo = $this->db->pdo();
         $pdo->prepare(
+            'INSERT INTO payroll_daily_plan_import_rows (supplier_id, employment_id, work_on, row_kind, payload_hash)
+             VALUES (?, ?, "2026-02-20", "shift", ?)'
+        )->execute([$this->supplierId, $manual['id'], random_bytes(32)]);
+        $pdo->prepare(
             'INSERT INTO payroll_module_state (supplier_id, status, start_period, activated_by, activated_at)
              VALUES (?, "setup", "2026-01-01", ?, NOW())',
         )->execute([$this->supplierId, $this->userId]);
@@ -299,6 +303,7 @@ final class PayrollEmploymentMergeApiTest extends TestCase
         self::assertSame(0, (int) $this->db->pdo()->query(
             "SELECT COUNT(*) FROM sample_data_entries WHERE supplier_id = {$this->supplierId} AND entity_type LIKE 'payroll_row_%'"
         )->fetchColumn(), 'Značky pro smazání souhrnů nezůstaly.');
+        self::assertSame(1, $this->countRows('payroll_daily_plan_import_rows', 'employment_id', (int) $registered['id']));
         $target = $this->time->monthState($this->supplierId, (int) $registered['id'], self::FEBRUARY);
         self::assertSame('open', $target['status'] ?? null, 'Únor je u cíle otevřený ke schválení.');
         self::assertSame(1, $this->countRows('payroll_registration_a1_profiles', 'employment_id', (int) $registered['id']));
