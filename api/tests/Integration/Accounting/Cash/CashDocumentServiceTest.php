@@ -764,6 +764,8 @@ final class CashDocumentServiceTest extends TestCase
     #[TestWith([0.50, 0.00, true, '548', 'debit'])]
     #[TestWith([0.50, 0.00, false, '548', 'debit', true])]
     #[TestWith([-0.50, 0.00, false, '648', 'credit', true])]
+    #[TestWith([0.50, 0.00, false, '518', 'debit', false, true])]
+    #[TestWith([-0.50, 0.00, false, '602', 'credit', false, true])]
     public function testRoundedPurchasePaymentClearsThePayableAndReverses(
         float $rounding,
         float $advance,
@@ -771,7 +773,13 @@ final class CashDocumentServiceTest extends TestCase
         string $roundingAccount,
         string $roundingSide,
         bool $single = false,
+        bool $custom = false,
     ): void {
+        if ($custom) {
+            $rules = new PostingRuleRepository($this->db);
+            $rules->upsertOverride($this->supplierId, 'invoice.rounding.loss', '518', null, 'Zaokrouhlení');
+            $rules->upsertOverride($this->supplierId, 'invoice.rounding.gain', null, '602', 'Zaokrouhlení');
+        }
         if ($single) {
             Bootstrap::buildContainer()->get(\MyInvoice\Service\Accounting\EntryForm\EntryFormService::class)
                 ->seedInstallationDefault($this->supplierId, \MyInvoice\Service\Accounting\EntryForm\EntryForm::Single);

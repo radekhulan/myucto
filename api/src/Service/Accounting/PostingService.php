@@ -2192,7 +2192,7 @@ final class PostingService
             $ossAccount = $this->ruleCode($supplierId, 'oss.output.vat', 'credit', self::OSS_OUTPUT_VAT_ACCOUNT);
             $lines[] = $this->line($ossAccount, $vatSide($ossVat), abs($ossVat), $cc);
         }
-        $this->appendRounding($lines, $totalCzk, $net + $vat + $ossNet + $ossVat + $voucherNet, $cc, $isCreditNote);
+        $this->appendRounding($lines, $supplierId, $totalCzk, $net + $vat + $ossNet + $ossVat + $voucherNet, $cc, $isCreditNote);
 
         // Vyúčtovací faktura z proformy (parent_invoice_id → proforma): DOPLŇ zúčtování
         // skutečně přijaté zálohy 324 MD / 311 D (self-balanced pár — nemění vyváženost
@@ -2597,7 +2597,7 @@ final class PostingService
                 $this->appendVatLines($lines, $vatByRate, $inputAccounts, $deductibleSupplierVat, $expenseSide, $isCreditNote, $cc, $share);
             }
             $lines[] = $this->withForeign($this->line($payable, $payableSide, abs($totalCzk), $cc), $pi, $rate);
-            $this->appendRounding($lines, $totalCzk, $net + $supplierVat, $cc, $totalOnCredit);
+            $this->appendRounding($lines, $supplierId, $totalCzk, $net + $supplierVat, $cc, $totalOnCredit);
         } elseif ($vatDeduction === 'none') {
             $expenseAmount = round($net + $vat + ($nonPayerDeduction ? $deduction['vat'] : 0.0), 2);
             $this->appendSplit($lines, $weights, $expense, self::sideBySign($expenseAmount, $expenseSide, $isCreditNote), $expenseAmount, $cc);
@@ -2607,7 +2607,7 @@ final class PostingService
                 $rate,
                 $nonPayerDeduction ? (float) $pi['total_with_vat'] + $deduction['foreign_gross'] : null,
             );
-            $this->appendRounding($lines, $totalCzk, $expenseAmount, $cc, $totalOnCredit);
+            $this->appendRounding($lines, $supplierId, $totalCzk, $expenseAmount, $cc, $totalOnCredit);
         } elseif ($vatDeduction === 'proportional') {
             $deductibleVat    = round($vat * $pct, 2);
             $nonDeductibleVat = round($vat - $deductibleVat, 2);
@@ -2615,7 +2615,7 @@ final class PostingService
             $this->appendSplit($lines, $weights, $expense, self::sideBySign($expenseAmount, $expenseSide, $isCreditNote), $expenseAmount, $cc);
             $this->appendVatLines($lines, $vatByRate, $inputAccounts, $deductibleVat, $expenseSide, $isCreditNote, $cc, $pct);
             $lines[] = $this->withForeign($this->line($payable, $payableSide, abs($totalCzk), $cc), $pi, $rate);
-            $this->appendRounding($lines, $totalCzk, $expenseAmount + $deductibleVat, $cc, $totalOnCredit);
+            $this->appendRounding($lines, $supplierId, $totalCzk, $expenseAmount + $deductibleVat, $cc, $totalOnCredit);
         } elseif ($deduction['active']) {
             // Daň konečné faktury a vrácení odpočtu z DDKP jako dva řádky 343: v účtu je
             // vidět plná daň plnění i daň, kterou už uplatnil DDKP. Součet = daň z evidence.
@@ -2635,12 +2635,12 @@ final class PostingService
                 $rate,
                 (float) $pi['total_with_vat'] + $deduction['foreign_base'],
             );
-            $this->appendRounding($lines, $totalCzk, $net + $vat, $cc, $totalOnCredit);
+            $this->appendRounding($lines, $supplierId, $totalCzk, $net + $vat, $cc, $totalOnCredit);
         } else {
             $this->appendSplit($lines, $weights, $expense, self::sideBySign($net, $expenseSide, $isCreditNote), $net, $cc);
             $this->appendVatLines($lines, $vatByRate, $inputAccounts, $vat, $expenseSide, $isCreditNote, $cc);
             $lines[] = $this->withForeign($this->line($payable, $payableSide, abs($totalCzk), $cc), $pi, $rate);
-            $this->appendRounding($lines, $totalCzk, $net + $vat, $cc, $totalOnCredit);
+            $this->appendRounding($lines, $supplierId, $totalCzk, $net + $vat, $cc, $totalOnCredit);
         }
 
         // Finální PF navázaná na zaplacenou zálohu (advance_purchase_invoice_id): DOPLŇ
@@ -3582,7 +3582,7 @@ final class PostingService
             self::postedSaldoOpt($opts),
         );
         $lines[] = $this->withForeign($this->line($payable, $payableSide, abs($totalCzk), $cc), $pi, $rate);
-        $this->appendRounding($lines, $totalCzk, $allocatedCzk, $cc, !$isCreditNote);
+        $this->appendRounding($lines, $supplierId, $totalCzk, $allocatedCzk, $cc, !$isCreditNote);
         $documentSaldo = $payable;
         $this->appendAdvanceSettlementPurchase($supplierId, $pi, $lines, $payable, $entryDate);
         return $lines;
@@ -6609,7 +6609,7 @@ final class PostingService
      *
      * @param list<array{account_code:string, side:'debit'|'credit', amount:float, cost_center?:?string}> $lines
      */
-    private function appendRounding(array &$lines, float $totalCzk, float $ledgerTotal, ?string $cc, bool $totalOnCredit = false): void
+    private function appendRounding(array &$lines, int $supplierId, float $totalCzk, float $ledgerTotal, ?string $cc, bool $totalOnCredit = false): void
     {
         // abs(): u dobropisu (a zrcadlově u přijaté faktury) jsou totalCzk/ledgerTotal
         // SIGNED (záporné), ale skutečně zaúčtované řádky vždy abs() — porovnání musí
@@ -6638,10 +6638,11 @@ final class PostingService
         }
         // `pair_role` = haléřový řádek: v jednoduchém zápisu se páruje postupně s velkým
         // řádkem své strany (JournalPairer, krok c). Složená forma klíč zahodí.
+        $account = DocumentRoundingAccounts::resolve($this->rules, $supplierId, $cents < 0);
         if ($cents > 0) {
-            $lines[] = $this->pairHint($this->line('648', 'credit', $cents / 100, $cc), 'pair_role', JournalPairer::ROLE_ROUNDING);
+            $lines[] = $this->pairHint($this->line($account, 'credit', $cents / 100, $cc), 'pair_role', JournalPairer::ROLE_ROUNDING);
         } else {
-            $lines[] = $this->pairHint($this->line('548', 'debit', -$cents / 100, $cc), 'pair_role', JournalPairer::ROLE_ROUNDING);
+            $lines[] = $this->pairHint($this->line($account, 'debit', -$cents / 100, $cc), 'pair_role', JournalPairer::ROLE_ROUNDING);
         }
     }
 }
