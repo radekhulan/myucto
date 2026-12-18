@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Import;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Accounting\Accrual\AccrualPeriodDetector;
@@ -103,6 +104,10 @@ final class IsdocToPurchaseInvoiceMapper
 
         $items = [];
         foreach ((array) ($parsed['items'] ?? []) as $i => $line) {
+            if (InvoiceItemKind::isText($line)) {
+                $items[] = ['description' => $line['description'], 'item_kind' => InvoiceItemKind::TEXT, 'order_index' => $i];
+                continue;
+            }
             $rate = (float) ($line['vat_rate'] ?? 0);
             $match = $this->planner->resolveDomesticRate($supplierId, $rate, $rateDate);
             if (!$match->found()) {

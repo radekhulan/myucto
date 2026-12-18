@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\PurchaseInvoice;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Service\NumberSeries\NumberSeriesException;
 use MyInvoice\Service\NumberSeries\NumberSeriesSelection;
 use MyInvoice\Infrastructure\Database\DbErrorLogger;
@@ -237,7 +238,9 @@ final class UpdatePurchaseInvoiceAction
         // požadavek znamená proti STAVU tohohle dokladu — táž třída jako `force_mode_required`
         // a `financial_change_not_allowed` níž. 400 `validation_failed` je v téhle codebase
         // vyhrazené pro schéma pole po poli (nese mapu `fields`).
-        if (DocumentItemsPayload::emptiesExisting($body, (array) ($existing['items'] ?? []), (string) $existing['status'])) {
+        if (DocumentItemsPayload::emptiesExisting($body, (array) ($existing['items'] ?? []), (string) $existing['status'])
+            || ($existing['status'] !== 'draft' && DocumentItemsPayload::replaces($body)
+                && $body['items'] !== [] && !InvoiceItemKind::hasAmountLine($body['items']))) {
             return Json::error(
                 $response,
                 DocumentItemsPayload::EMPTY_ERROR_CODE,

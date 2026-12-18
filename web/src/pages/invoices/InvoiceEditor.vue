@@ -100,7 +100,8 @@ import RowActionsMenu, { type RowAction } from '@/components/ui/RowActionsMenu.v
 import NumberSeriesSelect from '@/components/numberSeries/NumberSeriesSelect.vue'
 import { useDocumentDimensions, applyPrefill } from '@/composables/useDocumentDimensions'
 import { durationTotal, isPreciseUnitPrice, isTimeItem, itemAmount, itemQuantity, syncCreditNoteItemSign, timeItemTotals, unitPriceForAmount, validateDurationInputs, workHours, workRowTotal } from '@/utils/timeBilling'
-import { amountItems, blankTextItem, isTextItem, textItemPayload } from '@/utils/invoiceTextRow'
+import ConvertToTextItem from '@/components/invoice/ConvertToTextItem.vue'
+import { amountItems, blankTextItem, canConvertToTextItem, isTextItem, textItemPayload } from '@/utils/invoiceTextRow'
 import { groupInvoiceStockAvailability, invoiceStockAvailabilityKey, stockSearchBadge } from './invoiceStockAvailability'
 import { unchangedRows, useUnitDecimals } from '@/composables/useUnitDecimals'
 import { useUnitLabels } from '@/composables/useUnitLabels'
@@ -2218,6 +2219,15 @@ function addTextItem() {
   focusLastRow('[data-row-input="inv-text"]', paneDom.root())
 }
 
+function convertToTextItem(index: number) {
+  const item = form.value.items[index]
+  if (!item || !canConvertToTextItem(item)) return
+  form.value.items[index] = {
+    ...blankTextItem(index, defaultVatRateId()),
+    description: item.description,
+  } as InvoiceItem
+}
+
 /**
  * Enter v množství: popis dalšího řádku, za posledním řádkem nový řádek. Formulář
  * se Enterem z množství neukládá (dřív implicitní submit); uložení zůstává na Ctrl+S
@@ -4317,6 +4327,7 @@ const tipDismissed = ref(false)
                 <input v-else v-model="item.quantity" v-math="quantityMathDecimals(item.unit)" type="text" inputmode="decimal" enterkeyhint="next"
                   data-row-qty="inv-item" :aria-label="t('invoice.items_table.qty')" @keydown.enter="onQtyEnter($event, i)"
                   :class="['w-full h-9 px-2 border rounded text-right font-mono text-sm', itemHasBothNegative(item) || itemQtyTooPrecise(item) ? 'border-danger-400' : 'border-neutral-300']" />
+                <ConvertToTextItem v-if="canConvertToTextItem(item)" @convert="convertToTextItem(i)" />
                 <p v-if="itemQtyTooPrecise(item)" data-test="qty-decimals-warning" class="mt-1 text-xs text-danger-600">
                   {{ t('invoice.quantity_decimals_warning', { unit: item.unit, n: unitDecimalsFor(item.unit) }) }}
                 </p>
@@ -4726,6 +4737,7 @@ const tipDismissed = ref(false)
                 <input v-else v-model="item.quantity" v-math="quantityMathDecimals(item.unit)" type="text" inputmode="decimal" enterkeyhint="next"
                   data-row-qty="inv-item" :aria-label="t('invoice.items_table.qty')" @keydown.enter="onQtyEnter($event, i)"
                   :class="['w-full h-10 px-3 border rounded text-right font-mono text-sm', itemHasBothNegative(item) || itemQtyTooPrecise(item) ? 'border-danger-400' : 'border-neutral-300']" />
+                <ConvertToTextItem v-if="canConvertToTextItem(item)" @convert="convertToTextItem(i)" />
                 <p v-if="itemQtyTooPrecise(item)" class="mt-1 text-xs text-danger-600">
                   {{ t('invoice.quantity_decimals_warning', { unit: item.unit, n: unitDecimalsFor(item.unit) }) }}
                 </p>

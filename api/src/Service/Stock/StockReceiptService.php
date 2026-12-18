@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Stock;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\StockDocumentRepository;
 use PDO;
@@ -428,7 +429,7 @@ final class StockReceiptService
                FROM purchase_invoice_items pii
                JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
           LEFT JOIN stock_items si ON si.id = pii.stock_item_id AND si.supplier_id = pi.supplier_id
-              WHERE pi.supplier_id = ? AND pii.purchase_invoice_id = ?
+              WHERE pi.supplier_id = ? AND pii.purchase_invoice_id = ? AND ' . InvoiceItemKind::sqlAmountLine('pii') . '
               ORDER BY pii.order_index ASC, pii.id ASC'
         );
         $stmt->execute([$supplierId, $piId]);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Import;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Infrastructure\Database\Connection;
 
 /**
@@ -41,7 +42,12 @@ final class AiExtractedDocumentCompletion
         }
 
         $items = isset($data['items']) && is_array($data['items']) ? array_values(array_filter($data['items'], 'is_array')) : [];
-        if ($items === []) {
+        foreach ($items as $i => $item) {
+            if (self::isUnpricedText($item)) {
+                $items[$i] = InvoiceItemKind::normalize(['item_kind' => InvoiceItemKind::TEXT, 'description' => $item['description']]);
+            }
+        }
+        if (!InvoiceItemKind::hasAmountLine($items)) {
             $rate = self::mainVatRate($data);
             $base = self::number($data['total_without_vat'] ?? null);
             $gross = self::number($data['total_with_vat'] ?? null);
@@ -58,6 +64,7 @@ final class AiExtractedDocumentCompletion
         }
 
         foreach ($items as $i => $item) {
+            if (InvoiceItemKind::isText($item)) continue;
             $n = $i + 1;
             if (trim((string) ($item['description'] ?? '')) === '') {
                 $item['description'] = 'Položka ' . $n;
@@ -90,12 +97,21 @@ final class AiExtractedDocumentCompletion
             if (self::number($data[$key] ?? null) !== null) return true;
         }
         foreach ((array) ($data['items'] ?? []) as $item) {
-            if (!is_array($item)) continue;
+            if (!is_array($item) || self::isUnpricedText($item)) continue;
             if (self::number($item['unit_price_without_vat'] ?? null) !== null || self::number($item['line_total_without_vat'] ?? null) !== null) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static function isUnpricedText(array $item): bool
+    {
+        if (!is_string($item['description'] ?? null) || trim($item['description']) === '') return false;
+        foreach (['quantity', 'duration_minutes', 'unit_price_without_vat', 'line_total_without_vat', 'line_total_with_vat'] as $field) {
+            if ((self::number($item[$field] ?? null) ?? 0.0) !== 0.0) return false;
+        }
+        return true;
     }
 
     private function defaultCurrency(int $supplierId): string

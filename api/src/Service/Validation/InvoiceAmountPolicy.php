@@ -18,6 +18,7 @@ final class InvoiceAmountPolicy
     public const NON_POSITIVE_REMINDER_MESSAGE = 'Upomínat lze jen faktury s kladnou částkou k úhradě.';
 
     public const ITEM_QUANTITY_ZERO_MESSAGE = 'Množství nesmí být 0.';
+    public const ITEM_TEXT_QUANTITY_ZERO_MESSAGE = 'Řádek bez množství použijte jako textový řádek.';
     public const ITEM_BOTH_NEGATIVE_MESSAGE = 'Záporné množství i záporná cena zároveň nejsou povolené.';
 
     /** Pod tuto hodnotu považuj qty za 0 (InvoiceMath::round2 stejně zaokrouhlí na 2 desetinná místa). */
@@ -267,7 +268,7 @@ final class InvoiceAmountPolicy
 
     /**
      * Sdílená per-item validace (volaná z InvoiceValidation, RecurringTemplateAction
-     * a přijatých faktur). `$allowText` povoluje textový řádek (jen vydaná strana).
+     * a přijatých faktur). `$allowText` povoluje textový řádek.
      * Caller odpovídá za is_array($item) check.
      *
      * @return array<string, string[]> err keyed by "items.{$index}.{field}"
@@ -276,12 +277,9 @@ final class InvoiceAmountPolicy
     {
         $err = [];
 
-        // Textový řádek (InvoiceItemKind::TEXT) nese jen popis: množství, cenu ani sazbu
-        // nemá, zápis je stejně vynuluje. Jen tam, kde ho zápis zná ($allowText: vydaná
-        // faktura a šablona pravidelné fakturace). Přijatá faktura item_kind nezná
-        // a uloží řádek jako běžnou položku, takže se tam kontroluje celý.
+        $description = is_string($item['description'] ?? null) ? trim($item['description']) : '';
         if ($allowText && InvoiceItemKind::isText($item)) {
-            if (trim((string) ($item['description'] ?? '')) === '') {
+            if ($description === '') {
                 $err["items.{$index}.description"][] = 'Textový řádek potřebuje text';
             }
             return $err;
@@ -294,13 +292,15 @@ final class InvoiceAmountPolicy
             $err["items.{$index}.duration_minutes"][] = $e->getMessage();
         }
 
-        if (empty($item['description']) || trim((string) $item['description']) === '') {
+        if (empty($item['description']) || $description === '') {
             $err["items.{$index}.description"][] = 'Popis je povinný';
         }
 
         $qty = (float) ($item['quantity'] ?? 0);
         if (abs($qty) < self::QTY_EPSILON) {
-            $err["items.{$index}.quantity"][] = self::ITEM_QUANTITY_ZERO_MESSAGE;
+            $err["items.{$index}.quantity"][] = $allowText && $description !== ''
+                ? self::ITEM_TEXT_QUANTITY_ZERO_MESSAGE
+                : self::ITEM_QUANTITY_ZERO_MESSAGE;
         }
 
         if (!isset($item['vat_rate_id']) || !is_numeric($item['vat_rate_id'])) {

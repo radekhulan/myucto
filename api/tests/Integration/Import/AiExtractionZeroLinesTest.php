@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Import;
 
 use MyInvoice\Service\Import\AiPdfExtractor;
+use MyInvoice\Service\Import\AiExtractedDocumentCompletion;
 use MyInvoice\Tests\Integration\Stock\StockTestCase;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -36,6 +37,24 @@ final class AiExtractionZeroLinesTest extends StockTestCase
         $warning = (string) $this->db->pdo()->query('SELECT extraction_warning FROM purchase_invoices WHERE id = ' . $id)->fetchColumn();
         self::assertStringNotContainsString('reserved errors', $warning);
         self::assertStringNotContainsString('reserved logs', $warning);
+    }
+
+    public function testTextLineIsStoredWithoutParticipatingInExpenseProposals(): void
+    {
+        $id = $this->createDraft([
+            ['description' => 'Služba A', 'quantity' => 1, 'unit_price_without_vat' => 1000, 'vat_rate' => 21,
+                'expense_kind' => 'service', 'expense_kind_confidence' => 0.9],
+            ['description' => 'Poznámka k ceně', 'quantity' => 0, 'unit_price_without_vat' => 0, 'vat_rate' => 0],
+            ['description' => 'Služba B', 'quantity' => 1, 'unit_price_without_vat' => 2000, 'vat_rate' => 21,
+                'expense_kind' => 'service', 'expense_kind_confidence' => 0.9],
+        ], 3000.0);
+
+        $rows = $this->items($id);
+        self::assertSame(['Služba A', 'Poznámka k ceně', 'Služba B'], array_column($rows, 'description'));
+        self::assertSame(['standard', 'text', 'standard'], array_column($rows, 'item_kind'));
+        $review = $this->db->pdo()->query('SELECT extraction_review FROM purchase_invoices WHERE id = ' . $id)->fetchColumn();
+        $proposals = json_decode((string) $review, true)['expense_kinds'] ?? [];
+        self::assertSame([0, 2], array_column($proposals, 'order_index'));
     }
 
     /** Kontrolní okno zvýrazní přesně ty řádky, které jmenuje hlášení. */
@@ -126,18 +145,20 @@ final class AiExtractionZeroLinesTest extends StockTestCase
         $sid = $this->createSupplier();
         $vendor = $this->client($sid, 'Fixture SaaS vendor');
         $extractor = $this->container->get(AiPdfExtractor::class);
-        return (new \ReflectionMethod($extractor, 'createDraft'))->invoke($extractor, [
+        $payload = [
             'document_kind' => 'invoice', 'vendor_invoice_number' => 'FIXTURE-ZERO-' . count($items),
             'currency' => 'CZK', 'issue_date' => '2026-08-31', 'tax_date' => '2026-08-31', 'due_date' => '2026-09-15',
             'items' => $items,
             'total_without_vat' => $total, 'total_with_vat' => round($total * 1.21, 2), 'unit_prices_include_vat' => false,
-        ] + $extra, $sid, $this->userId, $vendor, true);
+        ] + $extra;
+        $data = $this->container->get(AiExtractedDocumentCompletion::class)->complete($sid, $payload)['data'];
+        return (new \ReflectionMethod($extractor, 'createDraft'))->invoke($extractor, $data, $sid, $this->userId, $vendor, true);
     }
 
     /** @return list<array<string,mixed>> */
     private function items(int $invoiceId): array
     {
-        $stmt = $this->db->pdo()->prepare('SELECT description, order_index FROM purchase_invoice_items WHERE purchase_invoice_id = ? ORDER BY order_index');
+        $stmt = $this->db->pdo()->prepare('SELECT description, order_index, item_kind FROM purchase_invoice_items WHERE purchase_invoice_id = ? ORDER BY order_index');
         $stmt->execute([$invoiceId]);
         return $stmt->fetchAll(\PDO::FETCH_ASSOC);
     }

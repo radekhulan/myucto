@@ -33,6 +33,7 @@ use MyInvoice\Service\Accounting\Revenue\RevenueRuleMatcher;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Invoice\AdvanceOverpaymentPolicy;
 use MyInvoice\Service\Invoice\InvoiceOtherItemPayments;
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Service\Invoice\MultiPurposeVoucher;
 use MyInvoice\Service\Payroll\Payment\PayrollBankEvidenceGuard;
@@ -2786,7 +2787,7 @@ final class PostingService
             'SELECT id, description, vat_rate_snapshot, expense_kind, expense_account_code, posting_rule_key,
                     expense_classification_source, total_without_vat, total_vat, stock_item_id, is_fixed_asset
                FROM purchase_invoice_items
-              WHERE purchase_invoice_id = ?'
+              WHERE purchase_invoice_id = ? AND ' . InvoiceItemKind::sqlAmountLine()
         );
         $stmt->execute([$purchaseInvoiceId]);
         $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -3247,7 +3248,7 @@ final class PostingService
         $pct = max(0.0, min(100.0, (float) ($pi['vat_deduction_percent'] ?? 100))) / 100.0;
 
         $stmt = $this->db->pdo()->prepare(
-            'SELECT id, total_without_vat, total_vat FROM purchase_invoice_items WHERE purchase_invoice_id = ?'
+            'SELECT id, total_without_vat, total_vat FROM purchase_invoice_items WHERE purchase_invoice_id = ? AND ' . InvoiceItemKind::sqlAmountLine()
         );
         $stmt->execute([$purchaseInvoiceId]);
         $nets = [];
@@ -3689,7 +3690,8 @@ final class PostingService
         $stmt = $this->db->pdo()->prepare(
             $direction === 'purchase'
                 ? 'SELECT counter_account_code, posting_rule_key FROM purchase_invoice_items
-                    WHERE purchase_invoice_id = ? AND (counter_account_code IS NOT NULL OR posting_rule_key IS NOT NULL)'
+                    WHERE purchase_invoice_id = ? AND (counter_account_code IS NOT NULL OR posting_rule_key IS NOT NULL)
+                      AND ' . InvoiceItemKind::sqlAmountLine()
                 : 'SELECT counter_account_code, posting_rule_key FROM invoice_items
                     WHERE invoice_id = ? AND (counter_account_code IS NOT NULL OR posting_rule_key IS NOT NULL)'
         );
@@ -6409,7 +6411,7 @@ final class PostingService
     {
         $sign = VatLedgerService::purchaseDocumentSign((string) ($pi['document_kind'] ?? ''), (float) ($pi['total_with_vat'] ?? 0));
         $stmt = $this->db->pdo()->prepare(
-            'SELECT total_without_vat, total_vat, vat_rate_snapshot FROM purchase_invoice_items WHERE purchase_invoice_id = ?'
+            'SELECT total_without_vat, total_vat, vat_rate_snapshot FROM purchase_invoice_items WHERE purchase_invoice_id = ? AND ' . InvoiceItemKind::sqlAmountLine()
         );
         $stmt->execute([(int) $pi['id']]);
         $net = 0.0;

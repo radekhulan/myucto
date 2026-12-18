@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\PurchaseInvoice;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
+
 use MyInvoice\Service\Report\VatLedgerService;
 
 /**
@@ -140,7 +142,7 @@ final class PurchaseVatTreatment
         $items = [];
         $claimItemUnderNone = false;
         $claimItemUnderNoClaimHeader = false;
-        foreach ((array) ($invoice['items'] ?? []) as $it) {
+        foreach (InvoiceItemKind::amountLines((array) ($invoice['items'] ?? [])) as $it) {
             $own = trim((string) ($it['vat_classification_code'] ?? '')) ?: null;
             $code = $own ?? $headerCode;
             $state = match (true) {

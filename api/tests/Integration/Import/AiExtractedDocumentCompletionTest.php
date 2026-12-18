@@ -26,6 +26,23 @@ final class AiExtractedDocumentCompletionTest extends StockTestCase
         self::assertCount(1, $out['warnings']);
     }
 
+    public function testUnpricedDescriptionBecomesTextBesideFinancialLines(): void
+    {
+        $out = $this->container->get(AiExtractedDocumentCompletion::class)->complete($this->createSupplier(), [
+            'currency' => 'CZK', 'total_with_vat' => 121,
+            'items' => [
+                ['description' => 'Objednávka X', 'quantity' => null, 'unit_price_without_vat' => null],
+                ['description' => 'Služba', 'quantity' => 1, 'unit_price_without_vat' => 100, 'vat_rate' => 21],
+                ['description' => 'Bezplatná záruka', 'quantity' => 1, 'unit_price_without_vat' => 0],
+            ],
+        ]);
+        self::assertSame(['Objednávka X', 'Služba', 'Bezplatná záruka'], array_column($out['data']['items'], 'description'));
+        self::assertSame('text', $out['data']['items'][0]['item_kind']);
+        self::assertSame(0.0, $out['data']['items'][0]['quantity']);
+        self::assertArrayNotHasKey('item_kind', $out['data']['items'][2]);
+        self::assertSame([], $out['warnings']);
+    }
+
     public function testExtractionWithoutAmountsIsLeftUntouched(): void
     {
         $supplierId = $this->createSupplier();

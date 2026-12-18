@@ -1,5 +1,5 @@
 /**
- * Textový řádek mezi položkami vydaného dokladu (`item_kind: 'text'`, migrace 2034).
+ * Textový řádek mezi položkami dokladu (`item_kind: 'text'`, migrace 2034).
  *
  * Nese jen popis. Server ho ukládá vynulovaný (množství, ceny, sklad, OSS, klasifikace
  * DPH, účet) a sazbu bere z první položky dokladu; do součtů, rekapitulace DPH ani
@@ -7,6 +7,11 @@
  * jen jeho text.
  */
 export type InvoiceItemKind = 'standard' | 'discount' | 'text'
+
+export function canConvertToTextItem(item: { item_kind?: string | null; description?: string | null; quantity: unknown; duration_minutes?: number | null }): boolean {
+  return !isTextItem(item) && !!item.description?.trim()
+    && Number(item.duration_minutes ?? 0) === 0 && Math.abs(Number(item.quantity || 0)) < 1e-9
+}
 
 export function isTextItem(item: { item_kind?: string | null } | null | undefined): boolean {
   return item?.item_kind === 'text'

@@ -1129,8 +1129,8 @@ final class DimensionStamper
             // jako ho ukládá DimensionService::saveDocument().
             $issued = $itemTable === 'invoice_items';
             $stmt = $this->db->pdo()->prepare(
-                'SELECT id, total_without_vat, stock_item_id'
-                . ($issued ? ', item_kind, vat_rate_id, vat_classification_code, revenue_account_code' : '')
+                'SELECT id, total_without_vat, stock_item_id, item_kind'
+                . ($issued ? ', vat_rate_id, vat_classification_code, revenue_account_code' : '')
                 . " FROM {$itemTable} WHERE {$itemColumn} = ? ORDER BY order_index, id" . ($forUpdate ? ' FOR UPDATE' : '')
             );
             $stmt->execute([$sourceId]);
@@ -1151,11 +1151,7 @@ final class DimensionStamper
             }
             if ($dims['items'] !== [] || $productDims !== []) {
                 foreach ($rows as $i => $row) {
-                    // Textový řádek vydaného dokladu (InvoiceItemKind::TEXT) nemá částku. Jako
-                    // nulová kombinace dimenzí by rozpad výnosu zablokoval (nulová váha) a celý
-                    // řádek by spadl na hlavičku. Číslování položek ($i + 1) ho ale počítá,
-                    // stejně jako editor při ukládání dimenzí položek.
-                    if ($issued && InvoiceItemKind::isText($row)) {
+                    if (InvoiceItemKind::isText($row)) {
                         continue;
                     }
                     $items[$i] = [

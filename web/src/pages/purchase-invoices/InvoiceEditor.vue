@@ -107,6 +107,8 @@ import { useDimensions } from '@/composables/useDimensions'
 import DurationInput from '@/components/ui/DurationInput.vue'
 import { useListNavigation } from '@/composables/useListNavigation'
 import { isPreciseUnitPrice, isTimeItem, itemAmount, itemQuantity, timeItemTotals, unitPriceForAmount, validateDurationInputs } from '@/utils/timeBilling'
+import ConvertToTextItem from '@/components/invoice/ConvertToTextItem.vue'
+import { amountItems, blankTextItem, canConvertToTextItem, isTextItem, textItemPayload } from '@/utils/invoiceTextRow'
 
 const route = useRoute()
 const router = useRouter()
@@ -1163,7 +1165,7 @@ function fallbackAccountFor(it: PurchaseInvoiceItem): string {
 const vendorHistoryTargets = computed(() => {
   if (!vendorHistory.value || !showItemAccount.value || hasVatAllocations.value) return []
   if ((form.value.vendor_id ?? null) !== vendorHistoryVendorId.value) return []
-  return form.value.items.filter(it => it.expense_kind !== 'fixed_asset' && !it.expense_account_code
+  return amountItems(form.value.items).filter(it => it.expense_kind !== 'fixed_asset' && !it.expense_account_code
     && !(it.id != null && expenseSuggestions.value[it.id]?.source === 'rule'))
 })
 const vendorHistoryVisible = computed(() => !vendorHistoryDismissed.value && vendorHistoryTargets.value.length > 0)
@@ -1315,7 +1317,7 @@ function populate(inv: PurchaseInvoice) {
   // na 0 — starý příznak platil pro celý doklad, tak ho tak i přeneseme (uživatel může
   // po řádcích upřesnit). Klasifikované položky nepřepisujeme.
   if (form.value.is_fixed_asset && !form.value.items.some(it => it.expense_kind)) {
-    form.value.items.forEach(it => { it.expense_kind = 'fixed_asset' })
+    amountItems(form.value.items).forEach(it => { it.expense_kind = 'fixed_asset' })
   }
   hydrateStockSelections()
   extractionWarning.value = inv.extraction_warning ?? null
@@ -1386,7 +1388,7 @@ function itemGoodsCodesShown(it: PurchaseInvoiceItem): boolean {
   return !!it.stock_item_id || it.expense_kind === 'material'
     || !!it.seller_item_code?.trim() || !!it.item_ean?.trim() || goodsCodesRevealed.has(it)
 }
-const { accountingView, accountingViewAllowed, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen)
+const { accountingView, accountingViewAllowed, toggleAccountingView } = useItemAccountingView(() => form.value.items, itemDetailsOpen, it => !isTextItem(it))
 /** Časové rozlišení se zadává v účetním pohledu, mimo něj má položka jen příznak. */
 const showAccrual = computed(() => accountingView.value)
 function hasAccrual(it: PurchaseInvoiceItem): boolean {
@@ -1424,7 +1426,7 @@ function itemVat(it: PurchaseInvoiceItem) {
   return itemVatState(it.vat_classification_code, headerVat.value, vatAllocations.value.length > 0, vatClassifications.value, tenantIsVatPayer.value)
 }
 function itemVatConflict(it: PurchaseInvoiceItem): boolean {
-  return itemConflictsWithHeader(it.vat_classification_code, headerVat.value, vatAllocations.value.length > 0, vatClassifications.value, tenantIsVatPayer.value)
+  return !isTextItem(it) && itemConflictsWithHeader(it.vat_classification_code, headerVat.value, vatAllocations.value.length > 0, vatClassifications.value, tenantIsVatPayer.value)
 }
 const itemsConflictWithHeader = computed(() => form.value.items.some(itemVatConflict))
 const headerDiffersFromRozpis = computed(() => headerDiffersFromAllocations(headerVat.value, vatAllocations.value))
@@ -1543,7 +1545,7 @@ const itemsDifferFromHeader = computed(() => form.value.items.some(itemClassDiff
 function applyHeaderClassificationToItems() {
   const code = form.value.vat_classification_code
   if (!code) return
-  for (const it of form.value.items) it.vat_classification_code = code
+  for (const it of amountItems(form.value.items)) it.vat_classification_code = code
 }
 
 // Změna druhu nákladu přepne u samovyměření kód zboží ↔ služba (23 ↔ 24e, 25 ↔ 24).
@@ -1620,6 +1622,23 @@ function addItem(hideDropzone = true) {
   }
 }
 
+function addTextItem() {
+  const rate = vatRates.value.find(v => v.is_default)?.id || vatRates.value[0]?.id || 1
+  form.value.items.push(blankTextItem(form.value.items.length, rate))
+  dropzoneVisible.value = false
+  focusLastRow('[data-row-input="pur-text"]', paneDom.root())
+}
+
+function convertToTextItem(index: number) {
+  const item = form.value.items[index]
+  if (!item || !canConvertToTextItem(item)) return
+  form.value.items[index] = {
+    ...blankTextItem(index, item.vat_rate_id),
+    description: item.description,
+    id: item.id,
+  }
+}
+
 function removeItem(idx: number) {
   form.value.items.splice(idx, 1)
 }
@@ -1690,7 +1709,7 @@ function vatRateLabel(r: VatRate): string {
 // Vypočtená rekapitulace (per sazba) ze součtu řádků — default hodnoty.
 const computedRecap = computed(() => {
   const map = new Map<number, { rate: number; base: number; vat: number }>()
-  for (const it of form.value.items) {
+  for (const it of amountItems(form.value.items)) {
     const t = itemTotal(it)
     const rate = itemVatRate(it)
     const cur = map.get(rate) ?? { rate, base: 0, vat: 0 }
@@ -1729,7 +1748,7 @@ function defaultAllocationAccount(usage: PurchaseVatAllocation['usage_type']): s
 // Účet MD podnikatelské části: shodný nákladový účet všech položek dané sazby (po založení
 // alokací se účty položek do zápisu nepromítají), jinak výchozí účet.
 function businessAllocationAccount(rate: number): string {
-  const accounts = new Set(form.value.items.filter(it => itemVatRate(it) === Number(rate)).map(it => it.expense_account_code ?? null))
+  const accounts = new Set(amountItems(form.value.items).filter(it => itemVatRate(it) === Number(rate)).map(it => it.expense_account_code ?? null))
   const [only] = [...accounts]
   return accounts.size === 1 && only ? only : defaultAllocationAccount('business')
 }
@@ -2210,7 +2229,14 @@ function buildPayload(): PurchaseInvoicePayload {
       // Ruční rekapitulace DPH dle dokladu (§ 73) — [] vyčistí případný starý override.
       vat_overrides: buildVatOverridesPayload(),
       vat_allocations: vatAllocations.value.map((a, i) => ({ ...a, order_index: i })),
-      items: form.value.items.map((it, i) => ({
+      items: form.value.items.map((it, i) => isTextItem(it) ? ({
+        ...textItemPayload(it, i),
+        ...(it.id !== undefined ? { id: it.id } : {}),
+        quantity: 0,
+        unit: '',
+        unit_price_without_vat: 0,
+        vat_rate_id: it.vat_rate_id,
+      }) : ({
         ...(isEdit.value && it.id != null ? { id: it.id } : {}),
         description: it.description,
         quantity: itemQuantity(it),
@@ -2246,7 +2272,7 @@ const previewMissing = computed<string[]>(() => {
   if (!form.value.vendor_id) missing.push('partner')
   if (form.value.vendor_invoice_number.trim() === '') missing.push('number')
   if (!form.value.currency_id) missing.push('currency')
-  const filled = form.value.items.filter(it =>
+  const filled = amountItems(form.value.items).filter(it =>
     (it.description || '').trim() !== '' || (Number(it.unit_price_without_vat) || 0) !== 0)
   if (filled.length === 0) missing.push('items')
   else if (!filled.every(it => (it.description || '').trim() !== '' && (Number(it.unit_price_without_vat) || 0) !== 0)) missing.push('item_detail')
@@ -2256,7 +2282,7 @@ const previewPayload = computed<PurchaseInvoicePayload | null>(() => {
   if (!editorPosting.enabled.value || previewMissing.value.length > 0) return null
   const payload = buildPayload()
   // Prázdné řádky do náhledu neposíláme, uložení by je odmítlo.
-  return { ...payload, items: payload.items.filter(it =>
+  return { ...payload, items: amountItems(payload.items).filter(it =>
     (it.description || '').trim() !== '' || (Number(it.unit_price_without_vat) || 0) !== 0) }
 })
 
@@ -3007,6 +3033,10 @@ const tipDismissed = ref(false)
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.book" /></svg>
               {{ accountingView ? t('accounting_view.hide') : t('accounting_view.show') }}
             </button>
+            <button type="button" @click="addTextItem" data-test="purchase-add-text-row" :title="t('invoice.text_row_hint')"
+              :class="[btnOutline('neutral'), 'h-8 whitespace-nowrap']">
+              {{ t('invoice.add_text_row') }}
+            </button>
             <button type="button" @click="addItem()" class="cursor-pointer px-3 h-8 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-md font-medium inline-flex items-center gap-1.5 whitespace-nowrap">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
               {{ t('purchase_invoice.items.add') }}
@@ -3051,6 +3081,20 @@ const tipDismissed = ref(false)
           </thead>
           <tbody>
             <template v-for="(it, i) in form.items" :key="rowKey(it)">
+            <tr v-if="isTextItem(it)" class="border-t border-neutral-200 bg-neutral-50/60" data-test="purchase-text-row">
+              <td :colspan="itemColumns - 1" class="py-2 pl-5 pr-2">
+                <textarea v-model="it.description" rows="2" data-row-input="pur-text"
+                  :aria-label="t('invoice.text_row')" :placeholder="t('invoice.text_row_placeholder')"
+                  class="block w-full min-h-9 max-h-40 px-2 py-1.5 border border-neutral-300 rounded text-sm bg-surface resize-y [field-sizing:content]" />
+                <p v-if="fieldErr(`items.${i}.description`)" class="mt-1 text-xs text-danger-600">{{ fieldErr(`items.${i}.description`) }}</p>
+              </td>
+              <td class="py-2 pr-3 text-right">
+                <button type="button" @click="removeItem(i)" :title="t('common.delete')" :aria-label="t('common.delete')" :class="btnIconSm('danger')">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
+                </button>
+              </td>
+            </tr>
+            <template v-else>
             <tr class="border-t border-neutral-200 align-top" :class="needsKindAttention(it) ? (accountingView ? 'bg-danger-50/40' : 'bg-danger-50/40 outline outline-2 -outline-offset-2 outline-danger-500/60') : ''">
               <td class="py-2 pl-5 pr-2">
                 <div class="flex items-start gap-1">
@@ -3085,6 +3129,7 @@ const tipDismissed = ref(false)
               <td class="py-2 px-1">
                 <DurationInput v-if="isTimeItem(it)" v-model="it.quantity" v-model:duration-minutes="it.duration_minutes" :allow-negative="true" />
                 <input v-else v-model="it.quantity" v-math="2" type="text" inputmode="decimal" class="w-full h-9 px-2 border border-neutral-300 rounded text-sm text-right font-mono" />
+                <ConvertToTextItem v-if="canConvertToTextItem(it)" @convert="convertToTextItem(i)" />
               </td>
               <td class="py-2 px-1">
                 <select v-model="it.unit" data-item-unit @change="onItemUnitChange(it)" class="w-full h-9 px-1 border border-neutral-300 rounded bg-surface text-sm">
@@ -3306,6 +3351,7 @@ const tipDismissed = ref(false)
               </td>
             </tr>
             </template>
+            </template>
           </tbody>
         </table>
         </div>
@@ -3317,11 +3363,18 @@ const tipDismissed = ref(false)
             <div class="flex items-center justify-between text-xs text-neutral-500">
               <span class="font-mono">#{{ i + 1 }}</span>
               <span class="flex-1"></span>
-              <ItemDimensionsToggle v-if="docDims.enabled.value" class="mr-2"
+              <ItemDimensionsToggle v-if="!isTextItem(it) && docDims.enabled.value" class="mr-2"
                 :open="docDims.isItemOpen(it)" :filled="docDims.itemHasDims(it)" :disabled="!docDims.canEdit.value"
                 @toggle="docDims.toggleItem(it)" />
               <button type="button" @click="removeItem(i)" class="cursor-pointer w-8 h-8 inline-flex items-center justify-center border border-danger-500/40 text-danger-500 hover:bg-danger-50 rounded text-lg leading-none" :title="t('purchase_invoice.items.remove')">✕</button>
             </div>
+            <div v-if="isTextItem(it)" data-test="purchase-text-row-mobile">
+              <label class="block text-xs font-medium text-neutral-600 mb-1">{{ t('invoice.text_row') }}</label>
+              <textarea v-model="it.description" rows="2" data-row-input="pur-text" :placeholder="t('invoice.text_row_placeholder')"
+                class="block w-full min-h-11 max-h-40 px-3 py-2 border border-neutral-300 rounded text-sm bg-surface resize-y [field-sizing:content]" />
+              <p v-if="fieldErr(`items.${i}.description`)" class="mt-1 text-xs text-danger-600">{{ fieldErr(`items.${i}.description`) }}</p>
+            </div>
+            <template v-else>
             <div>
               <label class="block text-xs font-medium text-neutral-600 mb-1">{{ t('purchase_invoice.items.description') }}</label>
               <StockDescriptionField
@@ -3352,6 +3405,7 @@ const tipDismissed = ref(false)
                 <label class="block text-xs font-medium text-neutral-600 mb-1">{{ t('purchase_invoice.items.quantity') }}</label>
                 <DurationInput v-if="isTimeItem(it)" v-model="it.quantity" v-model:duration-minutes="it.duration_minutes" :allow-negative="true" />
                 <input v-else v-model="it.quantity" v-math="2" type="text" inputmode="decimal" class="w-full h-10 px-3 border border-neutral-300 rounded text-sm text-right font-mono" />
+                <ConvertToTextItem v-if="canConvertToTextItem(it)" @convert="convertToTextItem(i)" />
               </div>
               <div>
                 <label class="block text-xs font-medium text-neutral-600 mb-1">{{ t('purchase_invoice.items.unit') }}</label>
@@ -3501,6 +3555,7 @@ const tipDismissed = ref(false)
                 type="text" inputmode="decimal" :title="t('purchase_invoice.items.gross_edit_hint')"
                 class="w-32 h-9 px-2 border border-neutral-300 rounded text-sm text-right font-mono font-semibold" />
             </div>
+            </template>
           </div>
         </div>
 

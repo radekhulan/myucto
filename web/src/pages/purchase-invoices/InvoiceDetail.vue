@@ -25,6 +25,7 @@ import PdfCanvasViewer from '@/components/documents/PdfCanvasViewer.vue'
 import { useI18n } from 'vue-i18n'
 import { purchaseInvoicesApi, type PurchaseInvoice, type PurchaseInvoiceStatus, type PurchaseInvoiceBrief, type PaymentQrResponse, type VatDeduction, type PurchaseForceMode } from '@/api/purchaseInvoices'
 import { formatMoney, formatUnitPrice, formatDate } from '@/composables/useFormat'
+import { isTextItem } from '@/utils/invoiceTextRow'
 import { formatDuration, isPreciseUnitPrice, isTimeItem, itemQuantity } from '@/utils/timeBilling'
 import { useToast } from '@/composables/useToast'
 import { accountingApi } from '@/api/accounting'
@@ -1987,6 +1988,8 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
           </thead>
           <tbody class="divide-y divide-neutral-100">
             <tr v-for="it in invoice.items" :key="it.id">
+              <td v-if="isTextItem(it)" colspan="6" class="py-2 px-5 whitespace-pre-wrap">{{ it.description }}</td>
+              <template v-else>
               <td class="py-2 px-5">
                 {{ it.description }}
                 <!-- Daňové zařazení položky: druh nákladu (§DM — z něj se odvozuje
@@ -1999,6 +2002,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
               <td class="py-2 px-2 text-right font-mono">{{ formatUnitPrice(displayUnitPriceNet(it), invoice.currency) }}</td>
               <td class="py-2 px-2 text-right">{{ it.vat_rate_snapshot }}%</td>
               <td class="py-2 px-5 text-right font-mono">{{ formatMoney(it.total_with_vat, invoice.currency) }}</td>
+              </template>
             </tr>
           </tbody>
         </table>
@@ -2008,6 +2012,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
         <div class="md:hidden divide-y divide-neutral-100">
           <div v-for="it in invoice.items" :key="`m-${it.id}`" class="p-3 space-y-1.5">
             <div class="text-sm text-neutral-900 whitespace-pre-wrap">{{ it.description }}</div>
+            <template v-if="!isTextItem(it)">
             <PurchaseItemMeta :item="it" :vat-state="itemVatStates.get(it.id ?? 0)" />
             <div class="flex items-baseline justify-between text-xs text-neutral-500">
               <span>
@@ -2023,6 +2028,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
               <span class="text-xs text-neutral-500">{{ t('purchase_invoice.items.total_with_vat') }}</span>
               <span class="font-mono font-semibold">{{ formatMoney(it.total_with_vat, invoice.currency) }}</span>
             </div>
+            </template>
           </div>
         </div>
       </div>

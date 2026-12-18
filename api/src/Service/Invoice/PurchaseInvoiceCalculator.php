@@ -53,7 +53,7 @@ final class PurchaseInvoiceCalculator
         }
 
         $stmt = $pdo->prepare(
-            'SELECT id, quantity, duration_minutes, unit_price_without_vat, vat_rate_snapshot, vat_classification_code
+            'SELECT id, item_kind, quantity, duration_minutes, unit_price_without_vat, vat_rate_snapshot, vat_classification_code
                FROM purchase_invoice_items
               WHERE purchase_invoice_id = ?
               ORDER BY order_index, id'

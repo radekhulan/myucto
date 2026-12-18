@@ -818,6 +818,12 @@ Tlačítkem **+ Přidat položku** přidáte řádek. U každého řádku se zad
 
 Souhrn dole se přepočítá automaticky po každé změně.
 
+Tlačítkem **+ Textový řádek** přidáte popisnou poznámku z dokladu, například číslo
+zakázky nebo nadpis skupiny položek. U běžné položky s vyplněným popisem a nulovým
+množstvím zvolte **Převést na textový řádek**. Popis se zachová. Text uvidíte v detailu
+a v PDF vystaveném z evidence. Na součty, DPH, kontrolní hlášení, účetní zápis, návrhy
+kontace ani příjem na sklad textové řádky nemají vliv.
+
 #### Druh výdaje po jednotlivých řádcích
 
 U každé položky lze samostatně určit druh výdaje (pole **Druh nákladu**). Tato volba popisuje, co bylo pořízeno, a proto se nevyplňuje jen
