@@ -310,16 +310,23 @@ final class J6SourceGroupsHttpTest extends TestCase
     /**
      * Šablona, kterou ověření přijme, projde náhledem; odmítnutou odmítne náhled na prvním řádku podkladu stejnou chybou
      * (kód, pole, zpráva). Uznatelná část `full` = částka řádku, `none` = 0; pevnou nulu s `full` odmítnou pravidla.
+     * Záporný náklad (opravný zápis na straně Dal) i červené storno nesou uznatelnou část se znaménkem účetního účinku.
      */
     public function testCheckAgreesWithThePreview(): void
     {
-        $this->bulk(6, fn (int $index): array => [['602', '501', '518'][$index % 3], $this->kind]);
+        $this->bulk(9, fn (int $index): array => [['602', '501', '518'][$index % 3], $this->kind]);
         // Druhý náklad 501 je záporný (opravný zápis na straně Dal): celá uznatelná část nese znaménko řádku a náhled ji musí přijmout.
         $storno = $this->pdo->prepare("SELECT l.entry_id FROM journal_entry_lines l JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
             WHERE l.supplier_id=? AND l.account_id=? AND e.document_no='SYN-G-4'");
         $storno->execute([$this->supplier, $this->accounts['501']]);
         $this->pdo->prepare("UPDATE journal_entry_lines SET amount='4.00', side=IF(line_no=1,'credit','debit') WHERE supplier_id=? AND entry_id=?")
             ->execute([$this->supplier, (int) $storno->fetchColumn()]);
+        // Třetí náklad 501 je červené storno: kladná částka na původní straně, záporný účinek (signed_amount).
+        $red = $this->pdo->prepare("SELECT l.entry_id FROM journal_entry_lines l JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
+            WHERE l.supplier_id=? AND l.account_id=? AND e.document_no='SYN-G-7'");
+        $red->execute([$this->supplier, $this->accounts['501']]);
+        $this->pdo->prepare("UPDATE journal_entry_lines SET amount='3.00', is_red_storno=1 WHERE supplier_id=? AND entry_id=?")
+            ->execute([$this->supplier, (int) $red->fetchColumn()]);
         $draft = $this->open()['draft'];
         $path = $this->base() . '/drafts/' . $draft['id'];
         $revision = $this->patch($path, 'activities', $draft['revision_no'], [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetická činnost']]]);
@@ -327,22 +334,22 @@ final class J6SourceGroupsHttpTest extends TestCase
         $revenue = 'revenue|' . $this->accounts['602'] . '|main|' . $this->kind . '|out_of_scope';
         $cost = 'expense|' . $this->accounts['501'] . '|main|' . $this->kind . '|out_of_scope';
         $zero = 'expense:zero|' . $this->accounts['518'] . '|main|' . $this->kind . '|out_of_scope';
-        self::assertSame([2, 2, 2], [$groups[$revenue]['rows'], $groups[$cost]['rows'], $groups[$zero]['rows']]);
+        self::assertSame([3, 3, 3], [$groups[$revenue]['rows'], $groups[$cost]['rows'], $groups[$zero]['rows']]);
         $ids = fn (string $group): array => array_column($this->rows($path, $group, true), 'source_id');
 
         $membership = ['title' => 'membership', 'evidence' => 'Syntetické stanovy', 'facts' => ['qualifying_membership' => true], 'cohort' => ''];
         [$status, $checked] = $this->check($path, $revision, $revenue, $membership, null, $ids($revenue));
         self::assertSame(200, $status, json_encode($checked));
-        self::assertSame([2, 0, []], [$checked['checked'], $checked['refused'], $checked['errors']]);
+        self::assertSame([3, 0, []], [$checked['checked'], $checked['refused'], $checked['errors']]);
         $expected = ['title' => 'membership', 'evidence' => 'Syntetické stanovy', 'facts' => ['qualifying_membership' => true]];
-        self::assertSame([$expected, $expected], array_column($checked['decisions'], 'payload'), 'Rozhodnutí bez prázdných polí, jak je uloží PATCH.');
+        self::assertSame([$expected, $expected, $expected], array_column($checked['decisions'], 'payload'), 'Rozhodnutí bez prázdných polí, jak je uloží PATCH.');
         $costTemplate = ['title' => 'nonbusiness_cost', 'evidence' => 'Syntetický účel', 'legal_basis' => 'Syntetický podklad'];
         [$status, $full] = $this->check($path, $revision, $cost, $costTemplate, 'full', $ids($cost));
-        self::assertSame([200, 0, [1000, -400]], [$status, $full['refused'], array_column(array_column($full['decisions'], 'payload'), 'deductible_cents')], json_encode($full));
+        self::assertSame([200, 0, [1000, -400, -300]], [$status, $full['refused'], array_column(array_column($full['decisions'], 'payload'), 'deductible_cents')], json_encode($full));
         [$status, $fixed] = $this->check($path, $revision, $zero, $costTemplate, 'full', $ids($zero));
-        self::assertSame([200, 2, 'deductible_cents', []], [$status, $fixed['refused'], $fixed['errors'][0]['field'], $fixed['decisions']], json_encode($fixed));
+        self::assertSame([200, 3, 'deductible_cents', []], [$status, $fixed['refused'], $fixed['errors'][0]['field'], $fixed['decisions']], json_encode($fixed));
         [$status, $none] = $this->check($path, $revision, $zero, $costTemplate, 'none', $ids($zero));
-        self::assertSame([200, 0, [0, 0]], [$status, $none['refused'], array_column(array_column($none['decisions'], 'payload'), 'deductible_cents')]);
+        self::assertSame([200, 0, [0, 0, 0]], [$status, $none['refused'], array_column(array_column($none['decisions'], 'payload'), 'deductible_cents')]);
 
         // Přijatá rozhodnutí zapsaná tak, jak je ověření vrátilo, náhled pustí.
         $revision = $this->patch($path, 'decisions', $revision, [...$checked['decisions'], ...$full['decisions'], ...$none['decisions']]);
@@ -366,15 +373,12 @@ final class J6SourceGroupsHttpTest extends TestCase
 
     /**
      * Šablona s polem na řádek (úrok úzkého VPP mimo nadační jistinu: hrubý úrok a srážka) a skupina rozhodovaná po řádku
-     * jsou 422 `nonprofit_tax_group_template_per_row`; úrok z nadační jistiny pole na řádek nemá. Řádek cizí skupiny, rozhodnutý nebo
+     * jsou 422 `nonprofit_tax_group_template_per_row`; úrok z nadační jistiny pole na řádek nemá. Řádek cizí skupiny nebo
      * mimo snímek je 422, jiná revize 409, chybný tvar 400. Nedoložený druh činnosti řádek odmítne (ne chyba serveru).
      */
     public function testCheckRefusesPerRowTemplatesAndForeignRows(): void
     {
-        $this->pdo->prepare('INSERT INTO dimension_values(type_id,supplier_id,code,name) VALUES(?,?,?,?)')
-            ->execute([$this->catalog['tax_regime']['id'], $this->supplier, 'JINY', 'Syntetický režim bez významu']);
-        $odd = (int) $this->pdo->lastInsertId();
-        $this->bulk(7, fn (int $index): array => [$index < 2 ? '644' : '602', match (true) { $index === 1 => $this->camp, $index === 6 => null, default => $this->kind }, $index >= 4 && $index < 6 ? $odd : null]);
+        $this->bulk(7, fn (int $index): array => [$index < 2 ? '644' : '602', $index === 1 ? $this->camp : $this->kind]);
         $draft = $this->open()['draft'];
         $path = $this->base() . '/drafts/' . $draft['id'];
         $revision = $this->patch($path, 'activities', $draft['revision_no'], [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetická činnost']]]);
@@ -428,22 +432,8 @@ final class J6SourceGroupsHttpTest extends TestCase
             Locale::set($locale);
         }
         self::assertSame('The activity kind of the row is not documented in the draft.', $english['errors'][0]['message'] ?? null, json_encode($english));
-        // Řádek bez druhu činnosti má zjištění podkladu: ve skupině je výjimkou a do skupinového zápisu nejde (řeší se zjištění).
-        $neutral = 'revenue|' . $this->accounts['602'] . '|main||out_of_scope';
-        self::assertSame([1, 0, ['finding' => 1]], [$this->summary($path)[$neutral]['rows'] ?? null, $this->summary($path)[$neutral]['writable'] ?? null,
-            $this->summary($path)[$neutral]['exceptions'] ?? null]);
-        [$status, $body] = $this->check($path, $revision, $neutral, ['title' => 'membership', 'evidence' => 'Syntetické stanovy',
-            'facts' => ['qualifying_membership' => true]], null, $ids($neutral));
-        self::assertSame([422, 'nonprofit_tax_group_rows_invalid'], [$status, $body['error']['code']], json_encode($body));
-
         $membership = ['title' => 'membership', 'evidence' => 'Syntetické stanovy', 'facts' => ['qualifying_membership' => true]];
         $own = $ids($revenue);
-        // Režim bez významu dá řádku zjištění (invalid_tax_regime); řádek zůstává ve skupině, ale jen na rozhodnutí po řádku.
-        $odd = array_values(array_filter($this->summary($path), static fn (array $group): bool => $group['exceptions'] !== []));
-        self::assertSame([2, ['finding' => 2]], [$odd[0]['rows'] ?? null, $odd[0]['exceptions'] ?? null]);
-        $finding = array_column($this->rows($path, $odd[0]['key'], true), 'source_id');
-        [$status, $body] = $this->check($path, $revision, $odd[0]['key'], $membership, null, $finding);
-        self::assertSame([422, 'nonprofit_tax_group_rows_invalid'], [$status, $body['error']['code']], 'Řádek se zjištěním do skupinového zápisu nejde.');
         foreach ([[...$own, $ids($interest)[0]], ['line:999999999999']] as $batch) {
             [$status, $body] = $this->check($path, $revision, $revenue, $membership, null, $batch);
             self::assertSame([422, 'nonprofit_tax_group_rows_invalid'], [$status, $body['error']['code']], json_encode($batch));
@@ -501,7 +491,34 @@ final class J6SourceGroupsHttpTest extends TestCase
         self::assertSame([409, 'nonprofit_tax_draft_source_stale'], [$status, $body['error']['code'] ?? null], json_encode($body));
     }
 
-    /** Ověření šablony jen čte (čtení účetnictví stačí), ale jen v přihlášené relaci: API token ho nedostane. */
+    /**
+     * Skupinový režim má podmínky náhledu i na serveru (J6DraftAvailability, akce `preview`), ne jen v klientovi: podklad
+     * se zjištěním (řádek bez druhu činnosti, režim bez významu) ověření odmítne 409 `nonprofit_tax_sources_incomplete`,
+     * i když souhrn skupin i výběr řádků dál fungují (zjištění jsou ve skupinách výjimkou, writable 0).
+     */
+    public function testCheckNeedsTheGroupModeConditions(): void
+    {
+        $this->pdo->prepare('INSERT INTO dimension_values(type_id,supplier_id,code,name) VALUES(?,?,?,?)')
+            ->execute([$this->catalog['tax_regime']['id'], $this->supplier, 'JINY', 'Syntetický režim bez významu']);
+        $odd = (int) $this->pdo->lastInsertId();
+        $this->bulk(4, fn (int $index): array => ['602', $index === 3 ? null : $this->kind, $index === 2 ? $odd : null]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        $revision = $this->patch($path, 'activities', $draft['revision_no'], [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetická činnost']]]);
+        $revenue = 'revenue|' . $this->accounts['602'] . '|main|' . $this->kind . '|out_of_scope';
+        $neutral = 'revenue|' . $this->accounts['602'] . '|main||out_of_scope';
+        $summary = $this->summary($path);
+        self::assertSame([2, 2], [$summary[$revenue]['rows'], $summary[$revenue]['writable']]);
+        self::assertSame([1, 0, ['finding' => 1]], [$summary[$neutral]['rows'], $summary[$neutral]['writable'], $summary[$neutral]['exceptions']]);
+        $membership = ['title' => 'membership', 'evidence' => 'Syntetické stanovy', 'facts' => ['qualifying_membership' => true]];
+        [$status, $body] = $this->check($path, $revision, $revenue, $membership, null, array_column($this->rows($path, $revenue, true), 'source_id'));
+        self::assertSame([409, 'nonprofit_tax_sources_incomplete'], [$status, $body['error']['code'] ?? null], json_encode($body));
+    }
+
+    /**
+     * Ověření šablony jen čte (route stačí čtení účetnictví), ale jen v přihlášené relaci: API token ho nedostane. Podmínky
+     * skupinového režimu chtějí právo úprav konceptu jako náhled; bez něj 403 se stejným důvodem jako příznak akcí.
+     */
     public function testCheckIsASessionOnlyRead(): void
     {
         $this->bulk(2, fn (int $index): array => ['602', $this->kind]);
@@ -510,8 +527,10 @@ final class J6SourceGroupsHttpTest extends TestCase
         $revenue = 'revenue|' . $this->accounts['602'] . '|main|' . $this->kind . '|out_of_scope';
         $ids = array_column($this->rows($path, $revenue, true), 'source_id');
         $template = ['title' => 'membership', 'evidence' => 'Syntetické stanovy', 'facts' => ['qualifying_membership' => true]];
-        [$status, $body] = $this->check($path, $draft['revision_no'], $revenue, $template, null, $ids, ['accounting' => 1]);
+        [$status, $body] = $this->check($path, $draft['revision_no'], $revenue, $template, null, $ids);
         self::assertSame(200, $status, json_encode($body));
+        [$status, $body] = $this->check($path, $draft['revision_no'], $revenue, $template, null, $ids, ['accounting' => 1]);
+        self::assertSame([403, 'nonprofit_tax_not_permitted'], [$status, $body['error']['code'] ?? null], json_encode($body));
         [$status] = $this->check($path, $draft['revision_no'], $revenue, $template, null, $ids, []);
         self::assertSame(403, $status);
         [$status, $body] = $this->http('POST', $path . '/source-groups/check', ['revision' => $draft['revision_no'], 'group' => $revenue,

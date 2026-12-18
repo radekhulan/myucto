@@ -71,7 +71,7 @@ describe('J6GroupDecisionPanel', () => {
     await flushPromises()
 
     expect(mocks.patchDecisions.mock.calls[0]![3]).toEqual({ expected_revision: 4, upserts: [decision('line:1'), decision('line:2')], deletes: [] })
-    expect(wrapper.emitted('written')).toEqual([[{ draft: { id: 11, revision_no: 5 } }, true]])
+    expect(wrapper.emitted('written')).toEqual([[{ draft: { id: 11, revision_no: 5 } }, true, 0]])
   })
 
   it('sends the zero choice for the deductible part when chosen', async () => {
@@ -184,6 +184,10 @@ describe('J6GroupDecisionPanel', () => {
     expect(find(wrapper, 'group-selection').text()).toContain('nonprofitTaxJ6.groups.allRows')
     expect(find(wrapper, 'group-exclude-refused').exists()).toBe(false)
     expect(find(wrapper, 'group-write').attributes('disabled')).toBeUndefined()
+    // Po zápisu plocha řekne, že vyřazený řádek zbývá rozhodnout po řádku.
+    await find(wrapper, 'group-write').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('written')!.at(-1)!.slice(1)).toEqual([true, 1])
   })
 
   it('removes every refused row, also the ones beyond the error sample the server returns', async () => {
@@ -263,7 +267,7 @@ describe('J6GroupDecisionPanel', () => {
     await flushPromises()
     expect(find(wrapper, 'group-error').text()).toBe('nonprofitTaxJ6.groups.conflict')
     // První dávka je zapsaná: plocha převezme koncept, panel zůstane otevřený.
-    expect(wrapper.emitted('written')).toEqual([[{ draft: { id: 11, revision_no: 5 } }, false]])
+    expect(wrapper.emitted('written')).toEqual([[{ draft: { id: 11, revision_no: 5 } }, false, 0]])
     expect(find(wrapper, 'group-progress').text()).toContain('"done":1,"total":2')
     // Plocha převezme aktuální koncept hned po konfliktu, i když uživatel panel zavře bez pokračování.
     expect(wrapper.emitted('changed')).toEqual([[{ draft: { id: 11, revision_no: 9 }, capabilities: {} }]])
@@ -299,6 +303,21 @@ describe('J6GroupDecisionPanel', () => {
     expect(find(wrapper, 'group-check-excluded').text()).toContain('{"count":1}')
   })
 
+  it('drops the conflict message when the template changes after a stopped write', async () => {
+    mocks.patchDecisions.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
+    mocks.getDraft.mockResolvedValue({ draft: { id: 11, revision_no: 9 }, capabilities: {} })
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    await find(wrapper, 'group-write').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-error').text()).toBe('nonprofitTaxJ6.groups.conflict')
+    await find(wrapper, 'decision-evidence').setValue('Other synthetic evidence')
+    expect(find(wrapper, 'group-error').exists()).toBe(false)
+    expect(find(wrapper, 'group-resume').exists()).toBe(false)
+  })
+
   it('cannot be closed while the rows are being written, only stopped', async () => {
     let release: (value: unknown) => void = () => undefined
     mocks.patchDecisions.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
@@ -313,7 +332,7 @@ describe('J6GroupDecisionPanel', () => {
     expect(wrapper.emitted('close')).toBeUndefined()
     release({ draft: { id: 11, revision_no: 5 } })
     await flushPromises()
-    expect(wrapper.emitted('written')).toEqual([[{ draft: { id: 11, revision_no: 5 } }, true]])
+    expect(wrapper.emitted('written')).toEqual([[{ draft: { id: 11, revision_no: 5 } }, true, 0]])
     wrapper.findComponent({ name: 'DrawerStub' }).vm.$emit('close')
     expect(wrapper.emitted('close')).toHaveLength(1)
   })

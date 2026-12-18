@@ -193,10 +193,19 @@ describe('J6SourceGroups', () => {
     expect(wrapper.find('[data-test="panel-stub"]').attributes('data-rows')).toBe('7')
     expect(mocks.toast).not.toHaveBeenCalled()
 
-    panel.vm.$emit('written', { draft: { id: 11, revision_no: 6 } }, true)
+    panel.vm.$emit('written', { draft: { id: 11, revision_no: 6 } }, true, 0)
     await flushPromises()
     expect(mocks.toast).toHaveBeenCalledWith('nonprofitTaxJ6.groups.writtenAll')
     expect(wrapper.find('[data-test="panel-stub"]').exists()).toBe(false)
     expect(all(wrapper, 'group-row')[0]!.find('[data-test="group-state"]').text()).toBe('nonprofitTaxJ6.groups.states.decided')
+  })
+
+  it('says how many rows are left for a row-by-row decision after the template is written', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await all(wrapper, 'group-row')[0]!.find('[data-test="group-decide"]').trigger('click')
+    wrapper.findComponent({ name: 'PanelStub' }).vm.$emit('written', { draft: { id: 11, revision_no: 5 } }, true, 3)
+    await flushPromises()
+    expect(mocks.toast).toHaveBeenCalledWith('nonprofitTaxJ6.groups.writtenLeft {"count":3}')
   })
 })

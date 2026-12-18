@@ -336,6 +336,13 @@ final class J6NonprofitTaxAction
             $key = J6SourceGroupKey::decode($body['group']);
             $draft = $this->draft($request, $supplier, $args);
             $context = $this->context($request, $draft, $this->positive($body['revision']));
+            // Skupinový režim má podmínky náhledu (úplný podklad, žádné nevyřízené návrhy obnovy, shoda s profilem, právo
+            // úprav): server je vynutí stejným zdrojem jako příznak `capabilities.actions.preview`, ne jen klient. Sondu
+            // změny pravidel a zastarání podkladů (průchod celého období) nedělá; ověří je náhled a potvrzení, klient je
+            // zná z načtení konceptu (jako J6DraftGate::enter).
+            $state = $this->gate->state($draft['supplier_id'], $draft['period_id'], $draft, $this->canEdit($request), false, probeRules: false);
+            $state['rules_changed'] ??= false;
+            J6DraftAvailability::assert('preview', $state);
             $result = $this->groupCheck->check($context, $draft, $this->queries->sourceChunks($context), $key, $body['template'],
                 $body['deductible'] ?? null, $body['source_ids']);
             $this->queries->assertCurrent($context);

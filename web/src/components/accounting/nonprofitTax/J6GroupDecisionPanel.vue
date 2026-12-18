@@ -39,7 +39,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: []
   /** Zapsané dávky: obálka konceptu po poslední z nich; `complete` = zapsáno vše ověřené. */
-  written: [envelope: J6DraftEnvelope, complete: boolean]
+  /** `left` = nerozhodnuté řádky skupiny po zápisu (výjimky, nevybrané a vyřazené odmítnuté), které zbývá rozhodnout po řádku. */
+  written: [envelope: J6DraftEnvelope, complete: boolean, left: number]
   /** Obálka konceptu načtená znovu po souběžné změně. */
   changed: [envelope: J6DraftEnvelope]
   failed: [error: unknown]
@@ -135,7 +136,11 @@ watch(facts, list => {
 watch([title, values, deductibleChoice, selected], () => {
   problems.value = {}
   excluded.value = null
-  if (!running.value && phase.value !== 'idle') writer.reset()
+  if (running.value) return
+  // Hláška i nabídka pokračování patřily předchozímu ověření nebo zápisu: nová šablona začíná ověřením.
+  message.value = ''
+  conflict.value = false
+  if (phase.value !== 'idle') writer.reset()
 }, { deep: true })
 watch(running, value => emit('running', value))
 // Zavřený panel smyčku ukončí (useJ6GroupWrite); plocha nesmí zůstat ve stavu „probíhá zápis“.
@@ -218,7 +223,8 @@ async function write() {
   conflict.value = false
   const envelope = await writer.write()
   if (writer.failure.value) failedWith(writer.failure.value)
-  if (envelope) emit('written', envelope, phase.value === 'done')
+  const done = writer.result.value
+  if (envelope) emit('written', envelope, phase.value === 'done', done ? done.exceptions + done.unselected + done.excluded : 0)
 }
 /**
  * Pokračování po zastavení: načte aktuální koncept (souběžná změna nebo zapsané dávky posunuly revizi) a znovu ověří

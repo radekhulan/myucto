@@ -177,11 +177,12 @@ function setRunning(value: boolean) {
     void load()
   }
 }
-function written(envelope: J6DraftEnvelope, complete: boolean) {
+function written(envelope: J6DraftEnvelope, complete: boolean, left = 0) {
   emit('changed', envelope)
   if (!complete) return
   openGroup.value = null
-  toast.success(t('nonprofitTaxJ6.groups.writtenAll'))
+  // Zápis šablony skončil, ale skupina může mít řádky na rozhodnutí po řádku: hláška to řekne, ne „hotovo“.
+  toast.success(left > 0 ? t('nonprofitTaxJ6.groups.writtenLeft', { count: left }) : t('nonprofitTaxJ6.groups.writtenAll'))
 }
 function showRows(group: J6MergedGroup) {
   emit('show-rows', groupSourceFilter(group))

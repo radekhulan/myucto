@@ -49366,6 +49366,7 @@
         "noSchema": "Zvolit postavení"
       },
       "writtenAll": "Rozhodnutí skupiny jsou zapsaná.",
+      "writtenLeft": "Šablona je zapsaná. Ve skupině zbývá rozhodnout po řádku: {count} (výjimky, nevybrané nebo vyřazené odmítnuté řádky).",
       "panelTitle": "Rozhodnutí skupiny {group}",
       "panelSubtitle": "Řádků: {rows}, rozhodnuto: {decided}, celkem {amount}",
       "panelHint": "Šablona se použije pro všechny nerozhodnuté řádky skupiny bez výjimky (nebo jen pro vybrané). Před zápisem ji server ověří pravidly výpočtu u každého řádku; vazby mezi řádky (financování, roční test činnosti) ověří až náhled.",
