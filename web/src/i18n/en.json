@@ -29801,6 +29801,8 @@
     "add_text_row": "+ Text line",
     "text_row": "Text line",
     "text_row_placeholder": "Text between items, e.g. a section heading or a note",
+    "text_row_zero_quantity": "Use a text row for a line without a quantity.",
+    "convert_to_text_row": "Convert to text row",
     "text_row_hint": "Text on the document only, not included in amounts or VAT.",
     "no_items": "No items.",
     "add_first": "Add first",

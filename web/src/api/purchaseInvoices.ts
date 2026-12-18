@@ -173,6 +173,7 @@ export interface PaymentQrResponse {
 }
 
 export interface PurchaseInvoiceItem {
+  item_kind?: 'standard' | 'text'
   id?: number
   purchase_invoice_id?: number
   description: string
@@ -840,6 +841,7 @@ export interface PurchaseInvoicePayload {
    */
   cash_register_id?: number | null
   items: Array<{
+    item_kind?: 'standard' | 'text'
     description: string
     quantity: number
     unit: string

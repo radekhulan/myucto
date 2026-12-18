@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amountItems, blankTextItem, isTextItem, textItemPayload } from './invoiceTextRow'
+import { amountItems, blankTextItem, canConvertToTextItem, isTextItem, textItemPayload } from './invoiceTextRow'
 
 describe('invoiceTextRow', () => {
   it('pozná textový řádek jen podle druhu', () => {
@@ -13,6 +13,15 @@ describe('invoiceTextRow', () => {
   it('řádky s částkou vynechají textové a drží pořadí', () => {
     const items = [{ description: 'A' }, { description: 'Nadpis', item_kind: 'text' }, { description: 'B', item_kind: 'standard' }]
     expect(amountItems(items).map(i => i.description)).toEqual(['A', 'B'])
+  })
+
+  it('nabídne převod jen popsané běžné položky s nulovým množstvím', () => {
+    const row = { quantity: '0,00'.replace(',', '.'), description: 'Popis oddílu' }
+    expect(canConvertToTextItem(row)).toBe(true)
+    expect(canConvertToTextItem({ ...row, description: ' ' })).toBe(false)
+    expect(canConvertToTextItem({ ...row, quantity: 0.0001 })).toBe(false)
+    expect(canConvertToTextItem({ ...row, duration_minutes: 60 })).toBe(false)
+    expect(canConvertToTextItem({ ...row, item_kind: 'text' })).toBe(false)
   })
 
   it('nový textový řádek je nulový a bez skladu i OSS', () => {

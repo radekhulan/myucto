@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Ai;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\BankPostingRuleRepository;
 use MyInvoice\Repository\BankPostingSuggestionRepository;
@@ -329,7 +330,7 @@ final class AiSuggestionService
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT COUNT(*) total, SUM(expense_account_code IS NOT NULL AND expense_account_code<>"") with_account
-               FROM purchase_invoice_items WHERE purchase_invoice_id=?'
+               FROM purchase_invoice_items WHERE purchase_invoice_id=? AND ' . InvoiceItemKind::sqlAmountLine()
         );
         $stmt->execute([(int) $invoice['id']]);
         $items = $stmt->fetch(PDO::FETCH_ASSOC) ?: ['total' => 0, 'with_account' => 0];

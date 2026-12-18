@@ -1352,6 +1352,7 @@ final class VatLedgerService
             : ['', '', ''];
         $statusFilter = $includeDrafts ? "pi.status != 'cancelled'" : "pi.status NOT IN ('draft', 'cancelled')";
         [$ownFilter, $ownParams] = self::idFilter('own.id', $invoiceIds);
+        $amountLine = InvoiceItemKind::sqlAmountLine('i');
         $projectionVatColumn = $this->db->hasColumn('purchase_invoice_items', 'import_projection_vat_czk')
             ? 'i.import_projection_vat_czk' : 'NULL';
         // Práh základní/snížená sazba pro fallback klasifikaci — per rok období.
@@ -1506,6 +1507,7 @@ final class VatLedgerService
                       -- celou, bez něj tedy položky VŠECH firem instalace na každé volání.
                       JOIN purchase_invoices own ON own.id = i.purchase_invoice_id AND own.supplier_id = ? {$ownFilter}
                      WHERE {$claimWindow}
+                       AND {$amountLine}
                        AND i.import_tax_excluded = 0
                        AND NOT EXISTS (
                                SELECT 1 FROM purchase_invoice_vat_allocations a

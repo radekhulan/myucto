@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isTextItem } from '@/utils/invoiceTextRow'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -119,7 +120,7 @@ const proposals = computed(() => {
   return map
 })
 
-const items = computed(() => (invoice.value?.items ?? []).filter((it) => it.id !== undefined))
+const items = computed(() => (invoice.value?.items ?? []).filter(it => it.id !== undefined && !isTextItem(it)))
 const otherWarning = computed(() => withoutExpenseKindSection(invoice.value?.extraction_warning))
 
 function proposalFor(orderIndex: number) {

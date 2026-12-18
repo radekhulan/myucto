@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Expense;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\ExpenseClassificationRuleRepository;
 use MyInvoice\Repository\AccountDefinitionRepository;
@@ -201,7 +202,7 @@ final class ExpenseClassificationService
                FROM purchase_invoice_items pii
                JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
                LEFT JOIN clients c ON c.id = pi.vendor_id AND c.supplier_id = pi.supplier_id
-              WHERE pii.purchase_invoice_id = ? AND pi.supplier_id = ?
+              WHERE pii.purchase_invoice_id = ? AND pi.supplier_id = ? AND ' . InvoiceItemKind::sqlAmountLine('pii') . '
               ORDER BY pii.order_index, pii.id'
         );
         $stmt->execute([$purchaseInvoiceId, $supplierId]);

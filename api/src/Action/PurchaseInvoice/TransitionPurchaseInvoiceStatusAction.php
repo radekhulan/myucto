@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\PurchaseInvoice;
 
+use MyInvoice\Service\Invoice\InvoiceItemKind;
 use MyInvoice\Service\Integration\WebhookEvents;
 use MyInvoice\Action\Invoice\HandlesVarsymbolDuplicate;
 use MyInvoice\Http\GuardsDocumentLock;
@@ -144,6 +145,11 @@ final class TransitionPurchaseInvoiceStatusAction
                 409,
                 ['allowed' => $allowed],
             );
+        }
+
+        $items = (array) ($existing['items'] ?? []);
+        if (in_array($target, ['received', 'booked'], true) && $items !== [] && !InvoiceItemKind::hasAmountLine($items)) {
+            return Json::error($response, 'no_items', 'Doklad musí obsahovat alespoň jednu běžnou položku.', 422);
         }
 
         // FR1 (vendor audit 2026-08): DUZP je legislativně nosný údaj daňového

@@ -190,6 +190,41 @@ final class MixedReverseChargeSaveTest extends TestCase
         self::assertSame(74200.0, $this->sum($lines, '321', 'credit'));
     }
 
+    public function testTextRowsDoNotAffectAccountingVatOrControlStatement(): void
+    {
+        $lines = [$this->item('Materiál se zdaněním', 20000, '40')];
+        $id = $this->createInvoice(reverseCharge: false, items: $lines);
+        $this->db->pdo()->prepare("UPDATE clients SET dic = 'CZ22222220' WHERE id = ?")->execute([$this->vendorId]);
+        $text = ['description' => 'Projekt a dodací podmínky', 'item_kind' => 'text',
+            'quantity' => 9, 'unit_price_without_vat' => 999, 'vat_classification_code' => '5', 'expense_kind' => 'fixed_asset'];
+        $setStatus = fn (string $status) => $this->db->pdo()->prepare('UPDATE purchase_invoices SET status = ? WHERE id = ?')->execute([$status, $id]);
+        $setStatus('received');
+        $beforePosting = $this->posting->buildFromPurchaseInvoice($this->supplierId, $id);
+        $vatRows = fn () => $this->ledger->documentRows($this->supplierId, 'purchase', $id, self::YEAR . '-10-01', self::YEAR . '-10-31', true);
+        $beforeVat = $vatRows();
+        self::assertCount(1, $beforeVat);
+        $beforeKh = $this->kh->documentSections($this->supplierId, self::YEAR, self::MONTH);
+        foreach (['PUT dokladu', 'PUT položek'] as $endpoint) {
+            $setStatus('draft');
+            $withText = [$text, ...$lines];
+            $res = $endpoint === 'PUT dokladu'
+                ? $this->put($id, $this->payload(false, $withText))
+                : self::decode(($this->setItems)($this->request('PUT', ['items' => $withText]), new Psr7Response(), ['id' => (string) $id]));
+            self::assertSame(200, $res['status'], json_encode($res['body'], JSON_UNESCAPED_UNICODE));
+            self::assertSame(['text', 'standard'], array_column($res['body']['items'], 'item_kind'));
+            self::assertSame([['text', 0, null], ['standard', 1, null]], array_map(static fn (array $line): array =>
+                [$line['item_kind'], $line['quantity'], $line['expense_kind']], $res['body']['items']));
+            self::assertSame([[null, 0.0], ['40', 4200.0]], $this->itemCodesAndVat($id));
+            self::assertCount(1, $res['body']['vat_breakdown']);
+            self::assertSame(24200.0, $this->totalWithVat($id));
+            $setStatus('received');
+            self::assertSame($beforePosting, $this->posting->buildFromPurchaseInvoice($this->supplierId, $id));
+            self::assertCount(1, $vatRows());
+            self::assertSame($beforeVat[0]['vat_czk'], $vatRows()[0]['vat_czk']);
+            self::assertSame($beforeKh, $this->kh->documentSections($this->supplierId, self::YEAR, self::MONTH));
+        }
+    }
+
     /** BEZ OPRAVY PADÁ: dedikovaný endpoint položek přepsal kód 40 i u dokladu s přenesením. */
     public function testItemsEndpointKeepsDomesticLineOnReverseChargeDocument(): void
     {

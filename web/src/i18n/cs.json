@@ -29801,6 +29801,8 @@
     "add_text_row": "+ Textový řádek",
     "text_row": "Textový řádek",
     "text_row_placeholder": "Text mezi položkami, třeba nadpis oddílu nebo poznámka",
+    "text_row_zero_quantity": "Řádek bez množství použijte jako textový řádek.",
+    "convert_to_text_row": "Převést na textový řádek",
     "text_row_hint": "Jen text na dokladu, do částek ani DPH nevstupuje.",
     "no_items": "Žádné položky.",
     "add_first": "Přidat první",
