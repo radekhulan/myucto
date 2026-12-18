@@ -745,10 +745,12 @@ final class SalesOrderService
      * {@see SalesOrderInvoiceService}. Úplně uvolněný řádek vypadne, u částečně
      * uvolněného je `quantity` zbytek a `qty_ordered` původní množství. Součty se
      * přepočtou přes {@see self::lineTotals()} jako v normalizeDraft. Bez uvolnění
-     * zůstává objednávka beze změny.
+     * zůstává objednávka beze změny, stejně tak zrušená (zrušení uvolní celou
+     * rezervaci, tisk by jinak ztratil všechny řádky).
      */
     public static function withoutReleased(array $order): array
     {
+        if (($order['commercial_status'] ?? null) === 'cancelled') return $order;
         $hasRelease = false;
         foreach ($order['lines'] as $line) {
             if ($line['qty_released'] !== null && bccomp((string) $line['qty_released'], '0', 3) > 0) $hasRelease = true;

@@ -747,6 +747,10 @@ final class SalesOrderServiceTest extends StockTestCase
         self::assertStringContainsString('>Množství</th>', $html);
         self::assertStringNotContainsString('>Objednáno</th>', $html);
         self::assertStringContainsString('Doprava', $html);
+
+        // Zrušená objednávka uvolní celou rezervaci, tisk si ale ponechá všechny řádky.
+        $cancelled = $this->orders->cancel($supplierId, (int) $order['id'], 'cancel-rel');
+        self::assertSame($cancelled, SalesOrderService::withoutReleased($cancelled));
     }
 
     private function insertFulfillmentAllocation(
