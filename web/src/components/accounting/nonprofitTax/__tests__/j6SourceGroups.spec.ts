@@ -51,8 +51,10 @@ describe('source group summary', () => {
 
   it('filters the source table by the group key and reads it back for the filter chip', () => {
     expect(groupSourceFilter(group())).toEqual({ group: 'expense|41|main|77|subject' })
-    expect(parseGroupKey('expense:zero|41|main||subject')).toEqual({ branch: 'expense:zero', account_id: 41, activity_kind_id: null })
-    expect(parseGroupKey('expense|41|main|77|subject')).toEqual({ branch: 'expense', account_id: 41, activity_kind_id: 77 })
+    // Osa mimo číselník (skupina zjištění): filtr účtu s čipem, ne tiše zahozený filtr.
+    expect(groupSourceFilter(group({ key: 'expense|41|Bad Axis|77|subject' }))).toEqual({ account_id: 41 })
+    expect(parseGroupKey('expense:zero|41|main||subject')).toEqual({ branch: 'expense:zero', account_id: 41, activity: 'main', activity_kind_id: null, tax_regime: 'subject' })
+    expect(parseGroupKey('expense|41|main|77|subject')).toEqual({ branch: 'expense', account_id: 41, activity: 'main', activity_kind_id: 77, tax_regime: 'subject' })
     expect(parseGroupKey('expense|0|main||')).toBeNull()
   })
 

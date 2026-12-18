@@ -16,7 +16,7 @@ export interface J6SourceView {
 const SOURCE_KINDS: J6SourceRow['kind'][] = ['revenue', 'expense', 'receipt', 'fund_decrease']
 /** Klíče filtrů podkladů v URL; předpona je odliší od ostatních parametrů stránky (období, zjištění). */
 /** Tvar klíče z J6SourceGroupKey::encode (větev|účet|činnost|druh činnosti|režim); obsah ověří server. */
-export const GROUP_KEY = /^([a-z_]{1,32}(?::zero)?)\|([1-9][0-9]{0,18})\|[a-z_]{0,32}\|([1-9][0-9]{0,18})?\|[a-z_]{0,32}$/
+export const GROUP_KEY = /^([a-z_]{1,32}(?::zero)?)\|([1-9][0-9]{0,18})\|([a-z_]{0,32})\|([1-9][0-9]{0,18})?\|([a-z_]{0,32})$/
 export const SOURCE_FILTER_QUERY = { account_id: 'j6_account', kind: 'j6_kind', activity_kind_id: 'j6_activity', decided: 'j6_decided', group: 'j6_group' } as const
 
 /** PHP vrací prázdnou mapu jako prázdné pole. */

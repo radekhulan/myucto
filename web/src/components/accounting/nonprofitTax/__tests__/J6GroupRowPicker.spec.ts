@@ -80,10 +80,15 @@ describe('J6GroupRowPicker', () => {
   })
 
   it('reads a smaller group whole: search and sort work across pages and select only the shown rows', async () => {
+    let second: (value: unknown) => void = () => undefined
     mocks.draftSource.mockReset()
       .mockResolvedValueOnce(page([sourceRow(3, 'Anna Synthetic'), sourceRow(1, 'Zdenek Synthetic')], 'p1'))
-      .mockResolvedValueOnce(page([sourceRow(5, 'Obec Synthetic')], null))
+      .mockReturnValueOnce(new Promise(resolve => { second = resolve }))
     const wrapper = render()
+    await flushPromises()
+    // Průběh načítání celé skupiny, ne obecné „Načítám“.
+    expect(wrapper.find('[data-test="group-pick-loading"]').text()).toBe('nonprofitTaxJ6.groups.pickReading {"count":2,"total":3}')
+    second(page([sourceRow(5, 'Obec Synthetic')], null))
     await flushPromises()
     expect(mocks.draftSource.mock.calls.map(call => call[3])).toEqual([null, 'p1'])
     expect(ids(wrapper)).toEqual(['group-pick-line:1', 'group-pick-line:3', 'group-pick-line:5'])

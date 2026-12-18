@@ -91,15 +91,16 @@ export function groupBlock(capabilities: J6Capabilities | null | undefined, edit
 
 /**
  * Filtr tabulky podkladu pro „Zobrazit řádky“: klíč skupiny, který server vyhodnotí stejně jako souhrn (jen řádky skupiny,
- * bez analytik a sousedních skupin téhož účtu).
+ * bez analytik a sousedních skupin téhož účtu). Skupina řádků se zjištěním může nést osu mimo číselník (klíč, který filtr
+ * nepřijme); pak tabulka ukáže řádky účtu s viditelným čipem účtu, ne tiše celý podklad.
  */
-export function groupSourceFilter(group: Pick<J6SourceGroup, 'key'>): J6SourceFilter {
-  return { group: group.key }
+export function groupSourceFilter(group: Pick<J6SourceGroup, 'key' | 'account_id'>): J6SourceFilter {
+  return GROUP_KEY.test(group.key) ? { group: group.key } : { account_id: group.account_id }
 }
 
-/** Popis klíče skupiny pro čip filtru: větev, účet (kód podle id) a druh činnosti; neznámý tvar = null. */
-export function parseGroupKey(key: string): { branch: string; account_id: number; activity_kind_id: number | null } | null {
+/** Části klíče skupiny pro čip filtru (větev, účet, činnost, druh činnosti, daňový režim); neznámý tvar = null. */
+export function parseGroupKey(key: string): { branch: string; account_id: number; activity: string | null; activity_kind_id: number | null; tax_regime: string | null } | null {
   const match = GROUP_KEY.exec(key)
   if (!match) return null
-  return { branch: match[1]!, account_id: Number(match[2]), activity_kind_id: match[3] ? Number(match[3]) : null }
+  return { branch: match[1]!, account_id: Number(match[2]), activity: match[3] || null, activity_kind_id: match[4] ? Number(match[4]) : null, tax_regime: match[5] || null }
 }

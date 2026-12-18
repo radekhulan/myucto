@@ -32,6 +32,8 @@ const back = ref<(string | null)[]>([])
 const loading = ref(true)
 const sort = ref<Sort>('date')
 const search = ref('')
+/** Počet řádků přečtených při načítání celé skupiny (null = celá skupina se nenačítá). */
+const reading = ref<number | null>(null)
 /** Celá skupina je načtená: hledání a řazení platí napříč stránkami, stránkování se nenabízí. */
 const whole = ref(false)
 let ticket = 0
@@ -102,11 +104,13 @@ async function loadWhole() {
   loading.value = true
   const all: J6SourceView[] = []
   let position: string | null = null
+  reading.value = 0
   try {
     do {
       const page = await nonprofitTaxJ6Api.draftSource(props.supplierId, props.periodId, props.draftId, position, PAGE_LIMIT, { group: props.group.key, decided: 'no' })
       if (current !== ticket || !alive) return
       all.push(...sourceViews(page))
+      reading.value = all.length
       position = page.after !== position ? page.after : null
     } while (position)
     views.value = all
@@ -114,7 +118,7 @@ async function loadWhole() {
   } catch (value) {
     if (current === ticket) emit('failed', value)
   } finally {
-    if (current === ticket) loading.value = false
+    if (current === ticket) { loading.value = false; reading.value = null }
   }
 }
 async function next() {
@@ -168,7 +172,7 @@ onMounted(async () => {
         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.trash" /></svg>{{ t('nonprofitTaxJ6.groups.unpickAll') }}
       </button>
     </div>
-    <p v-if="loading" class="text-sm text-neutral-600" data-test="group-pick-loading">{{ eligible.size || !scanned ? t('nonprofitTaxJ6.loading') : t('nonprofitTaxJ6.groups.pickScanning', { count: scanned, total: group.rows - group.decided }) }}</p>
+    <p v-if="loading" class="text-sm text-neutral-600" data-test="group-pick-loading">{{ reading !== null ? t('nonprofitTaxJ6.groups.pickReading', { count: reading, total: eligible.size }) : eligible.size || !scanned ? t('nonprofitTaxJ6.loading') : t('nonprofitTaxJ6.groups.pickScanning', { count: scanned, total: group.rows - group.decided }) }}</p>
     <p v-else-if="!shown.length" data-test="group-pick-empty" class="rounded-lg border border-neutral-200 bg-surface p-3 text-sm text-neutral-600">
       {{ t(search.trim() ? 'nonprofitTaxJ6.source.noMatch' : after ? 'nonprofitTaxJ6.source.continueSearch' : 'nonprofitTaxJ6.groups.pickEmpty') }}
     </p>

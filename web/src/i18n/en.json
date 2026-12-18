@@ -46656,6 +46656,7 @@
       "shownUnpick": "Clear shown",
       "pickPaged": "The group has more than {limit} undecided rows: the selection is browsed page by page and search and sorting apply to the page.",
       "pickScanning": "Loading the rows of the group: {count} of {total}…",
+      "pickReading": "Loading rows to select: {count} of {total}…",
       "pickDone": "Use selection"
     },
     "groupRevisionChanged": "The draft has changed in the meantime."

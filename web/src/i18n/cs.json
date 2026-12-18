@@ -49411,6 +49411,7 @@
       "shownUnpick": "Zrušit zobrazené",
       "pickPaged": "Skupina má víc než {limit} nerozhodnutých řádků: výběr se prochází po stránkách a hledání i řazení platí na stránce.",
       "pickScanning": "Načítám řádky skupiny: {count} z {total}…",
+      "pickReading": "Načítám řádky výběru: {count} z {total}…",
       "pickDone": "Použít výběr"
     },
     "groupRevisionChanged": "Koncept se mezitím změnil."

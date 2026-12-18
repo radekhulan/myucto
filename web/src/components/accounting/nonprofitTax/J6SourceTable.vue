@@ -12,7 +12,7 @@ import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { ICONS, btnOutline } from '@/components/ui/buttonStyles'
 import { formInput } from '@/components/ui/formStyles'
 import { journalEntryLink, journalSourceLink } from '@/utils/journalSourceLink'
-import { activityKindLabel, dateLabel, loadActivityKinds, money, regimeLabel, titleLabel } from './j6Labels'
+import { activityKindLabel, activityLabel, dateLabel, loadActivityKinds, money, regimeLabel, titleLabel } from './j6Labels'
 import { parseGroupKey } from './j6SourceGroups'
 import { sameSourceFilter, sourceFilterFromQuery, sourceFilterToQuery, sourceViews, type J6SourceView } from './j6SourceView'
 
@@ -93,7 +93,7 @@ const chips = computed<FilterChip[]>(() => {
   return out
 })
 
-/** Skupina z „Zobrazit řádky“ souhrnu skupin: větev, kód účtu a druh činnosti místo surového klíče. */
+/** Skupina z „Zobrazit řádky“ souhrnu skupin: větev, kód účtu, druh činnosti, činnost a daňový režim místo surového klíče. */
 function groupChipValue(key: string): string {
   const parsed = parseGroupKey(key)
   if (!parsed) return key
@@ -101,7 +101,7 @@ function groupChipValue(key: string): string {
   const account = accounts.value.find(item => item.id === parsed.account_id)?.account_code ?? String(parsed.account_id)
   const kind = parsed.activity_kind_id === null ? null
     : activityKindLabel(t, activityKinds.value.find(item => item.id === parsed.activity_kind_id), parsed.activity_kind_id)
-  return [te(branch) ? t(branch) : parsed.branch, account, kind].filter(Boolean).join(' · ')
+  return [te(branch) ? t(branch) : parsed.branch, account, kind, activityLabel(t, te, parsed.activity), regimeLabel(t, te, parsed.tax_regime)].filter(Boolean).join(' · ')
 }
 function setFilter(next: J6SourceFilter) {
   const clean: J6SourceFilter = {}

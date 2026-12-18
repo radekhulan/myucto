@@ -60,8 +60,11 @@ const deductibleChoice = ref<'full' | 'none'>('full')
 /** Vybrané řádky; null = všechny nerozhodnuté bez výjimky. */
 const selected = ref<Set<string> | null>(null)
 const picking = ref(false)
-/** Výběr zúžilo „Vyřadit odmítnuté“: platí jen pro šablonu, kterou pravidla u vyřazených řádků odmítla. */
-const narrowed = ref(false)
+/**
+ * Výběr zúžilo „Vyřadit odmítnuté“: platí jen pro šablonu, kterou pravidla u vyřazených řádků odmítla. Drží výběr
+ * před zúžením (null = všechny nerozhodnuté, jinak ruční výběr); undefined = výběr zúžený není.
+ */
+const beforeNarrow = ref<Set<string> | null | undefined>(undefined)
 const problems = ref<Record<string, string>>({})
 const message = ref('')
 /** Poslední chyba byla souběžná změna konceptu: pokračování nejdřív načte aktuální koncept. */
@@ -133,11 +136,11 @@ watch([title, values, deductibleChoice, selected], () => {
   problems.value = {}
   if (!running.value && phase.value !== 'idle') writer.reset()
 }, { deep: true })
-// Jiná šablona může vyřazené řádky přijmout: zúžení výběrem odmítnutých se vrátí na všechny nerozhodnuté.
+// Jiná šablona může vyřazené řádky přijmout: výběr se vrátí do stavu před vyřazením (ruční výběr zůstane ručním).
 watch([title, values, deductibleChoice], () => {
-  if (!narrowed.value) return
-  narrowed.value = false
-  selected.value = null
+  if (beforeNarrow.value === undefined) return
+  selected.value = beforeNarrow.value
+  beforeNarrow.value = undefined
 }, { deep: true })
 watch(running, value => emit('running', value))
 // Zavřený panel smyčku ukončí (useJ6GroupWrite); plocha nesmí zůstat ve stavu „probíhá zápis“.
@@ -210,8 +213,8 @@ async function check(revision = props.draft.revision_no) {
 async function excludeRefused() {
   const result = writer.result.value
   if (!result || !result.refused || !result.writable || running.value) return
+  if (beforeNarrow.value === undefined) beforeNarrow.value = selected.value
   selected.value = new Set(result.batches.flat().map(decision => decision.source_id))
-  narrowed.value = true
   writer.reset()
   await check(result.revision)
 }
@@ -237,7 +240,7 @@ async function resume() {
   } catch (value) { failedWith(value) }
 }
 function pickDone(ids: Set<string> | null) {
-  narrowed.value = false
+  beforeNarrow.value = undefined
   selected.value = ids
   picking.value = false
 }

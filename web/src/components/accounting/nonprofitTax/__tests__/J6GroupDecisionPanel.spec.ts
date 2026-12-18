@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h, ref, type Component } from 'vue'
 import type { J6DecisionSchema, J6DecisionTitleFields } from '@/api/nonprofitTaxJ6Types'
 import J6GroupDecisionPanel from '../J6GroupDecisionPanel.vue'
 import type { J6MergedGroup } from '../j6SourceGroups'
@@ -38,9 +38,9 @@ function group(extra: Partial<J6MergedGroup> = {}): J6MergedGroup {
   return { key: 'expense|41|main|77|subject', branch: 'expense', account_id: 41, activity: 'main', activity_kind_id: 77, tax_regime: 'subject',
     account_code: '501000', rows: 3, amount_cents: -300, decided: 0, writable: 3, exceptions: {}, titles: {}, cohorts: {}, ...extra }
 }
-function render(extra: Record<string, unknown> = {}) {
+function render(extra: Record<string, unknown> = {}, stubs: Record<string, Component> = {}) {
   return mount(J6GroupDecisionPanel, { props: { supplierId: 22, periodId: 7, draft: { id: 11, revision_no: 4 }, schema, group: group(), declaredCohorts: [],
-    label: '501000', editable: true, busy: false, ...extra } as never })
+    label: '501000', editable: true, busy: false, ...extra } as never, global: { stubs } })
 }
 const find = (wrapper: ReturnType<typeof render>, name: string) => wrapper.find(`[data-test="${name}"]`)
 async function fill(wrapper: ReturnType<typeof render>, title = 'cost') {
@@ -186,6 +186,26 @@ describe('J6GroupDecisionPanel', () => {
     // Jiná šablona může vyřazený řádek přijmout: výběr se vrátí na všechny nerozhodnuté.
     await find(wrapper, 'decision-evidence').setValue('Other synthetic evidence')
     expect(find(wrapper, 'group-selection').text()).toContain('nonprofitTaxJ6.groups.allRows')
+  })
+
+  it('returns a narrowed manual selection to the manual rows, not to the whole group, when the template changes', async () => {
+    mocks.sourceGroupCheck.mockResolvedValueOnce({ revision: 4, checked: 2, refused: 1,
+      errors: [{ source_id: 'line:2', code: 'nonprofit_tax_facts_incomplete', field: 'title', message: 'Synthetic refusal' }], decisions: [decision('line:1')], lines: {} })
+      .mockResolvedValueOnce({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [decision('line:1')], lines: {} })
+    Element.prototype.scrollIntoView = vi.fn()
+    const wrapper = render({}, { J6GroupRowPicker: { name: 'J6GroupRowPicker', template: '<div />', emits: ['done', 'cancel', 'failed'] } })
+    await fill(wrapper)
+    await find(wrapper, 'group-pick').trigger('click')
+    wrapper.getComponent({ name: 'J6GroupRowPicker' }).vm.$emit('done', new Set(['line:1', 'line:2']))
+    await flushPromises()
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    await find(wrapper, 'group-exclude-refused').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-selection').text()).toContain('{"count":1}')
+    await find(wrapper, 'decision-evidence').setValue('Other synthetic evidence')
+    // Ruční výběr dvou řádků, ne celá skupina (ta by nesla i řádky jiné kohorty).
+    expect(find(wrapper, 'group-selection').text()).toContain('{"count":2}')
   })
 
   it('drops the previous check when the template changes', async () => {

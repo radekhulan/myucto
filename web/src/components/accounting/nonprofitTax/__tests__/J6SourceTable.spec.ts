@@ -126,6 +126,9 @@ describe('J6 source table', () => {
     expect(api.draftSource).toHaveBeenCalledWith(1, 7, 11, null, 100, { group: 'revenue|41|main||subject' })
     expect(w.text()).toContain('nonprofitTaxJ6.groups.groupFilter')
     expect(w.text()).toContain('revenue · 602')
+    // Skupiny téhož účtu s jiným daňovým režimem se v čipu liší.
+    const chip = (w.getComponent({ name: 'FilterBar' }).props('chips') as { key: string; value: string }[]).find(item => item.key === 'group')
+    expect(chip?.value).toBe('revenue · 602 · main · nonprofitTax.regimes.subject')
     // Další filtr skupinu zúží, filtr skupiny zůstane.
     await w.get('[data-test=source-filter-kind]').setValue('revenue')
     await flushPromises()
