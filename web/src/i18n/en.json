@@ -46628,7 +46628,7 @@
       "checkExceptions": "Exceptions left for row-by-row decisions: {count}",
       "checkUnselected": "Rows not selected (will not be saved): {count}",
       "checkExcluded": "Removed refused rows: {count}. They stay undecided for a row-by-row decision; changing the template or the selection cancels the removal.",
-      "refusedHint": "The template cannot be saved while the rules refuse it for some row. Change the template or leave the refused rows out of the selection.",
+      "refusedHint": "The template cannot be saved while the rules refuse it for some row. Change the template, or remove the refused rows from the check with the button below and decide them row by row.",
       "excludeRefused": "Remove refused rows from the check ({count})",
       "groupFilter": "Group",
       "moreErrors": "More refused rows: {count}",
@@ -46641,6 +46641,7 @@
       "pickHint": "Tick the rows the template applies to. Only undecided rows of the group without an exception are offered.",
       "pickCount": "Selected {count} of {total}",
       "sort": "Sort on page",
+      "sortAll": "Sort",
       "sorts": {
         "date": "Date",
         "document": "Document",

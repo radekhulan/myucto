@@ -49383,7 +49383,7 @@
       "checkExceptions": "Výjimky, které zůstávají na rozhodnutí po řádku: {count}",
       "checkUnselected": "Nevybrané řádky (nezapíší se): {count}",
       "checkExcluded": "Vyřazené odmítnuté řádky: {count}. Zůstanou nerozhodnuté k rozhodnutí po řádku; změna šablony nebo výběru vyřazení zruší.",
-      "refusedHint": "Šablonu nelze zapsat, dokud ji pravidla u některého řádku odmítají. Upravte šablonu, nebo odmítnuté řádky vyřaďte výběrem.",
+      "refusedHint": "Šablonu nelze zapsat, dokud ji pravidla u některého řádku odmítají. Upravte šablonu, nebo odmítnuté řádky vyřaďte z ověření tlačítkem níže a rozhodněte je po řádku.",
       "excludeRefused": "Vyřadit odmítnuté řádky z ověření ({count})",
       "groupFilter": "Skupina",
       "moreErrors": "Další odmítnuté řádky: {count}",
@@ -49396,6 +49396,7 @@
       "pickHint": "Zaškrtněte řádky, na které se šablona použije. Nabízí se jen nerozhodnuté řádky skupiny bez výjimky.",
       "pickCount": "Vybráno {count} z {total}",
       "sort": "Řadit na stránce",
+      "sortAll": "Řadit",
       "sorts": {
         "date": "Datum",
         "document": "Doklad",

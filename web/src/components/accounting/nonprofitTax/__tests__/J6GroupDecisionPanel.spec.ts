@@ -278,6 +278,27 @@ describe('J6GroupDecisionPanel', () => {
     expect(find(wrapper, 'group-write').exists()).toBe(true)
   })
 
+  it('keeps the removed refused rows out of the check when writing resumes after a conflict', async () => {
+    mocks.sourceGroupCheck.mockResolvedValueOnce({ revision: 4, checked: 2, refused: 1,
+      errors: [{ source_id: 'line:2', code: 'nonprofit_tax_facts_incomplete', field: 'title', message: 'Synthetic refusal' }], decisions: [decision('line:1')], lines: {} })
+      .mockResolvedValue({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [decision('line:1')], lines: {} })
+    mocks.patchDecisions.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
+    mocks.getDraft.mockResolvedValue({ draft: { id: 11, revision_no: 4 }, capabilities: {} })
+    Element.prototype.scrollIntoView = vi.fn()
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    await find(wrapper, 'group-exclude-refused').trigger('click')
+    await flushPromises()
+    await find(wrapper, 'group-write').trigger('click')
+    await flushPromises()
+    await find(wrapper, 'group-resume').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupCheck.mock.calls.at(-1)![3]).toMatchObject({ source_ids: ['line:1'] })
+    expect(find(wrapper, 'group-check-excluded').text()).toContain('{"count":1}')
+  })
+
   it('cannot be closed while the rows are being written, only stopped', async () => {
     let release: (value: unknown) => void = () => undefined
     mocks.patchDecisions.mockReturnValueOnce(new Promise(resolve => { release = resolve }))

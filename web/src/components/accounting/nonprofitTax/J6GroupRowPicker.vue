@@ -159,7 +159,7 @@ onMounted(async () => {
       <label class="flex flex-col text-xs text-neutral-600">{{ t('nonprofitTaxJ6.groups.pickSearch') }}
         <input v-model="search" type="search" data-test="group-pick-search" maxlength="200" :class="formInput" class="mt-1 h-9 min-w-[12rem]" :placeholder="t('nonprofitTaxJ6.groups.pickSearchPlaceholder')" />
       </label>
-      <label class="flex flex-col text-xs text-neutral-600">{{ t('nonprofitTaxJ6.groups.sort') }}
+      <label class="flex flex-col text-xs text-neutral-600">{{ t(whole ? 'nonprofitTaxJ6.groups.sortAll' : 'nonprofitTaxJ6.groups.sort') }}
         <select v-model="sort" data-test="group-pick-sort" :class="formInput" class="mt-1 h-9">
           <option v-for="value in (['date', 'document', 'partner', 'amount'] as const)" :key="value" :value="value">{{ t('nonprofitTaxJ6.groups.sorts.' + value) }}</option>
         </select>

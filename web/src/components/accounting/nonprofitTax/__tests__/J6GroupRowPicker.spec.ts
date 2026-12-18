@@ -94,6 +94,7 @@ describe('J6GroupRowPicker', () => {
     expect(ids(wrapper)).toEqual(['group-pick-line:1', 'group-pick-line:3', 'group-pick-line:5'])
     expect(wrapper.find('[data-test="group-pick-paged"]').exists()).toBe(false)
     expect(wrapper.findAll('button').map(button => button.text())).not.toContain('nonprofitTaxJ6.next')
+    expect(wrapper.text()).toContain('nonprofitTaxJ6.groups.sortAll')
     await wrapper.find('[data-test="group-pick-search"]').setValue('obec')
     expect(ids(wrapper)).toEqual(['group-pick-line:5'])
     await wrapper.find('[data-test="group-pick-page-none"]').trigger('click')
