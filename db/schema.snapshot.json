@@ -1379,7 +1379,8 @@
         "2473_payroll_work_schedule_mode.sql",
         "2474_opening_xlsx_import.sql",
         "2475_purchase_invoice_text_rows.sql",
-        "2476_payroll_daily_plan_import_rows.sql"
+        "2476_payroll_daily_plan_import_rows.sql",
+        "2477_chart_standard_synthetic_accounts.sql"
     ],
     "tables": {
         "abra_flexi_connections": {

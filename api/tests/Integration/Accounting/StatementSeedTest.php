@@ -215,6 +215,7 @@ final class StatementSeedTest extends TestCase
             'P.C.I.9.1.', 'P.C.I.9.2.', 'P.C.I.9.3.', 'P.C.II.7.',
             'C.II.1.2.', 'C.II.1.3.',
             'C.II.1.5.1.', 'C.II.1.5.2.', 'C.II.1.5.3.', 'C.II.1.5.4.',
+            'P.A.II.2.3.', 'P.A.II.2.4.', 'P.A.II.2.5.',
         ];
         $statement = $this->db->pdo()->prepare(
             'SELECT row_code FROM statement_rows WHERE version_id = ?',
@@ -276,7 +277,7 @@ final class StatementSeedTest extends TestCase
     {
         $statement = $this->db->pdo()->prepare(
             'SELECT account_prefix, row_code FROM statement_account_map
-              WHERE version_id = ? AND account_prefix IN ("472", "362", "478")
+              WHERE version_id = ? AND account_prefix IN ("472", "362", "478", "352", "066", "067", "068")
               ORDER BY account_prefix',
         );
         $statement->execute([$this->bsVersionId]);
@@ -286,9 +287,37 @@ final class StatementSeedTest extends TestCase
         }
 
         self::assertSame([
+            '066' => 'B.III.2.',
+            '067' => 'B.III.6.',
+            '068' => 'B.III.4.',
+            '352' => 'C.II.2.3.',
             '362' => 'P.C.II.7.',
             '472' => 'P.C.I.7.',
             '478' => 'P.C.I.5.',
+        ], $map);
+    }
+
+    /**
+     * Rozdíly z přeměn obchodních korporací mají ve vyhlášce vlastní řádky A.II.2.3.–2.5.
+     * (FORTOM, Trello #124: účet 417 v osnově chyběl a neměl kam se vykázat).
+     */
+    public function testTransformationDifferencesSitOnTheirOwnRows(): void
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT account_prefix, row_code FROM statement_account_map
+              WHERE version_id = ? AND account_prefix IN ("416", "417", "418")
+              ORDER BY account_prefix',
+        );
+        $statement->execute([$this->bsVersionId]);
+        $map = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $map[(string) $row['account_prefix']] = (string) $row['row_code'];
+        }
+
+        self::assertSame([
+            '416' => 'P.A.II.2.5.',
+            '417' => 'P.A.II.2.4.',
+            '418' => 'P.A.II.2.3.',
         ], $map);
     }
 

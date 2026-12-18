@@ -172,7 +172,7 @@ final class StatementAppendixBuilder
     private const PASIVA_DETAIL_C_RADKU = [
         'P.A.I.'    => [['P.A.I.1.', 4], ['P.A.I.2.', 5], ['P.A.I.3.', 6]],
         'P.A.II.'   => [['P.A.II.1.', 8], ['P.A.II.2.', 9]],
-        'P.A.II.2.' => [['P.A.II.2.1.', 10], ['P.A.II.2.2.', 11]],
+        'P.A.II.2.' => [['P.A.II.2.1.', 10], ['P.A.II.2.2.', 11], ['P.A.II.2.3.', 12], ['P.A.II.2.4.', 13], ['P.A.II.2.5.', 14]],
         'P.A.III.'  => [['P.A.III.1.', 16], ['P.A.III.2.', 17]],
         'P.A.IV.'   => [['P.A.IV.1.', 19], ['P.A.IV.2.', 21]],
         'P.C.I.'    => [
