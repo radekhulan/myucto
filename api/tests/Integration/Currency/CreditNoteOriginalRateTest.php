@@ -155,14 +155,19 @@ final class CreditNoteOriginalRateTest extends TestCase
         self::assertSame(24.52, $this->storedRate($credit));
     }
 
-    public function testOriginalWithoutRateFallsBackToCnb(): void
+    public function testOriginalWithoutRateFallsBackToCnbOfOriginalDate(): void
     {
+        // Ani bez uloženého kurzu na opravovaném dokladu se nesmí vzít kurz ke dni dobropisu:
+        // § 42 odst. 7 váže kurz ke dni vzniku povinnosti přiznat daň u původního plnění.
         $original = $this->document('invoice', '2099-01-15', null);
         $credit = $this->document('credit_note', '2099-03-10', null, $original);
 
-        $this->applier()->applyToInvoice($credit);
+        $meta = $this->applier()->applyToInvoice($credit);
 
-        self::assertSame(24.52, $this->storedRate($credit));
+        self::assertSame(24.40, $this->storedRate($credit));
+        self::assertSame(['2099-01-15'], $this->cnbAsked);
+        self::assertNotSame('original', $meta['source'] ?? null);
+        self::assertSame('2099-01-15', $this->applier()->rateReferenceDate($credit));
     }
 
     public function testEnsureRateWithoutPersistReturnsOriginalRate(): void

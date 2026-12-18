@@ -18,9 +18,9 @@ use MyInvoice\Support\ExchangeRateDate;
  * základ i daň opravy.
  *
  * Vazba platí jen pro dobropis (`invoice_type = 'credit_note'`) k běžné faktuře nebo
- * daňovému dokladu k přijaté platbě ve STEJNÉ měně, který kurz má. Ostatní doklady
- * (dobropis bez vazby, jiná měna, opravovaný doklad bez kurzu) dál berou kurz ke svému
- * rozhodnému dni ({@see ExchangeRateDate}).
+ * daňovému dokladu k přijaté platbě ve STEJNÉ měně. Nemá-li opravovaný doklad kurz,
+ * hledá se kurz k JEHO rozhodnému dni, ne ke dni dobropisu. Ostatní doklady (dobropis
+ * bez vazby, jiná měna) dál berou kurz ke svému rozhodnému dni ({@see ExchangeRateDate}).
  *
  * Kurz prvního pracovního dne roku (§ 42 odst. 7 písm. a) bod 2) jde jen u souhrnného
  * opravného dokladu podle § 45 odst. 4; ten se zadává ručním kurzem na dokladu.
@@ -31,7 +31,8 @@ final class CreditNoteOriginalRateSql
     public const ORIGINAL_TYPES = ['invoice', 'tax_document'];
 
     /**
-     * `LEFT JOIN` opravovaného dokladu. Řádek `$original` je NULL, když se kurz nepřebírá.
+     * `LEFT JOIN` opravovaného dokladu. Řádek `$original` je NULL, když se kurz ani rozhodný
+     * den opravovaného dokladu nepřebírá. Kurz samotný se přebírá jen kladný.
      *
      * @param string $credit alias tabulky `invoices` dobropisu
      * @param string $original alias, pod kterým se připojí opravovaný doklad
@@ -45,8 +46,7 @@ final class CreditNoteOriginalRateSql
             . " AND {$original}.id = {$credit}.parent_invoice_id"
             . " AND {$original}.supplier_id = {$credit}.supplier_id"
             . " AND {$original}.currency_id = {$credit}.currency_id"
-            . " AND {$original}.invoice_type IN ({$types})"
-            . " AND {$original}.exchange_rate > 0";
+            . " AND {$original}.invoice_type IN ({$types})";
     }
 
     /**
