@@ -136,7 +136,8 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
         revision = envelope.draft.revision_no
         written.value += batch.length
       }
-      if (current === generation) phase.value = cancelled || written.value < plan.writable ? 'stopped' : 'done'
+      // Přerušení během poslední dávky, která se zapsala celá, je hotový zápis (Pokračovat by nemělo co ověřit).
+      if (current === generation) phase.value = written.value < plan.writable ? 'stopped' : 'done'
     } catch (value) {
       if (current === generation) {
         failure.value = value

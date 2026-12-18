@@ -487,6 +487,44 @@ describe('J6GroupDecisionPanel', () => {
     expect(wrapper.emitted('failed')).toEqual([[gone]])
   })
 
+  it('forgets the snapshot of a check thrown away because the template changed while it ran', async () => {
+    let release: (value: unknown) => void = () => undefined
+    mocks.sourceGroupCheck.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+    const wrapper = render({ draft: { id: 11, revision_no: 4, source_input_hash: 'snapshot-a' } })
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    const single: J6DecisionTitleFields = { top: { ...top, final_method: { required: true, allowed: true, type: 'enum', values: ['return'] } }, facts: [] }
+    await wrapper.setProps({ draft: { id: 11, revision_no: 5, source_input_hash: 'snapshot-b' },
+      schema: { ...schema, expense: kindSchema(['cost', 'excluded_cost'], { cost: single, excluded_cost: excluded }) } } as never)
+    release({ revision: 4, checked: 3, refused: 0, errors: [], decisions: [decision('line:1')], lines: {} })
+    await flushPromises()
+    mocks.sourceGroupCheck.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
+    mocks.getDraft.mockResolvedValueOnce({ draft: { id: 11, revision_no: 6, source_input_hash: 'snapshot-b' }, capabilities: {} })
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-error').text()).toBe('nonprofitTaxJ6.groups.conflict')
+  })
+
+  it('asks for a new check when the declared cohorts or a new required field change the sent template', async () => {
+    const wrapper = render({ declaredCohorts: ['members'] })
+    await fill(wrapper)
+    await find(wrapper, 'group-cohort').setValue('members')
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-write').attributes('disabled')).toBeUndefined()
+    await wrapper.setProps({ declaredCohorts: [] } as never)
+    expect(find(wrapper, 'group-write').exists() && find(wrapper, 'group-write').attributes('disabled') === undefined).toBe(false)
+
+    const other = render()
+    await fill(other)
+    await find(other, 'group-check').trigger('click')
+    await flushPromises()
+    const required: J6DecisionTitleFields = { top, facts: [{ key: 'qualifying_membership', type: 'boolean', required: true }] }
+    await other.setProps({ schema: { ...schema, expense: kindSchema(['cost', 'excluded_cost'], { cost: required, excluded_cost: excluded }) } } as never)
+    await flushPromises()
+    expect(find(other, 'group-write').exists() && find(other, 'group-write').attributes('disabled') === undefined).toBe(false)
+  })
+
   it('cannot be closed while the rows are being written, only stopped', async () => {
     let release: (value: unknown) => void = () => undefined
     mocks.patchDecisions.mockReturnValueOnce(new Promise(resolve => { release = resolve }))

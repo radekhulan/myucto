@@ -147,9 +147,11 @@ const templateKey = computed(() => {
   if (finalRegime.value) sent.push('final_regime')
   if (finalMethod.value) sent.push('final_method')
   if (legalBasis.value) sent.push('legal_basis')
-  if (cohortField.value) sent.push('cohort')
+  if (cohortField.value && props.declaredCohorts.length > 0) sent.push('cohort')
   return JSON.stringify([title.value, sent.sort().map(key => [key, values.value[key] ?? '']).filter(([, value]) => value !== ''),
-    deductibleValue.value, selected.value ? [...selected.value].sort() : null])
+    deductibleValue.value, selected.value ? [...selected.value].sort() : null,
+    // Povinné pole bez hodnoty (např. nový fakt převzatého schématu) je jiná šablona než ověřená.
+    missingRequired(fields.value, values.value, null).filter(key => key !== 'deductible_cents').sort()])
 })
 // Změna šablony nebo výběru zneplatní předchozí ověření: hláška i nabídka pokračování patřily předchozímu ověření nebo
 // zápisu, nová šablona začíná ověřením. Zapsat jde jen šablonu s otiskem ověření (canWrite), i když se změnila během běhu.
@@ -236,9 +238,10 @@ async function check(revision = props.draft.revision_no, snapshot = props.draft.
   // Otisk šablony, kterou ověření skutečně sestavilo: změna formuláře během běhu (převzaté schéma) zápis nepustí.
   const key = templateKey.value
   const result = await writer.check({ group: props.group.key, template: payload, deductible: deductibleValue.value, selected: selected.value, excluded: excluded.value }, revision)
-  if (result) { checkedSnapshot = snapshot; checkedKey.value = key }
-  // Šablona se během ověření změnila (převzaté schéma): výsledek patří jiné šabloně, panel nabídne nové ověření.
+  // Šablona se během ověření změnila (převzaté schéma): výsledek patří jiné šabloně, panel nabídne nové ověření
+  // a snímek ani otisk zahozeného ověření si nepamatuje.
   if (result && key !== templateKey.value) return writer.reset()
+  if (result) { checkedSnapshot = snapshot; checkedKey.value = key }
   if (!result && writer.failure.value) failedWith(writer.failure.value)
   // Výsledek je pod formulářem: bez posunu by odmítnuté řádky zůstaly mimo viditelnou část panelu.
   if (result) void nextTick(() => resultBox.value?.scrollIntoView?.({ block: 'nearest' }))

@@ -150,6 +150,19 @@ describe('useJ6GroupWrite', () => {
     expect(writer.phase.value).toBe('stopped')
   })
 
+  it('ends as done when cancelled during the last batch that was then written', async () => {
+    mocks.sourceGroupRows.mockResolvedValueOnce({ revision: 4, rows: [row(1)], after: null })
+    let release!: (value: unknown) => void
+    mocks.patchDecisions.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+    const { writer } = host()
+    await writer.check(template, 4)
+    const running = writer.write()
+    writer.cancel()
+    release({ draft: { id: 11, revision_no: 5 } })
+    await running
+    expect([writer.written.value, writer.phase.value]).toEqual([1, 'done'])
+  })
+
   it('ends the loop when the component unmounts during the check', async () => {
     let release!: (value: unknown) => void
     mocks.sourceGroupRows.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
