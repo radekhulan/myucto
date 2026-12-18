@@ -512,7 +512,8 @@ final class J6SourceGroupsHttpTest extends TestCase
         self::assertSame([1, 0, ['finding' => 1]], [$summary[$neutral]['rows'], $summary[$neutral]['writable'], $summary[$neutral]['exceptions']]);
         $membership = ['title' => 'membership', 'evidence' => 'Syntetické stanovy', 'facts' => ['qualifying_membership' => true]];
         [$status, $body] = $this->check($path, $revision, $revenue, $membership, null, array_column($this->rows($path, $revenue, true), 'source_id'));
-        self::assertSame([409, 'nonprofit_tax_sources_incomplete'], [$status, $body['error']['code'] ?? null], json_encode($body));
+        self::assertSame([409, 'nonprofit_tax_sources_incomplete', 'nonprofit_tax_sources_incomplete'], [$status, $body['error']['code'] ?? null,
+            $this->http('GET', $path)[1]['capabilities']['actions']['group']['code'] ?? null], json_encode($body));
         // Druhá linie obrany pod podmínkami režimu: řádek se zjištěním (výjimka skupiny) do skupinové dávky nejde ani při
         // přímém volání ověření (kdyby se podmínka úplného podkladu jednou zúžila).
         $queries = $this->container->get(J6AssessmentDraftQueryService::class);
@@ -529,7 +530,7 @@ final class J6SourceGroupsHttpTest extends TestCase
     }
 
     /**
-     * Nevyřízené návrhy přenosu z obnovy a uzamčené období ověření šablony odmítne stejným kódem, jaký nese příznak
+     * Nevyřízené návrhy přenosu z obnovy, rozpor s potvrzeným právním profilem a uzamčené období ověření šablony odmítne stejným kódem, jaký nese příznak
      * `capabilities.actions.group` (klient z něj skupiny blokuje). Náhled uzamčené období pouští, skupinové ověření ne:
      * ověřuje šablonu k zápisu, který by v uzamčeném období odmítl až první PATCH.
      */
@@ -551,10 +552,18 @@ final class J6SourceGroupsHttpTest extends TestCase
         self::assertSame([409, 'nonprofit_tax_draft_proposals_pending', 'nonprofit_tax_draft_proposals_pending'],
             [$status, $body['error']['code'] ?? null, $flag()['code'] ?? null], json_encode($body));
         $this->pdo->prepare('DELETE FROM nonprofit_tax_draft_carry_proposals WHERE supplier_id=? AND draft_id=?')->execute([$this->supplier, $draft['id']]);
+        // Potvrzený právní profil s jiným postavením, než má koncept: odmítnutí kódem shody s profilem, týmž jako příznak.
+        (new \MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService($this->db))->confirm($this->supplier, $this->period,
+            ['expected_revision' => 0, 'idempotency_key' => 'groups-legal-' . $this->supplier, 'reason' => 'Synthetic review',
+                'profile' => ['kind' => 'broad_vpp', 'entity_type' => 'public_benefit_company', 'main_activity_nonbusiness' => true,
+                    'legal_basis' => 'zdp_17a', 'evidence' => 'Synthetic statutes']], $this->actor);
+        [$status, $body] = $this->check($path, $revision, $revenue, $membership, null, $ids);
+        $legal = (string) ($body['error']['code'] ?? '');
+        self::assertSame([409, true, $legal], [$status, str_starts_with($legal, 'nonprofit_tax_legal_profile_'), $flag()['code'] ?? null], json_encode($body));
         $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE id=?")->execute([$this->period]);
         [$status, $body] = $this->check($path, $revision, $revenue, $membership, null, $ids);
         self::assertSame([409, 'nonprofit_tax_period_locked', 'nonprofit_tax_period_locked'], [$status, $body['error']['code'] ?? null, $flag()['code'] ?? null], json_encode($body));
-        self::assertTrue($this->http('GET', $path)[1]['capabilities']['actions']['preview']['allowed'] ?? null, 'Náhled uzamčené období pouští.');
+        self::assertSame($legal, $this->http('GET', $path)[1]['capabilities']['actions']['preview']['code'] ?? null, 'Náhled uzamčené období pouští (zbyde důvod profilu).');
     }
 
     /**

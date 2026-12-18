@@ -134,23 +134,22 @@ watch(() => [finalRegime.value, finalMethod.value].map((field, index) => field ?
 watch(facts, list => {
   for (const field of list) if (values.value[field.key] === undefined) values.value[field.key] = ''
 }, { immediate: true })
-// Změna šablony nebo výběru zneplatní předchozí ověření: zapsat jde jen to, co se právě ověřilo. Přerušený zápis zůstane
-// k pokračování (to šablonu ověří znovu): změnu pole může udělat i převzaté schéma po konfliktu (obnova s jiným postavením).
-watch([title, values, deductibleChoice, selected], () => {
+/**
+ * Otisk šablony a výběru. Prázdná pole se nepočítají: schéma převzaté po konfliktu (obnova s jiným postavením) doplní
+ * nové pole prázdné a šablona se tím nemění.
+ */
+const templateKey = computed(() => JSON.stringify([title.value, Object.entries(values.value).filter(([, value]) => value !== '' && value !== undefined)
+  .sort(([a], [b]) => a.localeCompare(b)), deductibleChoice.value, selected.value ? [...selected.value].sort() : null]))
+// Změna šablony nebo výběru zneplatní předchozí ověření: zapsat jde jen to, co se právě ověřilo. Hláška i nabídka
+// pokračování patřily předchozímu ověření nebo zápisu, nová šablona začíná ověřením.
+watch(templateKey, () => {
   problems.value = {}
   excluded.value = null
-  if (!running.value && phase.value !== 'idle' && phase.value !== 'stopped') writer.reset()
-}, { deep: true })
-/**
- * Úprava šablony nebo výběru uživatelem: hláška i nabídka pokračování patřily předchozímu ověření nebo zápisu, nová šablona
- * začíná ověřením. Jen uživatelská změna (událost formuláře), ne doplnění polí ze schématu po převzetí konceptu.
- */
-function userEdited() {
   if (running.value) return
   message.value = ''
   conflict.value = false
   if (phase.value !== 'idle') writer.reset()
-}
+})
 watch(running, value => emit('running', value))
 // Zavřený panel smyčku ukončí (useJ6GroupWrite); plocha nesmí zůstat ve stavu „probíhá zápis“.
 onBeforeUnmount(() => { if (running.value) emit('running', false) })
@@ -169,10 +168,14 @@ function failedWith(value: unknown) {
   const code = apiErrorCode(value)
   conflict.value = CONFLICTS.has(code) || (value instanceof Error && value.message === 'nonprofitTaxJ6.groupRevisionChanged')
   message.value = conflict.value ? t('nonprofitTaxJ6.groups.conflict') : messageOf(value)
-  if (code === 'nonprofit_tax_draft_source_stale' || code === 'nonprofit_tax_draft_rules_changed') emit('failed', value)
-  if (!conflict.value) return
-  // Snímek podkladů z doby ověření (plocha mohla mezitím převzít obnovený koncept): jiný snímek po načtení panel řekne
-  // zvlášť, protože pokračování pak ověří šablonu nad jinými řádky, než jaké uživatel viděl.
+  if (code === 'nonprofit_tax_draft_source_stale' || code === 'nonprofit_tax_draft_rules_changed') return emit('failed', value)
+  // Odmítnutí podmínkou režimu (uzamčené období, návrhy obnovy, profil, právo): plocha koncept načte znovu, aby souhrn
+  // skupin zablokoval a Pokračovat nevracelo dokola tutéž chybu.
+  const status = (value as { response?: { status?: number } } | null)?.response?.status
+  if (!conflict.value && status !== 403 && status !== 409) return
+  // Snímek podkladů z posledního úspěšného ověření (plocha mohla mezitím převzít obnovený koncept): jiný snímek po načtení
+  // panel řekne zvlášť, protože pokračování pak ověří šablonu nad jinými řádky, než jaké uživatel viděl. Selže-li
+  // i ověření při pokračování, platí dál snímek, který uživatel naposledy ověřil.
   const snapshot = checkedSnapshot ?? props.draft.source_input_hash
   void nonprofitTaxJ6Api.getDraft(props.supplierId, props.periodId, props.draft.id).then(envelope => {
     if (envelope.draft && envelope.draft.source_input_hash !== snapshot && conflict.value) message.value = t('nonprofitTaxJ6.groups.conflictSnapshot')
@@ -257,7 +260,6 @@ async function resume() {
   } catch (value) { failedWith(value) }
 }
 function pickDone(ids: Set<string> | null) {
-  userEdited()
   selected.value = ids
   picking.value = false
 }
@@ -272,7 +274,7 @@ const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error =
   <Drawer :title="t('nonprofitTaxJ6.groups.panelTitle', { group: label })" :subtitle="subtitle" width-class="max-w-2xl" @close="close">
     <J6GroupRowPicker v-if="picking" :supplier-id="supplierId" :period-id="periodId" :draft-id="draft.id" :group="group" :selected="selected"
       @done="pickDone" @cancel="picking = false" @failed="value => emit('failed', value)" />
-    <div v-else class="space-y-4" data-test="group-panel" @input="userEdited" @change="userEdited">
+    <div v-else class="space-y-4" data-test="group-panel">
       <p v-if="!schema" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ t('nonprofitTaxJ6.decisionNeedsProfile') }}</p>
       <template v-else>
         <p class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.groups.panelHint') }}</p>

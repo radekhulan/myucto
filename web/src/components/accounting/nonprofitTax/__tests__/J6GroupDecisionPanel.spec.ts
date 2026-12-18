@@ -363,6 +363,53 @@ describe('J6GroupDecisionPanel', () => {
     expect(find(wrapper, 'group-resume').exists()).toBe(true)
   })
 
+  it('drops the conflict message when the selection goes back to the whole group after a stopped write', async () => {
+    mocks.sourceGroupCheck.mockResolvedValue({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [decision('line:1')], lines: {} })
+    mocks.patchDecisions.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
+    mocks.getDraft.mockResolvedValue({ draft: { id: 11, revision_no: 5 }, capabilities: {} })
+    const wrapper = render({}, { J6GroupRowPicker: { name: 'J6GroupRowPicker', template: '<div />', emits: ['done', 'cancel', 'failed'] } })
+    await fill(wrapper)
+    await find(wrapper, 'group-pick').trigger('click')
+    wrapper.getComponent({ name: 'J6GroupRowPicker' }).vm.$emit('done', new Set(['line:1']))
+    await flushPromises()
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    await find(wrapper, 'group-write').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-resume').exists()).toBe(true)
+    await find(wrapper, 'group-select-all').trigger('click')
+    expect(find(wrapper, 'group-error').exists()).toBe(false)
+    expect(find(wrapper, 'group-resume').exists()).toBe(false)
+  })
+
+  it('reloads the draft when a group-mode condition refuses the check, so the page can block the groups', async () => {
+    mocks.sourceGroupCheck.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_period_locked', message: 'Synthetic lock.' } } } })
+    mocks.getDraft.mockResolvedValue({ draft: { id: 11, revision_no: 4 }, capabilities: {} })
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(mocks.getDraft).toHaveBeenCalled()
+    expect(wrapper.emitted('changed')).toEqual([[{ draft: { id: 11, revision_no: 4 }, capabilities: {} }]])
+    expect(find(wrapper, 'group-error').text()).not.toBe('nonprofitTaxJ6.groups.conflict')
+  })
+
+  it('keeps naming the new snapshot when also the check on resume ends in a conflict', async () => {
+    mocks.patchDecisions.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
+    const wrapper = render({ draft: { id: 11, revision_no: 4, source_input_hash: 'snapshot-a' } })
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    mocks.getDraft.mockResolvedValue({ draft: { id: 11, revision_no: 6, source_input_hash: 'snapshot-b' }, capabilities: {} })
+    await find(wrapper, 'group-write').trigger('click')
+    await flushPromises()
+    // Pokračování nad B selže dalším souběžným konfliktem: uživatel nad B nic neověřil, platí dál snímek A.
+    mocks.sourceGroupCheck.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
+    await find(wrapper, 'group-resume').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-error').text()).toBe('nonprofitTaxJ6.groups.conflictSnapshot')
+  })
+
   it('cannot be closed while the rows are being written, only stopped', async () => {
     let release: (value: unknown) => void = () => undefined
     mocks.patchDecisions.mockReturnValueOnce(new Promise(resolve => { release = resolve }))

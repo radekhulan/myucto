@@ -48875,6 +48875,10 @@
     "cancel": "Zrušit",
     "historyChanged": "Historie se mezitím změnila, proto byla načtena znovu od začátku.",
     "errors": {
+      "nonprofit_tax_draft_not_found": "Koncept daňového posouzení nebyl nalezen.",
+      "nonprofit_tax_legal_profile_unavailable": "Právní profil období nejde načíst.",
+      "nonprofit_tax_not_permitted": "K této akci nemáte oprávnění uzavírat účetní období.",
+      "nonprofit_tax_period_not_found": "Účetní období nebylo nalezeno.",
       "nonprofit_tax_period_locked": "Účetní období je uzamčené.",
       "nonprofit_tax_draft_changed": "Koncept byl změněn v jiné relaci.",
       "nonprofit_tax_draft_source_not_captured": "Koncept nemá úplně zachycené zdrojové podklady.",

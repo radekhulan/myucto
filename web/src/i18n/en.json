@@ -46120,6 +46120,10 @@
     "cancel": "Cancel",
     "historyChanged": "The history changed in the meantime, so it was reloaded from the beginning.",
     "errors": {
+      "nonprofit_tax_draft_not_found": "The tax assessment draft was not found.",
+      "nonprofit_tax_legal_profile_unavailable": "The legal profile of the period cannot be loaded.",
+      "nonprofit_tax_not_permitted": "You are not permitted to close accounting periods for this action.",
+      "nonprofit_tax_period_not_found": "The accounting period was not found.",
       "nonprofit_tax_period_locked": "The accounting period is locked.",
       "nonprofit_tax_draft_changed": "The draft was changed in another session.",
       "nonprofit_tax_draft_source_not_captured": "The draft does not have a complete captured source.",
