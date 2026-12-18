@@ -357,6 +357,7 @@ export type PayrollRemunerationType = 'monthly' | 'hourly'
 export type PayrollRemunerationBasisKind = 'wage_statement' | 'contract' | 'agreement' | 'internal_regulation' | 'collective_agreement'
 
 export interface PayrollEmploymentTerms {
+  work_schedule_mode?: 'shift_plan' | 'calendar' | null
   meal_entitlement_basis?: PayrollMealEntitlementBasis | null
   remuneration_type?: PayrollRemunerationType | null
   hourly_rate_minor?: number | null
@@ -1714,6 +1715,7 @@ export interface PayrollWorkCalendar {
   row_version: number
   fund_minutes: number
   days: PayrollCalendarDay[]
+  versions?: Array<Pick<PayrollWorkCalendar, 'id' | 'valid_from' | 'valid_to' | 'timezone_name'>>
 }
 
 export interface PayrollShift {
@@ -1981,6 +1983,7 @@ export interface PayrollTimeOverviewItem {
     relation_type: PayrollRelationType
     status: string
     start_date: string | null
+    actual_start_date?: string | null
     end_date: string | null
     full_name: string
   }

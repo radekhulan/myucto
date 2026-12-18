@@ -39,6 +39,8 @@ export interface AbsenceBatchIssue {
   employment_id: number
   full_name: string
   employment_code: string
+  period?: string
+  calendar_on?: string
   absence_type: AbsenceType
   date_from: string
   date_to: string

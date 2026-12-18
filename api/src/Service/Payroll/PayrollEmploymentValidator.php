@@ -33,6 +33,7 @@ use MyInvoice\Service\Payroll\Submission\Registration\PayrollRegistrationRelatio
  *   remuneration_basis_kind:?string,
  *   remuneration_basis:?string,
  *   weekly_hours:?string,
+ *   work_schedule_mode:?string,
  *   leave_entitlement_weeks_override:?int,
  *   probable_hourly_earning_minor:?int,
  *   probable_earning_rationale:?string,
@@ -184,6 +185,9 @@ final class PayrollEmploymentValidator
 
         $termsInput = $this->stringKeyed($input['terms']);
         $terms = $this->terms($termsInput, relationType: $relationType, warnings: $warnings);
+        $terms['work_schedule_mode'] ??= $relationType === 'employment' && $terms['weekly_hours'] !== null
+            ? 'calendar'
+            : 'shift_plan';
         if (!array_key_exists('workload_basis_points', $termsInput)) {
             $terms['workload_basis_points'] = PayrollPersonCreateValidator::workloadBasisPoints($terms['weekly_hours']);
         }
@@ -315,6 +319,10 @@ final class PayrollEmploymentValidator
             throw new PayrollFieldValidationException('Mzdová účtárna není platná.', 'office_id');
         }
         $hours = $this->weeklyHours($input['weekly_hours'] ?? null);
+        $scheduleMode = $input['work_schedule_mode'] ?? null;
+        if ($scheduleMode !== null && !in_array($scheduleMode, ['shift_plan', 'calendar'], true)) {
+            throw new PayrollFieldValidationException('Režim rozvržení pracovní doby není platný.', 'work_schedule_mode');
+        }
         $workload = $input['workload_basis_points'] ?? 10000;
         if (!is_int($workload) || $workload < 1 || $workload > 10000) {
             throw new PayrollFieldValidationException('Úvazek musí být od 0,01 % do 100 %.', 'workload_basis_points');
@@ -541,6 +549,7 @@ final class PayrollEmploymentValidator
             'remuneration_basis_kind' => $basisKind,
             'remuneration_basis' => $basis,
             'weekly_hours' => $hours === null ? null : (string) $hours,
+            'work_schedule_mode' => $scheduleMode,
             'leave_entitlement_weeks_override' => $this->leaveWeeksOverride(
                 $input['leave_entitlement_weeks_override'] ?? null,
             ),

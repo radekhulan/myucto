@@ -55138,6 +55138,10 @@ components:
           type: [string, "null"]
           enum: [shift, calendar_day, null]
           description: Režim stravování účinný pro tuto verzi. Null přebírá výchozí režim vztahu.
+        work_schedule_mode:
+          type: string
+          enum: [shift_plan, calendar]
+          description: Zdroj rozvrhu účinný pro tuto verzi pracovních podmínek.
         planned_start_on: { type: string, format: date }
         actual_start_on: { type: [string, "null"], format: date }
         remuneration_type:
@@ -55885,6 +55889,19 @@ components:
             type: object
             additionalProperties: true
             properties:
+              calendar:
+                type: [object, "null"]
+                additionalProperties: true
+                properties:
+                  versions:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                      properties:
+                        timezone_name:
+                          type: string
+                          description: Časové pásmo dané verze pracovního kalendáře.
               month: { $ref: '#/components/schemas/PayrollTimeMonthState' }
               summary: { $ref: '#/components/schemas/PayrollTimeSummary' }
               manual_summary: { $ref: '#/components/schemas/PayrollManualTimeSummary' }

@@ -884,6 +884,7 @@ final class PayrollJmhzWorkMonthSummaryBuilder
     ): array {
         $periodStart = $period->format('Y-m-d');
         if ($absences === []
+            || $this->absences->usesCalendarSchedule($supplierId, $employmentId, $periodStart, $periodEnd->modify('-1 day')->format('Y-m-d'))
             || $this->absences->hasPublishedShiftsInMonth(
                 $supplierId,
                 $employmentId,

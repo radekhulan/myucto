@@ -516,32 +516,99 @@ describe('TimeAttendance', () => {
     wrapper.unmount()
   })
 
-  /* Q8-19: DPN bez směn nešla schválit a směny šly zadat jen po jedné. */
-  it('Rozvrhnout směny založí publikovanou směnu na každý pracovní den bez směny', async () => {
+  it('rozvrhne jednotlivý vztah až po potvrzení náhledu a zachová jeho stávající směnu', async () => {
     m.routeQuery = { period: '2026-09' }
     let version = 1
     m.saveShift.mockImplementation(() => Promise.resolve({ month: { row_version: ++version } }))
-    const item = { ...row(12, 'Syntetická osoba A'), shifts: [{
-      id: 1, employment_id: 12, calendar_id: null, series_key: 's', revision_no: 1,
-      starts_at: '2026-09-01T08:00:00+02:00', ends_at: '2026-09-01T16:30:00+02:00',
-      timezone_name: 'Europe/Prague', break_minutes: 30, net_minutes: 480,
-      remote_work: false, standby_minutes: 0, status: 'published', row_version: 1,
-    }], entries: [] }
+    const item = {
+      ...row(12, 'Syntetická osoba A'),
+      calendar: {
+        id: 8, valid_from: '2026-09-01', valid_to: null, timezone_name: 'Europe/Prague',
+        days: [
+          { date: '2026-09-01', day_kind: 'workday', planned_minutes: 480 },
+          { date: '2026-09-02', day_kind: 'workday', planned_minutes: 480 },
+          { date: '2026-09-03', day_kind: 'workday', planned_minutes: 240 },
+          { date: '2026-09-04', day_kind: 'non_working', planned_minutes: 0 },
+        ],
+      },
+      shifts: [{
+        id: 1, employment_id: 12, calendar_id: 8, series_key: 's', revision_no: 1,
+        starts_at: '2026-09-01T08:00:00+02:00', ends_at: '2026-09-01T16:30:00+02:00',
+        timezone_name: 'Europe/Prague', break_minutes: 30, net_minutes: 480,
+        remote_work: false, standby_minutes: 0, status: 'published', row_version: 1,
+      }],
+    }
     m.timeMonth.mockResolvedValue({ items: [item], total: 1, limit: 25, offset: 0 })
-    const wrapper = mount(TimeAttendance)
+    const wrapper = mount(TimeAttendance, { global: { stubs: { teleport: true } } })
     await flushPromises()
     await wrapper.get('[data-test="plan-shifts-12"]').trigger('click')
+    expect(m.saveShift).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="bulk-plan-shifts-confirm"]').trigger('click')
     await flushPromises()
-    // 22 pracovních dnů září 2026 bez odhadu svátků, jeden už směnu má.
-    expect(m.saveShift).toHaveBeenCalledTimes(21)
+    expect(m.saveShift).toHaveBeenCalledTimes(2)
     expect(m.saveShift.mock.calls[0][0]).toMatchObject({
+      calendar_id: 8,
       starts_at: '2026-09-02T08:00:00+02:00',
       ends_at: '2026-09-02T16:30:00+02:00',
       break_minutes: 30,
       publish: true,
       month_row_version: 1,
     })
-    expect(m.saveShift.mock.calls[1][0]).toMatchObject({ month_row_version: 2 })
+    expect(m.saveShift.mock.calls[1][0]).toMatchObject({
+      starts_at: '2026-09-03T08:00:00+02:00',
+      ends_at: '2026-09-03T12:00:00+02:00',
+      break_minutes: 0,
+      month_row_version: 2,
+    })
+    m.routeQuery = {}
+    wrapper.unmount()
+  })
+
+  it('hromadně rozvrhne pouze vybrané vztahy s kalendářem bez existujícího plánu', async () => {
+    m.routeQuery = { period: '2026-09' }
+    m.saveShift.mockResolvedValue({ month: { row_version: 2 } })
+    const calendar = {
+      id: 10, valid_from: '2026-09-02', valid_to: null, timezone_name: 'Europe/Prague',
+      days: [
+        { date: '2026-09-01', day_kind: 'workday', planned_minutes: 360 },
+        { date: '2026-09-02', day_kind: 'workday', planned_minutes: 480 },
+        { date: '2026-09-03', day_kind: 'holiday', planned_minutes: 0 },
+      ],
+      versions: [
+        { id: 9, valid_from: '2026-08-01', valid_to: '2026-09-01', timezone_name: 'Europe/Prague' },
+        { id: 10, valid_from: '2026-09-02', valid_to: null, timezone_name: 'Europe/Prague' },
+      ],
+    }
+    const existing = {
+      ...row(14, 'Syntetický plán'), calendar,
+      shifts: [{
+        id: 3, employment_id: 14, starts_at: '2026-09-02T07:00:00+02:00', ends_at: '2026-09-02T15:00:00+02:00',
+        timezone_name: 'Europe/Prague', status: 'draft', net_minutes: 480,
+      }],
+    }
+    m.timeMonth.mockResolvedValue({
+      items: [{ ...row(12, 'Syntetický kalendář'), calendar }, row(13, 'Syntetická dohoda'), existing],
+      total: 3, limit: 25, offset: 0,
+    })
+    const wrapper = mount(TimeAttendance, { global: { stubs: { teleport: true } } })
+    await flushPromises()
+    const selectAll = wrapper.findAll('input[type="checkbox"]').find(input =>
+      input.attributes('aria-label') === 'payroll.time.bulk.select_all')
+    expect(selectAll?.exists()).toBe(true)
+    await selectAll?.setValue(true)
+    await wrapper.get('[data-test="bulk-plan-shifts-open"]').trigger('click')
+    const rows = wrapper.findAll('[data-test="bulk-plan-shifts-row"]')
+    expect(rows).toHaveLength(3)
+    expect(rows[1].text()).toContain('payroll.time.plan_shifts.missing_calendar')
+    expect(rows[2].text()).toContain('payroll.time.plan_shifts.existing_plan')
+    expect(m.saveShift).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="bulk-plan-shifts-time"]').setValue('09:00')
+    await wrapper.get('[data-test="bulk-plan-shifts-confirm"]').trigger('click')
+    await flushPromises()
+    expect(m.saveShift).toHaveBeenCalledTimes(2)
+    expect(m.saveShift.mock.calls.map(([payload]) => [payload.employment_id, payload.calendar_id, payload.starts_at])).toEqual([
+      [12, 9, '2026-09-01T09:00:00+02:00'], [12, 10, '2026-09-02T09:00:00+02:00'],
+    ])
     m.routeQuery = {}
     wrapper.unmount()
   })

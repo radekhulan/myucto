@@ -171,7 +171,7 @@ final class PayrollWageProrationService
                 $rows,
                 $periodStart,
                 $periodEnd,
-                fromCalendar: !$this->hasPublishedShifts($supplierId, $employmentId, $periodStart, $periodEnd),
+                fromCalendar: $this->usesLegacyCalendarFallback($supplierId, $employmentId, $periodStart, $periodEnd),
             );
             if ($dated['reason'] !== null) {
                 return self::unsupported($dated['reason']);
@@ -590,7 +590,7 @@ final class PayrollWageProrationService
      */
     public function sicknessCompensationSegments(array $absence, bool $firstDayFullyWorked): array
     {
-        $fromCalendar = !$this->hasPublishedShifts(
+        $fromCalendar = $this->usesLegacyCalendarFallback(
             PayrollTimeValue::int($absence['supplier_id'] ?? null, 'supplier_id'),
             PayrollTimeValue::int($absence['employment_id'] ?? null, 'employment_id'),
             (string) $absence['date_from'],
@@ -838,14 +838,14 @@ final class PayrollWageProrationService
         ];
     }
 
-    /** {@see PayrollAbsenceRepository::hasPublishedShiftsInMonth()} */
-    private function hasPublishedShifts(
+    private function usesLegacyCalendarFallback(
         int $supplierId,
         int $employmentId,
         string $periodStart,
         string $periodEnd,
     ): bool {
-        return $this->absences->hasPublishedShiftsInMonth($supplierId, $employmentId, $periodStart, $periodEnd);
+        return !$this->absences->usesCalendarSchedule($supplierId, $employmentId, $periodStart, $periodEnd)
+            && !$this->absences->hasPublishedShiftsInMonth($supplierId, $employmentId, $periodStart, $periodEnd);
     }
 
     /** @return list<array<string,mixed>> */

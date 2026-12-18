@@ -310,6 +310,14 @@ režim pojištění, místo výkonu práce):
    (například „Uloží se jako nová verze podmínek účinná od 1. 3. 2026“).
 4. Klikněte na **Uložit vše**.
 
+**Rozvržení pracovní doby.** U pevného rovnoměrného rozvrhu vyberte
+**Rovnoměrně podle pracovního kalendáře**. Ve **Týdenním rozvrhu** zadejte
+dny a minuty podle skutečné pracovní doby. Je-li v docházce na konkrétní
+den publikovaná směna, použijí se její hodiny. Pro nerovnoměrné rozvržení
+zvolte **Podle plánu směn** a rozvrh evidujte v docházce. Režim se ukládá
+s účinností podmínek vztahu. U nového pracovního poměru se zadanou týdenní
+dobou se předvyplní rovnoměrný režim. U dohod se předvyplní plán směn.
+
 **Oprava účinnosti platné verze.** Mají-li podmínky platit od jiného dne,
 než od kterého je platná verze uložená (typicky ručně založená dohoda
 s nástupem 7. 2., jejíž podmínky platí až ode dne zápisu), opravte v části

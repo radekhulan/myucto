@@ -575,6 +575,7 @@ const FIELD_TARGETS: Record<string, string> = {
   remuneration_basis_kind: 'terms-remuneration-basis-kind',
   remuneration_basis: 'terms-remuneration-basis',
   weekly_hours: 'terms-weekly-hours',
+  work_schedule_mode: 'terms-work-schedule-mode',
   workload_basis_points: 'terms-workload',
   leave_entitlement_weeks_override: 'terms-leave-weeks',
   probable_hourly_earning_minor: 'terms-probable-earning-hourly',
@@ -760,6 +761,7 @@ function hydrate(employment: PayrollEmployment) {
     actual_start_on: terms.actual_start_on,
     fixed_term_end_on: terms.fixed_term_end_on,
     weekly_hours: terms.weekly_hours,
+    work_schedule_mode: terms.work_schedule_mode ?? 'shift_plan',
     leave_entitlement_weeks_override: terms.leave_entitlement_weeks_override ?? null,
     probable_earning_rationale: terms.probable_earning_rationale ?? null,
     workload_basis_points: terms.workload_basis_points,
@@ -2170,6 +2172,18 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
           </label>
 
           <label :class="FIELD">
+            {{ t('payroll.people.work_schedule_mode.label') }}
+            <select v-model="termsForm.work_schedule_mode" :disabled="!canEditTerms || busy"
+              :class="[INPUT, fieldClass('work_schedule_mode')]" :aria-invalid="fieldInvalid('work_schedule_mode')"
+              data-test="terms-work-schedule-mode">
+              <option value="calendar">{{ t('payroll.people.work_schedule_mode.calendar') }}</option>
+              <option value="shift_plan">{{ t('payroll.people.work_schedule_mode.shift_plan') }}</option>
+            </select>
+            <span :class="HINT">{{ t('payroll.people.work_schedule_mode.hint') }}</span>
+            <FieldNote :error="fieldError('work_schedule_mode')" :warning="fieldWarning('work_schedule_mode')" />
+          </label>
+
+          <label :class="FIELD">
             {{ t('payroll.people.workload_percent') }}
             <input
               v-model.lazy="workloadPercent"
@@ -3283,7 +3297,7 @@ const GRID = 'mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
     />
 
     <EmploymentCalendarEditor
-      v-if="canWriteTime && ['employment', 'small_scale_employment'].includes(employment.relation_type)"
+      v-if="canWriteTime && ['employment', 'small_scale_employment', 'dpp', 'dpc'].includes(employment.relation_type)"
       :employment-id="employment.id"
       :start-date="employment.actual_start_date ?? employment.start_date"
       :end-date="employment.end_date"

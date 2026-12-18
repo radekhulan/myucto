@@ -24,6 +24,7 @@ final class PayrollEmploymentTermsBody
         'actual_start_on',
         'fixed_term_end_on',
         'weekly_hours',
+        'work_schedule_mode',
         'workload_basis_points',
         'work_place',
         'regular_workplace',

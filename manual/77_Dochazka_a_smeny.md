@@ -19,7 +19,7 @@ Kapitolu otevřete, když:
 <!-- cols: 26 40 34 -->
 | Kdy | Co udělat | Kde v aplikaci |
 |---|---|---|
-| na začátku měsíce | Rozvrhnout směny (jen nepravidelná pracovní doba) | `Mzdy → Docházka a směny`, u řádku **Další → Rozvrhnout směny podle kalendáře** |
+| před začátkem období | Připravit rozvrh pracovní doby | `Mzdy → Docházka a směny`, **Rozvrhnout směny podle kalendáře** pro vybrané vztahy nebo u jednotlivého řádku |
 | průběžně | Zapisovat skutečnost, přesčas a příznaky | `Mzdy → Docházka a směny` |
 | průběžně | Zadat dovolenou, nemoc a jinou nepřítomnost | `Mzdy → Docházka a směny`, **Zadat nepřítomnost** nebo u řádku **Nepřítomnost** |
 | před mzdovým během | Schválit měsíc docházky všem | `Mzdy → Docházka a směny`, **Schválit měsíc všem** |
@@ -87,9 +87,10 @@ odpracovaný čas, nepřítomnosti a schválení měsíce všem.
 1. Otevřete `Mzdy → Docházka a směny` a zvolte měsíc v poli **Období**.
 2. Dovolenou, nemoc, ošetřovné a jiné nepřítomnosti zadejte tlačítkem
    **Zadat nepřítomnost** (nebo **Nepřítomnost** u řádku zaměstnance).
-   Mřížka pak tyto dny vynechá. U nepravidelné pracovní doby zkontrolujte
-   naplánované směny: u řádku **Další → Rozvrhnout směny podle kalendáře**.
-   Směny potřebuje náhrada mzdy při nemoci a za dovolenou.
+   Mřížka pak tyto dny vynechá. Zkontrolujte pracovní rozvrh v dotčených
+   dnech. U režimu **Podle plánu směn** zkontrolujte publikované směny.
+   U rovnoměrného režimu stačí na dny bez publikované směny platný
+   rovnoměrný kalendář vztahu.
 3. Doplňte skutečně odpracovaný čas (**Skutečně odpracovaný čas**). V měsíční
    mřížce můžete použít **Vyplnit pracovní dny** nebo **Import z CSV nebo XLSX**.
    Volba **Načíst návrh z minulého měsíce** vyplní prázdné dny podle čísla dne
@@ -133,6 +134,28 @@ a období je připravené pro [mzdový běh](80_Mzdove_behy.md).
 > Po uzamčení vstupů se příplatky do běhu nedostanou a schválení měsíce
 > s příplatky skončí chybou. Pak v mzdovém běhu klikněte na **Zrušit běh**,
 > měsíc schvalte a v běhu dejte **Začít znovu a spočítat**.
+
+### Rozvrhnout směny podle kalendáře
+
+1. Vyberte období a zaškrtněte otevřené vztahy. Klikněte na **Rozvrhnout
+   směny podle kalendáře**.
+2. V náhledu nastavte začátek směn podle skutečného rozvrhu a otevřete si
+   seznam dnů a časů u každého vztahu. Aplikace zohlední platnost kalendáře
+   i denní výjimky. Vztahy bez kalendáře a vztahy s konceptem nebo
+   publikovanou směnou v měsíci označí k přeskočení.
+3. Potvrďte **Publikovat směny**. Chybějící dny vztahu s existujícím
+   plánem můžete doplnit stejnou akcí u jeho řádku.
+
+U dohody doplňte jednotlivé skutečně rozvržené směny nebo založte
+pracovní kalendář podle skutečného týdenního rozvrhu. Začněte odkazem
+z hlášky v **Absencích** a zvolte **Založit kalendář**.
+Použijte vlastní dny a minuty. Zadaný týdenní rozsah dohody ani zákonná
+dvacetihodinová doba pro výpočet nároku na dovolenou směny neurčují.
+
+Rozvrh zaměstnanci sdělte podle § 84 zákoníku práce zpravidla alespoň dva
+týdny před začátkem období. U DPP a DPČ platí zpravidla nejméně tři dny
+před směnou nebo rozvrhovaným obdobím (§ 74 odst. 2). Domluvená lhůta může
+být jiná. Publikace v docházce ukládá plán do MyÚčta.
 
 ### Zrušení publikace směn za vztah a měsíc
 

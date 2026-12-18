@@ -43,9 +43,13 @@ Kapitolu otevřete, když:
 1. **Zaměstnanec a pracovní vztah.** Založené v `Mzdy → Zaměstnanci`
    (viz [Zaměstnanci](86_Zamestnanci.md)). Nepřítomnost se vždy váže
    k pracovnímu vztahu.
-2. **Rozvržené směny.** Náhrady, čerpání dovolené i krácení mzdy se počítají
-   z publikovaných směn v `Mzdy → Docházka a směny` (viz
-   [Docházka a směny](77_Dochazka_a_smeny.md)). Bez směn náhrada nevznikne.
+2. **Doložený rozvrh pracovní doby.** V režimu **Podle plánu směn** doplňte
+   v `Mzdy → Docházka a směny` publikované směny. V režimu **Rovnoměrně podle
+   pracovního kalendáře** se dny bez publikované směny počítají z platného
+   pracovního kalendáře daného vztahu včetně denních výjimek. Zadané
+   publikované směny daného dne mají přednost. Stejný rozvrh se používá
+   pro čerpání dovolené, náhrady a krácení mzdy. Postup popisuje kapitola
+   [Docházka a směny](77_Dochazka_a_smeny.md).
 3. **Schválený průměrný výdělek** pro každou nepřítomnost s náhradou mzdy
    (dovolená, nemoc v prvních 14 dnech, placené překážky). Postup
    v [§ 76.4](#764-krok-za-krokem-prumerny-vydelek-pro-nahrady).
@@ -360,7 +364,7 @@ listu se doba vykáže jako vyloučená doba.
 | Náhled hodinové mzdy: *„Chybí schválený průměrný výdělek za N. čtvrtletí RRRR“* | Příplatek za noc nebo víkend se počítá z průměru, který za čtvrtletí chybí | Klikněte na **Doplnit průměrný výdělek**: otevře se tento formulář s předvyplněným vztahem a čtvrtletím. U hodinově odměňovaného vztahu průměr doplní i **Doplnit pravděpodobný výdělek ze sazby** v kontrole mzdového běhu. |
 | Mzdový běh: *„Náhrada nebo pohotovost nemá doložený průměr alespoň v účinném hodinovém minimu“* | Průměr použitý pro náhradu je nižší než hodinová minimální mzda, nebo chybí | Odkaz u blokace otevře tento formulář s předvyplněným vztahem a čtvrtletím měsíce běhu. Průměr opravte, schvalte a v běhu klikněte na **Obnovit podklady**. |
 | Návrh průměru nevznikl, chybí běh za měsíc | V rozhodném období je měsíc bez mzdového běhu, i když vztah trval | Doplňte evidenci (mzdový běh za ten měsíc). |
-| *„Překážka je schválená, ale náhrada mzdy nevznikla“* | Na dny překážky nejsou rozvržené směny | Klikněte na **Rozvrhnout směny v docházce**, nebo zadejte náhradu jako mzdový vstup. |
+| *„Překážka je schválená, ale náhrada mzdy nevznikla“* | Na dny překážky chybí podklad o pracovní době | V docházce doplňte skutečný rozvrh. U rovnoměrného režimu zkontrolujte účinnost pracovního kalendáře, u plánu směn jejich publikaci. |
 | *„U překážky chybí druh … schválit ji nelze.“* | Překážka zapsaná bez druhu | Zrušte ji a zapište znovu s vybraným **Druh překážky**. |
 | Uložení překážky odmítne chybějící podklad | U částečné nezaměstnanosti, jiné placené překážky nebo zvýšené sazby chybí **Důvod sazby / podklad** | Doplňte dohodu s odbory nebo vnitřní předpis. |
 | Nemoc zůstala po hromadném schválení mezi výjimkami | Chybí společné potvrzení nebo podklady ke konkrétní nepřítomnosti | Přečtěte si uvedený důvod a doplňte podklady nebo ji posuďte jednotlivě. |
@@ -482,14 +486,14 @@ Nárok se vede v minutách. U DPP a DPČ výpočet používá zákonnou fiktivn�
 týdenní pracovní dobu 20 hodin. Započitatelné a náhradní doby, změny úvazku,
 krácení a další právní okolnosti před uložením ověřte. Kniha dovolené je
 historie: oprava vytváří novou položku a nic nemaže. Schválení čerpání
-zapíše zápornou položku podle publikovaných směn. Zrušení schváleného
+zapíše zápornou položku v hodinách podle rozvržené doby (§ 216 zákoníku práce). Zrušení schváleného
 čerpání ji nemaže, vytvoří kladnou reverzi a označí absenci ke kontrole
 případné opravy mzdy.
 
 **Náhrada mzdy za dovolenou.** Za dobu čerpání přísluší podle § 222 odst. 1
 zákoníku práce náhrada ve výši průměrného výdělku. Aplikace ji při schválení
 založí jako mzdový vstup složky **Náhrada mzdy za dovolenou** v měsíci, do
-kterého čerpání spadá; hodiny bere ze stejných směn jako kniha dovolené
+kterého čerpání spadá; hodiny bere ze stejného rozvrhu jako kniha dovolené
 a sazbu ze zmrazeného průměru. Na výplatní pásce má vlastní řádek s hodinami
 i sazbou (§ 142 odst. 5 zákoníku práce) a do měsíčního hlášení jde vlastním
 údajem. Ručně ji zadat nejde. Zrušení dovolené vstup nemaže, vytvoří zápornou
@@ -661,7 +665,7 @@ zadejte jako mzdový vstup.
 
 ### 76.11.6 Náhrada mzdy při nemoci a karanténě
 
-Náhrada se počítá z publikovaných směn v prvních 14 kalendářních dnech.
+Náhrada se počítá z rozvržené pracovní doby zameškané v prvních 14 kalendářních dnech.
 **Svátek uvnitř okna se proplácí i bez publikované směny:** aplikace pro něj
 dopočítá směnu podle rozvrhu. Je-li směna na svátek publikovaná, nechá ji
 být, takže k dvojímu proplacení nedojde. Odpracoval-li zaměstnanec první
@@ -856,7 +860,7 @@ zadání téže nepřítomnosti v docházce i v absencích, změna události po
 uzavření mzdy bez řízené opravy.
 
 Agenda je označena **Vyžaduje ruční kontrolu**. Bez schváleného průměru,
-publikovaného rozvrhu nebo potvrzených zákonných podmínek výpočet bezpečně
+doloženého rozvrhu nebo potvrzených zákonných podmínek výpočet bezpečně
 selže; chybějící údaj systém neodhaduje. Výpočty náhrad a dovolené jsou
 dostupné pro legislativní sady roku **2025 a 2026**; pro rok 2027 sada
 zatím neexistuje (viz

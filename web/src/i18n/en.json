@@ -8130,11 +8130,18 @@
       },
       "plan_shifts": {
         "action": "Schedule shifts from calendar",
-        "short_hint": "Plans shifts on working days. Only needed for wage compensation during sickness and holiday with irregular working hours.",
-        "hint": "Creates published shifts on all working days of the month from the employment's work calendar (without a calendar Monday to Friday at 8 h). Days that already have a shift are skipped. Sick-pay and vacation compensation need these shifts.",
-        "nothing": "Every working day of the month already has a shift.",
-        "done": "Shifts created: {count} ({name}).",
-        "failed": "Scheduling stopped after {count} shifts: {message}"
+        "short_hint": "Prepare shifts from the applicable work calendar.",
+        "hint": "Preview shifts for working days from the employment’s calendar.",
+        "nothing": "The calendar has no further shifts to schedule in this month.",
+        "failed": "Scheduling stopped after {count} shifts: {message}",
+        "existing_plan": "Skipped. There is already a draft or published shift in this month.",
+        "missing_calendar": "Skipped. There is no applicable work calendar.",
+        "preview": "Shift preview for {period}",
+        "start_time": "Shift start time from the actual schedule",
+        "count": "Shifts in the preview ({count})",
+        "confirm_hint": "Before publishing, check the times and dates against the written schedule you communicate to employees.",
+        "confirm": "Publish shifts ({count})",
+        "bulk_done": "Published shifts: {count}."
       },
       "grid": {
         "title": "Monthly attendance grid",
@@ -9073,6 +9080,13 @@
       "actual_start": "Actual start",
       "fixed_end": "Fixed term until",
       "weekly_hours": "Weekly hours",
+      "work_schedule_mode": {
+        "label": "Work schedule",
+        "calendar": "Regular schedule from the work calendar",
+        "shift_plan": "Shift plan",
+        "default": "Default for the employment type and weekly hours",
+        "hint": "With a regular schedule, the applicable work calendar covers days without a published shift. Choose the mode that matches the actual schedule."
+      },
       "leave_entitlement_weeks_override": "Leave allowance exception (weeks)",
       "leave_entitlement_weeks_override_hint": "Leave blank to inherit the company allowance. The minimum is 4 weeks.",
       "probable_earning_open": "Record probable earnings (§ 355 of the Labour Code)",
@@ -38315,7 +38329,7 @@
     "manual_work_time_unverifiable": "A manual monthly summary does not establish the specific dates worked. Review the evidence for any overlap between absence and work.",
     "title": "Absence and leave",
     "shifts_missing": {
-      "open": "Schedule shifts in attendance"
+      "open": "Open the calendar and shifts in Attendance"
     },
     "subtitle": "Absence records, average earning snapshots and an auditable leave ledger.",
     "manual_review": "Manual review required",

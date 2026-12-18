@@ -8130,11 +8130,18 @@
       },
       "plan_shifts": {
         "action": "Rozvrhnout směny podle kalendáře",
-        "short_hint": "Naplánuje směny na pracovní dny. Potřebné jen pro náhradu mzdy při nemoci a dovolené u nepravidelné pracovní doby.",
-        "hint": "Založí publikované směny na všechny pracovní dny měsíce podle pracovního kalendáře vztahu (bez kalendáře pondělí až pátek po 8 h). Dny, které už směnu mají, přeskočí. Směny potřebuje náhrada mzdy při DPN i za dovolenou.",
-        "nothing": "Všechny pracovní dny měsíce už směnu mají.",
-        "done": "Založeno směn: {count} ({name}).",
-        "failed": "Rozvrh se zastavil po {count} směnách: {message}"
+        "short_hint": "Připraví směny z platného pracovního kalendáře.",
+        "hint": "Zobrazí náhled směn pro pracovní dny podle kalendáře vztahu.",
+        "nothing": "V kalendáři pro tento měsíc nejsou další směny k rozvržení.",
+        "failed": "Rozvrh se zastavil po {count} směnách: {message}",
+        "existing_plan": "Přeskočeno. Vztah už má v tomto měsíci koncept nebo publikovanou směnu.",
+        "missing_calendar": "Přeskočeno. Chybí platný pracovní kalendář.",
+        "preview": "Náhled směn pro období {period}",
+        "start_time": "Začátek směn podle skutečného rozvrhu",
+        "count": "Směny v náhledu ({count})",
+        "confirm_hint": "Před publikováním zkontrolujte časy a seznam dnů podle písemného rozvrhu, se kterým zaměstnance seznamujete.",
+        "confirm": "Publikovat směny ({count})",
+        "bulk_done": "Publikované směny: {count}."
       },
       "grid": {
         "title": "Měsíční mřížka docházky",
@@ -9073,6 +9080,13 @@
       "actual_start": "Skutečný nástup",
       "fixed_end": "Doba určitá do",
       "weekly_hours": "Týdenní hodiny",
+      "work_schedule_mode": {
+        "label": "Rozvržení pracovní doby",
+        "calendar": "Rovnoměrně podle pracovního kalendáře",
+        "shift_plan": "Podle plánu směn",
+        "default": "Výchozí podle typu vztahu a úvazku",
+        "hint": "U rovnoměrného rozvrhu pokryje platný pracovní kalendář dny bez publikované směny. Zvolte režim podle skutečného rozvrhu."
+      },
       "leave_entitlement_weeks_override": "Výjimka z výměry dovolené (týdny)",
       "leave_entitlement_weeks_override_hint": "Ponechte prázdné pro převzetí firemní výměry. Minimum jsou 4 týdny.",
       "probable_earning_open": "Zadat pravděpodobný výdělek (§ 355 ZP)",
@@ -38315,7 +38329,7 @@
     "manual_work_time_unverifiable": "Ruční měsíční souhrn nedokládá konkrétní odpracované dny. Souběh nepřítomnosti a práce ověřte podle podkladů.",
     "title": "Absence a dovolená",
     "shifts_missing": {
-      "open": "Rozvrhnout směny v docházce"
+      "open": "Otevřít kalendář a směny v docházce"
     },
     "subtitle": "Evidence nepřítomností, snapshoty průměrného výdělku a auditovatelný ledger dovolené.",
     "manual_review": "Vyžaduje ruční kontrolu",
