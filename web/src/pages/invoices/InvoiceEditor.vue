@@ -2256,14 +2256,16 @@ function onQtyEnter(e: KeyboardEvent, rowIndex: number) {
 
 async function addPriceListItem() {
   if (!selectedPriceListItemId.value) return
-  if (!form.value.client_id || !form.value.currency_id) {
+  // Zjednodušený doklad bez odběratele vezme obecnou cenu ceníku (individuální ceny zákazníka
+  // se bez zákazníka nepoužijí), stejně jako náhled dokladu (previewPayload).
+  if (!form.value.currency_id || (!form.value.client_id && !form.value.is_simplified)) {
     toast.warning(t('invoice.price_list_requires_context'))
     return
   }
   resolvingPriceListItem.value = true
   try {
     const resolved = await priceListApi.resolve(selectedPriceListItemId.value, {
-      client_id: form.value.client_id,
+      client_id: form.value.client_id ?? 0,
       currency_id: form.value.currency_id,
       rate_date: form.value.invoice_type === 'proforma' ? form.value.issue_date : form.value.tax_date,
       prices_include_vat: form.value.prices_include_vat,
