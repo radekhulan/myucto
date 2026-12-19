@@ -89,8 +89,11 @@ test('souborové nástroje jsou v katalogu se správnými příznaky', () => {
       assert.match(tool(name).description, /5 MB/, name);
     }
     if (name.startsWith('upload_') || name.startsWith('import_')) {
-      assert.ok(tool(name).inputSchema.required.includes('content_base64'), name);
-      assert.ok(tool(name).inputSchema.required.includes('filename'), name);
+      // Obsah je buď content_base64, nebo content_url; povinnost hlídá fileInput.
+      const props = tool(name).inputSchema.properties;
+      assert.ok(props.content_base64 && props.content_url && props.filename, name);
+      assert.ok(!tool(name).inputSchema.required.includes('content_base64'), name);
+      assert.match(tool(name).description, /content_url/, name);
     }
   }
 });
@@ -175,6 +178,44 @@ test('nahrání přílohy ověří typ proti příponě a odstraní cestu z náz
     /Neplatný content_type/,
   );
   assert.equal(c.calls.length, 1);
+});
+
+test('nahrání přes content_url stáhne soubor, odvodí název a typ a odmítne kombinaci se base64', async () => {
+  const c = new FileClient();
+  c.maxFileBytes = 5 * 1024 * 1024;
+  const fetched = [];
+  c.downloadUrl = async (url, options) => {
+    fetched.push({ url, options });
+    return { bytes: PDF_BYTES, contentType: 'application/octet-stream', filename: 'FV-2026-12.pdf', url };
+  };
+
+  await tool('upload_purchase_invoice_pdf').run(c, { id: 7, content_url: ' https://example.com/f?id=1 ' }, 'upload_purchase_invoice_pdf');
+  assert.deepEqual(fetched, [{ url: 'https://example.com/f?id=1', options: { maxBytes: 5 * 1024 * 1024 } }]);
+  const upload = c.calls.find((call) => call.method === 'UPLOAD');
+  // Typ z odpovědi neodpovídá příponě: odvodí se z přípony jako u base64.
+  assert.deepEqual(upload.file, { filename: 'FV-2026-12.pdf', content_type: 'application/pdf', content_base64: PDF_BASE64 });
+
+  // Zadaný název má přednost a ověří se ještě před stažením.
+  await assert.rejects(
+    tool('import_purchase_invoice_file').run(c, { content_url: 'https://example.com/a', filename: 'faktura.exe' }, 't'),
+    /přijímá jen soubory/,
+  );
+  assert.equal(fetched.length, 1, 'soubor se špatnou příponou se nestahuje');
+
+  await assert.rejects(
+    tool('upload_invoice_attachment').run(c, { id: 1, content_url: 'https://example.com/a.pdf', content_base64: PDF_BASE64, filename: 'a.pdf' }, 't'),
+    /buď content_base64, nebo content_url/,
+  );
+  await assert.rejects(tool('upload_invoice_attachment').run(c, { id: 1, filename: 'a.pdf' }, 't'), /Chybí obsah souboru/);
+
+  c.downloadUrl = async (url) => ({ bytes: PDF_BYTES, contentType: 'application/pdf', filename: null, url });
+  await assert.rejects(
+    tool('upload_document').run(c, { content_url: 'https://example.com/' }, 't'),
+    /nejde určit název souboru/,
+  );
+  c.downloadUrl = async (url) => ({ bytes: PDF_BYTES, contentType: 'image/png', filename: 'foto.png', url });
+  await tool('upload_product_media').run(c, { id: 3, content_url: 'https://example.com/foto.png' }, 't');
+  assert.deepEqual(c.calls.at(-1).file, { filename: 'foto.png', content_type: 'image/png', content_base64: PDF_BASE64 });
 });
 
 test('smazání přílohy bez potvrzení jen ukáže, co by smazalo', async () => {

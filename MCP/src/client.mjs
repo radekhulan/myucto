@@ -492,6 +492,8 @@ export function sanitizeFilename(raw) {
   const base = String(raw ?? '').normalize('NFC').split(/[\\/]/).pop() ?? '';
   let name = base
     .replace(/[\u0000-\u001f\u007f"<>|*?:]/g, '_')
+    // Řídicí znaky směru textu (RLO apod.) by v UI přepsaly pořadí, „x‮fdp.txt" vypadá jako PDF.
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .trim()
     .replace(/^[. _]+|[. _]+$/g, '');
   if (name === '') {

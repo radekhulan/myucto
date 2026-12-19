@@ -60,8 +60,11 @@ Import zboží z XLSX/CSV v katalogu není, má v aplikaci průvodce s náhledem
 
 Soubory (`src/file-tools.mjs`): stažení PDF a ISDOC vydané faktury, příloh, PDF
 přijaté faktury a originálu dokumentu; nahrání přílohy faktury, PDF přijaté
-faktury, dokumentu a obrázku ke zboží a založení přijaté faktury z ISDOC. Klient
-skládá multipart z base64 v paměti a stažený soubor vrací jako obrázek, vložený
+faktury, dokumentu a obrázku ke zboží a založení přijaté faktury z ISDOC. Nahrání
+bere obsah v `content_base64`, nebo veřejnou adresu v `content_url`, ze které si
+server soubor stáhne sám (`src/url-file.mjs`: jen http(s), odmítnutí neveřejných
+adres i po překladu DNS a u každého přesměrování, nejvýš 5 přesměrování, 30 s).
+Klient skládá multipart v paměti a stažený soubor vrací jako obrázek, vložený
 prostředek nebo base64. Strop je `MYUCTO_MAX_FILE_MB` (výchozí 10 MB), serverový
 MCP 5 MB (`McpFileLimits` v PHP).
 

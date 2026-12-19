@@ -1249,6 +1249,17 @@ zprávou `file_too_large`; stáhněte nebo nahrajte ho přímo v aplikaci. Plat�
 samotné agendy, například u přílohy faktury nejvýš 10 MB na soubor a 20 MB na
 všechny přílohy jedné faktury.
 
+**Nahrání z adresy.** Asistenti mají na vstup nástroje limit v řádu desítek kB,
+takže běžné PDF faktury (stovky kB) se do zprávy nevejde. Je-li soubor dostupný na
+veřejné adrese, asistent místo obsahu předá v parametru `content_url` jeho adresu
+a MCP server si soubor stáhne sám. Platí stejné stropy velikosti a typů jako při
+nahrání obsahu. Název souboru se bez zadání vezme z odpovědi serveru nebo z adresy.
+Kvůli bezpečnosti server stahuje jen přes `http` a `https`, odmítne adresy
+s přihlašovacími údaji, adresy a jména vnitřní sítě (localhost, privátní rozsahy,
+`.local`, `.internal`, adresy cloudových metadat), sleduje nejvýš 5 přesměrování
+a každé ověří znovu a stahování ukončí po 30 sekundách. Soubory z vnitřní sítě
+nahrajte v aplikaci, nebo je asistentovi předejte jako obsah.
+
 **Podporované typy při nahrání.**
 
 | Kam | Typy |

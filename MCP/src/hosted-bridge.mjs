@@ -53,4 +53,6 @@ try {
 } catch (error) {
   result = hostedError(error);
 }
-stdout.write(JSON.stringify(result));
+// Konec po odeslání výsledku: PHP čeká na EOF a nedokončený socket (třeba stahování
+// z content_url) by jinak proces i worker PHP držel otevřený.
+stdout.write(JSON.stringify(result), () => process.exit(0));

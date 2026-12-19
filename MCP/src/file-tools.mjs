@@ -2,9 +2,11 @@
  * Nástroje pro soubory: PDF a ISDOC vydaných faktur, jejich přílohy, PDF
  * přijatých faktur, import přijaté faktury ze souboru, Dokumenty a média zboží.
  *
- * Soubor jde celý přes asistenta. Stažení vrací obsah jako obrázek, vložený
- * prostředek (`resource`) nebo na přání base64 v JSON; nahrání bere base64
- * v `content_base64`. Strop drží klient (`maxFileBytes`): 10 MB lokálně
+ * Stažení vrací obsah jako obrázek, vložený prostředek (`resource`) nebo na
+ * přání base64 v JSON. Nahrání bere base64 v `content_base64`, nebo adresu
+ * v `content_url`, ze které si soubor stáhne MCP server sám (asistenti mají
+ * na vstup nástroje limit desítek kB, viz `url-file.mjs`, který hlídá i SSRF).
+ * Strop drží klient (`maxFileBytes`): 10 MB lokálně
  * (MYUCTO_MAX_FILE_MB), 5 MB v serverovém MCP, kde soubor putuje JSON zprávami
  * mezi Node a PHP.
  *
@@ -21,6 +23,7 @@ import {
 } from './client.mjs';
 import { fileResult } from './tool-result.mjs';
 import { DOCUMENT_ENTITY_TYPES, seg } from './tool-shared.mjs';
+import { downloadUrl } from './url-file.mjs';
 
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
 const int = (description, extra = {}) => ({ type: 'integer', description, ...extra });
@@ -30,9 +33,10 @@ const schema = (properties = {}, required = []) => ({
   type: 'object', properties, required, additionalProperties: false,
 });
 
-const SIZE_NOTE = 'Soubor jde celý přes asistenta: strop je 10 MB u lokálního serveru '
-  + '(MYUCTO_MAX_FILE_MB) a 5 MB u serverového MCP. Base64 je o třetinu delší než soubor '
-  + 'a zabírá místo v konverzaci, proto stahuj jen soubory, které opravdu potřebuješ.';
+const SIZE_NOTE = 'Strop je 10 MB u lokálního serveru (MYUCTO_MAX_FILE_MB) a 5 MB u serverového MCP. '
+  + 'Base64 je o třetinu delší než soubor a zabírá místo v konverzaci, proto stahuj jen soubory, '
+  + 'které opravdu potřebuješ. Soubor, který je dostupný na veřejné adrese, nahraj přes `content_url` '
+  + 'místo `content_base64`: asistent má na vstup nástroje limit desítek kB, server si soubor stáhne sám.';
 
 const FORMAT = str(
   'Jak soubor vrátit. `resource` (výchozí) = obrázek nebo vložený soubor, který klient '
@@ -96,29 +100,97 @@ export const PRODUCT_MEDIA_TYPES = {
 };
 
 const UPLOAD_INPUT = (what) => ({
-  content_base64: str(`Obsah souboru v base64 (${what}). Prefix "data:…;base64," se toleruje.`),
-  filename: str('Název souboru včetně přípony, např. "faktura.pdf". Cesta se z názvu odstraní.'),
+  content_base64: str(`Obsah souboru v base64 (${what}). Prefix "data:…;base64," se toleruje. `
+    + 'Zadej buď content_base64, nebo content_url, ne obojí.'),
+  content_url: str(`Veřejná adresa http(s), ze které si server soubor stáhne (${what}). Hodí se pro soubory `
+    + 'nad limit vstupu asistenta. Neveřejné a interní adresy server odmítne, přesměrování sleduje nejvýš 5×, '
+    + 'stažení má limit 30 s.'),
+  filename: str('Název souboru včetně přípony, např. "faktura.pdf". Cesta se z názvu odstraní. '
+    + 'U content_url je nepovinný: bez něj se vezme z odpovědi serveru nebo z adresy.'),
   content_type: str('Typ obsahu, např. "application/pdf". Bez zadání se odvodí z přípony; musí jí odpovídat.'),
 });
 
 /**
- * Ověří vstup nahrání proti povoleným typům. Název se očistí od cesty,
- * typ obsahu musí odpovídat příponě (jinak by ho server stejně odmítl jako
- * „extension_mismatch", ale až po přenosu celého souboru).
+ * Ověří vstup nahrání proti povoleným typům a vrátí soubor pro `client.upload`.
+ * Název se očistí od cesty, typ obsahu musí odpovídat příponě (jinak by ho server
+ * stejně odmítl jako „extension_mismatch", ale až po přenosu celého souboru).
+ * S `content_url` soubor stáhne ({@see downloadUrl}); typ z odpovědi se převezme
+ * jen tehdy, když odpovídá příponě, jinak se odvodí z přípony jako u base64.
+ *
+ * @param {object} a argumenty nástroje
+ * @param {Record<string, string[]>} allowed povolené přípony a typy
+ * @param {string} label název cíle do chybové hlášky
+ * @param {{maxFileBytes?: number, downloadUrl?: Function}} [c] klient (strop, test může podstrčit stahování)
  */
-export function fileInput(a, allowed, label) {
-  const filename = sanitizeFilename(a.filename);
-  const ext = extensionOf(filename);
-  const accepted = allowed[ext];
+export async function fileInput(a, allowed, label, c = {}) {
+  const hasBase64 = typeof a.content_base64 === 'string' && a.content_base64 !== '';
+  const hasUrl = typeof a.content_url === 'string' && a.content_url.trim() !== '';
+  if (hasBase64 && hasUrl) {
+    throw new Error('Zadej buď content_base64, nebo content_url, ne obojí.');
+  }
+  if (!hasBase64 && !hasUrl) {
+    throw new Error('Chybí obsah souboru: zadej content_base64, nebo content_url.');
+  }
   const list = Object.keys(allowed).map((e) => `.${e}`).join(', ');
-  if (!accepted) {
-    throw new Error(`${label} přijímá jen soubory ${list}; "${filename}" ${ext ? `má příponu .${ext}` : 'nemá příponu'}.`);
+  const accept = (filename) => {
+    const ext = extensionOf(filename);
+    const accepted = allowed[ext];
+    if (!accepted) {
+      throw new Error(`${label} přijímá jen soubory ${list}; "${filename}" ${ext ? `má příponu .${ext}` : 'nemá příponu'}.`);
+    }
+    return { ext, accepted };
+  };
+  const checkType = (contentType, ext, accepted) => {
+    if (!accepted.includes(contentType)) {
+      throw new Error(`content_type "${contentType}" neodpovídá příponě .${ext} (čekám ${accepted.join(' nebo ')}).`);
+    }
+    return contentType;
+  };
+
+  if (hasBase64) {
+    const filename = sanitizeFilename(a.filename);
+    const { ext, accepted } = accept(filename);
+    const contentType = checkType(
+      normalizeContentType(a.content_type ?? contentTypeForFilename(filename) ?? accepted[0]), ext, accepted,
+    );
+    return { filename, content_type: contentType, content_base64: a.content_base64 };
   }
-  const contentType = normalizeContentType(a.content_type ?? contentTypeForFilename(filename) ?? accepted[0]);
-  if (!accepted.includes(contentType)) {
-    throw new Error(`content_type "${contentType}" neodpovídá příponě .${ext} (čekám ${accepted.join(' nebo ')}).`);
+
+  // Zadaný název se ověří ještě před stažením, ať se nestahují megabajty, které API odmítne.
+  const given = a.filename !== undefined && a.filename !== null && String(a.filename).trim() !== ''
+    ? sanitizeFilename(a.filename) : null;
+  if (given !== null) accept(given);
+  const explicitType = a.content_type !== undefined && a.content_type !== null
+    ? normalizeContentType(a.content_type) : null;
+
+  const fetched = await (c.downloadUrl ?? downloadUrl)(a.content_url.trim(), {
+    maxBytes: c.maxFileBytes ?? 10 * 1024 * 1024,
+  });
+  let filename = given;
+  if (filename === null) {
+    if (!fetched.filename) {
+      throw new Error('Z content_url nejde určit název souboru, zadej filename včetně přípony.');
+    }
+    filename = sanitizeFilename(fetched.filename);
   }
-  return { filename, content_type: contentType, content_base64: a.content_base64 };
+  const { ext, accepted } = accept(filename);
+  let contentType = explicitType;
+  if (contentType === null) {
+    let served = null;
+    try {
+      served = fetched.contentType ? normalizeContentType(fetched.contentType) : null;
+    } catch {
+      served = null;
+    }
+    contentType = served !== null && accepted.includes(served)
+      ? served
+      : normalizeContentType(contentTypeForFilename(filename) ?? accepted[0]);
+  }
+  return {
+    filename,
+    content_type: checkType(contentType, ext, accepted),
+    content_base64: fetched.bytes.toString('base64'),
+  };
 }
 
 const kb = (bytes) => (Number.isFinite(Number(bytes)) ? `${Math.round(Number(bytes) / 1024)} kB` : '? kB');
@@ -192,11 +264,11 @@ export const FILE_TOOLS = [
       + 'Server navíc drží 10 MB na soubor a 20 MB na všechny přílohy faktury. K internímu '
       + `stornu přílohu přidat nejde. ${SIZE_NOTE}`,
     inputSchema: schema({ id: id('ID vydané faktury.'), ...UPLOAD_INPUT('příloha') },
-      ['id', 'content_base64', 'filename']),
+      ['id']),
     write: true,
     run: async (c, a, tool) => c.upload(
       `/invoices/${seg(a.id)}/attachments`,
-      fileInput(a, INVOICE_ATTACHMENT_TYPES, 'Příloha faktury'),
+      await fileInput(a, INVOICE_ATTACHMENT_TYPES, 'Příloha faktury', c),
       tool,
     ),
   },
@@ -256,10 +328,10 @@ export const FILE_TOOLS = [
       id: id('ID přijaté faktury.'),
       ...UPLOAD_INPUT('PDF nebo fotka dokladu'),
       confirm: bool('Potvrzení náhrady už archivovaného PDF. Bez něj se existující PDF nepřepíše.'),
-    }, ['id', 'content_base64', 'filename']),
+    }, ['id']),
     write: true,
     run: async (c, a, tool) => {
-      const file = fileInput(a, PURCHASE_PDF_TYPES, 'PDF přijaté faktury');
+      const file = await fileInput(a, PURCHASE_PDF_TYPES, 'PDF přijaté faktury', c);
       const invoice = await c.get(`/purchase-invoices/${seg(a.id)}`, null, tool);
       const current = invoice?.pdf_path ? (invoice.pdf_original_name || invoice.pdf_path) : null;
       if (current) {
@@ -303,11 +375,11 @@ export const FILE_TOOLS = [
       + 'a PDF k němu nahraj nástrojem `upload_purchase_invoice_pdf`. Vrací `purchase_invoice_id`, '
       + '`source` a `duplicate: true`, když stejný doklad už v evidenci je (nic nového se nezaloží). '
       + `Doklad s datem v uzavřeném období aplikace odmítne. ${SIZE_NOTE}`,
-    inputSchema: schema(UPLOAD_INPUT('ISDOC, ISDOCX nebo PDF s ISDOC'), ['content_base64', 'filename']),
+    inputSchema: schema(UPLOAD_INPUT('ISDOC, ISDOCX nebo PDF s ISDOC'), []),
     write: true,
     run: async (c, a, tool) => c.upload(
       '/purchase-invoices/import-structured',
-      fileInput(a, STRUCTURED_IMPORT_TYPES, 'Import přijaté faktury'),
+      await fileInput(a, STRUCTURED_IMPORT_TYPES, 'Import přijaté faktury', c),
       tool,
     ),
   },
@@ -336,13 +408,13 @@ export const FILE_TOOLS = [
         enum: DOCUMENT_ENTITY_TYPES,
       }),
       entity_id: id('ID záznamu, ke kterému se dokument připojí.'),
-    }, ['content_base64', 'filename']),
+    }, []),
     write: true,
     run: async (c, a, tool) => {
       if ((a.entity_type === undefined) !== (a.entity_id === undefined)) {
         throw new Error('Pro připojení k záznamu zadej `entity_type` i `entity_id` současně.');
       }
-      const file = fileInput(a, DOCUMENT_TYPES, 'Dokumenty');
+      const file = await fileInput(a, DOCUMENT_TYPES, 'Dokumenty', c);
       const upload = await c.upload('/documents', file, tool, {
         fields: { folder_id: a.folder_id, zip_mode: a.zip_mode },
       });
@@ -396,11 +468,11 @@ export const FILE_TOOLS = [
       'Přidá obrázek (.jpg, .png, .webp, .gif) nebo PDF přílohu ke kartě zboží. Popisky, pořadí '
       + `a hlavní obrázek pak nastavíš nástrojem \`update_product_media\`. ${SIZE_NOTE}`,
     inputSchema: schema({ id: id('ID zboží.'), ...UPLOAD_INPUT('obrázek nebo PDF') },
-      ['id', 'content_base64', 'filename']),
+      ['id']),
     write: true,
     run: async (c, a, tool) => c.upload(
       `/eshop/products/${seg(a.id)}/media`,
-      fileInput(a, PRODUCT_MEDIA_TYPES, 'Média zboží'),
+      await fileInput(a, PRODUCT_MEDIA_TYPES, 'Média zboží', c),
       tool,
     ),
   },
