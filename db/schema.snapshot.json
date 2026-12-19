@@ -1382,7 +1382,9 @@
         "2476_payroll_daily_plan_import_rows.sql",
         "2477_chart_standard_synthetic_accounts.sql",
         "2478_chart_504_standard_accounts.sql",
-        "2479_invoice_texts.sql"
+        "2479_invoice_texts.sql",
+        "2480_invoice_pdf_ean_unit_gross_and_description_suggest.sql",
+        "2481_other_item_installment_deductible_interest.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -8196,6 +8198,7 @@
                 "seller_item_code": "varchar(64) NULL DEFAULT NULL",
                 "small_asset_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "stock_item_code": "varchar(64) NULL DEFAULT NULL",
+                "stock_item_ean": "varchar(20) NULL DEFAULT NULL",
                 "stock_item_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "total_vat": "decimal(12,2) NOT NULL",
                 "total_with_vat": "decimal(12,2) NOT NULL",
@@ -12313,6 +12316,7 @@
             "collation": "utf8mb4_unicode_ci",
             "columns": {
                 "amount": "decimal(14,2) NOT NULL",
+                "deductible_interest_amount": "decimal(14,2) NULL DEFAULT NULL",
                 "due_on": "date NOT NULL",
                 "fee_amount": "decimal(14,2) NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
@@ -12333,7 +12337,8 @@
             },
             "checks": {
                 "chk_other_installment_amount": "`amount` > 0",
-                "chk_other_installment_components": "`principal_amount` is null and `interest_amount` is null and `fee_amount` is null or `principal_amount` is not null and `interest_amount` is not null and `fee_amount` is not null and `principal_amount` >= 0 and `interest_amount` >= 0 and `fee_amount` >= 0 and `principal_amount` + `interest_amount` + `fee_amount` = `amount`"
+                "chk_other_installment_components": "`principal_amount` is null and `interest_amount` is null and `fee_amount` is null or `principal_amount` is not null and `interest_amount` is not null and `fee_amount` is not null and `principal_amount` >= 0 and `interest_amount` >= 0 and `fee_amount` >= 0 and `principal_amount` + `interest_amount` + `fee_amount` = `amount`",
+                "chk_other_installment_deductible_interest": "`deductible_interest_amount` is null or `interest_amount` is not null and `deductible_interest_amount` >= 0 and `deductible_interest_amount` <= `interest_amount`"
             }
         },
         "other_item_kinds": {
@@ -30416,6 +30421,7 @@
                 "idoklad_token_expires_at": "timestamp NULL DEFAULT NULL",
                 "integration_sample_seeded_at": "datetime NULL DEFAULT NULL",
                 "invoice_internal_note_enabled": "tinyint(1) NOT NULL DEFAULT 0",
+                "invoice_item_description_suggest": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_number_format": "varchar(60) NULL DEFAULT NULL",
                 "invoice_number_period": "enum('year','month','none') NOT NULL DEFAULT 'month'",
                 "invoice_pdf_bank_always": "tinyint(1) NOT NULL DEFAULT 0",
@@ -30425,9 +30431,11 @@
                 "invoice_pdf_hide_item_with_vat": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_monochrome": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_base_qty": "tinyint(1) NOT NULL DEFAULT 1",
+                "invoice_pdf_show_ean": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_issued_by": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_item_code": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_line_discount": "tinyint(1) NOT NULL DEFAULT 0",
+                "invoice_pdf_show_unit_price_with_vat": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_qr_include_due_date": "tinyint(1) NOT NULL DEFAULT 0",
                 "is_identified": "tinyint(1) NOT NULL DEFAULT 0",
                 "is_vat_payer": "tinyint(1) NOT NULL DEFAULT 1",
