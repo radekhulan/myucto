@@ -1381,7 +1381,8 @@
         "2475_purchase_invoice_text_rows.sql",
         "2476_payroll_daily_plan_import_rows.sql",
         "2477_chart_standard_synthetic_accounts.sql",
-        "2478_chart_504_standard_accounts.sql"
+        "2478_chart_504_standard_accounts.sql",
+        "2479_invoice_texts.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -8450,6 +8451,8 @@
                 "imported_pdf_size_bytes": "bigint(20) unsigned NULL DEFAULT NULL",
                 "income_tax_exempt": "tinyint(1) NOT NULL DEFAULT 0",
                 "income_tax_exempt_reason": "varchar(190) NULL DEFAULT NULL",
+                "internal_note": "text NULL DEFAULT NULL",
+                "invoice_description": "varchar(255) NULL DEFAULT NULL",
                 "invoice_type": "enum('invoice','proforma','credit_note','cancellation','tax_document','penalty','payment_calendar','rent_calendar','advance_calendar') NOT NULL",
                 "is_simplified": "tinyint(1) NOT NULL DEFAULT 0",
                 "issue_date": "date NOT NULL",
@@ -26734,6 +26737,7 @@
                 "frequency": "enum('monthly','quarterly','semi_annually','annually') NOT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "increment_month_in_descriptions": "tinyint(1) NOT NULL DEFAULT 1",
+                "invoice_description": "varchar(255) NULL DEFAULT NULL",
                 "invoice_type": "enum('invoice','proforma') NOT NULL DEFAULT 'invoice'",
                 "language": "enum('cs','en') NOT NULL DEFAULT 'cs'",
                 "last_error": "varchar(500) NULL DEFAULT NULL",
@@ -30354,6 +30358,7 @@
                 "client_ai_extraction_enabled": "tinyint(1) NOT NULL DEFAULT 0",
                 "client_ai_extraction_monthly_limit": "int(10) unsigned NOT NULL DEFAULT 100",
                 "commercial_register": "varchar(255) NULL DEFAULT NULL",
+                "commercial_register_en": "varchar(255) NULL DEFAULT NULL",
                 "company_name": "varchar(190) NOT NULL",
                 "country_id": "smallint(5) unsigned NOT NULL",
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
@@ -30410,6 +30415,7 @@
                 "idoklad_last_imported_at": "timestamp NULL DEFAULT NULL",
                 "idoklad_token_expires_at": "timestamp NULL DEFAULT NULL",
                 "integration_sample_seeded_at": "datetime NULL DEFAULT NULL",
+                "invoice_internal_note_enabled": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_number_format": "varchar(60) NULL DEFAULT NULL",
                 "invoice_number_period": "enum('year','month','none') NOT NULL DEFAULT 'month'",
                 "invoice_pdf_bank_always": "tinyint(1) NOT NULL DEFAULT 0",

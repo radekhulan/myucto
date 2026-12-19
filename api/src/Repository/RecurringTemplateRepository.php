@@ -6,6 +6,7 @@ namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Invoice\InvoiceItemKind;
+use MyInvoice\Service\Invoice\InvoiceTexts;
 use MyInvoice\Service\Invoice\PeriodicityCalculator;
 use MyInvoice\Service\Invoice\TimeBilling;
 use MyInvoice\Service\Oss\OssTemplateItemPolicy;
@@ -601,7 +602,18 @@ final class RecurringTemplateRepository
             (string) ($data['status'] ?? 'active'),
             $userId,
         ]);
-        return (int) $pdo->lastInsertId();
+        $id = (int) $pdo->lastInsertId();
+        if (array_key_exists('invoice_description', $data) && $this->supportsInvoiceDescription()) {
+            $pdo->prepare('UPDATE recurring_invoice_templates SET invoice_description = ? WHERE id = ?')
+                ->execute([InvoiceTexts::description($data['invoice_description']), $id]);
+        }
+        return $id;
+    }
+
+    /** Popis faktury ve šabloně (migrace 2479, #522); guard pro instalace pozadu s migrací. */
+    private function supportsInvoiceDescription(): bool
+    {
+        return $this->db->hasColumn('recurring_invoice_templates', 'invoice_description');
     }
 
     public function createWithItems(array $data, int $userId, array $items): int
@@ -655,6 +667,8 @@ final class RecurringTemplateRepository
 
         // Platební VS (#249) se přepisuje jen když je klíč v payloadu.
         $hasPaymentVs = array_key_exists('payment_variable_symbol', $data);
+        // Popis faktury (#522) stejně: klient API, který pole nezná, ho nesmaže.
+        $hasDescription = array_key_exists('invoice_description', $data) && $this->supportsInvoiceDescription();
         $sql = 'UPDATE recurring_invoice_templates SET
                 client_id = ?, project_id = ?, branding_profile_id = ?, name = ?,
                 frequency = ?, day_of_month = ?, end_of_month = ?,
@@ -667,6 +681,7 @@ final class RecurringTemplateRepository
                 note_above_items = ?, note_below_items = ?,
                 increment_month_in_descriptions = ?, auto_issue = ?, auto_send_email = ?'
             . ($hasPaymentVs ? ', payment_variable_symbol = ?' : '')
+            . ($hasDescription ? ', invoice_description = ?' : '')
             . ' WHERE id = ?';
         $this->db->pdo()->prepare($sql)->execute([
             (int) $data['client_id'],
@@ -701,6 +716,7 @@ final class RecurringTemplateRepository
             !empty($data['auto_issue']) ? 1 : 0,
             !empty($data['auto_send_email']) ? 1 : 0,
             ...($hasPaymentVs ? [InvoiceRepository::normalizePaymentVariableSymbol($data['payment_variable_symbol'])] : []),
+            ...($hasDescription ? [InvoiceTexts::description($data['invoice_description'])] : []),
             $id,
         ]);
     }

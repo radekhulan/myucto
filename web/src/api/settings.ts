@@ -243,6 +243,7 @@ export interface Supplier {
   web: string | null
   tagline: string | null
   commercial_register: string | null
+  commercial_register_en?: string | null
   default_currency_id: number
   default_currency: string
   default_vat_rate_id: number
@@ -284,6 +285,7 @@ export interface Supplier {
   dashboard_work_reports: boolean
   /** Interní štítky na fakturách a šablonách pravidelné fakturace (migrace 2349), výchozí vypnuto. */
   tags_enabled: boolean
+  invoice_internal_note_enabled?: boolean
   /**
    * Datum přijetí u importovaných přijatých dokladů (migrace 1848). 'issue_date' =
    * datum z dokladu (vystavení, jinak DUZP) — výchozí; 'import_date' = den importu.

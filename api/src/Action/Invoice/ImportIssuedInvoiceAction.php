@@ -24,6 +24,7 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Import\ImportedIssuedDocumentPolicy;
 use MyInvoice\Service\Invoice\CreditNoteOffsetService;
 use MyInvoice\Service\Invoice\InvoiceDefaults;
+use MyInvoice\Service\Invoice\InvoiceTexts;
 use MyInvoice\Service\Invoice\SnapshotBuilder;
 use MyInvoice\Service\Invoice\VarsymbolGenerator;
 use MyInvoice\Service\IpMatcher;
@@ -325,6 +326,10 @@ final class ImportIssuedInvoiceAction
                     OssMigrationPolicy::DOMESTIC_COLUMNS,
                 ), $i);
             }
+            InvoiceTexts::carryDescription($this->db, $id, $doc);
+            if ($doc['internal_note'] !== null) {
+                $pdo->prepare('UPDATE invoices SET internal_note = ? WHERE id = ?')->execute([$doc['internal_note'], $id]);
+            }
             if ($headerDimensions !== []) {
                 $this->dimensions->saveDocument($supplierId, 'invoice', $id, $headerDimensions, null);
             }
@@ -497,6 +502,20 @@ final class ImportIssuedInvoiceAction
             }
         }
         $parentVarsymbol = is_scalar($body['parent_varsymbol'] ?? null) ? trim((string) $body['parent_varsymbol']) : '';
+        // Popis faktury (#522): přehledový text, do částek ani DPH nevstupuje.
+        $description = null;
+        try {
+            $description = InvoiceTexts::description($body['invoice_description'] ?? null);
+        } catch (\InvalidArgumentException $e) {
+            $errors['invoice_description'][] = $e->getMessage();
+        }
+        // Interní poznámka (#389): vlastní popis dokladu pro dohledání, nikam se netiskne.
+        $internalNote = null;
+        try {
+            $internalNote = InvoiceTexts::internalNote($body['internal_note'] ?? null);
+        } catch (\InvalidArgumentException $e) {
+            $errors['internal_note'][] = $e->getMessage();
+        }
         if (($parentInvoiceId !== null || $parentVarsymbol !== '') && $type !== 'credit_note') {
             $errors['parent_invoice_id'][] = 'Opravovanou fakturu lze uvést jen u dobropisu.';
         }
@@ -515,6 +534,8 @@ final class ImportIssuedInvoiceAction
             'payment_variable_symbol' => $pvs,
             'note_above_items'        => self::text($body['note_above_items'] ?? null),
             'note_below_items'        => self::text($body['note_below_items'] ?? null),
+            'invoice_description'     => $description,
+            'internal_note'           => $internalNote,
             'vat_classification_code' => self::code($body['vat_classification_code'] ?? null),
             'total_without_vat'       => (float) $totals['total_without_vat'],
             'total_vat'               => (float) $totals['total_vat'],

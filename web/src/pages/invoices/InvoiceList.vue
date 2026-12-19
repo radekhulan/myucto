@@ -9,6 +9,7 @@ import DocumentWorkView from '@/components/documents/DocumentWorkView.vue'
 import DocumentListViewMenu from '@/components/documents/DocumentListViewMenu.vue'
 import { documentWorkQuery, withoutDocumentWorkQuery } from '@/composables/documentAppearancePreferences'
 import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
+import { invoiceListSubtitle } from './invoiceListSubtitle'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import ListLoadingSpinner from '@/components/ui/ListLoadingSpinner.vue'
@@ -168,6 +169,8 @@ const revenueCategoryIds = ref<string[]>([])
 const tagIds = ref('')
 // Interní štítky jsou volba firmy; vypnuté = filtr z URL nebo uloženého filtru se ignoruje.
 const tagsEnabled = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.tags_enabled === true)
+// Interní poznámka dokladu (#389): volitelný sloupec jen se zapnutou volbou firmy.
+const internalNoteEnabled = computed(() => supplierStore.currentSupplier?.invoice_internal_note_enabled === true)
 const activeTagIds = computed(() => tagsEnabled.value ? tagIds.value : '')
 const tagNames = ref(new Map<number, string>())
 const selectedTags = computed<TagSelection>({
@@ -1206,6 +1209,7 @@ const COLUMNS: ColumnDef[] = [
   { key: 'tags', labelKey: 'entity_tags.label', defaultHidden: true, available: () => tagsEnabled.value },
   { key: 'document_tags', labelKey: 'invoice.col_document_tags', defaultHidden: true, available: () => auth.canRead('documents') },
   { key: 'note', labelKey: 'invoice.col_note', defaultHidden: true },
+  { key: 'internal_note', labelKey: 'invoice.internal_note.column', defaultHidden: true, available: () => internalNoteEnabled.value },
   { key: 'journal_notes', labelKey: 'invoice.col_journal_notes', defaultHidden: true, available: () => auth.canRead('accounting') },
   { key: 'kh', labelKey: 'invoice.col_kh', defaultHidden: true },
   { key: 'dimensions', labelKey: 'dimensions.title', defaultHidden: true, available: () => dimensions.enabled.value },
@@ -1249,6 +1253,7 @@ function mobileExtraFields(inv: InvoiceListItem): Array<{ key: string; label: st
     tags: inv.tags?.map(tag => tag.name).join(', ') || '—',
     document_tags: inv.document_tags?.join(', ') || '—',
     note: [inv.note_above_items, inv.note_below_items].filter(Boolean).join(' · ') || '—',
+    internal_note: inv.internal_note || '—',
     journal_notes: inv.journal_notes?.join(' · ') || '—',
 
     issue_date: inv.issue_date ? formatDate(inv.issue_date) : '—',
@@ -1923,7 +1928,8 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                 <td v-else-if="c.key === 'client'" :data-custom-color="!!colors.color('client')" :style="colors.cellStyle('client')" class="px-3 py-2.5">
                   <DocumentListCellFilter :controller="documentFilters" field="partner" :value="inv.client_company_name">
                   <div class="font-medium text-neutral-900 truncate max-w-[15rem]" :title="inv.client_company_name">{{ inv.client_company_name }}</div>
-                  <div v-if="inv.project_name" class="text-xs text-neutral-500 truncate max-w-md">{{ inv.project_name }}</div>
+                  <div v-if="invoiceListSubtitle(inv)" class="text-xs text-neutral-500 truncate max-w-md" :title="invoiceListSubtitle(inv)!.text"
+                    :data-test="`invoice-row-${invoiceListSubtitle(inv)!.kind}`">{{ invoiceListSubtitle(inv)!.text }}</div>
                 </DocumentListCellFilter>
                 </td>
                 <td v-else-if="c.key === 'client_ic'" :data-custom-color="!!colors.color('client_ic')" :style="colors.cellStyle('client_ic')" class="px-3 py-2.5 font-mono text-xs text-neutral-600 whitespace-nowrap">{{ inv.client_ic || '—' }}</td>
@@ -2011,6 +2017,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                 <td v-else-if="c.key === 'tags'" :data-custom-color="!!colors.color('tags')" :style="colors.cellStyle('tags')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'tags')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'tags') }}</span></td>
                 <td v-else-if="c.key === 'document_tags'" :data-custom-color="!!colors.color('document_tags')" :style="colors.cellStyle('document_tags')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'document_tags')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'document_tags') }}</span></td>
                 <td v-else-if="c.key === 'note'" :data-custom-color="!!colors.color('note')" :style="colors.cellStyle('note')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'note')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'note') }}</span></td>
+                <td v-else-if="c.key === 'internal_note'" :data-custom-color="!!colors.color('internal_note')" :style="colors.cellStyle('internal_note')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'internal_note')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'internal_note') }}</span></td>
                 <td v-else-if="c.key === 'journal_notes'" :data-custom-color="!!colors.color('journal_notes')" :style="colors.cellStyle('journal_notes')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'journal_notes')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'journal_notes') }}</span></td>
                 <td v-else-if="c.key === 'kh'" :data-custom-color="!!colors.color('kh')" :style="colors.cellStyle('kh')" class="px-3 py-2.5 font-mono text-xs">{{ inv.kh_sections?.join(', ') || '—' }}</td>
                 <td v-else-if="c.key === 'dimensions'" :data-custom-color="!!colors.color('dimensions')" :style="colors.cellStyle('dimensions')" class="px-3 py-2.5 text-xs max-w-64 truncate" :title="inv.dimension_labels?.join(' · ')">{{ inv.dimension_labels?.join(' · ') || '—' }}</td>
@@ -2121,8 +2128,11 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                     <span class="text-neutral-400"> · </span>
                     <span :data-custom-color="!!colors.color('type')" :style="colors.cellStyle('type')">{{ invoiceTypeLabel(inv.invoice_type, inv.is_simplified) }}</span>
                     <span v-if="inv.calendar_id" class="ml-1 px-1 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[10px] font-semibold whitespace-nowrap">{{ t('invoice.calendar.instalment_badge') }}</span>
-                    <span v-if="inv.project_name" class="text-neutral-400"> · </span>
-                    <span v-if="inv.project_name" class="truncate" :data-custom-color="!!colors.color('project')" :style="colors.cellStyle('project')">{{ inv.project_name }}</span>
+                    <template v-if="invoiceListSubtitle(inv)">
+                      <span class="text-neutral-400"> · </span>
+                      <span v-if="invoiceListSubtitle(inv)!.kind === 'project'" class="truncate" :data-custom-color="!!colors.color('project')" :style="colors.cellStyle('project')">{{ invoiceListSubtitle(inv)!.text }}</span>
+                      <span v-else class="truncate" data-test="invoice-card-description">{{ invoiceListSubtitle(inv)!.text }}</span>
+                    </template>
                     <span v-if="inv.oss_review_oss" class="ml-1 px-1 py-0.5 rounded bg-warning-50 text-warning-700 text-[10px] font-semibold whitespace-nowrap"
                       :title="t('invoice.oss_review_badge.oss_hint')">{{ t('invoice.oss_review_badge.oss') }}</span>
                     <span v-if="inv.oss_review_domestic" class="ml-1 px-1 py-0.5 rounded bg-warning-50 text-warning-700 text-[10px] font-semibold whitespace-nowrap"

@@ -609,6 +609,10 @@ export interface Invoice {
   income_tax_exempt_reason: string | null
   language: 'cs' | 'en'
   supplier_order_number: string | null
+  /** Popis faktury pro přehled (#522); na PDF se netiskne. Starší server klíč nevrací. */
+  invoice_description?: string | null
+  /** Interní poznámka dokladu (#389); nikam se netiskne. */
+  internal_note?: string | null
   /** Kdo doklad vystavil (migrace 2032); null u konceptu a dokladů vystavených bez uživatele. */
   issued_by?: number | null
   /** Jméno vystavitele v okamžiku vystavení. */
@@ -829,6 +833,10 @@ export interface InvoiceListItem {
   varsymbol: string | null
   payment_varsymbol?: string
   supplier_order_number?: string | null
+  /** Popis faktury (#522); v seznamu má pod odběratelem přednost před zakázkou. */
+  invoice_description?: string | null
+  /** Interní poznámka dokladu (#389) pro volitelný sloupec seznamu. */
+  internal_note?: string | null
   invoice_type: InvoiceType
   parent_invoice_id: number | null
   /** Kalendář, ke kterému patří interní doklad splátky nebo daňový doklad k její úhradě. */
@@ -935,6 +943,10 @@ export interface InvoicePayload {
   income_tax_exempt_reason?: string | null
   language?: 'cs' | 'en'
   supplier_order_number?: string | null
+  /** Popis faktury (#522); chybějící klíč hodnotu NEMĚNÍ, null ji vymaže. */
+  invoice_description?: string | null
+  /** Interní poznámka (#389); chybějící klíč hodnotu NEMĚNÍ, null ji vymaže. */
+  internal_note?: string | null
   note_above_items?: string | null
   note_below_items?: string | null
   advance_paid_amount?: number
@@ -1244,6 +1256,9 @@ export const invoicesApi = {
   /** Interní štítky celou sadou — i u vystavené a zaúčtované faktury, nejsou účetním údajem. */
   setTags: (id: number, tags: string[]) =>
     api.post<Invoice>(`/invoices/${id}/tags`, { tags }).then(r => r.data),
+  /** Popis faktury (#522) a interní poznámka (#389) — i u vystavené a zaúčtované faktury, nikam se netisknou. */
+  setTexts: (id: number, texts: { invoice_description?: string | null; internal_note?: string | null }) =>
+    api.post<Invoice>(`/invoices/${id}/texts`, texts).then(r => r.data),
   /**
    * Vrátí náhled, jaké číslo faktura dostane při Vystavení (BEZ inkrementu counteru).
    * Používá se v editoru jako placeholder „automaticky: JD2026-01".

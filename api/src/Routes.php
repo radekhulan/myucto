@@ -794,6 +794,8 @@ final class Routes
         $app->post   ('/api/invoices/{id:[0-9]+}/project',   SetInvoiceProjectAction::class);
         // Interní štítky — i u vystaveného a zaúčtovaného dokladu, nejsou účetním údajem.
         $app->post   ('/api/invoices/{id:[0-9]+}/tags',      \MyInvoice\Action\Invoice\SetInvoiceTagsAction::class);
+        // Popis faktury (#522) a interní poznámka (#389) — i u vystaveného a zaúčtovaného dokladu, nikam se netisknou.
+        $app->post   ('/api/invoices/{id:[0-9]+}/texts',     \MyInvoice\Action\Invoice\SetInvoiceTextsAction::class);
         // Období časového rozlišení výnosu (384) — smí i u zaúčtovaného dokladu, čte ho až uzávěrka.
         $app->put    ('/api/invoices/{id:[0-9]+}/accrual',   \MyInvoice\Action\Invoice\SetInvoiceAccrualAction::class);
         // Splatnost pozastávky (migrace 2409) — platební podmínka, smí i u vystaveného a zaúčtovaného dokladu.

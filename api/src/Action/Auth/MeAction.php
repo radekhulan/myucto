@@ -105,6 +105,9 @@ final class MeAction
             // Interní štítky (migrace 2349), výchozí vypnuto i bez migrace.
             $tagsSelect = $this->db->hasColumn('supplier', 'tags_enabled')
                 ? 'tags_enabled' : '0 AS tags_enabled';
+            // Interní poznámka vydané faktury (migrace 2479, #389), výchozí vypnuto i bez migrace.
+            $tagsSelect .= ', ' . ($this->db->hasColumn('supplier', 'invoice_internal_note_enabled')
+                ? 'invoice_internal_note_enabled' : '0 AS invoice_internal_note_enabled');
             $stockFifoSelect = $this->db->hasColumn('supplier', 'stock_fifo_from')
                 ? 'stock_fifo_from' : 'NULL AS stock_fifo_from';
             $stockFifoAccountingSelect = $this->db->hasColumn('supplier', 'stock_fifo_accounting_from')
@@ -264,6 +267,8 @@ final class MeAction
             $s['dashboard_work_reports'] = (bool) ($s['dashboard_work_reports'] ?? true);
             // Interní štítky (migrace 2349): vypnuto skryje štítky v editoru, detailu i seznamech.
             $s['tags_enabled'] = (bool) ($s['tags_enabled'] ?? false);
+            // Interní poznámka vydané faktury (#389): editor, detail i seznam ji ukážou jen se zapnutou volbou.
+            $s['invoice_internal_note_enabled'] = (bool) ($s['invoice_internal_note_enabled'] ?? false);
             $s['invoice_pdf_show_line_discount'] = (bool) ($s['invoice_pdf_show_line_discount'] ?? false);
             // Per-faktura přepínač upomínek v editoru se skryje, když dodavatel auto-upomínky nemá.
             $s['auto_send_reminders']      = (bool) ($s['auto_send_reminders'] ?? true);

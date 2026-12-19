@@ -73,6 +73,7 @@ function syncSupplierStore(s: Supplier) {
     dimensions_enabled: s.dimensions_enabled ?? false,
     dashboard_work_reports: s.dashboard_work_reports ?? true,
     tags_enabled: s.tags_enabled ?? false,
+    invoice_internal_note_enabled: s.invoice_internal_note_enabled ?? false,
   })
 }
 
@@ -594,6 +595,7 @@ async function saveSupplier() {
       web: supplier.value.web,
       tagline: supplier.value.tagline,
       commercial_register: supplier.value.commercial_register,
+      commercial_register_en: supplier.value.commercial_register_en ?? null,
       legal_form: supplier.value.legal_form ?? null,
       default_prices_include_vat: supplier.value.default_prices_include_vat,
       default_rounding_mode: supplier.value.default_rounding_mode ?? 'auto',
@@ -601,6 +603,7 @@ async function saveSupplier() {
       credit_note_auto_offset: supplier.value.credit_note_auto_offset ?? false,
       dashboard_work_reports: supplier.value.dashboard_work_reports ?? true,
       tags_enabled: supplier.value.tags_enabled ?? false,
+      invoice_internal_note_enabled: supplier.value.invoice_internal_note_enabled ?? false,
       ...(auth.canWrite('settings.invoice_defaults') ? {
         default_payment_due_days: supplier.value.default_payment_due_days,
         default_payment_due_unit: supplier.value.default_payment_due_unit,
@@ -1212,6 +1215,13 @@ async function confirmTaxRepDelete() {
               class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
             <p class="text-xs text-neutral-500 mt-1">{{ t('settings.commercial_register_hint') }}</p>
           </div>
+          <div class="md:col-span-2">
+            <label for="settings-commercial-register-en" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('settings.commercial_register_en') }}</label>
+            <input id="settings-commercial-register-en" v-model="supplier.commercial_register_en" type="text" maxlength="255"
+              :placeholder="t('settings.commercial_register_en_placeholder')" data-testid="settings-commercial-register-en"
+              class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+            <p class="text-xs text-neutral-500 mt-1">{{ t('settings.commercial_register_en_hint') }}</p>
+          </div>
           <div id="settings-legal-form">
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('settings.legal_form') }}</label>
             <input v-model="supplier.legal_form" type="text" inputmode="numeric" maxlength="3" pattern="\d{3}"
@@ -1267,6 +1277,13 @@ async function confirmTaxRepDelete() {
               <span class="font-medium">{{ t('settings.tags_enabled') }}</span>
             </label>
             <p class="text-xs text-neutral-500 mt-1 ml-6">{{ t('settings.tags_enabled_hint') }}</p>
+          </div>
+          <div class="md:col-span-2">
+            <label class="flex items-center gap-2 text-sm">
+              <input v-model="supplier.invoice_internal_note_enabled" type="checkbox" class="rounded border-neutral-300 text-primary-600" data-test="invoice-internal-note-enabled" />
+              <span class="font-medium">{{ t('settings.invoice_internal_note_enabled') }}</span>
+            </label>
+            <p class="text-xs text-neutral-500 mt-1 ml-6">{{ t('settings.invoice_internal_note_enabled_hint') }}</p>
           </div>
           <PdfAppearanceSettings v-if="auth.canWrite('settings.branding')" class="md:col-span-2" :model-value="supplier" part="main"
             @change="Object.assign(supplier, $event)" />

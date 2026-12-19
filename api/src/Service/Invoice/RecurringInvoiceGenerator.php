@@ -494,6 +494,9 @@ final class RecurringInvoiceGenerator
         $noteBelow = $template['note_below_items'] !== null && $template['note_below_items'] !== ''
             ? DescriptionPlaceholders::apply((string) $template['note_below_items'], $placeholderRef, $lang)
             : ($template['note_below_items'] ?? null);
+        // Popis faktury (#522): placeholdery období vůči stejnému datu jako popisy položek,
+        // do faktury jde vyhodnocený text. Šablona bez popisu nic nezapisuje.
+        $invoiceDescription = InvoiceTexts::descriptionFromTemplate($template['invoice_description'] ?? null, $placeholderRef, $lang);
 
         $pdo->beginTransaction();
         try {
@@ -542,6 +545,7 @@ final class RecurringInvoiceGenerator
                 $userId,
             ]);
             $newId = (int) $pdo->lastInsertId();
+            InvoiceTexts::carryDescription($this->db, $newId, ['invoice_description' => $invoiceDescription]);
 
             // Description sync — M/YYYY v popisu se synchronizuje k DUZP (tax_date)
             // pokud existuje, jinak k issue_date (proforma). Flag increment_month_in_descriptions

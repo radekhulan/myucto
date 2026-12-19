@@ -495,7 +495,12 @@ Vygenerované PDF obsahuje:
    základů a DPH v CZK; u zahraničního odběratele pouze česká DPH v CZK, pokud na
    dokladu vzniká.
 9. **QR platbu** vpravo dole (CZK SPAYD nebo EUR SEPA EPC).
-10. **Patičku** - text z Nastavení dodavatele (volitelný).
+10. **Patičku** - text z Nastavení dodavatele (volitelný). Nad patičkou se tiskne
+    **Zápis v obchodním rejstříku** z `Firma → Nastavení`. Doklad v angličtině tiskne
+    místo něj **Zápis v obchodním rejstříku anglicky**, pokud je vyplněný (například
+    „File No. C 12345 maintained by the Regional Court in Pilsen“). Bez anglického znění
+    tiskne i anglický doklad české znění. Totéž platí pro web fakturu a účtenku. Export
+    ISDOC nese vždy české znění.
 11. **Druhou stranu s výkazem víceprací** (volitelně). Má-li faktura výkaz, je
     položka „Výkaz víceprací“ v tabulce položek podtržený odkaz, který přeskočí
     přímo na stránku s výkazem. Při ceníku práce se na této straně zobrazí detailní

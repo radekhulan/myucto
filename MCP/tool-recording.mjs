@@ -209,6 +209,7 @@ export function scenarios(tool) {
     find_bank_payments_for_document: { invoice_id: 7 },
     create_analytic_account: { account_code: '378.800' },
     set_purchase_invoice_expense_kinds: { items: [{ item_id: 7, expense_kind: 'service', expense_account_code: '518' }] },
+    set_invoice_texts: { invoice_description: 'Syntetický popis' },
   }[tool.name];
   if (minimal) cases.push({ args: { ...args, ...minimal } });
   // Revize mzdy zadaná přímo: druhá větev nástroje (net-results bez dohledání běhu).

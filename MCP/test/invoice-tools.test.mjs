@@ -78,6 +78,7 @@ const NEW_TOOLS = {
   reschedule_recurring_invoice: 'write',
   run_recurring_invoice_now: 'destructive',
   set_invoice_tags: 'write',
+  set_invoice_texts: 'write',
 };
 
 const issuedInvoice = (overrides = {}) => ({
@@ -127,6 +128,10 @@ test('jednoduché nástroje volají správnou cestu se správným tělem', async
     ['resume_recurring_invoice', { id: 5 }, 'POST', '/recurring/5/resume', {}],
     ['set_invoice_tags', { id: 42, tags: ['Hosting', 'Servis'] }, 'POST', '/invoices/42/tags', { tags: ['Hosting', 'Servis'] }],
     ['set_invoice_tags', { id: 42, tags: [] }, 'POST', '/invoices/42/tags', { tags: [] }],
+    ['set_invoice_texts', { id: 42, invoice_description: 'Hosting leden 2026' },
+      'POST', '/invoices/42/texts', { invoice_description: 'Hosting leden 2026' }],
+    ['set_invoice_texts', { id: 42, invoice_description: '' }, 'POST', '/invoices/42/texts', { invoice_description: null }],
+    ['set_invoice_texts', { id: 42, internal_note: 'Platí přes leasing' }, 'POST', '/invoices/42/texts', { internal_note: 'Platí přes leasing' }],
   ];
   for (const [name, args, method, path, body] of cases) {
     const client = new FakeClient();
@@ -228,6 +233,12 @@ test('mazání a storno odmítnou doklad ve špatném stavu ještě před zápis
     await assert.rejects(run(client, name, args), message, name);
     assert.deepEqual(client.writes(), [], name);
   }
+});
+
+test('set_invoice_texts bez pole nic nezapíše', async () => {
+  const client = new FakeClient();
+  await assert.rejects(run(client, 'set_invoice_texts', { id: 42 }), /invoice_description.*internal_note/);
+  assert.deepEqual(client.writes(), []);
 });
 
 test('smazání neexistující platby nic nezapíše', async () => {

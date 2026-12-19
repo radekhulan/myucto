@@ -261,6 +261,8 @@ final class FinalFromProformaCreator
                 $userId ?: null,
             ]);
             $finalId = (int) $pdo->lastInsertId();
+            // Popis faktury (#522): doplatek zakázky nese popis zálohy.
+            InvoiceTexts::carryDescription($this->db, $finalId, $proforma);
             // Cenová hladina dokladu (1880): doplatek zakázky se naceňuje stejně jako proforma.
             if (($proforma['price_level_id'] ?? null) !== null && $this->db->hasColumn('invoices', 'price_level_id')) {
                 $pdo->prepare('UPDATE invoices SET price_level_id = ? WHERE id = ? AND supplier_id = ?')

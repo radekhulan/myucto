@@ -553,6 +553,13 @@ Jedna faktura odečítá vždy jen jednu zálohu.
   neukazuje. Viz [§ 41.13.24](41_Vykazy_DPH.md#411324-dic-protistrany-v-kh-doklad-proti-karte).
 - **Zakázka** (volitelná): má-li klient zakázky, nabídne se jen jeho vlastní. Po výběru
   zakázky se předvyplní hodinová sazba a splatnost.
+- **Popis faktury** (volitelný, nejvýše 255 znaků): krátký popis, za co faktura je, například
+  „Dofakturace hodin nad paušál" nebo „Příslušenství k serveru". Hodí se tam, kde se nevyplatí
+  zakládat zakázku. V seznamu faktur se zobrazí pod odběratelem místo zakázky a hledá se podle
+  něj ([§ 14.11.9](14_Faktury.md#14119-vyhledavani)). Na PDF, do e-mailu ani do ISDOC nejde.
+  Kopie faktury, konečná faktura ze zálohy, daňový doklad k platbě i dobropis popis přebírají.
+  U vystavené nebo zaúčtované faktury ho změníte v detailu odkazem **Upravit popis** pod
+  odběratelem, bez úpravy dokladu.
 - **Cenová hladina dokladu** (jen se zapnutým skladem): nahradí pro tento doklad hladinu
   klienta. U uloženého dokladu se editor po změně hladiny nebo výběru klienta s jinou
   hladinou zeptá, jestli přecenit skladové řádky, viz
@@ -1134,6 +1141,24 @@ položkami** zapněte **Předvyplňovat poznámku pod položkami** a vyplňte te
 > Typický obsah: výhrada vlastnictví a sazba úroku z prodlení, třeba „Zboží zůstává až do
 > úplného uhrazení majetkem dodavatele. Při zpožděné úhradě Vám budeme účtovat penále ve výši
 > 0,05 % za každý započatý den prodlení.“
+
+#### Interní poznámka
+
+Firma, která si v `Firma → Nastavení` na záložce **Fakturace** zapne volbu **Interní
+poznámka u vydaných faktur** (výchozí vypnuto), má pod poznámkami pole **Interní poznámka**
+(na telefonu v části **Další části dokladu**). Slouží jen pro vnitřní potřebu firmy, třeba
+„platí přes leasing, kontakt pan Novák" nebo vlastní označení pro pozdější dohledání. Může mít
+nejvýše 5 000 znaků a více řádků.
+
+- Netiskne se na PDF a nejde do e-mailu, na webovou fakturu, do účtenky ani do ISDOC.
+- Detail faktury ji ukáže pod odběratelem. U vystavené, zaúčtované i stornované faktury ji
+  upravíte odkazem **Přidat interní poznámku** nebo **Upravit**, bez úpravy dokladu. Do historie
+  dokladu se zapíše jen to, že se poznámka změnila, ne její text.
+- V seznamu faktur jde zapnout sloupec **Interní poznámka** a pole **Hledat** ji prohledává
+  ([§ 14.11.9](14_Faktury.md#14119-vyhledavani)).
+- Kopie faktury ji nepřebírá, patří ke konkrétnímu dokladu. Vyplnit jde i importem vydaných
+  faktur, přes REST API (`internal_note`) a MCP.
+- Po vypnutí volby aplikace poznámku skryje, uložený text zůstává a po zapnutí se znovu ukáže.
 
 #### Vyúčtování s částkou k vyplacení
 

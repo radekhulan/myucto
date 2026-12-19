@@ -692,6 +692,12 @@ final class RecurringTemplateAction
                 $err['reminder_days_before'][] = 'Připomenutí musí být 0–14 dní.';
             }
         }
+        // Popis faktury (#522): délka a neznámé placeholdery období se hlídají už při uložení.
+        if (array_key_exists('invoice_description', $data)) {
+            foreach (\MyInvoice\Service\Invoice\InvoiceTexts::templateDescriptionErrors($data['invoice_description']) as $message) {
+                $err['invoice_description'][] = $message;
+            }
+        }
         // auto_send_email vyžaduje auto_issue (nelze poslat draft)
         if (!empty($data['auto_send_email']) && empty($data['auto_issue'])) {
             $err['auto_send_email'][] = 'Automatické odeslání vyžaduje automatické vystavení.';

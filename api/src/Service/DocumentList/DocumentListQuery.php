@@ -43,6 +43,7 @@ final class DocumentListQuery
             'amount' => ['i.total_with_vat', 'decimal'], 'base' => ['i.total_without_vat', 'decimal'],
             'vat' => ['i.total_vat', 'decimal'], 'payable' => ['i.amount_to_pay', 'decimal'], 'paid' => ['i.paid_total', 'decimal'],
             'currency' => ['cur.code', 'text'], 'variable_symbol' => ['i.payment_variable_symbol', 'text'],
+            'description' => ['i.invoice_description', 'text'],
         ],
         self::PURCHASE => [
             'number' => ['pi.varsymbol', 'text'], 'vendor_number' => ['pi.vendor_invoice_number', 'text'],

@@ -713,6 +713,8 @@ final class SettingsAction
         $allowed = [
             'company_name', 'display_name', 'street', 'city', 'zip', 'country_id',
             'ic', 'dic', 'is_vat_payer', 'is_identified', 'email', 'phone', 'web', 'tagline', 'commercial_register',
+            // Anglické znění zápisu v rejstříku pro doklady v angličtině (#486).
+            'commercial_register_en',
             // Právní forma (kód ARES, např. 112 s.r.o., 141 o.p.s.): DPPO podle ní určuje osobní
             // společnost (ř. 201) a vyloučení odečtu ztráty (§ 34 odst. 3 ZDP).
             'legal_form',
@@ -803,6 +805,8 @@ final class SettingsAction
             'dashboard_work_reports',
             // Interní štítky na fakturách a šablonách pravidelné fakturace (migrace 2349), výchozí vypnuto.
             'tags_enabled',
+            // Interní poznámka vydané faktury (migrace 2479, #389), výchozí vypnuto.
+            'invoice_internal_note_enabled',
             // Bankovní spojení v patičce PDF faktury, u součtu jen QR (migrace 2200), výchozí vypnuto.
             'invoice_pdf_bank_in_footer',
             // Bankovní spojení na všech dokladech bez ohledu na formu úhrady (migrace 2367), výchozí vypnuto.
@@ -1283,6 +1287,18 @@ final class SettingsAction
                 $body['self_copy'] = $clean === [] ? null : json_encode($clean, JSON_UNESCAPED_UNICODE);
             }
         }
+        if (array_key_exists('commercial_register_en', $body)) {
+            if ($body['commercial_register_en'] !== null && !is_string($body['commercial_register_en'])) {
+                return Json::error($response, 'validation_failed', 'commercial_register_en musí být text.', 400);
+            }
+            $registerEn = trim((string) $body['commercial_register_en']);
+            if (mb_strlen($registerEn) > 255) {
+                return Json::error($response, 'validation_failed', 'Zápis v rejstříku anglicky může mít nejvýše 255 znaků.', 400, [
+                    'fields' => ['commercial_register_en' => ['Nejvýše 255 znaků.']],
+                ]);
+            }
+            $body['commercial_register_en'] = $registerEn === '' ? null : $registerEn;
+        }
         $paymentQrBody = [];
         foreach (SupplierPaymentQrSettingsRepository::FIELDS as $field) {
             if (!array_key_exists($field, $body)) continue;
@@ -1306,7 +1322,7 @@ final class SettingsAction
             }
             if (array_key_exists($f, $body)) {
                 $sets[] = "$f = ?";
-                $params[] = in_array($f, ['is_vat_payer', 'simplified_hide_customer_default', 'is_identified', 'oss_enabled', 'auto_send_reminders', 'auto_generate_recurring', 'embed_isdoc', 'public_isdoc_enabled', 'email_attach_isdoc', 'default_prices_include_vat', 'email_branding_enabled', 'pdf_logo_show_name', 'invoice_pdf_monochrome', 'branding_profiles_enabled', 'payment_thanks_enabled', 'payment_thanks_auto_send', 'payment_thanks_default_checked', 'payment_thanks_attach_paid_pdf', 'stock_enabled', 'stock_auto_issue', 'invoice_pdf_show_base_qty', 'invoice_pdf_show_issued_by', 'invoice_pdf_show_line_discount', 'invoice_pdf_compact_items', 'invoice_pdf_compact_header', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always', 'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat', 'dimensions_enabled', 'accounting_enabled', 'payroll_enabled', 'auto_post_invoices', 'auto_post_purchases', 'auto_match_other_items', 'ai_eu_residency_required', 'client_ai_extraction_enabled', 'tax_investment_incentive', 'tax_atad_cfc', 'tax_public_benefit', 'tax_cooperating_person', 'tax_foreign_income_credit', 'allow_refund_invoices', 'credit_note_auto_offset', 'dashboard_work_reports', 'tags_enabled', DefaultInvoiceNote::ENABLED_COLUMN], true)
+                $params[] = in_array($f, ['is_vat_payer', 'simplified_hide_customer_default', 'is_identified', 'oss_enabled', 'auto_send_reminders', 'auto_generate_recurring', 'embed_isdoc', 'public_isdoc_enabled', 'email_attach_isdoc', 'default_prices_include_vat', 'email_branding_enabled', 'pdf_logo_show_name', 'invoice_pdf_monochrome', 'branding_profiles_enabled', 'payment_thanks_enabled', 'payment_thanks_auto_send', 'payment_thanks_default_checked', 'payment_thanks_attach_paid_pdf', 'stock_enabled', 'stock_auto_issue', 'invoice_pdf_show_base_qty', 'invoice_pdf_show_issued_by', 'invoice_pdf_show_line_discount', 'invoice_pdf_compact_items', 'invoice_pdf_compact_header', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always', 'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat', 'dimensions_enabled', 'accounting_enabled', 'payroll_enabled', 'auto_post_invoices', 'auto_post_purchases', 'auto_match_other_items', 'ai_eu_residency_required', 'client_ai_extraction_enabled', 'tax_investment_incentive', 'tax_atad_cfc', 'tax_public_benefit', 'tax_cooperating_person', 'tax_foreign_income_credit', 'allow_refund_invoices', 'credit_note_auto_offset', 'dashboard_work_reports', 'tags_enabled', 'invoice_internal_note_enabled', DefaultInvoiceNote::ENABLED_COLUMN], true)
                     ? ((int) (bool) $body[$f])
                     : $body[$f];
             }
@@ -1750,6 +1766,7 @@ final class SettingsAction
         $row['credit_note_auto_offset']  = (bool) ($row['credit_note_auto_offset'] ?? false);
         $row['dashboard_work_reports']   = (bool) ($row['dashboard_work_reports'] ?? true);
         $row['tags_enabled']             = (bool) ($row['tags_enabled'] ?? false);
+        $row['invoice_internal_note_enabled'] = (bool) ($row['invoice_internal_note_enabled'] ?? false);
         // Zjednodušený daňový doklad (migrace 2037): klíče vrátit vždy, i bez migrace.
         $row['simplified_number_format'] = ($row['simplified_number_format'] ?? null) ?: null;
         $row['simplified_hide_customer_default'] = (bool) ($row['simplified_hide_customer_default'] ?? false);

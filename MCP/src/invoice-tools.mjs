@@ -253,6 +253,7 @@ const RECURRING_FIELDS = [
   'revenue_category_id', 'payment_due_days', 'payment_due_unit', 'tax_date_mode',
   'draft_open_mode', 'reminder_days_before', 'note_above_items', 'note_below_items',
   'increment_month_in_descriptions', 'auto_issue', 'auto_send_email', 'payment_variable_symbol',
+  'invoice_description',
 ];
 
 const RECURRING_ITEMS = {
@@ -307,6 +308,12 @@ const RECURRING_INPUT = {
   note_above_items: str('Poznámka nad položkami.'),
   note_below_items: str('Poznámka pod položkami.'),
   payment_variable_symbol: str('Pevný variabilní symbol pro platbu (jen číslice, max 10).'),
+  invoice_description: str(
+    'Popis vygenerovaných faktur pro přehled v seznamu, na PDF se netiskne. Podporuje zástupné symboly '
+    + 'období jako popisy položek, např. `Hosting {MMMM} {YYYY}` nebo `Podpora {BOM} – {EOM}`. Neznámý symbol '
+    + 'server odmítne. Prázdný text popis odebere.',
+    { maxLength: 255 },
+  ),
   increment_month_in_descriptions: bool('Posouvat měsíc v textech položek podle období.'),
   auto_issue: bool(
     'Faktury se budou VYSTAVOVAT automaticky, bez kontroly konceptu. Zapínej jen na výslovný pokyn.',
@@ -1101,6 +1108,34 @@ export const INVOICE_TOOLS = [
     run: (c, a, tool) => c.post(`/invoices/${seg(a.id)}/project`, {
       project_id: Number(a.project_id) > 0 ? a.project_id : null,
     }, tool),
+  },
+  {
+    name: 'set_invoice_texts',
+    api: false,
+    apiReason: NOT_IN_CLIENT_CATALOG,
+    title: 'Nastavit popis nebo interní poznámku vydané faktury',
+    description:
+      'Změní popis faktury (`invoice_description`) nebo interní poznámku (`internal_note`), i když už je '
+      + 'faktura vystavená nebo zaúčtovaná. Popis je krátký text pro přehled: v seznamu faktur se ukazuje pod '
+      + 'odběratelem místo zakázky. Interní poznámka je delší text jen pro firmu. Podle obou se v seznamu hledá. '
+      + 'Na PDF, do e-mailu ani do ISDOC nejdou, účty, částky ani DPH se nemění. Mění se jen zadaná pole, prázdný '
+      + 'text pole vymaže. U konceptu jdou obě pole měnit i přes `update_invoice`.',
+    inputSchema: schema({
+      id: id('ID faktury.'),
+      invoice_description: str('Popis faktury, nejvýše 255 znaků.', { maxLength: 255 }),
+      internal_note: str('Interní poznámka, nejvýše 5000 znaků.', { maxLength: 5000 }),
+    }, ['id']),
+    write: true,
+    run: async (c, a, tool) => {
+      const body = {};
+      for (const key of ['invoice_description', 'internal_note']) {
+        if (a[key] !== undefined) body[key] = a[key] === '' ? null : a[key];
+      }
+      if (Object.keys(body).length === 0) {
+        throw new Error('Zadejte `invoice_description` nebo `internal_note`.');
+      }
+      return c.post(`/invoices/${seg(a.id)}/texts`, body, tool);
+    },
   },
   {
     name: 'set_invoice_tags',

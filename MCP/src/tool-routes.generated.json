@@ -6395,6 +6395,15 @@
       ]
     ]
   },
+  "set_invoice_texts": {
+    "write": true,
+    "api": [
+      [
+        "POST",
+        "/api/invoices/{id}/texts"
+      ]
+    ]
+  },
   "set_other_item_dimensions": {
     "write": true,
     "api": [

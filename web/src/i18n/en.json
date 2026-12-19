@@ -27390,6 +27390,8 @@
     "empty": "No recurring invoice templates yet.",
     "create_first": "Create your first template",
     "name": "Name",
+    "invoice_description_placeholder": "E.g. Hosting {'{MMMM}'} {'{YYYY}'}",
+    "invoice_description_hint": "Optional. Description of each generated invoice for the invoice list, not printed on the PDF. Period placeholders work as in item descriptions, e.g. {'{YYYY}'}/Q{'{Q}'} or {'{BOM}'} – {'{EOM}'}.",
     "name_placeholder": "e.g. Hosting Acme Ltd.",
     "name_required": "Give the template a name for easier orientation.",
     "back_to_list": "← Back to list",
@@ -29093,6 +29095,7 @@
       "updated": "Updated",
       "force_updated": "Updated (admin force)",
       "tags_changed": "Tags changed",
+      "texts_changed": "Invoice description or internal note changed",
       "issued": "Issued",
       "paid": "Marked paid",
       "cancelled": "Cancelled",
@@ -29419,6 +29422,8 @@
       "payment_method": "payment method",
       "rounding_mode": "rounding",
       "supplier_order_number": "supplier order number",
+      "invoice_description": "invoice description",
+      "internal_note": "internal note",
       "note_above_items": "note above items",
       "note_below_items": "note below items",
       "discount_percent": "discount",
@@ -30177,6 +30182,22 @@
       "pay_without": "Paid without retention",
       "filter_open": "Open retentions",
       "row_title": "Unpaid retention {amount}, due: {due}"
+    },
+    "description": {
+      "label": "Invoice description",
+      "placeholder": "E.g. Extra hours beyond the flat fee",
+      "hint": "Optional. Shown under the customer in the invoice list instead of the project. Not printed on the PDF.",
+      "add": "Add description",
+      "edit": "Edit description",
+      "saved": "Invoice description saved."
+    },
+    "internal_note": {
+      "label": "Internal note",
+      "hint": "For internal use only. Not printed on the PDF and never sent by e-mail or shown on the web invoice.",
+      "column": "Internal note",
+      "add": "Add internal note",
+      "edit": "Edit",
+      "saved": "Internal note saved."
     }
   },
   "status": {
@@ -32620,6 +32641,8 @@
     "dashboard_work_reports_hint": "Draft issued invoices from the last two months that only need completing and issuing. Turning this off only hides the block; drafts stay in the issued invoice list.",
     "tags_enabled": "Use internal tags",
     "tags_enabled_hint": "Internal tags on invoices and recurring invoice templates for sorting and filtering.",
+    "invoice_internal_note_enabled": "Internal note on issued invoices",
+    "invoice_internal_note_enabled_hint": "The invoice editor offers an internal note field among the additional document parts, the detail shows it and the invoice list offers an optional column. The list search includes it. The note is never printed on the PDF or sent by e-mail, to the web invoice or ISDOC.",
     "supplier": "Supplier",
     "currencies_banks": "Currencies + bank accounts",
     "company_name": "Company name",
@@ -32779,6 +32802,9 @@
     "commercial_register": "Commercial register entry",
     "commercial_register_placeholder": "Spisová značka X 12345 vedená u Krajského soudu v Plzni",
     "commercial_register_hint": "Centered in the footer of every invoice PDF.",
+    "commercial_register_en": "Commercial register entry in English",
+    "commercial_register_en_placeholder": "File No. X 12345 maintained by the Regional Court in Pilsen",
+    "commercial_register_en_hint": "Optional. Printed instead of the Czech text on documents in English. Empty = English documents print the Czech text.",
     "commercial_register_load_ares": "Load from ARES",
     "commercial_register_loaded": "Commercial register entry loaded from ARES.",
     "commercial_register_not_found": "ARES returned no commercial register entry (legal entities only).",

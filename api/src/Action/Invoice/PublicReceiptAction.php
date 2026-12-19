@@ -109,6 +109,8 @@ final class PublicReceiptAction
     public static function buildPayload(array $invoice, array $supplier, array $client, array $eet, string $expiresAt): array
     {
         $pick = static fn (array $src, array $keys): array => array_intersect_key($src, array_flip($keys));
+        // Zápis v rejstříku v jazyce dokladu, stejně jako PDF (#486).
+        $supplier = \MyInvoice\Service\Supplier\SupplierCommercialRegister::forLanguage($supplier, $invoice['language'] ?? null);
         $isVatPayer = (bool) ($supplier['is_vat_payer'] ?? true);
         $hideClient = !empty($client['is_walk_in']) || SimplifiedDocumentPolicy::hidesCustomer($invoice, $supplier);
 

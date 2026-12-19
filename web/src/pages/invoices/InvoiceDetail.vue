@@ -7,6 +7,7 @@ import { eshopApi } from '@/api/eshop'
 import ClientQuickLinks from '@/components/clients/ClientQuickLinks.vue'
 import PartnerIdentityLine from '@/components/clients/PartnerIdentityLine.vue'
 import PartnerFromCardDialog from '@/components/clients/PartnerFromCardDialog.vue'
+import InvoiceTextsInline from './InvoiceTextsInline.vue'
 import { partnerChangeBlockedText } from '@/components/clients/partnerIdentity'
 import LinkedDocumentsPanel from '@/components/documents/LinkedDocumentsPanel.vue'
 import AccrualSourcePanel from '@/components/accounting/AccrualSourcePanel.vue'
@@ -377,6 +378,17 @@ async function saveTags() {
   } finally {
     tagsSaving.value = false
   }
+}
+
+// ─── Popis faktury (#522) a interní poznámka (#389) ──────────────────────
+// Interní texty, mění se i u vystavené a zaúčtované faktury samostatnou akcí.
+// Interní poznámku detail ukáže jen se zapnutou volbou firmy.
+const textsEditing = ref(false)
+const canEditTexts = computed(() => !!invoice.value && auth.canWrite('invoices'))
+const internalNoteEnabled = computed(() => supplierStore.currentSupplier?.invoice_internal_note_enabled === true)
+function onTextsSaved(saved: Invoice) {
+  if (!invoice.value) return
+  invoice.value = { ...invoice.value, invoice_description: saved.invoice_description ?? null, internal_note: saved.internal_note ?? null }
 }
 
 // ─── Časové rozlišení výnosu (384) ───────────────────────────────────────
@@ -1136,6 +1148,7 @@ function actionLabel(a: string): string {
     'invoice.updated': 'invoice.actions.updated',
     'invoice.force_updated': 'invoice.actions.force_updated',
     'invoice.tags_changed': 'invoice.actions.tags_changed',
+    'invoice.texts_changed': 'invoice.actions.texts_changed',
     'invoice.issued': 'invoice.actions.issued',
     'invoice.paid': 'invoice.actions.paid',
     'invoice.cancelled': 'invoice.actions.cancelled',
@@ -2792,7 +2805,7 @@ useWindowRefresh(async () => {
   if (stockIntegrationVisible.value) void loadStockDocuments(invoiceId, generation)
   if (stockFifoInvoiceId.value === invoiceId) void loadFifoMargin(invoiceId)
 }, () => !loading.value && !busy.value && !accrualEditing.value && !accrualSaving.value
-  && !tagsEditing.value && !tagsSaving.value
+  && !tagsEditing.value && !tagsSaving.value && !textsEditing.value
   && !sendOpen.value && !reminderOpen.value && !cancelOpen.value && !partialOpen.value && !retentionDialogOpen.value
   && !markPaidOpen.value && !advanceModalOpen.value && !drawdownOpen.value && !penaltyOpen.value
   && !approvalStatusOpen.value && !wrModalOpen.value && !refundDialogOpen.value && !bankMatchTarget.value
@@ -2893,6 +2906,9 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
           <div v-if="invoice.project_name" class="text-sm text-neutral-600">
             {{ invoice.project_name }}
           </div>
+          <InvoiceTextsInline :invoice-id="invoice.id" :description="invoice.invoice_description" :can-edit="canEditTexts"
+            :internal-note="invoice.internal_note ?? null" :show-internal-note="internalNoteEnabled"
+            @saved="onTextsSaved" @editing="(v) => (textsEditing = v)" />
           <div v-if="invoice.client_main_email || invoice.project_billing_emails?.length" class="text-xs text-neutral-500 flex flex-wrap gap-x-3 gap-y-0.5">
             <span v-if="invoice.client_main_email">✉ {{ invoice.client_main_email }}</span>
             <span v-for="b in (invoice.project_billing_emails || []).filter(b => b.email !== invoice!.client_main_email)" :key="b.email">
