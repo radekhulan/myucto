@@ -20,3 +20,13 @@ ALTER TABLE invoices
 
 ALTER TABLE recurring_invoice_templates
   ADD COLUMN IF NOT EXISTS invoice_description VARCHAR(255) NULL DEFAULT NULL;
+
+-- 3) supplier.invoice_internal_note_enabled a invoices.internal_note (#389): interní
+--    poznámka vydané faktury jako volitelná funkce firmy (výchozí vypnuto). Netiskne
+--    se na PDF, nejde do e-mailu, veřejné web faktury, účtenky ani ISDOC.
+
+ALTER TABLE supplier
+  ADD COLUMN IF NOT EXISTS invoice_internal_note_enabled TINYINT(1) NOT NULL DEFAULT 0;
+
+ALTER TABLE invoices
+  ADD COLUMN IF NOT EXISTS internal_note TEXT NULL DEFAULT NULL;

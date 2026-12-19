@@ -380,13 +380,15 @@ async function saveTags() {
   }
 }
 
-// ─── Popis faktury (#522) ─────────────────────────────────────────────────
-// Přehledový text, mění se i u vystavené a zaúčtované faktury samostatnou akcí.
+// ─── Popis faktury (#522) a interní poznámka (#389) ──────────────────────
+// Interní texty, mění se i u vystavené a zaúčtované faktury samostatnou akcí.
+// Interní poznámku detail ukáže jen se zapnutou volbou firmy.
 const textsEditing = ref(false)
 const canEditTexts = computed(() => !!invoice.value && auth.canWrite('invoices'))
+const internalNoteEnabled = computed(() => supplierStore.currentSupplier?.invoice_internal_note_enabled === true)
 function onTextsSaved(saved: Invoice) {
   if (!invoice.value) return
-  invoice.value = { ...invoice.value, invoice_description: saved.invoice_description ?? null }
+  invoice.value = { ...invoice.value, invoice_description: saved.invoice_description ?? null, internal_note: saved.internal_note ?? null }
 }
 
 // ─── Časové rozlišení výnosu (384) ───────────────────────────────────────
@@ -2905,6 +2907,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
             {{ invoice.project_name }}
           </div>
           <InvoiceTextsInline :invoice-id="invoice.id" :description="invoice.invoice_description" :can-edit="canEditTexts"
+            :internal-note="invoice.internal_note ?? null" :show-internal-note="internalNoteEnabled"
             @saved="onTextsSaved" @editing="(v) => (textsEditing = v)" />
           <div v-if="invoice.client_main_email || invoice.project_billing_emails?.length" class="text-xs text-neutral-500 flex flex-wrap gap-x-3 gap-y-0.5">
             <span v-if="invoice.client_main_email">✉ {{ invoice.client_main_email }}</span>

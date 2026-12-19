@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 
-// Popis faktury (#522) se v detailu mění samostatnou akcí (POST /invoices/{id}/texts),
-// i u vystavené a zaúčtované faktury. Bez popisu a bez práva zápisu se nic neukáže.
+// Popis faktury (#522) a interní poznámka (#389) se v detailu mění samostatnou akcí
+// (POST /invoices/{id}/texts), i u vystavené a zaúčtované faktury. Bez textu a bez práva
+// zápisu se nic neukáže, interní poznámka jen se zapnutou volbou firmy.
 
 const m = vi.hoisted(() => ({ setTexts: vi.fn() }))
 vi.mock('@/api/invoices', () => ({ invoicesApi: { setTexts: m.setTexts } }))
@@ -50,6 +51,27 @@ describe('popis faktury v detailu', () => {
     await wrapper.get('[data-test="invoice-description-save"]').trigger('click')
     await flushPromises()
     expect(m.setTexts).toHaveBeenLastCalledWith(9, { invoice_description: null })
+    wrapper.unmount()
+  })
+
+  it('interní poznámku bez zapnuté volby neukáže ani s textem', () => {
+    const wrapper = mount(InvoiceTextsInline, { props: { invoiceId: 9, description: null, internalNote: 'Tajné', showInternalNote: false, canEdit: true } })
+    expect(wrapper.find('[data-test="invoice-internal-note-block"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('se zapnutou volbou interní poznámku ukáže a uloží jen ji', async () => {
+    m.setTexts.mockResolvedValue({ id: 9, invoice_description: null, internal_note: 'Platí přes leasing' })
+    const wrapper = mount(InvoiceTextsInline, { props: { invoiceId: 9, description: 'Hosting', internalNote: null, showInternalNote: true, canEdit: true } })
+
+    await wrapper.get('[data-test="invoice-internal-note-edit"]').trigger('click')
+    expect(wrapper.find('[data-test="invoice-description-edit"]').exists()).toBe(false)
+    await wrapper.get('[data-test="invoice-internal-note-input"]').setValue(' Platí přes leasing ')
+    await wrapper.get('[data-test="invoice-internal-note-save"]').trigger('click')
+    await flushPromises()
+
+    expect(m.setTexts).toHaveBeenCalledWith(9, { internal_note: 'Platí přes leasing' })
+    expect(wrapper.emitted('saved')?.[0]?.[0]).toMatchObject({ internal_note: 'Platí přes leasing' })
     wrapper.unmount()
   })
 })

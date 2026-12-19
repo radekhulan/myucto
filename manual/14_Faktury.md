@@ -345,6 +345,8 @@ Tlačítkem **Sloupce** lze zapnout doplňkové sloupce:
 - **Stát protistrany** vychází z adresy klienta.
 - **Štítky příloh** ukazují štítky navázaných dokumentů, ke kterým má uživatel přístup.
 - **Poznámka dokladu** obsahuje text nad a pod položkami.
+- **Interní poznámka** je k dispozici, když má firma zapnutou interní poznámku u vydaných
+  faktur ([§ 15.9.4](15_Faktura_editor.md#1594-sumar-vpravo)).
 - **Poznámky deníku** ze zaúčtování faktury může zapnout uživatel s oprávněním k účetnictví.
 - Firma se zapnutými dimenzemi může přidat sloupec **Dimenze** s hodnotami z hlavičky a
   položek dokladu.
@@ -605,6 +607,7 @@ Pole **Hledat** hledá v:
 - čísle objednávky (kdekoli v textu),
 - jménu klienta,
 - popisu faktury ([§ 15.9.2](15_Faktura_editor.md#1592-hlavicka)),
+- interní poznámce ([§ 15.9.4](15_Faktura_editor.md#1594-sumar-vpravo)),
 - popisu položek,
 - poznámce nad položkami i pod nimi. Stačí část textu, třeba výrobní číslo.
 

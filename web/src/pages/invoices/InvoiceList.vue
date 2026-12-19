@@ -169,6 +169,8 @@ const revenueCategoryIds = ref<string[]>([])
 const tagIds = ref('')
 // Interní štítky jsou volba firmy; vypnuté = filtr z URL nebo uloženého filtru se ignoruje.
 const tagsEnabled = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.tags_enabled === true)
+// Interní poznámka dokladu (#389): volitelný sloupec jen se zapnutou volbou firmy.
+const internalNoteEnabled = computed(() => supplierStore.currentSupplier?.invoice_internal_note_enabled === true)
 const activeTagIds = computed(() => tagsEnabled.value ? tagIds.value : '')
 const tagNames = ref(new Map<number, string>())
 const selectedTags = computed<TagSelection>({
@@ -1207,6 +1209,7 @@ const COLUMNS: ColumnDef[] = [
   { key: 'tags', labelKey: 'entity_tags.label', defaultHidden: true, available: () => tagsEnabled.value },
   { key: 'document_tags', labelKey: 'invoice.col_document_tags', defaultHidden: true, available: () => auth.canRead('documents') },
   { key: 'note', labelKey: 'invoice.col_note', defaultHidden: true },
+  { key: 'internal_note', labelKey: 'invoice.internal_note.column', defaultHidden: true, available: () => internalNoteEnabled.value },
   { key: 'journal_notes', labelKey: 'invoice.col_journal_notes', defaultHidden: true, available: () => auth.canRead('accounting') },
   { key: 'kh', labelKey: 'invoice.col_kh', defaultHidden: true },
   { key: 'dimensions', labelKey: 'dimensions.title', defaultHidden: true, available: () => dimensions.enabled.value },
@@ -1250,6 +1253,7 @@ function mobileExtraFields(inv: InvoiceListItem): Array<{ key: string; label: st
     tags: inv.tags?.map(tag => tag.name).join(', ') || '—',
     document_tags: inv.document_tags?.join(', ') || '—',
     note: [inv.note_above_items, inv.note_below_items].filter(Boolean).join(' · ') || '—',
+    internal_note: inv.internal_note || '—',
     journal_notes: inv.journal_notes?.join(' · ') || '—',
 
     issue_date: inv.issue_date ? formatDate(inv.issue_date) : '—',
@@ -2013,6 +2017,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                 <td v-else-if="c.key === 'tags'" :data-custom-color="!!colors.color('tags')" :style="colors.cellStyle('tags')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'tags')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'tags') }}</span></td>
                 <td v-else-if="c.key === 'document_tags'" :data-custom-color="!!colors.color('document_tags')" :style="colors.cellStyle('document_tags')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'document_tags')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'document_tags') }}</span></td>
                 <td v-else-if="c.key === 'note'" :data-custom-color="!!colors.color('note')" :style="colors.cellStyle('note')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'note')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'note') }}</span></td>
+                <td v-else-if="c.key === 'internal_note'" :data-custom-color="!!colors.color('internal_note')" :style="colors.cellStyle('internal_note')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'internal_note')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'internal_note') }}</span></td>
                 <td v-else-if="c.key === 'journal_notes'" :data-custom-color="!!colors.color('journal_notes')" :style="colors.cellStyle('journal_notes')" class="px-3 py-2.5 text-xs" :title="extraFieldValue(inv, 'journal_notes')"><span class="inline-block align-middle max-w-64 truncate">{{ extraFieldValue(inv, 'journal_notes') }}</span></td>
                 <td v-else-if="c.key === 'kh'" :data-custom-color="!!colors.color('kh')" :style="colors.cellStyle('kh')" class="px-3 py-2.5 font-mono text-xs">{{ inv.kh_sections?.join(', ') || '—' }}</td>
                 <td v-else-if="c.key === 'dimensions'" :data-custom-color="!!colors.color('dimensions')" :style="colors.cellStyle('dimensions')" class="px-3 py-2.5 text-xs max-w-64 truncate" :title="inv.dimension_labels?.join(' · ')">{{ inv.dimension_labels?.join(' · ') || '—' }}</td>

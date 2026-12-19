@@ -15,20 +15,25 @@ use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
- * POST /api/invoices/{id}/texts — popis faktury (#522) v libovolném stavu dokladu.
+ * POST /api/invoices/{id}/texts — popis faktury (#522) a interní poznámka (#389)
+ * v libovolném stavu dokladu.
  *
- * Protějšek {@see SetInvoiceTagsAction}: popis je přehledový text bez vlivu na částky,
- * deník, DPH, PDF i ISDOC, proto ho lze měnit i u vystaveného, zaúčtovaného nebo
+ * Protějšek {@see SetInvoiceTagsAction}: oba texty jsou interní, bez vlivu na částky,
+ * deník, DPH, PDF i ISDOC, proto je lze měnit i u vystaveného, zaúčtovaného nebo
  * stornovaného dokladu a v uzavřeném období, bez vynucené úpravy. Stačí zápis do faktur.
+ * Interní poznámku API přijímá i u firmy, která ji v aplikaci nemá zapnutou (stejně
+ * jako štítky); volba firmy řídí jen zobrazení v aplikaci.
  *
- * Body: { invoice_description?: string|null }. Mění se jen poslané klíče, prázdný
- * text pole vymaže. Tělo bez známého klíče je chyba, ne tichý no-op.
+ * Body: { invoice_description?: string|null, internal_note?: string|null }. Mění se jen
+ * poslané klíče, prázdný text pole vymaže. Tělo bez známého klíče je chyba, ne tichý no-op.
+ * Do auditní stopy jdou jen názvy změněných polí, ne jejich text.
  */
 final class SetInvoiceTextsAction
 {
     /** Pole => normalizátor v {@see InvoiceTexts}. */
     private const FIELDS = [
         'invoice_description' => 'description',
+        'internal_note'       => 'internalNote',
     ];
 
     public function __construct(
@@ -66,8 +71,8 @@ final class SetInvoiceTextsAction
             $fields = implode(', ', array_keys(self::FIELDS));
             return Json::error($response, 'validation_failed', "Chybí pole k uložení ({$fields}).", 400);
         }
-        if (!$this->repo->supportsInvoiceDescription()) {
-            return Json::error($response, 'schema_outdated', 'Databáze ještě nemá sloupec pro popis faktury, spusťte migrace.', 409);
+        if (!$this->repo->supportsInvoiceDescription() || !$this->repo->supportsInternalNote()) {
+            return Json::error($response, 'schema_outdated', 'Databáze ještě nemá sloupce pro texty faktury, spusťte migrace.', 409);
         }
 
         $changed = array_keys(array_filter(

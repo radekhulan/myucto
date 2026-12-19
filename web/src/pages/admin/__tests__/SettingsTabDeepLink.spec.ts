@@ -265,6 +265,23 @@ describe('Nastavení — drobné volby fakturace', () => {
   })
 })
 
+describe('Nastavení — interní poznámka vydaných faktur (#389)', () => {
+  it('volbu nabídne vypnutou a uloží její zapnutí', async () => {
+    m.getSupplier.mockResolvedValue({ ...SUPPLIER, invoice_internal_note_enabled: false })
+    const wrapper = await mountSettings('documents')
+    try {
+      const checkbox = wrapper.get('[data-test="invoice-internal-note-enabled"]')
+      expect((checkbox.element as HTMLInputElement).checked).toBe(false)
+      await checkbox.setValue(true)
+      await wrapper.findAll('button').find(b => b.text() === 'settings.save_supplier')!.trigger('click')
+      await flushPromises()
+      expect(m.updateSupplier).toHaveBeenCalledWith(expect.objectContaining({ invoice_internal_note_enabled: true }))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
 describe('Nastavení — zápis v rejstříku anglicky (#486)', () => {
   it('uloží anglické znění vedle českého', async () => {
     m.getSupplier.mockResolvedValue({ ...SUPPLIER, commercial_register: 'Spisová značka C 1', commercial_register_en: null })

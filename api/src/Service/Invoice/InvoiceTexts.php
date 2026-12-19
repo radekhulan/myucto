@@ -14,12 +14,20 @@ use MyInvoice\Infrastructure\Database\Connection;
  *   se ukazuje pod odběratelem místo zakázky a hledá se podle něj. Na PDF, e-mail
  *   ani do ISDOC nejde. Šablona pravidelné fakturace ho nese s placeholdery období
  *   ({@see DescriptionPlaceholders}), do faktury jde vyhodnocený text.
+ * - `internal_note` (#389): delší interní poznámka dokladu, volitelná funkce firmy
+ *   (`supplier.invoice_internal_note_enabled`). Patří do interního pracovního kontextu
+ *   firmy: netiskne se na PDF a nejde do e-mailu, veřejné web faktury, účtenky ani ISDOC.
+ *   Kopie dokladu ji nepřebírá, je to poznámka ke konkrétnímu dokladu.
  *
- * Prázdný text je vždy null, takže doklad bez popisu vypadá jako dosud.
+ * Prázdný text je vždy null, takže doklad bez textů vypadá jako dosud.
  */
 final class InvoiceTexts
 {
     public const DESCRIPTION_MAX = 255;
+    public const INTERNAL_NOTE_MAX = 5000;
+
+    /** Pole, která nikdy neopouští interní kontext firmy (e-mail, veřejné výstupy). */
+    public const INTERNAL_FIELDS = ['invoice_description', 'internal_note'];
 
     /** @throws \InvalidArgumentException */
     public static function description(mixed $value): ?string
@@ -34,6 +42,28 @@ final class InvoiceTexts
             throw new \InvalidArgumentException('Popis faktury může mít nejvýše ' . self::DESCRIPTION_MAX . ' znaků.');
         }
         return $text === '' ? null : $text;
+    }
+
+    /** @throws \InvalidArgumentException */
+    public static function internalNote(mixed $value): ?string
+    {
+        $text = self::text($value, 'Interní poznámka');
+        if ($text !== null && mb_strlen($text) > self::INTERNAL_NOTE_MAX) {
+            throw new \InvalidArgumentException('Interní poznámka může mít nejvýše ' . self::INTERNAL_NOTE_MAX . ' znaků.');
+        }
+        return $text;
+    }
+
+    /**
+     * Doklad pro výstup mimo firmu (proměnné e-mailových šablon včetně vlastních šablon
+     * firmy): bez interních textů.
+     *
+     * @param array<string,mixed> $invoice
+     * @return array<string,mixed>
+     */
+    public static function withoutInternal(array $invoice): array
+    {
+        return array_diff_key($invoice, array_flip(self::INTERNAL_FIELDS));
     }
 
     /**

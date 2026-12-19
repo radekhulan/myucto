@@ -327,6 +327,9 @@ final class ImportIssuedInvoiceAction
                 ), $i);
             }
             InvoiceTexts::carryDescription($this->db, $id, $doc);
+            if ($doc['internal_note'] !== null) {
+                $pdo->prepare('UPDATE invoices SET internal_note = ? WHERE id = ?')->execute([$doc['internal_note'], $id]);
+            }
             if ($headerDimensions !== []) {
                 $this->dimensions->saveDocument($supplierId, 'invoice', $id, $headerDimensions, null);
             }
@@ -506,6 +509,13 @@ final class ImportIssuedInvoiceAction
         } catch (\InvalidArgumentException $e) {
             $errors['invoice_description'][] = $e->getMessage();
         }
+        // Interní poznámka (#389): vlastní popis dokladu pro dohledání, nikam se netiskne.
+        $internalNote = null;
+        try {
+            $internalNote = InvoiceTexts::internalNote($body['internal_note'] ?? null);
+        } catch (\InvalidArgumentException $e) {
+            $errors['internal_note'][] = $e->getMessage();
+        }
         if (($parentInvoiceId !== null || $parentVarsymbol !== '') && $type !== 'credit_note') {
             $errors['parent_invoice_id'][] = 'Opravovanou fakturu lze uvést jen u dobropisu.';
         }
@@ -525,6 +535,7 @@ final class ImportIssuedInvoiceAction
             'note_above_items'        => self::text($body['note_above_items'] ?? null),
             'note_below_items'        => self::text($body['note_below_items'] ?? null),
             'invoice_description'     => $description,
+            'internal_note'           => $internalNote,
             'vat_classification_code' => self::code($body['vat_classification_code'] ?? null),
             'total_without_vat'       => (float) $totals['total_without_vat'],
             'total_vat'               => (float) $totals['total_vat'],

@@ -29095,7 +29095,7 @@
       "updated": "Upraveno",
       "force_updated": "Upraveno (admin force)",
       "tags_changed": "Změněny štítky",
-      "texts_changed": "Změněn popis faktury",
+      "texts_changed": "Změněn popis faktury nebo interní poznámka",
       "issued": "Vystaveno",
       "paid": "Označeno zaplaceno",
       "cancelled": "Stornováno",
@@ -29423,6 +29423,7 @@
       "rounding_mode": "zaokrouhlení",
       "supplier_order_number": "číslo objednávky dodavatele",
       "invoice_description": "popis faktury",
+      "internal_note": "interní poznámka",
       "note_above_items": "poznámka nad položkami",
       "note_below_items": "poznámka pod položkami",
       "discount_percent": "sleva",
@@ -30189,6 +30190,14 @@
       "add": "Přidat popis",
       "edit": "Upravit popis",
       "saved": "Popis faktury uložen."
+    },
+    "internal_note": {
+      "label": "Interní poznámka",
+      "hint": "Jen pro vnitřní potřebu firmy. Netiskne se na PDF a nejde do e-mailu ani na webovou fakturu.",
+      "column": "Interní poznámka",
+      "add": "Přidat interní poznámku",
+      "edit": "Upravit",
+      "saved": "Interní poznámka uložena."
     }
   },
   "status": {
@@ -32632,6 +32641,8 @@
     "dashboard_work_reports_hint": "Rozpracované koncepty vystavených faktur za poslední dva měsíce, které stačí doplnit a vystavit. Vypnutí blok jen skryje, koncepty zůstávají v seznamu vydaných faktur.",
     "tags_enabled": "Používat interní štítky",
     "tags_enabled_hint": "Interní štítky na fakturách a šablonách pravidelné fakturace pro třídění a filtrování.",
+    "invoice_internal_note_enabled": "Interní poznámka u vydaných faktur",
+    "invoice_internal_note_enabled_hint": "Editor faktury nabídne v dalších částech dokladu pole pro interní poznámku, detail ji ukáže a seznam faktur nabídne volitelný sloupec. Hledání v seznamu ji prohledává. Poznámka se netiskne na PDF a nejde do e-mailu, na webovou fakturu ani do ISDOC.",
     "supplier": "Dodavatel",
     "currencies_banks": "Měny + bankovní účty",
     "company_name": "Obchodní jméno",

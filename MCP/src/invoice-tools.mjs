@@ -1113,20 +1113,29 @@ export const INVOICE_TOOLS = [
     name: 'set_invoice_texts',
     api: false,
     apiReason: NOT_IN_CLIENT_CATALOG,
-    title: 'Nastavit popis vydané faktury',
+    title: 'Nastavit popis nebo interní poznámku vydané faktury',
     description:
-      'Změní popis faktury (`invoice_description`), i když už je vystavená nebo zaúčtovaná. Popis je krátký '
-      + 'text pro přehled: v seznamu faktur se ukazuje pod odběratelem místo zakázky a hledá se podle něj. '
-      + 'Na PDF, do e-mailu ani do ISDOC nejde, účty, částky ani DPH se nemění. Prázdný text popis odebere. '
-      + 'U konceptu jde popis měnit i přes `update_invoice`.',
+      'Změní popis faktury (`invoice_description`) nebo interní poznámku (`internal_note`), i když už je '
+      + 'faktura vystavená nebo zaúčtovaná. Popis je krátký text pro přehled: v seznamu faktur se ukazuje pod '
+      + 'odběratelem místo zakázky. Interní poznámka je delší text jen pro firmu. Podle obou se v seznamu hledá. '
+      + 'Na PDF, do e-mailu ani do ISDOC nejdou, účty, částky ani DPH se nemění. Mění se jen zadaná pole, prázdný '
+      + 'text pole vymaže. U konceptu jdou obě pole měnit i přes `update_invoice`.',
     inputSchema: schema({
       id: id('ID faktury.'),
       invoice_description: str('Popis faktury, nejvýše 255 znaků.', { maxLength: 255 }),
-    }, ['id', 'invoice_description']),
+      internal_note: str('Interní poznámka, nejvýše 5000 znaků.', { maxLength: 5000 }),
+    }, ['id']),
     write: true,
-    run: (c, a, tool) => c.post(`/invoices/${seg(a.id)}/texts`, {
-      invoice_description: a.invoice_description === '' ? null : a.invoice_description,
-    }, tool),
+    run: async (c, a, tool) => {
+      const body = {};
+      for (const key of ['invoice_description', 'internal_note']) {
+        if (a[key] !== undefined) body[key] = a[key] === '' ? null : a[key];
+      }
+      if (Object.keys(body).length === 0) {
+        throw new Error('Zadejte `invoice_description` nebo `internal_note`.');
+      }
+      return c.post(`/invoices/${seg(a.id)}/texts`, body, tool);
+    },
   },
   {
     name: 'set_invoice_tags',

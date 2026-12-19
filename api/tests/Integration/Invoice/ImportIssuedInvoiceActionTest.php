@@ -415,6 +415,20 @@ final class ImportIssuedInvoiceActionTest extends TestCase
         self::assertArrayHasKey('invoice_description', $tooLong['body']['error']['fields']);
     }
 
+    /** Interní poznámka (#389) jde vyplnit i importem; bez ní zůstává prázdná. */
+    public function testImportStoresOptionalInternalNote(): void
+    {
+        $withNote = $this->call(['internal_note' => "Objednávka z e-shopu\nplaceno předem"] + $this->payload());
+        self::assertSame(201, $withNote['status'], json_encode($withNote['body'], JSON_UNESCAPED_UNICODE));
+        $row = $this->invoice((int) $withNote['body']['id']);
+        self::assertSame("Objednávka z e-shopu\nplaceno předem", $row['internal_note']);
+        self::assertNull($row['invoice_description']);
+
+        $tooLong = $this->call(['varsymbol' => $this->prefix . '-2', 'internal_note' => str_repeat('x', 5001)] + $this->payload());
+        self::assertSame(422, $tooLong['status']);
+        self::assertArrayHasKey('internal_note', $tooLong['body']['error']['fields']);
+    }
+
     public function testDuplicateNumberReturns409WithExistingId(): void
     {
         $first = $this->call($this->payload());

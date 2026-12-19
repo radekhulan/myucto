@@ -154,6 +154,17 @@ final class InvoiceRepository
         return $this->hasInvoiceDescription;
     }
 
+    /** Interní poznámka (migrace 2479, #389); guard pro instalace pozadu s migrací. */
+    private ?bool $hasInternalNote = null;
+
+    public function supportsInternalNote(): bool
+    {
+        if ($this->hasInternalNote === null) {
+            $this->hasInternalNote = $this->db->hasColumn('invoices', 'internal_note');
+        }
+        return $this->hasInternalNote;
+    }
+
     private function supportsPriceLevel(): bool
     {
         if ($this->hasPriceLevel === null) {
@@ -1333,6 +1344,11 @@ final class InvoiceRepository
                 $or[] = 'i.invoice_description LIKE ?';
                 $params[] = $contains;
             }
+            // Interní poznámka (#389) slouží právě k dohledání dokladu podle vlastního popisu.
+            if ($this->supportsInternalNote()) {
+                $or[] = 'i.internal_note LIKE ?';
+                $params[] = $contains;
+            }
             // Platební VS bez vlastního payment_variable_symbol = číslice z čísla dokladu
             // (VariableSymbolNormalizer::forInvoicePayment) — „20260001" najde „2026-0001".
             $rawQ = trim((string) $filters['q']);
@@ -1425,8 +1441,9 @@ final class InvoiceRepository
 
         $simplified = $this->supportsSimplified() ? 'i.is_simplified' : '0 AS is_simplified';
         $description = $this->supportsInvoiceDescription() ? 'i.invoice_description' : 'NULL AS invoice_description';
+        $internalNote = $this->supportsInternalNote() ? 'i.internal_note' : 'NULL AS internal_note';
         $sql = "SELECT $ossReviewSelect
-                       i.id, i.varsymbol, i.payment_variable_symbol, i.supplier_order_number, {$description},
+                       i.id, i.varsymbol, i.payment_variable_symbol, i.supplier_order_number, {$description}, {$internalNote},
                        i.invoice_type, {$simplified}, i.parent_invoice_id, i.calendar_id, i.recurring_template_id,
                        i.client_id, i.project_id, i.supplier_id,
                        i.issue_date, i.tax_date, i.due_date,
@@ -1787,6 +1804,7 @@ final class InvoiceRepository
         $hasHideCustomer = $hasSimplified && $this->supportsHideCustomer();
         $hasPriceLevel = $this->supportsPriceLevel() && array_key_exists('price_level_id', $data);
         $hasDescription = $this->supportsInvoiceDescription() && array_key_exists('invoice_description', $data);
+        $hasInternalNote = $this->supportsInternalNote() && array_key_exists('internal_note', $data);
         $sql = 'INSERT INTO invoices
             (invoice_type, parent_invoice_id, client_id, project_id, supplier_id, branding_profile_id,
              issue_date, tax_date, due_date, currency_id, reverse_charge, prices_include_vat, language,
@@ -1799,6 +1817,7 @@ final class InvoiceRepository
             . ($hasHideCustomer ? ' hide_customer_on_pdf,' : '')
             . ($hasPriceLevel ? ' price_level_id,' : '')
             . ($hasDescription ? ' invoice_description,' : '')
+            . ($hasInternalNote ? ' internal_note,' : '')
             . ' created_by)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "draft", ?, ?, ?,'
             . ($hasExempt ? ' ?, ?,' : '')
@@ -1807,6 +1826,7 @@ final class InvoiceRepository
             . ($hasHideCustomer ? ' ?,' : '')
             . ($hasPriceLevel ? ' ?,' : '')
             . ($hasDescription ? ' ?,' : '')
+            . ($hasInternalNote ? ' ?,' : '')
             . ' ?)';
 
         $params = [
@@ -1854,6 +1874,9 @@ final class InvoiceRepository
         }
         if ($hasDescription) {
             $params[] = InvoiceTexts::description($data['invoice_description']);
+        }
+        if ($hasInternalNote) {
+            $params[] = InvoiceTexts::internalNote($data['internal_note']);
         }
         $params[] = $userId;
 
@@ -1931,6 +1954,8 @@ final class InvoiceRepository
         // starší klienti API, kteří pole neznají, ho tak tiše nesmažou.
         $hasDescription = $this->supportsInvoiceDescription() && array_key_exists('invoice_description', $data);
         $description = $hasDescription ? InvoiceTexts::description($data['invoice_description']) : null;
+        $hasInternalNote = $this->supportsInternalNote() && array_key_exists('internal_note', $data);
+        $internalNote = $hasInternalNote ? InvoiceTexts::internalNote($data['internal_note']) : null;
         $currentStmt = $this->db->pdo()->prepare(
             'SELECT supplier_id, branding_profile_id, client_id, currency_id, prices_include_vat, invoice_type'
             . ($hasHideCustomer ? ', is_simplified, hide_customer_on_pdf' : '')
@@ -1981,6 +2006,7 @@ final class InvoiceRepository
               . ($hasRoundingMode ? ', rounding_mode = ?' : '')
               . ($hasType ? ', invoice_type = ?' : '')
               . ($hasDescription ? ', invoice_description = ?' : '')
+              . ($hasInternalNote ? ', internal_note = ?' : '')
               . ' WHERE id = ?'
               . ($requireUnbooked ? ' AND booked_at IS NULL' : '');
 
@@ -2026,6 +2052,7 @@ final class InvoiceRepository
         if ($hasRoundingMode) $params[] = $roundingMode;
         if ($hasType) $params[] = (string) $data['invoice_type'];
         if ($hasDescription) $params[] = $description;
+        if ($hasInternalNote) $params[] = $internalNote;
         $params[] = $id;
 
         $update = function () use ($sql, $params, $requireUnbooked, $id): bool {
@@ -2061,7 +2088,7 @@ final class InvoiceRepository
      */
     public function updateTexts(int $invoiceId, int $supplierId, array $texts): void
     {
-        $texts = array_intersect_key($texts, array_flip(['invoice_description']));
+        $texts = array_intersect_key($texts, array_flip(InvoiceTexts::INTERNAL_FIELDS));
         if ($texts === []) {
             return;
         }

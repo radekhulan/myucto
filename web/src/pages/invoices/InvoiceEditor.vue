@@ -142,6 +142,8 @@ import {
 const supplierStore = useSupplierStore()
 const auth = useAuthStore()
 const tagsEnabled = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.tags_enabled === true)
+// Interní poznámka dokladu (#389): volba firmy, výchozí vypnuto. Bez ní pole není a neposílá se.
+const internalNoteEnabled = computed(() => supplierStore.currentSupplier?.invoice_internal_note_enabled === true)
 
 const route = useRoute()
 const router = useRouter()
@@ -1353,6 +1355,7 @@ const form = ref<{
   language: 'cs' | 'en'
   supplier_order_number: string
   invoice_description: string
+  internal_note: string
   payment_variable_symbol: string
   note_above_items: string
   note_below_items: string
@@ -1392,6 +1395,7 @@ const form = ref<{
   language: 'cs',
   supplier_order_number: '',
   invoice_description: '',
+  internal_note: '',
   payment_variable_symbol: '',
   note_above_items: '',
   note_below_items: '',
@@ -1929,6 +1933,7 @@ onMounted(async () => {
       language: inv.language,
       supplier_order_number: inv.supplier_order_number ?? '',
       invoice_description: inv.invoice_description ?? '',
+      internal_note: inv.internal_note ?? '',
       payment_variable_symbol: inv.payment_variable_symbol ?? '',
       note_above_items: inv.note_above_items ?? '',
       note_below_items: inv.note_below_items ?? '',
@@ -3324,6 +3329,7 @@ function buildPayload(items: InvoiceItem[]): InvoicePayload {
       language: form.value.language,
       supplier_order_number: form.value.supplier_order_number.trim() || null,
       invoice_description: form.value.invoice_description.trim() || null,
+      ...(internalNoteEnabled.value ? { internal_note: form.value.internal_note.trim() || null } : {}),
       payment_variable_symbol: form.value.payment_variable_symbol.replace(/\s+/g, '') || null,
       note_above_items: form.value.note_above_items || null,
       note_below_items: form.value.note_below_items || null,
@@ -4864,6 +4870,13 @@ const tipDismissed = ref(false)
           <div data-density-field v-show="showSecondary || form.note_below_items.trim() !== ''" data-density-card class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.note_below') }}</label>
             <textarea v-model="form.note_below_items" rows="2" class="w-full px-3 py-2 border border-neutral-300 rounded-md text-sm"></textarea>
+          </div>
+          <div v-if="internalNoteEnabled" data-density-field v-show="showSecondary || form.internal_note.trim() !== ''" data-density-card
+            class="bg-surface border border-neutral-200 rounded-lg p-5 max-md:p-4 shadow-sm">
+            <label :for="`${pageId}-internal-note`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.internal_note.label') }}</label>
+            <textarea :id="`${pageId}-internal-note`" v-model="form.internal_note" rows="2" maxlength="5000" data-test="invoice-internal-note"
+              class="w-full px-3 py-2 border border-neutral-300 rounded-md text-sm"></textarea>
+            <p class="text-xs text-neutral-500 mt-1">{{ t('invoice.internal_note.hint') }}</p>
           </div>
         </div>
 

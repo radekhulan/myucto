@@ -131,6 +131,7 @@ test('jednoduché nástroje volají správnou cestu se správným tělem', async
     ['set_invoice_texts', { id: 42, invoice_description: 'Hosting leden 2026' },
       'POST', '/invoices/42/texts', { invoice_description: 'Hosting leden 2026' }],
     ['set_invoice_texts', { id: 42, invoice_description: '' }, 'POST', '/invoices/42/texts', { invoice_description: null }],
+    ['set_invoice_texts', { id: 42, internal_note: 'Platí přes leasing' }, 'POST', '/invoices/42/texts', { internal_note: 'Platí přes leasing' }],
   ];
   for (const [name, args, method, path, body] of cases) {
     const client = new FakeClient();
@@ -232,6 +233,12 @@ test('mazání a storno odmítnou doklad ve špatném stavu ještě před zápis
     await assert.rejects(run(client, name, args), message, name);
     assert.deepEqual(client.writes(), [], name);
   }
+});
+
+test('set_invoice_texts bez pole nic nezapíše', async () => {
+  const client = new FakeClient();
+  await assert.rejects(run(client, 'set_invoice_texts', { id: 42 }), /invoice_description.*internal_note/);
+  assert.deepEqual(client.writes(), []);
 });
 
 test('smazání neexistující platby nic nezapíše', async () => {

@@ -51,6 +51,23 @@ final class InvoiceTextsTest extends TestCase
         self::assertSame(InvoiceTexts::DESCRIPTION_MAX, mb_strlen((string) $text));
     }
 
+    public function testInternalNoteKeepsLinesAndLimitsLength(): void
+    {
+        self::assertSame("Řádek 1\nŘádek 2", InvoiceTexts::internalNote("  Řádek 1\nŘádek 2  "));
+        self::assertNull(InvoiceTexts::internalNote(''));
+        self::assertSame(str_repeat('ž', 5000), InvoiceTexts::internalNote(str_repeat('ž', 5000)));
+        $this->expectException(\InvalidArgumentException::class);
+        InvoiceTexts::internalNote(str_repeat('x', 5001));
+    }
+
+    public function testWithoutInternalDropsOnlyInternalTexts(): void
+    {
+        self::assertSame(
+            ['id' => 7, 'note_below_items' => 'Pro zákazníka'],
+            InvoiceTexts::withoutInternal(['id' => 7, 'note_below_items' => 'Pro zákazníka', 'invoice_description' => 'Popis', 'internal_note' => 'Tajné']),
+        );
+    }
+
     public function testTemplateRejectsUnknownPlaceholderAndLength(): void
     {
         self::assertSame([], InvoiceTexts::templateDescriptionErrors('Hosting {MMMM} {YYYY}'));

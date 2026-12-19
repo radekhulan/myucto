@@ -8,7 +8,8 @@ import type { InvoicePayload } from '@/api/invoices'
 import { useSupplierStore } from '@/stores/supplier'
 
 // Popis faktury (#522): nepovinné pole v hlavičce editoru. Prázdné se posílá jako null,
-// vyplněné oříznuté.
+// vyplněné oříznuté. Interní poznámka (#389) je volba firmy: bez ní pole není a klíč se
+// neposílá (server uloženou poznámku nechá být).
 
 const m = vi.hoisted(() => ({
   create: vi.fn(),
@@ -53,12 +54,12 @@ vi.mock('@/stores/auth', () => ({
 import InvoiceEditor from '../InvoiceEditor.vue'
 
 interface EditorVm {
-  form: { invoice_description: string }
+  form: { invoice_description: string; internal_note: string }
   buildPayload: (items: never[]) => InvoicePayload
   saveDocument: (payload: InvoicePayload) => Promise<void>
 }
 
-async function mountEditor(tagsEnabled = true) {
+async function mountEditor(tagsEnabled = true, internalNoteEnabled = false) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -77,7 +78,7 @@ async function mountEditor(tagsEnabled = true) {
     },
   })
   useSupplierStore().setAvailable(
-    [{ id: 1, company_name: 'Syntetická firma', accounting_mode: 'double_entry', tags_enabled: tagsEnabled } as unknown as SupplierBrief],
+    [{ id: 1, company_name: 'Syntetická firma', accounting_mode: 'double_entry', tags_enabled: tagsEnabled, invoice_internal_note_enabled: internalNoteEnabled } as unknown as SupplierBrief],
     1,
     true,
   )
@@ -99,6 +100,25 @@ describe('InvoiceEditor.vue (vydané) - popis faktury', () => {
     await wrapper.find('[data-test="invoice-description"]').setValue('  Hosting leden 2026  ')
     const vm = wrapper.vm as unknown as EditorVm
     expect(vm.buildPayload([]).invoice_description).toBe('Hosting leden 2026')
+    wrapper.unmount()
+  })
+})
+
+describe('InvoiceEditor.vue (vydané) - interní poznámka', () => {
+  it('bez zapnuté volby pole neukáže a poznámku neposílá', async () => {
+    const wrapper = await mountEditor(true, false)
+    expect(wrapper.find('[data-test="invoice-internal-note"]').exists()).toBe(false)
+    expect('internal_note' in (wrapper.vm as unknown as EditorVm).buildPayload([])).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('se zapnutou volbou pole ukáže a poznámku pošle', async () => {
+    const wrapper = await mountEditor(true, true)
+    await wrapper.get('[data-test="invoice-internal-note"]').setValue('  Platí přes leasing\nkontakt pan Novák ')
+    const vm = wrapper.vm as unknown as EditorVm
+    expect(vm.buildPayload([]).internal_note).toBe('Platí přes leasing\nkontakt pan Novák')
+    vm.form.internal_note = ''
+    expect(vm.buildPayload([]).internal_note).toBeNull()
     wrapper.unmount()
   })
 })

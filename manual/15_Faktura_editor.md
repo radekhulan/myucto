@@ -1142,6 +1142,24 @@ položkami** zapněte **Předvyplňovat poznámku pod položkami** a vyplňte te
 > úplného uhrazení majetkem dodavatele. Při zpožděné úhradě Vám budeme účtovat penále ve výši
 > 0,05 % za každý započatý den prodlení.“
 
+#### Interní poznámka
+
+Firma, která si v `Firma → Nastavení` na záložce **Fakturace** zapne volbu **Interní
+poznámka u vydaných faktur** (výchozí vypnuto), má pod poznámkami pole **Interní poznámka**
+(na telefonu v části **Další části dokladu**). Slouží jen pro vnitřní potřebu firmy, třeba
+„platí přes leasing, kontakt pan Novák" nebo vlastní označení pro pozdější dohledání. Může mít
+nejvýše 5 000 znaků a více řádků.
+
+- Netiskne se na PDF a nejde do e-mailu, na webovou fakturu, do účtenky ani do ISDOC.
+- Detail faktury ji ukáže pod odběratelem. U vystavené, zaúčtované i stornované faktury ji
+  upravíte odkazem **Přidat interní poznámku** nebo **Upravit**, bez úpravy dokladu. Do historie
+  dokladu se zapíše jen to, že se poznámka změnila, ne její text.
+- V seznamu faktur jde zapnout sloupec **Interní poznámka** a pole **Hledat** ji prohledává
+  ([§ 14.11.9](14_Faktury.md#14119-vyhledavani)).
+- Kopie faktury ji nepřebírá, patří ke konkrétnímu dokladu. Vyplnit jde i importem vydaných
+  faktur, přes REST API (`internal_note`) a MCP.
+- Po vypnutí volby aplikace poznámku skryje, uložený text zůstává a po zapnutí se znovu ukáže.
+
 #### Vyúčtování s částkou k vyplacení
 
 Někdy odpočty na faktuře převáží plnění: zákazníkovi dodáte zboží za 892 Kč, ale zároveň od

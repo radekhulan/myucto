@@ -10,6 +10,7 @@ use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Invoice\InvoiceRetention;
 use MyInvoice\Service\Invoice\InvoicePaidState;
 use MyInvoice\Service\Invoice\InvoicePublicLinkService;
+use MyInvoice\Service\Invoice\InvoiceTexts;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
 use MyInvoice\Service\Qr\PaymentQrDueDate;
 use MyInvoice\Service\Qr\QrPaymentGenerator;
@@ -54,7 +55,8 @@ final class InvoiceEmailVarsBuilder
         }
 
         return [
-            'invoice'        => $invoice,
+            // Interní texty (#389, #522) nejdou ani do vlastních e-mailových šablon firmy.
+            'invoice'        => InvoiceTexts::withoutInternal($invoice),
             'client_name'    => $invoice['client_company_name'] ?? '',
             // Upomínka po částečné úhradě (#89) chce jen zbývající dluh. Je-li faktura
             // "paid" (InvoicePaymentService::TOLERANCE), zůstatek do 0,05 Kč se nezobrazuje.
@@ -126,7 +128,8 @@ final class InvoiceEmailVarsBuilder
             'intro'          => $intro,
             'intro_prefix'   => $intro_prefix,
             'intro_plain'    => $intro_plain,
-            'invoice'        => $invoice,
+            // Interní texty (#389, #522) nejdou ani do vlastních e-mailových šablon firmy.
+            'invoice'        => InvoiceTexts::withoutInternal($invoice),
             'client_name'    => $invoice['client_company_name'] ?? '',
             'amount_to_pay'  => $amount,
             // Zaplacená faktura ukazuje „Uhrazeno" se zaplacenou částkou, ne „K úhradě 0,00".
