@@ -358,6 +358,24 @@ test('rozdělená splátka úvěru: jistina dává částku dokladu, složky č�
   ]);
 });
 
+test('náhrada kalendáře zachová uznatelnou část úroku zadanou v aplikaci a pošle i novou', async () => {
+  const client = new FakeClient({
+    'GET /accounting/other-items/12': draft(),
+    'GET /accounting/other-items/12/installments': { items: [
+      { id: 1, due_on: '2094-02-15', interest_amount: '100.00', deductible_interest_amount: '80.00' },
+      { id: 2, due_on: '2094-03-15', interest_amount: '50.00', deductible_interest_amount: null },
+    ] },
+  });
+  await tool('set_other_item_installments').run(client, { item_id: 12, installments: [
+    { due_on: '2094-02-15', amount: 6100, principal_amount: 6000, interest_amount: 100 },
+    { due_on: '2094-03-15', amount: 6050, principal_amount: 6000, interest_amount: 50, deductible_interest_amount: 40 },
+  ] }, 's');
+  assert.deepEqual(writes(client)[0].body.items, [
+    { due_on: '2094-02-15', amount: 6100, principal_amount: 6000, interest_amount: 100, fee_amount: 0, deductible_interest_amount: '80.00' },
+    { due_on: '2094-03-15', amount: 6050, principal_amount: 6000, interest_amount: 50, fee_amount: 0, deductible_interest_amount: 40 },
+  ]);
+});
+
 test('zrušení splátkového kalendáře vyžaduje potvrzení a pošle prázdný seznam', async () => {
   const client = new FakeClient({
     'GET /accounting/other-items/12': draft(),
