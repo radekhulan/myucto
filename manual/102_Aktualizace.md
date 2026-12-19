@@ -62,9 +62,11 @@ konkrétní postup závisí na typu instalace.
 **Jak poznáte, že je hotovo:** Stránka ukáže **Upgrade úspěšně dokončen**
 s časem **Dokončeno** a **Aktuální verze** odpovídá nové verzi.
 
-Neběží-li watcher, stav zůstane navždy na **Upgrade probíhá…**. Spusťte
-aktualizaci ručně podle [§ 102.8.4.4](#102844-pokud-watcher-nebezi) a stav
-uvolněte tlačítkem **Zrušit / odblokovat**.
+Neběží-li watcher, stránka to ukáže upozorněním **Watcher aktualizací na
+hostu neběží** a u zařazeného upgradu po 2 minutách výzvou **Watcher
+neodpovídá, aktualizaci spusťte ručně**. Spusťte aktualizaci ručně podle
+[§ 102.8.4.4](#102844-pokud-watcher-nebezi) a stav uvolněte tlačítkem
+**Zrušit / odblokovat**.
 
 ## 102.4 Krok za krokem: aktualizace nativní instalace
 
@@ -116,7 +118,8 @@ migrace.
 <!-- cols: 30 34 36 -->
 | Co vidíte | Proč | Co udělat |
 |---|---|---|
-| **Upgrade probíhá…** věčně | Neběží update watcher | Spusťte aktualizaci ručně a stav uvolněte (**Zrušit / odblokovat**) |
+| **Watcher aktualizací na hostu neběží** | Watcher není zaregistrovaný, neběží, nebo jde o starší verzi bez hlášení stavu | Zaregistrujte ho (`sudo bash cmd/docker-install-watcher.sh`), nebo aktualizujte ručně |
+| **Watcher neodpovídá, aktualizaci spusťte ručně** | Upgrade čeká a update watcher se nehlásí | Spusťte aktualizaci ručně a stav uvolněte (**Zrušit / odblokovat**) |
 | **Automatickou aktualizaci teď nelze spustit** | Preflight našel chybějící práva, místo, PHP CLI nebo zakázanou funkci `exec` v `disable_functions` | Odstraňte uvedené důvody, nebo použijte ruční postup |
 | **Upgrade selhal**, krok `verify` | Neshoda SHA-256, poškozené stažení | Zkuste znovu, případně stáhněte bundle ručně |
 | **Upgrade selhal**, krok `swap` | Zamčené soubory | Rollback proběhne sám; chybějící soubory vraťte ze zálohy |
@@ -186,6 +189,12 @@ upgrade ale provádí host-side watcher** - proces běžící mimo container,
 který má přístup k `docker compose` na hostu a přes `docker compose exec`
 čte/píše do storage volume.
 
+Instalátor `docker-ghcr.sh` watcher na Linuxu zaregistruje jako službu
+systemd sám (viz [Instalace - Docker](03_Instalace_Docker.md), § 3.5.1).
+Zda watcher běží, pozná stránka podle jeho pravidelného hlášení; když se
+nehlásí, upozorní na to ještě před kliknutím na **Aktualizovat**
+(viz [102.8.4.4](#102844-pokud-watcher-nebezi)).
+
 #### 102.8.4.1 Test režim (jednorázově, ve foregroundu)
 
 Než nainstalujete watcher jako daemon, otestujte ho ručně v PowerShell /
@@ -210,7 +219,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File cmd\docker-update-watcher.ps1
 > i z jiného adresáře než `C:\inetpub\myucto` a na strojích, kde je jen
 > PowerShell 7 (`pwsh`).
 
-Uvidíte `[watcher] start, polling storage/upgrade-requested.json inside
+Uvidíte `[watcher] start, polling upgrade-requested.json inside
 container every 30s` - watcher poslouchá. Klikněte v UI na **Aktualizovat**
 a do 30 s zachytí flag, spustí `docker-update.{sh,ps1}`, výsledek napíše
 do kontejneru. Watcher zastavíte `Ctrl+C`.
@@ -219,26 +228,22 @@ do kontejneru. Watcher zastavíte `Ctrl+C`.
 
 ##### Linux - systemd unit
 
+Službu `myucto-update-watcher` založí skript ve složce instalace:
+
 ```bash
-sudo tee /etc/systemd/system/myucto-update-watcher.service <<'EOF'
-[Unit]
-Description=MyUcto update watcher
-After=docker.service
+# klon repozitáře
+sudo bash cmd/docker-install-watcher.sh
 
-[Service]
-Type=simple
-WorkingDirectory=/opt/myucto
-ExecStart=/opt/myucto/cmd/docker-update-watcher.sh
-Restart=always
-User=root
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-sudo systemctl daemon-reload
-sudo systemctl enable --now myucto-update-watcher
+# instalace bez klonu (složka s docker-compose.production.yml)
+sudo ./docker-install-watcher.sh
 ```
+
+Jednotka má `WorkingDirectory` ve složce instalace, `ExecStart` na
+absolutní cestu k watcheru, `Restart=always` a závislost na
+`docker.service`. Skript je idempotentní, službu restartuje jen při změně
+jednotky nebo když neběží. Bez práv roota nebo bez systemd vypíše přesné
+příkazy pro ruční registraci a skončí bez chyby. Odebrání:
+`sudo bash cmd/docker-install-watcher.sh --uninstall`.
 
 Logy: `journalctl -u myucto-update-watcher -f`.
 
@@ -265,11 +270,15 @@ Stop: `schtasks /end /tn "MyUcto Update Watcher"`.
 
 #### 102.8.4.3 Co watcher dělá
 
-1. Každých 30 s: `docker compose exec -T app test -f storage/upgrade-requested.json`.
+1. Každých 30 s jedním `docker compose exec` zapíše hlášení stavu
+   `storage/upgrade-watcher.json` (čas, interval, PID) a otestuje, jestli
+   existuje `storage/upgrade-requested.json`. Neběží-li kontejner, počká
+   na další kolo a compose soubor i cestu ke storage zjistí znovu.
 2. Když ho najde → přečte `target_version` přes `cat`, přejmenuje na
    `upgrade-inflight.json` přes `mv` uvnitř kontejneru (zámek proti
    double-triggeru).
-3. Spustí na hostu `cmd/docker-update.{sh,ps1}` - ten dělá:
+3. Spustí na hostu `docker-update.{sh,ps1}` ze své složky (v klonu
+   `cmd/`, v instalaci bez klonu složka s compose souborem) - ten dělá:
    - `docker compose pull` (registry mode) nebo `git pull && build` (source mode)
    - `docker compose up -d` (restart stacku)
    - `php api/bin/migrate.php` (pending migrace)
@@ -284,24 +293,41 @@ Stop: `schtasks /end /tn "MyUcto Update Watcher"`.
 
 #### 102.8.4.4 Pokud watcher neběží
 
-UI sice flag soubor zapíše, ale nikdo ho nezpracuje (UI zůstane věčně
-ve stavu „Upgrade probíhá…"). Spusťte na hostu ručně:
+Stránka **Systém → Aktualizace** čte hlášení watcheru
+`storage/upgrade-watcher.json`:
+
+- **Watcher se nehlásí** déle než 2 minuty (nebo trojnásobek svého
+  intervalu): nad tlačítkem **Aktualizovat** se objeví upozornění
+  „Watcher aktualizací na hostu neběží" s příkazy pro registraci služby
+  a ruční aktualizaci. Totéž uvidíte u watcheru starší verze, který
+  hlášení stavu nepíše. Tlačítko zůstává funkční, s takovým watcherem
+  upgrade proběhne.
+- **Upgrade čeká a watcher neodpovídá:** když příznak čeká déle než
+  2 minuty a watcher se nehlásí, stránka místo „Upgrade probíhá…" ukáže
+  „Watcher neodpovídá, aktualizaci spusťte ručně". Po ruční aktualizaci
+  příznak zrušte tlačítkem **Zrušit / odblokovat**. Nezrušený příznak
+  aplikace sama zahodí po 15 minutách nebo ve chvíli, kdy běží cílová verze.
+- Během samotného upgradu watcher nehlásí (kontejner se restartuje);
+  stránka ho do zápisu výsledku, nejdéle 30 minut, považuje za aktivní.
+
+Ruční aktualizace ve složce instalace:
 
 ```bash
-# Linux / macOS
+# Linux / macOS - klon repozitáře
 cd /opt/myucto
 bash cmd/docker-update.sh
-docker compose -f docker-compose.production.yml exec app rm -f storage/upgrade-requested.json
+
+# Linux - instalace bez klonu (složka s docker-compose.production.yml)
+bash docker-update.sh
 ```
 
 ```powershell
 # Windows
 cd C:\inetpub\myucto
-.\cmd\docker-update.ps1
-docker compose -f docker-compose.production.yml exec app rm -f storage/upgrade-requested.json
+pwsh -NoProfile -ExecutionPolicy Bypass -File cmd\docker-update.ps1
 ```
 
-(Pokud nepoužíváte production compose, vynechejte `-f docker-compose.production.yml`.)
+Watcher pak zaregistrujte podle [102.8.4.2](#102842-instalace-watcheru-jako-daemon-na-produkci).
 
 ### 102.8.5 Persistentní data v Dockeru
 

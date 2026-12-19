@@ -36,6 +36,34 @@ const isAdmin = computed(() => auth.isSuperadmin)
  */
 const isManaged = computed(() => auth.isManagedInstallation)
 
+/**
+ * Docker: host-side watcher se nehlásí (neběží, nebo starší verze bez heartbeatu).
+ * Bez něj tlačítko Aktualizovat jen zařadí upgrade do fronty, proto upozorníme
+ * předem a nabídneme registraci služby nebo ruční aktualizaci.
+ */
+const watcherMissing = computed(
+  () =>
+    !isManaged.value &&
+    status.value?.environment === 'docker' &&
+    !!status.value.docker_watcher &&
+    !status.value.docker_watcher.alive,
+)
+
+/** Příznak upgradu čeká a watcher na hostu neodpovídá: aktualizace jen ručně. */
+const watcherStalled = computed(
+  () => !isManaged.value && status.value?.upgrade_watcher_stalled === true,
+)
+
+const watcherCommands = computed(() => [
+  { label: t('updates.watcher_cmd_install'), cmd: 'sudo bash cmd/docker-install-watcher.sh' },
+  { label: t('updates.watcher_cmd_install_standalone'), cmd: 'sudo ./docker-install-watcher.sh' },
+  { label: t('updates.watcher_cmd_manual'), cmd: 'bash cmd/docker-update.sh' },
+  {
+    label: t('updates.watcher_cmd_windows'),
+    cmd: 'pwsh -NoProfile -ExecutionPolicy Bypass -File cmd\\docker-update.ps1',
+  },
+])
+
 /** Nativní instalace umí update provést sama (Docker jede přes host watcher). */
 const nativeAuto = computed(
   () => status.value?.environment === 'native' && preflight.value?.ok === true,
@@ -302,6 +330,30 @@ function fmtDate(s?: string | null): string {
           </div>
         </div>
 
+        <div
+          v-if="watcherMissing && !status.upgrade_in_progress"
+          class="mt-5 rounded-md border border-warning-200 bg-warning-50 p-3 text-sm"
+          data-testid="update-watcher-missing"
+        >
+          <div class="font-medium text-warning-900">{{ t('updates.watcher_missing_title') }}</div>
+          <p class="mt-1 text-warning-800">
+            {{ status.docker_watcher?.seen && status.docker_watcher.heartbeat_at
+              ? t('updates.watcher_missing_stale', { time: fmtDate(status.docker_watcher.heartbeat_at) })
+              : t('updates.watcher_missing_never') }}
+          </p>
+          <p class="mt-2 text-warning-800">{{ t('updates.watcher_missing_hint') }}</p>
+          <ul class="mt-1.5 space-y-1.5">
+            <li v-for="c in watcherCommands" :key="c.cmd">
+              <div class="text-xs text-warning-800">{{ c.label }}</div>
+              <code class="mt-0.5 block overflow-x-auto whitespace-pre rounded bg-neutral-900 px-2 py-1 font-mono text-xs text-neutral-100">{{ c.cmd }}</code>
+            </li>
+          </ul>
+          <a href="/manual?ch=102_Aktualizace" target="_blank" rel="noopener"
+            class="mt-2 inline-block text-xs text-primary-600 hover:text-primary-800 hover:underline">
+            {{ t('updates.watcher_manual_link') }} →
+          </a>
+        </div>
+
         <div class="mt-5 flex flex-wrap gap-2">
           <button
             v-if="!isManaged"
@@ -388,6 +440,24 @@ function fmtDate(s?: string | null): string {
             ></div>
           </div>
           <p class="text-xs text-neutral-500 mt-2">{{ t('updates.step_' + status.upgrade_progress.step) }}</p>
+        </div>
+        <div
+          v-if="watcherStalled"
+          class="mt-3 rounded-md border border-warning-200 bg-warning-50 p-3 text-sm"
+          data-testid="update-watcher-stalled"
+        >
+          <div class="font-medium text-warning-900">{{ t('updates.watcher_stalled_title') }}</div>
+          <p class="mt-1 text-warning-800">{{ t('updates.watcher_stalled_text') }}</p>
+          <ul class="mt-1.5 space-y-1.5">
+            <li v-for="c in watcherCommands" :key="c.cmd">
+              <div class="text-xs text-warning-800">{{ c.label }}</div>
+              <code class="mt-0.5 block overflow-x-auto whitespace-pre rounded bg-neutral-900 px-2 py-1 font-mono text-xs text-neutral-100">{{ c.cmd }}</code>
+            </li>
+          </ul>
+          <a href="/manual?ch=102_Aktualizace" target="_blank" rel="noopener"
+            class="mt-2 inline-block text-xs text-primary-600 hover:text-primary-800 hover:underline">
+            {{ t('updates.watcher_manual_link') }} →
+          </a>
         </div>
         <div v-if="!isManaged" class="mt-3 pt-3 border-t border-primary-200/60 flex items-center gap-3 flex-wrap">
           <button type="button" @click="cancelStuckUpgrade" :disabled="cancelling"

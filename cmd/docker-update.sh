@@ -15,8 +15,26 @@
 # Idempotent — safe to re-run. Volumes (DB data) persist; backup is your responsibility.
 set -Eeuo pipefail
 
-PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Skript se pouští ze dvou umístění (stejně jako docker-ghcr.sh):
+#   a) klon repa: cmd/docker-update.sh, compose soubor o úroveň výš,
+#   b) instalace bez klonu: vedle docker-compose.production.yml v jedné složce.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "${SCRIPT_DIR}/docker-compose.production.yml" || -f "${SCRIPT_DIR}/docker-compose.yml" ]]; then
+  PROJECT_ROOT="${SCRIPT_DIR}"
+else
+  PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+fi
 cd "$PROJECT_ROOT"
+
+# Pomocné knihovny: klon má cmd/lib/, instalace bez klonu je má v lib/ nebo
+# přímo vedle skriptu (stahuje je tam docker-ghcr.sh).
+find_helper() {
+  local c
+  for c in "${PROJECT_ROOT}/cmd/lib/$1" "${SCRIPT_DIR}/lib/$1" "${SCRIPT_DIR}/$1"; do
+    if [[ -f "$c" ]]; then printf '%s\n' "$c"; return 0; fi
+  done
+  return 1
+}
 
 # Žádné tiché selhání (issue #14): dřív se dalo skončit uprostřed updatu bez
 # jediného řádku výstupu (např. `x=$(… | grep …)`, kde grep nic nenašel → pod
@@ -44,12 +62,15 @@ fi
 # takže hodnota s mezerou bez uvozovek (`MYINVOICE_SMTP_FROM_NAME=Jan Novak`)
 # shell rozsekala a zbytek se pokusil spustit jako příkaz → update umřel hned
 # tady. Navíc to byl RCE vektor (`.env` = spustitelný kód).
-if [[ ! -f "${PROJECT_ROOT}/cmd/lib/env-load.sh" ]]; then
+ENV_LOADER="$(find_helper env-load.sh || true)"
+if [[ -z "$ENV_LOADER" ]]; then
   echo "ERROR: chybí cmd/lib/env-load.sh — instalace je neúplná, dotáhni repo (git pull)." >&2
+  echo "       V instalaci bez klonu ho stáhni vedle skriptu:" >&2
+  echo "       curl -O https://raw.githubusercontent.com/radekhulan/myucto/master/cmd/lib/env-load.sh" >&2
   exit 1
 fi
 # shellcheck source=lib/env-load.sh
-. "${PROJECT_ROOT}/cmd/lib/env-load.sh"
+. "$ENV_LOADER"
 dotenv_load ./.env
 
 # Detect mode z IMAGE běžícího app kontejneru (autoritativní — nezávisí na tom,
@@ -132,12 +153,15 @@ if [[ "${MODE}" == "source" ]]; then
 else
   requested_version="${MYINVOICE_TARGET_VERSION:-}"
   if [[ "$requested_version" =~ ^v?[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$ ]]; then
-    if [[ ! -f "${PROJECT_ROOT}/cmd/lib/image-tag.sh" ]]; then
+    IMAGE_TAG_LIB="$(find_helper image-tag.sh || true)"
+    if [[ -z "$IMAGE_TAG_LIB" ]]; then
       echo "ERROR: Chybí cmd/lib/image-tag.sh, dotáhni repo." >&2
+      echo "       V instalaci bez klonu ho stáhni vedle skriptu:" >&2
+      echo "       curl -O https://raw.githubusercontent.com/radekhulan/myucto/master/cmd/lib/image-tag.sh" >&2
       exit 1
     fi
     # shellcheck source=lib/image-tag.sh
-    . "${PROJECT_ROOT}/cmd/lib/image-tag.sh"
+    . "$IMAGE_TAG_LIB"
     bump="$("${DC[@]}" config | image_tag_bump - "$requested_version")"
     if [[ -n "$bump" ]]; then
       if [[ -n "$COMPOSE_ARGS" ]]; then
@@ -204,7 +228,12 @@ if [[ "$has_old" == "true" ]] && [[ "$has_new" == "false" ]]; then
   echo "#  Staré volumes NEMAZÁM — po ověření je smaž ručně příkazy z výpisu."
   echo "############################################################"
   echo ""
-  bash "$PROJECT_ROOT/cmd/docker-migrate-volumes.sh"
+  if [[ ! -f "${SCRIPT_DIR}/docker-migrate-volumes.sh" ]]; then
+    echo "ERROR: Chybí docker-migrate-volumes.sh vedle tohoto skriptu." >&2
+    echo "       Stáhni ho: curl -O https://raw.githubusercontent.com/radekhulan/myucto/master/cmd/docker-migrate-volumes.sh" >&2
+    exit 1
+  fi
+  bash "${SCRIPT_DIR}/docker-migrate-volumes.sh"
   echo ""
 fi
 

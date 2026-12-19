@@ -207,16 +207,54 @@ YAML . "\n");
         );
     }
 
+    /**
+     * Instalace bez klonu (manuál § 3.5.1) má docker-update a jeho knihovny
+     * v jedné složce s compose souborem. Watcher z UI ho spouští odtamtud.
+     */
+    #[DataProvider('standaloneProvider')]
+    public function testStandaloneUpdaterFindsHelpersNextToItself(string $script): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('Zástupný curl.exe je spustitelný skript pro Unix.');
+        }
+        if ($script === 'sh') {
+            $this->bashOrSkip();
+        } else {
+            $this->pwshOrSkip();
+        }
+        foreach (['curl', 'curl.exe'] as $curl) {
+            file_put_contents($this->tmp . '/' . $curl, "#!/usr/bin/env bash\nexit 0\n");
+            chmod($this->tmp . '/' . $curl, 0755);
+        }
+
+        [$out, $err, $rc] = $this->runUpdaterFixture($script, '6.71.0', true);
+
+        self::assertSame(0, $rc, $out . $err);
+        self::assertStringContainsString('Update complete', $out . $err);
+        self::assertDirectoryDoesNotExist($this->tmp . '/cmd');
+        self::assertStringContainsString("myucto:6.71.0' # pin", (string) file_get_contents($this->tmp . '/app-started'));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function standaloneProvider(): array
+    {
+        return ['bash' => ['sh'], 'PowerShell' => ['ps1']];
+    }
+
     /** @return array{0:string,1:string,2:int} */
-    private function runUpdaterFixture(string $script, string $scenario): array
+    private function runUpdaterFixture(string $script, string $scenario, bool $standalone = false): array
     {
         $compose = $this->tmp . '/docker-compose.production.yml';
         copy($this->tmp . '/multi.yml', $compose);
         file_put_contents($this->tmp . '/.env', "APP_PORT=58120\nDB_PORT=58121\n");
-        mkdir($this->tmp . '/cmd/lib', 0775, true);
-        copy($this->root . '/cmd/docker-update.' . $script, $this->tmp . '/cmd/docker-update.' . $script);
+        $scriptDir = $standalone ? $this->tmp : $this->tmp . '/cmd';
+        $libDir = $standalone ? $this->tmp : $this->tmp . '/cmd/lib';
+        if (!is_dir($libDir)) {
+            mkdir($libDir, 0775, true);
+        }
+        copy($this->root . '/cmd/docker-update.' . $script, $scriptDir . '/docker-update.' . $script);
         foreach (['env-load', 'image-tag'] as $lib) {
-            copy($this->root . '/cmd/lib/' . $lib . '.' . $script, $this->tmp . '/cmd/lib/' . $lib . '.' . $script);
+            copy($this->root . '/cmd/lib/' . $lib . '.' . $script, $libDir . '/' . $lib . '.' . $script);
         }
 
         $stub = $this->tmp . '/docker-stub.php';
@@ -266,7 +304,8 @@ PHP);
         [$docker, $err, $rc] = $this->runProcess($lookup, $env);
         self::assertSame(0, $rc, $err);
         self::assertStringStartsWith('myucto-image-tag-', basename(dirname(trim(str_replace('\\', '/', $docker)))));
-        $command = $script === 'sh' ? 'bash cmd/docker-update.sh' : 'pwsh -NoProfile -File cmd/docker-update.ps1';
+        $prefix = $standalone ? '' : 'cmd/';
+        $command = $script === 'sh' ? 'bash ' . $prefix . 'docker-update.sh' : 'pwsh -NoProfile -File ' . $prefix . 'docker-update.ps1';
 
         return $this->runProcess($command, $env);
     }
@@ -275,7 +314,7 @@ PHP);
     public function testWatchersPassTargetVersionToUpdateScript(): void
     {
         self::assertMatchesRegularExpression(
-            '/MYINVOICE_TARGET_VERSION="\$TARGET" bash "\$PROJECT_ROOT\/cmd\/docker-update\.sh"/',
+            '/MYINVOICE_TARGET_VERSION="\$TARGET" bash "\$SCRIPT_DIR\/docker-update\.sh"/',
             (string) file_get_contents($this->root . '/cmd/docker-update-watcher.sh'),
         );
         self::assertStringContainsString(

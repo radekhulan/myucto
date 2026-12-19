@@ -28,6 +28,23 @@ export interface UpdateStatus {
     log_path?: string
     backup_path?: string
   } | null
+  /**
+   * Heartbeat host-side watcheru Docker aktualizací (jen Docker, jinak null).
+   * `seen = false`: watcher se neohlásil (neběží, nebo starší verze bez heartbeatu).
+   */
+  docker_watcher?: DockerWatcherStatus | null
+  /** Příznak upgradu čeká přes 2 minuty a watcher se nehlásí. */
+  upgrade_watcher_stalled?: boolean
+}
+
+export interface DockerWatcherStatus {
+  seen: boolean
+  alive: boolean
+  /** Watcher právě provádí upgrade (heartbeat během restartu kontejneru nepíše). */
+  busy: boolean
+  heartbeat_at: string | null
+  interval_s: number | null
+  age_s: number | null
 }
 
 export interface UpdateTriggerResponse {
@@ -39,6 +56,8 @@ export interface UpdateTriggerResponse {
   /** Proč automatická cesta nešla (u `manual_required`). */
   blockers?: string[]
   warnings?: string[]
+  /** Docker: hlásí se host-side watcher? */
+  watcher_alive?: boolean
 }
 
 /** Umí tahle instalace nativní auto-update z release bundlu? */

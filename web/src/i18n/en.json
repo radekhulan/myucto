@@ -27993,7 +27993,7 @@
     "how_it_works": "How upgrades work",
     "how_docker_title": "Docker installation",
     "how_docker_desc": "Clicking 'Update' writes a flag file `storage/upgrade-requested.json`. A host-side watcher (`cmd/docker-update-watcher.(sh/ps1)` as systemd unit / Scheduled Task) picks it up and runs `cmd/docker-update.(sh/ps1)` — pulling the new image, restarting the stack, running migrations. The result and log appear on this page.",
-    "how_docker_setup": "If the watcher is not yet installed, follow § 19.4 of the manual (systemd unit on Linux, Scheduled Task on Windows). Without the watcher, run on the host manually after clicking 'Update':",
+    "how_docker_setup": "On Linux, register the watcher as a service with `sudo bash cmd/docker-install-watcher.sh` (`sudo ./docker-install-watcher.sh` in an install without a clone); on Windows, as a scheduled task following chapter 102 Updates of the manual. Without the watcher, run on the host manually after clicking 'Update':",
     "how_native_title": "Native installation",
     "how_native_desc": "Clicking \"Update\" downloads the production bundle from the GitHub release (`myucto-X.Y.Z.tar.gz`), verifies its SHA-256, deploys it over the installation and runs migrations — no Composer or Node needed on the host, the bundle ships vendor, web/dist and the manual prebuilt. Configuration (`cfg*.php`) and data (`storage/`, `private/`, `log/`) are never overwritten and replaced files are backed up to `storage/updates/<version>/backup/`.",
     "manual_link": "Details in the manual — § 75 Updates",
@@ -28012,7 +28012,18 @@
     "preflight_ok": "This installation can update itself from the release bundle.",
     "result_log": "Log",
     "result_backup": "Backup of overwritten files",
-    "how_native_manual": "If the automatic path is unavailable (missing permissions, PHP CLI or disk space), deploy the same bundle manually:"
+    "how_native_manual": "If the automatic path is unavailable (missing permissions, PHP CLI or disk space), deploy the same bundle manually:",
+    "watcher_missing_title": "The update watcher is not running on the host",
+    "watcher_missing_never": "The watcher has not reported yet. Either it is not running on the host, or it is an older version without status reporting. Without the watcher the Update button only queues the upgrade and nothing happens.",
+    "watcher_missing_stale": "The watcher last reported at {time}. Without it the Update button only queues the upgrade and nothing happens.",
+    "watcher_missing_hint": "On the host, in the installation folder, register the watcher as a service or run the update manually:",
+    "watcher_cmd_install": "Register the service (repository clone)",
+    "watcher_cmd_install_standalone": "Register the service (install without a clone, in the folder with docker-compose.production.yml)",
+    "watcher_cmd_manual": "Manual update on Linux (bash docker-update.sh in an install without a clone)",
+    "watcher_cmd_windows": "Manual update on Windows (there the watcher runs as a scheduled task, see the manual)",
+    "watcher_stalled_title": "The watcher is not responding, run the update manually",
+    "watcher_stalled_text": "The request has been waiting for more than 2 minutes and the host watcher is not reporting. Run the update manually in the installation folder, then clear the flag with the button below.",
+    "watcher_manual_link": "Instructions in the manual"
   },
   "sso": {
     "login_with": "Sign in with {provider}",

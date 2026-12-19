@@ -108,7 +108,7 @@ Hodí se pro produkční Linux server, kde je jen Docker. GHCR image obsahuje ve
 
 ### 3.5.1 Varianta C1: jedním skriptem (doporučeno)
 
-Skript se chová stejně jako [§ 3.3](#33-krok-za-krokem-instalace-z-hotoveho-image-ghcr): náhodná hesla, vygenerovaný `cfg.docker.php`, stažení image, migrace.
+Skript se chová stejně jako [§ 3.3](#33-krok-za-krokem-instalace-z-hotoveho-image-ghcr): náhodná hesla, vygenerovaný `cfg.docker.php`, stažení image, migrace. Na konci navíc stáhne vedle sebe skripty pro aktualizaci (`docker-update.sh`, `docker-update-watcher.sh`, `docker-install-watcher.sh`, `image-tag.sh`) a zaregistruje watcher aktualizací jako službu systemd (viz [§ 3.10](#310-krok-za-krokem-tlacitko-aktualizovat-v-aplikaci-update-watcher)).
 
 1. Vytvořte adresář a stáhněte soubory.
 
@@ -124,6 +124,8 @@ Skript se chová stejně jako [§ 3.3](#33-krok-za-krokem-instalace-z-hotoveho-i
 2. Spusťte `./docker-ghcr.sh`. Skript najde `docker-compose.production.yml` v aktuálním adresáři, nic nepřejmenovávejte.
 
 **Jak poznáte, že je hotovo:** skript skončí bez chyby a na `http://localhost:8080` se zobrazí průvodce prvním spuštěním.
+
+Registrace watcheru potřebuje práva roota. Spustíte-li skript jako root nebo s `sudo` bez hesla, služba `myucto-update-watcher` vznikne sama. Jinak skript vypíše přesný příkaz (`sudo ./docker-install-watcher.sh`) a instalace přesto skončí úspěšně. Volbou `--no-watcher` registraci vynecháte; aktualizujete pak ručně příkazem `bash docker-update.sh` ve stejné složce.
 
 Volby skriptu (platí jen při prvním vygenerování `cfg.docker.php`): `--url=https://ucto.firma.cz` (PowerShell `-AppUrl`) nastaví veřejnou adresu a s HTTPS zapne Secure cookie, `--dev` (`-Dev`) zapne vývojový režim `app.env = development` jen pro čistě lokální instalaci. Pokud instalaci později zveřejníte přes HTTPS, nastavte `session.cookie_secure = true`; jinak na to upozorní stránka Aktualizace.
 
@@ -358,7 +360,14 @@ Bez Redisu aplikace běží na databázovém fallbacku (sessions v tabulce `sess
 
 ## 3.10 Krok za krokem: tlačítko Aktualizovat v aplikaci (update watcher)
 
-Administrátor vidí v `Systém → Aktualizace` stav verze a tlačítko **Aktualizovat na {verze}**, které zařadí upgrade do fronty. Aby ho někdo provedl, musí na hostu běžet **watcher**. Je to proces, který přes `docker compose exec` sleduje příznakový soubor uvnitř kontejneru a spouští `cmd/docker-update.(sh/ps1)`. Bez watcheru tlačítko nikam nedojede (aplikace zůstane ve stavu „Upgrade probíhá…") a upgrade musíte provést ručně přes shell (viz [§ 3.7](#37-krok-za-krokem-aktualizace)).
+Administrátor vidí v `Systém → Aktualizace` stav verze a tlačítko **Aktualizovat na {verze}**, které zařadí upgrade do fronty. Aby ho někdo provedl, musí na hostu běžet **watcher**. Je to proces, který přes `docker compose exec` sleduje příznakový soubor uvnitř kontejneru a spouští `cmd/docker-update.(sh/ps1)`. Bez watcheru se upgrade neprovede a musíte ho spustit ručně přes shell (viz [§ 3.7](#37-krok-za-krokem-aktualizace)).
+
+Watcher v každém kole (po 30 sekundách) zapíše do kontejneru `storage/upgrade-watcher.json` s časem posledního hlášení. Podle něj stránka `Systém → Aktualizace` pozná, že watcher běží:
+
+- Neohlásil-li se watcher déle než 2 minuty (nebo trojnásobek svého intervalu), stránka nad tlačítkem **Aktualizovat** upozorní, že watcher na hostu neběží, a ukáže příkazy pro registraci služby a pro ruční aktualizaci. Stejné upozornění uvidíte u watcheru starší verze, který hlášení stavu nepíše; tlačítko s ním funguje dál.
+- Čeká-li zařazený upgrade déle než 2 minuty a watcher se nehlásí, stránka místo nekonečného „Upgrade probíhá…" vyzve k ruční aktualizaci. Po ní příznak zrušte tlačítkem **Zrušit / odblokovat**.
+
+Watcher funguje z klonu repozitáře (`cmd/docker-update-watcher.sh`) i z instalace bez klonu, kde leží ve stejné složce jako `docker-compose.production.yml`. `docker-update.sh` spouští vždy ze své složky.
 
 ### 3.10.1 Test v popředí
 
@@ -379,7 +388,7 @@ Než z watcheru uděláte službu, vyzkoušejte ho v běžícím okně.
    # nemáte-li PowerShell 7, použijte místo `pwsh` příkaz `powershell` (Windows PS 5.1)
    ```
 
-2. Ověřte, že vidíte `[watcher] start, polling storage/upgrade-requested.json inside container every 30s`.
+2. Ověřte, že vidíte `[watcher] start, polling upgrade-requested.json inside container every 30s`.
 3. V aplikaci klikněte na **Aktualizovat na {verze}**. Do 30 sekund watcher příznak zachytí, spustí `cmd/docker-update.(sh/ps1)` a výsledek zapíše zpět.
 
    Pokud je verze služby `app` připnutá přímo v jednom souboru Compose (například `:6.70.1`), skript ji po kontrole portu a připravenosti databáze přepíše na vyšší verzi z tlačítka. Úspěch potvrdí podle verze běžící aplikace. Když je verze nastavená proměnnou nebo ve vrstvené konfiguraci Compose, upravte ji ručně podle hlášení watcheru. Ručně skript s cílovou verzí spustíte příkazem `MYINVOICE_TARGET_VERSION=X.Y.Z bash cmd/docker-update.sh`.
@@ -389,35 +398,31 @@ Watcher spouští aktualizaci stejným PowerShell hostem, pod kterým sám běž
 
 ### 3.10.2 Linux: služba systemd (produkce)
 
-1. Vytvořte jednotku.
+Instalátor z [§ 3.5.1](#351-varianta-c1-jednim-skriptem-doporuceno) službu zakládá sám. V ostatních případech (klon repozitáře, instalace bez práv roota, instalace s `--no-watcher`) ji zaregistrujete jedním příkazem ve složce instalace:
 
-   ```bash
-   sudo tee /etc/systemd/system/myucto-update-watcher.service <<'EOF'
-   [Unit]
-   Description=MyUcto update watcher
-   After=docker.service
+```bash
+# klon repozitáře
+sudo bash cmd/docker-install-watcher.sh
 
-   [Service]
-   Type=simple
-   WorkingDirectory=/opt/myucto
-   ExecStart=/opt/myucto/cmd/docker-update-watcher.sh
-   Restart=always
+# instalace bez klonu (složka s docker-compose.production.yml)
+sudo ./docker-install-watcher.sh
+```
 
-   [Install]
-   WantedBy=multi-user.target
-   EOF
-   ```
+Skript vytvoří jednotku `/etc/systemd/system/myucto-update-watcher.service` s `WorkingDirectory` ve složce instalace, `ExecStart` na absolutní cestu k watcheru, `Restart=always` a závislostí na `docker.service`, pak ji zapne (`systemctl enable --now`). Spouštět ho můžete opakovaně: jednotku přepíše jen při změně a službu restartuje jen tehdy, když se jednotka změnila nebo služba neběží. Běžící upgrade tedy nepřeruší. Bez práv roota nebo bez systemd skript nic nezmění, vypíše přesné příkazy pro ruční registraci a skončí bez chyby.
 
-2. Zapněte ji.
+| Příkaz | Co udělá |
+| --- | --- |
+| `sudo bash cmd/docker-install-watcher.sh` | založí nebo aktualizuje službu |
+| `sudo bash cmd/docker-install-watcher.sh --uninstall` | službu zastaví a odebere |
+| `bash cmd/docker-install-watcher.sh --print-unit` | jen vypíše obsah jednotky |
 
-   ```bash
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now myucto-update-watcher
-   ```
+Po aktualizaci skriptu watcheru načtete novou verzi příkazem `sudo systemctl restart myucto-update-watcher`.
 
 Logy: `journalctl -u myucto-update-watcher -f`.
 
 ### 3.10.3 Windows: naplánovaná úloha (produkce)
+
+Na Windows se watcher nezakládá automaticky. Instalátor `docker-ghcr.ps1` na konci vypíše přesný příkaz s cestou k vaší instalaci, pokud úloha ještě neexistuje. Spusťte ho v PowerShellu otevřeném jako správce:
 
 ```powershell
 # Upravte cestu k SVÉ instalaci. Máte-li jen Windows PowerShell 5.1, nahraďte

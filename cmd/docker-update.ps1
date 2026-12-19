@@ -30,8 +30,23 @@ if ($PSVersionTable.PSVersion.Major -lt 7) {
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$ProjectRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
+# Klon repa: skript v cmd\, compose soubor o uroven vys. Instalace bez klonu:
+# skript vedle docker-compose.production.yml (stejne jako docker-ghcr.ps1).
+if ((Test-Path (Join-Path $PSScriptRoot 'docker-compose.production.yml')) -or
+    (Test-Path (Join-Path $PSScriptRoot 'docker-compose.yml'))) {
+    $ProjectRoot = $PSScriptRoot
+} else {
+    $ProjectRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
+}
 Set-Location $ProjectRoot
+
+# Pomocne knihovny: klon ma cmd\lib\, instalace bez klonu lib\ nebo primo slozku skriptu.
+function Find-Helper([string]$Name) {
+    foreach ($c in @((Join-Path $ProjectRoot "cmd\lib\$Name"), (Join-Path $PSScriptRoot "lib\$Name"), (Join-Path $PSScriptRoot $Name))) {
+        if (Test-Path -LiteralPath $c) { return $c }
+    }
+    return $null
+}
 
 # Zadne tiche selhani (issue #14) - protejsek ERR trapu v docker-update.sh.
 # Kazdy neosetreny pad vypise, KDE spadl, a skript konci nenulovym kodem, aby
@@ -53,8 +68,8 @@ if (-not (Test-Path .env)) { Write-Error ".env not found - run docker-install.ps
 # `.env` se PARSUJE sdilenym loaderem (issue #14) - stary inline regex neumel
 # sundat uvozovky, neznal klice s cislici a inline komentar bral jako hodnotu.
 # POSIX protejsek: cmd/lib/env-load.sh (drz obe varianty v synchronizaci).
-$EnvLoader = Join-Path $PSScriptRoot 'lib\env-load.ps1'
-if (-not (Test-Path -LiteralPath $EnvLoader)) {
+$EnvLoader = Find-Helper 'env-load.ps1'
+if (-not $EnvLoader) {
     Write-Error "Chybi cmd\lib\env-load.ps1 - instalace je neuplna, dotahni repo (git pull)."
 }
 . $EnvLoader
@@ -181,8 +196,8 @@ if ($mode -eq 'source') {
 } else {
     $requestedVersion = $env:MYINVOICE_TARGET_VERSION
     if ($requestedVersion -cmatch '\Av?[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\z') {
-        $imageTagLib = Join-Path $PSScriptRoot 'lib\image-tag.ps1'
-        if (-not (Test-Path -LiteralPath $imageTagLib)) {
+        $imageTagLib = Find-Helper 'image-tag.ps1'
+        if (-not $imageTagLib) {
             Write-Error "Chybi cmd\lib\image-tag.ps1, dotahni repo."
         }
         . $imageTagLib
@@ -260,7 +275,7 @@ if ($hasOld -and (-not $hasNew)) {
     # Volame migrate.ps1 v AKTUALNIM PS hostu (& path). Sub-`powershell -File` by
     # spustil PS 5.1, ktery nezna $PSNativeCommandUseErrorActionPreference a
     # `docker compose down` (progress do stderr) by trigoval NativeCommandError.
-    & (Join-Path $ProjectRoot 'cmd\docker-migrate-volumes.ps1')
+    & (Join-Path $PSScriptRoot 'docker-migrate-volumes.ps1')
     if ($LASTEXITCODE -ne 0) {
         Write-Host "ERROR: Migrace volumes selhala (rc=$LASTEXITCODE) - check log above" -ForegroundColor Red
         exit 1

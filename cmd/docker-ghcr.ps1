@@ -388,6 +388,35 @@ if (-not $ready) {
     Write-Error "App failed to respond in time. Check 'docker compose -f $ComposeFile logs app'."
 }
 
+# --- 6b. watcher aktualizaci ---------------------------------------------
+# Instalace bez klonu: skripty pro aktualizaci a watcher dotahneme vedle sebe.
+# Naplanovanou ulohu nezakladame automaticky (vyzaduje admin prava a volbu
+# PowerShell hosta), jen vypiseme presny prikaz. Nic z toho nesmi shodit
+# hotovou instalaci.
+if ($ProjectRoot -eq $PSScriptRoot) {
+    foreach ($rel in @('cmd/docker-update.ps1', 'cmd/docker-update-watcher.ps1', 'cmd/lib/image-tag.ps1')) {
+        $name = Split-Path -Leaf $rel
+        $dest = Join-Path $PSScriptRoot $name
+        if ((Test-Path -LiteralPath $dest) -or (Test-Path -LiteralPath (Join-Path $PSScriptRoot "lib\$name"))) { continue }
+        Write-Host "==> Stahuji $name..."
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/radekhulan/myucto/master/$rel" -OutFile $dest
+        } catch {
+            Remove-Item -LiteralPath $dest -ErrorAction SilentlyContinue
+            Write-Warning "$name se nepodarilo stahnout ($($_.Exception.Message)). Stahnete ho rucne z https://raw.githubusercontent.com/radekhulan/myucto/master/$rel"
+        }
+    }
+}
+$watcherPs1 = Join-Path $PSScriptRoot 'docker-update-watcher.ps1'
+$updatePs1 = Join-Path $PSScriptRoot 'docker-update.ps1'
+$watcherTaskExists = $false
+try {
+    $watcherTask = (& schtasks /query /tn "MyUcto Update Watcher" 2>$null | Out-String)
+    $watcherTaskExists = ($LASTEXITCODE -eq 0 -and $watcherTask.Trim() -ne '')
+} catch {
+    $watcherTaskExists = $false
+}
+
 # --- 6. report -----------------------------------------------------------
 $port = $envVars.APP_PORT
 if (-not $port) { $port = '8080' }
@@ -406,4 +435,13 @@ Write-Host "   docker compose -f $ComposeFile logs -f app"
 Write-Host "   docker compose -f $ComposeFile pull; docker compose -f $ComposeFile up -d   # update"
 Write-Host "   docker compose -f $ComposeFile down           # stop (data persists)"
 Write-Host "   docker compose -f $ComposeFile down -v        # stop + WIPE volumes"
+Write-Host ""
+Write-Host " Update (rucne):  pwsh -NoProfile -ExecutionPolicy Bypass -File `"$updatePs1`""
+if (-not $watcherTaskExists) {
+    Write-Host ""
+    Write-Host " Tlacitko Aktualizovat v aplikaci potrebuje watcher na hostu. Zaregistrujte ho"
+    Write-Host " jako naplanovanou ulohu (PowerShell spusteny jako spravce):"
+    Write-Host "   schtasks /create /tn `"MyUcto Update Watcher`" /tr `"pwsh.exe -NoProfile -ExecutionPolicy Bypass -File $watcherPs1`" /sc onstart /ru SYSTEM /rl HIGHEST"
+    Write-Host "   schtasks /run /tn `"MyUcto Update Watcher`""
+}
 Write-Host "============================================================"

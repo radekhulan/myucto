@@ -27993,7 +27993,7 @@
     "how_it_works": "Jak upgrade funguje",
     "how_docker_title": "Docker instalace",
     "how_docker_desc": "Klik na 'Aktualizovat' zapíše flag soubor `storage/upgrade-requested.json`. Mimo container běžící watcher (`cmd/docker-update-watcher.(sh/ps1)` jako systemd unit / Scheduled Task) ho zachytí a spustí `cmd/docker-update.(sh/ps1)` - pull nové image, restart stacku, migrace. Výsledek + log se objeví na této stránce.",
-    "how_docker_setup": "Pokud watcher ještě nemáte nainstalovaný, postupujte podle kapitoly 102 Aktualizace v manuálu, § 102.4.2 (systemd unit pro Linux, Scheduled Task pro Windows). Bez watcheru spusťte po kliku na 'Aktualizovat' na hostu ručně:",
+    "how_docker_setup": "Watcher na Linuxu zaregistrujete jako službu příkazem `sudo bash cmd/docker-install-watcher.sh` (v instalaci bez klonu `sudo ./docker-install-watcher.sh`), na Windows jako naplánovanou úlohu podle kapitoly 102 Aktualizace v manuálu. Bez watcheru spusťte po kliku na 'Aktualizovat' na hostu ručně:",
     "how_native_title": "Nativní instalace",
     "how_native_desc": "Klik na „Aktualizovat\" stáhne production bundle z GitHub release (`myucto-X.Y.Z.tar.gz`), ověří jeho SHA-256, nasadí ho přes instalaci a spustí migrace - Composer ani Node na hostu nejsou potřeba, bundle má vendor, web/dist i manuál už představěné. Konfigurace (`cfg*.php`) a data (`storage/`, `private/`, `log/`) se nikdy nepřepisují a přepsané soubory se zazálohují do `storage/updates/<verze>/backup/`.",
     "manual_link": "Detaily v manuálu - kapitola 102 Aktualizace",
@@ -28012,7 +28012,18 @@
     "preflight_ok": "Tato instalace umí aktualizaci provést sama z release bundlu.",
     "result_log": "Log",
     "result_backup": "Záloha přepsaných souborů",
-    "how_native_manual": "Když automatická cesta nejde (chybí práva, PHP CLI nebo místo na disku), stejný bundle nasadíte ručně:"
+    "how_native_manual": "Když automatická cesta nejde (chybí práva, PHP CLI nebo místo na disku), stejný bundle nasadíte ručně:",
+    "watcher_missing_title": "Watcher aktualizací na hostu neběží",
+    "watcher_missing_never": "Watcher se zatím neohlásil. Na hostu buď neběží, nebo jde o starší verzi bez hlášení stavu. Bez watcheru tlačítko Aktualizovat upgrade jen zařadí do fronty a nic se neprovede.",
+    "watcher_missing_stale": "Watcher se naposledy ohlásil {time}. Bez něj tlačítko Aktualizovat upgrade jen zařadí do fronty a nic se neprovede.",
+    "watcher_missing_hint": "Na hostu ve složce instalace watcher zaregistrujte jako službu, nebo aktualizaci spusťte ručně:",
+    "watcher_cmd_install": "Registrace služby (klon repozitáře)",
+    "watcher_cmd_install_standalone": "Registrace služby (instalace bez klonu, ve složce s docker-compose.production.yml)",
+    "watcher_cmd_manual": "Ruční aktualizace na Linuxu (v instalaci bez klonu bash docker-update.sh)",
+    "watcher_cmd_windows": "Ruční aktualizace na Windows (watcher tam běží jako naplánovaná úloha podle manuálu)",
+    "watcher_stalled_title": "Watcher neodpovídá, aktualizaci spusťte ručně",
+    "watcher_stalled_text": "Požadavek čeká déle než 2 minuty a watcher na hostu se nehlásí. Spusťte aktualizaci ručně ve složce instalace a potom příznak zrušte tlačítkem níže.",
+    "watcher_manual_link": "Postup v manuálu"
   },
   "sso": {
     "login_with": "Přihlásit se přes {provider}",

@@ -127,6 +127,9 @@ final class VersionService
         }
 
         $hasUpdate = $latest && $this->isNewer($latest, $current);
+        $environment = $this->detectEnvironment();
+        $inProgress = $this->isUpgradeInProgress();
+        $watcher = $environment === 'docker' ? $this->dockerWatcher()->read() : null;
 
         return [
             'current'              => $current,
@@ -138,10 +141,14 @@ final class VersionService
             'last_check_at'        => $lastCheckAt,
             'last_check_error'     => $cache['last_check_error'] ?? null,
             'cache_stale'          => $cacheStale,
-            'environment'          => $this->detectEnvironment(),
-            'upgrade_in_progress'  => $this->isUpgradeInProgress(),
+            'environment'          => $environment,
+            'upgrade_in_progress'  => $inProgress,
             'upgrade_progress'     => $this->loadUpgradeProgress(),
             'last_upgrade_result'  => $this->loadUpgradeResult(),
+            // Heartbeat host-side watcheru (jen Docker). Starší watcher heartbeat
+            // nepíše, proto `seen = false` neblokuje spuštění, jen upozorní.
+            'docker_watcher'          => $watcher,
+            'upgrade_watcher_stalled' => $environment === 'docker' && $this->dockerWatcher()->isStalled(),
         ];
     }
 
@@ -289,12 +296,22 @@ final class VersionService
             }
             // Smaž starý result, ať UI ukáže "in progress"
             @unlink($this->upgradeResultPath());
+            $watcher = $this->dockerWatcher()->read();
+            $message = 'Požadavek na upgrade na v' . $target . ' byl zařazen. '
+                . 'Aplikuje host-side watcher (cmd/docker-update-watcher.{sh,ps1}).';
+            if (!$watcher['alive']) {
+                $message .= ' ' . ($watcher['seen']
+                    ? 'Watcher se ale od ' . $watcher['heartbeat_at'] . ' neohlásil, zřejmě neběží.'
+                    : 'Watcher se ale zatím neohlásil: neběží, nebo jde o starší verzi bez heartbeatu.')
+                    . ' Pokud se upgrade do pár minut nerozběhne, spusťte na hostu ve složce instalace '
+                    . self::DOCKER_MANUAL_UPDATE_HINT;
+            }
             return [
                 'status'         => 'queued',
-                'message'        => 'Požadavek na upgrade na v' . $target . ' byl zařazen. '
-                    . 'Aplikuje host-side watcher (cmd/docker-update-watcher.{sh,ps1}).',
+                'message'        => $message,
                 'environment'    => 'docker',
                 'target_version' => $target,
+                'watcher_alive'  => $watcher['alive'],
             ];
         }
 
@@ -414,6 +431,11 @@ final class VersionService
     /** Po kolika sekundách považujeme nezpracovaný upgrade flag za prošlý (watcher neběží/spadl). */
     private const UPGRADE_FLAG_TTL = 900; // 15 min
 
+    /** Ruční aktualizace Dockeru, když watcher neběží (klon repa / instalace bez klonu / Windows). */
+    private const DOCKER_MANUAL_UPDATE_HINT = '`bash cmd/docker-update.sh` (v instalaci bez klonu `bash docker-update.sh`, '
+        . 'na Windows `cmd\\docker-update.ps1`). Watcher jako službu zaregistruje '
+        . '`sudo bash cmd/docker-install-watcher.sh`.';
+
     /**
      * Probíhá upgrade? Self-healing: samotná existence flag souboru nestačí —
      * flag se zruší (a vrátí false), pokud:
@@ -426,7 +448,10 @@ final class VersionService
     {
         $flag = $this->upgradeFlagPath();
         if (!is_file($flag)) {
-            return false;
+            // Docker watcher příznak převzal (upgrade-inflight.json) a běží
+            // docker-update. Do zápisu výsledku je upgrade pořád rozpracovaný;
+            // bez toho by UI přestalo sledovat stav hned po převzetí.
+            return $this->dockerWatcher()->isInflight();
         }
 
         $payload = json_decode((string) @file_get_contents($flag), true);
@@ -464,9 +489,10 @@ final class VersionService
                         ? 'Aktualizace se přestala hlásit — worker (api/bin/native-update.php) zřejmě spadl. '
                             . 'Projdi log storage/upgrade-*.log; nasazené soubory jde vrátit ze zálohy '
                             . 'storage/updates/<verze>/backup/.'
-                        : 'Požadavek na upgrade vypršel — dokončení se nepodařilo potvrdit. '
-                            . 'Pokud aktualizuješ ručně přes terminál, je to v pořádku; jinak zkontroluj, '
-                            . 'že na hostu běží watcher (cmd/docker-update-watcher.{sh,ps1}).',
+                        : 'Požadavek na upgrade vypršel, dokončení se nepodařilo potvrdit. '
+                            . 'Pokud aktualizuješ ručně přes terminál, je to v pořádku. Jinak na hostu '
+                            . 'neběží watcher (cmd/docker-update-watcher.{sh,ps1}); aktualizaci spusťte '
+                            . 've složce instalace ručně: ' . self::DOCKER_MANUAL_UPDATE_HINT,
                 ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
             }
             return false;
@@ -484,9 +510,17 @@ final class VersionService
     public function cancelUpgrade(): array
     {
         $flag = $this->upgradeFlagPath();
-        $existed = is_file($flag);
+        $inflight = $this->dockerWatcher()->inflightPath();
+        $existed = is_file($flag) || is_file($inflight);
         @unlink($flag);
+        @unlink($inflight);
         return ['status' => 'ok', 'cleared' => $existed];
+    }
+
+    /** Stav host-side watcheru Docker aktualizací (heartbeat v storage/). */
+    public function dockerWatcher(): DockerWatcherStatus
+    {
+        return new DockerWatcherStatus($this->stateBaseDir() . '/storage');
     }
 
     public function upgradeFlagPath(): string

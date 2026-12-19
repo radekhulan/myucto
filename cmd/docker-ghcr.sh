@@ -15,6 +15,14 @@
 #                                 výchozí http://localhost:${APP_PORT}
 #   --dev                         čistě lokální vývojová instalace (app.env=development);
 #                                 nikdy ji nevystavuj do sítě
+#
+# Watcher aktualizací (tlačítko Aktualizovat v aplikaci):
+#   Na konci skript zaregistruje službu systemd `myucto-update-watcher`
+#   (docker-install-watcher.sh). V instalaci bez klonu si k tomu dotáhne vedle
+#   sebe docker-update.sh, docker-update-watcher.sh, docker-install-watcher.sh
+#   a image-tag.sh. Bez práv roota vypíše příkaz k ruční registraci.
+#   --no-watcher                  službu nezakládat (aktualizace pak jen ručně
+#                                 přes docker-update.sh)
 # Výchozí je produkční režim (app.env=production). Secure cookie se řídí schématem
 # app.url: https → cookie_secure=true s prefixem __Host-, http → false.
 # Idempotentní — bezpečné spouštět opakovaně.
@@ -22,11 +30,13 @@ set -Eeuo pipefail
 
 INSTALL_DEV=0
 INSTALL_URL=""
+INSTALL_WATCHER=1
 for arg in "$@"; do
   case "$arg" in
-    --dev)   INSTALL_DEV=1 ;;
-    --url=*) INSTALL_URL="${arg#--url=}" ;;
-    *) echo "    Pozn.: neznámý argument '${arg}' ignoruji (povolené: --dev, --url=URL)." >&2 ;;
+    --dev)        INSTALL_DEV=1 ;;
+    --url=*)      INSTALL_URL="${arg#--url=}" ;;
+    --no-watcher) INSTALL_WATCHER=0 ;;
+    *) echo "    Pozn.: neznámý argument '${arg}' ignoruji (povolené: --dev, --url=URL, --no-watcher)." >&2 ;;
   esac
 done
 
@@ -300,6 +310,43 @@ for i in {1..90}; do
   fi
 done
 
+# --- 6b. watcher aktualizací -----------------------------------------------
+# Instalace bez klonu: skripty pro aktualizaci a watcher dotáhneme vedle sebe,
+# aby šlo aktualizovat ručně i tlačítkem v aplikaci. Nic z toho nesmí shodit
+# hotovou instalaci, proto jen varování a návod.
+WATCHER_NOTE=""
+if [[ "$PROJECT_ROOT" == "$SCRIPT_DIR" ]]; then
+  for rel in cmd/docker-update.sh cmd/docker-update-watcher.sh cmd/docker-install-watcher.sh cmd/lib/image-tag.sh; do
+    name="$(basename "$rel")"
+    if [[ -f "${SCRIPT_DIR}/${name}" || ( "$name" == image-tag.sh && -f "${SCRIPT_DIR}/lib/${name}" ) ]]; then
+      continue
+    fi
+    echo "==> Stahuji ${name}…"
+    if curl -fsSL "https://raw.githubusercontent.com/radekhulan/myucto/master/${rel}" -o "${SCRIPT_DIR}/${name}"; then
+      [[ "$name" == *.sh && "$name" != image-tag.sh ]] && chmod +x "${SCRIPT_DIR}/${name}" || true
+    else
+      rm -f "${SCRIPT_DIR}/${name}"
+      echo "    WARN: ${name} se nepodařilo stáhnout. Stáhněte ho ručně vedle tohoto skriptu:" >&2
+      echo "          curl -O https://raw.githubusercontent.com/radekhulan/myucto/master/${rel}" >&2
+    fi
+  done
+fi
+
+if [[ "$INSTALL_WATCHER" == "1" ]]; then
+  if [[ -f "${SCRIPT_DIR}/docker-install-watcher.sh" ]]; then
+    echo "==> Registruji watcher aktualizací (služba systemd myucto-update-watcher)…"
+    if ! bash "${SCRIPT_DIR}/docker-install-watcher.sh"; then
+      WATCHER_NOTE="Watcher se nepodařilo zaregistrovat, spusťte: sudo bash \"${SCRIPT_DIR}/docker-install-watcher.sh\""
+      echo "    WARN: ${WATCHER_NOTE}" >&2
+    fi
+  else
+    WATCHER_NOTE="Chybí docker-install-watcher.sh, tlačítko Aktualizovat v aplikaci bez watcheru nefunguje."
+    echo "    WARN: ${WATCHER_NOTE}" >&2
+  fi
+else
+  WATCHER_NOTE="Watcher aktualizací vynechán (--no-watcher). Aktualizujte přes: bash \"${SCRIPT_DIR}/docker-update.sh\""
+fi
+
 # --- 6. report -------------------------------------------------------------
 APP_PORT="${APP_PORT:-8080}"
 echo ""
@@ -317,4 +364,7 @@ echo "   docker compose -f ${COMPOSE_FILE} logs -f app"
 echo "   docker compose -f ${COMPOSE_FILE} pull && docker compose -f ${COMPOSE_FILE} up -d   # update"
 echo "   docker compose -f ${COMPOSE_FILE} down           # stop (data persists)"
 echo "   docker compose -f ${COMPOSE_FILE} down -v        # stop + WIPE volumes"
+echo ""
+echo " Update (ručně):      bash \"${SCRIPT_DIR}/docker-update.sh\""
+[[ -n "$WATCHER_NOTE" ]] && echo " ${WATCHER_NOTE}"
 echo "============================================================"
