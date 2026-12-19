@@ -91,8 +91,9 @@ Daňové důsledky prodlouženého období:
 - **Daň z příjmů právnických osob.** Zdaňovací období je totožné s prodlouženým účetním obdobím (§ 21a
   písm. d) zákona o daních z příjmů). Podává se jedno přiznání za celé období, v aplikaci za rok konce
   (2027), se skutečnými daty zdaňovacího období a typem zdaňovacího období **D**. Sazba daně a roční
-  konstanty se berou z roku, ve kterém období začalo. Výši a periodicitu záloh na další období ověřte,
-  aplikace je odvozuje z daně za celé prodloužené období bez přepočtu na dvanáct měsíců.
+  konstanty se berou z roku, ve kterém období začalo. Zálohy na další období se počítají z daně
+  přepočtené na dvanáct měsíců (§ 38a odst. 6): daň se vydělí počtem měsíců období a vynásobí dvanácti.
+  Stejně se přepočítává i zkrácené první období.
 - **Daňové odpisy.** Za prodloužené období se uplatní jeden roční daňový odpis. Majetek zařazený
   20. 11. 2026 má první daňový odpis v roce 2027 ([Majetek](28_Majetek.md)).
 - **Účetní odpisy** běží po měsících za všechny měsíce období (u stroje zařazeného v listopadu 2026

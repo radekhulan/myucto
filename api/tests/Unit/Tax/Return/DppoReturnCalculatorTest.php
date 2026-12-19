@@ -263,6 +263,41 @@ final class DppoReturnCalculatorTest extends TestCase
         self::assertStringContainsString('15. 3., 15. 6., 15. 9. a 15. 12.', $r['next_advances']['note']);
     }
 
+    public function testAdvancesFromProlongedFirstPeriodAreRecalculatedTo12Months(): void
+    {
+        // § 38a odst. 6 ZDP: prodloužené první období 10. 11. 2026 – 31. 12. 2027 má 14 měsíců.
+        // Daň 420 000 Kč se pro zálohy přepočte na 12 měsíců: 420 000 / 14 × 12 = 360 000 Kč.
+        $r = $this->calcRun(['vh' => 2000000, 'period' => ['starts_on' => '2026-11-10', 'ends_on' => '2027-12-31']], []);
+        self::assertSame(420000.0, $r['tax']);
+        self::assertSame('quarterly', $r['next_advances']['regime']);
+        self::assertSame(90000.0, $r['next_advances']['amount']); // 25 % z 360 000
+        self::assertSame(14, $r['next_advances']['period_months']);
+        self::assertSame(360000.0, $r['next_advances']['last_known_tax_12m']);
+        self::assertStringContainsString('§ 38a odst. 6', $r['next_advances']['note']);
+    }
+
+    public function testAdvancesFromShortenedPeriodAreRecalculatedTo12MonthsIncludingRegime(): void
+    {
+        // Zkrácené první období 15. 3. – 31. 12. 2024 = 10 měsíců: daň 29 400 Kč (pod hranicí
+        // 30 000 Kč) se přepočte na 35 280 Kč → pololetní zálohy 40 %, ne „bez záloh".
+        $r = $this->calcRun(['vh' => 140000, 'period' => ['starts_on' => '2024-03-15', 'ends_on' => '2024-12-31']], []);
+        self::assertSame(29400.0, $r['tax']);
+        self::assertSame(10, $r['next_advances']['period_months']);
+        self::assertSame(35280.0, $r['next_advances']['last_known_tax_12m']);
+        self::assertSame('semiannual', $r['next_advances']['regime']);
+        self::assertSame(14200.0, $r['next_advances']['amount']); // 40 % z 35 280, nahoru na stovky
+    }
+
+    public function testAdvancesFromFullYearAreNotRecalculated(): void
+    {
+        $r = $this->calcRun(['vh' => 2000000, 'period' => ['starts_on' => '2024-07-01', 'ends_on' => '2025-06-30']], []);
+        self::assertSame(105000.0, $r['next_advances']['amount']);
+        self::assertArrayNotHasKey('period_months', $r['next_advances']);
+        self::assertSame(12, DppoReturnCalculator::periodMonths('2024-07-01', '2025-06-30'));
+        self::assertSame(14, DppoReturnCalculator::periodMonths('2026-11-10', '2027-12-31'));
+        self::assertNull(DppoReturnCalculator::periodMonths('', '2025-06-30'));
+    }
+
     public function testAdvanceDatesSemiannualCalendar(): void
     {
         // Pásmo 30–150 tis → 2 pololetní zálohy, kalendářní rok = 15. 6. a 15. 12.

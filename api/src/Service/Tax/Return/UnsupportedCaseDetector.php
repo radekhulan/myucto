@@ -425,8 +425,8 @@ final class UnsupportedCaseDetector
                     . ' je delší než dvanáct měsíců (prodloužené první období podle § 3 odst. 2 zákona '
                     . 'o účetnictví). Je jedním zdaňovacím obdobím podle § 21a písm. d) ZDP: přiznání se '
                     . 'podává jedno za celé období s typem zdaňovacího období „D". Zálohy na další období '
-                    . 'aplikace odvozuje z daně za celé období bez přepočtu na dvanáct měsíců.',
-                'action' => 'Ověřte výši a periodicitu záloh na následující zdaňovací období (§ 38a ZDP).',
+                    . 'se počítají z daně přepočtené na dvanáct měsíců (§ 38a odst. 6 ZDP).',
+                'action' => 'Zkontrolujte typ a data zdaňovacího období v přiznání.',
             ];
 
             return;

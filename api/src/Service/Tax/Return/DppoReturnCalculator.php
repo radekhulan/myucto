@@ -435,7 +435,23 @@ final class DppoReturnCalculator
                 $advanceAnchorKnown = true;
             }
         }
-        $nextAdvances = $this->advances($totalTax, $advLow, $advHigh, $startMonth, $c);
+        // § 38a odst. 6 ZDP: u zdaňovacího období kratšího či delšího než 12 měsíců se poslední
+        // známá daňová povinnost pro zálohy přepočte na 12 měsíců (vydělí počtem měsíců, násobí
+        // 12). Týká se zkráceného prvního roku, přechodu na hospodářský rok i prodlouženého
+        // prvního období (10. 11. 2026 – 31. 12. 2027 = 14 měsíců).
+        $periodMonths = self::periodMonths((string) ($data['period']['starts_on'] ?? ''), $periodEnd);
+        $advanceBase = $totalTax;
+        if ($periodMonths !== null && $periodMonths !== 12) {
+            $advanceBase = round($totalTax / $periodMonths * 12, 2);
+        }
+        $nextAdvances = $this->advances($advanceBase, $advLow, $advHigh, $startMonth, $c);
+        if ($periodMonths !== null && $periodMonths !== 12) {
+            $nextAdvances['period_months'] = $periodMonths;
+            $nextAdvances['last_known_tax_12m'] = $advanceBase;
+            $nextAdvances['note'] .= ' Poslední známá daňová povinnost ' . number_format($totalTax, 0, ',', ' ')
+                . ' Kč za ' . $periodMonths . ' měsíců přepočtena na 12 měsíců: '
+                . number_format($advanceBase, 0, ',', ' ') . ' Kč (§ 38a odst. 6 ZDP).';
+        }
         if (!$advanceAnchorKnown && $nextAdvances['regime'] !== 'none') {
             $warnings[] = 'Splatnosti záloh §38a předpokládají kalendářní rok (15. 3./6./9./12., resp. '
                 . '15. 6. a 15. 12.) — účetní období nebylo předáno. U hospodářského roku termíny ověřte.';
@@ -613,6 +629,20 @@ final class DppoReturnCalculator
      *
      * @return array{regime:string,count:int,amount:float,total:float,note:string}
      */
+    /**
+     * Počet měsíců zdaňovacího období pro přepočet záloh (§ 38a odst. 6 ZDP): kalendářní
+     * měsíce od měsíce začátku do měsíce konce včetně. Null, když hranice období chybí.
+     */
+    public static function periodMonths(string $startsOn, string $endsOn): ?int
+    {
+        if (preg_match('/^(\d{4})-(\d{2})-\d{2}$/', $startsOn, $a) !== 1
+            || preg_match('/^(\d{4})-(\d{2})-\d{2}$/', $endsOn, $b) !== 1) {
+            return null;
+        }
+        $months = ((int) $b[1] - (int) $a[1]) * 12 + (int) $b[2] - (int) $a[2] + 1;
+        return $months >= 1 ? $months : null;
+    }
+
     private function advances(float $lastTax, float $low, float $high, int $startMonth, array $c): array
     {
         if ($lastTax <= $low) {
