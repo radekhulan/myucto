@@ -1319,6 +1319,40 @@ final class RecurringGeneratorTest extends TestCase
         self::assertNull($rows[1]['vat_classification_code']);
     }
 
+    /** Popis faktury ve šabloně (#522): placeholdery období se vyhodnotí k DUZP, šablona zůstane. */
+    public function testInvoiceDescriptionPlaceholdersAreResolvedOnGeneratedInvoice(): void
+    {
+        $today = new \DateTimeImmutable('today');
+        $tplId = $this->createPeriodTemplate($today->format('Y-m-d'), [
+            'draft_open_mode' => 'at_issue',
+            'invoice_description' => 'Správa aplikace {YYYY}/Q{Q} – {MM}',
+        ]);
+
+        $res = $this->generator->generate($tplId, null, $this->userId, '127.0.0.1', 'phpunit');
+        $this->createdInvoiceIds[] = $res['invoice_id'];
+
+        $stmt = $this->db->pdo()->prepare('SELECT invoice_description, tax_date FROM invoices WHERE id = ?');
+        $stmt->execute([$res['invoice_id']]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        $taxDate = new \DateTimeImmutable((string) $row['tax_date']);
+        $expected = sprintf('Správa aplikace %s/Q%d – %s', $taxDate->format('Y'), intdiv((int) $taxDate->format('n') - 1, 3) + 1, $taxDate->format('m'));
+        self::assertSame($expected, $row['invoice_description']);
+        self::assertSame('Správa aplikace {YYYY}/Q{Q} – {MM}', $this->repo->find($tplId)['invoice_description']);
+    }
+
+    /** Šablona bez popisu dává fakturu bez popisu (dosavadní chování). */
+    public function testTemplateWithoutDescriptionGeneratesInvoiceWithoutDescription(): void
+    {
+        $tplId = $this->createPeriodTemplate((new \DateTimeImmutable('today'))->format('Y-m-d'), ['draft_open_mode' => 'at_issue']);
+
+        $res = $this->generator->generate($tplId, null, $this->userId, '127.0.0.1', 'phpunit');
+        $this->createdInvoiceIds[] = $res['invoice_id'];
+
+        $stmt = $this->db->pdo()->prepare('SELECT invoice_description FROM invoices WHERE id = ?');
+        $stmt->execute([$res['invoice_id']]);
+        self::assertNull($stmt->fetchColumn());
+    }
+
     public function testTemplateWithOnlyTextRowsDoesNotGenerate(): void
     {
         $tplId = $this->createPeriodTemplate((new \DateTimeImmutable('today'))->format('Y-m-d'));

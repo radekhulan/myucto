@@ -27390,6 +27390,8 @@
     "empty": "Zatím nemáte žádnou šablonu pravidelné fakturace.",
     "create_first": "Vytvořit první šablonu",
     "name": "Název",
+    "invoice_description_placeholder": "Např. Hosting {'{MMMM}'} {'{YYYY}'}",
+    "invoice_description_hint": "Nepovinné. Popis každé vygenerované faktury pro seznam faktur, na PDF se netiskne. Placeholdery období fungují jako v popisech položek, např. {'{YYYY}'}/Q{'{Q}'} nebo {'{BOM}'} – {'{EOM}'}.",
     "name_placeholder": "např. Hosting Acme s.r.o.",
     "name_required": "Pojmenujte šablonu pro snazší orientaci.",
     "back_to_list": "← Zpět na seznam",
@@ -29093,6 +29095,7 @@
       "updated": "Upraveno",
       "force_updated": "Upraveno (admin force)",
       "tags_changed": "Změněny štítky",
+      "texts_changed": "Změněn popis faktury",
       "issued": "Vystaveno",
       "paid": "Označeno zaplaceno",
       "cancelled": "Stornováno",
@@ -29419,6 +29422,7 @@
       "payment_method": "způsob platby",
       "rounding_mode": "zaokrouhlení",
       "supplier_order_number": "číslo objednávky dodavatele",
+      "invoice_description": "popis faktury",
       "note_above_items": "poznámka nad položkami",
       "note_below_items": "poznámka pod položkami",
       "discount_percent": "sleva",
@@ -30177,6 +30181,14 @@
       "pay_without": "Uhrazeno bez pozastávky",
       "filter_open": "Otevřené pozastávky",
       "row_title": "Neuhrazená pozastávka {amount}, splatnost: {due}"
+    },
+    "description": {
+      "label": "Popis faktury",
+      "placeholder": "Např. Dofakturace hodin nad paušál",
+      "hint": "Nepovinné. V seznamu faktur se zobrazí pod odběratelem místo zakázky. Na PDF se netiskne.",
+      "add": "Přidat popis",
+      "edit": "Upravit popis",
+      "saved": "Popis faktury uložen."
     }
   },
   "status": {

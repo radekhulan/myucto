@@ -27390,6 +27390,8 @@
     "empty": "No recurring invoice templates yet.",
     "create_first": "Create your first template",
     "name": "Name",
+    "invoice_description_placeholder": "E.g. Hosting {'{MMMM}'} {'{YYYY}'}",
+    "invoice_description_hint": "Optional. Description of each generated invoice for the invoice list, not printed on the PDF. Period placeholders work as in item descriptions, e.g. {'{YYYY}'}/Q{'{Q}'} or {'{BOM}'} – {'{EOM}'}.",
     "name_placeholder": "e.g. Hosting Acme Ltd.",
     "name_required": "Give the template a name for easier orientation.",
     "back_to_list": "← Back to list",
@@ -29093,6 +29095,7 @@
       "updated": "Updated",
       "force_updated": "Updated (admin force)",
       "tags_changed": "Tags changed",
+      "texts_changed": "Invoice description changed",
       "issued": "Issued",
       "paid": "Marked paid",
       "cancelled": "Cancelled",
@@ -29419,6 +29422,7 @@
       "payment_method": "payment method",
       "rounding_mode": "rounding",
       "supplier_order_number": "supplier order number",
+      "invoice_description": "invoice description",
       "note_above_items": "note above items",
       "note_below_items": "note below items",
       "discount_percent": "discount",
@@ -30177,6 +30181,14 @@
       "pay_without": "Paid without retention",
       "filter_open": "Open retentions",
       "row_title": "Unpaid retention {amount}, due: {due}"
+    },
+    "description": {
+      "label": "Invoice description",
+      "placeholder": "E.g. Extra hours beyond the flat fee",
+      "hint": "Optional. Shown under the customer in the invoice list instead of the project. Not printed on the PDF.",
+      "add": "Add description",
+      "edit": "Edit description",
+      "saved": "Invoice description saved."
     }
   },
   "status": {

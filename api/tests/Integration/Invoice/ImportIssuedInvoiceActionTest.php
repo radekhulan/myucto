@@ -399,6 +399,22 @@ final class ImportIssuedInvoiceActionTest extends TestCase
     // ─────────────────────────────────────────────────────────────────────────
 
     /** Opakovaný import (retry e-shopu) se pozná podle id existujícího dokladu. */
+    /** Popis faktury (#522) jde vyplnit i importem; bez něj zůstává prázdný. */
+    public function testImportStoresOptionalInvoiceDescription(): void
+    {
+        $withDescription = $this->call(['invoice_description' => ' Příslušenství k serveru '] + $this->payload());
+        self::assertSame(201, $withDescription['status'], json_encode($withDescription['body'], JSON_UNESCAPED_UNICODE));
+        self::assertSame('Příslušenství k serveru', $this->invoice((int) $withDescription['body']['id'])['invoice_description']);
+
+        $plain = $this->call(['varsymbol' => $this->prefix . '-2'] + $this->payload());
+        self::assertSame(201, $plain['status']);
+        self::assertNull($this->invoice((int) $plain['body']['id'])['invoice_description']);
+
+        $tooLong = $this->call(['varsymbol' => $this->prefix . '-3', 'invoice_description' => str_repeat('x', 256)] + $this->payload());
+        self::assertSame(422, $tooLong['status']);
+        self::assertArrayHasKey('invoice_description', $tooLong['body']['error']['fields']);
+    }
+
     public function testDuplicateNumberReturns409WithExistingId(): void
     {
         $first = $this->call($this->payload());

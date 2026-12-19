@@ -196,6 +196,8 @@ final class BulkReissueAction
         $hasReminders = $this->db->hasColumn('invoices', 'auto_send_reminders');
         // Cenová hladina dokladu (migrace 1880): kopie urgentní objednávky zůstane urgentní.
         $hasPriceLevel = $this->db->hasColumn('invoices', 'price_level_id');
+        // Popis faktury (migrace 2479, #522): kopie řady drobných faktur ho přebírá.
+        $hasDescription = $this->repo->supportsInvoiceDescription();
         $supportsOss = $this->db->hasColumn('invoice_items', 'oss_applicable');
         // Vlastní guard, ne společný s ostatními OSS sloupci: mezi migracemi 0137 a 1293
         // je řada verzí, takže instance s OSS schématem a bez příznaku je běžný stav
@@ -213,10 +215,12 @@ final class BulkReissueAction
                     revenue_category_id, payment_variable_symbol, rounding_mode,'
                 . ($hasReminders ? ' auto_send_reminders,' : '')
                 . ($hasPriceLevel ? ' price_level_id,' : '')
+                . ($hasDescription ? ' invoice_description,' : '')
                 . ' status, created_by)
                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,'
                 . ($hasReminders ? ' ?,' : '')
                 . ($hasPriceLevel ? ' ?,' : '')
+                . ($hasDescription ? ' ?,' : '')
                 . ' "draft", ?)'
             );
             $params = [
@@ -250,6 +254,9 @@ final class BulkReissueAction
             }
             if ($hasPriceLevel) {
                 $params[] = isset($source['price_level_id']) ? (int) $source['price_level_id'] : null;
+            }
+            if ($hasDescription) {
+                $params[] = $source['invoice_description'] ?? null;
             }
             $params[] = $userId;
             $stmt->execute($params);

@@ -553,6 +553,13 @@ Jedna faktura odečítá vždy jen jednu zálohu.
   neukazuje. Viz [§ 41.13.24](41_Vykazy_DPH.md#411324-dic-protistrany-v-kh-doklad-proti-karte).
 - **Zakázka** (volitelná): má-li klient zakázky, nabídne se jen jeho vlastní. Po výběru
   zakázky se předvyplní hodinová sazba a splatnost.
+- **Popis faktury** (volitelný, nejvýše 255 znaků): krátký popis, za co faktura je, například
+  „Dofakturace hodin nad paušál" nebo „Příslušenství k serveru". Hodí se tam, kde se nevyplatí
+  zakládat zakázku. V seznamu faktur se zobrazí pod odběratelem místo zakázky a hledá se podle
+  něj ([§ 14.11.9](14_Faktury.md#14119-vyhledavani)). Na PDF, do e-mailu ani do ISDOC nejde.
+  Kopie faktury, konečná faktura ze zálohy, daňový doklad k platbě i dobropis popis přebírají.
+  U vystavené nebo zaúčtované faktury ho změníte v detailu odkazem **Upravit popis** pod
+  odběratelem, bez úpravy dokladu.
 - **Cenová hladina dokladu** (jen se zapnutým skladem): nahradí pro tento doklad hladinu
   klienta. U uloženého dokladu se editor po změně hladiny nebo výběru klienta s jinou
   hladinou zeptá, jestli přecenit skladové řádky, viz

@@ -234,6 +234,7 @@ const form = ref<{
   note_above_items: string
   note_below_items: string
   payment_variable_symbol: string
+  invoice_description: string
   increment_month_in_descriptions: boolean
   auto_issue: boolean
   auto_send_email: boolean
@@ -264,6 +265,7 @@ const form = ref<{
   note_above_items: '',
   note_below_items: '',
   payment_variable_symbol: '',
+  invoice_description: '',
   increment_month_in_descriptions: true,
   auto_issue: true,
   auto_send_email: true,
@@ -803,6 +805,7 @@ onMounted(async () => {
         form.value.note_above_items = inv.note_above_items ?? ''
         form.value.note_below_items = inv.note_below_items ?? ''
         form.value.payment_variable_symbol = inv.payment_variable_symbol ?? ''
+        form.value.invoice_description = inv.invoice_description ?? ''
         // Slevová položka se do šablony nepřenáší — drží se jako discount_percent.
         // Řádek recyklačního příspěvku taky ne: generátor ho při vystavení doplní z karty.
         form.value.items = inv.items.filter(it => it.item_kind !== 'discount' && !((it.fee_type_id ?? 0) > 0)).map((it, i) => ({
@@ -873,6 +876,7 @@ onMounted(async () => {
         note_above_items: tpl.note_above_items ?? '',
         note_below_items: tpl.note_below_items ?? '',
         payment_variable_symbol: tpl.payment_variable_symbol ?? '',
+        invoice_description: tpl.invoice_description ?? '',
         increment_month_in_descriptions: tpl.increment_month_in_descriptions,
         auto_issue: tpl.auto_issue,
         auto_send_email: tpl.auto_send_email,
@@ -993,6 +997,7 @@ async function submit() {
       note_above_items: form.value.note_above_items || null,
       note_below_items: form.value.note_below_items || null,
       payment_variable_symbol: form.value.payment_variable_symbol.replace(/\s+/g, '') || null,
+      invoice_description: form.value.invoice_description.trim() || null,
       increment_month_in_descriptions: form.value.increment_month_in_descriptions,
       auto_issue: form.value.auto_issue,
       auto_send_email: form.value.auto_send_email,
@@ -1141,6 +1146,13 @@ async function submit() {
                 <span class="hidden sm:inline">{{ t('invoice.new_project_short') }}</span>
               </button>
             </div>
+          </div>
+          <div>
+            <label for="recurring-invoice-description" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.description.label') }}</label>
+            <input id="recurring-invoice-description" v-model="form.invoice_description" type="text" maxlength="255"
+              :placeholder="t('recurring.invoice_description_placeholder')" data-test="recurring-invoice-description"
+              class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+            <p class="text-xs text-neutral-500 mt-1">{{ t('recurring.invoice_description_hint') }}</p>
           </div>
         </div>
       </div>

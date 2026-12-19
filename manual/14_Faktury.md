@@ -44,7 +44,8 @@ Kapitolu otevřete, když:
 
 1. Otevřete `Prodej → Vydané faktury`.
 2. Do pole **Hledat** napište část čísla faktury, variabilního symbolu, čísla objednávky,
-   jména klienta, popisu položky nebo poznámky nad či pod položkami (viz [§ 14.11.9](#14119-vyhledavani)).
+   jména klienta, popisu faktury, popisu položky nebo poznámky nad či pod položkami
+   (viz [§ 14.11.9](#14119-vyhledavani)).
 3. Chcete-li výsledek zúžit, použijte filtry: stav, typ, klient, zakázka, měna, období
    nebo **Kategorie tržby** (viz [§ 14.11.4](#14114-filtry)).
 4. Kliknutím na záhlaví sloupce seřadíte celý výsledek.
@@ -323,6 +324,12 @@ měsíčních skupin. Volba se ukládá pro přihlášeného uživatele.
 - V souvislém seznamu zůstává záhlaví při posunu viditelné a posuvník tabulky je po ruce na
   jejím spodním okraji. V měsíčním přehledu se záhlaví s obsahem posouvá běžně.
 
+Sloupec **Klient · Zakázka** ukazuje pod jménem odběratele zakázku faktury. Má-li faktura
+vyplněný **Popis faktury** ([§ 15.9.2](15_Faktura_editor.md#1592-hlavicka)), ukáže se místo
+zakázky popis, protože je konkrétnější. Zakázka zůstává v detailu faktury a v doplňkovém
+sloupci **Zakázka**. Na kartě v mobilním zobrazení platí totéž. Rozšířený filtr nabízí pole
+**Popis** pro podmínky nad popisem faktury.
+
 ### 14.11.3 Doplňkové sloupce, sestavy a vzhled
 
 Tlačítkem **Sloupce** lze zapnout doplňkové sloupce:
@@ -597,6 +604,7 @@ Pole **Hledat** hledá v:
   faktury (`20260001` najde fakturu `2026-0001`),
 - čísle objednávky (kdekoli v textu),
 - jménu klienta,
+- popisu faktury ([§ 15.9.2](15_Faktura_editor.md#1592-hlavicka)),
 - popisu položek,
 - poznámce nad položkami i pod nimi. Stačí část textu, třeba výrobní číslo.
 

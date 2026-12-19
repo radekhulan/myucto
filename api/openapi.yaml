@@ -40417,6 +40417,53 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/InvoiceTagsWrite'
+  /api/v1/invoices/{id}/texts:
+    post:
+      tags:
+      - Invoices
+      summary: Popis faktury v libovolném stavu
+      operationId: publicInvoicesIdTextsPost
+      parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Faktura s uloženými texty
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Chybí oprávnění k zápisu faktur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      description: |
+        Vyžaduje scope read_write a zápis do faktur.
+
+        Mění jen poslaná pole; tělo bez známého pole vrací 400 `validation_failed`.
+        Popis faktury (`invoice_description`) není účetním údajem a netiskne se,
+        proto se mění i u vystavené, zaúčtované nebo stornované faktury a v uzavřeném
+        období, bez vynucené úpravy dokladu. Skutečná změna se zapíše do auditní stopy
+        (`invoice.texts_changed` jen s názvy změněných polí).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceTextsWrite'
   /api/v1/invoices/{id}/uncancel:
     post:
       tags:
@@ -61448,6 +61495,7 @@ components:
           description: "CZK rekapitulace u cizoměnových faktur (null pokud měna == CZK nebo není zafixován kurz)"
           type: [object, "null"]
         supplier_order_number: { type: [string, "null"], maxLength: 80, description: "Číslo objednávky dodavatele; samostatná reference dokladu nezávislá na zakázce." }
+        invoice_description: { type: [string, "null"], maxLength: 255, description: "Popis faktury (#522), nejvýše 255 znaků. V seznamu faktur se ukazuje pod odběratelem místo zakázky a hledá se podle něj; na PDF, do e-mailu ani do ISDOC nejde. Prázdný text se ukládá jako null." }
         issued_by: { type: [integer, "null"], readOnly: true, description: "Uživatel, který doklad vystavil (migrace 2032). Null u konceptu, importovaného dokladu a dokladu vystaveného bez přihlášeného uživatele." }
         issued_by_name: { type: [string, "null"], readOnly: true, maxLength: 120, description: "Jméno vystavitele v okamžiku vystavení. Na PDF se tiskne jako „Vystavil\", když to firma zapne (invoice_pdf_show_issued_by)." }
         note_above_items: { type: [string, "null"] }
@@ -61797,6 +61845,7 @@ components:
             (třeba `null` jako vyprázdnění), `note` se ignoruje.
             Jen vstupní alias — odpověď ho nevrací, čti `note_above_items` / `note_below_items`.
         supplier_order_number: { type: [string, "null"], maxLength: 80, description: "Číslo objednávky dodavatele; používá se také pro automatické párování plateb." }
+        invoice_description: { type: [string, "null"], maxLength: 255, description: "Popis faktury (#522). Vynechaný klíč při úpravě popis zachová, null nebo prázdný text ho vymaže. Na PDF ani do ISDOC nejde." }
         note_above_items: { type: [string, "null"] }
         note_below_items:
           type: [string, "null"]
@@ -61853,6 +61902,7 @@ components:
           description: "Platební VS odlišný od čísla dokladu. null = odvodit z čísla dokladu."
         note_above_items: { type: [string, "null"] }
         note_below_items: { type: [string, "null"] }
+        invoice_description: { type: [string, "null"], maxLength: 255, description: "Popis faktury pro přehled (#522); netiskne se a do částek nevstupuje." }
         dimensions:
           anyOf:
             - type: object
@@ -64348,6 +64398,7 @@ components:
         note_above_items: { type: [string, "null"] }
         note_below_items: { type: [string, "null"] }
         payment_variable_symbol: { type: [string, "null"], pattern: "^[0-9]{1,10}$", description: "Platební VS předávaný všem vygenerovaným fakturám (např. trvalý příkaz). null = VS z čísla dokladu." }
+        invoice_description: { type: [string, "null"], maxLength: 255, description: "Popis vygenerovaných faktur (#522) se zástupnými symboly období jako v popisech položek ({YYYY}, {MM}, {MMMM}, {Q}, {DATE}, {BOM}, {EOM} včetně posunů). Vyhodnotí se k DUZP, u proformy k datu vystavení; delší výsledek se zkrátí na 255 znaků. Neznámý symbol vrátí 400 validation_failed. Vynechaný klíč při úpravě popis zachová." }
         increment_month_in_descriptions:
           type: boolean
           description: "Posun M/YYYY v popiscích položek (např. „Hosting 3/2026\" → „Hosting 4/2026\"). Pro frequency != monthly se posouvá o odpovídající počet měsíců."
@@ -64465,6 +64516,7 @@ components:
         note_above_items: { type: [string, "null"] }
         note_below_items: { type: [string, "null"] }
         payment_variable_symbol: { type: [string, "null"], pattern: "^[0-9]{1,10}$", description: "Platební VS předávaný všem vygenerovaným fakturám (např. trvalý příkaz). null = VS z čísla dokladu." }
+        invoice_description: { type: [string, "null"], maxLength: 255, description: "Popis vygenerovaných faktur (#522) se zástupnými symboly období jako v popisech položek ({YYYY}, {MM}, {MMMM}, {Q}, {DATE}, {BOM}, {EOM} včetně posunů). Vyhodnotí se k DUZP, u proformy k datu vystavení; delší výsledek se zkrátí na 255 znaků. Neznámý symbol vrátí 400 validation_failed. Vynechaný klíč při úpravě popis zachová." }
         increment_month_in_descriptions:
           type: boolean
           default: false
@@ -74946,6 +74998,11 @@ components:
             minLength: 1
             maxLength: 64
           description: Úplná sada názvů štítků; prázdné pole štítky odebere.
+    InvoiceTextsWrite:
+      type: object
+      minProperties: 1
+      properties:
+        invoice_description: { type: [string, "null"], maxLength: 255, description: "Popis faktury; null nebo prázdný text ho vymaže." }
     InvoiceUncancelResult:
       type: object
       required:

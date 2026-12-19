@@ -1352,6 +1352,7 @@ const form = ref<{
   income_tax_exempt_reason: string
   language: 'cs' | 'en'
   supplier_order_number: string
+  invoice_description: string
   payment_variable_symbol: string
   note_above_items: string
   note_below_items: string
@@ -1390,6 +1391,7 @@ const form = ref<{
   income_tax_exempt_reason: '',
   language: 'cs',
   supplier_order_number: '',
+  invoice_description: '',
   payment_variable_symbol: '',
   note_above_items: '',
   note_below_items: '',
@@ -1926,6 +1928,7 @@ onMounted(async () => {
       income_tax_exempt_reason: (inv as { income_tax_exempt_reason?: string | null }).income_tax_exempt_reason ?? '',
       language: inv.language,
       supplier_order_number: inv.supplier_order_number ?? '',
+      invoice_description: inv.invoice_description ?? '',
       payment_variable_symbol: inv.payment_variable_symbol ?? '',
       note_above_items: inv.note_above_items ?? '',
       note_below_items: inv.note_below_items ?? '',
@@ -3320,6 +3323,7 @@ function buildPayload(items: InvoiceItem[]): InvoicePayload {
       income_tax_exempt_reason: form.value.income_tax_exempt ? (form.value.income_tax_exempt_reason || null) : null,
       language: form.value.language,
       supplier_order_number: form.value.supplier_order_number.trim() || null,
+      invoice_description: form.value.invoice_description.trim() || null,
       payment_variable_symbol: form.value.payment_variable_symbol.replace(/\s+/g, '') || null,
       note_above_items: form.value.note_above_items || null,
       note_below_items: form.value.note_below_items || null,
@@ -3827,6 +3831,13 @@ const tipDismissed = ref(false)
                   <span class="hidden sm:inline">{{ t('invoice.new_project_short') }}</span>
                 </button>
               </div>
+            </div>
+            <div>
+              <label :for="`${pageId}-invoice-description`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('invoice.description.label') }}</label>
+              <input :id="`${pageId}-invoice-description`" v-model="form.invoice_description" type="text" maxlength="255"
+                :placeholder="t('invoice.description.placeholder')" data-test="invoice-description"
+                class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+              <DocumentFieldHint class="max-md:hidden text-xs text-neutral-500 mt-1">{{ t('invoice.description.hint') }}</DocumentFieldHint>
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div>

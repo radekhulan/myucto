@@ -9,6 +9,7 @@ import DocumentWorkView from '@/components/documents/DocumentWorkView.vue'
 import DocumentListViewMenu from '@/components/documents/DocumentListViewMenu.vue'
 import { documentWorkQuery, withoutDocumentWorkQuery } from '@/composables/documentAppearancePreferences'
 import type { DocumentWorkRow } from '@/components/documents/documentWorkRows'
+import { invoiceListSubtitle } from './invoiceListSubtitle'
 import { useWindowRefresh } from '@/composables/useWindowRefresh'
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import ListLoadingSpinner from '@/components/ui/ListLoadingSpinner.vue'
@@ -1923,7 +1924,8 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                 <td v-else-if="c.key === 'client'" :data-custom-color="!!colors.color('client')" :style="colors.cellStyle('client')" class="px-3 py-2.5">
                   <DocumentListCellFilter :controller="documentFilters" field="partner" :value="inv.client_company_name">
                   <div class="font-medium text-neutral-900 truncate max-w-[15rem]" :title="inv.client_company_name">{{ inv.client_company_name }}</div>
-                  <div v-if="inv.project_name" class="text-xs text-neutral-500 truncate max-w-md">{{ inv.project_name }}</div>
+                  <div v-if="invoiceListSubtitle(inv)" class="text-xs text-neutral-500 truncate max-w-md" :title="invoiceListSubtitle(inv)!.text"
+                    :data-test="`invoice-row-${invoiceListSubtitle(inv)!.kind}`">{{ invoiceListSubtitle(inv)!.text }}</div>
                 </DocumentListCellFilter>
                 </td>
                 <td v-else-if="c.key === 'client_ic'" :data-custom-color="!!colors.color('client_ic')" :style="colors.cellStyle('client_ic')" class="px-3 py-2.5 font-mono text-xs text-neutral-600 whitespace-nowrap">{{ inv.client_ic || '—' }}</td>
@@ -2121,8 +2123,11 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                     <span class="text-neutral-400"> · </span>
                     <span :data-custom-color="!!colors.color('type')" :style="colors.cellStyle('type')">{{ invoiceTypeLabel(inv.invoice_type, inv.is_simplified) }}</span>
                     <span v-if="inv.calendar_id" class="ml-1 px-1 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[10px] font-semibold whitespace-nowrap">{{ t('invoice.calendar.instalment_badge') }}</span>
-                    <span v-if="inv.project_name" class="text-neutral-400"> · </span>
-                    <span v-if="inv.project_name" class="truncate" :data-custom-color="!!colors.color('project')" :style="colors.cellStyle('project')">{{ inv.project_name }}</span>
+                    <template v-if="invoiceListSubtitle(inv)">
+                      <span class="text-neutral-400"> · </span>
+                      <span v-if="invoiceListSubtitle(inv)!.kind === 'project'" class="truncate" :data-custom-color="!!colors.color('project')" :style="colors.cellStyle('project')">{{ invoiceListSubtitle(inv)!.text }}</span>
+                      <span v-else class="truncate" data-test="invoice-card-description">{{ invoiceListSubtitle(inv)!.text }}</span>
+                    </template>
                     <span v-if="inv.oss_review_oss" class="ml-1 px-1 py-0.5 rounded bg-warning-50 text-warning-700 text-[10px] font-semibold whitespace-nowrap"
                       :title="t('invoice.oss_review_badge.oss_hint')">{{ t('invoice.oss_review_badge.oss') }}</span>
                     <span v-if="inv.oss_review_domestic" class="ml-1 px-1 py-0.5 rounded bg-warning-50 text-warning-700 text-[10px] font-semibold whitespace-nowrap"

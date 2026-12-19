@@ -29,7 +29,7 @@ const types = {
   currency: 'text', variable_symbol: 'text', description: 'text',
 } as const
 const fieldsByAgenda = {
-  issued: ['number', 'partner', 'kind', 'status', 'issued', 'tax', 'due', 'amount', 'base', 'vat', 'payable', 'paid', 'currency', 'variable_symbol'],
+  issued: ['number', 'partner', 'kind', 'status', 'issued', 'tax', 'due', 'amount', 'base', 'vat', 'payable', 'paid', 'currency', 'variable_symbol', 'description'],
   purchase: ['number', 'vendor_number', 'partner', 'kind', 'status', 'issued', 'tax', 'due', 'received', 'amount', 'base', 'vat', 'payable', 'currency', 'variable_symbol'],
   cash: ['number', 'partner', 'kind', 'status', 'issued', 'tax', 'description', 'amount'],
   internal: ['number', 'partner', 'kind', 'status', 'issued', 'entry_date', 'description', 'amount'],

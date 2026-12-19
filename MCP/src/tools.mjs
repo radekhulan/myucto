@@ -399,7 +399,7 @@ async function resolveDraftInvoice(client, args, tool) {
 const INVOICE_HEADER_FIELDS = [
   'invoice_type', 'client_id', 'project_id', 'issue_date', 'tax_date', 'due_date',
   'currency_id', 'reverse_charge', 'is_simplified', 'price_level_id', 'prices_include_vat',
-  'income_tax_exempt', 'income_tax_exempt_reason', 'language', 'supplier_order_number',
+  'income_tax_exempt', 'income_tax_exempt_reason', 'language', 'supplier_order_number', 'invoice_description',
   'payment_variable_symbol', 'note_above_items', 'note_below_items', 'advance_paid_amount',
   'discount_percent', 'payment_method', 'rounding_mode', 'auto_send_reminders', 'varsymbol',
   'vat_classification_code', 'revenue_category', 'revenue_category_id', 'calendar_contract_ref',
@@ -592,6 +592,11 @@ const INVOICE_HEADER_INPUT = {
   income_tax_exempt: bool('Příjem osvobozený od daně z příjmů (nezahrne se do základu daně).'),
   income_tax_exempt_reason: str('Důvod osvobození, např. paragraf zákona.', { maxLength: 255 }),
   supplier_order_number: str('Číslo objednávky odběratele.', { maxLength: 100 }),
+  invoice_description: str(
+    'Popis faktury pro přehled (např. „Dofakturace hodin nad paušál"), nejvýše 255 znaků. V seznamu faktur '
+    + 'se ukazuje pod odběratelem místo zakázky, na PDF se netiskne. Prázdný text popis odebere.',
+    { maxLength: 255 },
+  ),
   payment_variable_symbol: str('Variabilní symbol pro platbu, liší-li se od čísla dokladu (jen číslice).', { maxLength: 10 }),
   note_above_items: str('Poznámka nad položkami.'),
   retention_mode: str(
@@ -1914,7 +1919,7 @@ export const TOOLS = [
       if (a.note !== undefined) changes.note_below_items = a.note;
       zeroIdsToNull(changes);
       retentionNulls(changes);
-      for (const key of ['vat_classification_code', 'income_tax_exempt_reason', 'supplier_order_number', 'payment_variable_symbol']) {
+      for (const key of ['vat_classification_code', 'income_tax_exempt_reason', 'supplier_order_number', 'payment_variable_symbol', 'invoice_description']) {
         if (changes[key] !== undefined) changes[key] = nullIfEmpty(changes[key]);
       }
       const currencyCode = a.currency !== undefined ? String(a.currency).trim().toUpperCase() : undefined;

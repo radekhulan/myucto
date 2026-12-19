@@ -35,6 +35,7 @@ pravidelná šablona.
    otevřete detail existující faktury a klikněte na **Vytvořit šablonu z této
    faktury** (předvyplní klienta, položky, měnu, jazyk i způsob úhrady).
 2. Vyplňte **Název** (např. „Hosting Acme s.r.o.“) a vyberte **Klienta**, případně **Zakázku**.
+   Volitelný **Popis faktury** dostane každá vygenerovaná faktura (viz [§ 17.8.5](#1785-placeholdery-obdobi)).
 3. V sekci **Periodicita** zvolte **Periodicitu** (Měsíčně, Čtvrtletně, Pololetně,
    Ročně), **Den v měsíci** (nebo zaškrtněte **Poslední den měsíce**) a **Datum
    prvního vystavení**. Volitelně vyplňte **Datum ukončení**.
@@ -299,7 +300,7 @@ vlastnosti konkrétního dokladu k jeho datu plnění a dopočítá je až gener
 
 ### 17.8.5 Placeholdery období
 
-Do popisu položky (a do poznámek nad a pod položkami šablony) lze vložit tokeny,
+Do popisu položky (a do poznámek nad a pod položkami a do popisu faktury šablony) lze vložit tokeny,
 které se při **každém vygenerování** faktury nahradí podle **DUZP** (u proformy
 podle data vystavení). Šablona se nikdy nemění, do faktury jde vyhodnocený text.
 Inline přehled je přímo v editoru šablony (rozbalovací nápověda **Placeholdery
@@ -338,7 +339,20 @@ Další ukázky: `sezóna {YY}/{YY+1}` → „sezóna 26/27“, `servis {Q}Q/{YY
 
 Tokeny se píší **velkými písmeny**. Cokoli nerozpoznaného (`{foo}`, `{yyyy}`,
 obyčejné závorky v textu) zůstává beze změny, takže existující šablony fungují
-dál a nic není potřeba escapovat. Placeholdery fungují nezávisle na volbě
+dál a nic není potřeba escapovat.
+
+**Popis faktury** ([§ 15.9.2](15_Faktura_editor.md#1592-hlavicka)) ve šabloně je přísnější:
+neznámý token (překlep jako `{MMM}`) i osamocenou závorku odmítne už uložení šablony.
+V seznamu faktur se pak místo obecné zakázky ukazuje konkrétní období:
+
+| Popis ve šabloně | Popis vygenerované faktury |
+|---|---|
+| `Správa webové aplikace {YYYY}/Q{Q}` | Správa webové aplikace 2026/Q1 |
+| `Hosting {MMMM} {YYYY}` | Hosting leden 2026 |
+| `Podpora {BOM} – {EOM}` | Podpora 1. 1. 2026 – 31. 1. 2026 |
+
+Popis se na PDF netiskne. Výsledek delší než 255 znaků se zkrátí. Šablona bez popisu dává
+faktury bez popisu jako dosud. Placeholdery fungují nezávisle na volbě
 **Synchronizovat měsíc**, lze je kombinovat (obojí míří na stejné referenční datum).
 
 ### 17.8.6 Sekce Automatizace

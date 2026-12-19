@@ -333,6 +333,8 @@ final class PaymentTaxDocumentCreator
                 $userId ?: null,
             ]);
             $taxDocId = (int) $pdo->lastInsertId();
+            // Popis faktury (#522): daňový doklad k platbě nese popis zálohové faktury.
+            InvoiceTexts::carryDescription($this->db, $taxDocId, $proforma);
 
             // Položky per sazba — režim SHORA (prices_include_vat=1): unit_price = brutto podíl.
             // OSS sloupce se skládají místo ručně psaných variant SQL (shodně
