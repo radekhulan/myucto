@@ -312,6 +312,8 @@ export interface InvoiceItem {
   seller_item_code?: string | null
   /** Snímek kódu skladové karty z uložení řádku (read-only, migrace 2385); PDF ho tiskne ve sloupci Kód, když chybí seller_item_code. */
   readonly stock_item_code?: string | null
+  /** Snímek EAN z uložení řádku se skladovou kartou (read-only, migrace 2480); PDF ho tiskne ve sloupci EAN. */
+  readonly stock_item_ean?: string | null
   /** Záloha, ze které odpočtový řádek § 37a čerpá. Round-trip, jinak replaceItems vazbu zahodí. */
   advance_invoice_id?: number | null
   /** Název karty z JOINu (read-only) — našeptávač jím zobrazí vybranou položku bez dalšího dotazu. */

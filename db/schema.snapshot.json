@@ -1381,7 +1381,8 @@
         "2475_purchase_invoice_text_rows.sql",
         "2476_payroll_daily_plan_import_rows.sql",
         "2477_chart_standard_synthetic_accounts.sql",
-        "2478_chart_504_standard_accounts.sql"
+        "2478_chart_504_standard_accounts.sql",
+        "2480_invoice_pdf_ean_unit_gross_and_description_suggest.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -8195,6 +8196,7 @@
                 "seller_item_code": "varchar(64) NULL DEFAULT NULL",
                 "small_asset_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "stock_item_code": "varchar(64) NULL DEFAULT NULL",
+                "stock_item_ean": "varchar(20) NULL DEFAULT NULL",
                 "stock_item_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "total_vat": "decimal(12,2) NOT NULL",
                 "total_with_vat": "decimal(12,2) NOT NULL",
@@ -30410,6 +30412,7 @@
                 "idoklad_last_imported_at": "timestamp NULL DEFAULT NULL",
                 "idoklad_token_expires_at": "timestamp NULL DEFAULT NULL",
                 "integration_sample_seeded_at": "datetime NULL DEFAULT NULL",
+                "invoice_item_description_suggest": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_number_format": "varchar(60) NULL DEFAULT NULL",
                 "invoice_number_period": "enum('year','month','none') NOT NULL DEFAULT 'month'",
                 "invoice_pdf_bank_always": "tinyint(1) NOT NULL DEFAULT 0",
@@ -30419,9 +30422,11 @@
                 "invoice_pdf_hide_item_with_vat": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_monochrome": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_base_qty": "tinyint(1) NOT NULL DEFAULT 1",
+                "invoice_pdf_show_ean": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_issued_by": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_item_code": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_pdf_show_line_discount": "tinyint(1) NOT NULL DEFAULT 0",
+                "invoice_pdf_show_unit_price_with_vat": "tinyint(1) NOT NULL DEFAULT 0",
                 "invoice_qr_include_due_date": "tinyint(1) NOT NULL DEFAULT 0",
                 "is_identified": "tinyint(1) NOT NULL DEFAULT 0",
                 "is_vat_payer": "tinyint(1) NOT NULL DEFAULT 1",

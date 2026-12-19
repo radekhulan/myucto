@@ -132,9 +132,9 @@ final class InvoiceCreditNoteDraft
                    (invoice_id, description, quantity, duration_minutes, unit, unit_price_without_vat,
                     vat_rate_id, vat_rate_snapshot,
                     total_without_vat, total_vat, total_with_vat, order_index, item_kind, vat_classification_code,
-                    stock_item_id, warehouse_id, revenue_account_code, stock_item_code'
+                    stock_item_id, warehouse_id, revenue_account_code, stock_item_code, stock_item_ean'
                 . ($ossColumns !== [] ? ', ' . implode(', ', $ossColumns) : '')
-                . ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?'
+                . ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?'
                 . str_repeat(', ?', count($ossColumns))
                 . ')'
             );
@@ -191,8 +191,9 @@ final class InvoiceCreditNoteDraft
                     // změna karty nepřesměrovala vratku jinam než původní výnos.
                     ProductPostingDefaults::code($item['revenue_account_code'] ?? null)
                         ?? ($productAccounts[(int) ($item['stock_item_id'] ?? 0)]['revenue']['code'] ?? null),
-                    // Snímek kódu karty jako na původním dokladu, ne dnešní kód karty.
+                    // Snímek kódu karty a EAN jako na původním dokladu, ne dnešní údaje karty.
                     $item['stock_item_code'] ?? null,
+                    $item['stock_item_ean'] ?? null,
                 ];
                 if ($supportsOss) {
                     $ossApplicable = !empty($item['oss_applicable']);

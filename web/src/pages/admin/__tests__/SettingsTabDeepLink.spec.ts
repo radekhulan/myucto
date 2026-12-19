@@ -263,6 +263,7 @@ describe('Nastavení — drobné volby fakturace', () => {
       wrapper.unmount()
     }
   })
+
 })
 
 describe('Nastavení — podoba výkazu práce', () => {
@@ -490,7 +491,9 @@ describe('Nastavení — sdílená podoba PDF', () => {
     const heading = wrapper.findAll('h3').find(h => h.text() === 'settings.pdf_specific_title')!
     const code = wrapper.get<HTMLInputElement>('[data-test="invoice-pdf-show-item-code"]')
     const hideVat = wrapper.get<HTMLInputElement>('[data-test="invoice-pdf-hide-item-with-vat"]')
-    for (const option of [code, hideVat]) {
+    const ean = wrapper.get<HTMLInputElement>('[data-test="invoice-pdf-show-ean"]')
+    const unitGross = wrapper.get<HTMLInputElement>('[data-test="invoice-pdf-show-unit-price-with-vat"]')
+    for (const option of [code, hideVat, ean, unitGross]) {
       expect(heading.element.parentElement).toBe(option.element.parentElement?.parentElement?.parentElement)
       expect(heading.element.compareDocumentPosition(option.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       expect(option.element.checked).toBe(false)
@@ -500,6 +503,7 @@ describe('Nastavení — sdílená podoba PDF', () => {
     await flushPromises()
     expect(m.updateSupplier).toHaveBeenCalledWith(expect.objectContaining({
       invoice_pdf_show_item_code: true, invoice_pdf_hide_item_with_vat: true,
+      invoice_pdf_show_ean: true, invoice_pdf_show_unit_price_with_vat: true,
     }))
     wrapper.unmount()
   })
@@ -513,7 +517,7 @@ describe('Nastavení — sdílená podoba PDF', () => {
     const payload = m.updateSupplier.mock.calls[0]![0]
     for (const key of ['invoice_pdf_compact_items', 'invoice_pdf_compact_header', 'invoice_pdf_monochrome', 'invoice_pdf_show_issued_by',
       'invoice_pdf_show_line_discount', 'invoice_pdf_show_base_qty', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always', 'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat',
-      'work_report_display_options']) {
+      'invoice_pdf_show_ean', 'invoice_pdf_show_unit_price_with_vat', 'work_report_display_options']) {
       expect(payload).not.toHaveProperty(key)
     }
     wrapper.unmount()

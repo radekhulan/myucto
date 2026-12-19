@@ -33,6 +33,8 @@ final class DelegatedPdfAppearanceTest extends TestCase
                 'invoice_pdf_bank_in_footer' => true,
                 'invoice_pdf_bank_always' => true,
                 'invoice_pdf_show_item_code' => true,
+                'invoice_pdf_show_ean' => true,
+                'invoice_pdf_show_unit_price_with_vat' => true,
                 'invoice_pdf_hide_item_with_vat' => true,
                 'work_report_display_options' => ['amount' => false],
             ] as $field => $value) {

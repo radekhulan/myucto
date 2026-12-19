@@ -864,7 +864,7 @@ final class InvoiceRepository
                     ii.vat_classification_code, ii.stock_item_id, ii.warehouse_id,
                     ii.small_asset_id, ii.asset_id, ii.accrual_from, ii.accrual_to, ii.revenue_account_code,
                     ii.counter_account_code, ii.posting_rule_key,
-                    ii.seller_item_code, ii.stock_item_code,
+                    ii.seller_item_code, ii.stock_item_code, ii.stock_item_ean,
                     sa.name AS small_asset_name, a.name AS asset_name' . $ossSelect . ',
                     vr.code AS vat_code, vr.label_cs AS vat_label_cs, vr.label_en AS vat_label_en
                FROM invoice_items ii
@@ -2098,6 +2098,64 @@ final class InvoiceRepository
     }
 
     /**
+     * Snímek EAN řádku (`stock_item_ean`, migrace 2480) pro PDF. EAN prodejního balení
+     * v jednotce řádku, jinak EAN karty. Drží se, dokud se karta ani jednotka řádku
+     * nezmění, takže pozdější změna EAN na kartě uložený doklad nezmění. Payload snímek
+     * nenastavuje.
+     *
+     * @param array<string,mixed> $item
+     * @param array<int,array{card:?string,units:array<string,string>}> $cardEans {@see stockItemEans()}
+     * @param array<int,array<string,mixed>> $storedLines id uloženého řádku => karta, jednotka a snímky
+     */
+    private static function stockItemEanSnapshot(array $item, array $cardEans, array $storedLines): ?string
+    {
+        $cardId = (int) ($item['stock_item_id'] ?? 0);
+        if ($cardId <= 0) {
+            return null;
+        }
+        $unit = (string) ($item['unit'] ?? self::DEFAULT_ITEM_UNIT);
+        $stored = $storedLines[(int) ($item['id'] ?? 0)] ?? null;
+        if ($stored !== null && (int) $stored['card'] === $cardId && ($stored['stock_item_ean'] ?? null) !== null
+            && (string) ($stored['ean_unit'] ?? '') === $unit) {
+            return (string) $stored['stock_item_ean'];
+        }
+        $eans = $cardEans[$cardId] ?? null;
+        if ($eans === null) {
+            return null;
+        }
+        return $eans['units'][$unit] ?? $eans['card'];
+    }
+
+    /**
+     * EAN skladových karet firmy a jejich prodejních balení jedním dotazem.
+     *
+     * @param list<int> $ids
+     * @return array<int,array{card:?string,units:array<string,string>}>
+     */
+    private function stockItemEans(int $supplierId, array $ids): array
+    {
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT si.id, si.ean, u.unit_code, u.ean AS unit_ean
+               FROM stock_items si
+          LEFT JOIN stock_item_units u ON u.supplier_id = si.supplier_id AND u.stock_item_id = si.id
+                                      AND u.is_sales_unit = 1 AND u.ean IS NOT NULL AND u.ean <> ''
+              WHERE si.supplier_id = ? AND si.id IN ($in)"
+        );
+        $stmt->execute([$supplierId, ...$ids]);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $id = (int) $row['id'];
+            $card = trim((string) ($row['ean'] ?? ''));
+            $out[$id] ??= ['card' => $card === '' ? null : mb_substr($card, 0, 20), 'units' => []];
+            if ($row['unit_code'] !== null) {
+                $out[$id]['units'][(string) $row['unit_code']] = mb_substr(trim((string) $row['unit_ean']), 0, 20);
+            }
+        }
+        return $out;
+    }
+
+    /**
      * Kódy skladových karet firmy jedním dotazem.
      *
      * @param list<int> $ids
@@ -2472,14 +2530,15 @@ final class InvoiceRepository
                 throw new \InvalidArgumentException('Položka ' . ($i + 1) . ': ' . \MyInvoice\Service\Invoice\MultiPurposeVoucher::TAXED_LINE_MESSAGE);
             }
         }
-        $cardCodes = $storedLines = [];
+        $cardCodes = $cardEans = $storedLines = [];
         $storesOrderOrigin = $this->db->hasColumn('invoice_items', 'sales_order_line_uuid');
         if ($stockItemIds !== []) {
             $cardCodes = $this->stockItemCodes($ownerId, $stockItemIds);
+            $cardEans = $this->stockItemEans($ownerId, $stockItemIds);
             $storedLinesStmt = $pdo->prepare(
-                'SELECT id, stock_item_id AS card, stock_item_code'
+                'SELECT id, stock_item_id AS card, stock_item_code, stock_item_ean, unit AS ean_unit'
                 . ($storesOrderOrigin ? ', sales_order_line_uuid, warehouse_id, unit, quantity' : '')
-                . ' FROM invoice_items WHERE invoice_id = ? AND (stock_item_code IS NOT NULL'
+                . ' FROM invoice_items WHERE invoice_id = ? AND (stock_item_code IS NOT NULL OR stock_item_ean IS NOT NULL'
                 . ($storesOrderOrigin ? ' OR sales_order_line_uuid IS NOT NULL' : '') . ')',
             );
             $storedLinesStmt->execute([$invoiceId]);
@@ -2536,9 +2595,9 @@ final class InvoiceRepository
                  vat_rate_id, vat_rate_snapshot,
                  total_without_vat, total_vat, total_with_vat, order_index, item_kind, vat_classification_code,
                  stock_item_id, warehouse_id, small_asset_id, asset_id, accrual_from, accrual_to, revenue_account_code, seller_item_code,
-                 counter_account_code, posting_rule_key, stock_item_code'
+                 counter_account_code, posting_rule_key, stock_item_code, stock_item_ean'
             . ($ossColumns !== [] ? ', ' . implode(', ', $ossColumns) : '')
-            . ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?'
+            . ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?'
             . str_repeat(', ?', count($ossColumns))
             . ')'
         );
@@ -2601,7 +2660,7 @@ final class InvoiceRepository
                 $params = [
                     $invoiceId, (string) $item['description'], 0.0, null, '', 0.0,
                     $vatRateId, $vatRates[$vatRateId] ?? 0.0, $orderIndex, InvoiceItemKind::TEXT,
-                    null, null, null, null, null, null, null, null, null, null, null, null,
+                    null, null, null, null, null, null, null, null, null, null, null, null, null,
                 ];
                 if ($supportsOss) {
                     $params = array_merge($params, self::ossItemParams($item, $supportsManualReview));
@@ -2689,6 +2748,7 @@ final class InvoiceRepository
                 $postingFields[$i]['counter_account_code'],
                 $postingFields[$i]['posting_rule_key'],
                 self::stockItemCodeSnapshot($item, $cardCodes, $storedLines),
+                self::stockItemEanSnapshot($item, $cardEans, $storedLines),
             ];
             $accrualPeriods[implode('|', self::accrualPeriod($item))] = self::accrualPeriod($item);
             if ($supportsOss) {
@@ -2903,6 +2963,7 @@ final class InvoiceRepository
                 null,
                 null,
                 null,   // snímek kódu karty: sleva kartu nemá
+                null,   // ani snímek EAN
             ];
             if ($supportsOss && isset($g['oss']) && is_array($g['oss'])) {
                 $oss = $g['oss'];

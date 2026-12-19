@@ -289,9 +289,9 @@ final class FinalFromProformaCreator
                     vat_rate_id, vat_rate_snapshot,
                     total_without_vat, total_vat, total_with_vat, order_index, item_kind,
                     stock_item_id, warehouse_id, small_asset_id, asset_id, accrual_from, accrual_to, revenue_account_code,
-                    vat_classification_code, stock_item_code'
+                    vat_classification_code, stock_item_code, stock_item_ean'
                 . ($ossColumns !== [] ? ', ' . implode(', ', $ossColumns) : '')
-                . ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?'
+                . ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?'
                 . $this->ossCarry->placeholders()
                 . ')'
             );
@@ -325,8 +325,9 @@ final class FinalFromProformaCreator
                     // Klasifikace je vlastností plnění: bez ní by se zvláštní režim, majetek
                     // nebo osvobození na vyúčtování odhadly jen podle sazby.
                     $item['vat_classification_code'] ?? null,
-                    // Snímek kódu karty jako na proformě.
+                    // Snímek kódu karty a EAN jako na proformě.
                     $item['stock_item_code'] ?? null,
+                    $item['stock_item_ean'] ?? null,
                     // Místo plnění se vyúčtováním nemění — přenáší se z proformy, protože
                     // ta už derivací i případnou ruční opravou prošla (viz OssItemCarryOver).
                     ...$this->ossCarry->values($item),

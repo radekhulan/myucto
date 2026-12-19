@@ -33,6 +33,7 @@ const TABLES = [
       sales_quote_item_key: 'vazbu na nabídku obnovuje server z uložené položky podle jejího id',
       sales_order_line_uuid: 'vazbu na řádek objednávky obnovuje server z uložené položky podle id (SalesOrderInvoiceOrigin)',
       stock_item_code: 'snímek kódu karty drží server z uložené položky podle id a karty, payload ho nenastavuje',
+      stock_item_ean: 'snímek EAN drží server z uložené položky podle id, karty a jednotky, payload ho nenastavuje',
       import_tax_base_czk: 'otisk importu, replaceItems neukládá',
       import_tax_vat_czk: 'otisk importu, replaceItems neukládá',
     },

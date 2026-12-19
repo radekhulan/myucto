@@ -424,6 +424,16 @@ final class InvoicePdfRenderer
         if (!empty($supplierData['invoice_pdf_show_item_code'])) {
             $invoice['items'] = $this->withCardCodeFallback($invoice['items'], (int) ($invoice['supplier_id'] ?? 0));
         }
+        if (!empty($supplierData['invoice_pdf_show_ean'])) {
+            $invoice['items'] = $this->withCardEanFallback($invoice['items'], (int) ($invoice['supplier_id'] ?? 0));
+        }
+        if (!empty($supplierData['is_vat_payer']) && !empty($supplierData['invoice_pdf_show_unit_price_with_vat'])) {
+            $invoice['items'] = self::withUnitPriceWithVat(
+                $invoice['items'],
+                !empty($invoice['prices_include_vat']),
+                !empty($invoice['reverse_charge']),
+            );
+        }
         // Recyklační příspěvek (§ 73 z. 542/2020 Sb.): rozpis sazby pod řádkem a souhrn
         // po typech. Doklad bez řádku příspěvku zůstává beze změny.
         $docCurrency = (string) ($invoice['currency'] ?? 'CZK') ?: 'CZK';
@@ -1016,6 +1026,75 @@ final class InvoicePdfRenderer
         $codes = $stmt->fetchAll(\PDO::FETCH_KEY_PAIR);
         foreach ($missing as $i => $cardId) {
             $items[$i]['stock_item_code'] = isset($codes[$cardId]) ? (string) $codes[$cardId] : null;
+        }
+        return $items;
+    }
+
+    /**
+     * Sloupec EAN (migrace 2480) tiskne snímek EAN řádku. Řádek s kartou, který snímek
+     * nemá (uložený před zavedením snímku nebo vložený jinou cestou), dostane dnešní EAN
+     * prodejního balení v jednotce řádku, jinak EAN karty. Stejné pořadí jako při uložení
+     * ({@see \MyInvoice\Repository\InvoiceRepository::replaceItems()}).
+     *
+     * @param array<int|string,mixed> $items
+     * @return array<int|string,mixed>
+     */
+    private function withCardEanFallback(array $items, int $supplierId): array
+    {
+        $missing = [];
+        foreach ($items as $i => $item) {
+            if (is_array($item) && !empty($item['stock_item_id']) && trim((string) ($item['stock_item_ean'] ?? '')) === '') {
+                $missing[$i] = (int) $item['stock_item_id'];
+            }
+        }
+        if ($missing === [] || $supplierId <= 0) {
+            return $items;
+        }
+        $ids = array_values(array_unique($missing));
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT si.id, si.ean, u.unit_code, u.ean AS unit_ean
+               FROM stock_items si
+          LEFT JOIN stock_item_units u ON u.supplier_id = si.supplier_id AND u.stock_item_id = si.id
+                                      AND u.is_sales_unit = 1 AND u.ean IS NOT NULL AND u.ean <> \'\'
+              WHERE si.supplier_id = ? AND si.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+        );
+        $stmt->execute([$supplierId, ...$ids]);
+        $cards = $units = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $cards[(int) $row['id']] = trim((string) ($row['ean'] ?? ''));
+            if ($row['unit_code'] !== null) {
+                $units[(int) $row['id']][(string) $row['unit_code']] = trim((string) $row['unit_ean']);
+            }
+        }
+        foreach ($missing as $i => $cardId) {
+            $ean = $units[$cardId][(string) ($items[$i]['unit'] ?? '')] ?? ($cards[$cardId] ?? '');
+            $items[$i]['stock_item_ean'] = $ean !== '' ? $ean : null;
+        }
+        return $items;
+    }
+
+    /**
+     * Sloupec „Cena/j s DPH" (migrace 2480) pro řádky zboží a služeb: `pdf_unit_price_with_vat`
+     * na stejný počet desetinných míst jako cena za jednotku. V režimu „ceny s DPH" je to
+     * zadaná cena řádku, jinak cena bez DPH navýšená sazbou řádku. Přenesená daňová
+     * povinnost DPH na dokladu neúčtuje, cena s DPH je tedy cena bez DPH.
+     *
+     * @param array<int|string,mixed> $items
+     * @return array<int|string,mixed>
+     */
+    private static function withUnitPriceWithVat(array $items, bool $pricesIncludeVat, bool $reverseCharge): array
+    {
+        foreach ($items as $i => $item) {
+            if (!is_array($item) || ($item['item_kind'] ?? 'standard') !== 'standard') {
+                continue;
+            }
+            $net = (float) ($item['pdf_unit_price'] ?? $item['unit_price_without_vat'] ?? 0);
+            $gross = match (true) {
+                $reverseCharge => $net,
+                $pricesIncludeVat => (float) ($item['unit_price_without_vat'] ?? 0),
+                default => $net * (100 + (float) ($item['vat_rate_snapshot'] ?? 0)) / 100,
+            };
+            $items[$i]['pdf_unit_price_with_vat'] = round($gross, max(2, (int) ($item['unit_price_decimals'] ?? 2)));
         }
         return $items;
     }
