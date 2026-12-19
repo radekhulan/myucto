@@ -5840,6 +5840,33 @@ paths:
               schema: { type: array, items: { $ref: '#/components/schemas/EntityTag' } }
         '403': { description: Klientské roli nejsou interní štítky dostupné. }
         '422': { description: Neplatný dotaz. }
+  /api/v1/invoices/item-descriptions:
+    get:
+      tags: [Invoices]
+      summary: Našeptávání dříve použitých popisů položek
+      description: |
+        Popisy řádků zboží a služeb z posledních 500 dokladů firmy, které obsahují hledaný text,
+        nejnovější použití první. Slouží editoru vystavené faktury. Firma ho zapíná volbou
+        `invoice_item_description_suggest`; bez ní endpoint vrací prázdný seznam.
+        Vyžaduje oprávnění `invoices` ke čtení.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: query, name: q, schema: { type: string, maxLength: 100 }, description: "Hledaný text (část popisu). Kratší než 2 znaky vrátí prázdný seznam." }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 20, default: 10 }, description: "Nejvyšší počet popisů (větší hodnota se omezí na 20)." }
+      responses:
+        '200':
+          description: Dříve použité popisy
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [description]
+                  properties:
+                    description: { type: string }
+        '403': { description: Klientské roli nejsou popisy položek firmy dostupné. }
+        '422': { description: Neplatný dotaz. }
 
   /api/v1/invoices:
     get:
@@ -11412,7 +11439,8 @@ paths:
         `invoice_pdf_compact_header`,
         `invoice_pdf_show_issued_by`, `invoice_pdf_show_line_discount`,
         `invoice_pdf_show_base_qty`, `invoice_pdf_bank_in_footer`, `invoice_pdf_bank_always`,
-        `invoice_pdf_show_item_code`, `invoice_pdf_hide_item_with_vat` a `work_report_display_options`.
+        `invoice_pdf_show_item_code`, `invoice_pdf_show_ean`, `invoice_pdf_show_unit_price_with_vat`,
+        `invoice_pdf_hide_item_with_vat` a `work_report_display_options`.
         Samotné `settings.company.write` toto oprávnění nenahrazuje; změna bez něj
         vrátí `403 forbidden_permission`. Nezměněné hodnoty vrácené formulářem se neukládají.
         Výchozí splatnost (`default_payment_due_days`, `default_payment_due_unit`),
@@ -63726,6 +63754,7 @@ components:
         dashboard_work_reports: { type: boolean, default: true, description: "Zobrazovat na úvodní stránce Výkazy práce, tedy rozpracované koncepty vystavených faktur k doplnění (migrace 2312)." }
         tags_enabled: { type: boolean, default: false, description: "Interní štítky na vystavených fakturách a šablonách pravidelné fakturace (migrace 2349). Vypnuto skryje štítky v aplikaci; API štítků funguje dál." }
         invoice_internal_note_enabled: { type: boolean, default: false, description: "Interní poznámka vydané faktury (#389). Zapnuto ukáže poznámku v editoru (doplňkové údaje), v detailu a jako volitelný sloupec seznamu. Vypnuto ji v aplikaci skryje; API poznámky funguje dál." }
+        invoice_item_description_suggest: { type: boolean, default: false, description: "Editor vystavené faktury nabízí v popisu položky dříve použité popisy firmy (`GET /api/v1/invoices/item-descriptions`). Výběr vyplní jen popis řádku (migrace 2480)." }
         default_note_below_items_enabled: { type: boolean, default: false, description: "Předvyplňovat poznámku pod položkami na nově zakládaných vystavených dokladech (#79, migrace 1855). Text se vybírá podle jazyka dokladu, ne podle měny; doplní se jen tehdy, když POST /api/v1/invoices klíč `note_below_items` vůbec nepošle." }
         default_note_below_items_cs: { type: [string, "null"], maxLength: 5000, description: "Výchozí text poznámky pod položkami pro doklady v češtině. Prázdný text se ukládá jako null." }
         default_note_below_items_en: { type: [string, "null"], maxLength: 5000, description: "Výchozí text poznámky pod položkami pro doklady v angličtině. Prázdný text se ukládá jako null." }
@@ -63777,6 +63806,8 @@ components:
         invoice_pdf_bank_always: { type: boolean, default: false, description: "Bankovní spojení na každém PDF faktury bez ohledu na formu úhrady: vždy v údajích dokladu pod řádkem Úhrada (panel převodu k úhradě pak nese jen QR a VS), s invoice_pdf_bank_in_footer v patičce každé strany. QR jen u převodu k úhradě. Online faktura a e-mail volbu nepoužívají (migrace 2367)." }
         invoice_pdf_show_item_code: { type: boolean, default: false, description: "První sloupec „Kód\" v tabulce položek PDF faktury s kódem položky: kód z importu (`seller_item_code`), jinak snímek kódu skladové karty (`stock_item_code`, u řádku bez snímku dnešní kód karty) (migrace 2385)." }
         invoice_pdf_hide_item_with_vat: { type: boolean, default: false, description: "Plátce DPH netiskne u položek PDF faktury sloupec „S DPH\"; součty a rekapitulace DPH zůstávají (migrace 2385)." }
+        invoice_pdf_show_ean: { type: boolean, default: false, description: "Sloupec „EAN\" v tabulce položek PDF faktury, se zapnutým `invoice_pdf_show_item_code` společný sloupec „Kód / EAN\" s EAN pod kódem: snímek EAN řádku (`stock_item_ean`, u řádku bez snímku dnešní EAN karty). Řádek bez skladové karty má sloupec prázdný (migrace 2480)." }
+        invoice_pdf_show_unit_price_with_vat: { type: boolean, default: false, description: "Plátce DPH tiskne v tabulce položek PDF faktury za cenou za jednotku sloupec „Cena/j s DPH\". Doklad s přenesenou daňovou povinností v něm má cenu bez DPH (migrace 2480)." }
         branding_profiles_enabled: { type: boolean, description: "Zapíná volbu brandingových profilů; výchozí hodnota je false." }
         default_branding_profile_id: { type: [integer, "null"], readOnly: true }
         auto_send_reminders: { type: boolean, description: "Automatické odesílání upomínek; u nově založené firmy je výchozí hodnota false." }
@@ -63946,6 +63977,7 @@ components:
         dashboard_work_reports: { type: boolean, default: true, description: "Zobrazovat na úvodní stránce Výkazy práce, tedy rozpracované koncepty vystavených faktur k doplnění (migrace 2312)." }
         tags_enabled: { type: boolean, default: false, description: "Interní štítky na vystavených fakturách a šablonách pravidelné fakturace (migrace 2349). Vypnuto skryje štítky v aplikaci; API štítků funguje dál." }
         invoice_internal_note_enabled: { type: boolean, default: false, description: "Interní poznámka vydané faktury (#389). Zapnuto ukáže poznámku v editoru (doplňkové údaje), v detailu a jako volitelný sloupec seznamu. Vypnuto ji v aplikaci skryje; API poznámky funguje dál." }
+        invoice_item_description_suggest: { type: boolean, default: false, description: "Editor vystavené faktury nabízí v popisu položky dříve použité popisy firmy (`GET /api/v1/invoices/item-descriptions`). Výběr vyplní jen popis řádku (migrace 2480)." }
         default_note_below_items_enabled: { type: boolean, default: false, description: "Předvyplňovat poznámku pod položkami na nově zakládaných vystavených dokladech (#79, migrace 1855). Vypnuto = nic se nepředvyplňuje." }
         default_note_below_items_cs: { type: [string, "null"], maxLength: 5000, description: "Výchozí text poznámky pod položkami pro doklady v češtině (invoices.language='cs')." }
         default_note_below_items_en: { type: [string, "null"], maxLength: 5000, description: "Výchozí text poznámky pod položkami pro doklady v angličtině (invoices.language='en')." }
@@ -63976,6 +64008,8 @@ components:
         invoice_pdf_bank_always: { type: boolean, default: false, description: "Bankovní spojení na každém PDF faktury bez ohledu na formu úhrady: vždy v údajích dokladu pod řádkem Úhrada (panel převodu k úhradě pak nese jen QR a VS), s invoice_pdf_bank_in_footer v patičce každé strany. QR jen u převodu k úhradě. Online faktura a e-mail volbu nepoužívají (migrace 2367)." }
         invoice_pdf_show_item_code: { type: boolean, default: false, description: "První sloupec „Kód\" v tabulce položek PDF faktury s kódem položky: kód z importu (`seller_item_code`), jinak snímek kódu skladové karty (`stock_item_code`, u řádku bez snímku dnešní kód karty) (migrace 2385)." }
         invoice_pdf_hide_item_with_vat: { type: boolean, default: false, description: "Plátce DPH netiskne u položek PDF faktury sloupec „S DPH\"; součty a rekapitulace DPH zůstávají (migrace 2385)." }
+        invoice_pdf_show_ean: { type: boolean, default: false, description: "Sloupec „EAN\" v tabulce položek PDF faktury, se zapnutým `invoice_pdf_show_item_code` společný sloupec „Kód / EAN\" s EAN pod kódem: snímek EAN řádku (`stock_item_ean`, u řádku bez snímku dnešní EAN karty). Řádek bez skladové karty má sloupec prázdný (migrace 2480)." }
+        invoice_pdf_show_unit_price_with_vat: { type: boolean, default: false, description: "Plátce DPH tiskne v tabulce položek PDF faktury za cenou za jednotku sloupec „Cena/j s DPH\". Doklad s přenesenou daňovou povinností v něm má cenu bez DPH (migrace 2480)." }
         invoice_number_format:
           type: [string, "null"]
           example: "{YY}{MM}{CCC}"
@@ -64174,6 +64208,7 @@ components:
         accrual_to: { type: [string, "null"], format: date, description: "Konec období výnosu řádku. Část výnosu za koncem účetního období odloží uzávěrka na 384 (MD výnos / D 384) a v dalším roce ji rozpustí." }
         seller_item_code: { type: [string, "null"], maxLength: 64, description: "Kód položky prodávajícího (ISDOC SellersItemIdentification). Import ho přebírá, páruje podle něj pravidla výnosů." }
         stock_item_code: { type: [string, "null"], maxLength: 64, readOnly: true, description: "Snímek kódu skladové karty (sku) z uložení řádku s kartou; drží se, dokud se karta řádku nezmění. Tiskne ho PDF ve sloupci Kód, když řádek nemá `seller_item_code` (migrace 2385)." }
+        stock_item_ean: { type: [string, "null"], maxLength: 20, readOnly: true, description: "Snímek EAN z uložení řádku se skladovou kartou: EAN prodejního balení v jednotce řádku, jinak EAN karty. Drží se, dokud se karta ani jednotka řádku nezmění. Tiskne ho PDF ve sloupci EAN (migrace 2480). Klient ho při uložení položek neposílá, server ho dopočítá." }
         advance_invoice_id: { type: [integer, "null"], description: "Zálohová faktura, ze které odpočtový řádek § 37a čerpá (čerpání záloh). NULL u odpočtového řádku = záloha z `parent_invoice_id`. Při uložení položek se zachová jen záloha, kterou řádky faktury už nesly; klient, který ji nepošle, ji dostane podle shodného popisu a sazby uloženého odpočtového řádku." }
         revenue_account_code: { type: [string, "null"], maxLength: 10, example: "604", description: "Účet položky: výnosový, nebo u přefakturace rozvahový či nákladový; saldokontní, daňové a peněžní účty (311, 314, 321, 324, 325, 33x, 34x, 211, 221) nejsou povolené. NULL = účet produktu (stock_item_id) > jeho kategorie > předkontace dokladu. Prodej majetku (asset_id / small_asset_id) má přednost." }
         small_asset_name: { type: [string, "null"], description: "Název navázané karty drobného majetku (read-only, z JOINu)." }

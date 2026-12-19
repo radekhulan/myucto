@@ -836,6 +836,15 @@ Enter v množství fakturu neuloží, uložení zůstává na Ctrl+S (macOS Cmd+
 Enter v popisu bez otevřené nabídky zalomí řádek textu, Shift+Enter ho zalomí vždy,
 i když je nabídka karet otevřená. Prázdný řádek navíc se při uložení sám vynechá.
 
+**Dříve použité popisy.** Se zapnutou volbou **Našeptávat dříve použité popisy položek**
+(`Firma → Nastavení`, záložka **Doklady**, sekce **Fakturace a e-maily**, výchozí vypnuto)
+nabídne pole popisu po napsání aspoň dvou znaků popisy, které obsahují zadaný text, z řádků
+posledních 500 dokladů firmy. Nejnovější použití je první a každý popis se nabídne jednou.
+Při zapnutém skladu jsou popisy v nabídce pod skladovými kartami v části **Dříve použité
+popisy**. Popis vyberete myší, nebo šipkou a Enterem. Enter bez výběru šipkou dál zalomí
+řádek textu. Výběr vyplní jen popis řádku: množství, jednotku, cenu ani sazbu DPH nemění
+a řádek neváže na skladovou kartu. Výběr z ceníku i ze skladových karet funguje beze změny.
+
 Ve výběru lze hledat podle kódu a názvu. U každé nabídky je uvedena výsledná cena a její zdroj,
 u kurzového přepočtu také datum použitého kurzovního lístku. Vložený řádek je samostatný
 snapshot. Lze jej dále upravit a pozdější změna ceníku, zákazníka nebo kurzu jej automaticky

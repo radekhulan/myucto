@@ -312,6 +312,8 @@ export interface InvoiceItem {
   seller_item_code?: string | null
   /** Snímek kódu skladové karty z uložení řádku (read-only, migrace 2385); PDF ho tiskne ve sloupci Kód, když chybí seller_item_code. */
   readonly stock_item_code?: string | null
+  /** Snímek EAN z uložení řádku se skladovou kartou (read-only, migrace 2480); PDF ho tiskne ve sloupci EAN. */
+  readonly stock_item_ean?: string | null
   /** Záloha, ze které odpočtový řádek § 37a čerpá. Round-trip, jinak replaceItems vazbu zahodí. */
   advance_invoice_id?: number | null
   /** Název karty z JOINu (read-only) — našeptávač jím zobrazí vybranou položku bez dalšího dotazu. */
@@ -1259,6 +1261,10 @@ export const invoicesApi = {
   /** Popis faktury (#522) a interní poznámka (#389) — i u vystavené a zaúčtované faktury, nikam se netisknou. */
   setTexts: (id: number, texts: { invoice_description?: string | null; internal_note?: string | null }) =>
     api.post<Invoice>(`/invoices/${id}/texts`, texts).then(r => r.data),
+  /** Dříve použité popisy položek firmy pro našeptávač v editoru (volba firmy, migrace 2480). */
+  itemDescriptions: (q: string, limit = 8, signal?: AbortSignal) =>
+    api.get<{ description: string }[]>('/invoices/item-descriptions', { params: { q, limit }, signal })
+      .then(r => r.data.map(row => row.description)),
   /**
    * Vrátí náhled, jaké číslo faktura dostane při Vystavení (BEZ inkrementu counteru).
    * Používá se v editoru jako placeholder „automaticky: JD2026-01".

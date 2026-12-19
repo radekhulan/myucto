@@ -262,25 +262,39 @@
    zbývá aspoň 24 % (kompaktní řádky 20 %), zbytek poměrně ostatním sloupcům (col_f), aby se
    do cenových sloupců vešly i šesticiferné částky. Bez obou voleb je col_f = 1 a šířky
    zůstávají beze změny. #}
+{# Sloupec EAN a „Cena/j s DPH" za cenou za jednotku u plátce (volby firmy, migrace 2480).
+   S kódem sdílí EAN jeden sloupec „Kód / EAN" (EAN pod kódem), bez kódu má sloupec vlastní.
+   Berou šířku stejně jako kód: nejdřív popisu do zbývajících 20 %, zbytek poměrně ostatním
+   sloupcům. Kód a EAN mají pevnou šířku, cena s DPH patří mezi číselné sloupce a zmenšuje
+   se s nimi. S některou z nových voleb má tabulka užší odsazení a menší písmo čísel
+   (items-dense), aby se částky vešly bez zalomení. Bez nových voleb je tabulka beze změny. #}
 {% set show_item_code = supplier.invoice_pdf_show_item_code|default(false) %}
+{% set show_ean = supplier.invoice_pdf_show_ean|default(false) %}
+{% set show_unit_gross = supplier.is_vat_payer and supplier.invoice_pdf_show_unit_price_with_vat|default(false) %}
 {% set hide_gross = supplier.is_vat_payer and supplier.invoice_pdf_hide_item_with_vat|default(false) %}
-{% set code_w = show_item_code ? (compact_items ? 14 : 13) : 0 %}
+{% set dense_items = show_ean or show_unit_gross %}
+{% set code_w = show_item_code ? (show_ean or compact_items ? 14 : 13) : (show_ean ? 14 : 0) %}
 {% if line_discount_columns|default(false) %}
 {% set desc_base = supplier.is_vat_payer ? (compact_items ? 25 : 20) : (compact_items ? 40 : 27) %}
 {% set gross_base = supplier.is_vat_payer ? (compact_items ? 13.5 : 14.5) : 0 %}
+{% set unit_gross_base = show_unit_gross ? (compact_items ? 11 : 12) : 0 %}
 {% else %}
 {% set desc_base = supplier.is_vat_payer ? (compact_items ? 42 : 30) : (compact_items ? 58 : 42) %}
 {% set gross_base = supplier.is_vat_payer ? (compact_items ? 14 : 17) : 0 %}
+{% set unit_gross_base = show_unit_gross ? (compact_items ? 12 : 14) : 0 %}
 {% endif %}
 {% set desc_full = desc_base + (hide_gross ? gross_base : 0) %}
-{% set code_from_desc = min(code_w, max(0, desc_full - (compact_items ? 20 : 24))) %}
-{% set col_f = (100 - desc_full - (code_w - code_from_desc)) / (100 - desc_full) %}
+{% set code_from_desc = min(code_w + unit_gross_base, max(0, desc_full - (compact_items or dense_items ? 20 : 24))) %}
+{% set col_f = (100 - desc_full + code_from_desc - code_w) / (100 - desc_full + unit_gross_base) %}
 {% set desc_w = (desc_full - code_from_desc)|round(2) %}
-<table class="items{% if line_discount_columns|default(false) %} items-ld{% endif %}{% if compact_items %} items-compact{% endif %}">
+{% set extra_cols = (show_item_code or show_ean ? 1 : 0) + (show_unit_gross ? 1 : 0) %}
+<table class="items{% if line_discount_columns|default(false) %} items-ld{% endif %}{% if dense_items %} items-dense{% endif %}{% if compact_items %} items-compact{% endif %}">
   <thead>
     <tr>
 {% if show_item_code %}
-      <th class="nowrap" style="width:{{ code_w }}%">{{ t('Kód', 'Code') }}</th>
+      <th class="nowrap" style="width:{{ code_w }}%">{{ show_ean ? t('Kód / EAN', 'Code / EAN') : t('Kód', 'Code') }}</th>
+{% elseif show_ean %}
+      <th class="nowrap" style="width:{{ code_w }}%">EAN</th>
 {% endif %}
       {# Sleva z ceníkové ceny (migrace 2035, volba firmy): tři cenové sloupce místo
          jednoho. Jen když ji má aspoň jeden řádek, jinak tabulka beze změny.
@@ -294,6 +308,9 @@
       <th class="num" style="width:{{ ((compact_items ? 12 : 13) * col_f)|round(2) }}%">{{ t('Cena/j před slevou', 'Unit price before discount') }}</th>
       <th class="num nowrap" style="width:{{ ((compact_items ? 8 : 8) * col_f)|round(2) }}%">{{ t('Sleva', 'Discount') }}</th>
       <th class="num" style="width:{{ ((compact_items ? 12 : 13) * col_f)|round(2) }}%">{{ t('Cena/j po slevě', 'Unit price after discount') }}</th>
+{% if show_unit_gross %}
+      <th class="num" style="width:{{ (unit_gross_base * col_f)|round(2) }}%">{{ t('Cena/j s DPH', 'Unit price incl. VAT') }}</th>
+{% endif %}
       <th class="center nowrap vat" style="width:{{ ((compact_items ? 5 : 6) * col_f)|round(2) }}%">{{ t('DPH', 'VAT') }}</th>
       <th class="num nowrap" style="width:{{ ((compact_items ? 13.5 : 14.5) * col_f)|round(2) }}%">{{ t('Bez DPH', 'Without VAT') }}</th>
 {% if not hide_gross %}
@@ -317,6 +334,9 @@
       <th class="num nowrap" style="width:{{ ((compact_items ? 6.5 : 7) * col_f)|round(2) }}%">{{ t('Mn.', 'Qty') }}</th>
       <th class="nowrap" style="width:{{ ((compact_items ? 6 : 7) * col_f)|round(2) }}%">{{ t('Jed.', 'Unit') }}</th>
       <th class="num nowrap" style="width:{{ ((compact_items ? 12 : 15) * col_f)|round(2) }}%">{{ t('Cena/j', 'Price/unit') }}</th>
+{% if show_unit_gross %}
+      <th class="num" style="width:{{ (unit_gross_base * col_f)|round(2) }}%">{{ t('Cena/j s DPH', 'Unit price incl. VAT') }}</th>
+{% endif %}
       <th class="center nowrap vat" style="width:{{ ((compact_items ? 6 : 8) * col_f)|round(2) }}%">{{ t('DPH', 'VAT') }}</th>
       <th class="num nowrap" style="width:{{ ((compact_items ? 13.5 : 16) * col_f)|round(2) }}%">{{ t('Bez DPH', 'Without VAT') }}</th>
 {% if not hide_gross %}
@@ -342,13 +362,16 @@
     {# Textový řádek (item_kind 'text'): jen popis přes celou šířku tabulky, bez částek. #}
     {% if item.item_kind == 'text' %}
     <tr class="text-row">
-      <td colspan="{{ (supplier.is_vat_payer ? 7 : 5) + (line_discount_columns|default(false) ? 2 : 0) + (show_item_code ? 1 : 0) - (hide_gross ? 1 : 0) }}">{{ item.description|nl2br }}</td>
+      <td colspan="{{ (supplier.is_vat_payer ? 7 : 5) + (line_discount_columns|default(false) ? 2 : 0) + extra_cols - (hide_gross ? 1 : 0) }}">{{ item.description|nl2br }}</td>
     </tr>
     {% else %}
     <tr{% if item.item_kind == 'discount' %} class="discount-row"{% endif %}>
 {# Kód položky: snímek kódu karty nebo kód z importu (invoice_items.seller_item_code). #}
+{# EAN: snímek EAN řádku (invoice_items.stock_item_ean), u řádku bez snímku dnešní EAN karty. #}
 {% if show_item_code %}
-      <td class="item-code">{{ item.seller_item_code|default(item.stock_item_code|default('')) }}</td>
+      <td class="item-code">{{ item.seller_item_code|default(item.stock_item_code|default('')) }}{% if show_ean and item.stock_item_ean|default('') != '' %}<br><span style="font-family:geistmono, monospace;font-size:{{ compact_items ? 7 : 7.5 }}pt;white-space:nowrap">{{ item.stock_item_ean }}</span>{% endif %}</td>
+{% elseif show_ean %}
+      <td class="item-ean">{{ item.stock_item_ean|default('') }}</td>
 {% endif %}
       {# Když má faktura výkaz víceprací, je proklikávací (podtržený) odkaz na stránku
          s výkazem JEN položka výkazu — tj. ta, jejíž popis odpovídá názvu výkazu
@@ -388,6 +411,7 @@
       {% if item.item_kind == 'discount' %}
       <td></td><td></td><td></td>
       {%- if line_discount_columns|default(false) %}<td></td><td></td>{% endif %}
+      {%- if show_unit_gross %}<td></td>{% endif %}
       {% else %}
       <td class="num nowrap">{% if item.duration_display is defined and item.duration_display is not null %}{{ item.duration_display }}{% else %}{{ item.quantity|number_format(item.quantity_decimals ?? (item.quantity == item.quantity|round(0) ? 0 : (item.quantity == item.quantity|round(1) ? 1 : (item.quantity == item.quantity|round(2) ? 2 : 3))), decimal_sep, thousand_sep) }}{% endif %}</td>
       {# Balení (issue #17): řádek v kartonech dostane rozpis na základní jednotky
@@ -405,6 +429,9 @@
       {% endif %}
       {% endif %}
       <td class="num nowrap">{{ item.pdf_unit_price|default(invoice.prices_include_vat and item.quantity != 0 ? item.total_without_vat / item.quantity : item.unit_price_without_vat)|number_format(item.unit_price_decimals|default(2), decimal_sep, thousand_sep) }}</td>
+{% if show_unit_gross %}
+      <td class="num nowrap">{% if item.pdf_unit_price_with_vat is defined %}{{ item.pdf_unit_price_with_vat|number_format(item.unit_price_decimals|default(2), decimal_sep, thousand_sep) }}{% endif %}</td>
+{% endif %}
       {% endif %}
       {% if supplier.is_vat_payer %}
       <td class="center nowrap vat">{{ item.vat_rate_snapshot|number_format(item.vat_rate_snapshot == item.vat_rate_snapshot|round(0) ? 0 : 2, decimal_sep, thousand_sep) }}&nbsp;%</td>

@@ -17,6 +17,7 @@ import { useWindowTitle } from '@/composables/useWindowTitle'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick, useId, toRaw } from 'vue'
 import { useIsPhone } from '@/composables/useIsPhone'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
+import { useItemDescriptionSuggestions } from '@/composables/useItemDescriptionSuggestions'
 import { invoicesApi, type Invoice, type InvoicePayload, type InvoiceItem, type WorkReportItem, type WorkReportMaterial, type InvoiceAttachment, type PaymentMethod, type InvoiceRoundingMode, type PaymentScheduleRow, type CashSettlementResult } from '@/api/invoices'
 import { useHotkey } from '@/composables/useHotkey'
 import { usePaneDom } from '@/composables/usePaneDom'
@@ -144,6 +145,7 @@ const auth = useAuthStore()
 const tagsEnabled = computed(() => !auth.isClientRole && supplierStore.currentSupplier?.tags_enabled === true)
 // Interní poznámka dokladu (#389): volba firmy, výchozí vypnuto. Bez ní pole není a neposílá se.
 const internalNoteEnabled = computed(() => supplierStore.currentSupplier?.invoice_internal_note_enabled === true)
+const descriptionSuggest = useItemDescriptionSuggestions()
 
 const route = useRoute()
 const router = useRouter()
@@ -4294,7 +4296,11 @@ const tipDismissed = ref(false)
                   :no-results-label="t('common.no_results')"
                   :keep-free-text-label="t('common.keep_free_text')"
                   :unlink-label="t('common.unlink_stock')"
+                  :text-suggest="descriptionSuggest.enabled.value"
+                  :text-suggestions="descriptionSuggest.suggestions[i] ?? []"
+                  :text-suggestions-label="t('invoice.description_suggestions')"
                   @search="(q: string) => onStockSearch(i, q)"
+                  @suggest="(q: string) => descriptionSuggest.suggest(i, q)"
                   @select="(v: number | null) => onStockSelect(i, v)"
                 />
                 <ItemDimensionsToggle v-if="docDims.enabled.value" class="mt-1"
@@ -4616,7 +4622,11 @@ const tipDismissed = ref(false)
                 :no-results-label="t('common.no_results')"
                 :keep-free-text-label="t('common.keep_free_text')"
                 :unlink-label="t('common.unlink_stock')"
+                :text-suggest="descriptionSuggest.enabled.value"
+                :text-suggestions="descriptionSuggest.suggestions[i] ?? []"
+                :text-suggestions-label="t('invoice.description_suggestions')"
                 @search="(q: string) => onStockSearch(i, q)"
+                @suggest="(q: string) => descriptionSuggest.suggest(i, q)"
                 @select="(v: number | null) => onStockSelect(i, v)"
               />
               <div v-if="isFeeRow(item)" data-test="recycling-fee-row" class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">

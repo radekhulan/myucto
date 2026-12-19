@@ -475,6 +475,23 @@ Vygenerované PDF obsahuje:
    dokladu. Řádek s kartou, u kterého kód uložený není, dostane dnešní kód karty. Položka bez
    karty a bez kódu má sloupec prázdný. Dlouhý kód se v buňce zalomí na další řádek.
    I v kompaktních řádcích se název položky tiskne celý, včetně ručních zalomení.
+   Volba **EAN položky na PDF faktury** ve stejné sekci (výchozí vypnuto) přidá první sloupec
+   **EAN**. Se zapnutým kódem položky má tabulka místo dvou sloupců jeden sloupec **Kód / EAN**
+   s EAN pod kódem. Je to EAN prodejního balení v jednotce řádku
+   (například karton), jinak EAN skladové karty. EAN se uloží s řádkem při uložení s kartou
+   a drží se, dokud se na řádku nezmění karta ani jednotka: pozdější změna EAN na kartě
+   vystavený doklad nezmění. Dobropis, kopie faktury a konečná faktura ze zálohy přebírají
+   EAN z původního dokladu. Řádek s kartou bez uloženého EAN dostane dnešní EAN karty,
+   položka bez skladové karty má sloupec prázdný.
+   Volba **Cena za jednotku s DPH na PDF faktury** (výchozí vypnuto) u plátce DPH přidá za
+   cenu za jednotku (u rozpisu slevy za cenu po slevě) sloupec **Cena/j s DPH**. U faktury
+   s cenami včetně DPH je to zadaná cena řádku, jinak cena bez DPH navýšená sazbou řádku.
+   Doklad s přenesenou daňovou povinností má ve sloupci cenu bez DPH. U neplátce se nic
+   nemění. Nové sloupce berou šířku nejdřív popisu, pak poměrně ostatním sloupcům, a tabulka
+   s nimi má užší odsazení a o stupínek menší písmo částek, takže se vejde na šířku stránky
+   i se všemi volbami a s kompaktními řádky. Částky
+   dokladu, součty a rekapitulace DPH se nemění. Obě volby se projeví na konceptech a na PDF
+   vytvořených po zapnutí, platí pro faktury, zálohové faktury, dobropisy i daňové doklady.
    Volba **Bez ceny s DPH u položek PDF faktury (nestandardní vzhled)** (výchozí vypnuto) u plátce DPH
    netiskne u jednotlivých položek sloupec **S DPH**, jeho šířku dostane popis. Součty
    a rekapitulace DPH zůstávají. U neplátce se nic nemění.

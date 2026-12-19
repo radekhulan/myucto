@@ -248,6 +248,12 @@ table.items-ld th { font-size: 7pt; letter-spacing: 0; padding-left: 1.5mm; padd
 table.items-ld td { padding-left: 1.5mm; padding-right: 1.5mm; }
 table.items-ld td.num { font-size: 8pt; }
 table.items-ld th.vat { font-size: 7pt; }
+/* EAN nebo cena za jednotku s DPH (volby firmy, migrace 2480): o sloupec víc, proto stejně
+   užší odsazení a menší písmo jako u rozpisu slevy. */
+table.items-dense th { font-size: 7pt; letter-spacing: 0; padding-left: 1.5mm; padding-right: 1.5mm; }
+table.items-dense td { padding-left: 1.5mm; padding-right: 1.5mm; }
+table.items-dense td.num { font-size: 8pt; }
+table.items-dense th.vat { font-size: 7pt; }
 /* Kompaktní řádky položek (volba firmy invoice_pdf_compact_items): víc řádků na stranu
    u mnohopoložkových faktur. Jen odsazení, písmo a mezery, barvy zůstávají ze základních
    pravidel (a černobílá varianta je tak pokrývá beze změny). */
@@ -258,11 +264,17 @@ table.items-compact td { padding: 0.6mm 1.5mm; line-height: 1.2; }
    u řádku vyšší specificita, jinak by vyhrálo `table.items-ld td.num` (mPDF). */
 table.items-compact td.num { font-size: 7.5pt; }
 table.items-ld.items-compact td.num { font-size: 7.5pt; }
+table.items-dense.items-compact td.num { font-size: 7.5pt; }
 table.items-compact .vat { font-size: 7.5pt; }
 table.items-compact th.vat { font-size: 7pt; }
 /* Kód položky (volba firmy invoice_pdf_show_item_code) o půl bodu menší jako čísla,
    v kompaktních řádcích se tak na řádek vejde kód zhruba do 14 znaků. */
 table.items-compact td.item-code { font-size: 7.5pt; }
+/* EAN (volba firmy invoice_pdf_show_ean): třináct číslic písmem čísel, aby se vešly
+   do sloupce bez zalomení i v kompaktních řádcích. S kódem je pod ním ve stejné buňce
+   (písmo tam nese inline styl, mPDF třídu u span v buňce nepoužije). */
+table.items td.item-ean { font-family: 'geistmono', monospace; font-size: 7.5pt; white-space: nowrap; }
+table.items-compact td.item-ean { font-size: 7pt; }
 
 /* ─── SUMACE ─── */
 .totals {

@@ -807,12 +807,16 @@ final class SettingsAction
             'tags_enabled',
             // Interní poznámka vydané faktury (migrace 2479, #389), výchozí vypnuto.
             'invoice_internal_note_enabled',
+            // Našeptávač dříve použitých popisů položek v editoru vystavené faktury (migrace 2480), výchozí vypnuto.
+            'invoice_item_description_suggest',
             // Bankovní spojení v patičce PDF faktury, u součtu jen QR (migrace 2200), výchozí vypnuto.
             'invoice_pdf_bank_in_footer',
             // Bankovní spojení na všech dokladech bez ohledu na formu úhrady (migrace 2367), výchozí vypnuto.
             'invoice_pdf_bank_always',
             // Kód položky a skrytý sloupec „S DPH" u položek PDF faktury (migrace 2385), výchozí vypnuto.
             'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat',
+            // EAN a cena za jednotku s DPH u položek PDF faktury (migrace 2480), výchozí vypnuto.
+            'invoice_pdf_show_ean', 'invoice_pdf_show_unit_price_with_vat',
             // Auto-post hook (A2, migrace 1035) — auto-zaúčtování FV po vystavení / PF po
             // přijetí; admin-only (jako ostatní účetní nastavení firmy), účinek jen v double_entry.
             'auto_post_invoices', 'auto_post_purchases',
@@ -1322,7 +1326,7 @@ final class SettingsAction
             }
             if (array_key_exists($f, $body)) {
                 $sets[] = "$f = ?";
-                $params[] = in_array($f, ['is_vat_payer', 'simplified_hide_customer_default', 'is_identified', 'oss_enabled', 'auto_send_reminders', 'auto_generate_recurring', 'embed_isdoc', 'public_isdoc_enabled', 'email_attach_isdoc', 'default_prices_include_vat', 'email_branding_enabled', 'pdf_logo_show_name', 'invoice_pdf_monochrome', 'branding_profiles_enabled', 'payment_thanks_enabled', 'payment_thanks_auto_send', 'payment_thanks_default_checked', 'payment_thanks_attach_paid_pdf', 'stock_enabled', 'stock_auto_issue', 'invoice_pdf_show_base_qty', 'invoice_pdf_show_issued_by', 'invoice_pdf_show_line_discount', 'invoice_pdf_compact_items', 'invoice_pdf_compact_header', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always', 'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat', 'dimensions_enabled', 'accounting_enabled', 'payroll_enabled', 'auto_post_invoices', 'auto_post_purchases', 'auto_match_other_items', 'ai_eu_residency_required', 'client_ai_extraction_enabled', 'tax_investment_incentive', 'tax_atad_cfc', 'tax_public_benefit', 'tax_cooperating_person', 'tax_foreign_income_credit', 'allow_refund_invoices', 'credit_note_auto_offset', 'dashboard_work_reports', 'tags_enabled', 'invoice_internal_note_enabled', DefaultInvoiceNote::ENABLED_COLUMN], true)
+                $params[] = in_array($f, ['is_vat_payer', 'simplified_hide_customer_default', 'is_identified', 'oss_enabled', 'auto_send_reminders', 'auto_generate_recurring', 'embed_isdoc', 'public_isdoc_enabled', 'email_attach_isdoc', 'default_prices_include_vat', 'email_branding_enabled', 'pdf_logo_show_name', 'invoice_pdf_monochrome', 'branding_profiles_enabled', 'payment_thanks_enabled', 'payment_thanks_auto_send', 'payment_thanks_default_checked', 'payment_thanks_attach_paid_pdf', 'stock_enabled', 'stock_auto_issue', 'invoice_pdf_show_base_qty', 'invoice_pdf_show_issued_by', 'invoice_pdf_show_line_discount', 'invoice_pdf_compact_items', 'invoice_pdf_compact_header', 'invoice_pdf_bank_in_footer', 'invoice_pdf_bank_always', 'invoice_pdf_show_item_code', 'invoice_pdf_hide_item_with_vat', 'dimensions_enabled', 'accounting_enabled', 'payroll_enabled', 'auto_post_invoices', 'auto_post_purchases', 'auto_match_other_items', 'ai_eu_residency_required', 'client_ai_extraction_enabled', 'tax_investment_incentive', 'tax_atad_cfc', 'tax_public_benefit', 'tax_cooperating_person', 'tax_foreign_income_credit', 'allow_refund_invoices', 'credit_note_auto_offset', 'dashboard_work_reports', 'tags_enabled', 'invoice_internal_note_enabled', 'invoice_pdf_show_ean', 'invoice_pdf_show_unit_price_with_vat', 'invoice_item_description_suggest', DefaultInvoiceNote::ENABLED_COLUMN], true)
                     ? ((int) (bool) $body[$f])
                     : $body[$f];
             }
@@ -1767,6 +1771,7 @@ final class SettingsAction
         $row['dashboard_work_reports']   = (bool) ($row['dashboard_work_reports'] ?? true);
         $row['tags_enabled']             = (bool) ($row['tags_enabled'] ?? false);
         $row['invoice_internal_note_enabled'] = (bool) ($row['invoice_internal_note_enabled'] ?? false);
+        $row['invoice_item_description_suggest'] = (bool) ($row['invoice_item_description_suggest'] ?? false);
         // Zjednodušený daňový doklad (migrace 2037): klíče vrátit vždy, i bez migrace.
         $row['simplified_number_format'] = ($row['simplified_number_format'] ?? null) ?: null;
         $row['simplified_hide_customer_default'] = (bool) ($row['simplified_hide_customer_default'] ?? false);
