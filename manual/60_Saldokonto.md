@@ -74,7 +74,7 @@ Když partner na pohledávkové straně (311, 315) i závazkové straně (321, 3
 
 ### Vyrovnání zálohy konečnou fakturou
 
-Záloha na **314** nebo **324** zůstává otevřená, přestože ji konečná faktura v hlavní knize odečetla: vyúčtování energií odečítá víc měsíčních záloh najednou, nájem čerpá kauci po částech, nebo faktura nemá zálohu navázanou. Zálohu nevyrovnává zápis v deníku, ale konečná faktura, takže ji přiřadíte faktuře:
+Záloha na **314** nebo **324** zůstává otevřená, přestože ji konečná faktura v hlavní knize odečetla: vyúčtování energií odečítá víc měsíčních záloh najednou, nájem čerpá kauci po částech, nebo faktura nemá zálohu navázanou. Zálohu běžně nevyrovnává zápis v deníku, ale konečná faktura, takže ji přiřadíte faktuře (zálohu vyrovnanou ručním zápisem viz [Vyrovnání zálohy interním dokladem](#vyrovnani-zalohy-internim-dokladem)):
 
 1. U otevřené zálohy klikněte na **Vyrovnat**. Víc záloh jednoho partnera na jednom účtu označte zaškrtávátky a klikněte na **Vyrovnat označené**.
 2. Dialog nabídne konečné faktury téhož partnera zaúčtované do rozvahového dne, které mají na zálohovém účtu odpočet zálohy (přijatá faktura na straně Dal 314, vydaná na straně MD 324, včetně analytik). Sloupec **Nepřiřazeno** ukazuje část odpočtu, kterou ještě nečerpá jiná záloha. Nahoře jsou faktury s odpočtem rovným zbytku zálohy, s číslem zálohy v textu faktury a vystavené po záloze. Jediná shoda částky je předvyplněná.
@@ -86,6 +86,17 @@ Záloha na **314** nebo **324** zůstává otevřená, přestože ji konečná f
 Záloha čerpaná v saldokontu se už nedá propojit s fakturou na dokladu (ani vystavit konečnou fakturu z proformy) a faktura, která zálohu čerpá, se nedá propojit s další zálohou: vazba by čerpání zdvojila. Zbytek takové zálohy vyrovnejte v saldokontu. Mimo saldokonto se čerpaná záloha chová jako vyúčtovaná (nepočítá se do pohledávek ani nákladů).
 
 Když se konečná faktura po čerpání přeúčtuje s menším odpočtem zálohy (nebo převod zapsal čerpání nad rámec zápisu), ukáže blok účtu varování s fakturou a přečerpanou částkou. Čerpání pak upravte v dialogu **Vyrovnat**, nebo opravte zaúčtování faktury.
+
+### Vyrovnání zálohy interním dokladem
+
+Některou zálohu v hlavní knize nevyrovnala konečná faktura, ale ruční zápis: vrácení přijaté zálohy zaúčtované interním dokladem **324 MD / 221 Dal** (odchozí platbu nejde spárovat s proformou), nebo záloha placená fakturou (předpis přijaté faktury s debetem na 314), kterou vyrovnalo přeúčtování **321 MD / 314 Dal**. Takovou zálohu přiřadíte řádku zápisu:
+
+1. U otevřené zálohy klikněte na **Vyrovnat**.
+2. V dialogu klikněte na **Vyrovnat interním dokladem**. Nemá-li partner konečnou fakturu k čerpání, je tlačítko hlavní akcí dialogu.
+3. Dialog nabídne volné ruční zápisy na zálohovém účtu (včetně analytik) do rozvahového dne na straně, která zálohu snižuje: u přijaté zálohy na 324 strana MD, u poskytnuté zálohy na 314 strana Dal. Na 314 jde takto vyrovnat jen přijatý doklad, na 324 jen vydaný.
+4. Vyberte zápis, případně upravte částku, a klikněte na **Vyrovnat**. Záloha je vyrovnaná ke dni zápisu a **Rozdíl** klesne o přiřazenou částku. Hlavní kniha ani předvaha se nemění.
+
+Přiřazení zrušíte v témže dialogu u seznamu **Už přiřazené zápisy**.
 
 ### Položka ze zůstatku bez dokladu
 
@@ -201,7 +212,9 @@ zaúčtovanou platbu a její následné čerpání:
   a sníží ji daň převzatého daňového dokladu k platbě a vyúčtovací faktura,
 - na obou účtech snižuje zálohu i čerpání konečnou fakturou zadané v saldokontu
   nebo převzaté z převodu (jedna faktura může čerpat víc záloh a jedna záloha
-  víc faktur), a to ode dne zaúčtování faktury.
+  víc faktur), a to ode dne zaúčtování faktury,
+- na obou účtech snižuje zálohu i řádek ručního zápisu přiřazený záloze v saldokontu
+  (vrácení zálohy, přeúčtování), a to ode dne zápisu.
 
 Plně zúčtovaná záloha proto zmizí z otevřených položek, její historické
 účetní pohyby však zůstanou v deníku.

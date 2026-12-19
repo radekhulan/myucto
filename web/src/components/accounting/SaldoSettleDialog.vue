@@ -14,7 +14,7 @@ import { formatDate, formatMoney } from '@/composables/useFormat'
 import { ICONS, btnFilled, btnOutline, btnIconSm } from '@/components/ui/buttonStyles'
 import Modal from '@/components/ui/Modal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
-import { apiErrorMessage, distribute, withPeriodForce, type SaldoSettleTarget } from './saldoSettle'
+import { apiErrorMessage, distribute, isAdvanceAccount, withPeriodForce, type SaldoSettleTarget } from './saldoSettle'
 import { offsetRoute } from './offsetLink'
 
 const PaymentMethodModal = defineAsyncComponent(() => import('@/components/invoices/PaymentMethodModal.vue'))
@@ -23,7 +23,8 @@ const PaymentMethodModal = defineAsyncComponent(() => import('@/components/invoi
  * Vyrovnání otevřené položky saldokonta (jedné, nebo označených položek jednoho partnera
  * a účtu). Dvě cesty: rozpad řádku zápisu v deníku na doklady (zápis už v hlavní knize je,
  * saldokonto ho jen přiřadí dokladům), nebo zápočet / odpis proti účtu, který zápis teprve
- * vytvoří (existující zápočet dokladu).
+ * vytvoří (existující zápočet dokladu). Záloha na 314/324 má jen první cestu: zápočet ani
+ * odpis se na zálohu nevedou, běžné vyrovnání nese čerpání konečnou fakturou.
  */
 const props = defineProps<{
   items: SaldoSettleTarget[]
@@ -49,6 +50,7 @@ const offsetOpen = ref(false)
 const single = computed(() => props.items.length === 1)
 const first = computed(() => props.items[0])
 const totalRemaining = computed(() => Math.round(props.items.reduce((s, i) => s + i.remaining_czk, 0) * 100) / 100)
+const advance = computed(() => isAdvanceAccount(first.value.account_code))
 const canOffset = computed(() => single.value && auth.canWrite('accounting.offsets'))
 /** Vzájemný zápočet s partnerem (stránka Zápočty předvyplněná partnerem a dokladem). */
 const canMutualOffset = computed(() => auth.canWrite('accounting.offsets') && props.items.every(i => i.currency_code === 'CZK'))
@@ -212,7 +214,7 @@ onMounted(load)
         <li v-for="it in items" :key="`${it.doc_type}-${it.doc_id}`" class="font-mono">{{ it.doc_no }} ({{ formatMoney(it.remaining_czk) }})</li>
       </ul>
 
-      <div class="flex flex-wrap gap-1.5" role="tablist" :aria-label="t('accounting.saldo_settle.ways')">
+      <div v-if="!advance" class="flex flex-wrap gap-1.5" role="tablist" :aria-label="t('accounting.saldo_settle.ways')">
         <button type="button" role="tab" :aria-selected="tab === 'journal'" @click="tab = 'journal'"
           :class="[tab === 'journal' ? btnFilled('neutral') : btnOutline('neutral'), 'whitespace-nowrap']">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
@@ -227,7 +229,8 @@ onMounted(load)
 
       <!-- (a) Spárovat se zápisem v deníku -->
       <section v-if="tab === 'journal'" role="tabpanel" class="space-y-3">
-        <p class="text-sm text-neutral-600">{{ single ? t('accounting.saldo_settle.journal_intro_single') : t('accounting.saldo_settle.journal_intro_bulk') }}</p>
+        <p class="text-sm text-neutral-600">{{ advance ? t('accounting.saldo_settle.journal_intro_advance')
+          : single ? t('accounting.saldo_settle.journal_intro_single') : t('accounting.saldo_settle.journal_intro_bulk') }}</p>
 
         <div v-if="data && data.allocations.length > 0" class="border border-neutral-200 rounded-md">
           <div class="px-3 py-2 text-xs font-medium text-neutral-500 uppercase tracking-wide border-b border-neutral-100">{{ t('accounting.saldo_settle.existing') }}</div>

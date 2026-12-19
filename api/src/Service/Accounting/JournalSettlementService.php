@@ -32,8 +32,14 @@ use MyInvoice\Service\Accounting\Reports\SaldoService;
  */
 final class JournalSettlementService
 {
-    /** Saldokontní účty dokladů, jejichž vyrovnání jde rozepsat (zálohové účty mají vlastní čerpání). */
-    public const SETTLE_ACCOUNTS = ['311', '321', '315', '325'];
+    /**
+     * Saldokontní účty dokladů, jejichž vyrovnání jde rozepsat. Zálohové účty 314/324 jen pro
+     * svůj druh dokladu ({@see ADVANCE_SETTLE_DOC_TYPES}): zálohu běžně vyrovná čerpání konečnou
+     * fakturou, rozpad ručního zápisu je pro vrácení zálohy nebo přeúčtování mimo doklady.
+     */
+    public const SETTLE_ACCOUNTS = ['311', '321', '315', '325', '314', '324'];
+    /** Zálohový účet => druh dokladu, jehož zálohu na něm rozpad zápisu vyrovnává (shodně s AdvanceDeductionService::ACCOUNTS). */
+    public const ADVANCE_SETTLE_DOC_TYPES = ['314' => 'purchase_invoice', '324' => 'invoice'];
     /** Účty návrhu párování: rozpad zápisu a čerpání záloh konečnou fakturou ({@see AdvanceDeductionService}). */
     public const SUGGEST_ACCOUNTS = ['311', '321', '315', '325', '314', '324'];
     /** Strop řádků rozpadu v jedné skupině (jedna transakce, zámky řádků i dokladů). */
@@ -67,6 +73,27 @@ final class JournalSettlementService
     }
 
     /**
+     * Strana řádku, která saldo dokladu na účtu `$accountCode` (syntetika) snižuje. Na zálohových
+     * účtech je obrácená: poskytnutou zálohu (314, MD) snižuje kredit, přijatou zálohu (324, D)
+     * debet. Zálohový účet jiného druhu dokladu (314 a vydaná faktura, 324 a přijatá) se odmítne.
+     */
+    public static function settleSideFor(string $docType, string $accountCode): string
+    {
+        $side = self::settleSide($docType);
+        $code = substr($accountCode, 0, 3);
+        if (!isset(self::ADVANCE_SETTLE_DOC_TYPES[$code])) {
+            return $side;
+        }
+        if (self::ADVANCE_SETTLE_DOC_TYPES[$code] !== $docType) {
+            throw new JournalSettlementException('account_doc_type',
+                $code === '314'
+                    ? 'Na účtu 314 lze rozpadem zápisu vyrovnat jen poskytnutou zálohu (přijatý doklad).'
+                    : 'Na účtu 324 lze rozpadem zápisu vyrovnat jen přijatou zálohu (vydaný doklad).');
+        }
+        return $side === 'credit' ? 'debit' : 'credit';
+    }
+
+    /**
      * Kandidáti pro otevřenou položku: volné řádky ručních zápisů na tomtéž saldokontním
      * účtu (vč. analytik) do rozvahového dne, seřazené podle shody částky, čísla dokladu,
      * partnera a data.
@@ -75,7 +102,7 @@ final class JournalSettlementService
      */
     public function candidates(int $supplierId, string $docType, int $docId, string $accountCode, string $asOf): array
     {
-        $side = self::settleSide($docType);
+        $side = self::settleSideFor($docType, $accountCode);
         $doc = $this->repo->document($supplierId, $docType, $docId)
             ?? throw new JournalSettlementException('not_found', 'Doklad nenalezen.', 404);
         $account = $this->settleAccount($supplierId, $accountCode);
@@ -209,7 +236,7 @@ final class JournalSettlementService
             $docDates = [];
             foreach ($rows as $r) {
                 $line = $lines[$r['line_id']] ?? throw new JournalSettlementException('line_not_found', 'Řádek zápisu nenalezen.', 404);
-                $account = $this->assertLine($supplierId, $line, self::settleSide($r['doc_type']), self::SETTLE_ACCOUNTS);
+                $account = $this->assertLine($supplierId, $line, self::settleSideFor($r['doc_type'], (string) $line['synthetic_code']), self::SETTLE_ACCOUNTS);
                 $key = $r['doc_type'] . ':' . $r['doc_id'];
                 $lineTotals[$r['line_id']] = ($lineTotals[$r['line_id']] ?? 0.0) + $r['amount'];
                 $docTotals[$key] = ($docTotals[$key] ?? 0.0) + $r['amount'];
@@ -679,12 +706,16 @@ final class JournalSettlementService
     private function remaining(int $supplierId, array $doc, array $account, string $asOf): ?float
     {
         $normal = $account['normal_side'] ?? (in_array($account['account_type'], ['asset', 'expense'], true) ? 'debit' : 'credit');
+        $advance = isset(self::ADVANCE_SETTLE_DOC_TYPES[substr($account['code'], 0, 3)]);
         $remaining = null;
-        foreach ($this->saldo->documentOpenItems($supplierId, $doc['doc_type'], $doc['doc_id'], $account['id'], $asOf) as $it) {
+        $items = $advance
+            ? $this->saldo->advanceDocumentOpenItems($supplierId, $doc['doc_type'], $doc['doc_id'], $doc['partner_id'], $account['id'], $account['code'], $asOf)
+            : $this->saldo->documentOpenItems($supplierId, $doc['doc_type'], $doc['doc_id'], $account['id'], $asOf);
+        foreach ($items as $it) {
             $booked = $normal === 'debit' ? (float) $it['booked_signed'] : -(float) $it['booked_signed'];
             $remaining = round(($remaining ?? 0.0) + SaldoRepository::settlementAmounts($booked, (float) $it['paid_ratio'])['remaining'], 2);
         }
-        return $remaining ?? $this->remainingBehindPaidStatus($supplierId, $doc, $account, $asOf, $normal);
+        return $remaining ?? ($advance ? null : $this->remainingBehindPaidStatus($supplierId, $doc, $account, $asOf, $normal));
     }
 
     /**

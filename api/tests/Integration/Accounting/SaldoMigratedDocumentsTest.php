@@ -480,6 +480,143 @@ final class SaldoMigratedDocumentsTest extends TestCase
         self::assertSame(0, self::cents($after['difference']));
     }
 
+    /**
+     * Faktura zaúčtovaná jako záloha (314 MD / 321 D), zaplacená bankou, pak dobropis na celou
+     * částku (321 MD / 314 D) s vrácením peněz. Hlavní kniha 314 i 321 je na nule, saldokonto
+     * 314 dřív drželo fakturu otevřenou: čekala jen na čerpání vyúčtováním, které nepřijde.
+     */
+    public function testCreditNoteClosesInvoicePrepayment(): void
+    {
+        $this->analytic('314', '314.100');
+        $vendor = $this->client('Dodavatel s dobropisem zálohy');
+        $date = self::YEAR . '-03-10';
+        $invoice = $this->purchaseInvoice($vendor, 694.00, $date, $date);
+        $this->postPurchase($invoice, [self::l('314.100', 'debit', 694.00), self::l('321', 'credit', 694.00)], $date);
+        $pay = $this->bankPurchasePayment($invoice, 694.00, $date);
+        $this->posting->postDocument($this->supplierId, 'bank', $pay, [self::l('321', 'debit', 694.00), self::l('221', 'credit', 694.00)], $this->opts($date));
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'paid', paid_at = ? WHERE id = ?")->execute([$date, $invoice]);
+
+        $before = $this->account('314', self::YEAR . '-03-31');
+        self::assertSame(self::cents(694.00), self::cents($this->itemsByDoc($before, $vendor)[$invoice]['remaining_czk'] ?? 0));
+
+        $creditNote = $this->creditNote($invoice, $vendor, -694.00, self::YEAR . '-03-20');
+        $this->postPurchase($creditNote, [self::l('321', 'debit', 694.00), self::l('314.100', 'credit', 694.00)], self::YEAR . '-03-20');
+        $refund = $this->bankTransaction(694.00, self::YEAR . '-03-22');
+        $this->match($refund, $creditNote, 694.00);
+        $this->posting->postDocument($this->supplierId, 'bank', $refund, [self::l('221', 'debit', 694.00), self::l('321', 'credit', 694.00)], $this->opts(self::YEAR . '-03-22'));
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'paid', paid_at = ? WHERE id = ?")->execute([self::YEAR . '-03-22', $creditNote]);
+
+        $acc = $this->account('314', self::YEAR . '-03-31');
+        self::assertSame(0, self::cents($acc['gl_balance']));
+        self::assertSame(0, self::cents($acc['open_items_total']), 'Dobropis vrací zálohu placenou fakturou.');
+        self::assertSame(0, self::cents($acc['difference']));
+        self::assertNull($this->partner($acc, $vendor));
+        $payable = $this->account('321', self::YEAR . '-03-31');
+        self::assertNull($this->partner($payable, $vendor), 'Na 321 je faktura uhrazená a dobropis vrácený.');
+
+        // Před dobropisem položka trvá.
+        self::assertSame(self::cents(694.00), self::cents($this->itemsByDoc($this->account('314', self::YEAR . '-03-15'), $vendor)[$invoice]['remaining_czk'] ?? 0));
+    }
+
+    /** Částečný dobropis svázaný zápočtem (bez vazby rodiče) sníží položku jen o svůj kredit 314. */
+    public function testPartialCreditNoteOffsetReducesInvoicePrepayment(): void
+    {
+        $vendor = $this->client('Nájem s dobropisem služeb');
+        $date = self::YEAR . '-04-01';
+        $invoice = $this->purchaseInvoice($vendor, 1500.00, $date, $date);
+        $this->postPurchase($invoice, [self::l('518', 'debit', 1000.00), self::l('314', 'debit', 500.00), self::l('321', 'credit', 1500.00)], $date);
+
+        $creditNote = $this->creditNote(null, $vendor, -200.00, self::YEAR . '-04-10');
+        $this->postPurchase($creditNote, [self::l('321', 'debit', 200.00), self::l('314', 'credit', 200.00)], self::YEAR . '-04-10');
+        $this->db->pdo()->prepare(
+            "INSERT INTO credit_note_offsets (supplier_id, doc_type, invoice_id, credit_note_id, amount, offset_on, created_by)
+             VALUES (?, 'purchase_invoice', ?, ?, 200.00, ?, ?)"
+        )->execute([$this->supplierId, $invoice, $creditNote, self::YEAR . '-04-10', $this->userId]);
+
+        $acc = $this->account('314', self::YEAR . '-04-30');
+        self::assertSame(self::cents(300.00), self::cents($acc['gl_balance']));
+        self::assertSame(self::cents(300.00), self::cents($acc['open_items_total']));
+        self::assertSame(0, self::cents($acc['difference']));
+        self::assertSame(self::cents(300.00), self::cents($this->itemsByDoc($acc, $vendor)[$invoice]['remaining_czk'] ?? 0));
+    }
+
+    /** Dobropis k zaplacené záloze (314 D) zálohu čerpá stejně jako DDKP, shodně s vydanou větví. */
+    public function testCreditNoteToPaidAdvanceSettlesIt(): void
+    {
+        $vendor = $this->client('Dodavatel vrácené zálohy');
+        $advance = $this->paidAdvance($vendor, 1000.00, self::YEAR . '-05-05');
+        $creditNote = $this->creditNote($advance, $vendor, -1000.00, self::YEAR . '-05-20');
+        $this->postPurchase($creditNote, [self::l('321', 'debit', 1000.00), self::l('314', 'credit', 1000.00)], self::YEAR . '-05-20');
+
+        $acc = $this->account('314', self::YEAR . '-05-31');
+        self::assertSame(0, self::cents($acc['gl_balance']));
+        self::assertSame(0, self::cents($acc['open_items_total']), 'Dobropis zálohu vyrovná.');
+        self::assertNull($this->partner($acc, $vendor));
+    }
+
+    /** Vratka zaplacené zálohy pokladnou (příjmový doklad 211 MD / 314 D) zálohu uzavře. */
+    public function testCashRefundClosesPaidAdvance(): void
+    {
+        $vendor = $this->client('Dodavatel vracející zálohu hotově');
+        $advance = $this->paidAdvance($vendor, 1000.00, self::YEAR . '-06-01');
+        $this->cashRefund($advance, 1000.00, self::YEAR . '-06-15');
+
+        $before = $this->account('314', self::YEAR . '-06-10');
+        self::assertSame(self::cents(1000.00), self::cents($this->itemsByDoc($before, $vendor)[$advance]['remaining_czk'] ?? 0));
+        $acc = $this->account('314', self::YEAR . '-06-30');
+        self::assertSame(0, self::cents($acc['gl_balance']));
+        self::assertSame(0, self::cents($acc['open_items_total']), 'Vrácená záloha není otevřená.');
+        self::assertNull($this->partner($acc, $vendor));
+    }
+
+    /**
+     * Záloha z počátečních stavů: dodavatel ji vrátí zčásti pokladnou a zbytek opraví dobropisem
+     * k záloze. Obojí kredituje 314, saldokonto musí vyjít na nulu jako hlavní kniha.
+     */
+    public function testOpeningAdvanceClosedByCashRefundAndCreditNote(): void
+    {
+        $vendor = $this->client('Zálohový dodavatel PS s vratkou');
+        $advance = $this->purchaseInvoice($vendor, 1000.00, (self::YEAR - 1) . '-12-01', (self::YEAR - 1) . '-12-10');
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET document_kind = 'advance', status = 'paid', paid_at = ? WHERE id = ?")
+            ->execute([(self::YEAR - 1) . '-12-05', $advance]);
+        $opening = $this->opening([self::l('314', 'debit', 1000.00), self::l('701', 'credit', 1000.00)]);
+        $this->links->add($opening, $this->supplierId, 'purchase_invoice', $advance, null, $this->userId);
+
+        $this->cashRefund($advance, 400.00, self::YEAR . '-02-10');
+        $creditNote = $this->creditNote($advance, $vendor, -600.00, self::YEAR . '-02-20');
+        $this->postPurchase($creditNote, [self::l('321', 'debit', 600.00), self::l('314', 'credit', 600.00)], self::YEAR . '-02-20');
+
+        $mid = $this->account('314', self::YEAR . '-02-15');
+        self::assertSame(self::cents(600.00), self::cents($mid['open_items_total']), 'Po vratce pokladnou zbývá 600.');
+        self::assertSame(0, self::cents($mid['difference']));
+        $acc = $this->account('314', self::YEAR . '-02-28');
+        self::assertSame(0, self::cents($acc['gl_balance']));
+        self::assertSame(0, self::cents($acc['open_items_total']));
+        self::assertNull($this->partner($acc, $vendor));
+    }
+
+    /** Dobropis z počátečních stavů, který zákazník dostal proplacený, už na 311 nesvítí. */
+    public function testOpeningRefundedIssuedCreditNoteIsClosed(): void
+    {
+        $client = $this->client('Odběratel s dobropisem PS');
+        $creditNote = $this->invoice($client, -500.00, (self::YEAR - 1) . '-12-10', (self::YEAR - 1) . '-12-24');
+        $this->db->pdo()->prepare("UPDATE invoices SET invoice_type = 'credit_note' WHERE id = ?")->execute([$creditNote]);
+        $opening = $this->opening([self::l('701', 'debit', 500.00), self::l('311', 'credit', 500.00)]);
+        $this->links->add($opening, $this->supplierId, 'invoice', $creditNote, null, $this->userId);
+
+        $open = $this->account('311', self::YEAR . '-01-31');
+        self::assertSame(self::cents(-500.00), self::cents($this->itemsByDoc($open, $client)[$creditNote]['remaining_czk'] ?? 0));
+
+        $tx = $this->bankTransaction(-500.00, self::YEAR . '-02-05');
+        $this->posting->postDocument($this->supplierId, 'bank', $tx, [self::l('311', 'debit', 500.00), self::l('221', 'credit', 500.00)], $this->opts(self::YEAR . '-02-05'));
+        $this->db->pdo()->prepare("UPDATE invoices SET status = 'paid', paid_at = ? WHERE id = ?")->execute([self::YEAR . '-02-05', $creditNote]);
+
+        $acc = $this->account('311', self::YEAR . '-02-28');
+        self::assertSame(0, self::cents($acc['gl_balance']));
+        self::assertSame(0, self::cents($acc['open_items_total']), 'Proplacený dobropis z počátečních stavů je vyrovnaný.');
+        self::assertNull($this->partner($acc, $client));
+    }
+
     // ── A4: úhrada zaúčtovaná před zaúčtováním dokladu ───────────────────────
 
     /** Nájem za listopad zaplacený v říjnu (321 MD / 221 D), faktura zaúčtovaná až 1. 11. */
@@ -515,6 +652,31 @@ final class SaldoMigratedDocumentsTest extends TestCase
         $after = $this->account('321', self::YEAR . '-11-30');
         self::assertSame(0, self::cents($after['gl_balance']));
         self::assertSame(0, self::cents($after['open_items_total']), 'Po zaúčtování faktury položka zmizí.');
+        self::assertSame(0, self::cents($after['difference']));
+        self::assertNull($this->partner($after, $vendor));
+    }
+
+    /**
+     * Převzatá přijatá faktura zaúčtovaná jen zápisy skupiny zaúčtování (bez `source_id`), úhrada
+     * před zaúčtováním. Po zaúčtování skupinou už úhrada nesmí zůstat přeplatkem.
+     */
+    public function testPurchasePaidBeforeBookingClosedByPostingGroup(): void
+    {
+        $vendor = $this->client('Převzatý nájem předem');
+        $pi = $this->purchaseInvoice($vendor, 1000.00, self::YEAR . '-11-01', self::YEAR . '-11-15');
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'paid', paid_at = ? WHERE id = ?")
+            ->execute([self::YEAR . '-10-05', $pi]);
+        $tx = $this->bankPurchasePayment($pi, 1000.00, self::YEAR . '-10-05');
+        $this->posting->postDocument($this->supplierId, 'bank', $tx, [self::l('321', 'debit', 1000.00), self::l('221', 'credit', 1000.00)], $this->opts(self::YEAR . '-10-05'));
+        $entry = $this->posting->postDocument($this->supplierId, 'manual', null, [self::l('518', 'debit', 1000.00), self::l('321', 'credit', 1000.00)], $this->opts(self::YEAR . '-11-01'));
+        (new DocumentPostingGroup($this->db))->attach($this->supplierId, 'purchase_invoice', $pi, [$entry]);
+        $this->links->add($entry, $this->supplierId, 'purchase_invoice', $pi, null, $this->userId);
+
+        $between = $this->account('321', self::YEAR . '-10-31');
+        self::assertSame(self::cents(-1000.00), self::cents($between['open_items_total']));
+        $after = $this->account('321', self::YEAR . '-11-30');
+        self::assertSame(0, self::cents($after['gl_balance']));
+        self::assertSame(0, self::cents($after['open_items_total']), 'Zaúčtování skupinou úhradu vyrovná.');
         self::assertSame(0, self::cents($after['difference']));
         self::assertNull($this->partner($after, $vendor));
     }
@@ -959,6 +1121,30 @@ final class SaldoMigratedDocumentsTest extends TestCase
              VALUES (?, ?, ?, ?, "invoice", ?, ?, ?, ?, "{}", ?, ?, ?, "received", ?)'
         )->execute([$this->supplierId, $vs, $vendorId, $vs, $issue, $due, $issue, $this->currencyId, $total - $vat, $vat, $total, $this->userId]);
         return (int) $this->db->pdo()->lastInsertId();
+    }
+
+    /** Příjmový pokladní doklad vratky úhrady navázaný na přijatý doklad (211 MD / 314 D). */
+    private function cashRefund(int $purchaseInvoiceId, float $amount, string $date): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("INSERT INTO cash_registers (supplier_id, name, account_code) VALUES (?, 'Syntetická pokladna', '211')")->execute([$this->supplierId]);
+        $register = (int) $pdo->lastInsertId();
+        $pdo->prepare(
+            "INSERT INTO cash_documents (supplier_id, register_id, doc_type, purpose, issue_date, description, total_amount, purchase_invoice_id, status, created_by)
+             VALUES (?, ?, 'in', 'purchase_payment', ?, 'Vratka zálohy', ?, ?, 'posted', ?)"
+        )->execute([$this->supplierId, $register, $date, $amount, $purchaseInvoiceId, $this->userId]);
+        $id = (int) $pdo->lastInsertId();
+        $entry = $this->posting->postDocument($this->supplierId, 'cash', $id, [self::l('211', 'debit', $amount), self::l('314', 'credit', $amount)], $this->opts($date));
+        $pdo->prepare('UPDATE cash_documents SET journal_entry_id = ? WHERE id = ?')->execute([$entry, $id]);
+        return $id;
+    }
+
+    private function creditNote(?int $parentId, int $vendorId, float $total, string $issue): int
+    {
+        $id = $this->purchaseInvoice($vendorId, $total, $issue, $issue);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET document_kind = 'credit_note', parent_purchase_invoice_id = ? WHERE id = ?")
+            ->execute([$parentId, $id]);
+        return $id;
     }
 
     /** Zálohová přijatá faktura zaplacená z banky na 314 (payment_matches + zápis 314/221). */

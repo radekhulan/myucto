@@ -144,6 +144,30 @@ describe('SaldoAdvanceSettleDialog', () => {
     expect(wrapper.findAll('button').filter(b => b.attributes('aria-label') === 'accounting.saldo_settle.advance_delete')).toHaveLength(0)
   })
 
+  it('bez konečné faktury nabídne vyrovnání interním dokladem', async () => {
+    m.candidates.mockResolvedValue(candidates([]))
+    const wrapper = mount(SaldoAdvanceSettleDialog, { props: { items: [target(7, 700)], asOf: '2099-12-31' } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('accounting.saldo_settle.advance_no_candidates')
+    expect(wrapper.text()).toContain('accounting.saldo_settle.advance_journal_hint')
+    expect(wrapper.find('[data-testid="saldo-advance-settle-journal"]').exists()).toBe(false)
+    const cta = wrapper.find('[data-testid="saldo-advance-settle-journal-empty"] [data-test="empty-state-cta"]')
+    expect(cta.text()).toContain('accounting.saldo_settle.advance_journal')
+    await cta.trigger('click')
+    expect(wrapper.emitted('journal')).toHaveLength(1)
+  })
+
+  it('s kandidáty nechá přepnout na interní doklad tlačítkem v patičce', async () => {
+    m.candidates.mockResolvedValue(candidates([final(11, 300)]))
+    const wrapper = mount(SaldoAdvanceSettleDialog, { props: { items: [target(7, 700)], asOf: '2099-12-31' } })
+    await flushPromises()
+
+    await wrapper.find('[data-testid="saldo-advance-settle-journal"]').trigger('click')
+    expect(wrapper.emitted('journal')).toHaveLength(1)
+    expect(m.create).not.toHaveBeenCalled()
+  })
+
   it('uzavřené období přebije správce po potvrzení', async () => {
     m.admin = true
     m.candidates.mockResolvedValue(candidates([final(11, 1000, { amount_match: true })]))

@@ -117,6 +117,20 @@ describe('SaldoSettleDialog', () => {
     expect(wrapper.emitted('done')).toHaveLength(1)
   })
 
+  it('záloha na 324 se vyrovná jen rozpadem zápisu, bez cesty zápočtu', async () => {
+    m.candidates.mockResolvedValue(candidates([line(3, 400, { account_code: '324', side: 'debit', amount_match: true, doc_match: true })]))
+    const advance = { ...target(9, 400), doc_type: 'invoice' as const, doc_no: 'ZAL-9', account_code: '324' }
+    const wrapper = mount(SaldoSettleDialog, { props: { items: [advance], asOf: '2099-12-31' } })
+    await flushPromises()
+
+    expect(m.candidates).toHaveBeenCalledWith({ doc_type: 'invoice', doc_id: 9, account: '324', as_of: '2099-12-31' })
+    expect(wrapper.findAll('[role="tab"]')).toHaveLength(0)
+    expect(wrapper.text()).toContain('accounting.saldo_settle.journal_intro_advance')
+    await wrapper.find('[data-testid="saldo-settle-submit"]').trigger('click')
+    await flushPromises()
+    expect(m.create).toHaveBeenCalledWith({ allocations: [{ line_id: 3, doc_type: 'invoice', doc_id: 9, amount: 400 }] }, false)
+  })
+
   it('víc zápisů na jeden doklad: částka nad zbytek dokladu se nepotvrdí', async () => {
     m.candidates.mockResolvedValue(candidates([line(1, 800), line(2, 800)]))
     const wrapper = mount(SaldoSettleDialog, { props: { items: [target(7, 1000)], asOf: '2099-12-31' } })

@@ -540,6 +540,17 @@ describe('Saldokonto.vue', () => {
       doc_type: 'purchase_invoice', doc_id: 201, doc_no: 'ZF-201', partner_id: 20, partner_name: 'Gama s.r.o.',
       account_code: '314', currency_code: 'CZK', remaining_czk: 1000,
     }])
+
+    // Zálohu vyrovnanou ručním zápisem přepne dialog čerpání na rozpad zápisu pro tutéž položku.
+    wrapper.findComponent({ name: 'SaldoAdvanceSettleDialog' }).vm.$emit('journal')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'SaldoAdvanceSettleDialog' }).exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'SaldoSettleDialog' }).props('items')).toEqual([expect.objectContaining({ doc_id: 201, account_code: '314' })])
+    wrapper.findComponent({ name: 'SaldoSettleDialog' }).vm.$emit('close')
+    await flushPromises()
+    await settle[0].trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'SaldoAdvanceSettleDialog' }).exists()).toBe(true)
   })
 
   it('(s) pohledávka i závazek jednoho partnera nabídnou vzájemný zápočet vyrovnaný na menší stranu', async () => {

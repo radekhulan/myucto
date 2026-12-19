@@ -20,7 +20,8 @@ import { apiErrorMessage, distribute, withPeriodForce, type SaldoSettleTarget } 
  * Vyrovnání zálohy na 314/324 čerpáním konečnou fakturou téhož partnera. Zálohu
  * nevyrovnává zápis v deníku, ale faktura, která ji odečítá na zálohovém účtu; dialog
  * zapíše, kolik z odpočtu faktury patří které záloze. Jedna záloha: víc faktur s částkou.
- * Víc záloh: jedna faktura rozdělená mezi zálohy.
+ * Víc záloh: jedna faktura rozdělená mezi zálohy. Zálohu, kterou v hlavní knize vyrovnal
+ * ruční zápis (vrácení zálohy, přeúčtování), přepne `journal` na rozpad zápisu (SaldoSettleDialog).
  */
 const props = defineProps<{
   items: SaldoSettleTarget[]
@@ -30,6 +31,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'done'): void
+  (e: 'journal'): void
 }>()
 
 const { t } = useI18n()
@@ -218,7 +220,10 @@ onMounted(load)
       <div v-else-if="data && !data.document.supported" class="text-sm px-3 py-2 rounded-md bg-warning-50 text-warning-700 border border-warning-500/30">
         {{ t('accounting.saldo_settle.advance_unsupported') }}
       </div>
-      <EmptyState v-else-if="!data || data.items.length === 0" dense accent="neutral" icon="search" :title="t('accounting.saldo_settle.advance_no_candidates')" />
+      <EmptyState v-else-if="!data || data.items.length === 0" dense accent="neutral" icon="search" :title="t('accounting.saldo_settle.advance_no_candidates')"
+        :message="data ? t('accounting.saldo_settle.advance_journal_hint') : undefined"
+        :cta="data ? t('accounting.saldo_settle.advance_journal') : undefined" cta-icon="link" cta-variant="primary"
+        data-testid="saldo-advance-settle-journal-empty" @action="emit('journal')" />
       <div v-else class="overflow-x-auto border border-neutral-200 rounded-md">
         <table class="w-full text-sm">
           <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide">
@@ -279,6 +284,11 @@ onMounted(load)
 
     <template #footer>
       <div class="flex flex-wrap justify-end gap-2">
+        <button v-if="data && data.document.supported && data.items.length > 0" type="button" :class="[btnOutline('primary'), 'whitespace-nowrap', 'sm:mr-auto']"
+          data-testid="saldo-advance-settle-journal" @click="emit('journal')">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+          {{ t('accounting.saldo_settle.advance_journal') }}
+        </button>
         <button type="button" :class="[btnOutline('neutral'), 'whitespace-nowrap']" @click="emit('close')">{{ t('common.cancel') }}</button>
         <button type="button" :class="[btnFilled('success'), 'whitespace-nowrap']" :disabled="!!validation || saving" data-testid="saldo-advance-settle-submit" @click="submit">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>

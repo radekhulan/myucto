@@ -3,7 +3,11 @@
  * SaldoSuggestionsDialog).
  */
 
-/** Účty, jejichž doklady jde vyrovnat rozpadem zápisu (shodně s JournalSettlementService::SETTLE_ACCOUNTS). */
+/**
+ * Účty, jejichž doklady jde vyrovnat rozpadem zápisu. Backend (JournalSettlementService::SETTLE_ACCOUNTS)
+ * k nim přidává zálohové účty 314/324, ale jen pro jejich druh dokladu: ty jsou v ADVANCE_ACCOUNTS
+ * a rozpad na ně ověřuje {@link canSettleByJournal}.
+ */
 export const SETTLE_ACCOUNTS = ['311', '321', '315', '325']
 
 export interface SaldoAllocationResultLike {
@@ -76,6 +80,14 @@ export function isAdvanceAccount(accountCode: string): boolean {
   return Object.prototype.hasOwnProperty.call(ADVANCE_ACCOUNTS, accountCode)
 }
 
+/**
+ * Jde doklad na účtu vyrovnat rozpadem ručního zápisu? Na zálohovém účtu jen záloha jeho druhu
+ * (314 přijatý doklad, 324 vydaný), shodně s JournalSettlementService::settleSideFor.
+ */
+export function canSettleByJournal(docType: string, accountCode: string): boolean {
+  return SETTLE_ACCOUNTS.includes(accountCode) || (isAdvanceAccount(accountCode) && ADVANCE_ACCOUNTS[accountCode] === docType)
+}
+
 /** Účty, na kterých návrh párování něco hledá (rozpad zápisu i čerpání záloh). */
 export const SUGGEST_ACCOUNTS = [...SETTLE_ACCOUNTS, ...Object.keys(ADVANCE_ACCOUNTS)]
 
@@ -97,8 +109,7 @@ export function isOffsetable(item: { doc_type: string; kind?: string; currency_c
 export function isSettleable(item: { doc_type: string; kind?: string; settleable?: boolean; currency_code: string; remaining_czk: number }, accountCode: string): boolean {
   // `settleable` = doklad má na účtu vlastní předpis (ne jen počáteční stav), jen ten
   // rozpad zápisu snižuje; na zálohovém účtu záloha, kterou snižuje čerpání.
-  const accountOk = SETTLE_ACCOUNTS.includes(accountCode)
-    || (isAdvanceAccount(accountCode) && item.doc_type === ADVANCE_ACCOUNTS[accountCode])
+  const accountOk = canSettleByJournal(item.doc_type, accountCode)
   return (item.doc_type === 'invoice' || item.doc_type === 'purchase_invoice')
     && item.settleable === true
     && (item.kind ?? 'document') === 'document'

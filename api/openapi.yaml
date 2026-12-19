@@ -21902,7 +21902,9 @@ paths:
       description: |
         Volné (nerozepsané) řádky ručních zápisů na tomtéž saldokontním účtu (vč. analytik)
         do rozvahového dne, na straně, která saldo dokladu snižuje (vydaná faktura dal,
-        přijatá má dáti). Vynechá předpis dokladu, storno, červené storno a zápis, který
+        přijatá má dáti; na zálohových účtech obráceně: přijatá záloha na 324 má dáti,
+        poskytnutá záloha na 314 dal). Na 314 jen přijatý doklad, na 324 jen vydaný.
+        Vynechá předpis dokladu, storno, červené storno a zápis, který
         doklad vyrovnává už vazbou bez částky. Řazení: shoda volné částky se zbytkem
         dokladu, číslo dokladu v textu zápisu (nebo vazba na doklad), partner, datum.
         Doklad v cizí měně nebo bez vlastního otevřeného předpisu na účtu
@@ -21912,7 +21914,7 @@ paths:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: query, name: doc_type, required: true, schema: { type: string, enum: [invoice, purchase_invoice] } }
         - { in: query, name: doc_id, required: true, schema: { type: integer } }
-        - { in: query, name: account, required: true, description: "Saldokontní účet položky", schema: { type: string, enum: ['311', '321', '315', '325'] } }
+        - { in: query, name: account, required: true, description: "Saldokontní účet položky", schema: { type: string, enum: ['311', '321', '315', '325', '314', '324'] } }
         - { in: query, name: as_of, description: "Rozvahový den (default dnešek)", schema: { type: string, format: date } }
       responses:
         '200':

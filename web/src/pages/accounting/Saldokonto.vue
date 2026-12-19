@@ -358,8 +358,13 @@ function unsettledAdvancesLink(code: string) {
   return { name: 'accounting-unsettled-advances', query: { side, ...(report.value?.as_of ? { as_of: report.value.as_of } : {}) } }
 }
 
-/** Záloha na 314/324 se vyrovnává čerpáním konečnou fakturou, ne rozpadem zápisu. */
-const settleAdvance = computed(() => !!settleTargets.value?.length && isAdvanceAccount(settleTargets.value[0].account_code))
+/**
+ * Záloha na 314/324 se vyrovnává čerpáním konečnou fakturou. Zálohu, kterou v hlavní knize
+ * vyrovnal ruční zápis (vrácení zálohy, přeúčtování), přepne dialog čerpání na rozpad zápisu.
+ */
+const settleViaJournal = ref(false)
+watch(settleTargets, () => { settleViaJournal.value = false })
+const settleAdvance = computed(() => !settleViaJournal.value && !!settleTargets.value?.length && isAdvanceAccount(settleTargets.value[0].account_code))
 
 const suggestAccount = computed(() => SUGGEST_ACCOUNTS.includes(filters.account) ? filters.account : 'all')
 const showSuggest = computed(() => canSettle.value && (filters.account === 'all' || SUGGEST_ACCOUNTS.includes(filters.account)))
@@ -869,7 +874,7 @@ onMounted(async () => {
     </div>
 
     <SaldoAdvanceSettleDialog v-if="settleTargets && report && settleAdvance" :items="settleTargets" :as-of="report.as_of"
-      @close="settleTargets = null" @done="onSettleDone" />
+      @close="settleTargets = null" @done="onSettleDone" @journal="settleViaJournal = true" />
     <SaldoSettleDialog v-else-if="settleTargets && report" :items="settleTargets" :as-of="report.as_of"
       @close="settleTargets = null" @done="onSettleDone" />
     <SaldoResidualDialog v-if="residualFor && report" :account-code="residualFor.code" :account-name="residualFor.name" :as-of="report.as_of"

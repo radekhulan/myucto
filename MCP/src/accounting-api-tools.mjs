@@ -365,12 +365,12 @@ export const API_ACCOUNTING_TOOLS = [
     required: ['doc_type', 'doc_id', 'account'],
   }),
   endpoint('list_saldo_settlements_candidates', 'Kandidáti z deníku pro vyrovnání otevřené položky saldokonta',
-    'Kandidáti z deníku pro vyrovnání otevřené položky saldokonta. Volné (nerozepsané) řádky ručních zápisů na tomtéž saldokontním účtu (vč. analytik) do rozvahového dne, na straně, která saldo dokladu snižuje (vydaná faktura dal, přijatá má dáti).',
+    'Kandidáti z deníku pro vyrovnání otevřené položky saldokonta. Volné (nerozepsané) řádky ručních zápisů na tomtéž saldokontním účtu (vč. analytik) do rozvahového dne, na straně, která saldo dokladu snižuje (vydaná faktura dal, přijatá má dáti; na zálohových účtech obráceně: přijatá záloha na 324 má dáti, poskytnutá záloha na 314 dal). Na 314 jen přijatý doklad, na 324 jen vydaný.',
     '/accounting/saldo-settlements/candidates', {
     query: {
       doc_type: { type: 'string', description: 'Druh dokladu: vydaná faktura (`invoice`) nebo přijatá faktura (`purchase_invoice`).', enum: ['invoice', 'purchase_invoice'] },
       doc_id: { type: 'integer', description: 'ID vybraného dokladu.', minimum: 1 },
-      account: { type: 'string', description: 'Saldokontní účet položky', enum: ['311', '321', '315', '325'] },
+      account: { type: 'string', description: 'Saldokontní účet položky', enum: ['311', '321', '315', '325', '314', '324'] },
       as_of: { type: 'string', description: 'Rozvahový den (default dnešek)', format: 'date' },
     },
     required: ['doc_type', 'doc_id', 'account'],
