@@ -407,6 +407,7 @@ final class FinalFromProformaCreator
                     null,
                     $r['vat_classification_code'] ?? null,
                     null,
+                    null,
                     // Zato OSS profil nese: odpočet ruší přesně tu daň, kterou přiznal
                     // daňový doklad k platbě, takže musí jít do TÉŽE evidence. Jinak by
                     // kladná polovina zůstala v OSS podání a záporná spadla na ř. 1
@@ -597,6 +598,7 @@ final class FinalFromProformaCreator
             $dominant['revenue_account_code'] ?? null,
             // Klasifikace taky: zbytek téže zakázky je totéž plnění.
             $dominant['vat_classification_code'] ?? null,
+            null,
             null,
             // OSS profil dědí po dominantním řádku: zbytek téže zakázky patří do téže
             // evidence jako to, co už bylo fakturováno zálohou.
