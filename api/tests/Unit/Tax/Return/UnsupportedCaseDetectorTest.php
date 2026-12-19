@@ -378,8 +378,11 @@ final class UnsupportedCaseDetectorTest extends TestCase
         );
         self::assertSame(['tax_period_prolonged_first'], $this->keys($findings));
         self::assertSame('D', TaxPeriodShape::typZo(TaxPeriodShape::classify('2026-11-10', '2027-12-31')));
-        self::assertSame(2026, TaxPeriodShape::constantsYear(['starts_on' => '2026-11-10'], 2027));
+        self::assertSame(2026, TaxPeriodShape::constantsYear(['starts_on' => '2026-11-10', 'ends_on' => '2027-12-31'], 2027));
         self::assertSame(2027, TaxPeriodShape::constantsYear(null, 2027));
+        // Hospodářský rok i zkrácené první období zůstávají u labelu.
+        self::assertSame(2049, TaxPeriodShape::constantsYear(['starts_on' => '2048-07-01', 'ends_on' => '2049-06-30'], 2049));
+        self::assertSame(2026, TaxPeriodShape::constantsYear(['starts_on' => '2026-03-10', 'ends_on' => '2026-12-31'], 2026));
 
         // Delší než patnáct měsíců prodloužené první období být nemůže.
         $findings = UnsupportedCaseDetector::detectForSupplier(
