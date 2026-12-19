@@ -6425,6 +6425,10 @@
         "/api/accounting/other-items/{id}"
       ],
       [
+        "GET",
+        "/api/accounting/other-items/{id}/installments"
+      ],
+      [
         "PUT",
         "/api/accounting/other-items/{id}/installments"
       ]
