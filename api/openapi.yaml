@@ -26628,6 +26628,38 @@ paths:
         '200': { description: Splátky, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/OtherItemInstallment' } } } } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /api/v1/accounting/other-items/{item_id}/installments/deductible-interest:
+    put:
+      tags: [Accounting]
+      summary: Nastaví daňově uznatelnou část úroku splátek
+      description: Mění jen deductible_interest_amount uvedených splátek, ostatní kalendář zůstává. Jde i po úhradě (kalendář je jinak zamčený), protože údaj nemění krytí splátek ani účetní deník, jen zařazení uhrazeného úroku v peněžním deníku daňové evidence. Změnu u položky s uhrazeným úrokem v roce s dokončenou roční uzávěrkou daňové evidence odmítne 409 other_items.error.closing_final. Vyžaduje přihlášení v aplikaci.
+      parameters:
+        - { $ref: '#/components/parameters/SupplierIdHeader' }
+        - { in: path, name: item_id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  maxItems: 120
+                  items:
+                    type: object
+                    required: [id, deductible_interest_amount]
+                    properties:
+                      id: { type: integer, format: int64, description: ID splátky dokladu; každá nejvýš jednou. }
+                      deductible_interest_amount: { type: [number, string, 'null'], description: Částka na haléře 0 až úrok splátky; null nebo prázdný řetězec údaj smaže. }
+      responses:
+        '200': { description: Splátky, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/OtherItemInstallment' } } } } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'Rok s dokončenou uzávěrkou daňové evidence (other_items.error.closing_final).', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+
   /api/v1/accounting/other-items/{item_id}/installments/plan:
     post:
       tags: [Accounting]
@@ -52638,6 +52670,7 @@ components:
         principal_amount: { type: [number, 'null'], minimum: 0, description: Jistina splátky; snižuje saldo položky. }
         interest_amount: { type: [number, 'null'], minimum: 0, description: Úrok splátky; účtuje se s úhradou do nákladů (závazek) nebo výnosů (pohledávka). }
         fee_amount: { type: [number, 'null'], minimum: 0, description: Poplatek splátky; účtuje se s úhradou jako úrok. }
+        deductible_interest_amount: { type: [number, 'null'], minimum: 0, description: "Daňově uznatelná část úroku v Kč (jen rozdělená splátka položky v Kč, 0 až interest_amount, jinak 422 other_items.error.invalid_deductible_interest). Čte ji jen peněžní deník daňové evidence: bankovní pohyb celý přiřazený k přijatému úvěru bez poplatku zařadí jistinu a neuznatelnou část úroku jako nedaňový výdaj a uznatelnou část skutečně uhrazeného úroku (u částečné úhrady poměrně) jako daňový výdaj. null = údaj nevyplněný, pohyb s úrokem zůstává k ručnímu zařazení; 0 je vyplněná hodnota (celý úrok nedaňový)." }
     OtherItemLoanPlanInput:
       type: object
       required: [annual_rate, count, first_due_on]

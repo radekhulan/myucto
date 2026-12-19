@@ -12,6 +12,7 @@ use MyInvoice\Service\Currency\CnbRateHistory;
 use MyInvoice\Service\Currency\FixedExchangeRateService;
 use MyInvoice\Service\Invoice\DescriptionPlaceholders;
 use MyInvoice\Service\Invoice\MonthSynchronizer;
+use MyInvoice\Service\TaxEvidence\TaxEvidenceYearLock;
 use PDO;
 
 final class OtherItemScheduleService
@@ -426,6 +427,9 @@ final class OtherItemScheduleService
                     throw new OtherItemException('invalid_installment_date', 'Termíny splátek musí být vzestupné a po vystavení.');
                 }
                 $installment = self::installmentRow($row, $item['currency'] === 'EUR');
+                if ($installment['deductible_interest_amount'] !== null && $item['currency'] !== 'CZK') {
+                    throw new OtherItemException('invalid_deductible_interest', 'Daňově uznatelnou část úroku lze zadat jen u položky v Kč.');
+                }
                 $principalTotal += (int) round(($installment['principal_amount'] ?? $installment['amount']) * 100);
                 $normalized[] = ['due_on' => $date] + $installment;
                 $previous = $date;
@@ -438,17 +442,83 @@ final class OtherItemScheduleService
             $pdo->prepare('DELETE FROM other_item_installments WHERE supplier_id = ? AND other_item_id = ?')
                 ->execute([$supplierId, $itemId]);
             $stmt = $pdo->prepare('INSERT INTO other_item_installments
-                (supplier_id, other_item_id, position, due_on, amount, principal_amount, interest_amount, fee_amount)
-                VALUES (?,?,?,?,?,?,?,?)');
+                (supplier_id, other_item_id, position, due_on, amount, principal_amount, interest_amount, fee_amount,
+                 deductible_interest_amount)
+                VALUES (?,?,?,?,?,?,?,?,?)');
             foreach ($normalized as $position => $row) {
                 $stmt->execute([$supplierId, $itemId, $position + 1, $row['due_on'], $row['amount'],
-                    $row['principal_amount'], $row['interest_amount'], $row['fee_amount']]);
+                    $row['principal_amount'], $row['interest_amount'], $row['fee_amount'], $row['deductible_interest_amount']]);
             }
             if ($ownTx) $pdo->commit();
         } catch (\Throwable $e) {
             if ($ownTx && $pdo->inTransaction()) $pdo->rollBack();
             throw $e;
         }
+        return $this->installments($supplierId, $itemId);
+    }
+
+    /**
+     * Daňově uznatelná část úroku splátek (daňová evidence, #445) bez změny kalendáře.
+     *
+     * Údaj nemění krytí splátek ani účetní deník, jen zařazení skutečně uhrazeného úroku
+     * v peněžním deníku, proto jde měnit i po první úhradě. Kalendář se jinak po úhradě
+     * zamyká ({@see setInstallments}). Změna, která by přepsala peněžní deník roku
+     * s dokončenou roční uzávěrkou daňové evidence, se odmítne.
+     *
+     * @param list<mixed> $rows `{id, deductible_interest_amount}`; null nebo '' údaj smaže
+     * @return list<array<string,mixed>>
+     */
+    public function setDeductibleInterest(int $supplierId, int $itemId, array $rows): array
+    {
+        TaxEvidenceYearLock::synchronized($this->db, $supplierId, function () use ($supplierId, $itemId, $rows): void {
+            $pdo = $this->db->pdo();
+            $item = $this->items->find($supplierId, $itemId, true)
+                ?? throw new OtherItemException('not_found', 'Doklad nebyl nalezen.', 404);
+            if ($item['currency'] !== 'CZK') {
+                throw new OtherItemException('invalid_deductible_interest', 'Daňově uznatelnou část úroku lze zadat jen u položky v Kč.');
+            }
+            $stmt = $pdo->prepare('SELECT id, interest_amount, deductible_interest_amount FROM other_item_installments
+                WHERE supplier_id = ? AND other_item_id = ? FOR UPDATE');
+            $stmt->execute([$supplierId, $itemId]);
+            $current = [];
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $installment) $current[(int) $installment['id']] = $installment;
+            $changes = [];
+            $seen = [];
+            foreach ($rows as $row) {
+                $id = is_array($row) ? filter_var($row['id'] ?? null, FILTER_VALIDATE_INT) : false;
+                if ($id === false || !isset($current[$id]) || isset($seen[$id]) || !array_key_exists('deductible_interest_amount', $row)) {
+                    throw new OtherItemException('invalid_deductible_interest', 'Uveďte každou splátku dokladu nejvýš jednou s daňově uznatelnou částí úroku.');
+                }
+                $seen[$id] = true;
+                $value = $row['deductible_interest_amount'];
+                if ($current[$id]['interest_amount'] === null) {
+                    if ($value !== null && $value !== '') {
+                        throw new OtherItemException('invalid_deductible_interest',
+                            'Daňově uznatelnou část úroku lze zadat jen u splátky rozdělené na jistinu, úrok a poplatek.');
+                    }
+                    continue;
+                }
+                $value = self::deductibleInterest($value, (float) $current[$id]['interest_amount']);
+                $before = $current[$id]['deductible_interest_amount'];
+                if (($before === null) !== ($value === null) || ($value !== null && round((float) $before, 2) !== $value)) {
+                    $changes[$id] = $value;
+                }
+            }
+            if ($changes === []) return;
+            $years = $pdo->prepare("SELECT DISTINCT c.year FROM other_item_allocations a
+                JOIN tax_evidence_closings c ON c.supplier_id = a.supplier_id AND c.status = 'final'
+                    AND a.payment_on >= MAKEDATE(c.year, 1) AND a.payment_on < MAKEDATE(c.year + 1, 1)
+                WHERE a.supplier_id = ? AND a.other_item_id = ? AND a.reversed_on IS NULL AND a.interest_amount > 0
+                ORDER BY c.year");
+            $years->execute([$supplierId, $itemId]);
+            $closed = $years->fetchColumn();
+            if ($closed !== false) {
+                throw new OtherItemException(TaxEvidenceYearLock::ERROR_CODE, TaxEvidenceYearLock::message((int) $closed), 409);
+            }
+            $update = $pdo->prepare('UPDATE other_item_installments SET deductible_interest_amount = ?
+                WHERE supplier_id = ? AND other_item_id = ? AND id = ?');
+            foreach ($changes as $id => $value) $update->execute([$value, $supplierId, $itemId, $id]);
+        });
         return $this->installments($supplierId, $itemId);
     }
 
@@ -499,8 +569,14 @@ final class OtherItemScheduleService
             || round((float) $amount, 2) !== (float) $amount) {
             throw new OtherItemException('invalid_installment_amount', 'Splátka musí mít kladnou částku na haléře.');
         }
+        $deductibleRaw = $row['deductible_interest_amount'] ?? null;
         if ($parts === []) {
-            return ['amount' => round((float) $amount, 2), 'principal_amount' => null, 'interest_amount' => null, 'fee_amount' => null];
+            if ($deductibleRaw !== null && $deductibleRaw !== '') {
+                throw new OtherItemException('invalid_deductible_interest',
+                    'Daňově uznatelnou část úroku lze zadat jen u splátky rozdělené na jistinu, úrok a poplatek.');
+            }
+            return ['amount' => round((float) $amount, 2), 'principal_amount' => null, 'interest_amount' => null,
+                'fee_amount' => null, 'deductible_interest_amount' => null];
         }
         $parts += ['principal_amount' => 0, 'interest_amount' => 0, 'fee_amount' => 0];
         if (array_sum($parts) !== (int) round((float) $amount * 100)) {
@@ -511,7 +587,24 @@ final class OtherItemScheduleService
             'principal_amount' => $parts['principal_amount'] / 100.0,
             'interest_amount' => $parts['interest_amount'] / 100.0,
             'fee_amount' => $parts['fee_amount'] / 100.0,
+            'deductible_interest_amount' => self::deductibleInterest($deductibleRaw, $parts['interest_amount'] / 100.0),
         ];
+    }
+
+    /**
+     * Daňově uznatelná část úroku splátky (daňová evidence, #445): prázdná hodnota je
+     * nevyplněný údaj (null), jinak částka na haléře v rozsahu 0 až úrok splátky.
+     */
+    private static function deductibleInterest(mixed $value, float $interest): ?float
+    {
+        if ($value === null || $value === '') return null;
+        $number = is_scalar($value) && !is_bool($value) ? filter_var($value, FILTER_VALIDATE_FLOAT) : false;
+        if ($number === false || !is_finite((float) $number) || round((float) $number, 2) !== (float) $number
+            || $number < 0 || (int) round((float) $number * 100) > (int) round($interest * 100)) {
+            throw new OtherItemException('invalid_deductible_interest',
+                'Daňově uznatelná část úroku musí být částka na haléře od 0 do výše úroku splátky.');
+        }
+        return round((float) $number, 2);
     }
 
     private function link(int $supplierId, int $scheduleId, int $index, int $itemId): void

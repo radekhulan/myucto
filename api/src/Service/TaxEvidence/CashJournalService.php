@@ -523,6 +523,7 @@ final class CashJournalService
         $invoiceIds = [];
         $bankIds = [];
         $legacyCashIds = [];
+        $loanPaymentIds = [];
         $payrollSources = ['bank' => [], 'cash' => []];
         $years = [];
         $ruleYears = [];
@@ -537,6 +538,8 @@ final class CashJournalService
             if ($r['source_type'] === 'bank' && ($r['bank_class'] ?? '') === 'expense') $bankIds[] = (int) $r['source_id'];
             if ($r['source_type'] === 'cash' && ($r['cash_purpose'] ?? '') === 'invoice_payment'
                 && ($r['invoice_id'] ?? null) !== null && ($r['inv_overpaid'] ?? null) === null) $legacyCashIds[] = (int) $r['source_id'];
+            if ($r['source_type'] === 'bank' && ($r['other_item_kind'] ?? null) === 'payable:loan'
+                && !$this->isOtherItemPrincipal($r, (float) $r['amount'])) $loanPaymentIds[] = (int) $r['source_id'];
             if (isset($r['movement_date'])) $years[(int) substr((string) $r['movement_date'], 0, 4)] = true;
             if (!empty($r['override_from_rule'])) {
                 $ruleYears[(int) substr((string) $r['movement_date'], 0, 4)] = true;
@@ -561,6 +564,7 @@ final class CashJournalService
             'final_years' => $this->repo->finalTaxEvidenceYears($supplierId, array_keys($ruleYears)),
             'payroll_amounts' => $this->repo->payrollMatchedAmounts($supplierId, $payrollSources['bank'], $payrollSources['cash']),
             'legacy_cash_overpayments' => $this->repo->legacyCashOverpayments($supplierId, $legacyCashIds),
+            'loan_payments' => $this->repo->otherItemPaymentComponents($supplierId, $loanPaymentIds),
         ];
     }
 
@@ -690,6 +694,10 @@ final class CashJournalService
                 return $direction === 'in'
                     ? $this->single('income_nontax', $amount, 'income_nontax')
                     : $this->single('expense_nontax', $amount, 'expense_nontax');
+            }
+            $loanPayment = $this->loanInterestAlloc($r, $amount, $direction, $batch['loan_payments'][(int) $r['source_id']] ?? null);
+            if ($loanPayment !== null) {
+                return $loanPayment;
             }
             if ($direction === 'out' && $this->looksLikeOwnTaxOrInsurance((string) $r['description'])) {
                 return $this->single('expense_nontax', $amount, 'expense_nontax');
@@ -1309,6 +1317,7 @@ final class CashJournalService
      * „Poskytnutá půjčka nebo splátka" a splátka prodeje je daňovým příjmem, takže by tiché
      * zařazení mezi nedaňové mohlo podhodnotit základ. Stejně pohyb přiřazený jen zčásti (např.
      * splátka i s úrokem) a ostatní druhy (nájem, pojištění, poplatek, náhrada): rozhoduje uživatel.
+     * Výjimkou je splátka úvěru s vyplněnou daňově uznatelnou částí úroku ({@see loanInterestAlloc()}).
      *
      * @param array<string,mixed> $r
      */
@@ -1319,6 +1328,38 @@ final class CashJournalService
         return $allocated !== null
             && abs((float) $allocated - $amount) < 0.005
             && in_array($r['other_item_kind'] ?? null, ['payable:loan', 'payable:deposit', 'receivable:deposit'], true);
+    }
+
+    /**
+     * Splátka úvěru s úrokem (#445): pohyb CELÝ přiřazený k přijatému úvěru, jehož úrok
+     * připadá na splátky s vyplněnou daňově uznatelnou částí úroku. Jistina a neuznatelná
+     * část úroku (i se zaokrouhlením) jsou nedaňový výdaj, zadaná uznatelná část skutečně
+     * uhrazeného úroku daňový výdaj. U částečné úhrady se uznatelná část bere poměrně
+     * k uhrazenému úroku ({@see \MyInvoice\Service\Accounting\OtherItemInstallmentCoverage::deductibleInterest()}).
+     *
+     * Null = dosavadní chování (pohyb zůstává k ručnímu zařazení): údaj u některé splátky
+     * nevyplněný, pohyb přiřazený jen zčásti, poplatek (jeho daňovou povahu nelze
+     * předpokládat) nebo úhrada eurové položky.
+     *
+     * @param array<string,mixed> $r
+     * @param array{total:float, principal:float, interest:float, fee:float, deductible:?float, foreign:bool}|null $payment
+     * @return array{alloc:array<string,float>, bucket:string, base:float, vat:float, unclassified:bool, blocking:bool}|null
+     */
+    private function loanInterestAlloc(array $r, float $amount, string $direction, ?array $payment): ?array
+    {
+        if ($payment === null || $direction !== 'out' || ($r['other_item_kind'] ?? null) !== 'payable:loan'
+            || $payment['foreign'] || $payment['deductible'] === null || $payment['interest'] <= 0.0
+            || abs($payment['fee']) >= 0.005 || abs($payment['total'] - $amount) >= 0.005) {
+            return null;
+        }
+        $taxable = round($payment['deductible'], 2);
+        $nontax = round($amount - $taxable, 2);
+        $alloc = $taxable != 0.0 ? ['expense_taxable' => $taxable] : [];
+        if ($nontax != 0.0) {
+            $alloc['expense_nontax'] = $nontax;
+        }
+        return ['alloc' => $alloc, 'bucket' => $taxable != 0.0 ? 'expense_taxable' : 'expense_nontax',
+                'base' => $taxable, 'vat' => 0.0, 'unclassified' => false, 'blocking' => false];
     }
 
     private function looksLikeBankFee(string $description): bool

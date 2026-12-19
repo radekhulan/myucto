@@ -282,6 +282,84 @@ final class BankMatchTokenPostingTest extends BankPostingTestCase
         self::assertSame(['issued', 0.0], $this->invoiceState($b), 'rollback vrátí i úhradu ostatních dokladů rozpadu');
     }
 
+    /**
+     * Issue #447: jednu fakturu hradí dílčí platby terminálu ve dvou souhrnných převodech.
+     * Token rozdělí každý převod zvlášť, faktura A dostane dvě úhrady navázané na své pohyby.
+     */
+    public function testTokenSplitsInvoicePartiallyAcrossTwoPayouts(): void
+    {
+        $a = $this->saleInvoice('ISS447A', $this->client('Odběratel A terminálu'), 2310.00);
+        $b = $this->saleInvoice('ISS447B', $this->client('Odběratel B terminálu'), 400.00);
+        $c = $this->saleInvoice('ISS447C', $this->client('Odběratel C terminálu'), 800.00);
+        $this->postPredpis('invoice', $a, '311', '602', 2310.00);
+        $this->postPredpis('invoice', $b, '311', '602', 400.00);
+        $this->postPredpis('invoice', $c, '311', '602', 800.00);
+        $statement = $this->statement();
+        $firstDay = self::YEAR . '-06-14';
+        $secondDay = self::YEAR . '-06-16';
+        $first = $this->transaction($statement, 1060.00, ['posted_at' => $firstDay]);
+        $second = $this->transaction($statement, 2450.00, ['posted_at' => $secondDay]);
+        $firstBody = ['payout_allocations' => [
+            ['invoice_id' => $a, 'amount_cents' => 66000],
+            ['invoice_id' => $b, 'amount_cents' => 40000],
+        ]];
+
+        $matched = $this->call('manualMatch', $first, $firstBody, true);
+        self::assertSame(200, $matched['status'], json_encode($matched['body']));
+        self::assertSame(['issued', 660.0], $this->invoiceState($a));
+        self::assertSame(['paid', 400.0], $this->invoiceState($b));
+
+        $over = $this->call('manualMatch', $second, ['payout_allocations' => [
+            ['invoice_id' => $a, 'amount_cents' => 165001],
+            ['invoice_id' => $c, 'amount_cents' => 79999],
+        ]], true);
+        self::assertSame(409, $over['status'], json_encode($over['body']));
+        self::assertSame('payout_amount_mismatch', $over['body']['error']['code']);
+        self::assertSame($a, $over['body']['error']['invoice_id']);
+        self::assertSame('unmatched', $this->txStatus($second));
+
+        $settled = $this->call('manualMatch', $second, ['payout_allocations' => [
+            ['invoice_id' => $a, 'amount_cents' => 165000],
+            ['invoice_id' => $c, 'amount_cents' => 80000],
+        ]], true);
+        self::assertSame(200, $settled['status'], json_encode($settled['body']));
+        self::assertSame(['paid', 2310.0], $this->invoiceState($a));
+        self::assertSame(['paid', 800.0], $this->invoiceState($c));
+
+        $replay = $this->call('manualMatch', $first, $firstBody, true);
+        self::assertSame(200, $replay['status'], json_encode($replay['body']));
+        self::assertTrue($replay['body']['replayed'], 'opakování prvního rozpadu po doplacení A vrací uložený výsledek');
+
+        $payments = $this->db->pdo()->prepare(
+            'SELECT invoice_id, amount, paid_on, bank_transaction_id FROM invoice_payments WHERE invoice_id IN (?, ?, ?) ORDER BY id'
+        );
+        $payments->execute([$a, $b, $c]);
+        self::assertSame([
+            [$a, 660.0, $firstDay, $first],
+            [$b, 400.0, $firstDay, $first],
+            [$a, 1650.0, $secondDay, $second],
+            [$c, 800.0, $secondDay, $second],
+        ], array_map(
+            static fn (array $row): array => [(int) $row['invoice_id'], (float) $row['amount'], $row['paid_on'], (int) $row['bank_transaction_id']],
+            $payments->fetchAll(\PDO::FETCH_ASSOC),
+        ));
+
+        $sweep = $this->container->get(StaleSuggestionSweep::class)->run(false, $this->supplierId);
+        self::assertGreaterThanOrEqual(2, $sweep['posted'], json_encode($sweep));
+        self::assertSame(1, $this->liveEntryCount($first));
+        self::assertSame(1, $this->liveEntryCount($second));
+        $balance = $this->db->pdo()->prepare(
+            "SELECT COALESCE(SUM(CASE l.side WHEN 'debit' THEN l.amount ELSE -l.amount END), 0)
+               FROM journal_entry_lines l
+               JOIN journal_entries e ON e.id = l.entry_id
+               JOIN chart_of_accounts a ON a.id = l.account_id
+              WHERE e.supplier_id = ? AND e.reversed_by IS NULL AND a.account_code LIKE '311%'
+                AND ((e.source_type = 'invoice' AND e.source_id IN (?, ?, ?)) OR (e.source_type = 'bank' AND e.source_id IN (?, ?)))"
+        );
+        $balance->execute([$this->supplierId, $a, $b, $c, $first, $second]);
+        self::assertEqualsWithDelta(0.0, (float) $balance->fetchColumn(), 0.001, 'saldo 311 dokladů A, B, C je po zaúčtování obou pohybů nulové');
+    }
+
     /** @return array{0:string, 1:float} */
     private function invoiceState(int $invoiceId): array
     {

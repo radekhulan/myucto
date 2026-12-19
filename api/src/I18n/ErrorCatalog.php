@@ -27,6 +27,10 @@ final class ErrorCatalog
         'Import vyžaduje zaúčtovanou otevírací rozvahu v otevřeném a nezamčeném období.' => 'The import requires a posted opening balance in an open, unlocked period.',
         'Spusťte kontrolu nanečisto a potvrďte její výsledek.' => 'Preview the import and confirm the result.',
         'V číselníku chybí česká nulová sazba DPH.' => 'The Czech zero VAT rate is missing.',
+        'Daňově uznatelnou část úroku lze zadat jen u splátky rozdělené na jistinu, úrok a poplatek.' => 'The tax-deductible part of interest can only be entered for an installment split into principal, interest and fee.',
+        'Daňově uznatelná část úroku musí být částka na haléře od 0 do výše úroku splátky.' => 'The tax-deductible part of interest must be an amount in hellers from 0 up to the installment interest.',
+        'Daňově uznatelnou část úroku lze zadat jen u položky v Kč.' => 'The tax-deductible part of interest can only be entered for an item in CZK.',
+        'Uveďte každou splátku dokladu nejvýš jednou s daňově uznatelnou částí úroku.' => 'List each installment of the document at most once with the tax-deductible part of interest.',
 
         'Chybí účetní zápis neměnné alokace.' => 'The journal entry of the immutable allocation is missing.',
         'Původní řádek společné alokace není dohledatelný.' => 'The original line of the joint allocation cannot be found.',

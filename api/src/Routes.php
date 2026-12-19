@@ -3757,6 +3757,7 @@ final class Routes
             $g->get   ('/other-items/{item_id:[0-9]+}/installments', [\MyInvoice\Action\Accounting\OtherItemScheduleAction::class, 'installments']);
             $g->put   ('/other-items/{item_id:[0-9]+}/installments', [\MyInvoice\Action\Accounting\OtherItemScheduleAction::class, 'setInstallments']);
             $g->post  ('/other-items/{item_id:[0-9]+}/installments/plan', [\MyInvoice\Action\Accounting\OtherItemScheduleAction::class, 'planInstallments']);
+            $g->put   ('/other-items/{item_id:[0-9]+}/installments/deductible-interest', [\MyInvoice\Action\Accounting\OtherItemScheduleAction::class, 'setDeductibleInterest']);
             $g->get   ('/other-items/{id:[0-9]+}',             [\MyInvoice\Action\Accounting\OtherItemAction::class, 'get']);
             $g->get   ('/other-items/{id:[0-9]+}/loan-plan',   [\MyInvoice\Action\Accounting\OtherItemLoanPlanAction::class, 'get']);
             $g->put   ('/other-items/{id:[0-9]+}',             [\MyInvoice\Action\Accounting\OtherItemAction::class, 'update']);

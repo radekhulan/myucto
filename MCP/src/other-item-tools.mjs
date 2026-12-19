@@ -655,6 +655,9 @@ export const OTHER_ITEM_TOOLS = [
           principal_amount: nullable(num('Jistina v měně dokladu.', { minimum: 0 })),
           interest_amount: nullable(num('Úrok v měně dokladu.', { minimum: 0 })),
           fee_amount: nullable(num('Poplatek v měně dokladu.', { minimum: 0 })),
+          deductible_interest_amount: nullable(num('Jen daňová evidence, položka v Kč: daňově uznatelná '
+            + 'část úroku splátky (0 až interest_amount). Vynechaná hodnota se převezme ze stávající splátky '
+            + 'se stejným termínem, null ji smaže.', { minimum: 0 })),
         }, ['due_on', 'amount']),
       },
     }, ['item_id', 'installments']),
@@ -663,11 +666,26 @@ export const OTHER_ITEM_TOOLS = [
       const rows = Array.isArray(a.installments) ? a.installments : [];
       const item = await c.get(`${BASE}/${seg(a.item_id)}`, null, tool);
       assertInstallments(item, rows);
+      // Náhrada celého kalendáře nesmí tiše smazat uznatelnou část úroku zadanou v aplikaci.
+      const existing = (await c.get(`${BASE}/${seg(a.item_id)}/installments`, null, tool))?.items ?? [];
+      const keptDeductible = new Map(existing
+        .filter((row) => row.deductible_interest_amount !== undefined && row.deductible_interest_amount !== null)
+        .map((row) => [String(row.due_on), row.deductible_interest_amount]));
       return c.put(`${BASE}/${seg(a.item_id)}/installments`, {
-        items: rows.map((row) => (COMPONENTS.some((key) => row[key] !== undefined && row[key] !== null)
-          ? { due_on: row.due_on, amount: row.amount, principal_amount: row.principal_amount ?? 0,
-            interest_amount: row.interest_amount ?? 0, fee_amount: row.fee_amount ?? 0 }
-          : { due_on: row.due_on, amount: row.amount })),
+        items: rows.map((row) => {
+          if (!COMPONENTS.some((key) => row[key] !== undefined && row[key] !== null)) {
+            return { due_on: row.due_on, amount: row.amount };
+          }
+          const out = { due_on: row.due_on, amount: row.amount, principal_amount: row.principal_amount ?? 0,
+            interest_amount: row.interest_amount ?? 0, fee_amount: row.fee_amount ?? 0 };
+          const deductible = row.deductible_interest_amount !== undefined
+            ? row.deductible_interest_amount
+            : keptDeductible.get(String(row.due_on));
+          if (deductible !== undefined && deductible !== null && Number(deductible) <= Number(out.interest_amount)) {
+            out.deductible_interest_amount = deductible;
+          }
+          return out;
+        }),
       }, tool);
     },
   },

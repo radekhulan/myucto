@@ -109,6 +109,8 @@ final class OtherItemInstallmentCoverage
                 'principal_amount' => $split ? self::cents($row['principal_amount']) / 100.0 : null,
                 'interest_amount' => $split ? self::cents($row['interest_amount']) / 100.0 : null,
                 'fee_amount' => $split ? self::cents($row['fee_amount']) / 100.0 : null,
+                'deductible_interest_amount' => $split && self::hasDeductible($row)
+                    ? self::cents($row['deductible_interest_amount']) / 100.0 : null,
                 'paid_amount' => $paid[$index] / 100.0,
                 'remaining_amount' => $remaining / 100.0,
                 'remaining_principal' => $open[$index]['principal'] / 100.0,
@@ -175,6 +177,74 @@ final class OtherItemInstallmentCoverage
         ];
     }
 
+    /**
+     * Daňově uznatelná část úroku, kterou nese každá úhrada (daňová evidence, #445).
+     *
+     * Úrok úhrad pokrývá úroky splátek stejně jako v {@see compute}: nejdřív úhrada svou
+     * splátku, přebytky a úhrady bez splátky pak otevřené splátky podle pořadí (přebytky
+     * v pořadí úhrad). U každé splátky se zadaná uznatelná část rozdělí poměrně
+     * k uhrazenému úroku kumulativně: úhrada dostane rozdíl zaokrouhlené uznatelné části
+     * po ní a před ní. Zaokrouhlení tak vyrovná úhrada, která úrok splátky doplatí,
+     * a součet přes celou splátku je přesně zadaná částka.
+     *
+     * @param list<array<string,mixed>> $installments řádky splátek jako pro {@see compute}
+     *        s `deductible_interest_amount`
+     * @param list<array<string,mixed>> $allocations aktivní úhrady v pořadí payment_on, id
+     * @return array<int, ?float> uznatelná část úroku v Kč pro každou úhradu (klíče jako
+     *         `$allocations`); null, když úrok úhrady připadá i na splátku bez vyplněného
+     *         údaje nebo mimo splátky (o zařazení pak rozhoduje uživatel jako dosud)
+     */
+    public static function deductibleInterest(array $installments, array $allocations): array
+    {
+        usort($installments, static fn (array $a, array $b): int => (int) $a['position'] <=> (int) $b['position']);
+        $open = [];
+        $byId = [];
+        foreach ($installments as $index => $row) {
+            $open[$index] = self::isSplit($row) ? self::cents($row['interest_amount'] ?? 0) : 0;
+            $byId[(int) $row['id']] = $index;
+        }
+        $takes = [];
+        $queue = [];
+        foreach ($allocations as $key => $allocation) {
+            $left = self::cents($allocation['interest_amount'] ?? 0);
+            $target = ($allocation['installment_id'] ?? null) !== null ? ($byId[(int) $allocation['installment_id']] ?? null) : null;
+            if ($target !== null && $left > 0 && $open[$target] > 0) {
+                $take = min($left, $open[$target]);
+                $open[$target] -= $take;
+                $takes[$target][] = [$key, $take];
+                $left -= $take;
+            }
+            if ($left > 0) $queue[] = [$key, $left];
+        }
+        foreach (array_keys($installments) as $index) {
+            while ($queue !== [] && $open[$index] > 0) {
+                $take = min($queue[0][1], $open[$index]);
+                $takes[$index][] = [$queue[0][0], $take];
+                $open[$index] -= $take;
+                $queue[0][1] -= $take;
+                if ($queue[0][1] === 0) array_shift($queue);
+            }
+        }
+        $result = array_fill_keys(array_keys($allocations), 0);
+        foreach ($queue as [$key]) $result[$key] = null;
+        foreach ($takes as $index => $list) {
+            $row = $installments[$index];
+            $interest = self::cents($row['interest_amount'] ?? 0);
+            $deductible = self::hasDeductible($row) ? self::cents($row['deductible_interest_amount']) : null;
+            $paid = 0;
+            foreach ($list as [$key, $take]) {
+                $before = $deductible === null ? 0 : (int) round($deductible * $paid / $interest);
+                $paid += $take;
+                if ($deductible === null) {
+                    $result[$key] = null;
+                } elseif ($result[$key] !== null) {
+                    $result[$key] += (int) round($deductible * $paid / $interest) - $before;
+                }
+            }
+        }
+        return array_map(static fn (?int $cents): ?float => $cents === null ? null : $cents / 100.0, $result);
+    }
+
     /** Má položka aspoň jednu rozdělenou splátku? */
     public static function hasSplit(array $coverage): bool
     {
@@ -207,6 +277,13 @@ final class OtherItemInstallmentCoverage
     private static function isSplit(array $row): bool
     {
         return ($row['principal_amount'] ?? null) !== null;
+    }
+
+    /** @param array<string,mixed> $row */
+    private static function hasDeductible(array $row): bool
+    {
+        $value = $row['deductible_interest_amount'] ?? null;
+        return $value !== null && $value !== '';
     }
 
     /**

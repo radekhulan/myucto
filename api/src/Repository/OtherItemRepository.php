@@ -414,7 +414,7 @@ final class OtherItemRepository
         $in = implode(',', array_fill(0, count($itemIds), '?'));
         $pdo = $this->db->pdo();
         $installments = $pdo->prepare("SELECT id, other_item_id, position, due_on, amount,
-                principal_amount, interest_amount, fee_amount FROM other_item_installments
+                principal_amount, interest_amount, fee_amount, deductible_interest_amount FROM other_item_installments
             WHERE supplier_id = ? AND other_item_id IN ({$in}) ORDER BY other_item_id, position");
         $installments->execute([$supplierId, ...$itemIds]);
         $plan = [];
