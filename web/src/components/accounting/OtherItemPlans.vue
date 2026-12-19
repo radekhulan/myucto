@@ -89,13 +89,18 @@ const installmentsOpen = ref(false)
 const draft = ref<OtherItemInstallment[]>([])
 const draftComponents = ref(false)
 const eurInstallments = computed(() => props.item.currency === 'EUR')
+/** Daňově uznatelná část úroku rozdělené splátky: jen daňová evidence a položka v Kč. */
+const deductibleEnabled = computed(() => supplier.currentSupplier?.accounting_mode === 'tax_evidence' && props.item.currency === 'CZK')
+/** Úprava jen uznatelné části úroku: jde i u kalendáře zamčeného úhradou, krytí splátek nemění. */
+const deductibleOpen = ref(false)
+const deductibleDraft = ref<{ id: number; due_on: string; interest: number; value: number | '' | null }[]>([])
 const hasSavedInstallments = computed(() => installments.value.some(row => row.id))
 // Vygenerovaná položka nový rozvrh nenabízí: zdroj ukazuje detail nad kartami.
 const state = computed<OtherItemPlansState>(() => ({
   canSchedule: loaded.value && !schedule.value && !props.item.occurrence && canWrite.value
     && ['draft', 'posted', 'confirmed'].includes(props.item.status),
   canSplit: loaded.value && !hasSavedInstallments.value && canEditInstallments.value,
-  editing: scheduleOpen.value || installmentsOpen.value,
+  editing: scheduleOpen.value || installmentsOpen.value || deductibleOpen.value,
 }))
 watch(state, value => emit('state', value), { immediate: true })
 function openSchedule() {
@@ -174,6 +179,17 @@ function errorMessage(error: unknown): string {
   const code = apiErrorCode(error)
   if (code.startsWith('other_items.error.') && te(code)) return t(code)
   return (error as any)?.response?.data?.error?.message || t('common.error')
+}
+
+/** Prázdné pole = nevyplněný údaj (null), nula je vyplněná hodnota. */
+function optionalAmount(value: unknown): number | null {
+  return value === null || value === undefined || value === '' ? null : Number(value)
+}
+
+/** Nevyplněný údaj se neposílá (server ho bere jako nevyplněný), vyplněná hodnota včetně nuly ano. */
+function deductiblePayload(row: OtherItemInstallment): { deductible_interest_amount?: number } {
+  const value = optionalAmount(row.deductible_interest_amount)
+  return value === null ? {} : { deductible_interest_amount: value }
 }
 
 const hasComponents = (rows: OtherItemInstallment[]) => rows.some(row => row.principal_amount !== null && row.principal_amount !== undefined)
@@ -375,8 +391,9 @@ function toggleComponents() {
   draftComponents.value = !draftComponents.value
   const optionalCharge = eurInstallments.value ? null : 0
   draft.value = draft.value.map(row => draftComponents.value
-    ? { ...row, principal_amount: Number(row.amount || 0), interest_amount: optionalCharge, fee_amount: optionalCharge }
-    : { ...row, amount: Number(row.principal_amount ?? row.amount ?? 0), principal_amount: null, interest_amount: null, fee_amount: null })
+    ? { ...row, principal_amount: Number(row.amount || 0), interest_amount: optionalCharge, fee_amount: optionalCharge, deductible_interest_amount: null }
+    : { ...row, amount: Number(row.principal_amount ?? row.amount ?? 0), principal_amount: null, interest_amount: null, fee_amount: null,
+        deductible_interest_amount: null })
 }
 
 const savedTotal = computed(() => installments.value.reduce((sum, row) => sum + cents(rowAmount(row, components.value)), 0) / 100)
@@ -423,7 +440,8 @@ async function saveInstallments() {
     const saved = await otherItemPlansApi.setInstallments(Number(props.item.id),
       draft.value.map(row => draftComponents.value
         ? { due_on: row.due_on, amount: rowAmount(row, true), principal_amount: Number(row.principal_amount || 0),
-            interest_amount: Number(row.interest_amount || 0), fee_amount: Number(row.fee_amount || 0) }
+            interest_amount: Number(row.interest_amount || 0), fee_amount: Number(row.fee_amount || 0),
+            ...deductiblePayload(row) }
         : { due_on: row.due_on, amount: Number(row.amount) }))
     if (stale()) return
     installments.value = saved
@@ -431,6 +449,34 @@ async function saveInstallments() {
     closeInstallments()
     toast.success(t('other_items.plans.installments_saved'))
     emit('installments-updated')
+  } catch (error: any) {
+    if (!stale()) toast.error(errorMessage(error))
+  } finally {
+    busy.value = false
+  }
+}
+
+const canEditDeductible = computed(() => canWrite.value && deductibleEnabled.value && components.value && !canEditInstallments.value)
+
+function openDeductible() {
+  if (!canEditDeductible.value) return
+  deductibleDraft.value = installments.value
+    .filter(row => row.id && row.interest_amount !== null && row.interest_amount !== undefined)
+    .map(row => ({ id: Number(row.id), due_on: row.due_on, interest: Number(row.interest_amount), value: row.deductible_interest_amount ?? '' }))
+  deductibleOpen.value = true
+}
+
+async function saveDeductible() {
+  if (busy.value) return
+  busy.value = true
+  const stale = staleGuard()
+  try {
+    const saved = await otherItemPlansApi.setDeductibleInterest(Number(props.item.id),
+      deductibleDraft.value.map(row => ({ id: row.id, deductible_interest_amount: optionalAmount(row.value) })))
+    if (stale()) return
+    installments.value = saved
+    deductibleOpen.value = false
+    toast.success(t('other_items.plans.deductible_saved'))
   } catch (error: any) {
     if (!stale()) toast.error(errorMessage(error))
   } finally {
@@ -469,6 +515,7 @@ const PARTS = ['principal_amount', 'interest_amount', 'fee_amount'] as const
 watch(() => props.item.id, () => {
   loaded.value = false
   scheduleOpen.value = false
+  deductibleOpen.value = false
   closeInstallments()
 })
 // Přiřazená nebo odpojená úhrada mění stav splátek, storno zdroje pozastaví rozvrh: načítá se i při změně
@@ -540,6 +587,10 @@ watch(() => [props.item.id, props.item.paid_amount, props.item.status], () => vo
     <section v-if="hasSavedInstallments" class="rounded-lg border border-neutral-200 bg-surface p-5 shadow-sm" data-test="installments-card">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="text-sm font-medium text-neutral-700">{{ t('other_items.plans.installments_title') }}</h3>
+        <button v-if="canEditDeductible" type="button" :disabled="busy || loading" :class="btnOutlineSm('neutral')" class="whitespace-nowrap" data-test="installments-deductible-edit" @click="openDeductible">
+          <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+          {{ t('other_items.plans.deductible_edit') }}
+        </button>
         <button v-if="canWrite && sourceActive" type="button" :disabled="busy || loading || !canEditInstallments" :class="btnOutlineSm('neutral')" class="whitespace-nowrap" data-test="installments-edit"
           :title="!canEditInstallments ? t('other_items.plans.paid_locked') : undefined"
           :aria-describedby="!canEditInstallments ? 'other-item-installments-locked' : undefined" @click="openInstallmentsEdit">
@@ -556,6 +607,7 @@ watch(() => [props.item.id, props.item.paid_amount, props.item.status], () => vo
               <th class="px-2 py-1.5 text-left font-medium">{{ t('other_items.due_on') }}</th>
               <template v-if="components">
                 <th v-for="part in PARTS" :key="part" class="px-2 py-1.5 text-right font-medium">{{ t(`other_items.plans.${part}`) }}</th>
+                <th v-if="deductibleEnabled" class="px-2 py-1.5 text-right font-medium" :title="t('other_items.plans.deductible_interest_hint')">{{ t('other_items.plans.deductible_interest_amount') }}</th>
               </template>
               <th class="px-2 py-1.5 text-right font-medium">{{ t('other_items.amount') }}</th>
               <th class="px-2 py-1.5 text-left font-medium">{{ t('other_items.status_label') }}</th>
@@ -567,6 +619,7 @@ watch(() => [props.item.id, props.item.paid_amount, props.item.status], () => vo
               <td class="whitespace-nowrap px-2 py-1.5">{{ row.due_on ? formatDate(row.due_on) : '–' }}</td>
               <template v-if="components">
                 <td v-for="part in PARTS" :key="part" class="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{{ formatMoney(Number(row[part] ?? 0), item.currency) }}</td>
+                <td v-if="deductibleEnabled" class="whitespace-nowrap px-2 py-1.5 text-right tabular-nums" data-test="installment-deductible">{{ row.deductible_interest_amount === null || row.deductible_interest_amount === undefined ? '—' : formatMoney(Number(row.deductible_interest_amount), item.currency) }}</td>
               </template>
               <td class="whitespace-nowrap px-2 py-1.5 text-right font-medium tabular-nums" data-test="installment-amount">{{ formatMoney(rowAmount(row, components), item.currency) }}</td>
               <td class="px-2 py-1.5">
@@ -732,6 +785,7 @@ watch(() => [props.item.id, props.item.paid_amount, props.item.status], () => vo
                 <th class="px-2 py-1.5 text-left font-medium">{{ t('other_items.due_on') }}</th>
                 <template v-if="draftComponents">
                   <th v-for="part in PARTS" :key="part" class="px-2 py-1.5 text-right font-medium">{{ t(`other_items.plans.${part}`) }}</th>
+                  <th v-if="deductibleEnabled" class="px-2 py-1.5 text-right font-medium" :title="t('other_items.plans.deductible_interest_hint')">{{ t('other_items.plans.deductible_interest_amount') }}</th>
                 </template>
                 <th class="px-2 py-1.5 text-right font-medium">{{ t('other_items.amount') }}</th>
                 <th class="px-2 py-1.5"><span class="sr-only">{{ t('common.actions') }}</span></th>
@@ -747,6 +801,11 @@ watch(() => [props.item.id, props.item.paid_amount, props.item.status], () => vo
                   <td v-for="part in PARTS" :key="part" class="px-2 py-1.5">
                     <input v-model.number="row[part]" type="number" min="0" step="0.01" :aria-label="`${t(`other_items.plans.${part}`)} ${index + 1}`" :data-test="`installment-${part}`"
                       class="block h-9 w-20 rounded-md border border-neutral-300 bg-surface px-2 text-right" />
+                  </td>
+                  <td v-if="deductibleEnabled" class="px-2 py-1.5">
+                    <input v-model.number="row.deductible_interest_amount" type="number" min="0" step="0.01" :max="Number(row.interest_amount || 0)"
+                      :aria-label="`${t('other_items.plans.deductible_interest_amount')} ${index + 1}`" data-test="installment-deductible-input"
+                      class="block h-9 w-24 rounded-md border border-neutral-300 bg-surface px-2 text-right" />
                   </td>
                   <td class="whitespace-nowrap px-2 py-1.5 text-right font-medium tabular-nums" data-test="installment-draft-amount">{{ incompleteEurInstallment(row) ? '—' : formatMoney(rowAmount(row, true), item.currency) }}</td>
                 </template>
@@ -770,6 +829,7 @@ watch(() => [props.item.id, props.item.paid_amount, props.item.status], () => vo
         </button>
         <p v-if="draft.length" class="text-sm font-medium" data-test="installment-draft-total">{{ t('other_items.plans.total') }}: {{ missingEurComponents ? '—' : formatMoney(draftTotal, item.currency) }}</p>
         <p v-if="missingEurComponents" class="text-sm text-warning-700">{{ t('other_items.eur_installment_components_required') }}</p>
+        <p v-if="draft.length && draftComponents && deductibleEnabled" class="text-xs text-neutral-500" data-test="installment-deductible-hint">{{ t('other_items.plans.deductible_interest_hint') }}</p>
         <p v-if="draft.length && draftComponents" class="text-sm" :class="principalMismatch ? 'text-danger-700' : 'text-neutral-600'" data-test="installment-principal-total">
           {{ t('other_items.plans.principal_total', { amount: formatMoney(draftPrincipal, item.currency), item: formatMoney(Number(item.amount), item.currency) }) }}
         </p>
@@ -785,6 +845,48 @@ watch(() => [props.item.id, props.item.paid_amount, props.item.status], () => vo
             {{ t('common.cancel') }}
           </button>
           <button type="button" :disabled="busy || draft.length < 2 || missingEurComponents" :class="btnFilled('success')" class="whitespace-nowrap" data-test="installments-save" @click="saveInstallments">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
+            {{ t('common.save') }}
+          </button>
+        </div>
+      </template>
+    </Modal>
+
+    <Modal v-if="deductibleOpen" :title="t('other_items.plans.deductible_edit')" width-class="max-w-2xl" @close="!busy && (deductibleOpen = false)">
+      <div class="space-y-3" data-test="installments-deductible-form">
+        <p class="text-sm text-neutral-500">{{ t('other_items.plans.deductible_interest_hint') }}</p>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="bg-neutral-50 text-xs uppercase tracking-wide text-neutral-500">
+              <tr>
+                <th class="px-2 py-1.5 text-left font-medium">#</th>
+                <th class="px-2 py-1.5 text-left font-medium">{{ t('other_items.due_on') }}</th>
+                <th class="px-2 py-1.5 text-right font-medium">{{ t('other_items.plans.interest_amount') }}</th>
+                <th class="px-2 py-1.5 text-right font-medium">{{ t('other_items.plans.deductible_interest_amount') }}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-neutral-100">
+              <tr v-for="(row, index) in deductibleDraft" :key="row.id" data-test="installment-deductible-row">
+                <td class="px-2 py-1.5 tabular-nums text-neutral-500">{{ index + 1 }}</td>
+                <td class="whitespace-nowrap px-2 py-1.5">{{ formatDate(row.due_on) }}</td>
+                <td class="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{{ formatMoney(row.interest, item.currency) }}</td>
+                <td class="px-2 py-1.5">
+                  <input v-model.number="row.value" type="number" min="0" step="0.01" :max="row.interest"
+                    :aria-label="`${t('other_items.plans.deductible_interest_amount')} ${index + 1}`" data-test="installment-deductible-value"
+                    class="ml-auto block h-9 w-28 rounded-md border border-neutral-300 bg-surface px-2 text-right" />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" :disabled="busy" :class="btnOutline('neutral')" class="whitespace-nowrap" @click="deductibleOpen = false">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
+            {{ t('common.cancel') }}
+          </button>
+          <button type="button" :disabled="busy" :class="btnFilled('success')" class="whitespace-nowrap" data-test="installments-deductible-save" @click="saveDeductible">
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
             {{ t('common.save') }}
           </button>

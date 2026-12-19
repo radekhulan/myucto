@@ -2475,13 +2475,39 @@ dne, který se platí až po něm, zaúčtujte k uzávěrce ručně (například
 jako dohadnou položku). Přeúčtování části dlouhodobého úvěru splatné do roka na
 krátkodobý účet aplikace sama nedělá.
 
-**Daňová evidence.** Rozdělení splátek slouží jen k přehledu splátek a výhledu cash-flow,
+**Daňová evidence.** Rozdělení splátek slouží k přehledu splátek a výhledu cash-flow,
 nic se neúčtuje. Úhrada přiřazená k položce snižuje zůstatek jen o jistinu; pohyb, který
 nese i úrok, zůstává v peněžním deníku k zařazení
 ([§ 74](74_Danova_evidence.md)).
 
+U přijatého úvěru v Kč má rozdělená splátka v daňové evidenci navíc sloupec **Daňově
+uznatelný úrok**: část úroku splátky v Kč, která je daňovým výdajem (0 až úrok splátky).
+Hodí se například u úvěru na automobil používaný i soukromě, kdy je daňovým výdajem jen
+poměrná část úroku. Částka místo procenta zachytí přesně i zaokrouhlení, které má zůstat
+nedaňové. Bankovní pohyb celý přiřazený k úvěru pak peněžní deník zařadí sám:
+
+- jistinu jako nedaňový výdaj,
+- zadanou uznatelnou část skutečně uhrazeného úroku jako daňový výdaj,
+- zbytek úroku jako nedaňový výdaj.
+
+Příklad: splátka 10 500,46 Kč (jistina 10 000 Kč, úrok 500,46 Kč) s uznatelným úrokem
+400 Kč dá v peněžním deníku daňový výdaj 400 Kč a nedaňový výdaj 10 100,46 Kč. Částečná
+úhrada splátky nese uznatelnou část poměrně k uhrazenému úroku a zaokrouhlení vyrovná
+úhrada, která úrok splátky doplatí. Pohyb s nevyplněným údajem, s poplatkem (jeho daňovou
+povahu aplikace nepředpokládá) nebo přiřazený k úvěru jen zčásti zůstává k ručnímu
+zařazení. Prázdné pole a nula se liší: nula znamená, že celý úrok je nedaňový. Ruční
+zařazení pohybu v peněžním deníku má přednost. Zrušení přiřazení úhrady zruší i odvozené
+zařazení.
+
+Kalendář se po první úhradě zamyká, uznatelný úrok ale jde doplnit nebo změnit tlačítkem
+**Daňově uznatelný úrok** v kartě splátek i potom. Mění jen zařazení v peněžním deníku,
+krytí splátek ani zůstatek úvěru ne. U úvěru s úhradou úroku v roce s dokončenou roční
+uzávěrkou daňové evidence aplikace změnu odmítne, nejdřív vraťte uzávěrku do
+rozpracovaného stavu. Podvojné účetnictví údaj nepoužívá.
+
 **API a MCP.** Splátky v API nesou `principal_amount`, `interest_amount` a `fee_amount`
-a stav splátky zbytky po složkách. Úhrada nese jistinu v `amount`, úrok a poplatek
+(v daňové evidenci i `deductible_interest_amount`, null = nevyplněno; samostatně ho mění
+`PUT …/installments/deductible-interest`) a stav splátky zbytky po složkách. Úhrada nese jistinu v `amount`, úrok a poplatek
 v `interest_amount` a `fee_amount` a celou platbu v `total_amount`, detail položky
 `remaining_payment` a `has_split_installments`. MCP server zapíše rozdělený kalendář
 nástrojem `set_other_item_installments`; úhrady a účtování se dělají ve webovém rozhraní.

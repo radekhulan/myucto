@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Accounting\OtherItemInstallmentCoverage;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Bank\BankStatementSource;
 use MyInvoice\Service\Bank\BankNoticeLifecycle;
@@ -1528,6 +1529,76 @@ final class CashJournalRepository
     {
         return "(SELECT SUM(oia.amount) FROM other_item_allocations oia
                   WHERE oia.supplier_id = {$sid} AND oia.{$column} = {$sourceExpr} AND oia.reversed_on IS NULL)";
+    }
+
+    /**
+     * Složky úhrad ostatních položek, kterými bankovní pohyby hradí rozdělené splátky
+     * (jistina, úrok, poplatek), a daňově uznatelná část jejich úroku (#445). Uznatelnou
+     * část počítá {@see OtherItemInstallmentCoverage::deductibleInterest()} nad všemi
+     * aktivními úhradami položky, protože poměr u částečné úhrady závisí na úhradách
+     * před ní. `deductible` je null, když úrok pohybu připadá i na splátku bez vyplněného
+     * údaje; `foreign` značí eurovou úhradu (složky jsou v EUR, deník je nepoužije).
+     *
+     * @param list<int> $bankIds
+     * @return array<int, array{total:float, principal:float, interest:float, fee:float, deductible:?float, foreign:bool}>
+     */
+    public function otherItemPaymentComponents(int $supplierId, array $bankIds): array
+    {
+        $bankIds = array_values(array_unique(array_map('intval', $bankIds)));
+        if ($bankIds === []) return [];
+        $pdo = $this->db->pdo();
+        $payments = [];
+        foreach (array_chunk($bankIds, 500) as $ids) {
+            $in = implode(',', array_fill(0, count($ids), '?'));
+            $stmt = $pdo->prepare("SELECT id, other_item_id, bank_transaction_id, amount, interest_amount, fee_amount, fx_entry_id
+                FROM other_item_allocations
+                WHERE supplier_id = ? AND bank_transaction_id IN ({$in}) AND reversed_on IS NULL");
+            $stmt->execute([$supplierId, ...$ids]);
+            array_push($payments, ...$stmt->fetchAll(PDO::FETCH_ASSOC));
+        }
+        $deductible = [];
+        $itemIds = array_values(array_unique(array_map(static fn (array $row): int => (int) $row['other_item_id'], $payments)));
+        foreach (array_chunk($itemIds, 500) as $ids) {
+            $in = implode(',', array_fill(0, count($ids), '?'));
+            $installments = $pdo->prepare("SELECT id, other_item_id, position, principal_amount, interest_amount,
+                    deductible_interest_amount
+                FROM other_item_installments WHERE supplier_id = ? AND other_item_id IN ({$in})");
+            $installments->execute([$supplierId, ...$ids]);
+            $plan = [];
+            foreach ($installments->fetchAll(PDO::FETCH_ASSOC) as $row) $plan[(int) $row['other_item_id']][] = $row;
+            $allocations = $pdo->prepare("SELECT id, other_item_id, installment_id, interest_amount
+                FROM other_item_allocations
+                WHERE supplier_id = ? AND other_item_id IN ({$in}) AND reversed_on IS NULL
+                ORDER BY other_item_id, payment_on, id");
+            $allocations->execute([$supplierId, ...$ids]);
+            $paid = [];
+            foreach ($allocations->fetchAll(PDO::FETCH_ASSOC) as $row) $paid[(int) $row['other_item_id']][(int) $row['id']] = $row;
+            foreach ($paid as $itemId => $rows) {
+                $deductible += OtherItemInstallmentCoverage::deductibleInterest($plan[$itemId] ?? [], $rows);
+            }
+        }
+        $result = [];
+        $cents = static fn (mixed $value): int => (int) round((float) $value * 100);
+        foreach ($payments as $row) {
+            $txId = (int) $row['bank_transaction_id'];
+            $current = $result[$txId] ?? ['total' => 0, 'principal' => 0, 'interest' => 0, 'fee' => 0, 'deductible' => 0, 'foreign' => false];
+            $current['principal'] += $cents($row['amount']);
+            $current['interest'] += $cents($row['interest_amount']);
+            $current['fee'] += $cents($row['fee_amount']);
+            $current['total'] = $current['principal'] + $current['interest'] + $current['fee'];
+            $share = $deductible[(int) $row['id']] ?? null;
+            $current['deductible'] = $current['deductible'] === null || $share === null ? null : $current['deductible'] + $cents($share);
+            $current['foreign'] = $current['foreign'] || $row['fx_entry_id'] !== null;
+            $result[$txId] = $current;
+        }
+        return array_map(static fn (array $row): array => [
+            'total' => $row['total'] / 100.0,
+            'principal' => $row['principal'] / 100.0,
+            'interest' => $row['interest'] / 100.0,
+            'fee' => $row['fee'] / 100.0,
+            'deductible' => $row['deductible'] === null ? null : $row['deductible'] / 100.0,
+            'foreign' => $row['foreign'],
+        ], $result);
     }
 
     /** @param list<int> $years @return array<int, true> */

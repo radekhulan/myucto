@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   installments: vi.fn(),
   planLoan: vi.fn(),
   setInstallments: vi.fn(),
+  setDeductibleInterest: vi.fn(),
   schedule: vi.fn(),
   createSchedule: vi.fn(),
   setStatus: vi.fn(),
@@ -19,7 +20,7 @@ const m = vi.hoisted(() => ({
 
 vi.mock('@/api/otherItemPlans', () => ({
   otherItemPlansApi: { schedules: m.schedules, installments: m.installments, schedule: m.schedule,
-    planLoan: m.planLoan, setInstallments: m.setInstallments, createSchedule: m.createSchedule,
+    planLoan: m.planLoan, setInstallments: m.setInstallments, setDeductibleInterest: m.setDeductibleInterest, createSchedule: m.createSchedule,
     setStatus: m.setStatus, deleteSchedule: m.deleteSchedule, setTitle: m.setTitle, generate: m.generate },
 }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => m.canWrite }) }))
@@ -150,6 +151,76 @@ describe('OtherItemPlans', () => {
     expect(wrapper.find('[data-test="modal"]').exists()).toBe(false)
     expect(wrapper.findAll('[data-test="installments-card"] [data-test="installment-row"]')).toHaveLength(2)
     expect(wrapper.findAll('[data-test="installment-amount"]')[1]!.text()).toBe('1525 Kč')
+  })
+
+  it('daňově uznatelný úrok: prázdné pole se neposílá, nula ano', async () => {
+    m.installments.mockResolvedValue([])
+    m.setInstallments.mockResolvedValue([])
+    const wrapper = shallowMount(OtherItemPlans, {
+      props: { item: item({ paid_amount: 0, remaining_amount: 3000 }) },
+      global: { stubs },
+    })
+    await flushPromises()
+    ;(wrapper.vm as unknown as { openInstallments: () => void }).openInstallments()
+    await flushPromises()
+    await wrapper.get('[data-test="installment-components"]').trigger('change')
+    await wrapper.get('[data-test="installment-add"]').trigger('click')
+    await wrapper.get('[data-test="installment-add"]').trigger('click')
+    const rows = wrapper.findAll('[data-test="installment-draft-row"]')
+    for (const row of rows) {
+      await row.get('[data-test="installment-principal_amount"]').setValue(1500)
+      await row.get('[data-test="installment-interest_amount"]').setValue(100)
+    }
+    await rows[0]!.get('[data-test="installment-deductible-input"]').setValue(80)
+    await rows[1]!.get('[data-test="installment-deductible-input"]').setValue(0)
+    await wrapper.get('[data-test="installments-save"]').trigger('click')
+    await flushPromises()
+    expect(m.setInstallments).toHaveBeenCalledWith(9, [
+      expect.objectContaining({ interest_amount: 100, deductible_interest_amount: 80 }),
+      expect.objectContaining({ interest_amount: 100, deductible_interest_amount: 0 }),
+    ])
+
+    m.setInstallments.mockClear()
+    ;(wrapper.vm as unknown as { openInstallments: () => void }).openInstallments()
+    await flushPromises()
+    await wrapper.get('[data-test="installment-components"]').trigger('change')
+    await wrapper.get('[data-test="installment-add"]').trigger('click')
+    await wrapper.get('[data-test="installment-add"]').trigger('click')
+    await wrapper.get('[data-test="installments-save"]').trigger('click')
+    await flushPromises()
+    for (const row of m.setInstallments.mock.calls[0]![1] as object[]) {
+      expect(row).not.toHaveProperty('deductible_interest_amount')
+    }
+  })
+
+  it('daňově uznatelný úrok jde upravit i u kalendáře zamčeného úhradou', async () => {
+    m.setDeductibleInterest.mockResolvedValue([
+      { id: 1, position: 1, due_on: '2099-01-10', amount: 1100, principal_amount: 1000, interest_amount: 100, fee_amount: 0,
+        deductible_interest_amount: 60, paid_amount: 1100, remaining_amount: 0, status: 'paid' },
+      { id: 2, position: 2, due_on: '2099-02-10', amount: 2050, principal_amount: 2000, interest_amount: 50, fee_amount: 0,
+        deductible_interest_amount: null, paid_amount: 0, remaining_amount: 2050, status: 'unpaid' },
+    ])
+    m.installments.mockResolvedValue([
+      { id: 1, position: 1, due_on: '2099-01-10', amount: 1100, principal_amount: 1000, interest_amount: 100, fee_amount: 0,
+        deductible_interest_amount: null, paid_amount: 1100, remaining_amount: 0, status: 'paid' },
+      { id: 2, position: 2, due_on: '2099-02-10', amount: 2050, principal_amount: 2000, interest_amount: 50, fee_amount: 0,
+        deductible_interest_amount: 0, paid_amount: 0, remaining_amount: 2050, status: 'unpaid' },
+    ])
+    const wrapper = shallowMount(OtherItemPlans, { props: { item: item() }, global: { stubs } })
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="installment-deductible"]').map(cell => cell.text())).toEqual(['—', '0 Kč'])
+    await wrapper.get('[data-test="installments-deductible-edit"]').trigger('click')
+    const inputs = wrapper.findAll('[data-test="installment-deductible-value"]')
+    expect(inputs).toHaveLength(2)
+    await inputs[0]!.setValue(60)
+    await inputs[1]!.setValue('')
+    await wrapper.get('[data-test="installments-deductible-save"]').trigger('click')
+    await flushPromises()
+    expect(m.setDeductibleInterest).toHaveBeenCalledWith(9, [
+      { id: 1, deductible_interest_amount: 60 },
+      { id: 2, deductible_interest_amount: null },
+    ])
+    expect(wrapper.findAll('[data-test="installment-deductible"]').map(cell => cell.text())).toEqual(['60 Kč', '—'])
   })
 
   it('úhrada samotného úroku kalendář zamkne, i když jistina zůstala celá', async () => {

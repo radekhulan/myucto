@@ -1381,7 +1381,8 @@
         "2475_purchase_invoice_text_rows.sql",
         "2476_payroll_daily_plan_import_rows.sql",
         "2477_chart_standard_synthetic_accounts.sql",
-        "2478_chart_504_standard_accounts.sql"
+        "2478_chart_504_standard_accounts.sql",
+        "2481_other_item_installment_deductible_interest.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -12310,6 +12311,7 @@
             "collation": "utf8mb4_unicode_ci",
             "columns": {
                 "amount": "decimal(14,2) NOT NULL",
+                "deductible_interest_amount": "decimal(14,2) NULL DEFAULT NULL",
                 "due_on": "date NOT NULL",
                 "fee_amount": "decimal(14,2) NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
@@ -12330,7 +12332,8 @@
             },
             "checks": {
                 "chk_other_installment_amount": "`amount` > 0",
-                "chk_other_installment_components": "`principal_amount` is null and `interest_amount` is null and `fee_amount` is null or `principal_amount` is not null and `interest_amount` is not null and `fee_amount` is not null and `principal_amount` >= 0 and `interest_amount` >= 0 and `fee_amount` >= 0 and `principal_amount` + `interest_amount` + `fee_amount` = `amount`"
+                "chk_other_installment_components": "`principal_amount` is null and `interest_amount` is null and `fee_amount` is null or `principal_amount` is not null and `interest_amount` is not null and `fee_amount` is not null and `principal_amount` >= 0 and `interest_amount` >= 0 and `fee_amount` >= 0 and `principal_amount` + `interest_amount` + `fee_amount` = `amount`",
+                "chk_other_installment_deductible_interest": "`deductible_interest_amount` is null or `interest_amount` is not null and `deductible_interest_amount` >= 0 and `deductible_interest_amount` <= `interest_amount`"
             }
         },
         "other_item_kinds": {

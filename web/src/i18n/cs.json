@@ -353,7 +353,8 @@
       "foreign_item_balance_unproven": "Korunovou účetní hodnotu a zůstatek eurové položky nelze doložit z předpisu a úhrad. Zkontrolujte zápisy položky v deníku.",
       "foreign_payment_unproven": "Účetní hodnotu tohoto zápočtu nelze doložit nebo rozdělit na haléře. Upravte částku, případně vyrovnejte celý zůstatek.",
       "fx_rate_unavailable": "Kurz EUR k datu zápočtu není k dispozici. Načtěte kurzy ČNB, nebo nastavte pevný kurz firmy.",
-      "offset_preview_euro_only": "Náhled kurzového rozdílu je jen pro položku v EUR."
+      "offset_preview_euro_only": "Náhled kurzového rozdílu je jen pro položku v EUR.",
+      "invalid_deductible_interest": "Daňově uznatelná část úroku musí být částka na haléře od 0 do výše úroku rozdělené splátky položky v Kč."
     },
     "documents_settings": {
       "title": "Složka dokumentů",
@@ -835,7 +836,11 @@
       "unknown_user": "neznámý uživatel",
       "created_items": "Vytvořené položky",
       "split_action": "Rozložit na splátky",
-      "load_failed": "Opakování a splátky se nepodařilo načíst."
+      "load_failed": "Opakování a splátky se nepodařilo načíst.",
+      "deductible_interest_amount": "Daňově uznatelný úrok",
+      "deductible_interest_hint": "Daňová evidence: část úroku splátky v Kč, která je daňovým výdajem (0 až úrok). Po spárování úhrady ji peněžní deník převezme jako daňový výdaj, jistinu a zbytek úroku jako nedaňový výdaj; u částečné úhrady poměrně. Prázdné pole = pohyb zařadíte ručně.",
+      "deductible_edit": "Daňově uznatelný úrok",
+      "deductible_saved": "Daňově uznatelný úrok uložen."
     },
     "remaining_principal": "Zbývá jistina",
     "remaining_payment": "Zbývá zaplatit vč. úroku a poplatku",

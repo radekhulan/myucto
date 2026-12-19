@@ -169,6 +169,19 @@ final class OtherItemScheduleAction
             $this->currentSupplierId($request), (int) $args['item_id'], $rows)]);
     }
 
+    /** Daňově uznatelná část úroku splátek (daňová evidence); jde i po úhradě. */
+    public function setDeductibleInterest(Request $request, Response $response, array $args): Response
+    {
+        if (!$this->requirePermission($request, $response, 'other_items', AccessLevel::WRITE, $err)) return $err;
+        $body = (array) ($request->getParsedBody() ?? []);
+        $rows = $body['items'] ?? null;
+        if (!is_array($rows) || !array_is_list($rows) || count($rows) > 120) {
+            return Json::error($response, 'other_items.error.invalid_deductible_interest', 'Uveďte každou splátku dokladu nejvýš jednou s daňově uznatelnou částí úroku.', 422);
+        }
+        return $this->run($response, fn () => ['items' => $this->service->setDeductibleInterest(
+            $this->currentSupplierId($request), (int) $args['item_id'], $rows)]);
+    }
+
     /** Návrh splátkového kalendáře úvěru (anuita, lineární); nic neukládá. */
     public function planInstallments(Request $request, Response $response, array $args): Response
     {

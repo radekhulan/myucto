@@ -43,6 +43,8 @@ export interface OtherItemInstallment {
   principal_amount?: number | null
   interest_amount?: number | null
   fee_amount?: number | null
+  /** Daňově uznatelná část úroku v Kč (daňová evidence); null = nevyplněno, 0 = celý úrok nedaňový. */
+  deductible_interest_amount?: number | null
   /** Jen uložené splátky: uhrazeno, zbývá a stav podle přiřazených úhrad. */
   paid_amount?: number
   remaining_amount?: number
@@ -84,6 +86,9 @@ export const otherItemPlansApi = {
   installments: (itemId: number) => api.get<{ items: OtherItemInstallment[] }>(`/accounting/other-items/${itemId}/installments`).then(r => r.data.items),
   setInstallments: (itemId: number, items: OtherItemInstallment[]) =>
     api.put<{ items: OtherItemInstallment[] }>(`/accounting/other-items/${itemId}/installments`, { items }).then(r => r.data.items),
+  /** Mění jen daňově uznatelnou část úroku; jde i u kalendáře zamčeného úhradou. */
+  setDeductibleInterest: (itemId: number, items: { id: number; deductible_interest_amount: number | null }[]) =>
+    api.put<{ items: OtherItemInstallment[] }>(`/accounting/other-items/${itemId}/installments/deductible-interest`, { items }).then(r => r.data.items),
   planLoan: (itemId: number, payload: OtherItemLoanPlanInput) =>
     api.post<{ items: OtherItemInstallment[] }>(`/accounting/other-items/${itemId}/installments/plan`, payload).then(r => r.data.items),
 }

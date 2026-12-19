@@ -324,6 +324,10 @@ prodeje je daňovým příjmem. Stejně tak pohyb přiřazený jen zčásti (spl
 poplatek, náhrada, vlastní druh firmy): o zařazení rozhodnete sami. Půjčky a kauce proto veďte pod vestavěným druhem; vlastní řadu
 mu můžete dát v nastavení druhů ([§ 52.14.14.11](52_Ucetni_denik.md#52141411-druhy-a-ciselne-rady)).
 
+Splátku přijatého úvěru i s úrokem deník zařadí sám, když má rozdělená splátka vyplněný **Daňově uznatelný úrok**: jistina a zbytek
+úroku jsou nedaňový výdaj, uznatelná část skutečně uhrazeného úroku daňový výdaj (u částečné úhrady poměrně). Sloupec Zařazení
+pak ukazuje daňovou část. Postup je v [§ 52.14.14.13](52_Ucetni_denik.md#52141413-uvery-a-leasing-jistina-urok-a-poplatek).
+
 Nesoulad mezi bankovním pohybem a spárovanými doklady deník hlásí samostatně:
 
 - **Spárované úhrady převyšují částku pohybu** (pohyb je nejspíš spárovaný vícekrát): v deníku je jen skutečná částka pohybu

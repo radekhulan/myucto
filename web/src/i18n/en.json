@@ -353,7 +353,8 @@
       "foreign_item_balance_unproven": "The CZK carrying value and the EUR balance of the item cannot be proven from its posting and payments. Check the item's journal entries.",
       "foreign_payment_unproven": "The carrying value of this offset cannot be proven or split to the cent. Adjust the amount or settle the whole balance.",
       "fx_rate_unavailable": "The EUR rate for the offset date is not available. Load ČNB rates or set the company's fixed rate.",
-      "offset_preview_euro_only": "The exchange difference preview is only for EUR items."
+      "offset_preview_euro_only": "The exchange difference preview is only for EUR items.",
+      "invalid_deductible_interest": "The tax-deductible part of interest must be an amount in hellers from 0 up to the interest of a split installment of a CZK item."
     },
     "documents_settings": {
       "title": "Documents folder",
@@ -835,7 +836,11 @@
       "unknown_user": "unknown user",
       "created_items": "Created items",
       "split_action": "Split into installments",
-      "load_failed": "Recurrence and installments could not be loaded."
+      "load_failed": "Recurrence and installments could not be loaded.",
+      "deductible_interest_amount": "Tax-deductible interest",
+      "deductible_interest_hint": "Tax records: the part of the installment interest in CZK that is a tax-deductible expense (0 up to the interest). Once a payment is matched, the cash book takes it as a deductible expense and the principal with the rest of the interest as a non-deductible expense; partial payments proportionally. Empty field = you classify the movement manually.",
+      "deductible_edit": "Tax-deductible interest",
+      "deductible_saved": "Tax-deductible interest saved."
     },
     "remaining_principal": "Principal remaining",
     "remaining_payment": "Left to pay incl. interest and fee",

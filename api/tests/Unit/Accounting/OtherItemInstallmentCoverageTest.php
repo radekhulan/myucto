@@ -118,6 +118,41 @@ final class OtherItemInstallmentCoverageTest extends TestCase
         self::assertSame(2190.0, OtherItemInstallmentCoverage::remainingTotal($coverage));
     }
 
+    /** #445: uznatelná část úroku poměrně k uhrazenému úroku, zaokrouhlení vyrovná doplatek splátky. */
+    public function testDeductibleInterestIsProportionalAndSettlesRoundingOnLastPayment(): void
+    {
+        $plan = [
+            ['id' => 41, 'position' => 1, 'due_on' => '2099-01-10', 'amount' => '10500.46',
+                'principal_amount' => '10000.00', 'interest_amount' => '500.46', 'fee_amount' => '0.00',
+                'deductible_interest_amount' => '400.00'],
+            ['id' => 42, 'position' => 2, 'due_on' => '2099-02-10', 'amount' => '10300.00',
+                'principal_amount' => '10000.00', 'interest_amount' => '300.00', 'fee_amount' => '0.00',
+                'deductible_interest_amount' => '0.00'],
+            ['id' => 43, 'position' => 3, 'due_on' => '2099-03-10', 'amount' => '10100.00',
+                'principal_amount' => '10000.00', 'interest_amount' => '100.00', 'fee_amount' => '0.00',
+                'deductible_interest_amount' => null],
+        ];
+        self::assertSame([7 => 400.0], OtherItemInstallmentCoverage::deductibleInterest($plan,
+            [7 => ['installment_id' => 41, 'amount' => 10000, 'interest_amount' => 500.46]]));
+        self::assertSame([1 => 199.82, 2 => 0.0, 3 => 200.18], OtherItemInstallmentCoverage::deductibleInterest($plan, [
+            1 => ['installment_id' => 41, 'amount' => 0, 'interest_amount' => 250.00],
+            2 => ['installment_id' => 41, 'amount' => 100, 'interest_amount' => 0],
+            3 => ['installment_id' => 41, 'amount' => 9900, 'interest_amount' => 250.46],
+        ]));
+        // Přebytek úroku pokryje další splátku: explicitní nula přispívá nulou, nevyplněný údaj ruší výsledek.
+        self::assertSame([5 => 400.0], OtherItemInstallmentCoverage::deductibleInterest($plan,
+            [5 => ['installment_id' => 41, 'amount' => 20000, 'interest_amount' => 800.46]]));
+        self::assertSame([5 => 79.93], OtherItemInstallmentCoverage::deductibleInterest($plan,
+            [5 => ['installment_id' => 42, 'amount' => 10000, 'interest_amount' => 400.00]]),
+            'Přebytek nad úrok splátky 42 jde na první otevřenou splátku 41: 400 × 100 / 500,46.');
+        self::assertSame([5 => null], OtherItemInstallmentCoverage::deductibleInterest($plan,
+            [5 => ['installment_id' => 41, 'amount' => 30000, 'interest_amount' => 900.46]]));
+        self::assertSame([5 => null], OtherItemInstallmentCoverage::deductibleInterest($plan,
+            [5 => ['installment_id' => null, 'amount' => 0, 'interest_amount' => 900.47]]), 'Úrok nad splátky nelze přiřadit.');
+        $coverage = OtherItemInstallmentCoverage::compute($plan, [], 0.0, '2099-01-01');
+        self::assertSame([400.0, 0.0, null], array_column($coverage, 'deductible_interest_amount'));
+    }
+
     public function testRankerOrdersTiersAndExplainsReasons(): void
     {
         $installments = OtherItemInstallmentCoverage::compute(self::PLAN, [], 0.0, '2099-01-01');
