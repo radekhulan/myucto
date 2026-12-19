@@ -19389,13 +19389,25 @@ paths:
   /api/v1/accounting/periods/{id}:
     patch:
       tags: [Accounting]
-      summary: Změní začátek prvního účetního období
+      summary: Změní hranice prvního účetního období
       description: |
         Účetní/admin. Pro firmu vzniklou v průběhu roku (§ 3 ZoÚ: první účetní
-        období začíná dnem vzniku). Mění jen `starts_on` nejstaršího období firmy
-        ve stavu `open`; konec období ani `fiscal_year` se nemění a nový začátek
-        musí patřit do téhož účetního roku. Odmítne se `409 entries_before_start`,
-        pokud má období v deníku zápis s datem před novým začátkem,
+        období začíná dnem vzniku). Mění jen nejstarší období firmy ve stavu `open`.
+
+        Bez `ends_on` se mění jen `starts_on` v rámci téhož účetního roku; konec
+        ani `fiscal_year` se nemění. S `ends_on` (volitelně spolu se `starts_on`)
+        smí konec být řádný konec účetního roku, do kterého patří začátek, nebo,
+        leží-li začátek v posledních třech měsících účetního roku, konec
+        následujícího roku (prodloužené první období podle § 3 odst. 2 ZoÚ, např.
+        10. 11. 2026 – 31. 12. 2027). `fiscal_year` se pak nastaví na rok konce
+        období; zdaňovací období DPPO se s ním kryje (§ 21a písm. d) ZDP).
+        Povolené konce pro dnešní začátek vrací seznam období v `bounds_options`.
+
+        Odmítne se `422 period_end_not_allowed` u jiného konce (s `allowed_ends`),
+        `409 duplicate_period`, když už existuje období roku nového labelu,
+        `409 period_label_data_exists`, když jsou k dosavadnímu roku vázané odpisy,
+        příloha závěrky nebo přiznání, `409 entries_before_start` / `409 entries_after_end`,
+        pokud má období v deníku zápis mimo nové hranice, `422 period_overlap`,
         `422 not_first_period` u navazujícího období, `422 period_not_open`
         u neotevřeného období, `422 fiscal_calendar_changed`, kdyby se změnou
         změnil začátek účetního roku firmy, a `409 activation_running` během
@@ -19409,9 +19421,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [starts_on, row_version]
+              required: [row_version]
               properties:
-                starts_on: { type: string, format: date, example: "2026-07-21" }
+                starts_on: { type: string, format: date, example: "2026-11-10", description: "Nový začátek; bez `ends_on` povinný." }
+                ends_on: { type: string, format: date, example: "2027-12-31", description: "Nový konec prvního období (řádný, nebo prodloužený podle § 3 odst. 2 ZoÚ)." }
                 row_version: { type: integer, minimum: 1 }
       responses:
         '200':
@@ -19421,7 +19434,7 @@ paths:
               schema: { $ref: '#/components/schemas/AccountingPeriod' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: "version_conflict, entries_before_start nebo activation_running", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: "version_conflict, duplicate_period, period_label_data_exists, entries_before_start, entries_after_end nebo activation_running", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/ValidationFailed' }
 
   /api/v1/accounting/periods/{id}/status:
@@ -58549,6 +58562,20 @@ components:
           type: [string, "null"]
           enum: [posting, import, maintenance, setup, null]
           description: "Proč období vzniklo. `null` = založeno ručně (API / průvodce / uzávěrkový krok `open_next`); ostatní hodnoty = automaticky doplněné chybějící období při účtování, importu dokladů nebo kontrolním CLI."
+        bounds_options:
+          type: object
+          description: "Jen v seznamu a jen u prvního otevřeného období: povolené konce pro jeho dnešní začátek (§ 3 odst. 2 ZoÚ)."
+          properties:
+            fiscal_start_month: { type: integer, minimum: 1, maximum: 12, description: "Měsíc začátku účetního roku firmy" }
+            prolong_last_months: { type: integer, description: "Kolik posledních měsíců účetního roku dovoluje prodloužit první období" }
+            ends:
+              type: array
+              items:
+                type: object
+                properties:
+                  ends_on: { type: string, format: date }
+                  fiscal_year: { type: integer, description: "Label období s tímto koncem (rok konce)" }
+                  prolonged: { type: boolean }
 
     JournalEntry:
       type: object

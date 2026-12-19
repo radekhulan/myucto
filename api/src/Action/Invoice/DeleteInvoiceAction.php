@@ -256,9 +256,10 @@ final class DeleteInvoiceAction
             // řešení, po kterém nezůstane žádná stopa. Takhle je smazání vědomý úkon, který
             // se i s prošlapanou lhůtou zapíše do auditní stopy.
             if ($status !== 'draft' && !($forceDelete && $allUnposted)) {
-                $periodYear = (int) (new \DateTimeImmutable(
-                    (string) ($existing['tax_date'] ?: $existing['issue_date'])
-                ))->format('Y');
+                $periodYear = $this->retention->periodYearOfDate(
+                    $supplierId,
+                    (string) ($existing['tax_date'] ?: $existing['issue_date']),
+                );
                 try {
                     $this->retention->assertDeletable(
                         $supplierId,

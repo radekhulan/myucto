@@ -84,6 +84,20 @@ final class TaxPeriodShape
         return self::ATYPICAL;
     }
 
+    /**
+     * Rok, jehož sazba daně a roční konstanty platí pro zdaňovací období: řídí se prvním
+     * dnem období (§ 21 odst. 7 ZDP), ne labelem. Liší se jen u prodlouženého prvního
+     * období (10. 11. 2026 – 31. 12. 2027 má label 2027, konstanty 2026) a u zkráceného
+     * prvního hospodářského roku; bez období label.
+     *
+     * @param array<string,mixed>|null $period řádek účetního období (starts_on)
+     */
+    public static function constantsYear(?array $period, int $fiscalYear): int
+    {
+        $startsOn = substr(trim((string) ($period['starts_on'] ?? '')), 0, 10);
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $startsOn) === 1 ? (int) substr($startsOn, 0, 4) : $fiscalYear;
+    }
+
     public static function typZo(string $shape): string
     {
         return self::TYP_ZO[$shape] ?? 'A';

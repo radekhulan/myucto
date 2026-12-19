@@ -130,6 +130,11 @@ filtr je už nezobrazuje a kontrola přiznání DPPO **Karty majetku v konceptu 
 **Jak poznáte, že je hotovo:** plán odpovídá očekávání. Než poprvé spustíte hromadné zaúčtování odpisů, projděte si plán u pár karet,
 snadno tak odhalíte špatně zadanou odpisovou skupinu nebo životnost dřív, než se promítne do zaúčtovaných částek.
 
+Rok v plánu je účetní rok období. U firmy s prodlouženým prvním obdobím (například 10. 11. 2026 až 31. 12. 2027, účetní
+rok 2027, viz [Uzávěrka § 72.3](72_Uzaverka.md#723-krok-za-krokem-zalozit-ucetni-obdobi)) má majetek zařazený v tomto období
+první daňový odpis v roce 2027 a za celé období jediný roční daňový odpis. Účetní odpis roku 2027 zahrnuje všechny měsíce
+období od měsíce po zařazení.
+
 U zaúčtovaného roku je dostupná akce **Smazat**. Smazání odstraní zápis z deníku, účetní odpis i potvrzený daňový odpis stejného
 roku, aby šel rok opravit a zaúčtovat znovu. Mazat lze pouze poslední potvrzený rok, v otevřeném období, mimo uzamčenou část
 účetnictví a dokud majetek není vyřazený. Existující přerušení daňového odpisu zůstane zachováno.

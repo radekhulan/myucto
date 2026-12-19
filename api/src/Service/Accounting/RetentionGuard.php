@@ -62,6 +62,26 @@ final class RetentionGuard
     }
 
     /**
+     * Rok období (rok jeho konce, jak ho vede {@see overview()} i zadržení podle § 32),
+     * do kterého patří doklad s daným datem. Doklad z 20. 11. 2026 v prodlouženém prvním
+     * období 10. 11. 2026 – 31. 12. 2027 patří do roku 2027, u hospodářského roku
+     * 7/2026 – 6/2027 také. Bez období kalendářní rok data.
+     */
+    public function periodYearOfDate(int $supplierId, string $date): int
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT ends_on FROM accounting_periods
+              WHERE supplier_id = ? AND ? BETWEEN starts_on AND ends_on
+              ORDER BY starts_on DESC, id DESC
+              LIMIT 1'
+        );
+        $stmt->execute([$supplierId, substr($date, 0, 10)]);
+        $end = $stmt->fetchColumn();
+
+        return (int) substr(is_string($end) ? $end : $date, 0, 4);
+    }
+
+    /**
      * Do kdy se uchovávají záznamy roku (nejdelší z lhůt) — pro přehled v UI a pro
      * informativní hlášku u objektů, které se mazat smějí.
      */

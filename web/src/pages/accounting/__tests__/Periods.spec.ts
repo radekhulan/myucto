@@ -4,6 +4,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 const m = vi.hoisted(() => ({
   listPeriods: vi.fn(),
   updatePeriodStart: vi.fn(),
+  updatePeriodBounds: vi.fn(),
   setPeriodStatus: vi.fn(),
   deletePeriod: vi.fn(),
   toastError: vi.fn(),
@@ -14,7 +15,7 @@ const m = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/accounting', () => ({
-  accountingApi: { listPeriods: m.listPeriods, createPeriod: vi.fn(), updatePeriodStart: m.updatePeriodStart, deletePeriod: m.deletePeriod },
+  accountingApi: { listPeriods: m.listPeriods, createPeriod: vi.fn(), updatePeriodStart: m.updatePeriodStart, updatePeriodBounds: m.updatePeriodBounds, deletePeriod: m.deletePeriod },
 }))
 
 vi.mock('@/api/closing', () => ({
@@ -129,7 +130,7 @@ describe('Periods: začátek prvního období (#227)', () => {
     expect(wrapper.findAll('[data-test="period-change-start"]')).toHaveLength(1)
 
     await wrapper.get('[data-test="period-change-start"]').trigger('click')
-    expect(wrapper.get('[data-test="period-start-dialog"]').text()).toContain('2026-12-31')
+    expect((wrapper.get('[data-test="period-end-select"]').element as HTMLSelectElement).value).toBe('2026-12-31')
   })
 
   it('u uzavřeného prvního období změnu nenabízí', async () => {
@@ -155,6 +156,76 @@ describe('Periods: začátek prvního období (#227)', () => {
     await wrapper.get('[data-test="period-start-save"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="period-start-dialog"]').exists()).toBe(false)
+  })
+})
+
+describe('Periods: prodloužené první období (§ 3 odst. 2 ZoÚ)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    m.query = {}
+  })
+
+  const firstYear = () => ({
+    ...period(6, 'open'),
+    bounds_options: {
+      fiscal_start_month: 1,
+      prolong_last_months: 3,
+      ends: [{ ends_on: '2026-12-31', fiscal_year: 2026, prolonged: false }],
+    },
+  })
+
+  async function openDialog() {
+    const wrapper = await mountPage()
+    await wrapper.get('[data-test="period-change-start"]').trigger('click')
+    return wrapper
+  }
+
+  function endValues(wrapper: Awaited<ReturnType<typeof mountPage>>): string[] {
+    return wrapper.findAll('[data-test="period-end-select"] option').map(o => (o.element as HTMLOptionElement).value)
+  }
+
+  it('vznik v posledních třech měsících nabídne i konec následujícího roku a pošle hranice', async () => {
+    m.listPeriods.mockResolvedValue([firstYear()])
+    const wrapper = await openDialog()
+    expect(endValues(wrapper)).toEqual(['2026-12-31'])
+    expect(wrapper.find('[data-test="period-prolong-hint"]').exists()).toBe(false)
+
+    ;(wrapper.vm as any).startDialog.starts_on = '2026-11-10'
+    await flushPromises()
+    expect(endValues(wrapper)).toEqual(['2026-12-31', '2027-12-31'])
+    expect(wrapper.get('[data-test="period-prolong-hint"]').text()).toContain('accounting.periods.prolong_hint')
+
+    await wrapper.get('[data-test="period-end-select"]').setValue('2027-12-31')
+    expect(wrapper.get('[data-test="period-prolong-tax"]').text()).toContain('accounting.periods.prolong_tax_hint')
+    m.updatePeriodBounds.mockResolvedValueOnce({})
+    await wrapper.get('[data-test="period-start-save"]').trigger('click')
+    await flushPromises()
+
+    expect(m.updatePeriodBounds).toHaveBeenCalledWith(6, '2026-11-10', '2027-12-31', 1)
+    expect(m.updatePeriodStart).not.toHaveBeenCalled()
+  })
+
+  it('začátek dřív než v posledních třech měsících prodloužený konec nenabízí', async () => {
+    m.listPeriods.mockResolvedValue([firstYear()])
+    const wrapper = await openDialog()
+    ;(wrapper.vm as any).startDialog.starts_on = '2026-09-30'
+    await flushPromises()
+    expect(endValues(wrapper)).toEqual(['2026-12-31'])
+  })
+
+  it('zkrácení prodlouženého období zpět a chyba se zápisy po konci', async () => {
+    m.listPeriods.mockResolvedValue([{ ...period(7, 'open'), starts_on: '2026-11-10', ends_on: '2027-12-31' }])
+    m.updatePeriodBounds.mockRejectedValueOnce({
+      response: { data: { error: { code: 'entries_after_end', entries_count: 1, last_entry_date: '2027-06-15' } } },
+    })
+    const wrapper = await openDialog()
+    expect(endValues(wrapper)).toEqual(['2026-12-31', '2027-12-31'])
+    await wrapper.get('[data-test="period-end-select"]').setValue('2026-12-31')
+    await wrapper.get('[data-test="period-start-save"]').trigger('click')
+    await flushPromises()
+
+    expect(m.updatePeriodBounds).toHaveBeenCalledWith(7, '2026-11-10', '2026-12-31', 1)
+    expect(wrapper.get('[data-test="period-start-dialog"]').text()).toContain('accounting.periods.start_errors.entries_after_end')
   })
 })
 

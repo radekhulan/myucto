@@ -2117,7 +2117,11 @@ final class TaxReturnService
     {
         $this->assertAccountingDecree($supplierId, $year, $type);
         try {
-            $const = $this->constants->forExactYear($year);
+            // DPPO: sazba a konstanty roku prvního dne zdaňovacího období (prodloužené první
+            // období 10. 11. 2026 – 31. 12. 2027 s labelem 2027 bere konstanty 2026).
+            $const = $this->constants->forExactYear($type === 'po'
+                ? TaxPeriodShape::constantsYear((new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->findByYear($supplierId, $year), $year)
+                : $year);
         } catch (\OutOfRangeException $e) {
             throw new TaxReturnException('missing_tax_constants', $e->getMessage(), 422);
         }

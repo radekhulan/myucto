@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Tax\Return;
 
+use MyInvoice\Service\Tax\Return\TaxPeriodShape;
 use MyInvoice\Service\Tax\Return\UnsupportedCaseDetector;
 use PHPUnit\Framework\TestCase;
 
@@ -363,6 +364,28 @@ final class UnsupportedCaseDetectorTest extends TestCase
             $this->ordinaryPo(),
             'po',
             ['period' => ['starts_on' => '2024-10-01', 'ends_on' => '2025-12-31']],
+        );
+        self::assertContains('tax_period_atypical', $this->keys($findings));
+    }
+
+    /** Prodloužené první období (§ 3 odst. 2 ZoÚ) je řádné „A" s typem zdaňovacího období „D". */
+    public function testProlongedFirstPeriodIsNotAtypical(): void
+    {
+        $findings = UnsupportedCaseDetector::detectForSupplier(
+            $this->ordinaryPo(),
+            'po',
+            ['period' => ['starts_on' => '2026-11-10', 'ends_on' => '2027-12-31', 'is_first' => true]],
+        );
+        self::assertSame(['tax_period_prolonged_first'], $this->keys($findings));
+        self::assertSame('D', TaxPeriodShape::typZo(TaxPeriodShape::classify('2026-11-10', '2027-12-31')));
+        self::assertSame(2026, TaxPeriodShape::constantsYear(['starts_on' => '2026-11-10'], 2027));
+        self::assertSame(2027, TaxPeriodShape::constantsYear(null, 2027));
+
+        // Delší než patnáct měsíců prodloužené první období být nemůže.
+        $findings = UnsupportedCaseDetector::detectForSupplier(
+            $this->ordinaryPo(),
+            'po',
+            ['period' => ['starts_on' => '2026-09-01', 'ends_on' => '2027-12-31', 'is_first' => true]],
         );
         self::assertContains('tax_period_atypical', $this->keys($findings));
     }

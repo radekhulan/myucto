@@ -266,6 +266,71 @@ final class AccountingPeriodRepository
     }
 
     /**
+     * Změní hranice i label prvního období (CAS přes row_version). Volající drží zámky
+     * období a ručí za pravidla § 3 odst. 2 ZoÚ, viz AccountingPeriodAction::updateStart.
+     *
+     * @return bool false = version_conflict nebo období už není otevřené
+     */
+    public function updateBoundsCas(int $id, int $supplierId, int $fiscalYear, string $startsOn, string $endsOn, int $expectedVersion): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "UPDATE accounting_periods
+                SET fiscal_year = ?, starts_on = ?, ends_on = ?, row_version = row_version + 1
+              WHERE id = ? AND supplier_id = ? AND row_version = ?
+                AND status = 'open' AND approved_at IS NULL"
+        );
+        $stmt->execute([$fiscalYear, $startsOn, $endsOn, $id, $supplierId, $expectedVersion]);
+        return $stmt->rowCount() === 1;
+    }
+
+    /**
+     * Zápisy deníku období s datem po daném dni (včetně konceptů).
+     *
+     * @return array{count:int, last_date:?string}
+     */
+    public function journalEntriesAfter(int $supplierId, int $periodId, string $date): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT COUNT(*) AS cnt, MAX(entry_date) AS last_date
+               FROM journal_entries
+              WHERE supplier_id = ? AND period_id = ? AND entry_date > ?'
+        );
+        $stmt->execute([$supplierId, $periodId, $date]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        return [
+            'count' => (int) ($row['cnt'] ?? 0),
+            'last_date' => isset($row['last_date']) ? (string) $row['last_date'] : null,
+        ];
+    }
+
+    /**
+     * Data vázaná na label období (`fiscal_year`), která by změnou labelu osiřela:
+     * potvrzené a zaúčtované odpisy, příloha v účetní závěrce, přiznání k DPPO
+     * a úpravy základu daně za ten rok.
+     *
+     * @return list<string> lidské názvy agend s daty
+     */
+    public function dataBoundToLabel(int $supplierId, int $fiscalYear): array
+    {
+        $checks = [
+            'odpisy majetku' => 'SELECT 1 FROM depreciation_entries WHERE supplier_id = ? AND fiscal_year = ? AND voided_at IS NULL LIMIT 1',
+            'příloha v účetní závěrce' => 'SELECT 1 FROM statement_notes WHERE supplier_id = ? AND fiscal_year = ? LIMIT 1',
+            'přiznání k dani z příjmů právnických osob' => "SELECT 1 FROM income_tax_returns WHERE supplier_id = ? AND year = ? AND taxpayer_type = 'po' LIMIT 1",
+            'úpravy základu daně u spojených osob' => 'SELECT 1 FROM tax_related_party_adjustments WHERE supplier_id = ? AND fiscal_year = ? LIMIT 1',
+            'neuhrazené závazky podle § 23 odst. 3 ZDP' => 'SELECT 1 FROM tax_unpaid_liability_addbacks WHERE supplier_id = ? AND fiscal_year = ? LIMIT 1',
+        ];
+        $found = [];
+        foreach ($checks as $label => $sql) {
+            $stmt = $this->db->pdo()->prepare($sql);
+            $stmt->execute([$supplierId, $fiscalYear]);
+            if ($stmt->fetchColumn() !== false) {
+                $found[] = $label;
+            }
+        }
+        return $found;
+    }
+
+    /**
      * Zápisy deníku období s datem před daným dnem (včetně konceptů a otevíracích).
      *
      * @return array{count:int, first_date:?string}
@@ -422,7 +487,8 @@ final class AccountingPeriodRepository
             $startMonth = $this->fiscalYearStartMonth($supplierId, $forUpdate);
             $calendar = new FiscalCalendar($startMonth);
         }
-        return ['calendar' => $calendar, 'supplier_start_month' => $startMonth];
+        // Prodloužené první období (§ 3 odst. 2 ZoÚ) režim firmy nemění, jen mapuje své dny na svůj label.
+        return ['calendar' => $calendar->withPeriods($periods), 'supplier_start_month' => $startMonth];
     }
 
     /** Nastavení firmy „účetní rok začíná měsícem" (1 = kalendářní rok; migrace 2003). */

@@ -453,7 +453,7 @@ final class PreFinalizeCheckService
             return ['key' => 'donations_543', 'severity' => 'info', 'ok' => true, 'na' => true, 'value' => null];
         }
         $turnover = $this->accountTurnover($supplierId, '543', $startsOn, $endsOn);
-        $donations = $this->donationsInput($inputs, (float) ($this->constants->forYear($year)['donation_min_po'] ?? 2000));
+        $donations = $this->donationsInput($inputs, (float) ($this->constants->forYear(TaxPeriodShape::constantsYear(['starts_on' => $startsOn], $year))['donation_min_po'] ?? 2000));
         $diff = round($turnover - $donations, 2);
         return [
             'key' => 'donations_543',

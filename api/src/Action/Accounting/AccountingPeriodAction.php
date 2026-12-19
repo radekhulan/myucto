@@ -13,6 +13,8 @@ use MyInvoice\Repository\ClosingRepository;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\AccountingPeriodDeletion;
 use MyInvoice\Service\Accounting\AccountingPeriodDeletionException;
+use MyInvoice\Service\Accounting\FirstAccountingPeriodBounds;
+use MyInvoice\Service\Accounting\FiscalCalendar;
 use MyInvoice\Service\Accounting\Reports\EntityCategoryService;
 use MyInvoice\Service\Accounting\Reports\StatementNotesService;
 use MyInvoice\Service\ActivityLogger;
@@ -26,7 +28,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   GET  /api/accounting/periods              — seznam období firmy
  *   POST /api/accounting/periods              — nové období — účetní|admin
  *   POST /api/accounting/periods/{id}/status  — přechody stavů dle matice F4 §2.4 — admin
- *   PATCH /api/accounting/periods/{id}        — začátek prvního otevřeného období — účetní|admin
+ *   PATCH /api/accounting/periods/{id}        — hranice prvního otevřeného období (§ 3 odst. 2 ZoÚ) — účetní|admin
  *   DELETE /api/accounting/periods/{id}       — smazání prázdného období mimo řadu ({@see AccountingPeriodDeletion}) — admin
  *
  * Stavový automat (R2): open|closing|closed|reviewed|approved. Přes /status jdou POUZE
@@ -70,8 +72,19 @@ final class AccountingPeriodAction
         $periods = $this->periods->listForTenant($supplierId);
         $endsByStart = array_column($periods, 'ends_on', 'starts_on');
         $deletable = $this->deletion->deletableMap($supplierId, $periods);
+        $firstStart = $periods === [] ? null : min(array_column($periods, 'starts_on'));
         foreach ($periods as &$period) {
             $period['deletable'] = $deletable[(int) $period['id']] ?? false;
+            if ($period['status'] === 'open' && (string) $period['starts_on'] === $firstStart) {
+                // Nabídka konců prvního období pro jeho dnešní začátek a měsíc začátku
+                // účetního roku, ze kterého si formulář dopočítá konce i pro jiný začátek.
+                $calendar = $this->periods->fiscalCalendar($supplierId);
+                $period['bounds_options'] = [
+                    'fiscal_start_month' => $calendar->startMonth(),
+                    'prolong_last_months' => FirstAccountingPeriodBounds::PROLONG_LAST_MONTHS,
+                    'ends' => FirstAccountingPeriodBounds::allowedEnds($calendar, (string) $period['starts_on']),
+                ];
+            }
             if (!in_array($period['status'], ['closed', 'reviewed'], true)) {
                 continue;
             }
@@ -121,7 +134,26 @@ final class AccountingPeriodAction
         // období hospodářského roku (vznik 1. 3. 2099, rok od srpna → 2098): odpisový engine
         // počítá měsíce období z labelu (FiscalCalendar::firstMonthIndex) a s labelem 2099
         // by zkrácené období kolidovalo s následujícím 1. 8. 2099 (HR).
-        $expectedYear = $this->periods->fiscalCalendar($supplierId)->fiscalYearOfDate($startsOn);
+        $calendar = $this->periods->fiscalCalendar($supplierId);
+        if (FiscalCalendar::isLongerThanYear($startsOn, $endsOn)) {
+            // Delší než rok smí být jen první období firmy vzniklé v posledních třech
+            // měsících účetního roku (§ 3 odst. 2 ZoÚ); label = rok konce.
+            $label = $this->periods->existsBefore($supplierId, $startsOn)
+                ? null
+                : FirstAccountingPeriodBounds::labelFor($calendar, $startsOn, $endsOn);
+            if ($label === null) {
+                return Json::error($response, 'period_end_not_allowed',
+                    'Účetní období delší než rok může být jen první období účetní jednotky vzniklé v posledních třech '
+                    . 'měsících účetního roku, a to do konce následujícího roku (§ 3 odst. 2 zákona o účetnictví).', 422);
+            }
+            if ($fiscalYear !== $label) {
+                return Json::error($response, 'validation_failed',
+                    'fiscal_year prodlouženého prvního období je rok jeho konce (' . $label . ').', 422);
+            }
+            $expectedYear = $label;
+        } else {
+            $expectedYear = $calendar->fiscalYearOfDate($startsOn);
+        }
         if ($fiscalYear !== $expectedYear) {
             return Json::error($response, 'validation_failed',
                 'fiscal_year musí být účetní rok firmy, do kterého patří počátek období (' . $expectedYear
@@ -391,15 +423,21 @@ final class AccountingPeriodAction
     }
 
     /**
-     * Změna začátku PRVNÍHO účetního období (§ 3 ZoÚ: první období začíná dnem vzniku
+     * Změna hranic PRVNÍHO účetního období (§ 3 ZoÚ: první období začíná dnem vzniku
      * účetní jednotky). Automat zakládá období podle kalendáře firmy, takže firma
      * vzniklá v průběhu roku dostala 1. 1. – 31. 12. (#227).
      *
-     * Jen nejstarší otevřené období, nový začátek ve stejném účetním roce a před koncem
-     * období, a žádný zápis deníku s datem před novým začátkem — jinak by zápis ležel
-     * mimo své období (výkazy, PS, otevírací zápis s entry_date = starts_on).
-     * Konec období ani štítek roku se nemění. Kalendář firmy (kalendářní vs. hospodářský
-     * rok) musí po změně zůstat stejný, jinak by automat zakládal další roky jinak.
+     * Jen nejstarší otevřené období a žádný zápis deníku mimo nové hranice, jinak by
+     * zápis ležel mimo své období (výkazy, PS, otevírací zápis s entry_date = starts_on).
+     *
+     * Bez `ends_on` (dosavadní tvar požadavku) se mění jen začátek v rámci téhož účetního
+     * roku, konec ani label se nemění. S `ends_on` (volitelně spolu se `starts_on`) smí
+     * konec být řádný konec účetního roku začátku, nebo (začíná-li období v posledních
+     * třech měsících roku) konec následujícího roku (prodloužené první období,
+     * {@see FirstAccountingPeriodBounds}). Label `fiscal_year` je pak rok konce: za něj se
+     * podává DPPO (§ 21a písm. d) ZDP) a podle něj období hledá uzávěrka i odpisy.
+     * Kalendář firmy (kalendářní vs. hospodářský rok) musí po změně zůstat stejný,
+     * jinak by automat zakládal další roky jinak.
      */
     public function updateStart(Request $request, Response $response, array $args): Response
     {
@@ -410,7 +448,12 @@ final class AccountingPeriodAction
         $body = (array) ($request->getParsedBody() ?? []);
 
         $startsOn = trim((string) ($body['starts_on'] ?? ''));
-        if (!$this->isDate($startsOn)) {
+        $endsOn = trim((string) ($body['ends_on'] ?? ''));
+        $boundsRequest = $endsOn !== '';
+        if ($boundsRequest && !$this->isDate($endsOn)) {
+            return Json::error($response, 'validation_failed', 'ends_on musí být datum (YYYY-MM-DD).', 422);
+        }
+        if (($startsOn !== '' || !$boundsRequest) && !$this->isDate($startsOn)) {
             return Json::error($response, 'validation_failed', 'starts_on musí být datum (YYYY-MM-DD).', 422);
         }
         $rowVersion = $body['row_version'] ?? null;
@@ -444,27 +487,65 @@ final class AccountingPeriodAction
                 return $fail('not_found', 'Účetní období nenalezeno.', 404);
             }
             $oldStart = (string) $period['starts_on'];
-            $endsOn = (string) $period['ends_on'];
+            $oldEnd = (string) $period['ends_on'];
             $fiscalYear = (int) $period['fiscal_year'];
-            if ($startsOn === $oldStart) {
+            $startsOn = $startsOn !== '' ? $startsOn : $oldStart;
+            $endsOn = $boundsRequest ? $endsOn : $oldEnd;
+            if ($startsOn === $oldStart && $endsOn === $oldEnd) {
                 if ($ownTx) {
                     $pdo->commit();
                 }
                 return Json::ok($response, $this->periods->findById($supplierId, $id));
             }
             if ((string) $period['status'] !== 'open') {
-                return $fail('period_not_open', 'Začátek jde změnit jen u otevřeného období.', 422);
+                return $fail('period_not_open', $boundsRequest
+                    ? 'Hranice jdou změnit jen u otevřeného období.'
+                    : 'Začátek jde změnit jen u otevřeného období.', 422);
             }
             foreach ($before['periods'] as $other) {
                 if ((int) $other['id'] !== $id && (string) $other['starts_on'] < $oldStart) {
-                    return $fail('not_first_period',
-                        'Začátek jde změnit jen u prvního účetního období firmy. Navazující období začíná dnem po konci předchozího.', 422);
+                    return $fail('not_first_period', $boundsRequest
+                        ? 'Hranice jdou změnit jen u prvního účetního období firmy. Navazující období začíná dnem po konci předchozího a trvá účetní rok.'
+                        : 'Začátek jde změnit jen u prvního účetního období firmy. Navazující období začíná dnem po konci předchozího.', 422);
                 }
             }
             if ($startsOn >= $endsOn) {
                 return $fail('validation_failed', 'Začátek období musí být před jeho koncem.', 422);
             }
-            if ($before['calendar']->fiscalYearOfDate($startsOn) !== $fiscalYear) {
+            // Prodloužené období mění i dosavadní tvar požadavku na pravidla hranic, aby
+            // posun začátku nenarazil na „jiný rok" jen kvůli délce období.
+            $boundsMode = $boundsRequest || FiscalCalendar::isLongerThanYear($oldStart, $oldEnd);
+            $newYear = $fiscalYear;
+            if ($boundsMode) {
+                $label = FirstAccountingPeriodBounds::labelFor($before['calendar'], $startsOn, $endsOn);
+                if ($label === null) {
+                    $allowed = array_map(
+                        static fn (array $e): string => self::czDate($e['ends_on']),
+                        FirstAccountingPeriodBounds::allowedEnds($before['calendar'], $startsOn),
+                    );
+                    return $fail('period_end_not_allowed',
+                        'První účetní období začínající ' . self::czDate($startsOn) . ' může skončit jen '
+                        . implode(' nebo ', $allowed) . '. Do konce následujícího roku ho lze prodloužit jen účetní '
+                        . 'jednotce vzniklé v posledních třech měsících účetního roku (§ 3 odst. 2 zákona o účetnictví).', 422,
+                        ['allowed_ends' => FirstAccountingPeriodBounds::allowedEnds($before['calendar'], $startsOn)]);
+                }
+                $newYear = $label;
+                if ($newYear !== $fiscalYear) {
+                    foreach ($before['periods'] as $other) {
+                        if ((int) $other['id'] !== $id && (int) $other['fiscal_year'] === $newYear) {
+                            return $fail('duplicate_period',
+                                'Účetní období ' . $newYear . ' už existuje. Prodloužené první období by s ním splynulo, nejprve ho smažte.', 409);
+                        }
+                    }
+                    $bound = $this->periods->dataBoundToLabel($supplierId, $fiscalYear);
+                    if ($bound !== []) {
+                        return $fail('period_label_data_exists',
+                            'Změnou konce by se období přeznačilo z roku ' . $fiscalYear . ' na ' . $newYear
+                            . ', ale k roku ' . $fiscalYear . ' už existují data: ' . implode(', ', $bound)
+                            . '. Nejprve je zrušte, pak hranice změňte.', 409, ['data' => $bound]);
+                    }
+                }
+            } elseif ($before['calendar']->fiscalYearOfDate($startsOn) !== $fiscalYear) {
                 return $fail('validation_failed',
                     'Nový začátek musí patřit do účetního roku ' . $fiscalYear . '. Období se jen zkracuje nebo prodlužuje v rámci téhož roku.', 422);
             }
@@ -477,7 +558,7 @@ final class AccountingPeriodAction
             $activation->execute([$supplierId]);
             if ((string) $activation->fetchColumn() === 'running') {
                 return $fail('activation_running',
-                    'Právě běží doúčtování dokladů při aktivaci účetnictví. Začátek období změňte, až doběhne.', 409);
+                    'Právě běží doúčtování dokladů při aktivaci účetnictví. Hranice období změňte, až doběhne.', 409);
             }
             $entries = $this->periods->journalEntriesBefore($supplierId, $id, $startsOn);
             if ($entries['count'] > 0) {
@@ -486,15 +567,27 @@ final class AccountingPeriodAction
                     . $entries['first_date'] . '). Nejprve je stornujte nebo přeúčtujte do pozdějšího data.', 409,
                     ['entries_count' => $entries['count'], 'first_entry_date' => $entries['first_date']]);
             }
+            $after = $this->periods->journalEntriesAfter($supplierId, $id, $endsOn);
+            if ($after['count'] > 0) {
+                return $fail('entries_after_end',
+                    'V období je ' . $after['count'] . ' zápisů v deníku s datem po novém konci (poslední '
+                    . $after['last_date'] . '). Nejprve je stornujte nebo přeúčtujte do dřívějšího data.', 409,
+                    ['entries_count' => $after['count'], 'last_entry_date' => $after['last_date']]);
+            }
             $proposed = array_map(
-                static fn (array $p): array => (int) $p['id'] === $id ? array_replace($p, ['starts_on' => $startsOn]) : $p,
+                static fn (array $p): array => (int) $p['id'] === $id
+                    ? array_replace($p, ['fiscal_year' => $newYear, 'starts_on' => $startsOn, 'ends_on' => $endsOn])
+                    : $p,
                 $before['periods'],
             );
             if ($this->periods->fiscalCalendarFor($supplierId, $proposed, true)->startMonth() !== $before['calendar']->startMonth()) {
                 return $fail('fiscal_calendar_changed',
                     'Změna by firmě změnila začátek účetního roku. Nejprve v Nastavení firmy vyplňte, kterým měsícem účetní rok začíná.', 422);
             }
-            if (!$this->periods->updateStartsOnCas($id, $supplierId, $startsOn, $rowVersion)) {
+            $updated = $boundsMode
+                ? $this->periods->updateBoundsCas($id, $supplierId, $newYear, $startsOn, $endsOn, $rowVersion)
+                : $this->periods->updateStartsOnCas($id, $supplierId, $startsOn, $rowVersion);
+            if (!$updated) {
                 return $fail('version_conflict', 'Období mezitím změnil jiný uživatel — načtěte aktuální stav.', 409);
             }
             // Doklady starší než začátek účetnictví se neúčtují; aktivace účetnictví tak
@@ -503,14 +596,31 @@ final class AccountingPeriodAction
                 'UPDATE supplier SET accounting_starts_on = ?
                   WHERE id = ? AND accounting_starts_on IS NOT NULL AND accounting_starts_on < ?'
             )->execute([$startsOn, $supplierId, $startsOn]);
-            $this->log($request, 'accounting.period_start_changed', $id, [
-                'fiscal_year' => $fiscalYear,
-                'from' => $oldStart,
-                'to' => $startsOn,
-            ]);
+            if ($boundsMode) {
+                $this->log($request, 'accounting.period_bounds_changed', $id, [
+                    'from' => ['fiscal_year' => $fiscalYear, 'starts_on' => $oldStart, 'ends_on' => $oldEnd],
+                    'to' => ['fiscal_year' => $newYear, 'starts_on' => $startsOn, 'ends_on' => $endsOn],
+                    'prolonged' => FiscalCalendar::isLongerThanYear($startsOn, $endsOn),
+                ]);
+            } else {
+                $this->log($request, 'accounting.period_start_changed', $id, [
+                    'fiscal_year' => $fiscalYear,
+                    'from' => $oldStart,
+                    'to' => $startsOn,
+                ]);
+            }
             if ($ownTx) {
                 $pdo->commit();
             }
+        } catch (\PDOException $e) {
+            if ($ownTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            // Souběžně založené období téhož roku (UNIQUE supplier × fiscal_year).
+            if (($e->errorInfo[1] ?? null) === 1062) {
+                return Json::error($response, 'duplicate_period', 'Účetní období pro tento rok už existuje.', 409);
+            }
+            throw $e;
         } catch (\Throwable $e) {
             if ($ownTx && $pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -519,6 +629,12 @@ final class AccountingPeriodAction
         }
 
         return Json::ok($response, $this->periods->findById($supplierId, $id));
+    }
+
+    private static function czDate(string $iso): string
+    {
+        $d = \DateTimeImmutable::createFromFormat('!Y-m-d', $iso);
+        return $d === false ? $iso : $d->format('j. n. Y');
     }
 
     /**

@@ -11,7 +11,8 @@
 | Kdy | Co udělat | Kde v aplikaci |
 |---|---|---|
 | Zakládáte nový účetní rok nebo hospodářský rok | Založit účetní období | `Nástroje → Uzávěrka`, **Nové období** ([§ 72.3](#723-krok-za-krokem-zalozit-ucetni-obdobi)) |
-| Firma vznikla v průběhu roku a první období začíná 1. ledna | Posunout začátek prvního období na den vzniku | `Nástroje → Uzávěrka`, **Změnit začátek** ([§ 72.3](#723-krok-za-krokem-zalozit-ucetni-obdobi)) |
+| Firma vznikla v průběhu roku a první období začíná 1. ledna | Posunout začátek prvního období na den vzniku | `Nástroje → Uzávěrka`, **Změnit začátek a konec** ([§ 72.3](#723-krok-za-krokem-zalozit-ucetni-obdobi)) |
+| Firma vznikla v posledních třech měsících roku a první období má trvat do konce příštího roku | Prodloužit první období | `Nástroje → Uzávěrka`, **Změnit začátek a konec** ([§ 72.3](#723-krok-za-krokem-zalozit-ucetni-obdobi)) |
 | Uzávěrku blokuje otevřené období z doby před začátkem účetnictví | Zrušit zaúčtování jeho dokladů a prázdné období smazat | `Nástroje → Uzávěrka`, **Smazat** u období ([§ 72.3.1](#7231-smazat-omylem-vznikle-obdobi)) |
 | Rok skončil a chcete uzavřít účetnictví | Projít kroky uzávěrkového průvodce | `Nástroje → Uzávěrka`, odkaz **Uzávěrka** u období ([§ 72.4](#724-krok-za-krokem-uzaverka-roku-pruvodce)) |
 | Kroky jsou hotové | Uzavřít knihy a otevřít nový rok | Průvodce, kroky **Uzavření knih** a **Otevření nového roku** ([§ 72.5](#725-krok-za-krokem-uzavreni-knih-a-otevreni-noveho-roku)) |
@@ -44,7 +45,7 @@
 
 1. Otevřete `Nástroje → Uzávěrka`. Stránka **Účetní období** ukazuje tabulku všech roků firmy: **Účetní rok**, **Začátek**, **Konec**, **Stav** a **Akce** (na mobilu karty).
 2. Klikněte na **Nové období** (vyžaduje právo zápisu).
-3. Vyplňte **Začátek** a **Konec** období a **Účetní rok** (celé číslo 2000 až 2200). Nemusí jít o kalendářní rok, podporovaný je i hospodářský rok podle nastavení firmy **Účetní rok začíná** ([§ 95.5](95_Multi_supplier.md#955-krok-za-krokem-zakladni-udaje-a-rezim-uctovani)). Účetní rok se dopočítá ze začátku: je to rok, do kterého začátek patří. U zkráceného prvního období hospodářského roku (firma vzniklá 1. 3. 2026 s rokem od srpna, období 1. 3. až 31. 7. 2026) je to 2025.
+3. Vyplňte **Začátek** a **Konec** období a **Účetní rok** (celé číslo 2000 až 2200). Nemusí jít o kalendářní rok, podporovaný je i hospodářský rok podle nastavení firmy **Účetní rok začíná** ([§ 95.5](95_Multi_supplier.md#955-krok-za-krokem-zakladni-udaje-a-rezim-uctovani)). Účetní rok se dopočítá ze začátku: je to rok, do kterého začátek patří. U zkráceného prvního období hospodářského roku (firma vzniklá 1. 3. 2026 s rokem od srpna, období 1. 3. až 31. 7. 2026) je to 2025. Výjimkou je prodloužené první období delší než rok (viz níže), jeho účetním rokem je rok konce.
 4. Uložte.
 
 **Jak poznáte, že je hotovo:** Období je v tabulce se stavem **Otevřené**.
@@ -54,13 +55,51 @@ Aplikace kontroluje, že začátek je dřív než konec, že pro daný rok ješt
 Při běžném zaúčtování může aplikace založit první období firmy nebo další období po konci účetní řady. Pokud datum účetního případu předchází prvnímu období nebo spadá do mezery mezi obdobími, zkontrolujte datum dokladu. Pro správně datovaný doklad založte chybějící období ručně podle postupu výše.
 Pokud datum spadá do pozdějšího než příštího účetního roku firmy a období ještě neexistuje, zkontrolujte rok a po ověření založte období ručně.
 
-**Začátek prvního období.** První účetní období začíná dnem vzniku firmy (§ 3 zákona o účetnictví).
-Když aplikace založila období od 1. ledna a firma vznikla později, klikněte u prvního období na
-**Změnit začátek**, zadejte den vzniku a uložte. Konec období a účetní rok zůstávají. Tlačítko je jen
-u nejstaršího období ve stavu **Otevřené** a nový začátek musí patřit do téhož účetního roku.
-Aplikace změnu odmítne, když je v období zápis v deníku s datem před novým začátkem. Takový zápis
-nejprve stornujte nebo přeúčtujte. Firma s hospodářským rokem musí mít v nastavení firmy vyplněné
+**Hranice prvního období.** První účetní období začíná dnem vzniku firmy a končí koncem účetního roku,
+do kterého den vzniku patří (§ 3 zákona o účetnictví). Když aplikace založila období od 1. ledna a firma
+vznikla později, klikněte u prvního období na **Změnit začátek a konec**, zadejte den vzniku a uložte.
+Tlačítko je jen u nejstaršího období ve stavu **Otevřené**. Pole **Konec** nabízí jen konce, které zákon
+pro daný začátek dovoluje.
+
+Aplikace změnu odmítne, když je v období zápis v deníku s datem mimo nové hranice. Takový zápis nejprve
+stornujte nebo přeúčtujte. Firma s hospodářským rokem musí mít v nastavení firmy vyplněné
 **Účetní rok začíná**, jinak by zkrácené první období změnilo, jak aplikace zakládá další roky.
+
+**Prodloužené první období.** Firma vzniklá v posledních třech měsících účetního roku (u kalendářního
+roku od 1. října, u hospodářského roku v jeho posledních třech měsících) smí první účetní období ukončit
+až koncem následujícího roku (§ 3 odst. 2 zákona o účetnictví). Například firma vzniklá 10. 11. 2026 může
+mít první období 10. 11. 2026 až 31. 12. 2027.
+
+1. U prvního období klikněte na **Změnit začátek a konec**.
+2. Do pole **Začátek** zadejte den vzniku. Leží-li v posledních třech měsících roku, nabídne pole **Konec**
+   i možnost *prodloužené první období* s koncem následujícího roku.
+3. Vyberte ji a uložte.
+
+**Jak poznáte, že je hotovo:** Období má v tabulce skutečné hranice (10. 11. 2026 až 31. 12. 2027) a účetní
+rok 2027, tedy rok svého konce. Novou firmu bez období můžete založit rovnou v prodlouženém tvaru přes
+**Nové období** s účetním rokem konce.
+
+Aplikace prodloužení odmítne, když už existuje období roku konce (2027). Prázdné období nejprve smažte
+([§ 72.3.1](#7231-smazat-omylem-vznikle-obdobi)). Odmítne ho také, když k dosavadnímu roku období už
+existují potvrzené odpisy, příloha v účetní závěrce, přiznání k dani z příjmů právnických osob nebo úpravy
+základu daně. Všechny doklady s datem od vzniku do konce prodlouženého období patří do tohoto jednoho
+období. Další období aplikace založí od 1. 1. 2028 do 31. 12. 2028 (při uzávěrce krokem **Otevření nového
+roku** i při zaúčtování dokladu).
+
+Daňové důsledky prodlouženého období:
+
+- **Daň z příjmů právnických osob.** Zdaňovací období je totožné s prodlouženým účetním obdobím (§ 21a
+  písm. d) zákona o daních z příjmů). Podává se jedno přiznání za celé období, v aplikaci za rok konce
+  (2027), se skutečnými daty zdaňovacího období a typem zdaňovacího období **D**. Sazba daně a roční
+  konstanty se berou z roku, ve kterém období začalo. Výši a periodicitu záloh na další období ověřte,
+  aplikace je odvozuje z daně za celé prodloužené období bez přepočtu na dvanáct měsíců.
+- **Daňové odpisy.** Za prodloužené období se uplatní jeden roční daňový odpis. Majetek zařazený
+  20. 11. 2026 má první daňový odpis v roce 2027 ([Majetek](28_Majetek.md)).
+- **Účetní odpisy** běží po měsících za všechny měsíce období (u stroje zařazeného v listopadu 2026
+  od prosince 2026 do prosince 2027).
+- **Daňová ztráta.** Evidence daňových ztrát přesně rozlišuje jen celoroční zdaňovací období, stejně jako
+  u zkráceného prvního roku. Uplatnění ztráty z prodlouženého období v dalších letech aplikace zastaví
+  s upozorněním; odpočet ztráty v přiznání posuďte a vyplňte ručně.
 
 ### 72.3.1 Smazat omylem vzniklé období
 

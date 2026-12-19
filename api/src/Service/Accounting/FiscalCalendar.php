@@ -20,17 +20,95 @@ namespace MyInvoice\Service\Accounting;
  *
  * `monthIndex` = absolutní index měsíce `rok*12 + (měsíc-1)`, jak jej používají
  * měsíční strategie odpisů.
+ *
+ * Prodloužené první období (§ 3 odst. 2 ZoÚ: účetní jednotka vzniklá v posledních třech
+ * měsících roku smí první období ukončit až koncem následujícího roku, např. 10. 11. 2026 –
+ * 31. 12. 2027) nese label roku svého KONCE: za ten rok se podává přiznání a podle něj
+ * ho hledá uzávěrka, DPPO i odpisy. Kalendář s takovým obdobím ({@see withPeriods()})
+ * mapuje všechny dny i měsíce období na jeho label, `periodStart`/`periodEnd` labelu
+ * vrací skutečné hranice a sousední roky se o něj zkracují. Režim firmy (`startMonth`,
+ * `isCalendar`) se tím nemění. Rok bez prodlouženého období se chová přesně jako dřív.
  */
 final class FiscalCalendar
 {
     /**
      * @param int $startMonth 1..12 — měsíc počátku období
      * @param int $startDay   1..31 — den počátku (u hospodářského roku vždy 1)
+     * @param list<array{fiscal_year:int, starts_on:string, ends_on:string}> $extendedPeriods
+     *        období delší než rok ({@see withPeriods()}), vzestupně
      */
     public function __construct(
         private readonly int $startMonth = 1,
         private readonly int $startDay = 1,
+        private readonly array $extendedPeriods = [],
     ) {}
+
+    /**
+     * Kalendář doplněný o období delší než rok (prodloužené první období). Bere jen období
+     * s labelem roku konce podle základního kalendáře; jiný tvar (převzatá historie s
+     * labelem počátku) by mapování dnů rozbil, takže zůstane mimo a chová se jako dřív.
+     *
+     * @param list<array<string,mixed>> $periods řádky accounting_periods (fiscal_year, starts_on, ends_on)
+     */
+    public function withPeriods(array $periods): self
+    {
+        $base = $this->base();
+        $extended = [];
+        foreach ($periods as $p) {
+            $starts = substr((string) ($p['starts_on'] ?? ''), 0, 10);
+            $ends = substr((string) ($p['ends_on'] ?? ''), 0, 10);
+            if (!self::isLongerThanYear($starts, $ends)) {
+                continue;
+            }
+            $label = (int) ($p['fiscal_year'] ?? 0);
+            if ($label !== $base->fiscalYearOfDate($ends)) {
+                continue;
+            }
+            $extended[] = ['fiscal_year' => $label, 'starts_on' => $starts, 'ends_on' => $ends];
+        }
+        usort($extended, static fn (array $a, array $b): int => strcmp($a['starts_on'], $b['starts_on']));
+        return new self($this->startMonth, $this->startDay, $extended);
+    }
+
+    /** Stejný režim firmy bez prodloužených období (pravidelné roky). */
+    public function base(): self
+    {
+        return $this->extendedPeriods === [] ? $this : new self($this->startMonth, $this->startDay);
+    }
+
+    /** Období je delší než jeden rok (konec po dni před výročím začátku). */
+    public static function isLongerThanYear(string $startsOn, string $endsOn): bool
+    {
+        if (strlen($startsOn) < 10 || strlen($endsOn) < 10) {
+            return false;
+        }
+        $start = \DateTimeImmutable::createFromFormat('!Y-m-d', $startsOn);
+        if ($start === false) {
+            return false;
+        }
+        return $endsOn > $start->modify('+1 year -1 day')->format('Y-m-d');
+    }
+
+    /**
+     * Prodloužené období daného labelu, nebo null.
+     *
+     * @return array{fiscal_year:int, starts_on:string, ends_on:string}|null
+     */
+    public function extendedPeriod(int $fiscalYear): ?array
+    {
+        foreach ($this->extendedPeriods as $p) {
+            if ($p['fiscal_year'] === $fiscalYear) {
+                return $p;
+            }
+        }
+        return null;
+    }
+
+    /** @return list<array{fiscal_year:int, starts_on:string, ends_on:string}> */
+    public function extendedPeriods(): array
+    {
+        return $this->extendedPeriods;
+    }
 
     public static function calendar(): self
     {
@@ -103,6 +181,12 @@ final class FiscalCalendar
     /** Label (fiscal_year) období, do něhož spadá dané datum (Y-m-d). */
     public function fiscalYearOfDate(string $date): int
     {
+        $date = substr($date, 0, 10);
+        foreach ($this->extendedPeriods as $p) {
+            if ($date >= $p['starts_on'] && $date <= $p['ends_on']) {
+                return $p['fiscal_year'];
+            }
+        }
         $year = (int) substr($date, 0, 4);
         if ($this->isCalendar()) {
             return $year;
@@ -111,9 +195,17 @@ final class FiscalCalendar
         return $date < $boundary ? $year - 1 : $year;
     }
 
-    /** Label období, do něhož spadá absolutní index měsíce. */
+    /**
+     * Label období, do něhož spadá absolutní index měsíce. Měsíc začátku prodlouženého
+     * období patří celý jemu (odpisy a rozpouštění běží po celých měsících).
+     */
     public function fiscalYearOfMonthIndex(int $monthIndex): int
     {
+        foreach ($this->extendedPeriods as $p) {
+            if ($monthIndex >= self::monthIndexOf($p['starts_on']) && $monthIndex <= self::monthIndexOf($p['ends_on'])) {
+                return $p['fiscal_year'];
+            }
+        }
         $year = intdiv($monthIndex, 12);
         $month = ($monthIndex % 12) + 1;
         return $month < $this->startMonth ? $year - 1 : $year;
@@ -122,25 +214,70 @@ final class FiscalCalendar
     /** První absolutní index měsíce období daného labelu. */
     public function firstMonthIndex(int $fiscalYear): int
     {
-        return $fiscalYear * 12 + ($this->startMonth - 1);
+        $extended = $this->extendedPeriod($fiscalYear);
+        if ($extended !== null) {
+            return self::monthIndexOf($extended['starts_on']);
+        }
+        $index = $fiscalYear * 12 + ($this->startMonth - 1);
+        foreach ($this->extendedPeriods as $p) {
+            if ($index >= self::monthIndexOf($p['starts_on']) && $index <= self::monthIndexOf($p['ends_on'])) {
+                return self::monthIndexOf($p['ends_on']) + 1;
+            }
+        }
+        return $index;
     }
 
     /** Poslední absolutní index měsíce období daného labelu. */
     public function lastMonthIndex(int $fiscalYear): int
     {
-        return $this->firstMonthIndex($fiscalYear + 1) - 1;
+        $extended = $this->extendedPeriod($fiscalYear);
+        if ($extended !== null) {
+            return self::monthIndexOf($extended['ends_on']);
+        }
+        $index = ($fiscalYear + 1) * 12 + ($this->startMonth - 1) - 1;
+        foreach ($this->extendedPeriods as $p) {
+            if ($index >= self::monthIndexOf($p['starts_on']) && $index <= self::monthIndexOf($p['ends_on'])) {
+                return self::monthIndexOf($p['starts_on']) - 1;
+            }
+        }
+        return $index;
     }
 
     /** Počátek období (Y-m-d) daného labelu. */
     public function periodStart(int $fiscalYear): string
     {
-        return sprintf('%04d-%02d-%02d', $fiscalYear, $this->startMonth, $this->startDay);
+        $extended = $this->extendedPeriod($fiscalYear);
+        if ($extended !== null) {
+            return $extended['starts_on'];
+        }
+        $start = sprintf('%04d-%02d-%02d', $fiscalYear, $this->startMonth, $this->startDay);
+        foreach ($this->extendedPeriods as $p) {
+            if ($start >= $p['starts_on'] && $start <= $p['ends_on']) {
+                return (new \DateTimeImmutable($p['ends_on']))->modify('+1 day')->format('Y-m-d');
+            }
+        }
+        return $start;
     }
 
     /** Konec období (Y-m-d) daného labelu = počátek následujícího − 1 den. */
     public function periodEnd(int $fiscalYear): string
     {
-        $nextStart = new \DateTimeImmutable($this->periodStart($fiscalYear + 1));
-        return $nextStart->modify('-1 day')->format('Y-m-d');
+        $extended = $this->extendedPeriod($fiscalYear);
+        if ($extended !== null) {
+            return $extended['ends_on'];
+        }
+        $end = (new \DateTimeImmutable(sprintf('%04d-%02d-%02d', $fiscalYear + 1, $this->startMonth, $this->startDay)))
+            ->modify('-1 day')->format('Y-m-d');
+        foreach ($this->extendedPeriods as $p) {
+            if ($end >= $p['starts_on'] && $end <= $p['ends_on']) {
+                return (new \DateTimeImmutable($p['starts_on']))->modify('-1 day')->format('Y-m-d');
+            }
+        }
+        return $end;
+    }
+
+    private static function monthIndexOf(string $date): int
+    {
+        return ((int) substr($date, 0, 4)) * 12 + ((int) substr($date, 5, 2)) - 1;
     }
 }

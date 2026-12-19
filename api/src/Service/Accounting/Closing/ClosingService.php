@@ -65,6 +65,7 @@ use MyInvoice\Service\Stock\StockValuationMethod;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
 use MyInvoice\Service\Tax\Return\DppoReturnDataProvider;
 use MyInvoice\Service\Tax\Return\NonDeductibleCostsService;
+use MyInvoice\Service\Tax\Return\TaxPeriodShape;
 use PDO;
 use Psr\Log\LoggerInterface;
 
@@ -4124,7 +4125,7 @@ final class ClosingService
         }
         $endsOn = (string) $period['ends_on'];
         $fiscalYear = (int) $period['fiscal_year'];
-        $constants = $this->taxConstants->forYear($fiscalYear);
+        $constants = $this->taxConstants->forYear(TaxPeriodShape::constantsYear($period, $fiscalYear));
 
         $taxpayerType = $this->supplierTaxpayerType($supplierId);
         $notApplicable = $this->incomeTaxNotApplicable($supplierId);
@@ -4229,7 +4230,7 @@ final class ClosingService
             if ($data['period'] === null) {
                 return ['amount' => null, 'source' => null, 'reason' => null];
             }
-            $constants = $this->taxConstants->forYear($fiscalYear);
+            $constants = $this->taxConstants->forYear(TaxPeriodShape::constantsYear($data['period'], $fiscalYear));
             $result = $this->dppoCalc->compute($data, $inputs, $constants);
             $projection = $result['projection'] ?? null;
             $tax = !isset($data['nonprofit']) && is_array($projection) && ($projection['is_projection'] ?? false) === true

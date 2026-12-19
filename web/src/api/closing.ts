@@ -1,6 +1,7 @@
 import { api } from './client'
 import type { AccountingPeriod, ReportingSettings } from './accounting'
 import type { StockValuationMethod } from './stock'
+import type { FirstPeriodBoundsOptions } from '@/utils/accountingPeriod'
 
 export interface DeferredTax504Method {
   enabled: true
@@ -116,6 +117,11 @@ export interface ClosingPeriod extends Omit<AccountingPeriod, 'status'> {
    * zaúčtováním dokladu se starým datem), které server dovolí smazat.
    */
   deletable?: boolean
+  /**
+   * Jen u prvního otevřeného období: povolené konce pro jeho dnešní začátek a měsíc začátku
+   * účetního roku (§ 3 odst. 2 ZoÚ, prodloužené první období).
+   */
+  bounds_options?: FirstPeriodBoundsOptions
 }
 
 export interface PeriodStatusPayload {

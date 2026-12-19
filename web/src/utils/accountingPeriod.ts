@@ -31,3 +31,41 @@ export function accountingPeriodStatusClass(status: string): string {
   if (status === 'approved') return 'bg-purple-50 text-purple-700'
   return 'bg-neutral-100 text-neutral-500'
 }
+
+export interface FirstPeriodEnd {
+  ends_on: string
+  /** Label období s tímto koncem (rok konce). */
+  fiscal_year: number
+  prolonged: boolean
+}
+
+export interface FirstPeriodBoundsOptions {
+  fiscal_start_month: number
+  prolong_last_months: number
+  ends: FirstPeriodEnd[]
+}
+
+function isoDay(y: number, monthIndex: number, day: number): string {
+  return new Date(Date.UTC(y, monthIndex, day)).toISOString().slice(0, 10)
+}
+
+/**
+ * Povolené konce prvního účetního období pro daný začátek (§ 3 odst. 2 ZoÚ): řádný konec
+ * účetního roku začátku a, leží-li začátek v posledních `prolongLastMonths` měsících roku,
+ * i konec následujícího roku (prodloužené první období). Zrcadlí serverové
+ * FirstAccountingPeriodBounds::allowedEnds, aby formulář nabídl konce i pro nově zadaný
+ * začátek; o platnosti rozhoduje server.
+ */
+export function allowedFirstPeriodEnds(startsOn: string, fiscalStartMonth = 1, prolongLastMonths = 3): FirstPeriodEnd[] {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(startsOn)
+  if (!m) return []
+  const startMonth = fiscalStartMonth >= 1 && fiscalStartMonth <= 12 ? fiscalStartMonth : 1
+  const year = Number(m[1])
+  const label = startMonth > 1 && Number(m[2]) < startMonth ? year - 1 : year
+  const endOf = (fy: number) => isoDay(fy + 1, startMonth - 1, 0)
+  const ends: FirstPeriodEnd[] = [{ ends_on: endOf(label), fiscal_year: label, prolonged: false }]
+  if (startsOn >= isoDay(label + 1, startMonth - 1 - prolongLastMonths, 1)) {
+    ends.push({ ends_on: endOf(label + 1), fiscal_year: label + 1, prolonged: true })
+  }
+  return ends
+}

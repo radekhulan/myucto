@@ -414,6 +414,24 @@ final class UnsupportedCaseDetector
             return;
         }
 
+        if ($shape === TaxPeriodShape::LONG && ($period['is_first'] ?? false) === true
+            && self::isProlongedFirstPeriod((string) $period['starts_on'], (string) $period['ends_on'])) {
+            // Prodloužené první období (§ 3 odst. 2 ZoÚ) je zdaňovacím obdobím podle § 21a
+            // písm. d) ZDP: řádné přiznání typu „A" s typem zdaňovacího období „D".
+            $findings[] = [
+                'key' => 'tax_period_prolonged_first',
+                'severity' => self::SEVERITY_WARNING,
+                'message' => 'První účetní období ' . $period['starts_on'] . ' - ' . $period['ends_on']
+                    . ' je delší než dvanáct měsíců (prodloužené první období podle § 3 odst. 2 zákona '
+                    . 'o účetnictví). Je jedním zdaňovacím obdobím podle § 21a písm. d) ZDP: přiznání se '
+                    . 'podává jedno za celé období s typem zdaňovacího období „D". Zálohy na další období '
+                    . 'aplikace odvozuje z daně za celé období bez přepočtu na dvanáct měsíců.',
+                'action' => 'Ověřte výši a periodicitu záloh na následující zdaňovací období (§ 38a ZDP).',
+            ];
+
+            return;
+        }
+
         $findings[] = [
             'key' => 'tax_period_atypical',
             'severity' => self::SEVERITY_WARNING,
@@ -427,6 +445,23 @@ final class UnsupportedCaseDetector
             'action' => 'Přiznání za toto období podejte v portálu EPO ručně se správným typem '
                 . 'přiznání podle § 21a ZDP.',
         ];
+    }
+
+    /**
+     * Tvar prodlouženého prvního období: končí posledním dnem měsíce a trvá nejvýš
+     * patnáct měsíců (vznik v posledních třech měsících roku + celý následující rok,
+     * {@see \MyInvoice\Service\Accounting\FirstAccountingPeriodBounds}).
+     */
+    private static function isProlongedFirstPeriod(string $startsOn, string $endsOn): bool
+    {
+        $start = \DateTimeImmutable::createFromFormat('!Y-m-d', substr($startsOn, 0, 10));
+        $end = \DateTimeImmutable::createFromFormat('!Y-m-d', substr($endsOn, 0, 10));
+        if ($start === false || $end === false || $end->format('Y-m-d') !== $end->format('Y-m-t')) {
+            return false;
+        }
+        $earliest = $end->modify('+1 day')
+            ->modify('-' . (12 + \MyInvoice\Service\Accounting\FirstAccountingPeriodBounds::PROLONG_LAST_MONTHS) . ' months');
+        return $start >= $earliest;
     }
 
     /**

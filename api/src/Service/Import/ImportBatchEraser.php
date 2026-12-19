@@ -196,7 +196,7 @@ final class ImportBatchEraser
             return 'doklad má evidenci tržeb (EET)';
         }
         if ((string) $row['status'] !== 'draft') {
-            $year = (int) (new \DateTimeImmutable((string) ($row['tax_date'] ?: $row['issue_date'])))->format('Y');
+            $year = $this->retention->periodYearOfDate($supplierId, (string) ($row['tax_date'] ?: $row['issue_date']));
             try {
                 $this->retention->assertDeletable($supplierId, $year, 'Faktura ' . (string) ($row['varsymbol'] ?? $row['id']));
             } catch (RetentionViolationException $e) {

@@ -22,7 +22,7 @@ import DateInput from '@/components/ui/DateInput.vue'
 import EntryFormSettings from '@/components/accounting/EntryFormSettings.vue'
 import AverageEmployeesPanel from '@/components/accounting/AverageEmployeesPanel.vue'
 import { codeLabel } from '@/utils/codeLabel'
-import { accountingPeriodStatusClass } from '@/utils/accountingPeriod'
+import { accountingPeriodStatusClass, allowedFirstPeriodEnds, type FirstPeriodEnd } from '@/utils/accountingPeriod'
 
 // embedded = vykresleno jako záložka uvnitř ToolsPage.vue (Nástroje); hlavičku dodává obálka.
 defineProps<{ embedded?: boolean }>()
@@ -172,9 +172,10 @@ async function save() {
   }
 }
 
-// ── Začátek prvního období (firma vzniklá v průběhu roku, § 3 ZoÚ) ─────────
-// Server dovolí posunout jen začátek nejstaršího otevřeného období; tlačítko se
-// proto ukazuje jen u něj.
+// ── Hranice prvního období (firma vzniklá v průběhu roku, § 3 ZoÚ) ──────────
+// Server dovolí změnit jen hranice nejstaršího otevřeného období; tlačítko se
+// proto ukazuje jen u něj. Konec je buď řádný konec účetního roku, nebo u firmy
+// vzniklé v posledních třech měsících roku konec následujícího roku (§ 3 odst. 2).
 const firstPeriodId = computed(() => [...periods.value]
   .sort((a, b) => String(a.starts_on).localeCompare(String(b.starts_on)))[0]?.id ?? null)
 
@@ -185,13 +186,47 @@ function canChangeStart(p: ClosingPeriod): boolean {
 const startDialog = reactive({
   period: null as ClosingPeriod | null,
   starts_on: '',
+  ends_on: '',
   saving: false,
   error: '',
 })
 
+type EndOption = FirstPeriodEnd & { current: boolean }
+
+const endOptions = computed<EndOption[]>(() => {
+  const p = startDialog.period
+  if (!p) return []
+  const opts = p.bounds_options
+  const ends = allowedFirstPeriodEnds(
+    startDialog.starts_on,
+    opts?.fiscal_start_month ?? supplierStore.currentSupplier?.fiscal_year_start_month ?? 1,
+    opts?.prolong_last_months ?? 3,
+  ).map(e => ({ ...e, current: e.ends_on === p.ends_on }))
+  // Dosavadní konec mimo pravidla (převzatá historie) jde ponechat beze změny.
+  if (!ends.some(e => e.current)) {
+    ends.unshift({ ends_on: p.ends_on, fiscal_year: p.fiscal_year, prolonged: false, current: true })
+  }
+  return ends
+})
+
+const canProlong = computed(() => endOptions.value.some(e => e.prolonged))
+const selectedEnd = computed(() => endOptions.value.find(e => e.ends_on === startDialog.ends_on) ?? null)
+
+watch(endOptions, (options) => {
+  if (startDialog.period && !options.some(e => e.ends_on === startDialog.ends_on)) {
+    startDialog.ends_on = options.find(e => !e.prolonged)?.ends_on ?? options[0]?.ends_on ?? ''
+  }
+})
+
+function endOptionLabel(e: EndOption): string {
+  const key = e.prolonged ? 'accounting.periods.end_option_prolonged' : 'accounting.periods.end_option_regular'
+  return t(key, { date: formatDate(e.ends_on), year: e.fiscal_year })
+}
+
 function openStartDialog(p: ClosingPeriod) {
   startDialog.period = p
   startDialog.starts_on = p.starts_on
+  startDialog.ends_on = p.ends_on
   startDialog.saving = false
   startDialog.error = ''
 }
@@ -199,7 +234,12 @@ function openStartDialog(p: ClosingPeriod) {
 function startError(e: any): string {
   const err = e?.response?.data?.error
   const key = `accounting.periods.start_errors.${err?.code}`
-  if (err?.code && te(key)) return t(key, { count: err.entries_count ?? 0, date: formatDate(err.first_entry_date ?? '') })
+  if (err?.code && te(key)) {
+    return t(key, {
+      count: err.entries_count ?? 0,
+      date: formatDate(err.first_entry_date ?? err.last_entry_date ?? ''),
+    })
+  }
   return localizedError(e) || t('common.error')
 }
 
@@ -209,7 +249,13 @@ async function submitStartDialog() {
   startDialog.saving = true
   startDialog.error = ''
   try {
-    await accountingApi.updatePeriodStart(p.id, startDialog.starts_on, p.row_version)
+    // Prodloužený konec jde vždy s hranicemi (i když se nemění: začátek se mohl přesunout
+    // do předchozího roku), samotný začátek dosavadním tvarem požadavku.
+    if (startDialog.ends_on !== p.ends_on || selectedEnd.value?.prolonged) {
+      await accountingApi.updatePeriodBounds(p.id, startDialog.starts_on, startDialog.ends_on, p.row_version)
+    } else {
+      await accountingApi.updatePeriodStart(p.id, startDialog.starts_on, p.row_version)
+    }
     startDialog.period = null
     toast.success(t('common.saved'))
     await load()
@@ -570,7 +616,7 @@ function statusBadge(status: string): string {
       </div>
     </div>
 
-    <!-- Modal: začátek prvního období -->
+    <!-- Modal: hranice prvního období -->
     <div v-if="startDialog.period" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
       <div class="bg-surface rounded-xl shadow-lg max-w-md w-full p-5" data-test="period-start-dialog">
         <h3 class="text-lg font-semibold mb-3">{{ t('accounting.periods.change_start_title', { year: startDialog.period.fiscal_year }) }}</h3>
@@ -582,13 +628,20 @@ function statusBadge(status: string): string {
           </div>
           <div>
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.periods.ends_on') }}</label>
-            <div class="h-10 px-3 flex items-center text-sm text-neutral-500">{{ formatDate(startDialog.period.ends_on) }}</div>
+            <select v-model="startDialog.ends_on" data-test="period-end-select"
+              class="w-full h-10 px-2 border border-neutral-300 rounded-md text-sm bg-surface">
+              <option v-for="e in endOptions" :key="e.ends_on" :value="e.ends_on">{{ endOptionLabel(e) }}</option>
+            </select>
           </div>
+        </div>
+        <p v-if="canProlong" class="text-xs text-neutral-600 mb-3" data-test="period-prolong-hint">{{ t('accounting.periods.prolong_hint') }}</p>
+        <div v-if="selectedEnd?.prolonged" class="text-xs rounded-md bg-primary-50 text-primary-700 px-3 py-2 mb-3" data-test="period-prolong-tax">
+          {{ t('accounting.periods.prolong_tax_hint', { year: selectedEnd.fiscal_year }) }}
         </div>
         <div v-if="startDialog.error" class="text-sm text-danger-500 mb-3">{{ startDialog.error }}</div>
         <div class="flex flex-wrap justify-end gap-2">
           <button @click="startDialog.period = null" :class="btnOutline('neutral')">{{ t('common.cancel') }}</button>
-          <button @click="submitStartDialog" :disabled="startDialog.saving || !startDialog.starts_on" :class="btnFilled('primary')" data-test="period-start-save">
+          <button @click="submitStartDialog" :disabled="startDialog.saving || !startDialog.starts_on || !startDialog.ends_on" :class="btnFilled('primary')" data-test="period-start-save">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
             {{ t('common.save') }}
           </button>
