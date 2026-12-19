@@ -123,7 +123,7 @@ Ke každé připravené platbě vznikne ve vlastní transakci:
 
 - **zálohová faktura** odběratele s datem vystavení i DUZP ke dni platby, částkou platby s DPH, platebním VS = číslo zákazníka a číslem z výchozí řady zálohových faktur. Text a sazbu položky převezme z poslední zálohové faktury odběratele, bez ní z posledního daňového dokladu k platbě; jinak použije text „Záloha“ a výchozí sazbu platnou ke dni platby (neplátce DPH sazbu 0 %),
 - **spárování platby** se zálohou stejnou cestou jako ruční párování, včetně zaúčtování úhrady podle nastavení firmy,
-- u plátce DPH **daňový doklad k přijaté platbě** s DUZP ke dni platby, vystavený a uhrazený. Vzniká bez ohledu na volbu dokladu po úhradě zálohy v nastavení firmy, vyúčtovací faktura nevznikne.
+- u plátce DPH **daňový doklad k přijaté platbě** s datem vystavení i DUZP ke dni platby, vystavený a uhrazený. Vzniká bez ohledu na volbu dokladu po úhradě zálohy v nastavení firmy, vyúčtovací faktura nevznikne.
 
 Selže-li u platby kterýkoli krok, nevznikne u ní nic a výsledek uvede důvod. Ostatní platby se zpracují dál. Děkovný e-mail za úhradu se odběratelům neposílá ani se zapnutým automatickým poděkováním, platby jsou historické.
 

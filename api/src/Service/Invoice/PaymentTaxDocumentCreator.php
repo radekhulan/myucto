@@ -20,7 +20,9 @@ use PDO;
  * doklad s DUZP = den přijetí úplaty (§ 21 odst. 1). Tady vzniká jako DRAFT
  * `invoice_type = 'tax_document'`:
  *
- *   - parent_invoice_id = proforma, tax_date (DUZP) = paid_on platby
+ *   - parent_invoice_id = proforma, tax_date (DUZP) = issue_date = paid_on platby: doklad
+ *     zakládaný později (hromadně z výpisu, po spárování) nesmí dostat dnešní datum
+ *     vystavení, s ním by nesplnil lhůtu 15 dnů od přijetí úplaty (§ 28 odst. 4)
  *   - položky: jedna per sazba DPH proformy; částka platby (brutto) se rozdělí mezi
  *     sazby poměrně podle brutto vah položek proformy (largest-remainder na nejsilnější
  *     sazbě). DPH se počítá SHORA koeficientem (§ 37) — prices_include_vat = 1.
@@ -304,7 +306,7 @@ final class PaymentTaxDocumentCreator
                     reverse_charge, prices_include_vat, language,
                      supplier_order_number, note_above_items, note_below_items, advance_paid_amount, discount_percent, payment_method,
                     revenue_category_id, status, created_by)
-                 VALUES ("tax_document", ?, ?, ?, ?, ?, CURDATE(), ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, NULL, ?, 0, ?, ?, "draft", ?)'
+                 VALUES ("tax_document", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, NULL, ?, 0, ?, ?, "draft", ?)'
             );
             $stmt->execute([
                 (int) $proforma['id'],
@@ -312,6 +314,7 @@ final class PaymentTaxDocumentCreator
                 $proforma['project_id'],
                 (int) $proforma['supplier_id'],
                 $proforma['branding_profile_id'] ?? null,
+                (string) $payment['paid_on'],   // issue_date = den přijetí úplaty
                 (string) $payment['paid_on'],   // tax_date = DUZP = den přijetí úplaty
                 (string) $payment['paid_on'],   // due_date — uhrazeno, jen formální údaj
                 (int) $proforma['currency_id'],

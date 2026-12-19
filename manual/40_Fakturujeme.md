@@ -300,7 +300,10 @@ DUZP, ne datum vystavení.
 Zálohová faktura (proforma) je **výzva k platbě**, do výkazů DPH nevstupuje. Plátce
 DPH má povinnost vystavit **daňový doklad k přijaté platbě** (§ 28 odst. 2 ZDPH)
 s DUZP = den přijetí platby. MyÚčto ho u úhrady zálohové faktury vystaví jako
-koncept automaticky (bankovní párování) nebo na klik:
+koncept automaticky (bankovní párování) nebo na klik, s datem vystavení ke dni přijetí
+platby. Automatické založení po spárování platby zapnete v `Nastavení`, záložce
+**Fakturace**, volbou **Po úhradě zálohové faktury vystavit** → **Vždy daňový doklad
+k přijaté platbě**. Pro doklad platí:
 
 - DPH se počítá **shora koeficientem** (§ 37) a platba se rozdělí mezi sazby zálohy poměrně podle jejich vah,
 - doklad se čísluje v řadě faktur, do výkazů DPH / KH / Knihy DPH vstupuje v měsíci platby a vystavením je rovnou zaplacený,

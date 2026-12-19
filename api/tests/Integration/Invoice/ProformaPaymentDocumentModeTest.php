@@ -156,6 +156,11 @@ final class ProformaPaymentDocumentModeTest extends TestCase
 
             $payment = $this->payments->findPayment((int) $result['payment_id']);
             self::assertSame($result['tax_document_id'], $payment['tax_document_invoice_id'] ?? null);
+
+            // Datum vystavení i DUZP = den přijetí platby, ne den založení dokladu (§ 28 odst. 4).
+            $dates = $pdo->prepare('SELECT issue_date, tax_date FROM invoices WHERE id = ?');
+            $dates->execute([(int) $result['tax_document_id']]);
+            self::assertSame(['issue_date' => '2098-03-10', 'tax_date' => '2098-03-10'], $dates->fetch(PDO::FETCH_ASSOC));
         } finally {
             if ($originalVatStatus === null) {
                 $pdo->prepare(

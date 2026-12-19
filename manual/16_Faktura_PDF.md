@@ -323,7 +323,8 @@ rozpis má PDF. QR platba v PDF, e-mailu i upomínce zní vždy jen na zbývají
 
 Plátce DPH musí ke každé úplatě přijaté před uskutečněním plnění vystavit
 **daňový doklad k přijaté platbě** (§ 28 odst. 2 ZDPH) s DUZP = den přijetí
-platby. U částečné úhrady zálohové faktury ho MyÚčto vystaví jako koncept
+platby. Datum vystavení je také den přijetí platby, i když doklad vznikne později,
+takže splní lhůtu 15 dnů od přijetí úplaty. U částečné úhrady zálohové faktury ho MyÚčto vystaví jako koncept
 automaticky (bankovní párování) nebo na klik (zaškrtávátko v okně Částečná úhrada
 či tlačítko v boxu Platby):
 
