@@ -594,6 +594,7 @@ async function saveSupplier() {
       web: supplier.value.web,
       tagline: supplier.value.tagline,
       commercial_register: supplier.value.commercial_register,
+      commercial_register_en: supplier.value.commercial_register_en ?? null,
       legal_form: supplier.value.legal_form ?? null,
       default_prices_include_vat: supplier.value.default_prices_include_vat,
       default_rounding_mode: supplier.value.default_rounding_mode ?? 'auto',
@@ -1211,6 +1212,13 @@ async function confirmTaxRepDelete() {
               :placeholder="t('settings.commercial_register_placeholder')"
               class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
             <p class="text-xs text-neutral-500 mt-1">{{ t('settings.commercial_register_hint') }}</p>
+          </div>
+          <div class="md:col-span-2">
+            <label for="settings-commercial-register-en" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('settings.commercial_register_en') }}</label>
+            <input id="settings-commercial-register-en" v-model="supplier.commercial_register_en" type="text" maxlength="255"
+              :placeholder="t('settings.commercial_register_en_placeholder')" data-testid="settings-commercial-register-en"
+              class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+            <p class="text-xs text-neutral-500 mt-1">{{ t('settings.commercial_register_en_hint') }}</p>
           </div>
           <div id="settings-legal-form">
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('settings.legal_form') }}</label>

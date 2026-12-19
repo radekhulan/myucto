@@ -27,6 +27,7 @@ use MyInvoice\Service\Oss\OssInvoiceClause;
 use MyInvoice\Service\Qr\PaymentQrDueDate;
 use MyInvoice\Service\Qr\QrPaymentGenerator;
 use MyInvoice\Service\Signing\Pdf\PdfSigningService;
+use MyInvoice\Service\Supplier\SupplierCommercialRegister;
 use MyInvoice\Service\Vat\VatStatusService;
 use Twig\Environment;
 use Twig\Loader\FilesystemLoader;
@@ -328,6 +329,7 @@ final class InvoicePdfRenderer
         if (($invoice['status'] ?? 'draft') === 'draft' || empty($invoice['supplier_snapshot'])) {
             $supplierData = $this->applyLiveBrandingProfile($supplierData, $invoice);
         }
+        $supplierData = SupplierCommercialRegister::forLanguage($supplierData, $invoice['language'] ?? null);
         $clientData   = $this->resolveClient($invoice);
         $bankData     = $this->resolveBank($invoice);
         $eetRecords = new EetReceiptRecords($this->db);

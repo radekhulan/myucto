@@ -713,6 +713,8 @@ final class SettingsAction
         $allowed = [
             'company_name', 'display_name', 'street', 'city', 'zip', 'country_id',
             'ic', 'dic', 'is_vat_payer', 'is_identified', 'email', 'phone', 'web', 'tagline', 'commercial_register',
+            // Anglické znění zápisu v rejstříku pro doklady v angličtině (#486).
+            'commercial_register_en',
             // Právní forma (kód ARES, např. 112 s.r.o., 141 o.p.s.): DPPO podle ní určuje osobní
             // společnost (ř. 201) a vyloučení odečtu ztráty (§ 34 odst. 3 ZDP).
             'legal_form',
@@ -1282,6 +1284,18 @@ final class SettingsAction
                 }
                 $body['self_copy'] = $clean === [] ? null : json_encode($clean, JSON_UNESCAPED_UNICODE);
             }
+        }
+        if (array_key_exists('commercial_register_en', $body)) {
+            if ($body['commercial_register_en'] !== null && !is_string($body['commercial_register_en'])) {
+                return Json::error($response, 'validation_failed', 'commercial_register_en musí být text.', 400);
+            }
+            $registerEn = trim((string) $body['commercial_register_en']);
+            if (mb_strlen($registerEn) > 255) {
+                return Json::error($response, 'validation_failed', 'Zápis v rejstříku anglicky může mít nejvýše 255 znaků.', 400, [
+                    'fields' => ['commercial_register_en' => ['Nejvýše 255 znaků.']],
+                ]);
+            }
+            $body['commercial_register_en'] = $registerEn === '' ? null : $registerEn;
         }
         $paymentQrBody = [];
         foreach (SupplierPaymentQrSettingsRepository::FIELDS as $field) {

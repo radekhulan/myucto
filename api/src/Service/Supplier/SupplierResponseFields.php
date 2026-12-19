@@ -39,7 +39,7 @@ final class SupplierResponseFields
         'accounting_profile_recommendation', 'is_vat_payer', 'vat_status_history',
         'accounting_framework', 'accounting_framework_history', 'tax_accounting_decree_effective',
         'tax_accounting_decree_is_derived', 'is_identified', 'email', 'phone', 'web', 'tagline',
-        'commercial_register', 'default_currency_id', 'default_currency', 'default_vat_rate_id',
+        'commercial_register', 'commercial_register_en', 'default_currency_id', 'default_currency', 'default_vat_rate_id',
         'default_payment_due_days', 'default_payment_due_unit', 'default_prices_include_vat',
         'default_rounding_mode', 'default_note_below_items_enabled', 'default_note_below_items_cs',
         'default_note_below_items_en', 'default_hourly_rate', 'auto_send_reminders',

@@ -243,6 +243,7 @@ export interface Supplier {
   web: string | null
   tagline: string | null
   commercial_register: string | null
+  commercial_register_en?: string | null
   default_currency_id: number
   default_currency: string
   default_vat_rate_id: number

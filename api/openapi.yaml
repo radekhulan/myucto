@@ -63656,6 +63656,7 @@ components:
         phone: { type: [string, "null"] }
         web: { type: [string, "null"] }
         tagline: { type: [string, "null"], description: "Podtitulek v patičce PDF a e-mailů" }
+        commercial_register_en: { type: [string, "null"], maxLength: 255, description: "Zápis v obchodním rejstříku anglicky (#486) pro doklady v angličtině. Prázdný text se ukládá jako null a anglický doklad pak tiskne české znění commercial_register. ISDOC nese vždy české znění." }
         default_currency_id: { type: integer }
         default_payment_due_days: { type: integer, minimum: 0, maximum: 4294967295, description: "Počet dnů nebo měsíců podle default_payment_due_unit. Nula znamená splatnost ihned; vyžaduje zápis settings.invoice_defaults." }
         default_payment_due_unit: { type: string, enum: [days, month], description: "Jednotka výchozí splatnosti; vyžaduje zápis settings.invoice_defaults." }
@@ -63867,6 +63868,7 @@ components:
           format: date
           description: "Účinnost změny režimu; musí připadat na 1. ledna. Přechod fyzické osoby z účetnictví na daňovou evidenci je povolen až po 5 po sobě jdoucích účetních obdobích (§ 4 odst. 7 ZoÚ)."
         commercial_register: { type: [string, "null"], description: "Spisová značka u rejstříkového soudu (doplňuje ARES enricher)" }
+        commercial_register_en: { type: [string, "null"], description: "Zápis v obchodním rejstříku anglicky pro doklady v angličtině; null = anglický doklad tiskne commercial_register." }
         email: { type: [string, "null"], format: email }
         phone: { type: [string, "null"] }
         web: { type: [string, "null"] }

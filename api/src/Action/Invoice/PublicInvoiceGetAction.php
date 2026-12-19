@@ -119,6 +119,8 @@ final class PublicInvoiceGetAction
     ): array {
         $pick = static fn (array $src, array $keys): array =>
             array_intersect_key($src, array_flip($keys));
+        // Zápis v rejstříku v jazyce dokladu, stejně jako PDF (#486).
+        $supplier = \MyInvoice\Service\Supplier\SupplierCommercialRegister::forLanguage($supplier, $invoice['language'] ?? null);
 
         $publicInvoice = $pick($invoice, [
             'varsymbol', 'payment_varsymbol', 'invoice_type', 'status', 'payment_status', 'language',

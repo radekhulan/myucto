@@ -124,6 +124,7 @@ final class SnapshotBuilder
             'web'          => $row['web'],
             'tagline'      => $row['tagline'] ?? null,
             'commercial_register' => $row['commercial_register'] ?? null,
+            'commercial_register_en' => $row['commercial_register_en'] ?? null,
         ];
 
         $profile = $this->effectiveBrandingProfile($supplierId, $brandingProfileId);

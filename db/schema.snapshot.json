@@ -1381,7 +1381,8 @@
         "2475_purchase_invoice_text_rows.sql",
         "2476_payroll_daily_plan_import_rows.sql",
         "2477_chart_standard_synthetic_accounts.sql",
-        "2478_chart_504_standard_accounts.sql"
+        "2478_chart_504_standard_accounts.sql",
+        "2479_invoice_texts.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -30354,6 +30355,7 @@
                 "client_ai_extraction_enabled": "tinyint(1) NOT NULL DEFAULT 0",
                 "client_ai_extraction_monthly_limit": "int(10) unsigned NOT NULL DEFAULT 100",
                 "commercial_register": "varchar(255) NULL DEFAULT NULL",
+                "commercial_register_en": "varchar(255) NULL DEFAULT NULL",
                 "company_name": "varchar(190) NOT NULL",
                 "country_id": "smallint(5) unsigned NOT NULL",
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
