@@ -1246,6 +1246,10 @@ export const invoicesApi = {
   /** Interní štítky celou sadou — i u vystavené a zaúčtované faktury, nejsou účetním údajem. */
   setTags: (id: number, tags: string[]) =>
     api.post<Invoice>(`/invoices/${id}/tags`, { tags }).then(r => r.data),
+  /** Dříve použité popisy položek firmy pro našeptávač v editoru (volba firmy, migrace 2480). */
+  itemDescriptions: (q: string, limit = 8, signal?: AbortSignal) =>
+    api.get<{ description: string }[]>('/invoices/item-descriptions', { params: { q, limit }, signal })
+      .then(r => r.data.map(row => row.description)),
   /**
    * Vrátí náhled, jaké číslo faktura dostane při Vystavení (BEZ inkrementu counteru).
    * Používá se v editoru jako placeholder „automaticky: JD2026-01".

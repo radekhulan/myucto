@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import StockDescriptionField from '../StockDescriptionField.vue'
@@ -61,5 +61,103 @@ describe('StockDescriptionField', () => {
     await nextTick()
     expect(enter.defaultPrevented).toBe(true)
     expect(w.emitted('select')).toEqual([[1]])
+  })
+})
+
+// Našeptávač dříve použitých popisů (volba firmy): bez volby pole beze změny, s volbou
+// nabídne popisy za skladovými kartami a Enter je vezme jen po výběru šipkou.
+describe('StockDescriptionField – dříve použité popisy', () => {
+  const texts = ['Servis kotle, roční prohlídka', 'Servis tepelného čerpadla']
+
+  function key(el: Element, name: string) {
+    const event = new KeyboardEvent('keydown', { key: name, cancelable: true, bubbles: true })
+    el.dispatchEvent(event)
+    return event
+  }
+
+  it('bez volby nic nenačítá a šipka ani Enter se nezachytí', async () => {
+    vi.useFakeTimers()
+    try {
+      wrapper = mount(StockDescriptionField, {
+        attachTo: document.body,
+        props: { description: '', stockItemId: null, multiline: true, textSuggestions: texts },
+      })
+      const textarea = wrapper.find('textarea')
+      await textarea.setValue('Servis')
+      vi.advanceTimersByTime(1000)
+      await nextTick()
+      expect(wrapper.emitted('suggest')).toBeUndefined()
+      expect(document.body.querySelector('[role="listbox"]')).toBeNull()
+      expect(key(textarea.element, 'ArrowDown').defaultPrevented).toBe(false)
+      expect(key(textarea.element, 'Enter').defaultPrevented).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('bez skladu nabídne popisy, Enter bez výběru zalomí řádek a šipka s Enterem popis vyplní', async () => {
+    vi.useFakeTimers()
+    try {
+      wrapper = mount(StockDescriptionField, {
+        attachTo: document.body,
+        props: { description: '', stockItemId: null, multiline: true, textSuggest: true, textSuggestionsLabel: 'Dříve použité' },
+      })
+      const textarea = wrapper.find('textarea')
+      await textarea.setValue('S')
+      vi.advanceTimersByTime(400)
+      expect(wrapper.emitted('suggest')).toBeUndefined()
+      await textarea.setValue('Servis')
+      vi.advanceTimersByTime(400)
+      expect(wrapper.emitted('suggest')).toEqual([['Servis']])
+
+      await wrapper.setProps({ description: 'Servis', textSuggestions: texts })
+      const items = Array.from(document.body.querySelectorAll<HTMLElement>('[data-test="description-suggestion"]'))
+      expect(items.map(el => el.textContent?.trim())).toEqual(texts)
+      expect(document.body.textContent).toContain('Dříve použité')
+
+      expect(key(textarea.element, 'Enter').defaultPrevented).toBe(false)
+      expect(wrapper.emitted('update:description')?.at(-1)).toEqual(['Servis'])
+
+      expect(key(textarea.element, 'ArrowDown').defaultPrevented).toBe(true)
+      expect(key(textarea.element, 'ArrowDown').defaultPrevented).toBe(true)
+      await nextTick()
+      expect(key(textarea.element, 'Enter').defaultPrevented).toBe(true)
+      expect(wrapper.emitted('update:description')?.at(-1)).toEqual([texts[1]])
+      expect(wrapper.emitted('select')).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('se skladem zůstanou karty první a Enter na kartě vybere kartu', async () => {
+    wrapper = mount(StockDescriptionField, {
+      attachTo: document.body,
+      props: { description: 'Se', stockItemId: null, stockEnabled: true, multiline: true, options, textSuggest: true, textSuggestions: texts },
+    })
+    const textarea = wrapper.find('textarea')
+    await textarea.trigger('focus')
+    await nextTick()
+    const labels = optionButtons().map(el => el.textContent?.trim() ?? '')
+    expect(labels.slice(0, 3).every((label, i) => label.includes(options[i].label))).toBe(true)
+    expect(labels.slice(3)).toEqual(texts)
+
+    expect(key(textarea.element, 'Enter').defaultPrevented).toBe(true)
+    expect(wrapper.emitted('select')).toEqual([[1]])
+    expect(wrapper.emitted('update:description')).toBeUndefined()
+  })
+
+  it('se skladem šipkou za kartami vybere dříve použitý popis', async () => {
+    wrapper = mount(StockDescriptionField, {
+      attachTo: document.body,
+      props: { description: 'Se', stockItemId: null, stockEnabled: true, multiline: true, options, textSuggest: true, textSuggestions: texts },
+    })
+    const textarea = wrapper.find('textarea')
+    await textarea.trigger('focus')
+    await nextTick()
+    for (let i = 0; i < 3; i++) key(textarea.element, 'ArrowDown')
+    await nextTick()
+    expect(key(textarea.element, 'Enter').defaultPrevented).toBe(true)
+    expect(wrapper.emitted('update:description')).toEqual([[texts[0]]])
+    expect(wrapper.emitted('select')).toBeUndefined()
   })
 })

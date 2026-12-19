@@ -284,6 +284,8 @@ export interface Supplier {
   dashboard_work_reports: boolean
   /** Interní štítky na fakturách a šablonách pravidelné fakturace (migrace 2349), výchozí vypnuto. */
   tags_enabled: boolean
+  /** Našeptávač dříve použitých popisů položek v editoru vystavené faktury (migrace 2480), výchozí vypnuto. */
+  invoice_item_description_suggest?: boolean
   /**
    * Datum přijetí u importovaných přijatých dokladů (migrace 1848). 'issue_date' =
    * datum z dokladu (vystavení, jinak DUZP) — výchozí; 'import_date' = den importu.

@@ -105,6 +105,9 @@ final class MeAction
             // Interní štítky (migrace 2349), výchozí vypnuto i bez migrace.
             $tagsSelect = $this->db->hasColumn('supplier', 'tags_enabled')
                 ? 'tags_enabled' : '0 AS tags_enabled';
+            // Našeptávač popisů položek v editoru faktury (migrace 2480), výchozí vypnuto i bez migrace.
+            $descriptionSuggestSelect = $this->db->hasColumn('supplier', 'invoice_item_description_suggest')
+                ? 'invoice_item_description_suggest' : '0 AS invoice_item_description_suggest';
             $stockFifoSelect = $this->db->hasColumn('supplier', 'stock_fifo_from')
                 ? 'stock_fifo_from' : 'NULL AS stock_fifo_from';
             $stockFifoAccountingSelect = $this->db->hasColumn('supplier', 'stock_fifo_accounting_from')
@@ -127,13 +130,14 @@ final class MeAction
                 . ':hourly-rate:' . $hourlyRateSelect
                 . ':dashboard-work-reports:' . $dashboardWorkReportsSelect
                 . ':tags:' . $tagsSelect
+                . ':description-suggest:' . $descriptionSuggestSelect
                 . ':stock-fifo:' . $stockFifoSelect
                 . ':stock-fifo-accounting:' . $stockFifoAccountingSelect
                 . ':' . ($lineDiscountSelect === 'invoice_pdf_show_line_discount' ? '1' : '0');
             $suppliers = (array) $this->cache->remember(
                 EntityCache::GROUP_SUPPLIER,
                 $cacheKey,
-                function () use ($where, $params, $ossSelect, $simplifiedSelect, $lineDiscountSelect, $workReportSelect, $hourlyRateSelect, $dashboardWorkReportsSelect, $tagsSelect, $stockFifoSelect, $stockFifoAccountingSelect): array {
+                function () use ($where, $params, $ossSelect, $simplifiedSelect, $lineDiscountSelect, $workReportSelect, $hourlyRateSelect, $dashboardWorkReportsSelect, $tagsSelect, $descriptionSuggestSelect, $stockFifoSelect, $stockFifoAccountingSelect): array {
                     $stmt = $this->db->pdo()->prepare(
                         // dic + adresa: dashboard pod názvem firmy vypisuje identifikaci
                         // (IČ · DIČ · adresa) na jeden řádek — bez nich by musel dělat
@@ -142,7 +146,7 @@ final class MeAction
                                 is_vat_payer, is_identified, taxpayer_type,
                                 default_payment_due_days, default_payment_due_unit, default_prices_include_vat, default_rounding_mode,
                                 allow_refund_invoices, auto_send_reminders, payment_thanks_enabled, payment_thanks_default_checked,
-                                ' . $lineDiscountSelect . ', ' . $workReportSelect . ', ' . $hourlyRateSelect . ', ' . $dashboardWorkReportsSelect . ', ' . $tagsSelect . ',
+                                ' . $lineDiscountSelect . ', ' . $workReportSelect . ', ' . $hourlyRateSelect . ', ' . $dashboardWorkReportsSelect . ', ' . $tagsSelect . ', ' . $descriptionSuggestSelect . ',
                                 ' . $simplifiedSelect . ',
                                 accounting_mode, accounting_enabled, payroll_enabled, stock_enabled, ' . $stockFifoSelect . ', ' . $stockFifoAccountingSelect . ',
                                 dimensions_enabled, fiscal_year_start_month, ' . $ossSelect . ',
@@ -264,6 +268,8 @@ final class MeAction
             $s['dashboard_work_reports'] = (bool) ($s['dashboard_work_reports'] ?? true);
             // Interní štítky (migrace 2349): vypnuto skryje štítky v editoru, detailu i seznamech.
             $s['tags_enabled'] = (bool) ($s['tags_enabled'] ?? false);
+            // Našeptávač dříve použitých popisů položek v editoru vystavené faktury (migrace 2480).
+            $s['invoice_item_description_suggest'] = (bool) ($s['invoice_item_description_suggest'] ?? false);
             $s['invoice_pdf_show_line_discount'] = (bool) ($s['invoice_pdf_show_line_discount'] ?? false);
             // Per-faktura přepínač upomínek v editoru se skryje, když dodavatel auto-upomínky nemá.
             $s['auto_send_reminders']      = (bool) ($s['auto_send_reminders'] ?? true);

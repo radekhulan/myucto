@@ -264,6 +264,20 @@ describe('Nastavení — drobné volby fakturace', () => {
     }
   })
 
+  it('našeptávač popisů položek je výchozí vypnutý a zapnutí se uloží', async () => {
+    m.getSupplier.mockResolvedValue({ ...SUPPLIER })
+    const wrapper = await mountSettings('documents')
+    try {
+      const suggest = wrapper.get<HTMLInputElement>('[data-test="invoice-item-description-suggest"]')
+      expect(suggest.element.checked).toBe(false)
+      await suggest.setValue(true)
+      await wrapper.findAll('button').find(b => b.text() === 'settings.save_supplier')!.trigger('click')
+      await flushPromises()
+      expect(m.updateSupplier).toHaveBeenCalledWith(expect.objectContaining({ invoice_item_description_suggest: true }))
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })
 
 describe('Nastavení — podoba výkazu práce', () => {

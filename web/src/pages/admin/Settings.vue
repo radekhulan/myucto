@@ -73,6 +73,7 @@ function syncSupplierStore(s: Supplier) {
     dimensions_enabled: s.dimensions_enabled ?? false,
     dashboard_work_reports: s.dashboard_work_reports ?? true,
     tags_enabled: s.tags_enabled ?? false,
+    invoice_item_description_suggest: s.invoice_item_description_suggest ?? false,
   })
 }
 
@@ -601,6 +602,7 @@ async function saveSupplier() {
       credit_note_auto_offset: supplier.value.credit_note_auto_offset ?? false,
       dashboard_work_reports: supplier.value.dashboard_work_reports ?? true,
       tags_enabled: supplier.value.tags_enabled ?? false,
+      invoice_item_description_suggest: supplier.value.invoice_item_description_suggest ?? false,
       ...(auth.canWrite('settings.invoice_defaults') ? {
         default_payment_due_days: supplier.value.default_payment_due_days,
         default_payment_due_unit: supplier.value.default_payment_due_unit,
@@ -1269,6 +1271,13 @@ async function confirmTaxRepDelete() {
               <span class="font-medium">{{ t('settings.tags_enabled') }}</span>
             </label>
             <p class="text-xs text-neutral-500 mt-1 ml-6">{{ t('settings.tags_enabled_hint') }}</p>
+          </div>
+          <div class="md:col-span-2">
+            <label class="flex items-center gap-2 text-sm">
+              <input v-model="supplier.invoice_item_description_suggest" type="checkbox" class="rounded border-neutral-300 text-primary-600" data-test="invoice-item-description-suggest" />
+              <span class="font-medium">{{ t('settings.invoice_item_description_suggest') }}</span>
+            </label>
+            <p class="text-xs text-neutral-500 mt-1 ml-6">{{ t('settings.invoice_item_description_suggest_hint') }}</p>
           </div>
           <PdfAppearanceSettings v-if="auth.canWrite('settings.branding')" class="md:col-span-2" :model-value="supplier" part="main"
             @change="Object.assign(supplier, $event)" />

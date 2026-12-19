@@ -5840,6 +5840,34 @@ paths:
               schema: { type: array, items: { $ref: '#/components/schemas/EntityTag' } }
         '403': { description: Klientské roli nejsou interní štítky dostupné. }
         '422': { description: Neplatný dotaz. }
+  /api/v1/invoices/item-descriptions:
+    get:
+      tags: [Invoices]
+      summary: Našeptávání dříve použitých popisů položek
+      description: |
+        Popisy řádků zboží a služeb z posledních 500 dokladů firmy, které obsahují hledaný text,
+        nejnovější použití první. Slouží editoru vystavené faktury. Firma ho zapíná volbou
+        `invoice_item_description_suggest`; bez ní endpoint vrací prázdný seznam.
+        Vyžaduje oprávnění `invoices` ke čtení.
+      parameters:
+        - $ref: '#/components/parameters/SupplierIdHeader'
+        - { in: query, name: q, schema: { type: string, maxLength: 100 }, description: "Hledaný text (část popisu). Kratší než 2 znaky vrátí prázdný seznam." }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 20, default: 10 }, description: "Nejvyšší počet popisů (větší hodnota se omezí na 20)." }
+      responses:
+        '200':
+          description: Dříve použité popisy
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [description]
+                  properties:
+                    description: { type: string }
+        '403': { description: Klientské roli nejsou popisy položek firmy dostupné. }
+        '422': { description: Neplatný dotaz. }
+
   /api/v1/invoices:
     get:
       tags: [Invoices]
@@ -63669,6 +63697,7 @@ components:
         allow_refund_invoices: { type: boolean, default: false, description: "Vyúčtování s výsledkem k vyplacení (migrace 1937): faktura s aspoň jedním kladným řádkem smí skončit zápornou částkou k úhradě (dlužíme zákazníkovi). Proforma nikdy." }
         dashboard_work_reports: { type: boolean, default: true, description: "Zobrazovat na úvodní stránce Výkazy práce, tedy rozpracované koncepty vystavených faktur k doplnění (migrace 2312)." }
         tags_enabled: { type: boolean, default: false, description: "Interní štítky na vystavených fakturách a šablonách pravidelné fakturace (migrace 2349). Vypnuto skryje štítky v aplikaci; API štítků funguje dál." }
+        invoice_item_description_suggest: { type: boolean, default: false, description: "Editor vystavené faktury nabízí v popisu položky dříve použité popisy firmy (`GET /api/v1/invoices/item-descriptions`). Výběr vyplní jen popis řádku (migrace 2480)." }
         default_note_below_items_enabled: { type: boolean, default: false, description: "Předvyplňovat poznámku pod položkami na nově zakládaných vystavených dokladech (#79, migrace 1855). Text se vybírá podle jazyka dokladu, ne podle měny; doplní se jen tehdy, když POST /api/v1/invoices klíč `note_below_items` vůbec nepošle." }
         default_note_below_items_cs: { type: [string, "null"], maxLength: 5000, description: "Výchozí text poznámky pod položkami pro doklady v češtině. Prázdný text se ukládá jako null." }
         default_note_below_items_en: { type: [string, "null"], maxLength: 5000, description: "Výchozí text poznámky pod položkami pro doklady v angličtině. Prázdný text se ukládá jako null." }
@@ -63889,6 +63918,7 @@ components:
         allow_refund_invoices: { type: boolean, default: false, description: "Vyúčtování s výsledkem k vyplacení (migrace 1937): faktura smí skončit zápornou částkou k úhradě, pokud má aspoň jeden kladný řádek." }
         dashboard_work_reports: { type: boolean, default: true, description: "Zobrazovat na úvodní stránce Výkazy práce, tedy rozpracované koncepty vystavených faktur k doplnění (migrace 2312)." }
         tags_enabled: { type: boolean, default: false, description: "Interní štítky na vystavených fakturách a šablonách pravidelné fakturace (migrace 2349). Vypnuto skryje štítky v aplikaci; API štítků funguje dál." }
+        invoice_item_description_suggest: { type: boolean, default: false, description: "Editor vystavené faktury nabízí v popisu položky dříve použité popisy firmy (`GET /api/v1/invoices/item-descriptions`). Výběr vyplní jen popis řádku (migrace 2480)." }
         default_note_below_items_enabled: { type: boolean, default: false, description: "Předvyplňovat poznámku pod položkami na nově zakládaných vystavených dokladech (#79, migrace 1855). Vypnuto = nic se nepředvyplňuje." }
         default_note_below_items_cs: { type: [string, "null"], maxLength: 5000, description: "Výchozí text poznámky pod položkami pro doklady v češtině (invoices.language='cs')." }
         default_note_below_items_en: { type: [string, "null"], maxLength: 5000, description: "Výchozí text poznámky pod položkami pro doklady v angličtině (invoices.language='en')." }

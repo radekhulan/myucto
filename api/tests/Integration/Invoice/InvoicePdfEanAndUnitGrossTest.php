@@ -65,15 +65,18 @@ final class InvoicePdfEanAndUnitGrossTest extends StockTestCase
         $before = $this->read($settings->getSupplier($request, new Response()));
         self::assertFalse($before['invoice_pdf_show_ean']);
         self::assertFalse($before['invoice_pdf_show_unit_price_with_vat']);
+        self::assertFalse($before['invoice_item_description_suggest']);
 
         $res = $settings->updateSupplier($request->withParsedBody([
             'invoice_pdf_show_ean' => true,
             'invoice_pdf_show_unit_price_with_vat' => true,
+            'invoice_item_description_suggest' => true,
         ]), new Response());
         self::assertSame(200, $res->getStatusCode(), (string) $res->getBody());
         $after = $this->read($settings->getSupplier($request, new Response()));
         self::assertTrue($after['invoice_pdf_show_ean']);
         self::assertTrue($after['invoice_pdf_show_unit_price_with_vat']);
+        self::assertTrue($after['invoice_item_description_suggest']);
     }
 
     // ── snímek EAN ─────────────────────────────────────────────────────────
