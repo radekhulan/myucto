@@ -29,6 +29,7 @@ final class TaxAdvanceScheduleServiceTest extends TestCase
     private TaxAdvanceScheduleRepository $repo;
     private TaxAdvanceOverrideRepository $overrides;
     private TaxReturnRepository $returns;
+    private \MyInvoice\Service\Tax\Return\TaxReturnService $taxReturns;
     private int $supplierId = 0;
     private bool $inTx = false;
 
@@ -45,6 +46,7 @@ final class TaxAdvanceScheduleServiceTest extends TestCase
             $this->repo = $c->get(TaxAdvanceScheduleRepository::class);
             $this->overrides = $c->get(TaxAdvanceOverrideRepository::class);
             $this->returns = $c->get(TaxReturnRepository::class);
+            $this->taxReturns = $c->get(\MyInvoice\Service\Tax\Return\TaxReturnService::class);
         } catch (\Throwable $e) {
             $this->markTestSkipped('DI nedostupné: ' . $e->getMessage());
         }
@@ -417,6 +419,98 @@ final class TaxAdvanceScheduleServiceTest extends TestCase
         // Ruční hodnota zůstala nedotčená — NEpřepsáno na 40000.
         self::assertSame(45000.0, (float) $row['inputs']['tax_paid_advances']);
         self::assertSame((int) $created['row_version'], (int) $row['row_version']);
+    }
+
+    /**
+     * Předvyplnění z dřívějšího párování (první záloha) další spárovaná záloha zvýší: v přiznání
+     * jinak zůstala částka z poloviny roku a doplatek daně vyšel o zbylé zálohy vyšší.
+     */
+    public function testEarlierAutoPrefillGrowsWithNextMatchedAdvance(): void
+    {
+        $result = ['next_advances' => ['regime' => 'quarterly', 'count' => 4, 'amount' => 50000.0, 'total' => 200000.0]];
+        $this->service->generateFromReturn($this->supplierId, 2100, 'po', null, $result);
+        $this->seedBankAccount('1000000005', '0100');
+        $stmtId = $this->seedStatement('1000000005', '0100');
+        $this->seedTransaction($stmtId, '2101-06-14', -50000.0, '12345678');
+        $taxReturns = $this->taxReturns;
+
+        $this->returns->create($this->supplierId, 2101, 'po', [], null);
+        $first = $taxReturns->matchAdvancePayments($this->supplierId, 2101, 'po');
+        self::assertSame(['tax'], $first['applied']);
+        $row = $this->returns->find($this->supplierId, 2101, 'po');
+        self::assertSame(50000.0, (float) $row['inputs']['tax_paid_advances']);
+
+        $this->seedTransaction($stmtId, '2101-09-14', -50000.0, '12345678');
+        $second = $taxReturns->matchAdvancePayments($this->supplierId, 2101, 'po');
+        self::assertSame(['tax'], $second['applied']);
+        self::assertSame(100000.0, (float) $this->returns->find($this->supplierId, 2101, 'po')['inputs']['tax_paid_advances']);
+    }
+
+    /**
+     * Přiznání uložené před značkou předvyplnění: částka rovná součtu prvních jistých záloh je
+     * dřívější předvyplnění a zvýší se. Jiná (ruční) částka zůstane a vrátí se jako návrh.
+     */
+    public function testLegacyPrefillEqualToEarlierAdvancesIsRaised(): void
+    {
+        $result = ['next_advances' => ['regime' => 'quarterly', 'count' => 4, 'amount' => 50000.0, 'total' => 200000.0]];
+        $this->service->generateFromReturn($this->supplierId, 2100, 'po', null, $result);
+        $this->seedBankAccount('1000000005', '0100');
+        $stmtId = $this->seedStatement('1000000005', '0100');
+        $this->seedTransaction($stmtId, '2101-06-14', -50000.0, '12345678');
+        $this->seedTransaction($stmtId, '2101-09-14', -50000.0, '12345678');
+        $this->seedTransaction($stmtId, '2101-12-14', -50000.0, '12345678');
+        $taxReturns = $this->taxReturns;
+
+        $this->returns->create($this->supplierId, 2101, 'po', ['tax_paid_advances' => 100000.0], null);
+        $res = $taxReturns->matchAdvancePayments($this->supplierId, 2101, 'po');
+        self::assertSame(['tax'], $res['applied']);
+        self::assertSame(150000.0, (float) $this->returns->find($this->supplierId, 2101, 'po')['inputs']['tax_paid_advances']);
+
+    }
+
+    public function testManualValueNotEqualToEarlierAdvancesStays(): void
+    {
+        $result = ['next_advances' => ['regime' => 'quarterly', 'count' => 4, 'amount' => 50000.0, 'total' => 200000.0]];
+        $this->service->generateFromReturn($this->supplierId, 2100, 'po', null, $result);
+        $this->seedBankAccount('1000000005', '0100');
+        $stmtId = $this->seedStatement('1000000005', '0100');
+        $this->seedTransaction($stmtId, '2101-06-14', -50000.0, '12345678');
+        $this->seedTransaction($stmtId, '2101-09-14', -50000.0, '12345678');
+        $taxReturns = $this->taxReturns;
+
+        $this->returns->create($this->supplierId, 2101, 'po', ['tax_paid_advances' => 70000.0], null);
+        $res = $taxReturns->matchAdvancePayments($this->supplierId, 2101, 'po');
+        self::assertSame([], $res['applied']);
+        self::assertSame(['tax'], $res['skipped_existing']);
+        self::assertSame(70000.0, (float) $this->returns->find($this->supplierId, 2101, 'po')['inputs']['tax_paid_advances']);
+    }
+
+    /**
+     * Čtení bez zápisu (odhad daně ve výkazech, daňová evidence, predikce peněz) bere zálohy
+     * stejně jako přiznání: dřívější předvyplnění nahradí evidence, ruční údaj zůstane a vrátí se
+     * jako nesoulad.
+     */
+    public function testReadOnlyInputsResolvePaidAdvancesLikeTheReturn(): void
+    {
+        $result = ['next_advances' => ['regime' => 'quarterly', 'count' => 4, 'amount' => 50000.0, 'total' => 200000.0]];
+        $this->service->generateFromReturn($this->supplierId, 2100, 'po', null, $result);
+        $this->seedBankAccount('1000000005', '0100');
+        $stmtId = $this->seedStatement('1000000005', '0100');
+        $this->seedTransaction($stmtId, '2101-06-14', -50000.0, '12345678');
+        $this->seedTransaction($stmtId, '2101-09-14', -50000.0, '12345678');
+        $this->service->matchPayments($this->supplierId, 2101, 'po');
+
+        $created = $this->returns->create($this->supplierId, 2101, 'po', ['tax_paid_advances' => 50000.0], null);
+        $read = $this->taxReturns->readOnlyInputs($this->supplierId, 2101, 'po');
+        self::assertSame(100000.0, (float) $read['inputs']['tax_paid_advances']);
+        self::assertSame('schedules', $read['advances_source']);
+        self::assertSame([], $read['advances_mismatch']);
+
+        $this->returns->updateInputs($this->supplierId, 2101, 'po', ['tax_paid_advances' => 70000.0], (int) $created['row_version']);
+        $manual = $this->taxReturns->readOnlyInputs($this->supplierId, 2101, 'po');
+        self::assertSame(70000.0, (float) $manual['inputs']['tax_paid_advances']);
+        self::assertSame(['tax' => ['return' => 70000.0, 'evidence' => 100000.0]], $manual['advances_mismatch']);
+        self::assertCount(1, \MyInvoice\Service\Tax\Return\TaxReturnService::paidAdvancesMismatchWarnings($manual['advances_mismatch']));
     }
 
     // ── #43 — rozhodnutí FÚ o změně výše záloh (§174 DŘ) + realita ──────────────

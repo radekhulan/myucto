@@ -23506,6 +23506,7 @@
         "tax_base": "Tax base (line 200)",
         "tax": "Estimated income tax (after deductions and credits)",
         "advances": "Tax advances paid (Section 38a)",
+        "advances_fix": "Fix paid advances in the return",
         "advances_from_schedules": "matched advances from the records",
         "balance_due": "Estimated tax to pay",
         "overpayment": "Estimated tax overpayment",

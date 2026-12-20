@@ -303,6 +303,11 @@ function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | n
   for (const k of Object.keys(base)) {
     if (loaded[k] !== undefined && loaded[k] !== null) merged[k] = loaded[k]
   }
+  // Značka předvyplnění záloh z párování: server ji při uložení ponechá jen u neupravené částky,
+  // aby další spárovaná záloha předvyplnění zvýšila.
+  for (const k of Object.keys(loaded)) {
+    if (k.endsWith('_paid_advances_auto') && typeof loaded[k] === 'number') merged[k] = loaded[k]
+  }
   if (variant.value === 'dodatecne' && merged.last_known_tax == null && suggestedTax != null) {
     merged.last_known_tax = suggestedTax
   }

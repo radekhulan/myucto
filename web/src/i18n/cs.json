@@ -23506,6 +23506,7 @@
         "tax_base": "Základ daně (ř. 200)",
         "tax": "Odhad daně z příjmů (po odečtech a slevách)",
         "advances": "Zaplacené zálohy na daň (§ 38a)",
+        "advances_fix": "Opravit zaplacené zálohy v přiznání",
         "advances_from_schedules": "spárované zálohy z evidence",
         "balance_due": "Odhad doplatku daně",
         "overpayment": "Odhad přeplatku daně",

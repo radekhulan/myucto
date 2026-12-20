@@ -87,6 +87,7 @@ final class TaxEstimateService
         $hasActivities = (array) ($profile['activities'] ?? []) !== [];
 
         $paid = $this->paidAdvances($supplierId, $year, $read, $inputs);
+        $warnings = [...$warnings, ...TaxReturnService::paidAdvancesMismatchWarnings($paid['mismatch'])];
         $remaining = $this->remainingAdvances($supplierId, $year);
 
         $variants = [];
@@ -234,25 +235,15 @@ final class TaxEstimateService
      */
     private function paidAdvances(int $supplierId, int $year, array $read, array $inputs): array
     {
-        $exact = (array) ($this->advanceSchedules->paidTotals($supplierId, 'fo', $year)['exact'] ?? []);
-        $out = [
-            'tax' => round(max(0.0, (float) ($inputs['tax_paid_advances'] ?? 0)), 2),
-            'tax_source' => $read['advances_source'],
-        ];
-        foreach (['social', 'health'] as $kind) {
-            $manual = round(max(0.0, (float) ($inputs[$kind . '_paid_advances'] ?? 0)), 2);
-            $matched = round((float) ($exact[$kind] ?? 0), 2);
-            if ($manual > 0.0) {
-                $out[$kind] = $manual;
-                $out[$kind . '_source'] = 'return';
-            } elseif ($matched > 0.0) {
-                $out[$kind] = $matched;
-                $out[$kind . '_source'] = 'schedules';
-            } else {
-                $out[$kind] = 0.0;
-                $out[$kind . '_source'] = 'none';
-            }
+        // Vstupy už vyřešil TaxReturnService::resolvePaidAdvances() (prázdné pole i dřívější
+        // předvyplnění nahradila evidence záloh), zdroj nese `advances_sources`.
+        $sources = (array) ($read['advances_sources'] ?? []);
+        $out = [];
+        foreach (['tax', 'social', 'health'] as $kind) {
+            $out[$kind] = round(max(0.0, (float) ($inputs[$kind . '_paid_advances'] ?? 0)), 2);
+            $out[$kind . '_source'] = (string) ($sources[$kind] ?? ($kind === 'tax' ? $read['advances_source'] : ($out[$kind] > 0.0 ? 'return' : 'none')));
         }
+        $out['mismatch'] = (array) ($read['advances_mismatch'] ?? []);
 
         return $out;
     }

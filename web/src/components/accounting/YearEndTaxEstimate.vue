@@ -146,6 +146,12 @@ function signedValue(value: number): string {
         </ul>
       </div>
 
+      <div v-if="(estimate.advances_warnings ?? []).length"
+        class="mx-3 mt-2 bg-warning-50 border border-warning-500/40 rounded-md p-2.5 text-xs text-warning-700 space-y-1" data-test="estimate-advances-warnings">
+        <p v-for="(w, i) in estimate.advances_warnings" :key="i">{{ w }}</p>
+        <RouterLink :to="dppoLink('upravy')" class="font-medium text-primary-600 hover:underline">{{ t('accounting.statement_accounts.estimate.advances_fix') }}</RouterLink>
+      </div>
+
       <ul v-if="(estimate.depreciation_warnings ?? []).length"
         class="mx-3 mt-2 bg-warning-50 border border-warning-500/40 rounded-md p-2.5 text-xs text-warning-700 list-disc list-inside space-y-1" data-test="estimate-depreciation-warnings">
         <li v-for="(w, i) in estimate.depreciation_warnings" :key="i">{{ w }}</li>

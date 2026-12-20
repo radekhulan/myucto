@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Tax\Return\PaidAdvancesPrefill;
 use PDO;
 
 /**
@@ -256,20 +257,25 @@ final class TaxReturnRepository
      * ne tiché přepsání). Metoda proto NENÍ pojmenovaná „merge" (to naznačovalo sčítání
      * nebo bezpečný merge, ani jedno neplatí).
      *
+     * Výjimkou je hodnota, kterou sem zapsalo dřívější párování: ta ruční vstup není a další
+     * spárovaná záloha ji musí zvýšit ({@see PaidAdvancesPrefill}). Metoda proto k zapsané
+     * částce ukládá značku `<pole>_auto`.
+     *
      * Používá {@see updateInputs()} (CAS na row_version) — konkurenční zápis vrátí
      * conflict=true a nic neaplikuje (bezpečnější než tiché „vyhraje poslední zápis").
      *
      * @param array{tax?:float,social?:float,health?:float} $matchedFromBank
+     * @param array<string,list<float>> $earlierAutoValues dřívější součty jistých záloh podle druhu
      * @return array{applied:list<string>,skipped:list<string>,conflict:bool}
      */
-    public function applyAutoMatchedAdvancesIfEmpty(int $supplierId, int $year, string $type, array $matchedFromBank, string $variant = 'radne', int $variantSeq = 1): array
+    public function applyAutoMatchedAdvancesIfEmpty(int $supplierId, int $year, string $type, array $matchedFromBank, string $variant = 'radne', int $variantSeq = 1, array $earlierAutoValues = []): array
     {
         $row = $this->find($supplierId, $year, $type, $variant, $variantSeq);
         if ($row === null || $row['status'] !== 'draft') {
             return ['applied' => [], 'skipped' => array_keys(array_filter($matchedFromBank, fn ($v) => (float) $v > 0)), 'conflict' => false];
         }
 
-        $map = ['tax' => 'tax_paid_advances', 'social' => 'social_paid_advances', 'health' => 'health_paid_advances'];
+        $map = PaidAdvancesPrefill::FIELDS;
         $inputs = (array) $row['inputs'];
         $newInputs = $inputs;
         $applied = [];
@@ -280,17 +286,28 @@ final class TaxReturnRepository
             if ($value <= 0.0) {
                 continue;
             }
-            $existing = (float) ($inputs[$field] ?? 0);
-            if ($existing > 0.0) {
+            $existing = round((float) ($inputs[$field] ?? 0), 2);
+            if (abs($existing - round($value, 2)) < 0.005) {
+                if (!isset($inputs[$field . '_auto']) && $existing > 0.0) {
+                    $newInputs[$field . '_auto'] = $existing;
+                }
+                continue;
+            }
+            if ($existing > 0.0 && !PaidAdvancesPrefill::isEarlierPrefill($inputs, $field, $value, $earlierAutoValues[$key] ?? [])) {
                 // Ruční hodnota už existuje — NIKDY ji tiše nepřepisovat.
                 $skipped[] = $key;
                 continue;
             }
             $newInputs[$field] = round($value, 2);
+            $newInputs[$field . '_auto'] = round($value, 2);
             $applied[] = $key;
         }
 
         if ($applied === []) {
+            if ($newInputs !== $inputs) {
+                // Jen doplněná značka u hodnoty, která už sedí: bez ní by ji pozdější záloha nezvýšila.
+                $this->updateInputs($supplierId, $year, $type, $newInputs, (int) $row['row_version'], $variant, $variantSeq);
+            }
             return ['applied' => [], 'skipped' => $skipped, 'conflict' => false];
         }
 

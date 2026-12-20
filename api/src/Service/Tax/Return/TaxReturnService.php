@@ -135,6 +135,11 @@ final class TaxReturnService
                 'warnings' => (array) ($stored['warnings'] ?? []),
             ]
             : $this->compute($supplierId, $year, $type, (array) $row['inputs'], $variant);
+        if ($row['status'] !== 'final' && $variant === 'radne') {
+            $computation['warnings'] = array_values(array_unique(array_merge($computation['warnings'], self::paidAdvancesMismatchWarnings(
+                $this->resolvePaidAdvances($supplierId, $year, $type, (array) $row['inputs'])['mismatch'],
+            ))));
+        }
         if ($native !== null && DppoReturnCalculator::missesUnusedReductionAppendix($computation['podklady'], (string) $native['xml_content'])) {
             $computation['warnings'][] = DppoReturnCalculator::UNUSED_REDUCTION_APPENDIX_MISSING;
         }
@@ -250,7 +255,8 @@ final class TaxReturnService
         $this->assertAccountingDecree($supplierId, $year, $type);
         $result = $row['status'] === 'final'
             ? (array) ($row['computed']['computed'] ?? [])
-            : $this->compute($supplierId, $year, $type, (array) $row['inputs'], 'radne')['result'];
+            : $this->compute($supplierId, $year, $type,
+                $this->resolvePaidAdvances($supplierId, $year, $type, (array) $row['inputs'])['inputs'], 'radne')['result'];
         $balanceDue = (float) ($result['balance_due'] ?? 0);
         $projection = $result['projection'] ?? null;
         if ($type === 'po' && $row['status'] === 'draft' && is_array($projection)
@@ -274,7 +280,7 @@ final class TaxReturnService
      * vrací uložený výpočet.
      *
      * @return array{status:'none'|'draft'|'final', result:array<string,mixed>, podklady:array<string,mixed>,
-     *     advances_source:'return'|'schedules'|'none'}
+     *     advances_source:'return'|'schedules'|'none', advances_mismatch:array<string,array{return:float,evidence:float}>}
      */
     public function previewReadOnly(int $supplierId, int $year, string $type): array
     {
@@ -290,6 +296,7 @@ final class TaxReturnService
                 'result' => $this->familyIdentifiers->maskResult((array) $stored['computed']),
                 'podklady' => $this->familyIdentifiers->maskPodklady((array) ($stored['podklady'] ?? [])),
                 'advances_source' => $paid > 0 ? 'return' : 'none',
+                'advances_mismatch' => [],
             ];
         }
 
@@ -301,6 +308,7 @@ final class TaxReturnService
             'result' => $this->familyIdentifiers->maskResult($computation['result']),
             'podklady' => $this->familyIdentifiers->maskPodklady($computation['podklady']),
             'advances_source' => $read['advances_source'],
+            'advances_mismatch' => $read['advances_mismatch'],
         ];
     }
 
@@ -310,28 +318,31 @@ final class TaxReturnService
      * § 38a (jen v paměti, nic se neukládá). Sdílí ho {@see previewReadOnly()} a odhad daně
      * daňové evidence, aby oba počítaly se stejnými zálohami.
      *
-     * @return array{inputs:array<string,mixed>, status:'none'|'draft'|'final', advances_source:'return'|'schedules'|'none'}
+     * @return array{inputs:array<string,mixed>, status:'none'|'draft'|'final', advances_source:'return'|'schedules'|'none',
+     *     advances_sources:array<string,string>, advances_mismatch:array<string,array{return:float,evidence:float}>}
      */
     public function readOnlyInputs(int $supplierId, int $year, string $type): array
     {
         $this->assertType($type);
         $row = $this->returns->find($supplierId, $year, $type, 'radne', 1);
         $inputs = $row !== null ? (array) $row['inputs'] : [];
-        $source = 'none';
-        if ((float) ($inputs['tax_paid_advances'] ?? 0) > 0.0) {
-            $source = 'return';
-        } elseif ($row === null || $row['status'] === 'draft') {
-            $exact = (float) ($this->advanceSchedules->paidTotals($supplierId, $type, $year)['exact']['tax'] ?? 0);
-            if ($exact > 0.0) {
-                $inputs['tax_paid_advances'] = round($exact, 2);
-                $source = 'schedules';
-            }
+        if ($row !== null && $row['status'] !== 'draft') {
+            return [
+                'inputs' => $inputs,
+                'status' => (string) $row['status'],
+                'advances_source' => (float) ($inputs['tax_paid_advances'] ?? 0) > 0.0 ? 'return' : 'none',
+                'advances_sources' => [],
+                'advances_mismatch' => [],
+            ];
         }
+        $resolved = $this->resolvePaidAdvances($supplierId, $year, $type, $inputs);
 
         return [
-            'inputs' => $inputs,
+            'inputs' => $resolved['inputs'],
             'status' => $row === null ? 'none' : (string) $row['status'],
-            'advances_source' => $source,
+            'advances_source' => $resolved['sources']['tax'] ?? 'none',
+            'advances_sources' => $resolved['sources'],
+            'advances_mismatch' => $resolved['mismatch'],
         ];
     }
 
@@ -724,7 +735,8 @@ final class TaxReturnService
         $result = $this->advanceSchedules->matchPayments($supplierId, $periodYear, $type);
         // F3 (adversariální review 2026-07): NEpřepisuje ruční hodnoty tiše — zapisuje jen
         // do prázdných polí; kde už je ruční vstup, vrátí ho v `skipped` jako návrh k ověření.
-        $applied = $this->returns->applyAutoMatchedAdvancesIfEmpty($supplierId, $periodYear, $type, $result['totals']);
+        $applied = $this->returns->applyAutoMatchedAdvancesIfEmpty($supplierId, $periodYear, $type, $result['totals'],
+            earlierAutoValues: $this->earlierAutoAdvanceTotals($supplierId, $periodYear, $type));
         $result['applied'] = $applied['applied'];
         $result['skipped_existing'] = $applied['skipped'];
         $result['conflict'] = $applied['conflict'];
@@ -927,7 +939,8 @@ final class TaxReturnService
     private function advancesResultWithPrefill(int $supplierId, int $periodYear, string $type): array
     {
         $totals = $this->advanceSchedules->paidTotals($supplierId, $type, $periodYear);
-        $applied = $this->returns->applyAutoMatchedAdvancesIfEmpty($supplierId, $periodYear, $type, $totals['exact']);
+        $applied = $this->returns->applyAutoMatchedAdvancesIfEmpty($supplierId, $periodYear, $type, $totals['exact'],
+            earlierAutoValues: $this->earlierAutoAdvanceTotals($supplierId, $periodYear, $type));
         return [
             'schedules' => $this->advanceSchedules->listForYear($supplierId, $periodYear, $type),
             'totals' => $totals['exact'],
@@ -936,6 +949,81 @@ final class TaxReturnService
             'conflict' => $applied['conflict'],
             'return_prefilled' => $applied['applied'] !== [],
         ];
+    }
+
+    /** @return array<string,list<float>> {@see PaidAdvancesPrefill::earlierTotals()} */
+    private function earlierAutoAdvanceTotals(int $supplierId, int $periodYear, string $type): array
+    {
+        return PaidAdvancesPrefill::earlierTotals($this->advanceSchedules->listForYear($supplierId, $periodYear, $type));
+    }
+
+    /**
+     * Zaplacené zálohy, se kterými počítá rozpracované přiznání a každé čtení bez zápisu
+     * (náhled, odhad daně ve výkazech a v daňové evidenci, predikce peněz). Prázdné pole
+     * i dřívější předvyplnění z párování ({@see PaidAdvancesPrefill}) nahradí jistě spárované
+     * zálohy z evidence, jen v paměti. Ruční údaj zůstane; liší-li se od evidence, vrátí se
+     * v `mismatch`, aby ho přiznání i odhady ukázaly.
+     *
+     * @param array<string,mixed> $inputs
+     * @return array{inputs:array<string,mixed>, sources:array<string,'return'|'schedules'|'none'>,
+     *     mismatch:array<string,array{return:float,evidence:float}>}
+     */
+    public function resolvePaidAdvances(int $supplierId, int $year, string $type, array $inputs): array
+    {
+        $exact = (array) ($this->advanceSchedules->paidTotals($supplierId, $type, $year)['exact'] ?? []);
+        $earlier = null;
+        $sources = [];
+        $mismatch = [];
+        foreach (PaidAdvancesPrefill::FIELDS as $kind => $field) {
+            if ($type === 'po' && $kind !== 'tax') {
+                continue;
+            }
+            $stored = round(max(0.0, (float) ($inputs[$field] ?? 0)), 2);
+            $evidence = round(max(0.0, (float) ($exact[$kind] ?? 0)), 2);
+            if ($stored <= 0.0) {
+                if ($evidence > 0.0) {
+                    $inputs[$field] = $evidence;
+                }
+                $sources[$kind] = $evidence > 0.0 ? 'schedules' : 'none';
+                continue;
+            }
+            if (abs($stored - $evidence) < 0.005) {
+                $sources[$kind] = 'return';
+                continue;
+            }
+            $earlier ??= $this->earlierAutoAdvanceTotals($supplierId, $year, $type);
+            if (PaidAdvancesPrefill::isEarlierPrefill($inputs, $field, $evidence, $earlier[$kind] ?? [])) {
+                $inputs[$field] = $evidence;
+                $sources[$kind] = 'schedules';
+                continue;
+            }
+            $sources[$kind] = 'return';
+            if ($evidence > 0.0) {
+                $mismatch[$kind] = ['return' => $stored, 'evidence' => $evidence];
+            }
+        }
+        return ['inputs' => $inputs, 'sources' => $sources, 'mismatch' => $mismatch];
+    }
+
+    /**
+     * Varování přiznání: ruční zaplacené zálohy nesedí na jistě spárované zálohy z evidence.
+     *
+     * @param array<string,array{return:float,evidence:float}> $mismatch
+     * @return list<string>
+     */
+    public static function paidAdvancesMismatchWarnings(array $mismatch): array
+    {
+        $labels = ['tax' => 'na daň', 'social' => 'na sociální pojištění', 'health' => 'na zdravotní pojištění'];
+        $fmt = static fn (float $v): string => number_format($v, 2, ',', ' ');
+        $out = [];
+        foreach ($mismatch as $kind => $m) {
+            $out[] = sprintf(
+                'Zaplacené zálohy %s v přiznání (%s Kč) se liší od zaplacených záloh v evidenci záloh (%s Kč). '
+                . 'Ověřte částku v poli Zaplacené zálohy na záložce Úpravy a odpočty; když ji smažete, převezme se z evidence.',
+                $labels[$kind] ?? $kind, $fmt($m['return']), $fmt($m['evidence']),
+            );
+        }
+        return $out;
     }
 
     /** Ověří, že předpis existuje, patří supplerovi a odpovídá typu/roku (jinak 404). */
@@ -2320,6 +2408,13 @@ final class TaxReturnService
         // Společné
         $out['tax_paid_advances'] = $this->money($inputs['tax_paid_advances'] ?? 0);
         $out['notes'] = $this->text($inputs['notes'] ?? '', 2000);
+        // Značka předvyplnění zaplacených záloh z párování platí jen, dokud pole nikdo neupravil:
+        // ruční hodnotu pak párování nepřepíše ({@see TaxReturnRepository::applyAutoMatchedAdvancesIfEmpty()}).
+        foreach (['tax_paid_advances', 'social_paid_advances', 'health_paid_advances'] as $field) {
+            if (isset($inputs[$field . '_auto']) && abs($this->money($inputs[$field . '_auto']) - $this->money($inputs[$field] ?? 0)) < 0.005) {
+                $out[$field . '_auto'] = $this->money($inputs[$field . '_auto']);
+            }
+        }
 
         if ($type === 'po') {
             if (array_key_exists('nonprofit', $inputs)) {

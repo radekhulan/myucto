@@ -126,6 +126,8 @@ final class YearEndTaxEstimateService
             'tax' => $tax,
             'advances_paid' => $advances,
             'advances_source' => $preview['advances_source'],
+            // Ruční zaplacené zálohy přiznání nesedí na evidenci záloh (TaxReturnService::resolvePaidAdvances).
+            'advances_warnings' => TaxReturnService::paidAdvancesMismatchWarnings((array) ($preview['advances_mismatch'] ?? [])),
             'balance_due' => round($tax - $advances, 2),
             'vh_after_tax' => $vhAfterTax,
             'balance_effects' => $balance['items'],
