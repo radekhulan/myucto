@@ -9,7 +9,7 @@ export type RecurringSort = 'client' | 'next_run' | 'amount_czk'
 export type TaxDateMode = 'same_as_issue' | 'previous_month_last_day'
 export type DraftOpenMode = 'at_issue' | 'period_start'
 
-export type OssRateType = 'standard' | 'reduced' | 'second_reduced' | 'parking'
+export type OssRateType = 'standard' | 'reduced' | 'second_reduced' | 'super_reduced' | 'parking'
 export type OssSupplyType = 'goods' | 'services'
 
 /**

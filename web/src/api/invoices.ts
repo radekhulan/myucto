@@ -321,7 +321,7 @@ export interface InvoiceItem {
   asset_name?: string | null
   oss_applicable?: boolean
   oss_consumer_country?: string | null
-  oss_rate_type?: 'standard' | 'reduced' | 'second_reduced' | 'parking' | string | null
+  oss_rate_type?: 'standard' | 'reduced' | 'second_reduced' | 'super_reduced' | 'parking' | string | null
   oss_supply_type?: 'goods' | 'services' | null
   oss_exchange_rate?: number | null
   oss_exchange_rate_date?: string | null

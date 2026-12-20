@@ -390,7 +390,7 @@ Měnit ho smí jen správce instance a jen z webového rozhraní.
 | Sloupec | Význam |
 |---|---|
 | **Stát** | Dvoupísmenný kód členského státu |
-| **Typ sazby** | Základní / Snížená / Druhá snížená / Parkovací |
+| **Typ sazby** | Základní / Snížená / Druhá snížená / Super snížená / Parkovací |
 | **Sazba** | Procento |
 | **Platí od** / **Platí do** | Historie sazby. Prázdné **Platí do** = platí dosud |
 | **Poznámka** | Volný text |
@@ -511,10 +511,12 @@ plnění, ale do OSS ho zařadit nelze, protože firma nemá zapnutý režim OSS
 
 #### Typ sazby a typ plnění
 
-**Typ sazby** (základní / snížená / druhá snížená / parkovací) se **nikdy
+**Typ sazby** (základní / snížená / druhá snížená / super snížená / parkovací) se **nikdy
 nedomýšlí**. Buď ho potvrdí číselník podle země a procenta, nebo zůstane prázdný
 s varováním. Řádek bez typu sazby se do podání nedostane. Doplňte ho na položce nebo
-hromadnou úpravou.
+hromadnou úpravou. Podání OSS rozlišuje jen základní a sníženou sazbu, takže druhá
+snížená, super snížená i parkovací sazba se v něm vykazují jako snížená s uvedeným
+procentem.
 
 **Typ plnění** (zboží / služba) se hledá od nejkonkrétnějšího signálu:
 
@@ -610,7 +612,7 @@ Postup je v [§ 45.6](#456-krok-za-krokem-hromadna-uprava-oss). Pole dialogu:
 | **Které položky** | Jen řádky k ručnímu posouzení (výchozí) / Jen OSS řádky bez typu sazby / Všechny OSS řádky / Všechny položky dokladu |
 | **Režim OSS** | Zapnout OSS / Vypnout OSS (plnění je tuzemské) / Ponechat beze změny |
 | **Země spotřeby** | Členský stát, do kterého plnění patří |
-| **Typ sazby** | Základní / Snížená / Druhá snížená / Parkovací |
+| **Typ sazby** | Základní / Snížená / Druhá snížená / Super snížená / Parkovací |
 | **Typ plnění** | Zboží / Služby |
 | **Označit řádky jako posouzené** | Zhasne příznak „místo plnění k ručnímu posouzení" |
 

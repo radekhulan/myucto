@@ -214,7 +214,7 @@ má seznam hromadnou akci **Nastavit OSS (N)**.
 | **Které položky** | Jen řádky k ručnímu posouzení / jen OSS řádky bez typu sazby / všechny OSS řádky / všechny položky dokladu |
 | **Režim OSS** | Zapnout OSS / Vypnout OSS (plnění je tuzemské) / Ponechat beze změny |
 | **Země spotřeby** | Členský stát, do kterého plnění patří |
-| **Typ sazby** | Základní / Snížená / Druhá snížená / Parkovací |
+| **Typ sazby** | Základní / Snížená / Druhá snížená / Super snížená / Parkovací |
 | **Typ plnění** | Zboží / Služby |
 | **Označit řádky jako posouzené** | Zhasne příznak „místo plnění k ručnímu posouzení“ |
 

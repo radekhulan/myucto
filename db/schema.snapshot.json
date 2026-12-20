@@ -1388,7 +1388,8 @@
         "2482_cnb_repo_rates_2026_2027.sql",
         "2483_vat_classification_kh_bad_debt_2027.sql",
         "2484_tax_profile_student_preschool_2027.sql",
-        "2485_oss_member_state_rates_2026_2027.sql"
+        "2485_oss_member_state_rates_2026_2027.sql",
+        "2486_oss_member_state_rates_super_reduced_parking.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -12167,7 +12168,7 @@
                 "is_custom": "tinyint(1) NOT NULL DEFAULT 0",
                 "note": "varchar(190) NULL DEFAULT NULL",
                 "rate_percent": "decimal(5,2) NOT NULL",
-                "rate_type": "enum('standard','reduced','second_reduced','parking') NOT NULL",
+                "rate_type": "enum('standard','reduced','second_reduced','super_reduced','parking') NOT NULL",
                 "updated_at": "timestamp NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP()",
                 "updated_by": "int(10) unsigned NULL DEFAULT NULL",
                 "valid_from": "date NOT NULL",

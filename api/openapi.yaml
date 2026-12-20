@@ -15351,7 +15351,7 @@ paths:
                   can_write:  { type: boolean, example: false }
                   rate_types:
                     type: array
-                    items: { type: string, enum: [standard, reduced, second_reduced, parking] }
+                    items: { type: string, enum: [standard, reduced, second_reduced, super_reduced, parking] }
                   rates:
                     type: array
                     items: { $ref: '#/components/schemas/OssMemberStateRate' }
@@ -57622,7 +57622,7 @@ components:
         exchange_rate_date: { type: [string, "null"], format: date }
         adjusted_period: { type: [string, "null"], pattern: '^[0-9]{4}Q[1-4]$' }
         vat_rate: { type: string, description: "63c(1)(f) sazba státu spotřeby" }
-        vat_rate_type: { type: [string, "null"], enum: [standard, reduced, second_reduced, parking, null] }
+        vat_rate_type: { type: [string, "null"], enum: [standard, reduced, second_reduced, super_reduced, parking, null] }
         vat_amount: { type: string }
         vat_amount_return: { type: string }
         payments:
@@ -57697,7 +57697,7 @@ components:
               maxLength: 2
               example: PL
               description: ISO2 členského státu EU. Nesmí se rovnat státu identifikace dodavatele (to je tuzemské plnění).
-            oss_rate_type: { type: string, enum: [standard, reduced, second_reduced, parking] }
+            oss_rate_type: { type: string, enum: [standard, reduced, second_reduced, super_reduced, parking] }
             oss_supply_type: { type: string, enum: [goods, services] }
             clear_needs_review:
               type: boolean
@@ -60487,7 +60487,7 @@ components:
       properties:
         id:                 { type: integer }
         country:            { type: string, example: PL }
-        rate_type:          { type: string, enum: [standard, reduced, second_reduced, parking] }
+        rate_type:          { type: string, enum: [standard, reduced, second_reduced, super_reduced, parking] }
         rate_percent:       { type: number, format: float, example: 23 }
         valid_from:         { type: string, format: date }
         valid_to:           { type: string, format: date, nullable: true }
@@ -64380,7 +64380,7 @@ components:
         posting_rule_key: { type: [string, "null"], maxLength: 64, example: "invoice.goods.issued", description: "Předkontace řádku (klíč z /accounting/posting-rules). Doplní výnosový účet a protiúčet, které řádek sám nemá; vyplněný účet má přednost." }
         oss_applicable: { type: boolean }
         oss_consumer_country: { type: [string, "null"], minLength: 2, maxLength: 2 }
-        oss_rate_type: { type: [string, "null"], enum: [standard, reduced, second_reduced, parking, null] }
+        oss_rate_type: { type: [string, "null"], enum: [standard, reduced, second_reduced, super_reduced, parking, null] }
         oss_supply_type: { type: [string, "null"], enum: [goods, services, null] }
         oss_exchange_rate: { type: [number, "null"] }
         oss_exchange_rate_date: { type: [string, "null"], format: date }
@@ -64525,7 +64525,7 @@ components:
         id: { type: integer, description: "Volitelné id uloženého řádku z detailu dokladu. Slouží ke spárování (vazba na výkaz práce, výběr sériových čísel); řádek se uloží s novým id." }
         oss_applicable: { type: boolean, default: false }
         oss_consumer_country: { type: [string, "null"], minLength: 2, maxLength: 2 }
-        oss_rate_type: { type: [string, "null"], enum: [standard, reduced, second_reduced, parking, null] }
+        oss_rate_type: { type: [string, "null"], enum: [standard, reduced, second_reduced, super_reduced, parking, null] }
         oss_supply_type: { type: [string, "null"], enum: [goods, services, null] }
         oss_exchange_rate: { type: [number, "null"] }
         oss_exchange_rate_date: { type: [string, "null"], format: date }
@@ -64648,7 +64648,7 @@ components:
                 type: boolean
                 description: "Uložené rozhodnutí „tenhle řádek se na vygenerované faktuře vykáže v OSS\". Chybí-li na instanci migrace 1297, pole se nevrací."
               oss_consumer_country: { type: [string, "null"], minLength: 2, maxLength: 2 }
-              oss_rate_type: { type: [string, "null"], enum: [standard, reduced, second_reduced, parking, null] }
+              oss_rate_type: { type: [string, "null"], enum: [standard, reduced, second_reduced, super_reduced, parking, null] }
               oss_supply_type: { type: [string, "null"], enum: [goods, services, null] }
               stock_item_id: { type: [integer, "null"], description: "Skladová karta položky; generátor ji přenese na fakturu." }
               warehouse_id: { type: [integer, "null"] }
@@ -64770,7 +64770,7 @@ components:
                 description: "Stát spotřeby (ISO2). Povinný pro `oss_applicable: true` — bez něj server řádek uloží jako NE-OSS (`oss_applicable: false`), protože takovou položku by cron při každém běhu vyrobil neplatnou."
               oss_rate_type:
                 type: [string, "null"]
-                enum: [standard, reduced, second_reduced, parking, null]
+                enum: [standard, reduced, second_reduced, super_reduced, parking, null]
                 description: "NULL je legitimní stav; při generování se ho pokusí doplnit odvození, ale jedině když mluví o TÉŽE zemi spotřeby."
               oss_supply_type:
                 type: [string, "null"]
