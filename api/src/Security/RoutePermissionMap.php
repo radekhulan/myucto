@@ -1220,6 +1220,7 @@ final class RoutePermissionMap
         ['GET', '#^/api/dashboard(/|$)#', 'dashboard', AccessLevel::READ],
         ['GET', '#^/api/(portfolio|crm)(/|$)#', 'dashboard.portfolio', AccessLevel::READ],
         ['PUT', '#^/api/portfolio/agendas/[0-9]+/[a-z_]+/(rule|period)$#', 'dashboard.portfolio', AccessLevel::READ],
+        ['POST', '#^/api/portfolio/agendas/auto-setup$#', 'dashboard.portfolio', AccessLevel::READ],
         ['*', '#^/api/(portfolio|crm)(/|$)#', 'dashboard.portfolio', AccessLevel::WRITE],
         ['GET', '#^/api/(codebooks|expense-categories|revenue-categories|vat-classifications)(/|$)#', 'settings.company', AccessLevel::READ],
         ['*', '#^/api/(codebooks|expense-categories|revenue-categories|vat-classifications)(/|$)#', 'settings.company.write', AccessLevel::WRITE],

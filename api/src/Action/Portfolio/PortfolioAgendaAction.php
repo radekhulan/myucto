@@ -46,6 +46,21 @@ final class PortfolioAgendaAction
         return $this->write($request, $response, $args, $this->agendas->savePeriod(...));
     }
 
+    public function autoSetup(Request $request, Response $response): Response
+    {
+        $input = $request->getParsedBody();
+        $year = is_array($input) ? ($input['year'] ?? null) : null;
+        $dryRun = is_array($input) ? ($input['dry_run'] ?? true) : null;
+        if (!is_int($year) || $year < 2000 || $year > 2199 || !is_bool($dryRun)) {
+            return Json::error($response, 'agenda_period_invalid', 'Zvolte platný rok.', 422);
+        }
+        $result = $this->agendas->autoSetup($request, $year, $dryRun);
+        if ($result === null) {
+            return Json::error($response, 'forbidden', 'Agendy lze nastavit jen v přihlášené relaci.', 403);
+        }
+        return Json::ok($response, $result);
+    }
+
     private function write(Request $request, Response $response, array $args, callable $save): Response
     {
         $input = $request->getParsedBody();

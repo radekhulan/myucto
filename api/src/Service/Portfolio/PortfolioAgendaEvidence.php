@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Portfolio;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Payroll\Deadline\PayrollTaxStatementDeadlinePolicy;
 use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzSpecVersion;
 use PDO;
 
@@ -24,6 +25,10 @@ final class PortfolioAgendaEvidence
             'payroll' => $this->payroll($scopes['payroll'] ?? [], $from, $next),
             'jmhz' => $this->jmhz($scopes['jmhz'] ?? [], $from, $next),
             'tax_advances' => $this->advances($scopes['tax_advances'] ?? [], $from, $next),
+            'employments' => $this->employments(self::union($scopes, ['payroll', 'jmhz']), $year),
+            'payroll_statements' => PayrollTaxStatementDeadlinePolicy::statementRequiredForYear($year)
+                ? $this->payrollStatements(self::union($scopes, ['payroll_income_tax', 'withholding_tax']), $from, $next) : [],
+            'summary_history' => $this->summaryHistory($scopes['summary_report'] ?? [], $year - 1),
         ];
     }
 
@@ -219,6 +224,104 @@ final class PortfolioAgendaEvidence
             [...$ids, $from, $next],
         );
         return $this->grouped($rows, 'due_date');
+    }
+
+    /**
+     * Měsíce roku, ve kterých firma měla aspoň jeden pracovněprávní vztah. Plánovaný nástup,
+     * předregistrace ani nenastoupení se nepočítají; ukončený vztah jen s datem konce.
+     */
+    private function employments(array $ids, int $year): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $from = sprintf('%04d-01-01', $year);
+        $last = sprintf('%04d-12-31', $year);
+        $bound = self::slots($ids);
+        $rows = $this->rows(
+            "SELECT supplier_id, COALESCE(actual_start_date, start_date) AS starts_on, end_date
+               FROM payroll_employments
+              WHERE supplier_id IN ($bound)
+                AND (status IN ('active','suspended') OR (status IN ('ended','archived') AND end_date IS NOT NULL))
+                AND (actual_start_date <= ? OR (actual_start_date IS NULL AND start_date <= ?))
+                AND (end_date IS NULL OR end_date >= ?)",
+            [...$ids, $last, $last, $from],
+        );
+        $result = [];
+        foreach ($rows as $row) {
+            $first = max($row['starts_on'], $from);
+            $end = $row['end_date'] === null ? $last : min($row['end_date'], $last);
+            for ($month = (int) substr($first, 5, 2); $month <= (int) substr($end, 5, 2); ++$month) {
+                $result[$row['supplier_id']][$month] = true;
+            }
+        }
+        return $result;
+    }
+
+    /**
+     * Podklad ročních vyúčtování daně ze závislé činnosti a srážkové daně: mzdy zpracované
+     * v roce a schválená revize výpočtu se sraženou daní (stejný zdroj jako tiskopis DPSVD2).
+     */
+    private function payrollStatements(array $ids, string $from, string $next): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $bound = self::slots($ids);
+        $result = [];
+        foreach ($this->rows(
+            "SELECT DISTINCT supplier_id FROM payroll_runs
+              WHERE supplier_id IN ($bound) AND period_start >= ? AND period_start < ? AND status <> 'cancelled'",
+            [...$ids, $from, $next],
+        ) as $row) {
+            $result[$row['supplier_id']]['payroll'] = true;
+        }
+        foreach ($this->rows(
+            "SELECT DISTINCT run.supplier_id
+               FROM payroll_runs run
+               JOIN payroll_run_revisions revision ON revision.supplier_id = run.supplier_id
+                    AND revision.run_id = run.id AND revision.revision_no = run.current_revision_no
+               JOIN payroll_statutory_results tax ON tax.supplier_id = revision.supplier_id
+                    AND tax.revision_id = revision.id AND tax.calculation_kind = 'income_tax' AND tax.result_status = 'calculated'
+              WHERE run.supplier_id IN ($bound) AND run.period_start >= ? AND run.period_start < ? AND run.status <> 'cancelled'
+                AND revision.status = 'approved'
+                AND CAST(JSON_VALUE(tax.result_snapshot_json, '$.withholding_tax_minor_units') AS SIGNED) > 0",
+            [...$ids, $from, $next],
+        ) as $row) {
+            $result[$row['supplier_id']]['withholding'] = true;
+        }
+        return $result;
+    }
+
+    /** Periodicita posledního podaného souhrnného hlášení za předchozí rok. */
+    private function summaryHistory(array $ids, int $year): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $bound = self::slots($ids);
+        $result = [];
+        foreach ($this->rows(
+            "SELECT supplier_id, period_month, period_quarter
+               FROM tax_submissions
+              WHERE supplier_id IN ($bound) AND form_code = 'dphshv' AND period_year = ?
+                AND status IN ('submitted','accepted') AND validation_status <> 'failed'
+                AND (period_month IS NOT NULL OR period_quarter IS NOT NULL)
+              ORDER BY COALESCE(period_month, period_quarter * 3) DESC, id DESC",
+            [...$ids, $year],
+        ) as $row) {
+            $result[$row['supplier_id']] ??= $row['period_month'] !== null ? 'monthly' : 'quarterly';
+        }
+        return $result;
+    }
+
+    private static function union(array $scopes, array $codes): array
+    {
+        $ids = [];
+        foreach ($codes as $code) {
+            $ids = [...$ids, ...($scopes[$code] ?? [])];
+        }
+        return array_values(array_unique($ids));
     }
 
     private function grouped(array $rows, string $dateColumn): array

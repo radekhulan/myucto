@@ -5,9 +5,14 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Portfolio;
 
 use DateTimeImmutable;
+use MyInvoice\Service\Payroll\Deadline\PayrollTaxStatementDeadlinePolicy;
+use MyInvoice\Service\Payroll\Submission\PayrollStatutoryAgendaCatalog;
 
 final class PortfolioAgendaDefaults
 {
+    /** Důvody, u kterých evidence určuje i konec agendy (registrace, režim účetnictví, pracovní poměr). */
+    private const VALIDITY_REASONS = ['vat', 'corporate_vat', 'oss', 'double_entry', 'employment'];
+
     public static function forAgenda(array $profile, array $facts, int $supplierId, string $code, int $year, array $states): array
     {
         $suggestions = [];
@@ -29,6 +34,7 @@ final class PortfolioAgendaDefaults
             }
         }
 
+        $advanceCadence = $code === 'tax_advances' ? self::advanceCadence(array_keys($facts[$code][$supplierId] ?? [])) : 'monthly';
         foreach (array_keys($facts[$code][$supplierId] ?? []) as $date) {
             $month = match ($code) {
                 'accounting' => $date,
@@ -36,7 +42,28 @@ final class PortfolioAgendaDefaults
                 default => null,
             };
             if ($month !== null) {
-                self::propose($suggestions, self::start($year, $month), 'monthly', $code === 'accounting' ? 'accounting' : $code);
+                $month -= ($month - 1) % PortfolioAgendaCatalog::months($advanceCadence);
+                self::propose($suggestions, self::start($year, $month), $advanceCadence, $code === 'accounting' ? 'accounting' : $code);
+            }
+        }
+        if (in_array($code, ['payroll', 'jmhz'], true)) {
+            foreach (array_keys($facts['employments'][$supplierId] ?? []) as $month) {
+                $start = self::start($year, $month);
+                if ($code === 'payroll' || $start >= PayrollStatutoryAgendaCatalog::JMHZ_FROM) {
+                    self::propose($suggestions, $start, 'monthly', 'employment');
+                }
+            }
+        }
+        if ($code === 'payroll_income_tax' && isset($facts['payroll_statements'][$supplierId]['payroll'])) {
+            self::propose($suggestions, self::start($year, 1), 'yearly', 'payroll_statement');
+        }
+        if ($code === 'withholding_tax' && isset($facts['payroll_statements'][$supplierId]['withholding'])) {
+            self::propose($suggestions, self::start($year, 1), 'yearly', 'withholding');
+        }
+        if ($code === 'summary_report' && isset($facts['summary_history'][$supplierId])) {
+            $cadence = $facts['summary_history'][$supplierId];
+            for ($month = 1; $month <= 12; $month += PortfolioAgendaCatalog::months($cadence)) {
+                self::propose($suggestions, self::start($year, $month), $cadence, 'summary_history');
             }
         }
         if ($code === 'closing' && isset($facts['closing'][$supplierId])) {
@@ -49,9 +76,78 @@ final class PortfolioAgendaDefaults
         return $suggestions;
     }
 
+    /**
+     * Převede návrhy jednoho roku na verze uloženého pravidla (Nastavit automaticky).
+     * Verze začíná prvním navrženým obdobím a mění se se změnou periodicity. Kde evidence
+     * určuje i konec agendy (zrušení registrace DPH, konec OSS, konec pracovního poměru),
+     * přidá vypnutou verzi od prvního nenavrženého období. Vyúčtování daně ze závislé
+     * činnosti a srážkové daně se po posledním roce, za který se podává, vypne.
+     *
+     * @return list<array{effective_from:string,enabled:bool,cadence:string,reason:string}>
+     */
+    public static function ruleVersions(array $suggestions, string $code, int $year): array
+    {
+        ksort($suggestions);
+        $validity = array_intersect(array_column($suggestions, 'default_reason'), self::VALIDITY_REASONS) !== [];
+        $versions = [];
+        $cadence = null;
+        $previousEnd = null;
+        $stopped = false;
+        foreach ($suggestions as $start => $suggestion) {
+            $gap = $previousEnd !== null && $start > self::nextDay($previousEnd);
+            if ($cadence !== null && $gap && $validity) {
+                $versions[] = ['effective_from' => self::nextDay($previousEnd), 'enabled' => false, 'cadence' => $cadence, 'reason' => 'validity_ended'];
+                $cadence = null;
+            }
+            if ($cadence !== null && $suggestion['cadence'] !== $cadence && !self::aligned($start, $cadence)) {
+                $stopped = true;
+                break;
+            }
+            if ($cadence !== $suggestion['cadence']) {
+                $versions[] = ['effective_from' => $start, 'enabled' => true, 'cadence' => $suggestion['cadence'], 'reason' => $suggestion['default_reason']];
+                $cadence = $suggestion['cadence'];
+            }
+            $previousEnd = $suggestion['end'];
+        }
+        if ($stopped) {
+            return $versions;
+        }
+        if ($cadence !== null && $validity && $previousEnd < self::end(self::start($year, 1), 'yearly')) {
+            $versions[] = ['effective_from' => self::nextDay($previousEnd), 'enabled' => false, 'cadence' => $cadence, 'reason' => 'validity_ended'];
+        } elseif ($cadence !== null && in_array($code, ['payroll_income_tax', 'withholding_tax'], true)
+            && !PayrollTaxStatementDeadlinePolicy::statementRequiredForYear($year + 1)) {
+            $versions[] = ['effective_from' => self::start($year + 1, 1), 'enabled' => false, 'cadence' => $cadence, 'reason' => 'statement_abolished'];
+        }
+        return $versions;
+    }
+
     public static function end(string $start, string $cadence): string
     {
         return (new DateTimeImmutable($start))->modify('+' . PortfolioAgendaCatalog::months($cadence) . ' months -1 day')->format('Y-m-d');
+    }
+
+    /**
+     * Periodicita záloh podle splatností v roce: pololetní a roční zálohy sleduje jedno roční
+     * období, čtvrtletní čtvrtletí, častější měsíce.
+     */
+    private static function advanceCadence(array $dueDates): string
+    {
+        $months = count(array_unique(array_map(static fn (string $date): string => substr($date, 0, 7), $dueDates)));
+        return match (true) {
+            $months > 4 => 'monthly',
+            $months > 2 => 'quarterly',
+            default => 'yearly',
+        };
+    }
+
+    private static function nextDay(string $date): string
+    {
+        return (new DateTimeImmutable($date))->modify('+1 day')->format('Y-m-d');
+    }
+
+    public static function aligned(string $date, string $cadence): bool
+    {
+        return substr($date, 8, 2) === '01' && ((int) substr($date, 5, 2) - 1) % PortfolioAgendaCatalog::months($cadence) === 0;
     }
 
     private static function start(int $year, int $month): string
@@ -85,6 +181,9 @@ final class PortfolioAgendaDefaults
         }
         if ($code === 'personal_tax' && $taxpayer === 'fo' && $profile['flat_tax_band'] === 'none') {
             self::propose($suggestions, $startOfYear, 'yearly', 'personal_tax');
+        }
+        if (in_array($code, ['social_insurance', 'health_insurance'], true) && $taxpayer === 'fo' && $profile['flat_tax_band'] === 'none') {
+            self::propose($suggestions, $startOfYear, 'yearly', 'self_employed');
         }
         $accountingHistory = $profile['accounting_history'] ?? [];
         $accountingFallback = $accountingHistory === [] ? $profile['accounting_mode'] : '';

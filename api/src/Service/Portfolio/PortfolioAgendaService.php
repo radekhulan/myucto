@@ -238,6 +238,152 @@ final class PortfolioAgendaService
         });
     }
 
+    /**
+     * Nastavit automaticky: z návrhů přehledu ({@see PortfolioAgendaDefaults}) uloží pravidla
+     * agendám, které ještě žádné uložené pravidlo nemají. Uložená pravidla ani stavy období
+     * nemění, opakované spuštění nic nového nevytvoří. Ukládá se po firmách: každá firma má
+     * vlastní transakci se zámkem firmy jako {@see self::saveRule()}, agenda, kterou ověření
+     * pravidla odmítne, se vrátí na savepoint a ostatní agendy firmy se uloží.
+     */
+    public function autoSetup(Request $request, int $year, bool $dryRun): ?array
+    {
+        if (!RequestAuthorization::actsAsSession($request)) {
+            return null;
+        }
+        $plan = $this->autoSetupPlan($request, $year);
+        $proposals = [];
+        foreach ($plan as $company) {
+            foreach ($company['agendas'] as $code => $versions) {
+                foreach ($versions as $version) {
+                    $proposals[] = ['company_id' => $company['id'], 'company_name' => $company['name'], 'agenda' => $code] + $version;
+                }
+            }
+        }
+        if ($dryRun) {
+            return ['year' => $year, 'dry_run' => true, 'proposals' => $proposals, 'companies' => count($plan), 'rules' => count($proposals), 'skipped' => []];
+        }
+        $saved = [];
+        $skipped = [];
+        foreach ($plan as $company) {
+            [$created, $refused] = $this->applyAutoSetup($request, $company, $year);
+            $saved = [...$saved, ...$created];
+            $skipped = [...$skipped, ...$refused];
+        }
+        return [
+            'year' => $year, 'dry_run' => false, 'proposals' => $saved,
+            'companies' => count(array_unique(array_column($saved, 'company_id'))), 'rules' => count($saved), 'skipped' => $skipped,
+        ];
+    }
+
+    /** @return list<array{id:int,name:string,agendas:array<string,list<array>>}> */
+    private function autoSetupPlan(Request $request, int $year): array
+    {
+        $catalog = PortfolioAgendaCatalog::definitions();
+        $writable = [];
+        foreach ($this->authorization->candidateSupplierIds($request) as $id) {
+            $scoped = $this->authorization->scopedRequest($request, $id);
+            if ($scoped === null || RequestAuthorization::isClientType($scoped)
+                || !RequestAuthorization::allows($scoped, 'dashboard.portfolio', AccessLevel::READ)
+                || !RequestAuthorization::allows($scoped, 'dashboard.portfolio.agendas', AccessLevel::WRITE)) {
+                continue;
+            }
+            foreach ($catalog as $code => $definition) {
+                if (RequestAuthorization::allows($scoped, $definition['permission'], AccessLevel::READ)) {
+                    $writable[$id][] = $code;
+                }
+            }
+        }
+        $ids = array_keys($writable);
+        if ($ids === []) {
+            return [];
+        }
+        $bound = implode(',', array_fill(0, count($ids), '?'));
+        $configured = [];
+        foreach ($this->rows("SELECT DISTINCT supplier_id, agenda_code FROM portfolio_agenda_rules WHERE supplier_id IN ($bound)", $ids) as $row) {
+            $configured[$row['supplier_id']][$row['agenda_code']] = true;
+        }
+        $scopes = [];
+        foreach ($writable as $id => $codes) {
+            foreach ($codes as $code) {
+                if (!isset($configured[$id][$code])) {
+                    $scopes[$code][] = $id;
+                }
+            }
+        }
+        if ($scopes === []) {
+            return [];
+        }
+        $states = $this->groupStates($this->rows(
+            "SELECT * FROM portfolio_agenda_periods WHERE supplier_id IN ($bound) AND period_start >= ? AND period_start < ?",
+            [...$ids, sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1)],
+        ));
+        $profiles = $this->evidence->profiles($ids, $year);
+        $facts = $this->evidence->load($scopes, $year);
+        $plan = [];
+        foreach ($this->authorization->describe($ids) as $company) {
+            $id = $company['id'];
+            $agendas = [];
+            foreach ($catalog as $code => $definition) {
+                if (!in_array($id, $scopes[$code] ?? [], true)) {
+                    continue;
+                }
+                $suggestions = PortfolioAgendaDefaults::forAgenda($profiles[$id] ?? [], $facts, $id, $code, $year, $states[$id][$code] ?? []);
+                $versions = PortfolioAgendaDefaults::ruleVersions($suggestions, $code, $year);
+                if ($versions !== []) {
+                    $agendas[$code] = $versions;
+                }
+            }
+            if ($agendas !== []) {
+                $plan[] = ['id' => $id, 'name' => $company['name'], 'agendas' => $agendas];
+            }
+        }
+        usort($plan, static fn (array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
+        return $plan;
+    }
+
+    /** @return array{0:list<array>,1:list<array>} Uložené verze a odmítnuté agendy firmy. */
+    private function applyAutoSetup(Request $request, array $company, int $year): array
+    {
+        $supplierId = $company['id'];
+        return $this->mutate($supplierId, function () use ($request, $company, $supplierId, $year): array {
+            $configured = array_column($this->rows('SELECT DISTINCT agenda_code FROM portfolio_agenda_rules WHERE supplier_id = ?', [$supplierId]), 'agenda_code');
+            $pdo = $this->db->pdo();
+            $saved = [];
+            $skipped = [];
+            foreach ($company['agendas'] as $code => $versions) {
+                if (in_array($code, $configured, true)) {
+                    continue;
+                }
+                $pdo->exec('SAVEPOINT portfolio_agenda_auto');
+                try {
+                    foreach ($versions as $version) {
+                        $result = $this->saveRule($request, $supplierId, $code, [
+                            'effective_from' => $version['effective_from'], 'enabled' => $version['enabled'], 'cadence' => $version['cadence'],
+                            'reminder_days' => 7, 'default_deadline_days' => null, 'row_version' => 0,
+                        ]);
+                        if ($result === null) {
+                            throw new \DomainException('not_found');
+                        }
+                    }
+                    $pdo->exec('RELEASE SAVEPOINT portfolio_agenda_auto');
+                } catch (\InvalidArgumentException | \DomainException $error) {
+                    $pdo->exec('ROLLBACK TO SAVEPOINT portfolio_agenda_auto');
+                    $skipped[] = ['company_id' => $supplierId, 'company_name' => $company['name'], 'agenda' => $code, 'error' => $error->getMessage()];
+                    continue;
+                }
+                foreach ($versions as $version) {
+                    $saved[] = ['company_id' => $supplierId, 'company_name' => $company['name'], 'agenda' => $code] + $version;
+                }
+            }
+            if ($saved !== []) {
+                $this->log($request, $supplierId, 'portfolio_agenda.auto_setup', [
+                    'year' => $year, 'agendas' => array_values(array_unique(array_column($saved, 'agenda'))), 'rules' => count($saved),
+                ]);
+            }
+            return [$saved, $skipped];
+        });
+    }
+
     private function defaultRulesFor(int $supplierId, string $code, int $year): array
     {
         $profiles = $this->evidence->profiles([$supplierId], $year);
@@ -430,7 +576,7 @@ final class PortfolioAgendaService
 
     private function isAligned(string $date, string $cadence): bool
     {
-        return substr($date, 8, 2) === '01' && ((int) substr($date, 5, 2) - 1) % PortfolioAgendaCatalog::months($cadence) === 0;
+        return PortfolioAgendaDefaults::aligned($date, $cadence);
     }
 
     private function cadence(array $catalog, array $input): string

@@ -4098,6 +4098,7 @@ final class Routes
         $app->get    ('/api/portfolio/overview', [PortfolioAction::class, 'overview']);
         $app->get    ('/api/portfolio/agendas', [\MyInvoice\Action\Portfolio\PortfolioAgendaAction::class, 'overview']);
         $app->get    ('/api/portfolio/agenda-completions', [\MyInvoice\Action\Portfolio\PortfolioAgendaAction::class, 'completions']);
+        $app->post   ('/api/portfolio/agendas/auto-setup', [\MyInvoice\Action\Portfolio\PortfolioAgendaAction::class, 'autoSetup']);
         $app->put    ('/api/portfolio/agendas/{supplierId:[0-9]+}/{agendaCode:[a-z_]+}/rule', [\MyInvoice\Action\Portfolio\PortfolioAgendaAction::class, 'saveRule']);
         $app->put    ('/api/portfolio/agendas/{supplierId:[0-9]+}/{agendaCode:[a-z_]+}/period', [\MyInvoice\Action\Portfolio\PortfolioAgendaAction::class, 'savePeriod']);
         $app->get    ('/api/portfolio/group-dashboard', \MyInvoice\Action\Portfolio\GroupDashboardAction::class);
