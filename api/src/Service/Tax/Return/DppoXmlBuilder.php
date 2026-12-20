@@ -92,6 +92,14 @@ final class DppoXmlBuilder
     private const ALWAYS = [10, 200, 250, 270, 290, 310, 340, 360];
 
     /**
+     * Řádky výpočtu daně, které se při daňové ztrátě na ř. 220 nevyplňují vůbec (ani nulou).
+     * EPO je kontroluje kriticky („Ř. 250/270/280/290/310 nesmí být vyplněn, je-li na ř. 220
+     * daňová ztráta."); ř. 251, 260 a 300 se odvozují z ř. 250/290, takže při ztrátě také
+     * nemají co nést. Sazba ř. 280 (`kc_ii270_280`) se při ztrátě rovněž vynechává.
+     */
+    private const LOSS_EMPTY = [250, 251, 260, 270, 290, 300, 310];
+
+    /**
      * Čísla řádků přílohy účetní závěrky podle sekce — sdílí je DPFO u FO s účetnictvím,
      * proto žijí v {@see StatementAppendixBuilder::appendixRowNumbers()}.
      *
@@ -1344,8 +1352,16 @@ final class DppoXmlBuilder
             $values[(int) $line['line']] = (float) $line['value'];
         }
 
+        $line220 = array_key_exists(220, $values) || array_key_exists(200, $values)
+            ? (int) round($values[220] ?? $values[200])
+            : null;
+        $taxLoss = $line220 !== null && $line220 < 0;
+
         foreach (self::LINE_ATTR as $lineNo => $attr) {
             if (!array_key_exists($lineNo, $values)) {
+                continue;
+            }
+            if ($taxLoss && in_array($lineNo, self::LOSS_EMPTY, true)) {
                 continue;
             }
             $val = (int) round($values[$lineNo]);
@@ -1359,17 +1375,12 @@ final class DppoXmlBuilder
         }
 
         // ř.220 = ř.200 − ř.201 − ř.210; ř.201 nese jen osobní společnost, ř.210 se nevyplňuje.
-        if (array_key_exists(220, $values) || array_key_exists(200, $values)) {
-            $vetaO->setAttribute('kc_ii_220', (string) (int) round($values[220] ?? $values[200]));
+        if ($line220 !== null) {
+            $vetaO->setAttribute('kc_ii_220', (string) $line220);
         }
-        $rate = (float) ($calc['summary']['rate'] ?? 0);
-        if ($rate <= 0) {
-            // Chybějící/nulová sazba ve $calc znamená volajícího, který přeskočil
-            // DppoReturnCalculator — dosaď sazbu § 21 ZDP platnou pro dané zdaňovací
-            // období z roční sady, ne natvrdo dnešní hodnotu.
-            $rate = self::corporateTaxRateFor($year);
+        if (!$taxLoss) {
+            $vetaO->setAttribute('kc_ii270_280', (string) (int) round(self::effectiveRate($calc, $year) * 100));
         }
-        $vetaO->setAttribute('kc_ii270_280', (string) (int) round($rate * 100));
 
         $line330 = self::controlTaxLine330($values);
         if ($line330 !== null) {
@@ -1381,6 +1392,20 @@ final class DppoXmlBuilder
         }
 
         return $vetaO;
+    }
+
+    /** @param array<string,mixed> $calc */
+    private static function effectiveRate(array $calc, int $year): float
+    {
+        $rate = (float) ($calc['summary']['rate'] ?? 0);
+        if ($rate <= 0) {
+            // Chybějící/nulová sazba ve $calc znamená volajícího, který přeskočil
+            // DppoReturnCalculator — dosaď sazbu § 21 ZDP platnou pro dané zdaňovací
+            // období z roční sady, ne natvrdo dnešní hodnotu.
+            $rate = self::corporateTaxRateFor($year);
+        }
+
+        return $rate;
     }
 
     /**

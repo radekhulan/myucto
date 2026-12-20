@@ -345,7 +345,12 @@ final class DppoXmlBuilderXsdTest extends TestCase
             TaxConstants::forYear(2025)
         );
         $xml = (new DppoXmlBuilder())->build($this->sampleSupplier(), 2025, $calc)['xml'];
-        self::assertStringContainsString('kc_ii230_250="0"', $xml);
+        self::assertStringContainsString('kc_ii_220="-50000"', $xml);
+        // EPO kritická kontrola N: „Ř. 250/270/280/290/310 nesmí být vyplněn, je-li na ř. 220
+        // daňová ztráta.": atributy chybí úplně, ne s nulou.
+        foreach (['kc_ii230_250', 'kc_ii260_270', 'kc_ii270_280', 'kc_ii280_290', 'kc_ii300_310', 'kc_ii240_260', 'kc_ii290_300'] as $attr) {
+            self::assertStringNotContainsString($attr . '=', $xml, $attr . ' nesmí být při ztrátě vyplněn.');
+        }
         self::assertStringContainsString('kc_ii_360="0"', $xml);
         self::assertStringContainsString('kc_v_4="1000"', $xml);
         // XSD kritická kontrola: kc_ii320_330 nesmí být vyplněna při daňové ztrátě na ř. 220.
