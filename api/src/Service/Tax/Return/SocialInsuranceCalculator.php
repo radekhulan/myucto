@@ -24,7 +24,7 @@ final class SocialInsuranceCalculator
      * @return array{
      *   assessment_base:float, min_base:float, insurance:float,
      *   advances_paid:float, balance_due:float, monthly_advance:float,
-     *   monthly_advance_base:float, monthly_advance_minimum:float,
+     *   monthly_advance_base:float, monthly_advance_minimum:float, monthly_sickness_premium:float,
      *   participates:bool, is_secondary:bool,
      *   sickness:array{insured:bool,monthly_base:float,monthly_premium:float,annual:float},
      *   note:string
@@ -117,6 +117,23 @@ final class SocialInsuranceCalculator
             $monthlyAdvance = $this->ceilKc($monthlyAdvanceBase * $advRate);
         }
 
+        // ř. 37 oddílu F: měsíční pojistné na nemocenské pojištění na příští rok (Zadání pro
+        // programátory OSVC26): ⌈⌈ř. 28 / ř. 22⌉ × 2,7 %⌉, nejméně ze zákonného minima měsíčního
+        // VZ roku zálohy (2027: 10 000 Kč → 270 Kč), nejvýše z dvanáctiny stropu VZ roku přehledu
+        // (2026: 2 350 416 / 12 → 5 289 Kč). Výkon SVČ méně než ve 4 měsících nebo nulový ř. 22 → 0.
+        // ř. 31 = ř. 28, protože VZ ze zaměstnání (ř. 29) přehled neuvádí. Bez účasti na důchodovém
+        // pojištění (vedlejší SVČ pod rozhodnou částkou) se OSVČ nemocensky pojistit nemůže → 0.
+        $monthlySicknessPremium = 0.0;
+        if ($participates && $activeMonths >= 4 && $assessmentBase > 0.0) {
+            $sRate = (float) ($adv['sickness_rate'] ?? $c['sickness_rate'] ?? 0.027);
+            $sMin = $this->ceilKc((float) ($adv['sickness_min_monthly_base'] ?? 0) * $sRate);
+            $sMax = $maxBase < PHP_INT_MAX ? $this->ceilKc($this->ceilKc($maxBase / 12) * $sRate) : PHP_INT_MAX;
+            $monthlySicknessPremium = (float) min(
+                max($this->ceilKc($this->ceilKc($assessmentBase / $activeMonths) * $sRate), $sMin),
+                $sMax,
+            );
+        }
+
         // Nemocenské (dobrovolné) — informativní měsíční pojistné.
         $sicknessRate = (float) ($c['sickness_rate'] ?? 0.027);
         $sicknessMin = (float) ($c['sickness_min_monthly_base'] ?? 0);
@@ -133,6 +150,7 @@ final class SocialInsuranceCalculator
             'monthly_advance' => $monthlyAdvance,
             'monthly_advance_base' => $monthlyAdvanceBase,
             'monthly_advance_minimum' => $minMonthlyAdvance,
+            'monthly_sickness_premium' => $monthlySicknessPremium,
             'participates' => $participates,
             'is_secondary' => $isSecondary,
             'sickness' => [

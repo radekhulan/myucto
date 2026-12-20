@@ -1386,7 +1386,7 @@
         "2480_invoice_pdf_ean_unit_gross_and_description_suggest.sql",
         "2481_other_item_installment_deductible_interest.sql",
         "2482_cnb_repo_rates_2026_2027.sql",
-        "2483_vat_classification_kh_bad_debt_2027.sql"
+        "2483_tax_profile_student_preschool_2027.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -31169,6 +31169,7 @@
                 "last_name": "varchar(36) NOT NULL",
                 "order_index": "int(11) NOT NULL DEFAULT 0",
                 "other_parent_not_claimed_proved": "tinyint(1) NOT NULL DEFAULT 0",
+                "preschool_expenses": "decimal(12,2) NOT NULL DEFAULT 0.00",
                 "shared_household_proved": "tinyint(1) NOT NULL DEFAULT 0",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "year": "smallint(5) unsigned NOT NULL"
@@ -31249,6 +31250,7 @@
                 "sickness_insured": "tinyint(1) NOT NULL DEFAULT 0",
                 "sickness_monthly_base": "int(10) unsigned NULL DEFAULT NULL",
                 "spouse_credit": "tinyint(1) NOT NULL DEFAULT 0",
+                "student_months": "tinyint(3) unsigned NOT NULL DEFAULT 0",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()",
                 "use_actual_expenses": "tinyint(1) NOT NULL DEFAULT 0",
@@ -33009,7 +33011,7 @@
                 "fk_vatcls_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
-                "chk_vatcls_kh_bad_debt": "`kh_bad_debt` is null or `kh_bad_debt` in ('N','P','L','F','S')",
+                "chk_vatcls_kh_bad_debt": "`kh_bad_debt` is null or `kh_bad_debt` in ('N','P')",
                 "chk_vatcls_kh_regime_code": "`kh_regime_code` is null or `kh_regime_code` in ('0','1','2')"
             }
         },

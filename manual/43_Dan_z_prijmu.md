@@ -204,6 +204,9 @@ Automaticky načtená data ze systému:
   poměrně rozdělí. **Fyzická osoba s podvojným
   účetnictvím** má § 7 odvozený z **výsledku hospodaření** deníku (výnosy − náklady, § 23/2);
   mimoúčetní úpravy základu (nedaňové náklady, rozdíl odpisů) je nutné případně doplnit ručně.
+  Nemáte-li v roce žádné příjmy ani výdaje § 7 (například paušalista bez tržeb), XML
+  Přílohu č. 1 nepřikládá a ř. 37 nechává prázdný: přílohy bez věcné náplně se podle
+  pokynů k přiznání nepřikládají.
   Osobní odpočty (§ 15), měsíční nároky na děti a manžela/manželku, invalidita,
   ZTP/P a měsíční režim OSVČ se spravují přímo v daňovém profilu. U dítěte se
   eviduje identita, pořadí, oprávněné měsíce a ZTP/P; neúplný nárok vyvolá varování.
@@ -287,6 +290,27 @@ Od zdaňovacího období 2027 nabízí daňový profil v části odpočtů a sle
 Obojí se promítne do výpočtu daně a doplatku. Tiskopis přiznání za rok 2027 zatím není
 vydaný, proto XML samostatné údaje pro přirážku ani pro slevu nenese; systém na to upozorní
 a příslušné řádky doplňte ručně v EPO.
+
+#### Sleva na studenta a školkovné (DPFO, od roku 2027)
+
+Od zdaňovacího období 2027 lze v přiznání i v odhadu daně uplatnit další dvě slevy podle
+§ 35ba ZDP:
+
+- **Sleva na studenta - měsíce** (daňový profil, část odpočtů a slev): počet měsíců, na
+  jejichž počátku jste se soustavně připravovali na budoucí povolání (do 26 let, prezenční
+  doktorské studium do 28 let). Sleva je **335 Kč** za měsíc, nejvýše **4 020 Kč** ročně
+  (§ 35bc ZDP). Daňový nerezident ji neuplatní.
+- **Školkovné (Kč za rok)** u každého dítěte v daňovém profilu: výdaje za umístění dítěte
+  v předškolním zařízení (mateřská škola, dětská skupina) podle potvrzení zařízení, bez
+  stravného. Sleva se rovná výdajům, nejvýše **minimální mzdě** na dítě (pro rok 2027
+  24 900 Kč, § 35bd ZDP). Strop počítá s tím, že dítě žije jen ve vaší domácnosti a slevu
+  za něj neuplatňuje nikdo jiný; při sdílené péči je strop podílem a výpočet na to upozorní.
+  Výdaje uplatněné jako výdaj podnikání do slevy nepatří.
+
+Obě slevy snižují daň nejvýše do její výše, před daňovým zvýhodněním na děti. Částky jsou
+tytéž, které používá roční zúčtování ve mzdách. Tiskopis přiznání za rok 2027 zatím není
+vydaný, XML proto samostatné údaje pro tyto slevy nenese; slevy jsou v úhrnu slev a systém
+připomene doplnit je ručně v EPO.
 
 #### Paušální výdaj na dopravu (§ 24/2/zt, DPPO)
 
@@ -811,11 +835,20 @@ Export do XML pro ČSSZ je k dispozici pro roky 2025 (datová věta OSVC25) a 20
 Pro ostatní roky použijte výpočet z MyÚčta jako podklad pro odpovídající formulář na
 ePortálu ČSSZ.
 
-Přehled za 2026 obsahuje povinný oddíl H (údaje o daňovém přiznání). MyÚčto v něm uvádí,
-že máte povinnost podat daňové přiznání, a pokud vás v **Nastavení firmy** zastupuje daňový
-poradce, označí i podání přes poradce. Podání přiznání elektronicky po 1. 4. ani
-prodlouženou lhůtu aplikace nezná. Pokud se vás týkají, nebo přiznání vůbec nepodáváte,
-upravte oddíl H na ePortálu ČSSZ před odesláním.
+Přehled za 2026 obsahuje povinný oddíl H (údaje o daňovém přiznání). Povinnost podat
+přiznání (ř. 39) MyÚčto odvodí ze stejného výpočtu jako přiznání DPFO: vzniká, když roční
+příjmy přesáhnou zákonnou hranici nebo vyjde daňová ztráta. Výjimku zaměstnance s
+podepsaným prohlášením aplikace neověří, v takovém případě ř. 39 upravte ručně. Je-li
+přiznání DPFO za rok v MyÚčtu finalizované, označí podání elektronicky (ř. 40), a pokud vás
+v **Nastavení firmy** zastupuje daňový poradce, i podání přes poradce (ř. 41). Prodlouženou
+lhůtu (ř. 42) aplikace nezná, doplňte ji na ePortálu ČSSZ.
+
+Oddíl F (ř. 35 až 37) nese novou měsíční zálohu na důchodové pojištění na příští rok
+a měsíční pojistné na nemocenské pojištění (2,7 % z vyměřovacího základu na měsíc výkonu,
+nejméně z minima roku, na který se platí; u přehledu za 2026 tedy 270 Kč). Při výkonu činnosti
+méně než ve 4 měsících je ř. 37 nulový. Minimum 25 % průměrné mzdy (ř. 13), nižší sazbu
+pracujícího důchodce ani paušální režim v příštím roce aplikace neeviduje; týkají-li se
+vás, upravte oddíly B a F na ePortálu ČSSZ.
 
 Exportované XML umí plně vyčíslit pouze jeden režim hlavní/vedlejší činnosti za rok.
 Neodesílejte je bez ručního dokončení, pokud činnost začala, skončila či byla přerušena,

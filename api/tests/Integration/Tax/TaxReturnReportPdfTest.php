@@ -310,7 +310,8 @@ final class TaxReturnReportPdfTest extends TestCase
         // 600 000 × 15 % = 90 000 − sleva 30 840 = 59 160 − zálohy 20 000.
         self::assertSame(39160.0, $draft['summary']['result']['value']);
         self::assertSame('due', $draft['summary']['result']['tone']);
-        self::assertContains('Příloha č. 1: příjmy ze samostatné činnosti', array_column($draft['tables'], 'title'));
+        // Bez příjmů a výdajů § 7 se Příloha č. 1 nepřikládá (DpfoAppendix1Rule), sestava ji proto netiskne.
+        self::assertNotContains('Příloha č. 1: příjmy ze samostatné činnosti', array_column($draft['tables'], 'title'));
         self::assertSame('87654321', $draft['header']['ic'], 'U FO se tiskne IČO, nikdy rodné číslo z věty P.');
 
         [$req, $res] = $this->req('POST', 'fo', $supplierId, ['row_version' => 1]);

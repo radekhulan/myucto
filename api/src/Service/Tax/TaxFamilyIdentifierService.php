@@ -222,6 +222,7 @@ final class TaxFamilyIdentifierService
             $profile['children'] = array_values(array_map(
                 static fn (mixed $child): array => is_array($child) ? self::pick($child, [
                     'id', 'order_index', 'months', 'shared_household_proved', 'other_parent_not_claimed_proved',
+                    'preschool_expenses',
                 ]) : [],
                 $profile['children'],
             ));

@@ -40,8 +40,10 @@ final class CsszPrehledXmlBuilder
      * @param array<string,mixed> $summary  výstup InsuranceSummaryService::build()
      * @param array<string,mixed> $meta      productVersion, typ ('N'|'O'), fill_date (Y-m-d),
      *                                        opr_date (Y-m-d), opr_reason (opravný),
-     *                                        tax_return_required (bool, ř. 39; výchozí true),
-     *                                        tax_return_electronic (bool, ř. 40),
+     *                                        tax_return_required (bool, ř. 39; výchozí
+     *                                        $summary['tax_return']['required'], jinak true),
+     *                                        tax_return_electronic (bool, ř. 40; výchozí
+     *                                        $summary['tax_return']['electronic']),
      *                                        tax_advisor (bool, ř. 41), extended_deadline (Y-m-d, ř. 42)
      * @return array{xml:string,warnings:list<string>}
      */
@@ -91,8 +93,22 @@ final class CsszPrehledXmlBuilder
 
         $prehled->appendChild($this->buildClient($dom, $supplier, $isSecondary, $monthsInfo, $warnings));
         $prehled->appendChild($this->buildPvv($dom, $summary, $isSecondary, $ints, $monthsInfo));
+        if ($form['prizn_required']) {
+            $zal = $this->buildZal($dom, $social, $isSecondary);
+            if ($zal !== null) {
+                $prehled->appendChild($zal);
+            }
+        }
         $prehled->appendChild($this->buildPre($dom, $ints));
         if ($form['prizn_required']) {
+            // ř. 39/40 z podkladu přehledu ({@see InsuranceSummaryService}, `tax_return`),
+            // explicitní hodnoty v $meta mají přednost.
+            $taxReturn = (array) ($summary['tax_return'] ?? []);
+            foreach (['required' => 'tax_return_required', 'electronic' => 'tax_return_electronic'] as $key => $metaKey) {
+                if (!array_key_exists($metaKey, $meta) && array_key_exists($key, $taxReturn)) {
+                    $meta[$metaKey] = (bool) $taxReturn[$key];
+                }
+            }
             $prehled->appendChild($this->buildPrizn($dom, $form, $meta, $warnings));
         }
         if ($typ === 'O') {
@@ -432,12 +448,43 @@ final class CsszPrehledXmlBuilder
             }
             $warnings[] = 'Oddíl H přehledu ČSSZ uvádí povinnost podat daňové přiznání (ř. 39 = ano)'
                 . (!empty($meta['tax_advisor']) ? ' s daňovým poradcem (ř. 41)' : '')
-                . '. Podání přiznání elektronicky po 1. 4. (ř. 40) ani prodlouženou lhůtu (ř. 42) MyÚčto nezná, '
-                . 'pokud se vás týkají, doplňte je na ePortálu ČSSZ.';
+                . (!empty($meta['tax_return_electronic'])
+                    ? ' podané elektronicky (ř. 40, podle finalizovaného DPFO v MyÚčtu)'
+                    : '; přiznání DPFO za rok v MyÚčtu finalizované není, proto ř. 40 (elektronické podání) zůstává prázdný')
+                . '. Prodlouženou lhůtu (ř. 42) MyÚčto nezná, pokud se vás týká, doplňte ji na ePortálu ČSSZ.';
         } else {
             $prizn->appendChild($dom->createElement('meldat', (string) $form['non_filer_meldat']));
+            $warnings[] = 'Oddíl H přehledu ČSSZ: podle příjmů a výsledku za rok nevzniká povinnost podat daňové '
+                . 'přiznání (ř. 39 = ne, § 38g odst. 1 zákona o daních z příjmů). Pokud přiznání přesto podáváte, '
+                . 'opravte ř. 39 až 41 na ePortálu ČSSZ.';
         }
         return $prizn;
+    }
+
+    /**
+     * Oddíl F (ř. 35–37): záloha na důchodové pojištění a pojistné na nemocenské pojištění
+     * na příští rok, z {@see SocialInsuranceCalculator} (`monthly_advance_base`,
+     * `monthly_advance`, `monthly_sickness_premium`) — stejná čísla jako PDF přehled.
+     * DV_OSVC26: označí-li se `ved` (H/V), jsou ř. 35–37 povinné. Bez účasti na důchodovém
+     * pojištění se zálohy neplatí a oddíl zůstává nevyplněný. Paušální režim (`pau`),
+     * minimum 25 % (`vzpm`) ani nižší sazbu pracujícího důchodce (`duch`) MyÚčto neeviduje,
+     * proto se nevyplňují.
+     *
+     * @param array<string,mixed> $social
+     */
+    private function buildZal(\DOMDocument $dom, array $social, bool $isSecondary): ?\DOMElement
+    {
+        $participates = !array_key_exists('participates', $social) || !empty($social['participates']);
+        $advance = (int) round((float) ($social['monthly_advance'] ?? 0));
+        if (!$participates || $advance <= 0) {
+            return null;
+        }
+        $zal = $dom->createElement('zal');
+        $zal->setAttribute('ved', $isSecondary ? 'V' : 'H');
+        $zal->setAttribute('vz', (string) (int) round((float) ($social['monthly_advance_base'] ?? 0)));
+        $zal->setAttribute('dp', (string) $advance);
+        $zal->setAttribute('np', (string) (int) round((float) ($social['monthly_sickness_premium'] ?? 0)));
+        return $zal;
     }
 
     /** @param array<string,mixed> $meta */

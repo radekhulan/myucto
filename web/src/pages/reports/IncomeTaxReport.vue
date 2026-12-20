@@ -510,7 +510,7 @@ function addActivity() {
 }
 function addChild() {
   profile.children!.push({ first_name: '', last_name: '', birth_number: '', birth_date: null,
-    shared_household_proved: false, other_parent_not_claimed_proved: false,
+    shared_household_proved: false, other_parent_not_claimed_proved: false, preschool_expenses: 0,
     months: Array.from({ length: 12 }, (_, i) => ({ month: i + 1, order: 1, ztpp: false, claimed: true })) } as TaxChild)
 }
 function enableSpouse() {
@@ -1478,6 +1478,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <template v-if="year >= 2027">
                   <label class="text-xs" :title="t('taxReturn.eet_surcharge_months_hint')">{{ t('taxReturn.eet_surcharge_months') }}<input type="number" min="0" max="12" v-model.number="profile.eet_surcharge_months" data-test="tax-eet-surcharge-months" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
                   <label class="text-xs flex items-center gap-2 md:col-span-2" :title="t('taxReturn.sales_evidence_credit_hint')"><input type="checkbox" v-model="profile.sales_evidence_credit" data-test="tax-sales-evidence-credit" /> {{ t('taxReturn.sales_evidence_credit') }}</label>
+                  <label class="text-xs" :title="t('taxReturn.student_months_hint')">{{ t('taxReturn.student_months') }}<input type="number" min="0" max="12" v-model.number="profile.student_months" data-test="tax-student-months" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
                 </template>
               </div>
             </div>
@@ -1489,7 +1490,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
               <div v-for="(child, childIndex) in profile.children" :key="childIndex" class="border border-neutral-200 rounded-md p-3 space-y-2">
                 <div class="grid grid-cols-1 md:grid-cols-5 gap-2"><input v-model="child.first_name" :placeholder="t('taxReturn.first_name')" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><input v-model="child.last_name" :placeholder="t('taxReturn.last_name')" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><input v-model="child.birth_number" :placeholder="familyPlaceholder(child)" :disabled="child.birth_number_clear" autocomplete="off" data-test="tax-child-birth-number" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><DateInput v-model="child.birth_date" class="h-9 px-2 border border-neutral-300 rounded-md text-sm" /><button type="button" @click="profile.children!.splice(childIndex, 1)" class="h-9 px-3 rounded-md border border-danger-500 text-danger-600 text-sm"><span aria-hidden="true">×</span> {{ t('common.delete') }}</button></div>
                 <div v-if="child.has_birth_number" class="flex flex-wrap items-center gap-2 text-xs text-neutral-600" data-test="tax-child-birth-number-status"><span>{{ t('taxReturn.birth_number_saved') }}: <span class="font-mono">{{ familyRevealed('child', child) ?? child.birth_number_masked }}</span></span><span v-if="child.birth_number_clear" class="text-warning-700">{{ t('taxReturn.birth_number_will_remove') }}</span><span v-else class="text-neutral-500">{{ t('taxReturn.birth_number_replace_hint') }}</span><button v-if="canEditFamily" type="button" @click="toggleFamilyClear(child)" class="underline text-primary-700" data-test="tax-child-birth-number-clear">{{ child.birth_number_clear ? t('taxReturn.birth_number_keep') : t('taxReturn.birth_number_remove') }}</button></div>
-                <div class="flex flex-wrap gap-4 text-xs"><label><input type="checkbox" v-model="child.shared_household_proved" /> {{ t('taxReturn.shared_household_proved') }}</label><label><input type="checkbox" v-model="child.other_parent_not_claimed_proved" /> {{ t('taxReturn.other_parent_proved') }}</label></div>
+                <div class="flex flex-wrap gap-4 text-xs"><label><input type="checkbox" v-model="child.shared_household_proved" /> {{ t('taxReturn.shared_household_proved') }}</label><label><input type="checkbox" v-model="child.other_parent_not_claimed_proved" /> {{ t('taxReturn.other_parent_proved') }}</label><label v-if="year >= 2027" :title="t('taxReturn.preschool_expenses_hint')">{{ t('taxReturn.preschool_expenses') }}<input type="number" min="0" v-model.number="child.preschool_expenses" data-test="tax-child-preschool-expenses" class="ml-2 h-8 w-32 px-2 border border-neutral-300 rounded-md" /></label></div>
                 <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-1"><label v-for="month in child.months" :key="month.month" class="border border-neutral-200 rounded p-1 text-[11px]"><input type="checkbox" v-model="month.claimed" /> {{ month.month }}. <select v-model.number="month.order" class="ml-1 border rounded bg-surface"><option :value="1">1.</option><option :value="2">2.</option><option :value="3">3.+</option></select><label class="ml-1"><input type="checkbox" v-model="month.ztpp" /> ZTP/P</label></label></div>
               </div>
               <div v-if="profile.spouse_claim" class="border border-neutral-200 rounded-md p-3 space-y-2">

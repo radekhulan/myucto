@@ -587,6 +587,7 @@ final class DpfoReturnDataProvider
             'ztpp_months' => 0,
             'eet_surcharge_months' => 0,
             'sales_evidence_credit' => false,
+            'student_months' => 0,
             'donations' => 0.0,
             'activities' => [],
             'children' => [],

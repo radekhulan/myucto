@@ -14,8 +14,16 @@ final class DpfoEpoBusinessValidator
     {
         $errors = [];
         $s7 = (array) ($result['s7'] ?? []);
-        $activities = (array) ($s7['activities'] ?? []);
-        if ((float) ($s7['income'] ?? 0) > 0 && $activities === []) {
+        // Činnosti a NACE posuzuje jen u přílohy, která se do podání skutečně dostane
+        // ({@see DpfoAppendix1Rule}, stejné pravidlo jako DpfoXmlBuilder). Bez věcné
+        // náplně se Příloha č. 1 nepřikládá a nulové činnosti z profilu nic nedokládají.
+        $appendix1 = DpfoAppendix1Rule::hasContent($s7);
+        $activities = $appendix1 ? (array) ($s7['activities'] ?? []) : [];
+        if ($appendix1 && $activities === []
+            && ((float) ($s7['income'] ?? 0) > 0 || ($s7['expense_mode'] ?? '') === 'pausal')) {
+            // U paušálu je hlavní činnost ve 2. oddílu části B povinná vždy, když příloha
+            // vzniká (zkušební EPO: „jsou uplatněny výdaje procentem z příjmů, a přesto
+            // není u hlavní činnosti v 2. oddílu části B uvedena výše příjmů/výdajů").
             $errors[] = 'DPFO: chybí položkový seznam činností §7.';
         }
         $activityIncome = 0.0;
@@ -43,7 +51,7 @@ final class DpfoEpoBusinessValidator
             $errors[] = 'DPFO: ' . $modeConflict;
         }
 
-        $sourceActivities = (array) ($podklady['activities'] ?? $activities);
+        $sourceActivities = $appendix1 ? (array) ($podklady['activities'] ?? $activities) : [];
         $sourceIncome = 0.0;
         $sourceActualExpenses = 0.0;
         $hasActualActivity = false;

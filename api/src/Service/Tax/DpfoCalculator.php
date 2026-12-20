@@ -330,7 +330,10 @@ final class DpfoCalculator
                 (float) ($c['credit_taxpayer'] ?? 0),
                 !empty($profile['sales_evidence_credit']),
                 true,
-            );
+            )
+            // § 35ba odst. 1 písm. f) a g) ZDP (od 2027): sleva na studenta a za umístění dítěte.
+            + StudentPreschoolTaxCredits::student((int) ($c['year'] ?? 0), (int) ($profile['student_months'] ?? 0))
+            + StudentPreschoolTaxCredits::preschool((int) ($c['year'] ?? 0), array_values((array) ($profile['children'] ?? [])), $c);
         $taxAfterCredits = max(0.0, $tax - $nonRefundable);
 
         $children = (array) ($profile['children'] ?? []);
