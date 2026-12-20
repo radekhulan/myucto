@@ -204,6 +204,9 @@ Automaticky načtená data ze systému:
   poměrně rozdělí. **Fyzická osoba s podvojným
   účetnictvím** má § 7 odvozený z **výsledku hospodaření** deníku (výnosy − náklady, § 23/2);
   mimoúčetní úpravy základu (nedaňové náklady, rozdíl odpisů) je nutné případně doplnit ručně.
+  Nemáte-li v roce žádné příjmy ani výdaje § 7 (například paušalista bez tržeb), XML
+  Přílohu č. 1 nepřikládá a ř. 37 nechává prázdný: přílohy bez věcné náplně se podle
+  pokynů k přiznání nepřikládají.
   Osobní odpočty (§ 15), měsíční nároky na děti a manžela/manželku, invalidita,
   ZTP/P a měsíční režim OSVČ se spravují přímo v daňovém profilu. U dítěte se
   eviduje identita, pořadí, oprávněné měsíce a ZTP/P; neúplný nárok vyvolá varování.

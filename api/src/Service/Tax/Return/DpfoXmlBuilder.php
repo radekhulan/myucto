@@ -23,7 +23,8 @@ use MyInvoice\Service\Tax\TaxOfficeCatalog;
  * - VetaP: identifikace FO (jmeno/prijmeni, rod_c, dic, adresa).
  * - VetaO: dílčí základy §6–§10 + úhrn + základ daně.
  * - VetaS: §15 nezdanitelné části + daň (da_dan16 se 2 desetinnými místy).
- * - VetaB: příznaky vložených příloh (priloha1 — Příloha 1 §7, staví se vždy s VetaT;
+ * - VetaB: příznaky vložených příloh (priloha1 — Příloha 1 §7, staví se s VetaT, jen když
+ *   má příloha věcnou náplň, {@see DpfoAppendix1Rule};
  *   priloha2 — Příloha 2 §9/§10, staví se jen s VetaV, {@see buildAppendix2}).
  * - VetaT: Příloha 1 §7 (kc_prij7, kc_vyd7, kc_zd7p, vyd7proc, pr_sazba).
  * - VetaC/VetaE: Přílohy 1 oddíl E — položkový rozpis částek zvyšujících (VetaC, ř.105)
@@ -236,9 +237,21 @@ final class DpfoXmlBuilder
         // ── VetaP — poplatník FO ─────────────────────────────────────────────
         $root->appendChild($this->buildVetaP($dom, $supplier, $warnings, $representation));
 
+        // Příloha č. 1 jen s věcnou náplní ({@see DpfoAppendix1Rule}); bez ní zůstává
+        // prázdný i ř. 37 (VetaO.kc_zd7), na který se váže kritická kontrola VetaB.priloha1.
+        $appendix1 = DpfoAppendix1Rule::hasContent($s7);
+        if (!$appendix1) {
+            $warnings[] = 'Příjmy ani výdaje ze samostatné činnosti (§ 7) jsou za rok nulové — Příloha č. 1 '
+                . 'se k přiznání nepřikládá a ř. 37 zůstává prázdný (pokyny k DAP: přílohy bez věcné náplně '
+                . 'se nepřikládají). Pokud jste v roce příjmy z podnikání měli, doplňte je a přiznání vygenerujte znovu.';
+        }
+
         // ── VetaO — dílčí základy ────────────────────────────────────────────
         $vetaO = $dom->createElement('VetaO');
         foreach (self::VETA_O as $f) {
+            if ($f === 'kc_zd7' && !$appendix1) {
+                continue;
+            }
             if (array_key_exists($f, $fields)) {
                 $vetaO->setAttribute($f, $this->int($fields[$f]));
             }
@@ -318,12 +331,15 @@ final class DpfoXmlBuilder
         // ── VetaB — příznaky vložených příloh ────────────────────────────────
         // XSD (priloha1, kritická kontrola): "pokud je vyplněna hodnota kc_zd7 věty O,
         // musí být naplněny položky věty T pro Přílohu č. 1 a položka priloha1 musí
-        // být naplněna hodnotou 1." VetaO.kc_zd7 a VetaT se níže staví VŽDY (ne jen
-        // podmíněně), takže příznak odpovídá tomu, co se do XML skutečně dostává —
-        // ne co by teoreticky mohlo (priloha2/VetaV se nestaví, proto ho neoznačujeme).
-        if (array_key_exists('kc_zd7', $fields)) {
+        // být naplněna hodnotou 1." VetaO.kc_zd7 i VetaT vznikají spolu, právě když má
+        // Příloha č. 1 věcnou náplň ({@see DpfoAppendix1Rule}), takže příznak odpovídá
+        // tomu, co se do XML skutečně dostává.
+        $hasPriloha1 = $appendix1 && array_key_exists('kc_zd7', $fields);
+        if ($hasPriloha1 || $appendix2 !== null) {
             $vetaB = $dom->createElement('VetaB');
-            $vetaB->setAttribute('priloha1', '1');
+            if ($hasPriloha1) {
+                $vetaB->setAttribute('priloha1', '1');
+            }
             // priloha2 — stejná kritická kontrola jako priloha1, ale vázaná na to, jestli
             // VetaV skutečně vzniká (viz $appendix2 výše); prázdnou Přílohu 2 netvrdíme.
             if ($appendix2 !== null) {
@@ -343,6 +359,87 @@ final class DpfoXmlBuilder
                 . 'nepřikládá, doplňte ho ručně v portálu EPO před podáním.';
         }
 
+        if ($appendix1) {
+            $this->appendAppendix1($dom, $root, $supplier, $s7, $meta, $warnings);
+        } elseif (($s7['payroll_gross'] ?? null) !== null && (float) $s7['payroll_gross'] > 0.0) {
+            $warnings[] = 'Mzdová agenda vykazuje za rok zúčtované mzdy '
+                . number_format((float) $s7['payroll_gross'], 0, ',', ' ') . ' Kč, ale přiznání bez příjmů a výdajů § 7 '
+                . 'Přílohu č. 1 (údaj „Mzdy", kc_dpfmz18) neobsahuje. Ověřte, zda příjmy z podnikání opravdu chybějí.';
+        }
+
+        // ── VetaV/VetaJ — Příloha 2 (§9 nájem, §10 ostatní příjmy) ──────────────
+        if ($appendix2 !== null) {
+            $root->appendChild($appendix2['veta_v']);
+            foreach ($appendix2['veta_j'] as $vetaJ) {
+                $root->appendChild($vetaJ);
+            }
+        }
+
+        // ── VetaM — příloha k ř. 44 (odečet ztráty § 34), před VetaN podle XSD. Celkem
+        // sloupců 4 a 5 nese VetaO (celk_sl4/celk_sl5); EPO kontroluje ř. 44 = celkem sl. 4
+        // a sl. 5 = sl. 2 − sl. 3 − sl. 4 (zkušební EPO 8. 12. 2026).
+        $lossRows = array_slice((array) ($calc['loss_appendix'] ?? []), 0, 8);
+        if ($lossRows !== []) {
+            $sum4 = 0.0;
+            $sum5 = 0.0;
+            foreach ($lossRows as $row) {
+                $vetaM = $dom->createElement('VetaM');
+                $vetaM->setAttribute('prilztr_sl1', (string) $row['period']);
+                $vetaM->setAttribute('prilztr_sl2', $this->int($row['amount']));
+                $vetaM->setAttribute('prilztr_sl3', $this->int($row['applied_before']));
+                $vetaM->setAttribute('prilztr_sl4', $this->int($row['applied_now']));
+                $vetaM->setAttribute('prilztr_sl5', $this->int($row['remaining']));
+                $sum4 += (int) $this->int($row['applied_now']);
+                $sum5 += (int) $this->int($row['remaining']);
+                $root->appendChild($vetaM);
+            }
+            $vetaO->setAttribute('celk_sl4', $this->int($sum4));
+            $vetaO->setAttribute('celk_sl5', $this->int($sum5));
+        } elseif ((float) ($fields['kc_ztrata2'] ?? 0) > 0) {
+            $warnings[] = 'Uplatněná ztráta (ř. 44) není celá v evidenci daňových ztrát — přílohu k ř. 44 '
+                . '(rozpis podle let vzniku) se do podání nepodařilo sestavit. Doplňte ztráty na kartě Daňové ztráty § 34.';
+        }
+
+        // ── VetaN — žádost o vrácení přeplatku (§155 DŘ) — poslední věta, staví se
+        // jen když z přiznání vyjde přeplatek (viz buildVetaN).
+        $vetaN = $this->buildVetaN($dom, $calc, $warnings);
+        if ($vetaN !== null) {
+            $root->appendChild($vetaN);
+        }
+
+        // ── VetaUA/VetaUB/VetaUD — účetní výkazy FO s účetnictvím, v XSD sekvenci za VetaN
+        // (Vetab/Vetad nestavíme). Stejné věty a stejné součtové vazby jako u DPPO.
+        if ($statementAppendix) {
+            $statementRows = (new StatementAppendixBuilder())->build(
+                $dom,
+                (array) $appendix['balance_sheet'],
+                (array) $appendix['income_statement'],
+            );
+            foreach ([...$statementRows['assets'], ...$statementRows['income_statement'], ...$statementRows['liabilities']] as $el) {
+                $root->appendChild($el);
+            }
+            // Opis přílohy účetní závěrky (PP_OPISPUV, poslední element sekvence). Bez něj
+            // zkušební EPO 8. 12. 2026 upozornilo „Není vložen opis přílohy účetní závěrky".
+            $prilohy = StatementAppendixBuilder::prescribedAttachments($dom, [['PP_OPISPUV', $appendix['statement_notes_attachment'] ?? null]]);
+            if ($prilohy !== null) {
+                $root->appendChild($prilohy);
+            }
+        }
+
+        return ['xml' => $dom->saveXML() ?: '', 'warnings' => $warnings];
+    }
+
+    /**
+     * Příloha č. 1 (§ 7): VetaT, Vetac (vedlejší činnosti), VetaU (§ 7b) a VetaC/VetaE
+     * (oddíl E). Volá se jen s věcnou náplní, {@see DpfoAppendix1Rule}.
+     *
+     * @param array<string,mixed> $supplier
+     * @param array<string,mixed> $s7
+     * @param array<string,mixed> $meta
+     * @param list<string>        $warnings
+     */
+    private function appendAppendix1(\DOMDocument $dom, \DOMElement $root, array $supplier, array $s7, array $meta, array &$warnings): void
+    {
         // ── VetaT — Příloha 1 §7 ─────────────────────────────────────────────
         $vetaT = $dom->createElement('VetaT');
         // ř. 101/102 jen u daňové evidence a paušálu; při účetnictví se nevyplňují a ř. 104
@@ -515,67 +612,6 @@ final class DpfoXmlBuilder
         // private/DANE-PLAN.md, nález mimo původní zadání, teď doplněno.
         $this->appendAdjustmentRows($dom, $root, 'VetaC', 'kc_uprzvys_235', 'uprzvys_235', 'kc_uhzvys', '105', $s7Increase, (array) ($s7['increase_items'] ?? []), $warnings);
         $this->appendAdjustmentRows($dom, $root, 'VetaE', 'kc_uprsniz_235', 'uprsniz_235', 'kc_uhsniz', '106', $s7Decrease, (array) ($s7['decrease_items'] ?? []), $warnings);
-
-        // ── VetaV/VetaJ — Příloha 2 (§9 nájem, §10 ostatní příjmy) ──────────────
-        if ($appendix2 !== null) {
-            $root->appendChild($appendix2['veta_v']);
-            foreach ($appendix2['veta_j'] as $vetaJ) {
-                $root->appendChild($vetaJ);
-            }
-        }
-
-        // ── VetaM — příloha k ř. 44 (odečet ztráty § 34), před VetaN podle XSD. Celkem
-        // sloupců 4 a 5 nese VetaO (celk_sl4/celk_sl5); EPO kontroluje ř. 44 = celkem sl. 4
-        // a sl. 5 = sl. 2 − sl. 3 − sl. 4 (zkušební EPO 8. 12. 2026).
-        $lossRows = array_slice((array) ($calc['loss_appendix'] ?? []), 0, 8);
-        if ($lossRows !== []) {
-            $sum4 = 0.0;
-            $sum5 = 0.0;
-            foreach ($lossRows as $row) {
-                $vetaM = $dom->createElement('VetaM');
-                $vetaM->setAttribute('prilztr_sl1', (string) $row['period']);
-                $vetaM->setAttribute('prilztr_sl2', $this->int($row['amount']));
-                $vetaM->setAttribute('prilztr_sl3', $this->int($row['applied_before']));
-                $vetaM->setAttribute('prilztr_sl4', $this->int($row['applied_now']));
-                $vetaM->setAttribute('prilztr_sl5', $this->int($row['remaining']));
-                $sum4 += (int) $this->int($row['applied_now']);
-                $sum5 += (int) $this->int($row['remaining']);
-                $root->appendChild($vetaM);
-            }
-            $vetaO->setAttribute('celk_sl4', $this->int($sum4));
-            $vetaO->setAttribute('celk_sl5', $this->int($sum5));
-        } elseif ((float) ($fields['kc_ztrata2'] ?? 0) > 0) {
-            $warnings[] = 'Uplatněná ztráta (ř. 44) není celá v evidenci daňových ztrát — přílohu k ř. 44 '
-                . '(rozpis podle let vzniku) se do podání nepodařilo sestavit. Doplňte ztráty na kartě Daňové ztráty § 34.';
-        }
-
-        // ── VetaN — žádost o vrácení přeplatku (§155 DŘ) — poslední věta, staví se
-        // jen když z přiznání vyjde přeplatek (viz buildVetaN).
-        $vetaN = $this->buildVetaN($dom, $calc, $warnings);
-        if ($vetaN !== null) {
-            $root->appendChild($vetaN);
-        }
-
-        // ── VetaUA/VetaUB/VetaUD — účetní výkazy FO s účetnictvím, v XSD sekvenci za VetaN
-        // (Vetab/Vetad nestavíme). Stejné věty a stejné součtové vazby jako u DPPO.
-        if ($statementAppendix) {
-            $statementRows = (new StatementAppendixBuilder())->build(
-                $dom,
-                (array) $appendix['balance_sheet'],
-                (array) $appendix['income_statement'],
-            );
-            foreach ([...$statementRows['assets'], ...$statementRows['income_statement'], ...$statementRows['liabilities']] as $el) {
-                $root->appendChild($el);
-            }
-            // Opis přílohy účetní závěrky (PP_OPISPUV, poslední element sekvence). Bez něj
-            // zkušební EPO 8. 12. 2026 upozornilo „Není vložen opis přílohy účetní závěrky".
-            $prilohy = StatementAppendixBuilder::prescribedAttachments($dom, [['PP_OPISPUV', $appendix['statement_notes_attachment'] ?? null]]);
-            if ($prilohy !== null) {
-                $root->appendChild($prilohy);
-            }
-        }
-
-        return ['xml' => $dom->saveXML() ?: '', 'warnings' => $warnings];
     }
 
     /**

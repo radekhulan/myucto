@@ -149,6 +149,8 @@ final class DpfoXmlBuilderAppendix2Test extends TestCase
     {
         $calc = $this->calc(
             ['s9_rental' => ['income' => 180000, 'expenses' => 60000], 'tax_paid_advances' => 999999999],
+            // Pořadí vět se ověřuje s Přílohou č. 1; bez příjmů § 7 se nepřikládá ({@see DpfoAppendix1Rule}).
+            ['s7_income' => 100000, 's7_expenses' => 60000, 's7_base' => 40000],
         );
         $calc['bank_account'] = ['account_number' => '2000145399', 'bank_code' => '0100', 'bank_name' => 'Testovací banka', 'iban' => null];
         $xml = $this->build($calc)['xml'];
