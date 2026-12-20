@@ -10,6 +10,7 @@ use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Service\Invoice\ReminderService;
 use MyInvoice\Service\IpMatcher;
+use MyInvoice\Service\Mail\NoEmailProfileException;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -53,6 +54,8 @@ final class SendReminderAction
             return Json::error($response, 'invalid_state', $e->getMessage(), 409);
         } catch (\InvalidArgumentException $e) {
             return Json::error($response, 'invalid_email', $e->getMessage(), 400);
+        } catch (NoEmailProfileException $e) {
+            return Json::error($response, NoEmailProfileException::CODE, $e->getMessage(), 409);
         } catch (\Throwable $e) {
             return Json::error($response, 'send_failed', 'Upomínku se nepodařilo odeslat: ' . $e->getMessage(), 502);
         }

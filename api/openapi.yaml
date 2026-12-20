@@ -8530,6 +8530,16 @@ paths:
                   description: |
                     Volitelná poznámka do těla e-mailu (NE do PDF). Plain text;
                     neprázdné řádky se vyrenderují jako odstavce. Delší text se ořízne na 5000 znaků.
+                email_profile_id:
+                  type: [integer, "null"]
+                  format: int64
+                  description: |
+                    Volitelný odesílací profil pro toto odeslání. Musí patřit firmě dokladu a být
+                    aktivní, jinak `422 validation_failed`. Bez něj se profil vybere v pořadí:
+                    profil přiřazený brandingovému profilu dokladu, výchozí profil firmy, aktivní
+                    profil s adresou odesílatele dokladu (e-mail nebo reply-to brandingového
+                    profilu, jinak e-mail firmy) a nakonec jediný aktivní profil firmy. Teprve
+                    pak globální SMTP z konfigurace instance.
       responses:
         '200':
           description: OK — email odeslán
@@ -8580,6 +8590,14 @@ paths:
             Fakturu nelze odeslat — není vystavená (`invalid_state`), jde o interní
             stornovací doklad (`cannot_send_cancellation`), nebo o interní doklad splátky
             kalendáře, odběrateli se posílá kalendář (`calendar_instalment_not_sendable`).
+            Nebo se nenašel žádný odesílací profil a globální SMTP instance není nastavené
+            (`no_email_profile`): nastavte výchozí odesílací profil firmy, nebo ho přiřaďte
+            brandingovému profilu dokladu.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: "`email_profile_id` neodkazuje na aktivní odesílací profil firmy (`validation_failed`, chyba v `fields.email_profile_id`)."
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -8664,7 +8682,8 @@ paths:
         '409':
           description: |
             Upomínku nelze poslat (`invalid_state`) — faktura není po splatnosti,
-            je zaplacená, nemá platbu převodem nebo nemá žádného příjemce.
+            je zaplacená, nemá platbu převodem nebo nemá žádného příjemce. Nebo firma
+            nemá odesílací profil a globální SMTP instance není nastavené (`no_email_profile`).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

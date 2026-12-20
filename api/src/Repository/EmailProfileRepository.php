@@ -293,6 +293,85 @@ final class EmailProfileRepository
     }
 
     /**
+     * Aktivní profil firmy, jehož odesílací adresa odpovídá odesílateli dokladu (#581).
+     * Adresy se zkoušejí v pořadí, jak přišly (e-mail a reply-to brandingového profilu),
+     * poslední kandidát je vždy e-mail firmy. Při shodě více profilů na stejné adrese
+     * vyhraje firemní profil před osobním (odesílání podle přihlášení) a pak nižší ID.
+     *
+     * @param list<?string> $addresses
+     * @return array<string,mixed>|null
+     */
+    public function senderAddressProfile(int $supplierId, array $addresses, bool $includeSecret = false): ?array
+    {
+        $companyEmail = $this->db->pdo()->prepare('SELECT email FROM supplier WHERE id = ?');
+        $companyEmail->execute([$supplierId]);
+        $addresses[] = $companyEmail->fetchColumn() ?: null;
+
+        $candidates = [];
+        foreach ($addresses as $address) {
+            $address = strtolower(trim((string) $address));
+            if ($address !== '' && filter_var($address, FILTER_VALIDATE_EMAIL) && !in_array($address, $candidates, true)) {
+                $candidates[] = $address;
+            }
+        }
+        if ($candidates === []) return null;
+
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT ep.*, sp.name AS signing_profile_name, sp.code AS signing_profile_code
+               FROM email_profiles ep
+          LEFT JOIN signing_profiles sp ON sp.id = ep.signing_profile_id
+              WHERE ep.supplier_id = ? AND ep.deleted_at IS NULL AND ep.is_active = 1
+                AND LOWER(ep.from_email) IN (' . implode(',', array_fill(0, count($candidates), '?')) . ')
+           ORDER BY ep.invoice_sender_by_login, ep.id'
+        );
+        $stmt->execute([$supplierId, ...$candidates]);
+        $byAddress = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+            $byAddress[strtolower((string) $row['from_email'])] ??= $row;
+        }
+        foreach ($candidates as $address) {
+            if (isset($byAddress[$address])) return $this->hydrate($byAddress[$address], $includeSecret);
+        }
+
+        return null;
+    }
+
+    /**
+     * Jediný aktivní profil firmy jako náhradní odesílatel (#581). Má-li firma aktivních
+     * profilů víc, bez výchozího ani přiřazeného profilu se mezi nimi nehádá.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function soleActiveProfile(int $supplierId, bool $includeSecret = false): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT ep.*, sp.name AS signing_profile_name, sp.code AS signing_profile_code
+               FROM email_profiles ep
+          LEFT JOIN signing_profiles sp ON sp.id = ep.signing_profile_id
+              WHERE ep.supplier_id = ? AND ep.deleted_at IS NULL AND ep.is_active = 1
+              LIMIT 2'
+        );
+        $stmt->execute([$supplierId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        return count($rows) === 1 ? $this->hydrate($rows[0], $includeSecret) : null;
+    }
+
+    /**
+     * Aktivní profil dané firmy, nebo null. Kontrola firmy je tenantová pojistka
+     * pro profil zvolený volajícím (API `email_profile_id`).
+     *
+     * @return array<string,mixed>|null
+     */
+    public function activeProfile(int $supplierId, int $profileId, bool $includeSecret = false): ?array
+    {
+        if ($profileId <= 0) return null;
+        $profile = $this->findProfile($supplierId, $profileId, false, $includeSecret);
+
+        return $profile !== null && !empty($profile['is_active']) ? $profile : null;
+    }
+
+    /**
      * @param array<string,mixed> $data
      */
     public function createProfile(int $supplierId, array $data, ?int $createdBy = null): int
