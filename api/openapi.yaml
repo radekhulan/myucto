@@ -65745,8 +65745,9 @@ components:
       allOf:
         - { $ref: '#/components/schemas/PurchaseInvoiceFields' }
         - type: object
-          required: [vendor_id, vendor_invoice_number, issue_date, due_date, currency_id, items]
+          required: [vendor_id, vendor_invoice_number, issue_date, due_date, items]
           properties:
+            currency_id: { type: [integer, "null"], description: "FK do /settings/currencies (per-supplier). Bez hodnoty se při založení doplní výchozí měna dodavatele, jinak firmy." }
             cloned_from_id: { type: integer, minimum: 1, description: 'ID čitelného zdrojového dokladu z aktuální firmy. Při kopírování se uloží vždy koncept.' }
 
     PurchaseInvoiceFields:

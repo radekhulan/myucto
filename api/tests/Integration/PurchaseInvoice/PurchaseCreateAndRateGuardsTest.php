@@ -154,6 +154,27 @@ final class PurchaseCreateAndRateGuardsTest extends TestCase
         self::assertSame(['action' => 'deferred', 'reason' => 'api_token'], $res['body']['posting'] ?? null);
     }
 
+    /**
+     * BEZ OPRAVY PADÁ: POST bez `currency_id` (null i chybějící klíč) skončil 500 na cizím klíči.
+     * Stejně jako vydaná faktura se doplní výchozí měna partnera (karta ji má vždy), jinak firmy.
+     */
+    public function testCreateWithoutCurrencyUsesDefaultCurrency(): void
+    {
+        $omitted = $this->create(['currency_id' => null]);
+        self::assertSame(201, $omitted['status'], json_encode($omitted['body'], JSON_UNESCAPED_UNICODE));
+        self::assertSame($this->currencyId, (int) $this->column((int) $omitted['body']['id'], 'currency_id'));
+
+        $request = $this->request('POST', [
+            'vendor_id' => $this->vendorId, 'vendor_invoice_number' => 'GUARD-NOCUR', 'document_kind' => 'invoice',
+            'issue_date' => '2096-07-02', 'tax_date' => '2096-07-02', 'due_date' => '2096-07-16',
+            'items' => [['description' => 'Dodávka (PHPUnit)', 'quantity' => 1, 'unit' => 'ks',
+                'unit_price_without_vat' => 1000.0, 'vat_rate_id' => $this->vatRateId]],
+        ])->withAttribute(AuthMiddleware::ATTR_METHOD, 'session');
+        $missing = self::decode(($this->create)($request, new Psr7Response()));
+        self::assertSame(201, $missing['status'], json_encode($missing['body'], JSON_UNESCAPED_UNICODE));
+        self::assertSame($this->currencyId, (int) $this->column((int) $missing['body']['id'], 'currency_id'));
+    }
+
     /** BEZ OPRAVY PADÁ: zaokrouhlení zadané při založení se ztratilo (ukládal ho jen PUT). */
     public function testCreateKeepsRounding(): void
     {

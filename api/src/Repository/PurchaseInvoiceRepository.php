@@ -4826,6 +4826,28 @@ final class PurchaseInvoiceRepository
     }
 
     /**
+     * Výchozí měna nové přijaté faktury bez `currency_id`, stejné pořadí jako u vydané faktury
+     * ({@see \MyInvoice\Service\Invoice\InvoiceDefaults::resolve()}): výchozí měna partnera,
+     * výchozí měna firmy, jinak CZK firmy. Bere jen měny firmy; 0 = firma žádnou měnu nemá.
+     */
+    public function defaultCurrencyId(int $supplierId, int $vendorId): int
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT COALESCE(
+                    (SELECT cur.id FROM clients cl JOIN currencies cur ON cur.id = cl.currency_default_id AND cur.supplier_id = cl.supplier_id
+                      WHERE cl.id = ? AND cl.supplier_id = ?),
+                    (SELECT cur.id FROM supplier s JOIN currencies cur ON cur.id = s.default_currency_id AND cur.supplier_id = s.id
+                      WHERE s.id = ?),
+                    (SELECT cur.id FROM currencies cur WHERE cur.supplier_id = ?
+                      ORDER BY cur.is_default DESC, (cur.code = 'CZK') DESC, cur.id ASC LIMIT 1)
+                )"
+        );
+        $stmt->execute([$vendorId, $supplierId, $supplierId, $supplierId]);
+
+        return (int) ($stmt->fetchColumn() ?: 0);
+    }
+
+    /**
      * @return array<int, float> map [vat_rate_id => rate_percent]
      */
     public function vatRateMap(): array

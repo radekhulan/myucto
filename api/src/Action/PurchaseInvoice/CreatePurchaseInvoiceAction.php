@@ -131,6 +131,17 @@ final class CreatePurchaseInvoiceAction
             }
         }
 
+        // Bez `currency_id` dřív spadl INSERT na cizím klíči (500). Stejně jako vydaná faktura
+        // se doplní výchozí měna partnera, jinak firmy; firma bez měny dostane validační chybu.
+        if (!array_key_exists('currency_id', $body) || $body['currency_id'] === null || $body['currency_id'] === '') {
+            $defaultCurrencyId = $this->repo->defaultCurrencyId($supplierId, (int) ($body['vendor_id'] ?? 0));
+            if ($defaultCurrencyId <= 0) {
+                return Json::error($response, 'validation_failed', 'Validace selhala', 400,
+                    ['fields' => ['currency_id' => ['Měna dokladu je povinná, firma nemá výchozí měnu.']]]);
+            }
+            $body['currency_id'] = $defaultCurrencyId;
+        }
+
         $errors = PurchaseInvoiceValidation::invoice($body, $this->repo->vatRateMap());
         if (!empty($errors)) {
             return Json::error($response, 'validation_failed', 'Validace selhala', 400, ['fields' => $errors]);
