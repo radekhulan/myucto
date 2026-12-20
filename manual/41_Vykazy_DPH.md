@@ -762,9 +762,9 @@ Po výběru **Následné** nebo **Následné/opravné** se zobrazí pole **Datum
 V `Systém → Sazby a číselníky`, na záložce **Klasifikace DPH**, lze u vlastního kódu nastavit:
 
 - režim KH `0` (běžný), `1` (cestovní služba § 89) nebo `2` (použité zboží § 90),
-- příznak `P` pro opravu nedobytné pohledávky podle § 46 / § 74b.
+- příznak opravy `N` (běžné plnění), `P` (nedobytná pohledávka podle § 46 / § 74b), `L` (osoba přestala být plátcem, § 42a / § 74a), `F` (věřitel přestal být plátcem, § 46fa, jen uskutečněná plnění v A.4) nebo `S` (drobná pohledávka podle § 46 odst. 1 písm. i), u přijatých plnění závazek po splatnosti podle § 74b odst. 3 a 4).
 
-Hodnoty se přenesou do `VetaA4.kod_rezim_pl` a `VetaA4/VetaB2.zdph_44`. U vystaveného dobropisu, který snižuje daň, přiznání zároveň připomene ověření data doručení opravného daňového dokladu podle § 42 ZDPH.
+Hodnoty se přenesou do `VetaA4.kod_rezim_pl` a `VetaA4/VetaB2.zdph_44`. Příznaky `L`, `F` a `S` platí v kontrolním hlášení za období od 1. 1. 2027. Za dřívější období (i v následném KH) smí hlášení nést jen `N`, `P` nebo `A`, proto se `S` a `F` uvedou jako `P` a `L` jako `N`; doklad s převedeným `N` pod limitem 10 000 Kč pak jde do souhrnného řádku A.5/B.3. Příznak `F` v oddílu B.2 neexistuje, u přijatého plnění se uvede jako `P`. Náhled KH na každý takový doklad upozorní. U vystaveného dobropisu, který snižuje daň, přiznání zároveň připomene ověření data doručení opravného daňového dokladu podle § 42 ZDPH.
 
 Příznak `zdph_44` na klasifikačním kódu označuje zvláštní režim v KH. Samotnou korekci odpočtu dlužníka podle § 74b připravuje a eviduje samostatná stránka, viz [§ 41.9](#419-krok-za-krokem-oprava-odpoctu-u-neuhrazenych-zavazku-74b) a [§ 41.13.18](#411318-oprava-odpoctu-74b-jak-se-pocita).
 

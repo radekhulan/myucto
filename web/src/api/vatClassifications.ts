@@ -2,6 +2,8 @@ import { api } from './client'
 
 export type VatDirection = 'sale' | 'purchase' | 'both'
 
+export type VatKhBadDebt = 'N' | 'P' | 'L' | 'F' | 'S'
+
 export interface VatClassification {
   id: number
   supplier_id: number | null  // null = globální seed (read-only)
@@ -14,7 +16,8 @@ export interface VatClassification {
   vat_rate: number | null
   is_reverse_charge: boolean
   kh_regime_code: '0' | '1' | '2' | null
-  kh_bad_debt: 'N' | 'P' | null
+  /** Příznak opravy KH (zdph_44); L, F a S platí od KH za období 2027 (F jen A.4). */
+  kh_bad_debt: VatKhBadDebt | null
   /** Kód předmětu plnění § 92b–92f pro KH A.1/B.1; výčet je v číselníku MFČR, ne v XSD. */
   kod_pred_pl: string | null
   display_order: number

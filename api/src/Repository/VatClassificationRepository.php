@@ -15,6 +15,17 @@ use PDO;
  */
 final class VatClassificationRepository
 {
+    /**
+     * Příznak opravy KH (`zdph_44`, „ONP") nastavitelný na klasifikaci: N běžné plnění,
+     * P nedobytná pohledávka (§ 46 / § 74b) a od KH za období 2027 L (§ 42a / § 74a),
+     * F (§ 46fa, jen A.4) a S (drobná pohledávka § 46 odst. 1 písm. i) / závazek po
+     * splatnosti § 74b odst. 3 a 4). Legacy A (§ 44 do 31. 3. 2019) se na klasifikaci
+     * nenastavuje. Hodnotu platnou pro rok KH určuje
+     * {@see \MyInvoice\Service\Report\KontrolniHlaseniBuilder::khBadDebtCode()}.
+     * Stejný výčet drží CHECK `chk_vatcls_kh_bad_debt`.
+     */
+    public const KH_BAD_DEBT_CODES = ['N', 'P', 'L', 'F', 'S'];
+
     public function __construct(private readonly Connection $db) {}
 
     /**
@@ -74,7 +85,7 @@ final class VatClassificationRepository
             !empty($data['is_reverse_charge']) ? 1 : 0,
             self::normalizeKodPredPl($data['kod_pred_pl'] ?? null),
             in_array($data['kh_regime_code'] ?? null, ['0', '1', '2'], true) ? $data['kh_regime_code'] : null,
-            in_array($data['kh_bad_debt'] ?? null, ['N', 'P'], true) ? $data['kh_bad_debt'] : null,
+            in_array($data['kh_bad_debt'] ?? null, self::KH_BAD_DEBT_CODES, true) ? $data['kh_bad_debt'] : null,
             (int) ($data['display_order'] ?? 100),
         ]);
         return (int) $pdo->lastInsertId();
@@ -105,7 +116,7 @@ final class VatClassificationRepository
             !empty($data['is_reverse_charge']) ? 1 : 0,
             self::normalizeKodPredPl($data['kod_pred_pl'] ?? null),
             in_array($data['kh_regime_code'] ?? null, ['0', '1', '2'], true) ? $data['kh_regime_code'] : null,
-            in_array($data['kh_bad_debt'] ?? null, ['N', 'P'], true) ? $data['kh_bad_debt'] : null,
+            in_array($data['kh_bad_debt'] ?? null, self::KH_BAD_DEBT_CODES, true) ? $data['kh_bad_debt'] : null,
             (int) ($data['display_order'] ?? 100),
             !empty($data['archived']) ? 1 : 0,
             $id,

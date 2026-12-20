@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { settingsApi, type VatRate, type Country, type Unit, type InvoiceCounterType } from '@/api/settings'
 import { expenseCategoriesApi, type ExpenseCategory } from '@/api/expenseCategories'
 import { revenueCategoriesApi, type RevenueCategory } from '@/api/revenueCategories'
-import { vatClassificationsApi, type VatClassification } from '@/api/vatClassifications'
+import { vatClassificationsApi, type VatClassification, type VatKhBadDebt } from '@/api/vatClassifications'
 import { ossRatesApi, type OssMemberStateRate, type OssRateType } from '@/api/ossRates'
 import { publicHolidaysApi, type PublicHoliday, type PublicHolidayPreviewDay, type PublicHolidayRuleType } from '@/api/publicHolidays'
 import { taxConstantsApi, type TaxConstantsYear } from '@/api/taxConstants'
@@ -392,12 +392,16 @@ const vatClsDraft = reactive({
   vat_rate: null as number | null,
   is_reverse_charge: false,
   kh_regime_code: '' as '' | '0' | '1' | '2',
-  kh_bad_debt: '' as '' | 'N' | 'P',
+  kh_bad_debt: '' as '' | VatKhBadDebt,
   kod_pred_pl: '',
   display_order: 100,
   archived: false,
 })
 const vatClsOpen = ref(false)
+// F (§ 46fa) zná jen KH A.4 — u přijatých plnění ho server odmítne.
+watch(() => vatClsDraft.direction, (direction) => {
+  if (direction === 'purchase' && vatClsDraft.kh_bad_debt === 'F') vatClsDraft.kh_bad_debt = ''
+})
 const vatClsEditMode = ref<'create' | 'edit'>('create')
 const vatClsSlug = useAutoSlug((s) => { vatClsDraft.code = s }, { maxLen: 8 })
 
@@ -1803,7 +1807,13 @@ watch(tab, (newTab) => {
                 <option value="">{{ t('vat_classifications.kh_default') }}</option>
                 <option value="N">N — {{ t('vat_classifications.kh_bad_debt_no') }}</option>
                 <option value="P">P — {{ t('vat_classifications.kh_bad_debt_yes') }}</option>
+                <option value="L">L — {{ t('vat_classifications.kh_bad_debt_l') }}</option>
+                <option v-if="vatClsDraft.direction !== 'purchase'" value="F">F — {{ t('vat_classifications.kh_bad_debt_f') }}</option>
+                <option value="S">S — {{ t('vat_classifications.kh_bad_debt_s') }}</option>
               </select>
+              <p v-if="['L', 'F', 'S'].includes(vatClsDraft.kh_bad_debt)" class="text-xs text-neutral-500 mt-1">
+                {{ t('vat_classifications.kh_bad_debt_2027_hint') }}
+              </p>
             </div>
           </div>
           <div v-if="vatClsDraft.is_reverse_charge">

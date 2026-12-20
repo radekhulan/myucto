@@ -2286,6 +2286,57 @@ final class KhDphTaxScenariosTest extends TestCase
         $this->assertSame('P', (string) $kh->VetaB2[0]['zdph_44']);
     }
 
+    /**
+     * Příznaky L/F/S z klasifikace (XSD DPHKH1 od období 2027). Za období od 2027 jdou do
+     * KH tak, jak jsou; F v B.2 neexistuje a jde jako P s upozorněním. Před 2027 smí KH nést
+     * jen N/P/A: S a F → P, L → N, a protože L → N už není vybraná oprava, doklad pod
+     * limitem spadne do souhrnné věty B.3.
+     */
+    public function testKhBadDebtCodesFrom2027AreMappedForEarlierPeriods(): void
+    {
+        $this->insertVatClassification('T9S', 'sale', '1', 'A.4', 21.0, null, 'S');
+        $this->insertVatClassification('T9F', 'sale', '1', 'A.4', 21.0, null, 'F');
+        $this->insertVatClassification('T9L', 'purchase', '40', 'B.2', 21.0, null, 'L');
+        // F na přijatém plnění validace odmítne; tady simuluje starší nebo importovaný záznam.
+        $this->insertVatClassification('T9PF', 'purchase', '40', 'B.2', 21.0, null, 'F');
+        $customer = $this->client('Odběratel ONP', $this->czId, 'CZ67676768', customer: true);
+        $vendor = $this->client('Dodavatel ONP', $this->czId, 'CZ78787879', vendor: true);
+
+        foreach ([self::YEAR, 2026] as $year) {
+            $d = sprintf('%04d-%02d-15', $year, self::MONTH);
+            $this->sale("ONP-S-{$year}", $customer, 'T9S', false, $d, $d, [[5000, 1050, 21]]);
+            $this->sale("ONP-F-{$year}", $customer, 'T9F', false, $d, $d, [[5000, 1050, 21]]);
+            $this->purchase("ONP-L-{$year}", $vendor, 'T9L', false, 'invoice', $d, $d, [[5000, 1050, 21]]);
+            $this->purchase("ONP-PF-{$year}", $vendor, 'T9PF', false, 'invoice', $d, $d, [[5000, 1050, 21]]);
+        }
+
+        $attr = static function (\SimpleXMLElement $kh, string $veta): array {
+            $out = [];
+            foreach ($kh->{$veta} as $v) {
+                $out[(string) $v['c_evid_dd']] = (string) $v['zdph_44'];
+            }
+            return $out;
+        };
+
+        $r2099 = $this->kh->build($this->supplierId, self::YEAR, self::MONTH);
+        $kh = (new \SimpleXMLElement($r2099['xml']))->DPHKH1;
+        $this->assertSame(['ONP-S-2099' => 'S', 'ONP-F-2099' => 'F'], $attr($kh, 'VetaA4'));
+        $this->assertSame(['ONP-L-2099' => 'L', 'ONP-PF-2099' => 'P'], $attr($kh, 'VetaB2'));
+        $w2099 = implode(' | ', $r2099['warnings']);
+        $this->assertStringContainsString('Doklad ONP-PF-2099: příznak opravy „F“ (§ 46fa) v KH B.2 neexistuje', $w2099);
+        $this->assertStringNotContainsString('ONP-S-2099', $w2099);
+
+        $r2026 = $this->kh->build($this->supplierId, 2026, self::MONTH);
+        $kh = (new \SimpleXMLElement($r2026['xml']))->DPHKH1;
+        $this->assertSame(['ONP-S-2026' => 'P', 'ONP-F-2026' => 'P'], $attr($kh, 'VetaA4'));
+        $this->assertSame(['ONP-PF-2026' => 'P'], $attr($kh, 'VetaB2'));
+        $this->assertSame('5000.00', (string) $kh->VetaB3['zakl_dane1'], 'L → N: doklad pod limitem do souhrnu B.3');
+        $w2026 = implode(' | ', $r2026['warnings']);
+        $this->assertStringContainsString('Doklad ONP-S-2026: příznak opravy „S“ z klasifikace platí v KH až od období 2027, za rok 2026 je uveden jako „P“.', $w2026);
+        $this->assertStringContainsString('Doklad ONP-L-2026: příznak opravy „L“', $w2026);
+        $this->assertStringContainsString('Doklad ONP-PF-2026: příznak opravy „F“ (§ 46fa) v KH B.2 neexistuje', $w2026);
+    }
+
     public function testKhRejectsMixedSpecialAttributesOnOneDocument(): void
     {
         $this->insertVatClassification('T90M', 'sale', '1', 'A.4', 21.0, '2', null);

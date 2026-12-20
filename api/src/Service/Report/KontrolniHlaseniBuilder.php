@@ -788,13 +788,66 @@ final class KontrolniHlaseniBuilder
     }
 
     /**
+     * Příznak `zdph_44` z klasifikace v podobě platné pro KH za daný rok a oddíl. Jediné
+     * místo, které rozhoduje, zda se kód z číselníku zapíše tak, jak je.
+     *
+     * Upozornění v XSD DPHKH1: KH za období před 1. 1. 2027 nese jen N, P nebo A. Nové kódy
+     * se proto převádějí podle tehdejších pokynů: S a F jsou podtypy opravy nedobytné
+     * pohledávky (§ 46 odst. 1 písm. i), § 46fa; v B.2 S = § 74b odst. 3 a 4, dříve součást P)
+     * → P; L (§ 42a / § 74a, osoba přestala být plátcem) do vybraných oprav nepatřilo → N.
+     * Shodně převádějí automatické opravy {@see section46CorrectionCode()} a
+     * {@see section74bCorrectionCode()}.
+     *
+     * F (§ 46fa) zná jen A.4. V B.2 v žádném roce neexistuje: dlužník na opravu věřitele
+     * podle § 46fa opravuje odpočet podle § 74b, tedy P.
+     */
+    public static function khBadDebtCode(?string $code, int $khYear, bool $sale): string
+    {
+        $code = $code === null || $code === '' ? 'N' : $code;
+        if (!$sale && $code === 'F') {
+            return 'P';
+        }
+        if ($khYear >= self::SELECTED_CORRECTION_CODES_FROM_YEAR) {
+            return $code;
+        }
+        return match ($code) {
+            'S', 'F' => 'P',
+            'L'      => 'N',
+            default  => $code,
+        };
+    }
+
+    /**
+     * Upozornění na doklady, u kterých KH nese jiný příznak opravy než klasifikace
+     * ({@see khBadDebtCode()}). Text se drží oddílu, do kterého doklad reálně šel.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @return list<string>
+     */
+    private static function remappedBadDebtWarnings(array $rows, int $khYear): array
+    {
+        $warnings = [];
+        foreach ($rows as $row) {
+            foreach ($row['kh_bad_debt_remapped'] ?? [] as $from => $to) {
+                $number = (string) (($row['varsymbol'] ?? '') ?: ($row['vendor_invoice_number'] ?? '') ?: 'bez čísla');
+                $warnings[] = ($row['source'] ?? '') !== 'sale' && $from === 'F'
+                    ? "Doklad {$number}: příznak opravy „F“ (§ 46fa) v KH B.2 neexistuje, uveden je jako „P“ "
+                        . '(oprava odpočtu podle § 74b). Ověřte klasifikaci přijatého plnění.'
+                    : "Doklad {$number}: příznak opravy „{$from}“ z klasifikace platí v KH až od období "
+                        . self::SELECTED_CORRECTION_CODES_FROM_YEAR . ", za rok {$khYear} je uveden jako „{$to}“.";
+            }
+        }
+        return $warnings;
+    }
+
+    /**
      * Příznak B.2 pro korekci odpočtu dlužníka podle § 74b odst. 3 a 4 (závazek po splatnosti,
      * i obnova po úhradě). Od KH za období 2027 je to S, P od té doby znamená jen opravu
      * navázanou na opravu věřitele. Do roku 2026 včetně dodatečných KH jen P.
      */
     public static function section74bCorrectionCode(int $khYear): string
     {
-        return $khYear >= self::SELECTED_CORRECTION_CODES_FROM_YEAR ? 'S' : 'P';
+        return self::khBadDebtCode('S', $khYear, false);
     }
 
     /**
@@ -804,7 +857,7 @@ final class KontrolniHlaseniBuilder
      */
     public static function section46CorrectionCode(int $khYear, ?string $legalGround): string
     {
-        return $khYear >= self::SELECTED_CORRECTION_CODES_FROM_YEAR && $legalGround === 'small_receivable' ? 'S' : 'P';
+        return $legalGround === 'small_receivable' ? self::khBadDebtCode('S', $khYear, true) : 'P';
     }
 
     /** Normalizace vstupního data (Y-m-d) — null pokud prázdné/neplatné. */
@@ -1046,6 +1099,10 @@ final class KontrolniHlaseniBuilder
         $a2 = $this->resolveA2Identification($a2, $warnings);
         $a4 = $this->filterKhAttributeConflicts($a4, 'A.4', $warnings, $excluded);
         $b2 = $this->filterKhAttributeConflicts($b2, 'B.2', $warnings, $excluded);
+        array_push($warnings, ...self::remappedBadDebtWarnings(
+            array_merge($a4, $a5['docs'], $b2, $b3['docs']),
+            $year,
+        ));
         // § 74b korekce odpočtu dlužníka — do B.2 VŽDY (i pod 10 000 Kč), zdph_44 P, od 2027 S;
         // musí předcházet rekapitulaci VetaC, ať pln23/pln5 sedí s DPHDP3 ř. 40/41.
         $this->appendSection74bCorrections($b2, $supplierId, $year, $month, $period, $warnings);
@@ -1415,7 +1472,7 @@ final class KontrolniHlaseniBuilder
         // (`w`), na které se částky výpisu omezí až v {@see finalSections()}.
         $missingByDoc = [];
         $unassigned = [];
-        $documents = (function () use ($supplierId, $start, $end, $includeDrafts, $documentIds, $dimension, $bucket, &$missingByDoc, &$unassigned): \Generator {
+        $documents = (function () use ($supplierId, $start, $end, $includeDrafts, $documentIds, $dimension, $bucket, $periodYear, &$missingByDoc, &$unassigned): \Generator {
             $inv = [];
             $currentKey = null;
             $finished = [];
@@ -1467,7 +1524,7 @@ final class KontrolniHlaseniBuilder
                         'has_a1' => false, 'has_a2' => false, 'has_b1' => false, 'is_pomer' => false,
                         'dom_base21' => 0.0, 'dom_vat21' => 0.0, 'dom_base12' => 0.0, 'dom_vat12' => 0.0,
                         'a2_base21' => 0.0, 'a2_vat21' => 0.0, 'a2_base12' => 0.0, 'a2_vat12' => 0.0,
-                        'kh_regime_codes' => [], 'kh_bad_debt_codes' => [],
+                        'kh_regime_codes' => [], 'kh_bad_debt_codes' => [], 'kh_bad_debt_remapped' => [],
                     ];
                     if ($dimension !== null) {
                         $inv[$key]['w'] = array_intersect_key($inv[$key], self::WEIGHTED_KEYS);
@@ -1525,7 +1582,15 @@ final class KontrolniHlaseniBuilder
                             // bez KH sekce (např. vývoz nebo služba do EU) sem nepatří.
                             if (self::rowSections($r) !== []) {
                                 $g['kh_regime_codes'][(string) ($r['kh_regime_code'] ?? '0')] = true;
-                                $g['kh_bad_debt_codes'][(string) ($r['kh_bad_debt'] ?? 'N')] = true;
+                                // Příznak opravy v podobě platné pro rok KH: kódy L/F/S před 2027
+                                // a F v B.2 převede {@see khBadDebtCode()}, oddíl se pak určí
+                                // z převedené hodnoty (L → N může doklad poslat do souhrnu).
+                                $rawBadDebt = (string) ($r['kh_bad_debt'] ?? 'N');
+                                $badDebt = self::khBadDebtCode($rawBadDebt, $periodYear, $r['source'] === 'sale');
+                                $g['kh_bad_debt_codes'][$badDebt] = true;
+                                if ($badDebt !== $rawBadDebt && $rawBadDebt !== '') {
+                                    $g['kh_bad_debt_remapped'][$rawBadDebt] = $badDebt;
+                                }
                                 if ($is21) { $g['dom_base21'] += $base; $g['dom_vat21'] += $vat; }
                                 elseif ($is12) { $g['dom_base12'] += $base; $g['dom_vat12'] += $vat; }
                             }
@@ -1616,6 +1681,7 @@ final class KontrolniHlaseniBuilder
                             'kh_regime_code' => count($regimeCodes) === 1 ? $regimeCodes[0] : null,
                             'kh_bad_debt' => count($badDebtCodes) === 1 ? $badDebtCodes[0] : null,
                             'kh_attribute_conflict' => count($regimeCodes) > 1 || count($badDebtCodes) > 1,
+                            'kh_bad_debt_remapped' => $g['kh_bad_debt_remapped'],
                             'kh_total_czk' => $g['total_czk']] + $meta($g);
                     if (self::reportedIndividually($g['total_czk'], $g['dic'], $row['kh_bad_debt'], $itemThreshold)) {
                         $a4[] = $row;
@@ -1673,6 +1739,7 @@ final class KontrolniHlaseniBuilder
                             'parent_vendor_invoice_number' => $g['parent_vendor_invoice_number'],
                             'kh_bad_debt' => count($badDebtCodes) === 1 ? $badDebtCodes[0] : null,
                             'kh_attribute_conflict' => count($badDebtCodes) > 1,
+                            'kh_bad_debt_remapped' => $g['kh_bad_debt_remapped'],
                             'kh_total_czk' => $g['total_czk']] + $meta($g);
                     if (self::reportedIndividually($g['total_czk'], $g['dic'], $row['kh_bad_debt'], $itemThreshold)) {
                         $b2[] = $row;
