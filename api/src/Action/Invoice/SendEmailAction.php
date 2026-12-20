@@ -8,6 +8,7 @@ use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Repository\EmailProfileRepository;
 use MyInvoice\Repository\InvoiceAttachmentRepository;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Security\RequestAuthorization;
@@ -15,6 +16,7 @@ use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Mail\InvoiceEmailVarsBuilder;
 use MyInvoice\Service\Mail\Mailer;
+use MyInvoice\Service\Mail\NoEmailProfileException;
 use MyInvoice\Service\Mail\RecipientResolver;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
 use MyInvoice\Service\Pdf\PdfArchiveService;
@@ -34,6 +36,7 @@ final class SendEmailAction
         private readonly PdfArchiveService $pdfArchive,
         private readonly InvoiceAttachmentRepository $attachments,
         private readonly RecipientResolver $recipients,
+        private readonly EmailProfileRepository $emailProfiles,
     ) {}
 
     public function __invoke(Request $request, Response $response, array $args): Response
@@ -58,6 +61,20 @@ final class SendEmailAction
         $cc = isset($body['cc']) && is_array($body['cc']) ? array_filter(array_map('trim', $body['cc'])) : [];
         $bcc = isset($body['bcc']) && is_array($body['bcc']) ? array_filter(array_map('trim', $body['bcc'])) : [];
         $subjectOverride = isset($body['subject_override']) ? (string) $body['subject_override'] : null;
+
+        // Volitelný odesílací profil (#581). Smí to být jen aktivní profil firmy dokladu.
+        $requestedProfileId = null;
+        if (array_key_exists('email_profile_id', $body) && $body['email_profile_id'] !== null && $body['email_profile_id'] !== '') {
+            $rawProfileId = $body['email_profile_id'];
+            $requestedProfileId = is_int($rawProfileId) || (is_string($rawProfileId) && ctype_digit($rawProfileId))
+                ? (int) $rawProfileId
+                : 0;
+            if ($this->emailProfiles->activeProfile((int) $invoice['supplier_id'], $requestedProfileId) === null) {
+                return Json::error($response, 'validation_failed', 'Validace selhala', 422, [
+                    'fields' => ['email_profile_id' => ['Vybraný odesílací profil není aktivní v této firmě.']],
+                ]);
+            }
+        }
 
         // Volitelná poznámka od uživatele přidaná do těla emailu (NE do PDF).
         // Plain text; v HTML šabloně se každý neprázdný řádek vyrenderuje jako <p>
@@ -113,6 +130,9 @@ final class SendEmailAction
         $locale = (string) ($invoice['language'] ?? 'cs');
         $vars = $this->varsBuilder->build($invoice, false, $locale);
         $vars['invoice_sender_by_login'] = RequestAuthorization::canUsePersonalInvoiceSender($request);
+        if ($requestedProfileId !== null) {
+            $vars['requested_email_profile_id'] = $requestedProfileId;
+        }
         $vars['note_lines'] = $noteLines;
         $vars['note_text']  = $noteRaw;
 
@@ -156,6 +176,9 @@ final class SendEmailAction
                 'to' => $to, 'cc' => $cc, 'bcc' => $bcc,
                 'error' => mb_substr($e->getMessage(), 0, 500),
             ], $ip, $request->getHeaderLine('User-Agent'));
+            if ($e instanceof NoEmailProfileException) {
+                return Json::error($response, NoEmailProfileException::CODE, $e->getMessage(), 409);
+            }
             return Json::error($response, 'send_failed', 'Email se nepodařilo odeslat: ' . $e->getMessage(), 502);
         }
 

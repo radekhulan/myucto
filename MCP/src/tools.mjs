@@ -2162,10 +2162,12 @@ export const TOOLS = [
       bcc: { type: 'array', items: { type: 'string' }, description: 'Skrytá kopie.' },
       subject_override: str('Vlastní předmět zprávy.'),
       note: str('Text doplněný do těla e-mailu.'),
+      email_profile_id: int('Odesílací profil firmy (musí být aktivní). Bez něj se použije profil brandingu, výchozí profil, profil s adresou odesílatele dokladu nebo jediný aktivní profil.'),
     }, ['id']),
     write: true,
     run: (c, a, tool) => c.post(`/invoices/${seg(a.id)}/send`, {
       to: a.to, cc: a.cc, bcc: a.bcc, subject_override: a.subject_override, note: a.note,
+      email_profile_id: a.email_profile_id,
     }, tool),
   },
   {

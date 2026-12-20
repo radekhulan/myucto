@@ -366,7 +366,9 @@ final class Mailer
         // Ve frontě zůstává jen příznak ručního odeslání a ID uživatele. Oprávněný
         // profil i aktuální adresu načteme až při doručení, stejně jako firemní profil.
         $senderId = $code === 'invoice_send' && ($vars['invoice_sender_by_login'] ?? false) === true ? $userId : null;
-        $emailProfile = $managedSystemMail ? null : ($emailProfileOverride ?? $this->defaultEmailProfile($supplier, $senderId));
+        // Profil zvolený volajícím (API `email_profile_id`) jde frontou taky jen jako ID.
+        $requestedProfileId = is_int($vars['requested_email_profile_id'] ?? null) ? $vars['requested_email_profile_id'] : null;
+        $emailProfile = $managedSystemMail ? null : ($emailProfileOverride ?? $this->defaultEmailProfile($supplier, $senderId, $requestedProfileId));
         $fromName = $globalFromName;
         if ($supplier !== null) {
             $supName = (string) ($supplier['display_name'] ?? $supplier['company_name'] ?? '');
@@ -519,6 +521,7 @@ final class Mailer
         // POZOR: high-level `Symfony\Component\Mailer\Mailer::send()` vrací void
         // (od 5.x). Pro získání SentMessage s debug transcriptem musíme volat
         // transport->send() napřímo. Stejný transport instance jako $this->mailer().
+        $this->assertTransportConfigured($emailProfile, $supplier !== null && !$managedSystemMail);
         $transport = $this->transport($emailProfile);
         try {
             $sent = $transport->send($email, $envelope);
@@ -954,6 +957,7 @@ final class Mailer
                 ->text($body);
             $this->stampInstanceHeader($email);
 
+            $this->assertTransportConfigured(null, false);
             $transport = $this->transport(null);
             try {
                 $transport->send($email, Envelope::create($email));
@@ -979,13 +983,17 @@ final class Mailer
      * @param array<string,mixed>|null $supplier
      * @return array<string,mixed>|null
      */
-    private function defaultEmailProfile(?array $supplier, ?int $invoiceSenderId = null): ?array
+    private function defaultEmailProfile(?array $supplier, ?int $invoiceSenderId = null, ?int $requestedProfileId = null): ?array
     {
         if ($this->emailProfiles === null || $supplier === null || empty($supplier['id'])) {
             return null;
         }
 
         try {
+            if ($requestedProfileId !== null) {
+                $requested = $this->emailProfiles->activeProfile((int) $supplier['id'], $requestedProfileId, true);
+                if ($requested !== null) return $requested;
+            }
             if (!empty($supplier['email_profile_id'])) {
                 $selected = $this->emailProfiles->findProfile(
                     (int) $supplier['id'],
@@ -999,7 +1007,20 @@ final class Mailer
                 $personal = $this->emailProfiles->invoiceSenderProfile((int) $supplier['id'], $invoiceSenderId, true);
                 if ($personal !== null) return $personal;
             }
-            return $this->emailProfiles->defaultProfile((int) $supplier['id'], true);
+            $default = $this->emailProfiles->defaultProfile((int) $supplier['id'], true);
+            if ($default !== null) return $default;
+
+            // #581: bez přiřazeného i výchozího profilu nejdřív profil s adresou odesílatele
+            // dokladu, potom jediný aktivní profil firmy. Globální SMTP z konfigurace až
+            // nakonec, aby doklad z API odešel stejně jako z rozhraní.
+            return $this->emailProfiles->senderAddressProfile(
+                (int) $supplier['id'],
+                [
+                    is_string($supplier['email'] ?? null) ? $supplier['email'] : null,
+                    is_string($supplier['reply_to'] ?? null) ? $supplier['reply_to'] : null,
+                ],
+                true,
+            ) ?? $this->emailProfiles->soleActiveProfile((int) $supplier['id'], true);
         } catch (\Throwable $e) {
             $this->logger->warning('mail.email_profile_lookup_failed', [
                 'supplier_id' => (int) $supplier['id'],
@@ -1008,6 +1029,29 @@ final class Mailer
 
             return null;
         }
+    }
+
+    /**
+     * #581: zpráva bez profilu s vlastním transportem jde přes globální SMTP. Když je
+     * v konfiguraci prázdný host nebo ukázkový `smtp.example.com` (a instance nemá
+     * schválený SMTP), srozumitelně odmítni místo pokusu o připojení k neexistujícímu
+     * serveru. Skutečně nastavený globální SMTP se nemění.
+     *
+     * @param array<string,mixed>|null $emailProfile
+     */
+    private function assertTransportConfigured(?array $emailProfile, bool $companyMail): void
+    {
+        if ($this->usesProfileTransport($emailProfile) || $this->transport !== null || $this->instanceSmtp() !== null) {
+            return;
+        }
+        $host = strtolower(trim((string) $this->config->get('smtp.host', '')));
+        if ($host !== '' && $host !== 'smtp.example.com') {
+            return;
+        }
+
+        throw new NoEmailProfileException(
+            $companyMail && $emailProfile === null ? NoEmailProfileException::COMPANY_MESSAGE : NoEmailProfileException::GLOBAL_MESSAGE,
+        );
     }
 
     /**
