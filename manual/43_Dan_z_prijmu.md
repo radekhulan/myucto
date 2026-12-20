@@ -814,11 +814,20 @@ Export do XML pro ČSSZ je k dispozici pro roky 2025 (datová věta OSVC25) a 20
 Pro ostatní roky použijte výpočet z MyÚčta jako podklad pro odpovídající formulář na
 ePortálu ČSSZ.
 
-Přehled za 2026 obsahuje povinný oddíl H (údaje o daňovém přiznání). MyÚčto v něm uvádí,
-že máte povinnost podat daňové přiznání, a pokud vás v **Nastavení firmy** zastupuje daňový
-poradce, označí i podání přes poradce. Podání přiznání elektronicky po 1. 4. ani
-prodlouženou lhůtu aplikace nezná. Pokud se vás týkají, nebo přiznání vůbec nepodáváte,
-upravte oddíl H na ePortálu ČSSZ před odesláním.
+Přehled za 2026 obsahuje povinný oddíl H (údaje o daňovém přiznání). Povinnost podat
+přiznání (ř. 39) MyÚčto odvodí ze stejného výpočtu jako přiznání DPFO: vzniká, když roční
+příjmy přesáhnou zákonnou hranici nebo vyjde daňová ztráta. Výjimku zaměstnance s
+podepsaným prohlášením aplikace neověří, v takovém případě ř. 39 upravte ručně. Je-li
+přiznání DPFO za rok v MyÚčtu finalizované, označí podání elektronicky (ř. 40), a pokud vás
+v **Nastavení firmy** zastupuje daňový poradce, i podání přes poradce (ř. 41). Prodlouženou
+lhůtu (ř. 42) aplikace nezná, doplňte ji na ePortálu ČSSZ.
+
+Oddíl F (ř. 35 až 37) nese novou měsíční zálohu na důchodové pojištění na příští rok
+a měsíční pojistné na nemocenské pojištění (2,7 % z vyměřovacího základu na měsíc výkonu,
+nejméně z minima roku, na který se platí; u přehledu za 2026 tedy 270 Kč). Při výkonu činnosti
+méně než ve 4 měsících je ř. 37 nulový. Minimum 25 % průměrné mzdy (ř. 13), nižší sazbu
+pracujícího důchodce ani paušální režim v příštím roce aplikace neeviduje; týkají-li se
+vás, upravte oddíly B a F na ePortálu ČSSZ.
 
 Exportované XML umí plně vyčíslit pouze jeden režim hlavní/vedlejší činnosti za rok.
 Neodesílejte je bez ručního dokončení, pokud činnost začala, skončila či byla přerušena,

@@ -464,6 +464,8 @@ final class DpfoReturnCalculator
         $filingLimit = (float) ($c['filing_duty_income_limit'] ?? 50000);
         $otherLimit = (float) ($c['filing_duty_other_income_limit'] ?? 20000);
 
+        $yearTaxLoss = max(0.0, round(-$group710, 2));
+        $filingDuty = DpfoFilingDuty::required($s6Income + $otherIncome, $yearTaxLoss, $c);
         if (round($s6Income + $otherIncome, 2) > $filingLimit) {
             $warnings[] = 'Roční příjmy přesahují ' . number_format($filingLimit, 0, ',', ' ')
                 . ' Kč — vzniká povinnost podat přiznání (§ 38g odst. 1 ZDP).';
@@ -523,6 +525,8 @@ final class DpfoReturnCalculator
             ],
             's10_items' => $s10Items,
             'family' => ['children' => $children, 'spouse' => $spouseClaim],
+            // § 38g odst. 1 ZDP ({@see DpfoFilingDuty}) — čte ho i přehled ČSSZ (ř. 39).
+            'filing_duty' => $filingDuty,
             'tax' => $taxAfterChildren,
             'advances' => $advances,
             'balance_due' => $balanceDue,

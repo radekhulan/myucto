@@ -23,6 +23,7 @@ final class InsuranceSummaryService
         private readonly TaxConstantsRepository $constants,
         private readonly SocialInsuranceCalculator $social,
         private readonly HealthInsuranceCalculator $health,
+        private readonly DpfoReturnCalculator $dpfoCalc = new DpfoReturnCalculator(),
     ) {}
 
     /**
@@ -68,6 +69,16 @@ final class InsuranceSummaryService
         );
         $health = $this->health->compute($taxBase7, $isSecondary, $healthAdvances, $c, $months, $advanceConstants);
 
+        // Oddíl H přehledu ČSSZ (OSVC26 ř. 39 a 40): povinnost podat přiznání ze stejného
+        // výpočtu jako DPFO ({@see DpfoFilingDuty}, § 38g odst. 1 ZDP, i s příjmy § 6, § 8–§ 10
+        // z uložených vstupů přiznání). Finalizované DPFO v MyÚčtu se podává jako XML pro EPO,
+        // tedy elektronicky, a lhůta pro přiznání se tím prodlužuje (§ 136 odst. 2 DŘ).
+        $dpfo = $this->dpfoCalc->compute($data, Section10Codebook::mergeLegacyAggregate($inputs), $profile, $c);
+        $taxReturn = [
+            'required' => (bool) ($dpfo['filing_duty'] ?? true),
+            'electronic' => $row !== null && ($row['status'] ?? '') === 'final',
+        ];
+
         $warnings = $data['warnings'];
         if ($taxBase7 <= 0) {
             $warnings[] = 'Daňový základ §7 je nulový/záporný — pojistné se počítá z minimálních vyměřovacích základů.';
@@ -80,6 +91,7 @@ final class InsuranceSummaryService
             'months' => $months,
             'social' => $social,
             'health' => $health,
+            'tax_return' => $taxReturn,
             'deadlines' => $this->deadlines($year, (array) ($c['filing_deadlines'] ?? [])),
             'rates' => [
                 'social' => (float) ($c['social_rate'] ?? 0.292),
