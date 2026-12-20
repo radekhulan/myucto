@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Tax;
 
+use MyInvoice\Service\Report\CzechWorkingDays;
 use MyInvoice\Service\Tax\TaxConstants;
 use PHPUnit\Framework\TestCase;
 
@@ -404,5 +405,29 @@ final class TaxConstantsTest extends TestCase
         self::assertSame(100000, $c['pausal_annual']['band1']);
         self::assertSame(8333.33, $c['pausal_monthly'][0]['band1']);
         self::assertSame('2026-01-01', $c['pausal_monthly'][0]['from']);
+    }
+
+    /**
+     * Přehledy OSVČ se podávají do měsíce ode dne, kdy uplynula lhůta pro přiznání
+     * (§ 15 odst. 1 z. č. 589/1992 Sb., § 24 odst. 2 z. č. 592/1992 Sb.). Ta lhůta se
+     * sama posouvá z víkendu na pracovní den (§ 33 odst. 4 DŘ), takže měsíc se počítá
+     * od posunutého dne: za rok 2027 s poradcem 1. 7. 2028 (sobota) → 3. 7. → 3. 8. 2028.
+     */
+    public function testInsuranceSummaryDeadlinesFollowShiftedIncomeTaxDeadline(): void
+    {
+        foreach ([2026, 2027] as $year) {
+            $d = TaxConstants::forYear($year)['filing_deadlines'];
+            foreach (['dpfo_electronic' => 'insurance_electronic', 'advisor' => 'insurance_advisor'] as $tax => $insurance) {
+                $taxDeadline = CzechWorkingDays::deadlineFromMonthDay($year + 1, $d[$tax]);
+                $expected = CzechWorkingDays::shiftToWorkingDay(
+                    (new \DateTimeImmutable($taxDeadline))->modify('+1 month'),
+                )->format('Y-m-d');
+                self::assertSame(
+                    $expected,
+                    CzechWorkingDays::deadlineFromMonthDay($year + 1, $d[$insurance]),
+                    "{$year}: {$insurance}",
+                );
+            }
+        }
     }
 }

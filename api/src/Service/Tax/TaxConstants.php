@@ -1973,8 +1973,9 @@ final class TaxConstants
             // dělá CzechWorkingDays: § 136 odst. 1 a 2 DŘ (3 / 4 / 6 měsíce: 1. 4., 1. 5. → 2. 5.,
             // 1. 7.); přehledy do měsíce od uplynutí lhůty pro přiznání (§ 15 odst. 1 ZPSZ,
             // § 24 odst. 2 ZPVZP); zálohy zdravotní do 8. dne (§ 7 odst. 2 ZPVZP), zálohy daně
-            // do 15. dne (§ 38a odst. 3 a 4 ZDP).
-            'filing_deadlines' => ['dpfo_paper' => '04-01', 'dpfo_electronic' => '05-02', 'advisor' => '07-01', 'insurance_electronic' => '06-02', 'insurance_advisor' => '08-01', 'health_advance_day' => 8, 'tax_advance_day' => 15],
+            // do 15. dne (§ 38a odst. 3 a 4 ZDP). S poradcem 1. 7. 2028 je sobota → 3. 7. 2028,
+            // přehledy proto do 3. 8. 2028, ne 1. 8.
+            'filing_deadlines' => ['dpfo_paper' => '04-01', 'dpfo_electronic' => '05-02', 'advisor' => '07-01', 'insurance_electronic' => '06-02', 'insurance_advisor' => '08-03', 'health_advance_day' => 8, 'tax_advance_day' => 15],
             // § 21 odst. 1 ZDP: PO na celé tisíce Kč dolů.
             'rounding_base_po' => 1000,
             // § 16 odst. 2 ZDP: FO na celá sta Kč dolů.
