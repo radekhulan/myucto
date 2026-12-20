@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const m = vi.hoisted(() => ({
   preview: vi.fn(),
   exportCsv: vi.fn(),
+  threshold: vi.fn(),
   success: vi.fn(),
 }))
 
@@ -11,13 +12,14 @@ vi.mock('@/api/stock', () => ({
   stockApi: {
     previewIntrastat: m.preview,
     exportIntrastat: m.exportCsv,
+    intrastatThreshold: m.threshold,
   },
 }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success }) }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (_error: unknown, fallback: string) => fallback }))
 vi.mock('vue-i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-i18n')>()),
-  useI18n: () => ({ t: (key: string) => key }),
+  useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key) }),
 }))
 
 import IntrastatExport from '../IntrastatExport.vue'
@@ -47,6 +49,26 @@ function response(errorCount = 0) {
   }
 }
 
+function thresholdStatus(direction: 'arrival' | 'dispatch', over: Record<string, unknown> = {}) {
+  return {
+    year: 2027,
+    direction,
+    reporting_threshold_czk: 15000000,
+    simplified_limit_czk: 30000000,
+    source: 'NV č. 333/2021 Sb.',
+    total_czk: 4000000,
+    months: [],
+    reached_month: null,
+    obligation: 'none',
+    obligation_from_month: null,
+    previous_year: { year: 2026, total_czk: 0, reporting_threshold_czk: 15000000, reached_month: null },
+    simplified: { possible: false, reasons: [], filing_period: null, full_reporting_from_month: null, excluded_goods: [] },
+    incomplete_rows: 0,
+    warnings: [],
+    ...over,
+  }
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>((resolver) => {
@@ -60,6 +82,7 @@ describe('Intrastat export', () => {
     vi.clearAllMocks()
     m.preview.mockResolvedValue(response())
     m.exportCsv.mockResolvedValue(undefined)
+    m.threshold.mockResolvedValue({ year: 2026, arrival: thresholdStatus('arrival'), dispatch: thresholdStatus('dispatch') })
   })
 
   const mountPage = () => mount(IntrastatExport, {
@@ -122,5 +145,36 @@ describe('Intrastat export', () => {
     expect(wrapper.text()).not.toContain('VYD-2026-001')
     expect(wrapper.findAll('button').some(button => button.text() === 'stock.intrastat.download_csv')).toBe(false)
     expect(m.exportCsv).not.toHaveBeenCalled()
+  })
+
+  it('načte stav prahu pro rok zvoleného období a ukáže zjednodušené hlášení', async () => {
+    m.threshold.mockResolvedValue({
+      year: 2027,
+      arrival: thresholdStatus('arrival'),
+      dispatch: thresholdStatus('dispatch', {
+        total_czk: 16000000,
+        reached_month: 5,
+        obligation: 'from_month',
+        obligation_from_month: 5,
+        simplified: { possible: true, reasons: [], filing_period: '2027-05', full_reporting_from_month: 10, excluded_goods: [] },
+        warnings: [{ code: 'threshold_incomplete_rows', message: 'Synthetic warning' }],
+      }),
+    })
+    const wrapper = mountPage()
+    await wrapper.get('[data-test="intrastat-period"]').setValue('2027-06')
+    await flushPromises()
+
+    expect(m.threshold).toHaveBeenLastCalledWith(2027)
+    const dispatch = wrapper.get('[data-test="intrastat-threshold-dispatch"]').text()
+    expect(dispatch).toContain('stock.intrastat.threshold.status_from_month {"month":"05/2027"}')
+    expect(dispatch).toContain('stock.intrastat.threshold.simplified_possible {"period":"2027-05"}')
+    expect(dispatch).toContain('stock.intrastat.threshold.simplified_until {"month":"10/2027"}')
+    expect(dispatch).toContain('Synthetic warning')
+    expect(wrapper.get('[data-test="intrastat-threshold-arrival"]').text()).toContain('stock.intrastat.threshold.status_none')
+    expect(wrapper.find('[data-test="intrastat-simplified-arrival"]').exists()).toBe(false)
+
+    await wrapper.get('[data-test="intrastat-period"]').setValue('2027-07')
+    await flushPromises()
+    expect(m.threshold).toHaveBeenCalledTimes(2)
   })
 })

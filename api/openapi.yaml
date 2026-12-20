@@ -29237,6 +29237,36 @@ paths:
           description: Přechodu brání stav zásob nebo období, účetní FIFO už je nastavené nebo se změnila aktivní firma.
         '422':
           description: Neplatné datum přechodu.
+  /api/v1/stock/intrastat/threshold:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [Stock]
+      summary: Stav prahu Intrastatu a zjednodušeného hlášení
+      description: |
+        Kumulované hodnoty přijetí a odeslání zboží v EU po měsících kalendářního roku,
+        měsíc vzniku povinnosti vykazovat a podmínky zjednodušeného hlášení. Počítá se
+        ze stejných zaúčtovaných skladových pohybů navázaných na faktury jako náhled.
+      parameters:
+        - name: year
+          in: query
+          required: false
+          description: Kalendářní rok, výchozí je aktuální rok.
+          schema: { type: integer, minimum: 2026, maximum: 2100 }
+      responses:
+        '200':
+          description: Stav pro oba směry.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [year, arrival, dispatch]
+                properties:
+                  year: { type: integer }
+                  arrival: { $ref: '#/components/schemas/IntrastatThresholdStatus' }
+                  dispatch: { $ref: '#/components/schemas/IntrastatThresholdStatus' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
   /api/v1/stock/intrastat/preview:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -29248,7 +29278,10 @@ paths:
         zboží mezi aktuální firmou a partnerem v jiné zemi EU. POST je čtecí
         operace a stačí pro něj PAT se scope `read` a oprávnění `stock` pro čtení.
         Řádky s chybějícím KN8, zemí původu, hmotností, vazbou na fakturu, kurzem
-        nebo DIČ partnera u odeslání zůstanou v náhledu s chybou.
+        nebo DIČ partnera u odeslání zůstanou v náhledu s chybou. Kód KN8 se ověřuje
+        proti kombinované nomenklatuře roku referenčního období (`cn8_unknown`); chybí-li
+        ročník číselníku, náhled jen upozorní (`cn8_codebook_missing`). Pole `threshold`
+        nese stav prahu pro vykazování za rok období.
       requestBody:
         required: true
         content:
@@ -53330,6 +53363,7 @@ components:
         partner_country: { type: string, pattern: '^[A-Z]{2}$' }
         partner_vat_id: { type: string, description: Prázdné u přijetí. }
         cn8_code: { type: string }
+        cn8_description: { type: [string, "null"], description: Popis kódu z kombinované nomenklatury roku referenčního období; null, když kód v ní není nebo ročník chybí. }
         country_of_origin: { type: string }
         description: { type: string, maxLength: 80 }
         quantity: { type: [string, "null"], pattern: '^[0-9]+(?:\.[0-9]+)?$' }
@@ -53342,7 +53376,7 @@ components:
           items: { $ref: '#/components/schemas/IntrastatIssue' }
     IntrastatPreview:
       type: object
-      required: [period, direction, defaults, summary, rows, issues]
+      required: [period, direction, defaults, summary, rows, issues, threshold]
       properties:
         period: { type: string }
         direction: { type: string, enum: [arrival, dispatch] }
@@ -53370,6 +53404,75 @@ components:
         issues:
           type: array
           items: { $ref: '#/components/schemas/IntrastatIssue' }
+        threshold: { $ref: '#/components/schemas/IntrastatThresholdStatus' }
+    IntrastatThresholdStatus:
+      type: object
+      description: |
+        Stav prahu pro vykazování v jednom směru za kalendářní rok podle zaúčtovaných
+        skladových pohybů navázaných na faktury (stejný zdroj a hodnota jako výkaz).
+        Povinnost vzniká od měsíce, ve kterém kumulovaná hodnota od začátku roku dosáhla
+        prahu, a trvá celý následující rok (NV č. 333/2021 Sb., příloha 3).
+      required: [year, direction, reporting_threshold_czk, simplified_limit_czk, source, total_czk, months, reached_month, obligation, obligation_from_month, previous_year, simplified, incomplete_rows, warnings]
+      properties:
+        year: { type: integer }
+        direction: { type: string, enum: [arrival, dispatch] }
+        reporting_threshold_czk: { type: [integer, "null"], description: Práh pro vykazování; null, když ročník není v aplikaci ověřený. }
+        simplified_limit_czk: { type: [integer, "null"], description: Limit pro zjednodušené hlášení. }
+        source: { type: [string, "null"], description: Právní zdroj prahů ročníku. }
+        total_czk: { type: integer, minimum: 0 }
+        months:
+          type: array
+          minItems: 12
+          maxItems: 12
+          items:
+            type: object
+            required: [month, value_czk, cumulative_czk]
+            properties:
+              month: { type: integer, minimum: 1, maximum: 12 }
+              value_czk: { type: integer, minimum: 0 }
+              cumulative_czk: { type: integer, minimum: 0 }
+        reached_month: { type: [integer, "null"], minimum: 1, maximum: 12 }
+        obligation: { type: string, enum: [none, from_month, whole_year, unknown] }
+        obligation_from_month: { type: [integer, "null"], minimum: 1, maximum: 12 }
+        previous_year:
+          type: object
+          required: [year, total_czk, reporting_threshold_czk, reached_month]
+          properties:
+            year: { type: integer }
+            total_czk: { type: integer, minimum: 0 }
+            reporting_threshold_czk: { type: [integer, "null"] }
+            reached_month: { type: [integer, "null"], minimum: 1, maximum: 12 }
+        simplified:
+          type: object
+          description: |
+            Podmínky zjednodušeného hlášení (NV č. 333/2021 Sb., příloha 1 část V a číselník ČSÚ ZJEDVYK).
+            Hlášení se podává jednou ročně v InstatEvo s typem věty ZH, CSV export ho neobsahuje.
+          required: [possible, reasons, filing_period, full_reporting_from_month, excluded_goods]
+          properties:
+            possible: { type: [boolean, "null"], description: null = nelze posoudit (chybí prahy nebo číselník ZJEDVYK). }
+            reasons:
+              type: array
+              items: { type: string, enum: [previous_year_over_limit, previous_year_excluded_goods, current_year_over_limit, current_year_excluded_goods, exclusions_list_missing] }
+            filing_period: { type: [string, "null"], pattern: '^[0-9]{4}-[0-9]{2}$', description: Referenční období, v jehož termínu se zjednodušené hlášení podává. }
+            full_reporting_from_month: { type: [integer, "null"], minimum: 1, maximum: 12, description: Měsíc, od kterého podmínky přestaly platit a vykazují se úplné údaje. }
+            excluded_goods:
+              type: array
+              items:
+                type: object
+                required: [code, name, year]
+                properties:
+                  code: { type: string, pattern: '^[0-9]{8}$' }
+                  name: { type: [string, "null"] }
+                  year: { type: integer }
+        incomplete_rows: { type: integer, minimum: 0, description: Řádky pohybů bez určitelné hodnoty nebo státu partnera; do součtu nevstoupily. }
+        warnings:
+          type: array
+          items:
+            type: object
+            required: [code, message]
+            properties:
+              code: { type: string }
+              message: { type: string }
     LegalProvisionLedgerSummary:
       type: object
       description: Podklady tabulky C DPPO; tvorba za období se rozlišuje od konečného stavu.

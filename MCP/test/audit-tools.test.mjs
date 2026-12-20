@@ -75,6 +75,7 @@ const routes = [
   ['stock_sales_report', {}, '/stock/reports/sales'],
   ['recycling_fee_summary', { date_from: '2026-01-01' }, '/invoices/recycling-fees'],
   ['intrastat_preview', { period: '2026-09', direction: 'arrival' }, '/stock/intrastat/preview', 'POST_READ'],
+  ['intrastat_threshold', { year: 2027 }, '/stock/intrastat/threshold'],
 ];
 
 test('nový katalog je pouze čtecí, uzavřený a má unikátní názvy', () => {

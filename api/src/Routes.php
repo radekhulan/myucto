@@ -4987,6 +4987,7 @@ final class Routes
             $g->put   ('/fifo-settings',                \MyInvoice\Action\Stock\StockFifoSettingsAction::class);
             $g->get   ('/fifo-accounting',              [\MyInvoice\Action\Stock\StockFifoAccountingAction::class, 'preview']);
             $g->put   ('/fifo-accounting',              [\MyInvoice\Action\Stock\StockFifoAccountingAction::class, 'activate']);
+            $g->get   ('/intrastat/threshold',          [\MyInvoice\Action\Intrastat\IntrastatAction::class, 'threshold']);
             $g->post  ('/intrastat/preview',            [\MyInvoice\Action\Intrastat\IntrastatAction::class, 'preview']);
             $g->post  ('/intrastat/export',             [\MyInvoice\Action\Intrastat\IntrastatAction::class, 'export']);
             $g->get   ('/warehouses',                   [\MyInvoice\Action\Stock\WarehouseAction::class, 'list']);

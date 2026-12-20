@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Stock\StockUnitConverter;
 use MyInvoice\Support\ExchangeRateDate;
 use PDO;
 
@@ -41,15 +42,6 @@ final class IntrastatRepository implements IntrastatDataSource
     public function movementRows(int $supplierId, string $from, string $toExclusive, string $direction): array
     {
         $docType = $direction === 'arrival' ? 'receipt' : 'issue';
-        $sourceFilter = $direction === 'arrival'
-            ? "i.id IS NULL
-                AND pi.id IS NOT NULL
-                AND pi.document_kind IN ('invoice', 'receipt')
-                AND (pii.id IS NULL OR (pii.quantity > 0 AND pii.total_without_vat > 0))"
-            : "i.id IS NOT NULL
-                AND pi.id IS NULL
-                AND i.invoice_type = 'invoice'
-                AND (ii.id IS NULL OR (ii.quantity > 0 AND ii.total_without_vat > 0))";
         $purchaseRateDate = ExchangeRateDate::purchaseSql('pi');
         $stmt = $this->db->pdo()->prepare(
             "SELECT d.id AS document_id, d.doc_number, d.doc_date, d.doc_type, d.origin,
@@ -59,7 +51,7 @@ final class IntrastatRepository implements IntrastatDataSource
                     si.intrastat_net_mass_kg, si.intrastat_supplementary_unit,
                     si.intrastat_supplementary_unit_coefficient,
                     COALESCE(ii.description, pii.description, l.source_description, si.name) AS item_description,
-                    COALESCE(" . \MyInvoice\Service\Stock\StockUnitConverter::sqlToBase('ii.quantity', 'ii_pk') . ", " . \MyInvoice\Service\Stock\StockUnitConverter::sqlToBase('pii.quantity', 'pii_pk') . ") AS invoice_item_quantity,
+                    COALESCE(" . StockUnitConverter::sqlToBase('ii.quantity', 'ii_pk') . ", " . StockUnitConverter::sqlToBase('pii.quantity', 'pii_pk') . ") AS invoice_item_quantity,
                     COALESCE(ii.total_without_vat, pii.total_without_vat) AS invoice_item_value,
                     ii.import_tax_base_czk AS invoice_item_source_czk,
                     CASE WHEN i.id IS NOT NULL THEN i.total_without_vat ELSE pi.total_without_vat END AS invoice_total_value,
@@ -163,7 +155,78 @@ final class IntrastatRepository implements IntrastatDataSource
                     COALESCE(invoice_partner.company_name, purchase_partner.company_name, d.partner_name) AS partner_name,
                     COALESCE(invoice_partner.dic, purchase_partner.dic) AS partner_vat_id,
                     COALESCE(invoice_country.iso2, purchase_country.iso2) AS partner_country_iso2
-               FROM stock_documents d
+               " . $this->movementScopeSql($direction) . "
+              ORDER BY d.doc_date, d.id, l.line_no, l.id"
+        );
+        $stmt->execute([$supplierId, $docType, $from, $toExclusive]);
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
+
+    public function monthlyTotals(int $supplierId, string $from, string $toExclusive, string $direction): array
+    {
+        $docType = $direction === 'arrival' ? 'receipt' : 'issue';
+        $itemQuantity = 'COALESCE(' . StockUnitConverter::sqlToBase('ii.quantity', 'ii_pk') . ', '
+            . StockUnitConverter::sqlToBase('pii.quantity', 'pii_pk') . ')';
+        $itemValue = 'ABS(COALESCE(ii.import_tax_base_czk, ii.total_without_vat, pii.total_without_vat))';
+        $currency = 'COALESCE(ic.code, pic.code)';
+        $rate = 'CASE WHEN i.id IS NOT NULL THEN i.exchange_rate ELSE pi.exchange_rate END';
+        // Stejná poměrná hodnota řádku jako ve výkazu (IntrastatService), zaokrouhlená nahoru na celé Kč.
+        $value = "CASE WHEN l.qty > 0
+                        AND {$itemQuantity} <> 0
+                        AND {$itemValue} > 0
+                        AND {$currency} IS NOT NULL
+                        AND ({$currency} = 'CZK' OR {$rate} > 0)
+                       THEN CEIL({$itemValue} * l.qty
+                            * (CASE WHEN ii.import_tax_base_czk IS NOT NULL OR {$currency} = 'CZK' THEN 1 ELSE {$rate} END)
+                            / ABS({$itemQuantity}))
+                  END";
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT MONTH(d.doc_date) AS month_no,
+                    si.intrastat_cn8_code AS cn8_code,
+                    UPPER(TRIM(COALESCE(
+                        JSON_VALUE(CASE WHEN i.id IS NOT NULL THEN i.client_snapshot ELSE pi.vendor_snapshot END, '$.country_iso2'),
+                        invoice_country.iso2,
+                        purchase_country.iso2,
+                        ''
+                    ))) AS partner_country,
+                    COUNT(*) AS line_count,
+                    SUM(CASE WHEN ({$value}) IS NULL THEN 1 ELSE 0 END) AS incomplete_count,
+                    COALESCE(SUM({$value}), 0) AS value_czk
+               " . $this->movementScopeSql($direction) . "
+              GROUP BY month_no, cn8_code, partner_country
+              ORDER BY month_no, cn8_code, partner_country"
+        );
+        $stmt->execute([$supplierId, $docType, $from, $toExclusive]);
+
+        return array_map(static fn (array $row): array => [
+            'month' => (int) $row['month_no'],
+            'cn8_code' => $row['cn8_code'] !== null ? (string) $row['cn8_code'] : null,
+            'partner_country' => (string) $row['partner_country'],
+            'line_count' => (int) $row['line_count'],
+            'incomplete_count' => (int) $row['incomplete_count'],
+            'value_czk' => (int) $row['value_czk'],
+        ], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+    }
+
+    /**
+     * Pohyby zboží, ze kterých vychází výkaz i sledování prahu: zaúčtované skladové doklady
+     * navázané na fakturu, bez převzaté historie a bez stornovaných dvojic.
+     * Parametry: firma, typ dokladu, datum od, datum do (bez).
+     */
+    private function movementScopeSql(string $direction): string
+    {
+        $sourceFilter = $direction === 'arrival'
+            ? "i.id IS NULL
+                AND pi.id IS NOT NULL
+                AND pi.document_kind IN ('invoice', 'receipt')
+                AND (pii.id IS NULL OR (pii.quantity > 0 AND pii.total_without_vat > 0))"
+            : "i.id IS NOT NULL
+                AND pi.id IS NULL
+                AND i.invoice_type = 'invoice'
+                AND (ii.id IS NULL OR (ii.quantity > 0 AND ii.total_without_vat > 0))";
+
+        return "FROM stock_documents d
                JOIN stock_document_lines l
                  ON l.document_id = d.id AND l.supplier_id = d.supplier_id
                JOIN stock_items si
@@ -181,8 +244,8 @@ final class IntrastatRepository implements IntrastatDataSource
           LEFT JOIN purchase_invoice_items pii
                  ON pii.id = l.purchase_invoice_item_id AND pii.purchase_invoice_id = pi.id
           LEFT JOIN currencies pic ON pic.id = pi.currency_id
-          " . \MyInvoice\Service\Stock\StockUnitConverter::sqlUnitJoin('ii_pk', 'd.supplier_id', 'ii.stock_item_id', 'ii.unit') . "
-          " . \MyInvoice\Service\Stock\StockUnitConverter::sqlUnitJoin('pii_pk', 'd.supplier_id', 'pii.stock_item_id', 'pii.unit') . "
+          " . StockUnitConverter::sqlUnitJoin('ii_pk', 'd.supplier_id', 'ii.stock_item_id', 'ii.unit') . "
+          " . StockUnitConverter::sqlUnitJoin('pii_pk', 'd.supplier_id', 'pii.stock_item_id', 'pii.unit') . "
           LEFT JOIN clients purchase_partner
                  ON purchase_partner.id = pi.vendor_id AND purchase_partner.supplier_id = d.supplier_id
           LEFT JOIN countries purchase_country ON purchase_country.id = purchase_partner.country_id
@@ -198,11 +261,6 @@ final class IntrastatRepository implements IntrastatDataSource
                       FROM stock_documents original
                      WHERE original.supplier_id = d.supplier_id
                        AND original.reversal_document_id = d.id
-                )
-              ORDER BY d.doc_date, d.id, l.line_no, l.id"
-        );
-        $stmt->execute([$supplierId, $docType, $from, $toExclusive]);
-
-        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+                )";
     }
 }

@@ -2,7 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { stockApi, type IntrastatExportRequest, type IntrastatPreview } from '@/api/stock'
+import { stockApi, type IntrastatExportRequest, type IntrastatPreview, type IntrastatThresholdOverview, type IntrastatThresholdStatus } from '@/api/stock'
 import { useToast } from '@/composables/useToast'
 import { apiErrorMessage } from '@/api/errors'
 import { formatMoney } from '@/composables/useFormat'
@@ -40,6 +40,76 @@ watch(form, () => {
   preview.value = null
   error.value = ''
 }, { deep: true, flush: 'sync' })
+
+const thresholdYear = computed(() => {
+  const year = Number(form.period.slice(0, 4))
+  return Number.isInteger(year) && year >= 2026 ? year : null
+})
+const threshold = ref<IntrastatThresholdOverview | null>(null)
+const thresholdLoading = ref(false)
+const thresholdError = ref('')
+let thresholdRequest = 0
+
+async function loadThreshold(year: number | null) {
+  const request = ++thresholdRequest
+  threshold.value = null
+  thresholdError.value = ''
+  if (year === null) return
+  thresholdLoading.value = true
+  try {
+    const result = await stockApi.intrastatThreshold(year)
+    if (request === thresholdRequest) threshold.value = result
+  } catch (e: unknown) {
+    if (request === thresholdRequest) thresholdError.value = apiErrorMessage(e, t('stock.intrastat.threshold.error'))
+  } finally {
+    if (request === thresholdRequest) thresholdLoading.value = false
+  }
+}
+
+watch(thresholdYear, year => void loadThreshold(year), { immediate: true })
+
+const thresholdCards = computed(() => threshold.value
+  ? (['dispatch', 'arrival'] as const).map(direction => ({ direction, status: threshold.value![direction] }))
+  : [])
+
+function monthLabel(year: number, month: number | null): string {
+  return month === null ? '' : `${String(month).padStart(2, '0')}/${year}`
+}
+
+function obligationText(status: IntrastatThresholdStatus): string {
+  switch (status.obligation) {
+    case 'from_month':
+      return t('stock.intrastat.threshold.status_from_month', { month: monthLabel(status.year, status.obligation_from_month) })
+    case 'whole_year':
+      return t('stock.intrastat.threshold.status_whole_year', { year: status.previous_year.year })
+    case 'none':
+      return t('stock.intrastat.threshold.status_none')
+    default:
+      return t('stock.intrastat.threshold.status_unknown')
+  }
+}
+
+function obligationClass(status: IntrastatThresholdStatus): string {
+  if (status.obligation === 'none') return 'border-success-200 bg-success-50 text-success-700'
+  if (status.obligation === 'unknown') return 'border-neutral-200 bg-neutral-50 text-neutral-600'
+  return 'border-warning-200 bg-warning-50 text-warning-800'
+}
+
+function thresholdPercent(status: IntrastatThresholdStatus): number {
+  if (!status.reporting_threshold_czk) return 0
+  return Math.min(100, Math.round(status.total_czk * 100 / status.reporting_threshold_czk))
+}
+
+function simplifiedText(status: IntrastatThresholdStatus): string | null {
+  if (status.obligation === 'none') return null
+  const simplified = status.simplified
+  if (simplified.possible === true) return t('stock.intrastat.threshold.simplified_possible', { period: simplified.filing_period ?? '' })
+  if (simplified.possible === false) {
+    const reasons = simplified.reasons.map(reason => t(`stock.intrastat.threshold.reasons.${reason}`)).join(', ')
+    return reasons ? `${t('stock.intrastat.threshold.simplified_not_possible')}: ${reasons}` : t('stock.intrastat.threshold.simplified_not_possible')
+  }
+  return t('stock.intrastat.threshold.simplified_unknown')
+}
 
 const errorCount = computed(() => preview.value?.summary.error_count ?? 0)
 const warningCount = computed(() => preview.value?.summary.warning_count ?? 0)
@@ -185,6 +255,37 @@ function issueClass(severity: 'error' | 'warning'): string {
       </div>
     </section>
 
+    <section data-test="intrastat-threshold" class="mb-5 rounded-xl border border-neutral-200 bg-surface p-5 shadow-sm">
+      <h2 class="text-base font-semibold text-neutral-900">{{ t('stock.intrastat.threshold.title', { year: thresholdYear ?? '' }) }}</h2>
+      <p class="mt-1 text-xs text-neutral-500">{{ t('stock.intrastat.threshold.hint') }}</p>
+      <p v-if="thresholdLoading" class="mt-3 text-sm text-neutral-500">{{ t('stock.intrastat.threshold.loading') }}</p>
+      <p v-else-if="thresholdError" class="mt-3 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">{{ thresholdError }}</p>
+      <div v-else-if="thresholdCards.length" class="mt-4 grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
+        <div v-for="card in thresholdCards" :key="card.direction" :data-test="`intrastat-threshold-${card.direction}`" class="min-w-0 rounded-lg border border-neutral-200 p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-semibold text-neutral-800">{{ t(`stock.intrastat.direction_${card.direction}`) }}</h3>
+            <span :class="['inline-flex rounded-full border px-2 py-0.5 text-xs font-medium', obligationClass(card.status)]">{{ obligationText(card.status) }}</span>
+          </div>
+          <dl class="mt-3 grid grid-cols-2 gap-2 text-sm">
+            <div><dt class="text-xs text-neutral-500">{{ t('stock.intrastat.threshold.cumulative') }}</dt><dd class="whitespace-nowrap font-mono font-semibold">{{ formatMoney(card.status.total_czk, 'CZK', 0) }}</dd></div>
+            <div><dt class="text-xs text-neutral-500">{{ t('stock.intrastat.threshold.threshold') }}</dt><dd class="whitespace-nowrap font-mono">{{ card.status.reporting_threshold_czk === null ? '-' : formatMoney(card.status.reporting_threshold_czk, 'CZK', 0) }}</dd></div>
+            <div class="col-span-2"><dt class="text-xs text-neutral-500">{{ t('stock.intrastat.threshold.previous_year', { year: card.status.previous_year.year }) }}</dt><dd class="whitespace-nowrap font-mono">{{ formatMoney(card.status.previous_year.total_czk, 'CZK', 0) }}</dd></div>
+          </dl>
+          <div class="mt-3 h-2 overflow-hidden rounded-full bg-neutral-100" role="presentation">
+            <div class="h-full rounded-full bg-primary-500" :style="{ width: `${thresholdPercent(card.status)}%` }" />
+          </div>
+          <p v-if="simplifiedText(card.status)" :data-test="`intrastat-simplified-${card.direction}`" class="mt-3 text-sm text-neutral-700">
+            {{ simplifiedText(card.status) }}<template v-if="card.status.simplified.possible && card.status.simplified.full_reporting_from_month">. {{ t('stock.intrastat.threshold.simplified_until', { month: monthLabel(card.status.year, card.status.simplified.full_reporting_from_month) }) }}</template>
+          </p>
+          <p v-if="card.status.simplified.excluded_goods.length" class="mt-1 text-xs text-neutral-500">{{ t('stock.intrastat.threshold.excluded_goods', { codes: card.status.simplified.excluded_goods.map(goods => goods.code).join(', ') }) }}</p>
+          <ul v-if="card.status.warnings.length" class="mt-2 space-y-1">
+            <li v-for="warning in card.status.warnings" :key="warning.code" class="rounded border border-warning-200 bg-warning-50 px-2 py-1 text-xs text-warning-800">{{ warning.message }}</li>
+          </ul>
+        </div>
+      </div>
+      <p class="mt-3 text-xs text-neutral-500">{{ t('stock.intrastat.threshold.simplified_hint') }} {{ t('stock.intrastat.threshold.pending_amendment') }}</p>
+    </section>
+
     <p v-if="error" data-test="intrastat-error" class="mb-4 rounded-lg border border-danger-200 bg-danger-50 px-4 py-3 text-sm text-danger-700">{{ error }}</p>
 
     <template v-if="preview">
@@ -211,7 +312,7 @@ function issueClass(severity: 'error' | 'warning'): string {
             </thead>
             <tbody class="divide-y divide-neutral-100">
               <tr v-for="row in preview.rows" :key="row.row_number" :class="row.issues.some(i => i.severity === 'error') ? 'bg-danger-50/40' : 'hover:bg-neutral-50'">
-                <td class="px-3 py-2 font-mono">{{ row.row_number }}</td><td class="px-3 py-2"><RouterLink :to="`/stock/documents/${row.source_document.id}`" class="font-mono text-primary-600 hover:text-primary-700">{{ row.source_document.number || `#${row.source_document.id}` }}</RouterLink></td><td class="px-3 py-2">{{ row.partner_name || '-' }}</td><td class="px-3 py-2 font-mono">{{ row.cn8_code || '-' }}</td><td class="px-3 py-2 font-mono">{{ row.country_of_origin || '-' }}</td><td class="px-3 py-2 text-right font-mono">{{ row.net_mass_kg ?? '-' }}</td><td class="px-3 py-2 text-right font-mono">{{ row.supplementary_quantity ?? '-' }}</td><td class="px-3 py-2 text-right font-mono">{{ row.invoiced_value ?? '-' }}</td>
+                <td class="px-3 py-2 font-mono">{{ row.row_number }}</td><td class="px-3 py-2"><RouterLink :to="`/stock/documents/${row.source_document.id}`" class="font-mono text-primary-600 hover:text-primary-700">{{ row.source_document.number || `#${row.source_document.id}` }}</RouterLink></td><td class="px-3 py-2">{{ row.partner_name || '-' }}</td><td class="px-3 py-2 font-mono" :title="row.cn8_description ?? undefined">{{ row.cn8_code || '-' }}</td><td class="px-3 py-2 font-mono">{{ row.country_of_origin || '-' }}</td><td class="px-3 py-2 text-right font-mono">{{ row.net_mass_kg ?? '-' }}</td><td class="px-3 py-2 text-right font-mono">{{ row.supplementary_quantity ?? '-' }}</td><td class="px-3 py-2 text-right font-mono">{{ row.invoiced_value ?? '-' }}</td>
                 <td class="px-3 py-2"><span v-if="row.issues.length" :class="['inline-flex rounded-full border px-2 py-0.5 text-xs font-medium', issueClass(row.issues.some(i => i.severity === 'error') ? 'error' : 'warning')]">{{ row.issues.length }}</span><span v-else class="text-success-600">{{ t('stock.intrastat.ready') }}</span></td>
               </tr>
             </tbody>

@@ -326,11 +326,78 @@ final class IntrastatServiceTest extends TestCase
         self::assertSame('XI', $result['csv_rows'][0][5]);
     }
 
-    /** @param list<array<string,mixed>> $rows */
-    private function source(array $rows): IntrastatDataSource
+    public function testValidatesCn8AgainstNomenclatureOfReferenceYear(): void
     {
-        return new class ($rows) implements IntrastatDataSource {
-            public function __construct(private readonly array $rows) {}
+        $known = $this->row();
+        $known['doc_date'] = '2027-03-10';
+        $unknown = $this->row();
+        $unknown['doc_date'] = '2027-03-11';
+        $unknown['intrastat_cn8_code'] = '02013000';
+
+        $result = (new IntrastatService($this->source([$known, $unknown])))
+            ->prepare(7, ['period' => '2027-03', 'direction' => 'dispatch']);
+
+        $rows = $result['preview']['rows'];
+        self::assertNotContains('cn8_unknown', array_column($rows[0]['issues'], 'code'));
+        self::assertStringContainsString('Čerpadla', (string) $rows[0]['cn8_description']);
+        self::assertContains('cn8_unknown', array_column($rows[1]['issues'], 'code'));
+        self::assertNull($rows[1]['cn8_description']);
+        self::assertNotContains('cn8_codebook_missing', array_column($result['preview']['issues'], 'code'));
+
+        $sameCodeIn2026 = (new IntrastatService($this->source([$unknown])))
+            ->prepare(7, ['period' => '2026-03', 'direction' => 'dispatch']);
+        self::assertNotContains('cn8_unknown', array_column($sameCodeIn2026['preview']['rows'][0]['issues'], 'code'));
+    }
+
+    public function testMissingNomenclatureYearOnlyWarns(): void
+    {
+        $row = $this->row();
+        $row['intrastat_cn8_code'] = '99999999';
+
+        $result = (new IntrastatService($this->source([$row])))
+            ->prepare(7, ['period' => '2028-01', 'direction' => 'dispatch']);
+
+        self::assertNotContains('cn8_unknown', array_column($result['preview']['rows'][0]['issues'], 'code'));
+        self::assertContains('cn8_codebook_missing', array_column($result['preview']['issues'], 'code'));
+        self::assertSame(0, $result['preview']['summary']['error_count']);
+    }
+
+    public function testPreviewReportsThresholdStatusForPeriod(): void
+    {
+        $totals = [2027 => [[
+            'month' => 5, 'cn8_code' => '84137021', 'partner_country' => 'SK',
+            'line_count' => 1, 'incomplete_count' => 0, 'value_czk' => 16_000_000,
+        ]]];
+
+        $before = (new IntrastatService($this->source([$this->row()], $totals)))
+            ->prepare(7, ['period' => '2027-04', 'direction' => 'dispatch']);
+        self::assertSame('from_month', $before['preview']['threshold']['obligation']);
+        self::assertSame(5, $before['preview']['threshold']['obligation_from_month']);
+        $codes = array_column($before['preview']['issues'], 'code');
+        self::assertContains('period_before_threshold', $codes);
+        self::assertNotContains('simplified_reporting_possible', $codes);
+
+        $after = (new IntrastatService($this->source([$this->row()], $totals)))
+            ->prepare(7, ['period' => '2027-06', 'direction' => 'dispatch']);
+        $codes = array_column($after['preview']['issues'], 'code');
+        self::assertNotContains('period_before_threshold', $codes);
+        self::assertContains('simplified_reporting_possible', $codes);
+
+        $none = (new IntrastatService($this->source([$this->row()])))
+            ->prepare(7, ['period' => '2027-06', 'direction' => 'dispatch']);
+        self::assertSame('none', $none['preview']['threshold']['obligation']);
+        self::assertContains('threshold_not_reached', array_column($none['preview']['issues'], 'code'));
+        self::assertSame(0, $none['preview']['summary']['error_count']);
+    }
+
+    /**
+     * @param list<array<string,mixed>> $rows
+     * @param array<int, list<array<string,mixed>>> $totals
+     */
+    private function source(array $rows, array $totals = []): IntrastatDataSource
+    {
+        return new class ($rows, $totals) implements IntrastatDataSource {
+            public function __construct(private readonly array $rows, private readonly array $totals) {}
             public function declarant(int $supplierId): ?array
             {
                 return ['vat_id' => 'CZ12345678', 'country_iso2' => 'CZ'];
@@ -342,6 +409,10 @@ final class IntrastatServiceTest extends TestCase
             public function movementRows(int $supplierId, string $from, string $toExclusive, string $direction): array
             {
                 return $this->rows;
+            }
+            public function monthlyTotals(int $supplierId, string $from, string $toExclusive, string $direction): array
+            {
+                return $this->totals[(int) substr($from, 0, 4)] ?? [];
             }
         };
     }

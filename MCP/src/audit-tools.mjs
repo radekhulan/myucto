@@ -280,4 +280,10 @@ export const AUDIT_TOOLS = [
       'period', 'direction', 'transaction_code', 'transport_mode', 'delivery_terms', 'record_type', 'statistical_code', 'note_1',
     ]), tool),
   },
+  read('intrastat_threshold', 'Práh Intrastatu a zjednodušené hlášení',
+    'Kumulované přijetí a odeslání zboží v EU po měsících roku podle zaúčtovaných skladových pohybů navázaných na faktury, '
+    + 'měsíc vzniku povinnosti vykazovat (práh 15 mil. Kč na směr podle NV č. 333/2021 Sb.) a podmínky zjednodušeného hlášení '
+    + '(limit 30 mil. Kč, zboží mimo číselník ZJEDVYK). Nic neodesílá.', {
+      year: int('Kalendářní rok, nejdříve 2026; jinak aktuální rok.', { minimum: 2026, maximum: 2100 }),
+    }, '/stock/intrastat/threshold'),
 ];

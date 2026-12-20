@@ -692,7 +692,9 @@ hodnota) a export se stáhl.
 Pro podání od 1. 1. 2026 se používá aplikace Celní správy InstatEvo. MyÚčto hlášení
 nepodává, jen připraví CSV a zkontroluje podklady.
 
-1. Otevřete `Sklad → Intrastat export`.
+1. Otevřete `Sklad → Intrastat export`. V části **Práh pro vykazování** zkontrolujte,
+   zda vám v daném směru povinnost vykazovat vůbec vznikla a od kterého měsíce
+   ([§ 37.12.15.1](#3712151-prah-pro-vykazovani-a-zjednodusene-hlaseni)).
 2. Vyberte **referenční období** (nejstarší je leden 2026) a **směr pohybu**:
    odeslání pracuje s výdejkami navázanými na vydané faktury, přijetí s příjemkami
    navázanými na přijaté faktury.
@@ -739,6 +741,7 @@ a InstatEvo soubor přijalo.
 | Upravovat lze jen rozpracovanou (draft) objednávku. Odeslanou objednávku uprav přes potvrzení nebo uzavření zbytku. | Odeslaná objednávka je uzamčená | Použijte **Potvrdit** nebo **Zavřít zbytek** |
 | Cena je odhad z objednávky - po doručení faktury přeceňte. | Příjemka má cenu z objednávky | Cenu před zaúčtováním přepište, nebo zaúčtovanou příjemku stornujte a přijměte znovu |
 | Náhled Intrastatu hlásí chybu a CSV nejde stáhnout | Chybí KN8, země původu, hmotnost, kurz, DIČ, nebo faktura obsahuje nenavázanou položku | Doplňte údaje podle [§ 37.12.15](#371215-intrastat-export-pro-instatevo) a vytvořte nový náhled |
+| Kód KN8 … není v kombinované nomenklatuře platné pro rok … | Kód na skladové kartě v nomenklatuře daného roku neexistuje, typicky po roční změně KN | Na skladové kartě v záložce **Intrastat** zadejte kód platný pro rok referenčního období a vytvořte nový náhled |
 | Doklad spadá do převzaté historie skladu, kterou nejde měnit. | Datum dokladu je v období převzaté historie, nebo jde o převzatý doklad | Doklad dejte až za konec historie. Chybu v převzaté historii opravte vrácením importu a novým importem ([§ 37.4.4](#3744-prevzeti-historie-skladu-z-jineho-programu)) |
 | Probíhá převzetí nebo vrácení historie skladu. | Import historie bez data přechodu právě převádí nebo vrací doklady a zamyká celý sklad | Počkejte na dokončení úlohy na stránce importu, pak doklad zaúčtujte ([§ 37.4.4](#3744-prevzeti-historie-skladu-z-jineho-programu)) |
 | Ve firmě běží inventura. Import historie spusťte až po jejím uzavření. | Rozpracovaná inventura nebo cyklická inventura | Inventuru uzavřete, pak import spusťte znovu |
@@ -2524,6 +2527,49 @@ Pro vytvoření úplného řádku musí být k dispozici zejména:
 - na skladové kartě platný KN8, země původu a kladná čistá hmotnost,
 - u KN8 s doplňkovou jednotkou také její kód a kladný množstevní koeficient,
 - měna faktury a u cizí měny kurz do CZK.
+
+Kód KN8 náhled ověří proti **kombinované nomenklatuře roku referenčního období**.
+Aplikace obsahuje platné osmimístné kódy pro roky 2026 a 2027 převzaté z prováděcích
+nařízení Komise, kterými se mění příloha I nařízení Rady (EHS) č. 2658/87. Kód, který
+v nomenklatuře daného roku není, je blokující chyba. Na kartě ho opravte podle nového
+sazebníku, například když roční změna KN původní podpoložku rozdělila. Najetím na kód
+v tabulce náhledu se zobrazí jeho popis z nomenklatury. Pro rok, jehož nomenklaturu
+aplikace zatím nemá, náhled jen upozorní, že kódy ověřil formálně.
+
+#### 37.12.15.1 Práh pro vykazování a zjednodušené hlášení
+
+Část **Práh pro vykazování** na stránce `Sklad → Intrastat export` ukazuje pro rok
+zvoleného období zvlášť odeslání a přijetí:
+
+- hodnotu zboží od začátku roku a za předchozí rok,
+- práh pro vykazování (15 000 000 Kč za směr a kalendářní rok),
+- stav povinnosti: pod prahem, povinnost od měsíce, ve kterém kumulovaná hodnota prahu
+  dosáhla, nebo povinnost po celý rok, protože práh byl dosažen už v předchozím roce,
+- zda lze podat zjednodušené hlášení.
+
+Součet vychází ze stejných pohybů a stejné fakturované hodnoty jako výkaz, tedy jen ze
+zaúčtovaných skladových pohybů navázaných na fakturu s partnerem v jiném státě EU.
+Zboží, které neprochází skladem, do součtu nevstupuje. Pokud ho s partnery v EU také
+obchodujete, posuďte práh včetně něj. Řádky bez státu partnera, kurzu nebo hodnoty
+se nezapočítají a stránka na ně upozorní.
+
+Pravidla podle nařízení vlády č. 333/2021 Sb.:
+
+- Povinnost vzniká od referenčního období, ve kterém hodnota zboží v daném směru od
+  začátku roku dosáhla prahu. Pohyby z dřívějších měsíců se nevykazují. Náhled za
+  takové dřívější období na to upozorní.
+- Povinnost trvá nejméně celý následující kalendářní rok.
+- Zjednodušené hlášení lze podat, pokud hodnota zboží v daném směru nepřesáhla
+  30 000 000 Kč a firma nevyvezla ani nedovezla zboží ze seznamu ČSÚ ZJEDVYK. Seznam se
+  mění k 1. 1., aplikace obsahuje jeho stav pro roky 2022 až 2027. U povinnosti po
+  celý rok se posuzuje předchozí rok, u povinnosti vzniklé v průběhu roku běžný rok.
+- Zjednodušené hlášení se podává jednou ročně do termínu výkazu za leden, nebo za
+  měsíc, ve kterém byl práh dosažen. Přestanou-li podmínky platit, vykazují se úplné
+  údaje od toho měsíce. Stránka tento měsíc ukáže.
+
+Zjednodušené hlášení s typem věty `ZH` se podává přímo v InstatEvo. CSV export ho
+neobsahuje, protože struktura CSV Celní správy je určená pro řádky se zbožím. Dokud
+zjednodušené hlášení platí, náhled za dotčené období upozorní, že výkaz neposíláte.
 
 Změna období, směru nebo některého kódu zruší předchozí náhled. Před každým stažením
 proto vytvořte nový náhled a zkontrolujte, že odpovídá aktuálním parametrům.

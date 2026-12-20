@@ -442,6 +442,52 @@ final class IntrastatRepositoryTest extends StockTestCase
         );
     }
 
+    public function testMonthlyTotalsMatchPreviewValueAndDriveThresholdStatus(): void
+    {
+        [$supplierId, $partnerId, $warehouseId, $itemId] = $this->intrastatFixture('INTRASTAT-THRESHOLD');
+        $pdo = $this->db->pdo();
+        $repository = new IntrastatRepository($this->db);
+
+        $invoiceId = $this->invoiceDraft($supplierId, $partnerId, over: ['issue_date' => '2026-09-11']);
+        $lineId = $this->invoiceItem($invoiceId, $itemId, $warehouseId, '3.000', 5_400_000.0);
+        $pdo->prepare('UPDATE invoices SET total_without_vat = 16200000.00 WHERE id = ?')->execute([$invoiceId]);
+        $movementId = $this->insertMovement($supplierId, $warehouseId, 'issue', 'manual', 'VYD-2026-THRESHOLD', $itemId, $invoiceId, null, $lineId, null);
+        $pdo->prepare('UPDATE stock_document_lines SET qty = 2.000 WHERE document_id = ?')->execute([$movementId]);
+
+        $czId = (int) ($pdo->query("SELECT id FROM countries WHERE iso2 = 'CZ' LIMIT 1")->fetchColumn() ?: 0);
+        $domesticId = $this->client($supplierId, 'Tuzemský odběratel');
+        $pdo->prepare('UPDATE clients SET country_id = ? WHERE id = ?')->execute([$czId, $domesticId]);
+        $domesticInvoiceId = $this->invoiceDraft($supplierId, $domesticId, over: ['issue_date' => '2026-09-11']);
+        $domesticLineId = $this->invoiceItem($domesticInvoiceId, $itemId, $warehouseId, '1.000', 9_000_000.0);
+        $this->insertMovement($supplierId, $warehouseId, 'issue', 'manual', 'VYD-2026-DOMESTIC', $itemId, $domesticInvoiceId, null, $domesticLineId, null);
+
+        $totals = $repository->monthlyTotals($supplierId, '2026-01-01', '2027-01-01', 'dispatch');
+        $eu = array_values(array_filter($totals, static fn (array $row): bool => $row['partner_country'] === 'SK'));
+        self::assertCount(1, $eu);
+        self::assertSame(9, $eu[0]['month']);
+        self::assertSame('84137021', $eu[0]['cn8_code']);
+        self::assertSame(0, $eu[0]['incomplete_count']);
+        self::assertContains('CZ', array_column($totals, 'partner_country'));
+
+        $preview = (new IntrastatService($repository))
+            ->prepare($supplierId, ['period' => '2026-09', 'direction' => 'dispatch']);
+        self::assertSame($preview['preview']['rows'][0]['invoiced_value'], $eu[0]['value_czk']);
+        self::assertSame(10_800_000, $eu[0]['value_czk']);
+
+        $thresholdStatus = $preview['preview']['threshold'];
+        self::assertSame(10_800_000, $thresholdStatus['total_czk']);
+        self::assertSame('none', $thresholdStatus['obligation']);
+
+        $bigLineId = $this->invoiceItem($invoiceId, $itemId, $warehouseId, '1.000', 10_000_000.0, 1);
+        $this->insertMovement($supplierId, $warehouseId, 'issue', 'manual', 'VYD-2026-THRESHOLD-2', $itemId, $invoiceId, null, $bigLineId, null);
+        $august = (new IntrastatService($repository))
+            ->prepare($supplierId, ['period' => '2026-08', 'direction' => 'dispatch']);
+        self::assertSame('from_month', $august['preview']['threshold']['obligation']);
+        self::assertSame(9, $august['preview']['threshold']['obligation_from_month']);
+        self::assertSame('2026-09', $august['preview']['threshold']['simplified']['filing_period']);
+        self::assertContains('period_before_threshold', array_column($august['preview']['issues'], 'code'));
+    }
+
     private function insertIssue(
         int $supplierId,
         int $warehouseId,
