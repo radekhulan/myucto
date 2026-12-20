@@ -15843,6 +15843,52 @@ paths:
         '409': { description: Nastavení nebo stav období se mezitím změnily }
         '422': { description: Neplatné údaje období }
 
+  /api/v1/portfolio/agendas/auto-setup:
+    post:
+      tags: [Portfolio]
+      summary: Nastaví agendy firem automaticky podle jejich údajů
+      description: |
+        Z návrhů přehledu agend uloží pravidla agendám, které ještě žádné uložené pravidlo nemají
+        (ručně uložená pravidla ani stavy období nemění, opakované spuštění nic nevytvoří).
+        S `dry_run: true` (výchozí) jen vrátí návrh. Jen pro přihlášenou relaci, API token dostane 403.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [year]
+              properties:
+                year: { type: integer, minimum: 2000, maximum: 2100 }
+                dry_run: { type: boolean, default: true }
+      responses:
+        '200':
+          description: Návrh, nebo uložená pravidla
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  year: { type: integer }
+                  dry_run: { type: boolean }
+                  companies: { type: integer }
+                  rules: { type: integer }
+                  proposals:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        company_id: { type: integer }
+                        company_name: { type: string }
+                        agenda: { type: string }
+                        cadence: { type: string, enum: [monthly, quarterly, yearly] }
+                        effective_from: { type: string, format: date }
+                        enabled: { type: boolean }
+                        reason: { type: string }
+                  skipped: { type: array, items: { type: object, additionalProperties: true } }
+        '403': { description: Jen pro přihlášenou relaci s právem upravovat agendy }
+        '422': { description: Neplatný rok }
+
   # ─────────────────────────────── Dokumenty ───────────────────────────────
   /api/v1/documents:
     get:
