@@ -138,7 +138,11 @@ final class TaxAdvanceScheduleService
         $effectiveMonth = $this->insuranceAdvanceEffectiveMonth($sourceReturnId);
         $previousSocial = $this->previousMonthlyAmount($supplierId, 'social', $periodYear - 1);
         $previousHealth = $this->previousMonthlyAmount($supplierId, 'health', $periodYear - 1);
-        $socialMinimum = TaxFormAmount::ceilKc((float) ($summary['social']['min_base'] ?? 0) / 12 * (float) ($summary['rates']['social'] ?? 0.292));
+        // Minimum zálohy ROKU, na který se předpis tvoří ($periodYear = rok přehledu + 1),
+        // spočtené v SocialInsuranceCalculator z konstant toho roku (oddíl F přehledu ČSSZ).
+        $socialMinimum = isset($summary['social']['monthly_advance_minimum'])
+            ? (float) $summary['social']['monthly_advance_minimum']
+            : TaxFormAmount::ceilKc((float) ($summary['social']['min_base'] ?? 0) / 12 * (float) ($summary['rates']['social'] ?? 0.292));
         $healthMinimum = TaxFormAmount::ceilKc((float) ($summary['health']['min_base'] ?? 0) / 12 * (float) ($summary['rates']['health'] ?? 0.135));
 
         $socialRows = $this->buildMonthlyRows($periodYear, $socialMonthly, $ids['social_vs'], 'social', $effectiveMonth, $previousSocial, $socialMinimum);

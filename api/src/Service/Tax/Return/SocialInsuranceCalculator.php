@@ -10,17 +10,21 @@ namespace MyInvoice\Service\Tax\Return;
  * ČISTÁ třída. Vyměřovací základ = max(social_assessment_pct × daňový základ §7,
  * roční minimum hlavní/vedlejší). Vedlejší činnost pod rozhodnou částkou →
  * pojistné 0 (bez povinné účasti na důchodovém pojištění). Pojistné = VZ × 29,2 %.
- * Nová měsíční záloha = pojistné/12, minimálně dle zákona. Nemocenské (dobrovolné):
+ * Nová měsíční záloha (oddíl F přehledu, ř. 35–36) = ⌈⌈daňový základ × 55 % / měsíce
+ * výkonu⌉ × sazba⌉ v mezích minima a maxima ROKU, NA KTERÝ SE ZÁLOHA PLATÍ. Nemocenské (dobrovolné):
  * měsíční pojistné = max(min. VZ, zvolený VZ) × 2,7 % — informativní, do doplatku
  * přehledu nevstupuje.
  */
 final class SocialInsuranceCalculator
 {
     /**
-     * @param array<string,mixed> $c
+     * @param array<string,mixed> $c                 konstanty roku přehledu
+     * @param array<string,mixed>|null $advanceConstants konstanty roku, na který se platí nová
+     *                                                    záloha (rok přehledu + 1); null = $c
      * @return array{
      *   assessment_base:float, min_base:float, insurance:float,
      *   advances_paid:float, balance_due:float, monthly_advance:float,
+     *   monthly_advance_base:float, monthly_advance_minimum:float,
      *   participates:bool, is_secondary:bool,
      *   sickness:array{insured:bool,monthly_base:float,monthly_premium:float,annual:float},
      *   note:string
@@ -34,6 +38,7 @@ final class SocialInsuranceCalculator
         ?int $sicknessMonthlyBase,
         array $c,
         array $months = [],
+        ?array $advanceConstants = null,
     ): array {
         $rate = (float) ($c['social_rate'] ?? 0.292);
         $assessmentPct = (float) ($c['social_assessment_pct'] ?? 0.55);
@@ -55,7 +60,13 @@ final class SocialInsuranceCalculator
         $participates = true;
         $note = '';
 
-        $effectiveThreshold = $secondaryMonths > 0 && $mainMonths === 0 ? $threshold / 12 * $secondaryMonths : $threshold;
+        // Rozhodná částka při výkonu jen část roku: snižuje se o ⌈rozhodná částka / 12⌉ za každý
+        // měsíc bez výkonu (tabulka ČSSZ „OSVC26 Rozhodné částky": 117 521 − 9 794 za měsíc,
+        // pro 6 měsíců 58 757 Kč; stejně OSVC25: 111 736 − 9 312). Prostá dvanáctina
+        // (117 521 / 12 × 6 = 58 760,50) dávala o pár korun vyšší hranici.
+        $effectiveThreshold = $secondaryMonths > 0 && $mainMonths === 0
+            ? max(0.0, $threshold - (12 - $secondaryMonths) * $this->ceilKc($threshold / 12))
+            : $threshold;
         if ($activeMonths === 0) {
             $participates = false;
             $assessmentBase = 0.0;
@@ -82,9 +93,29 @@ final class SocialInsuranceCalculator
 
         $balanceDue = round($insurance - max(0.0, $advancesPaid), 2);
 
-        // Nová měsíční záloha = pojistné/12, min. dle zákona (min. VZ/12 × sazba).
-        $minMonthlyAdvance = $participates && $activeMonths > 0 ? $this->ceilKc($minBase / $activeMonths * $rate) : 0.0;
-        $monthlyAdvance = $participates ? max($this->ceilKc($insurance / 12), $minMonthlyAdvance) : 0.0;
+        // Nová měsíční záloha, oddíl F přehledu (Zadání pro programátory OSVC26, ř. 35–36):
+        // ř. 35 měsíční VZ = ⌈ř. 20 × 55 % / ř. 21⌉ (daňový základ / měsíce výkonu), nejméně
+        // minimální a nejvýše maximální měsíční VZ ROKU, NA KTERÝ SE ZÁLOHA PLATÍ (přehled 2026:
+        // 18 083 Kč hlavní / 5 683 Kč vedlejší / max. 206 652 Kč = konstanty 2027);
+        // ř. 36 záloha = ⌈ř. 35 × 29,2 %⌉ (min. 5 281 Kč / 1 660 Kč, max. 60 343 Kč).
+        // Dřív se brala pojistné/12 s minimem roku přehledu (5 005 Kč), takže nová záloha
+        // vycházela pod zákonným minimem a při výkonu jen část roku byla poloviční.
+        $adv = $advanceConstants ?? $c;
+        $advRate = (float) ($adv['social_rate'] ?? $rate);
+        $advMinYear = (float) ($adv[$isSecondary ? 'social_min_base_secondary' : 'social_min_base_main'] ?? 0);
+        $advMinMonthlyBase = $this->ceilKc($advMinYear / 12);
+        $advMaxMonthlyBase = isset($adv['social_max_base']) ? $this->ceilKc((float) $adv['social_max_base'] / 12) : PHP_INT_MAX;
+        $monthlyAdvanceBase = 0.0;
+        $minMonthlyAdvance = 0.0;
+        $monthlyAdvance = 0.0;
+        if ($participates && $activeMonths > 0) {
+            $monthlyAdvanceBase = (float) min(
+                max($this->ceilKc(round($taxBase7) * $assessmentPct / $activeMonths), $advMinMonthlyBase),
+                $advMaxMonthlyBase,
+            );
+            $minMonthlyAdvance = $this->ceilKc($advMinMonthlyBase * $advRate);
+            $monthlyAdvance = $this->ceilKc($monthlyAdvanceBase * $advRate);
+        }
 
         // Nemocenské (dobrovolné) — informativní měsíční pojistné.
         $sicknessRate = (float) ($c['sickness_rate'] ?? 0.027);
@@ -100,6 +131,8 @@ final class SocialInsuranceCalculator
             'advances_paid' => round(max(0.0, $advancesPaid), 2),
             'balance_due' => $balanceDue,
             'monthly_advance' => $monthlyAdvance,
+            'monthly_advance_base' => $monthlyAdvanceBase,
+            'monthly_advance_minimum' => $minMonthlyAdvance,
             'participates' => $participates,
             'is_secondary' => $isSecondary,
             'sickness' => [

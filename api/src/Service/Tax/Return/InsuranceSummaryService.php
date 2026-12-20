@@ -45,6 +45,14 @@ final class InsuranceSummaryService
         $isSecondary = !empty($profile['is_secondary']);
         $months = (array) ($profile['osvc_months'] ?? []);
 
+        // Nová záloha z přehledu se platí v NÁSLEDUJÍCÍM roce, takže její minimum a maximum
+        // jsou z konstant roku + 1 (přehled 2026 → minimální záloha 5 281 Kč podle 2027).
+        try {
+            $advanceConstants = $this->constants->forExactYear($year + 1);
+        } catch (\OutOfRangeException) {
+            $advanceConstants = null;
+        }
+
         $socialAdvances = max(0.0, (float) ($inputs['social_paid_advances'] ?? 0));
         $healthAdvances = max(0.0, (float) ($inputs['health_paid_advances'] ?? 0));
 
@@ -56,6 +64,7 @@ final class InsuranceSummaryService
             isset($profile['sickness_monthly_base']) ? (int) $profile['sickness_monthly_base'] : null,
             $c,
             $months,
+            $advanceConstants,
         );
         $health = $this->health->compute($taxBase7, $isSecondary, $healthAdvances, $c, $months);
 
