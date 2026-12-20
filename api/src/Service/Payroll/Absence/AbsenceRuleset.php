@@ -142,7 +142,13 @@ final class AbsenceRuleset
         return $this->integer('leave.weeks_per_year');
     }
 
-    /** Fikce týdenní pracovní doby u DPP/DPČ podle § 213 odst. 6 ZP. */
+    /**
+     * Fikce týdenní pracovní doby u DPP/DPČ pro účely dovolené (20 hodin)
+     * podle § 77 odst. 8 ZP, vloženého zák. č. 281/2023 Sb. od 1. 1. 2024.
+     * Číslo i znění jsou stejné ve znění účinném od 1. 11. 2026 i od 1. 1. 2027
+     * (ověřeno 2026-12-20), ruleset 2027 cituje totéž; § 213 má jen odstavce
+     * 1 až 5.
+     */
     public function leaveAgreementWeeklyMinutes(): int
     {
         return $this->integer('leave.agreement_weekly_minutes');
