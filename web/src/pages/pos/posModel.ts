@@ -163,3 +163,17 @@ export function saleRequest(lines: PosLine[], options: {
     })),
   }
 }
+
+/** Od 1. 1. 2027 patří podávání nealkoholických nápojů ve stravovací službě do 12 % (příloha č. 2 ZDPH, položka 56). */
+export const cateringSoftDrinksReducedFrom = '2027-01-01'
+
+/**
+ * Nezávazné upozornění u účtu „na místě": po 1. 1. 2027 obsahuje položku v základní sazbě 21 %.
+ * Alkoholické nápoje v ní zůstávají, sazba se proto nikdy nemění sama, jen se připomene kontrola
+ * nealkoholických nápojů. S sebou je dodání zboží, tam stravovací služba není.
+ */
+export function cateringBasicRateHint(order: { order_mode: string, items: Array<{ vat_rate: string | number }> }, today: string): boolean {
+  return order.order_mode === 'here'
+    && today >= cateringSoftDrinksReducedFrom
+    && order.items.some(item => Number(item.vat_rate) === 21)
+}

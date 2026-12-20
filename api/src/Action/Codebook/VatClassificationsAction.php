@@ -163,8 +163,12 @@ final class VatClassificationsAction
         }
         if (array_key_exists('kh_bad_debt', $body)
             && $body['kh_bad_debt'] !== null
-            && !in_array($body['kh_bad_debt'], ['N', 'P'], true)) {
-            return 'kh_bad_debt musí být N|P nebo null.';
+            && !in_array($body['kh_bad_debt'], VatClassificationRepository::KH_BAD_DEBT_CODES, true)) {
+            return 'kh_bad_debt musí být ' . implode('|', VatClassificationRepository::KH_BAD_DEBT_CODES) . ' nebo null.';
+        }
+        // F (§ 46fa, věřitel přestal být plátcem) zná jen A.4, v B.2 takový příznak není.
+        if (($body['kh_bad_debt'] ?? null) === 'F' && ($body['direction'] ?? 'both') === 'purchase') {
+            return 'kh_bad_debt F (§ 46fa) platí jen pro uskutečněná plnění (KH A.4), ne pro přijatá.';
         }
         // Řádek přiznání, který generátor neumí, by se do XML nedostal — základ i daň
         // by tiše zmizely (builder na to sice varuje, ale až při sestavení výkazu).

@@ -85,6 +85,9 @@ Pod ikonou **Stoly** v prodejní pokladně otevřete přehled zón. Obsluha s op
 5. Zvolte **Zaplatit účet**. Pokladna rezervuje účet této obsluze a zobrazí původní položky a běžný platební postup pro hotovost nebo externí terminál. Po úspěšném vystavení účtenky se stůl uvolní. Pokud zaplacený doklad čeká na dořešení, pokračujte přes **Dokončit doklad**. Při výpadku ověřte stav stejné platby na tomto zařízení a úhradu neopakujte.
 6. Pokud hosté chtějí samostatné účtenky, použijte **Vybrat položky k úhradě**, označte celé řádky pro jednu účtenku a stiskněte **Zaplatit vybrané**. Po vystavení účtenky otevřete **Zobrazit zůstatek stolu** a zaplaťte zbývající položky nebo z nich vyberte další část. Kuchyň dostane každý bon pouze při odeslání z účtu. Volbou **Zpět ke stolu bez platby** před potvrzením úhrady uvolníte výběr a celý zůstatek bude opět dostupný.
 
+> [!NOTE]
+> Sazbu DPH nese položka katalogu, pokladna ji sama nemění. Od 1. 1. 2027 se nealkoholické nápoje podávané v rámci stravovací služby daní sníženou sazbou 12 % (příloha č. 2 zákona o DPH, položka 56), 21 % zůstává u alkoholických nápojů. Obsahuje-li účet s konzumací **Zde** položku se sazbou 21 %, pokladna na to upozorní. Sazbu nealkoholických nápojů zkontrolujte na skladových kartách. Konzumace **S sebou** je prodej zboží a upozornění se u ní nezobrazuje.
+
 ### Přehled tržeb a zákaznický displej
 
 V **Nastavení pokladny → Tržby a vratky** lze porovnat zaplacené účtenky a vyplacené vratky za období podle zařízení a provozovny. Vratky přehled přiřadí k původní prodejní pokladně a datu vyplacení. S právem číst sklad lze výsledky omezit na doklady s výdejem nebo příjmem ve vybraném skladu. Filtr se řídí skutečným skladovým pohybem, takže přenastavení pokladny historii nezmění. Pokud jsou k dispozici úplné podklady FIFO, lze zobrazit marži pokrytých skladových položek.

@@ -59203,8 +59203,14 @@ components:
           description: VetaA4.kod_rezim_pl — běžné plnění, cestovní služba §89 nebo použité zboží §90.
         kh_bad_debt:
           type: [string, 'null']
-          enum: [N, P, null]
-          description: VetaA4/VetaB2.zdph_44 — běžné plnění nebo oprava nedobytné pohledávky.
+          enum: [N, P, L, F, S, null]
+          description: >-
+            VetaA4/VetaB2.zdph_44 — N běžné plnění, P oprava nedobytné pohledávky (§ 46 / § 74b),
+            L osoba přestala být plátcem (§ 42a / § 74a), F věřitel přestal být plátcem (§ 46fa,
+            jen uskutečněná plnění), S drobná pohledávka § 46 odst. 1 písm. i) / závazek po
+            splatnosti § 74b odst. 3 a 4. L, F a S se zapisují do KH za období od 2027,
+            za dřívější období se převedou na N nebo P.
+            F u přijatých plnění se do KH B.2 zapíše jako P.
         display_order: { type: integer }
         archived: { type: boolean }
     VatClassificationCreate:
