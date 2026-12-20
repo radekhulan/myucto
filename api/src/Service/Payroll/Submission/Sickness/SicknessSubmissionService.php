@@ -113,6 +113,7 @@ final readonly class SicknessSubmissionService
             'xml' => $resolved['xml'],
             'xml_sha256' => hash('sha256', $resolved['xml']),
             'channel' => $this->channels->dispatchChannel(),
+            'decisive_income' => $resolved['decisive_income'],
             'window' => [
                 'earliest_notification_on' =>
                     $resolved['window']->earliestNotificationOn,
@@ -434,6 +435,7 @@ final readonly class SicknessSubmissionService
         // a tím okno 14 dnů i lhůty, stejně jako v seznamu případů a v hlídači.
         $workedFirstDay = SicknessDeadlinePolicy::firstDayShiftDefersSupport($kind)
             && SicknessCaseService::firstDayFullyWorked($row);
+        $decisiveIncome = null;
         if ($document->isNempri()) {
             if (!$this->deadlines->nempriRequired($kind, $incapacityFrom, $incapacityTo, 0, $workedFirstDay)) {
                 throw new SicknessException(
@@ -505,6 +507,7 @@ final readonly class SicknessSubmissionService
             }
             $xml = $this->nempriSerializer->serialize($payload);
             $this->validator->validateNempri($payload, $xml);
+            $decisiveIncome = self::decisiveIncome($payload, $incapacityFrom, $context);
             $window = $this->deadlines->forNempri(
                 $kind,
                 $incapacityFrom,
@@ -557,7 +560,35 @@ final readonly class SicknessSubmissionService
             ])),
             'employment_id' => $employmentId,
             'window' => $window,
+            'decisive_income' => $decisiveIncome,
         ];
+    }
+
+    /**
+     * Vyžaduje zákon ve větě rozhodné období, nebo ho ČSSZ bere z JMHZ?
+     * Rozhoduje skutečně použité období (i posunuté podle § 18 odst. 6),
+     * ne jen hranice podle § 18 odst. 3. Věta bez rozhodného období (ošetřovné
+     * bez akce vznik) nemá co posuzovat.
+     *
+     * @param array<string,mixed> $context
+     * @return array{required:bool,code:string,message:string,legal_reference:string,decisive_period_from:?string}|null
+     */
+    private static function decisiveIncome(NempriXmlPayload $payload, string $incapacityFrom, array $context): ?array
+    {
+        $period = $payload->decisivePeriod;
+        if ($period === null || !NempriXmlSerializer::carriesStartSection($payload)) {
+            return null;
+        }
+        $end = $context['end_date'] ?? null;
+        $decisiveDate = NempriDecisivePeriodResolver::decisiveDate(
+            $incapacityFrom,
+            is_string($end) && $end !== '' ? $end : null,
+        );
+        if ($period->probableIncomeCzk !== null) {
+            return NempriRequirementPolicy::assess($decisiveDate, null);
+        }
+
+        return NempriRequirementPolicy::assess($decisiveDate, $period->from, $period->to);
     }
 
     /**

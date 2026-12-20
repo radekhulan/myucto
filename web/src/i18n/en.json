@@ -15268,6 +15268,9 @@
         "outside": "No submission from this case: {message}",
         "fix": "Check the start date on the case or the end date of the employment."
       },
+      "decisiveIncome": {
+        "fromJmhz": "The whole decisive period is covered by the monthly employer reports (JMHZ), so ČSSZ takes earnings and excluded days from them (Art. XXV(1) of Act No. 360/2025 Coll.). NEMPRI is still filed by the same deadline; NEMPRI25 carries the decisive period anyway because its data structure requires it."
+      },
       "origin": {
         "fromAbsence": "Created from the approved absence. The NEMPRI deadline is monitored from the day of the event.",
         "openAbsences": "Open absences",

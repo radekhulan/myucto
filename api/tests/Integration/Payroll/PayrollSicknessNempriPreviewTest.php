@@ -913,6 +913,59 @@ final class PayrollSicknessNempriPreviewTest extends TestCase
     }
 
     /**
+     * Čl. XXV bod 1 zák. č. 360/2025 Sb.: rozhodné období nese tiskopis jen
+     * u události do 31. 3. 2027, nebo když období zasahuje před 1. 4. 2026.
+     * Jinak ho ČSSZ bere z JMHZ; seznam i náhled to řeknou. Oznámení samo
+     * (a jeho lhůta) trvá a NEMPRI25 období dál nese, datová věta ho vyžaduje.
+     */
+    public function testDecisiveIncomeRequirementFollowsJmhzTransition(): void
+    {
+        [, $employmentId] = $this->employee();
+        $cases = $this->service(SicknessCaseService::class);
+        $submissions = $this->service(SicknessSubmissionService::class);
+        $periods = static function (string $from): array {
+            $cursor = new \DateTimeImmutable($from . '-01');
+            $list = [];
+            for ($i = 0; $i < 12; $i++) {
+                $list[] = $cursor->format('Y-m');
+                $cursor = $cursor->modify('+1 month');
+            }
+
+            return $list;
+        };
+        $transition = $cases->create($this->supplierId, 'test', $employmentId, 'NEM', [
+            'incapacity_from' => '2027-03-15',
+            'incapacity_to' => '2027-04-05',
+            'issued_on' => '2027-04-05',
+            'decision_number' => 'E1234567',
+            'daily_working_hours' => '8',
+            'decisive_months' => self::months($periods('2026-03')),
+        ], $this->userId);
+        $jmhz = $cases->create($this->supplierId, 'test', $employmentId, 'NEM', [
+            'incapacity_from' => '2027-04-10',
+            'decision_number' => 'E1234568',
+            'daily_working_hours' => '8',
+            'decisive_months' => self::months($periods('2026-04')),
+        ], $this->userId);
+
+        $listed = [];
+        foreach ($cases->list($this->supplierId, 'test', $employmentId) as $row) {
+            $listed[(int) $row['id']] = $row['decisive_income'];
+        }
+        self::assertTrue($listed[(int) $transition['id']]['required']);
+        self::assertFalse($listed[(int) $jmhz['id']]['required']);
+        self::assertSame('nempri_decisive_income_from_jmhz', $listed[(int) $jmhz['id']]['code']);
+
+        $first = $submissions->preview($this->supplierId, 'test', (int) $transition['id'], SicknessDocumentKind::Nempri);
+        $second = $submissions->preview($this->supplierId, 'test', (int) $jmhz['id'], SicknessDocumentKind::Nempri);
+        self::assertTrue($first['decisive_income']['required']);
+        self::assertSame('nempri_decisive_income_transition_event', $first['decisive_income']['code']);
+        self::assertFalse($second['decisive_income']['required']);
+        self::assertStringContainsString('<rozhodneObdobiOd>2026-04-01</rozhodneObdobiOd>', (string) $second['xml']);
+        self::assertNotNull($second['window']['due_on']);
+    }
+
+    /**
      * @param list<string> $periods
      * @return list<array{period:string,income_minor:int,excluded_days:int}>
      */

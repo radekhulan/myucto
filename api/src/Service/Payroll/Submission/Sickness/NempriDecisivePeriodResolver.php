@@ -17,8 +17,13 @@ use MyInvoice\Service\Tax\TaxConstants;
  * s akcí vznik jako „povinné vždy" a logické kontroly ČSSZ (č. 7, 8, 16) chtějí
  * buď úplný seznam měsíců se součty, nebo pravděpodobnou výši příjmu — nikdy
  * obojí a nikdy část. Výjimku pro měsíce, které už pokrylo jednotné měsíční
- * hlášení, norma nezná. Dřív se takové měsíce vynechávaly a od 1/2027 by
+ * hlášení, datová věta nezná. Dřív se takové měsíce vynechávaly a od 1/2027 by
  * rozhodné období z věty zmizelo úplně.
+ *
+ * Zákon rozhodné období na tiskopisu po přechodném období nevyžaduje, pokrývá-li
+ * ho celé JMHZ ({@see NempriRequirementPolicy}). NEMPRI25 ho přesto nese: datová
+ * věta ho vede jako povinné a NEMPRI27 s omezeným rozsahem údajů ČSSZ zatím
+ * nezveřejnila. Případ i náhled podání říkají, kdy jde o údaje navíc.
  *
  * Měsíc se bere v tomto pořadí:
  *

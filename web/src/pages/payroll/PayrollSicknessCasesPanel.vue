@@ -1300,6 +1300,13 @@ onMounted(() => void load())
           </RouterLink>
         </div>
         <p
+          v-if="item.status !== 'cancelled' && item.decisive_income && !item.decisive_income.required"
+          class="mt-2 rounded-lg bg-info-50 p-2 text-xs text-info-800"
+          :data-test="`sickness-case-decisive-jmhz-${item.id}`"
+        >
+          {{ t('payroll.sicknessCases.decisiveIncome.fromJmhz') }}
+        </p>
+        <p
           v-if="item.benefit_kind === 'DLO' && item.long_term_care_consent === 'refused'"
           class="mt-2 rounded-lg bg-warning-50 p-2 text-xs text-warning-800"
           :data-test="`sickness-case-ltc-refused-${item.id}`"

@@ -203,6 +203,7 @@ final readonly class SicknessCaseService
         foreach ($rows as $index => $row) {
             $rows[$index] = $this->decorate($supplierId, $environment, $row);
             $rows[$index]['protection_period'] = $this->protectionStatus($row);
+            $rows[$index]['decisive_income'] = self::decisiveIncomeStatus($row);
         }
 
         return $rows;
@@ -261,6 +262,28 @@ final readonly class SicknessCaseService
                 'message' => $exception->getMessage(),
             ];
         }
+    }
+
+    /**
+     * Vyžaduje NEMPRI k případu rozhodné období, nebo ho ČSSZ bere z JMHZ
+     * ({@see NempriRequirementPolicy})? Ošetřovné bez akce vznik rozhodné
+     * období nenese vůbec, posuzovat ho nemá smysl.
+     *
+     * @param array<string,mixed> $row řádek seznamu s `employment_*` sloupci
+     * @return array{required:bool,code:string,message:string,legal_reference:string,decisive_period_from:?string}|null
+     */
+    private static function decisiveIncomeStatus(array $row): ?array
+    {
+        $kind = SicknessBenefitKind::tryFrom((string) ($row['benefit_kind'] ?? ''));
+        if ($kind === null || ($kind->hasActions() && !(bool) ($row['action_start'] ?? true))) {
+            return null;
+        }
+
+        return NempriRequirementPolicy::forCase($row, [
+            'start_date' => $row['employment_start_date'] ?? null,
+            'actual_start_date' => $row['employment_actual_start_date'] ?? null,
+            'end_date' => $row['employment_end_date'] ?? null,
+        ]);
     }
 
     /**

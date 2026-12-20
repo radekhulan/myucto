@@ -15268,6 +15268,9 @@
         "outside": "Z případu se nic nepodá: {message}",
         "fix": "Zkontrolujte den vzniku u případu, nebo den skončení pracovního vztahu."
       },
+      "decisiveIncome": {
+        "fromJmhz": "Celé rozhodné období pokrývá jednotné měsíční hlášení, příjmy a vyloučené dny si ČSSZ bere z JMHZ (Čl. XXV bod 1 zák. č. 360/2025 Sb.). Oznámení NEMPRI se podává dál ve stejné lhůtě, NEMPRI25 rozhodné období přesto nese, protože ho datová věta vyžaduje."
+      },
       "origin": {
         "fromAbsence": "Založeno ze schválené nepřítomnosti. Lhůta NEMPRI se hlídá ode dne události.",
         "openAbsences": "Otevřít nepřítomnosti",

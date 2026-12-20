@@ -452,6 +452,15 @@ dál.
 > Odeslání samo povinnost nesplní, splní ji až doručení územní správě
 > sociálního zabezpečení.
 
+> [!NOTE]
+> **Rozhodné období a JMHZ.** Příjmy a vyloučené dny rozhodného období zákon
+> v oznámení vyžaduje u sociální události vzniklé do 31. 3. 2027 a dál vždy,
+> když rozhodné období začíná před 1. 4. 2026 (Čl. XXV bod 1 zákona
+> č. 360/2025 Sb.). Pokrývá-li celé rozhodné období JMHZ, bere si je ČSSZ
+> z měsíčních hlášení a seznam případů to u případu napíše. Oznámení NEMPRI
+> se přesto podává ve stejné lhůtě (sdělení zaměstnance, způsob výplaty)
+> a věta NEMPRI25 rozhodné období nese dál, protože ho vyžaduje.
+
 ## 85.7 Krok za krokem: odchod zaměstnance
 
 1. Na kartě pracovního vztahu vyplňte den skončení vztahu.

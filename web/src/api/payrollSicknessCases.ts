@@ -184,6 +184,17 @@ export interface PayrollSicknessCase {
   absence_id?: number | null
   /** Vznik události vůči trvání vztahu a ochranné lhůtě § 15 (jen v seznamu). */
   protection_period?: PayrollSicknessProtectionPeriod
+  /** Vyžaduje zákon v NEMPRI rozhodné období, nebo ho ČSSZ bere z JMHZ (jen v seznamu). */
+  decisive_income?: PayrollSicknessDecisiveIncome | null
+}
+
+/** Čl. XXV bod 1 zák. č. 360/2025 Sb.: rozhodné období na tiskopisu po zavedení JMHZ. */
+export interface PayrollSicknessDecisiveIncome {
+  required: boolean
+  code: string
+  message: string
+  legal_reference: string
+  decisive_period_from: string | null
 }
 
 /** Rozhodnutí zaměstnavatele o nepřítomnosti kvůli dlouhodobé péči. */

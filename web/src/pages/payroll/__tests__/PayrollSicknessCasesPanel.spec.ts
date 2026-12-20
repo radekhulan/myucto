@@ -513,6 +513,25 @@ describe('PayrollSicknessCasesPanel', () => {
       .toContain('longTermCare.refusedBadge')
   })
 
+  it('řekne, že rozhodné období ČSSZ bere z JMHZ, jen když ho zákon nevyžaduje', async () => {
+    const decisive = (required: boolean) => ({
+      required,
+      code: required ? 'nempri_decisive_income_transition_event' : 'nempri_decisive_income_from_jmhz',
+      message: '',
+      legal_reference: 'Čl. XXV bod 1 zákona č. 360/2025 Sb.',
+      decisive_period_from: '2026-04-01',
+    })
+    m.list.mockResolvedValue(listResponse([
+      sicknessCase({ decisive_income: decisive(false) }),
+      sicknessCase({ id: 8, decisive_income: decisive(true) }),
+    ]))
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-test="sickness-case-decisive-jmhz-7"]').text())
+      .toContain('decisiveIncome.fromJmhz')
+    expect(wrapper.find('[data-test="sickness-case-decisive-jmhz-8"]').exists()).toBe(false)
+  })
+
   it('u odmítnuté dlouhodobé péče nabídne opravu v editoru', async () => {
     m.preview.mockRejectedValue({
       isAxiosError: true,
