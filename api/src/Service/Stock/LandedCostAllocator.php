@@ -102,7 +102,7 @@ final class LandedCostAllocator
                 // extra_cost nemůže být záporný (review MEDIUM 5).
                 $sum = 0;
                 for ($i = 0; $i < $n; $i++) {
-                    $alloc[$i] = intdiv($amount * $basis[$i], $total);
+                    $alloc[$i] = (int) bcdiv(bcmul((string) $amount, (string) $basis[$i], 0), (string) $total, 0);
                     $sum += $alloc[$i];
                 }
                 $alloc[$valueTargetIdx] += $amount - $sum; // zbytek ≥ 0

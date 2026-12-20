@@ -236,6 +236,14 @@ final class StockAcquisitionCostService
                 $entries[(int) $entry['id']] = $invoiceId;
             }
         }
+        $periodEnd = $pdo->prepare('SELECT ends_on FROM accounting_periods WHERE supplier_id = ? AND starts_on <= ? AND ends_on >= ? ORDER BY starts_on DESC LIMIT 1');
+        $periodEnd->execute([$supplierId, $document['doc_date'], $document['doc_date']]);
+        $receiptPeriodEnd = $periodEnd->fetchColumn();
+        foreach ($active as $group) {
+            if ($receiptPeriodEnd !== false && (string) ($group[0]['entry_date'] ?? '') > (string) $receiptPeriodEnd) {
+                throw new StockException('stock_landed_cost_later_period', 'Náklad je zaúčtovaný až v dalším účetním období. K příjemce z dřívějšího období ho nelze zpětně přiřadit. Na konci období ho doložte dohadem, nebo ho ponechte v nákladech.', 409);
+            }
+        }
         $booked = [];
         foreach ($groups->lines($supplierId, array_keys($entries), $pdo->inTransaction()) as $line) {
             $invoiceId = $entries[(int) $line['entry_id']];

@@ -143,6 +143,43 @@ final class StockTaxEvidenceTest extends StockTestCase
         self::assertSame([], $ledger->stockSection77Corrections($supplier, '2099-02-01', '2099-02-28'));
     }
 
+    public function testSection77OriginFollowsSavedInvoiceLineAndBlocksCancellation(): void
+    {
+        [$supplier, $warehouse, $item] = $this->company();
+        $invoice = $this->purchaseInvoice($supplier, $this->client($supplier), ['issue_date' => '2099-01-10']);
+        $line = $this->purchaseInvoiceItem($invoice, $item, '10', 100);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET tax_date='2099-01-10' WHERE id=?")->execute([$invoice]);
+        $this->db->pdo()->prepare("UPDATE purchase_invoice_items SET vat_classification_code='40' WHERE id=?")->execute([$line]);
+        $issue = $this->issue($supplier, $warehouse, $item, 'shortage', '4');
+        $source = $this->container->get(VatLedgerService::class)->stockPurchaseDeductionRows($supplier, [$invoice]);
+        $claimed = number_format($source[$line]['deduction_vat_czk'] * .4, 2, '.', '');
+        $input = $this->assessment($issue, 'nondeductible');
+        $input['vat_treatment'] = 'section77';
+        $input['vat_on'] = '2099-02-04';
+        $input['vat_sources'] = [['purchase_invoice_item_id' => $line, 'invoice_qty' => '4', 'stock_qty' => '4',
+            'claimed_vat' => $claimed, 'deduction_until' => '2101-12-31', 'evidence_ref' => 'Protokol k původnímu odpočtu']];
+        $this->container->get(StockTaxAssessmentService::class)->approve($supplier, (int) $issue['id'], $input, $this->userId);
+
+        $pdo = $this->db->pdo();
+        $replacement = $this->purchaseInvoiceItem($invoice, $item, '10', 100);
+        \MyInvoice\Service\PurchaseInvoice\PurchaseItemReferences::remap($pdo, $supplier, $invoice, [$line => $replacement]);
+        $stmt = $pdo->prepare('SELECT purchase_invoice_item_id FROM stock_tax_vat_sources WHERE supplier_id = ?');
+        $stmt->execute([$supplier]);
+        self::assertSame([$replacement], array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN)));
+
+        try {
+            \MyInvoice\Service\PurchaseInvoice\PurchaseItemReferences::guardStockAcquisitionCancellation($pdo, $supplier, $invoice);
+            self::fail('Zrušení faktury s uplatněným původem odpočtu prošlo.');
+        } catch (\MyInvoice\Service\Accounting\PostingException $e) {
+            self::assertSame('stock_tax_vat_origin_in_use', $e->errorCode);
+        }
+        try {
+            \MyInvoice\Service\PurchaseInvoice\PurchaseItemReferences::guardReceipts($pdo, $supplier, [$replacement]);
+            self::fail('Odebrání řádku s uplatněným původem odpočtu prošlo.');
+        } catch (\MyInvoice\Service\PurchaseInvoice\PurchaseItemReferenceException) {
+        }
+    }
+
     public function testLaterRecoveryReducesOnlyTheLaterTaxBaseAndIsCappedByOriginalExclusion(): void
     {
         [$supplier, $warehouse, $item] = $this->company();

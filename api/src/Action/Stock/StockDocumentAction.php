@@ -15,6 +15,7 @@ use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Pdf\StockDocumentPdfRenderer;
+use MyInvoice\Service\Stock\StockAccountingFeatures;
 use MyInvoice\Service\Stock\StockAccountingMethod;
 use MyInvoice\Service\Stock\StockDocumentService;
 use MyInvoice\Service\Stock\StockException;
@@ -252,6 +253,26 @@ final class StockDocumentAction
         return $document;
     }
 
+    /**
+     * Ve způsobu A zapisuje zaúčtování a storno skladového dokladu do deníku. API token
+     * ho smí vyvolat jen ve firmě, která zapnula napojení způsobu A pro integrace.
+     */
+    private function allowsTokenJournalWrite(Request $request, int $supplierId, int $id, Response $response, ?Response &$err): bool
+    {
+        if (RequestAuthorization::actsAsSession($request)) {
+            return true;
+        }
+        $document = $this->docs->find($supplierId, $id);
+        if ($document === null
+            || !StockAccountingMethod::isA($this->db->pdo(), $supplierId, (string) $document['doc_date'])
+            || StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'integrations')) {
+            return true;
+        }
+        $err = Json::error($response, 'token_write_forbidden',
+            'Skladový doklad způsobu A se zapisuje do deníku. Přes API token ho lze zaúčtovat nebo stornovat jen se zapnutým napojením způsobu A pro integrace.', 403);
+        return false;
+    }
+
     private function allowsLandedCostUpdate(Request $request): bool
     {
         return RequestAuthorization::actsAsSession($request)
@@ -288,6 +309,9 @@ final class StockDocumentAction
             return $err;
         }
         $id = (int) $args['id'];
+        if (!$this->allowsTokenJournalWrite($request, $supplierId, $id, $response, $err)) {
+            return $err;
+        }
         try {
             $result = $this->service->post(
                 $supplierId,
@@ -343,6 +367,9 @@ final class StockDocumentAction
             return $err;
         }
         $id = (int) $args['id'];
+        if (!$this->allowsTokenJournalWrite($request, $supplierId, $id, $response, $err)) {
+            return $err;
+        }
         $body = (array) ($request->getParsedBody() ?? []);
         try {
             $result = $this->service->reverse($supplierId, $id, [

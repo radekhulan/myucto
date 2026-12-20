@@ -14,6 +14,15 @@ final class PurchaseItemReferences
         if (self::bookedStockDocumentLinks($pdo, $supplierId, $invoiceId) !== []) {
             throw new PostingException('stock_acquisition_in_use', 'Přijatá faktura je navázána na zaúčtovanou příjemku způsobu A. Nejdříve vypořádejte příjemku.', 409);
         }
+        $vat = $pdo->prepare(
+            "SELECT 1 FROM stock_tax_vat_sources v
+               JOIN stock_tax_assessments a ON a.supplier_id = v.supplier_id AND a.id = v.assessment_id
+              WHERE v.supplier_id = ? AND v.purchase_invoice_id = ? AND a.cancelled_at IS NULL LIMIT 1 FOR UPDATE"
+        );
+        $vat->execute([$supplierId, $invoiceId]);
+        if ($vat->fetchColumn() !== false) {
+            throw new PostingException('stock_tax_vat_origin_in_use', 'Z přijaté faktury vychází úprava odpočtu DPH u daňového posouzení zásob. Nejdříve posouzení zrušte.', 409);
+        }
     }
 
     /** @return list<array{kind:string,id:int,source_item_id:?int}> */
@@ -102,6 +111,18 @@ final class PurchaseItemReferences
             throw new PurchaseItemReferenceException(PurchaseItemReferenceException::RECEIVED,
                 'Řádek je spárovaný s příjemkou. Nejdříve zrušte spárování.');
         }
+        $vat = $pdo->prepare(
+            "SELECT 1
+               FROM JSON_TABLE(?, '$[*]' COLUMNS(id BIGINT UNSIGNED PATH '$')) old_items
+               JOIN stock_tax_vat_sources v ON v.supplier_id = ? AND v.purchase_invoice_item_id = old_items.id
+               JOIN stock_tax_assessments a ON a.supplier_id = v.supplier_id AND a.id = v.assessment_id
+              WHERE a.cancelled_at IS NULL LIMIT 1 FOR UPDATE"
+        );
+        $vat->execute([json_encode($unmatchedIds, JSON_THROW_ON_ERROR), $supplierId]);
+        if ($vat->fetchColumn() !== false) {
+            throw new PurchaseItemReferenceException(PurchaseItemReferenceException::RECEIVED,
+                'Z řádku vychází úprava odpočtu DPH u daňového posouzení zásob. Nejdříve posouzení zrušte.');
+        }
         if ($status === 'posted') {
             throw new PurchaseItemReferenceException(
                 PurchaseItemReferenceException::RECEIVED,
@@ -133,6 +154,7 @@ final class PurchaseItemReferences
             ['stock_purchase_matches', 'purchase_invoice_item_id', ''],
             ['stock_acquisition_invoice_rows', 'purchase_invoice_item_id', ''],
             ['stock_acquisition_cases', 'purchase_invoice_item_id', ''],
+            ['stock_tax_vat_sources', 'purchase_invoice_item_id', ' AND r.purchase_invoice_id = ?'],
             ['small_assets', 'purchase_invoice_item_id', ''],
             ['assets', 'purchase_invoice_item_id', ''],
             ['accrual_items', 'source_item_id', " AND r.source_type = 'purchase_invoice' AND r.source_id = ?"],

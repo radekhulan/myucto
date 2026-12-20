@@ -32598,6 +32598,8 @@ paths:
         Zaúčtuje draft: kontrola dostupnosti (výdej/převodka nesmí jít do minusu),
         aplikace pohybů na stavy skladu (naskladnění u receipt, vyskladnění u issue,
         výdej+příjem u transfer), přidělení čísla řady a přechod do stavu `posted`.
+        Ve způsobu A zápis vytvoří i účetní zápis v deníku. API token ho pak smí vyvolat
+        jen ve firmě se zapnutým napojením způsobu A pro integrace, jinak 403 `token_write_forbidden`.
         Idempotentní — opakované zavolání na už zaúčtovaném dokladu vrátí doklad
         beze změny. Blokováno otevřenou inventurou (status `counting`) na dotčeném
         skladu a uzavřeným účetním obdobím.
@@ -32681,6 +32683,8 @@ paths:
       tags: [Stock]
       summary: Storno skladového dokladu
       description: |
+        Ve způsobu A storno zapisuje do deníku. API token ho smí vyvolat jen se zapnutým
+        napojením způsobu A pro integrace, jinak 403 `token_write_forbidden`.
         Vytvoří protidoklad v PŮVODNÍ ceně (hodnotově neutrální storno) — opačný
         `doc_type` (u převodky s prohozenými sklady), stejné řádky a `doc_date`
         původního dokladu; protidoklad se rovnou zaúčtuje a původní doklad se

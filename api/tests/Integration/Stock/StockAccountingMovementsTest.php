@@ -49,6 +49,25 @@ final class StockAccountingMovementsTest extends StockTestCase
         self::assertNull($this->receiveStock($b, $bWarehouse, $this->item($b, 'B'), '1', 42)['journal_entry_id']);
     }
 
+    public function testLandedCostFromLaterPeriodCannotBeBackdatedToEarlierReceipt(): void
+    {
+        $supplier = $this->company(true);
+        $this->container->get(AccountingPeriodRepository::class)->create($supplier, 2100, '2100-01-01', '2100-12-31');
+        $warehouse = $this->warehouse($supplier);
+        $receipt = $this->receiveStock($supplier, $warehouse, $this->item($supplier, 'LATE-FREIGHT'), '10', 100, '2099-12-20');
+        try {
+            $this->documents->updateBookLandedCosts($supplier, $receipt['id'], $this->postedFreight($supplier, '2100-01-15'), $this->userId, 0);
+            self::fail('Náklad z dalšího období se zaúčtoval zpětně k příjemce.');
+        } catch (StockException $e) {
+            self::assertSame('stock_landed_cost_later_period', $e->errorCode);
+        }
+        $count = $this->db->pdo()->prepare("SELECT COUNT(*) FROM journal_entries WHERE supplier_id = ? AND source_type = 'stock_adjustment'");
+        $count->execute([$supplier]);
+        self::assertSame(0, (int) $count->fetchColumn());
+        $saved = $this->documents->updateBookLandedCosts($supplier, $receipt['id'], $this->postedFreight($supplier, '2099-12-28'), $this->userId, 0);
+        self::assertSame('1200.00', $saved['lines'][0]['value_total']);
+    }
+
     public static function valuationMethods(): iterable
     {
         yield 'VAP' => [false, '1560.00', 104000, '120.00'];

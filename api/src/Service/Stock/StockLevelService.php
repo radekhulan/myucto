@@ -79,7 +79,7 @@ final class StockLevelService
             $args[]  = $p['warehouse_id'];
             $args[]  = $p['stock_item_id'];
         }
-        $sql = 'SELECT warehouse_id, stock_item_id, qty, value_total FROM stock_levels '
+        $sql = 'SELECT warehouse_id, stock_item_id, qty, value_total, quarantine_qty FROM stock_levels '
              . 'WHERE supplier_id = ? AND (' . implode(' OR ', $where) . ') '
              . 'ORDER BY warehouse_id ASC, stock_item_id ASC FOR UPDATE';
         $stmt = $pdo->prepare($sql);
@@ -91,6 +91,7 @@ final class StockLevelService
             $out[$key] = [
                 'qtyT'   => StockValuation::qtyToT((string) $row['qty']),
                 'valueC' => StockValuation::valueToC((string) $row['value_total']),
+                'quarantineT' => StockValuation::qtyToT((string) $row['quarantine_qty']),
             ];
         }
         return $out;

@@ -877,6 +877,11 @@ můžete v sestavách zkontrolovat staré doklady k datu, kdy ještě platil zp�
 | Reklamace, nedodané zboží a karanténa | Sklad → Sestavy → Dodání a reklamace |
 | Účetní údaje skladu v integracích | Přístupy k API, čtecí nástroje MCP a odběr účetní události skladu |
 
+Ve způsobu A zapisuje zaúčtování i storno skladového dokladu do deníku. Přes API
+token je proto e-shop nebo jiná integrace provede jen se zapnutou volbou
+**Účetní údaje skladu v integracích**. Bez ní odpoví chybou `token_write_forbidden`.
+V aplikaci se nic nemění.
+
 **Analytika podle skladu a druhu zásoby**
 
 1. Připravte aktivní analytiky v účtové osnově. V nastavení vyberte účinnost,

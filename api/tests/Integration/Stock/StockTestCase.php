@@ -345,17 +345,17 @@ abstract class StockTestCase extends TestCase
         return (int) $this->db->pdo()->lastInsertId();
     }
 
-    protected function postedFreight(int $supplier): array
+    protected function postedFreight(int $supplier, string $date = '2099-01-10'): array
     {
         $vendor = $this->client($supplier);
-        $invoice = $this->purchaseInvoice($supplier, $vendor, ['issue_date' => '2099-01-10']);
+        $invoice = $this->purchaseInvoice($supplier, $vendor, ['issue_date' => $date]);
         $service = $this->purchaseInvoiceItem($invoice, null, '1.000', 200);
         $pdo = $this->db->pdo();
         $pdo->prepare("UPDATE purchase_invoice_items SET expense_kind = 'service' WHERE id = ?")->execute([$service]);
         $this->container->get(PostingService::class)->postDocument($supplier, 'purchase_invoice', $invoice, [
             ['account_code' => '518', 'side' => 'debit', 'amount' => '200.00'],
             ['account_code' => '321', 'side' => 'credit', 'amount' => '200.00'],
-        ], ['entry_date' => '2099-01-10', 'posted_by' => $this->userId]);
+        ], ['entry_date' => $date, 'posted_by' => $this->userId]);
 
         return [['amount' => '200.00', 'description' => 'Doložená syntetická doprava', 'allocation' => 'by_value',
             'purchase_invoice_id' => $invoice, 'purchase_invoice_item_id' => $service]];

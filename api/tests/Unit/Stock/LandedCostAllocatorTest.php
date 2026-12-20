@@ -22,6 +22,15 @@ final class LandedCostAllocatorTest extends TestCase
         self::assertSame(400, array_sum($out));
     }
 
+    public function testLargeAmountsDoNotOverflow(): void
+    {
+        $out = A::allocate(
+            [['qty' => 1000, 'value' => 20_000_000_000], ['qty' => 1000, 'value' => 20_000_000_000]],
+            [['amount' => 500_000_000, 'allocation' => 'by_value']],
+        );
+        self::assertSame([250_000_000, 250_000_000], $out);
+    }
+
     public function testByQtySplitsProportionally(): void
     {
         // Množství 2 a 8 ks; clo 500 → 100 / 400

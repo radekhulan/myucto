@@ -319,7 +319,7 @@ final class SalesOrderService
             $reserved = $this->commitments->committedForPairs($supplierId, $pairs);
             $available = [];
             foreach ($levels as $key => $level) {
-                $available[$key] = $level['qtyT'] - ($reserved[$key] ?? 0);
+                $available[$key] = $level['qtyT'] - ($level['quarantineT'] ?? 0) - ($reserved[$key] ?? 0);
             }
             $shortages = [];
             $allocations = [];

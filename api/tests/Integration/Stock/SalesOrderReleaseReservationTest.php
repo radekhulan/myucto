@@ -264,6 +264,25 @@ final class SalesOrderReleaseReservationTest extends StockTestCase
     }
 
     /** @return array{0:int,1:int,2:int,3:array<string,mixed>} */
+    public function testQuarantinedQuantityIsNotReservable(): void
+    {
+        $supplierId = $this->createSupplier();
+        $warehouseId = $this->warehouse($supplierId);
+        $itemId = $this->item($supplierId, 'REL-Q-' . uniqid());
+        $this->receiveStock($supplierId, $warehouseId, $itemId, '10.000', 20.0, date('Y-m-d', strtotime('-1 day')));
+        $this->db->pdo()->prepare('UPDATE stock_levels SET quarantine_qty = 4.5 WHERE supplier_id = ? AND warehouse_id = ? AND stock_item_id = ?')
+            ->execute([$supplierId, $warehouseId, $itemId]);
+        $order = $this->orders->create($supplierId, $this->draft($supplierId, $this->client($supplierId), $warehouseId, $itemId, 'TEST-SO-Q-' . uniqid(), '6.000'), $this->userId);
+        try {
+            $this->orders->confirm($supplierId, $order['id'], 'confirm-' . uniqid());
+        } catch (SalesOrderException) {
+        }
+        self::assertSame(0, $this->committed($supplierId, $warehouseId, $itemId));
+        $small = $this->orders->create($supplierId, $this->draft($supplierId, $this->client($supplierId), $warehouseId, $itemId, 'TEST-SO-Q2-' . uniqid(), '5.500'), $this->userId);
+        $this->orders->confirm($supplierId, $small['id'], 'confirm-' . uniqid());
+        self::assertSame(5500, $this->committed($supplierId, $warehouseId, $itemId));
+    }
+
     private function confirmedOrder(string $stock, string $quantity): array
     {
         $supplierId = $this->createSupplier();

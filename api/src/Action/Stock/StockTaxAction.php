@@ -91,6 +91,9 @@ final class StockTaxAction
 
     public function approveAllowance(Request $request, Response $response): Response
     {
+        if (!RequestAuthorization::allows($request, 'accounting.journal.post', AccessLevel::WRITE)) {
+            return Json::error($response, 'forbidden', 'K zaúčtování opravné položky zásob potřebujete oprávnění zaúčtovat do deníku.', 403);
+        }
         return $this->handle($request, $response, true, fn (int $supplier, array $body, int $actor): array =>
             ['id' => $this->register->postAllowance($supplier, $body, $actor)]);
     }
