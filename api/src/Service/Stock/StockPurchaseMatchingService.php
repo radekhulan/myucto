@@ -209,6 +209,7 @@ final class StockPurchaseMatchingService
             if ($match['reversed_at'] !== null) {
                 return;
             }
+            StockAcquisitionCaseGuard::match($this->db->pdo(), $supplierId, $matchId);
             if ($match['match_date'] > date('Y-m-d')) {
                 $this->lockPeriod($supplierId, $match['match_date']);
             }
@@ -228,6 +229,7 @@ final class StockPurchaseMatchingService
 
     public static function guardReceiptReversal(PDO $pdo, int $supplierId, int $receiptId): void
     {
+        StockAcquisitionCaseGuard::receipt($pdo, $supplierId, $receiptId);
         $stmt = $pdo->prepare(
             'SELECT 1
                FROM stock_document_lines l

@@ -1637,6 +1637,21 @@ Investiční zdroje a fondy zpřístupňují
 číselné vazby bez osobních a právních textů. Zachovávají `null` a výslovné
 neúplné pending pokrytí. Nemění účetnictví a nepotvrzují finanční operace.
 
+### Kontrola zásob způsobu A
+
+Zapněte **Účetní údaje skladu v integracích** v nastavení firmy a ověřte
+oprávnění ke čtení skladu a účetnictví. Nástroj `stock_accounting_report`
+přijímá datum `date` ve tvaru RRRR-MM-DD. Pro B dostanete pouze způsob a datum.
+Pro A porovnejte hodnoty jednotlivých účtů i nevyřízená pořízení.
+`stock_accounting_history` vrátí účinnosti způsobů. S `document_id` skladového
+dokladu A zkontrolujte vazbu na deník, revize ocenění a storno. Oba nástroje
+pouze čtou data.
+
+Pro příjem změn přihlaste webhook také k události `stock_document.accounting`.
+Příjemce musí rozlišovat firmu, doklad, druh operace a revizi a zpracovat
+opakovanou zásilku jen jednou. Po výpadku porovnejte historii dokladu
+s uloženými revizemi. Zaúčtování, opravy a storna provádějte ve skladu.
+
 ## 105.9 Související kapitoly
 
 - [REST API](103_API.md) - tokeny, limity a práva

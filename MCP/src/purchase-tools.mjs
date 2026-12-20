@@ -77,7 +77,7 @@ export const PURCHASE_ITEM_FIELDS = [
   'id', 'item_kind', 'description', 'quantity', 'duration_minutes', 'unit', 'unit_price_without_vat',
   'vat_rate_id', 'order_index', 'vat_classification_code', 'is_fixed_asset',
   'expense_kind', 'expense_account_code', 'counter_account_code', 'posting_rule_key',
-  'accrual_from', 'accrual_to', 'stock_item_id',
+  'accrual_from', 'accrual_to', 'stock_item_id', 'stock_direct_consumption',
   'seller_item_code', 'item_ean', 'intrastat_cn8_code', 'intrastat_country_of_origin',
   'advance_purchase_invoice_id', 'purchase_order_line_id',
 ];
@@ -222,7 +222,7 @@ const ITEM_INPUT = {
   expense_kind: str('Druh nákladu (podvojné účetnictví).', { enum: EXPENSE_KINDS }),
   accrual_from: date('Časové rozlišení nákladu od (RRRR-MM-DD).'),
   accrual_to: date('Časové rozlišení nákladu do (RRRR-MM-DD).'),
-  stock_item_id: id('Volitelná vazba na skladovou kartu (jen pro předvyplnění příjemky).'),
+  stock_item_id: id('Vazba na skladovou kartu. Ve způsobu A ovlivňuje i zaúčtování pořízení.'),
   expense_account_code: str(
     'Nákladový účet řádku (MD), např. 518 nebo analytika 518.100. Bez zadání ho určí druh nákladu, '
     + 'pravidla klasifikace nebo předkontace dokladu. Seznam účtů vrátí `chart_of_accounts`.',

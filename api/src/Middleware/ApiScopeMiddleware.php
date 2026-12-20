@@ -179,6 +179,9 @@ final class ApiScopeMiddleware implements MiddlewareInterface
      * @var list<string>
      */
     private const BEARER_SESSION_ONLY = [
+        '#^/api/stock/fulfillment/cases$#',
+        '#^/api/stock/documents/[0-9]+/landed-costs/preview$#',
+        '#^/api/stock/(opening-reviews|accounting-analytics|direct-consumption|tax|acquisition-cases)(/|$)#',
         '#^/api/stock/accounting-method$#',
         '#^/api/purchase-invoices/[0-9]+/stock-matches(/|$)#',
         '#^/api/reports/oss/threshold/items(/|$)#',

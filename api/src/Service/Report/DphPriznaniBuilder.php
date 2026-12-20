@@ -599,12 +599,14 @@ final class DphPriznaniBuilder
         // mířit nemůže, protože nejde o vlastnost dokladu, ale o jednorázovou událost
         // registrace. Proto se plní z vlastní evidence, ne z ledgeru dokladů.
         // Na celé Kč HNED: ř. 46 je součtem řádků tak, jak jsou vyplněné (viz ř. 43 v mapperu).
-        $registrationCorrection = (float) EpoAmount::wholeCzk($this->section79->totalForReturn($supplierId, $vatStart, $vatEnd));
-        if ($registrationCorrection !== 0.0) {
-            $veta4Raw['odp_rez_nar'] = $registrationCorrection;
+        $stockCorrections = $this->ledger->stockSection77Corrections($supplierId, $vatStart, $vatEnd);
+        $line45Correction = (float) EpoAmount::wholeCzk($this->section79->totalForReturn($supplierId, $vatStart, $vatEnd)
+            + array_sum(array_column($stockCorrections, 'amount')));
+        if ($line45Correction !== 0.0) {
+            $veta4Raw['odp_rez_nar'] = $line45Correction;
             // ř.46 je součet ř.40–45 „V plné výši", takže korekce do něj patří — jinak by
             // rekapitulace neseděla na detail a EPO by hlásilo nekonzistenci.
-            $totalDanOdpNar += $registrationCorrection;
+            $totalDanOdpNar += $line45Correction;
         }
 
         // ř.63 (odp_zocelk) = ř.46 „V plné výši" + ř.52 „Odpočet" + ř.53 „Změna odpočtu"

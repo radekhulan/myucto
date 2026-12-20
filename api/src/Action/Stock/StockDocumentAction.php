@@ -108,7 +108,7 @@ final class StockDocumentAction
                 ? null
                 : $this->service->bookLandedCostsLockedReason($supplierId, $doc);
         }
-        return Json::ok($response, $doc);
+        return Json::ok($response, $this->visibleDocument($request, $doc));
     }
 
     public function create(Request $request, Response $response): Response
@@ -144,7 +144,7 @@ final class StockDocumentAction
             // Ruční zadání: hlídá desetinná místa množství podle jednotky karty (2036).
             $result = $this->service->create($supplierId, $body, $this->userId($request), checkUnitDecimals: true);
             $this->log($request, 'stock.document_created', (int) $result['id'], ['doc_type' => $result['doc_type'] ?? null]);
-            return Json::ok($response, $result, 201);
+            return Json::ok($response, $this->visibleDocument($request, $result), 201);
         } catch (\Throwable $e) {
             return $this->mapStockError($response, $e);
         }
@@ -180,13 +180,23 @@ final class StockDocumentAction
             $this->guardCardWriteOptions($request, $supplierId, $body, $id);
             $result = $this->service->updateDraft($supplierId, $id, $body, $this->userId($request), checkUnitDecimals: true);
             $this->log($request, 'stock.document_updated', $id, []);
-            return Json::ok($response, $result);
+            return Json::ok($response, $this->visibleDocument($request, $result));
         } catch (\Throwable $e) {
             return $this->mapStockError($response, $e);
         }
     }
 
+    public function previewLandedCosts(Request $request, Response $response, array $args): Response
+    {
+        return $this->handleLandedCosts($request, $response, $args, true);
+    }
+
     public function updateLandedCosts(Request $request, Response $response, array $args): Response
+    {
+        return $this->handleLandedCosts($request, $response, $args, false);
+    }
+
+    private function handleLandedCosts(Request $request, Response $response, array $args, bool $preview): Response
     {
         if (!$this->allowsLandedCostUpdate($request)) {
             return Json::error($response, 'fifo_landed_costs_forbidden', 'K úpravě vedlejších nákladů je potřeba plný zápis a oprávnění ke skladovým dokladům i účetnictví.', 403);
@@ -210,11 +220,36 @@ final class StockDocumentAction
                 && !$this->requirePermission($request, $response, 'purchase_invoices', AccessLevel::READ, $err)) {
                 return $err;
             }
-            $doc = $this->service->updateBookLandedCosts($supplierId, (int) $args['id'], $costs, $this->userId($request), $expectedRevision);
-            return Json::ok($response, $doc);
+            if ($preview) {
+                return Json::ok($response, $this->service->previewBookLandedCosts(
+                    $supplierId, (int) $args['id'], $costs, $this->userId($request), $expectedRevision,
+                ));
+            }
+            $impact = $body['expected_impact'] ?? null;
+            if ($impact !== null && (!is_string($impact) || preg_match('/^[a-f0-9]{64}$/D', $impact) !== 1)) {
+                return Json::error($response, 'stock_impact_changed', 'Znovu zobrazte náhled dopadu.', 422);
+            }
+            $doc = $this->service->updateBookLandedCosts($supplierId, (int) $args['id'], $costs, $this->userId($request), $expectedRevision, $impact);
+            return Json::ok($response, $this->visibleDocument($request, $doc));
         } catch (\Throwable $e) {
             return $this->mapStockError($response, $e);
         }
+    }
+
+    private function visibleDocument(Request $request, array $document): array
+    {
+        if (RequestAuthorization::allows($request, 'accounting', AccessLevel::READ)) {
+            return $document;
+        }
+        foreach ($document['lines'] ?? [] as $index => $line) {
+            unset($document['lines'][$index]['accounting_posting_plan']);
+        }
+        foreach (['original', 'reversal'] as $side) {
+            if (isset($document[$side])) {
+                $document[$side] = $this->visibleDocument($request, $document[$side]);
+            }
+        }
+        return $document;
     }
 
     private function allowsLandedCostUpdate(Request $request): bool
@@ -263,7 +298,7 @@ final class StockDocumentAction
                 $request->getHeaderLine('User-Agent'),
             );
             $this->log($request, 'stock.document_posted', $id, ['doc_number' => $result['doc_number'] ?? null]);
-            return Json::ok($response, $result);
+            return Json::ok($response, $this->visibleDocument($request, $result));
         } catch (\Throwable $e) {
             return $this->mapStockError($response, $e);
         }
@@ -316,7 +351,7 @@ final class StockDocumentAction
             $this->log($request, 'stock.document_reversed', $id, [
                 'reversal_id' => $result['reversal']['id'] ?? null,
             ]);
-            return Json::ok($response, $result);
+            return Json::ok($response, $this->visibleDocument($request, $result));
         } catch (\Throwable $e) {
             return $this->mapStockError($response, $e);
         }

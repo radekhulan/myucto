@@ -783,6 +783,12 @@ final class RequestAuthorization
         return self::actsAsSession($request) && self::allows($request, 'accounting', AccessLevel::WRITE);
     }
 
+    public static function canAccessStockTax(Request $request, AccessLevel $access): bool
+    {
+        return self::actsAsSession($request) && !self::isClientType($request)
+            && self::allows($request, 'stock', $access) && self::allows($request, 'accounting', $access);
+    }
+
     public static function canAccessStockAccountingMethod(Request $request, AccessLevel $access): bool
     {
         return self::actsAsSession($request) && !self::isClientType($request)

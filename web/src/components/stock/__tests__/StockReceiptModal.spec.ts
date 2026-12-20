@@ -87,13 +87,14 @@ describe('StockReceiptModal: párování podle kódu', () => {
       purchase_invoice_id: 8, purchase_invoice_item_id: 20, description: 'Clo',
     })
     await wrapper.get('[data-test="landed-external-amount"]').setValue('12')
+    await wrapper.get('[data-test="landed-customs-document"]').setValue('26CZ12345678901234')
     expect(submitButton(wrapper).attributes('disabled')).toBeUndefined()
     await submitButton(wrapper).trigger('click')
     await flushPromises()
 
     expect(mocks.receiptCreate.mock.calls[0]![1].landed_costs).toEqual([
       { purchase_invoice_id: 7, purchase_invoice_item_id: 3, description: 'Doprava', amount: 5, allocation: 'by_value' },
-      { purchase_invoice_id: 8, purchase_invoice_item_id: 20, description: 'Clo', amount: 12, allocation: 'by_value' },
+      { purchase_invoice_id: 8, purchase_invoice_item_id: 20, description: 'Clo', amount: 12, allocation: 'by_value', customs_document_number: '26CZ12345678901234' },
     ])
   })
 
@@ -103,6 +104,7 @@ describe('StockReceiptModal: párování podle kódu', () => {
     await wrapper.get('[data-test="include-landed-costs"]').setValue(true)
     await wrapper.get('[data-test="landed-candidate-3"]').setValue(true)
     expect(wrapper.find('[data-test="add-external-landed-cost"]').exists()).toBe(false)
+    expect(wrapper.find('[maxlength="96"]').exists()).toBe(false)
     await submitButton(wrapper).trigger('click')
     await flushPromises()
     expect(mocks.receiptCreate.mock.calls[0]![1].landed_costs).toEqual([

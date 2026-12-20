@@ -61,26 +61,39 @@ final class SharedDimensionReferences
                 $values[(int) $row['id']] = (int) $row['type_id'];
             }
         }
-        // Řádek interního dokladu nese dimenze jako JSON {typ: hodnota}.
-        if ($tables === null || isset($tables['internal_document_lines'])) {
-            $stmt = $pdo->prepare('SELECT dimensions_json FROM internal_document_lines WHERE supplier_id = ? AND dimensions_json IS NOT NULL');
-            $stmt->execute([$supplierId]);
-            $ids = [];
-            while (($json = $stmt->fetchColumn()) !== false) {
-                $map = json_decode((string) $json, true);
-                foreach (is_array($map) ? $map : [] as $value) {
-                    if (is_int($value) || (is_string($value) && ctype_digit($value))) {
-                        $ids[(int) $value] = true;
+        $ids = [];
+        $jsonMaps = [
+            'internal_document_lines' => ['dimensions_json'],
+            'stock_document_lines' => [
+                'accounting_dimensions',
+                "JSON_EXTRACT(accounting_posting_plan, '$.dims')",
+                "JSON_EXTRACT(accounting_posting_plan, '$.resolved_dimensions.debit')",
+                "JSON_EXTRACT(accounting_posting_plan, '$.resolved_dimensions.credit')",
+            ],
+        ];
+        foreach ($jsonMaps as $table => $expressions) {
+            if ($tables !== null && !isset($tables[$table])) {
+                continue;
+            }
+            foreach ($expressions as $expression) {
+                $stmt = $pdo->prepare("SELECT $expression FROM $table WHERE supplier_id = ? AND $expression IS NOT NULL");
+                $stmt->execute([$supplierId]);
+                while (($json = $stmt->fetchColumn()) !== false) {
+                    $map = json_decode((string) $json, true);
+                    foreach (is_array($map) ? $map : [] as $value) {
+                        if (is_int($value) || (is_string($value) && ctype_digit($value))) {
+                            $ids[(int) $value] = true;
+                        }
                     }
                 }
             }
-            foreach (array_chunk(array_keys(array_diff_key($ids, $values)), 500) as $chunk) {
-                $q = $pdo->prepare('SELECT id, type_id FROM dimension_values WHERE supplier_id IS NULL AND id IN ('
-                    . implode(', ', array_fill(0, count($chunk), '?')) . ')');
-                $q->execute($chunk);
-                foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                    $values[(int) $row['id']] = (int) $row['type_id'];
-                }
+        }
+        foreach (array_chunk(array_keys(array_diff_key($ids, $values)), 500) as $chunk) {
+            $q = $pdo->prepare('SELECT id, type_id FROM dimension_values WHERE supplier_id IS NULL AND id IN ('
+                . implode(', ', array_fill(0, count($chunk), '?')) . ')');
+            $q->execute($chunk);
+            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $values[(int) $row['id']] = (int) $row['type_id'];
             }
         }
         $types = array_fill_keys(array_values($values), true);

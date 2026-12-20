@@ -46,6 +46,21 @@ describe('obnova stránky bez vlastní obnovy', () => {
     vi.useRealTimers()
   })
 
+  it.each(['reconciliation=2027-01-05', 'accounting_tab=tax', 'accounting_tab=fulfillment'])(
+    'ponechá po uložení otevřenou část skladu %s a běžný přehled dál obnovuje', query => {
+      const { route, refresh, remount } = start('/stock/reports?' + query)
+      changed(true)
+      expect(remount).not.toHaveBeenCalled()
+      expect(refresh.showNotice.value).toBe(false)
+      changed()
+      expect(refresh.showNotice.value).toBe(true)
+      route.path = '/stock/reports'
+      refresh.routeChanged()
+      changed(true)
+      expect(remount).toHaveBeenCalledTimes(1)
+    },
+  )
+
   it('přehled se znovu vytvoří hned a bez značky', () => {
     const { remount, refresh } = start()
     changed()

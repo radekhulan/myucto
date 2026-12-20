@@ -92,8 +92,10 @@ final class StockReceiptService
             ];
         }
 
-        $costContext = $this->costs->context($supplierId, $pi);
-        $received = $this->receivedQty($supplierId, $piId, $costContext['stock_a']);
+        $skipProposal = in_array($pi['status'], ['draft', 'cancelled'], true)
+            && StockAccountingMethod::isA($this->db->pdo(), $supplierId, $pi['tax_date'] ?: $pi['issue_date']);
+        $costContext = $skipProposal ? null : $this->costs->context($supplierId, $pi);
+        $received = $skipProposal ? [] : $this->receivedQty($supplierId, $piId, $costContext['stock_a']);
 
         $stockLines    = [];
         $unmatchedLines = [];
@@ -102,7 +104,7 @@ final class StockReceiptService
         // jen když faktura nemá jiný skladový řádek.
         $unclassifiedLines = [];
         $costCandidates = [];
-        $items = $this->purchaseInvoiceItems($supplierId, $piId, $costContext['stock_a'], $this->ownGoodsCards($supplierId, $cardOverrides));
+        $items = $skipProposal ? [] : $this->purchaseInvoiceItems($supplierId, $piId, $costContext['stock_a'], $this->ownGoodsCards($supplierId, $cardOverrides));
         $codeHolders = $this->matcher->cardsHoldingCodes($supplierId, (int) $pi['vendor_id'], array_column($items, 'seller_item_code'));
         foreach ($items as $it) {
             if ($costContext['stock_a'] && ((float) $it['quantity'] <= 0.0 || !empty($it['advance_purchase_invoice_id']))) {
@@ -410,7 +412,7 @@ final class StockReceiptService
     private function findPurchaseInvoice(int $supplierId, int $piId): ?array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT pi.id, pi.vendor_id, pi.varsymbol, pi.vendor_invoice_number, pi.document_kind,
+            'SELECT pi.id, pi.vendor_id, pi.varsymbol, pi.vendor_invoice_number, pi.document_kind, pi.status,
                     pi.currency_id, pi.exchange_rate, pi.tax_date, pi.issue_date,
                     c.code AS currency_code, cl.company_name AS vendor_name
                FROM purchase_invoices pi
@@ -458,7 +460,7 @@ final class StockReceiptService
                JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
           LEFT JOIN purchase_order_lines pol ON ? = 1 AND pol.supplier_id = pi.supplier_id AND pol.id = pii.purchase_order_line_id
           LEFT JOIN stock_items si ON si.id = COALESCE(pii.stock_item_id, pol.stock_item_id) AND si.supplier_id = pi.supplier_id
-              WHERE pi.supplier_id = ? AND pii.purchase_invoice_id = ? AND ' . InvoiceItemKind::sqlAmountLine('pii') . '
+              WHERE pi.supplier_id = ? AND pii.purchase_invoice_id = ? AND pii.stock_direct_consumption = 0 AND ' . InvoiceItemKind::sqlAmountLine('pii') . '
               ORDER BY pii.order_index ASC, pii.id ASC'
         );
         $stmt->execute([$stockA ? 1 : 0, $supplierId, $piId]);

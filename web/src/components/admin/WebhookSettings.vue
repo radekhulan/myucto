@@ -51,7 +51,7 @@ const endpoints = computed(() => configuration.value?.available
   ? configuration.value.endpoints.filter(endpoint => props.templateId === null || endpoint.template_id === props.templateId)
   : [])
 const editorEventTypes = computed(() => props.templateId === null
-  ? webhookEventTypes
+  ? webhookEventTypes.filter(event => event !== 'stock_document.accounting' || configuration.value?.stock_accounting || form.value?.event_types.includes(event))
   : webhookEventTypes.filter(event => isInvoiceEvent(event) || form.value?.event_types.includes(event)))
 const invalidEventScope = computed(() => form.value !== null && form.value.template_id !== null
   && form.value.event_types.some(event => !isInvoiceEvent(event)))

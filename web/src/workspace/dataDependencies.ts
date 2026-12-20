@@ -222,6 +222,9 @@ export function apiPathAreas(apiPath: string): AreaSet | null {
 /** Neznámá adresa čte cokoli a nesmí se načíst sama, protože může držet rozepsanou práci. */
 export function windowDataProfile(fullPath: string): WindowDataProfile {
   const path = normalize(fullPath).replace(/^\//, '')
+  if (path === 'stock/reports' && /[?&](?:accounting_tab=(?:reconciliation|fulfillment|tax)|reconciliation=\d{4}-\d{2}-\d{2})(?:&|#|$)/.test(fullPath)) {
+    return { reads: ['stock', 'ledger', 'purchases', 'tax'], mode: 'manual' }
+  }
   const rule = ROUTE_RULES.find(([pattern]) => pattern.test(path))
   return rule ? { reads: rule[1], mode: rule[2] ?? 'auto' } : { reads: 'all', mode: 'manual' }
 }

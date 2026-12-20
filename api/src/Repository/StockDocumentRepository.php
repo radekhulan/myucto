@@ -66,9 +66,12 @@ final class StockDocumentRepository
                     l.purchase_invoice_item_id, l.purchase_order_line_id, l.remember_seller_code, l.fill_intrastat,
                     l.source_description, l.source_qty,
                     l.line_no, l.note, l.tracking_input_json, l.location_id, l.location_to_id,
-                    si.sku, si.name, si.unit, si.tracking_mode
+                    l.accounting_purpose, l.accounting_dimensions, l.accounting_posting_plan, l.accounting_weight_g,
+                    si.sku, si.name, si.unit, si.tracking_mode, si.item_type, si.weight_g AS card_weight_g,
+                    d.status AS document_status
                FROM stock_document_lines l
                JOIN stock_items si ON si.id = l.stock_item_id AND si.supplier_id = l.supplier_id
+               JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
               WHERE l.supplier_id = ? AND l.document_id = ?
               ORDER BY l.line_no ASC, l.id ASC'
         );
@@ -222,8 +225,9 @@ final class StockDocumentRepository
             'INSERT INTO stock_document_lines
                 (document_id, supplier_id, stock_item_id, doc_date, qty, unit_cost, value_total,
                  extra_cost, invoice_item_id, purchase_invoice_item_id, purchase_order_line_id, remember_seller_code, fill_intrastat,
-                 source_description, source_qty, line_no, note, tracking_input_json, location_id, location_to_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                 source_description, source_qty, line_no, note, tracking_input_json, location_id, location_to_id,
+                 accounting_purpose, accounting_dimensions, accounting_posting_plan)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             (int) $data['document_id'],
             $supplierId,
@@ -245,6 +249,9 @@ final class StockDocumentRepository
             $data['tracking_input_json'] ?? null,
             $data['location_id'] ?? null,
             $data['location_to_id'] ?? null,
+            $data['accounting_purpose'] ?? null,
+            empty($data['accounting_dimensions']) ? null : json_encode($data['accounting_dimensions'], JSON_THROW_ON_ERROR),
+            empty($data['accounting_posting_plan']) ? null : json_encode($data['accounting_posting_plan'], JSON_THROW_ON_ERROR),
         ]);
         return (int) $pdo->lastInsertId();
     }
@@ -352,6 +359,15 @@ final class StockDocumentRepository
               WHERE l.document_id = ? AND l.supplier_id = ?'
         )->execute([$id, $supplierId]);
         return true;
+    }
+
+    public function snapshotAccountingWeight(int $supplierId, int $documentId): void
+    {
+        $this->db->pdo()->prepare('UPDATE stock_document_lines l
+            JOIN stock_items i ON i.supplier_id = l.supplier_id AND i.id = l.stock_item_id
+            SET l.accounting_weight_g = COALESCE(i.weight_g, 0)
+            WHERE l.supplier_id = ? AND l.document_id = ?')
+            ->execute([$supplierId, $documentId]);
     }
 
     public function isReversalDocument(int $supplierId, int $id): bool
@@ -773,6 +789,11 @@ final class StockDocumentRepository
         $r['line_no'] = (int) $r['line_no'];
         $r['location_id'] = $r['location_id'] !== null ? (int) $r['location_id'] : null;
         $r['location_to_id'] = $r['location_to_id'] !== null ? (int) $r['location_to_id'] : null;
+        foreach (['accounting_dimensions', 'accounting_posting_plan'] as $name) {
+            if (array_key_exists($name, $r)) {
+                $r[$name] = $r[$name] === null ? null : json_decode($r[$name], true, 512, JSON_THROW_ON_ERROR);
+            }
+        }
         $r['tracking_allocations'] = $r['tracking_input_json'] === null
             ? []
             : json_decode((string) $r['tracking_input_json'], true, 512, JSON_THROW_ON_ERROR);

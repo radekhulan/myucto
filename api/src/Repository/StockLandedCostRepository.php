@@ -17,7 +17,7 @@ final class StockLandedCostRepository
 {
     private const COLUMNS =
         'id, supplier_id, document_id, purchase_invoice_id, purchase_invoice_item_id,
-         description, amount, allocation, created_at';
+         description, amount, allocation, customs_document_number, created_at';
 
     public function __construct(private readonly Connection $db) {}
 
@@ -47,7 +47,7 @@ final class StockLandedCostRepository
 
     /**
      * @param array{document_id:int, purchase_invoice_id?:?int, purchase_invoice_item_id?:?int,
-     *              description:string, amount:string, allocation?:string} $data
+     *              description:string, amount:string, allocation?:string, customs_document_number?:?string} $data
      */
     public function insert(int $supplierId, array $data): int
     {
@@ -55,8 +55,8 @@ final class StockLandedCostRepository
         $pdo->prepare(
             'INSERT INTO stock_landed_costs
                 (supplier_id, document_id, purchase_invoice_id, purchase_invoice_item_id,
-                 description, amount, allocation)
-             VALUES (?, ?, ?, ?, ?, ?, ?)'
+                 description, amount, allocation, customs_document_number)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $supplierId,
             (int) $data['document_id'],
@@ -65,6 +65,7 @@ final class StockLandedCostRepository
             (string) $data['description'],
             (string) $data['amount'],
             (string) ($data['allocation'] ?? 'by_value'),
+            $data['customs_document_number'] ?? null,
         ]);
         return (int) $pdo->lastInsertId();
     }

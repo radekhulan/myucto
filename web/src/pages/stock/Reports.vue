@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { defineAsyncComponent, onActivated, ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { stockApi, type StockStatusReport, type StockStatusColumn, type StockValuationReport, type StockValueTrendReport, type StockSalesReport, type StockSalesAmount, type Warehouse } from '@/api/stock'
 import { eshopApi, type Attribute, type Category } from '@/api/eshop'
@@ -11,7 +11,7 @@ import { indentedCategoryLabel } from '@/utils/categoryLabel'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
-import { useRoute, RouterLink } from 'vue-router'
+import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { formatMoney, formatDate, formatDateTime, formatNumber, formatPercent } from '@/composables/useFormat'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -21,7 +21,11 @@ import { catalogJobsApi, type CatalogJob, type ValuationJobResult, type Valuatio
 import CatalogJobProgress from '@/components/stock/CatalogJobProgress.vue'
 import FifoMarginLine from '@/components/stock/FifoMarginLine.vue'
 import FifoMarginSummary from '@/components/stock/FifoMarginSummary.vue'
-import StockReconciliationPanel from '@/components/stock/StockReconciliationPanel.vue'
+import TabIcon from '@/components/ui/TabIcon.vue'
+import type { StockFeatures } from '@/api/settings'
+const StockReconciliationPanel = defineAsyncComponent(() => import('@/components/stock/StockReconciliationPanel.vue'))
+const StockTaxPanel = defineAsyncComponent(() => import('@/components/stock/StockTaxPanel.vue'))
+const StockDeliveryPanel = defineAsyncComponent(() => import('@/components/stock/StockDeliveryPanel.vue'))
 import StockValuationMethodBadge from '@/components/stock/StockValuationMethodBadge.vue'
 
 const { t } = useI18n()
@@ -29,8 +33,81 @@ const toast = useToast()
 const auth = useAuthStore()
 const suppliers = useSupplierStore()
 const route = useRoute()
+const router = useRouter()
 
 type ReportTab = 'status' | 'valuation' | 'trend' | 'sales'
+type ExtraTab = 'reconciliation' | 'tax' | 'fulfillment'
+const extra = ref<ExtraTab>()
+const features = ref<StockFeatures>()
+const initialDate = computed(() => typeof route.query.reconciliation === 'string' ? route.query.reconciliation : undefined)
+const nav = computed(() => [
+  { id: 'status', icon: 'warehouse', label: 'stock.reports.tab_status' },
+  { id: 'valuation', icon: 'coin', label: 'stock.reports.tab_valuation' },
+  { id: 'trend', icon: 'chart', label: 'stock.reports.tab_trend' },
+  { id: 'sales', icon: 'doc', label: 'stock.reports.tab_sales', hide: !canSeeSales.value },
+  { id: 'reconciliation', icon: 'book', label: 'stock.perpetual.check', hide: !features.value },
+  { id: 'tax', icon: 'deduction', label: 'stock.reports.tab_tax', hide: !features.value?.tax },
+  { id: 'fulfillment', icon: 'box', label: 'stock.reports.tab_fulfillment', hide: !features.value?.fulfillment },
+] as const)
+const visibleTabs = computed(() => nav.value.filter(item => !('hide' in item && item.hide)))
+let optionsRequest = 0
+let selectedByUser = false
+async function options() {
+  const request = ++optionsRequest
+  const company = suppliers.currentSupplier
+  if (company?.accounting_mode !== 'double_entry' || !auth.canRead('accounting')) {
+    features.value = undefined
+    extra.value = undefined
+    return
+  }
+  try {
+    const data = await stockApi.accountingOptions()
+    if (request !== optionsRequest || data.supplier_id !== suppliers.currentSupplierId) return
+    features.value = data.features ?? undefined
+    if (extra.value && !visibleTabs.value.some(row => row.id === extra.value)) extra.value = undefined
+    if (!selectedByUser && features.value) {
+      const requested = route.query.accounting_tab
+      if ((requested === 'tax' && features.value.tax) || (requested === 'fulfillment' && features.value.fulfillment)
+        || requested === 'reconciliation') extra.value = requested
+      else if (initialDate.value) extra.value = 'reconciliation'
+    }
+  } catch {
+    if (request === optionsRequest) {
+      features.value = undefined
+      extra.value = undefined
+      toast.error(t('stock.perpetual.load_error'))
+    }
+  }
+}
+watch(() => suppliers.currentSupplierId, () => { selectedByUser = false; extra.value = undefined; features.value = undefined; void options() })
+onActivated(() => { if (optionsRequest) void options() })
+function choose(id: ReportTab | ExtraTab) {
+  selectedByUser = true
+  if (id === 'reconciliation' || id === 'tax' || id === 'fulfillment') {
+    clearValuationTimer()
+    ++valuationGeneration
+    void abandonTrend()
+    extra.value = id
+    if (route.query.accounting_tab !== id) void router.replace({ query: { ...route.query, accounting_tab: id } })
+    return
+  }
+  extra.value = undefined
+  if (route.query.accounting_tab || initialDate.value) {
+    void router.replace({ query: { ...route.query, accounting_tab: undefined, reconciliation: undefined } })
+  }
+  selectTab(id)
+}
+function navigate(event: KeyboardEvent, index: number) {
+  const rows = visibleTabs.value
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
+    : event.key === 'ArrowLeft' ? (index + rows.length - 1) % rows.length
+    : event.key === 'ArrowRight' ? (index + 1) % rows.length : -1
+  if (next === -1) return
+  event.preventDefault()
+  const item = rows[next]!
+  choose(item.id)
+  document.getElementById('stock-report-' + item.id)?.focus()
+}
 const tab = ref<ReportTab>('status')
 // Prodeje ukazují odběratele a prodejní ceny, proto jen s právem číst vydané faktury (hlídá i API).
 const canSeeSales = computed(() => auth.canRead('invoices'))
@@ -402,6 +479,7 @@ const valuationRows = computed(() => valuationResult.value?.items ?? valuationRe
 watch(statusColumnsParam, () => { if (tab.value === 'status') void load() })
 
 onMounted(async () => {
+  if (!optionsRequest) void options()
   try { warehouses.value = await stockApi.listWarehouses(true) } catch { warehouses.value = [] }
   // Kategorie a parametry čte jen uživatel s právem ke katalogu (jinak by šly zbytečné 403);
   // bez nich filtry kategorie, parametru a seskupení zůstanou skryté.
@@ -456,35 +534,24 @@ const valuationMethod = computed(() => {
   <div>
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <h1 class="text-2xl font-semibold">{{ t('stock.reports.title') }}</h1>
-      <StockValuationMethodBadge v-if="valuationMethod && !loading" :valuation-method="valuationMethod" />
+      <StockValuationMethodBadge v-if="!extra && valuationMethod && !loading" :valuation-method="valuationMethod" />
     </div>
 
-    <StockReconciliationPanel v-if="suppliers.currentSupplier?.accounting_mode === 'double_entry' && auth.canRead('accounting')"
-      :key="suppliers.currentSupplier.id" :initial-date="typeof route.query.reconciliation === 'string' ? route.query.reconciliation : undefined" />
-
-    <!-- Taby -->
-    <div class="flex gap-1 border-b border-neutral-200 overflow-x-auto mb-4">
-      <button type="button" @click="selectTab('status')"
-        class="cursor-pointer px-3 py-2 text-sm border-b-2 transition whitespace-nowrap"
-        :class="tab === 'status' ? 'border-primary-600 text-primary-700 font-medium' : 'border-transparent text-neutral-600 hover:text-neutral-900'">
-        {{ t('stock.reports.tab_status') }}
+    <nav role="tablist" :aria-label="t('stock.reports.title')" class="flex gap-1 border-b border-neutral-200 mb-4" :class="features ? 'flex-wrap' : 'overflow-x-auto'">
+      <button v-for="(item, i) in visibleTabs" :id="'stock-report-' + item.id" :key="item.id" type="button" role="tab"
+        :data-test="'tab-' + item.id" :aria-selected="(extra ?? tab) === item.id" :tabindex="(extra ?? tab) === item.id ? 0 : -1"
+        aria-controls="stock-report-panel" @click="choose(item.id)" @keydown="navigate($event, i)"
+        class="flex items-center gap-1.5 cursor-pointer px-3 py-2 text-sm border-b-2 transition whitespace-nowrap"
+        :class="(extra ?? tab) === item.id ? 'border-primary-600 text-primary-700 font-medium' : 'border-transparent text-neutral-600 hover:text-neutral-900'">
+        <TabIcon :name="item.icon" />{{ t(item.label) }}
       </button>
-      <button type="button" @click="selectTab('valuation')"
-        class="cursor-pointer px-3 py-2 text-sm border-b-2 transition whitespace-nowrap"
-        :class="tab === 'valuation' ? 'border-primary-600 text-primary-700 font-medium' : 'border-transparent text-neutral-600 hover:text-neutral-900'">
-        {{ t('stock.reports.tab_valuation') }}
-      </button>
-      <button type="button" @click="selectTab('trend')" data-test="tab-trend"
-        class="cursor-pointer px-3 py-2 text-sm border-b-2 transition whitespace-nowrap"
-        :class="tab === 'trend' ? 'border-primary-600 text-primary-700 font-medium' : 'border-transparent text-neutral-600 hover:text-neutral-900'">
-        {{ t('stock.reports.tab_trend') }}
-      </button>
-      <button v-if="canSeeSales" type="button" @click="selectTab('sales')"
-        class="cursor-pointer px-3 py-2 text-sm border-b-2 transition whitespace-nowrap"
-        :class="tab === 'sales' ? 'border-primary-600 text-primary-700 font-medium' : 'border-transparent text-neutral-600 hover:text-neutral-900'">
-        {{ t('stock.reports.tab_sales') }}
-      </button>
-    </div>
+    </nav>
+    <div id="stock-report-panel" role="tabpanel" :aria-labelledby="'stock-report-' + (extra ?? tab)">
+    <StockReconciliationPanel v-if="extra === 'reconciliation' && features" :key="suppliers.currentSupplierId"
+      :initial-date="initialDate" :settlements="features.settlements" />
+    <StockTaxPanel v-else-if="extra === 'tax' && features?.tax" :key="suppliers.currentSupplierId" :initial-date="initialDate" />
+    <StockDeliveryPanel v-else-if="extra === 'fulfillment' && features?.fulfillment" :key="suppliers.currentSupplierId" />
+    <template v-else>
 
     <!-- Filtry -->
     <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3 mb-4">
@@ -937,6 +1004,8 @@ const valuationMethod = computed(() => {
       </div>
       <div v-if="valuationResult && valuationResult.pagination.pages > 1" class="flex flex-wrap justify-between gap-2 mt-3"><button type="button" :disabled="valuationPage <= 1" :class="btnOutline('neutral')" @click="loadValuationPage(valuationPage - 1)"><svg class="w-4 h-4 rotate-90" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevron" /></svg>{{ t('common.previous') }}</button><span class="text-sm text-neutral-500 self-center">{{ valuationPage }} / {{ valuationResult.pagination.pages }}</span><button type="button" :disabled="valuationPage >= valuationResult.pagination.pages" :class="btnOutline('neutral')" @click="loadValuationPage(valuationPage + 1)">{{ t('common.next') }}<svg class="w-4 h-4 -rotate-90" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.chevron" /></svg></button></div>
     </template>
+    </template>
+    </div>
   </div>
 </template>
 

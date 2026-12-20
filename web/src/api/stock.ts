@@ -19,7 +19,7 @@ export type StockDocType = 'receipt' | 'issue' | 'transfer'
 export type StockDocOrigin = 'manual' | 'invoice' | 'credit_note' | 'purchase_invoice' | 'inventory' | 'purchase_order' | 'serial_assignment'
 export type StockDocStatus = 'draft' | 'posted' | 'reversed'
 export type StockTakeStatus = 'draft' | 'preparing' | 'counting' | 'closed'
-export type LandedCostAllocation = 'by_value' | 'by_qty'
+export type LandedCostAllocation = 'by_value' | 'by_qty' | 'by_weight'
 
 /**
  * Platná cena karty doplněná backendem (EffectivePriceResolver, migrace 1328).
@@ -760,7 +760,51 @@ export interface StockItemMovementsResponse {
   offset: number
 }
 
+export type StockAnalyticKind = 'material' | 'goods' | 'product'
+export interface StockAnalyticAssignment {
+  warehouse_id: number
+  item_type: StockAnalyticKind
+  account_code: string | null
+}
+export interface StockAnalyticsState {
+  supplier_id: number
+  date: string
+  revision: string
+  method_a: boolean
+  enabled: boolean
+  warehouses: Array<{ id: number; code: string; name: string }>
+  accounts: Partial<Record<StockAnalyticKind, Array<{ code: string; name: string }>>>
+  mapping: Record<number, Partial<Record<StockAnalyticKind, string | null>>>
+}
+export interface StockCutoffReport {
+  as_of: string
+  starts_on: string
+  exceptions: Array<{
+    kind: 'missing_link' | 'ambiguous_link' | 'delivered_without_revenue' | 'invoiced_without_issue'
+    document_id: number | null; doc_number: string | null; doc_date: string | null
+    invoice_id: number | null; invoice_number: string | null; invoice_date: string | null
+    sku: string; name: string; unit: string; quantity: string | null
+  }>
+  costs: Array<{
+    document_id: number; doc_number: string | null; doc_date: string; doc_type: 'issue' | 'receipt'
+    reverses_document_id: number | null; account_code: string | null; side: 'debit' | 'credit' | null
+    amount: string | null; dimensions: Array<{ type: string; value: string }>
+  }>
+  has_more: boolean
+}
+
+export interface StockCorrectionImpact {
+  rows: Array<{ document_id: number; doc_number: string; doc_date: string; doc_type: StockDocType
+    old_amount: string; new_amount: string; line_text: string; account_code: string; side: 'debit' | 'credit'; amount: string
+    dimensions: Array<{ type_id: number; value_id: number; type_name: string; value_name: string }> }>
+  has_more: boolean
+  fingerprint: string
+}
+
 export interface StockDocumentLine {
+  accounting_purpose?: string | null
+  accounting_dimensions?: Record<number, number> | null
+  accounting_posting_plan?: { rule: string; debit: string; credit: string } | null
   id?: number
   document_id?: number
   supplier_id?: number
@@ -861,7 +905,7 @@ export interface StockDocument {
   /** Jen detail příjemky: vydané faktury vzniklé z jejích řádků. */
   sales_invoices?: ReceiptSalesInvoice[]
   /** Jen příjemka: uložené vedlejší náklady. Dokud nějaké jsou, řídí extra_cost řádků. */
-  landed_costs?: Array<Required<Pick<StockReceiptLandedCost, 'description' | 'allocation'>> & { id: number; amount: string; purchase_invoice_id: number | null; purchase_invoice_item_id: number | null }>
+  landed_costs?: Array<Required<Pick<StockReceiptLandedCost, 'description' | 'allocation'>> & { id: number; amount: string; purchase_invoice_id: number | null; purchase_invoice_item_id: number | null; customs_document_number?: string | null }>
   can_update_landed_costs?: boolean
   /** Proč úprava nákladů zaúčtované příjemky není dostupná (`period_closed` = uzavřené období). */
   landed_costs_locked_reason?: 'period_closed' | null
@@ -875,6 +919,8 @@ export type StockReconciliation = { method: 'B'; as_of: string } | {
   ok: boolean
   rows: Record<string, { account: string; stock: number; book: number; difference: number; accounts: Record<string, number> }>
   pending: Record<string, number>
+  analytics_enabled?: boolean
+  analytics?: { kind: string; account: string; stock: number; book: number; difference: number; current_stock?: number | null; current_difference?: number | null }[]
   missing: { id: number; doc_number: string; doc_date: string }[]
   items: { code: string; document_no: string | null; entry_date: string; purchase_invoice_id: number | null; document_id: number | null; balance: string }[]
   has_more: boolean
@@ -895,6 +941,8 @@ export interface StockDocumentPayload {
   /** Nahradí uložené vedlejší náklady příjemky (přidání, úprava i smazání). */
   landed_costs?: StockReceiptLandedCost[]
   lines: Array<{
+    accounting_purpose?: string | null
+    accounting_dimensions?: Record<number, number>
     stock_item_id: number
     qty: string | number
     unit_cost?: string | number
@@ -1203,6 +1251,7 @@ export interface StockReceiptUnavailableProposal extends StockReceiptProposalBas
 export type StockReceiptProposal = StockReceiptReadyProposal | StockReceiptUnavailableProposal
 
 export interface StockReceiptLandedCost {
+  customs_document_number?: string
   purchase_invoice_id?: number
   purchase_invoice_item_id?: number
   description?: string
@@ -1494,10 +1543,19 @@ export const stockApi = {
   getDocument: (id: number) => api.get<StockDocument>(`/stock/documents/${id}`).then(r => r.data),
   createDocument: (payload: StockDocumentPayload) => api.post<StockDocument>('/stock/documents', payload).then(r => r.data),
   updateDocument: (id: number, payload: StockDocumentPayload) => api.put<StockDocument>(`/stock/documents/${id}`, payload).then(r => r.data),
-  updateDocumentLandedCosts: (id: number, landedCosts: StockReceiptLandedCost[], expectedRevision: number) =>
+  getAnalytics: (supplierId: number, date: string) =>
+    api.get<StockAnalyticsState>('/stock/accounting-analytics', { params: { supplier_id: supplierId, date } }).then(r => r.data),
+  updateAnalytics: (supplierId: number, date: string, revision: string, assignments: StockAnalyticAssignment[]) =>
+    api.put<StockAnalyticsState>('/stock/accounting-analytics', { supplier_id: supplierId, date, revision, assignments }).then(r => r.data),
+  previewDocumentLandedCosts: (id: number, landedCosts: StockReceiptLandedCost[], expectedRevision: number) =>
+    api.post<StockCorrectionImpact>(`/stock/documents/${id}/landed-costs/preview`, {
+      landed_costs: landedCosts, expected_revision: expectedRevision,
+    }).then(r => r.data),
+  updateDocumentLandedCosts: (id: number, landedCosts: StockReceiptLandedCost[], expectedRevision: number, expectedImpact?: string) =>
     api.put<StockDocument>(`/stock/documents/${id}/landed-costs`, {
       landed_costs: landedCosts,
       expected_revision: expectedRevision,
+      expected_impact: expectedImpact,
     }).then(r => r.data),
   deleteDocument: (id: number) => api.delete<{ deleted: true }>(`/stock/documents/${id}`).then(r => r.data),
   postDocument: (id: number) => api.post<StockDocument>(`/stock/documents/${id}/post`).then(r => r.data),
@@ -1530,10 +1588,14 @@ export const stockApi = {
   closeCycleCount: (id: number) => api.post<StockCycleCount>(`/stock/cycle-counts/${id}/close`).then(r => r.data),
 
   // ── Sestavy ─────────────────────────────────────────────────────────────
+  accountingOptions: () =>
+    api.get<{ supplier_id: number; features: import('./settings').StockFeatures | null }>('/stock/reports/accounting', { params: { options: 1 } }).then(r => r.data),
   accountingCalendar: () =>
     api.get<{ starts_on: string; method: 'A' | 'B' }[]>('/stock/accounting-calendar').then(r => r.data),
   reconcile: (date: string) =>
     api.get<StockReconciliation>('/stock/reports/accounting', { params: { date } }).then(r => r.data),
+  reportCutoff: (date: string) =>
+    api.get<StockCutoffReport>('/stock/reports/cutoff', { params: { date } }).then(r => r.data),
   reportStatus: (filters: StockStatusFilters = {}) =>
     api.get<StockStatusReport>('/stock/reports/status', { params: toParams(filters) }).then(r => r.data),
   reportValuation: (filters: { date?: string; warehouse_id?: number } = {}) =>

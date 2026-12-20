@@ -1111,7 +1111,9 @@ final class RoutePermissionMap
         ['*', '#^/api/accounting/assets/[0-9]+/(dispose|sale)$#', 'assets.dispose', AccessLevel::WRITE],
         ['*', '#^/api/accounting/assets(/|$)#', 'assets.write', AccessLevel::WRITE],
 
+        ['POST', '#^/api/stock/acquisition-cases(/|$)#', 'accounting.journal.post', AccessLevel::WRITE],
         ['GET', '#^/api/stock(/|$)#', 'stock', AccessLevel::READ],
+        ['POST', '#^/api/stock/opening-reviews$#', 'accounting.journal.post', AccessLevel::WRITE],
         ['POST', '#^/api/stock/reports/valuation-jobs$#', 'stock', AccessLevel::READ],
         ['POST', '#^/api/stock/reports/value-trend-jobs$#', 'stock', AccessLevel::READ],
         ['POST', '#^/api/stock/reports/value-trend-jobs/[0-9]+/cancel$#', 'stock', AccessLevel::READ],
@@ -1137,6 +1139,8 @@ final class RoutePermissionMap
         ['*', '#^/api/stock/receipt-import(/|$)#', 'stock.documents.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/opening-import(/|$)#', 'stock.documents.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/history-import(/|$)#', 'stock.documents.write', AccessLevel::WRITE],
+        ['GET', '#^/api/stock/accounting-analytics$#', 'stock', AccessLevel::READ],
+        ['PUT', '#^/api/stock/accounting-analytics$#', 'stock', AccessLevel::WRITE],
         ['*', '#^/api/stock/documents(/|$)#', 'stock.documents.write', AccessLevel::WRITE],
         ['*', '#^/api/stock/.*/close$#', 'stock.close', AccessLevel::WRITE],
         ['*', '#^/api/stock/takes(/|$)#', 'stock.take', AccessLevel::WRITE],

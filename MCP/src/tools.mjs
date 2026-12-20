@@ -5138,6 +5138,28 @@ export const TOOLS = [
     }, tool),
   },
   {
+    name: 'stock_accounting_history',
+    api: false,
+    apiReason: NOT_IN_CLIENT_CATALOG,
+    title: 'Historie účtování zásob',
+    description: 'Přečte změny způsobu A a B. Po zadání dokladu způsobu A také zápis, revize ocenění a storno. Vyžaduje povolení účetních údajů v integracích firmy.',
+    inputSchema: schema({ document_id: int('ID dokladu způsobu A.', { minimum: 1 }) }),
+    write: false,
+    run: (c, a, tool) => c.get('/stock/reports/accounting-history', { document_id: a.document_id }, tool),
+  },
+  {
+    name: 'stock_accounting_report',
+    api: false,
+    apiReason: NOT_IN_CLIENT_CATALOG,
+    title: 'Kontrola účtování zásob',
+    description: 'Porovná sklad s deníkem k datu. U způsobu B vrátí pouze způsob a datum. '
+      + 'Pro A vyžaduje povolení účetních údajů v integracích firmy a čtení skladu i účetnictví. '
+      + 'Prověřte i otevřená pořízení při shodě celkových částek.',
+    inputSchema: schema({ date: date('Datum kontroly (RRRR-MM-DD), výchozí dnes.') }),
+    write: false,
+    run: (c, a, tool) => c.get('/stock/reports/accounting', { date: a.date }, tool),
+  },
+  {
     name: 'stock_valuation',
     api: false,
     apiReason: NOT_IN_CLIENT_CATALOG,

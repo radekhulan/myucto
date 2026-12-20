@@ -6,6 +6,8 @@ namespace MyInvoice\Service\Accounting\Closing;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\ClosingRepository;
+use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\Stock\StockWarehouseAnalytics;
 use PDO;
 
 final class StockAccountingReconciliation
@@ -13,18 +15,20 @@ final class StockAccountingReconciliation
     public function __construct(
         private readonly Connection $db,
         private readonly StockClosingValuation $valuation,
+        private readonly StockWarehouseAnalytics $analytics,
+        private readonly PostingService $posting,
     ) {}
 
-    public function report(int $supplierId, array $period, string $date, bool $currentRead = false): array
+    public function report(int $supplierId, array $period, string $date, bool $currentRead = false, ?callable $export = null): array
     {
         $pdo = $this->db->pdo();
         if ($pdo->inTransaction()) {
-            return $this->readReport($supplierId, $period, $date, $currentRead);
+            return $this->readReport($supplierId, $period, $date, $currentRead, $export);
         }
         $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         $pdo->beginTransaction();
         try {
-            $report = $this->readReport($supplierId, $period, $date, $currentRead);
+            $report = $this->readReport($supplierId, $period, $date, $currentRead, $export);
             $pdo->commit();
             return $report;
         } catch (\Throwable $e) {
@@ -33,7 +37,7 @@ final class StockAccountingReconciliation
         }
     }
 
-    private function readReport(int $supplierId, array $period, string $date, bool $currentRead): array
+    private function readReport(int $supplierId, array $period, string $date, bool $currentRead, ?callable $export): array
     {
         if ($this->valuation->importRunning($supplierId)) {
             throw new ClosingException('stock_import_running', 'Počkejte na dokončení importu zásob.', 409);
@@ -44,11 +48,13 @@ final class StockAccountingReconciliation
         $periodId = (int) $period['id'];
         $balances = $repo->bsBalances($supplierId, $periodId, $date, $currentRead, $repo->takenOverClosingEntryIds($supplierId, $periodId));
         $stock = [];
+        $stockDefaults = [];
         $acquisition = [];
         $rows = [];
         foreach ($totals['closing'] as $kind => $amount) {
             [$asset, $counter] = $this->valuation->ruleAccounts($supplierId, 'stock.a.receipt.' . $kind);
             $stock[substr($asset, 0, 3)] = $kind;
+            $stockDefaults[$kind] = $asset;
             if ($kind !== 'product') {
                 $acquisition[substr($counter, 0, 3)] = $kind;
             }
@@ -80,14 +86,64 @@ final class StockAccountingReconciliation
             $ok = $ok && $difference === 0 && $book >= 0;
         }
         unset($row);
-        $missing = $this->missingEntries($supplierId, $from, $date);
-        [$items, $fingerprint] = $this->openItems($supplierId, $from, $date, array_keys($acquisition));
+        $map = $this->analytics->map($supplierId, $date, $currentRead);
+        $analyticsEnabled = $map !== [];
+        $analytics = $analyticsEnabled ? $this->analyticRows($supplierId, $date, $stockDefaults, $rows, $map, $currentRead) : [];
+        foreach ($analytics as $analytic) {
+            $ok = $ok && $analytic['difference'] === 0.0 && $analytic['book'] >= 0
+                && ($analytic['current_difference'] ?? 0.0) === 0.0;
+        }
+        $missing = $this->missingEntries($supplierId, $from, $date, $export);
+        [$items, $fingerprint] = $this->openItems($supplierId, $from, $date, array_keys($acquisition), $export);
         return [
             'method' => 'A', 'as_of' => $date, 'totals' => $totals, 'rows' => $rows,
+            'analytics_enabled' => $analyticsEnabled, 'analytics' => $analytics,
             'pending' => array_map(static fn (int $value): float => $value / 100, $pending),
             'missing' => $missing, 'items' => array_slice($items, 0, 100), 'has_more' => count($items) > 100,
             'ok' => $ok && !$missing, 'review_fingerprint' => $fingerprint,
         ];
+    }
+
+    private function analyticRows(int $supplierId, string $date, array $stockDefaults, array $rows, array $maps, bool $currentRead): array
+    {
+        $redirects = $this->posting->singleAnalyticRedirects($supplierId, $date, $currentRead);
+        $resolve = static function (array $positions) use ($stockDefaults, $maps, $redirects): array {
+            $byAccount = [];
+            foreach ($positions as $warehouse => $amounts) {
+                foreach ($amounts as $kind => $amount) {
+                    if (isset($stockDefaults[$kind])) {
+                        $code = $maps[$warehouse][$kind] ?? ($redirects[$stockDefaults[$kind]] ?? $stockDefaults[$kind]);
+                        $byAccount[$kind][$code] = ($byAccount[$kind][$code] ?? 0) + $amount;
+                    }
+                }
+            }
+            return $byAccount;
+        };
+        $expected = $resolve($this->analytics->balances($supplierId, $date));
+        $materialized = $this->analytics->currentBalances($supplierId, $date);
+        $current = $materialized === null ? null : $resolve($materialized);
+        foreach ($maps as $accounts) {
+            foreach (array_filter($accounts) as $kind => $code) {
+                $expected[$kind][$code] ??= 0;
+            }
+        }
+        $result = [];
+        foreach ($rows as $kind => $row) {
+            $book = $row['accounts'];
+            $counts = $expected[$kind] ?? [];
+            $codes = array_keys($counts + $book + ($current[$kind] ?? []));
+            sort($codes);
+            foreach ($codes as $code) {
+                $stock = $counts[$code] ?? 0;
+                $actual = (int) round(($book[$code] ?? 0) * 100);
+                $currentStock = $current === null ? null : ($current[$kind][$code] ?? 0);
+                $result[] = ['kind' => $kind, 'account' => (string) $code,
+                    'stock' => $stock / 100.0, 'book' => $actual / 100.0, 'difference' => ($stock - $actual) / 100.0,
+                    'current_stock' => $currentStock === null ? null : $currentStock / 100.0,
+                    'current_difference' => $currentStock === null ? null : ($currentStock - $stock) / 100.0];
+            }
+        }
+        return $result;
     }
 
     public function checked(int $supplierId, array $period): array
@@ -98,6 +154,15 @@ final class StockAccountingReconciliation
             foreach ($result['rows'] as $row) {
                 if ($row['difference'] != 0 || $row['book'] < 0) {
                     $issues[] = $row['account'] . ' rozdíl ' . number_format($row['difference'], 2, ',', ' ') . ' Kč';
+                }
+            }
+            foreach ($result['analytics'] as $row) {
+                if ($row['difference'] != 0 || $row['book'] < 0) {
+                    $issues[] = $row['account'] . ' rozdíl ' . number_format($row['difference'], 2, ',', ' ') . ' Kč';
+                }
+                if (($row['current_difference'] ?? 0.0) !== 0.0) {
+                    $issues[] = $row['account'] . ' rozdíl skladového stavu '
+                        . number_format($row['current_difference'], 2, ',', ' ') . ' Kč';
                 }
             }
             foreach ($result['pending'] as $code => $value) {
@@ -125,13 +190,18 @@ final class StockAccountingReconciliation
         return $lines;
     }
 
-    private function missingEntries(int $supplierId, string $from, string $date): array
+    private function missingEntries(int $supplierId, string $from, string $date, ?callable $export): array
     {
+        $limit = $export === null ? 'LIMIT 100' : '';
         $stmt = $this->db->pdo()->prepare("SELECT d.id, d.doc_number, d.doc_date
             FROM stock_documents d
             LEFT JOIN journal_entries e ON e.supplier_id = d.supplier_id AND e.id = d.journal_entry_id
             WHERE d.supplier_id = ? AND d.doc_date BETWEEN ? AND ? AND d.status IN ('posted','reversed')
-              AND d.doc_type <> 'transfer' AND d.history_import_job_id IS NULL
+              AND d.history_import_job_id IS NULL
+              AND (d.doc_type <> 'transfer' OR EXISTS (
+                SELECT 1 FROM stock_document_lines l WHERE l.supplier_id = d.supplier_id AND l.document_id = d.id AND l.value_total <> 0
+                  AND JSON_VALUE(l.accounting_posting_plan, '$.debit') <> JSON_VALUE(l.accounting_posting_plan, '$.credit')
+              ))
               AND COALESCE(d.accounting_purpose, '') <> 'opening'
               AND ((d.accounting_revision = 0 AND e.posted_at IS NULL AND EXISTS (
                 SELECT 1 FROM stock_document_lines l WHERE l.supplier_id = d.supplier_id AND l.document_id = d.id AND l.value_total <> 0
@@ -139,21 +209,32 @@ final class StockAccountingReconciliation
               OR d.accounting_revision <> (SELECT COUNT(*) FROM stock_accounting_adjustments j
                 JOIN journal_entries a ON a.supplier_id = j.supplier_id AND a.id = j.journal_entry_id
                 WHERE j.supplier_id = d.supplier_id AND j.document_id = d.id AND a.posted_at IS NOT NULL AND a.reversed_by IS NULL))
-            ORDER BY d.doc_date, d.id LIMIT 100");
+            ORDER BY d.doc_date, d.id {$limit}");
         $stmt->execute([$supplierId, $from, $date]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $rows = [];
+        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            if ($export !== null) $export('missing', $row);
+            if (count($rows) < 100) $rows[] = $row;
+        }
+        return $rows;
     }
 
-    private function openItems(int $supplierId, string $from, string $date, array $codes): array
+    private function openItems(int $supplierId, string $from, string $date, array $codes, ?callable $export): array
     {
         $stmt = $this->db->pdo()->prepare("WITH movements AS (
             SELECT a.account_code AS code, e.entry_date, e.document_no,
-                CASE WHEN e.source_type = 'purchase_invoice' THEN e.source_id ELSE d.purchase_invoice_id END AS invoice_id,
-                COALESCE(o.id, d.id) AS document_id, e.id AS entry_id,
+                CASE WHEN e.source_type = 'purchase_invoice' THEN e.source_id
+                     ELSE COALESCE(i.purchase_invoice_id, d.purchase_invoice_id) END AS invoice_id,
+                COALESCE(o.id, d.id, sl.document_id) AS document_id, e.id AS entry_id,
                 CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END AS amount
             FROM journal_entries e
             JOIN journal_entry_lines l ON l.supplier_id = e.supplier_id AND l.entry_id = e.id
             JOIN chart_of_accounts a ON a.supplier_id = e.supplier_id AND a.id = l.account_id
+            LEFT JOIN stock_acquisition_events posted ON posted.supplier_id = e.supplier_id AND posted.journal_entry_id = e.id
+            LEFT JOIN stock_acquisition_events reversed ON reversed.supplier_id = e.supplier_id AND reversed.reversal_entry_id = e.id
+            LEFT JOIN stock_acquisition_cases c ON c.supplier_id = e.supplier_id AND c.id = COALESCE(posted.case_id, reversed.case_id)
+            LEFT JOIN purchase_invoice_items i ON i.id = c.purchase_invoice_item_id
+            LEFT JOIN stock_document_lines sl ON sl.supplier_id = e.supplier_id AND sl.id = c.stock_document_line_id
             LEFT JOIN stock_accounting_adjustments j ON j.supplier_id = e.supplier_id AND j.journal_entry_id = e.id
             LEFT JOIN stock_documents d ON d.supplier_id = e.supplier_id AND d.id =
                 CASE WHEN e.source_type = 'stock' THEN e.source_id ELSE j.document_id END
@@ -186,6 +267,7 @@ final class StockAccountingReconciliation
         $items = [];
         $hash = hash_init('sha256');
         while ($item = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            if ($export !== null) $export('unmatched', $item);
             hash_update($hash, json_encode($item, JSON_THROW_ON_ERROR));
             if (count($items) < 101) {
                 $items[] = $item;

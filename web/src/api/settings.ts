@@ -1222,10 +1222,30 @@ export interface StockFifoSetting {
 
 export type StockAccountingMethod = 'A' | 'B'
 
+export type StockFeatures = Record<'analytics' | 'settlements' | 'tax' | 'fulfillment' | 'integrations' | 'consumption', boolean>
+export interface StockTransition {
+  supplier_id: number
+  starts_on: string
+  method: StockAccountingMethod
+  as_of: string
+  provisional: boolean
+  prior_method: StockAccountingMethod
+  opening: boolean
+  fifo: boolean
+  cards: number
+  warehouses: number
+  invalid_positions: number
+  rows: { kind: string; account: string; quantity: number; stock: number; book: number; difference: number }[]
+  accounts: Record<string, number>
+  blocked: boolean
+  hash: string
+}
+
 export interface StockAccountingMethodState {
+  features?: StockFeatures
   supplier_id: number
   method: StockAccountingMethod
-  history: { id: number; starts_on: string; method: StockAccountingMethod; created_by: number | null; created_at: string }[]
+  history: { id: number; starts_on: string; method: StockAccountingMethod; decision_note?: string | null; created_by: number | null; created_at: string }[]
   revision: string
   stock_accounting_enabled: boolean
   open_periods: { fiscal_year: number; starts_on: string; ends_on: string }[]
@@ -1260,9 +1280,14 @@ export const settingsApi = {
   getStockAccountingMethod: (supplierId: number) => api.get<StockAccountingMethodState>('/stock/accounting-method', {
     params: { supplier_id: supplierId }, headers: { 'X-Supplier-Id': String(supplierId) },
   }).then(r => r.data),
-  updateStockAccountingMethod: (supplierId: number, startsOn: string, method: StockAccountingMethod, revision: string) =>
+  previewStockAccountingMethod: (supplierId: number, startsOn: string, method: StockAccountingMethod) =>
+    api.get<StockTransition>('/stock/accounting-method', {
+      params: { supplier_id: supplierId, starts_on: startsOn, method }, headers: { 'X-Supplier-Id': String(supplierId) },
+    }).then(r => r.data),
+  updateStockAccountingMethod: (supplierId: number, startsOn: string, method: StockAccountingMethod, revision: string,
+    features: StockFeatures, decisionNote: string, previewHash?: string) =>
     api.put<StockAccountingMethodState>('/stock/accounting-method', {
-      supplier_id: supplierId, starts_on: startsOn, method, revision,
+      supplier_id: supplierId, starts_on: startsOn, method, revision, features, decision_note: decisionNote, preview_hash: previewHash,
     }, { headers: { 'X-Supplier-Id': String(supplierId) } }).then(r => r.data),
   previewStockFifoAccounting: (supplierId: number, effectiveFrom: string) =>
     api.get<StockFifoAccountingPreview>('/stock/fifo-accounting', {

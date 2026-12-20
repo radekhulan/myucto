@@ -17,6 +17,8 @@ use MyInvoice\Service\Accounting\JournalLineAmount;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\TaxNeutralReclassification;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Stock\Tax\StockTaxGuard;
+use MyInvoice\Service\Stock\StockAcquisitionCaseGuard;
 
 /**
  * Storno a přeúčtování vybraných dvojic jednoduchého zápisu (kritérium f).
@@ -206,7 +208,12 @@ final class JournalPairCorrectionService
             $mode = 'tax_neutral';
         }
 
+        $newAccounts = [
+            ['account_code' => trim($newPair['debit_account_code']), 'side' => 'debit'],
+            ['account_code' => trim($newPair['credit_account_code']), 'side' => 'credit'],
+        ];
         if ($mode !== null) {
+            StockAcquisitionCaseGuard::assertUnclaimedBridge($this->db->pdo(), $supplierId, $entry['source_type'], $entryDate, $newAccounts);
             $this->replaceInPlace($supplierId, $entry, $lines, $pairNo, $replacement);
             $this->activity->log(
                 'accounting.pair_reposted',
@@ -228,6 +235,7 @@ final class JournalPairCorrectionService
         // Přeúčtování na místě hlídá JournalEntryRepository (assertEntryChange).
         (new JournalSettlementUseGuard($this->db))->assertLinesUnallocated($supplierId, $entryId, $old);
         [$date, $period] = $this->correctionDate($supplierId, $entry, $meta);
+        StockAcquisitionCaseGuard::assertUnclaimedBridge($this->db->pdo(), $supplierId, $entry['source_type'], $date, $newAccounts);
         $correctionLines = [];
         foreach ($this->mirror($supplierId, $old) as $line) {
             $correctionLines[] = ['pair_no' => 1] + $line;
@@ -272,8 +280,15 @@ final class JournalPairCorrectionService
         if ((string) $entry['source_type'] === 'payroll') {
             throw self::payrollForbidden();
         }
+        StockAcquisitionCaseGuard::posting($this->db->pdo(), $supplierId, $entry);
         if ($entry['reversed_by'] !== null) {
             throw new JournalPairException('already_reversed', 'Zápis #' . $entryId . ' už byl stornován.', 409);
+        }
+        if ($entry['source_type'] === 'stock_tax') {
+            throw new JournalPairException('stock_posting_managed', 'Opravné položky k zásobám upravte ve skladu.', 409);
+        }
+        if (StockTaxGuard::compensationInUse($this->db, $supplierId, $entryId)) {
+            throw new JournalPairException('stock_tax_compensation_in_use', 'Před změnou zápisu zrušte schválenou náhradu zásob nebo související posouzení.', 409);
         }
         if (($entry['posted_at'] ?? null) === null) {
             throw new JournalPairException('entry_not_posted', 'Zápis #' . $entryId . ' je koncept, dvojice se opravují jen u zaúčtovaného zápisu.', 409);

@@ -15,6 +15,15 @@ function routePaths(routes: RouteRecordRaw[], prefix = ''): string[] {
 }
 
 describe('závislosti dat mezi okny', () => {
+  it('zachová rozpracované formuláře způsobu A a automatické obnovování běžných sestav', () => {
+    expect(windowDataProfile('/stock/reports').mode).toBe('auto')
+    for (const tab of ['reconciliation', 'tax', 'fulfillment']) {
+      const path = '/stock/reports?accounting_tab=' + tab
+      expect(windowDataProfile(path).mode).toBe('manual')
+      expect(affected(path, '/stock/fulfillment/cases')).toBe(true)
+    }
+  })
+
   it('úprava faktury dotkne seznamu, detailu, deníku, klienta, banky a přehledů', () => {
     for (const route of ['/invoices', '/invoices?year=2026', '/invoices/5', '/accounting/journal', '/accounting/saldo',
       '/accounting/trial-balance', '/clients/3', '/bank/2', '/stats', '/']) {

@@ -50,6 +50,51 @@ final class NonDeductibleCostsService
                 AND " . self::predicate()
         );
         $stmt->execute([$supplierId, $startsOn, $endsOn, ClosingSourceId::STOCK_SLOT_BASE]);
+        return round((float) $stmt->fetchColumn() + $this->stockAssessmentDifference($supplierId, $startsOn, $endsOn), 2);
+    }
+
+    public function stockRecoveryAdjustments(int $supplierId, string $startsOn, string $endsOn): array
+    {
+        if (!$this->db->hasTable('stock_tax_recoveries')) return [];
+        $stmt = $this->db->pdo()->prepare("SELECT r.id,d.doc_number,r.excluded_amount
+            FROM stock_tax_recoveries r
+            JOIN stock_tax_assessments a ON a.id=r.assessment_id AND a.supplier_id=r.supplier_id AND a.cancelled_at IS NULL
+            JOIN stock_documents d ON d.id=a.stock_document_id AND d.supplier_id=a.supplier_id AND d.status='posted' AND d.accounting_revision=a.accounting_revision
+            JOIN journal_entries e ON e.id=r.journal_entry_id AND e.supplier_id=r.supplier_id AND e.entry_date=r.recovery_on
+            WHERE r.supplier_id=? AND r.recovery_on BETWEEN ? AND ? AND r.cancelled_at IS NULL
+                AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+            ORDER BY r.recovery_on,r.id");
+        $stmt->execute([$supplierId, $startsOn, $endsOn]);
+        return array_map(static fn (array $row): array => [
+            'line' => 140,
+            'text' => sprintf('Náhrada za zásoby %s podle § 23 odst. 4 písm. e) ZDP', $row['doc_number']),
+            'amount' => (float) $row['excluded_amount'],
+        ], $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    public function stockAssessmentDifference(int $supplierId, string $startsOn, string $endsOn): float
+    {
+        if (!$this->db->hasTable('stock_tax_assessments')) return 0.0;
+        $stmt = $this->db->pdo()->prepare("WITH approved AS (
+            SELECT d.id AS document_id,d.journal_entry_id,s.nondeductible FROM stock_tax_assessments s
+            JOIN stock_documents d ON d.id=s.stock_document_id AND d.supplier_id=s.supplier_id
+            WHERE s.supplier_id=? AND s.expense_on BETWEEN ? AND ? AND s.cancelled_at IS NULL
+                AND d.status='posted' AND d.accounting_revision=s.accounting_revision
+        ), assessed_entries AS (
+            SELECT journal_entry_id FROM approved
+            UNION ALL
+            SELECT x.journal_entry_id FROM stock_accounting_adjustments x
+            JOIN approved USING (document_id)
+            WHERE x.supplier_id=?
+        ), previously_counted AS (
+            SELECT COALESCE(SUM(CASE WHEN l.side='debit' THEN l.signed_amount ELSE -l.signed_amount END),0) AS value
+            FROM assessed_entries x JOIN journal_entries e ON e.id=x.journal_entry_id
+            JOIN journal_entry_lines l ON l.entry_id=e.id AND l.supplier_id=e.supplier_id
+            " . \MyInvoice\Repository\AccountDefinitionRepository::journalJoin($supplierId) . "
+            WHERE e.supplier_id=? AND e.entry_date BETWEEN ? AND ? AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+                AND a.account_type='expense' AND a.account_code NOT LIKE '59%' AND a.tax_deductibility='non_deductible'
+        ) SELECT COALESCE((SELECT SUM(nondeductible) FROM approved),0)-value FROM previously_counted");
+        $stmt->execute([$supplierId, $startsOn, $endsOn, $supplierId, $supplierId, $startsOn, $endsOn]);
         return round((float) $stmt->fetchColumn(), 2);
     }
 

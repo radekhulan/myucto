@@ -427,6 +427,39 @@ Záložka **Role účtů** ukazuje u každé role účet, na který míří, odk
 Firmy převedené dřív zkontroluje Diagnostika
 ([Řešení problémů](999_Reseni_problemu.md#9995611-diagnostika-hlasi-role-uctu-s-jinym-vyznamem)).
 
+### Kontrola počátku zásob při převzetí způsobu A
+
+1. Vyžádejte k jednomu dni inventurní soupis s množstvím a hodnotou podle
+   skladů a karet, hlavní knihu po analytikách, seznam otevřených dodávek
+   a původní podklady k odpočtu. Zvolte způsob v nastavení před prvními pohyby.
+   Import účetního deníku sám nezapíná A ani neobnovuje skladové vrstvy FIFO.
+2. Porovnejte rozsah zdrojových dat podle tabulky. Chybějící oceněný počátek
+   převeďte jednou. Vylučte cizí zboží a prověřte záporné stavy a jednotky.
+3. V **Kontrole způsobu A** porovnejte 112, 132 a 123 po analytikách.
+   Pokud deník obsahuje například 4 400 Kč na 132 a sklad je prázdný,
+   dohledávejte chybějící kartu a počátek. Nový nákup by zdvojil pořízení.
+4. U každého nenulového 111, 131, 119, 139 nebo 389 doložte partnera, položku,
+   zbývající množství a částku. Připojte přesně odpovídající převzatý zápis,
+   pokud jej případ nabídne. Bez podkladů k řádku nelze z pouhého zůstatku
+   vytvořit vazby na budoucí příjem nebo fakturu. Tyto případy evidujte
+   samostatně a nechte posoudit účetní.
+5. Uložte protokol, výstup kontroly a seznam ručně sledovaných případů.
+   Při opakovaném převodu ověřte zachování párování, vedlejších nákladů
+   a ocenění. Rok s nevyřešenými rozdíly ponechte otevřený.
+
+| Zdroj | Co v cíli zkontrolovat |
+|---|---|
+| POHODA | Export zásob může přenést sklady, karty a oceněný počátek. Ověřte druh karty a datum účetní sestavy. |
+| PREMIER | K deníku doplňte oceněnou skladovou evidenci zvlášť. Zkontrolujte, které roky čekají na kontrolu před uzavřením. |
+| Money S3 | Porovnejte zápisy a doklady se samostatnou skladovou sestavou. Při opakování převodu zkontrolujte hlášení o chráněných fakturách a zápisech. Převod chrání také přímou spotřebu, položky pořízení, převzaté dohady, navázané zápisy k rozdílům a podklady pro vyrovnání odpočtu. Rozdíly porovnejte s originálem, aby se stejná operace nezaúčtovala podruhé. |
+| ABRA Flexi | Prověřte převedené produkty a kladné počátky, chybějící sklady, nulové a záporné stavy a haléřové rozdíly. |
+| Stereo NX | Ke kartám a skladům doplňte počáteční množství a hodnotu. |
+| CSV nebo XLSX | Rozlište počáteční stav a historii. Import historie včetně vyrovnání dokončete před účinností prvního A. |
+| MyÚčto | Pro kompletní převzetí firmy s vazbami použijte plný archiv. Samostatný profil ani výběr dokladů jej nenahradí. |
+
+Při převodu uprostřed roku je nutný individuální postup včetně již zaúčtovaných
+výdejů a oprav. Samotný import počátku nezajistí rekonstrukci celého roku.
+
 ## 126.20 Související kapitoly
 
 - [Přechod z Money S3](106_Prechod_z_Money_S3.md)

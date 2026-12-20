@@ -202,6 +202,47 @@ final class StockAccountingMethodSettingsTest extends StockTestCase
         self::assertContains('method_a_movements', array_column($fifo->preview($company, $date)['blockers'], 'code'));
     }
 
+    public function testTransitionPreviewIsReadOnlyAndSensitiveToStockChanges(): void
+    {
+        $sid = $this->createSupplier('double_entry');
+        $this->createPeriods($sid);
+        $action = $this->container->get(StockAccountingMethodAction::class);
+        $initial = $this->state($sid);
+        self::assertNotContains(true, $initial['features']);
+        $input = ['supplier_id' => $sid, 'method' => 'A', 'starts_on' => '2099-07-01',
+            'features' => array_replace($initial['features'], ['tax' => true]), 'revision' => $initial['revision'],
+            'decision_note' => 'Směrnice 7/2099'];
+        self::assertSame(403, $action->show($this->request($sid, 'GET', $input, AccessLevel::READ), new Response())->getStatusCode());
+        $preview = fn () => json_decode((string) $action->show($this->request($sid, 'GET', $input), new Response())->getBody(), true);
+        $save = fn (array $body) => $action->update($this->request($sid, 'PUT', $body), new Response());
+        $old = $preview();
+        self::assertSame(0, $old['cards']);
+        $this->receiveStock($sid, $this->warehouse($sid), $this->item($sid, 'SK-1'), '3', 101.11);
+        $fresh = $preview();
+        self::assertTrue($fresh['provisional']);
+        self::assertFalse($fresh['blocked']);
+        self::assertSame(303.33, $fresh['rows'][1]['difference']);
+        self::assertSame(409, $save($input + ['preview_hash' => $old['hash']])->getStatusCode());
+        self::assertSame($initial, $this->state($sid));
+        $response = $save($input + ['preview_hash' => $fresh['hash']]);
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $selected = $this->state($sid);
+        self::assertTrue($selected['features']['tax']);
+        self::assertSame($input['decision_note'], $selected['history'][0]['decision_note']);
+        $input['features']['analytics'] = true;
+        self::assertSame(409, $save($input)->getStatusCode());
+        $input['revision'] = $selected['revision'];
+        self::assertSame(200, $save($input)->getStatusCode());
+        self::assertSame($selected['history'], $this->state($sid)['history']);
+        $input['starts_on'] = '2098-07-01';
+        $input['method'] = 'B';
+        $input['revision'] = $this->state($sid)['revision'];
+        $input['features']['settlements'] = true;
+        self::assertSame(409, $save($input)->getStatusCode());
+        $input['features']['tax'] = 1;
+        self::assertSame(422, $save($input)->getStatusCode());
+    }
+
     private function createPeriods(int $company): array
     {
         $periods = $this->container->get(AccountingPeriodRepository::class);

@@ -1,0 +1,140 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Tests\Integration\Stock;
+
+use MyInvoice\Action\Stock\StockCutoffAction;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Security\AccessLevel;
+use MyInvoice\Security\EffectiveRole;
+use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
+use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\Stock\StockCutoffReport;
+use MyInvoice\Service\Stock\StockException;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response;
+
+final class StockCutoffReportTest extends StockTestCase
+{
+    private ?int $orderSupplier = null;
+
+    protected function tearDown(): void
+    {
+        if ($this->orderSupplier !== null) {
+            $this->db->pdo()->prepare('DELETE FROM sales_orders WHERE supplier_id = ?')->execute([$this->orderSupplier]);
+        }
+        parent::tearDown();
+    }
+
+    public function testSeparatesJanuaryRevenueFromDecemberDeliveryAndExplainsReturnedCost(): void
+    {
+        $sid = $this->createSupplier('double_entry');
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_enabled = 1, stock_method = 'A', dimensions_enabled = 1 WHERE id = ?")->execute([$sid]);
+        $pdo->prepare("INSERT INTO stock_accounting_methods (supplier_id, starts_on, method) VALUES (?, '2099-01-01', 'A')")->execute([$sid]);
+        $periods = $this->container->get(AccountingPeriodRepository::class);
+        $periods->create($sid, 2099, '2099-01-01', '2099-12-31');
+        $periods->create($sid, 2100, '2100-01-01', '2100-12-31');
+        $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($sid, '2099-01-01');
+        $warehouse = $this->warehouse($sid);
+        $card = $this->item($sid, 'CUT-YEAR');
+        $client = $this->client($sid);
+        $this->receiveStock($sid, $warehouse, $card, '10', 100);
+        $pdo->prepare("INSERT INTO dimension_types (supplier_id, code, name) VALUES (?, 'BRANCH', 'Středisko')")->execute([$sid]);
+        $type = (int) $pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO dimension_values (supplier_id, type_id, code, name) VALUES (?, ?, 'A', 'Obchod')")->execute([$sid, $type]);
+        $value = (int) $pdo->lastInsertId();
+        $january = $this->invoiceDraft($sid, $client, over: ['issue_date' => '2100-01-02', 'varsymbol' => '210001']);
+        $item = $this->invoiceItem($january, $card, $warehouse, '2');
+        $december = $this->invoiceDraft($sid, $client, over: ['issue_date' => '2099-12-28', 'varsymbol' => '209999']);
+        $this->invoiceItem($december, $card, $warehouse, '3');
+        $pdo->prepare("UPDATE invoices SET status = 'issued' WHERE supplier_id = ? AND id IN (?, ?)")->execute([$sid, $january, $december]);
+        foreach ([$december => '2099-12-28', $january => '2100-01-02'] as $invoice => $date) {
+            $this->container->get(PostingService::class)->postDocument($sid, 'invoice', $invoice, [
+                ['account_code' => '311', 'side' => 'debit', 'amount' => 500],
+                ['account_code' => '604', 'side' => 'credit', 'amount' => 500],
+            ], ['entry_date' => $date]);
+        }
+        $issue = $this->documents->create($sid, ['doc_type' => 'issue', 'doc_date' => '2099-12-29', 'warehouse_id' => $warehouse,
+            'description' => 'Dodáno před vyúčtováním', 'lines' => [['stock_item_id' => $card, 'qty' => '2',
+                'accounting_purpose' => 'sale', 'accounting_dimensions' => [$type => $value]]]], $this->userId);
+        $issue = $this->documents->post($sid, $issue['id'], $this->userId);
+        $pdo->prepare('UPDATE stock_documents SET invoice_id = ? WHERE supplier_id = ? AND id = ?')->execute([$january, $sid, $issue['id']]);
+        $pdo->prepare('UPDATE stock_document_lines SET invoice_item_id = ? WHERE supplier_id = ? AND document_id = ?')->execute([$item, $sid, $issue['id']]);
+        $return = $this->documents->create($sid, ['doc_type' => 'receipt', 'doc_date' => '2100-01-04', 'warehouse_id' => $warehouse,
+            'description' => 'Zákaznická vratka', 'lines' => [['stock_item_id' => $card, 'qty' => '1', 'unit_cost' => 100]]], $this->userId);
+        $this->documents->post($sid, $return['id'], $this->userId,
+            fifoReturnSources: [$return['lines'][0]['id'] => $issue['lines'][0]['id']]);
+        $manualIssue = $this->documents->create($sid, ['doc_type' => 'issue', 'doc_date' => '2099-12-30',
+            'warehouse_id' => $warehouse, 'description' => 'Nepropojený výdej', 'lines' => [
+                ['stock_item_id' => $card, 'qty' => '1', 'accounting_purpose' => 'sale'],
+                ['stock_item_id' => $card, 'qty' => '2', 'accounting_purpose' => 'consumption'],
+            ]], $this->userId);
+        $manualIssue = $this->documents->post($sid, $manualIssue['id'], $this->userId);
+        $report = $this->container->get(StockCutoffReport::class);
+        $yearEnd = $report->report($sid, '2099-12-31');
+        $findings = array_column($yearEnd['exceptions'], null, 'kind');
+        self::assertSame($january, $findings['delivered_without_revenue']['invoice_id']);
+        self::assertSame($december, $findings['invoiced_without_issue']['invoice_id']);
+        self::assertSame($manualIssue['id'], $findings['missing_link']['document_id']);
+        self::assertEquals(1, $findings['missing_link']['quantity']);
+        self::assertCount(2, $yearEnd['costs']);
+        self::assertSame('504', $yearEnd['costs'][1]['account_code']);
+        self::assertEquals(3, $findings['invoiced_without_issue']['quantity']);
+        self::assertSame([['type' => 'Středisko', 'value' => 'Obchod']], $yearEnd['costs'][0]['dimensions']);
+        self::assertSame('200.00', $yearEnd['costs'][0]['amount']);
+        self::assertSame('debit', $yearEnd['costs'][0]['side']);
+        $next = $report->report($sid, '2100-01-04');
+        self::assertSame([], $next['exceptions']);
+        self::assertSame($return['id'], $next['costs'][0]['document_id']);
+        self::assertSame('100.00', $next['costs'][0]['amount']);
+        self::assertSame('credit', $next['costs'][0]['side']);
+        $this->orderSupplier = $sid;
+        $createOrder = $pdo->prepare("INSERT INTO sales_orders
+            (order_uuid, supplier_id, client_id, order_number, currency_id, currency_code, customer_snapshot)
+            VALUES (UUID(), ?, ?, ?, ?, 'CZK', '{}')");
+        $linkInvoice = $pdo->prepare('INSERT INTO sales_order_invoice_links (supplier_id, order_id, invoice_id) VALUES (?, ?, ?)');
+        $linkIssue = $pdo->prepare("INSERT INTO sales_order_fulfillment_links
+            (supplier_id, order_id, shipment_id, stock_document_id, consumed_json) VALUES (?, ?, ?, ?, '{}')");
+        $createOrder->execute([$sid, $client, 'CUT-1', $this->currencyIdFor($sid)]);
+        $order = (int) $pdo->lastInsertId();
+        $linkInvoice->execute([$sid, $order, $january]);
+        $linkIssue->execute([$sid, $order, 1001, $manualIssue['id']]);
+        $linkIssue->execute([$sid, $order, 1002, $manualIssue['id']]);
+        $linked = array_find($report->report($sid, '2099-12-31')['exceptions'],
+            static fn (array $row): bool => $row['document_id'] === $manualIssue['id']);
+        self::assertSame('delivered_without_revenue', $linked['kind']);
+        self::assertSame($january, $linked['invoice_id']);
+        self::assertEquals(1, $linked['quantity']);
+
+        $createOrder->execute([$sid, $client, 'CUT-2', $this->currencyIdFor($sid)]);
+        $otherOrder = (int) $pdo->lastInsertId();
+        $linkInvoice->execute([$sid, $otherOrder, $december]);
+        $linkIssue->execute([$sid, $otherOrder, 1003, $manualIssue['id']]);
+        $ambiguous = array_find($report->report($sid, '2099-12-31')['exceptions'],
+            static fn (array $row): bool => $row['document_id'] === $manualIssue['id']);
+        self::assertSame('ambiguous_link', $ambiguous['kind']);
+        self::assertNull($ambiguous['invoice_id']);
+        self::assertEquals(1, $ambiguous['quantity']);
+        $action = $this->container->get(StockCutoffAction::class);
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/stock/reports/cutoff')
+            ->withQueryParams(['date' => '2099-12-31'])
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $sid)
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId]);
+        $read = AccessLevel::READ->value;
+        $permissions = ['stock' => $read, 'accounting' => $read];
+        $stockOnly = $request->withAttribute('auth.effective_role', new EffectiveRole(1, 'Čtenář', 'staff', true, $permissions));
+        self::assertSame(403, $action($stockOnly, new Response())->getStatusCode());
+        $all = $request->withAttribute('auth.effective_role', new EffectiveRole(1, 'Čtenář', 'staff', true, $permissions + ['invoices' => $read]));
+        self::assertSame(409, $action($all, new Response())->getStatusCode());
+        $pdo->prepare('UPDATE supplier SET stock_a_settlements = 1 WHERE id = ?')->execute([$sid]);
+        self::assertSame(200, $action($all, new Response())->getStatusCode());
+        $other = $this->createSupplier('double_entry');
+        $this->expectException(StockException::class);
+        $report->report($other, '2099-12-31');
+    }
+}

@@ -104,7 +104,7 @@ const draft = (overrides = {}) => ({
       vat_classification_code: '23', is_fixed_asset: false, expense_kind: 'material',
       expense_account_code: '501300', accrual_from: '2026-09-01', accrual_to: '2027-08-31',
       counter_account_code: '325', posting_rule_key: 'licence.sw',
-      stock_item_id: 12, stock_sku: 'LIC', small_asset: null,
+      stock_item_id: 12, stock_direct_consumption: false, stock_sku: 'LIC', small_asset: null,
     },
     {
       id: 502, purchase_invoice_id: 40, description: 'Konzultace', quantity: 2, duration_minutes: 120,
@@ -123,7 +123,7 @@ const HIDDEN_FIRST_LINE = {
   id: 501, description: 'Licence', quantity: 1, duration_minutes: null, unit: 'ks', unit_price_without_vat: 2000,
   vat_rate_id: 1, order_index: 0, vat_classification_code: '23', is_fixed_asset: false,
   expense_kind: 'material', expense_account_code: '501300', counter_account_code: '325',
-  posting_rule_key: 'licence.sw', accrual_from: '2026-09-01', accrual_to: '2027-08-31', stock_item_id: 12,
+  posting_rule_key: 'licence.sw', accrual_from: '2026-09-01', accrual_to: '2027-08-31', stock_item_id: 12, stock_direct_consumption: false,
 };
 const HIDDEN_SECOND_LINE = {
   id: 502, description: 'Konzultace', quantity: 2, duration_minutes: 120, unit: 'hod', unit_price_without_vat: 500,

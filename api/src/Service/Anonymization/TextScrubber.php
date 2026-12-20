@@ -48,7 +48,7 @@ final class TextScrubber
         'firstname' => 'first_name', 'givenname' => 'first_name', 'jmeno' => 'first_name',
         'lastname' => 'last_name', 'familyname' => 'last_name', 'surname' => 'last_name', 'prijmeni' => 'last_name',
         'fullname' => 'person_name', 'personname' => 'person_name', 'contactname' => 'person_name',
-        'employeename' => 'person_name',
+        'employeename' => 'person_name', 'responsibleperson' => 'person_name',
         'street' => 'street', 'ulice' => 'street', 'streetline' => 'street',
         'city' => 'city', 'obec' => 'city', 'mesto' => 'city',
         'zip' => 'zip', 'postalcode' => 'zip', 'psc' => 'zip',

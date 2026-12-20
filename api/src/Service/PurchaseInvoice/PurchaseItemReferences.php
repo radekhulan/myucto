@@ -61,7 +61,17 @@ final class PurchaseItemReferences
               ORDER BY m.id FOR UPDATE"
         );
         $matched->execute([$supplierId, $invoiceId]);
-        return [...$direct->fetchAll(PDO::FETCH_ASSOC), ...$landed->fetchAll(PDO::FETCH_ASSOC), ...$matched->fetchAll(PDO::FETCH_ASSOC)];
+        $cases = $pdo->prepare(
+            "SELECT 'base' AS kind, CONCAT('case-', c.id) AS id, c.purchase_invoice_item_id AS source_item_id
+               FROM purchase_invoices p
+               JOIN purchase_invoice_items i ON i.purchase_invoice_id = p.id
+               JOIN stock_acquisition_cases c ON c.supplier_id = p.supplier_id AND c.purchase_invoice_item_id = i.id
+              WHERE p.supplier_id = ? AND p.id = ? AND c.status = 'confirmed'
+              ORDER BY c.id FOR UPDATE"
+        );
+        $cases->execute([$supplierId, $invoiceId]);
+        return [...$direct->fetchAll(PDO::FETCH_ASSOC), ...$landed->fetchAll(PDO::FETCH_ASSOC),
+            ...$matched->fetchAll(PDO::FETCH_ASSOC), ...$cases->fetchAll(PDO::FETCH_ASSOC)];
     }
 
     /** @param list<int> $unmatchedIds */
@@ -121,6 +131,8 @@ final class PurchaseItemReferences
             ['stock_document_lines', 'purchase_invoice_item_id', ''],
             ['stock_landed_costs', 'purchase_invoice_item_id', ''],
             ['stock_purchase_matches', 'purchase_invoice_item_id', ''],
+            ['stock_acquisition_invoice_rows', 'purchase_invoice_item_id', ''],
+            ['stock_acquisition_cases', 'purchase_invoice_item_id', ''],
             ['small_assets', 'purchase_invoice_item_id', ''],
             ['assets', 'purchase_invoice_item_id', ''],
             ['accrual_items', 'source_item_id', " AND r.source_type = 'purchase_invoice' AND r.source_id = ?"],

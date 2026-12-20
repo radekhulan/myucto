@@ -14,6 +14,17 @@ namespace MyInvoice\Service\Stock;
  */
 final class LandedCostAllocator
 {
+    public static function receiptBasis(array $line, ?int $value = null): array
+    {
+        $qty = StockValuation::qtyToT($line['qty']);
+        $grams = $line['accounting_weight_g'] ?? (($line['document_status'] ?? null) === 'draft' ? ($line['card_weight_g'] ?? 0) : 0);
+        return [
+            'value' => $value ?? (StockValuation::valueToC($line['value_total']) - StockValuation::valueToC($line['extra_cost'])),
+            'qty' => $qty,
+            'weight' => (int) $grams > 0 ? bcmul((string) $qty, (string) $grams, 0) : null,
+        ];
+    }
+
     /**
      * @param list<array{value:int,qty:int}>            $lines řádky příjemky: hodnota (haléře) + množství (tisíciny)
      * @param list<array{amount:int,allocation:string}> $costs vedlejší náklady: částka (haléře) + báze
@@ -40,6 +51,28 @@ final class LandedCostAllocator
             if ($amount <= 0) {
                 // Nulový/záporný náklad nealokujeme (floor-matematika níže vyžaduje
                 // nezáporné vstupy; záporné vedlejší náklady v1 nepodporujeme).
+                continue;
+            }
+            if (($c['allocation'] ?? null) === 'by_weight') {
+                $weights = [];
+                $totalWeight = '0';
+                foreach ($lines as $index => $line) {
+                    $weight = $line['weight'] ?? null;
+                    if ($weight === null || bccomp($weight, '0', 0) <= 0) {
+                        throw new StockException('stock_landed_cost_weight_missing',
+                            'Pro rozpuštění podle hmotnosti vyplňte hmotnost všech skladových karet na příjemce.', 422,
+                            ['line_no' => $index + 1]);
+                    }
+                    $weights[] = $weight;
+                    $totalWeight = bcadd($totalWeight, $weight, 0);
+                }
+                $remainder = $amount;
+                foreach ($weights as $index => $weight) {
+                    $share = (int) bcdiv(bcmul((string) $amount, $weight, 0), $totalWeight, 0);
+                    $out[$index] += $share;
+                    $remainder -= $share;
+                }
+                $out[$valueTargetIdx] += $remainder;
                 continue;
             }
             $basisKey = (($c['allocation'] ?? 'by_value') === 'by_qty') ? 'qty' : 'value';

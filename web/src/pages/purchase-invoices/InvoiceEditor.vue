@@ -45,6 +45,7 @@ import { listAccountsShared } from '@/api/accountsShared'
 import { cashApi, type CashRegister } from '@/api/cash'
 import type { CashSettlementResult } from '@/api/invoices'
 import { codebooksApi, type VatRate, type Currency, type Unit } from '@/api/codebooks'
+import { api as scopedApi } from '@/api/client'
 import { stockApi, type StockItemSearchResult } from '@/api/stock'
 import { expenseCategoriesApi, type ExpenseCategory } from '@/api/expenseCategories'
 import { projectsApi, type Project } from '@/api/projects'
@@ -179,6 +180,12 @@ function notifyCashSettlement(s?: CashSettlementResult): void {
 // Sklad (Epic SKLAD) — na řádku přijaté faktury jen volitelná vazba na skladovou kartu.
 // Na rozdíl od vydané faktury BEZ skladu (warehouse) a bez náhledu dostupnosti.
 const stockEnabled = computed(() => auth.hasCommercialFeatures && supplierStore.currentSupplier?.stock_enabled === true)
+const directConsumptionCards = ref(new Set<number>())
+function canSelectDirectConsumption(item: PurchaseInvoiceItem): boolean {
+  return !!item.stock_direct_consumption || (form.value.document_kind === 'invoice' && item.stock_item_id != null
+    && !item.purchase_order_line_id && !item.advance_purchase_invoice_id && directConsumptionCards.value.has(item.stock_item_id))
+}
+
 // Per-řádek stav dropdownu (remote hledání) — klíčováno indexem; efemérní.
 // Vybraný LABEL držíme podle stock_item_id (stabilní přes removeItem), ne podle indexu.
 const stockRowOptions = reactive<Record<number, { value: number; label: string; secondary?: string }[]>>({})
@@ -207,6 +214,7 @@ async function onStockSearch(rowIndex: number, q: string) {
 function onStockSelect(rowIndex: number, itemId: number | null) {
   const it = form.value.items[rowIndex]
   if (!it) return
+  if (it.stock_item_id !== itemId) it.stock_direct_consumption = false
   it.stock_item_id = itemId
   onItemUnitChange(it)
   if (itemId === null) return
@@ -445,6 +453,23 @@ const form = ref<{
   parent_purchase_invoice_id: null,
   items: [],
 })
+const canLoadDirectConsumption = computed(() => stockEnabled.value && !auth.isClientRole
+  && auth.canRead('accounting') && auth.canRead('stock') && supplierStore.currentSupplier?.accounting_mode === 'double_entry'
+  && form.value.items.some(item => item.stock_item_id != null))
+watch(() => [canLoadDirectConsumption.value, supplierStore.currentSupplierId, form.value.tax_date || form.value.issue_date] as const,
+  async ([enabled, supplier, date], _old, onCleanup) => {
+    directConsumptionCards.value = new Set()
+    if (!enabled || !supplier || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    try {
+      const { data } = await scopedApi.get<{ rules: { stock_item_id: number }[] }>('/stock/direct-consumption', {
+        headers: { 'X-Supplier-Id': String(supplier) }, params: { date }, signal: controller.signal,
+      })
+      if (!controller.signal.aborted) directConsumptionCards.value = new Set(data.rules.map(rule => Number(rule.stock_item_id)))
+    } catch {}
+  }, { immediate: true })
+
 
 // Vazba na jiný přijatý doklad přes parent_purchase_invoice_id:
 //  • dobropis (credit_note) → opravovaná běžná faktura téhož dodavatele (migrace 1096),
@@ -2306,6 +2331,7 @@ function buildPayload(): PurchaseInvoicePayload {
         accrual_from: it.accrual_from ?? null,
         accrual_to: it.accrual_to ?? null,
         stock_item_id: it.stock_item_id ?? null,
+        stock_direct_consumption: !!it.stock_direct_consumption,
         seller_item_code: it.seller_item_code ?? null,
         item_ean: it.item_ean ?? null,
         intrastat_cn8_code: it.intrastat_cn8_code ?? null,
@@ -3172,6 +3198,10 @@ const tipDismissed = ref(false)
                   :open="docDims.isItemOpen(it)" :filled="docDims.itemHasDims(it)" :disabled="!docDims.canEdit.value"
                   @toggle="docDims.toggleItem(it)" />
                 </div>
+                <label v-if="canSelectDirectConsumption(it)" class="mt-1 flex items-center gap-2 text-xs">
+                  <input v-model="it.stock_direct_consumption" type="checkbox" class="form-checkbox" />
+                  {{ t('stock.direct_consumption.mark') }}
+                </label>
                 <p v-if="fieldErr(`items.${i}.description`)" class="text-xs text-danger-600 mt-1">{{ fieldErr(`items.${i}.description`) }}</p>
                 <span v-if="it.advance_purchase_invoice_id" class="inline-flex mt-1 px-1.5 py-0.5 rounded text-xs bg-primary-50 text-primary-700 border border-primary-200"
                   :title="t('purchase_invoice.advance_deduction.badge_hint')">{{ t('purchase_invoice.advance_deduction.badge') }}</span>
@@ -3446,6 +3476,10 @@ const tipDismissed = ref(false)
                 @search="(q: string) => onStockSearch(i, q)"
                 @select="(v: number | null) => onStockSelect(i, v)"
               />
+              <label v-if="canSelectDirectConsumption(it)" class="mt-1 flex items-center gap-2 text-xs">
+                  <input v-model="it.stock_direct_consumption" type="checkbox" class="form-checkbox" />
+                  {{ t('stock.direct_consumption.mark') }}
+                </label>
               <p v-if="fieldErr(`items.${i}.description`)" class="text-xs text-danger-600 mt-1">{{ fieldErr(`items.${i}.description`) }}</p>
               <span v-if="it.advance_purchase_invoice_id" class="inline-flex mt-1 px-1.5 py-0.5 rounded text-xs bg-primary-50 text-primary-700 border border-primary-200"
                 :title="t('purchase_invoice.advance_deduction.badge_hint')">{{ t('purchase_invoice.advance_deduction.badge') }}</span>

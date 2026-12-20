@@ -10,13 +10,16 @@ use PDO;
 /** Tenant-scoped persistence historizovaného účetního rámce. */
 final class AccountingFrameworkRepository
 {
-    public static function forDateSql(): string
+    public static function forDateSql(bool $correlatedSource = false): string
     {
-        return 'SELECT accounting_framework
+        $filter = $correlatedSource
+            ? 'supplier_id = ctx.sid AND effective_from <= available.source_on'
+            : 'supplier_id = ? AND effective_from <= ?';
+        return "SELECT accounting_framework
             FROM supplier_accounting_frameworks
-            WHERE supplier_id = ? AND effective_from <= ?
+            WHERE {$filter}
             ORDER BY effective_from DESC, id DESC
-            LIMIT 1';
+            LIMIT 1";
     }
 
     public function __construct(private readonly Connection $db) {}

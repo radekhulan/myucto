@@ -132,6 +132,32 @@ final class VatLedgerService
         yield from $this->ledgerRows($supplierId, $start, $end, $includeDrafts, $documentIds, false);
     }
 
+    public function stockPurchaseDeductionRows(int $supplierId, array $purchaseIds): array
+    {
+        $dates = array_filter(array_column($this->purchaseClaimInfo($supplierId, $purchaseIds), 'claim_date'));
+        if ($dates === []) return [];
+
+        $result = [];
+        foreach ($this->ledgerRows($supplierId, min($dates), max($dates), false, ['purchase' => $purchaseIds], true) as $row) {
+            if (($row['line_source'] ?? '') === 'purchase_item' && $row['deduction_vat_czk'] > 0) {
+                $result[$row['line_id']] = $row;
+            }
+        }
+        return $result;
+    }
+
+    public function stockSection77Corrections(int $supplierId, string $start, string $end): array
+    {
+        if (!$this->db->hasTable('stock_tax_assessments')) return [];
+        $stmt = $this->db->pdo()->prepare("SELECT a.id, a.vat_on AS effective_on, -a.vat_amount AS amount, d.doc_number AS label
+            FROM stock_tax_assessments a JOIN stock_documents d ON d.id = a.stock_document_id AND d.supplier_id = a.supplier_id
+            WHERE a.supplier_id = ? AND a.vat_on BETWEEN ? AND ? AND a.vat_treatment = 'section77' AND a.cancelled_at IS NULL
+                AND d.status = 'posted' AND d.accounting_revision = a.accounting_revision
+            ORDER BY a.vat_on, a.id");
+        $stmt->execute([$supplierId, $start, $end]);
+        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
     /**
      * Řádky {@see iterateRows()}. `$sourceLines` přidá ke každému řádku zdrojový řádek dokladu
      * (`line_id`, `line_source`), podle kterého se řádek přiřazuje k dimenzi položky. Bez

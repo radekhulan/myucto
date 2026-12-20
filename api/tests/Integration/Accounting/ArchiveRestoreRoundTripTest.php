@@ -597,10 +597,21 @@ final class ArchiveRestoreRoundTripTest extends TestCase
         $pdo = $this->db->pdo();
         $sid = $this->supplierId;
         $date = self::YEAR . '-01-01';
-        $pdo->prepare("UPDATE supplier SET accounting_enabled = 1, accounting_mode = 'double_entry', stock_enabled = 1, stock_method = 'A' WHERE id = ?")->execute([$sid]);
+        $pdo->prepare("UPDATE supplier SET accounting_enabled = 1, accounting_mode = 'double_entry', stock_enabled = 1, stock_method = 'A', stock_a_analytics = 1 WHERE id = ?")->execute([$sid]);
         $pdo->prepare("INSERT INTO stock_accounting_methods (supplier_id, starts_on, method) VALUES (?, ?, 'A')")->execute([$sid, $date]);
         $container = Bootstrap::buildContainer();
         $wh = $container->get(\MyInvoice\Repository\WarehouseRepository::class)->insert($sid, ['code' => 'A', 'name' => 'Archiv', 'is_active' => true, 'is_default' => true]);
+        $accounts = $container->get(\MyInvoice\Repository\ChartOfAccountsRepository::class);
+        $accounts->insert($sid, ['account_code' => '132.914', 'name' => 'Syntetická skladová analytika',
+            'account_type' => 'asset', 'normal_side' => 'debit', 'is_synthetic' => false,
+            'parent_id' => $accounts->findByCode($sid, '132', $date)['id']], $date);
+        $pdo->prepare("INSERT INTO stock_warehouse_accounts (supplier_id, warehouse_id, item_type, starts_on, account_code)
+            VALUES (?, ?, 'goods', ?, '132.914')")->execute([$sid, $wh, $date]);
+        $pdo->prepare("INSERT INTO dimension_types (supplier_id, code, name) VALUES (?, 'RTSTOCK', 'Archiv skladu')")->execute([$sid]);
+        $dimensionType = (int) $pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO dimension_values (supplier_id, type_id, code, name) VALUES (?, ?, 'DIV1', 'Pracoviště')")
+            ->execute([$sid, $dimensionType]);
+        $dimensionValue = (int) $pdo->lastInsertId();
         $pdo->prepare("INSERT INTO stock_items (supplier_id, sku, name, unit, item_type, is_stocked) VALUES (?, 'TEST', 'Sada', 'ks', 'goods', 1)")->execute([$sid]);
         $item = (int) $pdo->lastInsertId();
         $docs = $container->get(\MyInvoice\Service\Stock\StockDocumentService::class);
@@ -609,6 +620,12 @@ final class ArchiveRestoreRoundTripTest extends TestCase
             'lines' => [['stock_item_id' => $item, 'qty' => '10', 'unit_cost' => '5']],
         ], $this->userId);
         $posted = $docs->post($sid, $receipt['id'], $this->userId);
+        $issue = $docs->create($sid, [
+            'doc_type' => 'issue', 'description' => 'Archivní výdej', 'warehouse_id' => $wh, 'doc_date' => $date,
+            'lines' => [['stock_item_id' => $item, 'qty' => '1', 'accounting_purpose' => 'sale',
+                'accounting_dimensions' => [$dimensionType => $dimensionValue]]],
+        ], $this->userId);
+        $docs->post($sid, $issue['id'], $this->userId);
         $docs->correctReceiptBase($sid, $receipt['id'], [$posted['lines'][0]['id'] => '60.00'], $this->userId);
         $path = $this->archive->filePath($sid, $this->archive->export($sid, $this->userId));
         $this->tempFiles[] = $path;
@@ -619,7 +636,7 @@ final class ArchiveRestoreRoundTripTest extends TestCase
             FROM stock_documents d JOIN stock_accounting_adjustments j ON j.supplier_id = d.supplier_id AND j.document_id = d.id
             JOIN journal_entries e ON e.id = d.journal_entry_id AND e.supplier_id = d.supplier_id AND e.source_id = d.id AND e.source_type = 'stock'
             JOIN journal_entries a ON a.id = j.journal_entry_id AND a.supplier_id = d.supplier_id AND a.source_id = j.id AND a.source_type = 'stock_adjustment'
-            WHERE d.supplier_id = ?");
+            WHERE d.supplier_id = ? AND d.doc_type = 'receipt'");
         $stmt->execute([$target]);
         $restored = $stmt->fetch(PDO::FETCH_ASSOC);
         self::assertIsArray($restored);
@@ -627,6 +644,30 @@ final class ArchiveRestoreRoundTripTest extends TestCase
         self::assertSame('receipt', $restored['accounting_purpose']);
         self::assertSame(1, (int) $restored['accounting_revision']);
         self::assertEquals(60, $restored['new_amount']);
+        $stmt = $pdo->prepare("SELECT a.warehouse_id, a.account_code FROM stock_warehouse_accounts a
+            JOIN warehouses w ON w.id = a.warehouse_id AND w.supplier_id = a.supplier_id
+            WHERE a.supplier_id = ? AND w.code = 'A' AND a.item_type = 'goods'");
+        $stmt->execute([$target]);
+        $newMapping = $stmt->fetch(PDO::FETCH_ASSOC);
+        self::assertIsArray($newMapping);
+        self::assertNotEquals($wh, $newMapping['warehouse_id']);
+        self::assertSame('132.914', $newMapping['account_code']);
+        $stmt = $pdo->prepare("SELECT l.accounting_dimensions, l.accounting_posting_plan, t.id type_id, v.id value_id
+            FROM stock_document_lines l JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
+            JOIN dimension_types t ON t.supplier_id = l.supplier_id AND t.code = 'RTSTOCK'
+            JOIN dimension_values v ON v.supplier_id = t.supplier_id AND v.type_id = t.id AND v.code = 'DIV1'
+            WHERE l.supplier_id = ? AND d.doc_type = 'issue'");
+        $stmt->execute([$target]);
+        $newLine = $stmt->fetch(PDO::FETCH_ASSOC);
+        self::assertIsArray($newLine);
+        self::assertNotEquals($dimensionType, $newLine['type_id']);
+        self::assertNotEquals($dimensionValue, $newLine['value_id']);
+        $dimensions = [(int) $newLine['type_id'] => (int) $newLine['value_id']];
+        self::assertSame($dimensions, json_decode($newLine['accounting_dimensions'], true, flags: JSON_THROW_ON_ERROR));
+        $plan = json_decode($newLine['accounting_posting_plan'], true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame('132.914', $plan['credit']);
+        self::assertSame($dimensions, $plan['dims']);
+        self::assertSame($dimensions, $plan['resolved_dimensions']['debit']);
     }
 
     public function testStockWorkflowRoundTripPreservesRecipesClaimsAndPairedDocuments(): void

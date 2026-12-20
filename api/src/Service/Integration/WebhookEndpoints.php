@@ -178,6 +178,11 @@ final class WebhookEndpoints
                 throw new \InvalidArgumentException('Webhook obsahuje nepodporovanou událost.');
             }
         }
+        if (in_array(WebhookEvents::STOCK_ACCOUNTING, $data['event_types'], true)
+            && !in_array(WebhookEvents::STOCK_ACCOUNTING, $current['event_types'] ?? [], true)
+            && !\MyInvoice\Service\Stock\StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'integrations')) {
+            throw new \InvalidArgumentException('Nejprve ve firmě povolte účetní údaje skladu v integracích.');
+        }
         $data['event_types'] = array_values(array_intersect(WebhookEvents::TYPES, $data['event_types']));
         if ($data['template_id'] !== null && array_diff($data['event_types'], InvoiceWebhookEvents::TYPES) !== []) {
             throw new \InvalidArgumentException('Filtr pravidelné šablony lze kombinovat jen s událostmi vydaných dokladů.');

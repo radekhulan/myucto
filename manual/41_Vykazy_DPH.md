@@ -888,6 +888,21 @@ Když DIČ opravíte přímo na kartě partnera, formulář karty po uložení v
 a nabídne **Aktualizovat DIČ i na N dokladech v nepodaných obdobích**, viz
 [§ 18.5](18_Klienti.md#185-krok-za-krokem-uprava-a-archivace-klienta).
 
+### Vyrovnání odpočtu u zásob způsobu A
+
+V **Sklad → Sestavy → Daně a opravné položky** otevřete příslušnou výdejku.
+Pokud po prověření podkladů zvolíte vyrovnání podle § 77, zadejte den zjištění,
+jednotlivé řádky přijatých dokladů, příslušnou lhůtu a skutečně uplatněnou část
+odpočtu. Vycházejte z doloženého odpočtu, prostý součin skladové ceny a aktuální
+sazby může být chybný. Ověřte, zda vyrovnání na případ dopadá podle
+[informace GFŘ k § 77](https://financnisprava.gov.cz/assets/cs/prilohy/d-seznam-dani/Informace-par77_ZDPH.pdf).
+
+Po schválení zkontrolujte zápornou částku v Knize DPH a na řádku 45 přiznání
+za dotčené období. Tento záznam nevstupuje do kontrolního hlášení. Stejnou
+částku už nezadávejte do ručních úprav. Vyžaduje-li případ samostatný daňový
+doklad, vystavte jej a v posouzení uveďte odkaz. U již podaného období
+řešte opravu s účetní. Schválení ve skladu nepodává dodatečné přiznání.
+
 ## 41.14 Související kapitoly
 
 - [Kniha DPH](42_Kniha_DPH.md)

@@ -720,7 +720,7 @@ final class PurchaseInvoiceRepository
                     pii.order_index, pii.vat_classification_code, pii.is_fixed_asset,
                     pii.expense_kind, pii.expense_account_code, pii.counter_account_code, pii.posting_rule_key,
                     pii.accrual_from, pii.accrual_to,
-                    pii.stock_item_id, si.sku AS stock_sku, si.name AS stock_name,
+                    pii.stock_item_id, pii.stock_direct_consumption, si.sku AS stock_sku, si.name AS stock_name,
                     pii.seller_item_code, pii.item_ean,
                     pii.intrastat_cn8_code, pii.intrastat_country_of_origin, pii.advance_purchase_invoice_id,
                     pii.purchase_order_line_id,
@@ -2603,7 +2603,7 @@ final class PurchaseInvoiceRepository
     private function replaceItemsInTransaction(int $purchaseInvoiceId, array $items, bool $keepDomesticItemCodes): void
     {
         $pdo = $this->db->pdo();
-        $header = $pdo->prepare('SELECT supplier_id, status FROM purchase_invoices WHERE id = ? FOR UPDATE');
+        $header = $pdo->prepare('SELECT supplier_id, status, document_kind, is_fixed_asset, COALESCE(tax_date,issue_date) AS posting_on FROM purchase_invoices WHERE id = ? FOR UPDATE');
         $header->execute([$purchaseInvoiceId]);
         $invoice = $header->fetch(PDO::FETCH_ASSOC);
         $supplierId = (int) ($invoice['supplier_id'] ?? 0);
@@ -2672,9 +2672,9 @@ final class PurchaseInvoiceRepository
                  total_without_vat, total_vat, total_with_vat, order_index,
                  vat_classification_code, is_fixed_asset, expense_kind, expense_account_code,
                  counter_account_code, posting_rule_key,
-                 accrual_from, accrual_to, stock_item_id, seller_item_code, item_ean,
+                 accrual_from, accrual_to, stock_item_id, stock_direct_consumption, seller_item_code, item_ean,
                  intrastat_cn8_code, intrastat_country_of_origin, advance_purchase_invoice_id, purchase_order_line_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
 
         $vatRates = $this->vatRateMap();
@@ -2802,6 +2802,17 @@ final class PurchaseInvoiceRepository
 
             [$accrualFrom, $accrualTo] = self::normalizeAccrualRange($item['accrual_from'] ?? null, $item['accrual_to'] ?? null);
             $posting = ItemPostingAccounts::normalizeInput($item);
+            $direct = in_array($item['stock_direct_consumption'] ?? false, [true, 1, '1'], true);
+            if ($direct) {
+                if ($stockItemId === null || $invoice['document_kind'] !== 'invoice' || $invoice['is_fixed_asset']
+                    || ($kind !== null && $kind !== ExpenseKind::Material) || !empty($item['purchase_order_line_id'])
+                    || !empty($item['advance_purchase_invoice_id']) || (float) ($item['quantity'] ?? 1) <= 0
+                    || !\MyInvoice\Service\Stock\StockDirectConsumption::permitted($pdo, $supplierId, $stockItemId, (string) $invoice['posting_on'])) {
+                    throw new \MyInvoice\Service\PurchaseInvoice\PurchaseItemReferenceException('stock_direct_consumption_unavailable',
+                        'Přímá spotřeba vyžaduje schválenou kartu materiálu platnou k datu dokladu a účetní způsob A.');
+                }
+                if (isset($matches[$i])) PurchaseItemReferences::guardReceipts($pdo, $supplierId, [$storedOrder[$matches[$i]]]);
+            }
 
             $stmt->execute([
                 $purchaseInvoiceId,
@@ -2828,6 +2839,7 @@ final class PurchaseInvoiceRepository
                 $accrualFrom,
                 $accrualTo,
                 $stockItemId,
+                (int) $direct,
                 self::itemCode($item['seller_item_code'] ?? null),
                 self::itemEan($item['item_ean'] ?? null),
                 self::cn8Code($item['intrastat_cn8_code'] ?? null),
@@ -5010,6 +5022,7 @@ final class PurchaseInvoiceRepository
 
     private function castItem(array $row): array
     {
+        $row['stock_direct_consumption'] = (bool) ($row['stock_direct_consumption'] ?? false);
         foreach (['id', 'purchase_invoice_id', 'vat_rate_id', 'order_index', 'stock_item_id'] as $f) {
             if (isset($row[$f])) $row[$f] = (int) $row[$f];
         }

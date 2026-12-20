@@ -233,6 +233,18 @@ final class StockLevelService
         return $this->currentForUpdate($supplierId, $warehouseId, $stockItemId);
     }
 
+    public function changeQuarantine(int $supplierId, int $warehouseId, int $stockItemId, int $deltaT): void
+    {
+        $this->lockLevels($supplierId, [['warehouse_id' => $warehouseId, 'stock_item_id' => $stockItemId]]);
+        $stmt = $this->db->pdo()->prepare('UPDATE stock_levels SET quarantine_qty = quarantine_qty + ?
+            WHERE supplier_id = ? AND warehouse_id = ? AND stock_item_id = ? AND quarantine_qty + ? BETWEEN 0 AND qty');
+        $amount = StockValuation::tToDecimal($deltaT);
+        $stmt->execute([$amount, $supplierId, $warehouseId, $stockItemId, $amount]);
+        if ($stmt->rowCount() !== 1) {
+            throw new StockException('stock_quarantine_balance', 'Na skladě chybí volné množství pro tuto karanténu.', 409);
+        }
+    }
+
     private function persist(int $supplierId, int $warehouseId, int $stockItemId, int $qtyT, int $valueC, int $avgMicro): void
     {
         // INSERT IGNORE zajistil existenci řádku v lockLevels; UPDATE je bezpečný.
@@ -242,13 +254,18 @@ final class StockLevelService
             . 'VALUES (?, ?, ?, ?, ?, ?) '
             . 'ON DUPLICATE KEY UPDATE qty = VALUES(qty), value_total = VALUES(value_total), avg_unit_cost = VALUES(avg_unit_cost)'
         );
-        $stmt->execute([
-            $supplierId,
-            $warehouseId,
-            $stockItemId,
-            StockValuation::tToDecimal($qtyT),
-            StockValuation::cToDecimal($valueC),
-            StockValuation::microToDecimal($avgMicro),
-        ]);
+        try {
+            $stmt->execute([
+                $supplierId,
+                $warehouseId,
+                $stockItemId,
+                StockValuation::tToDecimal($qtyT),
+                StockValuation::cToDecimal($valueC),
+                StockValuation::microToDecimal($avgMicro),
+            ]);
+        } catch (\PDOException $error) {
+            if (!str_contains($error->getMessage(), 'chk_stock_quarantine')) throw $error;
+            throw new StockException('stock_quarantine_balance', 'Část zásoby je v karanténě. Ověřte případy ve Skladu v sestavě Dodání a reklamace.', 409);
+        }
     }
 }

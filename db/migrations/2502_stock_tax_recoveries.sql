@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS stock_tax_recoveries (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  supplier_id INT UNSIGNED NOT NULL,
+  assessment_id BIGINT UNSIGNED NOT NULL,
+  journal_entry_id BIGINT UNSIGNED NOT NULL,
+  recovery_on DATE NOT NULL,
+  excluded_amount DECIMAL(17,2) NOT NULL,
+  prior_excluded_amount DECIMAL(17,2) NOT NULL,
+  evidence_ref VARCHAR(255) NOT NULL,
+  approved_by BIGINT UNSIGNED NOT NULL,
+  approved_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  cancelled_by BIGINT UNSIGNED NULL,
+  cancelled_at DATETIME(6) NULL,
+  cancel_reason VARCHAR(255) NULL,
+  active_journal_entry_id BIGINT UNSIGNED AS (IF(cancelled_at IS NULL, journal_entry_id, NULL)) STORED,
+  UNIQUE KEY uq_stock_tax_recovery_entry (supplier_id, active_journal_entry_id),
+  KEY ix_stock_tax_recovery_date (supplier_id, recovery_on, id),
+  KEY ix_stock_tax_recovery_assessment (supplier_id, assessment_id, cancelled_at),
+  FOREIGN KEY fk_stock_tax_recovery_assessment (assessment_id) REFERENCES stock_tax_assessments(id) ON DELETE CASCADE,
+  CONSTRAINT chk_stock_tax_recovery_amount CHECK (excluded_amount > 0 AND excluded_amount <= prior_excluded_amount)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

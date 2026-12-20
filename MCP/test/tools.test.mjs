@@ -76,6 +76,17 @@ test('katalog má unikátní názvy a nové domény', () => {
   }
 });
 
+test('kontrola skladového účetnictví čte jen k zadanému datu', async () => {
+  const client = new FakeClient();
+  const report = tool('stock_accounting_report');
+  const args = { date: '2099-12-31' };
+  await report.run(client, validateToolArguments(report, args), report.name);
+  assert.equal(report.write, false);
+  assert.deepEqual(client.calls, [
+    { method: 'GET', path: '/stock/reports/accounting', query: args, tool: report.name },
+  ]);
+});
+
 test('ocenění skladu předává volitelný filtr kategorie', async () => {
   const client = new FakeClient();
   const valuation = tool('stock_valuation');

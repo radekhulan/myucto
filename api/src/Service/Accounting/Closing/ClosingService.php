@@ -233,6 +233,7 @@ final class ClosingService
         private readonly PostingRuleRepository $rules,
         private readonly JournalEntryRepository $journal,
         private readonly StockClosingValuation $stockValuation,
+        private readonly StockAccountingReconciliation $stockReconciliation,
         private readonly DepreciationPostingService $depreciation,
         private readonly EntityCategoryService $categories,
         private readonly AssetRepository $assets,
@@ -1451,7 +1452,7 @@ final class ClosingService
 
             $valuationMethod = StockValuationMethod::forSupplier($this->db->pdo(), $supplierId, $endsOn);
             if (StockAccountingMethod::isA($this->db->pdo(), $supplierId, $endsOn, true)) {
-                $report = (new StockAccountingReconciliation($this->db, $this->stockValuation))->checked($supplierId, $period);
+                $report = $this->stockReconciliation->checked($supplierId, $period);
                 $note = trim((string) $reviewNote);
                 if ($report['review_fingerprint'] !== null && (mb_strlen($note) < 10 || mb_strlen($note) > 1000)) {
                     throw new ClosingException('stock_review_required', 'Na účtech pořízení zůstaly vzájemně vyrovnané položky bez přímé vazby. Ověřte je v sestavě Kontrola způsobu A a popište jejich vypořádání (10 až 1 000 znaků).', 409);
@@ -5711,7 +5712,7 @@ final class ClosingService
 
 
             if (StockAccountingMethod::isA($this->db->pdo(), $supplierId, (string) $period['ends_on'], true)) {
-                $stock = (new StockAccountingReconciliation($this->db, $this->stockValuation))->checked($supplierId, $period);
+                $stock = $this->stockReconciliation->checked($supplierId, $period);
                 $review = $this->stepsMap($supplierId, $periodId, true)['stock']['payload'] ?? [];
                 if ($stock['review_fingerprint'] !== ($review['review_fingerprint'] ?? null)) {
                     throw new ClosingException('stock_review_stale', 'Vypořádání účtů pořízení se změnilo. Zopakujte kontrolu zásob.', 409);
@@ -6211,7 +6212,7 @@ final class ClosingService
             $releaseLines = [];
             $nextA = StockAccountingMethod::isA($this->db->pdo(), $supplierId, $nextStart, true);
             if (!$nextA && StockAccountingMethod::isA($this->db->pdo(), $supplierId, (string) $period['ends_on'], true)) {
-                $releaseLines = (new StockAccountingReconciliation($this->db, $this->stockValuation))->releaseLines($supplierId, $period);
+                $releaseLines = $this->stockReconciliation->releaseLines($supplierId, $period);
             } elseif (!$nextA && $stockClosingEntry !== null && $stockClosingEntry['posted_at'] !== null && ($stockClosingEntry['lines'] ?? []) !== []) {
                 foreach ($stockClosingEntry['lines'] as $l) {
                     $releaseLines[] = [

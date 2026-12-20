@@ -11,6 +11,7 @@ export const webhookEventTypes = [
   'purchase_invoice.cancelled',
   'stock_document.posted',
   'stock_document.reversed',
+  'stock_document.accounting',
   'sales_order.confirmed',
 ] as const
 
@@ -31,6 +32,7 @@ export interface WebhookEndpoint extends WebhookEndpointInput {
 
 export interface WebhookConfiguration {
   available: boolean
+  stock_accounting?: boolean
   policy: 'public' | 'allowlist' | 'disabled'
   endpoints: WebhookEndpoint[]
 }

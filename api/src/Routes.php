@@ -4988,9 +4988,23 @@ final class Routes
         // opt-in přes supplier.stock_enabled a má vlastní PermissionMiddleware pravidla.
         // Specifické cesty PŘED generickými /{id}.
         $app->group('/api/stock', function ($g) {
+            $g->get('/direct-consumption', [\MyInvoice\Action\Stock\StockDirectConsumptionAction::class, 'list']);
+            $g->post('/direct-consumption', [\MyInvoice\Action\Stock\StockDirectConsumptionAction::class, 'approve']);
+            $g->get ('/tax', [\MyInvoice\Action\Stock\StockTaxAction::class, 'list']);
+            $g->get ('/tax/documents/{id:[0-9]+}', [\MyInvoice\Action\Stock\StockTaxAction::class, 'document']);
+            $g->post('/tax/documents/{id:[0-9]+}/approve', [\MyInvoice\Action\Stock\StockTaxAction::class, 'approve']);
+            $g->post('/tax/assessments/{id:[0-9]+}/cancel', [\MyInvoice\Action\Stock\StockTaxAction::class, 'cancel']);
+            $g->post('/tax/assessments/{id:[0-9]+}/recoveries', [\MyInvoice\Action\Stock\StockTaxAction::class, 'approveRecovery']);
+            $g->post('/tax/recoveries/{id:[0-9]+}/cancel', [\MyInvoice\Action\Stock\StockTaxAction::class, 'cancelRecovery']);
+            $g->get ('/tax/norms', [\MyInvoice\Action\Stock\StockTaxAction::class, 'norms']);
+            $g->post('/tax/norms', [\MyInvoice\Action\Stock\StockTaxAction::class, 'approveNorm']);
+            $g->get ('/tax/allowances', [\MyInvoice\Action\Stock\StockTaxAction::class, 'allowances']);
+            $g->post('/tax/allowances', [\MyInvoice\Action\Stock\StockTaxAction::class, 'approveAllowance']);
             $g->put   ('/fifo-settings',                \MyInvoice\Action\Stock\StockFifoSettingsAction::class);
             $g->get   ('/accounting-method',           [\MyInvoice\Action\Stock\StockAccountingMethodAction::class, 'show']);
             $g->put   ('/accounting-method',           [\MyInvoice\Action\Stock\StockAccountingMethodAction::class, 'update']);
+            $g->get   ('/accounting-analytics',        [\MyInvoice\Action\Stock\StockWarehouseAnalyticsAction::class, 'show']);
+            $g->put   ('/accounting-analytics',        [\MyInvoice\Action\Stock\StockWarehouseAnalyticsAction::class, 'update']);
             $g->get   ('/fifo-accounting',              [\MyInvoice\Action\Stock\StockFifoAccountingAction::class, 'preview']);
             $g->put   ('/fifo-accounting',              [\MyInvoice\Action\Stock\StockFifoAccountingAction::class, 'activate']);
             $g->get   ('/intrastat/threshold',          [\MyInvoice\Action\Intrastat\IntrastatAction::class, 'threshold']);
@@ -5115,6 +5129,7 @@ final class Routes
             $g->get   ('/documents/{id:[0-9]+}',        [\MyInvoice\Action\Stock\StockDocumentAction::class, 'get']);
             $g->put   ('/documents/{id:[0-9]+}',        [\MyInvoice\Action\Stock\StockDocumentAction::class, 'update']);
             $g->put   ('/documents/{id:[0-9]+}/landed-costs', [\MyInvoice\Action\Stock\StockDocumentAction::class, 'updateLandedCosts']);
+            $g->post  ('/documents/{id:[0-9]+}/landed-costs/preview', [\MyInvoice\Action\Stock\StockDocumentAction::class, 'previewLandedCosts']);
             $g->delete('/documents/{id:[0-9]+}',        [\MyInvoice\Action\Stock\StockDocumentAction::class, 'delete']);
             $g->post  ('/documents/{id:[0-9]+}/post',   [\MyInvoice\Action\Stock\StockDocumentAction::class, 'post']);
             $g->post  ('/documents/{id:[0-9]+}/reverse',[\MyInvoice\Action\Stock\StockDocumentAction::class, 'reverse']);
@@ -5150,6 +5165,8 @@ final class Routes
             $g->get   ('/history-import/jobs/{id:[0-9]+}/end-state', [\MyInvoice\Action\Stock\StockHistoryImportAction::class, 'endState']);
             $g->post  ('/history-import/jobs/{id:[0-9]+}/{operation:retry|cancel}', [\MyInvoice\Action\Eshop\CatalogJobAction::class, 'change']);
 
+            $g->get   ('/fulfillment/cases',                                      \MyInvoice\Action\Stock\StockDeliveryCaseAction::class);
+            $g->post  ('/fulfillment/cases',                                      \MyInvoice\Action\Stock\StockDeliveryCaseAction::class);
             $g->get   ('/fulfillment/tasks',                                      [\MyInvoice\Action\Stock\FulfillmentAction::class, 'list']);
             $g->post  ('/fulfillment/tasks',                                      [\MyInvoice\Action\Stock\FulfillmentAction::class, 'create']);
             $g->get   ('/fulfillment/tasks/{id:[0-9]+}',                          [\MyInvoice\Action\Stock\FulfillmentAction::class, 'get']);
@@ -5181,7 +5198,20 @@ final class Routes
             $g->get('/assemblies/{id:[0-9]+}', [\MyInvoice\Action\Stock\ProductAssemblyAction::class, 'get']);
             $g->post('/assemblies/{id:[0-9]+}/reverse', [\MyInvoice\Action\Stock\ProductAssemblyAction::class, 'reverse']);
             $g->get   ('/accounting-calendar',           [\MyInvoice\Action\Stock\StockReportAction::class, 'accountingCalendar']);
+            $g->get   ('/opening-reviews',               [\MyInvoice\Action\Stock\StockReportAction::class, 'openingReviews']);
+            $g->post  ('/opening-reviews',               [\MyInvoice\Action\Stock\StockReportAction::class, 'openingReviews']);
+            $g->get   ('/reports/accounting-history',    [\MyInvoice\Action\Stock\StockReportAction::class, 'accountingHistory']);
             $g->get   ('/reports/accounting',            [\MyInvoice\Action\Stock\StockReportAction::class, 'accounting']);
+            $g->get   ('/acquisition-cases',             [\MyInvoice\Action\Stock\StockAcquisitionCaseAction::class, 'index']);
+            $g->get   ('/acquisition-cases/quote',       [\MyInvoice\Action\Stock\StockAcquisitionCaseAction::class, 'quote']);
+            $g->get   ('/acquisition-cases/export',      [\MyInvoice\Action\Stock\StockAcquisitionCaseAction::class, 'export']);
+            $g->get   ('/acquisition-cases/{id:[0-9]+}', [\MyInvoice\Action\Stock\StockAcquisitionCaseAction::class, 'detail']);
+            $g->post  ('/acquisition-cases',             [\MyInvoice\Action\Stock\StockAcquisitionCaseAction::class, 'save']);
+            $g->post  ('/acquisition-cases/{id:[0-9]+}/confirm', [\MyInvoice\Action\Stock\StockAcquisitionCaseAction::class, 'confirm']);
+            $g->post  ('/acquisition-cases/{id:[0-9]+}/reviews', [\MyInvoice\Action\Stock\StockAcquisitionCaseAction::class, 'recordReview']);
+            $g->post  ('/acquisition-cases/{id:[0-9]+}/release', [\MyInvoice\Action\Stock\StockAcquisitionCaseAction::class, 'release']);
+            $g->post  ('/acquisition-cases/{id:[0-9]+}/cancel',  [\MyInvoice\Action\Stock\StockAcquisitionCaseAction::class, 'cancel']);
+            $g->get   ('/reports/cutoff',                \MyInvoice\Action\Stock\StockCutoffAction::class);
             $g->get   ('/reports/status',                [\MyInvoice\Action\Stock\StockReportAction::class, 'status']);
             $g->get   ('/reports/valuation',              [\MyInvoice\Action\Stock\StockReportAction::class, 'valuation']);
             $g->get   ('/reports/sales',                  [\MyInvoice\Action\Stock\StockReportAction::class, 'sales']);

@@ -137,11 +137,24 @@ final class ArchiveRestoreService
         'stock_item_i18n',
         'stock_levels',
         'stock_accounting_methods',
+        'stock_warehouse_accounts',
         'stock_documents',
         'stock_accounting_adjustments',
         'stock_document_lines',
         'stock_purchase_matches',
+        'stock_direct_consumption_rules',
+        'stock_tax_norms',
+        'stock_tax_assessments',
+        'stock_tax_vat_sources',
+        'stock_tax_allowance_events',
+        'stock_acquisition_invoice_rows',
+        'stock_acquisition_cases',
+        'stock_acquisition_events',
+        'stock_tax_recoveries',
+        'stock_acquisition_reviews',
         'stock_fifo_book_allocations',
+        'stock_opening_reviews',
+        'stock_delivery_cases',
         'stock_fifo_pools',
         'stock_fifo_layers',
         'stock_fifo_movements',
@@ -216,9 +229,17 @@ final class ArchiveRestoreService
         // Řádek recyklačního příspěvku (2408): typ poplatku a řádek zboží téhož dokladu, bez FK.
         'invoice_items' => ['fee_type_id' => 'stock_fee_types', 'parent_item_id' => 'invoice_items'],
         'stock_fifo_layers' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items', 'source_line_id' => 'stock_document_lines'],
+        'stock_delivery_cases' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items', 'stock_document_line_id' => 'stock_document_lines'],
         'stock_fifo_pools' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items'],
         'stock_fifo_movements' => ['source_line_id' => 'stock_document_lines'],
         'stock_fifo_book_allocations' => ['source_line_id' => 'stock_document_lines'],
+        'stock_direct_consumption_rules' => ['stock_item_id' => 'stock_items'],
+        'stock_tax_norms' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items'],
+        'stock_tax_assessments' => ['stock_document_id' => 'stock_documents', 'norm_id' => 'stock_tax_norms', 'compensation_entry_id' => 'journal_entries'],
+        'stock_tax_recoveries' => ['journal_entry_id' => 'journal_entries'],
+        'stock_tax_vat_sources' => ['stock_item_id' => 'stock_items', 'purchase_invoice_id' => 'purchase_invoices', 'purchase_invoice_item_id' => 'purchase_invoice_items'],
+        'stock_tax_allowance_events' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items', 'creation_id' => 'stock_tax_allowance_events',
+            'journal_entry_id' => 'journal_entries', 'stock_document_id' => 'stock_documents'],
     ];
 
     /** Tabulky bez sloupce `id` (PK = supplier_id / kompozit) — bez id-mapy. */
@@ -781,6 +802,19 @@ final class ArchiveRestoreService
     }
 
     /** Nové id typu/hodnoty dimenze: přemapované z archivu, nebo ověřené sdílené id skupiny. */
+    private function remapStockDimensions(array $dimensions): array
+    {
+        $mapped = [];
+        foreach ($dimensions as $typeId => $valueId) {
+            $targetType = $this->dimensionRef('dimension_types', $typeId);
+            $targetValue = $this->dimensionRef('dimension_values', $valueId);
+            if ($targetType !== null && $targetValue !== null) {
+                $mapped[$targetType] = $targetValue;
+            }
+        }
+        return $mapped;
+    }
+
     private function dimensionRef(string $table, mixed $old): ?int
     {
         if ($old === null) {
@@ -892,6 +926,20 @@ final class ArchiveRestoreService
         $nonFk = self::NONFK_REFS[$table] ?? [];
 
         foreach ($row as $col => $val) {
+            if ($table === 'stock_document_lines' && $val !== null && in_array($col, ['accounting_dimensions', 'accounting_posting_plan'], true)) {
+                $data = json_decode((string) $val, true, 512, JSON_THROW_ON_ERROR);
+                if ($col === 'accounting_dimensions') {
+                    $data = $this->remapStockDimensions($data);
+                } else {
+                    $data['dims'] = $this->remapStockDimensions($data['dims'] ?? []);
+                    foreach ($data['resolved_dimensions'] ?? [] as $side => $dims) {
+                        $data['resolved_dimensions'][$side] = $this->remapStockDimensions($dims);
+                    }
+                }
+                $cols[] = $col;
+                $vals[] = json_encode($data, JSON_THROW_ON_ERROR);
+                continue;
+            }
             if ($table === 'other_item_schedules' && $col === 'template_json') {
                 $template = json_decode((string) $val, true, 512, JSON_THROW_ON_ERROR);
                 if (!is_array($template)) {
@@ -1030,6 +1078,7 @@ final class ArchiveRestoreService
     {
         $columns = match ($table) {
             'stock_document_lines' => ['tracking_input_json'],
+            'stock_tax_assessments' => ['document_snapshot'],
             'product_sets', 'product_set_revisions' => ['definition_json'],
             'product_assemblies' => ['definition_json', 'components_json'],
             'sales_order_lines' => ['product_snapshot', 'component_snapshot'],
@@ -1050,7 +1099,7 @@ final class ArchiveRestoreService
             'stock_item_id' => 'stock_items', 'item_id' => 'stock_items',
             'warehouse_id' => 'warehouses', 'warehouse_to_id' => 'warehouses',
             'order_id' => 'sales_orders', 'invoice_id' => 'invoices',
-            'invoice_item_id' => 'invoice_items',
+            'invoice_item_id' => 'invoice_items', 'stock_document_id' => 'stock_documents', 'stock_document_line_id' => 'stock_document_lines',
             'issue_document_line_id' => 'stock_document_lines',
             'task_id' => 'fulfillment_tasks', 'task_line_id' => 'fulfillment_task_lines',
             'stock_tracking_unit_id' => 'stock_tracking_units',
@@ -1223,6 +1272,8 @@ final class ArchiveRestoreService
         $docMap = [
             'stock' => 'stock_documents',
             'stock_adjustment' => 'stock_accounting_adjustments',
+            'stock_tax' => 'stock_tax_allowance_events',
+            'stock_acquisition' => 'stock_acquisition_events',
             'invoice' => 'invoices',
             'purchase_invoice' => 'purchase_invoices',
             'other_item' => 'other_items',

@@ -83,20 +83,28 @@ final class StockAccountingMovementsTest extends StockTestCase
         self::assertSame(['qtyT' => 20000, 'valueC' => 260000], $this->level($supplier, $warehouse, $item));
     }
 
-    private function postedFreight(int $supplier): array
+    public function testAccountingWebhookRequiresExplicitOptInAndPreservesAdjustmentRevision(): void
     {
-        $vendor = $this->client($supplier);
-        $invoice = $this->purchaseInvoice($supplier, $vendor, ['issue_date' => '2099-01-10']);
-        $service = $this->purchaseInvoiceItem($invoice, null, '1.000', 200);
+        $supplier = $this->company(true);
+        $warehouse = $this->warehouse($supplier);
+        $item = $this->item($supplier, 'EVENT');
         $pdo = $this->db->pdo();
-        $pdo->prepare("UPDATE purchase_invoice_items SET expense_kind = 'service' WHERE id = ?")->execute([$service]);
-        $this->container->get(PostingService::class)->postDocument($supplier, 'purchase_invoice', $invoice, [
-            ['account_code' => '518', 'side' => 'debit', 'amount' => '200.00'],
-            ['account_code' => '321', 'side' => 'credit', 'amount' => '200.00'],
-        ], ['entry_date' => '2099-01-10', 'posted_by' => $this->userId]);
-
-        return [['amount' => '200.00', 'description' => 'Doložená syntetická doprava', 'allocation' => 'by_value',
-            'purchase_invoice_id' => $invoice, 'purchase_invoice_item_id' => $service]];
+        $pdo->prepare("INSERT INTO webhook_endpoints (supplier_id, name, url, secret_enc, event_types)
+            VALUES (?, 'TEST', 'https://receiver.example.test', '', JSON_ARRAY('stock_document.accounting'))")->execute([$supplier]);
+        $this->receiveStock($supplier, $warehouse, $item, '1', 105);
+        $pdo->prepare('UPDATE supplier SET stock_a_integrations = 1 WHERE id = ?')->execute([$supplier]);
+        $receipt = $this->receiveStock($supplier, $warehouse, $item, '10', 100);
+        $costs = $this->postedFreight($supplier);
+        $this->documents->updateBookLandedCosts($supplier, $receipt['id'], $costs, $this->userId, 0);
+        $this->documents->updateBookLandedCosts($supplier, $receipt['id'], $costs, $this->userId, 1);
+        $this->documents->reverse($supplier, $receipt['id'], [], $this->userId);
+        $events = $pdo->prepare("SELECT body_json FROM webhook_deliveries WHERE supplier_id = ? ORDER BY id");
+        $events->execute([$supplier]);
+        $payloads = array_map(static fn ($row) => json_decode($row, true), $events->fetchAll(PDO::FETCH_COLUMN));
+        self::assertSame(['post', 'adjust', 'reverse'], array_column($payloads, 'accounting_operation'));
+        self::assertSame([0, 1, 1], array_column($payloads, 'accounting_revision'));
+        self::assertSame([$receipt['id']], array_values(array_unique(array_column($payloads, 'stock_document_id'))));
+        self::assertCount(3, array_unique(array_column($payloads, 'journal_entry_id')));
     }
 
     public function testLinkedFreightUsesTheOriginalExpenseAndCanBeReversed(): void
@@ -105,9 +113,25 @@ final class StockAccountingMovementsTest extends StockTestCase
         $warehouse = $this->warehouse($supplier);
         $item = $this->item($supplier, 'FREIGHT');
         $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE supplier SET dimensions_enabled = 1 WHERE id = ?')->execute([$supplier]);
+        $pdo->prepare("INSERT INTO dimension_types (supplier_id, code, name) VALUES (?, 'FREIGHT', 'Doprava')")
+            ->execute([$supplier]);
+        $dimensionType = (int) $pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO dimension_values (supplier_id, type_id, code, name) VALUES (?, ?, 'ROAD', 'Silnice')")
+            ->execute([$supplier, $dimensionType]);
+        $dimensionValue = (int) $pdo->lastInsertId();
         $receipt = $this->receiveStock($supplier, $warehouse, $item, '10', 100);
         $costs = $this->postedFreight($supplier);
-        $revised = $this->documents->updateBookLandedCosts($supplier, $receipt['id'], $costs, $this->userId, 0);
+        $pdo->prepare("INSERT INTO dimension_account_rules (supplier_id, dimension_type_id, account_mask, enforcement, default_value_id)
+            VALUES (?, ?, '518', 'error', ?)")->execute([$supplier, $dimensionType, $dimensionValue]);
+        $rule = (int) $pdo->lastInsertId();
+        $preview = $this->documents->previewBookLandedCosts($supplier, $receipt['id'], $costs, $this->userId, 0);
+        self::assertCount(4, $preview['rows']);
+        self::assertSame('1200.00', $preview['rows'][0]['new_amount']);
+        self::assertSame($dimensionValue, array_column($preview['rows'], 'dimensions', 'account_code')[518][0]['value_id']);
+        self::assertSame(['qtyT' => 10000, 'valueC' => 100000], $this->level($supplier, $warehouse, $item));
+        self::assertSame(0, $this->docsRepo->find($supplier, $receipt['id'])['accounting_revision']);
+        $revised = $this->documents->updateBookLandedCosts($supplier, $receipt['id'], $costs, $this->userId, 0, $preview['fingerprint']);
         self::assertSame(1, $revised['accounting_revision']);
         $entry = $pdo->prepare("SELECT CONCAT(a.account_code, ':', l.side), SUM(l.amount)
             FROM stock_accounting_adjustments x
@@ -122,11 +146,44 @@ final class StockAccountingMovementsTest extends StockTestCase
 
         $repeat = $this->documents->updateBookLandedCosts($supplier, $receipt['id'], $costs, $this->userId, 1);
         self::assertSame(1, $repeat['accounting_revision']);
+        $pdo->prepare('DELETE FROM dimension_account_rules WHERE supplier_id = ? AND id = ?')->execute([$supplier, $rule]);
+        $removed = $this->documents->updateBookLandedCosts($supplier, $receipt['id'], [], $this->userId, 2);
+        self::assertSame(2, $removed['accounting_revision']);
+        $restored = $this->documents->updateBookLandedCosts($supplier, $receipt['id'], $costs, $this->userId, 3);
+        self::assertSame(3, $restored['accounting_revision']);
         $reverse = $this->documents->reverse($supplier, $receipt['id'], [], $this->userId)['reversal'];
         self::assertSame([
             '131:debit' => '1200.00', '131:credit' => '200.00', '132:credit' => '1200.00', '518:debit' => '200.00',
         ], $this->entry($supplier, $reverse));
+        $dimensions = $pdo->prepare("SELECT d.dimension_value_id FROM journal_entry_line_dimensions d
+            JOIN journal_entry_lines l ON l.supplier_id = d.supplier_id AND l.id = d.line_id
+            JOIN chart_of_accounts a ON a.supplier_id = l.supplier_id AND a.id = l.account_id
+            WHERE l.supplier_id = ? AND l.entry_id = ? AND a.account_code = '518'");
+        $dimensions->execute([$supplier, $reverse['journal_entry_id']]);
+        self::assertSame($dimensionValue, $dimensions->fetchColumn());
         self::assertSame(['qtyT' => 0, 'valueC' => 0], $this->level($supplier, $warehouse, $item));
+    }
+
+    public function testLandedCostsUseWeightFrozenOnPosting(): void
+    {
+        $supplier = $this->company(true);
+        $warehouse = $this->warehouse($supplier);
+        $light = $this->item($supplier, 'LIGHT');
+        $heavy = $this->item($supplier, 'HEAVY');
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE stock_items SET weight_g = CASE id WHEN ? THEN 1000 ELSE 3000 END WHERE supplier_id = ? AND id IN (?, ?)")
+            ->execute([$light, $supplier, $light, $heavy]);
+        $draft = $this->documents->create($supplier, [
+            'doc_type' => 'receipt', 'warehouse_id' => $warehouse, 'doc_date' => '2099-01-11', 'description' => 'Příjem podle hmotnosti',
+            'lines' => [['stock_item_id' => $light, 'qty' => '1', 'unit_cost' => 100], ['stock_item_id' => $heavy, 'qty' => '1', 'unit_cost' => 100]],
+        ], $this->userId);
+        $this->documents->post($supplier, $draft['id'], $this->userId);
+        $costs = $this->postedFreight($supplier);
+        $costs[0]['allocation'] = 'by_weight';
+        $pdo->prepare('UPDATE stock_items SET weight_g = 9000 WHERE supplier_id = ? AND id = ?')->execute([$supplier, $light]);
+        $doc = $this->documents->updateBookLandedCosts($supplier, $draft['id'], $costs, $this->userId, 0);
+        self::assertSame(['50.00', '150.00'], array_column($doc['lines'], 'extra_cost'));
+        self::assertSame(['150.00', '250.00'], array_column($doc['lines'], 'value_total'));
     }
 
     public function testVapCascadesThroughWarehousesAndRevaluesCustomerReturn(): void

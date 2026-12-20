@@ -35,6 +35,7 @@ final class StoredPurchaseItemColumns
 {
     public const COLUMNS = [
         'stock_item_id',
+        'stock_direct_consumption',
         'seller_item_code',
         'item_ean',
         'intrastat_cn8_code',
@@ -90,7 +91,7 @@ final class StoredPurchaseItemColumns
         foreach ($matches as $new => $old) {
             foreach (self::COLUMNS as $column) {
                 if (!array_key_exists($column, $items[$new])) {
-                    $items[$new][$column] = $stored[$old][$column];
+                    $items[$new][$column] = $stored[$old][$column] ?? null;
                 }
             }
         }

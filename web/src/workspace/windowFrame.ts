@@ -171,7 +171,7 @@ export async function startWindowFrame(frame: WindowFrameBootstrap): Promise<voi
   let restoreTask = Promise.resolve()
   const viewKey = ref(0)
   const dataRefresh = installWindowDataRefresh({
-    path: () => router.currentRoute.value.path,
+    path: () => router.currentRoute.value.fullPath,
     visible: computed(() => paneId.value !== null),
     remount: () => { viewKey.value++ },
   })

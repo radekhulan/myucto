@@ -6653,6 +6653,24 @@
       ]
     ]
   },
+  "stock_accounting_history": {
+    "write": false,
+    "api": [
+      [
+        "GET",
+        "/api/stock/reports/accounting-history"
+      ]
+    ]
+  },
+  "stock_accounting_report": {
+    "write": false,
+    "api": [
+      [
+        "GET",
+        "/api/stock/reports/accounting"
+      ]
+    ]
+  },
   "stock_availability": {
     "write": false,
     "api": [

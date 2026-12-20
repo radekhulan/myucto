@@ -44,6 +44,9 @@ use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks;
 use MyInvoice\Service\Accounting\Vat\VatPostingAccounts;
 use MyInvoice\Service\Report\VatLedgerService;
 use MyInvoice\Service\Stock\StockAccountingMethod;
+use MyInvoice\Service\Stock\StockAcquisitionCaseGuard;
+use MyInvoice\Service\Stock\StockAcquisitionInvoiceRows;
+use MyInvoice\Service\Stock\StockUnitConverter;
 use MyInvoice\Service\Vat\VatRateResolver;
 use MyInvoice\Service\Vat\VatStatusService;
 use MyInvoice\Support\Sql\AdvanceDrawSql;
@@ -192,6 +195,8 @@ final class PostingService
      * @var array<string,array<int,string>>
      */
     private array $itemAccountTrace = [];
+
+    private array $stockAcquisitionTrace = [];
 
     private ?DimensionStamper $dimensionStamper = null;
 
@@ -671,6 +676,7 @@ final class PostingService
                 );
             }
             $periodStatuses[(int) $period['id']] = (string) $period['status'];
+            StockAcquisitionCaseGuard::assertUnclaimedBridge($pdo, $supplierId, $sourceType, $entryDate, $lines);
 
             // B8 (audit 2026-07): měkký zámek k datu (soft-close) — jemnější než celý rok.
             // Datum <= locked_until je zamčené (podané DPH přiznání / ruční zámek). Zámek je
@@ -906,6 +912,12 @@ final class PostingService
                 );
             }
 
+            if ($posted && $sourceType === 'purchase_invoice' && $sourceId !== null
+                && StockAccountingMethod::isA($pdo, $supplierId, $entryDate, currentRead: true)) {
+                $amounts = $this->stockAcquisitionTrace[$supplierId][$sourceId] ?? [];
+                (new StockAcquisitionInvoiceRows($this->db, new StockUnitConverter($this->db)))
+                    ->write($supplierId, $sourceId, $entryId, $amounts);
+            }
             if ($batchContext !== null) $batchContext->complete($this->db, (int) $sourceId);
 
             if ($ownTx) {
@@ -1214,6 +1226,14 @@ final class PostingService
         );
     }
 
+    public function reverseAcquisitionEvent(int $supplierId, int $entryId, int $eventId, array $meta): int
+    {
+        return TransactionFailure::retrying(
+            $this->db->pdo(),
+            fn (): int => $this->reverseOnce($supplierId, $entryId, $meta, acquisitionEventId: $eventId),
+        );
+    }
+
     /**
      * Zápis, který vrací jen průvodce uzávěrkou (vrácení kroku), ne ruční storno: každý
      * zápis uzávěrky (`closing`, i skladové sloty) a otevření účtů založené aplikací
@@ -1296,7 +1316,10 @@ final class PostingService
      * @param list<int>|null $pairNos null = storno celého zápisu
      * @param array{debit_account_code:string, credit_account_code:string, line_text?:?string}|null $replacement
      */
-    private function reverseOnce(int $supplierId, int $entryId, array $meta, ?array $pairNos = null, ?array $replacement = null, bool $manual = false): int
+    private function reverseOnce(
+        int $supplierId, int $entryId, array $meta, ?array $pairNos = null, ?array $replacement = null, bool $manual = false,
+        ?int $acquisitionEventId = null,
+    ): int
     {
         $pdo = $this->db->pdo();
         $ownTx = !$pdo->inTransaction();
@@ -1326,7 +1349,7 @@ final class PostingService
         if ($original === null) {
             throw new PostingException('entry_not_found', 'Účetní zápis #' . $entryId . ' neexistuje.', 404);
         }
-        $this->guardStockPosting($supplierId, $original);
+        $this->guardStockPosting($supplierId, $original, $acquisitionEventId);
         if ($manual && self::isWizardOnlyReversal($original)) {
             throw new PostingException(
                 'closing_reversal_forbidden',
@@ -1599,15 +1622,14 @@ final class PostingService
         }
     }
 
-    private function guardStockPosting(int $supplierId, array $entry): void
+    private function guardStockPosting(int $supplierId, array $entry, ?int $acquisitionEventId = null): void
     {
-        if (in_array($entry['source_type'], ['stock', 'stock_adjustment'], true)) {
+        StockAcquisitionCaseGuard::posting($this->db->pdo(), $supplierId, $entry, $acquisitionEventId);
+        if ($entry['source_type'] === 'stock_tax') {
             throw new PostingException('stock_posting_managed', 'Pohyb zásob a jeho ocenění opravte ve skladu.', 409);
         }
-        if ($entry['source_type'] === 'purchase_invoice' && !empty($entry['source_id'])) {
-            \MyInvoice\Service\PurchaseInvoice\PurchaseItemReferences::guardStockAcquisitionCancellation(
-                $this->db->pdo(), $supplierId, (int) $entry['source_id'],
-            );
+        if (\MyInvoice\Service\Stock\Tax\StockTaxGuard::compensationInUse($this->db, $supplierId, (int) $entry['id'])) {
+            throw new PostingException('stock_tax_compensation_in_use', 'Před změnou zápisu zrušte schválenou náhradu zásob nebo související posouzení.', 409);
         }
     }
 
@@ -2437,7 +2459,8 @@ final class PostingService
     public function buildFromPurchaseInvoice(int $supplierId, int $purchaseInvoiceId, array $opts = [], ?string &$documentSaldo = null, ?array &$acquisitionItems = null): array
     {
         $documentSaldo = null;
-        unset($this->itemAccountTrace['purchase_invoice|' . $purchaseInvoiceId]);
+        $acquisitionItems = [];
+        unset($this->itemAccountTrace['purchase_invoice|' . $purchaseInvoiceId], $this->stockAcquisitionTrace[$supplierId][$purchaseInvoiceId]);
         $pi = $this->fetchDocHeader('purchase_invoices', $supplierId, $purchaseInvoiceId);
         if ($pi === null) {
             throw new PostingException('entry_not_found', 'Přijatá faktura #' . $purchaseInvoiceId . ' neexistuje.', 404);
@@ -2525,9 +2548,11 @@ final class PostingService
                         . 'rozúčtování DPH podle druhu plnění. Takové vyúčtování zálohy se automaticky neúčtuje, zaúčtujte ho ručně.',
                 );
             }
-            return $this->buildAllocatedPurchaseInvoiceLines(
+            $lines = $this->buildAllocatedPurchaseInvoiceLines(
                 $supplierId, $pi, $allocations, $opts, $documentSaldo, $stockItems, $acquisitionItems,
             );
+            $this->stockAcquisitionTrace[$supplierId][$purchaseInvoiceId] = $acquisitionItems;
+            return $lines;
         }
 
         if ($vatDeduction === 'full' || $isRc) {
@@ -2703,6 +2728,7 @@ final class PostingService
         // zúčtování skutečně zaplacené zálohy 321 MD / 314 D (self-balanced pár).
         $documentSaldo = $payable;
         $this->appendAdvanceSettlementPurchase($supplierId, $pi, $lines, $payable, $entryDate, $deduction);
+        $this->stockAcquisitionTrace[$supplierId][$purchaseInvoiceId] = $acquisitionItems;
 
         return $lines;
     }
@@ -3337,9 +3363,20 @@ final class PostingService
     private function purchaseStockAccounts(int $supplierId, int $purchaseInvoiceId, string $entryDate, bool $currentRead): array
     {
         $pdo = $this->db->pdo();
-        if (!StockAccountingMethod::isA($pdo, $supplierId, $entryDate, $currentRead)) {
-            return [];
+        $methodA = StockAccountingMethod::isA($pdo, $supplierId, $entryDate, $currentRead);
+        $direct = $pdo->prepare("SELECT l.id,l.stock_item_id,l.purchase_order_line_id,p.document_kind FROM purchase_invoice_items l
+            JOIN purchase_invoices p ON p.id=l.purchase_invoice_id
+            WHERE p.supplier_id=? AND p.id=? AND l.stock_direct_consumption=1");
+        $direct->execute([$supplierId, $purchaseInvoiceId]);
+        $directItems = [];
+        foreach ($direct->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            if (!$methodA || $row['document_kind'] !== 'invoice' || $row['purchase_order_line_id'] !== null
+                || !\MyInvoice\Service\Stock\StockDirectConsumption::permitted($pdo, $supplierId, (int) $row['stock_item_id'], $entryDate)) {
+                throw new PostingException('stock_direct_consumption_unavailable', 'Pro tuto položku není k datu účtování schválená přímá spotřeba.', 409);
+            }
+            $directItems[(int) $row['id']] = true;
         }
+        if (!$methodA) return [];
 
         $stmt = $pdo->prepare(
             'SELECT l.id, l.description, l.expense_kind, p.is_fixed_asset OR l.is_fixed_asset AS is_fixed_asset,
@@ -3374,6 +3411,10 @@ final class PostingService
                     . ' má rozporné označení zásoby, služby, majetku nebo skladové karty objednávky.', 422);
             }
 
+            if (isset($directItems[(int) $row['id']])) {
+                $items[(int) $row['id']] = ['account_code' => '501', 'synthetic' => '501', 'stock_item_id' => (int) $row['stock_item_id'], 'direct_consumption' => true];
+                continue;
+            }
             $synthetic = $type === 'material' ? '111' : '131';
             $code = $lookup[$type] ??= $this->stockAcquisitionAccountCode($supplierId, $type, $entryDate, $currentRead);
             $items[(int) $row['id']] = ['account_code' => $code, 'synthetic' => $synthetic, 'stock_item_id' => (int) $row['stock_item_id']];
@@ -3413,7 +3454,7 @@ final class PostingService
             $grouped[$code] = round(($grouped[$code] ?? 0.0) + $amount, 2);
         }
         foreach ($stockItems as $id => $stock) {
-            if (array_key_exists($id, $amounts)) {
+            if (empty($stock['direct_consumption']) && array_key_exists($id, $amounts)) {
                 $acquisitionItems[$id] = ['account_code' => $stock['account_code'], 'amount' => $amounts[$id], 'stock_item_id' => $stock['stock_item_id']];
             }
         }

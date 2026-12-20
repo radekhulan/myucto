@@ -7,8 +7,11 @@ import cs from '@/i18n/cs.json'
 
 const api = vi.hoisted(() => ({
   getStockAccountingMethod: vi.fn(),
+  previewStockAccountingMethod: vi.fn(),
   updateStockAccountingMethod: vi.fn(),
 }))
+vi.mock('@/components/stock/StockAnalyticsSettings.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/settings/StockDirectConsumptionSettings.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/api/settings', () => ({ settingsApi: api }))
 vi.mock('@/composables/useDemoMode', () => ({ useDemoMode: () => ({ blockDemoMutation: () => false }) }))
 
@@ -26,7 +29,7 @@ function render(props: Partial<InstanceType<typeof StockAccountingMethodSettings
     props: { supplierId: 7, canChange: true, ...props },
     global: {
       plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs } })],
-      stubs: { RouterLink: true, ConfirmDialog: { template: '<button data-test="confirm" @click="$emit(\'confirm\')" />' } },
+      stubs: { StockDirectConsumptionSettings: true, StockAnalyticsSettings: true, RouterLink: true, ConfirmDialog: { template: '<button data-test="confirm" @click="$emit(\'confirm\')" />' } },
     },
   })
 }
@@ -35,6 +38,8 @@ describe('StockAccountingMethodSettings', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     api.getStockAccountingMethod.mockResolvedValue(initial)
+    api.previewStockAccountingMethod.mockResolvedValue({ supplier_id: 7, method: 'A', starts_on: '2099-07-01', as_of: '2099-06-30',
+      rows: [], accounts: {}, blocked: false, hash: 'checked' })
   })
 
   it('explains both options and saves a planned A transition with the expected company and revision', async () => {
@@ -48,14 +53,49 @@ describe('StockAccountingMethodSettings', () => {
     expect(wrapper.text()).toContain('Příjemky převedou hodnotu na účty zásob')
     expect(wrapper.get('[data-test="stock-method-current"]').text()).toContain('způsob B')
     await wrapper.get('[data-test="stock-method-A"]').setValue(true)
+    expect(wrapper.get('[data-test="stock-method-save"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="stock-method-preview"]').trigger('click')
+    await flushPromises()
     await wrapper.get('[data-test="stock-method-save"]').trigger('click')
     expect(api.updateStockAccountingMethod).not.toHaveBeenCalled()
     await wrapper.get('[data-test="confirm"]').trigger('click')
     await flushPromises()
-    expect(api.updateStockAccountingMethod).toHaveBeenCalledWith(7, '2099-07-01', 'A', 'r1')
+    expect(api.updateStockAccountingMethod).toHaveBeenCalledWith(7, '2099-07-01', 'A', 'r1',
+      { analytics: false, settlements: false, tax: false, fulfillment: false, integrations: false, consumption: false }, '', 'checked')
     expect(wrapper.text()).toContain('Naplánováno od')
     expect(wrapper.get('[data-test="stock-method-current"]').text()).toContain('způsob B')
     expect(wrapper.emitted('loaded')).toEqual([[false], [true]])
+  })
+
+  it('shows only enabled workflows as tabs and switches between both sections', async () => {
+    api.getStockAccountingMethod.mockResolvedValue({ ...initial, method: 'A',
+      history: [{ starts_on: '2099-07-01', method: 'A' }],
+      features: { analytics: true, settlements: false, tax: false, fulfillment: false, integrations: false, consumption: true } })
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.findAll('[role="tab"]')).toHaveLength(2)
+    const tab = wrapper.findAll('[role="tab"]')[1]!
+    await tab.trigger('click')
+    expect(tab.attributes('aria-selected')).toBe('true')
+    await wrapper.get('[data-test="stock-feature-consumption"]').trigger('click')
+    expect(wrapper.findAll('[role="tab"]')).toHaveLength(1)
+    expect(wrapper.get('[role="tab"]').attributes('aria-selected')).toBe('true')
+  })
+
+  it('hides options for B and stops the change on an unresolved stock difference', async () => {
+    api.previewStockAccountingMethod.mockResolvedValue({ supplier_id: 7, method: 'A', starts_on: '2099-07-01',
+      as_of: '2099-06-30', rows: [], accounts: {}, invalid_positions: 1, blocked: true })
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.find('[role="switch"]').exists()).toBe(false)
+    await wrapper.get('[data-test="stock-method-A"]').setValue(true)
+    expect(wrapper.findAll('[role="switch"]')).toHaveLength(6)
+    await wrapper.get('[data-test="stock-method-preview"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('vyrovnejte rozdíly')
+    expect(wrapper.get('[data-test="stock-method-save"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="stock-method-B"]').setValue(true)
+    expect(wrapper.find('[data-test="stock-transition"]').exists()).toBe(false)
   })
 
   it('disables the A option when the selected period is in framework 504', async () => {
@@ -72,6 +112,9 @@ describe('StockAccountingMethodSettings', () => {
     const wrapper = render()
     await flushPromises()
     await wrapper.get('[data-test="stock-method-A"]').setValue(true)
+    expect(wrapper.get('[data-test="stock-method-save"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="stock-method-preview"]').trigger('click')
+    await flushPromises()
     await wrapper.get('[data-test="stock-method-save"]').trigger('click')
     await wrapper.get('[data-test="confirm"]').trigger('click')
     await flushPromises()

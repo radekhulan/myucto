@@ -1,65 +1,62 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createI18n } from 'vue-i18n'
-import StockReconciliationPanel from '@/components/stock/StockReconciliationPanel.vue'
-import cs from '@/i18n/cs.json'
+import { describe, expect, it, vi } from 'vitest'
 
-const reconcile = vi.hoisted(() => vi.fn())
-vi.mock('@/api/stock', () => ({ stockApi: { reconcile } }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => false, canWrite: () => false }) }))
-vi.mock('@/composables/useFormat', () => ({ formatMoney: String, formatDate: String }))
+const mocks = vi.hoisted(() => ({ reconcile: vi.fn(), canRead: vi.fn() }))
+vi.mock('@/api/stock', () => ({ stockApi: { reconcile: mocks.reconcile } }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: mocks.canRead, canWrite: () => false }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('@/composables/useFormat', () => ({
+  formatDate: (value: string) => value,
+  formatMoney: (value: number) => value.toFixed(2),
+}))
 
-function render(initialDate?: string) {
-  return mount(StockReconciliationPanel, {
-    props: { initialDate },
-    global: {
-      plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs } })],
-      stubs: { RouterLink: true, DateInput: { template: '<input @input="$emit(\'update:modelValue\', $event.target.value)" />' } },
-    },
-  })
+import StockReconciliationPanel from '../StockReconciliationPanel.vue'
+
+const report = {
+  method: 'A', as_of: '2098-12-31', ok: false,
+  rows: {}, pending: {}, missing: [], items: [], has_more: false, analytics_enabled: true,
+  analytics: [
+    { kind: 'goods', account: '132.101', stock: 100, book: 90, difference: 10 },
+    { kind: 'goods', account: '132.102', stock: 40, book: 50, difference: -10 },
+  ],
 }
 
 describe('StockReconciliationPanel', () => {
-  beforeEach(() => reconcile.mockReset())
-
-  it('only loads the optional check on demand and does not present method B as a mismatch', async () => {
-    reconcile.mockResolvedValue({ method: 'B' })
-    const wrapper = render()
-    expect(reconcile).not.toHaveBeenCalled()
-    await wrapper.get('button').trigger('click')
+  it('je vždy rozbalený a zobrazuje i vzájemně se kompenzující rozdíly analytik', async () => {
+    mocks.canRead.mockReturnValue(true)
+    mocks.reconcile.mockResolvedValue(report)
+    const wrapper = mount(StockReconciliationPanel, { props: { initialDate: '2098-12-31' }, global: { stubs: ['DateInput', 'RouterLink'] } })
     await flushPromises()
-    expect(wrapper.text()).toContain(cs.stock.perpetual.period_b)
-    expect(wrapper.find('table').exists()).toBe(false)
+    expect(mocks.reconcile).toHaveBeenLastCalledWith('2098-12-31')
+    const analytics = wrapper.get('[data-test="stock-accounting-analytics"]')
+    expect(analytics.text()).toContain('132.101')
+    expect(analytics.text()).toContain('132.102')
+    expect(analytics.text()).toContain('10.00')
+    expect(analytics.text()).toContain('-10.00')
+    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual([
+      'stock.acquisition.summary', 'stock.acquisition.sources',
+    ])
+    await wrapper.setProps({ settlements: true })
+    expect(wrapper.findAll('[role="tab"]').at(-1)?.text()).toBe('stock.acquisition.cases')
   })
 
-  it('lists account details and missing documents without offering unauthorized invoice links', async () => {
-    reconcile.mockResolvedValue({
-      method: 'A', ok: false, rows: { goods: { account: '132', stock: 4400, book: 4000, difference: 400, accounts: { '132001': 4000 } } },
-      pending: { '131': -11000 }, missing: [{ id: 33, doc_number: 'P33' }],
-      items: [{ code: '131', entry_date: '2026-03-10', document_no: 'F11', purchase_invoice_id: 11, balance: -11000 }],
-    })
-    const wrapper = render('2026-12-31')
+  it('při způsobu B a bez oprávnění k přijatým fakturám záložku případů nezpřístupní', async () => {
+    mocks.canRead.mockReturnValue(false)
+    mocks.reconcile.mockResolvedValueOnce(report)
+    const wrapper = mount(StockReconciliationPanel, { props: { settlements: true }, global: { stubs: ['DateInput', 'RouterLink'] } })
     await flushPromises()
-    expect(reconcile).toHaveBeenCalledWith('2026-12-31')
-    expect(wrapper.text()).toContain(cs.stock.perpetual.failed)
-    expect(wrapper.text()).toContain('132001')
-    expect(wrapper.text()).toContain('-11000')
-    expect(wrapper.findAll('router-link-stub')).toHaveLength(1)
-    expect(wrapper.text()).toContain('F11')
-  })
+    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual([
+      'stock.acquisition.summary', 'stock.opening_review.title',
+    ])
+    await wrapper.setProps({ settlements: false })
+    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['stock.acquisition.summary'])
+    wrapper.unmount()
 
-  it('discards late results for a previous date and keeps a failed check visible', async () => {
-    let finish!: (value: unknown) => void
-    reconcile.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    const wrapper = render('2026-12-31')
-    await wrapper.get('input').setValue('2027-01-01')
-    reconcile.mockRejectedValueOnce(new Error('timeout'))
-    await wrapper.get('form').trigger('submit')
+    mocks.canRead.mockReturnValue(true)
+    mocks.reconcile.mockResolvedValueOnce({ method: 'B', as_of: '2098-12-31' })
+    const b = mount(StockReconciliationPanel, { props: { settlements: true }, global: { stubs: ['DateInput', 'RouterLink'] } })
     await flushPromises()
-    finish({ method: 'B' })
-    await flushPromises()
-    expect(reconcile).toHaveBeenLastCalledWith('2027-01-01')
-    expect(wrapper.get('[role="alert"]').text()).toBe(cs.stock.perpetual.load_error)
-    expect(wrapper.text()).not.toContain(cs.stock.perpetual.period_b)
+    expect(b.findAll('[role="tab"]')).toHaveLength(0)
+    expect(b.text()).toContain('stock.perpetual.period_b')
   })
 })

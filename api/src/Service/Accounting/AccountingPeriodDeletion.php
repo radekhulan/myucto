@@ -61,6 +61,7 @@ final class AccountingPeriodDeletion
         'property_opening_batches'                 => ['period_id'],
         'property_opening_heads'                   => ['period_id'],
         'property_service_settlement_applications' => ['period_id'],
+        'stock_acquisition_reviews'                => ['affected_period_id', 'followup_period_id'],
     ];
 
     public function __construct(

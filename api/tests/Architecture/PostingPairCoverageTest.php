@@ -96,6 +96,8 @@ final class PostingPairCoverageTest extends TestCase
             'Service/Accounting/Closing/ClosingService.php::runProfitDistribution::prepareDocumentLines' => ['shape' => 'grouped', 'test' => self::PAIRER . '::testPairGroupKeepsGroupsApartAndIsDroppedFromOutput'],
             'Service/Accounting/Closing/ClosingService.php::runProvisions::postDocument' => ['shape' => 'hub', 'test' => $hub],
             'Service/Accounting/Closing/ClosingService.php::runSmallAssetAccrual::postDocument' => ['shape' => 'one', 'test' => 'Integration\Accounting\ClosingSmallAssetAccrualTest::testSingleEntryFormPostsFlatPctWithCreditNoteOnOtherCostCenter'],
+            'Service/Stock/StockAcquisitionCases.php::appendEvent::postDocument' => ['shape' => 'one', 'test' => 'Integration\Stock\StockAcquisitionCasesTest::testTransitIsReleasedByTwoPhysicalReceiptsInNextYear'],
+            'Service/Stock/Tax/StockTaxRegister.php::postAllowance::postDocument' => ['shape' => 'one', 'test' => 'Integration\Stock\StockTaxEvidenceTest::testAllowanceIsPostedAgainstSpecificStockAndCanBePartiallyReleased'],
             'Service/Stock/StockAccountingPosting.php::post::postDocument' => ['shape' => 'grouped', 'test' => 'Integration\Stock\StockClosingTest::testMixedReceiptPreservesAccountingPairs'],
             'Service/Accounting/Closing/ClosingService.php::runStockValuation::postDocument' => ['shape' => 'grouped', 'test' => self::AUTO . '::testClosingEntryIsPairedByConsecutiveGroups'],
             'Service/Accounting/Closing/SecuritiesDebt504Workflow.php::execute::postDocument' => ['shape' => 'out', 'reason' => 'dluhové cenné papíry rámce 504'],

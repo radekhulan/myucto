@@ -184,7 +184,7 @@ final class DphBookBuilder
         // registrace patří do posledního období registrace, kdy stav k poslednímu dni
         // období už může být „neplátce".
         if ($dimension === null) {
-            $this->appendSection79Corrections($sections, $supplierId, $start, $end);
+            $this->appendLine45Corrections($sections, $supplierId, $start, $end);
         }
 
         // Convert sections asociativní mapy → indexované pole, seřazené.
@@ -431,16 +431,18 @@ final class DphBookBuilder
      *
      * @param array<string,array<string,mixed>> $sections by-ref
      */
-    private function appendSection79Corrections(array &$sections, int $supplierId, string $start, string $end): void
+    private function appendLine45Corrections(array &$sections, int $supplierId, string $start, string $end): void
     {
-        foreach ($this->section79->preview($supplierId, $start, $end) as $item) {
-            if (!$item['applies'] || round((float) $item['amount'], 2) == 0.0) {
+        $registration = $this->section79->preview($supplierId, $start, $end);
+        $stock = $this->ledger->stockSection77Corrections($supplierId, $start, $end);
+        foreach ([...$registration, ...$stock] as $item) {
+            if (!($item['applies'] ?? true) || round((float) $item['amount'], 2) == 0.0) {
                 continue;
             }
             $vat = (float) $item['amount'];
             $cls = [
                 'code'                  => '',
-                'label'                 => 'Korekce odpočtu §79',
+                'label'                 => 'Vyrovnání a korekce odpočtu',
                 'dphdp3_line'           => '45',
                 'dphdp3_line_secondary' => null,
                 'kh_section'            => null,
@@ -458,9 +460,11 @@ final class DphBookBuilder
                 'claim_date'              => null,
                 'claim_basis'             => null,
                 'received_at'             => null,
-                'description'             => ($item['kind'] === 'registration'
-                    ? 'Odpočet při registraci §79 - '
-                    : 'Snížení odpočtu při zrušení registrace §79a - ') . $item['label'],
+                'description'             => match ($item['kind'] ?? null) {
+                    'registration' => 'Odpočet při registraci §79 - ',
+                    'deregistration' => 'Snížení odpočtu při zrušení registrace §79a - ',
+                    default => 'Vyrovnání odpočtu §77 - ',
+                } . $item['label'],
                 'counterparty_name'       => '',
                 'counterparty_dic'        => '',
                 'vat_classification_code' => null,

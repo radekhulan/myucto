@@ -64,7 +64,61 @@ final class StockReportAction
         private readonly StockValueTrendService $valueTrend,
         private readonly StockValueTrendPdfRenderer $valueTrendPdf,
         private readonly StockAccountingReconciliation $reconciliation,
+        private readonly \MyInvoice\Service\Stock\StockOpeningReview $reviews,
     ) {}
+
+    public function openingReviews(Request $request, Response $response): Response
+    {
+        $sid = $this->currentSupplierId($request);
+        $write = $request->getMethod() === 'POST';
+        if (!$this->guardStockEnabled($this->db, $sid, $response, $err)
+            || !$this->requirePermission($request, $response, 'stock', AccessLevel::READ, $err)
+            || !$this->requirePermission($request, $response, 'accounting', AccessLevel::READ, $err)
+            || ($write && !$this->requirePermission($request, $response, 'accounting.journal.post', AccessLevel::WRITE, $err))) {
+            return $err;
+        }
+        $input = $write ? (array) $request->getParsedBody() : $request->getQueryParams();
+        try {
+            return Json::ok($response, $this->reviews->read($sid, is_string($input['date'] ?? null) ? $input['date'] : '',
+                $write ? $input : null, $this->userId($request)));
+        } catch (StockException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        }
+    }
+
+    public function accountingHistory(Request $request, Response $response): Response
+    {
+        $sid = $this->currentSupplierId($request);
+        if (!$this->guardStockEnabled($this->db, $sid, $response, $err)
+            || !$this->requirePermission($request, $response, 'stock', AccessLevel::READ, $err)
+            || !$this->requirePermission($request, $response, 'accounting', AccessLevel::READ, $err)) {
+            return $err;
+        }
+        if (!\MyInvoice\Service\Stock\StockAccountingFeatures::enabled($this->db->pdo(), $sid, 'integrations')) {
+            return Json::error($response, 'stock_integrations_disabled', 'Povolte účetní údaje skladu v integracích.', 403);
+        }
+        $params = $request->getQueryParams();
+        $calendar = $this->db->pdo()->prepare('SELECT method, starts_on FROM stock_accounting_methods WHERE supplier_id = ? ORDER BY starts_on');
+        $calendar->execute([$sid]);
+        $result = ['history' => $calendar->fetchAll(\PDO::FETCH_ASSOC)];
+        if (!array_key_exists('document_id', $params)) return Json::ok($response, $result);
+        $id = filter_var($params['document_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (!$id) return Json::error($response, 'validation_failed', 'Zvolte skladový doklad.', 422);
+        $stmt = $this->db->pdo()->prepare("SELECT d.id, d.doc_number, d.doc_date, d.status, d.journal_entry_id,
+                d.accounting_revision, d.reversal_document_id, r.journal_entry_id AS reversal_entry_id
+            FROM stock_documents d LEFT JOIN stock_documents r ON r.supplier_id = d.supplier_id AND r.id = d.reversal_document_id
+            WHERE d.supplier_id = ? AND d.id = ? AND d.status IN ('posted','reversed')");
+        $stmt->execute([$sid, $id]);
+        $doc = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if (!$doc || !StockAccountingMethod::isA($this->db->pdo(), $sid, $doc['doc_date'])) {
+            return Json::error($response, 'not_found', 'Provedený doklad způsobu A nebyl nalezen.', 404);
+        }
+        $stmt = $this->db->pdo()->prepare('SELECT revision, journal_entry_id, old_amount, new_amount
+            FROM stock_accounting_adjustments WHERE supplier_id = ? AND document_id = ? AND revision <= ? ORDER BY revision');
+        $stmt->execute([$sid, $id, $doc['accounting_revision']]);
+        $result['document'] = $doc + ['adjustments' => $stmt->fetchAll(\PDO::FETCH_ASSOC)];
+        return Json::ok($response, $result);
+    }
 
     public function accountingCalendar(Request $request, Response $response): Response
     {
@@ -90,14 +144,36 @@ final class StockReportAction
         if (!is_string($date) || !\MyInvoice\Http\IsoDate::isValid($date)) {
             return Json::error($response, 'validation_failed', 'Zadejte platné datum kontroly.', 422);
         }
+        $csv = ($request->getQueryParams()['format'] ?? null) === 'csv';
+        $external = $request->getAttribute('api.versioned') || RequestAuthorization::isBearerAuth($request);
+        if (!$external && ($request->getQueryParams()['options'] ?? null) === '1') {
+            $stmt = $this->db->pdo()->prepare("SELECT stock_a_analytics, stock_a_settlements, stock_a_tax, stock_a_fulfillment,
+                stock_a_integrations, stock_a_consumption FROM supplier WHERE id = ? AND accounting_enabled = 1 AND accounting_mode = 'double_entry'
+                AND EXISTS (SELECT 1 FROM stock_accounting_methods WHERE supplier_id = supplier.id AND method = 'A')");
+            $stmt->execute([$supplierId]);
+            $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+            return Json::ok($response, ['supplier_id' => $supplierId, 'features' => $row
+                ? \MyInvoice\Service\Stock\StockAccountingFeatures::fromRow($row) : null]);
+        }
         if (!StockAccountingMethod::isA($this->db->pdo(), $supplierId, $date)) {
+            if ($csv) return Json::error($response, 'stock_method_a_required', 'Kontrolní export vyžaduje způsob A.', 409);
             return Json::ok($response, ['method' => 'B', 'as_of' => $date]);
+        }
+        if ($external && !\MyInvoice\Service\Stock\StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'integrations')) {
+            return Json::error($response, 'stock_integrations_disabled', 'Povolte účetní údaje skladu v integracích v nastavení firmy.', 403);
         }
         $period = (new AccountingPeriodRepository($this->db))->findForDate($supplierId, $date);
         if ($period === null) {
             return Json::error($response, 'period_not_found', 'Pro zvolené datum není založené účetní období.', 422);
         }
         try {
+            if ($csv) {
+                if (!$this->requirePermission($request, $response, 'purchase_invoices', AccessLevel::READ, $err)) return $err;
+                $export = new \MyInvoice\Service\Stock\StockReconciliationExport($this->reconciliation);
+                return $response->withBody($export->csv($supplierId, $period, $date))
+                    ->withHeader('Content-Type', 'text/csv; charset=utf-8')
+                    ->withHeader('Content-Disposition', 'attachment; filename="kontrola-zasob-' . $date . '.csv"');
+            }
             $data = $this->reconciliation->report($supplierId, $period, $date);
             if (!RequestAuthorization::allows($request, 'purchase_invoices', AccessLevel::READ)) {
                 foreach ($data['items'] as &$item) {

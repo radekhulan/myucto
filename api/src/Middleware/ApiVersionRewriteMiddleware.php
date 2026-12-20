@@ -46,7 +46,7 @@ final class ApiVersionRewriteMiddleware implements MiddlewareInterface
 
         if (str_starts_with($path, '/api/v1/') || $path === '/api/v1') {
             $newPath = $path === '/api/v1' ? '/api' : '/api' . substr($path, 7);
-            $request = $request->withUri($uri->withPath($newPath));
+            $request = $request->withUri($uri->withPath($newPath))->withAttribute('api.versioned', true);
         }
 
         $response = $handler->handle($request);

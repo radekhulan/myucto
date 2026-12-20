@@ -649,6 +649,7 @@
       "purchase_invoice",
       "purchase_submissions",
       "settings",
+      "stock",
       "time_billing",
       "vat_classifications",
       "vendor"
@@ -690,6 +691,7 @@
       "purchase_invoice",
       "purchase_submissions",
       "settings",
+      "stock",
       "time_billing",
       "vat_classifications",
       "vendor"
@@ -1121,9 +1123,11 @@
       "stock"
     ],
     "stock-document-new": [
+      "dimensions",
       "stock"
     ],
     "stock-document-detail": [
+      "dimensions",
       "stock"
     ],
     "stock-sales-orders": [

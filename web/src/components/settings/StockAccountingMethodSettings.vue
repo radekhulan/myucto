@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed, onActivated, ref, useId, watch } from 'vue'
+import { computed, defineAsyncComponent, onActivated, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { settingsApi, type AccountingFrameworkHistoryEntry, type StockAccountingMethod, type StockAccountingMethodState } from '@/api/settings'
+import { settingsApi, type AccountingFrameworkHistoryEntry, type StockAccountingMethod, type StockAccountingMethodState, type StockFeatures, type StockTransition } from '@/api/settings'
 import { apiErrorCode } from '@/api/errors'
+import LocalTabs from '@/components/ui/LocalTabs.vue'
+import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { useDemoMode } from '@/composables/useDemoMode'
-import { formatDate } from '@/composables/useFormat'
+import { formatDate, formatMoney, formatNumber } from '@/composables/useFormat'
 import { appIsoDate } from '@/utils/date'
 
+const StockDirectConsumptionSettings = defineAsyncComponent(() => import('@/components/settings/StockDirectConsumptionSettings.vue'))
+const StockAnalyticsSettings = defineAsyncComponent(() => import('@/components/stock/StockAnalyticsSettings.vue'))
 const props = defineProps<{
   supplierId: number
   frameworkHistory?: AccountingFrameworkHistoryEntry[]
@@ -27,6 +31,23 @@ const loading = ref(false)
 const saving = ref(false)
 const saved = ref(false)
 const confirm = ref(false)
+const inspecting = ref(false)
+const preview = ref<StockTransition>()
+const decision = ref('')
+const defaults: StockFeatures = { analytics: false, settlements: false, tax: false, fulfillment: false, integrations: false, consumption: false }
+const features = ref({ ...defaults })
+const section = ref<'analytics' | 'consumption'>('analytics')
+const sections = computed(() => [
+  ...(features.value.analytics && state.value?.features?.analytics
+    ? [{ key: 'analytics' as const, label: t('stock.analytics.title'), icon: 'book' as const }] : []),
+  ...(features.value.consumption && state.value?.features?.consumption
+    ? [{ key: 'consumption' as const, label: t('stock.settings.accounting_method.option_consumption'), icon: 'box' as const }] : []),
+])
+watch(sections, current => {
+  if (current.length && !current.some(row => row.key === section.value)) section.value = current[0]!.key
+})
+const featureKeys = Object.keys(defaults) as (keyof StockFeatures)[]
+const featureChanges = computed(() => featureKeys.some(key => features.value[key] !== (state.value?.features?.[key] ?? false)))
 let loadId = 0
 
 const today = appIsoDate()
@@ -43,12 +64,32 @@ const canUseA = computed(() => {
     && row.effective_from > from && (!nextChange || row.effective_from < nextChange))
 })
 const canEdit = computed(() => props.canChange && state.value?.stock_accounting_enabled === true
-  && Boolean(state.value.open_periods.length) && !saving.value && !loading.value)
-const canSave = computed(() => canEdit.value && !!startsOn.value && method.value !== currentForSelection.value
-  && (method.value === 'B' || canUseA.value))
+  && Boolean(state.value.open_periods.length) && !saving.value && !loading.value && !inspecting.value)
+const changed = computed(() => method.value !== currentForSelection.value)
+const canSave = computed(() => canEdit.value && !!startsOn.value && (method.value === 'B' || canUseA.value)
+  && (changed.value ? preview.value?.blocked === false : method.value === 'A' && featureChanges.value))
+
+async function inspect() {
+  const request = ++loadId
+  inspecting.value = true
+  preview.value = undefined
+  error.value = ''
+  try {
+    const result = await settingsApi.previewStockAccountingMethod(props.supplierId, startsOn.value, method.value)
+    if (request === loadId && props.supplierId === result.supplier_id && method.value === result.method
+      && startsOn.value === result.starts_on) preview.value = result
+  } catch (reason) {
+    if (request === loadId) error.value = message(apiErrorCode(reason))
+  } finally {
+    inspecting.value = false
+  }
+}
 
 function apply(result: StockAccountingMethodState, preserveDate = false) {
   state.value = result
+  features.value = { ...defaults, ...result.features }
+  decision.value = ''
+  preview.value = undefined
   emit('loaded', result.history.some(row => row.method === 'A'))
   if (!preserveDate || !result.open_periods.some(period => period.starts_on === startsOn.value)) {
     startsOn.value = (result.open_periods.find(period => period.starts_on <= today && period.ends_on >= today)
@@ -83,7 +124,12 @@ watch(() => props.supplierId, () => {
   confirm.value = false
   void load()
 }, { immediate: true })
-watch([method, startsOn], () => { saved.value = false })
+watch(startsOn, () => {
+  method.value = currentForSelection.value
+  features.value = { ...defaults, ...state.value?.features }
+  decision.value = ''
+})
+watch([method, startsOn], () => { saved.value = false; error.value = ''; preview.value = undefined; confirm.value = false })
 onActivated(() => { if (!loading.value && !saving.value) void load(true) })
 
 async function save() {
@@ -92,13 +138,15 @@ async function save() {
   saving.value = true
   error.value = ''
   try {
-    const result = await settingsApi.updateStockAccountingMethod(supplierId, startsOn.value, method.value, state.value.revision)
+    const result = await settingsApi.updateStockAccountingMethod(supplierId, startsOn.value, method.value, state.value.revision,
+      method.value === 'A' ? features.value : (state.value.features ?? defaults), decision.value, preview.value?.hash)
     if (supplierId !== props.supplierId || result.supplier_id !== supplierId) return
     apply(result, true)
     saved.value = true
   } catch (reason) {
     if (supplierId !== props.supplierId) return
     const code = apiErrorCode(reason)
+    if (changed.value) preview.value = undefined
     if (code === 'stock_method_stale') await load(true)
     error.value = message(code)
   } finally {
@@ -143,14 +191,51 @@ async function save() {
             </option>
           </select>
         </label>
+        <button v-if="changed" type="button" :class="btnOutline('primary')" :disabled="!canEdit" data-test="stock-method-preview" @click="inspect">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.search" /></svg>
+          {{ t('stock.settings.accounting_method.inspect') }}
+        </button>
+      </div>
+      <p class="text-xs text-neutral-500">{{ t('stock.settings.accounting_method.transition') }}</p>
+      <div v-if="method === 'A' && canUseA" class="space-y-2" data-test="stock-a-features">
+        <h4 class="text-sm font-semibold">{{ t('stock.settings.accounting_method.options') }}</h4>
+        <div v-for="key in featureKeys" :key="key" class="flex items-start gap-3 text-sm">
+          <ToggleSwitch v-model="features[key]" :disabled="!canEdit" :label="t(`stock.settings.accounting_method.option_${key}`)" :data-test="`stock-feature-${key}`" />
+          <span>{{ t(`stock.settings.accounting_method.option_${key}`) }}</span>
+        </div>
+      </div>
+      <div v-if="preview && changed" class="space-y-2 rounded-md border border-neutral-200 p-3 text-sm" data-test="stock-transition">
+        <h4 class="font-semibold">{{ t('stock.settings.accounting_method.balances', { date: formatDate(preview.as_of), cards: preview.cards, warehouses: preview.warehouses, valuation: preview.fifo ? 'FIFO' : t('stock.settings.accounting_method.average') }) }}</h4>
+        <p v-if="preview.provisional" class="text-warning-800">{{ t('stock.settings.accounting_method.provisional') }}</p>
+        <div class="overflow-x-auto">
+          <table class="w-full text-right tabular-nums whitespace-nowrap text-xs">
+            <thead><tr><th v-for="field in ['account', 'stock', 'book', 'difference']" :key="field" class="px-2 py-1 first:text-left">{{ t(`stock.settings.accounting_method.${field}`) }}</th></tr></thead>
+            <tbody><tr v-for="row in preview.rows" :key="row.kind" class="border-t border-neutral-100">
+              <th class="px-2 py-1 text-left">{{ row.account }}</th><td class="px-2">{{ formatMoney(row.stock) }}</td>
+              <td class="px-2">{{ formatMoney(row.book) }}</td><td class="px-2" :class="{ 'font-semibold': row.difference }">{{ formatMoney(row.difference) }}</td>
+            </tr></tbody>
+          </table>
+        </div>
+        <ul v-if="Object.keys(preview.accounts).length" class="flex flex-wrap gap-3 text-xs">
+          <li v-for="(balance, account) in preview.accounts" :key="account">{{ account }} · {{ formatMoney(balance) }}</li>
+        </ul>
+        <p v-if="preview.blocked" role="alert" class="text-danger-700">{{ t('stock.settings.accounting_method.blocked', { count: formatNumber(preview.invalid_positions) }) }}</p>
+        <label v-else class="block text-xs">{{ t('stock.settings.accounting_method.decision') }}
+          <textarea v-model.trim="decision" class="form-input mt-1 w-full" rows="2" maxlength="500" :disabled="!canEdit"></textarea>
+        </label>
+      </div>
+      <div>
         <button type="button" :class="[btnOutline('primary'), 'whitespace-nowrap']" :disabled="!canSave" data-test="stock-method-save" @click="confirm = true">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
           {{ t('stock.settings.accounting_method.save') }}
         </button>
       </div>
-      <p class="text-xs text-neutral-500">{{ t('stock.settings.accounting_method.transition') }}</p>
+      <LocalTabs v-if="method === 'A' && !changed && sections.length" v-model="section" :items="sections" :label="t('stock.settings.accounting_method.options')">
+        <StockAnalyticsSettings v-if="section === 'analytics'" :key="supplierId" />
+        <StockDirectConsumptionSettings v-else :key="supplierId" />
+      </LocalTabs>
     </template>
-    <p v-if="loading" class="text-xs text-neutral-500" role="status">{{ t('stock.settings.accounting_method.loading') }}</p>
+    <p v-if="loading || inspecting" class="text-xs text-neutral-500" role="status">{{ t('stock.settings.accounting_method.loading') }}</p>
     <p v-if="saved" class="text-sm text-success-700" role="status">{{ t('stock.settings.accounting_method.saved') }}</p>
     <p v-if="error" class="text-sm text-danger-700" role="alert">{{ error }}</p>
     <div v-if="state?.history.length" class="space-y-1">
@@ -159,16 +244,16 @@ async function save() {
         <li v-for="row in state.history" :key="row.id">
           {{ t(row.starts_on > today ? 'stock.settings.accounting_method.planned' : 'stock.settings.accounting_method.applied', {
             date: formatDate(row.starts_on), method: t(`stock.settings.accounting_method.method_${row.method}`),
-          }) }}
+          }) }} <span v-if="row.decision_note" class="break-words">{{ row.decision_note }}</span>
         </li>
       </ul>
     </div>
-    <p class="text-xs text-neutral-600">
+    <p v-if="state?.history.some(row => row.method === 'A')" class="text-xs text-neutral-600">
       {{ t('stock.settings.accounting_method.reconciliation') }}
       <RouterLink :to="{ name: 'stock-reports' }" class="text-primary-700 underline">{{ t('stock.settings.accounting_method.reports_link') }}</RouterLink>
     </p>
     <ConfirmDialog v-if="confirm" :title="t('stock.settings.accounting_method.title')"
-      :message="t('stock.settings.accounting_method.confirm', { date: formatDate(startsOn), method: t(`stock.settings.accounting_method.method_${method}`) })"
+      :message="!changed ? t('stock.settings.accounting_method.confirm_options') : t('stock.settings.accounting_method.confirm', { date: formatDate(startsOn), method: t(`stock.settings.accounting_method.method_${method}`) })"
       :confirm-label="t('stock.settings.accounting_method.save')" :busy="saving" @cancel="confirm = false" @confirm="save" />
   </section>
 </template>

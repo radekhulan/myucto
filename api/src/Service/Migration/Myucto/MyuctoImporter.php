@@ -1434,7 +1434,7 @@ final class MyuctoImporter
             'invoice', 'provision' => 'invoices', 'purchase_invoice' => 'purchase_invoices', 'cash' => 'cash_documents',
             'bank' => 'bank_transactions', 'asset', 'asset_disposal' => 'assets', 'depreciation' => 'depreciation_entries',
             'offset' => 'offset_agreements', 'settlement' => 'invoice_settlements', 'other_item' => 'other_items',
-            'closing', 'opening', 'income_tax', 'deferred_tax', 'partner_share', 'profit_distribution' => 'accounting_periods', 'stock' => 'stock_documents', 'stock_adjustment' => 'stock_accounting_adjustments',
+            'closing', 'opening', 'income_tax', 'deferred_tax', 'partner_share', 'profit_distribution' => 'accounting_periods', 'stock' => 'stock_documents', 'stock_adjustment' => 'stock_accounting_adjustments', 'stock_tax' => 'stock_tax_allowance_events', 'stock_acquisition' => 'stock_acquisition_events',
             default => null,
         };
     }
@@ -1906,7 +1906,7 @@ final class MyuctoImporter
                 'invoice', 'provision' => 'invoices', 'purchase_invoice' => 'purchase_invoices', 'cash' => 'cash_documents',
                 'bank' => 'bank_transactions', 'asset', 'asset_disposal' => 'assets', 'depreciation' => 'depreciation_entries',
                 'offset' => 'offset_agreements', 'settlement' => 'invoice_settlements', 'other_item' => 'other_items',
-                'closing', 'opening', 'income_tax', 'deferred_tax', 'partner_share', 'profit_distribution' => 'accounting_periods', 'stock' => 'stock_documents', 'stock_adjustment' => 'stock_accounting_adjustments',
+                'closing', 'opening', 'income_tax', 'deferred_tax', 'partner_share', 'profit_distribution' => 'accounting_periods', 'stock' => 'stock_documents', 'stock_adjustment' => 'stock_accounting_adjustments', 'stock_tax' => 'stock_tax_allowance_events', 'stock_acquisition' => 'stock_acquisition_events',
                 'manual' => null,
                 // Zúčtování DPH nese klíč zdaňovacího období (VatClearingService::sourceIdFor()), ne ID dokladu.
                 'vat_clearing' => null,

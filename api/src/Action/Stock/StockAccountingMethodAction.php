@@ -44,6 +44,14 @@ final class StockAccountingMethodAction
         }
         try {
             if ($access === AccessLevel::READ) {
+                if (isset($input['starts_on']) || isset($input['method'])) {
+                    if (!RequestAuthorization::canAccessStockAccountingMethod($request, AccessLevel::WRITE)) {
+                        return Json::error($response, 'forbidden', 'Kontrola vyžaduje oprávnění ke změně způsobu.', 403);
+                    }
+                    return Json::ok($response, $this->settings->preview($supplierId,
+                        is_string($input['starts_on'] ?? null) ? $input['starts_on'] : '',
+                        is_string($input['method'] ?? null) ? $input['method'] : ''));
+                }
                 return Json::ok($response, $this->settings->state($supplierId));
             }
             if (LicenseMiddleware::state($request)?->hasCommercialFeatures() === false) {
@@ -52,11 +60,15 @@ final class StockAccountingMethodAction
             $method = $input['method'] ?? null;
             $date = $input['starts_on'] ?? null;
             $revision = $input['revision'] ?? null;
-            if (!is_string($method) || !is_string($date) || !is_string($revision) || preg_match('/^[a-f0-9]{64}$/D', $revision) !== 1) {
+            if ((array_key_exists('features', $input) && !is_array($input['features']))
+                || (isset($input['decision_note']) && !is_string($input['decision_note']))
+                || (isset($input['preview_hash']) && !is_string($input['preview_hash']))
+                || !is_string($method) || !is_string($date) || !is_string($revision) || preg_match('/^[a-f0-9]{64}$/D', $revision) !== 1) {
                 return Json::error($response, 'stock_method_invalid_input', 'Zvolte způsob účtování zásob a platné datum účinnosti.', 422);
             }
             $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
-            return Json::ok($response, $this->settings->configure($supplierId, $date, $method, $revision, (int) $user['id']));
+            return Json::ok($response, $this->settings->configure($supplierId, $date, $method, $revision, (int) $user['id'],
+                $input['features'] ?? null, $input['decision_note'] ?? null, $input['preview_hash'] ?? null));
         } catch (StockException $error) {
             return Json::error($response, $error->errorCode, $error->getMessage(), $error->httpStatus, $error->details);
         } catch (\PDOException $error) {

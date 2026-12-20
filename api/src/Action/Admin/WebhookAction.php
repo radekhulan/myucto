@@ -39,6 +39,7 @@ final class WebhookAction
         if ($method === 'GET' && $id === null) {
             return Json::ok($response, [
                 'available' => $licensed,
+                'stock_accounting' => $licensed && \MyInvoice\Service\Stock\StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'integrations'),
                 'policy' => $policy,
                 'endpoints' => $licensed ? $this->endpoints->list($supplierId) : [],
             ])->withHeader('Cache-Control', 'no-store');

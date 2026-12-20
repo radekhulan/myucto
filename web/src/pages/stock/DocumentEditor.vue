@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import LandedCostSourcePicker from '@/components/stock/LandedCostSourcePicker.vue'
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
+import DimensionFields from '@/components/dimensions/DimensionFields.vue'
+import type { DimensionMap } from '@/api/dimensions'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   stockApi, type StockDocument, type StockDocType, type StockDocumentPayload, type Warehouse,
   type StockItemSearchResult, type LandedCostAllocation, type StockTrackingMode, type StockReceiptLandedCost,
-  type TrackingAllocationInput, type WarehouseLocation,
+  type TrackingAllocationInput, type WarehouseLocation, type StockCorrectionImpact,
 } from '@/api/stock'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
@@ -52,6 +54,9 @@ const units = ref<Unit[]>([])
 const { decimalsFor: unitDecimalsFor, tooPrecise: quantityTooPrecise, stepFor: quantityStepFor } = useUnitDecimals(units)
 
 interface LineRow {
+  accounting_purpose?: string | null
+  accounting_dimensions?: DimensionMap | null
+  accounting_posting_plan?: { rule: string; debit: string; credit: string } | null
   stock_item_id: number | null
   qty: string
   unit_cost: string
@@ -77,6 +82,7 @@ interface LineRow {
 }
 function blankLine(): LineRow {
   return {
+    accounting_purpose: null, accounting_dimensions: {},
     stock_item_id: null, qty: '1', unit_cost: '', extra_cost: '', value_total: '', note: '', unit: '', option: null,
     purchase_invoice_item_id: null, remember_seller_code: false, fill_intrastat: false, source_description: null, source_qty: null,
     location_id: null, location_to_id: null, tracking_mode: 'none', tracking_allocations: [], tracking_units: [],
@@ -96,12 +102,16 @@ const lines = ref<LineRow[]>([blankLine()])
 const locations = ref<WarehouseLocation[]>([])
 
 // L3: částky drž jako string (DECIMAL konvence) — přepočet do haléřů až v alokátoru.
-interface LandedCostRow { description: string; amount: string | number; allocation: LandedCostAllocation; purchase_invoice_id?: number; purchase_invoice_item_id?: number }
+interface LandedCostRow { description: string; amount: string | number; allocation: LandedCostAllocation; purchase_invoice_id?: number; purchase_invoice_item_id?: number; customs_document_number?: string }
 const maxLandedCostAmount = 999_999_999_999.99
 const landedCosts = ref<LandedCostRow[]>([])
 const editingPostedCosts = ref(false)
 const savingPostedCosts = ref(false)
 const postedCostsError = ref('')
+const costImpact = ref<StockCorrectionImpact | null>(null)
+const loadingCostImpact = ref(false)
+let impactRequest = 0
+watch(landedCosts, () => { impactRequest++; costImpact.value = null; loadingCostImpact.value = false }, { deep: true })
 // Příjemka s uloženými náklady (z přijaté faktury nebo objednávky): server rozpouští jen je
 // a extra_cost z řádků nebere, proto se přidaný náklad posílá do jejich seznamu.
 const hasStoredLandedCosts = computed(() => (doc.value?.landed_costs?.length ?? 0) > 0)
@@ -481,6 +491,7 @@ function landedCostRows(d: StockDocument): LandedCostRow[] {
     allocation: c.allocation,
     purchase_invoice_id: c.purchase_invoice_id ?? undefined,
     purchase_invoice_item_id: c.purchase_invoice_item_id ?? undefined,
+    customs_document_number: c.customs_document_number ?? undefined,
   }))
 }
 
@@ -510,7 +521,9 @@ async function savePostedCosts() {
   if (postedCostsError.value) return
   savingPostedCosts.value = true
   try {
-    const saved = await stockApi.updateDocumentLandedCosts(receipt.id, landedCostPayload(), receipt.landed_costs_revision)
+    const saved = costImpact.value
+      ? await stockApi.updateDocumentLandedCosts(receipt.id, landedCostPayload(), receipt.landed_costs_revision, costImpact.value.fingerprint)
+      : await stockApi.updateDocumentLandedCosts(receipt.id, landedCostPayload(), receipt.landed_costs_revision)
     if (docId.value !== receipt.id) return
     doc.value = saved
     landedCosts.value = landedCostRows(saved)
@@ -524,6 +537,23 @@ async function savePostedCosts() {
   }
 }
 
+async function previewPostedCosts() {
+  const receipt = doc.value
+  if (!receipt || receipt.landed_costs_revision === undefined || !methodA.value || !canEditPostedCosts.value) return
+  postedCostsError.value = landedCostValidationError()
+  if (postedCostsError.value) return
+  const request = ++impactRequest
+  loadingCostImpact.value = true
+  try {
+    const impact = await stockApi.previewDocumentLandedCosts(receipt.id, landedCostPayload(), receipt.landed_costs_revision)
+    if (request === impactRequest && receipt.id === docId.value && editingPostedCosts.value) costImpact.value = impact
+  } catch (reason) {
+    if (request === impactRequest) postedCostsError.value = mapError(reason)
+  } finally {
+    if (request === impactRequest) loadingCostImpact.value = false
+  }
+}
+
 async function loadDocument() {
   if (!docId.value) return
   loading.value = true
@@ -531,7 +561,7 @@ async function loadDocument() {
     const d = await stockApi.getDocument(docId.value)
     doc.value = d
     form.doc_type = d.doc_type
-    form.accounting_purpose = d.accounting_purpose ?? ''
+    form.accounting_purpose = d.accounting_purpose && purposes.includes(d.accounting_purpose) ? d.accounting_purpose : ''
     form.warehouse_id = d.warehouse_id
     form.warehouse_to_id = d.warehouse_to_id
     form.doc_date = d.doc_date.slice(0, 10)
@@ -539,6 +569,9 @@ async function loadDocument() {
     form.partner_name = d.partner_name ?? ''
     lines.value = (d.lines ?? []).map(l => {
       const row: LineRow = {
+        accounting_purpose: l.accounting_purpose ?? null,
+        accounting_dimensions: l.accounting_dimensions ?? {},
+        accounting_posting_plan: l.accounting_posting_plan ?? null,
         stock_item_id: l.stock_item_id,
         qty: String(l.qty),
         unit_cost: l.unit_cost != null ? String(l.unit_cost) : '',
@@ -626,6 +659,10 @@ function buildPayload(rows: LineRow[]): StockDocumentPayload {
       const totalExtraH = manualExtraH + (allocated[i] ?? 0)
       return {
         stock_item_id: l.stock_item_id!,
+        accounting_purpose: manualIssue.value ? l.accounting_purpose : undefined,
+        accounting_dimensions: manualIssue.value
+          ? Object.fromEntries(Object.entries(l.accounting_dimensions ?? {}).filter((entry): entry is [string, number] => typeof entry[1] === 'number'))
+          : undefined,
         qty: l.qty,
         unit_cost: isReceipt.value && l.unit_cost ? l.unit_cost : undefined,
         extra_cost: isReceipt.value && !methodA.value && totalExtraH > 0 ? (totalExtraH / 100).toFixed(2) : undefined,
@@ -723,9 +760,16 @@ async function saveDraft() {
 
 async function post() {
   if (!validate()) return
-  if (manualIssue.value && !form.accounting_purpose) {
+  if (manualIssue.value && lines.value.some(row => row.stock_item_id && !row.accounting_purpose && !form.accounting_purpose)) {
     error.value = t('stock.perpetual.required')
     return
+  }
+  if (manualIssue.value) {
+    const selected = new Set(lines.value.filter(row => row.stock_item_id).map(row => row.accounting_purpose || form.accounting_purpose))
+    if (selected.size > 1 && ['shortage', 'damage', 'disposal', 'donation', 'normal_loss'].some(purpose => selected.has(purpose))) {
+      error.value = t('stock.perpetual.separate_issue')
+      return
+    }
   }
   posting.value = true
   try {
@@ -917,13 +961,13 @@ async function prepareForm() {
       <div v-if="methodA || doc?.journal_entry_id" class="mb-4 flex flex-wrap items-center gap-3 text-sm">
         <span class="rounded-md bg-primary-50 px-3 py-1 font-medium text-primary-800">{{ t('stock.perpetual.title') }}</span>
         <label v-if="manualIssue" class="flex flex-wrap items-center gap-2">
-          {{ t('stock.perpetual.purpose') }}
+          {{ t('stock.analytics.default_purpose') }}
           <select v-model="form.accounting_purpose" data-test="stock-purpose" class="h-10 rounded-md border border-neutral-300 bg-surface px-3">
-            <option value="">{{ t('stock.perpetual.required') }}</option>
+            <option value="">{{ t('stock.analytics.row_purposes') }}</option>
             <option v-for="p in purposes" :key="p" :value="p">{{ t(`stock.perpetual.purposes.${p}`) }}</option>
           </select>
         </label>
-        <span v-else-if="doc?.accounting_purpose">{{ t(`stock.perpetual.purposes.${doc.accounting_purpose}`) }}</span>
+        <span v-else-if="doc?.accounting_purpose && doc.accounting_purpose !== 'line_purposes'">{{ t(`stock.perpetual.purposes.${doc.accounting_purpose}`) }}</span>
         <span v-else-if="isTransfer" class="text-neutral-600">{{ t('stock.perpetual.transfer') }}</span>
         <span v-else-if="isReceipt && !readOnly" class="text-neutral-600">{{ t('stock.perpetual.receipt_hint') }}</span>
         <RouterLink v-if="doc?.journal_entry_id && auth.canRead('accounting')" class="text-primary-700 underline"
@@ -1107,6 +1151,24 @@ async function prepareForm() {
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.trash" /></svg>
               </button>
             </div>
+            <div v-if="row.stock_item_id !== null && (manualIssue || (readOnly && methodA && row.accounting_purpose))"
+              class="col-span-2 sm:col-span-12 flex flex-wrap items-end gap-3">
+              <label v-if="manualIssue" class="min-w-[10rem] text-xs font-medium text-neutral-600">
+                {{ t('stock.perpetual.purpose') }}
+                <select v-model="row.accounting_purpose" data-test="stock-line-purpose"
+                  class="block h-9 w-full rounded border border-neutral-300 bg-surface px-2 text-sm">
+                  <option :value="null">{{ t('stock.analytics.use_default_purpose') }}</option>
+                  <option v-for="p in purposes" :key="p" :value="p">{{ t(`stock.perpetual.purposes.${p}`) }}</option>
+                </select>
+              </label>
+              <span v-else class="text-sm">{{ t(`stock.perpetual.purposes.${row.accounting_purpose}`) }}</span>
+              <DimensionFields v-if="manualIssue || Object.keys(row.accounting_dimensions ?? {}).length"
+                v-model="row.accounting_dimensions" :disabled="readOnly" compact class="min-w-0 flex-1" />
+              <span v-if="readOnly && row.accounting_posting_plan && row.accounting_posting_plan.debit !== row.accounting_posting_plan.credit && auth.canRead('accounting')"
+                class="text-sm text-neutral-600">
+                {{ t('stock.analytics.account_pair', { debit: row.accounting_posting_plan.debit, credit: row.accounting_posting_plan.credit }) }}
+              </span>
+            </div>
             <div v-if="row.stock_item_id !== null && row.tracking_mode === 'none' && (isLocationTransfer || row.location_id !== null || row.location_to_id !== null || (!readOnly && (sourceLocationOptions.length || (isTransfer && targetLocationOptions.length))))"
               class="col-span-2 sm:col-span-12 grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-md border border-neutral-200 bg-neutral-50/60 p-3">
               <div>
@@ -1196,6 +1258,11 @@ async function prepareForm() {
             <LandedCostSourcePicker v-if="methodA" class="col-span-full"
               :invoice-id="c.purchase_invoice_id" :item-id="c.purchase_invoice_item_id" :disabled="savingPostedCosts"
               @change="setLandedCostSource(c, $event)" />
+            <label v-if="methodA" class="col-span-full max-w-sm text-sm">
+              {{ t('stock.landed_source.customs_document') }}
+              <input v-model.trim="c.customs_document_number" type="text" maxlength="96" :disabled="savingPostedCosts"
+                class="form-input mt-1 w-full" />
+            </label>
             <input v-model="c.description" type="text" :placeholder="t('stock.documents.field_description')" :aria-label="t('stock.documents.field_description')"
               :disabled="savingPostedCosts" class="form-input col-span-2 min-w-0 w-full lg:col-span-1" />
             <input v-model="c.amount" type="number" inputmode="decimal" step="0.01" min="0.01" :max="maxLandedCostAmount"
@@ -1204,6 +1271,7 @@ async function prepareForm() {
             <select v-model="c.allocation" class="form-select min-w-0 w-full" :aria-label="t('stock.documents.landed_cost_allocation')" :disabled="savingPostedCosts">
               <option value="by_value">{{ t('stock.documents.allocation_by_value') }}</option>
               <option value="by_qty">{{ t('stock.documents.allocation_by_qty') }}</option>
+              <option v-if="methodA" value="by_weight">{{ t('stock.documents.allocation_by_weight') }}</option>
             </select>
             <button type="button" @click="removeLandedCost(i)" :title="t('common.delete')" :aria-label="t('common.delete')"
               :disabled="savingPostedCosts"
@@ -1216,8 +1284,11 @@ async function prepareForm() {
           <li v-for="(cost, index) in landedCosts" :key="index" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-5 py-3">
             <div class="min-w-0">
               <p class="break-words font-medium">{{ cost.description }}</p>
+              <p v-if="cost.customs_document_number" class="break-words text-xs text-neutral-500">
+                {{ t('stock.landed_source.customs_document') }} {{ cost.customs_document_number }}
+              </p>
               <p class="text-xs text-neutral-500">
-                {{ t(cost.allocation === 'by_value' ? 'stock.documents.landed_cost_allocated_by_value' : 'stock.documents.landed_cost_allocated_by_qty') }}
+                {{ t(`stock.documents.landed_cost_allocated_${cost.allocation}`) }}
               </p>
             </div>
             <span class="max-w-full break-words font-mono">{{ formatMoney(cost.amount) }}</span>
@@ -1226,11 +1297,32 @@ async function prepareForm() {
         <p v-else-if="readOnly && !editingPostedCosts" class="px-5 py-3 text-xs text-neutral-500">{{ t('stock.documents.no_stored_landed_costs') }}</p>
         <div v-if="editingPostedCosts" class="space-y-2 border-t border-neutral-200 px-5 py-3">
           <p v-if="postedCostsError" role="alert" class="break-words text-xs text-danger-700">{{ postedCostsError }}</p>
+          <div v-if="costImpact" class="space-y-2" data-test="stock-accounting-impact">
+            <h4 class="text-sm font-semibold">{{ t('stock.analytics.impact') }}</h4>
+            <p v-if="!costImpact.rows.length" class="text-sm">{{ t('stock.analytics.no_impact') }}</p>
+            <ul v-else class="divide-y border-y text-sm">
+              <li v-for="(row, index) in costImpact.rows" :key="index" class="flex flex-wrap gap-2 py-2">
+                <RouterLink :to="{ name: 'stock-document-detail', params: { id: row.document_id } }" class="font-medium text-primary-700 underline">{{ row.doc_number }}</RouterLink>
+                <span>{{ row.doc_date }}</span>
+                <span>{{ formatMoney(row.old_amount) }} → {{ formatMoney(row.new_amount) }}</span>
+                <span>{{ t(`stock.analytics.side.${row.side}`) }} {{ row.account_code }} · {{ formatMoney(row.amount) }}</span>
+                <span v-for="dimension in row.dimensions" :key="dimension.type_id" class="text-neutral-600">
+                  {{ dimension.type_name }} · {{ dimension.value_name }}
+                </span>
+              </li>
+            </ul>
+            <p v-if="costImpact.has_more" class="text-sm">{{ t('stock.analytics.more_impact') }}</p>
+          </div>
           <div class="flex flex-wrap justify-end gap-2">
             <button type="button" :class="btnOutline('neutral')" :disabled="savingPostedCosts"
               data-test="stock-cancel-posted-landed-costs" @click="closePostedCosts">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
               {{ t('common.cancel') }}
+            </button>
+            <button v-if="methodA" type="button" :class="btnOutline('primary')" :disabled="savingPostedCosts || loadingCostImpact"
+              data-test="stock-preview-posted-landed-costs" @click="previewPostedCosts">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.search" /></svg>
+              {{ t('stock.analytics.preview') }}
             </button>
             <button type="button" :class="btnFilled('primary')" :disabled="savingPostedCosts"
               data-test="stock-save-posted-landed-costs" @click="savePostedCosts">

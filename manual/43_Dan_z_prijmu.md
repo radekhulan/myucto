@@ -1192,6 +1192,24 @@ musí být předem průkazně rozdělen na samostatné účelové řádky. Nejas
 odmítne; zbývající částku nelze určit podle výše nevyčerpaných záloh. Úroky z bankovního
 účtu, přijaté sankce a příjmy vlastníků ze společných částí se posuzují samostatně.
 
+### Manko, škoda a pozdější náhrada ve způsobu A
+
+V [sestavách skladu](37_Sklad.md) vyberte výdejku, doložte způsob posouzení
+a zkontrolujte nedaňovou část. U škody 1 000 Kč s doloženým předpisem náhrady
+400 Kč ve stejném období zvolte odpovídající zápis 335 nebo 378 proti 648.
+Po schválení má v tomto příkladu zůstat k vyloučení 600 Kč. Nepřičítejte
+celých 1 000 Kč ještě jednou ručně. Zkontrolujte také nedaňovou tvorbu
+a následné rozpuštění účetních opravných položek.
+
+Pokud výnos z náhrady vznikne až v dalším období, otevřete původní schválené
+manko nebo škodu a vyberte **Náhrada v pozdějším období**. Uveďte zápis výnosu,
+datum, doložené dřívější vyloučení z nákladů a odkaz na původní přiznání.
+Ověřte podmínky [§ 23 odst. 4 písm. e) ZDP](https://www.zakonyprolidi.cz/cs/1992-586#p23).
+Při výnosu 1 200 Kč a dřívějším dosud nevyužitém vyloučení 1 000 Kč smí
+v tomto příkladu úprava činit nejvýše 1 000 Kč. Po schválení ověřte řádek
+140 DPPO nebo rozpis úprav § 7 DPFO v podvojném účetnictví. Před změnou
+dokladu náhrady zrušte schválení a zkontrolujte dotčené období.
+
 ## 43.12 Související kapitoly
 
 - [Archiv podání a daňová rekonciliace](49_Archiv_podani_a_rekonciliace.md)

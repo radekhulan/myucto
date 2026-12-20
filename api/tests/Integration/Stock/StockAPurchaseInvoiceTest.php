@@ -241,7 +241,7 @@ final class StockAPurchaseInvoiceTest extends StockTestCase
         self::assertSame('800.00', $service->detail($supplier, $invoice, $receipt['doc_number'])['receipts'][0]['remaining_value']);
     }
 
-    public function testFreightReclassifiesItsOwnSourceInvoiceAtReceipt(): void
+    public function testCustomsDutyReclassifiesItsOwnSourceInvoiceAndKeepsEvidenceAtReceipt(): void
     {
         $year = (int) date('Y');
         $date = date('Y-m-d');
@@ -270,16 +270,26 @@ final class StockAPurchaseInvoiceTest extends StockTestCase
         ];
         $source = [[
             'purchase_invoice_id' => $invoice, 'purchase_invoice_item_id' => $freight,
-            'description' => 'Doprava', 'amount' => 100,
+            'description' => 'Clo', 'amount' => 100, 'customs_document_number' => '  26CZ12345678901234  ',
         ]];
         $created = $this->documents->create($supplier, $body + ['landed_costs' => $source], $this->userId);
         self::assertSame($invoice, $created['landed_costs'][0]['purchase_invoice_id']);
         self::assertSame('60.00', $created['lines'][0]['extra_cost']);
+        self::assertSame('26CZ12345678901234', $created['landed_costs'][0]['customs_document_number']);
+        try {
+            $this->documents->updateDraft($supplier, (int) $created['id'], $body + ['landed_costs' => [
+                array_replace($source[0], ['customs_document_number' => str_repeat('X', 97)]),
+            ]], $this->userId);
+            self::fail('Příliš dlouhé číslo celního dokladu musí být odmítnuté.');
+        } catch (StockException $e) {
+            self::assertSame('invalid_document', $e->errorCode);
+        }
         $this->documents->deleteDraft($supplier, (int) $created['id'], $this->userId);
 
         $draft = $this->documents->create($supplier, $body, $this->userId);
         $draft = $this->documents->updateDraft($supplier, (int) $draft['id'], $body + ['landed_costs' => $source], $this->userId);
         self::assertSame($freight, $draft['landed_costs'][0]['purchase_invoice_item_id']);
+        self::assertSame('26CZ12345678901234', $draft['landed_costs'][0]['customs_document_number']);
         $posted = $this->documents->post($supplier, (int) $draft['id'], $this->userId);
         $stmt = $this->db->pdo()->prepare(
             'SELECT a.account_code, l.side, SUM(l.amount) AS amount

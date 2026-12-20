@@ -147,7 +147,8 @@ final class DpfoReturnDataProvider
             $blockingIssues[] = ['key' => 'tax_evidence_closing', 'message' => 'Roční uzávěrka daňové evidence není dokončená.'];
         }
         $increase = round((float) ($closing['adjustments']['increase'] ?? 0), 2);
-        $decrease = round((float) ($closing['adjustments']['decrease'] ?? 0), 2);
+        $stockRecoveryItems = $vhBased ? $this->nonDeductibleCostsService->stockRecoveryAdjustments($supplierId, sprintf('%04d-01-01', $year), sprintf('%04d-12-31', $year)) : [];
+        $decrease = round((float) ($closing['adjustments']['decrease'] ?? 0) + ManualItemsSum::sum($stockRecoveryItems), 2);
         // Konečný dílčí základ § 7 (ř. 113) ze stejného výpočtu jako přiznání, včetně
         // činností na profilu. Přehledy ČSSZ a ZP ho berou odsud, takže nesmí vzniknout jinak.
         $base = DpfoReturnCalculator::section7([
@@ -181,7 +182,7 @@ final class DpfoReturnDataProvider
             // Položkový rozpis oddílu E Přílohy č. 1 (VetaC/VetaE) — ze stejných řádků,
             // ze kterých se sčítá $increase/$decrease výše, viz closing().
             's7_increase_items' => (array) (($closing['adjustment_items'] ?? [])['increase'] ?? []),
-            's7_decrease_items' => (array) (($closing['adjustment_items'] ?? [])['decrease'] ?? []),
+            's7_decrease_items' => [...(array) (($closing['adjustment_items'] ?? [])['decrease'] ?? []), ...$stockRecoveryItems],
             // Mzdy (Příloha 1, `kc_dpfmz18`) — toková veličina ze mzdové agendy, ne stav
             // k datu; null = agenda nic za rok nedává (nevyplňuje se a nevaruje se).
             'payroll_gross' => $payrollGross,

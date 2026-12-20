@@ -139,6 +139,23 @@ final class StockClosingTest extends StockTestCase
         $item = $this->item($sid, 'RELEASE', 'material');
         $this->receiveStock($sid, $wh, $item, '5', 50, self::YEAR . '-03-01');
         $this->method($sid, self::YEAR + 1, $next);
+        $review = $this->container->get(\MyInvoice\Service\Stock\StockOpeningReview::class);
+        $nextDate = (self::YEAR + 1) . '-01-01';
+        if ($next === 'A') {
+            $periods->create($sid, self::YEAR + 1, $nextDate, (self::YEAR + 1) . '-12-31');
+            $this->db->pdo()->prepare('UPDATE supplier SET stock_a_settlements = 1 WHERE id = ?')->execute([$sid]);
+            $initial = $review->read($sid, $nextDate);
+            self::assertTrue($initial['can_save']);
+            $draft = ['supplier_id' => $sid, 'version' => 0, 'hash' => $initial['current']['hash'], 'note' => 'Pracovní stav skladu'];
+            $version = $review->read($sid, $nextDate, $draft, $this->userId);
+            self::assertSame(1, $version['history'][0]['version']);
+            try {
+                $review->read($sid, $nextDate, $draft, $this->userId);
+                self::fail('Přijetí zastaralé verze počátečního stavu.');
+            } catch (\MyInvoice\Service\Stock\StockException $e) {
+                self::assertSame('stock_opening_changed', $e->errorCode);
+            }
+        }
         $this->container->get(\MyInvoice\Service\Accounting\PostingService::class)->postDocument($sid, 'manual', null, [
             ['account_code' => $old === 'A' ? '111' : '501', 'side' => 'debit', 'amount' => 250],
             ['account_code' => '321', 'side' => 'credit', 'amount' => 250],
@@ -163,6 +180,13 @@ final class StockClosingTest extends StockTestCase
         $closing->closeBooks($sid, $pid, $rv(), $meta);
         $result = $closing->openNext($sid, $pid, $rv(), $meta);
         self::assertSame($next === 'B', $result['stock_release_entry_id'] !== null);
+        if ($next === 'A') {
+            $final = $review->read($sid, $nextDate);
+            self::assertFalse($final['can_save']);
+            self::assertTrue($final['current']['opening']);
+            self::assertSame(0, $final['current']['rows'][0]['difference']);
+            self::assertSame(250, $final['history'][0]['snapshot']['rows'][0]['stock']);
+        }
         if ($next === 'B') {
             $release = $this->linesByAccountCode($sid, $result['stock_release_entry_id']);
             self::assertEquals(250, $release['501']['debit']);

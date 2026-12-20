@@ -231,7 +231,11 @@ final class DppoReturnCalculator
         // o zaokrouhlení jednotlivých řádků — základ daně JE součtem uvedených řádků.
         $line10 = TaxFormAmount::kc($vh);
         $increaseLines = array_map(TaxFormAmount::kc(...), $increaseByLine);
+        $stockRecoveryItems = $data['stock_recovery_items'] ?? [];
         $decreaseLines = array_map(TaxFormAmount::kc(...), $decreaseByLine);
+        if ($stockRecoveryItems !== []) {
+            $decreaseLines[140] = TaxFormAmount::kc(($decreaseByLine[140] ?? 0.0) + $this->sumItems($stockRecoveryItems));
+        }
         $line40Reported = TaxFormAmount::kc($line40 + $flatRateTravelAddback + ($increaseByLine[40] ?? 0.0));
         // ř.50: účetní > daňové → +, ř.150: daňové > účetní → − (táž funkce i pro projekci)
         [50 => $line50, 150 => $line150] = self::depreciationLines($depAcc, $depTax);
@@ -542,6 +546,7 @@ final class DppoReturnCalculator
             'manual_increase_items_line62' => $nonprofit !== null ? self::nonprofitItems($nonprofit['bridge']['line62_items'] ?? [], 62) : $line62Items,
             'manual_items_line_appendix' => $nonprofit !== null ? self::nonprofitAppendix($nonprofit) : [
                 ...$this->lineAppendixItems($inputs),
+                ...$stockRecoveryItems,
                 ...($provisionRelease > 0.0 ? [['line' => 112, 'text' => self::PROVISION_RELEASE_TEXT, 'amount' => $provisionRelease]] : []),
             ],
             // Rozpad podle účtových skupin se páruje s haléřovou částkou skupin; je to jen

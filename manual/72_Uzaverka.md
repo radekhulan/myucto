@@ -484,9 +484,12 @@ firmám se přeskočí sám. Rozhoduje způsob účinný v uzavíraném období.
    u pohybů a oprav ocenění. Při převodu z jiného programu ověřte zvlášť
    převzaté počáteční stavy skladu a hlavní knihy.
 2. Vyrovnejte účty pořízení 111 a 131 včetně analytik. Dohledejte fakturu
-   a příjemku. Prověřte odlišné ceny, dopravu či zboží na cestě. Podle dokladů
-   může být potřeba ruční přeúčtování na 119 nebo 139, případně dohad na 389.
-   Aplikace tyto případy sama nerozhoduje. Doložte i vypořádání v dalším roce.
+   a příjemku. Prověřte odlišné ceny, dopravu a okamžik převzetí. Při zapnuté
+   volbě **Nevyfakturované dodávky a zásoby na cestě** otevřete **Otevřená
+   pořízení**. Z doložených řádků připravte návrhy. V **Případech vypořádání**
+   potvrďte převedení na 119 či 139 nebo dohad na 389. Shodný zápis z deníku
+   připojte jen jednou. Uložte přehled a termíny další kontroly. Bez této volby
+   doložte ruční zápisy a jejich následné vypořádání.
 3. Při nulovém zůstatku ověřte také položky bez přímé vazby. Samotné
    vyrovnání částek nemusí znamenat, že jde o stejnou dodávku. Pokud zůstanou
    takové položky po věcném vypořádání, do kroku zásob napište vysvětlení
@@ -495,6 +498,24 @@ firmám se přeskočí sám. Rozhoduje způsob účinný v uzavíraném období.
 4. Spusťte kontrolu a potvrďte krok. Další zápis zásob nevznikne. Při uzavírání
    knih se stav znovu ověří. Pokud se podklady mezitím změnily, vraťte kontrolu,
    ověřte změny a krok opakujte.
+
+**Kontrola podkladů k závěrce**
+
+- Porovnejte seznam přímé spotřeby se skutečnými zbytky materiálu. U rozdílů
+  dohadů založte v detailu případu posouzení včetně dne zjištění a dopadu
+  do obou roků. Prověřte také záložku **Přelom období** a stáhněte úplný
+  kontrolní přehled v CSV.
+- Ověřte samostatně každou analytiku. Prověřte také čekání na předání,
+  neuzavřené reklamace a zboží v karanténě. U dodávek na přelomu roku porovnejte
+  data převodu vlastnictví s účetními doklady i se skutečným vydáním.
+- U manka, škody nebo likvidace založte důkazy a posuďte daň z příjmů a DPH.
+  Prověřte výši nerozpuštěných opravných položek proti zbývajícím zásobám.
+  Případnou odloženou daň posuďte samostatně. Shoda skladových účtů tyto
+  úkoly nepotvrzuje.
+- Při souběžné práci v dalším roce uložte v **Počátečních stavech** pracovní
+  verzi ke dni začátku nového období A. Po otevření znovu načtěte porovnání.
+  Změny na kartách vysvětlete a porovnejte otevírací zápis. Podrobné postupy
+  a příklady dílčích uvolnění najdete v [kapitole Sklad](37_Sklad.md).
 
 **Přechod do dalšího období.** O tom, zda se po otevření rozvahy zásoby rozpustí
 do nákladů, rozhoduje způsob pro nové období. Při B → A i A → A zůstávají na

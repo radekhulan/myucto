@@ -204,6 +204,7 @@ export interface PurchaseInvoiceItem {
   accrual_to?: string | null
   /** Vazba na skladovou kartu (Epic SKLAD) — FE MUSÍ posílat zpět v round-tripu, jinak se DELETE+INSERT tiše smaže. */
   stock_item_id?: number | null
+  stock_direct_consumption?: boolean
   /** Joined (read-only, jen v GET odpovědi) — pro label vybrané karty po reloadu. */
   stock_sku?: string | null
   stock_name?: string | null
@@ -865,6 +866,7 @@ export interface PurchaseInvoicePayload {
     accrual_from?: string | null
     accrual_to?: string | null
     stock_item_id?: number | null
+    stock_direct_consumption?: boolean
     advance_purchase_invoice_id?: number | null
   }>
 }

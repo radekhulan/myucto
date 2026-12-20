@@ -32512,7 +32512,7 @@ paths:
                       purchase_invoice_item_id: { type: integer, format: int64 }
                       description: { type: string, maxLength: 255 }
                       amount: { type: number, minimum: 0.01, maximum: 999999999999.99 }
-                      allocation: { type: string, enum: [by_value, by_qty], default: by_value }
+                      allocation: { type: string, enum: [by_value, by_qty, by_weight], default: by_value }
                 allow_over_delivery:
                   type: boolean
                   default: false
@@ -32572,7 +32572,7 @@ paths:
                       purchase_invoice_item_id: { type: integer, format: int64 }
                       description: { type: string, maxLength: 255 }
                       amount: { type: number, minimum: 0.01, maximum: 999999999999.99 }
-                      allocation: { type: string, enum: [by_value, by_qty], default: by_value }
+                      allocation: { type: string, enum: [by_value, by_qty, by_weight], default: by_value }
       responses:
         '200':
           description: Aktualizovaná příjemka včetně řádků, uloženého rozpisu a nové verze.
@@ -33005,6 +33005,57 @@ paths:
                   properties:
                     starts_on: { type: string, format: date }
                     method: { type: string, enum: [A, B] }
+  /api/v1/stock/reports/accounting-history:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [Stock]
+      summary: Historie účtování zásob a revize skladového dokladu
+      description: Vyžaduje zapnuté účetní údaje skladu v integracích a čtení skladu i účetnictví. Před první změnou platí B.
+      parameters:
+        - in: query
+          name: document_id
+          schema: { type: integer, minimum: 1 }
+          description: ID provedeného či stornovaného dokladu ve způsobu A.
+      responses:
+        '200':
+          description: Účinnost změn a volitelně vazby na zápisy deníku včetně hodnotových oprav.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [history]
+                properties:
+                  history:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        method: { type: string, enum: [A, B] }
+                        starts_on: { type: string, format: date }
+                  document:
+                    type: object
+                    properties:
+                      id: { type: integer }
+                      doc_number: { type: string }
+                      doc_date: { type: string, format: date }
+                      status: { type: string, enum: [posted, reversed] }
+                      journal_entry_id: { type: [integer, "null"] }
+                      accounting_revision: { type: integer }
+                      reversal_document_id: { type: [integer, "null"] }
+                      reversal_entry_id: { type: [integer, "null"] }
+                      adjustments:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            revision: { type: integer }
+                            journal_entry_id: { type: integer }
+                            old_amount: { type: string }
+                            new_amount: { type: string }
+        '403': { description: Chybí oprávnění nebo souhlas s integrací účetních údajů. }
+        '404': { description: Doklad způsobu A nebyl nalezen. }
+        '422': { description: Chybné ID dokladu. }
   /api/v1/stock/reports/accounting:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -33013,17 +33064,24 @@ paths:
       summary: Kontrola účtů skladu a pořízení
       description: |
         Vyžaduje čtení skladu a účetnictví. Pro způsob B vrátí pouze method a as_of.
+        Pro A je nutné povolit účetní údaje skladu v integracích, jinak vrací 403 stock_integrations_disabled.
         Pro A vrátí i řádky podle druhu zásob, účty pořízení se zůstatkem, chybějící zápisy
         a nejvýše 100 skupin položek bez přímé vazby. Hodnoty jsou v Kč.
         Příznak ok vyjadřuje shodu zůstatků. Položky items musí účetní ověřit i při shodě.
+        CSV je dostupné pouze pro A s oprávněním číst přijaté faktury. Obsahuje i položky za limitem JSON.
       parameters:
         - in: query
           name: date
           schema: { type: string, format: date }
+        - in: query
+          name: format
+          schema: { type: string, enum: [json, csv] }
       responses:
         '200':
           description: Kontrola k datu
           content:
+            text/csv:
+              schema: { type: string, format: binary }
             application/json:
               schema:
                 type: object
@@ -33038,8 +33096,56 @@ paths:
                   items: { type: array, items: { type: object } }
                   missing: { type: array, items: { type: object } }
                   has_more: { type: boolean }
-        '409': { description: Probíhá import. }
+        '403': { description: Chybí oprávnění nebo souhlas s integrací. }
+        '409': { description: Probíhá import nebo export CSV mimo období způsobu A. }
         '422': { description: Neplatné datum nebo chybějící období. }
+  /api/v1/stock/reports/cutoff:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [Stock]
+      summary: Kontrola výdejů, výnosů a nákladů na přelomu období
+      description: Čtecí sestava vyžaduje způsob A, zapnuté uzávěrkové případy, povolení účetních údajů v integracích a čtení skladu, účetnictví i vydaných faktur. Částky skutečného deníku jsou v Kč.
+      parameters:
+        - in: query
+          name: date
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Časové nesoulady a nákladové zápisy od počátku období k datu
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [as_of, starts_on, exceptions, costs, has_more]
+                properties:
+                  as_of: { type: string, format: date }
+                  starts_on: { type: string, format: date }
+                  exceptions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        kind: { type: string, enum: [missing_link, ambiguous_link, delivered_without_revenue, invoiced_without_issue] }
+                        document_id: { type: [integer, 'null'] }
+                        invoice_id: { type: [integer, 'null'] }
+                        quantity: { type: [string, 'null'] }
+                  costs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        document_id: { type: integer }
+                        journal_entry_id: { type: [integer, 'null'] }
+                        account_code: { type: [string, 'null'] }
+                        side: { type: [string, 'null'], enum: [debit, credit, null] }
+                        amount: { type: [string, 'null'] }
+                        dimensions: { type: array, items: { type: object } }
+                  has_more: { type: boolean }
+        '403': { description: Nedostatečné oprávnění. }
+        '409': { description: Sestava je pro firmu nebo datum nedostupná. }
+        '422': { description: Neplatné datum nebo chybějící účetní období. }
   /api/v1/stock/reports/status:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -54494,7 +54600,7 @@ components:
       properties:
         type:
           type: string
-          enum: [invoice.issued, invoice.paid, invoice.payment_reversed, invoice.published, invoice.cancelled, purchase_invoice.received, purchase_invoice.approved, purchase_invoice.cancelled, stock_document.posted, stock_document.reversed, sales_order.confirmed, webhook.test]
+          enum: [invoice.issued, invoice.paid, invoice.payment_reversed, invoice.published, invoice.cancelled, purchase_invoice.received, purchase_invoice.approved, purchase_invoice.cancelled, stock_document.posted, stock_document.reversed, stock_document.accounting, sales_order.confirmed, webhook.test]
         version: { type: integer, const: 1 }
         event_id: { type: string, description: Stabilní ID shodné s hlavičkou Webhook-Id. }
         occurred_at: { type: string, format: date-time }
@@ -54508,6 +54614,9 @@ components:
         document_type: { type: string, description: Typ skladového dokladu. }
         warehouse_id: { type: integer, description: Sklad původního dokladu. }
         reversal_stock_document_id: { type: integer, description: ID protidokladu při stornu skladového dokladu. }
+        journal_entry_id: { type: integer, description: Zápis ve skladovém účetnictví u události stock_document.accounting. }
+        accounting_revision: { type: integer, description: Číslo revize původního skladového dokladu. }
+        accounting_operation: { type: string, enum: [post, adjust, reverse] }
         sales_order_id: { type: integer, description: ID potvrzené prodejní objednávky. }
         test: { type: boolean, const: true, description: Přítomno pouze u syntetické události webhook.test. }
     IntegrationWebhookEvent:
@@ -54910,6 +55019,21 @@ components:
         document_id: { type: integer, format: int64 }
         supplier_id: { type: integer, format: int64 }
         stock_item_id: { type: integer, format: int64 }
+        accounting_purpose:
+          type: [string, 'null']
+          description: Účel řádku ve způsobu A. U ručního výdeje může nahradit výchozí účel dokladu.
+        accounting_dimensions:
+          type: [object, 'null']
+          additionalProperties: { type: integer, format: int64, minimum: 1 }
+          description: Mapa identifikátoru typu dimenze na identifikátor hodnoty při ručním výdeji způsobem A.
+        accounting_posting_plan:
+          type: [object, 'null']
+          readOnly: true
+          properties:
+            rule: { type: string }
+            debit: { type: string }
+            credit: { type: string }
+          description: Účetní předpis použitý při potvrzení řádku, dostupný s právem číst účetnictví.
         location_id: { type: [integer, 'null'], format: int64, minimum: 1, description: Lokace příjmu nebo zdrojová lokace u karty bez sledování. }
         location_to_id: { type: [integer, 'null'], format: int64, minimum: 1, description: Cílová lokace převodu u karty bez sledování. }
         doc_date: { type: [string, 'null'], format: date }
@@ -55107,7 +55231,7 @@ components:
               purchase_invoice_item_id: { type: integer, format: int64 }
               description: { type: string }
               amount: { type: number }
-              allocation: { type: string, enum: [by_value, by_qty], default: by_value }
+              allocation: { type: string, enum: [by_value, by_qty, by_weight], default: by_value }
     StockDocumentState:
       type: object
       properties:
@@ -58951,7 +59075,7 @@ components:
           - 'null'
         source_type:
           type: string
-          enum: [invoice, purchase_invoice, bank, cash, asset, manual, closing, opening, depreciation, asset_disposal, fx_revaluation, stock, stock_adjustment, provision, income_tax, profit_distribution, offset, small_asset_accrual, prepaid_expense_accrual, settlement, deferred_tax, payroll, vat_clearing, unit_charge, payroll_payment, gopay, card_settlement, card_writeoff, other_item, payroll_accident_insurance, payroll_travel, deferred_revenue_accrual, unit_payment, unit_payment_revision, property_service_settlement, property_service_lifecycle, property_funding, nonprofit_capital, nonprofit_membership, accrual_release, accrual_termination, partner_share]
+          enum: [invoice, purchase_invoice, bank, cash, asset, manual, closing, opening, depreciation, asset_disposal, fx_revaluation, stock, stock_adjustment, stock_tax, stock_acquisition, provision, income_tax, profit_distribution, offset, small_asset_accrual, prepaid_expense_accrual, settlement, deferred_tax, payroll, vat_clearing, unit_charge, payroll_payment, gopay, card_settlement, card_writeoff, other_item, payroll_accident_insurance, payroll_travel, deferred_revenue_accrual, unit_payment, unit_payment_revision, property_service_settlement, property_service_lifecycle, property_funding, nonprofit_capital, nonprofit_membership, accrual_release, accrual_termination, partner_share]
           description: Původ zápisu. Doména odpovídá sloupci `journal_entries.source_type` v aktuálním otisku migrací.
         source_id:
           type:
@@ -65067,6 +65191,7 @@ components:
         stock_item_id:
           type: [integer, "null"]
           description: "FK na skladovou kartu (Epic SKLAD). NULL = volný text/služba, bez vazby na sklad."
+        stock_direct_consumption: { type: boolean, description: "Schválená přímá spotřeba materiálu ve způsobu A bez příjemky." }
         purchase_order_line_id: { type: [integer, "null"], format: int64, description: "Řádek nákupní objednávky, ke kterému položka patří. Příjem na sklad z faktury jím uzavírá objednávku a příjem z objednávky z něj bere pořizovací cenu. NULL = bez vazby." }
         stock_sku: { type: [string, "null"], description: "SKU navázané skladové karty (jen pro zobrazení, denormalizováno)" }
         stock_name: { type: [string, "null"], description: "Název navázané skladové karty (jen pro zobrazení, denormalizováno)" }
@@ -65117,13 +65242,19 @@ components:
         intrastat_country_of_origin: { type: [string, "null"], description: "Země původu (ISO alpha-2); jiný tvar se neuloží. Vynechání a `null` stejně jako u `seller_item_code`." }
         advance_purchase_invoice_id: { type: [integer, "null"], description: "Označí záporný řádek jako odpočet poskytnuté zálohy (zálohová faktura nebo samostatný DDKP firmy, jinak se uloží null). Záloha musí být některá z těch, které faktura vyúčtovává, jinak zaúčtování vrátí `advance_settlement_ambiguous`. Vynechání a `null` stejně jako u `seller_item_code`." }
         purchase_order_line_id: { type: [integer, "null"], format: int64, description: "Řádek nákupní objednávky firmy (`purchase_orders_get`), ke kterému položka patří; cizí nebo neexistující řádek se uloží jako null. Vynechání a `null` stejně jako u `seller_item_code`." }
+        stock_direct_consumption:
+          type: boolean
+          description: |
+            Ve způsobu A lze označit výslovně schválenou přímou spotřebu materiálu
+            na běžné faktuře. Ověřuje se karta a platnost pravidla. Takový řádek
+            se účtuje na 501 a nelze jej přijmout na sklad. Při úpravě zachovejte
+            původní hodnotu, pokud se způsob zaúčtování nemá změnit.
         stock_item_id:
           type: [integer, "null"]
           description: |
-            Volitelná vazba na skladovou kartu (Epic SKLAD) — jen naznačuje kartu pro
-            předvyplnění příjemkového wizardu; skutečný pohyb dělá až příjemka
-            (POST /api/purchase-invoices/{id}/stock-receipt). Musí patřit stejnému
-            dodavateli, jinak se tiše ignoruje (uloží se NULL).
+            Vazba na skladovou kartu stejné firmy pro příjemku a ve způsobu A
+            také pro zaúčtování pořízení. Samotné uložení faktury nevytváří
+            skladový pohyb.
             Vynechaný klíč převezme vazbu uloženého řádku, explicitní `null` ji zruší.
 
     AiAssistSettings:

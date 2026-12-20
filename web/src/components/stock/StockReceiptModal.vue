@@ -8,6 +8,7 @@ import { formatMoney } from '@/composables/useFormat'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { appIsoDate } from '@/utils/date'
+import TabIcon from '@/components/ui/TabIcon.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import LandedCostSourcePicker from '@/components/stock/LandedCostSourcePicker.vue'
 
@@ -62,9 +63,10 @@ const rowLoading = reactive<Record<number, boolean>>({})
 const itemsCache = new Map<number, StockItemSearchResult>()
 
 // L3: částky drž jako string (DECIMAL konvence).
-interface CostState { purchase_invoice_item_id?: number; description: string; amount: string; allocation: LandedCostAllocation; include: boolean }
+interface CostState { purchase_invoice_item_id?: number; description: string; amount: string; allocation: LandedCostAllocation; include: boolean; customs_document_number?: string }
 const costs = ref<CostState[]>([])
 interface ExternalCostState {
+  customs_document_number?: string
   purchase_invoice_id?: number
   purchase_invoice_item_id?: number
   description: string
@@ -287,7 +289,9 @@ async function submit() {
       landed_costs: includeLandedCosts.value && (!methodA.value || canLinkLandedCosts.value)
         ? [
             ...visibleCosts.value.filter(c => c.include && Number(c.amount) > 0).map(c => ({
-              ...(methodA.value ? { purchase_invoice_id: props.purchaseInvoiceId } : {}),
+              ...(methodA.value ? {
+                purchase_invoice_id: props.purchaseInvoiceId, customs_document_number: c.customs_document_number,
+              } : {}),
               purchase_invoice_item_id: c.purchase_invoice_item_id,
               description: c.description,
               amount: Number(c.amount),
@@ -416,14 +420,22 @@ async function submit() {
               {{ t('stock.receipt.landed_costs_checkbox') }}
             </label>
             <div v-if="includeLandedCosts" class="mt-2 space-y-2">
-              <div v-for="c in visibleCosts" :key="c.purchase_invoice_item_id" class="flex items-center gap-2 text-sm">
-                <input v-model="c.include" :data-test="`landed-candidate-${c.purchase_invoice_item_id}`" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
-                <span class="flex-1 truncate">{{ c.description }}</span>
-                <span class="font-mono text-neutral-500">{{ formatMoney(Number(c.amount) || 0) }}</span>
-                <select v-model="c.allocation" class="h-8 px-1.5 border border-neutral-300 rounded-md bg-surface text-xs">
-                  <option value="by_value">{{ t('stock.documents.allocation_by_value') }}</option>
-                  <option value="by_qty">{{ t('stock.documents.allocation_by_qty') }}</option>
-                </select>
+              <div v-for="c in visibleCosts" :key="c.purchase_invoice_item_id" class="space-y-2 text-sm">
+                <div class="flex items-center gap-2">
+                  <input v-model="c.include" :data-test="`landed-candidate-${c.purchase_invoice_item_id}`" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
+                  <span class="flex-1 truncate">{{ c.description }}</span>
+                  <span class="font-mono text-neutral-500">{{ formatMoney(Number(c.amount) || 0) }}</span>
+                  <select v-model="c.allocation" class="h-8 px-1.5 border border-neutral-300 rounded-md bg-surface text-xs">
+                    <option value="by_value">{{ t('stock.documents.allocation_by_value') }}</option>
+                    <option value="by_qty">{{ t('stock.documents.allocation_by_qty') }}</option>
+                    <option v-if="methodA" value="by_weight">{{ t('stock.documents.allocation_by_weight') }}</option>
+                  </select>
+                </div>
+                <label v-if="methodA && c.include" class="block max-w-sm text-sm">
+                  {{ t('stock.landed_source.customs_document') }}
+                  <input v-model.trim="c.customs_document_number" type="text" maxlength="96" :disabled="saving"
+                    class="form-input mt-1 w-full" />
+                </label>
               </div>
               <template v-if="methodA">
                 <div v-for="(cost, index) in externalCosts" :key="index" class="space-y-2 border-t border-neutral-100 pt-2">
@@ -431,6 +443,11 @@ async function submit() {
                     :invoice-id="cost.purchase_invoice_id" :item-id="cost.purchase_invoice_item_id"
                     :excluded-invoice-id="purchaseInvoiceId" :excluded-item-ids="receivedItemIds"
                     :disabled="saving" @change="updateSource(cost, $event)" />
+                  <label class="block max-w-sm text-sm">
+                    {{ t('stock.landed_source.customs_document') }}
+                    <input v-model.trim="cost.customs_document_number" data-test="landed-customs-document" type="text" maxlength="96"
+                      :disabled="saving" class="form-input mt-1 w-full" />
+                  </label>
                   <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
                     <input v-model="cost.amount" data-test="landed-external-amount" type="number" step="0.01" min="0.01" max="999999999999.99"
                       class="form-input min-w-0" :aria-label="t('stock.documents.landed_cost_amount')"
@@ -439,15 +456,16 @@ async function submit() {
                       :aria-label="t('stock.documents.landed_cost_allocation')">
                       <option value="by_value">{{ t('stock.documents.allocation_by_value') }}</option>
                       <option value="by_qty">{{ t('stock.documents.allocation_by_qty') }}</option>
+                      <option v-if="methodA" value="by_weight">{{ t('stock.documents.allocation_by_weight') }}</option>
                     </select>
-                    <button type="button" class="text-sm text-danger-600" :disabled="saving" @click="externalCosts.splice(index, 1)">
-                      {{ t('common.delete') }}
+                    <button type="button" :class="btnOutline('danger')" :disabled="saving" @click="externalCosts.splice(index, 1)">
+                      <TabIcon name="trash" />{{ t('common.delete') }}
                     </button>
                   </div>
                 </div>
                 <button type="button" :class="btnOutline('neutral')" data-test="add-external-landed-cost"
                   :disabled="saving" @click="externalCosts.push({ description: '', amount: '', allocation: 'by_value' })">
-                  {{ t('stock.landed_source.add_invoice') }}
+                  <TabIcon name="plus" />{{ t('stock.landed_source.add_invoice') }}
                 </button>
               </template>
             </div>

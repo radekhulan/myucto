@@ -108,12 +108,16 @@ final class DocumentItemsPayload
     {
         $old = array_values($old);
         foreach (array_values($new) as $i => $item) {
-            if (!is_array($item) || InvoiceItemKind::isText($item)
-                || !array_key_exists('vat_classification_code', $item)) {
+            if (!is_array($item) || InvoiceItemKind::isText($item)) {
                 continue;
             }
-            $stored = is_array($old[$i] ?? null) ? ($old[$i]['vat_classification_code'] ?? '') : '';
-            if ((string) ($item['vat_classification_code'] ?? '') !== (string) $stored) {
+            $stored = is_array($old[$i] ?? null) ? $old[$i] : [];
+            if (array_key_exists('vat_classification_code', $item)
+                && (string) ($item['vat_classification_code'] ?? '') !== (string) ($stored['vat_classification_code'] ?? '')) {
+                return true;
+            }
+            if (array_key_exists('stock_direct_consumption', $item)
+                && (bool) $item['stock_direct_consumption'] !== (bool) ($stored['stock_direct_consumption'] ?? false)) {
                 return true;
             }
         }

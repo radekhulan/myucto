@@ -222,7 +222,7 @@ final class StockAcquisitionCostService
                FROM JSON_TABLE(?, '$[*]' COLUMNS(id BIGINT UNSIGNED PATH '$')) ids
                JOIN purchase_invoice_items l ON l.id = ids.id
                JOIN purchase_invoices p ON p.supplier_id = ? AND p.id = l.purchase_invoice_id
-              WHERE p.document_kind IN ('invoice', 'receipt') AND p.status NOT IN ('cancelled', 'draft')
+              WHERE p.document_kind IN ('invoice', 'receipt') AND p.status NOT IN ('cancelled', 'draft') AND l.stock_direct_consumption=0
               ORDER BY p.id, l.id FOR UPDATE"
         );
         $itemPayload = json_encode($itemIds, JSON_THROW_ON_ERROR);
@@ -256,10 +256,7 @@ final class StockAcquisitionCostService
         $used = array_map(StockValuation::valueToC(...), array_column($prior->fetchAll(PDO::FETCH_ASSOC), 'amount', 'purchase_invoice_item_id'));
 
         $lines = $document['lines'];
-        $basis = array_map(static fn (array $line): array => [
-            'value' => StockValuation::valueToC($line['value_total']) - StockValuation::valueToC($line['extra_cost']),
-            'qty' => StockValuation::qtyToT($line['qty']),
-        ], $lines);
+        $basis = array_map(LandedCostAllocator::receiptBasis(...), $lines);
         $cardIds = array_values(array_unique(array_column($lines, 'stock_item_id')));
         $cards = $pdo->prepare(
             "SELECT i.id, i.item_type FROM stock_items i
@@ -341,7 +338,7 @@ final class StockAcquisitionCostService
                     invoice_id BIGINT UNSIGNED PATH '$[0]', item_id BIGINT UNSIGNED PATH '$[1]'
                 )) source
                 JOIN purchase_invoices p ON p.supplier_id = ? AND p.id = source.invoice_id
-                JOIN purchase_invoice_items i ON i.purchase_invoice_id = p.id AND i.id = source.item_id"
+                JOIN purchase_invoice_items i ON i.purchase_invoice_id = p.id AND i.id = source.item_id AND i.stock_direct_consumption=0"
         );
         $stmt->execute([json_encode($pairs, JSON_THROW_ON_ERROR), $supplierId]);
         if ((int) $stmt->fetchColumn() !== count($pairs)) {
@@ -367,7 +364,8 @@ final class StockAcquisitionCostService
 
         $pdo = $this->db->pdo();
         $date = $docDate !== '' ? $docDate : ($this->docs->find($supplierId, $documentId)['doc_date'] ?? '');
-        if ($date !== '' && StockAccountingMethod::isA($pdo, $supplierId, $date, $pdo->inTransaction())) {
+        $accountingA = $date !== '' && StockAccountingMethod::isA($pdo, $supplierId, $date, $pdo->inTransaction());
+        if ($accountingA) {
             $this->assertLandedCostSources($supplierId, $rawCosts);
         }
         $bad = $this->references->violations($supplierId, [
@@ -398,7 +396,16 @@ final class StockAcquisitionCostService
             if ($amount <= 0) {
                 continue;
             }
-            $allocation = ((string) ($rc['allocation'] ?? 'by_value')) === 'by_qty' ? 'by_qty' : 'by_value';
+            $customsDocument = $accountingA ? ($rc['customs_document_number'] ?? '') : '';
+            if (!is_string($customsDocument) || mb_strlen($customsDocument) > 96) {
+                throw new StockException('invalid_document', 'Číslo celního dokladu musí být text o nejvýše 96 znacích.', 422);
+            }
+            $customsDocument = trim($customsDocument);
+            $requested = $rc['allocation'] ?? 'by_value';
+            if ($requested === 'by_weight' && !$accountingA) {
+                throw new StockException('stock_landed_cost_weight_method', 'Rozpuštění podle hmotnosti je dostupné ve způsobu A.', 422);
+            }
+            $allocation = in_array($requested, ['by_qty', 'by_weight'], true) ? $requested : 'by_value';
             $amountStr  = number_format($amount, 2, '.', '');
             $this->landedCosts->insert($supplierId, [
                 'document_id'              => $documentId,
@@ -407,6 +414,7 @@ final class StockAcquisitionCostService
                 'description'              => trim((string) ($rc['description'] ?? '')) !== '' ? trim((string) $rc['description']) : 'Vedlejší náklad',
                 'amount'                   => $amountStr,
                 'allocation'               => $allocation,
+                'customs_document_number'  => $customsDocument === '' ? null : $customsDocument,
             ]);
             $costs[] = ['amount' => StockValuation::valueToC($amountStr), 'allocation' => $allocation];
         }
@@ -418,10 +426,8 @@ final class StockAcquisitionCostService
         if ($lines === []) {
             return;
         }
-        $allocLines = array_map(static fn (array $l): array => [
-            'value' => StockValuation::valueToC((string) $l['value_total']),
-            'qty'   => StockValuation::qtyToT((string) $l['qty']),
-        ], $lines);
+        $allocLines = array_map(static fn (array $line): array =>
+            LandedCostAllocator::receiptBasis($line, StockValuation::valueToC($line['value_total'])), $lines);
         $extraPerLine = LandedCostAllocator::allocate($allocLines, $costs);
 
         foreach ($lines as $i => $l) {

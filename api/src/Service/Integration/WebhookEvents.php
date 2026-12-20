@@ -14,6 +14,7 @@ final class WebhookEvents
     public const PURCHASE_APPROVED = 'purchase_invoice.approved';
     public const PURCHASE_CANCELLED = 'purchase_invoice.cancelled';
     public const STOCK_POSTED = 'stock_document.posted';
+    public const STOCK_ACCOUNTING = 'stock_document.accounting';
     public const STOCK_REVERSED = 'stock_document.reversed';
     public const SALES_ORDER_CONFIRMED = 'sales_order.confirmed';
 
@@ -24,6 +25,7 @@ final class WebhookEvents
         self::PURCHASE_CANCELLED,
         self::STOCK_POSTED,
         self::STOCK_REVERSED,
+        self::STOCK_ACCOUNTING,
         self::SALES_ORDER_CONFIRMED,
     ];
 

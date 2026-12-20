@@ -30,7 +30,7 @@ use PDO;
 final class DimensionRuleService
 {
     /** Zdroje zápisu, na které se pravidla vztahují (doklady a ruční zápis). */
-    public const RULE_SOURCES = ['invoice', 'purchase_invoice', 'cash', 'bank', 'manual'];
+    public const RULE_SOURCES = ['invoice', 'purchase_invoice', 'cash', 'bank', 'manual', 'stock', 'stock_adjustment'];
 
     /**
      * Automatické zápisy modulů bez vlastního dokladu (poplatek GoPay, uzavření platby kartou

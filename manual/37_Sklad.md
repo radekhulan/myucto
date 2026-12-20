@@ -801,7 +801,10 @@ ocenění v deníku nezmění.
 1. Ve **Firma → Nastavení → Daně a účetnictví** uložte zapnutou skladovou evidenci
    a podvojné účetnictví. Připravte otevřené účetní období.
 2. V oddílu **Způsob účtování zásob** vyberte začátek období a způsob A.
-   Zkontrolujte účinnost a změnu potvrďte. Budoucí volbu uvidíte vedle současné.
+   Zvolte **Prověřit změnu**. Ověřte rozhodný den, způsob ocenění, počty skladů
+   a karet a rozdíl proti jednotlivým účtům. Doplňte důvod a odkaz na směrnici.
+   Změnu potvrďte až po kontrole. Budoucí volbu uvidíte vedle současné.
+   Pokud mezitím někdo opravil pohyb nebo nastavení, obnovte náhled.
    Zápis vyžaduje oprávnění k nastavení firmy, skladu a účetnictví.
 3. Přechod naplánujte před prvními skladovými operacemi a před otevřením knih
    z předchozího roku. Zámky, rozpracovaná uzávěrka, inventura nebo zaúčtované
@@ -829,8 +832,12 @@ ocenění v deníku nezmění.
   Dodatečná změna může upravit cenu již vydaných kusů. V deníku se zachová
   původní zápis a přibude rozdíl. Zkontrolujte i navazující převody a vratky.
 - U ruční výdejky zvolte účel. Prodej, spotřeba, vrácení dodavateli, manko, škoda,
-  úbytek do normy, dar a likvidace mají rozdílné předkontace. Pokud se účely liší,
-  rozdělte výdej na více dokladů. U výdeje z faktury nevytvářejte ruční výdejku
+  úbytek do normy, dar a likvidace mají rozdílné předkontace. Při kombinaci
+  běžných účelů použijte **Zadat na řádcích**. Ke každému řádku přiřaďte účel,
+  případně středisko a zakázku. Rozdělení do více středisek vyžaduje samostatné řádky.
+  Manko, škoda, dar, úbytek do normy a likvidace vyžadují každý vlastní doklad,
+  protože daňové posouzení platí pro celou výdejku.
+  U výdeje z faktury nevytvářejte ruční výdejku
   na stejné kusy. Převod mezi sklady firmy zachovává celkovou hodnotu.
 - Storno provádějte od zdrojového dokladu. Pokud příjemku už čerpají další výdeje,
   nejprve vypořádejte navazující pohyby. Storno protidokladu je u A blokované.
@@ -849,9 +856,199 @@ ukáže i zůstatek −11 000 Kč na účtu 131. Výnos a DPH řeší prodejní 
 Skladové zaúčtování samo neurčuje daňovou uznatelnost škody ani případné
 vypořádání DPH u manka nebo daru.
 
-V **Sklad → Sestavy** rozbalte **Kontrola způsobu A**, nastavte datum a zvolte
+V **Sklad → Sestavy** vyberte záložku **Kontrola způsobu A**, nastavte datum a zvolte
 **Zkontrolovat zůstatky**. Jak vyřešit rozdíly vysvětluje
 [uzávěrka](72_Uzaverka.md#7248-krok-9-zasoby).
+
+#### Volitelné postupy způsobu A
+
+U způsobu A zapněte v nastavení firmy jen postupy, které používáte. Datum u
+způsobu určuje, jak se budou účtovat pohyby. Přepínače platí pro celou firmu
+ihned po uložení. Uživatel současně potřebuje příslušná přístupová práva.
+Při výchozím B bez historie A se další záložky nezobrazují. Po návratu z A na B
+můžete v sestavách zkontrolovat staré doklady k datu, kdy ještě platil způsob A.
+
+| Volba | Kde pokračovat |
+|---|---|
+| Analytické účty zásob podle skladu | Po uložení ve stejném oddílu nastavení firmy |
+| Přímá spotřeba vybraného materiálu | Nastavení firmy → Přímá spotřeba vybraného materiálu a příslušný řádek přijaté faktury |
+| Nevyfakturované dodávky a zásoby na cestě | Sklad → Sestavy → Kontrola způsobu A → Otevřená pořízení, Případy vypořádání a Počáteční stavy |
+| Manka, škody, daňové posouzení a opravné položky | Sklad → Sestavy → Daně a opravné položky |
+| Reklamace, nedodané zboží a karanténa | Sklad → Sestavy → Dodání a reklamace |
+| Účetní údaje skladu v integracích | Přístupy k API, čtecí nástroje MCP a odběr účetní události skladu |
+
+**Analytika podle skladu a druhu zásoby**
+
+1. Připravte aktivní analytiky v účtové osnově. V nastavení vyberte účinnost,
+   sklad a druh zásoby. Například pro zboží v prodejně použijte 132001 a pro
+   centrální sklad 132002, pokud tak máte označené účty pod 132. Pro ostatní
+   kombinace ponechte **Účet z předkontace**.
+2. U skladu se zůstatkem nastavte změnu k prvnímu dni období před pohyby.
+   Rozdělte odpovídajícím způsobem i počáteční zápis. Pouhé uložení mapy
+   nezaúčtuje převod zůstatků. Starší nastavení s použitou analytikou zachovejte
+   a zadejte novou účinnost.
+3. Přesuňte například zboží za 800 Kč z centrálního skladu do prodejny.
+   U těchto účtů očekávejte MD 132001 a D 132002 po 800 Kč. Hodnota firmy
+   se nezmění. V **Odsouhlasení analytik** musí souhlasit oba účty jednotlivě.
+   Rozdíly +800 Kč a −800 Kč se v součtu skryjí.
+
+**Výjimka pro přímou spotřebu materiálu**
+
+Pokud ve vnitřní směrnici vymezíte konkrétní materiál, který se při nákupu
+ihned spotřebuje, povolte příslušnou volbu firmy. Na záložce přímé spotřeby
+vyhledejte kartu materiálu. Vyberte dobu platnosti, uveďte odkaz na směrnici
+a důvod, zvolte **Schválit pravidlo**. Ověřte obě data před schválením.
+Období pro stejnou kartu se nesmějí překrývat. Volte konec s ohledem na
+případný přechod na B. Schválené pravidlo s platností přes tuto hranici
+přechod zablokuje.
+
+Na běžné přijaté faktuře vyberte kartu a pouze pro skutečně spotřebovanou část
+označte **Přímo do spotřeby na 501, bez příjemky**. Nespotřebovaný zbytek
+zadejte na jiný řádek bez výjimky. Například při okamžité spotřebě materiálu
+za 100 Kč a nákupu zboží za 200 Kč má předpis obsahovat 501 za 100 Kč a 131
+za 200 Kč před případnou DPH. K příjmu se nabídne jen zboží. Při uzávěrce
+ověřte, že z přímo spotřebovaného materiálu nic nezbylo. Výjimka vyžaduje
+platnost k datu dokladu i účtování. Nelze ji použít na zboží, dlouhodobý
+majetek, řádek ze skladové objednávky ani odpočet zálohy.
+
+**Vedlejší náklady a změna ceny**
+
+Na příjemce vyberte zaúčtovanou položku služby, částku a způsob rozvržení.
+U cla doplňte číslo celního dokladu k položce přijaté faktury. Číslo samo
+nezaúčtuje clo ani dovozní DPH. Pro rozvržení podle hmotnosti vyplňte
+hmotnost u všech dotčených karet. Dvě položky o celkové hmotnosti 2 a 3 kg
+si z dopravy 500 Kč rozdělí 200 Kč a 300 Kč. Podle množství by při stejném
+počtu kusů připadlo na každou 250 Kč.
+
+Před změnou vedlejšího nákladu na zaúčtované příjemce použijte **Náhled dopadu**.
+Zkontrolujte nejen zůstatek na skladě, ale také již vydané kusy, převody, účty,
+střediska a zakázky. Dlouhý rozpis ukazuje nejvýše 250 účetních řádků.
+Při změně podkladů zopakujte výpočet. Zasahuje-li oprava do uzavřeného období,
+předejte rozdíl účetnímu k rozhodnutí o období a druhu opravy. Druhou příjemkou
+byste zvýšili i počet kusů.
+
+**Faktura před dodávkou nebo dodávka před fakturou**
+
+1. V **Kontrole způsobu A** zvolte rozhodné datum. V **Otevřených pořízeních**
+   porovnejte zbývající množství a částku se smlouvou, přepravním dokladem,
+   fakturou a skladovým dokladem. Prověřte stáří položek. Přehled můžete
+   stáhnout jako CSV. Je-li doklad jen nespárovaný, nejprve přiřaďte jeho řádky.
+2. Pokud zásoba firmě k tomuto dni patří a chybí druhá strana, zvolte
+   **Připravit návrh**. Zadejte pouze dotčenou část, podklad rozhodnutí, termín
+   a odpovědnou osobu. Ověřte částku a uložte návrh. Návrh ještě nemění deník.
+3. V **Případech vypořádání** otevřete detail a ověřte strany účtů. Při shodném
+   dřívějším zápisu zvolte **Připojit existující zápis**. Ověřte i původ a číslo
+   dokladu. Pokud zápis chybí, zvolte **Potvrdit případ**. Při konfliktu částek
+   nejprve vyjasněte původ rozdílu.
+4. Po doručení zboží přijměte skutečný počet z navázané faktury. U došlé faktury
+   ji přiřaďte k původní příjemce. Posuňte datum kontroly na den vypořádání,
+   v detailu vyberte odpovídající podklad a zvolte **Uvolnit**. Ověřte zbytek
+   a zápis v deníku. Každý další podklad použijte zvlášť.
+5. Chybný návrh zrušte. U potvrzeného případu stornujte nejprve související
+   uvolnění a potom původní zápis z detailu případu. U převzatého zápisu
+   před stornem prověřte dopad také v původním účetnictví.
+
+| Příklad u zboží | K rozvahovému dni | Po doplnění podkladů |
+|---|---|---|
+| Ze 100 vyfakturovaných kusů po 100 Kč přišlo 60, dalších 40 již patří firmě | 139 / 131 za 4 000 Kč | Přijměte 25 ks a uvolněte 131 / 139 za 2 500 Kč. Na cestě je 1 500 Kč. Po dalších 15 ks a uvolnění je zůstatek nulový. |
+| Přijato 10 ks po 100 Kč bez faktury, 6 už prodáno | 131 / 389 za 1 000 Kč. Důležitá je celá nevyfakturovaná dodávka. | Po přiřazení faktury uvolněte 389 / 131. Rozdíl skutečné ceny posuďte zvlášť. |
+
+Pro materiál se místo 131 a 139 používají 111 a 119. Samotné časové
+pořadí dokladů nerozhoduje o vlastnictví. Chybí-li podklad k uvolnění,
+zkontrolujte datum, kartu, vazbu na položku, již využité množství a zaúčtování.
+Nepřidávejte druhý ruční zápis ke stejnému případu.
+
+**Rozdíl mezi dohadem a skutečnou cenou**
+
+V detailu potvrzené nevyfakturované dodávky vyberte **Posoudit rozdíl**.
+Zadejte den zjištění, datum navazujícího postupu a rozdíl v Kč se znaménkem.
+Uveďte, zda okolnost existovala již k rozvahovému dni, zda jde o opravu chyby
+nebo změnu odhadu a zda je rozdíl významný. Doplňte důkaz, dopad na každý rok
+a odůvodnění. Uložení uchová záznam rozhodnutí. Samotné částky v deníku
+a ocenění na kartě zůstanou beze změny.
+
+- Při původním ocenění 10 000 Kč, nové ceně 10 500 Kč a již vydaných 60 %
+  z jedné dodávky připadá při rovnoměrném rozdělení rozdílu 300 Kč na úbytek
+  a 200 Kč na zbývající stav. Pokud lze opravit původní období, pokračujte
+  přes párování přijaté faktury a před potvrzením částky ověřte.
+- Je-li historie zamčená nebo schválená, rozhodněte s účetní o samostatném
+  zápisu nebo zveřejnění v příloze. Lze také uložit stav **Čeká na rozhodnutí**.
+  Při samostatném zápisu dohledávejte přesný účet, částku a den. Po stornu
+  připojeného zápisu zkontrolujte upozornění a zapište nové posouzení.
+  Aplikace sama neúčtuje na 426 a nepřepisuje minulý rok.
+
+**Přelom období a podklady ke kontrole**
+
+U volby pro nevyfakturované dodávky se s oprávněním číst vydané faktury
+zobrazí záložka **Přelom období**. Nastavte poslední den období. Rozlište
+dodávku bez výnosu, vyúčtování bez odpovídajícího výdeje a chybějící spojení
+dokladů. Například při prosincovém výdeji a lednové fakturaci doložte den
+předání a zkontrolujte výnos i náklad. Porovnejte účetní řádky včetně vratek,
+oprav a středisek. Rozdíl mezi marží faktury a účetním výsledkem může
+způsobit datum výdeje. Sestava ukazuje nejvýše 200 položek každé části.
+Převod vlastnictví, cizí zboží, sady a nejednoznačné vazby prověřte jednotlivě.
+Kontrola neposouvá DUZP a nevystavuje fakturu.
+
+Na záložce **Kontrola zásob** stáhněte s právem číst přijaté faktury
+**Stáhnout úplnou kontrolu v CSV**. Soubor zahrnuje i řádky pořízení a chybějící
+zápisy nad limitem náhledu, součty, analytiky, datum, verzi formátu a otisk
+otevřených položek. Uložte jej spolu s přehledem otevřených případů.
+Po změně dokladů vytvořte export znovu.
+
+**Pracovní počátek a návrat k B**
+
+V **Počátečních stavech** nastavte den nového období A. Dokud je minulý rok
+otevřený, uložte pracovní verzi s důvodem a odkazem na sestavu. Po doúčtování
+prosincové dopravy obnovte porovnání a uložte další verzi. Po otevření knih
+vyberte původní verzi, ověřte změnu ocenění a rozdíl proti otevírací rozvaze.
+Běžné lednové pohyby se do porovnání počátku nepřičítají. Ani opakované uložení
+verze nezakládá příjemku ani zápis do deníku.
+
+Před přechodem na B vypořádejte otevřené dohady, zásoby na cestě a opravné
+položky. Je-li návrat k B již naplánovaný a potřebujete otevřít nový případ,
+změňte plán pro dané období zpět na A a po vypořádání znovu prověřte přechod.
+Zkontrolujte také všechny karantény. Vypnutí volby se staršími analytikami,
+aktivním posouzením nebo rozpracovanými případy může být zablokované.
+Platné daňové posouzení nerušte jen kvůli skrytí záložky.
+
+**Dodání a reklamace**
+
+Vyhledejte zaúčtovaný skladový doklad podle čísla. Vyberte řádek a rozlište
+reklamaci, chybějící část, čekání na dobropis, čekání na předání nebo karanténu.
+Uveďte množství, odpovědnou osobu, datum zjištění, termín a odkaz na podklad.
+Případ chybějící části vyžaduje existující řádek dodávky. U zcela nedodané
+faktury začněte v otevřených pořízeních.
+
+Do karantény lze dát příjem nebo převod na cílovém skladu. Z 10 ks při blokaci
+4,5 ks zbývá pro výdej nejvýše 5,5 ks. Blokace platí za kartu a sklad,
+bez výběru konkrétní šarže. Po kontrole zvolte **Vyřešit**, doplňte výsledek,
+datum a číslo navazujícího dokladu a zvolte **Uzavřít případ**. Tím uvolníte
+blokované množství. Skutečné vrácení dodavateli, dobropis, výměnu a úbytek
+zpracujte příslušnými doklady. Čekání na předání samo nemění výnos ani deník.
+
+**Manka, škody, normy a snížení hodnoty**
+
+1. Na záložce **Daně a opravné položky** načtěte období výdeje. U úbytku
+   do normy nejprve založte schválenou normu pro konkrétní sklad, kartu
+   a období. Uveďte množstevní limit v základní jednotce a podklad výpočtu.
+   Překročení řešte odděleně. Zrušení posouzení vrací jeho čerpání.
+2. Zvolte **Posoudit**. Srovnejte účel, cenu a množství. Založte protokol,
+   připojte odkazy na podklady a zdůvodněte zvlášť daň z příjmů a DPH.
+   U škody doložte náhradu nebo podklad pro zákonnou výjimku. U likvidace
+   doložte průběh a odpovědné osoby. Po schválení stáhněte protokol.
+3. Zkontrolujte [daň z příjmů](43_Dan_z_prijmu.md) a případné
+   [vyrovnání odpočtu](41_Vykazy_DPH.md). Před opravou výdejky zrušte
+   navázanou pozdější náhradu a posouzení s uvedením důvodu. Ověřte zámky
+   a případná již podaná přiznání.
+4. Pokud zásoby stále máte, ale jejich hodnota dočasně klesla, vyberte sklad,
+   kartu a den. Zadejte odhad hodnoty **celé zbývající zásoby** a důkaz.
+   Při ceně 10 000 Kč a odhadu 7 500 Kč bez dřívější opravy činí tvorba
+   2 500 Kč. Aplikace zohlední i nerozpuštěné částky. Ověřte nedaňový účet
+   559Z a protistranu 191 pro materiál, 194 pro výrobky nebo 196 pro zboží.
+5. Po výdeji nebo pominutí důvodu vyberte původní tvorbu, částku a datum
+   rozpuštění. U výdeje doložte příslušný doklad. Zkontrolujte zbývající
+   částku. Rozpuštění je samostatný krok. Počet kusů a původní pořizovací
+   cena se tvorbou ani rozpuštěním nemění.
 
 ### 37.12.2 Skladové karty
 

@@ -425,6 +425,15 @@ Rozdíl obratu 343 proti sestavě běžně způsobí:
   převody mezi analytikami) s vlastní dimenzí řádku,
 - koncepty a nezaúčtované doklady, které v deníku nejsou.
 
+### Dohledání skladové korekce
+
+Při zapnutém daňovém posouzení způsobu A porovnejte záporné vyrovnání podle
+§ 77 s původními přijatými doklady a s protokolem k výdejce. Pro výběr období
+použijte datum vyrovnání, které se může lišit od data nákupu i od výdeje.
+Částku zkontrolujte v rozpisu řádku 45 [přiznání](41_Vykazy_DPH.md).
+Pokud korekce chybí, ověřte schválení posouzení a jeho případné zrušení.
+Nepřidávejte náhradní fiktivní fakturu.
+
 ## 42.10 Související kapitoly
 
 - [Výkazy DPH](41_Vykazy_DPH.md) - přiznání, kontrolní hlášení a souhrnné hlášení
