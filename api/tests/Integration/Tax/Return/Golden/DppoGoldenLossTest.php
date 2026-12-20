@@ -115,6 +115,11 @@ final class DppoGoldenLossTest extends DppoGoldenTestCase
         $xml = $this->xml(self::YEAR);
         self::assertLines($return, $xml['vetaO'], [10 => -148148, 40 => 12346, 70 => 12346, 200 => -135802, 230 => 0, 250 => 0, 270 => 0, 290 => 0]);
         self::assertSame('passed', $xml['xsd_status']);
+        // Tabulka E jen rozepisuje ř. 230 do sloupce 4. Ztráta roku (ř. 220) ani neuplatněná
+        // ztráta 2023 do ní nepatří; EPO by hlásilo „Řádky bez vyplněného sloupce 4 nemají
+        // být od roku 2020 vyplňovány" a „nemůže být uplatněna DZ ze stejného ZO".
+        self::assertSame([], self::tableE($xml['dom']));
+        self::assertSame(['', ''], self::tableETotals($xml['dom']));
         self::assertWarningContains($return['warnings'], 'daňová ztráta 135 802 Kč');
 
         $this->returns->finalize($this->supplierId, self::YEAR, 'po', $return['return']['row_version'], $this->userId);

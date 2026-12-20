@@ -109,15 +109,38 @@ final class DppoLossAppendix
         $expected=array_map(static fn(array$chunk):array=>['loss_id'=>(int)$chunk['loss_id'],'amount_cents'=>(string)$chunk['amount_cents']],$plan['chunks']??[]);$sort=static fn(array$a,array$b):int=>$a['loss_id']<=>$b['loss_id'];usort($actual,$sort);usort($expected,$sort);if($actual!==$expected)self::invalid();
     }
 
-    public static function xmlProjection(array $card):array
+    /**
+     * Projekce karty do VetaV/VetaI. Tabulka E slouží od roku 2020 jen pro rozpis ř. 230 do
+     * sloupce 4: řádky bez uplatněné částky (ztráta vykázaná na ř. 220 tohoto přiznání, starší
+     * ztráty, ze kterých se letos nic neuplatňuje) se do podání nepíšou. EPO na ně jinak
+     * hlásí upozornění „Řádky bez vyplněného sloupce 4 nemají být od roku 2020 vyplňovány"
+     * a „nemůže být uplatněna DZ ze stejného ZO". Karta je dál nese jako podklad evidence;
+     * součet sloupce 5 (`kc_dppc65_d85`) se proto počítá jen z vypsaných řádků.
+     */
+    public static function xmlProjection(array $card,bool $allRows=false):array
     {
-        $rows=[];foreach($card['rows']??[]as$row)$rows[]=['pr1e_sl_1_od'=>self::epoDate($row['starts_on']),'pr1e_sl_1_do'=>self::epoDate($row['ends_on']),'pr1e_sl_2'=>self::crowns($row['amount_cents']),'pr1e_sl_3'=>self::crowns($row['applied_before_cents']),'pr1e_sl_4'=>self::crowns($row['applied_cents']),'pr1e_sl_5'=>self::crowns($row['remaining_cents'])];
-        return['rows'=>$rows,'totals'=>$rows===[]?null:['pr1e_sl_4_celk'=>self::crowns($card['applied_cents']),'kc_dppc65_d85'=>self::crowns($card['remaining_cents'])]];
+        $rows=[];$remaining='0';
+        foreach($card['rows']??[]as$row){
+            if(!$allRows&&bccomp((string)$row['applied_cents'],'0',0)<=0)continue;
+            $remaining=bcadd($remaining,(string)$row['remaining_cents'],0);
+            $rows[]=['pr1e_sl_1_od'=>self::epoDate($row['starts_on']),'pr1e_sl_1_do'=>self::epoDate($row['ends_on']),'pr1e_sl_2'=>self::crowns($row['amount_cents']),'pr1e_sl_3'=>self::crowns($row['applied_before_cents']),'pr1e_sl_4'=>self::crowns($row['applied_cents']),'pr1e_sl_5'=>self::crowns($row['remaining_cents'])];
+        }
+        return['rows'=>$rows,'totals'=>$rows===[]?null:['pr1e_sl_4_celk'=>self::crowns($card['applied_cents']),'kc_dppc65_d85'=>self::crowns($remaining)]];
     }
 
+    /**
+     * Ověří VetaV/VetaI uloženého XML proti kartě. Podání uložená dřív nesou i řádky bez
+     * sloupce 4 (plná projekce), proto se přijme i ta, aby jejich zmrazený podklad zůstal platný.
+     */
     public static function assertXml(array $card,\DOMXPath $xpath):void
     {
-        $expected=self::xmlProjection($card);$actual=[];foreach($xpath->query('/Pisemnost/DPPDP9/VetaV')as$node){$attributes=[];foreach($node->attributes as$attribute)$attributes[$attribute->name]=$attribute->value;ksort($attributes);$actual[]=$attributes;}
+        try{self::assertXmlProjection(self::xmlProjection($card),$xpath);}
+        catch(TaxReturnException$e){if(self::xmlProjection($card,true)===self::xmlProjection($card))throw$e;self::assertXmlProjection(self::xmlProjection($card,true),$xpath);}
+    }
+
+    private static function assertXmlProjection(array $expected,\DOMXPath $xpath):void
+    {
+        $actual=[];foreach($xpath->query('/Pisemnost/DPPDP9/VetaV')as$node){$attributes=[];foreach($node->attributes as$attribute)$attributes[$attribute->name]=$attribute->value;ksort($attributes);$actual[]=$attributes;}
         foreach($expected['rows']as&$row)ksort($row);unset($row);if($actual!==$expected['rows'])self::invalid();
         $totals=$xpath->query('/Pisemnost/DPPDP9/VetaI');if($expected['totals']===null){if($totals->length!==0)self::invalid();return;}if($totals->length!==1)self::invalid();$actualTotals=[];foreach($totals->item(0)->attributes as$attribute)$actualTotals[$attribute->name]=$attribute->value;ksort($actualTotals);ksort($expected['totals']);if($actualTotals!==$expected['totals'])self::invalid();
     }

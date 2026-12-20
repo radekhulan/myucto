@@ -27,6 +27,24 @@ final class DppoLossAppendixTest extends TestCase
         $validation=(new XmlSchemaValidator())->validate($xml,'dppdp9');self::assertSame('passed',$validation['status'],implode(' | ',$validation['errors']));
     }
 
+    public function testXmlListsOnlyRowsWithAppliedColumn4(): void
+    {
+        $period=['starts_on'=>'2025-01-01','ends_on'=>'2025-12-31'];
+        // Ztrátové období: nic se neuplatňuje, karta nese starou ztrátu i ztrátu roku (ř. 220).
+        $loss=DppoLossAppendix::build(1,'po',2025,$period,[$this->loss()],0,150000,5);
+        self::assertCount(2,$loss['rows']);
+        self::assertSame(['rows'=>[],'totals'=>null],DppoLossAppendix::xmlProjection($loss));
+        $calc=(new DppoReturnCalculator())->compute(['vh'=>-150000,'period'=>$period],[],TaxConstants::forYear(2025));
+        $xml=(new DppoXmlBuilder())->build($this->supplier(),2025,$calc,['zdobd_od'=>'01.01.2025','zdobd_do'=>'31.12.2025'],['loss_appendix'=>$loss])['xml'];
+        self::assertStringNotContainsString('<VetaV',$xml);self::assertStringNotContainsString('<VetaI',$xml);
+        // Částečné uplatnění: vypíše se jen řádek s vyplněným sl. 4, součet sl. 5 jen z něj.
+        $card=DppoLossAppendix::build(1,'po',2025,$period,[$this->loss()],200000,0,5);
+        $card['rows'][]=['loss_id'=>null,'starts_on'=>'2025-01-01','ends_on'=>'2025-12-31','amount_cents'=>'1000000','applied_before_cents'=>'0','applied_cents'=>'0','remaining_cents'=>'1000000'];
+        $projection=DppoLossAppendix::xmlProjection($card);
+        self::assertCount(1,$projection['rows']);self::assertSame('200000',$projection['rows'][0]['pr1e_sl_4']);
+        self::assertSame(['pr1e_sl_4_celk'=>'200000','kc_dppc65_d85'=>'200000'],$projection['totals']);
+    }
+
     public function testFiscalLossAppendixStaysExplicitlyUnsupported(): void
     {
         $this->expectException(TaxReturnException::class);$this->expectExceptionMessage('kalendářních');DppoLossAppendix::build(1,'po',2025,['starts_on'=>'2025-07-01','ends_on'=>'2026-06-30'],[$this->loss()],200000,0,5);
