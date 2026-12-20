@@ -72,3 +72,7 @@ api/tests/Fixtures/eet/*.xml -text
 # sjednotí konce řádků na LF, fixtury proto musí zůstat v LF i na Windows checkoutu.
 api/tests/Fixtures/WorkReport/default-output/* text eol=lf
 api/resources/eet/ca/*.pem -text -diff
+
+# Číselníky Intrastatu (KN, ZJEDVYK) generované z oficiálních zdrojů drží LF,
+# aby roční aktualizace dávala čitelný diff na Windows i Linuxu.
+api/resources/ciselniky/*.tsv text eol=lf
