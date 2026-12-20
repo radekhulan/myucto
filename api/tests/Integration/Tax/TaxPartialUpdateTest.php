@@ -278,6 +278,27 @@ final class TaxPartialUpdateTest extends TestCase
         self::assertSame(422, $this->taxAction->updateProfile($req, $res)->getStatusCode());
     }
 
+    /** Zák. č. 180/2026 Sb.: sleva na studenta (§ 35bc) a za umístění dítěte (§ 35bd) od roku 2027. */
+    public function testStudentAndPreschoolFieldsAreStoredFrom2027AndRejectedBefore(): void
+    {
+        $this->profiles->upsert($this->supplierId, 2027, [
+            'student_months' => 9,
+            'children' => [['first_name' => 'Ema', 'last_name' => 'Testová', 'birth_date' => '2023-05-01',
+                'preschool_expenses' => 18000.5, 'months' => []]],
+        ]);
+        [$req, $res] = $this->req('PUT', ['year' => 2027, 'donations' => 1500]);
+        self::assertSame(200, $this->taxAction->updateProfile($req, $res)->getStatusCode());
+
+        $p = $this->profiles->find($this->supplierId, 2027);
+        self::assertSame(9, $p['student_months']);
+        self::assertSame(18000.5, $p['children'][0]['preschool_expenses']);
+
+        [$req, $res] = $this->req('PUT', ['year' => self::PROFILE_YEAR, 'student_months' => 3]);
+        self::assertSame(422, $this->taxAction->updateProfile($req, $res)->getStatusCode());
+        [$req, $res] = $this->req('PUT', ['year' => self::PROFILE_YEAR, 'children' => [['first_name' => 'Ema', 'last_name' => 'Testová', 'preschool_expenses' => 100, 'months' => []]]]);
+        self::assertSame(422, $this->taxAction->updateProfile($req, $res)->getStatusCode());
+    }
+
     public function testAnnualClosingSaveKeepsOmittedSections(): void
     {
         $row = $this->closing->get($this->supplierId, self::PROFILE_YEAR);

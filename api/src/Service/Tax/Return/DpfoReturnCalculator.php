@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Tax\Return;
 use MyInvoice\Service\Report\CzechWorkingDays;
 use MyInvoice\Service\Tax\DpfoCalculator;
 use MyInvoice\Service\Tax\EetTaxSettlement;
+use MyInvoice\Service\Tax\StudentPreschoolTaxCredits;
 
 /**
  * Výpočet přiznání DPFO (DPFDP7 + Příloha 1) — Epic DP (issue #18).
@@ -242,8 +243,35 @@ final class DpfoReturnCalculator
                 . 'POZOR: tiskopis přiznání pro rok ' . $taxYear . ' zatím není vydaný a XML pro ni nemá '
                 . 'samostatný údaj; v EPO ji doplňte ručně.';
         }
+        // § 35ba odst. 1 písm. f) a g), § 35bc a § 35bd ZDP (od 2027, zák. č. 180/2026 Sb.):
+        // sleva na studenta a sleva za umístění dítěte ({@see StudentPreschoolTaxCredits}).
+        $studentMonths = max(0, min(12, (int) ($profile['student_months'] ?? 0)));
+        $studentCredit = TaxFormAmount::kc(StudentPreschoolTaxCredits::student($taxYear, $studentMonths, true));
+        $preschoolCredit = TaxFormAmount::kc(StudentPreschoolTaxCredits::preschool($taxYear, array_values((array) ($profile['children'] ?? [])), $c));
+        if ($studentMonths > 0 && $studentCredit <= 0.0) {
+            $warnings[] = 'Sleva na studenta (§ 35bc ZDP) existuje až od zdaňovacího období 2027 — za rok '
+                . $taxYear . ' se neuplatní. Opravte měsíce v daňovém profilu.';
+        }
+        if (StudentPreschoolTaxCredits::hasPreschoolClaims((array) ($profile['children'] ?? [])) && $preschoolCredit <= 0.0) {
+            $warnings[] = 'Sleva za umístění dítěte (§ 35bd ZDP) existuje až od zdaňovacího období 2027 — za rok '
+                . $taxYear . ' se neuplatní.';
+        }
+        if ($studentCredit > 0.0 || $preschoolCredit > 0.0) {
+            // DPFDP7 (verze 07.01) atributy pro tyto slevy nemá; tiskopis za 2027 vyjde
+            // až s novou strukturou EPO. Částky jsou v úhrnu slev (ř. 70) a v doplatku.
+            $warnings[] = 'Sleva na studenta ' . number_format($studentCredit, 0, ',', ' ') . ' Kč a sleva za umístění '
+                . 'dítěte ' . number_format($preschoolCredit, 0, ',', ' ') . ' Kč (§ 35bc a § 35bd ZDP) jsou započteny '
+                . 've slevách podle § 35ba. POZOR: tiskopis přiznání pro rok ' . $taxYear . ' zatím není vydaný '
+                . 'a XML pro ně nemá samostatné údaje; v EPO je doplňte ručně.';
+        }
+        if ($preschoolCredit > 0.0) {
+            $warnings[] = 'Strop slevy za umístění dítěte (minimální mzda ' . number_format((float) ($c['minimum_wage'] ?? 0), 0, ',', ' ')
+                . ' Kč na dítě) předpokládá, že dítě žije jen ve vaší domácnosti a slevu za ně neuplatňuje jiný '
+                . 'poplatník (§ 35bd odst. 2 a 3 ZDP). Při sdílené péči je strop podílem; doklad je potvrzení '
+                . 'předškolního zařízení o výši výdajů.';
+        }
         $slevy35ba = $creditTaxpayer + $creditSpouse + $creditDisability12 + $creditDisability3 + $creditZtpp
-            + $salesEvidenceCredit;
+            + $salesEvidenceCredit + $studentCredit + $preschoolCredit;
         $taxAfter35ba = max(0.0, $tax16 - $slevy35ba);
 
         // ── Daňové zvýhodnění §35c (sleva + vratitelný bonus) ────────────────
@@ -548,6 +576,9 @@ final class DpfoReturnCalculator
                 // § 35be a § 16ab odst. 4 ZDP (od 2027) — XML je zatím nenese.
                 'sales_evidence_credit' => $salesEvidenceCredit,
                 'eet_surcharge' => $eetSurcharge,
+                // § 35bc a § 35bd ZDP (od 2027) — XML je zatím nenese.
+                'student_credit' => $studentCredit,
+                'preschool_credit' => $preschoolCredit,
                 's7_profit' => round($s7Income - $s7Expenses, 2),
                 'uhrn_710' => $group710,                       // ř. 41 (signed)
                 'loss_applied' => $lossApplied,                // ř. 44 uplatněná ztráta minulých let

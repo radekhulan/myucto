@@ -291,6 +291,27 @@ Obojí se promítne do výpočtu daně a doplatku. Tiskopis přiznání za rok 2
 vydaný, proto XML samostatné údaje pro přirážku ani pro slevu nenese; systém na to upozorní
 a příslušné řádky doplňte ručně v EPO.
 
+#### Sleva na studenta a školkovné (DPFO, od roku 2027)
+
+Od zdaňovacího období 2027 lze v přiznání i v odhadu daně uplatnit další dvě slevy podle
+§ 35ba ZDP:
+
+- **Sleva na studenta - měsíce** (daňový profil, část odpočtů a slev): počet měsíců, na
+  jejichž počátku jste se soustavně připravovali na budoucí povolání (do 26 let, prezenční
+  doktorské studium do 28 let). Sleva je **335 Kč** za měsíc, nejvýše **4 020 Kč** ročně
+  (§ 35bc ZDP). Daňový nerezident ji neuplatní.
+- **Školkovné (Kč za rok)** u každého dítěte v daňovém profilu: výdaje za umístění dítěte
+  v předškolním zařízení (mateřská škola, dětská skupina) podle potvrzení zařízení, bez
+  stravného. Sleva se rovná výdajům, nejvýše **minimální mzdě** na dítě (pro rok 2027
+  24 900 Kč, § 35bd ZDP). Strop počítá s tím, že dítě žije jen ve vaší domácnosti a slevu
+  za něj neuplatňuje nikdo jiný; při sdílené péči je strop podílem a výpočet na to upozorní.
+  Výdaje uplatněné jako výdaj podnikání do slevy nepatří.
+
+Obě slevy snižují daň nejvýše do její výše, před daňovým zvýhodněním na děti. Částky jsou
+tytéž, které používá roční zúčtování ve mzdách. Tiskopis přiznání za rok 2027 zatím není
+vydaný, XML proto samostatné údaje pro tyto slevy nenese; slevy jsou v úhrnu slev a systém
+připomene doplnit je ručně v EPO.
+
 #### Paušální výdaj na dopravu (§ 24/2/zt, DPPO)
 
 U volných položek § 23 lze zaškrtnout **Paušál na dopravu**. Označená položka (paušální výdaj

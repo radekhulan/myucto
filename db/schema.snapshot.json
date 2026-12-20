@@ -1385,7 +1385,8 @@
         "2479_invoice_texts.sql",
         "2480_invoice_pdf_ean_unit_gross_and_description_suggest.sql",
         "2481_other_item_installment_deductible_interest.sql",
-        "2482_cnb_repo_rates_2026_2027.sql"
+        "2482_cnb_repo_rates_2026_2027.sql",
+        "2483_tax_profile_student_preschool_2027.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -31168,6 +31169,7 @@
                 "last_name": "varchar(36) NOT NULL",
                 "order_index": "int(11) NOT NULL DEFAULT 0",
                 "other_parent_not_claimed_proved": "tinyint(1) NOT NULL DEFAULT 0",
+                "preschool_expenses": "decimal(12,2) NOT NULL DEFAULT 0.00",
                 "shared_household_proved": "tinyint(1) NOT NULL DEFAULT 0",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "year": "smallint(5) unsigned NOT NULL"
@@ -31248,6 +31250,7 @@
                 "sickness_insured": "tinyint(1) NOT NULL DEFAULT 0",
                 "sickness_monthly_base": "int(10) unsigned NULL DEFAULT NULL",
                 "spouse_credit": "tinyint(1) NOT NULL DEFAULT 0",
+                "student_months": "tinyint(3) unsigned NOT NULL DEFAULT 0",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()",
                 "use_actual_expenses": "tinyint(1) NOT NULL DEFAULT 0",

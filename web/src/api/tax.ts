@@ -25,6 +25,8 @@ export interface TaxProfile {
   eet_surcharge_months?: number
   /** § 35be ZDP, od 2027: první rok povinné evidence tržeb. */
   sales_evidence_credit?: boolean
+  /** § 35bc ZDP, od 2027: měsíce, na jejichž počátku poplatník splňoval podmínky slevy na studenta. */
+  student_months?: number
   donations: number
   activities: TaxActivity[]
   children: TaxChild[]
@@ -54,6 +56,8 @@ export interface TaxFamilyIdentity {
 export interface TaxChild extends TaxFamilyIdentity {
   first_name: string; last_name: string; birth_date?: string | null
   shared_household_proved: boolean; other_parent_not_claimed_proved: boolean; evidence_ref?: string | null
+  /** § 35bd ZDP, od 2027: výdaje za umístění v předškolním zařízení za rok (Kč). */
+  preschool_expenses?: number
   months: TaxChildMonth[]
 }
 export interface SpouseClaim extends TaxFamilyIdentity {

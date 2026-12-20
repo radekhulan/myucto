@@ -331,6 +331,7 @@ final class TaxAction
             'ztpp_months'       => (int) ($row['ztpp_months'] ?? 0),
             'eet_surcharge_months' => (int) ($row['eet_surcharge_months'] ?? 0),
             'sales_evidence_credit' => (bool) ($row['sales_evidence_credit'] ?? false),
+            'student_months'    => (int) ($row['student_months'] ?? 0),
             'donations'         => (float) ($row['donations'] ?? 0),
             'activities'        => (array) ($row['activities'] ?? []),
             'children'          => (array) ($row['children'] ?? []),

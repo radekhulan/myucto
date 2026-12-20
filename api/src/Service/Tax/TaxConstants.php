@@ -129,6 +129,29 @@ final class TaxConstants
     }
 
     /**
+     * Roční sleva na studenta, § 35ba odst. 1 písm. f) a § 35bc odst. 1 ZDP ve znění zák.
+     * č. 180/2026 Sb., účinnost 1. 1. 2027: 4 020 Kč (dvanáctina 335 Kč za měsíc, § 35ba
+     * odst. 3). Částku drží mzdový ruleset daně z příjmů (`credit.student.monthly`,
+     * {@see \MyInvoice\Service\Payroll\IncomeTax\StudentTaxCredit::RULESET_KEY}), ze kterého
+     * ji bere i roční zúčtování mezd — jeden zdroj pro mzdy i DPFO. Rok bez rulesetu nebo
+     * ruleset bez klíče slevu nezná (`null`).
+     */
+    public static function studentCreditAnnual(int $year): ?int
+    {
+        if (!self::hasPayrollRuleset($year)) {
+            return null;
+        }
+        $version = CzechPayrollRulesets::provider()->forDate(PayrollRulesetDomain::IncomeTax, sprintf('%04d-01-01', $year));
+        $key = \MyInvoice\Service\Payroll\IncomeTax\StudentTaxCredit::RULESET_KEY;
+        $parameter = $version->parameters[$key] ?? null;
+        if ($parameter === null || $parameter->type !== 'money_minor' || !is_int($parameter->value)) {
+            return null;
+        }
+
+        return intdiv($parameter->value * 12, 100);
+    }
+
+    /**
      * Doplní odvozené klíče (`pausal_annual` z `pausal_monthly`, mzdové sazby
      * a měsíční hranice z mzdového rulesetu). Voláno i repository po sloučení
      * s DB override, aby uložená roční částka nemohla přebít měsíční rozvrh.
