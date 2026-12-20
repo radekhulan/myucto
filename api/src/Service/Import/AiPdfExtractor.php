@@ -1598,7 +1598,12 @@ final class AiPdfExtractor
      * typicky čerpačka, kde AI přepočítá cenu/litr z brutto na netto a qty×netto
      * neround-tripuje (34,29 × 33,71 = 1 155,92 vs rekapitulace 1 155,94).
      *
-     * Vrací nové `$items` (1 řádek) nebo `null` (neslučovat — víc sazeb, dobropis,
+     * Slučuje se jen JEDEN řádek (cena/litr × množství). Víc řádků se neslučuje nikdy: drift
+     * tam bývá v dokladu samém (e-shop uvádí součet řádků 192,05 a celkem 192,08) a sloučení
+     * by všechny položky nahradilo jedinou s popisem první z nich. Řádky zůstanou a haléře
+     * dorovná zaokrouhlení ({@see applyRoundingFromPdfTotal}).
+     *
+     * Vrací nové `$items` (1 řádek) nebo `null` (neslučovat — víc řádků, víc sazeb, dobropis,
      * chybějící/0 základ, přesná shoda, nebo příliš velký rozdíl = jiný problém).
      *
      * @param list<array{description?:string, quantity:float|int, unit?:string, unit_price_without_vat:float|int, vat_rate_id:int, order_index?:int}> $items
@@ -1607,8 +1612,8 @@ final class AiPdfExtractor
      */
     public static function collapseToSummaryBaseLine(array $items, array $data, bool $isCredit): ?array
     {
-        if ($isCredit || count($items) === 0) {
-            return null; // dobropisy neslučujeme (znaménka), prázdné nic
+        if ($isCredit || count($items) !== 1) {
+            return null; // dobropisy neslučujeme (znaménka), víc řádků ani prázdné taky ne
         }
         // Jen jedna sazba DPH (jinak by jeden řádek nešel namapovat na rekapitulaci).
         $rateIds = array_values(array_unique(array_map(static fn ($i) => (int) $i['vat_rate_id'], $items)));

@@ -733,6 +733,17 @@ final class AiPdfExtractorUnitTest extends TestCase
         self::assertNull(\MyInvoice\Service\Import\AiPdfExtractor::collapseToSummaryBaseLine($items, ['total_without_vat' => 149.99], false));
     }
 
+    public function testCollapse_multipleLinesWithCentDrift_keepsLines(): void
+    {
+        // E-shop: součet řádků 192,05, doklad celkem 192,08 (drift v dokladu samém). Sloučení
+        // by nechalo jedinou položku s popisem první; řádky zůstávají, haléře dorovná zaokrouhlení.
+        $items = [];
+        foreach ([18.19, 18.19, 18.19, 9.58, 9.58, 9.58, 9.58, 20.16, 20.16, 20.16, 29.40, 9.28] as $i => $price) {
+            $items[] = ['description' => 'Položka ' . $i, 'quantity' => 1.0, 'unit' => 'ks', 'unit_price_without_vat' => $price, 'vat_rate_id' => 7, 'order_index' => $i];
+        }
+        self::assertNull(\MyInvoice\Service\Import\AiPdfExtractor::collapseToSummaryBaseLine($items, ['total_without_vat' => 192.08], false));
+    }
+
     public function testCollapse_creditNote_keepsLines(): void
     {
         $items = [['description' => 'X', 'quantity' => 34.29, 'unit' => 'l', 'unit_price_without_vat' => 33.71, 'vat_rate_id' => 7, 'order_index' => 0]];
