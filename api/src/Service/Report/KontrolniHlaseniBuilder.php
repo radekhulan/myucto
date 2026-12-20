@@ -583,9 +583,17 @@ final class KontrolniHlaseniBuilder
                     . ' nelze uvést v KH A.4: chybí platné české DIČ odběratele.';
                 continue;
             }
+            // Číslo opravného daňového dokladu a datum jeho doručení dlužníkovi, ne údaje
+            // původní faktury ({@see Section46Service::khDocument()}, citace pokynů GFŘ tam).
+            $doc = Section46Service::khDocument($row);
+            if (trim((string) ($row['corrective_doc_number'] ?? '')) === '' && ($row['movement'] ?? '') === 'correction') {
+                $warnings[] = 'Oprava §46 u dokladu ' . (($row['varsymbol'] ?? '') ?: 'bez čísla')
+                    . ' nemá zaevidované číslo opravného daňového dokladu: KH A.4 nese číslo původní faktury. '
+                    . 'Doplňte číslo opravného dokladu v evidenci oprav § 46.';
+            }
             $a4[] = [
-                'varsymbol'             => $row['varsymbol'],
-                'tax_date'              => $row['tax_date'],
+                'varsymbol'             => $doc['number'],
+                'tax_date'              => $doc['date'],
                 'counterparty_dic'      => CounterpartyDic::khDic($row['client_dic']),
                 'base21' => $row['base21'], 'vat21' => $row['vat21'],
                 'base12' => $row['base12'], 'vat12' => $row['vat12'],

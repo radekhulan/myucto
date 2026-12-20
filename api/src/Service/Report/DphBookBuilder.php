@@ -485,7 +485,8 @@ final class DphBookBuilder
      */
     private function section46BookRow(array $inv, float $rate, float $base, float $vat): array
     {
-        $doc = (string) ($inv['varsymbol'] ?? '');
+        $khDoc = Section46Service::khDocument($inv);
+        $doc = $khDoc['number'];
         $desc = $inv['movement'] === 'correction'
             ? 'Oprava daně §46 - nedobytná pohledávka'
             : 'Oprava daně §46 - obnovení po úhradě';
@@ -493,9 +494,9 @@ final class DphBookBuilder
             'invoice_id'              => (int) $inv['invoice_id'],
             'direction'               => 'issued',
             'doc_number'              => $doc,
-            'original_doc_number'     => null,
-            'tax_date'                => $inv['tax_date'],
-            'accounting_date'         => $inv['tax_date'],
+            'original_doc_number'     => $khDoc['original_number'],
+            'tax_date'                => $khDoc['date'],
+            'accounting_date'         => $khDoc['date'],
             'claim_date'              => null,
             'claim_basis'             => null,
             'received_at'             => null,

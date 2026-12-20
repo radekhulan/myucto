@@ -191,6 +191,11 @@ final class Section46ReportMappingTest extends TestCase
         }
 
         self::assertNotNull($found, 'Oprava § 46 musí v KH vytvořit řádek A.4 se zdph_44="P".');
+        // Oprava je samostatné plnění (§ 46f): číslo opravného daňového dokladu a DPPD = den jeho
+        // doručení dlužníkovi (Metodická informace GFŘ ke KH, kap. „K § 46 a násl."), ne číslo
+        // a DUZP původní faktury. Původní údaje vedly v EPO k výtce „DPPD je starší než začátek období".
+        self::assertSame('OD-1', $found->getAttribute('c_evid_dd'));
+        self::assertSame('20.09.2099', $found->getAttribute('dppd'));
         // KH nese DIČ bez prefixu země (cleanDic).
         self::assertSame('46464646', $found->getAttribute('dic_odb'));
         // KH uvádí částky na haléře (na rozdíl od přiznání, které zaokrouhluje na Kč).
@@ -212,7 +217,7 @@ final class Section46ReportMappingTest extends TestCase
         self::assertSame(['year' => 2027, 'month' => 1], $result['period'], 'Od 2027 patří oprava drobné pohledávky do období doručení.');
 
         $xml = (string) ($this->kh->build($this->supplierId, 2027, 1)['xml'] ?? '');
-        self::assertSame(['S'], $this->a4Flags($xml, '2026801'), 'Drobná pohledávka v KH za 1/2027: A.4 se zdph_44=S i pod limitem.');
+        self::assertSame(['S'], $this->a4Flags($xml, 'OD-S'), 'Drobná pohledávka v KH za 1/2027: A.4 se zdph_44=S i pod limitem.');
     }
 
     /**
@@ -226,7 +231,7 @@ final class Section46ReportMappingTest extends TestCase
         self::assertSame(['year' => 2026, 'month' => 12], $result['period'], '§ 46 odst. 9: poslední období kalendářního roku.');
 
         $xml = (string) ($this->kh->build($this->supplierId, 2026, 12)['xml'] ?? '');
-        self::assertSame(['P'], $this->a4Flags($xml, '2026101'));
+        self::assertSame(['P'], $this->a4Flags($xml, 'OD-S6'));
     }
 
     /** Jiný důvod než drobná pohledávka zůstává i v KH za 2027 s příznakem P. */
@@ -236,17 +241,29 @@ final class Section46ReportMappingTest extends TestCase
         $this->service->registerCorrection($this->supplierId, $id, 'insolvency', '2027-01-20', 'OD-I', null, $this->userId);
 
         $xml = (string) ($this->kh->build($this->supplierId, 2027, 1)['xml'] ?? '');
-        self::assertSame(['P'], $this->a4Flags($xml, '2026802'));
+        self::assertSame(['P'], $this->a4Flags($xml, 'OD-I'));
+    }
+
+    /** Bez čísla opravného dokladu jde A.4 s číslem faktury, ale s varováním a s datem doručení. */
+    public function testMissingCorrectiveNumberWarnsAndKeepsDeliveryDate(): void
+    {
+        $id = $this->seedSmallInvoice('2026803', '2026-08-03');
+        $this->service->registerCorrection($this->supplierId, $id, 'insolvency', '2027-01-20', null, null, $this->userId);
+
+        $result = $this->kh->build($this->supplierId, 2027, 1);
+        self::assertSame(['P'], $this->a4Flags((string) $result['xml'], '2026803'));
+        self::assertStringContainsString('20.01.2027', (string) $result['xml']);
+        self::assertNotEmpty(array_filter($result['warnings'] ?? [], static fn (string $w): bool => str_contains($w, 'opravného daňového dokladu')));
     }
 
     /** @return list<string> */
-    private function a4Flags(string $xml, string $varsymbol): array
+    private function a4Flags(string $xml, string $docNumber): array
     {
         $dom = new \DOMDocument();
         self::assertTrue($dom->loadXML($xml));
         $flags = [];
         foreach ($dom->getElementsByTagName('VetaA4') as $v) {
-            if ($v->getAttribute('c_evid_dd') === $varsymbol) {
+            if ($v->getAttribute('c_evid_dd') === $docNumber) {
                 $flags[] = $v->getAttribute('zdph_44');
             }
         }

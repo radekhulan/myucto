@@ -354,20 +354,27 @@ final class Section46Service
             $reduced['vat']  += $sign * $v12;
             $oprVerit += (-$sign) * ($v21 + $v12);
 
-            if (!isset($byInvoice[$invoiceId])) {
-                $byInvoice[$invoiceId] = [
+            // Každý opravný daňový doklad je samostatné zdanitelné plnění (§ 46f), proto má
+            // vlastní řádek A.4 ({@see khDocument()}); obnovy bez dokladu zůstávají u dokladu.
+            $docNumber = trim((string) ($m['corrective_doc_number'] ?? ''));
+            $deliveredOn = $m['delivered_on'] !== null && $m['delivered_on'] !== '' ? substr((string) $m['delivered_on'], 0, 10) : null;
+            $key = $invoiceId . '|' . $docNumber . '|' . ($deliveredOn ?? '');
+            if (!isset($byInvoice[$key])) {
+                $byInvoice[$key] = [
                     'invoice_id' => $invoiceId,
                     'client_dic' => $m['client_dic'] !== null ? (string) $m['client_dic'] : null,
                     'varsymbol'  => (string) ($m['varsymbol'] ?? ''),
                     'tax_date'   => $m['tax_date'] !== null ? (string) $m['tax_date'] : null,
+                    'corrective_doc_number' => $docNumber !== '' ? $docNumber : null,
+                    'delivered_on' => $deliveredOn,
                     'legal_ground' => $m['legal_ground'] !== null ? (string) $m['legal_ground'] : null,
                     'base21' => 0.0, 'vat21' => 0.0, 'base12' => 0.0, 'vat12' => 0.0,
                 ];
             }
-            $byInvoice[$invoiceId]['base21'] += $sign * $b21;
-            $byInvoice[$invoiceId]['vat21']  += $sign * $v21;
-            $byInvoice[$invoiceId]['base12'] += $sign * $b12;
-            $byInvoice[$invoiceId]['vat12']  += $sign * $v12;
+            $byInvoice[$key]['base21'] += $sign * $b21;
+            $byInvoice[$key]['vat21']  += $sign * $v21;
+            $byInvoice[$key]['base12'] += $sign * $b12;
+            $byInvoice[$key]['vat12']  += $sign * $v12;
         }
 
         $invoices = [];
@@ -381,6 +388,8 @@ final class Section46Service
                 'client_dic' => $row['client_dic'],
                 'varsymbol'  => $row['varsymbol'],
                 'tax_date'   => $row['tax_date'],
+                'corrective_doc_number' => $row['corrective_doc_number'],
+                'delivered_on' => $row['delivered_on'],
                 // Důvod opravy (i u obnovy po úhradě důvod původní opravy): KH od 1/2027
                 // značí drobnou pohledávku § 46 odst. 1 písm. i) vlastním příznakem S.
                 'legal_ground' => $row['legal_ground'],
@@ -397,6 +406,34 @@ final class Section46Service
             'reduced'   => ['base' => round($reduced['base'], 2), 'vat' => round($reduced['vat'], 2)],
             'opr_verit' => round($oprVerit, 2),
             'invoices'  => $invoices,
+        ];
+    }
+
+    /**
+     * Evidenční číslo dokladu a DPPD, pod kterými věřitel opravu § 46 vykáže v KH A.4 (a Kniha
+     * DPH). Oprava je samostatné zdanitelné plnění (§ 46f), proto nenese číslo a DUZP původní
+     * faktury. GFŘ, Metodická informace k vyplnění kontrolního hlášení DPH ke dni 1. 1. 2024,
+     * kap. „K § 46 a násl. (resp. i § 74a)": DPPD věřitele v A.4 je „den doručení daňového
+     * dokladu (§ 46e) dlužníkovi v případě, že je opravou snižován základ daně a daň", u zvýšení
+     * „den uvedený na opravném daňovém dokladu". Evidenční číslo je podle pokynů k položce
+     * „uvedené na dokladu poskytovatelem plnění" a obě strany uvádějí shodné údaje (kap. 1.6);
+     * dlužník v B.2 podle téže informace uvádí „číslo opravného daňového dokladu a datum
+     * z tohoto dokladu". Bez evidovaného opravného dokladu (obnova po úhradě, starší záznam)
+     * zůstává číslo a DUZP původního dokladu.
+     *
+     * @param array<string,mixed> $row řádek {@see periodCorrectionLines()}['invoices']
+     * @return array{number:string, date:?string, original_number:?string}
+     */
+    public static function khDocument(array $row): array
+    {
+        $corrective = trim((string) ($row['corrective_doc_number'] ?? ''));
+        $delivered = (string) ($row['delivered_on'] ?? '');
+        $original = (string) ($row['varsymbol'] ?? '');
+
+        return [
+            'number' => $corrective !== '' ? $corrective : $original,
+            'date' => $delivered !== '' ? $delivered : (isset($row['tax_date']) ? (string) $row['tax_date'] : null),
+            'original_number' => $corrective !== '' && $corrective !== $original ? $original : null,
         ];
     }
 
@@ -579,6 +616,7 @@ final class Section46Service
                     SUM(c.vat_amount) AS vat_amount,
                     MAX(c.output_vat) AS output_vat,
                     i.varsymbol, i.tax_date, {$dicExpr} AS client_dic,
+                    c.corrective_doc_number, c.delivered_on,
                     (SELECT MAX(lg.legal_ground) FROM vat_s46_corrections lg
                       WHERE lg.supplier_id = c.supplier_id AND lg.invoice_id = c.invoice_id
                         AND lg.movement = 'correction') AS legal_ground
@@ -586,8 +624,8 @@ final class Section46Service
                JOIN invoices i ON i.id = c.invoice_id
                JOIN clients cl ON cl.id = i.client_id
               WHERE c.supplier_id = ? AND c.period_year = ? AND c.period_month IN ({$ph})
-           GROUP BY c.invoice_id, c.movement, i.varsymbol, i.tax_date, {$dicExpr}
-           ORDER BY c.invoice_id";
+           GROUP BY c.invoice_id, c.movement, c.corrective_doc_number, c.delivered_on, i.varsymbol, i.tax_date, {$dicExpr}
+           ORDER BY c.invoice_id, c.delivered_on";
         $stmt = $this->db->pdo()->prepare($sql);
         $stmt->execute(array_merge([$supplierId, $year], $months));
 
