@@ -90,21 +90,41 @@ se při aktualizaci posouvá spolu se souborem.
 
 Roční **Přehled o příjmech a výdajích OSVČ** se podává elektronicky (datová schránka /
 ePortál ČSSZ) ve **vlastním XML** ČSSZ — jiné schéma i kanál než EPO finanční správy.
-Slouží pro e-podání pojistného OSVČ (fáze DP v2). Namespace `http://schemas.cssz.cz/OSVC2025`.
+Slouží pro e-podání pojistného OSVČ (fáze DP v2). Každý ročník má **vlastní datovou větu**
+`OSVC{YY}` s vlastním namespace (`http://schemas.cssz.cz/OSVC{RRRR}`); starší ročníky
+zůstávají kvůli opravným přehledům. Mapu ročník → form_code → namespace → XSD a pravidla
+ročníku drží jediné místo `api/src/Service/Tax/Return/CsszPrehledForm.php`; čte z něj
+builder, archiv podání, `XmlSchemaValidator` i fronta podání (agenda = form_code velkými
+písmeny, `OSVC25`, `OSVC26`).
 
 📋 **Definice e-Podání OSVČ (pro vývojáře, sekce „Datová věta"):**
 https://www.cssz.gov.cz/definice-e-podani-osvc
 
-📥 **Přímé URL (ročník 2025 — dokument-ID se mění per ročník!):**
+📥 **Přímé URL (dokument-ID se mění per ročník!):**
 
-| Filename | Popis | URL |
-|---|---|---|
-| `osvc25.xsd` | Přehled OSVČ 2025 (XSD) | https://www.cssz.gov.cz/documents/20143/3201321/OSVC25.xsd/5d467add-4c11-0e56-4d54-d455b56c15c9 |
-| — | Popis datové věty (PDF) | https://www.cssz.gov.cz/documents/20143/3201321/DV_OSVC25.pdf/cd3fe989-b5e3-1dcf-bfab-895d22f937ff |
-| — | Vzorové XML (příklad věty) | https://www.cssz.gov.cz/documents/20143/3201321/OSVC25+vzor.xml/e2a3c68f-e8f1-f701-ede0-30dabb8c4b35 |
+| Filename | Ročník | Popis | URL |
+|---|---|---|---|
+| `osvc26.xsd` | 2026 | Přehled OSVČ 2026 (XSD), SHA-256 `9fc6a0c774666aeeba2f082b4cafce36d992ed39c789398f2a1feaad7b8113ca` | https://www.cssz.gov.cz/documents/20143/3378110/OSVC26.xsd/d99fafab-d1d5-be95-2989-bf599955b9b2 |
+| - | 2026 | Popis datové věty (PDF) | https://www.cssz.gov.cz/documents/20143/3378110/DV_OSVC26.pdf/15cf05b4-2cf8-38f1-2a51-306fa101ce9d |
+| `osvc26-example.xml` | 2026 | Vzorové XML ČSSZ | https://www.cssz.gov.cz/documents/20143/3378110/OSVC26+vzor.xml/3b0898db-5db8-9304-fa98-8fccaa4ffd54 |
+| - | 2026 | Zadání pro programátory (výpočty řádků) | https://www.cssz.gov.cz/documents/20143/3378110/OSVC26+Zad%C3%A1n%C3%AD+pro+program%C3%A1tory.pdf/06e942bc-e09d-486a-5e66-6af5525162f3 |
+| - | 2026 | Rozhodné částky (vedlejší SVČ) | https://www.cssz.gov.cz/documents/20143/3378110/OSVC26+Rozhodn%C3%A9+%C4%8D%C3%A1stky.pdf/499475c8-b27b-293c-91da-4aee628496ad |
+| `osvc25.xsd` | 2025 | Přehled OSVČ 2025 (XSD) | https://www.cssz.gov.cz/documents/20143/3201321/OSVC25.xsd/5d467add-4c11-0e56-4d54-d455b56c15c9 |
+| - | 2025 | Popis datové věty (PDF) | https://www.cssz.gov.cz/documents/20143/3201321/DV_OSVC25.pdf/cd3fe989-b5e3-1dcf-bfab-895d22f937ff |
+| `osvc25-example.xml` | 2025 | Vzorové XML ČSSZ | https://www.cssz.gov.cz/documents/20143/3201321/OSVC25+vzor.xml/e2a3c68f-e8f1-f701-ede0-30dabb8c4b35 |
 
-Stáhni přes `bash cmd/download-xsd.sh osvc25` nebo `cmd\download-xsd.cmd osvc25`.
-Cílový soubor **musí** být `osvc25.xsd` (form_code = `osvc25`, který hledá XmlSchemaValidator).
+Obě XSD importují společný `baseTypes2.xsd`.
+
+**Změny OSVC25 → OSVC26** (XSD + DV + Zadání): nový namespace `OSVC2026`; element `prizn`
+(oddíl H, ř. 38–42) a v něm `pov` (ř. 39 povinnost podat daňové přiznání) jsou povinné;
+`elektr`/`por` nesou jen „A" a mají smysl jen při `pov`=„A"; při `pov`=„N" se do `meldat`
+vždy dodá 2. 8. 2027; `vsdp` až 10 číslic; nové částky 2026 (min. VZ 17 139 Kč/měs.,
+max. 2 350 416 Kč, rozhodná částka 117 521 Kč, zálohy na 2027 min. 5 281 Kč).
+
+Stáhni přes `bash cmd/download-xsd.sh osvc26` nebo `cmd\download-xsd.cmd osvc26`
+(`osvc25` pro rok 2025). Cílový soubor **musí** být `osvc{YY}.xsd` (form_code z
+`CsszPrehledForm`). **Nový ročník:** řádek v `CsszPrehledForm`, URL v obou download
+skriptech, XSD + vzor do `api/xsd/`, test proti vzoru a tabulka výše.
 
 > **⚠️ Nezaměňovat s PVPOJ.** ČSSZ má dvě různá schémata: **OSVC** = roční *přehled OSVČ*
 > (příjmy a výdaje, tohle používáme), zatímco **PVPOJ** = měsíční *přehled o výši pojistného

@@ -1,0 +1,104 @@
+<OSVC xmlns="http://schemas.cssz.cz/OSVC2026" version="1.0">
+  <VENDOR productName="FormApps Server" productVersion="1.4.0" />
+  <SENDER EmailNotifikace="" ISDSreport="3" VerzeProtokolu="1" />
+  <!-- Hlavní SVČ celý rok 2026, daňový základ 600 000 Kč, bez nároků na nemocenské a bez slevy.
+       Výpočty dle Zadání pro programátory 2026:
+       ř.25 = 600 000 x 55 % = 330 000; ř.26 min. = 17 139 x 12 = 205 668; ř.27 = 330 000
+       ř.32.1 = 330 000 x 29,2 % = 96 360; ř.34 = 96 360 - 72 000 = 24 360
+       ř.35 = 600 000 x 55 % / 12 = 27 500; ř.36 = 27 500 x 29,2 % = 8 030; ř.37 = 27 500 x 2,7 % = 742,5 -> 743 -->
+  <prehledosvc vsdp="5557446701" for="prehledosvc" dep="122" rok="2026" typ="N" dat="">
+    <client>
+      <name fir="Michal" sur="Hajn" tit="" />
+      <birth bno="7203212676" den="1972-03-21" />
+      <adr cit="Litomerice" cnt="CZ" num="1868/28" pnu="41201" str="Heydukova" />
+      <idds>rsscfmb</idds>
+      <email />
+      <tel>777777777</tel>
+      <druc>H</druc>
+      <hlavc>
+        <m1 />
+        <m2 />
+        <m3 />
+        <m4 />
+        <m5 />
+        <m6 />
+        <m7 />
+        <m8 />
+        <m9 />
+        <m10 />
+        <m11 />
+        <m12 />
+        <m13>A</m13>
+      </hlavc>
+      <narok>
+        <m1 />
+        <m2 />
+        <m3 />
+        <m4 />
+        <m5 />
+        <m6 />
+        <m7 />
+        <m8 />
+        <m9 />
+        <m10 />
+        <m11 />
+        <m12 />
+        <m13 />
+      </narok>
+      <sleva>
+        <m1 />
+        <m2 />
+        <m3 />
+        <m4 />
+        <m5 />
+        <m6 />
+        <m7 />
+        <m8 />
+        <m9 />
+        <m10 />
+        <m11 />
+        <m12 />
+        <m13 />
+      </sleva>
+    </client>
+    <pvv pri="600000">
+      <mesc h="12" v="" />
+      <mesv h="12" v="" />
+      <mesp>50000</mesp>
+      <rdza h="" v="" />
+      <vvz h="330000" v="" />
+      <dvz h="" v="" />
+      <mvz>330000</mvz>
+      <uvz>330000</uvz>
+      <vzza />
+      <vzsu>330000</vzsu>
+      <vzsvc>330000</vzsvc>
+      <poj>96360</poj>
+      <slev>0</slev>
+      <pojposlev>96360</pojposlev>
+      <zal>72000</zal>
+      <ned>24360</ned>
+    </pvv>
+    <prihldp />
+    <zal ved="H" pau="" vzpm="" duch="" vz="27500" dp="8030" np="743" />
+    <pre vra="" kam="">
+      <rok />
+      <iban />
+      <bs pu="" cu="" kb="" ss="" vs="" />
+      <adr str="" num="" pnu="" cit="" cnt="" />
+    </pre>
+    <prizn>
+      <pau />
+      <pov>N</pov>
+      <elektr>N</elektr>
+      <por>N</por>
+      <meldat>2027-08-02</meldat>
+    </prizn>
+    <opr datopr="" duvod="" />
+    <spo bno="" den="">
+      <name sur="" fir="" tit="" />
+      <adr str="" num="" pnu="" cit="" cnt="" />
+    </spo>
+    <dat dre="2026-12-08" />
+  </prehledosvc>
+</OSVC>

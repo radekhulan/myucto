@@ -106,8 +106,8 @@ Pravidla výpočtu poslední známé daně jsou v [§ 43.11.13](#431113-opravne-
 
 1. V `Daně → Daň z příjmů` zvolte **DPFO** a rok.
 2. Otevřete kartu **Export** a v části **Pojistné OSVČ (Přehledy)** klikněte na **Spočítat** (po změně podkladů na **Přepočítat**).
-3. Zkontrolujte u sociálního (ČSSZ) a zdravotního pojištění vyměřovací základ, pojistné, doplatek po zálohách, **novou měsíční zálohu** a případně nemocenské.
-4. Stáhněte výstup: **Stáhnout PDF přehledů** (souhrnná pomůcka), **Stáhnout XML ČSSZ** (validovaná datová věta za rok 2025) nebo **Přehled pro ZP** (PDF ve struktuře oficiálního formuláře). Pojišťovnu podle kódu a číslo pojištěnce aplikace bere z **Nastavení firmy**.
+3. Zkontrolujte u sociálního (ČSSZ) a zdravotního pojištění vyměřovací základ, pojistné, doplatek po zálohách, **novou měsíční zálohu** a případně nemocenské. Nová sociální záloha se počítá jako 55 % základu § 7 vydělených počtem měsíců výkonu činnosti a nesmí klesnout pod minimum roku, ve kterém ji budete platit (u přehledu za 2026 je to 5 281 Kč pro hlavní činnost).
+4. Stáhněte výstup: **Stáhnout PDF přehledů** (souhrnná pomůcka), **Stáhnout XML ČSSZ** (validovaná datová věta za rok 2025 nebo 2026, každý rok ve své verzi ČSSZ) nebo **Přehled pro ZP** (PDF ve struktuře oficiálního formuláře). Pojišťovnu podle kódu a číslo pojištěnce aplikace bere z **Nastavení firmy**.
 5. XML nahrajte na ePortál ČSSZ nebo do datové schránky. Přehled pro zdravotní pojišťovnu přepište do formuláře pojišťovny.
 
 **Jak poznáte, že je hotovo:** Máte odeslaný přehled pro ČSSZ i pro zdravotní pojišťovnu a v bance nastavenou novou měsíční zálohu.
@@ -807,8 +807,15 @@ orientačním výpočtu minim. Sociální vyměřovací základ vychází z 55 %
 zdravotní z 50 %, oba s příslušnými minimy a maximem; vyměřovací základ i pojistné se
 zaokrouhlují nahoru na celé Kč.
 
-Export do XML pro ČSSZ je k dispozici pro rok 2025. Pro ostatní roky použijte výpočet
-z MyÚčta jako podklad pro odpovídající formulář na ePortálu ČSSZ.
+Export do XML pro ČSSZ je k dispozici pro roky 2025 (datová věta OSVC25) a 2026 (OSVC26).
+Pro ostatní roky použijte výpočet z MyÚčta jako podklad pro odpovídající formulář na
+ePortálu ČSSZ.
+
+Přehled za 2026 obsahuje povinný oddíl H (údaje o daňovém přiznání). MyÚčto v něm uvádí,
+že máte povinnost podat daňové přiznání, a pokud vás v **Nastavení firmy** zastupuje daňový
+poradce, označí i podání přes poradce. Podání přiznání elektronicky po 1. 4. ani
+prodlouženou lhůtu aplikace nezná. Pokud se vás týkají, nebo přiznání vůbec nepodáváte,
+upravte oddíl H na ePortálu ČSSZ před odesláním.
 
 Exportované XML umí plně vyčíslit pouze jeden režim hlavní/vedlejší činnosti za rok.
 Neodesílejte je bez ručního dokončení, pokud činnost začala, skončila či byla přerušena,

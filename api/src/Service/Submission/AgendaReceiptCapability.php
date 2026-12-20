@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Submission;
 
+use MyInvoice\Service\Tax\Return\CsszPrehledForm;
+
 /**
  * Co aplikace umí přečíst z potvrzení, které se vrátí po podání — podle agendy.
  *
@@ -61,7 +63,12 @@ enum AgendaReceiptCapability: string
      */
     public static function forAgenda(string $agendaCode): self
     {
-        return match (strtoupper(trim($agendaCode))) {
+        $agendaCode = strtoupper(trim($agendaCode));
+        // Přehled OSVČ ČSSZ (OSVC25, OSVC26, …): ročníky z CsszPrehledForm.
+        if (in_array($agendaCode, CsszPrehledForm::agendaCodes(), true)) {
+            return self::ProcessingProtocol;
+        }
+        return match ($agendaCode) {
             // ČSSZ přes VREP/APEP vrací protokol o zpracování s doloženým XSD.
             'JMHZ', 'JMHZ25', 'REGZEC', 'REGZEC25', 'PREZEC', 'PREZEC26',
             'REGZEL', 'REGZEL26', 'REGZELDOPL25', 'DZMH',
@@ -75,7 +82,7 @@ enum AgendaReceiptCapability: string
             // EPO vrací potvrzení s podacím číslem — ale jen když jde přes EPO.
             // Totéž podání odeslané datovkou takové potvrzení nedostane.
             'DPHDP3', 'DPHKH1', 'DPHSHV', 'DPPDP9', 'DPFDP5', 'DPFDP7',
-            'OSSEI1', 'OSVC25' => self::ProcessingProtocol,
+            'OSSEI1' => self::ProcessingProtocol,
             default => self::Undocumented,
         };
     }

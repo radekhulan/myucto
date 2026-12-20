@@ -8,6 +8,7 @@ use DOMDocument;
 use DOMElement;
 use MyInvoice\Service\Payroll\Garnishment\Xmlzam\XmlzamSchemaCatalog;
 use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
+use MyInvoice\Service\Tax\Return\CsszPrehledForm;
 use MyInvoice\Service\Validation\XmlSchemaValidator;
 
 /**
@@ -67,7 +68,7 @@ final readonly class SubmissionArtifactValidator
         'DPFDP7' => 'dpfdp7',
         'DPFO' => 'dpfdp5',
         'OSSEI1' => 'ossei1',
-        'OSVC25' => 'osvc25',
+        ...CsszPrehledForm::AGENDA_SCHEMAS,
         'DPZMB1' => 'dpzmb1',
         'DPZDB1' => 'dpzdb1',
         'DPZVD6' => 'dpzvd6',

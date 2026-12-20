@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Validation;
 
 use MyInvoice\Bootstrap;
+use MyInvoice\Service\Tax\Return\CsszPrehledForm;
 
 /**
  * XSD validation pro EPO XML výkazy MFČR.
@@ -102,9 +103,10 @@ final class XmlSchemaValidator
         'dpshl1' => 'dpshl1.xsd',
         'dpszd1' => 'dpszd1.xsd',
         // Epic DP v2 (issue #19): ČSSZ přehled OSVČ (sociální pojištění, roční e-podání).
-        // Vlastní schéma ČSSZ (ns http://schemas.cssz.cz/OSVC2025), importuje baseTypes2.xsd
-        // (oba v api/xsd/). Jiný kanál i formát než EPO MFČR.
-        'osvc25' => 'osvc25.xsd',
+        // Vlastní schéma ČSSZ per ročník (OSVC25, OSVC26, …), importuje baseTypes2.xsd
+        // (vše v api/xsd/). Jiný kanál i formát než EPO MFČR. Mapu ročník → form_code → XSD
+        // drží CsszPrehledForm.
+        ...CsszPrehledForm::SCHEMA_FILES,
         'isdoc'  => 'isdoc-invoice-6.0.2.xsd',
         // SEPA Credit Transfer (platební příkazy pro EUR dávky) — ISO 20022, ne EPO/MFČR.
         'pain001' => 'pain.001.001.03.xsd',

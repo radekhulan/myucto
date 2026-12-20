@@ -8,7 +8,7 @@
 #   bash cmd/download-xsd.sh           — stáhne všechna schémata (EPO + ISDOC + ČSSZ + JMHZ)
 #   bash cmd/download-xsd.sh dphkh1    — stáhne jen jedno EPO schema
 #   bash cmd/download-xsd.sh isdoc     — stáhne jen ISDOC schema
-#   bash cmd/download-xsd.sh osvc25    — stáhne jen ČSSZ přehled OSVČ (annual)
+#   bash cmd/download-xsd.sh osvc26    - stáhne jen ČSSZ přehled OSVČ za 2026 (osvc25 = za 2025)
 #   bash cmd/download-xsd.sh jmhz      — stáhne 6 připnutých JMHZ XSD balíčků
 #
 # Zdroje:
@@ -22,9 +22,14 @@ PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIR="$PROJECT_ROOT/api/xsd"
 BASE="https://adisspr.mfcr.cz/adis/jepo/schema"
 ISDOC_URL="https://isdoc.cz/6.0.2/xsd/isdoc-invoice-6.0.2.xsd"
-# ČSSZ přehled OSVČ — URL i cílový název (osvcYY) měň při novém ročníku (viz README).
-CSSZ_OSVC_URL="https://www.cssz.gov.cz/documents/20143/3201321/OSVC25.xsd/5d467add-4c11-0e56-4d54-d455b56c15c9"
-FORMS=("dphdp3" "dphkh1" "dphshv" "dpfdp5" "dppdp9" "dpzvd6" "dpsvd2" "dpzmb1" "dpzdb1" "dpshl1" "dpszd1" "isdoc" "osvc25" "jmhz")
+# ČSSZ přehled OSVČ: každý ročník má vlastní XSD (osvcYY) i dokument-ID v URL. Nový
+# ročník = nový řádek tady, v download-xsd.cmd a v CsszPrehledForm (viz api/xsd/README.md).
+# Starší ročníky zůstávají, přehled se podává i opravný za minulé roky.
+declare -A CSSZ_OSVC_URLS=(
+    ["osvc25"]="https://www.cssz.gov.cz/documents/20143/3201321/OSVC25.xsd/5d467add-4c11-0e56-4d54-d455b56c15c9"
+    ["osvc26"]="https://www.cssz.gov.cz/documents/20143/3378110/OSVC26.xsd/d99fafab-d1d5-be95-2989-bf599955b9b2"
+)
+FORMS=("dphdp3" "dphkh1" "dphshv" "dpfdp5" "dppdp9" "dpzvd6" "dpsvd2" "dpzmb1" "dpzdb1" "dpshl1" "dpszd1" "isdoc" "osvc25" "osvc26" "jmhz")
 
 mkdir -p "$DIR"
 
@@ -39,9 +44,9 @@ for form in "${FORMS[@]}"; do
     elif [[ "$form" == "isdoc" ]]; then
         url="$ISDOC_URL"
         target="${DIR}/isdoc-invoice-6.0.2.xsd"
-    elif [[ "$form" == "osvc25" ]]; then
-        url="$CSSZ_OSVC_URL"
-        target="${DIR}/osvc25.xsd"
+    elif [[ -n "${CSSZ_OSVC_URLS[$form]:-}" ]]; then
+        url="${CSSZ_OSVC_URLS[$form]}"
+        target="${DIR}/${form}.xsd"
     else
         url="${BASE}/${form}_epo2.xsd"
         target="${DIR}/${form}.xsd"

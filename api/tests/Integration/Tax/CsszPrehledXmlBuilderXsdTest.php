@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Tax;
 
+use MyInvoice\Service\Submission\AgendaReceiptCapability;
+use MyInvoice\Service\Submission\SubmissionArtifactValidator;
+use MyInvoice\Service\Tax\Return\CsszPrehledForm;
 use MyInvoice\Service\Tax\Return\CsszPrehledXmlBuilder;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Validation\XmlSchemaValidator;
@@ -12,8 +15,9 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Epic DP v2 (issue #19), Fáze 3 — vygenerovaná datová věta ČSSZ „Přehled OSVČ"
- * musí projít validací proti schématu ČSSZ (api/xsd/osvc25.xsd + import baseTypes2.xsd).
- * Soft-skip, když schema není přítomné.
+ * musí projít validací proti schématu ČSSZ svého ročníku (2025: api/xsd/osvc25.xsd,
+ * 2026: api/xsd/osvc26.xsd, obě s importem baseTypes2.xsd). Ročník → schéma drží
+ * CsszPrehledForm; XSD jsou v repu, takže se nové testy nepřeskakují.
  */
 #[Group('integration')]
 final class CsszPrehledXmlBuilderXsdTest extends TestCase
@@ -68,11 +72,183 @@ final class CsszPrehledXmlBuilderXsdTest extends TestCase
         );
     }
 
-    public function testCannotBuildReturnFor2026Using2025Schema(): void
+    public function testCannotBuildReturnForYearWithoutPublishedSchema(): void
     {
         $this->expectException(TaxReturnException::class);
-        $this->expectExceptionMessage('za rok 2026');
-        (new CsszPrehledXmlBuilder())->build($this->sampleSupplier(), 2026, $this->sampleSummary());
+        $this->expectExceptionMessage('za rok 2027');
+        (new CsszPrehledXmlBuilder())->build($this->sampleSupplier(), 2027, $this->sampleSummary());
+    }
+
+    /** Ročník → form_code je jediné místo pravidla; validátor má XSD pro každý ročník. */
+    public function testEverySupportedYearHasSchemaAndAgenda(): void
+    {
+        $validator = new XmlSchemaValidator();
+        foreach (CsszPrehledForm::supportedYears() as $year) {
+            $form = CsszPrehledForm::forYear($year);
+            self::assertSame(sprintf('osvc%02d', $year % 100), $form['form_code']);
+            self::assertSame('http://schemas.cssz.cz/OSVC' . $year, $form['namespace']);
+            self::assertSame($form['xsd'], CsszPrehledForm::SCHEMA_FILES[$form['form_code']]);
+            self::assertSame($form['form_code'], CsszPrehledForm::AGENDA_SCHEMAS[strtoupper($form['form_code'])]);
+            self::assertTrue($validator->hasSchema($form['form_code']), $form['form_code']);
+            self::assertTrue((new SubmissionArtifactValidator($validator))->hasSchemaFor(strtoupper($form['form_code'])));
+            self::assertSame(AgendaReceiptCapability::ProcessingProtocol, AgendaReceiptCapability::forAgenda(strtoupper($form['form_code'])));
+        }
+        self::assertSame([2025, 2026], CsszPrehledForm::supportedYears());
+    }
+
+    /** @param array<string,mixed> $meta */
+    private function build2026(array $meta = [], ?array $summary = null): array
+    {
+        $summary ??= $this->sampleSummary();
+        $summary['year'] = 2026;
+        return (new CsszPrehledXmlBuilder())->build(
+            $this->sampleSupplier(),
+            2026,
+            $summary,
+            ['productVersion' => '1.0', 'fill_date' => '2027-04-15'] + $meta,
+        );
+    }
+
+    private function assertValid(string $xml, string $formCode): void
+    {
+        $validation = (new XmlSchemaValidator())->validate($xml, $formCode);
+        self::assertSame('passed', $validation['status'], 'XSD chyby: ' . implode(' | ', $validation['errors']));
+    }
+
+    /** Přehled za 2026 = datová věta OSVC26 (nový namespace, povinný oddíl H). */
+    public function test2026UsesOsvc26AndPassesItsSchema(): void
+    {
+        $xml = $this->build2026()['xml'];
+        self::assertStringContainsString('xmlns="http://schemas.cssz.cz/OSVC2026"', $xml);
+        self::assertStringContainsString('rok="2026"', $xml);
+        $this->assertValid($xml, 'osvc26');
+        // Věta OSVC26 není platná OSVC25 (jiný namespace), validace musí jít podle ročníku.
+        self::assertSame('failed', (new XmlSchemaValidator())->validate($xml, 'osvc25')['status']);
+    }
+
+    /** OSVC26.xsd: `prizn` i `prizn/pov` (ř. 39) jsou povinné; bez nich věta neprojde. */
+    public function test2026EmitsMandatoryPriznSection(): void
+    {
+        $xml = $this->build2026()['xml'];
+        $prizn = $this->extractBlock($xml, 'prizn');
+        self::assertStringContainsString('<pov>A</pov>', $prizn);
+        self::assertStringNotContainsString('<por>', $prizn);
+        self::assertStringNotContainsString('<meldat>', $prizn);
+
+        $dom = new \DOMDocument();
+        $dom->loadXML($xml);
+        $node = $dom->getElementsByTagName('prizn')->item(0);
+        $node->parentNode->removeChild($node);
+        self::assertSame('failed', (new XmlSchemaValidator())->validate((string) $dom->saveXML(), 'osvc26')['status']);
+    }
+
+    /** DV_OSVC26 `prizn.meldat`: při ř. 39 = „N" se vždy dodá 2. 8. 2027. */
+    public function test2026NonFilerGetsFixedDeadline(): void
+    {
+        $xml = $this->build2026(['tax_return_required' => false, 'tax_advisor' => true])['xml'];
+        $prizn = $this->extractBlock($xml, 'prizn');
+        self::assertStringContainsString('<pov>N</pov>', $prizn);
+        self::assertStringContainsString('<meldat>2027-08-02</meldat>', $prizn);
+        // ř. 40 a 41 jsou aktivní jen při ř. 39 = „A".
+        self::assertStringNotContainsString('<por>', $prizn);
+        $this->assertValid($xml, 'osvc26');
+    }
+
+    public function test2026TaxAdvisorAndExtendedDeadline(): void
+    {
+        $xml = $this->build2026(['tax_advisor' => true, 'extended_deadline' => '2027-10-01'])['xml'];
+        $prizn = $this->extractBlock($xml, 'prizn');
+        self::assertMatchesRegularExpression('#<pov>A</pov>\s*<por>A</por>\s*<meldat>2027-10-01</meldat>#', $prizn);
+        $this->assertValid($xml, 'osvc26');
+    }
+
+    /** Přehled za 2025 zůstává OSVC25 (oddíl H nepovinný, nevyplňuje se). */
+    public function test2025StaysOsvc25(): void
+    {
+        $xml = $this->buildXml()['xml'];
+        self::assertStringContainsString('xmlns="http://schemas.cssz.cz/OSVC2025"', $xml);
+        self::assertStringNotContainsString('<prizn>', $xml);
+        $this->assertValid($xml, 'osvc25');
+        self::assertSame('failed', (new XmlSchemaValidator())->validate($xml, 'osvc26')['status']);
+    }
+
+    /** Oficiální vzor ČSSZ (api/xsd/osvc26-example.xml) projde stejným schématem jako náš výstup. */
+    public function testOfficialSample2026PassesSchema(): void
+    {
+        $this->assertValid($this->officialSample2026(), 'osvc26');
+    }
+
+    /**
+     * Scénář vzoru OSVC26 (hlavní SVČ celý rok, základ 600 000 Kč, zálohy 72 000 Kč) dává
+     * v oddílu D stejná čísla jako vzor ČSSZ. Prázdná hodnota = 0 (vzor nechává vzza prázdné).
+     */
+    public function test2026MatchesOfficialSampleAmounts(): void
+    {
+        $summary = [
+            'year' => 2026,
+            'tax_base_7' => 600000.0,
+            'is_secondary' => false,
+            'social' => [
+                'min_base' => 205668.0,
+                'max_base' => 2350416.0,
+                'advances_paid' => 72000.0,
+                'participates' => true,
+            ],
+            'rates' => ['social_assessment_pct' => 0.55, 'social_rate' => 0.292],
+        ];
+        $ours = $this->pvvValues($this->build2026([], $summary)['xml']);
+        self::assertSame($this->pvvValues($this->officialSample2026()), $ours);
+    }
+
+    private function officialSample2026(): string
+    {
+        $path = dirname(__DIR__, 3) . '/xsd/osvc26-example.xml';
+        self::assertFileExists($path);
+        return (string) file_get_contents($path);
+    }
+
+    /** @return array<string,float> */
+    private function pvvValues(string $xml): array
+    {
+        $dom = new \DOMDocument();
+        $dom->loadXML($xml);
+        $pvv = $dom->getElementsByTagName('pvv')->item(0);
+        self::assertInstanceOf(\DOMElement::class, $pvv);
+        $out = ['pri' => (float) $pvv->getAttribute('pri')];
+        foreach ($pvv->childNodes as $child) {
+            if (!$child instanceof \DOMElement) {
+                continue;
+            }
+            if ($child->hasAttribute('h') || $child->hasAttribute('v')) {
+                $out[$child->localName . '.h'] = (float) $child->getAttribute('h');
+                $out[$child->localName . '.v'] = (float) $child->getAttribute('v');
+            } else {
+                $out[$child->localName] = (float) trim($child->textContent);
+            }
+        }
+        return $out;
+    }
+
+    /** ř. 27 minimální VZ = ř. 25, je-li vyšší než zákonné minimum (Zadání OSVC25 i OSVC26). */
+    public function testMinimumBaseLineTakesComputedBaseWhenHigher(): void
+    {
+        $xml = $this->buildXml()['xml'];
+        self::assertStringContainsString('<mvz>264000</mvz>', $xml);
+        // Při nízkém základu zůstává zákonné minimum.
+        $summary = $this->sampleSummary();
+        $summary['tax_base_7'] = 100000.0;
+        $low = (new CsszPrehledXmlBuilder())->build($this->sampleSupplier(), 2025, $summary, [])['xml'];
+        self::assertStringContainsString('<mvz>160000</mvz>', $low);
+        self::assertStringContainsString('<uvz>160000</uvz>', $low);
+    }
+
+    /** ř. 24 a 26 se při jediném druhu činnosti nevyplňují (Zadání OSVC25/26). */
+    public function testSplitLinesStayEmptyForSingleActivity(): void
+    {
+        $xml = $this->buildXml()['xml'];
+        self::assertMatchesRegularExpression('/<rdza h="" v=""\s*\/>/', $xml);
+        self::assertMatchesRegularExpression('/<dvz h="" v=""\s*\/>/', $xml);
+        self::assertMatchesRegularExpression('/<vvz h="264000" v=""\s*\/>/', $xml);
     }
 
     public function testStructure(): void
@@ -235,6 +411,9 @@ final class CsszPrehledXmlBuilderXsdTest extends TestCase
         $vedc = $this->extractBlock($xml, 'vedc');
         self::assertMatchesRegularExpression('/<m7\s*\/>/', $vedc);
         self::assertStringNotContainsString('<m7>A</m7>', $vedc);
+
+        // ř. 23 průměrný měsíční základ = ř. 20 / ř. 22 → 480 000 / 6.
+        self::assertStringContainsString('<mesp>80000.00</mesp>', $xml);
 
         // Bez per-month dat = původní celoroční chování (12 měsíců).
         $wholeYear = $this->buildXml()['xml'];

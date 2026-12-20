@@ -8,14 +8,15 @@ use MyInvoice\Service\Report\EpoSupplierBlockBuilder;
 
 /**
  * Generátor XML „Přehledu o příjmech a výdajích OSVČ" pro ČSSZ (sociální pojištění) —
- * Epic DP v2 (issue #19), Fáze 3. Vlastní schéma ČSSZ (ns http://schemas.cssz.cz/OSVC2025,
- * `api/xsd/osvc25.xsd` + import `baseTypes2.xsd`) — jiný kanál i formát než EPO MFČR.
+ * Epic DP v2 (issue #19), Fáze 3. Vlastní schéma ČSSZ per ročník (OSVC25 pro rok 2025,
+ * OSVC26 pro rok 2026; namespace, XSD a pravidla ročníku drží {@see CsszPrehledForm},
+ * XSD v `api/xsd/osvcYY.xsd` + import `baseTypes2.xsd`), jiný kanál i formát než EPO MFČR.
  *
  * Vstup = výstup {@see InsuranceSummaryService::build()} (VZ, pojistné, zálohy, doplatek)
  * + supplier (identifikace, vsdp/dep, DIČ→RČ). Výstup = validovaná datová věta k nahrání
  * na ePortál ČSSZ / do datové schránky. **Přímé odeslání NEřešíme — necháváme na uživateli.**
  *
- * Struktura (dle DV_OSVC25): OSVC > VENDOR + prehledosvc(for,dep,vsdp,rok,typ) >
+ * Struktura (dle DV_OSVC25/DV_OSVC26): OSVC > VENDOR + prehledosvc(for,dep,vsdp,rok,typ) >
  *   client(name,birth,adr,idds,druc,hlavc/vedc) + pvv(pri=daňový základ; VZ/pojistné/zálohy)
  *   + pre(přeplatek) + spo(spolupracující). Řádný = typ 'N', opravný = 'O' (+ opr/dat).
  *
@@ -24,33 +25,29 @@ use MyInvoice\Service\Report\EpoSupplierBlockBuilder;
  */
 final class CsszPrehledXmlBuilder
 {
-    private const NS = 'http://schemas.cssz.cz/OSVC2025';
-
     public static function supportsYear(int $year): bool
     {
-        return $year === 2025;
+        return CsszPrehledForm::supportsYear($year);
     }
 
     public static function assertSupportedYear(int $year): void
     {
-        if (!self::supportsYear($year)) {
-            throw new TaxReturnException(
-                'cssz_xml_year_unsupported',
-                sprintf('XML přehledu pro ČSSZ za rok %d není v MyÚčtu dostupné. Použijte formulář pro příslušný rok na ePortálu ČSSZ.', $year),
-            );
-        }
+        CsszPrehledForm::forYear($year);
     }
 
     /**
      * @param array<string,mixed> $supplier row ze supplier (loadSupplierCssz v service)
      * @param array<string,mixed> $summary  výstup InsuranceSummaryService::build()
      * @param array<string,mixed> $meta      productVersion, typ ('N'|'O'), fill_date (Y-m-d),
-     *                                        opr_date (Y-m-d), opr_reason (opravný)
+     *                                        opr_date (Y-m-d), opr_reason (opravný),
+     *                                        tax_return_required (bool, ř. 39; výchozí true),
+     *                                        tax_return_electronic (bool, ř. 40),
+     *                                        tax_advisor (bool, ř. 41), extended_deadline (Y-m-d, ř. 42)
      * @return array{xml:string,warnings:list<string>}
      */
     public function build(array $supplier, int $year, array $summary, array $meta = []): array
     {
-        self::assertSupportedYear($year);
+        $form = CsszPrehledForm::forYear($year);
         $warnings = [];
         $social = (array) ($summary['social'] ?? []);
         $monthsInfo = $this->monthsInfo($summary);
@@ -60,7 +57,7 @@ final class CsszPrehledXmlBuilder
         $dom = new \DOMDocument('1.0', 'UTF-8');
         $dom->formatOutput = true;
 
-        $osvc = $dom->createElementNS(self::NS, 'OSVC');
+        $osvc = $dom->createElementNS($form['namespace'], 'OSVC');
         $osvc->setAttribute('version', '1.0');
         $dom->appendChild($osvc);
 
@@ -95,6 +92,9 @@ final class CsszPrehledXmlBuilder
         $prehled->appendChild($this->buildClient($dom, $supplier, $isSecondary, $monthsInfo, $warnings));
         $prehled->appendChild($this->buildPvv($dom, $summary, $isSecondary, $ints, $monthsInfo));
         $prehled->appendChild($this->buildPre($dom, $ints));
+        if ($form['prizn_required']) {
+            $prehled->appendChild($this->buildPrizn($dom, $form, $meta, $warnings));
+        }
         if ($typ === 'O') {
             $prehled->appendChild($this->buildOpr($dom, $meta));
         }
@@ -307,8 +307,10 @@ final class CsszPrehledXmlBuilder
 
         if ($participates) {
             $vvz = (int) TaxFormAmount::ceilKc($pri * $pct);                        // vypočtený VZ (před minimem)
-            $mvz = (int) TaxFormAmount::ceilKc((float) ($social['min_base'] ?? 0)); // minimální VZ
             $maxBase = isset($social['max_base']) ? (int) TaxFormAmount::ceilKc((float) $social['max_base']) : PHP_INT_MAX;
+            // ř. 27 minimální VZ = ř. 25, nejméně zákonné minimum, nejvýše strop (Zadání pro
+            // programátory OSVC25 i OSVC26; vzor OSVC26: vvz 330 000 → mvz 330 000, ne 205 668).
+            $mvz = min(max($vvz, (int) TaxFormAmount::ceilKc((float) ($social['min_base'] ?? 0))), $maxBase);
             $uvz = min(max($vvz, $mvz), $maxBase);                  // určený VZ včetně stropu
         } else {
             $vvz = 0;
@@ -338,7 +340,12 @@ final class CsszPrehledXmlBuilder
         $pvv = $dom->createElement('pvv');
         $pvv->setAttribute('pri', (string) $i['pri']); // daňový základ (celé Kč)
         $col = $isSecondary ? 'v' : 'h'; // sloupec hlavní/vedlejší
-        $mesp = round($i['pri'] / 12, 2);
+        // ř. 23 průměrný měsíční daňový základ = ř. 20 / ř. 22 (měsíce výkonu), ne / 12.
+        $activeMonths = $monthsInfo !== null ? $monthsInfo['main'] + $monthsInfo['secondary'] : 12;
+        $mesp = $activeMonths > 0 ? round($i['pri'] / $activeMonths, 2) : 0.0;
+        // ř. 24 a ř. 26 (rozdělení daňového základu, dílčí VZ) se vyplňují jen při souběhu
+        // hlavní a vedlejší činnosti; při jediném druhu „nevyplňuje se" (Zadání OSVC25/26).
+        $concurrent = $monthsInfo !== null && $monthsInfo['main'] > 0 && $monthsInfo['secondary'] > 0;
 
         // Měsíce činnosti (mesc) a účasti na pojištění (mesv). S per-month daty se odvozují
         // ze skutečného měsíčního stavu rozděleného do sloupců h/v, jinak celoroční = 12.
@@ -350,9 +357,9 @@ final class CsszPrehledXmlBuilder
             $this->hvNode($dom, $pvv, 'mesv', $col, '12');
         }
         $pvv->appendChild($dom->createElement('mesp', $this->dec($mesp)));
-        $this->hvNode($dom, $pvv, 'rdza', $col, (string) $i['pri']);
+        $this->hvNode($dom, $pvv, 'rdza', $col, $concurrent ? (string) $i['pri'] : '');
         $this->hvNode($dom, $pvv, 'vvz', $col, (string) $i['vvz']);
-        $this->hvNode($dom, $pvv, 'dvz', $col, (string) $i['vvz']);
+        $this->hvNode($dom, $pvv, 'dvz', $col, $concurrent ? (string) $i['vvz'] : '');
         $pvv->appendChild($dom->createElement('mvz', (string) $i['mvz']));
         $pvv->appendChild($dom->createElement('uvz', (string) $i['uvz']));
         $pvv->appendChild($dom->createElement('vzza', '0'));
@@ -395,6 +402,42 @@ final class CsszPrehledXmlBuilder
         $pre->appendChild($dom->createElement('bs'));
         $pre->appendChild($dom->createElement('adr'));
         return $pre;
+    }
+
+    /**
+     * Oddíl H (ř. 38–42): od OSVC26 povinný element s povinným `pov` (ř. 39). DV_OSVC26
+     * str. 18–19: `elektr` (ř. 40) a `por` (ř. 41) nesou jen „A" a jsou aktivní jen při
+     * `pov`=„A"; `meldat` (ř. 42) je při „A" nepovinné prodloužení lhůty, při „N" se do věty
+     * vždy dodá datum z {@see CsszPrehledForm} (2. 8. 2027).
+     *
+     * @param array{non_filer_meldat:?string} $form
+     * @param array<string,mixed> $meta
+     * @param list<string> $warnings
+     */
+    private function buildPrizn(\DOMDocument $dom, array $form, array $meta, array &$warnings): \DOMElement
+    {
+        $required = !array_key_exists('tax_return_required', $meta) || !empty($meta['tax_return_required']);
+        $prizn = $dom->createElement('prizn');
+        $prizn->appendChild($dom->createElement('pov', $required ? 'A' : 'N'));
+        if ($required) {
+            if (!empty($meta['tax_return_electronic'])) {
+                $prizn->appendChild($dom->createElement('elektr', 'A'));
+            }
+            if (!empty($meta['tax_advisor'])) {
+                $prizn->appendChild($dom->createElement('por', 'A'));
+            }
+            $extended = $this->isoDate($meta['extended_deadline'] ?? '');
+            if ($extended !== '') {
+                $prizn->appendChild($dom->createElement('meldat', $extended));
+            }
+            $warnings[] = 'Oddíl H přehledu ČSSZ uvádí povinnost podat daňové přiznání (ř. 39 = ano)'
+                . (!empty($meta['tax_advisor']) ? ' s daňovým poradcem (ř. 41)' : '')
+                . '. Podání přiznání elektronicky po 1. 4. (ř. 40) ani prodlouženou lhůtu (ř. 42) MyÚčto nezná, '
+                . 'pokud se vás týkají, doplňte je na ePortálu ČSSZ.';
+        } else {
+            $prizn->appendChild($dom->createElement('meldat', (string) $form['non_filer_meldat']));
+        }
+        return $prizn;
     }
 
     /** @param array<string,mixed> $meta */

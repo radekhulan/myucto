@@ -2085,7 +2085,8 @@ final class TaxReturnService
 
     /**
      * Vygeneruje validovanou datovou větu ČSSZ „Přehled OSVČ" (XML) a zarchivuje
-     * (tax_submissions, form_code 'osvc25'). Jen FO/OSVČ. Přímé odeslání = uživatel.
+     * (tax_submissions, form_code podle ročníku z {@see CsszPrehledForm}: 2025 = 'osvc25',
+     * 2026 = 'osvc26'). Jen FO/OSVČ. Přímé odeslání = uživatel.
      *
      * @return array{xml:string,form_code:string,filename:string,validation_status:string,validation_errors:list<string>,submission_id:int,warnings:list<string>}
      */
@@ -2095,24 +2096,29 @@ final class TaxReturnService
         if ($type !== 'fo') {
             throw new TaxReturnException('invalid_type', 'Přehled ČSSZ je jen pro fyzické osoby (OSVČ).', 400);
         }
-        CsszPrehledXmlBuilder::assertSupportedYear($year);
+        $formCode = CsszPrehledForm::formCode($year);
         $summary = $this->insurance->build($supplierId, $year);
         $supplier = $this->loadSupplierCssz($supplierId);
         $meta = [
             'productVersion' => $this->loadAppVersion() ?? '0',
             'typ' => 'N',
             'fill_date' => (new \DateTimeImmutable())->format('Y-m-d'),
+            // OSVC26 oddíl H: ř. 41 „daňové přiznání podává daňový poradce" ze stejného
+            // zdroje jako `dan_por` v DPFO ({@see representationMeta()}).
+            'tax_advisor' => TaxRepresentationService::isTaxAdvisor(
+                $this->representationMeta($supplierId, null)['representation'],
+            ),
         ];
         $built = $this->csszXml->build($supplier, $year, $summary, $meta);
 
         $archived = $this->archiver->archive(
-            $supplierId, 'osvc25', $year, null, null,
+            $supplierId, $formCode, $year, null, null,
             $built['xml'], ['insurance' => 'social', 'warnings' => $built['warnings']], $userId,
         );
 
         return [
             'xml' => $built['xml'],
-            'form_code' => 'osvc25',
+            'form_code' => $formCode,
             'filename' => sprintf('prehled-osvc-cssz-%04d.xml', $year),
             'validation_status' => (string) $archived['validation_status'],
             'validation_errors' => (array) $archived['validation_errors'],
