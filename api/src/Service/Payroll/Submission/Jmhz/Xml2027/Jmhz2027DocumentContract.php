@@ -242,6 +242,8 @@ final class Jmhz2027DocumentContract
     /**
      * Musí formulář vztahu nést adresu místa výkonu práce v ČR (10552,
      * 10554)? Formuláře s `vykonavanaPozice` mimo kód obce „Mimo ČR" (IN41).
+     * Podle MPSV (Dotazy JMHZ, odpověď 39) platí pro všechny zaměstnance
+     * kromě OZP v přípravě (scénář 2), jejichž formulář místo výkonu nemá.
      *
      * @param array<string,mixed> $employment
      */

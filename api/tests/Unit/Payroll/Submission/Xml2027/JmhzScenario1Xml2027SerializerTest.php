@@ -533,6 +533,28 @@ final class JmhzScenario1Xml2027SerializerTest extends TestCase
         self::fail('Chybějící povinný atribut 2027 musí sestavení zastavit.');
     }
 
+    /**
+     * MPSV, Dotazy JMHZ, odpověď 39: adresa místa výkonu práce je povinná
+     * pro všechny zaměstnance kromě OZP v teoretické a praktické přípravě
+     * (druh činnosti M, scénář 2, formulář bez místa výkonu práce). Povinná
+     * je proto ve všech formulářích s vykonávanou pozicí, i u českého
+     * zaměstnance, a neplatí jen pro práci mimo ČR (111111).
+     */
+    public function testWorkplaceAddressIsRequiredForEveryPositionFormExceptAbroad(): void
+    {
+        $employment = static fn (string $scenario, string $municipality = '582786'): array => [
+            'selector' => ['scenario_key' => $scenario],
+            'term' => ['jmhz_workplace_municipality_code' => $municipality],
+        ];
+        foreach (['scenario_1', 'scenario_3', 'scenario_4', 'scenario_6'] as $scenario) {
+            self::assertSame(['10552', '10554'], Jmhz2027DocumentContract::missingWorkplaceAddress($employment($scenario)), $scenario);
+            self::assertSame([], Jmhz2027DocumentContract::missingWorkplaceAddress($employment($scenario, '111111')), $scenario);
+        }
+        foreach (['scenario_2', 'scenario_5', 'scenario_8'] as $scenario) {
+            self::assertFalse(Jmhz2027DocumentContract::workplaceAddressRequired($employment($scenario)), $scenario);
+        }
+    }
+
     public function testMissingAttributesAreListedTogetherAndPerEmploymentInProbe(): void
     {
         $payload = JmhzScenario1Payload2027::full();
