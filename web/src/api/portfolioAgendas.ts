@@ -5,6 +5,8 @@ export type AgendaManualStatus = 'waiting' | 'in_progress' | 'ready' | 'submitte
 export type AgendaSourceStatus = 'submitted' | 'accepted' | 'closed' | 'posted' | 'paid' | 'in_progress' | 'bookings_exist'
 export type AgendaDefaultReason = 'saved_period' | 'filing' | 'accounting' | 'payroll' | 'jmhz' | 'tax_advances'
   | 'closing' | 'corporate_tax' | 'personal_tax' | 'double_entry' | 'oss' | 'corporate_vat' | 'vat'
+  | 'employment' | 'payroll_statement' | 'withholding' | 'self_employed' | 'summary_history'
+export type AgendaAutoReason = AgendaDefaultReason | 'validity_ended' | 'statement_abolished'
 
 export interface AgendaRule {
   effective_from: string
@@ -69,6 +71,25 @@ export interface AgendaBoard {
   today: string
 }
 
+export interface AgendaAutoProposal {
+  company_id: number
+  company_name: string
+  agenda: string
+  effective_from: string
+  enabled: boolean
+  cadence: AgendaCadence
+  reason: AgendaAutoReason
+}
+
+export interface AgendaAutoSetupResult {
+  year: number
+  dry_run: boolean
+  proposals: AgendaAutoProposal[]
+  companies: number
+  rules: number
+  skipped: { company_id: number; company_name: string; agenda: string; error: string }[]
+}
+
 export const portfolioAgendasApi = {
   overview: (year: number, month: number | null) =>
     api.get<AgendaBoard>('/portfolio/agendas', { params: { year, ...(month !== null ? { month } : {}) } }).then(r => r.data),
@@ -76,4 +97,6 @@ export const portfolioAgendasApi = {
     api.put(`/portfolio/agendas/${companyId}/${agendaCode}/rule`, input),
   savePeriod: (companyId: number, agendaCode: string, input: AgendaPeriodUpdate) =>
     api.put(`/portfolio/agendas/${companyId}/${agendaCode}/period`, input),
+  autoSetup: (year: number, dryRun: boolean) =>
+    api.post<AgendaAutoSetupResult>('/portfolio/agendas/auto-setup', { year, dry_run: dryRun }).then(r => r.data),
 }

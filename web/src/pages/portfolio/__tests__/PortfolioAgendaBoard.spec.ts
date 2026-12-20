@@ -5,7 +5,8 @@ import type { AgendaBoard, AgendaPeriod, CompanyAgenda } from '@/api/portfolioAg
 import PortfolioAgendaBoard from '../PortfolioAgendaBoard.vue'
 
 const overview = vi.hoisted(() => vi.fn())
-vi.mock('@/api/portfolioAgendas', () => ({ portfolioAgendasApi: { overview } }))
+const autoSetup = vi.hoisted(() => vi.fn())
+vi.mock('@/api/portfolioAgendas', () => ({ portfolioAgendasApi: { overview, autoSetup } }))
 vi.mock('vue-i18n', async importOriginal => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
   useI18n: () => ({ t: (key: string) => key, locale: { value: 'cs' } }),
@@ -66,5 +67,24 @@ describe('PortfolioAgendaBoard', () => {
     await board.get('[data-test="agenda-search"]').setValue('87654321')
     expect(rows()).toEqual(['2'])
     expect(board.findAll('[data-test="agenda-filter-code"] option').map(option => option.attributes('value'))).toEqual(['', 'corporate_tax'])
+  })
+
+  it('nabídne automatické nastavení jen s právem úprav a po uložení obnoví přehled', async () => {
+    autoSetup.mockResolvedValue({ year: 2026, dry_run: true, proposals: [], companies: 0, rules: 0, skipped: [] })
+    const { board } = await open()
+    expect(overview).toHaveBeenCalledTimes(1)
+    await board.get('[data-test="agenda-auto-setup"]').trigger('click')
+    await flushPromises()
+    expect(autoSetup).toHaveBeenCalledWith(2026, true)
+    board.findComponent({ name: 'PortfolioAgendaAutoSetup' }).vm.$emit('saved', { year: 2026, dry_run: false, proposals: [], companies: 1, rules: 2, skipped: [] })
+    await flushPromises()
+    expect(overview).toHaveBeenCalledTimes(2)
+    expect(board.findComponent({ name: 'PortfolioAgendaAutoSetup' }).exists()).toBe(false)
+    board.unmount()
+
+    overview.mockResolvedValueOnce({ catalog: [], companies: [{ id: 1, name: 'Jen čtení', ic: null, can_edit: false, agendas: {} }], month: 12, year: 2026, today: '2026-12-12' })
+    const readonly = await open()
+    expect(readonly.board.find('[data-test="agenda-auto-setup"]').exists()).toBe(false)
+    readonly.board.unmount()
   })
 })

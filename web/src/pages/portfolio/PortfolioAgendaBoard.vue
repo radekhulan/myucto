@@ -2,12 +2,14 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { portfolioAgendasApi, type AgendaBoard, type AgendaCompany, type AgendaPeriod, type CompanyAgenda } from '@/api/portfolioAgendas'
+import { portfolioAgendasApi, type AgendaAutoSetupResult, type AgendaBoard, type AgendaCompany, type AgendaPeriod, type CompanyAgenda } from '@/api/portfolioAgendas'
 import { apiErrorMessage } from '@/api/errors'
+import { useToast } from '@/composables/useToast'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Modal from '@/components/ui/Modal.vue'
 import PortfolioAgendaSetup from './PortfolioAgendaSetup.vue'
+import PortfolioAgendaAutoSetup from './PortfolioAgendaAutoSetup.vue'
 import PortfolioAgendaPeriodDialog from './PortfolioAgendaPeriodDialog.vue'
 import PortfolioAgendaPeriodBadge from './PortfolioAgendaPeriodBadge.vue'
 
@@ -21,6 +23,8 @@ const loading = ref(false)
 const error = ref('')
 const search = ref('')
 const setup = ref(false)
+const autoSetup = ref(false)
+const toast = useToast()
 const selection = ref<{ company: AgendaCompany; code: string; period: AgendaPeriod } | null>(null)
 const yearSelection = ref<{ company: AgendaCompany; code: string; agenda: CompanyAgenda } | null>(null)
 const year = computed(() => intQuery(route.query.agendaYear, 2000, 2199, now.getFullYear()))
@@ -128,6 +132,14 @@ function openSource(path: string) {
   if (selection.value) emit('open', selection.value.company.id, path)
 }
 
+function autoSaved(result: AgendaAutoSetupResult) {
+  autoSetup.value = false
+  const message = t('portfolio.agendas.auto.saved', { rules: result.rules, companies: result.companies })
+  if (result.skipped.length) toast.warning(`${message} ${t('portfolio.agendas.auto.skipped', { n: result.skipped.length })}`)
+  else toast.success(message)
+  void load()
+}
+
 function saved() {
   setup.value = false
   selection.value = null
@@ -171,10 +183,16 @@ function saved() {
           <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronRight" /></svg>
         </button>
       </div>
-      <button v-if="editable.length" type="button" :class="btnOutline('neutral')" data-test="agenda-setup" @click="setup = true">
-        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
-        {{ t('portfolio.agendas.configure') }}
-      </button>
+      <div v-if="editable.length" class="flex flex-wrap gap-1.5">
+        <button type="button" :class="btnOutline('primary')" class="whitespace-nowrap" data-test="agenda-auto-setup" @click="autoSetup = true">
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.clipboardCheck" /></svg>
+          {{ t('portfolio.agendas.auto.button') }}
+        </button>
+        <button type="button" :class="btnOutline('neutral')" class="whitespace-nowrap" data-test="agenda-setup" @click="setup = true">
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.edit" /></svg>
+          {{ t('portfolio.agendas.configure') }}
+        </button>
+      </div>
     </div>
 
     <p v-if="loading && !board" class="py-5 text-sm text-neutral-600" role="status">{{ t('common.loading') }}</p>
@@ -251,6 +269,7 @@ function saved() {
       </template>
     </template>
 
+    <PortfolioAgendaAutoSetup v-if="autoSetup" :year="year" @close="autoSetup = false" @saved="autoSaved" />
     <PortfolioAgendaSetup v-if="setup && board" :companies="editable" :catalog="board.catalog" :year="year" :month="annual ? null : month" @close="setup = false" @saved="saved" />
     <Modal v-if="yearSelection && !selection" :title="t(`portfolio.agendas.catalog.${yearSelection.code}`)" width-class="max-w-lg" @close="yearSelection = null">
       <div class="space-y-2" data-test="agenda-year-periods">

@@ -17473,7 +17473,14 @@
         "double_entry": "The company uses double-entry accounting in this period.",
         "oss": "This period overlaps the OSS registration in company settings.",
         "corporate_vat": "The company is a legal entity and was VAT-registered during the period.",
-        "vat": "The company was VAT-registered during the period and has a configured cadence."
+        "vat": "The company was VAT-registered during the period and has a configured cadence.",
+        "employment": "The company has an active employment relationship in this period.",
+        "payroll_statement": "Payroll was processed during the year, so the annual employment tax statement is due.",
+        "withholding": "Approved payroll for the year includes withholding tax.",
+        "self_employed": "An individual without flat-rate tax files self-employed insurance statements.",
+        "summary_history": "An EC sales list was filed last year; the frequency follows the latest filing.",
+        "validity_ended": "According to the records, the engagement ends on this date (registration, regime or employment ended).",
+        "statement_abolished": "No annual statement is filed for later years; the unified monthly employer report replaces it."
       },
       "filter_status": "Filter by status",
       "all_statuses": "All statuses",
@@ -17542,6 +17549,19 @@
         "agenda_row_conflict": "The data changed. Refresh the overview and try again.",
         "agenda_rule_has_periods": "Manual states already exist from the selected date. Choose a start after the last such period.",
         "agenda_rule_conflict": "A different schedule applies to this period. Refresh the overview."
+      },
+      "auto": {
+        "button": "Set up automatically",
+        "title": "Set up engagements automatically for {year}",
+        "confirm": "Save settings",
+        "summary": "Rules to save: {rules}, companies: {companies}.",
+        "keeps_saved": "Engagements with custom settings and period statuses stay unchanged.",
+        "enabled_from": "{cadence} from {date}",
+        "disabled_from": "stop tracking from {date}",
+        "empty": "Everything is already set up",
+        "empty_hint": "Every engagement suggested by the records already has a saved rule.",
+        "saved": "Saved rules: {rules}, companies: {companies}.",
+        "skipped": "Engagements not saved because of manual statuses: {n}."
       }
     },
     "title": "Companies overview",

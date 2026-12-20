@@ -17473,7 +17473,14 @@
         "double_entry": "Firma v tomto období vede podvojné účetnictví.",
         "oss": "Období se překrývá s registrací OSS v nastavení firmy.",
         "corporate_vat": "Firma je právnická osoba a v období byla plátcem DPH.",
-        "vat": "Firma byla v období plátcem DPH a má uvedenou periodicitu."
+        "vat": "Firma byla v období plátcem DPH a má uvedenou periodicitu.",
+        "employment": "Firma má v období aktivní pracovněprávní vztah.",
+        "payroll_statement": "V roce byly zpracované mzdy, podává se vyúčtování daně ze závislé činnosti.",
+        "withholding": "Ve schválených mzdách roku je sražená daň vybíraná srážkou.",
+        "self_employed": "Fyzická osoba bez paušální daně podává přehledy OSVČ.",
+        "summary_history": "V předchozím roce bylo podané souhrnné hlášení, periodicita podle posledního podání.",
+        "validity_ended": "Podle evidence agenda od tohoto data nepokračuje (konec registrace, režimu nebo pracovního poměru).",
+        "statement_abolished": "Za další roky se roční vyúčtování nepodává, nahrazuje ho jednotné měsíční hlášení."
       },
       "filter_status": "Filtr podle stavu",
       "all_statuses": "Všechny stavy",
@@ -17542,6 +17549,19 @@
         "agenda_row_conflict": "Nastavení se mezitím změnilo. Obnovte přehled a úpravu zopakujte.",
         "agenda_rule_has_periods": "Od vybraného data už jsou evidované ruční stavy. Zvolte začátek po posledním takovém období.",
         "agenda_rule_conflict": "Pro toto období platí jiné nastavení. Obnovte přehled."
+      },
+      "auto": {
+        "button": "Nastavit automaticky",
+        "title": "Nastavit agendy automaticky pro rok {year}",
+        "confirm": "Uložit nastavení",
+        "summary": "Pravidel k uložení: {rules}, firem: {companies}.",
+        "keeps_saved": "Agendy s vlastním nastavením ani stavy období se nemění.",
+        "enabled_from": "{cadence} od {date}",
+        "disabled_from": "nesledovat od {date}",
+        "empty": "Vše je už nastavené",
+        "empty_hint": "Agendy, pro které evidence nabízí návrh, už mají uložené pravidlo.",
+        "saved": "Uložená pravidla: {rules}, firem: {companies}.",
+        "skipped": "Neuložené agendy kvůli ručním stavům: {n}."
       }
     },
     "title": "Přehled firem",
