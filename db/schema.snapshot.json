@@ -1384,7 +1384,8 @@
         "2478_chart_504_standard_accounts.sql",
         "2479_invoice_texts.sql",
         "2480_invoice_pdf_ean_unit_gross_and_description_suggest.sql",
-        "2481_other_item_installment_deductible_interest.sql"
+        "2481_other_item_installment_deductible_interest.sql",
+        "2482_cnb_repo_rates_2026_2027.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
