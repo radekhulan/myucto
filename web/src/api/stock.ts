@@ -146,6 +146,7 @@ export interface IntrastatPreviewRow {
   partner_country: string
   partner_vat_id: string
   cn8_code: string
+  cn8_description?: string | null
   country_of_origin: string
   description: string
   quantity: string | null
@@ -166,6 +167,49 @@ export interface IntrastatPreview {
   }
   rows: IntrastatPreviewRow[]
   issues: IntrastatPreviewIssue[]
+  threshold?: IntrastatThresholdStatus
+}
+
+export type IntrastatObligation = 'none' | 'from_month' | 'whole_year' | 'unknown'
+export type IntrastatSimplifiedReason =
+  | 'previous_year_over_limit'
+  | 'previous_year_excluded_goods'
+  | 'current_year_over_limit'
+  | 'current_year_excluded_goods'
+  | 'exclusions_list_missing'
+
+export interface IntrastatThresholdStatus {
+  year: number
+  direction: IntrastatDirection
+  reporting_threshold_czk: number | null
+  simplified_limit_czk: number | null
+  source: string | null
+  total_czk: number
+  months: Array<{ month: number; value_czk: number; cumulative_czk: number }>
+  reached_month: number | null
+  obligation: IntrastatObligation
+  obligation_from_month: number | null
+  previous_year: {
+    year: number
+    total_czk: number
+    reporting_threshold_czk: number | null
+    reached_month: number | null
+  }
+  simplified: {
+    possible: boolean | null
+    reasons: IntrastatSimplifiedReason[]
+    filing_period: string | null
+    full_reporting_from_month: number | null
+    excluded_goods: Array<{ code: string; name: string | null; year: number }>
+  }
+  incomplete_rows: number
+  warnings: Array<{ code: string; message: string }>
+}
+
+export interface IntrastatThresholdOverview {
+  year: number
+  arrival: IntrastatThresholdStatus
+  dispatch: IntrastatThresholdStatus
 }
 
 export interface StockItemDuplicateRequest {
@@ -1402,6 +1446,8 @@ export const stockApi = {
   quoteItems: (payload: StockQuoteRequest) =>
     api.post<StockQuoteResponse>('/stock/items/quote', payload).then(r => r.data),
 
+  intrastatThreshold: (year: number) =>
+    api.get<IntrastatThresholdOverview>('/stock/intrastat/threshold', { params: { year } }).then(r => r.data),
   previewIntrastat: (payload: IntrastatExportRequest) =>
     api.post<IntrastatPreview>('/stock/intrastat/preview', payload).then(r => r.data),
   exportIntrastat: (payload: IntrastatExportRequest) =>

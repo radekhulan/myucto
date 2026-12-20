@@ -18176,6 +18176,33 @@
         "ZI": "industrial plants",
         "ZK": "spacecraft",
         "ZL": "aircraft"
+      },
+      "threshold": {
+        "title": "Reporting threshold {year}",
+        "hint": "Sum of the invoiced value of goods from posted stock movements linked to invoices with a partner in another EU member state, the same as in the report. Goods outside the stock module are not counted.",
+        "loading": "Loading threshold status…",
+        "error": "Could not load the threshold status.",
+        "cumulative": "Year to date",
+        "threshold": "Threshold",
+        "previous_year": "Year {year}",
+        "status_none": "Below threshold, no obligation",
+        "status_from_month": "Reporting obligation from {month}",
+        "status_whole_year": "Obligation for the whole year (threshold reached in {year})",
+        "status_unknown": "Cannot be assessed",
+        "simplified_possible": "Simplified report (record type ZH) can be filed by the deadline for {period}",
+        "simplified_until": "Full data must be reported from {month}",
+        "simplified_not_possible": "Simplified report cannot be used",
+        "simplified_unknown": "Eligibility for the simplified report cannot be assessed",
+        "simplified_hint": "The simplified report is filed once a year directly in InstatEvo. The CSV export does not contain it.",
+        "excluded_goods": "Goods on the ZJEDVYK list: {codes}",
+        "reasons": {
+          "previous_year_over_limit": "previous year value exceeded the limit",
+          "previous_year_excluded_goods": "goods on the ZJEDVYK list in the previous year",
+          "current_year_over_limit": "this year's value exceeded the limit",
+          "current_year_excluded_goods": "goods on the ZJEDVYK list this year",
+          "exclusions_list_missing": "the ZJEDVYK code list for the year is missing"
+        },
+        "pending_amendment": "An amendment to the Customs Act effective 1 July 2027 is still before the Chamber of Deputies. Thresholds follow the current Government Regulation No. 333/2021 Coll."
       }
     },
     "item_type": {

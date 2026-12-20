@@ -18176,6 +18176,33 @@
         "ZI": "průmyslové celky",
         "ZK": "kosmické lodě",
         "ZL": "letadla"
+      },
+      "threshold": {
+        "title": "Práh pro vykazování {year}",
+        "hint": "Součet fakturované hodnoty zboží ze zaúčtovaných skladových pohybů navázaných na faktury s partnerem v jiném státě EU, stejně jako ve výkazu. Zboží mimo sklad se do součtu nepočítá.",
+        "loading": "Načítám stav prahu…",
+        "error": "Stav prahu se nepodařilo načíst.",
+        "cumulative": "Od začátku roku",
+        "threshold": "Práh",
+        "previous_year": "Rok {year}",
+        "status_none": "Pod prahem, povinnost nevzniká",
+        "status_from_month": "Povinnost vykazovat od {month}",
+        "status_whole_year": "Povinnost po celý rok (práh dosažen v roce {year})",
+        "status_unknown": "Nelze posoudit",
+        "simplified_possible": "Lze podat zjednodušené hlášení (typ věty ZH) v termínu výkazu za {period}",
+        "simplified_until": "Úplné údaje se vykazují od {month}",
+        "simplified_not_possible": "Zjednodušené hlášení nelze použít",
+        "simplified_unknown": "Nárok na zjednodušené hlášení nelze posoudit",
+        "simplified_hint": "Zjednodušené hlášení se podává jednou ročně přímo v InstatEvo. CSV export ho neobsahuje.",
+        "excluded_goods": "Zboží ze seznamu ZJEDVYK: {codes}",
+        "reasons": {
+          "previous_year_over_limit": "hodnota za předchozí rok přesáhla limit",
+          "previous_year_excluded_goods": "v předchozím roce zboží ze seznamu ZJEDVYK",
+          "current_year_over_limit": "hodnota letos přesáhla limit",
+          "current_year_excluded_goods": "letos zboží ze seznamu ZJEDVYK",
+          "exclusions_list_missing": "chybí číselník ZJEDVYK pro daný rok"
+        },
+        "pending_amendment": "Novela celního zákona s účinností od 1. 7. 2027 je zatím v Poslanecké sněmovně. Prahy odpovídají platnému nařízení vlády č. 333/2021 Sb."
       }
     },
     "item_type": {
