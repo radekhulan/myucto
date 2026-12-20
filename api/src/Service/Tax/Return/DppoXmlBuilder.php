@@ -1371,6 +1371,12 @@ final class DppoXmlBuilder
             if ($val === 0 && !in_array($lineNo, self::ALWAYS, true)) {
                 continue;
             }
+            // Ř. 340 se při daňové ztrátě vyplní jen s věcnou náplní ř. 331 až 335 (dokumentace
+            // XSD k `kc_ii_340`); nulou bez ř. 330 hlásí zkušební EPO „Hodnota ř.340 se nerovná
+            // dle vzorce (ř.330+335)".
+            if ($taxLoss && $lineNo === 340 && $val === 0) {
+                continue;
+            }
             $vetaO->setAttribute($attr, (string) $val);
         }
 

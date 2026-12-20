@@ -352,6 +352,8 @@ final class DppoXmlBuilderXsdTest extends TestCase
             self::assertStringNotContainsString($attr . '=', $xml, $attr . ' nesmí být při ztrátě vyplněn.');
         }
         self::assertStringContainsString('kc_ii_360="0"', $xml);
+        // Zkušební EPO: ř. 340 nulou bez ř. 330 nesedí na vzorec ř. 330 + 335.
+        self::assertStringNotContainsString('kc_ii_340=', $xml);
         self::assertStringContainsString('kc_v_4="1000"', $xml);
         // XSD kritická kontrola: kc_ii320_330 nesmí být vyplněna při daňové ztrátě na ř. 220.
         self::assertStringNotContainsString('kc_ii320_330=', $xml);
