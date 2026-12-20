@@ -127,6 +127,63 @@ final class OssRateCodebookTest extends TestCase
         self::assertNull($this->codebook->checkRate('SI', 9.5, 'reduced', '2025-06-15'));
     }
 
+    /**
+     * Změny sazeb v roce 2026 (migrace 2484). Seed byl ke stavu 1. 1. 2026, takže bez
+     * dotažení by doklad s DUZP v roce 2026 se správnou novou sazbou dostal varování
+     * „neodpovídá" a s nahrazenou starou sazbou by prošel bez povšimnutí.
+     */
+    public function testFinlandReducedRateDropsTo13_5From2026(): void
+    {
+        self::assertNull($this->codebook->checkRate('FI', 14.0, 'reduced', '2025-12-31'));
+        self::assertNotNull($this->codebook->checkRate('FI', 13.5, 'reduced', '2025-12-31'),
+            'Před 1. 1. 2026 finská 13,5 % ještě neplatila.');
+        self::assertNull($this->codebook->checkRate('FI', 13.5, 'reduced', '2026-01-01'));
+        self::assertNotNull($this->codebook->checkRate('FI', 14.0, 'reduced', '2026-01-01'),
+            'Od 1. 1. 2026 finských 14 % neplatí.');
+    }
+
+    public function testLithuaniaReplaces9With12From2026(): void
+    {
+        self::assertNull($this->codebook->checkRate('LT', 9.0, 'reduced', '2025-12-31'));
+        self::assertNotNull($this->codebook->checkRate('LT', 12.0, 'reduced', '2025-12-31'));
+        self::assertNull($this->codebook->checkRate('LT', 12.0, 'reduced', '2026-01-01'));
+        self::assertNotNull($this->codebook->checkRate('LT', 9.0, 'reduced', '2026-01-01'),
+            'Litevská 9 % byla k 1. 1. 2026 zrušena.');
+        self::assertNull($this->codebook->checkRate('LT', 5.0, 'second_reduced', '2026-01-01'),
+            '5 % zůstává beze změny.');
+    }
+
+    /** Estonsko zdanilo ubytování 13 % od 1. 1. 2025, 9 % (knihy, tisk, léky) zůstává. */
+    public function testEstoniaAccommodationRate13From2025(): void
+    {
+        self::assertNotNull($this->codebook->checkRate('EE', 13.0, 'second_reduced', '2024-12-31'));
+        self::assertNull($this->codebook->checkRate('EE', 13.0, 'second_reduced', '2025-01-01'));
+        self::assertNull($this->codebook->checkRate('EE', 9.0, 'reduced', '2026-06-15'));
+    }
+
+    /**
+     * Rakouská sazba 4,9 % na základní potraviny od 1. 7. 2026. Kontrola se ptá k datu
+     * plnění, takže doklad z 30. 6. 2026 ji musí odmítnout a doklad z roku 2027 přijmout —
+     * řádek s budoucí platností se uplatní až od svého `valid_from`.
+     */
+    public function testAustriaBasicFoodRate4_9FromJuly2026(): void
+    {
+        self::assertNotNull($this->codebook->checkRate('AT', 4.9, 'second_reduced', '2026-06-30'));
+        self::assertNull($this->codebook->checkRate('AT', 4.9, 'second_reduced', '2026-07-01'));
+        self::assertNull($this->codebook->checkRate('AT', 4.9, 'second_reduced', '2027-03-15'));
+        self::assertNull($this->codebook->checkRate('AT', 10.0, 'reduced', '2026-07-01'),
+            '10 % zůstává pro ostatní potraviny a služby.');
+    }
+
+    /** Doklady s DUZP v roce 2027 se ověřují proti sazbám platným v roce 2027. */
+    public function testInvoiceDated2027UsesRatesValidIn2027(): void
+    {
+        $w = $this->codebook->checkRate('FI', 14.0, 'reduced', '2027-02-01');
+        self::assertNotNull($w);
+        self::assertStringContainsString('13,5 %', $w, 'Hláška musí nabídnout sazbu platnou v roce 2027.');
+        self::assertNull($this->codebook->checkRate('LT', 12.0, 'reduced', '2027-02-01'));
+    }
+
     /** Číselník musí pokrýt všechny členské státy EU — díra by tiše propustila cokoli. */
     public function testEveryEuCountryHasStandardRate(): void
     {
