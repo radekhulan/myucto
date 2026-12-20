@@ -63,6 +63,19 @@ final class PayrollRegistrationXmlSerializer
     ];
 
     /**
+     * `xsi:schemaLocation` kořene REGZEC27 jako v oficiálních příkladech XML. ČSSZ podle něj
+     * rozlišuje ročník: podání REGZEC27 bez odkazu na REGZEC27.xsd se může vyhodnotit jako
+     * REGZEC25 a zamítnout na atributech, které starší věta nezná. REGZEC25 je výchozí
+     * vyhodnocení, jeho bajty se nemění (známé chyby JMHZ k 1. 1.
+     * 2027, JMHZ-6248: „Je třeba uvádět v kořenovém elementu xsi:schemaLocation").
+     *
+     * @var array<string,string>
+     */
+    private const SCHEMA_LOCATIONS = [
+        'REGZEC27' => PayrollRegistrationSchemaCatalog::NS_REGZEC_2027 . ' REGZEC27.xsd',
+    ];
+
+    /**
      * REGZEC27 (EDV 1.5.0.2, JMHZ-3393): odstupné, odchodné a odbytné
      * (10531 až 10533) nahradil jediný atribut `severencebenefit` (10588).
      * Událost A2 nese nejvýš jednu z částek (podle druhu zaměstnání), takže
@@ -1465,6 +1478,9 @@ final class PayrollRegistrationXmlSerializer
         $root = $document->createElementNS($namespace, $name);
         foreach (self::ROOT_ATTRIBUTES[$documentType] as $attribute => $value) {
             $root->setAttribute($attribute, $value);
+        }
+        if (isset(self::SCHEMA_LOCATIONS[$documentType])) {
+            $root->setAttributeNS('http://www.w3.org/2001/XMLSchema-instance', 'xsi:schemaLocation', self::SCHEMA_LOCATIONS[$documentType]);
         }
         $document->appendChild($root);
 

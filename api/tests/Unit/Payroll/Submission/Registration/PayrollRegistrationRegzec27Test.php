@@ -44,6 +44,12 @@ final class PayrollRegistrationRegzec27Test extends TestCase
         self::assertSame('1.5', $root->evaluate('string(/r:REGZEC/@version)'));
         self::assertSame(self::START, $root->evaluate('string(//r:job/@fro)'));
         self::assertStringNotContainsString('REGZEC/2025', $xml);
+        // Známé chyby JMHZ k 1. 1. 2027 (JMHZ-6248): bez odkazu na REGZEC27.xsd ČSSZ může
+        // podání vyhodnotit jako REGZEC25.
+        self::assertSame(
+            self::NS . ' REGZEC27.xsd',
+            $root->document->documentElement?->getAttributeNS('http://www.w3.org/2001/XMLSchema-instance', 'schemaLocation'),
+        );
     }
 
     /** EDV 1.5 (JMHZ-3428), ID 10568/10569: platnost pobytu u občana mimo EHP. */
