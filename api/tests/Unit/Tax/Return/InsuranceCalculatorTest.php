@@ -264,6 +264,26 @@ final class InsuranceCalculatorTest extends TestCase
         self::assertSame(3143.0, $r['monthly_advance']);
     }
 
+    /**
+     * Nová zdravotní záloha z přehledu za 2026 se platí v roce 2027, minimum je z konstant
+     * 2027: 309 978 / 12 × 13,5 % = 3 487,25 → 3 488 Kč (VZP), ne 3 306 Kč z roku 2026.
+     */
+    public function testHealthNewAdvanceFromPrehled2026UsesMinimumOf2027(): void
+    {
+        $r = $this->health->compute(0, false, 0, TaxConstants::forYear(2026), [], TaxConstants::forYear(2027));
+        self::assertSame(293802.0, $r['assessment_base']);
+        self::assertSame(3488.0, $r['monthly_advance_minimum']);
+        self::assertSame(3488.0, $r['monthly_advance']);
+
+        // Nad minimem rozhoduje pojistné / 12: základ 800 000 → VZ 400 000 → 54 000 / 12 = 4 500.
+        $high = $this->health->compute(800000, false, 0, TaxConstants::forYear(2026), [], TaxConstants::forYear(2027));
+        self::assertSame(4500.0, $high['monthly_advance']);
+
+        // Vedlejší při souběhu se zaměstnáním: minimum se neuplatní ani pro novou zálohu.
+        $secondary = $this->health->compute(0, true, 0, TaxConstants::forYear(2026), [], TaxConstants::forYear(2027));
+        self::assertSame(0.0, $secondary['monthly_advance_minimum']);
+    }
+
     public function testHealthMainAboveMinimum(): void
     {
         // Zisk 800k → 50 % = 400 000 > min → VZ 400 000, pojistné 54 000.

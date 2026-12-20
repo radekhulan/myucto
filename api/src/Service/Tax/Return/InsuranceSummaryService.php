@@ -66,7 +66,7 @@ final class InsuranceSummaryService
             $months,
             $advanceConstants,
         );
-        $health = $this->health->compute($taxBase7, $isSecondary, $healthAdvances, $c, $months);
+        $health = $this->health->compute($taxBase7, $isSecondary, $healthAdvances, $c, $months, $advanceConstants);
 
         $warnings = $data['warnings'];
         if ($taxBase7 <= 0) {

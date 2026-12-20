@@ -143,7 +143,10 @@ final class TaxAdvanceScheduleService
         $socialMinimum = isset($summary['social']['monthly_advance_minimum'])
             ? (float) $summary['social']['monthly_advance_minimum']
             : TaxFormAmount::ceilKc((float) ($summary['social']['min_base'] ?? 0) / 12 * (float) ($summary['rates']['social'] ?? 0.292));
-        $healthMinimum = TaxFormAmount::ceilKc((float) ($summary['health']['min_base'] ?? 0) / 12 * (float) ($summary['rates']['health'] ?? 0.135));
+        // Totéž pro zdravotní: minimum zálohy roku $periodYear z HealthInsuranceCalculator.
+        $healthMinimum = isset($summary['health']['monthly_advance_minimum'])
+            ? (float) $summary['health']['monthly_advance_minimum']
+            : TaxFormAmount::ceilKc((float) ($summary['health']['min_base'] ?? 0) / 12 * (float) ($summary['rates']['health'] ?? 0.135));
 
         $socialRows = $this->buildMonthlyRows($periodYear, $socialMonthly, $ids['social_vs'], 'social', $effectiveMonth, $previousSocial, $socialMinimum);
         $healthRows = $this->buildMonthlyRows($periodYear, $healthMonthly, $ids['health_vs'], 'health', $effectiveMonth, $previousHealth, $healthMinimum);

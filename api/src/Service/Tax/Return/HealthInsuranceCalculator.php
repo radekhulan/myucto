@@ -22,7 +22,11 @@ final class HealthInsuranceCalculator
      *   min_applies:bool, is_secondary:bool, note:string
      * }
      */
-    public function compute(float $taxBase7, bool $isSecondary, float $advancesPaid, array $c, array $months = []): array
+    /**
+     * @param array<string,mixed>|null $advanceConstants konstanty roku, na který se platí nová
+     *                                                    záloha (rok přehledu + 1); null = $c
+     */
+    public function compute(float $taxBase7, bool $isSecondary, float $advancesPaid, array $c, array $months = [], ?array $advanceConstants = null): array
     {
         $rate = (float) ($c['health_rate'] ?? 0.135);
         $assessmentPct = (float) ($c['health_assessment_pct'] ?? 0.50);
@@ -48,8 +52,15 @@ final class HealthInsuranceCalculator
         $insurance = $this->ceilKc($assessmentBase * $rate);
         $balanceDue = round($insurance - max(0.0, $advancesPaid), 2);
 
-        // Minimální měsíční záloha z minimálního VZ (jen když se minimum uplatní).
-        $minMonthlyAdvance = $minApplies ? $this->ceilKc($minBaseYear / 12 * $rate) : 0.0;
+        // Minimální měsíční záloha z minimálního VZ (jen když se minimum uplatní). Nová záloha
+        // z přehledu se platí v NÁSLEDUJÍCÍM roce, takže minimum je z konstant toho roku
+        // (§ 3a odst. 2 z. č. 592/1992 Sb.: 50 % průměrné mzdy roku placení; přehled 2026 →
+        // 2027: 12 × 50 % × 51 663 = 309 978 / 12 × 13,5 % = 3 487,25 → 3 488 Kč, VZP).
+        // Dřív se bralo minimum roku přehledu (3 306 Kč).
+        $adv = $advanceConstants ?? $c;
+        $advMinBaseYear = (float) ($adv['health_min_base'] ?? $minBaseYear);
+        $advRate = (float) ($adv['health_rate'] ?? $rate);
+        $minMonthlyAdvance = $minApplies ? $this->ceilKc($advMinBaseYear / 12 * $advRate) : 0.0;
         $monthlyAdvance = max($this->ceilKc($insurance / 12), $minMonthlyAdvance);
 
         $note = $minApplies
@@ -63,6 +74,7 @@ final class HealthInsuranceCalculator
             'advances_paid' => round(max(0.0, $advancesPaid), 2),
             'balance_due' => $balanceDue,
             'monthly_advance' => $monthlyAdvance,
+            'monthly_advance_minimum' => $minMonthlyAdvance,
             'min_applies' => $minApplies,
             'is_secondary' => $isSecondary,
             'active_months' => $activeMonths,
