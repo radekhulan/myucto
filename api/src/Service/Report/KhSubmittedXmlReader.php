@@ -92,7 +92,7 @@ final class KhSubmittedXmlReader
             self::isoDate((string) $v[$dateAttr]),
             $kod !== '' ? $kod : null,
             $cents,
-            (string) $v['zdph_44'] === 'P',
+            KontrolniHlaseniBuilder::isSelectedCorrection((string) $v['zdph_44']),
             false,
         );
     }

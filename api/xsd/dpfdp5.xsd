@@ -1096,6 +1096,9 @@ Pro popis číselníku Země klikněte &lt;a href="https://mojedane.gov.cz/pmd/d
                     </xs:simpleType>
                   </xs:attribute>
                   <xs:attribute name="dic" use="optional">
+                    <xs:annotation>
+                      <xs:documentation>U daňového subjektu typu fyzická osoba musí být kmenová část DIČ tvořena RČ nebo vlastním číslem plátce.</xs:documentation>
+                    </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:string">
                         <xs:pattern value="[0-9]{1,10}"/>
@@ -4027,7 +4030,7 @@ Pro popis číselníku Země klikněte &lt;a href="https://mojedane.gov.cz/pmd/d
                             </xs:attribute>
                             <xs:attribute name="jm_souboru" use="optional" xmlns:xs="http://www.w3.org/2001/XMLSchema">
                               <xs:annotation>
-                                <xs:documentation>&lt;strong&gt;Název přiloženého souboru.&lt;/strong&gt;&lt;br/&gt;Povolené typy souborů jsou: DOC, DOCX, RTF, XLS, XLSX, PDF, JPG, TXT a TXT/CSV. Dále je možné přiložit podepsané (formát PKCS#7) a komprimované (formát ZIP) soubory, vždy však jde o jeden podepsaný nebo jeden komprimovaný soubor některého z podporovaných formátů. Součet velikostí všech souborů přiložených v elektronické podobě (tzv. e-příloh) může být nejvýše 10 240 kilobajtů.</xs:documentation>
+                                <xs:documentation>&lt;strong&gt;Název přiloženého souboru.&lt;/strong&gt;&lt;br/&gt;Povolené typy souborů jsou: DOC, DOCX, RTF, XLS, XLSX, PDF, JPG, JPEG, TXT a TXT/CSV. Dále je možné přiložit podepsané (formát PKCS#7) a komprimované (formát ZIP) soubory, vždy však jde o jeden podepsaný nebo jeden komprimovaný soubor některého z podporovaných formátů. Součet velikostí všech souborů přiložených v elektronické podobě (tzv. e-příloh) může být nejvýše 10 240 kilobajtů.</xs:documentation>
                               </xs:annotation>
                               <xs:simpleType>
                                 <xs:restriction base="xs:string">
@@ -4078,7 +4081,7 @@ Pro popis číselníku Země klikněte &lt;a href="https://mojedane.gov.cz/pmd/d
                             </xs:attribute>
                             <xs:attribute name="jm_souboru" use="optional" xmlns:xs="http://www.w3.org/2001/XMLSchema">
                               <xs:annotation>
-                                <xs:documentation>&lt;strong&gt;Název přiloženého souboru.&lt;/strong&gt;&lt;br/&gt;Povolené typy souborů jsou: DOC, DOCX, RTF, XLS, XLSX, PDF, JPG, TXT a TXT/CSV. Dále je možné přiložit podepsané (formát PKCS#7) a komprimované (formát ZIP) soubory, vždy však jde o jeden podepsaný nebo jeden komprimovaný soubor některého z podporovaných formátů. Součet velikostí všech souborů přiložených v elektronické podobě (tzv. e-příloh) může být nejvýše 10 240 kilobajtů.</xs:documentation>
+                                <xs:documentation>&lt;strong&gt;Název přiloženého souboru.&lt;/strong&gt;&lt;br/&gt;Povolené typy souborů jsou: DOC, DOCX, RTF, XLS, XLSX, PDF, JPG, JPEG, TXT a TXT/CSV. Dále je možné přiložit podepsané (formát PKCS#7) a komprimované (formát ZIP) soubory, vždy však jde o jeden podepsaný nebo jeden komprimovaný soubor některého z podporovaných formátů. Součet velikostí všech souborů přiložených v elektronické podobě (tzv. e-příloh) může být nejvýše 10 240 kilobajtů.</xs:documentation>
                               </xs:annotation>
                               <xs:simpleType>
                                 <xs:restriction base="xs:string">
@@ -4103,7 +4106,7 @@ Pro popis číselníku Země klikněte &lt;a href="https://mojedane.gov.cz/pmd/d
                               </xs:annotation>
                               <xs:simpleType>
                                 <xs:restriction base="xs:string">
-                                  <xs:pattern value="(PP_POTVMS|PP_POTPRIJ|PP_DALSIVZ|PP_POTUVER|PP_UCETZAV|PP_POTZIVP|PP_POTDAZV|PP_POTPENZ|PP_POJPRI|PP_OPISPUV|PP_POTZASD|PP_POTVPOV|PP_DAR|PP_POTV36|PP_VKLAKU|PP_POTLOTO){1}"/>
+                                  <xs:pattern value="(PP_POTUVER|PP_POTVMS|PP_VKLAKU|PP_POJPRI|PP_POTPENZ|PP_DALSIVZ|PP_POTZIVP|PP_OPISPUV|PP_UCETZAV|PP_POTZASD|PP_DAR|PP_POTDAZV|PP_POTPRIJ|PP_POTV36|PP_POTVPOV|PP_POTLOTO){1}"/>
                                 </xs:restriction>
                               </xs:simpleType>
                             </xs:attribute>

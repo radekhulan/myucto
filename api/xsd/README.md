@@ -62,6 +62,11 @@ veřejně nedokládá, takže se nic neodesílá automaticky — viz
 📋 **Seznam schémat (popis struktury):**
 https://adisspr.mfcr.cz/dpr/adis/idpr_pub/epo2_info/popis_struktury_seznam.faces
 
+Poslední aktualizace EPO schémat: 20. 12. 2026 (mimo jiné DPHKH1 verze 03.01.17 z 20. 11. 2026
+s novými hodnotami `zdph_44` pro kontrolní hlášení za období od 1. 1. 2027). DPPDP9 zůstal
+na verzi 05.01.01, změnila se jen dokumentace; otisk připnutý v `Dppo504CapabilityService`
+se při aktualizaci posouvá spolu se souborem.
+
 📥 **Přímé URL k XSD souborům** (formát: `https://adisspr.mfcr.cz/adis/jepo/schema/{form}_epo2.xsd`):
 
 | Filename | Formulář | URL |

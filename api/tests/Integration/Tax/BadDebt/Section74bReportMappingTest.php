@@ -274,6 +274,30 @@ final class Section74bReportMappingTest extends TestCase
         self::assertTrue($found, '§74b korekce musí být v KH B.2 (i pod 10 000 Kč).');
     }
 
+    /**
+     * KH za období od 1/2027 (XSD DPHKH1, zdph_44): korekce závazku po splatnosti podle § 74b
+     * odst. 3 a 4 má v B.2 příznak S, P od té doby znamená jen opravu navázanou na opravu
+     * věřitele. Řádek pod 10 000 Kč patří do B.2 (ne do B.3) i s novým příznakem.
+     * Plnění z července 2026 má ještě šestiměsíční lhůtu, uplyne koncem ledna 2027.
+     */
+    public function testKontrolniHlaseni2027MarksOverdueCorrectionWithS(): void
+    {
+        $id = $this->seedSingleRateInvoice('PF-74B-2027', '2026-07-10', 1000.0, 210.0);
+        $this->service->recordAging($this->supplierId, 2027, 1, $this->userId);
+
+        $result = $this->container->get(KontrolniHlaseniBuilder::class)->build($this->supplierId, 2027, 1);
+        $dom = new \DOMDocument();
+        self::assertTrue($dom->loadXML($result['xml']));
+        $flags = [];
+        foreach ($dom->getElementsByTagName('VetaB2') as $b2) {
+            if ($b2->getAttribute('c_evid_dd') === 'PF-74B-2027') {
+                $flags[] = $b2->getAttribute('zdph_44');
+            }
+        }
+        self::assertSame(['S'], $flags, 'Korekce § 74b odst. 3 v KH za 1/2027 nese zdph_44=S a je v B.2 i pod limitem.');
+        self::assertGreaterThan(0, $id);
+    }
+
     // ── Zdroj `unpaid`: skutečné úhrady (záloha + banka + hotovost), NE amount_to_pay ──
     // Regrese k opravě §74b: amount_to_pay je generovaný sloupec (total_with_vat −
     // advance_paid_amount), který bankovní/hotovostní úhrady neodráží. Plně/částečně

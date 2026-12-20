@@ -37,7 +37,7 @@ final class Dppo504CapabilityServiceTest extends TestCase
         self::assertSame('dppdp9', $manifest['form_code']);
         self::assertSame('05.01.01', $manifest['form_version']);
         self::assertSame('2025-10-21', $manifest['form_date']);
-        self::assertSame('db3846b9495f38362a845a5becee732347cea995df44ec03006011ed12f3272c', $manifest['xsd_sha256']);
+        self::assertSame('8b9a8c879cfd013bbce2f1872d40a625285a4fb0dae4bda553e6aa2d257f5fbf', $manifest['xsd_sha256']);
         self::assertTrue($manifest['xsd_verified']);
     }
 

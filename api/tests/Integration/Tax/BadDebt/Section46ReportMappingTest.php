@@ -201,6 +201,75 @@ final class Section46ReportMappingTest extends TestCase
     }
 
     /**
+     * KH za období od 1/2027 (XSD DPHKH1, zdph_44): drobná pohledávka § 46 odst. 1 písm. i)
+     * má v A.4 příznak S a jde tam i pod limitem 10 000 Kč. Plnění z roku 2025 a novější
+     * se opravuje podle znění od 1. 1. 2027 (20 000 Kč, 3 měsíce po splatnosti).
+     */
+    public function testSmallReceivable2027IsMarkedSInA4(): void
+    {
+        $id = $this->seedSmallInvoice('2026801', '2026-08-03');
+        $result = $this->service->registerCorrection($this->supplierId, $id, 'small_receivable', '2027-01-20', 'OD-S', null, $this->userId);
+        self::assertSame(['year' => 2027, 'month' => 1], $result['period'], 'Od 2027 patří oprava drobné pohledávky do období doručení.');
+
+        $xml = (string) ($this->kh->build($this->supplierId, 2027, 1)['xml'] ?? '');
+        self::assertSame(['S'], $this->a4Flags($xml, '2026801'), 'Drobná pohledávka v KH za 1/2027: A.4 se zdph_44=S i pod limitem.');
+    }
+
+    /**
+     * Ve znění do 31. 12. 2026 opraví věřitel drobnou pohledávku až v posledním období roku
+     * (§ 46 odst. 9) a KH zná jen N, P a A.
+     */
+    public function testSmallReceivable2026GoesToDecemberWithP(): void
+    {
+        $id = $this->seedSmallInvoice('2026101', '2026-01-12');
+        $result = $this->service->registerCorrection($this->supplierId, $id, 'small_receivable', '2026-08-20', 'OD-S6', null, $this->userId);
+        self::assertSame(['year' => 2026, 'month' => 12], $result['period'], '§ 46 odst. 9: poslední období kalendářního roku.');
+
+        $xml = (string) ($this->kh->build($this->supplierId, 2026, 12)['xml'] ?? '');
+        self::assertSame(['P'], $this->a4Flags($xml, '2026101'));
+    }
+
+    /** Jiný důvod než drobná pohledávka zůstává i v KH za 2027 s příznakem P. */
+    public function testInsolvencyCorrection2027StaysP(): void
+    {
+        $id = $this->seedSmallInvoice('2026802', '2026-08-03');
+        $this->service->registerCorrection($this->supplierId, $id, 'insolvency', '2027-01-20', 'OD-I', null, $this->userId);
+
+        $xml = (string) ($this->kh->build($this->supplierId, 2027, 1)['xml'] ?? '');
+        self::assertSame(['P'], $this->a4Flags($xml, '2026802'));
+    }
+
+    /** @return list<string> */
+    private function a4Flags(string $xml, string $varsymbol): array
+    {
+        $dom = new \DOMDocument();
+        self::assertTrue($dom->loadXML($xml));
+        $flags = [];
+        foreach ($dom->getElementsByTagName('VetaA4') as $v) {
+            if ($v->getAttribute('c_evid_dd') === $varsymbol) {
+                $flags[] = $v->getAttribute('zdph_44');
+            }
+        }
+        return $flags;
+    }
+
+    /** Drobná vydaná faktura 1 000 + 210 Kč (21 %), neuhrazená. */
+    private function seedSmallInvoice(string $varsymbol, string $date): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            'INSERT INTO invoices
+                (supplier_id, client_id, varsymbol, invoice_type, issue_date, tax_date, due_date,
+                 currency_id, reverse_charge, client_snapshot, supplier_snapshot,
+                 total_without_vat, total_vat, total_with_vat, paid_total, status, created_by)
+             VALUES (?, ?, ?, "invoice", ?, ?, ?, ?, 0, "{}", "{}", 1000, 210, 1210, 0, "issued", ?)'
+        )->execute([$this->supplierId, $this->clientId, $varsymbol, $date, $date, $date, $this->currencyId, $this->userId]);
+        $id = (int) $pdo->lastInsertId();
+        $this->seedItem($id, $this->rate21Id, 21.0, 1000.0, 210.0, 1);
+        return $id;
+    }
+
+    /**
      * Bez DIČ odběratele řádek v KH vzniknout NEMŮŽE — místo tichého vynechání se hlásí
      * varování. Tichý drop by znamenal KH bez opravy, kterou přiznání obsahuje.
      */

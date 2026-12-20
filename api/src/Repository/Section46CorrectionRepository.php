@@ -165,7 +165,7 @@ final class Section46CorrectionRepository
     }
 
     /**
-     * Součet oprav podle § 46 odst. 1 písm. f) (malá nedobytná pohledávka) za dlužníka
+     * Součet oprav podle § 46 odst. 1 písm. i) (malá nedobytná pohledávka) za dlužníka
      * a kalendářní rok — podklad pro roční strop na dlužníka.
      */
     public function smallReceivableTotalForDebtor(int $supplierId, int $clientId, int $year): float

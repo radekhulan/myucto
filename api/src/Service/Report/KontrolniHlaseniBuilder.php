@@ -47,9 +47,9 @@ final class KontrolniHlaseniBuilder
         // Limit A.4/A.5 a B.2/B.3 (10 000 Kč) + práh základní/snížená sazba — per
         // rok období z číselníku daňových konstant (admin override), ne natvrdo.
         private readonly TaxConstantsRepository $taxConstants,
-        // § 74b ZDPH — evidované korekce odpočtu dlužníka (vykazují se v B.2, zdph_44='P').
+        // § 74b ZDPH — evidované korekce odpočtu dlužníka (B.2, zdph_44 P, od 2027 S).
         private readonly Section74bService $section74b,
-        // § 46 ZDPH — evidované věřitelské opravy u nedobytné pohledávky (A.4, zdph_44='P').
+        // § 46 ZDPH — evidované věřitelské opravy u nedobytné pohledávky (A.4, zdph_44 P/S).
         private readonly Section46Service $section46,
         // Archiv podání — základna následného KH (první podání za období je vždy řádné).
         private readonly TaxSubmissionRepository $submissions,
@@ -373,7 +373,8 @@ final class KontrolniHlaseniBuilder
 
         // VetaB2 — přijatá tuzemská nad 10 000 Kč.
         // XSD vyžaduje: pomer (A/N — poměrný odpočet podle §75) a zdph_44
-        // (N = běžné, P = oprava nedobytné pohledávky podle §74b, A = §44 do 31.3.2019).
+        // (N = běžné, P = oprava nedobytné pohledávky podle §74b, A = §44 do 31.3.2019; od KH
+        // za období 2027 navíc L = § 74a a S = závazek po splatnosti § 74b odst. 3 a 4).
         // Default: oba 'N' (běžný odpočet, žádná oprava). Bez `dic_dod` řádek neexistuje —
         // pln23/pln5 se proto (jako u A.4) sčítá z reálně emitovaných vět.
         $rowNum = 0;
@@ -529,8 +530,9 @@ final class KontrolniHlaseniBuilder
     }
 
     /**
-     * Přidá evidované korekce §74b (dlužník) do sekce B.2 jako řádky opravy nedobytné
-     * pohledávky (zdph_44='P') — bez ohledu na částku (i pod 10 000 Kč nejde do B.3).
+     * Přidá evidované korekce §74b (dlužník) do sekce B.2 jako řádky opravy (zdph_44 podle
+     * {@see section74bCorrectionCode()}: S od 2027, dříve P) — bez ohledu na částku (i pod
+     * 10 000 Kč nejde do B.3).
      * Základ i daň nesou znaménko dle pohybu (snížení záporně, obnova kladně), shodně
      * s DPHDP3 ř. 40/41. Doklad bez platného DIČ dodavatele nelze v KH uvést → warning.
      *
@@ -555,7 +557,7 @@ final class KontrolniHlaseniBuilder
                 'is_pomer'                     => false,
                 'document_kind'                => null,
                 'parent_vendor_invoice_number' => null,
-                'kh_bad_debt'                  => 'P',
+                'kh_bad_debt'                  => self::section74bCorrectionCode($year),
                 'kh_attribute_conflict'        => false,
                 's74b_purchase_invoice_id'     => (int) $row['purchase_invoice_id'],
             ];
@@ -564,7 +566,8 @@ final class KontrolniHlaseniBuilder
 
     /**
      * Přidá evidované věřitelské opravy § 46 do sekce A.4 jako řádky opravy nedobytné
-     * pohledávky (zdph_44='P') — bez ohledu na částku (i pod 10 000 Kč nejde do A.5).
+     * pohledávky (zdph_44 podle {@see section46CorrectionCode()}: u drobné pohledávky od 2027 S,
+     * jinak P) — bez ohledu na částku (i pod 10 000 Kč nejde do A.5).
      * Základ i daň nesou znaménko dle pohybu (oprava záporně, obnova kladně), shodně
      * s DPHDP3 ř. 1/2. Doklad bez platného DIČ odběratele nelze v KH uvést → warning.
      *
@@ -587,7 +590,7 @@ final class KontrolniHlaseniBuilder
                 'base21' => $row['base21'], 'vat21' => $row['vat21'],
                 'base12' => $row['base12'], 'vat12' => $row['vat12'],
                 'kh_regime_code'        => '0',
-                'kh_bad_debt'           => 'P',
+                'kh_bad_debt'           => self::section46CorrectionCode($year, $row['legal_ground'] ?? null),
                 'kh_attribute_conflict' => false,
                 's46_invoice_id'        => (int) $row['invoice_id'],
             ];
@@ -750,7 +753,7 @@ final class KontrolniHlaseniBuilder
      * Jediné pravidlo, zda tuzemský doklad jde do KH jednotlivě (A.4/B.2), nebo do souhrnné
      * věty (A.5/B.3). § 101e: jednotlivě jen s DIČ protistrany a buď s celkovou částkou
      * DOKLADU včetně daně OSTŘE nad limit (přesně 10 000 Kč patří do souhrnu), nebo s opravou
-     * u nedobytné pohledávky (zdph_44 = 'P').
+     * vybraného druhu ({@see isSelectedCorrection()}: zdph_44 jiný než N).
      *
      * „Doklad" podle pokynů GFŘ (KH Časté dotazy, oddíl IX): opravný doklad podle § 42 je
      * samostatné plnění, rozhoduje jeho vlastní částka opravy, bez ohledu na oddíl původního
@@ -759,7 +762,41 @@ final class KontrolniHlaseniBuilder
      */
     public static function reportedIndividually(float $documentTotalCzk, string $dic, ?string $badDebt, float $threshold): bool
     {
-        return $dic !== '' && ($badDebt === 'P' || abs($documentTotalCzk) > $threshold);
+        return $dic !== '' && (self::isSelectedCorrection($badDebt) || abs($documentTotalCzk) > $threshold);
+    }
+
+    /** Kontrolní hlášení od tohoto roku značí vybrané druhy oprav příznaky L, F a S (vedle P a A). */
+    public const SELECTED_CORRECTION_CODES_FROM_YEAR = 2027;
+
+    /**
+     * Je příznak `zdph_44` vybranou opravou, která jde do A.4/B.2 bez ohledu na limit? Platí pro
+     * všechny hodnoty kromě N: P a A (nedobytná pohledávka § 46 a § 74b, § 44 do 31. 3. 2019)
+     * i nové L (§ 42a, § 74a), F (§ 46fa) a S (drobná pohledávka § 46 odst. 1 písm. i),
+     * pohledávka po splatnosti § 74b odst. 3 a 4) z XSD DPHKH1 pro období od 1. 1. 2027.
+     */
+    public static function isSelectedCorrection(?string $badDebt): bool
+    {
+        return $badDebt !== null && $badDebt !== '' && $badDebt !== 'N';
+    }
+
+    /**
+     * Příznak B.2 pro korekci odpočtu dlužníka podle § 74b odst. 3 a 4 (závazek po splatnosti,
+     * i obnova po úhradě). Od KH za období 2027 je to S, P od té doby znamená jen opravu
+     * navázanou na opravu věřitele. Do roku 2026 včetně dodatečných KH jen P.
+     */
+    public static function section74bCorrectionCode(int $khYear): string
+    {
+        return $khYear >= self::SELECTED_CORRECTION_CODES_FROM_YEAR ? 'S' : 'P';
+    }
+
+    /**
+     * Příznak A.4 pro věřitelskou opravu § 46 (i obnovu po úhradě podle důvodu původní opravy).
+     * Od KH za období 2027 má drobná pohledávka § 46 odst. 1 písm. i) příznak S, ostatní
+     * nedobytné pohledávky P. Do roku 2026 včetně dodatečných KH jen P.
+     */
+    public static function section46CorrectionCode(int $khYear, ?string $legalGround): string
+    {
+        return $khYear >= self::SELECTED_CORRECTION_CODES_FROM_YEAR && $legalGround === 'small_receivable' ? 'S' : 'P';
     }
 
     /** Normalizace vstupního data (Y-m-d) — null pokud prázdné/neplatné. */
@@ -1001,11 +1038,11 @@ final class KontrolniHlaseniBuilder
         $a2 = $this->resolveA2Identification($a2, $warnings);
         $a4 = $this->filterKhAttributeConflicts($a4, 'A.4', $warnings, $excluded);
         $b2 = $this->filterKhAttributeConflicts($b2, 'B.2', $warnings, $excluded);
-        // § 74b korekce odpočtu dlužníka — do B.2 se zdph_44='P' VŽDY (i pod 10 000 Kč);
+        // § 74b korekce odpočtu dlužníka — do B.2 VŽDY (i pod 10 000 Kč), zdph_44 P, od 2027 S;
         // musí předcházet rekapitulaci VetaC, ať pln23/pln5 sedí s DPHDP3 ř. 40/41.
         $this->appendSection74bCorrections($b2, $supplierId, $year, $month, $period, $warnings);
         // § 46 věřitelská oprava u nedobytné pohledávky — zrcadlo výše na vydané straně:
-        // do A.4 se zdph_44='P' VŽDY (i pod 10 000 Kč), před rekapitulací VetaC.
+        // do A.4 VŽDY (i pod 10 000 Kč), zdph_44 P, u drobné pohledávky od 2027 S, před VetaC.
         $this->appendSection46Corrections($a4, $supplierId, $year, $month, $period, $warnings);
         // § 43 oprava výše daně — opravný doklad do období původního plnění, A.4/A.5
         // (dodavatel) nebo B.2/B.3 (odběratel), před rekapitulací VetaC.
@@ -1296,7 +1333,7 @@ final class KontrolniHlaseniBuilder
             'kod_pred_pl'       => $r['kod_pred_pl'] ?? null,
             'kh_regime_code'    => $r['kh_regime_code'] ?? null,
             'kh_bad_debt'       => $r['kh_bad_debt'] ?? null,
-            'is_correction'     => ($r['kh_bad_debt'] ?? null) === 'P',
+            'is_correction'     => self::isSelectedCorrection($r['kh_bad_debt'] ?? null),
         ] + $amounts;
     }
 

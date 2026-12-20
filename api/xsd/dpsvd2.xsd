@@ -442,7 +442,7 @@ Pro popis číselníku Obce klikněte &lt;a href="https://mojedane.gov.cz/pmd/do
                   </xs:attribute>
                   <xs:attribute name="dic" use="required">
                     <xs:annotation>
-                      <xs:documentation>Vyplňte přidělené Daňové identifikační číslo podle osvědčení o registraci k daním (DIČ). Pro zdaňovací období 2023 a nižší je možno podat vyúčtování jménem plátcovy pokladny.</xs:documentation>
+                      <xs:documentation>Vyplňte přidělené Daňové identifikační číslo podle osvědčení o registraci k daním (DIČ). U daňového subjektu typu fyzická osoba musí být kmenová část DIČ tvořena RČ nebo vlastním číslem plátce. U daňového subjektu typu právnická osoba musí být kmenová část DIČ tvořena IČ nebo vlastním číslem plátce. U daňového subjektu typu plátcova pokladna musí být kmenová část DIČ tvořena vlastním číslem plátce. Pro zdaňovací období 2023 a nižší je možno podat vyúčtování jménem plátcovy pokladny.</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:string">
@@ -905,7 +905,7 @@ Pro popis číselníku Kód banky klikněte &lt;a href="https://mojedane.gov.cz/
                             </xs:attribute>
                             <xs:attribute name="jm_souboru" use="optional" xmlns:xs="http://www.w3.org/2001/XMLSchema">
                               <xs:annotation>
-                                <xs:documentation>&lt;strong&gt;Název přiloženého souboru.&lt;/strong&gt;&lt;br/&gt;Povolené typy souborů jsou: DOC, DOCX, RTF, XLS, XLSX, PDF, JPG, TXT a TXT/CSV. Dále je možné přiložit podepsané (formát PKCS#7) a komprimované (formát ZIP) soubory, vždy však jde o jeden podepsaný nebo jeden komprimovaný soubor některého z podporovaných formátů. Součet velikostí všech souborů přiložených v elektronické podobě (tzv. e-příloh) může být nejvýše 10 240 kilobajtů.</xs:documentation>
+                                <xs:documentation>&lt;strong&gt;Název přiloženého souboru.&lt;/strong&gt;&lt;br/&gt;Povolené typy souborů jsou: DOC, DOCX, RTF, XLS, XLSX, PDF, JPG, JPEG, TXT a TXT/CSV. Dále je možné přiložit podepsané (formát PKCS#7) a komprimované (formát ZIP) soubory, vždy však jde o jeden podepsaný nebo jeden komprimovaný soubor některého z podporovaných formátů. Součet velikostí všech souborů přiložených v elektronické podobě (tzv. e-příloh) může být nejvýše 10 240 kilobajtů.</xs:documentation>
                               </xs:annotation>
                               <xs:simpleType>
                                 <xs:restriction base="xs:string">

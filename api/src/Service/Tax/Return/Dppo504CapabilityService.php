@@ -16,7 +16,12 @@ final class Dppo504CapabilityService
     private const FORM_CODE = 'dppdp9';
     private const FORM_VERSION = '05.01.01';
     private const FORM_DATE = '2025-10-21';
-    private const XSD_SHA256 = 'db3846b9495f38362a845a5becee732347cea995df44ec03006011ed12f3272c';
+    // Soubor stažený 20. 12. 2026: popis struktury dál 05.01.01 z 21. 10. 2025, finanční správa
+    // ale upravila dokumentaci a pořadí výčtu příloh; struktura elementů a atributů se nezměnila.
+    // Dokumentace `zdobd_do` nově uvádí kritickou kontrolu „konec ZO nesmí být starší než
+    // 1. 1. 2026", zatímco `zdobd_od` dál končí 30. 12. 2025. Dohromady by vylučovaly kalendářní
+    // rok 2025 i 2026, proto se do EpoFormPeriods nepřebírá, dokud nevyjde nová verze struktury.
+    private const XSD_SHA256 = '8b9a8c879cfd013bbce2f1872d40a625285a4fb0dae4bda553e6aa2d257f5fbf';
 
     /**
      * $calculationAccepted = firma výslovně akceptovala výpočet pro aktuální verzi pravidel

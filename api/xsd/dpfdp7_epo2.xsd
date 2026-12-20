@@ -14,7 +14,7 @@
                 <xs:complexType>
                   <xs:attribute name="kc_csprij" use="optional">
                     <xs:annotation>
-                      <xs:documentation>Jste-li poplatníkem podle § 2 odst. 3 zákona rezidentem členského státu EU nebo státu tvořící EHP a uplatňujete nezdanitelné části základu daně podle § 15 zákona nebo slevu na dani podle § 35ba odst. 1 písm. b) až e) a písm. g) zákona nebo daňové zvýhodnění podle § 35c zákona, uveďte úhrn všech příjmů ze zdrojů na území České republiky a ze zdrojů v zahraničí v celých Kč. Cizí měnu přepočtěte podle § 38 odst. 1 zákona.</xs:documentation>
+                      <xs:documentation>Jste-li poplatníkem podle § 2 odst. 3 zákona rezidentem členského státu EU nebo státu tvořící EHP a uplatňujete nezdanitelné části základu daně podle § 15 zákona nebo slevu na dani podle § 35ba odst. 1 písm. b) až e) zákona nebo daňové zvýhodnění podle § 35c zákona, uveďte úhrn všech příjmů ze zdrojů na území České republiky a ze zdrojů v zahraničí v celých Kč. Cizí měnu přepočtěte podle § 38 odst. 1 zákona.</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:decimal">
@@ -262,7 +262,7 @@ Pro popis číselníku Územní finanční orgány klikněte &lt;a href="https:/
                   </xs:attribute>
                   <xs:attribute name="kc_pausal" use="optional">
                     <xs:annotation>
-                      <xs:documentation>Uveďte úhrn záloh na daň z příjmů fyzických osob, které jste zaplatil (zaplatila), v průběhu zdaňovacího období 2025 nebo části zdaňovacího období 2025, ve kterém jste byl/a v paušálním režimu, za něž je podáváno DAP.</xs:documentation>
+                      <xs:documentation>Uveďte úhrn záloh na daň z příjmů fyzických osob, které jste zaplatil (zaplatila), v průběhu zdaňovacího období 2026 nebo části zdaňovacího období 2026, ve kterém jste byl/a v paušálním režimu, za něž je podáváno DAP.</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:decimal">
@@ -357,7 +357,7 @@ Pro popis číselníku Územní finanční orgány klikněte &lt;a href="https:/
                   </xs:attribute>
                   <xs:attribute name="kc_zalpred" use="optional">
                     <xs:annotation>
-                      <xs:documentation>Uveďte souhrn záloh, které jste zaplatil (zaplatila), v průběhu zdaňovacího období 2025 nebo části zdaňovacího období 2025, za něž je podáváno DAP, včetně přeplatku použitého jako záloha na daň podle § 154 a § 155b daňového řádu.</xs:documentation>
+                      <xs:documentation>Uveďte souhrn záloh, které jste zaplatil (zaplatila), v průběhu zdaňovacího období 2026 nebo části zdaňovacího období 2026, za něž je podáváno DAP, včetně přeplatku použitého jako záloha na daň podle § 154 a § 155b daňového řádu.</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:decimal">
@@ -436,7 +436,7 @@ Pro popis číselníku Územní finanční orgány klikněte &lt;a href="https:/
                   </xs:attribute>
                   <xs:attribute name="kc_vyplbonus" use="optional">
                     <xs:annotation>
-                      <xs:documentation>Uveďte úhrn měsíčních daňových bonusů, které Vám jako zaměstnanci byly zaměstnavatelem vyplaceny za zdaňovací období 2025. Údaje zjistíte z „Potvrzení“ vystaveného jednotlivými zaměstnavateli. Pokud podáváte daňové přiznání a již Vám bylo provedeno roční zúčtování u zaměstnavatele, pak se v Potvrzení vzor č. 33 jedná o součet řádku 9 a doplatku na daňovém bonusu z řádku 13.</xs:documentation>
+                      <xs:documentation>Uveďte úhrn měsíčních daňových bonusů, které Vám jako zaměstnanci byly zaměstnavatelem vyplaceny za zdaňovací období 2026. Údaje zjistíte z „Potvrzení“ vystaveného jednotlivými zaměstnavateli. Pokud podáváte daňové přiznání a již Vám bylo provedeno roční zúčtování u zaměstnavatele, pak se v Potvrzení vzor č. 33 jedná o součet řádku 9 a doplatku na daňovém bonusu z řádku 13.</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:decimal">
@@ -479,7 +479,7 @@ Pro popis číselníku Územní finanční orgány klikněte &lt;a href="https:/
                   </xs:attribute>
                   <xs:attribute name="kc_sraz385" use="optional">
                     <xs:annotation>
-                      <xs:documentation>Uveďte částku, kterou Vám jako poplatníkovi podle § 2 odst. 3 zákona plátce daně podle § 38e zákona srazil na zajištění daně. Jste-li společník veřejné obchodní společnosti nebo komplementář komanditní společnosti, bude částka uvedená na tomto řádku zahrnovat zajištění daně sražené Vám veřejnou obchodní společností nebo komanditní společností podle § 38e odst. 3 písm. a) zákona vztahující se ke zdaňovacímu období 2025, za něž je podáváno DAP.</xs:documentation>
+                      <xs:documentation>Uveďte částku, kterou Vám jako poplatníkovi podle § 2 odst. 3 zákona plátce daně podle § 38e zákona srazil na zajištění daně. Jste-li společník veřejné obchodní společnosti nebo komplementář komanditní společnosti, bude částka uvedená na tomto řádku zahrnovat zajištění daně sražené Vám veřejnou obchodní společností nebo komanditní společností podle § 38e odst. 3 písm. a) zákona vztahující se ke zdaňovacímu období 2026, za něž je podáváno DAP.</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:decimal">
@@ -1000,6 +1000,9 @@ Pro popis číselníku Země klikněte &lt;a href="https://mojedane.gov.cz/pmd/d
                     </xs:simpleType>
                   </xs:attribute>
                   <xs:attribute name="dic" use="optional">
+                    <xs:annotation>
+                      <xs:documentation>U daňového subjektu typu fyzická osoba musí být kmenová část DIČ tvořena RČ nebo vlastním číslem plátce.</xs:documentation>
+                    </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:string">
                         <xs:pattern value="[0-9]{1,10}"/>
@@ -1084,7 +1087,7 @@ Pro popis číselníku Obce klikněte &lt;a href="https://mojedane.gov.cz/pmd/do
                 <xs:complexType>
                   <xs:attribute name="kc_ztrata2" use="optional">
                     <xs:annotation>
-                      <xs:documentation>Uveďte úhrn uplatňované pravomocně stanovené ztráty (za zdaňovací období 2025 lze uplatnit ztrátu pravomocně stanovenou za 5 předcházejících zdaňovacích období, tj. za zdaňovací období 2020, 2021, 2022, 2023 a 2024; nebo v rámci dodatečného přiznání za zdaňovací období 2025 ztrátu pravomocně stanovenou za 2 následující zdaňovací období, tj. za zdaňovací období 2026, 2027 a to pouze do souhrnné výše nepřesahující 30 mil. Kč). Pravomocně stanovenou ztrátu lze uplatnit maximálně do výše částky uvedené na ř. 41. Poplatník uplatňující pravomocně stanovenou ztrátu, uvede v povinné samostatné příloze pro poplatníky uplatňující odčitatelnou položku podle § 34 odst. 1 zákona předepsané údaje. Vzor přílohy pro poplatníky uplatňující pravomocně stanovenou ztrátu, tj. pro poplatníky uplatňující odčitatelnou položku podle § 34 odst. 1 zákona je uveden na internetových stránkách na adrese &lt;a target="_blank" href="https://www.financnisprava.cz/"&gt;www.financnisprava.cz&lt;/a&gt;.</xs:documentation>
+                      <xs:documentation>Uveďte úhrn uplatňované pravomocně stanovené ztráty (za zdaňovací období 2026 lze uplatnit ztrátu pravomocně stanovenou za 5 předcházejících zdaňovacích období, tj. za zdaňovací období 2021, 2022, 2023, 2024 a 2025; nebo v rámci dodatečného přiznání za zdaňovací období 2026 ztrátu pravomocně stanovenou za 2 následující zdaňovací období, tj. za zdaňovací období 2027, 2028 a to pouze do souhrnné výše nepřesahující 30 mil. Kč). Pravomocně stanovenou ztrátu lze uplatnit maximálně do výše částky uvedené na ř. 41. Poplatník uplatňující pravomocně stanovenou ztrátu, uvede v povinné samostatné příloze pro poplatníky uplatňující odčitatelnou položku podle § 34 odst. 1 zákona předepsané údaje. Vzor přílohy pro poplatníky uplatňující pravomocně stanovenou ztrátu, tj. pro poplatníky uplatňující odčitatelnou položku podle § 34 odst. 1 zákona je uveden na internetových stránkách na adrese &lt;a target="_blank" href="https://www.financnisprava.cz/"&gt;www.financnisprava.cz&lt;/a&gt;.</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:decimal">
@@ -1128,7 +1131,7 @@ Pro popis číselníku Obce klikněte &lt;a href="https://mojedane.gov.cz/pmd/do
                   </xs:attribute>
                   <xs:attribute name="kc_prij6" use="optional">
                     <xs:annotation>
-                      <xs:documentation>Vyplňte údaje, které zjistíte např. z dokladu „Potvrzení o zdanitelných příjmech ze závislé činnosti, sražených zálohách na daň z těchto příjmů a daňovém zvýhodnění za zdaňovací období 2025 č. 25 5460 MFin 5460 - vzor č. 33 (dále jen „Potvrzení“) vystaveného jednotlivými zaměstnavateli na základě Vaší žádosti podle § 38j odst. 3 zákona. Zahrnete-li do DAP příjmy, ze kterých byla sražena daň podle § 36 odst. 6 a 7 zákona, jste povinen uvést &lt;strong&gt;veškeré&lt;/strong&gt; tyto příjmy do ř. 32 a tyto doložit na „Potvrzení o zdanitelných příjmech ze závislé činnosti plynoucích na základě zákona č. 586/1992 Sb., o daních z příjmů, ve znění pozdějších předpisů a o sražené dani vybírané srážkou podle zvláštní sazby daně z těchto příjmů“ č. 25 5460/A MFin 5460/A - vzor č. 12 (dále jen „Potvrzení o vyplacených příjmech a sražené dani“). Příjmy uveďte v souladu s § 5 odst. 4 zákona (ve vzoru Potvrzení č. 33 se jedná o součet řádků 2., 4. a ve vzoru Potvrzení o vyplacených příjmech a sražené dani č. 12 se jedná o ř. 2).</xs:documentation>
+                      <xs:documentation>Vyplňte údaje, které zjistíte např. z dokladu „Potvrzení o zdanitelných příjmech ze závislé činnosti, sražených zálohách na daň z těchto příjmů a daňovém zvýhodnění za zdaňovací období 2026 č. 25 5460 MFin 5460 - vzor č. 33 (dále jen „Potvrzení“) vystaveného jednotlivými zaměstnavateli na základě Vaší žádosti podle § 38j odst. 3 zákona. Zahrnete-li do DAP příjmy, ze kterých byla sražena daň podle § 36 odst. 6 a 7 zákona, jste povinen uvést &lt;strong&gt;veškeré&lt;/strong&gt; tyto příjmy do ř. 32 a tyto doložit na „Potvrzení o zdanitelných příjmech ze závislé činnosti plynoucích na základě zákona č. 586/1992 Sb., o daních z příjmů, ve znění pozdějších předpisů a o sražené dani vybírané srážkou podle zvláštní sazby daně z těchto příjmů“ č. 25 5460/A MFin 5460/A - vzor č. 12 (dále jen „Potvrzení o vyplacených příjmech a sražené dani“). Příjmy uveďte v souladu s § 5 odst. 4 zákona (ve vzoru Potvrzení č. 33 se jedná o součet řádků 2., 4. a ve vzoru Potvrzení o vyplacených příjmech a sražené dani č. 12 se jedná o ř. 2).</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:decimal">
@@ -1264,7 +1267,7 @@ Pro popis číselníku Obce klikněte &lt;a href="https://mojedane.gov.cz/pmd/do
                   </xs:attribute>
                   <xs:attribute name="kc_op15_13" use="optional">
                     <xs:annotation>
-                      <xs:documentation>Uveďte uplatňovanou výši pojistného, které jste zaplatil (zaplatila) na své soukromé životní pojištění, uvedenou v potvrzení pojišťovny o zaplaceném pojistném na soukromé životní pojištění ve zdaňovacím období 2025. Maximální částka, kterou lze takto odečíst za zdaňovací období 2025, činí 48 000 Kč v úhrnu za řádky 48 až 51 podle § 15 odst. 5 zákona.</xs:documentation>
+                      <xs:documentation>Uveďte uplatňovanou výši pojistného, které jste zaplatil (zaplatila) na své soukromé životní pojištění, uvedenou v potvrzení pojišťovny o zaplaceném pojistném na soukromé životní pojištění ve zdaňovacím období 2026. Maximální částka, kterou lze odečíst za zdaňovací období 2026, činí 48 000 Kč v úhrnu za řádky 48 až 51 podle § 15 odst. 5 zákona.</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:decimal">
@@ -1308,7 +1311,7 @@ Pro popis číselníku Obce klikněte &lt;a href="https://mojedane.gov.cz/pmd/do
                   </xs:attribute>
                   <xs:attribute name="kc_op15_12" use="optional">
                     <xs:annotation>
-                      <xs:documentation>Uveďte uplatňovanou výši plateb příspěvků, které jste zaplatil (zaplatila) na své penzijní připojištění se státním příspěvkem nebo na doplňkové penzijní spoření, uvedenou v potvrzení penzijní společnosti na zdaňovací období 2025 nebo uplatňovanou výši plateb příspěvků, kterou jste zaplatil (zaplatila) na penzijní pojištění, uvedenou v potvrzení instituce penzijního pojištění o zaplacených příspěvcích na penzijní pojištění na zdaňovací období 2025. Uplatnit lze částku měsíčních příspěvků zaplacených na Vaše penzijní připojištění se státním příspěvkem nebo doplňkové penzijní spoření, která v jednotlivých kalendářních měsících zdaňovacího období přesáhla výši, ke které náleží maximální státní příspěvek. Maximální částka, kterou lze takto odečíst za zdaňovací období 2025, činí 48 000 Kč v úhrnu za řádky 48 až 51 podle § 15 odst. 5 zákona.</xs:documentation>
+                      <xs:documentation>Uveďte uplatňovanou výši plateb příspěvků, které jste zaplatil (zaplatila) na své penzijní připojištění se státním příspěvkem nebo na doplňkové penzijní spoření, uvedenou v potvrzení penzijní společnosti na zdaňovací období 2026 nebo uplatňovanou výši plateb příspěvků, kterou jste zaplatil (zaplatila) na penzijní pojištění, uvedenou v potvrzení instituce penzijního pojištění o zaplacených příspěvcích na penzijní pojištění na zdaňovací období 2026. Uplatnit lze částku měsíčních příspěvků zaplacených na Vaše penzijní připojištění se státním příspěvkem nebo doplňkové penzijní spoření, která v jednotlivých kalendářních měsících zdaňovacího období přesáhla výši, ke které náleží maximální státní příspěvek. Maximální částka, kterou lze takto odečíst za zdaňovací období 2026, činí 48 000 Kč v úhrnu za řádky 48 až 51 podle § 15 odst. 5 zákona.</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:decimal">
@@ -1319,7 +1322,7 @@ Pro popis číselníku Obce klikněte &lt;a href="https://mojedane.gov.cz/pmd/do
                   </xs:attribute>
                   <xs:attribute name="kc_op28_5" use="optional">
                     <xs:annotation>
-                      <xs:documentation>Uveďte uplatňovanou výši úroků zaplacených ve zdaňovacím období 2025 z poskytnutého úvěru ze stavebního spoření nebo z hypotečního úvěru uvedenou v potvrzení stavební spořitelny nebo banky nebo pobočky zahraniční banky anebo zahraniční banky. Úhrnná částka úroků, o které lze snížit základ daně podle těchto odst. ze všech úvěrů u poplatníků v téže společně hospodařící domácnosti (§ 21e odst. 4 zákona), nesmí překročit 300 000 Kč. Při placení úroků jen po část roku nesmí uplatňovaná částka překročit jednu dvanáctinu této maximální částky za každý měsíc placení úroků.</xs:documentation>
+                      <xs:documentation>Uveďte uplatňovanou výši úroků připadající na podíl poplatníka v bytovém družstvu zaplacených poplatníkem ve zdaňovacím období 2026 uvedenou v potvrzení bytového družstva (zaplacené úroky z úvěru bytového družstva), uplatňovanou výši úroků zaplacených ve  zdaňovacím období 2026 z  poskytnutého úvěru ze stavebního spoření nebo z  hypotečního úvěru uvedenou v  potvrzení stavební spořitelny nebo banky nebo pobočky zahraniční banky anebo zahraniční banky. Úhrnná částka úroků, o  které lze snížit základ daně podle těchto odst. ze všech úvěrů u poplatníků v téže společně hospodařící domácnosti (§ 21e odst. 4 zákona), nesmí překročit 300 000 Kč, resp. 150 000 Kč pokud jste si bytovou potřebu obstarali od 1. ledna 2021. Při placení úroků jen po část roku nesmí uplatňovaná částka překročit jednu dvanáctinu této maximální částky za  každý měsíc placení úroků.</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:decimal">
@@ -1371,7 +1374,7 @@ Pro popis číselníku Obce klikněte &lt;a href="https://mojedane.gov.cz/pmd/do
                   </xs:attribute>
                   <xs:attribute name="kc_op15_inpr" use="optional">
                     <xs:annotation>
-                      <xs:documentation>Uveďte uplatňovanou výši majetku připsanou poplatníkem ve prospěch dlouhodobého investičního produktu ve zdaňovacím období 2025. Maximální částka, kterou lze odečíst za zdaňovací období 2025, činí 48 000 Kč v úhrnu za řádky 48 až 51 podle § 15 odst. 5 zákona.</xs:documentation>
+                      <xs:documentation>Uveďte uplatňovanou výši majetku připsanou poplatníkem ve prospěch dlouhodobého investičního produktu ve zdaňovacím období 2026. Maximální částka, kterou lze odečíst za zdaňovací období 2026, činí 48 000 Kč v úhrnu za řádky 48 až 51 podle § 15 odst. 5 zákona.</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:decimal">
@@ -1382,7 +1385,7 @@ Pro popis číselníku Obce klikněte &lt;a href="https://mojedane.gov.cz/pmd/do
                   </xs:attribute>
                   <xs:attribute name="kc_op15_pece" use="optional">
                     <xs:annotation>
-                      <xs:documentation>Uveďte uplatňovanou výši pojistného na pojištění dlouhodobé péče, které jste zaplatil (zaplatila) na pojištění dlouhodobé péče ve zdaňovacím období 2025. Maximální částka, kterou lze odečíst za zdaňovací období 2025, činí 48 000 Kč v úhrnu za řádky 48 až 51 podle § 15 odst. 5 zákona.</xs:documentation>
+                      <xs:documentation>Uveďte uplatňovanou výši pojistného na pojištění dlouhodobé péče, které jste zaplatil (zaplatila) na pojištění dlouhodobé péče ve zdaňovacím období 2026. Maximální částka, kterou lze odečíst za zdaňovací období 2026, činí 48 000 Kč v úhrnu za řádky 48 až 51 podle § 15 odst. 5 zákona.</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:decimal">
@@ -1786,7 +1789,7 @@ Pro popis číselníku Činnosti klikněte &lt;a href="https://mojedane.gov.cz/p
                   </xs:attribute>
                   <xs:attribute name="kc_prij7" use="optional">
                     <xs:annotation>
-                      <xs:documentation>Do řádku vyplňte úhrn příjmů ze samostatné činnosti (§ 7 zákona) ovlivňujících základ daně z příjmů fyzických osob podle zákona k 31. 12. 2025. Vedete-li daňovou evidenci, jsou podkladem o příjmech údaje z této evidence.&lt;br&gt;Neuplatňujete-li výdaje v prokázané výši, uveďte v tomto řádku úhrn zdanitelných příjmů podle § 7 zákona evidovaných v záznamech o příjmech podle § 7 odst. 8 zákona. V příjmech uvedených na tomto řádku bude i Váš podíl na příjmech společníka společnosti, která není právnickou osobou, ve výši stanovené smlouvou o společnosti nebo rovným dílem.&lt;br&gt;Na tomto ř. 101 neuvádějte Váš podíl na příjmech osoby samostatně činné podle § 13 zákona, který máte jako spolupracující osoba (uveďte na ř. 109), ani příjem, který na Vás připadl jako na člena rodiny zúčastněného na provozu rodinného závodu, a Váš podíl společníka veřejné obchodní společnosti nebo komplementáře komanditní společnosti na zisku (uveďte na ř. 112). Vedete-li účetnictví, vyplňte výsledek hospodaření před zdaněním – (zisk, ztráta) do ř. 104. Částky uvádějte před úpravou podle § 5 a § 23 zákona.</xs:documentation>
+                      <xs:documentation>Do řádku vyplňte úhrn příjmů ze samostatné činnosti (§ 7 zákona) ovlivňujících základ daně z příjmů fyzických osob podle zákona k 31. 12. 2026. Vedete-li daňovou evidenci, jsou podkladem o příjmech údaje z této evidence.&lt;br&gt;Neuplatňujete-li výdaje v prokázané výši, uveďte v tomto řádku úhrn zdanitelných příjmů podle § 7 zákona evidovaných v záznamech o příjmech podle § 7 odst. 8 zákona. V příjmech uvedených na tomto řádku bude i Váš podíl na příjmech společníka společnosti, která není právnickou osobou, ve výši stanovené smlouvou o společnosti nebo rovným dílem.&lt;br&gt;Na tomto ř. 101 neuvádějte Váš podíl na příjmech osoby samostatně činné podle § 13 zákona, který máte jako spolupracující osoba (uveďte na ř. 109), ani příjem, který na Vás připadl jako na člena rodiny zúčastněného na provozu rodinného závodu, a Váš podíl společníka veřejné obchodní společnosti nebo komplementáře komanditní společnosti na zisku (uveďte na ř. 112). Vedete-li účetnictví, vyplňte výsledek hospodaření před zdaněním – (zisk, ztráta) do ř. 104. Částky uvádějte před úpravou podle § 5 a § 23 zákona.</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:decimal">
@@ -1938,7 +1941,7 @@ Pro popis číselníku Činnosti klikněte &lt;a href="https://mojedane.gov.cz/p
                   </xs:attribute>
                   <xs:attribute name="kc_vyd7" use="optional">
                     <xs:annotation>
-                      <xs:documentation>Do řádku vyplňte úhrn výdajů souvisejících s příjmy ze samostatné činnosti  (§ 7 zákona) ovlivňujících základ daně z příjmů fyzických osob podle zákona k 31. 12. 2025. Vedete-li daňovou evidenci, jsou podkladem o výdajích údaje z této evidence. Výdaje uplatníte u všech druhů samostatných činností podle § 7 zákona, které tvoří jeden dílčí základ daně, stejně, tzn. ve výši prokazatelně vynaložených výdajů podle § 24 zákona. Neuplatňujete-li výdaje v prokázané výši, uveďte výdaje uplatněné procentem z příjmů (§ 7 odst. 7 zákona) z úhrnu zdanitelných příjmů evidovaných v záznamu o příjmech podle § 7 odst. 8 zákona. Pro výpočet výdajů uváděných na tomto řádku použijte níže uvedenou tabulku „B. Druh činnosti“. Pro zdaňovací období 2025 si můžete uplatnit výdaje ve výši 80 % z příjmů ze zemědělské výroby, lesního a vodního hospodářství (zákon č. 252/1997 Sb., o zemědělství, ve znění pozdějších předpisů) a z příjmů ze živností řemeslných, nejvýše lze však uplatnit výdaje do částky 1 600 000 Kč, 60 % z příjmů z živnostenského podnikání s výjimkou příjmů ze živností řemeslných, nejvýše lze však uplatnit výdaje do částky  1 200 000 Kč, 40 % v ostatních případech uvedených v ustanovení § 7 odst. 7 písm. d) zákona, nejvýše lze však uplatnit výdaje do částky  800 000 Kč (např. autorské honoráře) a 30 % z příjmů z nájmu majetku zařazeného v obchodním majetku, nejvýše lze však uplatnit výdaje  do částky 600 000 Kč. Pokud jste ve zdaňovacím období 2024 uplatnil výdaje v prokázané výši a ve zdaňovacím období 2025 chcete  uplatnit výdaje procentem z příjmů, upravte výsledek hospodaření nebo rozdíl mezi příjmy a výdaji za zdaňovací období 2024 podle  § 23 odst. 8 zákona prostřednictvím dodatečného daňového přiznání za zdaňovací období roku 2024. Ve výdajích uvedených na tomto  řádku bude i Váš podíl na výdajích společníka společnosti, která není právnickou osobou, ve výši stanovené smlouvou o společnosti  nebo rovným dílem. Na tomto ř. 102 neuvádějte Váš podíl na výdajích osoby samostatně činné podle § 13 zákona (nebo podíl člena  rodiny zúčastněného na provozu rodinného závodu), který máte jako spolupracující osoba (uveďte na ř. 110), a Váš podíl společníka  veřejné obchodní společnosti nebo komplementáře komanditní společnosti na ztrátě, kterou uveďte na ř. 112. Vedete-li účetnictví, vyplňte  výsledek hospodaření před zdaněním – ztrátu do ř. 104. Částky uvádějte před úpravou podle § 5 a § 23 zákona.</xs:documentation>
+                      <xs:documentation>Do řádku vyplňte úhrn výdajů souvisejících s příjmy ze samostatné činnosti  (§ 7 zákona) ovlivňujících základ daně z příjmů fyzických osob podle zákona k 31. 12. 2026. Vedete-li daňovou evidenci, jsou podkladem o výdajích údaje z této evidence. Výdaje uplatníte u všech druhů samostatných činností podle § 7 zákona, které tvoří jeden dílčí základ daně, stejně, tzn. ve výši prokazatelně vynaložených výdajů podle § 24 zákona. Neuplatňujete-li výdaje v prokázané výši, uveďte výdaje uplatněné procentem z příjmů (§ 7 odst. 7 zákona) z úhrnu zdanitelných příjmů evidovaných v záznamu o příjmech podle § 7 odst. 8 zákona. Pro výpočet výdajů uváděných na tomto řádku použijte níže uvedenou tabulku „B. Druh činnosti“. Pro zdaňovací období 2026 si můžete uplatnit výdaje ve výši 80 % z příjmů ze zemědělské výroby, lesního a vodního hospodářství (zákon č. 252/1997 Sb., o zemědělství, ve znění pozdějších předpisů) a z příjmů ze živností řemeslných, nejvýše lze však uplatnit výdaje do částky 1 600 000 Kč, 60 % z příjmů z živnostenského podnikání s výjimkou příjmů ze živností řemeslných, nejvýše lze však uplatnit výdaje do částky  1 200 000 Kč, 40 % v ostatních případech uvedených v ustanovení § 7 odst. 7 písm. d) zákona, nejvýše lze však uplatnit výdaje do částky  800 000 Kč (např. autorské honoráře) a 30 % z příjmů z nájmu majetku zařazeného v obchodním majetku, nejvýše lze však uplatnit výdaje  do částky 600 000 Kč. Pokud jste ve zdaňovacím období 2026 uplatnil výdaje v prokázané výši a ve zdaňovacím období 2026 chcete  uplatnit výdaje procentem z příjmů, upravte výsledek hospodaření nebo rozdíl mezi příjmy a výdaji za zdaňovací období 2024 podle  § 23 odst. 8 zákona prostřednictvím dodatečného daňového přiznání za zdaňovací období roku 2024. Ve výdajích uvedených na tomto  řádku bude i Váš podíl na výdajích společníka společnosti, která není právnickou osobou, ve výši stanovené smlouvou o společnosti  nebo rovným dílem. Na tomto ř. 102 neuvádějte Váš podíl na výdajích osoby samostatně činné podle § 13 zákona (nebo podíl člena  rodiny zúčastněného na provozu rodinného závodu), který máte jako spolupracující osoba (uveďte na ř. 110), a Váš podíl společníka  veřejné obchodní společnosti nebo komplementáře komanditní společnosti na ztrátě, kterou uveďte na ř. 112. Vedete-li účetnictví, vyplňte  výsledek hospodaření před zdaněním – ztrátu do ř. 104. Částky uvádějte před úpravou podle § 5 a § 23 zákona.</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:decimal">
@@ -4027,7 +4030,7 @@ Pro popis číselníku Země klikněte &lt;a href="https://mojedane.gov.cz/pmd/d
                             </xs:attribute>
                             <xs:attribute name="jm_souboru" use="optional" xmlns:xs="http://www.w3.org/2001/XMLSchema">
                               <xs:annotation>
-                                <xs:documentation>&lt;strong&gt;Název přiloženého souboru.&lt;/strong&gt;&lt;br/&gt;Povolené typy souborů jsou: DOC, DOCX, RTF, XLS, XLSX, PDF, JPG, TXT a TXT/CSV. Dále je možné přiložit podepsané (formát PKCS#7) a komprimované (formát ZIP) soubory, vždy však jde o jeden podepsaný nebo jeden komprimovaný soubor některého z podporovaných formátů. Součet velikostí všech souborů přiložených v elektronické podobě (tzv. e-příloh) může být nejvýše 10 240 kilobajtů.</xs:documentation>
+                                <xs:documentation>&lt;strong&gt;Název přiloženého souboru.&lt;/strong&gt;&lt;br/&gt;Povolené typy souborů jsou: DOC, DOCX, RTF, XLS, XLSX, PDF, JPG, JPEG, TXT a TXT/CSV. Dále je možné přiložit podepsané (formát PKCS#7) a komprimované (formát ZIP) soubory, vždy však jde o jeden podepsaný nebo jeden komprimovaný soubor některého z podporovaných formátů. Součet velikostí všech souborů přiložených v elektronické podobě (tzv. e-příloh) může být nejvýše 10 240 kilobajtů.</xs:documentation>
                               </xs:annotation>
                               <xs:simpleType>
                                 <xs:restriction base="xs:string">
@@ -4078,7 +4081,7 @@ Pro popis číselníku Země klikněte &lt;a href="https://mojedane.gov.cz/pmd/d
                             </xs:attribute>
                             <xs:attribute name="jm_souboru" use="optional" xmlns:xs="http://www.w3.org/2001/XMLSchema">
                               <xs:annotation>
-                                <xs:documentation>&lt;strong&gt;Název přiloženého souboru.&lt;/strong&gt;&lt;br/&gt;Povolené typy souborů jsou: DOC, DOCX, RTF, XLS, XLSX, PDF, JPG, TXT a TXT/CSV. Dále je možné přiložit podepsané (formát PKCS#7) a komprimované (formát ZIP) soubory, vždy však jde o jeden podepsaný nebo jeden komprimovaný soubor některého z podporovaných formátů. Součet velikostí všech souborů přiložených v elektronické podobě (tzv. e-příloh) může být nejvýše 10 240 kilobajtů.</xs:documentation>
+                                <xs:documentation>&lt;strong&gt;Název přiloženého souboru.&lt;/strong&gt;&lt;br/&gt;Povolené typy souborů jsou: DOC, DOCX, RTF, XLS, XLSX, PDF, JPG, JPEG, TXT a TXT/CSV. Dále je možné přiložit podepsané (formát PKCS#7) a komprimované (formát ZIP) soubory, vždy však jde o jeden podepsaný nebo jeden komprimovaný soubor některého z podporovaných formátů. Součet velikostí všech souborů přiložených v elektronické podobě (tzv. e-příloh) může být nejvýše 10 240 kilobajtů.</xs:documentation>
                               </xs:annotation>
                               <xs:simpleType>
                                 <xs:restriction base="xs:string">
@@ -4103,7 +4106,7 @@ Pro popis číselníku Země klikněte &lt;a href="https://mojedane.gov.cz/pmd/d
                               </xs:annotation>
                               <xs:simpleType>
                                 <xs:restriction base="xs:string">
-                                  <xs:pattern value="(PP_VKLAKU|PP_INPR|PP_DAR|PP_UCETZAV|PP_POTZASD|PP_PECE|PP_POTLOTO|PP_POTPRIJ|PP_USNEXE|PP_POTDAZV|PP_POTZIVP|PP_POTUVER|PP_OPISPUV|PP_POTV36|PP_POTPENZ){1}"/>
+                                  <xs:pattern value="(PP_VKLAKU|PP_OPISPUV|PP_INPR|PP_DAR|PP_POTV36|PP_POTPENZ|PP_USNEXE|PP_POTPRIJ|PP_UCETZAV|PP_POTDAZV|PP_POTUVER|PP_POTZIVP|PP_POTZASD|PP_PECE|PP_POTLOTO){1}"/>
                                 </xs:restriction>
                               </xs:simpleType>
                             </xs:attribute>

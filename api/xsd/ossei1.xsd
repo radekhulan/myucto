@@ -33,7 +33,7 @@
                   <xs:attribute name="quarter" use="required">
                     <xs:annotation>
                       <xs:documentation>Kalendářní čtvrtletí zdaňovacího období DPH v OSS, uveďte číslicí v rozsahu 1 až 4, k vyplněné hodnotě nepřipisujte tečku. &lt;br&gt;
-(The taxable period has to be provided, the calendar quarter with a value of 1 to 4, without a dot.)
+(The taxable period has to be provided, the calendar quarter with a value of 1 to 4, without a dot.) 
   </xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
@@ -137,7 +137,7 @@
                   </xs:attribute>
                   <xs:attribute name="dic_puv" use="optional">
                     <xs:annotation>
-                      <xs:documentation>  Vyplňte, pokud je daňové přiznání (DAP) podáváno za osobu, u které došlo ke změně DIČ. Zde uveďte kmenovou (číselnou) část DIČ platného ve zdaňovacím období (ZO), za které je podáváno DAP. Jedná s o tzv. konečné nebo opožděné DAP. &lt;br&gt;(Fill in only case the VAT ID was changed. Fill in the root (numeric part) of the VAT ID valid during the tax period, for which the VAT return is being submitted. The VAT return is either the final VAT return or a late VAT return.)</xs:documentation>
+                      <xs:documentation>  Vyplňte, pokud je daňové přiznání (DAP) podáváno za osobu, u které došlo ke změně DIČ. Zde uveďte kmenovou (číselnou) část DIČ platného ve zdaňovacím období (ZO), za které je podáváno DAP. Jedná s o tzv. konečné nebo opožděné DAP. U daňového subjektu typu fyzická osoba musí být kmenová část DIČ tvořena RČ nebo vlastním číslem plátce. U daňového subjektu typu právnická osoba musí být kmenová část DIČ tvořena IČ nebo vlastním číslem plátce.&lt;br&gt;(Fill in only case the VAT ID was changed. Fill in the root (numeric part) of the VAT ID valid during the tax period, for which the VAT return is being submitted. The VAT return is either the final VAT return or a late VAT return.)</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:string">
@@ -151,7 +151,7 @@
                 <xs:complexType>
                   <xs:attribute name="dic" use="required">
                     <xs:annotation>
-                      <xs:documentation> Kmenová část daňového identifikačního čísla (pouze číselná část).&lt;br&gt;
+                      <xs:documentation> Kmenová část daňového identifikačního čísla (pouze číselná část). U daňového subjektu typu fyzická osoba musí být kmenová část DIČ tvořena RČ nebo vlastním číslem plátce. U daňového subjektu typu právnická osoba musí být kmenová část DIČ tvořena IČ nebo vlastním číslem plátce.&lt;br&gt;
 (Root of the Czech VAT ID.)</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
@@ -182,8 +182,8 @@ Pro popis číselníku Země klikněte &lt;a href="https://mojedane.gov.cz/pmd/d
                   </xs:attribute>
                   <xs:attribute name="vat_number" use="optional">
                     <xs:annotation>
-                      <xs:documentation>Identifikátor DPH (kmenová část) z členského státu identifikace nebo členského státu  provozovny dodavatele. Kód země členského státu musí být uveden v položce country i v případě, že osoba povinná k dani nemá v daném členském státě, ze kterého je odesíláno nebo přepravováno zboží, identifikační číslo pro DPH nebo daňové registrační číslo. V případě poskytnutí služby vyberete identifikační číslo pro DPH přidělené členským státem, ze kterého byla poskytnuta služba. Služby lze poskytovat pouze z členského státu, kde máte sídlo nebo stálou provozovnu. V případě dálkového prodeje zboží vyberte identifikační číslo pro DPH přidělené členským státem, ze kterého bylo zboží odesláno. Zboží lze odesílat z členského státu kde máte sídlo, stálou nebo nestálou provozovnu. Pokud v členském státě zahájení přepravy nemáte stálou nebo nestálou provozovnu a přidělené identifikační číslo pro DPH, vyberte pouze kód státu.
- &lt;br&gt;
+                      <xs:documentation>Identifikátor DPH (kmenová část) z členského státu identifikace nebo členského státu  provozovny dodavatele. Kód země členského státu musí být uveden v položce country i v případě, že osoba povinná k dani nemá v daném členském státě, ze kterého je odesíláno nebo přepravováno zboží, identifikační číslo pro DPH nebo daňové registrační číslo. V případě poskytnutí služby vyberete identifikační číslo pro DPH přidělené členským státem, ze kterého byla poskytnuta služba. Služby lze poskytovat pouze z členského státu, kde máte sídlo nebo stálou provozovnu. V případě dálkového prodeje zboží vyberte identifikační číslo pro DPH přidělené členským státem, ze kterého bylo zboží odesláno. Zboží lze odesílat z členského státu kde máte sídlo, stálou nebo nestálou provozovnu. Pokud v členském státě zahájení přepravy nemáte stálou nebo nestálou provozovnu a přidělené identifikační číslo pro DPH, vyberte pouze kód státu. 
+ &lt;br&gt; 
 (VAT identification number (root part) of the supplier which can be the place of business or fixed establishment. If the taxable person does not have a VAT identification or tax identification number in the Member State from which goods are dispatched or transported, the country code of that Member State must still be provided. For services, please choose the VAT ID assigned by the member state, from which the service was supplied. Services may be supplied from a member state of the seat or fixed establishment. For distance sale of goods, please select the VAT ID assigned by the member state, from which the goods were sent. The goods maybe sent from the member state of the seat, fixed establishment or an establishment used for the dispatch of goods. If you do not have an establishment and a VAT ID in the member state from which goods were dispatched, select only the country code.)</xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
@@ -196,7 +196,7 @@ Pro popis číselníku Země klikněte &lt;a href="https://mojedane.gov.cz/pmd/d
                   <xs:attribute name="tin" use="optional">
                     <xs:annotation>
                       <xs:documentation>
-				 Pokud nemáte v JČS VAT ID, je možné uvést TIN = tax identification number – daňové registrační číslo z JČS. Kód země členského státu musí být uveden v položce country i v případě, že osoba povinná k dani nemá v daném členském státě, ze kterého je odesíláno nebo přepravováno zboží, identifikační číslo pro DPH nebo daňové registrační číslo. V případě poskytnutí služby vyberete daňové registrační číslo přidělené členským státem, ze kterého byla poskytnuta služba. Služby lze poskytovat pouze z členského státu, kde máte sídlo nebo stálou provozovnu.  V případě dálkového prodeje zboží vyberte identifikační číslo pro DPH přidělené členským státem, ze kterého bylo zboží odesláno. Zboží lze odesílat z členského státu kde máte sídlo, stálou nebo nestálou provozovnu. Pokud v členském státě zahájení přepravy nemáte stálou nebo nestálou provozovnu a přidělené identifikační číslo pro DPH, vyberte pouze kód státu.  Pozn.: Ve státě identifikace, což pro osoby usazené v EU je členský stát sídla musíte mít identifikační číslo pro DPH. &lt;br&gt;
+				 Pokud nemáte v JČS VAT ID, je možné uvést TIN = tax identification number – daňové registrační číslo z JČS. Kód země členského státu musí být uveden v položce country i v případě, že osoba povinná k dani nemá v daném členském státě, ze kterého je odesíláno nebo přepravováno zboží, identifikační číslo pro DPH nebo daňové registrační číslo. V případě poskytnutí služby vyberete daňové registrační číslo přidělené členským státem, ze kterého byla poskytnuta služba. Služby lze poskytovat pouze z členského státu, kde máte sídlo nebo stálou provozovnu.  V případě dálkového prodeje zboží vyberte identifikační číslo pro DPH přidělené členským státem, ze kterého bylo zboží odesláno. Zboží lze odesílat z členského státu kde máte sídlo, stálou nebo nestálou provozovnu. Pokud v členském státě zahájení přepravy nemáte stálou nebo nestálou provozovnu a přidělené identifikační číslo pro DPH, vyberte pouze kód státu.  Pozn.: Ve státě identifikace, což pro osoby usazené v EU je členský stát sídla musíte mít identifikační číslo pro DPH. &lt;br&gt; 
  (TIN - Tax Identification Number of the Member state of establishment, if the VAT identification number is not available. In case the taxable person person does not have a VAT identification or tax identification number in the Member State from which goods are dispatched or transported, the country code of that Member State must still be provided. For services, please choose the TIN assigned by the member state, from which the service was supplied. Services may be supplied from a member state of the seat or fixed establishment.  For distance sale of goods, please select the TIN assigned by the member state, from which the goods were sent. The goods maybe sent from the member state of the seat, fixed establishment or an establishment used for the dispatch of goods.   If you do not have an establishment and a TIN in the member state from which goods were dispatched, select only the country code.   Please note that in the member state of identification, which for a person established in the EU is the member state of the seat, you must have a VAT ID. </xs:documentation>
                     </xs:annotation>
                     <xs:simpleType>
@@ -212,7 +212,7 @@ Pro popis číselníku Země klikněte &lt;a href="https://mojedane.gov.cz/pmd/d
 					Identifikace státu spotřeby - člen EU. &lt;br&gt;
                   Pro hodnotu této položky použijte číselník Země nebo zvolte „XI“ (Severní Irsko – použitelné pouze pro dodání zboží).
                   Z číselníku se vkládá položka kod2_eu. Nelze deklarovat poskytnutí služby do členského státu, ve kterém máte sídlo nebo stálou provozovnu. DPH z poskytnutých služeb s místem plnění v těchto státech se uvádí do tuzemských daňových přiznání dotčených států.  &lt;br&gt;
-                  (Code of the Member State of Consumption - EU member. Fill in „XI“ (Northern Ireland – may be used only for supply of goods) or choose a country code. (Click on „zde“, on the line below.) The provision of services to the member state of the seat or fixed establishment cannot be declared. VAT from these supplies is declared in the domestic VAT returns of these member states.)
+                  (Code of the Member State of Consumption - EU member. Fill in „XI“ (Northern Ireland – may be used only for supply of goods) or choose a country code. (Click on „zde“, on the line below.) The provision of services to the member state of the seat or fixed establishment cannot be declared. VAT from these supplies is declared in the domestic VAT returns of these member states.) 
 					&lt;br&gt;
 Pro popis číselníku Země klikněte &lt;a href="https://mojedane.gov.cz/pmd/dokumentace/ciselniky/ukazka/zeme"&gt;zde&lt;/a&gt;.</xs:documentation>
                     </xs:annotation>
@@ -309,12 +309,12 @@ Kalendářní čtvrtletí zdaňovacího období opravy DPH v OSS, uveďte čísl
                   </xs:attribute>
                   <xs:attribute name="state_consumption" use="required">
                     <xs:annotation>
-                      <xs:documentation>	Identifikace státu spotřeby - oprava - člen EU. &lt;br&gt;
-					Pro hodnotu této položky zvolte „XI“ (Severní Irsko – použitelné pouze pro dodání zboží) nebo použijte číselník Země.
-					Z číselníku se vkládá položka kod2_eu.  &lt;br&gt;
-					(Code of the Member State of Consumption - Correction - EU member.
-					Fill in „XI“ (Northern Ireland – may be used only for supply of goods) or choose a country code.
-					(Click on „zde“, on the line below.))
+                      <xs:documentation>	Identifikace státu spotřeby - oprava - člen EU. &lt;br&gt; 
+					Pro hodnotu této položky zvolte „XI“ (Severní Irsko – použitelné pouze pro dodání zboží) nebo použijte číselník Země. 
+					Z číselníku se vkládá položka kod2_eu.  &lt;br&gt; 
+					(Code of the Member State of Consumption - Correction - EU member. 
+					Fill in „XI“ (Northern Ireland – may be used only for supply of goods) or choose a country code. 
+					(Click on „zde“, on the line below.))  
 					&lt;br&gt;
 Pro popis číselníku Země klikněte &lt;a href="https://mojedane.gov.cz/pmd/dokumentace/ciselniky/ukazka/zeme"&gt;zde&lt;/a&gt;.</xs:documentation>
                     </xs:annotation>

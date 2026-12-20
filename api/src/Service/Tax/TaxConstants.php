@@ -496,7 +496,7 @@ final class TaxConstants
         // 1 000 000 Kč za 12 měsíců, čtvrtletní období DPH do obratu 10 mil. Kč,
         // snížené sazby DPH 15 % a 10 % (klíč `vat_rate_reduced` nese první z nich).
         //
-        // Klíče pro instituty zavedené později (§ 46 odst. 1 písm. f) a § 74b ZDPH,
+        // Klíče pro instituty zavedené později (§ 46 odst. 1 písm. i) a § 74b ZDPH,
         // lhůta § 94 v pracovních dnech — vše od 2025) nesou hodnotu roku 2024 jen kvůli
         // úplnosti sady. Konzumenti je pro starší ročníky nepoužijí: registrační služba
         // vrací `applicable = false` (limity se rovnají) a korekce se dělají v běžném období.
@@ -1223,7 +1223,7 @@ final class TaxConstants
             'bad_debt_provision_8c_months' => 12,
             'bad_debt_provision_8c_limit' => 30000,
             'receivable_limitation_warning_months' => 36,
-            // § 46 odst. 1 písm. f) ZDPH — malá nedobytná pohledávka (věřitelská oprava
+            // § 46 odst. 1 písm. i) ZDPH — malá nedobytná pohledávka (věřitelská oprava
             // základu daně): limit vč. daně, roční strop na dlužníka, lhůta po splatnosti.
             'bad_debt_small_receivable_limit' => 10000,
             'bad_debt_small_receivable_debtor_year_limit' => 20000,
@@ -1425,7 +1425,7 @@ final class TaxConstants
             'bad_debt_provision_8c_months' => 12,
             'bad_debt_provision_8c_limit' => 30000,
             'receivable_limitation_warning_months' => 36,
-            // § 46 odst. 1 písm. f) ZDPH — malá nedobytná pohledávka (věřitelská oprava
+            // § 46 odst. 1 písm. i) ZDPH — malá nedobytná pohledávka (věřitelská oprava
             // základu daně): limit vč. daně, roční strop na dlužníka, lhůta po splatnosti.
             'bad_debt_small_receivable_limit' => 10000,
             'bad_debt_small_receivable_debtor_year_limit' => 20000,
@@ -1637,7 +1637,7 @@ final class TaxConstants
             // ustanovení): limit pohledávky i souhrnu za dlužníka a období 50 000 Kč (do 2025 30 000 Kč).
             'bad_debt_provision_8c_limit' => 50000,
             'receivable_limitation_warning_months' => 36,
-            // § 46 odst. 1 písm. f) ZDPH — malá nedobytná pohledávka (věřitelská oprava
+            // § 46 odst. 1 písm. i) ZDPH — malá nedobytná pohledávka (věřitelská oprava
             // základu daně): limit vč. daně, roční strop na dlužníka, lhůta po splatnosti.
             'bad_debt_small_receivable_limit' => 10000,
             'bad_debt_small_receivable_debtor_year_limit' => 20000,
