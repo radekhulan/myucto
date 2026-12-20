@@ -35,7 +35,7 @@ export interface DphCrossCheckDocument {
   partner_id?: number
   document_dic?: string | null
   card_dic?: string | null
-  issue?: 'foreign_prefix' | 'foreign_country' | 'invalid_format' | null
+  issue?: 'foreign_prefix' | 'foreign_country' | 'invalid_format' | 'checksum' | null
   differs_from_card?: boolean
   can_take_card?: boolean
   blocked?: PartnerChangeBlock | null

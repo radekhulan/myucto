@@ -30,6 +30,32 @@ final class CounterpartyDicTest extends TestCase
         self::assertSame($expected, CounterpartyDic::issue($dic, $country));
     }
 
+    /** @return iterable<string, array{string, bool}> */
+    public static function checksums(): iterable
+    {
+        yield 'IČO platné' => ['CZ25596641', true];
+        yield 'IČO chybná kontrolní číslice' => ['CZ25596642', false];
+        yield 'IČO zbytek 0 dává číslici 1' => ['25596641', true];
+        yield 'právnická osoba nezačíná 9' => ['CZ90000005', false];
+        yield 'rodné číslo dělitelné 11' => ['CZ8001011238', true];
+        yield 'rodné číslo chybná číslice' => ['CZ8001011234', false];
+        yield 'rodné číslo ženy (+50)' => ['CZ8051011232', true];
+        yield 'rodné číslo zbytek 10 → číslice 0' => ['CZ7001011040', true];
+        yield 'rodné číslo neexistující datum' => ['CZ8013011236', false];
+        yield 'devítimístné rodné číslo do 1953' => ['CZ530101123', true];
+        yield 'devítimístné rodné číslo po 1953' => ['CZ540101123', false];
+        yield 'vlastní číslo správce daně (6…) platné' => ['CZ612345670', true];
+        yield 'vlastní číslo správce daně (6…) chybné' => ['CZ612345671', false];
+        yield 'cizí DIČ se nekontroluje' => ['DE999999999', true];
+        yield 'neplatný tvar řeší issue()' => ['CZ1234', true];
+    }
+
+    #[DataProvider('checksums')]
+    public function testChecksumValid(string $dic, bool $expected): void
+    {
+        self::assertSame($expected, CounterpartyDic::checksumValid($dic));
+    }
+
     public function testKhDicNeverCarriesForeignDigits(): void
     {
         self::assertSame('', CounterpartyDic::khDic('DE171884444'));

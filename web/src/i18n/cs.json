@@ -35837,6 +35837,8 @@
     "counterparty_dic": {
       "invalid_title": "Tuzemská plnění s DIČ protistrany, které není platné české DIČ",
       "invalid_note": "Doklady s českou DPH nesou DIČ jiného státu nebo české DIČ v neplatném tvaru. Do kontrolního hlášení by šlo neplatné DIČ, proto jsou tyto doklady v souhrnném řádku A.5/B.3 bez DIČ. Dodavatel, který účtuje českou DPH, má české DIČ: opravte ho na kartě partnera a na dokladu převezměte údaje z karty.",
+      "checksum_title": "DIČ protistrany s chybnou kontrolní číslicí",
+      "checksum_note": "České DIČ má správný počet číslic, ale nesedí kontrolní číslice (u právnické osoby IČO, u fyzické osoby rodné číslo). EPO kontrolní hlášení s takovým DIČ odmítne kritickou chybou „Chybný formát DIČ“. Ověřte DIČ partnera v ARES nebo v registru plátců DPH, opravte ho na kartě a na dokladu převezměte údaje z karty.",
       "foreign_customer_title": "Tuzemská plnění pro odběratele s cizím DIČ",
       "foreign_customer_note": "Odběratel má DIČ jiného státu, plnění je proto v kontrolním hlášení v A.5 bez DIČ. Je-li odběratel registrovaný k DPH v ČR, doplňte jeho české DIČ na kartu a na dokladu převezměte údaje z karty, plnění pak půjde do A.4.",
       "on_document": "na dokladu {dic}",
@@ -35845,7 +35847,8 @@
       "issue": {
         "foreign_prefix": "DIČ jiného státu",
         "foreign_country": "DIČ bez prefixu u zahraniční karty",
-        "invalid_format": "neplatný tvar českého DIČ"
+        "invalid_format": "neplatný tvar českého DIČ",
+        "checksum": "chybná kontrolní číslice DIČ"
       },
       "download_gate_hint": "Dokud doklady nemají platné české DIČ, XML jde stáhnout jen s potvrzením.",
       "confirm_download_anyway": "Kontrola našla tuzemská plnění bez platného českého DIČ protistrany (viz výpis). Opravdu chcete XML přesto stáhnout?"

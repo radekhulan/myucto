@@ -871,6 +871,7 @@ a **B.3** a ohlásí doklady, jejichž DIČ protistrany není platné české DI
 | Nález | Co znamená |
 |---|---|
 | **Tuzemská plnění s DIČ protistrany, které není platné české DIČ** (červený, blokuje stažení XML bez potvrzení) | Přijatý doklad s českou DPH nese DIČ jiného státu nebo české DIČ v neplatném tvaru, případně vydaný doklad nese české DIČ v neplatném tvaru. Dodavatel, který účtuje českou DPH, má české DIČ. |
+| **DIČ protistrany s chybnou kontrolní číslicí** (šedá informace) | České DIČ má správný počet číslic, ale nesedí kontrolní číslice IČO (8 číslic), rodného čísla (9 a 10 číslic) nebo vlastního čísla přiděleného správcem daně (9 číslic začínajících 6). Plnění zůstává v A.4 nebo B.2 pod tímto DIČ, EPO ale kontrolní hlášení odmítne chybou „Chybný formát DIČ". Ověřte DIČ v ARES nebo v registru plátců DPH a opravte ho. |
 | **Tuzemská plnění pro odběratele s cizím DIČ** (šedá informace) | Odběratel má DIČ jiného státu, plnění je proto v A.5 bez DIČ. Je-li registrovaný k DPH v ČR, doplňte jeho české DIČ. |
 
 DIČ jiného státu se do KH nikdy nepřevádí jako české DIČ: doklad s takovým DIČ jde do souhrnného řádku A.5 nebo B.3 bez

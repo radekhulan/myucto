@@ -35837,6 +35837,8 @@
     "counterparty_dic": {
       "invalid_title": "Domestic supplies with a counterparty VAT ID that is not a valid Czech VAT ID",
       "invalid_note": "Documents with Czech VAT carry a VAT ID of another country or a Czech VAT ID in an invalid format. The VAT control statement would get an invalid VAT ID, so these documents are in the summary row A.5/B.3 without a VAT ID. A vendor charging Czech VAT has a Czech VAT ID: fix it on the partner's contact card and take the details from the card on the document.",
+      "checksum_title": "Counterparty VAT ID with an invalid check digit",
+      "checksum_note": "The Czech VAT ID has the right number of digits, but its check digit does not match (company ID for legal entities, birth number for individuals). EPO rejects a control statement with such a VAT ID with the critical error \"Invalid VAT ID format\". Verify the partner's VAT ID in ARES or the VAT payer register, correct it on the partner card and take the details from the card on the document.",
       "foreign_customer_title": "Domestic supplies for customers with a foreign VAT ID",
       "foreign_customer_note": "The customer has a VAT ID of another country, so the supply is in A.5 of the VAT control statement without a VAT ID. If the customer is VAT-registered in the Czech Republic, add the Czech VAT ID to the contact card and take the details from the card on the document; the supply then goes to A.4.",
       "on_document": "on document {dic}",
@@ -35845,7 +35847,8 @@
       "issue": {
         "foreign_prefix": "VAT ID of another country",
         "foreign_country": "VAT ID without prefix on a foreign contact",
-        "invalid_format": "invalid Czech VAT ID format"
+        "invalid_format": "invalid Czech VAT ID format",
+        "checksum": "invalid VAT ID check digit"
       },
       "download_gate_hint": "Until the documents have a valid Czech VAT ID, the XML can only be downloaded after confirmation.",
       "confirm_download_anyway": "The check found domestic supplies without a valid Czech counterparty VAT ID (see the list). Do you really want to download the XML anyway?"

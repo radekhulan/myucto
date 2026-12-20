@@ -203,7 +203,7 @@ final class VatRedStornoCreditNoteConsistencyTest extends TestCase
                 (supplier_id, company_name, street, city, zip, country_id, dic, main_email,
                  language, currency_default_id, is_customer, is_vendor)
              VALUES (?, "Syntetický dodavatel s.r.o.", "Testovací 2", "Brno", "60200", ?,
-                     "CZ87654321", "vendor@example.com", "cs", ?, 0, 1)'
+                     "CZ87654326", "vendor@example.com", "cs", ?, 0, 1)'
         );
         $stmt->execute([$this->supplierId, $this->czId, $this->currencyId]);
         return (int) $this->db->pdo()->lastInsertId();

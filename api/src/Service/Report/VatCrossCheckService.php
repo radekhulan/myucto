@@ -162,8 +162,20 @@ final class VatCrossCheckService
 
         $blocking = [];
         $info = [];
+        $checksum = [];
         foreach ($states as $source => $bySource) {
             foreach ($bySource as $id => $state) {
+                if ($state['issue'] === null && !empty($state['checksum_invalid'])) {
+                    // Doklad v KH zůstává pod svým DIČ (nic se nevyřazuje), jen se upozorní.
+                    $checksum[] = ['issue' => CounterpartyDic::CHECKSUM] + $state + [
+                        'blocked'    => $state['can_take_card'] ? $this->documentDic->blockedFor($supplierId, $source, $id) : null,
+                        'section'    => $sections[$source][$id] ?? null,
+                        'declared'   => 0.0,
+                        'counter'    => 0.0,
+                        'difference' => 0.0,
+                    ];
+                    continue;
+                }
                 if ($state['issue'] === null) {
                     continue;
                 }
@@ -198,6 +210,22 @@ final class VatCrossCheckService
                     . 'V kontrolním hlášení by protistrana měla neplatné DIČ, proto jsou doklady uvedené bez DIČ '
                     . 'v souhrnném řádku A.5/B.3. Dodavatel, který účtuje českou DPH, má české DIČ: opravte DIČ '
                     . 'na kartě partnera a na dokladu ho převezměte z karty (detail dokladu, Převzít údaje z karty).',
+            ];
+        }
+        if ($checksum !== []) {
+            $findings[] = [
+                'check'      => 'counterparty_dic_checksum',
+                'label'      => 'DIČ protistrany s chybnou kontrolní číslicí',
+                'severity'   => 'info',
+                'blocking'   => false,
+                'declared'   => null,
+                'counter'    => null,
+                'difference' => 0.0,
+                'documents'  => $checksum,
+                'note'       => 'České DIČ má správný počet číslic, ale nesedí kontrolní číslice (u právnické osoby '
+                    . 'IČO, u fyzické osoby rodné číslo). EPO kontrolní hlášení s takovým DIČ odmítne kritickou chybou '
+                    . '„Chybný formát DIČ". Ověřte DIČ partnera (ARES, registr plátců DPH), opravte ho na kartě '
+                    . 'a na dokladu ho převezměte z karty.',
             ];
         }
         if ($info !== []) {

@@ -39,6 +39,7 @@ final class VatCrossCheckTest extends TestCase
 
     private Connection $db;
     private VatCrossCheckService $crossCheck;
+    private \MyInvoice\Service\Report\KontrolniHlaseniBuilder $kh;
     private DphPriznaniAction $action;
     private DocumentAutoPoster $autoPoster;
     private AccountingPeriodRepository $periods;
@@ -63,6 +64,7 @@ final class VatCrossCheckTest extends TestCase
             $container = Bootstrap::buildContainer();
             $this->db         = $container->get(Connection::class);
             $this->crossCheck = $container->get(VatCrossCheckService::class);
+            $this->kh         = $container->get(\MyInvoice\Service\Report\KontrolniHlaseniBuilder::class);
             $this->action     = $container->get(DphPriznaniAction::class);
             $this->autoPoster = $container->get(DocumentAutoPoster::class);
             $this->periods    = $container->get(AccountingPeriodRepository::class);
@@ -116,7 +118,7 @@ final class VatCrossCheckTest extends TestCase
 
     public function testImportedSplitVatEntryReconcilesWithItsPurchase(): void
     {
-        $vendor = $this->client('Test převzaté DPH', 'CZ22222220');
+        $vendor = $this->client('Test převzaté DPH', 'CZ22222227');
         $purchase = $this->purchase('TEST-SPLIT-VAT', $vendor, '40', 1000.0, 210.0, 21.0);
         $this->splitImportedVatEntry($purchase, sprintf('%04d-%02d-15', self::YEAR, self::MONTH));
         // Vedlejší skutečný rozdíl vynutí i kontrolu per-dokladového rozpisu.
@@ -132,7 +134,7 @@ final class VatCrossCheckTest extends TestCase
 
     public function testImportedSplitVatEntryOutsidePeriodExplainsClaimTiming(): void
     {
-        $vendor = $this->client('Test převzaté DPH mimo období', 'CZ22222220');
+        $vendor = $this->client('Test převzaté DPH mimo období', 'CZ22222227');
         $purchase = $this->purchase('TEST-SPLIT-TIMING', $vendor, '40', 1000.0, 210.0, 21.0);
         $this->splitImportedVatEntry($purchase, sprintf('%04d-05-15', self::YEAR));
 
@@ -148,7 +150,7 @@ final class VatCrossCheckTest extends TestCase
 
     public function testPostingGroupIsRecognizedAfterReversingItsFirstEntry(): void
     {
-        $vendor = $this->client('Test zbývajícího člena zaúčtování', 'CZ22222220');
+        $vendor = $this->client('Test zbývajícího člena zaúčtování', 'CZ22222227');
         $purchase = $this->purchase('TEST-REMAINING-VAT', $vendor, '40', 1000.0, 210.0, 21.0);
         $date = sprintf('%04d-%02d-15', self::YEAR, self::MONTH);
         $this->splitImportedVatEntry($purchase, $date);
@@ -169,7 +171,7 @@ final class VatCrossCheckTest extends TestCase
 
     public function testOrdinarySoftLinkDoesNotReassignManualVatEntry(): void
     {
-        $vendor = $this->client('Test ruční vazby DPH', 'CZ22222220');
+        $vendor = $this->client('Test ruční vazby DPH', 'CZ22222227');
         $purchase = $this->purchase('TEST-SOFT-VAT', $vendor, '40', 1000.0, 210.0, 21.0);
         $entry = $this->splitImportedVatEntry($purchase, sprintf('%04d-%02d-15', self::YEAR, self::MONTH));
         $this->db->pdo()->prepare('DELETE FROM stereo_nx_import_map WHERE supplier_id = ? AND target_id = ?')
@@ -187,7 +189,7 @@ final class VatCrossCheckTest extends TestCase
 
     public function testAdditionalSoftLinkDoesNotChangePostingOwnership(): void
     {
-        $vendor = $this->client('Test nejednoznačné vazby DPH', 'CZ22222220');
+        $vendor = $this->client('Test nejednoznačné vazby DPH', 'CZ22222227');
         $purchase = $this->purchase('TEST-AMBIGUOUS-VAT', $vendor, '40', 1000.0, 210.0, 21.0);
         $entry = $this->splitImportedVatEntry($purchase, sprintf('%04d-%02d-15', self::YEAR, self::MONTH));
         $this->db->pdo()->prepare('INSERT INTO journal_entry_document_links (supplier_id, entry_id, doc_type, doc_id)
@@ -203,7 +205,7 @@ final class VatCrossCheckTest extends TestCase
 
     public function testImportedSplitSaleVatEntryReconcilesWithItsSale(): void
     {
-        $client = $this->client('Test převzaté DPH na výstupu', 'CZ11111118');
+        $client = $this->client('Test převzaté DPH na výstupu', 'CZ11111119');
         $sale = $this->sale('TEST-SPLIT-SALE', $client, '1', false, 1000.0, 210.0, 21.0);
         $entry = $this->autoPoster->post($this->supplierId, 'invoice', $sale);
         $this->db->pdo()->prepare('UPDATE journal_entries SET source_type="manual", source_id=NULL WHERE supplier_id=? AND id=?')
@@ -224,7 +226,7 @@ final class VatCrossCheckTest extends TestCase
 
     public function testReversedImportedVatEntryDoesNotLeaveFalseDocumentDifferences(): void
     {
-        $vendor = $this->client('Test storna převzaté DPH', 'CZ22222220');
+        $vendor = $this->client('Test storna převzaté DPH', 'CZ22222227');
         $purchase = $this->purchase('TEST-SPLIT-REVERSED', $vendor, '40', 1000.0, 210.0, 21.0);
         $date = sprintf('%04d-%02d-15', self::YEAR, self::MONTH);
         $entry = $this->splitImportedVatEntry($purchase, $date);
@@ -244,7 +246,7 @@ final class VatCrossCheckTest extends TestCase
 
     public function testReversedImportedVatOutsidePeriodIsNotLiveClaimTiming(): void
     {
-        $vendor = $this->client('Test storna DPH mimo období', 'CZ22222220');
+        $vendor = $this->client('Test storna DPH mimo období', 'CZ22222227');
         $purchase = $this->purchase('TEST-REVERSED-OUTSIDE', $vendor, '40', 1000.0, 210.0, 21.0);
         $date = sprintf('%04d-05-15', self::YEAR);
         $entry = $this->splitImportedVatEntry($purchase, $date);
@@ -271,7 +273,7 @@ final class VatCrossCheckTest extends TestCase
     #[DataProvider('deletedPostingCases')]
     public function testDeletedDocumentKeepsHistoricalVatAccessibleInJournal(string $type, bool $samePeriod): void
     {
-        $partner = $this->client('Test smazaného převzatého dokladu', 'CZ22222220');
+        $partner = $this->client('Test smazaného převzatého dokladu', 'CZ22222227');
         $docId = $type === 'invoice'
             ? $this->sale('TEST-DELETED-POSTING', $partner, '1', false, 1000.0, 210.0, 21.0)
             : $this->purchase('TEST-DELETED-POSTING', $partner, '40', 1000.0, 210.0, 21.0);
@@ -324,8 +326,8 @@ final class VatCrossCheckTest extends TestCase
 
     public function testConsistentAndPostedYieldsEmptyCrossCheckAndDownloadPasses(): void
     {
-        $cust = $this->client('Odběratel konzistence', 'CZ11111118');
-        $vend = $this->client('Dodavatel konzistence', 'CZ22222220');
+        $cust = $this->client('Odběratel konzistence', 'CZ11111119');
+        $vend = $this->client('Dodavatel konzistence', 'CZ22222227');
         $s1 = $this->sale('FV-2048-A1', $cust, '1', false, 50000.0, 10500.0, 21.0);
         $p1 = $this->purchase('PF-2048-A1', $vend, '40', 20000.0, 4200.0, 21.0);
         $this->autoPoster->post($this->supplierId, 'invoice', $s1);
@@ -338,6 +340,39 @@ final class VatCrossCheckTest extends TestCase
         self::assertSame(200, $res['status'], 'Download bez rozdílů projde.');
         self::assertStringContainsString('xml', strtolower($res['content_type']));
         self::assertStringContainsString('DPHDP3', $res['raw']);
+    }
+
+    /**
+     * DIČ ve správném tvaru, ale s chybnou kontrolní číslicí: EPO KH odmítne kritickou chybou
+     * „Chybný formát DIČ odběratele/dodavatele". Kontrola na to upozorní, ale nic nevyřadí:
+     * plnění zůstává v A.4/B.2 pod svým DIČ a stažení přiznání se nezablokuje.
+     */
+    public function testChecksumInvalidDicIsNonBlockingWarningAndKeepsRow(): void
+    {
+        $cust = $this->client('Odběratel s chybným DIČ', 'CZ11111118');
+        $vend = $this->client('Dodavatel s chybným DIČ', 'CZ22222220');
+        $s1 = $this->sale('FV-2048-C1', $cust, '1', false, 50000.0, 10500.0, 21.0);
+        $p1 = $this->purchase('PF-2048-C1', $vend, '40', 20000.0, 4200.0, 21.0);
+        $this->autoPoster->post($this->supplierId, 'invoice', $s1);
+        $this->autoPoster->post($this->supplierId, 'purchase_invoice', $p1);
+
+        $findings = array_column($this->crossCheck->khCheck($this->supplierId, self::YEAR, self::MONTH, 'monthly'), null, 'check');
+        self::assertArrayHasKey('counterparty_dic_checksum', $findings);
+        $finding = $findings['counterparty_dic_checksum'];
+        self::assertFalse($finding['blocking']);
+        self::assertStringContainsString('EPO', (string) $finding['note']);
+        self::assertEqualsCanonicalizing([$s1, $p1], array_column($finding['documents'], 'invoice_id'));
+        self::assertSame(['checksum'], array_values(array_unique(array_column($finding['documents'], 'issue'))));
+        self::assertArrayNotHasKey('counterparty_dic_invalid', $findings);
+
+        $sections = [];
+        foreach ($this->kh->invoiceSections($this->supplierId, self::YEAR, self::MONTH, 'monthly') as $row) {
+            $sections[(string) $row['source'] . (int) $row['invoice_id']] = $row['section'];
+        }
+        self::assertSame('A.4', $sections['sale' . $s1] ?? null);
+        self::assertSame('B.2', $sections['purchase' . $p1] ?? null);
+
+        self::assertSame(200, $this->download()['status'], 'Upozornění na kontrolní číslici stažení neblokuje.');
     }
 
     /** M26: koncept DDKP/finálu s DUZP v období musí být vidět před podáním DPH. */
@@ -491,7 +526,7 @@ final class VatCrossCheckTest extends TestCase
 
     public function testDocInReturnButMissingInKhIsDetected(): void
     {
-        $cust = $this->client('Odběratel nesoulad', 'CZ11111118');
+        $cust = $this->client('Odběratel nesoulad', 'CZ11111119');
         // Vlastní kód firmy míří na DPHDP3 ř.1, ale nemá oddíl KH → doklad v KH chybí.
         // Přesně ten nesoulad, který FÚ chytí.
         $s1 = $this->sale('FV-2048-B1', $cust, $this->saleCodeOutsideKh(), false, 50000.0, 10500.0, 21.0);
@@ -513,7 +548,7 @@ final class VatCrossCheckTest extends TestCase
 
     public function testDownloadBlockedWithoutAcknowledge(): void
     {
-        $cust = $this->client('Odběratel blok', 'CZ11111118');
+        $cust = $this->client('Odběratel blok', 'CZ11111119');
         $this->sale('FV-2048-C1', $cust, $this->saleCodeOutsideKh(), false, 50000.0, 10500.0, 21.0);
 
         $res = $this->download();
@@ -526,7 +561,7 @@ final class VatCrossCheckTest extends TestCase
 
     public function testDownloadPassesWithAcknowledgeAndLogs(): void
     {
-        $cust = $this->client('Odběratel ack', 'CZ11111118');
+        $cust = $this->client('Odběratel ack', 'CZ11111119');
         $this->sale('FV-2048-D1', $cust, $this->saleCodeOutsideKh(), false, 50000.0, 10500.0, 21.0);
 
         $res = $this->download(['acknowledge_mismatch' => '1']);
@@ -545,8 +580,8 @@ final class VatCrossCheckTest extends TestCase
 
     public function testUnpostedDocsSkip343WithInfoNote(): void
     {
-        $cust = $this->client('Odběratel nezaúčt.', 'CZ11111118');
-        $vend = $this->client('Dodavatel nezaúčt.', 'CZ22222220');
+        $cust = $this->client('Odběratel nezaúčt.', 'CZ11111119');
+        $vend = $this->client('Dodavatel nezaúčt.', 'CZ22222227');
         // Konzistentní DPHDP3↔KH (žádný tvrdý rozdíl), ale NEzaúčtované → 343 se přeskočí.
         $this->sale('FV-2048-E1', $cust, '1', false, 50000.0, 10500.0, 21.0);
         $this->purchase('PF-2048-E1', $vend, '40', 20000.0, 4200.0, 21.0);
@@ -569,7 +604,7 @@ final class VatCrossCheckTest extends TestCase
         // DPHDP3 ř.20 základ zahrne, souhrnné hlášení ho vyloučí (bere jen EU země ≠ CZ) → rozdíl.
         // Doklad DIČ MÁ, takže starý drill-down (jen doklady BEZ DIČ) by ho neuvedl —
         // tenhle test hlídá úplnost rozpadu i pro rozdíl z jiné příčiny než chybějící DIČ.
-        $cust = $this->client('Odběratel SH drill', 'CZ11111118');
+        $cust = $this->client('Odběratel SH drill', 'CZ11111119');
         $s1 = $this->sale('FV-2048-F1', $cust, '20', false, 40000.0, 0.0, 0.0);
 
         $findings = $this->crossCheck->check($this->supplierId, self::YEAR, self::MONTH, 'monthly');
@@ -606,7 +641,7 @@ final class VatCrossCheckTest extends TestCase
     // T1: timing vpřed (vzor PF 255) — předpis k DUZP v M, odpočet dle § 73 v M+1.
     public function testTimingShiftForwardIsInfoAndDoesNotBlock(): void
     {
-        $vend = $this->client('Dodavatel timing T1', 'CZ22222220');
+        $vend = $this->client('Dodavatel timing T1', 'CZ22222227');
         $pf = $this->purchase('PF-2048-T1', $vend, '40', 20000.0, 4200.0, 21.0, [
             'received_at'        => sprintf('%04d-07-02', self::YEAR),
             'received_at_source' => 'manual',
@@ -638,7 +673,7 @@ final class VatCrossCheckTest extends TestCase
     // T2: zrcadlo — odpočet nárokován v M+1, předpis zaúčtován v M.
     public function testTimingShiftMirrorInClaimPeriodIsInfo(): void
     {
-        $vend = $this->client('Dodavatel timing T2', 'CZ22222220');
+        $vend = $this->client('Dodavatel timing T2', 'CZ22222227');
         $pf = $this->purchase('PF-2048-T2', $vend, '40', 20000.0, 4200.0, 21.0, [
             'received_at'        => sprintf('%04d-07-02', self::YEAR),
             'received_at_source' => 'manual',
@@ -733,7 +768,7 @@ final class VatCrossCheckTest extends TestCase
     public function testBookClosingEntriesAreNotCountedIn343Turnover(string $sourceType): void
     {
         // Konzistentní pár doklad ↔ zaúčtování, aby kontrola sama o sobě neměla co hlásit.
-        $cust = $this->client('Odběratel uzávěrka', 'CZ11111118');
+        $cust = $this->client('Odběratel uzávěrka', 'CZ11111119');
         $fv = $this->sale('FV-2048-CL', $cust, '1', false, 50000.0, 10500.0, 21.0);
         $this->autoPoster->post($this->supplierId, 'invoice', $fv);
 
@@ -797,7 +832,7 @@ final class VatCrossCheckTest extends TestCase
     // T4 + T5: kombinace timing + věcný rozdíl; invariant Σ per-doc == headline.
     public function testTimingPlusManualEntryBlocksWithClassifiedDocsAndInvariantHolds(): void
     {
-        $vend = $this->client('Dodavatel timing T4', 'CZ22222220');
+        $vend = $this->client('Dodavatel timing T4', 'CZ22222227');
         $pf = $this->purchase('PF-2048-T4', $vend, '40', 20000.0, 4200.0, 21.0, [
             'received_at'        => sprintf('%04d-07-02', self::YEAR),
             'received_at_source' => 'manual',
@@ -847,7 +882,7 @@ final class VatCrossCheckTest extends TestCase
             self::markTestSkipped('Chybí země DE v číselníku.');
         }
         $vend = $this->client('Dodavatel RC JČS', 'DE123456789', $deId);
-        $cust = $this->client('Odběratel RC JČS', 'CZ11111118');
+        $cust = $this->client('Odběratel RC JČS', 'CZ11111119');
         $sale = $this->sale('FV-2048-RCN', $cust, '1', false, 50000.0, 10500.0, 21.0);
         $pf = $this->purchase('PF-2048-RCN', $vend, '23', 10000.0, 0.0, 21.0, ['reverse_charge' => 1]);
         $this->db->pdo()->prepare('UPDATE purchase_invoices SET vat_deduction = ?, vat_deduction_percent = ? WHERE id = ?')
@@ -913,7 +948,7 @@ final class VatCrossCheckTest extends TestCase
     // T7: měsíční kontrola — timing-only rozdíl je ✓ (ok=true) s info nálezem v hodnotě.
     public function testMonthlyCheckIsOkForTimingOnlyDifference(): void
     {
-        $vend = $this->client('Dodavatel timing T7', 'CZ22222220');
+        $vend = $this->client('Dodavatel timing T7', 'CZ22222227');
         $pf = $this->purchase('PF-2048-T7', $vend, '40', 20000.0, 4200.0, 21.0, [
             'received_at'        => sprintf('%04d-07-02', self::YEAR),
             'received_at_source' => 'manual',
@@ -947,7 +982,7 @@ final class VatCrossCheckTest extends TestCase
         if ($deId === 0) {
             self::markTestSkipped('Chybí země DE v číselníku.');
         }
-        $vendCz = $this->client('Dodavatel T8 CZ', 'CZ22222220');
+        $vendCz = $this->client('Dodavatel T8 CZ', 'CZ22222227');
         $vendDe = $this->client('Dodavatel T8 DE', 'DE123456789', $deId);
 
         // manual → GREATEST(received_at, DUZP, vystavení)
@@ -983,7 +1018,7 @@ final class VatCrossCheckTest extends TestCase
     // (a) storno pár mimo období → živý net 0 → missing_entry (ne timing) + blokace.
     public function testReversedPairOutsidePeriodIsMissingEntryAndBlocks(): void
     {
-        $vend = $this->client('Dodavatel storno NA', 'CZ22222220');
+        $vend = $this->client('Dodavatel storno NA', 'CZ22222227');
         $pf = $this->purchase('PF-2048-NA', $vend, '40', 20000.0, 4200.0, 21.0, [
             'received_at'        => sprintf('%04d-07-02', self::YEAR),
             'received_at_source' => 'manual',
@@ -1004,7 +1039,7 @@ final class VatCrossCheckTest extends TestCase
     // (a2) stornovaný (reversed) zápis mimo období není živý net → nikdy timing_73.
     public function testReversedEntryOutsidePeriodIsNotLiveNetForTiming(): void
     {
-        $vend = $this->client('Dodavatel storno NA2', 'CZ22222220');
+        $vend = $this->client('Dodavatel storno NA2', 'CZ22222227');
         $pf = $this->purchase('PF-2048-NA2', $vend, '40', 20000.0, 4200.0, 21.0, [
             'received_at'        => sprintf('%04d-07-02', self::YEAR),
             'received_at_source' => 'manual',
@@ -1028,7 +1063,7 @@ final class VatCrossCheckTest extends TestCase
     // (b) chybná částka přes hranici období → blokuje aspoň v jednom z obou období.
     public function testWrongAmountAcrossPeriodBoundaryBlocksAtLeastOnce(): void
     {
-        $vend = $this->client('Dodavatel NB', 'CZ22222220');
+        $vend = $this->client('Dodavatel NB', 'CZ22222227');
         $pf = $this->purchase('PF-2048-NB', $vend, '40', 20000.0, 4200.0, 21.0, [
             'received_at'        => sprintf('%04d-07-02', self::YEAR),
             'received_at_source' => 'manual',
@@ -1054,7 +1089,7 @@ final class VatCrossCheckTest extends TestCase
     // (c) cancelled doklad se živým zápisem a claim_date mimo okno → extra_entry + blokace.
     public function testCancelledDocWithLiveEntryIsExtraEntryAndBlocks(): void
     {
-        $vend = $this->client('Dodavatel NC', 'CZ22222220');
+        $vend = $this->client('Dodavatel NC', 'CZ22222227');
         $pf = $this->purchase('PF-2048-NC', $vend, '40', 20000.0, 4200.0, 21.0, [
             'received_at'        => sprintf('%04d-07-02', self::YEAR),
             'received_at_source' => 'manual',
@@ -1073,7 +1108,7 @@ final class VatCrossCheckTest extends TestCase
     // (d) vat_deduction='none' se živým zápisem a claim_date mimo okno → extra_entry + blokace.
     public function testNoDeductionDocWithLiveEntryIsExtraEntryAndBlocks(): void
     {
-        $vend = $this->client('Dodavatel ND', 'CZ22222220');
+        $vend = $this->client('Dodavatel ND', 'CZ22222227');
         $pf = $this->purchase('PF-2048-ND', $vend, '40', 20000.0, 4200.0, 21.0, [
             'received_at'        => sprintf('%04d-07-02', self::YEAR),
             'received_at_source' => 'manual',
@@ -1092,7 +1127,7 @@ final class VatCrossCheckTest extends TestCase
     // (e) value_mismatch oboustranný — doklad na obou stranách s odlišnou částkou.
     public function testBothSidesAmountMismatchIsValueMismatchAndBlocks(): void
     {
-        $vend = $this->client('Dodavatel NE', 'CZ22222220');
+        $vend = $this->client('Dodavatel NE', 'CZ22222227');
         $pf = $this->purchase('PF-2048-NE', $vend, '40', 20000.0, 4200.0, 21.0);
         // Předpis zaúčtován s chybnou částkou → booked −3 700 vs declared −4 200.
         $this->entry343(sprintf('%04d-%02d-15', self::YEAR, self::MONTH), 3700.0, 'debit', 'purchase_invoice', $pf);
@@ -1112,7 +1147,7 @@ final class VatCrossCheckTest extends TestCase
     // (f) vynetované ne-timing chyby + timing doklad → blokuje (unexplained == 0 nestačí).
     public function testNettedNonTimingErrorsStillBlockDespiteTimingDoc(): void
     {
-        $vend = $this->client('Dodavatel NF', 'CZ22222220');
+        $vend = $this->client('Dodavatel NF', 'CZ22222227');
         $pf = $this->purchase('PF-2048-NF', $vend, '40', 20000.0, 4200.0, 21.0, [
             'received_at'        => sprintf('%04d-07-02', self::YEAR),
             'received_at_source' => 'manual',
@@ -1137,7 +1172,7 @@ final class VatCrossCheckTest extends TestCase
     //     uplatní až souhrnně na ř. 52), takže posun odpočtu § 73 je přesný jako u plného nároku.
     public function testReducedDeductionShiftedClaimIsTiming(): void
     {
-        $vend = $this->client('Dodavatel NG', 'CZ22222220');
+        $vend = $this->client('Dodavatel NG', 'CZ22222227');
         $pf = $this->purchase('PF-2048-NG', $vend, '40', 20000.0, 4200.0, 21.0, [
             'received_at'        => sprintf('%04d-07-02', self::YEAR),
             'received_at_source' => 'manual',
@@ -1162,7 +1197,7 @@ final class VatCrossCheckTest extends TestCase
     //      a posun § 73 se u něj nevysvětluje.
     public function testProportionalDeductionShiftedClaimIsNeverTiming(): void
     {
-        $vend = $this->client('Dodavatel NH', 'CZ22222220');
+        $vend = $this->client('Dodavatel NH', 'CZ22222227');
         $pf = $this->purchase('PF-2048-NH', $vend, '40', 20000.0, 4200.0, 21.0, [
             'received_at'        => sprintf('%04d-07-02', self::YEAR),
             'received_at_source' => 'manual',
@@ -1188,8 +1223,8 @@ final class VatCrossCheckTest extends TestCase
      */
     public function testVatPaymentSettlementIsExcludedFrom343Turnover(): void
     {
-        $cust = $this->client('Odběratel úhrada DPH', 'CZ11111118');
-        $vend = $this->client('Dodavatel úhrada DPH', 'CZ22222220');
+        $cust = $this->client('Odběratel úhrada DPH', 'CZ11111119');
+        $vend = $this->client('Dodavatel úhrada DPH', 'CZ22222227');
         $s1 = $this->sale('FV-2048-PAY', $cust, '1', false, 50000.0, 10500.0, 21.0);
         $p1 = $this->purchase('PF-2048-PAY', $vend, '40', 20000.0, 4200.0, 21.0);
         $this->autoPoster->post($this->supplierId, 'invoice', $s1);
@@ -1209,8 +1244,8 @@ final class VatCrossCheckTest extends TestCase
     /** Vratka nadměrného odpočtu z FÚ (221 MD / 343 D, z banky) se rovněž vyloučí. */
     public function testVatRefundSettlementIsExcludedFrom343Turnover(): void
     {
-        $cust = $this->client('Odběratel vratka DPH', 'CZ11111118');
-        $vend = $this->client('Dodavatel vratka DPH', 'CZ22222220');
+        $cust = $this->client('Odběratel vratka DPH', 'CZ11111119');
+        $vend = $this->client('Dodavatel vratka DPH', 'CZ22222227');
         $s1 = $this->sale('FV-2048-REF', $cust, '1', false, 50000.0, 10500.0, 21.0);
         $p1 = $this->purchase('PF-2048-REF', $vend, '40', 20000.0, 4200.0, 21.0);
         $this->autoPoster->post($this->supplierId, 'invoice', $s1);

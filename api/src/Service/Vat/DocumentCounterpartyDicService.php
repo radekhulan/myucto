@@ -163,6 +163,7 @@ final class DocumentCounterpartyDicService
         $cardIc = self::nullable($r['card_ic'] ?? null);
         $hasSnapshot = (int) ($r['has_snapshot'] ?? 0) === 1;
         $icDiffers = $hasSnapshot && CompanyIdNormalizer::ic($documentIc) !== CompanyIdNormalizer::ic($cardIc);
+        $issue = CounterpartyDic::issue($documentDic, $country);
 
         return [
             'invoice_id'        => (int) $r['id'],
@@ -176,7 +177,9 @@ final class DocumentCounterpartyDicService
             'document_dic'      => $documentDic,
             'card_dic'          => $cardDic,
             'country_iso2'      => $country,
-            'issue'             => CounterpartyDic::issue($documentDic, $country),
+            'issue'             => $issue,
+            // Tvar sedí, ale EPO odmítne kontrolní číslici / rodné číslo ({@see CounterpartyDic::checksumValid()}).
+            'checksum_invalid'  => $issue === null && $documentDic !== null && !CounterpartyDic::checksumValid($documentDic),
             'document_ic'       => $documentIc,
             'card_ic'           => $cardIc,
             'has_snapshot'      => $hasSnapshot,
