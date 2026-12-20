@@ -14,7 +14,17 @@ final class IntrastatService
     private const DELIVERY_TERMS = ['K', 'L', 'M', 'N'];
     private const RECORD_TYPES = ['ST'];
 
-    public function __construct(private readonly IntrastatDataSource $source) {}
+    private readonly CombinedNomenclature $nomenclature;
+    private readonly IntrastatThresholdService $thresholds;
+
+    public function __construct(
+        private readonly IntrastatDataSource $source,
+        ?CombinedNomenclature $nomenclature = null,
+        ?IntrastatThresholdService $thresholds = null,
+    ) {
+        $this->nomenclature = $nomenclature ?? new CombinedNomenclature();
+        $this->thresholds = $thresholds ?? new IntrastatThresholdService($source);
+    }
 
     /**
      * @param array<string,mixed> $input
@@ -36,9 +46,10 @@ final class IntrastatService
             $end->format('Y-m-d'),
             $params['direction'],
         );
-        $eu = array_fill_keys(array_map('strtoupper', $this->source->euCountryCodes()), true);
-        $eu['XI'] = true;
-        $ownCountry = strtoupper($declarant['country_iso2']);
+        $scope = new IntrastatCountryScope($declarant['country_iso2'], $this->source->euCountryCodes());
+        $year = (int) $start->format('Y');
+        $periodMonth = (int) $start->format('n');
+        $codebookYear = $this->nomenclature->hasYear($year);
         $vatId = self::compactCode((string) ($declarant['vat_id'] ?? ''));
 
         $globalIssues = [];
@@ -48,6 +59,17 @@ final class IntrastatService
                 'movement_country_inferred',
                 'Stát fyzického odeslání nebo určení je převzat ze země partnera. U trojstranného obchodu údaj ověřte.',
             );
+        }
+        if (!$codebookYear) {
+            $globalIssues[] = $this->issue(
+                'warning',
+                'cn8_codebook_missing',
+                sprintf('Kombinovaná nomenklatura pro rok %d není v aplikaci. Kódy KN8 jsou ověřené jen formálně.', $year),
+            );
+        }
+        $threshold = $this->thresholds->status($supplierId, $year, $params['direction']);
+        foreach ($this->thresholdIssues($threshold, $params['period'], $periodMonth) as $issue) {
+            $globalIssues[] = $issue;
         }
         if ($vatId === '' || preg_match('/^[A-Z0-9]{2,20}$/D', $vatId) !== 1) {
             $globalIssues[] = $this->issue(
@@ -68,10 +90,11 @@ final class IntrastatService
             $partnerCountry = strtoupper(trim((string) (
                 $snapshot['country_iso2'] ?? $candidate['partner_country_iso2'] ?? ''
             )));
-            $partnerCountryMissing = $partnerCountry === '';
-            if (!$partnerCountryMissing && ($partnerCountry === $ownCountry || !isset($eu[$partnerCountry]))) {
+            $countryScope = $scope->classify($partnerCountry);
+            if ($countryScope === IntrastatCountryScope::OUT_OF_SCOPE) {
                 continue;
             }
+            $partnerCountryMissing = $countryScope === IntrastatCountryScope::MISSING;
 
             ++$rowNumber;
             $issues = [];
@@ -83,8 +106,18 @@ final class IntrastatService
                 );
             }
             $cn8 = self::compactCode((string) ($candidate['intrastat_cn8_code'] ?? ''));
+            $cn8Description = null;
             if (preg_match('/^[0-9]{8}$/D', $cn8) !== 1) {
                 $issues[] = $this->issue('error', 'cn8_missing', 'Na skladové kartě chybí platný osmimístný kód KN8.');
+            } elseif ($codebookYear) {
+                $cn8Description = $this->nomenclature->describe($year, $cn8);
+                if ($cn8Description === null) {
+                    $issues[] = $this->issue('error', 'cn8_unknown', sprintf(
+                        'Kód KN8 %s není v kombinované nomenklatuře platné pro rok %d. Opravte ho na skladové kartě.',
+                        $cn8,
+                        $year,
+                    ));
+                }
             }
 
             $countryOfOrigin = strtoupper(trim((string) ($candidate['intrastat_country_of_origin'] ?? '')));
@@ -283,6 +316,7 @@ final class IntrastatService
                 'partner_country' => $partnerCountry,
                 'partner_vat_id' => $params['direction'] === 'dispatch' ? $partnerVatId : '',
                 'cn8_code' => $cn8,
+                'cn8_description' => $cn8Description,
                 'country_of_origin' => $countryOfOrigin,
                 'description' => $description,
                 'quantity' => $qty,
@@ -354,10 +388,65 @@ final class IntrastatService
                 ],
                 'rows' => $rows,
                 'issues' => $allIssues,
+                'threshold' => $threshold,
             ],
             'csv_rows' => $csvRows,
             'filename' => sprintf('instat-evo-%s-%s.csv', $params['period'], $params['direction']),
         ];
+    }
+
+    /**
+     * Upozornění výkazu podle stavu prahu: období před vznikem povinnosti, rok bez dosaženého
+     * prahu a nárok na zjednodušené hlášení (to se podává jednou ročně s typem věty ZH přímo
+     * v InstatEvo, CSV ho podle struktury Celní správy neobsahuje).
+     *
+     * @param array<string,mixed> $threshold
+     * @return list<array{severity:string,code:string,message:string}>
+     */
+    private function thresholdIssues(array $threshold, string $period, int $periodMonth): array
+    {
+        $issues = [];
+        foreach ($threshold['warnings'] as $warning) {
+            $issues[] = $this->issue('warning', $warning['code'], $warning['message']);
+        }
+        $limit = $threshold['reporting_threshold_czk'];
+        $fromMonth = $threshold['obligation_from_month'];
+        if ($threshold['obligation'] === IntrastatThresholdService::OBLIGATION_NONE) {
+            $issues[] = $this->issue('warning', 'threshold_not_reached', sprintf(
+                'Hodnota zboží v tomto směru za rok %d (%s Kč) ani za předchozí rok nedosáhla prahu %s Kč. Povinnost vykazovat Intrastat zatím nevzniká.',
+                $threshold['year'],
+                self::formatCzk((int) $threshold['total_czk']),
+                self::formatCzk((int) $limit),
+            ));
+        } elseif ($fromMonth !== null && $periodMonth < $fromMonth) {
+            $issues[] = $this->issue('warning', 'period_before_threshold', sprintf(
+                'Práh byl dosažen až v období %04d-%02d. Pohyby z měsíců před dosažením prahu se nevykazují.',
+                $threshold['year'],
+                $fromMonth,
+            ));
+        }
+        $simplified = $threshold['simplified'];
+        $fullFrom = $simplified['full_reporting_from_month'];
+        if ($simplified['possible'] === true && $fromMonth !== null && $periodMonth >= $fromMonth
+            && ($fullFrom === null || $periodMonth < $fullFrom)) {
+            $issues[] = $this->issue('warning', 'simplified_reporting_possible', sprintf(
+                'Firma splňuje podmínky zjednodušeného hlášení. Podává se jednou ročně v InstatEvo s typem věty ZH do termínu výkazu za %s. Podáte-li ho, výkaz za %s neposíláte.',
+                $simplified['filing_period'],
+                $period,
+            ));
+        } elseif ($simplified['possible'] === true && $fullFrom !== null && $periodMonth >= $fullFrom) {
+            $issues[] = $this->issue('warning', 'simplified_reporting_ended', sprintf(
+                'Podmínky zjednodušeného hlášení přestaly platit v období %04d-%02d. Od tohoto období se vykazují úplné údaje.',
+                $threshold['year'],
+                $fullFrom,
+            ));
+        }
+        return $issues;
+    }
+
+    private static function formatCzk(int $value): string
+    {
+        return number_format($value, 0, ',', ' ');
     }
 
     /** @param array<string,mixed> $input @return array<string,string> */

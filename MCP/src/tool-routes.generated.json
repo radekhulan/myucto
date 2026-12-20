@@ -3104,6 +3104,15 @@
       ]
     ]
   },
+  "intrastat_threshold": {
+    "write": false,
+    "api": [
+      [
+        "GET",
+        "/api/stock/intrastat/threshold"
+      ]
+    ]
+  },
   "invoice_series_completeness": {
     "write": false,
     "api": [
