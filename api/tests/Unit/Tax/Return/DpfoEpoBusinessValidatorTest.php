@@ -113,6 +113,27 @@ final class DpfoEpoBusinessValidatorTest extends TestCase
         self::assertNotNull(\MyInvoice\Service\Tax\DpfoCalculator::section7ExpenseModeConflict(self::sourceData(1, 1.0, 1.0)['activities'], false));
     }
 
+    /**
+     * Uzávěrku daňové evidence vyžaduje validátor jen tam, kde se tabulka § 7b posílá
+     * ({@see \MyInvoice\Service\Tax\Return\DpfoTaxEvidenceRule}); paušalista s peněžním
+     * deníkem ji v přiznání nemá, takže chybějící uzávěrka podání neblokuje.
+     */
+    public function testClosingIsRequiredOnlyWhenTaxEvidenceIsDeclared(): void
+    {
+        $actual = self::sourceData(1, 1000.0, 800.0);
+        unset($actual['closing']);
+        $errors = (new DpfoEpoBusinessValidator())->validate((new DpfoReturnCalculator())->compute($actual, [], [], TaxConstants::forYear(2025)), $actual);
+        self::assertContains('DPFO: chybí dokončená roční uzávěrka daňové evidence.', $errors);
+
+        $flat = $actual;
+        $flat['expense_mode'] = 'pausal';
+        $flat['expense_rate'] = 60;
+        $flat['s7_expenses'] = 600.0;
+        $flat['activities'][0] = ['nace_code' => '62020', 'expense_mode' => 'pausal', 'expense_rate' => 60, 'income' => 1000.0, 'expenses' => 600.0];
+        $errors = (new DpfoEpoBusinessValidator())->validate((new DpfoReturnCalculator())->compute($flat, [], [], TaxConstants::forYear(2025)), $flat);
+        self::assertNotContains('DPFO: chybí dokončená roční uzávěrka daňové evidence.', $errors);
+    }
+
     private static function sourceData(int $activityCount, float $income, float $expenses): array
     {
         return [

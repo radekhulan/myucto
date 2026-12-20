@@ -155,10 +155,12 @@ final class DpfoXmlBuilderVetaBAndNTest extends TestCase
         $calc = (new DpfoReturnCalculator())->compute(
             [
                 'activities' => [
-                    ['name' => 'Řemeslo', 'nace_code' => '43320', 'income' => 300000, 'expense_mode' => 'pausal', 'expense_rate' => 80, 'active_months' => 12],
+                    ['name' => 'Řemeslo', 'nace_code' => '43320', 'income' => 300000, 'expenses' => 100000, 'expense_mode' => 'actual', 'expense_rate' => 0, 'active_months' => 12],
                 ],
-                'expense_mode' => 'pausal',
-                'expense_rate' => 80,
+                's7_income' => 300000,
+                's7_expenses' => 100000,
+                'expense_mode' => 'actual',
+                'expense_rate' => 0,
                 'accounting_mode' => 'tax_evidence',
                 'closing' => [
                     'status' => 'final',

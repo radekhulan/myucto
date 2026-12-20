@@ -451,7 +451,10 @@ final class DpfoXmlBuilder
         }
 
         $payrollGross = $s7['payroll_gross'] ?? null;
-        if ($closing !== null && ($closing['status'] ?? '') === 'final') {
+        // Tabulka § 7b jen u poplatníka, který daňovou evidenci v přiznání vykazuje
+        // ({@see DpfoTaxEvidenceRule}); paušalista ji mít nesmí ani s uzávěrkou peněžního deníku.
+        if ($closing !== null && ($closing['status'] ?? '') === 'final'
+            && DpfoTaxEvidenceRule::declaresTaxEvidence((string) ($s7['accounting_mode'] ?? ''), (string) ($s7['expense_mode'] ?? ''))) {
             $opening = (array) ($closing['opening_balances'] ?? []);
             $ending = (array) ($closing['closing_balances'] ?? []);
             // Tabulka majetku a dluhů (§ 7b). Kódy NEJSOU pořadová čísla řádků tiskopisu —
@@ -499,7 +502,8 @@ final class DpfoXmlBuilder
             $warnings[] = 'Mzdová agenda vykazuje za rok zúčtované mzdy '
                 . number_format((float) $payrollGross, 0, ',', ' ') . ' Kč, ale údaj „Mzdy" '
                 . '(Příloha č. 1, kc_dpfmz18) se posílá spolu s tabulkou majetku a dluhů podle § 7b, '
-                . 'kterou přiznání bez dokončené roční uzávěrky daňové evidence neobsahuje — do podání '
+                . 'kterou přiznání bez daňové evidence (výdaje procentem z příjmů nebo nedokončená roční '
+                . 'uzávěrka) neobsahuje — do podání '
                 . 'se tedy nedostal. Doplňte ho před podáním ručně v portálu EPO.';
         }
 

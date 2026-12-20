@@ -203,11 +203,14 @@ final class DpfoXmlBuilderXsdTest extends TestCase
         $calc = (new DpfoReturnCalculator())->compute(
             [
                 'activities' => [
-                    ['name' => 'Řemeslo', 'nace_code' => '43320', 'income' => 300000, 'expense_mode' => 'pausal', 'expense_rate' => 80, 'active_months' => 12],
-                    ['name' => 'Poradenství', 'nace_code' => '62020', 'income' => 200000, 'expense_mode' => 'pausal', 'expense_rate' => 60, 'active_months' => 6],
+                    // Tabulka § 7b (VetaU) jen při skutečných výdajích ({@see DpfoTaxEvidenceRule}).
+                    ['name' => 'Řemeslo', 'nace_code' => '43320', 'income' => 300000, 'expenses' => 200000, 'expense_mode' => 'actual', 'expense_rate' => 0, 'active_months' => 12],
+                    ['name' => 'Poradenství', 'nace_code' => '62020', 'income' => 200000, 'expenses' => 100000, 'expense_mode' => 'actual', 'expense_rate' => 0, 'active_months' => 6],
                 ],
-                'expense_mode' => 'pausal',
-                'expense_rate' => 80,
+                's7_income' => 500000,
+                's7_expenses' => 300000,
+                'expense_mode' => 'actual',
+                'expense_rate' => 0,
                 'accounting_mode' => 'tax_evidence',
                 'closing' => [
                     'status' => 'final',

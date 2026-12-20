@@ -31,7 +31,7 @@ rekonciliace](49_Archiv_podani_a_rekonciliace.md).
 
 ## 43.2 Než začnete
 
-- Mějte zaúčtované doklady a uzavřené nebo schválené účetní období roku (u DPPO). U DPFO z daňové evidence dokončete roční uzávěrku (viz [Daňová evidence](74_Danova_evidence.md#7499-rocni-uzaverka-danove-evidence)).
+- Mějte zaúčtované doklady a uzavřené nebo schválené účetní období roku (u DPPO). U DPFO z daňové evidence se skutečnými výdaji dokončete roční uzávěrku (viz [Daňová evidence](74_Danova_evidence.md#7499-rocni-uzaverka-danove-evidence)). Při výdajích procentem z příjmů se uzávěrka nevyžaduje a tabulka majetku a dluhů podle § 7b se do přiznání neposílá: daňová evidence a výdajový paušál se v přiznání vylučují.
 - U DPPO dokončete účetní závěrku (viz [Účetní závěrka](72_Uzaverka.md)).
 - U účtů nákladů mějte na účtovém rozvrhu správně nastavenou daňovou uznatelnost (viz [Účtová osnova](66_Ucetni_osnova.md)).
 - V `Nastavení → Daně a účetnictví` zkontrolujte část **Přiznání k dani z příjmů - povaha poplatníka**. Výchozí hodnoty odpovídají běžné firmě a OSVČ, takže je ponechte, pokud se vás netýkají (viz [§ 43.11.10](#431110-situace-ktere-aplikace-v-priznani-neumi)).

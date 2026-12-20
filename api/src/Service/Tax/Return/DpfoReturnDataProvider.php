@@ -143,7 +143,7 @@ final class DpfoReturnDataProvider
         }
 
         $closing = $accountingMode === 'tax_evidence' ? $this->closing($supplierId, $year) : null;
-        if ($accountingMode === 'tax_evidence' && ($closing === null || $closing['status'] !== 'final')) {
+        if (DpfoTaxEvidenceRule::declaresTaxEvidence($accountingMode, $expenseMode) && ($closing === null || $closing['status'] !== 'final')) {
             $blockingIssues[] = ['key' => 'tax_evidence_closing', 'message' => 'Roční uzávěrka daňové evidence není dokončená.'];
         }
         $increase = round((float) ($closing['adjustments']['increase'] ?? 0), 2);

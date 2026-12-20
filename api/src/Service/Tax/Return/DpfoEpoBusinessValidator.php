@@ -141,7 +141,7 @@ final class DpfoEpoBusinessValidator
         }
 
         $closing = $s7['closing'] ?? null;
-        if (($s7['accounting_mode'] ?? '') === 'tax_evidence') {
+        if (DpfoTaxEvidenceRule::declaresTaxEvidence((string) ($s7['accounting_mode'] ?? ''), (string) ($s7['expense_mode'] ?? ''))) {
             if (!is_array($closing) || ($closing['status'] ?? '') !== 'final') {
                 $errors[] = 'DPFO: chybí dokončená roční uzávěrka daňové evidence.';
             } elseif ((array) ($closing['unsupported_cases'] ?? []) !== []) {

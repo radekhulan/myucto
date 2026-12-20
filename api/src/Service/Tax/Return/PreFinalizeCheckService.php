@@ -274,7 +274,7 @@ final class PreFinalizeCheckService
             'overrideable' => false, 'value' => $modeConflict === null ? null : ['message' => $modeConflict]];
 
         $closing = is_array($podklady['closing'] ?? null) ? $podklady['closing'] : null;
-        $closingOk = ($podklady['accounting_mode'] ?? '') !== 'tax_evidence'
+        $closingOk = !DpfoTaxEvidenceRule::declaresTaxEvidence((string) ($podklady['accounting_mode'] ?? ''), (string) ($podklady['expense_mode'] ?? ''))
             || ($closing !== null && ($closing['status'] ?? '') === 'final' && (array) ($closing['unsupported_cases'] ?? []) === []);
         $checks[] = ['key' => 'tax_evidence_closing', 'severity' => 'warning', 'ok' => $closingOk,
             'overrideable' => false, 'value' => $closing];

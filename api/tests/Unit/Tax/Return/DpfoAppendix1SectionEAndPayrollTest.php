@@ -266,4 +266,31 @@ final class DpfoAppendix1SectionEAndPayrollTest extends TestCase
             static fn (string $w): bool => str_contains($w, 'kc_dpfmz18'),
         ));
     }
+
+    /**
+     * Paušalista s peněžním deníkem a dokončenou uzávěrkou: tabulka § 7b (VetaU) do podání
+     * nepatří, Příloha č. 1 nemá uc_soust. Zkušební EPO jinak hlásí kritickou chybu K „Je
+     * vyplněna tabulka pro daňovou evidenci a v Příloze č. 1 není označeno, že poplatník vede
+     * daňovou evidenci." (XSD vyd7proc: daňová evidence a výdaje procentem se vylučují).
+     */
+    public function testFlatRateTaxpayerDoesNotSendTaxEvidenceTable(): void
+    {
+        $calc = (new DpfoReturnCalculator())->compute(
+            ['s7_income' => 500000, 's7_expenses' => 300000, 'expense_mode' => 'pausal', 'expense_rate' => 60,
+                'accounting_mode' => 'tax_evidence', 'closing' => $this->closing(), 'payroll_gross' => 100000.0],
+            ['tax_paid_advances' => 0],
+            [],
+            TaxConstants::forYear(2025),
+        );
+        $result = (new DpfoXmlBuilder())->build($this->sampleSupplier(), 2025, $calc, []);
+
+        self::assertStringNotContainsString('<VetaU', $result['xml']);
+        self::assertStringNotContainsString('uc_soust=', $result['xml']);
+        self::assertStringContainsString('vyd7proc="A"', $result['xml']);
+        self::assertNotEmpty(array_filter($result['warnings'], static fn (string $w): bool => str_contains($w, 'kc_dpfmz18')));
+
+        $actual = $this->build(['accounting_mode' => 'tax_evidence', 'closing' => $this->closing()])['xml'];
+        self::assertStringContainsString('<VetaU', $actual);
+        self::assertStringContainsString('uc_soust="1"', $actual);
+    }
 }

@@ -112,7 +112,7 @@ otevřený zůstatek, daňové zařazení platby se dál řídí pravidly peně�
 5. Každý označený vysoký nákup porovnejte s kartou majetku a daňovými odpisy.
 6. Uzávěrku dokončete.
 
-**Jak poznáte, že je hotovo:** vznikne neměnný snapshot s kontrolním hashem. Jeho stavy se přenesou do `VetaU` Přílohy 1 DPFO a nepeněžní zvýšení či snížení do příslušných řádků.
+**Jak poznáte, že je hotovo:** vznikne neměnný snapshot s kontrolním hashem. Jeho stavy se přenesou do `VetaU` Přílohy 1 DPFO a nepeněžní zvýšení či snížení do příslušných řádků. Uplatňujete-li výdaje procentem z příjmů, tabulka `VetaU` se do přiznání neposílá a uzávěrka finalizaci přiznání neblokuje.
 
 Potřebujete-li podklady opravit, vraťte uzávěrku do rozpracovaného stavu, proveďte opravu a dokončete ji znovu. Podrobnosti jsou
 v [§ 74.9.9](#7499-rocni-uzaverka-danove-evidence).
