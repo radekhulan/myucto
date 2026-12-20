@@ -221,6 +221,46 @@ final class EpoOkecCodebookTest extends TestCase
         self::assertSame([], EpoOkecCodebook::search('xyzzy nic takového', 20, self::at('2026-07-28')));
     }
 
+    /**
+     * Sdělení ČSÚ č. 229/2026 Sb. mění od 1. 1. 2027 jen NÁZVY položek, kódy
+     * zůstávají. Kód musí zůstat aktivní v obou obdobích (bez propustné chyby
+     * 30), název se přepne podle data a našeptávač nesmí kód nabídnout dvakrát.
+     */
+    public function testRenamedItemKeepsCodeAndSwitchesNameOn2027(): void
+    {
+        $old = EpoOkecCodebook::describe('92.00', self::at('2026-12-31'));
+        $new = EpoOkecCodebook::describe('92.00', self::at('2027-01-01'));
+        self::assertNotNull($old);
+        self::assertNotNull($new);
+        self::assertSame('920000', $old['code']);
+        self::assertSame('920000', $new['code']);
+        self::assertSame(EpoOkecCodebook::STATUS_ACTIVE, $old['status']);
+        self::assertSame(EpoOkecCodebook::STATUS_ACTIVE, $new['status']);
+        self::assertSame('Činnosti heren, kasin a sázkových kanceláří', $old['name']);
+        self::assertSame('Provozování hazardních her a sázek', $new['name']);
+        self::assertNull($new['valid_to']);
+
+        foreach (['2026-12-31', '2027-01-01'] as $date) {
+            $hits = array_values(array_filter(
+                EpoOkecCodebook::search('9200', 50, self::at($date)),
+                static fn (array $h): bool => $h['code'] === '920000',
+            ));
+            self::assertCount(1, $hits, "datum $date");
+        }
+        $hit2027 = EpoOkecCodebook::search('hazardních her', 5, self::at('2027-01-01'));
+        self::assertSame('920000', $hit2027[0]['code'] ?? null);
+        self::assertSame([], EpoOkecCodebook::search('hazardních her', 5, self::at('2026-12-31')));
+    }
+
+    /** Podtřída pátá úroveň (84.12.1 → 841210) i třída se zápisem „56.12" dostanou nový název. */
+    public function testRenamedSubclassAndClassResolveToCorrectedName2027(): void
+    {
+        $sub = EpoOkecCodebook::describe('841210', self::at('2027-03-01'));
+        self::assertSame('Regulace činností souvisejících s poskytováním zdravotní péče', $sub['name'] ?? null);
+        $mobile = EpoOkecCodebook::describe('56.12', self::at('2027-03-01'));
+        self::assertSame('Poskytování stravování z mobilních stánků a zařízení', $mobile['name'] ?? null);
+    }
+
     public function testHumanizeNameTurnsCodebookCapsIntoSentence(): void
     {
         self::assertSame('Činnosti reklamních agentur', EpoOkecCodebook::humanizeName('ČINNOSTI REKLAMNÍCH AGENTUR'));

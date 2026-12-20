@@ -29,6 +29,12 @@ use DateTimeImmutable;
  *     (např. 620200 „poradenství v IT" nahradilo 622000). Kód správné
  *     šířky tedy může být přesto odmítnut, protože EXPIROVAL — přesně
  *     to je pozadí issue #157.
+ *   - Sdělení ČSÚ č. 229/2026 Sb. mění od 1. 1. 2027 názvy 50 položek
+ *     CZ-NACE, kódy zůstávají. Portál tuto revizi zatím nezveřejnil, proto
+ *     snapshot nese 24 dotčených šestimístných kódů ručně jako dvojici řádků
+ *     (původní název do 2026-12-31, nový od 2027-01-01) podle systematické
+ *     části ČSÚ. Než `download-okec` snapshot přepíše, ověř v `--dry-run`,
+ *     že portál nové názvy už publikuje, jinak by zmizely.
  */
 final class EpoOkecCodebook
 {
