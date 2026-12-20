@@ -1386,7 +1386,9 @@
         "2480_invoice_pdf_ean_unit_gross_and_description_suggest.sql",
         "2481_other_item_installment_deductible_interest.sql",
         "2482_cnb_repo_rates_2026_2027.sql",
-        "2483_tax_profile_student_preschool_2027.sql"
+        "2483_vat_classification_kh_bad_debt_2027.sql",
+        "2484_tax_profile_student_preschool_2027.sql",
+        "2485_oss_member_state_rates_2026_2027.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -33011,7 +33013,7 @@
                 "fk_vatcls_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE RESTRICT"
             },
             "checks": {
-                "chk_vatcls_kh_bad_debt": "`kh_bad_debt` is null or `kh_bad_debt` in ('N','P')",
+                "chk_vatcls_kh_bad_debt": "`kh_bad_debt` is null or `kh_bad_debt` in ('N','P','L','F','S')",
                 "chk_vatcls_kh_regime_code": "`kh_regime_code` is null or `kh_regime_code` in ('0','1','2')"
             }
         },
