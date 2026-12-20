@@ -52,6 +52,7 @@ use MyInvoice\Service\Pos\PosTerminalService;
 use MyInvoice\Service\Stock\StockLevelService;
 use MyInvoice\Tests\Support\ScriptedEetTransport;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Clock\ClockInterface;
@@ -2022,11 +2023,26 @@ final class QuickReceiptTest extends TestCase
         self::assertSame('-102.00', $this->scalar("SELECT SUM(amount_to_pay) FROM invoices WHERE supplier_id = ? AND invoice_type = 'credit_note'", [$this->supplierId]));
     }
 
-    public function testPosPartialReturnRestoresOriginalStockAtOriginalCost(): void
+    public static function posStockAccountingModes(): iterable
     {
-        $this->db->pdo()->prepare("UPDATE supplier SET stock_enabled = 1, stock_auto_issue = 1,
+        yield 'daňová evidence' => [false];
+        yield 'způsob A' => [true];
+    }
+
+    #[DataProvider('posStockAccountingModes')]
+    public function testPosPartialReturnRestoresOriginalStockAtOriginalCost(bool $methodA): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET stock_enabled = 1, stock_auto_issue = 1,
             stock_fifo_from = '2026-11-01', stock_fifo_opening_basis = 'book' WHERE id = ?")
             ->execute([$this->supplierId]);
+        if ($methodA) {
+            $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry', accounting_enabled = 1, stock_method = 'A' WHERE id = ?")
+                ->execute([$this->supplierId]);
+            $pdo->prepare("INSERT INTO stock_accounting_methods (supplier_id, starts_on, method) VALUES (?, '2026-01-01', 'A')")
+                ->execute([$this->supplierId]);
+            $this->container->get(AccountingPeriodRepository::class)->create($this->supplierId, 2026, '2026-01-01', '2026-12-31');
+        }
         $warehouse = $this->container->get(WarehouseRepository::class)->insert($this->supplierId, [
             'code' => 'POS-TEST', 'name' => 'Syntetický sklad', 'is_default' => true, 'is_active' => true,
         ]);
@@ -2066,6 +2082,13 @@ final class QuickReceiptTest extends TestCase
         self::assertSame('250.00', $report['margin']['summary']['revenue_czk']);
         self::assertSame('50.00', $report['margin']['summary']['cost_czk']);
         self::assertSame('200.00', $report['margin']['summary']['gross_profit_czk']);
+        $stmt = $pdo->prepare("SELECT a.account_code, SUM(IF(l.side = 'debit', l.amount, -l.amount))
+            FROM journal_entries e JOIN journal_entry_lines l ON l.supplier_id = e.supplier_id AND l.entry_id = e.id
+            JOIN chart_of_accounts a ON a.supplier_id = l.supplier_id AND a.id = l.account_id
+            WHERE e.supplier_id = ? AND e.source_type = 'stock'
+            GROUP BY a.account_code ORDER BY a.account_code");
+        $stmt->execute([$this->supplierId]);
+        self::assertSame($methodA ? [131 => '-200.00', 132 => '150.00', 504 => '50.00'] : [], $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
     }
 
     public function testPosCampaignUsesBothPragueDayBoundariesAndCompletesEarlierPayment(): void

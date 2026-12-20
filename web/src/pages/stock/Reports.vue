@@ -21,6 +21,7 @@ import { catalogJobsApi, type CatalogJob, type ValuationJobResult, type Valuatio
 import CatalogJobProgress from '@/components/stock/CatalogJobProgress.vue'
 import FifoMarginLine from '@/components/stock/FifoMarginLine.vue'
 import FifoMarginSummary from '@/components/stock/FifoMarginSummary.vue'
+import StockReconciliationPanel from '@/components/stock/StockReconciliationPanel.vue'
 import StockValuationMethodBadge from '@/components/stock/StockValuationMethodBadge.vue'
 
 const { t } = useI18n()
@@ -457,6 +458,9 @@ const valuationMethod = computed(() => {
       <h1 class="text-2xl font-semibold">{{ t('stock.reports.title') }}</h1>
       <StockValuationMethodBadge v-if="valuationMethod && !loading" :valuation-method="valuationMethod" />
     </div>
+
+    <StockReconciliationPanel v-if="suppliers.currentSupplier?.accounting_mode === 'double_entry' && auth.canRead('accounting')"
+      :key="suppliers.currentSupplier.id" :initial-date="typeof route.query.reconciliation === 'string' ? route.query.reconciliation : undefined" />
 
     <!-- Taby -->
     <div class="flex gap-1 border-b border-neutral-200 overflow-x-auto mb-4">

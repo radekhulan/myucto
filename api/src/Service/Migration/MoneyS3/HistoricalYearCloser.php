@@ -394,7 +394,9 @@ final class HistoricalYearCloser
 
         $state = $this->closing->state($supplierId, $periodId);
         if (!empty($state['stock_step_required'])) {
-            throw new MoneyS3Exception('stock_step_required', 'rok vyžaduje krok Zásoby.');
+            throw new MoneyS3Exception('stock_step_required', ($state['stock_method'] ?? 'B') === 'A'
+                ? 'rok vyžaduje kontrolu zásob způsobu A. Ověřte sklad a převzatý deník v nabídce Sklad → Sestavy.'
+                : 'rok vyžaduje krok Zásoby.');
         }
         $skip = self::SKIPPED_STEPS;
         if (!empty($state['depreciation_step_required'])) {

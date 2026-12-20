@@ -40,6 +40,7 @@ use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks;
 use MyInvoice\Service\PurchaseInvoice\PurchaseItemReferenceException;
 use MyInvoice\Service\PurchaseInvoice\PurchaseVatTreatment;
 use MyInvoice\Service\PurchaseInvoice\PurchaseVatTreatmentConflict;
+use MyInvoice\Service\Stock\StockAcquisitionCostService;
 use MyInvoice\Service\PurchaseInvoice\VendorNumberDuplicates;
 use MyInvoice\Service\Vat\PurchaseFiledVatPeriod;
 use MyInvoice\Service\Validation\PurchaseInvoiceValidation;
@@ -79,6 +80,7 @@ final class UpdatePurchaseInvoiceAction
         private readonly PurchaseFiledVatPeriod $filedPeriods,
         private readonly NumberSeriesSelection $numberSeries,
         private readonly \MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService $approvals,
+        private readonly StockAcquisitionCostService $stockCosts,
     ) {}
 
     /**
@@ -384,6 +386,7 @@ final class UpdatePurchaseInvoiceAction
         $ownTransaction = !$pdo->inTransaction();
         if ($ownTransaction) $pdo->beginTransaction();
         try {
+            $stockBefore = $this->stockCosts->purchaseInvoiceStockSnapshot($supplierId, $id);
             // Optimistický zámek (L1): pro klienta UPDATE podmíněný booked_at IS NULL —
             // účetní mohla doklad zaúčtovat mezi guard-checkem a zápisem.
             $requireUnbooked = RequestAuthorization::isClientType($request);
@@ -467,6 +470,13 @@ final class UpdatePurchaseInvoiceAction
                     is_array($body['vat_allocations']) ? $body['vat_allocations'] : [],
                 );
             }
+            if ($stockBefore !== []) {
+                $stockAfter = $this->stockCosts->purchaseInvoiceStockSnapshot($supplierId, $id);
+                if ($stockAfter !== $stockBefore) {
+                    throw new PurchaseItemReferenceException(PurchaseItemReferenceException::RECEIVED,
+                        'Změna by ovlivnila pořízení již přijatých zásob. Nejdříve vypořádejte navázanou příjemku.');
+                }
+            }
             $this->repo->reprefixVarsymbol($id, $supplierId);
             $this->clients->markAsVendor((int) $vendor['id'], $supplierId);
             if ($existing['status'] === 'draft'
@@ -474,6 +484,12 @@ final class UpdatePurchaseInvoiceAction
                 $this->approvals->onDraftChanged($supplierId, $id, isset($user['id']) ? (int) $user['id'] : null);
             }
             if ($ownTransaction) $pdo->commit();
+        } catch (PostingException $e) {
+            if (!$ownTransaction) {
+                throw $e;
+            }
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (PurchaseItemReferenceException $e) {
             if (!$ownTransaction && $request->getAttribute(\MyInvoice\Action\Accounting\DraftPostingPreviewAction::ATTR) !== true) {
                 throw $e;

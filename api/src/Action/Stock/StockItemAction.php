@@ -487,6 +487,10 @@ final class StockItemAction
         }
         $expectedVersion = RequestAuthorization::isClientType($request) ? (int) ($body['row_version'] ?? 0) : null;
         if (!$this->items->update($supplierId, $id, $data, $expectedVersion)) {
+            if ($data['item_type'] !== $existing['item_type'] && $this->items->isAccountingTypeLocked($supplierId, $id)) {
+                return Json::error($response, 'stock_accounting_item_type_locked',
+                    'Druh zásoby nelze změnit po jejím zachycení ve skladové evidenci způsobu A.', 409);
+            }
             return Json::error($response, 'version_conflict', 'Skladová karta se změnila; načtěte ji znovu.', 409);
         }
         if (!RequestAuthorization::isClientType($request)) $this->items->updatePostingAccounts($supplierId, $id, $accounts);

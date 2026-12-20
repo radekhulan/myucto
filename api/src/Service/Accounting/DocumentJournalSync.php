@@ -9,6 +9,7 @@ use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Service\Ai\AiPostingOverrideResolver;
+use MyInvoice\Service\PurchaseInvoice\PurchaseItemReferences;
 
 /**
  * DocumentJournalSync — konzistenční brána mezi dokladem a účetním deníkem (audit
@@ -53,6 +54,9 @@ final class DocumentJournalSync
      */
     public function onDelete(int $supplierId, string $sourceType, int $sourceId, array $meta = []): void
     {
+        if ($sourceType === 'purchase_invoice') {
+            PurchaseItemReferences::guardStockAcquisitionCancellation($this->db->pdo(), $supplierId, $sourceId);
+        }
         $this->reverseActive($supplierId, $sourceType, $sourceId, $meta, detachRemaining: true);
     }
 
@@ -86,6 +90,9 @@ final class DocumentJournalSync
      */
     public function onCancel(int $supplierId, string $sourceType, int $sourceId, array $meta = []): void
     {
+        if ($sourceType === 'purchase_invoice') {
+            PurchaseItemReferences::guardStockAcquisitionCancellation($this->db->pdo(), $supplierId, $sourceId);
+        }
         $this->reverseActive($supplierId, $sourceType, $sourceId, $meta, detachRemaining: false);
     }
 

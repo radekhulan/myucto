@@ -93,7 +93,7 @@ final class StockReceiptService
         }
 
         $costContext = $this->costs->context($supplierId, $pi);
-        $received   = $this->docs->receivedQtyByPurchaseInvoiceItem($supplierId, $piId);
+        $received = $this->receivedQty($supplierId, $piId, $costContext['stock_a']);
 
         $stockLines    = [];
         $unmatchedLines = [];
@@ -102,9 +102,12 @@ final class StockReceiptService
         // jen když faktura nemá jiný skladový řádek.
         $unclassifiedLines = [];
         $costCandidates = [];
-        $items = $this->purchaseInvoiceItems($supplierId, $piId, $this->ownGoodsCards($supplierId, $cardOverrides));
+        $items = $this->purchaseInvoiceItems($supplierId, $piId, $costContext['stock_a'], $this->ownGoodsCards($supplierId, $cardOverrides));
         $codeHolders = $this->matcher->cardsHoldingCodes($supplierId, (int) $pi['vendor_id'], array_column($items, 'seller_item_code'));
         foreach ($items as $it) {
+            if ($costContext['stock_a'] && ((float) $it['quantity'] <= 0.0 || !empty($it['advance_purchase_invoice_id']))) {
+                continue;
+            }
             $holders = $codeHolders[mb_strtolower(trim((string) $it['seller_item_code']))] ?? [];
             // Množství řádku v ZÁKLADNÍ jednotce karty (balení 10 KT = 80 ks);
             // příjemka i „zbývá přijmout" se počítají v něm.
@@ -169,11 +172,13 @@ final class StockReceiptService
                     }
                 }
                 $base = $this->costs->amount($costContext, $it);
-                $costCandidates[] = [
-                    'purchase_invoice_item_id' => (int) $it['id'],
-                    'description'              => (string) $it['description'],
-                    'amount'                   => number_format($base, 2, '.', ''),
-                ];
+                if (!$costContext['stock_a'] || ($base > 0.0 && (int) $it['is_fixed_asset'] === 0)) {
+                    $costCandidates[] = [
+                        'purchase_invoice_item_id' => (int) $it['id'],
+                        'description'              => (string) $it['description'],
+                        'amount'                   => number_format($base, 2, '.', ''),
+                    ];
+                }
             }
         }
 
@@ -247,8 +252,9 @@ final class StockReceiptService
             }
 
             $costContext = $this->costs->context($supplierId, $pi);
-            $piItemsById = $this->purchaseInvoiceItemsById($supplierId, $piId);
-            $received    = $this->docs->receivedQtyByPurchaseInvoiceItem($supplierId, $piId);
+            $stockA = StockAccountingMethod::isA($this->db->pdo(), $supplierId, $docDate, true);
+            $piItemsById = $this->purchaseInvoiceItemsById($supplierId, $piId, $stockA);
+            $received = $this->receivedQty($supplierId, $piId, $stockA);
             $earlierCards = $this->docs->receiptCardsByPurchaseInvoiceItem($supplierId, $piId);
 
             if (!$canWriteCards) {
@@ -277,6 +283,11 @@ final class StockReceiptService
                     throw new StockException('invalid_document', 'Řádek musí mít přiřazenou skladovou kartu.', 422, [
                         'purchase_invoice_item_id' => $piItemId,
                     ]);
+                }
+                if ($stockA && ($costContext['acquisition'][$piItemId]['stock_item_id'] ?? null) !== $stockItemId) {
+                    throw new StockException('stock_acquisition_conflict',
+                        'U způsobu A nejprve přiřaďte stejnou skladovou kartu přímo na položce faktury nebo na její objednávce.', 409,
+                        ['purchase_invoice_item_id' => $piItemId]);
                 }
                 // Přijaté množství je v jednotce karty dřívější příjemky: na jinou kartu by se sčítaly různé jednotky.
                 $otherCards = array_values(array_diff($earlierCards[$piItemId] ?? [], [$stockItemId]));
@@ -308,12 +319,17 @@ final class StockReceiptService
                     ]);
                 }
 
-                if (isset($rl['unit_cost']) && $rl['unit_cost'] !== '' && $rl['unit_cost'] !== null) {
+                if (!$stockA && isset($rl['unit_cost']) && $rl['unit_cost'] !== '' && $rl['unit_cost'] !== null) {
                     $unitCost = (float) $rl['unit_cost'];
                 } else {
                     // Pořizovací cena za ZÁKLADNÍ jednotku: hodnota řádku se nemění,
                     // jen se rozloží na množství v základní jednotce.
                     $unitCost = $this->costs->unitCost($costContext, ['quantity' => $piItem['base_quantity']] + $piItem);
+                }
+
+                if ($stockA) {
+                    $received[$piItemId] = $already + $qty;
+                    $earlierCards[$piItemId] = [$stockItemId];
                 }
 
                 $remember = ($rl['remember_seller_code'] ?? false) === true && $piItem['seller_item_code'] !== null;
@@ -380,6 +396,17 @@ final class StockReceiptService
     // ── čtení PF (přímý SQL, tenant-scoped, jen SELECT) ─────────────────────────
 
     /** @return array<string,mixed>|null */
+    private function receivedQty(int $supplierId, int $invoiceId, bool $stockA): array
+    {
+        if (!$stockA) {
+            return $this->docs->receivedQtyByPurchaseInvoiceItem($supplierId, $invoiceId);
+        }
+        return array_map(
+            static fn (array $used): string => StockValuation::tToDecimal($used['qty']),
+            StockPurchaseMatchingService::usedInvoiceItems($this->db->pdo(), $supplierId, $invoiceId),
+        );
+    }
+
     private function findPurchaseInvoice(int $supplierId, int $piId): ?array
     {
         $stmt = $this->db->pdo()->prepare(
@@ -419,20 +446,22 @@ final class StockReceiptService
      * @param array<int,int> $cardOverrides purchase_invoice_item_id => vybraná karta
      * @return list<array<string,mixed>>
      */
-    private function purchaseInvoiceItems(int $supplierId, int $piId, array $cardOverrides = []): array
+    private function purchaseInvoiceItems(int $supplierId, int $piId, bool $stockA, array $cardOverrides = []): array
     {
         $stmt = $this->db->pdo()->prepare(
-            'SELECT pii.id, pii.order_index, pii.stock_item_id, pii.purchase_order_line_id, pii.description,
+            'SELECT pii.id, pii.order_index, COALESCE(pii.stock_item_id, pol.stock_item_id) AS stock_item_id,
+                    pii.purchase_order_line_id, pii.advance_purchase_invoice_id, pii.description,
                     pii.quantity, pii.unit, pii.total_without_vat, pii.total_with_vat, si.item_type,
                     pii.seller_item_code, pii.item_ean, pii.expense_kind, pii.is_fixed_asset, pi.vendor_id,
                     pii.intrastat_cn8_code, pii.intrastat_country_of_origin
                FROM purchase_invoice_items pii
                JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
-          LEFT JOIN stock_items si ON si.id = pii.stock_item_id AND si.supplier_id = pi.supplier_id
+          LEFT JOIN purchase_order_lines pol ON ? = 1 AND pol.supplier_id = pi.supplier_id AND pol.id = pii.purchase_order_line_id
+          LEFT JOIN stock_items si ON si.id = COALESCE(pii.stock_item_id, pol.stock_item_id) AND si.supplier_id = pi.supplier_id
               WHERE pi.supplier_id = ? AND pii.purchase_invoice_id = ? AND ' . InvoiceItemKind::sqlAmountLine('pii') . '
               ORDER BY pii.order_index ASC, pii.id ASC'
         );
-        $stmt->execute([$supplierId, $piId]);
+        $stmt->execute([$stockA ? 1 : 0, $supplierId, $piId]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
         // Párování se počítá při čtení a na řádek faktury se nezapisuje: nemění účtování
         // dokladu a řádek se spáruje i podle karty nebo kódu doplněného až po importu.
@@ -470,10 +499,10 @@ final class StockReceiptService
     }
 
     /** @return array<int,array<string,mixed>> keyed by purchase_invoice_item_id */
-    private function purchaseInvoiceItemsById(int $supplierId, int $piId): array
+    private function purchaseInvoiceItemsById(int $supplierId, int $piId, bool $stockA): array
     {
         $out = [];
-        foreach ($this->purchaseInvoiceItems($supplierId, $piId) as $it) {
+        foreach ($this->purchaseInvoiceItems($supplierId, $piId, $stockA) as $it) {
             $out[(int) $it['id']] = $it;
         }
         return $out;

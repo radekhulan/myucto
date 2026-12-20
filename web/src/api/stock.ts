@@ -842,6 +842,8 @@ export interface StockDocument {
   stock_take_id: number | null
   /** Úloha importu historie skladu, která doklad převzala (převzatý doklad nejde stornovat). */
   history_import_job_id?: number | null
+  accounting_purpose?: string | null
+  accounting_revision?: number
   journal_entry_id: number | null
   reversal_document_id: number | null
   status: StockDocStatus
@@ -867,7 +869,19 @@ export interface StockDocument {
   warnings?: string[]
 }
 
+export type StockReconciliation = { method: 'B'; as_of: string } | {
+  method: 'A'
+  as_of: string
+  ok: boolean
+  rows: Record<string, { account: string; stock: number; book: number; difference: number; accounts: Record<string, number> }>
+  pending: Record<string, number>
+  missing: { id: number; doc_number: string; doc_date: string }[]
+  items: { code: string; document_no: string | null; entry_date: string; purchase_invoice_id: number | null; document_id: number | null; balance: string }[]
+  has_more: boolean
+}
+
 export interface StockDocumentPayload {
+  accounting_purpose?: string | null
   doc_type: StockDocType
   origin?: Exclude<StockDocOrigin, 'serial_assignment'>
   doc_date: string
@@ -1516,6 +1530,10 @@ export const stockApi = {
   closeCycleCount: (id: number) => api.post<StockCycleCount>(`/stock/cycle-counts/${id}/close`).then(r => r.data),
 
   // ── Sestavy ─────────────────────────────────────────────────────────────
+  accountingCalendar: () =>
+    api.get<{ starts_on: string; method: 'A' | 'B' }[]>('/stock/accounting-calendar').then(r => r.data),
+  reconcile: (date: string) =>
+    api.get<StockReconciliation>('/stock/reports/accounting', { params: { date } }).then(r => r.data),
   reportStatus: (filters: StockStatusFilters = {}) =>
     api.get<StockStatusReport>('/stock/reports/status', { params: toParams(filters) }).then(r => r.data),
   reportValuation: (filters: { date?: string; warehouse_id?: number } = {}) =>

@@ -121,6 +121,7 @@ const stockNetDiff = computed(() => stockSurplusTotal.value - stockShortageTotal
  * se jako netýkající se / auto-skipped a uzavření knih neblokuje — analogicky odpisům.
  */
 const depreciationRequired = computed(() => state.value?.depreciation_step_required !== false)
+const methodA = computed(() => state.value?.stock_method === 'A')
 const stockRequired = computed(() => state.value?.stock_step_required !== false)
 // Uzávěrka zásob je v pořadí až za daní z příjmů, ale mění náklady (způsob B odúčtuje
 // konečný stav z 501/504) — dokud neproběhla, je dopočtený základ daně předběžný.
@@ -854,9 +855,12 @@ function revertProfitDistribution() {
 // Zaúčtování/přepočet konečného stavu zásob k rozvahovému dni. Idempotentní
 // (re-run = in-place rewrite), takže tlačítko slouží i jako „přepočítat náhled".
 // Spouští se VÝHRADNĚ akcí uživatele (žádné auto-run).
+const stockReview = ref('')
 function bookStock() {
-  mutate(() => closingApi.runStep(periodId, 'stock', { row_version: rowVersion.value }),
-    t('accounting.closing.stock.posted'))
+  mutate(() => closingApi.runStep(periodId, 'stock', {
+    row_version: rowVersion.value, ...(methodA.value ? { note: stockReview.value.trim() } : {}),
+  }),
+    methodA.value ? t('stock.perpetual.posted') : t('accounting.closing.stock.posted'))
 }
 function revertStock() {
   if (!confirm(t('accounting.closing.revert.confirm'))) return
@@ -1061,7 +1065,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
       <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-5 space-y-4 min-w-0">
         <div>
           <h2 class="text-lg font-semibold">{{ t(`accounting.closing.steps.${selected}.title`) }}</h2>
-          <p class="text-sm text-neutral-500 mt-0.5">{{ t(selected === 'deferred_tax' && state.accounting_framework !== 'cz_504'
+          <p v-if="selected !== 'stock' || !methodA" class="text-sm text-neutral-500 mt-0.5">{{ t(selected === 'deferred_tax' && state.accounting_framework !== 'cz_504'
             ? 'accounting.closing.steps.deferred_tax.description_500'
             : `accounting.closing.steps.${selected}.description`) }}</p>
         </div>
@@ -1809,7 +1813,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                    způsobem B se konečný stav zásob odúčtuje z 501/504, takže základ daně
                    po ní může být úplně jiný (i ztráta → zisk). Dokud krok neproběhl, je
                    dopočet z účetnictví předběžný a nesmí vypadat jako hotové číslo. -->
-              <div v-if="stockStepPending" class="rounded-md bg-warning-50 px-3 py-2 text-warning-800">
+              <div v-if="stockStepPending && !methodA" class="rounded-md bg-warning-50 px-3 py-2 text-warning-800">
                 {{ t('accounting.closing.income_tax.stock_pending') }}
               </div>
               <div v-else class="text-neutral-500">{{ t('accounting.closing.income_tax.no_return') }}</div>
@@ -1904,7 +1908,18 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
             {{ t('accounting.closing.stock.needs_closing') }}
           </div>
           <template v-else>
-            <p class="text-sm text-neutral-600">{{ t('accounting.closing.stock.hint') }}</p>
+            <p v-if="methodA" class="text-sm text-neutral-600">
+              {{ t('stock.perpetual.closing') }}
+              <RouterLink v-if="auth.canRead('stock')" class="text-primary-700 underline" :to="{ name: 'stock-reports', query: { reconciliation: state.period.ends_on } }">
+                {{ t('stock.perpetual.check') }}
+              </RouterLink>
+            </p>
+            <p v-else class="text-sm text-neutral-600">{{ t('accounting.closing.stock.hint') }}</p>
+            <p v-if="methodA && stockPayload?.review_note" class="text-sm">{{ stockPayload.review_note }}</p>
+            <label v-if="methodA && isClosing" class="block text-sm">
+              {{ t('stock.perpetual.review') }}
+              <textarea v-model="stockReview" maxlength="1000" rows="2" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface px-3 py-2" />
+            </label>
 
             <template v-if="stockTotals">
               <!-- Konečný stav zásob k rozvahovému dni -->
@@ -1923,17 +1938,17 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                   </thead>
                   <tbody class="divide-y divide-neutral-100">
                     <tr>
-                      <td class="px-3 py-1.5">{{ t('accounting.closing.stock.type_material') }}</td>
+                      <td class="px-3 py-1.5">{{ methodA ? t('stock.perpetual.material') : t('accounting.closing.stock.type_material') }}</td>
                       <td class="px-3 py-1.5 text-right font-mono">{{ stockTotals.closing_qty?.material ?? 0 }}</td>
                       <td class="px-3 py-1.5 text-right font-mono">{{ formatMoney(stockTotals.closing.material) }}</td>
                     </tr>
                     <tr>
-                      <td class="px-3 py-1.5">{{ t('accounting.closing.stock.type_goods') }}</td>
+                      <td class="px-3 py-1.5">{{ methodA ? t('stock.perpetual.goods') : t('accounting.closing.stock.type_goods') }}</td>
                       <td class="px-3 py-1.5 text-right font-mono">{{ stockTotals.closing_qty?.goods ?? 0 }}</td>
                       <td class="px-3 py-1.5 text-right font-mono">{{ formatMoney(stockTotals.closing.goods) }}</td>
                     </tr>
                     <tr>
-                      <td class="px-3 py-1.5">{{ t('accounting.closing.stock.type_product') }}</td>
+                      <td class="px-3 py-1.5">{{ methodA ? t('stock.perpetual.product') : t('accounting.closing.stock.type_product') }}</td>
                       <td class="px-3 py-1.5 text-right font-mono">{{ stockTotals.closing_qty?.product ?? 0 }}</td>
                       <td class="px-3 py-1.5 text-right font-mono">{{ formatMoney(stockTotals.closing.product) }}</td>
                     </tr>
@@ -1984,17 +1999,17 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                 </div>
               </div>
             </template>
-            <EmptyState v-else dense accent="neutral" icon="warehouse" :title="t('accounting.closing.stock.no_data')" />
+            <EmptyState v-else-if="!methodA" dense accent="neutral" icon="warehouse" :title="t('accounting.closing.stock.no_data')" />
 
             <!-- Akce (manuální — žádné auto-run) -->
             <div class="flex flex-wrap gap-2 border-t border-neutral-200 pt-3">
               <button v-if="isClosing" @click="bookStock" :disabled="busy" :class="btnFilled('primary')">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-                {{ t('accounting.closing.stock.post') }}
+                {{ methodA ? t('stock.perpetual.post') : t('accounting.closing.stock.post') }}
               </button>
               <button v-if="state.can_revert_stock && auth.canWrite('accounting.periods.close')" @click="revertStock" :disabled="busy" :class="btnOutline('danger')">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.uturn" /></svg>
-                {{ t('accounting.closing.stock.revert') }}
+                {{ methodA ? t('stock.perpetual.revert') : t('accounting.closing.stock.revert') }}
               </button>
             </div>
             <div v-if="step('stock')?.status === 'done'" class="text-sm text-success-600">

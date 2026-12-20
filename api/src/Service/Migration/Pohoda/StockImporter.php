@@ -36,7 +36,7 @@ use MyInvoice\Service\Stock\StockItemPackagingService;
  * a výrobu MyÚčto nevede, převod je jen vyjmenuje); textová položka a souprava se nepřevádějí.
  *
  * Počáteční stav jde jednou příjemkou za sklad ({@see MigratedStockOpening}), bez zápisu
- * v deníku: hodnotu zásob nese převedený deník (způsob B), sklad se promítne uzávěrkou.
+ * v deníku. Hodnotu zásob nese převedený deník.
  * Každý řádek stavu, karta, sklad, ceník a kategorie mají záznam v mapě převodu, takže
  * opakovaný převod nic nezdvojí ani nepřepíše.
  *
@@ -399,6 +399,7 @@ final class StockImporter
         }
         if ($value > 0) {
             $p->count(self::STEP, 'opening_value', round($value / 100, 2));
+            $p->info(self::STEP, 'stock_opening_method', 'Převzaté příjemky nevytvořily nové pořízení. Způsob účtování se importem nemění. U způsobu A otevřete Sklad → Sestavy. Shodu s deníkem ověřte v oddílu Kontrola způsobu A.');
         }
     }
 

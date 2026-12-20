@@ -408,7 +408,7 @@ final class FinancialStatementService
      */
     private function inventoryAdjustment(int $supplierId, array $period, string $asOf, bool $on): ?array
     {
-        return $on && $this->interimInventory->offered($supplierId) ? $this->interimInventory->compute($supplierId, $period, $asOf) : null;
+        return $on && $this->interimInventory->offered($supplierId, $asOf) ? $this->interimInventory->compute($supplierId, $period, $asOf) : null;
     }
 
     /**
@@ -420,9 +420,9 @@ final class FinancialStatementService
      * @param array<string,mixed>|null $inventory výstup {@see InterimInventoryAdjustment::compute()}
      * @return array<string,mixed>|null
      */
-    private function inventoryValuationSummary(int $supplierId, bool $requested, bool $dimension, ?array $inventory): ?array
+    private function inventoryValuationSummary(int $supplierId, string $asOf, bool $requested, bool $dimension, ?array $inventory): ?array
     {
-        if (!$this->interimInventory->offered($supplierId)) {
+        if (!$this->interimInventory->offered($supplierId, $asOf)) {
             return null;
         }
         $status = match (true) {
@@ -533,7 +533,7 @@ final class FinancialStatementService
         if ($deltas !== []) {
             [$raw, $spreadById] = $this->applySpreadToTrialBalance($supplierId, $asOf, $raw, $deltas);
         }
-        $inventorySummary = $this->inventoryValuationSummary($supplierId, $inventoryValuation, $dimension !== null, $inventory);
+        $inventorySummary = $this->inventoryValuationSummary($supplierId, $asOf, $inventoryValuation, $dimension !== null, $inventory);
 
         $sectionOf = function (string $accountCode) use ($map, $sectionByRow): string {
             foreach ($this->mapper->entriesFor($map, $accountCode, null) as $m) {
@@ -1000,7 +1000,7 @@ final class FinancialStatementService
             'values_prev' => $valuesPrev,
             'tax_offset'  => $taxOffsetOn ? $taxOffset : null,
             'accrual_spread' => !$accrualSpread ? null : self::accrualSpreadSummary($spreadOn, $spread, $spreadPrev),
-            'inventory_valuation' => $this->inventoryValuationSummary($supplierId, $inventoryValuation, $dimension !== null, $inventory),
+            'inventory_valuation' => $this->inventoryValuationSummary($supplierId, $asOf, $inventoryValuation, $dimension !== null, $inventory),
         ];
     }
 

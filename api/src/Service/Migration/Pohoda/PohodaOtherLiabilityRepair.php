@@ -77,6 +77,8 @@ final class PohodaOtherLiabilityRepair
         'drobný majetek' => ['small_assets', 'purchase_invoice_id = ?'],
         'skladový doklad' => ['stock_documents', 'purchase_invoice_id = ?'],
         'pořizovací náklady skladu' => ['stock_landed_costs', 'purchase_invoice_id = ?'],
+        'párování skladové příjemky' => ['stock_purchase_matches',
+            'reversed_at IS NULL AND purchase_invoice_item_id IN (SELECT id FROM purchase_invoice_items WHERE purchase_invoice_id = ?)'],
         'tankování' => ['fuelings', 'source_purchase_invoice_id = ?'],
         'účtenka knihy jízd' => ['logbook_fuel_scans', 'purchase_invoice_id = ?'],
         'přeúčtování' => ['accounting_reclassification_items', 'purchase_invoice_id = ?'],

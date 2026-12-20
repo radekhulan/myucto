@@ -36,9 +36,16 @@ final class UnusedAccountingPeriods
      */
     public function blocking(int $supplierId): array
     {
+        $pdo = $this->db->pdo();
+        $stmt = $pdo->prepare('SELECT starts_on FROM stock_accounting_methods WHERE supplier_id = ?' . ($pdo->inTransaction() ? ' LOCK IN SHARE MODE' : ''));
+        $stmt->execute([$supplierId]);
+        $methodStarts = array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN), true);
         $blocking = [];
         foreach ($this->periods->listForTenant($supplierId) as $period) {
             $reasons = $this->usage($supplierId, $period);
+            if (isset($methodStarts[$period['starts_on']])) {
+                $reasons[] = 'stock_accounting_methods';
+            }
             if ($reasons !== []) {
                 $blocking[] = [
                     'fiscal_year' => (int) $period['fiscal_year'],

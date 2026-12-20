@@ -19,26 +19,47 @@ final class StockFifoAccountingService
         private readonly AccountingPeriodProvisioner $provisioner,
     ) {}
 
-    /**
-     * První zámek firmy u skladové operace. U firmy s účetním FIFO bere rovnou období
-     * (sdíleně) a firmu výhradně, aby se sdílený zámek firmy později nepovyšoval na
-     * výhradní a sklad se nezamykal před firmou (deadlock souběžných pohybů).
-     */
-    public static function lockSupplierForStock(PDO $pdo, int $supplierId, ?string $date = null): void
+    public static function lockSupplierForStock(PDO $pdo, int $supplierId, ?string $date = null, bool $requireExclusive = false): bool
     {
-        $stmt = $pdo->prepare('SELECT stock_fifo_accounting_from FROM supplier WHERE id = ?');
-        $stmt->execute([$supplierId]);
-        $start = $stmt->fetchColumn();
-        if (!is_string($start)) {
-            return;
+        return self::lockStockContext($pdo, $supplierId, $date, $requireExclusive) !== null;
+    }
+
+    private static function lockStockContext(PDO $pdo, int $supplierId, ?string $date, bool $requireExclusive): ?array
+    {
+        $known = self::stockContext($pdo, $supplierId);
+        if ($known === null) return null;
+
+        $hasMethodA = (bool) $known['has_method_a'];
+        $start = $known['stock_fifo_accounting_from'];
+        $exclusive = $hasMethodA || $start !== null || $requireExclusive;
+        if ($exclusive) {
+            $from = $hasMethodA ? null : ($start === null || ($date !== null && $date < $start) ? $date : $start);
+            self::lockPeriods($pdo, $supplierId, $from, $hasMethodA);
         }
-        $periods = $pdo->prepare('SELECT id FROM accounting_periods
-            WHERE supplier_id = ? AND ends_on >= ? ORDER BY starts_on, id LOCK IN SHARE MODE');
-        $periods->execute([$supplierId, $date !== null && $date < $start ? $date : $start]);
-        $periods->fetchAll(PDO::FETCH_COLUMN);
-        $supplier = $pdo->prepare('SELECT id FROM supplier WHERE id = ? FOR UPDATE');
-        $supplier->execute([$supplierId]);
-        $supplier->fetchAll(PDO::FETCH_COLUMN);
+        $current = self::stockContext($pdo, $supplierId, $exclusive ? ' FOR UPDATE' : ' LOCK IN SHARE MODE');
+        if ($current !== null && ((!$hasMethodA && (bool) $current['has_method_a'])
+            || ($start === null && $current['stock_fifo_accounting_from'] !== null))) {
+            throw new StockException('fifo_accounting_retry', 'Během pohybu se změnil způsob účtování nebo ocenění zásob. Zopakujte operaci.', 409);
+        }
+        return $current;
+    }
+
+    private static function stockContext(PDO $pdo, int $supplierId, string $lock = ''): ?array
+    {
+        $stmt = $pdo->prepare("SELECT s.stock_fifo_accounting_from, EXISTS (
+            SELECT 1 FROM stock_accounting_methods m WHERE m.supplier_id = s.id AND m.method = 'A'"
+            . ($lock === '' ? '' : ' LOCK IN SHARE MODE') . ') AS has_method_a FROM supplier s WHERE s.id = ?' . $lock);
+        $stmt->execute([$supplierId]);
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    private static function lockPeriods(PDO $pdo, int $supplierId, ?string $from, bool $exclusive): void
+    {
+        $stmt = $pdo->prepare('SELECT id FROM accounting_periods WHERE supplier_id = ?'
+            . ($from === null ? '' : ' AND ends_on >= ?') . ' ORDER BY starts_on, id'
+            . ($exclusive ? ' FOR UPDATE' : ' LOCK IN SHARE MODE'));
+        $stmt->execute($from === null ? [$supplierId] : [$supplierId, $from]);
+        $stmt->fetchAll(PDO::FETCH_COLUMN);
     }
 
     public function preview(int $supplierId, string $effectiveFrom): array
@@ -79,7 +100,7 @@ final class StockFifoAccountingService
             $pdo->beginTransaction();
         }
         try {
-            $this->lockBookPeriods($supplierId, $effectiveFrom);
+            self::lockSupplierForStock($pdo, $supplierId, $effectiveFrom, requireExclusive: true);
             $supplier = $this->supplier($supplierId, ' FOR UPDATE');
             $assessment = $this->assess($supplierId, $effectiveFrom, $supplier);
             if ($supplier['stock_fifo_accounting_from'] === $effectiveFrom) {
@@ -122,16 +143,12 @@ final class StockFifoAccountingService
         if (!$this->db->pdo()->inTransaction()) {
             throw new \LogicException('Účetní ocenění vyžaduje transakci.');
         }
-        $known = $this->supplier($supplierId)['stock_fifo_accounting_from'];
-        if ($known === null) {
-            $current = $this->supplier($supplierId, ' LOCK IN SHARE MODE')['stock_fifo_accounting_from'];
-            if ($current !== null) {
-                throw new StockException('fifo_accounting_retry', 'Během pohybu se změnila metoda ocenění. Zopakujte operaci.', 409);
-            }
+        $supplier = self::lockStockContext($this->db->pdo(), $supplierId, $date, false)
+            ?? throw new StockException('supplier_not_found', 'Firma nenalezena.', 404);
+        $start = $supplier['stock_fifo_accounting_from'];
+        if ($start === null) {
             return null;
         }
-        $this->lockBookPeriods($supplierId, $date);
-        $start = $this->supplier($supplierId, ' FOR UPDATE')['stock_fifo_accounting_from'];
         if ($date < $start) {
             if ($this->book->hasMovementsFrom($supplierId, $start)) {
                 throw new StockException('fifo_accounting_opening_locked', 'Doklad před začátkem účetního FIFO by změnil již převzatý počáteční stav.', 409);
@@ -164,7 +181,7 @@ final class StockFifoAccountingService
             $blockers[] = ['code' => 'already_configured', 'count' => 1];
         }
         if (empty($supplier['stock_enabled']) || empty($supplier['accounting_enabled'])
-            || $supplier['accounting_mode'] !== 'double_entry' || $supplier['stock_method'] !== 'B') {
+            || $supplier['accounting_mode'] !== 'double_entry') {
             $blockers[] = ['code' => 'stock_accounting_required', 'count' => 1];
         }
         $pdo = $this->db->pdo();
@@ -184,6 +201,14 @@ final class StockFifoAccountingService
         $import->execute([$supplierId, StockHistoryImportService::APPLY_KIND, StockHistoryImportService::ROLLBACK_KIND]);
         if ($import->fetchColumn() || ($supplier['stock_history_locked_until'] !== null && $supplier['stock_history_locked_until'] >= $date)) {
             $blockers[] = ['code' => 'stock_history_locked', 'count' => 1];
+        }
+        $methodAMovements = $pdo->prepare("SELECT d.id FROM stock_documents d
+            WHERE d.supplier_id = ? AND d.status IN ('posted','reversed') AND d.doc_date >= ?
+            AND (SELECT m.method FROM stock_accounting_methods m WHERE m.supplier_id = d.supplier_id AND m.starts_on <= d.doc_date
+                ORDER BY m.starts_on DESC LIMIT 1) = 'A' LIMIT 1");
+        $methodAMovements->execute([$supplierId, $date]);
+        if ($methodAMovements->fetchColumn() !== false) {
+            $blockers[] = ['code' => 'method_a_movements', 'count' => 1];
         }
         $opening = $this->book->opening($supplierId, $date);
         $broken = array_filter($opening, static fn (array $row): bool => $row['quantity_t'] < 0 || $row['value_c'] < 0
@@ -224,17 +249,9 @@ final class StockFifoAccountingService
         return ['reason' => 'missing', 'fiscal_year' => (int) ($bounds['fiscal_year'] ?? substr($date, 0, 4))];
     }
 
-    public function lockBookPeriods(int $supplierId, string $from): void
-    {
-        $stmt = $this->db->pdo()->prepare('SELECT id FROM accounting_periods
-            WHERE supplier_id = ? AND ends_on >= ? ORDER BY starts_on, id LOCK IN SHARE MODE');
-        $stmt->execute([$supplierId, $from]);
-        $stmt->fetchAll(PDO::FETCH_COLUMN);
-    }
-
     private function supplier(int $supplierId, string $lock = ''): array
     {
-        $stmt = $this->db->pdo()->prepare('SELECT stock_fifo_accounting_from, stock_enabled, accounting_enabled, accounting_mode, stock_method,
+        $stmt = $this->db->pdo()->prepare('SELECT stock_fifo_accounting_from, stock_enabled, accounting_enabled, accounting_mode,
                 stock_history_locked_until FROM supplier WHERE id = ?' . $lock);
         $stmt->execute([$supplierId]);
         return $stmt->fetch(PDO::FETCH_ASSOC) ?: throw new StockException('supplier_not_found', 'Firma nenalezena.', 404);

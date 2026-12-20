@@ -21,6 +21,21 @@ final class StockItemRepository
      * Služba zásobu nevede, návratem na jiný typ se evidence zase zapne. Parametr = nový typ;
      * v UPDATE musí stát před `item_type`, přiřazení se vyhodnocují zleva.
      */
+    private const ACCOUNTING_TYPE_LOCKED_SQL = "EXISTS (
+        SELECT 1 FROM supplier s
+         WHERE s.id = stock_items.supplier_id
+           AND (s.stock_method = 'A' OR EXISTS (
+                SELECT 1 FROM stock_accounting_methods m WHERE m.supplier_id = s.id AND m.method = 'A'
+           ))
+           AND EXISTS (
+                SELECT 1 FROM stock_document_lines l
+                 JOIN stock_documents d ON d.supplier_id = l.supplier_id AND d.id = l.document_id
+                 WHERE l.supplier_id = s.id AND l.stock_item_id = stock_items.id
+                   AND d.status IN ('posted', 'reversed')
+                   AND NOT (d.doc_type = 'transfer' AND d.warehouse_id = d.warehouse_to_id)
+           )
+    )";
+
     private const IS_STOCKED_BY_TYPE_SQL = "CASE WHEN ? = 'service' THEN 0 WHEN item_type = 'service' THEN 1 ELSE is_stocked END";
 
     public const SORT_FIELDS = ['sku', 'name', 'type', 'qty', 'value'];
@@ -769,7 +784,8 @@ final class StockItemRepository
                 intrastat_supplementary_unit_coefficient = CASE WHEN ? THEN ? ELSE intrastat_supplementary_unit_coefficient END,
                 is_active = CASE WHEN lifecycle_status = \'ready\' THEN ? ELSE 0 END, note = ?,
                 row_version = row_version + 1
-              WHERE id = ? AND supplier_id = ?' . ($expectedVersion === null ? '' : ' AND row_version = ?')
+              WHERE id = ? AND supplier_id = ? AND (item_type = ? OR NOT ' . self::ACCOUNTING_TYPE_LOCKED_SQL . ')'
+                . ($expectedVersion === null ? '' : ' AND row_version = ?')
         );
         $stmt->execute([
             (string) ($data['item_type'] ?? 'goods'),
@@ -798,6 +814,7 @@ final class StockItemRepository
             $data['note'] ?? null,
             $id,
             $supplierId,
+            (string) ($data['item_type'] ?? 'goods'),
             ...($expectedVersion === null ? [] : [$expectedVersion]),
         ]);
         return $stmt->rowCount() > 0;
@@ -839,51 +856,7 @@ final class StockItemRepository
     /** @param array<string,mixed> $data */
     public function updateVersioned(int $supplierId, int $id, int $expectedVersion, array $data): bool
     {
-        $stmt = $this->db->pdo()->prepare(
-            'UPDATE stock_items SET
-                is_stocked = ' . self::IS_STOCKED_BY_TYPE_SQL . ',
-                ' . self::SALE_PRICE_WITH_VAT_SQL . ',
-                sku = ?, name = ?, item_type = ?, unit = ?, tracking_mode = COALESCE(?, tracking_mode), ean = ?, vat_rate_id = ?,
-                sale_price_without_vat = ?, min_qty = ?,
-                intrastat_cn8_code = CASE WHEN ? THEN ? ELSE intrastat_cn8_code END,
-                intrastat_country_of_origin = CASE WHEN ? THEN ? ELSE intrastat_country_of_origin END,
-                intrastat_net_mass_kg = CASE WHEN ? THEN ? ELSE intrastat_net_mass_kg END,
-                intrastat_supplementary_unit = CASE WHEN ? THEN ? ELSE intrastat_supplementary_unit END,
-                intrastat_supplementary_unit_coefficient = CASE WHEN ? THEN ? ELSE intrastat_supplementary_unit_coefficient END,
-                is_active = CASE WHEN lifecycle_status = \'ready\' THEN ? ELSE 0 END, note = ?,
-                row_version = row_version + 1
-              WHERE id = ? AND supplier_id = ? AND row_version = ?'
-        );
-        $stmt->execute([
-            (string) ($data['item_type'] ?? 'goods'),
-            ...self::salePriceWithVatParams($data),
-            (string) $data['sku'],
-            (string) $data['name'],
-            (string) ($data['item_type'] ?? 'goods'),
-            (string) ($data['unit'] ?? 'ks'),
-            isset($data['tracking_mode']) ? (string) $data['tracking_mode'] : null,
-            $data['ean'] ?? null,
-            isset($data['vat_rate_id']) ? (int) $data['vat_rate_id'] : null,
-            isset($data['sale_price_without_vat']) ? (string) $data['sale_price_without_vat'] : null,
-            isset($data['min_qty']) ? (string) $data['min_qty'] : null,
-            (int) array_key_exists('intrastat_cn8_code', $data),
-            $data['intrastat_cn8_code'] ?? null,
-            (int) array_key_exists('intrastat_country_of_origin', $data),
-            $data['intrastat_country_of_origin'] ?? null,
-            (int) array_key_exists('intrastat_net_mass_kg', $data),
-            isset($data['intrastat_net_mass_kg']) ? (string) $data['intrastat_net_mass_kg'] : null,
-            (int) array_key_exists('intrastat_supplementary_unit', $data),
-            $data['intrastat_supplementary_unit'] ?? null,
-            (int) array_key_exists('intrastat_supplementary_unit_coefficient', $data),
-            isset($data['intrastat_supplementary_unit_coefficient'])
-                ? (string) $data['intrastat_supplementary_unit_coefficient'] : null,
-            (int) ($data['is_active'] ?? true),
-            $data['note'] ?? null,
-            $id,
-            $supplierId,
-            $expectedVersion,
-        ]);
-        return $stmt->rowCount() > 0;
+        return $this->update($supplierId, $id, $data, $expectedVersion);
     }
 
     /**
@@ -982,6 +955,22 @@ final class StockItemRepository
         );
         $stmt->execute([$supplierId, $manufacturerId]);
         return (bool) $stmt->fetchColumn();
+    }
+
+    public function isAccountingTypeLocked(int $supplierId, int $id): bool
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT ' . self::ACCOUNTING_TYPE_LOCKED_SQL . ' FROM stock_items WHERE supplier_id = ? AND id = ?');
+        $stmt->execute([$supplierId, $id]);
+        return (bool) $stmt->fetchColumn();
+    }
+
+    /** @param list<int> $ids */
+    public function lockAccountingTypes(int $supplierId, array $ids): void
+    {
+        $in = implode(', ', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT id FROM stock_items WHERE supplier_id = ? AND id IN ($in) ORDER BY id FOR UPDATE");
+        $stmt->execute([$supplierId, ...$ids]);
+        $stmt->fetchAll(PDO::FETCH_COLUMN);
     }
 
     /** Existuje aspoň jeden pohyb (stock_document_lines) na této kartě? */

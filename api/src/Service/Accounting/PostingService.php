@@ -43,6 +43,7 @@ use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceDraw;
 use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks;
 use MyInvoice\Service\Accounting\Vat\VatPostingAccounts;
 use MyInvoice\Service\Report\VatLedgerService;
+use MyInvoice\Service\Stock\StockAccountingMethod;
 use MyInvoice\Service\Vat\VatRateResolver;
 use MyInvoice\Service\Vat\VatStatusService;
 use MyInvoice\Support\Sql\AdvanceDrawSql;
@@ -982,6 +983,7 @@ final class PostingService
             if ($entry === null || ($entry['posted_at'] ?? null) === null) {
                 throw new PostingException('entry_not_found', 'Doklad nemá živý zaúčtovaný zápis.', 404);
             }
+            $this->guardStockPosting($supplierId, $entry);
             $entryId = (int) $entry['id'];
             if ((int) ($entry['row_version'] ?? -1) !== $expectedRowVersion) {
                 throw new PostingException('version_conflict', 'Zápis #' . $entryId . ' se mezitím změnil — načtěte aktuální stav.', 409);
@@ -1324,6 +1326,7 @@ final class PostingService
         if ($original === null) {
             throw new PostingException('entry_not_found', 'Účetní zápis #' . $entryId . ' neexistuje.', 404);
         }
+        $this->guardStockPosting($supplierId, $original);
         if ($manual && self::isWizardOnlyReversal($original)) {
             throw new PostingException(
                 'closing_reversal_forbidden',
@@ -1596,6 +1599,18 @@ final class PostingService
         }
     }
 
+    private function guardStockPosting(int $supplierId, array $entry): void
+    {
+        if (in_array($entry['source_type'], ['stock', 'stock_adjustment'], true)) {
+            throw new PostingException('stock_posting_managed', 'Pohyb zásob a jeho ocenění opravte ve skladu.', 409);
+        }
+        if ($entry['source_type'] === 'purchase_invoice' && !empty($entry['source_id'])) {
+            \MyInvoice\Service\PurchaseInvoice\PurchaseItemReferences::guardStockAcquisitionCancellation(
+                $this->db->pdo(), $supplierId, (int) $entry['source_id'],
+            );
+        }
+    }
+
     /**
      * Storno celého zápisu po přeúčtování dvojice opravným zápisem: originál zrcadlí jen
      * dvojice, které nikdo nestornoval, ale nová dvojice přeúčtování žije v opravném
@@ -1762,6 +1777,7 @@ final class PostingService
     {
         $entryId = (int) $existing['id'];
         $sourceType = (string) $existing['source_type'];
+        $this->guardStockPosting($supplierId, $existing);
         if ($sourceType === 'bank') {
             $paid = $this->db->pdo()->prepare('SELECT 1 FROM other_item_allocations
                 WHERE supplier_id = ? AND fx_entry_id = ? LIMIT 1');
@@ -2418,7 +2434,7 @@ final class PostingService
         return VatStatusService::payerAt($this->db->pdo(), $supplierId, $date) ? $stored : 'none';
     }
 
-    public function buildFromPurchaseInvoice(int $supplierId, int $purchaseInvoiceId, array $opts = [], ?string &$documentSaldo = null): array
+    public function buildFromPurchaseInvoice(int $supplierId, int $purchaseInvoiceId, array $opts = [], ?string &$documentSaldo = null, ?array &$acquisitionItems = null): array
     {
         $documentSaldo = null;
         unset($this->itemAccountTrace['purchase_invoice|' . $purchaseInvoiceId]);
@@ -2462,6 +2478,7 @@ final class PostingService
         $this->pairHints = $this->entryForms()->formAt($supplierId, $entryDate, $currentRead)->isSingle();
         $opts['entry_date'] = $entryDate;
         $opts['current_read'] = $currentRead;
+        $stockItems = $this->purchaseStockAccounts($supplierId, $purchaseInvoiceId, $entryDate, $currentRead);
         $debitOverride = array_key_exists('debit_account_code', $opts)
             ? $this->validatePurchaseDebitOverride($supplierId, (string) $opts['debit_account_code'], $entryDate, $currentRead)
             : null;
@@ -2508,7 +2525,9 @@ final class PostingService
                         . 'rozúčtování DPH podle druhu plnění. Takové vyúčtování zálohy se automaticky neúčtuje, zaúčtujte ho ručně.',
                 );
             }
-            return $this->buildAllocatedPurchaseInvoiceLines($supplierId, $pi, $allocations, $opts, $documentSaldo);
+            return $this->buildAllocatedPurchaseInvoiceLines(
+                $supplierId, $pi, $allocations, $opts, $documentSaldo, $stockItems, $acquisitionItems,
+            );
         }
 
         if ($vatDeduction === 'full' || $isRc) {
@@ -2552,7 +2571,8 @@ final class PostingService
         // počítají jen když je aspoň jedna položka klasifikovaná — jinak zůstane null a
         // doklad se zaúčtuje jednou nohou jako dosud (byte-identické chování).
         // Ruční/AI override účtu je adresný pokyn pro CELÝ doklad → rozpad se pak nedělá.
-        $weights = $debitOverride !== null
+        $itemBreakdown = $stockItems === [] ? null : [];
+        $weights = $debitOverride !== null && $itemBreakdown === null
             ? null
             : $this->purchaseExpenseWeights(
                 $supplierId,
@@ -2568,6 +2588,9 @@ final class PostingService
                 (array) ($opts['item_classification_overrides'] ?? []),
                 $isFixedAsset,
                 $deduction['item_ids'],
+                $stockItems,
+                $itemBreakdown,
+                $debitOverride,
             );
 
         // Normálně 5xx/042 MD + 343 MD / 321 D; dobropis obrací obě strany.
@@ -2577,6 +2600,22 @@ final class PostingService
 
         $lines = [];
         $inputAccounts = $vatDeduction === 'none' ? null : $this->vatPostingCodes($supplierId, 'input');
+        $appendExpenses = function (float $amount) use (
+            &$lines, &$acquisitionItems, $itemBreakdown, $weights, $expense, $expenseSide, $isCreditNote, $cc,
+            $supplierId, $purchaseInvoiceId, $stockItems, $pi,
+        ): void {
+            if ($itemBreakdown === null) {
+                $this->appendSplit($lines, $weights, $expense, self::sideBySign($amount, $expenseSide, $isCreditNote), $amount, $cc);
+                return;
+            }
+            $sign = VatLedgerService::purchaseDocumentSign((string) $pi['document_kind'], (float) $pi['total_with_vat']);
+            $amounts = $this->purchaseItemCostsCzk($supplierId, $purchaseInvoiceId, sourceSelfTax: true);
+            $amounts = array_map(static fn (float $cost): float => $cost * $sign, array_intersect_key($amounts, $itemBreakdown['accounts']));
+            $this->balancePurchaseAmounts($amounts, $amount);
+            $this->appendStockPurchaseExpenses(
+                $lines, $amounts, $itemBreakdown, $stockItems, $cc, $acquisitionItems,
+            );
+        };
         if ($isRc) {
             // Vendor fakturuje bez DPH → závazek = základ; daň se samovyměří na 343 (obě strany).
             // Smíšený doklad nese vedle řádků § 92a i tuzemský řádek s daní dodavatele: ta je
@@ -2587,7 +2626,7 @@ final class PostingService
             // § 76 v plné výši (krácení koeficientem jde souhrnně přes přiznání, ř. 43k/52).
             // Neodpočitatelná část daně je nákladem stejně jako u tuzemského dokladu bez nároku.
             [$supplierVat, $deductibleSelfAssessed, $deductibleSupplierVat, $nonDeductibleVat] = self::reverseChargeVatSplit($vat, $selfAssessedVat, $vatDeduction, $pct);
-            $this->appendSplit($lines, $weights, $expense, self::sideBySign(round($net + $nonDeductibleVat, 2), $expenseSide, $isCreditNote), round($net + $nonDeductibleVat, 2), $cc);
+            $appendExpenses(round($net + $nonDeductibleVat, 2));
             $outputAccounts = $this->vatPostingCodes($supplierId, 'output');
             $share = $vatDeduction === 'proportional' ? $pct : 1.0;
             $rcGroup = $inputAccounts !== null && self::cents($deductibleSelfAssessed) === self::cents($selfAssessedVat)
@@ -2617,7 +2656,7 @@ final class PostingService
             $this->appendRounding($lines, $supplierId, $totalCzk, $net + $supplierVat, $cc, $totalOnCredit);
         } elseif ($vatDeduction === 'none') {
             $expenseAmount = round($net + $vat + ($nonPayerDeduction ? $deduction['vat'] : 0.0), 2);
-            $this->appendSplit($lines, $weights, $expense, self::sideBySign($expenseAmount, $expenseSide, $isCreditNote), $expenseAmount, $cc);
+            $appendExpenses($expenseAmount);
             $lines[] = $this->withForeign(
                 $this->line($payable, $payableSide, abs($totalCzk), $cc),
                 $pi,
@@ -2629,7 +2668,7 @@ final class PostingService
             $deductibleVat    = round($vat * $pct, 2);
             $nonDeductibleVat = round($vat - $deductibleVat, 2);
             $expenseAmount    = round($net + $nonDeductibleVat, 2);
-            $this->appendSplit($lines, $weights, $expense, self::sideBySign($expenseAmount, $expenseSide, $isCreditNote), $expenseAmount, $cc);
+            $appendExpenses($expenseAmount);
             $this->appendVatLines($lines, $vatByRate, $inputAccounts, $deductibleVat, $expenseSide, $isCreditNote, $cc, $pct);
             $lines[] = $this->withForeign($this->line($payable, $payableSide, abs($totalCzk), $cc), $pi, $rate);
             $this->appendRounding($lines, $supplierId, $totalCzk, $expenseAmount + $deductibleVat, $cc, $totalOnCredit);
@@ -2638,7 +2677,7 @@ final class PostingService
             // vidět plná daň plnění i daň, kterou už uplatnil DDKP. Součet = daň z evidence.
             // Základ i daň obsahují záporný odpočtový řádek (plný nárok z evidence, krácený
             // z položek, {@see purchaseItemTotals}), proto se odpočet výš přičítá jen jednou.
-            $this->appendSplit($lines, $weights, $expense, self::sideBySign($net, $expenseSide, $isCreditNote), $net, $cc);
+            $appendExpenses($net);
             $ownVat = round($vat + $deduction['vat'], 2);
             $deductionByRate = $deduction['vat_by_rate'];
             foreach ($deductionByRate as $key => $amount) {
@@ -2654,7 +2693,7 @@ final class PostingService
             );
             $this->appendRounding($lines, $supplierId, $totalCzk, $net + $vat, $cc, $totalOnCredit);
         } else {
-            $this->appendSplit($lines, $weights, $expense, self::sideBySign($net, $expenseSide, $isCreditNote), $net, $cc);
+            $appendExpenses($net);
             $this->appendVatLines($lines, $vatByRate, $inputAccounts, $vat, $expenseSide, $isCreditNote, $cc);
             $lines[] = $this->withForeign($this->line($payable, $payableSide, abs($totalCzk), $cc), $pi, $rate);
             $this->appendRounding($lines, $supplierId, $totalCzk, $net + $vat, $cc, $totalOnCredit);
@@ -2781,6 +2820,9 @@ final class PostingService
         array $itemOverrides = [],
         bool $isFixedAsset = false,
         array $deductionItemIds = [],
+        array $stockItems = [],
+        ?array &$itemBreakdown = null,
+        ?string $documentDebitOverride = null,
     ): ?array {
         $suggestions = $this->expenseClassification->suggestForInvoice($supplierId, $purchaseInvoiceId, $entryDate, $currentRead);
         $stmt = $this->db->pdo()->prepare(
@@ -2842,7 +2884,21 @@ final class PostingService
             }
             // Služba SVJ v rozvahovém profilu jde na 315.2xx bez ohledu na druh výdaje i návrh
             // klasifikátoru; přebije ji jen účet, který účetní zadala na položce sama.
-            $serviceAccount = $override === null ? ($serviceAccounts[(int) $row['id']] ?? null) : null;
+            $rowId = (int) $row['id'];
+            $stock = $stockItems[$rowId] ?? null;
+            if ($stock !== null) {
+                $explicit = $approved !== null || !empty($row['posting_rule_key'])
+                    || empty($row['expense_classification_source']);
+                $requested = $explicit ? $override : null;
+                if ($requested !== null && $requested !== $stock['account_code'] && $requested !== $stock['synthetic']) {
+                    throw new PostingException('stock_acquisition_conflict', 'Účet pořízení položky ' . $row['description']
+                        . ' určuje skladová předkontace. Upravte kolidující účet položky.', 422);
+                }
+                $itemAccounts[$rowId] = $stock['account_code'];
+                continue;
+            }
+
+            $serviceAccount = $override === null ? ($serviceAccounts[$rowId] ?? null) : null;
             if ($serviceAccount !== null) {
                 $override = $serviceAccount;
             }
@@ -2872,6 +2928,7 @@ final class PostingService
                 $anyClassified = true;   // adresný účet (i z produktu) je klasifikace sám o sobě
             }
             $account = match (true) {
+                $documentDebitOverride !== null => $documentDebitOverride,
                 $override !== null => $this->validatePurchaseDebitOverride($supplierId, $override, $entryDate, $currentRead),
                 $kind !== null => $this->accountForExpenseKind($supplierId, $kind),
                 $productAccount !== null => $this->validatePurchaseDebitOverride(
@@ -2893,10 +2950,13 @@ final class PostingService
             $itemWeights[(int) $row['id']] = $w;
         }
 
+        if ($itemBreakdown !== null) {
+            $itemBreakdown = ['accounts' => $itemAccounts, 'discounts' => $discounts];
+        }
         foreach ($itemAccounts as $itemId => $account) {
             $shares = $discounts[$itemId] ?? null;
             if ($shares === null) {
-                $weights[$account] = round(($weights[$account] ?? 0.0) + $itemWeights[$itemId], 2);
+                $weights[$account] = round(($weights[$account] ?? 0.0) + ($itemWeights[$itemId] ?? 0.0), 2);
                 continue;
             }
             // Váha slevy se rozdělí na účty cílových položek; do stopy řádku (dimenze)
@@ -2904,7 +2964,7 @@ final class PostingService
             $main = null;
             foreach ($shares as $targetId => $share) {
                 $targetAccount = $itemAccounts[$targetId];
-                $weights[$targetAccount] = round(($weights[$targetAccount] ?? 0.0) + $itemWeights[$itemId] * $share, 2);
+                $weights[$targetAccount] = round(($weights[$targetAccount] ?? 0.0) + ($itemWeights[$itemId] ?? 0.0) * $share, 2);
                 if ($main === null || $share > $shares[$main]) {
                     $main = $targetId;
                 }
@@ -3204,6 +3264,7 @@ final class PostingService
         if (!$taxDeductible) {
             $expense = $this->nonDeductibleExpenseAccount($supplierId, $expense, $entryDate, $currentRead);
         }
+        $stockItems = $this->purchaseStockAccounts($supplierId, $purchaseInvoiceId, $entryDate, $currentRead);
         $key = 'purchase_invoice|' . $purchaseInvoiceId;
         unset($this->itemAccountTrace[$key]);
         $this->purchaseExpenseWeights(
@@ -3219,10 +3280,179 @@ final class PostingService
             $currentRead,
             [],
             $isFixedAsset,
+            [],
+            $stockItems,
         );
         $accounts = $this->itemAccountTrace[$key] ?? [];
         unset($this->itemAccountTrace[$key]);
         return $accounts;
+    }
+
+    /** @return array<int,array{account_code:string,amount:float,stock_item_id:int}> */
+    public function purchaseStockAcquisitionItems(int $supplierId, int $purchaseInvoiceId, ?string $entryDate = null): array
+    {
+        $currentRead = $this->db->pdo()->inTransaction();
+        $entryDate ??= $this->sourcePostingDate($supplierId, 'purchase_invoice', $purchaseInvoiceId, $currentRead);
+        $items = [];
+        $saldo = null;
+        $this->buildFromPurchaseInvoice(
+            $supplierId, $purchaseInvoiceId, ['entry_date' => $entryDate, 'current_read' => $currentRead], $saldo, $items,
+        );
+        return $items;
+    }
+
+    public function stockAcquisitionAccountCode(int $supplierId, string $type, string $date, bool $currentRead): string
+    {
+        $synthetic = match ($type) {
+            'material' => '111',
+            'goods' => '131',
+            default => throw new PostingException('stock_acquisition_conflict', 'Nakupované hotové výrobky přiřaďte ke kartě zboží.', 422),
+        };
+        $code = $this->ruleCode($supplierId, 'stock.a.receipt.' . $type, 'credit', $synthetic);
+        if ($code !== $synthetic && !str_starts_with($code, $synthetic . '.')) {
+            throw new PostingException('stock_acquisition_conflict', 'Účet pořízení ve skladové předkontaci musí patřit pod účet ' . $synthetic . '.', 422);
+        }
+        $map = $this->singleAnalyticMap($supplierId, $date, $currentRead);
+        return $map[$code] ?? $code;
+    }
+
+    /** @return array<int,float> */
+    public function purchaseCostsAfterDiscounts(int $supplierId, int $invoiceId): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT l.id, l.description, l.expense_kind, l.expense_account_code, l.vat_rate_snapshot, l.total_without_vat
+               FROM purchase_invoices p JOIN purchase_invoice_items l ON l.purchase_invoice_id = p.id
+              WHERE p.supplier_id = ? AND p.id = ? AND ' . InvoiceItemKind::sqlAmountLine('l') . '
+              ORDER BY l.order_index, l.id'
+        );
+        $stmt->execute([$supplierId, $invoiceId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $discounts = PurchaseDiscountAllocation::allocate(
+            PurchaseDiscountAllocation::withReturns($this->db->pdo(), $supplierId, $invoiceId, $rows),
+        );
+        return $this->applyPurchaseDiscountAmounts($this->purchaseItemCostsCzk($supplierId, $invoiceId, sourceSelfTax: true), $discounts);
+    }
+
+    /** @return array<int,array{account_code:string,synthetic:string,stock_item_id:int}> */
+    private function purchaseStockAccounts(int $supplierId, int $purchaseInvoiceId, string $entryDate, bool $currentRead): array
+    {
+        $pdo = $this->db->pdo();
+        if (!StockAccountingMethod::isA($pdo, $supplierId, $entryDate, $currentRead)) {
+            return [];
+        }
+
+        $stmt = $pdo->prepare(
+            'SELECT l.id, l.description, l.expense_kind, p.is_fixed_asset OR l.is_fixed_asset AS is_fixed_asset,
+                    l.stock_item_id AS invoice_stock_item_id, o.stock_item_id AS ordered_stock_item_id,
+                    i.id AS stock_item_id, i.item_type
+               FROM purchase_invoices p
+               JOIN purchase_invoice_items l ON l.purchase_invoice_id = p.id
+               LEFT JOIN purchase_order_lines o ON o.supplier_id = p.supplier_id AND o.id = l.purchase_order_line_id
+               JOIN stock_items i ON i.supplier_id = p.supplier_id AND i.id = COALESCE(l.stock_item_id, o.stock_item_id)
+              WHERE p.supplier_id = ? AND p.id = ? AND l.advance_purchase_invoice_id IS NULL
+                AND i.item_type <> \'service\' AND ' . InvoiceItemKind::sqlAmountLine('l') . '
+              ORDER BY l.order_index, l.id'
+        );
+        $stmt->execute([$supplierId, $purchaseInvoiceId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if ($rows === []) {
+            return [];
+        }
+
+        $lookup = [];
+        $items = [];
+        foreach ($rows as $row) {
+            $type = (string) $row['item_type'];
+            if (!in_array($type, ['goods', 'material'], true)) {
+                throw new PostingException('stock_acquisition_conflict', 'Nakupované hotové výrobky přiřaďte ke kartě zboží. Položka: '
+                    . $row['description'] . '.', 422);
+            }
+            if ($row['is_fixed_asset'] || $row['expense_kind'] === 'service'
+                || ($row['invoice_stock_item_id'] !== null && $row['ordered_stock_item_id'] !== null
+                    && (int) $row['invoice_stock_item_id'] !== (int) $row['ordered_stock_item_id'])) {
+                throw new PostingException('stock_acquisition_conflict', 'Položka ' . $row['description']
+                    . ' má rozporné označení zásoby, služby, majetku nebo skladové karty objednávky.', 422);
+            }
+
+            $synthetic = $type === 'material' ? '111' : '131';
+            $code = $lookup[$type] ??= $this->stockAcquisitionAccountCode($supplierId, $type, $entryDate, $currentRead);
+            $items[(int) $row['id']] = ['account_code' => $code, 'synthetic' => $synthetic, 'stock_item_id' => (int) $row['stock_item_id']];
+        }
+        return $items;
+    }
+
+    private function balancePurchaseAmounts(array &$amounts, float $total): void
+    {
+        $residual = self::cents($total) - self::cents(array_sum($amounts));
+        if ($residual === 0 || $amounts === []) {
+            return;
+        }
+        $ids = array_keys($amounts);
+        usort($ids, static fn (int $a, int $b): int => abs($amounts[$b]) <=> abs($amounts[$a]));
+        $amounts[$ids[0]] = round($amounts[$ids[0]] + $residual / 100, 2);
+    }
+
+    private function applyPurchaseDiscountAmounts(array $amounts, array $discounts): array
+    {
+        foreach ($discounts as $discountId => $shares) {
+            foreach ($this->distribute($amounts[$discountId], $shares) as $id => $discount) {
+                $amounts[$id] = round($amounts[$id] + $discount, 2);
+            }
+            unset($amounts[$discountId]);
+        }
+        return $amounts;
+    }
+
+    private function appendStockPurchaseExpenses(
+        array &$lines, array $amounts, array $breakdown, array $stockItems, ?string $cc, ?array &$acquisitionItems,
+    ): void {
+        $amounts = $this->applyPurchaseDiscountAmounts($amounts, $breakdown['discounts']);
+        $grouped = [];
+        foreach ($amounts as $id => $amount) {
+            $code = $breakdown['accounts'][$id];
+            $grouped[$code] = round(($grouped[$code] ?? 0.0) + $amount, 2);
+        }
+        foreach ($stockItems as $id => $stock) {
+            if (array_key_exists($id, $amounts)) {
+                $acquisitionItems[$id] = ['account_code' => $stock['account_code'], 'amount' => $amounts[$id], 'stock_item_id' => $stock['stock_item_id']];
+            }
+        }
+        foreach ($grouped as $code => $amount) {
+            if (self::cents($amount) !== 0) {
+                $lines[] = $this->line((string) $code, $amount < 0 ? 'credit' : 'debit', abs($amount), $cc);
+            }
+        }
+    }
+
+    private function purchaseStockAllocationWeights(int $supplierId, int $invoiceId): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT l.id, l.description, l.expense_kind, l.expense_account_code, l.vat_rate_snapshot, l.total_without_vat
+               FROM purchase_invoices p JOIN purchase_invoice_items l ON l.purchase_invoice_id = p.id
+              WHERE p.supplier_id = ? AND p.id = ? AND ' . InvoiceItemKind::sqlAmountLine('l') . '
+              ORDER BY l.order_index, l.id'
+        );
+        $stmt->execute([$supplierId, $invoiceId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $byRate = [];
+        foreach ($rows as $row) {
+            $byRate[VatRateResolver::rateKey((float) $row['vat_rate_snapshot'])][(int) $row['id']] = (float) $row['total_without_vat'];
+        }
+        $discounts = PurchaseDiscountAllocation::allocate(
+            PurchaseDiscountAllocation::withReturns($this->db->pdo(), $supplierId, $invoiceId, $rows),
+        );
+        $rowRates = [];
+        foreach ($byRate as $rate => $weights) {
+            $rowRates += array_fill_keys(array_keys($weights), $rate);
+        }
+        foreach ($discounts as $discountId => $shares) {
+            $discountRate = $rowRates[$discountId];
+            foreach ($this->distribute($byRate[$discountRate][$discountId], $shares) as $id => $discount) {
+                $byRate[$rowRates[$id]][$id] += $discount;
+            }
+            unset($byRate[$discountRate][$discountId]);
+        }
+        return $byRate;
     }
 
     /**
@@ -3237,7 +3467,7 @@ final class PostingService
      *
      * @return array<int,float> id položky => náklad v Kč
      */
-    public function purchaseItemCostsCzk(int $supplierId, int $purchaseInvoiceId): array
+    public function purchaseItemCostsCzk(int $supplierId, int $purchaseInvoiceId, bool $sourceSelfTax = false): array
     {
         $pi = $this->fetchDocHeader('purchase_invoices', $supplierId, $purchaseInvoiceId);
         if ($pi === null) {
@@ -3269,7 +3499,22 @@ final class PostingService
             // `prepaidExpenseNetCzk`), zápis dokladu ve znaménku evidence DPH. U dobropisu
             // s kladnými součty se proto daň z knihy vrací zpět do znaménka položek.
             $sign = VatLedgerService::purchaseDocumentSign((string) ($pi['document_kind'] ?? ''), (float) ($pi['total_with_vat'] ?? 0));
-            [, $vat, $selfAssessedVat] = $this->purchaseLedgerTotals($supplierId, $purchaseInvoiceId, $pi, $rate, $vatDeduction);
+            $sourceRows = $sourceSelfTax ? [] : null;
+            [, $vat, $selfAssessedVat] = $this->purchaseLedgerTotals($supplierId, $purchaseInvoiceId, $pi, $rate, $vatDeduction, $sourceRows);
+            if ($sourceRows !== null) {
+                $deductibleShare = $vatDeduction === 'proportional' ? $pct : 0.0;
+                foreach ($nets as $itemId => $net) {
+                    $nets[$itemId] = self::purchaseItemCost($net, $vats[$itemId], $vatDeduction, $pct);
+                }
+                foreach ($sourceRows as $row) {
+                    $id = (int) ($row['line_id'] ?? 0);
+                    if (($row['line_source'] ?? '') === 'purchase_item' && isset($nets[$id]) && VatLedgerService::isSelfAssessedRow($row)) {
+                        $vatCzk = $sign * (float) $row['vat_czk'];
+                        $nets[$id] = round($nets[$id] + $vatCzk - round($vatCzk * $deductibleShare, 2), 2);
+                    }
+                }
+                return $nets;
+            }
             [, , , $nonDeductibleVat] = self::reverseChargeVatSplit($sign * $vat, $sign * $selfAssessedVat, $vatDeduction, $pct);
             return $this->addDistributedVat($nets, $nonDeductibleVat, $nets);
         }
@@ -3326,7 +3571,9 @@ final class PostingService
      * @param array<string,mixed> $pi
      * @return array{0:float,1:float,2:float,3:array,4:array}
      */
-    private function purchaseLedgerTotals(int $supplierId, int $purchaseInvoiceId, array $pi, float $rate, string $vatDeduction): array
+    private function purchaseLedgerTotals(
+        int $supplierId, int $purchaseInvoiceId, array $pi, float $rate, string $vatDeduction, ?array &$sourceRows = null,
+    ): array
     {
         // received_at do okna jen u ruční PF (received_at_source='manual'), kde ho
         // VatLedgerService zohledňuje v období odpočtu (§ 73/1/a) — jinak by scanner
@@ -3341,6 +3588,7 @@ final class PostingService
             (string) ($pi['tax_date'] ?? $pi['issue_date']),
             (string) $pi['issue_date'],
             $receivedAt,
+            $sourceRows,
         );
         // Kniha DPH tuzemské řádky bez nároku vyřadí a u § 75 je zkrátí, samovyměření
         // ale nechá celé. Pro zápis je proto doklad z položek a z knihy jen samovyměřená daň.
@@ -3541,7 +3789,9 @@ final class PostingService
      * @param array{cost_center?:?string} $opts
      * @return list<array{account_code:string, side:'debit'|'credit', amount:float, cost_center?:?string}>
      */
-    private function buildAllocatedPurchaseInvoiceLines(int $supplierId, array $pi, array $allocations, array $opts, ?string &$documentSaldo): array
+    private function buildAllocatedPurchaseInvoiceLines(
+        int $supplierId, array $pi, array $allocations, array $opts, ?string &$documentSaldo, array $stockItems, ?array &$acquisitionItems,
+    ): array
     {
         $entryDate = self::documentPostingDate($pi, isset($opts['entry_date']) ? (string) $opts['entry_date'] : null);
         $currentRead = (bool) ($opts['current_read'] ?? $this->db->pdo()->inTransaction());
@@ -3560,6 +3810,9 @@ final class PostingService
         $lines = [];
         $allocatedCzk = 0.0;
         $inputAccounts = $this->vatPostingCodes($supplierId, 'input');
+        $allocationWeights = $stockItems === [] ? [] : $this->purchaseStockAllocationWeights($supplierId, (int) $pi['id']);
+        $stockAmounts = array_fill_keys(array_keys($stockItems), 0.0);
+        $covered = [];
 
         // Alokace nesou znaménko tak, jak je zadal uživatel; dobropis s kladnými součty
         // dostane znaménko dokladu z evidence DPH stejně jako {@see purchaseItemTotals()}.
@@ -3569,7 +3822,21 @@ final class PostingService
             $vat = round($sign * (float) $allocation['vat_amount'] * $rate, 2);
             $deductibleVat = self::allocationDeductibleVat($allocation, $vat);
             $accountAmount = round($base + ($vat - $deductibleVat), 2);
-            if ($accountAmount !== 0.0) {
+            $key = VatRateResolver::rateKey((float) $allocation['vat_rate']);
+            $expenseAmount = $accountAmount;
+            $weights = $allocationWeights[$key] ?? [];
+            if (array_intersect_key($weights, $stockItems) !== []) {
+                if (abs(array_sum($weights)) < 0.005 && abs($accountAmount) >= 0.005
+                    || (string) ($allocation['usage_type'] ?? '') === 'personal') {
+                    throw new PostingException('stock_acquisition_conflict', 'Účetní alokaci DPH nelze jednoznačně přiřadit ke skladovému pořízení.', 422);
+                }
+                $covered += $weights;
+                foreach (array_intersect_key($this->distribute($accountAmount, $weights), $stockItems) as $id => $part) {
+                    $stockAmounts[$id] = round($stockAmounts[$id] + $part, 2);
+                    $expenseAmount = round($expenseAmount - $part, 2);
+                }
+            }
+            if ($expenseAmount !== 0.0) {
                 $accountCode = (string) ($allocation['account_code'] ?? '');
                 if ($accountCode === '') {
                     $accountCode = match ((string) ($allocation['usage_type'] ?? '')) {
@@ -3582,14 +3849,29 @@ final class PostingService
                     || (string) ($allocation['tax_treatment'] ?? '') === 'non_deductible') {
                     $accountCode = $this->nonDeductibleExpenseAccount($supplierId, $accountCode, $entryDate, $currentRead);
                 }
-                $lines[] = $this->line($accountCode, self::sideBySign($accountAmount, $debitSide, $isCreditNote), abs($accountAmount), $cc);
+                $lines[] = $this->line($accountCode, self::sideBySign($expenseAmount, $debitSide, $isCreditNote), abs($expenseAmount), $cc);
             }
             if ($deductibleVat !== 0.0) {
-                $key = VatRateResolver::rateKey((float) $allocation['vat_rate']);
                 $code = $inputAccounts['rates'][$key] ?? $inputAccounts['common'];
                 $lines[] = $this->line($code, self::sideBySign($deductibleVat, $debitSide, $isCreditNote), abs($deductibleVat), $cc);
             }
             $allocatedCzk = round($allocatedCzk + $accountAmount + $deductibleVat, 2);
+        }
+
+        if ($stockItems !== []) {
+            foreach ($allocationWeights as $weights) {
+                foreach (array_diff_key(array_intersect_key($weights, $stockItems), $covered) as $weight) {
+                    if ($weight !== 0.0) {
+                        throw new PostingException('stock_acquisition_conflict', 'Účetní alokace DPH nepokrývají všechny sazby nakupovaných zásob.', 422);
+                    }
+                }
+            }
+            $stockAccounts = array_column($stockItems, 'account_code');
+            $itemAccounts = array_combine(array_keys($stockItems), $stockAccounts);
+            $this->itemAccountTrace['purchase_invoice|' . $pi['id']] = $itemAccounts;
+            $this->appendStockPurchaseExpenses(
+                $lines, $stockAmounts, ['accounts' => $itemAccounts, 'discounts' => []], $stockItems, $cc, $acquisitionItems,
+            );
         }
 
         $rule = $this->rules->resolve($supplierId, self::DEFAULT_RECEIVED_RULE_KEY);
@@ -6364,7 +6646,9 @@ final class PostingService
      * @param 'sale'|'purchase' $source
      * @return array{0:float,1:float,2:float,3:array,4:array} základ, daň, samovyměření, daň dodavatele a samovyměření podle sazby
      */
-    private function ledgerTotals(int $supplierId, string $source, int $invoiceId, string $docDate, string $issueDate, ?string $receivedAt = null): array
+    private function ledgerTotals(
+        int $supplierId, string $source, int $invoiceId, string $docDate, string $issueDate, ?string $receivedAt = null, ?array &$sourceRows = null,
+    ): array
     {
         $dates = [$docDate, $issueDate];
         if ($receivedAt !== null && $receivedAt !== '') {
@@ -6378,7 +6662,11 @@ final class PostingService
         $vat = 0.0;
         $selfAssessed = 0.0;
         $vatByRate = $selfAssessedByRate = [];
-        foreach ($this->vatLedger->documentRows($supplierId, $source, $invoiceId, $start, $end, true) as $row) {
+        $rows = $this->vatLedger->documentRows($supplierId, $source, $invoiceId, $start, $end, true, sourceLines: $sourceRows !== null);
+        if ($sourceRows !== null) {
+            $sourceRows = $rows;
+        }
+        foreach ($rows as $row) {
             if ($row['source'] === $source && (int) $row['invoice_id'] === $invoiceId) {
                 $net += (float) $row['base_czk'];
                 $vat += (float) $row['vat_czk'];

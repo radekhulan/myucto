@@ -26,7 +26,7 @@ final class StockDocumentRepository
         'id, supplier_id, doc_type, origin, warehouse_id, warehouse_to_id, doc_number, doc_date,
          description, partner_name, invoice_id, purchase_invoice_id, purchase_order_id, stock_take_id,
          journal_entry_id, reversal_document_id, status, booked_at, booked_by,
-         created_by, created_at, updated_at, allow_over_delivery, history_import_job_id, landed_costs_revision';
+         created_by, created_at, updated_at, allow_over_delivery, history_import_job_id, landed_costs_revision, accounting_purpose, accounting_revision';
 
     /** Stavy, jejichž pohyby jsou součástí skladové knihy (viz class docblock). */
     private const LEDGER_STATUSES = "('posted','reversed')";
@@ -189,8 +189,8 @@ final class StockDocumentRepository
             'INSERT INTO stock_documents
                 (supplier_id, doc_type, origin, warehouse_id, warehouse_to_id, doc_number,
                  doc_date, description, partner_name, invoice_id, purchase_invoice_id,
-                 purchase_order_id, stock_take_id, status, created_by, allow_over_delivery)
-             VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                 purchase_order_id, stock_take_id, status, created_by, allow_over_delivery, accounting_purpose)
+             VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $supplierId,
             (string) $data['doc_type'],
@@ -207,6 +207,7 @@ final class StockDocumentRepository
             (string) ($data['status'] ?? 'draft'),
             isset($data['created_by']) && (int) $data['created_by'] > 0 ? (int) $data['created_by'] : null,
             !empty($data['allow_over_delivery']) ? 1 : 0,
+            $data['accounting_purpose'] ?? null,
         ]);
         return (int) $pdo->lastInsertId();
     }
@@ -259,7 +260,7 @@ final class StockDocumentRepository
             "UPDATE stock_documents SET
                 doc_type = ?, origin = ?, warehouse_id = ?, warehouse_to_id = ?, doc_date = ?,
                 description = ?, partner_name = ?, invoice_id = ?, purchase_invoice_id = ?,
-                purchase_order_id = ?, stock_take_id = ?, allow_over_delivery = ?
+                purchase_order_id = ?, stock_take_id = ?, allow_over_delivery = ?, accounting_purpose = ?
               WHERE id = ? AND supplier_id = ? AND status = 'draft'"
         );
         $stmt->execute([
@@ -275,6 +276,7 @@ final class StockDocumentRepository
             isset($data['purchase_order_id']) && (int) $data['purchase_order_id'] > 0 ? (int) $data['purchase_order_id'] : null,
             isset($data['stock_take_id']) && (int) $data['stock_take_id'] > 0 ? (int) $data['stock_take_id'] : null,
             !empty($data['allow_over_delivery']) ? 1 : 0,
+            $data['accounting_purpose'] ?? null,
             $id,
             $supplierId,
         ]);
@@ -350,6 +352,13 @@ final class StockDocumentRepository
               WHERE l.document_id = ? AND l.supplier_id = ?'
         )->execute([$id, $supplierId]);
         return true;
+    }
+
+    public function isReversalDocument(int $supplierId, int $id): bool
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT 1 FROM stock_documents WHERE supplier_id = ? AND reversal_document_id = ? LIMIT 1');
+        $stmt->execute([$supplierId, $id]);
+        return $stmt->fetchColumn() !== false;
     }
 
     public function markReversed(int $supplierId, int $id, int $reversalDocumentId): bool
@@ -745,6 +754,7 @@ final class StockDocumentRepository
         $r['created_by'] = $r['created_by'] !== null ? (int) $r['created_by'] : null;
         $r['history_import_job_id'] = $r['history_import_job_id'] !== null ? (int) $r['history_import_job_id'] : null;
         if (array_key_exists('landed_costs_revision', $r)) $r['landed_costs_revision'] = (int) $r['landed_costs_revision'];
+        if (array_key_exists('accounting_revision', $r)) $r['accounting_revision'] = (int) $r['accounting_revision'];
         return $r;
     }
 

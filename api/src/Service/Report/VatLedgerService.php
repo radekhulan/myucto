@@ -235,13 +235,15 @@ final class VatLedgerService
      * @param 'sale'|'purchase' $source
      * @return list<array<string,mixed>>
      */
-    public function documentRows(int $supplierId, string $source, int $invoiceId, string $start, string $end, bool $includeDrafts = false): array
+    public function documentRows(
+        int $supplierId, string $source, int $invoiceId, string $start, string $end, bool $includeDrafts = false, bool $sourceLines = false,
+    ): array
     {
         $map = $this->classificationMap($supplierId);
         $bucket = $this->taxConstants->vatBucketThreshold((int) substr($start, 0, 4));
         $fetched = $source === 'sale'
-            ? $this->fetchSales($supplierId, $start, $end, $includeDrafts, [$invoiceId])
-            : $this->fetchPurchases($supplierId, $start, $end, $includeDrafts, [$invoiceId]);
+            ? $this->fetchSales($supplierId, $start, $end, $includeDrafts, [$invoiceId], $sourceLines)
+            : $this->fetchPurchases($supplierId, $start, $end, $includeDrafts, [$invoiceId], $sourceLines);
         return iterator_to_array($this->normalizeDocuments($fetched, $source, $map, $bucket), false);
     }
 

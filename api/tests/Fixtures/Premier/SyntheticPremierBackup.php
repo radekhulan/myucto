@@ -400,6 +400,10 @@ final class SyntheticPremierBackup
                 ['DOKLAD' => 'LEA', 'TOK' => 46, 'TEXT' => 'Leasing'],
             );
         }
+        if (!empty($flags['goods_in_ledger'])) {
+            $chart[] = ['132', '100', 'Zboží na skladě'];
+            $tables['PUB_UCTO'][1][] = self::row(79, '2025-12-30', 'ID', '79', 'Zboží na skladě', 4400, '132100', '501100');
+        }
         if (!empty($flags['dppo'])) {
             $tables['D_PO1'] = [[['ID_CISLO', 'C', 10], ['ROK', 'N', 4], ['DNE', 'C', 10], ['FORMA', 'C', 1]],
                 [['ID_CISLO' => 'PO1', 'ROK' => self::YEAR1, 'DNE' => '30.06.2026', 'FORMA' => 'B']]];

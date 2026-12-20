@@ -714,6 +714,11 @@ rezervy, daň z příjmů), se přeskočí s poznámkou, protože jejich zápisy
 v deníku. Kurzové přecenění a zásoby se nepřeskakují: má-li rok co přeceňovat,
 uzavřete ho ručně v Uzávěrce (kapitola [Uzávěrka](72_Uzaverka.md)).
 
+U způsobu A porovnejte převzatý deník s oceněným stavem skladu k témuž dni.
+Deník sám nevytvoří skladové pohyby. Chybějící stav převeďte importem
+počátečních zásob. Při obnově dat jsou chráněny také faktury přiřazené
+k příjemkám a vedlejším nákladům. Sporné vazby zkontrolujte ručně.
+
 Otevření dalšího roku převzaté počáteční stavy z Money ponechá a nic nového
 nezaúčtuje, takže se počáteční stavy nezdvojí. Poslední převedený rok zůstává
 otevřený, pokud nezvolíte otevření dalšího roku z počátečních stavů Money (níže).

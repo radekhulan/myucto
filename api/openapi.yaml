@@ -32287,8 +32287,13 @@ paths:
                   - receipt
                   - issue
                   - transfer
+                accounting_purpose:
+                  type: [string, 'null']
+                  enum: [sale, consumption, supplier_return, shortage, damage, normal_loss, donation, disposal, null]
+                  description: Pro zaúčtování ruční výdejky ve způsobu A povinné. U ostatních dokladů nezadávejte.
                 origin:
                   type: string
+                  description: Ve způsobu A vznikají ostatní původy přímo ze zdrojové agendy.
                   enum:
                   - manual
                   - invoice
@@ -32447,8 +32452,13 @@ paths:
                   - receipt
                   - issue
                   - transfer
+                accounting_purpose:
+                  type: [string, 'null']
+                  enum: [sale, consumption, supplier_return, shortage, damage, normal_loss, donation, disposal, null]
+                  description: Pro zaúčtování ruční výdejky ve způsobu A povinné. U ostatních dokladů nezadávejte.
                 origin:
                   type: string
+                  description: Ve způsobu A vznikají ostatní původy přímo ze zdrojové agendy.
                   enum:
                   - manual
                   - invoice
@@ -32975,6 +32985,61 @@ paths:
             application/pdf:
               schema: { type: string, format: binary }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/stock/accounting-calendar:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [Stock]
+      summary: Způsob účtování zásob podle data
+      description: Historie účinnosti od nejnovějšího data. Před prvním datem nebo při prázdném seznamu platí B. Změny jsou možné v nastavení firmy.
+      responses:
+        '200':
+          description: Data účinnosti pro aktuální firmu.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [starts_on, method]
+                  properties:
+                    starts_on: { type: string, format: date }
+                    method: { type: string, enum: [A, B] }
+  /api/v1/stock/reports/accounting:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    get:
+      tags: [Stock]
+      summary: Kontrola účtů skladu a pořízení
+      description: |
+        Vyžaduje čtení skladu a účetnictví. Pro způsob B vrátí pouze method a as_of.
+        Pro A vrátí i řádky podle druhu zásob, účty pořízení se zůstatkem, chybějící zápisy
+        a nejvýše 100 skupin položek bez přímé vazby. Hodnoty jsou v Kč.
+        Příznak ok vyjadřuje shodu zůstatků. Položky items musí účetní ověřit i při shodě.
+      parameters:
+        - in: query
+          name: date
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Kontrola k datu
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [method, as_of]
+                properties:
+                  method: { type: string, enum: [A, B] }
+                  as_of: { type: string, format: date }
+                  ok: { type: boolean }
+                  rows: { type: object }
+                  totals: { type: object }
+                  pending: { type: [object, array] }
+                  items: { type: array, items: { type: object } }
+                  missing: { type: array, items: { type: object } }
+                  has_more: { type: boolean }
+        '409': { description: Probíhá import. }
+        '422': { description: Neplatné datum nebo chybějící období. }
   /api/v1/stock/reports/status:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -54895,6 +54960,8 @@ components:
         purchase_order_id: { type: [integer, 'null'], format: int64 }
         stock_take_id: { type: [integer, 'null'], format: int64 }
         history_import_job_id: { type: [integer, 'null'], format: int64, readOnly: true, description: Úloha importu historie, která doklad převzala. }
+        accounting_purpose: { type: [string, 'null'], description: Účel pohybu pro účtování zásob. }
+        accounting_revision: { type: integer, readOnly: true, description: Počet následných korekcí účetního ocenění. }
         journal_entry_id: { type: [integer, 'null'], format: int64 }
         reversal_document_id: { type: [integer, 'null'], format: int64 }
         status: { type: string, enum: [draft, posted, reversed] }
@@ -58884,7 +58951,7 @@ components:
           - 'null'
         source_type:
           type: string
-          enum: [invoice, purchase_invoice, bank, cash, asset, manual, closing, opening, depreciation, asset_disposal, fx_revaluation, stock, provision, income_tax, profit_distribution, offset, small_asset_accrual, prepaid_expense_accrual, settlement, deferred_tax, payroll, vat_clearing, unit_charge, payroll_payment, gopay, card_settlement, card_writeoff, other_item, payroll_accident_insurance, payroll_travel, deferred_revenue_accrual, unit_payment, unit_payment_revision, property_service_settlement, property_service_lifecycle, property_funding, nonprofit_capital, nonprofit_membership, accrual_release, accrual_termination, partner_share]
+          enum: [invoice, purchase_invoice, bank, cash, asset, manual, closing, opening, depreciation, asset_disposal, fx_revaluation, stock, stock_adjustment, provision, income_tax, profit_distribution, offset, small_asset_accrual, prepaid_expense_accrual, settlement, deferred_tax, payroll, vat_clearing, unit_charge, payroll_payment, gopay, card_settlement, card_writeoff, other_item, payroll_accident_insurance, payroll_travel, deferred_revenue_accrual, unit_payment, unit_payment_revision, property_service_settlement, property_service_lifecycle, property_funding, nonprofit_capital, nonprofit_membership, accrual_release, accrual_termination, partner_share]
           description: Původ zápisu. Doména odpovídá sloupci `journal_entries.source_type` v aktuálním otisku migrací.
         source_id:
           type:
@@ -64197,7 +64264,8 @@ components:
           type: string
           enum: [B, A]
           default: B
-          description: "Způsob účtování zásob (ČÚS 015). V1 vynuceně 'B' (service); 'A' schema-ready pro v2."
+          readOnly: true
+          description: "Aktuální způsob účtování zásob k dnešnímu dni. Výchozí B. U firem s podvojným účetnictvím dle vyhlášky 500 lze v nastavení aktivovat A od začátku období. Pro doklad rozhoduje jeho datum."
         stock_auto_issue: { type: boolean, default: true, description: "Automatická výdejka ze skladu při vystavení faktury (item se stock_item_id)." }
         stock_in_transit_from:
           type: string

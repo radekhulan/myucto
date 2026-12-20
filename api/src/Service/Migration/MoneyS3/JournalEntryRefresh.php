@@ -153,7 +153,7 @@ final class JournalEntryRefresh
             ['journal_entry_notes', 'entry_id'], ['journal_entry_attachments', 'entry_id'], ['journal_pair_reversals', 'entry_id'],
             ['journal_pair_reversals', 'reversal_entry_id'], ['accrual_entry_links', 'journal_entry_id'], ['internal_documents', 'journal_entry_id'],
             ['invoice_settlements', 'journal_entry_id'], ['offset_agreements', 'journal_entry_id'], ['other_items', 'journal_entry_id'],
-            ['payroll_posting_batches', 'journal_entry_id'], ['stock_documents', 'journal_entry_id'], ['assets', 'disposal_entry_id'],
+            ['payroll_posting_batches', 'journal_entry_id'], ['stock_documents', 'journal_entry_id'], ['stock_accounting_adjustments', 'journal_entry_id'], ['assets', 'disposal_entry_id'],
             ['fuelings', 'source_journal_entry_id'], ['bank_posting_suggestions', 'journal_entry_id'],
         ] as [$table, $column]) {
             $queries[] = sprintf($base, "JOIN {$table} x ON x.{$column} = e.id AND x.supplier_id = e.supplier_id", '');

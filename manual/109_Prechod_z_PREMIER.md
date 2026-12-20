@@ -409,8 +409,11 @@ Zkontrolujte po převodu:
   profilu registrace vztahu). Doklad, který profil už vede, ani profil odeslané
   registrace převod nemění. DIČ, které nemá tvar identifikátoru, a platnost
   dokladu doplňte ručně.
-- **Sklad, zakázky a CRM.** Zápisy jsou v převedeném deníku, evidence se
-  zakládá v MyÚčtu.
+- **Sklad, zakázky a CRM.** Zápisy jsou v převedeném deníku, evidenci založte
+  v MyÚčtu. Karty a ocenění převezměte zvlášť jako počáteční stav.
+  U způsobu A před uzávěrkou porovnejte sklad s převedeným deníkem.
+  Při nesouladu nebo hrozícím dvojím zaúčtování zásob se automatická uzávěrka
+  nedokončí. Zkontrolujte protokol a uzavřete rok po odstranění příčiny.
 - **Objednávky, nabídky a přílohy dokladů.** Skeny dokladů připojíte zvlášť
   v `Dokumenty → Skeny k dokladům`.
 - **Podaná přiznání a hlášení.** Zůstávají v PREMIERu, proti nim ale

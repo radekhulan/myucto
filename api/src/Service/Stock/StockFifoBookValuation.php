@@ -50,6 +50,20 @@ final class StockFifoBookValuation
         return $statement->fetchColumn() !== false;
     }
 
+    public function hasLaterMovements(int $supplierId, string $date, array $items, bool $opening = false): bool
+    {
+        $in = self::placeholders($items);
+        $dateOperator = $opening ? '>=' : '>';
+        $excludeOpening = $opening ? " AND (d.accounting_purpose IS NULL OR d.accounting_purpose <> 'opening')" : '';
+        $stmt = $this->db->pdo()->prepare("SELECT 1 FROM stock_document_lines l
+            JOIN stock_documents d ON d.supplier_id = l.supplier_id AND d.id = l.document_id
+            WHERE l.supplier_id = ? AND l.doc_date $dateOperator ? AND l.stock_item_id IN ($in)
+              AND d.status IN ('posted', 'reversed') AND NOT (d.doc_type = 'transfer' AND d.warehouse_id = d.warehouse_to_id)
+              $excludeOpening LIMIT 1");
+        $stmt->execute([$supplierId, $date, ...$items]);
+        return $stmt->fetchColumn() !== false;
+    }
+
     /** @param array<int,int> $returnSources */
     public function rememberSources(int $supplierId, int $documentId, array $returnSources, ?int $assemblyIssueId): void
     {
@@ -71,7 +85,7 @@ final class StockFifoBookValuation
     }
 
     /** @param list<int> $items */
-    public function revalue(int $supplierId, string $start, string $changedOn, array $items = []): void
+    public function revalue(int $supplierId, string $start, string $changedOn, array $items = []): array
     {
         if (!$this->db->pdo()->inTransaction()) {
             throw new \LogicException('Účetní přepočet FIFO vyžaduje transakci.');
@@ -79,6 +93,135 @@ final class StockFifoBookValuation
         $plan = $this->calculate($supplierId, $start, $changedOn, $items, true);
         $this->persist($supplierId, $start, $changedOn, $plan['items'], $plan['locked'], $plan['changes'],
             $plan['allocations'], $plan['balances'], $plan['pairs']);
+        return $plan['documents'];
+    }
+
+    /** @param list<int> $items */
+    public function revalueAverage(int $supplierId, string $changedOn, array $items): array
+    {
+        $pdo = $this->db->pdo();
+        if (!$pdo->inTransaction()) {
+            throw new \LogicException('Účetní přepočet klouzavého průměru vyžaduje transakci.');
+        }
+        $items = $this->relatedItems($supplierId, $changedOn, $items);
+        $start = $this->averageReturnReplayStart($supplierId, $changedOn, $items);
+        $replay = new StockVapAccountingReplay($this->opening($supplierId, $start, $items));
+        $locked = $this->lockedPeriods($supplierId, $changedOn, true);
+        $issueSources = [];
+        $fulfillmentSources = $this->fulfillmentSources($supplierId, $start, $items);
+        $documents = [];
+        $changes = [];
+        $pairs = [];
+        foreach ($this->movements($supplierId, $start, $items, average: true) as $row) {
+            $lineId = (int) $row['id'];
+            $item = (int) $row['stock_item_id'];
+            $warehouse = (int) $row['warehouse_id'];
+            $date = $row['doc_date'];
+            $type = $row['doc_type'];
+            $returnSources = self::returnSources($row, $issueSources, $fulfillmentSources);
+            if ($type === 'issue' && $row['invoice_id'] !== null && $row['has_return_source']) {
+                $issueSources[(int) $row['invoice_id']][$item][$warehouse][] = $lineId;
+            }
+            $fixed = $date < $changedOn;
+            $value = $replay->apply($row, $returnSources, $fixed);
+            if ($fixed) {
+                continue;
+            }
+            $pairs[$warehouse . ':' . $item] = ['warehouse_id' => $warehouse, 'stock_item_id' => $item];
+            if ($type === 'transfer') {
+                $target = (int) $row['warehouse_to_id'];
+                $pairs[$target . ':' . $item] = ['warehouse_id' => $target, 'stock_item_id' => $item];
+            }
+            if ($value === StockValuation::valueToC($row['value_total'])) {
+                continue;
+            }
+            self::guardChangeDate($date, $changedOn, $locked);
+            $documents[(int) $row['document_id']] = (int) $row['document_id'];
+            $quantity = StockValuation::qtyToT($row['qty']);
+            $extra = $type === 'receipt' ? StockValuation::valueToC($row['extra_cost']) : 0;
+            $changes[$lineId] = [
+                'value' => StockValuation::cToDecimal($value),
+                'unit' => StockValuation::microToDecimal(StockValuation::avgUnitCostMicro($quantity, $value - $extra)),
+                'receipt_cost' => null,
+            ];
+        }
+        $this->writeChanges($supplierId, $changes);
+        $this->writeBalances($supplierId, $start, $changedOn, $items, $replay->balances(), $pairs);
+        return array_values($documents);
+    }
+
+    private static function returnSources(array $row, array $issueSources, array $fulfillmentSources): ?array
+    {
+        if ($row['doc_type'] !== 'receipt') {
+            return null;
+        }
+        $source = $row['fifo_return_issue_line_id'] ?? $fulfillmentSources[(int) $row['document_id']][(int) $row['line_no']] ?? null;
+        if ($source !== null) {
+            return (int) $source > 0 ? [(int) $source] : [];
+        }
+        if (in_array($row['origin'], ['invoice', 'credit_note'], true)) {
+            return $issueSources[(int) $row['parent_invoice_id']][(int) $row['stock_item_id']][(int) $row['warehouse_id']] ?? [];
+        }
+        return $row['accounting_purpose'] === 'customer_return' ? [] : null;
+    }
+
+    private function historicalReturns(int $supplierId, string $fifoStart, array $items): array
+    {
+        $filter = $items === [] ? '' : ' AND l.stock_item_id IN (' . self::placeholders($items) . ')';
+        $stmt = $this->db->pdo()->prepare("SELECT 1 FROM stock_document_lines l
+            JOIN stock_documents d ON d.supplier_id = l.supplier_id AND d.id = l.document_id
+            WHERE l.supplier_id = ? AND l.doc_date >= ? AND d.status = 'posted' AND d.accounting_purpose = 'customer_return'
+                $filter LIMIT 1");
+        $stmt->execute([$supplierId, $fifoStart, ...$items]);
+        if ($stmt->fetchColumn() === false) {
+            return [[], []];
+        }
+        $start = $this->averageReturnReplayStart($supplierId, $fifoStart, $items);
+        if ($start === $fifoStart) {
+            return [[], []];
+        }
+        $replay = new StockVapAccountingReplay($this->opening($supplierId, $start, $items));
+        $issueSources = [];
+        $fulfillmentSources = $this->fulfillmentSources($supplierId, $start, $items, $fifoStart);
+        foreach ($this->movements($supplierId, $start, $items, average: true, before: $fifoStart) as $row) {
+            if ($row['doc_type'] === 'issue' && $row['invoice_id'] !== null && $row['has_return_source']) {
+                $issueSources[(int) $row['invoice_id']][(int) $row['stock_item_id']][(int) $row['warehouse_id']][] = (int) $row['id'];
+            }
+            $replay->apply($row, self::returnSources($row, $issueSources, $fulfillmentSources), fixed: true);
+        }
+        return [$replay->returnableIssues(), $issueSources];
+    }
+
+    private function averageReturnReplayStart(int $supplierId, string $changedOn, array $items): string
+    {
+        $filter = $items === [] ? '' : ' AND l.stock_item_id IN (' . self::placeholders($items) . ')';
+        $stmt = $this->db->pdo()->prepare("SELECT MIN(l.doc_date)
+            FROM stock_document_lines l
+            JOIN stock_documents d ON d.supplier_id = l.supplier_id AND d.id = l.document_id
+            WHERE l.supplier_id = ? AND l.doc_date < ? AND d.status = 'posted'
+              AND d.doc_type = 'issue' $filter AND " . self::hasReturnSourceSql());
+        $stmt->execute([$supplierId, $changedOn, ...$items]);
+        $date = $stmt->fetchColumn();
+        return is_string($date) ? $date : $changedOn;
+    }
+
+    private static function hasReturnSourceSql(): string
+    {
+        return "(EXISTS (SELECT 1 FROM stock_document_lines r
+                          WHERE r.supplier_id = l.supplier_id AND r.fifo_return_issue_line_id = l.id)
+                 OR (d.invoice_id IS NOT NULL AND EXISTS (SELECT 1 FROM invoices c
+                     JOIN stock_documents r ON r.supplier_id = c.supplier_id AND r.invoice_id = c.id
+                      WHERE c.supplier_id = d.supplier_id AND c.parent_invoice_id = d.invoice_id
+                        AND r.doc_type = 'receipt' AND r.origin IN ('invoice', 'credit_note') AND r.status = 'posted')))";
+    }
+
+    private function lockedPeriods(int $supplierId, string $changedOn, bool $write): array
+    {
+        $stmt = $this->db->pdo()->prepare("SELECT starts_on, ends_on FROM accounting_periods
+            WHERE supplier_id = ? AND ends_on >= ? AND (status <> 'open' OR approved_at IS NOT NULL)
+            ORDER BY starts_on" . ($write ? ' LOCK IN SHARE MODE' : ''));
+        $stmt->execute([$supplierId, $changedOn]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function comparison(int $supplierId, string $start): array
@@ -98,22 +241,18 @@ final class StockFifoBookValuation
 
     private function calculate(int $supplierId, string $start, string $changedOn, array $items, bool $write): array
     {
-        $pdo = $this->db->pdo();
         $items = $this->relatedItems($supplierId, $start, $items);
         $opening = $this->opening($supplierId, $start, $items);
         $movementRows = $this->movements($supplierId, $start, $items);
         $historicalReturnSources = $this->fulfillmentSources($supplierId, $start, $items);
-        $lockedPeriods = $pdo->prepare("SELECT starts_on, ends_on FROM accounting_periods
-            WHERE supplier_id = ? AND ends_on >= ? AND (status <> 'open' OR approved_at IS NOT NULL)
-            ORDER BY starts_on" . ($write ? ' LOCK IN SHARE MODE' : ''));
-        $lockedPeriods->execute([$supplierId, $changedOn]);
-        $locked = $lockedPeriods->fetchAll(PDO::FETCH_ASSOC);
-        $issueSources = [];
+        $locked = $this->lockedPeriods($supplierId, $changedOn, $write);
+        [$priorIssues, $issueSources] = $this->historicalReturns($supplierId, $start, $items);
         $changes = [];
+        $documents = [];
         $allocations = [];
         $pairs = [];
         $affectedLines = 0;
-        $replay = new StockFifoAccountingReplay($opening);
+        $replay = new StockFifoAccountingReplay($opening, $priorIssues);
         foreach ($movementRows as $row) {
             $lineId = (int) $row['id'];
             $itemId = (int) $row['stock_item_id'];
@@ -122,14 +261,7 @@ final class StockFifoBookValuation
             $type = (string) $row['doc_type'];
             $oldValue = StockValuation::valueToC((string) $row['value_total']);
             $receipt = $type === 'receipt';
-            $source = $row['fifo_return_issue_line_id'] ?? $historicalReturnSources[(int) $row['document_id']][(int) $row['line_no']] ?? null;
-            $returnSources = null;
-            if ($receipt && $source !== null) {
-                $returnSources = (int) $source > 0 ? [(int) $source] : [];
-            } elseif ($receipt && in_array($row['origin'], ['invoice', 'credit_note'], true)) {
-                $parent = (int) ($row['parent_invoice_id'] ?? 0);
-                $returnSources = $issueSources[$parent][$itemId][$warehouse] ?? [];
-            }
+            $returnSources = self::returnSources($row, $issueSources, $historicalReturnSources);
             $assemblyIssue = $row['assembly_issue'];
             $inputValue = $receipt && $row['fifo_book_receipt_cost'] !== null
                 ? StockValuation::valueToC((string) $row['fifo_book_receipt_cost']) : $oldValue;
@@ -139,14 +271,20 @@ final class StockFifoBookValuation
                 'warehouse_id' => $warehouse, 'warehouse_to_id' => $row['warehouse_to_id'] === null ? null : (int) $row['warehouse_to_id'],
                 'stock_item_id' => $itemId, 'quantity_t' => $physicalQty, 'value_c' => $inputValue,
                 'original_line_id' => null, 'return_issue_line_ids' => $returnSources,
+                'book_historical_return' => $row['accounting_purpose'] === 'customer_return',
                 'assembly_issue_document_id' => $assemblyIssue === null ? null : (int) $assemblyIssue,
             ]);
+            if ($row['accounting_purpose'] === 'customer_return' && $replay->usedEstimate($lineId)) {
+                throw new StockException('stock_return_source_missing', 'Vratku nelze doložit zbývající hodnotou původního výdeje.', 409,
+                    ['line_id' => $lineId]);
+            }
             if ($type === 'issue' && $row['invoice_id'] !== null) {
                 $issueSources[(int) $row['invoice_id']][$itemId][$warehouse][] = $lineId;
             }
             if ($value !== $oldValue) {
                 self::guardChangeDate($date, $changedOn, $locked);
                 $affectedLines++;
+                $documents[(int) $row['document_id']] = (int) $row['document_id'];
             }
             if (!$write || $date < $changedOn || self::dateLocked($date, $locked)) continue;
             $parts = $replay->allocations($lineId);
@@ -168,7 +306,8 @@ final class StockFifoBookValuation
                 $pairs[$target . ':' . $itemId] = ['warehouse_id' => $target, 'stock_item_id' => $itemId];
             }
         }
-        return compact('items', 'locked', 'changes', 'allocations', 'pairs', 'affectedLines') + ['balances' => $replay->balances()];
+        return compact('items', 'locked', 'changes', 'allocations', 'pairs', 'affectedLines')
+            + ['balances' => $replay->balances(), 'documents' => array_values($documents)];
     }
 
     private static function guardChangeDate(string $date, string $changedOn, array $locked): void
@@ -226,38 +365,45 @@ final class StockFifoBookValuation
     }
 
     /** @param list<int> $items */
-    private function movements(int $supplierId, string $start, array $items): iterable
+    private function movements(int $supplierId, string $start, array $items, bool $average = false, ?string $before = null): iterable
     {
         $filter = $items === [] ? '' : ' AND l.stock_item_id IN (' . self::placeholders($items) . ')';
+        $end = $before === null ? '' : ' AND l.doc_date < ?';
+        $extra = $average ? ', ' . self::hasReturnSourceSql() . " AS has_return_source,
+            (EXISTS (SELECT 1 FROM stock_documents r WHERE r.supplier_id = d.supplier_id
+                      AND r.fifo_assembly_issue_document_id = d.id AND r.status = 'posted')
+             OR EXISTS (SELECT 1 FROM product_assemblies a WHERE a.supplier_id = d.supplier_id
+                         AND a.issue_document_id = d.id AND a.status = 'posted')) AS has_assembly_receipt" : '';
         $statement = $this->db->pdo()->prepare("SELECT l.id, l.document_id, l.doc_date, l.line_no, l.stock_item_id, l.qty,
             l.unit_cost, l.value_total, l.extra_cost, l.fifo_return_issue_line_id, l.fifo_book_receipt_cost,
-            d.warehouse_id, d.warehouse_to_id, d.doc_type, d.origin, d.invoice_id, i.parent_invoice_id,
-            COALESCE(d.fifo_assembly_issue_document_id, a.issue_document_id) AS assembly_issue
+            d.warehouse_id, d.warehouse_to_id, d.doc_type, d.origin, d.accounting_purpose, d.invoice_id, i.parent_invoice_id,
+            COALESCE(d.fifo_assembly_issue_document_id, a.issue_document_id) AS assembly_issue $extra
            FROM stock_document_lines l JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
            LEFT JOIN invoices i ON d.invoice_id = i.id AND i.supplier_id = l.supplier_id
            LEFT JOIN product_assemblies a ON a.receipt_document_id = d.id AND a.supplier_id = l.supplier_id
-          WHERE l.supplier_id = ? AND l.doc_date >= ? AND d.status = 'posted'
+          WHERE l.supplier_id = ? AND l.doc_date >= ? $end AND d.status = 'posted'
             AND NOT (d.doc_type = 'transfer' AND d.warehouse_id = d.warehouse_to_id)
             AND NOT EXISTS (SELECT 1 FROM stock_documents original FORCE INDEX (idx_sd_reversal)
                              WHERE original.supplier_id = d.supplier_id AND original.reversal_document_id = d.id) $filter
           ORDER BY l.doc_date, l.ledger_booked_at, l.document_id, l.line_no, l.id");
-        $statement->execute([$supplierId, $start, ...$items]);
+        $statement->execute([$supplierId, $start, ...($before === null ? [] : [$before]), ...$items]);
         while ($row = $statement->fetch(PDO::FETCH_ASSOC)) yield $row;
     }
 
-    private function fulfillmentSources(int $supplierId, string $start, array $items): array
+    private function fulfillmentSources(int $supplierId, string $start, array $items, ?string $before = null): array
     {
         $filter = $items === [] ? '' : ' AND EXISTS (SELECT 1 FROM stock_document_lines l
             WHERE l.supplier_id = r.supplier_id AND l.document_id = r.receipt_document_id
             AND l.stock_item_id IN (' . self::placeholders($items) . '))';
+        $end = $before === null ? '' : ' AND d.doc_date < ?';
         $stmt = $this->db->pdo()->prepare("SELECT r.receipt_document_id, s.issue_document_line_id,
             ROW_NUMBER() OVER (PARTITION BY r.receipt_document_id ORDER BY ri.id) AS line_no
             FROM fulfillment_returns r
             JOIN stock_documents d ON d.id = r.receipt_document_id AND d.supplier_id = r.supplier_id
             JOIN fulfillment_return_items ri ON ri.return_id = r.id AND ri.supplier_id = r.supplier_id
             JOIN fulfillment_shipment_items s ON s.id = ri.shipment_item_id AND s.supplier_id = r.supplier_id
-           WHERE r.supplier_id = ? AND d.doc_date >= ? AND d.status = 'posted' $filter");
-        $stmt->execute([$supplierId, $start, ...$items]);
+           WHERE r.supplier_id = ? AND d.doc_date >= ? $end AND d.status = 'posted' $filter");
+        $stmt->execute([$supplierId, $start, ...($before === null ? [] : [$before]), ...$items]);
         $sources = [];
         while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
             $sources[(int) $row['receipt_document_id']][(int) $row['line_no']] = (int) $row['issue_document_line_id'];
@@ -280,6 +426,25 @@ final class StockFifoBookValuation
             JOIN stock_document_lines l ON l.supplier_id = a.supplier_id AND l.id = a.stock_document_line_id
             WHERE a.supplier_id = ? AND l.doc_date >= ? $lockedSql $filter");
         $stmt->execute([$supplierId, $changedOn, ...$lockedDates, ...$items]);
+        $this->writeChanges($supplierId, $changes);
+        $allocationRows = [];
+        foreach ($allocations as $id => $pieces) {
+            foreach ($pieces as $index => $piece) {
+                $allocationRows[] = [$supplierId, $id, $index, $piece['source_line_id'], $piece['basis'], $piece['quantity_t'], $piece['value_c']];
+            }
+        }
+        foreach (array_chunk($allocationRows, 180) as $chunk) {
+            $values = implode(', ', array_fill(0, count($chunk), '(?, ?, ?, ?, ?, ?, ?)'));
+            $insert = $pdo->prepare('INSERT INTO stock_fifo_book_allocations
+                (supplier_id, stock_document_line_id, allocation_no, source_line_id, basis, quantity_t, value_c) VALUES ' . $values);
+            $insert->execute(array_merge(...$chunk));
+        }
+        $this->writeBalances($supplierId, $start, $changedOn, $items, $balances, $pairs);
+    }
+
+    private function writeChanges(int $supplierId, array $changes): void
+    {
+        $pdo = $this->db->pdo();
         foreach (array_chunk($changes, 500, true) as $batch) {
             $payload = [];
             foreach ($batch as $id => $change) $payload[] = ['line_id' => $id] + $change;
@@ -296,18 +461,11 @@ final class StockFifoBookValuation
                 WHERE d.supplier_id = ? AND l.id IN ($ids)");
             $touch->execute([$supplierId, ...$lineIds]);
         }
-        $allocationRows = [];
-        foreach ($allocations as $id => $pieces) {
-            foreach ($pieces as $index => $piece) {
-                $allocationRows[] = [$supplierId, $id, $index, $piece['source_line_id'], $piece['basis'], $piece['quantity_t'], $piece['value_c']];
-            }
-        }
-        foreach (array_chunk($allocationRows, 180) as $chunk) {
-            $values = implode(', ', array_fill(0, count($chunk), '(?, ?, ?, ?, ?, ?, ?)'));
-            $insert = $pdo->prepare('INSERT INTO stock_fifo_book_allocations
-                (supplier_id, stock_document_line_id, allocation_no, source_line_id, basis, quantity_t, value_c) VALUES ' . $values);
-            $insert->execute(array_merge(...$chunk));
-        }
+    }
+
+    private function writeBalances(int $supplierId, string $start, string $changedOn, array $items, array $balances, array $pairs): void
+    {
+        $pdo = $this->db->pdo();
         $scope = $items === [] ? '' : ' AND stock_item_id IN (' . self::placeholders($items) . ')';
         $known = $pdo->prepare("SELECT warehouse_id, stock_item_id FROM stock_levels WHERE supplier_id = ? $scope
             ORDER BY warehouse_id, stock_item_id");

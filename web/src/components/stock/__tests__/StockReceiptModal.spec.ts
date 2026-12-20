@@ -11,11 +11,13 @@ const mocks = vi.hoisted(() => ({
   searchItems: vi.fn(),
   receiptCreate: vi.fn(),
   canWrite: vi.fn(),
+  canRead: vi.fn(),
+  accountingCalendar: vi.fn(),
 }))
 
 vi.mock('@/api/stock', () => ({ stockApi: mocks }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }) }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: mocks.canWrite }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: mocks.canWrite, canRead: mocks.canRead }) }))
 
 type Line = { purchase_invoice_item_id: number; stock_item_id: number | null; [key: string]: unknown }
 let proposal: { lines: Line[]; unmatched_lines?: Line[]; uncoded_lines?: Line[]; [key: string]: unknown }
@@ -36,6 +38,7 @@ function mountModal() {
       plugins: [i18n],
       stubs: {
         DateInput: true,
+        LandedCostSourcePicker: true,
         SearchableSelect: {
           name: 'SearchableSelect',
           props: ['modelValue'],
@@ -51,6 +54,8 @@ describe('StockReceiptModal: párování podle kódu', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.canWrite.mockReturnValue(true)
+    mocks.canRead.mockReturnValue(true)
+    mocks.accountingCalendar.mockResolvedValue([])
     mocks.listWarehouses.mockResolvedValue([{ id: 1, name: 'Hlavní', is_default: true }])
     mocks.getItem.mockResolvedValue({ id: 50, sku: 'SKU-50', name: 'Karta 50', unit: 'ks', vat_rate_id: 1, sale_price_without_vat: 0 })
     mocks.searchItems.mockResolvedValue([{ id: 60, sku: 'SKU-60', name: 'Karta 60', unit: 'ks', vat_rate_id: 1, sale_price_without_vat: 0 }])
@@ -68,6 +73,50 @@ describe('StockReceiptModal: párování podle kódu', () => {
         .map(l => ({ ...l, stock_item_id: cards![l.purchase_invoice_item_id]! }))
       return { ...proposal, lines: [...proposal.lines, ...moved] }
     })
+  })
+
+  it('ve způsobu A odešle fakturu a položku pro náklad ze stejné i jiné faktury', async () => {
+    mocks.accountingCalendar.mockResolvedValue([{ starts_on: '2020-01-01', method: 'A' }])
+    const wrapper = mountModal()
+    await flushPromises()
+    await wrapper.get('[data-test="include-landed-costs"]').setValue(true)
+    await wrapper.get('[data-test="landed-candidate-3"]').setValue(true)
+    await wrapper.get('[data-test="add-external-landed-cost"]').trigger('click')
+    expect(submitButton(wrapper).attributes('disabled')).toBeDefined()
+    await wrapper.findComponent({ name: 'LandedCostSourcePicker' }).vm.$emit('change', {
+      purchase_invoice_id: 8, purchase_invoice_item_id: 20, description: 'Clo',
+    })
+    await wrapper.get('[data-test="landed-external-amount"]').setValue('12')
+    expect(submitButton(wrapper).attributes('disabled')).toBeUndefined()
+    await submitButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(mocks.receiptCreate.mock.calls[0]![1].landed_costs).toEqual([
+      { purchase_invoice_id: 7, purchase_invoice_item_id: 3, description: 'Doprava', amount: 5, allocation: 'by_value' },
+      { purchase_invoice_id: 8, purchase_invoice_item_id: 20, description: 'Clo', amount: 12, allocation: 'by_value' },
+    ])
+  })
+
+  it('ve způsobu B zachová stávající výběr nákladu ze zdrojové faktury', async () => {
+    const wrapper = mountModal()
+    await flushPromises()
+    await wrapper.get('[data-test="include-landed-costs"]').setValue(true)
+    await wrapper.get('[data-test="landed-candidate-3"]').setValue(true)
+    expect(wrapper.find('[data-test="add-external-landed-cost"]').exists()).toBe(false)
+    await submitButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(mocks.receiptCreate.mock.calls[0]![1].landed_costs).toEqual([
+      { purchase_invoice_item_id: 3, description: 'Doprava', amount: 5, allocation: 'by_value' },
+    ])
+  })
+
+  it('ve způsobu A bez práva ke zdrojovým fakturám výběr nákladů nenabídne', async () => {
+    mocks.canRead.mockReturnValue(false)
+    mocks.accountingCalendar.mockResolvedValue([{ starts_on: '2020-01-01', method: 'A' }])
+    const wrapper = mountModal()
+    await flushPromises()
+    expect(wrapper.find('[data-test="include-landed-costs"]').exists()).toBe(false)
+    expect(submitButton(wrapper).attributes('disabled')).toBeUndefined()
   })
 
   it('ukáže způsob párování, a ručně přiřazený kód nabídne zapamatovat a pošle', async () => {

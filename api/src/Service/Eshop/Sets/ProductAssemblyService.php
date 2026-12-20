@@ -73,10 +73,9 @@ final class ProductAssemblyService
             $pdo->beginTransaction();
         }
         try {
-            $this->fifoAccounting->lockBookPeriods($supplierId, $body['doc_date']);
-            $tenant = $pdo->prepare('SELECT id FROM supplier WHERE id = ? FOR UPDATE');
-            $tenant->execute([$supplierId]);
-            if (!$tenant->fetchColumn()) throw new EshopException('not_found', 'Firma nenalezena.', 404);
+            if (!StockFifoAccountingService::lockSupplierForStock($pdo, $supplierId, $body['doc_date'], requireExclusive: true)) {
+                throw new EshopException('not_found', 'Firma nenalezena.', 404);
+            }
             $query = $pdo->prepare('SELECT * FROM product_assemblies WHERE supplier_id = ? AND operation_key = ? FOR UPDATE');
             $query->execute([$supplierId, $operation]);
             $existing = $query->fetch(PDO::FETCH_ASSOC);
@@ -111,7 +110,7 @@ final class ProductAssemblyService
             $header = ['origin' => 'manual', 'warehouse_id' => $warehouseId, 'doc_date' => $body['doc_date'], 'description' => 'Kompletace výrobku #' . $id];
             $issue = $this->documents->create($supplierId, $header + ['doc_type' => 'issue', 'lines' => $lines], $userId);
             $this->levels->lockLevels($supplierId, $pairs);
-            $issued = $this->documents->post($supplierId, (int) $issue['id'], $userId);
+            $issued = $this->documents->post($supplierId, (int) $issue['id'], $userId, assemblyIssue: true);
             $value = '0.00';
             foreach ($issued['lines'] as $line) $value = bcadd($value, ltrim((string) $line['value_total'], '-'), 2);
             $unitCost = bcdiv($value, $quantity, 6);

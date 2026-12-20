@@ -202,7 +202,8 @@ Průběh můžete bezpečně zavřít a znovu otevřít, dokončené dávky se n
 Když přecházíte z jiného skladového programu, můžete převzít i jeho skladové
 doklady. Kniha karty pak ukáže pohyby od začátku, ne jen počáteční stav.
 Převzaté doklady se neúčtují do deníku, nečerpají číselnou řadu MyÚčta a nemění
-faktury, jen se na ně odkazují.
+faktury, jen se na ně odkazují. Převzatá historie včetně vyrovnání musí
+skončit před prvním obdobím způsobu A. Počáteční stavy se přebírají samostatně.
 
 **Soubor:** CSV nebo XLSX, jeden řádek souboru je jeden řádek dokladu. Údaje
 hlavičky (typ, datum, sklad, partner, popis, faktura) se opakují na každém řádku
@@ -784,14 +785,73 @@ vůbec nezobrazí a skladové funkce odmítnou i čtecí požadavky, aby se ven 
 - **FIFO pro ocenění zásob** nastavuje účetní ocenění výdejů, inventurních rozdílů
   a konečného stavu ([§ 37.12.3.3](#371233-ucetni-oceneni-metodou-fifo)).
 
-Sklad účtuje **způsobem B** podle ČÚS 015 (bod 4.3). V průběhu roku se skladové
-pohyby neúčtují na účty, jen evidují. Do účetnictví se promítne až **uzávěrkový
-krok** (konečný a počáteční stav zásob, reklasifikace inventurních mank
-a přebytků, viz uzávěrka v modulu Účetnictví). Je to jediný podporovaný způsob
-účtování zásob, způsob A funkčně implementovaný není. Průběžný výsledek hospodaření se
-zásobami na skladě ukáže výsledovka i rozvaha s volbou **Průběžné ocenění zásob**: zásoby
-k datu výkazu převezme ze skladové evidence, jako by proběhl uzávěrkový krok, a do deníku nic
-nezapisuje ([§ 58.7.8](58_Vysledovka_druhova.md#5878-prubezne-oceneni-zasob)).
+**Způsob B je výchozí a doporučený.** V průběhu roku evidujete příjmy a výdeje
+ve skladu. Nákup se projeví v nákladech a při uzávěrce aplikace zaúčtuje konečný
+stav a inventurní rozdíly. Ve výsledovce a rozvaze lze zapnout **Průběžné ocenění
+zásob** bez zápisu do deníku ([§ 58.7.8](58_Vysledovka_druhova.md#5878-prubezne-oceneni-zasob)).
+
+**Způsob A** zvolte, pokud potřebujete mít v hlavní knize hodnotu zásob po každém
+příjmu a výdeji. Je dostupný firmám s podvojným účetnictvím podle vyhlášky
+500/2002 Sb. Volba platí pro celou firmu. U obou způsobů lze vést ocenění
+váženým průměrem nebo zapnout účetní FIFO. Samotné FIFO pro analýzu marže
+ocenění v deníku nezmění.
+
+**Jak začít se způsobem A**
+
+1. Ve **Firma → Nastavení → Daně a účetnictví** uložte zapnutou skladovou evidenci
+   a podvojné účetnictví. Připravte otevřené účetní období.
+2. V oddílu **Způsob účtování zásob** vyberte začátek období a způsob A.
+   Zkontrolujte účinnost a změnu potvrďte. Budoucí volbu uvidíte vedle současné.
+   Zápis vyžaduje oprávnění k nastavení firmy, skladu a účetnictví.
+3. Přechod naplánujte před prvními skladovými operacemi a před otevřením knih
+   z předchozího roku. Zámky, rozpracovaná uzávěrka, inventura nebo zaúčtované
+   pohyby a související zápisy v dotčené době mohou změnu zablokovat.
+   Zvolte další volné období. U chybně otevřeného roku se nejprve vraťte
+   v průvodci uzávěrkou ke kroku otevření roku.
+4. Porovnejte počáteční hodnotu po druzích s hlavní knihou. Při převzetí skladu
+   použijte import počátečního stavu. Běžná příjemka by vytvořila další zápis.
+   Způsob A se z importu účetního deníku automaticky nenastaví.
+
+**Práce během roku**
+
+- Na přijaté faktuře přiřaďte řádky ke kartám zboží a materiálu. V A se pořízení
+  účtuje na 131 a 111. Řádky služeb bez vazby na sklad posuzujte zvlášť. Příjem
+  vlastního výrobku má jiný účel než nákup zboží. Na skladovou část nákupu
+  nepoužívejte kartu vlastního výrobku.
+- Pokud příjemka dosud neexistuje, přijměte položky z faktury. Pokud už jste
+  dodávku přijali, otevřete detail přijaté faktury, vyhledejte číslo příjemky,
+  vyberte řádky stejné karty a zadejte množství. Lze rozdělit jednu fakturu
+  mezi více příjemek i obráceně. Párování nemění počet kusů. Při rozdílné ceně
+  před potvrzením výslovně zvolte, zda opravit ocenění. K uvolnění vazby použijte
+  zrušení přiřazení v detailu faktury.
+- U dopravy nebo jiného vedlejšího nákladu vyberte přijatou fakturu a její
+  konkrétní zaúčtovanou položku. Částka se rozpočítá podle zvolené základny.
+  Dodatečná změna může upravit cenu již vydaných kusů. V deníku se zachová
+  původní zápis a přibude rozdíl. Zkontrolujte i navazující převody a vratky.
+- U ruční výdejky zvolte účel. Prodej, spotřeba, vrácení dodavateli, manko, škoda,
+  úbytek do normy, dar a likvidace mají rozdílné předkontace. Pokud se účely liší,
+  rozdělte výdej na více dokladů. U výdeje z faktury nevytvářejte ruční výdejku
+  na stejné kusy. Převod mezi sklady firmy zachovává celkovou hodnotu.
+- Storno provádějte od zdrojového dokladu. Pokud příjemku už čerpají další výdeje,
+  nejprve vypořádejte navazující pohyby. Storno protidokladu je u A blokované.
+
+| Pohyb | Výchozí MD / D |
+|---|---|
+| Příjem zboží, prodej zboží | 132 / 131, 504 / 132 |
+| Příjem materiálu, vlastní spotřeba, prodej materiálu | 112 / 111, 501 / 112, 542 / 112 |
+| Příjem vlastního výrobku, jeho prodej | 123 / 583, 583 / 123 |
+| Manko zboží, přebytek zboží | 549 / 132, 132 / 648 |
+
+**Příklad.** Zaúčtujete příjem deseti kusů zboží po 1 100 Kč. Hodnota na účtu
+132 se zvýší o 11 000 Kč. Při výdeji šesti kusů na prodej přejde 6 600 Kč na účet
+504 a na účtu 132 zůstane 4 400 Kč. Dokud chybí protistrana pořízení, kontrola
+ukáže i zůstatek −11 000 Kč na účtu 131. Výnos a DPH řeší prodejní doklad.
+Skladové zaúčtování samo neurčuje daňovou uznatelnost škody ani případné
+vypořádání DPH u manka nebo daru.
+
+V **Sklad → Sestavy** rozbalte **Kontrola způsobu A**, nastavte datum a zvolte
+**Zkontrolovat zůstatky**. Jak vyřešit rozdíly vysvětluje
+[uzávěrka](72_Uzaverka.md#7248-krok-9-zasoby).
 
 ### 37.12.2 Skladové karty
 
@@ -1189,7 +1249,7 @@ Pravidla analýzy:
 
 #### 37.12.3.3 Účetní ocenění metodou FIFO
 
-V podvojném účetnictví při účtování zásob způsobem B lze pro firmu zvolit FIFO
+V podvojném účetnictví lze pro způsob B i A zvolit FIFO
 jako účetní metodu ocenění. Při výdeji se postupně spotřebují nejstarší
 dostupné vrstvy na daném skladu. Hodnota zbylých vrstev určuje účetní stav zásob
 k rozhodnému dni. Metoda se promítá i do inventurních rozdílů a uzávěrky.
@@ -1246,7 +1306,7 @@ Firma s nastaveným účetním FIFO vede skladovou evidenci i podvojné účetni
 | Přechod blokuje zámek skladové historie nebo probíhající převzetí historie. | Počkejte na dokončení importu historie, nebo zvolte datum po konci převzaté historie ([§ 37.4.4](#3744-prevzeti-historie-skladu-z-jineho-programu)) |
 | Počáteční stav skladu má nesoulad v množství nebo hodnotě. Ověřte skladovou evidenci. | Opravte záporný stav nebo hodnotu bez množství, třeba inventurou |
 | Skladové pohyby od navrženého data nelze spolehlivě přepočítat. Ověřte navazující pohyby. | Zkontrolujte navazující skladové pohyby od tohoto data |
-| Firma potřebuje zapnutou skladovou evidenci a podvojné účetnictví se skladem účtovaným způsobem B. | Zapněte a uložte sklad a podvojné účetnictví |
+| Firma potřebuje zapnutou skladovou evidenci a podvojné účetnictví. | Zapněte a uložte sklad a podvojné účetnictví |
 | Firma už má účetní FIFO nastavené. Obnovte stránku. | Nic, metoda už je zapnutá |
 
 Pravidla účetního FIFO:
@@ -1392,16 +1452,16 @@ U konceptu z faktury nebo objednávky se načtou i uložené vedlejší náklady
 Při uložení a zaúčtování musí mít každá položka částku aspoň 0,01 Kč a popis
 nejvýše 255 znaků. Položku odstraníte tlačítkem s košem v jejím řádku.
 
-U zaúčtované příjemky s účetním FIFO můžete uložený rozpis dodatečně
+U zaúčtované příjemky s účetním FIFO nebo se způsobem A můžete rozpis dodatečně
 změnit v sekci **Vedlejší pořizovací náklady** přes **Upravit náklady**.
 Potřebujete právo zápisu ke skladovým dokladům i do účetnictví. **Uložit náklady**
-přepočítá ocenění navazujících pohybů. Původní ruční náklady zadané přímo do řádků
-příjemky se zachovají.
+přepočítá ocenění navazujících pohybů. U způsobu B zůstanou původní ruční náklady
+zadané přímo do řádků příjemky zachované.
 
 Tlačítko se nabídne jen u příjemky, která splňuje všechny podmínky:
 
 - je zaúčtovaná a vznikla ručně, z přijaté faktury nebo z objednávky,
-- má datum od začátku účetního FIFO a leží v otevřeném neschváleném účetním období
+- spadá do platnosti účetního FIFO nebo způsobu A a leží v otevřeném neschváleném účetním období
   (stejně tak dotčené navazující pohyby),
 - nejde o storno ani stornovanou příjemku, vratku, kompletaci ani doklad z převzaté
   historie skladu a datum není v zamčeném období převzaté historie.
@@ -2576,20 +2636,17 @@ proto vytvořte nový náhled a zkontrolujte, že odpovídá aktuálním paramet
 
 ### 37.12.16 Omezení a tipy
 
-- Modul podporuje jen **způsob B** účtování zásob (průběžná evidence bez účtování,
-  promítnutí do účetnictví až uzávěrkou). Způsob A funkční není, ačkoliv je pro něj
-  v datech i posuzovacích pravidlech připravené místo. Zásoby během roku do výsledku ručně
-  nepřičítejte, zaškrtněte ve výkazu **Průběžné ocenění zásob**
-  ([§ 58.7.8](58_Vysledovka_druhova.md#5878-prubezne-oceneni-zasob)).
+- U způsobu B můžete ve výkazu zapnout **Průběžné ocenění zásob**. U způsobu A
+  vychází výkazy přímo z průběžných zápisů v deníku.
 - Záporný stav zásob **nejde nijak povolit**. Nedostatek se musí vždy vyřešit
   příjmem nebo inventurou dřív, než doklad, který ho způsobuje, půjde zaúčtovat.
 - Dlouhá historie pohybů se zpracovává po dávkách. Příprava inventur a ocenění
   vyžadují běžící plánovač s úlohou `cron-catalog-worker` (viz
   [Po instalaci](05_Po_instalaci.md)).
-- Skladová karta typu **Výrobek** se při uzávěrce zaúčtuje na **MD 123 / D 583**,
-  při otevření roku se počáteční stav zrcadlově rozpustí.
-- Zaúčtovaný doklad se needituje. Jedinou cestou zpět je **storno** (protidoklad),
-  ne oprava původního dokladu. Opakované kliknutí na **Zaúčtovat** u už zaúčtovaného
+- Příjem výrobku se účtuje na **MD 123 / D 583** v A průběžně, v B jako
+  součást konečného stavu. Rozpuštění na začátku roku závisí na způsobu nového období.
+- K opravě zaúčtovaného pohybu použijte **storno** (protidoklad). Pro opravy
+  ocenění slouží zvlášť oprava ceny nebo vedlejších nákladů. Opakované kliknutí na **Zaúčtovat** u už zaúčtovaného
   dokladu ale chybu nehlásí (je to bezpečné proti dvojkliku).
 - Zobrazení karty v e-shopu je nezávislé na jejím skladovém typu, řídí ho samostatný
   příznak **Exportovat do e-shopu** ([§ 37.12.2.5](#371225-vazba-na-e-shopovou-kartu)).

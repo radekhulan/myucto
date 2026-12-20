@@ -27,6 +27,7 @@ use MyInvoice\Service\License\CommercialFeatureAccess;
 use MyInvoice\Service\Migration\Shared\PayrollMigrationNotice;
 use MyInvoice\Service\Oss\OssLedgerService;
 use MyInvoice\Service\Payroll\PayrollModuleAccess;
+use MyInvoice\Service\Stock\StockAccountingMethod;
 use MyInvoice\Tests\Fixtures\Pohoda\OssVariant;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaExport;
 use MyInvoice\Tests\Fixtures\Pohoda\SyntheticPohodaMdbExport;
@@ -2253,16 +2254,28 @@ final class PohodaImportTest extends TestCase
         return $card;
     }
 
+    public static function stockMethods(): iterable
+    {
+        yield 'způsob B' => ['B'];
+        yield 'způsob A' => ['A'];
+    }
+
     /**
      * Sklad z `92_sklad.xml`: karta ze dvou skladů je jedna, stav se založí po skladech
      * příjemkou na haléř podle ocenění POHODY a do deníku nic nejde (hodnotu zásob nese
      * převedený deník). Konsignační sklad zvolený jako „nepřevádět" se nepřevede, záporný
      * stav ani služba stav nedostanou, ceníky jsou cenové hladiny s cenou bez DPH.
      */
-    public function testStockIsTakenOverWithOpeningPricesAndCategories(): void
+    #[DataProvider('stockMethods')]
+    public function testStockIsTakenOverWithOpeningPricesAndCategories(string $method): void
     {
         $supplierId = $this->supplier();
-        $this->db->pdo()->prepare('UPDATE supplier SET stock_enabled = 1 WHERE id = ?')->execute([$supplierId]);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE supplier SET stock_enabled = 1, stock_method = ? WHERE id = ?')->execute([$method, $supplierId]);
+        if ($method === 'A') {
+            $pdo->prepare("INSERT INTO stock_accounting_methods (supplier_id, starts_on, method) VALUES (?, '2026-01-01', 'A')")
+                ->execute([$supplierId]);
+        }
         $dir = SyntheticPohodaExport::write($this->tmp);
         SyntheticPohodaExport::withStock($dir);
         $export = PohodaExport::open($dir);
@@ -2294,7 +2307,10 @@ final class PohodaImportTest extends TestCase
         self::assertSame(0, $this->rows('stock_items', $supplierId, "sku IN ('KON-01', 'T-01')"));
         self::assertSame(1, $this->rows('stock_items', $supplierId, "sku = 'SL-01' AND is_stocked = 0"));
         self::assertSame(1, $this->rows('stock_items', $supplierId, "sku = 'K-001' AND unit = 'm' AND ean = '4006381333931' AND sale_price_without_vat = 25.00 AND min_qty = 10.000 AND weight_g = 50"));
-        self::assertSame(2, $this->rows('stock_documents', $supplierId, "doc_type = 'receipt' AND status = 'posted' AND doc_date = '2026-06-30' AND journal_entry_id IS NULL"));
+        self::assertSame($method === 'A', StockAccountingMethod::isA($pdo, $supplierId, '2026-06-30'));
+        self::assertSame(2, $this->rows('stock_documents', $supplierId,
+            "doc_type = 'receipt' AND status = 'posted' AND doc_date = '2026-06-30' AND accounting_purpose = 'opening' AND journal_entry_id IS NULL"));
+        self::assertSame(0, $this->rows('journal_entries', $supplierId, "source_type IN ('stock','stock_adjustment')"));
 
         $rules = $this->db->pdo()->prepare(
             'SELECT l.code, r.fixed_price, r.currency_code FROM stock_price_level_rules r JOIN stock_price_levels l ON l.id = r.price_level_id

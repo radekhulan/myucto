@@ -1,0 +1,285 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Service\Stock;
+
+use MyInvoice\Http\IsoDate;
+use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
+use MyInvoice\Repository\AccountingFrameworkRepository;
+use MyInvoice\Repository\AccountingSupplierSettingsRepository;
+use MyInvoice\Service\Accounting\AccountingFrameworkService;
+use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
+use MyInvoice\Service\ActivityLogger;
+use PDO;
+
+final class StockAccountingMethodSettings
+{
+    public function __construct(
+        private readonly Connection $db,
+        private readonly AccountingFrameworkRepository $frameworks,
+        private readonly AccountingSupplierSettingsRepository $accountingSettings,
+        private readonly ActivityLogger $audit,
+    ) {}
+
+    public function state(int $supplierId): array
+    {
+        return $this->buildState($supplierId, $this->history($supplierId), $this->periods($supplierId), $this->company($supplierId));
+    }
+
+    public function configure(int $supplierId, string $date, string $method, string $revision, int $actorId): array
+    {
+        if (!IsoDate::isValid($date) || $date < '1900-01-01' || !in_array($method, ['A', 'B'], true)) {
+            throw new StockException('stock_method_invalid_input', 'Zvolte způsob účtování zásob a platné datum účinnosti.');
+        }
+        $pdo = $this->db->pdo();
+        $own = !$pdo->inTransaction();
+        if ($own) {
+            $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+            $pdo->beginTransaction();
+        } else {
+            $pdo->exec('SAVEPOINT stock_accounting_method');
+        }
+        try {
+            $periods = $this->periods($supplierId, true);
+            $supplier = $this->company($supplierId, true);
+            $history = $this->history($supplierId, true);
+            $current = 'B';
+            $until = null;
+            foreach ($history as $row) {
+                if ($row['starts_on'] > $date) {
+                    $until = $row['starts_on'];
+                    break;
+                }
+                $current = $row['method'];
+            }
+            $state = $this->buildState($supplierId, $history, $periods, $supplier);
+            if ($current !== $method) {
+                if (!hash_equals($state['revision'], $revision)) {
+                    throw new StockException('stock_method_stale', 'Nastavení zásob mezitím změnil jiný uživatel. Načtěte aktuální stav.', 409);
+                }
+                $this->assertChangeAllowed($supplierId, $date, $until, $method, $periods, $supplier);
+                $pdo->prepare('DELETE FROM stock_accounting_methods WHERE supplier_id = ? AND starts_on = ?')->execute([$supplierId, $date]);
+                $pdo->prepare('INSERT INTO stock_accounting_methods (supplier_id, starts_on, method, created_by)
+                    VALUES (?, ?, ?, ?)')->execute([$supplierId, $date, $method, $actorId]);
+                $history = $this->history($supplierId, true);
+                $pdo->prepare('UPDATE supplier SET stock_method = ? WHERE id = ?')
+                    ->execute([$history[array_key_last($history)]['method'], $supplierId]);
+                $state = $this->buildState($supplierId, $history, $periods, $supplier);
+                $this->audit->log('stock.accounting_method_changed', $actorId, 'supplier', $supplierId,
+                    ['starts_on' => $date, 'until_exclusive' => $until, 'previous_method' => $current, 'method' => $method],
+                    supplierId: $supplierId);
+            }
+            if ($own) {
+                $pdo->commit();
+            } else {
+                $pdo->exec('RELEASE SAVEPOINT stock_accounting_method');
+            }
+            return $state;
+        } catch (\Throwable $error) {
+            if (!TransactionFailure::rollbackIfAborted($pdo, $error) && $pdo->inTransaction()) {
+                if ($own) {
+                    $pdo->rollBack();
+                } else {
+                    $pdo->exec('ROLLBACK TO SAVEPOINT stock_accounting_method');
+                    $pdo->exec('RELEASE SAVEPOINT stock_accounting_method');
+                }
+            }
+            throw $error;
+        }
+    }
+
+    public static function assertCompanyCanDisable(PDO $pdo, int $supplierId): void
+    {
+        $guard = $pdo->prepare('SELECT stock_fifo_accounting_from FROM supplier WHERE id = ? FOR UPDATE');
+        $guard->execute([$supplierId]);
+        if (is_string($guard->fetchColumn())) {
+            throw new StockException('fifo_accounting_mode_locked', 'Firma s účetním FIFO musí mít zapnutý sklad a podvojné účetnictví.', 409);
+        }
+        if (self::hasMethodA($pdo, $supplierId)) {
+            throw new StockException('stock_method_mode_locked', 'Firma s platným, historickým nebo naplánovaným způsobem A musí mít zapnutý sklad a podvojné účetnictví.', 409);
+        }
+    }
+
+    public static function hasPeriodStart(PDO $pdo, int $supplierId, string $startsOn): bool
+    {
+        return self::exists($pdo, 'SELECT id FROM stock_accounting_methods WHERE supplier_id = ? AND starts_on = ? LIMIT 1',
+            [$supplierId, $startsOn]);
+    }
+
+    private static function hasMethodA(PDO $pdo, int $supplierId): bool
+    {
+        return self::exists($pdo, "SELECT id FROM stock_accounting_methods WHERE supplier_id = ? AND method = 'A' LIMIT 1", [$supplierId]);
+    }
+
+    public static function methodAOverlaps(PDO $pdo, int $supplierId, string $from, ?string $until): bool
+    {
+        $before = $pdo->prepare('SELECT method FROM stock_accounting_methods WHERE supplier_id = ? AND starts_on <= ?
+            ORDER BY starts_on DESC LIMIT 1 LOCK IN SHARE MODE');
+        $before->execute([$supplierId, $from]);
+        return $before->fetchColumn() === 'A' || self::exists($pdo,
+            "SELECT id FROM stock_accounting_methods WHERE supplier_id = ? AND starts_on > ? AND method = 'A'"
+            . ($until === null ? '' : ' AND starts_on < ?') . ' LIMIT 1',
+            $until === null ? [$supplierId, $from] : [$supplierId, $from, $until],
+        );
+    }
+
+    private function company(int $supplierId, bool $currentRead = false): array
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT stock_enabled, accounting_enabled, accounting_mode,
+            stock_history_locked_until, accounting_activation_status FROM supplier WHERE id = ?' . ($currentRead ? ' FOR UPDATE' : ''));
+        $stmt->execute([$supplierId]);
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: throw new StockException('supplier_not_found', 'Firma nenalezena.', 404);
+    }
+
+    private function history(int $supplierId, bool $currentRead = false): array
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT id, starts_on, method, created_by, created_at FROM stock_accounting_methods
+            WHERE supplier_id = ? ORDER BY starts_on' . ($currentRead ? ' FOR UPDATE' : ''));
+        $stmt->execute([$supplierId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    private function periods(int $supplierId, bool $currentRead = false): array
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT id, fiscal_year, starts_on, ends_on, status, approved_at FROM accounting_periods
+            WHERE supplier_id = ? ORDER BY starts_on, id' . ($currentRead ? ' FOR UPDATE' : ''));
+        $stmt->execute([$supplierId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    private function buildState(int $supplierId, array $history, array $periods, array $supplier): array
+    {
+        $current = StockAccountingMethod::isA($this->db->pdo(), $supplierId, date('Y-m-d')) ? 'A' : 'B';
+        $open = array_filter($periods, static fn (array $period): bool => $period['status'] === 'open' && $period['approved_at'] === null);
+        return [
+            'supplier_id' => $supplierId,
+            'method' => $current,
+            'history' => $history,
+            'revision' => hash('sha256', json_encode($history, JSON_THROW_ON_ERROR)),
+            'stock_accounting_enabled' => $this->canUseStockAccounting($supplier),
+            'open_periods' => array_values(array_map(static fn (array $period): array =>
+                array_intersect_key($period, array_flip(['fiscal_year', 'starts_on', 'ends_on'])), $open)),
+        ];
+    }
+
+    private function assertChangeAllowed(int $supplierId, string $date, ?string $until, string $method, array $periods, array $supplier): void
+    {
+        if (!$this->canUseStockAccounting($supplier)) {
+            throw new StockException('stock_method_accounting_required', 'Nejprve uložte zapnutý Sklad a podvojné účetnictví.', 409);
+        }
+        if (!array_any($periods, static fn (array $period): bool => $period['starts_on'] === $date
+            && $period['status'] === 'open' && $period['approved_at'] === null)) {
+            throw new StockException('stock_method_period_required', 'Změna je možná k prvnímu dni otevřeného účetního období.', 409);
+        }
+        if (array_any($periods, static fn (array $period): bool => $period['ends_on'] >= $date
+            && ($until === null || $period['starts_on'] < $until) && ($period['status'] !== 'open' || $period['approved_at'] !== null))) {
+            throw new StockException('stock_method_closed_period', 'Změna zasahuje do uzavřeného, schváleného nebo právě uzavíraného účetního období.', 409);
+        }
+        if ($method === 'A') {
+            $this->assertFrameworkAndMode($supplierId, $date, $until);
+        }
+        $pdo = $this->db->pdo();
+        $lockedUntil = $this->accountingSettings->getLockedUntil($supplierId, currentRead: true);
+        if (($lockedUntil !== null && $lockedUntil >= $date)
+            || ($supplier['stock_history_locked_until'] !== null && $supplier['stock_history_locked_until'] >= $date)) {
+            throw new StockException('stock_method_date_locked', 'Datum účinnosti spadá do zamčeného účetnictví nebo historie skladu.', 409);
+        }
+        if ($supplier['accounting_activation_status'] === 'running' || self::exists($pdo,
+            "SELECT id FROM catalog_jobs WHERE supplier_id = ? AND status IN ('queued','running') AND kind IN (?, ?, ?) LIMIT 1",
+            [$supplierId, StockHistoryImportService::APPLY_KIND, StockHistoryImportService::ROLLBACK_KIND, OpeningStockImportService::APPLY_KIND],
+        )) {
+            throw new StockException('stock_method_active_job', 'Počkejte na dokončení aktivace účetnictví nebo importu skladu.', 409);
+        }
+        $this->assertOpeningTransition($supplierId, $date, $method, $periods);
+        $this->assertNoOperatingData($supplierId, $date, $until);
+    }
+
+    private function canUseStockAccounting(array $supplier): bool
+    {
+        return (bool) $supplier['stock_enabled'] && (bool) $supplier['accounting_enabled']
+            && $supplier['accounting_mode'] === 'double_entry';
+    }
+
+    private function assertFrameworkAndMode(int $supplierId, string $date, ?string $until): void
+    {
+        $framework = $this->frameworks->forDateForUpdate($supplierId, $date) ?? AccountingFrameworkService::CZ_500;
+        if ($framework !== AccountingFrameworkService::CZ_500 || array_any($this->frameworks->listForTenantForUpdate($supplierId),
+            static fn (array $row): bool => $row['effective_from'] > $date && ($until === null || $row['effective_from'] < $until)
+                && $row['accounting_framework'] !== AccountingFrameworkService::CZ_500)) {
+            throw new StockException('stock_method_framework_required', 'Způsob A je dostupný pouze v účetním rámci vyhlášky 500/2002 Sb.', 409);
+        }
+        $pdo = $this->db->pdo();
+        $lastMode = $pdo->prepare('SELECT accounting_mode FROM supplier_accounting_modes WHERE supplier_id = ? AND effective_from <= ?
+            ORDER BY effective_from DESC LIMIT 1 LOCK IN SHARE MODE');
+        $lastMode->execute([$supplierId, $date]);
+        if ($lastMode->fetchColumn() === 'tax_evidence' || self::exists($pdo,
+            "SELECT effective_from FROM supplier_accounting_modes WHERE supplier_id = ? AND accounting_mode = 'tax_evidence' AND effective_from > ?"
+                . ($until !== null ? ' AND effective_from < ?' : '') . ' LIMIT 1',
+            $until === null ? [$supplierId, $date] : [$supplierId, $date, $until],
+        )) {
+            throw new StockException('stock_method_accounting_required', 'Způsob A vyžaduje podvojné účetnictví po celou dobu své účinnosti.', 409);
+        }
+    }
+
+    private function assertOpeningTransition(int $supplierId, string $date, string $method, array $periods): void
+    {
+        $pdo = $this->db->pdo();
+        $previousEnd = (new \DateTimeImmutable($date))->modify('-1 day')->format('Y-m-d');
+        $previous = array_find($periods, static fn (array $period): bool => $period['ends_on'] === $previousEnd);
+        if ($previous === null) return;
+
+        if ($method === 'A' && self::exists($pdo, "SELECT id FROM journal_entries
+            WHERE supplier_id = ? AND source_type = 'closing' AND source_id = ? AND posted_at IS NOT NULL LIMIT 1",
+            [$supplierId, ClosingSourceId::stockOpening((int) $previous['id'])],
+        )) {
+            throw new StockException('stock_method_b_opening_posted', 'Zásoby způsobu B už byly v novém období rozpuštěny do nákladů. V uzávěrce vraťte krok Otevřít období, změňte způsob a období znovu otevřete.', 409);
+        }
+        if ($method === 'B' && StockAccountingMethod::isA($pdo, $supplierId, $previousEnd, true)) {
+            $period = array_find($periods, static fn (array $period): bool => $period['starts_on'] === $date);
+            if (self::exists($pdo, "SELECT id FROM journal_entries WHERE supplier_id = ? AND source_type = 'opening'
+                AND source_id = ? AND posted_at IS NOT NULL LIMIT 1", [$supplierId, (int) $period['id']])) {
+                throw new StockException('stock_method_a_opening_posted', 'Rozvaha už byla otevřena pro způsob A. V uzávěrce vraťte krok Otevřít období, změňte způsob a období znovu otevřete pro rozpuštění zásob do nákladů.', 409);
+            }
+        }
+    }
+
+    private function assertNoOperatingData(int $supplierId, string $date, ?string $until): void
+    {
+        $pdo = $this->db->pdo();
+        $range = $until === null ? [$supplierId, $date] : [$supplierId, $date, $until];
+        if (self::exists($pdo, "SELECT id FROM stock_documents WHERE supplier_id = ? AND status IN ('posted','reversed') AND doc_date >= ?"
+            . ($until === null ? '' : ' AND doc_date < ?') . ' LIMIT 1', $range)) {
+            throw new StockException('stock_method_stock_documents_exist', 'V dotčených obdobích již jsou zaúčtované skladové pohyby.', 409);
+        }
+        if (self::exists($pdo, "SELECT id FROM stock_takes WHERE supplier_id = ? AND status IN ('preparing','counting','closed') AND take_date >= ?"
+            . ($until === null ? '' : ' AND take_date < ?') . ' LIMIT 1', $range)) {
+            throw new StockException('stock_method_stock_takes_exist', 'V dotčených obdobích už probíhá nebo byla uzavřena inventura.', 409);
+        }
+        if (self::exists($pdo, "SELECT e.id FROM journal_entries e FORCE INDEX (idx_je_supplier_entry_date) WHERE e.supplier_id = ? AND e.entry_date >= ?"
+            . ($until === null ? '' : ' AND e.entry_date < ?') . " AND e.source_type <> 'opening' AND (
+                e.source_type IN ('stock','stock_adjustment')
+                OR (e.source_type = 'purchase_invoice' AND (
+                    EXISTS (SELECT 1 FROM purchase_invoices p
+                        JOIN purchase_invoice_items pi ON pi.purchase_invoice_id = p.id
+                        WHERE p.id = e.source_id AND p.supplier_id = e.supplier_id AND pi.stock_item_id IS NOT NULL)
+                    OR EXISTS (SELECT 1 FROM stock_documents d WHERE d.purchase_invoice_id = e.source_id AND d.supplier_id = e.supplier_id)
+                    OR EXISTS (SELECT 1 FROM stock_landed_costs c WHERE c.purchase_invoice_id = e.source_id AND c.supplier_id = e.supplier_id)
+                ))
+                OR EXISTS (SELECT 1 FROM journal_entry_lines l
+                    JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
+                    WHERE l.entry_id = e.id AND l.supplier_id = e.supplier_id
+                    AND (a.account_code LIKE '11%' OR a.account_code LIKE '12%' OR a.account_code LIKE '13%'))
+            ) LIMIT 1", $range)) {
+            throw new StockException('stock_method_journal_exists', 'V dotčených obdobích již existují účetní zápisy zásob nebo skladových přijatých faktur.', 409);
+        }
+    }
+
+    private static function exists(PDO $pdo, string $sql, array $params): bool
+    {
+        $stmt = $pdo->prepare($sql . ' LOCK IN SHARE MODE NOWAIT');
+        $stmt->execute($params);
+        return $stmt->fetchColumn() !== false;
+    }
+}

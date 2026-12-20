@@ -9,6 +9,10 @@ use MyInvoice\Http\Json;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
+use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Service\Accounting\Closing\ClosingException;
+use MyInvoice\Service\Accounting\Closing\StockAccountingReconciliation;
+use MyInvoice\Service\Stock\StockAccountingMethod;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Pdf\StockStatusPdfRenderer;
@@ -59,7 +63,53 @@ final class StockReportAction
         private readonly StockValuationCategoryGroups $categoryGroups,
         private readonly StockValueTrendService $valueTrend,
         private readonly StockValueTrendPdfRenderer $valueTrendPdf,
+        private readonly StockAccountingReconciliation $reconciliation,
     ) {}
+
+    public function accountingCalendar(Request $request, Response $response): Response
+    {
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->guardStockEnabled($this->db, $supplierId, $response, $err)
+            || !$this->requirePermission($request, $response, 'stock', AccessLevel::READ, $err)) {
+            return $err;
+        }
+        $stmt = $this->db->pdo()->prepare('SELECT starts_on, method FROM stock_accounting_methods WHERE supplier_id = ? ORDER BY starts_on DESC');
+        $stmt->execute([$supplierId]);
+        return Json::ok($response, $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    public function accounting(Request $request, Response $response): Response
+    {
+        $supplierId = $this->currentSupplierId($request);
+        if (!$this->guardStockEnabled($this->db, $supplierId, $response, $err)
+            || !$this->requirePermission($request, $response, 'stock', AccessLevel::READ, $err)
+            || !$this->requirePermission($request, $response, 'accounting', AccessLevel::READ, $err)) {
+            return $err;
+        }
+        $date = $request->getQueryParams()['date'] ?? date('Y-m-d');
+        if (!is_string($date) || !\MyInvoice\Http\IsoDate::isValid($date)) {
+            return Json::error($response, 'validation_failed', 'Zadejte platné datum kontroly.', 422);
+        }
+        if (!StockAccountingMethod::isA($this->db->pdo(), $supplierId, $date)) {
+            return Json::ok($response, ['method' => 'B', 'as_of' => $date]);
+        }
+        $period = (new AccountingPeriodRepository($this->db))->findForDate($supplierId, $date);
+        if ($period === null) {
+            return Json::error($response, 'period_not_found', 'Pro zvolené datum není založené účetní období.', 422);
+        }
+        try {
+            $data = $this->reconciliation->report($supplierId, $period, $date);
+            if (!RequestAuthorization::allows($request, 'purchase_invoices', AccessLevel::READ)) {
+                foreach ($data['items'] as &$item) {
+                    $item['purchase_invoice_id'] = null;
+                }
+                unset($item);
+            }
+            return Json::ok($response, $data);
+        } catch (ClosingException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        }
+    }
 
     public function status(Request $request, Response $response): Response
     {

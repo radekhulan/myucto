@@ -4,10 +4,66 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\PurchaseInvoice;
 
+use MyInvoice\Service\Accounting\PostingException;
 use PDO;
 
 final class PurchaseItemReferences
 {
+    public static function guardStockAcquisitionCancellation(PDO $pdo, int $supplierId, int $invoiceId): void
+    {
+        if (self::bookedStockDocumentLinks($pdo, $supplierId, $invoiceId) !== []) {
+            throw new PostingException('stock_acquisition_in_use', 'Přijatá faktura je navázána na zaúčtovanou příjemku způsobu A. Nejdříve vypořádejte příjemku.', 409);
+        }
+    }
+
+    /** @return list<array{kind:string,id:int,source_item_id:?int}> */
+    public static function bookedStockDocumentLinks(PDO $pdo, int $supplierId, int $invoiceId): array
+    {
+        $mode = $pdo->prepare("SELECT 1 FROM stock_accounting_methods WHERE supplier_id = ? AND method = 'A' LIMIT 1");
+        $mode->execute([$supplierId]);
+        if ($mode->fetchColumn() === false) {
+            return [];
+        }
+        $lock = $pdo->prepare('SELECT id FROM purchase_invoices WHERE supplier_id = ? AND id = ? FOR UPDATE');
+        $lock->execute([$supplierId, $invoiceId]);
+        if ($lock->fetchColumn() === false) {
+            return [];
+        }
+
+        $condition = "d.status = 'posted' AND d.doc_type = 'receipt'
+            AND (SELECT m.method FROM stock_accounting_methods m
+                  WHERE m.supplier_id = d.supplier_id AND m.starts_on <= d.doc_date
+                  ORDER BY m.starts_on DESC LIMIT 1) = 'A'
+            AND NOT EXISTS (SELECT 1 FROM stock_documents original
+                 WHERE original.supplier_id = d.supplier_id AND original.reversal_document_id = d.id)";
+        $direct = $pdo->prepare(
+            "SELECT 'base' AS kind, l.id, l.purchase_invoice_item_id AS source_item_id
+               FROM stock_documents d JOIN stock_document_lines l ON l.supplier_id = d.supplier_id AND l.document_id = d.id
+              WHERE d.supplier_id = ? AND d.purchase_invoice_id = ? AND {$condition}
+              ORDER BY l.id FOR UPDATE"
+        );
+        $direct->execute([$supplierId, $invoiceId]);
+        $landed = $pdo->prepare(
+            "SELECT 'landed' AS kind, c.id, c.purchase_invoice_item_id AS source_item_id
+               FROM stock_landed_costs c JOIN stock_documents d ON d.supplier_id = c.supplier_id AND d.id = c.document_id
+              WHERE c.supplier_id = ? AND c.purchase_invoice_id = ? AND {$condition}
+              ORDER BY c.id FOR UPDATE"
+        );
+        $landed->execute([$supplierId, $invoiceId]);
+        $matched = $pdo->prepare(
+            "SELECT 'base' AS kind, CONCAT('match-', m.id) AS id, m.purchase_invoice_item_id AS source_item_id
+               FROM purchase_invoices p
+               JOIN purchase_invoice_items i ON i.purchase_invoice_id = p.id
+               JOIN stock_purchase_matches m ON m.supplier_id = p.supplier_id AND m.purchase_invoice_item_id = i.id
+               JOIN stock_document_lines l ON l.supplier_id = m.supplier_id AND l.id = m.stock_document_line_id
+               JOIN stock_documents d ON d.supplier_id = l.supplier_id AND d.id = l.document_id
+              WHERE p.supplier_id = ? AND p.id = ? AND m.reversed_at IS NULL AND d.status = 'posted'
+              ORDER BY m.id FOR UPDATE"
+        );
+        $matched->execute([$supplierId, $invoiceId]);
+        return [...$direct->fetchAll(PDO::FETCH_ASSOC), ...$landed->fetchAll(PDO::FETCH_ASSOC), ...$matched->fetchAll(PDO::FETCH_ASSOC)];
+    }
+
     /** @param list<int> $unmatchedIds */
     public static function guardReceipts(PDO $pdo, int $supplierId, array $unmatchedIds): void
     {
@@ -25,6 +81,17 @@ final class PurchaseItemReferences
         );
         $check->execute([json_encode($unmatchedIds, JSON_THROW_ON_ERROR), $supplierId]);
         $status = $check->fetchColumn();
+        $matched = $pdo->prepare(
+            "SELECT 1
+               FROM JSON_TABLE(?, '$[*]' COLUMNS(id BIGINT UNSIGNED PATH '$')) old_items
+               JOIN stock_purchase_matches m ON m.supplier_id = ? AND m.purchase_invoice_item_id = old_items.id
+              WHERE m.reversed_at IS NULL LIMIT 1 FOR UPDATE"
+        );
+        $matched->execute([json_encode($unmatchedIds, JSON_THROW_ON_ERROR), $supplierId]);
+        if ($matched->fetchColumn() !== false) {
+            throw new PurchaseItemReferenceException(PurchaseItemReferenceException::RECEIVED,
+                'Řádek je spárovaný s příjemkou. Nejdříve zrušte spárování.');
+        }
         if ($status === 'posted') {
             throw new PurchaseItemReferenceException(
                 PurchaseItemReferenceException::RECEIVED,
@@ -53,6 +120,7 @@ final class PurchaseItemReferences
         foreach ([
             ['stock_document_lines', 'purchase_invoice_item_id', ''],
             ['stock_landed_costs', 'purchase_invoice_item_id', ''],
+            ['stock_purchase_matches', 'purchase_invoice_item_id', ''],
             ['small_assets', 'purchase_invoice_item_id', ''],
             ['assets', 'purchase_invoice_item_id', ''],
             ['accrual_items', 'source_item_id', " AND r.source_type = 'purchase_invoice' AND r.source_id = ?"],

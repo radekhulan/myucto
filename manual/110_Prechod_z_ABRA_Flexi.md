@@ -332,7 +332,9 @@ EUR, GBP a USD a kladné skladové zůstatky včetně ocenění. Nulové zůstat
 nevytvářejí příjemky. Záporné množství nebo ocenění se nepřevede a vyžaduje
 kontrolu. Opakované načtení již převzaté skladové karty neduplikuje; změny
 zdrojového stavu se automaticky nepřepisují. Historické skladové pohyby se
-zatím nepřevádějí.
+zatím nepřevádějí. Převzatý stav ani u způsobu A nevytváří druhý zápis
+do deníku. Ověřte členění karet a ocenění proti hlavní knize k témuž dni.
+Případný rozdíl vyřešte před běžnými pohyby a před uzávěrkou.
 
 Přepočet cizoměnových cen bez DPH se řídí typem ceny v ceníku ABRA Flexi,
 nikoli měnou. Pokud typ ceny chybí, cizoměnová cena zůstane ke kontrole.

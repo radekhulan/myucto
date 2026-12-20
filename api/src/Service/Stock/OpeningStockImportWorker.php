@@ -162,7 +162,7 @@ final class OpeningStockImportWorker
         $pdo->exec('SAVEPOINT opening_import_trial');
         try {
             $document = $this->documents->create($supplierId, $this->documentBody($profile, [$values + ['stock_item_id' => $item['id']]], 0), null);
-            $posted = $this->documents->post($supplierId, (int) $document['id'], null);
+            $posted = $this->documents->post($supplierId, (int) $document['id'], null, openingBalance: true);
             return $this->canonical($posted, $posted['lines'][0]);
         } catch (\Throwable $e) {
             // Odvolaná transakce savepoint nemá; ROLLBACK TO ve finally by ji přemaskoval.
@@ -215,7 +215,7 @@ final class OpeningStockImportWorker
             try {
                 $lines = array_map(static fn (array $item): array => $item['input']['values'] + ['stock_item_id' => $item['stock_item_id']], $ready);
                 $document = $this->documents->create($supplierId, $this->documentBody($job['input']['profile'], $lines, $job['id']), $job['created_by']);
-                $posted = $this->documents->post($supplierId, (int) $document['id'], $job['created_by']);
+                $posted = $this->documents->post($supplierId, (int) $document['id'], $job['created_by'], openingBalance: true);
                 foreach ($ready as $index => $item) {
                     $after = $this->canonical($posted, $posted['lines'][$index]);
                     if ($this->comparable($after) !== $this->comparable($item['after'])) {

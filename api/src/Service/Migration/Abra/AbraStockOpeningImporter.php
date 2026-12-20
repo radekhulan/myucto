@@ -186,7 +186,7 @@ final class AbraStockOpeningImporter
                         'unit_cost' => $plan['unit_cost'], 'extra_cost' => $plan['extra_cost'],
                     ], $batch)];
                 $created = $this->documents->create($supplierId, $body, $userId > 0 ? $userId : null);
-                $posted = $this->documents->post($supplierId, (int) $created['id'], $userId > 0 ? $userId : null);
+                $posted = $this->documents->post($supplierId, (int) $created['id'], $userId > 0 ? $userId : null, openingBalance: true);
                 foreach ($itemIds as $itemId) {
                     $level->execute([$supplierId, $this->warehouseId, $itemId]);
                     $after = $level->fetch(PDO::FETCH_ASSOC);

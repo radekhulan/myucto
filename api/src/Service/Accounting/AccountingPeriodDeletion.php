@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Accounting;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Service\Stock\StockAccountingMethodSettings;
 use PDO;
 
 /**
@@ -133,6 +134,10 @@ final class AccountingPeriodDeletion
                 409, ['entries_count' => $entryCount]);
         }
         $tables = $this->dependentTables($supplierId, [$periodId])[$periodId] ?? [];
+        if (!in_array('stock_accounting_methods', $tables, true)
+            && StockAccountingMethodSettings::hasPeriodStart($pdo, $supplierId, (string) $period['starts_on'])) {
+            $tables[] = 'stock_accounting_methods';
+        }
         if ($tables !== []) {
             throw new AccountingPeriodDeletionException('period_has_dependent_rows',
                 'Na období ' . $period['fiscal_year'] . ' navazují další záznamy (' . implode(', ', $tables) . '), proto ho nelze smazat.',
@@ -248,6 +253,11 @@ final class AccountingPeriodDeletion
                 }
             }
         }
+        $marks = implode(',', array_fill(0, count($periodIds), '?'));
+        $parts[] = "SELECT p.id AS period_id, 'stock_accounting_methods' AS tbl FROM accounting_periods p
+            JOIN stock_accounting_methods m ON m.supplier_id = p.supplier_id AND m.starts_on = p.starts_on
+            WHERE p.supplier_id = ? AND p.id IN ($marks)";
+        array_push($params, $supplierId, ...$periodIds);
         $stmt = $this->db->pdo()->prepare(implode(' UNION ALL ', $parts));
         $stmt->execute($params);
         $out = [];

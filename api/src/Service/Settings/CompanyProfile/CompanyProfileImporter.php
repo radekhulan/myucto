@@ -27,6 +27,8 @@ use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\Reports\FinancialStatementService;
 use MyInvoice\Service\Accounting\Reports\ReportException;
 use MyInvoice\Service\Accounting\Reports\StatementOverrideService;
+use MyInvoice\Service\Stock\StockAccountingMethodSettings;
+use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockInstanceAvailability;
 use MyInvoice\Service\Tax\Return\TaxpayerTypeCodebook;
 use MyInvoice\Service\Supplier\SupplierPersonTitle;
@@ -136,7 +138,7 @@ final class CompanyProfileImporter
                         'bank_rule_templates' => $this->importBankRuleTemplates($supplierId, $data),
                         'bank_posting_rules' => $this->importBankPostingRules($supplierId, $data, $userId),
                     };
-                } catch (ReportException | DimensionException | PostingException $e) {
+                } catch (ReportException | DimensionException | PostingException | StockException $e) {
                     throw new CompanyProfileException($e->errorCode, $e->getMessage(), $name, $e->httpStatus);
                 } catch (CompanyProfileException $e) {
                     throw $e->section !== null ? $e : new CompanyProfileException($e->errorCode, $e->getMessage(), $name, $e->httpStatus);
@@ -185,6 +187,9 @@ final class CompanyProfileImporter
             } else {
                 $values[$column] = self::flag($value, $column) ? 1 : 0;
             }
+        }
+        if (($values['stock_enabled'] ?? null) === 0) {
+            StockAccountingMethodSettings::assertCompanyCanDisable($this->db->pdo(), $supplierId);
         }
         $this->updateSupplier($supplierId, 'company', $values);
     }

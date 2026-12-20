@@ -593,6 +593,7 @@ final class GlobalSeedTables
         'small_assets',
         'statement_notes',
         'stereo_nx_import_map',
+        'stock_accounting_adjustments', 'stock_accounting_methods', 'stock_purchase_matches',
         'stock_attribute_i18n', 'stock_attribute_options', 'stock_attributes', 'stock_categories',
         'stock_category_i18n', 'stock_currencies', 'stock_cycle_count_documents', 'stock_cycle_count_lines',
         'stock_cycle_counts', 'stock_document_lines', 'stock_documents', 'stock_fee_types',

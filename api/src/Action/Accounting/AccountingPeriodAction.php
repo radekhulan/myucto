@@ -19,6 +19,7 @@ use MyInvoice\Service\Accounting\Reports\EntityCategoryService;
 use MyInvoice\Service\Accounting\Reports\StatementNotesService;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
+use MyInvoice\Service\Stock\StockAccountingMethodSettings;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -508,6 +509,9 @@ final class AccountingPeriodAction
                         ? 'Hranice jdou změnit jen u prvního účetního období firmy. Navazující období začíná dnem po konci předchozího a trvá účetní rok.'
                         : 'Začátek jde změnit jen u prvního účetního období firmy. Navazující období začíná dnem po konci předchozího.', 422);
                 }
+            }
+            if ($startsOn !== $oldStart && StockAccountingMethodSettings::hasPeriodStart($pdo, $supplierId, $oldStart)) {
+                return $fail('period_stock_method_start_locked', 'K prvnímu dni tohoto období je nastavena změna způsobu účtování zásob. Začátek období nelze posunout.', 409);
             }
             if ($startsOn >= $endsOn) {
                 return $fail('validation_failed', 'Začátek období musí být před jeho koncem.', 422);

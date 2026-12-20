@@ -29,6 +29,7 @@ import NumberSeriesSettings from '@/components/settings/NumberSeriesSettings.vue
 import AccountingFrameworkSettings from '@/components/settings/AccountingFrameworkSettings.vue'
 import PurchaseApprovalWorkflowSettings from '@/components/settings/PurchaseApprovalWorkflowSettings.vue'
 import TaxOfficeFields from '@/components/settings/TaxOfficeFields.vue'
+import StockAccountingMethodSettings from '@/components/settings/StockAccountingMethodSettings.vue'
 import StockFifoSettings from '@/components/settings/StockFifoSettings.vue'
 import StockFifoAccountingSettings from '@/components/settings/StockFifoAccountingSettings.vue'
 import type { StockFifoAccountingSetting, StockFifoSetting } from '@/api/settings'
@@ -80,6 +81,7 @@ function syncSupplierStore(s: Supplier) {
 
 const supplier = ref<Supplier | null>(null)
 const savedStockEnabled = ref(false)
+const stockMethodALocksCompany = ref(false)
 const loading = ref(true)
 
 function onStockFifoActivated(setting: StockFifoSetting) {
@@ -402,6 +404,7 @@ async function load() {
   loading.value = true
   try {
     supplier.value = await settingsApi.getSupplier()
+    stockMethodALocksCompany.value = false
     savedStockEnabled.value = supplier.value.stock_enabled === true
     supplier.value.public_isdoc_enabled ??= false
     supplier.value.email_attach_isdoc ??= false
@@ -777,6 +780,10 @@ async function saveSupplier() {
     if (e?.response?.status === 409 && e?.response?.data?.error?.code === 'backfill_required') {
       toast.info(t('activation.error.backfill_required'))
       await router.push({ name: 'accounting-activation' })
+      return
+    }
+    if (e?.response?.data?.error?.code === 'stock_method_mode_locked') {
+      toast.error(t('stock.settings.accounting_method.mode_locked'))
       return
     }
     if (e?.response?.data?.error?.code === 'fifo_accounting_mode_locked') {
@@ -1684,7 +1691,7 @@ async function confirmTaxRepDelete() {
           {{ t('settings.accounting_enabled.title') }}
         </h2>
         <label class="flex items-start gap-2" :class="auth.hasCommercialFeatures ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'">
-          <input v-model="supplier.accounting_enabled" type="checkbox" :disabled="!auth.hasCommercialFeatures" class="mt-0.5 rounded border-neutral-300 text-primary-600" />
+          <input v-model="supplier.accounting_enabled" type="checkbox" :disabled="!auth.hasCommercialFeatures || stockMethodALocksCompany || !!supplier.stock_fifo_accounting_from" class="mt-0.5 rounded border-neutral-300 text-primary-600" />
           <span>
             <span class="font-medium">{{ t('settings.accounting_enabled.label') }}</span>
             <p class="text-xs text-neutral-500 mt-0.5">{{ t('settings.accounting_enabled.hint') }}</p>
@@ -1699,8 +1706,8 @@ async function confirmTaxRepDelete() {
              tiše naseedovalo osnovu). Ukazuje se proto až po zapnutí. -->
         <div v-if="supplier.accounting_enabled !== false" class="mt-4 pt-4 border-t border-neutral-200 max-w-md">
           <label for="setting-accounting-mode" class="block text-xs font-medium text-neutral-700 mb-1">{{ t('settings.accounting_mode') }}</label>
-          <select id="setting-accounting-mode" v-model="supplier.accounting_mode" :disabled="!auth.hasCommercialFeatures || !!supplier.stock_fifo_accounting_from"
-            :aria-describedby="supplier.stock_fifo_accounting_from ? 'setting-accounting-fifo-lock' : undefined"
+          <select id="setting-accounting-mode" v-model="supplier.accounting_mode" :disabled="!auth.hasCommercialFeatures || stockMethodALocksCompany || !!supplier.stock_fifo_accounting_from"
+            :aria-describedby="stockMethodALocksCompany ? 'setting-accounting-stock-method-lock' : supplier.stock_fifo_accounting_from ? 'setting-accounting-fifo-lock' : undefined"
             class="form-select w-full disabled:opacity-60">
             <option value="tax_evidence">{{ t('settings.accounting_mode_tax_evidence') }}</option>
             <!-- Volba se bez licence nabízí zamčená, ne skrytá: právnická osoba
@@ -1712,7 +1719,10 @@ async function confirmTaxRepDelete() {
             >{{ t('settings.accounting_mode_double_entry') }}</option>
           </select>
           <p class="text-xs text-neutral-500 mt-1">{{ t('settings.accounting_mode_hint') }}</p>
-          <p v-if="supplier.stock_fifo_accounting_from" id="setting-accounting-fifo-lock" class="mt-1 text-xs text-neutral-500">
+          <p v-if="stockMethodALocksCompany" id="setting-accounting-stock-method-lock" class="mt-1 text-xs text-neutral-500">
+            {{ t('stock.settings.accounting_method.mode_locked') }}
+          </p>
+          <p v-else-if="supplier.stock_fifo_accounting_from" id="setting-accounting-fifo-lock" class="mt-1 text-xs text-neutral-500">
             {{ t('stock.settings.fifo_accounting.accounting_lock_hint') }}
           </p>
           <p v-if="originalAccountingMode === 'tax_evidence' && supplier.accounting_mode === 'double_entry'"
@@ -1768,14 +1778,17 @@ async function confirmTaxRepDelete() {
           {{ t('stock.settings.enable_label') }}
         </h2>
         <div class="space-y-3" :class="auth.hasCommercialFeatures ? '' : 'opacity-60'">
-          <label class="flex items-start gap-2" :class="auth.hasCommercialFeatures && !supplier.stock_fifo_accounting_from ? 'cursor-pointer' : 'cursor-not-allowed'">
-            <input v-model="supplier.stock_enabled" type="checkbox" :disabled="!auth.hasCommercialFeatures || !!supplier.stock_fifo_accounting_from"
-              :aria-describedby="supplier.stock_fifo_accounting_from ? 'setting-stock-fifo-lock' : undefined"
+          <label class="flex items-start gap-2" :class="auth.hasCommercialFeatures && !stockMethodALocksCompany && !supplier.stock_fifo_accounting_from ? 'cursor-pointer' : 'cursor-not-allowed'">
+            <input v-model="supplier.stock_enabled" type="checkbox" :disabled="!auth.hasCommercialFeatures || stockMethodALocksCompany || !!supplier.stock_fifo_accounting_from"
+              :aria-describedby="stockMethodALocksCompany ? 'setting-stock-method-lock' : supplier.stock_fifo_accounting_from ? 'setting-stock-fifo-lock' : undefined"
               class="mt-0.5 rounded border-neutral-300 text-primary-600" />
             <span>
               <span class="font-medium">{{ t('stock.settings.enable_label') }}</span>
               <p class="text-xs text-neutral-500 mt-0.5">{{ t('stock.settings.enable_hint') }}</p>
-              <p v-if="supplier.stock_fifo_accounting_from" id="setting-stock-fifo-lock" class="mt-0.5 text-xs text-neutral-500">
+              <p v-if="stockMethodALocksCompany" id="setting-stock-method-lock" class="mt-0.5 text-xs text-neutral-500">
+                {{ t('stock.settings.accounting_method.mode_locked') }}
+              </p>
+              <p v-else-if="supplier.stock_fifo_accounting_from" id="setting-stock-fifo-lock" class="mt-0.5 text-xs text-neutral-500">
                 {{ t('stock.settings.fifo_accounting.stock_lock_hint') }}
               </p>
             </span>
@@ -1795,6 +1808,12 @@ async function confirmTaxRepDelete() {
             </select>
             <p class="text-xs text-neutral-500 mt-1">{{ t('stock.settings.in_transit_from_hint') }}</p>
           </div>
+          <StockAccountingMethodSettings
+            v-if="savedStockEnabled && !auth.isClientRole && auth.canRead('stock') && auth.canRead('accounting')"
+            :key="`stock-method-${supplier.id}`" class="sm:ml-6" :supplier-id="supplier.id"
+            :framework-history="supplier.accounting_framework_history"
+            :can-change="auth.hasCommercialFeatures && auth.canWrite('stock') && auth.canWrite('accounting') && auth.canWrite('settings.company.write')"
+            @loaded="stockMethodALocksCompany = $event" />
           <div v-if="supplier.stock_enabled && supplier.stock_fifo_accounting_from && !supplier.stock_fifo_from"
             class="sm:ml-6 space-y-2 border-t border-neutral-200 pt-3" data-test="stock-fifo-covered-by-accounting">
             <h3 class="text-sm font-medium text-neutral-800">{{ t('stock.settings.fifo.title') }}</h3>

@@ -139,7 +139,10 @@ final class ClosingImporter
             } elseif ($step === 'stock') {
                 foreach ($this->closing->state($ctx->supplierId, $periodId)['steps'] as $s) {
                     if ($s['step_key'] === 'stock' && $s['status'] === 'pending') {
-                        $this->closing->runStockValuation($ctx->supplierId, $periodId, $version(), $meta);
+                        $result = $this->closing->runStockValuation($ctx->supplierId, $periodId, $version(), $meta);
+                        if (!empty($result['entry_ids']) || !empty($result['deleted'])) {
+                            throw new PremierException('stock_posting_needed', 'převod přebírá skladové účty z deníku PREMIER. Další zápis zásob vyžaduje ruční kontrolu');
+                        }
                     }
                 }
             }

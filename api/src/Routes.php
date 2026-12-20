@@ -983,6 +983,9 @@ final class Routes
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/stock-receipt',  [\MyInvoice\Action\Stock\StockReceiptAction::class, 'propose']);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/stock-receipt',  [\MyInvoice\Action\Stock\StockReceiptAction::class, 'create']);
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/stock-receipts', [\MyInvoice\Action\Stock\StockReceiptAction::class, 'list']);
+        $app->get    ('/api/purchase-invoices/{id:[0-9]+}/stock-matches', [\MyInvoice\Action\Stock\StockPurchaseMatchingAction::class, 'detail']);
+        $app->post   ('/api/purchase-invoices/{id:[0-9]+}/stock-matches', [\MyInvoice\Action\Stock\StockPurchaseMatchingAction::class, 'create']);
+        $app->delete ('/api/purchase-invoices/{id:[0-9]+}/stock-matches/{matchId:[0-9]+}', [\MyInvoice\Action\Stock\StockPurchaseMatchingAction::class, 'delete']);
         // „Zaplatit pomocí QR" — QR z uloženého účtu (GET, read), jednorázové lazy
         // doplnění účtu z ISDOC/AI (POST, write), ruční editace účtu (PUT, write).
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/payment-qr',     PaymentQrAction::class);
@@ -4986,6 +4989,8 @@ final class Routes
         // Specifické cesty PŘED generickými /{id}.
         $app->group('/api/stock', function ($g) {
             $g->put   ('/fifo-settings',                \MyInvoice\Action\Stock\StockFifoSettingsAction::class);
+            $g->get   ('/accounting-method',           [\MyInvoice\Action\Stock\StockAccountingMethodAction::class, 'show']);
+            $g->put   ('/accounting-method',           [\MyInvoice\Action\Stock\StockAccountingMethodAction::class, 'update']);
             $g->get   ('/fifo-accounting',              [\MyInvoice\Action\Stock\StockFifoAccountingAction::class, 'preview']);
             $g->put   ('/fifo-accounting',              [\MyInvoice\Action\Stock\StockFifoAccountingAction::class, 'activate']);
             $g->get   ('/intrastat/threshold',          [\MyInvoice\Action\Intrastat\IntrastatAction::class, 'threshold']);
@@ -5175,6 +5180,8 @@ final class Routes
             $g->post('/assemblies', [\MyInvoice\Action\Stock\ProductAssemblyAction::class, 'create']);
             $g->get('/assemblies/{id:[0-9]+}', [\MyInvoice\Action\Stock\ProductAssemblyAction::class, 'get']);
             $g->post('/assemblies/{id:[0-9]+}/reverse', [\MyInvoice\Action\Stock\ProductAssemblyAction::class, 'reverse']);
+            $g->get   ('/accounting-calendar',           [\MyInvoice\Action\Stock\StockReportAction::class, 'accountingCalendar']);
+            $g->get   ('/reports/accounting',            [\MyInvoice\Action\Stock\StockReportAction::class, 'accounting']);
             $g->get   ('/reports/status',                [\MyInvoice\Action\Stock\StockReportAction::class, 'status']);
             $g->get   ('/reports/valuation',              [\MyInvoice\Action\Stock\StockReportAction::class, 'valuation']);
             $g->get   ('/reports/sales',                  [\MyInvoice\Action\Stock\StockReportAction::class, 'sales']);

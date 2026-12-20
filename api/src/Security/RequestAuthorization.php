@@ -783,6 +783,14 @@ final class RequestAuthorization
         return self::actsAsSession($request) && self::allows($request, 'accounting', AccessLevel::WRITE);
     }
 
+    public static function canAccessStockAccountingMethod(Request $request, AccessLevel $access): bool
+    {
+        return self::actsAsSession($request) && !self::isClientType($request)
+            && self::allows($request, 'stock', $access)
+            && self::allows($request, 'accounting', $access)
+            && ($access === AccessLevel::READ || self::allows($request, 'settings.company.write', AccessLevel::WRITE));
+    }
+
     /**
      * Vrácení importu historie skladu smaže tisíce zaúčtovaných skladových dokladů
      * (a bez data přechodu vynuluje sklad). Rozhoduje o něm správce firmy, ne role

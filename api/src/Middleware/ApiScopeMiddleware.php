@@ -179,6 +179,8 @@ final class ApiScopeMiddleware implements MiddlewareInterface
      * @var list<string>
      */
     private const BEARER_SESSION_ONLY = [
+        '#^/api/stock/accounting-method$#',
+        '#^/api/purchase-invoices/[0-9]+/stock-matches(/|$)#',
         '#^/api/reports/oss/threshold/items(/|$)#',
         '#^/api/accounting/periods/[0-9]+/nonprofit-tax/drafts?(/|$)#',
         // Zjištění podkladů vypisují řádky deníku s popisem zápisu; jen pro pracovní plochu v aplikaci.

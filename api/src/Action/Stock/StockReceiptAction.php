@@ -11,6 +11,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
+use MyInvoice\Service\Stock\StockAccountingMethod;
 use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockReceiptService;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -68,6 +69,10 @@ final class StockReceiptAction
         $piId = (int) $args['id'];
         $body = (array) ($request->getParsedBody() ?? []);
         try {
+            if (!empty($body['landed_costs']) && StockAccountingMethod::isA($this->db->pdo(), $supplierId, (string) ($body['doc_date'] ?? ''))
+                && !$this->requirePermission($request, $response, 'purchase_invoices', AccessLevel::READ, $err)) {
+                return $err;
+            }
             $result = $this->service->createReceipt(
                 $supplierId,
                 $piId,

@@ -15,6 +15,7 @@ use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Pdf\StockDocumentPdfRenderer;
+use MyInvoice\Service\Stock\StockAccountingMethod;
 use MyInvoice\Service\Stock\StockDocumentService;
 use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockReceiptService;
@@ -121,6 +122,24 @@ final class StockDocumentAction
         }
         $body = (array) ($request->getParsedBody() ?? []);
         try {
+            $stockA = StockAccountingMethod::isA($this->db->pdo(), $supplierId, (string) ($body['doc_date'] ?? ''));
+            if (($body['origin'] ?? 'manual') !== 'manual' && $stockA) {
+                return Json::error($response, 'stock_origin_invalid', 'Ve způsobu A vytvořte navázaný doklad přímo ze zdrojové agendy.', 422);
+            }
+            if ($stockA && ($body['doc_type'] ?? '') === 'receipt') {
+                if (!empty($body['landed_costs'])) {
+                    if (!$this->requirePermission($request, $response, 'purchase_invoices', AccessLevel::READ, $err)) {
+                        return $err;
+                    }
+                } else {
+                    foreach (is_array($body['lines'] ?? null) ? $body['lines'] : [] as $line) {
+                        if (is_numeric($line['extra_cost'] ?? null) && (float) $line['extra_cost'] > 0) {
+                            throw new StockException('stock_landed_cost_source',
+                                'U vedlejšího nákladu způsobu A vyberte přijatou fakturu i její položku.', 422);
+                        }
+                    }
+                }
+            }
             $this->guardCardWriteOptions($request, $supplierId, $body);
             // Ruční zadání: hlídá desetinná místa množství podle jednotky karty (2036).
             $result = $this->service->create($supplierId, $body, $this->userId($request), checkUnitDecimals: true);
@@ -143,6 +162,21 @@ final class StockDocumentAction
         $id = (int) $args['id'];
         $body = (array) ($request->getParsedBody() ?? []);
         try {
+            $current = $this->docs->findWithLines($supplierId, $id);
+            $stockA = $current !== null && StockAccountingMethod::isA(
+                $this->db->pdo(), $supplierId, (string) ($body['doc_date'] ?? $current['doc_date']),
+            );
+            if ($stockA && array_key_exists('landed_costs', $body)
+                && !$this->requirePermission($request, $response, 'purchase_invoices', AccessLevel::READ, $err)) {
+                return $err;
+            }
+            if ($current !== null && ($stockA || StockAccountingMethod::isA($this->db->pdo(), $supplierId, (string) $current['doc_date']))) {
+                foreach (['origin', 'invoice_id', 'stock_take_id', 'purchase_invoice_id', 'purchase_order_id'] as $key) {
+                    if (array_key_exists($key, $body) && (string) $body[$key] !== (string) ($current[$key] ?? '')) {
+                        return Json::error($response, 'stock_origin_invalid', 'Vazbu na zdrojový doklad nelze ve způsobu A změnit.', 422);
+                    }
+                }
+            }
             $this->guardCardWriteOptions($request, $supplierId, $body, $id);
             $result = $this->service->updateDraft($supplierId, $id, $body, $this->userId($request), checkUnitDecimals: true);
             $this->log($request, 'stock.document_updated', $id, []);
@@ -171,6 +205,11 @@ final class StockDocumentAction
             return Json::error($response, 'fifo_landed_costs_version_required', 'Načtěte aktuální doklad před uložením nákladů.', 422);
         }
         try {
+            $document = $this->docs->find($supplierId, (int) $args['id']);
+            if ($document !== null && StockAccountingMethod::isA($this->db->pdo(), $supplierId, $document['doc_date'])
+                && !$this->requirePermission($request, $response, 'purchase_invoices', AccessLevel::READ, $err)) {
+                return $err;
+            }
             $doc = $this->service->updateBookLandedCosts($supplierId, (int) $args['id'], $costs, $this->userId($request), $expectedRevision);
             return Json::ok($response, $doc);
         } catch (\Throwable $e) {

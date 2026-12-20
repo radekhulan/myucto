@@ -648,8 +648,11 @@ nenabídne a protokol uvede, že se nepřevedl. Převede se stav,
 ne historie: každá karta dostane ve svém skladu počáteční stav k datu exportu
 (nejpozději ke konci roku agendy), jednou příjemkou za sklad. Hodnota stavu je
 ocenění, které vede POHODA po posledním pohybu karty, takže sklad v MyÚčtu
-sedí s POHODOU na haléř. Příjemka se neúčtuje: hodnotu zásob nese převedený
-deník a do účetnictví se sklad promítne roční uzávěrkou.
+sedí s POHODOU na haléř. Příjemka je převzetím počátečního stavu. V žádném
+ze způsobů nevytvoří nový zápis pořízení. U A nejprve ověřte, že převzatá
+hlavní kniha odpovídá hodnotě karet k témuž dni, a že se správně rozdělil
+materiál a zboží. Způsob A plánujte před převzetím operací dotčeného období,
+případně od dalšího otevřeného roku. U B se konečný stav účtuje při uzávěrce.
 
 - Karta, kterou POHODA vede ve více skladech, je v MyÚčtu jedna se stavem
   v každém skladu. Údaje karty se vezmou ze skladu s největším stavem.

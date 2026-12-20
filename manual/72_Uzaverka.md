@@ -154,7 +154,7 @@ zelenou fajfku, přeskočený pomlčku a popisek „přeskočeno".
 | 6 | Opravné položky | volitelný |
 | 7 | Daň z příjmů | volitelný (u fyzické osoby se přeskočí) |
 | 8 | Odložená daň | volitelný, uzavření knih neblokuje |
-| 9 | Zásoby | podmíněný: jen firma se skladem účtovaným způsobem B, jinak se přeskočí sám |
+| 9 | Zásoby | u podvojného účetnictví se skladem, pro B zaúčtování, pro A kontrola |
 | 9a | Převod podílu společníkům | jen veřejná obchodní a komanditní společnost, pro ně povinný |
 | 10 | Uzavření knih | až po dokončení nebo přeskočení kroků 1 až 7, 9 a 9a |
 | 11 | Otevření nového roku | až po Uzavření knih |
@@ -473,14 +473,34 @@ ostatní firmy dobrovolně. Krok proto uzavření knih neblokuje; nepotřebujete
 
 ### 72.4.8 Krok 9: Zásoby
 
-Krok je aktivní jen pro firmu se zapnutým skladem vedeným v podvojném účetnictví; ostatním firmám se
-přeskočí sám (jinak by prázdný krok blokoval uzavření knih). Rozhoduje způsob účtování zásob:
+Krok je aktivní u firmy se zapnutým skladem v podvojném účetnictví. Ostatním
+firmám se přeskočí sám. Rozhoduje způsob účinný v uzavíraném období.
 
-- **Způsob A**: pořízení zásob se účtuje průběžně na majetkové účty zásob (111/112, 131/132, 121/123…) a spotřeba nebo prodej se z nich odepisuje během roku. K rozvahovému dni už zůstatky zásob na účtech sedí a žádná uzávěrková reklasifikace není potřeba.
-- **Způsob B**: pořízení jde rovnou do spotřeby (501/504), účty zásob jsou během roku nulové. Teprve k rozvahovému dni se podle skladové evidence zaúčtuje konečný stav zásob a v novém roce se zrcadlově rozpustí zpět do spotřeby.
+**Způsob A v rámci vyhlášky 500/2002 Sb.**
 
-Tento krok automatizuje **výhradně způsob B** (ČÚS 015). U firmy účtující způsobem A se stav zásob vede průběžně
-a krok nemá co reklasifikovat.
+1. V sestavách skladu otevřete **Kontrolu způsobu A** ke konci období.
+   Porovnejte ocenění podle druhu s hlavní knihou včetně analytik (standardně
+   materiál 112, zboží 132 a výrobky 123). Vyřešte rozdíly i chybějící zápisy
+   u pohybů a oprav ocenění. Při převodu z jiného programu ověřte zvlášť
+   převzaté počáteční stavy skladu a hlavní knihy.
+2. Vyrovnejte účty pořízení 111 a 131 včetně analytik. Dohledejte fakturu
+   a příjemku. Prověřte odlišné ceny, dopravu či zboží na cestě. Podle dokladů
+   může být potřeba ruční přeúčtování na 119 nebo 139, případně dohad na 389.
+   Aplikace tyto případy sama nerozhoduje. Doložte i vypořádání v dalším roce.
+3. Při nulovém zůstatku ověřte také položky bez přímé vazby. Samotné
+   vyrovnání částek nemusí znamenat, že jde o stejnou dodávku. Pokud zůstanou
+   takové položky po věcném vypořádání, do kroku zásob napište vysvětlení
+   o délce 10 až 1 000 znaků, například čísla dokladů a ručního zápisu.
+   Poznámka nedovoluje obejít rozdíl ani nenulový zůstatek.
+4. Spusťte kontrolu a potvrďte krok. Další zápis zásob nevznikne. Při uzavírání
+   knih se stav znovu ověří. Pokud se podklady mezitím změnily, vraťte kontrolu,
+   ověřte změny a krok opakujte.
+
+**Přechod do dalšího období.** O tom, zda se po otevření rozvahy zásoby rozpustí
+do nákladů, rozhoduje způsob pro nové období. Při B → A i A → A zůstávají na
+zásobách. Při B → B i A → B se rozpustí. Nastavte způsob před otevřením knih.
+
+**Způsob B**
 
 1. Krok je dostupný až po zahájení uzávěrky. Zobrazí konečný stav zásob k rozvahovému dni po druzích (**Materiál (112 / 501)**, **Zboží (132 / 504)**, **Výrobky (123 / 583)**), inventurní manka (549) a přebytky (648), již zaúčtované zápisy a **Podklady k ověření**.
 2. Klikněte na **Zaúčtovat / přepočítat zásoby**. Zápisy se vytvoří nebo přepočtou.
@@ -1030,8 +1050,8 @@ zamčeného data nepovolí.
 ### 72.12.4 Pořadí kroků uzávěrky
 
 Uzávěrkový průvodce má v rámci 500 jedenáct kroků v pevném, závazném pořadí (viz tabulka v [§ 72.4](#724-krok-za-krokem-uzaverka-roku-pruvodce)). Odložená daň jde hned po splatné dani z příjmů a je volitelná: § 59 vyhlášky 500/2002 Sb. ji ukládá jen účetním jednotkám s povinným auditem a konsolidačním celkům, proto uzavření knih neblokuje. V rámci 504 jde krok Zásoby před daň z příjmů a Odložená daň se řídí výslovně zvolenou vlastní metodou.
-Každý jiný krok musí být před uzavřením knih buď dokončený, nebo vědomě přeskočený. Krok Zásoby je podmíněný: jen firma
-se skladem účtovaným způsobem B, jinak se automaticky přeskočí. Kroky Opravné položky a Daň z příjmů musí být před
+Každý jiný krok musí být před uzavřením knih buď dokončený, nebo vědomě přeskočený. Krok Zásoby se týká firem
+se skladem v podvojném účetnictví. V B účtuje zásoby, v A ověřuje shodu skladu s deníkem. Kroky Opravné položky a Daň z příjmů musí být před
 uzavřením knih dokončené nebo vědomě přeskočené, protože ovlivňují výsledek hospodaření. Veřejná obchodní a komanditní
 společnost mají navíc krok Převod podílu společníkům těsně před uzavřením knih. Převádí konečný výsledek, jde proto až po
 dani z příjmů (komanditní společnost ji platí ze své části), odložené dani a zásobách.

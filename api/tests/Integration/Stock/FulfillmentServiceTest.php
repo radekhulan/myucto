@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Stock;
 
+use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Stock\FulfillmentService;
 use MyInvoice\Service\Stock\StockException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
 #[Group('integration')]
@@ -59,12 +62,32 @@ final class FulfillmentServiceTest extends StockTestCase
         }
     }
 
-    public function testInvoiceReferencesSurviveShipmentAndPhysicalReturn(): void
+    public static function stockAccountingModes(): iterable
     {
-        $supplierId = $this->createSupplier();
+        yield 'daňová evidence' => [false];
+        yield 'způsob A' => [true];
+    }
+
+    #[DataProvider('stockAccountingModes')]
+    public function testInvoiceReferencesSurviveShipmentAndPhysicalReturn(bool $accountingA): void
+    {
+        $supplierId = $this->createSupplier($accountingA ? 'double_entry' : 'tax_evidence');
+        $pdo = $this->db->pdo();
+        $receiptDate = date('Y-m-d', strtotime('-1 day'));
+        if ($accountingA) {
+            $start = substr($receiptDate, 0, 4) . '-01-01';
+            $pdo->prepare("UPDATE supplier SET accounting_enabled = 1, stock_method = 'A' WHERE id = ?")->execute([$supplierId]);
+            $pdo->prepare("INSERT INTO stock_accounting_methods (supplier_id, starts_on, method) VALUES (?, ?, 'A')")
+                ->execute([$supplierId, $start]);
+            $periods = $this->container->get(AccountingPeriodRepository::class);
+            foreach (array_unique([substr($receiptDate, 0, 4), date('Y')]) as $year) {
+                $periods->create($supplierId, (int) $year, $year . '-01-01', $year . '-12-31');
+            }
+            $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($supplierId, $start);
+        }
         $warehouseId = $this->warehouse($supplierId);
         $itemId = $this->item($supplierId, 'FUL-INVOICE');
-        $this->receiveStock($supplierId, $warehouseId, $itemId, '3.000', 10.0, date('Y-m-d', strtotime('-1 day')));
+        $this->receiveStock($supplierId, $warehouseId, $itemId, '3.000', 10.0, $receiptDate);
         $invoiceId = $this->invoiceDraft($supplierId, $this->client($supplierId));
         $invoiceItemId = $this->invoiceItem($invoiceId, $itemId, $warehouseId, '3.000');
         $this->db->pdo()->prepare("UPDATE invoices SET status = 'issued' WHERE id = ?")->execute([$invoiceId]);
@@ -96,6 +119,13 @@ final class FulfillmentServiceTest extends StockTestCase
         $receipt = $this->docsRepo->findWithLines($supplierId, (int) $return['receipt_document_id']);
         self::assertSame($invoiceId, (int) $receipt['invoice_id']);
         self::assertSame($invoiceItemId, (int) $receipt['lines'][0]['invoice_item_id']);
+        $stmt = $pdo->prepare("SELECT a.account_code, SUM(IF(l.side = 'debit', l.amount, -l.amount))
+            FROM journal_entries e JOIN journal_entry_lines l ON l.supplier_id = e.supplier_id AND l.entry_id = e.id
+            JOIN chart_of_accounts a ON a.supplier_id = l.supplier_id AND a.id = l.account_id
+            WHERE e.supplier_id = ? AND e.source_type = 'stock' AND e.source_id IN (?, ?)
+            GROUP BY a.account_code ORDER BY a.account_code");
+        $stmt->execute([$supplierId, (int) $issue['id'], (int) $receipt['id']]);
+        self::assertSame($accountingA ? [132 => '-10.00', 504 => '10.00'] : [], $stmt->fetchAll(\PDO::FETCH_KEY_PAIR));
         self::assertSame('2.000', $transit->reservedForItems($supplierId, [$itemId])[0]['qty_reserved']);
         $creditId = $this->invoiceDraft($supplierId, (int) $this->db->pdo()->query('SELECT client_id FROM invoices WHERE id = ' . $invoiceId)->fetchColumn(), 'credit_note', ['parent_invoice_id' => $invoiceId]);
         $this->invoiceItem($creditId, $itemId, $warehouseId, '1.000');

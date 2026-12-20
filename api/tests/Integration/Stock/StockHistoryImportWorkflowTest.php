@@ -20,6 +20,23 @@ final class StockHistoryImportWorkflowTest extends StockTestCase
 
     private array $files = [];
 
+    public function testHistoryCannotEnterPerpetualAccountingEvenWhenMethodChangedAfterPreview(): void
+    {
+        $sid = $this->createSupplier();
+        $this->warehouse($sid, 'HL');
+        $this->item($sid, 'ZB-100');
+        $preview = $this->stage($sid, self::csv(['P2;prijemka;2020-01-05;HL;;ZB-100;5;50;;;;']), $this->config('2021-01-01'));
+        $this->db->pdo()->prepare("UPDATE supplier SET accounting_mode = 'double_entry', stock_enabled = 1, stock_method = 'A' WHERE id = ?")->execute([$sid]);
+        $this->db->pdo()->prepare("INSERT INTO stock_accounting_methods (supplier_id, starts_on, method) VALUES (?, '2020-01-01', 'A')")->execute([$sid]);
+        try {
+            $this->applyAll($sid, $preview['id']);
+            self::fail('Historie nesmí přesáhnout začátek způsobu A.');
+        } catch (EshopException $e) {
+            self::assertSame('history_import_accounting_overlap', $e->errorCode);
+        }
+        self::assertSame([], $this->historyDocuments($sid));
+    }
+
     protected function tearDown(): void
     {
         foreach ($this->files as $file) {

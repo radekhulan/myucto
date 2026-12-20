@@ -1389,7 +1389,11 @@
         "2483_vat_classification_kh_bad_debt_2027.sql",
         "2484_tax_profile_student_preschool_2027.sql",
         "2485_oss_member_state_rates_2026_2027.sql",
-        "2486_oss_member_state_rates_super_reduced_parking.sql"
+        "2486_oss_member_state_rates_super_reduced_parking.sql",
+        "2487_stock_accounting_method_a.sql",
+        "2488_stock_return_replay_index.sql",
+        "2489_stock_purchase_matches.sql",
+        "2490_stock_purchase_match_price_correction.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -8960,7 +8964,7 @@
                 "reversed_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
                 "source_id": "bigint(20) unsigned NULL DEFAULT NULL",
-                "source_type": "enum('invoice','purchase_invoice','bank','cash','asset','manual','closing','opening','depreciation','asset_disposal','fx_revaluation','stock','provision','income_tax','profit_distribution','offset','small_asset_accrual','prepaid_expense_accrual','settlement','deferred_tax','payroll','vat_clearing','payroll_payment','gopay','card_settlement','card_writeoff','other_item','payroll_accident_insurance','payroll_travel','deferred_revenue_accrual','unit_charge','unit_payment','unit_payment_revision','property_service_settlement','property_service_lifecycle','property_funding','nonprofit_capital','nonprofit_membership','accrual_release','accrual_termination','partner_share') NOT NULL DEFAULT 'manual'",
+                "source_type": "enum('invoice','purchase_invoice','bank','cash','asset','manual','closing','opening','depreciation','asset_disposal','fx_revaluation','stock','provision','income_tax','profit_distribution','offset','small_asset_accrual','prepaid_expense_accrual','settlement','deferred_tax','payroll','vat_clearing','payroll_payment','gopay','card_settlement','card_writeoff','other_item','payroll_accident_insurance','payroll_travel','deferred_revenue_accrual','unit_charge','unit_payment','unit_payment_revision','property_service_settlement','property_service_lifecycle','property_funding','nonprofit_capital','nonprofit_membership','accrual_release','accrual_termination','partner_share','stock_adjustment') NOT NULL DEFAULT 'manual'",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()"
             },
@@ -28199,6 +28203,55 @@
             },
             "checks": []
         },
+        "stock_accounting_adjustments": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "document_id": "bigint(20) unsigned NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "journal_entry_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "new_amount": "decimal(17,2) NOT NULL",
+                "old_amount": "decimal(17,2) NOT NULL",
+                "revision": "int(10) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_stock_adjustment_document": "BTREE (document_id)",
+                "uq_stock_adjustment_entry": "UNIQUE BTREE (journal_entry_id)",
+                "uq_stock_adjustment_revision": "UNIQUE BTREE (supplier_id, document_id, revision)"
+            },
+            "foreign_keys": {
+                "fk_stock_adjustment_document": "(document_id) -> stock_documents (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_stock_adjustment_entry": "(journal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_stock_adjustment_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "stock_accounting_methods": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "method": "enum('A','B') NOT NULL",
+                "starts_on": "date NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "uq_stock_method_date": "UNIQUE BTREE (supplier_id, starts_on)"
+            },
+            "foreign_keys": {
+                "fk_stock_method_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
         "stock_attribute_i18n": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -28484,6 +28537,7 @@
                 "idx_sdl_item_ledger": "BTREE (supplier_id, stock_item_id, doc_date, id)",
                 "idx_sdl_pii": "BTREE (purchase_invoice_item_id)",
                 "idx_sdl_pol": "BTREE (purchase_order_line_id)",
+                "idx_sdl_return_issue": "BTREE (supplier_id, fifo_return_issue_line_id)",
                 "idx_sdl_valuation_cursor": "BTREE (supplier_id, stock_item_id, doc_date, ledger_booked_at, document_id, line_no, id)",
                 "uq_sdl_supplier_id": "UNIQUE BTREE (supplier_id, id)"
             },
@@ -28505,6 +28559,8 @@
             "engine": "InnoDB",
             "collation": "utf8mb4_unicode_ci",
             "columns": {
+                "accounting_purpose": "varchar(32) NULL DEFAULT NULL",
+                "accounting_revision": "int(10) unsigned NOT NULL DEFAULT 0",
                 "allow_over_delivery": "tinyint(1) NOT NULL DEFAULT 0",
                 "booked_at": "timestamp NULL DEFAULT NULL",
                 "booked_by": "bigint(20) unsigned NULL DEFAULT NULL",
@@ -29463,6 +29519,41 @@
             "checks": {
                 "chk_spr_match": "`match_type` = 'default' and `match_id` is null or `match_type` <> 'default' and `match_id` is not null and `match_id` > 0"
             }
+        },
+        "stock_purchase_matches": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "created_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "invoice_amount": "decimal(15,2) NOT NULL",
+                "match_date": "date NOT NULL",
+                "purchase_invoice_item_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "quantity": "decimal(14,3) NOT NULL",
+                "receipt_amount": "decimal(15,2) NOT NULL",
+                "receipt_price_correction": "decimal(15,2) NOT NULL DEFAULT 0.00",
+                "request_id": "char(36) NOT NULL COLLATE ascii_bin",
+                "reversed_at": "datetime NULL DEFAULT NULL",
+                "reversed_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "stock_document_line_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_spm_invoice_item": "BTREE (purchase_invoice_item_id)",
+                "fk_spm_receipt_line": "BTREE (stock_document_line_id)",
+                "idx_spm_invoice": "BTREE (supplier_id, purchase_invoice_item_id, reversed_at, match_date)",
+                "idx_spm_receipt": "BTREE (supplier_id, stock_document_line_id, reversed_at, match_date)",
+                "uq_spm_request": "UNIQUE BTREE (supplier_id, request_id)"
+            },
+            "foreign_keys": {
+                "fk_spm_invoice_item": "(purchase_invoice_item_id) -> purchase_invoice_items (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_spm_receipt_line": "(stock_document_line_id) -> stock_document_lines (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_spm_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
         },
         "stock_receipt_import_profiles": {
             "type": "BASE TABLE",

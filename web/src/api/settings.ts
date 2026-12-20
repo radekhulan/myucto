@@ -360,6 +360,7 @@ export interface Supplier {
   stock_auto_issue?: boolean
   stock_fifo_from?: string | null
   stock_fifo_opening_basis?: StockFifoOpeningBasis | null
+  readonly stock_method?: StockAccountingMethod
   stock_fifo_accounting_from?: string | null
   /** Od kterého stavu objednávky se zboží počítá „na cestě" (migrace 1331, rozhodnutí #2). */
   stock_in_transit_from?: 'sent' | 'confirmed'
@@ -1219,6 +1220,17 @@ export interface StockFifoSetting {
   stock_fifo_opening_basis: StockFifoOpeningBasis
 }
 
+export type StockAccountingMethod = 'A' | 'B'
+
+export interface StockAccountingMethodState {
+  supplier_id: number
+  method: StockAccountingMethod
+  history: { id: number; starts_on: string; method: StockAccountingMethod; created_by: number | null; created_at: string }[]
+  revision: string
+  stock_accounting_enabled: boolean
+  open_periods: { fiscal_year: number; starts_on: string; ends_on: string }[]
+}
+
 export interface StockFifoAccountingSetting {
   stock_fifo_accounting_from: string
 }
@@ -1244,6 +1256,13 @@ export const settingsApi = {
   activateStockFifo: (supplierId: number, effectiveFrom: string, openingBasis: StockFifoOpeningBasis) =>
     api.put<StockFifoSetting>('/stock/fifo-settings', {
       supplier_id: supplierId, effective_from: effectiveFrom, opening_basis: openingBasis,
+    }, { headers: { 'X-Supplier-Id': String(supplierId) } }).then(r => r.data),
+  getStockAccountingMethod: (supplierId: number) => api.get<StockAccountingMethodState>('/stock/accounting-method', {
+    params: { supplier_id: supplierId }, headers: { 'X-Supplier-Id': String(supplierId) },
+  }).then(r => r.data),
+  updateStockAccountingMethod: (supplierId: number, startsOn: string, method: StockAccountingMethod, revision: string) =>
+    api.put<StockAccountingMethodState>('/stock/accounting-method', {
+      supplier_id: supplierId, starts_on: startsOn, method, revision,
     }, { headers: { 'X-Supplier-Id': String(supplierId) } }).then(r => r.data),
   previewStockFifoAccounting: (supplierId: number, effectiveFrom: string) =>
     api.get<StockFifoAccountingPreview>('/stock/fifo-accounting', {

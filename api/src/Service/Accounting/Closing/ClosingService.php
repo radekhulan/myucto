@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Closing;
 
+use MyInvoice\Service\Stock\StockAccountingMethod;
 use MyInvoice\Service\Accounting\Accrual\AccrualAgendaGuard;
 use MyInvoice\Service\Accounting\Accrual\AccrualScheduleCalculator;
 use MyInvoice\Service\Accounting\AccountingPeriodStatus;
@@ -386,6 +387,7 @@ final class ClosingService
             'taken_over_residual_accounts' => $takenOverResidual,
             'income_tax_stale' => $incomeTaxStale,
             'stock_step_required' => in_array('stock', $requiredPreClose, true),
+            'stock_method' => StockAccountingMethod::isA($this->db->pdo(), $supplierId, (string) $period['ends_on']) ? 'A' : 'B',
             'depreciation_step_required' => in_array('depreciation', $requiredPreClose, true),
             'can_open_next' => AccountingPeriodStatus::isClosed((string) $period['status'])
                 && $steps['close_books']['status'] === 'done'
@@ -1429,9 +1431,9 @@ final class ClosingService
      * @param array{user_id?:?int, posted_by?:?int, ip?:?string, user_agent?:?string} $meta
      * @return array<string,mixed>
      */
-    public function runStockValuation(int $supplierId, int $periodId, int $rowVersion, array $meta = []): array
+    public function runStockValuation(int $supplierId, int $periodId, int $rowVersion, array $meta = [], ?string $reviewNote = null): array
     {
-        return $this->tx(function () use ($supplierId, $periodId, $rowVersion, $meta): array {
+        return $this->tx(function () use ($supplierId, $periodId, $rowVersion, $meta, $reviewNote): array {
             $period = $this->lockPeriod($supplierId, $periodId, $rowVersion);
             $this->assertStatus($period, ['closing']);
 
@@ -1447,8 +1449,25 @@ final class ClosingService
             $endsOn = (string) $period['ends_on'];
             $fiscalYear = (int) $period['fiscal_year'];
 
-            $totals = $this->stockValuation->totals($supplierId, $startsOn, $endsOn);
             $valuationMethod = StockValuationMethod::forSupplier($this->db->pdo(), $supplierId, $endsOn);
+            if (StockAccountingMethod::isA($this->db->pdo(), $supplierId, $endsOn, true)) {
+                $report = (new StockAccountingReconciliation($this->db, $this->stockValuation))->checked($supplierId, $period);
+                $note = trim((string) $reviewNote);
+                if ($report['review_fingerprint'] !== null && (mb_strlen($note) < 10 || mb_strlen($note) > 1000)) {
+                    throw new ClosingException('stock_review_required', 'Na účtech pořízení zůstaly vzájemně vyrovnané položky bez přímé vazby. Ověřte je v sestavě Kontrola způsobu A a popište jejich vypořádání (10 až 1 000 znaků).', 409);
+                }
+                $payload = [
+                    'review_fingerprint' => $report['review_fingerprint'],
+                    'review_note' => $report['review_fingerprint'] === null ? null : $note,
+                    'method' => 'A', 'totals' => $report['totals'], 'rows' => $report['rows'],
+                    'entry_ids' => [], 'warnings' => [], 'ran_at' => date('Y-m-d H:i:s'),
+                ] + StockValuationMethod::field($valuationMethod);
+                $this->closing->upsertStep($supplierId, $periodId, 'stock', 'done', $payload, null, $meta['user_id'] ?? null);
+                $this->bumpVersion($supplierId, $periodId, $rowVersion);
+                $this->audit($supplierId, 'accounting.closing_step_done', $periodId, ['step' => 'stock', 'status' => 'done', 'method' => 'A'], $meta);
+                return ['deleted' => []] + $payload;
+            }
+            $totals = $this->stockValuation->totals($supplierId, $startsOn, $endsOn);
 
             $lines = $this->stockValuation->slotLines($supplierId, $totals);
             $slots = [
@@ -1525,7 +1544,7 @@ final class ClosingService
     public function stockValuationProjection(int $supplierId, int $periodId): array
     {
         $period = $this->periods->findById($supplierId, $periodId);
-        if ($period === null || !$this->stockStepRequired($supplierId)) {
+        if ($period === null || !$this->stockValuation->methodBApplies($supplierId, (string) $period['ends_on'])) {
             return ['applicable' => false, 'posted' => false, 'total' => 0.0];
         }
         $posted = $this->journal->findBySource($supplierId, 'closing', ClosingSourceId::stockClosing($periodId)) !== null;
@@ -5691,6 +5710,13 @@ final class ClosingService
             }
 
 
+            if (StockAccountingMethod::isA($this->db->pdo(), $supplierId, (string) $period['ends_on'], true)) {
+                $stock = (new StockAccountingReconciliation($this->db, $this->stockValuation))->checked($supplierId, $period);
+                $review = $this->stepsMap($supplierId, $periodId, true)['stock']['payload'] ?? [];
+                if ($stock['review_fingerprint'] !== ($review['review_fingerprint'] ?? null)) {
+                    throw new ClosingException('stock_review_stale', 'Vypořádání účtů pořízení se změnilo. Zopakujte kontrolu zásob.', 409);
+                }
+            }
             $taxAssessment = $this->nonprofitTaxAssessment->closingCheck($supplierId, $periodId, true);
             $steps = $this->stepsMap($supplierId, $periodId);
             $taxAssessmentTakenOver = !$taxAssessment['complete'] && $moneyS3History && $taxAssessment['assessment_id'] === null
@@ -6182,8 +6208,11 @@ final class ClosingService
             // ('closing', stockOpening(period_id)), vzor fxReversal; reverte se s krokem open_next.
             $stockReleaseId = null;
             $stockClosingEntry = $this->findEntryWithLines($supplierId, 'closing', ClosingSourceId::stockClosing($periodId));
-            if ($stockClosingEntry !== null && $stockClosingEntry['posted_at'] !== null && ($stockClosingEntry['lines'] ?? []) !== []) {
-                $releaseLines = [];
+            $releaseLines = [];
+            $nextA = StockAccountingMethod::isA($this->db->pdo(), $supplierId, $nextStart, true);
+            if (!$nextA && StockAccountingMethod::isA($this->db->pdo(), $supplierId, (string) $period['ends_on'], true)) {
+                $releaseLines = (new StockAccountingReconciliation($this->db, $this->stockValuation))->releaseLines($supplierId, $period);
+            } elseif (!$nextA && $stockClosingEntry !== null && $stockClosingEntry['posted_at'] !== null && ($stockClosingEntry['lines'] ?? []) !== []) {
                 foreach ($stockClosingEntry['lines'] as $l) {
                     $releaseLines[] = [
                         'account_code' => (string) $l['account_code'],
@@ -6191,6 +6220,8 @@ final class ClosingService
                         'amount' => (float) $l['amount'],
                     ];
                 }
+            }
+            if ($releaseLines !== []) {
                 $relSourceId = ClosingSourceId::stockOpening($periodId);
                 $existingRel = $this->journal->findBySource($supplierId, 'closing', $relSourceId);
                 $relDocNo = $existingRel !== null && $existingRel['document_no'] !== null

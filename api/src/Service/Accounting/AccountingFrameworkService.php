@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Accounting;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\AccountingFrameworkRepository;
+use MyInvoice\Service\Stock\StockAccountingMethodSettings;
 
 /**
  * Účetní rámec firmy k datu. Rámec je nezávislý na způsobu evidence
@@ -124,6 +125,11 @@ final class AccountingFrameworkService
             $pdo->exec('SAVEPOINT accounting_framework_change');
         }
         try {
+            $this->lockSupplier($supplierId);
+            if (StockAccountingMethodSettings::methodAOverlaps($pdo, $supplierId, '1900-01-01', null)) {
+                $this->finishTransaction($ownsTransaction);
+                return false;
+            }
             $history = $this->frameworks->listForTenantForUpdate($supplierId);
             $baselineOnly = $history === []
                 || (count($history) === 1
@@ -235,11 +241,19 @@ final class AccountingFrameworkService
             }
 
             (new \MyInvoice\Service\Accounting\Conversion\FrameworkConversionUseGuard($this->db))->assertFrameworkMutable($supplierId,$effectiveFrom);
+            $this->lockSupplier($supplierId);
             $current = $this->frameworks->forDateForUpdate($supplierId, $effectiveFrom) ?? self::CZ_500;
             $nextChange = $this->frameworks->nextChangeForUpdate($supplierId, $effectiveFrom);
             if ($current === $framework) {
                 $this->finishTransaction($ownsTransaction);
                 return false;
+            }
+            if ($framework !== self::CZ_500 && StockAccountingMethodSettings::methodAOverlaps($pdo, $supplierId, $effectiveFrom, $nextChange)) {
+                throw new AccountingFrameworkException(
+                    'stock_method_framework_locked',
+                    'Změna účetního rámce by zasáhla období se způsobem A. Pro nové období nejprve nastavte způsob B.',
+                    409,
+                );
             }
             // Nedotčenou šablonu 500 nové firmy smí Nastavení vyměnit za šablonu 504;
             // cokoli dalšího je účetní historie a patří do řízeného převodu.
@@ -330,6 +344,13 @@ final class AccountingFrameworkService
             throw new AccountingFrameworkException($e->errorCode, $e->getMessage()
                 . ' Přejmenujte kód vlastního typu dimenze ve Firma → Dimenze a změnu rámce opakujte.', $e->httpStatus, $e);
         }
+    }
+
+    private function lockSupplier(int $supplierId): void
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT id FROM supplier WHERE id = ? FOR UPDATE');
+        $stmt->execute([$supplierId]);
+        $stmt->fetchColumn();
     }
 
     private function recordFramework(int $supplierId, string $effectiveFrom, string $framework, ?int $userId): void

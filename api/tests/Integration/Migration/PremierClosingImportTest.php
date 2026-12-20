@@ -217,6 +217,32 @@ final class PremierClosingImportTest extends TestCase
         self::assertTrue($protocol->get('reconciliation')[0]['ok'] ?? false, $this->explain($protocol));
     }
 
+    public function testMethodAKeepsImportedJournalWithoutStockReposting(): void
+    {
+        $supplierId = $this->supplier();
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry', stock_enabled = 1, stock_method = 'A' WHERE id = ?")->execute([$supplierId]);
+        $pdo->prepare("INSERT INTO stock_accounting_methods (supplier_id, starts_on, method) VALUES (?, ?, 'A')")->execute([$supplierId, self::Y1 . '-01-01']);
+        $protocol = $this->convert($supplierId, $this->backup(['dppo' => true]), self::Y1);
+        self::assertSame('closed', $this->periodStatus($supplierId, self::Y1), $this->explain($protocol));
+        self::assertSame(0, $this->entries($supplierId, self::Y1, 'stock'));
+        self::assertSame(0, $this->entries($supplierId, self::Y1, 'stock_adjustment'));
+    }
+
+    public function testMethodALeavesYearOpenIfLedgerCarriesGoodsWithoutStock(): void
+    {
+        $supplierId = $this->supplier();
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry', stock_enabled = 1, stock_method = 'A' WHERE id = ?")->execute([$supplierId]);
+        $pdo->prepare("INSERT INTO stock_accounting_methods (supplier_id, starts_on, method) VALUES (?, ?, 'A')")->execute([$supplierId, self::Y1 . '-01-01']);
+        $protocol = $this->convert($supplierId, $this->backup(['dppo' => true, 'goods_in_ledger' => true]), self::Y1);
+        self::assertContains('closing_not_done', $this->codes($protocol, 'closing'), $this->explain($protocol));
+        self::assertStringContainsString('132 rozdíl', (string) json_encode($protocol->toArray()['steps'], JSON_UNESCAPED_UNICODE));
+        self::assertSame('open', $this->periodStatus($supplierId, self::Y1));
+        self::assertSame(0, $this->entries($supplierId, self::Y1, 'closing'));
+        self::assertSame(0, $this->scalar('SELECT COUNT(*) FROM accounting_closing_steps WHERE supplier_id = ?', $supplierId));
+    }
+
     public function testDryRunClosesInsideTheTransactionButLeavesNothing(): void
     {
         $supplierId = $this->supplier();

@@ -24,6 +24,7 @@ final class JournalSourceLabel
         'opening'                     => 'Otevření knih',
         'fx_revaluation'              => 'Kurzové přecenění',
         'stock'                       => 'Sklad',
+        'stock_adjustment'            => 'Úprava ocenění zásob',
         'provision'                   => 'Rezervy',
         'income_tax'                  => 'Daň z příjmů',
         'profit_distribution'         => 'Rozdělení výsledku hospodaření',

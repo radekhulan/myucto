@@ -136,8 +136,11 @@ final class ArchiveRestoreService
         'stock_item_vendors',
         'stock_item_i18n',
         'stock_levels',
+        'stock_accounting_methods',
         'stock_documents',
+        'stock_accounting_adjustments',
         'stock_document_lines',
+        'stock_purchase_matches',
         'stock_fifo_book_allocations',
         'stock_fifo_pools',
         'stock_fifo_layers',
@@ -1218,6 +1221,8 @@ final class ArchiveRestoreService
         }
 
         $docMap = [
+            'stock' => 'stock_documents',
+            'stock_adjustment' => 'stock_accounting_adjustments',
             'invoice' => 'invoices',
             'purchase_invoice' => 'purchase_invoices',
             'other_item' => 'other_items',

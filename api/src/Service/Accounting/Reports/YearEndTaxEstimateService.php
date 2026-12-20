@@ -235,7 +235,7 @@ final class YearEndTaxEstimateService
             }
         }
         $accrualTotal = array_sum($spreadCents);
-        $inventoryOn = $inventoryValuation && $this->interimInventory->offered($supplierId);
+        $inventoryOn = $inventoryValuation && $this->interimInventory->offered($supplierId, $asOf);
         if ($inventoryOn) {
             foreach ($this->interimInventory->compute($supplierId, $period, $asOf)['deltas'] as $code => $delta) {
                 $group = self::bridgeGroupOf((string) $code);

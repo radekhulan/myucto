@@ -1384,6 +1384,11 @@ final class JournalAction
 
             $sourceType = (string) $entry['source_type'];
             $sourceId = $entry['source_id'] === null ? null : (int) $entry['source_id'];
+            if ($sourceType === 'purchase_invoice' && !empty($entry['source_id'])
+                && \MyInvoice\Service\PurchaseInvoice\PurchaseItemReferences::bookedStockDocumentLinks($pdo, $supplierId, (int) $entry['source_id']) !== []) {
+                if ($ownTx) $pdo->rollBack();
+                return Json::error($response, 'stock_acquisition_in_use', 'Přijatá faktura je navázána na zaúčtovanou příjemku způsobu A.', 409);
+            }
             if (!in_array($sourceType, JournalEntryDeletionRules::SINGLE_SOURCE_TYPES, true)
                 || ($sourceType !== 'manual' && $sourceId === null)
             ) {
@@ -1784,6 +1789,11 @@ final class JournalAction
             }
 
             $sourceType = (string) $original['source_type'];
+            if ($sourceType === 'purchase_invoice' && !empty($original['source_id'])
+                && \MyInvoice\Service\PurchaseInvoice\PurchaseItemReferences::bookedStockDocumentLinks($pdo, $supplierId, (int) $original['source_id']) !== []) {
+                if ($ownTx) $pdo->rollBack();
+                return Json::error($response, 'stock_acquisition_in_use', 'Přijatá faktura je navázána na zaúčtovanou příjemku způsobu A.', 409);
+            }
             if (!in_array($sourceType, JournalEntryDeletionRules::PAIR_SOURCE_TYPES, true)) {
                 if ($ownTx) $pdo->rollBack();
                 return Json::error(

@@ -18,8 +18,7 @@ use PDO;
  * být stav dotčených karet ve skladu nulový (počáteční stav se zakládá jednou) a po
  * zaúčtování se množství i hodnota každé karty porovnají se zdrojem.
  *
- * Skladový doklad do deníku neúčtuje (způsob B): hodnota zásob v účetnictví zůstává
- * ze zůstatků převedeného deníku, sklad se do něj promítne až uzávěrkou.
+ * Převzatý stav v obou způsobech vychází z převedeného deníku. Nevzniká další pořízení.
  */
 final class MigratedStockOpening
 {
@@ -85,7 +84,7 @@ final class MigratedStockOpening
             ] + self::lineCost($line['qty_t'], $line['value_c']), $lines),
         ];
         $created = $this->documents->create($supplierId, $body, $userId);
-        $posted = $this->documents->post($supplierId, (int) $created['id'], $userId);
+        $posted = $this->documents->post($supplierId, (int) $created['id'], $userId, openingBalance: true);
 
         $ids = [];
         foreach ($lines as $i => $line) {

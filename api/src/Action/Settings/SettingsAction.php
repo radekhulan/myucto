@@ -49,6 +49,8 @@ use MyInvoice\Service\Supplier\SupplierResponseFields;
 use MyInvoice\Service\Tax\Return\TaxpayerTypeCodebook;
 use MyInvoice\Service\Tax\Return\AccountingDecreeService;
 use MyInvoice\Service\Payroll\PayrollInstanceAvailability;
+use MyInvoice\Service\Stock\StockAccountingMethod;
+use MyInvoice\Service\Stock\StockAccountingMethodSettings;
 use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockInstanceAvailability;
 use MyInvoice\Service\Tenant\CrossSupplierCopyPolicy;
@@ -1332,17 +1334,22 @@ final class SettingsAction
             }
         }
 
-        $frameworkTransactionActive = $accountingFramework !== null;
-        $frameworkTransactionOwner = false;
+        $requiresStockDisableGuard = (array_key_exists('stock_enabled', $body) && !(bool) $body['stock_enabled'])
+            || (array_key_exists('accounting_enabled', $body) && !(bool) $body['accounting_enabled'])
+            || ($body['accounting_mode'] ?? null) === 'tax_evidence';
+        $settingsTransactionActive = $accountingFramework !== null || $requiresStockDisableGuard;
+        $settingsTransactionOwner = false;
         $frameworkChanged = false;
-        if ($frameworkTransactionActive) {
+        if ($settingsTransactionActive) {
             $pdo = $this->db->pdo();
-            $frameworkTransactionOwner = !$pdo->inTransaction();
-            if ($frameworkTransactionOwner) {
+            $settingsTransactionOwner = !$pdo->inTransaction();
+            if ($settingsTransactionOwner) {
                 $pdo->beginTransaction();
             } else {
-                $pdo->exec('SAVEPOINT settings_accounting_framework');
+                $pdo->exec('SAVEPOINT settings_company_change');
             }
+        }
+        if ($accountingFramework !== null) {
             try {
                 $frameworkChanged = $this->accountingFramework->changeFromSettings(
                     $id,
@@ -1351,7 +1358,7 @@ final class SettingsAction
                     (int) (((array) $request->getAttribute(AuthMiddleware::ATTR_USER, []))['id'] ?? 0) ?: null,
                 );
             } catch (AccountingFrameworkException $e) {
-                $this->rollbackFrameworkTransaction($frameworkTransactionOwner, $e);
+                $this->rollbackSettingsTransaction($settingsTransactionOwner, $e);
                 return Json::error(
                     $response,
                     $e->errorCode,
@@ -1362,7 +1369,7 @@ final class SettingsAction
                         : [],
                 );
             } catch (\Throwable $e) {
-                $this->rollbackFrameworkTransaction($frameworkTransactionOwner, $e);
+                $this->rollbackSettingsTransaction($settingsTransactionOwner, $e);
                 throw $e;
             }
         }
@@ -1376,8 +1383,8 @@ final class SettingsAction
                         (int) (((array) $request->getAttribute(AuthMiddleware::ATTR_USER, []))['id'] ?? 0) ?: null,
                     );
                 } catch (\DomainException) {
-                    if ($frameworkTransactionActive) {
-                        $this->rollbackFrameworkTransaction($frameworkTransactionOwner);
+                    if ($settingsTransactionActive) {
+                        $this->rollbackSettingsTransaction($settingsTransactionOwner);
                     }
                     return Json::error($response, 'fiscal_year_conflicts_periods',
                         'Firma už má použitá účetní období jiného tvaru. Začátek účetního roku se nastavuje předem; '
@@ -1386,25 +1393,14 @@ final class SettingsAction
             }
             if (!empty($sets)) {
                 $params[] = $id;
-                $requireNoAccountingFifo = (array_key_exists('stock_enabled', $body) && !(bool) $body['stock_enabled'])
-                    || (array_key_exists('accounting_enabled', $body) && !(bool) $body['accounting_enabled'])
-                    || ($body['accounting_mode'] ?? null) === 'tax_evidence';
-                $sql = 'UPDATE supplier SET ' . implode(', ', $sets) . ' WHERE id = ?'
-                    . ($requireNoAccountingFifo ? ' AND stock_fifo_accounting_from IS NULL' : '');
+                $sql = 'UPDATE supplier SET ' . implode(', ', $sets) . ' WHERE id = ?';
                 $persist = fn (): bool => $this->brandingSettings->persist(
-                    $id, $body, function () use ($sql, $params, $id, $requireNoAccountingFifo): bool {
+                    $id, $body, function () use ($sql, $params, $id, $requiresStockDisableGuard): bool {
                         $pdo = $this->db->pdo();
-                        $update = $pdo->prepare($sql);
-                        $updated = $update->execute($params);
-                        if ($requireNoAccountingFifo && $update->rowCount() === 0) {
-                            $guard = $pdo->prepare('SELECT stock_fifo_accounting_from FROM supplier WHERE id = ?'
-                                . ($pdo->inTransaction() ? ' FOR UPDATE' : ''));
-                            $guard->execute([$id]);
-                            if (is_string($guard->fetchColumn())) {
-                                throw new StockException('fifo_accounting_mode_locked', 'Firma s účetním FIFO musí mít zapnutý sklad a podvojné účetnictví.', 409);
-                            }
+                        if ($requiresStockDisableGuard) {
+                            StockAccountingMethodSettings::assertCompanyCanDisable($pdo, $id);
                         }
-                        return $updated;
+                        return $pdo->prepare($sql)->execute($params);
                     },
                 );
                 try {
@@ -1414,11 +1410,11 @@ final class SettingsAction
                         $persist();
                     }
                 } catch (StockException $e) {
-                    if ($frameworkTransactionActive) $this->rollbackFrameworkTransaction($frameworkTransactionOwner, $e);
+                    if ($settingsTransactionActive) $this->rollbackSettingsTransaction($settingsTransactionOwner, $e);
                     return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
                 } catch (LicensePayrollLimitExceeded) {
-                    if ($frameworkTransactionActive) {
-                        $this->rollbackFrameworkTransaction($frameworkTransactionOwner);
+                    if ($settingsTransactionActive) {
+                        $this->rollbackSettingsTransaction($settingsTransactionOwner);
                     }
                     return Json::error(
                         $response,
@@ -1536,12 +1532,12 @@ final class SettingsAction
                 ]);
             }
             $this->log($request, 'supplier.updated', $id, ['fields' => array_keys(array_intersect_key($body, array_flip($allowed)))]);
-            if ($frameworkTransactionActive) {
-                $this->finishFrameworkTransaction($frameworkTransactionOwner);
+            if ($settingsTransactionActive) {
+                $this->finishSettingsTransaction($settingsTransactionOwner);
             }
         } catch (\Throwable $e) {
-            if ($frameworkTransactionActive) {
-                $this->rollbackFrameworkTransaction($frameworkTransactionOwner, $e);
+            if ($settingsTransactionActive) {
+                $this->rollbackSettingsTransaction($settingsTransactionOwner, $e);
             }
             throw $e;
         }
@@ -1653,16 +1649,16 @@ final class SettingsAction
         return Json::ok($response, ['deleted' => true, 'rows' => $audit['rows']]);
     }
 
-    private function finishFrameworkTransaction(bool $ownsTransaction): void
+    private function finishSettingsTransaction(bool $ownsTransaction): void
     {
         if ($ownsTransaction) {
             $this->db->pdo()->commit();
         } else {
-            $this->db->pdo()->exec('RELEASE SAVEPOINT settings_accounting_framework');
+            $this->db->pdo()->exec('RELEASE SAVEPOINT settings_company_change');
         }
     }
 
-    private function rollbackFrameworkTransaction(bool $ownsTransaction, ?\Throwable $failure = null): void
+    private function rollbackSettingsTransaction(bool $ownsTransaction, ?\Throwable $failure = null): void
     {
         $pdo = $this->db->pdo();
         if ($failure !== null && TransactionFailure::rollbackIfAborted($pdo, $failure)) {
@@ -1674,8 +1670,8 @@ final class SettingsAction
         if ($ownsTransaction) {
             $pdo->rollBack();
         } else {
-            $pdo->exec('ROLLBACK TO SAVEPOINT settings_accounting_framework');
-            $pdo->exec('RELEASE SAVEPOINT settings_accounting_framework');
+            $pdo->exec('ROLLBACK TO SAVEPOINT settings_company_change');
+            $pdo->exec('RELEASE SAVEPOINT settings_company_change');
         }
     }
 
@@ -1703,6 +1699,7 @@ final class SettingsAction
             $row['accounting_mode'] = (string) ($row['accounting_mode'] ?? 'tax_evidence');
             return Json::ok($response, SupplierResponseFields::minimal($row));
         }
+        $row['stock_method'] = StockAccountingMethod::isA($this->db->pdo(), $id, date('Y-m-d')) ? 'A' : 'B';
         $row['accounting_framework']     = $this->accountingFramework->forDate($id, date('Y-m-d'));
         $row['accounting_framework_history'] = $this->accountingFramework->history($id);
         $row['tax_accounting_decree_effective'] = $this->accountingDecree->forDate($id, date('Y-m-d'));

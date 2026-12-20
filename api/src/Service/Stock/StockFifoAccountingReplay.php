@@ -8,7 +8,7 @@ namespace MyInvoice\Service\Stock;
  * @phpstan-type Allocation array{quantity_t:int,value_c:int,source_line_id:?int,basis:'opening'|'receipt'|'estimated'}
  * @phpstan-type Part array{layer_id:int,quantity_t:int,value_c:int,source_line_id:?int,basis:'opening'|'receipt'|'estimated'}
  * @phpstan-type Balance array{warehouse_id:int,stock_item_id:int,quantity_t:int,value_c:int}
- * @phpstan-type Row array{id:int,document_id:int,doc_type:'receipt'|'issue'|'transfer',warehouse_id:int,warehouse_to_id:?int,stock_item_id:int,quantity_t:int,value_c:int,original_line_id:?int,return_issue_line_ids:?list<int>,assembly_issue_document_id:?int}
+ * @phpstan-type Row array{id:int,document_id:int,doc_type:'receipt'|'issue'|'transfer',warehouse_id:int,warehouse_to_id:?int,stock_item_id:int,quantity_t:int,value_c:int,original_line_id:?int,return_issue_line_ids:?list<int>,assembly_issue_document_id:?int,book_historical_return?:bool}
  * @phpstan-type EventRow array{document_id:int,doc_type:'receipt'|'issue'|'transfer',warehouse_id:int,warehouse_to_id:?int,stock_item_id:int,quantity_t:int,original_line_id:?int,assembly_issue_document_id:?int}
  */
 final class StockFifoAccountingReplay
@@ -41,7 +41,7 @@ final class StockFifoAccountingReplay
     private array $returned = [];
 
     /** @param list<array{warehouse_id:int,stock_item_id:int,quantity_t:int,value_c:int,source_line_id?:?int,basis?:'opening'|'receipt'|'estimated'}> $opening */
-    public function __construct(array $opening)
+    public function __construct(array $opening, private readonly array $historicalReturnableIssues = [])
     {
         foreach ($opening as $row) {
             $pool = $this->pool($row['warehouse_id'], $row['stock_item_id']);
@@ -173,32 +173,62 @@ final class StockFifoAccountingReplay
         $remaining = $row['quantity_t'];
         $parts = [];
         $returns = [];
+        $preserveEstimate = [];
         foreach (array_unique($row['return_issue_line_ids'] ?? []) as $issueId) {
             $issue = $this->events[$issueId] ?? null;
-            if ($issue === null || isset($this->reversed[$issueId]) || $issue['row']['doc_type'] !== 'issue'
-                || $issue['row']['original_line_id'] !== null || $issue['row']['stock_item_id'] !== $row['stock_item_id']) {
-                continue;
-            }
-            foreach ($issue['issued'] as $index => $part) {
-                $used = $this->returned[$issueId][$index] ?? ['quantity_t' => 0, 'value_c' => 0];
-                $available = $part['quantity_t'] - $used['quantity_t'];
-                if ($available === 0) {
+            $prior = $this->historicalReturnableIssues[$issueId] ?? null;
+            if ($prior !== null && $prior['item'] === $row['stock_item_id']) {
+                $issued = [[
+                    'quantity_t' => $prior['quantity_t'], 'value_c' => $prior['value_c'], 'source_line_id' => null, 'basis' => 'opening',
+                ]];
+                if (empty($row['book_historical_return'])) {
+                    $preserveEstimate[$issueId] = $issued;
                     continue;
                 }
-                $quantity = min($remaining, $available);
-                $value = self::slice($part['value_c'] - $used['value_c'], $quantity, $available);
-                $parts[] = ['quantity_t' => $quantity, 'value_c' => $value,
-                    'source_line_id' => $part['source_line_id'], 'basis' => $part['basis']];
-                $returns[] = ['issue_id' => $issueId, 'index' => $index, 'quantity_t' => $quantity, 'value_c' => $value];
-                $remaining -= $quantity;
-                if ($remaining === 0) {
-                    return [$parts, $returns];
-                }
+            } elseif ($issue === null || isset($this->reversed[$issueId]) || $issue['row']['doc_type'] !== 'issue'
+                || $issue['row']['original_line_id'] !== null || $issue['row']['stock_item_id'] !== $row['stock_item_id']) {
+                continue;
+            } else {
+                $issued = $issue['issued'];
+            }
+            $remaining = $this->consumeReturnedParts($issueId, $issued, $remaining, $parts, $returns);
+            if ($remaining === 0) {
+                return [$parts, $returns];
+            }
+        }
+
+        $unallocated = $remaining;
+        $ignored = [];
+        foreach ($preserveEstimate as $issueId => $issued) {
+            $unallocated = $this->consumeReturnedParts($issueId, $issued, $unallocated, $ignored, $returns);
+            if ($unallocated === 0) {
+                break;
             }
         }
         $parts[] = ['quantity_t' => $remaining, 'value_c' => self::slice($row['value_c'], $remaining, $row['quantity_t']),
             'source_line_id' => null, 'basis' => 'estimated'];
         return [$parts, $returns];
+    }
+
+    private function consumeReturnedParts(int $issueId, array $issued, int $remaining, array &$parts, array &$returns): int
+    {
+        foreach ($issued as $index => $part) {
+            $used = $this->returned[$issueId][$index] ?? ['quantity_t' => 0, 'value_c' => 0];
+            $available = $part['quantity_t'] - $used['quantity_t'];
+            if ($available === 0) {
+                continue;
+            }
+            $quantity = min($remaining, $available);
+            $value = self::slice($part['value_c'] - $used['value_c'], $quantity, $available);
+            $parts[] = ['quantity_t' => $quantity, 'value_c' => $value,
+                'source_line_id' => $part['source_line_id'], 'basis' => $part['basis']];
+            $returns[] = ['issue_id' => $issueId, 'index' => $index, 'quantity_t' => $quantity, 'value_c' => $value];
+            $remaining -= $quantity;
+            if ($remaining === 0) {
+                break;
+            }
+        }
+        return $remaining;
     }
 
     /** @param array{issue_id:int,index:int,quantity_t:int,value_c:int} $part */

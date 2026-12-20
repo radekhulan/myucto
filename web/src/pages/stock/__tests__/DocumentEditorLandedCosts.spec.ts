@@ -7,16 +7,17 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 const m = vi.hoisted(() => ({
   getDocument: vi.fn(),
+  accountingCalendar: vi.fn().mockResolvedValue([]),
   updateDocument: vi.fn(),
   updateDocumentLandedCosts: vi.fn(),
   postDocument: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-  supplier: { currentSupplier: null as { stock_fifo_accounting_from?: string | null } | null },
+  supplier: { currentSupplier: null as { accounting_mode?: string; stock_fifo_accounting_from?: string | null } | null },
 }))
 
 vi.mock('@/api/stock', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/stock')>(),
-  stockApi: new Proxy({ getDocument: m.getDocument, updateDocument: m.updateDocument, updateDocumentLandedCosts: m.updateDocumentLandedCosts, postDocument: m.postDocument } as Record<string, unknown>, {
+  stockApi: new Proxy({ getDocument: m.getDocument, accountingCalendar: m.accountingCalendar, updateDocument: m.updateDocument, updateDocumentLandedCosts: m.updateDocumentLandedCosts, postDocument: m.postDocument } as Record<string, unknown>, {
     get: (target, key: string) => (key in target ? target[key] : vi.fn().mockResolvedValue([])),
   }),
 }))
@@ -31,9 +32,45 @@ vi.mock('vue-i18n', async importOriginal => ({
 
 import DocumentEditor from '../DocumentEditor.vue'
 
-afterEach(() => { vi.clearAllMocks(); m.supplier.currentSupplier = null })
+afterEach(() => { vi.clearAllMocks(); m.supplier.currentSupplier = null; m.accountingCalendar.mockResolvedValue([]) })
 
 describe('DocumentEditor: vedlejší náklady', () => {
+  it('ve způsobu A vyžaduje výběr faktury i položky a náklad odešle jako strukturovaný zdroj', async () => {
+    m.supplier.currentSupplier = { accounting_mode: 'double_entry' }
+    m.accountingCalendar.mockResolvedValue([{ starts_on: '2026-01-01', method: 'A' }])
+    const draft = {
+      id: 5, status: 'draft', doc_type: 'receipt', warehouse_id: 3, warehouse_to_id: null,
+      doc_date: '2026-11-09', description: 'Příjem', partner_name: null,
+      lines: [{ stock_item_id: 7, qty: '2', unit_cost: '100', extra_cost: '0', sku: 'M1', name: 'Motorka', unit: 'ks', tracking_mode: 'none' }],
+    }
+    m.getDocument.mockResolvedValue(draft)
+    m.updateDocument.mockResolvedValue(draft)
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/stock/documents/:id', component: { render: () => null } }] })
+    await router.push('/stock/documents/5')
+    const wrapper = mount({ ...DocumentEditor, render: () => null }, { global: { plugins: [router] } })
+    const vm = wrapper.vm as unknown as {
+      form: { warehouse_id: number | null }
+      error: string
+      landedCosts: Array<{ description: string; amount: string; allocation: 'by_value' | 'by_qty'; purchase_invoice_id?: number; purchase_invoice_item_id?: number }>
+      saveDraft: () => Promise<void>
+    }
+
+    await vi.waitFor(() => expect(vm.form.warehouse_id).toBe(3))
+    vm.landedCosts.push({ description: 'Doprava', amount: '100', allocation: 'by_value', purchase_invoice_id: 42 })
+    await vm.saveDraft()
+    expect(vm.error).toBe('stock.landed_source.required')
+    expect(m.updateDocument).not.toHaveBeenCalled()
+
+    vm.landedCosts[0].purchase_invoice_item_id = 420
+    await vm.saveDraft()
+    const payload = m.updateDocument.mock.calls[0]![1]
+    expect(payload.landed_costs).toEqual([
+      { description: 'Doprava', amount: 100, allocation: 'by_value', purchase_invoice_id: 42, purchase_invoice_item_id: 420 },
+    ])
+    expect(payload.lines[0].extra_cost).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('po uložení konceptu je zaúčtování nepřičte podruhé', async () => {
     let extraCost = '0'
     const draft = () => ({

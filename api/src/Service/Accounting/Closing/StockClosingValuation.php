@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\PostingRuleRepository;
 use MyInvoice\Service\Stock\OpeningStockImportService;
+use MyInvoice\Service\Stock\StockAccountingMethod;
 use MyInvoice\Service\Stock\StockHistoryImportService;
 use MyInvoice\Service\Stock\StockInstanceAvailability;
 use PDO;
@@ -84,13 +85,14 @@ final class StockClosingValuation
      * (ČÚS 015): pořízení jde rovnou do 501/504, účty zásob nese až krok. Jen u ní má smysl
      * ukazovat ve výkazech stav, jako by krok proběhl k jinému dni.
      */
-    public function methodBApplies(int $supplierId): bool
+    public function methodBApplies(int $supplierId, ?string $date = null): bool
     {
         $row = $this->supplierStock($supplierId);
         return $row !== null
             && (int) ($row['stock_enabled'] ?? 0) === 1
             && (string) ($row['accounting_mode'] ?? '') === 'double_entry'
-            && (string) ($row['stock_method'] ?? 'B') === 'B';
+            && ($date === null || !$row['has_history'] ? (string) ($row['stock_method'] ?? 'B') === 'B'
+                : !StockAccountingMethod::isA($this->db->pdo(), $supplierId, $date));
     }
 
     /**
@@ -119,7 +121,9 @@ final class StockClosingValuation
         if (!StockInstanceAvailability::allows($this->config)) {
             return null;
         }
-        $stmt = $this->db->pdo()->prepare('SELECT stock_enabled, accounting_mode, stock_method FROM supplier WHERE id = ?');
+        $stmt = $this->db->pdo()->prepare('SELECT stock_enabled, accounting_mode, stock_method,
+            EXISTS(SELECT 1 FROM stock_accounting_methods m WHERE m.supplier_id = supplier.id) AS has_history
+            FROM supplier WHERE id = ?');
         $stmt->execute([$supplierId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row === false ? null : $row;

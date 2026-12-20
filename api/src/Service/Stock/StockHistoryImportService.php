@@ -79,6 +79,13 @@ final class StockHistoryImportService
                 throw new EshopException('history_import_empty', 'Náhled neobsahuje žádný doklad k převzetí.', 409);
             }
             $profile = $source['input']['profile'];
+            $end = max((string) $report['date_to'], $profile['cutover_date'] === null ? '' : self::dayBefore($profile['cutover_date']));
+            $firstA = $pdo->prepare("SELECT MIN(starts_on) FROM stock_accounting_methods WHERE supplier_id = ? AND method = 'A'");
+            $firstA->execute([$supplierId]);
+            $boundary = $firstA->fetchColumn();
+            if ($boundary !== null && $end >= $boundary) {
+                throw new EshopException('history_import_accounting_overlap', 'Převzatá historie musí skončit před prvním obdobím průběžného účtování zásob. V období A zadávejte doklady přímo ve skladu.', 409);
+            }
             if (($report['negative_count'] ?? 0) > 0 && !$profile['fill_negative']) {
                 throw new EshopException('history_import_negative_stock', 'Historie vede k zápornému stavu zásob. Doplňte chybějící příjem, nebo zapněte doplnění technickými příjemkami.', 409);
             }

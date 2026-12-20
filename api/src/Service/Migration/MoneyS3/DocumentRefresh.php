@@ -240,6 +240,8 @@ final class DocumentRefresh
             $join('JOIN purchase_invoice_items i ON i.purchase_invoice_id = d.id JOIN assets x ON x.purchase_invoice_item_id = i.id AND x.supplier_id = d.supplier_id'),
             $join('JOIN small_assets x ON x.purchase_invoice_id = d.id AND x.supplier_id = d.supplier_id'),
             $join('JOIN purchase_invoice_items i ON i.purchase_invoice_id = d.id JOIN stock_document_lines x ON x.purchase_invoice_item_id = i.id AND x.supplier_id = d.supplier_id'),
+            $join('JOIN purchase_invoice_items i ON i.purchase_invoice_id = d.id JOIN stock_purchase_matches x ON x.purchase_invoice_item_id = i.id AND x.supplier_id = d.supplier_id AND x.reversed_at IS NULL'),
+            $join('JOIN stock_landed_costs x ON x.purchase_invoice_id = d.id AND x.supplier_id = d.supplier_id'),
             $join('JOIN vat_s74b_corrections x ON x.supplier_id = d.supplier_id AND x.purchase_invoice_id = d.id'),
             $join('JOIN tax_unpaid_liability_addbacks x ON x.supplier_id = d.supplier_id AND x.purchase_invoice_id = d.id'),
         ];

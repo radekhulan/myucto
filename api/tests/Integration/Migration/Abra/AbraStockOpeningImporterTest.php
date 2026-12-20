@@ -7,6 +7,8 @@ namespace MyInvoice\Tests\Integration\Migration\Abra;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AbraImportRepository;
+use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Migration\Abra\AbraException;
 use MyInvoice\Service\Migration\Abra\AbraSource;
 use MyInvoice\Service\Migration\Abra\AbraStockOpeningImporter;
@@ -97,5 +99,36 @@ final class AbraStockOpeningImporterTest extends TestCase
             WHERE supplier_id=? AND warehouse_id=? AND stock_item_id=?');
         $level->execute([$this->supplierId, $this->warehouseId, $this->itemId]);
         self::assertSame(['qty' => '10.000', 'value_total' => '100.00'], $level->fetch(\PDO::FETCH_ASSOC));
+    }
+
+    public function testMethodATakesOverExactOpeningWithoutPurchasePosting(): void
+    {
+        $container = Bootstrap::buildContainer();
+        $pdo = $this->db->pdo();
+        $start = date('Y-01-01');
+        $pdo->prepare("UPDATE supplier SET accounting_enabled = 1, accounting_mode = 'double_entry', stock_method = 'A' WHERE id = ?")
+            ->execute([$this->supplierId]);
+        $pdo->prepare("INSERT INTO stock_accounting_methods (supplier_id, starts_on, method) VALUES (?, ?, 'A')")
+            ->execute([$this->supplierId, $start]);
+        $container->get(AccountingPeriodRepository::class)->create($this->supplierId, (int) date('Y'), $start, date('Y-12-31'));
+        $container->get(ChartOfAccountsSeeder::class)->seedForSupplier($this->supplierId, $start);
+
+        $importer = $container->get(AbraStockOpeningImporter::class);
+        $row = ['id' => '1', 'cenik@ref' => '/c/demo/cenik/2.json',
+            'sklad@ref' => '/c/demo/sklad/3.json', 'stavMJ' => '7.123', 'stavTuz' => '10.91'];
+        $first = $importer->importPage($this->supplierId, $this->userId, [$row], static fn (): bool => false);
+        $again = $importer->importPage($this->supplierId, $this->userId, [$row], static fn (): bool => false);
+        self::assertSame(1, $first['created']);
+        self::assertSame(1, $again['skipped']);
+        $docs = $pdo->prepare("SELECT d.accounting_purpose, d.journal_entry_id, l.qty, l.value_total
+            FROM stock_documents d JOIN stock_document_lines l ON l.supplier_id = d.supplier_id AND l.document_id = d.id
+            WHERE d.supplier_id = ? AND d.status = 'posted'");
+        $docs->execute([$this->supplierId]);
+        self::assertSame([
+            ['accounting_purpose' => 'opening', 'journal_entry_id' => null, 'qty' => '7.123', 'value_total' => '10.91'],
+        ], $docs->fetchAll(\PDO::FETCH_ASSOC));
+        $journal = $pdo->prepare("SELECT COUNT(*) FROM journal_entries WHERE supplier_id = ? AND source_type IN ('stock','stock_adjustment')");
+        $journal->execute([$this->supplierId]);
+        self::assertSame(0, (int) $journal->fetchColumn());
     }
 }

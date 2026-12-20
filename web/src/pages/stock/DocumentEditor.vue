@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LandedCostSourcePicker from '@/components/stock/LandedCostSourcePicker.vue'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -84,6 +85,7 @@ function blankLine(): LineRow {
 
 const form = reactive({
   doc_type: 'receipt' as StockDocType,
+  accounting_purpose: '',
   warehouse_id: null as number | null,
   warehouse_to_id: null as number | null,
   doc_date: appIsoDate(),
@@ -152,16 +154,23 @@ const isReversed = computed(() => doc.value?.status === 'reversed')
 /** Převzatý doklad (import historie skladu): storno backend odmítne, opravuje se vrácením importu. */
 const isImported = computed(() => !!doc.value?.history_import_job_id)
 const readOnly = computed(() => isPosted.value || isReversed.value)
+const calendar = ref<Awaited<ReturnType<typeof stockApi.accountingCalendar>>>([])
+const methodA = computed(() => calendar.value.find(row => row.starts_on <= form.doc_date)?.method === 'A')
+const canLinkLandedCosts = computed(() => auth.canRead('purchase_invoices'))
+const canChangeLandedCosts = computed(() => !methodA.value || canLinkLandedCosts.value)
+const manualIssue = computed(() => methodA.value && form.doc_type === 'issue' && (!doc.value || doc.value.origin === 'manual') && !readOnly.value)
+const purposes = ['sale', 'consumption', 'supplier_return', 'shortage', 'damage', 'normal_loss', 'donation', 'disposal']
 const isTransfer = computed(() => form.doc_type === 'transfer')
 const isReceipt = computed(() => form.doc_type === 'receipt')
 const canEditPostedCosts = computed(() => isPosted.value && doc.value?.id === docId.value
-  && doc.value?.can_update_landed_costs === true && typeof doc.value.landed_costs_revision === 'number' && auth.canWrite('stock.documents.write') && auth.canWrite('accounting'))
+  && canChangeLandedCosts.value && doc.value?.can_update_landed_costs === true && typeof doc.value.landed_costs_revision === 'number' && auth.canWrite('stock.documents.write') && auth.canWrite('accounting'))
 /** Proč u zaúčtované příjemky chybí úprava nákladů (jen uživatel, který by ji jinak směl). */
 const postedCostsLockedReason = computed(() => isPosted.value && isReceipt.value && !canEditPostedCosts.value
   && doc.value?.landed_costs_locked_reason === 'period_closed'
   && auth.canWrite('stock.documents.write') && auth.canWrite('accounting')
   ? t('stock.documents.landed_costs_locked_period_closed') : '')
-const landedCostFieldsEditable = computed(() => !readOnly.value || (editingPostedCosts.value && canEditPostedCosts.value))
+const landedCostFieldsEditable = computed(() => canChangeLandedCosts.value
+  && (!readOnly.value || (editingPostedCosts.value && canEditPostedCosts.value)))
 /** Koncept výdeje a převodu ocení server metodou firmy platnou k datu dokladu. */
 const draftValuationHint = computed(() => {
   const fifoFrom = supplierStore.currentSupplier?.stock_fifo_accounting_from
@@ -443,6 +452,14 @@ function addTracking(row: LineRow) {
 function locationsFor(warehouseId: number | null) { return locations.value.filter(l => l.warehouse_id === warehouseId && l.is_active) }
 function addLandedCost() { landedCosts.value.push({ description: '', amount: '', allocation: 'by_value' }) }
 function removeLandedCost(i: number) { landedCosts.value.splice(i, 1) }
+function setLandedCostSource(cost: LandedCostRow, source: {
+  purchase_invoice_id?: number; purchase_invoice_item_id?: number; description?: string
+}) {
+  cost.purchase_invoice_id = source.purchase_invoice_id
+  cost.purchase_invoice_item_id = source.purchase_invoice_item_id
+  if (source.description) cost.description = source.description
+}
+
 
 // Dostupnost (nezávazný náhled) pro výdejku/převodku.
 const availabilityMap = ref<Record<string, string>>({})
@@ -514,6 +531,7 @@ async function loadDocument() {
     const d = await stockApi.getDocument(docId.value)
     doc.value = d
     form.doc_type = d.doc_type
+    form.accounting_purpose = d.accounting_purpose ?? ''
     form.warehouse_id = d.warehouse_id
     form.warehouse_to_id = d.warehouse_to_id
     form.doc_date = d.doc_date.slice(0, 10)
@@ -576,7 +594,7 @@ function buildPayload(rows: LineRow[]): StockDocumentPayload {
   // Vedlejší náklady proto rozpustíme klientsky do extra_cost (deterministicky, shodně s PHP).
   // Příjemka s uloženými náklady je posílá seznamem `landed_costs` a rozpustí je server.
   let allocated: number[] = new Array<number>(rows.length).fill(0)
-  if (isReceipt.value && landedCosts.value.length > 0 && !hasStoredLandedCosts.value) {
+  if (isReceipt.value && !methodA.value && landedCosts.value.length > 0 && !hasStoredLandedCosts.value) {
     const baseLines = rows.map(l => ({
       value: Math.round(Number(l.qty) * Number(l.unit_cost || 0) * 100),
       qty: Math.round(Number(l.qty) * 1000),
@@ -587,6 +605,7 @@ function buildPayload(rows: LineRow[]): StockDocumentPayload {
 
   return {
     doc_type: form.doc_type,
+    accounting_purpose: manualIssue.value ? form.accounting_purpose || null : undefined,
     // H2: u NAČTENÉHO dokladu přenes hlavičkovou vazbu (jinak update utne PF/FV/inventuru).
     origin: doc.value?.origin === 'serial_assignment' ? undefined : doc.value?.origin,
     doc_date: form.doc_date,
@@ -597,7 +616,9 @@ function buildPayload(rows: LineRow[]): StockDocumentPayload {
     invoice_id: doc.value?.invoice_id ?? undefined,
     purchase_invoice_id: doc.value?.purchase_invoice_id ?? undefined,
     stock_take_id: doc.value?.stock_take_id ?? undefined,
-    landed_costs: isReceipt.value && hasStoredLandedCosts.value
+    landed_costs: isReceipt.value && (methodA.value
+      ? canLinkLandedCosts.value && (hasStoredLandedCosts.value || landedCosts.value.length > 0)
+      : hasStoredLandedCosts.value)
       ? landedCostPayload()
       : undefined,
     lines: rows.map((l, i) => {
@@ -607,7 +628,7 @@ function buildPayload(rows: LineRow[]): StockDocumentPayload {
         stock_item_id: l.stock_item_id!,
         qty: l.qty,
         unit_cost: isReceipt.value && l.unit_cost ? l.unit_cost : undefined,
-        extra_cost: isReceipt.value && totalExtraH > 0 ? (totalExtraH / 100).toFixed(2) : undefined,
+        extra_cost: isReceipt.value && !methodA.value && totalExtraH > 0 ? (totalExtraH / 100).toFixed(2) : undefined,
         // H2: per-řádek vazba na PF řádek — backend validateBody je čte, replaceLines uloží.
         purchase_invoice_item_id: l.purchase_invoice_item_id ?? undefined,
         remember_seller_code: l.remember_seller_code || undefined,
@@ -652,7 +673,11 @@ function validate(): boolean {
 }
 
 function landedCostValidationError(): string {
+  if (!canChangeLandedCosts.value) return ''
   for (const [index, cost] of landedCosts.value.entries()) {
+    if (methodA.value && (!cost.purchase_invoice_id || !cost.purchase_invoice_item_id)) {
+      return t('stock.landed_source.required', { row: index + 1 })
+    }
     const amount = Number(cost.amount)
     if (!(amount >= 0.01 && amount <= maxLandedCostAmount)) {
       return t('stock.documents.landed_cost_invalid_amount', { row: index + 1 })
@@ -698,6 +723,10 @@ async function saveDraft() {
 
 async function post() {
   if (!validate()) return
+  if (manualIssue.value && !form.accounting_purpose) {
+    error.value = t('stock.perpetual.required')
+    return
+  }
   posting.value = true
   try {
     const id = await saveDocument()
@@ -817,6 +846,10 @@ onMounted(async () => {
 })
 
 async function prepareForm() {
+  if (supplierStore.currentSupplier?.accounting_mode === 'double_entry') {
+    try { calendar.value = await stockApi.accountingCalendar() }
+    catch { toast.warning(t('stock.perpetual.load_error')) }
+  }
   await loadRefData()
   if (isEdit.value) {
     await loadDocument()
@@ -881,6 +914,24 @@ async function prepareForm() {
         </div>
       </div>
 
+      <div v-if="methodA || doc?.journal_entry_id" class="mb-4 flex flex-wrap items-center gap-3 text-sm">
+        <span class="rounded-md bg-primary-50 px-3 py-1 font-medium text-primary-800">{{ t('stock.perpetual.title') }}</span>
+        <label v-if="manualIssue" class="flex flex-wrap items-center gap-2">
+          {{ t('stock.perpetual.purpose') }}
+          <select v-model="form.accounting_purpose" data-test="stock-purpose" class="h-10 rounded-md border border-neutral-300 bg-surface px-3">
+            <option value="">{{ t('stock.perpetual.required') }}</option>
+            <option v-for="p in purposes" :key="p" :value="p">{{ t(`stock.perpetual.purposes.${p}`) }}</option>
+          </select>
+        </label>
+        <span v-else-if="doc?.accounting_purpose">{{ t(`stock.perpetual.purposes.${doc.accounting_purpose}`) }}</span>
+        <span v-else-if="isTransfer" class="text-neutral-600">{{ t('stock.perpetual.transfer') }}</span>
+        <span v-else-if="isReceipt && !readOnly" class="text-neutral-600">{{ t('stock.perpetual.receipt_hint') }}</span>
+        <RouterLink v-if="doc?.journal_entry_id && auth.canRead('accounting')" class="text-primary-700 underline"
+          :to="{ name: 'accounting-journal', query: { entry_id: doc.journal_entry_id } }">
+          {{ t('stock.perpetual.entry', { id: doc.journal_entry_id }) }}
+        </RouterLink>
+        <span v-if="doc?.accounting_revision">{{ t('stock.perpetual.adjustments', { count: doc.accounting_revision }) }}</span>
+      </div>
       <div v-if="doc?.origin && doc.origin !== 'manual'" class="mb-4 text-xs text-neutral-500">
         {{ t('stock.documents.col_origin') }}: {{ t(`stock.origin.${doc.origin}`) }}
       </div>
@@ -1123,6 +1174,9 @@ async function prepareForm() {
               {{ t(readOnly ? 'stock.documents.posted_landed_costs_hint' : 'stock.documents.landed_costs_hint') }}
             </p>
           </div>
+          <p v-if="methodA && !canLinkLandedCosts && !readOnly" class="text-xs text-neutral-500">
+            {{ t('stock.landed_source.permission') }}
+          </p>
           <button v-if="landedCostFieldsEditable" type="button" @click="addLandedCost" :disabled="savingPostedCosts" :class="btnOutline('primary')">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
             {{ t('stock.documents.add_landed_cost') }}
@@ -1139,6 +1193,9 @@ async function prepareForm() {
         <div v-if="landedCostFieldsEditable && landedCosts.length" class="divide-y divide-neutral-100">
           <div v-for="(c, i) in landedCosts" :key="i"
             class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(7rem,.6fr)_minmax(9.75rem,.7fr)_auto]">
+            <LandedCostSourcePicker v-if="methodA" class="col-span-full"
+              :invoice-id="c.purchase_invoice_id" :item-id="c.purchase_invoice_item_id" :disabled="savingPostedCosts"
+              @change="setLandedCostSource(c, $event)" />
             <input v-model="c.description" type="text" :placeholder="t('stock.documents.field_description')" :aria-label="t('stock.documents.field_description')"
               :disabled="savingPostedCosts" class="form-input col-span-2 min-w-0 w-full lg:col-span-1" />
             <input v-model="c.amount" type="number" inputmode="decimal" step="0.01" min="0.01" :max="maxLandedCostAmount"

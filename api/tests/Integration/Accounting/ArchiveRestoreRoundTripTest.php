@@ -592,6 +592,43 @@ final class ArchiveRestoreRoundTripTest extends TestCase
         self::assertSame(15000.0, $repository->provisionOpeningState($newSupplier, '2099-01-01', '2099-12-31')[(int) $mapping['invoice_id']]['legal_amount']);
     }
 
+    public function testStockAccountingMethodAndCorrectionsRoundTrip(): void
+    {
+        $pdo = $this->db->pdo();
+        $sid = $this->supplierId;
+        $date = self::YEAR . '-01-01';
+        $pdo->prepare("UPDATE supplier SET accounting_enabled = 1, accounting_mode = 'double_entry', stock_enabled = 1, stock_method = 'A' WHERE id = ?")->execute([$sid]);
+        $pdo->prepare("INSERT INTO stock_accounting_methods (supplier_id, starts_on, method) VALUES (?, ?, 'A')")->execute([$sid, $date]);
+        $container = Bootstrap::buildContainer();
+        $wh = $container->get(\MyInvoice\Repository\WarehouseRepository::class)->insert($sid, ['code' => 'A', 'name' => 'Archiv', 'is_active' => true, 'is_default' => true]);
+        $pdo->prepare("INSERT INTO stock_items (supplier_id, sku, name, unit, item_type, is_stocked) VALUES (?, 'TEST', 'Sada', 'ks', 'goods', 1)")->execute([$sid]);
+        $item = (int) $pdo->lastInsertId();
+        $docs = $container->get(\MyInvoice\Service\Stock\StockDocumentService::class);
+        $receipt = $docs->create($sid, [
+            'doc_type' => 'receipt', 'description' => 'Archivní příjem', 'warehouse_id' => $wh, 'doc_date' => $date,
+            'lines' => [['stock_item_id' => $item, 'qty' => '10', 'unit_cost' => '5']],
+        ], $this->userId);
+        $posted = $docs->post($sid, $receipt['id'], $this->userId);
+        $docs->correctReceiptBase($sid, $receipt['id'], [$posted['lines'][0]['id'] => '60.00'], $this->userId);
+        $path = $this->archive->filePath($sid, $this->archive->export($sid, $this->userId));
+        $this->tempFiles[] = $path;
+        $target = (int) $this->restore->restore($path)['new_supplier_id'];
+        $this->cleanupSuppliers[] = $target;
+        self::assertTrue(\MyInvoice\Service\Stock\StockAccountingMethod::isA($pdo, $target, $date));
+        $stmt = $pdo->prepare("SELECT d.id, d.accounting_purpose, d.accounting_revision, j.new_amount
+            FROM stock_documents d JOIN stock_accounting_adjustments j ON j.supplier_id = d.supplier_id AND j.document_id = d.id
+            JOIN journal_entries e ON e.id = d.journal_entry_id AND e.supplier_id = d.supplier_id AND e.source_id = d.id AND e.source_type = 'stock'
+            JOIN journal_entries a ON a.id = j.journal_entry_id AND a.supplier_id = d.supplier_id AND a.source_id = j.id AND a.source_type = 'stock_adjustment'
+            WHERE d.supplier_id = ?");
+        $stmt->execute([$target]);
+        $restored = $stmt->fetch(PDO::FETCH_ASSOC);
+        self::assertIsArray($restored);
+        self::assertNotEquals($posted['id'], $restored['id']);
+        self::assertSame('receipt', $restored['accounting_purpose']);
+        self::assertSame(1, (int) $restored['accounting_revision']);
+        self::assertEquals(60, $restored['new_amount']);
+    }
+
     public function testStockWorkflowRoundTripPreservesRecipesClaimsAndPairedDocuments(): void
     {
         $pdo = $this->db->pdo();

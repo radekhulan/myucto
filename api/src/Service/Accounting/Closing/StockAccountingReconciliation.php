@@ -1,0 +1,196 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Service\Accounting\Closing;
+
+use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\ClosingRepository;
+use PDO;
+
+final class StockAccountingReconciliation
+{
+    public function __construct(
+        private readonly Connection $db,
+        private readonly StockClosingValuation $valuation,
+    ) {}
+
+    public function report(int $supplierId, array $period, string $date, bool $currentRead = false): array
+    {
+        $pdo = $this->db->pdo();
+        if ($pdo->inTransaction()) {
+            return $this->readReport($supplierId, $period, $date, $currentRead);
+        }
+        $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        $pdo->beginTransaction();
+        try {
+            $report = $this->readReport($supplierId, $period, $date, $currentRead);
+            $pdo->commit();
+            return $report;
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+    }
+
+    private function readReport(int $supplierId, array $period, string $date, bool $currentRead): array
+    {
+        if ($this->valuation->importRunning($supplierId)) {
+            throw new ClosingException('stock_import_running', 'Počkejte na dokončení importu zásob.', 409);
+        }
+        $from = (string) $period['starts_on'];
+        $totals = $this->valuation->totals($supplierId, $from, $date);
+        $repo = new ClosingRepository($this->db);
+        $periodId = (int) $period['id'];
+        $balances = $repo->bsBalances($supplierId, $periodId, $date, $currentRead, $repo->takenOverClosingEntryIds($supplierId, $periodId));
+        $stock = [];
+        $acquisition = [];
+        $rows = [];
+        foreach ($totals['closing'] as $kind => $amount) {
+            [$asset, $counter] = $this->valuation->ruleAccounts($supplierId, 'stock.a.receipt.' . $kind);
+            $stock[substr($asset, 0, 3)] = $kind;
+            if ($kind !== 'product') {
+                $acquisition[substr($counter, 0, 3)] = $kind;
+            }
+            $rows[$kind] = ['account' => substr($asset, 0, 3), 'stock' => $amount, 'accounts' => []];
+        }
+        if (count($stock) !== 3 || count($acquisition) !== 2 || array_intersect_key($stock, $acquisition)) {
+            throw new ClosingException('stock_account_collision', 'Každý druh zásob musí mít svou syntetiku, oddělenou od účtů pořízení.');
+        }
+        $pending = [];
+        foreach ($balances as $line) {
+            $code = (string) $line['account_code'];
+            $prefix = substr($code, 0, 3);
+            $cents = (int) round($line['bal'] * 100);
+            if (isset($stock[$prefix])) {
+                $kind = $stock[$prefix];
+                $rows[$kind]['accounts'][$code] = ($rows[$kind]['accounts'][$code] ?? 0) + $cents;
+            } elseif (isset($acquisition[$prefix])) {
+                $pending[$code] = ($pending[$code] ?? 0) + $cents;
+            }
+        }
+        $pending = array_filter($pending);
+        $ok = $pending === [];
+        foreach ($rows as &$row) {
+            $book = array_sum($row['accounts']);
+            $difference = (int) round($row['stock'] * 100) - $book;
+            $row['book'] = $book / 100;
+            $row['difference'] = $difference / 100;
+            $row['accounts'] = array_map(static fn (int $value): float => $value / 100, array_filter($row['accounts']));
+            $ok = $ok && $difference === 0 && $book >= 0;
+        }
+        unset($row);
+        $missing = $this->missingEntries($supplierId, $from, $date);
+        [$items, $fingerprint] = $this->openItems($supplierId, $from, $date, array_keys($acquisition));
+        return [
+            'method' => 'A', 'as_of' => $date, 'totals' => $totals, 'rows' => $rows,
+            'pending' => array_map(static fn (int $value): float => $value / 100, $pending),
+            'missing' => $missing, 'items' => array_slice($items, 0, 100), 'has_more' => count($items) > 100,
+            'ok' => $ok && !$missing, 'review_fingerprint' => $fingerprint,
+        ];
+    }
+
+    public function checked(int $supplierId, array $period): array
+    {
+        $result = $this->report($supplierId, $period, (string) $period['ends_on'], $this->db->pdo()->inTransaction());
+        if (!$result['ok']) {
+            $issues = [];
+            foreach ($result['rows'] as $row) {
+                if ($row['difference'] != 0 || $row['book'] < 0) {
+                    $issues[] = $row['account'] . ' rozdíl ' . number_format($row['difference'], 2, ',', ' ') . ' Kč';
+                }
+            }
+            foreach ($result['pending'] as $code => $value) {
+                $issues[] = $code . ' zůstatek ' . number_format($value, 2, ',', ' ') . ' Kč';
+            }
+            if ($result['missing']) {
+                $issues[] = 'chybí účetní zápis u ' . $result['missing'][0]['doc_number'];
+            }
+            throw new ClosingException('stock_reconciliation_failed', 'Zásoby nelze uzavřít. ' . implode(', ', $issues)
+                . '. Podrobnosti najdete ve Skladu v sestavě Kontrola způsobu A.', 409);
+        }
+        return $result;
+    }
+
+    public function releaseLines(int $supplierId, array $period): array
+    {
+        $lines = [];
+        foreach ($this->checked($supplierId, $period)['rows'] as $kind => $row) {
+            [$expense] = $this->valuation->ruleAccounts($supplierId, 'stock.opening.' . $kind);
+            foreach ($row['accounts'] as $code => $amount) {
+                $lines[] = ['account_code' => $expense, 'side' => $amount > 0 ? 'debit' : 'credit', 'amount' => abs($amount)];
+                $lines[] = ['account_code' => (string) $code, 'side' => $amount > 0 ? 'credit' : 'debit', 'amount' => abs($amount)];
+            }
+        }
+        return $lines;
+    }
+
+    private function missingEntries(int $supplierId, string $from, string $date): array
+    {
+        $stmt = $this->db->pdo()->prepare("SELECT d.id, d.doc_number, d.doc_date
+            FROM stock_documents d
+            LEFT JOIN journal_entries e ON e.supplier_id = d.supplier_id AND e.id = d.journal_entry_id
+            WHERE d.supplier_id = ? AND d.doc_date BETWEEN ? AND ? AND d.status IN ('posted','reversed')
+              AND d.doc_type <> 'transfer' AND d.history_import_job_id IS NULL
+              AND COALESCE(d.accounting_purpose, '') <> 'opening'
+              AND ((d.accounting_revision = 0 AND e.posted_at IS NULL AND EXISTS (
+                SELECT 1 FROM stock_document_lines l WHERE l.supplier_id = d.supplier_id AND l.document_id = d.id AND l.value_total <> 0
+              )) OR (d.journal_entry_id IS NOT NULL AND (e.posted_at IS NULL OR e.reversed_by IS NOT NULL))
+              OR d.accounting_revision <> (SELECT COUNT(*) FROM stock_accounting_adjustments j
+                JOIN journal_entries a ON a.supplier_id = j.supplier_id AND a.id = j.journal_entry_id
+                WHERE j.supplier_id = d.supplier_id AND j.document_id = d.id AND a.posted_at IS NOT NULL AND a.reversed_by IS NULL))
+            ORDER BY d.doc_date, d.id LIMIT 100");
+        $stmt->execute([$supplierId, $from, $date]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    private function openItems(int $supplierId, string $from, string $date, array $codes): array
+    {
+        $stmt = $this->db->pdo()->prepare("WITH movements AS (
+            SELECT a.account_code AS code, e.entry_date, e.document_no,
+                CASE WHEN e.source_type = 'purchase_invoice' THEN e.source_id ELSE d.purchase_invoice_id END AS invoice_id,
+                COALESCE(o.id, d.id) AS document_id, e.id AS entry_id,
+                CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END AS amount
+            FROM journal_entries e
+            JOIN journal_entry_lines l ON l.supplier_id = e.supplier_id AND l.entry_id = e.id
+            JOIN chart_of_accounts a ON a.supplier_id = e.supplier_id AND a.id = l.account_id
+            LEFT JOIN stock_accounting_adjustments j ON j.supplier_id = e.supplier_id AND j.journal_entry_id = e.id
+            LEFT JOIN stock_documents d ON d.supplier_id = e.supplier_id AND d.id =
+                CASE WHEN e.source_type = 'stock' THEN e.source_id ELSE j.document_id END
+            LEFT JOIN stock_documents o ON o.supplier_id = d.supplier_id AND o.reversal_document_id = d.id
+            WHERE e.supplier_id = ? AND e.entry_date BETWEEN ? AND ? AND e.posted_at IS NOT NULL
+              AND LEFT(a.account_code, 3) IN (?, ?) AND e.source_type <> 'closing'
+        ), matched AS (
+            SELECT a.code, d.doc_date AS entry_date, d.doc_number AS document_no, i.purchase_invoice_id AS invoice_id,
+                   d.id AS document_id, m.receipt_amount AS amount, m.invoice_amount
+            FROM stock_purchase_matches m
+            JOIN stock_document_lines l ON l.supplier_id = m.supplier_id AND l.id = m.stock_document_line_id
+            JOIN stock_documents d ON d.supplier_id = l.supplier_id AND d.id = l.document_id
+            JOIN stock_items c ON c.supplier_id = l.supplier_id AND c.id = l.stock_item_id
+            JOIN purchase_invoice_items i ON i.id = m.purchase_invoice_item_id
+            JOIN purchase_invoices p ON p.supplier_id = m.supplier_id AND p.id = i.purchase_invoice_id
+            JOIN (SELECT DISTINCT document_id, code FROM movements WHERE document_id IS NOT NULL) a
+                ON a.document_id = d.id AND LEFT(a.code, 3) = IF(c.item_type = 'material', ?, ?)
+            WHERE m.supplier_id = ? AND m.match_date <= ? AND (m.reversed_at IS NULL OR DATE(m.reversed_at) > ?)
+        ), parts AS (
+            SELECT code, entry_date, document_no, invoice_id, document_id, entry_id, amount FROM movements
+            UNION ALL SELECT code, entry_date, document_no, NULL, document_id, NULL, amount FROM matched
+            UNION ALL SELECT code, entry_date, document_no, invoice_id, document_id, NULL, -invoice_amount FROM matched
+        )
+        SELECT code, MIN(entry_date) AS entry_date, MIN(document_no) AS document_no, invoice_id AS purchase_invoice_id,
+               MIN(document_id) AS document_id, SUM(amount) AS balance FROM parts
+        GROUP BY code, invoice_id, IF(invoice_id IS NULL, document_id, NULL),
+            IF(invoice_id IS NULL AND document_id IS NULL, entry_id, NULL)
+        HAVING balance <> 0 ORDER BY entry_date, document_no, code, invoice_id, document_id, balance");
+        $stmt->execute([$supplierId, $from, $date, ...$codes, ...$codes, $supplierId, $date, $date]);
+        $items = [];
+        $hash = hash_init('sha256');
+        while ($item = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            hash_update($hash, json_encode($item, JSON_THROW_ON_ERROR));
+            if (count($items) < 101) {
+                $items[] = $item;
+            }
+        }
+        return [$items, $items === [] ? null : hash_final($hash)];
+    }
+}

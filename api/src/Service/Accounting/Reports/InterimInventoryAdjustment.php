@@ -66,9 +66,9 @@ final class InterimInventoryAdjustment
     ) {}
 
     /** Nabízí se volba firmě? Jen sklad vedený v podvojném účetnictví způsobem B. */
-    public function offered(int $supplierId): bool
+    public function offered(int $supplierId, ?string $date = null): bool
     {
-        return $this->valuation->methodBApplies($supplierId);
+        return $this->valuation->methodBApplies($supplierId, $date);
     }
 
     /**
@@ -95,7 +95,7 @@ final class InterimInventoryAdjustment
             'closing' => $zero, 'booked' => $zero, 'shortage' => 0.0, 'surplus' => 0.0, 'vh_effect' => 0.0,
         ];
         $periodId = (int) $period['id'];
-        if (AccountingPeriodStatus::isClosed((string) $period['status']) || $this->stepPosted($supplierId, $periodId)) {
+        if (!$this->offered($supplierId, $asOf) || AccountingPeriodStatus::isClosed((string) $period['status']) || $this->stepPosted($supplierId, $periodId)) {
             return ['status' => 'posted'] + $out;
         }
         if ($this->valuation->importRunning($supplierId)) {

@@ -890,7 +890,7 @@ final class ClosingAction
             } elseif ($step === 'stock') {
                 // SKLAD §3.4 (způsob B) — konečný stav 112/501+132/504, manko 549,
                 // přebytek 648; otevření roku (501/112) se poste v open_next.
-                $data = $this->closing->runStockValuation($supplierId, $periodId, $rowVersion, $meta);
+                $data = $this->closing->runStockValuation($supplierId, $periodId, $rowVersion, $meta, $this->nullableString($body['note'] ?? null));
             } elseif ($step === 'provisions') {
                 // D9 — OP k pohledávkám (558/559 → 391). skip = confirmStep, jinak deklarativní
                 // zaúčtování z účetní-potvrzeného seznamu items.
