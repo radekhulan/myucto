@@ -52438,6 +52438,7 @@
       "lines": "Položky: {count}",
       "ready_status": "K placení",
       "ready_hint": "Účet je připravený k placení. Pro další úpravy ho znovu otevřete.",
+      "soft_drinks_rate_hint": "Účet obsahuje položku se sazbou 21 %. Od 1. 1. 2027 se nealkoholické nápoje podávané v rámci stravovací služby daní sníženou sazbou 12 %, 21 % zůstává u alkoholických nápojů. Případně upravte sazbu položky v katalogu.",
       "attach": "Přenést z košíku na stůl ({count})",
       "order_mode": "Konzumace",
       "here": "Zde",

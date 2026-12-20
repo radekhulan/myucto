@@ -12,7 +12,7 @@ import PosReservations from './PosReservations.vue'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { formControl, formInput } from '@/components/ui/formStyles'
 import { printKitchenTicket } from './printKitchenTicket'
-import { unitPriceForSale, type PosLine } from './posModel'
+import { cateringBasicRateHint, unitPriceForSale, type PosLine } from './posModel'
 import { formatUnitPrice } from '@/composables/useFormat'
 import type { PosDisplayStatus } from './usePairedPosDisplay'
 
@@ -80,6 +80,11 @@ const zoneGroups = computed(() => {
 })
 const table = computed(() => tables.value.find(entry => entry.id === order.value?.table_id))
 const open = computed(() => order.value?.status === 'open')
+const cateringRateHint = computed(() => {
+  const now = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  return !!order.value && open.value && cateringBasicRateHint(order.value, today)
+})
 const canSelectPayment = computed(() => props.canWriteTables && props.canCheckout
   && order.value?.status === 'ready' && order.value.items.length > 1)
 const validPaymentSelection = computed(() => paymentIds.value.length > 0
@@ -382,6 +387,9 @@ onUnmounted(() => {
           <div v-if="order.status === 'ready' && !selectingPayment" class="rounded-lg border border-success-200 bg-success-50 p-3 text-sm text-success-800" role="status">
             {{ t('pos.gastro.ready_hint') }}
           </div>
+          <p v-if="cateringRateHint" class="rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-800" role="status">
+            {{ t('pos.gastro.soft_drinks_rate_hint') }}
+          </p>
           <div v-if="canWriteTables && open" class="flex flex-wrap items-center gap-2">
             <button v-if="draft.length" type="button" :class="[btnFilled('primary'), 'min-h-11 min-w-0 max-w-full whitespace-normal text-left']" :disabled="busy || connectionIssue" @click="attachDraft">
               <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.plus" /></svg>

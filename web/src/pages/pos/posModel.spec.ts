@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amountDue, grossUnitCents, lineCents, moneyInput, saleRequest, storeUnitPrice } from './posModel'
+import { amountDue, cateringBasicRateHint, grossUnitCents, lineCents, moneyInput, saleRequest, storeUnitPrice } from './posModel'
 
 describe('částka na dotykové pokladně', () => {
   it('přepočte netto ceník na hrubou cenu a u desetinného množství zaokrouhlí celý řádek', () => {
@@ -54,5 +54,15 @@ describe('předání prodeje MyÚčtu', () => {
     expect(body).not.toHaveProperty('confirmed_amount')
     expect(body).not.toHaveProperty('received_amount')
     expect(body).not.toHaveProperty('cash_register_id')
+  })
+})
+
+describe('sazba u nealkoholických nápojů ve stravovací službě od 2027', () => {
+  const items = [{ vat_rate: '12' }, { vat_rate: '21.00' }]
+  it('upozorní jen u účtu na místě s položkou 21 % od 1. 1. 2027', () => {
+    expect(cateringBasicRateHint({ order_mode: 'here', items }, '2027-01-01')).toBe(true)
+    expect(cateringBasicRateHint({ order_mode: 'here', items }, '2026-12-31')).toBe(false)
+    expect(cateringBasicRateHint({ order_mode: 'takeaway', items }, '2027-03-01')).toBe(false)
+    expect(cateringBasicRateHint({ order_mode: 'here', items: [{ vat_rate: 12 }] }, '2027-03-01')).toBe(false)
   })
 })

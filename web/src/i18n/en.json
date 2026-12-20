@@ -52438,6 +52438,7 @@
       "lines": "Items: {count}",
       "ready_status": "Ready for payment",
       "ready_hint": "This order is ready for payment. Reopen it to make further changes.",
+      "soft_drinks_rate_hint": "The bill contains an item at the 21% rate. From 1 Jan 2027, non-alcoholic beverages served as part of a catering service are taxed at the reduced 12% rate; 21% remains for alcoholic beverages. Adjust the item rate in the catalogue if needed.",
       "attach": "Move cart items to table ({count})",
       "order_mode": "Service",
       "here": "Eat in",
