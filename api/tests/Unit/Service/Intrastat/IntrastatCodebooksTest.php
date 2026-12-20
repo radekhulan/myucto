@@ -81,6 +81,17 @@ final class IntrastatCodebooksTest extends TestCase
         self::assertNull($kn->describe(2028, '27160000'));
     }
 
+    /** Kompletní průmyslová zařízení 9880 XX 00 (kapitola 98) v příloze I nejsou, Intrastat je připouští. */
+    public function testIndustrialPlantCodesOfChapter98AreAccepted(): void
+    {
+        $kn = new CombinedNomenclature();
+        self::assertTrue($kn->contains(2027, '98808400'));
+        self::assertStringContainsString('kapitola 98', (string) $kn->describe(2027, '98808400'));
+        self::assertFalse($kn->contains(2027, '98809900'));
+        self::assertFalse($kn->contains(2027, '98808401'));
+        self::assertFalse($kn->contains(2099, '98808400'), 'Bez číselníku roku se nic neposuzuje.');
+    }
+
     public function testExclusionsAreSubsetOfTheYearsNomenclature(): void
     {
         $kn = new CombinedNomenclature();

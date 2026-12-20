@@ -26,15 +26,18 @@ final class CombinedNomenclature
 
     public function contains(int $year, string $code): bool
     {
-        return isset($this->load($year)['codes'][$code]);
+        return isset($this->load($year)['codes'][$code]) || ($this->load($year) !== null && self::industrialPlantCode($code) !== null);
     }
 
     /** Popis kódu včetně nadpisu čísla, nebo null, když kód v ročníku není. */
     public function describe(int $year, string $code): ?string
     {
         $list = $this->load($year);
-        if ($list === null || !isset($list['codes'][$code])) {
+        if ($list === null) {
             return null;
+        }
+        if (!isset($list['codes'][$code])) {
+            return self::industrialPlantCode($code);
         }
         $heading = $list['headings'][substr($code, 0, 4)] ?? '';
         $leaf = $list['codes'][$code];
@@ -42,6 +45,19 @@ final class CombinedNomenclature
             return $leaf;
         }
         return $leaf === '' ? $heading : $heading . ' / ' . $leaf;
+    }
+
+    /**
+     * Kompletní průmyslová zařízení (kapitola 98 KN, nařízení Komise (EU) č. 113/2010 a
+     * (EU) 2022/1470): kód 9880 XX 00, kde XX je kapitola KN zboží. V příloze I nařízení
+     * (EHS) č. 2658/87, ze které je číselník, není, Intrastat ho ale připouští.
+     */
+    private static function industrialPlantCode(string $code): ?string
+    {
+        if (preg_match('/^9880(\d{2})00$/D', $code, $m) !== 1 || (int) $m[1] < 1 || (int) $m[1] > 97) {
+            return null;
+        }
+        return sprintf('Kompletní průmyslové zařízení (kapitola 98 KN), zboží kapitoly %s', $m[1]);
     }
 
     /** @return array{codes:array<string,string>,headings:array<string,string>}|null */
