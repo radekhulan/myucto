@@ -138,6 +138,7 @@ final class Section74bServiceTest extends TestCase
         self::assertSame(2100.0, $rows[$id]['target_reduction']);
         self::assertSame(2100.0, $rows[$id]['delta']);
         self::assertSame('corrected', $rows[$id]['state']);
+        self::assertSame('P', $rows[$id]['kh_zdph_44'], 'KH do roku 2026: příznak B.2 P.');
     }
 
     // ── ještě neuplynulo 6 měsíců → žádná korekce ─────────────────────────────
@@ -175,6 +176,9 @@ final class Section74bServiceTest extends TestCase
         self::assertArrayHasKey($id, $rows, 'Od 2027 vzniká korekce ve 3. měsíci po splatnosti.');
         self::assertSame('reduction', $rows[$id]['movement']);
         self::assertSame(2100.0, $rows[$id]['target_reduction']);
+        // Náhled musí ukázat stejný příznak, jaký KH 2027 skutečně podá (S, ne P).
+        self::assertSame(\MyInvoice\Service\Report\KontrolniHlaseniBuilder::section74bCorrectionCode(2027), $rows[$id]['kh_zdph_44']);
+        self::assertSame('S', $rows[$id]['kh_zdph_44']);
     }
 
     public function testTransitionKeepsSixMonthsFor2026TaxPoint(): void

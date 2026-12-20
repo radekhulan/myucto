@@ -23,7 +23,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   DELETE /api/reports/s74b/external/{id}                               — vrácení označení mimo MyÚčto
  *
  * Náhled nic nezapisuje ani neúčtuje. Zaevidování zapíše pohyby korekce + auditní stopu
- * a teprve poté se korekce promítne do DPHDP3 (ř. 34 + ř. 40/41) a KH (B.2, zdph_44='P').
+ * a teprve poté se korekce promítne do DPHDP3 (ř. 34 + ř. 40/41) a KH (B.2, zdph_44 podle {@see \MyInvoice\Service\Report\KontrolniHlaseniBuilder::section74bCorrectionCode()}).
  * Bez `purchase_invoice_ids` zaeviduje jen řádky `selected_by_default` (patří do zvoleného
  * období); doklady s lhůtou uplynulou dřív se evidují jen výslovným výběrem. Označení mimo
  * MyÚčto se do přiznání ani KH nepromítá. Zápisové akce nejsou dostupné přes API token

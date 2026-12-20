@@ -74383,7 +74383,7 @@ components:
           - type: 'null'
         kh_zdph_44:
           type: string
-          description: Příznak opravy podle § 44 v KH (B.2), vždy P.
+          description: "Příznak vybrané opravy v KH (B.2, zdph_44) podle roku období: S od roku 2027, dříve P."
         external_mark:
           description: Poslední pohyb evidence dokladu je oprava provedená mimo MyÚčto. Do přiznání, KH ani Knihy DPH nevstupuje.
           anyOf:

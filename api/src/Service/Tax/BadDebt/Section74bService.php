@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\Section74bCorrectionRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Report\KontrolniHlaseniBuilder;
 use MyInvoice\Service\Report\VatLedgerService;
 use MyInvoice\Service\Vat\VatStatusService;
 use MyInvoice\Support\Sql\PurchaseSettledExpr;
@@ -190,7 +191,7 @@ final class Section74bService
                 'movement'              => $movement,
                 'state'                 => $state,
                 'dphdp3_line_hint'      => self::reportHintFor($movement),
-                'kh_zdph_44'            => 'P',
+                'kh_zdph_44'            => KontrolniHlaseniBuilder::section74bCorrectionCode($year),
                 'external_mark'         => $external === null ? null : [
                     'id'         => $external['id'],
                     'period'     => sprintf('%04d-%02d', $external['period_year'], $external['period_month']),
