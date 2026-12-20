@@ -93,6 +93,26 @@ final class OssXmlExporterTest extends TestCase
         $this->exporter($preview)->build(1, 2026, 3);
     }
 
+    /**
+     * XSD ossei1 zná jen „Z" a „S". Super-snížená a parkovací sazba z číselníku proto musí
+     * do podání jako snížená — bez mapování by export řádek odmítl jako „bez typu sazby".
+     */
+    public function testSuperReducedAndParkingRatesExportAsReduced(): void
+    {
+        foreach (['super_reduced', 'parking'] as $type) {
+            $preview = $this->preview();
+            $preview['countries'][0]['rows'][0]['rate_type'] = $type;
+
+            $result = $this->exporter($preview)->build(1, 2026, 3);
+            $dom = new \DOMDocument();
+            self::assertTrue($dom->loadXML($result['xml']));
+            $xpath = new \DOMXPath($dom);
+
+            self::assertSame('S', $xpath->evaluate('string(/Pisemnost/OSSEI1/VetaR/@vat_rate_type_code)'), $type);
+            self::assertSame('passed', (new XmlSchemaValidator())->validate($result['xml'], 'ossei1')['status'], $type);
+        }
+    }
+
     public function testMissingCurrencyConversionBlocksExport(): void
     {
         $preview = $this->preview();

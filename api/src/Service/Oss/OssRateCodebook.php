@@ -39,7 +39,7 @@ final class OssRateCodebook
     private const EPSILON = 0.005;
 
     /** Hodnoty ENUM `rate_type` — taxonomie číselníku, ne národní názvosloví. */
-    public const RATE_TYPES = ['standard', 'reduced', 'second_reduced', 'parking'];
+    public const RATE_TYPES = ['standard', 'reduced', 'second_reduced', 'super_reduced', 'parking'];
 
     private ?bool $manageable = null;
 

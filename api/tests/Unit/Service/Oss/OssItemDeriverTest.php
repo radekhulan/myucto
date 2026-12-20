@@ -1310,7 +1310,7 @@ final class OssItemDeriverTest extends TestCase
     {
         return [
             'země není ISO2' => ['POL', 'standard', 'goods'],
-            'neznámý typ sazby' => ['PL', 'super_reduced', 'goods'],
+            'neznámý typ sazby' => ['PL', 'zero', 'goods'],
             'neznámý typ plnění' => ['PL', 'standard', 'licence'],
         ];
     }

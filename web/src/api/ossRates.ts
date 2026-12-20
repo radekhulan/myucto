@@ -1,7 +1,7 @@
 import { api } from './client'
 
 /** Taxonomie číselníku — do OSS podání jde jen „základní vs. ostatní", ne procento. */
-export type OssRateType = 'standard' | 'reduced' | 'second_reduced' | 'parking'
+export type OssRateType = 'standard' | 'reduced' | 'second_reduced' | 'super_reduced' | 'parking'
 
 export interface OssMemberStateRate {
   id: number

@@ -241,9 +241,11 @@ final class OssXmlExporter
 
     private function rateTypeCode(mixed $value): ?string
     {
+        // XSD ossei1 zná jen „Z" (základní) a „S" (snížená); super-snížená i parkovací
+        // sazba se v podání vykazují jako snížená, rozliší je až procento ve `vat_rate`.
         return match ((string) $value) {
             'standard' => 'Z',
-            'reduced', 'second_reduced', 'parking' => 'S',
+            'reduced', 'second_reduced', 'super_reduced', 'parking' => 'S',
             default => null,
         };
     }

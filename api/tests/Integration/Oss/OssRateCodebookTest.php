@@ -184,6 +184,51 @@ final class OssRateCodebookTest extends TestCase
         self::assertNull($this->codebook->checkRate('LT', 12.0, 'reduced', '2027-02-01'));
     }
 
+    /**
+     * Super-snížené sazby (migrace 2486). Bez nich dostal doklad se správnou sazbou 4 %
+     * do Itálie varování „neodpovídá" a typ sazby se neodvodil, takže řádek neprošel
+     * do podání.
+     */
+    public function testSuperReducedRatesPassWithoutWarning(): void
+    {
+        self::assertNull($this->codebook->checkRate('IT', 4.0, 'super_reduced', '2026-06-15'));
+        self::assertNull($this->codebook->checkRate('ES', 4.0, 'super_reduced', '2026-06-15'));
+        self::assertNull($this->codebook->checkRate('FR', 2.1, 'super_reduced', '2026-06-15'));
+        self::assertNull($this->codebook->checkRate('FR', 2.1, 'super_reduced', '2021-07-01'));
+        self::assertNull($this->codebook->checkRate('IE', 4.8, 'super_reduced', '2026-06-15'));
+        self::assertNull($this->codebook->checkRate('LU', 3.0, 'super_reduced', '2023-06-15'));
+        self::assertNull($this->codebook->checkRate('CY', 3.0, 'super_reduced', '2023-07-21'));
+        self::assertNotNull($this->codebook->checkRate('CY', 3.0, 'super_reduced', '2023-07-20'),
+            'Kyperská 3 % platí až od 21. 7. 2023.');
+    }
+
+    /** Typ se z číselníku přebírá — deklarace „reduced" u super-snížené sazby je rozpor. */
+    public function testSuperReducedTypeMismatchIsCaught(): void
+    {
+        $w = $this->codebook->checkRate('IT', 4.0, 'reduced', '2026-06-15');
+        self::assertNotNull($w);
+        self::assertStringContainsString('super_reduced', $w);
+    }
+
+    /** Parkovací sazby LU a MT a dočasné snížení lucemburských sazeb v roce 2023. */
+    public function testParkingRatesAndLuxembourg2023(): void
+    {
+        self::assertNull($this->codebook->checkRate('LU', 14.0, 'parking', '2022-06-15'));
+        self::assertNull($this->codebook->checkRate('LU', 13.0, 'parking', '2023-06-15'));
+        self::assertNotNull($this->codebook->checkRate('LU', 14.0, 'parking', '2023-06-15'));
+        self::assertNull($this->codebook->checkRate('LU', 14.0, 'parking', '2026-06-15'));
+
+        self::assertNull($this->codebook->checkRate('LU', 16.0, 'standard', '2023-06-15'));
+        self::assertNotNull($this->codebook->checkRate('LU', 17.0, 'standard', '2023-06-15'));
+        self::assertNull($this->codebook->checkRate('LU', 17.0, 'standard', '2022-12-31'));
+        self::assertNull($this->codebook->checkRate('LU', 17.0, 'standard', '2024-01-01'));
+        self::assertNull($this->codebook->checkRate('LU', 7.0, 'reduced', '2023-06-15'));
+        self::assertNull($this->codebook->checkRate('LU', 8.0, 'reduced', '2026-06-15'));
+
+        self::assertNotNull($this->codebook->checkRate('MT', 12.0, 'parking', '2023-12-31'));
+        self::assertNull($this->codebook->checkRate('MT', 12.0, 'parking', '2024-01-01'));
+    }
+
     /** Číselník musí pokrýt všechny členské státy EU — díra by tiše propustila cokoli. */
     public function testEveryEuCountryHasStandardRate(): void
     {

@@ -560,7 +560,7 @@ const ossBulkForm = reactive({
   scope: 'needs_review' as OssBulkScope,
   mode: 'on' as 'on' | 'off' | 'keep',
   country: '',
-  rate_type: '' as '' | 'standard' | 'reduced' | 'second_reduced' | 'parking',
+  rate_type: '' as '' | 'standard' | 'reduced' | 'second_reduced' | 'super_reduced' | 'parking',
   supply_type: '' as '' | 'goods' | 'services',
   clear_needs_review: true,
 })
@@ -2291,6 +2291,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
               <option value="standard">{{ t('oss_rates.type_standard') }}</option>
               <option value="reduced">{{ t('oss_rates.type_reduced') }}</option>
               <option value="second_reduced">{{ t('oss_rates.type_second_reduced') }}</option>
+              <option value="super_reduced">{{ t('oss_rates.type_super_reduced') }}</option>
               <option value="parking">{{ t('oss_rates.type_parking') }}</option>
             </select>
           </div>

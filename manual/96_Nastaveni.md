@@ -731,7 +731,7 @@ ho aplikace ptá při importu, v editoru i při hromadné úpravě.
 | Sloupec | Význam |
 |---|---|
 | **Stát** | Dvoupísmenný kód členského státu |
-| **Typ sazby** | Základní / Snížená / Druhá snížená / Parkovací |
+| **Typ sazby** | Základní / Snížená / Druhá snížená / Super snížená / Parkovací |
 | **Sazba** | Procento |
 | **Platí od** / **Platí do** | Historie sazby; prázdné „Platí do" znamená, že sazba platí dosud |
 | **Poznámka** | Volný text |

@@ -4521,6 +4521,7 @@ const tipDismissed = ref(false)
                     <option value="standard">{{ t('invoice.oss.rate_standard') }}</option>
                     <option value="reduced">{{ t('invoice.oss.rate_reduced') }}</option>
                     <option value="second_reduced">{{ t('invoice.oss.rate_second_reduced') }}</option>
+                    <option value="super_reduced">{{ t('invoice.oss.rate_super_reduced') }}</option>
                     <option value="parking">{{ t('invoice.oss.rate_parking') }}</option>
                   </select>
                   <!-- Prázdný typ sazby není kosmetika: řádek se do OSS podání nedostane.
@@ -4741,6 +4742,7 @@ const tipDismissed = ref(false)
                     <option value="standard">{{ t('invoice.oss.rate_standard') }}</option>
                     <option value="reduced">{{ t('invoice.oss.rate_reduced') }}</option>
                     <option value="second_reduced">{{ t('invoice.oss.rate_second_reduced') }}</option>
+                    <option value="super_reduced">{{ t('invoice.oss.rate_super_reduced') }}</option>
                     <option value="parking">{{ t('invoice.oss.rate_parking') }}</option>
                   </select>
                   <p v-if="!item.oss_rate_type" class="mt-1 text-xs text-warning-700">

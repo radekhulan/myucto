@@ -137,7 +137,7 @@ final class OssRateCodebookManagementTest extends TestCase
 
         $this->expectException(\InvalidArgumentException::class);
         $codebook->createCustom([
-            'country' => 'AT', 'rate_type' => 'super_reduced',
+            'country' => 'AT', 'rate_type' => 'zero',
             'rate_percent' => 5.0, 'valid_from' => '2026-01-01',
         ], 7);
     }

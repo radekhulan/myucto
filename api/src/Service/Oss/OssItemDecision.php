@@ -41,7 +41,7 @@ namespace MyInvoice\Service\Oss;
 final readonly class OssItemDecision
 {
     /** Typy sazeb, které přijímá `invoice_items.oss_rate_type` i validace dokladu. */
-    public const RATE_TYPES = ['standard', 'reduced', 'second_reduced', 'parking'];
+    public const RATE_TYPES = ['standard', 'reduced', 'second_reduced', 'super_reduced', 'parking'];
 
     /** Typy plnění, které přijímá `invoice_items.oss_supply_type`. */
     public const SUPPLY_TYPES = ['goods', 'services'];
