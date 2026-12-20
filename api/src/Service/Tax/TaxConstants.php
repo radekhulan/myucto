@@ -1004,7 +1004,7 @@ final class TaxConstants
                 'small' => ['assets_net' => 100000000, 'net_turnover' => 200000000, 'employees' => 50],
                 'medium' => ['assets_net' => 500000000, 'net_turnover' => 1000000000, 'employees' => 250],
             ],
-            'filing_deadlines' => ['dpfo_paper' => '04-01', 'dpfo_electronic' => '05-02', 'advisor' => '07-01', 'insurance_electronic' => '06-02', 'insurance_advisor' => '08-01', 'health_advance_day' => 8, 'tax_advance_day' => 15],
+            'filing_deadlines' => ['dpfo_paper' => '04-01', 'dpfo_electronic' => '05-02', 'advisor' => '07-01', 'insurance_electronic' => '06-02', 'insurance_advisor' => '08-03', 'health_advance_day' => 8, 'tax_advance_day' => 15],
             'rounding_base_po' => 1000,
             'rounding_base_fo' => 100,
         ],
@@ -1531,7 +1531,7 @@ final class TaxConstants
                 'small' => ['assets_net' => 120000000, 'net_turnover' => 240000000, 'employees' => 50],
                 'medium' => ['assets_net' => 600000000, 'net_turnover' => 1200000000, 'employees' => 250],
             ],
-            'filing_deadlines' => ['dpfo_paper' => '04-01', 'dpfo_electronic' => '05-02', 'advisor' => '07-01', 'insurance_electronic' => '06-02', 'insurance_advisor' => '08-01', 'health_advance_day' => 8, 'tax_advance_day' => 15],
+            'filing_deadlines' => ['dpfo_paper' => '04-01', 'dpfo_electronic' => '05-02', 'advisor' => '07-01', 'insurance_electronic' => '06-04', 'insurance_advisor' => '08-01', 'health_advance_day' => 8, 'tax_advance_day' => 15],
             // Zaokrouhlení základu daně: PO dolů na celé tisíce, FO dolů na sta Kč
             'rounding_base_po' => 1000,
             'rounding_base_fo' => 100,

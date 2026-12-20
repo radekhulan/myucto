@@ -412,10 +412,11 @@ final class TaxConstantsTest extends TestCase
      * (§ 15 odst. 1 z. č. 589/1992 Sb., § 24 odst. 2 z. č. 592/1992 Sb.). Ta lhůta se
      * sama posouvá z víkendu na pracovní den (§ 33 odst. 4 DŘ), takže měsíc se počítá
      * od posunutého dne: za rok 2027 s poradcem 1. 7. 2028 (sobota) → 3. 7. → 3. 8. 2028.
+     * Platí pro všechny ročníky (2022 s poradcem 3. 8. 2023, 2025 elektronicky 4. 6. 2026).
      */
     public function testInsuranceSummaryDeadlinesFollowShiftedIncomeTaxDeadline(): void
     {
-        foreach ([2026, 2027] as $year) {
+        foreach (TaxConstants::availableYears() as $year) {
             $d = TaxConstants::forYear($year)['filing_deadlines'];
             foreach (['dpfo_electronic' => 'insurance_electronic', 'advisor' => 'insurance_advisor'] as $tax => $insurance) {
                 $taxDeadline = CzechWorkingDays::deadlineFromMonthDay($year + 1, $d[$tax]);
