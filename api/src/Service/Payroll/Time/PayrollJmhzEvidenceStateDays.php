@@ -21,7 +21,10 @@ namespace MyInvoice\Service\Payroll\Time;
  *
  * Odečítají se proto kalendářní dny mateřské (v aplikaci `ppm`), rodičovské
  * a otcovské, a jen u pracovního poměru. Neplacené volno ani nemoc evidenční
- * stav nemění. Fondy 10259 a 10260 se počítají dál z celého trvání vztahu.
+ * stav nemění. Fondy 10259 a 10260 se počítají dál z celého trvání vztahu
+ * v měsíci, mimoevidenční stav je nekrátí (MPSV, Dotazy JMHZ, odpověď 31:
+ * při části měsíce v evidenčním a části v mimoevidenčním stavu se stanovená
+ * i sjednaná doba uvádí za celý kalendářní měsíc).
  *
  * Jediné místo pravidla: návrh pracovního souhrnu i kontrola v ELDP builderu
  * volají tuhle třídu, aby se návrh a jeho ověření nemohly rozejít.

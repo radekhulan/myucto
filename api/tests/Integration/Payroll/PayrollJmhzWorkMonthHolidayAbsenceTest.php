@@ -95,6 +95,26 @@ final class PayrollJmhzWorkMonthHolidayAbsenceTest extends TestCase
         self::assertSame($expectedMillihours, $preview['holiday_millihours']);
     }
 
+    /**
+     * MPSV, Dotazy JMHZ, odpověď 31: zaměstnanec část měsíce v evidenčním
+     * a část v mimoevidenčním stavu má stanovený i sjednaný fond (10259,
+     * 10260) za celý kalendářní měsíc. Rodičovská zkrátí jen 10265.
+     */
+    public function testPartialParentalLeaveShortensOnlyEvidenceDaysNotFunds(): void
+    {
+        $full = $this->builder->preview($this->supplierId, $this->employmentId, '2026-07-01')['suggestions'];
+
+        $this->absence('parental', '2026-07-16', '2026-07-31');
+        $partial = $this->builder->preview($this->supplierId, $this->employmentId, '2026-07-01')['suggestions'];
+
+        self::assertSame(31, $full['evidence_days']);
+        self::assertSame(15, $partial['evidence_days']);
+        self::assertNotNull($full['standard_fund_hours']);
+        self::assertSame($full['standard_fund_hours'], $partial['standard_fund_hours']);
+        self::assertSame($full['agreed_fund_hours'], $partial['agreed_fund_hours']);
+        self::assertSame($full['weekly_work_hours'], $partial['weekly_work_hours']);
+    }
+
     private function absence(string $type, string $from, string $to): void
     {
         $this->db->pdo()->prepare(
