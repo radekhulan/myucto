@@ -32,7 +32,7 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzXmlException;
  * | `people[].summary.taxpayer_declaration_signed_on` (`Y-m-d`) | 10575 | při `taxpayer_declaration_signed = true` (IN16) |
  * | `people[].summary.student_credit` (`{amount_czk:int, doctoral:bool}` nebo `null`) | 10565, 10566 | klíč při podepsaném prohlášení; `null` = sleva neuplatněna |
  * | `people[].summary.paragraph6_tax_czk` (`{base:int, withheld:int}` nebo `null`) | 10307, 10309 | nepovinný; povinný, nese-li dokument ještě 2026 `withholding_tax_czk` |
- * | `people[].summary.nonresident_board_fee_czk` (int nebo `null`) | 10308 | nepovinný |
+ * | `people[].summary.nonresident_board_fee_czk` (int nebo `null`) | 10308 | nepovinný; od 2027 všechny příjmy nerezidenta za funkci člena orgánu včetně osvobozených (odpověď MPSV 32) |
  * | `people[].summary.annual.monthly_bonus_total_czk` (int nebo `null`) | 10577 | nepovinný (jen leden) |
  * | `people[].summary.ozp_wage.social_insurance_paid_on` (`Y-m-d`) | 10570 | při vyplněném `ozp_wage` (IN28) |
  * | `people[].summary.ozp_wage.health_insurance_paid_on` (`Y-m-d`) | 10571 | při vyplněném `ozp_wage` (IN28) |
@@ -55,7 +55,9 @@ use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzXmlException;
  *   z ročního zúčtování = 10322 přeplatek na dani + 10323 doplatek bonusu
  *   (kontrola 78),
  * - `summary.ozp_wage.payment_date` je 10589 (dříve 10347),
- * - `social_base.reported_income_czk` je 10476 „započitatelný příjem".
+ * - `social_base.reported_income_czk` je 10476 „započitatelný příjem",
+ * - `summary.nonresident_board_fee_czk` je 10308 včetně příjmů od daně
+ *   osvobozených (Pokyny MH 1.5, MPSV Dotazy JMHZ, odpověď 32).
  *
  * U odloženého příjmu typů 2, 3 a 6 obsahuje `eldp.deferred_income.periods`
  * jednotlivé měsíce (`month`, `year`) s jejich vlastními `eldp_sections`.

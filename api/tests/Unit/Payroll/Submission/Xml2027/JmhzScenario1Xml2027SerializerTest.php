@@ -171,6 +171,23 @@ final class JmhzScenario1Xml2027SerializerTest extends TestCase
     }
 
     /**
+     * MPSV, Dotazy JMHZ, odpověď 32: 10308 nese od 2027 všechny příjmy
+     * nerezidenta za výkon funkce člena orgánu včetně osvobozených, takže
+     * smí přesáhnout zdanitelnou část 10286 - 10289.
+     */
+    public function testNonresidentBoardIncomeIncludesExemptIncomeIn2027(): void
+    {
+        $payload = JmhzScenario1Payload2027::full();
+        $summary = $payload['people'][0]['summary'];
+        $payload['people'][0]['summary'][Jmhz2027DocumentContract::SUMMARY_NONRESIDENT_BOARD_FEE] = $summary['income_total_czk'];
+        $xpath = self::xpath($this->validator()->dryRun(self::resolution($payload), self::envelope())['xml']);
+
+        self::assertGreaterThan(0, $summary['exempt_income_czk']);
+        self::assertSame((string) $summary['income_total_czk'], self::value($xpath, '//f:prijmy/f:odmenaNerezident'));
+        self::assertSame((string) $summary['exempt_income_czk'], self::value($xpath, '//f:prijmy/f:osvobozenoCelkem'));
+    }
+
+    /**
      * Formulář bez účasti na pojištění (DPP v souběhu, pojistné osoby nese
      * jiný vztah) vykazuje 10370 i 10481 nulou stejně jako verze 2026:
      * scénáře 1.5.0.3 je vedou jako „P" (rozhodnutí Q5).

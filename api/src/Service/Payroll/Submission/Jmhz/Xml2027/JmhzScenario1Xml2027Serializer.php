@@ -1065,8 +1065,14 @@ final class JmhzScenario1Xml2027Serializer
 
     /**
      * Příjmy osoby: úhrn 10286, osvobozené 10289 (kontroly 97, 283) a podle
-     * typu formuláře odměna nerezidenta 10308 a úhrn příspěvku zaměstnavatele
-     * na spoření na stáří 10417. Při nulovém úhrnu je IN34 odebírá všechny.
+     * typu formuláře příjmy nerezidenta za výkon funkce člena orgánu 10308
+     * a úhrn příspěvku zaměstnavatele na spoření na stáří 10417. Při nulovém
+     * úhrnu je IN34 odebírá všechny.
+     *
+     * 10308 má od 1. 1. 2027 novou náplň (Pokyny MH 1.5, MPSV Dotazy JMHZ,
+     * odpověď 32): veškeré příjmy související s výkonem funkce včetně
+     * osvobozených, ne jen odměna bez osvobozených příjmů. Proto se hodnota
+     * nesmí omezovat rozdílem 10286 - 10289.
      *
      * @param array<string,mixed> $summary
      */
@@ -1092,8 +1098,8 @@ final class JmhzScenario1Xml2027Serializer
             if ($boardFee !== 0 && (!$extended || $incomeTotal === 0)) {
                 $this->invalid(
                     Jmhz2027DocumentContract::INCONSISTENT_CODE,
-                    'Odměnu člena orgánu nerezidenta (10308) tento formulář nebo měsíc'
-                        . ' bez zúčtovaného příjmu nevede.',
+                    'Příjmy nerezidenta za výkon funkce člena orgánu (10308) tento'
+                        . ' formulář nebo měsíc bez zúčtovaného příjmu nevede.',
                 );
             }
             if ($boardFee !== 0) {
