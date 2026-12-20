@@ -428,8 +428,11 @@ final class PayrollRegistrationSpecVersionRules
      *   s důvodem 1; důvod 3 (rodinný příslušník občana EU) jen u občana
      *   mimo EU,
      * - ř. 244, 245, 258 až 263, 269 až 272 (JMHZ-3428): platnost pobytu
-     *   10568/10569 povinná u občana mimo EHP, u občana ČR zakázaná, „od"
-     *   před „do", jedno bez druhého ne.
+     *   10568/10569 u občana ČR zakázaná, „od" před „do", jedno bez druhého
+     *   ne. Povinná je u občana mimo EHP jen v přihlášce (A1) s nástupem od
+     *   1. 1. 2027: MPSV, Dotazy JMHZ, odpovědi 33 a 37 (doplnění u dřívějších
+     *   nástupů je dobrovolné, přes A3 jde, ale není povinné). Změna a oprava
+     *   (A3/A4) ji proto nevyžadují.
      *
      * @param array<string,mixed> $worker
      */
@@ -476,11 +479,12 @@ final class PayrollRegistrationSpecVersionRules
             );
         }
         $eea = in_array($citizenship, self::EEA_WITHOUT_CZ, true);
-        if (!$eea && $from === null && ($a1 || array_key_exists('free_access', $worker))) {
+        if ($a1 && !$eea && $from === null) {
             self::fail(
                 'registration_regzec27_stay_validity_missing',
-                "U občana státu mimo EHP ({$citizenship}) vyžaduje ČSSZ od"
-                    . ' 1. 1. 2027 platnost pobytu (od a do, ID 10568 a 10569).'
+                "U občana státu mimo EHP ({$citizenship}) vyžaduje ČSSZ"
+                    . ' v přihlášce s nástupem od 1. 1. 2027 platnost pobytu'
+                    . ' (od a do, ID 10568 a 10569).'
                     . ' Doplňte ji v údajích cizince podle průkazu o pobytu.',
             );
         }

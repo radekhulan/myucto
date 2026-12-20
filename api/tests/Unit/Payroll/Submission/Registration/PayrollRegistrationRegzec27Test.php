@@ -317,6 +317,36 @@ final class PayrollRegistrationRegzec27Test extends TestCase
         self::assertCode('registration_regzec27_foreign_worker_forbidden', self::eventPayload(3, $data));
     }
 
+    /**
+     * MPSV, Dotazy JMHZ, odpovědi 33 a 37: platnost pobytu je povinná jen
+     * v přihlášce s nástupem od 1. 1. 2027. Změna a oprava údajů cizince
+     * (A3/A4), typicky u nástupu před 1. 1. 2027, ji nevyžadují.
+     */
+    public function testForeignWorkerChangeAndCorrectionDoNotRequireStayValidity(): void
+    {
+        $data = [
+            'activity_code' => '1',
+            'relationship_detail_code' => '1',
+            'delta' => ['foreign_worker' => [
+                'free_access' => false,
+                'permit_type_code' => '2',
+                'permit_identifier' => 'SYN-PERMIT-1',
+                'permit_from' => '2027-01-01',
+                'permit_to' => '2028-12-31',
+            ]],
+        ];
+        foreach ([3, 4] as $action) {
+            $xml = self::validated(self::eventPayload($action, $data, identity: self::identity('UA')));
+            self::assertStringNotContainsString('stayvalid', $xml);
+        }
+
+        $data['delta']['foreign_worker']['stay_valid_from'] = '2027-01-01';
+        self::assertCode(
+            'registration_regzec27_stay_validity_incomplete',
+            self::eventPayload(3, $data, identity: self::identity('UA')),
+        );
+    }
+
     /** EDV 1.5.0.1 (JMHZ-2997): A1-SPEC nese příslušnost k cizím předpisům 10427. */
     public function testSpecialA1In2027CarriesForeignLegislation(): void
     {
