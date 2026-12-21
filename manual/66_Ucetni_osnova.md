@@ -85,6 +85,37 @@ položky, ve výchozích účtech skladových položek a kategorií a v mapován
 
 Má-li firma datované definice účtů, změna názvu nebo aktivity platí od dne provedení. Starší výkazy používají definici odpovídající svému účetnímu datu. Změnu zasahující do již zaúčtovaných řádků nebo uzamčeného období aplikace odmítne. Nový účet vzniká k datu založení a nenabízí se pro starší zápisy. Analytiku s datovanou historií nelze smazat; pro ukončení jejího používání ji deaktivujte.
 
+### Daňově neuznatelný nákladový účet
+
+U nákladových účtů ukazuje seznam štítek **nedaňový** a tlačítko **Označit jako nedaňový**,
+případně **Označit jako daňový**. Uživatel s právem zápisu do účetnictví tak nastaví například
+**513.000** nebo vlastní **518.999** jako daňově neuznatelný.
+
+1. V seznamu najděte nákladový účet (syntetiku nebo analytiku).
+2. Klikněte na **Označit jako nedaňový** a potvrďte.
+
+Novou nákladovou analytiku můžete rovnou založit jako nedaňovou: ve formuláři nové analytiky zvolte
+**Daňová uznatelnost → Nedaňový**. Bez volby analytika zdědí příznak syntetiky.
+
+> [!WARNING]
+> Změna příznaku se týká i zápisů, které už na účtu jsou. Daňová analytika, která je pod syntetikou
+> jediná, navíc přebírá zápisy na holou syntetiku (například 518 → 518.999). Nedaňový účet proto
+> zakládejte rovnou jako nedaňový a před přepnutím existujícího účtu zkontrolujte jeho obraty.
+
+Změna platí od začátku nejstaršího otevřeného účetního období, aby se týkala celého zdaňovacího
+období. Do uzavřeného nebo uzamčeného období nezasáhne. Náklady na nedaňovém účtu se v přiznání
+k dani z příjmů přičtou do ř. 40 DPPO (u fyzické osoby se vyloučí z výdajů § 7). Nové analytiky
+příznak zdědí po syntetice, stávající analytiky se nemění.
+
+**Jak poznáte, že je hotovo:** U účtu se v seznamu objeví štítek **nedaňový** a v podkladech přiznání
+(`Daně → Daň z příjmů`, kontrola **Nedaňové účty s obratem**) je účet mezi nedaňovými.
+
+**Vlastní nedaňová analytika místo 518.990.** U přijatého dokladu označeného jako daňově neuznatelný
+automatika zachová druh nákladu a přesune ho na nedaňovou analytiku téže syntetiky. Přednost má
+šablonová **501.990, 511.990, 518.990 a 548.990**. Chcete-li používat třeba **518.999**, označte
+ji jako nedaňovou a analytiku **518.990** deaktivujte. Automatika pak použije **518.999**
+(při více nedaňových analytikách tu s nejnižším kódem).
+
 ## 66.5 Krok za krokem: import a export osnovy
 
 Tlačítka **Export XLSX** a **Import** pracují s XLSX nebo CSV. Export zahrnuje i neaktivní účty,
@@ -93,7 +124,7 @@ aby šel použít jako úplný round-trip.
 **Export a úprava:**
 
 1. Na stránce `Nástroje → Účtový rozvrh` klikněte na **Export XLSX**.
-2. Soubor upravte v tabulkovém procesoru. Sloupce jsou `ucet`, `nazev`, `typ`, `strana`, `nadrizeny_ucet` a `aktivni`; XLSX obsahuje také list s nápovědou.
+2. Soubor upravte v tabulkovém procesoru. Sloupce jsou `ucet`, `nazev`, `typ`, `strana`, `nadrizeny_ucet`, `aktivni` a `danove_uznatelny`; XLSX obsahuje také list s nápovědou.
 
 **Import:**
 
@@ -309,9 +340,12 @@ a obrat vyjde záporný, obrátí se strany zápisu, záporná částka se nikdy
 - Identitou je kód účtu.
 - `nadrizeny_ucet` označuje analytiku; rodič musí být syntetika existující v databázi nebo založená dříve
   ve stejném souboru.
-- U existujícího účtu lze změnit jen název a aktivní stav. Typ, obvyklou stranu ani rodiče nelze přepsat.
+- U existujícího účtu lze změnit název, aktivní stav a u nákladového účtu daňovou uznatelnost. Typ, obvyklou stranu ani rodiče nelze přepsat.
 - U nové syntetiky jsou povinné typ a název.
 - Nová analytika přebírá typ a stranu z rodiče; odlišné hodnoty v souboru jsou nahlášeny.
+- `danove_uznatelny` (ano/ne) platí jen pro nákladové účty. Prázdná hodnota znamená, že nová analytika
+  zdědí příznak syntetiky (například 513.000 je nedaňová) a u existujícího účtu se příznak nemění.
+  Vyplněná hodnota příznak nastaví i u existujícího účtu, a to k datu importu.
 - Deaktivace účtu používaného aktivní předkontací nebo nevyřazeným majetkem dostane varování. Import může
   projít, ale navazující automatické účtování bude vyžadovat opravu odkazu.
 - Import **nikdy nemaže**.

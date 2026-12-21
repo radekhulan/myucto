@@ -59041,6 +59041,10 @@ components:
         is_synthetic: { type: boolean }
         parent_id: { type: [integer, "null"] }
         is_active: { type: boolean }
+        tax_deductibility:
+          type: string
+          enum: [deductible, non_deductible]
+          description: Daňová uznatelnost účtu. Nedaňové nákladové účty se v přiznání k dani z příjmů přičtou do ř. 40 DPPO.
         children:
           type: array
           description: Přítomno jen v režimu ?tree=1
@@ -59055,11 +59059,20 @@ components:
         parent_code: { type: string, maxLength: 10, example: "378", description: "Kód syntetického účtu" }
         account_code: { type: string, pattern: '^[0-9A-Za-z.]{3,10}$', example: "378.800" }
         name: { type: string, minLength: 1, maxLength: 190, example: "Zápůjčka" }
+        tax_deductibility:
+          type: string
+          enum: [deductible, non_deductible]
+          description: Jen pod nákladovou syntetikou. Bez hodnoty analytika zdědí příznak syntetiky.
 
     ChartAccountUpdate:
       type: object
       properties:
         name: { type: string, minLength: 1, maxLength: 190 }
+        tax_deductibility:
+          type: string
+          enum: [deductible, non_deductible]
+          description: Jen nákladový účet. Platí od `effective_from`, bez něj od začátku nejstaršího otevřeného účetního období. Týká se i zápisů, které už na účtu jsou.
+        effective_from: { type: string, format: date, description: "Od kdy platí změna daňové uznatelnosti." }
         is_active: { type: boolean }
 
     AccountBalances:

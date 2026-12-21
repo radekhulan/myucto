@@ -199,6 +199,25 @@ final class PostingPreviewTest extends TestCase
         self::assertNotContains('518', array_column($lines, 'account_code'));
     }
 
+    /** Firma s vlastní nedaňovou analytikou místo šablonové 518.990 dostane tu svou. */
+    public function testNonDeductiblePurchaseUsesFirmsOwnNonDeductibleAnalytic(): void
+    {
+        $chart = new \MyInvoice\Repository\ChartOfAccountsRepository($this->db);
+        $template = $chart->findByCode($this->supplierId, '518.990');
+        $chart->update($this->supplierId, (int) $template['id'], ['is_active' => false]);
+        $parent = $chart->findByCode($this->supplierId, '518');
+        $own = $chart->insert($this->supplierId, ['account_code' => '518.999', 'name' => 'Ostatní služby - nedaňové',
+            'account_type' => 'expense', 'normal_side' => 'debit', 'is_synthetic' => false, 'parent_id' => (int) $parent['id']]);
+        self::assertSame('deductible', $chart->findById($this->supplierId, $own)['tax_deductibility']);
+        $chart->setTaxDeductibility($this->supplierId, $own, 'non_deductible', '2000-01-01');
+
+        $id = $this->purchase(773.50, 'Informace o radarech a dopravních kamerách', false);
+        $accounts = array_column($this->preview($id)['lines'], 'account_code');
+        self::assertContains('518.999', $accounts);
+        self::assertNotContains('518.990', $accounts);
+        self::assertNotContains('518', $accounts);
+    }
+
     /** Konkrétní nedaňový druh má přednost před obecnou analytikou 518.990. */
     public function testSpecificNonDeductibleAccountIsPreserved(): void
     {

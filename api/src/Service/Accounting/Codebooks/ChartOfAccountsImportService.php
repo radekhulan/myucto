@@ -9,6 +9,7 @@ use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Repository\AccountingFrameworkRepository;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Accounting\ChartOfAccounts504Policy;
+use MyInvoice\Service\Accounting\ChartOfAccountsTemplate;
 use MyInvoice\Service\Accounting\ChartOfAccountsTemplate504;
 
 /**
@@ -79,6 +80,8 @@ final class ChartOfAccountsImportService extends AbstractCodebookImportService
                          'required' => 'analytika: ano', 'note' => 'přítomen ⇒ analytika; rodič musí být syntetický (v DB nebo výše v souboru)'],
             'active' => ['header' => 'aktivni', 'aliases' => ['is_active', 'active'],
                          'required' => 'ne (default 1)', 'note' => '1/0, ano/ne, yes/no, true/false'],
+            'deductible' => ['header' => 'danove_uznatelny', 'aliases' => ['tax_deductibility', 'danova_uznatelnost', 'uznatelny'],
+                         'required' => 'ne', 'note' => 'jen nákladové účty: ano/ne (1/0); prázdné = nová analytika dědí příznak syntetiky, u existujícího účtu beze změny'],
         ];
     }
 
@@ -96,7 +99,7 @@ final class ChartOfAccountsImportService extends AbstractCodebookImportService
         $physicalCodes=$this->accounts->physicalCodeMap($supplierId);
         $dbByCode = [];
         $dbById = [];
-        foreach ($this->accounts->listForTenant($supplierId, true, $this->accountingDate) as $acc) {
+        foreach ($this->accounts->listForTenant($supplierId, true, $this->accountingDate, true) as $acc) {
             $dbByCode[(string) $acc['account_code']] = $acc;
             $dbById[(int) $acc['id']] = $acc;
         }
@@ -163,7 +166,8 @@ final class ChartOfAccountsImportService extends AbstractCodebookImportService
                 if (!$isAnalytic && $existing === null && $p['sideRaw'] === '') {
                     $p['side'] = $side;
                 }
-                $p['tax_deductibility'] = ChartOfAccountsTemplate504::taxDeductibility($code);
+                // Šablona 504 platí jen pro nově zakládané účty, existující posouzení import nemění.
+                $p['tax_default'] = ChartOfAccountsTemplate504::taxDeductibility($code);
             }
 
             if (!$isAnalytic) {
@@ -190,6 +194,7 @@ final class ChartOfAccountsImportService extends AbstractCodebookImportService
         $sideRaw = $this->col($cols, $map, 'side');
         $parent = $this->col($cols, $map, 'parent');
         $activeRaw = $this->col($cols, $map, 'active');
+        $deductibleRaw = $this->col($cols, $map, 'deductible');
 
         $error = null;
         $type = null;
@@ -214,7 +219,20 @@ final class ChartOfAccountsImportService extends AbstractCodebookImportService
             }
         }
 
-        return compact('code', 'name', 'typeRaw', 'type', 'sideRaw', 'side', 'parent', 'active', 'error');
+        $tax_deductibility = null;
+        if ($error === null && $deductibleRaw !== '') {
+            $n = self::normalize($deductibleRaw);
+            $tax_deductibility = match (true) {
+                in_array($n, ['deductible', 'uznatelny', 'danovy'], true) => 'deductible',
+                in_array($n, ['non_deductible', 'neuznatelny', 'nedanovy'], true) => 'non_deductible',
+                default => match (self::parseBool($deductibleRaw)) { true => 'deductible', false => 'non_deductible', null => null },
+            };
+            if ($tax_deductibility === null) {
+                $error = 'Neplatná hodnota „danove_uznatelny": „' . $deductibleRaw . '" (ano/ne).';
+            }
+        }
+
+        return compact('code', 'name', 'typeRaw', 'type', 'sideRaw', 'side', 'parent', 'active', 'tax_deductibility', 'error');
     }
 
     /**
@@ -259,7 +277,7 @@ final class ChartOfAccountsImportService extends AbstractCodebookImportService
             'is_synthetic' => true,
             'parent_id'    => null,
             'is_active'    => $p['active'] ?? true,
-            'tax_deductibility' => $p['tax_deductibility'] ?? 'deductible',
+            'tax_deductibility' => $p['tax_deductibility'] ?? $p['tax_default'] ?? ChartOfAccountsTemplate::taxDeductibility($code),
         ];
         $availableSynthetic[$code] = ['type' => $p['type'], 'side' => $p['side']];
         $writers[] = function () use ($supplierId, $data, $code, &$idResolver): void {
@@ -322,8 +340,14 @@ final class ChartOfAccountsImportService extends AbstractCodebookImportService
             'normal_side'  => $parentSide,
             'is_synthetic' => false,
             'is_active'    => $p['active'] ?? true,
-            'tax_deductibility' => $p['tax_deductibility'] ?? 'deductible',
         ];
+        // Bez sloupce analytika dědí příznak syntetiky (stejně jako ruční založení),
+        // šablonové nedaňové analytiky (518.990…) zůstanou nedaňové.
+        $explicit = $p['tax_deductibility'] ?? $p['tax_default']
+            ?? (in_array($code, ChartOfAccountsTemplate::NON_DEDUCTIBLE_ANALYTICS, true) ? 'non_deductible' : null);
+        if ($explicit !== null) {
+            $data['tax_deductibility'] = $explicit;
+        }
         $writers[] = function () use ($supplierId, $data, $parentCode, &$idResolver): void {
             $d = $data;
             $d['parent_id'] = $idResolver[$parentCode] ?? null;
@@ -360,7 +384,16 @@ final class ChartOfAccountsImportService extends AbstractCodebookImportService
             $data['is_active'] = $activeTarget;
         }
 
-        if ($data === []) {
+        $taxTarget = null;
+        if (($p['tax_deductibility'] ?? null) !== null && $p['tax_deductibility'] !== (string) ($existing['tax_deductibility'] ?? '')) {
+            if ((string) $existing['account_type'] !== 'expense') {
+                return $this->err($row, 'Daňovou uznatelnost lze nastavit jen u nákladového účtu (' . $existing['account_code'] . ').');
+            }
+            $taxTarget = $p['tax_deductibility'];
+            $changes['tax_deductibility'] = ['from' => (string) $existing['tax_deductibility'], 'to' => $taxTarget];
+        }
+
+        if ($data === [] && $taxTarget === null) {
             $row['status'] = 'skip';
             return $row;
         }
@@ -374,8 +407,13 @@ final class ChartOfAccountsImportService extends AbstractCodebookImportService
         }
 
         $id = (int) $existing['id'];
-        $writers[] = function () use ($supplierId, $id, $data): void {
-            $this->accounts->update($supplierId, $id, $data, $this->accountingDate, null, $this->metadataActor);
+        $writers[] = function () use ($supplierId, $id, $data, $taxTarget): void {
+            if ($data !== []) {
+                $this->accounts->update($supplierId, $id, $data, $this->accountingDate, null, $this->metadataActor);
+            }
+            if ($taxTarget !== null) {
+                $this->accounts->setTaxDeductibility($supplierId, $id, $taxTarget, $this->accountingDate);
+            }
         };
         return $row;
     }

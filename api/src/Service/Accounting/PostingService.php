@@ -3837,20 +3837,23 @@ final class PostingService
             return $currentRead ? $accountCode : ($this->nonDeductibleAccountCache[$cacheKey] = $accountCode);
         }
 
+        // Přednost má šablonová analytika (518.990). Když ji firma nemá aktivní, použije se
+        // jiná aktivní nedaňová analytika téže syntetiky (např. 518.999), u více ta s nejnižším kódem.
         $stmt = $this->db->pdo()->prepare(
             "SELECT source.tax_deductibility AS source_tax_deductibility,
                     target.account_code AS target_account_code
                FROM " . \MyInvoice\Repository\AccountDefinitionRepository::relation($entryDate, $supplierId, $currentRead) . " source
           LEFT JOIN " . \MyInvoice\Repository\AccountDefinitionRepository::relation($entryDate, $supplierId, $currentRead) . " target
                  ON target.supplier_id = source.supplier_id
-                AND target.account_code = ?
+                AND (target.account_code = ? OR target.account_code LIKE CONCAT(?, '.%'))
                 AND target.account_type = 'expense'
                 AND target.tax_deductibility = 'non_deductible'
                 AND target.is_active = 1
               WHERE source.supplier_id = ? AND source.account_code = ? AND source.is_active = 1
+              ORDER BY target.account_code = ? DESC, target.account_code
               LIMIT 1"
         );
-        $stmt->execute([$candidate, $supplierId, $accountCode]);
+        $stmt->execute([$candidate, substr($candidate, 0, 3), $supplierId, $accountCode, $candidate]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($row === false || (string) $row['source_tax_deductibility'] === 'non_deductible') {
             return $currentRead ? $accountCode : ($this->nonDeductibleAccountCache[$cacheKey] = $accountCode);

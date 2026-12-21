@@ -34,7 +34,7 @@ final class ChartOfAccountsExportAction
     {
         $supplierId = $this->currentSupplierId($request);
         if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
-        $out = $this->exporter->chartOfAccounts($this->accounts->listForTenant($supplierId, true));
+        $out = $this->exporter->chartOfAccounts($this->accounts->listForTenant($supplierId, true, null, true));
 
         $response->getBody()->write($out['bytes']);
         return $response

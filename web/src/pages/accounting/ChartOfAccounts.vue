@@ -112,12 +112,14 @@ const form = reactive({
   parent_id: null as number | null,
   account_code: '',
   name: '',
+  tax_deductibility: '' as '' | 'deductible' | 'non_deductible',
 })
 
 // Tečkovaný tvar (211.100) je od migrace 1322 jediný správný zápis analytiky a
 // kód účtu už později změnit nejde — syntetika s tečkou je proto pevná předpona
 // a uživatel doplní jen část za ní.
 const parentCode = computed(() => syntheticAccounts.value.find(a => a.id === form.parent_id)?.account_code ?? '')
+const parentAccount = computed(() => syntheticAccounts.value.find(a => a.id === form.parent_id) ?? null)
 
 /** Celý kód analytiky; vložený celý kód (019.100) se nezdvojí. */
 function fullCode(): string {
@@ -128,7 +130,7 @@ function fullCode(): string {
 
 function openCreate(parentId: number | null = null) {
   error.value = ''
-  Object.assign(form, { parent_id: parentId ?? syntheticAccounts.value[0]?.id ?? null, account_code: '', name: '' })
+  Object.assign(form, { parent_id: parentId ?? syntheticAccounts.value[0]?.id ?? null, account_code: '', name: '', tax_deductibility: '' })
   showForm.value = true
 }
 
@@ -143,6 +145,7 @@ async function save() {
       parent_id: form.parent_id,
       account_code: fullCode(),
       name: form.name.trim(),
+      ...(form.tax_deductibility && parentAccount.value?.account_type === 'expense' ? { tax_deductibility: form.tax_deductibility } : {}),
     })
     showForm.value = false
     toast.success(t('common.created'))
@@ -157,6 +160,17 @@ async function toggleActive(a: ChartAccount) {
   if (next === false && !confirm(t('accounting.accounts.deactivate_confirm', { code: a.account_code }))) return
   try {
     await accountingApi.updateAccount(a.id, { is_active: next })
+    await load()
+  } catch (e: any) {
+    toast.error(e?.response?.data?.error?.message || t('common.error'))
+  }
+}
+
+async function toggleDeductibility(a: ChartAccount) {
+  const next = a.tax_deductibility === 'non_deductible' ? 'deductible' : 'non_deductible'
+  if (!confirm(t(next === 'non_deductible' ? 'accounting.accounts.non_deductible_confirm' : 'accounting.accounts.deductible_confirm', { code: a.account_code }))) return
+  try {
+    await accountingApi.updateAccount(a.id, { tax_deductibility: next })
     await load()
   } catch (e: any) {
     toast.error(e?.response?.data?.error?.message || t('common.error'))
@@ -276,7 +290,11 @@ function sideLabel(side: string | null): string {
                   </button>
                 </td>
                 <td class="px-3 py-2">{{ a.name }}</td>
-                <td class="px-3 py-2 text-neutral-600">{{ typeLabel(a.account_type) }}</td>
+                <td class="px-3 py-2 text-neutral-600">
+                  {{ typeLabel(a.account_type) }}
+                  <span v-if="a.account_type === 'expense' && a.tax_deductibility === 'non_deductible'" data-test="non-deductible-badge"
+                    class="ml-1 px-1.5 py-0.5 rounded text-xs font-medium bg-warning-50 text-warning-700">{{ t('accounting.accounts.non_deductible') }}</span>
+                </td>
                 <td class="px-3 py-2 text-center text-xs">
                   <span v-if="a.normal_side" class="px-1.5 py-0.5 rounded font-medium"
                     :class="a.normal_side === 'debit' ? 'bg-primary-100 text-primary-700' : 'bg-warning-50 text-warning-600'">
@@ -289,6 +307,10 @@ function sideLabel(side: string | null): string {
                   <span v-else class="text-neutral-400">—</span>
                 </td>
                 <td class="px-3 py-2 text-right whitespace-nowrap">
+                  <button v-if="auth.canWrite('accounting') && a.account_type === 'expense' && a.tax_deductibility" @click.stop="toggleDeductibility(a)"
+                    data-test="toggle-deductibility" class="cursor-pointer text-xs text-primary-600 hover:text-primary-700 mr-3">
+                    {{ a.tax_deductibility === 'non_deductible' ? t('accounting.accounts.mark_deductible') : t('accounting.accounts.mark_non_deductible') }}
+                  </button>
                   <button v-if="auth.canWrite('accounting') && !a.is_synthetic" @click.stop="toggleActive(a)"
                     class="cursor-pointer text-xs"
                     :class="a.is_active ? 'text-danger-500 hover:text-danger-600' : 'text-primary-600 hover:text-primary-700'">
@@ -317,11 +339,16 @@ function sideLabel(side: string | null): string {
                   <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
                 </button>
               </span>
-              <span class="text-xs text-neutral-500">{{ typeLabel(a.account_type) }}</span>
+              <span class="text-xs text-neutral-500">{{ typeLabel(a.account_type) }}<span v-if="a.account_type === 'expense' && a.tax_deductibility === 'non_deductible'"
+                class="ml-1 px-1 rounded bg-warning-50 text-warning-700">{{ t('accounting.accounts.non_deductible') }}</span></span>
             </div>
             <div class="text-neutral-900">{{ a.name }}</div>
             <div class="flex items-center justify-between gap-2 text-xs">
               <span class="text-neutral-500">{{ t('accounting.accounts.normal_side') }}: {{ sideLabel(a.normal_side) }}</span>
+              <button v-if="auth.canWrite('accounting') && a.account_type === 'expense' && a.tax_deductibility" @click="toggleDeductibility(a)"
+                class="cursor-pointer text-primary-600">
+                {{ a.tax_deductibility === 'non_deductible' ? t('accounting.accounts.mark_deductible') : t('accounting.accounts.mark_non_deductible') }}
+              </button>
               <button v-if="auth.canWrite('accounting') && !a.is_synthetic" @click="toggleActive(a)"
                 class="cursor-pointer" :class="a.is_active ? 'text-danger-500' : 'text-primary-600'">
                 {{ a.is_active ? t('accounting.accounts.deactivate') : t('accounting.accounts.reactivate') }}
@@ -356,6 +383,15 @@ function sideLabel(side: string | null): string {
           <div>
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ t('accounting.accounts.name') }}<span class="ml-0.5 text-danger-600" :title="t('common.required')" aria-hidden="true">*</span></label>
             <input v-model="form.name" type="text" required :aria-label="t('accounting.accounts.name')" class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+          </div>
+          <div v-if="parentAccount?.account_type === 'expense'">
+            <label class="block text-sm font-medium text-neutral-700 mb-1" for="new-account-tax">{{ t('accounting.accounts.tax_deductibility') }}</label>
+            <select id="new-account-tax" v-model="form.tax_deductibility" data-test="new-account-tax"
+              class="w-full h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface">
+              <option value="">{{ t(parentAccount.tax_deductibility === 'non_deductible' ? 'accounting.accounts.tax_inherit_non_deductible' : 'accounting.accounts.tax_inherit_deductible') }}</option>
+              <option value="deductible">{{ t('accounting.accounts.tax_deductible') }}</option>
+              <option value="non_deductible">{{ t('accounting.accounts.tax_non_deductible') }}</option>
+            </select>
           </div>
           <div v-if="error" class="text-sm text-danger-500">{{ error }}</div>
           <div class="flex justify-end gap-2 pt-2">

@@ -5,8 +5,8 @@ import { createI18n } from 'vue-i18n'
 import cs from '@/i18n/cs.json'
 import type { ChartAccount } from '@/api/accounting'
 
-const m = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), store: undefined as any }))
-vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: m.list, createAccount: m.create } }))
+const m = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), update: vi.fn(), store: undefined as any }))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: m.list, createAccount: m.create, updateAccount: m.update } }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => m.store }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => true, isDemo: false }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
@@ -64,6 +64,26 @@ describe('Chart of accounts new analytic', () => {
     await wrapper.findAll('button').find(button => button.text() === cs.common.create)!.trigger('click')
     await flushPromises()
     expect(m.create).toHaveBeenLastCalledWith({ parent_id: 19, account_code: '019.300', name: 'Další' })
+  })
+})
+
+describe('Chart of accounts tax deductibility', () => {
+  it('shows the non-deductible badge and lets the user switch an expense account', async () => {
+    m.list.mockResolvedValue([
+      { ...account('518', 'expense'), tax_deductibility: 'deductible' },
+      { ...account('513', 'expense'), tax_deductibility: 'non_deductible' },
+      { ...account('211'), tax_deductibility: 'deductible' },
+    ])
+    m.update.mockResolvedValue({})
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="non-deductible-badge"]')).toHaveLength(1)
+    const toggles = wrapper.findAll('[data-test="toggle-deductibility"]')
+    expect(toggles.map(b => b.text())).toEqual([cs.accounting.accounts.mark_deductible, cs.accounting.accounts.mark_non_deductible])
+    await toggles[1].trigger('click')
+    await flushPromises()
+    expect(m.update).toHaveBeenCalledWith(518, { tax_deductibility: 'non_deductible' })
   })
 })
 

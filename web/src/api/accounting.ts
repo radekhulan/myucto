@@ -46,6 +46,8 @@ export interface ChartAccount {
   is_synthetic: boolean
   parent_id: number | null
   is_active: boolean
+  /** Daňová uznatelnost nákladového účtu (seznam osnovy a detail účtu). */
+  tax_deductibility?: 'deductible' | 'non_deductible'
   created_at: string
   /** Přítomné jen ve stromové variantě (?tree=1). */
   children?: ChartAccount[]
@@ -55,11 +57,16 @@ export interface CreateAccountPayload {
   parent_id: number
   account_code: string
   name: string
+  /** Jen nákladový účet; bez hodnoty analytika zdědí příznak syntetiky. */
+  tax_deductibility?: 'deductible' | 'non_deductible'
 }
 
 export interface UpdateAccountPayload {
   name?: string
   is_active?: boolean
+  tax_deductibility?: 'deductible' | 'non_deductible'
+  /** Od kdy příznak platí; bez data od začátku otevřeného účetního období. */
+  effective_from?: string
 }
 
 /** PS / obraty / KS účtu za zvolený rozsah (kladné = MD). */

@@ -122,6 +122,40 @@ final class AccountingApiTest extends TestCase
         self::assertSame($parentId, (int) $res['body']['parent_id']);
     }
 
+    public function testAccountantMarksExpenseAccountNonDeductible(): void
+    {
+        $parentId = (int) $this->db->pdo()->query(
+            "SELECT id FROM chart_of_accounts WHERE supplier_id = {$this->supplierId} AND account_code = '518'"
+        )->fetchColumn();
+        $created = $this->call($this->accountsAction, 'create', 'POST', 'accountant', [], [
+            'parent_id' => $parentId, 'account_code' => '518999', 'name' => 'Ostatní služby - nedaňové',
+        ]);
+        self::assertSame(201, $created['status']);
+        $id = (int) $created['body']['id'];
+        $list = array_column($this->call($this->accountsAction, 'list', 'GET', 'readonly')['body'], null, 'account_code');
+        self::assertSame('deductible', $list['518.999']['tax_deductibility']);
+
+        $res = $this->call($this->accountsAction, 'update', 'PATCH', 'accountant', ['id' => (string) $id], ['tax_deductibility' => 'non_deductible']);
+        self::assertSame(200, $res['status'], json_encode($res['body'], JSON_UNESCAPED_UNICODE));
+        self::assertSame('non_deductible', $res['body']['tax_deductibility']);
+
+        $readonly = $this->call($this->accountsAction, 'update', 'PATCH', 'readonly', ['id' => (string) $id], ['tax_deductibility' => 'deductible']);
+        self::assertSame(403, $readonly['status']);
+        $bad = $this->call($this->accountsAction, 'update', 'PATCH', 'accountant', ['id' => (string) $id], ['tax_deductibility' => 'maybe']);
+        self::assertSame(422, $bad['status']);
+        $cash = (int) $this->db->pdo()->query(
+            "SELECT id FROM chart_of_accounts WHERE supplier_id = {$this->supplierId} AND account_code = '211'"
+        )->fetchColumn();
+        $notExpense = $this->call($this->accountsAction, 'update', 'PATCH', 'accountant', ['id' => (string) $cash], ['tax_deductibility' => 'non_deductible']);
+        self::assertSame(422, $notExpense['status']);
+
+        $direct = $this->call($this->accountsAction, 'create', 'POST', 'accountant', [], [
+            'parent_id' => $parentId, 'account_code' => '518998', 'name' => 'Nedaňové hned od založení', 'tax_deductibility' => 'non_deductible',
+        ]);
+        self::assertSame(201, $direct['status']);
+        self::assertSame('non_deductible', $direct['body']['tax_deductibility']);
+    }
+
     public function testAnalyticCodeKeepsOwnNotationWhenNotPlainDigits(): void
     {
         $parentId = (int) $this->db->pdo()->query(

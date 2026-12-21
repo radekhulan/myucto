@@ -137,6 +137,34 @@ final class ChartOfAccountsTransferTest extends TestCase
         self::assertSame('Pokladna', $this->accounts->findByCode($this->supplierId, '211')['name']);
     }
 
+    public function testImportedAnalyticsInheritOrSetTaxDeductibility(): void
+    {
+        $matrix = [
+            ['ucet', 'nazev', 'nadrizeny_ucet', 'danove_uznatelny'],
+            ['513.000', 'Reprezentace', '513', ''],
+            ['518.100', 'Služby daňové', '518', ''],
+            ['518.999', 'Ostatní služby - nedaňové', '518', 'ne'],
+        ];
+        $report = $this->service->import($this->supplierId, $this->userId, $this->xlsx($matrix), 'dan.xlsx', false);
+        self::assertTrue($report['ok'], json_encode($report['rows'], JSON_UNESCAPED_UNICODE));
+        $flag = fn (string $code): string => $this->accounts->findById($this->supplierId,
+            (int) $this->accounts->findByCode($this->supplierId, $code)['id'])['tax_deductibility'];
+        self::assertSame('non_deductible', $flag('513.000'));
+        self::assertSame('deductible', $flag('518.100'));
+        self::assertSame('non_deductible', $flag('518.999'));
+
+        $update = [['ucet', 'nadrizeny_ucet', 'danove_uznatelny'], ['518.100', '518', 'ne'], ['211', '', 'ne']];
+        $report = $this->service->import($this->supplierId, $this->userId, $this->xlsx($update), 'dan2.xlsx', true);
+        $byKey = array_column($report['rows'], null, 'key');
+        self::assertSame('update', $byKey['518.100']['status']);
+        self::assertSame('error', $byKey['211']['status'], 'Příznak má smysl jen u nákladového účtu.');
+
+        $export = $this->exporter->chartOfAccounts($this->accounts->listForTenant($this->supplierId, true, null, true));
+        $roundtrip = $this->service->import($this->supplierId, $this->userId, $export['bytes'], 'export.xlsx', true);
+        self::assertSame(0, $roundtrip['updated']);
+        self::assertSame(0, $roundtrip['failed']);
+    }
+
     public function testDeactivateReferencedAccountWarns(): void
     {
         // 602 je credit aktivní globální kontace invoice.services.issued → referencovaný.

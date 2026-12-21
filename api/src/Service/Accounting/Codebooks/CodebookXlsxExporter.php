@@ -34,7 +34,7 @@ final class CodebookXlsxExporter
             $idToCode[(int) $a['id']] = (string) $a['account_code'];
         }
 
-        $headers = ['ucet', 'nazev', 'typ', 'strana', 'nadrizeny_ucet', 'aktivni'];
+        $headers = ['ucet', 'nazev', 'typ', 'strana', 'nadrizeny_ucet', 'aktivni', 'danove_uznatelny'];
         $rows = [];
         foreach ($accounts as $a) {
             $parentCode = $a['parent_id'] !== null ? ($idToCode[(int) $a['parent_id']] ?? '') : '';
@@ -45,6 +45,8 @@ final class CodebookXlsxExporter
                 ['s', $a['normal_side'] !== null ? (string) $a['normal_side'] : ''],
                 ['s', $parentCode],
                 ['s', ((bool) $a['is_active']) ? '1' : '0'],
+                ['s', (string) $a['account_type'] === 'expense' && isset($a['tax_deductibility'])
+                    ? ($a['tax_deductibility'] === 'non_deductible' ? 'ne' : 'ano') : ''],
             ];
         }
 

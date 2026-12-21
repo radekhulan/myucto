@@ -108,7 +108,7 @@ final class OtherItemTwoSidedAccountChart500Test extends TestCase
             ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId);
         $current = $action->list($request, new Response());
         self::assertSame(200, $current->getStatusCode());
-        self::assertSame($accounts->listForTenant($this->supplierId), json_decode((string) $current->getBody(), true, flags: JSON_THROW_ON_ERROR));
+        self::assertSame($accounts->listForTenant($this->supplierId, false, null, true), json_decode((string) $current->getBody(), true, flags: JSON_THROW_ON_ERROR));
 
         $june = $action->list($request->withQueryParams(['as_of' => '2099-06-30']), new Response());
         self::assertSame(200, $june->getStatusCode());

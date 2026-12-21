@@ -61,7 +61,7 @@ final class ChartOfAccountsAction
         if (!empty($q['tree'])) {
             return Json::ok($response, $this->accounts->tree($supplierId, $includeInactive, $date));
         }
-        return Json::ok($response, $this->accounts->listForTenant($supplierId, $includeInactive, $date));
+        return Json::ok($response, $this->accounts->listForTenant($supplierId, $includeInactive, $date, true));
     }
 
     /**
@@ -168,9 +168,9 @@ final class ChartOfAccountsAction
             return Json::error($response, 'duplicate_account', 'Účet s tímto kódem už v osnově existuje.', 409);
         }
 
-        // Analytika dědí typ i normální stranu po syntetickém rodiči.
-        try {
-        $id = $this->accounts->insert($supplierId, [
+        // Analytika dědí typ i normální stranu po syntetickém rodiči, daňovou uznatelnost
+        // také, pokud ji uživatel u nákladového účtu výslovně nezvolí.
+        $data = [
             'account_code' => $code,
             'name'         => $name,
             'account_type' => (string) $parent['account_type'],
@@ -178,7 +178,15 @@ final class ChartOfAccountsAction
             'is_synthetic' => false,
             'parent_id'    => $parentId,
             'is_active'    => true,
-        ],date('Y-m-d'),$this->userId($request));
+        ];
+        if (($body['tax_deductibility'] ?? null) !== null) {
+            if (!in_array($body['tax_deductibility'], ['deductible', 'non_deductible'], true) || (string) $parent['account_type'] !== 'expense') {
+                return Json::error($response, 'validation_failed', 'Daňovou uznatelnost lze zvolit jen u nákladového účtu (deductible|non_deductible).', 422);
+            }
+            $data['tax_deductibility'] = $body['tax_deductibility'];
+        }
+        try {
+        $id = $this->accounts->insert($supplierId, $data,date('Y-m-d'),$this->userId($request));
         } catch (\MyInvoice\Service\Accounting\AccountDefinitionException $e) { return Json::error($response,$e->errorCode,$e->getMessage(),$e->httpStatus); }
 
         $this->log($request, 'accounting.account_created', $id, ['account_code' => $code, 'parent_id' => $parentId]);
@@ -218,14 +226,56 @@ final class ChartOfAccountsAction
         if (array_key_exists('is_active', $body)) {
             $data['is_active'] = (bool) $body['is_active'];
         }
-        if ($data === []) {
+        $taxDeductibility = null;
+        $taxFrom = null;
+        if (array_key_exists('tax_deductibility', $body)) {
+            $taxDeductibility = $body['tax_deductibility'];
+            if (!in_array($taxDeductibility, ['deductible', 'non_deductible'], true)) {
+                return Json::error($response, 'validation_failed', "tax_deductibility musí být 'deductible' nebo 'non_deductible'.", 422);
+            }
+            if ((string) $existing['account_type'] !== 'expense') {
+                return Json::error($response, 'validation_failed', 'Daňovou uznatelnost lze nastavit jen u nákladového účtu.', 422);
+            }
+            $taxFrom = $body['effective_from'] ?? $this->openPeriodStart($supplierId);
+            if (!is_string($taxFrom) || preg_match('/^\d{4}-\d{2}-\d{2}$/D', $taxFrom) !== 1) {
+                return Json::error($response, 'validation_failed', 'effective_from musí být datum (YYYY-MM-DD).', 422);
+            }
+            if ($taxDeductibility === (string) $existing['tax_deductibility']) {
+                $taxDeductibility = null;
+            }
+        }
+        if ($data === [] && $taxDeductibility === null) {
             return Json::ok($response, $existing);
         }
 
-        try { $this->accounts->update($supplierId, $id, $data, date('Y-m-d'), null, $this->userId($request)); }
+        try {
+            if ($data !== []) {
+                $this->accounts->update($supplierId, $id, $data, date('Y-m-d'), null, $this->userId($request));
+            }
+            if ($taxDeductibility !== null) {
+                $this->accounts->setTaxDeductibility($supplierId, $id, $taxDeductibility, $taxFrom);
+            }
+        }
         catch (\MyInvoice\Service\Accounting\AccountDefinitionException $e) { return Json::error($response,$e->errorCode,$e->getMessage(),$e->httpStatus); }
-        $this->log($request, 'accounting.account_updated', $id, ['fields' => array_keys($data)]);
+        $fields = array_keys($data);
+        if ($taxDeductibility !== null) {
+            $fields[] = 'tax_deductibility';
+        }
+        $this->log($request, 'accounting.account_updated', $id, ['fields' => $fields]
+            + ($taxDeductibility !== null ? ['tax_deductibility' => $taxDeductibility, 'effective_from' => $taxFrom] : []));
         return Json::ok($response, $this->accounts->findById($supplierId, $id));
+    }
+
+    /**
+     * Daňová uznatelnost platí pro celé zdaňovací období, proto se bez data mění od začátku
+     * nejstaršího otevřeného účetního období (jinak od dneška).
+     */
+    private function openPeriodStart(int $supplierId): string
+    {
+        $stmt = $this->db->pdo()->prepare("SELECT MIN(starts_on) FROM accounting_periods WHERE supplier_id = ? AND status = 'open'");
+        $stmt->execute([$supplierId]);
+        $start = $stmt->fetchColumn();
+        return is_string($start) && $start !== '' ? $start : date('Y-m-d');
     }
 
     /**

@@ -18,11 +18,11 @@ final class ChartOfAccountsRepository
     /**
      * @return list<array<string,mixed>>
      */
-    public function listForTenant(int $supplierId, bool $includeInactive = false, ?string $date = null): array
+    public function listForTenant(int $supplierId, bool $includeInactive = false, ?string $date = null, bool $withTax = false): array
     {
         $rows=(new AccountDefinitionRepository($this->db))->listForDate($supplierId,$date??date('Y-m-d'));
         usort($rows,fn($a,$b)=>strcmp($a['account_code'],$b['account_code']));
-        return array_values(array_map(fn($row)=>$this->project($row),array_filter($rows,fn($row)=>$includeInactive||(bool)$row['is_active'])));
+        return array_values(array_map(fn($row)=>$this->project($row,$withTax),array_filter($rows,fn($row)=>$includeInactive||(bool)$row['is_active'])));
     }
 
     public function findByCode(int $supplierId, string $code, ?string $date = null): ?array
