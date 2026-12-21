@@ -119,6 +119,8 @@ final class ClosingAcquisitionAuditTest extends StockTestCase
         return [
             'zboží' => ['goods', '131', '139', '132'],
             'materiál' => ['material', '111', '119', '112'],
+            'zboží s analytikou' => ['goods', '131', '139.100', '132'],
+            'materiál s analytikou' => ['material', '111', '119.100', '112'],
         ];
     }
 
@@ -127,6 +129,9 @@ final class ClosingAcquisitionAuditTest extends StockTestCase
     {
         [$supplier, $period, $warehouse, $card] = $this->company($type, false);
         $pdo = $this->db->pdo();
+        if (str_contains($transit, '.')) {
+            $this->transitAnalytic($supplier, $transit);
+        }
         $invoice = $this->purchaseInvoice($supplier, $this->client($supplier), ['issue_date' => '2098-12-15']);
         $invoiceItem = $this->purchaseInvoiceItem($invoice, $card, '10', 100);
         $pdo->prepare('UPDATE purchase_invoices p JOIN purchase_invoice_items i ON i.purchase_invoice_id = p.id
@@ -164,9 +169,10 @@ final class ClosingAcquisitionAuditTest extends StockTestCase
         self::assertSame('600.00', $draft['amount']);
         self::assertFalse($closing->state($supplier, $period)['can_start']);
         $cases->confirm($supplier, $caseId, null, $this->userId);
-        $pdo->prepare('UPDATE chart_of_accounts SET is_clearing=1 WHERE supplier_id=? AND account_code=?')->execute([$supplier, $transit]);
+        $pdo->prepare('UPDATE chart_of_accounts SET is_clearing=1 WHERE supplier_id=? AND LEFT(account_code, 3)=LEFT(?, 3)')->execute([$supplier, $transit]);
         $warnings = fn () => array_column((new ClosingRepository($this->db))->clearingAccountsWithBalance($supplier, '2098-12-31'), 'account_code');
         self::assertNotContains($transit, $warnings());
+        self::assertNotContains(substr($transit, 0, 3), $warnings());
         $amount = $pdo->prepare("UPDATE stock_acquisition_events SET amount=? WHERE supplier_id=? AND case_id=? AND kind='opening'");
         $amount->execute(['599.99', $supplier, $caseId]);
         self::assertContains($transit, $warnings());
@@ -216,6 +222,54 @@ final class ClosingAcquisitionAuditTest extends StockTestCase
         self::assertCount(0, $violations());
         $amount->execute(['599.99', $supplier, $caseId]);
         self::assertCount(1, $violations());
+    }
+
+    /** Doložená analytika nesmí zakrýt nedoložený zůstatek jiné analytiky ani se s ním vyrušit. */
+    #[DataProvider('undocumentedTransit')]
+    public function testUndocumentedTransitOnAnotherAnalyticStaysReported(array $entries, array $expected): void
+    {
+        [$supplier, , , $card] = $this->company();
+        $pdo = $this->db->pdo();
+        $this->transitAnalytic($supplier, '139.100');
+        $pdo->prepare("UPDATE chart_of_accounts SET is_clearing=1 WHERE supplier_id=? AND account_code='139'")->execute([$supplier]);
+        $invoice = $this->purchaseInvoice($supplier, $this->client($supplier), ['issue_date' => '2098-12-15']);
+        $invoiceItem = $this->purchaseInvoiceItem($invoice, $card, '10', 100);
+        $pdo->prepare('UPDATE purchase_invoices p JOIN purchase_invoice_items i ON i.purchase_invoice_id = p.id
+            SET p.total_without_vat = i.total_without_vat, p.total_vat = i.total_vat, p.total_with_vat = i.total_with_vat WHERE p.id = ?')
+            ->execute([$invoice]);
+        $posting = $this->container->get(PostingService::class);
+        $posting->postDocument($supplier, 'purchase_invoice', $invoice, $posting->buildFromPurchaseInvoice($supplier, $invoice),
+            ['entry_date' => '2098-12-15', 'posted_by' => $this->userId]);
+        $cases = $this->container->get(StockAcquisitionCases::class);
+        $draft = $cases->createDraft($supplier, 'transit', $invoiceItem, '2098-12-31', null, 'Přepravní doklad 100.', null, null, $this->userId);
+        $cases->confirm($supplier, (int) $draft['id'], null, $this->userId);
+        $warnings = fn (): array => array_column((new ClosingRepository($this->db))->clearingAccountsWithBalance($supplier, '2098-12-31'), 'bal', 'account_code');
+        self::assertSame([], $warnings());
+
+        $this->transitAnalytic($supplier, '139.200');
+        foreach ($entries as $code => $amount) {
+            $posting->postDocument($supplier, 'manual', null, [
+                ['account_code' => (string) $code, 'side' => $amount > 0 ? 'debit' : 'credit', 'amount' => abs($amount)],
+                ['account_code' => '548', 'side' => $amount > 0 ? 'credit' : 'debit', 'amount' => abs($amount)],
+            ], ['entry_date' => '2098-12-31', 'posted_by' => $this->userId]);
+        }
+        self::assertSame($expected, $warnings());
+    }
+
+    /** @return iterable<string, array{array<string,float>, array<string,float>}> */
+    public static function undocumentedTransit(): iterable
+    {
+        yield 'zůstatek na jiné analytice' => [['139.200' => 50.0], ['139.200' => 50.0]];
+        yield 'protizůstatek ruší celou syntetiku' => [['139.200' => -1000.0], ['139.200' => -1000.0]];
+        yield 'rozdíly obou analytik se vyruší' => [['139.100' => 100.0, '139.200' => -100.0], ['139.100' => 1100.0, '139.200' => -100.0]];
+    }
+
+    private function transitAnalytic(int $supplier, string $code): void
+    {
+        $this->db->pdo()->prepare(
+            "INSERT INTO chart_of_accounts (supplier_id, account_code, name, account_type, normal_side, is_synthetic, parent_id, is_active)
+             SELECT supplier_id, ?, 'Na cestě', account_type, normal_side, 0, id, 1 FROM chart_of_accounts WHERE supplier_id = ? AND account_code = ?"
+        )->execute([$code, $supplier, substr($code, 0, 3)]);
     }
 
     private function company(string $type = 'goods', bool $settlements = true): array
