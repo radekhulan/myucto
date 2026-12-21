@@ -24,8 +24,9 @@ use MyInvoice\Service\Bank\VariableSymbolNormalizer;
  * bank_transactions neexistuje). Spárované úhrady se sečtou a předvyplní do ř. 85/360
  * příštího přiznání resp. přehledu pojistného.
  *
- * DPFO respektuje zvláštní krácení podle podílu příjmů §6; hospodářský
- * rok u DPPO používá kalendářní splatnosti 15. 3./6./9./12.; QR platba se nepřidává
+ * DPFO respektuje zvláštní krácení podle podílu příjmů §6. Splatnosti DPPO jsou 15. den
+ * 3., 6., 9. a 12. měsíce ZDAŇOVACÍHO OBDOBÍ (§ 38a odst. 3 a 4 ZDP), u hospodářského roku
+ * se tedy posouvají s jeho začátkem ({@see PaidTaxAdvances::period()}); QR platba se nepřidává
  * (v systému neexistuje sdílený QR generátor k reuse).
  *
  * ZNÁMÁ MEZERA (adversariální review 2026-07, nález F2) — UZAVŘENO 2026-07 (párování dle
@@ -50,6 +51,7 @@ final class TaxAdvanceScheduleService
         private readonly Connection $db,
         private readonly TaxConstantsRepository $constants,
         private readonly TaxAdvanceOverrideRepository $overrides,
+        private readonly PaidTaxAdvances $paidAdvances,
     ) {}
 
     /**
@@ -112,6 +114,7 @@ final class TaxAdvanceScheduleService
     public function generateFromReturn(int $supplierId, int $year, string $type, ?int $sourceReturnId, array $computationResult): array
     {
         $periodYear = $year + 1;
+        $period = $this->paidAdvances->period($supplierId, $type, $periodYear);
         $ids = $this->supplierPaymentIdentifiers($supplierId);
         $out = ['tax' => 0, 'social' => 0, 'health' => 0];
 
@@ -119,15 +122,15 @@ final class TaxAdvanceScheduleService
             // #43/#42/#46: rozhodnutí FÚ (§174) má přednost před predikcí a žije nezávisle
             // na finalizaci přiznání. S rozsahem OD-DO může rok protínat víc rozhodnutí —
             // každé řídí svůj úsek, zbytek roku zůstává na predikci (§38a).
-            $overrides = $this->overrides->intersectingYear($supplierId, 'po', 'tax', $periodYear);
-            $rows = $this->buildTaxRows($computationResult, $periodYear, $ids['tax_vs'], $overrides);
+            $overrides = $this->overrides->intersectingPeriod($supplierId, 'po', 'tax', ...$period);
+            $rows = $this->buildTaxRows($computationResult, $periodYear, $period, $ids['tax_vs'], $overrides);
             $this->schedules->replacePlanned($supplierId, 'po', 'tax', $periodYear, $rows, $sourceReturnId);
             $out['tax'] = count($rows);
             return $out;
         }
 
-        $taxOverrides = $this->overrides->intersectingYear($supplierId, 'fo', 'tax', $periodYear);
-        $taxRows = $this->buildTaxRows($computationResult, $periodYear, $ids['tax_vs'], $taxOverrides);
+        $taxOverrides = $this->overrides->intersectingPeriod($supplierId, 'fo', 'tax', ...$period);
+        $taxRows = $this->buildTaxRows($computationResult, $periodYear, $period, $ids['tax_vs'], $taxOverrides);
         $this->schedules->replacePlanned($supplierId, 'fo', 'tax', $periodYear, $taxRows, $sourceReturnId);
         $out['tax'] = count($taxRows);
 
@@ -158,7 +161,7 @@ final class TaxAdvanceScheduleService
     }
 
     /**
-     * Předpisy §38a daně za kalendářní rok $periodYear — MERGE predikce (§38a) a rozhodnutí
+     * Předpisy §38a daně za zdaňovací období $period roku $periodYear — MERGE predikce (§38a) a rozhodnutí
      * FÚ (§174 DŘ) s rozsahem OD-DO (#43/#42/#46):
      *   - splatnost UVNITŘ rozsahu [effective_from, effective_to] některého rozhodnutí →
      *     výše + periodicita dle rozhodnutí ({@see buildTaxRowsFromOverride()});
@@ -175,10 +178,11 @@ final class TaxAdvanceScheduleService
      * daně / cizí platba se stejným VS = DIČ padnou mimo pásmo.
      *
      * @param array<string,mixed> $result
-     * @param list<array<string,mixed>> $overrides rozhodnutí protínající rok (intersectingYear)
+     * @param array{0:string,1:string} $period začátek a konec zdaňovacího období
+     * @param list<array<string,mixed>> $overrides rozhodnutí protínající období (intersectingPeriod)
      * @return list<array{seq_no:int,amount:float,due_date:string,variable_symbol:?string}>
      */
-    private function buildTaxRows(array $result, int $periodYear, ?string $vs, array $overrides = []): array
+    private function buildTaxRows(array $result, int $periodYear, array $period, ?string $vs, array $overrides = []): array
     {
         // Rozsahy účinnosti (pro potlačení predikce v úseku řízeném rozhodnutím). Prázdné
         // effective_from = -∞, NULL effective_to = +∞.
@@ -194,7 +198,7 @@ final class TaxAdvanceScheduleService
         $byDue = [];
         foreach ($overrides as $o) {
             $eff = (string) ($o['effective_from'] ?? '');
-            foreach ($this->buildTaxRowsFromOverride($periodYear, $vs, $o) as $r) {
+            foreach ($this->buildTaxRowsFromOverride($periodYear, $period, $vs, $o) as $r) {
                 $due = (string) $r['due_date'];
                 if (!isset($byDue[$due]) || $eff >= $byDue[$due]['eff']) {
                     $byDue[$due] = ['amount' => $r['amount'], 'eff' => $eff];
@@ -207,7 +211,7 @@ final class TaxAdvanceScheduleService
             $amounts[$due] = $info['amount'];
         }
         // Predikce jen tam, kde ji žádné rozhodnutí nepřebíjí (mimo všechny rozsahy).
-        foreach ($this->buildPredictedTaxRows($result, $periodYear) as $r) {
+        foreach ($this->buildPredictedTaxRows($result, $periodYear, $period) as $r) {
             $due = (string) $r['due_date'];
             if (isset($amounts[$due]) || $this->dateCoveredByRanges($due, $ranges)) {
                 continue;
@@ -231,14 +235,16 @@ final class TaxAdvanceScheduleService
 
     /**
      * Predikované předpisy §38a z přiznání (bez rozhodnutí FÚ) — regime semiannual/quarterly/
-     * none z DppoReturnCalculator, splatnosti 15. den, posun o lhůtu podání (filing_deadline).
-     * Vrací kandidáty vč. případného přetečení do roku Y+1 (jako dřív) — merge/párování si
-     * pak úseky pořeší dle rozsahů rozhodnutí a F3 kalendářního roku.
+     * none z DppoReturnCalculator, splatnosti 15. den, posun o lhůtu podání (filing_deadline;
+     * bez ní tři měsíce po začátku období). Vrací kandidáty vč. případného přetečení do
+     * následujícího období (jako dřív) — merge/párování si pak úseky pořeší dle rozsahů
+     * rozhodnutí a splatnosti v období.
      *
      * @param array<string,mixed> $result
+     * @param array{0:string,1:string} $period
      * @return list<array{due_date:string,amount:float}>
      */
-    private function buildPredictedTaxRows(array $result, int $periodYear): array
+    private function buildPredictedTaxRows(array $result, int $periodYear, array $period): array
     {
         $c = $this->constants->forYear($periodYear);
         $deadlines = (array) ($c['filing_deadlines'] ?? []);
@@ -253,15 +259,13 @@ final class TaxAdvanceScheduleService
 
         $paperDeadline = (string) ($deadlines['dpfo_paper'] ?? '04-01');
         $filingDeadline = (string) ($next['filing_deadline']
-            ?? CzechWorkingDays::deadlineFromMonthDay($periodYear, $paperDeadline));
+            ?? PaidTaxAdvances::deadlineFrom($period[0], $paperDeadline));
         $months = $regime === 'semiannual'
             ? (array) ($c['advance_semiannual_months'] ?? [6, 12])
             : (array) ($c['advance_quarterly_months'] ?? [3, 6, 9, 12]);
         $candidates = [];
-        foreach ([$periodYear, $periodYear + 1] as $candidateYear) {
-            foreach ($months as $month) {
-                $candidates[] = self::advanceDueDate($candidateYear, (int) $month, $dueDay);
-            }
+        foreach ([$period, PaidTaxAdvances::periodAfter($period[1])] as $candidatePeriod) {
+            array_push($candidates, ...self::advanceDueDates($candidatePeriod, $months, $dueDay));
         }
         $count = $regime === 'semiannual' ? 2 : 4;
         $dueDates = array_slice(
@@ -279,18 +283,19 @@ final class TaxAdvanceScheduleService
     /**
      * Předpisy §38a řízené jedním rozhodnutím FÚ (§174 DŘ) / ručním override — zdroj pravdy
      * pro výši, periodicitu i ROZSAH zálohového období [effective_from, effective_to].
-     * Emituje splatnosti kalendářního roku $periodYear UVNITŘ rozsahu:
+     * Emituje splatnosti zdaňovacího období $period UVNITŘ rozsahu:
      *   - `effective_from` = začátek období (den po lhůtě podání předchozího přiznání; u
      *     poradce 1. 7.) → žádná fantomová záloha před ním;
      *   - `effective_to` (#46) = konec období (včetně) → splatnost po něm už spadá zpět na
      *     predikci (řeší merge v {@see buildTaxRows()}); NULL = otevřený konec;
-     *   - jen kalendářní rok $periodYear → záloha splatná v roce Y+1 patří do bucketu roku
-     *     Y+1, ne sem (konzistentní s F3 v {@see pickTransaction()}).
+     *   - jen zdaňovací období $period → záloha splatná v dalším období patří do bucketu
+     *     následujícího roku, ne sem.
      *
+     * @param array{0:string,1:string} $period
      * @param array<string,mixed> $override tax_advance_overrides řádek
      * @return list<array{seq_no:int,amount:float,due_date:string,variable_symbol:?string}>
      */
-    private function buildTaxRowsFromOverride(int $periodYear, ?string $vs, array $override): array
+    private function buildTaxRowsFromOverride(int $periodYear, array $period, ?string $vs, array $override): array
     {
         $amount = round((float) ($override['amount'] ?? 0), 2);
         $periodicity = (string) ($override['periodicity'] ?? 'none');
@@ -309,8 +314,7 @@ final class TaxAdvanceScheduleService
         $effectiveTo = isset($override['effective_to']) && $override['effective_to'] !== null ? (string) $override['effective_to'] : '';
         $rows = [];
         $seq = 0;
-        foreach ($months as $month) {
-            $dueDate = self::advanceDueDate($periodYear, (int) $month, $dueDay);
+        foreach (self::advanceDueDates($period, $months, $dueDay) as $dueDate) {
             if ($effectiveFrom !== '' && $dueDate < $effectiveFrom) {
                 continue;
             }
@@ -328,13 +332,27 @@ final class TaxAdvanceScheduleService
     }
 
     /**
-     * Splatnost zálohy § 38a ZDP („do 15. dne měsíce") je lhůta: připadne-li na sobotu,
-     * neděli nebo svátek, končí nejbližší následující pracovní den (§ 33 odst. 4 DŘ),
-     * stejně jako lhůty výkazů skládané přes {@see CzechWorkingDays::deadline()}.
+     * Splatnosti záloh § 38a ZDP („do 15. dne N-tého měsíce zdaňovacího období") v období,
+     * vzestupně. Je to lhůta: připadne-li na sobotu, neděli nebo svátek, končí nejbližší
+     * následující pracovní den (§ 33 odst. 4 DŘ), stejně jako lhůty výkazů skládané přes
+     * {@see CzechWorkingDays::deadline()}. Měsíc po konci zkráceného období se vynechá.
+     *
+     * @param array{0:string,1:string} $period
+     * @param array<int|string,mixed> $months pořadová čísla měsíců období
+     * @return list<string>
      */
-    private static function advanceDueDate(int $year, int $month, int $day): string
+    private static function advanceDueDates(array $period, array $months, int $day): array
     {
-        return CzechWorkingDays::deadline($year, $month, $day);
+        $first = new \DateTimeImmutable(substr($period[0], 0, 7) . '-01');
+        $out = [];
+        foreach ($months as $month) {
+            $due = $first->modify('+' . ((int) $month - 1) . ' months');
+            if ($due->format('Y-m') <= substr($period[1], 0, 7)) {
+                $out[] = CzechWorkingDays::deadline((int) $due->format('Y'), (int) $due->format('n'), $day);
+            }
+        }
+        sort($out);
+        return $out;
     }
 
     /**
@@ -382,7 +400,7 @@ final class TaxAdvanceScheduleService
             if ($m < $effectiveMonth && $previousMonthly !== null) {
                 $amount = max($previousMonthly, $statutoryMinimum);
             }
-            // Splatnost pojistného se na rozdíl od záloh na daň ({@see advanceDueDate}) neposouvá:
+            // Splatnost pojistného se na rozdíl od záloh na daň ({@see advanceDueDates}) neposouvá:
             // § 33 odst. 4 DŘ upravuje daňové lhůty, pojistné řídí vlastní předpisy.
             if ($kind === 'health') {
                 // do 8. dne následujícího měsíce (prosinec → 8. 1. dalšího roku)
@@ -435,7 +453,11 @@ final class TaxAdvanceScheduleService
      * návrhů, které se ZÁMĚRNĚ nespárovaly (VS = DIČ sedí, ale částka neodpovídá predikci)
      * a čekají na ruční potvrzení — jejich předpis zůstává 'planned' a do součtů nevstupují.
      *
-     * @return array{matched:int,suggested:int,totals:array{tax:float,social:float,health:float},totals_uncertain:array{tax:float,social:float,health:float},details:list<array<string,mixed>>}
+     * Daňové zálohy se berou podle SPLATNOSTI ve zdaňovacím období, ne podle roku předpisu:
+     * záloha splatná 15. 3. roku Y+1 patří na daň roku Y+1, i když je v předpisech roku Y.
+     * `late` a `other_period` = zaplacené zálohy, které do součtu nepatří ({@see PaidTaxAdvances}).
+     *
+     * @return array{late:list<array<string,mixed>>,other_period:list<array<string,mixed>>,matched:int,suggested:int,totals:array{tax:float,social:float,health:float},totals_uncertain:array{tax:float,social:float,health:float},details:list<array<string,mixed>>}
      */
     public function matchPayments(int $supplierId, int $periodYear, string $type): array
     {
@@ -448,7 +470,8 @@ final class TaxAdvanceScheduleService
         // protistrana ČSSZ/ZP a unikátní VS).
         $expectedTaxPrefix = $type === 'po' ? self::FU_PREFIX_DPPO : self::FU_PREFIX_DPFO;
 
-        $candidates = $this->outgoingCandidates($supplierId, $periodYear);
+        $period = $this->paidAdvances->period($supplierId, $type, $periodYear);
+        $candidates = $this->outgoingCandidates($supplierId, $period);
         $usedTxIds = array_fill_keys($this->schedules->matchedTransactionIds($supplierId), true);
         $matched = 0;
         $suggested = 0;
@@ -459,9 +482,11 @@ final class TaxAdvanceScheduleService
                 continue;
             }
             $taxPrefix = $kind === 'tax' ? $expectedTaxPrefix : null;
-            $planned = $this->schedules->plannedForMatching($supplierId, $type, $kind, $periodYear);
+            $planned = $kind === 'tax'
+                ? $this->schedules->plannedTaxDueInPeriod($supplierId, $type, $periodYear, ...$period)
+                : $this->schedules->plannedForMatching($supplierId, $type, $kind, $periodYear);
             foreach ($planned as $schedule) {
-                $pick = $this->pickTransaction($candidates, $usedTxIds, $expectedVs, (string) $schedule['due_date'], (float) $schedule['amount'], $kind, $periodYear, $taxPrefix);
+                $pick = $this->pickTransaction($candidates, $usedTxIds, $expectedVs, (string) $schedule['due_date'], (float) $schedule['amount'], $kind, $taxPrefix);
                 if ($pick === null) {
                     continue;
                 }
@@ -500,12 +525,14 @@ final class TaxAdvanceScheduleService
             }
         }
 
-        $totals = $this->schedules->paidTotals($supplierId, $type, $periodYear);
+        $totals = $this->paidAdvances->totals($supplierId, $type, $periodYear);
         return [
             'matched' => $matched,
             'suggested' => $suggested,
             'totals' => $totals['exact'],
             'totals_uncertain' => $totals['uncertain'],
+            'late' => $totals['late'],
+            'other_period' => $totals['other_period'],
             'details' => $details,
         ];
     }
@@ -525,8 +552,8 @@ final class TaxAdvanceScheduleService
      *       spárovat, ale označit `confidence='uncertain'` — do automatického součtu
      *       nevstoupí, účetní ji potvrdí (žádná legitimní platba nezůstane tiše nespárovaná).
      *
-     * F3 (audit 2026-07): u daně §38a se kandidát omezuje na KALENDÁŘNÍ rok `periodYear`
-     * — předpis roku Y nesmí konzumovat zálohu splatnou v roce Y+1 (nesla by stejný VS).
+     * F3 (audit 2026-07): záloha splatná v dalším zdaňovacím období se sem nedostane,
+     * {@see matchPayments()} předává jen předpisy splatné v párovaném období.
      *
      * PÁROVÁNÍ DLE ÚČTU FÚ (2026-07): je-li `$expectedTaxPrefix` zadané (druh `tax`) a
      * kandidát MÁ evidovaný protiúčet (`counterparty_account`), musí jeho PŘEDČÍSLÍ sedět
@@ -539,7 +566,7 @@ final class TaxAdvanceScheduleService
      * @param string|null $expectedTaxPrefix očekávané předčíslí účtu FÚ (jen druh `tax`)
      * @return array{tx:array<string,mixed>,confidence:string,suggested:bool}|null
      */
-    private function pickTransaction(array $candidates, array $usedTxIds, string $expectedVs, string $dueDate, float $expectedAmount, string $kind, int $periodYear, ?string $expectedTaxPrefix = null): ?array
+    private function pickTransaction(array $candidates, array $usedTxIds, string $expectedVs, string $dueDate, float $expectedAmount, string $kind, ?string $expectedTaxPrefix = null): ?array
     {
         $due = \DateTimeImmutable::createFromFormat('!Y-m-d', substr($dueDate, 0, 10));
         if ($due === false) {
@@ -573,11 +600,6 @@ final class TaxAdvanceScheduleService
             }
             $posted = \DateTimeImmutable::createFromFormat('!Y-m-d', substr((string) $tx['posted_at'], 0, 10));
             if ($posted === false || $posted < $from || $posted > $to) {
-                continue;
-            }
-            // F3: záloha na daň roku periodYear musí padnout do TÉHOŽ kalendářního roku;
-            // platba z jiného roku (typicky Q1 splatná 15. 3. roku Y+1) patří jinému období.
-            if ($kind === 'tax' && (int) $posted->format('Y') !== $periodYear) {
                 continue;
             }
             $delta = abs($posted->getTimestamp() - $due->getTimestamp());
@@ -623,12 +645,13 @@ final class TaxAdvanceScheduleService
     }
 
     /**
-     * Odchozí bankovní pohyby (amount < 0) s VS patřící účtům supplera pro daný rok
-     * (+ leden následujícího roku kvůli prosincové zdravotní záloze splatné 8. 1.).
+     * Odchozí bankovní pohyby (amount < 0) s VS patřící účtům supplera pro dané období
+     * (+ tři měsíce po něm, mj. kvůli prosincové zdravotní záloze splatné 8. 1.).
      *
+     * @param array{0:string,1:string} $period
      * @return list<array<string,mixed>> každý s klíčem vs_key (kanonický VS)
      */
-    private function outgoingCandidates(int $supplierId, int $periodYear): array
+    private function outgoingCandidates(int $supplierId, array $period): array
     {
         $accounts = $this->supplierAccounts($supplierId);
         if ($accounts === []) {
@@ -643,7 +666,7 @@ final class TaxAdvanceScheduleService
                 AND bt.variable_symbol IS NOT NULL AND bt.variable_symbol <> ''
                 AND bt.posted_at BETWEEN ? AND ?"
         );
-        $stmt->execute([sprintf('%04d-01-01', $periodYear), sprintf('%04d-03-31', $periodYear + 1)]);
+        $stmt->execute([$period[0], (new \DateTimeImmutable($period[1]))->modify('+1 day +3 months -1 day')->format('Y-m-d')]);
 
         $out = [];
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
@@ -781,7 +804,7 @@ final class TaxAdvanceScheduleService
      */
     public function activeTaxOverride(int $supplierId, string $type, int $periodYear): ?array
     {
-        return $this->overrides->activeForYear($supplierId, $type, 'tax', $periodYear);
+        return $this->overrides->activeForPeriod($supplierId, $type, 'tax', ...$this->paidAdvances->period($supplierId, $type, $periodYear));
     }
 
     /**
@@ -981,9 +1004,13 @@ final class TaxAdvanceScheduleService
         return $this->schedules->resetToPlanned($supplierId, $id);
     }
 
-    /** Součty zaplacených záloh (exact/uncertain) pro předvyplnění přiznání. @return array{exact:array,uncertain:array} */
+    /**
+     * Zaplacené zálohy započitatelné na daň období ({@see PaidTaxAdvances::totals()}).
+     *
+     * @return array{exact:array{tax:float,social:float,health:float},uncertain:array{tax:float,social:float,health:float},late:list<array<string,mixed>>,other_period:list<array<string,mixed>>,filing_deadline:string}
+     */
     public function paidTotals(int $supplierId, string $type, int $periodYear): array
     {
-        return $this->schedules->paidTotals($supplierId, $type, $periodYear);
+        return $this->paidAdvances->totals($supplierId, $type, $periodYear);
     }
 }

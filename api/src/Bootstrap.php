@@ -670,6 +670,8 @@ final class Bootstrap
                 // v produkci tiše vynechal.
                 $c->get(\MyInvoice\Service\Accounting\Assets\DepreciationPostingService::class),
                 $c->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoDataProvider::class),
+                // Upozornění na zálohy zaplacené po lhůtě — bez bindu by se v produkci neukázalo.
+                $c->get(\MyInvoice\Service\Tax\Return\PaidTaxAdvances::class),
             ),
             // JMHZ transport — poslední dva argumenty jsou volitelné kvůli
             // testovacím dvojníkům (falešný VREP, mockovaný ledger), ale

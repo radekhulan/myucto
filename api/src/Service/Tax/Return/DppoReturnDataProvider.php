@@ -64,6 +64,8 @@ final class DppoReturnDataProvider
         // Nezaúčtované odpisy roku do projekce uzávěrky — volitelná ze stejného důvodu jako $closing.
         private readonly ?DepreciationPostingService $depreciationPreview = null,
         private readonly ?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoDataProvider $nonprofit = null,
+        // Zálohy nezapočtené na daň období (§ 38a odst. 1 ZDP), volitelná ze stejného důvodu.
+        private readonly ?PaidTaxAdvances $paidAdvances = null,
     ) {}
 
     /**
@@ -97,9 +99,13 @@ final class DppoReturnDataProvider
         $warnings = [];
         $bankAccounts = $this->bankAccounts($supplierId);
         $bankAccount = $this->pickBankAccount($bankAccounts, $inputs['bank_account_id'] ?? null, $warnings);
+        $advanceWarnings = $this->paidAdvances?->warnings($supplierId, 'po', $year) ?? [];
+        array_push($warnings, ...$advanceWarnings);
         if ($decree === '504') {
             if ($this->nonprofit === null) throw new TaxReturnException('nonprofit_dppo_provider_required', 'Výpočet504 vyžaduje úplný nativní zdroj podkladů.', 422);
-            return $this->nonprofit->gather($supplierId, $year, $inputs) + ['bank_accounts'=>$bankAccounts,'bank_account'=>$bankAccount,'legal_form'=>LossDeductionEligibility::legalForm($this->db->pdo(), $supplierId)];
+            $gathered = $this->nonprofit->gather($supplierId, $year, $inputs);
+            $gathered['warnings'] = [...(array) ($gathered['warnings'] ?? []), ...$advanceWarnings];
+            return $gathered + ['bank_accounts'=>$bankAccounts,'bank_account'=>$bankAccount,'legal_form'=>LossDeductionEligibility::legalForm($this->db->pdo(), $supplierId)];
         }
         $period = $this->periods->findByYear($supplierId, $year);
         // Osobní společnost (v.o.s., k.s.): část základu daně se daní u společníků ({@see PartnershipTaxShare}).

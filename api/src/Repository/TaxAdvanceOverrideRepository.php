@@ -29,16 +29,16 @@ final class TaxAdvanceOverrideRepository
                           effective_from, effective_to, amount, periodicity, note, source, created_at, updated_at';
 
     /**
-     * Účinný override pro daný KALENDÁŘNÍ rok/druh: rozhodnutí, jehož rozsah účinnosti
-     * [effective_from, effective_to] protíná rok $periodYear (nejnovější dle effective_from).
-     * Vrací null, když rok žádné rozhodnutí neprotíná → generování spadne zpět na predikci.
+     * Účinný override pro zdaňovací období [$from, $to] a druh: rozhodnutí, jehož rozsah
+     * účinnosti [effective_from, effective_to] období protíná (nejnovější dle effective_from).
+     * Vrací null, když období žádné rozhodnutí neprotíná → generování spadne zpět na predikci.
      *
      * Rozsah OD-DO (#46): effective_to = NULL znamená otevřený konec (do nekonečna). „Protíná
-     * rok" = effective_from <= 31. 12. daného roku AND (effective_to IS NULL OR >= 1. 1.).
+     * období" = effective_from <= konec období AND (effective_to IS NULL OR >= začátek).
      *
      * @return array<string,mixed>|null
      */
-    public function activeForYear(int $supplierId, string $type, string $kind, int $periodYear): ?array
+    public function activeForPeriod(int $supplierId, string $type, string $kind, string $from, string $to): ?array
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT ' . self::COLS . '
@@ -48,21 +48,18 @@ final class TaxAdvanceOverrideRepository
               ORDER BY effective_from DESC, id DESC
               LIMIT 1'
         );
-        $stmt->execute([
-            $supplierId, $type, $kind,
-            sprintf('%04d-12-31', $periodYear), sprintf('%04d-01-01', $periodYear),
-        ]);
+        $stmt->execute([$supplierId, $type, $kind, $to, $from]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row === false ? null : $this->cast($row);
     }
 
     /**
-     * VŠECHNA rozhodnutí, jejichž rozsah [effective_from, effective_to] protíná kalendářní
-     * rok $periodYear (generování předpisů — jeden rok může protínat víc rozhodnutí, každé
+     * VŠECHNA rozhodnutí, jejichž rozsah [effective_from, effective_to] protíná zdaňovací
+     * období [$from, $to] (generování předpisů — jedno období může protínat víc rozhodnutí, každé
      * pro svůj úsek). Řazeno chronologicky dle effective_from (novější úsek při překryvu
      * vyhrává až v generování). @return list<array<string,mixed>>
      */
-    public function intersectingYear(int $supplierId, string $type, string $kind, int $periodYear): array
+    public function intersectingPeriod(int $supplierId, string $type, string $kind, string $from, string $to): array
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT ' . self::COLS . '
@@ -71,10 +68,7 @@ final class TaxAdvanceOverrideRepository
                 AND effective_from <= ? AND (effective_to IS NULL OR effective_to >= ?)
               ORDER BY effective_from, id'
         );
-        $stmt->execute([
-            $supplierId, $type, $kind,
-            sprintf('%04d-12-31', $periodYear), sprintf('%04d-01-01', $periodYear),
-        ]);
+        $stmt->execute([$supplierId, $type, $kind, $to, $from]);
         return array_map([$this, 'cast'], $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 

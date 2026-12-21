@@ -304,10 +304,15 @@ final class TaxReturnRepository
 
         foreach ($map as $key => $field) {
             $value = (float) ($matchedFromBank[$key] ?? 0);
+            $existing = round((float) ($inputs[$field] ?? 0), 2);
             if ($value <= 0.0) {
+                // Evidence už žádnou zálohu nenese: dřívější předvyplnění zmizí, ruční údaj zůstane.
+                if (isset($inputs[$field . '_auto']) && PaidAdvancesPrefill::isEarlierPrefill($inputs, $field, 0.0, [])) {
+                    $newInputs[$field] = 0;
+                    unset($newInputs[$field . '_auto']);
+                }
                 continue;
             }
-            $existing = round((float) ($inputs[$field] ?? 0), 2);
             if (abs($existing - round($value, 2)) < 0.005) {
                 if (!isset($inputs[$field . '_auto']) && $existing > 0.0) {
                     $newInputs[$field . '_auto'] = $existing;
@@ -326,7 +331,8 @@ final class TaxReturnRepository
 
         if ($applied === []) {
             if ($newInputs !== $inputs) {
-                // Jen doplněná značka u hodnoty, která už sedí: bez ní by ji pozdější záloha nezvýšila.
+                // Doplněná značka u hodnoty, která už sedí (bez ní by ji pozdější záloha nezvýšila),
+                // nebo zrušené předvyplnění, které už evidence nedokládá.
                 $this->updateInputs($supplierId, $year, $type, $newInputs, (int) $row['row_version'], $variant, $variantSeq);
             }
             return ['applied' => [], 'skipped' => $skipped, 'conflict' => false];

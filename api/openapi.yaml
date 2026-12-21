@@ -37208,7 +37208,7 @@ paths:
       tags: [TaxReturn]
       summary: Spáruje bankovní platby s předpisy záloh
       responses:
-        '200': { description: "OK {matched_count}", content: { application/json: { schema: { type: object } } } }
+        '200': { description: "OK {matched, suggested, totals, totals_uncertain, late, other_period, details}. `totals.tax` = zálohy splatné ve zdaňovacím období a zaplacené do lhůty pro podání (§ 38a odst. 1 ZDP). `late` = zálohy zaplacené po této lhůtě, `other_period` = zálohy z předpisů roku splatné v jiném období; položky {due_date, paid_on, amount} se do součtu nezapočítávají.", content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: Nelze spárovat (chybí předpisy), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
