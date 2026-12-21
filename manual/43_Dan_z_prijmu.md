@@ -1190,7 +1190,13 @@ výpočtu** ukáže samostatně čtyři kroky se stavem a důvodem:
   jiná revize se stejným postavením chybou není. Odkaz vede do daňového posouzení.
 - **Návaznost na výkazy:** výsledek posouzení navazuje na řádek 62 výsledovky
   a podklady výpočtu DPPO jsou úplné. Úpravy, dary a snížení zadané v přiznání
-  ověří až výpočet přiznání, kde je také opravíte.
+  ověří až výpočet přiznání, kde je také opravíte. Je-li výsledek minulého roku stále ve
+  schvalovacím řízení (účet 931), rozvaha pro přiznání nejde sestavit a krok vyžaduje opravu.
+  Odkaz otevře uzávěrku období s kartou **Rozhodnutí o výsledku hospodaření**; vidí ho uživatel
+  s právem uzavírat období. Je-li předchozí rok v MyÚčtu, musí být schválený; výsledek převzatý
+  počátečními stavy prvního roku jde rozhodnout rovnou. Výsledek z převodu z vyhlášky 500 se
+  rozhoduje v detailu převodu. Karta v obou případech ukáže důvod a odkaz. Stejný důvod a odkaz ukáže i obrazovka **Daň z příjmů**.
+  Dokud přiznání nejde spočítat, chybí odhad doplatku DPPO i v přehledech a predikcích.
 
 Výpočet se zastaví na první chybě; kroky, ke kterým se nedostal, zůstanou
 neověřené. Chybějící právní profil a chybějící potvrzené posouzení se ale ukážou

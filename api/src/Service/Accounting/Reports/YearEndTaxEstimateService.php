@@ -9,6 +9,7 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\AccountingPeriodStatus;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\Tax\Return\DppoBooksFingerprint;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 
@@ -84,7 +85,7 @@ final class YearEndTaxEstimateService
 
         try {
             $preview = $this->taxReturns->previewReadOnly($supplierId, $fiscalYear, 'po');
-        } catch (TaxReturnException $e) {
+        } catch (TaxReturnException | NonprofitTaxAssessmentException $e) {
             return ['reason' => 'tax_unavailable', 'message' => $e->getMessage()] + $out;
         }
 

@@ -54,6 +54,7 @@ vi.mock('@/composables/useFormat', () => ({
   formatDate: (d: string | null | undefined) => String(d ?? ''),
 }))
 
+import { closingApi } from '@/api/closing'
 import PeriodClosing from '@/pages/accounting/PeriodClosing.vue'
 
 const ORDER_500 = [
@@ -241,6 +242,18 @@ describe('PeriodClosing.vue - daň z příjmů a odložená daň', () => {
     await select(wrapper, 'income_tax')
     expect(wrapper.find('[data-test="income-tax-unavailable"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="income-tax-unavailable-fix"]').exists()).toBe(false)
+  })
+
+  it('nevypořádaný výsledek 931 nabídne v kroku daně rovnou rozhodnutí o výsledku', async () => {
+    m.state.mockResolvedValue(makeState())
+    m.incomeTaxPreview.mockResolvedValue(taxPreview({ suggested_amount: null, suggested_source: null, has_finalized_return: false,
+      suggested_unavailable: { code: 'statement_result_pending_approval_unresolved', message: 'Synthetic pending result' } }))
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    await select(wrapper, 'income_tax')
+    await wrapper.get('[data-test="income-tax-unavailable-decision"]').trigger('click')
+    await flushPromises()
+    expect(vi.mocked(closingApi.profitDistributionPreview)).toHaveBeenCalledWith(1)
   })
 
   it('neplatné volby přiznání řeší proklikem do přiznání, ne do posouzení 504', async () => {

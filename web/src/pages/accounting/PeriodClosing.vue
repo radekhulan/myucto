@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, RouterLink, type RouteLocationRaw } from 'vue-router'
 import { accountingApi, postingErrorI18nKey, type ChartAccount } from '@/api/accounting'
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
+import { PENDING_RESULT_CODE } from '@/utils/resultDecisionLink'
 import {
   closingApi,
   type ClosingState,
@@ -154,6 +155,12 @@ async function load() {
 onMounted(async () => {
   await load()
   try { accounts.value = await accountingApi.listAccounts() } catch { accounts.value = [] }
+  // Proklik z přiznání nebo připravenosti DPPO (resultDecisionLink): kartu rozhodnutí rovnou otevřít a ukázat.
+  // Jen dokud je rok cílem rozhodnutí; schválený rok by nabídl rozhodnutí o svém vlastním výsledku.
+  if (route.query?.decision === '1' && state.value) {
+    if (['open', 'closing'].includes(state.value.period.status)) await revealProfitDistribution()
+    else decisionTargetClosed.value = true
+  }
 })
 
 onActivated(() => { if (state.value?.stock_method === 'A') void load() })
@@ -824,6 +831,11 @@ const pdSum = computed(() => pdAllocations.value.reduce((s, a) => s + (Number(a.
 const pdRemaining = computed(() => Math.abs(pdPreview.value?.available_profit ?? 0) - pdSum.value)
 
 const profitDistributionCard = ref<HTMLElement | null>(null)
+// Proč rozhodnutí teď zapsat nejde (předchozí rok není schválený, výsledek přišel převodem rámce); zůstává na kartě, toast by zmizel.
+const pdBlocked = ref<{ message: string; label: string; to: RouteLocationRaw } | null>(null)
+// Proklik z přiznání do roku, který už cílem rozhodnutí být nemůže. Platí stav při příchodu: kdo rozhodnutí
+// zapíše a rok pak uzavře, výtku vidět nemá.
+const decisionTargetClosed = ref(false)
 async function revealProfitDistribution() {
   if (!showProfitDistribution.value) await openProfitDistribution()
   await nextTick()
@@ -832,6 +844,7 @@ async function revealProfitDistribution() {
 
 async function openProfitDistribution() {
   showProfitDistribution.value = true
+  pdBlocked.value = null
   try {
     const preview = await closingApi.profitDistributionPreview(periodId)
     if (preview.accounting_framework === 'cz_504') {
@@ -846,7 +859,12 @@ async function openProfitDistribution() {
       pdAllocations.value = [{ account_code: pdPreview.value.is_loss ? '429' : '428', amount: 0, kind: pdPreview.value.is_loss ? 'loss_coverage' : 'retained' }]
     }
   } catch (e: any) {
-    handleApiError(e)
+    const code = apiErrorCode(e)
+    if (code === 'profit_distribution_requires_approved_period') {
+      pdBlocked.value = { message: apiErrorMessage(e), label: t('accounting.closing.profit_distribution.open_periods'), to: { name: 'accounting-periods' } }
+    } else if (code === 'accounting_framework_transition_not_supported') {
+      pdBlocked.value = { message: t('accounting.closing.profit_distribution.after_conversion'), label: t('accounting.closing.profit_distribution.open_conversion'), to: { name: 'accounting-framework-conversion' } }
+    } else handleApiError(e)
     showProfitDistribution.value = false
   }
 }
@@ -1883,6 +1901,10 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                     {{ t('accounting.closing.income_tax.return_inputs_fix') }}
                   </RouterLink>
                 </template>
+                <button v-else-if="incomeTaxPreview.suggested_unavailable.code === PENDING_RESULT_CODE" type="button" data-test="income-tax-unavailable-decision" class="whitespace-nowrap" :class="btnOutline('primary')" @click="revealProfitDistribution">
+                  <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.coin" /></svg>
+                  {{ t('accounting.closing.profit_distribution.open') }}
+                </button>
                 <template v-else-if="incomeTaxPreview.suggested_unavailable.code.startsWith('nonprofit_') && auth.can('accounting')">
                   <p class="text-sm" data-test="income-tax-unavailable-hint">{{ t(incomeTaxPreview.suggested_unavailable.code === 'nonprofit_dppo_sources_incomplete'
                     ? 'accounting.closing.income_tax.nonprofit_sources_hint' : 'accounting.closing.income_tax.nonprofit_assessment_hint') }}</p>
@@ -2284,6 +2306,14 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
       </div>
     </div>
 
+    <div v-if="decisionTargetClosed" data-test="decision-target-closed" class="bg-warning-50 border border-warning-500/40 rounded-md p-3 mt-4 text-sm space-y-2">
+      <p>{{ t('accounting.closing.profit_distribution.target_closed') }}</p>
+      <RouterLink :to="{ name: 'accounting-periods' }" :class="[btnOutline('primary'), 'whitespace-nowrap']">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+        {{ t('accounting.closing.profit_distribution.open_periods') }}
+      </RouterLink>
+    </div>
+
     <!-- D10) Rozdělení výsledku hospodaření (nad approved/open/closing obdobím).
          `closing` je tu schválně: kdo zahájil uzávěrku dřív, než rozdělil loňský výsledek,
          se jinak zasekne — uzavření knih blokuje precheck a přerušit uzávěrku po prvních
@@ -2301,6 +2331,13 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
         </button>
       </div>
 
+      <div v-if="pdBlocked" data-test="profit-distribution-blocked" class="bg-warning-50 border border-warning-500/40 rounded-md p-3 text-sm space-y-2">
+        <p>{{ pdBlocked.message }}</p>
+        <RouterLink :to="pdBlocked.to" :class="[btnOutline('primary'), 'whitespace-nowrap']">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+          {{ pdBlocked.label }}
+        </RouterLink>
+      </div>
       <ResultDecision504 v-if="showProfitDistribution && pd504Preview" :period-id="periodId" :initial="pd504Preview" :can-write="auth.canWrite('accounting.periods.close')" @updated="load" />
       <template v-if="showProfitDistribution && pdPreview">
         <div class="text-sm flex flex-wrap gap-x-6 gap-y-1">

@@ -49,6 +49,7 @@ require __DIR__ . '/../vendor/autoload.php';
     '*/api/src/Service/Tenant/PublicTenantGuard.php',
     '*/api/src/Service/WorkReport/WorkReportLinkService.php',
     '*/api/src/Service/Tax/Nonprofit/Authoritative/J6CurrentProviderFactory.php',
+    '*/api/src/Service/Tax/Return/TaxReturnService.php',
     '*/api/src/Repository/RecurringTemplateRepository.php',
     '*/api/src/Service/Invoice/RecurringInvoiceGenerator.php',
     '*/api/src/Service/Invoice/RecurringPriceListService.php',

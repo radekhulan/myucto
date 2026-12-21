@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Accounting\Obligations;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Report\CzechWorkingDays;
 use MyInvoice\Service\Report\VatClassificationMapper;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 use MyInvoice\Service\Vat\VatStatusService;
@@ -429,8 +430,10 @@ final class ExistingObligationSourceService
         }
         try {
             $preview = $this->taxReturns->balanceDueReadOnly($supplierId, $year, 'po');
-        } catch (TaxReturnException $e) {
-            if (!in_array($e->errorCode, ['dppo_accounting_framework_not_supported','nonprofit_dppo_ruleset_not_supported'], true)) {
+        } catch (TaxReturnException | NonprofitTaxAssessmentException $e) {
+            // Přiznání, které zatím nejde spočítat (nevypořádaný výsledek 931, chybějící posouzení, nepodporovaný
+            // rámec), nemá odhad doplatku. Důvod ukazuje Daň z příjmů, přehledy kvůli němu nesmí spadnout.
+            if ($e->httpStatus >= 500) {
                 throw $e;
             }
             return null;

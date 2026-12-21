@@ -154,6 +154,18 @@ describe('Nonprofit DPPO workspace', () => {
   expect(w.text()).toContain('Synthetic outage')
   w.unmount()
  })
+ it('links a pending prior-year result to the result decision in the period closing', async () => {
+  const steps = ['sources', 'legal_profile', 'profile_match', 'return_data'].map(step => step === 'return_data' ? { step, status: 'failed', code: 'statement_result_pending_approval_unresolved', message: 'Synthetic pending result' } : { step, status: 'ok', code: null, message: null })
+  api.readiness.mockResolvedValueOnce({ period, capabilities: { ...legal().capabilities, readiness_checked: true, readiness_steps: steps, preparation_findings: [{ code: 'statement_result_pending_approval_unresolved', message: 'Synthetic pending result' }] } })
+  const w = render(); await flushPromises()
+  await w.get('[data-action=check-readiness]').trigger('click'); await flushPromises()
+  const step = w.get('[data-test=readiness-steps] li[data-step=return_data]')
+  expect(JSON.parse(step.get('[data-test=readiness-link]').attributes('data-to')!)).toEqual({ name: 'accounting-period-closing', params: { id: '7' }, query: { decision: '1' } })
+  await w.setProps({ canManage: false })
+  expect(w.get('[data-test=readiness-steps] li[data-step=return_data]').find('[data-test=readiness-link]').exists()).toBe(false)
+  expect(w.text()).toContain('Synthetic pending result')
+  w.unmount()
+ })
  it('gives no statement link for return data and hides unevaluated steps behind a general reason', async () => {
   const pending = ['sources', 'legal_profile', 'profile_match', 'return_data'].map(step => ({ step, status: 'not_evaluated', code: null, message: null }))
   const returnData = pending.map(step => step.step === 'return_data' ? { ...step, status: 'failed', code: 'nonprofit_dppo_statement_reconciliation_failed', message: 'Synthetic statement mismatch' } : { ...step, status: 'ok' })

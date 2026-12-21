@@ -36865,7 +36865,7 @@ paths:
                       - $ref: '#/components/schemas/TaxReturnSnapshotMetadata'
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '422': { description: "Podklady504 nejsou úplné nebo průkazné; je nutné potvrdit právní profil a aktuální J6.", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: "Podklady504 nejsou úplné nebo průkazné (nonprofit_dppo_*: je nutné potvrdit právní profil a aktuální J6), nebo nejde sestavit výkaz504 (statement_*). Kód statement_result_pending_approval_unresolved znamená, že výsledek minulého roku je na účtu 931 a čeká na rozhodnutí; statement_account_unmapped uvádí v hlášce číslo účtu.", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/inputs:
     parameters:
@@ -36961,6 +36961,7 @@ paths:
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: Přiznání bylo mezitím změněno (row_version nesedí), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'Neplatné vstupy, podklady504 nejsou úplné nebo nejde sestavit výkaz504 (nonprofit_dppo_*, statement_*; viz GET přiznání). Vstupy se neuloží.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/finalize:
     parameters:
@@ -36996,7 +36997,7 @@ paths:
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: Přiznání není v konceptu / row_version nesedí, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '422': { description: 'prefinalize_blocked: nesplněná blokující předfinalizační kontrola (severity blocker), případně jiná obsahová chyba výpočtu', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'prefinalize_blocked: nesplněná blokující předfinalizační kontrola (severity blocker), případně jiná obsahová chyba výpočtu včetně nesestavitelného výkazu504 (statement_*)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '413': { description: 'database_packet_limit: databáze nepřijala tak velké přiznání (max_allowed_packet)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/reopen:
@@ -37048,6 +37049,7 @@ paths:
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { description: 'Podklady504 nejsou úplné nebo nejde sestavit výkaz504 (nonprofit_dppo_*, statement_*; viz GET přiznání)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/xml/preview:
     parameters:
@@ -54145,7 +54147,7 @@ components:
               items: { type: object }
             readiness_steps:
               type: array
-              description: Kroky připravenosti DPPO 504 v pořadí výpočtu; bez kontroly připravenosti všechny not_evaluated.
+              description: Kroky připravenosti DPPO 504 v pořadí výpočtu; bez kontroly připravenosti všechny not_evaluated. Nejde-li sestavit výkaz 504, selže krok return_data s kódem výkazu, například statement_result_pending_approval_unresolved (výsledek minulého roku na účtu 931 čeká na rozhodnutí).
               items:
                 type: object
                 required: [step, status, code, message]
