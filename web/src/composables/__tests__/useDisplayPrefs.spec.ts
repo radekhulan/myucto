@@ -1,12 +1,14 @@
-import { describe, expect, it } from 'vitest'
-import { DISPLAY_DEFAULTS, resolveDisplayPrefs } from '@/composables/useDisplayPrefs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DISPLAY_DEFAULTS, initialStatementView, resolveDisplayPrefs, setLoadedDisplayPrefs } from '@/composables/useDisplayPrefs'
+
+vi.mock('@/composables/useUserPrefs', () => ({ ensurePrefsLoaded: async () => undefined }))
 
 describe('resolveDisplayPrefs', () => {
   it('bez uložených předvoleb vrací výchozí nastavení aplikace', () => {
     expect(resolveDisplayPrefs(null)).toEqual(DISPLAY_DEFAULTS)
     expect(DISPLAY_DEFAULTS).toMatchObject({
       posting_open: false, dimensions_open: false, preview_open: true, preview_placement: 'side',
-      statement_hide_zero: true, statement_analytics: true, statement_unit: 'czk', estimate_open: true,
+      statement_hide_zero: true, statement_analytics: true, statement_unit: 'czk', statement_view: 'statement', estimate_open: true,
       statement_accrual_spread: true, statement_inventory_valuation: true,
     })
   })
@@ -28,5 +30,25 @@ describe('resolveDisplayPrefs', () => {
     expect(resolved.preview_open).toBe(false)
     expect(resolved.statement_accrual_spread).toBe(false)
     expect(resolved.estimate_open).toBe(false)
+  })
+})
+
+describe('initialStatementView', () => {
+  afterEach(() => setLoadedDisplayPrefs(null))
+
+  it('bez předvolby otevře výkaz, s předvolbou záložku po účtech', async () => {
+    expect(await initialStatementView({})).toBe('statement')
+    setLoadedDisplayPrefs({ statement_view: 'accounts' })
+    expect(await initialStatementView({})).toBe('accounts')
+    setLoadedDisplayPrefs({ statement_view: 'jinak' as 'accounts' })
+    expect(await initialStatementView({})).toBe('statement')
+  })
+
+  it('adresa má před předvolbou přednost', async () => {
+    setLoadedDisplayPrefs({ statement_view: 'accounts' })
+    expect(await initialStatementView({ view: 'statement' })).toBe('statement')
+    expect(await initialStatementView({ scope: 'micro' })).toBe('statement')
+    setLoadedDisplayPrefs({ statement_view: 'statement' })
+    expect(await initialStatementView({ view: 'accounts' })).toBe('accounts')
   })
 })

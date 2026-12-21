@@ -50,6 +50,8 @@ export interface DisplayPrefs {
   statement_analytics?: boolean
   /** Jednotky rozvahy a výsledovky. */
   statement_unit?: 'czk' | 'thousands'
+  /** Záložka, na které se rozvaha a výsledovka otevřou: výkaz, nebo po účtech (702/710). */
+  statement_view?: 'statement' | 'accounts'
   /** Odhad do konce roku: rozpad rozbalený. */
   estimate_open?: boolean
   /** Výkazy: průběžné časové rozlišení a odpisy zapnuté, dokud ho uživatel na výkazu sám nepřepne. */

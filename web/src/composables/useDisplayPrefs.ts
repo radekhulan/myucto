@@ -31,6 +31,7 @@ export const DISPLAY_DEFAULTS: ResolvedDisplayPrefs = {
   statement_hide_zero: true,
   statement_analytics: true,
   statement_unit: 'czk',
+  statement_view: 'statement',
   estimate_open: true,
   statement_accrual_spread: true,
   statement_inventory_valuation: true,
@@ -45,6 +46,7 @@ export function resolveDisplayPrefs(stored: DisplayPrefs | null | undefined): Re
   }
   if (src.preview_placement === 'side' || src.preview_placement === 'below') out.preview_placement = src.preview_placement
   if (src.statement_unit === 'czk' || src.statement_unit === 'thousands') out.statement_unit = src.statement_unit
+  if (src.statement_view === 'statement' || src.statement_view === 'accounts') out.statement_view = src.statement_view
   return out
 }
 
@@ -82,4 +84,15 @@ export function useDisplayDefault<K extends keyof ResolvedDisplayPrefs>(
     onLateChange?.(next)
   })
   return value
+}
+
+/**
+ * Záložka, na které se otevře rozvaha a výsledovka. Přednost má adresa (odkaz, záložka
+ * prohlížeče, obnovení stránky); bez ní platí předvolba. Rozsah v adrese patří jen k výkazu.
+ */
+export async function initialStatementView(query: { view?: unknown; scope?: unknown }): Promise<'statement' | 'accounts'> {
+  if (query.view === 'accounts' || query.view === 'statement') return query.view
+  if (typeof query.scope === 'string') return 'statement'
+  await displayPrefsReady()
+  return resolveDisplayPrefs(storedDisplayPrefs.value).statement_view
 }

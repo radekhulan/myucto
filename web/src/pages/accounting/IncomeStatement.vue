@@ -37,7 +37,7 @@ import StatementChecksNote from '@/components/accounting/StatementChecksNote.vue
 import { useAccrualSpread } from '@/composables/useAccrualSpread'
 import { useInventoryValuation } from '@/composables/useInventoryValuation'
 import { useStatementLayout } from '@/composables/useStatementLayout'
-import { useDisplayDefault } from '@/composables/useDisplayPrefs'
+import { initialStatementView, useDisplayDefault } from '@/composables/useDisplayPrefs'
 
 const { t, locale } = useI18n()
 const toast = useToast()
@@ -146,7 +146,7 @@ function onShowAnalytics(value: boolean) {
 function switchView(next: 'statement' | 'accounts') {
   if (view.value === next) return
   view.value = next
-  void router.replace({ query: next === 'accounts' ? { ...route.query, view: 'accounts' } : { ...route.query, view: undefined } })
+  void router.replace({ query: { ...route.query, view: next } })
   void load()
 }
 
@@ -259,7 +259,7 @@ onMounted(async () => {
   const def = open.length
     ? open.reduce((a, b) => (b.fiscal_year > a.fiscal_year ? b : a))
     : periods.value[0]
-  if (route.query.view === 'accounts') view.value = 'accounts'
+  view.value = await initialStatementView(route.query)
   if (def) {
     filters.period_id = def.id
     await load()

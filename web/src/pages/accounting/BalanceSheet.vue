@@ -38,7 +38,7 @@ import StatementChecksNote from '@/components/accounting/StatementChecksNote.vue
 import { useAccrualSpread } from '@/composables/useAccrualSpread'
 import { useInventoryValuation } from '@/composables/useInventoryValuation'
 import { useStatementLayout } from '@/composables/useStatementLayout'
-import { useDisplayDefault } from '@/composables/useDisplayPrefs'
+import { initialStatementView, useDisplayDefault } from '@/composables/useDisplayPrefs'
 
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -193,7 +193,7 @@ async function load() {
       from: selectedPeriod.value?.starts_on ?? '',
       to: filters.as_of || selectedPeriod.value?.ends_on || '',
       ...(filters.scope !== 'auto' ? { scope: filters.scope } : {}),
-      ...(view.value === 'accounts' ? { view: 'accounts' } : {}),
+      view: view.value,
       ...(filters.dimension_value_ids.length > 0 ? {
         dimension_value_id: dimensionValueIdsParam(filters.dimension_value_ids),
         dimension_descendants: filters.dimension_descendants ? '1' : '0',
@@ -287,7 +287,7 @@ onMounted(async () => {
     rangeAdjusted.value = !!fromQuery && !!toQuery && !queryPeriod
     filters.period_id = selectedPeriod.id
     if (typeof q.scope === 'string' && ['auto', 'full', 'small', 'micro'].includes(q.scope)) filters.scope = q.scope as StatementScope
-    if (q.view === 'accounts') view.value = 'accounts'
+    view.value = await initialStatementView(q)
     if (toQuery && toQuery >= selectedPeriod.starts_on && toQuery <= selectedPeriod.ends_on) filters.as_of = toQuery
     filters.dimension_value_ids = parseDimensionValueIds(q.dimension_value_id)
     filters.dimension_descendants = q.dimension_descendants !== '0'

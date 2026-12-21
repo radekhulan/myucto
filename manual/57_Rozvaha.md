@@ -74,7 +74,7 @@ Následující členění a název **Účet 702 (po účtech)** platí pro ráme
 V rámci 504 se odpovídající záložka jmenuje **Průběžný účetní přehled**
 a používá členění tohoto rámce.
 
-1. Otevřete `Účetnictví → Rozvaha` a zvolte záložku **Účet 702 (po účtech)**.
+1. Otevřete `Účetnictví → Rozvaha` a zvolte záložku **Účet 702 (po účtech)**. Používáte-li ji častěji než výkaz, nastavte v **Předvolbách zobrazení** volbu **Výchozí záložka výkazů** na **Po účtech**. Platí i pro výsledovku.
 2. Nastavte **Rozvahový den**. Rozsah výkazu se tu nepoužívá. Pro stav jako po uzávěrce k rozvahovému dni zaškrtněte **Průběžné časové rozlišení a odpisy** ([§ 58.7.7](58_Vysledovka_druhova.md#5877-prubezne-casove-rozliseni-a-odpisy)).
 3. V otevřeném roce si nahoře přečtěte souhrn: výsledek k rozvahovému dni, zvýrazněný zaúčtovaný výsledek do konce období a odhad před a po zdanění.
 4. Projděte strany **Aktiva** a **Pasiva**. Přepínačem **Rozložení** zvolte **Vedle sebe** nebo **Pod sebou**. Přepínač **Zobrazit analytiky** analytiky skryje, **Skrýt nulové účty** schová účty bez zůstatku a pohybu. Kliknutím na šipku u třídy nebo syntetického účtu jeho řádky sbalíte.

@@ -44,7 +44,7 @@ Následující skupiny a název **Účet 710 (po účtech)** platí pro rámec 5
 V rámci 504 zvolte **Průběžný účetní přehled**; jeho členění odpovídá
 nevýdělečné organizaci, včetně hlavní a hospodářské činnosti.
 
-1. Otevřete `Účetnictví → Výkaz zisku a ztráty` a zvolte záložku **Účet 710 (po účtech)**.
+1. Otevřete `Účetnictví → Výkaz zisku a ztráty` a zvolte záložku **Účet 710 (po účtech)**. Aby se otevřela rovnou, nastavte v **Předvolbách zobrazení** volbu **Výchozí záložka výkazů** na **Po účtech**.
 2. V otevřeném roce si nahoře přečtěte souhrn: **Výsledek hospodaření k** datu výkazu, zvýrazněný **Zaúčtovaný VH do** konce období a odhad před zdaněním a po zdanění. Klientce posílejte zaúčtovaný výsledek do konce období nebo výsledek s volbou **Průběžné časové rozlišení a odpisy**, ne holý výsledek k datu ([§ 58.7.6](#5876-vysledovka-po-uctech)).
 3. Pro stav jako po uzávěrce k datu výkazu zaškrtněte **Průběžné časové rozlišení a odpisy**, u firmy se skladem účtovaným způsobem B také **Průběžné ocenění zásob**. Upravené účty jsou označené a vysvětlené pod tabulkou ([§ 58.7.7](#5877-prubezne-casove-rozliseni-a-odpisy), [§ 58.7.8](#5878-prubezne-oceneni-zasob)).
 4. Projděte skupiny **Provozní činnost**, **Finanční činnost**, **Daň z příjmů** a **Převod podílu na výsledku hospodaření společníkům**. Přepínačem **Rozložení** zvolte náklady a výnosy **Vedle sebe** nebo **Pod sebou**.

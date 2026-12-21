@@ -77,8 +77,10 @@ function resetAppearance(): void {
 
 type BoolKey = 'posting_open' | 'dimensions_open' | 'preview_open' | 'statement_hide_zero' | 'statement_analytics' | 'estimate_open' | 'statement_accrual_spread' | 'statement_inventory_valuation'
 
+type ChoiceKey = 'preview_placement' | 'statement_unit' | 'statement_view'
+
 interface ToggleRow { key: BoolKey; label: string; hint: string }
-interface ChoiceRow<K extends 'preview_placement' | 'statement_unit'> {
+interface ChoiceRow<K extends ChoiceKey> {
   key: K
   label: string
   hint: string
@@ -93,7 +95,7 @@ const sections = computed(() => [
       { key: 'posting_open', label: t('display_prefs.posting_open'), hint: t('display_prefs.posting_open_hint') },
       { key: 'dimensions_open', label: t('display_prefs.dimensions_open'), hint: t('display_prefs.dimensions_open_hint') },
     ] as ToggleRow[],
-    choices: [] as ChoiceRow<'preview_placement' | 'statement_unit'>[],
+    choices: [] as ChoiceRow<ChoiceKey>[],
   },
   {
     key: 'preview',
@@ -109,7 +111,7 @@ const sections = computed(() => [
         { value: 'side', label: t('display_prefs.preview_placement_side') },
         { value: 'below', label: t('display_prefs.preview_placement_below') },
       ],
-    }] as ChoiceRow<'preview_placement' | 'statement_unit'>[],
+    }] as ChoiceRow<ChoiceKey>[],
   },
   {
     key: 'statements',
@@ -122,6 +124,14 @@ const sections = computed(() => [
       { key: 'estimate_open', label: t('display_prefs.estimate_open'), hint: t('display_prefs.estimate_open_hint') },
     ] as ToggleRow[],
     choices: [{
+      key: 'statement_view',
+      label: t('display_prefs.statement_view'),
+      hint: t('display_prefs.statement_view_hint'),
+      options: [
+        { value: 'statement', label: t('display_prefs.statement_view_statement') },
+        { value: 'accounts', label: t('display_prefs.statement_view_accounts') },
+      ],
+    }, {
       key: 'statement_unit',
       label: t('display_prefs.statement_unit'),
       hint: t('display_prefs.statement_unit_hint'),
@@ -129,7 +139,7 @@ const sections = computed(() => [
         { value: 'czk', label: t('reports.unit_czk') },
         { value: 'thousands', label: t('reports.unit_thousands') },
       ],
-    }] as ChoiceRow<'preview_placement' | 'statement_unit'>[],
+    }] as ChoiceRow<ChoiceKey>[],
   },
 ])
 

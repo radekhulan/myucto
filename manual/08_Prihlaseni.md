@@ -247,6 +247,7 @@ rozpadem odhadu do konce roku.
 | Rozbalovat sekci Dimenze v detailu dokladů | Dimenze hlavičky dokladu jsou na detailu faktury hned vidět. Chybí-li povinná dimenze, sekce se rozbalí vždy. |
 | Otevírat náhled automaticky | Náhled originálu (PDF) se v detailu a editoru přijaté a vydané faktury a pokladního dokladu otevře sám. |
 | Umístění náhledu | **Vedle formuláře**, nebo **Pod formulářem**. Když se náhled vedle formuláře nevejde, ukáže se pod ním. |
+| Výchozí záložka výkazů | Na které záložce se rozvaha a výsledovka otevřou z nabídky: **Výkaz**, nebo **Po účtech** (účet 702 a 710, u vyhlášky 504 průběžný účetní přehled). |
 | Jednotky výkazu | V jakých jednotkách (**Kč**, nebo **tis. Kč**) se otevře rozvaha a výsledovka. |
 | Skrýt nulové účty, Zobrazit analytiky | Výchozí stav přepínačů v pohledu **Po účtech** rozvahy a výsledovky. |
 | Průběžné časové rozlišení a odpisy | Výchozí stav přepínače ve výkazu a v pohledu **Po účtech**. |
