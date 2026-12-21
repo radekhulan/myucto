@@ -831,8 +831,9 @@ zvýrazněný jako varování. Neskladová karta stav nemá.
 
 **Rychlé zadávání z klávesnice.** Do popisu napište kód nebo název, šipkami vyberte kartu
 a potvrďte Enterem. Kurzor skočí do **Množství** s označenou hodnotou, takže číslo rovnou
-přepíšete. Enter v množství přejde na popis dalšího řádku, za posledním řádkem přidá nový.
-Enter v množství fakturu neuloží, uložení zůstává na Ctrl+S (macOS Cmd+S) a tlačítku.
+přepíšete. Enter v množství, ceně, slevě i částce celkem přejde na popis dalšího řádku,
+za posledním řádkem přidá nový. Enter v položce fakturu neuloží, uložení zůstává na Ctrl+S
+(macOS Cmd+S) a tlačítku.
 Enter v popisu bez otevřené nabídky zalomí řádek textu, Shift+Enter ho zalomí vždy,
 i když je nabídka karet otevřená. Prázdný řádek navíc se při uložení sám vynechá.
 
@@ -1693,7 +1694,7 @@ schvalovacím e-mailu i na schvalovací stránce zákazník vidí obě části a
 ### 15.9.11 Tipy
 
 - Ctrl+S (macOS Cmd+S) kdykoli uloží rozpracovanou fakturu jako koncept.
-- Enter v množství přejde na další řádek položek (za posledním přidá nový), viz
+- Enter v množství, ceně, slevě i částce celkem přejde na další řádek položek (za posledním přidá nový), viz
   [§ 15.9.3](#1593-polozky).
 - Klonování zachová položky i výkaz víceprací, datum se aktualizuje na dnešní, popis položky
   posune měsíc.

@@ -2239,11 +2239,11 @@ function convertToTextItem(index: number) {
 }
 
 /**
- * Enter v množství: popis dalšího řádku, za posledním řádkem nový řádek. Formulář
- * se Enterem z množství neukládá (dřív implicitní submit); uložení zůstává na Ctrl+S
- * a tlačítku. Prázdný řádek navíc uložení stejně tiše vynechá.
+ * Enter v množství, ceně, slevě i částce celkem: popis dalšího řádku, za posledním
+ * řádkem nový řádek. Formulář se Enterem z položky neukládá (dřív implicitní submit);
+ * uložení zůstává na Ctrl+S a tlačítku. Prázdný řádek navíc uložení stejně tiše vynechá.
  */
-function onQtyEnter(e: KeyboardEvent, rowIndex: number) {
+function onItemEnter(e: KeyboardEvent, rowIndex: number) {
   if (e.isComposing) return
   e.preventDefault()
   // Neplatná doba (DurationInput): stejné upozornění jako při uložení, fokus zůstává.
@@ -4348,9 +4348,9 @@ const tipDismissed = ref(false)
               </td>
               <td class="px-2 py-2">
                 <DurationInput v-if="isTimeItem(item)" v-model="item.quantity" v-model:duration-minutes="item.duration_minutes" :allow-negative="true"
-                  data-row-qty="inv-item" @keydown.enter="onQtyEnter($event, i)" />
+                  data-row-qty="inv-item" @keydown.enter="onItemEnter($event, i)" />
                 <input v-else v-model="item.quantity" v-math="quantityMathDecimals(item.unit)" type="text" inputmode="decimal" enterkeyhint="next"
-                  data-row-qty="inv-item" :aria-label="t('invoice.items_table.qty')" @keydown.enter="onQtyEnter($event, i)"
+                  data-row-qty="inv-item" :aria-label="t('invoice.items_table.qty')" @keydown.enter="onItemEnter($event, i)"
                   :class="['w-full h-9 px-2 border rounded text-right font-mono text-sm', itemHasBothNegative(item) || itemQtyTooPrecise(item) ? 'border-danger-400' : 'border-neutral-300']" />
                 <ConvertToTextItem v-if="canConvertToTextItem(item)" @convert="convertToTextItem(i)" />
                 <p v-if="itemQtyTooPrecise(item)" data-test="qty-decimals-warning" class="mt-1 text-xs text-danger-600">
@@ -4368,7 +4368,7 @@ const tipDismissed = ref(false)
                 </select>
               </td>
               <td class="px-2 py-2">
-                <input v-model="item.unit_price_without_vat" v-math="6" type="text" inputmode="decimal" data-test="item-unit-price" @input="markStockPriceManual(item)"
+                <input v-model="item.unit_price_without_vat" v-math="6" type="text" inputmode="decimal" data-test="item-unit-price" @input="markStockPriceManual(item)" @keydown.enter="onItemEnter($event, i)"
                   :class="['w-full h-9 px-2 border rounded text-right font-mono text-sm', itemHasBothNegative(item) ? 'border-danger-400' : 'border-neutral-300']" />
                 <p v-if="stockPriceFxKey(item)" data-test="stock-price-fx" class="mt-1 text-xs text-warning-600 text-right">
                   {{ t(stockPriceFxKey(item)!, { currency: form.currency }) }}
@@ -4379,7 +4379,7 @@ const tipDismissed = ref(false)
               </td>
               <td v-if="showLineDiscountInput" class="px-2 py-2">
                 <input :value="lineDiscountFieldValue(item)" @input="onLineDiscountInput(item, $event)" @change="onLineDiscountChange(item, $event)"
-                  @blur="onLineDiscountBlur(item)" :disabled="!canDiscountUnitPrice(item.unit_price_without_vat)" type="text" inputmode="decimal"
+                  @blur="onLineDiscountBlur(item)" @keydown.enter="onItemEnter($event, i)" :disabled="!canDiscountUnitPrice(item.unit_price_without_vat)" type="text" inputmode="decimal"
                   placeholder="0" data-test="line-discount-input" :aria-label="t('invoice.line_discount.column')" :title="t('invoice.line_discount.input_hint')"
                   class="w-full h-9 px-2 border border-neutral-300 rounded text-right font-mono text-sm disabled:opacity-50" />
               </td>
@@ -4389,7 +4389,7 @@ const tipDismissed = ref(false)
                 </select>
               </td>
               <td class="px-2 py-2">
-                <input :value="itemTotal(item)" @change="setItemGross(item, ($event.target as HTMLInputElement).value)"
+                <input :value="itemTotal(item)" @change="setItemGross(item, ($event.target as HTMLInputElement).value)" @keydown.enter="onItemEnter($event, i)"
                   type="text" inputmode="decimal" :title="t('invoice.items_table.gross_edit_hint')"
                   class="w-full h-9 px-2 border border-neutral-300 rounded text-right font-mono text-sm" />
               </td>
@@ -4764,9 +4764,9 @@ const tipDismissed = ref(false)
               <div>
                 <label class="block text-xs font-medium text-neutral-600 mb-1">{{ t('invoice.items_table.qty') }}</label>
                 <DurationInput v-if="isTimeItem(item)" v-model="item.quantity" v-model:duration-minutes="item.duration_minutes" :allow-negative="true"
-                  data-row-qty="inv-item" @keydown.enter="onQtyEnter($event, i)" />
+                  data-row-qty="inv-item" @keydown.enter="onItemEnter($event, i)" />
                 <input v-else v-model="item.quantity" v-math="quantityMathDecimals(item.unit)" type="text" inputmode="decimal" enterkeyhint="next"
-                  data-row-qty="inv-item" :aria-label="t('invoice.items_table.qty')" @keydown.enter="onQtyEnter($event, i)"
+                  data-row-qty="inv-item" :aria-label="t('invoice.items_table.qty')" @keydown.enter="onItemEnter($event, i)"
                   :class="['w-full h-10 px-3 border rounded text-right font-mono text-sm', itemHasBothNegative(item) || itemQtyTooPrecise(item) ? 'border-danger-400' : 'border-neutral-300']" />
                 <ConvertToTextItem v-if="canConvertToTextItem(item)" @convert="convertToTextItem(i)" />
                 <p v-if="itemQtyTooPrecise(item)" class="mt-1 text-xs text-danger-600">
@@ -4788,7 +4788,7 @@ const tipDismissed = ref(false)
             <div :class="supplierIsVatPayer || showLineDiscountInput ? 'grid grid-cols-2 gap-2' : ''">
               <div>
                 <label class="block text-xs font-medium text-neutral-600 mb-1">{{ unitPriceHeaderLabel }}</label>
-                <input v-model="item.unit_price_without_vat" v-math="6" type="text" inputmode="decimal" data-test="item-unit-price" @input="markStockPriceManual(item)"
+                <input v-model="item.unit_price_without_vat" v-math="6" type="text" inputmode="decimal" data-test="item-unit-price" @input="markStockPriceManual(item)" @keydown.enter="onItemEnter($event, i)"
                   :class="['w-full h-10 px-3 border rounded text-right font-mono text-sm', itemHasBothNegative(item) ? 'border-danger-400' : 'border-neutral-300']" />
                 <p v-if="stockPriceFxKey(item)" data-test="stock-price-fx" class="mt-1 text-xs text-warning-600 text-right">
                   {{ t(stockPriceFxKey(item)!, { currency: form.currency }) }}
@@ -4800,7 +4800,7 @@ const tipDismissed = ref(false)
               <div v-if="showLineDiscountInput">
                 <label class="block text-xs font-medium text-neutral-600 mb-1">{{ t('invoice.line_discount.column') }}</label>
                 <input :value="lineDiscountFieldValue(item)" @input="onLineDiscountInput(item, $event)" @change="onLineDiscountChange(item, $event)"
-                  @blur="onLineDiscountBlur(item)" :disabled="!canDiscountUnitPrice(item.unit_price_without_vat)" type="text" inputmode="decimal"
+                  @blur="onLineDiscountBlur(item)" @keydown.enter="onItemEnter($event, i)" :disabled="!canDiscountUnitPrice(item.unit_price_without_vat)" type="text" inputmode="decimal"
                   placeholder="0" data-test="line-discount-input" :aria-label="t('invoice.line_discount.column')" :title="t('invoice.line_discount.input_hint')"
                   class="w-full h-10 px-3 border border-neutral-300 rounded text-right font-mono text-sm disabled:opacity-50" />
               </div>
@@ -4813,7 +4813,7 @@ const tipDismissed = ref(false)
             </div>
             <div class="flex items-baseline justify-between pt-1 border-t border-neutral-200">
               <span class="text-xs font-medium text-neutral-500 uppercase tracking-wide">{{ supplierIsVatPayer ? t('invoice.items_table.total_incl_vat') : nonPayerTotalLabel }}</span>
-              <input :value="itemTotal(item)" @change="setItemGross(item, ($event.target as HTMLInputElement).value)"
+              <input :value="itemTotal(item)" @change="setItemGross(item, ($event.target as HTMLInputElement).value)" @keydown.enter="onItemEnter($event, i)"
                 type="text" inputmode="decimal" :title="t('invoice.items_table.gross_edit_hint')"
                 class="w-32 h-9 px-2 border border-neutral-300 rounded text-right font-mono text-sm font-semibold" />
             </div>
