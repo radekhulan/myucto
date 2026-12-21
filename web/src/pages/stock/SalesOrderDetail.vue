@@ -135,6 +135,10 @@ async function loadReferences() {
   vatRates.value = vatList
 }
 
+// Podoba formuláře po načtení, pozná neuložené změny konceptu.
+let savedForm = ''
+const formState = () => JSON.stringify([form, lines.value])
+
 async function loadOrder() {
   if (!id.value) return
   order.value = await salesOrdersApi.get(id.value)
@@ -152,6 +156,7 @@ async function loadOrder() {
     const selections = line.product_snapshot.selections
     return { line_uuid: line.line_uuid, stock_item_id: line.stock_item_id, warehouse_id: line.warehouse_id, description: line.description, unit: line.unit, quantity: line.quantity, unit_price: line.unit_price, discount_percent: line.discount_percent, vat_rate_id: line.vat_rate_id, set_selections: selections !== null && typeof selections === 'object' ? selections as Record<string, unknown> | unknown[] : undefined }
   })
+  savedForm = formState()
 }
 
 function payload(): SalesOrderPayload {
@@ -168,7 +173,16 @@ async function save() {
     await loadOrder()
   } catch (e) { error.value = apiErrorMessage(e) } finally { acting.value = false }
 }
-async function confirmOrder() { if (!id.value) return; acting.value = true; try { order.value = await salesOrdersApi.confirm(id.value); toast.success(t('sales_orders.confirmed')) } catch (e) { toast.error(apiErrorMessage(e)) } finally { acting.value = false } }
+async function confirmOrder() {
+  if (!id.value) return
+  acting.value = true
+  try {
+    // Server potvrzuje uloženou podobu, rozepsané změny proto nejdřív uložit.
+    if (formState() !== savedForm) { await salesOrdersApi.update(id.value, payload()); await loadOrder() }
+    order.value = await salesOrdersApi.confirm(id.value)
+    toast.success(t('sales_orders.confirmed'))
+  } catch (e) { toast.error(apiErrorMessage(e)) } finally { acting.value = false }
+}
 async function reserveRemainder() { if (!id.value) return; acting.value = true; try { order.value = await salesOrdersApi.reserveRemainder(id.value); toast.success(t('sales_orders.remainder_reserved')) } catch (e) { toast.error(apiErrorMessage(e)) } finally { acting.value = false } }
 async function cancelOrder() { if (!id.value || !confirm(t('sales_orders.cancel_confirm'))) return; acting.value = true; try { order.value = await salesOrdersApi.cancel(id.value); toast.success(t('sales_orders.cancelled')) } catch (e) { toast.error(apiErrorMessage(e)) } finally { acting.value = false } }
 async function createInvoice() { if (!id.value) return; acting.value = true; try { const invoice = await salesOrdersApi.invoice(id.value); await router.push(`/invoices/${invoice.id}`) } catch (e) { toast.error(apiErrorMessage(e)) } finally { acting.value = false } }
