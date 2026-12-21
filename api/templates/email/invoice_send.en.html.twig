@@ -65,7 +65,7 @@
   <tr>
     <td style="padding:14px 18px;background:#E8F5E9;border-left:3px solid #2E7D32;border-radius:4px;font-size:14px;color:#1B5E20;">
       <strong>This invoice has been paid.</strong>
-      {% if payment_method == 'card' %} Payment was made online by card — please do not pay again.
+      {% if payment_method == 'card' %} Payment was made by card — please do not pay again.
       {% elseif payment_method == 'cash' %} Payment was made in cash.
       {% else %} Please do not pay again.
       {% endif %}
