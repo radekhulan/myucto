@@ -52958,6 +52958,7 @@ components:
         tax_residual: { type: number }
         acc_residual: { type: number }
         accumulated_depreciation: { type: number }
+        disposal_tax_residual: { type: [number, 'null'], readOnly: true, description: 'Daňová zůstatková cena pro přiznání u vyřazeného vozidla M1 nad limitem § 30e ZDP s přerušeným odpisováním, určená bez přerušení (§ 30g odst. 3 ZDP). Jinak null a platí tax_residual.' }
     AssetDepreciationPlan:
       type: object
       required: [asset_summary, accounting, tax]

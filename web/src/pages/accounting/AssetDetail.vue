@@ -111,6 +111,11 @@ const summary = computed(() => {
   }
 })
 
+const disposalTaxResidual = computed<number | null>(() => {
+  const value = plan.value?.asset_summary.disposal_tax_residual
+  return value == null ? null : num(value)
+})
+
 // ── Plán odpisů ────────────────────────────────────────────────────────────
 const planTab = ref<'tax' | 'accounting'>('tax')
 const planRows = computed<DepreciationPlanRow[]>(() =>
@@ -594,6 +599,9 @@ const yearOptions = computed(() => {
           <div class="text-sm font-mono font-semibold mt-1">
             <template v-if="asset.tax_method === 'none'">—</template>
             <template v-else>{{ formatMoney(num(summary.tax_residual)) }}</template>
+          </div>
+          <div v-if="disposalTaxResidual !== null" class="text-xs text-neutral-500 mt-1">
+            {{ t('accounting.assets.disposal_tax_residual', { amount: formatMoney(disposalTaxResidual) }) }}
           </div>
         </div>
         <div v-if="!isTaxEvidence" class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-3">

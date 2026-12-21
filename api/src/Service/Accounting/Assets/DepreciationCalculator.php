@@ -24,6 +24,9 @@ use MyInvoice\Service\Accounting\Assets\Strategy\TaxStraightLineStrategy;
  */
 final class DepreciationCalculator
 {
+    /** § 30e odst. 2 ZDP: částka omezení výdajů u vozidla kategorie M1. */
+    public const M1_LIMIT = TaxStraightLineStrategy::M1_LIMIT;
+
     public function __construct(
         private readonly TaxStraightLineStrategy $straightLine = new TaxStraightLineStrategy(),
         private readonly TaxAcceleratedStrategy $accelerated = new TaxAcceleratedStrategy(),
@@ -70,6 +73,31 @@ final class DepreciationCalculator
             return array_column(ImportedDepreciationPlan::rows($ctx, 'accounting', $fiscalYear), null, 'fiscal_year')[$fiscalYear] ?? null;
         }
         return $this->accountingStrategy($accMethod, $taxMethod)->yearRow($ctx, $fiscalYear);
+    }
+
+    /**
+     * Daňová zůstatková cena vyřazeného vozidla M1 podle § 30g odst. 3 ZDP: pro jiné účely než
+     * odpisy se určí, jako by se vozidlo odpisovalo bez přerušení po minimální dobu zvoleným
+     * způsobem. Roky před prvním přerušením zůstávají potvrzené, od něj se průběh dopočte.
+     * Samotné odpisy karty (i odpis roku vyřazení) se tím nemění.
+     *
+     * Vrací null, když se pravidlo neuplatní nebo by nic nezměnilo: vozidlo pod limitem nebo
+     * s výjimkou (§ 30g odst. 5 a 6), vozidlo mimo režim § 30e, bez přerušení a metody, které
+     * přerušit nejde (§ 30a, daňový = účetní).
+     */
+    public function uninterruptedVehicleResidual(DepreciationContext $ctx, string $taxMethod): ?float
+    {
+        if ($ctx->disposalDate === null || $ctx->importedPlan !== null
+            || !in_array($taxMethod, ['straight', 'accelerated'], true)
+            || !$ctx->isLimitedM1Vehicle(self::M1_LIMIT)) {
+            return null;
+        }
+        $interrupted = $ctx->firstInterruptedTaxYear();
+        if ($interrupted === null) {
+            return null;
+        }
+        $rows = $this->taxStrategy($taxMethod)?->plan($ctx->withoutTaxEntriesFrom($interrupted)) ?? [];
+        return $rows === [] ? null : max(0.0, round((float) $rows[count($rows) - 1]['residual_end'], 2));
     }
 
     private function assertImportedMethods(string $taxMethod, string $accMethod): void

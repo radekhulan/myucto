@@ -17,7 +17,7 @@ use MyInvoice\Repository\TaxConstantsRepository;
 final class TaxStraightLineStrategy implements TaxDepreciationStrategyInterface
 {
     private const EPS = 0.005;
-    private const M1_LIMIT = 2000000.0;
+    public const M1_LIMIT = 2000000.0;
 
     // §31 odst. 1 písm. a) — základní: [1. rok, další roky, pro zvýšenou VC]
     private const RATES_BASIC = [

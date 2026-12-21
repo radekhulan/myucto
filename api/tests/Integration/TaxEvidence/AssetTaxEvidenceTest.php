@@ -162,6 +162,38 @@ final class AssetTaxEvidenceTest extends CashJournalTestCase
         self::assertEqualsWithDelta(300250.0, $data['s7_expenses'], 0.001);
     }
 
+    /**
+     * Vozidlo M1 nad 2 000 000 Kč s přerušeným rokem 2098: ZC prodaného vozidla bez přerušení
+     * (§ 30g odst. 3 ZDP). VC 3 000 000: 330 000 + 667 500 + 333 750 → ZC 1 668 750, výdaj
+     * 222 500 (půlodpis krácený § 30e) + 1 668 750 = 1 891 250.
+     */
+    public function testDpfoUsesResidualOfLimitedVehicleWithoutInterruption(): void
+    {
+        $this->setVatPayer($this->supplierId, false);
+        $this->db->pdo()->prepare(
+            'INSERT INTO tax_constants (year, data) VALUES (?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data)'
+        )->execute([self::YEAR - 2, json_encode(TaxConstants::forYear(2025), JSON_THROW_ON_ERROR)]);
+        $this->container->get(TaxProfileRepository::class)->upsert($this->supplierId, self::YEAR, [
+            'activity_rate' => 60, 'flat_tax_band' => 'none', 'use_actual_expenses' => true,
+            'is_secondary' => false, 'activities' => [],
+        ]);
+        $this->cashDoc('in', 'sale', 3000000.0, [], null, self::YEAR . '-03-10');
+        $created = $this->assets->create($this->supplierId, [
+            'inventory_number' => 'DE-M1', 'name' => 'Osobní vozidlo', 'kind' => 'tangible',
+            'asset_account_code' => '022', 'input_price' => 3000000, 'is_m1_vehicle' => true,
+            'acquisition_date' => (self::YEAR - 2) . '-01-02', 'tax_method' => 'straight', 'tax_group' => 2,
+        ], ['user_id' => $this->userId]);
+        $id = (int) $created['asset']['id'];
+        $this->assets->putIntoUse($this->supplierId, $id, (self::YEAR - 2) . '-01-02', true, ['user_id' => $this->userId]);
+        $this->depreciation->bookYear($this->supplierId, self::YEAR - 2, ['user_id' => $this->userId]);
+        $this->assets->pauseYear($this->supplierId, $id, self::YEAR - 1);
+        $this->assets->dispose($this->supplierId, $id, ['date' => self::YEAR . '-03-01', 'type' => 'sold'], []);
+
+        $data = $this->container->get(DpfoReturnDataProvider::class)->gather($this->supplierId, self::YEAR);
+
+        self::assertEqualsWithDelta(1891250.0, $data['s7_expenses'], 0.001);
+    }
+
     private function carInUse(string $number = 'DE-AUTO'): int
     {
         $created = $this->assets->create($this->supplierId, [
