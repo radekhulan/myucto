@@ -1431,9 +1431,8 @@ final class TaxReturnService
             $snapshot = (array) $stored['snapshot_json'];
             $xmlForm = 'dpfdp7';
             if ($type === 'po') {
-                $document = new \DOMDocument();
-                $document->loadXML((string) $stored['xml_content'], LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
-                $xmlForm = strtolower(DppoEpoForm::element($document)?->tagName ?? 'DPPDP9');
+                $document = \MyInvoice\Service\Xml\SafeXmlLoader::tryLoad((string) $stored['xml_content']);
+                $xmlForm = strtolower(($document === null ? null : DppoEpoForm::element($document))?->tagName ?? 'DPPDP9');
             }
             $summary = (array) (($snapshot['computed']['summary'] ?? []));
             $summary['variant'] = $variant;
@@ -2274,7 +2273,9 @@ final class TaxReturnService
                     : ($check['key'] === 'period_status'
                         ? 'Pro rok přiznání neexistuje účetní období, přiznání by neslo nuly nepodložené účetnictvím. '
                             . 'Založte účetní období roku, nebo přiznání podané jinde převezměte (záložka Export, Rekonciliace proti podanému přiznání).'
-                        : 'Předfinalizační kontrola ' . $check['key'] . ' blokuje finalizaci.'));
+                        : ($check['key'] === 'deduction_deadline'
+                            ? implode(' ', (array) ($value['issues'] ?? []))
+                            : 'Předfinalizační kontrola ' . $check['key'] . ' blokuje finalizaci.')));
         }
         return 'Přiznání nejde finalizovat. ' . implode(' ', $parts);
     }

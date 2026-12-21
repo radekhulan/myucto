@@ -192,6 +192,7 @@ Pravidla jsou v [§ 43.11.12](#431112-prijem-mimo-zaklad-dane-z-prijmu-osvobozen
 | Není vybrán druh příjmu § 10 | Druh příjmu je povinný, finanční úřad podání vytkne | Vyberte druh příjmu v kartě **Úpravy a odpočty** |
 | Zálohy se nespárovaly | Chybí výpis, nesedí variabilní symbol, částka nebo datum | Naimportujte výpis nebo potvrďte úhradu ručně |
 | Přiznání je uzamčené, nelze upravit | Je ve stavu **Finální** | Klikněte na **Odemknout** |
+| Databáze nepřijala tak velké přiznání | Přiznání s PDF přesahuje limit příkazu v databázi | Přiložte menší PDF, nebo správce zvýší `max_allowed_packet` alespoň na 64 MB |
 | Tlačítko pro stažení XML nebo PDF chybí | Chybí oprávnění k exportu výkazů | Požádejte správce firmy o oprávnění |
 
 ## 43.11 Podrobnosti a pravidla
@@ -247,21 +248,30 @@ sníženého podle § 34. V ručních vstupech rozbalte **Tabulka F a odpočtov�
 Pro každý nárok uveďte počátek a konec období vzniku, původní částku, dřívější
 a nynější čerpání. U zaniklého zbytku zaškrtněte **Nárok na zbytek zanikl**.
 Přes **Přenést součet do přiznání** srovnejte čerpání s ř. 242 nebo 243.
-Je-li základ daně nižší, upravte rozpis podle skutečně uplatněné částky.
+Rozpis musí sedět na vypočtený ř. 242 nebo 243. Je-li základ daně nižší, aplikace
+u tabulky ukáže vypočtenou částku a sloupec **Uplatněno nyní** podle ní upravte.
 Starší přiznání se samotnou částkou rozpis automaticky nedoplní. Před podáním
 zkontrolujte i nevyužité nároky, jejich lhůty a případná zkrácená období.
 DPPD10 má pro každý druh šest řádků a součet na sedmém, DPPDP9 čtyři a součet na pátém.
 
-U odpočtového celku vyplňte údaje ovládající osoby včetně dvoupísmenného kódu
-státu a případného identifikátoru. Do výdajů zadejte částku před násobením 150 %.
-Za celý odpočtový celek ověřte společný limit 50 mil. Kč za období končící ve
-stejném kalendářním roce. U společného ovládání zkontrolujte poměrné rozdělení.
+U odpočtového celku vyplňte údaje nejvýše postavené ovládající osoby včetně
+dvoupísmenného kódu státu a případného identifikátoru. Do výdajů zadejte částku
+před násobením 150 %. Za celý odpočtový celek ověřte společný limit 50 mil. Kč
+za období končící ve stejném kalendářním roce, aplikace ho hlídá u každé osoby
+zvlášť. Celek má jednu ovládající osobu (§ 34aa odst. 1), víc osob proto uvádí
+jen společně ovládaný poplatník, jehož výdaje se dělí mezi více celků
+(§ 34a odst. 4). Přesáhne-li součet za všechny celky 50 mil. Kč, aplikace upozorní.
 MyÚčto nemá údaje ostatních členů. Mimo celek se při období jiné délky než
 12 měsíců limit upravuje podle počtu dnů (§ 34a odst. 5).
 
  Pro oba odpočty je rozhodující začátek období vzniku nároku.
 Před rokem 2026 lze zbytek uplatnit v následujících **3 obdobích**, od roku 2026
 v následujících **5 obdobích** podle [zákona č. 360/2025 Sb., čl. VI a VII](https://www.zakonyprolidi.cz/cs/2025-360).
+
+Lhůta se počítá v obdobích firmy, ne v kalendářních letech. Zkrácené i prodloužené
+období je jedno období. Aplikace bere účetní období z evidence a období z tabulky F,
+neznámý úsek před zavedením MyÚčta počítá po celých rocích. Měla-li firma v tomto
+úseku zkrácené období, zkontrolujte lhůtu sami.
 
 #### Sleva za zastavené exekuce (§ 35 odst. 4, DPPO)
 
@@ -454,7 +464,8 @@ uloží ihned jen pro tuto variantu přiznání. Nahrazuje automatické PDF i p�
 sekcích uzávěrky. Obsah uzávěrkového balíčku se nezmění. Aplikace ověří čitelnost PDF,
 věcnou správnost a úplnost ověřte před podáním sami.
 
-Použijte PDF bez hesla, skriptů a vložených souborů. Celkový limit všech e-příloh je
+Použijte PDF bez hesla, skriptů a vložených souborů. Při odmítnutí aplikace napíše
+konkrétní důvod, většinou pomůže uložit dokument znovu tiskem do PDF. Celkový limit všech e-příloh je
 10 MiB. Při dalších povinných přehledech ponechte dostatek místa a ověřte náhled XML.
 Soubor můžete **stáhnout**, **nahradit** nebo zvolit **Vrátit automatickou přílohu**.
 Tím se vlastní PDF z konceptu odstraní. Změny finálního přiznání vyžadují jeho
@@ -753,6 +764,10 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   Tlačítko **Převzít dary z účtu 543** doplní obrat do souhrnné částky darů (u položkových darů
   otevře jejich úpravu); dar pod 2 000 Kč se odečíst nedá, proto ho ověřte.
 - **Odečet daňové ztráty proti evidenci** (blokující) - viz [Daňové ztráty](#danove-ztraty-34).
+- **Lhůta pro odpočty na výzkum, vývoj a vzdělávání** (blokující, DPPO) - nárok v tabulce F se
+  uplatňuje nebo převádí po lhůtě § 34 odst. 4. Tlačítko **Otevřít tabulku F** vede k opravě:
+  částku **Uplatněno nyní** vynulujte a zaškrtněte **Nárok na zbytek zanikl**
+  (viz [Odečty § 34 odst. 4](#odecty-34-odst-4-dppo)).
 - **Právní forma firmy** (jen DPPO) - bez právní formy přiznání nepozná osobní společnost (ř. 201)
   ani obecně prospěšnou společnost. Tlačítko otevře **Nastavení → Firma**.
 - **Oprávněná osoba podepisující přiznání** (jen DPPO) - jméno, příjmení a vztah k firmě (např. jednatel).
@@ -913,7 +928,9 @@ z podaného XML údaje, které z účetnictví neplynou:
 - zápočet daně zaplacené v zahraničí z tabulky I; vyňaté příjmy (ř. 210) a samostatný základ
   daně (ř. 331) podání po jednotlivých příjmech nenese, aplikace na ně upozorní a doplníte je ručně;
 - odečet ztráty (ř. 230), odečty § 34 odst. 4 (ř. 242, 243), dary (ř. 260), slevy § 35 z tabulky H
-  a zaplacené zálohy.
+  a zaplacené zálohy;
+- u komanditní společnosti z přílohy č. 4 tiskopisu DPPD10 podíly komplementářů na odpočtech
+  a slevách. Podíl na zisku a zahraniční příjmy doplňte ručně, náhled na to upozorní.
 
 Výsledek hospodaření, odpisy a nedaňové účty spočte MyÚčto z účetnictví jako u každého
 přiznání. Náhled nic neukládá: ukáže navržené vstupy a porovnání přiznání s nimi proti podání.

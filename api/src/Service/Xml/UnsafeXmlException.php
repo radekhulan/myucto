@@ -6,7 +6,7 @@ namespace MyInvoice\Service\Xml;
 
 /**
  * Nedůvěryhodné XML se odmítlo načíst ({@see SafeXmlLoader}). `reason` říká proč,
- * `detail` nese první hlášku libxml u syntaktické chyby.
+ * `detail` a `xmlLine` nesou první hlášku libxml u syntaktické chyby.
  */
 final class UnsafeXmlException extends \RuntimeException
 {
@@ -19,6 +19,7 @@ final class UnsafeXmlException extends \RuntimeException
         public readonly string $reason,
         string $message,
         public readonly string $detail = '',
+        public readonly int $xmlLine = 0,
     ) {
         parent::__construct($message);
     }

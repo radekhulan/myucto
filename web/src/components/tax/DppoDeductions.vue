@@ -7,7 +7,7 @@ import { formatMoney } from '@/composables/useFormat'
 
 type Claim = { starts_on: string; ends_on: string; entitlement: number; used_before: number; applied: number; remaining?: number }
 type Controller = { name: string; country: string; identifier: string; expenses: number }
-const props = defineProps<{ start: string; end: string; rndAmount: number; educationAmount: number }>()
+const props = defineProps<{ start: string; end: string; rndAmount: number; educationAmount: number; lines?: { line: string | number; value: number }[] }>()
 const emit = defineEmits<{ apply: [kind: 'rnd' | 'education', amount: number] }>()
 const rnd = defineModel<Claim[]>('rnd', { required: true })
 const education = defineModel<Claim[]>('education', { required: true })
@@ -16,8 +16,13 @@ const { t } = useI18n()
 const newForm = computed(() => props.start >= '2026-01-01')
 const sections = computed(() => (['rnd', 'education'] as const).map(kind => {
   const rows = kind === 'rnd' ? rnd.value : education.value
-  return { kind, rows, sum: rows.reduce((v, r) => v + Number(r.applied), 0), amount: kind === 'rnd' ? props.rndAmount : props.educationAmount }
+  return { kind, rows, line: computedLine(kind), sum: rows.reduce((v, r) => v + Number(r.applied), 0), amount: kind === 'rnd' ? props.rndAmount : props.educationAmount }
 }))
+// Tabulka F se páruje s vypočteným řádkem, ten bývá nižší než zadaná částka, když nestačí základ daně.
+function computedLine(kind: 'rnd' | 'education'): number | null {
+  const value = props.lines?.find(l => Number(l.line) === (kind === 'rnd' ? 242 : 243))?.value
+  return value === undefined ? null : Number(value)
+}
 function add(rows: Claim[], amount: number) {
   const first = !rows.length
   rows.push({ starts_on: first ? props.start : '', ends_on: first ? props.end : '', entitlement: first ? amount : 0, used_before: 0, applied: first ? amount : 0 })
@@ -56,6 +61,9 @@ const fields = ['entitlement', 'used_before', 'applied'] as const
           <button v-if="part.sum !== part.amount" type="button" :class="btnOutline('primary')" @click="emit('apply', part.kind, part.sum)">{{ t('taxReturn.tableF.apply') }}</button>
         </template>
       </div>
+      <p v-if="part.rows.length && part.sum === part.amount && part.line !== null && part.line !== part.sum" class="text-xs text-warning-700" :data-testid="'table-f-line-' + part.kind">
+        {{ t('taxReturn.tableF.lineDiffers', { line: part.kind === 'rnd' ? 242 : 243, amount: formatMoney(part.line) }) }}
+      </p>
     </section>
     <section v-if="newForm || group.length" class="mt-4 border-t border-neutral-200 pt-3 space-y-3">
       <h4 class="text-sm font-semibold">{{ t('taxReturn.tableF.group') }}</h4>

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting\Reports;
 
 use MyInvoice\Service\Tax\Return\DppoEpoForm;
+use MyInvoice\Service\Tax\Return\DppoEpoXmlParser;
 use MyInvoice\Service\Xml\SafeXmlLoader;
 use MyInvoice\Service\Xml\UnsafeXmlException;
 
@@ -35,7 +36,7 @@ final class DppoAppendixXmlParser
         }
 
         try {
-            $dom = SafeXmlLoader::load($xml, 10 * 1024 * 1024, 0, 200_000);
+            $dom = SafeXmlLoader::load($xml, DppoEpoXmlParser::MAX_XML_BYTES, 0, 200_000);
         } catch (UnsafeXmlException $e) {
             throw new ReportException('invalid_xml', $e->getMessage(), 400);
         }

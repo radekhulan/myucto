@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Unit\Service\Xml;
 
+use MyInvoice\Service\Epo\EpoSchemaCatalog;
 use MyInvoice\Service\Import\IsdocParser;
 use MyInvoice\Service\Import\IsdocxExtractor;
 use MyInvoice\Service\Tax\Return\DppoEpoXmlParser;
@@ -138,6 +139,70 @@ final class SafeXmlLoaderTest extends TestCase
         $out = (new IsdocxExtractor())->unwrap($bytes);
         self::assertNotNull($out);
         self::assertSame('a.isdoc', $out['isdoc_name']);
+    }
+
+    /**
+     * Značka nad limitem bufferu libxml ukončila XMLReader chybou, která vypadala jako konec
+     * dokumentu: atributy se nespočítaly a strom zabral přes 1 GB.
+     */
+    public function testAttributeBombOverReaderBufferIsCounted(): void
+    {
+        $xml = '<Pisemnost><DPPD10 ';
+        for ($i = 0; $i < 1_000_000; $i++) {
+            $xml .= "a$i='' ";
+        }
+        $xml .= '/></Pisemnost>';
+        self::assertGreaterThan(10_000_000, strlen($xml));
+        try {
+            SafeXmlLoader::load($xml, 16 * 1024 * 1024, 0, 500_000);
+            self::fail('Element s milionem atributů musí být odmítnutý.');
+        } catch (UnsafeXmlException $e) {
+            self::assertSame(UnsafeXmlException::TOO_MANY_NODES, $e->reason);
+        }
+        self::assertSame('invalid_xml', EpoSchemaCatalog::check($xml)['status']);
+
+        // Tytéž atributy v kratších značkách zastaví počet uzlů.
+        $xml = '<r>' . str_repeat('<a ' . implode(' ', array_map(static fn (int $i): string => "a$i=''", range(1, 1000))) . '/>', 600) . '</r>';
+        $this->expectExceptionMessage('příliš mnoho uzlů');
+        SafeXmlLoader::load($xml, 16 * 1024 * 1024, 0, 500_000);
+    }
+
+    /** `>` v hodnotě atributu značku neukončuje, dlouhý text za krátkou značkou naopak nevadí. */
+    public function testLongTagIsMeasuredOutsideQuotes(): void
+    {
+        self::assertNotNull(SafeXmlLoader::tryLoad('<r><a b=">">' . str_repeat('x', 300_000) . '</a></r>'));
+        $this->expectExceptionMessage('dlouhou značku');
+        SafeXmlLoader::load('<r><a b=">" ' . implode(' ', array_map(static fn (int $i): string => "a$i=''", range(1, 20_000))) . '/></r>', 1024 * 1024);
+    }
+
+    public function testTooDeepDocumentIsRejected(): void
+    {
+        $this->expectException(UnsafeXmlException::class);
+        SafeXmlLoader::load(str_repeat('<a>', 5000) . str_repeat('</a>', 5000), 1024 * 1024);
+    }
+
+    /** Text nad 10 MB (příloha v base64) starší libxml bez PARSEHUGE odmítne, konec za ním se musí číst dál. */
+    public function testTextNodeOverTenMegabytesLoadsWithFollowingContent(): void
+    {
+        $xml = '<r><p>' . base64_encode(str_repeat('x', 10_485_760)) . '</p><b/></r>';
+        $dom = SafeXmlLoader::load($xml, 16 * 1024 * 1024);
+        self::assertSame(1, $dom->getElementsByTagName('b')->length);
+
+        $this->expectException(UnsafeXmlException::class);
+        SafeXmlLoader::load(str_replace('<b/>', '<b>', $xml), 16 * 1024 * 1024);
+    }
+
+    public function testInvalidXmlCarriesLibxmlDetailAndLine(): void
+    {
+        try {
+            SafeXmlLoader::load("<r>\n<a>\n</r>", 1024);
+            self::fail('Neplatné XML musí skončit výjimkou.');
+        } catch (UnsafeXmlException $e) {
+            self::assertStringContainsString('mismatch', $e->detail);
+            self::assertSame(3, $e->xmlLine);
+        }
+        self::assertNull(SafeXmlLoader::tryLoad(''));
+        self::assertNull(SafeXmlLoader::tryLoad('<!DOCTYPE r><r/>'));
     }
 
     public function testDppoParserRejectsFlatBomb(): void

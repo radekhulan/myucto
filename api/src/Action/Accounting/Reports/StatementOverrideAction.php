@@ -38,7 +38,7 @@ final class StatementOverrideAction
     use AccountingActionSupport;
     use GuardsAccountingMode;
 
-    private const MAX_XML_BYTES = 10 * 1024 * 1024;
+    private const MAX_XML_BYTES = \MyInvoice\Service\Tax\Return\DppoEpoXmlParser::MAX_XML_BYTES;
 
     public function __construct(
         private readonly StatementOverrideService $service,
@@ -185,7 +185,7 @@ final class StatementOverrideAction
             return Json::error($response, 'bad_file', 'Nahrajte soubor XML podaného přiznání k DPPO (DPPDP9 nebo DPPD10).', 415);
         }
         if ((int) ($file->getSize() ?? 0) > self::MAX_XML_BYTES) {
-            return Json::error($response, 'bad_file', 'Soubor je větší než 10 MB.', 415);
+            return Json::error($response, 'bad_file', 'Soubor je větší než 16 MiB.', 415);
         }
         $ext = strtolower((string) pathinfo((string) ($file->getClientFilename() ?? ''), PATHINFO_EXTENSION));
         if ($ext !== '' && $ext !== 'xml') {

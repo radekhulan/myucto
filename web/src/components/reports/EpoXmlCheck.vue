@@ -11,6 +11,7 @@ const error = ref('')
 async function check(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
+  input.value = ''
   result.value = undefined
   error.value = ''
   if (!file) return
@@ -30,7 +31,7 @@ async function check(event: Event) {
 </script>
 
 <template>
-  <details class="rounded-lg border border-neutral-200 bg-white p-3 text-sm" data-testid="epo-xml-check">
+  <details class="rounded-lg border border-neutral-200 bg-surface p-3 text-sm" data-testid="epo-xml-check">
     <summary class="cursor-pointer font-medium">{{ t('reports.submissions.xmlCheck.title') }}</summary>
     <p class="mt-2 text-neutral-600">{{ t('reports.submissions.xmlCheck.help') }}</p>
     <input class="mt-3 max-w-full" type="file" accept=".xml,application/xml,text/xml" :disabled="pending"

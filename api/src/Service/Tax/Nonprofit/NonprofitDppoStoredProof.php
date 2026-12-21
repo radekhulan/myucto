@@ -136,7 +136,7 @@ final class NonprofitDppoStoredProof
         $expected=(new DppoReturnCalculator())->compute($record['data'],$record['inputs'],self::constantsForRecord($record));$actual=$snapshot['computed']??null;if(!is_array($actual)||self::financial($actual)!==self::financial($expected))self::invalid();
         if(($record['version']??null)===3)DppoLossAppendix::verify($record['data']['loss_appendix']??[],(float)($expected['summary']['loss_applied']??0),self::yearLoss($expected));
         if(($expected['nonprofit']['proof_hash']??null)!==($manifest['nonprofit_proof_hash']??null)||($record['data']['source_manifest']['statements_hash']??null)!==NonprofitTaxRules::hash($record['data']['statements']??[]))self::invalid();
-        $previous=libxml_use_internal_errors(true);try{$dom=new \DOMDocument();$loaded=$dom->loadXML($xml,LIBXML_NONET);}finally{libxml_clear_errors();libxml_use_internal_errors($previous);}if(!$loaded||(new XmlSchemaValidator())->validate($xml,'dppdp9')['status']!=='passed')self::invalid();
+        $dom=\MyInvoice\Service\Xml\SafeXmlLoader::tryLoad($xml);if($dom===null||(new XmlSchemaValidator())->validate($xml,'dppdp9')['status']!=='passed')self::invalid();
         $root = DppoEpoForm::element($dom);
         if ($root === null || (($record['version'] ?? null) === 3 && strtolower($root->tagName) !== $record['form_manifest']['form_code'])) self::invalid();
         $xp=new \DOMXPath($dom);$header=$xp->query('./VetaD',$root)?->item(0);$form=$xp->query('./VetaO',$root)?->item(0);

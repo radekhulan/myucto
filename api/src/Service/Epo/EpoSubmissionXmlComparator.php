@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Epo;
 
 use MyInvoice\Service\Tax\Return\DppoEpoForm;
+use MyInvoice\Service\Xml\SafeXmlLoader;
 
 /**
  * Řekne, ČÍM se ručně nahrané XML liší od archivovaného snapshotu.
@@ -120,16 +121,7 @@ final class EpoSubmissionXmlComparator
 
     private function load(string $xml): ?\DOMDocument
     {
-        if ($xml === '' || strlen($xml) > 20 * 1024 * 1024) {
-            return null;
-        }
-        libxml_use_internal_errors(true);
-        libxml_clear_errors();
-        $dom = new \DOMDocument();
-        $ok = $dom->loadXML($xml, LIBXML_NONET | LIBXML_NOBLANKS);
-        libxml_clear_errors();
-        libxml_use_internal_errors(false);
-        return $ok ? $dom : null;
+        return SafeXmlLoader::tryLoad($xml, 20 * 1024 * 1024);
     }
 
     public function identifyForm(string $xml): ?string

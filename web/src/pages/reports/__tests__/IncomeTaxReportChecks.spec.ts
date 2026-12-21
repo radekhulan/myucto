@@ -183,6 +183,17 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     expect(m.replace).toHaveBeenCalledWith({ query: expect.objectContaining({ tab: 'upravy' }) })
   })
 
+  it('lists claims after the deduction deadline and opens table F', async () => {
+    const w = await mountPage({ ...makeState('po'), prefinalize_check: checks([
+      { key: 'deduction_deadline', severity: 'blocker', ok: false, value: { issues: ['Ř. 242, nárok za rok 2020.', 'Ř. 243, nárok za rok 2021.'] } },
+    ]) })
+    expect(w.text()).toContain('Ř. 242, nárok za rok 2020.')
+    expect(w.text()).toContain('Ř. 243, nárok za rok 2021.')
+    m.replace.mockReset()
+    await w.find('[data-testid="deduction-deadline-open"]').trigger('click')
+    expect(m.replace).toHaveBeenCalledWith({ query: expect.objectContaining({ tab: 'upravy' }) })
+  })
+
   it('records a loss from the years before MyÚčto in the loss register', async () => {
     m.saveOpeningLoss.mockResolvedValue({ losses: [], available_total: 0, suggested: 0, carry_years: 5 })
     const w = await mountPage(makeState('po'))

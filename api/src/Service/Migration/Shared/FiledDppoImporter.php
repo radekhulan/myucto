@@ -41,6 +41,7 @@ final class FiledDppoImporter
         'education_deduction', 'donations', 'donation_items', 'disabled_employees_avg',
         'disabled_employees_severe_avg', 'stopped_execution_credit',
         'rnd_periods', 'education_periods', 'rnd_group', 'foreign_tax_full', 'foreign_tax_states',
+        'partner_education', 'partner_rnd', 'partner_credits',
     ];
 
     /** Řádky spočtené z účetnictví a karet majetku; rozdíl na nich převzetí neřeší. */
@@ -289,7 +290,7 @@ final class FiledDppoImporter
             unset($inputs[$key]);
         }
         $imported = $built['inputs'] + $this->deductionInputs((array) ($parsed['deductions'] ?? []), $notices)
-            + $this->foreignInputs($parsed, $current, $notices);
+            + $this->foreignInputs($parsed, $current, $notices) + $this->partnerInputs($parsed, $notices);
         foreach (['manual_increase_items', 'manual_decrease_items'] as $key) {
             if (isset($imported[$key])) {
                 $imported[$key] = array_map(fn (array $item): array => $this->withAppendixText($item, $appendix), $imported[$key]);
@@ -338,6 +339,28 @@ final class FiledDppoImporter
             return DppoForeignIncome::inputs((array) ($parsed['foreign_tax'] ?? []));
         } catch (TaxReturnException $e) {
             $notices[] = 'Doplňte v přiznání zápočet daně zaplacené v zahraničí. ' . $e->getMessage();
+            return [];
+        }
+    }
+
+    /** Příloha č. 4 komanditní společnosti: podíly na nárocích se převezmou, podíl na zisku a zahraniční příjmy ne. */
+    private function partnerInputs(array $parsed, array &$notices): array
+    {
+        $shares = $parsed['partner_appendix'] ?? null;
+        if ($shares === null) {
+            return [];
+        }
+        $notice = 'Podání obsahuje přílohu č. 4 komanditní společnosti. Doplňte v přiznání podíl komplementářů na zisku a ověřte ř. 1, 2, 5 a 9 přílohy.';
+        if (($parsed['dokument'] ?? '') !== 'D10') {
+            $notices[] = $notice . ' Podíly komplementářů na odpočtech a slevách se z tohoto vzoru nepřevzaly.';
+            return [];
+        }
+        try {
+            $inputs = DppoDeductionAppendix::inputs($shares);
+            $notices[] = $notice;
+            return $inputs;
+        } catch (TaxReturnException $e) {
+            $notices[] = $notice . ' Podíly na odpočtech a slevách se nepřevzaly: ' . $e->getMessage();
             return [];
         }
     }

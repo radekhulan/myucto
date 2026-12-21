@@ -197,6 +197,7 @@ final class DppoEpoXmlParser
             'appendix' => $appendix,
             'table_b' => $tableB,
             'deductions' => self::deductionDetails($root),
+            'partner_appendix' => self::partnerAppendix($root),
             'foreign_tax' => self::foreignTax($root),
         ];
     }
@@ -221,6 +222,22 @@ final class DppoEpoXmlParser
             'foreign_tax_full' => (int) ($form->getElementsByTagName('VetaN')->item(0)?->getAttribute('pr1i_1') ?? 0),
             'foreign_tax_states' => $states,
         ];
+    }
+
+    /** Podíly komplementářů na nárocích z přílohy č. 4 komanditní společnosti (VetaQ). @return ?array<string,int> */
+    public static function partnerAppendix(\DOMElement $form): ?array
+    {
+        $appendix = $form->getElementsByTagName('VetaQ')->item(0);
+        if ($appendix === null) {
+            return null;
+        }
+        $shares = [];
+        foreach (['partner_education' => 3, 'partner_rnd' => 4, 'partner_credits' => 7] as $key => $row) {
+            if ($appendix->getAttribute("pr1j_sl_2_r{$row}") !== '') {
+                $shares[$key] = (int) $appendix->getAttribute("pr1j_sl_2_r{$row}");
+            }
+        }
+        return $shares;
     }
 
     /** @return array<string,list<array<string,int|string|null>>> */

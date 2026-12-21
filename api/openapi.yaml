@@ -36976,7 +36976,8 @@ paths:
         a XML včetně příloh s výsledkem XSD kontroly. Neúspěšné XSD a obsahové
         kontroly se uloží jako varování a finalizaci nezakazují. Nesplněná předfinalizační
         kontrola se severity blocker (DPPO: karta majetku v konceptu s odpisy na 551
-        v převzatém deníku roku; firma s podvojným účetnictvím bez účetního období roku)
+        v převzatém deníku roku; firma s podvojným účetnictvím bez účetního období roku;
+        odpočet v tabulce F uplatněný nebo převáděný po lhůtě § 34 odst. 4 ZDP)
         finalizaci zakáže chybou 422 prefinalize_blocked. Nová finalizace
         po znovuotevření vytváří další revizi snapshotu. Nativní504 navíc vyžaduje session, shodný nonprofit_filing_proof_hash z posledního výpočtu a úspěšné nativní XSD. Změna jakéhokoli právního či účetního důkazu vrací409. Skutečná úspora§20(7) se ukládá atomicky se snapshotem.
       requestBody:
@@ -36995,6 +36996,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: Přiznání není v konceptu / row_version nesedí, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: 'prefinalize_blocked: nesplněná blokující předfinalizační kontrola (severity blocker), případně jiná obsahová chyba výpočtu', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '413': { description: 'database_packet_limit: databáze nepřijala tak velké přiznání (max_allowed_packet)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/reopen:
     parameters:
@@ -37039,6 +37041,8 @@ paths:
         (karta majetku v konceptu s odpisy na 551 v převzatém deníku roku, mimo neziskové
         organizace) a period_status se stavem missing u firmy s podvojným účetnictvím (500 i 504)
         bez účetního období roku; value.filed_import=true nabízí převzetí podaného přiznání.
+        Blokující je i deduction_deadline (DPPO): value.issues vyjmenuje nároky tabulky F po lhůtě
+        3 nebo 5 období včetně postupu opravy.
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok/variant }
@@ -37084,6 +37088,7 @@ paths:
         '400': { description: Neplatný typ/rok/variant }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: DPFO chybí finální XML snapshot, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '413': { description: 'database_packet_limit: databáze nepřijala tak velké přiznání (max_allowed_packet)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '500': { description: Build XML selhal, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: "DPPO podle vyhlášky 504 není podporováno (`dppo_accounting_framework_not_supported`).", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
@@ -37132,8 +37137,8 @@ paths:
         '400': { description: Neplatná varianta nebo režim }
         '403': { description: Chybí relace nebo oprávnění }
         '409': { description: Finální nebo změněné přiznání }
-        '413': { description: Překročení limitu }
-        '422': { description: Neplatné PDF nebo neúplné podklady }
+        '413': { description: 'statement_pdf_too_large: PDF nad 10 MiB. database_packet_limit: databáze nepřijala tak velké přiznání (max_allowed_packet).', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'invalid_statement_pdf: heslo, skript, vložený soubor nebo nečitelný obsah, důvod je v message. Dále neúplné podklady.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/tax-return/{type}/{year}/reconcile:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'

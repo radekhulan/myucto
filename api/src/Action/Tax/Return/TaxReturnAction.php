@@ -12,6 +12,7 @@ use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\Migration\Shared\FiledDppoImporter;
+use MyInvoice\Service\Payroll\Submission\Jmhz\JmhzPreparationSnapshotService;
 use MyInvoice\Service\Tax\Return\DppoReconciliationService;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Tax\Return\TaxReturnReportService;
@@ -135,7 +136,7 @@ final class TaxReturnAction
             if ($file->getSize() > $limit) {
                 return Json::error($response, 'statement_pdf_too_large', 'PDF může mít nejvýše 10 MiB.', 413);
             }
-            $pdf = $file->getStream()->read($limit + 1);
+            $pdf = $file->getStream()->getContents();
             if ($file->getSize() !== null && $file->getSize() !== strlen($pdf)) {
                 return Json::error($response, 'invalid_statement_pdf', 'Soubor se nepodařilo načíst celý.', 422);
             }
@@ -279,7 +280,7 @@ final class TaxReturnAction
         } catch (TaxReturnException|\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException|\MyInvoice\Service\Accounting\PostingException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\Throwable $e) {
-            return Json::internalError($response, 'build_failed', $e->getMessage(), 500);
+            return $this->packetLimit($response, $e) ?? Json::internalError($response, 'build_failed', $e->getMessage(), 500);
         }
 
         $this->logger->log('tax_return.xml_downloaded', $userId, null, null, [
@@ -835,8 +836,17 @@ final class TaxReturnAction
         } catch (TaxReturnException|\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException|\MyInvoice\Service\Accounting\PostingException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\Throwable $e) {
-            return Json::internalError($response, 'server_error', $e->getMessage(), 500);
+            return $this->packetLimit($response, $e) ?? Json::internalError($response, 'server_error', $e->getMessage(), 500);
         }
+    }
+
+    /** Přiznání s velkým PDF nemusí projít limitem max_allowed_packet databáze. */
+    private function packetLimit(Response $response, \Throwable $e): ?Response
+    {
+        return $e instanceof \PDOException && JmhzPreparationSnapshotService::isPacketLimit($e)
+            ? Json::error($response, 'database_packet_limit', 'Databáze nepřijala tak velké přiznání. Přiložte menší PDF, '
+                . 'nebo požádejte správce, aby v MariaDB zvýšil max_allowed_packet alespoň na 64 MB (aktuální hodnotu ukazuje Diagnostika).', 413)
+            : null;
     }
 
     private function requireAccess(
