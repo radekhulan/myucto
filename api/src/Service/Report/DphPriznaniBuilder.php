@@ -140,6 +140,9 @@ final class DphPriznaniBuilder
      */
     private const NON_DIFF_ATTRS = ['koef_p20_nov' => true, 'koef_p20_vypor' => true];
 
+    /** Atributy Veta5 nesoucí krácení odpočtu (ř. 52 a 53). */
+    private const REDUCTION_ATTRS = ['koef_p20_nov' => true, 'odp_uprav_kf' => true, 'koef_p20_vypor' => true, 'vypor_odp' => true];
+
     /**
      * Řádky přiznání, které smí uživatel nastavit na klasifikaci DPH
      * (`vat_classifications.dphdp3_line` / `dphdp3_line_secondary`).
@@ -654,39 +657,65 @@ final class DphPriznaniBuilder
             $veta5Raw = $this->diffElement($veta5Raw, $baseline['veta']['Veta5'] ?? [], $pairs);
         }
 
-        if ($isAmendment && isset($stockParts[$slot]) && $veta1Raw === [] && $veta2Raw === [] && $veta3Raw === []) {
-            $coefRow = $this->coefficients->get($supplierId, $year);
-            $settledPercent = $this->submissions->filedDphCoefficients($supplierId, [$year])[$year]['final_percent']
-                ?? (($coefRow['settled_at'] ?? null) !== null ? $coefRow['final_percent'] : null);
-            if ($settledPercent !== null) {
-                $base5 = $baseline['veta']['Veta5'] ?? [];
-                $totalDanOdpKraceny = (float) ($veta4Raw['odp_sum_kr'] ?? 0);
-                $provisionalPercent = (int) $settledPercent;
-                $oduprav = round($totalDanOdpKraceny * $provisionalPercent / 100);
-                $veta5Raw = $totalDanOdpKraceny === 0.0 ? [] : [
-                    'koef_p20_nov' => (float) $provisionalPercent,
-                    'odp_uprav_kf' => $oduprav,
-                ];
-                $settleYear = false;
-                $totalDanOdpocitatelne = $totalDanOdpNar + ($base5['odp_uprav_kf'] ?? 0.0)
-                    + $oduprav + ($base5['vypor_odp'] ?? 0.0) + $upravOdp;
-                $vlastniDan = $totalDanZdanitelne - $totalDanOdpocitatelne;
+        if ($isAmendment) {
+            $settledPercent = $this->settledCoefficient($supplierId, $year);
+            $reducedDelta = (float) ($veta4Raw['odp_sum_kr'] ?? 0.0);
+            // § 76 odst. 9: změní-li oprava uskutečněných plnění vypořádací koeficient, přepočte
+            // se krácený odpočet za celý rok novým koeficientem. Beze změny platí konečný.
+            // V posledním období se nový koeficient projeví rovnou na ř. 53.
+            $newPercent = $settledPercent;
+            if ($settledPercent !== null && isset($stockParts[$slot]) && !$isLastPeriodOfYear
+                && ($veta1Raw !== [] || $veta2Raw !== [] || $veta3Raw !== []
+                    || array_diff_key($veta5Raw, self::REDUCTION_ATTRS) !== [])) {
+                $newPercent = $this->recomputedCoefficient($supplierId, $year, $period, $slot, $stockParts);
             }
-        } elseif ($isAmendment && ($totalDanOdpKraceny !== 0.0 || isset($veta5Raw['odp_uprav_kf']))) {
-            $coefRow = $this->coefficients->get($supplierId, $year);
-            $settledPercent = ($coefRow !== null && $coefRow['settled_at'] !== null)
-                ? $coefRow['final_percent']
-                : null;
-            if ($settledPercent !== null && (int) $settledPercent !== (int) $provisionalPercent) {
+            $coefficientKept = $settledPercent !== null && $newPercent === $settledPercent;
+
+            if ($settledPercent !== null && isset($stockParts[$slot])
+                && ($coefficientKept || $reducedDelta === 0.0)) {
+                $base5 = $baseline['veta']['Veta5'] ?? [];
+                $totalDanOdpKraceny = $reducedDelta;
+                $othersApplied = ($appliedSum ?? 0.0) - $oduprav;
+                $provisionalPercent = $annualCoef['final_percent'] ?? $settledPercent;
+                $oduprav = (float) round($reducedDelta * $provisionalPercent / 100);
+                // Ostatní položky Veta5 (ř. 50 a 51) zůstávají, nahrazuje se jen krácení.
+                $veta5Raw = array_diff_key($veta5Raw, self::REDUCTION_ATTRS);
+                if ($reducedDelta !== 0.0) {
+                    $veta5Raw['koef_p20_nov'] = (float) $provisionalPercent;
+                    $veta5Raw['odp_uprav_kf'] = $oduprav;
+                }
+                $applied = ($base5['odp_uprav_kf'] ?? 0.0) + $oduprav;
+                $vyporOdp = $base5['vypor_odp'] ?? 0.0;
+                if ($settleYear) {
+                    $vyporOdp = $annualAtFinal - $othersApplied - $applied;
+                    $settlementDelta = $vyporOdp - ($base5['vypor_odp'] ?? 0.0);
+                    if ($settlementDelta !== 0.0) {
+                        $veta5Raw['koef_p20_vypor'] = (float) $annualCoef['final_percent'];
+                        $veta5Raw['vypor_odp'] = $settlementDelta;
+                    }
+                }
+                $totalDanOdpocitatelne = $totalDanOdpNar + $applied + $vyporOdp + $upravOdp;
+                $vlastniDan = $totalDanZdanitelne - $totalDanOdpocitatelne;
+            } elseif (($totalDanOdpKraceny !== 0.0 || isset($veta5Raw['odp_uprav_kf']))
+                && $settledPercent !== null && $settledPercent !== (int) $provisionalPercent) {
                 $warnings[] = sprintf(
                     'Dodatečné přiznání za rok %d se dotýká kráceného odpočtu (§ 76), ale rok už '
-                        . 'byl vypořádán koeficientem %d %%. Do ř. 52 patří podle § 76 odst. 6 '
-                        . 'vypořádací koeficient, aplikace počítá se zálohovým (%s %%) — ř. 52 '
-                        . 'ověřte a případně upravte ručně.',
+                        . 'byl vypořádán koeficientem %d %%. Aplikace počítá se zálohovým (%s %%), '
+                        . 'ř. 52 ověřte a případně upravte ručně.',
                     $year,
-                    (int) $settledPercent,
+                    $settledPercent,
                     $provisionalPercent === null ? '—' : (string) (int) $provisionalPercent,
                 );
+            }
+            if ($settledPercent !== null && !$coefficientKept) {
+                $warnings[] = $newPercent === null
+                    ? sprintf('Rok %d byl vypořádán koeficientem %d %%. Vliv opravy výstupů na koeficient nejde '
+                        . 'ověřit, protože nelze doložit částky dříve podaných přiznání. Ověřte ho podle § 76 odst. 9.',
+                        $year, $settledPercent)
+                    : sprintf('Oprava výstupů mění vypořádací koeficient roku %d z %d %% na %d %%. Podle § 76 odst. 9 '
+                        . 'se krácený odpočet za celý rok přepočte novým koeficientem. Ověřte ř. 52 a po podání připravte '
+                        . 'i dodatečné přiznání za poslední období roku, kde se přepočte ř. 53.',
+                        $year, $settledPercent, $newPercent);
             }
         }
 
@@ -1201,6 +1230,31 @@ final class DphPriznaniBuilder
         $stockParts = $this->ledger->stockSection77ReducedParts($supplierId, $year, $period === 'quarterly');
         $filed = $stockParts === [] ? null : $this->annualFiledData($supplierId, $year, $period);
         return $this->annualCoefficient($supplierId, $year, $period, $filed, $stockParts);
+    }
+
+    /**
+     * Konečný koeficient vypořádaného roku: z podaného přiznání za poslední období roku,
+     * jinak z evidence koeficientů. `null` = rok vypořádaný není.
+     */
+    private function settledCoefficient(int $supplierId, int $year): ?int
+    {
+        $filed = $this->submissions->filedDphCoefficients($supplierId, [$year])[$year]['final_percent'] ?? null;
+        if ($filed !== null) {
+            return (int) $filed;
+        }
+        $row = $this->coefficients->get($supplierId, $year);
+        return ($row['settled_at'] ?? null) !== null && $row['final_percent'] !== null ? (int) $row['final_percent'] : null;
+    }
+
+    /** Vypořádací koeficient roku s promítnutou opravou období `$slot`; `null` = řetěz podání nejde doložit. */
+    private function recomputedCoefficient(int $supplierId, int $year, string $period, int $slot, array $stockParts): ?int
+    {
+        try {
+            return $this->annualCoefficient($supplierId, $year, $period,
+                $this->annualFiledData($supplierId, $year, $period, $slot), $stockParts)['final_percent'];
+        } catch (PostingException) {
+            return null;
+        }
     }
 
     private function annualFiledData(int $supplierId, int $year, string $period, ?int $currentSlot = null): array

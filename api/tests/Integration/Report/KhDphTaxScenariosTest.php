@@ -12,9 +12,11 @@ use MyInvoice\Service\Report\DphBookBuilder;
 use MyInvoice\Service\Report\DphPriznaniBuilder;
 use MyInvoice\Service\Report\KontrolniHlaseniBuilder;
 use MyInvoice\Service\Report\SouhrnneHlaseniBuilder;
+use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Report\VatCrossCheckService;
 use MyInvoice\Service\Invoice\InvoiceMath;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -2452,6 +2454,90 @@ final class KhDphTaxScenariosTest extends TestCase
         $warnings = implode(' ', $result['warnings']);
         self::assertStringContainsString('BEZ-DIC-A4 nelze uvést v KH A.4', $warnings);
         self::assertStringContainsString('BEZ-DIC-B2 nelze uvést v KH B.2', $warnings);
+        self::assertStringContainsString('Doplňte ho na kartě partnera', $warnings);
+
+        $findings = $this->dicFindings(2027, 1);
+        self::assertSame(['counterparty_dic_correction_missing'], array_keys($findings));
+        $finding = $findings['counterparty_dic_correction_missing'];
+        self::assertTrue($finding['blocking']);
+        self::assertStringContainsString('na kartě partnera', $finding['note']);
+        self::assertEqualsCanonicalizing(
+            [['BEZ-DIC-A4', 'A.4', 'missing', $customer], ['BEZ-DIC-B2', 'B.2', 'missing', $vendor]],
+            array_map(static fn (array $d): array => [$d['doc_number'], $d['section'], $d['issue'], $d['partner_id']], $finding['documents']),
+        );
+    }
+
+    public function testSelectedCorrectionWithForeignDicIsReportedOnceAsMissing(): void
+    {
+        $this->insertVatClassification('KHL', 'purchase', '40', 'B.2', 21.0, null, 'L');
+        $vendor = $this->client('Dodavatel s cizím DIČ', $this->czId, 'DE811111111', vendor: true);
+        $this->purchase('CIZI-DIC-B2', $vendor, 'KHL', false, 'invoice', '2027-01-15', '2027-01-15', [[2000, 420, 21]]);
+
+        $findings = $this->dicFindings(2027, 1);
+        self::assertSame(['counterparty_dic_correction_missing'], array_keys($findings));
+        self::assertSame(['foreign_prefix'], array_column($findings['counterparty_dic_correction_missing']['documents'], 'issue'));
+    }
+
+    public function testIssuedCorrectionLWithoutCzechDicGoesToA5(): void
+    {
+        $this->insertVatClassification('KHL', 'sale', '1', 'A.4', 21.0, null, 'L');
+        $consumer = $this->client('Spotřebitel', $this->czId, null, customer: true);
+        $payer = $this->client('Plátce', $this->czId, 'CZ64949681', customer: true);
+        $this->sale('L-BEZ-DIC', $consumer, 'KHL', false, '2027-01-15', '2027-01-15', [[-20000, -4200, 21]]);
+        $this->sale('L-S-DIC', $payer, 'KHL', false, '2027-01-15', '2027-01-15', [[-1000, -210, 21]]);
+
+        $result = $this->kh->build($this->supplierId, 2027, 1);
+        $kh = (new \SimpleXMLElement($result['xml']))->DPHKH1;
+        self::assertCount(1, $kh->VetaA4);
+        self::assertSame('L-S-DIC', (string) $kh->VetaA4[0]['c_evid_dd']);
+        self::assertSame('L', (string) $kh->VetaA4[0]['zdph_44']);
+        self::assertCount(1, $kh->VetaA5);
+        self::assertSame('-20000.00', (string) $kh->VetaA5[0]['zakl_dane1']);
+        self::assertSame('-4200.00', (string) $kh->VetaA5[0]['dan1']);
+        self::assertSame('-21000.00', (string) $kh->VetaC['obrat23']);
+        $dp = (new \SimpleXMLElement($this->dph->build($this->supplierId, 2027, 1)['xml']))->DPHDP3;
+        self::assertSame(-21000, (int) (string) $dp->Veta1['obrat23']);
+        self::assertStringContainsString('L-BEZ-DIC s příznakem opravy „L“ je v KH A.5', implode(' ', $result['warnings']));
+        self::assertSame([], $this->dicFindings(2027, 1));
+    }
+
+    #[DataProvider('noticeReferences')]
+    public function testNoticeReferenceSeparatorsAreUnified(string $input, ?string $expected): void
+    {
+        if ($expected === null) {
+            $this->expectException(PostingException::class);
+        }
+        $result = $this->kh->build($this->supplierId, 2027, 1, 'monthly', 'vyzva_nulove', null, $input);
+        self::assertSame($expected, (string) (new \SimpleXMLElement($result['xml']))->DPHKH1->VetaD['c_jed_vyzvy']);
+    }
+
+    /** @return iterable<string, array{string, ?string}> */
+    public static function noticeReferences(): iterable
+    {
+        $canonical = '12345678/25/1234-12345-123456';
+        yield 'kanonický tvar' => [$canonical, $canonical];
+        yield 'mezery kolem oddělovačů' => ['12345678 / 25 / 1234 - 12345 - 123456', $canonical];
+        yield 'krátká pomlčka' => ["12345678/25/1234\u{2013}12345\u{2013}123456", $canonical];
+        yield 'dlouhá pomlčka a minus' => ["12345678/25/1234\u{2014}12345\u{2212}123456", $canonical];
+        yield 'nedělitelný spojovník a mezera' => ["\u{00A0}12345678/25/1234\u{2011}12345\u{00A0}\u{2011} 123456", $canonical];
+        yield 'samé pomlčky' => ['12345678-25-1234-12345-123456', $canonical];
+        yield 'mezery místo oddělovačů' => ['12345678 25 1234 12345 123456', $canonical];
+        yield 'číslice s mezerami uvnitř' => ['1234 5678 25 1234 12345 123456', $canonical];
+        yield 'samé číslice' => ['1234567825123412345123456', $canonical];
+        yield 'neviditelný znak z PDF' => ["12345678/25/\u{200B}1234-12345-123456", $canonical];
+        yield 'kratší první část' => ['1234567 / 25 / 1234 - 12345 - 123456', '1234567/25/1234-12345-123456'];
+        yield 'chybějící část' => ['12345678/25/1234-12345', null];
+        yield 'krátká poslední část' => ['12345678/25/1234-12345-12345', null];
+        yield 'posunuté oddělovače' => ['1234567/825/1234-12345-123456', null];
+        yield 'písmena' => ['12345678/25/1234-12345-12345A', null];
+        yield 'jiný oddělovač' => ['12345678.25.1234.12345.123456', null];
+    }
+
+    /** @return array<string, array<string,mixed>> */
+    private function dicFindings(int $year, int $month): array
+    {
+        $findings = Bootstrap::buildContainer()->get(VatCrossCheckService::class)->khCheck($this->supplierId, $year, $month, 'monthly');
+        return array_column(array_filter($findings, static fn (array $f): bool => str_starts_with($f['check'], 'counterparty_dic_')), null, 'check');
     }
 
     public function testConflictingCorrectionFlagsUnderThresholdAreReportedAsConflict(): void

@@ -8,6 +8,7 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Report\DphPriznaniBuilder;
 use MyInvoice\Service\Report\KontrolniHlaseniBuilder;
+use MyInvoice\Service\Report\VatCrossCheckService;
 use MyInvoice\Service\Tax\BadDebt\Section46Service;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -317,6 +318,19 @@ final class Section46ReportMappingTest extends TestCase
 
         self::assertStringContainsString('§46', $warnings);
         self::assertStringContainsString('DIČ', $warnings);
+
+        $findings = array_column(
+            Bootstrap::buildContainer()->get(VatCrossCheckService::class)->khCheck($this->supplierId, 2099, 9, 'monthly'),
+            null,
+            'check',
+        );
+        $finding = $findings['counterparty_dic_correction_missing'] ?? null;
+        self::assertNotNull($finding);
+        self::assertTrue($finding['blocking']);
+        self::assertSame([[$id, 'sale', 'A.4', 'missing']], array_map(
+            static fn (array $d): array => [$d['invoice_id'], $d['source'], $d['section'], $d['issue']],
+            $finding['documents'],
+        ));
     }
 
     // ── fixtures ─────────────────────────────────────────────────────────────

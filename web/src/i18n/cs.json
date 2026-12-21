@@ -36672,6 +36672,8 @@
       "preliminary": "Předběžné: u dokladu v cizí měně chybí kurz, jeho částky jsou přepočtené kurzem 1,0. Doplňte kurz na dokladu."
     },
     "counterparty_dic": {
+      "correction_missing_title": "Vybrané opravy bez platného českého DIČ protistrany",
+      "correction_missing_note": "Oprava s tímto příznakem patří do kontrolního hlášení do A.4 nebo B.2 s českým DIČ protistrany. Bez něj v hlášení chybí. Doplňte DIČ na kartě partnera a na dokladu převezměte údaje z karty.",
       "invalid_title": "Tuzemská plnění s DIČ protistrany, které není platné české DIČ",
       "invalid_note": "Doklady s českou DPH nesou DIČ jiného státu nebo české DIČ v neplatném tvaru. Do kontrolního hlášení by šlo neplatné DIČ, proto jsou tyto doklady v souhrnném řádku A.5/B.3 bez DIČ. Dodavatel, který účtuje českou DPH, má české DIČ: opravte ho na kartě partnera a na dokladu převezměte údaje z karty.",
       "checksum_title": "DIČ protistrany s chybnou kontrolní číslicí",
@@ -36685,7 +36687,8 @@
         "foreign_prefix": "DIČ jiného státu",
         "foreign_country": "DIČ bez prefixu u zahraniční karty",
         "invalid_format": "neplatný tvar českého DIČ",
-        "checksum": "chybná kontrolní číslice DIČ"
+        "checksum": "chybná kontrolní číslice DIČ",
+        "missing": "chybí české DIČ"
       },
       "download_gate_hint": "Dokud doklady nemají platné české DIČ, XML jde stáhnout jen s potvrzením.",
       "confirm_download_anyway": "Kontrola našla tuzemská plnění bez platného českého DIČ protistrany (viz výpis). Opravdu chcete XML přesto stáhnout?"
