@@ -1,5 +1,5 @@
 import { api } from './client'
-import type { EetCapabilities, EetPaymentEvent } from './eet'
+import type { EetCapabilities, EetPaymentEvent, EetRecordStatus } from './eet'
 import type { CashRegister } from './cash'
 import type { PriceListResponse } from './priceList'
 import type { StockItemSearchResult } from './stock'
@@ -80,6 +80,8 @@ export interface PosReceiptReturn {
   cash_register_id?: number | null
   cash_document_id?: number | null
   terminal_reversal?: PosTerminalReversalState | null
+  eet_status?: EetRecordStatus | null
+  eet_amount?: string | null
 }
 
 export interface PosReceiptReturnItem {

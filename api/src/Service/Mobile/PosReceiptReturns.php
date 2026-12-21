@@ -250,6 +250,36 @@ final class PosReceiptReturns
         return $prepared;
     }
 
+    public function withEetCorrections(int $supplierId, array $returns): array
+    {
+        $ids = array_column(array_filter($returns, static fn (array $row): bool =>
+            $row['status'] === self::COMPLETED && $row['channel'] !== 'bank_transfer'), 'invoice_id');
+        if (!$ids) return $returns;
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT DISTINCT a.invoice_id, r.id, r.total_amount, r.status
+            FROM payment_event_allocations a
+            JOIN eet_records r ON r.supplier_id=a.supplier_id AND r.payment_event_id=a.payment_event_id
+            WHERE a.supplier_id=? AND a.invoice_id IN ($marks) AND r.kind='correction'");
+        $stmt->execute([$supplierId, ...$ids]);
+        $priority = array_flip(['confirmed', 'confirmed_warning', 'pending', 'sending', 'retry_wait', 'action_required']);
+        $amounts = $states = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $record) {
+            $id = (int) $record['invoice_id'];
+            $amounts[$id] = ($amounts[$id] ?? 0) + EetValues::toCents(EetValues::amount((string) $record['total_amount']));
+            if (($priority[$record['status']] ?? 100) > ($priority[$states[$id] ?? ''] ?? -1)) {
+                $states[$id] = $record['status'];
+            }
+        }
+        foreach ($returns as $index => $return) {
+            $id = $return['invoice_id'];
+            if (isset($states[$id])) {
+                $returns[$index]['eet_status'] = $states[$id];
+                $returns[$index]['eet_amount'] = EetValues::fromCents($amounts[$id]);
+            }
+        }
+        return $returns;
+    }
+
     public static function present(array $row): array
     {
         return [

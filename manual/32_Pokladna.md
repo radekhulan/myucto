@@ -112,15 +112,20 @@ U stolu lze zaplatit i kombinací hotovosti a karty na externím terminálu. V h
 
 ### Historie prodejních účtenek a vratky
 
-V dotykové pokladně otevřete **Účtenky**. Účtenku vyhledejte podle čísla nebo použijte filtr aktuálního pokladního zařízení. Historie se načítá z firmy, takže ji může obsluha s oprávněním otevřít i na jiném zařízení.
+V dotykové pokladně zvolte nahoře **Vratka** vedle **Účtenky**. Tlačítko je dostupné i na obrazovce **Platba** před potvrzením úhrady. Volbou **Zpět k prodeji** se vrátíte k rozpracovanému nákupu. Údaj **Vrátit** u přijaté hotovosti označuje jen drobné pro zákazníka.
+
+Vratka vyžaduje připojení a oprávnění k prodeji a stornování faktur. Pro výplatu v hotovosti potřebujete také zápis pokladních dokladů. Pro opravu evidované tržby na místě potřebujete oprávnění k opravám EET a platné pokladní zařízení.
+
+Účtenku vyhledejte podle čísla nebo použijte filtr aktuálního pokladního zařízení. Historie se načítá z firmy, takže ji může obsluha s oprávněním otevřít i na jiném zařízení.
 
 V **Nastavení pokladny → Šířka termopapíru** zvolte 58 nebo 80 mm podle tiskárny. Výchozí šířka je 80 mm a volba se pamatuje v tomto prohlížeči. Po úhradě nebo z historie otevřete **Tisk 58 mm** či **Tisk 80 mm** a v prohlížeči zvolte tisk ve skutečné velikosti na odpovídající papír. Vedle zůstává standardní **PDF A4**. Stejně vytisknete i dokončenou vratku. Opakovaný tisk použije stejný doklad a zobrazí aktuálně dostupné potvrzení EET.
 
 1. Otevřete uhrazenou účtenku. Zadejte množství jednotlivých položek nebo klikněte na **Vybrat vše dostupné**. U každého řádku vidíte množství, které je ještě možné vrátit.
-2. Vyberte původní způsob úhrady (hotově nebo kartou na terminálu), případně zadokumentujte samostatný převod na účet zákazníka. U platby QR se vratka dokládá převodem. Hotovost vyžaduje aktivní korunovou pokladnu a nastavení firmy **Povolit vyúčtování s částkou k vyplacení**.
+2. Vyberte původní způsob úhrady (hotově nebo kartou na terminálu), případně výslovně zvolte převod na účet na dálku. Použijte ho jen při skutečném vrácení peněz na dálku. U platby QR se vratka dokládá převodem. Hotovost vyžaduje aktivní korunovou pokladnu a volbu **Firma → Nastavení → Fakturace → Povolit vyúčtování s částkou k vyplacení**.
 3. Klikněte na **Připravit vratku** a ověřte částku. U hotovosti zkontrolujte účetní pokladnu. U karty nebo převodu proveďte vrácení na terminálu nebo v bankovnictví, poté potvrďte provedenou platbu v MyÚčtu.
 4. Po **Potvrdit vyplacení** MyÚčto vystaví opravný doklad, vrátí skladové množství podle původního výdeje a u hotovosti zapíše výdajový pokladní doklad. Je-li vratka předmětem EET, vytvoří záporný záznam na zvoleném pokladním zařízení. U karty a převodu MyÚčto zaznamenává potvrzení obsluhy.
-5. Pokud se po vyplacení přeruší spojení, použijte **Ověřit stav** u téže vratky a peníze znovu neposílejte. Rozpracovaný nebo vystavený dobropis uvidíte v části **Vratky k účtence**.
+5. Stav **Vráceno** potvrzuje výplatu. Máte-li právo číst faktury i EET, u vratky s opravou uvidíte také stav EET a zápornou částku. Pokud oprava čeká na potvrzení nebo vyžaduje zásah, zkontrolujte ji v evidenci tržeb. Nevytvářejte další vratku.
+6. Pokud se po vyplacení přeruší spojení, použijte **Ověřit stav** u téže vratky a peníze znovu neposílejte. Rozpracovaný nebo vystavený dobropis uvidíte v části **Vratky k účtence**.
 
 Vratku po změně dokladu v účetnictví, na účtence s jiným dobropisem nebo částečnou vratku položek s účetními dimenzemi či sériovým číslem dokončete v účetnictví. Pokud zbylá částka po dřívějších vratkách není v celých korunách, lze ji vrátit převodem.
 

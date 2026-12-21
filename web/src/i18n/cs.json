@@ -53592,6 +53592,14 @@
       "recorded": "Spropitné přímo obsluze {amount}"
     },
     "returns": {
+      "title": "Vratka",
+      "online_required": "K vrácení peněz se připojte k internetu.",
+      "select_receipt": "Vyberte původní zaplacenou účtenku. Pak zadejte vracené množství nebo vyberte všechny dostupné položky.",
+      "choose_channel": "Vyberte způsob vrácení",
+      "remote_transfer": "Převod vyberte pouze při vrácení peněz na účet na dálku. Pokladna ho neeviduje v EET.",
+      "eet_correction": "Pokud je EET aktivní, při dokončení vratky pokladna vytvoří zápornou opravu původní tržby.",
+      "eet_label": "EET",
+      "eet_amount_mismatch": "Částka v EET se liší od vyplacené vratky. Zkontrolujte záznam EET.",
       "back_to_sale": "Zpět k prodeji",
       "back_to_history": "Zpět k účtenkám",
       "back_to_returns": "Zpět k vratkám",
@@ -53600,7 +53608,7 @@
       "history_error": "Účtenky se nepodařilo načíst.",
       "history_offline": "Bez připojení jsou dostupné jen účtenky uložené v tomto prohlížeči.",
       "detail_error": "Detail účtenky se nepodařilo načíst.",
-      "bank_transfer": "Převodem na účet",
+      "bank_transfer": "Převodem na účet na dálku",
       "draft": "Koncept",
       "cancelled": "Zrušeno",
       "awaiting_payment": "Čeká na úhradu",
@@ -53639,7 +53647,7 @@
       "confirmation": {
         "cash": "Předal jsem zákazníkovi uvedenou částku v hotovosti.",
         "card_terminal": "Terminál potvrdil vrácení uvedené částky.",
-        "bank_transfer": "Převod uvedené částky zákazníkovi byl proveden."
+        "bank_transfer": "Uvedená částka byla zákazníkovi vrácena převodem na dálku."
       }
     },
     "channel": {

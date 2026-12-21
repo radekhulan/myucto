@@ -401,6 +401,7 @@ final class QuickReceiptTest extends TestCase
         $complete = $action->complete($verify, new Psr7Response(), $finishArgs);
         self::assertSame(200, $complete->getStatusCode(), (string) $complete->getBody());
         self::assertSame('paid', $this->json($complete)['status']);
+        self::assertSame('-298.00', $this->json($complete)['eet_amount'] ?? null);
         self::assertSame('-298.00', $this->scalar("SELECT total_amount FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId]));
         self::assertSame('paid', $this->json($action->complete($verify, new Psr7Response(), $finishArgs))['status']);
         self::assertSame(2, $this->rows('eet_records'));
@@ -461,8 +462,10 @@ final class QuickReceiptTest extends TestCase
         self::assertSame('pos_reversal_unavailable', $this->json($rejected)['error']['code']);
         self::assertSame(0, $this->rows('pos_terminal_reversals'));
         self::assertSame(1, $this->rows('eet_records'));
-        self::assertSame('paid', $this->json($action->complete(
-            $this->request('POST', ['device_id' => $this->deviceId]), new Psr7Response(), $finishArgs))['status']);
+        $complete = $action->complete($this->request('POST', ['device_id' => $this->deviceId]), new Psr7Response(), $finishArgs);
+        self::assertSame('paid', $this->json($complete)['status']);
+        self::assertSame('-121.00', $this->json($complete)['eet_amount'] ?? null);
+        self::assertSame($this->scalar("SELECT status FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId]), $this->json($complete)['eet_status']);
         self::assertSame('-121.00', $this->scalar("SELECT total_amount FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId]));
         self::assertSame(['POST','GET'], array_map(static fn (array $i): string => $i['request']->getMethod(), $history));
     }
@@ -1943,6 +1946,8 @@ final class QuickReceiptTest extends TestCase
         $complete = $action->complete($request, new Psr7Response(), $args + ['credit' => (string) $return['invoice_id']]);
         self::assertSame(200, $complete->getStatusCode(), (string) $complete->getBody());
         self::assertSame('paid', $this->json($complete)['status']);
+        self::assertSame('-121.00', $this->json($complete)['eet_amount'] ?? null);
+        self::assertSame($this->scalar("SELECT status FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId]), $this->json($complete)['eet_status']);
         self::assertSame('-121.00', $this->scalar("SELECT total_amount FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId]));
         self::assertSame($this->deviceId, (int) $this->scalar("SELECT device_id FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId]));
         self::assertSame('121.00', $this->scalar("SELECT total_amount FROM cash_documents WHERE supplier_id = ? AND doc_type = 'out'", [$this->supplierId]));
@@ -1956,6 +1961,8 @@ final class QuickReceiptTest extends TestCase
         self::assertSame('202.00', $balance['expected_amount']);
         $fresh = $this->json($action->detail($this->request('GET'), new Psr7Response(), $args));
         self::assertSame('1.000', $fresh['items'][0]['available_quantity']);
+        self::assertSame('-121.00', $fresh['returns'][0]['eet_amount']);
+        self::assertSame($this->json($complete)['eet_status'], $fresh['returns'][0]['eet_status']);
         $bad = $action->prepare($changed->withHeader('Idempotency-Key', 'pos-return-over-quantity'), new Psr7Response(), $args);
         self::assertSame(409, $bad->getStatusCode(), (string) $bad->getBody());
         self::assertSame('pos_return_quantity', $this->json($bad)['error']['code']);
@@ -1985,6 +1992,7 @@ final class QuickReceiptTest extends TestCase
         $completed = $action->complete($request, new Psr7Response(), $args);
         self::assertSame(200, $completed->getStatusCode(), (string) $completed->getBody());
         self::assertSame('paid', $this->json($completed)['status']);
+        self::assertSame('-298.00', $this->json($completed)['eet_amount'] ?? null);
         self::assertSame('-298.00', $this->scalar("SELECT total_amount FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId]));
         self::assertSame(0, $this->rows('cash_documents'));
         self::assertSame(1, $this->rows('invoice_payments'));

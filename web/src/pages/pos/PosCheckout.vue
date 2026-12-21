@@ -113,7 +113,7 @@ watch(() => pricing.value?.approval?.approved_at, (approvedAt, _, onCleanup) => 
   onCleanup(() => window.clearInterval(timer))
 }, { immediate: true })
 const buyer = ref<{ value: number, label: string, secondary?: string }>()
-const history = ref(false)
+const history = ref<'receipts' | 'refund'>()
 const gastroOpen = ref(false)
 const gastroInitialOrder = ref<number>()
 const receiptWithRemainder = ref<{ receiptId: number, orderId: number }>()
@@ -216,7 +216,7 @@ watch([() => device.value?.id, profile], () => {
   scanCode.value = ''
   scanAlternatives.value = []
   scanOutcome.value = undefined
-  history.value = false
+  history.value = undefined
   if (kitchenOnly.value) {
     gastroOpen.value = false
     manualDescriptionOpen.value = false
@@ -346,6 +346,7 @@ watch([() => terminalPending.value?.status, online, busy, error], ([status, conn
   onCleanup(() => window.clearTimeout(timer))
 })
 const cartLocked = computed(() => !!pending.value || busy.value)
+const refundBlocked = computed(() => cartLocked.value || !!pricing.value?.approval || scanJobs.value > 0 || outboxSyncing.value)
 const authorizationBlocked = computed(() => companyMismatch.value || !maySell.value || !capabilities.value
   || (capabilities.value.enabled && !canUseEet.value))
 const stationBlocked = computed(() => authorizationBlocked.value || kitchenOnly.value)
@@ -361,7 +362,7 @@ const visiblePaymentMethods = computed(() => desk.value.gastro
   ? paymentMethods.filter(method => method.id === 'cash' || method.id === 'card_terminal') : paymentMethods)
 const canPay = computed(() => !checkoutBlocked.value && !cartLocked.value && subtotal.value > 0
   && (!requiresBuyer.value || !needsBuyer.value))
-const saleCardControlsLocked = computed(() => cartLocked.value || checkout.value || history.value || !!desk.value.gastro)
+const saleCardControlsLocked = computed(() => cartLocked.value || checkout.value || !!history.value || !!desk.value.gastro)
 const requiresBuyer = computed(() => !!supplier.value?.is_vat_payer
   && (subtotal.value > receiptLimitCents || payable.value > receiptLimitCents))
 const needsBuyer = computed(() => requiresBuyer.value && (!buyer.value || !online.value || !!desk.value.gastro))
@@ -1292,10 +1293,17 @@ async function switchOperator() {
               :role="scanOutcome.tone === 'error' ? 'alert' : 'status'">{{ scanOutcome.text }}</p>
           </div>
         </div>
-        <div v-if="!companyMismatch" class="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <button v-if="!kitchenOnly" type="button" class="pos-header-action" :aria-pressed="history" :disabled="refundBusy" @click="history = !history">
+        <div v-if="!companyMismatch" class="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+          <button v-if="!kitchenOnly" type="button" class="pos-header-action" :aria-pressed="history === 'receipts'" :disabled="refundBusy"
+            :title="t('pos.history_short')" @click="history = history === 'receipts' ? undefined : 'receipts'">
             <svg class="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.clock" /></svg>
-            <span class="max-[370px]:sr-only">{{ t('pos.history_short') }}</span>
+            <span class="max-[480px]:sr-only">{{ t('pos.history_short') }}</span>
+          </button>
+          <button v-if="canReturn" type="button" class="pos-header-action whitespace-nowrap" data-test="pos-refund"
+            :aria-pressed="history === 'refund'" :disabled="refundBusy || (history !== 'refund' && refundBlocked)"
+            :title="t(refundBlocked ? 'pos.returns.finish_sale' : 'pos.returns.title')" @click="history = history === 'refund' ? undefined : 'refund'">
+            <svg class="size-5 shrink-0 max-[370px]:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.uturn" /></svg>
+            {{ t('pos.returns.title') }}
           </button>
           <button v-if="!kitchenOnly && (canReadGastro || canReadKitchen)" type="button" class="pos-header-action"
             :disabled="cartLocked || checkout || !!pricing?.approval || scanJobs > 0 || !!desk.gastro" :aria-pressed="gastroOpen"
@@ -1478,9 +1486,9 @@ async function switchOperator() {
         :device-id="device?.id" :cash-register-id="registerId" :fixed-register="linkedRegister !== undefined"
         :can-return="canReturn" :can-return-cash="!linkedRegisterUnavailable && auth.canWrite('cash.document.write')"
         :registers="registers" :recent="desk.recent" :online="online" :receipt-paper="receiptPaper"
-        :blocked="cartLocked || checkout"
-        @busy="refundBusy = $event" @close="history = false"
-        @open-local="selectedReceipt = $event; history = false" />
+        :blocked="refundBlocked" :refund-mode="history === 'refund'"
+        @busy="refundBusy = $event" @close="history = undefined"
+        @open-local="selectedReceipt = $event; history = undefined" />
 
       <section v-if="!kitchenOnly && selectedReceipt && !history" class="overflow-y-auto rounded-xl border border-success-200 bg-surface p-4" aria-live="polite">
         <div class="flex flex-wrap items-center justify-between gap-3">

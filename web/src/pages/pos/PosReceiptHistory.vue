@@ -12,6 +12,7 @@ import type { CashRegister } from '@/api/cash'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { formInput } from '@/components/ui/formStyles'
 import { formatDateTime } from '@/composables/useFormat'
+import PosRefundEet from './PosRefundEet.vue'
 import PosReceiptPrintLinks from './PosReceiptPrintLinks.vue'
 
 const props = defineProps<{
@@ -24,6 +25,7 @@ const props = defineProps<{
   recent: PosReceipt[]
   online: boolean
   receiptPaper: 58 | 80
+  refundMode?: boolean
   canReturn: boolean
   canReturnCash: boolean
   blocked: boolean
@@ -46,7 +48,7 @@ const detailId = ref<number>()
 const detailLoading = ref(false)
 const selected = ref<PosReceiptReturn>()
 const quantities = ref<Record<number, string>>({})
-const returnChannel = ref<PosReturnChannel>('cash')
+const returnChannel = ref<PosReturnChannel | ''>('')
 const register = ref<number>()
 const confirmed = ref(false)
 const busy = ref(false)
@@ -77,6 +79,8 @@ const canContactRefund = computed(() => !detail.value?.requires_eet_device
   || (props.deviceId !== undefined && detail.value.may_correct_eet))
 const canCash = computed(() => detail.value?.cash_available && props.canReturnCash && (props.fixedRegister
   ? props.cashRegisterId !== undefined : props.registers.length > 0))
+const cashUnavailable = computed(() => props.canReturnCash && detail.value?.cash_available === false
+  ? t('cash.error.refund_not_enabled') : t('pos.returns.cash_unavailable'))
 const channels = computed<PosReturnChannel[]>(() => {
   if (canContactRefund.value && detail.value?.channel === 'cash' && canCash.value) return ['cash', 'bank_transfer']
   if (canContactRefund.value && detail.value?.channel === 'card_terminal') return ['card_terminal', 'bank_transfer']
@@ -92,7 +96,7 @@ const lines = computed(() => available.value.flatMap(item => {
   return amount ? [{ id: item.id, quantity: String(amount) }] : []
 }))
 const canPrepare = computed(() => canMutate.value && !pending.value && detail.value?.allow_return
-  && lines.value.length > 0 && !badQuantity.value && channels.value.includes(returnChannel.value)
+  && lines.value.length > 0 && !badQuantity.value && returnChannel.value !== '' && channels.value.includes(returnChannel.value)
   && (returnChannel.value !== 'cash' || (canCash.value && register.value !== undefined)))
 const payoutAmountValid = computed(() => {
   const amount = Number(selected.value?.amount)
@@ -112,7 +116,7 @@ const canCompleteChannel = computed(() => selected.value?.channel === 'bank_tran
   || (canContactRefund.value && (selected.value?.channel !== 'cash' || (canCash.value && registerMatches.value))))
 
 watch(channels, (allowed) => {
-  if (!allowed.includes(returnChannel.value)) returnChannel.value = allowed[0] ?? 'bank_transfer'
+  if (returnChannel.value && !allowed.includes(returnChannel.value)) returnChannel.value = ''
 })
 
 function quantity(value: string): number | null {
@@ -226,7 +230,7 @@ async function loadDetail(id: number, preserveSelection = false) {
       selected.value = next.returns.find(row => row.invoice_id === selected.value?.invoice_id) ?? selected.value
     } else {
       register.value = props.cashRegisterId ?? (props.registers.length === 1 ? props.registers[0]?.id : undefined)
-      returnChannel.value = channels.value[0] ?? 'bank_transfer'
+      returnChannel.value = channels.value.find(channel => channel !== 'bank_transfer') ?? ''
       await nextTick()
       heading.value?.focus()
     }
@@ -305,13 +309,15 @@ async function prepare(draft?: PendingDraft) {
         if (detailId.value) await loadDetail(detailId.value, true)
         return
       }
-      const attempt = current ?? {
+      const channel = current?.body.channel ?? returnChannel.value
+      if (!channel || !props.online || !props.canReturn || props.blocked) return
+      const attempt: PendingDraft = current ?? {
         receiptId: supposedReceipt as number,
         key: crypto.randomUUID(),
         body: {
           items: lines.value,
-          channel: returnChannel.value,
-          ...(returnChannel.value === 'cash' ? { cash_register_id: register.value } : {}),
+          channel,
+          ...(channel === 'cash' ? { cash_register_id: register.value } : {}),
         },
       }
       writePending(attempt)
@@ -405,15 +411,17 @@ async function checkStatus() {
 </script>
 
 <template>
-  <section class="min-w-0 space-y-4 rounded-xl border border-neutral-200 bg-surface p-3 sm:p-4" :aria-label="t('pos.history')">
+  <section class="min-w-0 space-y-4 rounded-xl border border-neutral-200 bg-surface p-3 sm:p-4" :aria-label="t(refundMode ? 'pos.returns.title' : 'pos.history')">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="font-semibold">{{ t('pos.history') }}</h2>
+      <h2 class="font-semibold">{{ t(refundMode ? 'pos.returns.title' : 'pos.history') }}</h2>
       <button type="button" :class="[btnOutline(), 'min-h-11']" :disabled="busy" @click="emit('close')">
         <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.chevronLeft" /></svg>
         {{ t('pos.returns.back_to_sale') }}
       </button>
     </div>
 
+    <p v-if="refundMode && !online" role="status" class="text-sm text-warning-800">{{ t('pos.returns.online_required') }}</p>
+    <p v-else-if="refundMode && !detailId && !pending && !blocked" class="text-sm text-neutral-700">{{ t('pos.returns.select_receipt') }}</p>
     <div v-if="pending" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning-200 bg-warning-50 p-3 text-warning-800">
       <p class="min-w-0 text-sm">{{ t('pos.returns.pending_draft') }}</p>
       <button type="button" :class="[btnOutline(), 'min-h-11']" :disabled="!canMutate" @click="prepare(pending)">
@@ -441,6 +449,11 @@ async function checkStatus() {
           </p>
         </div>
 
+        <p v-if="(selected ? openReturn(selected) : detail.allow_return && canReturn) && (selected?.channel ?? returnChannel) === 'bank_transfer'"
+          class="text-sm text-warning-800" role="status">{{ t('pos.returns.remote_transfer') }}</p>
+        <p v-else-if="detail.requires_eet_device && (selected ? openReturn(selected) : detail.allow_return && canReturn && returnChannel)"
+          class="text-sm text-neutral-700" role="status">{{ t('pos.returns.eet_correction') }}</p>
+
         <div v-if="selected" class="rounded-lg border border-neutral-200 bg-neutral-50 p-3 sm:p-4" data-test="pos-return-review">
           <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <h4 class="font-semibold">{{ t(openReturn(selected) ? 'pos.returns.to_refund' : 'pos.returns.refunded') }}</h4>
@@ -452,6 +465,7 @@ async function checkStatus() {
               · {{ selectedRegister?.name ?? t('pos.register_id', { id: selected.cash_register_id }) }}
             </template>
           </p>
+          <PosRefundEet :refund="selected" />
           <template v-if="openReturn(selected)">
             <div v-if="useTerminalReversal" class="mt-2 space-y-2">
               <p role="status" class="text-sm" :class="terminalState === 'available' ? 'text-neutral-700' : 'text-warning-800'">
@@ -486,8 +500,8 @@ async function checkStatus() {
               <p v-if="completionAttempted" class="mt-2 text-sm text-warning-800">{{ t('pos.returns.do_not_repeat_payout') }}</p>
               <p v-if="!payoutAmountValid" role="status" class="mt-2 text-sm text-warning-800">{{ t('pos.returns.invalid_payout') }}</p>
               <p v-else-if="!canCompleteChannel" role="status" class="mt-2 text-sm text-warning-800">
-                {{ t(!canContactRefund ? 'pos.returns.eet_device_required'
-                  : registerMatches ? 'pos.returns.cash_unavailable' : 'pos.returns.cash_register_changed') }}
+                {{ !canContactRefund ? t('pos.returns.eet_device_required')
+                  : registerMatches ? cashUnavailable : t('pos.returns.cash_register_changed') }}
               </p>
               <label v-else-if="!outcomeUnknown" class="mt-2 flex min-h-11 cursor-pointer items-center gap-3 text-sm">
                 <input v-model="confirmed" type="checkbox" class="size-5 shrink-0" :disabled="!canMutate || detailLoading" />
@@ -542,6 +556,7 @@ async function checkStatus() {
               <label class="grid gap-1 text-sm text-neutral-700">
                 <span>{{ t('pos.returns.channel') }}</span>
                 <select v-model="returnChannel" :class="control">
+                  <option value="" disabled>{{ t('pos.returns.choose_channel') }}</option>
                   <option v-for="option in channels" :key="option" :value="option">{{ channelLabel(option) }}</option>
                 </select>
               </label>
@@ -556,6 +571,9 @@ async function checkStatus() {
               </label>
             </div>
           </fieldset>
+          <p v-if="detail.channel === 'cash' && !canCash" class="text-sm text-warning-800">
+            {{ cashUnavailable }}
+          </p>
           <p v-if="!canContactRefund && (detail.channel === 'cash' || detail.channel === 'card_terminal')"
             class="text-sm text-warning-800">{{ t('pos.returns.eet_device_required') }}</p>
           <button type="submit" :class="[btnFilled('primary'), 'min-h-11']" :disabled="!canPrepare" data-test="pos-return-prepare">
@@ -574,6 +592,7 @@ async function checkStatus() {
                 <strong class="break-words">{{ row.number ?? '#' + row.invoice_id }}</strong>
                 <span class="ml-2 tabular-nums">{{ money(row.amount) }}</span>
                 <p class="text-xs text-neutral-600">{{ channelLabel(row.channel) }} · {{ statusLabel(row.status) }}</p>
+                <PosRefundEet :refund="row" />
               </div>
               <button v-if="openReturn(row) && canReturn" type="button" :class="[btnOutline('primary'), 'min-h-11']"
                 :disabled="busy || detailLoading" @click="chooseReturn(row)">{{ t('pos.returns.resume') }}</button>

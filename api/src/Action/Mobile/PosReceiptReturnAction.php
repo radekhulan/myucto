@@ -79,6 +79,7 @@ final class PosReceiptReturnAction
                 }
             }
             unset($return);
+            $data['returns'] = $this->withEet($request, $data['returns']);
             return Json::ok($response, $data);
         } catch (QuickReceiptException $e) {
             return self::failure($response, $e);
@@ -128,7 +129,7 @@ final class PosReceiptReturnAction
             return self::forbidden($response);
         }
         if ($prepared['status'] === 'paid') {
-            return Json::ok($response, PosReceiptReturns::present($prepared));
+            return Json::ok($response, $this->present($request, $prepared));
         }
 
         $now = EetValues::local($this->clock->now());
@@ -152,11 +153,11 @@ final class PosReceiptReturnAction
             }
             $plan = $this->reversals->settle($supplierId, $receiptId, $creditId, self::userId($request), $terminalAction === 'start');
             if (($plan['state'] ?? null) !== 'confirmed') {
-                return Json::ok($response, PosReceiptReturns::present($prepared) + ['terminal_reversal' => $plan['state'] ?? null]);
+                return Json::ok($response, $this->present($request, $prepared) + ['terminal_reversal' => $plan['state'] ?? null]);
             }
             $prepared = $this->returns->prepared($supplierId, $receiptId, $creditId);
             if ($prepared['status'] === 'paid') {
-                return Json::ok($response, PosReceiptReturns::present($prepared));
+                return Json::ok($response, $this->present($request, $prepared));
             }
             $now = EetValues::local($this->clock->now());
             $this->assertOpenDate($supplierId, $now->format('Y-m-d'));
@@ -183,7 +184,7 @@ final class PosReceiptReturnAction
             $cashDocumentId = $data['_cash_settlement']['cash_document_id'] ?? null;
             $prepared = $this->returns->prepared($supplierId, $receiptId, $creditId);
             if ($prepared['status'] === 'paid') {
-                return Json::ok($response, PosReceiptReturns::present($prepared) + ['cash_document_id' => $cashDocumentId]);
+                return Json::ok($response, $this->present($request, $prepared) + ['cash_document_id' => $cashDocumentId]);
             }
         }
 
@@ -207,7 +208,7 @@ final class PosReceiptReturnAction
             }
         }
         $result = $this->returns->prepared($supplierId, $receiptId, $creditId);
-        return Json::ok($response, PosReceiptReturns::present($result) + ['cash_document_id' => $cashDocumentId]);
+        return Json::ok($response, $this->present($request, $result) + ['cash_document_id' => $cashDocumentId]);
     }
 
     private function deviceId(Request $request, int $supplierId, int $receiptId, string $channel, array $body, string $today): ?int
@@ -244,6 +245,20 @@ final class PosReceiptReturnAction
     {
         $refundable = $this->corrections->refundableForInvoice($supplierId, $originalId);
         return EetValues::toCents((string) $refundable['remaining_czk']) > 0;
+    }
+
+    private function present(Request $request, array $prepared): array
+    {
+        return $this->withEet($request, [PosReceiptReturns::present($prepared)])[0];
+    }
+
+    private function withEet(Request $request, array $rows): array
+    {
+        if (!RequestAuthorization::allows($request, 'eet', AccessLevel::READ)
+            || !RequestAuthorization::allows($request, 'invoices', AccessLevel::READ)) {
+            return $rows;
+        }
+        return $this->returns->withEetCorrections(SupplierGuard::currentId($request), $rows);
     }
 
     private static function userId(Request $request): int

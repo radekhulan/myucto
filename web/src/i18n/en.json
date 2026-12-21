@@ -53592,6 +53592,14 @@
       "recorded": "Tip handed directly to staff {amount}"
     },
     "returns": {
+      "title": "Refund",
+      "online_required": "Connect to the internet to issue a refund.",
+      "select_receipt": "Select the original paid receipt. Then enter the quantity to return or select all available items.",
+      "choose_channel": "Choose a refund method",
+      "remote_transfer": "Only select bank transfer for a remote refund to a bank account. The checkout does not record it in EET.",
+      "eet_correction": "When you complete this refund with EET active, the checkout creates a negative adjustment to the original sale.",
+      "eet_label": "EET",
+      "eet_amount_mismatch": "The EET amount differs from the refund paid. Check the EET record.",
       "back_to_sale": "Back to checkout",
       "back_to_history": "Back to receipts",
       "back_to_returns": "Back to refunds",
@@ -53600,7 +53608,7 @@
       "history_error": "Unable to load receipts.",
       "history_offline": "Offline, only receipts saved in this browser are available.",
       "detail_error": "Unable to load the receipt.",
-      "bank_transfer": "Bank transfer",
+      "bank_transfer": "Remote bank transfer",
       "draft": "Draft",
       "cancelled": "Cancelled",
       "awaiting_payment": "Awaiting payment",
@@ -53639,7 +53647,7 @@
       "confirmation": {
         "cash": "I gave the customer the exact amount in cash.",
         "card_terminal": "The terminal confirmed the refund of the amount shown.",
-        "bank_transfer": "The amount shown was transferred to the customer."
+        "bank_transfer": "The amount shown was refunded to the customer by remote bank transfer."
       }
     },
     "channel": {
