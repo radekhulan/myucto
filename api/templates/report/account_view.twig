@@ -114,7 +114,8 @@
 } %}
 {% set isBalance = part != 'profit_loss' %}
 {% set monthLabel = 'Obrat ' ~ columns.month_from|slice(5, 2) ~ '/' ~ columns.month_from|slice(0, 4) %}
-{% set ytdLabel = 'Obrat od ' ~ columns.ytd_from|cz_date %}
+{# Datum bez úvodních nul a s pevnými mezerami, v úzké hlavičce se nesmí rozdělit. #}
+{% set ytdLabel = 'Obrat od ' ~ columns.ytd_from|date('j. n. Y') %}
 
 <table class="header-table">
     <tr>

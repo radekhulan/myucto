@@ -262,6 +262,22 @@ describe('StatementAccountsTable', () => {
       .map(k => `accounting.statement_accounts.${k}`))
   })
 
+  it('datum v hlavičce obratu drží pohromadě a bez úvodních nul', () => {
+    const base = report(2500)
+    const w = mountTable('balance', 2500, { columns: { ...base.columns!, ytd_from: '01. 01. 2099' } })
+    expect(w.get('[data-test="accounts-card-left"]').findAll('thead th')[4]!.text()).toContain('1.\u00a01.\u00a02099')
+    expect(w.text()).not.toContain('01.\u00a0')
+  })
+
+  it('úsek bez nadpisu nedoplňuje řádkem o prázdných účtech', () => {
+    const base = report(-2050)
+    const lines: StatementColumnLine[] = [...profitLines(-2050).slice(0, 7), { kind: 'section', key: 'tax' },
+      { kind: 'cells', left: cell({ account_id: 90, account_code: '591', ks: 50 }), right: null }]
+    const w = mountTable('profit_loss', -2050, { columns: { ...base.columns!, profit_loss: { ...base.columns!.profit_loss, lines } } })
+    expect(w.find('[data-test="accounts-total-activities"]').exists()).toBe(true)
+    expect(w.text()).not.toContain('no_accounts')
+  })
+
   it('obarví červeně jen neobvyklou stranu', () => {
     const wrapper = mountTable('balance')
     expect(wrapper.get('[data-test="amount-221002-ks"]').classes()).toContain('text-danger-600')

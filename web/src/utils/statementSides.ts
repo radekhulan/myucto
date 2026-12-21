@@ -98,12 +98,13 @@ export interface StatementColumnsLayout {
 }
 
 const DENSITY = {
-  regular: { digit: 7.9, other: 4.6, pad: 17, minAmount: 82, minAccount: 74, name: 140 },
-  dense: { digit: 7.3, other: 4.3, pad: 13, minAmount: 72, minAccount: 66, name: 112 },
+  regular: { digit: 7.9, other: 3.3, pad: 18, minAmount: 82, minAccount: 66, name: 190 },
+  dense: { digit: 7.3, other: 3, pad: 14, minAmount: 72, minAccount: 60, name: 112 },
 } as const
 
 function textWidth(text: string, density: StatementDensity): number {
-  const digits = text.replace(/\D/g, '').length
+  // Znaménko je v písmu částek skoro stejně široké jako číslice, mezery a čárky jsou úzké.
+  const digits = text.replace(/[^\d-]/g, '').length
   return digits * DENSITY[density].digit + (text.length - digits) * DENSITY[density].other
 }
 
@@ -111,7 +112,8 @@ function textWidth(text: string, density: StatementDensity): number {
 export function statementColumns(part: StatementColumnPart, format: (value: number) => string, density: StatementDensity): StatementColumnsLayout {
   const d = DENSITY[density]
   const rows: StatementColumnAmounts[] = [part.left_total, part.right_total]
-  let codeLength = 3
+  let codeWidth = 0
+  let marked = false
   for (const line of part.lines) {
     if (line.kind === 'result') rows.push(line.amounts)
     else if (line.kind === 'total') rows.push(line.left, line.right)
@@ -120,13 +122,15 @@ export function statementColumns(part: StatementColumnPart, format: (value: numb
         const cell = line[side]
         if (!cell) continue
         rows.push(cell)
-        if (cell.kind !== 'class') codeLength = Math.max(codeLength, cell.account_code.length)
+        if (cell.kind === 'class') continue
+        codeWidth = Math.max(codeWidth, textWidth(cell.account_code, density))
+        marked ||= !!cell.spread
       }
     }
   }
   const amounts = AMOUNT_KEYS.map(key => Math.ceil(Math.max(d.minAmount, ...rows.map(r => textWidth(format(r[key]), density) + d.pad))))
-  // Šipka sbalení (16 px), kód účtu, místo na značku úpravy a odsazení buňky.
-  const account = Math.ceil(Math.max(d.minAccount, codeLength * d.digit + 38))
+  // Šipka sbalení (16 px), kód účtu, odsazení buňky a tečka u účtu s úpravou mimo deník.
+  const account = Math.ceil(Math.max(d.minAccount, codeWidth + 16 + d.pad + (marked ? 10 : 0)))
   return {
     template: `${account}px minmax(0, 1fr) ${amounts.map(w => `${w}px`).join(' ')}`,
     minWidth: account + d.name + amounts.reduce((sum, w) => sum + w, 0),

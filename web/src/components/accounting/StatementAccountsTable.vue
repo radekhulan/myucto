@@ -61,7 +61,8 @@ const columnLabels = computed(() => {
     name: t(key('col_name')),
     ps: t(key('col_ps')),
     month: t(key('col_month'), { month: `${from.slice(5, 7)}/${from.slice(0, 4)}` }),
-    ytd: t(key('col_ytd'), { date: formatDate(columns.value?.ytd_from ?? '') }),
+    // Datum se v úzké hlavičce nesmí rozdělit na dva řádky.
+    ytd: t(key('col_ytd'), { date: formatDate(columns.value?.ytd_from ?? '').replace(/\b0(?=\d\.)/g, '').replace(/ /g, '\u00a0') }),
     ks: t(key('col_ks')),
   }
 })

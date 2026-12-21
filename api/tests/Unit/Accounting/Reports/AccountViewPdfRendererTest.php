@@ -201,6 +201,7 @@ final class AccountViewPdfRendererTest extends TestCase
         ]);
         $text = self::text((new AccountViewPdfRenderer())->html($data + ['part' => 'balance', 'unit' => 'czk']));
         self::assertStringContainsString('Třída 2 · Krátkodobý finanční majetek a peněžní prostředky 1 250,00 500,00 100,00 1 350,00', $text);
+        self::assertStringContainsString("Obrat od 1.\u{a0}1.\u{a0}2099", (new AccountViewPdfRenderer())->html($data + ['part' => 'balance', 'unit' => 'czk']), 'Datum v hlavičce drží pohromadě.');
         self::assertStringContainsString('Třída 3 · Zúčtovací vztahy 0,00 0,00 80,00 80,00', $text);
         self::assertStringContainsString('Aktiva celkem 1 250,00 500,00 180,00 1 430,00', $text);
     }

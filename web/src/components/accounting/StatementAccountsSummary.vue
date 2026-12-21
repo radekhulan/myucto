@@ -32,7 +32,7 @@ const vhAsOf = computed(() => bridge.value ? bridge.value.vh_as_of : (props.vhTa
 const hasTax = computed(() => props.estimate.tax !== undefined && props.estimate.tax !== null)
 
 function tone(value: number | null | undefined): string {
-  return (value ?? 0) >= 0 ? 'text-success-700' : 'text-danger-600'
+  return (value ?? 0) >= 0 ? 'text-success-700 dark:text-success-800' : 'text-danger-600 dark:text-danger-700'
 }
 </script>
 

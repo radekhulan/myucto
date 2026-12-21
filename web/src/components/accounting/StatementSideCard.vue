@@ -112,18 +112,18 @@ function footClass(row: StatementFootRow): string {
           <tr v-if="block.title" role="row" class="row-section" data-test="accounts-section">
             <td role="cell" class="cell-full">
               <button type="button" class="statement-toggle" :aria-expanded="!closed" :data-test="`accounts-toggle-${block.key}`" @click="toggle(sectionKey(block))">
-                <span class="chevron" :class="{ closed }" aria-hidden="true">▾</span>{{ block.title }}
+                <span class="chevron" :class="{ closed }" aria-hidden="true">▾</span><span>{{ block.title }}</span>
               </button>
             </td>
           </tr>
-          <tr v-if="!block.cells.length && !closed" role="row" class="row-empty">
+          <tr v-if="!block.cells.length && !closed && (block.title || !block.total)" role="row" class="row-empty">
             <td role="cell" class="cell-full italic text-neutral-500">{{ t('accounting.statement_accounts.no_accounts') }}</td>
           </tr>
           <template v-for="cell in cells" :key="cellKey(cell)">
             <tr v-if="cell.kind === 'class'" role="row" class="row-class" data-test="accounts-class">
               <td role="cell" class="cell-label">
                 <button type="button" class="statement-toggle" :aria-expanded="!collapsed.has(cellKey(cell))" :data-test="`accounts-toggle-class-${cell.class}`" @click="toggle(cellKey(cell))">
-                  <span class="chevron" :class="{ closed: collapsed.has(cellKey(cell)) }" aria-hidden="true">▾</span>{{ t('accounting.statement_accounts.class_label', { cls: cell.class }) }} · {{ t(`accounting.statement_accounts.class_${cell.class}`) }}
+                  <span class="chevron" :class="{ closed: collapsed.has(cellKey(cell)) }" aria-hidden="true">▾</span><span>{{ t('accounting.statement_accounts.class_label', { cls: cell.class }) }} · {{ t(`accounting.statement_accounts.class_${cell.class}`) }}</span>
                 </button>
               </td>
               <td v-for="k in AMOUNT_KEYS" :key="k" role="cell" class="cell-amount font-mono" :class="`cell-${k}`">
@@ -210,8 +210,8 @@ function footClass(row: StatementFootRow): string {
 .row-foot-final { font-weight: 700; background: var(--tint-strong); border-top: 2px solid var(--tone); border-bottom-width: 0 !important; }
 .row-foot-final td { padding-block: 0.6rem; }
 
-.statement-toggle { cursor: pointer; text-align: left; font: inherit; letter-spacing: inherit; text-transform: inherit; }
-.chevron { display: inline-block; width: 1rem; color: var(--tone); transition: transform 120ms; text-align: center; font-size: 0.75rem; }
+.statement-toggle { display: flex; cursor: pointer; text-align: left; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.chevron { display: inline-block; flex: none; width: 1rem; color: var(--tone); transition: transform 120ms; text-align: center; font-size: 0.75rem; }
 .chevron.closed { transform: rotate(-90deg); }
 .chevron-button { cursor: pointer; width: 1rem; flex: none; }
 .chevron-space { width: 1rem; flex: none; }
@@ -228,8 +228,9 @@ function footClass(row: StatementFootRow): string {
 .compact .statement-table tr::after { content: ""; order: 2; flex-basis: 100%; }
 .compact .statement-table td { order: 1; }
 .compact .cell-label, .compact .cell-name, .compact .cell-full { flex: 1 1 0; }
-.compact .statement-table :is(.cell-ps, .cell-month, .cell-ytd) { order: 3; flex: 1 1 0; padding-top: 0; font-size: 0.75rem; font-weight: 400; }
+.compact .statement-table :is(.cell-ps, .cell-month, .cell-ytd) { order: 3; flex: 1 1 0; align-self: end; padding-top: 0; font-size: 0.75rem; font-weight: 400; }
 .compact .statement-table :is(.cell-ps, .cell-month) { text-align: left; }
+.compact .statement-table .cell-ytd { flex-grow: 1.35; }
 .compact .cell-caption { display: block; font-family: var(--font-sans); font-size: 0.6875rem; color: var(--color-neutral-600); white-space: normal; }
 
 @media (prefers-reduced-motion: reduce) { .chevron { transition: none; } }
