@@ -12,54 +12,54 @@
     .header-period { text-align: center; font-size: 9pt; margin-top: 1mm; }
     .note { font-size: 7pt; color: #555; margin-bottom: 2mm; }
     /* Dvě strany výkazu: a = aktiva / náklady, p = pasiva / výnosy, r = výsledek hospodaření.
-       Na papíře jen světlé plochy, tmavý text a linka v barvě strany: tisk šetří toner a drží i černobíle. */
+       Barvy odpovídají obrazovce (design tokeny primary a teal), na papíře jen o něco světlejší plochy. */
     table.book { width: 100%; border-collapse: collapse; table-layout: fixed; overflow: wrap; }
     table.book td, table.book th { vertical-align: top; }
-    table.book thead th.bar { font-weight: bold; padding: 1.5mm 2mm; vertical-align: middle; }
+    table.book thead th.bar { font-weight: bold; color: #ffffff; padding: 1.8mm 2mm; vertical-align: middle; }
     table.book thead th.bar-title { font-size: 9pt; text-align: left; }
     table.book thead th.bar-total { font-size: 9pt; text-align: right; }
     .bar-label { font-size: 6.5pt; font-weight: normal; }
-    .bar-a { color: #463C75; background-color: #EFEDF6; border-top: 0.9pt solid #8D84B8; }
-    .bar-p { color: #2F5F63; background-color: #E9F2F2; border-top: 0.9pt solid #7FAEB1; }
-    .bar-r { color: #2A2638; background-color: #F1F0F4; border-top: 0.9pt solid #9A95A8; }
+    .bar-a { background-color: #3B2D83; }
+    .bar-p { background-color: #1F6B71; }
+    .bar-r { background-color: #2A2638; }
     table.book thead th.col { font-size: 6.5pt; font-weight: normal; color: #5A5470; text-align: right; vertical-align: bottom; padding: 1mm 1mm; }
     table.book thead th.thl { text-align: left; }
-    .col-a { border-bottom: 0.4pt solid #CFCADF; }
-    .col-p { border-bottom: 0.4pt solid #BFD6D7; }
+    .col-a { background-color: #F4F2FB; border-bottom: 0.3pt solid #C9C0E9; }
+    .col-p { background-color: #EEF6F7; border-bottom: 0.3pt solid #A9D3D6; }
     table.book tbody td { padding: 0.9mm 1mm; border-bottom: 0.2pt solid #E7E3EE; }
-    table.book td.first-a, table.book th.first-a { border-left: 0.4pt solid #DAD6E6; }
-    table.book td.last-a, table.book th.last-a { border-right: 0.4pt solid #DAD6E6; }
-    table.book td.first-p, table.book th.first-p { border-left: 0.4pt solid #CFE0E1; }
-    table.book td.last-p, table.book th.last-p { border-right: 0.4pt solid #CFE0E1; }
-    table.book td.first-r { border-left: 0.4pt solid #D9D6E0; }
-    table.book td.last-r { border-right: 0.4pt solid #D9D6E0; }
+    table.book td.first-a, table.book th.first-a { border-left: 0.4pt solid #C9C0E9; }
+    table.book td.last-a, table.book th.last-a { border-right: 0.4pt solid #C9C0E9; }
+    table.book td.first-p, table.book th.first-p { border-left: 0.4pt solid #A9D3D6; }
+    table.book td.last-p, table.book th.last-p { border-right: 0.4pt solid #A9D3D6; }
+    table.book td.first-r { border-left: 0.4pt solid #C9C5D3; }
+    table.book td.last-r { border-right: 0.4pt solid #C9C5D3; }
     table.book td.blank { border-bottom: none; }
     table.book td.gap, table.book th.gap { border: none; padding: 0; }
     table.book td.size { border: none; padding: 0; font-size: 0.1pt; line-height: 0; }
     .num { text-align: right; white-space: nowrap; }
     .strong { font-weight: bold; }
     .analytic { color: #5A5470; font-size: 6.5pt; }
-    table.book td.class-a { font-weight: bold; color: #463C75; background-color: #F8F7FB; }
-    table.book td.class-p { font-weight: bold; color: #2F5F63; background-color: #F5F9F9; }
+    table.book td.class-a { font-weight: bold; color: #3B2D83; background-color: #F4F2FB; }
+    table.book td.class-p { font-weight: bold; color: #1F6B71; background-color: #EEF6F7; }
     table.book td.classnum { color: #15131D; }
-    table.book td.section-a { font-weight: bold; color: #463C75; padding-top: 1.6mm; }
-    table.book td.section-p { font-weight: bold; color: #2F5F63; padding-top: 1.6mm; }
+    table.book td.section-a { font-weight: bold; color: #3B2D83; padding-top: 1.6mm; }
+    table.book td.section-p { font-weight: bold; color: #1F6B71; padding-top: 1.6mm; }
     table.book td.empty { font-style: italic; color: #7A748C; }
     table.book td.sub { font-weight: bold; border-top: 0.3pt solid #A7A0BA; }
     table.book td.vh { font-style: italic; color: #403B52; }
     table.book td.later { color: #5A5470; }
     table.book td.sum { font-weight: bold; font-size: 7.5pt; padding: 1.5mm 1mm; }
-    table.book td.sum-a { background-color: #EFEDF6; border-top: 0.8pt solid #8D84B8; }
-    table.book td.sum-p { background-color: #E9F2F2; border-top: 0.8pt solid #7FAEB1; }
-    table.book td.sum-r { background-color: #F1F0F4; border-top: 0.8pt solid #9A95A8; }
+    table.book td.sum-a { background-color: #E5E0F4; border-top: 0.8pt solid #3B2D83; }
+    table.book td.sum-p { background-color: #DDEEEF; border-top: 0.8pt solid #1F6B71; }
+    table.book td.sum-r { background-color: #F1EFF5; border-top: 0.8pt solid #2A2638; }
     .space { height: 4mm; font-size: 1pt; }
     table.results { page-break-inside: avoid; }
     table.book td.unusual { color: #B42318; }
     table.book td.spread { background-color: #fef3c7; }
     table.balance { border-collapse: collapse; margin-bottom: 3mm; page-break-inside: avoid; }
-    table.balance td { font-size: 7.5pt; color: #403B52; padding: 1.6mm 2.5mm; border-top: 0.4pt solid #D9D6E0; border-bottom: 0.4pt solid #D9D6E0; }
-    table.balance td.balance-first { border-left: 0.4pt solid #D9D6E0; }
-    table.balance td.balance-last { border-right: 0.4pt solid #D9D6E0; font-weight: bold; }
+    table.balance td { font-size: 7.5pt; color: #403B52; padding: 1.6mm 2.5mm; border-top: 0.4pt solid #C9C5D3; border-bottom: 0.4pt solid #C9C5D3; }
+    table.balance td.balance-first { border-left: 0.4pt solid #C9C5D3; }
+    table.balance td.balance-last { border-right: 0.4pt solid #C9C5D3; font-weight: bold; }
     .ok { color: #1F7A3D; }
     .bad { color: #B42318; }
     .mark { font-family: dejavusans; }
