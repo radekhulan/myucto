@@ -168,6 +168,12 @@ input[type="file"].form-input::file-selector-button {
   --color-teal-50:     #E2F3F4;
   --color-teal-500:    #4AA9AE;
   --color-teal-600:    #2D8A91;
+  --color-teal-100:    #CFE7E9;
+  --color-teal-700:    #1F6B71;   /* text a linky na teal-50/100 */
+  /* Hlavičky stran výkazu po účtech (aktiva/náklady, pasiva/výnosy, výsledek hospodaření), vždy s bílým textem. */
+  --color-side-left:   #3B2D83;
+  --color-side-right:  #1F6B71;
+  --color-side-result: #2A2638;
   /* Mzdy — ostružinová, mimo stavové zelené/červené a účetní indigo. */
   --color-payroll-50:   #FAF1F6;
   --color-payroll-100:  #F3DEEA;
@@ -325,6 +331,11 @@ input[type="file"].form-input::file-selector-button {
      světlý #D7E8F6 a v dark módu zářil. Laděno k ostatním -50 stavům. */
   --color-accent-100: #16344C;
   --color-teal-50:    #102A2D;   /* stav „Odesláno" — tmavý tint */
+  --color-teal-100:   #15393D;
+  --color-teal-700:   #7CC9CE;
+  --color-side-left:   #392E70;
+  --color-side-right:  #174A4F;
+  --color-side-result: #343047;
   --color-payroll-50: #2B1824;
   --color-payroll-100: #351C2B;
   /* Částečné úhrady (#89): badge „Částečně uhrazeno" (amber) a „Přeplaceno"

@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 
 const m = vi.hoisted(() => ({ balance: vi.fn(), income: vi.fn(), accounts: vi.fn() }))
+vi.mock('@/composables/useStatementLayout', () => ({ useStatementLayout: () => ({ layout: { value: 'side' } }) }))
 vi.mock('@/api/accounting', () => ({
   isStatement504: (value: { accounting_framework?: string }) => value.accounting_framework === 'cz_504',
   accountingApi: { listPeriods: async () => [{ id: 1, fiscal_year: 2099, starts_on: '2098-07-01', ends_on: '2099-06-30', status: 'open' }],

@@ -37,6 +37,7 @@ import InventoryValuationNote from '@/components/accounting/InventoryValuationNo
 import StatementChecksNote from '@/components/accounting/StatementChecksNote.vue'
 import { useAccrualSpread } from '@/composables/useAccrualSpread'
 import { useInventoryValuation } from '@/composables/useInventoryValuation'
+import { useStatementLayout } from '@/composables/useStatementLayout'
 import { useDisplayDefault } from '@/composables/useDisplayPrefs'
 
 const { t, locale } = useI18n()
@@ -45,6 +46,7 @@ const router = useRouter()
 const toast = useToast()
 const accrualSpread = useAccrualSpread()
 const accrualSpreadOn = accrualSpread.enabled
+const { layout } = useStatementLayout()
 
 function onAccrualSpread(value: boolean) {
   accrualSpread.set(value)
@@ -70,7 +72,7 @@ function fm(value: number | null | undefined): string {
       .format(Math.sign(value) * Math.round(Math.abs(value) / 1000))
   }
   return new Intl.NumberFormat(locale.value === 'en' ? 'en-US' : 'cs-CZ', { maximumFractionDigits: 0 })
-    .format(Math.round(value / 1000))
+    .format(Math.round(value / 1000) || 0)
 }
 
 const periods = ref<AccountingPeriod[]>([])
@@ -243,7 +245,7 @@ async function exportFile(format: 'pdf' | 'xlsx') {
   try {
     if (view.value === 'accounts' && (accountsReport.value || accounts504.value)) {
       const r = await accountingApi.exportReport('/accounting/reports/statement-accounts/export',
-        { ...accountsParams(), part: 'balance', unit: unit.value, format })
+        { ...accountsParams(), part: 'balance', unit: unit.value, layout: layout.value, format })
       downloadBlob(r.data as unknown as Blob, `rozvaha-po-uctech-${(accountsReport.value || accounts504.value)!.as_of}.${format}`)
     } else if (report.value || report504.value) {
       const r = await accountingApi.exportReport('/accounting/reports/balance-sheet/export', { ...queryParams(), format })
