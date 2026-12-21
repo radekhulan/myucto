@@ -22,6 +22,7 @@ final class StockWarehouseAnalytics
         private readonly ChartOfAccountsRepository $accounts,
         private readonly WarehouseRepository $warehouses,
         private readonly PostingService $posting,
+        private readonly StockWarehouseOpeningTransfer $openingTransfer,
     ) {}
 
     public function map(int $supplierId, string $date, bool $currentRead = false): array
@@ -55,12 +56,18 @@ final class StockWarehouseAnalytics
             }
         }
         $map = $this->map($supplierId, $date);
+        $methodA = StockAccountingMethod::isA($pdo, $supplierId, $date);
+        $enabled = StockAccountingFeatures::enabled($pdo, $supplierId, 'analytics');
+        $period = $methodA && $enabled ? $this->periods->findForDate($supplierId, $date) : null;
+        $lockedUntil = $period === null ? null : $this->posting->currentLockedUntil($supplierId);
         return [
             'date' => $date,
             'supplier_id' => $supplierId,
             'revision' => self::revision($date, $map),
-            'method_a' => StockAccountingMethod::isA($pdo, $supplierId, $date),
-            'enabled' => StockAccountingFeatures::enabled($pdo, $supplierId, 'analytics'),
+            'method_a' => $methodA,
+            'enabled' => $enabled,
+            'opening_transfer_available' => $period !== null && $date === $period['starts_on']
+                && $period['status'] === 'open' && $period['approved_at'] === null && ($lockedUntil === null || $date > $lockedUntil),
             'warehouses' => array_map(static fn (array $warehouse): array => [
                 'id' => (int) $warehouse['id'], 'code' => $warehouse['code'], 'name' => $warehouse['name'],
             ], $warehouses),
@@ -69,13 +76,17 @@ final class StockWarehouseAnalytics
         ];
     }
 
-    public function configure(int $supplierId, string $date, array $rows, int $actorId, ?string $revision = null): array
+    public function configure(
+        int $supplierId, string $date, array $rows, int $actorId, ?string $revision = null,
+        ?string $transferHash = null, bool $previewTransfer = false,
+    ): array
     {
         $this->assertDate($date);
         $pdo = $this->db->pdo();
         if ($pdo->inTransaction()) {
             throw new \LogicException('Nastavení skladových analytik vlastní svou transakci.');
         }
+        $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
         $pdo->beginTransaction();
         try {
             StockFifoAccountingService::lockSupplierForStock($pdo, $supplierId, $date, requireExclusive: true);
@@ -98,6 +109,7 @@ final class StockWarehouseAnalytics
                 throw new StockException('stock_analytics_stale', 'Nastavení se mezitím změnilo. Načtěte platnou mapu znovu.', 409);
             }
             $changes = [];
+            $journalId = null;
             $seen = [];
             foreach ($rows as $row) {
                 $warehouse = is_array($row) ? filter_var($row['warehouse_id'] ?? null, FILTER_VALIDATE_INT) : false;
@@ -129,6 +141,22 @@ final class StockWarehouseAnalytics
                             ['warehouse_id' => $change['warehouse_id'], 'item_type' => $change['item_type']]);
                     }
                 }
+            }
+            if ($previewTransfer || $transferHash !== null) {
+                if ($date !== $period['starts_on']) {
+                    throw new StockException('stock_analytics_opening_required', 'Převod počátečních zásob patří k prvnímu dni účetního období.', 409);
+                }
+                $plan = $this->openingTransfer->plan($supplierId, $period, $map, $changes, $this->balances($supplierId, $date));
+                if ($previewTransfer) {
+                    $pdo->rollBack();
+                    return array_intersect_key($plan, array_flip(['status', 'lines', 'preview_hash']));
+                }
+                if ($plan['status'] !== 'ready' || !hash_equals($plan['preview_hash'], $transferHash)) {
+                    throw new StockException('stock_analytics_transfer_stale', 'Náhled převodu již neodpovídá zůstatkům a mapě účtů.', 409);
+                }
+                $journalId = $this->openingTransfer->post($supplierId, $period, $plan, $actorId);
+            }
+            if ($changes !== []) {
                 $pdo->prepare("INSERT INTO stock_warehouse_accounts (supplier_id, warehouse_id, item_type, starts_on, account_code, created_by)
                     SELECT ?, j.warehouse_id, j.item_type, ?, j.account_code, ?
                     FROM JSON_TABLE(?, '$[*]' COLUMNS (warehouse_id BIGINT PATH '$.warehouse_id',
@@ -137,6 +165,9 @@ final class StockWarehouseAnalytics
                     ->execute([$supplierId, $date, $actorId, json_encode($changes, JSON_THROW_ON_ERROR)]);
             }
             $result = $this->state($supplierId, $date);
+            if ($journalId !== null) {
+                $result['transfer_journal_entry_id'] = $journalId;
+            }
             $pdo->commit();
             return $result;
         } catch (\Throwable $error) {
@@ -161,9 +192,13 @@ final class StockWarehouseAnalytics
             SELECT warehouse_id, item_type, IF(doc_type = 'receipt', value_total, -value_total) AS amount FROM legs
             UNION ALL
             SELECT warehouse_to_id, item_type, value_total FROM legs WHERE doc_type = 'transfer'
+            UNION ALL
+            SELECT p.warehouse_id, i.item_type, p.amount FROM stock_dated_cost_parts p
+            JOIN stock_items i ON i.supplier_id = p.supplier_id AND i.id = p.stock_item_id
+            WHERE p.supplier_id = ? AND p.entry_date $operator ?
         )
         SELECT warehouse_id, item_type, SUM(amount) AS amount FROM amounts GROUP BY warehouse_id, item_type");
-        $stmt->execute([$supplierId, $date]);
+        $stmt->execute([$supplierId, $date, $supplierId, $date]);
         $values = [];
         while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
             $values[(int) $row['warehouse_id']][$row['item_type']] = StockValuation::valueToC($row['amount']);
@@ -179,6 +214,11 @@ final class StockWarehouseAnalytics
               AND NOT (doc_type = 'transfer' AND warehouse_id = warehouse_to_id) LIMIT 1");
         $later->execute([$supplierId, $date]);
         if ($later->fetchColumn() !== false) {
+            return null;
+        }
+        $laterCost = $pdo->prepare('SELECT 1 FROM stock_dated_cost_parts WHERE supplier_id = ? AND entry_date > ? AND amount <> 0 LIMIT 1');
+        $laterCost->execute([$supplierId, $date]);
+        if ($laterCost->fetchColumn() !== false) {
             return null;
         }
         $stmt = $pdo->prepare('SELECT l.warehouse_id, i.item_type, SUM(l.value_total) AS amount
@@ -205,8 +245,13 @@ final class StockWarehouseAnalytics
            WHERE d.supplier_id = ? AND d.doc_date >= ? AND d.status IN ('posted', 'reversed')
              AND NOT (d.doc_type = 'transfer' AND d.warehouse_id = d.warehouse_to_id)
              AND COALESCE(d.accounting_purpose, '') <> 'opening'
+           UNION ALL
+           SELECT 1 FROM stock_dated_cost_parts p
+           JOIN stock_items i ON i.supplier_id = p.supplier_id AND i.id = p.stock_item_id
+           JOIN wanted w ON w.item_type = i.item_type AND w.warehouse_id = p.warehouse_id
+           WHERE p.supplier_id = ? AND p.entry_date >= ? AND p.amount <> 0
            LIMIT 1 LOCK IN SHARE MODE");
-        $stmt->execute([json_encode($changes, JSON_THROW_ON_ERROR), $supplierId, $date]);
+        $stmt->execute([json_encode($changes, JSON_THROW_ON_ERROR), $supplierId, $date, $supplierId, $date]);
         if ($stmt->fetchColumn() !== false) {
             throw new StockException('stock_analytics_used', 'Od uvedeného data již existuje pohyb zásob. Zvolte pozdější datum změny.', 409);
         }
@@ -214,12 +259,18 @@ final class StockWarehouseAnalytics
 
     public function guardHistory(int $supplierId, string $date): void
     {
+        $prefix = StockWarehouseOpeningTransfer::DOCUMENT_PREFIX;
         $stmt = $this->db->pdo()->prepare("SELECT 1
             FROM stock_warehouse_accounts m
             WHERE m.supplier_id = ? AND m.starts_on > ?
-              AND EXISTS (SELECT 1 FROM stock_documents d
+              AND (EXISTS (SELECT 1 FROM stock_documents d
                 WHERE d.supplier_id = m.supplier_id AND d.doc_date >= m.starts_on AND d.status IN ('posted', 'reversed')
                   AND m.warehouse_id IN (d.warehouse_id, d.warehouse_to_id) AND NOT (d.doc_type = 'transfer' AND d.warehouse_id = d.warehouse_to_id))
+                OR EXISTS (SELECT 1 FROM stock_dated_cost_parts p
+                  WHERE p.supplier_id = m.supplier_id AND p.entry_date >= m.starts_on AND p.warehouse_id = m.warehouse_id AND p.amount <> 0)
+                OR EXISTS (SELECT 1 FROM journal_entries e
+                    WHERE e.supplier_id = m.supplier_id AND e.entry_date = m.starts_on AND e.source_type = 'manual'
+                      AND e.document_no LIKE CONCAT('{$prefix}', m.starts_on, '-%') AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL))
             LIMIT 1 LOCK IN SHARE MODE");
         $stmt->execute([$supplierId, $date]);
         if ($stmt->fetchColumn() !== false) {

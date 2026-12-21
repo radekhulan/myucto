@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { stockApi, type StockItemSearchResult, type Warehouse } from '@/api/stock'
 import { stockTaxApi, type StockTaxIssue, type StockTaxIssueDetail, type StockTaxNorm, type StockTaxAllowanceCreate,
@@ -9,8 +9,10 @@ import { apiErrorMessage } from '@/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { useDemoMode } from '@/composables/useDemoMode'
+import { useChartAccountsForDate } from '@/composables/useChartAccountsForDate'
 import { formatDate, formatMoney } from '@/composables/useFormat'
-import { appIsoDate } from '@/utils/date'
+import { appIsoDate, isCalendarIsoDate } from '@/utils/date'
+import ChartAccountSelect from '@/components/accounting/ChartAccountSelect.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import LocalTabs from '@/components/ui/LocalTabs.vue'
@@ -24,6 +26,7 @@ const suppliers = useSupplierStore()
 const { blockDemoMutation } = useDemoMode()
 const supplierId = computed(() => suppliers.currentSupplierId)
 const canWrite = computed(() => !auth.isClientRole && auth.canWrite('stock') && auth.canWrite('accounting'))
+const canPost = computed(() => canWrite.value && auth.canWrite('accounting.journal.post'))
 const tabs = [ { key: 'assessments', icon: 'clipboardCheck' }, { key: 'norms', icon: 'book' }, { key: 'allowances', icon: 'archive' } ] as const
 type Tab = typeof tabs[number]['key']
 const sections = computed(() => tabs.map(item => ({ ...item, label: t(`stock.tax.tabs.${item.key}`) })))
@@ -63,13 +66,27 @@ const emptySource = (): StockTaxSource => ({ purchase_invoice_item_id: null, inv
 const form = reactive({
   income_treatment: '' as '' | TaxExpenseMethod, vat_treatment: '' as '' | TaxVatMethod, reason: '', evidence_ref: '',
   compensation_entry_id: null as number | null, norm_id: null as number | null, damage_basis: '', authority_ref: '',
-  gift_requirements_confirmed: false, gift_unit_value: '', vat_document_ref: '', vat_on: '', vat_sources: [] as StockTaxSource[], protocol: emptyProtocol(),
+  gift_requirements_confirmed: false, gift_unit_value: '', vat_document_ref: '', vat_on: '', vat_expense_account: '',
+  vat_sources: [] as StockTaxSource[], protocol: emptyProtocol(),
 })
 const register = reactive({ visible: false, kind: 'create' as 'create' | 'release', creation_id: 0, stock_item_id: null as number | null,
   warehouse_id: null as number | null, date: day, value: '', reason: '', evidence_ref: '', stock_document_id: null as number | null, requestKey: '' })
 const itemQuery = ref('')
 const itemMatches = ref<StockItemSearchResult[]>([])
 const warehouses = ref<Warehouse[]>([])
+const expenseAccountId = `stock-tax-vat-expense-${useId()}`
+const expenseDate = computed(() => canPost.value && form.vat_treatment === 'section77' && isCalendarIsoDate(form.vat_on) ? form.vat_on : null)
+const { accounts: taxAccounts, loading: taxAccountsLoading, failed: taxAccountsFailed, retry: retryTaxAccounts } =
+  useChartAccountsForDate(() => expenseDate.value, () => supplierId.value)
+const expenseAccounts = computed(() => {
+  const active = taxAccounts.value.filter(account => account.is_active)
+  const parentIds = new Set(active.map(account => account.parent_id))
+  return active.filter(account => account.account_type === 'expense' && !parentIds.has(account.id))
+})
+const hasVatExpenseAccount = computed(() => expenseAccounts.value.some(account => account.account_code === form.vat_expense_account))
+watch([supplierId, expenseDate], () => {
+  form.vat_expense_account = ''
+})
 const active = computed(() => detail.value?.history.some(row => row.cancelled_at === null) ?? false)
 const protocolRequired = computed(() => ['shortage', 'damage', 'disposal'].includes(detail.value?.purpose ?? ''))
 const incomeChoices = computed<TaxExpenseMethod[]>(() => {
@@ -131,7 +148,7 @@ async function selectIssue(id: number) {
     detail.value = result
     Object.assign(form, { income_treatment: '', vat_treatment: '', compensation_entry_id: null, norm_id: null, damage_basis: '',
       authority_ref: '', gift_requirements_confirmed: false, gift_unit_value: '', vat_document_ref: '', reason: '', evidence_ref: '',
-      vat_on: '', vat_sources: [emptySource()], protocol: emptyProtocol() })
+      vat_on: '', vat_expense_account: '', vat_sources: [emptySource()], protocol: emptyProtocol() })
     if (result.purpose === 'normal_loss') {
       const available = await stockTaxApi.norms(supplier, result.doc_date)
       if (request === sequence) matchingNorms.value = available.filter(x => x.warehouse_id === result.warehouse_id)
@@ -166,6 +183,7 @@ const decimal = (input: string) => input.trim().replace(',', '.')
 
 async function save() {
   if (!canWrite.value || saving.value || blockDemoMutation()) return
+  if (confirmation.value === 'assessment' && form.vat_treatment === 'section77' && (!canPost.value || !hasVatExpenseAccount.value)) return
   const supplier = supplierId.value
   const current = detail.value
   saving.value = true
@@ -176,6 +194,7 @@ async function save() {
       await stockTaxApi.approve(supplier, current.id, {
         ...form, gift_unit_value: decimal(form.gift_unit_value), accounting_revision: current.accounting_revision, protocol: protocolRequired.value ? form.protocol : null,
         vat_on: form.vat_treatment === 'section77' ? form.vat_on : null,
+        vat_expense_account: form.vat_treatment === 'section77' ? form.vat_expense_account : null,
         vat_sources: form.vat_treatment === 'section77' ? form.vat_sources.map(row => ({ ...row,
           invoice_qty: decimal(row.invoice_qty), stock_qty: decimal(row.stock_qty), claimed_vat: decimal(row.claimed_vat),
         })) : [],
@@ -271,6 +290,7 @@ onMounted(() => { void load() })
           <p class="font-medium">{{ t(row.cancelled_at ? 'stock.tax.cancelled' : 'stock.tax.approved') }} · {{ row.approved_at }}</p>
           <p>{{ t(`stock.tax.income.${row.income_treatment}`) }} · {{ t('stock.tax.nondeductible') }} {{ formatMoney(row.nondeductible) }}</p>
           <p>{{ t(`stock.tax.vat.${row.vat_treatment}`) }}<template v-if="row.vat_amount"> · −{{ formatMoney(row.vat_amount) }} · {{ formatDate(row.vat_on) }}</template></p>
+          <p v-if="row.vat_journal_entry_id">{{ t('stock.tax.journal_entry') }} #{{ row.vat_journal_entry_id }}</p>
           <p>{{ row.proof.reason }} · {{ row.proof.evidence_ref }}</p>
           <p v-if="row.compensation_entry_id">{{ t('stock.tax.compensation') }} #{{ row.compensation_entry_id }} · {{ formatMoney(row.compensation_amount) }}</p>
           <ul v-if="row.recoveries.length" class="space-y-2 pl-4">
@@ -288,7 +308,7 @@ onMounted(() => { void load() })
           <div class="flex flex-wrap gap-2">
             <button v-if="row.protocol" type="button" :class="btnOutline('neutral')" @click="downloadProtocol(row)"><TabIcon name="download" />{{ t('stock.tax.download_protocol') }}</button>
             <button v-if="canWrite && !row.cancelled_at && Number(row.nondeductible) > 0 && ['shortage', 'damage'].includes(detail.purpose)" type="button" :class="btnOutline('neutral')" @click="openRecovery(row)"><TabIcon name="plus" />{{ t('stock.tax.add_recovery') }}</button>
-            <button v-if="canWrite && !row.cancelled_at && !row.recoveries.some(entry => !entry.cancelled_at)" type="button" :class="btnOutline('danger')" @click="pendingCancel = row.id; pendingRecoveryCancel = 0; recovery.assessment = 0; cancelReason = ''"><TabIcon name="x" />{{ t('stock.tax.cancel_assessment') }}</button>
+            <button v-if="canWrite && (!row.vat_journal_entry_id || canPost) && !row.cancelled_at && !row.recoveries.some(entry => !entry.cancelled_at)" type="button" :class="btnOutline('danger')" @click="pendingCancel = row.id; pendingRecoveryCancel = 0; recovery.assessment = 0; cancelReason = ''"><TabIcon name="x" />{{ t('stock.tax.cancel_assessment') }}</button>
           </div>
         </article>
         <form v-if="recovery.assessment" class="space-y-3 rounded-md border border-neutral-200 p-3" @submit.prevent="confirmation = 'recovery'">
@@ -310,7 +330,7 @@ onMounted(() => { void load() })
         <form v-if="canWrite && !active && detail.status === 'posted'" class="space-y-3" @submit.prevent="confirmation = 'assessment'">
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="grid gap-1 text-sm">{{ t('stock.tax.income_label') }}<select v-model="form.income_treatment" class="form-select w-full" required><option value="">{{ t('stock.tax.choose') }}</option><option v-for="kind in incomeChoices" :key="kind" :value="kind">{{ t(`stock.tax.income.${kind}`) }}</option></select></label>
-            <label class="grid gap-1 text-sm">{{ t('stock.tax.vat_label') }}<select v-model="form.vat_treatment" class="form-select w-full" required><option value="">{{ t('stock.tax.choose') }}</option><option value="not_applicable">{{ t('stock.tax.vat.not_applicable') }}</option><option v-if="protocolRequired" value="documented_loss">{{ t('stock.tax.vat.documented_loss') }}</option><option value="external_document">{{ t('stock.tax.vat.external_document') }}</option><option v-if="protocolRequired" value="section77">{{ t('stock.tax.vat.section77') }}</option></select></label>
+            <label class="grid gap-1 text-sm">{{ t('stock.tax.vat_label') }}<select v-model="form.vat_treatment" class="form-select w-full" required><option value="">{{ t('stock.tax.choose') }}</option><option value="not_applicable">{{ t('stock.tax.vat.not_applicable') }}</option><option v-if="protocolRequired" value="documented_loss">{{ t('stock.tax.vat.documented_loss') }}</option><option value="external_document">{{ t('stock.tax.vat.external_document') }}</option><option v-if="protocolRequired && canPost" value="section77">{{ t('stock.tax.vat.section77') }}</option></select></label>
           </div>
           <label class="grid gap-1 text-sm">{{ t('stock.tax.reason') }}<textarea v-model="form.reason" class="form-input" rows="2" maxlength="4000" required /></label>
           <label class="grid gap-1 text-sm">{{ t('stock.tax.evidence_ref') }}<input v-model="form.evidence_ref" class="form-input" maxlength="255" required /></label>
@@ -336,6 +356,14 @@ onMounted(() => { void load() })
             <legend class="px-1 text-sm font-medium">{{ t('stock.tax.vat.section77') }}</legend>
             <p class="text-sm text-neutral-600">{{ t('stock.tax.vat_instructions') }}</p>
             <label class="grid gap-1 text-sm">{{ t('stock.tax.vat_on') }}<DateInput v-model="form.vat_on" :aria-label="t('stock.tax.vat_on')" required /></label>
+            <div class="grid gap-1 text-sm">
+              <label :for="expenseAccountId">{{ t('stock.tax.vat_expense_account') }}</label>
+              <ChartAccountSelect v-model="form.vat_expense_account" :input-id="expenseAccountId" :accounts="expenseAccounts"
+                :loading="taxAccountsLoading" :disabled="!expenseDate || taxAccountsLoading || taxAccountsFailed" :placeholder="t('stock.tax.choose')" />
+              <button v-if="taxAccountsFailed" type="button" :class="btnOutline('neutral')" class="justify-self-start" @click="retryTaxAccounts">
+                <TabIcon name="cycle" />{{ t('common.retry') }}
+              </button>
+            </div>
             <div v-for="(row, index) in form.vat_sources" :key="index" class="grid gap-2 border-t border-neutral-200 pt-2 sm:grid-cols-2">
               <div class="grid gap-2">
                 <label v-if="detail.vat_candidates.length" class="grid gap-1 text-sm">{{ t('stock.tax.vat_candidates') }}<select class="form-select w-full" :value="row.purchase_invoice_item_id" @change="row.purchase_invoice_item_id = Number(($event.target as HTMLSelectElement).value) || null"><option value="">{{ t('stock.tax.choose') }}</option><option v-for="candidate in detail.vat_candidates" :key="candidate.id" :value="candidate.id">{{ candidate.vendor_invoice_number }} · {{ candidate.sku }} · {{ formatDate(candidate.issue_date) }}</option></select></label>
@@ -347,7 +375,7 @@ onMounted(() => { void load() })
             </div>
             <button type="button" :class="btnOutline('neutral')" class="justify-self-start" :disabled="form.vat_sources.length >= 50" @click="form.vat_sources.push(emptySource())"><TabIcon name="plus" />{{ t('stock.tax.add_source') }}</button>
           </fieldset>
-          <button type="submit" :class="btnOutline('primary')" :disabled="saving"><TabIcon name="check" />{{ t('stock.tax.approve_assessment') }}</button>
+          <button type="submit" :class="btnOutline('primary')" :disabled="saving || (form.vat_treatment === 'section77' && !hasVatExpenseAccount)"><TabIcon name="check" />{{ t('stock.tax.approve_assessment') }}</button>
         </form>
       </div>
     </template>

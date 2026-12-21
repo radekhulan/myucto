@@ -51,11 +51,22 @@ final class StockWarehouseAnalyticsAction
             }
             $rows = $input['assignments'] ?? null;
             $revision = $input['revision'] ?? null;
+            $previewTransfer = $input['preview_transfer'] ?? false;
+            $transferOpening = $input['transfer_opening'] ?? false;
+            $transferHash = $input['preview_hash'] ?? null;
             if (!is_array($rows) || !array_is_list($rows) || count($rows) > 3000 || !is_string($revision)) {
                 return Json::error($response, 'stock_analytics_invalid', 'Neplatný seznam skladových analytik.', 422);
             }
+            if (!is_bool($previewTransfer) || !is_bool($transferOpening) || ($previewTransfer && $transferOpening)
+                || ($transferOpening && (!is_string($transferHash) || preg_match('/^[0-9a-f]{64}$/D', $transferHash) !== 1))
+                || (!$transferOpening && $transferHash !== null)) {
+                return Json::error($response, 'stock_analytics_invalid', 'Potvrďte platný náhled převodu.', 422);
+            }
+            if (($previewTransfer || $transferOpening) && !RequestAuthorization::allows($request, 'accounting.journal.post', AccessLevel::WRITE)) {
+                return Json::error($response, 'stock_analytics_transfer_forbidden', 'Převod vyžaduje oprávnění zaúčtovat doklad.', 403);
+            }
             $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
-            return Json::ok($response, $this->analytics->configure($supplierId, $date, $rows, (int) $user['id'], $revision));
+            return Json::ok($response, $this->analytics->configure($supplierId, $date, $rows, (int) $user['id'], $revision, $transferHash, $previewTransfer));
         } catch (StockException $error) {
             return Json::error($response, $error->errorCode, $error->getMessage(), $error->httpStatus, $error->details);
         }

@@ -49,6 +49,9 @@ final class StockPurchaseMatchingAction
             return $err;
         }
         $body = (array) ($request->getParsedBody() ?? []);
+        if (!\MyInvoice\Http\IsoDate::isValidOptional($body['correction_date'] ?? null)) {
+            return Json::error($response, 'stock.error.invalid_document', 'Zkontrolujte datum vypořádání.', 422);
+        }
         $quantity = $body['quantity'] ?? '';
         $item = $body['purchase_invoice_item_id'] ?? null;
         $line = $body['stock_document_line_id'] ?? null;
@@ -62,6 +65,8 @@ final class StockPurchaseMatchingAction
                 $this->currentSupplierId($request), (int) $args['id'], $item, $line, (string) $quantity,
                 ($body['correct_price'] ?? false) === true, $requestId, $this->userId($request),
                 is_string($body['expected_difference'] ?? null) ? $body['expected_difference'] : null,
+                is_string($body['expected_impact'] ?? null) ? $body['expected_impact'] : null,
+                ($body['correction_date'] ?? '') === '' ? null : $body['correction_date'],
             ), 201);
         } catch (StockException $e) {
             return $this->error($response, $e);
@@ -73,8 +78,12 @@ final class StockPurchaseMatchingAction
         if (!$this->allowMutation($request, $response, $err)) {
             return $err;
         }
+        $date = ((array) $request->getParsedBody())['correction_date'] ?? null;
+        if (!\MyInvoice\Http\IsoDate::isValidOptional($date)) {
+            return Json::error($response, 'stock.error.invalid_document', 'Zkontrolujte datum zrušení.', 422);
+        }
         try {
-            $this->matches->unlink($this->currentSupplierId($request), (int) $args['id'], (int) $args['matchId'], $this->userId($request));
+            $this->matches->unlink($this->currentSupplierId($request), (int) $args['id'], (int) $args['matchId'], $this->userId($request), $date === '' ? null : $date);
             return Json::ok($response, ['ok' => true]);
         } catch (StockException $e) {
             return $this->error($response, $e);

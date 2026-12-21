@@ -490,6 +490,11 @@ firmám se přeskočí sám. Rozhoduje způsob účinný v uzavíraném období.
    potvrďte převedení na 119 či 139 nebo dohad na 389. Shodný zápis z deníku
    připojte jen jednou. Uložte přehled a termíny další kontroly. Bez této volby
    doložte ruční zápisy a jejich následné vypořádání.
+   U zamčené příjemky zkontrolujte datum a rozdělení pozdní úpravy mezi
+   sklad a náklady. U dodavatelské vratky otevřete přijatý dobropis a ověřte
+   vypořádání ceny i analytik podle [postupu ve skladu](37_Sklad.md).
+   Zápis po rozvahovém dni ponechá starší sestavu beze změny. K rozvahovému
+   dni proto ověřte také odpovídající dohad a jeho následné zúčtování.
 3. Při nulovém zůstatku ověřte také položky bez přímé vazby. Samotné
    vyrovnání částek nemusí znamenat, že jde o stejnou dodávku. Pokud zůstanou
    takové položky po věcném vypořádání, do kroku zásob napište vysvětlení

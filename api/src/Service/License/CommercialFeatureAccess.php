@@ -54,7 +54,7 @@ final class CommercialFeatureAccess
         '#^/api/tax(/|$)#',
         '#^/api/invoices/[0-9]+/stock-documents(/|$)#',
         '#^/api/invoices/[0-9]+/book$#',
-        '#^/api/purchase-invoices/[0-9]+/stock-receipts?(/|$)#',
+        '#^/api/purchase-invoices/[0-9]+/(?:stock-receipts?|stock-(?:return-)?matches)(/|$)#',
         '#^/api/purchase-invoices/[0-9]+/ai-suggest$#',
         '#^/api/bank-transactions/[0-9]+/(post|unpost|ai-suggest)$#',
         // ⚠️ Pokladní doklad se VEDE zdarma, ale ZAÚČTOVAT ho je účetnictví.

@@ -865,6 +865,7 @@ final class AnonymizationPolicy
         'stock_cycle_counts' => ['note' => 'text'],
         'stock_document_lines' => ['accounting_dimensions' => 'keep', 'accounting_posting_plan' => 'keep', 'accounting_purpose' => 'keep', 'note' => 'text', 'source_description' => 'text', 'tracking_input_json' => 'json'],
         'stock_purchase_matches' => ['request_id' => 'keep'],
+        'stock_return_matches' => ['request_id' => 'keep', 'preview_hash' => 'keep', 'stock_account' => 'keep', 'credit_account' => 'keep'],
         'stock_direct_consumption_rules' => ['policy_ref' => 'text', 'reason' => 'text'],
         'stock_tax_norms' => ['rationale' => 'text', 'evidence_ref' => 'text'],
         'stock_tax_assessments' => ['purpose' => 'keep', 'income_treatment' => 'keep', 'vat_treatment' => 'keep', 'request_hash' => 'keep',

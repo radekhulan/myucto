@@ -465,7 +465,7 @@ final class JournalPairConversionJob
         if (($sideCounts['debit'] ?? 0) > 1 && ($sideCounts['credit'] ?? 0) > 1) {
             return $result(self::CLASS_COMPOSITE_MN, JournalPairer::REASON_MANY_TO_MANY);
         }
-        $paired = JournalPairer::pair($input);
+        $paired = JournalPairer::pair($input, preserveLineText: \MyInvoice\Service\Stock\StockAccountingPosting::usesPerLineJournalText((string) $entry['source_type']));
         if ($paired['status'] !== JournalPairer::STATUS_PAIRED) {
             return $result(self::CLASS_COMPOSITE_MN, $paired['reason'] ?? JournalPairer::REASON_MANY_TO_MANY);
         }

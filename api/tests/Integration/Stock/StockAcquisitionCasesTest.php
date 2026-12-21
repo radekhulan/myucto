@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Stock;
 
+use MyInvoice\Bootstrap;
+use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\Archive\ArchiveRestoreService;
 use MyInvoice\Service\Accounting\Archive\ArchiveService;
@@ -14,6 +16,7 @@ use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Stock\StockAccountingMethodSettings;
 use MyInvoice\Service\Stock\StockAcquisitionCases;
+use MyInvoice\Service\Stock\StockDocumentService;
 use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockPurchaseMatchingService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
@@ -22,6 +25,24 @@ use PDO;
 final class StockAcquisitionCasesTest extends StockTestCase
 {
     use IsolatedSupplierTrait;
+
+    public function testManualEntryAndReversalOnlyRemainInTheReviewUntilReversalDate(): void
+    {
+        [$supplier] = $this->company();
+        $period = $this->container->get(AccountingPeriodRepository::class)->findByYear($supplier, 2098);
+        $report = $this->container->get(StockAccountingReconciliation::class);
+        $posting = $this->container->get(PostingService::class);
+        $id = $posting->postDocument($supplier, 'manual', null, [
+            ['account_code' => '131', 'side' => 'debit', 'amount' => 80],
+            ['account_code' => '321', 'side' => 'credit', 'amount' => 80],
+        ], ['entry_date' => '2098-01-05', 'posted_by' => $this->userId, 'description' => 'Původní ruční zápis']);
+        $posting->reverseManual($supplier, $id, ['entry_date' => '2098-01-06', 'posted_by' => $this->userId]);
+        self::assertCount(1, $report->report($supplier, $period, '2098-01-05')['items']);
+        $after = $report->report($supplier, $period, '2098-01-06');
+        self::assertSame([], $after['pending']);
+        self::assertSame([], $after['items']);
+        self::assertNull($after['review_fingerprint']);
+    }
 
     public function testTransitionDoesNotStrandUnbilledReceiptsInEitherOrder(): void
     {
@@ -152,6 +173,9 @@ final class StockAcquisitionCasesTest extends StockTestCase
         $release = $service->release($supplier, $caseId, 'match', (int) $match['id'], '2099-01-10', $this->userId);
         self::assertSame(['131:credit' => '300.00', '389:debit' => '300.00'], $this->entry($supplier, $release['journal_entry_id']));
         self::assertSame('700.00', $service->overview($supplier, '2099-01-11', 1)['cases']['items'][0]['remaining_amount']);
+        $period = $this->container->get(AccountingPeriodRepository::class)->findByYear($supplier, 2099);
+        $report = $this->container->get(StockAccountingReconciliation::class);
+        self::assertSame([], $report->report($supplier, $period, '2099-01-11')['items']);
         $service->cancel($supplier, $caseId, $release['id'], '2099-01-12', $this->userId);
         self::assertSame('700.00', $service->overview($supplier, '2099-01-11', 1)['cases']['items'][0]['remaining_amount']);
         self::assertSame('1000.00', $service->overview($supplier, '2099-01-12', 1)['cases']['items'][0]['remaining_amount']);
@@ -295,6 +319,16 @@ final class StockAcquisitionCasesTest extends StockTestCase
             ['account_code' => '504', 'side' => 'debit', 'amount' => 500],
             ['account_code' => '131', 'side' => 'credit', 'amount' => 500],
         ], ['entry_date' => '2099-01-05', 'posted_by' => $this->userId, 'description' => 'Vypořádání rozdílu ceny']);
+        $bridge = $posting->postDocument($supplier, 'manual', null, [
+            ['account_code' => '389', 'side' => 'debit', 'amount' => 500],
+            ['account_code' => '321', 'side' => 'credit', 'amount' => 500],
+        ], ['entry_date' => '2099-01-05', 'posted_by' => $this->userId, 'description' => 'Pouhé vyrovnání dohadu']);
+        try {
+            $service->recordReview($supplier, $caseId, array_replace($input, ['journal_entry_id' => $bridge, 'difference_amount' => '-500.00']), $this->userId);
+            self::fail('Pohyb na 389 bez účtu pořízení nedokládá cenový rozdíl.');
+        } catch (StockException $e) {
+            self::assertSame('stock_acquisition_review_journal', $e->errorCode);
+        }
         $input['journal_entry_id'] = $newEntry;
         try {
             $service->recordReview($supplier, $caseId, array_replace($input, ['difference_amount' => '-500.00']), $this->userId);
@@ -326,6 +360,80 @@ final class StockAcquisitionCasesTest extends StockTestCase
         }
         $posting->reverseManual($supplier, $newEntry, ['entry_date' => '2099-01-06', 'posted_by' => $this->userId]);
         self::assertSame(0, (int) $service->detail($supplier, $caseId, '2099-01-06')['reviews'][0]['journal_active']);
+    }
+
+    public function testSecondSessionCannotPostTheLastUnitTwice(): void
+    {
+        [$supplier, $warehouse, $card] = $this->company();
+        $this->receiveStock($supplier, $warehouse, $card, '1', 100, '2099-01-02');
+        $issue = fn (): int => (int) $this->documents->create($supplier, [
+            'doc_type' => 'issue', 'doc_date' => '2099-01-03', 'warehouse_id' => $warehouse, 'description' => 'Výdej posledního kusu',
+            'accounting_purpose' => 'sale', 'lines' => [['stock_item_id' => $card, 'qty' => '1']],
+        ], $this->userId)['id'];
+        $first = $issue();
+        $second = $issue();
+        $this->assertExclusivePosting(
+            StockDocumentService::class,
+            fn (StockDocumentService $service) => $service->post($supplier, $first, $this->userId),
+            fn (StockDocumentService $service) => $service->post($supplier, $second, $this->userId),
+            'insufficient_stock',
+        );
+        self::assertSame(['qtyT' => 0, 'valueC' => 0], $this->level($supplier, $warehouse, $card));
+        $check = $this->db->pdo()->prepare('SELECT status, journal_entry_id FROM stock_documents WHERE supplier_id = ? AND id = ?');
+        $check->execute([$supplier, $second]);
+        self::assertSame(['draft', null], $check->fetch(PDO::FETCH_NUM));
+    }
+
+    public function testSecondSessionCannotReleaseTheSameAccrualTwice(): void
+    {
+        [$supplier, $warehouse, $card, $vendor, $service] = $this->company();
+        $receipt = $this->receiveStock($supplier, $warehouse, $card, '10', 100, '2098-12-12');
+        $line = (int) $receipt['lines'][0]['id'];
+        $case = $service->createDraft($supplier, 'unbilled', $line, '2098-12-31', null, 'Dodací list DF-2', null, null, $this->userId);
+        $caseId = (int) $case['id'];
+        $service->confirm($supplier, $caseId, null, $this->userId);
+        [$invoice, $item] = $this->bookedPurchase($supplier, $vendor, $card, '2099-01-10', 3, 100);
+        $match = $this->container->get(StockPurchaseMatchingService::class)->create(
+            $supplier, $invoice, $item, $line, '3', false, '00000000-0000-4000-8000-012345678902', $this->userId,
+        );
+        $release = fn (StockAcquisitionCases $cases) => $cases->release(
+            $supplier, $caseId, 'match', (int) $match['id'], '2099-01-10', $this->userId,
+        );
+        $this->assertExclusivePosting(StockAcquisitionCases::class, $release, $release, 'stock_acquisition_ineligible');
+        self::assertSame('700.00', $service->overview($supplier, '2099-01-11', 1)['cases']['items'][0]['remaining_amount']);
+        self::assertCount(2, $service->detail($supplier, $caseId, '2099-01-11')['events']);
+    }
+
+    private function assertExclusivePosting(string $type, callable $first, callable $second, string $rejected): void
+    {
+        $other = Connection::withoutSharedTestConnection(static function () use ($type) {
+            $container = Bootstrap::buildContainer();
+            $container->get(Connection::class)->pdo()->exec('SET SESSION innodb_lock_wait_timeout = 1');
+            return $container->get($type);
+        });
+        $pdo = $this->db->pdo();
+        $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+        $pdo->beginTransaction();
+        try {
+            $first($this->container->get($type));
+            try {
+                $second($other);
+                self::fail('Druhé spojení musí čekat na potvrzení první operace.');
+            } catch (\PDOException $error) {
+                self::assertSame(1205, (int) $error->errorInfo[1]);
+            }
+            $pdo->commit();
+        } finally {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+        }
+        try {
+            $second($other);
+            self::fail('Opakování operace po potvrzení prvního spojení musí selhat.');
+        } catch (StockException $error) {
+            self::assertSame($rejected, $error->errorCode);
+        }
     }
 
     private function company(): array

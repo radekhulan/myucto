@@ -8,6 +8,13 @@ final class StockLedgerReplay
 {
     public static function advance(int $qtyT, int $valueC, array $line): array
     {
+        if (($line['doc_type'] ?? null) === 'valuation_adjustment') {
+            $delta = StockValuation::valueToC($line['value_total']);
+            if ($qtyT <= 0 || $valueC + $delta < 0) {
+                throw new StockException('stock_negative_value', 'Úprava ocenění vyžaduje kladné množství a nezápornou hodnotu zásob.', 409);
+            }
+            return ['qtyT' => $qtyT, 'valueC' => $valueC + $delta, 'lineValueC' => $delta, 'lineUnitCostMicro' => 0];
+        }
         $quantity = StockValuation::qtyToT((string) $line['qty']);
         if ($quantity <= 0) {
             throw new StockException('invalid_document', 'Skladová kniha obsahuje neplatné množství.', 422);

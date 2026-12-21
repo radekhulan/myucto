@@ -64,7 +64,7 @@ final class JournalPairer
      * @return array{lines: list<array<string,mixed>>, status: 'paired'|'unpairable', reason?: string}
      * @throws JournalPairException když vstupní dvojice s `pair_no` neplatí
      */
-    public static function pair(array $resolvedLines, int $firstPairNo = 1): array
+    public static function pair(array $resolvedLines, int $firstPairNo = 1, bool $preserveLineText = false): array
     {
         $input = array_values($resolvedLines);
         if ($input === []) {
@@ -142,16 +142,18 @@ final class JournalPairer
 
         $out = [];
         foreach ($pairs as $pair) {
-            $text = self::pairText($pair['debit'], $pair['credit'], $pair['text_from_counter'] ?? false, $pair['counter_is_debit'] ?? false);
+            $text = $preserveLineText ? null : self::pairText($pair['debit'], $pair['credit'], $pair['text_from_counter'] ?? false, $pair['counter_is_debit'] ?? false);
             foreach ([$pair['debit'], $pair['credit']] as $line) {
                 foreach (self::CONTROL_KEYS as $key) {
                     unset($line[$key]);
                 }
                 $line['pair_no'] = $pair['pair_no'];
-                if ($text !== null) {
-                    $line['line_text'] = $text;
-                } else {
-                    unset($line['line_text']);
+                if (!$preserveLineText) {
+                    if ($text !== null) {
+                        $line['line_text'] = $text;
+                    } else {
+                        unset($line['line_text']);
+                    }
                 }
                 if ($lineNoBase !== null) {
                     $line['line_no'] = $lineNoBase + count($out);

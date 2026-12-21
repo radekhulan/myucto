@@ -205,19 +205,27 @@ final class StockTaxAssessmentService
                     (supplier_id,assessment_id,stock_item_id,purchase_invoice_id,purchase_invoice_item_id,invoice_qty,stock_qty,claimed_vat,
                     claim_on,tax_point,deduction_until,evidence_ref) VALUES ' . $placeholders)->execute($params);
             }
+            if ($vatTreatment === 'section77') {
+                $journal = $this->vat->post($supplierId, $id, $vatDate, $vatAmount, $input['vat_expense_account'] ?? null, $actor);
+                $pdo->prepare('UPDATE stock_tax_assessments SET vat_journal_entry_id = ? WHERE supplier_id = ? AND id = ?')
+                    ->execute([$journal, $supplierId, $id]);
+            }
             $this->audit->log('stock.tax.approved', $actor, 'stock_tax_assessment', $id, ['stock_document_id' => $documentId, 'income' => $income, 'vat' => $vatTreatment], supplierId: $supplierId);
             return $id;
         });
     }
 
-    public function cancel(int $supplierId, int $id, string $reason, int $actor): void
+    public function cancel(int $supplierId, int $id, string $reason, int $actor, bool $canPost = true): void
     {
-        $this->guard->transaction($supplierId, function () use ($supplierId, $id, $reason, $actor): void {
+        $this->guard->transaction($supplierId, function () use ($supplierId, $id, $reason, $actor, $canPost): void {
             $pdo = $this->db->pdo();
-            $stmt = $pdo->prepare('SELECT expense_on,vat_on,cancelled_at FROM stock_tax_assessments WHERE supplier_id = ? AND id = ? FOR UPDATE');
+            $stmt = $pdo->prepare('SELECT expense_on,vat_on,vat_journal_entry_id,cancelled_at FROM stock_tax_assessments WHERE supplier_id = ? AND id = ? FOR UPDATE');
             $stmt->execute([$supplierId, $id]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: throw new StockException('stock_tax_document_not_found', 'Posouzení nebylo nalezeno.', 404);
             if ($row['cancelled_at'] !== null) return;
+            if ($row['vat_journal_entry_id'] !== null && !$canPost) {
+                throw new StockException('forbidden', 'Ke stornu vyrovnání odpočtu potřebujete oprávnění zaúčtovat do deníku.', 403);
+            }
             $stmt = $pdo->prepare('SELECT id FROM stock_tax_recoveries WHERE supplier_id=? AND assessment_id=? AND cancelled_at IS NULL FOR UPDATE');
             $stmt->execute([$supplierId, $id]);
             if ($stmt->fetchColumn() !== false) {
@@ -227,6 +235,9 @@ final class StockTaxAssessmentService
             if ($row['vat_on'] !== null) {
                 $this->guard->period($supplierId, $row['vat_on']);
                 $this->guard->assertVatOpen($supplierId, $row['vat_on']);
+            }
+            if ($row['vat_journal_entry_id'] !== null) {
+                $this->vat->reverse($supplierId, $id, (int) $row['vat_journal_entry_id'], $row['vat_on'], $actor);
             }
             $pdo->prepare('UPDATE stock_tax_assessments SET cancelled_at=CURRENT_TIMESTAMP(6),cancelled_by=?,cancel_reason=? WHERE supplier_id=? AND id=?')
                 ->execute([$actor, $reason, $supplierId, $id]);

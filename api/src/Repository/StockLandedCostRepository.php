@@ -38,7 +38,7 @@ final class StockLandedCostRepository
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT ' . self::COLUMNS . ' FROM stock_landed_costs
-              WHERE supplier_id = ? AND document_id = ?
+              WHERE supplier_id = ? AND document_id = ? AND replaced_on IS NULL
               ORDER BY id ASC'
         );
         $stmt->execute([$supplierId, $documentId]);
@@ -55,8 +55,8 @@ final class StockLandedCostRepository
         $pdo->prepare(
             'INSERT INTO stock_landed_costs
                 (supplier_id, document_id, purchase_invoice_id, purchase_invoice_item_id,
-                 description, amount, allocation, customs_document_number)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+                 description, amount, allocation, customs_document_number, applied_on)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $supplierId,
             (int) $data['document_id'],
@@ -66,6 +66,7 @@ final class StockLandedCostRepository
             (string) $data['amount'],
             (string) ($data['allocation'] ?? 'by_value'),
             $data['customs_document_number'] ?? null,
+            $data['applied_on'] ?? null,
         ]);
         return (int) $pdo->lastInsertId();
     }
@@ -84,6 +85,12 @@ final class StockLandedCostRepository
         $this->db->pdo()
             ->prepare('DELETE FROM stock_landed_costs WHERE supplier_id = ? AND document_id = ?')
             ->execute([$supplierId, $documentId]);
+    }
+
+    public function replaceAt(int $supplierId, int $documentId, string $date): void
+    {
+        $this->db->pdo()->prepare('UPDATE stock_landed_costs SET replaced_on = ?
+            WHERE supplier_id = ? AND document_id = ? AND replaced_on IS NULL')->execute([$date, $supplierId, $documentId]);
     }
 
     /** @return array<string,mixed> */

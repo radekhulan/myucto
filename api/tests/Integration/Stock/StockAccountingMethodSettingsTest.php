@@ -13,6 +13,7 @@ use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
+use MyInvoice\Service\Accounting\AccountingPeriodDeletion;
 use MyInvoice\Service\Accounting\AccountingFrameworkException;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
@@ -73,6 +74,66 @@ final class StockAccountingMethodSettingsTest extends StockTestCase
         self::assertSame('supplier_context_changed', $this->change($company, '2099-07-01', 'A', $revision, $other)[1]['error']['code']);
         self::assertSame([], $this->state($company)['history']);
         self::assertSame([], $this->state($other)['history']);
+    }
+
+    public function testMethodChangeRequiresPreviewEvenWithoutOptions(): void
+    {
+        $company = $this->createSupplier('double_entry');
+        $this->createPeriods($company);
+        $initial = $this->state($company);
+        [$status, $response] = $this->change($company, '2099-07-01', 'A', $initial['revision'], withPreview: false);
+        self::assertSame(409, $status);
+        self::assertSame('stock_method_preview_stale', $response['error']['code']);
+        self::assertSame($initial, $this->state($company));
+    }
+
+    public function testCancellingPlannedMethodRemovesPeriodDependency(): void
+    {
+        $company = $this->createSupplier('double_entry');
+        [, , $futurePeriod] = $this->createPeriods($company);
+        $initial = $this->state($company);
+        [$status, $planned] = $this->change($company, '2100-07-01', 'A', $initial['revision']);
+        self::assertSame(200, $status);
+        $periods = $this->container->get(AccountingPeriodRepository::class);
+        $deletion = $this->container->get(AccountingPeriodDeletion::class);
+        self::assertFalse($deletion->deletableMap($company, $periods->listForTenant($company))[$futurePeriod]);
+
+        [$status, $response] = $this->change($company, '2100-07-01', 'B', $planned['revision'], withPreview: false);
+        self::assertSame(409, $status);
+        self::assertSame('stock_method_preview_stale', $response['error']['code']);
+        self::assertSame($planned, $this->state($company));
+        [$status, $cancelled] = $this->change($company, '2100-07-01', 'B', $planned['revision']);
+        self::assertSame(200, $status);
+        self::assertSame([], $cancelled['history']);
+        self::assertFalse(StockAccountingMethod::isA($this->db->pdo(), $company, '2100-07-01'));
+        self::assertSame('B', $this->db->pdo()->query('SELECT stock_method FROM supplier WHERE id = ' . $company)->fetchColumn());
+        self::assertSame([], $this->container->get(UnusedAccountingPeriods::class)->blocking($company));
+        self::assertTrue($deletion->deletableMap($company, $periods->listForTenant($company))[$futurePeriod]);
+        $period = $periods->findById($company, $futurePeriod);
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            $deletion->delete($company, $futurePeriod, (int) $period['row_version']);
+            self::assertNull($periods->findById($company, $futurePeriod));
+        } finally {
+            $pdo->rollBack();
+        }
+    }
+
+    public function testCancellingPlannedReturnToBContinuesHistoricalA(): void
+    {
+        $company = $this->createSupplier('double_entry');
+        $this->createPeriods($company);
+        [$status, $selected] = $this->change($company, '2099-07-01', 'A', $this->state($company)['revision']);
+        self::assertSame(200, $status);
+        [$status, $planned] = $this->change($company, '2100-07-01', 'B', $selected['revision']);
+        self::assertSame(200, $status);
+        self::assertSame(['A', 'B'], array_column($planned['history'], 'method'));
+
+        [$status, $cancelled] = $this->change($company, '2100-07-01', 'A', $planned['revision']);
+        self::assertSame(200, $status);
+        self::assertSame($selected['history'], $cancelled['history']);
+        self::assertTrue(StockAccountingMethod::isA($this->db->pdo(), $company, '2100-07-01'));
     }
 
     public function testFutureStockMovementsAndLockedPeriodsBlockTransition(): void
@@ -261,10 +322,17 @@ final class StockAccountingMethodSettingsTest extends StockTestCase
         return json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
     }
 
-    private function change(int $company, string $date, string $method, string $revision, ?int $target = null, AccessLevel $access = AccessLevel::WRITE): array
+    private function change(int $company, string $date, string $method, string $revision, ?int $target = null,
+        AccessLevel $access = AccessLevel::WRITE, bool $withPreview = true): array
     {
         $input = ['supplier_id' => $target ?? $company, 'method' => $method, 'starts_on' => $date, 'revision' => $revision];
         $action = $this->container->get(StockAccountingMethodAction::class);
+        if ($withPreview && $access === AccessLevel::WRITE && $input['supplier_id'] === $company) {
+            $preview = $action->show($this->request($company, 'GET', $input, $access), new Response());
+            if ($preview->getStatusCode() === 200) {
+                $input['preview_hash'] = json_decode((string) $preview->getBody(), true, flags: JSON_THROW_ON_ERROR)['hash'];
+            }
+        }
         $response = $action->update($this->request($company, 'PUT', $input, $access), new Response());
         return [$response->getStatusCode(), json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR)];
     }

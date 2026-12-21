@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Stock\Tax;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountDefinitionRepository;
+use MyInvoice\Repository\PostingRuleRepository;
+use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\Accounting\Vat\VatPostingAccounts;
 use MyInvoice\Service\Report\VatLedgerService;
 use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockValuation;
@@ -13,12 +17,48 @@ use PDO;
 
 final class StockTaxVat
 {
+    public const SOURCE_TYPE = 'stock_tax_vat';
+
     public function __construct(
         private readonly Connection $db,
         private readonly StockTaxGuard $guard,
         private readonly VatLedgerService $ledger,
         private readonly VatStatusService $status,
+        private readonly PostingService $posting,
+        private readonly PostingRuleRepository $rules,
+        private readonly AccountDefinitionRepository $accounts,
     ) {}
+
+    public function post(int $supplierId, int $assessmentId, string $date, string $amount, mixed $expense, int $actor): int
+    {
+        $chart = $this->accounts->listForDate($supplierId, $date, true);
+        $active = array_filter($chart, static fn (array $account): bool => (bool) $account['is_active']);
+        $byCode = array_column($active, null, 'account_code');
+        $account = is_string($expense) ? ($byCode[$expense] ?? null) : null;
+        if (($account['account_type'] ?? null) !== 'expense'
+            || in_array((int) $account['id'], array_map('intval', array_column($active, 'parent_id')), true)) {
+            throw new StockException('stock_tax_vat_expense_account', 'Vyberte aktivní nákladový účet k datu vyrovnání DPH.');
+        }
+        $rules = $this->rules->effectiveMap($supplierId, 'invoice.vat.') + $this->rules->effectiveMap($supplierId, 'vat.clearing.');
+        $input = VatPostingAccounts::common($rules, 'input');
+        if (!isset($byCode[$input]) || $input === VatPostingAccounts::settlement($rules)
+            || VatPostingAccounts::rootCode($chart, $input) !== PostingService::VAT_SYNTHETIC) {
+            throw new StockException('stock_tax_vat_input_account', 'Pro vyrovnání odpočtu nastavte aktivní účet vstupní DPH ve skupině 343.');
+        }
+        return $this->posting->postDocument($supplierId, self::SOURCE_TYPE, $assessmentId, [
+            ['account_code' => $expense, 'side' => 'debit', 'amount' => $amount],
+            ['account_code' => $input, 'side' => 'credit', 'amount' => $amount],
+        ], ['entry_date' => $date, 'document_date' => $date, 'posted_by' => $actor, 'user_id' => $actor,
+            'description' => 'Vyrovnání odpočtu DPH u zásob (§ 77)']);
+    }
+
+    public function reverse(int $supplierId, int $assessmentId, int $journalId, string $date, int $actor): void
+    {
+        $this->posting->reverseStockTaxVat($supplierId, $journalId, $assessmentId, [
+            'entry_date' => $date, 'posted_by' => $actor, 'user_id' => $actor,
+            'description' => 'Storno vyrovnání odpočtu DPH u zásob (§ 77)',
+        ]);
+    }
 
     public function assess(int $supplierId, array $document, array $items, array $input): array
     {

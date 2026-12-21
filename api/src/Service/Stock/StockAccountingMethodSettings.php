@@ -72,6 +72,7 @@ final class StockAccountingMethodSettings
             $supplier = $this->company($supplierId, true);
             $history = $this->history($supplierId, true);
             $current = 'B';
+            $previous = 'B';
             $until = null;
             foreach ($history as $row) {
                 if ($row['starts_on'] > $date) {
@@ -79,6 +80,9 @@ final class StockAccountingMethodSettings
                     break;
                 }
                 $current = $row['method'];
+                if ($row['starts_on'] < $date) {
+                    $previous = $current;
+                }
             }
             $state = $this->buildState($supplierId, $history, $periods, $supplier);
             $before = $state['features'];
@@ -91,7 +95,7 @@ final class StockAccountingMethodSettings
             if ($current !== $method) {
                 $this->assertChangeAllowed($supplierId, $date, $until, $method, $periods, $supplier);
                 $preview = $this->transition->inspect($supplierId, $date, $method, $periods, $supplier);
-                if (($features !== null || $hash !== null) && !hash_equals($preview['hash'], $hash ?? '')) {
+                if (!hash_equals($preview['hash'], $hash ?? '')) {
                     throw new StockException('stock_method_preview_stale', 'Podklady se změnily. Proveďte kontrolu přechodu znovu.', 409);
                 }
                 if ($preview['blocked']) {
@@ -102,11 +106,13 @@ final class StockAccountingMethodSettings
                     throw new StockException('stock_method_invalid_input', 'Zdůvodnění smí obsahovat nejvýše 500 znaků.');
                 }
                 $pdo->prepare('DELETE FROM stock_accounting_methods WHERE supplier_id = ? AND starts_on = ?')->execute([$supplierId, $date]);
-                $pdo->prepare('INSERT INTO stock_accounting_methods (supplier_id, starts_on, method, created_by, decision_note, preview_hash)
-                    VALUES (?, ?, ?, ?, ?, ?)')->execute([$supplierId, $date, $method, $actorId, $decision === '' ? null : $decision, $preview['hash']]);
+                if ($method !== $previous) {
+                    $pdo->prepare('INSERT INTO stock_accounting_methods (supplier_id, starts_on, method, created_by, decision_note, preview_hash)
+                        VALUES (?, ?, ?, ?, ?, ?)')->execute([$supplierId, $date, $method, $actorId, $decision === '' ? null : $decision, $preview['hash']]);
+                }
                 $history = $this->history($supplierId, true);
                 $pdo->prepare('UPDATE supplier SET stock_method = ? WHERE id = ?')
-                    ->execute([$history[array_key_last($history)]['method'], $supplierId]);
+                    ->execute([$history === [] ? 'B' : $history[array_key_last($history)]['method'], $supplierId]);
                 $state = $this->buildState($supplierId, $history, $periods, $supplier);
                 $this->audit->log('stock.accounting_method_changed', $actorId, 'supplier', $supplierId,
                     ['starts_on' => $date, 'until_exclusive' => $until, 'previous_method' => $current, 'method' => $method,
@@ -321,7 +327,7 @@ final class StockAccountingMethodSettings
         }
         if (self::exists($pdo, "SELECT e.id FROM journal_entries e FORCE INDEX (idx_je_supplier_entry_date) WHERE e.supplier_id = ? AND e.entry_date >= ?"
             . ($until === null ? '' : ' AND e.entry_date < ?') . " AND e.source_type <> 'opening' AND (
-                e.source_type IN ('stock','stock_adjustment','stock_tax','stock_acquisition')
+                e.source_type IN ('stock','stock_adjustment','stock_tax','stock_acquisition','stock_return_match','stock_tax_vat')
                 OR (e.source_type = 'purchase_invoice' AND (
                     EXISTS (SELECT 1 FROM purchase_invoices p
                         JOIN purchase_invoice_items pi ON pi.purchase_invoice_id = p.id

@@ -11,6 +11,24 @@ final class StockAcquisitionInvoiceRows
 {
     public function __construct(private readonly Connection $db, private readonly StockUnitConverter $units) {}
 
+    public function posted(int $supplierId, int $invoiceId, string $date): array
+    {
+        $pdo = $this->db->pdo();
+        $lock = $pdo->inTransaction() ? ' FOR UPDATE' : '';
+        $stmt = $pdo->prepare("SELECT r.purchase_invoice_item_id, r.account_code, r.base_amount, r.stock_item_id
+            FROM journal_entries e JOIN stock_acquisition_invoice_rows r ON r.supplier_id = e.supplier_id AND r.journal_entry_id = e.id
+            WHERE e.supplier_id = ? AND e.source_type = 'purchase_invoice' AND e.source_id = ? AND e.entry_date = ?
+              AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL{$lock}");
+        $stmt->execute([$supplierId, $invoiceId, $date]);
+        $result = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $result[(int) $row['purchase_invoice_item_id']] = [
+                'account_code' => $row['account_code'], 'amount' => (float) $row['base_amount'], 'stock_item_id' => (int) $row['stock_item_id'],
+            ];
+        }
+        return $result;
+    }
+
     /** @param array<int,array{account_code:string,amount:float,stock_item_id:int}> $amounts */
     public function write(int $supplierId, int $invoiceId, int $entryId, array $amounts): void
     {

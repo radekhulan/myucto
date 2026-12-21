@@ -85,6 +85,7 @@ final class StockDocumentService
         private readonly StockFifoBookValuation $fifoBook,
         private readonly StockAccountingPosting $stockPosting,
         private readonly StockWarehouseAnalytics $analytics,
+        private readonly StockDatedCostAdjustment $datedCosts,
     ) {}
 
     // ── CRUD draftu ──────────────────────────────────────────────────────────────
@@ -293,9 +294,12 @@ final class StockDocumentService
     {
         if ($document['status'] !== 'posted' || $document['doc_type'] !== 'receipt'
             || !in_array($document['origin'], ['manual', 'purchase_invoice', 'purchase_order'], true)) return false;
+        $dated = ($document['accounting_purpose'] ?? null) === 'receipt'
+            && StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'settlements');
+        $periodFilter = $dated ? '' : " AND p.status = 'open' AND p.approved_at IS NULL";
         $stmt = $this->db->pdo()->prepare("SELECT 1 FROM stock_documents d JOIN supplier s ON s.id = d.supplier_id
             JOIN accounting_periods p ON p.supplier_id = d.supplier_id AND d.doc_date BETWEEN p.starts_on AND p.ends_on
-                AND p.status = 'open' AND p.approved_at IS NULL
+                $periodFilter
             WHERE d.id = ? AND d.supplier_id = ? AND d.status = 'posted'
               AND (d.doc_date >= s.stock_fifo_accounting_from OR d.accounting_purpose = 'receipt')
               AND (d.accounting_purpose IS NULL OR d.accounting_purpose = 'receipt')
@@ -329,13 +333,13 @@ final class StockDocumentService
         return $period !== null && ($period['status'] !== 'open' || $period['approved_at'] !== null) ? 'period_closed' : null;
     }
 
-    public function previewBookLandedCosts(int $supplierId, int $documentId, array $costs, ?int $actorId, int $expectedRevision): array
+    public function previewBookLandedCosts(int $supplierId, int $documentId, array $costs, ?int $actorId, int $expectedRevision, ?string $correctionDate = null): array
     {
-        return $this->runInTransaction(function () use ($supplierId, $documentId, $costs, $actorId, $expectedRevision): array {
+        return $this->runInTransaction(function () use ($supplierId, $documentId, $costs, $actorId, $expectedRevision, $correctionDate): array {
             $pdo = $this->db->pdo();
             $pdo->exec('SAVEPOINT stock_landed_preview');
             try {
-                return $this->updateBookLandedCosts($supplierId, $documentId, $costs, $actorId, $expectedRevision, preview: true);
+                return $this->updateBookLandedCosts($supplierId, $documentId, $costs, $actorId, $expectedRevision, preview: true, correctionDate: $correctionDate);
             } finally {
                 if ($pdo->inTransaction()) {
                     $pdo->exec('ROLLBACK TO SAVEPOINT stock_landed_preview');
@@ -346,9 +350,11 @@ final class StockDocumentService
     }
 
     public function updateBookLandedCosts(int $supplierId, int $documentId, array $costs, ?int $actorId,
-                                        ?int $expectedRevision = null, ?string $expectedImpact = null, bool $preview = false): array
+                                        ?int $expectedRevision = null, ?string $expectedImpact = null, bool $preview = false, ?string $correctionDate = null): array
     {
-        return $this->runInTransaction(function () use ($supplierId, $documentId, $costs, $actorId, $expectedRevision, $expectedImpact, $preview): array {
+        return $this->runInTransaction(function () use ($supplierId, $documentId, $costs, $actorId, $expectedRevision, $expectedImpact, $preview, $correctionDate): array {
+            $pdo = $this->db->pdo();
+            StockFifoAccountingService::lockSupplierForStock($pdo, $supplierId, $correctionDate);
             $doc = $this->docs->lockForPost($supplierId, $documentId);
             if ($doc === null) {
                 throw new StockException('not_found', 'Skladový doklad nenalezen.', 404);
@@ -362,11 +368,18 @@ final class StockDocumentService
             }
             self::assertLandedCostList('receipt', $costs);
             $date = (string) $doc['doc_date'];
+            $accountingA = StockAccountingMethod::isA($pdo, $supplierId, $date, currentRead: true);
+            $canDate = $accountingA && $doc['accounting_purpose'] === 'receipt'
+                && StockAccountingFeatures::enabled($pdo, $supplierId, 'settlements');
+            if ($correctionDate !== null || ($canDate && $this->datedCosts->requiresDatedCost($supplierId, $doc))) {
+                if (!$canDate || !$this->canUpdateBookLandedCosts($supplierId, $doc)) {
+                    throw new StockException('fifo_landed_costs_unavailable', 'Dodatečné ocenění vyžaduje běžnou nákupní příjemku a povolené vypořádání způsobu A.', 409);
+                }
+                return $this->updateDatedLandedCosts($supplierId, $doc, $costs, $actorId, $correctionDate ?? date('Y-m-d'), $expectedImpact, $preview);
+            }
             $this->guardHistoryUnlocked($supplierId, $date);
             $this->guardPeriodOpen($supplierId, $date);
             $start = $this->fifoAccounting->lockForMovement($supplierId, $date);
-            $pdo = $this->db->pdo();
-            $accountingA = StockAccountingMethod::isA($pdo, $supplierId, $date, currentRead: true);
             if ($preview && !$accountingA) {
                 throw new StockException('stock_analytics_unavailable', 'Náhled účetního dopadu je dostupný u příjemky ve způsobu A.', 409);
             }
@@ -381,10 +394,25 @@ final class StockDocumentService
             $lines = $this->docs->lines($supplierId, $documentId);
             $previous = $this->landedCosts->listForDocument($supplierId, $documentId);
             $preserve = self::unallocatedLandedCosts($lines, $previous);
-            $this->acquisitionCosts->replaceLandedCosts($supplierId, $documentId, $costs);
-            $saved = $this->landedCosts->listForDocument($supplierId, $documentId);
-            $this->reallocateLandedCosts($supplierId, $documentId, $date, $saved, $preserve);
-            $this->revalueReceipt($supplierId, $documentId, $date, $lines, $actorId, $start, $accountingA);
+            if ($canDate) {
+                $pdo->exec('SAVEPOINT stock_landed_historical_change');
+            }
+            try {
+                $this->acquisitionCosts->replaceLandedCosts($supplierId, $documentId, $costs);
+                $saved = $this->landedCosts->listForDocument($supplierId, $documentId);
+                $this->reallocateLandedCosts($supplierId, $documentId, $date, $saved, $preserve);
+                $this->revalueReceipt($supplierId, $documentId, $date, $lines, $actorId, $start, $accountingA);
+            } catch (StockException $error) {
+                if (!$canDate || !in_array($error->errorCode, ['stock_landed_cost_later_period', 'stock_tax_assessment_active', 'stock_recompute_locked_period'], true)) {
+                    throw $error;
+                }
+                $pdo->exec('ROLLBACK TO SAVEPOINT stock_landed_historical_change');
+                return $this->updateDatedLandedCosts($supplierId, $doc, $costs, $actorId, date('Y-m-d'), $expectedImpact, $preview);
+            } finally {
+                if ($canDate && $pdo->inTransaction()) {
+                    $pdo->exec('RELEASE SAVEPOINT stock_landed_historical_change');
+                }
+            }
             if ($threshold !== null) {
                 $impact = $this->landedCostImpact($supplierId, $threshold);
                 if ($preview) {
@@ -399,6 +427,55 @@ final class StockDocumentService
             $this->fifoAccounting->logLandedCostChange($supplierId, $documentId, $actorId, count($saved));
             return ['landed_costs' => $saved] + $this->docs->findWithLines($supplierId, $documentId);
         });
+    }
+
+    private function updateDatedLandedCosts(int $supplierId, array $doc, array $costs, ?int $actorId, string $date,
+                                            ?string $expectedImpact, bool $preview): array
+    {
+        if (!self::isDate($date) || !$this->datedCosts->dateAvailable($supplierId, $date, true) || $date < $doc['doc_date']) {
+            throw new StockException('stock_dated_cost_period', 'Vyberte pozdější datum v otevřeném nezamčeném období způsobu A.', 409);
+        }
+        $this->guardHistoryUnlocked($supplierId, $date);
+        $pdo = $this->db->pdo();
+        $id = (int) $doc['id'];
+        $stmt = $pdo->prepare('SELECT MAX(entry_date) FROM stock_dated_cost_adjustments WHERE supplier_id = ? AND document_id = ?');
+        $stmt->execute([$supplierId, $id]);
+        if (($stmt->fetchColumn() ?? '') > $date) {
+            throw new StockException('stock_dated_cost_history', 'Datum nesmí předcházet poslední dodatečné úpravě této příjemky.', 409);
+        }
+        $previous = array_column($this->acquisitionCosts->landedCostReclassifications($supplierId, $id, $date), null, 'key');
+        $this->acquisitionCosts->replaceLandedCosts($supplierId, $id, $costs, $date);
+        $current = array_column($this->acquisitionCosts->landedCostReclassifications($supplierId, $id, $date), null, 'key');
+        $components = [];
+        foreach ($current + $previous as $key => $component) {
+            $delta = ($current[$key]['amount'] ?? 0) - ($previous[$key]['amount'] ?? 0);
+            if ($delta !== 0) {
+                $components[] = array_replace($component, ['amount' => $delta]);
+            }
+        }
+        $plan = $components === [] ? [
+            'rows' => [], 'fingerprint' => hash('sha256', $id . '|' . $date), 'stock' => 0, 'expense' => 0,
+        ] : $this->datedCosts->plan($supplierId, $doc, $date, $components);
+        if ($preview) {
+            $rows = [];
+            foreach (array_slice($plan['rows'], 0, 250) as $row) {
+                $rows[] = $row + [
+                    'document_id' => $id, 'doc_number' => $doc['doc_number'], 'doc_date' => $date, 'doc_type' => $doc['doc_type'],
+                    'old_amount' => '0.00', 'new_amount' => StockValuation::cToDecimal($plan['stock'] + $plan['expense']), 'dimensions' => [],
+                ];
+            }
+            return ['rows' => $rows, 'has_more' => count($plan['rows']) > 250, 'fingerprint' => $plan['fingerprint'], 'correction_date' => $date,
+                'stock_value' => StockValuation::cToDecimal($plan['stock']), 'expense_value' => StockValuation::cToDecimal($plan['expense'])];
+        }
+        if ($expectedImpact === null || !hash_equals($plan['fingerprint'], $expectedImpact)) {
+            throw new StockException('stock_impact_changed', 'Podklady přecenění se změnily. Znovu zobrazte náhled dopadu.', 409);
+        }
+        $this->datedCosts->apply($supplierId, $doc, $plan, $actorId);
+        $pdo->prepare('UPDATE stock_documents SET landed_costs_revision = landed_costs_revision + 1
+            WHERE supplier_id = ? AND id = ?')->execute([$supplierId, $id]);
+        $saved = $this->landedCosts->listForDocument($supplierId, $id);
+        $this->fifoAccounting->logLandedCostChange($supplierId, $id, $actorId, count($saved));
+        return ['landed_costs' => $saved, 'correction_date' => $date] + $this->docs->findWithLines($supplierId, $id);
     }
 
     private function landedCostImpact(int $supplierId, int $afterId): array
@@ -487,6 +564,9 @@ final class StockDocumentService
                                    ?string $start, bool $accountingA): void
     {
         $items = array_map('intval', array_column($lines, 'stock_item_id'));
+        if ($accountingA) {
+            StockDatedCostAdjustment::assertCanChange($this->db->pdo(), $supplierId, $date, $items, includingDay: true);
+        }
         $changed = $start === null
             ? $this->fifoBook->revalueAverage($supplierId, $date, $items)
             : $this->fifoBook->revalue($supplierId, $start, $date, $items);
@@ -743,6 +823,9 @@ final class StockDocumentService
         $accountingA = !$locationTransfer && StockAccountingMethod::isA($this->db->pdo(), $supplierId, $docDate, currentRead: true);
         $items = array_map('intval', array_column($lines, 'stock_item_id'));
         if ($accountingA) {
+            if (!$locationTransfer) {
+                StockDatedCostAdjustment::assertCanChange($this->db->pdo(), $supplierId, $docDate, $items);
+            }
             $this->items->lockAccountingTypes($supplierId, $items);
             if ($openingBalance && $this->fifoBook->hasLaterMovements($supplierId, $docDate, $items, opening: true)) {
                 throw new StockException('stock_accounting_opening_locked', 'Počáteční stav nelze měnit po navazujícím skladovém pohybu.', 409);
@@ -842,7 +925,7 @@ final class StockDocumentService
 
         // 7) Číslo řady až PO kontrolách (B3) + přepnutí do posted.
         $docNumber = $this->series->next($supplierId, self::SERIES[$docType], (int) substr($docDate, 0, 4));
-        if (!$this->docs->markPosted($supplierId, $id, $docNumber, $userId)) {
+        if (!$this->docs->markPosted($supplierId, $id, $docNumber, $userId, preciseOrder: $accountingA)) {
             throw new StockException('not_draft', 'Doklad se nepodařilo zaúčtovat (souběžná změna stavu).', 409);
         }
 
@@ -948,7 +1031,13 @@ final class StockDocumentService
             if ($accountingA && $this->docs->isReversalDocument($supplierId, $id)) {
                 throw new StockException('stock_reversal_already_counter', 'Storno nelze stornovat. Pro obnovení pohybu založte nový skladový doklad.', 409);
             }
+            if ($accountingA && $origType === 'issue') {
+                StockReturnMatchGuard::stock($this->db->pdo(), $supplierId, $id);
+            }
             $items = array_map('intval', array_column($origLines, 'stock_item_id'));
+            if ($accountingA && !($origType === 'transfer' && $counterWh === $counterWhTo)) {
+                StockDatedCostAdjustment::assertCanChange($this->db->pdo(), $supplierId, $docDate, $items, includingDay: true);
+            }
             if ($accountingA && $orig['accounting_purpose'] === 'opening'
                 && $this->fifoBook->hasLaterMovements($supplierId, $docDate, $items, opening: true)) {
                 throw new StockException('stock_accounting_opening_locked', 'Počáteční stav nelze měnit po navazujícím skladovém pohybu.', 409);
@@ -1064,7 +1153,7 @@ final class StockDocumentService
             );
 
             $docNumber = $this->series->next($supplierId, self::SERIES[$counterType], (int) substr($docDate, 0, 4));
-            if (!$this->docs->markPosted($supplierId, $counterId, $docNumber, $userId)) {
+            if (!$this->docs->markPosted($supplierId, $counterId, $docNumber, $userId, preciseOrder: $accountingA)) {
                 throw new StockException('invalid_document', 'Protidoklad se nepodařilo zaúčtovat.', 500);
             }
             if (!$this->docs->markReversed($supplierId, $id, $counterId)) {

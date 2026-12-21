@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\PurchaseInvoice;
 
 use MyInvoice\Service\Accounting\PostingException;
+use MyInvoice\Service\Stock\StockReturnMatchGuard;
 use PDO;
 
 final class PurchaseItemReferences
@@ -14,6 +15,7 @@ final class PurchaseItemReferences
         if (self::bookedStockDocumentLinks($pdo, $supplierId, $invoiceId) !== []) {
             throw new PostingException('stock_acquisition_in_use', 'Přijatá faktura je navázána na zaúčtovanou příjemku způsobu A. Nejdříve vypořádejte příjemku.', 409);
         }
+        StockReturnMatchGuard::purchase($pdo, $supplierId, $invoiceId);
         $vat = $pdo->prepare(
             "SELECT 1 FROM stock_tax_vat_sources v
                JOIN stock_tax_assessments a ON a.supplier_id = v.supplier_id AND a.id = v.assessment_id
@@ -154,6 +156,7 @@ final class PurchaseItemReferences
             ['stock_purchase_matches', 'purchase_invoice_item_id', ''],
             ['stock_acquisition_invoice_rows', 'purchase_invoice_item_id', ''],
             ['stock_acquisition_cases', 'purchase_invoice_item_id', ''],
+            ['stock_return_matches', 'purchase_invoice_item_id', ' AND r.purchase_invoice_id = ?'],
             ['stock_tax_vat_sources', 'purchase_invoice_item_id', ' AND r.purchase_invoice_id = ?'],
             ['small_assets', 'purchase_invoice_item_id', ''],
             ['assets', 'purchase_invoice_item_id', ''],

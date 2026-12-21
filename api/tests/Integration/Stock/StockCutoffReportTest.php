@@ -80,6 +80,9 @@ final class StockCutoffReportTest extends StockTestCase
         self::assertSame($january, $findings['delivered_without_revenue']['invoice_id']);
         self::assertSame($december, $findings['invoiced_without_issue']['invoice_id']);
         self::assertSame($manualIssue['id'], $findings['missing_link']['document_id']);
+        self::assertSame('stock_and_journal', $findings['missing_link']['evidence']);
+        self::assertSame('stock_and_journal', $findings['delivered_without_revenue']['evidence']);
+        self::assertSame('current_invoice', $findings['invoiced_without_issue']['evidence']);
         self::assertEquals(1, $findings['missing_link']['quantity']);
         self::assertCount(2, $yearEnd['costs']);
         self::assertSame('504', $yearEnd['costs'][1]['account_code']);
@@ -136,5 +139,52 @@ final class StockCutoffReportTest extends StockTestCase
         $other = $this->createSupplier('double_entry');
         $this->expectException(StockException::class);
         $report->report($other, '2099-12-31');
+    }
+
+    public function testCurrentInvoiceLinesAreIdentifiedEvenWhenEditedOrEnteredAfterCutoff(): void
+    {
+        $sid = $this->createSupplier('double_entry');
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_enabled = 1, stock_method = 'A' WHERE id = ?")->execute([$sid]);
+        $pdo->prepare("INSERT INTO stock_accounting_methods (supplier_id, starts_on, method) VALUES (?, '2024-01-01', 'A')")->execute([$sid]);
+        $this->container->get(AccountingPeriodRepository::class)->create($sid, 2024, '2024-01-01', '2024-12-31');
+        $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($sid, '2024-01-01');
+        $warehouse = $this->warehouse($sid);
+        $card = $this->item($sid, 'CUT-LIVE');
+        $client = $this->client($sid);
+        $cutoff = $this->container->get(StockCutoffReport::class);
+
+        $changed = $this->invoiceDraft($sid, $client, over: ['issue_date' => '2024-12-18', 'varsymbol' => '20241111']);
+        $item = $this->invoiceItem($changed, $card, $warehouse, '3');
+        $pdo->prepare("UPDATE invoices SET status = 'issued', created_at = '2024-12-18', updated_at = '2024-12-18'
+            WHERE supplier_id = ? AND id = ?")->execute([$sid, $changed]);
+        $first = $cutoff->report($sid, '2024-12-31');
+        self::assertCount(1, $first['exceptions']);
+        self::assertSame('current_invoice', $first['exceptions'][0]['evidence']);
+        self::assertEquals(3, $first['exceptions'][0]['quantity']);
+
+        $pdo->prepare('UPDATE invoice_items SET quantity = 7 WHERE invoice_id = ? AND id = ?')->execute([$changed, $item]);
+        $pdo->prepare("UPDATE invoices SET updated_at = '2025-01-03' WHERE supplier_id = ? AND id = ?")->execute([$sid, $changed]);
+        $late = $this->invoiceDraft($sid, $client, over: ['issue_date' => '2024-12-24', 'varsymbol' => '20242222']);
+        $this->invoiceItem($late, $card, $warehouse, '5');
+        $pdo->prepare("UPDATE invoices SET status = 'issued', created_at = '2025-01-05', updated_at = '2025-01-05'
+            WHERE supplier_id = ? AND id = ?")->execute([$sid, $late]);
+
+        $next = $cutoff->report($sid, '2024-12-31');
+        $findings = array_column($next['exceptions'], null, 'invoice_id');
+        self::assertSame([$changed, $late], array_keys($findings));
+        self::assertSame('current_invoice', $findings[$changed]['evidence']);
+        self::assertSame('current_invoice', $findings[$late]['evidence']);
+        self::assertEquals(7, $findings[$changed]['quantity']);
+        self::assertEquals(5, $findings[$late]['quantity']);
+
+        $entryId = $this->container->get(PostingService::class)->postDocument($sid, 'invoice', $late, [
+            ['account_code' => '311', 'side' => 'debit', 'amount' => 500],
+            ['account_code' => '604', 'side' => 'credit', 'amount' => 500],
+        ], ['entry_date' => '2024-12-24']);
+        $pdo->prepare("UPDATE journal_entries SET posted_at = '2025-01-05' WHERE supplier_id = ? AND id = ?")->execute([$sid, $entryId]);
+        $posted = array_column($cutoff->report($sid, '2024-12-31')['exceptions'], null, 'invoice_id');
+        self::assertSame('current_invoice', $posted[$late]['evidence']);
+        self::assertEquals(5, $posted[$late]['quantity']);
     }
 }

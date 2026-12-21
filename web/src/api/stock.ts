@@ -772,28 +772,39 @@ export interface StockAnalyticsState {
   revision: string
   method_a: boolean
   enabled: boolean
+  opening_transfer_available: boolean
+  transfer_journal_entry_id?: number
   warehouses: Array<{ id: number; code: string; name: string }>
   accounts: Partial<Record<StockAnalyticKind, Array<{ code: string; name: string }>>>
   mapping: Record<number, Partial<Record<StockAnalyticKind, string | null>>>
+}
+export interface StockAnalyticsTransferPreview {
+  status: 'ready' | 'already_distributed' | 'no_transfer_needed'
+  lines: Array<{ debit_account: string; credit_account: string; amount: string }>
+  preview_hash: string | null
 }
 export interface StockCutoffReport {
   as_of: string
   starts_on: string
   exceptions: Array<{
     kind: 'missing_link' | 'ambiguous_link' | 'delivered_without_revenue' | 'invoiced_without_issue'
+    evidence: 'stock_and_journal' | 'current_invoice'
     document_id: number | null; doc_number: string | null; doc_date: string | null
     invoice_id: number | null; invoice_number: string | null; invoice_date: string | null
     sku: string; name: string; unit: string; quantity: string | null
   }>
   costs: Array<{
     document_id: number; doc_number: string | null; doc_date: string; doc_type: 'issue' | 'receipt'
-    reverses_document_id: number | null; account_code: string | null; side: 'debit' | 'credit' | null
+    reverses_document_id: number | null; journal_entry_id: number | null; account_code: string | null; side: 'debit' | 'credit' | null
     amount: string | null; dimensions: Array<{ type: string; value: string }>
   }>
   has_more: boolean
 }
 
 export interface StockCorrectionImpact {
+  correction_date?: string | null
+  stock_value?: string
+  expense_value?: string
   rows: Array<{ document_id: number; doc_number: string; doc_date: string; doc_type: StockDocType
     old_amount: string; new_amount: string; line_text: string; account_code: string; side: 'debit' | 'credit'; amount: string
     dimensions: Array<{ type_id: number; value_id: number; type_name: string; value_name: string }> }>
@@ -906,6 +917,7 @@ export interface StockDocument {
   sales_invoices?: ReceiptSalesInvoice[]
   /** Jen příjemka: uložené vedlejší náklady. Dokud nějaké jsou, řídí extra_cost řádků. */
   landed_costs?: Array<Required<Pick<StockReceiptLandedCost, 'description' | 'allocation'>> & { id: number; amount: string; purchase_invoice_id: number | null; purchase_invoice_item_id: number | null; customs_document_number?: string | null }>
+  dated_costs_enabled?: boolean
   can_update_landed_costs?: boolean
   /** Proč úprava nákladů zaúčtované příjemky není dostupná (`period_closed` = uzavřené období). */
   landed_costs_locked_reason?: 'period_closed' | null
@@ -1545,17 +1557,25 @@ export const stockApi = {
   updateDocument: (id: number, payload: StockDocumentPayload) => api.put<StockDocument>(`/stock/documents/${id}`, payload).then(r => r.data),
   getAnalytics: (supplierId: number, date: string) =>
     api.get<StockAnalyticsState>('/stock/accounting-analytics', { params: { supplier_id: supplierId, date } }).then(r => r.data),
-  updateAnalytics: (supplierId: number, date: string, revision: string, assignments: StockAnalyticAssignment[]) =>
-    api.put<StockAnalyticsState>('/stock/accounting-analytics', { supplier_id: supplierId, date, revision, assignments }).then(r => r.data),
-  previewDocumentLandedCosts: (id: number, landedCosts: StockReceiptLandedCost[], expectedRevision: number) =>
-    api.post<StockCorrectionImpact>(`/stock/documents/${id}/landed-costs/preview`, {
-      landed_costs: landedCosts, expected_revision: expectedRevision,
+  previewAnalyticsTransfer: (supplierId: number, date: string, revision: string, assignments: StockAnalyticAssignment[]) =>
+    api.put<StockAnalyticsTransferPreview>('/stock/accounting-analytics', {
+      supplier_id: supplierId, date, revision, assignments, preview_transfer: true,
     }).then(r => r.data),
-  updateDocumentLandedCosts: (id: number, landedCosts: StockReceiptLandedCost[], expectedRevision: number, expectedImpact?: string) =>
+  updateAnalytics: (supplierId: number, date: string, revision: string, assignments: StockAnalyticAssignment[], transferHash?: string) =>
+    api.put<StockAnalyticsState>('/stock/accounting-analytics', {
+      supplier_id: supplierId, date, revision, assignments,
+      ...(transferHash ? { transfer_opening: true, preview_hash: transferHash } : {}),
+    }).then(r => r.data),
+  previewDocumentLandedCosts: (id: number, landedCosts: StockReceiptLandedCost[], expectedRevision: number, correctionDate?: string) =>
+    api.post<StockCorrectionImpact>(`/stock/documents/${id}/landed-costs/preview`, {
+      landed_costs: landedCosts, expected_revision: expectedRevision, correction_date: correctionDate,
+    }).then(r => r.data),
+  updateDocumentLandedCosts: (id: number, landedCosts: StockReceiptLandedCost[], expectedRevision: number, expectedImpact?: string, correctionDate?: string) =>
     api.put<StockDocument>(`/stock/documents/${id}/landed-costs`, {
       landed_costs: landedCosts,
       expected_revision: expectedRevision,
       expected_impact: expectedImpact,
+      correction_date: correctionDate,
     }).then(r => r.data),
   deleteDocument: (id: number) => api.delete<{ deleted: true }>(`/stock/documents/${id}`).then(r => r.data),
   postDocument: (id: number) => api.post<StockDocument>(`/stock/documents/${id}/post`).then(r => r.data),

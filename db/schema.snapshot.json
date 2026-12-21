@@ -1407,7 +1407,10 @@
         "2501_stock_landed_cost_customs_document.sql",
         "2502_stock_tax_recoveries.sql",
         "2503_stock_acquisition_reviews.sql",
-        "2504_stock_direct_consumption.sql"
+        "2504_stock_direct_consumption.sql",
+        "2505_stock_dated_cost_adjustments.sql",
+        "2506_stock_return_matches.sql",
+        "2507_stock_tax_vat_posting.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -8978,7 +8981,7 @@
                 "reversed_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
                 "source_id": "bigint(20) unsigned NULL DEFAULT NULL",
-                "source_type": "enum('invoice','purchase_invoice','bank','cash','asset','manual','closing','opening','depreciation','asset_disposal','fx_revaluation','stock','provision','income_tax','profit_distribution','offset','small_asset_accrual','prepaid_expense_accrual','settlement','deferred_tax','payroll','vat_clearing','payroll_payment','gopay','card_settlement','card_writeoff','other_item','payroll_accident_insurance','payroll_travel','deferred_revenue_accrual','unit_charge','unit_payment','unit_payment_revision','property_service_settlement','property_service_lifecycle','property_funding','nonprofit_capital','nonprofit_membership','accrual_release','accrual_termination','partner_share','stock_adjustment','stock_acquisition','stock_tax') NOT NULL DEFAULT 'manual'",
+                "source_type": "enum('invoice','purchase_invoice','bank','cash','asset','manual','closing','opening','depreciation','asset_disposal','fx_revaluation','stock','provision','income_tax','profit_distribution','offset','small_asset_accrual','prepaid_expense_accrual','settlement','deferred_tax','payroll','vat_clearing','payroll_payment','gopay','card_settlement','card_writeoff','other_item','payroll_accident_insurance','payroll_travel','deferred_revenue_accrual','unit_charge','unit_payment','unit_payment_revision','property_service_settlement','property_service_lifecycle','property_funding','nonprofit_capital','nonprofit_membership','accrual_release','accrual_termination','partner_share','stock_adjustment','stock_acquisition','stock_tax','stock_return_match','stock_tax_vat') NOT NULL DEFAULT 'manual'",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "updated_at": "timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()"
             },
@@ -28678,6 +28681,60 @@
             },
             "checks": []
         },
+        "stock_dated_cost_adjustments": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "amount": "decimal(17,2) NOT NULL",
+                "booked_at": "datetime(6) NOT NULL DEFAULT current_timestamp(6)",
+                "document_id": "bigint(20) unsigned NOT NULL",
+                "entry_date": "date NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "journal_entry_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "match_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_sdca_document": "BTREE (document_id)",
+                "fk_sdca_match": "BTREE (match_id)",
+                "idx_sdca_date": "BTREE (supplier_id, entry_date, id)",
+                "idx_sdca_match": "BTREE (supplier_id, match_id, id)",
+                "idx_sdca_receipt": "BTREE (supplier_id, document_id, entry_date)",
+                "uq_sdca_journal": "UNIQUE BTREE (journal_entry_id)"
+            },
+            "foreign_keys": {
+                "fk_sdca_document": "(document_id) -> stock_documents (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_sdca_journal": "(journal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_sdca_match": "(match_id) -> stock_purchase_matches (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_sdca_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "stock_dated_cost_parts": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "adjustment_id": "bigint(20) unsigned NOT NULL",
+                "amount": "decimal(17,2) NOT NULL",
+                "entry_date": "date NOT NULL",
+                "source_line_id": "bigint(20) unsigned NOT NULL",
+                "stock_item_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "warehouse_id": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (adjustment_id, source_line_id, warehouse_id)",
+                "idx_sdcp_date": "BTREE (supplier_id, entry_date, adjustment_id)",
+                "idx_sdcp_item_date": "BTREE (supplier_id, stock_item_id, entry_date, adjustment_id)"
+            },
+            "foreign_keys": {
+                "fk_sdcp_adjustment": "(adjustment_id) -> stock_dated_cost_adjustments (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
         "stock_delivery_cases": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -28758,7 +28815,7 @@
                 "fill_intrastat": "tinyint(1) NOT NULL DEFAULT 0",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "invoice_item_id": "bigint(20) unsigned NULL DEFAULT NULL",
-                "ledger_booked_at": "timestamp NULL DEFAULT NULL",
+                "ledger_booked_at": "timestamp(6) NULL DEFAULT NULL",
                 "line_no": "int(10) unsigned NOT NULL DEFAULT 0",
                 "location_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "location_to_id": "bigint(20) unsigned NULL DEFAULT NULL",
@@ -28812,7 +28869,7 @@
                 "accounting_purpose": "varchar(32) NULL DEFAULT NULL",
                 "accounting_revision": "int(10) unsigned NOT NULL DEFAULT 0",
                 "allow_over_delivery": "tinyint(1) NOT NULL DEFAULT 0",
-                "booked_at": "timestamp NULL DEFAULT NULL",
+                "booked_at": "timestamp(6) NULL DEFAULT NULL",
                 "booked_by": "bigint(20) unsigned NULL DEFAULT NULL",
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
                 "created_by": "int(10) unsigned NULL DEFAULT NULL",
@@ -29439,6 +29496,7 @@
             "columns": {
                 "allocation": "enum('by_value','by_qty','by_weight') NOT NULL DEFAULT 'by_value'",
                 "amount": "decimal(15,2) NOT NULL",
+                "applied_on": "date NULL DEFAULT NULL",
                 "created_at": "timestamp NOT NULL DEFAULT current_timestamp()",
                 "customs_document_number": "varchar(96) NULL DEFAULT NULL",
                 "description": "varchar(255) NOT NULL",
@@ -29446,6 +29504,7 @@
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "purchase_invoice_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "purchase_invoice_item_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "replaced_on": "date NULL DEFAULT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL"
             },
             "indexes": {
@@ -29816,6 +29875,7 @@
                 "request_id": "char(36) NOT NULL COLLATE ascii_bin",
                 "reversed_at": "datetime NULL DEFAULT NULL",
                 "reversed_by": "bigint(20) unsigned NULL DEFAULT NULL",
+                "reversed_on": "date NULL DEFAULT NULL",
                 "stock_document_line_id": "bigint(20) unsigned NOT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL"
             },
@@ -29919,6 +29979,62 @@
                 "fk_stock_receipt_invoice_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
+        },
+        "stock_return_matches": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "created_by": "int(10) unsigned NULL DEFAULT NULL",
+                "credit_account": "varchar(24) NOT NULL",
+                "credit_amount": "decimal(17,2) NOT NULL",
+                "credit_date": "date NOT NULL",
+                "credit_journal_entry_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "entry_date": "date NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "journal_entry_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "preview_hash": "char(64) NOT NULL COLLATE ascii_bin",
+                "purchase_invoice_id": "bigint(20) unsigned NOT NULL",
+                "purchase_invoice_item_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "quantity": "decimal(14,3) NOT NULL",
+                "request_id": "varchar(64) NOT NULL COLLATE ascii_bin",
+                "reversal_entry_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "reversed_by": "int(10) unsigned NULL DEFAULT NULL",
+                "reversed_on": "date NULL DEFAULT NULL",
+                "stock_account": "varchar(24) NOT NULL",
+                "stock_amount": "decimal(17,2) NOT NULL",
+                "stock_date": "date NOT NULL",
+                "stock_document_id": "bigint(20) unsigned NOT NULL",
+                "stock_document_line_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "fk_srm_credit_entry": "BTREE (credit_journal_entry_id)",
+                "fk_srm_entry": "BTREE (journal_entry_id)",
+                "fk_srm_invoice_item": "BTREE (purchase_invoice_item_id)",
+                "fk_srm_reversal": "BTREE (reversal_entry_id)",
+                "idx_srm_credit": "BTREE (supplier_id, credit_journal_entry_id, reversed_on)",
+                "idx_srm_date": "BTREE (supplier_id, entry_date, id)",
+                "idx_srm_document": "BTREE (supplier_id, stock_document_id, reversed_on, stock_document_line_id)",
+                "idx_srm_invoice": "BTREE (supplier_id, purchase_invoice_id, reversed_on, purchase_invoice_item_id)",
+                "uq_srm_entry": "UNIQUE BTREE (supplier_id, journal_entry_id)",
+                "uq_srm_request": "UNIQUE BTREE (supplier_id, request_id)",
+                "uq_srm_reversal": "UNIQUE BTREE (supplier_id, reversal_entry_id)"
+            },
+            "foreign_keys": {
+                "fk_srm_credit_entry": "(credit_journal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_srm_entry": "(journal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_srm_invoice_item": "(purchase_invoice_item_id) -> purchase_invoice_items (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_srm_reversal": "(reversal_entry_id) -> journal_entries (id) ON UPDATE RESTRICT ON DELETE SET NULL",
+                "fk_srm_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_srm_amounts": "`stock_amount` >= 0 and `credit_amount` >= 0",
+                "chk_srm_dates": "`entry_date` >= `stock_date` and `entry_date` >= `credit_date` and (`reversed_on` is null or `reversed_on` >= `entry_date`)",
+                "chk_srm_quantity": "`quantity` > 0"
+            }
         },
         "stock_sales_retired_skus": {
             "type": "BASE TABLE",
@@ -30095,6 +30211,7 @@
                 "stock_document_id": "bigint(20) unsigned NOT NULL",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "vat_amount": "decimal(17,2) NULL DEFAULT NULL",
+                "vat_journal_entry_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "vat_on": "date NULL DEFAULT NULL",
                 "vat_treatment": "varchar(32) NOT NULL"
             },
@@ -30105,7 +30222,8 @@
                 "ix_stock_tax_return_date": "BTREE (supplier_id, expense_on, id)",
                 "ix_stock_tax_vat_on": "BTREE (supplier_id, vat_on, id)",
                 "uq_stock_tax_active_compensation": "UNIQUE BTREE (supplier_id, active_compensation_id)",
-                "uq_stock_tax_active_doc": "UNIQUE BTREE (supplier_id, active_document_id)"
+                "uq_stock_tax_active_doc": "UNIQUE BTREE (supplier_id, active_document_id)",
+                "uq_stock_tax_vat_journal": "UNIQUE BTREE (supplier_id, vat_journal_entry_id)"
             },
             "foreign_keys": {
                 "fk_stock_tax_company": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"

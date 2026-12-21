@@ -10,6 +10,7 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
 use MyInvoice\Service\Migration\Premier\PremierBackup;
 use MyInvoice\Service\Migration\Premier\PremierImporter;
+use MyInvoice\Service\Stock\StockDocumentService;
 use MyInvoice\Tests\Fixtures\Premier\SyntheticPremierBackup;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -241,6 +242,38 @@ final class PremierClosingImportTest extends TestCase
         self::assertSame('open', $this->periodStatus($supplierId, self::Y1));
         self::assertSame(0, $this->entries($supplierId, self::Y1, 'closing'));
         self::assertSame(0, $this->scalar('SELECT COUNT(*) FROM accounting_closing_steps WHERE supplier_id = ?', $supplierId));
+    }
+
+    public function testMethodBLeavesImportedYearOpenIfStockStepWouldPostAgain(): void
+    {
+        $supplierId = $this->supplier();
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_mode = 'double_entry', stock_enabled = 1, stock_method = 'B' WHERE id = ?")
+            ->execute([$supplierId]);
+        $pdo->prepare("INSERT INTO warehouses (supplier_id, code, name) VALUES (?, 'TEST', 'Sklad testu')")
+            ->execute([$supplierId]);
+        $warehouse = (int) $pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO stock_items (supplier_id, sku, name) VALUES (?, 'PRE-B', 'Zboží v převzatém deníku')")
+            ->execute([$supplierId]);
+        $item = (int) $pdo->lastInsertId();
+        $documents = Bootstrap::buildContainer()->get(StockDocumentService::class);
+        $draft = $documents->create($supplierId, [
+            'doc_type' => 'receipt', 'warehouse_id' => $warehouse, 'doc_date' => self::Y1 . '-12-10',
+            'description' => 'Příjem zboží před převodem', 'lines' => [['stock_item_id' => $item, 'qty' => '1', 'unit_cost' => '250']],
+        ], $this->userId);
+        $documents->post($supplierId, $draft['id'], $this->userId);
+
+        $protocol = $this->convert($supplierId, $this->backup(['dppo' => true, 'goods_in_ledger' => true]), self::Y1);
+        self::assertContains('closing_not_done', $this->codes($protocol, 'closing'));
+        self::assertStringContainsString('Další zápis zásob vyžaduje ruční kontrolu',
+            json_encode($protocol->toArray()['steps'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        self::assertSame('open', $this->periodStatus($supplierId, self::Y1));
+        self::assertSame(0, $this->entries($supplierId, self::Y1, 'closing'));
+        self::assertNull($this->periodStatus($supplierId, self::Y2));
+        self::assertSame(0, $this->scalar('SELECT COUNT(*) FROM accounting_closing_steps WHERE supplier_id = ?', $supplierId));
+        self::assertSame(440000, $this->scalar("SELECT SUM(l.amount * 100) FROM journal_entry_lines l
+            JOIN chart_of_accounts a ON a.supplier_id = l.supplier_id AND a.id = l.account_id
+            WHERE l.supplier_id = ? AND a.account_code LIKE '132%' AND l.side = 'debit'", $supplierId));
     }
 
     public function testDryRunClosesInsideTheTransactionButLeavesNothing(): void

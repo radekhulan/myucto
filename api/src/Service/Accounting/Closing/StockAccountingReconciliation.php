@@ -209,8 +209,24 @@ final class StockAccountingReconciliation
               OR d.accounting_revision <> (SELECT COUNT(*) FROM stock_accounting_adjustments j
                 JOIN journal_entries a ON a.supplier_id = j.supplier_id AND a.id = j.journal_entry_id
                 WHERE j.supplier_id = d.supplier_id AND j.document_id = d.id AND a.posted_at IS NOT NULL AND a.reversed_by IS NULL))
-            ORDER BY d.doc_date, d.id {$limit}");
-        $stmt->execute([$supplierId, $from, $date]);
+            UNION
+            SELECT d.id, d.doc_number, c.entry_date
+            FROM stock_dated_cost_adjustments c
+            JOIN stock_documents d ON d.supplier_id = c.supplier_id AND d.id = c.document_id
+            LEFT JOIN journal_entries e ON e.supplier_id = c.supplier_id AND e.id = c.journal_entry_id
+            WHERE c.supplier_id = ? AND c.entry_date BETWEEN ? AND ? AND (e.posted_at IS NULL OR e.reversed_by IS NOT NULL)
+            UNION
+            SELECT d.id, d.doc_number, m.entry_date
+            FROM stock_return_matches m
+            JOIN stock_documents d ON d.supplier_id = m.supplier_id AND d.id = m.stock_document_id
+            LEFT JOIN journal_entries e ON e.supplier_id = m.supplier_id AND e.id = m.journal_entry_id
+            LEFT JOIN journal_entries r ON r.supplier_id = m.supplier_id AND r.id = m.reversal_entry_id
+            WHERE m.supplier_id = ? AND (m.entry_date BETWEEN ? AND ? OR m.reversed_on BETWEEN ? AND ?)
+              AND (m.stock_amount <> m.credit_amount OR m.stock_account <> m.credit_account)
+              AND (e.posted_at IS NULL OR NOT (e.reversed_by <=> m.reversal_entry_id)
+                OR (m.reversed_on IS NOT NULL AND m.reversed_on <= ? AND r.posted_at IS NULL))
+            ORDER BY doc_date, id {$limit}");
+        $stmt->execute([$supplierId, $from, $date, $supplierId, $from, $date, $supplierId, $from, $date, $from, $date, $date]);
         $rows = [];
         while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
             if ($export !== null) $export('missing', $row);
@@ -224,8 +240,9 @@ final class StockAccountingReconciliation
         $stmt = $this->db->pdo()->prepare("WITH movements AS (
             SELECT a.account_code AS code, e.entry_date, e.document_no,
                 CASE WHEN e.source_type = 'purchase_invoice' THEN e.source_id
-                     ELSE COALESCE(i.purchase_invoice_id, d.purchase_invoice_id) END AS invoice_id,
-                COALESCE(o.id, d.id, sl.document_id) AS document_id, e.id AS entry_id,
+                     WHEN d.accounting_purpose = 'supplier_return' THEN NULL
+                     ELSE COALESCE(i.purchase_invoice_id, d.purchase_invoice_id, di.purchase_invoice_id) END AS invoice_id,
+                COALESCE(o.id, d.id, sl.document_id) AS document_id, COALESCE(e.reversed_by, e.id) AS entry_id,
                 CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END AS amount
             FROM journal_entries e
             JOIN journal_entry_lines l ON l.supplier_id = e.supplier_id AND l.entry_id = e.id
@@ -236,14 +253,17 @@ final class StockAccountingReconciliation
             LEFT JOIN purchase_invoice_items i ON i.id = c.purchase_invoice_item_id
             LEFT JOIN stock_document_lines sl ON sl.supplier_id = e.supplier_id AND sl.id = c.stock_document_line_id
             LEFT JOIN stock_accounting_adjustments j ON j.supplier_id = e.supplier_id AND j.journal_entry_id = e.id
+            LEFT JOIN stock_dated_cost_adjustments dc ON dc.supplier_id = e.supplier_id AND dc.journal_entry_id = e.id
+            LEFT JOIN stock_purchase_matches dm ON dm.supplier_id = dc.supplier_id AND dm.id = dc.match_id
+            LEFT JOIN purchase_invoice_items di ON di.id = dm.purchase_invoice_item_id
             LEFT JOIN stock_documents d ON d.supplier_id = e.supplier_id AND d.id =
                 CASE WHEN e.source_type = 'stock' THEN e.source_id ELSE j.document_id END
             LEFT JOIN stock_documents o ON o.supplier_id = d.supplier_id AND o.reversal_document_id = d.id
             WHERE e.supplier_id = ? AND e.entry_date BETWEEN ? AND ? AND e.posted_at IS NOT NULL
-              AND LEFT(a.account_code, 3) IN (?, ?) AND e.source_type <> 'closing'
+              AND LEFT(a.account_code, 3) IN (?, ?) AND e.source_type NOT IN ('closing', 'stock_return_match')
         ), matched AS (
             SELECT a.code, d.doc_date AS entry_date, d.doc_number AS document_no, i.purchase_invoice_id AS invoice_id,
-                   d.id AS document_id, m.receipt_amount AS amount, m.invoice_amount
+                   d.id AS document_id, m.receipt_amount AS amount
             FROM stock_purchase_matches m
             JOIN stock_document_lines l ON l.supplier_id = m.supplier_id AND l.id = m.stock_document_line_id
             JOIN stock_documents d ON d.supplier_id = l.supplier_id AND d.id = l.document_id
@@ -252,18 +272,28 @@ final class StockAccountingReconciliation
             JOIN purchase_invoices p ON p.supplier_id = m.supplier_id AND p.id = i.purchase_invoice_id
             JOIN (SELECT DISTINCT document_id, code FROM movements WHERE document_id IS NOT NULL) a
                 ON a.document_id = d.id AND LEFT(a.code, 3) = IF(c.item_type = 'material', ?, ?)
-            WHERE m.supplier_id = ? AND m.match_date <= ? AND (m.reversed_at IS NULL OR DATE(m.reversed_at) > ?)
+            WHERE m.supplier_id = ? AND m.match_date <= ? AND (m.reversed_at IS NULL OR COALESCE(m.reversed_on, DATE(m.reversed_at)) > ?)
+        ), returns_matched AS (
+            SELECT m.*, d.doc_number
+            FROM stock_return_matches m
+            JOIN stock_documents d ON d.supplier_id = m.supplier_id AND d.id = m.stock_document_id
+            WHERE m.supplier_id = ? AND m.entry_date <= ? AND (m.reversed_on IS NULL OR m.reversed_on > ?)
         ), parts AS (
             SELECT code, entry_date, document_no, invoice_id, document_id, entry_id, amount FROM movements
             UNION ALL SELECT code, entry_date, document_no, NULL, document_id, NULL, amount FROM matched
-            UNION ALL SELECT code, entry_date, document_no, invoice_id, document_id, NULL, -invoice_amount FROM matched
+            UNION ALL SELECT code, entry_date, document_no, invoice_id, document_id, NULL, -amount FROM matched
+            UNION ALL SELECT stock_account, stock_date, doc_number, NULL, stock_document_id, NULL, -stock_amount
+                FROM returns_matched WHERE stock_date >= ?
+            UNION ALL SELECT credit_account, credit_date, doc_number, purchase_invoice_id, NULL, NULL, credit_amount
+                FROM returns_matched WHERE credit_date >= ?
         )
-        SELECT code, MIN(entry_date) AS entry_date, MIN(document_no) AS document_no, invoice_id AS purchase_invoice_id,
-               MIN(document_id) AS document_id, SUM(amount) AS balance FROM parts
+        SELECT code, MIN(entry_date) AS entry_date, MIN(document_no) AS document_no, CAST(invoice_id AS UNSIGNED) AS purchase_invoice_id,
+               CAST(MIN(document_id) AS UNSIGNED) AS document_id, SUM(amount) AS balance FROM parts
         GROUP BY code, invoice_id, IF(invoice_id IS NULL, document_id, NULL),
             IF(invoice_id IS NULL AND document_id IS NULL, entry_id, NULL)
         HAVING balance <> 0 ORDER BY entry_date, document_no, code, invoice_id, document_id, balance");
-        $stmt->execute([$supplierId, $from, $date, ...$codes, ...$codes, $supplierId, $date, $date]);
+        $stmt->execute([$supplierId, $from, $date, ...$codes, ...$codes, $supplierId, $date, $date,
+            $supplierId, $date, $date, $from, $from]);
         $items = [];
         $hash = hash_init('sha256');
         while ($item = $stmt->fetch(PDO::FETCH_ASSOC)) {

@@ -340,12 +340,13 @@ final class StockDocumentRepository
      * Zaúčtování: status='posted', doc_number, booked_at=NOW(), booked_by;
      * současně zkopíruje doc_date hlavičky do řádků (index pro replay, B8).
      */
-    public function markPosted(int $supplierId, int $id, string $docNumber, ?int $bookedBy): bool
+    public function markPosted(int $supplierId, int $id, string $docNumber, ?int $bookedBy, bool $preciseOrder = false): bool
     {
         $pdo = $this->db->pdo();
+        $bookedAt = $preciseOrder ? 'NOW(6)' : 'NOW()';
         $stmt = $pdo->prepare(
             "UPDATE stock_documents
-                SET status = 'posted', doc_number = ?, booked_at = NOW(), booked_by = ?
+                SET status = 'posted', doc_number = ?, booked_at = $bookedAt, booked_by = ?
               WHERE id = ? AND supplier_id = ? AND status = 'draft'"
         );
         $stmt->execute([$docNumber, $bookedBy, $id, $supplierId]);
@@ -767,6 +768,7 @@ final class StockDocumentRepository
         $r['journal_entry_id'] = $r['journal_entry_id'] !== null ? (int) $r['journal_entry_id'] : null;
         $r['reversal_document_id'] = $r['reversal_document_id'] !== null ? (int) $r['reversal_document_id'] : null;
         $r['booked_by'] = $r['booked_by'] !== null ? (int) $r['booked_by'] : null;
+        $r['booked_at'] = $r['booked_at'] !== null ? substr($r['booked_at'], 0, 19) : null;
         $r['created_by'] = $r['created_by'] !== null ? (int) $r['created_by'] : null;
         $r['history_import_job_id'] = $r['history_import_job_id'] !== null ? (int) $r['history_import_job_id'] : null;
         if (array_key_exists('landed_costs_revision', $r)) $r['landed_costs_revision'] = (int) $r['landed_costs_revision'];

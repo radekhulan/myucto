@@ -80,6 +80,24 @@ final class StockATokenJournalWriteTest extends StockTestCase
         self::assertSame(0, $before);
     }
 
+    public function testSection77ApprovalRequiresJournalPostPermission(): void
+    {
+        $supplier = $this->company(true);
+        $role = new EffectiveRole(1, 'Skladník s účetnictvím', 'staff', true, [
+            'stock' => AccessLevel::WRITE->value,
+            'accounting' => AccessLevel::WRITE->value,
+        ]);
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/stock/tax/documents/1/approve')
+            ->withParsedBody(['supplier_id' => $supplier, 'vat_treatment' => 'section77'])
+            ->withAttribute('auth.effective_role', $role)
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId])
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $supplier);
+        $response = $this->container->get(StockTaxAction::class)->approve($request, new Response(), ['id' => '1']);
+        self::assertSame(403, $response->getStatusCode());
+        self::assertSame('forbidden', json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR)['error']['code']);
+    }
+
     private function company(bool $a): int
     {
         $supplier = $this->createSupplier('double_entry');

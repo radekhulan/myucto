@@ -17,6 +17,7 @@ use MyInvoice\Service\Accounting\DocumentJournalSync;
 use MyInvoice\Service\Accounting\DocumentLockService;
 use MyInvoice\Service\Accounting\Expense\ExpenseKind;
 use MyInvoice\Service\Accounting\PostingException;
+use MyInvoice\Service\Stock\StockReturnMatchGuard;
 use MyInvoice\Service\Accounting\Product\ProductPostingDefaults;
 use MyInvoice\Service\Accounting\SmallAsset\SmallAssetService;
 use MyInvoice\Service\Accounting\UnbalancedEntryException;
@@ -189,6 +190,9 @@ final class SetPurchaseInvoiceExpenseKindsAction
         $ownTransaction = !$pdo->inTransaction();
         if ($ownTransaction) $pdo->beginTransaction();
         try {
+            if (($existing['document_kind'] ?? '') === 'credit_note') {
+                StockReturnMatchGuard::purchase($pdo, $supplierId, $id, lockInvoice: true);
+            }
             $stmt = $pdo->prepare(
                 'UPDATE purchase_invoice_items
                     SET expense_kind = ?,
@@ -212,6 +216,10 @@ final class SetPurchaseInvoiceExpenseKindsAction
             // Odrážky hlášení u řádků, které teď druh mají, zmizí (týž háček jako replaceItems).
             $this->reviewSync->afterItemsChanged($supplierId, $id);
             if ($ownTransaction) $pdo->commit();
+        } catch (PostingException $e) {
+            if (!$ownTransaction) throw $e;
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\Throwable $e) {
             if ($ownTransaction && $pdo->inTransaction()) $pdo->rollBack();
             throw $e;

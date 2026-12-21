@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Stock;
 
+use MyInvoice\Http\IsoDate;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\AccountingPeriodRepository;
@@ -20,6 +21,7 @@ final class StockPurchaseMatchingService
         private readonly PostingService $posting,
         private readonly StockUnitConverter $units,
         private readonly StockDocumentService $documents,
+        private readonly StockDatedCostAdjustment $datedCosts,
     ) {}
 
     public function detail(int $supplierId, int $invoiceId, string $receiptNumber = ''): array
@@ -29,7 +31,7 @@ final class StockPurchaseMatchingService
         if (in_array($invoice['approval_status'], ['pending', 'rejected'], true)
             || !StockAccountingMethod::isA($this->db->pdo(), $supplierId, $date)
             || !(new DocumentPostingGroup($this->db))->hasActive($supplierId, 'purchase_invoice', $invoiceId)) {
-            return ['enabled' => false, 'items' => [], 'receipts' => [], 'matches' => []];
+            return ['enabled' => false, 'dated_costs_enabled' => false, 'items' => [], 'receipts' => [], 'matches' => []];
         }
 
         $items = $this->invoiceItems($supplierId, $invoiceId, $date);
@@ -51,25 +53,29 @@ final class StockPurchaseMatchingService
 
         $matches = $this->db->pdo()->prepare(
             'SELECT m.id, m.quantity, m.invoice_amount, m.receipt_amount, m.match_date,
-                    l.description, d.doc_number, d.id AS stock_document_id
+                    l.description, d.doc_number, d.id AS stock_document_id, a.entry_date AS correction_date,
+                    a.journal_entry_id AS correction_entry_id
                FROM purchase_invoices p
                JOIN purchase_invoice_items l ON l.purchase_invoice_id = p.id
                JOIN stock_purchase_matches m ON m.supplier_id = p.supplier_id AND m.purchase_invoice_item_id = l.id
                JOIN stock_document_lines dl ON dl.supplier_id = m.supplier_id AND dl.id = m.stock_document_line_id
                JOIN stock_documents d ON d.supplier_id = dl.supplier_id AND d.id = dl.document_id
+               LEFT JOIN stock_dated_cost_adjustments a ON a.supplier_id = m.supplier_id AND a.match_id = m.id
               WHERE p.supplier_id = ? AND p.id = ? AND m.reversed_at IS NULL
               ORDER BY m.id'
         );
         $matches->execute([$supplierId, $invoiceId]);
         $existing = $matches->fetchAll(PDO::FETCH_ASSOC);
         $receipts = $receiptNumber === '' ? [] : $this->receiptLinesByNumber($supplierId, $receiptNumber);
-        return ['enabled' => $output !== [] || $existing !== [], 'items' => $output, 'receipts' => $receipts, 'matches' => $existing];
+        return ['enabled' => $output !== [] || $existing !== [],
+            'dated_costs_enabled' => StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'settlements'),
+            'items' => $output, 'receipts' => $receipts, 'matches' => $existing];
     }
 
     /** @return array{id:int,invoice_amount:string,receipt_amount:string} */
     public function create(
         int $supplierId, int $invoiceId, int $itemId, int $lineId, string $quantity, bool $correctPrice, string $requestId, ?int $userId,
-        ?string $expectedDifference = null,
+        ?string $expectedDifference = null, ?string $expectedImpact = null, ?string $correctionDate = null,
     ): array {
         if (preg_match('/^\d{1,11}(\.\d{1,3})?$/D', $quantity) !== 1 || StockValuation::qtyToT($quantity) <= 0) {
             throw new StockException('invalid_document', 'Zadejte kladné množství nejvýše na tři desetinná místa.');
@@ -78,10 +84,10 @@ final class StockPurchaseMatchingService
             throw new StockException('invalid_document', 'Chybí platný identifikátor požadavku.');
         }
         $qty = StockValuation::qtyToT($quantity);
-        return $this->transaction(function () use ($supplierId, $invoiceId, $itemId, $lineId, $qty, $correctPrice, $requestId, $userId, $expectedDifference): array {
+        return $this->transaction(function () use ($supplierId, $invoiceId, $itemId, $lineId, $qty, $correctPrice, $requestId, $userId, $expectedDifference, $expectedImpact, $correctionDate): array {
             $date = date('Y-m-d');
             $pdo = $this->db->pdo();
-            $this->lockPeriod($supplierId, $date);
+            StockFifoAccountingService::lockSupplierForStock($pdo, $supplierId, $date, requireExclusive: true);
             $invoice = $this->invoice($supplierId, $invoiceId, true);
             $previous = $pdo->prepare(
                 'SELECT m.id, m.purchase_invoice_item_id, m.stock_document_line_id, m.quantity, m.invoice_amount,
@@ -111,9 +117,6 @@ final class StockPurchaseMatchingService
                 throw new StockException('stock_match_ineligible', 'Párování vyžaduje zaúčtovanou přijatou fakturu a příjemku ve způsobu A.', 409);
             }
             $matchDate = max($date, $invoiceDate, $line['doc_date']);
-            if ($matchDate !== $date) {
-                $this->lockPeriod($supplierId, $matchDate);
-            }
 
             $item = $this->invoiceItems($supplierId, $invoiceId, $invoiceDate)[$itemId] ?? null;
             if ($item === null || (int) $line['stock_item_id'] !== $item['stock_item_id']
@@ -161,19 +164,45 @@ final class StockPurchaseMatchingService
             }
             $difference = $invoiceAmount - $receiptAmount;
             $priceCorrection = 0;
-            if ($difference !== 0 && $correctPrice && $expectedDifference === StockValuation::cToDecimal($difference)) {
-                $this->documents->correctReceiptBase(
-                    $supplierId, (int) $line['document_id'], [$lineId => StockValuation::cToDecimal($receivedValue + $difference)], $userId,
-                );
-                $receiptAmount = $invoiceAmount;
-                $priceCorrection = $difference;
-            } elseif ($difference !== 0) {
-                throw new StockException('stock_match_price_difference', 'Faktura a příjemka mají rozdílnou pořizovací cenu.', 409, [
+            $plan = null;
+            if ($difference !== 0) {
+                $differenceText = StockValuation::cToDecimal($difference);
+                $context = [
                     'invoice_amount' => StockValuation::cToDecimal($invoiceAmount),
                     'receipt_amount' => StockValuation::cToDecimal($receiptAmount),
-                    'difference' => StockValuation::cToDecimal($difference),
-                ]);
+                    'difference' => $differenceText,
+                ];
+                $doc = self::receiptDocument($line);
+                if ($correctionDate !== null || $this->datedCosts->requiresDatedCost($supplierId, $doc)) {
+                    $datedDate = $correctionDate ?? $matchDate;
+                    if ($datedDate < max($line['doc_date'], $invoiceDate)) {
+                        throw new StockException('stock_dated_cost_period', 'Datum vypořádání musí následovat po příjemce i zaúčtování faktury.', 409);
+                    }
+                    $context['correction_date'] = $datedDate;
+                    if ($correctionDate !== null || $this->datedCosts->dateAvailable($supplierId, $datedDate, true)) {
+                        $plan = $this->datedCosts->plan($supplierId, $doc, $datedDate, [self::component($line, $difference, $receiptAccount)]);
+                        $context += [
+                            'stock_value' => StockValuation::cToDecimal($plan['stock']),
+                            'expense_value' => StockValuation::cToDecimal($plan['expense']),
+                            'expected_impact' => $plan['fingerprint'],
+                        ];
+                    }
+                    if ($plan === null || !$correctPrice || $expectedDifference !== $differenceText || $expectedImpact === null
+                        || !hash_equals($plan['fingerprint'], $expectedImpact)) {
+                        throw new StockException('stock_match_price_difference', 'Potvrďte rozdíl pořizovací ceny a dopad dodatečného zaúčtování.', 409, $context);
+                    }
+                    $matchDate = $datedDate;
+                } elseif ($correctPrice && $expectedDifference === $differenceText) {
+                    $this->documents->correctReceiptBase(
+                        $supplierId, (int) $line['document_id'], [$lineId => StockValuation::cToDecimal($receivedValue + $difference)], $userId,
+                    );
+                    $receiptAmount = $invoiceAmount;
+                    $priceCorrection = $difference;
+                } else {
+                    throw new StockException('stock_match_price_difference', 'Faktura a příjemka mají rozdílnou pořizovací cenu.', 409, $context);
+                }
             }
+            $this->lockPeriod($supplierId, $matchDate);
 
             $stmt = $pdo->prepare(
                 'INSERT INTO stock_purchase_matches
@@ -187,19 +216,26 @@ final class StockPurchaseMatchingService
                 $supplierId, $itemId, $lineId, $requestId, StockValuation::tToDecimal($qty), $invoiceAmount,
                 $receiptAmount, StockValuation::cToDecimal($priceCorrection), $matchDate, $userId,
             ]);
-            return ['id' => (int) $pdo->lastInsertId(), 'invoice_amount' => $invoiceAmount, 'receipt_amount' => $receiptAmount];
+            $id = (int) $pdo->lastInsertId();
+            if ($plan !== null) {
+                $this->datedCosts->apply($supplierId, self::receiptDocument($line), $plan, $userId, $id);
+            }
+            return ['id' => $id, 'invoice_amount' => $invoiceAmount, 'receipt_amount' => $receiptAmount];
         });
     }
 
-    public function unlink(int $supplierId, int $invoiceId, int $matchId, ?int $userId): void
+    public function unlink(int $supplierId, int $invoiceId, int $matchId, ?int $userId, ?string $correctionDate = null): void
     {
-        $this->transaction(function () use ($supplierId, $invoiceId, $matchId, $userId): void {
-            $this->lockPeriod($supplierId, date('Y-m-d'));
+        $this->transaction(function () use ($supplierId, $invoiceId, $matchId, $userId, $correctionDate): void {
+            $pdo = $this->db->pdo();
+            StockFifoAccountingService::lockSupplierForStock($pdo, $supplierId, $correctionDate ?? date('Y-m-d'), requireExclusive: true);
             $this->invoice($supplierId, $invoiceId, true);
             $stmt = $this->db->pdo()->prepare(
-                'SELECT m.match_date, m.reversed_at, m.stock_document_line_id, m.receipt_price_correction
+                'SELECT m.match_date, m.reversed_at, m.stock_document_line_id, m.receipt_price_correction,
+                        j.amount AS dated_amount, j.entry_date AS correction_date, j.journal_entry_id, j.id AS adjustment_id
                    FROM stock_purchase_matches m JOIN purchase_invoice_items l ON l.id = m.purchase_invoice_item_id
-                  WHERE m.supplier_id = ? AND m.id = ? AND l.purchase_invoice_id = ? FOR UPDATE'
+                   LEFT JOIN stock_dated_cost_adjustments j ON j.supplier_id = m.supplier_id AND j.match_id = m.id
+                  WHERE m.supplier_id = ? AND m.id = ? AND l.purchase_invoice_id = ? ORDER BY j.id LIMIT 1 FOR UPDATE'
             );
             $stmt->execute([$supplierId, $matchId, $invoiceId]);
             $match = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -210,8 +246,25 @@ final class StockPurchaseMatchingService
                 return;
             }
             StockAcquisitionCaseGuard::match($this->db->pdo(), $supplierId, $matchId);
-            if ($match['match_date'] > date('Y-m-d')) {
-                $this->lockPeriod($supplierId, $match['match_date']);
+            $date = $correctionDate ?? max(date('Y-m-d'), $match['match_date']);
+            if ($date < $match['match_date']) {
+                throw new StockException('stock_dated_cost_period', 'Storno nesmí předcházet původnímu spárování.', 409);
+            }
+            $this->lockPeriod($supplierId, $date);
+            if ($match['dated_amount'] !== null) {
+                $line = $this->receiptLine($supplierId, (int) $match['stock_document_line_id'], true);
+                $journal = (new DocumentPostingGroup($this->db))->lines($supplierId, [(int) $match['journal_entry_id']], true);
+                $accountPrefix = $line['item_type'] === 'material' ? '111' : '131';
+                $codes = array_values(array_filter(array_unique(array_column($journal, 'account_code')),
+                    static fn (string $code): bool => str_starts_with($code, $accountPrefix)));
+                if (count($codes) !== 1) {
+                    throw new StockException('stock_match_ineligible', 'Původní zápis opravy nemá jednoznačný účet pořízení.', 409);
+                }
+                $doc = self::receiptDocument($line);
+                $plan = $this->datedCosts->plan($supplierId, $doc, $date, [
+                    self::component($line, -StockValuation::valueToC($match['dated_amount']), $codes[0]),
+                ], reverse: $match);
+                $this->datedCosts->apply($supplierId, $doc, $plan, $userId, $matchId);
             }
             $correction = StockValuation::valueToC($match['receipt_price_correction']);
             if ($correction !== 0) {
@@ -222,8 +275,8 @@ final class StockPurchaseMatchingService
                     $supplierId, (int) $line['document_id'], [$lineId => StockValuation::cToDecimal($base - $correction)], $userId,
                 );
             }
-            $this->db->pdo()->prepare('UPDATE stock_purchase_matches SET reversed_at = NOW(), reversed_by = ?
-                WHERE supplier_id = ? AND id = ?')->execute([$userId, $supplierId, $matchId]);
+            $this->db->pdo()->prepare('UPDATE stock_purchase_matches SET reversed_at = NOW(), reversed_by = ?, reversed_on = ?
+                WHERE supplier_id = ? AND id = ?')->execute([$userId, $date, $supplierId, $matchId]);
         });
     }
 
@@ -334,14 +387,16 @@ final class StockPurchaseMatchingService
     private function receiptLine(int $supplierId, int $lineId, bool $lock): array
     {
         $stmt = $this->db->pdo()->prepare(
-            "SELECT l.*, d.doc_date, d.doc_number, d.journal_entry_id, c.item_type, o.vendor_id AS order_vendor_id
+            "SELECT l.*, d.doc_date, d.doc_number, d.journal_entry_id, d.warehouse_id, d.description AS document_description,
+                    c.item_type, o.vendor_id AS order_vendor_id
                FROM stock_document_lines l
                JOIN stock_documents d ON d.supplier_id = l.supplier_id AND d.id = l.document_id
                JOIN stock_items c ON c.supplier_id = l.supplier_id AND c.id = l.stock_item_id
                LEFT JOIN purchase_orders o ON o.supplier_id = d.supplier_id AND o.id = d.purchase_order_id
               WHERE l.supplier_id = ? AND l.id = ? AND l.purchase_invoice_item_id IS NULL
                 AND d.status = 'posted' AND d.doc_type = 'receipt' AND d.accounting_purpose = 'receipt'
-                AND d.journal_entry_id IS NOT NULL AND d.purchase_invoice_id IS NULL"
+                AND d.journal_entry_id IS NOT NULL AND d.purchase_invoice_id IS NULL
+                AND d.history_import_job_id IS NULL"
                 . ($lock ? ' FOR UPDATE' : '')
         );
         $stmt->execute([$supplierId, $lineId]);
@@ -350,6 +405,18 @@ final class StockPurchaseMatchingService
             throw new StockException('stock_match_ineligible', 'Vyberte zaúčtovanou nákupní příjemku způsobu A bez přímé vazby na fakturu.', 409);
         }
         return $line;
+    }
+
+    private static function receiptDocument(array $line): array
+    {
+        return ['id' => (int) $line['document_id'], 'doc_date' => $line['doc_date'], 'doc_number' => $line['doc_number'],
+            'warehouse_id' => (int) $line['warehouse_id'], 'description' => $line['document_description']];
+    }
+
+    private static function component(array $line, int $amount, string $account): array
+    {
+        return ['line_id' => (int) $line['id'], 'line' => $line, 'amount' => $amount,
+            'acquisition_account' => $account, 'source_account' => null];
     }
 
     private function receiptLinesByNumber(int $supplierId, string $receiptNumber): array
@@ -363,7 +430,7 @@ final class StockPurchaseMatchingService
                JOIN stock_items i ON i.supplier_id = l.supplier_id AND i.id = l.stock_item_id
                LEFT JOIN stock_purchase_matches m ON m.supplier_id = l.supplier_id AND m.stock_document_line_id = l.id AND m.reversed_at IS NULL
               WHERE d.supplier_id = ? AND d.doc_number = ? AND d.status = 'posted' AND d.doc_type = 'receipt'
-                AND d.journal_entry_id IS NOT NULL AND d.purchase_invoice_id IS NULL
+                AND d.journal_entry_id IS NOT NULL AND d.purchase_invoice_id IS NULL AND d.history_import_job_id IS NULL
                 AND d.accounting_purpose = 'receipt' AND l.purchase_invoice_item_id IS NULL
               GROUP BY l.id, l.stock_item_id, i.name, d.doc_number, d.id, l.qty, l.value_total, l.extra_cost
               HAVING remaining_qty > 0 ORDER BY l.id"
@@ -392,7 +459,12 @@ final class StockPurchaseMatchingService
 
     private function lockPeriod(int $supplierId, string $date): void
     {
-        if (($this->periods->findForDateForUpdate($supplierId, $date)['status'] ?? null) !== 'open') {
+        if (!IsoDate::isValid($date)) {
+            throw new StockException('invalid_document', 'Zadejte platné datum spárování nebo storna.');
+        }
+        $period = $this->periods->findForDateForUpdate($supplierId, $date);
+        if (($period['status'] ?? null) !== 'open' || $period['approved_at'] !== null
+            || ($this->posting->currentLockedUntil($supplierId) ?? '') >= $date) {
             throw new StockException('period_not_open', 'Párování vyžaduje otevřené účetní období.', 409);
         }
     }
@@ -403,6 +475,7 @@ final class StockPurchaseMatchingService
         return TransactionFailure::retrying($pdo, function () use ($pdo, $work): mixed {
             $own = !$pdo->inTransaction();
             if ($own) {
+                $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
                 $pdo->beginTransaction();
             }
             try {

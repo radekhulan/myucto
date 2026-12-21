@@ -302,7 +302,12 @@ final class StockValueTrendService
         $changed->execute(array_merge([$supplierId, $since, $last], $warehouseId !== null ? [$warehouseId, $warehouseId] : []));
         $rollbacks = $pdo->prepare('SELECT COUNT(*), COALESCE(MAX(updated_at), 0) FROM catalog_jobs WHERE supplier_id = ? AND kind = ? AND updated_at >= ?');
         $rollbacks->execute([$supplierId, StockHistoryImportService::ROLLBACK_KIND, $since]);
-        return implode(':', [...$changed->fetch(PDO::FETCH_NUM), ...$rollbacks->fetch(PDO::FETCH_NUM)]);
+        $dated = $pdo->prepare('SELECT COUNT(*), COALESCE(MAX(a.id), 0)
+            FROM stock_dated_cost_adjustments a JOIN stock_dated_cost_parts p ON p.supplier_id = a.supplier_id AND p.adjustment_id = a.id
+            WHERE a.supplier_id = ? AND a.entry_date <= ? AND a.booked_at >= ? AND p.amount <> 0'
+            . ($warehouseId === null ? '' : ' AND p.warehouse_id = ?'));
+        $dated->execute([$supplierId, $last, $since, ...($warehouseId === null ? [] : [$warehouseId])]);
+        return implode(':', [...$changed->fetch(PDO::FETCH_NUM), ...$rollbacks->fetch(PDO::FETCH_NUM), ...$dated->fetch(PDO::FETCH_NUM)]);
     }
 
     /**
@@ -322,6 +327,11 @@ final class StockValueTrendService
         if ($warehouseId !== null) {
             $params[] = $warehouseId;
         }
+        array_push($params, $supplierId, $fromItem, $toItem, $last);
+        if ($warehouseId !== null) {
+            $params[] = $warehouseId;
+        }
+        $datedWarehouse = $warehouseId !== null ? ' AND p.warehouse_id = ?' : '';
         $warehouseMovement = StockLedgerReader::WAREHOUSE_MOVEMENT_SQL;
         $this->db->pdo()->prepare("INSERT INTO stock_valuation_rows (job_id, supplier_id, warehouse_id, stock_item_id, movements)
             SELECT ?, ?, wh, item, COUNT(*) FROM (
@@ -334,6 +344,9 @@ final class StockValueTrendService
                 STRAIGHT_JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
                 WHERE l.supplier_id = ? AND l.stock_item_id BETWEEN ? AND ? AND l.doc_date <= ? AND d.status IN ('posted','reversed') AND d.doc_type = 'transfer'{$legB}
                   AND {$warehouseMovement}
+                UNION ALL
+                SELECT p.warehouse_id, p.stock_item_id FROM stock_dated_cost_parts p
+                WHERE p.supplier_id = ? AND p.stock_item_id BETWEEN ? AND ? AND p.entry_date <= ? AND p.amount <> 0{$datedWarehouse}
             ) legs GROUP BY wh, item")->execute($params);
     }
 

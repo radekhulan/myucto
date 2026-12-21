@@ -9,6 +9,7 @@ use MyInvoice\Service\Stock\SalesOrderException;
 use MyInvoice\Service\Stock\SalesOrderInvoiceService;
 use MyInvoice\Service\Stock\SalesOrderService;
 use MyInvoice\Service\Stock\StockCommitmentService;
+use MyInvoice\Service\Stock\StockException;
 use PHPUnit\Framework\Attributes\Group;
 
 #[Group('integration')]
@@ -281,6 +282,33 @@ final class SalesOrderReleaseReservationTest extends StockTestCase
         $small = $this->orders->create($supplierId, $this->draft($supplierId, $this->client($supplierId), $warehouseId, $itemId, 'TEST-SO-Q2-' . uniqid(), '5.500'), $this->userId);
         $this->orders->confirm($supplierId, $small['id'], 'confirm-' . uniqid());
         self::assertSame(5500, $this->committed($supplierId, $warehouseId, $itemId));
+    }
+
+    public function testReservedQuantityCannotEnterQuarantineUntilReleased(): void
+    {
+        [$supplierId, $warehouseId, $itemId, $order] = $this->confirmedOrder('5.000', '5.000');
+        $change = function (int $quantity) use ($supplierId, $warehouseId, $itemId): void {
+            $pdo = $this->db->pdo();
+            $pdo->beginTransaction();
+            try {
+                $this->levels->changeQuarantine($supplierId, $warehouseId, $itemId, $quantity);
+                $pdo->commit();
+            } finally {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+            }
+        };
+        try {
+            $change(1);
+            self::fail('Rezervované množství nelze dát do karantény.');
+        } catch (StockException $e) {
+            self::assertSame('stock_quarantine_balance', $e->errorCode);
+        }
+        $this->orders->releaseReservation($supplierId, $order['id'], $order['lines'][0]['line_uuid'], '2.000', 'rel-quarantine');
+        $change(2000);
+        self::assertSame(3000, $this->committed($supplierId, $warehouseId, $itemId));
+        $query = $this->db->pdo()->prepare('SELECT quarantine_qty FROM stock_levels WHERE supplier_id = ? AND warehouse_id = ? AND stock_item_id = ?');
+        $query->execute([$supplierId, $warehouseId, $itemId]);
+        self::assertSame('2.000', $query->fetchColumn());
     }
 
     private function confirmedOrder(string $stock, string $quantity): array

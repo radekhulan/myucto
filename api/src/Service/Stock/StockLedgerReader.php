@@ -82,6 +82,11 @@ final class StockLedgerReader
             $params[] = $warehouseId;
         }
         $warehouseMovement = self::WAREHOUSE_MOVEMENT_SQL;
+        array_push($params, $supplierId, $date);
+        if ($warehouseId !== null) {
+            $params[] = $warehouseId;
+        }
+        $datedWarehouse = $warehouseId !== null ? ' AND p.warehouse_id = ?' : '';
         $stmt = $this->db->pdo()->prepare("SELECT * FROM (
             SELECT l.stock_item_id AS item_id, d.warehouse_id AS wh, " . self::lineColumns('d.warehouse_id') . "
             FROM stock_document_lines l JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
@@ -94,6 +99,11 @@ final class StockLedgerReader
             JOIN supplier s ON s.id = l.supplier_id
             WHERE l.supplier_id = ? AND l.doc_date <= ? AND d.status IN ('posted','reversed') AND d.doc_type = 'transfer' AND l.stock_item_id IN ({$in}){$legB}
               AND {$warehouseMovement}
+            UNION ALL
+            SELECT p.stock_item_id, p.warehouse_id, " . self::datedColumns() . "
+            FROM stock_dated_cost_parts p
+            JOIN stock_dated_cost_adjustments a ON a.supplier_id = p.supplier_id AND a.id = p.adjustment_id
+            WHERE p.supplier_id = ? AND p.entry_date <= ? AND p.stock_item_id IN ({$in}) AND p.amount <> 0{$datedWarehouse}
         ) x ORDER BY item_id, wh, doc_date, booked_at, document_id, line_no, line_id");
         $stmt->execute($params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -135,7 +145,38 @@ final class StockLedgerReader
             AND {$warehouseMovement}
             {$where} ORDER BY l.doc_date, l.ledger_booked_at, l.document_id, l.line_no, l.id LIMIT {$limit}");
         $stmt->execute($params);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $physical = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $datedParams = [$supplierId, $itemId, $warehouseId, $date];
+        $datedWhere = '';
+        if ($afterDate !== null) {
+            $datedWhere .= ' AND p.entry_date > ?';
+            $datedParams[] = $afterDate;
+        }
+        if ($cursor !== null) {
+            $datedWhere .= ' AND p.entry_date >= ? AND (p.entry_date, a.booked_at, -CAST(p.adjustment_id AS SIGNED), 0, p.source_line_id) > (?, ?, ?, ?, ?)';
+            array_push($datedParams, $cursor[0], ...$cursor);
+        }
+        $dated = $this->db->pdo()->prepare("SELECT " . self::datedColumns() . ", si.sku, si.name
+            FROM stock_dated_cost_parts p
+            JOIN stock_dated_cost_adjustments a ON a.supplier_id = p.supplier_id AND a.id = p.adjustment_id
+            JOIN stock_items si ON si.supplier_id = p.supplier_id AND si.id = p.stock_item_id
+            WHERE p.supplier_id = ? AND p.stock_item_id = ? AND p.warehouse_id = ? AND p.entry_date <= ? AND p.amount <> 0
+            {$datedWhere} ORDER BY doc_date, booked_at, document_id, line_no, line_id LIMIT {$limit}");
+        $dated->execute($datedParams);
+        $adjustments = $dated->fetchAll(PDO::FETCH_ASSOC);
+        if ($adjustments === []) {
+            return $physical;
+        }
+        $rows = [...$physical, ...$adjustments];
+        usort($rows, static fn (array $a, array $b): int => self::cursor($a) <=> self::cursor($b));
+        return array_slice($rows, 0, $limit);
+    }
+
+    private static function datedColumns(): string
+    {
+        return "p.source_line_id AS line_id, -CAST(p.adjustment_id AS SIGNED) AS document_id, 'valuation_adjustment' AS doc_type,
+            'posted' AS status, p.entry_date AS doc_date, a.booked_at, 0 AS line_no, '0.000' AS qty, '0.000000' AS unit_cost,
+            p.amount AS value_total, '0.00' AS extra_cost, 0 AS uses_book_fifo, 1 AS direction, 0 AS is_reversal";
     }
 
     public function stream(int $supplierId, int $warehouseId, int $itemId, string $date, ?string $afterDate = null): \Generator
@@ -159,8 +200,10 @@ final class StockLedgerReader
             JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
             WHERE l.supplier_id = ? AND l.stock_item_id = ? AND l.doc_date >= ? AND d.status IN ('posted','reversed')
             AND (d.warehouse_id = ? OR (d.doc_type = 'transfer' AND d.warehouse_to_id = ?))
-            AND {$warehouseMovement}");
-        $stmt->execute([$supplierId, $itemId, $fromDate, $warehouseId, $warehouseId]);
+            AND {$warehouseMovement}
+            UNION SELECT p.entry_date AS doc_date FROM stock_dated_cost_parts p
+             WHERE p.supplier_id = ? AND p.stock_item_id = ? AND p.entry_date >= ? AND p.warehouse_id = ? AND p.amount <> 0");
+        $stmt->execute([$supplierId, $itemId, $fromDate, $warehouseId, $warehouseId, $supplierId, $itemId, $fromDate, $warehouseId]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 

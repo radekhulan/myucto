@@ -62,6 +62,37 @@ final class FulfillmentServiceTest extends StockTestCase
         }
     }
 
+    public function testQuarantineAndStandalonePickingShareAvailableQuantity(): void
+    {
+        $supplierId = $this->createSupplier();
+        $warehouse = $this->warehouse($supplierId);
+        $item = $this->item($supplierId, 'FUL-QUARANTINE');
+        $this->receiveStock($supplierId, $warehouse, $item, '5', 10, date('Y-m-d', strtotime('-1 day')));
+        $source = $this->issueDraft($supplierId, $warehouse, $item, '2');
+        $this->createTask($supplierId, (int) $source['id']);
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            try {
+                $this->levels->changeQuarantine($supplierId, $warehouse, $item, 3001);
+                self::fail('Množství alokované k vychystání nelze přesunout do karantény.');
+            } catch (StockException $e) {
+                self::assertSame('stock_quarantine_balance', $e->errorCode);
+            }
+            $this->levels->changeQuarantine($supplierId, $warehouse, $item, 3000);
+            $pdo->commit();
+        } finally {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+        }
+        $next = $this->issueDraft($supplierId, $warehouse, $item, '0.001');
+        try {
+            $this->createTask($supplierId, (int) $next['id']);
+            self::fail('Množství v karanténě nelze alokovat k vychystání.');
+        } catch (StockException $e) {
+            self::assertSame('fulfillment_insufficient_available', $e->errorCode);
+        }
+    }
+
     public static function stockAccountingModes(): iterable
     {
         yield 'daňová evidence' => [false];

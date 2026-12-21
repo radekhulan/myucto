@@ -183,7 +183,7 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         '#^/api/stock/documents/[0-9]+/landed-costs/preview$#',
         '#^/api/stock/(opening-reviews|accounting-analytics|direct-consumption|tax|acquisition-cases)(/|$)#',
         '#^/api/stock/accounting-method$#',
-        '#^/api/purchase-invoices/[0-9]+/stock-matches(/|$)#',
+        '#^/api/purchase-invoices/[0-9]+/stock-(?:return-)?matches(/|$)#',
         '#^/api/reports/oss/threshold/items(/|$)#',
         '#^/api/accounting/periods/[0-9]+/nonprofit-tax/drafts?(/|$)#',
         // Zjištění podkladů vypisují řádky deníku s popisem zápisu; jen pro pracovní plochu v aplikaci.

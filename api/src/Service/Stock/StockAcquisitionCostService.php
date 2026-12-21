@@ -103,7 +103,7 @@ final class StockAcquisitionCostService
         );
         $stmt->execute([$supplierId, $invoiceId]);
         $items = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id');
-        $acquisition = $this->posting->purchaseStockAcquisitionItems($supplierId, $invoiceId);
+        $acquisition = $this->posting->purchaseStockAcquisitionItems($supplierId, $invoiceId, preferPosted: false);
         $expenses = [];
         $expenseAccounts = [];
         if (in_array('landed', array_column($links, 'kind'), true)) {
@@ -199,7 +199,7 @@ final class StockAcquisitionCostService
     }
 
     /** @return list<array{key:string,debit_account_code:string,credit_account_code:string,amount:string}> */
-    public function landedCostReclassifications(int $supplierId, int $documentId): array
+    public function landedCostReclassifications(int $supplierId, int $documentId, ?string $correctionDate = null): array
     {
         $costs = $this->landedCosts->listForDocument($supplierId, $documentId);
         if ($costs === []) {
@@ -240,7 +240,11 @@ final class StockAcquisitionCostService
         $periodEnd->execute([$supplierId, $document['doc_date'], $document['doc_date']]);
         $receiptPeriodEnd = $periodEnd->fetchColumn();
         foreach ($active as $group) {
-            if ($receiptPeriodEnd !== false && (string) ($group[0]['entry_date'] ?? '') > (string) $receiptPeriodEnd) {
+            if ($correctionDate !== null && $group[0]['entry_date'] > $correctionDate) {
+                throw new StockException('stock_dated_cost_period',
+                    'Datum dodatečného zaúčtování nesmí předcházet zaúčtování přijaté faktury s vedlejším nákladem.', 409);
+            }
+            if ($correctionDate === null && $receiptPeriodEnd !== false && (string) ($group[0]['entry_date'] ?? '') > (string) $receiptPeriodEnd) {
                 throw new StockException('stock_landed_cost_later_period', 'Náklad je zaúčtovaný až v dalším účetním období. K příjemce z dřívějšího období ho nelze zpětně přiřadit. Na konci období ho doložte dohadem, nebo ho ponechte v nákladech.', 409);
             }
         }
@@ -257,7 +261,7 @@ final class StockAcquisitionCostService
                FROM JSON_TABLE(?, '$[*]' COLUMNS(id BIGINT UNSIGNED PATH '$')) ids
                JOIN stock_landed_costs c ON c.supplier_id = ? AND c.purchase_invoice_item_id = ids.id
                JOIN stock_documents d ON d.supplier_id = c.supplier_id AND d.id = c.document_id
-              WHERE d.id <> ? AND d.status = 'posted'
+              WHERE d.id <> ? AND d.status = 'posted' AND c.replaced_on IS NULL
               GROUP BY c.purchase_invoice_item_id FOR UPDATE"
         );
         $prior->execute([$itemPayload, $supplierId, $documentId]);
@@ -308,6 +312,22 @@ final class StockAcquisitionCostService
                 throw new StockException('stock_landed_cost_source', 'Vedlejší náklad přesahuje volnou část nákladové položky přijaté faktury.', 409);
             }
             $parts = LandedCostAllocator::allocate($basis, [['amount' => $amount, 'allocation' => $cost['allocation']]]);
+            if ($correctionDate !== null) {
+                foreach ($parts as $i => $part) {
+                    if ($part === 0) {
+                        continue;
+                    }
+                    $line = $lines[$i];
+                    $type = $types[(int) $line['stock_item_id']];
+                    $line['item_type'] = $type;
+                    $debit = $debits[$type];
+                    $key = $itemId . ':' . $line['id'] . ':' . $debit . ':' . $credit;
+                    $resolved[$key] ??= ['key' => $key, 'line_id' => (int) $line['id'], 'line' => $line, 'acquisition_account' => $debit,
+                        'source_account' => $credit, 'amount' => 0];
+                    $resolved[$key]['amount'] += $part;
+                }
+                continue;
+            }
             $byAccount = [];
             foreach ($parts as $i => $part) {
                 $debit = $debits[$types[(int) $lines[$i]['stock_item_id']]];
@@ -358,13 +378,17 @@ final class StockAcquisitionCostService
      * Nahradí uložené vedlejší náklady konceptu příjemky poslaným seznamem (úprava konceptu).
      * Do řádků je rozpustí volající ({@see StockDocumentService::updateDraft()}) spolu s ostatními.
      */
-    public function replaceLandedCosts(int $supplierId, int $documentId, array $rawCosts): void
+    public function replaceLandedCosts(int $supplierId, int $documentId, array $rawCosts, ?string $correctionDate = null): void
     {
-        $this->landedCosts->deleteForDocument($supplierId, $documentId);
-        $this->applyLandedCosts($supplierId, $documentId, '', $rawCosts, allocate: false);
+        if ($correctionDate === null) {
+            $this->landedCosts->deleteForDocument($supplierId, $documentId);
+        } else {
+            $this->landedCosts->replaceAt($supplierId, $documentId, $correctionDate);
+        }
+        $this->applyLandedCosts($supplierId, $documentId, '', $rawCosts, allocate: false, correctionDate: $correctionDate);
     }
 
-    public function applyLandedCosts(int $supplierId, int $documentId, string $docDate, array $rawCosts, bool $allocate = true): void
+    public function applyLandedCosts(int $supplierId, int $documentId, string $docDate, array $rawCosts, bool $allocate = true, ?string $correctionDate = null): void
     {
         if ($rawCosts === []) {
             return;
@@ -423,6 +447,7 @@ final class StockAcquisitionCostService
                 'amount'                   => $amountStr,
                 'allocation'               => $allocation,
                 'customs_document_number'  => $customsDocument === '' ? null : $customsDocument,
+                'applied_on'               => $correctionDate,
             ]);
             $costs[] = ['amount' => StockValuation::valueToC($amountStr), 'allocation' => $allocation];
         }

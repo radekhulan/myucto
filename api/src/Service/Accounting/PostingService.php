@@ -26,6 +26,7 @@ use MyInvoice\Service\Accounting\Pair\JournalPairInvariant;
 use MyInvoice\Service\Accounting\Expense\ExpenseClassificationService;
 use MyInvoice\Service\Accounting\Expense\ExpenseAutoClassifier;
 use MyInvoice\Service\Accounting\Expense\ExpenseKind;
+use MyInvoice\Service\Stock\Tax\StockTaxVat;
 use MyInvoice\Service\Accounting\Expense\PurchaseDiscountAllocation;
 use MyInvoice\Service\Accounting\Product\IssuedDiscountAllocation;
 use MyInvoice\Service\Accounting\Product\ProductPostingDefaults;
@@ -44,8 +45,11 @@ use MyInvoice\Service\PurchaseInvoice\PurchaseAdvanceLinks;
 use MyInvoice\Service\Accounting\Vat\VatPostingAccounts;
 use MyInvoice\Service\Report\VatLedgerService;
 use MyInvoice\Service\Stock\StockAccountingMethod;
+use MyInvoice\Service\Stock\StockAccountingPosting;
 use MyInvoice\Service\Stock\StockAcquisitionCaseGuard;
 use MyInvoice\Service\Stock\StockAcquisitionInvoiceRows;
+use MyInvoice\Service\Stock\StockReturnMatchGuard;
+use MyInvoice\Service\Stock\StockReturnMatchingService;
 use MyInvoice\Service\Stock\StockUnitConverter;
 use MyInvoice\Service\Vat\VatRateResolver;
 use MyInvoice\Service\Vat\VatStatusService;
@@ -388,7 +392,7 @@ final class PostingService
             return JournalPairer::stripPairKeys($resolved);
         }
         try {
-            $result = JournalPairer::pair($resolved);
+            $result = JournalPairer::pair($resolved, preserveLineText: StockAccountingPosting::usesPerLineJournalText($sourceType));
         } catch (JournalPairException $e) {
             throw new PostingException($e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
         }
@@ -1234,6 +1238,22 @@ final class PostingService
         );
     }
 
+    public function reverseStockReturnMatch(int $supplierId, int $entryId, int $matchId, array $meta): int
+    {
+        return TransactionFailure::retrying(
+            $this->db->pdo(),
+            fn (): int => $this->reverseOnce($supplierId, $entryId, $meta, stockReturnMatchId: $matchId),
+        );
+    }
+
+    public function reverseStockTaxVat(int $supplierId, int $entryId, int $assessmentId, array $meta): int
+    {
+        return TransactionFailure::retrying(
+            $this->db->pdo(),
+            fn (): int => $this->reverseOnce($supplierId, $entryId, $meta, stockTaxVatAssessmentId: $assessmentId),
+        );
+    }
+
     /**
      * Zápis, který vrací jen průvodce uzávěrkou (vrácení kroku), ne ruční storno: každý
      * zápis uzávěrky (`closing`, i skladové sloty) a otevření účtů založené aplikací
@@ -1318,7 +1338,7 @@ final class PostingService
      */
     private function reverseOnce(
         int $supplierId, int $entryId, array $meta, ?array $pairNos = null, ?array $replacement = null, bool $manual = false,
-        ?int $acquisitionEventId = null,
+        ?int $acquisitionEventId = null, ?int $stockReturnMatchId = null, ?int $stockTaxVatAssessmentId = null,
     ): int
     {
         $pdo = $this->db->pdo();
@@ -1349,7 +1369,7 @@ final class PostingService
         if ($original === null) {
             throw new PostingException('entry_not_found', 'Účetní zápis #' . $entryId . ' neexistuje.', 404);
         }
-        $this->guardStockPosting($supplierId, $original, $acquisitionEventId);
+        $this->guardStockPosting($supplierId, $original, $acquisitionEventId, $stockReturnMatchId, $stockTaxVatAssessmentId);
         if ($manual && self::isWizardOnlyReversal($original)) {
             throw new PostingException(
                 'closing_reversal_forbidden',
@@ -1622,10 +1642,22 @@ final class PostingService
         }
     }
 
-    private function guardStockPosting(int $supplierId, array $entry, ?int $acquisitionEventId = null): void
+    private function guardStockPosting(int $supplierId, array $entry, ?int $acquisitionEventId = null, ?int $stockReturnMatchId = null, ?int $stockTaxVatAssessmentId = null): void
     {
         StockAcquisitionCaseGuard::posting($this->db->pdo(), $supplierId, $entry, $acquisitionEventId);
-        if ($entry['source_type'] === 'stock_tax') {
+        if ($entry['source_type'] === StockReturnMatchingService::SOURCE || $stockReturnMatchId !== null) {
+            if ($stockReturnMatchId === null || $entry['source_type'] !== StockReturnMatchingService::SOURCE
+                || (int) $entry['source_id'] !== $stockReturnMatchId) {
+                throw new PostingException('stock_return_match_managed', 'Zápis opravte ve vypořádání vratky dodavateli.', 409);
+            }
+            StockReturnMatchGuard::journal($this->db->pdo(), $supplierId, (int) $entry['id'], $stockReturnMatchId);
+        }
+        if ($stockTaxVatAssessmentId !== null && ($entry['source_type'] !== StockTaxVat::SOURCE_TYPE
+            || (int) $entry['source_id'] !== $stockTaxVatAssessmentId)) {
+            throw new PostingException('stock_posting_managed', 'Zápis vyrovnání odpočtu nepatří k tomuto posouzení zásob.', 409);
+        }
+        if ($entry['source_type'] === 'stock_tax' || ($entry['source_type'] === StockTaxVat::SOURCE_TYPE
+            && $stockTaxVatAssessmentId === null)) {
             throw new PostingException('stock_posting_managed', 'Pohyb zásob a jeho ocenění opravte ve skladu.', 409);
         }
         if (\MyInvoice\Service\Stock\Tax\StockTaxGuard::compensationInUse($this->db, $supplierId, (int) $entry['id'])) {
@@ -2881,9 +2913,7 @@ final class PostingService
 
         // Slevový řádek nemá vlastní účet: jde na účty zlevněných položek (SSOT
         // PurchaseDiscountAllocation, tentýž rozpad používá evidence drobného majetku).
-        $discounts = PurchaseDiscountAllocation::allocate(
-            PurchaseDiscountAllocation::withReturns($this->db->pdo(), $supplierId, $purchaseInvoiceId, $items),
-        );
+        $discounts = PurchaseDiscountAllocation::forStockPosting($this->db->pdo(), $supplierId, $purchaseInvoiceId, $items, $stockItems !== []);
 
         $serviceAccounts = $isFixedAsset ? [] : $this->serviceCostAccounts($supplierId, $purchaseInvoiceId, $entryDate);
 
@@ -3315,10 +3345,17 @@ final class PostingService
     }
 
     /** @return array<int,array{account_code:string,amount:float,stock_item_id:int}> */
-    public function purchaseStockAcquisitionItems(int $supplierId, int $purchaseInvoiceId, ?string $entryDate = null): array
+    public function purchaseStockAcquisitionItems(int $supplierId, int $purchaseInvoiceId, ?string $entryDate = null, bool $preferPosted = true): array
     {
         $currentRead = $this->db->pdo()->inTransaction();
         $entryDate ??= $this->sourcePostingDate($supplierId, 'purchase_invoice', $purchaseInvoiceId, $currentRead);
+        if ($preferPosted && $entryDate !== null) {
+            $posted = (new StockAcquisitionInvoiceRows($this->db, new StockUnitConverter($this->db)))
+                ->posted($supplierId, $purchaseInvoiceId, $entryDate);
+            if ($posted !== []) {
+                return $posted;
+            }
+        }
         $items = [];
         $saldo = null;
         $this->buildFromPurchaseInvoice(
@@ -3353,9 +3390,10 @@ final class PostingService
         );
         $stmt->execute([$supplierId, $invoiceId]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        $discounts = PurchaseDiscountAllocation::allocate(
-            PurchaseDiscountAllocation::withReturns($this->db->pdo(), $supplierId, $invoiceId, $rows),
-        );
+        $date = $this->sourcePostingDate($supplierId, 'purchase_invoice', $invoiceId, $this->db->pdo()->inTransaction())
+            ?? self::documentPostingDate($this->fetchDocHeader('purchase_invoices', $supplierId, $invoiceId) ?? []);
+        $stockItems = $this->purchaseStockAccounts($supplierId, $invoiceId, $date, $this->db->pdo()->inTransaction());
+        $discounts = PurchaseDiscountAllocation::forStockPosting($this->db->pdo(), $supplierId, $invoiceId, $rows, $stockItems !== []);
         return $this->applyPurchaseDiscountAmounts($this->purchaseItemCostsCzk($supplierId, $invoiceId, sourceSelfTax: true), $discounts);
     }
 
@@ -3479,9 +3517,7 @@ final class PostingService
         foreach ($rows as $row) {
             $byRate[VatRateResolver::rateKey((float) $row['vat_rate_snapshot'])][(int) $row['id']] = (float) $row['total_without_vat'];
         }
-        $discounts = PurchaseDiscountAllocation::allocate(
-            PurchaseDiscountAllocation::withReturns($this->db->pdo(), $supplierId, $invoiceId, $rows),
-        );
+        $discounts = PurchaseDiscountAllocation::allocate($rows);
         $rowRates = [];
         foreach ($byRate as $rate => $weights) {
             $rowRates += array_fill_keys(array_keys($weights), $rate);
