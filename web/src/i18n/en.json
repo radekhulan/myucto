@@ -53633,6 +53633,13 @@
       "recorded": "Tip handed directly to staff {amount}"
     },
     "returns": {
+      "in_progress": "In progress",
+      "paid_returns": "Paid refunds",
+      "original_receipt": "Receipt {number}",
+      "more": "Load more refunds",
+      "empty_returns": "No refunds match this selection.",
+      "recovery_help": "After an interruption, open the pending refund and check whether the customer received the money. Do not pay again.",
+      "eet_missing": "No linked EET correction was found for this recorded sale. Check the original record and earlier corrections. Do not pay again.",
       "title": "Refund",
       "online_required": "Connect to the internet to issue a refund.",
       "select_receipt": "Select the original paid receipt. Then enter the quantity to return or select all available items.",

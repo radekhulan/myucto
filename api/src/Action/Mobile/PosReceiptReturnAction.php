@@ -53,6 +53,24 @@ final class PosReceiptReturnAction
         if (array_key_exists('device_id', $query) && $deviceId === false) {
             return Json::error($response, 'validation', 'Neplatné pokladní zařízení.', 422);
         }
+        if (isset($query['return_view'])) {
+            if (!self::mayReturn($request) || !RequestAuthorization::allows($request, 'invoices', AccessLevel::READ)) {
+                return self::forbidden($response);
+            }
+            $cursor = [];
+            foreach (['before_receipt', 'before_credit'] as $field) {
+                if (isset($query[$field])) {
+                    $cursor[$field] = filter_var($query[$field], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                }
+            }
+            if (!in_array($query['return_view'], ['open', 'paid'], true) || count($cursor) === 1 || in_array(false, $cursor, true)) {
+                return Json::error($response, 'validation', 'Neplatný výběr vratek nebo stránka.', 422);
+            }
+            $history = $this->returns->returnHistory(SupplierGuard::currentId($request), $search, $deviceId ?: null,
+                $query['return_view'] === 'paid', $cursor['before_receipt'] ?? null, $cursor['before_credit'] ?? null);
+            $history['items'] = $this->withEet($request, $history['items']);
+            return Json::ok($response, $history);
+        }
         return Json::ok($response, ['items' => $this->returns->list(
             SupplierGuard::currentId($request), $search, $deviceId ?: null,
         )]);

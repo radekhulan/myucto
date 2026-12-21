@@ -17,4 +17,7 @@ const mismatch = computed(() => amount.value !== null && amount.value !== -Math.
     <span v-if="amount !== null" class="tabular-nums">{{ amount.toLocaleString(locale, { style: 'currency', currency: 'CZK' }) }}</span>
     <p v-if="mismatch" class="w-full text-warning-800">{{ t('pos.returns.eet_amount_mismatch') }}</p>
   </div>
+  <p v-else-if="refund.status === 'paid' && refund.eet_missing" class="mt-2 text-sm text-warning-800" role="status">
+    {{ t('pos.returns.eet_missing') }}
+  </p>
 </template>

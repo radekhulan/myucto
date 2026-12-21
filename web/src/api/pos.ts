@@ -82,6 +82,13 @@ export interface PosReceiptReturn {
   terminal_reversal?: PosTerminalReversalState | null
   eet_status?: EetRecordStatus | null
   eet_amount?: string | null
+  eet_missing?: boolean
+}
+
+export interface PosReturnHistoryItem extends PosReceiptReturn {
+  receipt_id: number
+  receipt_number: string | null
+  receipt_date: string
 }
 
 export interface PosReceiptReturnItem {
@@ -159,6 +166,8 @@ export function normalizePosReceipt(data: PosReceipt): PosReceipt {
 export const posApi = {
   receiptHistory: (id: number, params: { q?: string; device_id?: number }, signal?: AbortSignal) =>
     api.get<{ items: PosReceiptHistoryItem[] }>('/pos/receipts', { headers: scope(id), params, signal }).then(r => r.data.items),
+  returnHistory: (id: number, params: { return_view: 'open' | 'paid'; q?: string; device_id?: number; before_receipt?: number; before_credit?: number }, signal?: AbortSignal) =>
+    api.get<{ items: PosReturnHistoryItem[]; has_more: boolean }>('/pos/receipts', { headers: scope(id), params, signal }).then(r => r.data),
   returnDetail: (id: number, receiptId: number, signal?: AbortSignal) =>
     api.get<PosReceiptReturnDetail>(`/pos/receipts/${receiptId}/returns`, { headers: scope(id), signal }).then(r => r.data),
   prepareReturn: (id: number, receiptId: number, body: PosReceiptReturnRequest, key: string) =>

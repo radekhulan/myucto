@@ -53633,6 +53633,13 @@
       "recorded": "Spropitné přímo obsluze {amount}"
     },
     "returns": {
+      "in_progress": "Rozpracované",
+      "paid_returns": "Vyplacené vratky",
+      "original_receipt": "Účtenka {number}",
+      "more": "Načíst další vratky",
+      "empty_returns": "Pro tento výběr nejsou žádné vratky.",
+      "recovery_help": "Po výpadku otevřete rozpracovanou vratku a ověřte, zda už zákazník peníze dostal. Výplatu neopakujte.",
+      "eet_missing": "U evidované tržby chybí navázaná oprava EET. Ověřte původní záznam a dřívější opravy. Peníze znovu nevyplácejte.",
       "title": "Vratka",
       "online_required": "K vrácení peněz se připojte k internetu.",
       "select_receipt": "Vyberte původní zaplacenou účtenku. Pak zadejte vracené množství nebo vyberte všechny dostupné položky.",

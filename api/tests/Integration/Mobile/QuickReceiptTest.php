@@ -465,6 +465,10 @@ final class QuickReceiptTest extends TestCase
         $complete = $action->complete($this->request('POST', ['device_id' => $this->deviceId]), new Psr7Response(), $finishArgs);
         self::assertSame('paid', $this->json($complete)['status']);
         self::assertSame('-121.00', $this->json($complete)['eet_amount'] ?? null);
+        $query = $this->request('GET', query: ['return_view' => 'paid']);
+        $paid = $this->json($action->list($query, new Psr7Response()))['items'];
+        self::assertSame([(int) $creditId], array_column($paid, 'invoice_id'));
+        self::assertSame('-121.00', $paid[0]['eet_amount']);
         self::assertSame($this->scalar("SELECT status FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId]), $this->json($complete)['eet_status']);
         self::assertSame('-121.00', $this->scalar("SELECT total_amount FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId]));
         self::assertSame(['POST','GET'], array_map(static fn (array $i): string => $i['request']->getMethod(), $history));
@@ -1980,6 +1984,18 @@ final class QuickReceiptTest extends TestCase
         $return = $this->json($prepared);
         self::assertSame('draft', $return['status']);
         self::assertSame('121.00', $return['amount']);
+        $view = function (string $mode, array $params = []) use ($action): array {
+            $result = $action->list($this->request('GET', query: ['return_view' => $mode] + $params), new Psr7Response());
+            self::assertSame(200, $result->getStatusCode());
+            return $this->json($result)['items'];
+        };
+        $open = $view('open');
+        self::assertSame([$return['invoice_id']], array_column($open, 'invoice_id'));
+        self::assertSame('draft', $open[0]['status']);
+        self::assertSame([], $view('paid'));
+        self::assertSame([], $view('open', ['device_id' => 99999999]));
+        self::assertSame([], $view('open', ['before_receipt' => $sale['receipt_id'], 'before_credit' => $return['invoice_id']]));
+        self::assertSame(422, $action->list($this->request('GET', query: ['return_view' => 'open', 'before_credit' => -5]), new Psr7Response())->getStatusCode());
         self::assertSame($return, $this->json($action->prepare($request, new Psr7Response(), $args)));
         self::assertSame(1, $this->rows('cash_documents'));
         self::assertSame(1, $this->rows('eet_records'));
@@ -1991,6 +2007,22 @@ final class QuickReceiptTest extends TestCase
         self::assertSame(200, $complete->getStatusCode(), (string) $complete->getBody());
         self::assertSame('paid', $this->json($complete)['status']);
         self::assertSame('-121.00', $this->json($complete)['eet_amount'] ?? null);
+        self::assertSame([], $view('open'));
+        $paid = $view('paid', ['q' => $sale['invoice']['number']]);
+        self::assertSame([$return['invoice_id']], array_column($paid, 'invoice_id'));
+        self::assertSame('-121.00', $paid[0]['eet_amount']);
+        self::assertSame('121.00', $paid[0]['amount']);
+        self::assertSame($sale['receipt_id'], $paid[0]['receipt_id']);
+        $foreign = $this->request('GET', query: ['return_view' => 'paid'])->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->otherSupplierId);
+        self::assertSame([], $this->json($action->list($foreign, new Psr7Response()))['items']);
+        foreach ([['invoices' => 1], ['eet' => 1], [], ['invoices' => 1, 'eet' => 1]] as $perm) {
+            $req = $this->request('GET')->withAttribute('auth.effective_role', new \MyInvoice\Security\EffectiveRole(99, 'Tester', 'staff', true, $perm));
+            $rr = $this->json($action->detail($req, new Psr7Response(), $args))['returns'][0];
+            self::assertSame(count($perm) === 2, isset($rr['eet_status']));
+            self::assertSame(count($perm) === 2, isset($rr['eet_amount']));
+            self::assertArrayNotHasKey('eet_missing', $rr);
+            self::assertSame(403, $action->list($req->withQueryParams(['return_view' => 'open']), new Psr7Response())->getStatusCode());
+        }
         self::assertSame($this->scalar("SELECT status FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId]), $this->json($complete)['eet_status']);
         self::assertSame('-121.00', $this->scalar("SELECT total_amount FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId]));
         self::assertSame($this->deviceId, (int) $this->scalar("SELECT device_id FROM eet_records WHERE supplier_id = ? AND kind = 'correction'", [$this->supplierId]));
@@ -2013,6 +2045,20 @@ final class QuickReceiptTest extends TestCase
         $list = $this->json($action->list($this->request('GET', query: ['device_id' => (string) $this->deviceId,
             'q' => (string) $sale['invoice']['number']]), new Psr7Response()));
         self::assertSame('121.00', $list['items'][0]['returned_amount']);
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('DELETE FROM payment_event_allocations WHERE supplier_id=? AND invoice_id=?')
+                ->execute([$this->supplierId, $return['invoice_id']]);
+            self::assertTrue($view('paid')[0]['eet_missing']);
+            $restricted = $this->request('GET')->withAttribute('auth.effective_role',
+                new \MyInvoice\Security\EffectiveRole(99, 'Tester', 'staff', true, ['invoices' => 1]));
+            $hidden = $this->json($action->detail($restricted, new Psr7Response(), $args))['returns'][0];
+            self::assertArrayNotHasKey('eet_missing', $hidden);
+            self::assertSame(2, $this->rows('cash_documents'));
+        } finally {
+            $pdo->rollBack();
+        }
 
         $foreign = $this->request('GET')->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->otherSupplierId);
         self::assertSame(404, $action->detail($foreign, new Psr7Response(), $args)->getStatusCode());

@@ -116,6 +116,8 @@ V dotykové pokladně zvolte nahoře **Vratka** vedle **Účtenky**. Tlačítko 
 
 Vratka vyžaduje připojení a oprávnění k prodeji a stornování faktur. Pro výplatu v hotovosti potřebujete také zápis pokladních dokladů. Pro opravu evidované tržby na místě potřebujete oprávnění k opravám EET a platné pokladní zařízení.
 
+V režimu **Vratka** otevřete s právem číst faktury záložku **Rozpracované**. Po výpadku vyhledejte vratku podle původní účtenky a ověřte, zda již zákazník peníze dostal. Výplatu neopakujte bez kontroly pokladny nebo terminálu. V záložce **Vyplacené vratky** ověřte doklad a u evidovaných tržeb také stav navázané opravy EET. Pokud vazba chybí, prověřte původní tržbu i dosavadní opravy. Samotné upozornění nic neodesílá.
+
 Účtenku vyhledejte podle čísla nebo použijte filtr aktuálního pokladního zařízení. Historie se načítá z firmy, takže ji může obsluha s oprávněním otevřít i na jiném zařízení.
 
 V **Nastavení pokladny → Šířka termopapíru** zvolte 58 nebo 80 mm podle tiskárny. Výchozí šířka je 80 mm a volba se pamatuje v tomto prohlížeči. Po úhradě nebo z historie otevřete **Tisk 58 mm** či **Tisk 80 mm** a v prohlížeči zvolte tisk ve skutečné velikosti na odpovídající papír. Vedle zůstává standardní **PDF A4**. Stejně vytisknete i dokončenou vratku. Opakovaný tisk použije stejný doklad a zobrazí aktuálně dostupné potvrzení EET.

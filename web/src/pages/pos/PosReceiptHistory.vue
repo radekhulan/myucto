@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { isAxiosError } from 'axios'
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, defineComponent, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { apiErrorMessage } from '@/api/errors'
 import {
-  posApi, type PosReceipt, type PosReceiptHistoryItem, type PosReceiptReturn, type PosReceiptReturnDetail,
+  posApi, type PosReturnHistoryItem, type PosReceipt, type PosReceiptHistoryItem, type PosReceiptReturn, type PosReceiptReturnDetail,
   type PosReceiptReturnRequest, type PosReturnChannel,
 } from '@/api/pos'
 import type { CashRegister } from '@/api/cash'
 import { btnFilled, btnOutline, ICONS } from '@/components/ui/buttonStyles'
 import { formInput } from '@/components/ui/formStyles'
 import { formatDateTime } from '@/composables/useFormat'
+import LocalTabs from '@/components/ui/LocalTabs.vue'
 import PosRefundEet from './PosRefundEet.vue'
 import PosReceiptPrintLinks from './PosReceiptPrintLinks.vue'
 
@@ -41,6 +42,19 @@ const control = [formInput, 'min-h-11 text-base']
 const query = ref('')
 const deviceOnly = ref(false)
 const history = ref<PosReceiptHistoryItem[]>([])
+const view = ref<'receipts' | 'open' | 'paid'>('receipts')
+const PlainHistory = defineComponent({
+  inheritAttrs: false,
+  setup: (_, { slots }) => () => slots.default?.(),
+})
+const showTabs = computed(() => !!props.refundMode && props.canReturn)
+const tabs = computed(() => [
+  { key: 'receipts', icon: 'search', label: t('pos.history_short') },
+  { key: 'open', icon: 'clock', label: t('pos.returns.in_progress') },
+  { key: 'paid', icon: 'clipboardCheck', label: t('pos.returns.paid_returns') },
+] as const)
+const returns = ref<PosReturnHistoryItem[]>([])
+const moreReturns = ref(false)
 const historyLoading = ref(false)
 const historyError = ref('')
 const detail = ref<PosReceiptReturnDetail>()
@@ -175,7 +189,7 @@ onUnmounted(() => {
   detailRequest?.abort()
 })
 
-async function loadHistory() {
+async function loadHistory(append = false) {
   historyRequest?.abort()
   historyError.value = ''
   if (!props.online) {
@@ -186,10 +200,19 @@ async function loadHistory() {
   historyRequest = controller
   historyLoading.value = true
   try {
-    history.value = await posApi.receiptHistory(props.supplierId, {
-      q: query.value.trim() || undefined,
-      device_id: deviceOnly.value ? props.deviceId : undefined,
-    }, controller.signal)
+    const params = { q: query.value.trim() || undefined, device_id: deviceOnly.value ? props.deviceId : undefined }
+    if (view.value === 'receipts') {
+      const result = await posApi.receiptHistory(props.supplierId, params, controller.signal)
+      if (!controller.signal.aborted) history.value = result
+    } else {
+      const last = append ? returns.value.at(-1) : undefined
+      const result = await posApi.returnHistory(props.supplierId, {
+        ...params, return_view: view.value, before_receipt: last?.receipt_id, before_credit: last?.invoice_id,
+      }, controller.signal)
+      if (controller.signal.aborted) return
+      returns.value = last ? [...returns.value, ...result.items] : result.items
+      moreReturns.value = result.has_more
+    }
   } catch (issue) {
     if (!controller.signal.aborted) {
       history.value = []
@@ -200,8 +223,16 @@ async function loadHistory() {
   }
 }
 
+watch([showTabs, () => props.canReturn], () => {
+  view.value = 'receipts'
+  returns.value = []
+  moreReturns.value = false
+})
+watch(view, () => { void loadHistory() })
 watch([query, deviceOnly, () => props.deviceId, () => props.online], (_, __, onCleanup) => {
   historyRequest?.abort()
+  returns.value = []
+  moreReturns.value = false
   const timer = setTimeout(() => { void loadHistory() }, 220)
   onCleanup(() => clearTimeout(timer))
 })
@@ -243,7 +274,16 @@ async function loadDetail(id: number, preserveSelection = false) {
   }
 }
 
+async function openRefund(row: PosReturnHistoryItem) {
+  if (await loadDetail(row.receipt_id)) {
+    const current = detail.value?.returns.find(item => item.invoice_id === row.invoice_id)
+    if (current) chooseReturn(current)
+    else error.value = t('pos.returns.detail_error')
+  }
+}
+
 function leaveDetail() {
+  if (view.value !== 'receipts') void loadHistory()
   detailRequest?.abort()
   detailId.value = undefined
   detailLoading.value = false
@@ -424,7 +464,7 @@ async function checkStatus() {
     </div>
 
     <p v-if="refundMode && !online" role="status" class="text-sm text-warning-800">{{ t('pos.returns.online_required') }}</p>
-    <p v-else-if="refundMode && !detailId && !pending && !blocked" class="text-sm text-neutral-700">{{ t('pos.returns.select_receipt') }}</p>
+    <p v-else-if="refundMode && view === 'receipts' && !detailId && !pending && !blocked" class="text-sm text-neutral-700">{{ t('pos.returns.select_receipt') }}</p>
     <div v-if="pending" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning-200 bg-warning-50 p-3 text-warning-800">
       <p class="min-w-0 text-sm">{{ t('pos.returns.pending_draft') }}</p>
       <button type="button" :class="[btnOutline(), 'min-h-11']" :disabled="!canMutate" @click="prepare(pending)">
@@ -611,7 +651,7 @@ async function checkStatus() {
     </template>
 
     <template v-else>
-      <form class="flex flex-wrap items-center gap-2" role="search" @submit.prevent="loadHistory">
+      <form class="flex flex-wrap items-center gap-2" role="search" @submit.prevent="loadHistory()">
         <input v-model="query" type="search" :aria-label="t('pos.returns.search')" :placeholder="t('pos.returns.search')" autocomplete="off"
           :class="[control, 'min-w-0 flex-1']" :disabled="!online" />
         <button type="submit" :class="[btnOutline(), 'min-h-11 min-w-11 justify-center px-2']" :aria-label="t('pos.find')" :disabled="!online">
@@ -622,9 +662,27 @@ async function checkStatus() {
           {{ t('pos.returns.device_only') }}
         </label>
       </form>
+      <component :is="showTabs ? LocalTabs : PlainHistory" v-model="view" :items="tabs" :label="t('pos.returns.title')">
       <p v-if="!online" role="status" class="text-sm text-neutral-600">{{ t('pos.returns.history_offline') }}</p>
       <p v-else-if="historyError" role="alert" class="text-sm text-danger-700">{{ historyError }}</p>
       <p v-else-if="historyLoading" role="status" class="text-sm text-neutral-600">{{ t('common.loading') }}</p>
+      <div v-else-if="view !== 'receipts'" class="mt-3 space-y-3">
+        <p v-if="view === 'open'" class="text-sm text-neutral-700">{{ t('pos.returns.recovery_help') }}</p>
+        <p v-if="!returns.length" class="text-sm text-neutral-600">{{ t('pos.returns.empty_returns') }}</p>
+        <ul v-else class="divide-y divide-neutral-200 rounded-lg border border-neutral-200">
+          <li v-for="row in returns" :key="row.invoice_id" class="px-3 py-2">
+            <button type="button" class="flex min-h-12 w-full flex-wrap items-center justify-between gap-2 text-left" @click="openRefund(row)">
+              <span>
+                <strong>{{ t('pos.returns.original_receipt', { number: row.receipt_number ?? row.receipt_id }) }}</strong>
+                <span class="block text-xs text-neutral-600">{{ formatDateTime(row.receipt_date) }} · {{ row.number || '#' + row.invoice_id }}</span>
+              </span>
+              <span class="tabular-nums">{{ channelLabel(row.channel) }} · {{ statusLabel(row.status) }} · {{ money(row.amount) }}</span>
+            </button>
+            <PosRefundEet :refund="row" />
+          </li>
+        </ul>
+        <button v-if="moreReturns" type="button" :class="[btnOutline(), 'min-h-11']" @click="loadHistory(true)">{{ t('pos.returns.more') }}</button>
+      </div>
       <p v-else-if="!history.length" class="text-sm text-neutral-600">{{ t('pos.no_history') }}</p>
       <ul v-else class="divide-y divide-neutral-200 rounded-lg border border-neutral-200">
         <li v-for="receipt in history" :key="receipt.receipt_id">
@@ -647,7 +705,8 @@ async function checkStatus() {
           </button>
         </li>
       </ul>
-      <ul v-if="(!online || historyError) && recent.length" class="divide-y divide-neutral-200 rounded-lg border border-neutral-200">
+      </component>
+      <ul v-if="view === 'receipts' && (!online || historyError) && recent.length" class="divide-y divide-neutral-200 rounded-lg border border-neutral-200">
         <li v-for="receipt in recent" :key="receipt.receipt_id">
           <button type="button" class="flex min-h-12 w-full flex-wrap items-center justify-between gap-2 px-3 text-left hover:bg-neutral-50"
             @click="emit('open-local', receipt)">

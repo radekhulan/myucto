@@ -4,7 +4,7 @@ import { createI18n } from 'vue-i18n'
 import { posApi, type PosReceiptReturnDetail } from '@/api/pos'
 import PosReceiptHistory from './PosReceiptHistory.vue'
 
-vi.mock('@/api/pos', () => ({ posApi: { receiptHistory: vi.fn(), returnDetail: vi.fn(), prepareReturn: vi.fn() } }))
+vi.mock('@/api/pos', () => ({ posApi: { receiptHistory: vi.fn(), returnHistory: vi.fn(), returnDetail: vi.fn(), prepareReturn: vi.fn() } }))
 vi.mock('@/composables/useFormat', () => ({ formatDateTime: () => '' }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: () => '' }))
 vi.mock('./PosReceiptPrintLinks.vue', () => ({ default: { template: '<span />' } }))
@@ -36,6 +36,23 @@ async function openReceipt(fields: Partial<PosReceiptReturnDetail> = {}) {
 }
 
 describe('Vratka z pokladny', () => {
+  it('dohledá vratku po výpadku, ověří serverový stav a neopakuje výplatu', async () => {
+    const row = { invoice_id: 12, receipt_id: 7, number: 'D001', receipt_number: 'U001', receipt_date: '2026-01-02',
+      channel: 'cash' as const, amount: '50.00', status: 'paid', eet_missing: true }
+    const wrapper = await openReceipt({ returns: [row] })
+    vi.mocked(posApi.returnHistory).mockResolvedValueOnce({ items: [{ ...row, status: 'draft' }], has_more: false })
+    await wrapper.findAll('button').find(b => b.text() === 'pos.returns.back_to_history')!.trigger('click')
+    await wrapper.get('[role="tablist"]').findAll('button')[1]!.trigger('click')
+    await flushPromises()
+    expect(posApi.returnHistory).toHaveBeenCalledWith(1, expect.objectContaining({ return_view: 'open' }), expect.anything())
+    expect(wrapper.text()).toContain('D001')
+    await wrapper.get('li button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('pos.returns.eet_missing')
+    expect(wrapper.find('[data-test="pos-return-complete"]').exists()).toBe(false)
+    expect(posApi.prepareReturn).not.toHaveBeenCalled()
+  })
+
   it('umožní částečnou vratku z původní účtenky jen online a mimo probíhající platbu', async () => {
     const wrapper = await openReceipt()
     expect(wrapper.text()).toContain('pos.returns.eet_correction')

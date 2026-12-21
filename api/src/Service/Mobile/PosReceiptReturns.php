@@ -72,6 +72,37 @@ final class PosReceiptReturns
         }, $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
+    public function returnHistory(int $supplierId, string $search, ?int $deviceId, bool $paid, ?int $receipt, ?int $credit): array
+    {
+        $params = [$supplierId];
+        $sql = "SELECT r.receipt_id, i.varsymbol AS receipt_number, q.created_at AS receipt_date,
+                       r.credit_note_id AS invoice_id, r.channel, c.varsymbol, c.status, c.amount_to_pay
+                FROM pos_receipt_returns r
+                JOIN quick_receipts q ON q.supplier_id=r.supplier_id AND q.id=r.receipt_id
+                JOIN invoices i ON i.supplier_id=q.supplier_id AND i.id=q.invoice_id
+                JOIN invoices c ON c.supplier_id=r.supplier_id AND c.id=r.credit_note_id AND c.parent_invoice_id=i.id
+                WHERE r.supplier_id=? AND c.invoice_type='credit_note' AND c.status "
+            . ($paid ? "= 'paid'" : "IN ('draft','issued','sent','reminded')");
+        if ($search !== '') {
+            $sql .= " AND i.varsymbol LIKE ? ESCAPE '!'";
+            $params[] = strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+        }
+        if ($deviceId !== null) {
+            $sql .= ' AND q.device_id=?';
+            $params[] = $deviceId;
+        }
+        if ($receipt !== null && $credit !== null) {
+            $sql .= ' AND (r.receipt_id < ? OR (r.receipt_id=? AND r.credit_note_id < ?))';
+            array_push($params, $receipt, $receipt, $credit);
+        }
+        $stmt = $this->db->pdo()->prepare($sql . ' ORDER BY r.receipt_id DESC, r.credit_note_id DESC LIMIT 51');
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return ['has_more' => count($rows) > 50, 'items' => array_map(static fn (array $row): array => self::present($row) + [
+            'receipt_id' => (int) $row['receipt_id'], 'receipt_number' => $row['receipt_number'], 'receipt_date' => $row['receipt_date'],
+        ], array_slice($rows, 0, 50))];
+    }
+
     public function detail(int $supplierId, int $receiptId): array
     {
         $receipt = $this->receipt($supplierId, $receiptId);
@@ -270,11 +301,26 @@ final class PosReceiptReturns
                 $states[$id] = $record['status'];
             }
         }
+        $missing = array_diff($ids, array_keys($states));
+        $check = [];
+        if ($missing !== []) {
+            $marks = implode(',', array_fill(0, count($missing), '?'));
+            $stmt = $this->db->pdo()->prepare("SELECT i.id FROM invoices i
+                WHERE i.supplier_id=? AND i.id IN ($marks) AND EXISTS (
+                    SELECT 1 FROM payment_events e
+                    JOIN eet_records r ON r.supplier_id=e.supplier_id AND r.payment_event_id=e.id AND r.kind='sale'
+                    WHERE e.supplier_id=i.supplier_id AND e.invoice_id=i.parent_invoice_id
+                )");
+            $stmt->execute([$supplierId, ...$missing]);
+            $check = array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN), true);
+        }
         foreach ($returns as $index => $return) {
             $id = $return['invoice_id'];
             if (isset($states[$id])) {
                 $returns[$index]['eet_status'] = $states[$id];
                 $returns[$index]['eet_amount'] = EetValues::fromCents($amounts[$id]);
+            } elseif (isset($check[$id])) {
+                $returns[$index]['eet_missing'] = true;
             }
         }
         return $returns;
