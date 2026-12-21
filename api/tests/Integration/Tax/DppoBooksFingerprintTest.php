@@ -166,6 +166,104 @@ final class DppoBooksFingerprintTest extends TestCase
         self::assertNull($this->repo->findLastKnownTax($this->supplierId, self::YEAR, 'po'));
     }
 
+    /**
+     * Návrh splatné daně v uzávěrce počítá s volbami rozpracovaného přiznání: ztráta, VaV, dary
+     * a slevy. 700 000 − 100 000 − 50 000 − 20 000 = 530 000 × 21 % − 18 000 = 93 300 Kč.
+     */
+    public function testClosingSuggestionUsesSavedChoicesOfTheWorkingVariant(): void
+    {
+        $this->loss();
+        $draft = $this->saveChoices(['donations' => 20000]);
+        self::assertSame(93300, (int) $draft['computed']['tax']);
+        $preview = $this->preview();
+        self::assertSame([93300.0, 'computed_from_ledger'], [$preview['suggested_amount'], $preview['suggested_source']]);
+        self::assertSame(['variant' => 'radne', 'variant_seq' => 1, 'status' => 'draft', 'problem' => null], $preview['suggested_inputs']);
+
+        // Daň 591 je pod ř. 10: její zaúčtování návrh nemění.
+        $this->post(self::YEAR . '-12-31', [['591', 'debit', 93300], ['341', 'credit', 93300]], 'income_tax');
+        self::assertSame(93300.0, $this->preview()['suggested_amount']);
+
+        // Pouhé otevření opravného přiznání založí prázdný koncept, volby řádného tím nezmizí.
+        $this->returns->getReturn($this->supplierId, self::YEAR, 'po', $this->userId, 'opravne');
+        self::assertSame([93300.0, 'radne'], [$this->preview()['suggested_amount'], $this->preview()['suggested_inputs']['variant']]);
+
+        // Uložené opravné přiznání řádné nahrazuje: bez daru 550 000 × 21 % − 18 000.
+        $corrective = $this->saveChoices(['donations' => 0], 'opravne');
+        self::assertSame([(float) $corrective['computed']['tax'], 'opravne'], [$this->preview()['suggested_amount'], $this->preview()['suggested_inputs']['variant']]);
+        self::assertSame(97500.0, $this->preview()['suggested_amount']);
+    }
+
+    /** Knihy změněné po finalizaci: dopočet drží volby finalizovaného přiznání, jen s novým VH. */
+    public function testStaleFinalizedReturnKeepsItsChoicesInClosingSuggestion(): void
+    {
+        $this->loss();
+        $this->saveChoices(['donations' => 20000]);
+        self::assertSame(93300.0, $this->finalize());
+        $this->post(self::YEAR . '-11-20', [['311', 'debit', 50000], ['602', 'credit', 50000]]);
+        $preview = $this->preview();
+        self::assertFalse($preview['has_finalized_return']);
+        self::assertSame(103800.0, $preview['suggested_amount'], '580 000 × 21 % − 18 000');
+        self::assertSame(['radne', 'final'], [$preview['suggested_inputs']['variant'], $preview['suggested_inputs']['status']]);
+    }
+
+    /** Ztráta mimo evidenci: návrh ji počítá jako náhled přiznání, finalizace by ji ale odmítla. */
+    public function testClosingSuggestionReportsLossMissingInTheLedger(): void
+    {
+        $this->saveChoices(['donations' => 20000]);
+        $preview = $this->preview();
+        self::assertSame(93300.0, $preview['suggested_amount']);
+        self::assertSame('loss_allocation_insufficient', $preview['suggested_inputs']['problem']['code'] ?? null);
+    }
+
+    /**
+     * Náhled přiznání (GET) i návrh v uzávěrce běží mimo transakci: kontrola ztráty proti evidenci
+     * nesmí vyžadovat zamykací čtení, to patří jen finalizaci.
+     */
+    public function testLossPreviewWorksOutsideTransaction(): void
+    {
+        $this->db->pdo()->rollBack();
+        $losses = new \MyInvoice\Service\Tax\Return\TaxLossService($this->db, new \MyInvoice\Repository\TaxConstantsRepository($this->db));
+        $problem = $losses->previewAllocationProblem($this->supplierId, 'po', 2025, 1000.0, null, null);
+        self::assertSame('loss_allocation_insufficient', $problem['code'] ?? null);
+        try {
+            $losses->allocationPlan($this->supplierId, 'po', 2025, 1000.0, null, null);
+            self::fail('Alokace pro finalizaci prošla bez transakce.');
+        } catch (\LogicException) {
+            self::assertFalse($this->db->pdo()->inTransaction());
+        }
+    }
+
+    /** Podíl komplementářů z uloženého přiznání platí i pro návrh daně komanditní společnosti. */
+    public function testClosingSuggestionUsesGeneralPartnerShare(): void
+    {
+        $this->db->pdo()->prepare("UPDATE supplier SET legal_form = '113' WHERE id = ?")->execute([$this->supplierId]);
+        $draft = $this->returns->getReturn($this->supplierId, self::YEAR, 'po', $this->userId);
+        $this->returns->saveInputs($this->supplierId, self::YEAR, 'po', ['general_partner_share_pct' => 25],
+            $draft['return']['row_version'], $this->userId, partial: true);
+        self::assertSame(110250.0, $this->preview()['suggested_amount'], '525 000 × 21 %');
+    }
+
+    /** @return array<string,mixed> */
+    private function preview(): array
+    {
+        return $this->closing->incomeTaxPreview($this->supplierId, $this->periodId);
+    }
+
+    private function loss(): void
+    {
+        $losses = new \MyInvoice\Service\Tax\Return\TaxLossService($this->db, new \MyInvoice\Repository\TaxConstantsRepository($this->db));
+        $losses->registerOpeningLoss($this->supplierId, 'po', self::YEAR - 1, 100000);
+    }
+
+    /** @param array<string,mixed> $inputs @return array<string,mixed> */
+    private function saveChoices(array $inputs, string $variant = 'radne'): array
+    {
+        $draft = $this->returns->getReturn($this->supplierId, self::YEAR, 'po', $this->userId, $variant);
+        return $this->returns->saveInputs($this->supplierId, self::YEAR, 'po', $inputs + [
+            'loss_carryforward' => 100000, 'rnd_deduction' => 50000, 'disabled_employees_avg' => 1,
+        ], $draft['return']['row_version'], $this->userId, $variant, 1, true);
+    }
+
     private function finalizeLegacy(): float
     {
         $tax = $this->finalize();

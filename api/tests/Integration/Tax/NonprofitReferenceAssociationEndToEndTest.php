@@ -424,6 +424,58 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         }
     }
 
+    public function testIncomeTaxSuggestionUsesSavedReductionOfTheWorkingReturn(): void
+    {
+        // Základ po § 34 je 500 000 Kč, zvolené snížení § 20 odst. 7 je 300 000 Kč: daň 42 000 Kč, ne 105 000 Kč.
+        $this->postReferenceYear();
+        $regime = $this->catalog['tax_regime']['values'];
+        $this->entry('O-03b', $this->year . '-06-01', [['602', 'credit', '400000.00',
+            [$this->catalog['activity']['values']['economic'], $this->kinds['rental'], $regime['subject']]], ['221', 'debit', '400000.00']]);
+        (new NonprofitLegalProfileService($this->db))->confirm($this->supplier, $this->period, $this->legalRequest('tj-legal-draft-tax'), $this->actor);
+        $assessment = $this->referenceAssessment();
+        $assessment['decisions'][$this->lines['O-03b']] = $assessment['decisions'][$this->lines['O-03']];
+        $this->confirmPaged($this->period, $assessment, 'tj-draft-tax-' . $this->supplier);
+        $closing = $this->container->get(\MyInvoice\Service\Accounting\Closing\ClosingService::class);
+        $preview = $closing->incomeTaxPreview($this->supplier, $this->period);
+        self::assertSame(105000.0, $preview['suggested_amount']);
+        self::assertNull($preview['suggested_inputs']);
+
+        $service = $this->container->get(TaxReturnService::class);
+        $read = $service->getReturn($this->supplier, $this->year, 'po', $this->actor);
+        $draft = $service->saveInputs($this->supplier, $this->year, 'po', ['nonprofit' => ['reduction_kc' => 300000,
+            'reduction_evidence' => 'Syntetický plán použití úspory']], $read['return']['row_version'], $this->actor, partial: true);
+        self::assertSame(42000, (int) $draft['computed']['tax']);
+        $preview = $closing->incomeTaxPreview($this->supplier, $this->period);
+        self::assertSame([42000.0, 'computed_from_assessment'], [$preview['suggested_amount'], $preview['suggested_source']]);
+        self::assertSame('draft', $preview['suggested_inputs']['status'] ?? null);
+
+        // Kontrola 591 porovnává se stejným návrhem a zaúčtování daně návrh nemění.
+        $this->pdo->prepare('INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,?,?,?),(?,?,?,?)')
+            ->execute([$this->supplier, '591', 'Syntetická daň', 'expense', $this->supplier, '341', 'Syntetický závazek daně', 'liability']);
+        $this->pdo->prepare('UPDATE supplier SET stock_enabled = 0 WHERE id = ?')->execute([$this->supplier]);
+        $this->pdo->prepare("UPDATE accounting_periods SET status = 'closing' WHERE id = ?")->execute([$this->period]);
+        $version = (int) $this->pdo->query('SELECT row_version FROM accounting_periods WHERE id = ' . $this->period)->fetchColumn();
+        $closing->runIncomeTax($this->supplier, $this->period, 42000.0, $version, ['user_id' => $this->actor], null, 'economic');
+        $check = function () use ($closing): array {
+            $period = (new AccountingPeriodRepository($this->db))->findById($this->supplier, $this->period);
+            return array_column($closing->buildChecks($this->supplier, $period), null, 'key')['income_tax_591_mismatch'];
+        };
+        self::assertSame([true, 42000.0], [$check()['ok'], $check()['value']['computed']]);
+
+        // Volba, která už do limitu nevejde (knihy nebo posouzení se změnily), uzávěrku neshodí: návrh chybí,
+        // důvod ukazuje na přiznání a kontrola 591 varuje.
+        $this->pdo->prepare("UPDATE income_tax_returns SET inputs = JSON_SET(inputs, '$.nonprofit.reduction_kc', 400000) WHERE supplier_id = ?")
+            ->execute([$this->supplier]);
+        $preview = $closing->incomeTaxPreview($this->supplier, $this->period);
+        self::assertNull($preview['suggested_amount']);
+        self::assertSame(['nonprofit_dppo_reduction_exceeded', 'return_inputs'],
+            [$preview['suggested_unavailable']['code'], $preview['suggested_unavailable']['origin'] ?? null]);
+        self::assertSame(['warning', false, 'return_inputs_invalid'], [$check()['severity'], $check()['ok'], $check()['value']['reason']]);
+        $this->pdo->prepare("UPDATE income_tax_returns SET inputs = JSON_REMOVE(JSON_SET(inputs, '$.nonprofit.reduction_kc', 300000), '$.nonprofit.reduction_evidence')
+            WHERE supplier_id = ?")->execute([$this->supplier]);
+        self::assertSame('return_inputs', $closing->incomeTaxPreview($this->supplier, $this->period)['suggested_unavailable']['origin'] ?? null);
+    }
+
     public function testReadinessReportsMissingAssessmentAndLegalProfileTogether(): void
     {
         // #402: připravenost ukáže podklady a právní profil samostatně, ne jen první chybu výpočtu.
