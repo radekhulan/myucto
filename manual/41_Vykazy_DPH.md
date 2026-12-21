@@ -944,6 +944,15 @@ a 53 proti podaným přiznáním a rozpisu zdrojů. Pokud chybí průkazný rozp
 nebo nelze určit podíl kráceného odpočtu, prověřte původní podklady.
 Chybějící údaje nenahrazujte nulou.
 
+Je-li rok už vypořádaný, dodatečné přiznání počítá změnu kráceného odpočtu
+za období s vyrovnáním zásob konečným koeficientem. Vypořádání aplikace pozná
+z evidence koeficientů nebo z podaného přiznání za prosinec či 4. čtvrtletí.
+Nemění-li se krácený odpočet, řádek 52 se neuvádí. Pokud oprava uskutečněných
+plnění změní vypořádací koeficient, náhled uvede původní i novou hodnotu.
+Podle § 76 odst. 9 se pak krácený odpočet přepočte za celý rok: ověřte řádek 52
+a po podání připravte i dodatečné přiznání za poslední období roku, které
+rozdíl dorovná na řádku 53.
+
 ## 41.14 Související kapitoly
 
 - [Kniha DPH](42_Kniha_DPH.md)
