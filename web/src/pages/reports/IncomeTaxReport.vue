@@ -200,7 +200,7 @@ const payrollGrossSuggested = computed<number | null>(() => {
 const prefinalize = computed(() => state.value?.prefinalize_check ?? null)
 function checkTone(c: { ok: boolean; severity: string; na?: boolean }): string {
   if (c.na) return 'bg-neutral-50 text-neutral-500 border-neutral-200'
-  if (c.ok) return 'bg-success-50 text-success-700 border-success-500/30'
+  if (c.ok) return 'bg-success-50 text-success-800 border-success-500/30'
   if (c.severity === 'blocker') return 'bg-danger-50 text-danger-700 border-danger-500/40'
   return 'bg-warning-50 text-warning-700 border-warning-500/40'
 }
@@ -982,12 +982,12 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
         <select v-model.number="year" class="h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm">
           <option v-for="o in yearSelectOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
         </select>
-        <span v-if="podkladyPeriod" class="px-3 h-9 inline-flex items-center rounded-md text-xs text-neutral-600 bg-neutral-100 dark:bg-neutral-800 dark:text-neutral-300 whitespace-nowrap"
+        <span v-if="podkladyPeriod" class="px-3 h-9 inline-flex items-center rounded-md text-xs text-neutral-600 bg-neutral-100 whitespace-nowrap"
           :title="t('taxReturn.period_range_hint')">
           {{ formatDate(podkladyPeriod.starts_on) }} – {{ formatDate(podkladyPeriod.ends_on) }}
         </span>
         <span v-if="state" class="px-3 h-9 inline-flex items-center rounded-md text-xs font-semibold"
-          :class="isFinal ? 'bg-success-100 text-success-700 dark:bg-success-500/15 dark:text-success-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'">
+          :class="isFinal ? 'bg-success-100 text-success-800 dark:bg-success-500/15' : 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'">
           {{ isFinal ? t('taxReturn.status_final') : t('taxReturn.status_draft') }}
         </span>
       </div>
@@ -1010,7 +1010,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
       <ol v-if="dodatecneList.length" class="mt-3 border-t border-neutral-100 pt-2 space-y-1 text-xs text-neutral-500">
         <li v-for="d in dodatecneList" :key="'tl'+d.variant_seq" class="flex items-center gap-2 flex-wrap">
           <span class="font-mono">{{ t('taxReturn.dodatecne_nth', { n: d.variant_seq }) }}</span>
-          <span class="px-1.5 py-0.5 rounded" :class="d.status === 'final' ? 'bg-success-50 text-success-700' : 'bg-amber-100 text-amber-700'">
+          <span class="px-1.5 py-0.5 rounded" :class="d.status === 'final' ? 'bg-success-50 text-success-800' : 'bg-amber-100 text-amber-700'">
             {{ d.status === 'final' ? t('taxReturn.status_final') : t('taxReturn.status_draft') }}
           </span>
           <span v-if="d.submitted_at">· {{ t('taxReturn.dodatecne_submitted_at') }}: {{ d.submitted_at }}</span>
@@ -1047,7 +1047,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
       <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
         <span class="text-sm font-semibold">{{ t('taxReturn.prefinalize_title') }}</span>
         <span class="text-xs">
-          <span class="text-success-700">{{ regularSummary.ok }} {{ t('taxReturn.check_ok') }}</span>
+          <span class="text-success-800">{{ regularSummary.ok }} {{ t('taxReturn.check_ok') }}</span>
           <span v-if="regularSummary.warning" class="text-warning-700 ml-2">{{ regularSummary.warning }} {{ t('taxReturn.check_warning') }}</span>
           <span v-if="regularSummary.blocker" class="text-danger-700 ml-2" data-test="prefinalize-blockers">{{ regularSummary.blocker }} {{ t('taxReturn.check_blocker') }}</span>
         </span>
@@ -1660,7 +1660,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
               <li v-for="a in addbackSuggestions" :key="a.account_code" class="flex justify-between gap-3">
                 <span>
                   <span class="font-mono">{{ a.account_code }}</span> - {{ a.name }}
-                  <span v-if="a.already_non_deductible" class="ml-1 text-[10px] px-1 py-0.5 rounded bg-success-100 text-success-700">{{ t('taxReturn.suggest_already') }}</span>
+                  <span v-if="a.already_non_deductible" class="ml-1 text-[10px] px-1 py-0.5 rounded bg-success-100 text-success-800">{{ t('taxReturn.suggest_already') }}</span>
                   <span class="block text-xs text-neutral-500">{{ t(a.hint_key) }}</span>
                 </span>
                 <span class="font-mono whitespace-nowrap">{{ formatMoney(a.amount, 'CZK') }}</span>
@@ -1871,7 +1871,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
               <span>{{ t('taxReturn.filed_import_losses', {
                 year_loss: formatMoney(filedImport.losses.year_loss, 'CZK'), applied: formatMoney(filedImport.losses.applied, 'CZK') }) }}</span>
             </div>
-            <div v-if="filedImportMsg" class="bg-success-50 border border-success-500/40 text-success-700 rounded-md p-3 text-sm mt-3">{{ filedImportMsg }}</div>
+            <div v-if="filedImportMsg" class="bg-success-50 border border-success-500/40 text-success-800 rounded-md p-3 text-sm mt-3">{{ filedImportMsg }}</div>
             <div v-if="filedImport.blocked" class="bg-danger-50 border border-danger-500/40 text-danger-500 rounded-md p-3 text-sm mt-3">{{ filedImport.blocked }}</div>
             <div v-else-if="filedImport.current.exists && !filedImport.status" class="bg-warning-50 border border-warning-500/40 text-warning-700 rounded-md p-3 text-sm mt-3">{{ t('taxReturn.filed_import_existing') }}</div>
             <ul v-if="filedImport.notices.length" class="bg-warning-50 border border-warning-500/40 rounded-md p-3 text-sm text-warning-700 mt-3 list-disc list-inside">
@@ -1897,7 +1897,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
               </li>
             </ul>
 
-            <div class="mt-3 text-sm font-medium" :class="filedImport.input_mismatches === 0 ? 'text-success-700' : 'text-danger-600'">
+            <div class="mt-3 text-sm font-medium" :class="filedImport.input_mismatches === 0 ? 'text-success-800' : 'text-danger-600'">
               {{ filedImport.input_mismatches === 0 ? t('taxReturn.filed_import_input_match') : t('taxReturn.filed_import_input_mismatch', { n: filedImport.input_mismatches }) }}
             </div>
             <div class="mt-2 overflow-x-auto border border-neutral-200 rounded-lg">
@@ -1953,7 +1953,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             <template v-for="section in reconcileSections" :key="section.key">
             <h4 v-if="section.title" class="mt-5 text-xs font-semibold text-neutral-600" :data-testid="`reconcile-section-${section.key}`">{{ section.title }}</h4>
             <div class="mt-3 flex items-center gap-3 text-sm">
-              <span v-if="section.diff.mismatched === 0" class="text-success-700 font-medium">{{ t('taxReturn.reconcile_all_match') }}</span>
+              <span v-if="section.diff.mismatched === 0" class="text-success-800 font-medium">{{ t('taxReturn.reconcile_all_match') }}</span>
               <span v-else class="text-danger-600 font-medium">
                 {{ t('taxReturn.reconcile_summary', { matched: section.diff.matched, mismatched: section.diff.mismatched }) }}
               </span>
@@ -2119,7 +2119,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <div v-else-if="advances.length" class="overflow-x-auto">
             <div class="flex justify-end mb-2">
               <button type="button" @click="confirmAllAdvances" :disabled="advancesBusy"
-                class="h-7 px-2.5 rounded-md text-xs border border-success-300 text-success-700 disabled:opacity-50">
+                class="h-7 px-2.5 rounded-md text-xs border border-success-300 text-success-800 disabled:opacity-50">
                 {{ t('taxReturn.advances_confirm_all') }}
               </button>
             </div>
@@ -2165,7 +2165,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   <td class="py-1.5 pr-2 text-right font-mono">{{ a.status === 'paid' ? formatMoney(a.paid_amount, 'CZK') : '—' }}</td>
                   <td class="py-1.5 pr-2 text-right whitespace-nowrap">
                     <button v-if="a.status === 'planned'" type="button" @click="confirmAdvance(a)" :disabled="advancesBusy"
-                      class="text-xs text-success-700 hover:underline">{{ t('taxReturn.advance_confirm') }}</button>
+                      class="text-xs text-success-800 hover:underline">{{ t('taxReturn.advance_confirm') }}</button>
                     <button v-else-if="a.paid_source === 'manual'" type="button" @click="unconfirmAdvance(a)" :disabled="advancesBusy"
                       class="text-xs text-neutral-500 hover:underline">{{ t('taxReturn.advance_unconfirm') }}</button>
                     <span v-else class="text-xs text-neutral-300">—</span>

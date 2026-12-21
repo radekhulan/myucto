@@ -35517,6 +35517,8 @@
       "xmlCheck": {
         "title": "Ověřit XML pro EPO",
         "help": "Vyberte soubor do 16 MiB. MyÚčto na svém serveru ověří strukturu XML podle XSD. Soubor neuloží do archivu ani neodešle Finanční správě. Věcnou správnost a platnost formuláře pro dané období ověřte v EPO.",
+        "choose": "Vybrat XML",
+        "schema": "Schéma {version} z {date}",
         "checking": "Ověřuji strukturu…",
         "size": "Vyberte neprázdný soubor do 16 MiB.",
         "error": "Kontrolu se nepodařilo dokončit.",

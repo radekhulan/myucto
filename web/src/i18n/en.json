@@ -35517,6 +35517,8 @@
       "xmlCheck": {
         "title": "Check XML for EPO",
         "help": "Select a file up to 16 MiB. MyÚčto checks the XML structure against the XSD on its server without archiving it or sending it to the tax authority. Verify the return and the period in EPO.",
+        "choose": "Choose XML",
+        "schema": "Schema {version} dated {date}",
         "checking": "Checking structure…",
         "size": "Select a non-empty file up to 16 MiB.",
         "error": "The check could not be completed.",
