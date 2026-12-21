@@ -249,8 +249,10 @@ final class AccountViewTest extends TestCase
             foreach (['czk', 'thousands'] as $unit) {
                 $xlsx = $this->xlsx->accountView($view, $part, $unit);
                 self::assertStringStartsWith('PK', $xlsx['bytes']);
-                $pdf = $this->pdf->render($view + ['part' => $part, 'unit' => $unit]);
-                self::assertStringStartsWith('%PDF', $pdf);
+                foreach (['side', 'stack'] as $layout) {
+                    $pdf = $this->pdf->render($view + ['part' => $part, 'unit' => $unit, 'layout' => $layout]);
+                    self::assertStringStartsWith('%PDF', $pdf);
+                }
             }
         }
     }

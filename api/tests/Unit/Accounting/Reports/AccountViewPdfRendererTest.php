@@ -9,7 +9,8 @@ use MyInvoice\Service\Pdf\AccountViewPdfRenderer;
 use PHPUnit\Framework\TestCase;
 
 /**
- * PDF po účtech kreslí stejné řádky `columns.*.lines` jako obrazovka a XLSX, na šířku.
+ * PDF po účtech kreslí stejné řádky `columns.*.lines` jako obrazovka a XLSX: strany vedle sebe
+ * na šířku, nebo pod sebou na výšku.
  */
 final class AccountViewPdfRendererTest extends TestCase
 {
@@ -126,7 +127,7 @@ final class AccountViewPdfRendererTest extends TestCase
         self::assertStringContainsString('(bez části započtené průběžným rozlišením − 100,00) + 0,00', $text);
     }
 
-    /** Pod činnostmi (před daní) jsou náklady a výnosy celkem za všechny činnosti, i v PDF. */
+    /** Mezisoučet činností se tiskne jen straně, která pod ním má ještě daň; druhé stačí konečný součet. */
     public function testProfitLossHasTotalsForAllActivities(): void
     {
         $lines = $this->data()['columns']['profit_loss']['lines'];
@@ -136,7 +137,123 @@ final class AccountViewPdfRendererTest extends TestCase
         self::assertSame([200.0, 700.0], [$activities['left']['ks'], $activities['right']['ks']]);
 
         $text = self::text((new AccountViewPdfRenderer())->html($this->data() + ['part' => 'profit_loss', 'unit' => 'czk']));
-        self::assertStringContainsString('Náklady celkem za všechny činnosti 0,00 0,00 200,00 200,00 Výnosy celkem za všechny činnosti 0,00 0,00 700,00 700,00', $text);
+        self::assertStringNotContainsString('za všechny činnosti', $text);
+        self::assertStringContainsString('Náklady celkem 0,00 0,00 200,00 200,00 Výnosy celkem 0,00 0,00 700,00 700,00', $text);
+
+        $withTax = $this->data(extra: [self::account(5, '591', 'Daň z příjmů splatná', 'expense', 'debit', 0.0, 0.0, 50.0, 0.0)]);
+        foreach (['side', 'stack'] as $layout) {
+            $text = self::text((new AccountViewPdfRenderer())->html($withTax + ['part' => 'profit_loss', 'unit' => 'czk', 'layout' => $layout]));
+            self::assertStringContainsString('Náklady celkem za všechny činnosti 0,00 0,00 200,00 200,00', $text);
+            self::assertStringContainsString('Náklady celkem včetně daně z příjmů 0,00 0,00 250,00 250,00', $text);
+            self::assertStringNotContainsString('Výnosy celkem za všechny činnosti', $text);
+            self::assertStringContainsString('Výnosy celkem 0,00 0,00 700,00 700,00', $text);
+        }
+    }
+
+    public function testLayoutDecidesPageOrientation(): void
+    {
+        foreach (['balance', 'profit_loss'] as $part) {
+            $data = $this->data() + ['part' => $part, 'unit' => 'czk'];
+            self::assertMatchesRegularExpression('#/MediaBox \[0 0 841\.89\d* 595\.28\d*\]#', (new AccountViewPdfRenderer())->render($data + ['layout' => 'side']));
+            self::assertMatchesRegularExpression('#/MediaBox \[0 0 595\.28\d* 841\.89\d*\]#', (new AccountViewPdfRenderer())->render($data + ['layout' => 'stack']));
+        }
+    }
+
+    /** Pod sebou jde celá levá strana i se součtem před pravou; čísla jsou v obou rozloženích stejná. */
+    public function testStackedLayoutPrintsWholeLeftSideFirst(): void
+    {
+        $renderer = new AccountViewPdfRenderer();
+        $data = $this->data() + ['part' => 'balance', 'unit' => 'czk'];
+        $stack = self::text($renderer->html($data + ['layout' => 'stack']));
+        self::assertGreaterThan(mb_strpos($stack, 'Aktiva celkem'), mb_strpos($stack, 'PASIVA'));
+
+        $numbers = static function (string $text): array {
+            preg_match_all('/-?\d[\d ]*,\d{2}/u', $text, $m);
+            sort($m[0]);
+            return $m[0];
+        };
+        self::assertSame($numbers(self::text($renderer->html($data + ['layout' => 'side']))), $numbers($stack));
+    }
+
+    /** Názvy účtů se dřív usekávaly po 34 znacích; na papíře musí být celé, zalomené. */
+    public function testLongAccountNamesArePrintedWhole(): void
+    {
+        $name = 'Pořízení dlouhodobého nehmotného majetku včetně technického zhodnocení a souvisejících poradenských služeb KONEC';
+        $data = $this->data(extra: [
+            self::account(6, '041', $name, 'asset', 'debit', 0.0, 0.0, 10.0, 0.0),
+            self::account(7, '548', $name, 'expense', 'debit', 0.0, 0.0, 10.0, 0.0),
+        ]);
+        foreach (['balance', 'profit_loss'] as $part) {
+            foreach (['side', 'stack'] as $layout) {
+                $options = ['part' => $part, 'unit' => 'czk', 'layout' => $layout];
+                self::assertStringContainsString($name, self::text((new AccountViewPdfRenderer())->html($data + $options)), $part . ' ' . $layout);
+                self::assertStringContainsString('KONEC', self::pdfText((new AccountViewPdfRenderer())->render($data + $options)), $part . ' ' . $layout);
+            }
+        }
+    }
+
+    /** Součet účtové třídy v tisku je součet jejích syntetik. */
+    public function testClassTotalsEqualSumOfAccounts(): void
+    {
+        $data = $this->data(extra: [
+            self::account(8, '221', 'Peněžní prostředky na účtech', 'asset', 'debit', 250.0, 0.0, 0.0, 400.0),
+            self::account(9, '311', 'Pohledávky z obchodních vztahů', 'asset', 'debit', 0.0, 0.0, 80.0, 0.0),
+        ]);
+        $text = self::text((new AccountViewPdfRenderer())->html($data + ['part' => 'balance', 'unit' => 'czk']));
+        self::assertStringContainsString('Třída 2 · Krátkodobý finanční majetek a peněžní prostředky 1 250,00 500,00 100,00 1 350,00', $text);
+        self::assertStringContainsString('Třída 3 · Zúčtovací vztahy 0,00 0,00 80,00 80,00', $text);
+        self::assertStringContainsString('Aktiva celkem 1 250,00 500,00 180,00 1 430,00', $text);
+    }
+
+    /** Řádek VH v rozvaze je dopočet stran, takže rozdíl musí vyjít z výsledkových účtů. */
+    public function testBalanceCheckComparesProfitAccounts(): void
+    {
+        $renderer = new AccountViewPdfRenderer();
+        $data = $this->data() + ['part' => 'balance', 'unit' => 'czk'];
+        $text = self::text($renderer->html($data));
+        self::assertStringContainsString('Aktiva celkem 1 500,00 = Pasiva s výsledkem hospodaření 1 500,00 Rozdíl 0,00 ✓', $text);
+
+        $data['checks'] = ['profit_matches' => false, 'profit_balance' => 500.0, 'profit_loss' => 420.5];
+        $text = self::text($renderer->html($data));
+        self::assertStringContainsString('Pasiva s výsledkem hospodaření z výsledkových účtů 1 420,50 Rozdíl 79,50 ✗', $text);
+        self::assertStringContainsString('se neshoduje', $text);
+    }
+
+    /**
+     * Dlouhý výkaz se zapisuje do mPDF po kusech: hlavička je na každé straně a sloupce za švem
+     * drží šířku (poslední sloupec končí na všech stranách na stejném místě).
+     */
+    public function testLongStatementKeepsHeaderAndColumnsAcrossPages(): void
+    {
+        $extra = [];
+        for ($i = 0; $i < 600; $i++) {
+            $extra[] = self::account(100 + $i, sprintf('221%03d', $i), 'Bankovní účet pobočky ' . $i, 'asset', 'debit', 1000.0 + $i, 0.0, 0.0, 0.0);
+        }
+        $data = $this->data(extra: $extra);
+        foreach (['side' => 421.0, 'stack' => 600.0] as $layout => $sideEnd) {
+            $pages = explode('</page>', self::pdfText((new AccountViewPdfRenderer())->render($data + ['part' => 'balance', 'unit' => 'czk', 'layout' => $layout]), '-bbox'));
+            $rights = [];
+            foreach ($pages as $page) {
+                preg_match_all('#<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="[\d.]+">([^<]*)</word>#', $page, $words, PREG_SET_ORDER);
+                $rows = [];
+                foreach ($words as [, $x, $y, $right]) {
+                    if ((float) $x < $sideEnd) {
+                        $rows[$y] = max($rows[$y] ?? 0.0, (float) $right);
+                    }
+                }
+                $accounts = array_filter($words, static fn (array $w): bool => preg_match('/^221\.?\d{3}$/', $w[4]) === 1);
+                if ($accounts === []) {
+                    continue;
+                }
+                self::assertStringContainsString('>AKTIVA<', $page, $layout . ': hlavička strany chybí');
+                self::assertStringContainsString('>Konečný<', $page, $layout . ': hlavička sloupců chybí');
+                foreach ($accounts as $account) {
+                    $rights[] = $rows[$account[2]];
+                }
+            }
+            self::assertCount(600, $rights, $layout);
+            self::assertLessThan(1.5, max($rights) - min($rights), $layout . ': sloupce se za švem rozjely');
+        }
     }
 
     public function testRequiresColumnView(): void
@@ -145,6 +262,32 @@ final class AccountViewPdfRendererTest extends TestCase
         unset($data['columns']);
         $this->expectException(\LogicException::class);
         (new AccountViewPdfRenderer())->render($data + ['part' => 'balance', 'unit' => 'czk']);
+    }
+
+    /** Text z hotového PDF (pdftotext), s `-bbox` i s polohou slov; bez Popplera se test přeskočí. */
+    private static function pdfText(string $pdf, string $mode = '-layout'): string
+    {
+        $file = tempnam(sys_get_temp_dir(), 'acv');
+        try {
+            file_put_contents($file, $pdf);
+            exec('pdftotext ' . $mode . ' ' . escapeshellarg($file) . ' - 2>/dev/null', $out, $code);
+        } finally {
+            @unlink($file);
+        }
+        if ($code !== 0) {
+            self::markTestSkipped('pdftotext není k dispozici.');
+        }
+        return implode("\n", $out);
+    }
+
+    /** @return array<string,mixed> */
+    private static function account(int $id, string $code, string $name, string $type, string $side, float $psMd, float $psD, float $toMd, float $toD): array
+    {
+        return [
+            'id' => $id, 'account_code' => $code, 'name' => $name, 'account_type' => $type, 'normal_side' => $side,
+            'parent_id' => null, 'parent_code' => null, 'parent_name' => null, 'parent_normal_side' => null,
+            'ps_md' => $psMd, 'ps_d' => $psD, 'to_md' => $toMd, 'to_d' => $toD,
+        ];
     }
 
     private static function text(string $html): string
@@ -186,20 +329,16 @@ final class AccountViewPdfRendererTest extends TestCase
 
     /**
      * @param array<string,float> $spread účet => úprava průběžného rozlišení (MD − D), už v obratu
+     * @param list<array<string,mixed>> $extra další účty
      * @return array<string,mixed>
      */
-    private function data(array $spread = []): array
+    private function data(array $spread = [], array $extra = []): array
     {
-        $row = static fn (int $id, string $code, string $name, string $type, string $side, float $psMd, float $psD, float $toMd, float $toD): array => [
-            'id' => $id, 'account_code' => $code, 'name' => $name, 'account_type' => $type, 'normal_side' => $side,
-            'parent_id' => null, 'parent_code' => null, 'parent_name' => null, 'parent_normal_side' => null,
-            'ps_md' => $psMd, 'ps_d' => $psD, 'to_md' => $toMd, 'to_d' => $toD,
-        ];
         $raw = [
-            $row(1, '211', 'Pokladna', 'asset', 'debit', 1000.0, 0.0, 500.0, 0.0),
-            $row(2, '411', 'Základní kapitál', 'equity', 'credit', 0.0, 1000.0, 0.0, 0.0),
-            $row(3, '518', 'Ostatní služby', 'expense', 'debit', 0.0, 0.0, 200.0, 0.0),
-            $row(4, '602', 'Tržby z prodeje služeb', 'revenue', 'credit', 0.0, 0.0, 0.0, 700.0),
+            self::account(1, '211', 'Pokladna', 'asset', 'debit', 1000.0, 0.0, 500.0, 0.0),
+            self::account(2, '411', 'Základní kapitál', 'equity', 'credit', 0.0, 1000.0, 0.0, 0.0),
+            self::account(3, '518', 'Ostatní služby', 'expense', 'debit', 0.0, 0.0, 200.0, 0.0),
+            self::account(4, '602', 'Tržby z prodeje služeb', 'revenue', 'credit', 0.0, 0.0, 0.0, 700.0),
         ];
         foreach ($raw as &$r) {
             if (isset($spread[$r['account_code']])) {
@@ -207,8 +346,9 @@ final class AccountViewPdfRendererTest extends TestCase
             }
         }
         unset($r);
+        $raw = array_merge($raw, $extra);
         $columns = StatementAccountColumns::build($raw, [['account_id' => 1, 'month' => '2099-06', 'md' => 500.0, 'd' => 0.0]],
-            static fn (string $code): string => 'operating', ['operating', 'financial', 'unassigned', 'tax', 'transfer'],
+            static fn (string $code): string => str_starts_with($code, '59') ? 'tax' : 'operating', ['operating', 'financial', 'unassigned', 'tax', 'transfer'],
             ['hide_zero' => true, 'analytics' => true, 'from' => '2099-01-01', 'month_from' => '2099-06-01', 'as_of' => '2099-06-30']);
 
         return [

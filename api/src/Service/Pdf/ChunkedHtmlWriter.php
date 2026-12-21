@@ -35,8 +35,10 @@ final class ChunkedHtmlWriter
      * @param string      $html         kompletní HTML dokument (výstup Twig šablony, s <style> v <head>)
      * @param int         $rowsPerChunk kolik <tr> elementů poslat do mPDF v jednom WriteHTML() volání
      * @param string|null $splitBefore  regex, kterému musí odpovídat <tr>, před nímž se smí tabulka rozdělit
+     * @param string|null $sizingRow    řádek `<tr>` jen s šířkami sloupců na začátek každého dalšího kusu tabulky;
+     *                                  potřebuje ho šablona, která má šířky v <thead> a v těle slučuje buňky (colspan)
      */
-    public static function write(Mpdf $mpdf, string $html, int $rowsPerChunk = 400, ?string $splitBefore = null): void
+    public static function write(Mpdf $mpdf, string $html, int $rowsPerChunk = 400, ?string $splitBefore = null, ?string $sizingRow = null): void
     {
         if ($rowsPerChunk < 1) {
             $rowsPerChunk = 1;
@@ -119,7 +121,7 @@ final class ChunkedHtmlWriter
                         $mpdf->SetHTMLHeader($tableOpen . $thead . '</table>');
                         $pagedHeader = true;
                     }
-                    $buffer = $tableOpen . ($hasTbody ? '<tbody>' : '');
+                    $buffer = $tableOpen . ($hasTbody ? '<tbody>' : '') . ($sizingRow ?? '');
                     $rowsInBuffer = 0;
                 }
             }

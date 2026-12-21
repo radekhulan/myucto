@@ -156,6 +156,11 @@ final class Statement504Test extends TestCase
         self::assertSame('management', $view['view_kind']);
         self::assertSame(100.0, $view['checks']['unresolved_pending_result']);
         self::assertSame(0.0, $view['checks']['reconciliation_difference']);
+        // Rozložení tisku platí jen pro výkaz po účtech podle 500; sestava 504 má vlastní šablonu na výšku.
+        foreach (['side', 'stack'] as $layout) {
+            $pdf = (new \MyInvoice\Service\Pdf\AccountViewPdfRenderer())->render($view + ['part' => 'balance', 'unit' => 'czk', 'layout' => $layout]);
+            self::assertMatchesRegularExpression('#/MediaBox \[0 0 595\.28\d* 841\.89#', $pdf);
+        }
         try {
             $this->statements->balanceSheet($this->supplier, $this->period, '2098-08-01', 'full');
             self::fail('An official balance sheet cannot omit 931.');
