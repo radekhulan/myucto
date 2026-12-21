@@ -24595,7 +24595,7 @@ paths:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - { in: path, name: id, required: true, schema: { type: integer } }
       responses:
-        '200': { description: "OK {suggested_amount, suggested_source (finalized_return | computed_from_ledger | computed_from_assessment u 504), suggested_unavailable {code, message} když návrh chybí, activity_required a existing_activity (504), has_finalized_return, taxpayer_type, applicable, balance_341, balance_591, booked_amount, booked_outside_wizard, closing_taken_over, existing_booked_outside, return_books {current, reason, vh_difference}}; applicable=false pro FO. Finalizované DPPO, jehož účetnictví se po finalizaci změnilo (books_current=false v detailu přiznání), se jako finalized_return nepoužije, kromě rozdílu VH bez dopadu na daň (return_books.reason = vh_differs_tax_same)", content: { application/json: { schema: { type: object } } } }
+        '200': { description: "OK {suggested_amount, suggested_source (finalized_return | computed_from_ledger | computed_from_assessment u 504), suggested_unavailable {code, message, origin} když návrh chybí (origin = return_inputs, když ho znemožňují uložené volby přiznání), suggested_inputs {variant, variant_seq, status, problem {code, message}} přiznání, jehož uložené volby dopočet použil (null = žádné; problem = proč by finalizace volby odmítla), activity_required a existing_activity (504), has_finalized_return, taxpayer_type, applicable, balance_341, balance_591, booked_amount, booked_outside_wizard, closing_taken_over, existing_booked_outside, return_books {current, reason, vh_difference}}; applicable=false pro FO. Finalizované DPPO, jehož účetnictví se po finalizaci změnilo (books_current=false v detailu přiznání), se jako finalized_return nepoužije, kromě rozdílu VH bez dopadu na daň (return_books.reason = vh_differs_tax_same)", content: { application/json: { schema: { type: object } } } }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
 
@@ -51143,6 +51143,9 @@ components:
             (`prior_period_reversal`), `regime` is required in the rule-based method: the annual activity test result of the
             year of the reversed release (`subject`, also when the release was not tested, or `out_of_scope`); it is checked
             against the confirmed assessment of that year when it exists.
+            Bank interest: `public_collection` (optional) marks interest on public collection funds; with `true`,
+            `public_collection_purpose` = `true` is required and the interest is exempt (Section 19(1)(y), line 110),
+            so gross interest and withheld tax are not stated.
           oneOf:
           - type: object
             additionalProperties: true
@@ -54168,8 +54171,23 @@ components:
               head_hash: { type: string, pattern: '^[a-f0-9]{64}$' }
               void: { type: boolean }
               next_period: { type: object, nullable: true }
+              next_period_missing_from:
+                type: string
+                format: date
+                nullable: true
+                description: Den, kterým má začínat chybějící navazující účetní období. Bez něj se nevyužitá úspora nedodaní. Null, když období existuje.
               eligibility: { type: object }
-              eligible_costs: { type: array, items: { type: object } }
+              eligible_costs:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    requires_nonbusiness_confirmation:
+                      type: boolean
+                      description: >-
+                        Náklad je veden v hospodářské činnosti. Použití úspory vyžaduje v `input` pole `nonbusiness_confirmed: true`
+                        a `nonbusiness_reason` (zdůvodnění, nejvýše 2000 znaků), jinak končí chybou
+                        `nonprofit_tax_saving_activity_confirmation_required`. U hlavní činnosti se pole neuvádějí.
               cost_findings: { type: array, items: { type: object } }
         capabilities: { type: object }
     DppoDeductionPeriodInput:

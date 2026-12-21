@@ -64,8 +64,8 @@ export type J6DecisionKind = 'revenue' | 'fund_release' | 'expense' | 'receipt' 
  */
 export interface J6DecisionKindRef { decision_kind: J6DecisionKind | null; decision_title_fixed?: string | null; deductible_fixed_zero?: boolean }
 export type J6DecisionFieldType = 'boolean' | 'cents' | 'text' | 'enum' | 'receipt'
-/** Podmínka pole: všechny klíče musí platit; `source.*` = vlastnost řádku podkladu, jinak fakt nebo pole rozhodnutí. */
-export type J6DecisionRequires = Record<string, string | number | boolean>
+/** Podmínka pole: všechny klíče musí platit; `source.*` = vlastnost řádku podkladu, jinak fakt nebo pole rozhodnutí; null = pole není uvedené. */
+export type J6DecisionRequires = Record<string, string | number | boolean | null>
 /** Alternativa nabídky pole (`when`): pole se nabízí, když platí její `requires`; povinné, když má `required: true`. */
 export interface J6DecisionFieldWhen { requires?: J6DecisionRequires; required: boolean }
 /**

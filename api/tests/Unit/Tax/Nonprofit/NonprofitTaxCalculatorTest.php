@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Unit\Tax\Nonprofit;
 use MyInvoice\Tests\Support\J6CalculatorFactory;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxCalculator;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -312,6 +313,44 @@ final class NonprofitTaxCalculatorTest extends TestCase
         self::assertSame(79000, $out['excluded_revenue_cents']);
         self::assertSame(0, $out['cost_addbacks_cents']);
         self::assertSame(-1000, $out['assessed_result_cents']);
+    }
+
+    /** Úrok z prostředků veřejné sbírky je osvobozený (§ 19 odst. 1 písm. y ZDP) na ř. 110 u každého pořadatele. */
+    public function testPublicCollectionInterestIsExemptOnLine110(): void
+    {
+        foreach (['narrow_vpp' => ['foundation_endowment' => false], 'broad_vpp' => []] as $profile => $facts) {
+            $this->setUp();
+            $this->assessment['profile']['kind'] = $profile;
+            $this->row('interest', 'revenue', 80000, 1, 'bank_interest', ['facts' => ['domestic_bank_account' => true,
+                'public_collection' => true, 'public_collection_purpose' => true] + $facts]);
+            $out = $this->calculate();
+            self::assertSame(['regime' => 'exempt', 'method' => 'none', 'legal_basis' => 'zdp_19_1y'], $out['rows'][0]['classification'], $profile);
+            self::assertSame(0, $out['assessed_result_cents'], $profile);
+            $lines = (new \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoClassificationBridge())->build($out)['line_cents'];
+            self::assertSame(80000, $lines[110] ?? 0, $profile);
+            self::assertSame(0, $lines[120] ?? 0, $profile);
+        }
+    }
+
+    /** Osvobození vyžaduje doložený účel sbírky; bez údaje o sbírce (i v uloženém rozhodnutí) platí dosavadní zařazení. */
+    public function testPublicCollectionInterestNeedsPurposeAndIsOptional(): void
+    {
+        $decision = static fn (array $facts): array => ['title' => 'bank_interest', 'evidence' => 'Syntetický doklad',
+            'facts' => ['domestic_bank_account' => true, 'foundation_endowment' => false] + $facts];
+        foreach (['narrow_vpp' => ['subject', 'final_withholding', 'zdp_36_5'], 'svj' => ['subject', 'final_withholding', 'zdp_36_5b']] as $profile => $taxed) {
+            foreach ([[], ['public_collection' => false]] as $facts) {
+                self::assertSame($taxed, array_values(NonprofitTaxRules::revenue($profile, $decision($facts))), $profile);
+            }
+        }
+        self::assertSame('return', NonprofitTaxRules::revenue('broad_vpp', $decision([]))['method']);
+        foreach ([[], ['public_collection_purpose' => false]] as $purpose) {
+            try {
+                NonprofitTaxRules::revenue('narrow_vpp', $decision(['public_collection' => true] + $purpose));
+                self::fail('Osvobození úroku bez účelu sbírky musí být odmítnuté.');
+            } catch (NonprofitTaxAssessmentException $e) {
+                self::assertSame('nonprofit_tax_facts_incomplete', $e->errorCode);
+            }
+        }
     }
 
     public function testBroadTaxBaseDoesNotUseNarrowLossTestOrExcludeOperatingGrants(): void

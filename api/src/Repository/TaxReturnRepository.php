@@ -451,6 +451,33 @@ final class TaxReturnRepository
             ->assess($supplierId, $year, $row['books_fingerprint'], $row['computed'], $row['inputs']);
     }
 
+    /**
+     * Přiznání, jehož uložené vstupy platí pro dopočet daně roku mimo přiznání (návrh splatné
+     * daně a převod podílu společníkům v uzávěrce): poslední varianta v řetězu řádné → opravné
+     * → dodatečné, kterou by účetní finalizovala. Vrací řádek beze změny vstupů, takže dopočet
+     * čte přesně to, co finalizace.
+     *
+     * Koncept bez uložených vstupů vzniká pouhým otevřením druhu přiznání a volby předchozí
+     * varianty nezakrývá. Finalizované přiznání, které už neodpovídá knihám, své volby drží
+     * dál: účetnictví se změnilo, rozhodnutí poplatníka ne.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function findWorking(int $supplierId, int $year, string $type): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT ' . self::COLS . "
+               FROM income_tax_returns
+              WHERE supplier_id = ? AND year = ? AND taxpayer_type = ?
+                AND (status = 'final' OR JSON_LENGTH(inputs) > 0)
+              ORDER BY FIELD(variant,'radne','opravne','dodatecne') DESC, variant_seq DESC, id DESC
+              LIMIT 1"
+        );
+        $stmt->execute([$supplierId, $year, $this->normType($type)]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row === false ? null : $this->cast($row);
+    }
+
     /** @return array<string,mixed>|null Poslední finalizovaná varianta přiznání za období. */
     public function findLastFinalized(int $supplierId, int $year, string $type, ?int $excludeId = null, bool $currentRead = false): ?array
     {

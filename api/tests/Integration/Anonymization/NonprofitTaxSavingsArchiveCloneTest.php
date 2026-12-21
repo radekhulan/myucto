@@ -33,10 +33,17 @@ final class NonprofitTaxSavingsArchiveCloneTest extends TestCase
 {
     private const MARKER = 'saving-private@example.test';
 
-    public function testCloneRewritesSavingsGraphAndKeepsLedgerOperable(): void
+    /** @return array<string,array{0:string}> */
+    public static function activities(): array
     {
-        $this->withOwnedSource(function (Config $config, string $source, string $target, PDO $server): void {
-            $fixture = $this->savingsGraph();
+        return ['náklad hlavní činnosti' => ['main'], 'náklad hospodářské činnosti s potvrzením' => ['economic']];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('activities')]
+    public function testCloneRewritesSavingsGraphAndKeepsLedgerOperable(string $activity): void
+    {
+        $this->withOwnedSource(function (Config $config, string $source, string $target, PDO $server) use ($activity): void {
+            $fixture = $this->savingsGraph($activity);
             $supplier = $fixture['supplier'];
             $before = $this->graph($server, $source, $supplier);
             self::assertSame(['use', 'reverse_use', 'void', 'restore', 'use'], array_column($before['events'], 'operation'));
@@ -90,14 +97,14 @@ final class NonprofitTaxSavingsArchiveCloneTest extends TestCase
     /**
      * @return array{supplier:int, actor:int, source_id:int, line:int}
      */
-    private function savingsGraph(): array
+    private function savingsGraph(string $activity): array
     {
         $guard = new NonprofitDppoStoredArchiveGuardTest('testStoredHistoricalUseClaimsCapacityAndCanBeReversedWithExactReceipt');
         (new \ReflectionMethod($guard, 'setUp'))->invoke($guard);
         $db = $this->property($guard, 'db');
         $supplier = $this->property($guard, 'supplier');
         $actor = $this->property($guard, 'actor');
-        $fixture = (new \ReflectionMethod($guard, 'savingFixture'))->invoke($guard);
+        $fixture = (new \ReflectionMethod($guard, 'savingFixture'))->invoke($guard, $activity);
         $sourceId = (int) $fixture['source']['source']['id'];
         $owner = new NonprofitTaxSavingsService($db);
 
@@ -143,6 +150,10 @@ final class NonprofitTaxSavingsArchiveCloneTest extends TestCase
             'cost_capacity_hash' => NonprofitTaxRules::hash($capacity),
             'cost_capacity' => $capacity,
         ];
+        if ($row['activity'] === 'economic') {
+            $input += ['nonbusiness_confirmed' => true, 'nonbusiness_reason' => 'Synthetic nonbusiness club ' . self::MARKER];
+            $proof['nonbusiness_activity'] = ['activity' => 'economic', 'confirmed' => true, 'reason' => $input['nonbusiness_reason']];
+        }
         $plan = ['operation' => 'use', 'source_id' => $source['id'], 'source_hash' => $source['record_hash'], 'head_hash' => $head,
             'period_id' => $fixture['next'], 'cost_line_id' => $fixture['line'], 'amount_cents' => $amount, 'proof' => $proof];
         $request = ['operation' => 'use', 'source_id' => $source['id'], 'input' => $input, 'preview_hash' => NonprofitTaxRules::hash($plan), 'expected_head_hash' => $head];
