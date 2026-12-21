@@ -243,6 +243,37 @@ describe('PeriodClosing.vue - daň z příjmů a odložená daň', () => {
     expect(wrapper.find('[data-test="income-tax-unavailable-fix"]').exists()).toBe(false)
   })
 
+  it('neplatné volby přiznání řeší proklikem do přiznání, ne do posouzení 504', async () => {
+    m.state.mockResolvedValue(makeState())
+    m.incomeTaxPreview.mockResolvedValue(taxPreview({ suggested_amount: null, suggested_source: null, has_finalized_return: false,
+      suggested_unavailable: { code: 'nonprofit_dppo_reduction_invalid', message: 'Synthetic', origin: 'return_inputs' } }))
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    await select(wrapper, 'income_tax')
+    expect(wrapper.find('[data-test="income-tax-unavailable-return-hint"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="income-tax-unavailable-fix"]').exists()).toBe(false)
+    const link = wrapper.findAllComponents({ name: 'RouterLink' }).find(l => l.attributes('data-test') === 'income-tax-unavailable-return')
+    expect(link?.props('to')).toEqual({ name: 'reports-income-tax', query: { year: '2025', type: 'po', tab: 'upravy' } })
+  })
+
+  it('u dopočtu řekne, ze kterých voleb přiznání vychází a proč by je finalizace odmítla', async () => {
+    m.state.mockResolvedValue(makeState())
+    m.incomeTaxPreview.mockResolvedValue(taxPreview({ suggested_source: 'computed_from_ledger', has_finalized_return: false,
+      suggested_inputs: { variant: 'opravne', variant_seq: 0, status: 'draft', problem: { code: 'synthetic', message: 'Synthetic' } } }))
+    let wrapper = mount(PeriodClosing)
+    await flushPromises()
+    await select(wrapper, 'income_tax')
+    expect(wrapper.get('[data-test="income-tax-inputs"]').text()).toBe('accounting.closing.income_tax.inputs_used_draft')
+    expect(wrapper.find('[data-test="income-tax-inputs-problem"]').exists()).toBe(true)
+
+    m.incomeTaxPreview.mockResolvedValue(taxPreview({ suggested_source: 'computed_from_ledger', has_finalized_return: false, suggested_inputs: null }))
+    wrapper = mount(PeriodClosing)
+    await flushPromises()
+    await select(wrapper, 'income_tax')
+    expect(wrapper.get('[data-test="income-tax-inputs"]').text()).toBe('accounting.closing.income_tax.inputs_none')
+    expect(wrapper.find('[data-test="income-tax-inputs-problem"]').exists()).toBe(false)
+  })
+
   it('v roce s převzatou uzávěrkou daň jen potvrdí, nový předpis nenabídne', async () => {
     m.state.mockResolvedValue(makeState({ closing_taken_over: true }))
     m.incomeTaxPreview.mockResolvedValue(taxPreview({ closing_taken_over: true, booked_amount: 691950, booked_outside_wizard: 691950 }))

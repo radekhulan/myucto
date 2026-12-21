@@ -191,7 +191,7 @@ Kontrolují se mimo jiné:
 - informativní upozornění na **splatnou daň z příjmů** (591/341), kterou je nutné zaúčtovat ručně,
 - **vznik plátcovství DPH z obratu** (§ 6 ZDPH) u firmy, která plátcem není: vzniklo-li plátcovství uvnitř období (překročení horního limitu), je to chyba; překročení dolního limitu, kdy plátcovství vzniká až 1. ledna dalšího roku, je jen varování. Hodnotí se ke konci období, ne ke dni spuštění kontrol,
 - **kategorie účetní jednotky** pro povinné přehledy podle § 18 odst. 2 ZoÚ: nejde-li kategorii určit (například nastavení čistého obratu zahrnuje výnosy jen v jednom členění výsledovky), kontroly doběhnou a ohlásí varování s důvodem,
-- **zaúčtovaná daň z příjmů proti spočtené dani**: obrat účtu 591 roku (bez uzavření knih) se porovná s daní, kterou by dnes navrhl krok Daň z příjmů (finalizované přiznání, jinak dopočet z účetnictví). Rozdíl od jedné koruny výš je varování, uzavření knih neblokuje. Dokud krok daně není hotový a nic zaúčtováno není, kontrola jen informuje; ztrátová firma bez daně nevaruje.
+- **zaúčtovaná daň z příjmů proti spočtené dani**: obrat účtu 591 roku (bez uzavření knih) se porovná s daní, kterou by dnes navrhl krok Daň z příjmů (finalizované přiznání, jinak dopočet z účetnictví). Rozdíl od jedné koruny výš je varování, uzavření knih neblokuje. Dokud krok daně není hotový a nic zaúčtováno není, kontrola jen informuje; ztrátová firma bez daně nevaruje. Nejde-li daň spočítat kvůli uloženým volbám přiznání, kontrola varuje a uvede důvod.
 
 **Jak poznáte, že je hotovo:** Kontroly neobsahují žádnou chybu. Při alespoň jedné chybě se u tlačítka zobrazí
 červený štítek **Chyby brání uzavření knih** a krok Uzavření knih zůstane zablokovaný.
@@ -426,7 +426,14 @@ označena varováním (ověřte uznání dluhu nebo stavění lhůty).
 Volitelný krok pro zaúčtování **předpisu splatné daně z příjmů** k rozvahovému dni (**MD 591 / D 341**).
 
 1. V panelu zkontrolujte přednabídnutou částku **Návrh z DPPO přiznání** (z finalizovaného přiznání DPPO téhož roku, pokud existuje a účetnictví se od jeho finalizace nezměnilo tak, aby to změnilo daň; drobný rozdíl výsledku hospodaření bez dopadu na daň panel jen ukáže) a zůstatky účtů 341 (zaplacené zálohy) a 591 před uzávěrkou roku. Odkaz **Report úprav základu daně (podklad)** vede na sestavu jako podklad.
-2. Není-li finalizované přiznání nebo se účetnictví po jeho finalizaci změnilo, aplikace daň dopočte z účetnictví a upozorní, ať ji před zaúčtováním ověříte. Dopočet počítá stejně jako náhled přiznání DPPO: včetně ručních údajů rozpracovaného přiznání (ztráta, dary, slevy) a včetně předpokládaného dopadu kroků uzávěrky, které ještě nejsou zaúčtované. Krok Zásoby jde v rámci 500 až po dani, návrh proto už počítá s konečným stavem zásob podle skladové evidence a po zaúčtování zásob se nezmění. U neziskové organizace (vyhláška 504) se dopočet bere z výpočtu DPPO nad potvrzeným daňovým posouzením; když posouzení chybí nebo zastaralo, panel napíše proč. Případně částku zadejte ručně.
+2. Není-li finalizované přiznání nebo se účetnictví po jeho finalizaci změnilo, aplikace daň dopočte z účetnictví a upozorní, ať ji před zaúčtováním ověříte. Dopočet počítá stejně jako náhled přiznání DPPO: včetně uložených voleb přiznání (ztráta, odpočty, dary, slevy, u vyhlášky 504 také snížení základu daně podle § 20 odst. 7 ZDP) a včetně předpokládaného dopadu kroků uzávěrky, které ještě nejsou zaúčtované. Krok Zásoby jde v rámci 500 až po dani, návrh proto už počítá s konečným stavem zásob podle skladové evidence a po zaúčtování zásob se nezmění. U neziskové organizace (vyhláška 504) se dopočet bere z výpočtu DPPO nad potvrzeným daňovým posouzením; když posouzení chybí nebo zastaralo, panel napíše proč. Případně částku zadejte ručně.
+
+   Panel pod částkou uvádí, ze kterého přiznání volby pocházejí:
+
+   - Bere se poslední varianta řady řádné, opravné, dodatečné, která má uložené volby. Pouhé otevření nové varianty bez uložení nic nemění.
+   - Změnily-li se knihy po finalizaci, použijí se volby finalizovaného přiznání nad aktuálními knihami.
+   - Bez uloženého přiznání se daň počítá bez ztráty, darů a slev. Chcete-li je zahrnout, vyplňte je v přiznání DPPO na záložce **Úpravy a odpočty** a uložte.
+   - Neplatné nebo neúplné volby uzávěrku nezastaví. Panel uvede důvod a tlačítko **Otevřít přiznání DPPO** vede k opravě. Totéž platí pro odečet ztráty, která není v evidenci ztrát.
 3. Zadejte kladnou **Splatnou daň**. U neziskové organizace zvolte, do které **činnosti** daň patří (hlavní nebo hospodářská), protože každý nákladový řádek výkazu 504 nese činnost. Klikněte na **Zaúčtovat daň**. Zápis dostane číslo z řady UZ.
 4. Potvrďte krok.
 
