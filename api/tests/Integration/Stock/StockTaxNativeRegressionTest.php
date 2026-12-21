@@ -476,6 +476,30 @@ final class StockTaxNativeRegressionTest extends StockTestCase
         self::assertSame('0', (string) $xml->Veta6['odp_zocelk']);
     }
 
+    public function testMethodBMonthWithNegativeReducedDeductionAppliesCoefficient(): void
+    {
+        $supplier = $this->createSupplier('double_entry');
+        $this->container->get(VatCoefficientRepository::class)->setProvisionalPercent($supplier, 2099, 40);
+        $this->original($supplier, $this->item($supplier, 'B-NAKUP'), 'reduced');
+        $credit = $this->original($supplier, $this->item($supplier, 'B-DOBROPIS'), 'reduced');
+        $this->db->pdo()->prepare("UPDATE purchase_invoice_items i JOIN purchase_invoices p ON p.id=i.purchase_invoice_id
+            SET i.total_without_vat=-500,i.total_vat=-105,i.total_with_vat=-605,p.issue_date='2099-02-10',p.tax_date='2099-02-10',
+                p.received_at='2099-02-10',p.document_kind='credit_note' WHERE i.id=?")->execute([$credit]);
+        $this->issuedInvoice($supplier, '2099-01-20', 6000);
+        $this->issuedInvoice($supplier, '2099-03-20', 4000, '3');
+
+        $builder = $this->container->get(DphPriznaniBuilder::class);
+        $february = (new \SimpleXMLElement($builder->build($supplier, 2099, 2)['xml']))->DPHDP3;
+        self::assertSame('-105', (string) $february->Veta4['odp_sum_kr']);
+        self::assertSame('-42', (string) $february->Veta5['odp_uprav_kf']);
+        self::assertSame('-42', (string) $february->Veta6['odp_zocelk']);
+        $deduction = 0;
+        foreach (range(1, 12) as $month) {
+            $deduction += (int) (new \SimpleXMLElement($builder->build($supplier, 2099, $month)['xml']))->DPHDP3->Veta6['odp_zocelk'];
+        }
+        self::assertSame((int) round((210 - 105) * 0.6), $deduction);
+    }
+
     public function testQuarterlyLossCancelsEntireReducedPurchaseBeforeRounding(): void
     {
         [$supplier, $warehouse, $item] = $this->company();
