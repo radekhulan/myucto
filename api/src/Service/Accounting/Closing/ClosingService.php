@@ -1475,7 +1475,7 @@ final class ClosingService
                 $allowances = $report['allowances'];
                 $needsNote = $report['review_fingerprint'] !== null || $allowances['review_count'] > 0;
                 if ($allowances['review_count'] > 0 && (mb_strlen($note) < 10 || mb_strlen($note) > 1000)) {
-                    throw new ClosingException('stock_allowance_review_required', 'Doložte posouzení opravných položek po výdeji, vrácení nebo stornu v rozsahu 10 až 1 000 znaků.', 422);
+                    throw new ClosingException('stock_allowance_review_required', 'Doložte posouzení opravných položek po výdeji, vrácení, stornu nebo u zůstatku vedeného mimo evidenci v rozsahu 10 až 1 000 znaků.', 422);
                 }
                 if ($needsNote && (mb_strlen($note) < 10 || mb_strlen($note) > 1000)) {
                     throw new ClosingException('stock_review_required', 'Na účtech pořízení zůstaly vzájemně vyrovnané položky bez přímé vazby. Ověřte je v sestavě Kontrola způsobu A a popište jejich vypořádání (10 až 1 000 znaků).', 409);
@@ -5743,7 +5743,7 @@ final class ClosingService
                     throw new ClosingException('stock_review_stale', 'Vypořádání účtů pořízení se změnilo. Zopakujte kontrolu zásob.', 409);
                 }
                 if ($stock['allowances']['fingerprint'] !== ($review['allowance_fingerprint'] ?? null)) {
-                    throw new ClosingException('stock_allowance_review_stale', 'Podklady k opravným položkám se změnily. Zopakujte kontrolu zásob.', 422);
+                    throw new ClosingException('stock_allowance_review_stale', 'Podklady k opravným položkám se změnily. Zopakujte kontrolu zásob.', 409);
                 }
             }
             $taxAssessment = $this->nonprofitTaxAssessment->closingCheck($supplierId, $periodId, true);

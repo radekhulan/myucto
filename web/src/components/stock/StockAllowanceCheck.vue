@@ -27,7 +27,7 @@ const { t } = useI18n()
       </div>
     </dl>
     <p v-if="report.blocking" class="text-danger-700" role="alert">{{ t('stock.allowance.blocked') }}</p>
-    <p v-if="report.review_count" class="text-warning-800">{{ t('stock.allowance.reassess_hint') }}</p>
+    <p v-if="report.rows.some(row => row.status === 'reassess')" class="text-warning-800">{{ t('stock.allowance.reassess_hint') }}</p>
     <div v-if="Object.keys(report.accounts).length" class="overflow-x-auto">
       <table class="w-full text-right tabular-nums">
         <thead class="text-neutral-600">
@@ -43,10 +43,13 @@ const { t } = useI18n()
             <th scope="row" class="p-2 text-left font-medium">{{ account }}</th>
             <td class="p-2">{{ formatMoney(row.book) }}</td>
             <td class="p-2">{{ formatMoney(row.register) }}</td>
-            <td class="p-2" :class="{ 'text-danger-700': row.difference }">{{ formatMoney(row.difference) }}</td>
+            <td class="p-2" :class="{ 'text-danger-700': row.difference && !row.untracked, 'text-warning-800': row.untracked }">{{ formatMoney(row.difference) }}</td>
           </tr>
         </tbody>
       </table>
+      <p v-if="Object.values(report.accounts).some(row => row.untracked)" class="text-warning-800" data-test="allowance-untracked">
+        {{ t('stock.allowance.untracked_hint') }}
+      </p>
     </div>
     <ul v-if="report.rows.length" class="divide-y border-y border-neutral-200">
       <li v-for="row in report.rows" :key="`${row.stock_item_id}-${row.warehouse_id}-${row.account_code}`" class="space-y-1 py-2">

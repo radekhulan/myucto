@@ -85,6 +85,46 @@ final class StockAllowanceClosingTest extends StockTestCase
         ], $entries->fetchAll(\PDO::FETCH_NUM));
     }
 
+    public function testManualAllowanceBalanceIsReviewedNotBlocking(): void
+    {
+        $supplier = $this->createSupplier('double_entry');
+        $periods = $this->container->get(AccountingPeriodRepository::class);
+        $periods->create($supplier, 2098, '2098-01-01', '2098-12-31');
+        $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($supplier, '2098-01-01');
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_enabled = 1, stock_method = 'A', stock_a_tax = 1 WHERE id = ?")->execute([$supplier]);
+        $pdo->prepare("INSERT INTO stock_accounting_methods (supplier_id, starts_on, method) VALUES (?, '2098-01-01', 'A')")->execute([$supplier]);
+        $this->receiveStock($supplier, $this->warehouse($supplier), $this->item($supplier, 'OP-RUCNE'), '10', 100, '2098-12-20');
+        $this->container->get(PostingService::class)->postDocument($supplier, 'manual', null, [
+            ['account_code' => '559', 'side' => 'debit', 'amount' => 700],
+            ['account_code' => '196', 'side' => 'credit', 'amount' => 700],
+        ], ['entry_date' => '2098-12-31', 'description' => 'Opravná položka převzatá z dřívějšího systému', 'posted_by' => $this->userId]);
+
+        $report = $this->report($supplier, '2098-12-31');
+        self::assertSame(0, $report['blocking']);
+        self::assertSame(1, $report['review_count']);
+        self::assertTrue($report['accounts'][196]['untracked']);
+        self::assertNotNull($report['fingerprint']);
+
+        $pdo->prepare('UPDATE supplier SET stock_a_tax = 0 WHERE id = ?')->execute([$supplier]);
+        $report = $this->report($supplier, '2098-12-31');
+        self::assertSame(0, $report['blocking']);
+        self::assertSame(0, $report['review_count']);
+    }
+
+    public function testLegacyBalanceBesideRegisteredAllowanceIsReviewed(): void
+    {
+        [$supplier] = $this->company();
+        $this->container->get(PostingService::class)->postDocument($supplier, 'manual', null, [
+            ['account_code' => '559', 'side' => 'debit', 'amount' => 700],
+            ['account_code' => '196', 'side' => 'credit', 'amount' => 700],
+        ], ['entry_date' => '2098-12-31', 'description' => 'Převzatá opravná položka', 'posted_by' => $this->userId]);
+        $report = $this->report($supplier, '2098-12-31');
+        self::assertSame(0, $report['blocking']);
+        self::assertSame(1, $report['review_count']);
+        self::assertEquals(['book' => 1400, 'register' => 700, 'difference' => 700, 'untracked' => true], $report['accounts'][196]);
+    }
+
     private function company(): array
     {
         $supplier = $this->createSupplier('double_entry');

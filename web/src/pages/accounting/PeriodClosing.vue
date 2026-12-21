@@ -161,7 +161,7 @@ onActivated(() => { if (state.value?.stock_method === 'A') void load() })
 function handleApiError(e: any) {
   const status = e?.response?.status
   const code = e?.response?.data?.error?.code
-  const stockFinding = ['stock_reconciliation_failed', 'stock_review_required', 'stock_review_stale'].includes(code)
+  const stockFinding = ['stock_reconciliation_failed', 'stock_review_required', 'stock_review_stale', 'stock_allowance_review_required', 'stock_allowance_review_stale'].includes(code)
   if ((status === 409 && !stockFinding) || code === 'version_conflict') {
     toast.error(t('accounting.closing.errors.version_conflict'))
     load()
@@ -172,6 +172,8 @@ function handleApiError(e: any) {
   toast.error(localized && localized !== key
     ? localized
     : (e?.response?.data?.error?.message || t('common.error')))
+  // Nález zásob se řeší v kroku Zásoby (kontrola, poznámka, opakování), tak ho rovnou otevřeme.
+  if (stockFinding && stockRequired.value) selected.value = 'stock'
 }
 
 async function mutate(fn: () => Promise<unknown>, successMsg?: string) {
@@ -200,6 +202,7 @@ const stockReportLink = computed<RouteLocationRaw>(() => ({
   name: 'stock-reports',
   query: { reconciliation: state.value?.period.ends_on, accounting_tab: 'reconciliation' },
 }))
+const stockTaxLink = computed<RouteLocationRaw>(() => ({ name: 'stock-reports', query: { accounting_tab: 'tax' } }))
 const acquisitionSourcesLink = computed<RouteLocationRaw>(() => ({
   name: 'stock-reports',
   query: { reconciliation: state.value?.period.ends_on, accounting_tab: 'reconciliation', reconciliation_section: 'sources' },
@@ -871,6 +874,10 @@ function revertProfitDistribution() {
 // (re-run = in-place rewrite), takže tlačítko slouží i jako „přepočítat náhled".
 // Spouští se VÝHRADNĚ akcí uživatele (žádné auto-run).
 const stockReview = ref('')
+// Při opakované kontrole (změněné podklady) nabídneme poslední uloženou poznámku k úpravě.
+watch(() => stockPayload.value?.review_note, note => {
+  if (note && !stockReview.value) stockReview.value = String(note)
+}, { immediate: true })
 function bookStock() {
   mutate(() => closingApi.runStep(periodId, 'stock', {
     row_version: rowVersion.value, ...(methodA.value ? { note: stockReview.value.trim() } : {}),
@@ -1057,6 +1064,9 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
           </li>
         </ul>
         <p v-if="acquisitionBlocked || acquisitionPrecheck.review_required">{{ t('accounting.closing.stock_preflight.actions') }}</p>
+        <p v-if="acquisitionPrecheck.tax_pending" class="text-warning-800" data-test="closing-stock-tax-pending">
+          {{ t('accounting.closing.stock_preflight.tax_pending', { count: acquisitionPrecheck.tax_pending }) }}
+        </p>
       </template>
       <p v-if="isClosing">{{ t(state.can_abort ? 'accounting.closing.stock_preflight.abort_available' : 'accounting.closing.stock_preflight.abort_blocked') }}</p>
       <div class="flex flex-wrap gap-2">
@@ -1066,6 +1076,9 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
         <RouterLink v-if="auth.canRead('stock') && auth.canRead('purchase_invoices') && (acquisitionBlocked || acquisitionPrecheck.review_required)"
           :to="acquisitionSourcesLink" :class="btnOutline('neutral')">
           <TabIcon name="list" /> {{ t('stock.acquisition.sources') }}
+        </RouterLink>
+        <RouterLink v-if="auth.canRead('stock') && acquisitionPrecheck.tax_pending" :to="stockTaxLink" :class="btnOutline('neutral')">
+          <TabIcon name="deduction" /> {{ t('stock.reports.tab_tax') }}
         </RouterLink>
         <button type="button" :class="btnOutline('neutral')" :disabled="busy || loading" @click="load">
           <TabIcon name="cycle" /> {{ t('stock.cutoff.refresh') }}

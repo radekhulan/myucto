@@ -261,7 +261,7 @@ final class PosReceiptReturns
             JOIN eet_records r ON r.supplier_id=a.supplier_id AND r.payment_event_id=a.payment_event_id
             WHERE a.supplier_id=? AND a.invoice_id IN ($marks) AND r.kind='correction'");
         $stmt->execute([$supplierId, ...$ids]);
-        $priority = array_flip(['confirmed', 'confirmed_warning', 'pending', 'sending', 'retry_wait', 'action_required']);
+        $priority = array_flip(['confirmed', 'external', 'verification_ok', 'confirmed_warning', 'pending', 'sending', 'retry_wait', 'action_required']);
         $amounts = $states = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $record) {
             $id = (int) $record['invoice_id'];

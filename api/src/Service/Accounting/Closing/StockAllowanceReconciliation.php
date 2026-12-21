@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting\Closing;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Stock\StockAccountingFeatures;
 use MyInvoice\Service\Stock\StockValuation;
 use PDO;
 
@@ -80,7 +81,7 @@ final class StockAllowanceReconciliation
         $stmt->execute([$supplierId, $from, $date]);
         $rows = [];
         $registered = $book = [];
-        $blocking = $review = $count = 0;
+        $blocking = $review = $count = $untracked = 0;
         $firstIssue = null;
         $hash = hash_init('sha256');
         while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
@@ -111,9 +112,10 @@ final class StockAllowanceReconciliation
             if ($export !== null) $export('allowance', $row);
             if ($count++ < 100) $rows[] = $row;
         }
+        $tracked = StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'tax');
         foreach ($balances as $line) {
             $code = (string) $line['account_code'];
-            if (str_starts_with($code, '19')) {
+            if (preg_match('/^19[146]/', $code) === 1) {
                 $book[$code] = ($book[$code] ?? 0) - (int) round($line['bal'] * 100);
             }
         }
@@ -125,14 +127,24 @@ final class StockAllowanceReconciliation
             $expected = $registered[$code] ?? 0;
             if ($actual === 0 && $expected === 0) continue;
             $accounts[$code] = ['book' => $actual / 100, 'register' => $expected / 100, 'difference' => ($actual - $expected) / 100];
-            if ($actual !== $expected) $blocking++;
+            if ($actual === $expected || !$tracked) continue;
+            if ($actual > $expected && $expected >= 0) {
+                // Část zůstatku vedená mimo evidenci (převod, ruční zápis): k posouzení s poznámkou, ne blokace.
+                // Evidence bez odpovídajícího zápisu v knize (opačný rozdíl) blokuje dál.
+                $accounts[$code]['untracked'] = true;
+                $review++;
+                hash_update($hash, json_encode(['account' => (string) $code, 'book' => $actual], JSON_THROW_ON_ERROR) . "\n");
+                $untracked++;
+                continue;
+            }
+            $blocking++;
         }
         $gross = array_sum($grossTotals);
         $correction = array_sum($book) / 100;
         return [
             'gross' => $gross, 'correction' => $correction, 'net' => round($gross - $correction, 2),
             'accounts' => $accounts, 'rows' => $rows, 'count' => $count, 'blocking' => $blocking,
-            'review_count' => $review, 'first_issue' => $firstIssue, 'fingerprint' => $count === 0 ? null : hash_final($hash),
+            'review_count' => $review, 'first_issue' => $firstIssue, 'fingerprint' => $count + $untracked === 0 ? null : hash_final($hash),
         ];
     }
 }

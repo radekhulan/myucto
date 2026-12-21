@@ -20485,7 +20485,8 @@
       "movement": "Související skladový pohyb",
       "export_more": "Všechny karty najdete v CSV kontroly zásob.",
       "open_register": "Otevřít evidenci opravných položek",
-      "closing_note": "U karet označených k novému posouzení uveďte doloženou prodejní hodnotu po odečtení nákladů na prodej a odůvodněte zbývající opravnou položku."
+      "closing_note": "U karet označených k novému posouzení uveďte doloženou prodejní hodnotu po odečtení nákladů na prodej a odůvodněte zbývající opravnou položku. U zůstatku 19x vedeného mimo evidenci uveďte jeho původ, například převod z dřívějšího systému nebo číslo ručního zápisu.",
+      "untracked_hint": "Část zůstatku 19x není v evidenci opravných položek (například převod z jiného systému nebo ruční zápis). Uzávěrku neblokuje, v kroku Zásoby ale popište její původ a posouzení."
     },
     "cutoff_evidence": {
       "title": "Podklady k výnosům",
@@ -25609,6 +25610,7 @@
       "abort": "Přerušit uzávěrku",
       "abort_stock_confirm": "Přerušení vrátí účetní období do stavu Otevřené. Skladové koncepty zůstanou uložené, kontrolu zásob bude třeba zopakovat a měsíční zámek zůstane v platnosti.",
       "stock_preflight": {
+        "tax_pending": "Úbytky bez daňového posouzení: {count}. V přiznání k dani z příjmů se přičtou celé. Posuďte je ve Skladu v záložce Daně a opravné položky ještě před zahájením uzávěrky, potom už to nepůjde.",
         "title": "Kontrola pořízení zásob před uzávěrkou",
         "import_running": "Počkejte na dokončení importu zásob a obnovte kontrolu.",
         "balance": "Nejprve vypořádejte zůstatky pořízení.",
@@ -26373,7 +26375,7 @@
       },
       "errors": {
         "stock_acquisition_precheck": "Před zahájením uzávěrky dokončete kontrolu pořízení zásob.",
-        "stock_allowance_review_required": "V kontrole zásob doložte posouzení opravných položek po změně zásoby.",
+        "stock_allowance_review_required": "V kontrole zásob doložte posouzení opravných položek po změně zásoby nebo u zůstatku vedeného mimo evidenci.",
         "stock_allowance_review_stale": "Podklady k opravným položkám se změnily. Zopakujte kontrolu zásob.",
         "version_conflict": "Období mezitím změnil jiný uživatel - data byla znovu načtena.",
         "opening_takeover_mismatch": "Převzaté počáteční stavy dalšího roku nesouhlasí s konečnými stavy - projděte tabulku rozdílů v kroku Otevření nového roku.",

@@ -520,6 +520,14 @@ dokončete vypořádání a kontrolu zopakujte.
   a doložte rozpuštění 700 Kč. U částečného výdeje ověřte nový odhad prodejní
   ceny po odečtení nákladů na prodej. Po vratce nebo stornu posouzení
   zopakujte. Kontrola sama nevytváří zápis o rozpuštění.
+- Zůstatek 19x, který vznikl mimo evidenci opravných položek (převod z jiného
+  systému nebo ruční zápis), uzávěrku neblokuje. V kontrole je označený jako
+  vedený mimo evidenci. V kroku **Zásoby** popište jeho původ a posouzení.
+  Blokuje jen opačný rozdíl, kdy evidence obsahuje opravnou položku bez
+  zápisu v hlavní knize.
+- Když se po kontrole zásob změní podklady, **Uzavřít knihy** vás vrátí
+  do kroku **Zásoby**. Poslední poznámka zůstane předvyplněná, ověřte ji
+  a kontrolu zopakujte.
 - Porovnejte seznam přímé spotřeby se skutečnými zbytky materiálu. U rozdílů
   dohadů založte v detailu případu posouzení včetně dne zjištění a dopadu
   do obou roků. Prověřte také záložku **Přelom období** a stáhněte úplný

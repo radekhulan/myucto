@@ -102,7 +102,7 @@ describe('StockTaxPanel', () => {
       .find(input => input.props('ariaLabel') === 'stock.tax.vat_on')!
     date.vm.$emit('update:modelValue', '2099-02-04')
     await flushPromises()
-    expect(wrapper.get('input[readonly][inputmode=decimal]').element.value).toBe('4')
+    expect((wrapper.get('input[readonly][inputmode=decimal]').element as HTMLInputElement).value).toBe('4')
     await wrapper.findAll('button').find(button => button.text() === 'stock.tax.vat_preview')!.trigger('click')
     await flushPromises()
     expect(mocks.previewVat).toHaveBeenCalledWith(7, 8, expect.objectContaining({

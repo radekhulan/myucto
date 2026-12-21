@@ -96,9 +96,14 @@ final class PosReceiptReturnAction
             return self::forbidden($response);
         }
         try {
-            return Json::ok($response, $this->returns->prepare(SupplierGuard::currentId($request), self::userId($request),
-                (int) $args['id'], $request->getHeaderLine('Idempotency-Key'), $body,
-                EetValues::local($this->clock->now())->format('Y-m-d')));
+            $supplierId = SupplierGuard::currentId($request);
+            $today = EetValues::local($this->clock->now())->format('Y-m-d');
+            $result = $this->returns->prepare($supplierId, self::userId($request),
+                (int) $args['id'], $request->getHeaderLine('Idempotency-Key'), $body, $today);
+            if (($result['status'] ?? null) !== 'paid') {
+                $this->preflight($request, $supplierId, (int) $args['id'], (int) $result['invoice_id'], $body, $today);
+            }
+            return Json::ok($response, $result);
         } catch (QuickReceiptException | EetCommandException $e) {
             return self::failure($response, $e);
         } catch (IdempotencyConflictException $e) {
@@ -159,12 +164,15 @@ final class PosReceiptReturnAction
             if ($prepared['status'] === 'paid') {
                 return Json::ok($response, $this->present($request, $prepared));
             }
+            // Peníze už se na kartu vrátily: dokončení nesmí znovu odmítnout zařízení ani oprávnění,
+            // která platila při spuštění storna na terminálu.
             $now = EetValues::local($this->clock->now());
-            $this->assertOpenDate($supplierId, $now->format('Y-m-d'));
-            $body['device_id'] = $plan['device_id'];
+            $settledDevice = isset($plan['device_id']) ? (int) $plan['device_id'] : null;
         }
 
-        $deviceId = $this->deviceId($request, $supplierId, $receiptId, $channel, $body, $now->format('Y-m-d'));
+        $deviceId = isset($settledDevice)
+            ? ($this->requiresEetDevice($supplierId, $this->returns->detail($supplierId, $receiptId)['invoice_id']) ? $settledDevice : null)
+            : $this->deviceId($request, $supplierId, $receiptId, $channel, $body, $now->format('Y-m-d'));
         if ($channel === 'cash' && $deviceId !== null) {
             $mapped = $this->devices->find($supplierId, $deviceId)['cash_register_id'] ?? null;
             if ($mapped !== null && $mapped !== (int) $prepared['cash_register_id']) {
@@ -209,6 +217,28 @@ final class PosReceiptReturnAction
         }
         $result = $this->returns->prepared($supplierId, $receiptId, $creditId);
         return Json::ok($response, $this->present($request, $result) + ['cash_document_id' => $cashDocumentId]);
+    }
+
+    /**
+     * Stejné kontroly jako při dokončení, ale ještě před fyzickým vyplacením peněz: zařízení
+     * a oprávnění k opravě EET, pokladna a povolené vyplacení a otevřené období. Vratku kartou
+     * přes terminál kontroluje krok `start` před spuštěním storna na terminálu.
+     */
+    private function preflight(Request $request, int $supplierId, int $receiptId, int $creditId, array $body, string $today): void
+    {
+        $prepared = $this->returns->prepared($supplierId, $receiptId, $creditId);
+        if ($prepared['status'] === 'paid' || ($prepared['channel'] === 'card_terminal'
+            && $this->reversals->plan($supplierId, $receiptId, $creditId) !== null)) {
+            return;
+        }
+        $this->assertOpenDate($supplierId, $today);
+        if (isset($body['device_id'])) {
+            $this->deviceId($request, $supplierId, $receiptId, $prepared['channel'], $body, $today);
+        } elseif ($prepared['channel'] !== 'bank_transfer'
+            && $this->requiresEetDevice($supplierId, $this->returns->detail($supplierId, $receiptId)['invoice_id'])
+            && !RequestAuthorization::allows($request, 'eet.correct', AccessLevel::WRITE)) {
+            throw new QuickReceiptException('forbidden', 'K vrácení evidované tržby chybí oprávnění oprav EET.', 403);
+        }
     }
 
     private function deviceId(Request $request, int $supplierId, int $receiptId, string $channel, array $body, string $today): ?int

@@ -230,7 +230,9 @@ final class StockTaxAssessmentService
                 $proof += $this->giftValue($supplierId, $doc, $input, $book);
             }
             if ($vatTreatment === 'section77' && $income !== 'nondeductible') {
-                $deductible = $input['vat_expense_deductible'] ?? ($nondeductible === 0 ? true : null);
+                // Náhrada kryje celou škodu včetně vyrovnání DPH, teprve pak je i náklad z DPH daňový (§ 24 odst. 2 písm. l) ZDP).
+                $covered = $income !== 'compensated' || $compAmount >= $book + StockValuation::valueToC((string) $vatAmount);
+                $deductible = $input['vat_expense_deductible'] ?? ($nondeductible === 0 && $covered ? true : null);
                 if (!is_bool($deductible)) {
                     throw new StockException('stock_tax_vat_expense_decision', 'Samostatně posuďte daňovou uznatelnost nákladu z vyrovnání DPH.');
                 }

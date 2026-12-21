@@ -11,7 +11,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { useDemoMode } from '@/composables/useDemoMode'
 import { useChartAccountsForDate } from '@/composables/useChartAccountsForDate'
-import { formatDate, formatMoney } from '@/composables/useFormat'
+import { formatDate, formatDateTime, formatMoney } from '@/composables/useFormat'
 import { appIsoDate, isCalendarIsoDate } from '@/utils/date'
 import ChartAccountSelect from '@/components/accounting/ChartAccountSelect.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
@@ -308,7 +308,7 @@ function downloadProtocol(row: StockTaxProof) {
     .map(([key, value]) => `${t(`stock.tax.protocol_fields.${key}`)}: ${key === 'restricted_goods' ? t(`stock.tax.goods_status.${value}`) : value}`)
   const content = [t('stock.tax.protocol'), doc.doc_number, formatDate(doc.doc_date), doc.warehouse, '', ...fields, '',
     ...doc.items.map(item => `${item.sku} · ${item.name} · ${item.qty} · ${formatMoney(item.value_total)}`), '',
-    `${t('stock.tax.approved_at')}: ${row.approved_at} · ${t('stock.tax.approved_by')}: ${row.approved_by}`,
+    `${t('stock.tax.approved_at')}: ${formatDateTime(row.approved_at)} · ${t('stock.tax.approved_by')}: ${row.approved_by}`,
     ...(row.cancelled_at ? [`${t('stock.tax.cancelled')}: ${row.cancelled_at} · ${row.cancel_reason ?? ''}`] : []),
   ].join('\n')
   const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }))
@@ -357,7 +357,7 @@ onMounted(() => { void load() })
           <li v-for="item in detail.items" :key="item.id">{{ item.sku }} · {{ item.name }} · {{ item.qty }} · {{ formatMoney(item.value_total) }}</li>
         </ul>
         <article v-for="row in detail.history" :key="row.id" class="space-y-2 border-t border-neutral-200 pt-2 text-sm">
-          <p class="font-medium">{{ t(row.cancelled_at ? 'stock.tax.cancelled' : 'stock.tax.approved') }} · {{ row.approved_at }}</p>
+          <p class="font-medium">{{ t(row.cancelled_at ? 'stock.tax.cancelled' : 'stock.tax.approved') }} · {{ formatDateTime(row.approved_at) }}</p>
           <p>{{ t(`stock.tax.income.${row.income_treatment}`) }} · {{ t('stock.tax.nondeductible') }} {{ formatMoney(row.nondeductible) }}</p>
           <p>{{ t(`stock.tax.vat.${row.vat_treatment}`) }}<template v-if="row.vat_amount"> · −{{ formatMoney(row.vat_amount) }} · {{ formatDate(row.vat_on) }}</template></p>
           <p v-if="row.vat_journal_entry_id">{{ t('stock.tax.journal_entry') }} #{{ row.vat_journal_entry_id }}</p>

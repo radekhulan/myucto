@@ -83,10 +83,14 @@ final class NonDeductibleCostsService
         return "(t.income_treatment='nondeductible' OR JSON_VALUE(t.proof,'$.vat_expense_deductible')=0)";
     }
 
-    public function excludeStockAddbackSuggestions(): string
+    public function excludeStockAddbackSuggestions(?int $supplierId = null): string
     {
         if (!$this->db->hasTable('stock_tax_assessments')) return '';
         $issue = self::stockIssuePredicate();
+        if ($supplierId !== null && !$this->stockTaxEnabled($supplierId)) {
+            $issue .= " AND EXISTS (SELECT 1 FROM stock_tax_assessments ta WHERE ta.supplier_id=d.supplier_id
+                AND ta.active_document_id=d.id AND ta.accounting_revision=d.accounting_revision AND ta.cancelled_at IS NULL)";
+        }
         $dated = $this->db->hasTable('stock_dated_cost_breakdown') ? "
             AND NOT EXISTS (
                 SELECT 1 FROM stock_dated_cost_adjustments j
@@ -106,8 +110,16 @@ final class NonDeductibleCostsService
                 SELECT 1 FROM stock_tax_assessments t
                 WHERE e.source_type='stock_tax_vat' AND t.supplier_id=e.supplier_id AND t.vat_journal_entry_id=e.id
                     AND t.cancelled_at IS NULL
-                    AND " . self::stockVatExpensePredicate() . "
             )$dated";
+    }
+
+    /**
+     * Nedoložený úbytek bez posouzení se přičítá jen firmě s daňovým posouzením zásob. Bez něj
+     * zůstávají skladové výdaje v ř. 40 jen podle daňové uznatelnosti účtu jako před zavedením A.
+     */
+    private function stockTaxEnabled(int $supplierId): bool
+    {
+        return \MyInvoice\Service\Stock\StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'tax');
     }
 
     public function stockAssessmentDifference(int $supplierId, string $startsOn, string $endsOn): float
@@ -134,6 +146,7 @@ final class NonDeductibleCostsService
             WHERE b.supplier_id=s.sid AND b.target_document_id=p.document_id AND b.kind='expense'
                 AND b.entry_date<s.start_on AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL),0)" : '0';
         $prior = "(COALESCE(IF(t.expense_on<s.start_on,t.book_cost,0),0)+$priorDated)";
+        $unassessed = $this->stockTaxEnabled($supplierId) ? 'p.amount' : 'p.already_counted';
         $stmt = $this->db->pdo()->prepare("WITH scope AS (
             SELECT ? AS sid, CAST(? AS DATE) AS start_on, CAST(? AS DATE) AS end_on
         ), period_entries AS (
@@ -161,18 +174,20 @@ final class NonDeductibleCostsService
             SELECT p.document_id,SUM(p.amount) AS amount,SUM(p.already_counted) AS already_counted
             FROM expense_parts p GROUP BY p.document_id
         ), vat_expenses AS (
-            SELECT SUM(IF(a.tax_deductibility='non_deductible',0,IF(l.side='debit',l.signed_amount,-l.signed_amount))) AS difference
+            SELECT SUM(CASE WHEN " . self::stockVatExpensePredicate() . "
+                    THEN IF(a.tax_deductibility='non_deductible',0,IF(l.side='debit',l.signed_amount,-l.signed_amount))
+                    ELSE IF(a.tax_deductibility='non_deductible',-IF(l.side='debit',l.signed_amount,-l.signed_amount),0) END) AS difference
             FROM scope s JOIN stock_tax_assessments t ON t.supplier_id=s.sid AND t.vat_on BETWEEN s.start_on AND s.end_on
             JOIN journal_entries e ON e.supplier_id=t.supplier_id AND e.id=t.vat_journal_entry_id
             JOIN journal_entry_lines l ON l.supplier_id=e.supplier_id AND l.entry_id=e.id
             " . \MyInvoice\Repository\AccountDefinitionRepository::journalJoin($supplierId) . "
             WHERE t.cancelled_at IS NULL AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
                 AND a.account_type='expense' AND a.account_code NOT LIKE '59%'
-                AND " . self::stockVatExpensePredicate() . "
         )
         SELECT COALESCE(SUM(
             CASE
-                WHEN t.id IS NULL OR t.income_treatment='nondeductible' THEN p.amount
+                WHEN t.id IS NULL THEN $unassessed
+                WHEN t.income_treatment='nondeductible' THEN p.amount
                 WHEN t.income_treatment='compensated' THEN
                     GREATEST($prior+p.amount-t.compensation_amount,0) - GREATEST($prior-t.compensation_amount,0)
                 WHEN t.income_treatment='approved_norm' AND t.norm_qty < JSON_VALUE(t.proof,'$.loss_qty') THEN

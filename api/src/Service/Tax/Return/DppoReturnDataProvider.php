@@ -333,7 +333,7 @@ final class DppoReturnDataProvider
         $prefixes = array_keys(self::LIKELY_NONDEDUCTIBLE);
         $likeSql = implode(' OR ', array_fill(0, count($prefixes), 'a.account_code LIKE ?'));
         $params = array_merge([$supplierId, $startsOn, $endsOn, ClosingSourceId::STOCK_SLOT_BASE], array_map(static fn (string $p): string => $p . '%', $prefixes));
-        $stockScope = $this->nonDeductibleCostsService->excludeStockAddbackSuggestions();
+        $stockScope = $this->nonDeductibleCostsService->excludeStockAddbackSuggestions($supplierId);
         $stmt = $this->db->pdo()->prepare(
             "WITH RECURSIVE " . JournalTaxOrigin::cte($supplierId) . " SELECT a.account_code, a.name, a.tax_deductibility,
                     COALESCE(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 0) AS turnover

@@ -85,6 +85,21 @@ final class StockDppoImpactTest extends StockTestCase
         $this->assertDppo($supplier, 2025, 99610, 400, 100010, 21000);
     }
 
+    public function testWithoutStockTaxModuleOnlyAccountDeductibilityCounts(): void
+    {
+        [$supplier, $item] = $this->company();
+        $this->db->pdo()->prepare('UPDATE supplier SET stock_a_tax = 0 WHERE id = ?')->execute([$supplier]);
+        $warehouse = (int) $this->db->pdo()->query('SELECT id FROM warehouses WHERE supplier_id = ' . $supplier)->fetchColumn();
+        $draft = $this->documents->create($supplier, [
+            'doc_type' => 'issue', 'warehouse_id' => $warehouse, 'doc_date' => '2025-01-13',
+            'accounting_purpose' => 'normal_loss', 'description' => 'Přirozený úbytek',
+            'lines' => [['stock_item_id' => $item, 'qty' => '2']],
+        ], $this->userId);
+        $this->documents->post($supplier, (int) $draft['id'], $this->userId);
+        $data = $this->container->get(DppoReturnDataProvider::class)->gather($supplier, 2025);
+        self::assertSame(400.0, $data['non_deductible_costs']);
+    }
+
     public static function vatAccounts(): array
     {
         return [['501.900', false], ['549', true]];
@@ -107,6 +122,59 @@ final class StockDppoImpactTest extends StockTestCase
                 'responsible_person' => 'Jan Vzor', 'evidence_ref' => 'INV-01', 'performed_on' => '2025-01-12', 'time' => '09:45'],
         ], $this->userId);
         $this->assertDppo($supplier, 2025, 99526, 484, 100010, 21000);
+    }
+
+    public static function compensations(): array
+    {
+        return [
+            'náhrada kryje zásobu i DPH' => [484, null, 0.0],
+            'náhrada kryje jen zásobu' => [400, false, 84.0],
+        ];
+    }
+
+    #[DataProvider('compensations')]
+    public function testVatOfCompensatedShortageFollowsCompensationCoverage(int $compensation, ?bool $deductible, float $increase): void
+    {
+        [$supplier, $item, , $issue] = $this->company();
+        $id = $this->purchaseInvoice($supplier, $this->client($supplier), ['issue_date' => '2025-01-10', 'due_date' => '2025-01-25']);
+        $line = $this->purchaseInvoiceItem($id, $item, '10', 100);
+        $this->db->pdo()->prepare("UPDATE purchase_invoice_items SET vat_classification_code='40' WHERE id=?")->execute([$line]);
+        $this->container->get(StockTaxAssessmentService::class)->approve($supplier, (int) $issue['id'], [
+            'accounting_revision' => (int) $issue['accounting_revision'], 'income_treatment' => 'compensated',
+            'compensation_entry_id' => $this->revenue($supplier, 2025, $compensation),
+            'vat_treatment' => 'section77', 'vat_expense_account' => '549',
+            ...($deductible === null ? [] : ['vat_expense_deductible' => $deductible, 'vat_expense_basis' => 'Náhrada nekryje DPH']),
+            'vat_on' => '2025-02-04', 'reason' => 'Manko uhrazené odpovědnou osobou', 'evidence_ref' => 'D-02',
+            'vat_sources' => [['purchase_invoice_item_id' => $line, 'invoice_qty' => '4', 'stock_qty' => '4',
+                'claimed_vat' => '84', 'deduction_until' => '2027-12-31', 'evidence_ref' => 'PF-02']],
+            'protocol' => ['cause' => 'Manko', 'procedure' => 'Přepočet', 'place' => 'Sklad', 'disposition' => 'Náhrada',
+                'responsible_person' => 'Jan Vzor', 'evidence_ref' => 'INV-02', 'performed_on' => '2025-01-12', 'time' => '09:45'],
+        ], $this->userId);
+        $data = $this->container->get(DppoReturnDataProvider::class)->gather($supplier, 2025);
+        self::assertSame($increase, $data['non_deductible_costs']);
+    }
+
+    public function testVatOfPartlyCompensatedShortageNeedsExplicitDecision(): void
+    {
+        [$supplier, $item, , $issue] = $this->company();
+        $id = $this->purchaseInvoice($supplier, $this->client($supplier), ['issue_date' => '2025-01-10', 'due_date' => '2025-01-25']);
+        $line = $this->purchaseInvoiceItem($id, $item, '10', 100);
+        $this->db->pdo()->prepare("UPDATE purchase_invoice_items SET vat_classification_code='40' WHERE id=?")->execute([$line]);
+        try {
+            $this->container->get(StockTaxAssessmentService::class)->approve($supplier, (int) $issue['id'], [
+                'accounting_revision' => (int) $issue['accounting_revision'], 'income_treatment' => 'compensated',
+                'compensation_entry_id' => $this->revenue($supplier, 2025, 400),
+                'vat_treatment' => 'section77', 'vat_expense_account' => '549',
+                'vat_on' => '2025-02-04', 'reason' => 'Manko uhrazené odpovědnou osobou', 'evidence_ref' => 'D-03',
+                'vat_sources' => [['purchase_invoice_item_id' => $line, 'invoice_qty' => '4', 'stock_qty' => '4',
+                    'claimed_vat' => '84', 'deduction_until' => '2027-12-31', 'evidence_ref' => 'PF-03']],
+                'protocol' => ['cause' => 'Manko', 'procedure' => 'Přepočet', 'place' => 'Sklad', 'disposition' => 'Náhrada',
+                    'responsible_person' => 'Jan Vzor', 'evidence_ref' => 'INV-03', 'performed_on' => '2025-01-12', 'time' => '09:45'],
+            ], $this->userId);
+            self::fail('Náhrada bez DPH nesmí sama rozhodnout o uznatelnosti nákladu z vyrovnání DPH.');
+        } catch (StockException $error) {
+            self::assertSame('stock_tax_vat_expense_decision', $error->errorCode);
+        }
     }
 
     public static function prices(): array

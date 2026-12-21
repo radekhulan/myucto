@@ -20485,7 +20485,8 @@
       "movement": "Related stock movement",
       "export_more": "The inventory reconciliation CSV includes all items.",
       "open_register": "Open the allowance register",
-      "closing_note": "For items flagged for reassessment, record the supported selling value less selling costs and explain the remaining allowance."
+      "closing_note": "For items flagged for reassessment, record the supported selling value less selling costs and explain the remaining allowance. For a 19x balance kept outside the register, state its origin, for example a migration from a previous system or the manual entry number.",
+      "untracked_hint": "Part of the 19x balance is not in the allowance register (for example a migration or a manual entry). It does not block closing, but describe its origin and assessment in the Inventory step."
     },
     "cutoff_evidence": {
       "title": "Revenue evidence",
@@ -25609,6 +25610,7 @@
       "abort": "Abort closing",
       "abort_stock_confirm": "Aborting returns the accounting period to Open. Stock drafts are preserved, the inventory check must be repeated, and the monthly lock stays in effect.",
       "stock_preflight": {
+        "tax_pending": "Losses without tax assessment: {count}. They are added back in full in the income tax return. Assess them in Stock, tab Taxes and allowances, before you start closing; it is not possible afterwards.",
         "title": "Inventory acquisition check before closing",
         "import_running": "Wait for the stock import to finish and reload the check.",
         "balance": "Settle the outstanding acquisition balances first.",
@@ -26373,7 +26375,7 @@
       },
       "errors": {
         "stock_acquisition_precheck": "Complete the inventory acquisition check before starting the closing.",
-        "stock_allowance_review_required": "Document the reassessment of allowances after stock movements in the inventory check.",
+        "stock_allowance_review_required": "Document the reassessment of allowances after stock movements or for a balance kept outside the register in the inventory check.",
         "stock_allowance_review_stale": "The data for inventory allowances changed. Repeat the inventory check.",
         "version_conflict": "The period was modified by another user — data has been reloaded.",
         "opening_takeover_mismatch": "The taken-over opening balances of the next year do not match the closing balances — review the differences table in the Open the new year step.",

@@ -276,6 +276,8 @@ function fillAvailable() {
 
 function isRejected(issue: unknown) {
   const status = isAxiosError(issue) ? issue.response?.status : undefined
+  // Souběžné dokončení stejné vratky ještě běží, výsledek tedy není známý.
+  if (isAxiosError(issue) && issue.response?.data?.error?.code === 'pos_return_busy') return false
   return status !== undefined && status >= 400 && status < 500 && ![408, 425, 429].includes(status)
 }
 
@@ -318,6 +320,7 @@ async function prepare(draft?: PendingDraft) {
           items: lines.value,
           channel,
           ...(channel === 'cash' ? { cash_register_id: register.value } : {}),
+          ...(props.deviceId ? { device_id: props.deviceId } : {}),
         },
       }
       writePending(attempt)

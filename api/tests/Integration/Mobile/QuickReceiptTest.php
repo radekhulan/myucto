@@ -1915,6 +1915,50 @@ final class QuickReceiptTest extends TestCase
         self::assertSame(403, $action->detail($token, new Psr7Response(), ['id' => (string) $first['id']])->getStatusCode());
     }
 
+    public function testPosReturnIsRefusedBeforePayoutWhenDeviceOrPeriodBlocksCompletion(): void
+    {
+        $shifts = $this->container->get(PosShiftService::class);
+        $shifts->open($this->supplierId, $this->registerId, $this->deviceId, $this->userId, 'preflight-shift', '25.00');
+        $this->db->pdo()->prepare('UPDATE supplier SET allow_refund_invoices = 1 WHERE id = ?')->execute([$this->supplierId]);
+        $sale = $this->json($this->post($this->cashBody(), 'pos-return-preflight-sale'));
+        $action = $this->container->get(PosReceiptReturnAction::class);
+        $args = ['id' => (string) $sale['receipt_id']];
+        $summary = $this->json($action->detail($this->request('GET'), new Psr7Response(), $args));
+        $body = ['items' => [['id' => $summary['items'][0]['id'], 'quantity' => '1']], 'channel' => 'cash',
+            'cash_register_id' => $this->registerId, 'device_id' => $this->deviceId];
+
+        $this->db->pdo()->prepare('UPDATE eet_devices SET active = 0 WHERE supplier_id = ? AND id = ?')->execute([$this->supplierId, $this->deviceId]);
+        $refused = $action->prepare($this->request('POST', $body, ['Idempotency-Key' => 'pos-return-preflight']), new Psr7Response(), $args);
+        self::assertSame(422, $refused->getStatusCode(), (string) $refused->getBody());
+        self::assertSame(1, $this->rows('cash_documents'));
+        self::assertSame(1, $this->rows('eet_records'));
+
+    }
+
+    public function testPosReturnIsRefusedBeforePayoutInLockedPeriod(): void
+    {
+        $shifts = $this->container->get(PosShiftService::class);
+        $shifts->open($this->supplierId, $this->registerId, $this->deviceId, $this->userId, 'preflight-lock-shift', '25.00');
+        $this->db->pdo()->prepare('UPDATE supplier SET allow_refund_invoices = 1 WHERE id = ?')->execute([$this->supplierId]);
+        $sale = $this->json($this->post($this->cashBody(), 'pos-return-preflight-lock-sale'));
+        $action = $this->container->get(PosReceiptReturnAction::class);
+        $args = ['id' => (string) $sale['receipt_id']];
+        $summary = $this->json($action->detail($this->request('GET'), new Psr7Response(), $args));
+        $body = ['items' => [['id' => $summary['items'][0]['id'], 'quantity' => '1']], 'channel' => 'cash',
+            'cash_register_id' => $this->registerId, 'device_id' => $this->deviceId];
+        $this->db->pdo()->prepare('INSERT INTO accounting_supplier_settings (supplier_id, locked_until) VALUES (?, ?)
+            ON DUPLICATE KEY UPDATE locked_until = VALUES(locked_until)')->execute([$this->supplierId, '2099-12-31']);
+        // Prodej výše si stav dne uložil do mezipaměti služby. V provozu má každý požadavek vlastní instanci.
+        $locks = $this->container->get(\MyInvoice\Service\Accounting\DocumentLockService::class);
+        foreach (['cache', 'lockedUntilCache'] as $property) {
+            (new \ReflectionProperty($locks, $property))->setValue($locks, []);
+        }
+        $locked = $action->prepare($this->request('POST', $body, ['Idempotency-Key' => 'pos-return-preflight-lock']), new Psr7Response(), $args);
+        self::assertSame(409, $locked->getStatusCode(), (string) $locked->getBody());
+        self::assertSame('period_closed', $this->json($locked)['error']['code']);
+        self::assertSame(1, $this->rows('cash_documents'));
+    }
+
     public function testPosPartialCashReturnCreatesOneCreditNoteCashExpenseAndNegativeSale(): void
     {
         $shifts = $this->container->get(PosShiftService::class);

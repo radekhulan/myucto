@@ -961,7 +961,7 @@ export interface StockAllowanceCheck {
   gross: number
   correction: number
   net: number
-  accounts: Record<string, { book: number; register: number; difference: number }>
+  accounts: Record<string, { book: number; register: number; difference: number; untracked?: boolean }>
   count: number
   blocking: number
   review_count: number

@@ -1173,6 +1173,14 @@ Připravte podklady k dani z příjmů a samostatně rozhodněte o DPH.
 4. Před dokončením přiznání projděte i nevyřízená posouzení. Nepodložené
    náklady na dotčené úbytky aplikace předběžně vyloučí. U doloženého manka
    400 Kč s náhradou 350 Kč ve stejném období zkontrolujte nedaňových 50 Kč.
+   Posouzení dokončete ještě před zahájením uzávěrky, v uzavíraném období už
+   je změnit nejde. Uzávěrka na neposouzené úbytky upozorní a odkáže sem.
+   Bez zapnutého daňového posouzení zásob se úbytky v přiznání řídí jen
+   daňovou uznatelností účtu.
+5. U vyrovnání odpočtu podle § 77 ZDPH posuďte zvlášť i náklad z DPH. Náhrada
+   400 Kč pokryje manko 400 Kč, ale ne vyrovnání DPH 84 Kč. Aplikace pak
+   rozhodnutí o uznatelnosti DPH nepředvyplní a vyžádá si ho. Za uznatelný ho
+   předvyplní jen tehdy, když náhrada pokryje zásobu i DPH.
    Zdražení o 80 Kč znamená přezkum 130 Kč. Ověřte rozdíl v podkladech
    DPPO nebo DPFO, původní protokol a návaznou opravu. Nepřičítejte částku
    podruhé jen proto, že nákladový účet je už označený jako nedaňový.

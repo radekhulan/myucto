@@ -114,6 +114,7 @@ export interface PosReceiptReturnRequest {
   items: Array<{ id: number; quantity: string }>
   channel: PosReturnChannel
   cash_register_id?: number
+  device_id?: number
 }
 
 export interface PosCatalogCategory {

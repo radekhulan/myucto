@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Accounting\Closing;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\ClosingRepository;
 use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\Stock\StockAccountingFeatures;
 use MyInvoice\Service\Stock\StockWarehouseAnalytics;
 use PDO;
 
@@ -52,7 +53,26 @@ final class StockAccountingReconciliation
             $codes[] = substr($counter, 0, 3);
         }
         [, $fingerprint] = $this->openItems($supplierId, (string) $period['starts_on'], $date, $codes, null);
-        return ['import_running' => false, 'pending' => $this->acquisitionBalances($balances, $codes), 'review_required' => $fingerprint !== null];
+        return ['import_running' => false, 'pending' => $this->acquisitionBalances($balances, $codes), 'review_required' => $fingerprint !== null,
+            'tax_pending' => $this->taxPending($supplierId, (string) $period['starts_on'], $date)];
+    }
+
+    /**
+     * Úbytky bez daňového posouzení. V DPPO se přičtou celé a po zahájení uzávěrky už je posoudit
+     * nejde, proto na ně upozorníme předem (stejná podmínka jako `stock_tax_pending` v kontrole přiznání).
+     */
+    private function taxPending(int $supplierId, string $from, string $to): int
+    {
+        if (!StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'tax')) {
+            return 0;
+        }
+        $stmt = $this->db->pdo()->prepare("SELECT COUNT(*) FROM stock_documents d
+            LEFT JOIN stock_tax_assessments a ON a.supplier_id=d.supplier_id AND a.active_document_id=d.id AND a.accounting_revision=d.accounting_revision
+            WHERE d.supplier_id=? AND d.status='posted' AND d.doc_date BETWEEN ? AND ? AND d.doc_type='issue'
+                AND d.journal_entry_id IS NOT NULL AND a.id IS NULL
+                AND (d.origin='inventory' OR d.accounting_purpose IN ('shortage','damage','disposal','donation','normal_loss'))");
+        $stmt->execute([$supplierId, $from, $to]);
+        return (int) $stmt->fetchColumn();
     }
 
     private function acquisitionBalances(array $balances, array $codes): array
