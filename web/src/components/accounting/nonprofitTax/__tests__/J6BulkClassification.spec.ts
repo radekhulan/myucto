@@ -57,6 +57,53 @@ describe('J6 bulk classification', () => {
     expect(w.emitted('applied')).toHaveLength(1)
   })
 
+  it('explains a preview that would not complete any line', async () => {
+    api.classificationPreview.mockResolvedValue(preview({ line_count: 0, untouched_lines: 2 }))
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=bulk-value-activity_kind]').setValue('30')
+    expect(w.find('[data-test=bulk-nothing]').exists()).toBe(false)
+    await w.get('[data-test=bulk-preview]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test=bulk-nothing]').text()).toBe('nonprofitTaxJ6.bulk.nothing')
+    expect(w.find('[data-test=bulk-apply]').exists()).toBe(false)
+  })
+
+  it('cannot be closed while the decision is being written', async () => {
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=bulk-value-tax_regime]').setValue('20')
+    await w.get('[data-test=bulk-preview]').trigger('click')
+    await flushPromises()
+    await w.get('[data-test=bulk-reason]').setValue('Synthetic reason')
+    await w.get('[data-test=bulk-confirm]').setValue(true)
+    let refuse!: (value: unknown) => void
+    api.classificationApply.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject }))
+    await w.get('[data-test=bulk-apply]').trigger('click')
+    expect(w.get('[data-test=bulk-close]').attributes('disabled')).toBeDefined()
+    expect(w.emitted('running')).toEqual([[true]])
+    refuse(new Error('timeout'))
+    await flushPromises()
+    expect(w.get('[data-test=bulk-close]').attributes('disabled')).toBeUndefined()
+    expect(w.emitted('running')).toEqual([[true], [false]])
+  })
+
+  it.each([[undefined, 1], [504, 1], [409, 0]] as const)('reports an unknown result of the write (status %s)', async (status, count) => {
+    api.classificationApply.mockRejectedValue(status ? { response: { status, data: {} } } : new Error('Network Error'))
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=bulk-value-tax_regime]').setValue('20')
+    await w.get('[data-test=bulk-preview]').trigger('click')
+    await flushPromises()
+    await w.get('[data-test=bulk-reason]').setValue('Synthetic reason')
+    await w.get('[data-test=bulk-confirm]').setValue(true)
+    await w.get('[data-test=bulk-apply]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test=bulk-error]').exists()).toBe(true)
+    expect(w.emitted('uncertain') ?? []).toHaveLength(count)
+    expect(w.emitted('applied')).toBeUndefined()
+  })
+
   it('marks the preview stale when the filter changes and does not offer applying it', async () => {
     const w = render()
     await flushPromises()

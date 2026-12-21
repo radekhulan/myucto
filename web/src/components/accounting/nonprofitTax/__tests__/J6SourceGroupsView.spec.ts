@@ -14,7 +14,7 @@ vi.mock('../J6GroupDecisionPanel.vue', async () => {
   const { defineComponent: define, h: render } = await import('vue')
   return { default: define({
     name: 'PanelStub',
-    props: ['group', 'declaredCohorts', 'editable', 'busy'], emits: ['close', 'written', 'changed', 'failed', 'running'],
+    props: ['group', 'declaredCohorts', 'editable', 'busy'], emits: ['close', 'written', 'changed', 'failed', 'running', 'declare-activity'],
     setup: props => () => render('div', { 'data-test': 'panel-stub', 'data-group': (props.group as { key: string }).key, 'data-rows': (props.group as { rows: number }).rows,
       'data-cohorts': JSON.stringify(props.declaredCohorts) }),
   }) }
@@ -215,5 +215,15 @@ describe('J6SourceGroups', () => {
     wrapper.findComponent({ name: 'PanelStub' }).vm.$emit('written', { draft: { id: 11, revision_no: 5 } }, true, 3)
     await flushPromises()
     expect(mocks.toast).toHaveBeenCalledWith('nonprofitTaxJ6.groups.writtenLeft {"count":3}')
+  })
+
+  it('closes the group panel and passes on the request to document the activity type', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await all(wrapper, 'group-row')[0]!.find('[data-test="group-decide"]').trigger('click')
+    wrapper.getComponent({ name: 'PanelStub' }).vm.$emit('declare-activity')
+    await flushPromises()
+    expect(wrapper.find('[data-test="panel-stub"]').exists()).toBe(false)
+    expect(wrapper.emitted('declare-activity')).toHaveLength(1)
   })
 })

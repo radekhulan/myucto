@@ -26,10 +26,19 @@ const interest: J6DecisionTitleFields = { top: { ...top, deductible_cents: { ...
 const withheld: J6DecisionTitleFields = { top: { ...top, deductible_cents: { ...off, type: 'cents' },
   final_method: { required: true, allowed: true, type: 'enum', values: ['return', 'final_withholding'] } }, facts: [
   { key: 'gross_interest_cents', type: 'cents', required: true, requires: { final_method: 'final_withholding' } }] }
+// Úrok VPP s úzkým základem: údaje na řádek jen mimo nadační jistinu.
+const endowment: J6DecisionTitleFields = { ...interest, facts: [{ key: 'foundation_endowment', type: 'boolean', required: true },
+  ...interest.facts.map(field => ({ ...field, requires: { foundation_endowment: false } }))] }
+// Úrok podle schématu serveru (NonprofitTaxDecisionSchema::collectionInterest): údaje na řádek, jen když úrok není z veřejné sbírky.
+const collection = (requires: Record<string, boolean>): J6DecisionTitleFields => ({ ...interest, facts: [{ key: 'public_collection', type: 'boolean', required: false, requires },
+  { key: 'public_collection_purpose', type: 'boolean', required: true, requires: { ...requires, public_collection: true }, values: [true] },
+  ...interest.facts.map(field => ({ ...field, when: [{ requires: { ...requires, public_collection: null }, required: true },
+    { requires: { ...requires, public_collection: false }, required: true }] }))] })
 const membership: J6DecisionTitleFields = { top: { ...top, deductible_cents: { ...off, type: 'cents' } }, facts: [{ key: 'qualifying_membership', type: 'boolean', required: true }] }
 const kindSchema = (titles: string[], fields: Record<string, J6DecisionTitleFields>) => ({ titles, title_fields: fields })
 const schema = {
-  revenue: kindSchema(['membership', 'bank_interest', 'withheld_interest'], { membership, bank_interest: interest, withheld_interest: withheld }),
+  revenue: kindSchema(['membership', 'bank_interest', 'withheld_interest', 'endowment_interest', 'svj_interest', 'narrow_interest'], { endowment_interest: endowment,
+    svj_interest: collection({}), narrow_interest: collection({ foundation_endowment: false }), membership, bank_interest: interest, withheld_interest: withheld }),
   expense: kindSchema(['cost', 'excluded_cost'], { cost, excluded_cost: excluded }),
   fund_release: kindSchema([], {}), receipt: kindSchema([], {}), fund_decrease: kindSchema([], {}), svj_owner: { ...kindSchema([], {}), by_legal_basis: {} },
 } as J6DecisionSchema
@@ -555,6 +564,45 @@ describe('J6GroupDecisionPanel', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
+  it.each(['period', 'unmount', 'both'] as const)('tells that the write left meanwhile did not finish (%s)', async (leave) => {
+    const report = vi.fn()
+    const leaveReport = vi.fn(() => report)
+    const wrapper = render({ leaveReport })
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    let refuse!: (value: unknown) => void
+    mocks.patchDecisions.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject }))
+    expect(leaveReport).not.toHaveBeenCalled()
+    await find(wrapper, 'group-write').trigger('click')
+    // Období hlášky se bere na začátku zápisu, ne až po odchodu.
+    expect(leaveReport).toHaveBeenCalledTimes(1)
+    if (leave !== 'unmount') await wrapper.setProps({ periodId: 8 } as never)
+    if (leave !== 'period') wrapper.unmount()
+    refuse(new Error('timeout'))
+    await flushPromises()
+    // Příčina zůstane: po výpadku spojení server dávku mohl zapsat.
+    expect(report.mock.calls).toEqual([['nonprofitTaxJ6.groups.leftUnfinished {"group":"501000","written":0,"total":2} timeout']])
+    expect(wrapper.emitted('written')).toBeUndefined()
+    expect(wrapper.emitted('failed')).toBeUndefined()
+    expect(mocks.getDraft).not.toHaveBeenCalled()
+  })
+
+  it('does not report a write that finished after leaving the page', async () => {
+    const report = vi.fn()
+    const wrapper = render({ leaveReport: () => report })
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    let accept!: (value: unknown) => void
+    mocks.patchDecisions.mockImplementationOnce(() => new Promise(resolve => { accept = resolve }))
+    await find(wrapper, 'group-write').trigger('click')
+    wrapper.unmount()
+    accept({ draft: { id: 11, revision_no: 5 } })
+    await flushPromises()
+    expect(report).not.toHaveBeenCalled()
+  })
+
   it('reports a stale source to the workspace', async () => {
     const stale = { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_source_stale' } } } }
     mocks.sourceGroupRows.mockRejectedValue(stale)
@@ -563,5 +611,70 @@ describe('J6GroupDecisionPanel', () => {
     await find(wrapper, 'group-check').trigger('click')
     await flushPromises()
     expect(wrapper.emitted('failed')).toEqual([[stale]])
+  })
+
+  it('marks titles decided only row by row already in the title list', async () => {
+    const wrapper = render({ group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) })
+    const label = (code: string) => find(wrapper, 'group-title').get(`option[value="${code}"]`).text()
+    expect(label('bank_interest')).toBe('nonprofitTaxJ6.groups.titlePerRow {"title":"bank_interest"}')
+    // Úrok z nadační jistiny skupinou rozhodnout jde, označení od toho nesmí odradit.
+    expect(label('endowment_interest')).toBe('nonprofitTaxJ6.groups.titleMostlyPerRow {"title":"endowment_interest"}')
+    // Stejně tak úrok z prostředků veřejné sbírky; podmínky pole nese `when`, ne `requires`.
+    expect(label('svj_interest')).toBe('nonprofitTaxJ6.groups.titleMostlyPerRow {"title":"svj_interest"}')
+    expect(label('narrow_interest')).toBe('nonprofitTaxJ6.groups.titleMostlyPerRow {"title":"narrow_interest"}')
+    expect(label('membership')).toBe('membership')
+    // Údaj na řádek vyvolá až zvolený způsob zdanění: s jiným způsobem skupinu rozhodnout jde.
+    expect(label('withheld_interest')).toBe('withheld_interest')
+  })
+
+  it('moves to the first missing field when the template cannot be checked yet', async () => {
+    const scroll = vi.fn()
+    mockScroll(scroll)
+    const wrapper = mount(J6GroupDecisionPanel, { attachTo: document.body, props: { supplierId: 22, periodId: 7, draft: { id: 11, revision_no: 4 }, schema,
+      group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }), declaredCohorts: [], label: '602000', editable: true, busy: false } as never })
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(find(wrapper, 'group-title').element)
+    await find(wrapper, 'group-title').setValue('membership')
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(find(wrapper, 'fact-qualifying_membership').element)
+    await find(wrapper, 'fact-qualifying_membership').setValue('true')
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(find(wrapper, 'decision-evidence').element)
+    expect(scroll).toHaveBeenCalledTimes(3)
+    expect(mocks.sourceGroupCheck).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('does not offer documenting for a group without an activity type', async () => {
+    mocks.sourceGroupCheck.mockResolvedValue({ revision: 4, checked: 2, refused: 2, decisions: [],
+      errors: [{ source_id: 'line:1', code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic refusal', field: 'activity_kind_id' }] })
+    const wrapper = render({ group: group({ activity_kind_id: null, key: 'expense|41|main||subject' }) })
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-check-error').exists()).toBe(true)
+    expect(find(wrapper, 'group-declare-activity').exists()).toBe(false)
+  })
+
+  it('names an undocumented activity type in words and leads to documenting it', async () => {
+    const refusal = (field: string) => ({ revision: 4, checked: 2, refused: 2, decisions: [],
+      errors: [{ source_id: 'line:1', code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic refusal', field }] })
+    mocks.sourceGroupCheck.mockResolvedValueOnce(refusal('evidence')).mockResolvedValueOnce(refusal('activity_kind_id'))
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-declare-activity').exists()).toBe(false)
+    await find(wrapper, 'decision-evidence').setValue('Other synthetic evidence')
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    const error = find(wrapper, 'group-check-error').text()
+    expect(error).toContain('nonprofitTaxJ6.activityKind')
+    expect(error).not.toContain('activity_kind_id')
+    await find(wrapper, 'group-declare-activity').trigger('click')
+    expect(wrapper.emitted('declare-activity')).toHaveLength(1)
   })
 })

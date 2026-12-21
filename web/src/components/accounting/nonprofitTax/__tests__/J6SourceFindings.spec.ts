@@ -9,7 +9,7 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => auth.wr
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key} ${JSON.stringify(params)}` : key, locale: { value: 'cs' } }) }))
 
 const RouterLink = { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' }
-const Bulk = { props: ['supplierId', 'periodId', 'account'], emits: ['applied', 'close'], template: '<div data-test="bulk-stub" :data-account="account ?? \'\'" @click="$emit(\'applied\', {})" />' }
+const Bulk = { props: ['supplierId', 'periodId', 'account'], emits: ['applied', 'close', 'running', 'uncertain'], template: '<div data-test="bulk-stub" :data-account="account ?? \'\'" @click="$emit(\'applied\', {})" />' }
 const summary = {
   source: { header: {}, input_hash: 'h', root_hash: 'r', row_count: 40, finding_count: 5, chunk_count: 1 },
   line_count: 3,
@@ -24,9 +24,16 @@ const line = (over: Record<string, unknown> = {}) => ({ line_id: 11, entry_id: 2
   source_settlement_doc_type: null, source_settlement_doc_id: null,
   document_no: 'SYN-1', description: 'Synthetic operation', ...over })
 
-async function openGroup(w: ReturnType<typeof render>) {
-  await w.get('[data-test=source-findings-load]').trigger('click')
+type Exposed = { showAll: () => Promise<void>; totals: { lines: number; rows: number } | null; rowsShown: boolean; held: boolean; loading: boolean }
+const exposed = (w: ReturnType<typeof render>) => w.vm as unknown as Exposed
+/** „Zobrazit řádky“ v hlavičce plochy. */
+async function showAll(w: ReturnType<typeof render>) {
+  void exposed(w).showAll()
   await flushPromises()
+}
+async function openGroup(w: ReturnType<typeof render>) {
+  await showAll(w)
+  api.sourceFindingLines.mockClear()
   await w.findAll('[data-test=source-finding-show]')[0]!.trigger('click')
   await flushPromises()
 }
@@ -39,6 +46,8 @@ beforeEach(() => {
   vi.resetAllMocks()
   auth.write = true
   api.sourceFindings.mockResolvedValue(summary)
+  // První volání je seznam všech řádků po „Zobrazit řádky“; testy skupin řadí své odpovědi až za něj.
+  api.sourceFindingLines.mockResolvedValueOnce({ rows: [], after: null })
 })
 
 describe('J6 source findings', () => {
@@ -53,15 +62,14 @@ describe('J6 source findings', () => {
     const w = render()
     await flushPromises()
     expect(api.sourceFindings).not.toHaveBeenCalled()
-    await w.get('[data-test=source-findings-load]').trigger('click')
-    await flushPromises()
+    await showAll(w)
     expect(api.sourceFindings).toHaveBeenCalledWith(1, 7)
     const groups = w.findAll('[data-test=source-finding-group]')
     expect(groups).toHaveLength(2)
     expect(groups[0]!.text()).toContain('518 Synthetic services')
     expect(groups[0]!.text()).toContain('nonprofitTax.findings.missing_activity_kind')
     expect(groups[1]!.text()).toContain('602')
-    expect(w.get('[data-test=source-findings-total]').text()).toContain('"lines":3')
+    expect(exposed(w).totals).toEqual({ lines: 3, rows: 40 })
     // Úzká obrazovka má stejné skupiny jako karty.
     expect(w.findAll('[data-test=source-finding-group-card]').map(c => c.text().includes('nonprofitTax.findings.'))).toEqual([true, true])
   })
@@ -72,8 +80,7 @@ describe('J6 source findings', () => {
       .mockResolvedValueOnce({ rows: [line({ line_id: 13, entry_id: 23 })], after: null })
       .mockResolvedValueOnce({ rows: [line()], after: 'cursor-2' })
     const w = render()
-    await w.get('[data-test=source-findings-load]').trigger('click')
-    await flushPromises()
+    await showAll(w)
     await w.findAll('[data-test=source-finding-show]')[0]!.trigger('click')
     await flushPromises()
     expect(api.sourceFindingLines).toHaveBeenLastCalledWith(1, 7, { account: '518', code: 'missing_activity_kind' }, null)
@@ -147,8 +154,7 @@ describe('J6 source findings', () => {
   it('does not keep old counts when computing the summary again fails', async () => {
     api.sourceFindings.mockResolvedValueOnce(summary).mockRejectedValueOnce(new Error('timeout'))
     const w = render()
-    await w.get('[data-test=source-findings-load]').trigger('click')
-    await flushPromises()
+    await showAll(w)
     expect(w.findAll('[data-test=source-finding-group]')).toHaveLength(2)
     await w.get('[data-test=source-findings-load]').trigger('click')
     await flushPromises()
@@ -160,12 +166,13 @@ describe('J6 source findings', () => {
     let release!: (value: unknown) => void
     api.sourceFindings.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
     const w = render()
-    await w.get('[data-test=source-findings-load]').trigger('click')
+    void exposed(w).showAll()
     await w.setProps({ periodId: 8 })
     release(summary)
     await flushPromises()
     expect(w.findAll('[data-test=source-finding-group]')).toHaveLength(0)
-    expect(w.get('[data-test=source-findings-load]').attributes('disabled')).toBeUndefined()
+    expect(exposed(w).loading).toBe(false)
+    expect(api.sourceFindingLines).not.toHaveBeenCalled()
   })
 
   it('forgets the cursor of the previous group when another group fails to load', async () => {
@@ -196,27 +203,28 @@ describe('J6 source findings', () => {
       w.findAll('[data-test=source-finding-link]').map(l => JSON.parse(l.attributes('data-to')!)))
   })
 
-  it('warns when the summary was computed over other sources than the page overview', async () => {
+  it('warns when the summary was computed over other sources than the page overview and drops it with a new overview', async () => {
     const w = mount(J6SourceFindings, { props: { supplierId: 1, periodId: 7, currentHash: 'other' }, global: { stubs: { RouterLink } } })
-    await w.get('[data-test=source-findings-load]').trigger('click')
-    await flushPromises()
+    await showAll(w)
     expect(w.find('[data-test=source-findings-changed]').exists()).toBe(true)
     await w.setProps({ currentHash: 'h' })
     expect(w.find('[data-test=source-findings-changed]').exists()).toBe(false)
+    expect(exposed(w).totals).toEqual({ lines: 3, rows: 40 })
+    await w.setProps({ currentHash: 'newer' })
+    expect(exposed(w).totals).toBeNull()
+    expect(exposed(w).rowsShown).toBe(false)
   })
 
   it('shows the server message when the summary fails', async () => {
     api.sourceFindings.mockRejectedValueOnce({ response: { status: 403, data: { error: { code: 'nonprofit_tax_session_only', message: 'Synthetic session message' } } } })
     const w = render()
-    await w.get('[data-test=source-findings-load]').trigger('click')
-    await flushPromises()
+    await showAll(w)
     expect(w.get('[role=alert]').text()).toBe('Synthetic session message')
   })
 
   it('opens the bulk classification for a group and recomputes the summary after the decision', async () => {
     const w = render()
-    await w.get('[data-test=source-findings-load]').trigger('click')
-    await flushPromises()
+    await showAll(w)
     await w.findAll('[data-test=source-finding-bulk]')[1]!.trigger('click')
     expect(w.get('[data-test=bulk-stub]').attributes('data-account')).toBe('602')
     await w.get('[data-test=bulk-stub]').trigger('click')
@@ -229,10 +237,24 @@ describe('J6 source findings', () => {
       { account_id: 3, account_code: '911', account_name: 'Synthetic fund', code: 'fund_entry_ambiguous', line_count: 1 },
       { account_id: 1, account_code: '518', account_name: 'Synthetic services', code: 'joint_dimensions_changed', line_count: 1 }] })
     const w = render()
-    await w.get('[data-test=source-findings-load]').trigger('click')
-    await flushPromises()
+    await showAll(w)
     expect(w.findAll('[data-test=source-finding-group]').map(row => row.find('[data-test=source-finding-bulk]').exists())).toEqual([true, true, false, false])
     expect(w.findAll('[data-test=source-finding-show]')).toHaveLength(4)
+    expect(w.find('[data-test=source-findings-bulk]').exists()).toBe(true)
+  })
+
+  it('hides the general bulk classification when it cannot fix any finding', async () => {
+    api.sourceFindings.mockResolvedValue({ ...summary, line_count: 1, groups: [
+      { account_id: 3, account_code: '911', account_name: 'Synthetic fund', code: 'fund_entry_ambiguous', line_count: 1 }] })
+    const w = render()
+    expect(w.find('[data-test=source-findings-bulk]').exists()).toBe(true)
+    await showAll(w)
+    expect(w.find('[data-test=source-findings-bulk]').exists()).toBe(false)
+    // Ani když už k doplnění nic nezbývá.
+    api.sourceFindings.mockResolvedValue({ ...summary, line_count: 0, groups: [] })
+    await w.get('[data-test=source-findings-load]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-test=source-findings-bulk]').exists()).toBe(false)
   })
 
   it('opens the bulk classification right away from the closing wizard and hides it without write access', async () => {
@@ -246,5 +268,73 @@ describe('J6 source findings', () => {
     expect(readOnly.find('[data-test=bulk-stub]').exists()).toBe(false)
     expect(readOnly.find('[data-test=source-findings-bulk]').exists()).toBe(false)
     expect(readOnly.find('[data-test=source-finding-bulk]').exists()).toBe(false)
+  })
+
+  it('lists every line to complete once with all its findings and returns to all lines from a group', async () => {
+    api.sourceFindingLines.mockReset()
+    api.sourceFindingLines.mockResolvedValue({ rows: [line(), line({ line_id: 12, codes: ['missing_tax_regime'] })], after: null })
+    const w = render()
+    expect(exposed(w).rowsShown).toBe(false)
+    await showAll(w)
+    expect(api.sourceFindingLines).toHaveBeenLastCalledWith(1, 7, {}, null)
+    expect(w.get('[data-test=source-finding-filter]').text()).toBe('nonprofitTaxJ6.sourceFindings.linesAll')
+    const rows = w.findAll('[data-test=source-finding-line]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.text()).toContain('nonprofitTax.findings.missing_activity_kind')
+    expect(rows[0]!.text()).toContain('nonprofitTax.findings.unknown_activity_kind_origin')
+    expect(exposed(w).rowsShown).toBe(true)
+    await w.findAll('[data-test=source-finding-show]')[0]!.trigger('click')
+    await flushPromises()
+    await w.get('[data-test=source-finding-all]').trigger('click')
+    await flushPromises()
+    expect(api.sourceFindingLines).toHaveBeenLastCalledWith(1, 7, {}, null)
+    expect(api.sourceFindings).toHaveBeenCalledTimes(1)
+    expect(w.find('[data-test=source-finding-all]').exists()).toBe(false)
+  })
+
+  it('offers the lines again when loading them fails', async () => {
+    api.sourceFindingLines.mockReset()
+    api.sourceFindingLines.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce({ rows: [line()], after: null })
+    const w = render()
+    await showAll(w)
+    expect(exposed(w).rowsShown).toBe(false)
+    expect(w.text()).not.toContain('nonprofitTaxJ6.empty')
+    await showAll(w)
+    expect(w.findAll('[data-test=source-finding-line]')).toHaveLength(1)
+  })
+
+  it('computes the summary again when the result of the write is unknown', async () => {
+    const w = render()
+    await w.get('[data-test=source-findings-bulk]').trigger('click')
+    w.getComponent(Bulk).vm.$emit('uncertain')
+    await flushPromises()
+    expect(w.emitted('classified')).toEqual([[summary.source]])
+  })
+
+  it('hands the source header over after a bulk classification, once and also after a failed summary', async () => {
+    const w = render()
+    await showAll(w)
+    expect(w.emitted('classified')).toBeUndefined()
+    await w.get('[data-test=source-findings-bulk]').trigger('click')
+    expect(exposed(w).held).toBe(false)
+    w.getComponent(Bulk).vm.$emit('running', true)
+    expect(exposed(w).held).toBe(true)
+    w.getComponent(Bulk).vm.$emit('running', false)
+    expect(exposed(w).held).toBe(false)
+    api.sourceFindings.mockRejectedValueOnce(new Error('timeout'))
+    await w.get('[data-test=bulk-stub]').trigger('click')
+    await flushPromises()
+    expect(w.emitted('classified')).toBeUndefined()
+    expect(exposed(w).held).toBe(true)
+    const after = { ...summary, line_count: 0, groups: [], source: { ...summary.source, input_hash: 'after', finding_count: 0 } }
+    api.sourceFindings.mockResolvedValue(after)
+    await showAll(w)
+    expect(w.emitted('classified')).toEqual([[after.source]])
+    await w.get('[data-test=source-findings-load]').trigger('click')
+    await flushPromises()
+    expect(w.emitted('classified')).toHaveLength(1)
+    w.getComponent(Bulk).vm.$emit('close')
+    await flushPromises()
+    expect(exposed(w).held).toBe(false)
   })
 })

@@ -13,8 +13,8 @@ import { parseCents } from '@/utils/nonprofitTaxDraft'
 import J6DecisionFields from './J6DecisionFields.vue'
 import J6GroupRowPicker from './J6GroupRowPicker.vue'
 import { activeFacts, allowedValues, factsPayload, fieldsFor, missingRequired, ownControl, titlesFor, topField, type J6FormValues } from './j6DecisionForm'
-import { decisionFieldLabel, factFieldLabel, journalLineLabel, money, titleLabel } from './j6Labels'
-import { groupDecisionKind, PER_ROW_FACTS, type J6MergedGroup } from './j6SourceGroups'
+import { ACTIVITY_KIND_FIELD, decisionFieldLabel, factFieldLabel, journalLineLabel, money, titleLabel } from './j6Labels'
+import { groupDecisionKind, PER_ROW_FACTS, perRowTitle, type J6MergedGroup } from './j6SourceGroups'
 import { useJ6GroupWrite } from './useJ6GroupWrite'
 
 /**
@@ -35,6 +35,8 @@ const props = defineProps<{
   label: string
   editable: boolean
   busy: boolean
+  /** Založí na začátku zápisu hlášku pro případ, že uživatel mezitím odejde (událost by odpojený panel nepředal). */
+  leaveReport?: () => (message: string) => void
 }>()
 const emit = defineEmits<{
   close: []
@@ -45,6 +47,8 @@ const emit = defineEmits<{
   changed: [envelope: J6DraftEnvelope]
   failed: [error: unknown]
   running: [value: boolean]
+  /** Druh činnosti řádků nemá doložení: plocha otevře záložku Činnosti. */
+  'declare-activity': []
 }>()
 const { t, te, locale } = useI18n()
 
@@ -75,12 +79,20 @@ let checkedSnapshot: string | undefined
 /** Otisk šablony posledního úspěšného ověření (zapsat jde jen ji). */
 const checkedKey = ref<string | null>(null)
 const resultBox = ref<HTMLElement | null>(null)
+const form = ref<HTMLElement | null>(null)
 
 const kind = computed(() => groupDecisionKind(props.group))
 const expense = computed(() => kind.value === 'expense')
 const titles = computed(() => titlesFor(props.schema, kind.value))
 const fields = computed(() => fieldsFor(props.schema, kind.value, title.value))
 const facts = computed(() => activeFacts(fields.value, values.value, null))
+/** Titul, který jde rozhodnout jen po řádcích, to řekne už ve výběru, ne až po vyplnění šablony. */
+function titleOption(code: string): string {
+  const label = titleLabel(t, te, code)
+  const perRow = perRowTitle(fieldsFor(props.schema, kind.value, code))
+  if (!perRow) return label
+  return t(perRow === 'always' ? 'nonprofitTaxJ6.groups.titlePerRow' : 'nonprofitTaxJ6.groups.titleMostlyPerRow', { title: label })
+}
 /** Pole na řádek, která šablona titulu vyžaduje: skupinu pak nejde rozhodnout jednou šablonou. */
 const perRow = computed(() => facts.value.filter(field => PER_ROW_FACTS.has(field.key)))
 // Pole na řádek se nevykreslí, místo nich je upozornění (`perRow`); ostatní pole zůstanou, aby šlo volbu, která pole
@@ -166,7 +178,11 @@ watch(templateKey, () => {
 })
 watch(running, value => emit('running', value))
 // Zavřený panel smyčku ukončí (useJ6GroupWrite); plocha nesmí zůstat ve stavu „probíhá zápis“.
-onBeforeUnmount(() => { if (running.value) emit('running', false) })
+let gone = false
+onBeforeUnmount(() => {
+  gone = true
+  if (running.value) emit('running', false)
+})
 
 function messageOf(value: unknown): string {
   const code = apiErrorCode(value)
@@ -229,10 +245,17 @@ function template(): J6TaxDecision | null {
   return Object.keys(found).length ? null : payload
 }
 
+/** První chybějící nebo chybné pole šablony: může být mimo viditelnou část panelu, tlačítko by jinak nic neudělalo. */
+async function focusFirstProblem() {
+  await nextTick()
+  const field = form.value?.querySelector<HTMLElement>('[aria-invalid="true"]')
+  field?.scrollIntoView?.({ block: 'center' })
+  field?.focus({ preventScroll: true })
+}
 async function check(revision = props.draft.revision_no, snapshot = props.draft.source_input_hash) {
   if (!canCheck.value) return
   const payload = template()
-  if (!payload) return
+  if (!payload) return focusFirstProblem()
   message.value = ''
   conflict.value = false
   // Otisk šablony, kterou ověření skutečně sestavilo: změna formuláře během běhu (převzaté schéma) zápis nepustí.
@@ -261,7 +284,16 @@ async function write() {
   if (!canWrite.value) return
   message.value = ''
   conflict.value = false
+  const { supplierId, periodId, label } = props
+  const report = props.leaveReport?.()
   const envelope = await writer.write()
+  // Uživatel mezitím odešel ze stránky nebo plocha ukazuje jiné období: panel se zavře a jeho koncept ani chyba tam nepatří, nedokončený zápis ohlásí.
+  if (gone || supplierId !== props.supplierId || periodId !== props.periodId) {
+    if (phase.value === 'done') return
+    const message = t('nonprofitTaxJ6.groups.leftUnfinished', { group: label, written: writer.written.value, total: writer.result.value?.writable ?? 0 })
+    report?.(writer.failure.value ? message + ' ' + messageOf(writer.failure.value) : message)
+    return
+  }
   if (writer.failure.value) failedWith(writer.failure.value)
   const done = writer.result.value
   if (envelope) emit('written', envelope, phase.value === 'done', done ? done.exceptions + done.unselected + done.excluded : 0)
@@ -283,6 +315,8 @@ function pickDone(ids: Set<string> | null) {
   selected.value = ids
   picking.value = false
 }
+// Řádky bez druhu činnosti nemají co doložit: doplňuje se jim členění v dokladu.
+const undeclaredActivity = computed(() => props.group.activity_kind_id !== null && (writer.result.value?.errors ?? []).some(error => error.field === ACTIVITY_KIND_FIELD))
 const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error => ({
   ...error,
   line: journalLineLabel(t, locale.value, error.source_id, writer.result.value?.lines[error.source_id]),
@@ -294,14 +328,14 @@ const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error =
   <Drawer :title="t('nonprofitTaxJ6.groups.panelTitle', { group: label })" :subtitle="subtitle" width-class="max-w-2xl" @close="close">
     <J6GroupRowPicker v-if="picking" :supplier-id="supplierId" :period-id="periodId" :draft-id="draft.id" :group="group" :selected="selected"
       @done="pickDone" @cancel="picking = false" @failed="value => emit('failed', value)" />
-    <div v-else class="space-y-4" data-test="group-panel">
+    <div v-else ref="form" class="space-y-4" data-test="group-panel">
       <p v-if="!schema" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ t('nonprofitTaxJ6.decisionNeedsProfile') }}</p>
       <template v-else>
         <p class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.groups.panelHint') }}</p>
         <label :class="formLabel"><span>{{ t('nonprofitTaxJ6.titleField') }}<RequiredMark /></span>
           <select v-model="title" data-test="group-title" :class="formInput" class="mt-1" :disabled="!editable || running || titles.length === 1" :aria-invalid="problem('title') ? 'true' : undefined">
             <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
-            <option v-for="code in titles" :key="code" :value="code">{{ titleLabel(t, te, code) }}</option>
+            <option v-for="code in titles" :key="code" :value="code">{{ titleOption(code) }}</option>
           </select>
           <FieldNote :error="problem('title')" />
         </label>
@@ -360,6 +394,9 @@ const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error =
                 <strong>{{ error.line }}</strong><template v-if="error.field"> · {{ error.field }}</template>: {{ error.message }}
               </li>
             </ul>
+            <button v-if="undeclaredActivity" type="button" data-test="group-declare-activity" class="text-sm font-medium text-primary-600 hover:underline" :disabled="running" @click="emit('declare-activity')">
+              {{ t('nonprofitTaxJ6.declareActivity') }} →
+            </button>
             <p v-if="writer.result.value.refused > errorRows.length" class="text-xs">{{ t('nonprofitTaxJ6.groups.moreErrors', { count: writer.result.value.refused - errorRows.length }) }}</p>
           </template>
         </div>

@@ -1,4 +1,4 @@
-import type { J6Capabilities, J6DecisionKind, J6SourceFilter, J6SourceGroup, J6SourceGroupException, J6SourceGroupPage } from '@/api/nonprofitTaxJ6Types'
+import type { J6Capabilities, J6DecisionKind, J6DecisionTitleFields, J6SourceFilter, J6SourceGroup, J6SourceGroupException, J6SourceGroupPage } from '@/api/nonprofitTaxJ6Types'
 import { contextMap, GROUP_KEY } from './j6SourceView'
 
 /** Skupina sečtená ze všech částí souhrnu: mapy jako objekty (PHP posílá prázdnou mapu jako pole). */
@@ -15,6 +15,20 @@ export const ROW_ONLY_BRANCHES: ReadonlySet<string> = new Set(['fund_release', '
 export const GROUP_BRANCHES = ['revenue', 'expense', 'expense:zero', 'fund_release', 'svj_owner', 'receipt', 'fund_decrease', 'unknown'] as const
 /** Fakta, která patří jednomu řádku (J6GroupTemplateCheck::PER_ROW_FACTS): šablona skupiny je nenabízí. */
 export const PER_ROW_FACTS: ReadonlySet<string> = new Set(['gross_interest_cents', 'withholding_cents'])
+
+/**
+ * Rozhoduje se titul po řádcích, protože vyžaduje údaj jednoho řádku (hrubý úrok a sraženou daň)? `always` = vždy, `usually` = jen
+ * podle jiného faktu (úrok z nadační jistiny nebo z veřejné sbírky jde rozhodnout skupinou). Podmínky nese `requires` i alternativy
+ * `when`. Údaj, který vyvolá až zvolený způsob zdanění ruční metody (`final_method`), titul neoznačí.
+ */
+export function perRowTitle(fields: J6DecisionTitleFields | null): 'always' | 'usually' | null {
+  const conditions = (fields?.facts ?? []).filter(field => PER_ROW_FACTS.has(field.key))
+    .flatMap(field => (field.when ?? [{ required: field.required }]).filter(option => option.required)
+      .map(option => Object.keys({ ...field.requires, ...option.requires })))
+    .filter(keys => !keys.includes('final_method'))
+  if (!conditions.length) return null
+  return conditions.some(keys => !keys.length) ? 'always' : 'usually'
+}
 
 export function emptyGroups(): J6MergedGroups {
   return { groups: new Map(), declaredCohorts: {} }

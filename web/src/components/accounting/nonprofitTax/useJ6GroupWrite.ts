@@ -60,6 +60,12 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
   let cancelled = false
 
   function active(current: number) { return current === generation && !cancelled }
+  /** Firma, období a koncept běhu: plocha je může během něj změnit, další požadavek by šel na cizí období. */
+  function scope() {
+    const supplierId = context.supplierId()
+    const periodId = context.periodId()
+    return { supplierId, periodId, draftId: context.draftId(), left: () => supplierId !== context.supplierId() || periodId !== context.periodId() }
+  }
 
   /**
    * Načte nerozhodnuté řádky skupiny a ověří šablonu po stránkách. Stránka seznamu nese revizi konceptu: jiná než `revision`
@@ -73,12 +79,17 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
     result.value = null
     failure.value = null
     done.value = 0
+    const at = scope()
+    const ended = () => {
+      if (active(current) && at.left()) reset()
+      return !active(current)
+    }
     const out: J6GroupCheckResult = { revision, batches: [], writable: 0, refused: 0, errors: [], lines: {}, exceptions: 0, unselected: 0, excluded: 0, refusedIds: [] }
     try {
       let after: string | null = null
       do {
-        const page = await nonprofitTaxJ6Api.sourceGroupRows(context.supplierId(), context.periodId(), context.draftId(), request.group, true, after)
-        if (!active(current)) return null
+        const page = await nonprofitTaxJ6Api.sourceGroupRows(at.supplierId, at.periodId, at.draftId, request.group, true, after)
+        if (ended()) return null
         if (page.revision !== revision) throw new Error('nonprofitTaxJ6.groupRevisionChanged')
         const ids: string[] = []
         for (const row of page.rows) {
@@ -88,9 +99,9 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
           else ids.push(row.source_id)
         }
         if (ids.length) {
-          const checked = await nonprofitTaxJ6Api.sourceGroupCheck(context.supplierId(), context.periodId(), context.draftId(),
+          const checked = await nonprofitTaxJ6Api.sourceGroupCheck(at.supplierId, at.periodId, at.draftId,
             { revision, group: request.group, template: request.template, deductible: request.deductible, source_ids: ids })
-          if (!active(current)) return null
+          if (ended()) return null
           out.refused += checked.refused
           const accepted = new Set(checked.decisions.map(decision => decision.source_id))
           out.refusedIds.push(...ids.filter(id => !accepted.has(id)))
@@ -107,7 +118,7 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
       phase.value = 'checked'
       return out
     } catch (value) {
-      if (!active(current)) return null
+      if (ended()) return null
       failure.value = value
       phase.value = 'stopped'
       return null
@@ -126,12 +137,13 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
     phase.value = 'writing'
     written.value = 0
     failure.value = null
+    const at = scope()
     let revision = plan.revision
     let envelope: J6DraftEnvelope | null = null
     try {
       for (const batch of plan.batches) {
-        if (!active(current)) break
-        envelope = await nonprofitTaxJ6Api.patchDecisions(context.supplierId(), context.periodId(), context.draftId(),
+        if (!active(current) || at.left()) break
+        envelope = await nonprofitTaxJ6Api.patchDecisions(at.supplierId, at.periodId, at.draftId,
           { expected_revision: revision, upserts: batch, deletes: [] })
         revision = envelope.draft.revision_no
         written.value += batch.length
@@ -168,7 +180,8 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
 
   onBeforeUnmount(() => {
     cancelled = true
-    ++generation
+    // Výsledek rozpracované dávky zápisu si volající přečte i po odpojení, aby mohl ohlásit nedokončený zápis.
+    if (phase.value !== 'writing') ++generation
   })
 
   return { phase, result, done, written, failure, check, write, cancel, reset }

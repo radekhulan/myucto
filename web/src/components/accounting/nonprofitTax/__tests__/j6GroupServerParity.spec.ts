@@ -21,6 +21,21 @@ describe('J6 group constants match the server', () => {
     expect([...PER_ROW_FACTS]).toEqual(phpList('J6GroupTemplateCheck.php', 'PER_ROW_FACTS'))
   })
 
+  // Podmínky polí na řádek čte `perRowTitle` a vzor úroku v J6GroupDecisionPanel.spec.ts je jejich kopie: změna schématu
+  // na serveru musí projít i tudy, jinak by označení „jen/zpravidla po řádcích“ tiše přestalo platit.
+  it('mirrors the conditions under which the server asks for per-row facts of bank interest', () => {
+    const schema = readFileSync(resolve(service, '../NonprofitTaxDecisionSchema.php'), 'utf8').replace(/\s+/g, ' ')
+    expect(schema).toContain("'narrow_vpp' => [self::fact('foundation_endowment', 'boolean', true), self::fact('foundation_purpose_only', 'boolean', true, "
+      + "['foundation_endowment' => true], [true]), ...self::collectionInterest(['foundation_endowment' => false], true)], "
+      + "'svj' => self::collectionInterest([], true), default => self::collectionInterest([], false),")
+    expect(schema).toContain("$taxed = ['when' => [['requires' => $requires + ['public_collection' => null], 'required' => true], "
+      + "['requires' => $requires + ['public_collection' => false], 'required' => true]]];")
+    const uses = [...schema.matchAll(/self::fact\('(?:gross_interest_cents|withholding_cents)'[^)]*\)(?: \+ \$\w+)?/g)].map(item => item[0])
+    expect(uses).toEqual(["self::fact('gross_interest_cents', 'cents', true, ['final_method' => 'final_withholding'])",
+      "self::fact('withholding_cents', 'cents', true, ['final_method' => 'final_withholding'])",
+      "self::fact('gross_interest_cents', 'cents', true) + $taxed", "self::fact('withholding_cents', 'cents', true) + $taxed"])
+  })
+
   // Blokace skupin `notAllowed` ukazuje důvod podle kódu z J6DraftAvailability: každý kód, který akce může vrátit, má
   // překlad v obou jazycích (jinak by anglický uživatel dostal českou zprávu serveru).
   it('translates every reason the draft availability can give', () => {
