@@ -41,6 +41,9 @@ final class NonprofitTaxDecisionFields
         'domestic_bank_account' => self::FACT,
         'foundation_endowment' => self::FACT,
         'foundation_purpose_only' => self::FACT,
+        // Úrok z prostředků veřejné sbírky a její účel jsou skutečnosti o transakci.
+        'public_collection' => self::FACT,
+        'public_collection_purpose' => self::FACT,
         'gross_interest_cents' => self::FACT,
         'withholding_cents' => self::FACT,
         // Účelové určení daru dárcem na pořízení hmotného majetku je skutečnost o daru, na postavení nezávisí.

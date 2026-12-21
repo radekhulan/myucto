@@ -45,7 +45,10 @@ function conditionValue(key: string, values: J6FormValues, row: J6SourceRow | nu
 }
 
 export function conditionsHold(requires: J6DecisionRequires | undefined, values: J6FormValues, row: J6SourceRow | null | undefined): boolean {
-  return Object.entries(requires ?? {}).every(([key, expected]) => conditionValue(key, values, row) === expected)
+  return Object.entries(requires ?? {}).every(([key, expected]) => {
+    const actual = conditionValue(key, values, row)
+    return expected === null ? actual === undefined || actual === null || actual === '' : actual === expected
+  })
 }
 
 /** Pole s vlastním ovládáním v editoru: odkaz na přijetí, skupina a vnořené pole (`receipt.regime`). */

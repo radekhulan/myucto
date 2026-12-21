@@ -100,7 +100,7 @@ final class NonprofitFundingCloneScrubber
     }
     private function keys(array $data,string $parent=''):array
     {
-        $facts=['claim_exemption','qualifying_purpose','election_evidence','public_budget','domestic_bank_account','foundation_endowment','foundation_purpose_only','qualifying_membership','gross_interest_cents','withholding_cents','income_treatment','income_attribution_evidence','saving_qualified_purpose'];
+        $facts=['claim_exemption','qualifying_purpose','election_evidence','public_budget','domestic_bank_account','foundation_endowment','foundation_purpose_only','public_collection','public_collection_purpose','qualifying_membership','gross_interest_cents','withholding_cents','income_treatment','income_attribution_evidence','saving_qualified_purpose'];
         $out=[];
         foreach($data as$key=>$value){
             $free=$parent==='cohorts'||($parent==='facts'&&!in_array((string)$key,$facts,true))||(is_string($key)&&preg_match('/^(?:[a-z][a-z0-9_]*|line:[1-9][0-9]*)$/D',$key)!==1);

@@ -46763,6 +46763,8 @@
       "income_attribution_evidence": "Doložení příslušnosti příjmu k činnosti",
       "income_treatment": "Příslušnost neosvobozeného příjmu",
       "public_budget": "Jde o doložený veřejný rozpočet?",
+      "public_collection": "Jde o úrok z prostředků veřejné sbírky?",
+      "public_collection_purpose": "Koná se sbírka k účelu podle § 15 odst. 1 nebo § 20 odst. 8 ZDP?",
       "qualifying_membership": "Jsou splněny zákonné podmínky osvobození příspěvku?",
       "qualifying_purpose": "Je splněn zákonný účel osvobození?",
       "withholding_cents": "Sražená daň v Kč"

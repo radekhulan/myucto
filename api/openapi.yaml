@@ -51067,6 +51067,9 @@ components:
             (`prior_period_reversal`), `regime` is required in the rule-based method: the annual activity test result of the
             year of the reversed release (`subject`, also when the release was not tested, or `out_of_scope`); it is checked
             against the confirmed assessment of that year when it exists.
+            Bank interest: `public_collection` (optional) marks interest on public collection funds; with `true`,
+            `public_collection_purpose` = `true` is required and the interest is exempt (Section 19(1)(y), line 110),
+            so gross interest and withheld tax are not stated.
           oneOf:
           - type: object
             additionalProperties: true

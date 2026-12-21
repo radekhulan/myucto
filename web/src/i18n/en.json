@@ -49931,6 +49931,8 @@
       "income_attribution_evidence": "Evidence of income attribution to activity",
       "income_treatment": "Attribution of nonexempt income",
       "public_budget": "Is the public-budget source documented?",
+      "public_collection": "Is this interest on public collection funds?",
+      "public_collection_purpose": "Is the collection held for a purpose under Section 15(1) or 20(8) of the Income Tax Act?",
       "qualifying_membership": "Are the statutory membership-fee exemption conditions met?",
       "qualifying_purpose": "Is the statutory exempt purpose met?",
       "withholding_cents": "Withheld tax in CZK"

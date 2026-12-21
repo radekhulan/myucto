@@ -156,10 +156,10 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
                 self::assertSame('nonprofit_tax_facts_incomplete', $error, "{$label}: vynechání povinného {$path} pravidla nezastaví (" . json_encode($decision) . ').');
             }
             // Nepovinné pole jde vynechat (jinak by schéma tajilo povinnost); pole, která tím schéma přestane nabízet
-            // (`requires` na vynechané pole), editor neposílá.
+            // (`requires` na vynechané pole), editor neposílá; textová a částková pole, která tím naopak začne vyžadovat, vyplní.
             foreach ($schemaFields as $path => $field) {
                 if (self::required($field, $decision, $source) || !self::has($decision, $path)) continue;
-                self::assertNull(self::error($source, self::prune(self::without($decision, $path), $schemaFields, $source), $profile, $manual, $asserted),
+                self::assertNull(self::error($source, self::complete(self::prune(self::without($decision, $path), $schemaFields, $source), $schemaFields, $source), $profile, $manual, $asserted),
                     "{$label}: nepovinné {$path} pravidla vyžadují (" . json_encode($decision) . ').');
             }
             foreach ([...array_keys(NonprofitTaxDecisionFields::FACTS)] as $key) {
@@ -264,10 +264,25 @@ final class NonprofitTaxDecisionSchemaTest extends TestCase
             if (!$active) continue;
             $decision = self::with($decision, $path, match ($field['type']) {
                 'text' => self::EVIDENCE,
-                'cents' => $field['values'][0] ?? ($field['key'] === 'withholding_cents' ? 0 : ($field['key'] === 'deductible_cents' ? 0 : self::AMOUNT)),
+                'cents' => self::cents($field),
                 // Odkaz na přijetí doplní vnořený výsledek testu, zvolený dřív (`facts.receipt.regime`).
                 'receipt' => ['line_id' => 7] + (self::dig($decision['facts'], 'receipt') ?? []),
             });
+        }
+        return $decision;
+    }
+
+    private static function cents(array $field): int
+    {
+        return $field['values'][0] ?? (in_array($field['key'], ['withholding_cents', 'deductible_cents'], true) ? 0 : self::AMOUNT);
+    }
+
+    /** Rozhodnutí s doplněnými povinnými textovými a částkovými poli, která schéma při jeho hodnotách nabízí. */
+    private static function complete(array $decision, array $fields, array $source): array
+    {
+        foreach ($fields as $path => $field) {
+            if (!in_array($field['type'], ['text', 'cents'], true) || self::has($decision, $path) || !self::required($field, $decision, $source)) continue;
+            $decision = self::with($decision, $path, $field['type'] === 'text' ? self::EVIDENCE : self::cents($field));
         }
         return $decision;
     }

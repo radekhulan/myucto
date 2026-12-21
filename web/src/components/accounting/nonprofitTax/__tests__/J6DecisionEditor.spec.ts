@@ -56,6 +56,25 @@ beforeEach(() => {
 })
 
 describe('J6DecisionEditor', () => {
+  it('asks for withheld interest only until the public collection question is answered yes', async () => {
+    const taxed = { when: [{ requires: { public_collection: null }, required: true }, { requires: { public_collection: false }, required: true }] }
+    const interest: J6DecisionTitleFields = { top: revenueTop, facts: [
+      { key: 'public_collection', type: 'boolean', required: false },
+      { key: 'public_collection_purpose', type: 'boolean', required: true, requires: { public_collection: true }, values: [true] },
+      { key: 'gross_interest_cents', type: 'cents', required: true, ...taxed },
+    ] }
+    const wrapper = render(sourceRow(), null, { schema: { ...schema, revenue: kindSchema(['bank_interest'], { bank_interest: interest }) } })
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('bank_interest')
+    expect(field(wrapper, 'fact-gross_interest_cents').exists()).toBe(true)
+    expect(field(wrapper, 'fact-public_collection_purpose').exists()).toBe(false)
+    await field(wrapper, 'fact-public_collection').setValue('true')
+    expect(field(wrapper, 'fact-gross_interest_cents').exists()).toBe(false)
+    expect(field(wrapper, 'fact-public_collection_purpose').exists()).toBe(true)
+    await field(wrapper, 'fact-public_collection').setValue('false')
+    expect(field(wrapper, 'fact-gross_interest_cents').exists()).toBe(true)
+  })
+
   it('shows a server rule error at the field it names and keeps the general box for errors without a shown field', async () => {
     const wrapper = render()
     await flushPromises()
