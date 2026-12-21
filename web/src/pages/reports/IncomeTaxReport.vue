@@ -1133,6 +1133,15 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 </button>
               </div>
             </template>
+            <template v-else-if="c.key === 'deduction_deadline' && !c.ok">
+              <ul class="space-y-0.5"><li v-for="issue in ((c.value?.issues as string[]) || [])" :key="issue">{{ issue }}</li></ul>
+              <div class="mt-1">
+                <button type="button" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="deduction-deadline-open" @click="switchTab('upravy')">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+                  {{ t('taxReturn.check_deduction_deadline_open') }}
+                </button>
+              </div>
+            </template>
             <template v-else-if="c.key === 'legal_form' && !c.ok">
               {{ t('taxReturn.check_legal_form_missing') }}
               <div class="mt-1">
@@ -1391,7 +1400,7 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 </div>
               </details>
               <DppoDeductions v-model:rnd="inputs.rnd_periods" v-model:education="inputs.education_periods" v-model:group="inputs.rnd_group"
-                :rnd-amount="Number(inputs.rnd_deduction)" :education-amount="Number(inputs.education_deduction)"
+                :rnd-amount="Number(inputs.rnd_deduction)" :education-amount="Number(inputs.education_deduction)" :lines="computed_?.lines"
                 :start="periodBound('starts_on') || year + '-01-01'" :end="periodBound('ends_on') || year + '-12-31'"
                 @apply="(kind, value) => inputs[kind + '_deduction'] = value" />
               <label v-if="state?.podklady.accounting_decree !== '504'" class="flex items-start gap-2 text-sm mt-3 cursor-pointer">

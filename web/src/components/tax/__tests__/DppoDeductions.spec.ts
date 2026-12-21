@@ -33,4 +33,12 @@ describe('DPPO table F', () => {
     await view.findAll('button').find(b => b.text() === 'Přenést součet do přiznání')!.trigger('click')
     expect(view.emitted('apply')).toEqual([['rnd', 500]])
   })
+
+  it('warns when the calculated line is lower than the claimed total', async () => {
+    const view = render(2026)
+    await view.setProps({ lines: [{ line: 242, value: 800 }] })
+    expect(view.find('[data-testid=table-f-line-rnd]').exists()).toBe(false)
+    await view.setProps({ lines: [{ line: '242', value: 300 }] })
+    expect(view.get('[data-testid=table-f-line-rnd]').text()).toContain('Vypočtený ř. 242 je 300')
+  })
 })

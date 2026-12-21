@@ -11,6 +11,7 @@ use MyInvoice\Http\IsoDate;
 final class DppoDeductionAppendix
 {
     private const TABLES = ['rnd_periods' => ['pr1f', 242], 'education_periods' => ['pr1fc', 243]];
+    private const RND_LIMIT = 50_000_000;
 
     public static function inputs(array $inputs): array
     {
@@ -62,7 +63,7 @@ final class DppoDeductionAppendix
             $seen[$key] = true;
             if ($id !== '') $seen[$idKey] = true;
             $expenses = self::amount($row['expenses'] ?? null);
-            if ($expenses > 50_000_000) self::error('Výdaje pro zvýšenou sazbu v odpočtovém celku přesahují 50 milionů Kč.');
+            if ($expenses > self::RND_LIMIT) self::error('Výdaje pro zvýšenou sazbu v odpočtovém celku přesahují 50 milionů Kč.');
             $result['rnd_group'][] = ['name' => $name, 'identifier' => $id, 'country' => $country, 'expenses' => $expenses];
         }
         return $result;
@@ -77,8 +78,14 @@ final class DppoDeductionAppendix
         foreach (self::TABLES as $field => [$prefix, $line]) {
             $rows = $data[$field] ?? [];
             if (!$rows) continue;
-            if (count($rows) >= $total || array_sum(array_column($rows, 'applied')) !== (int) ($lines[$line] ?? 0)) {
-                self::error("Součet čerpání v tabulce F musí odpovídat vypočtenému ř. $line. Ověřte také počet období ve zvoleném vzoru.");
+            if (count($rows) >= $total) {
+                self::error(sprintf('Tabulka F pro ř. %d má ve formuláři %s místo nejvýše pro %d období, vyplněno je %d. Odeberte období se zaniklým nebo vyčerpaným nárokem.',
+                    $line, strtoupper($code), $total - 1, count($rows)));
+            }
+            $applied = array_sum(array_column($rows, 'applied'));
+            if ($applied !== (int) ($lines[$line] ?? 0)) {
+                self::error(sprintf('Součet čerpání v tabulce F (%s Kč) se liší od vypočteného ř. %d (%s Kč). Upravte sloupec Uplatněno nyní.',
+                    self::kc($applied), $line, self::kc((int) ($lines[$line] ?? 0))));
             }
             foreach ($rows as $i => $row) {
                 $current = $row['starts_on'] === $start && $row['ends_on'] === $end;
@@ -101,11 +108,67 @@ final class DppoDeductionAppendix
         return $element->hasAttributes() ? $element : null;
     }
 
+    /**
+     * Nároky po lhůtě § 34 odst. 4 ZDP: 5 následujících období, u nároků z období započatých
+     * před rokem 2026 jen 3 (čl. VII bod 7 zákona č. 360/2025 Sb.). Počítají se období firmy.
+     *
+     * @param array<string,mixed> $deductions
+     * @param list<array{starts_on:string,ends_on:string}> $periods známá období firmy
+     * @return list<string>
+     */
+    public static function expired(array $deductions, string $start, array $periods): array
+    {
+        foreach (self::TABLES as $field => $_) {
+            $periods = [...$periods, ...($deductions[$field] ?? [])];
+        }
+        $issues = [];
+        foreach (self::TABLES as $field => [, $line]) {
+            foreach ($deductions[$field] ?? [] as $row) {
+                if ($row['ends_on'] >= $start) continue;
+                $limit = $row['starts_on'] < '2026-01-01' ? 3 : 5;
+                $elapsed = self::periodsBetween($row['ends_on'], $start, $periods) + 1;
+                $claim = sprintf('Ř. %d, nárok za období %s až %s: lhůta je %d období po jeho vzniku a toto je %d. období.',
+                    $line, self::date($row['starts_on']), self::date($row['ends_on']), $limit, $elapsed);
+                if ($elapsed > $limit && $row['applied'] > 0) {
+                    $issues[] = $claim . ' Částku Uplatněno nyní vynulujte a zaškrtněte Nárok na zbytek zanikl, nebo období odeberte.';
+                } elseif ($elapsed >= $limit && $row['remaining'] > 0) {
+                    $issues[] = $claim . ' Zbytek už nejde převést do dalšího období, zaškrtněte Nárok na zbytek zanikl.';
+                }
+            }
+        }
+        return $issues;
+    }
+
+    /** Počet období mezi vznikem nároku a vykazovaným obdobím; neznámý úsek se počítá po celých rocích, aby lhůta nevyšla kratší. */
+    private static function periodsBetween(string $originEnd, string $start, array $periods): int
+    {
+        usort($periods, static fn(array $a, array $b): int => $a['starts_on'] <=> $b['starts_on']);
+        $gap = static function (\DateTimeImmutable $from, \DateTimeImmutable $to): int {
+            $diff = $from->diff($to);
+            return $diff->y > 0 ? $diff->y : (int) ($diff->m > 0);
+        };
+        $current = new \DateTimeImmutable($start);
+        $cursor = (new \DateTimeImmutable($originEnd))->modify('+1 day');
+        $count = 0;
+        foreach ($periods as $period) {
+            $from = new \DateTimeImmutable($period['starts_on']);
+            if ($from < $cursor || $from >= $current) continue;
+            $count += $gap($cursor, $from) + 1;
+            $cursor = (new \DateTimeImmutable($period['ends_on']))->modify('+1 day');
+        }
+        return $count + ($cursor < $current ? $gap($cursor, $current) : 0);
+    }
+
     public static function controllers(DOMDocument $dom, array $calc, string $code, string $endsOn, array &$warnings): array
     {
         $rows = $calc['deductions']['rnd_group'] ?? [];
         if (!$rows) return [];
         $elements = [];
+        // Celek má právě jednu ovládající osobu (§ 34aa odst. 1), víc řádků tedy znamená víc celků, každý s vlastním limitem.
+        if (array_sum(array_column($rows, 'expenses')) > self::RND_LIMIT) {
+            $warnings[] = 'Výdaje za všechny odpočtové celky přesahují 50 milionů Kč. Víc celků uvádí jen společně ovládaný poplatník '
+                . '(§ 34a odst. 4 ZDP). Osoby ze stejného celku nahraďte jednou nejvýše postavenou ovládající osobou.';
+        }
         foreach ($rows as $row) {
             if (!EpoCountryCodebook::isValid($row['country'], $endsOn)) self::error('Ověřte kód státu ovládající osoby podle číselníku zemí EPO ke konci období.');
             if ($row['identifier'] === '') $warnings[] = 'U ovládající osoby ' . $row['name'] . ' doplňte identifikační číslo, bylo-li přiděleno.';
@@ -118,6 +181,11 @@ final class DppoDeductionAppendix
             $elements[] = $element;
         }
         return $elements;
+    }
+
+    private static function kc(int $amount): string
+    {
+        return number_format($amount, 0, ',', ' ');
     }
 
     private static function date(string $iso): string

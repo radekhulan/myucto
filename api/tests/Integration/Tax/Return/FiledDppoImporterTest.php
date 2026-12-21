@@ -159,6 +159,22 @@ final class FiledDppoImporterTest extends TestCase
         self::assertSame($proposed['rnd_group'], $saved['rnd_group']);
     }
 
+    public function testLimitedPartnershipAppendixIsImportedWithNoticeOnlyFromDppd10(): void
+    {
+        $xml = '<Pisemnost><DPPD10 verzePis="01.01.01"><VetaD dokument="D10" zdobd_od="01.01.2026" zdobd_do="31.12.2026"/>'
+            . '<VetaP rod_c="12345679"/><VetaO kc_ii200_200="1000"/><VetaQ pr1j_sl_2_r1="500" pr1j_sl_2_r3="2000" pr1j_sl_2_r4="0"'
+            . ' pr1j_sl_3_r4="6000" pr1j_sl_2_r7="7200"/></DPPD10></Pisemnost>';
+        $preview = $this->importer->preview($this->supplierId, $xml, 2026);
+        self::assertSame(2000, $preview['proposed']['partner_education']);
+        self::assertSame(0, $preview['proposed']['partner_rnd']);
+        self::assertSame(7200, $preview['proposed']['partner_credits']);
+        self::assertStringContainsString('podíl komplementářů na zisku', implode(' ', $preview['notices']));
+
+        $old = $this->importer->preview($this->supplierId, str_replace(['DPPD10', 'D10', '2026'], ['DPPDP9', 'DP9', '2025'], $xml), 2025);
+        self::assertArrayNotHasKey('partner_rnd', $old['proposed']);
+        self::assertStringContainsString('se z tohoto vzoru nepřevzaly', implode(' ', $old['notices']));
+    }
+
     public function testExistingDraftIsKeptUnlessReplacementIsRequestedAndForeignKeysSurvive(): void
     {
         $this->returns->create($this->supplierId, 2025, 'po', ['notes' => 'Poznámka účetní', 'manual_increase_items' => [['text' => 'Stará', 'amount' => 1]]], null);
