@@ -75,6 +75,13 @@ final class Statement504Test extends TestCase
         return $entry;
     }
 
+    /** Výkaz k porovnání bez času sestavení: je na minuty a běh testu přes celou minutu by shodu rozbil. */
+    private static function comparable(array $report): string
+    {
+        unset($report['entity']['prepared_at']);
+        return serialize($report);
+    }
+
     private function reference(): void
     {
         $this->post('2098-07-01', '221', '901', 300_000, null, 'opening');
@@ -145,7 +152,7 @@ final class Statement504Test extends TestCase
             $this->statements->balanceSheet($this->supplier, $this->period, '2099-06-30', 'full'),
             $this->statements->incomeStatement($this->supplier, $this->period, '2099-06-30', 'full'),
         ];
-        self::assertSame(serialize($before), serialize($after));
+        self::assertSame(array_map(self::comparable(...), $before), array_map(self::comparable(...), $after));
         self::assertSame(1000.0, $after[1]['checks']['profit_current']);
     }
 
@@ -326,7 +333,7 @@ final class Statement504Test extends TestCase
         $before = $this->statements->balanceSheet($this->supplier, $this->period, '2099-06-30', 'full');
         $this->post('2099-06-30', '933', '518', 115_000, null, 'closing');
         $after = $this->statements->balanceSheet($this->supplier, $this->period, '2099-06-30', 'full');
-        self::assertSame(serialize($before), serialize($after));
+        self::assertSame(self::comparable($before), self::comparable($after));
     }
 
     public function test504OverrideEditorDoesNotExposeA500Map(): void
