@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Epo;
 
 use MyInvoice\Infrastructure\Config\RuntimePaths;
+use MyInvoice\Service\Xml\SafeXmlLoader;
 
 final class EpoDirectResponseParser
 {
@@ -462,13 +463,7 @@ final class EpoDirectResponseParser
 
     private function loadXml(string $xml): ?\DOMDocument
     {
-        libxml_use_internal_errors(true);
-        libxml_clear_errors();
-        $dom = new \DOMDocument();
-        $ok = $dom->loadXML($xml, LIBXML_NONET | LIBXML_NOBLANKS);
-        libxml_clear_errors();
-        libxml_use_internal_errors(false);
-        return $ok ? $dom : null;
+        return SafeXmlLoader::tryLoad($xml);
     }
 
     private function extractXmlPayload(string $bytes): ?string

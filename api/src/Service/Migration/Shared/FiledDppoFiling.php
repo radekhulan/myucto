@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Migration\Shared;
 
 use MyInvoice\Service\Tax\Return\DppoEpoForm;
+use MyInvoice\Service\Tax\Return\DppoEpoXmlParser;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Xml\SafeXmlLoader;
 use MyInvoice\Service\Xml\UnsafeXmlException;
@@ -54,7 +55,7 @@ final class FiledDppoFiling
             throw new TaxReturnException('invalid_xml', 'Nahraný soubor je prázdný.', 400);
         }
         try {
-            $dom = SafeXmlLoader::load($xml, 10 * 1024 * 1024, 0, 200_000);
+            $dom = SafeXmlLoader::load($xml, DppoEpoXmlParser::MAX_XML_BYTES, 0, 200_000);
         } catch (UnsafeXmlException $e) {
             throw new TaxReturnException('invalid_xml', $e->getMessage(), 400);
         }

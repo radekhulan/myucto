@@ -949,15 +949,8 @@ final class DppoReturnCalculator
     {
         $addback = $podklady['nonprofit']['unused_reduction_addback_kc'] ?? 0;
         if (!is_int($addback) || $addback <= 0 || $xml === '') return false;
-        $previous = libxml_use_internal_errors(true);
-        try {
-            $dom = new \DOMDocument();
-            $loaded = $dom->loadXML($xml, LIBXML_NONET);
-        } finally {
-            libxml_clear_errors();
-            libxml_use_internal_errors($previous);
-        }
-        if (!$loaded) return false;
+        $dom = \MyInvoice\Service\Xml\SafeXmlLoader::tryLoad($xml);
+        if ($dom === null) return false;
         foreach ($dom->getElementsByTagName('VetaR') as $row) {
             if ($row->getAttribute('c_radku') === '30' && str_starts_with($row->getAttribute('t_prilohy'), self::UNUSED_REDUCTION_TEXT)) return false;
         }

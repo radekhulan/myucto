@@ -39,7 +39,7 @@ final class EpoSchemaCatalog
     {
         $failure = ['status' => 'invalid_xml', 'code' => null, 'errors' => []];
         try {
-            $dom = SafeXmlLoader::load($xml, self::MAX_BYTES, LIBXML_NO_XXE, 500_000);
+            $dom = SafeXmlLoader::load($xml, self::MAX_BYTES, 0, 500_000);
         } catch (UnsafeXmlException) {
             return $failure;
         }

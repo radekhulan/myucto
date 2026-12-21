@@ -554,15 +554,8 @@ final class NonprofitDppoArchiveCloneAdapter
 
     private static function dom(string $xml): \DOMDocument
     {
-        $previous = libxml_use_internal_errors(true);
-        try {
-            $dom = new \DOMDocument();
-            $loaded = $dom->loadXML($xml, LIBXML_NONET);
-        } finally {
-            libxml_clear_errors();
-            libxml_use_internal_errors($previous);
-        }
-        if (!$loaded) {
+        $dom = \MyInvoice\Service\Xml\SafeXmlLoader::tryLoad($xml);
+        if ($dom === null) {
             throw new \LogicException('Archiv DPPO 504 nemá čitelné XML.');
         }
 

@@ -1425,9 +1425,8 @@ final class TaxReturnService
             $snapshot = (array) $stored['snapshot_json'];
             $xmlForm = 'dpfdp7';
             if ($type === 'po') {
-                $document = new \DOMDocument();
-                $document->loadXML((string) $stored['xml_content'], LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
-                $xmlForm = strtolower(DppoEpoForm::element($document)?->tagName ?? 'DPPDP9');
+                $document = \MyInvoice\Service\Xml\SafeXmlLoader::tryLoad((string) $stored['xml_content']);
+                $xmlForm = strtolower(($document === null ? null : DppoEpoForm::element($document))?->tagName ?? 'DPPDP9');
             }
             $summary = (array) (($snapshot['computed']['summary'] ?? []));
             $summary['variant'] = $variant;

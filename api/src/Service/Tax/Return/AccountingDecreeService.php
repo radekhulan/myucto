@@ -80,16 +80,8 @@ final class AccountingDecreeService
             return;
         }
         $submitting = $operation === Dppo504CapabilityService::SUBMIT;
-        $dom = new \DOMDocument();
-        $previous = libxml_use_internal_errors(true);
-        try {
-            $xml = (string) ($submission['xml_content'] ?? '');
-            $loaded = $xml !== '' && $dom->loadXML($xml, LIBXML_NONET);
-        } finally {
-            libxml_clear_errors();
-            libxml_use_internal_errors($previous);
-        }
-        $form = $loaded ? DppoEpoForm::element($dom) : null;
+        $dom = \MyInvoice\Service\Xml\SafeXmlLoader::tryLoad((string) ($submission['xml_content'] ?? ''));
+        $form = $dom === null ? null : DppoEpoForm::element($dom);
         $header = $form === null ? null : (new \DOMXPath($dom))->query('./VetaD', $form)?->item(0);
         if ($header instanceof \DOMElement) {
             $declaredDecree = $header->getAttribute('uv_vyhl');

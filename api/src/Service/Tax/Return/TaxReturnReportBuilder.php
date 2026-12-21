@@ -989,14 +989,8 @@ final class TaxReturnReportBuilder
 
     private function load(string $xml): \DOMDocument
     {
-        $dom = new \DOMDocument();
-        $dom->resolveExternals = false;
-        $dom->substituteEntities = false;
-        $previous = libxml_use_internal_errors(true);
-        $ok = trim($xml) !== '' && $dom->loadXML($xml, LIBXML_NONET);
-        libxml_clear_errors();
-        libxml_use_internal_errors($previous);
-        if (!$ok) {
+        $dom = \MyInvoice\Service\Xml\SafeXmlLoader::tryLoad($xml);
+        if ($dom === null) {
             throw new TaxReturnException('invalid_xml', 'XML přiznání se nepodařilo přečíst, sestavu nelze vytvořit.', 500);
         }
         return $dom;

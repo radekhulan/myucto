@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Tax\Return;
 
 use MyInvoice\Service\Accounting\Reports\DppoAppendixXmlParser;
+use MyInvoice\Service\Epo\EpoSchemaCatalog;
 use MyInvoice\Service\Epo\EpoSubmissionPayloadBuilder;
 use MyInvoice\Service\Epo\EpoSubmissionXmlComparator;
 use MyInvoice\Service\Epo\Isds\TaxIsdsRouting;
+use MyInvoice\Service\Migration\MoneyS3\MoneyS3BatchUploads;
 use MyInvoice\Service\Migration\Shared\FiledDppoFiling;
 use MyInvoice\Service\Submission\SubmissionArtifactValidator;
 use MyInvoice\Service\Tax\Return\DppoEpoXmlParser;
+use MyInvoice\Service\Tax\Return\DppoStatementPdf;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Tax\Return\TaxReturnReportBuilder;
 use MyInvoice\Service\Validation\XmlSchemaValidator;
@@ -72,6 +75,30 @@ final class Dppo2026ArchivedXmlTest extends TestCase
         self::assertSame('12345678', $statements['ic']);
         self::assertSame('small', $statements['scope']);
         self::assertSame(790, $statements['appendix']['VetaUA'][1]['kc_netto']);
+    }
+
+    /**
+     * Přiznání s vlastním PDF na limitu 10 MiB má v base64 14 MB. Projde celou cestou i se
+     * starší libxml, která textový uzel nad 10 MB bez LIBXML_PARSEHUGE odmítne.
+     */
+    public function testReturnWithLargestAllowedPdfPassesEveryReader(): void
+    {
+        $xml = str_replace('</DPPD10>', '<Prilohy><PredepsanaPriloha cislo="1" nazev="Příloha" jm_souboru="priloha.pdf" kod="PP_OPISPUV" kodovani="base64">'
+            . base64_encode(str_repeat('x', DppoStatementPdf::MAX_BYTES)) . '</PredepsanaPriloha></Prilohy></DPPD10>', self::XML);
+        self::assertGreaterThan(10_000_000, strlen($xml));
+
+        $schema = (new XmlSchemaValidator())->validate($xml, 'dppdp9');
+        self::assertSame('passed', $schema['status'], implode(' | ', $schema['errors']));
+        self::assertSame('passed', EpoSchemaCatalog::check($xml)['status']);
+        self::assertSame('D10', (new DppoEpoXmlParser())->parse($xml)['dokument']);
+        self::assertSame(2026, FiledDppoFiling::parse($xml)->year());
+        self::assertSame('12345678', (new DppoAppendixXmlParser())->parse($xml)['ic']);
+        self::assertSame('dppd10', (new EpoSubmissionXmlComparator())->identifyForm($xml));
+        self::assertSame('451', TaxIsdsRouting::officeCodeFromXml($xml));
+        self::assertSame('DPPD10', (new TaxReturnReportBuilder())->build([
+            'type' => 'po', 'year' => 2026, 'form_code' => 'dppdp9', 'xml' => $xml,
+        ])['xml_form_code']);
+        self::assertGreaterThanOrEqual(strlen($xml), MoneyS3BatchUploads::MAX_FILING_BYTES);
     }
 
     public function testRejectsOldDocumentCodeWithinNewForm(): void

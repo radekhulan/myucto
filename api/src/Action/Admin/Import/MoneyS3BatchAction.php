@@ -166,7 +166,7 @@ final class MoneyS3BatchAction extends AbstractMigrationAction
             return Json::error($response, 'no_file', 'Nahrajte podané přiznání k DPPO (EPO XML).', 400);
         }
         if ((int) ($file->getSize() ?? 0) > MoneyS3BatchUploads::MAX_FILING_BYTES) {
-            return Json::error($response, 'upload_too_large', 'Soubor je na podané přiznání příliš velký.', 413);
+            return Json::error($response, 'upload_too_large', 'Podané přiznání může mít nejvýše 16 MiB.', 413);
         }
         try {
             $saved = MoneyS3BatchUploads::saveFiling($supplierId, (string) $file->getStream(), (string) ($file->getClientFilename() ?? 'dppo.xml'));
