@@ -141,7 +141,7 @@ final class TaxSubmissionRepository
         return $row !== false ? $this->normalize($row) : null;
     }
 
-    public function filedDphCoefficients(int $supplierId, array $years): array
+    public function filedDphCoefficients(int $supplierId, array $years, bool $includeAmendedSettlement = true): array
     {
         if ($years === []) return [];
         $marks = implode(',', array_fill(0, count($years), '?'));
@@ -185,31 +185,103 @@ final class TaxSubmissionRepository
                 $result[$year]['final_percent'] = $final;
             }
         }
+        $settledYears = $includeAmendedSettlement ? array_keys(array_filter(
+            $result, static fn (array $filed): bool => isset($filed['final_percent']),
+        )) : [];
+        if ($settledYears !== []) {
+            foreach ($this->amendedDphSettlements($supplierId, $settledYears) as $year => $percent) {
+                $result[$year]['final_percent'] = $percent;
+            }
+        }
         return $result;
+    }
+
+    /** @return list<string> */
+    public function filedDphPeriodTypes(int $supplierId, int $year): array
+    {
+        $stmt = $this->db->pdo()->prepare("SELECT DISTINCT IF(period_month IS NULL, 'quarterly', 'monthly')
+            FROM tax_submissions WHERE supplier_id=? AND form_code='dphdp3' AND period_year=?
+              AND ((period_month BETWEEN 1 AND 12 AND period_quarter IS NULL)
+                OR (period_month IS NULL AND period_quarter BETWEEN 1 AND 4))
+              AND status IN ('submitted','accepted') AND validation_status<>'failed' AND form_variant IN ('B','O')");
+        $stmt->execute([$supplierId, $year]);
+        return $stmt->fetchAll(\PDO::FETCH_COLUMN);
     }
 
     public function filedDphAnnualChain(int $supplierId, int $year, bool $quarterly): array
     {
-        $slot = $quarterly ? 'period_quarter' : 'period_month';
-        $other = $quarterly ? 'period_month' : 'period_quarter';
+        return $this->filedDphChains($supplierId, [$year], $quarterly);
+    }
+
+    public function filedDphChains(int $supplierId, array $years, ?bool $quarterly = null): array
+    {
+        if ($years === []) return [];
+        $marks = implode(',', array_fill(0, count($years), '?'));
+        $periodFilter = match ($quarterly) {
+            true => 'period_quarter BETWEEN 1 AND 4 AND period_month IS NULL',
+            false => 'period_month BETWEEN 1 AND 12 AND period_quarter IS NULL',
+            null => '((period_month BETWEEN 1 AND 12 AND period_quarter IS NULL) OR
+                (period_month IS NULL AND period_quarter BETWEEN 1 AND 4))',
+        };
         $stmt = $this->db->pdo()->prepare("WITH filed AS (
-            SELECT id, {$slot} AS period_slot, form_variant, submitted_at, generated_at
-            FROM tax_submissions WHERE supplier_id=? AND form_code='dphdp3' AND period_year=?
-              AND {$slot} IS NOT NULL AND {$other} IS NULL
+            SELECT id, period_year, period_quarter IS NOT NULL AS quarterly,
+                COALESCE(period_month, period_quarter) AS period_slot, form_variant, submitted_at, generated_at
+            FROM tax_submissions WHERE supplier_id=? AND form_code='dphdp3' AND period_year IN ($marks)
+              AND {$periodFilter}
               AND status IN ('submitted','accepted') AND validation_status<>'failed'
         ), originals AS (
-            SELECT id, period_slot, submitted_at, ROW_NUMBER() OVER (PARTITION BY period_slot
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY period_year, quarterly, period_slot
                 ORDER BY submitted_at DESC, generated_at DESC, id DESC) AS position
             FROM filed WHERE form_variant IN ('B','O')
         )
-        SELECT f.id,f.period_slot,f.form_variant,s.xml_content,
+        SELECT f.id,f.period_year,f.quarterly,f.period_slot,f.form_variant,f.submitted_at,f.generated_at,s.xml_content,
             JSON_VALUE(s.summary_json,'$.reference_submission_id') AS reference_submission_id
         FROM filed f JOIN tax_submissions s ON s.id=f.id
-        LEFT JOIN originals o ON o.period_slot=f.period_slot AND o.position=1
+        LEFT JOIN originals o ON o.period_year=f.period_year AND o.quarterly=f.quarterly AND o.period_slot=f.period_slot AND o.position=1
         WHERE f.id=o.id OR (f.form_variant IN ('D','E') AND (o.id IS NULL OR f.submitted_at>=o.submitted_at))
-        ORDER BY f.period_slot, f.form_variant NOT IN ('B','O'), f.submitted_at, f.generated_at, f.id");
-        $stmt->execute([$supplierId, $year]);
+        ORDER BY f.period_year,f.quarterly,f.period_slot, f.form_variant NOT IN ('B','O'), f.submitted_at, f.generated_at, f.id");
+        $stmt->execute([$supplierId, ...$years]);
         return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    /** @return array<int,int> */
+    private function amendedDphSettlements(int $supplierId, array $years): array
+    {
+        $tips = [];
+        $latest = [];
+        $types = [];
+        $invalid = [];
+        foreach ($this->filedDphChains($supplierId, $years) as $row) {
+            $year = (int) $row['period_year'];
+            $quarterly = (bool) $row['quarterly'];
+            $slot = (int) $row['period_slot'];
+            $key = $year . ':' . (int) $quarterly . ':' . $slot;
+            $variant = $row['form_variant'];
+            $types[$year][(int) $quarterly] = true;
+            if ($variant === 'E' || ($variant === 'D' && ($tips[$key] ?? null) !== (int) $row['reference_submission_id'])) {
+                $invalid[$year] = true;
+                continue;
+            }
+            $xml = simplexml_load_string($row['xml_content'], options: LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+            if ($xml === false || !isset($xml->DPHDP3)) {
+                $invalid[$year] = true;
+                continue;
+            }
+            $tips[$key] = (int) $row['id'];
+            $value = $xml->DPHDP3->Veta5['koef_p20_vypor'];
+            if ($value === null || ($variant !== 'D' && $slot !== ($quarterly ? 4 : 12))) continue;
+            $order = [$row['submitted_at'], $row['generated_at'], (int) $row['id']];
+            if (!isset($latest[$year]) || $order > $latest[$year]['order']) {
+                $latest[$year] = ['order' => $order, 'percent' => (int) $value, 'variant' => $variant];
+            }
+        }
+        $result = [];
+        foreach ($latest as $year => $row) {
+            if ($row['variant'] === 'D' && !isset($invalid[$year]) && count($types[$year]) === 1) {
+                $result[$year] = $row['percent'];
+            }
+        }
+        return $result;
     }
 
     /**

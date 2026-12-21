@@ -383,16 +383,11 @@ final class StockTaxNativeRegressionTest extends StockTestCase
     }
 
     /** Obnova odpočtu 84 Kč a nová vystavená faktura v jednom dodatečném přiznání vypořádaného roku. */
-    #[DataProvider('settledYearSources')]
-    public function testSettledRestorationWithOutputChangeUsesFinalPercent(bool $filedDecember): void
+    public function testSettledRestorationWithOutputChangeUsesVerifiedFinalPercent(): void
     {
         [$supplier, $issue] = $this->reducedLoss();
-        $this->file($supplier, 1);
-        $this->file($supplier, 2);
-        if ($filedDecember) {
-            $this->file($supplier, 12);
-        } else {
-            $this->container->get(VatCoefficientRepository::class)->settleYear($supplier, 2099, 100, 10, 10, $this->userId);
+        foreach (range(1, 12) as $month) {
+            $this->file($supplier, $month);
         }
         $this->restoreDeduction($supplier, $issue);
         $this->issuedInvoice($supplier, '2099-02-10', 1000);
@@ -405,11 +400,6 @@ final class StockTaxNativeRegressionTest extends StockTestCase
         self::assertSame('84', (string) $xml->Veta6['odp_zocelk']);
         self::assertSame('126', (string) $xml->Veta6['dano']);
         self::assertStringNotContainsString('ř. 52 ověřte', implode(' ', $result['warnings']));
-    }
-
-    public static function settledYearSources(): array
-    {
-        return ['evidence koeficientů' => [false], 'podaný prosinec' => [true]];
     }
 
     public function testSecondAmendmentWithOutputOnlyDoesNotRepeatReducedDeduction(): void
@@ -429,8 +419,7 @@ final class StockTaxNativeRegressionTest extends StockTestCase
         self::assertSame('210', (string) $xml->Veta6['dano']);
     }
 
-    /** § 76 odst. 9: oprava výstupů změní koeficient, roční nárok se dorovná v posledním období. */
-    public function testOutputChangeAffectingCoefficientIsReportedAndSettledInLastPeriod(): void
+    public function testOutputChangeAffectingCoefficientIsSettledInAmendedPeriodAfterCadenceChange(): void
     {
         [$supplier] = $this->reducedLoss();
         $this->issuedInvoice($supplier, '2099-01-20', 6000);
@@ -443,18 +432,213 @@ final class StockTaxNativeRegressionTest extends StockTestCase
         }
         self::assertSame(126, $total);
 
+        $this->db->pdo()->prepare("UPDATE supplier SET vat_period='quarterly' WHERE id=?")->execute([$supplier]);
+        $builder = $this->container->get(DphPriznaniBuilder::class);
+        $followingYear = (new \SimpleXMLElement($builder->build($supplier, 2100, 3)['xml']))->DPHDP3;
+        self::assertSame('1', (string) $followingYear->VetaD['ctvrt']);
+        self::assertSame('', (string) $followingYear->VetaD['mesic']);
+
         $this->issuedInvoice($supplier, '2099-02-10', 4000, '3');
         $february = $this->amendment($supplier, 2);
         $xml = (new \SimpleXMLElement($february['xml']))->DPHDP3;
+        self::assertSame('2', (string) $xml->VetaD['mesic']);
+        self::assertSame('', (string) $xml->VetaD['ctvrt']);
         self::assertSame('4000', (string) $xml->Veta5['plnosv_kf']);
         self::assertSame('', (string) $xml->Veta5['odp_uprav_kf']);
-        self::assertStringContainsString('z 100 % na 60 %', implode(' ', $february['warnings']));
-        $this->file($supplier, 2, $february, $ids[2]);
+        self::assertSame('60', (string) $xml->Veta5['koef_p20_vypor']);
+        self::assertSame('-50', (string) $xml->Veta5['vypor_odp']);
+        self::assertSame('-50', (string) $xml->Veta6['odp_zocelk']);
+        self::assertSame(-50.0, $february['summary']['vat_settlement']['vypor_odp']);
+        self::assertSame((int) round(126 * 0.6), $total + (int) $xml->Veta6['odp_zocelk']);
+        $firstAmendmentId = $this->file($supplier, 2, $february, $ids[2]);
 
-        $december = (new \SimpleXMLElement($this->amendment($supplier, 12)['xml']))->DPHDP3;
+        $this->issuedInvoice($supplier, '2099-02-14', 1000);
+        $secondAmendment = $this->amendment($supplier, 2);
+        $xml = (new \SimpleXMLElement($secondAmendment['xml']))->DPHDP3;
+        self::assertSame('64', (string) $xml->Veta5['koef_p20_vypor']);
+        self::assertSame('5', (string) $xml->Veta5['vypor_odp']);
+        self::assertSame('5', (string) $xml->Veta6['odp_zocelk']);
+        $this->file($supplier, 2, $secondAmendment, $firstAmendmentId);
+
+        self::assertSame(64, $builder->computeAnnualCoefficient($supplier, 2099)['final_percent']);
+        self::assertSame(64, $this->container->get(\MyInvoice\Repository\TaxSubmissionRepository::class)
+            ->filedDphCoefficients($supplier, [2099])[2099]['final_percent']);
+        $this->expectException(\MyInvoice\Service\Accounting\PostingException::class);
+        $this->expectExceptionMessage('Dodatečné přiznání nemá co vykázat');
+        $this->amendment($supplier, 12);
+    }
+
+    public function testSecondMonthsAmendmentFollowsNewAnnualEvidenceFromFirstMonth(): void
+    {
+        [$supplier] = $this->reducedLoss();
+        $this->issuedInvoice($supplier, '2099-01-20', 6000);
+        $ids = [];
+        foreach (range(1, 12) as $month) {
+            $ids[$month] = $this->file($supplier, $month);
+        }
+
+        $this->issuedInvoice($supplier, '2099-03-14', 1000);
+        $before = $this->amendment($supplier, 3);
+        self::assertNull($before['summary']['vat_settlement']);
+        $signature = \MyInvoice\Service\Report\VatAnnualFilingGuard::SUMMARY_KEY;
+        self::assertNotEmpty($before['summary'][$signature]);
+
+        $this->issuedInvoice($supplier, '2099-02-10', 4000, '3');
+        $this->file($supplier, 2, $this->amendment($supplier, 2), $ids[2]);
+        $march = $this->amendment($supplier, 3);
+        self::assertNotSame($before['summary'][$signature], $march['summary'][$signature]);
+        $xml = (new \SimpleXMLElement($march['xml']))->DPHDP3;
+        self::assertSame('64', (string) $xml->Veta5['koef_p20_vypor']);
+        self::assertSame('5', (string) $xml->Veta5['vypor_odp']);
+        self::assertSame('5', (string) $xml->Veta6['odp_zocelk']);
+        $this->file($supplier, 3, $march, $ids[3]);
+
+        self::assertSame(64, $this->container->get(\MyInvoice\Repository\TaxSubmissionRepository::class)
+            ->filedDphCoefficients($supplier, [2099])[2099]['final_percent']);
+    }
+
+    #[DataProvider('incompleteCoefficientChanges')]
+    public function testPreviewWarnsAndDownloadRequiresManualReviewForIncompleteSettlementEvidence(string $code, int $month): void
+    {
+        [$supplier] = $this->reducedLoss();
+        $this->issuedInvoice($supplier, '2099-01-20', 6000);
+        $this->file($supplier, 1);
+        $this->file($supplier, 2);
+        $this->file($supplier, 12);
+        $this->issuedInvoice($supplier, sprintf('2099-%02d-10', $month), 4000, $code);
+
+        $preview = $this->amendment($supplier, $month);
+        self::assertStringContainsString('V archivu chybí podklady', implode(' ', $preview['warnings']));
+        self::assertNull($preview['summary']['vat_settlement']);
+
+        $this->expectException(\MyInvoice\Service\Accounting\PostingException::class);
+        $this->expectExceptionMessage('v dodatečném přiznání za opravované období');
+        $this->container->get(DphPriznaniBuilder::class)->build(
+            $supplier, 2099, $month, variant: 'dodatecne', dZjist: '2100-02-04', forDownload: true,
+        );
+    }
+
+    public static function incompleteCoefficientChanges(): array
+    {
+        return [
+            'dřívější období s jiným odhadem' => ['3', 2],
+            'dřívější období se stejným odhadem' => ['1', 2],
+            'poslední období se stejným odhadem' => ['1', 12],
+        ];
+    }
+
+    public function testTaxOnlyCorrectionDoesNotRequireAnnualTurnoverProof(): void
+    {
+        [$supplier] = $this->reducedLoss();
+        $invoice = $this->issuedInvoice($supplier, '2099-02-10', 1000);
+        $this->file($supplier, 2);
+        $this->file($supplier, 12);
+        $this->db->pdo()->prepare('UPDATE invoice_items SET total_vat=220,total_with_vat=1220 WHERE invoice_id=?')->execute([$invoice]);
+        $this->db->pdo()->prepare('UPDATE invoices SET total_vat=220,total_with_vat=1220 WHERE id=?')->execute([$invoice]);
+
+        $result = $this->container->get(DphPriznaniBuilder::class)->build(
+            $supplier, 2099, 2, variant: 'dodatecne', dZjist: '2100-02-04', forDownload: true,
+        );
+        self::assertStringNotContainsString('V archivu chybí podklady', implode(' ', $result['warnings']));
+        self::assertSame(10.0, $result['summary']['tax_difference']);
+    }
+
+    public function testUnlinkedAmendmentInTheSamePeriodRequiresManualReview(): void
+    {
+        [$supplier] = $this->reducedLoss();
+        $original = $this->file($supplier, 2);
+        $legacy = ['xml' => '<Pisemnost><DPHDP3><Veta6 dano="100"/></DPHDP3></Pisemnost>', 'summary' => []];
+        $this->file($supplier, 2, $legacy, $original);
+
+        $this->expectException(\MyInvoice\Service\Accounting\PostingException::class);
+        $this->expectExceptionMessage('chybí doložená návaznost na předchozí podání téhož období');
+        $this->amendment($supplier, 2);
+    }
+
+    public function testVatReturnUsesTheStockMethodEffectiveInTheReportedPeriod(): void
+    {
+        $supplier = $this->createSupplier('double_entry');
+        $this->db->pdo()->prepare("UPDATE supplier SET stock_method='A',vat_period='monthly' WHERE id=?")->execute([$supplier]);
+        $this->db->pdo()->prepare("INSERT INTO stock_accounting_methods (supplier_id,starts_on,method) VALUES (?,'2099-07-01','A')")
+            ->execute([$supplier]);
+        $builder = $this->container->get(DphPriznaniBuilder::class);
+
+        self::assertFalse($builder->returnScope($supplier, 2099, 6)['method_a']);
+        self::assertTrue($builder->returnScope($supplier, 2099, 7)['method_a']);
+        self::assertFalse($builder->returnScope($supplier, 2099, 5, 'quarterly')['method_a']);
+        self::assertTrue($builder->returnScope($supplier, 2099, 8, 'quarterly')['method_a']);
+    }
+
+    #[DataProvider('postDeregistrationCorrections')]
+    public function testLivePostDeregistrationCorrectionsRequireManualEpoForMethodA(string $flag, bool $fileEarlierPeriod): void
+    {
+        [$supplier] = $this->company();
+        if ($fileEarlierPeriod) {
+            $this->file($supplier, 1);
+        }
+        $this->db->pdo()->prepare("INSERT INTO vat_classifications (supplier_id, code, label, direction, dphdp3_line, kh_section, vat_rate, kh_bad_debt)
+            VALUES (?, 'T14', 'Oprava po skončení registrace', 'sale', '1', 'A.4', 21, ?)")->execute([$supplier, $flag]);
+        try {
+            $invoice = $this->issuedInvoice($supplier, '2099-02-10', 1000);
+            $this->db->pdo()->prepare("UPDATE invoice_items SET vat_classification_code='T14' WHERE invoice_id=?")->execute([$invoice]);
+            $builder = $this->container->get(DphPriznaniBuilder::class);
+
+            foreach ([fn () => $builder->build($supplier, 2099, 2, forDownload: true), fn () => $builder->computeAnnualCoefficient($supplier, 2099)] as $build) {
+                try {
+                    $build();
+                    self::fail('Příznak opravy nesmí bez podkladů vstoupit do přiznání nebo ročního koeficientu.');
+                } catch (\MyInvoice\Service\Accounting\PostingException $e) {
+                    self::assertSame('vat_line_14_manual', $e->errorCode);
+                    self::assertStringContainsString('dodatečné přiznání ručně v EPO', $e->getMessage());
+                }
+            }
+
+            $this->db->pdo()->prepare("UPDATE stock_accounting_methods SET method='B' WHERE supplier_id=?")->execute([$supplier]);
+            $xml = (new \SimpleXMLElement($builder->build($supplier, 2099, 2, forDownload: true)['xml']))->DPHDP3;
+            self::assertSame('1000', (string) $xml->Veta1['obrat23']);
+            self::assertSame('', (string) $xml->Veta1['opr_dane_zd']);
+            self::assertSame(1000, $builder->computeAnnualCoefficient($supplier, 2099)['numerator']);
+        } finally {
+            $this->db->pdo()->prepare("DELETE FROM vat_classifications WHERE supplier_id=? AND code='T14'")->execute([$supplier]);
+        }
+    }
+
+    public static function postDeregistrationCorrections(): array
+    {
+        return ['§ 42a bez archivovaného období' => ['L', false], '§ 46fa se starším archivovaným obdobím' => ['F', true]];
+    }
+
+    public function testAnnualCoefficientSubtractsSignedLine14FromArchivedMonthlyReturnAndAmendment(): void
+    {
+        [$supplier] = $this->reducedLoss();
+        $builder = $this->container->get(DphPriznaniBuilder::class);
+        $january = $builder->build($supplier, 2099, 1);
+        $xml = new \SimpleXMLElement($january['xml']);
+        $veta1 = $xml->DPHDP3->addChild('Veta1');
+        $veta1['obrat23'] = '4000';
+        $veta1['dan23'] = '840';
+        $veta1['opr_dane_zd'] = '-2000';
+        $veta1['opr_dane_dan'] = '-420';
+        $xml->DPHDP3->Veta6['dan_zocelk'] = '840';
+        $january['xml'] = $xml->asXML();
+        $original = $this->file($supplier, 1, $january);
+
+        $january['xml'] = '<Pisemnost><DPHDP3><Veta1 obrat23="500" dan23="105" opr_dane_zd="500" opr_dane_dan="105"/>'
+            . '<Veta6 dan_zocelk="105" dano="105"/></DPHDP3></Pisemnost>';
+        $january['summary']['reference_submission_id'] = $original;
+        $this->file($supplier, 1, $january, $original);
+
+        $this->db->pdo()->prepare("UPDATE supplier SET vat_period='quarterly' WHERE id=?")->execute([$supplier]);
+        $this->issuedInvoice($supplier, '2099-02-10', 4000, '3');
+        self::assertSame([
+            'final_percent' => 60, 'numerator' => 6000, 'denominator' => 10_000, 'kr_year' => 126.0,
+        ], $builder->computeAnnualCoefficient($supplier, 2099));
+        $december = (new \SimpleXMLElement($builder->build($supplier, 2099, 12)['xml']))->DPHDP3;
         self::assertSame('60', (string) $december->Veta5['koef_p20_vypor']);
-        self::assertSame('-50', (string) $december->Veta6['odp_zocelk']);
-        self::assertSame((int) round(126 * 0.6), $total + (int) $xml->Veta6['odp_zocelk'] + (int) $december->Veta6['odp_zocelk']);
+        self::assertSame('', (string) $december->Veta1['opr_dane_zd']);
+        $this->expectException(\MyInvoice\Service\Accounting\PostingException::class);
+        $this->expectExceptionMessage('Opravované přiznání obsahuje opravu na ř. 14');
+        $this->amendment($supplier, 1);
     }
 
     /** Ztráta i obnova v posledním období: ř. 52 a 53 dohromady dají roční nárok novým koeficientem. */
@@ -462,9 +646,9 @@ final class StockTaxNativeRegressionTest extends StockTestCase
     {
         [$supplier, $issue] = $this->reducedLoss('2099-12-04');
         $this->issuedInvoice($supplier, '2099-01-20', 6000);
-        $january = $this->container->get(DphPriznaniBuilder::class)->build($supplier, 2099, 1);
-        $this->file($supplier, 1, $january);
-        $this->file($supplier, 12);
+        foreach (range(1, 12) as $month) {
+            $this->file($supplier, $month);
+        }
         $this->restoreDeduction($supplier, $issue, '2099-12-20');
         $this->issuedInvoice($supplier, '2099-12-10', 4000, '3');
 
@@ -861,7 +1045,7 @@ final class StockTaxNativeRegressionTest extends StockTestCase
     }
 
     /** Vystavená faktura na ř. 1, s kódem `3` osvobozená na ř. 50. */
-    private function issuedInvoice(int $supplier, string $date, float $base, string $code = '1'): void
+    private function issuedInvoice(int $supplier, string $date, float $base, string $code = '1'): int
     {
         $id = $this->invoiceDraft($supplier, $this->client($supplier), 'invoice',
             ['issue_date' => $date, 'due_date' => $date, 'varsymbol' => str_replace('-', '', $date) . $code]);
@@ -871,6 +1055,7 @@ final class StockTaxNativeRegressionTest extends StockTestCase
             ->execute([$code, $vat > 0 ? 21 : 0, $vat, $base + $vat, $line]);
         $this->db->pdo()->prepare("UPDATE invoices SET status='issued',total_without_vat=?,total_vat=?,total_with_vat=? WHERE id=?")
             ->execute([$base, $vat, $base + $vat, $id]);
+        return $id;
     }
 
     private function amendment(int $supplier, int $month): array

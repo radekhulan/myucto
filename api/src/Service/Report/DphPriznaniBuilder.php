@@ -10,6 +10,7 @@ use MyInvoice\Repository\VatCoefficientRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Invoice\MultiPurposeVoucher;
+use MyInvoice\Service\Stock\StockAccountingMethod;
 use MyInvoice\Service\Tax\BadDebt\Section46Service;
 use MyInvoice\Service\Tax\BadDebt\Section74bService;
 
@@ -196,6 +197,7 @@ final class DphPriznaniBuilder
         ?string $dZjist = null,
         ?string $reason = null,
         ?array $scope = null,
+        bool $forDownload = false,
     ): array {
         $forma = self::VARIANT_FORMA[$variant] ?? null;
         if ($forma === null) {
@@ -276,6 +278,17 @@ final class DphPriznaniBuilder
             $warnings[] = 'Identifikovaná osoba podává vždy za kalendářní měsíc — kvartální volba ignorována.';
         }
         $period = $scope['period'];
+        $methodA = (bool) ($scope['method_a'] ?? false);
+        $filedPeriod = $scope['filed_period'] ?? null;
+        $mixedPeriods = (bool) ($scope['mixed_periods'] ?? false);
+        if ($methodA && !$isIdentified && $filedPeriod !== null && $period !== $filedPeriod
+            && ($forma !== 'B' || $forDownload || ($period === 'quarterly' ? $month >= 10 : $month === 12))) {
+            throw new PostingException('vat_coefficient_period_mismatch', sprintf(
+                'Za rok %d je v archivu doloženo %s zdaňovací období. Sestavte přiznání ve stejném období.',
+                $year,
+                $filedPeriod === 'quarterly' ? 'čtvrtletní' : 'měsíční',
+            ), 422);
+        }
         [$vatStart, $vatEnd] = [$scope['start'], $scope['end']];
         // Kontroly vydaných dokladů (0 % bez kódu „nezahrnut na ř. 50", 0 % s kódem 1/2,
         // dobropis § 42, platební kalendář § 31a, nejisté OSS na ř. 1/2) hlídají daň na
@@ -291,8 +304,8 @@ final class DphPriznaniBuilder
         $missingByDoc = [];
         $documentRefs = [];
         $zeroRateSales = [];
-        $vatRows = (function () use ($supplierId, $vatStart, $vatEnd, &$missingByDoc, &$documentRefs, &$zeroRateSales): \Generator {
-            foreach ($this->ledger->iterateReturnRows($supplierId, $vatStart, $vatEnd, includeDrafts: false) as $r) {
+        $vatRows = (function () use ($supplierId, $vatStart, $vatEnd, $methodA, &$missingByDoc, &$documentRefs, &$zeroRateSales): \Generator {
+            foreach ($this->checkedReturnRows($supplierId, $vatStart, $vatEnd, $methodA) as $r) {
                 VatLedgerService::collectMissingExchangeRate($missingByDoc, $r);
                 self::collectDocumentRef($documentRefs, $r);
                 if (!empty($r['zero_rate_outside_return']) && $r['source'] === 'sale') {
@@ -352,6 +365,12 @@ final class DphPriznaniBuilder
                     . 'vždy ŘÁDNÉ. Pokud jste řádné přiznání podali, označte jeho snapshot '
                     . 'v Archivu podání jako podaný.',
             );
+            if ($methodA) {
+                $prior = $this->submissions->findLatestForPeriod(
+                    $supplierId, 'dphdp3', $year, $quarter === null ? $month : null, $quarter, ['B', 'O'],
+                );
+                $this->requireReconstructibleLine14($this->parseBaselineXml((string) ($prior['xml_content'] ?? '')));
+            }
         }
 
         // Evidované opravy § 74b, § 46 a § 43 do řádků přiznání ({@see correctionEntries()}).
@@ -556,12 +575,21 @@ final class DphPriznaniBuilder
         $vyporOdp           = 0.0;   // ř.53 „Změna odpočtu" (vypor_odp) — jen poslední období
         $annualCoef         = null;
         $annualFiled        = null;
+        $annualFilingRows   = $methodA && $isAmendment
+            ? $this->submissions->filedDphAnnualChain($supplierId, $year, $quarter !== null) : null;
+        $annualFilingSignature = null;
 
         // Roční koeficient je potřeba v posledním období roku i tehdy, když TOTO období
         // žádné krácené řádky nemá — vypořádání se počítá z celoročních dat.
         if ($isLastPeriodOfYear) {
-            $annualFiled = $stockParts === [] ? null : $this->annualFiledData($supplierId, $year, $period, $slot);
-            $annualCoef = $this->annualCoefficient($supplierId, $year, $period, $annualFiled, $stockParts);
+            if ($mixedPeriods && !$isIdentified) {
+                throw $this->mixedAnnualPeriods($year);
+            }
+            if ($methodA || $stockParts !== []) {
+                $annualFiled = $this->annualFiledData($supplierId, $year, $period, $slot, $annualFilingRows);
+                if ($annualFiled === [] && $stockParts === []) $annualFiled = null;
+            }
+            $annualCoef = $this->annualCoefficient($supplierId, $year, $period, $annualFiled, $stockParts, $methodA, $slot, $lines);
         }
         $settleYear = $annualCoef !== null && ($annualCoef['kr_year'] !== 0.0 || $stockParts !== []);
         $needsCoefficient = $totalDanOdpKraceny !== 0.0 || $settleYear;
@@ -646,8 +674,13 @@ final class DphPriznaniBuilder
 
         $baseline = null;
         $referenceSubmissionId = null;
+        $amendedSettlement = null;
+        $annualReview = false;
         if ($isAmendment) {
-            $baseline = $this->loadAmendmentBaseline($supplierId, $year, $month, $quarter, $forma);
+            $baseline = $this->loadAmendmentBaseline($supplierId, $year, $month, $quarter, $forma, $methodA);
+            if ($methodA) {
+                $this->requireReconstructibleLine14($baseline['veta']);
+            }
             $referenceSubmissionId = (int) $baseline['submission_id'];
             $pairs = self::attributePairs($lineMap);
             $veta1Raw = $this->diffElement($veta1Raw, $baseline['veta']['Veta1'] ?? [], $pairs);
@@ -658,25 +691,54 @@ final class DphPriznaniBuilder
         }
 
         if ($isAmendment) {
-            $settledPercent = $this->settledCoefficient($supplierId, $year);
+            $settledPercent = $this->settledCoefficient($supplierId, $year, $methodA);
             $reducedDelta = (float) ($veta4Raw['odp_sum_kr'] ?? 0.0);
             // § 76 odst. 9: změní-li oprava uskutečněných plnění vypořádací koeficient, přepočte
             // se krácený odpočet za celý rok novým koeficientem. Beze změny platí konečný.
-            // V posledním období se nový koeficient projeví rovnou na ř. 53.
+            // Ř. 53 patří do období opravovaných výstupů, viz stanovisko GFŘ ke KV 538/23.01.19.
             $newPercent = $settledPercent;
-            if ($settledPercent !== null && isset($stockParts[$slot]) && !$isLastPeriodOfYear
-                && ($veta1Raw !== [] || $veta2Raw !== [] || $veta3Raw !== []
-                    || array_diff_key($veta5Raw, self::REDUCTION_ATTRS) !== [])) {
-                $newPercent = $this->recomputedCoefficient($supplierId, $year, $period, $slot, $stockParts);
+            $correctionCoefficient = null;
+            $otherFilings = [];
+            $mustVerify = $settledPercent !== null && $methodA
+                && self::coefficientBasesChanged(['Veta1' => $veta1Raw, 'Veta2' => $veta2Raw, 'Veta3' => $veta3Raw, 'Veta5' => $veta5Raw]);
+            if ($mustVerify) {
+                if (!$mixedPeriods && $isLastPeriodOfYear) {
+                    $otherFilings = $annualFiled ?? [];
+                    if (count($otherFilings) === count(self::annualPeriods($period)) - 1
+                        && isset($baseline['veta']['Veta5']['koef_p20_vypor'])) {
+                        $correctionCoefficient = $annualCoef;
+                    }
+                } elseif (!$mixedPeriods) {
+                    try {
+                        $otherFilings = $this->annualFiledData($supplierId, $year, $period, $slot, $annualFilingRows);
+                        if (count($otherFilings) === count(self::annualPeriods($period)) - 1
+                            && isset($otherFilings[$quarter === null ? 12 : 4]['Veta5']['koef_p20_vypor'])) {
+                            $correctionCoefficient = $this->annualCoefficient($supplierId, $year, $period, $otherFilings, $stockParts, $methodA, $slot, $lines);
+                        }
+                    } catch (PostingException) {
+                        $correctionCoefficient = null;
+                    }
+                }
+                $newPercent = $correctionCoefficient['final_percent'] ?? null;
             }
-            $coefficientKept = $settledPercent !== null && $newPercent === $settledPercent;
+            $annualReview = $mustVerify && $correctionCoefficient === null;
+            $recomputeHere = !$isLastPeriodOfYear && $mustVerify && !$annualReview && $newPercent !== $settledPercent;
+            if ($annualReview && $isLastPeriodOfYear) {
+                $knownSettlement = $baseline['veta']['Veta5']['vypor_odp'] ?? 0.0;
+                $totalDanOdpocitatelne += $knownSettlement - $vyporOdp;
+                $vlastniDan = $totalDanZdanitelne - $totalDanOdpocitatelne;
+                $vyporOdp = $knownSettlement;
+                unset($veta5Raw['vypor_odp'], $veta5Raw['koef_p20_vypor']);
+            }
+            if ($settledPercent !== null && $annualFilingRows !== null) {
+                $annualFilingSignature = VatAnnualFilingGuard::signatureForRows($annualFilingRows, $slot);
+            }
 
-            if ($settledPercent !== null && isset($stockParts[$slot])
-                && ($coefficientKept || $reducedDelta === 0.0)) {
+            if ($settledPercent !== null && ($methodA || isset($stockParts[$slot])) && (!$annualReview || $reducedDelta === 0.0)) {
                 $base5 = $baseline['veta']['Veta5'] ?? [];
                 $totalDanOdpKraceny = $reducedDelta;
                 $othersApplied = ($appliedSum ?? 0.0) - $oduprav;
-                $provisionalPercent = $annualCoef['final_percent'] ?? $settledPercent;
+                $provisionalPercent = $annualCoef['final_percent'] ?? $newPercent ?? $settledPercent;
                 $oduprav = (float) round($reducedDelta * $provisionalPercent / 100);
                 // Ostatní položky Veta5 (ř. 50 a 51) zůstávají, nahrazuje se jen krácení.
                 $veta5Raw = array_diff_key($veta5Raw, self::REDUCTION_ATTRS);
@@ -686,7 +748,16 @@ final class DphPriznaniBuilder
                 }
                 $applied = ($base5['odp_uprav_kf'] ?? 0.0) + $oduprav;
                 $vyporOdp = $base5['vypor_odp'] ?? 0.0;
-                if ($settleYear) {
+                if ($recomputeHere) {
+                    $annualApplied = array_sum(array_map(static fn (array $filed): float =>
+                        ($filed['Veta5']['odp_uprav_kf'] ?? 0.0) + ($filed['Veta5']['vypor_odp'] ?? 0.0), $otherFilings));
+                    $annualAtFinal = (float) round($correctionCoefficient['kr_year'] * $newPercent / 100);
+                    $newSettlement = $annualAtFinal - $annualApplied - $applied;
+                    $veta5Raw['koef_p20_vypor'] = (float) $newPercent;
+                    $veta5Raw['vypor_odp'] = $newSettlement - $vyporOdp;
+                    $vyporOdp = $newSettlement;
+                    $amendedSettlement = $correctionCoefficient;
+                } elseif ($settleYear && !$annualReview) {
                     $vyporOdp = $annualAtFinal - $othersApplied - $applied;
                     $settlementDelta = $vyporOdp - ($base5['vypor_odp'] ?? 0.0);
                     if ($settlementDelta !== 0.0) {
@@ -707,15 +778,14 @@ final class DphPriznaniBuilder
                     $provisionalPercent === null ? '—' : (string) (int) $provisionalPercent,
                 );
             }
-            if ($settledPercent !== null && !$coefficientKept) {
-                $warnings[] = $newPercent === null
-                    ? sprintf('Rok %d byl vypořádán koeficientem %d %%. Vliv opravy výstupů na koeficient nejde '
-                        . 'ověřit, protože nelze doložit částky dříve podaných přiznání. Ověřte ho podle § 76 odst. 9.',
-                        $year, $settledPercent)
-                    : sprintf('Oprava výstupů mění vypořádací koeficient roku %d z %d %% na %d %%. Podle § 76 odst. 9 '
-                        . 'se krácený odpočet za celý rok přepočte novým koeficientem. Ověřte ř. 52 a po podání připravte '
-                        . 'i dodatečné přiznání za poslední období roku, kde se přepočte ř. 53.',
-                        $year, $settledPercent, $newPercent);
+            if ($annualReview) {
+                $warning = sprintf('V archivu chybí podklady pro ověření vypořádacího koeficientu roku %d (%d %%) po opravě výstupů. '
+                    . 'Podle § 76 odst. 9 ověřte a případně doplňte ř. 52 a 53 v dodatečném přiznání za opravované období.',
+                    $year, $settledPercent);
+                if ($forDownload) {
+                    throw new PostingException('vat_coefficient_amendment_review', $warning, 422);
+                }
+                $warnings[] = $warning;
             }
         }
 
@@ -874,6 +944,8 @@ final class DphPriznaniBuilder
             )->format('Y-m-d');
         }
 
+        $settlementSummary = $amendedSettlement ?? ($settleYear && !$annualReview ? $annualCoef : null);
+        $settlementAmount = $amendedSettlement === null ? $vyporOdp : $veta5Raw['vypor_odp'];
         $summary = [
             'period'                  => sprintf('%04d-%02d', $year, $month),
             'period_type'             => $period,
@@ -907,15 +979,18 @@ final class DphPriznaniBuilder
             'vat_reduced_deduction'   => round($totalDanOdpKraceny, 2),   // odp_sum_kr (ř.46 krácený)
             'vat_coefficient_percent' => $provisionalPercent,             // zálohový koeficient (ř.52)
             'vat_reduced_applied'     => round($oduprav, 2),              // odp_uprav_kf (ř.52 odpočet)
-            'vat_settlement'          => $settleYear
+            'vat_settlement'          => $settlementSummary !== null
                 ? [
-                    'final_percent' => $annualCoef['final_percent'],
-                    'numerator'     => $annualCoef['numerator'],
-                    'denominator'   => $annualCoef['denominator'],
-                    'vypor_odp'     => round($vyporOdp, 2),
+                    'final_percent' => $settlementSummary['final_percent'],
+                    'numerator'     => $settlementSummary['numerator'],
+                    'denominator'   => $settlementSummary['denominator'],
+                    'vypor_odp'     => round($settlementAmount, 2),
                 ]
                 : null,
         ];
+        if ($annualFilingSignature !== null) {
+            $summary[VatAnnualFilingGuard::SUMMARY_KEY] = $annualFilingSignature;
+        }
 
         // Volba typu podání proti lhůtě, proti už podanému období a proti registrované
         // periodě plátce. Tytéž tři otázky řeší kontrolní hlášení — pravidlo i text proto
@@ -939,7 +1014,7 @@ final class DphPriznaniBuilder
         ));
         array_push($warnings, ...SubmissionVariantGuard::periodMismatchWarnings(
             (string) $period,
-            (string) ($supplier['vat_period'] ?? ''),
+            $filedPeriod ?? (string) ($supplier['vat_period'] ?? ''),
         ));
 
         return [
@@ -1096,17 +1171,28 @@ final class DphPriznaniBuilder
      * `range_start`/`status_date` jsou hranice ZVOLENÉHO období (před přepnutím na měsíc).
      *
      * @return array{period:string, start:string, end:string, quarter:?int, range_start:string, status_date:string,
-     *               supplier:array<string,mixed>, identified:bool, payer:bool, forced_monthly:bool}
+     *               supplier:array<string,mixed>, identified:bool, payer:bool, forced_monthly:bool, method_a:bool,
+     *               filed_period:?string, mixed_periods:bool}
      */
     public function returnScope(int $supplierId, int $year, int $month, ?string $period = null): array
     {
-        if ($period === null) {
-            $period = (string) ($this->loadSupplier($supplierId)['vat_period'] ?? 'monthly');
-        }
+        $explicitPeriod = $period !== null;
+        $period ??= (string) ($this->loadSupplier($supplierId)['vat_period'] ?? 'monthly');
         if (!in_array($period, ['monthly', 'quarterly'], true)) {
             $period = 'monthly';
         }
         [$rangeStart, $statusDate] = $this->periodRange($year, $month, $period);
+        $methodDate = $statusDate;
+        $methodA = StockAccountingMethod::isA($this->db->pdo(), $supplierId, $methodDate);
+        $monthEnd = $period === 'monthly' ? $methodDate : $this->periodRange($year, $month, 'monthly')[1];
+        $useHistory = $methodA || ($methodDate !== $monthEnd && StockAccountingMethod::isA($this->db->pdo(), $supplierId, $monthEnd));
+        $filedPeriods = $useHistory ? $this->submissions->filedDphPeriodTypes($supplierId, $year) : [];
+        $mixedPeriods = count($filedPeriods) > 1;
+        $filedPeriod = $mixedPeriods ? null : ($filedPeriods[0] ?? null);
+        if (!$explicitPeriod && $filedPeriod !== null && $filedPeriod !== $period) {
+            $period = $filedPeriod;
+            [$rangeStart, $statusDate] = $this->periodRange($year, $month, $period);
+        }
         $supplier = $this->loadSupplier($supplierId, $statusDate);
         $identified = !$supplier['is_vat_payer'] && !empty($supplier['is_identified']);
         $forced = $identified && $period !== 'monthly';
@@ -1114,12 +1200,15 @@ final class DphPriznaniBuilder
             $period = 'monthly';
         }
         [$start, $end] = $this->periodRange($year, $month, $period);
+        if ($end !== $methodDate) {
+            $methodA = StockAccountingMethod::isA($this->db->pdo(), $supplierId, $end);
+        }
         return [
             'period' => $period, 'start' => $start, 'end' => $end,
             'quarter' => $period === 'quarterly' ? (int) ceil($month / 3) : null,
             'range_start' => $rangeStart, 'status_date' => $statusDate,
             'supplier' => $supplier, 'identified' => $identified, 'payer' => (bool) $supplier['is_vat_payer'],
-            'forced_monthly' => $forced,
+            'forced_monthly' => $forced, 'method_a' => $methodA, 'filed_period' => $filedPeriod, 'mixed_periods' => $mixedPeriods,
         ];
     }
 
@@ -1216,7 +1305,7 @@ final class DphPriznaniBuilder
      * odpočet. Vrací procento zaokrouhlené NAHORU na celé % (§ 76 odst. 5; ≥ 95 % → 100 %),
      * čitatel/jmenovatel (celé Kč, audit stopa) a roční daň krácených řádků (Σ ř.40k/41k/42k).
      *
-     * Čitatel   = ř.1,2 (základ) − ř.14(=0, neimpl.) + ř.20-26 (hodnota) + ř.31 − ř.51.
+     * Čitatel   = ř.1,2 (základ) − ř.14 + ř.20-26 (hodnota) + ř.31 − ř.51.
      * Jmenovatel = čitatel + ř.50 − ř.51 bez nároku.
      * Vše z údajů za CELÝ vypořádávaný rok (1.1.–31.12.).
      *
@@ -1226,19 +1315,60 @@ final class DphPriznaniBuilder
      */
     public function computeAnnualCoefficient(int $supplierId, int $year): array
     {
-        $period = (string) ($this->loadSupplier($supplierId)['vat_period'] ?? 'monthly');
+        $scope = $this->returnScope($supplierId, $year, 12);
+        if ($scope['mixed_periods']) {
+            throw $this->mixedAnnualPeriods($year);
+        }
+        $period = $scope['period'];
         $stockParts = $this->ledger->stockSection77ReducedParts($supplierId, $year, $period === 'quarterly');
-        $filed = $stockParts === [] ? null : $this->annualFiledData($supplierId, $year, $period);
-        return $this->annualCoefficient($supplierId, $year, $period, $filed, $stockParts);
+        $filed = ($scope['method_a'] || $stockParts !== []) ? $this->annualFiledData($supplierId, $year, $period) : null;
+        if ($filed === [] && $stockParts === []) $filed = null;
+        return $this->annualCoefficient($supplierId, $year, $period, $filed, $stockParts, $scope['method_a']);
+    }
+
+    private function mixedAnnualPeriods(int $year): PostingException
+    {
+        return new PostingException('vat_coefficient_period_conflict',
+            "V archivu jsou za rok {$year} doložena měsíční i čtvrtletní přiznání k DPH. Ověřte skutečná zdaňovací období a vypořádání sestavte ručně.", 422);
+    }
+
+    private function requireReconstructibleLine14(array $veta): void
+    {
+        if (!empty($veta['Veta1']['opr_dane_zd']) || !empty($veta['Veta1']['opr_dane_dan'])) {
+            throw new PostingException('vat_line_14_manual',
+                'Opravované přiznání obsahuje opravu na ř. 14 (§ 42a nebo § 46fa). Její rozpad do ř. 1 a 2 '
+                    . 'nelze převzít ze souhrnného XML. Sestavte opravu přiznání ručně s kontrolou ř. 14 a koeficientu dle § 76.', 422);
+        }
+    }
+
+    private function checkedReturnRows(int $supplierId, string $start, string $end, bool $methodA): \Generator
+    {
+        $rows = $this->ledger->iterateReturnRows($supplierId, $start, $end, includeDrafts: false);
+        if (!$methodA) {
+            yield from $rows;
+            return;
+        }
+        foreach ($rows as $row) {
+            $correction = $row['kh_bad_debt'] ?? null;
+            if ($row['source'] === 'sale' && in_array($correction, ['L', 'F'], true)) {
+                $number = $row['doc_number'] ?: '#' . $row['invoice_id'];
+                $section = $correction === 'L' ? '§ 42a' : '§ 46fa';
+                throw new PostingException('vat_line_14_manual',
+                    "Doklad {$number} má příznak {$correction} ({$section}). Příznak v evidenci DPH nedokládá datum původního plnění "
+                        . 'ani poslední zdaňovací období registrace. Ověřte je, sestavte dodatečné přiznání ručně v EPO '
+                        . 'a zkontrolujte ř. 14 společně s ř. 1 nebo 2 a případným vypořádáním dle § 76.', 422);
+            }
+            yield $row;
+        }
     }
 
     /**
      * Konečný koeficient vypořádaného roku: z podaného přiznání za poslední období roku,
      * jinak z evidence koeficientů. `null` = rok vypořádaný není.
      */
-    private function settledCoefficient(int $supplierId, int $year): ?int
+    private function settledCoefficient(int $supplierId, int $year, bool $methodA): ?int
     {
-        $filed = $this->submissions->filedDphCoefficients($supplierId, [$year])[$year]['final_percent'] ?? null;
+        $filed = $this->submissions->filedDphCoefficients($supplierId, [$year], $methodA)[$year]['final_percent'] ?? null;
         if ($filed !== null) {
             return (int) $filed;
         }
@@ -1246,22 +1376,12 @@ final class DphPriznaniBuilder
         return ($row['settled_at'] ?? null) !== null && $row['final_percent'] !== null ? (int) $row['final_percent'] : null;
     }
 
-    /** Vypořádací koeficient roku s promítnutou opravou období `$slot`; `null` = řetěz podání nejde doložit. */
-    private function recomputedCoefficient(int $supplierId, int $year, string $period, int $slot, array $stockParts): ?int
-    {
-        try {
-            return $this->annualCoefficient($supplierId, $year, $period,
-                $this->annualFiledData($supplierId, $year, $period, $slot), $stockParts)['final_percent'];
-        } catch (PostingException) {
-            return null;
-        }
-    }
-
-    private function annualFiledData(int $supplierId, int $year, string $period, ?int $currentSlot = null): array
+    private function annualFiledData(int $supplierId, int $year, string $period, ?int $currentSlot = null, ?array $chain = null): array
     {
         $filed = [];
         $tips = [];
-        foreach ($this->submissions->filedDphAnnualChain($supplierId, $year, $period === 'quarterly') as $row) {
+        $chain ??= $this->submissions->filedDphAnnualChain($supplierId, $year, $period === 'quarterly');
+        foreach ($chain as $row) {
             $slot = (int) $row['period_slot'];
             if ($slot === $currentSlot) continue;
             $variant = $row['form_variant'];
@@ -1276,11 +1396,22 @@ final class DphPriznaniBuilder
         return $filed;
     }
 
-    private function annualCoefficient(int $supplierId, int $year, string $period, ?array $annualFiled, array $stockParts): array
+    private function annualCoefficient(
+        int $supplierId,
+        int $year,
+        string $period,
+        ?array $annualFiled,
+        array $stockParts,
+        bool $methodA,
+        ?int $currentSlot = null,
+        array $currentLines = [],
+    ): array
     {
         $fullThreshold = (int) ($this->constants->forYear($year)['vat_coefficient_full_threshold_pct'] ?? 95);
         if ($annualFiled === null) {
-            $yl = $this->mapper->aggregateForYear($supplierId, $year);
+            $yl = $methodA ? $this->mapper->projectDphLines($this->checkedReturnRows(
+                $supplierId, sprintf('%04d-01-01', $year), sprintf('%04d-12-31', $year), true,
+            )) : $this->mapper->aggregateForYear($supplierId, $year);
             foreach ([3, 6, 9, 12] as $quarterEnd) {
                 $yl = $this->withSection43Lines($yl, $supplierId, $year, $quarterEnd, 'quarterly');
             }
@@ -1295,9 +1426,17 @@ final class DphPriznaniBuilder
                     foreach (self::LINE_MAP as $key => $line) {
                         $yl[$key]['base'] = ($yl[$key]['base'] ?? 0.0) + ($veta['Veta' . $line['veta']][$line['base']] ?? 0.0);
                     }
+                    $yl['14']['base'] = ($yl['14']['base'] ?? 0.0) + ($veta['Veta1']['opr_dane_zd'] ?? 0.0);
                 } else {
-                    $lines = $this->mapper->aggregateForDphPriznani($supplierId, $year, $month, $period);
-                    $lines = $this->withSection43Lines($lines, $supplierId, $year, $month, $period);
+                    if ($slot === $currentSlot) {
+                        $lines = $currentLines;
+                    } else {
+                        [$start, $end] = $this->periodRange($year, $month, $period);
+                        $lines = $methodA
+                            ? $this->mapper->projectDphLines($this->checkedReturnRows($supplierId, $start, $end, true))
+                            : $this->mapper->aggregateForDphPriznani($supplierId, $year, $month, $period);
+                        $lines = $this->withSection43Lines($lines, $supplierId, $year, $month, $period);
+                    }
                     $krYear += self::reducedDeductionVat($lines) + ($stockParts[$slot]['reduced'] ?? 0.0);
                     foreach ($lines as $key => $line) {
                         $yl[$key]['base'] = ($yl[$key]['base'] ?? 0.0) + (float) EpoAmount::wholeCzk((float) $line['base']);
@@ -1305,12 +1444,7 @@ final class DphPriznaniBuilder
                 }
             }
         }
-        $base = static fn (string $l): float => (float) ($yl[$l]['base'] ?? 0.0);
-
-        $citatel = $base('1') + $base('2')
-            + $base('20') + $base('21') + $base('22') + $base('23') + $base('24') + $base('25') + $base('26')
-            + $base('31') - $base('51');
-        $jmenovatel = $citatel + $base('50') - $base('51b');
+        [$citatel, $jmenovatel] = self::coefficientBases(static fn (string $line): float => (float) ($yl[$line]['base'] ?? 0.0));
 
         if ($jmenovatel <= 0.0) {
             $final = 100; // žádná osvobozená plnění bez nároku (ř.50 = 0) → plný nárok
@@ -1328,6 +1462,24 @@ final class DphPriznaniBuilder
             'denominator'   => (int) round($jmenovatel),
             'kr_year'       => $krYear,
         ];
+    }
+
+    private static function coefficientBases(callable $base): array
+    {
+        $numerator = $base('1') + $base('2') - $base('14')
+            + $base('20') + $base('21') + $base('22') + $base('23') + $base('24') + $base('25') + $base('26')
+            + $base('31') - $base('51');
+        return [$numerator, $numerator + $base('50') - $base('51b')];
+    }
+
+    private static function coefficientBasesChanged(array $veta): bool
+    {
+        [$numerator, $denominator] = self::coefficientBases(static function (string $line) use ($veta): float {
+            if ($line === '14') return (float) ($veta['Veta1']['opr_dane_zd'] ?? 0.0);
+            $map = self::LINE_MAP[$line];
+            return (float) ($veta['Veta' . $map['veta']][$map['base']] ?? 0.0);
+        });
+        return $numerator !== 0.0 || $denominator !== 0.0;
     }
 
     /**
@@ -1415,7 +1567,8 @@ final class DphPriznaniBuilder
         $sum = 0.0;
         foreach (self::annualPeriods($period) as $slot => $m) {
             if (isset($annualFiled[$slot])) {
-                $sum += $annualFiled[$slot]['Veta5']['odp_uprav_kf'] ?? 0.0;
+                $sum += ($annualFiled[$slot]['Veta5']['odp_uprav_kf'] ?? 0.0)
+                    + ($annualFiled[$slot]['Veta5']['vypor_odp'] ?? 0.0);
                 continue;
             }
             $lines = $this->mapper->aggregateForDphPriznani($supplierId, $year, $m, $period);
@@ -1671,7 +1824,7 @@ final class DphPriznaniBuilder
      *
      * @return array{submission_id:int, veta:array<string,array<string,float>>}
      */
-    private function loadAmendmentBaseline(int $supplierId, int $year, int $month, ?int $quarter, string $forma): array
+    private function loadAmendmentBaseline(int $supplierId, int $year, int $month, ?int $quarter, string $forma, bool $methodA): array
     {
         $prior = $this->submissions->findLatestForPeriod(
             $supplierId,
@@ -1701,6 +1854,11 @@ final class DphPriznaniBuilder
             $quarter !== null ? null : $month,
             $quarter,
         );
+        if ($methodA) {
+            $priorPosition = [$prior['submitted_at'], $prior['generated_at'], $prior['id']];
+            $chain = array_filter($chain, static fn (array $row): bool =>
+                [$row['submitted_at'], $row['generated_at'], $row['id']] > $priorPosition);
+        }
         $chainHasCorrection = false;
         foreach ($chain as $c) {
             if ((string) ($c['form_variant'] ?? '') === 'E') {
@@ -1728,7 +1886,12 @@ final class DphPriznaniBuilder
                     422,
                 );
             }
-            $veta   = $this->addBaselineDeltas($veta, $this->parseBaselineXml((string) $c['xml_content']));
+            $delta = $this->parseBaselineXml((string) $c['xml_content']);
+            if ($methodA && ($delta === [] || (int) ($c['summary']['reference_submission_id'] ?? 0) !== $baseId)) {
+                throw new PostingException('vat_coefficient_filing_chain',
+                    'Pro dodatečné přiznání chybí doložená návaznost na předchozí podání téhož období. Ověřte řetězec v Archivu podání nebo sestavte opravu ručně v EPO.', 422);
+            }
+            $veta   = $this->addBaselineDeltas($veta, $delta);
             $baseId = (int) $c['id'];
         }
 
@@ -1769,7 +1932,7 @@ final class DphPriznaniBuilder
     {
         $out = [];
         $dom = new \DOMDocument();
-        if (!@$dom->loadXML($xml)) {
+        if (trim($xml) === '' || !@$dom->loadXML($xml, LIBXML_NONET)) {
             return $out;
         }
         foreach (['Veta1', 'Veta2', 'Veta3', 'Veta4', 'Veta5', 'Veta6'] as $name) {

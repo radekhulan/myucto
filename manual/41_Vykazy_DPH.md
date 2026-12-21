@@ -539,8 +539,8 @@ Jak se to projeví v přiznání:
 
 - Doklad se zařadí do sloupce **Krácený odpočet** na řádcích 40/41/42 (místo sloupce "V plné výši"). Daň na dokladu je plná, na dokladu se nic nekrátí.
 - **Řádek 46** (odpočet daně celkem) se rozpadá na dvě čísla: "V plné výši" (řádky 40-45 mimo krácený sloupec) a "Krácený odpočet" (součet kráceného sloupce řádků 40-42).
-- **Řádek 52** je krácený odpočet ř. 46 vynásobený zálohovým koeficientem platným pro daný rok. Vykazuje se v každém zdaňovacím období roku (měsíc i kvartál).
-- **Řádek 53** je jen v posledním zdaňovacím období roku (prosinec u měsíčních plátců, Q4 u kvartálních). Systém dopočítá vypořádací koeficient ze skutečných dat celého roku a doplní rozdíl mezi ročním nárokem (roční krácený odpočet × vypořádací koeficient) a součtem, který už byl v jednotlivých obdobích uplatněn na ř. 52. Rozdíl může vyjít kladně i záporně.
+- **Řádek 52** je v řádném přiznání krácený odpočet ř. 46 vynásobený zálohovým koeficientem platným pro daný rok. Vykazuje se v každém zdaňovacím období roku (měsíc i kvartál).
+- **Řádek 53** se při řádném ročním vypořádání uvádí v posledním zdaňovacím období roku (prosinec u měsíčních plátců, Q4 u kvartálních). Systém dopočítá vypořádací koeficient ze skutečných dat celého roku a doplní rozdíl mezi ročním nárokem (roční krácený odpočet × vypořádací koeficient) a součtem, který už byl v jednotlivých obdobích uplatněn na ř. 52. Rozdíl může vyjít kladně i záporně.
 - **Řádek 63** (odpočet daně celkem) = ř. 46 "V plné výši" + ř. 52 + ř. 53.
 
 Zálohový a vypořádací koeficient: zálohový (§ 76 odst. 6) se používá během roku. Na začátku roku ho buď zadáte ručně (kvalifikovaný odhad), nebo se automaticky převezme z vypořádacího koeficientu předchozího, už vypořádaného roku. Vypořádací koeficient (§ 76 odst. 7) se počítá až ze skutečných dat celého roku, takže je zpravidla přesnější než odhad použitý během roku. Proto poslední období roku obsahuje dorovnání na ř. 53. Oba koeficienty se zaokrouhlují nahoru na celé procento (§ 76 odst. 5). Vyjde-li hodnota 95 % a víc, zaokrouhlí se rovnou na 100 % (plný nárok).
@@ -945,14 +945,47 @@ a 53 proti podaným přiznáním a rozpisu zdrojů. Pokud chybí průkazný rozp
 nebo nelze určit podíl kráceného odpočtu, prověřte původní podklady.
 Chybějící údaje nenahrazujte nulou.
 
-Je-li rok už vypořádaný, dodatečné přiznání počítá změnu kráceného odpočtu
-za období s vyrovnáním zásob konečným koeficientem. Vypořádání aplikace pozná
-z evidence koeficientů nebo z podaného přiznání za prosinec či 4. čtvrtletí.
-Nemění-li se krácený odpočet, řádek 52 se neuvádí. Pokud oprava uskutečněných
-plnění změní vypořádací koeficient, náhled uvede původní i novou hodnotu.
-Podle § 76 odst. 9 se pak krácený odpočet přepočte za celý rok: ověřte řádek 52
-a po podání připravte i dodatečné přiznání za poslední období roku, které
-rozdíl dorovná na řádku 53.
+Před uzávěrkou ve způsobu A projděte upozornění na odhady bez částky
+před krácením. U plného odpočtu může být údaj oprávněně prázdný.
+Otevřete protokol a porovnejte jej s původním dokladem. U podaných
+přiznání zkontrolujte také čitelnost XML a návaznost dodatečných podání
+na předchozí podání téhož období. Kontrola nemění archiv ani částky
+odpočtu a sama neprokazuje správnost podání.
+
+**Dodatečné přiznání po ročním vypořádání ve způsobu A**
+
+- Pokud se opravují pouze přijatá plnění, ověřte rozdíl kráceného odpočtu
+  na řádku 52 podle posledního vypořádacího koeficientu.
+- Pokud změna uskutečněných plnění ovlivní koeficient podle § 76 odst. 9,
+  zkontrolujte nový výpočet za celý rok včetně dřívějších oprav.
+  Rozdíl vypořádání na řádku 53 patří do dodatečného přiznání za opravované
+  období. Stejnou částku znovu nevykazujte za prosinec nebo 4. čtvrtletí.
+  Příklad při ročním kráceném odpočtu 126 Kč a změně koeficientu ze 100 %
+  na 60 % dává po zaokrouhlení nárok 76 Kč. Pokud už bylo uplatněno 126 Kč,
+  rozdíl je −50 Kč. Při následné změně na 64 % je rozdíl proti 76 Kč
+  dalších +5 Kč.
+- Při výpočtu čitatele koeficientu se od základu na řádcích 1 a 2 odečte
+  hodnota řádku 14 včetně znaménka z archivovaných podání za ostatní období.
+  Obsahuje-li opravované podání řádek 14, ověřte rozdělení podle sazeb
+  a dokončete opravu v EPO. Z pouhého součtu nelze rozpad spolehlivě určit.
+  U dokladu s příznakem L nebo F po zrušení registrace prověřte původní
+  období a sazby v EPO. Samotný příznak pro automatické sestavení nestačí.
+- Opravy za různá období roku vyřizujte postupně. Po podání první opravy
+  ji zaevidujte v archivu a další přiznání sestavte znovu. Dříve stažené
+  XML ani rozpracovaný formulář v externím portálu se samy neaktualizují.
+  Pokud jste již přiznání podali mimo aplikaci, uložte skutečný čas podání
+  i referenci z potvrzení podatelny.
+- Při přechodu na čtvrtletní DPH od ledna opravujte minulý rok
+  v původních měsících. Aplikace se při dohledávání periodicity opírá
+  o podaná přiznání. Zkontrolujte také vybraný měsíc a zúčtování účtu 343.
+  Ruční výběr periodicity má přednost. Samotné nastavení firmy nenahrazuje
+  oznámení změny.
+  Pokud se za rok v archivu mísí obě periodicity nebo chybějí podklady
+  k přepočtu, ověřte skutečná období a návaznost podání. Při odmítnutí
+  výstupu doplňte výpočet a přiznání ručně v EPO.
+
+Podklady k ověření najdete v [pokynech EPO pro DPHDP3](https://adisspr.mfcr.cz/dpr/adis/idpr_pub/epo2_info/popis_struktury_detail.faces?zkratka=DPHDP3)
+a ve [stanovisku GFŘ k příspěvku 538, str. 16 a 17](https://financnisprava.gov.cz/assets/cs/prilohy/d-prispevky-kv-kdp/zapis_KV_KDP_2019-01-19.pdf#page=16).
 
 ## 41.14 Související kapitoly
 

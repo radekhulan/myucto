@@ -36527,6 +36527,7 @@
         "action_post": "Zaúčtovat zúčtování",
         "action_recompute": "Přepočítat zúčtování",
         "open_entry": "Zobrazit v deníku",
+        "different_period": "Zúčtování DPH je vedeno za období {period}. Před zaúčtováním zvolte odpovídající období přiznání.",
         "done_posted": "Zúčtování za {period} zaúčtováno.",
         "done_deleted": "Období vyšlo nulové - zúčtovací doklad byl smazán.",
         "lock_exception": "Období je uzamčené, ale přiznání je podané: přepočet zapíše jen zúčtování DPH (výjimka ze zámku se zapíše do auditu)."

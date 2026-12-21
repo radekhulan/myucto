@@ -67,10 +67,21 @@ beforeEach(() => {
   m.clearingStatus.mockResolvedValue(null)
 })
 
+it('zobrazí upozornění místo částek za jinou periodicitu', async () => {
+  m.canRead.mockReturnValue(true)
+  m.clearingStatus.mockResolvedValue({
+    period_type: 'monthly', period_label: '09/2025', writable: true, freshness: 'ok',
+  })
+  const wrapper = mount(DphReport, options)
+  await flushPromises()
+  expect(wrapper.text()).toContain('reports.dph.clearing.different_period')
+  expect(wrapper.text()).not.toContain('reports.dph.clearing.action_post')
+})
+
 it('rozepíše výstupní a vstupní DPH zúčtování po účtech', async () => {
   m.canRead.mockReturnValue(true)
   m.clearingStatus.mockResolvedValue({
-    freshness: 'ok', output_vat: 330, input_vat: 100, settlement: 230,
+    period_type: 'quarterly', freshness: 'ok', output_vat: 330, input_vat: 100, settlement: 230,
     accounts: { input: '343.100', output: '343.200', settlement: '343.900' },
     accounts_detail: [
       { account_code: '343.310', direction: 'output', amount: 210 },

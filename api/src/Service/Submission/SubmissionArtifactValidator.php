@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Submission;
 use DOMDocument;
 use DOMElement;
 use MyInvoice\Service\Payroll\Garnishment\Xmlzam\XmlzamSchemaCatalog;
+use MyInvoice\Service\Report\VatAnnualFilingGuard;
 use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
 use MyInvoice\Service\Tax\Return\CsszPrehledForm;
 use MyInvoice\Service\Validation\XmlSchemaValidator;
@@ -265,6 +266,9 @@ final readonly class SubmissionArtifactValidator
                 'Archivovaný XML snapshot neodpovídá uloženému otisku.',
                 409,
             );
+        }
+        if (($authority['vat_annual_filing_current'] ?? true) === false) {
+            throw new SubmissionChannelException(VatAnnualFilingGuard::ERROR_CODE, VatAnnualFilingGuard::ERROR_MESSAGE, 409);
         }
         if (($authority['epo_attempt_active'] ?? false) === true) {
             throw new SubmissionChannelException(

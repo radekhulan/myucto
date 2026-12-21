@@ -8,9 +8,11 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\EpoDirectSubmissionRepository;
 use MyInvoice\Repository\TaxSubmissionEpoRepository;
 use MyInvoice\Repository\TaxSubmissionRepository;
+use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Report\TaxSubmissionArchiver;
 use MyInvoice\Service\Report\TaxSubmissionFilename;
+use MyInvoice\Service\Report\VatAnnualFilingGuard;
 use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use MyInvoice\Service\Xml\SafeXmlLoader;
 
@@ -308,6 +310,9 @@ final class EpoDirectSubmissionService
                     'epo_environment' => $environment,
                 ],
             );
+            if (!(new VatAnnualFilingGuard($this->submissions))->isCurrent($supplierId, $submission)) {
+                throw new EpoSubmissionException(VatAnnualFilingGuard::ERROR_CODE, VatAnnualFilingGuard::ERROR_MESSAGE, 409);
+            }
         } catch (EpoSubmissionException $e) {
             $this->fail($attemptId, $supplierId, $submissionId, $userId, $e);
             throw $e;
@@ -1650,7 +1655,8 @@ final class EpoDirectSubmissionService
         if (!$allowSubmitted) {
             try {
                 (new IncomeTaxSubmissionGate($this->db))->assertReady($supplierId, $submission);
-            } catch (\MyInvoice\Service\Tax\Return\TaxReturnException $e) {
+                (new VatAnnualFilingGuard($this->submissions))->assertCurrent($supplierId, $submission);
+            } catch (\MyInvoice\Service\Tax\Return\TaxReturnException|PostingException $e) {
                 throw new EpoSubmissionException($e->errorCode, $e->getMessage(), $e->httpStatus);
             }
         }

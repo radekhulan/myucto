@@ -30,7 +30,7 @@ function queryPeriod(value: unknown): VatReportPeriod | '' {
 }
 
 /** Společný výběr DPH se čte při navigaci; otevřená podání si zachovávají vlastní období. */
-export function useVatReportPeriod(kind: VatReportKind = 'vat') {
+export function useVatReportPeriod(kind: VatReportKind = 'vat', inferFiledPeriod = false) {
   const route = useRoute()
   const router = useRouter()
   const auth = useAuthStore()
@@ -124,7 +124,8 @@ export function useVatReportPeriod(kind: VatReportKind = 'vat') {
     pendingQuerySync = false
     if (!ready.value || disposed || activeIdentity !== identity.value) return
     if (route.query.year === undefined && route.query.month === undefined && route.query.period === undefined) return
-    const selected = { year: String(year.value), month: String(month.value), period: effectivePeriod.value }
+    const period = inferFiledPeriod && !periodOverride.value ? undefined : effectivePeriod.value
+    const selected = { year: String(year.value), month: String(month.value), period }
     if (route.query.year === selected.year && route.query.month === selected.month && route.query.period === selected.period) return
     // Ruční výběr nahradí původní explicitní odkaz, aby obnovení stránky nevrátilo staré období.
     void router.replace({ query: { ...route.query, ...selected } }).catch(() => {})

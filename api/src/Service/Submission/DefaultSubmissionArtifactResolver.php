@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Submission;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Service\Document\DocumentStorage;
 use MyInvoice\Service\Payroll\Garnishment\EnforcementTerminationNoticeDocument;
 use MyInvoice\Service\Payroll\Garnishment\Xmlzam\XmlzamCooperationArtifactStore;
 use MyInvoice\Service\Payroll\Submission\PayrollSubmissionService;
+use MyInvoice\Service\Report\VatAnnualFilingGuard;
 use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use PDO;
 use Psr\Log\LoggerInterface;
@@ -51,7 +53,7 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
      *   filename:string,mime:string,bytes:string,
      *   authority:array{
      *     kind:string,form_code:string,status:string,validation_status:string,
-     *     sha256_match:bool,epo_attempt_active:bool
+     *     sha256_match:bool,epo_attempt_active:bool,vat_annual_filing_current:bool
      *   }
      * }|null
      */
@@ -65,7 +67,7 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
         // pro ostré prostředí: rozpracované asistované předání, nedořešený nebo potvrzený
         // přímý pokus. Jeden snapshot jde ven jen jednou cestou.
         $stmt = $this->db->pdo()->prepare(
-            "SELECT s.form_code, s.period_year, s.period_month, s.period_quarter,
+            "SELECT s.form_code, s.period_year, s.period_month, s.period_quarter, s.form_variant, s.summary_json,
                     s.xml_content, s.xml_sha256, s.status, s.validation_status,
                     EXISTS(
                         SELECT 1 FROM tax_submission_attempts a
@@ -109,6 +111,7 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
                 'form_code' => (string) $row['form_code'],
                 'status' => (string) $row['status'],
                 'validation_status' => (string) $row['validation_status'],
+                'vat_annual_filing_current' => (new VatAnnualFilingGuard(new TaxSubmissionRepository($this->db)))->isCurrent($supplierId, $row),
                 'sha256_match' => hash_equals(
                     (string) $row['xml_sha256'],
                     hash('sha256', (string) $row['xml_content']),

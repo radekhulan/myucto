@@ -221,6 +221,7 @@ final class DphPriznaniAction
         } catch (\Throwable $e) {
             return ReportBuildError::toJson($response, $e);
         }
+        $period = self::historicalDphPeriod($period, $result['summary']);
 
         // Křížová kontrola DPHDP3↔KH↔SH↔343 (C8') — jen pro řádné/opravné (plné přiznání).
         // Dodatečné (D/E) vykazuje POUZE rozdíly, takže smír s plným KH/SH by vždy „nesouhlasil".
@@ -287,14 +288,14 @@ final class DphPriznaniAction
         // Důvody pro dodatečné přiznání (§ 141 odst. 5) — textová příloha VetaR.
         $reason = (string) ($q['reason'] ?? '') ?: null;
         try {
-            $result = $this->builder->build($supplierId, $year, $month, $period, $variant, $dZjist, $reason);
+            $result = $this->builder->build($supplierId, $year, $month, $period, $variant, $dZjist, $reason, forDownload: true);
             // #238: doplň chybějící kurzy z ČNB a přebuildi. Fill JE zápis → v souladu
             // s B8/HIGH#1 (readonly download nemutuje) jen s WRITE oprávněním; READ-only
             // nebo když ČNB kurz nezná → tvrdá chyba 422.
             if (!empty($result['missing_rates'])) {
                 if (RequestAuthorization::allowsReadSideEffects($request, 'reports.export')) {
                     $this->rateFiller->fill($supplierId, $result['missing_rates']);
-                    $result = $this->builder->build($supplierId, $year, $month, $period, $variant, $dZjist, $reason);
+                    $result = $this->builder->build($supplierId, $year, $month, $period, $variant, $dZjist, $reason, forDownload: true);
                 }
                 if (!empty($result['missing_rates'])) {
                     $labels = \MyInvoice\Service\Report\VatLedgerService::missingExchangeRateLabels($result['missing_rates']);
@@ -306,6 +307,7 @@ final class DphPriznaniAction
         } catch (\Throwable $e) {
             return ReportBuildError::toJson($response, $e);
         }
+        $period = self::historicalDphPeriod($period, $result['summary']);
         $forma = (string) ($result['summary']['dapdph_forma'] ?? 'B');
         $isAmendment = (bool) ($result['summary']['is_amendment'] ?? false);
 
@@ -406,5 +408,15 @@ final class DphPriznaniAction
             return ReportBuildError::toJson($response, $e);
         }
         return Json::ok($response, $result);
+    }
+
+    private static function historicalDphPeriod(?string $requested, array $summary): ?string
+    {
+        $period = $summary['period_type'];
+        $current = $summary['supplier_vat_period'];
+        if ($requested === null && $summary['typ_platce'] === 'P' && $current !== '' && $period !== $current) {
+            return $period;
+        }
+        return $requested;
     }
 }

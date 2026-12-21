@@ -10,12 +10,14 @@ use MyInvoice\Repository\AccountingSupplierSettingsRepository;
 use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Repository\PostingRuleRepository;
+use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Repository\VatClearingRunRepository;
 use MyInvoice\Service\Accounting\Pair\PairGroups;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\TakenOverRecord;
 use MyInvoice\Service\Report\Vat343Turnover;
+use MyInvoice\Service\Stock\StockAccountingMethod;
 use MyInvoice\Service\Vat\VatStatusService;
 use PDO;
 
@@ -312,6 +314,15 @@ final class VatClearingService
             : ['is_vat_payer' => (bool) ($row['is_vat_payer'] ?? false), 'is_identified' => (bool) ($row['is_identified'] ?? false)];
         if ($flags['is_identified'] && !$flags['is_vat_payer']) {
             return 'monthly';
+        }
+        if ($at !== null && StockAccountingMethod::isA($this->db->pdo(), $supplierId, $at)) {
+            $year = (int) substr($at, 0, 4);
+            $types = (new TaxSubmissionRepository($this->db))->filedDphPeriodTypes($supplierId, $year);
+            if (count($types) === 1) return $types[0];
+            if (count($types) > 1) {
+                $filed = (new FiledVatClearingLock($this->db))->filedPeriodType($supplierId, $year, (int) substr($at, 5, 2));
+                if ($filed !== null) return $filed;
+            }
         }
         $period = (string) ($row['vat_period'] ?? 'monthly');
 
@@ -775,7 +786,7 @@ final class VatClearingService
     public function staleForRange(int $supplierId, string $from, string $to, ?\DateTimeImmutable $today = null): array
     {
         $today ??= new \DateTimeImmutable('today');
-        $periodType = $this->vatPeriodFor($supplierId);
+        $defaultPeriod = $this->vatPeriodFor($supplierId);
         $takenOverUntil = $this->takenOverUntil($supplierId);
         $filedLock = new FiledVatClearingLock($this->db);
 
@@ -804,10 +815,13 @@ final class VatClearingService
                 }
                 continue;
             }
+            $end = $cursor->format('Y-m-t');
+            $stockA = StockAccountingMethod::isA($this->db->pdo(), $supplierId, $end);
+            $periodType = $stockA ? $this->vatPeriodFor($supplierId, $end) : $defaultPeriod;
             $sourceId = self::sourceIdFor($year, $month, $periodType);
             if (!isset($seen[$sourceId]) && self::isPeriodClosed($year, $month, $periodType, $today)) {
                 $seen[$sourceId] = true;
-                $status = $this->status($supplierId, $year, $month);
+                $status = $this->status($supplierId, $year, $month, $stockA ? $periodType : null);
                 if (in_array($status['freshness'], [self::FRESHNESS_STALE, self::FRESHNESS_MISSING], true)) {
                     $out[] = self::finding($status);
                 }

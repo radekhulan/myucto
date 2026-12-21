@@ -8,6 +8,7 @@ use MyInvoice\Repository\Submission\SubmissionOutboxRepository;
 use MyInvoice\Repository\TaxSubmissionEpoRepository;
 use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Service\Epo\TaxSubmissionDocumentService;
+use MyInvoice\Service\Report\VatAnnualFilingGuard;
 use MyInvoice\Service\Submission\Channel\Isds\IsdsTransportAvailabilityResolver;
 use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
 use MyInvoice\Service\Submission\SubmissionOutboxService;
@@ -106,6 +107,9 @@ final readonly class TaxSubmissionIsdsService
                     . ' Rozdíl by se započetl dvakrát — vygenerujte dodatečné přiznání znovu.',
                 409,
             );
+        }
+        if (!(new VatAnnualFilingGuard($this->submissions))->isCurrent($supplierId, $submission)) {
+            throw new SubmissionChannelException(VatAnnualFilingGuard::ERROR_CODE, VatAnnualFilingGuard::ERROR_MESSAGE, 409);
         }
         $this->epo->expireAttempts($submissionId, $supplierId);
         if ($this->epo->activeAttempt($submissionId, $supplierId, self::ENVIRONMENT) !== null) {

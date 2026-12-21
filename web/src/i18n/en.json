@@ -36527,6 +36527,7 @@
         "action_post": "Post clearing",
         "action_recompute": "Recompute clearing",
         "open_entry": "Show in journal",
+        "different_period": "VAT clearing covers {period}. Select the corresponding return period before posting.",
         "done_posted": "VAT clearing for {period} posted.",
         "done_deleted": "The period came out zero — the clearing document was deleted.",
         "lock_exception": "The period is locked but the return is filed: recomputing writes only the VAT settlement (the lock exception is audited)."

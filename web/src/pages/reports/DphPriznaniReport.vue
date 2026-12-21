@@ -24,7 +24,7 @@ const { t, locale } = useI18n()
 const router = useRouter()
 const auth = useAuthStore()
 
-const { year, month, periodOverride, effectivePeriod, settings, ready, settingsError, initialize } = useVatReportPeriod()
+const { year, month, periodOverride, effectivePeriod, settings, ready, settingsError, initialize } = useVatReportPeriod('vat', true)
 const preview = ref<DphPriznaniPreview | null>(null)
 const loadedPeriod = ref<{ year: number; month: number; period: 'monthly' | 'quarterly' } | null>(null)
 function lineBookRoute(line: string) {
@@ -37,7 +37,7 @@ const draftsPrediction = ref<DphDraftsPrediction | null>(null)
 const loading = ref(true)
 const error = ref('')
 
-const isQuarterly = computed(() => effectivePeriod.value === 'quarterly')
+const isQuarterly = computed(() => (loadedPeriod.value?.period ?? effectivePeriod.value) === 'quarterly')
 
 // Quarter 1-4 z měsíce
 const currentQuarter = computed(() => Math.ceil(month.value / 3))
@@ -58,6 +58,7 @@ async function loadAll() {
   const requestedYear = year.value
   const requestedMonth = month.value
   const requestedPeriod = effectivePeriod.value
+  const explicitPeriod = periodOverride.value || undefined
   const requestedVariant = variant.value
   const requestedDate = isAmendment.value ? dZjist.value : undefined
   const requestedReason = isAmendment.value ? reason.value : undefined
@@ -74,19 +75,29 @@ async function loadAll() {
     // Dodatečné bez data zjištění nelze spočítat — počkáme, až uživatel datum zadá.
     if (amendmentReady.value) {
       const result = await reportsApi.dphPreview(
-        requestedYear, requestedMonth, requestedPeriod,
+        requestedYear, requestedMonth, explicitPeriod,
         requestedVariant, requestedDate, requestedReason,
       )
       if (seq === loadSeq) {
+        const period = result?.summary?.period_type ?? requestedPeriod
+        if (period !== requestedPeriod) {
+          const prediction = await reportsApi.dphDraftsPrediction(requestedYear, requestedMonth, period).catch(() => null)
+          if (seq !== loadSeq) return
+          draftsPrediction.value = prediction
+        }
         preview.value = result
-        loadedPeriod.value = { year: requestedYear, month: requestedMonth, period: result?.summary?.period_type ?? requestedPeriod }
+        loadedPeriod.value = { year: requestedYear, month: requestedMonth, period }
       }
     } else {
       preview.value = null
       loadedPeriod.value = null
     }
   } catch (e) {
-    if (seq === loadSeq) error.value = apiErrorMessage(e)
+    if (seq === loadSeq) {
+      preview.value = null
+      loadedPeriod.value = null
+      error.value = apiErrorMessage(e)
+    }
   } finally {
     if (seq === loadSeq) loading.value = false
   }
@@ -100,32 +111,37 @@ const clearing = ref<VatClearingStatus | null>(null)
 const clearingBusy = ref(false)
 const clearingError = ref('')
 const clearingDone = ref('')
+const clearingMismatch = computed(() => clearing.value?.period_type !== loadedPeriod.value?.period)
 
 async function loadClearing() {
   clearing.value = null
   clearingError.value = ''
   if (!ready.value || !auth.canRead('accounting')) return
   try {
-    clearing.value = await vatClearingApi.status(year.value, month.value)
+    const seq = loadSeq
+    const status = await vatClearingApi.status(year.value, month.value)
+    if (seq === loadSeq) clearing.value = status
   } catch {
     // Neplátce / jednoduché účetnictví / chybějící osnova — panel se prostě neukáže.
-    clearing.value = null
   }
 }
 
 async function runClearing() {
+  if (clearingMismatch.value || !clearing.value?.writable || loading.value || clearingBusy.value) return
+  const seq = loadSeq
   clearingBusy.value = true
   clearingError.value = ''
   clearingDone.value = ''
   try {
     const r = await vatClearingApi.run(year.value, month.value)
+    if (seq !== loadSeq) return
     clearing.value = r
     clearingDone.value = r.status === 'deleted_zero'
       ? t('reports.dph.clearing.done_deleted')
       : t('reports.dph.clearing.done_posted', { period: r.period_label })
     await loadClearing()
   } catch (e) {
-    clearingError.value = apiErrorMessage(e)
+    if (seq === loadSeq) clearingError.value = apiErrorMessage(e)
   } finally {
     clearingBusy.value = false
   }
@@ -214,7 +230,7 @@ function formatCrossAmount(value: number | null): string {
 }
 
 async function downloadXml() {
-  if (!ready.value || !preview.value || loading.value) return
+  if (!ready.value || !preview.value || !loadedPeriod.value || loading.value) return
   const acknowledge = blockingCrossCheck.value.length > 0
     ? confirm(blockingCrossCheckShown.value.length > 0
       ? t('reports.dph.cross_check.confirm_download_anyway')
@@ -225,7 +241,7 @@ async function downloadXml() {
   if (blockingCrossCheck.value.length > 0 && !acknowledge) return
   try {
     await downloadApiFile(reportsApi.dphDownloadUrl(
-      year.value, month.value, effectivePeriod.value, acknowledge,
+      loadedPeriod.value.year, loadedPeriod.value.month, loadedPeriod.value.period, acknowledge,
       variant.value, isAmendment.value ? dZjist.value : undefined,
       isAmendment.value ? reason.value : undefined,
     ))
@@ -252,7 +268,7 @@ function setQuarter(q: number) {
 }
 
 const linesSorted = computed(() => {
-  if (!ready.value || !preview.value || loading.value) return []
+  if (!ready.value || !preview.value || !loadedPeriod.value || loading.value) return []
   return Object.entries(preview.value.summary.lines)
     .map(([line, data]) => ({ line, ...data }))
     .sort((a, b) => parseInt(a.line, 10) - parseInt(b.line, 10) || a.line.localeCompare(b.line))
@@ -284,7 +300,7 @@ function formatMonthLabel(period: string): string {
   return new Date(Number(y), Number(m) - 1, 1).toLocaleDateString('cs-CZ', { month: 'short', year: '2-digit' })
 }
 
-watch([ready, year, month, effectivePeriod, variant, dZjist, reason], () => {
+watch([ready, year, month, periodOverride, effectivePeriod, variant, dZjist, reason], () => {
   if (!ready.value) {
     ++loadSeq
     preview.value = null
@@ -329,12 +345,12 @@ onMounted(() => { void initialize() })
         <!-- Period toggle (override settings.vat_period) -->
         <div class="flex rounded-md border border-neutral-300 overflow-hidden text-sm">
           <button type="button" :disabled="!ready" @click="periodOverride = 'monthly'"
-            :class="effectivePeriod === 'monthly' ? 'bg-primary-600 text-white' : 'bg-surface text-neutral-700 hover:bg-neutral-50'"
+            :class="!isQuarterly ? 'bg-primary-600 text-white' : 'bg-surface text-neutral-700 hover:bg-neutral-50'"
             class="px-3 h-9 cursor-pointer">
             {{ t('reports.dph.monthly') }}
           </button>
           <button type="button" :disabled="!ready" @click="periodOverride = 'quarterly'"
-            :class="effectivePeriod === 'quarterly' ? 'bg-primary-600 text-white' : 'bg-surface text-neutral-700 hover:bg-neutral-50'"
+            :class="isQuarterly ? 'bg-primary-600 text-white' : 'bg-surface text-neutral-700 hover:bg-neutral-50'"
             class="px-3 h-9 cursor-pointer border-l border-neutral-300">
             {{ t('reports.dph.quarterly') }}
           </button>
@@ -427,7 +443,11 @@ onMounted(() => { void initialize() })
       </div>
 
       <!-- Náhled a ruční přepočet interního dokladu zúčtování DPH. -->
-      <div v-if="clearing && clearing.freshness !== 'not_applicable'"
+      <p v-if="clearing && clearing.freshness !== 'not_applicable' && clearingMismatch"
+        class="rounded-md border border-warning-500/40 bg-warning-50 p-3 text-sm text-warning-700">
+        {{ t('reports.dph.clearing.different_period', { period: clearing.period_label }) }}
+      </p>
+      <div v-else-if="clearing && clearing.freshness !== 'not_applicable'"
         class="rounded-md border p-3 text-sm space-y-2"
         :class="clearing.freshness === 'ok'
           ? 'bg-neutral-50 border-neutral-200 text-neutral-700'

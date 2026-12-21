@@ -24,6 +24,7 @@ use MyInvoice\Service\Report\TaxSubmissionArchiver;
 use MyInvoice\Service\Report\TaxSubmissionFilename;
 use MyInvoice\Service\Report\TaxSubmissionPrintout;
 use MyInvoice\Service\Report\TaxSubmissionReceiptEvidence;
+use MyInvoice\Service\Report\VatAnnualFilingGuard;
 use MyInvoice\Service\Tax\VatPaymentInstruction;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -360,6 +361,7 @@ final class TaxSubmissionAction
             }
         }
         $submittedAt = trim((string) ($body['submitted_at'] ?? ''));
+        $suppliedFilingDate = $submittedAt !== '';
         if ($submittedAt === '') {
             $submittedAt = date('Y-m-d H:i:s');
         } else {
@@ -379,7 +381,14 @@ final class TaxSubmissionAction
             $pdo->beginTransaction();
         }
         try {
-            if ($this->epo->lockSubmission($id, $supplierId) === null) {
+            if (isset($existing['summary'][VatAnnualFilingGuard::SUMMARY_KEY])) {
+                $lock = $pdo->prepare("SELECT id FROM tax_submissions WHERE supplier_id = ? AND form_code = 'dphdp3'
+                    AND period_year = ? ORDER BY id FOR UPDATE");
+                $lock->execute([$supplierId, $existing['period_year']]);
+                $lock->closeCursor();
+            }
+            $locked = $this->epo->lockSubmission($id, $supplierId);
+            if ($locked === null) {
                 if ($ownsTransaction) {
                     $pdo->rollBack();
                 }
@@ -397,6 +406,14 @@ final class TaxSubmissionAction
                     409,
                 );
             }
+            if (!($suppliedFilingDate && $submissionRef !== null)
+                && !(new VatAnnualFilingGuard($this->repo))->isCurrent($supplierId, $locked)) {
+                if ($ownsTransaction) {
+                    $pdo->rollBack();
+                }
+                return Json::error($response, VatAnnualFilingGuard::ERROR_CODE,
+                    VatAnnualFilingGuard::ERROR_MESSAGE . ' Pokud už podání skutečně odešlo, uveďte datum a referenci z podatelny.', 409);
+            }
 
             // Dodatečné přiznání (D/E): špička řetězce „poslední známé daně" se od stavby
             // snapshotu nesměla pohnout. Kdyby ano, započetla by se do kumulativní základny
@@ -404,7 +421,7 @@ final class TaxSubmissionAction
             // označí jako podané oba snapshoty. Tichá chyba v ř. 66 dalšího dodatečného.
             // Opakované označení už podaného snapshotu jen aktualizuje metadata — tam je
             // špička řetězce logicky on sám, takže kontrola neplatí.
-            $moved = $this->repo->amendmentBaselineMoved($existing, $supplierId);
+            $moved = $this->repo->amendmentBaselineMoved($locked + ['summary' => $existing['summary'] ?? null], $supplierId);
             if ($moved !== null) {
                 if ($ownsTransaction) {
                     $pdo->rollBack();

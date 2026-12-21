@@ -6,6 +6,9 @@ namespace MyInvoice\Service\Epo;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\TaxSubmissionEpoRepository;
+use MyInvoice\Repository\TaxSubmissionRepository;
+use MyInvoice\Service\Accounting\PostingException;
+use MyInvoice\Service\Report\VatAnnualFilingGuard;
 use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 
 final class EpoSubmissionService
@@ -46,6 +49,7 @@ final class EpoSubmissionService
     ): array
     {
         $environment = $this->client->environment();
+        $annualFiling = new VatAnnualFilingGuard(new TaxSubmissionRepository($this->db));
         $pdo = $this->db->pdo();
         $pdo->beginTransaction();
         try {
@@ -55,7 +59,8 @@ final class EpoSubmissionService
             }
             try {
                 (new IncomeTaxSubmissionGate($this->db))->assertReady($supplierId, $submission);
-            } catch (\MyInvoice\Service\Tax\Return\TaxReturnException $e) {
+                $annualFiling->assertCurrent($supplierId, $submission);
+            } catch (\MyInvoice\Service\Tax\Return\TaxReturnException|PostingException $e) {
                 throw new EpoSubmissionException($e->errorCode, $e->getMessage(), $e->httpStatus);
             }
             if (in_array((string) $submission['form_code'], self::MOSS_OSS_FORMS, true)) {
@@ -159,6 +164,9 @@ final class EpoSubmissionService
                 $attemptId,
                 $userId,
             );
+            if (!$annualFiling->isCurrent($supplierId, $submission)) {
+                throw new EpoSubmissionException(VatAnnualFilingGuard::ERROR_CODE, VatAnnualFilingGuard::ERROR_MESSAGE, 409);
+            }
             $handoff = $this->client->createHandoff((string) $submission['xml_content']);
             $pdo->beginTransaction();
             try {

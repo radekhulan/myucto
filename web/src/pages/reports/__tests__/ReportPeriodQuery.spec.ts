@@ -4,6 +4,7 @@ import { reactive } from 'vue'
 
 const m = vi.hoisted(() => ({
   route: { query: {} as Record<string, unknown> },
+  runClearing: vi.fn(),
   dphPreview: vi.fn(), khPreview: vi.fn(), shvPreview: vi.fn(), dphBookPreview: vi.fn(), dphSettings: vi.fn(),
   dphDownloadUrl: vi.fn(), khDownloadUrl: vi.fn(), shvDownloadUrl: vi.fn(), dphBookPdfUrl: vi.fn(),
   khEvidencePreview: vi.fn(), khEvidenceDownloadUrl: vi.fn(), downloadApiFile: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock('@/api/reports', () => ({
     dphTrend: vi.fn().mockResolvedValue([]), dphDraftsPrediction: vi.fn().mockResolvedValue(null),
   },
 }))
+vi.mock('@/api/vatClearing', () => ({ vatClearingApi: { run: m.runClearing } }))
 vi.mock('@/utils/downloadFile', () => ({ downloadApiFile: m.downloadApiFile }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 11 }, canRead: () => false }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 7 }) }))
@@ -74,9 +76,54 @@ describe('období výkazů DPH', () => {
     vi.restoreAllMocks()
   })
 
+  it('přepnutí roku v odkazu bez výslovné volby periodicity zachová dohledání období podle archivu', async () => {
+    m.route.query = { year: '2026', month: '4' }
+    const wrapper = mountPage(DphReport)
+    await flushPromises()
+    m.dphPreview.mockResolvedValue({ summary: { period_type: 'monthly' } })
+    vm(wrapper).year = 2025
+    await flushPromises()
+    expect(m.route.query.period).toBeUndefined()
+    expect(m.dphPreview.mock.lastCall?.slice(0, 3)).toEqual([2025, 4, undefined])
+    expect(vm(wrapper).isQuarterly).toBe(false)
+  })
+
+  it('nespustí měsíční zúčtování 343 z náhledu kvartálu', async () => {
+    m.route.query = { year: '2025', month: '4', period: 'quarterly' }
+    const wrapper = mountPage(DphReport)
+    await flushPromises()
+    vm(wrapper).clearing = { period_type: 'monthly', writable: true }
+    await (vm(wrapper).runClearing as () => Promise<void>)()
+    expect(m.runClearing).not.toHaveBeenCalled()
+    vm(wrapper).clearing = { period_type: 'quarterly', writable: true }
+    m.runClearing.mockResolvedValueOnce({ status: 'posted' })
+    await (vm(wrapper).runClearing as () => Promise<void>)()
+    expect(m.runClearing).toHaveBeenCalledWith(2025, 4)
+  })
+
+  it('DPH převezme historickou periodicitu i pro stažení, ruční volbu respektuje a po chybě nenabízí starší XML', async () => {
+    m.route.query = { year: '2025', month: '4' }
+    m.dphPreview.mockResolvedValueOnce({ summary: { period_type: 'monthly' } })
+    const wrapper = mountPage(DphReport)
+    await flushPromises()
+    expect(m.dphPreview.mock.lastCall?.slice(0, 3)).toEqual([2025, 4, undefined])
+    expect(vm(wrapper).isQuarterly).toBe(false)
+    await (vm(wrapper).downloadXml as () => Promise<void>)()
+    expect(m.dphDownloadUrl.mock.lastCall?.slice(0, 3)).toEqual([2025, 4, 'monthly'])
+    vm(wrapper).periodOverride = 'quarterly'
+    await flushPromises()
+    expect(m.dphPreview.mock.lastCall?.slice(0, 3)).toEqual([2025, 4, 'quarterly'])
+    m.dphPreview.mockRejectedValue(new Error('period unavailable'))
+    vm(wrapper).year = 2026
+    await flushPromises()
+    expect(vm(wrapper).preview).toBeNull()
+    await (vm(wrapper).downloadXml as () => Promise<void>)()
+    expect(m.dphDownloadUrl).toHaveBeenCalledTimes(1)
+  })
+
   for (const { name, component, preview, download, action, companyPeriod } of pages) {
     const closed = (year: number, quarterMonth: number, month: number) =>
-      companyPeriod ? [year, quarterMonth, 'quarterly'] : [year, month, 'monthly']
+      companyPeriod ? [year, quarterMonth, name === 'DPH' ? undefined : 'quarterly'] : [year, month, 'monthly']
     it(`${name}: zamkne výběr období během nastavení a po chybě nabídne opakování`, async () => {
       m.dphSettings.mockRejectedValueOnce(new Error('settings unavailable'))
       preview.mockResolvedValue(null)
@@ -121,7 +168,7 @@ describe('období výkazů DPH', () => {
       m.dphSettings.mockResolvedValue({ vat_period: 'monthly', taxpayer_type: 'fo' })
       mountPage(component)
       await flushPromises()
-      expect(preview.mock.calls[0]?.slice(0, 3)).toEqual([2026, 9, 'monthly'])
+      expect(preview.mock.calls[0]?.slice(0, 3)).toEqual([2026, 9, name === 'DPH' ? undefined : 'monthly'])
     })
     it(`${name}: leden použije předchozí rok také pro export`, async () => {
       vi.setSystemTime(new Date('2026-01-15T12:00:00+01:00'))
@@ -129,7 +176,7 @@ describe('období výkazů DPH', () => {
       await flushPromises()
       expect(preview.mock.calls[0]?.slice(0, 3)).toEqual(closed(2025, 12, 12))
       await (vm(wrapper)[action] as () => Promise<void>)()
-      expect(download.mock.lastCall?.slice(0, 3)).toEqual(closed(2025, 12, 12))
+      expect(download.mock.lastCall?.slice(0, 3)).toEqual([2025, 12, companyPeriod ? 'quarterly' : 'monthly'])
     })
     it(`${name}: uvnitř kvartálu zvolí předchozí uzavřené období`, async () => {
       vi.setSystemTime(new Date('2026-08-15T12:00:00+02:00'))
