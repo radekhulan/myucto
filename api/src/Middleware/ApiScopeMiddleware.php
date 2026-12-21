@@ -181,9 +181,9 @@ final class ApiScopeMiddleware implements MiddlewareInterface
     private const BEARER_SESSION_ONLY = [
         '#^/api/stock/fulfillment/cases$#',
         '#^/api/stock/documents/[0-9]+/landed-costs/preview$#',
-        '#^/api/stock/(opening-reviews|accounting-analytics|direct-consumption|tax|acquisition-cases)(/|$)#',
+        '#^/api/stock/(opening-reviews|accounting-analytics|direct-consumption|tax|acquisition-cases|acquisition-review|reports/cutoff/evidence)(/|$)#',
         '#^/api/stock/accounting-method$#',
-        '#^/api/purchase-invoices/[0-9]+/stock-(?:return-)?matches(/|$)#',
+        '#^/api/purchase-invoices/[0-9]+/stock-(?:(?:return-)?matches|price-credits)(/|$)#',
         '#^/api/reports/oss/threshold/items(/|$)#',
         '#^/api/accounting/periods/[0-9]+/nonprofit-tax/drafts?(/|$)#',
         // Zjištění podkladů vypisují řádky deníku s popisem zápisu; jen pro pracovní plochu v aplikaci.

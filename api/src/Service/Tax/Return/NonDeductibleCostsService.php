@@ -72,29 +72,122 @@ final class NonDeductibleCostsService
         ], $stmt->fetchAll(\PDO::FETCH_ASSOC));
     }
 
+    private static function stockIssuePredicate(): string
+    {
+        return "d.status='posted' AND d.doc_type='issue' AND d.journal_entry_id IS NOT NULL
+            AND (d.origin='inventory' OR d.accounting_purpose IN ('shortage','damage','disposal','donation','normal_loss'))";
+    }
+
+    private static function stockVatExpensePredicate(): string
+    {
+        return "(t.income_treatment='nondeductible' OR JSON_VALUE(t.proof,'$.vat_expense_deductible')=0)";
+    }
+
+    public function excludeStockAddbackSuggestions(): string
+    {
+        if (!$this->db->hasTable('stock_tax_assessments')) return '';
+        $issue = self::stockIssuePredicate();
+        $dated = $this->db->hasTable('stock_dated_cost_breakdown') ? "
+            AND NOT EXISTS (
+                SELECT 1 FROM stock_dated_cost_adjustments j
+                JOIN stock_dated_cost_breakdown b ON b.supplier_id=j.supplier_id AND b.adjustment_id=j.id
+                JOIN stock_documents d ON d.supplier_id=b.supplier_id AND d.id=b.target_document_id
+                WHERE e.source_type='stock_adjustment' AND j.supplier_id=e.supplier_id AND j.journal_entry_id=e.id
+                    AND b.kind='expense' AND b.account_code=a.account_code AND $issue
+            )" : '';
+        return " AND NOT EXISTS (
+                SELECT 1 FROM stock_documents d
+                WHERE e.source_type='stock' AND d.supplier_id=e.supplier_id AND d.id=e.source_id AND $issue
+            ) AND NOT EXISTS (
+                SELECT 1 FROM stock_accounting_adjustments x
+                JOIN stock_documents d ON d.supplier_id=x.supplier_id AND d.id=x.document_id
+                WHERE e.source_type='stock_adjustment' AND x.supplier_id=e.supplier_id AND x.id=e.source_id AND $issue
+            ) AND NOT EXISTS (
+                SELECT 1 FROM stock_tax_assessments t
+                WHERE e.source_type='stock_tax_vat' AND t.supplier_id=e.supplier_id AND t.vat_journal_entry_id=e.id
+                    AND t.cancelled_at IS NULL
+                    AND " . self::stockVatExpensePredicate() . "
+            )$dated";
+    }
+
     public function stockAssessmentDifference(int $supplierId, string $startsOn, string $endsOn): float
     {
         if (!$this->db->hasTable('stock_tax_assessments')) return 0.0;
-        $stmt = $this->db->pdo()->prepare("WITH approved AS (
-            SELECT d.id AS document_id,d.journal_entry_id,s.nondeductible FROM stock_tax_assessments s
-            JOIN stock_documents d ON d.id=s.stock_document_id AND d.supplier_id=s.supplier_id
-            WHERE s.supplier_id=? AND s.expense_on BETWEEN ? AND ? AND s.cancelled_at IS NULL
-                AND d.status='posted' AND d.accounting_revision=s.accounting_revision
-        ), assessed_entries AS (
-            SELECT journal_entry_id FROM approved
+        $hasBreakdown = $this->db->hasTable('stock_dated_cost_breakdown');
+        $dated = $hasBreakdown ? "
             UNION ALL
-            SELECT x.journal_entry_id FROM stock_accounting_adjustments x
-            JOIN approved USING (document_id)
-            WHERE x.supplier_id=?
-        ), previously_counted AS (
-            SELECT COALESCE(SUM(CASE WHEN l.side='debit' THEN l.signed_amount ELSE -l.signed_amount END),0) AS value
-            FROM assessed_entries x JOIN journal_entries e ON e.id=x.journal_entry_id
-            JOIN journal_entry_lines l ON l.entry_id=e.id AND l.supplier_id=e.supplier_id
+            SELECT b.target_document_id, e.entry_date, b.amount,
+                CASE WHEN a.tax_deductibility='non_deductible' AND a.account_code NOT LIKE '59%' THEN b.amount ELSE 0 END
+            FROM scope s JOIN stock_dated_cost_breakdown b ON b.supplier_id=s.sid AND b.kind='expense' AND b.entry_date BETWEEN s.start_on AND s.end_on
+            JOIN stock_dated_cost_adjustments j ON j.supplier_id=b.supplier_id AND j.id=b.adjustment_id
+            JOIN journal_entries e ON e.supplier_id=j.supplier_id AND e.id=j.journal_entry_id
+            JOIN journal_entry_lines l ON l.supplier_id=e.supplier_id AND l.entry_id=e.id
             " . \MyInvoice\Repository\AccountDefinitionRepository::journalJoin($supplierId) . "
-            WHERE e.supplier_id=? AND e.entry_date BETWEEN ? AND ? AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
-                AND a.account_type='expense' AND a.account_code NOT LIKE '59%' AND a.tax_deductibility='non_deductible'
-        ) SELECT COALESCE((SELECT SUM(nondeductible) FROM approved),0)-value FROM previously_counted");
-        $stmt->execute([$supplierId, $startsOn, $endsOn, $supplierId, $supplierId, $startsOn, $endsOn]);
+            WHERE e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+                AND a.account_code=b.account_code AND a.account_type='expense' AND l.side=IF(b.amount<0,'credit','debit')
+            GROUP BY b.id,b.target_document_id,e.entry_date,b.amount,a.tax_deductibility,a.account_code
+        " : '';
+        $priorDated = $hasBreakdown ? "COALESCE((SELECT SUM(b.amount)
+            FROM stock_dated_cost_breakdown b
+            JOIN stock_dated_cost_adjustments j ON j.supplier_id=b.supplier_id AND j.id=b.adjustment_id
+            JOIN journal_entries e ON e.supplier_id=j.supplier_id AND e.id=j.journal_entry_id
+            WHERE b.supplier_id=s.sid AND b.target_document_id=p.document_id AND b.kind='expense'
+                AND b.entry_date<s.start_on AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL),0)" : '0';
+        $prior = "(COALESCE(IF(t.expense_on<s.start_on,t.book_cost,0),0)+$priorDated)";
+        $stmt = $this->db->pdo()->prepare("WITH scope AS (
+            SELECT ? AS sid, CAST(? AS DATE) AS start_on, CAST(? AS DATE) AS end_on
+        ), period_entries AS (
+            SELECT d.id AS document_id, d.journal_entry_id
+            FROM scope s JOIN stock_documents d ON d.supplier_id=s.sid AND d.doc_date BETWEEN s.start_on AND s.end_on
+            WHERE " . self::stockIssuePredicate() . "
+            UNION ALL
+            SELECT x.document_id, x.journal_entry_id
+            FROM scope s JOIN journal_entries e ON e.supplier_id=s.sid AND e.entry_date BETWEEN s.start_on AND s.end_on
+            JOIN stock_accounting_adjustments x ON x.supplier_id=e.supplier_id AND x.journal_entry_id=e.id
+            WHERE e.source_type='stock_adjustment'
+        ), expense_parts AS (
+            SELECT p.document_id, e.entry_date,
+                SUM(IF(l.side='debit',l.signed_amount,-l.signed_amount)) AS amount,
+                SUM(IF(a.tax_deductibility='non_deductible' AND a.account_code NOT LIKE '59%',IF(l.side='debit',l.signed_amount,-l.signed_amount),0)) AS already_counted
+            FROM scope s JOIN period_entries p
+            JOIN journal_entries e ON e.supplier_id=s.sid AND e.id=p.journal_entry_id
+            JOIN journal_entry_lines l ON l.supplier_id=e.supplier_id AND l.entry_id=e.id
+            " . \MyInvoice\Repository\AccountDefinitionRepository::journalJoin($supplierId) . "
+            WHERE e.entry_date BETWEEN s.start_on AND s.end_on AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+                AND a.account_type='expense'
+            GROUP BY p.document_id,e.entry_date
+            $dated
+        ), per_document AS (
+            SELECT p.document_id,SUM(p.amount) AS amount,SUM(p.already_counted) AS already_counted
+            FROM expense_parts p GROUP BY p.document_id
+        ), vat_expenses AS (
+            SELECT SUM(IF(a.tax_deductibility='non_deductible',0,IF(l.side='debit',l.signed_amount,-l.signed_amount))) AS difference
+            FROM scope s JOIN stock_tax_assessments t ON t.supplier_id=s.sid AND t.vat_on BETWEEN s.start_on AND s.end_on
+            JOIN journal_entries e ON e.supplier_id=t.supplier_id AND e.id=t.vat_journal_entry_id
+            JOIN journal_entry_lines l ON l.supplier_id=e.supplier_id AND l.entry_id=e.id
+            " . \MyInvoice\Repository\AccountDefinitionRepository::journalJoin($supplierId) . "
+            WHERE t.cancelled_at IS NULL AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+                AND a.account_type='expense' AND a.account_code NOT LIKE '59%'
+                AND " . self::stockVatExpensePredicate() . "
+        )
+        SELECT COALESCE(SUM(
+            CASE
+                WHEN t.id IS NULL OR t.income_treatment='nondeductible' THEN p.amount
+                WHEN t.income_treatment='compensated' THEN
+                    GREATEST($prior+p.amount-t.compensation_amount,0) - GREATEST($prior-t.compensation_amount,0)
+                WHEN t.income_treatment='approved_norm' AND t.norm_qty < JSON_VALUE(t.proof,'$.loss_qty') THEN
+                    p.amount - ROUND(($prior+p.amount)*t.norm_qty/JSON_VALUE(t.proof,'$.loss_qty'),2)
+                        + ROUND($prior*t.norm_qty/JSON_VALUE(t.proof,'$.loss_qty'),2)
+                WHEN t.income_treatment='promotional_gift' AND JSON_VALUE(t.proof,'$.gift_matches_book')=1
+                    AND $prior+p.amount > 500*JSON_VALUE(t.proof,'$.gift_count') THEN p.amount
+                ELSE 0
+            END - p.already_counted
+        ),0) + COALESCE((SELECT difference FROM vat_expenses),0)
+        FROM scope s JOIN per_document p
+        JOIN stock_documents d ON d.supplier_id=s.sid AND d.id=p.document_id
+        LEFT JOIN stock_tax_assessments t ON t.supplier_id=d.supplier_id AND t.active_document_id=d.id AND t.accounting_revision=d.accounting_revision
+        WHERE " . self::stockIssuePredicate());
+        $stmt->execute([$supplierId, $startsOn, $endsOn]);
         return round((float) $stmt->fetchColumn(), 2);
     }
 

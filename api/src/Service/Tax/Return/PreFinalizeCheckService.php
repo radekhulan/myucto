@@ -81,8 +81,9 @@ final class PreFinalizeCheckService
         $checks[] = $this->checkVhVsStatement($supplierId, $type, $period, $podklady, $isDoubleEntry);
         $checks[] = $this->checkClosingEntriesMisclassified($supplierId, $period, $isDoubleEntry);
         $checks[] = $this->checkNonDeductibleAccounts($supplierId, $startsOn, $endsOn, $isDoubleEntry);
-        if ($isDoubleEntry && $this->db->hasTable('stock_tax_assessments')
-            && \MyInvoice\Service\Stock\StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'tax')) {
+        $stockTax = $isDoubleEntry && $this->db->hasTable('stock_tax_assessments')
+            && \MyInvoice\Service\Stock\StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'tax');
+        if ($stockTax) {
             $stmt = $this->db->pdo()->prepare("SELECT COUNT(*) FROM stock_documents d
                 LEFT JOIN stock_tax_assessments a ON a.supplier_id=d.supplier_id AND a.active_document_id=d.id AND a.accounting_revision=d.accounting_revision
                 WHERE d.supplier_id=? AND d.status='posted' AND d.doc_date BETWEEN ? AND ? AND d.doc_type='issue'
@@ -91,6 +92,31 @@ final class PreFinalizeCheckService
             $stmt->execute([$supplierId, $startsOn, $endsOn]);
             $pending = (int) $stmt->fetchColumn();
             $checks[] = ['key' => 'stock_tax_pending', 'severity' => 'warning', 'ok' => $pending === 0, 'value' => $pending];
+        }
+        if ($stockTax && $this->db->hasTable('stock_dated_cost_breakdown')) {
+            $stmt = $this->db->pdo()->prepare("SELECT COUNT(DISTINCT b.target_document_id)
+                FROM stock_dated_cost_breakdown b
+                JOIN stock_documents d ON d.supplier_id=b.supplier_id AND d.id=b.target_document_id
+                JOIN stock_dated_cost_adjustments j ON j.supplier_id=b.supplier_id AND j.id=b.adjustment_id
+                JOIN journal_entries e ON e.supplier_id=j.supplier_id AND e.id=j.journal_entry_id
+                WHERE b.supplier_id=? AND b.kind='expense' AND b.entry_date BETWEEN ? AND ? AND d.doc_date<?
+                    AND d.status='posted' AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+                    AND (d.origin='inventory' OR d.accounting_purpose IN ('shortage','damage','disposal','donation','normal_loss'))");
+            $stmt->execute([$supplierId, $startsOn, $endsOn, $startsOn]);
+            $pending = (int) $stmt->fetchColumn();
+            $checks[] = ['key' => 'stock_tax_cost_prior_period', 'severity' => 'warning', 'ok' => $pending === 0, 'value' => $pending];
+            $stmt = $this->db->pdo()->prepare("SELECT COUNT(*)
+                FROM stock_dated_cost_adjustments j
+                JOIN journal_entries e ON e.supplier_id=j.supplier_id AND e.id=j.journal_entry_id
+                WHERE j.supplier_id=? AND j.entry_date BETWEEN ? AND ? AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM stock_dated_cost_breakdown b WHERE b.supplier_id=j.supplier_id AND b.adjustment_id=j.id)
+                    AND EXISTS (
+                        SELECT 1 FROM journal_entry_lines l JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
+                        WHERE l.supplier_id=e.supplier_id AND l.entry_id=e.id AND a.account_type='expense'
+                    )");
+            $stmt->execute([$supplierId, $startsOn, $endsOn]);
+            $unallocated = (int) $stmt->fetchColumn();
+            $checks[] = ['key' => 'stock_tax_cost_unallocated', 'severity' => 'warning', 'ok' => $unallocated === 0, 'value' => $unallocated];
         }
         $checks[] = $this->checkVatReturnsFiled($supplierId, $startsOn, $endsOn);
         $checks[] = $this->checkExpenseModeTransition((array) ($computation['warnings'] ?? []));

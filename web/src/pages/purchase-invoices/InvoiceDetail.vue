@@ -1841,6 +1841,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
               <dd class="font-medium text-right" :class="deductionClass(effectiveDeduction)" data-test="effective-vat-deduction">
                 <template v-if="effectiveDeduction === 'mixed'">{{ t('purchase_invoice.vat_treatment.mixed') }}</template>
                 <template v-else>{{ deductionLabel(effectiveDeduction, effectivePercent) }}</template>
+                <span v-if="invoice.stock_vat_reduced" class="block text-xs font-normal text-neutral-500">{{ t('purchase_invoice.stock_vat_reduced_label') }}</span>
                 <span v-if="vatTreatment?.source === 'allocations'" class="block text-xs font-normal text-neutral-500">
                   {{ t('purchase_invoice.vat_treatment.by_allocations') }}
                 </span>

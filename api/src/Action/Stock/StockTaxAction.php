@@ -15,6 +15,7 @@ use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\Tax\StockTaxAssessmentService;
 use MyInvoice\Service\Stock\Tax\StockTaxGuard;
 use MyInvoice\Service\Stock\Tax\StockTaxRegister;
+use MyInvoice\Service\Stock\Tax\StockTaxVatReview;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -23,6 +24,7 @@ final class StockTaxAction
     public function __construct(
         private readonly StockTaxAssessmentService $assessment,
         private readonly StockTaxRegister $register,
+        private readonly StockTaxVatReview $review,
     ) {}
 
     public function list(Request $request, Response $response): Response
@@ -43,6 +45,12 @@ final class StockTaxAction
             $this->assessment->document($supplier, (int) $args['id']));
     }
 
+    public function previewVat(Request $request, Response $response, array $args): Response
+    {
+        return $this->handle($request, $response, false, fn (int $supplier, array $body): array =>
+            $this->assessment->previewVat($supplier, (int) $args['id'], $body));
+    }
+
     public function approve(Request $request, Response $response, array $args): Response
     {
         return $this->handle($request, $response, true, function (int $supplier, array $body, int $actor) use ($request, $args): array {
@@ -60,6 +68,16 @@ final class StockTaxAction
             $this->assessment->cancel($supplier, (int) $args['id'], StockTaxGuard::text($body['reason'] ?? null), $actor,
                 RequestAuthorization::allows($request, 'accounting.journal.post', AccessLevel::WRITE));
             return ['cancelled' => true];
+        });
+    }
+
+    public function reviewVat(Request $request, Response $response, array $args): Response
+    {
+        return $this->handle($request, $response, true, function (int $supplier, array $body, int $actor) use ($request, $args): array {
+            if (isset($body['journal_entry_id']) && !RequestAuthorization::allows($request, 'accounting.journal.post', AccessLevel::WRITE)) {
+                throw new StockException('forbidden', 'Potvrzení opravného zápisu vyžaduje oprávnění zaúčtovat do deníku.', 403);
+            }
+            return ['id' => $this->review->record($supplier, (int) $args['id'], $body, $actor)];
         });
     }
 

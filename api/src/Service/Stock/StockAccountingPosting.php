@@ -298,33 +298,46 @@ final class StockAccountingPosting
         $this->notify($supplierId, $id, $entryId, 'adjust', $revision);
     }
 
-    public function datedCostLines(int $supplierId, string $date, array $components): array
+    public function datedCostLines(int $supplierId, string $date, array &$components): array
     {
         $maps = $this->analytics->map($supplierId, $date, currentRead: true);
         $rules = $this->rules->effectiveMap($supplierId, 'stock.a.');
         $redirects = $this->posting->singleAnalyticRedirects($supplierId, $date, currentRead: true);
         $rows = [];
-        foreach ($components as $component) {
-            $type = $component['item_type'];
-            [$stockAccount] = self::ACCOUNTS[$type]['receipt'];
-            $stockDefault = ($rules["stock.a.receipt.$type"]['debit_account_code'] ?? null) ?: $stockAccount;
-            $expensePurpose = $type === 'goods' ? 'sale' : 'consumption';
-            [$expenseDefault] = self::ACCOUNTS[$type][$expensePurpose];
-            $expense = ($rules["stock.a.$expensePurpose.$type"]['debit_account_code'] ?? null) ?: $expenseDefault;
+        foreach ($components as &$component) {
             $acquisition = $component['acquisition_account'];
-            foreach ($component['balances'] as $warehouse => $amount) {
-                $stock = $maps[$warehouse][$type] ?? $stockDefault;
-                self::addDatedPair($rows, $redirects[$stock] ?? $stock, $acquisition, $amount);
+            foreach ($component['parts'] as &$part) {
+                $type = $part['item_type'];
+                $purpose = $part['purpose'] ?? 'receipt';
+                if ($part['kind'] === 'expense') {
+                    $fallback = self::ACCOUNTS[$type][$purpose][0] ?? null;
+                    if ($fallback === null || $purpose === 'assembly_issue') {
+                        throw new StockException('stock_dated_cost_lineage', 'U navazujícího výdeje nelze doložit účel pro dodatečné ocenění.', 409,
+                            ['target_document_id' => $part['target_document_id'], 'target_line_id' => $part['target_line_id']]);
+                    }
+                    $account = ($rules["stock.a.$purpose.$type"]['debit_account_code'] ?? null) ?: $fallback;
+                    $plan = json_decode($part['posting_plan'] ?? '{}', true, 512, JSON_THROW_ON_ERROR);
+                    $dimensions = $plan['resolved_dimensions']['debit'] ?? $plan['dims'] ?? [];
+                } else {
+                    $account = $maps[$part['warehouse_id']][$type]
+                        ?? ($rules["stock.a.$purpose.$type"]['debit_account_code'] ?? null)
+                        ?? self::ACCOUNTS[$type]['receipt'][0];
+                    $dimensions = [];
+                }
+                $part['account_code'] = $redirects[$account] ?? $account;
+                $part['counter_account_code'] = $acquisition;
+                self::addDatedPair($rows, $part['account_code'], $acquisition, $part['amount_c'], $dimensions);
             }
-            self::addDatedPair($rows, $redirects[$expense] ?? $expense, $acquisition, $component['expense']);
+            unset($part);
             if ($component['source_account'] !== null) {
                 self::addDatedPair($rows, $acquisition, $component['source_account'], $component['amount']);
             }
         }
+        unset($component);
         return $rows;
     }
 
-    private static function addDatedPair(array &$rows, string $debit, string $credit, int $amount): void
+    private static function addDatedPair(array &$rows, string $debit, string $credit, int $amount, array $dimensions = []): void
     {
         if ($amount === 0 || $debit === $credit) {
             return;
@@ -332,7 +345,7 @@ final class StockAccountingPosting
         $key = 'stock.dated.' . count($rows);
         $value = StockValuation::cToDecimal(abs($amount));
         $rows[] = ['account_code' => $debit, 'side' => $amount > 0 ? 'debit' : 'credit', 'amount' => $value,
-            'line_text' => "$key:debit", 'pair_group' => $key, 'stock_fixed_account' => true];
+            'line_text' => "$key:debit", 'pair_group' => $key, 'stock_fixed_account' => true, 'dimensions' => $dimensions];
         $rows[] = ['account_code' => $credit, 'side' => $amount > 0 ? 'credit' : 'debit', 'amount' => $value,
             'line_text' => "$key:credit", 'pair_group' => $key, 'stock_fixed_account' => true];
     }

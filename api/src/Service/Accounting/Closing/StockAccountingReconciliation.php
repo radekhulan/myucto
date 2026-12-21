@@ -37,6 +37,37 @@ final class StockAccountingReconciliation
         }
     }
 
+    public function acquisitionPrecheck(int $supplierId, array $period, bool $currentRead = false): array
+    {
+        $date = (string) $period['ends_on'];
+        if ($this->valuation->importRunning($supplierId)) {
+            return ['import_running' => true, 'pending' => [], 'review_required' => false];
+        }
+        $repo = new ClosingRepository($this->db);
+        $periodId = (int) $period['id'];
+        $balances = $repo->bsBalances($supplierId, $periodId, $date, $currentRead, $repo->takenOverClosingEntryIds($supplierId, $periodId));
+        $codes = [];
+        foreach (['goods', 'material'] as $kind) {
+            [, $counter] = $this->valuation->ruleAccounts($supplierId, 'stock.a.receipt.' . $kind);
+            $codes[] = substr($counter, 0, 3);
+        }
+        [, $fingerprint] = $this->openItems($supplierId, (string) $period['starts_on'], $date, $codes, null);
+        return ['import_running' => false, 'pending' => $this->acquisitionBalances($balances, $codes), 'review_required' => $fingerprint !== null];
+    }
+
+    private function acquisitionBalances(array $balances, array $codes): array
+    {
+        $codes = array_map('strval', $codes);
+        $pending = [];
+        foreach ($balances as $line) {
+            $code = (string) $line['account_code'];
+            if (in_array(substr($code, 0, 3), $codes, true)) {
+                $pending[$code] = ($pending[$code] ?? 0) + (int) round($line['bal'] * 100);
+            }
+        }
+        return array_map(static fn (int $value): float => $value / 100, array_filter($pending));
+    }
+
     private function readReport(int $supplierId, array $period, string $date, bool $currentRead, ?callable $export): array
     {
         if ($this->valuation->importRunning($supplierId)) {
@@ -63,7 +94,6 @@ final class StockAccountingReconciliation
         if (count($stock) !== 3 || count($acquisition) !== 2 || array_intersect_key($stock, $acquisition)) {
             throw new ClosingException('stock_account_collision', 'Každý druh zásob musí mít svou syntetiku, oddělenou od účtů pořízení.');
         }
-        $pending = [];
         foreach ($balances as $line) {
             $code = (string) $line['account_code'];
             $prefix = substr($code, 0, 3);
@@ -71,11 +101,9 @@ final class StockAccountingReconciliation
             if (isset($stock[$prefix])) {
                 $kind = $stock[$prefix];
                 $rows[$kind]['accounts'][$code] = ($rows[$kind]['accounts'][$code] ?? 0) + $cents;
-            } elseif (isset($acquisition[$prefix])) {
-                $pending[$code] = ($pending[$code] ?? 0) + $cents;
             }
         }
-        $pending = array_filter($pending);
+        $pending = $this->acquisitionBalances($balances, array_keys($acquisition));
         $ok = $pending === [];
         foreach ($rows as &$row) {
             $book = array_sum($row['accounts']);
@@ -95,12 +123,13 @@ final class StockAccountingReconciliation
         }
         $missing = $this->missingEntries($supplierId, $from, $date, $export);
         [$items, $fingerprint] = $this->openItems($supplierId, $from, $date, array_keys($acquisition), $export);
+        $allowances = (new StockAllowanceReconciliation($this->db))->report($supplierId, $from, $date, $balances, $totals['closing'], $export);
         return [
-            'method' => 'A', 'as_of' => $date, 'totals' => $totals, 'rows' => $rows,
+            'allowances' => $allowances, 'method' => 'A', 'as_of' => $date, 'totals' => $totals, 'rows' => $rows,
             'analytics_enabled' => $analyticsEnabled, 'analytics' => $analytics,
-            'pending' => array_map(static fn (int $value): float => $value / 100, $pending),
+            'pending' => $pending,
             'missing' => $missing, 'items' => array_slice($items, 0, 100), 'has_more' => count($items) > 100,
-            'ok' => $ok && !$missing, 'review_fingerprint' => $fingerprint,
+            'ok' => $ok && !$missing && $allowances['blocking'] === 0, 'review_fingerprint' => $fingerprint,
         ];
     }
 
@@ -171,6 +200,14 @@ final class StockAccountingReconciliation
             if ($result['missing']) {
                 $issues[] = 'chybí účetní zápis u ' . $result['missing'][0]['doc_number'];
             }
+            $allowances = $result['allowances'];
+            if ($allowances['blocking'] > 0) {
+                $issue = $allowances['first_issue'];
+                $issues[] = $issue !== null
+                    ? 'opravná položka ' . $issue['account_code'] . ' ' . $issue['warehouse'] . ' / ' . $issue['sku'] . ': '
+                        . number_format((float) $issue['correction'], 2, ',', ' ') . ' Kč'
+                    : 'zůstatky 19x neodpovídají evidenci opravných položek';
+            }
             throw new ClosingException('stock_reconciliation_failed', 'Zásoby nelze uzavřít. ' . implode(', ', $issues)
                 . '. Podrobnosti najdete ve Skladu v sestavě Kontrola způsobu A.', 409);
         }
@@ -214,7 +251,8 @@ final class StockAccountingReconciliation
             FROM stock_dated_cost_adjustments c
             JOIN stock_documents d ON d.supplier_id = c.supplier_id AND d.id = c.document_id
             LEFT JOIN journal_entries e ON e.supplier_id = c.supplier_id AND e.id = c.journal_entry_id
-            WHERE c.supplier_id = ? AND c.entry_date BETWEEN ? AND ? AND (e.posted_at IS NULL OR e.reversed_by IS NOT NULL)
+            WHERE c.supplier_id = ? AND c.entry_date BETWEEN ? AND ? AND c.journal_required = 1
+              AND (e.posted_at IS NULL OR e.reversed_by IS NOT NULL)
             UNION
             SELECT d.id, d.doc_number, m.entry_date
             FROM stock_return_matches m
@@ -241,7 +279,7 @@ final class StockAccountingReconciliation
             SELECT a.account_code AS code, e.entry_date, e.document_no,
                 CASE WHEN e.source_type = 'purchase_invoice' THEN e.source_id
                      WHEN d.accounting_purpose = 'supplier_return' THEN NULL
-                     ELSE COALESCE(i.purchase_invoice_id, d.purchase_invoice_id, di.purchase_invoice_id) END AS invoice_id,
+                     ELSE COALESCE(i.purchase_invoice_id, d.purchase_invoice_id, di.purchase_invoice_id, dc.price_credit_invoice_id) END AS invoice_id,
                 COALESCE(o.id, d.id, sl.document_id) AS document_id, COALESCE(e.reversed_by, e.id) AS entry_id,
                 CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END AS amount
             FROM journal_entries e
@@ -291,12 +329,33 @@ final class StockAccountingReconciliation
                CAST(MIN(document_id) AS UNSIGNED) AS document_id, SUM(amount) AS balance FROM parts
         GROUP BY code, invoice_id, IF(invoice_id IS NULL, document_id, NULL),
             IF(invoice_id IS NULL AND document_id IS NULL, entry_id, NULL)
-        HAVING balance <> 0 ORDER BY entry_date, document_no, code, invoice_id, document_id, balance");
+        HAVING balance <> 0
+        UNION ALL
+        SELECT r.account_code, e.entry_date,
+            CONCAT(COALESCE(e.document_no, ''), ' · MJ #', r.purchase_invoice_item_id, ' · ', r.base_quantity, ' / ',
+                ROUND(i.quantity * COALESCE(u.numerator, 1) / COALESCE(u.denominator, 1), 3), ' ', c.unit),
+            i.purchase_invoice_id, NULL, 0
+        FROM stock_acquisition_invoice_rows r
+        JOIN journal_entries e ON e.supplier_id = r.supplier_id AND e.id = r.journal_entry_id
+        JOIN purchase_invoice_items i ON i.id = r.purchase_invoice_item_id AND i.purchase_invoice_id = e.source_id
+        JOIN stock_items c ON c.supplier_id = r.supplier_id AND c.id = r.stock_item_id
+        LEFT JOIN stock_item_units u ON u.supplier_id = r.supplier_id AND u.stock_item_id = c.id
+            AND u.unit_code = i.unit AND u.is_sales_unit = 1
+        WHERE r.supplier_id = ? AND e.entry_date BETWEEN ? AND ? AND e.source_type = 'purchase_invoice'
+            AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL AND r.base_quantity > 0 AND r.unit_numerator IS NULL
+            AND (r.base_quantity <> ROUND(i.quantity * COALESCE(u.numerator, 1) / COALESCE(u.denominator, 1), 3)
+                OR (i.unit <> '' AND i.unit <> c.unit AND u.unit_code IS NULL))
+        ORDER BY entry_date, document_no, code, purchase_invoice_id, document_id, balance");
         $stmt->execute([$supplierId, $from, $date, ...$codes, ...$codes, $supplierId, $date, $date,
-            $supplierId, $date, $date, $from, $from]);
+            $supplierId, $date, $date, $from, $from, $supplierId, $from, $date]);
         $items = [];
         $hash = hash_init('sha256');
         while ($item = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            foreach (['purchase_invoice_id', 'document_id'] as $key) {
+                if ($item[$key] !== null) {
+                    $item[$key] = (int) $item[$key];
+                }
+            }
             if ($export !== null) $export('unmatched', $item);
             hash_update($hash, json_encode($item, JSON_THROW_ON_ERROR));
             if (count($items) < 101) {

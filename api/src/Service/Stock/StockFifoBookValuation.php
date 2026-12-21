@@ -121,8 +121,8 @@ final class StockFifoBookValuation
             if (isset($row['adjustment_id'])) {
                 $warehouse = (int) $row['warehouse_id'];
                 $item = (int) $row['stock_item_id'];
-                $replay->adjustValue($warehouse, $item, StockValuation::valueToC($row['amount']));
-                if ($row['entry_date'] >= $changedOn) {
+                self::applyAverageDatedCost($replay, $row);
+                if ($row['target_line_id'] === null && $row['entry_date'] >= $changedOn) {
                     $pairs["$warehouse:$item"] = ['warehouse_id' => $warehouse, 'stock_item_id' => $item];
                 }
                 continue;
@@ -204,7 +204,11 @@ final class StockFifoBookValuation
         $replay = new StockVapAccountingReplay($this->opening($supplierId, $start, $items));
         $issueSources = [];
         $fulfillmentSources = $this->fulfillmentSources($supplierId, $start, $items, $fifoStart);
-        foreach ($this->movements($supplierId, $start, $items, average: true, before: $fifoStart) as $row) {
+        foreach ($this->withDatedCosts($supplierId, $start, $items, average: true, before: $fifoStart) as $row) {
+            if (isset($row['adjustment_id'])) {
+                self::applyAverageDatedCost($replay, $row);
+                continue;
+            }
             if ($row['doc_type'] === 'issue' && $row['invoice_id'] !== null && $row['has_return_source']) {
                 $issueSources[(int) $row['invoice_id']][(int) $row['stock_item_id']][(int) $row['warehouse_id']][] = (int) $row['id'];
             }
@@ -282,8 +286,8 @@ final class StockFifoBookValuation
                 }
                 $warehouse = (int) $row['warehouse_id'];
                 $item = (int) $row['stock_item_id'];
-                $replay->adjustValue($warehouse, $item, (int) $row['source_line_id'], StockValuation::valueToC($row['amount']), $row['source_date'] < $start);
-                if ($row['entry_date'] >= $changedOn) {
+                self::applyFifoDatedCost($replay, $row, $start);
+                if ($row['target_line_id'] === null && $row['entry_date'] >= $changedOn) {
                     $pairs["$warehouse:$item"] = ['warehouse_id' => $warehouse, 'stock_item_id' => $item];
                 }
                 continue;
@@ -336,7 +340,7 @@ final class StockFifoBookValuation
             }
         }
         return compact('items', 'locked', 'changes', 'allocations', 'pairs', 'affectedLines')
-            + ['balances' => $replay->balances(), 'documents' => array_values($documents)];
+            + ['balances' => $replay->balances(), 'documents' => array_values($documents), 'replay' => $replay];
     }
 
     private static function applyFifo(StockFifoAccountingReplay $replay, array $row, ?array $sources, int $value, int $quantity): int
@@ -351,63 +355,254 @@ final class StockFifoBookValuation
         ]);
     }
 
-    public function remainingReceiptShares(int $supplierId, array $lines, string $receiptDate, string $date, ?string $fifoStart): array
+    public function datedCostLineage(int $supplierId, array $lines, string $receiptDate, string $date, ?string $fifoStart): array
     {
         $items = array_values(array_unique(array_map('intval', array_column($lines, 'stock_item_id'))));
         $before = date('Y-m-d', strtotime($date . ' +1 day'));
-        $byId = array_column($lines, null, 'id');
-        if ($fifoStart === null || $receiptDate < $fifoStart) {
+        $start = $fifoStart === null ? $receiptDate : min($receiptDate, $fifoStart);
+        $items = $this->relatedItems($supplierId, $start, $items);
+        if ($fifoStart === null || $start < $fifoStart) {
+            $start = $this->averageReturnReplayStart($supplierId, $start, $items);
+        }
+        $lineage = new StockDatedCostLineage($this->opening($supplierId, $start, $items), array_column($lines, null, 'id'));
+        if ($fifoStart === null || $start < $fifoStart) {
             $end = $fifoStart ?? $before;
-            $average = new StockAverageReceiptShare($this->opening($supplierId, $receiptDate, $items), $byId);
-            $fulfillment = $this->fulfillmentSources($supplierId, $receiptDate, $items, $end);
-            $issues = [];
-            foreach ($this->movements($supplierId, $receiptDate, $items, average: true, before: $end) as $row) {
-                if ($row['doc_type'] === 'issue' && $row['invoice_id'] !== null && $row['has_return_source']) {
-                    $issues[(int) $row['invoice_id']][(int) $row['stock_item_id']][(int) $row['warehouse_id']][] = (int) $row['id'];
-                }
-                $average->apply($row, self::returnSources($row, $issues, $fulfillment));
-            }
-            $shares = $average->remaining();
-            if ($fifoStart === null) {
-                return $shares;
+            $fulfillment = $this->fulfillmentSources($supplierId, $start, $items, $end);
+            $sources = [];
+            foreach ($this->movements($supplierId, $start, $items, average: true, before: $end) as $row) {
+                self::registerIssueSource($sources, $row);
+                $lineage->apply($row, self::returnSources($row, $sources, $fulfillment));
             }
         }
-        $items = $this->relatedItems($supplierId, $fifoStart, $items);
-        $opening = $this->opening($supplierId, $fifoStart, $items);
-        [$prior, $issues] = $this->historicalReturns($supplierId, $fifoStart, $items);
-        $fulfillment = $this->fulfillmentSources($supplierId, $fifoStart, $items, $before);
-        $fifo = new StockFifoAccountingReplay($opening, $prior);
-        foreach ($this->withDatedCosts($supplierId, $fifoStart, $items, before: $before) as $row) {
-            if (isset($row['adjustment_id'])) {
-                $fifo->adjustValue((int) $row['warehouse_id'], (int) $row['stock_item_id'], (int) $row['source_line_id'],
-                    StockValuation::valueToC($row['amount']), $row['source_date'] < $fifoStart);
+        if ($fifoStart !== null) {
+            $fifo = new StockFifoAccountingReplay($this->opening($supplierId, $fifoStart, $items),
+                ($historical = $this->historicalReturns($supplierId, $fifoStart, $items))[0]);
+            $lineage->switchToFifo($fifo->activeLayers());
+            $fulfillment = $this->fulfillmentSources($supplierId, $fifoStart, $items, $before);
+            $sources = $historical[1];
+            foreach ($this->withDatedCosts($supplierId, $fifoStart, $items, average: true, before: $before) as $row) {
+                if (isset($row['adjustment_id'])) {
+                    self::applyFifoDatedCost($fifo, $row, $fifoStart);
+                    continue;
+                }
+                $returns = self::returnSources($row, $sources, $fulfillment);
+                self::applyFifo($fifo, $row, $returns, StockValuation::valueToC($row['fifo_book_receipt_cost'] ?? $row['value_total']),
+                    StockValuation::qtyToT($row['qty']));
+                $lineage->apply($row, $returns, $fifo->movementPieces((int) $row['id']));
+                self::registerIssueSource($sources, $row);
+            }
+        }
+        return ['parts' => $lineage->parts(), 'items' => $lineage->affectedItems()];
+    }
+
+    public function hasDependentTaxAssessment(int $supplierId, int $documentId, string $date): bool
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT DISTINCT stock_item_id FROM stock_document_lines WHERE supplier_id = ? AND document_id = ?');
+        $stmt->execute([$supplierId, $documentId]);
+        $items = $this->relatedItems($supplierId, $date, array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+        if ($items === []) {
+            return false;
+        }
+        $in = self::placeholders($items);
+        $stmt = $this->db->pdo()->prepare("SELECT 1 FROM stock_document_lines l
+            JOIN stock_tax_assessments t ON t.supplier_id = l.supplier_id AND t.active_document_id = l.document_id
+            WHERE l.supplier_id = ? AND l.stock_item_id IN ($in) AND l.doc_date >= ? LIMIT 1");
+        $stmt->execute([$supplierId, ...$items, $date]);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    public function guardDatedBalances(int $supplierId, string $date, array $items, ?string $fifoStart, array $parts): void
+    {
+        $before = date('Y-m-d', strtotime($date . ' +1 day'));
+        $stock = [];
+        foreach ($parts as $part) {
+            if ($part['kind'] === 'expense' || $part['amount_c'] === 0) {
                 continue;
             }
-            $sources = self::returnSources($row, $issues, $fulfillment);
-            self::applyFifo($fifo, $row, $sources, StockValuation::valueToC($row['fifo_book_receipt_cost'] ?? $row['value_total']), StockValuation::qtyToT($row['qty']));
-            if ($row['doc_type'] === 'issue' && $row['invoice_id'] !== null) {
-                $issues[(int) $row['invoice_id']][(int) $row['stock_item_id']][(int) $row['warehouse_id']][] = (int) $row['id'];
+            $warehouse = $part['warehouse_id'];
+            $item = $part['stock_item_id'];
+            $basis = $part['basis_line_id'];
+            $basisWarehouse = $part['basis_warehouse_id'];
+            $source = $part['source_line_id'];
+            $key = $fifoStart === null ? "$warehouse:$item" : "$warehouse:$item:$basis:$basisWarehouse:$source";
+            $stock[$key] ??= compact('warehouse', 'item', 'basis', 'basisWarehouse', 'source') + ['amount' => 0];
+            $stock[$key]['amount'] += $part['amount_c'];
+        }
+        if ($stock === []) {
+            return;
+        }
+        $replay = $fifoStart === null
+            ? new StockVapAccountingReplay($this->opening($supplierId, $before, $items))
+            : $this->calculate($supplierId, $fifoStart, $date, $items, false, $before)['replay'];
+        foreach ($stock as $part) {
+            if ($part['amount'] === 0) {
+                continue;
+            }
+            if ($fifoStart === null) {
+                $replay->adjustValue($part['warehouse'], $part['item'], $part['amount']);
+            } else {
+                $replay->adjustValue($part['warehouse'], $part['item'], $part['basis'] ?: $part['source'], $part['amount'],
+                    $part['basis'] === 0, $part['basisWarehouse']);
+            }
+        }
+    }
+
+    private static function registerIssueSource(array &$sources, array $row): void
+    {
+        if ($row['doc_type'] === 'issue' && $row['invoice_id'] !== null && $row['has_return_source']) {
+            $sources[(int) $row['invoice_id']][(int) $row['stock_item_id']][(int) $row['warehouse_id']][] = (int) $row['id'];
+        }
+    }
+
+    private static function applyAverageDatedCost(StockVapAccountingReplay $replay, array $row): void
+    {
+        $amount = StockValuation::valueToC($row['amount']);
+        if ($row['target_line_id'] !== null) {
+            $replay->adjustIssueValue((int) $row['target_line_id'], $amount);
+        } else {
+            $replay->adjustValue((int) $row['warehouse_id'], (int) $row['stock_item_id'], $amount);
+        }
+    }
+
+    private static function applyFifoDatedCost(StockFifoAccountingReplay $replay, array $row, string $start): void
+    {
+        $amount = StockValuation::valueToC($row['amount']);
+        if ($row['target_line_id'] !== null) {
+            $replay->adjustIssueValue((int) $row['target_line_id'], $amount,
+                (int) $row['basis_line_id'], (int) $row['basis_warehouse_id']);
+            return;
+        }
+        $basis = (int) $row['basis_line_id'];
+        $openingWarehouse = (int) $row['basis_warehouse_id'];
+        $replay->adjustValue((int) $row['warehouse_id'], (int) $row['stock_item_id'],
+            $basis ?: (int) $row['source_line_id'], $amount, $openingWarehouse > 0 || $row['source_date'] < $start, $openingWarehouse);
+    }
+
+    public function reverseDatedDistribution(int $supplierId, string $appliedDate, string $date, array $items,
+                                             ?string $fifoStart, int $adjustmentId): array
+    {
+        $items = $this->relatedItems($supplierId, $appliedDate, $items);
+        $before = date('Y-m-d', strtotime($date . ' +1 day'));
+        $start = $this->averageReturnReplayStart($supplierId, $appliedDate, $items);
+        $expenses = [];
+        $sources = [];
+        $fifo = $fifoStart !== null;
+        if (!$fifo || $appliedDate < $fifoStart) {
+            $end = $fifoStart ?? $before;
+            $opening = $this->opening($supplierId, $start, $items);
+            $with = new StockVapAccountingReplay($opening);
+            $without = new StockVapAccountingReplay($opening);
+            $fulfillment = $this->fulfillmentSources($supplierId, $start, $items, $end);
+            $applied = false;
+            foreach ($this->withDatedCosts($supplierId, $start, $items, average: true, before: $end) as $row) {
+                if (isset($row['adjustment_id'])) {
+                    self::applyAverageDatedCost($with, $row);
+                    if ((int) $row['adjustment_id'] !== $adjustmentId) {
+                        self::applyAverageDatedCost($without, $row);
+                    } else {
+                        $applied = true;
+                        self::addReversalExpense($expenses, $row);
+                    }
+                    continue;
+                }
+                $returns = self::returnSources($row, $sources, $fulfillment);
+                self::registerIssueSource($sources, $row);
+                $fixed = !$applied;
+                $current = $with->apply($row, $returns, $fixed);
+                $prior = $without->apply($row, $returns, $fixed);
+                if ($row['doc_type'] === 'issue' && !$row['has_assembly_receipt']) {
+                    $key = $row['id'] . ':0:0';
+                    $expenses[$key] = ($expenses[$key] ?? 0) + $prior - $current;
+                }
+                foreach ($with->lastReturns() as $id => $part) {
+                    $key = "$id:0:0";
+                    $expenses[$key] = ($expenses[$key] ?? 0) + $part['value_c'] - ($without->lastReturns()[$id]['value_c'] ?? 0);
+                }
+            }
+        }
+        if ($fifo) {
+            if ($appliedDate >= $fifoStart) {
+                $opening = $this->opening($supplierId, $fifoStart, $items);
+                [$history, $sources] = $this->historicalReturns($supplierId, $fifoStart, $items);
+                $with = new StockFifoAccountingReplay($opening, $history);
+                $without = new StockFifoAccountingReplay($opening, $history);
+            } else {
+                $with = new StockFifoAccountingReplay(self::fifoOpeningFromAverage($with->balances()), $with->returnableIssues());
+                $without = new StockFifoAccountingReplay(self::fifoOpeningFromAverage($without->balances()), $without->returnableIssues());
+            }
+            $fulfillment = $this->fulfillmentSources($supplierId, $fifoStart, $items, $before);
+            foreach ($this->withDatedCosts($supplierId, $fifoStart, $items, average: true, before: $before) as $row) {
+                if (isset($row['adjustment_id'])) {
+                    self::applyFifoDatedCost($with, $row, $fifoStart);
+                    if ((int) $row['adjustment_id'] !== $adjustmentId) {
+                        self::applyFifoDatedCost($without, $row, $fifoStart);
+                    } else {
+                        self::addReversalExpense($expenses, $row);
+                    }
+                    continue;
+                }
+                $id = (int) $row['id'];
+                $returns = self::returnSources($row, $sources, $fulfillment);
+                $value = StockValuation::valueToC($row['fifo_book_receipt_cost'] ?? $row['value_total']);
+                $quantity = StockValuation::qtyToT($row['qty']);
+                self::applyFifo($with, $row, $returns, $value, $quantity);
+                self::applyFifo($without, $row, $returns, $value, $quantity);
+                self::registerIssueSource($sources, $row);
+                $now = $with->movementPieces($id);
+                $old = $without->movementPieces($id);
+                if ($row['doc_type'] === 'issue' && !$row['has_assembly_receipt']) {
+                    foreach ($now['issued'] as $index => $part) {
+                        $basisLine = StockFifoAccountingReplay::costBasisLine($part);
+                        $basisWarehouse = (int) ($part['opening_warehouse'] ?? 0);
+                        $key = "$id:$basisLine:$basisWarehouse";
+                        $expenses[$key] = ($expenses[$key] ?? 0) + $old['issued'][$index]['value_c'] - $part['value_c'];
+                    }
+                }
+                foreach ($now['returns'] as $index => $part) {
+                    $issue = (int) $part['issue_id'];
+                    $piece = $with->issuedPiece($issue, (int) $part['index']);
+                    $basisLine = StockFifoAccountingReplay::costBasisLine($piece ?? []);
+                    $basisWarehouse = (int) ($piece['opening_warehouse'] ?? 0);
+                    $key = "$issue:$basisLine:$basisWarehouse";
+                    $expenses[$key] = ($expenses[$key] ?? 0) + $part['value_c'] - $old['returns'][$index]['value_c'];
+                }
             }
         }
 
-        $remaining = [];
-        foreach ($byId as $lineId => $line) {
-            $item = (int) $line['stock_item_id'];
-            if ($receiptDate >= $fifoStart) {
-                $remaining[$lineId] = $fifo->remainingSource($lineId);
-                continue;
-            }
-            $openingTotals = array_column(array_filter($opening, static fn (array $row): bool => $row['stock_item_id'] === $item), 'quantity_t', 'warehouse_id');
-            foreach ($fifo->remainingOpening($item) as $warehouse => $origins) {
-                foreach ($origins as $origin => $quantity) {
-                    if (isset($shares[$lineId][$origin]) && $openingTotals[$origin] > 0) {
-                        $share = bcdiv(bcmul($shares[$lineId][$origin], (string) $quantity, 9), (string) $openingTotals[$origin], 9);
-                        $remaining[$lineId][$warehouse] = bcadd($remaining[$lineId][$warehouse] ?? '0', $share, 9);
-                    }
+        $stock = [];
+        if ($fifo) {
+            foreach ([[$with, -1], [$without, 1]] as [$replay, $sign]) {
+                foreach ($replay->activeLayers() as $layer) {
+                    $basis = StockFifoAccountingReplay::costBasisLine($layer);
+                    $warehouse = (int) ($layer['opening_warehouse'] ?? 0);
+                    $key = $layer['pool'] . ":$basis:$warehouse";
+                    $stock[$key] = ($stock[$key] ?? 0) + $sign * $layer['value_c'];
                 }
             }
+        } else {
+            foreach ($with->balances() as $key => $row) {
+                $stock[$key . ':0:0'] = ($without->balances()[$key]['value_c'] ?? 0) - $row['value_c'];
+            }
         }
-        return $remaining;
+        return ['stock' => array_filter($stock), 'expenses' => array_filter($expenses)];
+    }
+
+    private static function addReversalExpense(array &$expenses, array $row): void
+    {
+        if ($row['target_line_id'] !== null) {
+            $key = $row['target_line_id'] . ':' . $row['basis_line_id'] . ':' . $row['basis_warehouse_id'];
+            $expenses[$key] = ($expenses[$key] ?? 0) - StockValuation::valueToC($row['amount']);
+        }
+    }
+
+    private static function fifoOpeningFromAverage(array $balances): array
+    {
+        $opening = [];
+        foreach ($balances as $key => $balance) {
+            [$warehouse, $item] = array_map('intval', explode(':', $key));
+            $opening[] = ['warehouse_id' => $warehouse, 'stock_item_id' => $item] + $balance;
+        }
+        return $opening;
     }
 
     public function remainingDatedValue(int $supplierId, int $item, string $appliedDate, string $reversalDate,
@@ -444,7 +639,7 @@ final class StockFifoBookValuation
         foreach ($this->withDatedCosts($supplierId, $start, $items, average: true, before: $before) as $row) {
             if (isset($row['adjustment_id'])) {
                 if ((int) $row['adjustment_id'] !== $omittedAdjustment) {
-                    $replay->adjustValue((int) $row['warehouse_id'], (int) $row['stock_item_id'], StockValuation::valueToC($row['amount']));
+                    self::applyAverageDatedCost($replay, $row);
                 }
                 continue;
             }
@@ -524,8 +719,10 @@ final class StockFifoBookValuation
         $statement = $this->db->pdo()->prepare("SELECT l.id, l.document_id, l.doc_date, l.ledger_booked_at, l.line_no, l.stock_item_id, l.qty,
             l.unit_cost, l.value_total, l.extra_cost, l.fifo_return_issue_line_id, l.fifo_book_receipt_cost,
             d.warehouse_id, d.warehouse_to_id, d.doc_type, d.origin, d.accounting_purpose, d.invoice_id, i.parent_invoice_id,
+            l.accounting_purpose AS line_purpose, l.accounting_posting_plan, item.item_type,
             COALESCE(d.fifo_assembly_issue_document_id, a.issue_document_id) AS assembly_issue $extra
            FROM stock_document_lines l JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
+           JOIN stock_items item ON item.id = l.stock_item_id AND item.supplier_id = l.supplier_id
            LEFT JOIN invoices i ON d.invoice_id = i.id AND i.supplier_id = l.supplier_id
            LEFT JOIN product_assemblies a ON a.receipt_document_id = d.id AND a.supplier_id = l.supplier_id
           WHERE l.supplier_id = ? AND l.doc_date >= ? $end AND d.status = 'posted'
@@ -541,13 +738,24 @@ final class StockFifoBookValuation
     {
         $filter = $items === [] ? '' : ' AND p.stock_item_id IN (' . self::placeholders($items) . ')';
         $end = $before === null ? '' : ' AND p.entry_date < ?';
-        $dated = $this->db->pdo()->prepare("SELECT p.*, a.booked_at, l.doc_date AS source_date
-            FROM stock_dated_cost_parts p
-            JOIN stock_dated_cost_adjustments a ON a.supplier_id = p.supplier_id AND a.id = p.adjustment_id
-            JOIN stock_document_lines l ON l.supplier_id = p.supplier_id AND l.id = p.source_line_id
-            WHERE p.supplier_id = ? AND p.entry_date >= ? AND p.amount <> 0 $end $filter
-            ORDER BY p.entry_date, a.booked_at, a.id, p.source_line_id, p.warehouse_id");
-        $dated->execute([$supplierId, $start, ...($before === null ? [] : [$before]), ...$items]);
+        $dated = $this->db->pdo()->prepare("WITH parts AS (
+            SELECT p.adjustment_id, p.supplier_id, p.source_line_id, p.stock_item_id, p.warehouse_id,
+                   p.entry_date, p.amount, p.basis_line_id, p.basis_warehouse_id, NULL AS target_line_id
+              FROM stock_dated_cost_parts p WHERE p.supplier_id = ? AND p.entry_date >= ? AND p.amount <> 0 $end $filter
+            UNION ALL
+            SELECT p.adjustment_id, p.supplier_id, p.source_line_id, p.stock_item_id, p.warehouse_id,
+                   p.entry_date, p.amount, p.basis_line_id, p.basis_warehouse_id, p.target_line_id
+              FROM stock_dated_cost_breakdown p WHERE p.supplier_id = ? AND p.entry_date >= ? AND p.amount <> 0
+                AND p.kind = 'expense' AND p.target_line_id IS NOT NULL $end $filter
+        )
+        SELECT p.*, a.booked_at, l.doc_date AS source_date
+          FROM parts p
+          JOIN stock_dated_cost_adjustments a ON a.supplier_id = p.supplier_id AND a.id = p.adjustment_id
+          JOIN stock_document_lines l ON l.supplier_id = p.supplier_id AND l.id = p.source_line_id
+          ORDER BY p.entry_date, a.booked_at, a.id, p.source_line_id, p.stock_item_id, p.warehouse_id,
+                   p.basis_line_id, p.basis_warehouse_id, p.target_line_id");
+        $filters = [$supplierId, $start, ...($before === null ? [] : [$before]), ...$items];
+        $dated->execute([...$filters, ...$filters]);
         $cost = $dated->fetch(PDO::FETCH_ASSOC);
         foreach ($this->movements($supplierId, $start, $items, $average, $before) as $row) {
             while ($cost !== false && [$cost['entry_date'], $cost['booked_at']] <= [$row['doc_date'], $row['ledger_booked_at']]) {

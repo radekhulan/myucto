@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import LandedCostSourcePicker from '@/components/stock/LandedCostSourcePicker.vue'
+import StockDatedCostBreakdown from '@/components/stock/StockDatedCostBreakdown.vue'
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import DimensionFields from '@/components/dimensions/DimensionFields.vue'
 import type { DimensionMap } from '@/api/dimensions'
@@ -1311,6 +1312,7 @@ async function prepareForm() {
               {{ t('stock.purchase_match.split', { difference: formatMoney(Number(costImpact.stock_value) + Number(costImpact.expense_value)),
                 stock: formatMoney(costImpact.stock_value), expense: formatMoney(costImpact.expense_value) }) }}
             </p>
+            <StockDatedCostBreakdown v-if="costImpact.breakdown?.length" :parts="costImpact.breakdown" />
             <p v-if="!costImpact.rows.length" class="text-sm">{{ t('stock.analytics.no_impact') }}</p>
             <ul v-else class="divide-y border-y text-sm">
               <li v-for="(row, index) in costImpact.rows" :key="index" class="flex flex-wrap gap-2 py-2">

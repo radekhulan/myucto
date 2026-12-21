@@ -1,0 +1,205 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Tests\Integration\Stock;
+
+use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
+use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\Stock\StockException;
+use MyInvoice\Service\Stock\StockPurchaseMatchingService;
+use MyInvoice\Service\Stock\Tax\StockTaxAssessmentService;
+use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
+use MyInvoice\Service\Tax\Return\DppoReturnDataProvider;
+use MyInvoice\Service\Tax\Return\DppoXmlBuilder;
+use MyInvoice\Service\Tax\TaxConstants;
+use MyInvoice\Service\Validation\XmlSchemaValidator;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+final class StockDppoImpactTest extends StockTestCase
+{
+    private function assertDppo(int $supplier, int $year, int $profit, int $increase, int $base, int $tax): void
+    {
+        $data = $this->container->get(DppoReturnDataProvider::class)->gather($supplier, $year);
+        self::assertSame((float) $profit, $data['vh']);
+        self::assertSame((float) $increase, $data['non_deductible_costs']);
+        $calc = (new DppoReturnCalculator())->compute($data, [], TaxConstants::forYear($year));
+        $result = (new DppoXmlBuilder())->build([
+            'id' => $supplier, 'company_name' => 'Zásoby s.r.o.', 'street' => 'Testovací 123',
+            'city' => 'Praha', 'zip' => '100 00', 'country_iso2' => 'CZ', 'ic' => '12345678', 'dic' => 'CZ12345678',
+            'taxpayer_type' => 'po', 'financial_office_code' => '451', 'cz_nace_code' => '62020',
+            'opr_jmeno' => 'Jan', 'opr_prijmeni' => 'Vzor', 'opr_postaveni' => 'jednatel',
+        ], $year, $calc);
+        $validation = (new XmlSchemaValidator())->validate($result['xml'], 'dppdp9');
+        self::assertSame('passed', $validation['status'], implode(' | ', $validation['errors']));
+        $xml = new \SimpleXMLElement($result['xml']);
+        foreach (['kc_ii10_10' => $profit, 'kc_ii50_40' => $increase, 'kc_dpp_a12' => $increase,
+            'kc_ii200_200' => $base, 'kc_ii260_270' => intdiv($base, 1000) * 1000,
+            'kc_ii280_290' => $tax, 'kc_ii_360' => $tax] as $attribute => $expected) {
+            $values = $xml->xpath('//@' . $attribute);
+            self::assertSame($expected, (int) (string) ($values[0] ?? 0), $attribute);
+        }
+        foreach ($data['suggestions']['addbacks'] as $suggestion) {
+            self::assertTrue($suggestion['already_non_deductible'], 'Opakovaná nabídka do ř. 40 pro ' . $suggestion['account_code'] . ' / ' . $suggestion['amount']);
+        }
+    }
+
+    private function company(bool $customAccount = false): array
+    {
+        $supplier = $this->createSupplier('double_entry');
+        $this->container->get(AccountingPeriodRepository::class)->create($supplier, 2025, '2025-01-01', '2025-12-31');
+        $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($supplier, '2025-01-01');
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_enabled=1,stock_method='A',stock_a_tax=1,stock_a_settlements=1 WHERE id=?")->execute([$supplier]);
+        $pdo->prepare("INSERT INTO stock_accounting_methods (supplier_id,starts_on,method) VALUES (?,'2025-01-01','A')")->execute([$supplier]);
+        if ($customAccount) {
+            $accounts = $this->container->get(\MyInvoice\Repository\ChartOfAccountsRepository::class);
+            $account = $accounts->findByCode($supplier, '549', '2025-01-01');
+            $accounts->setTaxDeductibility($supplier, (int) $account['id'], 'deductible', '2025-01-01');
+        }
+        $warehouse = $this->warehouse($supplier);
+        $item = $this->item($supplier, 'DPPO-STOCK');
+        $receipt = $this->receiveStock($supplier, $warehouse, $item, '10', 100, '2025-01-10');
+        $draft = $this->documents->create($supplier, [
+            'doc_type' => 'issue', 'warehouse_id' => $warehouse, 'doc_date' => '2025-01-12',
+            'accounting_purpose' => 'shortage', 'description' => 'Inventura',
+            'lines' => [['stock_item_id' => $item, 'qty' => '4']],
+        ], $this->userId);
+        $issue = $this->documents->post($supplier, (int) $draft['id'], $this->userId);
+        $this->revenue($supplier, 2025);
+        return [$supplier, $item, $receipt, $issue];
+    }
+
+    private function revenue(int $supplier, int $year, int $amount = 100010): int
+    {
+        return $this->container->get(PostingService::class)->postDocument($supplier, 'manual', null, [
+            ['account_code' => '378', 'side' => 'debit', 'amount' => $amount],
+            ['account_code' => '648', 'side' => 'credit', 'amount' => $amount],
+        ], ['entry_date' => $year . '-01-20', 'posted_by' => $this->userId]);
+    }
+
+    public function testUnresolvedShortageCannotBeAddedBackTwice(): void
+    {
+        [$supplier] = $this->company();
+        $this->assertDppo($supplier, 2025, 99610, 400, 100010, 21000);
+    }
+
+    public static function vatAccounts(): array
+    {
+        return [['501.900', false], ['549', true]];
+    }
+
+    #[DataProvider('vatAccounts')]
+    public function testShortageAndVatCrossThousandBoundary(string $account, bool $custom): void
+    {
+        [$supplier, $item, , $issue] = $this->company($custom);
+        $id = $this->purchaseInvoice($supplier, $this->client($supplier), ['issue_date' => '2025-01-10', 'due_date' => '2025-01-25']);
+        $line = $this->purchaseInvoiceItem($id, $item, '10', 100);
+        $this->db->pdo()->prepare("UPDATE purchase_invoice_items SET vat_classification_code='40' WHERE id=?")->execute([$line]);
+        $this->container->get(StockTaxAssessmentService::class)->approve($supplier, (int) $issue['id'], [
+            'accounting_revision' => (int) $issue['accounting_revision'], 'income_treatment' => 'nondeductible',
+            'vat_treatment' => 'section77', 'vat_expense_account' => $account,
+            'vat_on' => '2025-02-04', 'reason' => 'Manko', 'evidence_ref' => 'D-01',
+            'vat_sources' => [['purchase_invoice_item_id' => $line, 'invoice_qty' => '4', 'stock_qty' => '4',
+                'claimed_vat' => '84', 'deduction_until' => '2027-12-31', 'evidence_ref' => 'PF-01']],
+            'protocol' => ['cause' => 'Manko', 'procedure' => 'Přepočet', 'place' => 'Sklad', 'disposition' => 'Vyřazení',
+                'responsible_person' => 'Jan Vzor', 'evidence_ref' => 'INV-01', 'performed_on' => '2025-01-12', 'time' => '09:45'],
+        ], $this->userId);
+        $this->assertDppo($supplier, 2025, 99526, 484, 100010, 21000);
+    }
+
+    public static function prices(): array
+    {
+        return [
+            'zdražení' => [120, 99880, 130, 100010],
+            'sleva pod hodnotu náhrady' => [80, 100040, 0, 100040],
+        ];
+    }
+
+    #[DataProvider('prices')]
+    public function testCompensatedShortageAfterAdjustmentAndReversal(int $price, int $profit, int $increase, int $base): void
+    {
+        [$supplier, $item, $receipt, $issue] = $this->company();
+        $this->approve($supplier, $issue, $this->revenue($supplier, 2025, 350));
+        $this->assertDppo($supplier, 2025, 99960, 50, 100010, 21000);
+        [$invoice, $match] = $this->adjust($supplier, $item, $receipt, 2025, $price);
+        $this->assertDppo($supplier, 2025, $profit, $increase, $base, 21000);
+        $this->container->get(StockPurchaseMatchingService::class)->unlink($supplier, $invoice, $match, $this->userId, '2025-02-04');
+        $this->assertDppo($supplier, 2025, 99960, 50, 100010, 21000);
+    }
+
+    public function testTaxDecisionOverridesDefaultAccountAndSuggestions(): void
+    {
+        [$supplier, $item, $receipt, $issue] = $this->company(true);
+        $this->approve($supplier, $issue, $this->revenue($supplier, 2025, 350));
+        $this->adjust($supplier, $item, $receipt, 2025, 120);
+        $this->assertDppo($supplier, 2025, 99880, 130, 100010, 21000);
+    }
+
+    public function testUnresolvedShortageOnDeductibleAccountIsNotSuggestedAgain(): void
+    {
+        [$supplier] = $this->company(true);
+        $this->assertDppo($supplier, 2025, 99610, 400, 100010, 21000);
+    }
+
+    public function testCustomAccountStillOffersUnrelatedManualExpense(): void
+    {
+        [$supplier] = $this->company(true);
+        $this->container->get(PostingService::class)->postDocument($supplier, 'manual', null, [
+            ['account_code' => '549', 'side' => 'debit', 'amount' => 27],
+            ['account_code' => '379', 'side' => 'credit', 'amount' => 27],
+        ], ['entry_date' => '2025-01-15', 'posted_by' => $this->userId]);
+        $data = $this->container->get(DppoReturnDataProvider::class)->gather($supplier, 2025);
+        self::assertSame(400.0, $data['non_deductible_costs']);
+        $suggestions = array_column($data['suggestions']['addbacks'], null, 'account_code');
+        self::assertSame(27.0, $suggestions['549']['amount']);
+        self::assertFalse($suggestions['549']['already_non_deductible']);
+    }
+
+    public function testLaterYearExpenseDoesNotChangeOriginalReturn(): void
+    {
+        [$supplier, $item, $receipt, $issue] = $this->company();
+        $this->approve($supplier, $issue, null);
+        $this->container->get(AccountingPeriodRepository::class)->create($supplier, 2026, '2026-01-01', '2026-12-31');
+        $this->revenue($supplier, 2026);
+        $this->adjust($supplier, $item, $receipt, 2026, 120);
+        $this->assertDppo($supplier, 2025, 99610, 400, 100010, 21000);
+        $this->assertDppo($supplier, 2026, 99930, 80, 100010, 21000);
+    }
+
+    private function approve(int $supplier, array $issue, ?int $compensation): void
+    {
+        $this->container->get(StockTaxAssessmentService::class)->approve($supplier, (int) $issue['id'], [
+            'accounting_revision' => (int) $issue['accounting_revision'],
+            'income_treatment' => $compensation === null ? 'nondeductible' : 'compensated',
+            'compensation_entry_id' => $compensation, 'reason' => 'Manko', 'evidence_ref' => 'INV-01', 'vat_treatment' => 'not_applicable',
+            'protocol' => ['cause' => 'Manko', 'procedure' => 'Přepočet', 'place' => 'Sklad', 'disposition' => 'Vyřazení',
+                'responsible_person' => 'Jan Vzor', 'evidence_ref' => 'INV-01', 'performed_on' => '2025-01-12', 'time' => '09:45'],
+        ], $this->userId);
+    }
+
+    private function adjust(int $supplier, int $item, array $receipt, int $year, int $price): array
+    {
+        $date = $year . '-02-01';
+        $invoice = $this->purchaseInvoice($supplier, $this->client($supplier), ['issue_date' => $date, 'due_date' => $year . '-02-21']);
+        $invoiceItem = $this->purchaseInvoiceItem($invoice, $item, '10', $price);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices p JOIN purchase_invoice_items i ON i.purchase_invoice_id=p.id
+            SET p.total_without_vat=i.total_without_vat,p.total_vat=i.total_vat,p.total_with_vat=i.total_with_vat WHERE p.supplier_id=? AND p.id=?")->execute([$supplier, $invoice]);
+        $post = $this->container->get(PostingService::class);
+        $post->postDocument($supplier, 'purchase_invoice', $invoice, $post->buildFromPurchaseInvoice($supplier, $invoice),
+            ['entry_date' => $date, 'posted_by' => $this->userId]);
+        $matching = $this->container->get(StockPurchaseMatchingService::class);
+        $receiptId = (int) $receipt['lines'][0]['id'];
+        $key = 'c2613412-12ab-00ef-aaaa-123456789ac0';
+        try {
+            $matching->create($supplier, $invoice, $invoiceItem, $receiptId, '10', false, $key, $this->userId, correctionDate: $date);
+            self::fail('Párování vyžaduje potvrzený dopad.');
+        } catch (StockException $error) {
+            self::assertSame('stock_match_price_difference', $error->errorCode);
+            $match = $matching->create($supplier, $invoice, $invoiceItem, $receiptId, '10', true, $key, $this->userId,
+                $error->details['difference'], $error->details['expected_impact'], $date);
+            return [$invoice, (int) $match['id']];
+        }
+    }
+}

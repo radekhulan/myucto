@@ -167,6 +167,12 @@ final class StockAcquisitionCostService
         ], $lines));
 
         $used = StockPurchaseMatchingService::usedInvoiceItems($pdo, $supplierId, $invoiceId, true);
+        $pending = $pdo->prepare('SELECT m.purchase_invoice_item_id FROM stock_purchase_matches m
+            JOIN purchase_invoice_items i ON i.id = m.purchase_invoice_item_id
+            WHERE m.supplier_id = ? AND i.purchase_invoice_id = ? AND m.reversed_at IS NOT NULL
+              AND COALESCE(m.reversed_on, DATE(m.reversed_at)) > ? FOR UPDATE');
+        $pending->execute([$supplierId, $invoiceId, $header['doc_date']]);
+        $blocked = array_flip($pending->fetchAll(PDO::FETCH_COLUMN));
 
         $amounts = [];
         foreach ($lines as $i => $line) {
@@ -177,7 +183,13 @@ final class StockAcquisitionCostService
                 || (int) ($line['purchase_order_line_id'] ?? 0) !== (int) ($item['purchase_order_line_id'] ?? 0)) {
                 throw new StockException('stock_acquisition_conflict', 'Ke každému řádku příjemky přiřaďte stejnou skladovou kartu jako na položce faktury.', 409);
             }
-            $totalQty = StockValuation::qtyToT(StockUnitConverter::applyRatio(
+            if (isset($blocked[$id])) {
+                throw new StockException('stock_acquisition_conflict', 'Datum příjemky předchází účinnosti storna předchozího párování položky.', 409);
+            }
+            if (!isset($cost['base_quantity']) && !StockUnitConverter::recognized($item['unit'], $ratios[$i])) {
+                throw new StockException('stock_acquisition_conflict', 'Před příjmem opravte jednotku nebo nastavte převod balení na skladové kartě.', 409);
+            }
+            $totalQty = StockValuation::qtyToT($cost['base_quantity'] ?? StockUnitConverter::applyRatio(
                 (string) $item['quantity'], $ratios[$i]['numerator'], $ratios[$i]['denominator'],
             ));
             $quantity = StockValuation::qtyToT($line['qty']);

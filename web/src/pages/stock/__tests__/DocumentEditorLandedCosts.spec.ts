@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   getDocument: vi.fn(),
   accountingCalendar: vi.fn().mockResolvedValue([]),
   updateDocument: vi.fn(),
+  previewDocumentLandedCosts: vi.fn(),
   updateDocumentLandedCosts: vi.fn(),
   postDocument: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -17,7 +18,8 @@ const m = vi.hoisted(() => ({
 
 vi.mock('@/api/stock', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/stock')>(),
-  stockApi: new Proxy({ getDocument: m.getDocument, accountingCalendar: m.accountingCalendar, updateDocument: m.updateDocument, updateDocumentLandedCosts: m.updateDocumentLandedCosts, postDocument: m.postDocument } as Record<string, unknown>, {
+  stockApi: new Proxy({ getDocument: m.getDocument, accountingCalendar: m.accountingCalendar, updateDocument: m.updateDocument,
+    previewDocumentLandedCosts: m.previewDocumentLandedCosts, updateDocumentLandedCosts: m.updateDocumentLandedCosts, postDocument: m.postDocument } as Record<string, unknown>, {
     get: (target, key: string) => (key in target ? target[key] : vi.fn().mockResolvedValue([])),
   }),
 }))
@@ -27,7 +29,7 @@ vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => m.supplier }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => m.toast }))
 vi.mock('vue-i18n', async importOriginal => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
-  useI18n: () => ({ t: (key: string) => key, te: () => false, locale: { value: 'cs' } }),
+  useI18n: () => ({ t: (key: string) => key, n: (value: number) => String(value), te: () => false, locale: { value: 'cs' } }),
 }))
 
 import DocumentEditor from '../DocumentEditor.vue'
@@ -260,14 +262,14 @@ describe('DocumentEditor: následné náklady zaúčtované příjemky', () => {
   }
   async function mountPosted() {
     const router = createRouter({ history: createMemoryHistory(), routes: [
-      { path: '/stock/documents/:id', component: { render: () => null } },
+      { path: '/stock/documents/:id', name: 'stock-document-detail', component: { render: () => null } },
       { path: '/stock/documents', component: { render: () => null } },
-      { path: '/stock/items/:id', component: { render: () => null } },
+      { path: '/stock/items/:id', name: 'stock-item-detail', component: { render: () => null } },
       { path: '/purchase-invoices/:id', component: { render: () => null } },
     ] })
     await router.push('/stock/documents/8')
     const wrapper = mount(DocumentEditor, { global: {
-      plugins: [router], stubs: { ActionBar: true, DateInput: true, SearchableSelect: true, RouterLink: false },
+      plugins: [router], stubs: { ActionBar: true, DateInput: true, SearchableSelect: true, LandedCostSourcePicker: true, RouterLink: false },
       directives: { 'select-on-focus': {} },
     } })
     await flushPromises()
@@ -294,6 +296,37 @@ describe('DocumentEditor: následné náklady zaúčtované příjemky', () => {
     expect(m.updateDocument).not.toHaveBeenCalled()
     expect(m.postDocument).not.toHaveBeenCalled()
     expect(wrapper.get('[data-test="stock-landed-costs"]').find('input').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('před potvrzením datované opravy ukáže konkrétní účely, účty a navazující skladové doklady', async () => {
+    m.supplier.currentSupplier = { accounting_mode: 'double_entry' }
+    m.accountingCalendar.mockResolvedValue([{ starts_on: '2026-01-01', method: 'A' }])
+    m.getDocument.mockReset().mockResolvedValue({ ...receipt, dated_costs_enabled: true })
+    m.previewDocumentLandedCosts.mockResolvedValue({
+      correction_date: '2026-12-01', stock_value: '60.00', expense_value: '40.00', fingerprint: 'rozpad', rows: [], has_more: false,
+      breakdown: [
+        { source_line_id: 17, target_document_id: 25, target_line_id: 77, stock_item_id: 7, warehouse_id: 3,
+          kind: 'assembly', purpose: 'assembly_receipt', quantity: '0.600', amount: '60.00', account_code: '123',
+          counter_account_code: '111', entry_date: '2026-12-01', target_doc_number: 'PŘ-25', item_name: 'Výrobek', warehouse_name: 'Hlavní' },
+        { source_line_id: 17, target_document_id: 26, target_line_id: 93, stock_item_id: 7, warehouse_id: 3,
+          kind: 'expense', purpose: 'sale', quantity: '0.400', amount: '40.00', account_code: '542',
+          counter_account_code: '111', entry_date: '2026-12-01', target_doc_number: 'VÝ-26', item_name: 'Materiál', warehouse_name: 'Druhý' },
+      ],
+    })
+    const wrapper = await mountPosted()
+    const section = wrapper.get('[data-test="stock-landed-costs"]')
+    await section.get('[data-test="stock-edit-posted-landed-costs"]').trigger('click')
+    await section.get('[data-test="stock-preview-posted-landed-costs"]').trigger('click')
+    await flushPromises()
+    const rows = section.get('[data-test="stock-dated-cost-breakdown"]').findAll('tbody tr')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.text()).toContain('123 / 111')
+    expect(rows[0]!.get('a').attributes('href')).toBe('/stock/documents/25')
+    expect(rows[1]!.text()).toContain('stock.perpetual.purposes.sale')
+    expect(rows[1]!.text()).toContain('542 / 111')
+    expect(rows[1]!.get('a').attributes('href')).toBe('/stock/documents/26')
+    expect(m.updateDocumentLandedCosts).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

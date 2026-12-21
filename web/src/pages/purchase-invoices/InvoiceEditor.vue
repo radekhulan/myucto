@@ -383,6 +383,7 @@ const form = ref<{
   is_fixed_asset: boolean
   vat_deduction: VatDeduction
   vat_deduction_percent: number
+  stock_vat_reduced?: boolean
   tax_deductible: boolean
   language: 'cs' | 'en'
   note_above_items: string
@@ -1361,6 +1362,7 @@ function populate(inv: PurchaseInvoice) {
   form.value.is_fixed_asset = (inv as { is_fixed_asset?: boolean }).is_fixed_asset ?? false
   form.value.vat_deduction = inv.vat_deduction ?? 'full'
   form.value.vat_deduction_percent = inv.vat_deduction_percent ?? 100
+  form.value.stock_vat_reduced = inv.stock_vat_reduced ?? false
   form.value.tax_deductible = inv.tax_deductible ?? true
   form.value.language = inv.language
   form.value.note_above_items = inv.note_above_items || ''
@@ -1802,6 +1804,24 @@ const computedRecap = computed(() => {
 const vatOverrides = ref<Record<string, { base: number; vat: number }>>({})
 const vatAllocations = ref<PurchaseVatAllocation[]>([])
 const hasVatAllocations = computed(() => vatAllocations.value.length > 0)
+const allowCombinedDeduction = ref(false)
+watch(() => [canLoadDirectConsumption.value && !hasVatAllocations.value && form.value.vat_deduction === 'proportional',
+  supplierStore.currentSupplierId, form.value.tax_date || form.value.issue_date] as const,
+async ([enabled, supplier, date], _old, onCleanup) => {
+  allowCombinedDeduction.value = false
+  if (!enabled || !supplier || !date) return
+  let stale = false
+  onCleanup(() => { stale = true })
+  try {
+    const options = await stockApi.accountingOptions()
+    if (stale || supplier !== options.supplier_id || !options.features?.tax) return
+    const calendar = await stockApi.accountingCalendar()
+    const active = calendar.filter(row => row.starts_on <= date).sort((a, b) => b.starts_on.localeCompare(a.starts_on))[0]
+    if (!stale) allowCombinedDeduction.value = active?.method === 'A'
+  } catch {
+    if (!stale) allowCombinedDeduction.value = false
+  }
+}, { immediate: true })
 const mixedAllocationDeduction = computed(() => allocationsHaveMixedDeduction(vatAllocations.value))
 // Jednotný nárok rozpisu se po změně v rozpisu propíše do nároku v Klasifikaci. Načtení
 // dokladu uloženou hlavičku nepřepisuje: výchozí stav je nárok rozpisu při načtení.
@@ -2259,6 +2279,7 @@ function buildPayload(): PurchaseInvoicePayload {
       vendor_is_vat_payer: form.value.vendor_is_vat_payer,
       vat_deduction: form.value.vat_deduction,
       vat_deduction_percent: form.value.vat_deduction_percent,
+      ...(form.value.stock_vat_reduced !== undefined && { stock_vat_reduced: form.value.vat_deduction === 'proportional' && form.value.stock_vat_reduced }),
       tax_deductible: form.value.tax_deductible,
       language: form.value.language,
       note_above_items: form.value.note_above_items || null,
@@ -3971,6 +3992,10 @@ const tipDismissed = ref(false)
                 <span class="text-sm text-neutral-600">% {{ t('purchase_invoice.vat_deduction_percent') }}</span>
               </div>
               <p class="text-xs text-neutral-500 mt-1">{{ t('purchase_invoice.vat_deduction_percent_hint') }}</p>
+              <label v-if="allowCombinedDeduction || form.stock_vat_reduced" class="mt-2 flex items-start gap-2 text-sm">
+                <input v-model="form.stock_vat_reduced" type="checkbox" class="mt-1 accent-primary-600" data-test="stock-vat-reduced" />
+                <span>{{ t('purchase_invoice.stock_vat_reduced') }}</span>
+              </label>
             </template>
             <p v-else-if="form.vat_deduction === 'reduced'" class="text-xs text-neutral-500 mt-1">
               {{ t('purchase_invoice.vat_deduction_reduced_hint') }}

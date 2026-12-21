@@ -141,6 +141,53 @@ final class TaxSubmissionRepository
         return $row !== false ? $this->normalize($row) : null;
     }
 
+    public function filedDphCoefficients(int $supplierId, array $years): array
+    {
+        if ($years === []) return [];
+        $marks = implode(',', array_fill(0, count($years), '?'));
+        $stmt = $this->db->pdo()->prepare("WITH recent AS (
+            SELECT id,period_year,period_month,period_quarter,
+                ROW_NUMBER() OVER (PARTITION BY period_year,period_month,period_quarter
+                    ORDER BY submitted_at DESC,generated_at DESC,id DESC) AS position
+            FROM tax_submissions
+            WHERE supplier_id=? AND form_code='dphdp3' AND period_year IN ($marks)
+                AND status IN ('submitted','accepted') AND validation_status<>'failed' AND form_variant IN ('B','O')
+        )
+        SELECT r.period_year,r.period_month,r.period_quarter,s.xml_content,
+            NOT EXISTS (SELECT 1 FROM tax_submissions corr
+                WHERE corr.supplier_id=s.supplier_id AND corr.form_code=s.form_code AND corr.period_year=s.period_year
+                    AND corr.period_month<=>s.period_month AND corr.period_quarter<=>s.period_quarter
+                    AND corr.status IN ('submitted','accepted') AND corr.validation_status<>'failed'
+                    AND corr.form_variant IN ('D','E') AND corr.submitted_at>=s.submitted_at) AS has_original_amount
+        FROM recent r JOIN tax_submissions s ON s.id=r.id
+        WHERE r.position=1");
+        $stmt->execute([$supplierId, ...$years]);
+        $result = [];
+        while ($row = $stmt->fetch(\PDO::FETCH_ASSOC)) {
+            $xml = simplexml_load_string($row['xml_content'], options: LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+            if ($xml === false) continue;
+            $values = $xml->DPHDP3->Veta5;
+            $provisional = isset($values['koef_p20_nov']) ? (int) $values['koef_p20_nov'] : null;
+            $deduction = isset($values['odp_uprav_kf']) ? (float) $values['odp_uprav_kf'] : 0.0;
+            $final = isset($values['koef_p20_vypor']) ? (int) $values['koef_p20_vypor'] : null;
+            $year = (int) $row['period_year'];
+            $quarter = (int) $row['period_quarter'];
+            $month = (int) $row['period_month'];
+            if ($provisional !== null) {
+                if ($month > 0) $result[$year]['months'][$month] = $provisional;
+                elseif ($quarter > 0) $result[$year]['quarters'][$quarter] = $provisional;
+            }
+            if ((bool) $row['has_original_amount']) {
+                if ($month > 0) $result[$year]['applied_months'][$month] = $deduction;
+                elseif ($quarter > 0) $result[$year]['applied_quarters'][$quarter] = $deduction;
+            }
+            if ($final !== null && ($month === 12 || $quarter === 4)) {
+                $result[$year]['final_percent'] = $final;
+            }
+        }
+        return $result;
+    }
+
     /**
      * REFERENCE PRO REKONCILIACI — „proti čemu porovnat dnešní náhled".
      *

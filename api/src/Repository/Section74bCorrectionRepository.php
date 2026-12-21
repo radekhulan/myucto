@@ -30,7 +30,7 @@ final class Section74bCorrectionRepository
      * @param list<int> $invoiceIds
      * @return array<int,float> invoice_id => net corrected VAT
      */
-    public function netCorrectedByInvoice(int $supplierId, array $invoiceIds): array
+    public function netCorrectedByInvoice(int $supplierId, array $invoiceIds, ?string $beforeMonth = null): array
     {
         $invoiceIds = array_values(array_unique(array_map('intval', $invoiceIds)));
         if ($invoiceIds === []) {
@@ -41,14 +41,20 @@ final class Section74bCorrectionRepository
         // (65 535 parametrů na příkaz), viz {@see Section46CorrectionRepository::IN_CHUNK}.
         foreach (array_chunk($invoiceIds, self::IN_CHUNK) as $chunk) {
             $ph = implode(',', array_fill(0, count($chunk), '?'));
+            $periodFilter = $beforeMonth === null ? '' : ' AND (period_year, period_month) < (?, ?)';
             $sql =
                 "SELECT purchase_invoice_id,
                         SUM(CASE WHEN movement = 'reduction' THEN vat_amount ELSE -vat_amount END) AS net_corrected
                    FROM vat_s74b_corrections
-                  WHERE supplier_id = ? AND purchase_invoice_id IN ({$ph})
+                  WHERE supplier_id = ? AND purchase_invoice_id IN ({$ph}){$periodFilter}
                GROUP BY purchase_invoice_id";
             $stmt = $this->db->pdo()->prepare($sql);
-            $stmt->execute(array_merge([$supplierId], $chunk));
+            $params = [$supplierId, ...$chunk];
+            if ($beforeMonth !== null) {
+                $params[] = (int) substr($beforeMonth, 0, 4);
+                $params[] = (int) substr($beforeMonth, 5, 2);
+            }
+            $stmt->execute($params);
             foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
                 $out[(int) $r['purchase_invoice_id']] = round((float) $r['net_corrected'], 2);
             }

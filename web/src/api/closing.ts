@@ -241,6 +241,7 @@ export interface ClosingStepPayload {
   bank_rows?: FxBankRow[]
   // Krok zásob (stock): totals + zaúčtované sloty + podklady; skipped nese jen `reason`.
   review_note?: string | null
+  allowance_totals?: { gross: number; correction: number; net: number }
   totals?: StockTotals
   entry_ids?: Record<string, number>
   warnings?: StockWarning[]
@@ -292,6 +293,7 @@ export interface ClosingState {
   expired_reopen_deadline?: string | null
   /** Krok je vyžadován k uzavření knih jen tehdy, dává-li v období smysl. */
   stock_step_required?: boolean
+  stock_acquisition_precheck?: { import_running: boolean; pending: Record<string, number>; review_required: boolean } | null
   stock_method?: 'A' | 'B'
   depreciation_step_required?: boolean
   /** Počáteční stavy dalšího roku pro krok open_next; null = krok je hotový. */

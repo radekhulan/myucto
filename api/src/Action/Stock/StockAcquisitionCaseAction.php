@@ -11,6 +11,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Service\Export\CsvWriter;
 use MyInvoice\Service\Stock\StockAcquisitionCases;
+use MyInvoice\Service\Stock\StockAcquisitionReview;
 use MyInvoice\Service\Stock\StockException;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -21,7 +22,19 @@ final class StockAcquisitionCaseAction
     use AccountingActionSupport;
     use GuardsStockEnabled;
 
-    public function __construct(private readonly Connection $db, private readonly StockAcquisitionCases $cases) {}
+    public function __construct(private readonly Connection $db, private readonly StockAcquisitionCases $cases,
+        private readonly StockAcquisitionReview $review) {}
+
+    public function review(Request $request, Response $response): Response
+    {
+        return $this->run($request, $response, function (int $tenant) use ($request, $response): Response {
+            $q = $request->getQueryParams();
+            return Json::ok($response, $this->review->read(
+                $tenant, self::date($q['date'] ?? date('Y-m-d')), self::string($q['kind'] ?? 'cost'),
+                self::id($q['page'] ?? 1), isset($q['adjustment_id']) ? self::id($q['adjustment_id']) : null,
+            ));
+        });
+    }
 
     public function index(Request $request, Response $response): Response
     {

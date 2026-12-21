@@ -45,6 +45,7 @@ export interface StockTaxProtocol {
   performed_on: string
   time: string
   evidence_ref: string
+  restricted_goods_ref?: string
   restricted_goods: '' | 'not_present' | 'cannot_be_circulated'
 }
 
@@ -59,22 +60,58 @@ export interface StockTaxRecovery {
   cancel_reason: string | null
 }
 
+export interface StockTaxVatPreview {
+  vat_on: string
+  vat_amount: string
+  sources: {
+    purchase_invoice_id: number
+    purchase_invoice_item_id: number
+    invoice_qty: string
+    stock_qty: string
+    claimed_vat: string
+    claim_on: string
+    deduction_until: string
+    section76_provisional_percent: number | null
+    section76_final_percent: number | null
+  }[]
+}
+
 export interface StockTaxProof {
   id: number
   nondeductible: string
   vat_amount: string | null
   vat_on: string | null
   vat_journal_entry_id: number | null
+  vat_filed?: boolean
+  vat_return_filed?: boolean
+  vat_external_stale?: boolean
+  vat_followup?: { purchase_invoice_id: number; credit_invoice_id: number; claim_on: string; deduction_vat: number }[]
+  vat_review?: {
+    id: number
+    original_vat_on: string
+    reviewed_on: string
+    amount: string
+    reason: string
+    evidence_ref: string
+    journal_entry_id: number | null
+    approved_amount: string | null
+    approved_at: string | null
+  } | null
   income_treatment: TaxExpenseMethod
   vat_treatment: TaxVatMethod
-  proof: { reason: string; evidence_ref: string; authority_ref?: string; vat_document_ref?: string }
+  proof: { reason: string; evidence_ref: string; authority_ref?: string; vat_document_ref?: string; vat_document_on?: string; vat_invoice_id?: number; gift_unit_value?: string; gift_count?: number }
   protocol: StockTaxProtocol | null
   document_snapshot: { doc_number: string; doc_date: string; warehouse: string; items: StockTaxItem[]; book_cost: string }
   approved_at: string
   approved_by: number
   cancelled_at: string | null
   cancel_reason: string | null
-  vat_sources: (StockTaxSource & { id: number; purchase_invoice_item_id: number })[]
+  vat_sources: (StockTaxSource & StockTaxVatPreview['sources'][number] & {
+    id: number
+    original_vat?: string
+    deduction_before_section76?: string
+    calculation?: { invoice_unit: string; stock_unit: string; section75_percent: number | null; used_vat: string; credit: string; section74b: string }
+  })[]
   recoveries: StockTaxRecovery[]
   compensation_entry_id: number | null
   compensation_amount: string | null
@@ -87,6 +124,9 @@ export interface StockTaxIssueDetail extends Omit<StockTaxIssue, 'assessment_id'
   items: StockTaxItem[]
   book_cost: string
   history: StockTaxProof[]
+  cost_adjustments?: { adjustment_id: number; journal_entry_id: number; entry_date: string; amount: string }[]
+  vat_payer?: boolean
+  vat_linked_sources?: { source_id: number; stock_item_id: number; qty: string }[]
   vat_candidates: { id: number; purchase_invoice_id: number; vendor_invoice_number: string; issue_date: string; sku: string; quantity: string }[]
 }
 
@@ -137,8 +177,10 @@ export const stockTaxApi = {
     ...scope(supplier), params: { from, to, offset },
   }).then(response => response.data),
   document: (supplier: number, id: number) => api.get<StockTaxIssueDetail>(`/stock/tax/documents/${id}`, scope(supplier)).then(response => response.data),
+  previewVat: (supplier: number, id: number, body: Record<string, unknown>) => api.post<StockTaxVatPreview>(`/stock/tax/documents/${id}/vat-preview`, body, scope(supplier)).then(response => response.data),
   approve: (supplier: number, id: number, body: Record<string, unknown>) => api.post<{ id: number }>(`/stock/tax/documents/${id}/approve`, { ...body, supplier_id: supplier }, scope(supplier)).then(response => response.data),
   cancel: (supplier: number, id: number, reason: string) => api.post<{ cancelled: true }>(`/stock/tax/assessments/${id}/cancel`, { reason, supplier_id: supplier }, scope(supplier)).then(response => response.data),
+  reviewVat: (supplier: number, assessment: number, body: Record<string, unknown>) => api.post<{ id: number }>(`/stock/tax/assessments/${assessment}/vat-review`, { ...body, supplier_id: supplier }, scope(supplier)).then(response => response.data),
   approveRecovery: (supplier: number, assessment: number, body: Record<string, unknown>) => api.post<{ id: number }>(`/stock/tax/assessments/${assessment}/recoveries`, { ...body, supplier_id: supplier }, scope(supplier)).then(response => response.data),
   cancelRecovery: (supplier: number, id: number, reason: string) => api.post<{ cancelled: true }>(`/stock/tax/recoveries/${id}/cancel`, { reason, supplier_id: supplier }, scope(supplier)).then(response => response.data),
   norms: (supplier: number, date: string) => api.get<StockTaxNorm[]>('/stock/tax/norms', { ...scope(supplier), params: { date } }).then(response => response.data),

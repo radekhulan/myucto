@@ -7,6 +7,7 @@ import { appIsoDate } from '@/utils/date'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { useAuthStore } from '@/stores/auth'
 import DateInput from '@/components/ui/DateInput.vue'
+import StockAllowanceCheck from '@/components/stock/StockAllowanceCheck.vue'
 import StockCutoffPanel from '@/components/stock/StockCutoffPanel.vue'
 import StockOpeningReviewPanel from '@/components/stock/StockOpeningReviewPanel.vue'
 import LocalTabs from '@/components/ui/LocalTabs.vue'
@@ -14,11 +15,16 @@ import TabIcon from '@/components/ui/TabIcon.vue'
 import StockAcquisitionCasesPanel from '@/components/stock/StockAcquisitionCasesPanel.vue'
 import { btnOutline } from '@/components/ui/buttonStyles'
 
-const props = defineProps<{ initialDate?: string; settlements?: boolean }>()
+const props = defineProps<{ initialDate?: string; initialSection?: 'sources' | 'cases'; settlements?: boolean; tax?: boolean }>()
 const { t } = useI18n()
 const auth = useAuthStore()
 const date = ref(props.initialDate || appIsoDate())
 const section = ref<'summary' | 'sources' | 'cases' | 'opening' | 'cutoff'>('summary')
+const selectInitial = () => {
+  if (!canSeeCases.value || !props.initialSection || (props.initialSection === 'cases' && !props.settlements)) return
+  section.value = props.initialSection
+}
+
 const canSeeCases = computed(() => data.value?.method === 'A' && auth.canRead('purchase_invoices'))
 const tabs = computed(() => [
   { key: 'summary' as const, label: t('stock.acquisition.summary'), icon: 'clipboardCheck' as const },
@@ -65,13 +71,14 @@ async function load() {
 
 watch(() => props.settlements, enabled => { if (!enabled && (section.value === 'cases' || section.value === 'opening' || section.value === 'cutoff')) section.value = 'summary' })
 watch(date, () => { ++sequence; busy.value = false; error.value = ''; data.value = undefined; section.value = 'summary' })
+watch(() => props.initialSection, selectInitial)
 watch(() => props.initialDate, value => {
   if (value && value !== date.value) {
     date.value = value
-    void load()
+    void load().then(selectInitial)
   }
 })
-onMounted(() => { void load() })
+onMounted(() => { void load().then(selectInitial) })
 </script>
 
 <template>
@@ -174,6 +181,7 @@ onMounted(() => { void load() })
           </div>
           <p v-if="data.has_more">{{ t('stock.perpetual.more') }}</p>
         </div>
+        <StockAllowanceCheck v-if="data.allowances" :report="data.allowances" :date="data.as_of" :can-open-register="tax === true" />
         <div v-if="canSeeCases">
           <button type="button" :class="btnOutline('neutral')" :disabled="busy" @click="exportReport">
             <TabIcon name="download" /> {{ t('stock.perpetual.export') }}

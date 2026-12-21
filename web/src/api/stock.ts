@@ -786,25 +786,57 @@ export interface StockAnalyticsTransferPreview {
 export interface StockCutoffReport {
   as_of: string
   starts_on: string
+  page_size: number
+  costs_count: number
+  exceptions_count: number
+  costs_page: number
+  exceptions_page: number
+  cost_total: string
+  fingerprint: string
   exceptions: Array<{
-    kind: 'missing_link' | 'ambiguous_link' | 'delivered_without_revenue' | 'invoiced_without_issue'
+    kind: 'missing_link' | 'ambiguous_link' | 'delivered_without_revenue' | 'invoiced_without_issue' | 'unit_unverified'
     evidence: 'stock_and_journal' | 'current_invoice'
     document_id: number | null; doc_number: string | null; doc_date: string | null
     invoice_id: number | null; invoice_number: string | null; invoice_date: string | null
+    stock_line_id: number | null; stock_line_no: number | null; invoice_line_id: number | null
+    revenue_date: string | null; value_to_review: string | null; currency: string | null
     sku: string; name: string; unit: string; quantity: string | null
   }>
   costs: Array<{
     document_id: number; doc_number: string | null; doc_date: string; doc_type: 'issue' | 'receipt'
     reverses_document_id: number | null; journal_entry_id: number | null; account_code: string | null; side: 'debit' | 'credit' | null
     amount: string | null; dimensions: Array<{ type: string; value: string }>
+    entry_date: string; journal_line_id: number | null; original_line_id: number | null; reverses_entry_id: number | null
+    cost_kind: 'movement' | 'reversal' | 'dated_adjustment' | 'dated_reversal'
+    related_documents: { id: number; date: string; number: string | null }[]; source_count: number
   }>
   has_more: boolean
+}
+
+export interface StockDatedCostPart {
+  source_line_id: number
+  target_document_id: number | null
+  target_line_id: number | null
+  warehouse_id: number
+  stock_item_id: number
+  kind: 'stock' | 'assembly' | 'expense'
+  purpose: string | null
+  quantity: string
+  amount: string
+  account_code: string
+  counter_account_code: string
+  entry_date: string
+  target_doc_number?: string | null
+  sku?: string | null
+  item_name?: string | null
+  warehouse_name?: string | null
 }
 
 export interface StockCorrectionImpact {
   correction_date?: string | null
   stock_value?: string
   expense_value?: string
+  breakdown?: StockDatedCostPart[]
   rows: Array<{ document_id: number; doc_number: string; doc_date: string; doc_type: StockDocType
     old_amount: string; new_amount: string; line_text: string; account_code: string; side: 'debit' | 'credit'; amount: string
     dimensions: Array<{ type_id: number; value_id: number; type_name: string; value_name: string }> }>
@@ -925,12 +957,29 @@ export interface StockDocument {
   warnings?: string[]
 }
 
+export interface StockAllowanceCheck {
+  gross: number
+  correction: number
+  net: number
+  accounts: Record<string, { book: number; register: number; difference: number }>
+  count: number
+  blocking: number
+  review_count: number
+  rows: {
+    stock_item_id: number; warehouse_id: number; sku: string; name: string; warehouse: string; unit: string
+    account_code: string; quantity: string; gross: string; correction: string; net: string
+    status: 'ok' | 'journal_mismatch' | 'release' | 'exceeds_value' | 'reassess'
+    changed_document_id: number | null; reversed_release: number | null; suggested_release: string | null
+  }[]
+}
+
 export type StockReconciliation = { method: 'B'; as_of: string } | {
   method: 'A'
   as_of: string
   ok: boolean
   rows: Record<string, { account: string; stock: number; book: number; difference: number; accounts: Record<string, number> }>
   pending: Record<string, number>
+  allowances?: StockAllowanceCheck
   analytics_enabled?: boolean
   analytics?: { kind: string; account: string; stock: number; book: number; difference: number; current_stock?: number | null; current_difference?: number | null }[]
   missing: { id: number; doc_number: string; doc_date: string }[]
@@ -1614,8 +1663,8 @@ export const stockApi = {
     api.get<{ starts_on: string; method: 'A' | 'B' }[]>('/stock/accounting-calendar').then(r => r.data),
   reconcile: (date: string) =>
     api.get<StockReconciliation>('/stock/reports/accounting', { params: { date } }).then(r => r.data),
-  reportCutoff: (date: string) =>
-    api.get<StockCutoffReport>('/stock/reports/cutoff', { params: { date } }).then(r => r.data),
+  reportCutoff: (date: string, selection?: { exceptions_page: number; costs_page: number; fingerprint: string }) =>
+    api.get<StockCutoffReport>('/stock/reports/cutoff', { params: { date, ...selection } }).then(r => r.data),
   reportStatus: (filters: StockStatusFilters = {}) =>
     api.get<StockStatusReport>('/stock/reports/status', { params: toParams(filters) }).then(r => r.data),
   reportValuation: (filters: { date?: string; warehouse_id?: number } = {}) =>

@@ -459,13 +459,14 @@ final class StockDocumentService
         if ($preview) {
             $rows = [];
             foreach (array_slice($plan['rows'], 0, 250) as $row) {
-                $rows[] = $row + [
+                $rows[] = array_replace($row, [
                     'document_id' => $id, 'doc_number' => $doc['doc_number'], 'doc_date' => $date, 'doc_type' => $doc['doc_type'],
                     'old_amount' => '0.00', 'new_amount' => StockValuation::cToDecimal($plan['stock'] + $plan['expense']), 'dimensions' => [],
-                ];
+                ]);
             }
             return ['rows' => $rows, 'has_more' => count($plan['rows']) > 250, 'fingerprint' => $plan['fingerprint'], 'correction_date' => $date,
-                'stock_value' => StockValuation::cToDecimal($plan['stock']), 'expense_value' => StockValuation::cToDecimal($plan['expense'])];
+                'stock_value' => StockValuation::cToDecimal($plan['stock']), 'expense_value' => StockValuation::cToDecimal($plan['expense']),
+                'breakdown' => StockDatedCostAdjustment::breakdown($plan)];
         }
         if ($expectedImpact === null || !hash_equals($plan['fingerprint'], $expectedImpact)) {
             throw new StockException('stock_impact_changed', 'Podklady přecenění se změnily. Znovu zobrazte náhled dopadu.', 409);

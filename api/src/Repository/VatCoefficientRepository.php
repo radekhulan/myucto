@@ -77,6 +77,16 @@ final class VatCoefficientRepository
         return $percent === null ? null : max(0, min(100, (int) $percent));
     }
 
+    public function byYears(int $supplierId, array $years): array
+    {
+        if ($years === []) return [];
+        $marks = implode(',', array_fill(0, count($years), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT year,provisional_percent,final_percent,settled_at
+            FROM vat_coefficients WHERE supplier_id=? AND year IN ($marks)");
+        $stmt->execute([$supplierId, ...$years]);
+        return array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'year');
+    }
+
     /**
      * Ruční nastavení zálohového koeficientu pro rok (účetní/admin). Nedotýká se
      * vypořádacích sloupců (final/numerator/denominator/settled_*) — partial upsert.

@@ -115,6 +115,12 @@ final class StockUnitConverter
         return $out;
     }
 
+    public static function recognized(?string $unit, array $ratio): bool
+    {
+        $unit = trim((string) $unit);
+        return $unit === '' || mb_strtolower($unit) === mb_strtolower(trim($ratio['unit']));
+    }
+
     /**
      * qty × numerator / denominator, zaokrouhleno half-up (od nuly) na $scale míst.
      * Znaménko se zachová — záporný řádek faktury zůstane záporný.

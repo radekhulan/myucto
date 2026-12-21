@@ -478,6 +478,13 @@ firmám se přeskočí sám. Rozhoduje způsob účinný v uzavíraném období.
 
 **Způsob A v rámci vyhlášky 500/2002 Sb.**
 
+Ještě v otevřeném období projděte **Kontrolu pořízení zásob před uzávěrkou**.
+Nenulové účty pořízení vyřešte před zahájením uzávěrky. Pokud probíhá
+uzávěrka zahájená dříve, zkontrolujte už vytvořené účetní zápisy. Je-li
+přerušení zablokované, nejprve vraťte související kroky. Po přerušení
+zůstanou skladové koncepty i měsíční zámky zachované. V otevřeném období
+dokončete vypořádání a kontrolu zopakujte.
+
 1. V sestavách skladu otevřete **Kontrolu způsobu A** ke konci období.
    Porovnejte ocenění podle druhu s hlavní knihou včetně analytik (standardně
    materiál 112, zboží 132 a výrobky 123). Vyřešte rozdíly i chybějící zápisy
@@ -499,13 +506,20 @@ firmám se přeskočí sám. Rozhoduje způsob účinný v uzavíraném období.
    vyrovnání částek nemusí znamenat, že jde o stejnou dodávku. Pokud zůstanou
    takové položky po věcném vypořádání, do kroku zásob napište vysvětlení
    o délce 10 až 1 000 znaků, například čísla dokladů a ručního zápisu.
-   Poznámka nedovoluje obejít rozdíl ani nenulový zůstatek.
+   U řádků označených MJ porovnejte starý doklad s převodem balení a doložte
+   skutečné převzetí. Poznámka nedovoluje obejít rozdíl ani nenulový zůstatek.
 4. Spusťte kontrolu a potvrďte krok. Další zápis zásob nevznikne. Při uzavírání
    knih se stav znovu ověří. Pokud se podklady mezitím změnily, vraťte kontrolu,
    ověřte změny a krok opakujte.
 
 **Kontrola podkladů k závěrce**
 
+- Odsouhlaste hodnotu brutto s hlavní knihou, zůstatky opravných položek
+  na účtech skupiny 19 s evidencí a hodnotu netto po odečtení opravných
+  položek. U vyprodané karty se zbylou opravnou položkou 700 Kč ověřte
+  a doložte rozpuštění 700 Kč. U částečného výdeje ověřte nový odhad prodejní
+  ceny po odečtení nákladů na prodej. Po vratce nebo stornu posouzení
+  zopakujte. Kontrola sama nevytváří zápis o rozpuštění.
 - Porovnejte seznam přímé spotřeby se skutečnými zbytky materiálu. U rozdílů
   dohadů založte v detailu případu posouzení včetně dne zjištění a dopadu
   do obou roků. Prověřte také záložku **Přelom období** a stáhněte úplný

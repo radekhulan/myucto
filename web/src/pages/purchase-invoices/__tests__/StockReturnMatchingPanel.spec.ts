@@ -35,6 +35,32 @@ describe('StockReturnMatchingPanel', () => {
     api.get.mockResolvedValue({ data: detail })
   })
 
+  it('oddělí slevu od vratky a po změně podkladu zneplatní náhled', async () => {
+    const wrapper = await render()
+    const source = { id: 21, doc_number: 'P1', line_no: 1, stock_item_id: 3, available: '160.00', vat_rate_snapshot: '21' }
+    api.get.mockResolvedValueOnce({ data: {
+      parent_id: null, purchases: [9, 10], claim_date: '2026-02-20', history: [],
+      items: [{ id: 1, stock_item_id: 3, description: 'Sklo', amount: '100.00', vat_rate_snapshot: '21' }],
+      sources: [{ ...source, purchase_id: 9 }, { ...source, purchase_id: 10 }],
+    } })
+    await wrapper.findAll('[role=tab]').find(tab => tab.text().includes('Cenová sleva'))!.trigger('click')
+    await flushPromises()
+    const panel = wrapper.get('[data-test=stock-price-credit]')
+    await panel.findAll('input[type=checkbox]')[1]!.setValue(true)
+    wrapper.findAllComponents({ name: 'DateInput' })[0]!.vm.$emit('update:modelValue', '2026-01-19')
+    await panel.get('input[maxlength="500"]').setValue('Sleva z lednové dodávky')
+    api.post.mockResolvedValueOnce({ data: { preview_hash: 'p1', parts: [] } })
+    await panel.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.post).toHaveBeenLastCalledWith('/purchase-invoices/7/stock-price-credits/preview', expect.objectContaining({
+      parts: [{ purchase_id: 9, line_id: 21, amount: undefined }], known_on: '2026-01-19',
+    }))
+    expect(panel.text()).toContain('Den zjištění je v jiném měsíci')
+    await panel.get('input[maxlength="500"]').setValue('Upravený podklad pro slevu')
+    expect(panel.find('[role=status]').exists()).toBe(false)
+    expect(api.post).toHaveBeenCalledTimes(1)
+  })
+
   it('hides the panel when disabled, preserves history and respects read-only access', async () => {
     api.get.mockResolvedValueOnce({ data: { ...detail, enabled: false } })
     expect((await render()).find('section').exists()).toBe(false)

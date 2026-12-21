@@ -160,7 +160,8 @@ const ROUTE_RULES: readonly RouteRule[] = [
   [/^reports\/(?:dph-book|vat-by-dimension|cnb-rate-audit|invoice-series-completeness)$/, REPORT_READ],
   [/^reports(?:\/|$)/, REPORT_READ, 'manual'],
   [/^tax$/, REPORT_READ],
-  [/^stock\/(?:documents|items|sales-orders|purchase-orders|takes|reports)$/, ['stock']],
+  [/^stock\/reports$/, ['stock', 'tax']],
+  [/^stock\/(?:documents|items|sales-orders|purchase-orders|takes)$/, ['stock']],
   [/^stock(?:\/|$)/, ['stock'], 'manual'],
   [/^eshop(?:\/|$)/, ['eshop', 'stock'], 'manual'],
   // Podání mezd vkládá archiv podání (`/reports/submissions`) a nastavení datové schránky.
@@ -222,7 +223,7 @@ export function apiPathAreas(apiPath: string): AreaSet | null {
 /** Neznámá adresa čte cokoli a nesmí se načíst sama, protože může držet rozepsanou práci. */
 export function windowDataProfile(fullPath: string): WindowDataProfile {
   const path = normalize(fullPath).replace(/^\//, '')
-  if (path === 'stock/reports' && /[?&](?:accounting_tab=(?:reconciliation|fulfillment|tax)|reconciliation=\d{4}-\d{2}-\d{2})(?:&|#|$)/.test(fullPath)) {
+  if (path === 'stock/reports' && /[?&](?:accounting_tab=(?:reconciliation|fulfillment|tax|review)|reconciliation=\d{4}-\d{2}-\d{2})(?:&|#|$)/.test(fullPath)) {
     return { reads: ['stock', 'ledger', 'purchases', 'tax'], mode: 'manual' }
   }
   const rule = ROUTE_RULES.find(([pattern]) => pattern.test(path))

@@ -66,6 +66,8 @@ final class PristineChart500
         'purchase_invoice_vat_allocations' => ['account_code'],
         'stock_warehouse_accounts' => ['account_code'],
         'stock_acquisition_invoice_rows' => ['account_code'],
+        'stock_price_credits' => ['account_code'],
+        'stock_dated_cost_breakdown' => ['account_code', 'counter_account_code'],
         'stock_acquisition_cases' => ['acquisition_account', 'settlement_account'],
         'stock_categories' => ['revenue_account_code', 'expense_account_code'],
         'stock_items' => ['revenue_account_code', 'expense_account_code'],

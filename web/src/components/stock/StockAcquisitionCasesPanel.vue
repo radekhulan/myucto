@@ -32,6 +32,8 @@ const pendingReversal = ref<number | 'case' | null>(null)
 let generation = 0
 
 const canWrite = computed(() => auth.canWrite('accounting.journal.post'))
+const decisionPeriod = computed(() => detail.value?.decision_period)
+const cannotPost = computed(() => decisionPeriod.value && (decisionPeriod.value.status !== 'open' || decisionPeriod.value.locked))
 const canCreate = computed(() => props.settlements === true && !!data.value?.new_cases_enabled && canWrite.value)
 const amountProposed = computed(() => {
   const available = Number(proposal.value?.available_quantity)
@@ -278,6 +280,14 @@ watch(() => [props.date, props.view], () => {
         <p class="font-semibold">{{ t(`stock.acquisition.${detail.case.kind}`) }} #{{ detail.case.id }} · {{ formatMoney(Number(detail.case.amount)) }}</p>
         <p class="whitespace-pre-wrap break-words text-sm">{{ detail.case.evidence }}</p>
         <div v-if="detail.case.status === 'draft' && canWrite" class="grid gap-2">
+          <div v-if="cannotPost" class="space-y-1 text-warning-800">
+            <p>{{ t(decisionPeriod?.status === 'closing' && !decisionPeriod.locked
+              ? 'stock.acquisition.draft_closing' : 'stock.acquisition.draft_locked') }}</p>
+            <RouterLink v-if="decisionPeriod?.status === 'closing' && decisionPeriod.id && auth.canWrite('accounting.periods.close')"
+              :to="{ name: 'accounting-period-closing', params: { id: decisionPeriod.id } }" :class="btnOutlineSm('neutral')">
+              <TabIcon name="calendar" /> {{ t('stock.acquisition.return_to_closing') }}
+            </RouterLink>
+          </div>
           <template v-if="proposal?.conflicts.length">
             <p class="text-warning-700">{{ t('stock.acquisition.conflict') }}</p>
             <label class="grid gap-1">
@@ -291,7 +301,7 @@ watch(() => [props.date, props.view], () => {
             </label>
           </template>
           <div class="flex flex-wrap gap-2">
-            <button type="button" :class="btnFilledSm('success')" :disabled="busy || !proposal || (proposal.conflicts.length > 0 && !adoption)"
+            <button type="button" :class="btnFilledSm('success')" :disabled="busy || !proposal || (proposal.conflicts.length > 0 && !adoption) || (cannotPost === true && !adoption)"
               @click="confirmCase">
               <TabIcon name="checkCircle" /> {{ t('stock.acquisition.confirm') }}
             </button>

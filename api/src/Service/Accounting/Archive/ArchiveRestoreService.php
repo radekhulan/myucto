@@ -143,12 +143,16 @@ final class ArchiveRestoreService
         'stock_accounting_adjustments',
         'stock_document_lines',
         'stock_purchase_matches',
+        'stock_cutoff_evidence',
         'stock_return_matches',
         'stock_dated_cost_adjustments',
         'stock_dated_cost_parts',
+        'stock_dated_cost_breakdown',
+        'stock_price_credits',
         'stock_direct_consumption_rules',
         'stock_tax_norms',
         'stock_tax_assessments',
+        'stock_tax_vat_reviews',
         'stock_tax_vat_sources',
         'stock_tax_allowance_events',
         'stock_acquisition_invoice_rows',
@@ -232,8 +236,18 @@ final class ArchiveRestoreService
         'invoices' => ['price_level_id' => 'stock_price_levels'],
         // Řádek recyklačního příspěvku (2408): typ poplatku a řádek zboží téhož dokladu, bez FK.
         'invoice_items' => ['fee_type_id' => 'stock_fee_types', 'parent_item_id' => 'invoice_items'],
-        'stock_return_matches' => ['purchase_invoice_id' => 'purchase_invoices', 'stock_document_id' => 'stock_documents', 'stock_document_line_id' => 'stock_document_lines'],
-        'stock_dated_cost_parts' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items', 'source_line_id' => 'stock_document_lines'],
+        'stock_price_credits' => ['credit_id' => 'purchase_invoices', 'credit_item_id' => 'purchase_invoice_items',
+            'credit_entry_id' => 'journal_entries', 'purchase_id' => 'purchase_invoices', 'receipt_line_id' => 'stock_document_lines',
+            'adjustment_id' => 'stock_dated_cost_adjustments', 'reversal_id' => 'stock_dated_cost_adjustments'],
+        'stock_tax_vat_reviews' => ['journal_entry_id' => 'journal_entries'],
+        'stock_purchase_matches' => ['vendor_id' => 'clients'],
+        'stock_return_matches' => ['vendor_id' => 'clients', 'purchase_invoice_id' => 'purchase_invoices', 'stock_document_id' => 'stock_documents', 'stock_document_line_id' => 'stock_document_lines'],
+        'stock_dated_cost_adjustments' => ['price_credit_invoice_id' => 'purchase_invoices', 'reverse_adjustment_id' => 'stock_dated_cost_adjustments'],
+        'stock_dated_cost_parts' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items', 'source_line_id' => 'stock_document_lines',
+            'basis_line_id' => 'stock_document_lines', 'basis_warehouse_id' => 'warehouses'],
+        'stock_dated_cost_breakdown' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items', 'source_line_id' => 'stock_document_lines',
+            'target_line_id' => 'stock_document_lines', 'target_document_id' => 'stock_documents',
+            'basis_line_id' => 'stock_document_lines', 'basis_warehouse_id' => 'warehouses'],
         'stock_fifo_layers' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items', 'source_line_id' => 'stock_document_lines'],
         'stock_delivery_cases' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items', 'stock_document_line_id' => 'stock_document_lines'],
         'stock_fifo_pools' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items'],
@@ -940,6 +954,9 @@ final class ArchiveRestoreService
         $nonFk = self::NONFK_REFS[$table] ?? [];
 
         foreach ($row as $col => $val) {
+            if (isset($nonFk[$col]) && (string) $val === '0' && in_array($col, ['basis_line_id', 'basis_warehouse_id'], true)) {
+                unset($nonFk[$col]);
+            }
             if ($table === 'stock_document_lines' && $val !== null && in_array($col, ['accounting_dimensions', 'accounting_posting_plan'], true)) {
                 $data = json_decode((string) $val, true, 512, JSON_THROW_ON_ERROR);
                 if ($col === 'accounting_dimensions') {

@@ -1,0 +1,13 @@
+ALTER TABLE stock_acquisition_invoice_rows
+    ADD COLUMN IF NOT EXISTS invoice_unit VARCHAR(20) NULL,
+    ADD COLUMN IF NOT EXISTS base_unit VARCHAR(20) NULL,
+    ADD COLUMN IF NOT EXISTS unit_numerator BIGINT UNSIGNED NULL,
+    ADD COLUMN IF NOT EXISTS unit_denominator BIGINT UNSIGNED NULL;
+
+ALTER TABLE stock_purchase_matches
+    ADD COLUMN IF NOT EXISTS vendor_id BIGINT UNSIGNED NULL,
+    ADD COLUMN IF NOT EXISTS partner_evidence VARCHAR(500) NULL;
+
+ALTER TABLE stock_return_matches
+    ADD COLUMN IF NOT EXISTS vendor_id BIGINT UNSIGNED NULL,
+    ADD COLUMN IF NOT EXISTS partner_evidence VARCHAR(500) NULL;

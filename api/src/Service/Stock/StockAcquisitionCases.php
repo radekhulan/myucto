@@ -198,6 +198,7 @@ final class StockAcquisitionCases
             ? $this->releaseEvidence($supplierId, $case, $date) : [];
         $reviewContext = $this->reviews->context($supplierId, $case);
         return ['case' => $case, 'events' => $events, 'release_candidates' => $release,
+            'decision_period' => $this->dateState($supplierId, $case['decision_on']),
             'review_context' => $reviewContext, 'reviews' => $reviewContext === null ? [] : $this->reviews->list($supplierId, $caseId)];
 
     }
@@ -476,17 +477,27 @@ final class StockAcquisitionCases
         return $this->posting->singleAnalyticRedirects($supplierId, $date, $this->db->pdo()->inTransaction())[$code] ?? $code;
     }
 
-    private function assertOpenDate(int $supplierId, string $date): void
+    private function dateState(int $supplierId, string $date, bool $currentRead = false): array
     {
         $period = $this->db->pdo()->prepare(
-            "SELECT a.status, s.locked_until FROM accounting_periods a
+            "SELECT a.id, a.status, s.locked_until FROM accounting_periods a
              LEFT JOIN accounting_supplier_settings s ON s.supplier_id = a.supplier_id
-             WHERE a.supplier_id = ? AND ? BETWEEN a.starts_on AND a.ends_on ORDER BY a.starts_on DESC LIMIT 1 FOR UPDATE"
+             WHERE a.supplier_id = ? AND ? BETWEEN a.starts_on AND a.ends_on ORDER BY a.starts_on DESC LIMIT 1"
+             . ($currentRead ? ' FOR UPDATE' : '')
         );
         $period->execute([$supplierId, $date]);
-        $state = $period->fetch(PDO::FETCH_ASSOC);
-        if ($state === false || $state['status'] !== 'open' || ($state['locked_until'] !== null && $date <= $state['locked_until'])) {
-            throw new StockException('period_not_open', 'Případ lze zaúčtovat jen v otevřeném nezamčeném období.', 409);
+        $row = $period->fetch(PDO::FETCH_ASSOC);
+        return [
+            'id' => $row === false ? null : (int) $row['id'], 'status' => $row['status'] ?? null,
+            'locked' => isset($row['locked_until']) && $date <= $row['locked_until'],
+        ];
+    }
+
+    private function assertOpenDate(int $supplierId, string $date): void
+    {
+        $state = $this->dateState($supplierId, $date, true);
+        if ($state['status'] !== 'open' || $state['locked']) {
+            throw new StockException('period_not_open', 'Případ lze zaúčtovat jen v otevřeném nezamčeném období. Rozpracovanou uzávěrku nejprve bezpečně přerušte. Koncept zůstane uložený.', 409);
         }
     }
 

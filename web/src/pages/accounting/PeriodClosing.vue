@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { requestSupplierId } from '@/workspace/supplierContext'
-import { ref, computed, onMounted, reactive, watch, useId, nextTick } from 'vue'
+import { ref, computed, onActivated, onMounted, reactive, watch, useId, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, RouterLink, type RouteLocationRaw } from 'vue-router'
 import { accountingApi, postingErrorI18nKey, type ChartAccount } from '@/api/accounting'
@@ -47,6 +47,7 @@ import FxUnprovenDocuments from '@/components/accounting/FxUnprovenDocuments.vue
 import FxSettlementDecisionList from '@/components/accounting/FxSettlementDecisionList.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DateInput from '@/components/ui/DateInput.vue'
+import TabIcon from '@/components/ui/TabIcon.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 import ResultDecision504 from '@/components/accounting/ResultDecision504.vue'
 import DeferredTax504Panel from '@/components/accounting/DeferredTax504Panel.vue'
@@ -155,10 +156,13 @@ onMounted(async () => {
   try { accounts.value = await accountingApi.listAccounts() } catch { accounts.value = [] }
 })
 
+onActivated(() => { if (state.value?.stock_method === 'A') void load() })
+
 function handleApiError(e: any) {
   const status = e?.response?.status
   const code = e?.response?.data?.error?.code
-  if (status === 409 || code === 'version_conflict') {
+  const stockFinding = ['stock_reconciliation_failed', 'stock_review_required', 'stock_review_stale'].includes(code)
+  if ((status === 409 && !stockFinding) || code === 'version_conflict') {
     toast.error(t('accounting.closing.errors.version_conflict'))
     load()
     return
@@ -189,6 +193,17 @@ async function mutate(fn: () => Promise<unknown>, successMsg?: string) {
 }
 
 // ── Start / abort ──────────────────────────────────────────────────────────
+const acquisitionPrecheck = computed(() => state.value?.stock_acquisition_precheck)
+const acquisitionBlocked = computed(() => Boolean(acquisitionPrecheck.value?.import_running
+  || Object.keys(acquisitionPrecheck.value?.pending ?? {}).length))
+const stockReportLink = computed<RouteLocationRaw>(() => ({
+  name: 'stock-reports',
+  query: { reconciliation: state.value?.period.ends_on, accounting_tab: 'reconciliation' },
+}))
+const acquisitionSourcesLink = computed<RouteLocationRaw>(() => ({
+  name: 'stock-reports',
+  query: { reconciliation: state.value?.period.ends_on, accounting_tab: 'reconciliation', reconciliation_section: 'sources' },
+}))
 async function startClosing() {
   let code = ''
   const ok = await mutate(() => closingApi.start(periodId, rowVersion.value).catch((e) => { code = apiErrorCode(e); throw e }), t('accounting.closing.started'))
@@ -196,7 +211,7 @@ async function startClosing() {
   if (!ok && code === 'profit_not_distributed') await revealProfitDistribution()
 }
 function abortClosing() {
-  if (!confirm(t('accounting.closing.abort_confirm'))) return
+  if (!confirm(t(state.value?.stock_method === 'A' ? 'accounting.closing.abort_stock_confirm' : 'accounting.closing.abort_confirm'))) return
   mutate(() => closingApi.abort(periodId, rowVersion.value), t('accounting.closing.aborted'))
 }
 
@@ -1016,16 +1031,47 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
           {{ t('accounting.closing_package.open_link') }}
         </RouterLink>
         <button v-if="state?.period.status === 'open' && (state?.can_start ?? true) && auth.canWrite('accounting.periods.close')"
-          @click="startClosing" :disabled="busy" :class="btnFilled('primary')">
+          @click="startClosing" :disabled="busy || acquisitionBlocked" :class="btnFilled('primary')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.play" /></svg>
           {{ t('accounting.closing.start') }}
         </button>
-        <button v-if="isClosing && auth.canWrite('accounting.periods.close')" @click="abortClosing" :disabled="busy" :class="btnOutline('danger')">
+        <button v-if="isClosing && auth.canWrite('accounting.periods.close')" @click="abortClosing" :disabled="busy || (methodA && state?.can_abort === false)" :class="btnOutline('danger')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
           {{ t('accounting.closing.abort') }}
         </button>
       </div>
     </div>
+
+    <section v-if="acquisitionPrecheck && state" class="mb-4 space-y-2 rounded-lg border border-neutral-200 bg-surface px-4 py-3 text-sm"
+      data-test="closing-stock-preflight">
+      <h2 class="font-medium">{{ t('accounting.closing.stock_preflight.title') }}</h2>
+      <p v-if="acquisitionPrecheck.import_running" role="status">{{ t('accounting.closing.stock_preflight.import_running') }}</p>
+      <template v-else>
+        <p v-if="acquisitionBlocked || acquisitionPrecheck.review_required" class="text-warning-800">
+          {{ t(acquisitionBlocked ? 'accounting.closing.stock_preflight.balance' : 'accounting.closing.stock_preflight.offset') }}
+        </p>
+        <p v-else>{{ t('accounting.closing.stock_preflight.clear') }}</p>
+        <ul v-if="acquisitionBlocked" class="space-y-1">
+          <li v-for="(balance, account) in acquisitionPrecheck.pending" :key="account">
+            {{ account }} · {{ formatMoney(balance) }} · {{ t(balance < 0 ? 'stock.perpetual.unbilled' : 'stock.perpetual.transit') }}
+          </li>
+        </ul>
+        <p v-if="acquisitionBlocked || acquisitionPrecheck.review_required">{{ t('accounting.closing.stock_preflight.actions') }}</p>
+      </template>
+      <p v-if="isClosing">{{ t(state.can_abort ? 'accounting.closing.stock_preflight.abort_available' : 'accounting.closing.stock_preflight.abort_blocked') }}</p>
+      <div class="flex flex-wrap gap-2">
+        <RouterLink v-if="auth.canRead('stock')" :to="stockReportLink" :class="btnOutline('neutral')">
+          <TabIcon name="clipboardCheck" /> {{ t('stock.perpetual.check') }}
+        </RouterLink>
+        <RouterLink v-if="auth.canRead('stock') && auth.canRead('purchase_invoices') && (acquisitionBlocked || acquisitionPrecheck.review_required)"
+          :to="acquisitionSourcesLink" :class="btnOutline('neutral')">
+          <TabIcon name="list" /> {{ t('stock.acquisition.sources') }}
+        </RouterLink>
+        <button type="button" :class="btnOutline('neutral')" :disabled="busy || loading" @click="load">
+          <TabIcon name="cycle" /> {{ t('stock.cutoff.refresh') }}
+        </button>
+      </div>
+    </section>
 
     <p v-if="state?.expired_reopen_deadline" data-test="reopen-deadline-expired"
       class="mb-4 rounded-lg border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800">
@@ -1915,9 +1961,16 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
               </RouterLink>
             </p>
             <p v-else class="text-sm text-neutral-600">{{ t('accounting.closing.stock.hint') }}</p>
+            <dl v-if="methodA && stockPayload?.allowance_totals" class="flex flex-wrap gap-x-6 gap-y-2 text-sm tabular-nums">
+              <div v-for="field in (['gross', 'correction', 'net'] as const)" :key="field">
+                <dt>{{ t(`stock.allowance.${field}`) }}</dt>
+                <dd class="font-medium">{{ formatMoney(stockPayload.allowance_totals[field]) }}</dd>
+              </div>
+            </dl>
             <p v-if="methodA && stockPayload?.review_note" class="text-sm">{{ stockPayload.review_note }}</p>
             <label v-if="methodA && isClosing" class="block text-sm">
               {{ t('stock.perpetual.review') }}
+              <span class="mt-1 block text-neutral-600">{{ t('stock.allowance.closing_note') }}</span>
               <textarea v-model="stockReview" maxlength="1000" rows="2" class="mt-1 block w-full rounded-md border border-neutral-300 bg-surface px-3 py-2" />
             </label>
 

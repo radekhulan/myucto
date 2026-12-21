@@ -1699,6 +1699,26 @@ final class PurchaseInvoiceRepository
         return VatStatusService::flagsAt($pdo, $supplierId, $date)['is_vat_payer'] ? $vatDeduction : 'none';
     }
 
+    private function stockVatReduced(array $data, int $supplierId, string $mode, bool $stored = false): int
+    {
+        $choice = $data['stock_vat_reduced'] ?? $stored;
+        if (!in_array($choice, [true, false, 1, 0, '1', '0'], true)) {
+            throw new \InvalidArgumentException('Neplatná volba krácení odpočtu.');
+        }
+        if (!$choice || ($stored && $mode !== 'proportional')) return 0;
+        $date = (string) (($data['tax_date'] ?? null) ?: ($data['issue_date'] ?? ''));
+        $pdo = $this->db->pdo();
+        if ($mode !== 'proportional' || !empty($data['vat_allocations'])
+            || !\MyInvoice\Service\Stock\StockAccountingMethod::isA($pdo, $supplierId, $date)
+            || (!$stored && !\MyInvoice\Service\Stock\StockAccountingFeatures::enabled($pdo, $supplierId, 'tax'))) {
+            throw new \InvalidArgumentException('Kombinace § 75 a § 76 vyžaduje poměrný odpočet bez rozpisu a zapnuté daňové posouzení zásob způsobem A.');
+        }
+        if ((new VatCoefficientRepository($this->db))->resolveProvisionalPercent($supplierId, (int) substr($date, 0, 4)) === null) {
+            throw new \InvalidArgumentException('Nejprve nastavte zálohový koeficient pro krácení odpočtu podle § 76.');
+        }
+        return 1;
+    }
+
     public function createDraft(array $data, int $userId, int $supplierId): int
     {
         $pdo = $this->db->pdo();
@@ -1818,8 +1838,8 @@ final class PurchaseInvoiceRepository
              payment_variable_symbol, payment_account_source, payment_account_checked_at,
              payment_method, payment_method_source,
              status, vat_classification_code, vat_deduction, vat_deduction_percent, tax_deductible, is_fixed_asset, expense_category_id, created_by,
-             vendor_number_seq)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+             vendor_number_seq, stock_vat_reduced)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
 
         $stmt = $pdo->prepare($sql);
         $stmt->execute([
@@ -1867,6 +1887,7 @@ final class PurchaseInvoiceRepository
             $expenseCategoryId,
             $userId,
             max(0, (int) ($data['vendor_number_seq'] ?? 0)),
+            $this->stockVatReduced($data, $supplierId, $vatDeduction),
         ]);
 
         $newId = (int) $pdo->lastInsertId();
@@ -2311,7 +2332,7 @@ final class PurchaseInvoiceRepository
         }
 
         $kindStmt = $this->db->pdo()->prepare(
-            'SELECT document_kind, status, vendor_id, vendor_snapshot FROM purchase_invoices WHERE id = ? AND supplier_id = ?'
+            'SELECT document_kind, status, vendor_id, vendor_snapshot, stock_vat_reduced FROM purchase_invoices WHERE id = ? AND supplier_id = ?'
         );
         $kindStmt->execute([$id, $supplierId]);
         $currentRow = $kindStmt->fetch(PDO::FETCH_ASSOC) ?: [];
@@ -2481,7 +2502,7 @@ final class PurchaseInvoiceRepository
                 advance_paid_amount = ?,
                 payment_currency_id = ?, payment_exchange_rate = ?,
                 paid_amount_payment_ccy = ?, paid_amount_invoice_ccy = ?, exchange_diff_base = ?,
-                vat_classification_code = ?, vat_deduction = ?, vat_deduction_percent = ?, tax_deductible = ?, is_fixed_asset = ?, expense_category_id = ?'
+                vat_classification_code = ?, vat_deduction = ?, vat_deduction_percent = ?, stock_vat_reduced = ?, tax_deductible = ?, is_fixed_asset = ?, expense_category_id = ?'
               . $receivedAtSourceSet
               . $projectSet
               . $parentSet
@@ -2517,13 +2538,14 @@ final class PurchaseInvoiceRepository
             isset($data['paid_amount_invoice_ccy']) ? (float) $data['paid_amount_invoice_ccy'] : null,
             isset($data['exchange_diff_base']) ? (float) $data['exchange_diff_base'] : null,
             isset($data['vat_classification_code']) ? (string) $data['vat_classification_code'] : null,
-            self::tenantVatDeduction(
+            $vatDeduction = self::tenantVatDeduction(
                 $this->db->pdo(),
                 $supplierId,
                 $data,
                 in_array($data['vat_deduction'] ?? 'full', ['full', 'none', 'proportional', 'reduced'], true) ? (string) ($data['vat_deduction'] ?? 'full') : 'full',
             ),
             max(0.0, min(100.0, (float) ($data['vat_deduction_percent'] ?? 100))),
+            $this->stockVatReduced($data, $supplierId, $vatDeduction, !empty($currentRow['stock_vat_reduced'])),
             (array_key_exists('tax_deductible', $data) && !$data['tax_deductible']) ? 0 : 1,
             !empty($data['is_fixed_asset']) ? 1 : 0,
             isset($data['expense_category_id']) && $data['expense_category_id'] ? (int) $data['expense_category_id'] : null,
@@ -4983,6 +5005,7 @@ final class PurchaseInvoiceRepository
         }
         $row['tax_deductible'] = !array_key_exists('tax_deductible', $row) || (bool) $row['tax_deductible'];
         $vatDeduction = (string) ($row['vat_deduction'] ?? '');
+        if (array_key_exists('stock_vat_reduced', $row)) $row['stock_vat_reduced'] = (bool) $row['stock_vat_reduced'];
         $row['vat_deduction'] = in_array($vatDeduction, ['full', 'none', 'proportional', 'reduced'], true) ? $vatDeduction : 'full';
         $row['vat_deduction_percent'] = isset($row['vat_deduction_percent']) ? (float) $row['vat_deduction_percent'] : 100.0;
         foreach ([

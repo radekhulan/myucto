@@ -333,15 +333,7 @@ final class DppoReturnDataProvider
         $prefixes = array_keys(self::LIKELY_NONDEDUCTIBLE);
         $likeSql = implode(' OR ', array_fill(0, count($prefixes), 'a.account_code LIKE ?'));
         $params = array_merge([$supplierId, $startsOn, $endsOn, ClosingSourceId::STOCK_SLOT_BASE], array_map(static fn (string $p): string => $p . '%', $prefixes));
-        $stockScope = $this->db->hasTable('stock_tax_assessments') ? " AND NOT EXISTS (
-            SELECT 1 FROM stock_tax_assessments st JOIN stock_documents sd
-                ON sd.supplier_id=st.supplier_id AND sd.id=st.stock_document_id
-            WHERE st.supplier_id=e.supplier_id AND st.cancelled_at IS NULL AND st.expense_on=e.entry_date
-                AND sd.status='posted' AND sd.accounting_revision=st.accounting_revision
-                AND ((e.source_type='stock' AND st.active_document_id=e.source_id)
-                    OR (e.source_type='stock_adjustment' AND st.active_document_id=(SELECT sx.document_id
-                        FROM stock_accounting_adjustments sx WHERE sx.id=e.source_id AND sx.supplier_id=e.supplier_id)))
-        )" : '';
+        $stockScope = $this->nonDeductibleCostsService->excludeStockAddbackSuggestions();
         $stmt = $this->db->pdo()->prepare(
             "WITH RECURSIVE " . JournalTaxOrigin::cte($supplierId) . " SELECT a.account_code, a.name, a.tax_deductibility,
                     COALESCE(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 0) AS turnover

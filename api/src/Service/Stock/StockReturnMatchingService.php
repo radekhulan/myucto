@@ -29,7 +29,9 @@ final class StockReturnMatchingService
         }
         $items = $this->creditRows($supplierId, $invoice, false);
         if ($items === []) {
-            return $empty;
+            $history = $this->db->pdo()->prepare('SELECT id FROM stock_price_credits WHERE supplier_id = ? AND credit_id = ? LIMIT 1');
+            $history->execute([$supplierId, $invoiceId]);
+            return ['enabled' => (bool) $history->fetchColumn()] + $empty;
         }
         $returns = $number === '' ? [] : $this->returnRows($supplierId, 'd.doc_number', $number, false);
         $stockIds = array_fill_keys(array_column($items, 'stock_item_id'), true);
@@ -49,22 +51,22 @@ final class StockReturnMatchingService
         ];
     }
 
-    public function preview(int $supplierId, int $invoiceId, int $itemId, int $lineId, string $quantity, string $date): array
+    public function preview(int $supplierId, int $invoiceId, int $itemId, int $lineId, string $quantity, string $date, ?string $partnerEvidence = null): array
     {
         return $this->transaction($supplierId, fn (): array =>
-            $this->plan($supplierId, $invoiceId, $itemId, $lineId, $quantity, $date)['preview']);
+            $this->plan($supplierId, $invoiceId, $itemId, $lineId, $quantity, $date, $partnerEvidence)['preview']);
     }
 
     public function create(
         int $supplierId, int $invoiceId, int $itemId, int $lineId, string $quantity, string $date,
-        string $previewHash, string $requestId, ?int $actor,
+        string $previewHash, string $requestId, ?int $actor, ?string $partnerEvidence = null,
     ): array {
         if (preg_match('/^[a-zA-Z0-9._-]{8,64}$/D', $requestId) !== 1 || preg_match('/^[0-9a-f]{64}$/D', $previewHash) !== 1) {
             throw new StockException('invalid_document', 'Obnovte náhled před potvrzením vypořádání.', 422);
         }
         $quantityT = self::quantity($quantity);
         return $this->transaction($supplierId, function () use (
-            $supplierId, $invoiceId, $itemId, $lineId, $quantityT, $quantity, $date, $previewHash, $requestId, $actor,
+            $supplierId, $invoiceId, $itemId, $lineId, $quantityT, $quantity, $date, $previewHash, $requestId, $actor, $partnerEvidence,
         ): array {
             $pdo = $this->db->pdo();
             $existing = $pdo->prepare('SELECT * FROM stock_return_matches WHERE supplier_id = ? AND request_id = ? FOR UPDATE');
@@ -77,7 +79,7 @@ final class StockReturnMatchingService
                 }
                 return $this->match($supplierId, $invoiceId, (int) $row['id']);
             }
-            $plan = $this->plan($supplierId, $invoiceId, $itemId, $lineId, $quantity, $date);
+            $plan = $this->plan($supplierId, $invoiceId, $itemId, $lineId, $quantity, $date, $partnerEvidence);
             $preview = $plan['preview'];
             if (!hash_equals($preview['preview_hash'], $previewHash)) {
                 throw new StockException('stock_return_preview_changed', 'Podklady se změnily. Načtěte nový náhled vypořádání.', 409);
@@ -85,11 +87,11 @@ final class StockReturnMatchingService
             $pdo->prepare('INSERT INTO stock_return_matches
                 (supplier_id, purchase_invoice_id, purchase_invoice_item_id, credit_journal_entry_id, stock_document_id,
                  stock_document_line_id, credit_date, stock_date, entry_date, quantity, stock_account, credit_account,
-                 stock_amount, credit_amount, preview_hash, request_id, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')->execute([
+                 stock_amount, credit_amount, preview_hash, request_id, created_by, vendor_id, partner_evidence)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')->execute([
                 $supplierId, $invoiceId, $itemId, $plan['credit_entry_id'], $plan['document_id'], $lineId,
                 $plan['credit_date'], $plan['stock_date'], $date, StockValuation::tToDecimal($quantityT),
-                $plan['stock_account'], $plan['credit_account'], $preview['stock_amount'], $preview['credit_amount'], $previewHash, $requestId, $actor,
+                $plan['stock_account'], $plan['credit_account'], $preview['stock_amount'], $preview['credit_amount'], $previewHash, $requestId, $actor, $plan['vendor_id'], $plan['partner_evidence'],
             ]);
             $id = (int) $pdo->lastInsertId();
             if ($preview['lines'] !== []) {
@@ -125,7 +127,7 @@ final class StockReturnMatchingService
         });
     }
 
-    private function plan(int $supplierId, int $invoiceId, int $itemId, int $lineId, string $quantity, string $date): array
+    private function plan(int $supplierId, int $invoiceId, int $itemId, int $lineId, string $quantity, string $date, ?string $partnerEvidence = null): array
     {
         $quantityT = self::quantity($quantity);
         $pdo = $this->db->pdo();
@@ -145,7 +147,7 @@ final class StockReturnMatchingService
         $itemMatches = $this->matches($supplierId, $invoiceId, lock: true);
         $lineMatches = $this->matches($supplierId, $documentId, byDocument: true, lock: true);
         $this->assertOpenDate($supplierId, $date, max(
-            $credit['entry_date'], $line['doc_date'],
+            $credit['entry_date'], $line['doc_date'], $item['last_price_reversal'],
             self::latestMatchDate($itemMatches, 'purchase_invoice_item_id', $itemId),
             self::latestMatchDate($lineMatches, 'stock_document_line_id', $lineId),
         ));
@@ -167,7 +169,9 @@ final class StockReturnMatchingService
                 throw new StockException('stock_account_history_changed', 'Původní účet pořízení má k datu vypořádání jiné přesměrování.', 409);
             }
         }
+        $vendor = $credit['vendor_id'] === null ? null : (int) $credit['vendor_id'];
         $plan = [
+            'vendor_id' => $vendor, 'partner_evidence' => StockMatchEvidence::partner($pdo, $supplierId, $lineId, $vendor, $partnerEvidence, true),
             'credit_entry_id' => (int) $credit['entry_id'], 'credit_date' => $credit['entry_date'], 'credit_number' => $credit['varsymbol'],
             'document_id' => $documentId, 'stock_date' => $line['doc_date'], 'doc_number' => $line['doc_number'],
             'stock_account' => $stockAccount, 'credit_account' => $creditAccount,
@@ -200,10 +204,14 @@ final class StockReturnMatchingService
     private function creditRows(int $supplierId, array $credit, bool $lock): array
     {
         $stmt = $this->db->pdo()->prepare('SELECT l.id, l.description, r.stock_item_id, r.account_code,
+                (SELECT MAX(s.reversed_on) FROM stock_price_credits s WHERE s.supplier_id = r.supplier_id
+                    AND s.credit_id = l.purchase_invoice_id AND s.credit_item_id = l.id) AS last_price_reversal,
                 ABS(r.base_quantity) AS total_qty, -r.base_amount AS total_value
             FROM stock_acquisition_invoice_rows r
             JOIN purchase_invoice_items l ON l.id = r.purchase_invoice_item_id AND l.purchase_invoice_id = ?
             WHERE r.supplier_id = ? AND r.journal_entry_id = ? AND r.base_amount < 0 AND r.base_quantity <> 0
+              AND NOT EXISTS (SELECT 1 FROM stock_price_credits s WHERE s.supplier_id = r.supplier_id
+                  AND s.credit_id = l.purchase_invoice_id AND s.credit_item_id = l.id AND s.reversed_on IS NULL)
             ORDER BY l.order_index, l.id' . ($lock ? ' FOR UPDATE' : ''));
         $stmt->execute([$credit['id'], $supplierId, $credit['entry_id']]);
         return array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id');
@@ -212,7 +220,7 @@ final class StockReturnMatchingService
     private function returnRows(int $supplierId, string $field, string|int $value, bool $lock): array
     {
         $stmt = $this->db->pdo()->prepare("SELECT l.id, d.id AS stock_document_id, l.stock_item_id,
-                i.name, i.item_type, d.doc_number, d.doc_date, d.purchase_invoice_id, d.journal_entry_id,
+                i.name, i.item_type, d.doc_number, d.partner_name, d.doc_date, d.purchase_invoice_id, d.journal_entry_id,
                 p.vendor_id AS invoice_vendor_id, o.vendor_id AS order_vendor_id, l.line_no,
                 JSON_VALUE(l.accounting_posting_plan, '$.debit') AS plan_account,
                 l.qty AS total_qty, l.value_total AS total_value
@@ -318,7 +326,7 @@ final class StockReturnMatchingService
             $used = self::used($matches, $key, (int) $id, $field);
             $remaining = StockValuation::qtyToT($row['total_qty']) - $used['quantity'];
             if ($remaining > 0) {
-                $result[] = array_intersect_key($row, array_flip(['id', 'description', 'stock_item_id', 'stock_document_id', 'name', 'doc_number', 'doc_date'])) + [
+                $result[] = array_intersect_key($row, array_flip(['id', 'description', 'stock_item_id', 'stock_document_id', 'name', 'doc_number', 'doc_date', 'partner_name'])) + [
                     'remaining_qty' => StockValuation::tToDecimal($remaining),
                     'remaining_value' => StockValuation::cToDecimal(StockValuation::valueToC($row['total_value']) - $used['value']),
                 ];
@@ -332,7 +340,7 @@ final class StockReturnMatchingService
         $key = $byDocument ? 'm.stock_document_id' : 'm.purchase_invoice_id';
         $match = $id === null ? '' : ' AND m.id = ?';
         $stmt = $this->db->pdo()->prepare("SELECT m.id, m.purchase_invoice_item_id, m.stock_document_line_id, m.stock_document_id,
-                d.doc_number, m.quantity, m.stock_amount, m.credit_amount, m.stock_amount - m.credit_amount AS difference,
+                d.doc_number, m.partner_evidence, m.quantity, m.stock_amount, m.credit_amount, m.stock_amount - m.credit_amount AS difference,
                 m.entry_date, m.journal_entry_id, m.reversed_on, m.reversal_entry_id
             FROM stock_return_matches m LEFT JOIN stock_documents d ON d.supplier_id = m.supplier_id AND d.id = m.stock_document_id
             WHERE m.supplier_id = ? AND {$key} = ?{$match} ORDER BY m.id" . ($lock ? ' FOR UPDATE' : ''));

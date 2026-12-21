@@ -18,6 +18,12 @@ final class StockReturnMatchGuard
             $lock->execute([$supplierId, $invoiceId]);
             $lock->fetchColumn();
         }
+        $credit = $pdo->prepare('SELECT id FROM stock_price_credits
+            WHERE supplier_id = ? AND (credit_id = ? OR purchase_id = ?) AND reversed_on IS NULL LIMIT 1 FOR UPDATE');
+        $credit->execute([$supplierId, $invoiceId, $invoiceId]);
+        if ($credit->fetchColumn() !== false) {
+            throw new PostingException('stock_return_match_managed', 'Nejdříve stornujte vypořádání cenové slevy.', 409);
+        }
         $stmt = $pdo->prepare('SELECT id FROM stock_return_matches
             WHERE supplier_id = ? AND purchase_invoice_id = ? AND reversed_on IS NULL LIMIT 1 FOR UPDATE');
         $stmt->execute([$supplierId, $invoiceId]);
@@ -28,6 +34,12 @@ final class StockReturnMatchGuard
 
     public static function journal(PDO $pdo, int $supplierId, int $entryId, ?int $authorizedMatchId = null): void
     {
+        $credit = $pdo->prepare('SELECT id FROM stock_price_credits
+            WHERE supplier_id = ? AND credit_entry_id = ? AND reversed_on IS NULL LIMIT 1 FOR UPDATE');
+        $credit->execute([$supplierId, $entryId]);
+        if ($credit->fetchColumn() !== false) {
+            throw new PostingException('stock_return_match_managed', 'Nejdříve stornujte vypořádání cenové slevy.', 409);
+        }
         foreach (['journal_entry_id', 'reversal_entry_id', 'credit_journal_entry_id'] as $column) {
             $active = $column === 'credit_journal_entry_id' ? ' AND reversed_on IS NULL' : '';
             $stmt = $pdo->prepare("SELECT id FROM stock_return_matches WHERE supplier_id = ? AND {$column} = ?{$active} LIMIT 1 FOR UPDATE");

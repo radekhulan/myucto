@@ -983,6 +983,8 @@ final class Routes
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/stock-receipt',  [\MyInvoice\Action\Stock\StockReceiptAction::class, 'propose']);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/stock-receipt',  [\MyInvoice\Action\Stock\StockReceiptAction::class, 'create']);
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/stock-receipts', [\MyInvoice\Action\Stock\StockReceiptAction::class, 'list']);
+        $app->get    ('/api/purchase-invoices/{id:[0-9]+}/stock-price-credits', [\MyInvoice\Action\Stock\StockReturnMatchingAction::class, 'priceDetail']);
+        $app->post   ('/api/purchase-invoices/{id:[0-9]+}/stock-price-credits/{operation:preview|confirm|reverse}', [\MyInvoice\Action\Stock\StockReturnMatchingAction::class, 'priceSettle']);
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/stock-return-matches', [\MyInvoice\Action\Stock\StockReturnMatchingAction::class, 'detail']);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/stock-return-matches/preview', [\MyInvoice\Action\Stock\StockReturnMatchingAction::class, 'preview']);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/stock-return-matches', [\MyInvoice\Action\Stock\StockReturnMatchingAction::class, 'create']);
@@ -4996,8 +4998,10 @@ final class Routes
             $g->post('/direct-consumption', [\MyInvoice\Action\Stock\StockDirectConsumptionAction::class, 'approve']);
             $g->get ('/tax', [\MyInvoice\Action\Stock\StockTaxAction::class, 'list']);
             $g->get ('/tax/documents/{id:[0-9]+}', [\MyInvoice\Action\Stock\StockTaxAction::class, 'document']);
+            $g->post('/tax/documents/{id:[0-9]+}/vat-preview', [\MyInvoice\Action\Stock\StockTaxAction::class, 'previewVat']);
             $g->post('/tax/documents/{id:[0-9]+}/approve', [\MyInvoice\Action\Stock\StockTaxAction::class, 'approve']);
             $g->post('/tax/assessments/{id:[0-9]+}/cancel', [\MyInvoice\Action\Stock\StockTaxAction::class, 'cancel']);
+            $g->post('/tax/assessments/{id:[0-9]+}/vat-review', [\MyInvoice\Action\Stock\StockTaxAction::class, 'reviewVat']);
             $g->post('/tax/assessments/{id:[0-9]+}/recoveries', [\MyInvoice\Action\Stock\StockTaxAction::class, 'approveRecovery']);
             $g->post('/tax/recoveries/{id:[0-9]+}/cancel', [\MyInvoice\Action\Stock\StockTaxAction::class, 'cancelRecovery']);
             $g->get ('/tax/norms', [\MyInvoice\Action\Stock\StockTaxAction::class, 'norms']);
@@ -5206,6 +5210,7 @@ final class Routes
             $g->post  ('/opening-reviews',               [\MyInvoice\Action\Stock\StockReportAction::class, 'openingReviews']);
             $g->get   ('/reports/accounting-history',    [\MyInvoice\Action\Stock\StockReportAction::class, 'accountingHistory']);
             $g->get   ('/reports/accounting',            [\MyInvoice\Action\Stock\StockReportAction::class, 'accounting']);
+            $g->get   ('/acquisition-review',            [\MyInvoice\Action\Stock\StockAcquisitionCaseAction::class, 'review']);
             $g->get   ('/acquisition-cases',             [\MyInvoice\Action\Stock\StockAcquisitionCaseAction::class, 'index']);
             $g->get   ('/acquisition-cases/quote',       [\MyInvoice\Action\Stock\StockAcquisitionCaseAction::class, 'quote']);
             $g->get   ('/acquisition-cases/export',      [\MyInvoice\Action\Stock\StockAcquisitionCaseAction::class, 'export']);
@@ -5216,6 +5221,9 @@ final class Routes
             $g->post  ('/acquisition-cases/{id:[0-9]+}/release', [\MyInvoice\Action\Stock\StockAcquisitionCaseAction::class, 'release']);
             $g->post  ('/acquisition-cases/{id:[0-9]+}/cancel',  [\MyInvoice\Action\Stock\StockAcquisitionCaseAction::class, 'cancel']);
             $g->get   ('/reports/cutoff',                \MyInvoice\Action\Stock\StockCutoffAction::class);
+            $g->get   ('/reports/cutoff/evidence',       [\MyInvoice\Action\Stock\StockCutoffEvidenceAction::class, 'list']);
+            $g->post  ('/reports/cutoff/evidence',       [\MyInvoice\Action\Stock\StockCutoffEvidenceAction::class, 'record']);
+            $g->post  ('/reports/cutoff/evidence/{id:[0-9]+}/remove', [\MyInvoice\Action\Stock\StockCutoffEvidenceAction::class, 'remove']);
             $g->get   ('/reports/status',                [\MyInvoice\Action\Stock\StockReportAction::class, 'status']);
             $g->get   ('/reports/valuation',              [\MyInvoice\Action\Stock\StockReportAction::class, 'valuation']);
             $g->get   ('/reports/sales',                  [\MyInvoice\Action\Stock\StockReportAction::class, 'sales']);

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import StockDatedCostBreakdown from '@/components/stock/StockDatedCostBreakdown.vue'
+import type { StockDatedCostPart } from '@/api/stock'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { api } from '@/api/client'
@@ -19,6 +21,7 @@ interface InvoiceLine {
 }
 
 interface ReceiptLine {
+  partner_name?: string | null
   id: number
   stock_item_id: number
   name: string
@@ -28,6 +31,7 @@ interface ReceiptLine {
 }
 
 interface PurchaseMatch {
+  partner_evidence?: string | null
   id: number
   quantity: string
   invoice_amount: string
@@ -58,11 +62,14 @@ const searched = ref(false)
 const selectedItem = ref<number | null>(null)
 const selectedReceipt = ref<number | null>(null)
 const quantity = ref('')
+const evidence = ref('')
+watch(selectedReceipt, () => { evidence.value = '' })
 const correctPrice = ref(false)
 const correctionDate = ref('')
 const reversalDate = ref('')
 const pendingUnlink = ref<PurchaseMatch>()
 const price = ref<{
+  breakdown?: StockDatedCostPart[]
   difference: string; receipt_amount: string; invoice_amount: string
   correction_date?: string | null; expected_impact?: string; stock_value?: string; expense_value?: string
 } | null>(null)
@@ -117,12 +124,12 @@ watch(receiptNumber, () => {
   searched.value = false
   if (data.value) data.value.receipts = []
 })
-watch([selectedItem, selectedReceipt, quantity, correctionDate], () => {
+watch([selectedItem, selectedReceipt, quantity, correctionDate, evidence], () => {
   correctPrice.value = false
   price.value = null
   error.value = ''
 })
-watch([selectedItem, selectedReceipt, quantity, correctPrice, correctionDate], () => { requestId.value = '' })
+watch([selectedItem, selectedReceipt, quantity, correctPrice, correctionDate, evidence], () => { requestId.value = '' })
 
 async function save() {
   if (busy.value || !selectedItem.value || !selectedReceipt.value || !quantity.value || (price.value && !correctPrice.value)) return
@@ -136,6 +143,7 @@ async function save() {
       stock_document_line_id: selectedReceipt.value,
       quantity: quantity.value.replace(',', '.'),
       correct_price: correctPrice.value,
+      partner_evidence: evidence.value.trim() || undefined,
       expected_difference: price.value?.difference,
       expected_impact: price.value?.expected_impact,
       correction_date: price.value?.correction_date || correctionDate.value || undefined,
@@ -172,7 +180,7 @@ async function save() {
 }
 
 function unlinkQuestion(match: PurchaseMatch) {
-  return match.correction_date
+  return match.correction_date || reversalDate.value
     ? t('stock.purchase_match.dated_unlink', { number: match.doc_number, date: reversalDate.value ? formatDate(reversalDate.value) : t('stock.purchase_match.today') })
     : t('stock.purchase_match.confirm_unlink', { number: match.doc_number })
 }
@@ -184,7 +192,7 @@ async function unlink() {
   busy.value = true
   error.value = ''
   try {
-    await api.delete(`${destination}/${match.id}`, match.correction_date && reversalDate.value ? { data: { correction_date: reversalDate.value } } : {})
+    await api.delete(`${destination}/${match.id}`, reversalDate.value ? { data: { correction_date: reversalDate.value } } : {})
     if (path.value !== destination) return
     emit('changed')
     await load(receiptNumber.value.trim())
@@ -205,7 +213,7 @@ async function unlink() {
       {{ t('stock.purchase_match.title') }}
     </h3>
     <p v-if="error" role="alert" class="px-5 py-3 text-sm text-danger-600">{{ error }}</p>
-    <label v-if="canWrite && data?.matches.some(m => m.correction_date)" class="block max-w-sm px-5 pt-3 text-sm">
+    <label v-if="canWrite && data?.matches.length && (data.dated_costs_enabled || data.matches.some(m => m.correction_date))" class="block max-w-sm px-5 pt-3 text-sm">
       {{ t('stock.purchase_match.reversal_date') }}
       <DateInput v-model="reversalDate" :disabled="busy" class="form-input" />
     </label>
@@ -218,6 +226,7 @@ async function unlink() {
         <RouterLink v-if="match.correction_entry_id" :to="{ name: 'accounting-journal', query: { entry_id: match.correction_entry_id } }" class="text-primary-700 underline">
           {{ t('stock.acquisition.entry') }} #{{ match.correction_entry_id }}
         </RouterLink>
+        <span v-if="match.partner_evidence">{{ match.partner_evidence }}</span>
         <span v-if="match.correction_date">{{ t('stock.purchase_match.dated_note', { date: formatDate(match.correction_date) }) }}</span>
         <span class="tabular-nums">{{ formatNumber(Number(match.quantity)) }} · {{ formatMoney(Number(match.invoice_amount), 'CZK') }}</span>
         <button v-if="canWrite" type="button" :class="btnOutlineSm('danger')" :disabled="busy" @click="pendingUnlink = match">
@@ -254,7 +263,7 @@ async function unlink() {
           <select v-model="selectedReceipt" class="w-full rounded-md border border-neutral-300 bg-surface px-2 py-1.5" required>
             <option :value="null" disabled>{{ t('stock.purchase_match.choose') }}</option>
             <option v-for="line in receiptChoices" :key="line.id" :value="Number(line.id)">
-              {{ line.name }} · {{ formatNumber(Number(line.remaining_qty)) }} · {{ formatMoney(Number(line.remaining_value), 'CZK') }}
+              {{ line.name }} {{ line.partner_name }} · {{ formatNumber(Number(line.remaining_qty)) }} · {{ formatMoney(Number(line.remaining_value), 'CZK') }}
             </option>
           </select>
         </label>
@@ -269,7 +278,11 @@ async function unlink() {
             <DateInput v-model="correctionDate" :disabled="busy" class="form-input" />
             <span class="mt-1 block text-xs text-neutral-500">{{ t('stock.purchase_match.date_help') }}</span>
           </label>
+          <label class="grid w-full gap-1">{{ t('stock.price_credit.partner') }}
+            <input v-model="evidence" class="form-input" maxlength="500" />
+          </label>
           <div v-if="price?.correction_date" role="alert" class="w-full rounded-md bg-warning-50 p-3 text-warning-800">
+            <StockDatedCostBreakdown v-if="price.breakdown?.length" :parts="price.breakdown" />
             <p>{{ t('stock.purchase_match.dated_note', { date: formatDate(price.correction_date) }) }}</p>
             <p>{{ t('stock.purchase_match.split', { difference: formatMoney(Number(price.difference), 'CZK'),
               stock: formatMoney(Number(price.stock_value), 'CZK'), expense: formatMoney(Number(price.expense_value), 'CZK') }) }}</p>

@@ -348,10 +348,14 @@ final class StockAPurchaseInvoiceTest extends StockTestCase
         foreach ($statement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $actual[$row['entry_date']][$row['account_code']] = $row['amount'];
         }
+        $firstExpense = $taxAssessment ? 549 : 501;
         self::assertSame('-200.00', $actual[$matchingDate][131]);
-        self::assertSame($fullyIssued ? '200.00' : '80.00', $actual[$matchingDate][504]);
+        self::assertSame($fullyIssued ? '200.00' : '80.00', $actual[$matchingDate][$firstExpense]);
         self::assertSame('200.00', $actual[$unlinkDate][131]);
-        self::assertSame($fullyIssued ? '-200.00' : '-120.00', $actual[$unlinkDate][504]);
+        self::assertSame($fullyIssued ? '-200.00' : ($taxAssessment ? '-80.00' : '-120.00'), $actual[$unlinkDate][$firstExpense]);
+        if ($taxAssessment) {
+            self::assertSame('-40.00', $actual[$unlinkDate][501]);
+        }
     }
 
     public static function datedCostValuations(): iterable

@@ -567,8 +567,9 @@ final class DphPriznaniBuilder
         // computeAnnualCoefficient). Hodnota může být kladná i záporná.
         if ($annualCoef !== null && $annualCoef['kr_year'] > 0.0) {
             $annualAtFinal = (float) round($annualCoef['kr_year'] * $annualCoef['final_percent'] / 100);
-            $appliedSum    = $this->sumAppliedReducedDeduction($supplierId, $year, $quarter !== null, (int) $provisionalPercent);
-            $vyporOdp      = $annualAtFinal - $appliedSum;
+            $stockDifference = $this->ledger->stockSection77AnnualDifference($supplierId, $year, $annualCoef['final_percent']);
+            $appliedSum    = $this->sumAppliedReducedDeduction($supplierId, $year, $quarter !== null, (int) $provisionalPercent, $stockDifference !== null);
+            $vyporOdp      = $annualAtFinal - $appliedSum + (float) EpoAmount::wholeCzk($stockDifference ?? 0.0);
             $veta5Raw['koef_p20_vypor'] = (float) $annualCoef['final_percent'];
             $veta5Raw['vypor_odp']      = $vyporOdp;
         }
@@ -1299,11 +1300,19 @@ final class DphPriznaniBuilder
      * zálohový koeficient/100), sečteno po obdobích (stejné zaokrouhlení jako reálně uplatněná
      * ř.52). Zálohový koeficient je per rok konstantní.
      */
-    private function sumAppliedReducedDeduction(int $supplierId, int $year, bool $quarterly, int $provisionalPercent): float
+    private function sumAppliedReducedDeduction(int $supplierId, int $year, bool $quarterly, int $provisionalPercent, bool $useFiledAmounts): float
     {
         $sum = 0.0;
         $periods = $quarterly ? [3, 6, 9, 12] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+        $stored = $useFiledAmounts
+            ? ($this->submissions->filedDphCoefficients($supplierId, [$year])[$year][$quarterly ? 'applied_quarters' : 'applied_months'] ?? [])
+            : [];
         foreach ($periods as $m) {
+            $slot = $quarterly ? intdiv($m, 3) : $m;
+            if (isset($stored[$slot])) {
+                $sum += $stored[$slot];
+                continue;
+            }
             $lines = $this->mapper->aggregateForDphPriznani($supplierId, $year, $m, $quarterly ? 'quarterly' : 'monthly');
             // Ř. 52 období obsahuje i opravy § 43 na ř. 40k/41k, stejně jako v build().
             $lines = $this->withSection43Lines($lines, $supplierId, $year, $m, $quarterly ? 'quarterly' : 'monthly');

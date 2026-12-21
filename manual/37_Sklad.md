@@ -891,8 +891,8 @@ k přijatým fakturám. Vypořádání nemění množství ani datum původního
 1. Na přijaté faktuře v části **Párování se zaúčtovanými příjemkami** vyberte
    položku, zadejte číslo příjemky a zvolte **Vyhledat**. Zkontrolujte řádek
    a zadejte jen množství, k němuž se faktura vztahuje.
-2. Pokud chcete samostatný zápis, vyplňte **Datum vypořádání při uzamčené
-   příjemce**. Musí být v otevřeném, nezamčeném období A a nesmí předcházet
+2. Pokud chcete samostatný zápis, vyplňte **Datum spárování nebo dodatečného
+   vypořádání**. Musí být v otevřeném, nezamčeném období A a nesmí předcházet
    příjmu ani zaúčtování faktury. Prázdné pole dovolí při otevřené historii
    opravit přímo původní ocenění. Při zámku nebo následném schváleném
    posouzení výdeje aplikace nabídne samostatnou úpravu, pokud má vhodné datum.
@@ -907,8 +907,13 @@ k přijatým fakturám. Vypořádání nemění množství ani datum původního
 Při příjmu deseti kusů po 100 Kč, výdeji čtyř kusů a faktuře na 1 200 Kč
 je rozdíl 200 Kč. Zbývá-li právě šest kusů této dodávky, připadne na zboží
 120 Kč (MD 132 / D 131) a na vydanou část 80 Kč (MD 504 / D 131).
-U materiálu odpovídají výchozí účty 112, 111 a 501. Při poklesu ceny se
-strany otočí. Při úplném výdeji připadne celý rozdíl na náklady. Podíl se
+U spotřeby materiálu odpovídají výchozí účty 112, 111 a 501. Při prodeji
+materiálu ověřte náklad na 542, u manka typicky 549. Při kompletaci
+čtyř kusů bez dalších nákladů připadne po zdražení 720 Kč na zbývající
+materiál a 480 Kč na dosud neprodané výrobky. Při vrácení dvou ze čtyř
+prodaných kusů zboží zákazníkem bude hodnota zboží 960 Kč a náklad
+240 Kč. Ověřte vlastní analytiky a návazné doklady. Při poklesu ceny se
+strany otočí. Při úplném prodeji bez vratek připadne celý rozdíl na náklady. Podíl se
 určuje podle používaného FIFO nebo váženého průměru včetně převodů mezi sklady.
 Ověřte soulad rozvržení s vnitřní směrnicí a u posouzeného manka také daňový
 dopad. Původní daňový protokol se sám nezmění.
@@ -925,7 +930,7 @@ historii nelze tímto postupem přepisovat.
    vrácení dodavateli a zaúčtujte přijatý dobropis se stejnou skladovou kartou.
    Pořadí dokladů je libovolné. Pouhou cenovou slevu bez fyzického vrácení
    kusů tímto postupem nepárujte.
-2. V detailu dobropisu otevřete **Vypořádání vratky dodavateli → Spárovat
+2. V detailu dobropisu otevřete **Vypořádání dobropisu dodavatele → Spárovat
    vratku**. Zvolte položku, vyhledejte číslo výdejky a vyberte řádek.
    U ruční výdejky bez vazby na nákup ověřte dodavatele podle předávacího
    dokladu. Zkontrolujte množství a otevřený den nejdříve k pozdějšímu
@@ -938,6 +943,71 @@ historii nelze tímto postupem přepisovat.
    zápis. Před opravou podkladu zrušte vazbu ke zvolenému otevřenému dni.
    Storno zachová oba původní doklady. Je-li doklad převzatý bez průkazného
    rozpisu účtu pořízení po řádcích, aplikace párování nenabídne.
+
+**Měrné jednotky, dodavatel a den spárování**
+
+Před zaúčtováním nastavte na kartě převod každého balení použitého na faktuře.
+Při neznámé jednotce opravte doklad nebo doplňte převod. Zaúčtováním se uloží
+obě jednotky, převodní poměr, základní množství a hodnota. Pozdější změna
+balení nezvýší zbývající množství u už přijaté dodávky. Nová faktura na
+1 karton po 8 kusech dovolí přijmout 3 kusy a poté zbývajících 5.
+
+U ruční příjemky i vratky ověřte dodavatele a dodací list. Na některých
+řádcích může zbývat volné množství po předchozím spárování. Pokud jde
+o jiného dodavatele, rozdělte dodávku na řádky. Skutečné společné převzetí
+doložte číslem dodacího listu a zdůvodněním výjimky. Nesmí tím vzniknout
+rozpor s přiřazenou objednávkou. Po stornu původní vazby k 5. únoru je možné
+uvolněné množství znovu použít nejdříve 5. února. Lednové čerpání zůstane
+doložené původní vazbou.
+
+**Cenová sleva bez fyzické vratky**
+
+1. U přijatého dobropisu rozlište slevu z ceny a vrácené kusy. Při kombinaci
+   oddělte obě části do samostatných položek. Pro slevu nevystavujte výdejku.
+2. U zaúčtovaného dobropisu otevřete **Vypořádání dobropisu dodavatele →
+   Cenová sleva bez vratky**. Ověřte původní fakturu. U samostatného dobropisu
+   vyhledejte jednu nebo více faktur. Označte řádky příjemek na odpovídající
+   kartě od stejného dodavatele se shodným účtem pořízení a sazbou DPH.
+3. Automatické rozdělení používá zbývající pořizovací cenu po předchozích
+   slevách. Při volbě **Rozdělit částku ručně v Kč** vyplňte kladné částky.
+   Musí pokrýt celou položku. Při základech 300 a 700 Kč se sleva 100 Kč
+   automaticky rozdělí na 30 a 70 Kč.
+4. Uveďte den zjištění slevy, datum vypořádání a podklad. Ověřte období
+   opravy odpočtu podle [§ 74 ZDPH](https://www.zakonyprolidi.cz/cs/2004-235#p74).
+   Při odlišném měsíci zkontrolujte Knihu DPH a případnou potřebu opravy
+   podání. Datum účetního vypořádání tuto kontrolu nenahrazuje. Nevkládejte
+   DPH podruhé. Vypořádání ceny nemění daňové datum dobropisu.
+5. Otevřete **Náhled dopadu**. Příklad pro deset kusů po 100 Kč a čtyři
+   prodané kusy po slevě 100 Kč ukáže snížení hodnoty zásob o 60 Kč
+   na 540 Kč a snížení nákladu o 40 Kč na 360 Kč. Zbývá šest kusů.
+   Potvrďte po ověření rozpisu. Změní-li se mezitím podklady, načtěte
+   nový náhled. Před opravou zrušte vypořádání celé položky včetně všech
+   napojených příjemek. V historii zůstane původní zápis i storno.
+
+**Kontrola starších dokladů**
+
+V **Sklad → Sestavy → Kontrola starších dokladů** zadejte datum. Výběr
+začíná vždy 1. ledna zvoleného roku. U hospodářského roku prověřte samostatně
+obě kalendářní části. Pro tuto kontrolu zapněte vypořádání pořízení.
+Pro daňovou záložku zapněte také daňové posouzení zásob.
+
+- **Cenové opravy** ukážou uložený rozpis. U staršího zápisu bez rozpisu
+  zvolte **Porovnat pohyby**. Porovnejte evidovaný a dopočtený podíl
+  na skladě a účel dotčených výdejů. I při nule může být nesprávný nákladový
+  účet. Po ověření podkladů uveďte důvod a schvalte vytvoření návrhu v CSV.
+  Pokud nejde staré vazby jednoznačně obnovit, porovnejte příjemky, výdejky,
+  převody, kompletace a storna ručně.
+- **Měrné jednotky** porovnávají původní množství s přepočtem podle dnešního
+  číselníku a čerpáním faktury. Ověřte dodací list. U dokladu bez původního
+  poměru se rozdíl zobrazí také při uzávěrce jako MJ s číslem řádku.
+- **Daňové posouzení** slouží ke kontrole původního protokolu, nedaňové části
+  a DPH. Prověřte zvlášť pozdější změny ceny a náhrady. Uživatel s přístupem
+  k podáním může otevřít přiznání za období dokladu. Jde o výběr podle období,
+  přítomnost konkrétního dokladu v podání je potřeba ověřit.
+
+Kontrola ani export nic nepřeúčtují. Zvlášť posuďte změnu odhadu a významnou
+chybu minulých let. U původního dohadu uložte výsledek do jeho posouzení
+a připojte odpovídající doklady. Uzavřenou historii nepřepisujte.
 
 **Analytika podle skladu a druhu zásoby**
 
@@ -1052,7 +1122,19 @@ dodávku bez výnosu, vyúčtování bez odpovídajícího výdeje a chybějíc�
 dokladů. Například při prosincovém výdeji a lednové fakturaci doložte den
 předání a zkontrolujte výnos i náklad. Porovnejte účetní řádky včetně vratek,
 oprav a středisek. Rozdíl mezi marží faktury a účetním výsledkem může
-způsobit datum výdeje. Sestava ukazuje nejvýše 200 položek každé části.
+způsobit datum výdeje. Sestava je stránkovaná. Úplný export zahrnuje
+také řádky ze zbývajících stran. Uložte jeho otisk. Při změně podkladů
+nejprve načtěte aktuální sestavu a znovu ji ověřte.
+
+Při dodání deseti kusů a fakturaci čtyř zbývá prověřit šest kusů. Při ceně
+150 Kč za kus je to 900 Kč. Ověřte předání, jednotky a vratky. Podle dokladů
+připojte konkrétní řádek vydané faktury nebo doložený zápis časového rozlišení
+či dohadu (385 nebo 388), množství, částku u zápisu a podklad. Zrušení vazby
+vrátí nevyřešený rozdíl do kontroly. Výnos a datum plnění pro DPH ověřte
+samostatně. U prosincového prodeje s lednovým doúčtováním nákladu 80 Kč
+hledejte rozdíl v lednu s odkazem na původní výdej. Při stornu zkontrolujte
+oba pohyby i jejich čistý součet.
+
 Převod vlastnictví, cizí zboží, sady a nejednoznačné vazby prověřte jednotlivě.
 Kontrola neposouvá DUZP a nevystavuje fakturu. U položek označených jako
 orientační se vychází z aktuální podoby faktury. Také čísla a vazby dokladů
@@ -1064,6 +1146,80 @@ Na záložce **Kontrola zásob** stáhněte s právem číst přijaté faktury
 zápisy nad limitem náhledu, součty, analytiky, datum, verzi formátu a otisk
 otevřených položek. Uložte jej spolu s přehledem otevřených případů.
 Po změně dokladů vytvořte export znovu.
+
+**Manka, škody, úbytky, likvidace a dary**
+
+V nastavení firmy zapněte **Manka, škody, daňové posouzení a opravné položky**.
+V **Sklad → Sestavy → Daně a opravné položky → Posouzení výdejů** vyhledejte
+výdejku. Při různých důvodech vyřazení rozdělte výdej na samostatné doklady.
+Připravte podklady k dani z příjmů a samostatně rozhodněte o DPH.
+
+1. Uveďte skutečný důvod, průkazné podklady a rozhodná data. Pro normovaný
+   úbytek ověřte v **Normách úbytků** platnost normy, sklad, kartu, zbývající
+   limit a množství. Je-li v normě jen část, posuďte i zbytek. U náhrady
+   ověřte vazbu na zaúčtovanou částku. U pozdější náhrady doložte, jaká
+   část byla v minulém období skutečně vyloučena.
+2. U likvidace zapište příčinu, způsob, místo, den a čas, naložení se
+   zlikvidovanými zásobami, odpovědnou osobu a odkaz na protokol. U zboží
+   s omezením oběhu doložte splnění podmínek. Samotné prošlé datum na obalu
+   nepovažujte za úplný podklad. Ověřte [§ 24 odst. 2 písm. zg) ZDP](https://www.zakonyprolidi.cz/cs/1992-586#p24).
+3. U daru ověřte počet předávaných celků a hodnotu jednoho předmětu či celé
+   sady. U předmětu za 1 000 Kč nelze bez podkladu použít 500 Kč. Na hranici
+   500 Kč zkontrolujte i haléře a podmínky označení a spotřební daně podle
+   [§ 25 ZDP](https://www.zakonyprolidi.cz/cs/1992-586#p25). Pro DPH samostatně
+   rozlište obchodní vzorek, dárek v rámci ekonomické činnosti a pořízení
+   bez nároku na odpočet. U přiznané daně na výstupu ověřte doklad, částku
+   a datum podle [§ 13 ZDPH](https://www.zakonyprolidi.cz/cs/2004-235#p13).
+4. Před dokončením přiznání projděte i nevyřízená posouzení. Nepodložené
+   náklady na dotčené úbytky aplikace předběžně vyloučí. U doloženého manka
+   400 Kč s náhradou 350 Kč ve stejném období zkontrolujte nedaňových 50 Kč.
+   Zdražení o 80 Kč znamená přezkum 130 Kč. Ověřte rozdíl v podkladech
+   DPPO nebo DPFO, původní protokol a návaznou opravu. Nepřičítejte částku
+   podruhé jen proto, že nákladový účet je už označený jako nedaňový.
+   U DPPO porovnejte výsledek hospodaření na řádku 10, přičtení na řádku 40
+   a součet v tabulce A přílohy č. 1. Například při výnosu 100 010 Kč, plně
+   nedaňovém manku 400 Kč a souvisejícím nedaňovém nákladu DPH 84 Kč je
+   výsledek 99 526 Kč a přičtení 484 Kč. Bez jiných úprav je na řádku 200
+   opět 100 010 Kč. V návrzích k ručnímu přičtení zkontrolujte zbylé zápisy,
+   zejména pokud používáte vlastní nastavení daňovosti účtu 549.
+
+**Vyrovnání odpočtu u ztráty zásob**
+
+- Nejprve posuďte průkaznost zničení, ztráty nebo odcizení. Při použití
+  [§ 77 ZDPH](https://www.zakonyprolidi.cz/cs/2004-235#p77) ověřte den
+  zjištění, podklad rozhodnutí a příslušné období. U jednotlivých faktur
+  ověřte množství v původní i základní jednotce a již použitý podíl.
+  Při nejednoznačném původu zvolte **Náhradní metoda** jen s průkaznou
+  kalkulací a odůvodněním. Uložte její podklady spolu s protokolem.
+- Při souběhu poměru a krácení vyberte v přijaté faktuře **Poměrný odpočet**,
+  zadejte procento podle § 75 a výslovně zaškrtněte také koeficient podle § 76.
+  Volba se zobrazí u položky napojené na skladovou kartu při aktivním
+  daňovém posouzení zásob A. Platí pro celý doklad bez rozpisu alokací.
+  Zálohový koeficient nastavte pro daný rok před uložením. Samotná volba
+  kráceného odpočtu nepoužívá procento ze staršího poměrného nastavení.
+- Zkontrolujte původní daň, skutečně uplatněný odpočet, poměr podle § 75,
+  krácení podle § 76, dobropisy, případné opravy neuhrazených závazků
+  a obnovení odpočtu po úhradě podle [§ 74b](https://www.zakonyprolidi.cz/cs/2004-235#p74b).
+  Příklad pro 4 z 10 stejných kusů při původní dani 210 Kč a bez dalších oprav
+  dává při plném nároku 84 Kč, při poměru 60 % částku 50,40 Kč a při dalším
+  krácení 50 % částku 25,20 Kč. Při nulovém nároku není co vyrovnávat.
+- Před potvrzením porovnejte náhled s účtem 343 a Knihou DPH. Samotné
+  snížení odpočtu podle § 77 zkontrolujte se záporným znaménkem na řádku 45
+  přiznání, mimo kontrolní hlášení. Rozlišujte haléře v účetnictví a celé
+  koruny ve výsledném XML. Při krácení prověřte původní rok, koeficient
+  a roční vypořádání na řádcích 52 a 53. Již vypořádanou část nekráťte
+  znovu. Viz [metodika GFŘ k § 77](https://financnisprava.gov.cz/assets/cs/prilohy/d-seznam-dani/Informace-par77_ZDPH.pdf#page=11).
+- U plně nedaňového manka za 400 Kč s nedaňovým nákladem z vyrovnání
+  odpočtu 84 Kč ověřte celkem 484 Kč. U části s náhradou doložte samostatné
+  posouzení daňové uznatelnosti. Viz [stanovisko GFŘ ke KV 510](https://financnisprava.gov.cz/assets/cs/prilohy/d-prispevky-kv-kdp/zapis_KV_KDP_2018-01.pdf#page=5).
+- Získáte-li později důkaz o ztrátě po podání přiznání, použijte
+  **Přezkoumat vyrovnání po podání**. Zaznamenejte den, důvod a podklad.
+  Ověřte správný opravný postup, případné roční vypořádání a nezávisle
+  připravený účetní zápis. Zvolte **Připojit opravný zápis** a ověřte
+  rozdíl v dodatečném přiznání za původní období. Původní podání se zachová.
+  Dodatečné přiznání zkontrolujte a podejte samostatně. Pozdější dobropis,
+  změnu původního poměru, přechod mezi roky nebo starý zápis bez průkazného
+  rozpisu vždy samostatně prověřte s účetní.
 
 **Pracovní počátek a návrat k B**
 

@@ -139,23 +139,50 @@ final class VatLedgerService
 
         $result = [];
         foreach ($this->ledgerRows($supplierId, min($dates), max($dates), false, ['purchase' => $purchaseIds], true) as $row) {
-            if (($row['line_source'] ?? '') === 'purchase_item' && $row['deduction_vat_czk'] > 0) {
+            if (($row['line_source'] ?? '') === 'purchase_item') {
                 $result[$row['line_id']] = $row;
             }
         }
         return $result;
     }
 
+    public function stockSection77AnnualDifference(int $supplierId, int $year, int $finalPercent): ?float
+    {
+        if (!$this->db->hasTable('stock_tax_vat_sources')) return null;
+        $stmt = $this->db->pdo()->prepare("SELECT SUM(s.claimed_vat - GREATEST(0,ROUND(s.deduction_before_section76 * ? / 100, 2)
+                - COALESCE(CAST(JSON_VALUE(s.calculation,'$.section74b_part') AS DECIMAL(17,2)),0)))
+            FROM stock_tax_assessments a
+            JOIN stock_documents d ON d.supplier_id=a.supplier_id AND d.id=a.stock_document_id
+            JOIN stock_tax_vat_sources s ON s.supplier_id=a.supplier_id AND s.assessment_id=a.id
+            WHERE a.supplier_id=? AND a.vat_on BETWEEN ? AND ? AND a.vat_treatment='section77'
+                AND a.cancelled_at IS NULL AND d.status='posted' AND d.accounting_revision=a.accounting_revision
+                AND s.claim_on BETWEEN ? AND ? AND s.section76_final_percent IS NULL AND s.section76_provisional_percent IS NOT NULL");
+        $from = $year . '-01-01';
+        $to = $year . '-12-31';
+        $stmt->execute([$finalPercent, $supplierId, $from, $to, $from, $to]);
+        $difference = $stmt->fetchColumn();
+        return $difference === null ? null : (float) $difference;
+    }
+
     public function stockSection77Corrections(int $supplierId, string $start, string $end): array
     {
         if (!$this->db->hasTable('stock_tax_assessments')) return [];
-        $stmt = $this->db->pdo()->prepare("SELECT a.id, a.vat_on AS effective_on, -a.vat_amount AS amount, d.doc_number AS label,
-                a.vat_journal_entry_id
+        $query = "SELECT a.id, a.vat_on AS effective_on, -a.vat_amount AS amount, d.doc_number AS label,
+                a.vat_journal_entry_id, 'stock_section77' AS kind
             FROM stock_tax_assessments a JOIN stock_documents d ON d.id = a.stock_document_id AND d.supplier_id = a.supplier_id
-            WHERE a.supplier_id = ? AND a.vat_on BETWEEN ? AND ? AND a.vat_treatment = 'section77' AND a.cancelled_at IS NULL
-                AND d.status = 'posted' AND d.accounting_revision = a.accounting_revision
-            ORDER BY a.vat_on, a.id");
-        $stmt->execute([$supplierId, $start, $end]);
+            WHERE a.supplier_id = ? AND a.vat_on BETWEEN ? AND ? AND a.vat_treatment = 'section77' AND a.vat_amount>0 AND a.cancelled_at IS NULL
+                AND d.status = 'posted' AND d.accounting_revision = a.accounting_revision";
+        $params = [$supplierId, $start, $end];
+        if ($this->db->hasTable('stock_tax_vat_reviews')) {
+            $query .= " UNION ALL SELECT r.id,r.original_vat_on,r.approved_amount,d.doc_number,NULL,'stock_section77_restoration'
+                FROM stock_tax_vat_reviews r
+                JOIN stock_tax_assessments a ON a.supplier_id=r.supplier_id AND a.id=r.assessment_id AND a.cancelled_at IS NULL
+                JOIN stock_documents d ON d.id=a.stock_document_id AND d.supplier_id=a.supplier_id AND d.accounting_revision=a.accounting_revision
+                WHERE r.supplier_id=? AND r.original_vat_on BETWEEN ? AND ? AND r.approved_at IS NOT NULL AND d.status='posted'";
+            $params = [...$params, $supplierId, $start, $end];
+        }
+        $stmt = $this->db->pdo()->prepare($query . ' ORDER BY effective_on,id,kind');
+        $stmt->execute($params);
         return $stmt->fetchAll(\PDO::FETCH_ASSOC);
     }
 
@@ -1386,6 +1413,8 @@ final class VatLedgerService
         $amountLine = InvoiceItemKind::sqlAmountLine('i');
         $projectionVatColumn = $this->db->hasColumn('purchase_invoice_items', 'import_projection_vat_czk')
             ? 'i.import_projection_vat_czk' : 'NULL';
+        $combinedDeduction = $this->db->hasColumn('purchase_invoices', 'stock_vat_reduced')
+            ? "(pi.stock_vat_reduced = 1 AND pi.vat_deduction = 'proportional' AND pii.vat_deduction IS NULL)" : '0';
         // Práh základní/snížená sazba pro fallback klasifikaci — per rok období.
         // Viz fetchSales — rozhoduje ZÁKLADNÍ sazba, ne práh mezi buckety.
         $standardRate = $this->taxConstants->vatRateStandard((int) substr($start, 0, 4));
@@ -1479,6 +1508,7 @@ final class VatLedgerService
                    pi.reverse_charge AS rc_flag,
                    COALESCE(pii.vat_deduction, pi.vat_deduction) AS vat_deduction,
                    COALESCE(pii.vat_deduction_percent, pi.vat_deduction_percent) AS vat_deduction_percent,
+                   {$combinedDeduction} AS stock_vat_reduced,
                    c.company_name AS counterparty_name, {$dicExpr} AS counterparty_dic,
                    co.iso2 AS country_iso2, COALESCE(co.is_eu, 0) AS country_is_eu,
                    (CASE WHEN pii.is_fixed_asset = 1 OR pi.is_fixed_asset = 1 THEN 1 ELSE 0 END) AS is_fixed_asset,
@@ -1662,6 +1692,7 @@ final class VatLedgerService
         // §75 poměrný odpočet — u běžného přijatého plnění krátíme řádek odpočtu přímo.
         // U reverse charge musí primární samovyměření zůstat v plné výši (§108); procento
         // se použije až na zrcadlový odpočet (ř.43/44) v mapperu.
+        $vatBeforeSection75 = $vatRaw;
         $isPartialDeduction = false;
         $deductionRatio = 1.0;
         if ($source === 'purchase' && ($r['vat_deduction'] ?? 'full') === 'proportional') {
@@ -1685,7 +1716,7 @@ final class VatLedgerService
         // odpočet" a krácení koeficientem promítne až souhrnně na ř. 52/53.
         $primaryLine   = $clsf['dphdp3_line'] ?? null;
         $secondaryLine = $clsf['dphdp3_line_secondary'] ?? null;
-        if ($source === 'purchase' && ($r['vat_deduction'] ?? 'full') === 'reduced') {
+        if ($source === 'purchase' && (($r['vat_deduction'] ?? 'full') === 'reduced' || !empty($r['stock_vat_reduced']))) {
             $docLabel = $r['doc_number'] !== null && $r['doc_number'] !== ''
                 ? (string) $r['doc_number']
                 : '#' . (string) $r['invoice_id'];
@@ -1841,6 +1872,10 @@ final class VatLedgerService
             'code_estimated'        => !empty($r['code_estimated']),
             'vat_deduction_partial' => $isPartialDeduction,
             'vat_deduction_none'    => $isDeductionNone,
+            'section75_percent'     => $deductionRatio * 100,
+            'vat_before_section75_czk' => $isPartialDeduction && !$rcSelfAssess
+                ? round((float) ($projectionVatCzk ?? $sourceVatCzk ?? ($vatBeforeSection75 * $rate)), 2)
+                : $vatCzk,
             'vat_rate'              => $vatRate,
             'currency'              => (string) $r['currency'],
             'base_czk'              => $baseCzk,

@@ -9,6 +9,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\AccountingSupplierSettingsRepository;
+use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Stock\StockAccountingFeatures;
 use MyInvoice\Service\Stock\StockAccountingMethod;
@@ -24,6 +25,7 @@ final class StockTaxGuard
         private readonly AccountingSupplierSettingsRepository $settings,
         private readonly PostingService $posting,
         private readonly FiledVatPeriodLookup $filedVat,
+        private readonly TaxSubmissionRepository $submissions,
     ) {}
 
     public function transaction(int $supplierId, callable $work): mixed
@@ -80,9 +82,23 @@ final class StockTaxGuard
         return $period;
     }
 
+    public function isVatFiled(int $supplierId, string $date, bool $currentRead = false): bool
+    {
+        return $this->filedVat->describe($supplierId, $date, includeOss: false, currentRead: $currentRead) !== null;
+    }
+
+    public function hasFiledVatReturn(int $supplierId, string $date, bool $currentRead = false): bool
+    {
+        $year = (int) substr($date, 0, 4);
+        $month = (int) substr($date, 5, 2);
+        $variants = ['B','O','D','E'];
+        return $this->submissions->findLatestForPeriod($supplierId, 'dphdp3', $year, $month, null, $variants, $currentRead) !== null
+            || $this->submissions->findLatestForPeriod($supplierId, 'dphdp3', $year, null, (int) ceil($month / 3), $variants, $currentRead) !== null;
+    }
+
     public function assertVatOpen(int $supplierId, string $date): void
     {
-        if ($this->filedVat->describe($supplierId, $date, includeOss: false, currentRead: true) !== null) {
+        if ($this->isVatFiled($supplierId, $date, true)) {
             throw new StockException('stock_tax_vat_period_filed', 'Za toto období už bylo podáno přiznání k DPH nebo kontrolní hlášení. Korekci řešte ve spolupráci s účetní v dodatečném podání.', 409);
         }
     }
@@ -118,7 +134,7 @@ final class StockTaxGuard
 
     public static function compensationInUse(Connection $db, int $supplierId, int $entryId): bool
     {
-        foreach (['stock_tax_assessments' => 'active_compensation_id', 'stock_tax_recoveries' => 'active_journal_entry_id'] as $table => $column) {
+        foreach (['stock_tax_assessments' => 'active_compensation_id', 'stock_tax_recoveries' => 'active_journal_entry_id', 'stock_tax_vat_reviews' => 'journal_entry_id'] as $table => $column) {
             if (!$db->hasTable($table)) continue;
             $stmt = $db->pdo()->prepare("SELECT id FROM $table WHERE supplier_id=? AND $column=? LOCK IN SHARE MODE");
             $stmt->execute([$supplierId, $entryId]);

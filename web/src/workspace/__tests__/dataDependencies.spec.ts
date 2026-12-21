@@ -17,7 +17,7 @@ function routePaths(routes: RouteRecordRaw[], prefix = ''): string[] {
 describe('závislosti dat mezi okny', () => {
   it('zachová rozpracované formuláře způsobu A a automatické obnovování běžných sestav', () => {
     expect(windowDataProfile('/stock/reports').mode).toBe('auto')
-    for (const tab of ['reconciliation', 'tax', 'fulfillment']) {
+    for (const tab of ['reconciliation', 'tax', 'fulfillment', 'review']) {
       const path = '/stock/reports?accounting_tab=' + tab
       expect(windowDataProfile(path).mode).toBe('manual')
       expect(affected(path, '/stock/fulfillment/cases')).toBe(true)

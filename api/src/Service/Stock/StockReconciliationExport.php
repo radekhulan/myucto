@@ -17,7 +17,8 @@ final class StockReconciliationExport
         $file = fopen('php://temp', 'w+b');
         fwrite($file, "\xEF\xBB\xBF");
         fputcsv($file, ['Verze', 'Firma ID', 'Ke dni', 'Kontrola', 'Účet', 'Datum dokladu', 'Doklad', 'Skladový doklad ID',
-            'Přijatá faktura ID', 'Sklad Kč', 'Účetnictví Kč', 'Rozdíl Kč', 'Aktuální stav Kč', 'Otisk položek'], ';', '"', '');
+            'Přijatá faktura ID', 'Sklad Kč', 'Účetnictví Kč', 'Rozdíl Kč', 'Aktuální stav Kč', 'Otisk položek',
+            'Sklad', 'Karta', 'Množství', 'Brutto Kč', 'Opravná položka Kč', 'Netto Kč', 'Stav opravné položky'], ';', '"', '');
         $money = static fn ($value) => $value === null ? '' : number_format((float) $value, 2, ',', '');
         $write = static function (string $kind, array $row) use ($file, $date, $supplierId, $money): void {
             fputcsv($file, [
@@ -25,12 +26,23 @@ final class StockReconciliationExport
                 $row['entry_date'] ?? $row['doc_date'] ?? '', CsvWriter::safe($row['document_no'] ?? $row['doc_number'] ?? ''),
                 $row['document_id'] ?? $row['id'] ?? '', $row['purchase_invoice_id'] ?? '', $money($row['stock'] ?? null),
                 $money($row['book'] ?? $row['balance'] ?? null), $money($row['difference'] ?? null),
-                $money($row['current_stock'] ?? null), $row['review_fingerprint'] ?? '',
+                $money($row['current_stock'] ?? null), $row['review_fingerprint'] ?? '', CsvWriter::safe($row['warehouse'] ?? ''),
+                CsvWriter::safe($row['sku'] ?? ''), $row['quantity'] ?? '', $money($row['gross'] ?? null),
+                $money($row['correction'] ?? null), $money($row['net'] ?? null), $row['status'] ?? '',
+
             ], ';', '"', '');
         };
         $report = $this->reports->report($supplierId, $period, $date, export: static function (string $kind, array $row) use ($write): void {
-            $write($kind === 'missing' ? 'Chybějící zápis' : 'Pořízení k prověření', $row);
+            $write(match ($kind) {
+                'missing' => 'Chybějící zápis',
+                'allowance' => 'Opravná položka',
+                default => 'Pořízení k prověření',
+            }, $row + ['account' => $row['account_code'] ?? $row['code'] ?? '']);
         });
+        foreach ($report['allowances']['accounts'] as $code => $row) {
+            $write('Účty opravných položek', ['account' => $code, 'stock' => $row['register']] + $row);
+        }
+        $write('Celkem zásoby brutto, korekce a netto', $report['allowances']);
         foreach ($report['pending'] as $code => $amount) $write('Zůstatek pořízení', ['code' => $code, 'book' => $amount]);
         foreach ($report['analytics'] as $row) $write('Analytika', $row);
         foreach ($report['rows'] as $row) $write('Syntetika', $row);

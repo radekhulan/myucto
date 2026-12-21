@@ -104,6 +104,8 @@ final class StockLedgerReader
             FROM stock_dated_cost_parts p
             JOIN stock_dated_cost_adjustments a ON a.supplier_id = p.supplier_id AND a.id = p.adjustment_id
             WHERE p.supplier_id = ? AND p.entry_date <= ? AND p.stock_item_id IN ({$in}) AND p.amount <> 0{$datedWarehouse}
+            GROUP BY p.stock_item_id, p.warehouse_id, p.adjustment_id, p.source_line_id, p.entry_date, a.booked_at
+            HAVING SUM(p.amount) <> 0
         ) x ORDER BY item_id, wh, doc_date, booked_at, document_id, line_no, line_id");
         $stmt->execute($params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -161,7 +163,9 @@ final class StockLedgerReader
             JOIN stock_dated_cost_adjustments a ON a.supplier_id = p.supplier_id AND a.id = p.adjustment_id
             JOIN stock_items si ON si.supplier_id = p.supplier_id AND si.id = p.stock_item_id
             WHERE p.supplier_id = ? AND p.stock_item_id = ? AND p.warehouse_id = ? AND p.entry_date <= ? AND p.amount <> 0
-            {$datedWhere} ORDER BY doc_date, booked_at, document_id, line_no, line_id LIMIT {$limit}");
+            {$datedWhere} GROUP BY p.stock_item_id, p.warehouse_id, p.adjustment_id, p.source_line_id, p.entry_date, a.booked_at, si.sku, si.name
+            HAVING SUM(p.amount) <> 0
+            ORDER BY doc_date, booked_at, document_id, line_no, line_id LIMIT {$limit}");
         $dated->execute($datedParams);
         $adjustments = $dated->fetchAll(PDO::FETCH_ASSOC);
         if ($adjustments === []) {
@@ -176,7 +180,7 @@ final class StockLedgerReader
     {
         return "p.source_line_id AS line_id, -CAST(p.adjustment_id AS SIGNED) AS document_id, 'valuation_adjustment' AS doc_type,
             'posted' AS status, p.entry_date AS doc_date, a.booked_at, 0 AS line_no, '0.000' AS qty, '0.000000' AS unit_cost,
-            p.amount AS value_total, '0.00' AS extra_cost, 0 AS uses_book_fifo, 1 AS direction, 0 AS is_reversal";
+            SUM(p.amount) AS value_total, '0.00' AS extra_cost, 0 AS uses_book_fifo, 1 AS direction, 0 AS is_reversal";
     }
 
     public function stream(int $supplierId, int $warehouseId, int $itemId, string $date, ?string $afterDate = null): \Generator

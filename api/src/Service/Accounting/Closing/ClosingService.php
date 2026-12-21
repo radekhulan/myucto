@@ -331,6 +331,10 @@ final class ClosingService
             : null;
 
         $prevOk = $prev === null || AccountingPeriodStatus::isClosed((string) $prev['status']);
+        $methodA = StockAccountingMethod::isA($this->db->pdo(), $supplierId, (string) $period['ends_on']);
+        $acquisitionPrecheck = $methodA && $this->stockStepRequired($supplierId)
+            && in_array($period['status'], ['open', 'closing'], true)
+            ? $this->stockReconciliation->acquisitionPrecheck($supplierId, $period) : null;
         $requiredPreClose = $this->preCloseStepKeys($supplierId, $period);
         $preCloseDone = $this->stepsComplete($steps, $requiredPreClose);
         $incomeTaxStale = $this->incomeTaxStale($steps);
@@ -372,7 +376,9 @@ final class ClosingService
             'steps' => $stepList,
             'previous_period' => $prev,
             'next_period' => $next,
-            'can_start' => $period['status'] === 'open' && $prevOk,
+            'can_start' => $period['status'] === 'open' && $prevOk
+                && empty($acquisitionPrecheck['import_running']) && empty($acquisitionPrecheck['pending']),
+            'stock_acquisition_precheck' => $acquisitionPrecheck,
             'precheck_stale' => $this->precheckStale($supplierId, $period, $steps),
             // Rok uzavřel už původní systém (převod dat s uzávěrkovými zápisy bez source_id).
             // Průvodce pak nic neúčtuje znovu a dimenze roku jsou kvůli převzaté uzávěrce zmrazené.
@@ -388,7 +394,7 @@ final class ClosingService
             'taken_over_residual_accounts' => $takenOverResidual,
             'income_tax_stale' => $incomeTaxStale,
             'stock_step_required' => in_array('stock', $requiredPreClose, true),
-            'stock_method' => StockAccountingMethod::isA($this->db->pdo(), $supplierId, (string) $period['ends_on']) ? 'A' : 'B',
+            'stock_method' => $methodA ? 'A' : 'B',
             'depreciation_step_required' => in_array('depreciation', $requiredPreClose, true),
             'can_open_next' => AccountingPeriodStatus::isClosed((string) $period['status'])
                 && $steps['close_books']['status'] === 'done'
@@ -816,6 +822,12 @@ final class ClosingService
                     422,
                 );
             }
+            if ($this->stockStepRequired($supplierId) && StockAccountingMethod::isA($this->db->pdo(), $supplierId, (string) $period['ends_on'], true)) {
+                $acquisition = $this->stockReconciliation->acquisitionPrecheck($supplierId, $period, true);
+                if ($acquisition['import_running'] || $acquisition['pending'] !== []) {
+                    throw new ClosingException('stock_acquisition_precheck', 'Před zahájením uzávěrky dokončete kontrolu zásob a vypořádejte zůstatky účtů pořízení.', 422, $acquisition);
+                }
+            }
             // Potvrzení kroku Časové rozlišení z přerušené uzávěrky nemá zápis (přerušit jde jen
             // bez uzávěrkových zápisů) a platilo pro tehdejší doklady. Mezitím zaúčtovaný doklad
             // s obdobím přes rozvahový den by jinak prošel bez odkladu: krok se vrací k potvrzení.
@@ -851,6 +863,12 @@ final class ClosingService
                     'closing_entries_exist',
                     'Existují zaúčtované závěrkové zápisy — nejprve proveď revert kroků (R12).',
                 );
+            }
+            if (StockAccountingMethod::isA($this->db->pdo(), $supplierId, (string) $period['ends_on'], true)) {
+                $stockStep = $this->stepsMap($supplierId, $periodId)['stock'];
+                if ($stockStep['status'] === 'done') {
+                    $this->closing->upsertStep($supplierId, $periodId, 'stock', 'pending', null, null, $meta['user_id'] ?? null);
+                }
             }
             $this->casStatus($supplierId, $periodId, 'open', $rowVersion, $meta);
             $this->audit($supplierId, 'accounting.closing_aborted', $periodId, [], $meta);
@@ -1454,12 +1472,19 @@ final class ClosingService
             if (StockAccountingMethod::isA($this->db->pdo(), $supplierId, $endsOn, true)) {
                 $report = $this->stockReconciliation->checked($supplierId, $period);
                 $note = trim((string) $reviewNote);
-                if ($report['review_fingerprint'] !== null && (mb_strlen($note) < 10 || mb_strlen($note) > 1000)) {
+                $allowances = $report['allowances'];
+                $needsNote = $report['review_fingerprint'] !== null || $allowances['review_count'] > 0;
+                if ($allowances['review_count'] > 0 && (mb_strlen($note) < 10 || mb_strlen($note) > 1000)) {
+                    throw new ClosingException('stock_allowance_review_required', 'Doložte posouzení opravných položek po výdeji, vrácení nebo stornu v rozsahu 10 až 1 000 znaků.', 422);
+                }
+                if ($needsNote && (mb_strlen($note) < 10 || mb_strlen($note) > 1000)) {
                     throw new ClosingException('stock_review_required', 'Na účtech pořízení zůstaly vzájemně vyrovnané položky bez přímé vazby. Ověřte je v sestavě Kontrola způsobu A a popište jejich vypořádání (10 až 1 000 znaků).', 409);
                 }
                 $payload = [
                     'review_fingerprint' => $report['review_fingerprint'],
-                    'review_note' => $report['review_fingerprint'] === null ? null : $note,
+                    'review_note' => $needsNote ? $note : null,
+                    'allowance_fingerprint' => $allowances['fingerprint'],
+                    'allowance_totals' => array_intersect_key($allowances, array_flip(['gross', 'correction', 'net'])),
                     'method' => 'A', 'totals' => $report['totals'], 'rows' => $report['rows'],
                     'entry_ids' => [], 'warnings' => [], 'ran_at' => date('Y-m-d H:i:s'),
                 ] + StockValuationMethod::field($valuationMethod);
@@ -5716,6 +5741,9 @@ final class ClosingService
                 $review = $this->stepsMap($supplierId, $periodId, true)['stock']['payload'] ?? [];
                 if ($stock['review_fingerprint'] !== ($review['review_fingerprint'] ?? null)) {
                     throw new ClosingException('stock_review_stale', 'Vypořádání účtů pořízení se změnilo. Zopakujte kontrolu zásob.', 409);
+                }
+                if ($stock['allowances']['fingerprint'] !== ($review['allowance_fingerprint'] ?? null)) {
+                    throw new ClosingException('stock_allowance_review_stale', 'Podklady k opravným položkám se změnily. Zopakujte kontrolu zásob.', 422);
                 }
             }
             $taxAssessment = $this->nonprofitTaxAssessment->closingCheck($supplierId, $periodId, true);

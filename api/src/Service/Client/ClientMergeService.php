@@ -94,6 +94,8 @@ final class ClientMergeService
         'small_assets.vendor_client_id' => ['mode' => self::MOVE],
         'stock_item_customer_prices.client_id' => ['mode' => self::MOVE, 'unique' => [['stock_item_id', 'currency_code']], 'conflict' => self::KEEP_TARGET],
         'stock_item_vendors.client_id' => ['mode' => self::MOVE, 'unique' => [['stock_item_id']], 'conflict' => self::KEEP_TARGET],
+        'stock_purchase_matches.vendor_id' => ['mode' => self::MOVE],
+        'stock_return_matches.vendor_id' => ['mode' => self::MOVE],
         'stock_receipt_import_profiles.vendor_id' => ['mode' => self::MOVE],
         'tax_related_party_adjustments.client_id' => ['mode' => self::MOVE],
         'unit_charge_parties.client_id' => ['mode' => self::BLOCK],

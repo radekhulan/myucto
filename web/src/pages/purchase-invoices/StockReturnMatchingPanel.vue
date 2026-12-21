@@ -10,6 +10,7 @@ import { btnFilledSm, btnOutlineSm } from '@/components/ui/buttonStyles'
 import TabIcon from '@/components/ui/TabIcon.vue'
 import DateInput from '@/components/ui/DateInput.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import StockPriceCreditPanel from './StockPriceCreditPanel.vue'
 import LocalTabs from '@/components/ui/LocalTabs.vue'
 
 interface Line {
@@ -20,6 +21,7 @@ interface Line {
 }
 interface Amounts { stock_amount: string; credit_amount: string; difference: string }
 interface Match extends Amounts {
+  partner_evidence?: string | null
   id: number
   stock_document_id: number
   doc_number: string
@@ -33,7 +35,7 @@ interface Detail {
   enabled: boolean
   credit_entry_date: string | null
   items: (Line & { description: string })[]
-  returns: (Line & { doc_number: string; name: string; doc_date: string })[]
+  returns: (Line & { partner_name?: string | null; doc_number: string; name: string; doc_date: string })[]
   matches: Match[]
 }
 interface Preview extends Amounts {
@@ -48,7 +50,8 @@ const path = computed(() => `/purchase-invoices/${props.invoiceId}/stock-return-
 const detail = ref<Detail>()
 const busy = ref(false)
 const error = ref('')
-const tab = ref<'link' | 'history'>('link')
+const evidence = ref('')
+const tab = ref<'link' | 'history' | 'price'>('link')
 const number = ref('')
 const searched = ref(false)
 const item = ref<number | null>(null)
@@ -65,6 +68,7 @@ const returnLine = computed(() => choices.value.find(r => Number(r.id) === sourc
 const minimum = computed(() => [detail.value?.credit_entry_date ?? '', returnLine.value?.doc_date ?? ''].sort().at(-1)!)
 const tabs = computed(() => [
   ...(props.canWrite && detail.value?.enabled && detail.value.items.length ? [{ key: 'link', label: t('stock.return_match.link'), icon: 'box' } as const] : []),
+  ...(detail.value?.enabled ? [{ key: 'price', label: t('stock.price_credit.title'), icon: 'coin' } as const] : []),
   { key: 'history', label: t('stock.return_match.history'), icon: 'book' },
 ] as const)
 let requestId = ''
@@ -87,7 +91,7 @@ async function load(search = false) {
     if (request !== generation) return
     detail.value = data
     searched.value = search
-    if (!data.enabled || !props.canWrite || !data.items.length) tab.value = 'history'
+    if (!data.enabled || (tab.value === 'link' && (!props.canWrite || !data.items.length))) tab.value = data.enabled && !data.items.length ? 'price' : 'history'
   } catch (e) {
     if (request === generation) error.value = apiErrorMessage(e)
   } finally {
@@ -106,16 +110,17 @@ watch(() => props.invoiceId, () => {
 }, { immediate: true })
 watch([number, item], () => { source.value = null; searched.value = false })
 watch(source, () => {
+  evidence.value = ''
   const line = returnLine.value
   quantity.value = line && invoiceLine.value ? String(Math.min(Number(line.remaining_qty), Number(invoiceLine.value.remaining_qty))) : ''
   date.value = line ? minimum.value : ''
 })
-watch([source, item, quantity, date], () => { preview.value = undefined; requestId = '' })
+watch([source, item, quantity, date, evidence], () => { preview.value = undefined; requestId = '' })
 
 async function submit() {
   if (busy.value || !props.canWrite || !invoiceLine.value || !returnLine.value || !date.value || !quantity.value) return
   const destination = path.value
-  const payload = { purchase_invoice_item_id: item.value, stock_document_line_id: source.value, quantity: quantity.value.replace(',', '.'), entry_date: date.value }
+  const payload = { purchase_invoice_item_id: item.value, stock_document_line_id: source.value, quantity: quantity.value.replace(',', '.'), entry_date: date.value, partner_evidence: evidence.value.trim() || undefined }
   busy.value = true
   error.value = ''
   try {
@@ -190,11 +195,14 @@ async function reverse() {
             <select v-model="source" required class="form-select min-w-0">
               <option :value="null" disabled>{{ t('stock.purchase_match.choose') }}</option>
               <option v-for="r in choices" :key="r.id" :value="Number(r.id)">
-                {{ r.doc_number }} · {{ formatDate(r.doc_date) }} · {{ r.name }} · {{ formatNumber(Number(r.remaining_qty), { maximumFractionDigits: 3 }) }} · {{ formatMoney(Number(r.remaining_value), 'CZK') }}
+                {{ r.doc_number }} {{ r.partner_name }} · {{ formatDate(r.doc_date) }} · {{ r.name }} · {{ formatNumber(Number(r.remaining_qty), { maximumFractionDigits: 3 }) }} · {{ formatMoney(Number(r.remaining_value), 'CZK') }}
               </option>
             </select>
           </label>
           <template v-if="returnLine">
+            <label class="grid gap-1 sm:col-span-2">{{ t('stock.price_credit.partner') }}
+              <input v-model="evidence" class="form-input" maxlength="500" />
+            </label>
             <label class="grid gap-1">
               {{ t('stock.purchase_match.quantity') }}
               <input v-model="quantity" class="form-input" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,3})?" required />
@@ -217,11 +225,13 @@ async function reverse() {
           </template>
         </fieldset>
       </form>
+      <StockPriceCreditPanel v-else-if="tab === 'price'" :key="invoiceId" :invoice-id="invoiceId" :can-write="canWrite" @changed="load()" />
       <div v-else class="divide-y divide-neutral-200">
         <p v-if="!detail.matches.length" class="py-3 text-neutral-500">{{ t('stock.return_match.no_history') }}</p>
         <article v-for="row in detail.matches" :key="row.id" class="space-y-2 py-3">
           <RouterLink :to="`/stock/documents/${row.stock_document_id}`" class="font-medium text-primary-700 underline">{{ row.doc_number }}</RouterLink>
           <p>{{ formatDate(row.entry_date) }} · {{ formatNumber(Number(row.quantity), { maximumFractionDigits: 3 }) }} · {{ amounts(row) }}</p>
+          <p v-if="row.partner_evidence">{{ row.partner_evidence }}</p>
           <div v-if="row.journal_entry_id" class="flex flex-wrap gap-3">
             <RouterLink v-for="entry in [row.journal_entry_id, row.reversal_entry_id].filter(Boolean)" :key="String(entry)"
               :to="{ name: 'accounting-journal', query: { entry_id: entry } }" class="text-primary-700 underline">

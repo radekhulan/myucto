@@ -67,6 +67,7 @@ final class StockPurchaseMatchingAction
                 is_string($body['expected_difference'] ?? null) ? $body['expected_difference'] : null,
                 is_string($body['expected_impact'] ?? null) ? $body['expected_impact'] : null,
                 ($body['correction_date'] ?? '') === '' ? null : $body['correction_date'],
+                is_string($body['partner_evidence'] ?? null) ? $body['partner_evidence'] : null,
             ), 201);
         } catch (StockException $e) {
             return $this->error($response, $e);

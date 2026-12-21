@@ -284,6 +284,9 @@ final class ChangePurchaseInvoiceVatTreatmentAction
         if (PurchaseVatTreatment::deductionKey($newMode, $newPercent) !== PurchaseVatTreatment::deductionKey($oldMode, $oldPercent)) {
             $header['vat_deduction'] = $newMode;
             $header['vat_deduction_percent'] = $newPercent;
+            if (!empty($existing['stock_vat_reduced']) && $newMode !== 'proportional') {
+                $header['stock_vat_reduced'] = 0;
+            }
         }
 
         if (array_key_exists('vat_classification_code', $body)) {

@@ -488,10 +488,16 @@ final class StockReceiptService
             static fn (array $r): array => ['stock_item_id' => (int) ($r['stock_item_id'] ?? $r['matched_stock_item_id'] ?? 0), 'unit' => $r['unit']],
             $rows,
         ));
+        $posted = $stockA ? (new StockAcquisitionInvoiceRows($this->db, $this->units))->posted($supplierId, $piId) : [];
         foreach ($rows as $index => &$r) {
             $r['id']            = (int) $r['id'];
             $r['stock_item_id'] = $r['stock_item_id'] !== null ? (int) $r['stock_item_id'] : null;
             $r['purchase_order_line_id'] = $r['purchase_order_line_id'] !== null ? (int) $r['purchase_order_line_id'] : null;
+            $snapshot = $posted[$r['id']] ?? null;
+            if ($snapshot !== null && $snapshot['stock_item_id'] === $r['stock_item_id']) {
+                $r['base_quantity'] = $snapshot['base_quantity'];
+                continue;
+            }
             $r['base_quantity'] = ($r['stock_item_id'] ?? $r['matched_stock_item_id']) !== null
                 ? StockUnitConverter::applyRatio((string) $r['quantity'], $ratios[$index]['numerator'], $ratios[$index]['denominator'])
                 : (string) $r['quantity'];

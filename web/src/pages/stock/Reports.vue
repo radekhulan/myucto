@@ -24,6 +24,7 @@ import FifoMarginSummary from '@/components/stock/FifoMarginSummary.vue'
 import TabIcon from '@/components/ui/TabIcon.vue'
 import type { StockFeatures } from '@/api/settings'
 const StockReconciliationPanel = defineAsyncComponent(() => import('@/components/stock/StockReconciliationPanel.vue'))
+const StockHistoricalReviewPanel = defineAsyncComponent(() => import('@/components/stock/StockHistoricalReviewPanel.vue'))
 const StockTaxPanel = defineAsyncComponent(() => import('@/components/stock/StockTaxPanel.vue'))
 const StockDeliveryPanel = defineAsyncComponent(() => import('@/components/stock/StockDeliveryPanel.vue'))
 import StockValuationMethodBadge from '@/components/stock/StockValuationMethodBadge.vue'
@@ -36,16 +37,21 @@ const route = useRoute()
 const router = useRouter()
 
 type ReportTab = 'status' | 'valuation' | 'trend' | 'sales'
-type ExtraTab = 'reconciliation' | 'tax' | 'fulfillment'
+type ExtraTab = 'review' | 'reconciliation' | 'tax' | 'fulfillment'
 const extra = ref<ExtraTab>()
 const features = ref<StockFeatures>()
 const initialDate = computed(() => typeof route.query.reconciliation === 'string' ? route.query.reconciliation : undefined)
+const initialSection = computed(() => {
+  const section = route.query.reconciliation_section
+  return section === 'sources' || section === 'cases' ? section : undefined
+})
 const nav = computed(() => [
   { id: 'status', icon: 'warehouse', label: 'stock.reports.tab_status' },
   { id: 'valuation', icon: 'coin', label: 'stock.reports.tab_valuation' },
   { id: 'trend', icon: 'chart', label: 'stock.reports.tab_trend' },
   { id: 'sales', icon: 'doc', label: 'stock.reports.tab_sales', hide: !canSeeSales.value },
   { id: 'reconciliation', icon: 'book', label: 'stock.perpetual.check', hide: !features.value },
+  { id: 'review', icon: 'search', label: 'stock.purchase_review.title', hide: !features.value?.settlements || !auth.canRead('purchase_invoices') },
   { id: 'tax', icon: 'deduction', label: 'stock.reports.tab_tax', hide: !features.value?.tax },
   { id: 'fulfillment', icon: 'box', label: 'stock.reports.tab_fulfillment', hide: !features.value?.fulfillment },
 ] as const)
@@ -67,7 +73,7 @@ async function options() {
     if (extra.value && !visibleTabs.value.some(row => row.id === extra.value)) extra.value = undefined
     if (!selectedByUser && features.value) {
       const requested = route.query.accounting_tab
-      if ((requested === 'tax' && features.value.tax) || (requested === 'fulfillment' && features.value.fulfillment)
+      if ((requested === 'review' && features.value.settlements && auth.canRead('purchase_invoices')) || (requested === 'tax' && features.value.tax) || (requested === 'fulfillment' && features.value.fulfillment)
         || requested === 'reconciliation') extra.value = requested
       else if (initialDate.value) extra.value = 'reconciliation'
     }
@@ -83,7 +89,7 @@ watch(() => suppliers.currentSupplierId, () => { selectedByUser = false; extra.v
 onActivated(() => { if (optionsRequest) void options() })
 function choose(id: ReportTab | ExtraTab) {
   selectedByUser = true
-  if (id === 'reconciliation' || id === 'tax' || id === 'fulfillment') {
+  if (id === 'review' || id === 'reconciliation' || id === 'tax' || id === 'fulfillment') {
     clearValuationTimer()
     ++valuationGeneration
     void abandonTrend()
@@ -93,7 +99,7 @@ function choose(id: ReportTab | ExtraTab) {
   }
   extra.value = undefined
   if (route.query.accounting_tab || initialDate.value) {
-    void router.replace({ query: { ...route.query, accounting_tab: undefined, reconciliation: undefined } })
+    void router.replace({ query: { ...route.query, accounting_tab: undefined, reconciliation: undefined, reconciliation_section: undefined } })
   }
   selectTab(id)
 }
@@ -548,7 +554,8 @@ const valuationMethod = computed(() => {
     </nav>
     <div id="stock-report-panel" role="tabpanel" :aria-labelledby="'stock-report-' + (extra ?? tab)">
     <StockReconciliationPanel v-if="extra === 'reconciliation' && features" :key="suppliers.currentSupplierId"
-      :initial-date="initialDate" :settlements="features.settlements" />
+      :initial-date="initialDate" :initial-section="initialSection" :settlements="features.settlements" :tax="features.tax" />
+    <StockHistoricalReviewPanel v-else-if="extra === 'review' && features?.settlements" :key="suppliers.currentSupplierId" :initial-date="initialDate" :tax="features.tax" />
     <StockTaxPanel v-else-if="extra === 'tax' && features?.tax" :key="suppliers.currentSupplierId" :initial-date="initialDate" />
     <StockDeliveryPanel v-else-if="extra === 'fulfillment' && features?.fulfillment" :key="suppliers.currentSupplierId" />
     <template v-else>

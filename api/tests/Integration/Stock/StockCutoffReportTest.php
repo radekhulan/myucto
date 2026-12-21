@@ -13,6 +13,7 @@ use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Stock\StockCutoffReport;
+use MyInvoice\Service\Stock\StockCutoffExport;
 use MyInvoice\Service\Stock\StockException;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response;
@@ -91,7 +92,9 @@ final class StockCutoffReportTest extends StockTestCase
         self::assertSame('200.00', $yearEnd['costs'][0]['amount']);
         self::assertSame('debit', $yearEnd['costs'][0]['side']);
         $next = $report->report($sid, '2100-01-04');
-        self::assertSame([], $next['exceptions']);
+        self::assertCount(1, $next['exceptions']);
+        self::assertSame('invoiced_without_issue', $next['exceptions'][0]['kind']);
+        self::assertEquals(1, $next['exceptions'][0]['quantity']);
         self::assertSame($return['id'], $next['costs'][0]['document_id']);
         self::assertSame('100.00', $next['costs'][0]['amount']);
         self::assertSame('credit', $next['costs'][0]['side']);
@@ -187,4 +190,73 @@ final class StockCutoffReportTest extends StockTestCase
         self::assertSame('current_invoice', $posted[$late]['evidence']);
         self::assertEquals(5, $posted[$late]['quantity']);
     }
+    public function testPageBoundariesAndCompleteExportShareCountTotalsAndFingerprint(): void
+    {
+        $sid = $this->createSupplier('double_entry');
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET accounting_enabled = 1, stock_method = 'A' WHERE id = ?")->execute([$sid]);
+        $pdo->prepare("INSERT INTO stock_accounting_methods (supplier_id, starts_on, method) VALUES (?, '2099-01-01', 'A')")->execute([$sid]);
+        $period = $this->container->get(AccountingPeriodRepository::class)->create($sid, 2099, '2099-01-01', '2099-12-31');
+        $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($sid, '2099-01-01');
+        $warehouse = $this->warehouse($sid);
+        $card = $this->item($sid, '=1+2');
+        $date = '2099-12-31';
+        $report = $this->container->get(StockCutoffReport::class);
+        $previousSize = 0;
+        $firstFingerprint = null;
+        foreach ([199, 200, 201, 1001] as $size) {
+            $pdo->prepare("INSERT INTO stock_documents
+                (supplier_id, warehouse_id, doc_type, doc_number, doc_date, status, accounting_purpose, description)
+                SELECT ?, ?, 'issue', CONCAT('PAGE-', seq), ?, 'posted', 'sale', 'Paginace přelomu'
+                FROM seq_1_to_1001 WHERE seq > ? AND seq <= ?")->execute([$sid, $warehouse, $date, $previousSize, $size]);
+            $pdo->prepare("INSERT INTO stock_document_lines (supplier_id, document_id, stock_item_id, doc_date, line_no, qty, value_total)
+                SELECT d.supplier_id, d.id, ?, d.doc_date, 1, 1, 10.00 FROM stock_documents d
+                LEFT JOIN stock_document_lines l ON l.supplier_id = d.supplier_id AND l.document_id = d.id
+                WHERE d.supplier_id = ? AND d.doc_date = ? AND l.id IS NULL")->execute([$card, $sid, $date]);
+            $pdo->prepare("INSERT INTO journal_entries (supplier_id, period_id, source_type, source_id, entry_date, posted_at)
+                SELECT d.supplier_id, ?, 'stock', d.id, d.doc_date, NOW()
+                FROM stock_documents d WHERE d.supplier_id = ? AND d.doc_date = ? AND d.journal_entry_id IS NULL")
+                ->execute([$period, $sid, $date]);
+            $pdo->prepare("INSERT INTO journal_entry_lines (supplier_id, entry_id, account_id, line_no, amount, side, line_text)
+                SELECT d.supplier_id, e.id, a.id, IF(a.account_code = '504', 1, 2), 10,
+                    IF(a.account_code = '504', 'debit', 'credit'), 'stock.line.1:test'
+                FROM stock_documents d JOIN journal_entries e ON e.supplier_id = d.supplier_id AND e.source_type = 'stock' AND e.source_id = d.id
+                JOIN chart_of_accounts a ON a.supplier_id = d.supplier_id AND a.account_code IN ('504', '132')
+                WHERE d.supplier_id = ? AND d.doc_date = ? AND d.journal_entry_id IS NULL")->execute([$sid, $date]);
+            $pdo->prepare("UPDATE stock_documents d JOIN journal_entries e ON e.supplier_id = d.supplier_id AND e.source_type = 'stock' AND e.source_id = d.id
+                SET d.journal_entry_id = e.id WHERE d.supplier_id = ? AND d.doc_date = ? AND d.journal_entry_id IS NULL")->execute([$sid, $date]);
+            $page = $report->report($sid, $date);
+            self::assertSame($size, $page['exceptions_count']);
+            self::assertSame($size, $page['costs_count']);
+            self::assertSame($size > 200, $page['has_more']);
+            self::assertSame($size * 10 . '.00', $page['cost_total']);
+            self::assertNotSame($firstFingerprint, $page['fingerprint']);
+            $firstFingerprint = $page['fingerprint'];
+            $seen = ['exceptions' => [], 'costs' => []];
+            $pageNumber = 1;
+            do {
+                foreach ($seen as $section => $ids) {
+                    self::assertCount(min(200, $size - ($pageNumber - 1) * 200), $page[$section]);
+                    array_push($seen[$section], ...array_column($page[$section], 'document_id'));
+                }
+                if (!$page['has_more']) break;
+                ++$pageNumber;
+                $page = $report->report($sid, $date, $pageNumber, $pageNumber, $firstFingerprint);
+            } while (true);
+            self::assertSame($seen['exceptions'], $seen['costs']);
+            self::assertCount($size, array_unique($seen['costs']));
+            $csv = (string) (new StockCutoffExport($report))->csv($sid, $date, $firstFingerprint, true);
+            self::assertSame($size, substr_count($csv, "\nexceptions;"));
+            self::assertSame($size, substr_count($csv, "\ncosts;"));
+            self::assertStringContainsString('cost_total;' . $page['cost_total'], $csv);
+            self::assertStringContainsString('fingerprint;' . $firstFingerprint, $csv);
+            self::assertStringContainsString(";'=1+2;", $csv);
+            $previousSize = $size;
+        }
+
+        $pdo->prepare('UPDATE stock_items SET name = ? WHERE supplier_id = ? AND id = ?')->execute(['Změněná karta', $sid, $card]);
+        $this->expectExceptionMessage('Podklady sestavy se změnily');
+        $report->report($sid, $date, 2, 1, $firstFingerprint);
+    }
+
 }

@@ -126,6 +126,7 @@ export interface AcquisitionReviewContext {
 
 export interface AcquisitionDetail {
   case: AcquisitionCase
+  decision_period?: { id: number | null; status: string | null; locked: boolean }
   events: AcquisitionEvent[]
   release_candidates: AcquisitionProof[]
   review_context: AcquisitionReviewContext | null

@@ -32556,7 +32556,8 @@ paths:
         Dodatečné vypořádání do otevřeného období vyžaduje u A zapnuté vypořádání pořízení,
         oprávnění k účtování a potvrzený náhled z aplikace. Náhled je dostupný jen v uživatelské relaci.
         Vyžaduje relaci nebo token s plným zápisem a práva zápisu ke skladovým dokladům i do účetnictví.
-        Nahradí uložený rozpis a přepočítá účetní cenu navazujících skladových pohybů.
+        Nahradí uložený rozpis. U datované opravy uloží rozdělení ceny na skladovou hodnotu a účely
+        navazujících výdejů k datu opravy, včetně kompletace a vratek.
       requestBody:
         required: true
         content:
@@ -32597,7 +32598,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Doklad se změnil, náklad nelze upravit nebo navazující pohyby zasahují do uzavřeného období.
+          description: Doklad se změnil, náklad nelze upravit, navazující pohyby zasahují do uzavřeného období, původ zásob nelze doložit (`stock_dated_cost_lineage`) nebo by vznikla záporná hodnota zásob (`stock_negative_value`).
         '422':
           description: Neplatný token verze nebo rozpis vedlejších nákladů.
   /api/v1/stock/documents/{id}/post:
@@ -33116,6 +33117,7 @@ paths:
                   items: { type: array, items: { type: object } }
                   missing: { type: array, items: { type: object } }
                   has_more: { type: boolean }
+                  allowances: { $ref: '#/components/schemas/StockAllowanceReconciliation' }
         '403': { description: Chybí oprávnění nebo souhlas s integrací. }
         '409': { description: Probíhá import nebo export CSV mimo období způsobu A. }
         '422': { description: Neplatné datum nebo chybějící období. }
@@ -33125,52 +33127,40 @@ paths:
     get:
       tags: [Stock]
       summary: Kontrola výdejů, výnosů a nákladů na přelomu období
-      description: Čtecí sestava vyžaduje způsob A, zapnuté uzávěrkové případy, povolení účetních údajů v integracích a čtení skladu, účetnictví i vydaných faktur. Částky skutečného deníku jsou v Kč. Zjištění založená na aktuálních položkách vydaných faktur mají příznak current_invoice a jejich výsledek se může po změně faktury lišit.
+      description: Čtecí sestava vyžaduje způsob A, zapnuté uzávěrkové případy, povolení účetních údajů v integracích a čtení skladu, účetnictví i vydaných faktur. Částky skutečného deníku jsou v Kč. Stránky i CSV pracují nad stejně seřazenými řádky. Při změně podkladů od načtení první strany vrátí požadavek s původním otiskem chybu stock_cutoff_changed.
       parameters:
         - in: query
           name: date
           required: true
           schema: { type: string, format: date }
+        - in: query
+          name: exceptions_page
+          schema: { type: integer, minimum: 1, maximum: 10000000, default: 1 }
+        - in: query
+          name: costs_page
+          schema: { type: integer, minimum: 1, maximum: 10000000, default: 1 }
+        - in: query
+          name: fingerprint
+          description: Otisk celé sestavy vrácený na první stránce. Pošlete jej při změně strany nebo při exportu pro ověření shody výběru.
+          schema: { type: string, pattern: '^[a-f0-9]{64}$' }
+        - in: query
+          name: format
+          schema: { type: string, enum: [json, csv], default: json }
+        - in: query
+          name: lang
+          description: Jazyk záhlaví CSV.
+          schema: { type: string, enum: [cs, en], default: cs }
       responses:
         '200':
           description: Časové nesoulady a nákladové zápisy od počátku období k datu
           content:
             application/json:
-              schema:
-                type: object
-                required: [as_of, starts_on, exceptions, costs, has_more]
-                properties:
-                  as_of: { type: string, format: date }
-                  starts_on: { type: string, format: date }
-                  exceptions:
-                    type: array
-                    items:
-                      type: object
-                      required: [kind, evidence]
-                      properties:
-                        kind: { type: string, enum: [missing_link, ambiguous_link, delivered_without_revenue, invoiced_without_issue] }
-                        evidence:
-                          type: string
-                          enum: [stock_and_journal, current_invoice]
-                          description: Zjištění ze skladového pohybu a deníku nebo orientační porovnání s aktuálními fakturačními položkami. Údaje a odkazy faktur se načítají z aktuálních záznamů.
-                        document_id: { type: [integer, 'null'] }
-                        invoice_id: { type: [integer, 'null'] }
-                        quantity: { type: [string, 'null'] }
-                  costs:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        document_id: { type: integer }
-                        journal_entry_id: { type: [integer, 'null'] }
-                        account_code: { type: [string, 'null'] }
-                        side: { type: [string, 'null'], enum: [debit, credit, null] }
-                        amount: { type: [string, 'null'] }
-                        dimensions: { type: array, items: { type: object } }
-                  has_more: { type: boolean }
+              schema: { $ref: '#/components/schemas/StockCutoffReport' }
+            text/csv:
+              schema: { type: string, format: binary }
         '403': { description: Nedostatečné oprávnění. }
-        '409': { description: Sestava je pro firmu nebo datum nedostupná. }
-        '422': { description: Neplatné datum nebo chybějící účetní období. }
+        '409': { description: Sestava je nedostupná nebo se podklady oproti zadanému otisku změnily. }
+        '422': { description: Neplatný parametr nebo chybějící účetní období. }
   /api/v1/stock/reports/status:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -45583,6 +45573,93 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
   schemas:
+    StockAllowanceReconciliation:
+      type: object
+      required: [gross, correction, net, accounts, rows, count, blocking, review_count]
+      properties:
+        gross: { type: number }
+        correction: { type: number }
+        net: { type: number }
+        count: { type: integer }
+        blocking: { type: integer }
+        review_count: { type: integer }
+        accounts:
+          type: [object, array]
+          additionalProperties:
+            type: object
+            properties:
+              book: { type: number }
+              register: { type: number }
+              difference: { type: number }
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              stock_item_id: { type: integer }
+              warehouse_id: { type: integer }
+              account_code: { type: string }
+              sku: { type: string }
+              gross: { type: string }
+              correction: { type: string }
+              net: { type: string }
+              quantity: { type: string }
+              suggested_release: { type: [string, 'null'] }
+              status: { type: string, enum: [ok, journal_mismatch, release, exceeds_value, reassess] }
+    StockCutoffReport:
+      type: object
+      required: [as_of, starts_on, exceptions, costs, exceptions_page, costs_page, exceptions_count, costs_count, page_size, cost_total, fingerprint, has_more]
+      properties:
+        as_of: { type: string, format: date }
+        starts_on: { type: string, format: date }
+        exceptions_page: { type: integer }
+        costs_page: { type: integer }
+        exceptions_count: { type: integer }
+        costs_count: { type: integer }
+        page_size: { type: integer }
+        cost_total: { type: string, description: Čistý náklad ze všech stránek v Kč. }
+        fingerprint: { type: string }
+        has_more: { type: boolean }
+        exceptions:
+          type: array
+          items:
+            type: object
+            required: [kind, evidence, stock_item_id]
+            properties:
+              kind: { type: string, enum: [missing_link, ambiguous_link, delivered_without_revenue, invoiced_without_issue, unit_unverified] }
+              evidence:
+                type: string
+                enum: [stock_and_journal, current_invoice]
+                description: Skladový pohyb a deník nebo orientační porovnání s aktuálními fakturačními položkami.
+              document_id: { type: [integer, 'null'] }
+              stock_item_id: { type: integer }
+              stock_line_id: { type: [integer, 'null'] }
+              stock_line_no: { type: [integer, 'null'] }
+              invoice_id: { type: [integer, 'null'] }
+              invoice_line_id: { type: [integer, 'null'] }
+              invoice_date: { type: [string, 'null'], format: date }
+              revenue_date: { type: [string, 'null'], format: date }
+              quantity: { type: [string, 'null'] }
+              value_to_review: { type: [string, 'null'] }
+              currency: { type: [string, 'null'] }
+        costs:
+          type: array
+          items:
+            type: object
+            properties:
+              document_id: { type: integer }
+              entry_date: { type: string, format: date }
+              journal_entry_id: { type: [integer, 'null'] }
+              journal_line_id: { type: [integer, 'null'] }
+              account_code: { type: [string, 'null'] }
+              cost_kind: { type: string, enum: [movement, reversal, dated_adjustment, dated_reversal] }
+              side: { type: [string, 'null'], enum: [debit, credit, null] }
+              amount: { type: [string, 'null'] }
+              dimensions: { type: array, items: { type: object } }
+              related_documents: { type: array, items: { type: object } }
+              source_count: { type: integer }
+              original_line_id: { type: [integer, 'null'] }
+              reverses_entry_id: { type: [integer, 'null'] }
     OpeningBalanceXlsxRow:
       type: object
       required: [account_code, side, amount]
@@ -65672,6 +65749,7 @@ components:
             Nárok na odpočet DPH. `none` = faktura NEvstupuje do Knihy DPH ani do
             DPHDP3 / KH (jen účetní náklad). `proportional` = krácený / poměrný odpočet
             (§75) — odpočet (základ i daň) se zkrátí o `vat_deduction_percent`.
+        stock_vat_reduced: { type: boolean, default: false, description: "U poměrného odpočtu se použije také roční koeficient podle § 76." }
         vat_deduction_percent:
           type: number
           format: float
@@ -66212,6 +66290,7 @@ components:
         status: { type: string, enum: [draft, received], description: "Jen POST: `received` doklad po založení přijme přechodem stavu (viz POST /api/v1/purchase-invoices)." }
         vat_deduction: { type: string, enum: [full, none, proportional, reduced], default: full, description: "Nárok na odpočet DPH (none → mimo Knihu DPH/DPHDP3/KH; proportional → poměrný §75; reduced → krácený §76)." }
         vat_deduction_percent: { type: number, format: float, minimum: 0, maximum: 100, default: 100, description: "Procento odpočtu pro proportional (§75)." }
+        stock_vat_reduced: { type: boolean, default: false, description: "Použít i § 76 pro proportional. Jen způsob A se zapnutým daňovým posouzením, bez rozpisu alokací." }
         tax_deductible: { type: boolean, default: true, description: "Daňová uznatelnost pro daň z příjmů (nezávislé na DPH)." }
         is_fixed_asset:
           type: boolean

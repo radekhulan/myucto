@@ -10,6 +10,8 @@ final class StockVapAccountingReplay
     private array $issues = [];
     private array $assemblyValues = [];
 
+    private array $lastReturns = [];
+
     public function __construct(array $opening)
     {
         foreach ($opening as $row) {
@@ -21,6 +23,7 @@ final class StockVapAccountingReplay
 
     public function apply(array $row, ?array $returnSources, bool $fixed): int
     {
+        $this->lastReturns = [];
         $pool = $row['warehouse_id'] . ':' . $row['stock_item_id'];
         $qty = StockValuation::qtyToT($row['qty']);
         $value = StockValuation::valueToC($row['value_total']);
@@ -66,6 +69,21 @@ final class StockVapAccountingReplay
         return $value;
     }
 
+    public function adjustIssueValue(int $line, int $amount): void
+    {
+        if (isset($this->issues[$line]) && $this->issues[$line]['quantity_t'] > 0) {
+            if ($this->issues[$line]['value_c'] + $amount < 0) {
+                throw new StockException('stock_negative_value', 'Úprava ocenění by vytvořila zápornou hodnotu vratky.', 409);
+            }
+            $this->issues[$line]['value_c'] += $amount;
+        }
+    }
+
+    public function lastReturns(): array
+    {
+        return $this->lastReturns;
+    }
+
     public function adjustValue(int $warehouse, int $item, int $amount): void
     {
         $pool = $warehouse . ':' . $item;
@@ -105,6 +123,7 @@ final class StockVapAccountingReplay
             $this->issues[$source] = ['item' => $item, 'quantity_t' => $part['qtyT'], 'value_c' => $part['valueC']];
             $quantity -= $take;
             $value += $part['lineValueC'];
+            $this->lastReturns[$source] = ['quantity_t' => $take, 'value_c' => $part['lineValueC']];
             if ($quantity === 0) {
                 return $value;
             }

@@ -474,6 +474,7 @@ export interface PurchaseInvoice {
   vat_deduction: VatDeduction
   /** Procento odpočtu při vat_deduction='proportional' (§75 poměrný; 0–100, default 100). */
   vat_deduction_percent: number
+  stock_vat_reduced?: boolean
   /** Daňová uznatelnost nákladu pro daň z příjmů (DPFO/DPPO). */
   tax_deductible: boolean
   language: 'cs' | 'en'
@@ -807,6 +808,7 @@ export interface PurchaseInvoicePayload {
   vendor_is_vat_payer?: boolean
   vat_deduction?: VatDeduction
   vat_deduction_percent?: number
+  stock_vat_reduced?: boolean
   tax_deductible?: boolean
   language?: 'cs' | 'en'
   note_above_items?: string | null
