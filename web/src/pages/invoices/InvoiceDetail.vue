@@ -59,7 +59,7 @@ import { useNumberingTemplateToast } from '@/composables/useNumberingTemplateToa
 import BillingRecap from '@/components/work-reports/BillingRecap.vue'
 import WorkReportModal from '@/components/modals/WorkReportModal.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
-import { documentActionGroups, prioritizeBankMatch } from '@/components/ui/actionGroups'
+import { documentActionGroups, prioritizeAfterPayment } from '@/components/ui/actionGroups'
 import { useCompanyMessageContextActions } from '@/composables/useCompanyMessageContextActions'
 import { offsetRoute } from '@/components/accounting/offsetLink'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
@@ -2784,7 +2784,9 @@ const invoiceActions = computed<ActionItem[]>(() => {
       show: isAdmin.value && canDeletePermission && (inv.status === 'cancelled' || (inv.invoice_type === 'cancellation' && !!inv.parent_invoice_id)),
       disabled: b, loading: busy.value === 'delete', run: deleteInvoice },
   ]
-  const ordered = inv.status !== 'paid' ? prioritizeBankMatch(actions, ['mark-paid', 'eet-accept']) : actions
+  const firstSend = inv.invoice_type === 'invoice' && inv.status === 'issued' && !inv.sent_at && canSend && !inv.calendar_id
+  const ordered = inv.status === 'paid' ? actions
+    : prioritizeAfterPayment(actions, ['mark-paid', 'eet-accept'], firstSend ? 'send' : 'bank-match')
   if (isCalendar.value && !isDraft.value) return [...ordered.filter(a => ISSUED_CALENDAR_ACTIONS.has(a.key)), ...messageActions.value]
   if (inv.calendar_id) return [...ordered.filter(a => !CALENDAR_DOCUMENT_HIDDEN_ACTIONS.has(a.key)), ...messageActions.value]
   return [...ordered, ...messageActions.value]

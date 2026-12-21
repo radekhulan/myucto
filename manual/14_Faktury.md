@@ -484,6 +484,11 @@ Jak oba stavy vznikají a co s každým z nich dělat, popisuje
 
 ### 14.11.5 Stavy faktur
 
+V detailu vystavené faktury najdete před prvním odesláním **Odeslat klientovi**
+mezi třemi hlavními tlačítky. **Spárovat s bankou** je při zaplněné liště
+v nabídce **Další akce → Platby a párování**. Po odeslání dostane u neuhrazené
+faktury přednost párování s bankou. Nabídka závisí na vašich oprávněních.
+
 <!-- cols: 24 40 36 -->
 | Stav | Význam | Co lze udělat |
 |---|---|---|

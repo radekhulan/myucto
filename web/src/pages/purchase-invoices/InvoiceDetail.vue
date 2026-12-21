@@ -37,7 +37,7 @@ import { apiErrorMessage } from '@/api/errors'
 import { draftDeletionLockedForClient } from '@/api/locks'
 import { useCompanyMessageContextActions } from '@/composables/useCompanyMessageContextActions'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
-import { documentActionGroups, prioritizeBankMatch } from '@/components/ui/actionGroups'
+import { documentActionGroups, prioritizeAfterPayment } from '@/components/ui/actionGroups'
 import { offsetRoute } from '@/components/accounting/offsetLink'
 import { ICONS, btnFilledSm, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import LockedBadge from '@/components/ui/LockedBadge.vue'
@@ -1182,7 +1182,7 @@ const purchaseActions = computed<ActionItem[]>(() => {
   items.push({ key: 'force-delete', label: t('purchase_invoice.force_delete'), icon: 'trash', tier: 'destructive', variant: 'danger',
     show: canForceDelete.value, title: t('purchase_invoice.confirm.force_delete_warning') as string, run: forceDelete })
 
-  const ordered = inv.status !== 'paid' ? prioritizeBankMatch(items, []) : items
+  const ordered = inv.status !== 'paid' ? prioritizeAfterPayment(items, [], 'bank-match') : items
   return [...ordered, ...messageActions.value]
 })
 useWindowTitle(

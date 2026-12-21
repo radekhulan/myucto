@@ -16,16 +16,10 @@ export function documentActionGroups(t: (key: string) => string) {
 
 const isShown = (a: ActionItem) => a.show === undefined || !!a.show
 
-/**
- * U neuhrazeného dokladu stojí „Spárovat s bankou“ hned za hlavní akcí úhrady, před úpravou
- * a odesláním. Jinak ji limit tlačítek v hlavičce (`desktop-inline`) u správce odsune do „…“,
- * protože místo zaberou Upravit vystavenou / Upravit (force).
- * Je-li úhrada jen sekundární akcí (primární je upomínka), předběhne úpravu spolu s párováním.
- */
-export function prioritizeBankMatch(actions: ActionItem[], paymentKeys: readonly string[]): ActionItem[] {
-  const bankMatch = actions.find(a => a.key === 'bank-match')
-  if (!bankMatch || !isShown(bankMatch)) return actions
+export function prioritizeAfterPayment(actions: ActionItem[], paymentKeys: readonly string[], key: 'send' | 'bank-match'): ActionItem[] {
+  const next = actions.find(a => a.key === key)
+  if (!next || !isShown(next)) return actions
   const payments = actions.filter(a => paymentKeys.includes(a.key) && isShown(a) && (a.tier ?? 'secondary') === 'secondary')
-  const lead = [...payments, bankMatch]
+  const lead = [...payments, next]
   return [...lead, ...actions.filter(a => !lead.includes(a))]
 }

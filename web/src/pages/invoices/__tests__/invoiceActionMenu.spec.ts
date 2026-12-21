@@ -118,6 +118,7 @@ describe('nabídka akcí detailu vydané faktury', () => {
     m.invoice.status = 'sent'
     m.invoice.invoice_type = 'invoice'
     m.invoice.due_date = '2099-12-31'
+    delete m.invoice.sent_at
     delete m.invoice.locked
     m.listPayments.mockReset().mockResolvedValue({ payments: [], bank_transactions: [] })
     document.body.innerHTML = ''
@@ -152,7 +153,29 @@ describe('nabídka akcí detailu vydané faktury', () => {
     expect(inline).toEqual(expected)
   })
 
-  // Párování s bankou nesmí u neuhrazeného dokladu spadnout do „…“ za Upravit vystavenou a Odeslat.
+  it.each([
+    ['2099-12-31', ['invoice.mark_paid', 'invoice.send_to_client', 'invoice.edit_admin', '']],
+    ['2020-01-01', ['invoice.send_reminder', 'invoice.mark_paid', 'invoice.send_to_client', '']],
+  ])('před prvním odesláním má klient přednost před bankou (splatnost %s)', async (due, expected) => {
+    m.invoice.status = 'issued'
+    m.invoice.sent_at = null
+    m.invoice.due_date = due
+    m.writable.add('bank.match')
+    m.writable.add('invoices.reminder')
+    const { inline, buttons } = await renderedMenu(await invoiceActions())
+    expect(inline).toEqual(expected)
+    expect(buttons).toContain('bank.invoice_match.action')
+  })
+
+  it.each(['sent_at', 'permission'])('při zaznamenaném odeslání nebo bez oprávnění zůstává párování v liště (%s)', async mode => {
+    m.invoice.status = 'issued'
+    if (mode === 'sent_at') m.invoice.sent_at = '2026-10-01 09:00:00'
+    else m.writable.delete('invoices.send')
+    m.writable.add('bank.match')
+    const { inline } = await renderedMenu(await invoiceActions())
+    expect(inline).toEqual(['invoice.mark_paid', 'bank.invoice_match.action', 'invoice.edit_admin', ''])
+  })
+
   it.each([
     ['sent', '2099-12-31', ['invoice.mark_paid', 'bank.invoice_match.action', 'invoice.edit_admin', '']],
     ['sent', '2020-01-01', ['invoice.send_reminder', 'invoice.mark_paid', 'bank.invoice_match.action', '']],
