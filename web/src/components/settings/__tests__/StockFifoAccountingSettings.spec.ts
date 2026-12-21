@@ -178,6 +178,20 @@ describe('StockFifoAccountingSettings', () => {
     expect(wrapper.emitted('activated')).toBeUndefined()
   })
 
+  it('shows the inactive status with and without activation rights until a start date is saved', async () => {
+    const wrapper = render()
+    const status = '[data-test="stock-fifo-accounting-inactive"]'
+    expect(wrapper.get(status).text()).toBe('stock.settings.fifo_accounting.inactive')
+    expect(wrapper.find('form').exists()).toBe(true)
+    await wrapper.setProps({ canActivate: false })
+    expect(wrapper.get(status).text()).toBe('stock.settings.fifo_accounting.inactive')
+    expect(wrapper.find('form').exists()).toBe(false)
+    await wrapper.setProps({ effectiveFrom: '2027-07-01' })
+    expect(wrapper.find(status).exists()).toBe(false)
+    await wrapper.setProps({ effectiveFrom: '2026-07-01' })
+    expect(wrapper.find(status).exists()).toBe(false)
+  })
+
   it('uses the recorded method even when edit rights are unavailable', async () => {
     const wrapper = render({ canActivate: false })
     expect(wrapper.find('form').exists()).toBe(false)

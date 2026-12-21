@@ -78,7 +78,11 @@ async function activate() {
 
 <template>
   <div class="space-y-2 border-t border-neutral-200 pt-3" data-test="stock-fifo-settings">
-    <h3 class="text-sm font-medium text-neutral-800">{{ t('stock.settings.fifo.title') }}</h3>
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <h3 class="text-sm font-medium text-neutral-800">{{ t('stock.settings.fifo.title') }}</h3>
+      <span v-if="!effectiveFrom" class="rounded-md bg-neutral-100 px-2.5 py-1 text-xs font-medium text-neutral-700"
+        data-test="stock-fifo-inactive">{{ t('stock.settings.fifo.inactive') }}</span>
+    </div>
     <p class="text-xs text-neutral-500">{{ t('stock.settings.fifo.hint') }}</p>
     <div v-if="effectiveFrom" class="flex flex-wrap items-center gap-x-3 gap-y-1">
       <p class="inline-flex items-center gap-1.5 rounded-md bg-primary-50 px-2.5 py-1 text-xs font-medium text-primary-700"
@@ -126,7 +130,6 @@ async function activate() {
     <p v-else-if="canActivate && !stockSaved" class="text-xs text-neutral-500">
       {{ t('stock.settings.fifo.save_stock_first') }}
     </p>
-    <p v-else class="text-xs text-neutral-500">{{ t('stock.settings.fifo.inactive') }}</p>
     <p v-if="error" role="alert" class="text-xs text-danger-700" data-test="stock-fifo-error">{{ error }}</p>
 
     <ConfirmDialog v-if="confirmation"

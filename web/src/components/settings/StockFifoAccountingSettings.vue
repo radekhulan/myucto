@@ -144,7 +144,11 @@ async function activate() {
 
 <template>
   <div class="space-y-2 border-t border-neutral-200 pt-3" data-test="stock-fifo-accounting">
-    <h3 class="text-sm font-medium text-neutral-800">{{ t('stock.settings.fifo_accounting.title') }}</h3>
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <h3 class="text-sm font-medium text-neutral-800">{{ t('stock.settings.fifo_accounting.title') }}</h3>
+      <span v-if="!effectiveFrom" class="rounded-md bg-neutral-100 px-2.5 py-1 text-xs font-medium text-neutral-700"
+        data-test="stock-fifo-accounting-inactive">{{ t('stock.settings.fifo_accounting.inactive') }}</span>
+    </div>
     <p class="text-xs text-neutral-500">{{ t('stock.settings.fifo_accounting.hint') }}</p>
     <p v-if="effectiveFrom" class="inline-flex max-w-full items-center gap-1.5 rounded-md bg-primary-50 px-2.5 py-1 text-xs font-medium text-primary-700"
       data-test="stock-fifo-accounting-active">
@@ -232,8 +236,8 @@ async function activate() {
         </button>
       </section>
     </template>
-    <p v-else class="text-xs text-neutral-500">
-      {{ t(canActivate ? 'stock.settings.fifo.save_stock_first' : 'stock.settings.fifo_accounting.inactive') }}
+    <p v-else-if="canActivate && !stockSaved" class="text-xs text-neutral-500">
+      {{ t('stock.settings.fifo.save_stock_first') }}
     </p>
     <p v-if="error" role="alert" class="text-xs text-danger-700">{{ error }}</p>
     <ul v-if="activationBlockers.length" class="list-disc space-y-1 pl-4 text-xs text-warning-700"

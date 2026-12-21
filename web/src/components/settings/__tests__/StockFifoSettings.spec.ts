@@ -28,6 +28,20 @@ beforeEach(() => {
 })
 
 describe('StockFifoSettings', () => {
+  it('shows the inactive status with and without activation rights until a start date is saved', async () => {
+    const wrapper = render()
+    const status = '[data-test="stock-fifo-inactive"]'
+    expect(wrapper.get(status).text()).toBe('stock.settings.fifo.inactive')
+    expect(wrapper.find('form').exists()).toBe(true)
+    await wrapper.setProps({ canActivate: false })
+    expect(wrapper.get(status).text()).toBe('stock.settings.fifo.inactive')
+    expect(wrapper.find('form').exists()).toBe(false)
+    await wrapper.setProps({ effectiveFrom: '2027-07-01' })
+    expect(wrapper.find(status).exists()).toBe(false)
+    await wrapper.setProps({ effectiveFrom: '2026-07-01' })
+    expect(wrapper.find(status).exists()).toBe(false)
+  })
+
   it('explains a past date under the field', async () => {
     const wrapper = render()
     expect(wrapper.find('[data-test="stock-fifo-date-error"]').exists()).toBe(false)
