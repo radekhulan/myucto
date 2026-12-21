@@ -2961,7 +2961,8 @@ expedice. Koncept lze měnit, částky řádků a součet se přepočítávají 
 Potvrzení uloží neměnný snapshot odběratele, cen, slev, měny, kurzu, režimu cen s DPH
 a skladových komponent a potom atomicky rezervuje dostupné množství na konkrétním skladu. Politika **Vše, nebo nic** potvrzení při
 nedostatku odmítne. Politika **Povolit částečnou rezervaci** rezervuje dostupnou část
-a objednávku zařadí do fronty nedostatků.
+a objednávku zařadí do fronty nedostatků. Neuložené změny konceptu se při potvrzení
+nejdřív uloží.
 
 Po doplnění skladu použijte na detailu objednávky **Rezervovat zbývající množství**.
 Akce přidá pouze dosud chybějící rezervaci. Existující vychystání rozšíří o nové
