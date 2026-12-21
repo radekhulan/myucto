@@ -180,6 +180,29 @@ final class CreditRefundAllocation
         return max(0.0, round(abs((float) $amountToPay) - $allocatedAmount, 2));
     }
 
+    /**
+     * SQL protějšek {@see purchaseRemaining()} nad aliasem přijatého dokladu: zbytek vratky
+     * v měně dokladu pro výběr kandidátů jedním dotazem (návrhy sloučené vratky). Zápis
+     * alokace dál jde přes {@see allocatePurchase()}, který zbytek přepočítá pod zámkem.
+     */
+    public static function purchaseRemainingSql(string $alias, int $excludeTransactionId = 0): string
+    {
+        if (preg_match('/^[a-z_][a-z0-9_]*$/D', $alias) !== 1) {
+            throw new \InvalidArgumentException('Neplatný alias.');
+        }
+        $allocated = PurchaseSettledExpr::bankAmountSql('crpm', 'crbt', 'crbs', 'crpi', 'crdc');
+        $exclude = $excludeTransactionId > 0 ? ' AND crpm.bank_transaction_id <> ' . $excludeTransactionId : '';
+
+        return "GREATEST(0, ROUND(ABS(COALESCE({$alias}.amount_to_pay, {$alias}.total_with_vat, 0) + COALESCE({$alias}.rounding, 0))
+                - COALESCE((SELECT SUM(CASE WHEN -({$allocated}) > 0 THEN -({$allocated}) ELSE 0 END)
+                              FROM payment_matches crpm
+                              JOIN purchase_invoices crpi ON crpi.id = crpm.purchase_invoice_id AND crpi.supplier_id = crpm.supplier_id
+                         LEFT JOIN bank_transactions crbt ON crbt.id = crpm.bank_transaction_id
+                         LEFT JOIN bank_statements crbs ON crbs.id = crbt.statement_id
+                         LEFT JOIN currencies crdc ON crdc.id = crpi.currency_id
+                             WHERE crpm.supplier_id = {$alias}.supplier_id AND crpm.purchase_invoice_id = {$alias}.id{$exclude}), 0), 2))";
+    }
+
     private static function remaining(
         PDO $pdo,
         string $table,

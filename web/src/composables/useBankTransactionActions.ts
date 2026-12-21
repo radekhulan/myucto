@@ -128,6 +128,15 @@ export function useBankTransactionActions(opts: {
     return !!matchCtx.value && canMatchDocument(matchCtx.value.amount < 0 ? 'purchase_invoice' : 'invoice')
   }
 
+  /** Návrh sloučené úhrady z přijatých dokladů: odchozí platba, nebo vratka více přijatých dobropisů. */
+  function isPurchaseSuggestion(s: SplitSuggestion): boolean {
+    return s.document_type ? s.document_type === 'purchase_invoice' : (matchCtx.value?.amount ?? 0) < 0
+  }
+
+  function canMatchSuggestion(s: SplitSuggestion): boolean {
+    return !!matchCtx.value && canMatchDocument(isPurchaseSuggestion(s) ? 'purchase_invoice' : 'invoice')
+  }
+
   function canRunDetailAction(tx: BankTransaction, action: BankDetailAction): boolean {
     if (tx.resolution === 'payroll' || tx.posting?.payroll_matched) return false
     if (tx.resolution === 'membership' || tx.matched_membership_claims?.length) return false
@@ -502,16 +511,21 @@ export function useBankTransactionActions(opts: {
     anchorInvoiceId.value = null
     anchorOptions.value = []
     anchorSelected.value = null
-    if (tx.amount !== 0 && (!useAuthStore().isClientRole || useAuthStore().canRead(tx.amount > 0 ? 'invoices' : 'purchase_invoices'))) loadSplitSuggestions(tx, 7)
+    // Příchozí platba nabízí i sloučenou vratku přijatých dobropisů, stačí tedy číst jedno z obojího.
+    const auth = useAuthStore()
+    if (tx.amount !== 0 && (!auth.isClientRole || auth.canRead(tx.amount > 0 ? 'invoices' : 'purchase_invoices')
+      || (tx.amount > 0 && auth.canRead('purchase_invoices')))) loadSplitSuggestions(tx, 7)
   }
 
   function loadSplitSuggestions(tx: BankTransaction, window: number, anchorId?: number | null) {
     const version = ++splitLoadVersion
     loadingSplit.value = true
+    // U příchozí platby nese kotva přijatého dobropisu záporné ID (odliší ho od vydané faktury se stejným ID).
+    const refundAnchor = tx.amount > 0 && anchorId != null && anchorId < 0
     bankApi.splitSuggestions(tx.id, {
       window,
-      invoiceId: tx.amount > 0 ? anchorId ?? undefined : undefined,
-      purchaseInvoiceId: tx.amount < 0 ? anchorId ?? undefined : undefined,
+      invoiceId: tx.amount > 0 && !refundAnchor ? anchorId ?? undefined : undefined,
+      purchaseInvoiceId: tx.amount < 0 ? anchorId ?? undefined : refundAnchor ? -(anchorId as number) : undefined,
     })
       .then(r => {
         if (matchingTx.value === tx.id && version === splitLoadVersion) {
@@ -541,7 +555,10 @@ export function useBankTransactionActions(opts: {
     const version = ++anchorSearchVersion
     const tx = matchCtx.value
     const query = q.trim()
-    if (query.length < 2 || !tx || (useAuthStore().isClientRole && !useAuthStore().canRead(tx.amount < 0 ? 'purchase_invoices' : 'invoices'))) { anchorOptions.value = []; anchorLoading.value = false; return }
+    const auth = useAuthStore()
+    const readIssued = !auth.isClientRole || auth.canRead('invoices')
+    const readPurchases = !auth.isClientRole || auth.canRead('purchase_invoices')
+    if (query.length < 2 || !tx || !(tx.amount < 0 ? readPurchases : readIssued || readPurchases)) { anchorOptions.value = []; anchorLoading.value = false; return }
     anchorLoading.value = true
     anchorSearchTimer = setTimeout(async () => {
       try {
@@ -556,7 +573,12 @@ export function useBankTransactionActions(opts: {
             secondary: `${formatMoney(i.amount_to_pay, i.currency)} · ${formatDate(i.due_date || i.issue_date)}`,
           }))
         } else {
-          const list = await invoicesApi.searchMatchable(query, 20)
+          const [list, refunds] = await Promise.all([
+            readIssued ? invoicesApi.searchMatchable(query, 20) : Promise.resolve([]),
+            readPurchases
+              ? purchaseInvoicesApi.listGrouped({ q: query, status: ['received', 'booked', 'paid'], document_kind: ['credit_note'], per_page: 20 })
+              : Promise.resolve(null),
+          ])
           options = list.map(i => {
             const owed = i.amount_to_pay - (i.paid_total ?? 0)
             const shown = owed > 0 ? owed : i.amount_to_pay
@@ -566,6 +588,11 @@ export function useBankTransactionActions(opts: {
               secondary: `${formatMoney(shown, i.currency)} · ${formatDate(i.due_date || i.issue_date)}`,
             }
           })
+          options.push(...(refunds?.data ?? []).flatMap(group => group.invoices).map(i => ({
+            value: -i.id,
+            label: `${i.vendor_invoice_number || i.varsymbol || '#' + i.id} - ${i.vendor_company_name}`,
+            secondary: `${t('bank.split_refund_badge')} · ${formatMoney(Math.abs(i.amount_to_pay), i.currency)} · ${formatDate(i.due_date || i.issue_date)}`,
+          })))
         }
         if (version === anchorSearchVersion && matchingTx.value === tx.id) anchorOptions.value = options
       } catch {
@@ -629,12 +656,12 @@ export function useBankTransactionActions(opts: {
   }
 
   async function confirmSuggestion(s: SplitSuggestion) {
-    if (!matchingTx.value || matchBusy.value || !canMatchCurrentDocument()) return
+    if (!matchingTx.value || matchBusy.value || !canMatchSuggestion(s)) return
     matchingManual.value = true
     matchError.value = ''
     try {
       const ids = s.invoices.map(i => i.id)
-      const r = await (matchCtx.value && matchCtx.value.amount < 0
+      const r = await (isPurchaseSuggestion(s)
         ? bankApi.matchMultiplePurchases(matchingTx.value, ids)
         : bankApi.matchMultiple(matchingTx.value, ids))
       detailReturnTarget.value = null
@@ -1017,7 +1044,7 @@ export function useBankTransactionActions(opts: {
 
   return {
     toastPosting, canRunDetailAction, runDetailAction, matchBusy,
-    canMatchDocument, canMatchAnyDocument, canAcceptCandidate, canReviewSuggestion, canMatchCurrentDocument,
+    canMatchDocument, canMatchAnyDocument, canAcceptCandidate, canReviewSuggestion, canMatchCurrentDocument, canMatchSuggestion,
     // match v2
     matchSuggestions, expandedSuggestions, setSuggestions, suggestionFor, toggleSuggestion,
     reviewingSuggestion, matchError, acceptTxSuggestion, rejectTxSuggestion,

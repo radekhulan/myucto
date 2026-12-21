@@ -362,6 +362,8 @@ export interface SplitSuggestionInvoice {
 /** Návrh kombinace faktur jednoho klienta, jejíž součet odpovídá příchozí platbě. */
 export interface SplitSuggestion {
   document_type?: 'invoice' | 'purchase_invoice'
+  /** Sloučená vratka: příchozí platba za více přijatých dobropisů (párují se jako přijaté doklady). */
+  refund?: boolean
   client_id: number | null
   client_name: string | null
   currency: string

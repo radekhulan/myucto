@@ -9825,6 +9825,11 @@ paths:
         - `purchase_invoice_ids` (2 a více): sloučená odchozí úhrada více přijatých
           faktur, zálohových faktur nebo účtenek, i od různých dodavatelů. CZK platbou
           lze takto uhradit i cizoměnové faktury a účtenky (ne zálohové faktury).
+          U příchozí platby jde o sloučenou vratku více přijatých dobropisů (nebo
+          konečných faktur se zápornou částkou k úhradě): jen korunové doklady,
+          součet zbývajících částek k vrácení musí sedět na částku platby. Míchat
+          přijaté faktury k úhradě s dobropisy nejde (409 `refund_split_mixed`,
+          u odchozí platby `purchase_credit_refund_requires_incoming`).
           Jediné ID degraduje na 1:1 párování.
         - `invoice_ids` (2 a více) — sloučená úhrada: jedna příchozí platba proti
           více vystaveným fakturám téhož odběratele. Součet musí sedět na částku transakce.
@@ -9880,7 +9885,7 @@ paths:
                   maxItems: 6
                   uniqueItems: true
                   items: { type: integer, format: int64 }
-                  description: Přijaté faktury pro jednu sloučenou odchozí úhradu.
+                  description: Přijaté faktury pro jednu sloučenou odchozí úhradu, u příchozí platby přijaté dobropisy jedné sloučené vratky.
                 invoice_ids:
                   type: array
                   description: Sloučená úhrada jedné platby proti více vystaveným fakturám (2 a více ID).
@@ -35016,8 +35021,10 @@ paths:
       tags: [Bank]
       summary: Navrhne sloučenou úhradu jedné platby přes více faktur
       description: |
-        Pro příchozí platbu hledá kombinace vystavených faktur v rámci jednoho klienta.
-        Pro odchozí platbu hledá přijaté faktury i od různých dodavatelů. Default okno
+        Pro příchozí platbu hledá kombinace vystavených faktur v rámci jednoho klienta
+        a navíc kombinace korunových přijatých dobropisů, které dodavatel vrací jednou
+        platbou (`refund: true`). Pro odchozí platbu hledá přijaté faktury i od různých
+        dodavatelů. Default okno
         je ± 7 dní kolem data platby (rozšiřitelné parametrem `window`).
         Volitelná kotva `invoice_id` — uživatel už jednu fakturu vybral a částka
         nesedí, dohledají se další faktury téhož klienta.
@@ -35029,7 +35036,7 @@ paths:
         - in: query
           name: purchase_invoice_id
           schema: { type: integer }
-          description: Kotva přijaté faktury; návrh vždy obsahuje tento doklad.
+          description: Kotva přijaté faktury, u příchozí platby přijatého dobropisu; návrh vždy obsahuje tento doklad.
         - in: query
           name: window
           schema: { type: integer, default: 7, minimum: 1, maximum: 60 }
@@ -35052,6 +35059,7 @@ paths:
                       type: object
                       properties:
                         document_type: { type: string, enum: [invoice, purchase_invoice] }
+                        refund: { type: boolean, description: "Sloučená vratka přijatých dobropisů (jen u `document_type: purchase_invoice`)." }
                         client_id: { type: [integer, "null"] }
                         client_name: { type: [string, "null"] }
                         total: { type: number }

@@ -106,12 +106,37 @@ describe('sloučené bankovní úhrady', () => {
     actions.onAnchorSearch('TEST')
     await vi.advanceTimersByTimeAsync(250)
     expect(mocks.invoices).toHaveBeenCalledWith('TEST', 20)
-    expect(mocks.purchases).not.toHaveBeenCalled()
+    expect(mocks.purchases).toHaveBeenCalledWith(expect.objectContaining({ q: 'TEST', document_kind: ['credit_note'] }))
     actions.onAnchorSelect(21)
     expect(mocks.bank.splitSuggestions).toHaveBeenLastCalledWith(17, { window: 7, invoiceId: 21, purchaseInvoiceId: undefined })
     await actions.confirmSuggestion(suggestion)
     expect(mocks.bank.matchMultiple).toHaveBeenCalledWith(17, [21, 22])
     expect(mocks.bank.matchMultiplePurchases).not.toHaveBeenCalled()
+  })
+
+  it('příchozí platba nabídne sloučenou vratku přijatých dobropisů a potvrdí ji jako přijaté doklady', async () => {
+    vi.useFakeTimers()
+    const refund = { ...suggestion, document_type: 'purchase_invoice', refund: true, client_id: null, client_name: null, currency: 'CZK' } satisfies SplitSuggestion
+    mocks.bank.splitSuggestions.mockResolvedValue({ suggestions: [suggestion, refund], window: 7, max: 5 })
+    mocks.purchases.mockResolvedValue({ data: [{ invoices: [{ id: 21, vendor_invoice_number: 'DOB-A', vendor_company_name: 'Test vendor', amount_to_pay: -25, currency: 'CZK', due_date: '2026-01-20' }] }] })
+    const actions = useBankTransactionActions({ reload: mocks.reload })
+    actions.startMatch(transaction(75, 'CZK'))
+    await vi.advanceTimersByTimeAsync(0)
+    const wrapper = mount(BankMatchModal, { props: { actions }, global: { stubs: { SearchableSelect: true, MatchSuggestionPanel: true } } })
+    expect(wrapper.get('[data-testid="split-group-documents"]').text()).toContain('bank.split_match')
+    expect(wrapper.get('[data-testid="split-group-refunds"]').text()).toContain('bank.split_refund_group')
+    expect(wrapper.get('[data-testid="split-group-refunds"]').text()).toContain('bank.split_refund_match')
+    wrapper.unmount()
+
+    actions.onAnchorSearch('DOB')
+    await vi.advanceTimersByTimeAsync(250)
+    expect(actions.anchorOptions.value).toContainEqual({ value: -21, label: 'DOB-A - Test vendor', secondary: 'bank.split_refund_badge · 25 CZK · 2026-01-20' })
+    actions.onAnchorSelect(-21)
+    expect(mocks.bank.splitSuggestions).toHaveBeenLastCalledWith(17, { window: 7, invoiceId: undefined, purchaseInvoiceId: 21 })
+    await vi.advanceTimersByTimeAsync(0)
+    await actions.confirmSuggestion(refund)
+    expect(mocks.bank.matchMultiplePurchases).toHaveBeenCalledWith(17, [21, 22])
+    expect(mocks.bank.matchMultiple).not.toHaveBeenCalled()
   })
 
   it('ukáže protihodnoty EUR faktur i rozdíl proti CZK platbě', async () => {

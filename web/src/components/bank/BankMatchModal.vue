@@ -90,6 +90,19 @@ function otherItemReasons(c: MatchCandidate): string[] {
   return c.type === 'other_item' ? matchReasonLabels(c.match_reasons, c.installment?.position) : []
 }
 
+/**
+ * Návrhy sloučené úhrady po skupinách: doklady podle směru platby, u příchozí platby
+ * navíc sloučená vratka více přijatých dobropisů.
+ */
+const splitGroups = computed(() => {
+  const refunds = splitSuggestions.value.filter(s => s.refund)
+  const documents = splitSuggestions.value.filter(s => !s.refund)
+  return [
+    { key: 'documents', title: null, hint: null, items: documents },
+    { key: 'refunds', title: t('bank.split_refund_group'), hint: t('bank.split_refund_hint'), items: refunds },
+  ].filter(group => group.items.length > 0)
+})
+
 function candidateBadgeClass(c: MatchCandidate): string {
   if (c.type === 'other_item') return 'bg-primary-50 text-primary-600'
   return c.type === 'invoice' ? 'bg-success-50 text-success-600' : 'bg-warning-50 text-warning-600'
@@ -325,43 +338,51 @@ function candidateBadgeClass(c: MatchCandidate): string {
 
         <div v-if="loadingSplit" class="text-xs text-neutral-500 py-2">{{ t('common.loading') }}</div>
         <div v-else-if="splitSuggestions.length === 0" class="text-xs text-neutral-400 py-2">{{ t(matchCtx.amount < 0 ? 'bank.split_purchase_none' : 'bank.split_none') }}</div>
-        <ul v-else class="space-y-2">
-          <li v-for="(s, idx) in splitSuggestions" :key="idx" class="border border-neutral-200 rounded-md p-2.5">
-            <div class="flex items-center justify-between gap-2 mb-1.5">
-              <span class="text-sm font-medium truncate">{{ s.client_name || t(matchCtx.amount < 0 ? 'bank.split_purchase_group' : 'bank.split_unknown_client') }}</span>
-              <span class="font-mono text-sm"
-                :class="matchCtx && Math.abs(s.total - Math.abs(matchCtx.amount)) < 1 ? 'text-success-600' : 'text-neutral-600'">
-                {{ formatMoney(s.total, s.currency) }}
-              </span>
+        <div v-else class="space-y-3">
+          <div v-for="group in splitGroups" :key="group.key" :data-testid="`split-group-${group.key}`" class="space-y-2">
+            <div v-if="group.title">
+              <div class="text-sm font-medium text-neutral-700">{{ group.title }}</div>
+              <p class="text-xs text-neutral-400">{{ group.hint }}</p>
             </div>
-            <ul class="text-xs text-neutral-500 space-y-0.5 mb-2">
-              <li v-for="inv in s.invoices" :key="inv.id" class="flex items-center justify-between gap-2">
-                <span class="font-mono truncate">
-                  {{ inv.ref || `#${inv.id}` }}
-                  <span v-if="inv.vendor_name" class="font-sans text-neutral-400 ml-1">{{ inv.vendor_name }}</span>
-                  <span v-if="inv.is_paid"
-                    class="font-sans text-[10px] uppercase px-1.5 py-0.5 rounded font-semibold bg-neutral-200 text-neutral-600 ml-1"
-                    :title="t('bank.split_reconcile_hint')">{{ t('bank.candidate_paid') }}</span>
-                  <span class="text-neutral-400 ml-1">· {{ formatDate(inv.due_date || inv.issue_date) }}</span>
-                </span>
-                <span class="font-mono whitespace-nowrap">
-                  {{ formatMoney(inv.amount, inv.currency) }}
-                  <span v-if="inv.converted != null" class="text-neutral-400"> ≈ {{ formatMoney(inv.converted, s.currency) }}</span>
-                </span>
+            <ul class="space-y-2">
+              <li v-for="(s, idx) in group.items" :key="idx" class="border border-neutral-200 rounded-md p-2.5">
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                  <span class="text-sm font-medium truncate">{{ s.client_name || t(s.refund ? 'bank.split_refund_group' : matchCtx.amount < 0 ? 'bank.split_purchase_group' : 'bank.split_unknown_client') }}</span>
+                  <span class="font-mono text-sm"
+                    :class="matchCtx && Math.abs(s.total - Math.abs(matchCtx.amount)) < 1 ? 'text-success-600' : 'text-neutral-600'">
+                    {{ formatMoney(s.total, s.currency) }}
+                  </span>
+                </div>
+                <ul class="text-xs text-neutral-500 space-y-0.5 mb-2">
+                  <li v-for="inv in s.invoices" :key="inv.id" class="flex items-center justify-between gap-2">
+                    <span class="font-mono truncate">
+                      {{ inv.ref || `#${inv.id}` }}
+                      <span v-if="inv.vendor_name" class="font-sans text-neutral-400 ml-1">{{ inv.vendor_name }}</span>
+                      <span v-if="inv.is_paid"
+                        class="font-sans text-[10px] uppercase px-1.5 py-0.5 rounded font-semibold bg-neutral-200 text-neutral-600 ml-1"
+                        :title="t('bank.split_reconcile_hint')">{{ t('bank.candidate_paid') }}</span>
+                      <span class="text-neutral-400 ml-1">· {{ formatDate(inv.due_date || inv.issue_date) }}</span>
+                    </span>
+                    <span class="font-mono whitespace-nowrap">
+                      {{ formatMoney(inv.amount, inv.currency) }}
+                      <span v-if="inv.converted != null" class="text-neutral-400"> ≈ {{ formatMoney(inv.converted, s.currency) }}</span>
+                    </span>
+                  </li>
+                </ul>
+                <p v-if="Math.abs(Math.abs(matchCtx.amount) - s.total) >= 0.005" class="mb-2 text-xs text-warning-700" data-testid="split-difference">
+                  {{ t('bank.split_difference', { amount: formatMoney(Math.abs(matchCtx.amount) - s.total, s.currency) }) }}
+                </p>
+                <p v-if="matchCtx.amount < 0 && s.invoices.some(invoice => invoice.currency !== s.currency)" class="mb-2 text-xs text-neutral-500">
+                  {{ t('bank.split_fx_hint') }}
+                </p>
+                <button type="button" @click="confirmSuggestion(s)" :disabled="matchBusy || !actions.canMatchSuggestion(s)"
+                  class="cursor-pointer w-full h-8 text-sm bg-primary-600 hover:bg-primary-700 text-white font-medium rounded-md">
+                  {{ t(s.refund ? 'bank.split_refund_match' : 'bank.split_match', { count: s.count }) }}
+                </button>
               </li>
             </ul>
-            <p v-if="Math.abs(Math.abs(matchCtx.amount) - s.total) >= 0.005" class="mb-2 text-xs text-warning-700" data-testid="split-difference">
-              {{ t('bank.split_difference', { amount: formatMoney(Math.abs(matchCtx.amount) - s.total, s.currency) }) }}
-            </p>
-            <p v-if="matchCtx.amount < 0 && s.invoices.some(invoice => invoice.currency !== s.currency)" class="mb-2 text-xs text-neutral-500">
-              {{ t('bank.split_fx_hint') }}
-            </p>
-            <button type="button" @click="confirmSuggestion(s)" :disabled="matchBusy || !actions.canMatchCurrentDocument()"
-              class="cursor-pointer w-full h-8 text-sm bg-primary-600 hover:bg-primary-700 text-white font-medium rounded-md">
-              {{ t('bank.split_match', { count: s.count }) }}
-            </button>
-          </li>
-        </ul>
+          </div>
+        </div>
       </div>
 
       <!-- Druhá možnost: ruční zadání VS -->

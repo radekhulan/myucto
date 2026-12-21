@@ -31989,6 +31989,10 @@
     "split_purchase_hint_all": "Purchase invoice combinations for this payment without a date limit, including invoices from different vendors.",
     "split_purchase_none": "No purchase invoice combination matches the payment amount.",
     "split_purchase_group": "Purchase invoices",
+    "split_refund_group": "Purchase credit notes (refunds)",
+    "split_refund_hint": "The vendor refunds several purchase credit notes in one payment. Only CZK credit notes are offered.",
+    "split_refund_badge": "Purchase credit note",
+    "split_refund_match": "Match refund ({count} credit notes)",
     "split_difference": "Payment difference from the invoice total: {amount}",
     "split_fx_hint": "The payment is allocated proportionally across the invoices. Posting records the difference from their accounting exchange rates as an exchange gain or loss.",
     "purchase_shortfall": {

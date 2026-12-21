@@ -2765,8 +2765,29 @@ final class BankStatementAction
         $stmt->execute([$txId]);
         $tx = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
         $txAmount = round((float) ($tx['amount'] ?? 0), 2);
-        if (RequestAuthorization::isClientType($request) && !ClientBankAccess::canRead($request, $txAmount < 0 ? 'purchase_invoice' : 'invoice')) {
-            return Json::ok($response, ['suggestions' => [], 'window' => $window, 'max' => $maxInv]);
+        $isClient = RequestAuthorization::isClientType($request);
+        // Příchozí platba může být i vratka dodavatele za více přijatých dobropisů:
+        // návrhy z přijatých dokladů (refund) se nabízí vedle vystavených faktur.
+        $refundSuggestions = fn (int $anchor): array => $txAmount > 0.0
+            && (!$isClient || ClientBankAccess::canRead($request, 'purchase_invoice'))
+            ? $this->purchaseSplitSuggestions(
+                $sid,
+                $txAmount,
+                (string) ($tx['posted_at'] ?? date('Y-m-d')),
+                (string) ($tx['ccy'] ?? 'CZK'),
+                (string) ($tx['counterparty_name'] ?? ''),
+                $window,
+                $maxInv,
+                $anchor,
+                in_array((string) ($tx['match_status'] ?? ''), ['auto_partial', 'auto_exact'], true) ? $txId : 0,
+                refund: true,
+            )
+            : [];
+        if ($txAmount > 0.0 && $purchaseAnchorId > 0) {
+            return Json::ok($response, ['suggestions' => $refundSuggestions($purchaseAnchorId), 'window' => $window, 'max' => $maxInv]);
+        }
+        if ($isClient && !ClientBankAccess::canRead($request, $txAmount < 0 ? 'purchase_invoice' : 'invoice')) {
+            return Json::ok($response, ['suggestions' => $anchorId > 0 ? [] : $refundSuggestions(0), 'window' => $window, 'max' => $maxInv]);
         }
         if ($txAmount < 0.0) {
             return Json::ok($response, [
@@ -2953,6 +2974,9 @@ final class BankStatementAction
             unset($s['_name_sim'], $s['_diff'], $s['_date_dist']);
         }
         unset($s);
+        if ($anchorId === 0) {
+            array_push($suggestions, ...$refundSuggestions(0));
+        }
 
         return Json::ok($response, ['suggestions' => $suggestions, 'window' => $window, 'max' => $maxInv]);
     }
@@ -2968,9 +2992,20 @@ final class BankStatementAction
         int $maxInv,
         int $anchorId,
         int $excludeTxId,
+        bool $refund = false,
     ): array {
         $pdo = $this->db->pdo();
         $txCcy = strtoupper($txCcy);
+        // Režim vratky: příchozí platba, kterou dodavatel vrací peníze za více přijatých
+        // dobropisů (nebo konečných faktur s přeplatkem záloh) najednou. Zbytek se počítá
+        // stejně jako u jednotlivého párování vratky (CreditRefundAllocation) a jen
+        // v korunách: cizoměnovou vratku zaúčtování banky neumí (fx_not_supported).
+        if ($refund && $txCcy !== FxPaymentSettlement::LOCAL_CURRENCY) {
+            return [];
+        }
+        $kindSql = static fn (string $alias): string => $refund
+            ? \MyInvoice\Service\PurchaseInvoice\PurchaseRefundDocument::refundDocumentSql($alias)
+            : PurchasePaymentKinds::bankPayableSql($alias);
         $anchorRefDate = null;
         if ($anchorId > 0) {
             $anchor = $pdo->prepare(
@@ -2978,7 +3013,7 @@ final class BankStatementAction
                    FROM purchase_invoices
                   WHERE id = ? AND supplier_id = ?
                     AND status IN ('received','booked','paid')
-                    AND " . PurchasePaymentKinds::bankPayableSql('purchase_invoices')
+                    AND " . $kindSql('purchase_invoices')
             );
             $anchor->execute([$anchorId, $supplierId]);
             $anchorRefDate = $anchor->fetchColumn();
@@ -2987,7 +3022,9 @@ final class BankStatementAction
             }
         }
 
-        $settled = PurchaseSettledExpr::settled('p', excludeBankTransactionId: $excludeTxId);
+        $settled = $refund
+            ? CreditRefundAllocation::purchaseRemainingSql('p', $excludeTxId)
+            : PurchaseSettledExpr::settled('p', excludeBankTransactionId: $excludeTxId);
         $sql = "SELECT p.id, p.vendor_id,
                        COALESCE(NULLIF(p.vendor_invoice_number,''), p.varsymbol) AS ref,
                        p.amount_to_pay, p.status, p.document_kind, p.exchange_rate,
@@ -3017,8 +3054,12 @@ final class BankStatementAction
              LEFT JOIN clients c ON c.id = p.vendor_id
                  WHERE p.supplier_id = ?
                    AND p.status IN ('received','booked','paid')
-                   AND " . PurchasePaymentKinds::bankPayableSql('p');
+                   AND " . $kindSql('p');
         $params = [$supplierId];
+        if ($refund) {
+            $sql .= ' AND cur.code = ?';
+            $params[] = $txCcy;
+        }
         if ($window > 0 && $anchorId === 0) {
             $sql .= ' AND (ABS(DATEDIFF(p.due_date, ?)) <= ? OR ABS(DATEDIFF(p.issue_date, ?)) <= ?)';
             array_push($params, $posted, $window, $posted, $window);
@@ -3038,7 +3079,14 @@ final class BankStatementAction
             $settledAmount = round((float) $row['settled'], 2);
             $isPaid = (string) $row['status'] === 'paid';
 
-            if ($invoiceCurrency !== $txCcy) {
+            if ($refund) {
+                // Vratku vyrovnanou hotově nebo zápočtem nenabízíme (zbytek vratky je
+                // počítá jen z bankovních alokací, návrh by doklad uhradil podruhé).
+                if ($invoiceCurrency !== $txCcy || $cashCount > 0 || $offsetCount > 0) {
+                    continue;
+                }
+                $effective = $settledAmount;
+            } elseif ($invoiceCurrency !== $txCcy) {
                 if ($txCcy !== FxPaymentSettlement::LOCAL_CURRENCY
                     || (float) $row['exchange_rate'] <= 0
                     || !PurchasePaymentKinds::allowsCrossCurrency((string) $row['document_kind'])
@@ -3154,6 +3202,7 @@ final class BankStatementAction
             }
             $suggestion = $this->buildSuggestion(0, $combo, $txCcy, $counterpartyName, null, $txAmount, $posted);
             $suggestion['document_type'] = 'purchase_invoice';
+            $suggestion['refund'] = $refund;
             $suggestion['client_id'] = null;
             foreach ($suggestion['invoices'] as $index => &$invoice) {
                 $invoice['vendor_name'] = $combo[$index]['party'];
@@ -4325,10 +4374,13 @@ final class BankStatementAction
                 return Json::error($response, 'not_found', 'Transakce nenalezena.', 404);
             }
             $txAmount = round(abs((float) $tx['amount']), 2);
-            if ((float) $tx['amount'] >= 0 || $txAmount <= 0) {
+            if ($txAmount <= 0) {
                 self::rollbackAtomic($pdo, $own, $savepoint);
-                return Json::error($response, 'invalid_direction', 'Přijaté faktury lze párovat jen s odchozí platbou.', 409);
+                return Json::error($response, 'invalid_direction', 'Pohyb s nulovou částkou nelze spárovat.', 409);
             }
+            // Příchozí platba = sloučená vratka dodavatele za více přijatých dobropisů
+            // (PurchaseRefundDocument), odchozí = úhrada více přijatých faktur.
+            $incoming = (float) $tx['amount'] > 0;
             $txCurrency = strtoupper((string) $tx['currency']);
             $postedAt = (string) $tx['posted_at'];
             $statementId = (int) $tx['statement_id'];
@@ -4394,7 +4446,8 @@ final class BankStatementAction
 
             $placeholders = implode(',', array_fill(0, count($purchaseInvoiceIds), '?'));
             $invoiceStmt = $pdo->prepare(
-                "SELECT p.id, p.supplier_id, p.status, p.document_kind, p.amount_to_pay,
+                "SELECT p.id, p.supplier_id, p.status, p.document_kind,
+                        COALESCE(p.amount_to_pay, p.total_with_vat, 0) AS amount_to_pay,
                         p.exchange_rate, cur.code AS currency,
                         COALESCE((SELECT SUM(pm.amount) FROM payment_matches pm
                                    WHERE pm.supplier_id = p.supplier_id AND pm.purchase_invoice_id = p.id
@@ -4427,9 +4480,6 @@ final class BankStatementAction
                 $byId[(int) $row['id']] = $row;
             }
 
-            $mode = null;
-            $expectedById = [];
-            $sumExpected = 0.0;
             foreach ($purchaseInvoiceIds as $purchaseInvoiceId) {
                 $invoice = $byId[$purchaseInvoiceId] ?? null;
                 if ($invoice === null || (int) $invoice['supplier_id'] !== $supplierId) {
@@ -4440,6 +4490,29 @@ final class BankStatementAction
                     self::rollbackAtomic($pdo, $own, $savepoint);
                     return Json::error($response, 'invalid_status', "Přijatou fakturu #$purchaseInvoiceId v jejím stavu nelze spárovat.", 409);
                 }
+                if (\MyInvoice\Service\PurchaseInvoice\PurchaseRefundDocument::isRefundDocument($invoice) !== $incoming) {
+                    self::rollbackAtomic($pdo, $own, $savepoint);
+                    return $incoming
+                        ? Json::error($response, 'refund_split_mixed', "Příchozí platbu lze sloučeně spárovat jen s přijatými dobropisy (vratkami). Doklad #$purchaseInvoiceId vratkou není.", 409)
+                        : Json::error($response, 'purchase_credit_refund_requires_incoming', "Přijatý dobropis #$purchaseInvoiceId lze spárovat jen s příchozí vratkou, ne s odchozí platbou.", 409);
+                }
+            }
+
+            if ($incoming) {
+                $refundMatch = $this->allocatePurchaseRefundSplit(
+                    $pdo, $supplierId, $txId, $txAmount, $txCurrency, $postedAt, $purchaseInvoiceIds, $byId, $userId,
+                );
+                if ($refundMatch !== null) {
+                    self::rollbackAtomic($pdo, $own, $savepoint);
+                    return Json::error($response, $refundMatch['code'], $refundMatch['message'], 409);
+                }
+            }
+
+            $mode = null;
+            $expectedById = [];
+            $sumExpected = 0.0;
+            foreach ($incoming ? [] : $purchaseInvoiceIds as $purchaseInvoiceId) {
+                $invoice = $byId[$purchaseInvoiceId];
                 if (!PurchasePaymentKinds::isBankPayable((string) $invoice['document_kind'])) {
                     self::rollbackAtomic($pdo, $own, $savepoint);
                     return Json::error($response, 'invalid_type', "Doklad #$purchaseInvoiceId není faktura, zálohová faktura ani účtenka.", 409);
@@ -4506,7 +4579,7 @@ final class BankStatementAction
             $tolerance = $mode === 'cross'
                 ? FxPaymentSettlement::matchTolerance($sumExpected, self::CANDIDATE_AMOUNT_TOLERANCE)
                 : self::CANDIDATE_AMOUNT_TOLERANCE;
-            if (abs(round($sumExpected, 2) - $txAmount) > $tolerance) {
+            if (!$incoming && abs(round($sumExpected, 2) - $txAmount) > $tolerance) {
                 self::rollbackAtomic($pdo, $own, $savepoint);
                 return Json::error($response, 'sum_mismatch', 'Součet přijatých faktur neodpovídá částce platby.', 409);
             }
@@ -4531,7 +4604,7 @@ final class BankStatementAction
                 $allocations = $expectedById;
             }
 
-            foreach ($purchaseInvoiceIds as $purchaseInvoiceId) {
+            foreach ($incoming ? [] : $purchaseInvoiceIds as $purchaseInvoiceId) {
                 \MyInvoice\Service\Bank\PurchasePaymentMatchWriter::record(
                     $pdo,
                     $supplierId,
@@ -4590,6 +4663,64 @@ final class BankStatementAction
             'paid_at' => $postedAt,
             'posting' => $posting,
         ]);
+    }
+
+    /**
+     * Sloučená vratka: jedna příchozí platba vrací peníze za více přijatých dobropisů
+     * (nebo konečných faktur s přeplatkem záloh). Každý doklad dostane celý svůj zbytek
+     * vratky stejně jako při jednotlivém párování ({@see CreditRefundAllocation}), součet
+     * musí sedět na částku platby. Jen koruny: cizoměnovou vratku zaúčtování banky neumí.
+     * Volá se uvnitř transakce se zamčeným pohybem i doklady.
+     *
+     * @param list<int> $purchaseInvoiceIds
+     * @param array<int,array<string,mixed>> $byId
+     * @return array{code:string,message:string}|null chyba, nebo null po zápisu alokací
+     */
+    private function allocatePurchaseRefundSplit(
+        \PDO $pdo,
+        int $supplierId,
+        int $txId,
+        float $txAmount,
+        string $txCurrency,
+        string $postedAt,
+        array $purchaseInvoiceIds,
+        array $byId,
+        int $userId,
+    ): ?array {
+        $remainingById = [];
+        foreach ($purchaseInvoiceIds as $purchaseInvoiceId) {
+            $currency = strtoupper((string) $byId[$purchaseInvoiceId]['currency']);
+            if ($currency !== $txCurrency || $currency !== FxPaymentSettlement::LOCAL_CURRENCY) {
+                return ['code' => 'currency_mismatch', 'message' => "Sloučenou vratku lze spárovat jen s korunovými dobropisy v měně platby (doklad #$purchaseInvoiceId)."];
+            }
+            $remaining = CreditRefundAllocation::purchaseRemaining($pdo, $supplierId, $purchaseInvoiceId, $txId, true);
+            if ($remaining === null || $remaining <= InvoicePaymentService::TOLERANCE) {
+                return ['code' => InvoiceAlreadySettledException::CODE, 'message' => "Přijatý dobropis #$purchaseInvoiceId už nemá co vracet."];
+            }
+            $remainingById[$purchaseInvoiceId] = $remaining;
+        }
+        if (abs(round(array_sum($remainingById), 2) - $txAmount) > self::CANDIDATE_AMOUNT_TOLERANCE) {
+            return ['code' => 'sum_mismatch', 'message' => 'Součet přijatých dobropisů neodpovídá částce platby.'];
+        }
+        foreach ($remainingById as $purchaseInvoiceId => $remaining) {
+            $allocation = CreditRefundAllocation::allocatePurchase(
+                $pdo,
+                $supplierId,
+                $txId,
+                $purchaseInvoiceId,
+                $remaining,
+                'manual',
+                userId: $userId ?: null,
+            );
+            if ($allocation === null || !$allocation['covered']) {
+                return ['code' => InvoiceAlreadySettledException::CODE, 'message' => "Zbytek přijatého dobropisu #$purchaseInvoiceId se mezitím změnil."];
+            }
+            // Ručně uhrazený dobropis jen navážeme, paid_at nepřepisujeme (jako jednotlivé párování).
+            $pdo->prepare(
+                "UPDATE purchase_invoices SET status = 'paid', paid_at = ? WHERE id = ? AND supplier_id = ? AND status <> 'paid'"
+            )->execute([$postedAt, $purchaseInvoiceId, $supplierId]);
+        }
+        return null;
     }
 
     /**

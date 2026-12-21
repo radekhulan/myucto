@@ -31989,6 +31989,10 @@
     "split_purchase_hint_all": "Kombinace přijatých faktur k této platbě bez omezení datem, včetně faktur od různých dodavatelů.",
     "split_purchase_none": "Žádná kombinace přijatých faktur neodpovídá částce platby.",
     "split_purchase_group": "Přijaté faktury",
+    "split_refund_group": "Přijaté dobropisy (vratky)",
+    "split_refund_hint": "Dodavatel vrací jednou platbou peníze za více přijatých dobropisů. Nabízí se jen korunové dobropisy.",
+    "split_refund_badge": "Přijatý dobropis",
+    "split_refund_match": "Spárovat vratku ({count} dobropisů)",
     "split_difference": "Rozdíl platby proti součtu faktur: {amount}",
     "split_fx_hint": "Částka platby se rozdělí mezi faktury poměrně. Při zaúčtování se rozdíl proti účetním kurzům zachytí jako kurzový rozdíl.",
     "purchase_shortfall": {
