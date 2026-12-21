@@ -36,8 +36,20 @@ final class NonDeductibleCostsService
 
     public function sum(int $supplierId, string $startsOn, string $endsOn): float
     {
+        return round(array_sum($this->byGroup($supplierId, $startsOn, $endsOn)), 2);
+    }
+
+    /**
+     * Tytéž náklady podle účtových skupin účtové třídy 5, jak je chce tabulka A přílohy č. 1
+     * II. oddílu DPPO; {@see sum()} je jejich součet, takže se ř. 40 a tabulka nemohou rozejít.
+     *
+     * @return array<string,float> účtová skupina (50, 51, …) → Kč
+     */
+    public function byGroup(int $supplierId, string $startsOn, string $endsOn): array
+    {
         $stmt = $this->db->pdo()->prepare(
-            "WITH RECURSIVE " . JournalTaxOrigin::cte($supplierId) . " SELECT COALESCE(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 0) AS c
+            "WITH RECURSIVE " . JournalTaxOrigin::cte($supplierId) . " SELECT SUBSTR(a.account_code, 1, 2) AS grp,
+                    COALESCE(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 0) AS c
                FROM journal_entry_lines l
                JOIN journal_entries e   ON e.id = l.entry_id
                " . JournalTaxOrigin::join() . "
@@ -49,10 +61,20 @@ final class NonDeductibleCostsService
                 AND e.entry_date BETWEEN ? AND ?
                 AND " . JournalTaxOrigin::includedSql() . "
                 AND a.account_type = 'expense'
-                AND " . self::predicate()
+                AND " . self::predicate() . "
+           GROUP BY SUBSTR(a.account_code, 1, 2)"
         );
         $stmt->execute([$supplierId, $startsOn, $endsOn, ClosingSourceId::STOCK_SLOT_BASE]);
-        return round((float) $stmt->fetchColumn() + $this->stockAssessmentDifference($supplierId, $startsOn, $endsOn), 2);
+        $groups = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $groups[(string) $row['grp']] = (float) $row['c'];
+        }
+        foreach ($this->stockAssessmentDifferenceByGroup($supplierId, $startsOn, $endsOn) as $group => $amount) {
+            $groups[(string) $group] = ($groups[(string) $group] ?? 0.0) + $amount;
+        }
+        $groups = array_filter(array_map(static fn (float $amount): float => round($amount, 2), $groups), static fn (float $amount): bool => $amount !== 0.0);
+        ksort($groups, SORT_STRING);
+        return $groups;
     }
 
     public function stockRecoveryAdjustments(int $supplierId, string $startsOn, string $endsOn): array
@@ -200,11 +222,21 @@ final class NonDeductibleCostsService
 
     public function stockAssessmentDifference(int $supplierId, string $startsOn, string $endsOn): float
     {
-        if (!$this->db->hasTable('stock_tax_assessments')) return 0.0;
+        return round(array_sum($this->stockAssessmentDifferenceByGroup($supplierId, $startsOn, $endsOn)), 2);
+    }
+
+    /**
+     * Rozdíl daňového posouzení skladových výdejů proti účtům; doklad patří do skupiny svého nákladového účtu.
+     *
+     * @return array<int|string,float> účtová skupina → Kč
+     */
+    private function stockAssessmentDifferenceByGroup(int $supplierId, string $startsOn, string $endsOn): array
+    {
+        if (!$this->db->hasTable('stock_tax_assessments')) return [];
         $hasBreakdown = $this->db->hasTable('stock_dated_cost_breakdown');
         $dated = $hasBreakdown ? "
             UNION ALL
-            SELECT b.target_document_id, e.entry_date, b.amount,
+            SELECT b.target_document_id, e.entry_date, SUBSTR(b.account_code,1,2), b.amount,
                 CASE WHEN a.tax_deductibility='non_deductible' AND a.account_code NOT LIKE '59%' THEN b.amount ELSE 0 END
             FROM scope s JOIN stock_dated_cost_adjustments j ON j.supplier_id=s.sid AND j.entry_date BETWEEN s.start_on AND s.end_on
             JOIN stock_dated_cost_breakdown b ON b.supplier_id=j.supplier_id AND b.adjustment_id=j.id AND b.kind='expense'
@@ -231,7 +263,7 @@ final class NonDeductibleCostsService
             JOIN stock_accounting_adjustments x ON x.supplier_id=e.supplier_id AND x.journal_entry_id=e.id
             WHERE e.source_type='stock_adjustment'
         ), expense_parts AS (
-            SELECT p.document_id, e.entry_date,
+            SELECT p.document_id, e.entry_date, MIN(SUBSTR(a.account_code,1,2)) AS account_group,
                 SUM(IF(l.side='debit',l.signed_amount,-l.signed_amount)) AS amount,
                 SUM(IF(a.tax_deductibility='non_deductible' AND a.account_code NOT LIKE '59%',IF(l.side='debit',l.signed_amount,-l.signed_amount),0)) AS already_counted
             FROM scope s JOIN period_entries p
@@ -243,10 +275,10 @@ final class NonDeductibleCostsService
             GROUP BY p.document_id,e.entry_date
             $dated
         ), per_document AS (
-            SELECT p.document_id,SUM(p.amount) AS amount,SUM(p.already_counted) AS already_counted
+            SELECT p.document_id,MIN(p.account_group) AS account_group,SUM(p.amount) AS amount,SUM(p.already_counted) AS already_counted
             FROM expense_parts p GROUP BY p.document_id
         ), vat_expenses AS (
-            SELECT SUM(CASE WHEN " . self::stockVatExpensePredicate() . "
+            SELECT SUBSTR(a.account_code,1,2) AS account_group, SUM(CASE WHEN " . self::stockVatExpensePredicate() . "
                     THEN IF(a.tax_deductibility='non_deductible',0,IF(l.side='debit',l.signed_amount,-l.signed_amount))
                     ELSE IF(a.tax_deductibility='non_deductible',-IF(l.side='debit',l.signed_amount,-l.signed_amount),0) END) AS difference
             FROM scope s JOIN stock_tax_assessments t ON t.supplier_id=s.sid AND t.vat_on BETWEEN s.start_on AND s.end_on
@@ -255,8 +287,9 @@ final class NonDeductibleCostsService
             " . \MyInvoice\Repository\AccountDefinitionRepository::journalJoin($supplierId) . "
             WHERE t.cancelled_at IS NULL AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
                 AND a.account_type='expense' AND a.account_code NOT LIKE '59%'
+            GROUP BY SUBSTR(a.account_code,1,2)
         )
-        SELECT COALESCE(SUM(
+        SELECT p.account_group, COALESCE(SUM(
             CASE
                 WHEN t.id IS NULL THEN IF($unassessed,p.amount,p.already_counted)
                 WHEN t.income_treatment='nondeductible' THEN p.amount
@@ -269,13 +302,19 @@ final class NonDeductibleCostsService
                     AND $prior+p.amount > 500*JSON_VALUE(t.proof,'$.gift_count') THEN p.amount
                 ELSE 0
             END - p.already_counted
-        ),0) + COALESCE((SELECT difference FROM vat_expenses),0)
+        ),0) AS difference
         FROM scope s JOIN per_document p
         JOIN stock_documents d ON d.supplier_id=s.sid AND d.id=p.document_id
         LEFT JOIN stock_tax_assessments t ON t.supplier_id=d.supplier_id AND t.active_document_id=d.id AND t.accounting_revision=d.accounting_revision
-        WHERE " . self::stockIssuePredicate());
+        WHERE " . self::stockIssuePredicate() . "
+        GROUP BY p.account_group
+        UNION ALL SELECT account_group, difference FROM vat_expenses");
         $stmt->execute([$supplierId, $startsOn, $endsOn]);
-        return round((float) $stmt->fetchColumn(), 2);
+        $groups = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $groups[(string) $row['account_group']] = ($groups[(string) $row['account_group']] ?? 0.0) + (float) $row['difference'];
+        }
+        return $groups;
     }
 
     /**

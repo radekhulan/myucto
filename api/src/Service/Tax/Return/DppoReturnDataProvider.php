@@ -81,7 +81,8 @@ final class DppoReturnDataProvider
      *   bank_accounts: list<array{id:int,account_number:?string,bank_code:?string,bank_name:?string,iban:?string,is_default:int}>,
      *   disposal_nondeductible_residual: float,
      *   disposal_tax_increase: float, disposal_tax_decrease: float,
-     *   disposal_decrease_groups: array<string,float>,
+     *   non_deductible_groups: array<int|string,float>,
+     *   disposal_decrease_groups: array<string,float>, disposal_increase_groups: array<string,float>,
      *   disposals: list<array<string,mixed>>,
      *   securities_cost_excess: float,
      *   securities_sale: array<string,mixed>,
@@ -112,6 +113,7 @@ final class DppoReturnDataProvider
                 'period' => null,
                 'vh' => 0.0,
                 'non_deductible_costs' => 0.0,
+                'non_deductible_groups' => [],
                 'depreciation' => ['tax' => 0.0, 'accounting' => 0.0],
                 'depreciation_by_group' => ['tangible' => [], 'intangible' => 0.0, 'intangible_from_2021' => 0.0, 'solar_30b' => 0.0, 'unclassified' => 0.0],
                 'depreciation_warnings' => [],
@@ -123,6 +125,7 @@ final class DppoReturnDataProvider
                 'disposal_tax_increase' => 0.0,
                 'disposal_tax_decrease' => 0.0,
                 'disposal_decrease_groups' => [],
+                'disposal_increase_groups' => [],
                 'disposals' => [],
                 'securities_cost_excess' => 0.0,
                 'securities_sale' => SecuritiesSaleCostLimit::empty(),
@@ -141,14 +144,18 @@ final class DppoReturnDataProvider
         $vh = $this->profitBeforeTax($supplierId, $startsOn, $endsOn);
         // Rozpuštění účetních rezerv a OP nad jejich tvorbou nesnižuje ř. 40, jde na ř. 112.
         $provisionRelease = $this->nonDeductibleCostsService->provisionReleases($supplierId, $startsOn, $endsOn);
-        $nonDeductible = round($this->nonDeductibleCosts($supplierId, $startsOn, $endsOn) + $provisionRelease, 2);
+        $nonDeductibleGroups = $this->nonDeductibleCostsService->byGroup($supplierId, $startsOn, $endsOn);
+        if ($provisionRelease > 0.0) {
+            $nonDeductibleGroups['55'] = round(($nonDeductibleGroups['55'] ?? 0.0) + $provisionRelease, 2);
+        }
+        $nonDeductible = round(array_sum($nonDeductibleGroups), 2);
         $booked = (new BookedAccountingDepreciation($this->db))->forPeriod($supplierId, $year, $startsOn, $endsOn);
         $dep = $this->depreciation($supplierId, $year, $booked);
         $depWarnings = BookedAccountingDepreciation::warnings($booked);
         $depByGroup = $this->depreciationByGroup($supplierId, $year, $booked['tax_taken_over_by_group']);
         $relatedPartyFlag = $this->relatedPartyCountryFlag($supplierId, $startsOn, $endsOn);
         $relatedPartyAppendix = $this->relatedPartyAppendix($supplierId, $startsOn, $endsOn);
-        [$disposalIncrease, $disposalDecrease, $disposals, $disposalWarnings, $disposalDecreaseGroups] = $this->disposalResiduals($supplierId, $startsOn, $endsOn);
+        [$disposalIncrease, $disposalDecrease, $disposals, $disposalWarnings, $disposalDecreaseGroups, $disposalIncreaseGroups] = $this->disposalResiduals($supplierId, $startsOn, $endsOn);
         $securities = (new SecuritiesSaleCostLimit($this->db))->forPeriod($supplierId, $startsOn, $endsOn);
         [$securitiesSuggestion, $securitiesWarnings] = $this->securitiesSaleReview($securities);
         $projection = $this->closingProjection($supplierId, $period, $vh);
@@ -190,6 +197,8 @@ final class DppoReturnDataProvider
             ],
             'vh' => $vh,
             'non_deductible_costs' => $nonDeductible,
+            // Rozpad ř. 40 podle účtových skupin pro tabulku A přílohy č. 1 ({@see DppoNonDeductibleTable}).
+            'non_deductible_groups' => $nonDeductibleGroups,
             'non_deductible_provision_release' => $provisionRelease,
             'stock_recovery_items' => $this->nonDeductibleCostsService->stockRecoveryAdjustments($supplierId, $startsOn, $endsOn),
             'depreciation' => $dep,
@@ -204,6 +213,7 @@ final class DppoReturnDataProvider
             'disposal_tax_increase' => $disposalIncrease,
             'disposal_tax_decrease' => $disposalDecrease,
             'disposal_decrease_groups' => $disposalDecreaseGroups,
+            'disposal_increase_groups' => $disposalIncreaseGroups,
             'disposals' => $disposals,
             // § 24 odst. 2 písm. w) — převis nabývací ceny prodaných podílů nad příjmy
             // z prodeje, automaticky na ř. 40 ({@see SecuritiesSaleCostLimit}).
@@ -834,9 +844,10 @@ final class DppoReturnDataProvider
      * a můstek se u ní nedopočítá (varování, ne fiktivní odpočet).
      *
      * Pátý prvek rozděluje snížení (ř. 160) podle účtové skupiny nákladu vyřazení —
-     * zvláštní příloha k ř. 160 ho podle pokynů vyžaduje.
+     * zvláštní příloha k ř. 160 ho podle pokynů vyžaduje. Šestý stejně rozděluje zvýšení
+     * (ř. 40) pro tabulku A.
      *
-     * @return array{0:float,1:float,2:list<array<string,mixed>>,3:list<string>,4:array<string,float>}
+     * @return array{0:float,1:float,2:list<array<string,mixed>>,3:list<string>,4:array<string,float>,5:array<string,float>}
      */
     private function disposalResiduals(int $supplierId, string $startsOn, string $endsOn): array
     {
@@ -845,6 +856,7 @@ final class DppoReturnDataProvider
         $increase = 0.0;
         $decrease = 0.0;
         $decreaseGroups = [];
+        $increaseGroups = [];
         $disposals = [];
         $warnings = $residuals['warnings'];
         $hasLimited = false;
@@ -860,6 +872,9 @@ final class DppoReturnDataProvider
                 $taxDecrease = max(0.0, round($taxResidual - $bookResidual, 2));
                 $increase += $taxIncrease;
                 $decrease += $taxDecrease;
+                if ($taxIncrease > 0.0) {
+                    $increaseGroups[$row['expense_group']] = round(($increaseGroups[$row['expense_group']] ?? 0.0) + $taxIncrease, 2);
+                }
                 if ($taxDecrease > 0.0) {
                     $decreaseGroups[$row['expense_group']] = round(($decreaseGroups[$row['expense_group']] ?? 0.0) + $taxDecrease, 2);
                 }
@@ -891,6 +906,6 @@ final class DppoReturnDataProvider
                 . '(nebo při živelní pohromě dle §24/2/l ZDP) uplatněte ruční snižující položkou §23.';
         }
 
-        return [round($increase, 2), round($decrease, 2), $disposals, $warnings, $decreaseGroups];
+        return [round($increase, 2), round($decrease, 2), $disposals, $warnings, $decreaseGroups, $increaseGroups];
     }
 }
