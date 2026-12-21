@@ -234,6 +234,22 @@ final class Section46ReportMappingTest extends TestCase
         self::assertSame(['P'], $this->a4Flags($xml, 'OD-S6'));
     }
 
+    public function testSmallReceivableRestorationFrom2026Uses2027FlagInA4(): void
+    {
+        $id = $this->seedSmallInvoice('2026102', '2026-01-12');
+        $this->service->registerCorrection($this->supplierId, $id, 'small_receivable', '2026-08-20', 'OD-S6-REST', null, $this->userId);
+        $this->pay($id, 1210.0);
+        $this->service->recordRestorations($this->supplierId, 2027, 1, $this->userId);
+
+        $result = $this->kh->build($this->supplierId, 2027, 1);
+        $xml = new \SimpleXMLElement($result['xml']);
+        $rows = $xml->DPHKH1->xpath('./VetaA4[@zdph_44="S"]');
+        self::assertCount(1, $rows);
+        self::assertSame('210.00', (string) $rows[0]['dan1']);
+        self::assertSame('2026102', (string) $rows[0]['c_evid_dd']);
+        $this->assertXsdValid($result['xml'], 'dphkh1.xsd');
+    }
+
     /** Jiný důvod než drobná pohledávka zůstává i v KH za 2027 s příznakem P. */
     public function testInsolvencyCorrection2027StaysP(): void
     {

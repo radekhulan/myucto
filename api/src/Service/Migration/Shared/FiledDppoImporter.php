@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Migration\Shared;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Repository\TaxReturnRepository;
+use MyInvoice\Service\Tax\Return\DppoDeductionAppendix;
 use MyInvoice\Service\Tax\Return\DppoEpoXmlParser;
 use MyInvoice\Service\Tax\Return\DppoReconciliationDiffBuilder;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
@@ -16,7 +17,7 @@ use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 
 /**
- * Převzetí podaného přiznání k DPPO (EPO XML DPPDP9, řádné, opravné i dodatečné) do
+ * Převzetí podaného přiznání k DPPO (EPO XML, řádné, opravné i dodatečné) do
  * rozpracovaného přiznání MyÚčta a do evidence daňových ztrát.
  *
  * Co se z podání přebírá a co MyÚčto spočte z účetnictví, určuje sdílené pravidlo
@@ -38,6 +39,7 @@ final class FiledDppoImporter
         'manual_increase_items', 'manual_decrease_items', 'loss_carryforward', 'rnd_deduction',
         'education_deduction', 'donations', 'donation_items', 'disabled_employees_avg',
         'disabled_employees_severe_avg', 'stopped_execution_credit',
+        'rnd_periods', 'education_periods', 'rnd_group',
     ];
 
     /** Řádky spočtené z účetnictví a karet majetku; rozdíl na nich převzetí neřeší. */
@@ -133,6 +135,7 @@ final class FiledDppoImporter
             'variant' => $variant,
             'variant_seq' => $variantSeq,
             'filing' => [
+                'dokument' => $parsed['dokument'],
                 'dapdpp_forma' => $parsed['dapdpp_forma'],
                 'verze_pis' => $parsed['verze_pis'],
                 'zdobd_od' => $parsed['zdobd_od'],
@@ -284,7 +287,7 @@ final class FiledDppoImporter
         foreach (self::OWNED_KEYS as $key) {
             unset($inputs[$key]);
         }
-        $imported = $built['inputs'];
+        $imported = $built['inputs'] + $this->deductionInputs((array) ($parsed['deductions'] ?? []), $notices);
         foreach (['manual_increase_items', 'manual_decrease_items'] as $key) {
             if (isset($imported[$key])) {
                 $imported[$key] = array_map(fn (array $item): array => $this->withAppendixText($item, $appendix), $imported[$key]);
@@ -304,6 +307,26 @@ final class FiledDppoImporter
         }
         if ($unsupported !== []) {
             $notices[] = 'Podání má vyplněné údaje, které převzetí do vstupů nepřenáší (doplňte je v přiznání ručně): ' . implode(', ', $unsupported) . '.';
+        }
+        return $inputs;
+    }
+
+    private function deductionInputs(array $filed, array &$notices): array
+    {
+        $inputs = [];
+        foreach ([
+            'rnd_periods' => 'odpočet na podporu výzkumu a vývoje',
+            'education_periods' => 'odpočet na podporu odborného vzdělávání',
+            'rnd_group' => 'odpočtový celek',
+        ] as $key => $label) {
+            if (empty($filed[$key])) {
+                continue;
+            }
+            try {
+                $inputs += DppoDeductionAppendix::inputs([$key => $filed[$key]]);
+            } catch (TaxReturnException $e) {
+                $notices[] = "Doplňte v přiznání chybějící údaje pro {$label}. " . $e->getMessage();
+            }
         }
         return $inputs;
     }

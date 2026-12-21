@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Migration\Shared;
 
+use MyInvoice\Service\Tax\Return\DppoEpoForm;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
+use MyInvoice\Service\Xml\SafeXmlLoader;
+use MyInvoice\Service\Xml\UnsafeXmlException;
 
 /**
- * Hlavička podaného přiznání k DPPO (EPO XML DPPDP9): kdo ho podal, za které období,
+ * Hlavička podaného přiznání k DPPO: kdo ho podal, za které období,
  * v jaké formě a s jakými údaji o účetní jednotce (NACE, kategorie, audit, sídlo).
  *
  * Z hlavičky staví identitu firmy převod z cizího programu, když firmu zakládá: podané
@@ -50,25 +53,24 @@ final class FiledDppoFiling
         if ($xml === '') {
             throw new TaxReturnException('invalid_xml', 'Nahraný soubor je prázdný.', 400);
         }
-        $dom = new \DOMDocument();
-        $dom->resolveExternals = false;
-        $dom->substituteEntities = false;
-        $previous = libxml_use_internal_errors(true);
         try {
-            $ok = @$dom->loadXML($xml, LIBXML_NONET | LIBXML_NOBLANKS);
-            libxml_clear_errors();
-        } finally {
-            libxml_use_internal_errors($previous);
+            $dom = SafeXmlLoader::load($xml, 10 * 1024 * 1024, 0, 200_000);
+        } catch (UnsafeXmlException $e) {
+            throw new TaxReturnException('invalid_xml', $e->getMessage(), 400);
         }
-        if (!$ok || $dom->getElementsByTagName('DPPDP9')->item(0) === null) {
-            throw new TaxReturnException('wrong_form', 'Soubor není přiznání DPPDP9 (daň z příjmů právnických osob).', 400);
+        $form = DppoEpoForm::element($dom);
+        if ($form === null) {
+            throw new TaxReturnException('wrong_form', 'Soubor není přiznání k dani z příjmů právnických osob (DPPDP9 nebo DPPD10).', 400);
         }
-        $d = $dom->getElementsByTagName('VetaD')->item(0);
-        $p = $dom->getElementsByTagName('VetaP')->item(0);
+        $d = $form->getElementsByTagName('VetaD')->item(0);
+        $p = $form->getElementsByTagName('VetaP')->item(0);
         if (!$d instanceof \DOMElement) {
             throw new TaxReturnException('wrong_form', 'V XML chybí věta VetaD (hlavička přiznání).', 400);
         }
         $attr = static fn (?\DOMElement $el, string $name): string => $el !== null ? trim($el->getAttribute($name)) : '';
+        if (!DppoEpoForm::matchesDocument($form, $attr($d, 'dokument'))) {
+            throw new TaxReturnException('wrong_form', 'Typ dokumentu v hlavičce neodpovídá formuláři DPPO.', 400);
+        }
 
         $street = trim($attr($p, 'ulice') . ' ' . $attr($p, 'c_pop') . ($attr($p, 'c_orient') !== '' ? '/' . $attr($p, 'c_orient') : ''));
         $city = $attr($p, 'naz_obce');

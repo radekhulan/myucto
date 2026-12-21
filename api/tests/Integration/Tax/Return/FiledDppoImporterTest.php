@@ -124,6 +124,41 @@ final class FiledDppoImporterTest extends TestCase
         self::assertEquals(100000, $loss2024['applied'], 'ztráty navazují mezi roky');
     }
 
+    public function testImportsDetailedDeductionsFromDppd10(): void
+    {
+        $xml = '<Pisemnost><DPPD10 verzePis="01.01.01">'
+            . '<VetaD dokument="D10" zdobd_od="01.01.2026" zdobd_do="31.12.2026"/>'
+            . '<VetaP rod_c="12345679"/><VetaO kc_ii200_200="790000" kc_ii_242="120000" kc_ii_243="4000"/>'
+            . '<VetaJ pr1f_sl_1_r1_od="01.01.2026" pr1f_sl_1_r1_do="31.12.2026" pr1f_sl_2_r1="130000"'
+            . ' pr1f_sl_4_r1="120000" pr1f_sl_5_r1="10000" pr1f_sl_4_r7="120000"'
+            . ' pr1fc_sl_1_r1_od="01.01.2026" pr1fc_sl_1_r1_do="31.12.2026" pr1fc_sl_2_r1="6000"'
+            . ' pr1fc_sl_4_r1="4000" pr1fc_sl_5_r1="2000" pr1fc_sl_4_r7="4000"/>'
+            . '<VetaJA ovlos_nazev="Výzkum a.s." ovlos_ic="12345679" ovlos_stat="CZ" ovlos_castka="80000"/>'
+            . '</DPPD10></Pisemnost>';
+
+        $preview = $this->importer->preview($this->supplierId, $xml, 2026);
+        $proposed = $preview['proposed'];
+        self::assertSame('D10', $preview['filing']['dokument']);
+        self::assertEquals(120000, $proposed['rnd_deduction']);
+        self::assertEquals(4000, $proposed['education_deduction']);
+        self::assertSame('2026-01-01', $proposed['rnd_periods'][0]['starts_on']);
+        self::assertSame(120000, $proposed['rnd_periods'][0]['applied']);
+        self::assertSame(4000, $proposed['education_periods'][0]['applied']);
+        self::assertSame(80000, $proposed['rnd_group'][0]['expenses']);
+
+        $incomplete = $this->importer->preview($this->supplierId, str_replace(' ovlos_castka="80000"', '', $xml), 2026);
+        self::assertArrayNotHasKey('rnd_group', $incomplete['proposed']);
+        self::assertSame($proposed['rnd_periods'], $incomplete['proposed']['rnd_periods']);
+        self::assertStringContainsString('odpočtový celek', implode(' ', $incomplete['notices']));
+
+        $result = $this->importer->apply($this->supplierId, $xml, null, 2026);
+        self::assertSame('created', $result['status']);
+        $saved = $this->returns->find($this->supplierId, 2026, 'po')['inputs'];
+        self::assertSame($proposed['rnd_periods'], $saved['rnd_periods']);
+        self::assertSame($proposed['education_periods'], $saved['education_periods']);
+        self::assertSame($proposed['rnd_group'], $saved['rnd_group']);
+    }
+
     public function testExistingDraftIsKeptUnlessReplacementIsRequestedAndForeignKeysSurvive(): void
     {
         $this->returns->create($this->supplierId, 2025, 'po', ['notes' => 'Poznámka účetní', 'manual_increase_items' => [['text' => 'Stará', 'amount' => 1]]], null);

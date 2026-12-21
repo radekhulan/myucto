@@ -26,7 +26,7 @@ final class VatClassificationsActionValidationTest extends TestCase
      * 31. 3. 2019) se na klasifikaci nenastavuje. F (§ 46fa) existuje jen v A.4, proto ho
      * klasifikace přijatých plnění odmítne.
      */
-    public function testKhBadDebtAcceptsCodesFrom2027AndRejectsFOnPurchase(): void
+    public function testKhBadDebtAcceptsCodesFrom2027AndRequiresSaleOnlyForF(): void
     {
         $reflection = new \ReflectionClass(VatClassificationsAction::class);
         $action = $reflection->newInstanceWithoutConstructor();
@@ -42,6 +42,9 @@ final class VatClassificationsActionValidationTest extends TestCase
         }
         self::assertStringContainsString('kh_bad_debt', (string) $validate->invoke($action, $sale + ['kh_bad_debt' => 'A'], false));
         self::assertStringContainsString('§ 46fa', (string) $validate->invoke($action, $purchase + ['kh_bad_debt' => 'F'], false));
+        $legacy = ['direction' => 'both', 'kh_bad_debt' => 'F'] + $sale;
+        self::assertStringContainsString('§ 46fa', (string) $validate->invoke($action, $legacy, false));
+        self::assertNull($validate->invoke($action, ['label' => 'Upravený název'] + $legacy, true, $legacy));
     }
 
     /**

@@ -1066,6 +1066,7 @@ final class RoutePermissionMap
         // (nic neukládá/neúčtuje) → jen READ, ne module-fallback WRITE níže. Na této
         // úrovni závisí demo brána; začne-li endpoint data ukládat, musí být WRITE.
         ['POST', '#^/api/tax-return/.*/reconcile$#', 'reports', AccessLevel::READ],
+        ['POST', '#^/api/reports/submissions/check-xml$#', 'reports', AccessLevel::READ],
         // Náhled převzetí podaného přiznání nic neukládá (READ); samotné převzetí
         // (…/filed-import) zapisuje vstupy a evidenci ztrát a padá na WRITE níže.
         ['POST', '#^/api/tax-return/.*/filed-import/preview$#', 'reports', AccessLevel::READ],

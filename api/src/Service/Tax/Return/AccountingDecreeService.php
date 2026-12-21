@@ -9,6 +9,8 @@ use MyInvoice\Repository\AccountingFrameworkRepository;
 use MyInvoice\Repository\AccountingModeRepository;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoAcceptanceService;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoFilingGate;
 
 final class AccountingDecreeService
 {
@@ -57,9 +59,7 @@ final class AccountingDecreeService
             foreach (array_unique($dates) as $date) if ((new AccountingModeRepository($this->db))->forDate($supplierId, $date) !== 'double_entry') throw new TaxReturnException('nonprofit_dppo_accounting_mode_required', 'Nativní504 vyžaduje podvojné účetnictví v celém skutečném období.',422);
             $q=$this->db->pdo()->prepare('SELECT id FROM accounting_periods WHERE supplier_id=? AND starts_on=? AND ends_on=?');$q->execute([$supplierId,$startsOn,$endsOn]);
             if ($q->fetchColumn() === false) throw new TaxReturnException('nonprofit_dppo_period_required', 'DPPO504 vyžaduje celé skutečné účetní období.',422);
-            $accepted = $operation !== Dppo504CapabilityService::COMPUTE
-                && (new \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoAcceptanceService($this->db))->isAccepted($supplierId);
-            (new Dppo504CapabilityService())->assert($operation, $startsOn, $endsOn, $returnType, $accepted);
+            $this->assert504Capability($supplierId, $operation, $startsOn, $endsOn, $returnType);
         } else self::assertSupportedDecree($decree);
         return $decree;
     }
@@ -76,9 +76,10 @@ final class AccountingDecreeService
 
     private function assertDppoArtifactSupported(int $supplierId, array $submission, string $operation, bool $requireCurrent): void
     {
-        if (strtolower((string) ($submission['form_code'] ?? '')) !== 'dppdp9') {
+        if (!in_array(strtolower((string) ($submission['form_code'] ?? '')), ['dppdp9', 'dppd10'], true)) {
             return;
         }
+        $submitting = $operation === Dppo504CapabilityService::SUBMIT;
         $dom = new \DOMDocument();
         $previous = libxml_use_internal_errors(true);
         try {
@@ -88,7 +89,8 @@ final class AccountingDecreeService
             libxml_clear_errors();
             libxml_use_internal_errors($previous);
         }
-        $header = $loaded ? (new \DOMXPath($dom))->query('/Pisemnost/DPPDP9/VetaD')?->item(0) : null;
+        $form = $loaded ? DppoEpoForm::element($dom) : null;
+        $header = $form === null ? null : (new \DOMXPath($dom))->query('./VetaD', $form)?->item(0);
         if ($header instanceof \DOMElement) {
             $declaredDecree = $header->getAttribute('uv_vyhl');
             $startsOn = $this->xmlDate($header->getAttribute('zdobd_od'));
@@ -99,19 +101,44 @@ final class AccountingDecreeService
             if ($effectiveDecree !== null && ($declaredDecree === '' ? $effectiveDecree === '504' : $effectiveDecree !== $declaredDecree)) {
                 throw new TaxReturnException('dppo_accounting_framework_not_supported', 'Účetní rámec v DPPO neodpovídá rámci platnému pro skutečné zdaňovací období.', 422);
             }
-            if ($header->getAttribute('uv_vyhl') === '504') {
-                if ($startsOn === null || $endsOn === null) throw new TaxReturnException('nonprofit_dppo_period_required', 'DPPO 504 vyžaduje platný skutečný interval účetního období.', 422);
-                $this->assertDppoPeriodSupported($supplierId, $startsOn, $endsOn, $operation, $header->getAttribute('typ_dapdpp') ?: 'A');
-                (new \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoFilingGate($this->db))->submission($supplierId, $submission, $requireCurrent);
+            if ($startsOn !== null && $endsOn !== null) {
+                $returnType = $header->getAttribute('typ_dapdpp') ?: 'A';
+                $decree = $this->assertDppoPeriodSupported($supplierId, $startsOn, $endsOn, returnType: $returnType);
+                $expectedForm = EpoFormPeriods::dppoFormCode($startsOn, $returnType, $endsOn);
+                $actualForm = strtolower($form->tagName);
+                if ($submitting) {
+                    if ($expectedForm === null) {
+                        throw new TaxReturnException('dppo_form_period_not_supported', EpoFormPeriods::dppoUnsupportedWarning($startsOn), 422);
+                    }
+                    $document = $header->getAttribute('dokument');
+                    if ($actualForm !== $expectedForm || !DppoEpoForm::matchesDocument($form, $document) || ($actualForm === 'dppd10' && $document === '')) {
+                        throw new TaxReturnException('dppo_form_generation_mismatch', 'Pro toto období použijte XML přiznání ve struktuře ' . strtoupper($expectedForm) . '. Vytvořte nové podání ze správné verze přiznání.', 422);
+                    }
+                }
+                if ($decree === '504') {
+                    if ($submitting || $actualForm === $expectedForm) {
+                        $this->assert504Capability($supplierId, $operation, $startsOn, $endsOn, $returnType);
+                    }
+                    (new NonprofitDppoFilingGate($this->db))->submission($supplierId, $submission, $requireCurrent);
+                }
                 return;
             }
-            self::assertSupportedDecree($header->getAttribute('uv_vyhl'));
-            if ($startsOn !== null && $endsOn !== null) {
-                $this->assertDppoPeriodSupported($supplierId, $startsOn, $endsOn);
-                return;
+            if ($declaredDecree === '504') {
+                throw new TaxReturnException('nonprofit_dppo_period_required', 'DPPO 504 vyžaduje platný skutečný interval účetního období.', 422);
             }
         }
+        if ($submitting) {
+            throw new TaxReturnException('dppo_form_period_required', 'Pro odeslání DPPO je nutná platná hlavička XML se začátkem a koncem zdaňovacího období.', 422);
+        }
         $this->assertDppoSupported($supplierId, (int) $submission['period_year'], $operation);
+    }
+
+    private function assert504Capability(int $supplierId, string $operation, string $startsOn, string $endsOn, string $returnType): void
+    {
+        $formCode = EpoFormPeriods::dppoFormCode($startsOn, $returnType, $endsOn);
+        $accepted = $operation !== Dppo504CapabilityService::COMPUTE && $formCode !== null
+            && (new NonprofitDppoAcceptanceService($this->db))->isAccepted($supplierId, $formCode);
+        (new Dppo504CapabilityService())->assert($operation, $startsOn, $endsOn, $returnType, $accepted);
     }
 
     private function xmlDate(string $date): ?string

@@ -62,9 +62,14 @@ async function loadNativeIfReady(ticket: number, supplier: number) {
  if (current(ticket, supplier)) native.value = result
 }
 async function loadProfile() {
- const supplier = props.supplier, selected = period.value, ticket = ++generation; legal.value = null; native.value = null; resetReview(); if (!selected) return
+ const supplier = props.supplier, selected = period.value, ticket = ++generation; legal.value = null; native.value = null; resetReview()
+ acceptance.value = null; acceptanceConfirmed.value = false; acceptanceReference.value = ''; acceptanceReason.value = ''
+ if (!selected) return
  busy.value = true; error.value = ''
  try { const data = await api.profile(supplier, selected); if (!current(ticket, supplier)) return; legal.value = data; kind.value = data.latest?.profile.kind || ''; entity.value = data.latest?.profile.entity_type || ''; nonbusiness.value = data.latest?.profile.main_activity_nonbusiness || false; legalBasis.value = data.latest?.profile.legal_basis || ''; evidence.value = data.latest?.profile.evidence || ''; reason.value = ''
+  const accepted = await api.acceptance(supplier, data.capabilities.form_manifest?.form_code)
+  if (!current(ticket, supplier)) return
+  acceptance.value = accepted ?? null
   await loadNativeIfReady(ticket, supplier)
  } catch (e) { if (current(ticket, supplier)) error.value = message(e) } finally { if (current(ticket, supplier)) busy.value = false }
 }
@@ -77,13 +82,16 @@ async function checkReadiness() {
   const data = await api.readiness(supplier, legal.value.period.id)
   if (!current(ticket, supplier) || !legal.value) return
   legal.value = { ...legal.value, capabilities: data.capabilities }
+  const accepted = await api.acceptance(supplier, data.capabilities.form_manifest?.form_code)
+  if (!current(ticket, supplier)) return
+  acceptance.value = accepted ?? null
   await loadNativeIfReady(ticket, supplier)
  } catch (e) { if (current(ticket, supplier)) error.value = message(e) } finally { if (current(ticket, supplier)) busy.value = false }
 }
 async function reload() {
  if (uncertain.value) return
  const supplier = props.supplier, ticket = ++generation; busy.value = true; error.value = ''; legal.value = null; native.value = null; savings.value = null; resetReview()
- try { const [available, overview, accepted] = await Promise.all([api.periods(supplier), api.savings(supplier), api.acceptance(supplier)]); if (!current(ticket, supplier)) return; periods.value = available; savings.value = overview; acceptance.value = accepted ?? null; const next = available.some(p => p.id === period.value) ? period.value : available.find(p => p.id === props.initialPeriod)?.id || available[0]?.id || 0; if (period.value === next) await loadProfile(); else period.value = next }
+ try { const [available, overview] = await Promise.all([api.periods(supplier), api.savings(supplier)]); if (!current(ticket, supplier)) return; periods.value = available; savings.value = overview; const next = available.some(p => p.id === period.value) ? period.value : available.find(p => p.id === props.initialPeriod)?.id || available[0]?.id || 0; if (period.value === next) await loadProfile(); else period.value = next }
  catch (e) { if (current(ticket, supplier)) error.value = message(e) } finally { if (current(ticket, supplier)) busy.value = false }
 }
 watch(period, value => { if (value) emit('period', value); void loadProfile() })
@@ -113,7 +121,7 @@ async function changeAcceptance(operation: 'accept' | 'revoke') {
  if (!state?.can_change || locked.value || !acceptanceConfirmed.value || !acceptanceReason.value.trim() || (operation === 'accept' && !acceptanceReference.value.trim())) return
  const supplier = props.supplier, ticket = ++generation; busy.value = true; error.value = ''
  try {
-  const next = await api.changeAcceptance(supplier, operation, { confirmed: acceptanceConfirmed.value, verification_reference: acceptanceReference.value.trim(),
+  const next = await api.changeAcceptance(supplier, operation, { form_code: state.binding?.form_code, confirmed: acceptanceConfirmed.value, verification_reference: acceptanceReference.value.trim(),
    reason: acceptanceReason.value.trim(), idempotency_key: crypto.randomUUID(), expected_head_id: state.head?.id ?? null })
   if (!current(ticket, supplier)) return
   acceptance.value = next; acceptanceConfirmed.value = false; acceptanceReference.value = ''; acceptanceReason.value = ''; notice.value = t('nonprofitDppo.saved')

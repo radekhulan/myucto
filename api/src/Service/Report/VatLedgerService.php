@@ -146,33 +146,49 @@ final class VatLedgerService
         return $result;
     }
 
-    public function stockSection77AnnualDifference(int $supplierId, int $year, int $finalPercent): ?float
+    public function stockSection77ReducedParts(int $supplierId, int $year, bool $quarterly): array
     {
-        if (!$this->db->hasTable('stock_tax_vat_sources')) return null;
+        if (!$this->db->hasTable('stock_tax_vat_sources')) return [];
+        $review = $this->db->hasTable('stock_tax_vat_reviews')
+            ? 'SELECT r.assessment_id, r.approved_amount ' . self::stockSection77RestorationScope()
+            : 'SELECT NULL AS assessment_id, NULL AS approved_amount WHERE ? IS NULL';
         $stmt = $this->db->pdo()->prepare("WITH assessments AS (
-            SELECT a.id, a.supplier_id, JSON_QUERY(a.proof,'$.estimated_vat.section76') AS estimate
+            SELECT a.id, a.supplier_id, a.vat_on, a.vat_amount, JSON_QUERY(a.proof,'$.estimated_vat.section76') AS estimate
             FROM stock_tax_assessments a JOIN stock_documents d ON d.supplier_id=a.supplier_id AND d.id=a.stock_document_id
             WHERE a.supplier_id=? AND a.vat_on BETWEEN ? AND ? AND a.vat_treatment='section77'
                 AND a.cancelled_at IS NULL AND d.status='posted' AND d.accounting_revision=a.accounting_revision
         ), sources AS (
-            SELECT s.claim_on, s.claimed_vat, s.deduction_before_section76, s.section76_final_percent, s.section76_provisional_percent,
+            SELECT a.id, s.claim_on, s.claimed_vat, s.deduction_before_section76, s.section76_final_percent, s.section76_provisional_percent,
                 COALESCE(CAST(JSON_VALUE(s.calculation,'$.section74b_part') AS DECIMAL(17,2)),0) AS section74b
             FROM assessments a JOIN stock_tax_vat_sources s ON s.supplier_id=a.supplier_id AND s.assessment_id=a.id
             UNION ALL
-            SELECT e.claim_on,e.claimed_vat,e.deduction_before_section76,e.section76_final_percent,e.section76_provisional_percent,0
+            SELECT a.id,e.claim_on,e.claimed_vat,e.deduction_before_section76,e.section76_final_percent,e.section76_provisional_percent,0
             FROM assessments a JOIN JSON_TABLE(a.estimate, '$' COLUMNS (
                 claim_on DATE PATH '$.claim_on', claimed_vat DECIMAL(17,2) PATH '$.claimed_vat',
                 deduction_before_section76 DECIMAL(17,2) PATH '$.deduction_before_section76',
                 section76_final_percent INT PATH '$.section76_final_percent', section76_provisional_percent INT PATH '$.section76_provisional_percent'
             )) e ON a.estimate IS NOT NULL
-        )
-        SELECT SUM(claimed_vat - GREATEST(0, ROUND(deduction_before_section76 * ? / 100, 2) - section74b))
-        FROM sources WHERE claim_on BETWEEN ? AND ? AND section76_final_percent IS NULL AND section76_provisional_percent IS NOT NULL");
+        ), reduced AS (
+            SELECT id, SUM(claimed_vat + section74b) AS full_offset, SUM(deduction_before_section76) AS basis
+            FROM sources WHERE claim_on BETWEEN ? AND ? AND section76_final_percent IS NULL AND section76_provisional_percent IS NOT NULL
+            GROUP BY id
+        ), restored AS ($review)
+        SELECT IF(?, QUARTER(a.vat_on), MONTH(a.vat_on)) AS slot,
+            SUM(IF(r.assessment_id IS NULL, s.full_offset, a.vat_amount - r.approved_amount)) AS full_offset,
+            SUM(IF(r.assessment_id IS NULL, -s.basis, 0)) AS reduced
+        FROM assessments a JOIN reduced s ON s.id=a.id LEFT JOIN restored r ON r.assessment_id=a.id
+        GROUP BY slot");
         $from = $year . '-01-01';
         $to = $year . '-12-31';
-        $stmt->execute([$supplierId, $from, $to, $finalPercent, $from, $to]);
-        $difference = $stmt->fetchColumn();
-        return $difference === null ? null : round((float) $difference, 2);
+        $stmt->execute([$supplierId, $from, $to, $from, $to, $supplierId, (int) $quarterly]);
+        $result = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $result[(int) $row['slot']] = [
+                'full_offset' => (float) $row['full_offset'],
+                'reduced' => (float) EpoAmount::wholeCzk((float) $row['reduced']),
+            ];
+        }
+        return $result;
     }
 
     public function stockSection77Corrections(int $supplierId, string $start, string $end): array

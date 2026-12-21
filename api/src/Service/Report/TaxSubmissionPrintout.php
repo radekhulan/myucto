@@ -119,10 +119,10 @@ final class TaxSubmissionPrintout
         'VetaA1' => 'A.1 Uskutečněná plnění v režimu přenesení daňové povinnosti',
         'VetaA2' => 'A.2 Přijatá plnění, u kterých je povinen přiznat daň příjemce',
         'VetaA3' => 'A.3 Uskutečněná plnění v režimu zvláštního postupu (investiční zlato)',
-        'VetaA4' => 'A.4 Uskutečněná plnění nad 10 000 Kč',
+        'VetaA4' => 'A.4 Uskutečněná plnění nad 10 000 Kč a vybrané opravy bez ohledu na limit',
         'VetaA5' => 'A.5 Uskutečněná plnění do 10 000 Kč (souhrnně)',
         'VetaB1' => 'B.1 Přijatá plnění v režimu přenesení daňové povinnosti',
-        'VetaB2' => 'B.2 Přijatá plnění nad 10 000 Kč',
+        'VetaB2' => 'B.2 Přijatá plnění nad 10 000 Kč a vybrané opravy odpočtu bez ohledu na limit',
         'VetaB3' => 'B.3 Přijatá plnění do 10 000 Kč (souhrnně)',
         'VetaC'  => 'C. Kontrolní řádky',
         'VetaR'  => 'Řádky hlášení',
@@ -149,7 +149,7 @@ final class TaxSubmissionPrintout
         'c_radku' => 'Ř.', 'dic_odb' => 'DIČ odběratele', 'dic_dod' => 'DIČ dodavatele',
         'k_stat' => 'Stát', 'vatid_dod' => 'DIČ dodavatele', 'c_evid_dd' => 'Ev. číslo dokladu',
         'duzp' => 'DUZP', 'dppd' => 'DPPD', 'kod_pred_pl' => 'Kód plnění', 'kod_rezim_pl' => 'Režim',
-        'zdph_44' => '§ 44', 'pomer' => 'Poměr', 'zakl_dane1' => 'Základ 21 %', 'dan1' => 'Daň 21 %',
+        'zdph_44' => 'Opravy', 'pomer' => 'Poměr', 'zakl_dane1' => 'Základ 21 %', 'dan1' => 'Daň 21 %',
         'zakl_dane2' => 'Základ 12 %', 'dan2' => 'Daň 12 %', 'zakl_dane3' => 'Základ 0 %/3. sazba',
         'dan3' => 'Daň 3. sazba', 'rozsah' => 'Rozsah', 'obrat23' => 'Obrat 21 % (ř. 1)',
         'obrat5' => 'Obrat 12 % (ř. 2)', 'pln23' => 'Plnění 21 % (ř. 40)', 'pln5' => 'Plnění 12 % (ř. 41)',
@@ -194,7 +194,9 @@ final class TaxSubmissionPrintout
             'xml_sha256'    => (string) ($submission['xml_sha256'] ?? ''),
             'identity'      => $identity,
             'line_groups'   => $formCode === 'dphdp3' ? self::dp3Groups($records) : [],
-            'tables'        => $formCode === 'dphdp3' ? self::tables(array_diff_key($records, self::DP3_SECTIONS)) : self::tables($records),
+            'tables'        => $formCode === 'dphdp3'
+                ? self::tables(array_diff_key($records, self::DP3_SECTIONS))
+                : self::tables($records, $formCode === 'dphkh1' && (int) ($submission['period_year'] ?? 0) < KontrolniHlaseniBuilder::SELECTED_CORRECTION_CODES_FROM_YEAR),
             'receipt'       => TaxSubmissionReceiptEvidence::summarize($submission),
         ];
     }
@@ -276,7 +278,7 @@ final class TaxSubmissionPrintout
      * @param array<string, list<array<string,string>>> $records
      * @return list<array{title:string, columns:list<array{key:string,label:string,num:bool}>, rows:list<array<string,string>>}>
      */
-    private static function tables(array $records): array
+    private static function tables(array $records, bool $legacyKh = false): array
     {
         $tables = [];
         foreach ($records as $name => $rows) {
@@ -294,7 +296,7 @@ final class TaxSubmissionPrintout
                 'columns' => array_map(
                     static fn (string $key): array => [
                         'key'   => $key,
-                        'label' => self::COLUMN_LABELS[$key] ?? $key,
+                        'label' => $legacyKh && $key === 'zdph_44' ? 'ONP' : (self::COLUMN_LABELS[$key] ?? $key),
                         'num'   => preg_match('/^(zakl_dane|dan[0-9]|obrat|pln[0-9_]|rez_pren|celk_|pln_hodnota)/', $key) === 1,
                     ],
                     array_keys($keys),

@@ -140,9 +140,11 @@ final class DppoLossAppendix
 
     private static function assertXmlProjection(array $expected,\DOMXPath $xpath):void
     {
-        $actual=[];foreach($xpath->query('/Pisemnost/DPPDP9/VetaV')as$node){$attributes=[];foreach($node->attributes as$attribute)$attributes[$attribute->name]=$attribute->value;ksort($attributes);$actual[]=$attributes;}
+        $form = DppoEpoForm::element($xpath->document);
+        if ($form === null) self::invalid();
+        $actual=[];foreach($xpath->query('./VetaV',$form)as$node){$attributes=[];foreach($node->attributes as$attribute)$attributes[$attribute->name]=$attribute->value;ksort($attributes);$actual[]=$attributes;}
         foreach($expected['rows']as&$row)ksort($row);unset($row);if($actual!==$expected['rows'])self::invalid();
-        $totals=$xpath->query('/Pisemnost/DPPDP9/VetaI');if($expected['totals']===null){if($totals->length!==0)self::invalid();return;}if($totals->length!==1)self::invalid();$actualTotals=[];foreach($totals->item(0)->attributes as$attribute)$actualTotals[$attribute->name]=$attribute->value;ksort($actualTotals);ksort($expected['totals']);if($actualTotals!==$expected['totals'])self::invalid();
+        $totals=$xpath->query('./VetaI',$form);if($expected['totals']===null){if($totals->length!==0)self::invalid();return;}if($totals->length!==1)self::invalid();$actualTotals=[];foreach($totals->item(0)->attributes as$attribute)$actualTotals[$attribute->name]=$attribute->value;ksort($actualTotals);ksort($expected['totals']);if($actualTotals!==$expected['totals'])self::invalid();
     }
 
     private static function row(?int $lossId,string $from,string $to,string $amount,string $prior,string $applied,string $remaining):array

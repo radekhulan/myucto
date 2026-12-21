@@ -28,6 +28,27 @@ final class TaxReturnRepository
 {
     public function __construct(private readonly Connection $db) {}
 
+    public function setStatementPdf(int $supplierId, int $returnId, int $version, array $inputs, ?string $pdf): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "UPDATE income_tax_returns SET statement_pdf = ?, inputs = ?, row_version = row_version + 1
+              WHERE supplier_id = ? AND id = ? AND taxpayer_type = 'po' AND status = 'draft' AND row_version = ?"
+        );
+        $stmt->execute([$pdf, $this->encode($inputs), $supplierId, $returnId, $version]);
+        return $stmt->rowCount() === 1;
+    }
+
+    public function statementPdf(int $supplierId, int $year, string $variant, int $seq): ?string
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT statement_pdf FROM income_tax_returns
+              WHERE supplier_id = ? AND year = ? AND taxpayer_type = 'po' AND variant = ? AND variant_seq = ?"
+        );
+        $stmt->execute([$supplierId, $year, $this->normVariant($variant), $this->normSeq($variant, $seq)]);
+        $pdf = $stmt->fetchColumn();
+        return is_string($pdf) ? $pdf : null;
+    }
+
     private const TYPES = ['fo', 'po'];
     private const VARIANTS = ['radne', 'opravne', 'dodatecne'];
 

@@ -54,6 +54,33 @@ final class EpoConfirmationParserTest extends TestCase
         self::assertNotNull($result['submitted_at']);
     }
 
+    public function testDppoConfirmationUsesArchivedXmlVersion(): void
+    {
+        if (!function_exists('openssl_cms_sign')) {
+            self::markTestSkipped('OpenSSL CMS není dostupné.');
+        }
+
+        $archived = '<Pisemnost nazevSW="MyÚčto"><DPPD10><VetaD dokument="D10"/>'
+            . '<VetaO kc_ii200_200="1000"/></DPPD10></Pisemnost>';
+        $echo = str_replace(['MyÚčto', '="1000"'], ['EPO', '="1000.0"'], $archived);
+        $confirmation = static fn (string $xml): string => '<Pisemnost><Data>' . bin2hex($xml)
+            . '</Data><Podani Cislo="123" Datum="2027-04-01T10:15:30+02:00"/></Pisemnost>';
+        $parser = $this->parser();
+
+        $result = $parser->parse($this->signDer($confirmation($echo)), $archived, 'dppdp9');
+
+        self::assertSame('dppd10', $result['embedded_form_code']);
+        self::assertTrue($result['form_match']);
+        self::assertTrue($result['content_match']);
+
+        $old = str_replace(['DPPD10', 'dokument="D10"'], ['DPPDP9', 'dokument="DP9"'], $echo);
+        $other = $parser->parse($this->signDer($confirmation($old)), $archived, 'dppdp9');
+
+        self::assertSame('dppdp9', $other['embedded_form_code']);
+        self::assertFalse($other['form_match']);
+        self::assertFalse($other['content_match']);
+    }
+
     /**
      * Redukované echo NESMÍ shodit ověření.
      *

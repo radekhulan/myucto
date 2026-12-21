@@ -41,7 +41,7 @@ use Psr\Http\Message\UploadedFileInterface;
 final class TaxReturnAction
 {
     /** Nahraný soubor EPO XML může nést vloženou přílohu (base64 PDF) — desítky KB až pár MB. */
-    private const RECONCILE_MAX_BYTES = 10 * 1024 * 1024;
+    private const RECONCILE_MAX_BYTES = \MyInvoice\Service\Tax\Return\DppoEpoXmlParser::MAX_XML_BYTES;
 
     public function __construct(
         private readonly TaxReturnService $service,
@@ -85,6 +85,75 @@ final class TaxReturnAction
         return $this->run($response, fn () => $this->service->prefinalizeCheck(
             SupplierGuard::currentId($request), $year, $type, $this->variant($request), $this->seq($request)
         ));
+    }
+
+    public function statementPdf(Request $request, Response $response, array $args): Response
+    {
+        $write = $request->getMethod() === 'POST';
+        if (($deny = $this->requireAccess($request, $response, $write ? AccessLevel::WRITE : AccessLevel::READ, $write ? 'reports' : 'reports.export')) !== null
+            || ($deny = \MyInvoice\Http\SessionOnlyAccountingAct::deny($request, $response, 'Příloha DPPO')) !== null) {
+            return $deny;
+        }
+        [$type, $year, $bad] = $this->params($args);
+        if ($bad !== null) {
+            return $bad($response);
+        }
+        $query = $request->getQueryParams();
+        $variant = $query['variant'] ?? 'radne';
+        $seq = filter_var($query['seq'] ?? ($variant === 'dodatecne' ? null : 1), FILTER_VALIDATE_INT);
+        if ($type !== 'po' || !in_array($variant, ['radne', 'opravne', 'dodatecne'], true)
+            || $seq < 1 || ($variant !== 'dodatecne' && $seq !== 1)) {
+            return Json::error($response, 'invalid_return', 'Určete konkrétní přiznání DPPO včetně pořadí.', 400);
+        }
+        $supplierId = SupplierGuard::currentId($request);
+        if (!$write) {
+            try {
+                $file = $this->service->downloadStatementPdf($supplierId, $year, $variant, $seq);
+                $response->getBody()->write($file['content']);
+                return $response->withHeader('Content-Type', 'application/pdf')
+                    ->withHeader('Content-Disposition', 'attachment; filename="' . $file['filename'] . '"')
+                    ->withHeader('X-Content-Type-Options', 'nosniff')
+                    ->withHeader('Cache-Control', 'private, no-store');
+            } catch (TaxReturnException $e) {
+                return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            }
+        }
+        $userId = $this->userId($request);
+        if ($userId === null) {
+            return Json::error($response, 'forbidden', 'Přihlaste se do aplikace.', 403);
+        }
+        $body = (array) $request->getParsedBody();
+        $files = $request->getUploadedFiles();
+        $pdf = null;
+        if (($body['mode'] ?? '') === 'upload') {
+            $file = $files['file'] ?? null;
+            if (count($files) !== 1 || !$file instanceof UploadedFileInterface || $file->getError() !== UPLOAD_ERR_OK
+                || strtolower(pathinfo((string) $file->getClientFilename(), PATHINFO_EXTENSION)) !== 'pdf') {
+                return Json::error($response, 'invalid_statement_pdf', 'Nahrajte jeden soubor PDF. Zkontrolujte také limit velikosti na serveru.', 422);
+            }
+            $limit = \MyInvoice\Service\Tax\Return\DppoStatementPdf::MAX_BYTES;
+            if ($file->getSize() > $limit) {
+                return Json::error($response, 'statement_pdf_too_large', 'PDF může mít nejvýše 10 MiB.', 413);
+            }
+            $pdf = $file->getStream()->read($limit + 1);
+            if ($file->getSize() !== null && $file->getSize() !== strlen($pdf)) {
+                return Json::error($response, 'invalid_statement_pdf', 'Soubor se nepodařilo načíst celý.', 422);
+            }
+        } elseif (($body['mode'] ?? '') !== 'automatic' || $files !== []) {
+            return Json::error($response, 'invalid_mode', 'Zvolte vlastní PDF nebo automatickou přílohu.', 400);
+        }
+        $version = filter_var($body['row_version'] ?? null, FILTER_VALIDATE_INT);
+        if ($version < 1) {
+            return Json::error($response, 'invalid_version', 'Chybí verze přiznání.', 400);
+        }
+        return $this->run($response, function () use ($request, $supplierId, $userId, $year, $variant, $seq, $version, $pdf): array {
+            $state = $this->service->changeStatementPdf($supplierId, $year, $variant, $seq, $version, $userId, $pdf);
+            $this->logger->log($pdf === null ? 'tax_return.statement_pdf_removed' : 'tax_return.statement_pdf_uploaded', $userId, null, null, [
+                'year' => $year, 'variant' => $variant, 'seq' => $seq, 'row_version' => $version + 1,
+                'sha256' => $state['return']['inputs']['statement_pdf']['sha256'] ?? null,
+            ], $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
+            return $state;
+        });
     }
 
     public function putInputs(Request $request, Response $response, array $args): Response
@@ -589,7 +658,7 @@ final class TaxReturnAction
     }
 
     /**
-     * Featura A — rekonciliace proti PODANÉMU přiznání: nahraje se EPO XML DPPDP9 od účetní
+     * Featura A — rekonciliace proti PODANÉMU přiznání: nahraje se EPO XML DPPO od účetní
      * (multipart pole `file`), aplikace ho porovná se svým výpočtem za dané období. Jen `po`
      * (DPFDP7 parser není v rozsahu). Read-only — nic se neukládá ani neúčtuje.
      */
@@ -674,10 +743,10 @@ final class TaxReturnAction
     {
         $file = $this->firstFile($request->getUploadedFiles());
         if ($file === null || $file->getError() !== UPLOAD_ERR_OK) {
-            return Json::error($response, 'bad_file', 'Nahrajte soubor XML podaného přiznání DPPDP9.', 415);
+            return Json::error($response, 'bad_file', 'Nahrajte soubor XML podaného přiznání k DPPO (DPPDP9 nebo DPPD10).', 415);
         }
         if ((int) ($file->getSize() ?? 0) > self::RECONCILE_MAX_BYTES) {
-            return Json::error($response, 'bad_file', 'Soubor je větší než 10 MB.', 415);
+            return Json::error($response, 'bad_file', 'Soubor je větší než 16 MiB.', 415);
         }
         $filename = (string) ($file->getClientFilename() ?? '');
         $ext = strtolower((string) pathinfo($filename, PATHINFO_EXTENSION));

@@ -365,6 +365,22 @@ export interface OpeningLossInput {
 }
 
 export const taxReturnApi = {
+  changeStatementPdf: (year: number, variant: TaxReturnVariant, seq: number, version: number, file: File | null) => {
+    const fd = new FormData()
+    fd.append('mode', file ? 'upload' : 'automatic')
+    fd.append('row_version', String(version))
+    if (file) fd.append('file', file, file.name)
+    return api.post<TaxReturnState>(`/tax-return/po/${year}/statement-pdf${vsQuery(variant, seq)}`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then(r => r.data)
+  },
+
+  statementPdfUrl: (year: number, variant: TaxReturnVariant, seq: number) => {
+    const params = new URLSearchParams(vsQuery(variant, seq))
+    supplierParam(params)
+    return `/api/tax-return/po/${year}/statement-pdf?${params.toString()}`
+  },
+
   saveOpeningLoss: (type: TaxpayerType, year: number, originYear: number, body: OpeningLossInput) =>
     api.put<{ tax_losses: TaxLossCard }>(`/tax-return/${type}/${year}/losses/${originYear}`, body).then(r => r.data.tax_losses),
 

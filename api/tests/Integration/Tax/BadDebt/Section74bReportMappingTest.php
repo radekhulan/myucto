@@ -298,6 +298,22 @@ final class Section74bReportMappingTest extends TestCase
         self::assertGreaterThan(0, $id);
     }
 
+    public function testKontrolniHlaseniRestorationFrom2026ReductionUses2027Flag(): void
+    {
+        $id = $this->seedSingleRateInvoice('PF-74B-RESTORE', '2026-06-10', 1000.0, 210.0);
+        $this->service->recordAging($this->supplierId, 2026, 12, $this->userId);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET status='paid', paid_at='2027-01-10' WHERE id=?")->execute([$id]);
+        $this->service->recordAging($this->supplierId, 2027, 1, $this->userId);
+        $builder = $this->container->get(KontrolniHlaseniBuilder::class);
+        foreach ([[2026, 12, 'P', '-210.00'], [2027, 1, 'S', '210.00']] as [$year, $month, $flag, $vat]) {
+            $xml = new \SimpleXMLElement($builder->build($this->supplierId, $year, $month)['xml']);
+            $rows = $xml->DPHKH1->xpath('./VetaB2[@c_evid_dd="PF-74B-RESTORE"]');
+            self::assertCount(1, $rows);
+            self::assertSame($flag, (string) $rows[0]['zdph_44']);
+            self::assertSame($vat, (string) $rows[0]['dan1']);
+        }
+    }
+
     // ── Zdroj `unpaid`: skutečné úhrady (záloha + banka + hotovost), NE amount_to_pay ──
     // Regrese k opravě §74b: amount_to_pay je generovaný sloupec (total_with_vat −
     // advance_paid_amount), který bankovní/hotovostní úhrady neodráží. Plně/částečně

@@ -513,6 +513,11 @@ final class AnonymizationService
             }
         }
 
+        if ($table === 'income_tax_returns' && !empty($row['statement_pdf'])) {
+            $inputs = json_decode($updates['inputs'] ?? $row['inputs'], true, 512, JSON_THROW_ON_ERROR);
+            $inputs['statement_pdf'] = \MyInvoice\Service\Tax\Return\DppoStatementPdf::inspect(PlaceholderFiles::pdf());
+            $updates['inputs'] = json_encode($inputs, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        }
         return $updates;
     }
 

@@ -49,10 +49,14 @@ describe('KhEvidenceSections', () => {
   it('u porovnání s podaným KH zobrazí stav dokladu', () => {
     const r = report({
       comparison: true,
-      sections: { 'A.4': { rows: [row({ status: 'amount_diff' }), row({ doc_number: 'X1', status: 'only_submitted' })], totals: totals({ count: 2 }) } },
+      sections: { 'A.4': { rows: [
+        row({ status: 'amount_diff' }),
+        row({ doc_number: 'X1', status: 'only_submitted', kh_bad_debt: 'S', is_correction: true }),
+      ], totals: totals({ count: 2 }) } },
     })
     const text = mountIt(r).text()
     expect(text).toContain('Rozdíl částky')
     expect(text).toContain('Jen v podaném KH')
+    expect(text).toContain('oprava S')
   })
 })

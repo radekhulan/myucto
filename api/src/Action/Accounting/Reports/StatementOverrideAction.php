@@ -182,7 +182,7 @@ final class StatementOverrideAction
         }
         $file = $this->firstFile($request->getUploadedFiles());
         if ($file === null || $file->getError() !== UPLOAD_ERR_OK) {
-            return Json::error($response, 'bad_file', 'Nahrajte soubor XML podaného přiznání DPPDP9.', 415);
+            return Json::error($response, 'bad_file', 'Nahrajte soubor XML podaného přiznání k DPPO (DPPDP9 nebo DPPD10).', 415);
         }
         if ((int) ($file->getSize() ?? 0) > self::MAX_XML_BYTES) {
             return Json::error($response, 'bad_file', 'Soubor je větší než 10 MB.', 415);

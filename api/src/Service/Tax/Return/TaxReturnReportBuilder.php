@@ -94,6 +94,8 @@ final class TaxReturnReportBuilder
         }
         $xml = (string) ($source['xml'] ?? '');
         $dom = $this->load($xml);
+        $dppo = $type === 'po' ? DppoEpoForm::element($dom) : null;
+        $formCode = strtoupper((string) ($source['form_code'] ?? ($type === 'po' ? 'dppdp9' : 'dpfdp7')));
         $now ??= new \DateTimeImmutable();
 
         $report = [
@@ -101,7 +103,8 @@ final class TaxReturnReportBuilder
             'title' => $type === 'po'
                 ? 'Přiznání k dani z příjmů právnických osob'
                 : 'Přiznání k dani z příjmů fyzických osob',
-            'form_code' => strtoupper((string) ($source['form_code'] ?? ($type === 'po' ? 'dppdp9' : 'dpfdp7'))),
+            'form_code' => $formCode,
+            'xml_form_code' => $dppo?->tagName ?? $formCode,
             'year' => (int) ($source['year'] ?? 0),
             'header' => $this->header($dom, $source, $now, $xml),
             'amendment' => null,
@@ -181,11 +184,53 @@ final class TaxReturnReportBuilder
         if ($lossTable !== null) {
             $report['tables'][] = $lossTable;
         }
+        $form = DppoEpoForm::element($dom);
+        if ($form !== null) {
+            array_push($report['tables'], ...$this->deductionTables(DppoEpoXmlParser::deductionDetails($form)));
+        }
         foreach ($this->inputTables('po', (array) ($source['inputs'] ?? [])) as $table) {
             $report['tables'][] = $table;
         }
 
         return $report;
+    }
+
+    private function deductionTables(array $details): array
+    {
+        $tables = [];
+        $columns = [
+            ['Od', 'left'], ['Do', 'left'], ['Nárok', 'right'],
+            ['Odečteno dříve', 'right'], ['Odečteno nyní', 'right'], ['Zbývá', 'right'],
+        ];
+        foreach ([
+            'rnd_periods' => 'Odpočet na podporu výzkumu a vývoje',
+            'education_periods' => 'Odpočet na podporu odborného vzdělávání',
+        ] as $key => $title) {
+            if ($details[$key] !== []) {
+                $rows = array_map(fn (array $period): array => $this->row([
+                    $this->c($period['starts_on'], 'date'),
+                    $this->c($period['ends_on'], 'date'),
+                    $this->c($period['entitlement'], 'money'),
+                    $this->c($period['used_before'], 'money'),
+                    $this->c($period['applied'], 'money'),
+                    $this->c($period['remaining'], 'money'),
+                ]), $details[$key]);
+                $tables[] = $this->table($title, null, $columns, $rows);
+            }
+        }
+        if ($details['rnd_group'] !== []) {
+            $rows = array_map(fn (array $member): array => $this->row([
+                $this->c($member['name']),
+                $this->c($member['identifier']),
+                $this->c($member['country']),
+                $this->c($member['expenses'], 'money'),
+            ]), $details['rnd_group']);
+            $tables[] = $this->table('Odpočtový celek pro výzkum a vývoj', null, [
+                ['Ovládající osoba', 'left'], ['Identifikační číslo', 'left'],
+                ['Stát', 'left'], ['Výdaje podle § 34a odst. 1 písm. a)', 'right'],
+            ], $rows);
+        }
+        return $tables;
     }
 
     /**
@@ -298,6 +343,9 @@ final class TaxReturnReportBuilder
             'VetaF' => 'tabulku B (odpisy)',
             'VetaG' => 'tabulku C (opravné položky a rezervy)',
             'VetaM' => 'tabulku H (slevy na dani)',
+            'VetaQ' => DppoEpoForm::element($dom)?->tagName === 'DPPD10'
+                ? 'přílohu č. 4 (rozdělení položek komanditní společnosti)'
+                : 'tabulku J (rozdělení položek komanditní společnosti)',
             'VetaA' => 'přehled transakcí se spojenými osobami',
             'VetaNP' => 'žádost o vrácení přeplatku',
         ];

@@ -10,7 +10,7 @@ use MyInvoice\Repository\TaxReturnRepository;
 
 /**
  * Featura A — „Rekonciliace proti PODANÉMU přiznání" (`private/REAL_data_followup_UX.md` §A,
- * epic issue #18 follow-up). Read-only: nahraje se EPO XML DPPDP9 od účetní (to, co bylo
+ * epic issue #18 follow-up). Read-only: nahraje se EPO XML od účetní (to, co bylo
  * REÁLNĚ podáno), aplikace ho naparsuje ({@see DppoEpoXmlParser}) a porovná řádek-po-řádku
  * ({@see DppoReconciliationDiffBuilder}) s vlastním výpočtem ({@see DppoReturnCalculator}
  * nad podklady {@see DppoReturnDataProvider} a uloženými ručními vstupy draftu/finále přiznání
@@ -110,6 +110,7 @@ final class DppoReconciliationService
 
         return [
             'filing' => [
+                'dokument' => $parsed['dokument'],
                 'verze_pis' => $parsed['verze_pis'],
                 'dapdpp_forma' => $parsed['dapdpp_forma'],
                 'typ_zo' => $parsed['typ_zo'],
@@ -119,6 +120,7 @@ final class DppoReconciliationService
                 'rate_pct' => $parsed['rate_pct'],
             ],
             'amendment' => $parsed['amendment'],
+            'deductions' => $parsed['deductions'],
             'extra' => $parsed['extra'],
             'diff' => $diff,
             // Tabulka B přílohy č. 1 II. oddílu (odpisy) zvlášť, do souhrnu řádků II. oddílu se nepočítá.

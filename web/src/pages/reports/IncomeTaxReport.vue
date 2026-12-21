@@ -14,6 +14,7 @@ import { useSupplierStore } from '@/stores/supplier'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { useAuthStore } from '@/stores/auth'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import DppoDeductions from '@/components/tax/DppoDeductions.vue'
 import TaxLossLedger from '@/components/tax/TaxLossLedger.vue'
 import ClosingEntriesMisclassified from '@/components/accounting/ClosingEntriesMisclassified.vue'
 import { taxApi, type TaxProfile, type TaxActivity, type TaxChild, type SpouseClaim, type OsvcMonth, type TaxFamilyIdentity, type TaxFamilyReveal } from '@/api/tax'
@@ -265,10 +266,11 @@ function blankInputs(): Record<string, any> {
       // § 34 odst. 3 — výjimka o.p.s. z vyloučení odečtu ztráty (null = žádná).
       loss_exception_34_3: null,
       // § 34/4 — odečty na VaV (ř. 242) a odborné vzdělávání (ř. 243).
-      rnd_deduction: 0, education_deduction: 0,
+      rnd_deduction: 0, education_deduction: 0, rnd_periods: [], education_periods: [], rnd_group: [],
       disabled_employees_avg: 0, disabled_employees_severe_avg: 0,
       // § 35/4 — sleva za zastavenou exekuci (ř. 3 tabulky H přílohy č. 1 II. oddílu).
       stopped_execution_credit: 0,
+      partner_education: null, partner_rnd: null, partner_credits: null,
       // Komanditní společnost: podíl komplementářů na zisku v % (ř. 201), null = zákonná polovina.
       general_partner_share_pct: null,
       tax_paid_advances: 0, filing_deadline: '', notes: '',
@@ -474,6 +476,50 @@ async function reopen() {
     if (e?.response?.status === 409) await load()
   } finally {
     saving.value = false
+  }
+}
+
+const pdfInput = ref<HTMLInputElement | null>(null)
+const statementPdf = computed(() => state.value?.return.inputs.statement_pdf as
+  { bytes: number; pages: number; sha256: string } | undefined)
+
+async function changePdf(file: File | null) {
+  const draft = state.value
+  if (!draft || isFinal.value || saving.value || loading.value || draft.return.type !== 'po') return
+  const { year: period, variant: kind, variant_seq: seq, row_version: version } = draft.return
+  if (file && (file.size > 10485760 || !/\.pdf$/i.test(file.name))) {
+    toast.error(t('taxReturn.pdf_limit'))
+    return
+  }
+  if (!window.confirm(file ? t('taxReturn.pdf_confirm', { file: file.name, year: period }) : t('taxReturn.pdf_remove_confirm'))) return
+  saving.value = true
+  try {
+    const changed = await taxReturnApi.changeStatementPdf(period, kind, seq, version, file)
+    if (state.value !== draft) return
+    state.value = changed
+    toast.success(t(file ? 'taxReturn.pdf_uploaded' : 'taxReturn.pdf_removed'))
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+  } finally {
+    saving.value = false
+  }
+}
+
+function choosePdf() {
+  const picker = pdfInput.value
+  const file = picker?.files?.[0]
+  if (!picker || !file) return
+  picker.value = ''
+  void changePdf(file)
+}
+
+async function downloadPdfAttachment() {
+  const row = state.value?.return
+  if (!row) return
+  try {
+    await downloadApiFile(taxReturnApi.statementPdfUrl(row.year, row.variant, row.variant_seq), `priloha-ucetni-zaverky-${row.year}.pdf`)
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
   }
 }
 
@@ -1263,6 +1309,25 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
       <!-- ── Tab: Úpravy a odpočty ── -->
       <section v-show="activeTab === 'upravy'" class="space-y-4">
         <div v-if="isFinal" class="text-sm text-neutral-500">{{ t('taxReturn.locked_hint') }}</div>
+        <section v-if="type === 'po' && state" class="bg-surface border border-neutral-200 rounded-lg p-4 space-y-3" data-testid="dppo-statement-pdf">
+          <h3 class="text-sm font-semibold">{{ t('taxReturn.pdf_title') }}</h3>
+          <div class="text-sm">
+            <strong>{{ t(statementPdf ? 'taxReturn.pdf_custom' : 'taxReturn.pdf_auto') }}</strong>
+            <span v-if="statementPdf" class="ml-2 text-neutral-500">
+              {{ t('taxReturn.pdf_info', { pages: statementPdf.pages, size: Math.ceil(statementPdf.bytes / 1024) }) }}
+            </span>
+            <p class="mt-1 text-xs text-neutral-500">{{ t(statementPdf ? 'taxReturn.pdf_custom_hint' : 'taxReturn.pdf_auto_hint') }}</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" v-if="statementPdf && auth.canRead('reports.export')" :class="btnOutline('primary')" @click="downloadPdfAttachment">{{ t('taxReturn.pdf_download') }}</button>
+            <template v-if="!isFinal && auth.canWrite('reports')">
+              <input ref="pdfInput" type="file" accept=".pdf,application/pdf" class="hidden" @change="choosePdf" />
+              <button type="button" :disabled="saving || loading" :class="btnOutline('primary')" @click="pdfInput?.click()">{{ t(statementPdf ? 'taxReturn.pdf_replace' : 'taxReturn.pdf_upload') }}</button>
+              <button type="button" v-if="statementPdf" :disabled="saving || loading" :class="btnOutline('neutral')" @click="changePdf(null)">{{ t('taxReturn.pdf_remove') }}</button>
+            </template>
+          </div>
+          <p v-if="!isFinal" class="text-xs text-neutral-500">{{ t('taxReturn.pdf_limit') }}</p>
+        </section>
         <fieldset :disabled="isFinal" class="space-y-4">
           <!-- Evidence daňových ztrát §34 (FO i PO) -->
           <TaxLossLedger :card="taxLosses" :type="type" :year="year" :disabled="isFinal"
@@ -1314,6 +1379,21 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   </select>
                   <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.bank_account_hint') }}</span></label>
               </div>
+              <details v-if="computed_?.summary?.partnership === 'ks' && (periodBound('starts_on') || year + '-01-01') >= '2026-01-01'"
+                class="mt-4 rounded-lg border border-neutral-200 p-3">
+                <summary class="cursor-pointer text-sm font-medium">{{ t('taxReturn.partnership_appendix') }}</summary>
+                <p class="mt-2 text-xs text-neutral-500">{{ t('taxReturn.partnership_appendix_hint') }}</p>
+                <div class="mt-3 grid gap-2 sm:grid-cols-3">
+                  <label v-for="field in ['partner_education', 'partner_rnd', 'partner_credits']" :key="field" class="text-sm">
+                    {{ t('taxReturn.' + field) }}
+                    <input v-model.number="inputs[field]" type="number" min="0" max="99999999999999" step="1" class="form-input w-full" />
+                  </label>
+                </div>
+              </details>
+              <DppoDeductions v-model:rnd="inputs.rnd_periods" v-model:education="inputs.education_periods" v-model:group="inputs.rnd_group"
+                :rnd-amount="Number(inputs.rnd_deduction)" :education-amount="Number(inputs.education_deduction)"
+                :start="periodBound('starts_on') || year + '-01-01'" :end="periodBound('ends_on') || year + '-12-31'"
+                @apply="(kind, value) => inputs[kind + '_deduction'] = value" />
               <label v-if="state?.podklady.accounting_decree !== '504'" class="flex items-start gap-2 text-sm mt-3 cursor-pointer">
                 <input type="checkbox" v-model="inputs.puz_to_registry" class="mt-0.5" />
                 <span>{{ t('taxReturn.puz_to_registry') }}

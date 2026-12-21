@@ -91,11 +91,20 @@ describe('StockTaxPanel', () => {
     picker.vm.$emit('update:modelValue', '549.100')
     await flushPromises()
     expect(form.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    const protocolDate = wrapper.findAllComponents({ name: 'DateInput' })
+      .find(input => input.props('ariaLabel') === 'stock.tax.protocol_fields.performed_on')!
+    protocolDate.vm.$emit('update:modelValue', '2099-01-10')
+    await flushPromises()
+    expect(form.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await form.findAll('label').find(label => label.text() === 'stock.tax.vat_date_reason')!
+      .get('input').setValue('Vyhodnocení inventur obou skladů')
+    expect(form.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
     await form.trigger('submit')
     wrapper.getComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm')
     await flushPromises()
     expect(mocks.approve).toHaveBeenCalledWith(7, 8, expect.objectContaining({
       vat_treatment: 'section77', vat_on: '2099-02-04', vat_expense_account: '549.100', accounting_revision: 3,
+      vat_date_reason: 'Vyhodnocení inventur obou skladů',
     }))
   })
 
@@ -155,7 +164,16 @@ describe('StockTaxPanel', () => {
     expect(wrapper.text()).not.toContain('stock.tax.cancel_assessment')
     await wrapper.findAll('button').find(button => button.text() === 'stock.tax.vat_review_register')!.trigger('click')
     await wrapper.findAll('label').find(label => label.text() === 'stock.tax.vat_review_journal')!.get('input').setValue('67')
-    await wrapper.get('form.space-y-3').trigger('submit')
+    const form = wrapper.get('form.space-y-3')
+    expect(form.text()).toContain('stock.tax.vat_review_full_only')
+    expect(form.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await form.trigger('submit')
+    expect(wrapper.findComponent({ name: 'ConfirmDialog' }).exists()).toBe(false)
+    await form.findAll('label').find(label => label.text() === 'stock.tax.vat_review_confirm_scope')!.get('input').setValue(true)
+    expect(form.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await form.findAll('label').find(label => label.text() === 'stock.tax.vat_review_confirm_basis')!.get('input').setValue(true)
+    expect(form.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    await form.trigger('submit')
     wrapper.getComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm')
     await flushPromises()
     expect(mocks.reviewVat).toHaveBeenCalledWith(7, 20, expect.objectContaining({ journal_entry_id: 67 }))

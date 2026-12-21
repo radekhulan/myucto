@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Unit\Tax\Return;
 
 use MyInvoice\Service\Tax\Return\Dppo504CapabilityService;
+use MyInvoice\Service\Tax\Return\EpoFormPeriods;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -16,7 +17,7 @@ final class Dppo504CapabilityServiceTest extends TestCase
         return [
             'calendar 2025' => ['2025-01-01', '2025-12-31', true, true],
             'fiscal ending 2026' => ['2025-07-01', '2026-06-30', true, true],
-            'calendar 2026' => ['2026-01-01', '2026-12-31', true, false],
+            'calendar 2026' => ['2026-01-01', '2026-12-31', true, true],
             'outside ruleset' => ['2027-01-01', '2027-12-31', false, false],
         ];
     }
@@ -31,14 +32,33 @@ final class Dppo504CapabilityServiceTest extends TestCase
         self::assertSame($xml, $capabilities[Dppo504CapabilityService::SUBMIT]['allowed']);
     }
 
-    public function testOfficialManifestIsPinnedToLocalSchemaDigest(): void
+    public function testOfficialManifestsArePinnedToLocalSchemaDigests(): void
     {
-        $manifest = (new Dppo504CapabilityService())->manifest();
-        self::assertSame('dppdp9', $manifest['form_code']);
-        self::assertSame('05.01.01', $manifest['form_version']);
-        self::assertSame('2025-10-21', $manifest['form_date']);
-        self::assertSame('8b9a8c879cfd013bbce2f1872d40a625285a4fb0dae4bda553e6aa2d257f5fbf', $manifest['xsd_sha256']);
-        self::assertTrue($manifest['xsd_verified']);
+        $service = new Dppo504CapabilityService();
+        $old = $service->manifest();
+        self::assertSame('dppdp9', $old['form_code']);
+        self::assertSame('05.01.01', $old['form_version']);
+        self::assertSame('2025-10-21', $old['form_date']);
+        self::assertSame('8b9a8c879cfd013bbce2f1872d40a625285a4fb0dae4bda553e6aa2d257f5fbf', $old['xsd_sha256']);
+        self::assertTrue($old['xsd_verified']);
+
+        $new = $service->capabilities('2026-01-01', '2026-12-31')['manifest'];
+        self::assertSame('dppd10', $new['form_code']);
+        self::assertSame('01.01.01', $new['form_version']);
+        self::assertSame('2026-09-23', $new['form_date']);
+        self::assertSame('3089ca12dbadd2adac8230b80d130e722b8d3b4363242818d89536e4076e5020', $new['xsd_sha256']);
+        self::assertTrue($new['xsd_verified']);
+    }
+
+    public function testFormSelectionUsesPeriodDates(): void
+    {
+        self::assertSame('dppdp9', EpoFormPeriods::dppoFormCode('2025-07-01', 'A', '2026-06-30'));
+        self::assertSame('dppd10', EpoFormPeriods::dppoFormCode('2026-07-01', 'A', '2027-06-30'));
+        self::assertSame('dppd10', EpoFormPeriods::dppoFormCode('2027-01-01', 'A', '2027-06-30'));
+        self::assertNull(EpoFormPeriods::dppoFormCode('2027-01-01', 'A', '2027-12-31'));
+        self::assertNull(EpoFormPeriods::dppoFormCode('2027-07-01', 'A'));
+        self::assertNull(EpoFormPeriods::dppoFormCode('2027-02-29', 'B', '2027-12-31'));
+        self::assertNull(EpoFormPeriods::dppoFormCode('2028-01-01', 'B', '2028-03-30'));
     }
 
     public function testTypeARejectsLastDateThatOtherReturnTypesMayStart(): void
@@ -51,7 +71,7 @@ final class Dppo504CapabilityServiceTest extends TestCase
     public function testUnsupportedFormPeriodFailsClosedWithStableCode(): void
     {
         try {
-            (new Dppo504CapabilityService())->assert(Dppo504CapabilityService::FINALIZE, '2026-01-01', '2026-12-31');
+            (new Dppo504CapabilityService())->assert(Dppo504CapabilityService::FINALIZE, '2025-12-31', '2026-12-30');
             self::fail('Finalization must stay closed without an official form supporting the period.');
         } catch (TaxReturnException $e) {
             self::assertSame('nonprofit_dppo_form_period_not_supported', $e->errorCode);

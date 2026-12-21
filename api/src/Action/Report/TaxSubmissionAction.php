@@ -17,6 +17,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\ClientTaxSubmissionPolicy;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Epo\EpoSchemaCatalog;
 use MyInvoice\Service\Payroll\TaxStatement\TaxStatementService;
 use MyInvoice\Service\Pdf\TaxSubmissionPdfRenderer;
 use MyInvoice\Service\Report\TaxSubmissionArchiver;
@@ -56,6 +57,21 @@ final class TaxSubmissionAction
         private readonly VatPaymentInstruction $vatPayment,
         private readonly TaxSubmissionPdfRenderer $pdf,
     ) {}
+
+    public function checkXml(Request $request, Response $response): Response
+    {
+        if (!RequestAuthorization::canReadTaxSubmissions($request)) {
+            return Json::error($response, 'forbidden', 'Nemáte oprávnění.', 403);
+        }
+        SupplierGuard::currentId($request);
+        $file = $request->getUploadedFiles()['file'] ?? null;
+        if (!$file instanceof \Psr\Http\Message\UploadedFileInterface || $file->getError() !== UPLOAD_ERR_OK
+            || ($file->getSize() ?? PHP_INT_MAX) > EpoSchemaCatalog::MAX_BYTES) {
+            return Json::error($response, 'validation_failed', 'Vyberte soubor XML do 16 MiB.', 422);
+        }
+
+        return Json::ok($response, EpoSchemaCatalog::check($file->getStream()->getContents()));
+    }
 
     public function list(Request $request, Response $response): Response
     {

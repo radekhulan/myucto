@@ -29,8 +29,9 @@ use ReflectionMethod;
 #[Group('integration')]
 final class DppoStatementNotesAttachmentTest extends TestCase
 {
-    private const YEAR = 2096;
+    private const YEAR = 2026;
 
+    private \Psr\Container\ContainerInterface $container;
     private Connection $db;
     private TaxReturnService $service;
     private AccountingPeriodRepository $periods;
@@ -47,7 +48,7 @@ final class DppoStatementNotesAttachmentTest extends TestCase
             self::markTestSkipped('cfg.php neexistuje — test vyžaduje DB.');
         }
         try {
-            $c = Bootstrap::buildContainer();
+            $c = $this->container = Bootstrap::buildContainer();
             $this->db       = $c->get(Connection::class);
             $this->service  = $c->get(TaxReturnService::class);
             $this->periods  = $c->get(AccountingPeriodRepository::class);
@@ -141,6 +142,91 @@ final class DppoStatementNotesAttachmentTest extends TestCase
         // %PDF hlavička — potvrzuje, že jde o skutečně vyrenderovaný PDF obsah, ne text/zástupný řetězec.
         self::assertStringStartsWith('%PDF', $result['file']['content']);
         self::assertLessThanOrEqual(10_240 * 1024, strlen($result['file']['content']));
+    }
+
+    public function testDppd10IncludesCompleteNotesRegardlessOfRegistryChoice(): void
+    {
+        $this->fillAllManualSections();
+        $container = $this->container;
+        $container->get(\MyInvoice\Service\Accounting\ChartOfAccountsSeeder::class)->seedForSupplier($this->supplierId);
+        $actor = (int) $this->db->pdo()->query('SELECT id FROM users ORDER BY id LIMIT 1')->fetchColumn();
+        $container->get(\MyInvoice\Service\Accounting\PostingService::class)->postDocument(
+            $this->supplierId, 'manual', null, [
+                ['account_code' => '221', 'side' => 'debit', 'amount' => 10000],
+                ['account_code' => '602', 'side' => 'credit', 'amount' => 10000],
+            ],
+            ['entry_date' => '2026-03-10', 'posted_by' => $actor, 'user_id' => $actor],
+        );
+        $method = new ReflectionMethod($this->service, 'buildDppoAppendix');
+        $appendix = $method->invoke($this->service, $this->supplierId, $this->period() + [
+            'id' => $this->periodId, 'fiscal_year' => self::YEAR,
+        ], self::YEAR);
+        self::assertArrayHasKey('statement_notes_attachment', $appendix, implode("\n", $appendix['warnings']));
+        $supplier = ['company_name' => 'Příloha-EPO s.r.o.', 'ic' => '12345678', 'dic' => 'CZ12345678',
+            'street' => 'Příloha 5', 'city' => 'Praha', 'zip' => '11000', 'country_iso2' => 'CZ',
+            'taxpayer_type' => 'po', 'financial_office_code' => '451', 'cz_nace_code' => '62020'];
+        $calc = (new \MyInvoice\Service\Tax\Return\DppoReturnCalculator())->compute(
+            ['vh' => 10000], [], \MyInvoice\Service\Tax\TaxConstants::forYear(self::YEAR)
+        );
+        foreach (['A' => true, 'N' => false] as $choice => $request) {
+            $xml = (new \MyInvoice\Service\Tax\Return\DppoXmlBuilder())->build(
+                $supplier, self::YEAR, $calc, ['puz_to_registry' => $request], $appendix
+            )['xml'];
+            $result = \MyInvoice\Service\Epo\EpoSchemaCatalog::check($xml);
+            self::assertSame('passed', $result['status'], implode("\n", $result['errors']));
+            $document = new \DOMDocument();
+            self::assertTrue($document->loadXML($xml));
+            $xpath = new \DOMXPath($document);
+            $base = '/Pisemnost/DPPD10/';
+            self::assertSame($choice, $xpath->evaluate("string({$base}VetaUZ/@pr11_puz)"));
+            foreach (['VetaUA', 'VetaUB', 'VetaUD'] as $name) {
+                self::assertGreaterThan(0, $xpath->query($base . $name)->length, $name);
+            }
+            $nodes = $xpath->query($base . 'Prilohy/PredepsanaPriloha[@kod="PP_OPISPUV"]');
+            self::assertSame(1, $nodes->length);
+            $pdf = base64_decode($nodes->item(0)->textContent, true);
+            self::assertStringStartsWith('%PDF-', $pdf);
+            self::assertSame($appendix['statement_notes_attachment']['content'], $pdf);
+        }
+    }
+
+    public function testCustomPdfSurvivesInputSaveAndOnlyOverridesOneDraft(): void
+    {
+        $id = $this->supplierId;
+        $actor = (int) $this->db->pdo()->query('SELECT id FROM users ORDER BY id LIMIT 1')->fetchColumn();
+        $this->db->pdo()->prepare("UPDATE supplier SET taxpayer_type='po',financial_office_code='451' WHERE id=?")->execute([$id]);
+        $this->container->get(\MyInvoice\Service\Accounting\ChartOfAccountsSeeder::class)->seedForSupplier($id);
+        $draft = $this->service->getReturn($id, 2026, 'po', $actor);
+        $version = $draft['return']['row_version'];
+        $pdf = \MyInvoice\Service\Anonymization\PlaceholderFiles::pdf();
+        $state = $this->service->changeStatementPdf($id, 2026, 'radne', 1, $version, $actor, $pdf);
+        self::assertSame(hash('sha256', $pdf), $state['return']['inputs']['statement_pdf']['sha256']);
+        $saved = $this->service->saveInputs($id, 2026, 'po', ['puz_to_registry' => false, 'statement_pdf' => ['sha256' => 'fake']], $state['return']['row_version'], $actor);
+        $doc = new \DOMDocument();
+        self::assertTrue($doc->loadXML($this->service->buildXml($id, 2026, 'po')['xml']));
+        $xpath = new \DOMXPath($doc);
+        $files = $xpath->query('/Pisemnost/DPPD10/Prilohy/PredepsanaPriloha[@kod="PP_OPISPUV"]');
+        self::assertSame(1, $files->length);
+        self::assertSame($pdf, base64_decode($files->item(0)->textContent, true));
+        self::assertSame('N', $xpath->evaluate('string(/Pisemnost/DPPD10/VetaUZ/@pr11_puz)'));
+        foreach ([
+            ['version_conflict', fn () => $this->service->changeStatementPdf($id, 2026, 'radne', 1, $version, $actor, null)],
+            ['statement_pdf_missing', fn () => $this->service->downloadStatementPdf($id, 2026, 'opravne', 1)],
+            ['statement_pdf_missing', fn () => $this->service->downloadStatementPdf($id + 1000000, 2026, 'radne', 1)],
+            ['invalid_statement_pdf', fn () => $this->service->changeStatementPdf($id, 2026, 'radne', 1, $saved['return']['row_version'], $actor, '%PDF-1.6 fake %%EOF')],
+            ['statement_pdf_too_large', fn () => \MyInvoice\Service\Tax\Return\DppoStatementPdf::inspect(str_repeat('x', 10485761))],
+        ] as [$expected, $call]) {
+            try {
+                $call();
+                self::fail($expected);
+            } catch (\MyInvoice\Service\Tax\Return\TaxReturnException $e) {
+                self::assertSame($expected, $e->errorCode);
+            }
+        }
+        self::assertSame($pdf, $this->service->downloadStatementPdf($id, 2026, 'radne', 1)['content']);
+        $removed = $this->service->changeStatementPdf($id, 2026, 'radne', 1, $saved['return']['row_version'], $actor, null);
+        self::assertArrayNotHasKey('statement_pdf', $removed['return']['inputs']);
+        self::assertStringNotContainsString('PP_OPISPUV', $this->service->buildXml($id, 2026, 'po')['xml']);
     }
 
     public function testMissingPeriodIdCausesErrorWarningNotSilentDrop(): void

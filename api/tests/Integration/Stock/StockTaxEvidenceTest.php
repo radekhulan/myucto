@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Stock;
 
 use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\AccountingSupplierSettingsRepository;
 use MyInvoice\Repository\ChartOfAccountsRepository;
 use MyInvoice\Repository\PostingRuleRepository;
+use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Pair\JournalPairCorrectionService;
 use MyInvoice\Service\Accounting\Pair\JournalPairException;
@@ -21,6 +23,7 @@ use MyInvoice\Service\Stock\StockAccountingFeatures;
 use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\Tax\StockTaxAssessmentService;
 use MyInvoice\Service\Stock\Tax\StockTaxRegister;
+use MyInvoice\Service\Stock\Tax\StockTaxVatReview;
 use MyInvoice\Service\Tax\Return\DpfoReturnDataProvider;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
 use MyInvoice\Service\Tax\Return\NonDeductibleCostsService;
@@ -174,6 +177,14 @@ final class StockTaxEvidenceTest extends StockTestCase
         $input['vat_sources'] = [['purchase_invoice_item_id' => $line, 'invoice_qty' => '4', 'stock_qty' => '4',
             'claimed_vat' => $claimed, 'deduction_until' => '2101-12-31', 'evidence_ref' => 'Protokol a rozpad původního odpočtu']];
         $approval = $this->container->get(StockTaxAssessmentService::class);
+        self::assertSame($claimed, $approval->previewVat($supplier, (int) $issue['id'], $input)['vat_amount']);
+        try {
+            $approval->approve($supplier, (int) $issue['id'], $input + ['vat_expense_account' => '549.456'], $this->userId);
+            self::fail('Rozdíl mezi datem v protokolu a dnem zjištění pro DPH vyžaduje zdůvodnění.');
+        } catch (StockException $e) {
+            self::assertSame('stock_tax_vat_date_reason', $e->errorCode);
+        }
+        $input['vat_date_reason'] = ' Inventarizace více skladů byla vyhodnocena až po přepočtu. ';
         foreach ([null, '343.456', '549'] as $invalidAccount) {
             try {
                 $approval->approve($supplier, (int) $issue['id'], $input + ['vat_expense_account' => $invalidAccount], $this->userId);
@@ -187,6 +198,9 @@ final class StockTaxEvidenceTest extends StockTestCase
         $id = $approval->approve($supplier, (int) $issue['id'], $input, $this->userId);
         self::assertSame($id, $approval->approve($supplier, (int) $issue['id'], $input, $this->userId));
         $approved = $approval->document($supplier, (int) $issue['id'])['history'][0];
+        self::assertSame('Inventarizace více skladů byla vyhodnocena až po přepočtu.', $approved['proof']['vat_date_reason']);
+        self::assertSame('2099-01-12', $approved['protocol']['performed_on']);
+        self::assertSame('2099-02-04', $approved['vat_on']);
         $journal = (int) $approved['vat_journal_entry_id'];
         $query = $this->db->pdo()->prepare("SELECT CONCAT(a.account_code, ':', l.side), SUM(l.amount)
             FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
@@ -240,6 +254,49 @@ final class StockTaxEvidenceTest extends StockTestCase
         self::assertSame([], $crossCheck->checkAccountBalanceVsReturn($supplier, 2099, 2));
     }
 
+    public function testSection77ReviewLinksPostedEntryInLockedPeriodWithoutChangingIt(): void
+    {
+        [$supplier, $warehouse, $item] = $this->company();
+        $invoice = $this->purchaseInvoice($supplier, $this->client($supplier), ['issue_date' => '2099-01-10']);
+        $line = $this->purchaseInvoiceItem($invoice, $item, '10', 100);
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE purchase_invoices SET tax_date='2099-01-10' WHERE id=?")->execute([$invoice]);
+        $pdo->prepare("UPDATE purchase_invoice_items SET vat_classification_code='40' WHERE id=?")->execute([$line]);
+        $issue = $this->issue($supplier, $warehouse, $item, 'shortage', '4');
+        $input = $this->assessment($issue, 'nondeductible');
+        $input['vat_treatment'] = 'section77';
+        $input['vat_on'] = '2099-02-04';
+        $input['protocol']['performed_on'] = $input['vat_on'];
+        $assessment = $this->container->get(StockTaxAssessmentService::class)->approve($supplier, (int) $issue['id'], $input + [
+            'vat_expense_account' => '549',
+            'vat_sources' => [['purchase_invoice_item_id' => $line, 'stock_qty' => '4', 'evidence_ref' => 'INV-01']],
+        ], $this->userId);
+        $return = $this->container->get(DphPriznaniBuilder::class)->build($supplier, 2099, 2);
+        $submissions = $this->container->get(TaxSubmissionRepository::class);
+        $submission = $submissions->archive($supplier, 'dphdp3', 2099, 2, null, $return['xml'], $return['summary'], 'passed', [], $this->userId);
+        $submissions->markSubmitted($submission, $supplier, '2099-03-20 12:00:00', 'EPO-2099', $this->userId);
+        $posting = $this->container->get(PostingService::class);
+        $journal = $posting->postDocument($supplier, 'manual', null, [
+            ['account_code' => '343', 'side' => 'debit', 'amount' => '84.00'],
+            ['account_code' => '549', 'side' => 'credit', 'amount' => '84.00'],
+        ], ['entry_date' => '2099-04-04', 'posted_by' => $this->userId]);
+        $entry = $pdo->prepare('SELECT * FROM journal_entries WHERE supplier_id=? AND id=?');
+        $entry->execute([$supplier, $journal]);
+        $original = $entry->fetch(\PDO::FETCH_ASSOC);
+        $this->container->get(AccountingSupplierSettingsRepository::class)->setLockedUntil($supplier, '2099-04-30');
+
+        $reviews = $this->container->get(StockTaxVatReview::class);
+        $review = $reviews->record($supplier, $assessment, [
+            'reviewed_on' => '2099-04-04', 'reason' => 'Doložen nález všech čtyř kusů', 'evidence_ref' => 'NALEZ-01',
+        ], $this->userId);
+        self::assertSame($review, $reviews->record($supplier, $assessment, ['journal_entry_id' => $journal], $this->userId));
+        $entry->execute([$supplier, $journal]);
+        self::assertSame($original, $entry->fetch(\PDO::FETCH_ASSOC));
+        $ledger = $this->container->get(VatLedgerService::class);
+        self::assertSame('84.00', $ledger->stockSection77Restorations($supplier, [$review])[$review]['approved_amount']);
+        self::assertSame([], $ledger->stockSection77Corrections($supplier, '2099-04-01', '2099-04-30'));
+    }
+
     public function testLegacySection77AssessmentKeepsItsReportingWithoutCreatingJournalEntries(): void
     {
         [$supplier, $warehouse, $item] = $this->company();
@@ -274,6 +331,7 @@ final class StockTaxEvidenceTest extends StockTestCase
         $input['vat_treatment'] = 'section77';
         $input['vat_expense_account'] = '549';
         $input['vat_on'] = '2099-02-04';
+        $input['protocol']['performed_on'] = $input['vat_on'];
         $input['vat_sources'] = [['purchase_invoice_item_id' => $line, 'invoice_qty' => '4', 'stock_qty' => '4',
             'claimed_vat' => $claimed, 'deduction_until' => '2101-12-31', 'evidence_ref' => 'Protokol k původnímu odpočtu']];
         $this->container->get(StockTaxAssessmentService::class)->approve($supplier, (int) $issue['id'], $input, $this->userId);

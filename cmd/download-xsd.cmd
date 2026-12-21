@@ -26,7 +26,7 @@ set "CSSZ_OSVC_URL_osvc26=https://www.cssz.gov.cz/documents/20143/3378110/OSVC26
 if not exist "%DIR%" mkdir "%DIR%"
 
 if "%~1"=="" (
-    set "FORMS=dphdp3 dphkh1 dphshv dpfdp5 dppdp9 dpzvd6 dpsvd2 dpzmb1 dpzdb1 dpshl1 dpszd1 isdoc osvc25 osvc26 jmhz"
+    set "FORMS=dphdp3 dphkh1 dphshv ossei1 dpfdp5 dpfdp7 dppdp9 dppd10 dpzvd6 dpsvd2 dpzmb1 dpzdb1 dpshl1 dpszd1 isdoc osvc25 osvc26 jmhz"
 ) else (
     set "FORMS=%*"
 )
@@ -47,8 +47,10 @@ for %%F in (%FORMS%) do (
             echo -^> %%F ^(CSSZ prehled OSVC^): !CSSZ_OSVC_URL_%%F!
             powershell -NoProfile -Command "try { Invoke-WebRequest -Uri '!CSSZ_OSVC_URL_%%F!' -OutFile '%DIR%\%%F.xsd' -UseBasicParsing; Write-Host '  OK' } catch { Write-Host '  FAIL:' $_.Exception.Message }"
         ) else (
+            set "target=%%F.xsd"
+            for %%G in (dpfdp7 dppdp9 dppd10) do if /I "%%F"=="%%G" set "target=%%F_epo2.xsd"
             echo -^> %%F: %BASE%/%%F_epo2.xsd
-            powershell -NoProfile -Command "try { Invoke-WebRequest -Uri '%BASE%/%%F_epo2.xsd' -OutFile '%DIR%\%%F.xsd' -UseBasicParsing; Write-Host '  OK' } catch { Write-Host '  FAIL:' $_.Exception.Message }"
+            powershell -NoProfile -Command "try { Invoke-WebRequest -Uri '%BASE%/%%F_epo2.xsd' -OutFile '%DIR%\!target!' -UseBasicParsing; Write-Host '  OK' } catch { Write-Host '  FAIL:' $_.Exception.Message }"
         )
     )
 )

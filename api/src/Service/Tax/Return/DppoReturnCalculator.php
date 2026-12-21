@@ -251,6 +251,10 @@ final class DppoReturnCalculator
             $line10=$n[10];$line40Reported=$n[40];$line50=$n[50];$line62Reported=$n[62];$line150=$n[150];$line160Reported=$n[160];$line162Reported=$n[162];$line112Reported=$n[112];
             $increaseLines=[20=>$n[20],30=>$n[30],61=>0.0];$decreaseLines=array_intersect_key($n,array_flip([100,101,109,110,111,112,120,130,140,160,161,162]));
         }
+        if (($decreaseLines[130] ?? 0) > 0) {
+            $warnings[] = 'Částka na ř. 130 snižuje obecný základ daně. MyÚčto nevypočítá daň ze samostatného základu '
+                . 'ani zápočet zahraniční daně. Doplňte v EPO ř. 331 až 335 a před podáním ověřte ř. 340, zálohy i doplatek.';
+        }
         $line70Reported = $line40Reported + $line50 + $line62Reported
             + ($increaseLines[20] ?? 0.0) + ($increaseLines[30] ?? 0.0) + ($increaseLines[61] ?? 0.0);
         $line170Reported = $line150 + $line160Reported + $line162Reported + $line112Reported
@@ -322,8 +326,7 @@ final class DppoReturnCalculator
         $rndApplied = min($rndClaimed, max(0.0, $baseAfterLoss));
         if ($rndClaimed > $rndApplied) {
             $warnings[] = 'Odečet na podporu výzkumu a vývoje (ř. 242) se uplatnil jen do výše základu; '
-                . 'zbytek ' . number_format($rndClaimed - $rndApplied, 0, ',', ' ') . ' Kč lze podle § 34 odst. 5 '
-                . 'uplatnit v následujících 3 obdobích — systém tenhle přenos NEEVIDUJE, hlídejte si ho.';
+                . 'zbývá ' . number_format($rndClaimed - $rndApplied, 0, ',', ' ') . ' Kč.';
         }
         $baseAfterRnd = $baseAfterLoss - $rndApplied;
 
@@ -333,6 +336,12 @@ final class DppoReturnCalculator
             $warnings[] = 'Odečet na podporu odborného vzdělávání (ř. 243) se uplatnil jen do výše základu '
                 . 'sníženého o ztrátu a o odečet na výzkum a vývoj; zbytek '
                 . number_format($eduClaimed - $eduApplied, 0, ',', ' ') . ' Kč se neodečte.';
+        }
+        $deductions = DppoDeductionAppendix::inputs($inputs);
+        if (($rndClaimed > 0 && empty($deductions['rnd_periods'])) || ($eduClaimed > 0 && empty($deductions['education_periods']))) {
+            $warnings[] = 'U ř. 242 a 243 doplňte tabulku F podle evidence odpočtů. '
+                . 'U nároků z období započatých před rokem 2026 lze zbytek uplatnit v následujících 3 obdobích, '
+                . 'u nových nároků z období započatých od roku 2026 v následujících 5 obdobích.';
         }
         $baseAfterDeductions = $baseAfterRnd - $eduApplied;
         $reduction=0;
@@ -535,6 +544,7 @@ final class DppoReturnCalculator
             'advances_paid' => $advancesPaid,
             'balance_due' => $balanceDue,
             'next_advances' => $nextAdvances,
+            ...($deductions === [] ? [] : ['deductions' => $deductions]),
             'projection' => $projection,
             // Průchozí podklady z DppoReturnDataProvider pro DppoXmlBuilder (VetaF/VetaD/VetaNP) —
             // kalkulátor je nepočítá, jen je nese dál, aby builder nemusel dostávat $data zvlášť.
@@ -580,6 +590,7 @@ final class DppoReturnCalculator
                 'donation_applied' => $donationApplied,
                 // Celková hodnota darů splňujících minimum § 20 odst. 8 (tabulka G přílohy č. 1).
                 'donations_total' => $donationsTotal,
+                ...($partnership === PartnershipTaxShare::KS ? ['limited_partner_donations' => $donations] : []),
             ],
             'warnings' => $warnings,
         ];

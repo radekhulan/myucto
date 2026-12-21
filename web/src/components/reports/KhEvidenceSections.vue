@@ -45,6 +45,12 @@ function docLabel(row: KhEvidenceRow): string {
   return row.is_aggregate ? t('reports.kh_evidence.aggregate_row') : row.doc_number
 }
 
+function correctionLabel(row: KhEvidenceRow): string {
+  return row.kh_bad_debt
+    ? t('reports.kh.correction_code', { code: row.kh_bad_debt })
+    : t('reports.kh_evidence.correction')
+}
+
 function rowKey(row: KhEvidenceRow, idx: number): string {
   return `${row.source}:${row.doc_number}:${idx}`
 }
@@ -100,7 +106,7 @@ function rowKey(row: KhEvidenceRow, idx: number): string {
                 </td>
                 <td class="px-2 py-1.5 whitespace-nowrap font-mono">
                   {{ docLabel(row) }}
-                  <span v-if="row.is_correction" class="text-[10px] text-warning-700">({{ t('reports.kh_evidence.correction') }})</span>
+                  <span v-if="row.is_correction" class="text-[10px] text-warning-700">({{ correctionLabel(row) }})</span>
                 </td>
                 <td class="px-2 py-1.5 whitespace-nowrap font-mono text-neutral-500">{{ row.internal_number }}</td>
                 <td class="px-2 py-1.5">{{ row.counterparty_name }}</td>
@@ -140,7 +146,10 @@ function rowKey(row: KhEvidenceRow, idx: number): string {
         <div class="md:hidden divide-y divide-neutral-100">
           <div v-for="(row, idx) in report.sections[key].rows" :key="rowKey(row, idx)" class="px-4 py-3 text-sm space-y-1">
             <div class="flex items-center justify-between gap-2">
-              <span class="font-mono font-medium">{{ docLabel(row) }}</span>
+              <span class="font-mono font-medium">
+                {{ docLabel(row) }}
+                <span v-if="row.is_correction" class="text-[10px] text-warning-700">({{ correctionLabel(row) }})</span>
+              </span>
               <span v-if="comparison" class="text-[10px] font-bold px-1.5 py-px rounded" :class="statusClass(row.status)">
                 {{ t(`reports.kh_evidence.status.${row.status}`) }}
               </span>

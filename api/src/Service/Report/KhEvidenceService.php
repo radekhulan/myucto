@@ -20,10 +20,10 @@ final class KhEvidenceService
     public const SECTION_LABELS = [
         'A.1'  => 'Uskutečněná plnění v režimu přenesení daňové povinnosti',
         'A.2'  => 'Přijatá plnění, u kterých daň přiznává příjemce',
-        'A.4'  => 'Uskutečněná plnění nad 10 000 Kč',
+        'A.4'  => 'Uskutečněná plnění nad 10 000 Kč a vybrané opravy bez ohledu na limit',
         'A.5'  => 'Uskutečněná plnění do 10 000 Kč (souhrnně)',
         'B.1'  => 'Přijatá plnění v režimu přenesení daňové povinnosti',
-        'B.2'  => 'Přijatá plnění nad 10 000 Kč',
+        'B.2'  => 'Přijatá plnění nad 10 000 Kč a vybrané opravy odpočtu bez ohledu na limit',
         'B.3'  => 'Přijatá plnění do 10 000 Kč (souhrnně)',
         'none' => 'Doklady evidence DPH mimo kontrolní hlášení',
     ];
@@ -181,7 +181,7 @@ final class KhEvidenceService
      * Řádky, kterými se dvě XML kontrolního hlášení liší.
      *
      * @return list<array{section:string, status:string, doc_number:string, is_aggregate:bool,
-     *                    filed:array{base:float, vat:float}|null, current:array{base:float, vat:float}|null}>
+     *                    kh_bad_debt:?string, filed:array{base:float, vat:float}|null, current:array{base:float, vat:float}|null}>
      */
     public static function changedDocuments(string $filedXml, string $currentXml): array
     {
@@ -201,6 +201,7 @@ final class KhEvidenceService
                     'status'       => (string) $row['status'],
                     'doc_number'   => (string) $row['doc_number'],
                     'is_aggregate' => !empty($row['is_aggregate']),
+                    'kh_bad_debt'  => $row['kh_bad_debt'] ?? null,
                     'filed'        => $row['status'] === 'only_current' ? null : $amount($row),
                     'current'      => $amount($row['current']),
                 ];
@@ -295,7 +296,7 @@ final class KhEvidenceService
             mb_strtoupper(trim((string) $row['doc_number'])),
             $dic,
             (string) ($row['kod_pred_pl'] ?? ''),
-            !empty($row['is_correction']) ? 'P' : 'N',
+            (string) ($row['kh_bad_debt'] ?? (!empty($row['is_correction']) ? 'P' : 'N')),
         ]);
     }
 

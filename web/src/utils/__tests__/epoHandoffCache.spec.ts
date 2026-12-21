@@ -16,11 +16,11 @@ const RECALCULATED_SHA = 'b'.repeat(64)
 describe('EPO handoff cache', () => {
   const now = new Date('2026-07-27T12:00:00Z').getTime()
 
-  it('restores an unexpired official EPO link for the same user and supplier', () => {
+  it.each(['mojedane.gov.cz', 'adisspr.mfcr.cz'])('restores an unexpired EPO link on %s for the same user and supplier', (host) => {
     const storage = memoryStorage()
     saveEpoHandoffLinks(storage, 7, 11, {
       1099: {
-        url: 'https://adisspr.mfcr.cz/dpr/idpr_epo/epo2/formular?x=synthetic',
+        url: `https://${host}/dpr/idpr_epo/epo2/formular?x=synthetic`,
         expiresAt: '2026-07-27T12:20:00Z',
         attemptId: 42,
         xmlSha256: SNAPSHOT_SHA,

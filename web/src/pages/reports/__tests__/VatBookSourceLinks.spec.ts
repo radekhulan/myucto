@@ -97,16 +97,45 @@ describe('rozdíly proti podanému KH', () => {
 
     m.khPreview.mockResolvedValue({ ...khResult(), post_filing_changes: {
       has_filing: true, snapshot_available: true, submission: { id: 1, generated_at: '2026-10-13 11:15:45', form_variant: 'B' },
-      documents: [{ section: 'A.2', status: 'only_current', doc_number: 'INV-1', is_aggregate: false, filed: null, current: { base: 100, vat: 21 } }],
+      documents: [{ section: 'A.4', status: 'only_current', doc_number: 'INV-1', is_aggregate: false,
+        kh_bad_debt: 'S', filed: null, current: { base: 100, vat: 21 } }],
     } })
     const wrapper = mount(KhReport, options)
     await flushPromises()
     const box = wrapper.get('[data-testid="kh-post-filing"]').text()
-    expect(box).toContain('A.2')
+    expect(box).toContain('A.4')
     expect(box).toContain('INV-1')
+    expect(box).toContain('reports.kh.correction_code')
     expect(box).toContain('reports.kh.post_filing.status.only_current')
     expect(box).not.toContain('reports.kh.post_filing.filed')
     expect(wrapper.get('[data-testid="kh-post-filing-evidence"]').attributes('href')).toBe('/reports/submissions/1/kh-evidence')
+    wrapper.unmount()
+  })
+
+  it('zobrazí souhrn příznaků vybraných oprav v oddílech A.4 a B.2', async () => {
+    m.khPreview.mockResolvedValue({
+      ...khResult(),
+      summary: { ...khResult().summary, correction_counts: { 'A.4': { F: 1, S: 2 }, 'B.2': { L: 3 } } },
+    })
+    const wrapper = mount(KhReport, options)
+    await flushPromises()
+    const sectionText = (code: string) => wrapper.findAll('tr').find(row => row.text().startsWith(code))!.text()
+    expect(sectionText('A.4')).toContain('reports.kh.correction_counts')
+    expect(sectionText('B.2')).toContain('reports.kh.correction_counts')
+    expect(sectionText('A.1')).not.toContain('reports.kh.correction_counts')
+    wrapper.unmount()
+  })
+
+  it('nabídne nápovědu k opravám po skončení registrace i bez dokladů v cílovém KH', async () => {
+    const wrapper = mount(KhReport, options)
+    await flushPromises()
+    const help = wrapper.get('details')
+    expect(help.get('summary').text()).toBe('reports.kh.post_registration.title')
+    expect(help.text()).toContain('reports.kh.post_registration.hint')
+
+    const variant = wrapper.findAll('select').find(select => select.find('option[value="vyzva_potvrzeni"]').exists())!
+    await variant.setValue('vyzva_potvrzeni')
+    expect(wrapper.text()).not.toContain('reports.kh.post_registration.title')
     wrapper.unmount()
   })
 })

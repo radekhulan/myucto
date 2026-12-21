@@ -14360,6 +14360,38 @@ paths:
         '422': { description: Neplatný filtr podání }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /api/v1/reports/submissions/check-xml:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+    post:
+      tags: [Reports]
+      summary: Technická kontrola jedné písemnosti EPO proti místnímu XSD bez archivace a podání
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: XML do 16 MiB }
+      responses:
+        '200':
+          description: Výsledek kontroly struktury bez věcného posouzení
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, code, errors]
+                properties:
+                  status: { type: string, enum: [passed, failed, invalid_xml, unsupported] }
+                  code: { type: [string, 'null'] }
+                  title: { type: string }
+                  version: { type: string }
+                  date: { type: string }
+                  errors: { type: array, items: { type: string }, maxItems: 20 }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
   /api/v1/reports/submissions/external/preview:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -36827,6 +36859,24 @@ paths:
                   type: object
                   properties:
                     nonprofit: { $ref: '#/components/schemas/NonprofitDppoInputs' }
+                    rnd_deduction: { type: number, minimum: 0, description: Odpočet výzkumu a vývoje na ř. 242 }
+                    education_deduction: { type: number, minimum: 0, description: Odpočet odborného vzdělávání na ř. 243 }
+                    rnd_periods: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/DppoDeductionPeriodInput' } }
+                    education_periods: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/DppoDeductionPeriodInput' } }
+                    rnd_group:
+                      type: array
+                      description: Ovládající osoby pro DPPD10
+                      items:
+                        type: object
+                        required: [name, country, expenses]
+                        properties:
+                          name: { type: string, minLength: 1, maxLength: 255 }
+                          identifier: { type: string, pattern: '^[0-9]{0,20}$' }
+                          country: { type: string, pattern: '^[a-zA-Z]{2}$' }
+                          expenses: { type: integer, minimum: 0, maximum: 50000000 }
+                    partner_education: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na odpočet na odborné vzdělávání v Kč (příloha č. 4 DPPD10 ř. 3) }
+                    partner_rnd: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na odpočet na výzkum a vývoj v Kč (příloha č. 4 DPPD10 ř. 4) }
+                    partner_credits: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na slevy na dani v Kč (příloha č. 4 DPPD10 ř. 7) }
                     general_partner_share_pct: { type: number, nullable: true, minimum: 0, maximum: 100, description: "Komanditní společnost: podíl komplementářů na zisku v %; null = zákonná polovina (§ 126 odst. 1 ZOK)." }
                 row_version: { type: integer }
       responses:
@@ -36961,6 +37011,53 @@ paths:
         '500': { description: Build XML selhal, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: "DPPO podle vyhlášky 504 není podporováno (`dppo_accounting_framework_not_supported`).", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
+  /api/v1/tax-return/{type}/{year}/statement-pdf:
+    parameters:
+      - $ref: '#/components/parameters/SupplierIdHeader'
+      - { in: path, name: type, required: true, schema: { type: string, enum: [po] } }
+      - { in: path, name: year, required: true, schema: { type: integer, minimum: 2020, maximum: 2050 } }
+      - { in: query, name: variant, schema: { type: string, enum: [radne, opravne, dodatecne], default: radne } }
+      - { in: query, name: seq, description: U dodatečného přiznání povinné, schema: { type: integer, minimum: 1 } }
+    get:
+      tags: [TaxReturn]
+      summary: Stáhnout vlastní PDF přílohy účetní závěrky
+      description: Pouze v přihlášené relaci s oprávněním reports.export.
+      responses:
+        '200':
+          description: Původní PDF bez změn
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '400': { description: Neplatný typ nebo varianta }
+        '403': { description: Chybí relace nebo oprávnění }
+        '404': { description: Vlastní PDF nebylo přiloženo }
+        '409': { description: Příloha neodpovídá uloženému otisku }
+    post:
+      tags: [TaxReturn]
+      summary: Nahrát či nahradit vlastní přílohu DPPO nebo vrátit automatickou
+      description: Pouze v přihlášené relaci se zápisem reports. Změna platí okamžitě pro konkrétní koncept. Automatická volba odstraní soubor.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [mode, row_version]
+              properties:
+                mode: { type: string, enum: [upload, automatic] }
+                row_version: { type: integer, minimum: 1 }
+                file: { type: string, format: binary, description: Jediné PDF do 10 MiB. Povinné jen pro upload. }
+      responses:
+        '200':
+          description: Aktualizovaný stav přiznání. U vlastního PDF obsahuje return.inputs.statement_pdf údaje bytes, pages a sha256.
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { description: Neplatná varianta nebo režim }
+        '403': { description: Chybí relace nebo oprávnění }
+        '409': { description: Finální nebo změněné přiznání }
+        '413': { description: Překročení limitu }
+        '422': { description: Neplatné PDF nebo neúplné podklady }
   /api/v1/tax-return/{type}/{year}/reconcile:
     parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
@@ -36972,6 +37069,7 @@ paths:
       description: >-
         Jen pro `type=po` (DPPO); pro `fo` vrací 400 `invalid_type`. Odpověď nese porovnání řádků
         II. oddílu (`diff`) a zvlášť tabulky B přílohy č. 1 – odpisy (`table_b`, řádky = čísla řádků tabulky).
+        Rozpis odpočtů nahraného přiznání vrací v `deductions` a označení datové věty v `filing.dokument`.
       requestBody:
         required: true
         content:
@@ -36980,9 +37078,23 @@ paths:
               type: object
               required: [file]
               properties:
-                file: { type: string, format: binary, description: "Podané EPO XML (DPPDP9), max 10 MB" }
+                file: { type: string, format: binary, description: "Podané EPO XML (DPPDP9 nebo DPPD10), max 16 MiB" }
       responses:
-        '200': { description: "OK {filing, diff, table_b, warnings…}", content: { application/json: { schema: { type: object } } } }
+        '200':
+          description: Porovnání s podaným přiznáním DPPO
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  filing:
+                    type: object
+                    properties:
+                      dokument: { type: string, enum: [DP9, D10, ''] }
+                  diff: { type: object }
+                  table_b: { type: object }
+                  deductions: { $ref: '#/components/schemas/DppoFiledDeductionDetails' }
+                  warnings: { type: array, items: { type: string } }
         '400': { description: "Neplatný typ (jen po) / chybí soubor" }
         '403': { $ref: '#/components/responses/Forbidden' }
         '415': { description: Nepodporovaný formát souboru }
@@ -53921,6 +54033,7 @@ components:
             session_only: { type: boolean }
             native_dppo: { type: boolean }
             calculation_ready: { type: boolean, description: Právní profil a aktuální podklady J6 dovolují nativní výpočet; finalizace může být kvůli oficiálnímu formuláři nedostupná. }
+            calculation_accepted: { type: boolean, description: Správce firmy akceptoval výpočet pro verzi formuláře vybranou podle zdaňovacího období. }
             filing_ready: { type: boolean }
             operations:
               type: object
@@ -53932,8 +54045,9 @@ components:
                 submit: { $ref: '#/components/schemas/NonprofitDppoOperationCapability' }
             form_manifest:
               type: object
+              nullable: true
               properties:
-                form_code: { type: string }
+                form_code: { type: string, enum: [dppdp9, dppd10] }
                 form_version: { type: string }
                 form_date: { type: string, format: date }
                 xsd_sha256: { type: string }
@@ -53981,6 +54095,43 @@ components:
               eligible_costs: { type: array, items: { type: object } }
               cost_findings: { type: array, items: { type: object } }
         capabilities: { type: object }
+    DppoDeductionPeriodInput:
+      type: object
+      description: Období vzniku odpočtu v tabulce F, nejvýše čtyři řádky v DPPDP9 nebo šest v DPPD10.
+      required: [starts_on, ends_on, entitlement]
+      properties:
+        starts_on: { type: string, format: date }
+        ends_on: { type: string, format: date }
+        entitlement: { type: integer, minimum: 1 }
+        used_before: { type: integer, minimum: 0, default: 0 }
+        applied: { type: integer, minimum: 0, default: 0 }
+        remaining: { type: integer, minimum: 0, description: Dopočte se při vynechání. Nula při zániku zbytku. }
+    DppoFiledDeductionPeriod:
+      type: object
+      required: [starts_on, ends_on, entitlement, used_before, applied, remaining]
+      properties:
+        starts_on: { type: string, format: date }
+        ends_on: { type: string, format: date }
+        entitlement: { type: integer, format: int64 }
+        used_before: { type: integer, format: int64 }
+        applied: { type: integer, format: int64 }
+        remaining: { type: integer, format: int64 }
+    DppoFiledDeductionDetails:
+      type: object
+      required: [rnd_periods, education_periods, rnd_group]
+      properties:
+        rnd_periods: { type: array, items: { $ref: '#/components/schemas/DppoFiledDeductionPeriod' } }
+        education_periods: { type: array, items: { $ref: '#/components/schemas/DppoFiledDeductionPeriod' } }
+        rnd_group:
+          type: array
+          items:
+            type: object
+            required: [name, identifier, country, expenses]
+            properties:
+              name: { type: string }
+              identifier: { type: string }
+              country: { type: string }
+              expenses: { type: integer, format: int64, nullable: true }
     TaxReturnSnapshotMetadata:
       type: object
       description: Neměnná revize finalizovaného DPFO nebo DPPO včetně XML.
@@ -59675,7 +59826,7 @@ components:
             jen uskutečněná plnění), S drobná pohledávka § 46 odst. 1 písm. i) / závazek po
             splatnosti § 74b odst. 3 a 4. L, F a S se zapisují do KH za období od 2027,
             za dřívější období se převedou na N nebo P.
-            F u přijatých plnění se do KH B.2 zapíše jako P.
+            Nová klasifikace F je povolena jen pro vystavená plnění. Historické F u přijatých plnění se vykáže jako P s upozorněním.
         display_order: { type: integer }
         archived: { type: boolean }
     VatClassificationCreate:
@@ -60381,7 +60532,8 @@ components:
         vat12: { type: [number, 'null'] }
         base_total: { type: number }
         vat_total: { type: number }
-        is_correction: { type: boolean, description: Oprava nedobytné pohledávky (zdph_44 = P) }
+        kh_bad_debt: { type: [string, 'null'], description: Skutečná hodnota zdph_44 ve vykazovaném období }
+        is_correction: { type: boolean, description: Vybraná oprava podle zdph_44 }
         status: { type: string, enum: [match, only_submitted, only_current, amount_diff], description: Jen u porovnání s podaným KH }
         is_aggregate: { type: boolean, description: Souhrnná věta A.5/B.3 }
         current:
@@ -64342,7 +64494,7 @@ components:
           type: [string, "null"]
           enum: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", null]
           description: |
-            Typ poplatníka podle číselníku `typ_popldpp` formuláře DPPDP9. Prázdný
+            Typ poplatníka podle číselníku `typ_popldpp` formulářů DPPDP9 a DPPD10. Prázdný
             řetězec se uloží jako `null` (= účetní typ poplatníka nepotvrdila).
         tax_entity_status: { type: string, enum: [normal, liquidation, insolvency, transformation], default: normal }
         tax_entity_status_date: { type: [string, "null"], format: date }
@@ -64561,7 +64713,7 @@ components:
           type: [string, "null"]
           enum: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", null]
           description: |
-            Typ poplatníka podle číselníku `typ_popldpp` formuláře DPPDP9 (0 a 8/9
+            Typ poplatníka podle číselníku `typ_popldpp` formulářů DPPDP9 a DPPD10 (0 a 8/9
             investiční pobídky, 1 ostatní, 2 daňový nerezident, 3 veřejně prospěšný
             poplatník, 4 investiční fond, 5 investiční společnost, 6 penzijní
             společnost, 7 část období základní investiční fond). `null` = účetní typ

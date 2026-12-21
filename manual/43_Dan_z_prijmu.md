@@ -2,7 +2,19 @@
 
 > Návod, jak z účetních dat sestavit roční přiznání k dani z příjmů, zkontrolovat
 > ho a stáhnout XML pro EPO. Pro OSVČ (DPFO, formulář DPFDP7) i pro s.r.o. a a.s.
-> (DPPO, formulář DPPDP9) a pro účetní, která za ně přiznání připravuje.
+> (DPPO, formuláře DPPDP9 a DPPD10) a pro účetní, která za ně přiznání připravuje.
+
+**DPPO za rok 2026.** MyÚčto vybírá podle začátku a konce období [strukturu EPO](https://adisspr.mfcr.cz/dpr/adis/idpr_pub/epo2_info/popis_struktury_seznam.faces).
+Pro rok 2026 a části období roku 2027 používá **DPPD10 (vzor 37)**, pro podporovaná
+starší období od roku 2021 **DPPDP9**. Hospodářský rok začínající v roce 2025
+a končící v roce 2026 obvykle zůstává na DPPDP9. Starší finální soubor se
+při stažení nemění. Pokud byl za rok 2026 vytvořen na DPPDP9, před podáním
+vraťte přiznání do konceptu, zkontrolujte výpočet a znovu finalizujte.
+U podaných přiznání zachovejte archiv a před opravou zvolte správný druh přiznání.
+
+Upravte rozpis nákladů v tabulce A podle účtových skupin. Při samostatném základu
+daně zkontrolujte ř. 130, dopočítejte ř. 331 až 335 a ověřte výslednou daň
+i doplatek. Při změně daňové ztráty doplňte ř. 4 až 6 IV. oddílu.
 
 Životní cyklus finálního XML, potvrzení podání a porovnání proti podanému souboru
 shrnuje samostatná kapitola [Archiv podání a daňová
@@ -45,12 +57,10 @@ rekonciliace](49_Archiv_podani_a_rekonciliace.md).
 
 DPPO pro účetní rámec 504 vychází z potvrzeného právního profilu a daňového
 posouzení konkrétního účetního období. Aplikace samostatně ukazuje dostupnost
-výpočtu, finalizace, XML a podání. Období začínající v roce 2026 lze v rozsahu
-ověřených pravidel vypočítat, dostupný formulář DPPDP9 05.01.01 však jeho
-finalizaci a podání neumožňuje: zveřejněná struktura přijímá začátek období nejpozději
-30. 12. 2025. Stránka DPPO neziskové organizace to v části **Dostupné operace přiznání** vysvětlí
-a odkáže na zveřejněnou strukturu na daňovém portálu. Výpočet daně a jeho zaúčtování v uzávěrce
-fungují, dokončení, XML a podání se zpřístupní aktualizací po zveřejnění nové struktury. Historická období s rámcem 500 zůstávají
+výpočtu, finalizace, XML a podání. Pro rok 2026 používá DPPD10.
+Správce firmy musí akceptovat výpočet pro tuto verzi formuláře. Předchozí souhlas
+pro DPPDP9 se nepřenáší. V části **Dostupné operace přiznání** zkontrolujte
+podmínky finalizace. Historická období s rámcem 500 zůstávají
 dostupná i po změně současného rámce firmy. Rozhoduje rámec příslušného období.
 
 ## 43.3 Krok za krokem: sestavení a podání přiznání
@@ -120,7 +130,7 @@ Pravidla výpočtu poslední známé daně jsou v [§ 43.11.13](#431113-opravne-
 Použijte u firmy převedené z jiného programu nebo od účetní kanceláře, která má podaná přiznání za minulé roky.
 
 1. Otevřete `Daně → Daň z příjmů`, zvolte **DPPO** a rok, který chcete porovnat.
-2. Na kartě **Export** v části **Rekonciliace proti podanému přiznání** vyberte soubor s XML skutečně podaného přiznání DPPDP9.
+2. Na kartě **Export** v části **Rekonciliace proti podanému přiznání** vyberte soubor s XML skutečně podaného přiznání DPPDP9 nebo DPPD10.
 3. Klikněte na **Porovnat**. Uvidíte shody, rozdíly a hodnoty přítomné jen v podaném souboru. Pod řádky II. oddílu je
    zvlášť **tabulka B přílohy č. 1** (odpisy podle odpisových skupin, fotovoltaika § 30b, nehmotný majetek). Rozdíl v ní
    opravíte na kartě majetku: odpisová skupina, příznak fotovoltaiky § 30b, datum pořízení nehmotného majetku.
@@ -233,8 +243,25 @@ Výši odečtu na **výzkum a vývoj** ani na **odborné vzdělávání** systé
 nemůže - plyne z projektu výzkumu a vývoje, resp. z evidence odborného vzdělávání. Zadává ji
 poplatník a systém hlídá **pořadí a strop**: odborné vzdělávání se odečítá až od základu
 sníženého o ztrátu a o odečet na výzkum a vývoj, limit darů § 20/8 se počítá až ze základu
-sníženého podle § 34. Nevyužitý zbytek odečtu na výzkum a vývoj lze podle § 34 odst. 5 uplatnit
-v následujících **3 obdobích** - tenhle přenos systém neeviduje a upozorní na něj.
+sníženého podle § 34. V ručních vstupech rozbalte **Tabulka F a odpočtový celek**.
+Pro každý nárok uveďte počátek a konec období vzniku, původní částku, dřívější
+a nynější čerpání. U zaniklého zbytku zaškrtněte **Nárok na zbytek zanikl**.
+Přes **Přenést součet do přiznání** srovnejte čerpání s ř. 242 nebo 243.
+Je-li základ daně nižší, upravte rozpis podle skutečně uplatněné částky.
+Starší přiznání se samotnou částkou rozpis automaticky nedoplní. Před podáním
+zkontrolujte i nevyužité nároky, jejich lhůty a případná zkrácená období.
+DPPD10 má pro každý druh šest řádků a součet na sedmém, DPPDP9 čtyři a součet na pátém.
+
+U odpočtového celku vyplňte údaje ovládající osoby včetně dvoupísmenného kódu
+státu a případného identifikátoru. Do výdajů zadejte částku před násobením 150 %.
+Za celý odpočtový celek ověřte společný limit 50 mil. Kč za období končící ve
+stejném kalendářním roce. U společného ovládání zkontrolujte poměrné rozdělení.
+MyÚčto nemá údaje ostatních členů. Mimo celek se při období jiné délky než
+12 měsíců limit upravuje podle počtu dnů (§ 34a odst. 5).
+
+ Pro oba odpočty je rozhodující začátek období vzniku nároku.
+Před rokem 2026 lze zbytek uplatnit v následujících **3 obdobích**, od roku 2026
+v následujících **5 obdobích** podle [zákona č. 360/2025 Sb., čl. VI a VII](https://www.zakonyprolidi.cz/cs/2025-360).
 
 #### Sleva za zastavené exekuce (§ 35 odst. 4, DPPO)
 
@@ -374,11 +401,45 @@ Tabulka řádků formuláře (číslo řádku, popis, hodnota, zdroj) + **celkov
 **doplatek/přeplatek** a u DPPO **předpis záloh na další období** (§ 38a, prahy 30/150 tis. Kč).
 Nad tabulkou se zobrazují **upozornění** (chybějící FÚ, nadlimitní dary, daňová ztráta k převodu...).
 
+#### Příloha k účetní závěrce u DPPO
+
+V **Účetnictví → Uzávěrka** otevřete uzávěrkový balíček pro příslušné období.
+U položky **Příloha k účetní závěrce (§ 18/1/c)** klikněte na **Vyplnit přílohu**.
+Zkontrolujte předvyplněné údaje, doplňte povinné sekce a změny uložte. Při převzetí
+z minulého roku zkontrolujte každý převzatý text. Před finalizací se vraťte do
+přiznání a ověřte jeho náhled.
+
+Rozvaha a výsledovka se do přiznání předávají strukturovaně. Příloha k účetní
+závěrce je samostatný soubor PDF, který najdete v XML pod kódem `PP_OPISPUV`.
+U vyhlášky 500 MyÚčto upozorní na neúplné povinné sekce a takové PDF nepřiloží.
+Připojení k přiznání je nezávislé na volbě **Požádat o předání Přílohy účetní
+závěrky do sbírky listin**. Volba se týká zveřejnění a sama nevytvoří přílohu.
+U vyhlášky 504 se v MyÚčtu žádost o předání do sbírky listin nevytváří.
+
+Máte-li vlastní hotové PDF, otevřete rozpracované DPPO a v záložce **Úpravy a odpočty**
+zvolte **Příloha k účetní závěrce → Nahrát vlastní PDF**. Zkontrolujte firmu, období,
+druh přiznání, obsah a případné zveřejnění ve sbírce listin. Po potvrzení se soubor
+uloží ihned jen pro tuto variantu přiznání. Nahrazuje automatické PDF i při nevyplněných
+sekcích uzávěrky. Obsah uzávěrkového balíčku se nezmění. Aplikace ověří čitelnost PDF,
+věcnou správnost a úplnost ověřte před podáním sami.
+
+Použijte PDF bez hesla, skriptů a vložených souborů. Celkový limit všech e-příloh je
+10 MiB. Při dalších povinných přehledech ponechte dostatek místa a ověřte náhled XML.
+Soubor můžete **stáhnout**, **nahradit** nebo zvolit **Vrátit automatickou přílohu**.
+Tím se vlastní PDF z konceptu odstraní. Změny finálního přiznání vyžadují jeho
+znovuotevření. U opravného a dodatečného přiznání vždy ověřte zdroj přílohy zvlášť.
+
+Pokud upravujete podání až v EPO, v předepsaných elektronických přílohách zkontrolujte
+**Přílohu účetní závěrky**.
+Ověřte údaje žádosti o předání závěrky, znovu spusťte kontrolu v EPO a uložte
+skutečně odeslané XML a potvrzení. Po ruční úpravě se XML liší od kopie v MyÚčtu.
+Původní verzi z MyÚčta už znovu neposílejte.
+
 ### 43.11.5 Export
 
 - **Pracovní XML** - pracovní XML rozpracovaného přiznání; nearchivuje se a není určeno
   k podání.
-- **Stáhnout XML** - DPPDP9 / DPFDP7 pro finalizované přiznání. Aplikace provede technickou kontrolu schématu a dostupné věcné kontroly.
+- **Stáhnout XML** - DPPDP9 / DPPD10 / DPFDP7 pro finalizované přiznání. Aplikace provede technickou kontrolu schématu a dostupné věcné kontroly.
   Finalizované **DPFO i DPPO** uchovávají neměnný výpočet a XML včetně příloh.
   Opakované stažení vrátí stejné uložené XML. Pokud starší finální DPPO uložené XML
   nemá, export jej sestaví z uloženého výpočtu a aktuálních identifikačních údajů
@@ -561,6 +622,13 @@ Aplikace pozná osobní společnost podle právní formy firmy (111 v.o.s., 113 
   i daňová ztráta (§ 34 odst. 2). Daň se počítá ze zbytku na ř. 220. Podíl komplementářů na zisku zadejte v poli
   **Podíl komplementářů na zisku (%)** podle společenské smlouvy; bez něj aplikace použije zákonnou polovinu (§ 126 odst. 1
   zákona o obchodních korporacích) a upozorní na to.
+
+V DPPD10 MyÚčto přenáší rozdělení základu daně nebo ztráty a darů do přílohy č. 4.
+V ručních vstupech rozbalte **Příloha č. 4 komanditní společnosti**. Do ř. 3, 4 a 7 zadejte
+nároky komplementářů na odpočet za odborné vzdělávání, výzkum a vývoj a na slevy na dani
+za vykazované období v celých Kč. Pokud nárok připadá pouze komanditistům, zadejte 0.
+V tabulkách F a H uvádějte částky připadající na komanditisty. Při zahraničních příjmech
+doplňte v EPO ř. 2 a 9 přílohy a související údaje podle použité metody zamezení dvojího zdanění.
 
 Výsledek hospodaření na ř. 10 je před převodem podílů společníkům (účtová skupina 59 se do něj nepočítá).
 
@@ -767,7 +835,7 @@ navazuje na to předchozí, ne na řádné.
 
 ### 43.11.14 Převzetí podaného DPPO do vstupů přiznání
 
-U DPPO lze v kartě **Export** v části **Rekonciliace proti podanému přiznání** nahrát XML DPPDP9, které bylo skutečně podáno účetní nebo
+U DPPO lze v kartě **Export** v části **Rekonciliace proti podanému přiznání** nahrát XML DPPDP9 nebo DPPD10, které bylo skutečně podáno účetní nebo
 upraveno na EPO. Aplikace nejprve zkontroluje typ formuláře a rok a potom porovná
 formulářové řádky s aktuálním výpočtem. Zobrazí shody, rozdíly a hodnoty přítomné jen
 v podaném souboru. Jde o read-only kontrolu: nahrání nic nezaúčtuje, nepřepíše přiznání

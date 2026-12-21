@@ -86,6 +86,10 @@ final class EpoConfirmationParser
         $parts = $this->extractor->extract($bytes);
 
         $embeddedFormCode = $this->embeddedFormCode($parts['echo'] ?? null);
+        $expectedForm = strtolower($expectedFormCode);
+        if ($expectedForm === 'dppdp9' && $this->xmlComparator->identifyForm($expectedXml) === 'dppd10') {
+            $expectedForm = 'dppd10';
+        }
         $contentMatch = $core['content_match'];
         $contentDiff = null;
         // Přes portál EPO se nepodávají bajty exportu: portál písemnost přegeneruje
@@ -105,7 +109,7 @@ final class EpoConfirmationParser
         // formuláře — jinak by pravá dodejka skončila jako „neplatná".
         if (
             $contentMatch === false
-            && strtolower($expectedFormCode) === 'dphkh1'
+            && $expectedForm === 'dphkh1'
             && $embeddedFormCode === 'dphkh1'
         ) {
             $contentMatch = null;
@@ -121,7 +125,7 @@ final class EpoConfirmationParser
             'content_match' => $contentMatch,
             'content_diff' => $contentDiff,
             'form_match' => $embeddedFormCode !== null
-                ? hash_equals(strtolower($expectedFormCode), $embeddedFormCode)
+                ? hash_equals($expectedForm, $embeddedFormCode)
                 : null,
             'embedded_form_code' => $embeddedFormCode,
             'confirmation_xml_sha256' => $core['confirmation_xml_sha256'],
@@ -147,26 +151,6 @@ final class EpoConfirmationParser
         if ($echo === null || ($echo['suffix'] ?? '') !== 'xml') {
             return null;
         }
-        $dom = new \DOMDocument();
-        libxml_use_internal_errors(true);
-        libxml_clear_errors();
-        $loaded = $dom->loadXML($echo['bytes'], LIBXML_NONET | LIBXML_NOBLANKS);
-        libxml_clear_errors();
-        libxml_use_internal_errors(false);
-        if (!$loaded) {
-            return null;
-        }
-
-        $known = [
-            'dphdp3', 'dphkh1', 'dphshv', 'dpfdp5', 'dpfdp7', 'dppdp9', 'ossei1',
-            'dpzmb1', 'dpzdb1', 'dpzvd6', 'dpsvd2', 'dpshl1', 'dpszd1',
-        ];
-        foreach ((new \DOMXPath($dom))->query('//*') ?: [] as $node) {
-            $name = strtolower((string) $node->localName);
-            if (in_array($name, $known, true)) {
-                return $name;
-            }
-        }
-        return null;
+        return $this->xmlComparator->identifyForm($echo['bytes']);
     }
 }

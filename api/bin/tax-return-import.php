@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Převzetí podaného přiznání k DPPO (EPO XML DPPDP9) do rozpracovaného přiznání firmy
+ * Převzetí podaného přiznání k DPPO (EPO XML DPPDP9 nebo DPPD10) do rozpracovaného přiznání firmy
  * a do evidence daňových ztrát, viz {@see \MyInvoice\Service\Migration\Shared\FiledDppoImporter}.
  *
  *   php api/bin/tax-return-import.php --ico=12345678 --filed=podane.xml [--year=2025]
@@ -152,7 +152,7 @@ foreach (triFiles($filed) as $file) {
 }
 $byYear = FiledDppoFiling::latestPerYear($entries, $supplierIc, static fn (array $e): string => $e['file']);
 if ($byYear === []) {
-    triFail('Žádné podané přiznání DPPDP9 této firmy' . ($yearArg !== null ? " za rok {$yearArg}" : '') . '.');
+    triFail('Žádné podané přiznání k DPPO této firmy' . ($yearArg !== null ? " za rok {$yearArg}" : '') . '.');
 }
 
 $report = ['supplier_id' => $supplierId, 'company' => (string) $suppliers[0]['company_name'], 'dry_run' => $dryRun, 'opening_losses' => [], 'years' => [], 'skipped' => $skipped];

@@ -55,7 +55,7 @@ export interface AcceptanceState {
   history: AcceptanceRevision[]
   can_change: boolean
 }
-export interface AcceptanceChange { confirmed: boolean; verification_reference: string; reason: string; idempotency_key: string; expected_head_id: number | null }
+export interface AcceptanceChange { form_code?: string; confirmed: boolean; verification_reference: string; reason: string; idempotency_key: string; expected_head_id: number | null }
 export interface LegalConfirm { expected_revision: number; profile: LegalProfile; reason: string; idempotency_key: string }
 export interface SavingCost { cost_line_id: number; period_id: number; date: string; account_code: string; amount_cents: string; available_cents: string; allowed_purposes: string[]; assessment_id: number; description?: string; document_ref?: string | null }
 export interface SavingEvent { id: number; operation: 'use' | 'reverse_use' | 'void' | 'restore'; period_id: number | null; cost_line_id: number | null; amount_cents: string; original_id: number | null; record_hash: string }

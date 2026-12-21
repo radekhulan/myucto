@@ -32,7 +32,7 @@ final class EpoDirectClientTest extends TestCase
         self::assertSame(200, $response['http_status']);
         self::assertCount(1, $history);
         $request = $history[0]['request'];
-        self::assertSame('https://adisspr.mfcr.cz/dpr/epo_podani?test=1', (string) $request->getUri());
+        self::assertSame('https://mojedane.gov.cz/dpr/epo_podani?test=1', (string) $request->getUri());
         self::assertSame('application/pkcs7-signature', $request->getHeaderLine('Content-Type'));
         self::assertSame($signed, (string) $request->getBody());
     }
@@ -74,7 +74,7 @@ final class EpoDirectClientTest extends TestCase
         $client->status('123456', 'state-secret');
 
         $request = $history[0]['request'];
-        self::assertSame('https://adisspr.mfcr.cz/dpr/epo_stav', (string) $request->getUri());
+        self::assertSame('https://mojedane.gov.cz/dpr/epo_stav', (string) $request->getUri());
         self::assertSame('application/x-www-form-urlencoded', $request->getHeaderLine('Content-Type'));
         self::assertSame('C=123456&H=state-secret', (string) $request->getBody());
     }

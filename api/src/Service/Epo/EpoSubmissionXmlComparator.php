@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Epo;
 
+use MyInvoice\Service\Tax\Return\DppoEpoForm;
+
 /**
  * Řekne, ČÍM se ručně nahrané XML liší od archivovaného snapshotu.
  *
@@ -130,10 +132,20 @@ final class EpoSubmissionXmlComparator
         return $ok ? $dom : null;
     }
 
+    public function identifyForm(string $xml): ?string
+    {
+        $dom = $this->load($xml);
+        return $dom === null ? null : $this->formCode($dom);
+    }
+
     private function formCode(\DOMDocument $dom): ?string
     {
+        $dppo = DppoEpoForm::element($dom);
+        if ($dppo !== null) {
+            return strtolower($dppo->tagName);
+        }
         $known = [
-            'dphdp3', 'dphkh1', 'dphshv', 'dpfdp5', 'dpfdp7', 'dppdp9', 'ossei1',
+            'dphdp3', 'dphkh1', 'dphshv', 'dpfdp5', 'dpfdp7', 'ossei1',
             'dpzmb1', 'dpzdb1', 'dpzvd6', 'dpsvd2', 'dpshl1', 'dpszd1',
         ];
         foreach ((new \DOMXPath($dom))->query('//*') ?: [] as $node) {

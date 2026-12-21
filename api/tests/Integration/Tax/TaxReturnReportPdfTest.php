@@ -210,6 +210,18 @@ final class TaxReturnReportPdfTest extends TestCase
         self::assertSame(0, $archived, 'PDF sestava není podání, nesmí se archivovat.');
     }
 
+    public function testPdfFor2026DisplaysAndNamesTheActualXmlForm(): void
+    {
+        $supplierId = $this->createPoSupplier(2026);
+        $report = $this->reports->pdf($supplierId, 2026, 'po');
+
+        self::assertSame('dppd10-2026-sestava.pdf', $report['filename']);
+        self::assertSame('DPPDP9', $report['report']['form_code']);
+        self::assertSame('DPPD10', $report['report']['xml_form_code']);
+        self::assertStringContainsString('XML DPPD10', $this->renderer->html($report['report']));
+        self::assertStringStartsWith('%PDF', $report['pdf']);
+    }
+
     /**
      * Každé c_radku, které builder XML může do přílohy napsat (číselník
      * {@see DppoXmlBuilder::appendixRowNumbers()} + dopočtený ř. 24 pasiv), dostane
@@ -388,7 +400,7 @@ final class TaxReturnReportPdfTest extends TestCase
         self::assertSame(hash('sha256', $xml), $report['header']['xml_sha256']);
     }
 
-    private function createPoSupplier(): int
+    private function createPoSupplier(int $year = self::YEAR): int
     {
         $pdo = $this->db->pdo();
         $pdo->prepare(
@@ -400,8 +412,8 @@ final class TaxReturnReportPdfTest extends TestCase
         $supplierId = (int) $pdo->lastInsertId();
 
         $this->seeder->seedForSupplier($supplierId);
-        $this->periods->create($supplierId, self::YEAR, self::YEAR . '-01-01', self::YEAR . '-12-31');
-        $periodId = (int) $this->periods->findByYear($supplierId, self::YEAR)['id'];
+        $this->periods->create($supplierId, $year, $year . '-01-01', $year . '-12-31');
+        $periodId = (int) $this->periods->findByYear($supplierId, $year)['id'];
         $accounts = [];
         foreach ($pdo->query("SELECT account_code, id FROM chart_of_accounts WHERE supplier_id = {$supplierId}")->fetchAll(\PDO::FETCH_KEY_PAIR) as $code => $id) {
             $accounts[(string) $code] = (int) $id;
@@ -416,9 +428,9 @@ final class TaxReturnReportPdfTest extends TestCase
             }
         };
         // Výnos 1 000 000 (602), náklad 300 000 (518), reprezentace 50 000 (513, nedaňové).
-        $post(self::YEAR . '-03-15', [['311', 'debit', 1000000], ['602', 'credit', 1000000]]);
-        $post(self::YEAR . '-04-10', [['518', 'debit', 300000], ['321', 'credit', 300000]]);
-        $post(self::YEAR . '-05-20', [['513', 'debit', 50000], ['321', 'credit', 50000]]);
+        $post($year . '-03-15', [['311', 'debit', 1000000], ['602', 'credit', 1000000]]);
+        $post($year . '-04-10', [['518', 'debit', 300000], ['321', 'credit', 300000]]);
+        $post($year . '-05-20', [['513', 'debit', 50000], ['321', 'credit', 50000]]);
         return $supplierId;
     }
 

@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Validation;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Service\Tax\Return\CsszPrehledForm;
+use MyInvoice\Service\Tax\Return\DppoEpoForm;
 
 /**
  * XSD validation pro EPO XML výkazy MFČR.
@@ -33,7 +34,7 @@ final class XmlSchemaValidator
         libxml_clear_errors();
 
         $dom = new \DOMDocument();
-        $loaded = $dom->loadXML($xml);
+        $loaded = $dom->loadXML($xml, LIBXML_NONET);
         if (!$loaded) {
             foreach (libxml_get_errors() as $err) {
                 $errors[] = trim($err->message) . ' (line ' . $err->line . ')';
@@ -43,6 +44,14 @@ final class XmlSchemaValidator
             return ['status' => 'failed', 'errors' => $errors];
         }
 
+        if ($formCode === 'dppdp9' && DppoEpoForm::element($dom)?->tagName === 'DPPD10') {
+            $schemaPath = $this->resolveSchemaPath('dppd10');
+            if ($schemaPath === null || !is_file($schemaPath)) {
+                libxml_clear_errors();
+                libxml_use_internal_errors(false);
+                return ['status' => 'failed', 'errors' => ['Chybí schéma formuláře DPPD10.']];
+            }
+        }
         $valid = @$dom->schemaValidate($schemaPath);
         if (!$valid) {
             foreach (libxml_get_errors() as $err) {
@@ -85,6 +94,7 @@ final class XmlSchemaValidator
         // EPO2 verzi (starý MVP IncomeTaxBuilder generuje jen kostru — jeho XML
         // se archivuje se statusem validation, download i tak funguje).
         'dppdp9' => 'dppdp9_epo2.xsd',
+        'dppd10' => 'dppd10_epo2.xsd',
         'dpfdp7' => 'dpfdp7_epo2.xsd',
         // Vyúčtování daně ze závislé činnosti (§ 38j odst. 4 ZDP) a vyúčtování
         // daně vybírané srážkou. Pozor: srážková daň NENÍ „DPZ", ale vlastní

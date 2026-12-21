@@ -14,8 +14,9 @@ final class IncomeTaxSubmissionGate
     public function assertReady(int $supplierId, array $submission): void
     {
         $formCode = strtolower((string) ($submission['form_code'] ?? ''));
-        if ($formCode === 'dppdp9') {
+        if (in_array($formCode, ['dppdp9', 'dppd10'], true)) {
             (new AccountingDecreeService($this->db))->assertDppoSubmissionSupported($supplierId, $submission, true);
+            return;
         }
         if ($formCode !== 'dpfdp7') {
             return;

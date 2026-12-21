@@ -2,7 +2,7 @@
 <html lang="cs">
 <head>
 <meta charset="utf-8">
-<title>{{ r.form_code }} {{ r.year }}</title>
+<title>{{ r.xml_form_code }} {{ r.year }}</title>
 <style>
     /* Barvy a písma podle design tokenů aplikace (web/src/styles/main.css). mPDF: jednoduché
        selektory, odsazení v <td>, ne v <div>. */
@@ -88,7 +88,7 @@
     <tr>
         <td>
             <span class="banner-strong">Pracovní sestava, není podáním pro finanční úřad.</span>
-            Slouží ke kontrole s účetní a do archivu. Finančnímu úřadu se podává XML {{ r.form_code }}
+            Slouží ke kontrole s účetní a do archivu. Finančnímu úřadu se podává XML {{ r.xml_form_code }}
             přes portál Moje daně; všechny částky přiznání v této sestavě jsou přečtené z tohoto XML.
         </td>
     </tr>

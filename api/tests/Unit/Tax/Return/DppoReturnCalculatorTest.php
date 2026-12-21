@@ -51,6 +51,15 @@ final class DppoReturnCalculatorTest extends TestCase
         throw new \RuntimeException("Řádek $n nenalezen");
     }
 
+    public function testSeparateBaseRequiresManualTaxBeforeFiling(): void
+    {
+        $r = $this->calcRun(['vh' => 100000], [
+            'manual_decrease_items' => [['text' => 'Zahraniční dividenda', 'amount' => 100000, 'line' => 130]],
+        ]);
+        self::assertSame(100000.0, self::lineValue($r['lines'], 130));
+        self::assertStringContainsString('331 až 335', implode("\n", $r['warnings']));
+    }
+
     public function testComprehensiveScenario(): void
     {
         $r = $this->calcRun(

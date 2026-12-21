@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Integration\Report;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
+use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Service\Report\DphBookBuilder;
 use MyInvoice\Service\Report\DphPriznaniBuilder;
 use MyInvoice\Service\Report\KontrolniHlaseniBuilder;
@@ -2324,6 +2325,11 @@ final class KhDphTaxScenariosTest extends TestCase
         $this->assertSame(['ONP-L-2099' => 'L', 'ONP-PF-2099' => 'P'], $attr($kh, 'VetaB2'));
         $w2099 = implode(' | ', $r2099['warnings']);
         $this->assertStringContainsString('Doklad ONP-PF-2099: příznak opravy „F“ (§ 46fa) v KH B.2 neexistuje', $w2099);
+        $this->assertStringContainsString('Doklad ONP-F-2099 (§ 46fa)', $w2099);
+        $this->assertStringContainsString('Doklad ONP-L-2099 (§ 74a)', $w2099);
+        $this->assertStringContainsString('ř. 48 a současně 40 nebo 41', $w2099);
+        $this->assertStringContainsString('při zrušení registrace na ř. 45 přiznání', $w2099);
+        $this->assertStringNotContainsString('Doklad ONP-PF-2099 (§ 46fa)', $w2099);
         $this->assertStringNotContainsString('ONP-S-2099', $w2099);
 
         $r2026 = $this->kh->build($this->supplierId, 2026, self::MONTH);
@@ -2334,7 +2340,134 @@ final class KhDphTaxScenariosTest extends TestCase
         $w2026 = implode(' | ', $r2026['warnings']);
         $this->assertStringContainsString('Doklad ONP-S-2026: příznak opravy „S“ z klasifikace platí v KH až od období 2027, za rok 2026 je uveden jako „P“.', $w2026);
         $this->assertStringContainsString('Doklad ONP-L-2026: příznak opravy „L“', $w2026);
+        $this->assertStringContainsString('Doklad ONP-L-2026 (§ 74a)', $w2026);
         $this->assertStringContainsString('Doklad ONP-PF-2026: příznak opravy „F“ (§ 46fa) v KH B.2 neexistuje', $w2026);
+    }
+
+    public function testPostRegistrationCorrectionsShowRecordedCutoffAndVatLinesWithoutMovingDppd(): void
+    {
+        $this->insertVatClassification('KHL', 'sale', '1', 'A.4', 21.0, null, 'L');
+        $customer = $this->client('Odběratel oprav', $this->czId, 'CZ67676768', customer: true);
+        $this->sale('KONEC-REG-KVETEN', $customer, 'KHL', false, '2099-05-30', '2099-05-30', [[-1000, -210, 21]]);
+        $this->sale('KONEC-REG-CERVEN', $customer, 'KHL', false, '2099-06-05', '2099-06-05', [[-1000, -210, 21]]);
+        $this->sale('KONEC-REG-2024', $customer, 'KHL', false, '2024-06-05', '2024-06-05', [[-1000, -210, 21]]);
+
+        $pdo = $this->db->pdo();
+        $history = $pdo->prepare('INSERT INTO supplier_vat_status_history (supplier_id, effective_from, is_vat_payer) VALUES (?, ?, ?)');
+        $historyIds = [];
+        try {
+            $legacy = $this->kh->build($this->supplierId, 2024, 6);
+            $legacyWarnings = implode(' ', $legacy['warnings']);
+            self::assertStringContainsString('Evidenční řádky 14 a 48 v přiznání před rokem 2025 nebyly', $legacyWarnings);
+            self::assertStringNotContainsString('ř. 14 a současně 1 nebo 2', $legacyWarnings);
+
+            foreach ([['2099-05-01', 1], ['2099-06-01', 0], ['2099-06-03', 0]] as [$date, $payer]) {
+                $history->execute([$this->supplierId, $date, $payer]);
+                $historyIds[] = (int) $pdo->lastInsertId();
+            }
+            $may = $this->kh->build($this->supplierId, 2099, 5);
+            $june = $this->kh->build($this->supplierId, 2099, 6);
+            self::assertStringContainsString('31.05.2099 spadá do zvoleného období KH', implode(' ', $may['warnings']));
+            $warnings = implode(' ', $june['warnings']);
+            self::assertStringContainsString('Doklad KONEC-REG-CERVEN (§ 42a)', $warnings);
+            self::assertStringContainsString('ř. 14 a současně 1 nebo 2', $warnings);
+            self::assertStringContainsString('31.05.2099 spadá před zvolené období KH', $warnings);
+            $xml = (new \SimpleXMLElement($june['xml']))->DPHKH1;
+            self::assertCount(1, $xml->VetaA4);
+            self::assertSame('KONEC-REG-CERVEN', (string) $xml->VetaA4['c_evid_dd']);
+            self::assertSame('05.06.2099', (string) $xml->VetaA4['dppd']);
+
+            $history->execute([$this->supplierId, '2099-06-20', 1]);
+            $historyIds[] = (int) $pdo->lastInsertId();
+            $reregistered = $this->kh->build($this->supplierId, 2099, 6);
+            self::assertStringContainsString('doložte datum zániku plátcovství', implode(' ', $reregistered['warnings']));
+        } finally {
+            $delete = $pdo->prepare('DELETE FROM supplier_vat_status_history WHERE supplier_id = ? AND id = ?');
+            foreach ($historyIds as $id) {
+                $delete->execute([$this->supplierId, $id]);
+            }
+        }
+    }
+
+    public function testKh2025To2027FollowsPeriodAlsoInSubsequentStatements(): void
+    {
+        $this->insertVatClassification('KHS', 'sale', '1', 'A.4', 21.0, null, 'S');
+        $this->insertVatClassification('KHL', 'purchase', '40', 'B.2', 21.0, null, 'L');
+        $customer = $this->client('Odběratel oprav', $this->czId, 'CZ67676768', customer: true);
+        $vendor = $this->client('Dodavatel oprav', $this->czId, 'CZ78787879', vendor: true);
+        $archive = new TaxSubmissionRepository($this->db);
+        $snapshots = [];
+        try {
+            foreach ([2025, 2026, 2027] as $year) {
+                $date = "{$year}-02-12";
+                $this->sale("S-{$year}", $customer, 'KHS', false, $date, $date, [[5000, 1050, 21]]);
+                $this->purchase("L-{$year}", $vendor, 'KHL', false, 'invoice', $date, $date, [[4000, 840, 21]]);
+                $this->sale("N-{$year}", $customer, '1', false, $date, $date, [[-20000, -4200, 21]]);
+                $this->db->pdo()->prepare("UPDATE invoices SET invoice_type = 'credit_note' WHERE id = ?")->execute([end($this->invoiceIds)]);
+                $regular = $this->kh->build($this->supplierId, $year, 2);
+                $id = $archive->archive($this->supplierId, 'dphkh1', $year, 2, null, $regular['xml'], $regular['summary'], 'passed', [], $this->userId);
+                $snapshots[] = $id;
+                $archive->markSubmitted($id, $this->supplierId, "{$year}-03-20 10:00:00", null, $this->userId);
+
+                $result = $this->kh->build($this->supplierId, $year, 2, 'monthly',
+                    $year === 2027 ? 'nasledne_opravne' : 'nasledne', cJedVyzvy: '123/27/4321-12345-123456');
+                $this->assertKhXmlValidatesAgainstXsd($result['xml']);
+                $kh = (new \SimpleXMLElement($result['xml']))->DPHKH1;
+                self::assertSame((string) $year, (string) $kh->VetaD['rok']);
+                self::assertSame($year === 2027 ? 'E' : 'N', (string) $kh->VetaD['khdph_forma']);
+                self::assertSame('123/27/4321-12345-123456', (string) $kh->VetaD['c_jed_vyzvy']);
+                self::assertSame('N', (string) $kh->xpath("./VetaA4[@c_evid_dd='N-{$year}']")[0]['zdph_44']);
+                $saleCode = $year === 2027 ? 'S' : 'P';
+                self::assertSame($saleCode, (string) $kh->xpath("./VetaA4[@c_evid_dd='S-{$year}']")[0]['zdph_44']);
+                self::assertSame([$saleCode => 1], $result['summary']['correction_counts']['A.4']);
+                if ($year === 2027) {
+                    self::assertSame('L', (string) $kh->xpath("./VetaB2[@c_evid_dd='L-{$year}']")[0]['zdph_44']);
+                    self::assertSame(['L' => 1], $result['summary']['correction_counts']['B.2']);
+                } else {
+                    self::assertSame([], $kh->xpath("./VetaB2[@c_evid_dd='L-{$year}']"));
+                    self::assertSame('4000.00', (string) $kh->VetaB3['zakl_dane1']);
+                    self::assertSame([], $result['summary']['correction_counts']['B.2']);
+                }
+            }
+        } finally {
+            $delete = $this->db->pdo()->prepare('DELETE FROM tax_submissions WHERE supplier_id=? AND id=?');
+            foreach ($snapshots as $id) {
+                $delete->execute([$this->supplierId, $id]);
+            }
+        }
+    }
+
+    public function testSelectedCorrectionWithoutValidDicDoesNotLoseItsFlagInAggregate(): void
+    {
+        $this->insertVatClassification('KHF', 'sale', '1', 'A.4', 21.0, null, 'F');
+        $this->insertVatClassification('KHL', 'purchase', '40', 'B.2', 21.0, null, 'L');
+        $customer = $this->client('Odběratel bez DIČ', $this->czId, null, customer: true);
+        $vendor = $this->client('Dodavatel bez DIČ', $this->czId, null, vendor: true);
+        $this->sale('BEZ-DIC-A4', $customer, 'KHF', false, '2027-01-15', '2027-01-15', [[1000, 210, 21]]);
+        $this->purchase('BEZ-DIC-B2', $vendor, 'KHL', false, 'invoice', '2027-01-15', '2027-01-15', [[2000, 420, 21]]);
+        $result = $this->kh->build($this->supplierId, 2027, 1);
+        $kh = (new \SimpleXMLElement($result['xml']))->DPHKH1;
+        self::assertCount(0, $kh->VetaA5);
+        self::assertCount(0, $kh->VetaB3);
+        $warnings = implode(' ', $result['warnings']);
+        self::assertStringContainsString('BEZ-DIC-A4 nelze uvést v KH A.4', $warnings);
+        self::assertStringContainsString('BEZ-DIC-B2 nelze uvést v KH B.2', $warnings);
+    }
+
+    public function testConflictingCorrectionFlagsUnderThresholdAreReportedAsConflict(): void
+    {
+        $this->insertVatClassification('KHS', 'sale', '1', 'A.4', 21.0, null, 'S');
+        $this->insertVatClassification('KHP', 'sale', '1', 'A.4', 21.0, null, 'P');
+        $customer = $this->client('Odběratel oprav', $this->czId, 'CZ67676768', customer: true);
+        $this->sale('KONFLIKT-OPRAV', $customer, null, false, '2027-01-15', '2027-01-15', [
+            [1000, 210, 21, 'KHS'],
+            [1000, 210, 21, 'KHP'],
+        ]);
+        $result = $this->kh->build($this->supplierId, 2027, 1);
+        $kh = (new \SimpleXMLElement($result['xml']))->DPHKH1;
+        self::assertCount(0, $kh->VetaA4);
+        self::assertCount(0, $kh->VetaA5);
+        self::assertStringContainsString('KONFLIKT-OPRAV nelze uvést v KH A.4', implode(' ', $result['warnings']));
     }
 
     public function testKhRejectsMixedSpecialAttributesOnOneDocument(): void

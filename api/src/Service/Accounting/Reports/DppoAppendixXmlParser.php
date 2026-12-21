@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Accounting\Reports;
 
+use MyInvoice\Service\Tax\Return\DppoEpoForm;
+use MyInvoice\Service\Xml\SafeXmlLoader;
+use MyInvoice\Service\Xml\UnsafeXmlException;
+
 /**
- * Čte přílohu účetní závěrky z XML přiznání DPPDP9 — věty VetaUA (aktiva), VetaUB (VZZ)
+ * Čte přílohu účetní závěrky z XML přiznání DPPO — věty VetaUA (aktiva), VetaUB (VZZ)
  * a VetaUD (pasiva) ve tvaru `věta => c_radku => sloupec => hodnota` (celé tisíce Kč).
  *
  * Slouží dvěma stranám stejného porovnání: podanému přiznání (nahrané nebo archivované
@@ -30,28 +34,26 @@ final class DppoAppendixXmlParser
             throw new ReportException('invalid_xml', 'Soubor přiznání je prázdný.', 400);
         }
 
-        $dom = new \DOMDocument();
-        $dom->resolveExternals = false;
-        $dom->substituteEntities = false;
-        $previous = libxml_use_internal_errors(true);
-        libxml_clear_errors();
-        $ok = $dom->loadXML($xml, LIBXML_NONET | LIBXML_NOBLANKS);
-        libxml_clear_errors();
-        libxml_use_internal_errors($previous);
-        if (!$ok) {
-            throw new ReportException('invalid_xml', 'Soubor přiznání není platné XML.', 400);
+        try {
+            $dom = SafeXmlLoader::load($xml, 10 * 1024 * 1024, 0, 200_000);
+        } catch (UnsafeXmlException $e) {
+            throw new ReportException('invalid_xml', $e->getMessage(), 400);
         }
-        if ($dom->getElementsByTagName('DPPDP9')->item(0) === null) {
-            throw new ReportException('wrong_form', 'Soubor není přiznání k dani z příjmů právnických osob (DPPDP9).', 400);
+        $form = DppoEpoForm::element($dom);
+        if ($form === null) {
+            throw new ReportException('wrong_form', 'Soubor není přiznání k dani z příjmů právnických osob (DPPDP9 nebo DPPD10).', 400);
         }
 
-        $vetaD = $dom->getElementsByTagName('VetaD')->item(0);
-        $vetaP = $dom->getElementsByTagName('VetaP')->item(0);
+        $vetaD = $form->getElementsByTagName('VetaD')->item(0);
+        $vetaP = $form->getElementsByTagName('VetaP')->item(0);
+        if ($vetaD instanceof \DOMElement && !DppoEpoForm::matchesDocument($form, trim($vetaD->getAttribute('dokument')))) {
+            throw new ReportException('wrong_form', 'Typ dokumentu v hlavičce neodpovídá formuláři DPPO.', 400);
+        }
 
         $appendix = [];
         foreach (self::SENTENCES as $sentence) {
             $appendix[$sentence] = [];
-            foreach ($dom->getElementsByTagName($sentence) as $el) {
+            foreach ($form->getElementsByTagName($sentence) as $el) {
                 /** @var \DOMElement $el */
                 $cRadku = (int) $el->getAttribute('c_radku');
                 if ($cRadku <= 0) {

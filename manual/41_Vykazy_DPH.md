@@ -114,15 +114,15 @@ Typ opravy záleží na tom, zda ještě běží lhůta pro podání.
 
 ### 41.5.2 Následné kontrolní hlášení a odpověď na výzvu
 
-Je-li hlášení za období už podané, stránka porovná jeho XML s hlášením sestaveným z dnešních dokladů. Liší-li se, ukáže sekci **Rozdíly proti podanému kontrolnímu hlášení** s oddílem, číslem dokladu a částkami. Souhrnné oddíly A.5 a B.3 se porovnávají jako celek, bez jednotlivých dokladů, ty najdete v soupisu podaného hlášení, kam vede odkaz ze sekce. Úhrada ani jiná úprava bez dopadu na hlášení rozdíl nevyvolá.
+Je-li hlášení za období už podané, stránka porovná jeho XML s hlášením sestaveným z dnešních dokladů. **Rozdíly proti podanému kontrolnímu hlášení** uvádějí oddíl, číslo dokladu, částky a příznak vybrané opravy. Změnu samotného příznaku uvidíte jako původní řádek v podaném hlášení a nový řádek v aktuálních datech. Souhrnné oddíly A.5 a B.3 se porovnávají jako celek. Podrobnosti jsou v soupisu podaného hlášení, kam vede odkaz ze sekce.
 
 1. Otevřete `Daně → Kontrolní hlášení` a zvolte opravované období.
 2. V poli **Typ podání** zvolte **Následné (§ 101f/2 - po lhůtě)**.
-3. Vyplňte **Datum zjištění**. Reagujete-li na výzvu správce daně, vyplňte i **Č.j. výzvy**.
+3. Vyplňte **Datum zjištění**, nebo **Č. j. výzvy**, pokud hlášení podáváte na výzvu správce daně.
 4. Zkontrolujte sekce. Hlášení je úplné, obsahuje všechny údaje za období.
-5. Klikněte na **Stáhnout XML** a podejte ho jako řádné.
+5. Klikněte na **Stáhnout XML** a v EPO podejte hlášení se zvoleným typem.
 
-Na doručenou výzvu máte jen 5 pracovních dnů, proto vždy vyplňte **Č.j. výzvy**.
+Při výzvě podle § 101g odst. 2 vyplňte **Č. j. výzvy**. Lhůta činí 17 dnů od dodání výzvy do datové schránky, při jiném způsobu oznámení 5 pracovních dnů od oznámení výzvy.
 
 Rychlá odpověď na výzvu se podává bez oddílů A, B a C. Zvolte **Odpověď na výzvu - nemám povinnost podat KH**, nebo **Odpověď na výzvu - potvrzuji správnost posledního KH**, a vyplňte **Č.j. výzvy**. Datum zjištění se u ní nezadává.
 
@@ -752,19 +752,36 @@ Analogicky k přiznání nabízí stránka Kontrolní hlášení pole **Typ pod�
 | **Odpověď na výzvu - nemám povinnost podat KH** | Rychlá odpověď na výzvu správce daně, podává se bez oddílů A, B a C, vyžaduje č.j. výzvy |
 | **Odpověď na výzvu - potvrzuji správnost posledního KH** | Totéž, potvrzení správnosti posledního hlášení |
 
-Po výběru **Následné** nebo **Následné/opravné** se zobrazí pole **Datum zjištění** (kdy jste zjistili, že je potřeba podat opravu) a **Č.j. výzvy** (číslo jednací výzvy finančního úřadu, pokud hlášení reaguje na doručenou výzvu). Na doručenou výzvu má účetní jen 5 pracovních dnů, proto pole vyplňte, pokud podání na výzvu navazuje.
+Po výběru **Následné** nebo **Následné/opravné** vyplňte datum zjištění důvodu opravy, nebo číslo jednací výzvy, pokud hlášení podáváte na výzvu. Podrobnosti o lhůtách uvádí [postup pro následné hlášení](#4152-nasledne-kontrolni-hlaseni-a-odpoved-na-vyzvu).
 
 > [!WARNING]
 > Na rozdíl od dodatečného přiznání k DPH se následné kontrolní hlášení vždy počítá jako úplné. Obsahuje všechny údaje za dané období znovu (sekce A.1-A.5, B.1-B.3), ne jen rozdíl oproti dřívějšímu podání. To vyžaduje přímo zákon, rozdílový způsob se u kontrolního hlášení nepoužívá.
 
-### 41.13.16 Zvláštní režimy a opravy nedobytných pohledávek v KH
+### 41.13.16 Zvláštní režimy a příznaky oprav v KH
 
 V `Systém → Sazby a číselníky`, na záložce **Klasifikace DPH**, lze u vlastního kódu nastavit:
 
 - režim KH `0` (běžný), `1` (cestovní služba § 89) nebo `2` (použité zboží § 90),
-- příznak opravy `N` (běžné plnění), `P` (nedobytná pohledávka podle § 46 / § 74b), `L` (osoba přestala být plátcem, § 42a / § 74a), `F` (věřitel přestal být plátcem, § 46fa, jen uskutečněná plnění v A.4) nebo `S` (drobná pohledávka podle § 46 odst. 1 písm. i), u přijatých plnění závazek po splatnosti podle § 74b odst. 3 a 4).
+- příznak opravy podle tohoto přehledu. Pro příznak `F` zvolte směr klasifikace **Vystavené**.
 
-Hodnoty se přenesou do `VetaA4.kod_rezim_pl` a `VetaA4/VetaB2.zdph_44`. Příznaky `L`, `F` a `S` platí v kontrolním hlášení za období od 1. 1. 2027. Za dřívější období (i v následném KH) smí hlášení nést jen `N`, `P` nebo `A`, proto se `S` a `F` uvedou jako `P` a `L` jako `N`; doklad s převedeným `N` pod limitem 10 000 Kč pak jde do souhrnného řádku A.5/B.3. Příznak `F` v oddílu B.2 neexistuje, u přijatého plnění se uvede jako `P`. Náhled KH na každý takový doklad upozorní. U vystaveného dobropisu, který snižuje daň, přiznání zároveň připomene ověření data doručení opravného daňového dokladu podle § 42 ZDPH.
+| Příznak | A.4 | B.2 |
+|---|---|---|
+| `N` | Běžné plnění nebo běžná oprava | Běžné plnění nebo běžná oprava odpočtu |
+| `P` | Nedobytná pohledávka podle § 46 a násl. | Oprava odpočtu po opravě nedobytné pohledávky věřitelem podle § 74b |
+| `A` | Starší insolvenční oprava podle § 44 ve znění do 31. 3. 2019 | Odpovídající starší oprava odpočtu |
+| `L` | Oprava podle § 42a po skončení registrace | Oprava odpočtu podle § 74a po skončení registrace |
+| `F` | Nedobytná pohledávka po skončení plátcovství věřitele podle § 46fa | Nepoužívá se |
+| `S` | Drobná pohledávka podle § 46 odst. 1 písm. i) | Závazek po splatnosti podle § 74b odst. 3 a 4 |
+
+Příznak `A` aplikace zobrazuje v načteném podaném hlášení. V číselníku nových klasifikací se nenastavuje. Běžné opravy podle § 42 a § 43 se vykazují dosavadním způsobem. Vybrané opravy s příznakem odlišným od `N` vstupují do A.4 nebo B.2 bez ohledu na limit 10 000 Kč. Náhled uvádí počet vybraných oprav podle příznaku, soupis a tisk zobrazují příznaky u jednotlivých dokladů.
+
+Hodnoty se přenesou do `VetaA4.kod_rezim_pl` a `VetaA4/VetaB2.zdph_44`. Příznaky `L`, `F` a `S` platí od období 1. 1. 2027 podle struktury DPHKH1 03.01.17. U řádného i následného hlášení za starší období platí jen `N`, `P` a `A`. Aplikace převede `S` a `F` na `P`, `L` na `N` a zobrazí upozornění. Doklad s převedeným `N` do 10 000 Kč včetně DPH vstoupí do A.5 nebo B.3. Pokud mají starší nebo převzatá přijatá plnění příznak `F`, aplikace je uvede jako `P` s upozorněním k ověření klasifikace. [Informace Finanční správy k období od 1. 1. 2027](https://financnisprava.gov.cz/cs/dane/dane/dan-z-pridane-hodnoty/kontrolni-hlaseni-dph/aktuality/2026/informace-ke-zmenam-ve-vykazovani-udaju).
+
+Opravy po skončení registrace podle § 42a, § 46fa a § 74a se vykazují v KH za období, do kterého spadá poslední zdaňovací období registrace. Doložte původní plnění, právní důvod, datum zániku plátcovství a poslední zdaňovací období registrace. Náhled u dokladů s příznakem `L` nebo `F` upozorní na potřebnou kontrolu a při doložené změně v historii plátcovství ukáže poslední evidovaný den. Pokud doklad vznikl v jiném období a v cílovém KH chybí, doplňte podání v EPO podle podkladů. Samotný příznak doklad nepřesune. V KH vyplňte DPPD odpovídající podkladu pro opravu. Například pokud registrace měsíčního plátce skončila k 31. květnu a oprava vznikla 5. června, připravte KH za květen. [Zákon o DPH](https://e-sbirka.gov.cz/sb/2004/235?odkazId=41536805).
+
+Dodatečné přiznání k DPH připravte za poslední zdaňovací období registrace. Oprava podle § 42a nebo § 46fa se vykáže na ř. 14 (základ a daň v souhrnu) a zároveň na ř. 1 nebo 2 podle sazby. Oprava podle § 74a se vykáže na ř. 48 a zároveň na ř. 40 nebo 41. V jejím rozsahu prověřte také opravu případného snížení odpočtu vykázaného při zrušení registrace na ř. 45. Evidenční řádky 14 a 48 patří do formulářů za období od roku 2025. Ověřte rozhodné datum původního plnění a přechodná ustanovení. [Informace k formulářům DPH](https://financnisprava.gov.cz/cs/dane/dane/dan-z-pridane-hodnoty/informace-stanoviska-a-sdeleni/informace-k-formularum-pro-dph-2025), [metodický dotaz Finanční správy č. 96](https://app.fs.gov.cz/dotazy-verejnosti/dotaz/podani-dap-ohledne-oprav-dle-%C2%A746fa-a-%C2%A774a-1552).
+
+Dodatečné přiznání a související KH mají zvláštní lhůtu do konce následujícího kalendářního měsíce. Rozhodný měsíc určete podle právního důvodu. U dříve podaného KH připravte následné hlášení, při prvním KH za dané období řádné. [Metodika Finanční správy, příklady 3 a 4](https://financnisprava.gov.cz/assets/cs/prilohy/d-seznam-dani/82973_Souhrnna-informace-k-novele-DPH-2025.pdf#page=9).
 
 Příznak `zdph_44` na klasifikačním kódu označuje zvláštní režim v KH. Samotnou korekci odpočtu dlužníka podle § 74b připravuje a eviduje samostatná stránka, viz [§ 41.9](#419-krok-za-krokem-oprava-odpoctu-u-neuhrazenych-zavazku-74b) a [§ 41.13.18](#411318-oprava-odpoctu-74b-jak-se-pocita).
 
@@ -799,7 +816,7 @@ Příklad: z odpočtu 2 100 Kč zůstává 40 % závazku neuhrazeno, cílová ko
 Teprve zaevidované nenulové pohyby se promítnou do:
 
 - DPHDP3 na řádky 40/41 a do související hodnoty řádku 34,
-- kontrolního hlášení B.2 s příznakem `zdph_44 = P`,
+- kontrolního hlášení B.2 s příznakem `S` od období 2027, za dřívější období s příznakem `P`,
 - Knihy DPH.
 
 Náhled nic nezapisuje ani neúčtuje do deníku.

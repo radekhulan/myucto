@@ -101,7 +101,10 @@ final class DppoXmlBuilderVetaFAndNpTest extends TestCase
         self::assertStringContainsString('<VetaF', $xml);
         self::assertStringContainsString('kc_dppb1="1000"', $xml);
         self::assertStringContainsString('kc_dppb2="2000"', $xml);
-        self::assertStringContainsString('kc_dpp_b6="6000"', $xml);
+        self::assertStringContainsString('kc_dpp_b_6odsk="6000"', $xml);
+        self::assertStringNotContainsString('kc_dpp_b6=', $xml);
+        self::assertSame(7, DppoXmlBuilder::TABLE_B_ROWS['kc_dpp_b_6odsk']);
+        self::assertSame(8, DppoXmlBuilder::TABLE_B_ROWS['kc_dpp_b6']);
         self::assertStringContainsString('kc_dpp_b_onm="300"', $xml);
         // ř.11 "celkem" (kc_dppb6_b8) — bez něj zkušební EPO vytýká "Hodnota ř. 11
         // Př.1/B II. oddílu není naplněna" i s korektně vyplněnými dílčími řádky.

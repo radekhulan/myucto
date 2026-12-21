@@ -29,7 +29,7 @@ declare -A CSSZ_OSVC_URLS=(
     ["osvc25"]="https://www.cssz.gov.cz/documents/20143/3201321/OSVC25.xsd/5d467add-4c11-0e56-4d54-d455b56c15c9"
     ["osvc26"]="https://www.cssz.gov.cz/documents/20143/3378110/OSVC26.xsd/d99fafab-d1d5-be95-2989-bf599955b9b2"
 )
-FORMS=("dphdp3" "dphkh1" "dphshv" "dpfdp5" "dppdp9" "dpzvd6" "dpsvd2" "dpzmb1" "dpzdb1" "dpshl1" "dpszd1" "isdoc" "osvc25" "osvc26" "jmhz")
+FORMS=("dphdp3" "dphkh1" "dphshv" "ossei1" "dpfdp5" "dpfdp7" "dppdp9" "dppd10" "dpzvd6" "dpsvd2" "dpzmb1" "dpzdb1" "dpshl1" "dpszd1" "isdoc" "osvc25" "osvc26" "jmhz")
 
 mkdir -p "$DIR"
 
@@ -49,7 +49,10 @@ for form in "${FORMS[@]}"; do
         target="${DIR}/${form}.xsd"
     else
         url="${BASE}/${form}_epo2.xsd"
-        target="${DIR}/${form}.xsd"
+        case "$form" in
+            dpfdp7|dppdp9|dppd10) target="${DIR}/${form}_epo2.xsd" ;;
+            *) target="${DIR}/${form}.xsd" ;;
+        esac
     fi
     echo "→ ${form}: ${url}"
     if curl -sSfL "$url" -o "$target.tmp"; then

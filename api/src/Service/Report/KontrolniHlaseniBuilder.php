@@ -17,7 +17,7 @@ use MyInvoice\Service\Vat\CounterpartyDic;
 /**
  * Builder XML pro Kontrolní hlášení (DPHKH1) — EPO portál MFČR.
  *
- * Verze EPO: 03.01 (platná 2025-2026).
+ * Struktura EPO DPHKH1 03.01.17.
  *
  * Periodicita (§ 101e zákona 235/2004 Sb.):
  *   - **PO** (právnická osoba) — VŽDY měsíčně (odst. 1).
@@ -507,6 +507,7 @@ final class KontrolniHlaseniBuilder
                 'a5_count_aggregated' => $a5['count'],
                 'b1_count'            => count($b1),
                 'b2_count'            => count($b2),
+                'correction_counts'   => ['A.4' => self::correctionCounts($a4), 'B.2' => self::correctionCounts($b2)],
                 'b3_count_aggregated' => $b3['count'],
                 'submission_deadline' => $deadline,
                 // Podání v řádné lhůtě už evidované → karta termínu nehlásí prodlení.
@@ -759,9 +760,9 @@ final class KontrolniHlaseniBuilder
 
     /**
      * Jediné pravidlo, zda tuzemský doklad jde do KH jednotlivě (A.4/B.2), nebo do souhrnné
-     * věty (A.5/B.3). § 101e: jednotlivě jen s DIČ protistrany a buď s celkovou částkou
-     * DOKLADU včetně daně OSTŘE nad limit (přesně 10 000 Kč patří do souhrnu), nebo s opravou
-     * vybraného druhu ({@see isSelectedCorrection()}: zdph_44 jiný než N).
+     * věty (A.5/B.3). Běžné doklady se uvádějí jednotlivě s DIČ protistrany a celkovou
+     * částkou dokladu včetně daně nad limit. Vybraná oprava patří jednotlivě bez ohledu
+     * na částku, chybějící DIČ u ní řeší kontrola příslušného oddílu.
      *
      * „Doklad" podle pokynů GFŘ (KH Časté dotazy, oddíl IX): opravný doklad podle § 42 je
      * samostatné plnění, rozhoduje jeho vlastní částka opravy, bez ohledu na oddíl původního
@@ -770,7 +771,7 @@ final class KontrolniHlaseniBuilder
      */
     public static function reportedIndividually(float $documentTotalCzk, string $dic, ?string $badDebt, float $threshold): bool
     {
-        return $dic !== '' && (self::isSelectedCorrection($badDebt) || abs($documentTotalCzk) > $threshold);
+        return self::isSelectedCorrection($badDebt) || ($dic !== '' && abs($documentTotalCzk) > $threshold);
     }
 
     /** Kontrolní hlášení od tohoto roku značí vybrané druhy oprav příznaky L, F a S (vedle P a A). */
@@ -785,6 +786,15 @@ final class KontrolniHlaseniBuilder
     public static function isSelectedCorrection(?string $badDebt): bool
     {
         return $badDebt !== null && $badDebt !== '' && $badDebt !== 'N';
+    }
+
+    /** @param list<array<string,mixed>> $rows @return array<string,int> */
+    private static function correctionCounts(array $rows): array
+    {
+        $codes = array_filter(array_column($rows, 'kh_bad_debt'), self::isSelectedCorrection(...));
+        $counts = array_count_values($codes);
+        ksort($counts);
+        return $counts;
     }
 
     /**
@@ -838,6 +848,60 @@ final class KontrolniHlaseniBuilder
             }
         }
         return $warnings;
+    }
+
+    private function appendPostRegistrationWarnings(array &$warnings, array $rows, int $supplierId, string $start, string $end): void
+    {
+        $repairs = [];
+        $checkDeductionAtDeregistration = false;
+        foreach ($rows as $row) {
+            foreach ($row['kh_post_registration_codes'] as $code => $_) {
+                $sale = $row['source'] === 'sale';
+                $number = (string) (($sale ? $row['varsymbol'] : $row['vendor_invoice_number']) ?: 'bez čísla');
+                $law = $sale ? ($code === 'F' ? '§ 46fa' : '§ 42a') : '§ 74a';
+                $lines = $sale ? 'ř. 14 a současně 1 nebo 2' : 'ř. 48 a současně 40 nebo 41';
+                $checkDeductionAtDeregistration = $checkDeductionAtDeregistration || !$sale;
+                $repairs[] = $end < '2025-01-01'
+                    ? "Doklad {$number} ({$law}): ověřte právní důvod a období opravy. Evidenční řádky 14 a 48 v přiznání před rokem 2025 nebyly."
+                    : "Doklad {$number} ({$law}): ověřte vykázání v KH za období, do kterého spadá poslední zdaňovací období registrace, "
+                        . "a v dodatečném přiznání k DPH za toto poslední zdaňovací období ({$lines}).";
+            }
+        }
+        if ($repairs === []) {
+            return;
+        }
+
+        $dayAfterEnd = (new \DateTimeImmutable($end))->modify('+1 day')->format('Y-m-d');
+        $history = $this->db->pdo()->prepare(
+            'SELECT effective_from, is_vat_payer FROM supplier_vat_status_history '
+            . 'WHERE supplier_id = ? AND effective_from <= ? ORDER BY effective_from, id',
+        );
+        $history->execute([$supplierId, $dayAfterEnd]);
+        $lastPayerDay = null;
+        $wasPayer = null;
+        foreach ($history as $status) {
+            $isPayer = (bool) $status['is_vat_payer'];
+            if ($isPayer) {
+                $lastPayerDay = null;
+            } elseif ($wasPayer === true) {
+                $lastPayerDay = (new \DateTimeImmutable($status['effective_from']))->modify('-1 day')->format('Y-m-d');
+            }
+            $wasPayer = $isPayer;
+        }
+
+        array_push($warnings, ...array_values(array_unique($repairs)));
+        if ($lastPayerDay === null) {
+            $warnings[] = 'Pro kontrolu oprav po skončení registrace doložte datum zániku plátcovství a poslední zdaňovací období.';
+        } else {
+            $when = $this->formatDate($lastPayerDay);
+            $where = $lastPayerDay >= $start ? 'spadá do zvoleného období KH' : 'spadá před zvolené období KH';
+            $warnings[] = "Poslední evidovaný den plátcovství {$when} {$where}. "
+                . 'Před vykázáním ověřte podle rozhodnutí, že jde o registraci související s původním plněním.';
+        }
+        $warnings[] = 'Příznak L nebo F označuje opravu v KH. Ověřte datum původního plnění, právní důvod, vykazované období a částky přiznání včetně evidenčního řádku.';
+        if ($checkDeductionAtDeregistration && $end >= '2025-01-01') {
+            $warnings[] = 'U opravy podle § 74a ověřte, zda je třeba upravit také snížení odpočtu vykázané při zrušení registrace na ř. 45 přiznání.';
+        }
     }
 
     /**
@@ -905,23 +969,13 @@ final class KontrolniHlaseniBuilder
         if ($value === '') {
             return null;
         }
-        $canonical = '/^\d{8}\/\d{2}\/\d{4}-\d{5}-\d{6}$/';
+        $canonical = '/^\d{1,8}\/\d{2}\/\d{4}-\d{5}-\d{6}$/D';
         if (preg_match($canonical, $value) === 1) {
             return $value;
         }
-        $digits = preg_replace('/\D+/', '', $value) ?? '';
-        if (strlen($digits) === 25) {
-            $rebuilt = sprintf(
-                '%s/%s/%s-%s-%s',
-                substr($digits, 0, 8),
-                substr($digits, 8, 2),
-                substr($digits, 10, 4),
-                substr($digits, 14, 5),
-                substr($digits, 19, 6),
-            );
-            if (preg_match($canonical, $rebuilt) === 1) {
-                return $rebuilt;
-            }
+        $digits = preg_replace('/\s+/', '', $value) ?? '';
+        if (preg_match('/^(\d{1,8})(\d{2})(\d{4})(\d{5})(\d{6})$/D', $digits, $parts) === 1) {
+            return sprintf('%s/%s/%s-%s-%s', $parts[1], $parts[2], $parts[3], $parts[4], $parts[5]);
         }
         throw new PostingException(
             'kh_vyzva_ref_invalid',
@@ -1092,11 +1146,12 @@ final class KontrolniHlaseniBuilder
                 . implode(', ', VatLedgerService::missingExchangeRateLabels($missingRates))
                 . '. Při stažení XML se doplní z ČNB.';
         }
-        $a1 = $this->filterReverseChargeRowsWithDic($a1, 'A.1', $warnings, $excluded);
-        $b1 = $this->filterReverseChargeRowsWithDic($b1, 'B.1', $warnings, $excluded);
+        $a1 = $this->filterRequiredDic($a1, 'A.1', $warnings, $excluded);
+        $b1 = $this->filterRequiredDic($b1, 'B.1', $warnings, $excluded);
         // A.2 — doplnění identifikace dodavatele. Řádek se nevyřazuje ani bez ní; musí
         // předcházet rekapitulaci VetaC, ať celk_zd_a2 sedí s tím, co odešlo.
         $a2 = $this->resolveA2Identification($a2, $warnings);
+        $this->appendPostRegistrationWarnings($warnings, array_merge($a4, $a5['docs'], $b2, $b3['docs']), $supplierId, $start, $end);
         $a4 = $this->filterKhAttributeConflicts($a4, 'A.4', $warnings, $excluded);
         $b2 = $this->filterKhAttributeConflicts($b2, 'B.2', $warnings, $excluded);
         array_push($warnings, ...self::remappedBadDebtWarnings(
@@ -1112,6 +1167,8 @@ final class KontrolniHlaseniBuilder
         // § 43 oprava výše daně — opravný doklad do období původního plnění, A.4/A.5
         // (dodavatel) nebo B.2/B.3 (odběratel), před rekapitulací VetaC.
         $this->appendSection43Corrections($a4, $a5, $b2, $b3, $supplierId, $year, $month, $period, $warnings);
+        $a4 = $this->filterRequiredDic($a4, 'A.4', $warnings, $excluded, selectedCorrectionsOnly: true);
+        $b2 = $this->filterRequiredDic($b2, 'B.2', $warnings, $excluded, selectedCorrectionsOnly: true);
 
         $outside = $r['outside'];
         if ($dimension !== null) {
@@ -1525,6 +1582,7 @@ final class KontrolniHlaseniBuilder
                         'dom_base21' => 0.0, 'dom_vat21' => 0.0, 'dom_base12' => 0.0, 'dom_vat12' => 0.0,
                         'a2_base21' => 0.0, 'a2_vat21' => 0.0, 'a2_base12' => 0.0, 'a2_vat12' => 0.0,
                         'kh_regime_codes' => [], 'kh_bad_debt_codes' => [], 'kh_bad_debt_remapped' => [],
+                        'kh_post_registration_codes' => [],
                     ];
                     if ($dimension !== null) {
                         $inv[$key]['w'] = array_intersect_key($inv[$key], self::WEIGHTED_KEYS);
@@ -1586,6 +1644,9 @@ final class KontrolniHlaseniBuilder
                                 // a F v B.2 převede {@see khBadDebtCode()}, oddíl se pak určí
                                 // z převedené hodnoty (L → N může doklad poslat do souhrnu).
                                 $rawBadDebt = (string) ($r['kh_bad_debt'] ?? 'N');
+                                if ($rawBadDebt === 'L' || ($rawBadDebt === 'F' && $r['source'] === 'sale')) {
+                                    $g['kh_post_registration_codes'][$rawBadDebt] = true;
+                                }
                                 $badDebt = self::khBadDebtCode($rawBadDebt, $periodYear, $r['source'] === 'sale');
                                 $g['kh_bad_debt_codes'][$badDebt] = true;
                                 if ($badDebt !== $rawBadDebt && $rawBadDebt !== '') {
@@ -1682,8 +1743,9 @@ final class KontrolniHlaseniBuilder
                             'kh_bad_debt' => count($badDebtCodes) === 1 ? $badDebtCodes[0] : null,
                             'kh_attribute_conflict' => count($regimeCodes) > 1 || count($badDebtCodes) > 1,
                             'kh_bad_debt_remapped' => $g['kh_bad_debt_remapped'],
+                            'kh_post_registration_codes' => $g['kh_post_registration_codes'],
                             'kh_total_czk' => $g['total_czk']] + $meta($g);
-                    if (self::reportedIndividually($g['total_czk'], $g['dic'], $row['kh_bad_debt'], $itemThreshold)) {
+                    if (count($badDebtCodes) > 1 || self::reportedIndividually($g['total_czk'], $g['dic'], $row['kh_bad_debt'], $itemThreshold)) {
                         $a4[] = $row;
                         $tag($g, 'A.4', $g['dom_base21'], $g['dom_base12']);
                     } else {
@@ -1740,8 +1802,9 @@ final class KontrolniHlaseniBuilder
                             'kh_bad_debt' => count($badDebtCodes) === 1 ? $badDebtCodes[0] : null,
                             'kh_attribute_conflict' => count($badDebtCodes) > 1,
                             'kh_bad_debt_remapped' => $g['kh_bad_debt_remapped'],
+                            'kh_post_registration_codes' => $g['kh_post_registration_codes'],
                             'kh_total_czk' => $g['total_czk']] + $meta($g);
-                    if (self::reportedIndividually($g['total_czk'], $g['dic'], $row['kh_bad_debt'], $itemThreshold)) {
+                    if (count($badDebtCodes) > 1 || self::reportedIndividually($g['total_czk'], $g['dic'], $row['kh_bad_debt'], $itemThreshold)) {
                         $b2[] = $row;
                         $tag($g, 'B.2', $g['dom_base21'], $g['dom_base12']);
                     } else {
@@ -1818,20 +1881,21 @@ final class KontrolniHlaseniBuilder
     }
 
     /**
-     * Tuzemské RC vyžaduje číselnou kmenovou část DIČ. Neplatný řádek nesmí zůstat
-     * v rekapitulaci VetaC, když jej nelze emitovat do A.1/B.1.
+     * Tuzemské přenesení a vybrané opravy vyžadují české DIČ. Řádek bez platného DIČ se
+     * vyřadí i z rekapitulace VetaC.
      *
      * @param list<array<string,mixed>> $rows
      * @param list<string> $warnings
      * @return list<array<string,mixed>>
      */
-    private function filterReverseChargeRowsWithDic(array $rows, string $section, array &$warnings, array &$excluded = []): array
+    private function filterRequiredDic(array $rows, string $section, array &$warnings, array &$excluded, bool $selectedCorrectionsOnly = false): array
     {
-        return array_values(array_filter($rows, static function (array $row) use ($section, &$warnings, &$excluded): bool {
-            if (self::isValidCzechDic($row['counterparty_dic'] ?? '')) {
+        return array_values(array_filter($rows, static function (array $row) use ($section, &$warnings, &$excluded, $selectedCorrectionsOnly): bool {
+            if (($selectedCorrectionsOnly && !self::isSelectedCorrection($row['kh_bad_debt'] ?? null))
+                || self::isValidCzechDic($row['counterparty_dic'] ?? '')) {
                 return true;
             }
-            $number = (string) ($row['vendor_invoice_number'] ?? 'bez čísla');
+            $number = (string) ($row['varsymbol'] ?? $row['vendor_invoice_number'] ?? 'bez čísla');
             $warnings[] = "Doklad {$number} nelze uvést v KH {$section}: chybí platné české DIČ protistrany. Doplňte DIČ před podáním.";
             $excluded[] = $row + ['excluded_section' => $section, 'excluded_reason' => 'missing_dic'];
             return false;
@@ -1962,7 +2026,7 @@ final class KontrolniHlaseniBuilder
                 return true;
             }
             $number = (string) ($row['varsymbol'] ?? $row['vendor_invoice_number'] ?? 'bez čísla');
-            $warnings[] = "Doklad {$number} nelze uvést v KH {$section}: položky mají rozdílný režim plnění nebo příznak opravy nedobytné pohledávky. Sjednoťte klasifikaci před podáním.";
+            $warnings[] = "Doklad {$number} nelze uvést v KH {$section}: položky mají rozdílný režim plnění nebo příznak opravy. Sjednoťte klasifikaci před podáním.";
             $excluded[] = $row + ['excluded_section' => $section, 'excluded_reason' => 'attribute_conflict'];
             return false;
         }));
