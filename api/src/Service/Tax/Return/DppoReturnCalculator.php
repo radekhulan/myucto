@@ -86,6 +86,7 @@ final class DppoReturnCalculator
         'zdp_19b_2b_1_3' => 'Bezúplatné příjmy osvobozené (§ 19b/2/b/1-3)',
         'zdp_19_1a_2' => 'Členské příspěvky osvobozené (§ 19/1/a/2)',
         'zdp_19_1r' => 'Výnosy nadační jistiny osvobozené (§ 19/1/r)',
+        'zdp_19_1y' => 'Úroky z veřejné sbírky osvobozené (§ 19/1/y)',
     ];
 
     /** Text přílohy k ř. 109 a 110 u ručně doloženého posouzení, jehož právní základ je volný text. */
