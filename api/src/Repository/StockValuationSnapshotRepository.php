@@ -48,11 +48,23 @@ final class StockValuationSnapshotRepository
 
     public function save(int $supplierId, int $warehouseId, int $itemId, string $date, int $qtyT, int $valueC, int $version): void
     {
-        $stmt = $this->db->pdo()->prepare('INSERT INTO stock_valuation_snapshots
+        $this->saveBatch($supplierId, $date, [[$warehouseId, $itemId, StockValuation::tToDecimal($qtyT), StockValuation::cToDecimal($valueC), $version]]);
+    }
+
+    public function saveBatch(int $supplierId, string $date, array $rows): void
+    {
+        if ($rows === []) {
+            return;
+        }
+        $stmt = $this->db->pdo()->prepare("INSERT INTO stock_valuation_snapshots
             (supplier_id, warehouse_id, stock_item_id, cutoff_date, qty, value_total, source_version)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE qty = VALUES(qty), value_total = VALUES(value_total), source_version = VALUES(source_version), algorithm_version = 1, created_at = NOW(6)');
-        $stmt->execute([$supplierId, $warehouseId, $itemId, $date, StockValuation::tToDecimal($qtyT), StockValuation::cToDecimal($valueC), $version]);
+            SELECT ?, r.warehouse_id, r.item_id, ?, r.qty, r.value_total, r.source_version
+            FROM JSON_TABLE(?, '$[*]' COLUMNS (
+                warehouse_id BIGINT UNSIGNED PATH '$[0]', item_id BIGINT UNSIGNED PATH '$[1]',
+                qty DECIMAL(18,3) PATH '$[2]', value_total DECIMAL(20,2) PATH '$[3]', source_version BIGINT UNSIGNED PATH '$[4]'
+            )) r
+            ON DUPLICATE KEY UPDATE qty = VALUES(qty), value_total = VALUES(value_total), source_version = VALUES(source_version), algorithm_version = 1, created_at = NOW(6)");
+        $stmt->execute([$supplierId, $date, json_encode($rows, JSON_THROW_ON_ERROR)]);
     }
 
     public function invalidate(int $supplierId, array $pairs, string $fromDate): void

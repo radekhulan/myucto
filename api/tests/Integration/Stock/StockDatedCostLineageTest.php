@@ -10,6 +10,7 @@ use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Eshop\Sets\ProductAssemblyService;
 use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockPurchaseMatchingService;
+use MyInvoice\Service\Stock\StockValuationJobService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -163,10 +164,21 @@ final class StockDatedCostLineageTest extends StockTestCase
             ], $this->userId);
             $this->documents->post($supplier, (int) $transfer['id'], $this->userId);
             $firstSale = $this->issue($supplier, $other, $product, 'sale', '2099-01-14', '2');
+            $jobs = $this->container->get(StockValuationJobService::class);
+            $jobs->enqueue($supplier, '2099-01-31');
+            self::assertSame('completed', $jobs->tick($supplier)['status']);
             $origin = $this->adjust($supplier, $receipt, '2099-02-01', -10000);
             self::assertSame(['qtyT' => 6000, 'valueC' => 54000], $this->level($supplier, $warehouse, $material));
             self::assertSame(['qtyT' => 1000, 'valueC' => 9000], $this->level($supplier, $warehouse, $product));
             self::assertSame(['qtyT' => 1000, 'valueC' => 9000], $this->level($supplier, $other, $product));
+            $job = $jobs->enqueue($supplier, '2099-02-01');
+            self::assertSame('completed', $jobs->tick($supplier)['status']);
+            $valuation = $jobs->result($supplier, $job['id']);
+            self::assertSame('720.00', $valuation['totals']['value_total']);
+            $transferredProduct = array_values(array_filter($valuation['items'], static fn (array $row): bool => $row['stock_item_id'] === $product));
+            self::assertSame([$warehouse, $other], array_column($transferredProduct, 'warehouse_id'));
+            self::assertSame(['1.000', '1.000'], array_column($transferredProduct, 'qty'));
+            self::assertSame(['90.00', '90.00'], array_column($transferredProduct, 'value_total'));
             $parts = $this->recordedParts($supplier);
             $expense = array_values(array_filter($parts, static fn (array $part): bool => $part['kind'] === 'expense'));
             $transferred = array_values(array_filter($parts, static fn (array $part): bool => $part['kind'] === 'assembly' && $part['warehouse_id'] === $other));
@@ -195,6 +207,25 @@ final class StockDatedCostLineageTest extends StockTestCase
             self::assertSame('stock_negative_value', $error->errorCode);
             self::assertSame([], $this->recordedParts($supplier));
         }
+    }
+
+    #[DataProvider('methods')]
+    public function testLateCostRejectsNegativeQuantityInHistoricalLedger(bool $fifo): void
+    {
+        [$supplier, $warehouse, $material, $receipt] = $this->scenario($fifo);
+        $issue = $this->issue($supplier, $warehouse, $material, 'consumption', '2099-01-12', '10');
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE stock_document_lines SET qty = 11 WHERE supplier_id = ? AND id = ?')
+            ->execute([$supplier, $issue['lines'][0]['id']]);
+
+        try {
+            $this->adjust($supplier, $receipt, '2099-02-01', 10000);
+            self::fail('Při záporném historickém množství nelze zaúčtovat dodatečné ocenění.');
+        } catch (StockException $error) {
+            self::assertSame($fifo ? 'fifo_layer_shortage' : 'stock_dated_cost_lineage', $error->errorCode);
+        }
+        self::assertSame([], $this->recordedParts($supplier));
+        self::assertSame(['qtyT' => 0, 'valueC' => 0], $this->level($supplier, $warehouse, $material));
     }
 
     #[DataProvider('methods')]

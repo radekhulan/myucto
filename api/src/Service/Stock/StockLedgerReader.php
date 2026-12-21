@@ -176,6 +176,68 @@ final class StockLedgerReader
         return array_slice($rows, 0, $limit);
     }
 
+    public function tryReadValuationRows(int $supplierId, array $rows, string $date, int $limit): ?array
+    {
+        $pairs = [];
+        foreach ($rows as $row) {
+            if (!$row['started'] && $row['base_date'] !== $date) {
+                $pairs[] = [$row['stock_item_id'], $row['warehouse_id'], $row['base_date']];
+            }
+        }
+        if ($pairs === []) {
+            return [];
+        }
+        $limit = max(1, min(2000, $limit));
+        $input = json_encode($pairs, JSON_THROW_ON_ERROR);
+        $pairTable = "JSON_TABLE(?, '$[*]' COLUMNS (
+            item_id BIGINT UNSIGNED PATH '$[0]', warehouse_id BIGINT UNSIGNED PATH '$[1]', base_date DATE PATH '$[2]'
+        )) r";
+        $warehouseMovement = self::WAREHOUSE_MOVEMENT_SQL;
+        $pdo = $this->db->pdo();
+        $physical = $pdo->prepare("SELECT r.item_id, r.warehouse_id, " . self::lineColumns('r.warehouse_id') . "
+            FROM {$pairTable}
+            STRAIGHT_JOIN stock_document_lines l FORCE INDEX (idx_sdl_valuation_cursor)
+                ON l.supplier_id = ? AND l.stock_item_id = r.item_id
+            STRAIGHT_JOIN stock_documents d ON d.id = l.document_id AND d.supplier_id = l.supplier_id
+            STRAIGHT_JOIN stock_items si ON si.id = l.stock_item_id AND si.supplier_id = l.supplier_id
+            STRAIGHT_JOIN supplier s ON s.id = l.supplier_id
+            WHERE l.doc_date <= ? AND (r.base_date IS NULL OR l.doc_date > r.base_date)
+              AND d.status IN ('posted','reversed') AND {$warehouseMovement}
+              AND (d.warehouse_id = r.warehouse_id OR (d.doc_type = 'transfer' AND d.warehouse_to_id = r.warehouse_id))
+            LIMIT {$limit}");
+        $physical->execute([$input, $supplierId, $date]);
+        $lines = $physical->fetchAll(PDO::FETCH_ASSOC);
+        $remaining = $limit - count($lines);
+        if ($remaining === 0) {
+            return null;
+        }
+        $dated = $pdo->prepare("SELECT r.item_id, r.warehouse_id, " . self::datedColumns() . "
+            FROM {$pairTable}
+            STRAIGHT_JOIN stock_dated_cost_parts p
+                ON p.supplier_id = ? AND p.stock_item_id = r.item_id AND p.warehouse_id = r.warehouse_id
+            STRAIGHT_JOIN stock_dated_cost_adjustments a ON a.supplier_id = p.supplier_id AND a.id = p.adjustment_id
+            STRAIGHT_JOIN stock_items si ON si.supplier_id = p.supplier_id AND si.id = p.stock_item_id
+            WHERE p.entry_date <= ? AND (r.base_date IS NULL OR p.entry_date > r.base_date) AND p.amount <> 0
+            GROUP BY r.item_id, r.warehouse_id, p.adjustment_id, p.source_line_id, p.entry_date, a.booked_at
+            HAVING SUM(p.amount) <> 0 LIMIT {$remaining}");
+        $dated->execute([$input, $supplierId, $date]);
+        $adjustments = $dated->fetchAll(PDO::FETCH_ASSOC);
+        if (count($adjustments) === $remaining) {
+            return null;
+        }
+
+        $grouped = [];
+        foreach ([...$lines, ...$adjustments] as $line) {
+            $grouped[$line['item_id']][$line['warehouse_id']][] = $line;
+        }
+        foreach ($grouped as &$warehouses) {
+            foreach ($warehouses as &$movements) {
+                usort($movements, static fn (array $a, array $b): int => self::cursor($a) <=> self::cursor($b));
+            }
+        }
+        return $grouped;
+    }
+
     private static function datedColumns(): string
     {
         return "p.source_line_id AS line_id, -CAST(p.adjustment_id AS SIGNED) AS document_id, 'valuation_adjustment' AS doc_type,

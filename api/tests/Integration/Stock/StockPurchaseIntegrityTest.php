@@ -250,6 +250,80 @@ final class StockPurchaseIntegrityTest extends StockTestCase
         self::assertSame(['qtyT' => 5000, 'valueC' => 50000], $this->level($s, $wh, $card));
     }
 
+    #[\PHPUnit\Framework\Attributes\DataProvider('valuationMethods')]
+    public function testTwoSupplierReturnsWithDifferentRatesBetweenDiscounts(bool $fifo): void
+    {
+        [$supplier, $warehouse, $card, $vendor, $posting, $matching] = $this->company('goods');
+        $pdo = $this->db->pdo();
+        if ($fifo) {
+            $pdo->prepare("UPDATE supplier SET stock_fifo_accounting_from = '2099-01-01' WHERE id = ?")->execute([$supplier]);
+        }
+        $pdo->prepare("INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, decimals, is_active, is_default)
+            VALUES (?, 'EUR', 'Euro', 'EUR', 'Euro', 'Euro', 2, 1, 0)")->execute([$supplier]);
+        $currency = (int) $pdo->lastInsertId();
+        $purchase = $this->purchaseInvoice($supplier, $vendor, ['issue_date' => '2099-01-08']);
+        $rate = $pdo->prepare('UPDATE purchase_invoices SET currency_id = ?, exchange_rate = ? WHERE id = ?');
+        $rate->execute([$currency, 25, $purchase]);
+        $purchaseItem = $this->purchaseInvoiceItem($purchase, $card, '10', 4);
+        $this->postPurchase($posting, $supplier, $purchase, '2099-01-08');
+        $receipt = $this->receivePurchase($supplier, $warehouse, $purchase, $purchaseItem, '10');
+        $receiptLine = (int) $receipt['lines'][0]['id'];
+        self::assertSame('1000.00', $receipt['lines'][0]['value_total']);
+
+        $credit = function (string $date, string $quantity, float $price, int $exchangeRate) use ($supplier, $vendor, $purchase, $card, $posting, $pdo, $rate, $currency): array {
+            $id = $this->purchaseInvoice($supplier, $vendor, ['issue_date' => $date]);
+            $pdo->prepare("UPDATE purchase_invoices SET document_kind = 'credit_note', parent_purchase_invoice_id = ? WHERE id = ?")
+                ->execute([$purchase, $id]);
+            $rate->execute([$currency, $exchangeRate, $id]);
+            $item = $this->purchaseInvoiceItem($id, $card, $quantity, $price);
+            $this->postPurchase($posting, $supplier, $id, $date);
+            return [$id, $item];
+        };
+        $prices = $this->container->get(StockPriceCreditService::class);
+        $discount = function (string $date, int $creditId, int $item, string $basis, string $amount) use ($prices, $supplier, $purchase, $receiptLine): void {
+            $input = ['credit_item_id' => $item, 'known_on' => $date, 'entry_date' => $date,
+                'reason' => 'Sleva podle přijatého dobropisu', 'parts' => [['purchase_id' => $purchase, 'line_id' => $receiptLine]]];
+            $preview = $prices->settle($supplier, $creditId, $input, $this->userId, false);
+            self::assertSame($amount, $preview['total']);
+            self::assertSame($basis, $preview['parts'][0]['eligible_basis']);
+            self::assertSame('-' . $amount, $preview['parts'][0]['stock']);
+            self::assertSame('0.00', $preview['parts'][0]['expense']);
+            $prices->settle($supplier, $creditId, $input + ['request_id' => 'discount-' . $date, 'preview_hash' => $preview['preview_hash']], $this->userId, true);
+        };
+
+        [$creditId, $creditItem] = $credit('2099-01-13', '-1', 4, 25);
+        $discount('2099-01-13', $creditId, $creditItem, '1000.00', '100.00');
+        foreach ([['2099-01-14', '2', 26, '180.00', '208.00', '-28.00'], ['2099-01-15', '1', 22, '90.00', '88.00', '2.00']] as [$date, $quantity, $exchangeRate, $stock, $creditValue, $difference]) {
+            $draft = $this->documents->create($supplier, ['doc_type' => 'issue', 'warehouse_id' => $warehouse, 'doc_date' => $date,
+                'description' => 'Vratka dodavateli', 'accounting_purpose' => 'supplier_return', 'lines' => [['stock_item_id' => $card, 'qty' => $quantity]]], $this->userId);
+            $return = $this->documents->post($supplier, (int) $draft['id'], $this->userId);
+            self::assertSame($stock, $return['lines'][0]['value_total']);
+            $line = (int) $return['lines'][0]['id'];
+            [$creditId, $creditItem] = $credit($date, '-' . $quantity, 4, $exchangeRate);
+            $preview = $matching->preview($supplier, $creditId, $creditItem, $line, $quantity, $date);
+            self::assertSame([$stock, $creditValue, $difference], [$preview['stock_amount'], $preview['credit_amount'], $preview['difference']]);
+            $matched = $matching->create($supplier, $creditId, $creditItem, $line, $quantity, $date,
+                $preview['preview_hash'], 'return-' . $date, $this->userId);
+            self::assertNotNull($matched['journal_entry_id']);
+            self::assertSame([], $matching->detail($supplier, $creditId, $return['doc_number'])['returns']);
+        }
+        self::assertSame(['qtyT' => 7000, 'valueC' => 63000], $this->level($supplier, $warehouse, $card));
+        [$creditId, $creditItem] = $credit('2099-01-16', '-1', 2.8, 25);
+        $discount('2099-01-16', $creditId, $creditItem, '630.00', '70.00');
+        self::assertSame(['qtyT' => 7000, 'valueC' => 56000], $this->level($supplier, $warehouse, $card));
+        $period = $this->container->get(AccountingPeriodRepository::class)->findByYear($supplier, 2099);
+        $report = $this->container->get(StockAccountingReconciliation::class)->report($supplier, $period, '2099-01-16');
+        self::assertSame([], $report['pending']);
+        self::assertSame([], $report['items']);
+        self::assertTrue($report['ok']);
+    }
+
+    public static function valuationMethods(): iterable
+    {
+        yield 'vážený průměr' => [false];
+        yield 'FIFO' => [true];
+    }
+
     public function testPriceOnlyCredit(): void
     {
         [$s,$wh,$card,$vendor,$posting,$matches] = $this->company('goods');

@@ -54,16 +54,20 @@ final class StockHistoryTest extends StockTestCase
         $this->syntheticEmptyCards($sid, $wh, 1001);
         $jobs = $this->container->get(StockValuationJobService::class);
         $job = $jobs->enqueue($sid, '2099-01-31', ['warehouse_id' => $wh]);
+        $before = $this->sqlQuestions();
         $first = $jobs->tick($sid, 1);
         self::assertGreaterThan(1, $first['checkpoint']);
         self::assertLessThanOrEqual(500, $first['checkpoint']);
         $done = $jobs->tick($sid);
+        self::assertLessThan(300, $this->sqlQuestions() - $before);
         self::assertSame('completed', $done['status']);
         self::assertSame(1001, $done['checkpoint']);
         self::assertSame(0, $done['report']['movements']);
         self::assertSame('0.00', $jobs->result($sid, $job['id'])['totals']['value_total']);
         $jobs->enqueue($sid, '2099-02-01', ['warehouse_id' => $wh]);
+        $before = $this->sqlQuestions();
         $snapshot = $jobs->tick($sid);
+        self::assertLessThan(300, $this->sqlQuestions() - $before);
         self::assertSame('completed', $snapshot['status']);
         self::assertSame(1001, $snapshot['checkpoint']);
         self::assertSame(0, $snapshot['report']['movements']);
@@ -110,6 +114,29 @@ final class StockHistoryTest extends StockTestCase
         $finished = $jobs->tick($sid);
         self::assertSame(0, $finished['report']['movements']);
         self::assertSame($result['items'], $jobs->result($sid, $next['id'])['items']);
+    }
+
+    public function testSnapshotBatchDoesNotReadOldMovementsAgain(): void
+    {
+        $sid = $this->createSupplier();
+        $wh = $this->warehouse($sid);
+        $a = $this->item($sid, 'HISTORY-SNAPSHOT-A');
+        $b = $this->item($sid, 'HISTORY-SNAPSHOT-B');
+        $this->syntheticHistory($sid, $wh, $a, 3000);
+        $this->syntheticHistory($sid, $wh, $b, 3000);
+        $jobs = $this->container->get(StockValuationJobService::class);
+        $jobs->enqueue($sid, '2099-01-31', ['warehouse_id' => $wh]);
+        self::assertSame('completed', $jobs->tick($sid)['status']);
+        $this->receiveStock($sid, $wh, $a, '1', 1, '2099-02-01');
+        $second = $jobs->enqueue($sid, '2099-02-01', ['warehouse_id' => $wh]);
+        $pdo = $this->db->pdo();
+        $before = (int) $pdo->query("SHOW SESSION STATUS LIKE 'Handler_read_next'")->fetch(\PDO::FETCH_NUM)[1];
+        $progress = $jobs->tick($sid);
+        $after = (int) $pdo->query("SHOW SESSION STATUS LIKE 'Handler_read_next'")->fetch(\PDO::FETCH_NUM)[1];
+        self::assertSame('completed', $progress['status']);
+        self::assertSame(1, $progress['report']['movements']);
+        self::assertSame('6001.00', $jobs->result($sid, $second['id'])['totals']['value_total']);
+        self::assertLessThan(1000, $after - $before);
     }
 
     public function testValuationRequestReusesQueuedAndCompletedJobUntilStockChanges(): void
@@ -204,6 +231,37 @@ final class StockHistoryTest extends StockTestCase
         self::assertSame('failed', $this->container->get(CatalogJobService::class)->find($sid, $job['id'])['status']);
         $this->expectException(StockException::class);
         $jobs->result($sid, $job['id']);
+    }
+
+    public function testHistoricalNegativeStockFailsEntireBatch(): void
+    {
+        $sid = $this->createSupplier();
+        $wh = $this->warehouse($sid);
+        $valid = $this->item($sid, 'HISTORY-VALID');
+        $negative = $this->item($sid, 'HISTORY-NEGATIVE');
+        $this->receiveStock($sid, $wh, $valid, '2', 10, '2099-01-01');
+        $this->receiveStock($sid, $wh, $negative, '1', 10, '2099-01-01');
+        $draft = $this->documents->create($sid, ['doc_type' => 'issue', 'warehouse_id' => $wh,
+            'doc_date' => '2099-01-02', 'description' => 'Výdej v neúplné historické knize',
+            'lines' => [['stock_item_id' => $negative, 'qty' => '1']]], $this->userId);
+        $issued = $this->documents->post($sid, (int) $draft['id'], $this->userId);
+        $this->db->pdo()->prepare('UPDATE stock_document_lines SET qty = 2 WHERE supplier_id = ? AND id = ?')
+            ->execute([$sid, $issued['lines'][0]['id']]);
+
+        $jobs = $this->container->get(StockValuationJobService::class);
+        $job = $jobs->enqueue($sid, '2099-01-31', ['warehouse_id' => $wh]);
+        try {
+            $jobs->tick($sid, 1);
+            self::fail('Ocenění nesmí dokončit dávku se záporným historickým množstvím.');
+        } catch (StockException $e) {
+            self::assertSame('insufficient_stock', $e->errorCode);
+        }
+        $failed = $this->container->get(CatalogJobService::class)->find($sid, $job['id']);
+        self::assertSame('failed', $failed['status']);
+        self::assertSame(0, $failed['checkpoint']);
+        $snapshots = $this->container->get(StockValuationSnapshotRepository::class);
+        self::assertNull($snapshots->latest($sid, $wh, $valid, '2099-01-31'));
+        self::assertNull($snapshots->latest($sid, $wh, $negative, '2099-01-31'));
     }
 
     public function testPreparationBlocksStockAndPublishesOnlyCompleteInventory(): void
@@ -311,5 +369,10 @@ final class StockHistoryTest extends StockTestCase
         return $this->takes->create($sid, ['warehouse_id' => $warehouseId, 'take_date' => '2099-01-31',
             'counting_method' => 'physical_count', 'responsible_count_name' => 'Synthetic counter',
             'responsible_inventory_name' => 'Synthetic supervisor'], $this->userId);
+    }
+
+    private function sqlQuestions(): int
+    {
+        return (int) $this->db->pdo()->query("SHOW SESSION STATUS LIKE 'Questions'")->fetch(\PDO::FETCH_NUM)[1];
     }
 }

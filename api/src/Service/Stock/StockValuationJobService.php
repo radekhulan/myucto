@@ -15,6 +15,7 @@ final class StockValuationJobService
 {
     private const BATCH_SIZE = 2000;
     private const BATCH_CARDS = 500;
+    private const PREFETCH_CARDS = 100;
     private const BATCH_SECONDS = 1.0;
 
     public function __construct(
@@ -178,31 +179,45 @@ final class StockValuationJobService
             throw new StockException('stock_valuation_stale', 'Sklad se během výpočtu změnil. Spusťte nové ocenění.', 409);
         }
         $pdo = $this->db->pdo();
-        $select = $pdo->prepare('SELECT * FROM stock_valuation_rows WHERE supplier_id = ? AND job_id = ? AND completed = 0 ORDER BY stock_item_id, warehouse_id LIMIT ' . self::BATCH_CARDS . ' FOR UPDATE');
-        $select->execute([$supplierId, $job['id']]);
+        $select = $pdo->prepare('SELECT r.started, r.cursor_json, r.stock_item_id, r.warehouse_id,
+                IF(r.started, r.base_date, s.cutoff_date) AS base_date,
+                IF(r.started, r.qty, COALESCE(s.qty, 0)) AS qty,
+                IF(r.started, r.value_total, COALESCE(s.value_total, 0)) AS value_total
+            FROM stock_valuation_rows r LEFT JOIN stock_valuation_snapshots s
+              ON r.started = 0 AND s.supplier_id = r.supplier_id AND s.warehouse_id = r.warehouse_id AND s.stock_item_id = r.stock_item_id
+             AND s.cutoff_date = (SELECT ss.cutoff_date FROM stock_valuation_snapshots ss
+                WHERE ss.supplier_id = r.supplier_id AND ss.warehouse_id = r.warehouse_id AND ss.stock_item_id = r.stock_item_id
+                  AND ss.cutoff_date <= ? AND ss.algorithm_version = 1 ORDER BY ss.cutoff_date DESC LIMIT 1)
+            WHERE r.supplier_id = ? AND r.job_id = ? AND r.completed = 0
+            ORDER BY r.stock_item_id, r.warehouse_id LIMIT ' . self::BATCH_CARDS . ' FOR UPDATE');
+        $select->execute([$input['date'], $supplierId, $job['id']]);
         $rows = $select->fetchAll(PDO::FETCH_ASSOC);
         $checkpoint = $job['checkpoint'];
         $movementCount = (int) ($job['report']['movements'] ?? 0);
         $remainingMovements = self::BATCH_SIZE;
         $deadline = hrtime(true) + (int) (self::BATCH_SECONDS * 1_000_000_000);
-        $update = $pdo->prepare('UPDATE stock_valuation_rows SET started = 1, completed = ?, base_date = ?, cursor_json = ?, qty = ?, value_total = ?, movements = movements + ?
-            WHERE supplier_id = ? AND job_id = ? AND warehouse_id = ? AND stock_item_id = ?');
+        $updates = $snapshots = [];
+        $prefetchEnd = 0;
+        $prefetched = null;
         foreach ($rows as $index => $row) {
             if ($remainingMovements === 0 || ($index > 0 && hrtime(true) >= $deadline)) {
                 break;
             }
             $warehouseId = (int) $row['warehouse_id'];
             $itemId = (int) $row['stock_item_id'];
-            if (!$row['started']) {
-                $snapshot = $this->snapshots->latest($supplierId, $warehouseId, $itemId, $input['date']);
-                $row['qty'] = $snapshot['qty'] ?? '0';
-                $row['value_total'] = $snapshot['value_total'] ?? '0';
-                $row['base_date'] = $snapshot['cutoff_date'] ?? null;
-            }
             $qtyT = StockValuation::qtyToT((string) $row['qty']);
             $valueC = StockValuation::valueToC((string) $row['value_total']);
             $cursor = $row['cursor_json'] !== null ? json_decode($row['cursor_json'], true, 512, JSON_THROW_ON_ERROR) : null;
-            $lines = $this->ledger->page($supplierId, $warehouseId, $itemId, $input['date'], $row['base_date'], $cursor, $remainingMovements);
+            if (!$row['started'] && $index >= $prefetchEnd) {
+                $group = array_slice($rows, $index, self::PREFETCH_CARDS);
+                $prefetchEnd = $index + count($group);
+                $prefetched = count($group) > 1
+                    ? $this->ledger->tryReadValuationRows($supplierId, $group, $input['date'], $remainingMovements)
+                    : null;
+            }
+            $lines = !$row['started'] && $prefetched !== null
+                ? ($prefetched[$itemId][$warehouseId] ?? [])
+                : $this->ledger->page($supplierId, $warehouseId, $itemId, $input['date'], $row['base_date'], $cursor, $remainingMovements);
             foreach ($lines as $line) {
                 $state = StockLedgerReplay::advance($qtyT, $valueC, $line);
                 $qtyT = $state['qtyT'];
@@ -212,12 +227,25 @@ final class StockValuationJobService
             $complete = count($lines) < $remainingMovements;
             $remainingMovements -= count($lines);
             $movementCount += count($lines);
-            $update->execute([(int) $complete, $row['base_date'], $cursor !== null ? json_encode($cursor, JSON_THROW_ON_ERROR) : null,
-                    StockValuation::tToDecimal($qtyT), StockValuation::cToDecimal($valueC), count($lines), $supplierId, $job['id'], $warehouseId, $itemId]);
+            $qty = StockValuation::tToDecimal($qtyT);
+            $value = StockValuation::cToDecimal($valueC);
+            $updates[] = [$warehouseId, $itemId, (int) $complete, $row['base_date'],
+                $cursor !== null ? json_encode($cursor, JSON_THROW_ON_ERROR) : null, $qty, $value, count($lines)];
             if ($complete) {
-                $this->snapshots->save($supplierId, $warehouseId, $itemId, $input['date'], $qtyT, $valueC, (int) $input['source_versions'][$warehouseId]);
+                $snapshots[] = [$warehouseId, $itemId, $qty, $value, (int) $input['source_versions'][$warehouseId]];
                 $checkpoint++;
             }
+        }
+        if ($updates !== []) {
+            $pdo->prepare("UPDATE stock_valuation_rows r JOIN JSON_TABLE(?, '$[*]' COLUMNS (
+                warehouse_id BIGINT UNSIGNED PATH '$[0]', item_id BIGINT UNSIGNED PATH '$[1]', completed TINYINT PATH '$[2]',
+                base_date DATE PATH '$[3]', cursor_json VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PATH '$[4]', qty DECIMAL(18,3) PATH '$[5]',
+                value_total DECIMAL(20,2) PATH '$[6]', movements BIGINT UNSIGNED PATH '$[7]'
+            )) u ON u.warehouse_id = r.warehouse_id AND u.item_id = r.stock_item_id
+            SET r.started = 1, r.completed = u.completed, r.base_date = u.base_date, r.cursor_json = u.cursor_json,
+                r.qty = u.qty, r.value_total = u.value_total, r.movements = r.movements + u.movements
+            WHERE r.supplier_id = ? AND r.job_id = ?")->execute([json_encode($updates, JSON_THROW_ON_ERROR), $supplierId, $job['id']]);
+            $this->snapshots->saveBatch($supplierId, $input['date'], $snapshots);
         }
         $done = $checkpoint === $job['total'];
         if ($done && !empty($input['stock_take_id'])) {
