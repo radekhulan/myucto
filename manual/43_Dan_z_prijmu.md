@@ -1213,7 +1213,7 @@ se přičte v přiznání za toto zkrácené období.
 **Navazující období chybí.** Obrazovka na to upozorní u zadání snížení i u zdrojové úspory
 a přiznání pozdějšího období se při mezeře mezi obdobími nespočítá. Postupujte podle situace:
 
-- Organizace pokračuje: v **Uzávěrka → Účetní období** založte chybějící období.
+- Organizace pokračuje: v `Nástroje → Uzávěrka` založte chybějící účetní období.
 - Činnost skončila v období, za které bylo snížení uplatněno: nevyužitá část se podle § 23
   odst. 3 písm. a) bod 8 ZDP přičítá už v tomto období. Vraťte přiznání do rozpracovaného
   stavu a snížení zrušte. Podané přiznání opravte opravným nebo dodatečným přiznáním bez
