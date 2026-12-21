@@ -47,12 +47,12 @@ nevýdělečné organizaci, včetně hlavní a hospodářské činnosti.
 1. Otevřete `Účetnictví → Výkaz zisku a ztráty` a zvolte záložku **Účet 710 (po účtech)**.
 2. V otevřeném roce si nahoře přečtěte souhrn: **Výsledek hospodaření k** datu výkazu, zvýrazněný **Zaúčtovaný VH do** konce období a odhad před zdaněním a po zdanění. Klientce posílejte zaúčtovaný výsledek do konce období nebo výsledek s volbou **Průběžné časové rozlišení a odpisy**, ne holý výsledek k datu ([§ 58.7.6](#5876-vysledovka-po-uctech)).
 3. Pro stav jako po uzávěrce k datu výkazu zaškrtněte **Průběžné časové rozlišení a odpisy**, u firmy se skladem účtovaným způsobem B také **Průběžné ocenění zásob**. Upravené účty jsou označené a vysvětlené pod tabulkou ([§ 58.7.7](#5877-prubezne-casove-rozliseni-a-odpisy), [§ 58.7.8](#5878-prubezne-oceneni-zasob)).
-4. Projděte skupiny **Provozní činnost**, **Finanční činnost**, **Daň z příjmů** a **Převod podílu na výsledku hospodaření společníkům**. Náklady jsou vlevo, výnosy vpravo na jednom řádku.
-5. Pod finanční činností zkontrolujte řádek **Náklady celkem za všechny činnosti** a **Výnosy celkem za všechny činnosti**, potom mezisoučty **Provozní výsledek hospodaření**, **Finanční výsledek hospodaření**, **Výsledek hospodaření před zdaněním** a **po zdanění**.
+4. Projděte skupiny **Provozní činnost**, **Finanční činnost**, **Daň z příjmů** a **Převod podílu na výsledku hospodaření společníkům**. Přepínačem **Rozložení** zvolte náklady a výnosy **Vedle sebe** nebo **Pod sebou**.
+5. Zkontrolujte součty stran, potom v bloku **Výsledek hospodaření** mezisoučty **Provozní výsledek hospodaření**, **Finanční výsledek hospodaření**, **Výsledek hospodaření před zdaněním** a **po zdanění**.
 6. Klikněte na účet. Otevře se inventura účtu, odtud vede jeho opis.
 7. Je-li ve skupině **Účty nezařazené ve výkazu** nějaký účet, zařaďte ho výjimkou mapování ([Rozvaha](57_Rozvaha.md#574-krok-za-krokem-zarazeni-uctu-do-jineho-radku)).
 8. V otevřeném roce si pod tabulkou přečtěte **Odhad do konce roku (nezaúčtováno)**. Nahoře je odhad výsledku před zdaněním a po zdanění, tlačítko **Zobrazit rozpad odhadu** ukáže, jak se k němu od výsledku v tabulce došlo.
-9. Klikněte na **Export PDF** nebo **Export XLSX**.
+9. Klikněte na **Export PDF** nebo **Export XLSX**. PDF se vytiskne ve zvoleném rozložení: vedle sebe na šířku, pod sebou na výšku.
 
 **Jak poznáte, že je hotovo:** Zvýrazněný řádek **Výsledek hospodaření k** datu výkazu se shoduje s výkazem (se stejnou volbou průběžného rozlišení) a s výsledkem v rozvaze po účtech.
 
@@ -203,16 +203,20 @@ období do data sestavení, rozdělené do skupin **Provozní činnost**,
 **Finanční činnost**, **Daň z příjmů** a **Převod podílu na výsledku
 hospodaření společníkům**. Skupinu určuje stejná mapa jako výkaz (včetně
 výjimek firmy), takže účet je vždy ve skupině, do které ho výkaz započte.
-Náklady jsou vlevo a výnosy vpravo na jednom řádku. Každá strana má sloupce
+Účty jsou na dvou stranách, **Náklady** a **Výnosy**; hlavička strany ukazuje počet účtů
+a konečný stav celkem. Přepínač **Rozložení** (**Vedle sebe** / **Pod sebou**), sbalování
+šipkou i zobrazení na úzké ploše fungují stejně jako
+u [rozvahy po účtech](57_Rozvaha.md#5778-rozvaha-po-uctech) a volba rozložení je společná.
+Každá strana má sloupce
 **Počáteční stav**, **Obrat** měsíce, **Obrat od** začátku období a **Konečný stav**,
 se znaménkem podle typu účtu: náklady `MD − Dal`, výnosy `Dal − MD`. Výnos s převahou
 MD a náklad s převahou Dal jsou proto záporné a červené. Každá skupina končí součtem
-nákladů a výnosů. Pod poslední činností (provozní, finanční a nezařazené účty) je řádek
-**Náklady celkem za všechny činnosti** a **Výnosy celkem za všechny činnosti** ve stejných
-sloupcích; daň z příjmů a převod podílu do něj nepatří. Přepínač **Skrýt nulové účty** funguje jako
+nákladů nebo výnosů. Když pod činnostmi následuje daň z příjmů nebo převod podílu, je před
+nimi ještě řádek **Náklady celkem za všechny činnosti**, případně **Výnosy celkem za všechny
+činnosti**, který je neobsahuje. Přepínač **Skrýt nulové účty** funguje jako
 u [rozvahy po účtech](57_Rozvaha.md#5778-rozvaha-po-uctech).
 
-Pod skupinami následují mezisoučty **Provozní výsledek hospodaření**,
+V bloku **Výsledek hospodaření** pod výnosy jsou mezisoučty **Provozní výsledek hospodaření**,
 **Finanční výsledek hospodaření**, **Výsledek hospodaření před zdaněním** a
 **po zdanění** a zvýrazněný řádek **Výsledek hospodaření k** datu výkazu.
 Hodnoty se shodují s řádky výkazu a s výsledkem v rozvaze po účtech
@@ -230,7 +234,7 @@ dimenze proto stránka ukazuje:
   období, **Odhad před zdaněním** a **Odhad po zdanění** a pod nimi větu, že rozdíl
   tvoří zápisy s datem po dni výkazu. Čísla jsou z bloku odhadu
   ([§ 58.7.6.1](#58761-odhad-do-konce-roku-nezauctovano)), nic se nepočítá znovu;
-- **na konci tabulky** pod řádkem **Výsledek hospodaření k** datu výkazu ještě řádky
+- **v bloku Výsledek hospodaření** pod řádkem **Výsledek hospodaření k** datu výkazu ještě řádky
   **Zaúčtováno s datem po** dni výkazu a **Výsledek hospodaření do** konce období,
   když se liší.
 
@@ -244,7 +248,9 @@ tabulkou upozorní a účet je třeba zařadit výjimkou mapování
 Kliknutím na účet se otevře záložka **Inventura účtu**. Výsledkové účty se
 neinventarizují, stránka to řekne a vede do opisu. Export XLSX i PDF z této záložky má
 stejný tvar jako obrazovka v jednotce zvolené přepínačem **Kč / tis. Kč** i s volbou
-**Průběžné časové rozlišení a odpisy**. PDF se tiskne na šířku stránky.
+**Průběžné časové rozlišení a odpisy**. PDF se podle volby **Rozložení** tiskne na šířku
+(**Vedle sebe**) nebo na výšku (**Pod sebou**), s celými názvy účtů a hlavičkou tabulky na
+každé stránce.
 
 #### 58.7.6.1 Odhad do konce roku (nezaúčtováno)
 

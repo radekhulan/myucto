@@ -11,23 +11,58 @@
     .header-title { font-size: 13pt; font-weight: bold; text-align: center; }
     .header-period { text-align: center; font-size: 9pt; margin-top: 1mm; }
     .note { font-size: 7pt; color: #555; margin-bottom: 2mm; }
-    table.book { width: 100%; border-collapse: collapse; margin-bottom: 2mm; }
-    table.book thead th { font-size: 6.5pt; font-weight: normal; color: #555; text-align: right; padding: 0.8mm 1mm; border-bottom: 0.3pt solid #ccc; }
+    /* Dvě strany výkazu: a = aktiva / náklady, p = pasiva / výnosy, r = výsledek hospodaření.
+       Barvy odpovídají obrazovce (design tokeny primary a teal), na papíře jen o něco světlejší plochy. */
+    table.book { width: 100%; border-collapse: collapse; table-layout: fixed; overflow: wrap; }
+    table.book td, table.book th { vertical-align: top; }
+    table.book thead th.bar { font-weight: bold; color: #ffffff; padding: 1.8mm 2mm; vertical-align: middle; }
+    table.book thead th.bar-title { font-size: 9pt; text-align: left; }
+    table.book thead th.bar-total { font-size: 9pt; text-align: right; }
+    .bar-label { font-size: 6.5pt; font-weight: normal; }
+    .bar-a { background-color: #3B2D83; }
+    .bar-p { background-color: #1F6B71; }
+    .bar-r { background-color: #2A2638; }
+    table.book thead th.col { font-size: 6.5pt; font-weight: normal; color: #5A5470; text-align: right; vertical-align: bottom; padding: 1mm 1mm; }
     table.book thead th.thl { text-align: left; }
-    table.book thead tr.sides th { font-size: 8pt; font-weight: bold; color: #15131D; text-align: left; }
-    table.book tbody td { padding: 0.5mm 1mm; border-bottom: 0.2pt solid #eee; }
+    .col-a { background-color: #F4F2FB; border-bottom: 0.3pt solid #C9C0E9; }
+    .col-p { background-color: #EEF6F7; border-bottom: 0.3pt solid #A9D3D6; }
+    table.book tbody td { padding: 0.9mm 1mm; border-bottom: 0.2pt solid #E7E3EE; }
+    table.book td.first-a, table.book th.first-a { border-left: 0.4pt solid #C9C0E9; }
+    table.book td.last-a, table.book th.last-a { border-right: 0.4pt solid #C9C0E9; }
+    table.book td.first-p, table.book th.first-p { border-left: 0.4pt solid #A9D3D6; }
+    table.book td.last-p, table.book th.last-p { border-right: 0.4pt solid #A9D3D6; }
+    table.book td.first-r { border-left: 0.4pt solid #C9C5D3; }
+    table.book td.last-r { border-right: 0.4pt solid #C9C5D3; }
+    table.book td.blank { border-bottom: none; }
+    table.book td.gap, table.book th.gap { border: none; padding: 0; }
+    table.book td.size { border: none; padding: 0; font-size: 0.1pt; line-height: 0; }
     .num { text-align: right; white-space: nowrap; }
-    .col-account { width: 14mm; }
-    .col-name { width: 41mm; }
-    .col-amount { width: 21mm; }
-    .gap { width: 2mm; border-bottom: none !important; }
     .strong { font-weight: bold; }
-    .class { font-weight: bold; background-color: #f3f4f6; }
-    .analytic { color: #555; font-size: 6.5pt; }
-    .unusual { color: #b91c1c; }
-    .section td { font-weight: bold; background-color: #f3f4f6; }
-    .total td { font-weight: bold; border-top: 0.4pt solid #999; }
-    .result td { font-weight: bold; }
+    .analytic { color: #5A5470; font-size: 6.5pt; }
+    table.book td.class-a { font-weight: bold; color: #3B2D83; background-color: #F4F2FB; }
+    table.book td.class-p { font-weight: bold; color: #1F6B71; background-color: #EEF6F7; }
+    table.book td.classnum { color: #15131D; }
+    table.book td.section-a { font-weight: bold; color: #3B2D83; padding-top: 1.6mm; }
+    table.book td.section-p { font-weight: bold; color: #1F6B71; padding-top: 1.6mm; }
+    table.book td.empty { font-style: italic; color: #7A748C; }
+    table.book td.sub { font-weight: bold; border-top: 0.3pt solid #A7A0BA; }
+    table.book td.vh { font-style: italic; color: #403B52; }
+    table.book td.later { color: #5A5470; }
+    table.book td.sum { font-weight: bold; font-size: 7.5pt; padding: 1.5mm 1mm; }
+    table.book td.sum-a { background-color: #E5E0F4; border-top: 0.8pt solid #3B2D83; }
+    table.book td.sum-p { background-color: #DDEEEF; border-top: 0.8pt solid #1F6B71; }
+    table.book td.sum-r { background-color: #F1EFF5; border-top: 0.8pt solid #2A2638; }
+    .space { height: 4mm; font-size: 1pt; }
+    table.results { page-break-inside: avoid; }
+    table.book td.unusual { color: #B42318; }
+    table.book td.spread { background-color: #fef3c7; }
+    table.balance { border-collapse: collapse; margin-bottom: 3mm; page-break-inside: avoid; }
+    table.balance td { font-size: 7.5pt; color: #403B52; padding: 1.6mm 2.5mm; border-top: 0.4pt solid #C9C5D3; border-bottom: 0.4pt solid #C9C5D3; }
+    table.balance td.balance-first { border-left: 0.4pt solid #C9C5D3; }
+    table.balance td.balance-last { border-right: 0.4pt solid #C9C5D3; font-weight: bold; }
+    .ok { color: #1F7A3D; }
+    .bad { color: #B42318; }
+    .mark { font-family: dejavusans; }
     .warn { color: #b91c1c; font-weight: bold; margin-top: 2mm; }
     .spread { background-color: #fef3c7; }
     .header-scope { font-size: 7pt; color: #92400e; margin-bottom: 2mm; }
@@ -35,33 +70,52 @@
     table.summary td { font-size: 7pt; color: #555; padding: 1mm 5mm 1mm 0; vertical-align: top; }
     table.summary strong { font-size: 11pt; color: #15131D; }
     table.summary td.main { background-color: #ecfdf5; padding-left: 2mm; }
+    table.summary td.after { padding-left: 3mm; }
     .summary-badge { font-size: 6pt; font-weight: bold; color: #92400e; background-color: #fef3c7; padding: 0.3mm 1mm; }
     .summary-note { font-size: 6.5pt; color: #555; margin-bottom: 2mm; }
 {% include '_year_end_estimate_style.twig' %}
-</style>
+{% if stacked %}    table.estimate-rows { width: 100%; }
+{% endif %}</style>
 </head>
 <body>
-{% macro amt(v, unit) %}{% if unit == 'thousands' %}{{ (v / 1000)|round|number_format(0, ',', ' ') }}{% else %}{{ v|number_format(2, ',', ' ') }}{% endif %}{% endmacro %}
-{% macro amounts(a, unit, cls) %}{% import _self as m %}{% set sp = a.spread is defined ? ' spread' : '' %}
+{# Oddělovač tisíců je nezlomitelná mezera, částka se v úzkém sloupci nesmí rozdělit na dva řádky. #}
+{% macro amt(v, unit) %}{% if unit == 'thousands' %}{{ (v / 1000)|round|number_format(0, ',', ' ') }}{% else %}{{ v|number_format(2, ',', ' ') }}{% endif %}{% endmacro %}
+{# Čtyři částky jedné strany; `side` určuje rámeček (a, p, r), `cls` vzhled řádku. #}
+{% macro amounts(a, unit, cls, side) %}{% import _self as m %}{% set sp = a.spread is defined ? ' spread' : '' %}
 <td class="num {{ cls }}{% if a.ps_unusual|default(false) %} unusual{% endif %}">{{ m.amt(a.ps, unit) }}</td>
 <td class="num {{ cls }}{{ sp }}">{{ m.amt(a.month, unit) }}</td>
 <td class="num {{ cls }}{{ sp }}">{{ m.amt(a.ytd, unit) }}</td>
-<td class="num {{ cls }}{{ sp }}{% if a.ks_unusual|default(false) %} unusual{% endif %}">{{ m.amt(a.ks, unit) }}</td>
+<td class="num {{ cls }}{{ sp }}{% if a.ks_unusual|default(false) %} unusual{% endif %} last-{{ side }}">{{ m.amt(a.ks, unit) }}</td>
 {% endmacro %}
-{% macro side(c, unit, classLabels) %}{% import _self as m %}
-{% if c is null %}<td colspan="6"></td>
-{% elseif c.kind == 'class' %}<td class="class" colspan="2">Třída {{ c.class }} · {{ classLabels[c.class] ?? '' }}</td>{{ m.amounts(c, unit, 'class') }}
-{% else %}{% set cls = c.kind == 'analytic' ? 'analytic' : 'strong' %}<td class="{{ cls }}">{% if c.kind == 'analytic' %}&nbsp;&nbsp;{% endif %}{{ c.account_code }}{% if c.spread is defined %}&nbsp;*{% endif %}</td><td class="{{ cls }}">{{ c.name|slice(0, 34) }}</td>{{ m.amounts(c, unit, cls) }}
+{% macro blank(side) %}<td colspan="6" class="blank first-{{ side }} last-{{ side }}"></td>{% endmacro %}
+{% macro row(label, a, unit, cls, side) %}{% import _self as m %}<td colspan="2" class="{{ cls }} first-{{ side }}">{{ label }}</td>{{ m.amounts(a, unit, cls, side) }}{% endmacro %}
+{# Řádek jen s konečným stavem (zápisy s datem po dni výkazu a výsledek do konce období). #}
+{% macro final(label, value, unit, cls, side) %}{% import _self as m %}<td colspan="5" class="{{ cls }} first-{{ side }}">{{ label }}</td><td class="num {{ cls }} last-{{ side }}">{{ m.amt(value, unit) }}</td>{% endmacro %}
+{% macro cell(c, unit, classLabels, side) %}{% import _self as m %}
+{% if c is null %}{{ m.blank(side) }}
+{% elseif c.kind == 'class' %}<td class="class-{{ side }} first-{{ side }}" colspan="2">Třída {{ c.class }} · {{ classLabels[c.class] ?? '' }}</td>{{ m.amounts(c, unit, 'class-' ~ side ~ ' classnum', side) }}
+{% else %}{% set cls = c.kind == 'analytic' ? 'analytic' : 'strong' %}<td class="{{ cls }} first-{{ side }}">{% if c.kind == 'analytic' %}&nbsp;&nbsp;{% endif %}{{ c.account_code }}{% if c.spread is defined %}&nbsp;*{% endif %}</td><td class="{{ cls }}">{{ c.name }}</td>{{ m.amounts(c, unit, cls, side) }}
 {% endif %}
 {% endmacro %}
+{% macro bar(title, total, unit, side) %}{% import _self as m %}<th colspan="3" class="bar bar-title bar-{{ side }}">{{ title }}</th><th colspan="3" class="bar bar-total bar-{{ side }}"><span class="bar-label">Konečný stav</span>&nbsp; {{ m.amt(total, unit) }}</th>{% endmacro %}
+{% macro extraLabel(extra) %}{% if 'transfer' in extra %} včetně daně a převodu podílu{% elseif 'tax' in extra %} včetně daně z příjmů{% endif %}{% endmacro %}
+{% macro cols(w, monthLabel, ytdLabel, side) %}<th class="col thl col-{{ side }} first-{{ side }}" style="width:{{ w.account }}%">Účet</th><th class="col thl col-{{ side }}" style="width:{{ w.name }}%">Název</th><th class="col col-{{ side }}" style="width:{{ w.ps }}%">Počáteční stav</th><th class="col col-{{ side }}" style="width:{{ w.month }}%">{{ monthLabel }}</th><th class="col col-{{ side }}" style="width:{{ w.ytd }}%">{{ ytdLabel }}</th><th class="col col-{{ side }} last-{{ side }}" style="width:{{ w.ks }}%">Konečný stav</th>{% endmacro %}
 {% import _self as m %}
 {% set classLabels = {'0': 'Dlouhodobý majetek', '1': 'Zásoby', '2': 'Krátkodobý finanční majetek a peněžní prostředky', '3': 'Zúčtovací vztahy', '4': 'Kapitálové účty a dlouhodobé závazky'} %}
 {% set sectionLabels = {'operating': 'Provozní činnost', 'financial': 'Finanční činnost', 'unassigned': 'Účty nezařazené ve výkazu', 'tax': 'Daň z příjmů', 'transfer': 'Převod podílu na výsledku hospodaření společníkům'} %}
 {% set resultLabels = {'profit_row': 'Výsledek hospodaření', 'operating_profit': 'Provozní výsledek hospodaření', 'financial_profit': 'Finanční výsledek hospodaření', 'profit_before_tax': 'Výsledek hospodaření před zdaněním', 'profit_after_tax': 'Výsledek hospodaření po zdanění'} %}
+{% set groupTotals = {
+    'operating': ['Provozní náklady celkem', 'Provozní výnosy celkem'],
+    'financial': ['Finanční náklady celkem', 'Finanční výnosy celkem'],
+    'unassigned': ['Nezařazené náklady celkem', 'Nezařazené výnosy celkem'],
+    'activities': ['Náklady celkem za všechny činnosti', 'Výnosy celkem za všechny činnosti'],
+    'tax': ['Daň z příjmů celkem', 'Daň z příjmů celkem'],
+    'transfer': ['Převod podílu celkem', 'Převod podílu celkem'],
+} %}
 {% set isBalance = part != 'profit_loss' %}
-{% set data = isBalance ? columns.balance : columns.profit_loss %}
 {% set monthLabel = 'Obrat ' ~ columns.month_from|slice(5, 2) ~ '/' ~ columns.month_from|slice(0, 4) %}
-{% set ytdLabel = 'Obrat od ' ~ columns.ytd_from|cz_date %}
+{# Datum bez úvodních nul a s pevnými mezerami, v úzké hlavičce se nesmí rozdělit. #}
+{% set ytdLabel = 'Obrat od ' ~ columns.ytd_from|date('j. n. Y') %}
 
 <table class="header-table">
     <tr>
@@ -84,44 +138,133 @@
     <tr>
         <td>Výsledek hospodaření k {{ as_of|cz_date }}{% if spreadOn %} <span class="summary-badge">S PRŮBĚŽNÝM ROZLIŠENÍM</span>{% endif %}<br><strong>{{ m.amt(bridge ? bridge.vh_as_of : estimate.vh_posted, unit) }}</strong></td>
         <td class="main">Zaúčtovaný výsledek do {{ estimate.period.ends_on|cz_date }}<br><strong>{{ m.amt(estimate.vh_posted, unit) }}</strong></td>
-        <td>Odhad před zdaněním<br><strong>{{ m.amt(estimate.vh_before_tax, unit) }}</strong></td>
+        <td class="after">Odhad před zdaněním<br><strong>{{ m.amt(estimate.vh_before_tax, unit) }}</strong></td>
         {% if estimate.tax is not null %}<td>Odhad po zdanění<br><strong>{{ m.amt(estimate.vh_after_tax, unit) }}</strong></td>{% endif %}
     </tr>
 </table>
 {% if bridge and bridge.vh_as_of != bridge.vh_posted %}<div class="summary-note">Rozdíl mezi výsledkem k {{ as_of|cz_date }} a zaúčtovaným výsledkem do {{ estimate.period.ends_on|cz_date }} tvoří zápisy zaúčtované s datem po {{ as_of|cz_date }}{% if spreadOn %} bez části, kterou už započetlo průběžné rozlišení{% endif %} (rozpad v bloku odhadu pod tabulkou).</div>{% endif %}
 {% endif %}
 
-<table class="book">
+{% set later = bridge and bridge.vh_as_of != bridge.vh_posted ? bridge.vh_posted - bridge.vh_as_of : null %}
+{% set headTitles = isBalance ? ['AKTIVA', 'PASIVA'] : ['NÁKLADY', 'VÝNOSY'] %}
+{% set extras = [sides.left_extra, sides.right_extra] %}
+{% set sumLabels = isBalance ? ['Aktiva celkem', 'Pasiva s výsledkem hospodaření'] : ['Náklady celkem' ~ m.extraLabel(extras[0]), 'Výnosy celkem' ~ m.extraLabel(extras[1])] %}
+{% set sums = [sides.left_total, isBalance ? sides.with_result : sides.right_total] %}
+{% set codes = ['a', 'p'] %}
+{# Skupiny pod mezisoučtem činností; strana bez účtů daně a převodu podílu je vynechá. #}
+{% set under = ['activities', 'tax', 'transfer'] %}
+{% set vhLabel = 'Výsledek hospodaření k ' ~ as_of|cz_date %}
+{% set laterLabel = 'Zaúčtováno s datem po ' ~ as_of|cz_date %}
+{% set periodLabel = bridge ? 'Výsledek hospodaření do ' ~ bridge.ends_on|cz_date : '' %}
+
+{% if stacked %}
+{% for i in [0, 1] %}
+{% set c = codes[i] %}
+<table class="book" autosize="1">
     <thead>
-        <tr class="sides"><th colspan="6">{{ isBalance ? 'AKTIVA' : 'NÁKLADY' }}</th><th class="gap"></th><th colspan="6">{{ isBalance ? 'PASIVA' : 'VÝNOSY' }}</th></tr>
-        <tr>
-        {% for s in [1, 2] %}
-            <th class="thl col-account">Účet</th><th class="thl col-name">Název</th><th class="col-amount">Počáteční stav</th><th class="col-amount">{{ monthLabel }}</th><th class="col-amount">{{ ytdLabel }}</th><th class="col-amount">Konečný stav</th>
-            {% if s == 1 %}<th class="gap"></th>{% endif %}
-        {% endfor %}
-        </tr>
+        <tr>{{ m.bar(headTitles[i], sums[i].ks, unit, c) }}</tr>
+        <tr>{{ m.cols(widths, monthLabel, ytdLabel, c) }}</tr>
     </thead>
     <tbody>
-    {% for line in data.lines %}
-        {% if line.kind == 'cells' %}
-            <tr>{{ m.side(line.left, unit, classLabels) }}<td class="gap"></td>{{ m.side(line.right, unit, classLabels) }}</tr>
-        {% elseif line.kind == 'section' %}
-            <tr class="section"><td colspan="13">{{ sectionLabels[line.key] ?? line.key }}</td></tr>
-        {% elseif line.kind == 'total' %}
-            {% set leftLabel = line.key == 'activities' ? 'Náklady celkem za všechny činnosti' : (line.key == 'section' ? 'Náklady celkem' : 'Aktiva celkem') %}
-            {% set rightLabel = line.key == 'activities' ? 'Výnosy celkem za všechny činnosti' : (line.key == 'section' ? 'Výnosy celkem' : (line.key == 'balance_with_result' ? 'Pasiva s výsledkem hospodaření' : 'Pasiva celkem')) %}
-            <tr class="total"><td colspan="2">{{ leftLabel }}</td>{{ m.amounts(line.left, unit, '') }}<td class="gap"></td><td colspan="2">{{ rightLabel }}</td>{{ m.amounts(line.right, unit, '') }}</tr>
-        {% elseif line.kind == 'result' %}
-            <tr class="result"><td colspan="6"></td><td class="gap"></td><td colspan="2">{{ line.key == 'profit_row' ? 'Výsledek hospodaření k ' ~ as_of|cz_date : (resultLabels[line.key] ?? line.key) }}</td>{{ m.amounts(line.amounts, unit, '') }}</tr>
-            {% if line.key == 'profit_row' and bridge and bridge.vh_as_of != bridge.vh_posted %}
-            {% set later = bridge.vh_posted - bridge.vh_as_of %}
-            <tr class="result"><td colspan="6"></td><td class="gap"></td><td colspan="2">Zaúčtováno s datem po {{ as_of|cz_date }}</td><td colspan="3"></td><td class="num">{{ m.amt(later, unit) }}</td></tr>
-            <tr class="result"><td colspan="6"></td><td class="gap"></td><td colspan="2">Výsledek hospodaření do {{ bridge.ends_on|cz_date }}</td><td colspan="3"></td><td class="num">{{ m.amt(line.amounts.ks + later, unit) }}</td></tr>
-            {% endif %}
+    {% for g in sides.groups %}
+        {% if g.key not in under or (extras[i] is not empty and (g.key == 'activities' or g.key in extras[i])) %}
+        {% set cells = i == 0 ? g.left : g.right %}
+        {% set total = i == 0 ? g.left_total : g.right_total %}
+        {% if g.key is not null and g.key != 'activities' %}
+        <tr><td colspan="6" class="section-{{ c }} first-{{ c }} last-{{ c }}">{{ (sectionLabels[g.key] ?? g.key)|upper }}</td></tr>
+        {% if cells is empty %}<tr><td colspan="6" class="empty first-{{ c }} last-{{ c }}">Žádné účty</td></tr>{% endif %}
+        {% endif %}
+        {% for cell in cells %}<tr>{{ m.cell(cell, unit, classLabels, c) }}</tr>
+        {% endfor %}
+        {% if total is not null %}<tr>{{ m.row(groupTotals[g.key][i] ?? '', total, unit, 'sub', c) }}</tr>{% endif %}
         {% endif %}
     {% endfor %}
+    {% if isBalance and i == 1 %}
+        <tr>{{ m.row('Pasiva celkem', sides.right_total, unit, 'sub', c) }}</tr>
+        <tr>{{ m.row(vhLabel, sides.result, unit, 'vh', c) }}</tr>
+    {% endif %}
+        <tr>{{ m.row(sumLabels[i], sums[i], unit, 'sum sum-' ~ c, c) }}</tr>
+    {% if isBalance and i == 1 and later is not null %}
+        <tr>{{ m.final(laterLabel, later, unit, 'later', c) }}</tr>
+        <tr>{{ m.final(periodLabel, sides.result.ks + later, unit, 'strong', c) }}</tr>
+    {% endif %}
     </tbody>
 </table>
+<div class="space"></div>
+{% endfor %}
+{% else %}
+<table class="book" autosize="1">
+    <thead>
+        <tr>{{ m.bar(headTitles[0], sums[0].ks, unit, 'a') }}<th class="gap"></th>{{ m.bar(headTitles[1], sums[1].ks, unit, 'p') }}</tr>
+        <tr>{{ m.cols(widths, monthLabel, ytdLabel, 'a') }}<th class="gap" style="width:{{ widths.gap }}%"></th>{{ m.cols(widths, monthLabel, ytdLabel, 'p') }}</tr>
+    </thead>
+    <tbody>
+    {% for g in sides.groups %}
+        {% set titled = g.key is not null and g.key != 'activities' %}
+        {% set show = [] %}
+        {% for i in [0, 1] %}{% set show = show|merge([g.key not in under or (extras[i] is not empty and (g.key == 'activities' or g.key in extras[i]))]) %}{% endfor %}
+        {% if show[0] or show[1] %}
+        {% set title = (sectionLabels[g.key] ?? g.key)|upper %}
+        {% if titled %}
+        <tr>{% if show[0] %}<td colspan="6" class="section-a first-a last-a">{{ title }}</td>{% else %}{{ m.blank('a') }}{% endif %}<td class="gap"></td>{% if show[1] %}<td colspan="6" class="section-p first-p last-p">{{ title }}</td>{% else %}{{ m.blank('p') }}{% endif %}</tr>
+        {% endif %}
+        {% set rows = max(g.left|length, g.right|length) %}
+        {% if rows > 0 %}{% for n in 0..(rows - 1) %}
+        <tr>
+        {% if titled and show[0] and n == 0 and g.left is empty %}<td colspan="6" class="empty blank first-a last-a">Žádné účty</td>{% else %}{{ m.cell(g.left[n] ?? null, unit, classLabels, 'a') }}{% endif %}
+        <td class="gap"></td>
+        {% if titled and show[1] and n == 0 and g.right is empty %}<td colspan="6" class="empty blank first-p last-p">Žádné účty</td>{% else %}{{ m.cell(g.right[n] ?? null, unit, classLabels, 'p') }}{% endif %}
+        </tr>
+        {% endfor %}{% endif %}
+        {% if g.left_total is not null %}
+        <tr>{% if show[0] %}{{ m.row(groupTotals[g.key][0] ?? '', g.left_total, unit, 'sub', 'a') }}{% else %}{{ m.blank('a') }}{% endif %}<td class="gap"></td>{% if show[1] %}{{ m.row(groupTotals[g.key][1] ?? '', g.right_total, unit, 'sub', 'p') }}{% else %}{{ m.blank('p') }}{% endif %}</tr>
+        {% endif %}
+        {% endif %}
+    {% endfor %}
+    {% if isBalance %}
+        <tr>{{ m.blank('a') }}<td class="gap"></td>{{ m.row('Pasiva celkem', sides.right_total, unit, 'sub', 'p') }}</tr>
+        <tr>{{ m.blank('a') }}<td class="gap"></td>{{ m.row(vhLabel, sides.result, unit, 'vh', 'p') }}</tr>
+    {% endif %}
+        <tr>{{ m.row(sumLabels[0], sums[0], unit, 'sum sum-a', 'a') }}<td class="gap"></td>{{ m.row(sumLabels[1], sums[1], unit, 'sum sum-p', 'p') }}</tr>
+    {% if isBalance and later is not null %}
+        <tr><td colspan="6" class="gap"></td><td class="gap"></td>{{ m.final(laterLabel, later, unit, 'later', 'p') }}</tr>
+        <tr><td colspan="6" class="gap"></td><td class="gap"></td>{{ m.final(periodLabel, sides.result.ks + later, unit, 'strong', 'p') }}</tr>
+    {% endif %}
+    </tbody>
+</table>
+<div class="space"></div>
+{% endif %}
+
+{% if isBalance %}
+{# Kontrola proti výsledkovým účtům: řádek VH v tabulce je dopočet aktiv a pasiv, sám by seděl vždy. #}
+{% set byDimension = dimension is defined and dimension %}
+{% set difference = ((checks.profit_balance - checks.profit_loss) * 100)|round / 100 %}
+<table class="balance" autosize="1">
+    <tr>
+        <td class="balance-first">Aktiva celkem <strong>{{ m.amt(sides.left_total.ks, unit) }}</strong></td>
+        <td>{% if difference == 0 %}={% else %}<span class="mark">≠</span>{% endif %}</td>
+        <td>Pasiva s výsledkem hospodaření{% if difference != 0 %} z výsledkových účtů{% endif %} <strong>{{ m.amt(sides.right_total.ks + checks.profit_loss, unit) }}</strong></td>
+        <td class="balance-last"><span class="{{ difference == 0 ? 'ok' : (byDimension ? '' : 'bad') }}">Rozdíl {{ m.amt(difference, unit) }}{% if difference == 0 or not byDimension %} <span class="mark">{{ difference == 0 ? '✓' : '✗' }}</span>{% endif %}</span></td>
+    </tr>
+</table>
+{% else %}
+<table class="book results" autosize="1">
+    <thead>
+        {{ sizing_row|raw }}
+        <tr>{% if not stacked %}<th colspan="6" class="gap"></th><th class="gap"></th>{% endif %}<th colspan="6" class="bar bar-title bar-r">VÝSLEDEK HOSPODAŘENÍ</th></tr>
+    </thead>
+    <tbody>
+    {% for r in sides.results %}
+        <tr>{% if not stacked %}<td colspan="6" class="gap"></td><td class="gap"></td>{% endif %}{{ r.key == 'profit_row' ? m.row(vhLabel, r.amounts, unit, 'sum sum-r', 'r') : m.row(resultLabels[r.key] ?? r.key, r.amounts, unit, 'strong', 'r') }}</tr>
+    {% endfor %}
+    {% if later is not null and sides.result is not null %}
+        <tr>{% if not stacked %}<td colspan="6" class="gap"></td><td class="gap"></td>{% endif %}{{ m.final(laterLabel, later, unit, 'later', 'r') }}</tr>
+        <tr>{% if not stacked %}<td colspan="6" class="gap"></td><td class="gap"></td>{% endif %}{{ m.final(periodLabel, sides.result.ks + later, unit, 'strong', 'r') }}</tr>
+    {% endif %}
+    </tbody>
+</table>
+<div class="space"></div>
+{% endif %}
 
 {% set inventoryOn = inventory_valuation is defined and inventory_valuation and inventory_valuation.applied %}
 {% if spreadOn or inventoryOn %}<div class="note">* Žlutě označený účet obsahuje úpravu {% if spreadOn and inventoryOn %}průběžného časového rozlišení a odpisů a průběžného ocenění zásob{% elseif spreadOn %}průběžného časového rozlišení a odpisů{% else %}průběžného ocenění zásob{% endif %} k {{ as_of|cz_date }}, jako by byla zaúčtovaná k tomu dni. V deníku není.</div>{% endif %}

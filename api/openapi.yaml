@@ -21777,7 +21777,7 @@ paths:
     get:
       tags: [Accounting]
       summary: Export rozvahy nebo výsledovky po účtech (PDF / XLSX)
-      description: XLSX i PDF (na šířku) mají tvar obrazovky, tedy sloupce `columns.*.lines`. Účty s úpravou průběžného rozlišení (`accrual_spread=1`) jsou označené. PDF otevřeného období nese nahoře souhrn (VH k datu, zaúčtovaný VH do konce období, odhad před a po zdanění) a pod tabulkou odhad do konce roku.
+      description: XLSX má tvar sloupců `columns.*.lines`, PDF tytéž řádky rozložené na dvě strany (aktiva a pasiva, náklady a výnosy) vedle sebe na šířku, nebo pod sebou na výšku podle `layout`. Názvy účtů jsou v PDF celé. Účty s úpravou průběžného rozlišení (`accrual_spread=1`) jsou označené. PDF otevřeného období nese nahoře souhrn (VH k datu, zaúčtovaný VH do konce období, odhad před a po zdanění) a pod tabulkou odhad do konce roku.
       parameters:
         - $ref: '#/components/parameters/SupplierIdHeader'
         - $ref: '#/components/parameters/DimensionValueId'
@@ -21789,6 +21789,7 @@ paths:
         - { in: query, name: unit, schema: { type: string, enum: [czk, thousands], default: czk } }
         - { in: query, name: hide_zero, description: "0 = ukázat i nulové účty", schema: { type: integer, enum: [0, 1], default: 1 } }
         - { in: query, name: analytics, description: "0 = jen syntetiky", schema: { type: integer, enum: [0, 1], default: 1 } }
+        - { in: query, name: layout, description: "Rozložení PDF: side = strany vedle sebe na šířku stránky, stack = pod sebou na výšku. XLSX a rámec 504 ho ignorují.", schema: { type: string, enum: [side, stack], default: side } }
         - $ref: '#/components/parameters/AccrualSpread'
         - $ref: '#/components/parameters/InventoryValuation'
       responses:

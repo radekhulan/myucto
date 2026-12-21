@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink } from 'vue-router'
 import type { StatementAccountsReport, StatementColumnAccount, StatementColumnAmounts, YearEndProfitBridge } from '@/api/accounting'
+import StatementSideCard, { type StatementBlock, type StatementFootRow } from '@/components/accounting/StatementSideCard.vue'
 import { formatDate } from '@/composables/useFormat'
+import { useStatementLayout } from '@/composables/useStatementLayout'
+import { arrangeStatement, sideShowsGroup, splitStatementSides, statementColumns, STATEMENT_SIDES, type StatementSide } from '@/utils/statementSides'
 
 const props = defineProps<{
   report: StatementAccountsReport
@@ -21,32 +23,151 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-
-const sides = ['left', 'right'] as const
-const amountKeys = ['ps', 'month', 'ytd', 'ks'] as const
+const { layout } = useStatementLayout()
+const key = (name: string) => `accounting.statement_accounts.${name}`
 
 const columns = computed(() => props.report.columns ?? null)
-const lines = computed(() => columns.value?.[props.part].lines ?? [])
+const partData = computed(() => columns.value?.[props.part] ?? null)
+const sides = computed(() => partData.value ? splitStatementSides(partData.value) : null)
 
-const monthLabel = computed(() => {
-  const from = columns.value?.month_from ?? ''
-  return t('accounting.statement_accounts.col_month', { month: `${from.slice(5, 7)}/${from.slice(0, 4)}` })
+/** Jednotku nese hlavička strany, v buňkách by se jen opakovala a brala místo názvům účtů. */
+function plain(value: number): string {
+  return props.format(value).replace(/\s*Kč$/, '')
+}
+
+// Šířka vlastního prostoru výkazu, ne okna: stránka běží i v úzkém panelu pracovní plochy.
+const root = ref<HTMLElement | null>(null)
+const width = ref(0)
+let observer: ResizeObserver | null = null
+onMounted(() => {
+  if (!root.value) return
+  width.value = root.value.clientWidth
+  if (typeof ResizeObserver === 'undefined') return
+  observer = new ResizeObserver(() => { width.value = root.value?.clientWidth ?? 0 })
+  observer.observe(root.value)
 })
-const ytdLabel = computed(() => t('accounting.statement_accounts.col_ytd', { date: formatDate(columns.value?.ytd_from ?? '') }))
+onBeforeUnmount(() => observer?.disconnect())
 
-function sideTitle(side: 'left' | 'right'): string {
-  const key = props.part === 'balance'
-    ? (side === 'left' ? 'side_assets' : 'side_liabilities')
-    : (side === 'left' ? 'side_expenses' : 'side_revenues')
-  return t(`accounting.statement_accounts.${key}`)
+const grids = computed(() => partData.value
+  ? { regular: statementColumns(partData.value, plain, 'regular'), dense: statementColumns(partData.value, plain, 'dense') }
+  : null)
+const arrangement = computed(() => arrangeStatement(width.value, layout.value, grids.value?.regular.minWidth ?? 0, grids.value?.dense.minWidth ?? 0))
+const template = computed(() => grids.value?.[arrangement.value.density].template ?? '')
+
+const columnLabels = computed(() => {
+  const from = columns.value?.month_from ?? ''
+  return {
+    account: t(key('col_account')),
+    name: t(key('col_name')),
+    ps: t(key('col_ps')),
+    month: t(key('col_month'), { month: `${from.slice(5, 7)}/${from.slice(0, 4)}` }),
+    // Datum se v úzké hlavičce nesmí rozdělit na dva řádky.
+    ytd: t(key('col_ytd'), { date: formatDate(columns.value?.ytd_from ?? '').replace(/\b0(?=\d\.)/g, '').replace(/ /g, '\u00a0') }),
+    ks: t(key('col_ks')),
+  }
+})
+
+const asOfLabel = computed(() => formatDate(props.report.as_of))
+
+const sideNames = { balance: { left: 'assets', right: 'liabilities' }, profit_loss: { left: 'expenses', right: 'revenues' } } as const
+
+function groupTotalLabel(group: string, side: StatementSide): string {
+  const name = sideNames.profit_loss[side]
+  if (group === 'activities') return t(key(`total_${name}_all`))
+  return group === 'tax' || group === 'transfer' ? t(key(`total_${group}`)) : t(key(`total_${name}_${group}`))
 }
 
-function totalLabel(key: string, side: 'left' | 'right'): string {
-  if (key === 'activities') return side === 'left' ? t('accounting.statement_accounts.total_expenses_all') : t('accounting.statement_accounts.total_revenues_all')
-  if (key === 'section') return side === 'left' ? t('accounting.statement_accounts.total_expenses') : t('accounting.statement_accounts.total_revenues')
-  if (side === 'left') return t('accounting.statement_accounts.total_assets')
-  return key === 'balance_with_result' ? t('accounting.statement_accounts.total_liabilities_result') : t('accounting.statement_accounts.total_liabilities')
+function blocksOf(side: StatementSide): StatementBlock[] {
+  const data = sides.value
+  if (!data) return []
+  return data.groups.map(group => {
+    const amounts = group[`${side}_total`]
+    return {
+      key: group.key ?? 'balance',
+      hidden: !sideShowsGroup(data, group.key, side),
+      title: group.key && group.key !== 'activities' ? t(key(`section_${group.key}`)) : undefined,
+      cells: group[side],
+      total: group.key && amounts
+        ? { label: groupTotalLabel(group.key, side), amounts, test: group.key === 'activities' ? 'accounts-total-activities' : 'accounts-total' }
+        : undefined,
+    }
+  })
 }
+
+function profitRow(amounts: StatementColumnAmounts, kind: StatementFootRow['kind']): StatementFootRow {
+  const gain = amounts.ks >= 0
+  return {
+    label: `${t(key('profit_row_as_of'), { date: asOfLabel.value })} (${t(key(gain ? 'profit' : 'loss'))})`,
+    amounts, kind, tone: gain ? 'profit' : 'loss', test: 'accounts-profit-row',
+  }
+}
+
+function footOf(side: StatementSide): StatementFootRow[] {
+  const data = partData.value
+  if (!data || !sides.value) return []
+  if (props.part === 'profit_loss') {
+    const extra = sides.value.extra[side]
+    const suffix = extra.includes('transfer') ? '_with_transfer' : extra.includes('tax') ? '_with_tax' : ''
+    return [{ label: t(key(`total_${sideNames.profit_loss[side]}${suffix}`)), amounts: data[`${side}_total`], kind: 'final', test: 'accounts-total-final' }]
+  }
+  if (side === 'left') return [{ label: t(key('total_assets')), amounts: data.left_total, kind: 'final', test: 'accounts-total' }]
+  const rows: StatementFootRow[] = [{ label: t(key('total_liabilities')), amounts: data.right_total, kind: 'plain', test: 'accounts-total' }]
+  if (sides.value.result) rows.push(profitRow(sides.value.result, 'plain'))
+  if (sides.value.withResult) rows.push({ label: t(key('total_liabilities_result')), amounts: sides.value.withResult, kind: 'final', test: 'accounts-total' })
+  return rows
+}
+
+const cards = computed(() => STATEMENT_SIDES.map(side => {
+  const foot = footOf(side)
+  return {
+    side,
+    title: t(key(`side_${sideNames[props.part][side]}`)),
+    total: props.format(foot[foot.length - 1]?.amounts.ks ?? 0),
+    blocks: blocksOf(side),
+    foot,
+  }
+}))
+
+/** Rozdíl VH do konce období proti VH k datu výkazu = zápisy s datem po dni výkazu. */
+const laterPosted = computed(() => {
+  const b = props.bridge
+  if (!b) return null
+  const cents = Math.round(b.vh_posted * 100) - Math.round(b.vh_as_of * 100)
+  return cents === 0 ? null : cents / 100
+})
+
+/** Blok výsledku hospodaření: u výsledovky vždy, u rozvahy jen zápisy s pozdějším datem (VH je v pasivech). */
+const resultRows = computed<StatementFootRow[]>(() => {
+  const data = sides.value
+  if (!data) return []
+  const rows: StatementFootRow[] = props.part === 'profit_loss'
+    ? data.results.map(r => r.key === 'profit_row' ? profitRow(r.amounts, 'final') : { label: t(key(r.key)), amounts: r.amounts, kind: 'plain' })
+    : []
+  if (data.result && laterPosted.value !== null && props.bridge) {
+    const period = Math.round((data.result.ks + laterPosted.value) * 100) / 100
+    rows.push(
+      { label: t(key('profit_later_posted'), { date: asOfLabel.value }), amounts: { ks: laterPosted.value }, kind: 'muted', test: 'accounts-profit-later' },
+      { label: t(key('profit_period'), { date: formatDate(props.bridge.ends_on) }), amounts: { ks: period }, kind: 'plain', tone: period >= 0 ? 'profit' : 'loss', test: 'accounts-profit-period' },
+    )
+  }
+  return rows
+})
+
+/**
+ * Řádek VH v pasivech je dopočet stran, takže by „seděl" vždy. Skutečná kontrola porovnává
+ * výsledek rozvahových účtů s výsledkem výsledkových účtů.
+ */
+const balanceCheck = computed(() => {
+  if (props.part !== 'balance' || !partData.value) return null
+  const { profit_balance, profit_loss } = props.report.checks
+  const difference = (Math.round(profit_balance * 100) - Math.round(profit_loss * 100)) / 100
+  return {
+    ok: difference === 0,
+    difference,
+    assets: partData.value.left_total.ks,
+    liabilities: Math.round((partData.value.right_total.ks + profit_loss) * 100) / 100,
+  }
+})
 
 /** Proklik vede na inventuru účtu, odtud je opis, otevřené položky i protokol. */
 function accountLink(cell: StatementColumnAccount) {
@@ -57,44 +178,35 @@ function accountLink(cell: StatementColumnAccount) {
   }
 }
 
-function amountClass(cell: StatementColumnAccount, key: keyof StatementColumnAmounts): string {
-  const unusual = (key === 'ps' && cell.ps_unusual) || (key === 'ks' && cell.ks_unusual) ? 'text-danger-600 font-semibold' : ''
-  return [unusual, hasSpread(cell) && key !== 'ps' ? 'bg-warning-50' : ''].filter(Boolean).join(' ')
-}
-
 /** Účet nese úpravu průběžného rozlišení a odpisů (mimo deník, jako by byla zaúčtovaná k datu výkazu). */
-function hasSpread(cell: StatementColumnAccount): boolean {
-  return !!cell.spread
-}
-
 function spreadTitle(cell: StatementColumnAccount): string {
-  return t('accounting.statement_accounts.spread_mark', { amount: props.format(cell.spread ?? 0) })
+  return t(key('spread_mark'), { amount: props.format(cell.spread ?? 0) })
 }
 
-const anySpread = computed(() => lines.value.some(line => line.kind === 'cells'
-  && ([line.left, line.right] as const).some(c => !!c && c.kind !== 'class' && hasSpread(c))))
-
-const asOfLabel = computed(() => formatDate(props.report.as_of))
-
-/** Rozdíl VH do konce období proti VH k datu výkazu = zápisy s datem po dni výkazu. */
-const laterPosted = computed(() => {
-  const b = props.bridge
-  if (!b) return null
-  const cents = Math.round(b.vh_posted * 100) - Math.round(b.vh_as_of * 100)
-  return cents === 0 ? null : cents / 100
-})
+const anySpread = computed(() => !!sides.value?.groups.some(g => [...g.left, ...g.right].some(c => c.kind !== 'class' && !!c.spread)))
 
 const closedAtYearEnd = computed(() => props.report.closed && props.report.as_of === props.report.period.ends_on)
+const layouts = ['side', 'stack'] as const
 </script>
 
 <template>
-  <div>
+  <div ref="root">
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3 text-xs text-neutral-500">
       <span>{{ t('accounting.statement_accounts.note_before_closing') }}</span>
       <span v-if="closedAtYearEnd" class="px-2 py-0.5 rounded bg-neutral-100 text-neutral-600" data-test="accounts-closed-note">
         {{ t('accounting.statement_accounts.closed_note') }}
       </span>
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2 ml-auto">
+        <div class="flex items-center gap-2" role="group" :aria-label="t('accounting.statement_accounts.layout')">
+          <span class="font-medium text-neutral-600">{{ t('accounting.statement_accounts.layout') }}</span>
+          <div class="flex rounded-md border border-neutral-300 overflow-hidden font-medium text-neutral-700">
+            <button v-for="(value, i) in layouts" :key="value" type="button" :aria-pressed="layout === value" :data-test="`accounts-layout-${value}`"
+              class="cursor-pointer h-7 px-2.5 whitespace-nowrap" :class="[i ? 'border-l border-neutral-300' : '', layout === value ? 'bg-primary-600 text-white' : 'hover:bg-neutral-50']"
+              @click="layout = value">
+              {{ t(`accounting.statement_accounts.layout_${value}`) }}
+            </button>
+          </div>
+        </div>
         <label class="inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
           <input :checked="hideZero" type="checkbox" class="rounded border-neutral-300" data-test="accounts-zero-toggle"
             @change="emit('update:hideZero', ($event.target as HTMLInputElement).checked)">
@@ -127,110 +239,31 @@ const closedAtYearEnd = computed(() => props.report.closed && props.report.as_of
       {{ t('accounting.statement_accounts.unassigned_hint', { count: report.checks.unassigned_count }) }}
     </div>
 
-    <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden mb-4">
-      <div class="overflow-x-auto">
-        <table class="w-full min-w-[1180px] text-sm">
-          <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide">
-            <tr>
-              <th v-for="side in sides" :key="side" colspan="6"
-                class="px-3 py-2 text-left font-semibold text-neutral-700" :class="side === 'right' ? 'border-l border-neutral-300' : ''"
-                :data-test="`accounts-side-${side}`">
-                {{ sideTitle(side) }}
-              </th>
-            </tr>
-            <tr>
-              <template v-for="side in sides" :key="side">
-                <th class="px-2 py-2 text-left font-medium w-20" :class="side === 'right' ? 'border-l border-neutral-300' : ''">{{ t('accounting.statement_accounts.col_account') }}</th>
-                <th class="px-2 py-2 text-left font-medium">{{ t('accounting.statement_accounts.col_name') }}</th>
-                <th class="px-2 py-2 text-right font-medium w-24">{{ t('accounting.statement_accounts.col_ps') }}</th>
-                <th class="px-2 py-2 text-right font-medium w-24">{{ monthLabel }}</th>
-                <th class="px-2 py-2 text-right font-medium w-24">{{ ytdLabel }}</th>
-                <th class="px-2 py-2 text-right font-medium w-24">{{ t('accounting.statement_accounts.col_ks') }}</th>
-              </template>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-neutral-100">
-            <template v-for="(line, i) in lines" :key="i">
-              <tr v-if="line.kind === 'section'" class="bg-neutral-100 font-semibold" data-test="accounts-section">
-                <td colspan="12" class="px-2 py-1.5">{{ t(`accounting.statement_accounts.section_${line.key}`) }}</td>
-              </tr>
+    <p v-if="arrangement.forced" class="text-xs text-neutral-500 mb-2" data-test="accounts-layout-forced">{{ t('accounting.statement_accounts.layout_forced') }}</p>
 
-              <tr v-else-if="line.kind === 'cells'" class="hover:bg-neutral-50" data-test="accounts-line">
-                <template v-for="side in sides" :key="side">
-                  <template v-if="line[side]?.kind === 'class'">
-                    <td colspan="2" class="px-2 py-1 bg-neutral-50 font-semibold text-xs" :class="side === 'right' ? 'border-l border-neutral-300' : ''">
-                      {{ t('accounting.statement_accounts.class_label', { cls: line[side].class }) }} · {{ t(`accounting.statement_accounts.class_${line[side].class}`) }}
-                    </td>
-                    <td v-for="k in amountKeys" :key="k" class="px-2 py-1 bg-neutral-50 font-semibold text-xs text-right font-mono whitespace-nowrap">{{ format(line[side][k]) }}</td>
-                  </template>
-                  <template v-else-if="line[side]">
-                    <td class="px-2 whitespace-nowrap"
-                      :class="[side === 'right' ? 'border-l border-neutral-300' : '', line[side].kind === 'analytic' ? 'py-1 pl-5 text-xs' : 'py-1.5']">
-                      <RouterLink :to="accountLink(line[side])" :title="t('accounting.statement_accounts.open_inventory')"
-                        class="font-mono text-primary-600 hover:text-primary-700 hover:underline">
-                        {{ line[side].account_code }}
-                      </RouterLink>
-                      <span v-if="hasSpread(line[side])" class="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-warning-500 align-middle"
-                        role="img" :title="spreadTitle(line[side])" :aria-label="spreadTitle(line[side])"
-                        :data-test="`spread-mark-${line[side].account_code}`"></span>
-                    </td>
-                    <td class="px-2" :class="line[side].kind === 'analytic' ? 'py-1 text-xs text-neutral-600' : 'py-1.5'">{{ line[side].name }}</td>
-                    <td v-for="k in amountKeys" :key="k" class="px-2 text-right font-mono whitespace-nowrap"
-                      :class="[line[side].kind === 'analytic' ? 'py-1 text-xs text-neutral-600' : 'py-1.5', amountClass(line[side], k)]"
-                      :data-test="`amount-${line[side].account_code}-${k}`">
-                      {{ format(line[side][k]) }}
-                    </td>
-                  </template>
-                  <td v-else colspan="6" :class="side === 'right' ? 'border-l border-neutral-300' : ''"></td>
-                </template>
-              </tr>
+    <div v-if="sides" class="grid mb-3" :class="arrangement.side ? 'grid-cols-2 gap-x-5' : 'grid-cols-1 gap-y-4'" data-test="accounts-sides" :data-layout="arrangement.side ? 'side' : 'stack'">
+      <StatementSideCard v-for="card in cards" :key="card.side" :tone="card.side" :title="card.title" :total="card.total"
+        :blocks="card.blocks" :foot="card.foot" :template="template" :density="arrangement.density" :compact="arrangement.compact" :aligned="arrangement.side"
+        :style="arrangement.side ? { gridRow: `1 / span ${card.blocks.length + 3}` } : undefined"
+        :columns="columnLabels" :format="plain" :account-link="accountLink" :spread-title="spreadTitle" />
+      <StatementSideCard v-if="resultRows.length" tone="result" :title="t('accounting.statement_accounts.result_block')"
+        :blocks="[]" :foot="resultRows" :template="template" :density="arrangement.density" :compact="arrangement.compact" :aligned="false"
+        :class="arrangement.side ? 'col-start-2 mt-4' : ''"
+        :columns="columnLabels" :format="plain" :account-link="accountLink" :spread-title="spreadTitle" />
+    </div>
 
-              <tr v-else-if="line.kind === 'total'" class="font-semibold border-t border-neutral-300"
-                :class="line.key === 'activities' ? 'bg-primary-50/40 border-t-2' : 'bg-neutral-50'"
-                :data-test="line.key === 'activities' ? 'accounts-total-activities' : 'accounts-total'">
-                <template v-for="side in sides" :key="side">
-                  <td colspan="2" class="px-2 py-1.5" :class="side === 'right' ? 'border-l border-neutral-300' : ''">{{ totalLabel(line.key, side) }}</td>
-                  <td v-for="k in amountKeys" :key="k" class="px-2 py-1.5 text-right font-mono whitespace-nowrap">{{ format(line[side][k]) }}</td>
-                </template>
-              </tr>
-
-              <tr v-else-if="line.kind === 'result'" class="font-semibold"
-                :class="line.key === 'profit_row' ? (line.amounts.ks >= 0 ? 'bg-success-50 text-success-800' : 'bg-danger-50 text-danger-700') : 'bg-primary-50/40'"
-                :data-test="line.key === 'profit_row' ? 'accounts-profit-row' : undefined">
-                <td colspan="6"></td>
-                <td colspan="2" class="px-2 py-1.5 border-l border-neutral-300">
-                  <template v-if="line.key === 'profit_row'">
-                    {{ t('accounting.statement_accounts.profit_row_as_of', { date: asOfLabel }) }}
-                    ({{ line.amounts.ks >= 0 ? t('accounting.statement_accounts.profit') : t('accounting.statement_accounts.loss') }})
-                  </template>
-                  <template v-else>{{ t(`accounting.statement_accounts.${line.key}`) }}</template>
-                </td>
-                <td v-for="k in amountKeys" :key="k" class="px-2 py-1.5 text-right font-mono whitespace-nowrap">{{ format(line.amounts[k]) }}</td>
-              </tr>
-              <template v-if="line.kind === 'result' && line.key === 'profit_row' && laterPosted !== null && bridge">
-                <tr class="text-neutral-600" data-test="accounts-profit-later">
-                  <td colspan="6"></td>
-                  <td colspan="2" class="px-2 py-1.5 border-l border-neutral-300">
-                    {{ t('accounting.statement_accounts.profit_later_posted', { date: asOfLabel }) }}
-                  </td>
-                  <td colspan="3"></td>
-                  <td class="px-2 py-1.5 text-right font-mono whitespace-nowrap">{{ format(laterPosted) }}</td>
-                </tr>
-                <tr class="font-semibold border-t border-neutral-300"
-                  :class="line.amounts.ks + laterPosted >= 0 ? 'bg-success-50 text-success-800' : 'bg-danger-50 text-danger-700'"
-                  data-test="accounts-profit-period">
-                  <td colspan="6"></td>
-                  <td colspan="2" class="px-2 py-1.5 border-l border-neutral-300">
-                    {{ t('accounting.statement_accounts.profit_period', { date: formatDate(bridge.ends_on) }) }}
-                  </td>
-                  <td colspan="3"></td>
-                  <td class="px-2 py-1.5 text-right font-mono whitespace-nowrap">{{ format(Math.round((line.amounts.ks + laterPosted) * 100) / 100) }}</td>
-                </tr>
-              </template>
-            </template>
-          </tbody>
-        </table>
-      </div>
+    <div v-if="balanceCheck" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 mb-3 text-sm text-neutral-700" data-test="accounts-balance-check">
+      <span class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap"
+        :class="balanceCheck.ok ? 'bg-success-50 text-success-800' : report.dimension ? 'bg-warning-50 text-warning-800' : 'bg-danger-50 text-danger-700'"
+        data-test="accounts-balance-badge">
+        <span aria-hidden="true">{{ balanceCheck.ok ? '✓' : '≠' }}</span>{{ t(`accounting.statement_accounts.${balanceCheck.ok ? 'balance_ok' : 'balance_off'}`) }}
+      </span>
+      <span>
+        {{ t('accounting.statement_accounts.total_assets') }} <strong class="font-mono whitespace-nowrap">{{ format(balanceCheck.assets) }}</strong>
+        {{ balanceCheck.ok ? '=' : '≠' }}
+        {{ t(`accounting.statement_accounts.${balanceCheck.ok ? 'total_liabilities_result' : 'balance_liabilities_pl'}`) }} <strong class="font-mono whitespace-nowrap">{{ format(balanceCheck.liabilities) }}</strong>
+        · {{ t('accounting.statement_accounts.balance_difference') }} <strong class="font-mono whitespace-nowrap" data-test="accounts-balance-difference">{{ format(balanceCheck.difference) }}</strong>
+      </span>
     </div>
     <p v-if="anySpread" class="flex items-start gap-1.5 text-xs text-warning-800 mb-2" data-test="accounts-spread-note">
       <span class="mt-1 inline-block w-1.5 h-1.5 shrink-0 rounded-full bg-warning-500" aria-hidden="true"></span>

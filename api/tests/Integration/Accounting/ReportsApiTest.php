@@ -576,6 +576,20 @@ final class ReportsApiTest extends TestCase
         self::assertStringContainsString('rozvaha', $res->getHeaderLine('Content-Disposition'));
     }
 
+    /** `layout` přepíná stránku PDF po účtech; neznámá hodnota je chyba vstupu, bez hodnoty platí vedle sebe. */
+    public function testStatementAccountsExportLayout(): void
+    {
+        $query = ['period_id' => (string) $this->periodId, 'as_of' => self::YEAR . '-12-31', 'part' => 'balance', 'format' => 'pdf'];
+        foreach ([[[], '841\.89\d* 595\.28'], [['layout' => 'side'], '841\.89\d* 595\.28'], [['layout' => 'stack'], '595\.28\d* 841\.89']] as [$extra, $box]) {
+            $res = $this->raw($this->financialStatementAction, 'exportAccountView', 'GET', 'readonly', $query + $extra);
+            self::assertSame(200, $res->getStatusCode());
+            self::assertMatchesRegularExpression('#/MediaBox \[0 0 ' . $box . '#', (string) $res->getBody());
+        }
+        $res = $this->call($this->financialStatementAction, 'exportAccountView', 'GET', 'readonly', ['layout' => 'grid'] + $query);
+        self::assertSame(422, $res['status']);
+        self::assertSame('validation_failed', $res['body']['error']['code']);
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private function accountId(string $code): int

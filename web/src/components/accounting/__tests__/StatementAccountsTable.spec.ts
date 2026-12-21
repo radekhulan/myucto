@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { nextTick, ref } from 'vue'
 import StatementAccountsTable from '@/components/accounting/StatementAccountsTable.vue'
 import type { StatementAccountsReport, StatementColumnAccount, StatementColumnLine, YearEndProfitBridge } from '@/api/accounting'
 
@@ -10,6 +11,19 @@ vi.mock('vue-i18n', () => ({
 vi.mock('@/composables/useFormat', () => ({
   formatDate: (v: string) => v,
 }))
+
+const m = vi.hoisted(() => ({ layout: null as unknown as { value: 'side' | 'stack' } }))
+vi.mock('@/composables/useStatementLayout', () => ({ useStatementLayout: () => ({ layout: m.layout }) }))
+beforeEach(() => { m.layout = ref('side') })
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+/** Šířka výkazu, kterou by v prohlížeči naměřil ResizeObserver. */
+function useWidth(width: number) {
+  let resize = () => {}
+  const spy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width)
+  vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { resize = cb } observe() {} disconnect() {} })
+  return async (next: number) => { spy.mockReturnValue(next); resize(); await nextTick() }
+}
 
 const RouterLinkStub = {
   name: 'RouterLink',
@@ -95,45 +109,173 @@ function mountTable(part: 'balance' | 'profit_loss', profit = -2000, patch: Part
 const mismatch = { profit_balance: 500, profit_loss: -2000, profit_matches: false, technical_residual: 0, unassigned_count: 0 }
 
 describe('StatementAccountsTable', () => {
-  it('dává aktiva vedle pasiv na jeden řádek', () => {
+  it('rozdělí aktiva a pasiva na dvě strany s počtem účtů a konečným stavem', () => {
     const wrapper = mountTable('balance')
     expect(wrapper.get('[data-test="accounts-side-left"]').text()).toBe('accounting.statement_accounts.side_assets')
     expect(wrapper.get('[data-test="accounts-side-right"]').text()).toBe('accounting.statement_accounts.side_liabilities')
-    const line = wrapper.findAll('[data-test="accounts-line"]')[1]
-    expect(line.text()).toContain('221')
-    expect(line.text()).toContain('321')
+    const left = wrapper.get('[data-test="accounts-card-left"]')
+    const right = wrapper.get('[data-test="accounts-card-right"]')
+    expect(left.findAll('[data-test="accounts-line"]').map(r => r.text())).toEqual([expect.stringContaining('221'), expect.stringContaining('221002')])
+    expect(right.findAll('[data-test="accounts-line"]')).toHaveLength(1)
+    expect(left.get('[data-test="accounts-count-left"]').text()).toContain('{"count":2}')
+    expect(left.get('[data-test="accounts-side-total-left"]').text()).toBe('3000')
+    expect(right.get('[data-test="accounts-side-total-right"]').text()).toBe('3000')
+    expect(left.get('[data-test="accounts-class"]').text()).toContain('class_2')
   })
 
-  it('dává náklady vedle výnosů v rámci skupiny výsledovky', () => {
-    const wrapper = mountTable('profit_loss')
-    expect(wrapper.get('[data-test="accounts-side-left"]').text()).toBe('accounting.statement_accounts.side_expenses')
-    expect(wrapper.get('[data-test="accounts-section"]').text()).toBe('accounting.statement_accounts.section_operating')
-    const line = wrapper.get('[data-test="accounts-line"]')
-    expect(line.text()).toContain('518')
-    expect(line.text()).toContain('602')
-  })
-
-  it('pod finanční činností sečte náklady a výnosy všech činností', () => {
-    const wrapper = mountTable('profit_loss')
-    const rows = wrapper.findAll('tbody tr').map(r => r.attributes('data-test'))
-    const financialTotal = rows.lastIndexOf('accounts-total')
-    expect(rows[financialTotal + 1]).toBe('accounts-total-activities')
-    const total = wrapper.get('[data-test="accounts-total-activities"]')
-    expect(total.text()).toContain('accounting.statement_accounts.total_expenses_all')
-    expect(total.text()).toContain('accounting.statement_accounts.total_revenues_all')
-    expect(total.text()).toContain('2300')
-    expect(total.findAll('td').map(td => td.text())).toEqual([
-      'accounting.statement_accounts.total_expenses_all', '0', '0', '2300', '2300',
-      'accounting.statement_accounts.total_revenues_all', '0', '0', '100', '100',
+  it('pasiva uzavře výsledkem hospodaření a součtem s ním', () => {
+    const foot = mountTable('balance').get('[data-test="accounts-card-right"] .statement-foot').findAll('tr')
+    expect(foot.map(r => r.findAll('td').map(td => td.text()))).toEqual([
+      ['accounting.statement_accounts.total_liabilities', '0', '0', '500', '500'],
+      ['accounting.statement_accounts.profit_row_as_of {"date":"2099-06-30"} (accounting.statement_accounts.profit)', '0', '0', '2500', '2500'],
+      ['accounting.statement_accounts.total_liabilities_result', '0', '0', '3000', '3000'],
     ])
   })
 
+  it('výsledovku člení na obou stranách po činnostech s vlastními součty', () => {
+    const wrapper = mountTable('profit_loss')
+    for (const [side, name, operating, final] of [['left', 'expenses', '2000', '2000'], ['right', 'revenues', '0', '0']] as const) {
+      const card = wrapper.get(`[data-test="accounts-card-${side}"]`)
+      expect(card.get(`[data-test="accounts-side-${side}"]`).text()).toBe(`accounting.statement_accounts.side_${name}`)
+      expect(card.findAll('[data-test="accounts-section"]').map(r => r.text().replace('▾', ''))).toEqual([
+        'accounting.statement_accounts.section_operating', 'accounting.statement_accounts.section_financial',
+      ])
+      const totals = card.findAll('[data-test="accounts-total"]')
+      expect(totals[0]!.findAll('td').map(td => td.text())).toEqual([`accounting.statement_accounts.total_${name}_operating`, '0', '0', operating, operating])
+      expect(card.get('[data-test="accounts-total-final"]').findAll('td').at(-1)!.text()).toBe(final)
+    }
+    const result = wrapper.get('[data-test="accounts-card-result"]')
+    expect(result.findAll('tbody tr').map(r => r.findAll('td')[0]!.text())).toEqual([
+      'accounting.statement_accounts.operating_profit', expect.stringContaining('profit_row_as_of'),
+    ])
+  })
+
+  it('mezisoučet činností a daň ukáže jen straně, která účty daně má', () => {
+    expect(mountTable('profit_loss').find('[data-test="accounts-total-activities"]').exists()).toBe(false)
+    const lines: StatementColumnLine[] = [
+      ...profitLines(-2050).slice(0, 7),
+      { kind: 'section', key: 'tax' },
+      { kind: 'cells', left: cell({ account_id: 90, account_code: '591', name: 'Daň', account_type: 'expense', ks: 50, ytd: 50 }), right: null },
+      { kind: 'total', key: 'section', section: 'tax', left: amounts(50), right: amounts(0) },
+      { kind: 'result', key: 'profit_row', amounts: amounts(-2250) },
+    ]
+    const base = report(-2250)
+    const w = mountTable('profit_loss', -2250, { columns: { ...base.columns!, profit_loss: { ...base.columns!.profit_loss, lines } } })
+    const left = w.get('[data-test="accounts-card-left"]')
+    expect(left.get('[data-test="accounts-total-activities"]').findAll('td').map(td => td.text()))
+      .toEqual(['accounting.statement_accounts.total_expenses_all', '0', '0', '2300', '2300'])
+    expect(left.text()).toContain('accounting.statement_accounts.section_tax')
+    expect(left.get('[data-test="accounts-total-final"]').text()).toContain('total_expenses_with_tax')
+    const right = w.get('[data-test="accounts-card-right"]')
+    expect(right.find('[data-test="accounts-total-activities"]').exists()).toBe(false)
+    expect(right.text()).not.toContain('section_tax')
+    // Úseky obou stran zůstávají spárované, aby vedle sebe lícovaly.
+    expect(right.findAll('tbody')).toHaveLength(left.findAll('tbody').length)
+  })
+
+  it('rozložení přepne uživatel a zapamatuje se', async () => {
+    const w = mountTable('balance')
+    expect(w.get('[data-test="accounts-sides"]').attributes('data-layout')).toBe('side')
+    expect(w.get('[data-test="accounts-layout-side"]').attributes('aria-pressed')).toBe('true')
+    await w.get('[data-test="accounts-layout-stack"]').trigger('click')
+    expect(m.layout.value).toBe('stack')
+    expect(w.get('[data-test="accounts-sides"]').attributes('data-layout')).toBe('stack')
+    expect(w.find('[data-test="accounts-layout-forced"]').exists()).toBe(false)
+  })
+
+  it('v úzkém panelu složí strany pod sebe a řekne proč, na mobilu zhustí řádky', async () => {
+    const resize = useWidth(1600)
+    const w = mountTable('balance')
+    await nextTick()
+    const view = () => ({
+      layout: w.get('[data-test="accounts-sides"]').attributes('data-layout'),
+      compact: w.get('[data-test="accounts-card-left"]').classes('compact'),
+      dense: w.get('[data-test="accounts-card-left"]').classes('dense'),
+      forced: w.find('[data-test="accounts-layout-forced"]').exists(),
+    })
+    expect(view()).toEqual({ layout: 'side', compact: false, dense: false, forced: false })
+    await resize(1040)
+    expect(view()).toEqual({ layout: 'side', compact: false, dense: true, forced: false })
+    await resize(800)
+    expect(view()).toEqual({ layout: 'stack', compact: false, dense: false, forced: true })
+    await resize(350)
+    expect(view()).toEqual({ layout: 'stack', compact: true, dense: false, forced: true })
+    expect(w.get('[data-test="amount-221-ytd"]').text()).toContain('accounting.statement_accounts.col_ytd')
+    expect(m.layout.value).toBe('side')
+  })
+
+  it('sbalí analytiky, třídu i činnost a součty nechá', async () => {
+    const w = mountTable('balance')
+    const lines = () => w.get('[data-test="accounts-card-left"]').findAll('[data-test="accounts-line"]').length
+    const account = w.get('[data-test="accounts-toggle-221"]')
+    expect(account.attributes('aria-expanded')).toBe('true')
+    await account.trigger('click')
+    expect(account.attributes('aria-expanded')).toBe('false')
+    expect(lines()).toBe(1)
+    expect(w.find('[data-test="accounts-toggle-321"]').exists()).toBe(false)
+    await w.get('[data-test="accounts-toggle-class-2"]').trigger('click')
+    expect(lines()).toBe(0)
+    expect(w.get('[data-test="accounts-class"]').text()).toContain('3000')
+    await w.get('[data-test="accounts-toggle-class-2"]').trigger('click')
+    expect(lines()).toBe(1)
+    expect(w.get('[data-test="accounts-count-left"]').text()).toContain('{"count":2}')
+
+    const p = mountTable('profit_loss').get('[data-test="accounts-card-left"]')
+    await p.get('[data-test="accounts-toggle-operating"]').trigger('click')
+    expect(p.findAll('[data-test="accounts-line"]').map(r => r.text())).toEqual([expect.stringContaining('562')])
+    expect(p.findAll('[data-test="accounts-total"]')).toHaveLength(2)
+  })
+
+  it('bilanci posuzuje podle výsledkových účtů, ne podle dopočteného řádku', () => {
+    const checks = (profit_loss: number) => ({ profit_balance: 2500, profit_loss, profit_matches: profit_loss === 2500, technical_residual: 0, unassigned_count: 0 })
+    const ok = mountTable('balance', 2500, { checks: checks(2500) })
+    expect(ok.get('[data-test="accounts-balance-badge"]').text()).toContain('balance_ok')
+    expect(ok.get('[data-test="accounts-balance-difference"]').text()).toBe('0')
+    const off = mountTable('balance', 2500, { checks: checks(2400.5) })
+    expect(off.get('[data-test="accounts-balance-badge"]').text()).toContain('balance_off')
+    expect(off.get('[data-test="accounts-balance-badge"]').classes()).toContain('bg-danger-50')
+    expect(off.get('[data-test="accounts-balance-difference"]').text()).toBe('99.5')
+    expect(off.get('[data-test="accounts-balance-check"]').text()).toContain('2900.5')
+    const dim = mountTable('balance', 2500, { checks: checks(2400.5), dimension: { type_id: 1, value_id: 1, value_ids: [1] } })
+    expect(dim.get('[data-test="accounts-balance-badge"]').classes()).toContain('bg-warning-50')
+    expect(mountTable('profit_loss').find('[data-test="accounts-balance-check"]').exists()).toBe(false)
+  })
+
+  it('na nezařazené účty upozorní jen u výsledovky', () => {
+    const checks = { profit_balance: 0, profit_loss: 0, profit_matches: true, technical_residual: 0, unassigned_count: 2 }
+    expect(mountTable('profit_loss', 0, { checks }).get('[data-test="accounts-unassigned"]').text()).toContain('{"count":2}')
+    expect(mountTable('balance', 0, { checks }).find('[data-test="accounts-unassigned"]').exists()).toBe(false)
+  })
+
+  it('jednotku píše jen v hlavičce strany, v buňkách ji vynechá', () => {
+    const w = mount(StatementAccountsTable, {
+      props: { report: report(2500), part: 'balance', format: (v: number | null | undefined) => `${v}\u00a0Kč`, hideZero: true, showAnalytics: true },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+    expect(w.get('[data-test="accounts-side-total-left"]').text()).toBe('3000\u00a0Kč')
+    expect(w.get('[data-test="amount-221-ks"]').text()).toBe('3000')
+  })
+
   it('má sloupce počáteční stav, obrat měsíce, obrat od začátku období a konečný stav', () => {
-    const headers = mountTable('balance').findAll('thead tr')[1].text()
-    expect(headers).toContain('accounting.statement_accounts.col_ps')
-    expect(headers).toContain('accounting.statement_accounts.col_month')
-    expect(headers).toContain('accounting.statement_accounts.col_ytd')
-    expect(headers).toContain('accounting.statement_accounts.col_ks')
+    const headers = mountTable('balance').get('[data-test="accounts-card-left"]').findAll('thead th').map(th => th.text())
+    expect(headers).toEqual(['col_account', 'col_name', 'col_ps', 'col_month {"month":"06/2099"}', 'col_ytd {"date":"2099-01-01"}', 'col_ks']
+      .map(k => `accounting.statement_accounts.${k}`))
+  })
+
+  it('datum v hlavičce obratu drží pohromadě a bez úvodních nul', () => {
+    const base = report(2500)
+    const w = mountTable('balance', 2500, { columns: { ...base.columns!, ytd_from: '01. 01. 2099' } })
+    expect(w.get('[data-test="accounts-card-left"]').findAll('thead th')[4]!.text()).toContain('1.\u00a01.\u00a02099')
+    expect(w.text()).not.toContain('01.\u00a0')
+  })
+
+  it('úsek bez nadpisu nedoplňuje řádkem o prázdných účtech', () => {
+    const base = report(-2050)
+    const lines: StatementColumnLine[] = [...profitLines(-2050).slice(0, 7), { kind: 'section', key: 'tax' },
+      { kind: 'cells', left: cell({ account_id: 90, account_code: '591', ks: 50 }), right: null }]
+    const w = mountTable('profit_loss', -2050, { columns: { ...base.columns!, profit_loss: { ...base.columns!.profit_loss, lines } } })
+    expect(w.find('[data-test="accounts-total-activities"]').exists()).toBe(true)
+    expect(w.text()).not.toContain('no_accounts')
   })
 
   it('obarví červeně jen neobvyklou stranu', () => {
@@ -145,7 +287,7 @@ describe('StatementAccountsTable', () => {
 
   it('odkazuje ze syntetiky i analytiky na inventuru účtu k rozvahovému dni', () => {
     const links = mountTable('balance').findAllComponents(RouterLinkStub)
-    expect(links.map(l => l.props('to').params.accountId)).toEqual([20, 40, 22])
+    expect(links.map(l => l.props('to').params.accountId)).toEqual([20, 22, 40])
     expect(links[0].props('to')).toEqual({
       name: 'accounting-account-statement',
       params: { accountId: 20 },

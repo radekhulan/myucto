@@ -31,6 +31,7 @@ vi.mock('@/composables/useAccrualSpread', () => ({
     return { enabled, restore: () => Promise.resolve(), set: vi.fn(), param: () => (enabled.value ? { accrual_spread: 1 } : {}) }
   },
 }))
+vi.mock('@/composables/useStatementLayout', () => ({ useStatementLayout: () => ({ layout: ref('stack') }) }))
 vi.mock('@/composables/useInventoryValuation', () => ({
   useInventoryValuation: () => ({ enabled: ref(false), restore: () => Promise.resolve(), set: vi.fn(), param: () => ({}) }),
 }))
@@ -104,7 +105,7 @@ describe.each(pages)('%s po účtech', (_name, page, part) => {
     await pdf.trigger('click')
     await flushPromises()
     expect(m.exportReport).toHaveBeenCalledWith('/accounting/reports/statement-accounts/export',
-      expect.objectContaining({ accrual_spread: 1, part, format: 'pdf' }))
+      expect.objectContaining({ accrual_spread: 1, part, layout: 'stack', format: 'pdf' }))
   })
 
   it('nad tabulkou ukáže souhrn z téhož odhadu a konec tabulky doplní zápisy s pozdějším datem', async () => {
