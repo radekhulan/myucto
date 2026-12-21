@@ -975,8 +975,8 @@ final class KontrolniHlaseniBuilder
      *
      * Tvar 99999999/99/9999-99999-999999 hlídáme sami: XSD kontroluje jen délku, a dřívější
      * `mb_substr(..., 0, 32)` překlep tiše zkomolil a poslal do XML — správce daně pak
-     * odpověď nespáruje s výzvou. Oddělovače uživatel často vynechá nebo nahradí mezerami,
-     * proto se nejdřív zkusí složit kanonický tvar z holých číslic.
+     * odpověď nespáruje s výzvou. Oddělovače uživatel často vynechá, nahradí mezerami nebo
+     * zkopíruje z PDF s typografickou pomlčkou, proto se nejdřív sjednotí.
      */
     private function normalizeVyzva(?string $value): ?string
     {
@@ -984,12 +984,11 @@ final class KontrolniHlaseniBuilder
         if ($value === '') {
             return null;
         }
-        $canonical = '/^\d{1,8}\/\d{2}\/\d{4}-\d{5}-\d{6}$/D';
-        if (preg_match($canonical, $value) === 1) {
-            return $value;
-        }
-        $digits = preg_replace('/\s+/', '', $value) ?? '';
-        if (preg_match('/^(\d{1,8})(\d{2})(\d{4})(\d{5})(\d{6})$/D', $digits, $parts) === 1) {
+        // Libovolná směs mezer, lomítek a pomlček (i typografických) mezi částmi je jeden oddělovač.
+        $unified = trim(preg_replace(['~\p{Cf}+~u', '~[\s\p{Z}/\p{Pd}\x{2212}]+~u'], ['', '/'], $value) ?? '', '/');
+        $digits = preg_replace('~[\s\p{Z}\p{Cf}]+~u', '', $value) ?? '';
+        if (preg_match('~^(\d{1,8})/(\d{2})/(\d{4})/(\d{5})/(\d{6})$~D', $unified, $parts) === 1
+            || preg_match('/^(\d{1,8})(\d{2})(\d{4})(\d{5})(\d{6})$/D', $digits, $parts) === 1) {
             return sprintf('%s/%s/%s-%s-%s', $parts[1], $parts[2], $parts[3], $parts[4], $parts[5]);
         }
         throw new PostingException(

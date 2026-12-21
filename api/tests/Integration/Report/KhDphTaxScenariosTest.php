@@ -12,9 +12,11 @@ use MyInvoice\Service\Report\DphBookBuilder;
 use MyInvoice\Service\Report\DphPriznaniBuilder;
 use MyInvoice\Service\Report\KontrolniHlaseniBuilder;
 use MyInvoice\Service\Report\SouhrnneHlaseniBuilder;
+use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Report\VatCrossCheckService;
 use MyInvoice\Service\Invoice\InvoiceMath;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -2497,6 +2499,38 @@ final class KhDphTaxScenariosTest extends TestCase
         self::assertSame(-21000, (int) (string) $dp->Veta1['obrat23']);
         self::assertStringContainsString('L-BEZ-DIC s příznakem opravy „L“ je v KH A.5', implode(' ', $result['warnings']));
         self::assertSame([], $this->dicFindings(2027, 1));
+    }
+
+    #[DataProvider('noticeReferences')]
+    public function testNoticeReferenceSeparatorsAreUnified(string $input, ?string $expected): void
+    {
+        if ($expected === null) {
+            $this->expectException(PostingException::class);
+        }
+        $result = $this->kh->build($this->supplierId, 2027, 1, 'monthly', 'vyzva_nulove', null, $input);
+        self::assertSame($expected, (string) (new \SimpleXMLElement($result['xml']))->DPHKH1->VetaD['c_jed_vyzvy']);
+    }
+
+    /** @return iterable<string, array{string, ?string}> */
+    public static function noticeReferences(): iterable
+    {
+        $canonical = '12345678/25/1234-12345-123456';
+        yield 'kanonický tvar' => [$canonical, $canonical];
+        yield 'mezery kolem oddělovačů' => ['12345678 / 25 / 1234 - 12345 - 123456', $canonical];
+        yield 'krátká pomlčka' => ["12345678/25/1234\u{2013}12345\u{2013}123456", $canonical];
+        yield 'dlouhá pomlčka a minus' => ["12345678/25/1234\u{2014}12345\u{2212}123456", $canonical];
+        yield 'nedělitelný spojovník a mezera' => ["\u{00A0}12345678/25/1234\u{2011}12345\u{00A0}\u{2011} 123456", $canonical];
+        yield 'samé pomlčky' => ['12345678-25-1234-12345-123456', $canonical];
+        yield 'mezery místo oddělovačů' => ['12345678 25 1234 12345 123456', $canonical];
+        yield 'číslice s mezerami uvnitř' => ['1234 5678 25 1234 12345 123456', $canonical];
+        yield 'samé číslice' => ['1234567825123412345123456', $canonical];
+        yield 'neviditelný znak z PDF' => ["12345678/25/\u{200B}1234-12345-123456", $canonical];
+        yield 'kratší první část' => ['1234567 / 25 / 1234 - 12345 - 123456', '1234567/25/1234-12345-123456'];
+        yield 'chybějící část' => ['12345678/25/1234-12345', null];
+        yield 'krátká poslední část' => ['12345678/25/1234-12345-12345', null];
+        yield 'posunuté oddělovače' => ['1234567/825/1234-12345-123456', null];
+        yield 'písmena' => ['12345678/25/1234-12345-12345A', null];
+        yield 'jiný oddělovač' => ['12345678.25.1234.12345.123456', null];
     }
 
     /** @return array<string, array<string,mixed>> */
