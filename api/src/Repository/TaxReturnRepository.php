@@ -388,6 +388,18 @@ final class TaxReturnRepository
     }
 
     /**
+     * Naposledy stanovená daňová ztráta DPPO (ř. 220 posledního finálního přiznání, absolutně)
+     * pro IV. oddíl dodatečného přiznání; 0 = přiznání bez ztráty, null = žádné finální.
+     */
+    public function findLastKnownLoss(int $supplierId, int $year): ?float
+    {
+        $row = $this->lastFinalizedComputed($supplierId, $year, 'po');
+        $summary = $row === null ? [] : (array) ($row['computed']['computed']['summary'] ?? []);
+        $base = $summary['base_after_partners'] ?? $summary['base'] ?? null;
+        return $base === null ? null : round(max(0.0, -(float) $base), 2);
+    }
+
+    /**
      * Posouzení posledního finalizovaného DPPO proti aktuálnímu účetnictví
      * ({@see \MyInvoice\Service\Tax\Return\DppoBooksFingerprint::assess()}); null = žádné
      * finalizované přiznání. Průvodce uzávěrkou z něj ukazuje drobný rozdíl VH, který daň nemění.

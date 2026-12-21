@@ -35,8 +35,8 @@ final class DppoEpoXmlParser
     private const EXTRA_LABELS = [
         'kc_ii_220' => 'Základ daně před odečtem ztráty a darů (ř. 220)',
         'kc_ii270_280' => 'Sazba daně v % (ř. 280)',
-        'kc_ii320_330' => 'Daň dle sazby na ř. 220 (ř. 330, kontrolní vazba na ř. 290)',
-        'kc_ii80_70' => 'Souhrn částek zvyšujících výsledek hospodaření (ř. 70)',
+        'kc_ii320_330' => 'Daň po zápočtu (ř. 330 = ř. 310 − ř. 320)',
+        'kc_ii_332' => 'Sazba daně pro samostatný základ v % (ř. 332)',
     ];
 
     /**
@@ -45,10 +45,11 @@ final class DppoEpoXmlParser
      *   typ_zo:string, zdobd_od:?string, zdobd_do:?string,
      *   supplier: array{ic:string,dic:string,name:string},
      *   lines: array<int,float>, extra: array<string,array{value:float,label:string}>,
-     *   rate_pct: ?float, amendment: array{kc_dppiv1:?float,kc_dppiv2:?float,kc_dppiv3:?float,d_zjist:string},
+     *   rate_pct: ?float, amendment: array{kc_dppiv1:?float,kc_dppiv2:?float,kc_dppiv3:?float,kc_dppiv4:?float,kc_dppiv5:?float,kc_dppiv6:?float,d_zjist:string},
      *   advances_paid: ?float, credits: array{kc_dpp_f1:?float,kc_dpp_f2:?float,kc_dpp_f3:?float},
      *   appendix: array<int,list<string>>, table_b: array<string,int>,
      *   deductions: array<string,list<array<string,int|string|null>>>,
+     *   foreign_tax: array{foreign_tax_full:int,foreign_tax_states:list<array{country:string,tax:int,income:int,expenses:int}>},
      * }
      */
     public function parse(string $xml): array
@@ -134,9 +135,9 @@ final class DppoEpoXmlParser
             ? (float) $vetaO->getAttribute('kc_ii270_280')
             : null;
 
-        $amendment = ['kc_dppiv1' => null, 'kc_dppiv2' => null, 'kc_dppiv3' => null, 'd_zjist' => ''];
+        $amendment = ['kc_dppiv1' => null, 'kc_dppiv2' => null, 'kc_dppiv3' => null, 'kc_dppiv4' => null, 'kc_dppiv5' => null, 'kc_dppiv6' => null, 'd_zjist' => ''];
         if (in_array($forma, ['D', 'E'], true)) {
-            foreach (['kc_dppiv1', 'kc_dppiv2', 'kc_dppiv3'] as $k) {
+            foreach (['kc_dppiv1', 'kc_dppiv2', 'kc_dppiv3', 'kc_dppiv4', 'kc_dppiv5', 'kc_dppiv6'] as $k) {
                 if ($vetaD->hasAttribute($k) && is_numeric($vetaD->getAttribute($k))) {
                     $amendment[$k] = (float) $vetaD->getAttribute($k);
                 }
@@ -196,6 +197,29 @@ final class DppoEpoXmlParser
             'appendix' => $appendix,
             'table_b' => $tableB,
             'deductions' => self::deductionDetails($root),
+            'foreign_tax' => self::foreignTax($root),
+        ];
+    }
+
+    /**
+     * Zápočet daně zaplacené v zahraničí: tabulka I (VetaN) a její samostatné přílohy (VetaZ).
+     *
+     * @return array{foreign_tax_full:int,foreign_tax_states:list<array{country:string,tax:int,income:int,expenses:int}>}
+     */
+    public static function foreignTax(\DOMElement $form): array
+    {
+        $states = [];
+        foreach ($form->getElementsByTagName('VetaZ') as $state) {
+            $states[] = [
+                'country' => strtoupper(trim($state->getAttribute('zvl_pr_i_k_stat'))),
+                'tax' => (int) $state->getAttribute('zvl_pr_i_r3'),
+                'income' => (int) $state->getAttribute('zvl_pr_i_r4'),
+                'expenses' => (int) $state->getAttribute('zvl_pr_i_r5'),
+            ];
+        }
+        return [
+            'foreign_tax_full' => (int) ($form->getElementsByTagName('VetaN')->item(0)?->getAttribute('pr1i_1') ?? 0),
+            'foreign_tax_states' => $states,
         ];
     }
 

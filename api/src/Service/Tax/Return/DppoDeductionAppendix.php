@@ -105,15 +105,9 @@ final class DppoDeductionAppendix
     {
         $rows = $calc['deductions']['rnd_group'] ?? [];
         if (!$rows) return [];
-        $countries = [];
-        $source = dirname(__DIR__, 4) . '/resources/ciselniky/zeme.txt';
-        foreach (file($source, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
-            [, $from, $to, $country] = explode('|', $line, 5);
-            if ($from <= $endsOn && ($to === '' || $to >= $endsOn)) $countries[$country] = true;
-        }
         $elements = [];
         foreach ($rows as $row) {
-            if (!isset($countries[$row['country']])) self::error('Ověřte kód státu ovládající osoby podle číselníku zemí EPO ke konci období.');
+            if (!EpoCountryCodebook::isValid($row['country'], $endsOn)) self::error('Ověřte kód státu ovládající osoby podle číselníku zemí EPO ke konci období.');
             if ($row['identifier'] === '') $warnings[] = 'U ovládající osoby ' . $row['name'] . ' doplňte identifikační číslo, bylo-li přiděleno.';
             if ($code !== 'dppd10') self::error('Údaje o odpočtovém celku patří do formuláře DPPD10.');
             $element = $dom->createElement('VetaJA');

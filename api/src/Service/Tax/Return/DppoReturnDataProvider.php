@@ -549,16 +549,6 @@ final class DppoReturnDataProvider
     }
 
     /**
-     * Σ nákladů na účtech s tax_deductibility='non_deductible' (§25 ZDP). Vylučuje
-     * uzávěrkové zápisy (jinak by převod nákladů na 710 sumu vynuloval) i 59x (daň
-     * z příjmů je z VH vyloučena, přidávat ji do ř.40 by ji do základu započetlo dvakrát).
-     */
-    private function nonDeductibleCosts(int $supplierId, string $startsOn, string $endsOn): float
-    {
-        return $this->nonDeductibleCostsService->sum($supplierId, $startsOn, $endsOn);
-    }
-
-    /**
      * Uplatněné DAŇOVÉ odpisy za rok rozpadlé podle přílohy č. 1 II. oddílu, tabulka B
      * (řádek karty určuje {@see tableBRow()}). `unclassified` = daňové odpisy hmotného
      * majetku bez odpisové skupiny na kartě — do tabulky B se promítnout nedají, builder

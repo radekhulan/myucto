@@ -15,8 +15,8 @@ use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
  * z deníku, osnovy a karet majetku. Z účetnictví ale neplynou úpravy, které účetní
  * zadala do přiznání ručně. Ty se převezmou jako ruční položky přiznání:
  *
- * - zvyšující: ř. 20, 30, 61, 62 a část ř. 40, kterou výpočet z účetnictví nepokryje;
- * - snižující: ř. 100-162 kromě ř. 150, z ř. 160 jen část nad rozdíl ZC z karet majetku,
+ * - zvyšující: ř. 20, 30, 61, 62, 65 a část ř. 40, kterou výpočet z účetnictví nepokryje;
+ * - snižující: ř. 100-165 kromě ř. 150, z ř. 160 jen část nad rozdíl ZC z karet majetku,
  *   z ř. 112 jen část nad rozpuštění nedaňových rezerv a OP z deníku;
  *   ř. 112 je u zdroje, který ho používá pro paušální výdaj na dopravu (§ 24 odst. 2
  *   písm. zt), paušálem i s odpovídajícím vrácením PHM na ř. 40;
@@ -31,10 +31,10 @@ use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
 final class FiledDppoInputs
 {
     /** Řádky zvyšující základ, které se přebírají celé (ř. 40 jen z části, viz build()). */
-    public const INCREASE_LINES = [20, 30, 61, 62];
+    public const INCREASE_LINES = [20, 30, 61, 62, 65];
 
     /** Řádky snižující základ, které se přebírají; ř. 150 (odpisy) spočte MyÚčto z karet. */
-    public const DECREASE_LINES = [100, 101, 109, 110, 111, 112, 120, 130, 140, 160, 161, 162];
+    public const DECREASE_LINES = [100, 101, 109, 110, 111, 112, 120, 130, 140, 160, 161, 162, 165];
 
     public const TRAVEL_LINE = 112;
 

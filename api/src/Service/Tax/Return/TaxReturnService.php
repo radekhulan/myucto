@@ -173,6 +173,9 @@ final class TaxReturnService
             'last_known_tax_suggested' => $variant === 'dodatecne'
                 ? $this->returns->findLastKnownTax($supplierId, $year, $type, false)
                 : null,
+            'last_known_loss_suggested' => $variant === 'dodatecne' && $type === 'po'
+                ? $this->returns->findLastKnownLoss($supplierId, $year)
+                : null,
             // Finalizované DPPO: odpovídá účetnictví období ještě stavu při finalizaci?
             // null = nelze posoudit (koncept, DPFO, finalizace bez otisku i bez uloženého VH).
             // Důvod a u přiznání bez otisku rozdíl VH viz books_current_reason / books_vh.
@@ -1697,7 +1700,7 @@ final class TaxReturnService
             $meta['duvod'] = (string) $amend['reason'];
         }
         if ($type === 'po') {
-            // V. oddíl DPPDP9: iv1 = nově zjištěná daň (ř.340), iv2 = poslední známá,
+            // IV. oddíl DPPDP9: iv1 = nově zjištěná daň (ř.340), iv2 = poslední známá,
             // iv3 = rozdíl. Celá čísla Kč. iv3 se odvozuje AŽ z zaokrouhlených iv1/iv2,
             // aby platila cross-kontrola EPO iv3 = iv1 − iv2 (žádný drift o 1 Kč z haléřů).
             $iv1 = (int) round((float) ($amend['new_tax'] ?? 0));
@@ -1705,6 +1708,14 @@ final class TaxReturnService
             $meta['kc_dppiv1'] = $iv1;
             $meta['kc_dppiv2'] = $iv2;
             $meta['kc_dppiv3'] = $iv1 - $iv2;
+            // Ř. 4 až 6: daňová ztráta v absolutních hodnotách, jen s věcnou náplní.
+            $iv4 = (int) round((float) ($amend['new_loss'] ?? 0));
+            $iv5 = (int) round((float) ($amend['last_known_loss'] ?? 0));
+            if ($iv4 > 0 || $iv5 > 0) {
+                $meta['kc_dppiv4'] = $iv4;
+                $meta['kc_dppiv5'] = $iv5;
+                $meta['kc_dppiv6'] = $iv4 - $iv5;
+            }
         }
         return $meta;
     }
@@ -2291,6 +2302,7 @@ final class TaxReturnService
                 'period' => $data['period'],
                 'vh' => $data['vh'],
                 'non_deductible_costs' => $data['non_deductible_costs'],
+                ...isset($data['non_deductible_groups']) ? ['non_deductible_groups' => $data['non_deductible_groups']] : [],
                 'depreciation' => $data['depreciation'],
                 'depreciation_warnings' => $data['depreciation_warnings'] ?? [],
                 'disposal_nondeductible_residual' => $data['disposal_nondeductible_residual'],
@@ -2407,7 +2419,8 @@ final class TaxReturnService
 
         // Dodatečné přiznání — rozdílový blok vůči poslední známé dani.
         if ($variant === 'dodatecne') {
-            $amend = $this->amendmentBlock($supplierId, $year, $type, $inputs, $newTax);
+            $base220 = (float) ($result['summary']['base_after_partners'] ?? $result['summary']['base'] ?? 0);
+            $amend = $this->amendmentBlock($supplierId, $year, $type, $inputs, $newTax, $type === 'po' ? max(0.0, -$base220) : null);
             $result['amendment'] = $amend;
             if (!empty($amend['warnings'])) {
                 $warnings = array_merge($warnings, $amend['warnings']);
@@ -2420,11 +2433,14 @@ final class TaxReturnService
     /**
      * Rozdílový blok dodatečného přiznání: poslední známá daň (ruční vstup má přednost,
      * jinak z předchozího finalizovaného řádného/opravného), nově zjištěná daň, rozdíl.
+     * U DPPO totéž pro daňovou ztrátu (IV. oddíl ř. 4 až 6).
      *
      * @param array<string,mixed> $inputs
-     * @return array{new_tax:float,last_known_tax:float,tax_difference:float,d_zjist:string,reason:string,warnings:list<string>}
+     * @param ?float $newLoss daňová ztráta z ř. 220 v absolutní hodnotě; null = DPFO
+     * @return array{new_tax:float,last_known_tax:float,tax_difference:float,d_zjist:string,reason:string,warnings:list<string>,
+     *   new_loss?:float,last_known_loss?:float,loss_difference?:float}
      */
-    private function amendmentBlock(int $supplierId, int $year, string $type, array $inputs, float $newTax): array
+    private function amendmentBlock(int $supplierId, int $year, string $type, array $inputs, float $newTax, ?float $newLoss): array
     {
         $warnings = [];
         $manualLast = isset($inputs['last_known_tax']) ? (float) $inputs['last_known_tax'] : null;
@@ -2438,11 +2454,24 @@ final class TaxReturnService
         $newTax = round($newTax, 2);
         $lastKnown = round($lastKnown, 2);
         $diff = round($newTax - $lastKnown, 2);
+        $loss = [];
+        $lossDiff = 0.0;
+        if ($newLoss !== null) {
+            $lastLoss = round(isset($inputs['last_known_loss'])
+                ? (float) $inputs['last_known_loss']
+                : ($this->returns->findLastKnownLoss($supplierId, $year) ?? 0.0), 2);
+            $lossDiff = round($newLoss - $lastLoss, 2);
+            $loss = ['new_loss' => round($newLoss, 2), 'last_known_loss' => $lastLoss, 'loss_difference' => $lossDiff];
+            if ($lossDiff > 0) {
+                $warnings[] = 'Dodatečné přiznání na vyšší daňovou ztrátu (rozdíl ' . number_format($lossDiff, 0, ',', ' ')
+                    . ' Kč) — lze podat jen za podmínek § 141 odst. 2 daňového řádu.';
+            }
+        }
         if ($diff < 0) {
             $warnings[] = 'Dodatečné přiznání na nižší daň (rozdíl ' . number_format($diff, 0, ',', ' ')
                 . ' Kč) — lze podat jen za podmínek § 141 odst. 2 daňového řádu.';
-        } elseif ($diff === 0.0) {
-            $warnings[] = 'Dodatečné přiznání nemění poslední známou daň (rozdíl 0 Kč) — bez rozdílu '
+        } elseif ($diff === 0.0 && $lossDiff === 0.0) {
+            $warnings[] = 'Dodatečné přiznání nemění poslední známou daň' . ($loss !== [] ? ' ani ztrátu' : '') . ' (rozdíl 0 Kč) — bez rozdílu '
                 . 'není důvod k podání dodatečného přiznání; ověřte vstupy.';
         }
         $dZjist = $this->date($inputs['d_zjist'] ?? '');
@@ -2456,7 +2485,7 @@ final class TaxReturnService
             'd_zjist' => $dZjist,
             'reason' => $this->text($inputs['amend_reason'] ?? '', 2000),
             'warnings' => $warnings,
-        ];
+        ] + $loss;
     }
 
     /**
@@ -2506,6 +2535,7 @@ final class TaxReturnService
             $out['rnd_deduction'] = $this->money($inputs['rnd_deduction'] ?? 0);
             $out['education_deduction'] = $this->money($inputs['education_deduction'] ?? 0);
             $out += DppoDeductionAppendix::inputs($inputs);
+            $out += DppoForeignIncome::inputs($inputs);
             $out['disabled_employees_avg'] = max(0.0, (float) ($inputs['disabled_employees_avg'] ?? 0));
             $out['disabled_employees_severe_avg'] = max(0.0, (float) ($inputs['disabled_employees_severe_avg'] ?? 0));
             // § 35 odst. 4 — sleva za zastavenou exekuci (ř. 3 tabulky H, `kc_dpp_f3`).
@@ -2597,6 +2627,9 @@ final class TaxReturnService
         if ($variant === 'dodatecne') {
             if (isset($inputs['last_known_tax']) && $inputs['last_known_tax'] !== '' && $inputs['last_known_tax'] !== null) {
                 $out['last_known_tax'] = $this->money($inputs['last_known_tax']);
+            }
+            if ($type === 'po' && isset($inputs['last_known_loss']) && $inputs['last_known_loss'] !== '') {
+                $out['last_known_loss'] = $this->money($inputs['last_known_loss']);
             }
             $out['d_zjist'] = $this->date($inputs['d_zjist'] ?? '');
         }
