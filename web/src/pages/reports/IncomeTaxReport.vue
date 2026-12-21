@@ -15,6 +15,7 @@ import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { useAuthStore } from '@/stores/auth'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DppoDeductions from '@/components/tax/DppoDeductions.vue'
+import DppoForeignIncome from '@/components/tax/DppoForeignIncome.vue'
 import TaxLossLedger from '@/components/tax/TaxLossLedger.vue'
 import ClosingEntriesMisclassified from '@/components/accounting/ClosingEntriesMisclassified.vue'
 import { taxApi, type TaxProfile, type TaxActivity, type TaxChild, type SpouseClaim, type OsvcMonth, type TaxFamilyIdentity, type TaxFamilyReveal } from '@/api/tax'
@@ -270,6 +271,9 @@ function blankInputs(): Record<string, any> {
       disabled_employees_avg: 0, disabled_employees_severe_avg: 0,
       // § 35/4 — sleva za zastavenou exekuci (ř. 3 tabulky H přílohy č. 1 II. oddílu).
       stopped_execution_credit: 0,
+      // Zahraniční příjmy (ř. 210, 320) a samostatný základ daně (ř. 331 až 335).
+      foreign_exempt_items: [], foreign_tax_full: 0, foreign_tax_states: [], separate_base_items: [],
+      last_known_loss: null,
       partner_education: null, partner_rnd: null, partner_credits: null,
       // Komanditní společnost: podíl komplementářů na zisku v % (ř. 201), null = zákonná polovina.
       general_partner_share_pct: null,
@@ -312,6 +316,10 @@ function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | n
   }
   if (variant.value === 'dodatecne' && merged.last_known_tax == null && suggestedTax != null) {
     merged.last_known_tax = suggestedTax
+  }
+  const suggestedLoss = state.value?.last_known_loss_suggested
+  if (type.value === 'po' && variant.value === 'dodatecne' && merged.last_known_loss == null && suggestedLoss != null) {
+    merged.last_known_loss = suggestedLoss
   }
   for (const k of Object.keys(inputs)) delete inputs[k]
   if (state.value?.podklady.accounting_decree === '504') { merged.nonprofit = JSON.parse(JSON.stringify(loaded.nonprofit ?? {})); merged.puz_to_registry = false }
@@ -872,8 +880,8 @@ const proposedScalars = computed<Array<{ key: string; value: number }>>(() => {
     .filter(([key]) => Number(p[key] ?? 0) > 0)
     .map(([key, label]) => ({ key: label, value: Number(p[key]) }))
 })
-const INCREASE_ITEM_LINES = [20, 30, 40, 61]
-const DECREASE_ITEM_LINES = [100, 101, 109, 110, 111, 112, 120, 130, 140, 160, 161]
+const INCREASE_ITEM_LINES = [20, 30, 40, 61, 65]
+const DECREASE_ITEM_LINES = [100, 101, 109, 110, 111, 112, 120, 130, 140, 160, 161, 165]
 const filedSource = computed(() => {
   const src = (inputs as Record<string, unknown>).filed_source
   return src && typeof src === 'object' ? (src as { forma?: string; imported_at?: string }) : null
@@ -920,6 +928,18 @@ function addItem(list: ItemList) {
 }
 function removeItem(list: ItemList, i: number | string) {
   inputs[list].splice(Number(i), 1)
+}
+
+type DecreaseItem = { text: string; amount: number; kind?: string; line?: number }
+const line130 = computed(() => ((inputs.manual_decrease_items ?? []) as DecreaseItem[])
+  .filter(item => item.line === 130).reduce((sum, item) => sum + Number(item.amount || 0), 0))
+/** Příjmy samostatného základu vyjme z obecného základu jednou položkou na ř. 130. */
+function setLine130(amount: number) {
+  const items = (inputs.manual_decrease_items ?? []) as DecreaseItem[]
+  const first = items.find(item => item.line === 130)
+  inputs.manual_decrease_items = items.filter(item => item.line !== 130 || item === first)
+  if (first) first.amount = amount
+  else inputs.manual_decrease_items.push({ text: t('taxReturn.foreign.line130_text'), amount, kind: '', line: 130 })
 }
 
 const actions = computed<ActionItem[]>(() => {
@@ -1453,6 +1473,10 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <button type="button" @click="removeItem('manual_decrease_items', i)" class="text-danger-500 text-sm px-2">×</button>
               </div>
             </div>
+            <DppoForeignIncome v-if="state?.podklady.accounting_decree !== '504' && computed_?.summary?.partnership !== 'vos'"
+              v-model:exempt="inputs.foreign_exempt_items" v-model:states="inputs.foreign_tax_states"
+              v-model:separate="inputs.separate_base_items" v-model:full="inputs.foreign_tax_full"
+              :line130="line130" @line130="setLine130" />
           </template>
           <template v-else>
             <div class="bg-surface border border-neutral-200 rounded-lg p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1598,6 +1622,9 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           <div v-if="variant === 'dodatecne'" class="bg-surface border border-neutral-200 rounded-lg p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
             <label class="text-sm">{{ t('taxReturn.last_known_tax') }}
               <input type="number" v-model.number="inputs.last_known_tax" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
+            <label v-if="type === 'po'" class="text-sm">{{ t('taxReturn.last_known_loss') }}
+              <input type="number" min="0" v-model.number="inputs.last_known_loss" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" data-testid="last-known-loss" />
+              <span class="block text-[11px] text-neutral-400 mt-0.5">{{ t('taxReturn.last_known_loss_hint') }}</span></label>
             <label class="text-sm">{{ t('taxReturn.d_zjist') }}
               <DateInput v-model="inputs.d_zjist" class="mt-1 w-full h-9 px-2 border border-neutral-300 rounded-md" /></label>
             <label class="block text-sm md:col-span-2">{{ t('taxReturn.amend_reason') }}
@@ -1663,6 +1690,35 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
           </table>
         </div>
         <p class="text-xs text-neutral-500">{{ t('taxReturn.vh_realtime_note') }}</p>
+
+        <div v-if="computed_?.table_a?.length" class="bg-surface border border-neutral-200 rounded-lg p-4" data-testid="dppo-table-a">
+          <div class="text-sm font-semibold mb-2">{{ t('taxReturn.table_a_title') }}</div>
+          <div v-for="(row, index) in computed_.table_a" :key="index" class="flex justify-between gap-3 py-0.5 text-sm">
+            <span>{{ row.name }}</span><span class="font-mono whitespace-nowrap">{{ formatMoney(row.amount, 'CZK') }}</span>
+          </div>
+        </div>
+
+        <div v-if="computed_?.foreign_tax_credit" class="bg-surface border border-neutral-200 rounded-lg p-4 overflow-x-auto" data-testid="dppo-foreign-credit">
+          <div class="text-sm font-semibold mb-2">{{ t('taxReturn.foreign.table_title') }}</div>
+          <table v-if="computed_.foreign_tax_credit.states.length" class="w-full text-sm">
+            <thead><tr class="text-left text-neutral-500 text-xs">
+              <th class="py-1">{{ t('taxReturn.foreign.country') }}</th>
+              <th class="px-3 text-right">{{ t('taxReturn.foreign.net') }}</th>
+              <th class="px-3 text-right">{{ t('taxReturn.foreign.credit_tax') }}</th>
+              <th class="text-right">{{ t('taxReturn.foreign.credited') }}</th>
+            </tr></thead>
+            <tbody>
+              <tr v-for="row in computed_.foreign_tax_credit.states" :key="row.country" class="border-t border-neutral-100">
+                <td class="py-1">{{ row.country }}</td>
+                <td class="px-3 text-right font-mono whitespace-nowrap">{{ formatMoney(row.net, 'CZK') }}</td>
+                <td class="px-3 text-right font-mono whitespace-nowrap">{{ formatMoney(row.tax, 'CZK') }}</td>
+                <td class="text-right font-mono whitespace-nowrap">{{ formatMoney(row.credit ?? 0, 'CZK') }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-if="computed_.foreign_tax_credit.full" class="mt-2 text-sm">{{ t('taxReturn.foreign.full') }}: <span class="font-mono">{{ formatMoney(computed_.foreign_tax_credit.full, 'CZK') }}</span></p>
+          <p v-if="computed_.foreign_tax_credit.unused" class="mt-2 text-xs text-neutral-500">{{ t('taxReturn.foreign.unused', { amount: formatMoney(computed_.foreign_tax_credit.unused, 'CZK') }) }}</p>
+        </div>
 
         <div v-if="type === 'po' && !isFinal && projectionWarnings.length" class="bg-warning-50 border border-warning-500/40 rounded-md p-3 text-sm text-warning-700" data-test="projection-warnings">
           <strong>{{ t('taxReturn.projection_incomplete') }}</strong>
@@ -1739,6 +1795,20 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 {{ computed_.amendment.tax_difference >= 0 ? '+' : '' }}{{ formatMoney(computed_.amendment.tax_difference, 'CZK') }}
               </div>
             </div>
+            <template v-if="computed_.amendment.new_loss || computed_.amendment.last_known_loss">
+              <div>
+                <div class="text-xs uppercase text-neutral-500">{{ t('taxReturn.amendment_new_loss') }}</div>
+                <div class="font-mono font-semibold">{{ formatMoney(computed_.amendment.new_loss ?? 0, 'CZK') }}</div>
+              </div>
+              <div>
+                <div class="text-xs uppercase text-neutral-500">{{ t('taxReturn.last_known_loss') }}</div>
+                <div class="font-mono font-semibold">{{ formatMoney(computed_.amendment.last_known_loss ?? 0, 'CZK') }}</div>
+              </div>
+              <div>
+                <div class="text-xs uppercase text-neutral-500">{{ t('taxReturn.amendment_difference') }}</div>
+                <div class="font-mono font-semibold">{{ (computed_.amendment.loss_difference ?? 0) >= 0 ? '+' : '' }}{{ formatMoney(computed_.amendment.loss_difference ?? 0, 'CZK') }}</div>
+              </div>
+            </template>
           </div>
         </div>
       </section>
@@ -1934,6 +2004,20 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   <div class="text-xs uppercase text-neutral-500">{{ t('taxReturn.amendment_difference') }}</div>
                   <div class="font-mono font-semibold">{{ formatMoney(reconcileResult.amendment.kc_dppiv3 ?? 0, 'CZK') }}</div>
                 </div>
+                <template v-if="reconcileResult.amendment.kc_dppiv4 || reconcileResult.amendment.kc_dppiv5">
+                  <div>
+                    <div class="text-xs uppercase text-neutral-500">{{ t('taxReturn.amendment_new_loss') }}</div>
+                    <div class="font-mono font-semibold">{{ formatMoney(reconcileResult.amendment.kc_dppiv4 ?? 0, 'CZK') }}</div>
+                  </div>
+                  <div>
+                    <div class="text-xs uppercase text-neutral-500">{{ t('taxReturn.last_known_loss') }}</div>
+                    <div class="font-mono font-semibold">{{ formatMoney(reconcileResult.amendment.kc_dppiv5 ?? 0, 'CZK') }}</div>
+                  </div>
+                  <div>
+                    <div class="text-xs uppercase text-neutral-500">{{ t('taxReturn.amendment_difference') }}</div>
+                    <div class="font-mono font-semibold">{{ formatMoney(reconcileResult.amendment.kc_dppiv6 ?? 0, 'CZK') }}</div>
+                  </div>
+                </template>
               </div>
             </div>
           </template>

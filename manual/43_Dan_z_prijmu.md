@@ -341,17 +341,48 @@ připomene doplnit je ručně v EPO.
 
 #### Paušální výdaj na dopravu (§ 24/2/zt, DPPO)
 
-U volných položek § 23 lze zaškrtnout **Paušál na dopravu**. Označená položka (paušální výdaj
-i odpovídající add-back PHM) se vykáže na **ř. 40**, resp. **112/170** místo obecného ř. 62/162;
-základ daně se tím nemění, jde jen o zařazení na správný řádek. Bez zaškrtnutí se systém pokusí
-paušál rozpoznat z textu položky, a když si není jistý, upozorní na to.
+U volných položek § 23 lze zaškrtnout **Paušál na dopravu**. Zvyšující položka (náklady na
+pohonné hmoty a parkovné, které paušál nahrazuje) se vykáže na **ř. 40**, snižující položka
+(paušální výdaj) na **ř. 162** a její text jde do zvláštní přílohy. Vyberete-li u snižující
+položky jiný řádek, platí váš výběr. Bez zaškrtnutí se systém pokusí paušál rozpoznat z textu
+položky, a když si není jistý, upozorní na to.
 
 #### Řádek přiznání u ručních položek (DPPO)
 
 Každé volné položce § 23 lze vybrat **řádek přiznání**, na kterém se vykáže: zvyšující ř. 20, 30,
-40 nebo 61, snižující ř. 100, 101, 109 až 112, 120, 130, 140, 160 nebo 161. Bez volby jde položka
+40, 61 nebo 65, snižující ř. 100, 101, 109 až 112, 120, 130, 140, 160, 161 nebo 165. Bez volby jde položka
 na obecný ř. 62, resp. 162. Základ daně se volbou nemění, mění se jen řádek v přiznání a v XML.
-U ř. 20, 30, 109 až 112 a 140 se text položky přenese i do zvláštní přílohy k řádku.
+U ř. 20, 30, 109 až 112, 140, 160 a 162 se text položky přenese i do zvláštní přílohy k řádku.
+
+**Ř. 65 a 165** jsou pro nerealizované kurzové rozdíly, které firma vylučuje ze základu daně
+(§ 23i ZDP). Režim platí pro zdaňovací období započatá od 1. 1. 2024 a předpokládá oznámení
+finančnímu úřadu. Částky aplikace nepočítá, zadáte je ručními položkami.
+
+#### Zahraniční příjmy a samostatný základ daně (DPPO)
+
+Oddíl **Zahraniční příjmy a samostatný základ daně** v kartě **Úpravy a odpočty** vyplňte jen
+tehdy, když firma měla příjmy ze zahraničí. Způsob zamezení dvojího zdanění určuje smlouva
+s daným státem, z účetnictví ho poznat nelze. Částky se zadávají v celých korunách a stát
+vyberete ze seznamu.
+
+<!-- cols: 34 66 -->
+| Část | Co se z ní vyplní |
+|---|---|
+| Samostatný základ daně 15 % | Podíly na zisku, vypořádací podíly a obdobné příjmy podle § 20b ZDP před zdaněním. Základ po odečtení nabývací ceny se zaokrouhlí na tisíce dolů (ř. 331), daň 15 % je na ř. 333, zápočet zahraniční daně na ř. 334 a výsledek na ř. 335. |
+| Příjmy s metodou vynětí | Vyňatý základ daně nebo ztráta po státech (ř. 210). O tuto částku se základ na ř. 220 sníží, u ztráty zvýší. |
+| Zápočet daně zaplacené v zahraničí | Daň k úplnému zápočtu a prostý zápočet po státech (ř. 320, tabulka I a její samostatné přílohy). |
+
+Příjmy v samostatném základu bývají i ve výsledku hospodaření. Tlačítko **Doplnit na ř. 130**
+je vyjme z obecného základu, jinak by se zdanily dvakrát. Když se ř. 130 a součet příjmů liší,
+přiznání na to upozorní.
+
+U **prostého zápočtu** zadejte za každý stát hrubé příjmy, související výdaje a zaplacenou daň.
+Započíst lze nejvýš daň na ř. 310 v poměru, v jakém je základ ze zahraničí k ř. 220, a to za
+každý stát zvlášť (§ 38f ZDP). Náhled ukáže započtenou i nezapočtenou část. Při daňové ztrátě
+se zahraniční daň nezapočítává.
+
+Daň ze samostatného základu se platí i při ztrátě z běžné činnosti. Do **záloh** na další
+období se nepočítá (ř. 360). U v.o.s. a organizací podle vyhlášky 504/2002 Sb. se oddíl nezobrazuje.
 
 #### Daňové ztráty (§ 34)
 
@@ -583,6 +614,13 @@ minus počáteční daňový stav. U odpisovaného majetku bez jakékoli daňov�
 daňová ZC **neznámá**: přiznání rozdíl nedopočítá, podklady na to upozorní a rozdíl
 zadáte ruční položkou. Základ se před sazbou zaokrouhluje dolů na celé tisíce
 Kč; jednotlivé zálohy na další období se zaokrouhlují nahoru na celé stokoruny.
+
+**Tabulku A** přílohy č. 1 II. oddílu aplikace vyplní sama: ř. 40 rozepíše podle účtových skupin
+nedaňových nákladů a připojí ruční položky zařazené na ř. 40. Součet tabulky se vždy rovná
+ř. 40. U organizace podle vyhlášky 504/2002 Sb. nese tabulka jeden souhrnný řádek.
+
+Daň **do 200 Kč** včetně se neplatí (§ 38b ZDP). Přiznání ji na ř. 340 uvede, doplatek ale bude
+nulový a zaplacené zálohy se vrátí celé.
 
 Každý řádek přiznání se vyplňuje v celých korunách. Částka z účetnictví se zaokrouhlí
 matematicky a součtové řádky (70, 170, 200 a navazující) jsou součtem už
@@ -847,8 +885,13 @@ záznam za totéž období.
 **Poslední známá daň** se odvozuje z **naposledy pravomocně stanovené daně** (§ 141 odst. 1 DŘ) -
 tedy z posledního finalizovaného přiznání v řetězu **řádné → opravné → dodatečné č. 1 → č. 2 → ...**
 Systém ji u nového dodatečného předvyplní (lze ručně přepsat); rozdíl proti nově zjištěné dani se
-promítne do V. oddílu formuláře (u DPPO řádky iv1/iv2/iv3). Dodatečné přiznání č. N tedy vždy
-navazuje na to předchozí, ne na řádné.
+promítne do formuláře. Dodatečné přiznání č. N tedy vždy navazuje na to předchozí, ne na řádné.
+
+U **DPPO** se vyplní celý IV. oddíl: poslední známá a nově zjištěná daň s rozdílem (ř. 1 až 3)
+a poslední známá a nově zjištěná **daňová ztráta** s rozdílem (ř. 4 až 6). Poslední známou
+ztrátu aplikace předvyplní z předchozího přiznání, lze ji přepsat. Dodatečné přiznání tak
+podáte i tehdy, když se mění jen ztráta. **Důvody podání** se přenesou do zvláštní přílohy XML.
+V. oddíl a žádost o vrácení přeplatku se u dodatečného přiznání nevyplňují.
 
 ### 43.11.14 Převzetí podaného DPPO do vstupů přiznání
 
@@ -863,10 +906,12 @@ Firma převedená z jiného programu nebo od účetní kanceláře má podaná p
 ale v MyÚčtu jen účetnictví. Tlačítko **Náhled převzetí do vstupů** ve stejném bloku převezme
 z podaného XML údaje, které z účetnictví neplynou:
 
-- úpravy základu na jejich řádcích (ř. 20, 30, 61, 62, 100 až 162 kromě ř. 150), texty ze
+- úpravy základu na jejich řádcích (ř. 20, 30, 61, 62, 65, 100 až 165 kromě ř. 150), texty ze
   zvláštní přílohy podání, když ji podání má;
 - z ř. 40 a ř. 160 jen část nad to, co MyÚčto spočte samo (nedaňové účty, rozdíl zůstatkových
   cen vyřazeného majetku);
+- zápočet daně zaplacené v zahraničí z tabulky I; vyňaté příjmy (ř. 210) a samostatný základ
+  daně (ř. 331) podání po jednotlivých příjmech nenese, aplikace na ně upozorní a doplníte je ručně;
 - odečet ztráty (ř. 230), odečty § 34 odst. 4 (ř. 242, 243), dary (ř. 260), slevy § 35 z tabulky H
   a zaplacené zálohy.
 
@@ -1090,8 +1135,9 @@ ještě před podáním.
 | Atypické zdaňovací období | Přiznání se nevydá, pokud období neodpovídá kalendářnímu ani hospodářskému roku, nebo je delší než dvanáct měsíců. **Hospodářský rok podporovaný je** - jen na něj upozorní, protože lhůty, zálohy a roční sazby se odvozují od kalendářního roku. |
 | Spolupracující osoba (§ 13) - OSVČ | Přiznání se nevydá. Vazba mezi poplatníky se nevede, dílčí základ § 7 by vyšel vyšší, než jaký vám náleží. |
 | Zahraniční příjmy se zápočtem (§ 38f, Příloha č. 3) - OSVČ | Přiznání se nevydá. Evidence příjmů a daní po státech se nevede. Samostatný základ daně podle § 16a bez zapnutého příznaku vyvolá aspoň upozornění. |
+| Ř. 63, 163 a 319 DPPO (§ 23e až 23h a § 38fa ZDP) | Řádky pro omezení výpůjčních výdajů a ovládané zahraniční společnosti se nevyplňují. Doplňte je v EPO. |
 | Účetní odpisy hmotného majetku mimo zákonnou definici (§ 24 odst. 2 písm. v) | Evidence majetku ten režim nerozlišuje, ř. 12 tabulky B za hmotný majetek zůstane prázdný - doplňte ho v EPO. Fotovoltaiku § 30b (ř. 9) i nehmotný majetek pořízený od roku 2021 (ř. 12) aplikace vyplní sama. |
-| Zvláštní příloha k ř. 62, Příloha A k ř. 40 | Slovní popis, ne dopočet. Aplikace na ně upozorňuje, text napíšete v EPO. |
+| Zvláštní příloha k ř. 62 | Slovní popis, ne dopočet. Aplikace na ni upozorňuje, text napíšete v EPO. |
 
 ### 43.11.20 Právní profil organizace v režimu 504
 

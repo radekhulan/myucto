@@ -873,6 +873,20 @@ final class TaxAdvanceScheduleServiceTest extends TestCase
         self::assertSame(['2102-03-15'], $this->dueDates(2101));
     }
 
+    /** Rozhodnutí účinné od ledna 2102 patří do období 4/2101 až 3/2102, přepočet ho nesmí minout. */
+    public function testOverrideEntryRebuildsFiscalYearContainingItsStart(): void
+    {
+        $this->fiscalYear(2100);
+        $this->fiscalYear(2101);
+        $saved = $this->taxReturns->createAdvanceOverrideEntry($this->supplierId, 'po', [
+            'effective_from' => '2102-01-01', 'effective_to' => null, 'amount' => 20000, 'periodicity' => 'quarterly',
+        ])['override'];
+        self::assertSame(['2102-03-15'], $this->dueDates(2101));
+
+        $this->taxReturns->deleteAdvanceOverrideEntry($this->supplierId, 'po', (int) $saved['id']);
+        self::assertSame([], $this->dueDates(2101));
+    }
+
     /** FO má zdaňovací období vždy kalendářní rok, i kdyby účetní období bylo jiné. */
     public function testNaturalPersonAdvancesStayOnCalendarYear(): void
     {

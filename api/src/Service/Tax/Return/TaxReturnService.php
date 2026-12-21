@@ -889,7 +889,8 @@ final class TaxReturnService
     }
 
     /**
-     * Přepočítá předpisy pro každý kalendářní rok, který rozsah rozhodnutí protíná
+     * Přepočítá předpisy pro každé zdaňovací období, které rozsah rozhodnutí protíná; u PO
+     * s hospodářským rokem patří datum k roku, ve kterém období začalo
      * (best-effort — přepočet je pomůcka, nesmí shodit zápis rozhodnutí).
      * @param array<string,mixed> $override
      */
@@ -900,6 +901,11 @@ final class TaxReturnService
         $toYear = $toRaw !== null && $toRaw !== '' ? (int) substr((string) $toRaw, 0, 4) : $fromYear;
         if ($fromYear <= 0) {
             return;
+        }
+        if ($type === 'po') {
+            $calendar = (new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->fiscalCalendar($supplierId);
+            $fromYear = $calendar->fiscalYearOfDate((string) $override['effective_from']);
+            $toYear = max($toYear, $toRaw ? $calendar->fiscalYearOfDate((string) $toRaw) : $fromYear);
         }
         for ($year = $fromYear; $year <= $toYear; $year++) {
             try {

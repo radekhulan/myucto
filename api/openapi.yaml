@@ -36812,6 +36812,44 @@ paths:
                           partnership: { type: string, nullable: true, enum: [vos, ks, null], readOnly: true, description: "v.o.s. (právní forma 111) rozděluje celý základ společníkům a daň ze zisku nemá, k.s. (113) jen část komplementářů." }
                           partners_base: { type: number, readOnly: true, description: "Ř. 201: část základu daně nebo ztráty připadající společníkům." }
                           base_after_partners: { type: number, readOnly: true, description: "Ř. 220: základ daně po úpravě o část společníků." }
+                      table_a:
+                        type: array
+                        readOnly: true
+                        description: "DPPO: tabulka A přílohy č. 1 II. oddílu, ř. 40 podle účtových skupin."
+                        items: { type: object, properties: { name: { type: string }, amount: { type: number } } }
+                      foreign_tax_credit:
+                        type: object
+                        readOnly: true
+                        description: "DPPO: tabulka I přílohy č. 1 II. oddílu (zápočet daně zaplacené v zahraničí). Chybí, když se nic nezapočítává."
+                        properties:
+                          full: { type: integer, description: Daň k úplnému zápočtu }
+                          simple: { type: integer, description: Zahraniční daň u prostého zápočtu }
+                          simple_credit: { type: integer, description: Započitatelná část prostého zápočtu }
+                          total: { type: integer, description: Daň k zápočtu celkem }
+                          unused: { type: integer, description: Nezapočtená daň }
+                          states:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                country: { type: string }
+                                tax: { type: integer }
+                                income: { type: integer }
+                                expenses: { type: integer }
+                                net: { type: integer }
+                                credit: { type: [integer, 'null'] }
+                      amendment:
+                        type: object
+                        readOnly: true
+                        description: "Jen dodatečné přiznání. Rozdíl daně, u DPPO i rozdíl daňové ztráty (IV. oddíl)."
+                        properties:
+                          new_tax: { type: number }
+                          last_known_tax: { type: number }
+                          tax_difference: { type: number }
+                          new_loss: { type: number }
+                          last_known_loss: { type: number }
+                          loss_difference: { type: number }
+                  last_known_loss_suggested: { type: [number, 'null'], readOnly: true, description: "Dodatečné DPPO: poslední známá daňová ztráta z předchozího finalizovaného přiznání za období." }
                   warnings: { type: array, items: { type: string }, description: Poradní nálezy včetně rekonstrukce nebo neúspěšné validace; finalizaci ani export nezakazují. }
                   podklady:
                     type: object
@@ -36843,7 +36881,7 @@ paths:
 
         Částečná aktualizace (viz úvod). Vynechaný klíč zachová uloženou hodnotu. Vnořené objekty
         (`s6_employment`, `s8_capital`, `s9_rental`, `s10_other`, `filed_source`) se slučují po
-        klíčích. Seznamy (`manual_*_items`, `donation_items`, `s10_items`) při poslání nahradí
+        klíčích. Seznamy (`manual_*_items`, `donation_items`, `s10_items`, `foreign_*`, `separate_base_items`) při poslání nahradí
         uložený seznam. `s10_items` a starší `s10_other` tvoří jednu sekci § 10: poslání jednoho bez
         druhého nahradí celou sekci. Explicitní `null` hodnotu vymaže; u `s7_payroll_gross` a
         `bank_account_id` znamená `null` automatický režim. `row_version` zůstává povinný.
@@ -36874,6 +36912,44 @@ paths:
                           identifier: { type: string, pattern: '^[0-9]{0,20}$' }
                           country: { type: string, pattern: '^[a-zA-Z]{2}$' }
                           expenses: { type: integer, minimum: 0, maximum: 50000000 }
+                    foreign_exempt_items:
+                      type: array
+                      maxItems: 200
+                      description: "DPPO: příjmy s metodou vynětí (ř. 210); ztráta záporně"
+                      items:
+                        type: object
+                        required: [country, amount]
+                        properties:
+                          country: { type: string, pattern: '^[a-zA-Z]{2}$' }
+                          text: { type: string, maxLength: 255 }
+                          amount: { type: number }
+                    foreign_tax_full: { type: number, minimum: 0, description: "DPPO: zahraniční daň k úplnému zápočtu (tabulka I ř. 1)" }
+                    foreign_tax_states:
+                      type: array
+                      maxItems: 200
+                      description: "DPPO: prostý zápočet, každý stát jednou (ř. 320)"
+                      items:
+                        type: object
+                        required: [country, tax, income]
+                        properties:
+                          country: { type: string, pattern: '^[a-zA-Z]{2}$' }
+                          tax: { type: number, minimum: 0, description: Daň zaplacená v zahraničí }
+                          income: { type: number, minimum: 0, description: Hrubé příjmy ze státu zdroje }
+                          expenses: { type: number, minimum: 0, description: Související výdaje }
+                    separate_base_items:
+                      type: array
+                      maxItems: 200
+                      description: "DPPO: příjmy do samostatného základu daně (ř. 331 až 335)"
+                      items:
+                        type: object
+                        required: [country, amount]
+                        properties:
+                          country: { type: string, pattern: '^[a-zA-Z]{2}$' }
+                          text: { type: string, maxLength: 255 }
+                          amount: { type: number, minimum: 0, description: Příjem před zdaněním v zahraničí }
+                          acquisition_cost: { type: number, minimum: 0, description: Nabývací cena podílu }
+                          foreign_tax: { type: number, minimum: 0, description: Zahraniční daň uznatelná k zápočtu }
+                    last_known_loss: { type: number, nullable: true, minimum: 0, description: "Dodatečné DPPO: poslední známá daňová ztráta; null = převzít z předchozího přiznání" }
                     partner_education: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na odpočet na odborné vzdělávání v Kč (příloha č. 4 DPPD10 ř. 3) }
                     partner_rnd: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na odpočet na výzkum a vývoj v Kč (příloha č. 4 DPPD10 ř. 4) }
                     partner_credits: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 99999999999999, description: Podíl komplementářů na nároku na slevy na dani v Kč (příloha č. 4 DPPD10 ř. 7) }
