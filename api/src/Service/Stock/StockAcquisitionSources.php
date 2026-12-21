@@ -148,7 +148,7 @@ final class StockAcquisitionSources
             SELECT m.purchase_invoice_item_id, m.stock_document_line_id, m.quantity, m.invoice_amount, m.receipt_amount
               FROM ctx JOIN stock_purchase_matches m ON m.supplier_id = ctx.sid AND m.match_date <= ctx.cutoff
               JOIN receipts r ON r.line_id = m.stock_document_line_id
-             WHERE m.reversed_at IS NULL OR m.reversed_at >= ctx.cutoff + INTERVAL 1 DAY
+             WHERE m.reversed_at IS NULL OR COALESCE(m.reversed_on, DATE(m.reversed_at)) > ctx.cutoff
         ), used_invoice AS (
             SELECT line_id, SUM(qty) AS qty, SUM(amount) AS amount FROM (
                 SELECT line_id, qty, amount FROM direct_use

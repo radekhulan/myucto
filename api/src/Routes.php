@@ -983,6 +983,10 @@ final class Routes
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/stock-receipt',  [\MyInvoice\Action\Stock\StockReceiptAction::class, 'propose']);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/stock-receipt',  [\MyInvoice\Action\Stock\StockReceiptAction::class, 'create']);
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/stock-receipts', [\MyInvoice\Action\Stock\StockReceiptAction::class, 'list']);
+        $app->get    ('/api/purchase-invoices/{id:[0-9]+}/stock-return-matches', [\MyInvoice\Action\Stock\StockReturnMatchingAction::class, 'detail']);
+        $app->post   ('/api/purchase-invoices/{id:[0-9]+}/stock-return-matches/preview', [\MyInvoice\Action\Stock\StockReturnMatchingAction::class, 'preview']);
+        $app->post   ('/api/purchase-invoices/{id:[0-9]+}/stock-return-matches', [\MyInvoice\Action\Stock\StockReturnMatchingAction::class, 'create']);
+        $app->delete ('/api/purchase-invoices/{id:[0-9]+}/stock-return-matches/{matchId:[0-9]+}', [\MyInvoice\Action\Stock\StockReturnMatchingAction::class, 'delete']);
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/stock-matches', [\MyInvoice\Action\Stock\StockPurchaseMatchingAction::class, 'detail']);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/stock-matches', [\MyInvoice\Action\Stock\StockPurchaseMatchingAction::class, 'create']);
         $app->delete ('/api/purchase-invoices/{id:[0-9]+}/stock-matches/{matchId:[0-9]+}', [\MyInvoice\Action\Stock\StockPurchaseMatchingAction::class, 'delete']);

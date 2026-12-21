@@ -105,19 +105,20 @@ final class StockCutoffReport
             ), findings AS (
                 SELECT CASE WHEN x.ambiguous_link THEN 'ambiguous_link'
                     WHEN x.invoice_id IS NULL AND x.order_link = 0 THEN 'missing_link' ELSE 'delivered_without_revenue' END kind,
-                    x.document_id, x.doc_number, x.doc_date, x.invoice_id, i.varsymbol invoice_number,
+                    'stock_and_journal' evidence, x.document_id, x.doc_number, x.doc_date, x.invoice_id, i.varsymbol invoice_number,
                     i.effective_tax_date invoice_date, x.stock_item_id, x.quantity
                 FROM scope s JOIN shipments x ON x.doc_date >= s.starts
                 LEFT JOIN revenues rev ON rev.invoice_id = x.invoice_id
                 LEFT JOIN invoices i ON i.supplier_id = s.sid AND i.id = x.invoice_id
                 WHERE rev.invoice_id IS NULL
                 UNION ALL
-                SELECT IF(b.quantity IS NULL, 'missing_link', 'invoiced_without_issue'), NULL, NULL, NULL, b.invoice_id, b.invoice_number,
+                SELECT IF(b.quantity IS NULL, 'missing_link', 'invoiced_without_issue'), 'current_invoice',
+                    NULL, NULL, NULL, b.invoice_id, b.invoice_number,
                     b.invoice_date, b.stock_item_id, b.quantity - COALESCE(x.quantity, 0)
                 FROM billed b LEFT JOIN supplied x ON x.invoice_id = b.invoice_id AND x.stock_item_id = b.stock_item_id
                 WHERE b.quantity IS NULL OR x.quantity IS NULL OR b.quantity > x.quantity
                 UNION ALL
-                SELECT 'missing_link', x.document_id, x.doc_number, x.doc_date, x.invoice_id, i.varsymbol,
+                SELECT 'missing_link', 'current_invoice', x.document_id, x.doc_number, x.doc_date, x.invoice_id, i.varsymbol,
                     i.effective_tax_date, x.stock_item_id, x.quantity
                 FROM scope s JOIN shipments x ON x.doc_date >= s.starts
                 JOIN revenues rev ON rev.invoice_id = x.invoice_id

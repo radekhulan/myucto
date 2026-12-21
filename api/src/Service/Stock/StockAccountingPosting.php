@@ -46,6 +46,11 @@ final class StockAccountingPosting
         private readonly DimensionStamper $stamper,
     ) {}
 
+    public static function usesPerLineJournalText(string $sourceType): bool
+    {
+        return in_array($sourceType, ['stock', 'stock_adjustment'], true);
+    }
+
     public function purpose(array $document, bool $shipment, bool $return, bool $assemblyReceipt, bool $assemblyIssue, array $lines): ?string
     {
         if ($document['doc_type'] === 'transfer') {
@@ -214,6 +219,7 @@ final class StockAccountingPosting
     private function synchronizeDocument(int $supplierId, array $doc, array $previous, array $rules, ?int $actorId, bool $fresh, ?array $landedCosts): void
     {
         $lines = [];
+        $changedReturnLines = [];
         $oldTotal = 0;
         $purpose = $doc['accounting_purpose'];
         $newTotal = 0;
@@ -241,6 +247,9 @@ final class StockAccountingPosting
             $newTotal += $amount;
             if ($oldAmount === $amount) {
                 continue;
+            }
+            if (str_starts_with((string) ($plan['rule'] ?? ''), 'stock.a.supplier_return.')) {
+                $changedReturnLines[] = (int) substr($key, strlen('stock.line.'));
             }
             $debit = array_key_first($oldDebit) ?? (($rule['debit_account_code'] ?? null) ?: $fallback[0]);
             $credit = array_key_first($oldCredit) ?? (($rule['credit_account_code'] ?? null) ?: $fallback[1]);
@@ -271,6 +280,7 @@ final class StockAccountingPosting
         }
 
         Tax\StockTaxGuard::assertStockSourceMutable($pdo, $supplierId, $id);
+        StockReturnMatchGuard::stock($pdo, $supplierId, $id, $changedReturnLines);
         $revision = (int) $doc['accounting_revision'] + 1;
         $pdo->prepare('INSERT INTO stock_accounting_adjustments
             (supplier_id, document_id, revision, old_amount, new_amount, created_by)
@@ -286,6 +296,52 @@ final class StockAccountingPosting
         $pdo->prepare('UPDATE stock_documents SET accounting_revision = ? WHERE supplier_id = ? AND id = ?')
             ->execute([$revision, $supplierId, $id]);
         $this->notify($supplierId, $id, $entryId, 'adjust', $revision);
+    }
+
+    public function datedCostLines(int $supplierId, string $date, array $components): array
+    {
+        $maps = $this->analytics->map($supplierId, $date, currentRead: true);
+        $rules = $this->rules->effectiveMap($supplierId, 'stock.a.');
+        $redirects = $this->posting->singleAnalyticRedirects($supplierId, $date, currentRead: true);
+        $rows = [];
+        foreach ($components as $component) {
+            $type = $component['item_type'];
+            [$stockAccount] = self::ACCOUNTS[$type]['receipt'];
+            $stockDefault = ($rules["stock.a.receipt.$type"]['debit_account_code'] ?? null) ?: $stockAccount;
+            $expensePurpose = $type === 'goods' ? 'sale' : 'consumption';
+            [$expenseDefault] = self::ACCOUNTS[$type][$expensePurpose];
+            $expense = ($rules["stock.a.$expensePurpose.$type"]['debit_account_code'] ?? null) ?: $expenseDefault;
+            $acquisition = $component['acquisition_account'];
+            foreach ($component['balances'] as $warehouse => $amount) {
+                $stock = $maps[$warehouse][$type] ?? $stockDefault;
+                self::addDatedPair($rows, $redirects[$stock] ?? $stock, $acquisition, $amount);
+            }
+            self::addDatedPair($rows, $redirects[$expense] ?? $expense, $acquisition, $component['expense']);
+            if ($component['source_account'] !== null) {
+                self::addDatedPair($rows, $acquisition, $component['source_account'], $component['amount']);
+            }
+        }
+        return $rows;
+    }
+
+    private static function addDatedPair(array &$rows, string $debit, string $credit, int $amount): void
+    {
+        if ($amount === 0 || $debit === $credit) {
+            return;
+        }
+        $key = 'stock.dated.' . count($rows);
+        $value = StockValuation::cToDecimal(abs($amount));
+        $rows[] = ['account_code' => $debit, 'side' => $amount > 0 ? 'debit' : 'credit', 'amount' => $value,
+            'line_text' => "$key:debit", 'pair_group' => $key, 'stock_fixed_account' => true];
+        $rows[] = ['account_code' => $credit, 'side' => $amount > 0 ? 'credit' : 'debit', 'amount' => $value,
+            'line_text' => "$key:credit", 'pair_group' => $key, 'stock_fixed_account' => true];
+    }
+
+    public function postDatedCost(int $supplierId, string $date, array $doc, array $lines, ?int $actorId): int
+    {
+        $doc['doc_date'] = $date;
+        $doc['description'] = mb_substr('Dodatečné ocenění: ' . $doc['doc_number'] . ' ' . $doc['description'], 0, 255);
+        return $this->post($supplierId, 'stock_adjustment', null, $doc, $lines, $actorId);
     }
 
     private function appendLandedCosts(array &$lines, array $previous, array $landedCosts, array $historicalDimensions): void
@@ -379,12 +435,13 @@ final class StockAccountingPosting
         if (array_filter(array_keys($amounts), static fn (string $tag): bool => str_starts_with($tag, 'stock.landed.')) === []) {
             return [];
         }
+        $tag = self::journalTagSql();
         $stmt = $this->db->pdo()->prepare("WITH entries AS (
             SELECT journal_entry_id FROM stock_documents WHERE supplier_id = ? AND id = ?
             UNION ALL
             SELECT journal_entry_id FROM stock_accounting_adjustments WHERE supplier_id = ? AND document_id = ?
         )
-        SELECT l.line_text, a.account_code,
+        SELECT {$tag} AS line_text, a.account_code,
             (SELECT JSON_OBJECTAGG(d.dimension_type_id, d.dimension_value_id) FROM journal_entry_line_dimensions d
              WHERE d.supplier_id = l.supplier_id AND d.line_id = l.id) AS dimensions
         FROM entries e
@@ -442,6 +499,7 @@ final class StockAccountingPosting
     private function journalLines(int $supplierId, array $ids): array
     {
         $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+        $tag = self::journalTagSql();
         $stmt = $this->db->pdo()->prepare("WITH entries AS (
             SELECT id AS document_id, journal_entry_id FROM stock_documents
              WHERE supplier_id = ? AND id IN ($placeholders) AND journal_entry_id IS NOT NULL
@@ -449,18 +507,31 @@ final class StockAccountingPosting
             SELECT document_id, journal_entry_id FROM stock_accounting_adjustments
              WHERE supplier_id = ? AND document_id IN ($placeholders)
         )
-        SELECT e.document_id, l.line_text, a.account_code, SUM(IF(l.side = 'debit', l.signed_amount, -l.signed_amount)) AS net_debit
+        SELECT e.document_id, {$tag} AS posting_tag, a.account_code, SUM(IF(l.side = 'debit', l.signed_amount, -l.signed_amount)) AS net_debit
           FROM entries e JOIN journal_entry_lines l ON l.supplier_id = ? AND l.entry_id = e.journal_entry_id
           JOIN chart_of_accounts a ON a.supplier_id = l.supplier_id AND a.id = l.account_id
-         GROUP BY e.document_id, l.line_text, a.account_code");
+         GROUP BY e.document_id, posting_tag, a.account_code");
         $stmt->execute([$supplierId, ...$ids, $supplierId, ...$ids, $supplierId]);
         $result = [];
         while ($line = $stmt->fetch(PDO::FETCH_ASSOC)) {
             $amount = StockValuation::valueToC($line['net_debit']);
-            $tag = $line['line_text'];
+            $tag = $line['posting_tag'];
             $result[(int) $line['document_id']][$tag][$line['account_code']] = str_ends_with($tag, ':debit') ? $amount : -$amount;
         }
         return $result;
+    }
+
+    private static function journalTagSql(): string
+    {
+        return "CASE WHEN l.pair_no IS NOT NULL AND l.side = 'credit'
+                    AND EXISTS (SELECT 1 FROM journal_entry_lines same_pair
+                        WHERE same_pair.supplier_id = l.supplier_id AND same_pair.entry_id = l.entry_id AND same_pair.pair_no = l.pair_no
+                            AND same_pair.side = 'debit' AND same_pair.line_text = l.line_text)
+               THEN CASE
+                    WHEN l.line_text LIKE '%:debit' THEN CONCAT(LEFT(l.line_text, CHAR_LENGTH(l.line_text) - 6), ':credit')
+                    WHEN l.line_text LIKE '%:credit' THEN CONCAT(LEFT(l.line_text, CHAR_LENGTH(l.line_text) - 7), ':debit')
+                    ELSE l.line_text END
+               ELSE l.line_text END";
     }
 
     private function post(int $supplierId, string $source, ?int $sourceId, array $doc, array $lines, ?int $actorId): int
@@ -499,7 +570,7 @@ final class StockAccountingPosting
                     }
                 }
                 foreach ($fixed as $tag => $line) {
-                    if (($actual[$tag] ?? null) != ($line['dimensions'] ?? [])) {
+                    if (array_key_exists('dimensions', $line) && ($actual[$tag] ?? null) != $line['dimensions']) {
                         throw new StockException('stock_dimension_history_changed', 'Oprava by změnila původní dimenze. Zkontrolujte účinná pravidla účtování.', 409);
                     }
                 }

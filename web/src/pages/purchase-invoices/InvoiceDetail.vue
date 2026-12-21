@@ -72,6 +72,7 @@ const ExpenseRuleTemplateModal = defineAsyncComponent(() => import('@/components
 const RuleFormModal = defineAsyncComponent(() => import('@/components/bank/RuleFormModal.vue'))
 const InvoiceBankMatchModal = defineAsyncComponent(() => import('@/components/bank/InvoiceBankMatchModal.vue'))
 const StockReceiptModal = defineAsyncComponent(() => import('@/components/stock/StockReceiptModal.vue'))
+const StockReturnMatchingPanel = defineAsyncComponent(() => import('./StockReturnMatchingPanel.vue'))
 const StockPurchaseMatchingPanel = defineAsyncComponent(() => import('./StockPurchaseMatchingPanel.vue'))
 
 const { t } = useI18n()
@@ -2441,6 +2442,11 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
           && (invoice.document_kind === 'invoice' || invoice.document_kind === 'receipt')"
         :key="invoice.id" :invoice-id="invoice.id"
         :can-write="auth.canWrite('stock') && auth.canWrite('accounting.journal.post')" @changed="loadStockIntegration()" />
+      <StockReturnMatchingPanel
+        v-if="invoice?.document_kind === 'credit_note' && stockIntegrationVisible && isDoubleEntry && auth.canRead('accounting')
+          && !auth.isClientRole && invoice.status !== 'draft' && invoice.status !== 'cancelled'
+          && invoice.approval_status !== 'pending' && invoice.approval_status !== 'rejected'"
+        :key="invoice.id" :invoice-id="invoice.id" :can-write="auth.canWrite('stock') && auth.canWrite('accounting.journal.post')" />
       <StockReceiptModal v-if="stockReceiptOpen && invoice" :purchase-invoice-id="invoice.id"
         @close="stockReceiptOpen = false" @created="onStockReceiptCreated" />
     </DocumentPreviewSplit>

@@ -882,6 +882,63 @@ token je proto e-shop nebo jiná integrace provede jen se zapnutou volbou
 **Účetní údaje skladu v integracích**. Bez ní odpoví chybou `token_write_forbidden`.
 V aplikaci se nic nemění.
 
+**Oprava ceny příjemky po zamčení a pozdní doprava**
+
+V nastavení firmy zapněte **Nevyfakturované dodávky a zásoby na cestě**.
+K potvrzení potřebujete právo zapisovat do skladu i účtovat do deníku a přístup
+k přijatým fakturám. Vypořádání nemění množství ani datum původního příjmu.
+
+1. Na přijaté faktuře v části **Párování se zaúčtovanými příjemkami** vyberte
+   položku, zadejte číslo příjemky a zvolte **Vyhledat**. Zkontrolujte řádek
+   a zadejte jen množství, k němuž se faktura vztahuje.
+2. Pokud chcete samostatný zápis, vyplňte **Datum vypořádání při uzamčené
+   příjemce**. Musí být v otevřeném, nezamčeném období A a nesmí předcházet
+   příjmu ani zaúčtování faktury. Prázdné pole dovolí při otevřené historii
+   opravit přímo původní ocenění. Při zámku nebo následném schváleném
+   posouzení výdeje aplikace nabídne samostatnou úpravu, pokud má vhodné datum.
+3. Zvolte **Spárovat**. Při rozdílu cen nejprve ověřte datum a rozdělení částky
+   na sklad a náklady. Zaškrtněte souhlas a potvrďte spárování. Při změně
+   podkladů ověřte nový návrh. Doklad v deníku otevřete z uložené vazby.
+4. Dopravu nebo clo doplňte v oddílu vedlejších nákladů původní příjemky.
+   Vyberte zaúčtovanou fakturu, řádek a základnu rozvržení. Při úpravě
+   zkontrolujte celý rozpis včetně dřívějších nákladů. Zvolte den vypořádání,
+   prohlédněte náhled dopadu včetně účtů a až potom změnu uložte.
+
+Při příjmu deseti kusů po 100 Kč, výdeji čtyř kusů a faktuře na 1 200 Kč
+je rozdíl 200 Kč. Zbývá-li právě šest kusů této dodávky, připadne na zboží
+120 Kč (MD 132 / D 131) a na vydanou část 80 Kč (MD 504 / D 131).
+U materiálu odpovídají výchozí účty 112, 111 a 501. Při poklesu ceny se
+strany otočí. Při úplném výdeji připadne celý rozdíl na náklady. Podíl se
+určuje podle používaného FIFO nebo váženého průměru včetně převodů mezi sklady.
+Ověřte soulad rozvržení s vnitřní směrnicí a u posouzeného manka také daňový
+dopad. Původní daňový protokol se sám nezmění.
+
+Pro opravu párování zadejte datum zrušení a zvolte **Zrušit spárování**.
+Při pozdějším zrušení se zohlední i mezitím vydané kusy. Zápis nerušte
+samostatně v deníku. Dodatečný pohyb před již zaúčtovanou úpravu může být
+odmítnut, protože by zpětně změnil její rozdělení. Převzatou uzamčenou
+historii nelze tímto postupem přepisovat.
+
+**Vratka dodavateli a přijatý dobropis**
+
+1. Zapněte tutéž volbu pro vypořádání pořízení. Vystavte výdejku s účelem
+   vrácení dodavateli a zaúčtujte přijatý dobropis se stejnou skladovou kartou.
+   Pořadí dokladů je libovolné. Pouhou cenovou slevu bez fyzického vrácení
+   kusů tímto postupem nepárujte.
+2. V detailu dobropisu otevřete **Vypořádání vratky dodavateli → Spárovat
+   vratku**. Zvolte položku, vyhledejte číslo výdejky a vyberte řádek.
+   U ruční výdejky bez vazby na nákup ověřte dodavatele podle předávacího
+   dokladu. Zkontrolujte množství a otevřený den nejdříve k pozdějšímu
+   z obou zápisů. Lze vypořádat jen část.
+3. Prohlédněte náhled a potvrďte vypořádání. U zboží vráceného ve skladové
+   ceně 200 Kč a dobropisu na 160 Kč bez odpočitatelné DPH se doúčtuje
+   40 Kč MD 504 / D 131. U vyššího dobropisu je směr opačný. Při odlišných
+   analytikách ověřte i jejich převod. Při stejné částce a účtu stačí vazba.
+4. Na záložce **Historie vypořádání** zkontrolujte číslo výdejky a případný
+   zápis. Před opravou podkladu zrušte vazbu ke zvolenému otevřenému dni.
+   Storno zachová oba původní doklady. Je-li doklad převzatý bez průkazného
+   rozpisu účtu pořízení po řádcích, aplikace párování nenabídne.
+
 **Analytika podle skladu a druhu zásoby**
 
 1. Připravte aktivní analytiky v účtové osnově. V nastavení vyberte účinnost,
@@ -889,9 +946,12 @@ V aplikaci se nic nemění.
    centrální sklad 132002, pokud tak máte označené účty pod 132. Pro ostatní
    kombinace ponechte **Účet z předkontace**.
 2. U skladu se zůstatkem nastavte změnu k prvnímu dni období před pohyby.
-   Rozdělte odpovídajícím způsobem i počáteční zápis. Pouhé uložení mapy
-   nezaúčtuje převod zůstatků. Starší nastavení s použitou analytikou zachovejte
-   a zadejte novou účinnost.
+   S právem účtovat vyberte **Náhled převodu zůstatků**. Zkontrolujte
+   převáděné částky i účty a zvolte **Uložit a zaúčtovat převod**. V deníku
+   dohledáte zápis podle označení `SKL-AN-`. Pokud rozdělení už souhlasí,
+   použijte **Uložit bez převodu**. Při nesouladu s knihou, nejednoznačných
+   dimenzích nebo cizí měně nejprve zkontrolujte otevření knih a případně
+   rozdělte zápis ručně. Zachovejte starší použitou analytiku.
 3. Přesuňte například zboží za 800 Kč z centrálního skladu do prodejny.
    U těchto účtů očekávejte MD 132001 a D 132002 po 800 Kč. Hodnota firmy
    se nezmění. V **Odsouhlasení analytik** musí souhlasit oba účty jednotlivě.
@@ -976,8 +1036,10 @@ a ocenění na kartě zůstanou beze změny.
   z jedné dodávky připadá při rovnoměrném rozdělení rozdílu 300 Kč na úbytek
   a 200 Kč na zbývající stav. Pokud lze opravit původní období, pokračujte
   přes párování přijaté faktury a před potvrzením částky ověřte.
-- Je-li historie zamčená nebo schválená, rozhodněte s účetní o samostatném
-  zápisu nebo zveřejnění v příloze. Lze také uložit stav **Čeká na rozhodnutí**.
+- Je-li historie zamčená nebo schválená, zvažte s účetní samostatné vypořádání
+  v otevřeném období podle postupu výše. U již vypořádaného rozdílu nevytvářejte
+  další ruční zápis. Kladný rozdíl vyžaduje na účtu pořízení stranu D, záporný
+  stranu MD. Samotný zápis na 389 nestačí. Lze také uložit stav **Čeká na rozhodnutí**.
   Při samostatném zápisu dohledávejte přesný účet, částku a den. Po stornu
   připojeného zápisu zkontrolujte upozornění a zapište nové posouzení.
   Aplikace sama neúčtuje na 426 a nepřepisuje minulý rok.
@@ -992,7 +1054,10 @@ předání a zkontrolujte výnos i náklad. Porovnejte účetní řádky včetn�
 oprav a středisek. Rozdíl mezi marží faktury a účetním výsledkem může
 způsobit datum výdeje. Sestava ukazuje nejvýše 200 položek každé části.
 Převod vlastnictví, cizí zboží, sady a nejednoznačné vazby prověřte jednotlivě.
-Kontrola neposouvá DUZP a nevystavuje fakturu.
+Kontrola neposouvá DUZP a nevystavuje fakturu. U položek označených jako
+orientační se vychází z aktuální podoby faktury. Také čísla a vazby dokladů
+se mohou později změnit. K uzávěrce si uložte CSV z načtené sestavy a původní
+doklady. Nové načtení po opravě faktury může vrátit odlišné údaje.
 
 Na záložce **Kontrola zásob** stáhněte s právem číst přijaté faktury
 **Stáhnout úplnou kontrolu v CSV**. Soubor zahrnuje i řádky pořízení a chybějící
@@ -1025,7 +1090,9 @@ Případ chybějící části vyžaduje existující řádek dodávky. U zcela n
 faktury začněte v otevřených pořízeních.
 
 Do karantény lze dát příjem nebo převod na cílovém skladu. Z 10 ks při blokaci
-4,5 ks zbývá pro výdej nejvýše 5,5 ks. Blokace platí za kartu a sklad,
+4,5 ks zbývá pro výdej nejvýše 5,5 ks. Rezervace omezují množství, které lze
+nově blokovat. Při vychystávání se kusy v karanténě nenabízejí k výdeji.
+Blokace platí za kartu a sklad,
 bez výběru konkrétní šarže. Po kontrole zvolte **Vyřešit**, doplňte výsledek,
 datum a číslo navazujícího dokladu a zvolte **Uzavřít případ**. Tím uvolníte
 blokované množství. Skutečné vrácení dodavateli, dobropis, výměnu a úbytek
@@ -1036,7 +1103,9 @@ zpracujte příslušnými doklady. Čekání na předání samo nemění výnos 
 1. Na záložce **Daně a opravné položky** načtěte období výdeje. U úbytku
    do normy nejprve založte schválenou normu pro konkrétní sklad, kartu
    a období. Uveďte množstevní limit v základní jednotce a podklad výpočtu.
-   Překročení řešte odděleně. Zrušení posouzení vrací jeho čerpání.
+   Čerpání patří k samostatné výdejce s účelem úbytku do normy na jednu kartu.
+   U inventurního manka se norma automaticky neuplatní. Stejný úbytek nevydávejte
+   podruhé. Překročení řešte odděleně. Zrušení posouzení vrací jeho čerpání.
 2. Zvolte **Posoudit**. Srovnejte účel, cenu a množství. Založte protokol,
    připojte odkazy na podklady a zdůvodněte zvlášť daň z příjmů a DPH.
    U škody doložte náhradu nebo podklad pro zákonnou výjimku. U likvidace

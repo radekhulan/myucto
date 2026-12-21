@@ -45,14 +45,20 @@ final class StockTaxAction
 
     public function approve(Request $request, Response $response, array $args): Response
     {
-        return $this->handle($request, $response, true, fn (int $supplier, array $body, int $actor): array =>
-            ['id' => $this->assessment->approve($supplier, (int) $args['id'], $body, $actor)]);
+        return $this->handle($request, $response, true, function (int $supplier, array $body, int $actor) use ($request, $args): array {
+            if (($body['vat_treatment'] ?? null) === 'section77'
+                && !RequestAuthorization::allows($request, 'accounting.journal.post', AccessLevel::WRITE)) {
+                throw new StockException('forbidden', 'K vyrovnání odpočtu potřebujete oprávnění zaúčtovat do deníku.', 403);
+            }
+            return ['id' => $this->assessment->approve($supplier, (int) $args['id'], $body, $actor)];
+        });
     }
 
     public function cancel(Request $request, Response $response, array $args): Response
     {
-        return $this->handle($request, $response, true, function (int $supplier, array $body, int $actor) use ($args): array {
-            $this->assessment->cancel($supplier, (int) $args['id'], StockTaxGuard::text($body['reason'] ?? null), $actor);
+        return $this->handle($request, $response, true, function (int $supplier, array $body, int $actor) use ($request, $args): array {
+            $this->assessment->cancel($supplier, (int) $args['id'], StockTaxGuard::text($body['reason'] ?? null), $actor,
+                RequestAuthorization::allows($request, 'accounting.journal.post', AccessLevel::WRITE));
             return ['cancelled' => true];
         });
     }

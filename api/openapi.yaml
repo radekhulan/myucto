@@ -32418,6 +32418,7 @@ paths:
         Vč. řádků. U příjemky vrací uložené vedlejší náklady v `landed_costs` a dostupnost
         jejich dodatečné úpravy v `can_update_landed_costs`. Když úprava dostupná není, `landed_costs_locked_reason`
         uvede důvod (`period_closed` = doklad spadá do uzavřeného účetního období), jinak je `null`. Hodnota `landed_costs_revision` je celé nezáporné číslo pro kontrolu verze rozpisu.
+        Příznak `dated_costs_enabled` (boolean, nepovinný) signalizuje možnost vypořádání k jinému dni u způsobu A.
       responses:
         '200':
           description: OK
@@ -32546,7 +32547,9 @@ paths:
       tags: [Stock]
       summary: Dodatečná úprava vedlejších nákladů zaúčtované příjemky
       description: |
-        Pouze zaúčtovaná běžná příjemka s účetním FIFO v otevřeném období.
+        Pro zaúčtovanou příjemku s účetním FIFO nebo příjemku způsobu A.
+        Dodatečné vypořádání do otevřeného období vyžaduje u A zapnuté vypořádání pořízení,
+        oprávnění k účtování a potvrzený náhled z aplikace. Náhled je dostupný jen v uživatelské relaci.
         Vyžaduje relaci nebo token s plným zápisem a práva zápisu ke skladovým dokladům i do účetnictví.
         Nahradí uložený rozpis a přepočítá účetní cenu navazujících skladových pohybů.
       requestBody:
@@ -32561,6 +32564,14 @@ paths:
                   type: integer
                   minimum: 0
                   description: Hodnota landed_costs_revision převzatá z detailu příjemky.
+                correction_date:
+                  type: string
+                  format: date
+                  description: Datum samostatné opravy A v otevřeném období. Při zamčeném příjmu se bez data použije dnešní den.
+                expected_impact:
+                  type: string
+                  pattern: '^[a-f0-9]{64}$'
+                  description: Otisk potvrzeného náhledu dopadu opravy.
                 landed_costs:
                   type: array
                   description: Nový kompletní rozpis, prázdný seznam odstraní uložené položky rozpisu.
@@ -32575,7 +32586,7 @@ paths:
                       allocation: { type: string, enum: [by_value, by_qty, by_weight], default: by_value }
       responses:
         '200':
-          description: Aktualizovaná příjemka včetně řádků, uloženého rozpisu a nové verze.
+          description: Aktualizovaná příjemka včetně řádků, uloženého rozpisu a nové verze. U dodatečné opravy také correction_date ve formátu YYYY-MM-DD.
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -33109,7 +33120,7 @@ paths:
     get:
       tags: [Stock]
       summary: Kontrola výdejů, výnosů a nákladů na přelomu období
-      description: Čtecí sestava vyžaduje způsob A, zapnuté uzávěrkové případy, povolení účetních údajů v integracích a čtení skladu, účetnictví i vydaných faktur. Částky skutečného deníku jsou v Kč.
+      description: Čtecí sestava vyžaduje způsob A, zapnuté uzávěrkové případy, povolení účetních údajů v integracích a čtení skladu, účetnictví i vydaných faktur. Částky skutečného deníku jsou v Kč. Zjištění založená na aktuálních položkách vydaných faktur mají příznak current_invoice a jejich výsledek se může po změně faktury lišit.
       parameters:
         - in: query
           name: date
@@ -33130,8 +33141,13 @@ paths:
                     type: array
                     items:
                       type: object
+                      required: [kind, evidence]
                       properties:
                         kind: { type: string, enum: [missing_link, ambiguous_link, delivered_without_revenue, invoiced_without_issue] }
+                        evidence:
+                          type: string
+                          enum: [stock_and_journal, current_invoice]
+                          description: Zjištění ze skladového pohybu a deníku nebo orientační porovnání s aktuálními fakturačními položkami. Údaje a odkazy faktur se načítají z aktuálních záznamů.
                         document_id: { type: [integer, 'null'] }
                         invoice_id: { type: [integer, 'null'] }
                         quantity: { type: [string, 'null'] }
@@ -59079,7 +59095,7 @@ components:
           - 'null'
         source_type:
           type: string
-          enum: [invoice, purchase_invoice, bank, cash, asset, manual, closing, opening, depreciation, asset_disposal, fx_revaluation, stock, stock_adjustment, stock_tax, stock_acquisition, provision, income_tax, profit_distribution, offset, small_asset_accrual, prepaid_expense_accrual, settlement, deferred_tax, payroll, vat_clearing, unit_charge, payroll_payment, gopay, card_settlement, card_writeoff, other_item, payroll_accident_insurance, payroll_travel, deferred_revenue_accrual, unit_payment, unit_payment_revision, property_service_settlement, property_service_lifecycle, property_funding, nonprofit_capital, nonprofit_membership, accrual_release, accrual_termination, partner_share]
+          enum: [invoice, purchase_invoice, bank, cash, asset, manual, closing, opening, depreciation, asset_disposal, fx_revaluation, stock, stock_adjustment, stock_tax, stock_acquisition, stock_return_match, stock_tax_vat, provision, income_tax, profit_distribution, offset, small_asset_accrual, prepaid_expense_accrual, settlement, deferred_tax, payroll, vat_clearing, unit_charge, payroll_payment, gopay, card_settlement, card_writeoff, other_item, payroll_accident_insurance, payroll_travel, deferred_revenue_accrual, unit_payment, unit_payment_revision, property_service_settlement, property_service_lifecycle, property_funding, nonprofit_capital, nonprofit_membership, accrual_release, accrual_termination, partner_share]
           description: Původ zápisu. Doména odpovídá sloupci `journal_entries.source_type` v aktuálním otisku migrací.
         source_id:
           type:

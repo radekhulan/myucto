@@ -6,7 +6,7 @@ import cs from '@/i18n/cs.json'
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn() }))
 vi.mock('@/api/client', () => ({ api }))
-vi.mock('@/composables/useFormat', () => ({ formatMoney: (n: number) => n.toFixed(2), formatNumber: String }))
+vi.mock('@/composables/useFormat', () => ({ formatMoney: (n: number) => n.toFixed(2), formatNumber: String, formatDate: String }))
 
 const detail = {
   enabled: true,
@@ -37,6 +37,38 @@ describe('StockPurchaseMatchingPanel', () => {
     api.get.mockResolvedValueOnce({ data: { enabled: false } })
     expect((await render()).find('section').exists()).toBe(false)
     expect((await render(false)).find('form').exists()).toBe(false)
+  })
+
+  it('requires a valid dated allocation before confirmation and sends the date and impact', async () => {
+    api.get.mockImplementation(async () => ({ data: { ...structuredClone(detail), dated_costs_enabled: true } }))
+    const wrapper = await render()
+    await wrapper.get('select').setValue('1')
+    await wrapper.get('input[maxlength]').setValue('P-01')
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('select')[1]!.setValue('5')
+    await wrapper.get('input[inputmode="decimal"]').setValue('10')
+    const difference = {
+      code: 'stock.error.stock_match_price_difference', invoice_amount: '100.01', receipt_amount: '100.00', difference: '0.01',
+      correction_date: '2026-02-01',
+    }
+    api.post.mockRejectedValueOnce({ response: { data: { error: difference } } })
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('NaN')
+    api.post.mockRejectedValueOnce({ response: { data: { error: {
+      ...difference, expected_impact: 'd'.repeat(64), stock_value: '0.00', expense_value: '0.01',
+    } } } })
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Změna nákladů 0.01')
+    await wrapper.get('input[type="checkbox"]').setValue(true)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.post).toHaveBeenLastCalledWith('/purchase-invoices/7/stock-matches', expect.objectContaining({
+      correction_date: '2026-02-01', expected_impact: 'd'.repeat(64), expected_difference: '0.01', correct_price: true,
+    }))
   })
 
   it('shows even a one-cent difference before allowing revaluation and sends the confirmed amount', async () => {

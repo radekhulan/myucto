@@ -10,6 +10,7 @@ use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Eshop\Sets\ProductAssemblyService;
 use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockFifoAccountingService;
+use MyInvoice\Service\Stock\StockIssueService;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -225,6 +226,60 @@ final class StockAccountingMovementsTest extends StockTestCase
         self::assertSame('80.00', $this->correction($supplier, $issue['id']));
         self::assertSame('20.00', $this->correction($supplier, $return['id']));
         self::assertSame(['qtyT' => 3000, 'valueC' => 36000], $this->level($supplier, $third, $item));
+    }
+
+    #[DataProvider('customerReturnValuations')]
+    public function testCustomerCreditCanReturnToAnotherWarehouseOnlyUpToIssuedQuantity(bool $fifo): void
+    {
+        $supplier = $this->company(true, $fifo);
+        $source = $this->warehouse($supplier);
+        $target = $this->warehouse($supplier, 'VRATKY', false);
+        $item = $this->item($supplier, 'CROSS-WAREHOUSE-RETURN');
+        $client = $this->client($supplier);
+        $this->receiveStock($supplier, $source, $item, '3', 0.033333);
+        $this->receiveStock($supplier, $target, $item, '1', 42);
+        $invoice = $this->invoiceDraft($supplier, $client, over: ['issue_date' => '2099-01-11']);
+        $this->invoiceItem($invoice, $item, $source, '3');
+        $stock = $this->container->get(StockIssueService::class);
+        $pdo = $this->db->pdo();
+        $post = function (array $header) use ($pdo, $stock, $supplier): array {
+            $pdo->beginTransaction();
+            try {
+                $stock->issueForInvoice($supplier, $header, $this->userId);
+                $pdo->commit();
+            } finally {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+            }
+            return $this->docsRepo->listByInvoice($supplier, $header['id'])[0];
+        };
+        $post(['id' => $invoice, 'invoice_type' => 'invoice', 'issue_date' => '2099-01-11']);
+        $credit = function (int $warehouse, string $quantity, string $date) use ($supplier, $client, $invoice, $item): array {
+            $fields = ['parent_invoice_id' => $invoice, 'issue_date' => $date];
+            $id = $this->invoiceDraft($supplier, $client, 'credit_note', $fields);
+            $this->invoiceItem($id, $item, $warehouse, $quantity);
+            return $fields + ['id' => $id, 'invoice_type' => 'credit_note'];
+        };
+        $first = $post($credit($target, '-1', '2099-01-12'));
+        self::assertSame($target, (int) $first['warehouse_id']);
+        self::assertSame(['132:debit' => '0.03', '504:credit' => '0.03'], $this->entry($supplier, $first));
+        $second = $post($credit($source, '-2', '2099-01-13'));
+        self::assertSame(['132:debit' => '0.07', '504:credit' => '0.07'], $this->entry($supplier, $second));
+        $excess = $credit($target, '-0.001', '2099-01-14');
+        try {
+            $post($excess);
+            self::fail('Další vratka překročila součet vydaných kusů.');
+        } catch (StockException $e) {
+            self::assertSame('stock_return_source_missing', $e->errorCode);
+        }
+        self::assertSame([], $this->docsRepo->listByInvoice($supplier, $excess['id']));
+        self::assertSame(['qtyT' => 2000, 'valueC' => 4203], $this->level($supplier, $target, $item));
+        self::assertSame(['qtyT' => 2000, 'valueC' => 7], $this->level($supplier, $source, $item));
+    }
+
+    public static function customerReturnValuations(): iterable
+    {
+        yield 'vážený klouzavý průměr' => [false];
+        yield 'FIFO' => [true];
     }
 
     public function testFifoCustomerReturnsUseRemainderFromAnEarlierVapIssue(): void

@@ -143,6 +143,9 @@ final class ArchiveRestoreService
         'stock_accounting_adjustments',
         'stock_document_lines',
         'stock_purchase_matches',
+        'stock_return_matches',
+        'stock_dated_cost_adjustments',
+        'stock_dated_cost_parts',
         'stock_direct_consumption_rules',
         'stock_tax_norms',
         'stock_tax_assessments',
@@ -229,6 +232,8 @@ final class ArchiveRestoreService
         'invoices' => ['price_level_id' => 'stock_price_levels'],
         // Řádek recyklačního příspěvku (2408): typ poplatku a řádek zboží téhož dokladu, bez FK.
         'invoice_items' => ['fee_type_id' => 'stock_fee_types', 'parent_item_id' => 'invoice_items'],
+        'stock_return_matches' => ['purchase_invoice_id' => 'purchase_invoices', 'stock_document_id' => 'stock_documents', 'stock_document_line_id' => 'stock_document_lines'],
+        'stock_dated_cost_parts' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items', 'source_line_id' => 'stock_document_lines'],
         'stock_fifo_layers' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items', 'source_line_id' => 'stock_document_lines'],
         'stock_delivery_cases' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items', 'stock_document_line_id' => 'stock_document_lines'],
         'stock_fifo_pools' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items'],
@@ -236,7 +241,7 @@ final class ArchiveRestoreService
         'stock_fifo_book_allocations' => ['source_line_id' => 'stock_document_lines'],
         'stock_direct_consumption_rules' => ['stock_item_id' => 'stock_items'],
         'stock_tax_norms' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items'],
-        'stock_tax_assessments' => ['stock_document_id' => 'stock_documents', 'norm_id' => 'stock_tax_norms', 'compensation_entry_id' => 'journal_entries'],
+        'stock_tax_assessments' => ['stock_document_id' => 'stock_documents', 'norm_id' => 'stock_tax_norms', 'compensation_entry_id' => 'journal_entries', 'vat_journal_entry_id' => 'journal_entries'],
         'stock_tax_recoveries' => ['journal_entry_id' => 'journal_entries'],
         'stock_tax_vat_sources' => ['stock_item_id' => 'stock_items', 'purchase_invoice_id' => 'purchase_invoices', 'purchase_invoice_item_id' => 'purchase_invoice_items'],
         'stock_tax_allowance_events' => ['warehouse_id' => 'warehouses', 'stock_item_id' => 'stock_items', 'creation_id' => 'stock_tax_allowance_events',
@@ -245,6 +250,7 @@ final class ArchiveRestoreService
 
     /** Tabulky bez sloupce `id` (PK = supplier_id / kompozit) — bez id-mapy. */
     private const NO_ID_TABLES = [
+        'stock_dated_cost_parts',
         'sales_order_operation_keys',
         'sales_order_invoice_links',
         'stock_receipt_invoice_links',
@@ -1282,6 +1288,8 @@ final class ArchiveRestoreService
             'stock_adjustment' => 'stock_accounting_adjustments',
             'stock_tax' => 'stock_tax_allowance_events',
             'stock_acquisition' => 'stock_acquisition_events',
+            'stock_return_match' => 'stock_return_matches',
+            'stock_tax_vat' => 'stock_tax_assessments',
             'invoice' => 'invoices',
             'purchase_invoice' => 'purchase_invoices',
             'other_item' => 'other_items',

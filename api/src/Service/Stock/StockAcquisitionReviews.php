@@ -47,8 +47,8 @@ final class StockAcquisitionReviews
                                   JOIN chart_of_accounts a ON a.supplier_id = l.supplier_id AND a.id = l.account_id
                                  WHERE l.supplier_id = e.supplier_id AND l.entry_id = e.id
                                    AND a.account_code IN (c.acquisition_account, c.settlement_account)
-                                 GROUP BY a.account_code
-                                 HAVING SUM(IF(l.side = 'credit', l.signed_amount, -l.signed_amount)) = r.difference_amount
+                                 HAVING COUNT(DISTINCT a.account_code) = 1 AND MIN(a.account_code) = c.acquisition_account
+                                    AND SUM(IF(l.side = 'credit', l.signed_amount, -l.signed_amount)) = r.difference_amount
                             ), 1, 0) AS journal_active
                FROM stock_acquisition_reviews r
                JOIN stock_acquisition_cases c ON c.supplier_id = r.supplier_id AND c.id = r.case_id
@@ -156,14 +156,15 @@ final class StockAcquisitionReviews
                 AND NOT EXISTS (SELECT 1 FROM stock_acquisition_events e WHERE e.supplier_id = j.supplier_id AND e.journal_entry_id = j.id)
                 AND NOT EXISTS (SELECT 1 FROM stock_acquisition_reviews r WHERE r.supplier_id = j.supplier_id AND r.journal_entry_id = j.id)
                 AND a.account_code IN (?, ?)
-              GROUP BY j.id, j.document_no, j.entry_date, a.account_code
-              HAVING SUM(IF(l.side = 'credit', l.signed_amount, -l.signed_amount)) = ?
+              GROUP BY j.id, j.document_no, j.entry_date
+              HAVING COUNT(DISTINCT a.account_code) = 1 AND MIN(a.account_code) = ?
+                 AND SUM(IF(l.side = 'credit', l.signed_amount, -l.signed_amount)) = ?
               LIMIT 1 FOR UPDATE"
         );
-        $stmt->execute([$supplierId, $id, $periodId, $discovered, $case['acquisition_account'], $case['settlement_account'], $amount]);
+        $stmt->execute([$supplierId, $id, $periodId, $discovered, $case['acquisition_account'], $case['settlement_account'], $case['acquisition_account'], $amount]);
         $entry = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($entry === false) {
-            throw new StockException('stock_acquisition_review_journal', 'Zápis není aktivní, nemá doložený účet a částku rozdílu nebo už má vazbu na jiné posouzení.', 409);
+            throw new StockException('stock_acquisition_review_journal', 'Vyberte aktivní zápis se správným rozdílem na účtu pořízení bez souvztažného účtu dohadu a bez jiného posouzení.', 409);
         }
         return $entry;
     }

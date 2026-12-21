@@ -149,7 +149,8 @@ final class VatLedgerService
     public function stockSection77Corrections(int $supplierId, string $start, string $end): array
     {
         if (!$this->db->hasTable('stock_tax_assessments')) return [];
-        $stmt = $this->db->pdo()->prepare("SELECT a.id, a.vat_on AS effective_on, -a.vat_amount AS amount, d.doc_number AS label
+        $stmt = $this->db->pdo()->prepare("SELECT a.id, a.vat_on AS effective_on, -a.vat_amount AS amount, d.doc_number AS label,
+                a.vat_journal_entry_id
             FROM stock_tax_assessments a JOIN stock_documents d ON d.id = a.stock_document_id AND d.supplier_id = a.supplier_id
             WHERE a.supplier_id = ? AND a.vat_on BETWEEN ? AND ? AND a.vat_treatment = 'section77' AND a.cancelled_at IS NULL
                 AND d.status = 'posted' AND d.accounting_revision = a.accounting_revision

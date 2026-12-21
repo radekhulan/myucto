@@ -64,13 +64,13 @@ final class FulfillmentService
                 }
             }
             $this->warehouses->lockForStockOperation($supplierId, array_column($pairs, 'warehouse_id'));
-            $this->levels->lockLevels($supplierId, $pairs);
+            $levels = $this->levels->lockLevels($supplierId, $pairs);
             $allocated = $this->commitments->committedForPairs($supplierId, $pairs, $sourceType === 'sales_order' ? $sourceId : null);
             $shortages = [];
             foreach ($pairs as $pair) {
                 $key = $pair['warehouse_id'] . ':' . $pair['stock_item_id'];
-                $current = $this->levels->currentForUpdate($supplierId, $pair['warehouse_id'], $pair['stock_item_id']);
-                $availableT = $current['qtyT'] - ($allocated[$key] ?? 0);
+                $current = $levels[$key];
+                $availableT = $current['qtyT'] - $current['quarantineT'] - ($allocated[$key] ?? 0);
                 if ($requested[$key] > $availableT) {
                     $shortages[] = [
                         'stock_item_id' => $pair['stock_item_id'],

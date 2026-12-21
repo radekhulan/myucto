@@ -1384,6 +1384,9 @@ final class JournalAction
 
             \MyInvoice\Service\Stock\StockAcquisitionCaseGuard::journal($pdo, $supplierId, $id);
             $sourceType = (string) $entry['source_type'];
+            if ($sourceType === 'purchase_invoice') {
+                \MyInvoice\Service\Stock\StockReturnMatchGuard::journal($pdo, $supplierId, $id);
+            }
             $sourceId = $entry['source_id'] === null ? null : (int) $entry['source_id'];
             if ($sourceType === 'purchase_invoice' && !empty($entry['source_id'])
                 && \MyInvoice\Service\PurchaseInvoice\PurchaseItemReferences::bookedStockDocumentLinks($pdo, $supplierId, (int) $entry['source_id']) !== []) {
@@ -1792,6 +1795,9 @@ final class JournalAction
             \MyInvoice\Service\Stock\StockAcquisitionCaseGuard::journal($pdo, $supplierId, (int) $original['id']);
             \MyInvoice\Service\Stock\StockAcquisitionCaseGuard::journal($pdo, $supplierId, (int) $reversal['id']);
             $sourceType = (string) $original['source_type'];
+            if ($sourceType === 'purchase_invoice') {
+                \MyInvoice\Service\Stock\StockReturnMatchGuard::journal($pdo, $supplierId, (int) $original['id']);
+            }
             if ($sourceType === 'purchase_invoice' && !empty($original['source_id'])
                 && \MyInvoice\Service\PurchaseInvoice\PurchaseItemReferences::bookedStockDocumentLinks($pdo, $supplierId, (int) $original['source_id']) !== []) {
                 if ($ownTx) $pdo->rollBack();

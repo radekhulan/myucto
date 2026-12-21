@@ -66,6 +66,16 @@ final class StockVapAccountingReplay
         return $value;
     }
 
+    public function adjustValue(int $warehouse, int $item, int $amount): void
+    {
+        $pool = $warehouse . ':' . $item;
+        $balance = $this->balances[$pool] ?? ['quantity_t' => 0, 'value_c' => 0];
+        if ($balance['quantity_t'] <= 0 || $balance['value_c'] + $amount < 0) {
+            throw new StockException('stock_negative_value', 'Úprava ocenění vyžaduje kladné množství a nezápornou hodnotu zásob.', 409);
+        }
+        $this->balances[$pool]['value_c'] += $amount;
+    }
+
     public function balances(): array
     {
         return $this->balances;

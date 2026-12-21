@@ -241,6 +241,253 @@ final class StockAPurchaseInvoiceTest extends StockTestCase
         self::assertSame('800.00', $service->detail($supplier, $invoice, $receipt['doc_number'])['receipts'][0]['remaining_value']);
     }
 
+    #[\PHPUnit\Framework\Attributes\DataProvider('datedCostValuations')]
+    public function testLockedReceiptDifferenceFollowsShelfAndFurtherIssues(bool $fifo, bool $fullyIssued, bool $taxAssessment = false): void
+    {
+        $year = 2099;
+        $receiptDate = '2099-01-10';
+        $firstIssueDate = '2099-01-11';
+        $matchingDate = '2099-02-01';
+        $futureIssueDate = '2099-02-02';
+        $unlinkDate = '2099-02-03';
+        $supplier = $this->supplierUsingA('2099-01-01');
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE supplier SET stock_a_settlements = 1, accounting_enabled = 1, stock_fifo_accounting_from = ? WHERE id = ?')
+            ->execute([$fifo ? '2099-01-01' : null, $supplier]);
+        $warehouse = $this->warehouse($supplier);
+        $card = $this->item($supplier, 'DATOVANA-KOREKCE');
+        $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($supplier);
+        $this->container->get(AccountingPeriodRepository::class)->create($supplier, $year, '2099-01-01', '2099-12-31');
+        $receipt = $this->receiveStock($supplier, $warehouse, $card, '10.000', 100, $receiptDate);
+        $line = (int) $receipt['lines'][0]['id'];
+        $issue = $this->postDatedCostTestIssue($supplier, $warehouse, $card, $fullyIssued ? '10.000' : '4.000', $firstIssueDate,
+            $taxAssessment ? 'shortage' : 'consumption');
+        if ($taxAssessment) {
+            $pdo->prepare('UPDATE supplier SET stock_a_tax = 1 WHERE id = ?')->execute([$supplier]);
+            $assessment = $this->container->get(\MyInvoice\Service\Stock\Tax\StockTaxAssessmentService::class);
+            $assessment->approve($supplier, (int) $issue['id'], [
+                'accounting_revision' => (int) $issue['accounting_revision'], 'income_treatment' => 'nondeductible',
+                'reason' => 'Zjištění při kontrole', 'evidence_ref' => 'A-2099', 'vat_treatment' => 'not_applicable',
+                'protocol' => ['cause' => 'Manko', 'procedure' => 'Přepočet', 'place' => 'Sklad', 'disposition' => 'Vyřazení',
+                    'responsible_person' => 'Jan Vzor', 'evidence_ref' => 'A-2099', 'performed_on' => $firstIssueDate, 'time' => '09:45'],
+            ], $this->userId);
+        }
+
+
+        $invoice = $this->purchaseInvoice($supplier, $this->client($supplier), ['issue_date' => $matchingDate]);
+        $item = $this->purchaseInvoiceItem($invoice, $card, '10.000', 120);
+        $this->refreshInvoiceTotals($invoice);
+        $posting = $this->container->get(PostingService::class);
+        $posting->postDocument($supplier, 'purchase_invoice', $invoice, $posting->buildFromPurchaseInvoice($supplier, $invoice), [
+            'entry_date' => $matchingDate, 'posted_by' => $this->userId,
+        ]);
+        if (!$taxAssessment) {
+            $pdo->prepare("INSERT INTO accounting_supplier_settings (supplier_id, locked_until) VALUES (?, '2099-01-31')
+                ON DUPLICATE KEY UPDATE locked_until = VALUES(locked_until)")->execute([$supplier]);
+        }
+
+        $service = $this->container->get(StockPurchaseMatchingService::class);
+        $key = '23ab3412-12ab-00ef-aaaa-123456789ac0';
+        try {
+            $service->create($supplier, $invoice, $item, $line, '10.000', false, $key, $this->userId, correctionDate: $taxAssessment ? null : $matchingDate);
+            self::fail('Párování vyžaduje souhlas s dopadem dodatečného zaúčtování.');
+        } catch (StockException $error) {
+            self::assertSame('stock_match_price_difference', $error->errorCode);
+            self::assertSame($fullyIssued ? '0.00' : '120.00', $error->details['stock_value']);
+            self::assertSame($fullyIssued ? '200.00' : '80.00', $error->details['expense_value']);
+            $impact = $error->details['expected_impact'];
+        }
+        try {
+            $service->create($supplier, $invoice, $item, $line, '10.000', true, $key, $this->userId, '200.00', str_repeat('0', 64), $matchingDate);
+            self::fail('Změněný dopad vyžaduje nový souhlas.');
+        } catch (StockException $error) {
+            self::assertSame('stock_match_price_difference', $error->errorCode);
+        }
+        $match = $service->create($supplier, $invoice, $item, $line, '10.000', true, $key, $this->userId, '200.00', $impact, $matchingDate);
+        self::assertSame('1000.00', $match['receipt_amount']);
+        self::assertSame('1200.00', $match['invoice_amount']);
+        self::assertSame($match, $service->create($supplier, $invoice, $item, $line, '10.000', true, $key, $this->userId, '200.00', $impact, $matchingDate));
+        self::assertSame(['qtyT' => $fullyIssued ? 0 : 6000, 'valueC' => $fullyIssued ? 0 : 72000], $this->level($supplier, $warehouse, $card));
+        self::assertSame('1000.00', $this->docsRepo->lines($supplier, (int) $receipt['id'])[0]['value_total']);
+        self::assertSame($fullyIssued ? '1000.00' : '400.00', $this->docsRepo->lines($supplier, (int) $issue['id'])[0]['value_total']);
+        if ($taxAssessment) {
+            $snapshot = $assessment->document($supplier, (int) $issue['id']);
+            self::assertSame('400.00', $snapshot['history'][0]['book_cost']);
+            self::assertSame('400.00', $snapshot['history'][0]['nondeductible']);
+            self::assertSame($issue['journal_entry_id'], $this->docsRepo->find($supplier, (int) $issue['id'])['journal_entry_id']);
+        }
+        $balances = $this->container->get(\MyInvoice\Service\Stock\StockWarehouseAnalytics::class);
+        self::assertSame($fullyIssued ? 0 : 60000, $balances->balances($supplier, $firstIssueDate)[$warehouse]['goods']);
+        self::assertSame($fullyIssued ? 0 : 72000, $balances->balances($supplier, $matchingDate)[$warehouse]['goods']);
+
+        $ledger = $this->container->get(\MyInvoice\Service\Stock\StockLedgerReader::class);
+        $period = $this->container->get(AccountingPeriodRepository::class)->findByYear($supplier, $year);
+        $reconciliation = $this->container->get(StockAccountingReconciliation::class);
+        $report = $reconciliation->report($supplier, $period, $matchingDate);
+        self::assertSame([], $report['pending']);
+        self::assertSame([], $report['items']);
+        self::assertTrue($report['ok'], json_encode($report));
+        $ledgerRows = $ledger->page($supplier, $warehouse, $card, $matchingDate);
+        self::assertCount($fullyIssued ? 2 : 3, $ledgerRows);
+        if (!$fullyIssued) {
+            self::assertSame('120.00', $ledgerRows[2]['value_total']);
+            $later = $this->postDatedCostTestIssue($supplier, $warehouse, $card, '2.000', $futureIssueDate);
+            self::assertSame('240.00', $later['lines'][0]['value_total']);
+        }
+        $service->unlink($supplier, $invoice, $match['id'], $this->userId, $unlinkDate);
+        self::assertSame([], $reconciliation->report($supplier, $period, $matchingDate)['items']);
+        self::assertCount(2, $reconciliation->report($supplier, $period, $unlinkDate)['items']);
+        self::assertSame(['qtyT' => $fullyIssued ? 0 : 4000, 'valueC' => $fullyIssued ? 0 : 40000], $this->level($supplier, $warehouse, $card));
+        $statement = $pdo->prepare('SELECT a.account_code, e.entry_date, SUM(IF(l.side = "debit", l.signed_amount, -l.signed_amount)) AS amount
+            FROM stock_dated_cost_adjustments j JOIN journal_entries e ON e.supplier_id = j.supplier_id AND e.id = j.journal_entry_id
+            JOIN journal_entry_lines l ON l.supplier_id = e.supplier_id AND l.entry_id = e.id
+            JOIN chart_of_accounts a ON a.supplier_id = l.supplier_id AND a.id = l.account_id
+            WHERE j.supplier_id = ? AND j.match_id = ? GROUP BY a.account_code, e.entry_date');
+        $statement->execute([$supplier, $match['id']]);
+        $actual = [];
+        foreach ($statement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $actual[$row['entry_date']][$row['account_code']] = $row['amount'];
+        }
+        self::assertSame('-200.00', $actual[$matchingDate][131]);
+        self::assertSame($fullyIssued ? '200.00' : '80.00', $actual[$matchingDate][504]);
+        self::assertSame('200.00', $actual[$unlinkDate][131]);
+        self::assertSame($fullyIssued ? '-200.00' : '-120.00', $actual[$unlinkDate][504]);
+    }
+
+    public static function datedCostValuations(): iterable
+    {
+        yield 'vážený průměr' => [false, false];
+        yield 'FIFO' => [true, false];
+        yield 'plně vydané' => [true, true];
+        yield 'schválené daňové posouzení výdeje' => [false, false, true];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('datedCostRounding')]
+    public function testDatedCostReversalFollowsSameDayTransferAndUsesActualRemainingCent(string $unitPrice, string $difference,
+                                                                                          string $transferValue, int $beforeReversal): void
+    {
+        $date = '2099-02-01';
+        $supplier = $this->supplierUsingA('2099-01-01');
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET stock_a_settlements = 1, stock_a_analytics = 1, stock_fifo_accounting_from = '2099-01-01' WHERE id = ?")
+            ->execute([$supplier]);
+        $source = $this->warehouse($supplier);
+        $target = $this->warehouse($supplier, 'DRUHY', false);
+        $card = $this->item($supplier, 'DATOVANY-HALEŘ');
+        $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($supplier);
+        $this->container->get(AccountingPeriodRepository::class)->create($supplier, 2099, '2099-01-01', '2099-12-31');
+        $accounts = $this->container->get(\MyInvoice\Repository\ChartOfAccountsRepository::class);
+        $parent = $accounts->findByCode($supplier, '132', '2099-01-01')['id'];
+        foreach (['132.811', '132.812'] as $code) {
+            $accounts->insert($supplier, ['account_code' => $code, 'name' => 'Sklad ' . $code,
+                'account_type' => 'asset', 'normal_side' => 'debit', 'parent_id' => $parent, 'is_synthetic' => false], '2099-01-01');
+        }
+        $this->container->get(\MyInvoice\Service\Stock\StockWarehouseAnalytics::class)->configure($supplier, '2099-01-01', [
+            ['warehouse_id' => $source, 'item_type' => 'goods', 'account_code' => '132.811'],
+            ['warehouse_id' => $target, 'item_type' => 'goods', 'account_code' => '132.812'],
+        ], $this->userId);
+        $receipt = $this->receiveStock($supplier, $source, $card, '2.000', 100, '2099-01-10');
+        $invoice = $this->purchaseInvoice($supplier, $this->client($supplier), ['issue_date' => $date]);
+        $item = $this->purchaseInvoiceItem($invoice, $card, '2.000', (float) $unitPrice);
+        $this->refreshInvoiceTotals($invoice);
+        $posting = $this->container->get(PostingService::class);
+        $posting->postDocument($supplier, 'purchase_invoice', $invoice, $posting->buildFromPurchaseInvoice($supplier, $invoice), [
+            'entry_date' => $date, 'posted_by' => $this->userId,
+        ]);
+
+        $service = $this->container->get(StockPurchaseMatchingService::class);
+        $line = (int) $receipt['lines'][0]['id'];
+        $key = '23ab3412-12ab-00ef-aaaa-123456789ac1';
+        try {
+            $service->create($supplier, $invoice, $item, $line, '2.000', false, $key, $this->userId, correctionDate: $date);
+            self::fail('Párování vyžaduje souhlas s dopadem dodatečného zaúčtování.');
+        } catch (StockException $error) {
+            self::assertSame('stock_match_price_difference', $error->errorCode);
+            self::assertSame($difference, $error->details['stock_value']);
+            $impact = $error->details['expected_impact'];
+        }
+        $match = $service->create($supplier, $invoice, $item, $line, '2.000', true, $key, $this->userId, $difference, $impact, $date);
+        $stmt = $pdo->prepare("SELECT a.account_code FROM stock_dated_cost_adjustments j
+            JOIN journal_entry_lines l ON l.supplier_id = j.supplier_id AND l.entry_id = j.journal_entry_id
+            JOIN chart_of_accounts a ON a.supplier_id = l.supplier_id AND a.id = l.account_id
+            WHERE j.supplier_id = ? AND j.match_id = ? ORDER BY a.account_code");
+        $stmt->execute([$supplier, $match['id']]);
+        self::assertSame(['131', '132.811'], $stmt->fetchAll(\PDO::FETCH_COLUMN));
+
+        $draft = $this->documents->create($supplier, [
+            'doc_type' => 'transfer', 'warehouse_id' => $source, 'warehouse_to_id' => $target,
+            'doc_date' => $date, 'description' => 'Převod po spárování',
+            'lines' => [['stock_item_id' => $card, 'qty' => '1.000']],
+        ], $this->userId);
+        $transfer = $this->documents->post($supplier, (int) $draft['id'], $this->userId);
+        self::assertSame($transferValue, $transfer['lines'][0]['value_total']);
+        $issued = $this->postDatedCostTestIssue($supplier, $target, $card, '1.000', $date);
+        self::assertSame($transferValue, $issued['lines'][0]['value_total']);
+        self::assertSame(['qtyT' => 1000, 'valueC' => $beforeReversal], $this->level($supplier, $source, $card));
+
+        $service->unlink($supplier, $invoice, $match['id'], $this->userId, $date);
+        self::assertSame(['qtyT' => 1000, 'valueC' => 10000], $this->level($supplier, $source, $card));
+        self::assertSame(['qtyT' => 0, 'valueC' => 0], $this->level($supplier, $target, $card));
+        self::assertSame($transferValue, $this->docsRepo->lines($supplier, (int) $transfer['id'])[0]['value_total']);
+
+        $reader = $this->container->get(\MyInvoice\Service\Stock\StockLedgerReader::class);
+        $cursor = null;
+        $types = [];
+        while (($page = $reader->page($supplier, $source, $card, $date, cursor: $cursor, limit: 1)) !== []) {
+            $types[] = $page[0]['doc_type'];
+            $cursor = $reader::cursor($page[0]);
+        }
+        self::assertSame($beforeReversal === 10000
+            ? ['receipt', 'valuation_adjustment', 'transfer']
+            : ['receipt', 'valuation_adjustment', 'transfer', 'valuation_adjustment'], $types);
+    }
+
+    public static function datedCostRounding(): iterable
+    {
+        yield 'navýšení ceny' => ['100.005', '0.01', '100.01', 10000];
+        yield 'snížení ceny' => ['99.995', '-0.01', '100.00', 9999];
+    }
+
+    public function testLaterLandedCostsAdjustAssetsAndConsumptionWithoutEditingReceipt(): void
+    {
+        $supplier = $this->supplierUsingA('2098-01-01');
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE supplier SET stock_a_settlements = 1, accounting_enabled = 1 WHERE id = ?')->execute([$supplier]);
+        $warehouse = $this->warehouse($supplier);
+        $card = $this->item($supplier, 'DATOVANA-DOPRAVA', 'material');
+        $this->container->get(ChartOfAccountsSeeder::class)->seedForSupplier($supplier);
+        $periods = $this->container->get(AccountingPeriodRepository::class);
+        $periods->create($supplier, 2098, '2098-01-01', '2098-12-31');
+        $periods->create($supplier, 2099, '2099-01-01', '2099-12-31');
+        $receipt = $this->receiveStock($supplier, $warehouse, $card, '4.000', 100, '2098-12-20');
+        $this->postDatedCostTestIssue($supplier, $warehouse, $card, '1.000', '2098-12-22');
+        $costs = $this->postedFreight($supplier, '2099-01-10');
+        $pdo->prepare("INSERT INTO accounting_supplier_settings (supplier_id, locked_until) VALUES (?, '2098-12-31')
+            ON DUPLICATE KEY UPDATE locked_until = VALUES(locked_until)")->execute([$supplier]);
+        $id = (int) $receipt['id'];
+        $preview = $this->documents->previewBookLandedCosts($supplier, $id, $costs, $this->userId, 0, '2099-01-11');
+        self::assertSame('150.00', $preview['stock_value']);
+        self::assertSame('50.00', $preview['expense_value']);
+        $this->documents->updateBookLandedCosts($supplier, $id, $costs, $this->userId, 0, $preview['fingerprint'], correctionDate: '2099-01-11');
+        self::assertSame(['qtyT' => 3000, 'valueC' => 45000], $this->level($supplier, $warehouse, $card));
+        self::assertSame('400.00', $this->docsRepo->lines($supplier, $id)[0]['value_total']);
+        self::assertSame('0.00', $this->docsRepo->lines($supplier, $id)[0]['extra_cost']);
+        $previewRemoval = $this->documents->previewBookLandedCosts($supplier, $id, [], $this->userId, 1, '2099-01-12');
+        self::assertSame('-150.00', $previewRemoval['stock_value']);
+        $this->documents->updateBookLandedCosts($supplier, $id, [], $this->userId, 1, $previewRemoval['fingerprint'], correctionDate: '2099-01-12');
+        self::assertSame(['qtyT' => 3000, 'valueC' => 30000], $this->level($supplier, $warehouse, $card));
+    }
+
+    private function postDatedCostTestIssue(int $supplier, int $warehouse, int $card, string $quantity, string $date, string $purpose = 'consumption'): array
+    {
+        $draft = $this->documents->create($supplier, [
+            'doc_type' => 'issue', 'origin' => 'manual', 'warehouse_id' => $warehouse, 'doc_date' => $date,
+            'description' => 'Test datované úpravy', 'accounting_purpose' => $purpose,
+            'lines' => [['stock_item_id' => $card, 'qty' => $quantity]],
+        ], $this->userId);
+        return $this->documents->post($supplier, (int) $draft['id'], $this->userId);
+    }
+
     public function testCustomsDutyReclassifiesItsOwnSourceInvoiceAndKeepsEvidenceAtReceipt(): void
     {
         $year = (int) date('Y');

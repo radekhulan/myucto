@@ -14,7 +14,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import { useToast } from '@/composables/useToast'
 import { useDemoMode } from '@/composables/useDemoMode'
-import { formatMoney, formatUnitPrice, statusBadgeClass, statusLabel } from '@/composables/useFormat'
+import { formatDate, formatMoney, formatUnitPrice, statusBadgeClass, statusLabel } from '@/composables/useFormat'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
@@ -110,8 +110,9 @@ const savingPostedCosts = ref(false)
 const postedCostsError = ref('')
 const costImpact = ref<StockCorrectionImpact | null>(null)
 const loadingCostImpact = ref(false)
+const costDate = ref('')
 let impactRequest = 0
-watch(landedCosts, () => { impactRequest++; costImpact.value = null; loadingCostImpact.value = false }, { deep: true })
+watch([landedCosts, costDate], () => { impactRequest++; costImpact.value = null; loadingCostImpact.value = false }, { deep: true })
 // Příjemka s uloženými náklady (z přijaté faktury nebo objednávky): server rozpouští jen je
 // a extra_cost z řádků nebere, proto se přidaný náklad posílá do jejich seznamu.
 const hasStoredLandedCosts = computed(() => (doc.value?.landed_costs?.length ?? 0) > 0)
@@ -173,7 +174,7 @@ const purposes = ['sale', 'consumption', 'supplier_return', 'shortage', 'damage'
 const isTransfer = computed(() => form.doc_type === 'transfer')
 const isReceipt = computed(() => form.doc_type === 'receipt')
 const canEditPostedCosts = computed(() => isPosted.value && doc.value?.id === docId.value
-  && canChangeLandedCosts.value && doc.value?.can_update_landed_costs === true && typeof doc.value.landed_costs_revision === 'number' && auth.canWrite('stock.documents.write') && auth.canWrite('accounting'))
+  && canChangeLandedCosts.value && (!methodA.value || auth.canWrite('accounting.journal.post')) && doc.value?.can_update_landed_costs === true && typeof doc.value.landed_costs_revision === 'number' && auth.canWrite('stock.documents.write') && auth.canWrite('accounting'))
 /** Proč u zaúčtované příjemky chybí úprava nákladů (jen uživatel, který by ji jinak směl). */
 const postedCostsLockedReason = computed(() => isPosted.value && isReceipt.value && !canEditPostedCosts.value
   && doc.value?.landed_costs_locked_reason === 'period_closed'
@@ -503,6 +504,7 @@ function openPostedCosts() {
   if (!canEditPostedCosts.value || !doc.value || blockDemoMutation()) return
   landedCosts.value = landedCostRows(doc.value)
   postedCostsError.value = ''
+  costDate.value = ''
   editingPostedCosts.value = true
 }
 
@@ -518,11 +520,11 @@ async function savePostedCosts() {
   const receipt = doc.value
   if (!receipt || receipt.landed_costs_revision === undefined || !canEditPostedCosts.value || !editingPostedCosts.value || savingPostedCosts.value || blockDemoMutation()) return
   postedCostsError.value = landedCostValidationError()
-  if (postedCostsError.value) return
+  if (postedCostsError.value || (methodA.value && !costImpact.value)) return
   savingPostedCosts.value = true
   try {
     const saved = costImpact.value
-      ? await stockApi.updateDocumentLandedCosts(receipt.id, landedCostPayload(), receipt.landed_costs_revision, costImpact.value.fingerprint)
+      ? await stockApi.updateDocumentLandedCosts(receipt.id, landedCostPayload(), receipt.landed_costs_revision, costImpact.value.fingerprint, costImpact.value.correction_date || costDate.value || undefined)
       : await stockApi.updateDocumentLandedCosts(receipt.id, landedCostPayload(), receipt.landed_costs_revision)
     if (docId.value !== receipt.id) return
     doc.value = saved
@@ -545,7 +547,7 @@ async function previewPostedCosts() {
   const request = ++impactRequest
   loadingCostImpact.value = true
   try {
-    const impact = await stockApi.previewDocumentLandedCosts(receipt.id, landedCostPayload(), receipt.landed_costs_revision)
+    const impact = await stockApi.previewDocumentLandedCosts(receipt.id, landedCostPayload(), receipt.landed_costs_revision, costDate.value || undefined)
     if (request === impactRequest && receipt.id === docId.value && editingPostedCosts.value) costImpact.value = impact
   } catch (reason) {
     if (request === impactRequest) postedCostsError.value = mapError(reason)
@@ -1297,14 +1299,24 @@ async function prepareForm() {
         <p v-else-if="readOnly && !editingPostedCosts" class="px-5 py-3 text-xs text-neutral-500">{{ t('stock.documents.no_stored_landed_costs') }}</p>
         <div v-if="editingPostedCosts" class="space-y-2 border-t border-neutral-200 px-5 py-3">
           <p v-if="postedCostsError" role="alert" class="break-words text-xs text-danger-700">{{ postedCostsError }}</p>
+          <label v-if="methodA && doc?.dated_costs_enabled" class="block max-w-sm text-sm">
+            {{ t('stock.purchase_match.correction_date') }}
+            <DateInput v-model="costDate" :min="doc.doc_date" :disabled="savingPostedCosts" class="form-input" />
+            <span class="mt-1 block text-xs text-neutral-500">{{ t('stock.purchase_match.date_help') }}</span>
+          </label>
           <div v-if="costImpact" class="space-y-2" data-test="stock-accounting-impact">
             <h4 class="text-sm font-semibold">{{ t('stock.analytics.impact') }}</h4>
+            <p v-if="costImpact.correction_date" class="text-sm">{{ t('stock.purchase_match.dated_note', { date: formatDate(costImpact.correction_date) }) }}</p>
+            <p v-if="costImpact.stock_value && costImpact.expense_value" class="text-sm font-medium">
+              {{ t('stock.purchase_match.split', { difference: formatMoney(Number(costImpact.stock_value) + Number(costImpact.expense_value)),
+                stock: formatMoney(costImpact.stock_value), expense: formatMoney(costImpact.expense_value) }) }}
+            </p>
             <p v-if="!costImpact.rows.length" class="text-sm">{{ t('stock.analytics.no_impact') }}</p>
             <ul v-else class="divide-y border-y text-sm">
               <li v-for="(row, index) in costImpact.rows" :key="index" class="flex flex-wrap gap-2 py-2">
                 <RouterLink :to="{ name: 'stock-document-detail', params: { id: row.document_id } }" class="font-medium text-primary-700 underline">{{ row.doc_number }}</RouterLink>
-                <span>{{ row.doc_date }}</span>
-                <span>{{ formatMoney(row.old_amount) }} → {{ formatMoney(row.new_amount) }}</span>
+                <span>{{ formatDate(row.doc_date) }}</span>
+                <span v-if="!costImpact.correction_date">{{ formatMoney(row.old_amount) }} → {{ formatMoney(row.new_amount) }}</span>
                 <span>{{ t(`stock.analytics.side.${row.side}`) }} {{ row.account_code }} · {{ formatMoney(row.amount) }}</span>
                 <span v-for="dimension in row.dimensions" :key="dimension.type_id" class="text-neutral-600">
                   {{ dimension.type_name }} · {{ dimension.value_name }}
@@ -1324,7 +1336,7 @@ async function prepareForm() {
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.search" /></svg>
               {{ t('stock.analytics.preview') }}
             </button>
-            <button type="button" :class="btnFilled('primary')" :disabled="savingPostedCosts"
+            <button type="button" :class="btnFilled('primary')" :disabled="savingPostedCosts || (methodA && !costImpact)"
               data-test="stock-save-posted-landed-costs" @click="savePostedCosts">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
               {{ t(savingPostedCosts ? 'common.saving' : 'stock.documents.save_landed_costs') }}

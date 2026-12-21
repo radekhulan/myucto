@@ -96,6 +96,13 @@ final class StockValuation
         ];
     }
 
+    public static function proportionalValue(int $value, string|int $part, string|int $whole): int
+    {
+        $numerator = bcmul((string) abs($value), (string) $part, 12);
+        $rounded = (int) bcadd(bcdiv($numerator, (string) $whole, 12), '0.5', 0);
+        return $value < 0 ? -$rounded : $rounded;
+    }
+
     /** avg_unit_cost v mikrojednotkách (DECIMAL 15,6) = value_total / qty. 0 při qty=0. */
     public static function avgUnitCostMicro(int $qtyT, int $valueC): int
     {

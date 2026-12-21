@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Accounting\TakenOverRecord;
 use MyInvoice\Service\Invoice\TakenOverPayment;
+use MyInvoice\Service\Stock\Tax\StockTaxVat;
 use MyInvoice\Service\Vat\CounterpartyDic;
 use MyInvoice\Service\Vat\DocumentCounterpartyDicService;
 use MyInvoice\Service\Vat\VatStatusService;
@@ -881,6 +882,14 @@ final class VatCrossCheckService
     private function drillDown343(int $supplierId, int $accountId, string $start, string $end, array $rows, array $booked): array
     {
         [$declared, $docNo] = $this->declared343ByDoc($rows);
+        $stockEntries = [];
+        foreach ($this->ledger->stockSection77Corrections($supplierId, $start, $end) as $correction) {
+            if ($correction['vat_journal_entry_id'] === null) continue;
+            $key = StockTaxVat::SOURCE_TYPE . ':' . $correction['id'];
+            $declared[$key] = -(float) $correction['amount'];
+            $docNo[$key] = $correction['label'];
+            $stockEntries[$key] = (int) $correction['vat_journal_entry_id'];
+        }
 
         $keys = array_unique(array_merge(array_keys($booked), array_keys($declared)));
         sort($keys);
@@ -1021,8 +1030,8 @@ final class VatCrossCheckService
             }
 
             $documents[] = [
-                'invoice_id'   => $id,
-                'doc_type'     => $type === 'manual' ? 'journal_entry' : $type,
+                'invoice_id'   => $stockEntries[$k] ?? $id,
+                'doc_type'     => $type === 'manual' || isset($stockEntries[$k]) ? 'journal_entry' : $type,
                 'doc_number'   => $number,
                 'source'       => $sourceMap[$type] ?? $type,
                 'declared'     => $v['declared'],

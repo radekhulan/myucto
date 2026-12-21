@@ -897,6 +897,18 @@ odpočtu. Vycházejte z doloženého odpočtu, prostý součin skladové ceny a 
 sazby může být chybný. Ověřte, zda vyrovnání na případ dopadá podle
 [informace GFŘ k § 77](https://financnisprava.gov.cz/assets/cs/prilohy/d-seznam-dani/Informace-par77_ZDPH.pdf).
 
+U nového posouzení vyberte **Nákladový účet vyrovnání odpočtu** platný ke dni
+vyrovnání. Schválení vyžaduje oprávnění účtovat do deníku. V jednom kroku se
+uloží podklady i zápis MD vybraný nákladový účet / D účet vstupní DPH podle
+firemní předkontace. V deníku ověřte přesnou částku v haléřích a při převodu
+DPH zkontrolujte vypořádání účtu 343. Posouzení bez vyrovnání tento zápis
+nevytváří. U starších posouzení bez odkazu na deník se nic nedoúčtuje zpětně.
+Nejdříve ověřte, zda účetní již částku nezaúčtovala ručně.
+
+Při omylu zrušte posouzení ve skladu. Pokud je příslušné období otevřené
+a přiznání dosud nepodané, zrušení vytvoří protizápis ke dni původního
+vyrovnání. Samostatné storno v deníku je zablokované.
+
 Po schválení zkontrolujte zápornou částku v Knize DPH a na řádku 45 přiznání
 za dotčené období. Tento záznam nevstupuje do kontrolního hlášení. Stejnou
 částku už nezadávejte do ručních úprav. Vyžaduje-li případ samostatný daňový

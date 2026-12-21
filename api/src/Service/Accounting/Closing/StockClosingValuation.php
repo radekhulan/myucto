@@ -241,6 +241,14 @@ final class StockClosingValuation
             $out['closing_qty'][$type] = round((float) $row['qty'], 3);
         }
 
+        $dated = $this->db->pdo()->prepare('SELECT i.item_type, SUM(p.amount) AS amount FROM stock_dated_cost_parts p
+            JOIN stock_items i ON i.supplier_id = p.supplier_id AND i.id = p.stock_item_id
+            WHERE p.supplier_id = ? AND p.entry_date <= ? GROUP BY i.item_type');
+        $dated->execute([$supplierId, $endsOn]);
+        foreach ($dated->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $out['closing'][$row['item_type']] = round(($out['closing'][$row['item_type']] ?? 0) + (float) $row['amount'], 2);
+        }
+
         // Inventurní rozdíly za období: issue = manko, receipt = přebytek.
         $stmt = $this->db->pdo()->prepare(
             "SELECT si.item_type, d.doc_type, COALESCE(SUM(l.value_total), 0) AS val

@@ -5,7 +5,10 @@ import { useI18n } from 'vue-i18n'
 import { api } from '@/api/client'
 import { apiErrorMessage } from '@/api/errors'
 import { btnFilledSm, btnOutlineSm } from '@/components/ui/buttonStyles'
-import { formatMoney, formatNumber } from '@/composables/useFormat'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import DateInput from '@/components/ui/DateInput.vue'
+import TabIcon from '@/components/ui/TabIcon.vue'
+import { formatDate, formatMoney, formatNumber } from '@/composables/useFormat'
 
 interface InvoiceLine {
   id: number
@@ -30,11 +33,14 @@ interface PurchaseMatch {
   invoice_amount: string
   receipt_amount: string
   stock_document_id: number
+  correction_date?: string | null
+  correction_entry_id?: number | null
   doc_number: string
   description: string
 }
 
 interface MatchingDetail {
+  dated_costs_enabled?: boolean
   enabled: boolean
   items: InvoiceLine[]
   receipts: ReceiptLine[]
@@ -53,7 +59,13 @@ const selectedItem = ref<number | null>(null)
 const selectedReceipt = ref<number | null>(null)
 const quantity = ref('')
 const correctPrice = ref(false)
-const price = ref<{ difference: string; receipt_amount: string; invoice_amount: string } | null>(null)
+const correctionDate = ref('')
+const reversalDate = ref('')
+const pendingUnlink = ref<PurchaseMatch>()
+const price = ref<{
+  difference: string; receipt_amount: string; invoice_amount: string
+  correction_date?: string | null; expected_impact?: string; stock_value?: string; expense_value?: string
+} | null>(null)
 const requestId = ref('')
 let loadVersion = 0
 
@@ -86,6 +98,10 @@ function search() {
 
 watch(() => props.invoiceId, () => {
   data.value = null
+  correctionDate.value = ''
+  reversalDate.value = ''
+  pendingUnlink.value = undefined
+  price.value = null
   receiptNumber.value = ''
   searched.value = false
   selectedItem.value = null
@@ -101,12 +117,12 @@ watch(receiptNumber, () => {
   searched.value = false
   if (data.value) data.value.receipts = []
 })
-watch([selectedItem, selectedReceipt, quantity], () => {
+watch([selectedItem, selectedReceipt, quantity, correctionDate], () => {
   correctPrice.value = false
   price.value = null
   error.value = ''
 })
-watch([selectedItem, selectedReceipt, quantity, correctPrice], () => { requestId.value = '' })
+watch([selectedItem, selectedReceipt, quantity, correctPrice, correctionDate], () => { requestId.value = '' })
 
 async function save() {
   if (busy.value || !selectedItem.value || !selectedReceipt.value || !quantity.value || (price.value && !correctPrice.value)) return
@@ -121,6 +137,8 @@ async function save() {
       quantity: quantity.value.replace(',', '.'),
       correct_price: correctPrice.value,
       expected_difference: price.value?.difference,
+      expected_impact: price.value?.expected_impact,
+      correction_date: price.value?.correction_date || correctionDate.value || undefined,
       request_id: requestId.value,
     })
     if (path.value !== destination) return
@@ -134,28 +152,49 @@ async function save() {
     if (path.value !== destination) return
     const details = (e as any)?.response?.data?.error
     if (details?.code === 'stock.error.stock_match_price_difference' && typeof details.difference === 'string') {
-      price.value = details
+      if (details.correction_date && !details.expected_impact) {
+        price.value = null
+        error.value = t(data.value?.dated_costs_enabled ? 'stock.purchase_match.open_date' : 'stock.purchase_match.enable_settlements')
+      } else {
+        price.value = details
+      }
       correctPrice.value = false
-    } else error.value = apiErrorMessage(e)
+    } else {
+      if ((e as any)?.response?.status === 409) {
+        price.value = null
+        correctPrice.value = false
+      }
+      error.value = apiErrorMessage(e)
+    }
   } finally {
     if (path.value === destination) busy.value = false
   }
 }
 
-async function unlink(match: PurchaseMatch) {
-  if (busy.value || !confirm(t('stock.purchase_match.confirm_unlink', { number: match.doc_number }))) return
+function unlinkQuestion(match: PurchaseMatch) {
+  return match.correction_date
+    ? t('stock.purchase_match.dated_unlink', { number: match.doc_number, date: reversalDate.value ? formatDate(reversalDate.value) : t('stock.purchase_match.today') })
+    : t('stock.purchase_match.confirm_unlink', { number: match.doc_number })
+}
+
+async function unlink() {
+  const match = pendingUnlink.value
+  if (busy.value || !props.canWrite || !match) return
   const destination = path.value
   busy.value = true
   error.value = ''
   try {
-    await api.delete(`${destination}/${match.id}`)
+    await api.delete(`${destination}/${match.id}`, match.correction_date && reversalDate.value ? { data: { correction_date: reversalDate.value } } : {})
     if (path.value !== destination) return
     emit('changed')
     await load(receiptNumber.value.trim())
   } catch (e) {
     if (path.value === destination) error.value = apiErrorMessage(e)
   } finally {
-    if (path.value === destination) busy.value = false
+    if (path.value === destination) {
+      busy.value = false
+      pendingUnlink.value = undefined
+    }
   }
 }
 </script>
@@ -166,15 +205,23 @@ async function unlink(match: PurchaseMatch) {
       {{ t('stock.purchase_match.title') }}
     </h3>
     <p v-if="error" role="alert" class="px-5 py-3 text-sm text-danger-600">{{ error }}</p>
+    <label v-if="canWrite && data?.matches.some(m => m.correction_date)" class="block max-w-sm px-5 pt-3 text-sm">
+      {{ t('stock.purchase_match.reversal_date') }}
+      <DateInput v-model="reversalDate" :disabled="busy" class="form-input" />
+    </label>
     <ul v-if="data?.matches.length" class="divide-y divide-neutral-100">
       <li v-for="match in data.matches" :key="match.id" class="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
         <RouterLink :to="`/stock/documents/${match.stock_document_id}`" class="font-medium text-primary-600">
           {{ match.doc_number }}
         </RouterLink>
         <span>{{ match.description }}</span>
+        <RouterLink v-if="match.correction_entry_id" :to="{ name: 'accounting-journal', query: { entry_id: match.correction_entry_id } }" class="text-primary-700 underline">
+          {{ t('stock.acquisition.entry') }} #{{ match.correction_entry_id }}
+        </RouterLink>
+        <span v-if="match.correction_date">{{ t('stock.purchase_match.dated_note', { date: formatDate(match.correction_date) }) }}</span>
         <span class="tabular-nums">{{ formatNumber(Number(match.quantity)) }} · {{ formatMoney(Number(match.invoice_amount), 'CZK') }}</span>
-        <button v-if="canWrite" type="button" :class="btnOutlineSm('danger')" :disabled="busy" @click="unlink(match)">
-          {{ t('stock.purchase_match.unlink') }}
+        <button v-if="canWrite" type="button" :class="btnOutlineSm('danger')" :disabled="busy" @click="pendingUnlink = match">
+          <TabIcon name="x" /> {{ t('stock.purchase_match.unlink') }}
         </button>
       </li>
     </ul>
@@ -196,7 +243,7 @@ async function unlink(match: PurchaseMatch) {
               @keydown.enter.prevent="search" />
           </label>
           <button type="button" :class="btnOutlineSm('neutral')" :disabled="busy || !receiptNumber.trim()" @click="search">
-            {{ t('stock.purchase_match.search') }}
+            <TabIcon name="search" /> {{ t('stock.purchase_match.search') }}
           </button>
         </div>
         <p v-if="searched && selectedItem && !busy && receiptChoices.length === 0" class="text-neutral-500">
@@ -217,19 +264,31 @@ async function unlink(match: PurchaseMatch) {
             <input v-model="quantity" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,3})?" required
               class="w-32 rounded-md border border-neutral-300 bg-surface px-2 py-1.5" />
           </label>
-          <p v-if="price" role="alert" class="w-full text-warning-700">
+          <label v-if="data.dated_costs_enabled" class="max-w-sm">
+            <span class="mb-1 block font-medium">{{ t('stock.purchase_match.correction_date') }}</span>
+            <DateInput v-model="correctionDate" :disabled="busy" class="form-input" />
+            <span class="mt-1 block text-xs text-neutral-500">{{ t('stock.purchase_match.date_help') }}</span>
+          </label>
+          <div v-if="price?.correction_date" role="alert" class="w-full rounded-md bg-warning-50 p-3 text-warning-800">
+            <p>{{ t('stock.purchase_match.dated_note', { date: formatDate(price.correction_date) }) }}</p>
+            <p>{{ t('stock.purchase_match.split', { difference: formatMoney(Number(price.difference), 'CZK'),
+              stock: formatMoney(Number(price.stock_value), 'CZK'), expense: formatMoney(Number(price.expense_value), 'CZK') }) }}</p>
+          </div>
+          <p v-else-if="price" role="alert" class="w-full text-warning-700">
             {{ t('stock.purchase_match.difference', { invoice: formatMoney(Number(price.invoice_amount), 'CZK'),
               receipt: formatMoney(Number(price.receipt_amount), 'CZK'), difference: formatMoney(Number(price.difference), 'CZK') }) }}
           </p>
           <label v-if="price" class="flex items-center gap-2 py-2">
             <input v-model="correctPrice" type="checkbox" />
-            {{ t('stock.purchase_match.correct_price') }}
+            {{ t(price.correction_date ? 'stock.purchase_match.confirm_dated' : 'stock.purchase_match.correct_price') }}
           </label>
           <button type="submit" :class="btnFilledSm('primary')" :disabled="busy || !quantity || (!!price && !correctPrice)">
-            {{ t('stock.purchase_match.match') }}
+            <TabIcon name="check" /> {{ t('stock.purchase_match.match') }}
           </button>
         </div>
       </fieldset>
     </form>
+    <ConfirmDialog v-if="pendingUnlink" :title="t('stock.purchase_match.unlink')" :message="unlinkQuestion(pendingUnlink)"
+      :confirm-label="t('stock.purchase_match.unlink')" :busy="busy" @confirm="unlink" @cancel="pendingUnlink = undefined" />
   </section>
 </template>

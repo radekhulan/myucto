@@ -25,7 +25,10 @@ use PDO;
  */
 final class StockLevelService
 {
-    public function __construct(private readonly Connection $db) {}
+    public function __construct(
+        private readonly Connection $db,
+        private readonly StockCommitmentService $commitments,
+    ) {}
 
     /**
      * Materializuje (INSERT IGNORE) a zamkne (SELECT … FOR UPDATE) řádky stavů pro
@@ -33,7 +36,7 @@ final class StockLevelService
      * Vrací mapu aktuálních stavů klíčovanou `"warehouse_id:stock_item_id"`.
      *
      * @param list<array{warehouse_id:int,stock_item_id:int}> $pairs
-     * @return array<string,array{qtyT:int,valueC:int}>
+     * @return array<string,array{qtyT:int,valueC:int,quarantineT:int}>
      */
     public function lockLevels(int $supplierId, array $pairs): array
     {
@@ -236,7 +239,15 @@ final class StockLevelService
 
     public function changeQuarantine(int $supplierId, int $warehouseId, int $stockItemId, int $deltaT): void
     {
-        $this->lockLevels($supplierId, [['warehouse_id' => $warehouseId, 'stock_item_id' => $stockItemId]]);
+        $pairs = [['warehouse_id' => $warehouseId, 'stock_item_id' => $stockItemId]];
+        $key = $warehouseId . ':' . $stockItemId;
+        $level = $this->lockLevels($supplierId, $pairs)[$key];
+        if ($deltaT > 0) {
+            $committedT = $this->commitments->committedForPairs($supplierId, $pairs)[$key] ?? 0;
+            if ($deltaT > $level['qtyT'] - $level['quarantineT'] - $committedT) {
+                throw new StockException('stock_quarantine_balance', 'Na skladě chybí volné množství pro tuto karanténu.', 409);
+            }
+        }
         $stmt = $this->db->pdo()->prepare('UPDATE stock_levels SET quarantine_qty = quarantine_qty + ?
             WHERE supplier_id = ? AND warehouse_id = ? AND stock_item_id = ? AND quarantine_qty + ? BETWEEN 0 AND qty');
         $amount = StockValuation::tToDecimal($deltaT);

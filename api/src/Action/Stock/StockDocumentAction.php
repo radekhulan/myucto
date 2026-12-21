@@ -105,6 +105,11 @@ final class StockDocumentAction
             $doc['landed_costs_revision'] = (int) $doc['landed_costs_revision'];
             $doc['can_update_landed_costs'] = $this->allowsLandedCostUpdate($request)
                 && $this->service->canUpdateBookLandedCosts($supplierId, $doc);
+            if ($doc['can_update_landed_costs'] && StockAccountingMethod::isA($this->db->pdo(), $supplierId, $doc['doc_date'])
+                && StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'settlements')
+                && RequestAuthorization::allows($request, 'accounting.journal.post', AccessLevel::WRITE)) {
+                $doc['dated_costs_enabled'] = true;
+            }
             $doc['landed_costs_locked_reason'] = $doc['can_update_landed_costs']
                 ? null
                 : $this->service->bookLandedCostsLockedReason($supplierId, $doc);
@@ -211,6 +216,10 @@ final class StockDocumentAction
         if (!is_array($costs) || !array_is_list($costs)) {
             return Json::error($response, 'fifo_landed_costs_invalid', 'Zadejte seznam vedlejších nákladů.', 422);
         }
+        $correctionDate = ($body['correction_date'] ?? '') === '' ? null : $body['correction_date'];
+        if (!\MyInvoice\Http\IsoDate::isValidOptional($correctionDate)) {
+            return Json::error($response, 'stock.error.invalid_document', 'Zkontrolujte datum vypořádání.', 422);
+        }
         $expectedRevision = $body['expected_revision'] ?? null;
         if (!is_int($expectedRevision) || $expectedRevision < 0) {
             return Json::error($response, 'fifo_landed_costs_version_required', 'Načtěte aktuální doklad před uložením nákladů.', 422);
@@ -221,16 +230,20 @@ final class StockDocumentAction
                 && !$this->requirePermission($request, $response, 'purchase_invoices', AccessLevel::READ, $err)) {
                 return $err;
             }
+            if ($document !== null && StockAccountingMethod::isA($this->db->pdo(), $supplierId, $document['doc_date'])
+                && !$this->requirePermission($request, $response, 'accounting.journal.post', AccessLevel::WRITE, $err)) {
+                return $err;
+            }
             if ($preview) {
                 return Json::ok($response, $this->service->previewBookLandedCosts(
-                    $supplierId, (int) $args['id'], $costs, $this->userId($request), $expectedRevision,
+                    $supplierId, (int) $args['id'], $costs, $this->userId($request), $expectedRevision, $correctionDate,
                 ));
             }
             $impact = $body['expected_impact'] ?? null;
             if ($impact !== null && (!is_string($impact) || preg_match('/^[a-f0-9]{64}$/D', $impact) !== 1)) {
                 return Json::error($response, 'stock_impact_changed', 'Znovu zobrazte náhled dopadu.', 422);
             }
-            $doc = $this->service->updateBookLandedCosts($supplierId, (int) $args['id'], $costs, $this->userId($request), $expectedRevision, $impact);
+            $doc = $this->service->updateBookLandedCosts($supplierId, (int) $args['id'], $costs, $this->userId($request), $expectedRevision, $impact, correctionDate: $correctionDate);
             return Json::ok($response, $this->visibleDocument($request, $doc));
         } catch (\Throwable $e) {
             return $this->mapStockError($response, $e);

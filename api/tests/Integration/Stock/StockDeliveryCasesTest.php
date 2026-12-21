@@ -18,7 +18,8 @@ final class StockDeliveryCasesTest extends StockTestCase
         $cases = $this->container->get(StockDeliveryCases::class);
         $this->rejects('delivery_disabled', fn () => $cases->list($sid, []));
         $this->container->get(AccountingPeriodRepository::class)->create($sid, 2024, '2024-01-01', '2024-12-31');
-        $state = $settings->configure($sid, '2024-01-01', 'A', $settings->state($sid)['revision'], $this->userId);
+        $preview = $settings->preview($sid, '2024-01-01', 'A');
+        $state = $settings->configure($sid, '2024-01-01', 'A', $settings->state($sid)['revision'], $this->userId, hash: $preview['hash']);
         $this->rejects('delivery_disabled', fn () => $cases->list($sid, []));
         $features = $state['features'];
         $features['fulfillment'] = true;

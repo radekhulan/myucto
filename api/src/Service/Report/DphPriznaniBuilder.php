@@ -600,6 +600,11 @@ final class DphPriznaniBuilder
         // registrace. Proto se plní z vlastní evidence, ne z ledgeru dokladů.
         // Na celé Kč HNED: ř. 46 je součtem řádků tak, jak jsou vyplněné (viz ř. 43 v mapperu).
         $stockCorrections = $this->ledger->stockSection77Corrections($supplierId, $vatStart, $vatEnd);
+        foreach ($stockCorrections as $correction) {
+            if ($correction['vat_journal_entry_id'] !== null) {
+                $this->addToLine($accountingLines, '45', 0.0, (float) $correction['amount'], $correction['label']);
+            }
+        }
         $line45Correction = (float) EpoAmount::wholeCzk($this->section79->totalForReturn($supplierId, $vatStart, $vatEnd)
             + array_sum(array_column($stockCorrections, 'amount')));
         if ($line45Correction !== 0.0) {

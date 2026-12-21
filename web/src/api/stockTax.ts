@@ -64,6 +64,7 @@ export interface StockTaxProof {
   nondeductible: string
   vat_amount: string | null
   vat_on: string | null
+  vat_journal_entry_id: number | null
   income_treatment: TaxExpenseMethod
   vat_treatment: TaxVatMethod
   proof: { reason: string; evidence_ref: string; authority_ref?: string; vat_document_ref?: string }

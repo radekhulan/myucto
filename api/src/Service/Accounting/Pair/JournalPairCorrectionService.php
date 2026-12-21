@@ -281,10 +281,13 @@ final class JournalPairCorrectionService
             throw self::payrollForbidden();
         }
         StockAcquisitionCaseGuard::posting($this->db->pdo(), $supplierId, $entry);
+        if ($entry['source_type'] === \MyInvoice\Service\Stock\StockReturnMatchingService::SOURCE) {
+            \MyInvoice\Service\Stock\StockReturnMatchGuard::journal($this->db->pdo(), $supplierId, (int) $entry['id']);
+        }
         if ($entry['reversed_by'] !== null) {
             throw new JournalPairException('already_reversed', 'Zápis #' . $entryId . ' už byl stornován.', 409);
         }
-        if ($entry['source_type'] === 'stock_tax') {
+        if (in_array($entry['source_type'], ['stock_tax', \MyInvoice\Service\Stock\Tax\StockTaxVat::SOURCE_TYPE], true)) {
             throw new JournalPairException('stock_posting_managed', 'Opravné položky k zásobám upravte ve skladu.', 409);
         }
         if (StockTaxGuard::compensationInUse($this->db, $supplierId, $entryId)) {

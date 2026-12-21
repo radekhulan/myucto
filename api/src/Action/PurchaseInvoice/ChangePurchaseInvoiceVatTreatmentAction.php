@@ -23,6 +23,7 @@ use MyInvoice\Service\IpMatcher;
 use MyInvoice\Service\PurchaseInvoice\PurchaseVatTreatment;
 use MyInvoice\Service\PurchaseInvoice\PurchaseVatTreatmentConflict;
 use MyInvoice\Service\Report\VatLedgerService;
+use MyInvoice\Service\Stock\StockReturnMatchGuard;
 use MyInvoice\Service\Vat\PurchaseFiledVatPeriod;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -155,6 +156,9 @@ final class ChangePurchaseInvoiceVatTreatmentAction
             $pdo->exec('RELEASE SAVEPOINT ' . $savepoint);
         };
         try {
+            if (($existing['document_kind'] ?? '') === 'credit_note') {
+                StockReturnMatchGuard::purchase($pdo, $supplierId, $id, lockInvoice: true);
+            }
             $this->apply($supplierId, $id, $changes);
             $after = $this->ledger->documentRows($supplierId, 'purchase', $id, $periodStart, $periodEnd, true);
             $vatChanged = self::rowsSignature($before) !== self::rowsSignature($after);
@@ -177,6 +181,9 @@ final class ChangePurchaseInvoiceVatTreatmentAction
                 }
             }
             $ownTransaction ? $pdo->commit() : $pdo->exec('RELEASE SAVEPOINT ' . $savepoint);
+        } catch (PostingException $e) {
+            $undo();
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
         } catch (\Throwable $e) {
             if (!TransactionFailure::rollbackIfAborted($pdo, $e)) {
                 $undo();

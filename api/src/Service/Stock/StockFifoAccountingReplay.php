@@ -54,6 +54,7 @@ final class StockFifoAccountingReplay
                     'value_c' => $row['value_c'],
                     'source_line_id' => $row['source_line_id'] ?? null,
                     'basis' => $row['basis'] ?? 'opening',
+                    'opening_warehouse' => $row['warehouse_id'],
                 ]);
             }
         }
@@ -100,7 +101,8 @@ final class StockFifoAccountingReplay
             if ($type === 'transfer') {
                 $arrival = $this->pool($targetWarehouse, $item);
                 foreach ($issued as $part) {
-                    $opened[] = $this->openLayer($arrival, self::allocation($part));
+                    unset($part['layer_id']);
+                    $opened[] = $this->openLayer($arrival, $part);
                 }
             } else {
                 $this->issueDocuments[$row['document_id']][] = $id;
@@ -111,6 +113,58 @@ final class StockFifoAccountingReplay
         $row = self::eventRow($row);
         $this->events[$id] = compact('row', 'cost', 'issued', 'opened', 'returns');
         return $cost;
+    }
+
+    public function remainingSource(int $sourceLineId): array
+    {
+        $quantities = [];
+        foreach ($this->layers as $layer) {
+            if ($layer['source_line_id'] === $sourceLineId && $layer['quantity_t'] > 0) {
+                $warehouse = $this->balances[$layer['pool']]['warehouse_id'];
+                $quantities[$warehouse] = ($quantities[$warehouse] ?? 0) + $layer['quantity_t'];
+            }
+        }
+        return $quantities;
+    }
+
+    public function adjustValue(int $warehouse, int $item, int $sourceLineId, int $amount, bool $openingSource): void
+    {
+        $pool = $this->pool($warehouse, $item);
+        $layers = [];
+        foreach ($this->queues[$pool] as $id) {
+            $layer = $this->layers[$id];
+            if ($layer['quantity_t'] > 0 && ($layer['source_line_id'] === $sourceLineId
+                || ($openingSource && $layer['basis'] === 'opening' && $layer['source_line_id'] === null))) {
+                $layers[$id] = $layer['quantity_t'];
+            }
+        }
+        $quantity = array_sum($layers);
+        if ($quantity === 0) {
+            throw new StockException('stock_dated_cost_balance_changed', 'Původní zásoba pro zaúčtovanou úpravu ocenění už není na skladu.', 409);
+        }
+        foreach ($layers as $id => $part) {
+            $delta = StockValuation::proportionalValue($amount, $part, $quantity);
+            if ($this->layers[$id]['value_c'] + $delta < 0) {
+                throw new StockException('stock_negative_value', 'Úprava ocenění by vytvořila zápornou hodnotu vrstvy zásob.', 409);
+            }
+            $this->changeLayer($id, 0, $delta);
+            $quantity -= $part;
+            $amount -= $delta;
+        }
+    }
+
+    public function remainingOpening(int $item): array
+    {
+        $quantities = [];
+        foreach ($this->layers as $layer) {
+            if ($layer['basis'] === 'opening' && $layer['source_line_id'] === null && $layer['quantity_t'] > 0
+                && $this->balances[$layer['pool']]['stock_item_id'] === $item && isset($layer['opening_warehouse'])) {
+                $warehouse = $this->balances[$layer['pool']]['warehouse_id'];
+                $origin = $layer['opening_warehouse'];
+                $quantities[$warehouse][$origin] = ($quantities[$warehouse][$origin] ?? 0) + $layer['quantity_t'];
+            }
+        }
+        return $quantities;
     }
 
     /** @return array<string,Balance> Keys are warehouseId:stockItemId. */
@@ -221,7 +275,8 @@ final class StockFifoAccountingReplay
             $quantity = min($remaining, $available);
             $value = self::slice($part['value_c'] - $used['value_c'], $quantity, $available);
             $parts[] = ['quantity_t' => $quantity, 'value_c' => $value,
-                'source_line_id' => $part['source_line_id'], 'basis' => $part['basis']];
+                'source_line_id' => $part['source_line_id'], 'basis' => $part['basis'],
+                'opening_warehouse' => $part['opening_warehouse'] ?? null];
             $returns[] = ['issue_id' => $issueId, 'index' => $index, 'quantity_t' => $quantity, 'value_c' => $value];
             $remaining -= $quantity;
             if ($remaining === 0) {
@@ -368,7 +423,8 @@ final class StockFifoAccountingReplay
             $value = self::slice($layer['value_c'], $quantity, $layer['quantity_t']);
             $this->changeLayer($id, -$quantity, -$value);
             $result[] = ['layer_id' => $id, 'quantity_t' => $quantity, 'value_c' => $value,
-                'source_line_id' => $layer['source_line_id'], 'basis' => $layer['basis']];
+                'source_line_id' => $layer['source_line_id'], 'basis' => $layer['basis'],
+                'opening_warehouse' => $layer['opening_warehouse'] ?? null];
             if ($quantity === $layer['quantity_t']) {
                 ++$position;
             }
@@ -394,7 +450,7 @@ final class StockFifoAccountingReplay
     /** @param Part $part @return Allocation */
     private static function allocation(array $part): array
     {
-        unset($part['layer_id']);
+        unset($part['layer_id'], $part['opening_warehouse']);
         return $part;
     }
 

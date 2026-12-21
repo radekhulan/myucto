@@ -52,6 +52,11 @@ final class PurchaseDiscountAllocation
         return preg_match(self::SHIPPING_PATTERN, $description) === 1;
     }
 
+    public static function forStockPosting(\PDO $pdo, int $supplierId, int $invoiceId, array $rows, bool $stockAcquisition): array
+    {
+        return self::allocate($stockAcquisition ? $rows : self::withReturns($pdo, $supplierId, $invoiceId, $rows));
+    }
+
     /**
      * @param list<array<string,mixed>> $items řádky s klíči id, description, total_without_vat,
      *                                         vat_rate_snapshot a volitelně expense_account_code

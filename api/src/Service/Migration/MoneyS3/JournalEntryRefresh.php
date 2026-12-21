@@ -155,8 +155,11 @@ final class JournalEntryRefresh
             ['invoice_settlements', 'journal_entry_id'], ['offset_agreements', 'journal_entry_id'], ['other_items', 'journal_entry_id'],
             ['payroll_posting_batches', 'journal_entry_id'], ['stock_documents', 'journal_entry_id'], ['stock_accounting_adjustments', 'journal_entry_id'], ['assets', 'disposal_entry_id'],
             ['stock_acquisition_invoice_rows', 'journal_entry_id'], ['stock_acquisition_cases', 'source_entry_id'],
+            ['stock_dated_cost_adjustments', 'journal_entry_id'], ['stock_return_matches', 'credit_journal_entry_id'],
+            ['stock_return_matches', 'journal_entry_id'], ['stock_return_matches', 'reversal_entry_id'],
             ['stock_acquisition_events', 'journal_entry_id'], ['stock_acquisition_events', 'reversal_entry_id'],
             ['stock_acquisition_reviews', 'journal_entry_id'], ['stock_tax_allowance_events', 'journal_entry_id'],
+            ['stock_tax_assessments', 'vat_journal_entry_id'],
             ['stock_tax_assessments', 'active_compensation_id'], ['stock_tax_recoveries', 'active_journal_entry_id'],
             ['fuelings', 'source_journal_entry_id'], ['bank_posting_suggestions', 'journal_entry_id'],
         ] as [$table, $column]) {

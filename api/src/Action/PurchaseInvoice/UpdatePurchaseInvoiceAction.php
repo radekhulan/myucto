@@ -41,6 +41,7 @@ use MyInvoice\Service\PurchaseInvoice\PurchaseItemReferenceException;
 use MyInvoice\Service\PurchaseInvoice\PurchaseVatTreatment;
 use MyInvoice\Service\PurchaseInvoice\PurchaseVatTreatmentConflict;
 use MyInvoice\Service\Stock\StockAcquisitionCostService;
+use MyInvoice\Service\Stock\StockReturnMatchGuard;
 use MyInvoice\Service\PurchaseInvoice\VendorNumberDuplicates;
 use MyInvoice\Service\Vat\PurchaseFiledVatPeriod;
 use MyInvoice\Service\Validation\PurchaseInvoiceValidation;
@@ -418,6 +419,7 @@ final class UpdatePurchaseInvoiceAction
                     409,
                 );
             }
+            StockReturnMatchGuard::purchase($pdo, $supplierId, $id);
             $this->numberSeries->apply('purchase_invoices', $supplierId, $id, $body, 'purchase');
             // Jen když tělo položky opravdu poslalo — jinak by částečný PUT (samotné DUZP,
             // poznámka) doklad vyprázdnil ({@see DocumentItemsPayload}).
