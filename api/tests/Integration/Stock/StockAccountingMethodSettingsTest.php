@@ -288,7 +288,8 @@ final class StockAccountingMethodSettingsTest extends StockTestCase
         $response = $save($input + ['preview_hash' => $fresh['hash']]);
         self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
         $selected = $this->state($sid);
-        self::assertTrue($selected['features']['tax']);
+        self::assertFalse($selected['features']['tax']);
+        self::assertSame([false, true, true], array_column($selected['open_periods'], 'tax'));
         self::assertSame($input['decision_note'], $selected['history'][0]['decision_note']);
         $input['features']['analytics'] = true;
         self::assertSame(409, $save($input)->getStatusCode());

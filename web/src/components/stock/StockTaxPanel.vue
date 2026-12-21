@@ -73,6 +73,7 @@ const form = reactive({
   norm_qty: '', gift_count: null as number | null, gift_vat_basis: '', gift_vat_ref: '',
   vat_invoice_id: null as number | null, vat_document_on: '', vat_document_amount: '',
   vat_source_method: 'sources', vat_estimate_method: '', vat_estimate_amount: '', vat_calculation_ref: '', vat_calculation_reason: '',
+  vat_estimate_reduced_base: '', vat_estimate_claim_on: '',
   vat_expense_deductible: null as boolean | null, vat_expense_basis: '',
   gift_requirements_confirmed: false, gift_unit_value: '', vat_document_ref: '', vat_on: '', vat_expense_account: '',
   vat_sources: [] as StockTaxSource[], protocol: emptyProtocol(),
@@ -109,7 +110,7 @@ const incomeChoices = computed<TaxExpenseMethod[]>(() => {
   const choices: TaxExpenseMethod[] = ['nondeductible']
   if (detail.value?.purpose === 'shortage' || detail.value?.purpose === 'damage') choices.push('compensated', 'qualifying_damage')
   if (detail.value?.purpose === 'disposal') choices.push('documented_disposal')
-  if (detail.value?.purpose === 'normal_loss') choices.push('approved_norm')
+  if (detail.value?.matching_norms !== undefined) choices.push('approved_norm')
   if (detail.value?.purpose === 'donation') choices.push('promotional_gift')
   return choices
 })
@@ -170,15 +171,13 @@ async function selectIssue(id: number) {
       norm_qty: '', gift_count: null, gift_vat_basis: '', gift_vat_ref: '', vat_invoice_id: null, vat_document_on: result.doc_date, vat_document_amount: '',
       vat_on: '', vat_expense_account: '', vat_expense_deductible: null, vat_expense_basis: '', vat_source_method: 'sources',
       vat_estimate_method: '', vat_estimate_amount: '', vat_calculation_ref: '', vat_calculation_reason: '',
+      vat_estimate_reduced_base: '', vat_estimate_claim_on: '',
       vat_sources: [], protocol: emptyProtocol() })
     const links = result.vat_linked_sources ?? []
     form.vat_sources = links.length
       ? links.map(link => ({ ...emptySource(), purchase_invoice_item_id: Number(link.source_id), stock_qty: String(Number(link.qty)) }))
       : [emptySource()]
-    if (result.purpose === 'normal_loss') {
-      const available = await stockTaxApi.norms(supplier, result.doc_date)
-      if (request === sequence) matchingNorms.value = available.filter(x => x.warehouse_id === result.warehouse_id)
-    }
+    matchingNorms.value = result.matching_norms?.filter(norm => Number(norm.remaining_qty) > 0) ?? []
   } catch (reason) {
     if (request === sequence) error.value = apiErrorMessage(reason, t('stock.tax.error'))
   } finally {
@@ -219,6 +218,9 @@ function vatInput() {
     vat_expense_basis: form.vat_expense_basis || undefined,
     vat_document_amount: decimal(form.vat_document_amount),
     vat_estimate_amount: decimal(form.vat_estimate_amount),
+    vat_estimate_reduced_base: section77 && form.vat_source_method === 'documented_estimate'
+      ? decimal(form.vat_estimate_reduced_base) : undefined,
+    vat_estimate_claim_on: section77 && form.vat_source_method === 'documented_estimate' ? form.vat_estimate_claim_on : undefined,
     vat_sources: section77 && form.vat_source_method === 'sources' ? form.vat_sources
       .filter(row => row.purchase_invoice_item_id !== null)
       .map(row => ({ ...row, stock_qty: decimal(row.stock_qty), claimed_vat: undefined, invoice_qty: undefined })) : [],
@@ -452,6 +454,8 @@ onMounted(() => { void load() })
             <label class="grid gap-1 text-sm">{{ t('stock.tax.damage_basis') }}<select v-model="form.damage_basis" class="form-select" required><option value="">{{ t('stock.tax.choose') }}</option><option value="natural_disaster">{{ t('stock.tax.natural_disaster') }}</option><option value="unknown_offender">{{ t('stock.tax.unknown_offender') }}</option></select></label>
             <label class="grid gap-1 text-sm">{{ t('stock.tax.authority_ref') }}<input v-model="form.authority_ref" class="form-input" maxlength="255" required /></label>
           </template>
+          <p v-if="form.income_treatment === 'approved_norm' && detail.origin === 'inventory'" class="text-sm text-neutral-700 sm:col-span-2">{{ t('stock.tax.inventory_norm') }}</p>
+          <p v-if="form.income_treatment === 'approved_norm' && !matchingNorms.length" class="text-sm text-warning-800 sm:col-span-2">{{ t('stock.tax.norm_missing') }}</p>
           <label v-if="form.income_treatment === 'approved_norm'" class="grid gap-1 text-sm">{{ t('stock.tax.norm_use') }}<select v-model="form.norm_id" class="form-select" required><option :value="null">{{ t('stock.tax.choose') }}</option><option v-for="norm in matchingNorms" :key="norm.id" :value="norm.id">{{ norm.sku }} · {{ norm.item }} · {{ norm.remaining_qty }}</option></select></label>
           <label v-if="form.income_treatment === 'approved_norm'" class="grid gap-1 text-sm">{{ t('stock.tax.norm_partial_qty') }}<input v-model="form.norm_qty" class="form-input" inputmode="decimal" :placeholder="detail.items.length === 1 ? detail.items[0]?.qty : ''" /></label>
           <template v-if="detail.purpose === 'donation' && detail.vat_payer && form.vat_treatment === 'not_applicable'">
@@ -516,6 +520,8 @@ onMounted(() => { void load() })
                 <option value="">{{ t('stock.tax.choose') }}</option><option value="fifo">FIFO</option><option value="weighted_average">{{ t('stock.tax.vat_weighted_average') }}</option>
               </select></label>
               <label class="grid gap-1 text-sm">{{ t('stock.tax.vat_estimated_amount') }}<input v-model="form.vat_estimate_amount" class="form-input" inputmode="decimal" required /></label>
+              <label class="grid gap-1 text-sm">{{ t('stock.tax.vat_estimate_reduced_base') }}<input v-model="form.vat_estimate_reduced_base" class="form-input" inputmode="decimal" :required="!!form.vat_estimate_claim_on" /></label>
+              <label class="grid gap-1 text-sm">{{ t('stock.tax.vat_estimate_claim_on') }}<DateInput v-model="form.vat_estimate_claim_on" :aria-label="t('stock.tax.vat_estimate_claim_on')" :required="!!form.vat_estimate_reduced_base" /></label>
               <label class="grid gap-1 text-sm">{{ t('stock.tax.evidence_ref') }}<input v-model="form.vat_calculation_ref" class="form-input" maxlength="255" required /></label>
               <label class="grid gap-1 text-sm">{{ t('stock.tax.vat_estimated_reason') }}<input v-model="form.vat_calculation_reason" class="form-input" maxlength="4000" required /></label>
             </template>

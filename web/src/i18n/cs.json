@@ -19108,6 +19108,7 @@
       "add_invoice": "Přidat náklad z další faktury"
     },
     "price_credit": {
+      "eligible_basis": "Základ po odečtení vratek dodavateli a předchozích slev {basis} · Sleva {amount}",
       "review_vat": "Den zjištění je v jiném měsíci. Ověřil/a jsem správnost období opravy odpočtu v Knize DPH.",
       "invoice": "Faktura",
       "title": "Cenová sleva bez vratky",
@@ -19386,7 +19387,8 @@
           "stock_method_unbalanced": "Nejprve vyrovnejte stav skladu a účtů.",
           "posting_rule_missing": "Doplňte chybějící předkontace zásob.",
           "stock_account_collision": "Použijte samostatné syntetické účty pro každý druh zásob.",
-          "stock_method_active_consumption": "Nejprve ověřte období schválených pravidel přímé spotřeby."
+          "stock_method_active_consumption": "Nejprve ověřte období schválených pravidel přímé spotřeby.",
+          "stock_method_tax_period_locked": "Změna zasahuje do uzavřeného účetního období nebo do hotového přiznání k dani z příjmů."
         },
         "options": "Volitelné postupy pro celou firmu ve způsobu A",
         "option_analytics": "Analytické účty zásob podle skladu",
@@ -19405,7 +19407,8 @@
         "difference": "Rozdíl",
         "blocked": "Před změnou vyrovnejte rozdíly v účtech a zkontrolujte karty se záporným nebo nevyrovnaným stavem ({count}).",
         "decision": "Důvod změny a odkaz na vnitřní směrnici",
-        "option_consumption": "Přímá spotřeba vybraného materiálu"
+        "option_consumption": "Přímá spotřeba vybraného materiálu",
+        "option_tax_effective": "Volba platí od začátku vybraného účetního období. Starší výdeje se řídí tehdejším nastavením."
       },
       "fifo_accounting": {
         "title": "FIFO pro ocenění zásob",
@@ -20239,6 +20242,8 @@
       "natural_disaster": "Doložená živelní pohroma",
       "unknown_offender": "Policie potvrdila neznámého pachatele",
       "authority_ref": "Potvrzení policie nebo posudek pojišťovny či znalce",
+      "inventory_norm": "Do normy zahrňte jen prokázaný přirozený úbytek. Uveďte množství a příčinu v protokolu. Posouzení nemění účty původního inventurního dokladu. Zkontrolujte zaúčtování a DPH samostatně.",
+      "norm_missing": "Pro tuto kartu, sklad a datum není k dispozici nevyčerpaná norma. Zkontrolujte záložku norem.",
       "norm_use": "Norma a její čerpání",
       "gift_value": "Hodnota reklamního předmětu za kus bez DPH",
       "gift_requirements": "Potvrzuji označení reklamního předmětu dle § 25 odst. 1 písm. t) ZDP a že předmět nepodléhá spotřební dani.",
@@ -20372,7 +20377,9 @@
         "cancel": "Zrušit daňové posouzení a jeho dopad do výkazů? Důvod zůstane v historii.",
         "norm": "Schválit normu pro vybranou kartu, sklad a účetní období?",
         "allowance": "Schválit opravnou položku a zapsat ji do účetního deníku?"
-      }
+      },
+      "vat_estimate_reduced_base": "Doložená DPH před krácením podle § 76 v Kč (pokud se odpočet krátil)",
+      "vat_estimate_claim_on": "Datum původního uplatnění krácené části odpočtu"
     },
     "acquisition": {
       "draft_closing": "Koncept je uložený. Pro vytvoření nového zápisu nejprve bezpečně přerušte uzávěrku a potom se vraťte k tomuto případu.",
@@ -20451,7 +20458,9 @@
       "reversal_on": "Datum storna",
       "confirm_reversal": "Potvrdit storno",
       "pages": "Stránky skladového pořízení",
-      "none": "Bez výběru"
+      "none": "Bez výběru",
+      "debit_credit": "MD {debit} / D {credit}",
+      "transit_release_help": "Po naskladnění otevřete tento případ k datu příjemky nebo k pozdějšímu dni v otevřeném období. Podle doložené příjemky uvolněte přijaté množství ze zásob na cestě."
     },
     "opening_review": {
       "title": "Počáteční stavy",
@@ -25640,7 +25649,12 @@
         "clear": "Účty pořízení jsou vyrovnané a kontrola nenašla otevřené položky.",
         "actions": "Ověřte návaznost dokladů. Spárujte odpovídající položky, doložte dohad nebo zásoby na cestě, případně prověřte původ rozdílu.",
         "abort_available": "Pro zaúčtování vypořádání veďte období znovu jako otevřené. Přerušením zůstanou skladové koncepty uložené a kontrolu zásob po obnovení zopakujete. Měsíční zámek dál platí.",
-        "abort_blocked": "Před přerušením nejprve vraťte uzávěrkové kroky s vytvořenými zápisy. Skladové koncepty zůstanou uložené."
+        "abort_blocked": "Před přerušením nejprve vraťte uzávěrkové kroky s vytvořenými zápisy. Skladové koncepty zůstanou uložené.",
+        "transit_help": "U debetního zůstatku ověřte, co už bylo přijato. Doloženou dosud nedodanou část zaúčtujte na MD 119 / D 111 u materiálu nebo MD 139 / D 131 u zboží.",
+        "case_workflow": "V Otevřených pořízeních vyberte příslušnou položku, doložte množství a potvrďte návrh. Pokud zůstatek vznikl příjmem už evidovaných zásob na cestě, uvolněte odpovídající část v Případech vypořádání. Pak kontrolu načtěte znovu.",
+        "enable_option": "V Nastavení > Daně a účetnictví > Sklad vyberte otevřené období od {date}. Ve volbách způsobu A zapněte a uložte „{option}“. Po návratu načtěte kontrolu znovu. Pokud účtujete převod ručně, doložte zápis při kontrole zásob.",
+        "ask_admin": "Požádejte správce firmy o zapnutí volby „{option}“ pro otevřené období od {date}. Pokud je převod zaúčtován ručně, doložte zápis při kontrole zásob.",
+        "ask_accountant": "O doložení a zaúčtování případu požádejte uživatele s přístupem ke skladu, přijatým fakturám a účtování do deníku."
       },
       "abort_confirm": "Opravdu přerušit uzávěrku a vrátit období do stavu Otevřené?",
       "aborted": "Uzávěrka byla přerušena.",
@@ -36367,7 +36381,7 @@
         "difference": "rozdíl",
         "confirm_download_anyway": "Přiznání se rozchází s kontrolním/souhrnným hlášením nebo obratem účtu 343 (viz rozpis výše). Finanční úřad páruje podání strojově - rozdíl znamená riziko výzvy. Opravdu chcete přesto XML stáhnout?",
         "download_gate_hint": "Stažení je zablokované, dokud rozdíl nevyřešíte nebo vědomě nepotvrdíte tlačítkem Stáhnout XML.",
-        "explained_title": "Rozdíl obratu 343 je vysvětlen časovým posunem podle § 73 ZDPH",
+        "explained_title": "Rozdíl obratu účtu 343 je vysvětlen časovým posunem odpočtu",
         "draft_advance_title": "Nevystavené daňové doklady k přijatým zálohám v období",
         "draft_advance_note": "Ověřte vystavení uvedených DDKP nebo finálních dokladů před podáním DPH; daňová povinnost vzniká přijetím úplaty.",
         "reason": {
@@ -36377,7 +36391,8 @@
           "timing_booked_later": "předpis zaúčtován až {date} v pozdějším období, odpočet se nárokuje nyní",
           "value_mismatch": "částka na účtu 343 se liší od přiznání - zkontrolujte kontaci dokladu",
           "missing_entry": "doklad nemá zápis na účtu 343 - zkontrolujte předkontaci",
-          "extra_entry": "zápis na účtu 343 nemá protějšek v přiznání za období"
+          "extra_entry": "zápis na účtu 343 nemá protějšek v přiznání za období",
+          "timing_stock_vat_review": "Obnovení odpočtu u zásob (§ 77). Datum pro přiznání spadá do {period}. Zaúčtováno {date}."
         }
       },
       "vat_output": "DPH na výstupu",
@@ -38178,7 +38193,9 @@
     "check_corporate_signer_missing": "Chybí jméno, příjmení nebo vztah k firmě oprávněné osoby (např. jednatel). EPO podání právnické osoby bez ní odmítne.",
     "check_corporate_signer_open_settings": "Doplnit oprávněnou osobu",
     "check_closing_entries_misclassified": "Uzávěrkové zápisy mimo uzávěrkový typ",
-    "check_closing_entries_misclassified_detail": "{count} zápisů s řádky na 701/702/710 není uzávěrkou ani otevřením; výsledkové účty převádějí zápisy za {amount}. Výsledek hospodaření pro DPPO je bez nich nulový."
+    "check_closing_entries_misclassified_detail": "{count} zápisů s řádky na 701/702/710 není uzávěrkou ani otevřením; výsledkové účty převádějí zápisy za {amount}. Výsledek hospodaření pro DPPO je bez nich nulový.",
+    "check_stock_tax_gift_prior_period": "Přecenění změnilo splnění limitu reklamního předmětu. Ověřte náklady v původním daňovém období.",
+    "check_stock_tax_recovery_prior_period": "Snížení ocenění ovlivnilo náhradu uplatněnou v dřívějším období. Ověřte daňovou úpravu."
   },
   "tax": {
     "title": "Daňový optimalizátor",

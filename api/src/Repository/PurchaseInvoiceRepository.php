@@ -1710,7 +1710,7 @@ final class PurchaseInvoiceRepository
         $pdo = $this->db->pdo();
         if ($mode !== 'proportional' || !empty($data['vat_allocations'])
             || !\MyInvoice\Service\Stock\StockAccountingMethod::isA($pdo, $supplierId, $date)
-            || (!$stored && !\MyInvoice\Service\Stock\StockAccountingFeatures::enabled($pdo, $supplierId, 'tax'))) {
+            || (!$stored && !\MyInvoice\Service\Stock\StockAccountingTaxSettings::enabledForDate($pdo, $supplierId, $date))) {
             throw new \InvalidArgumentException('Kombinace § 75 a § 76 vyžaduje poměrný odpočet bez rozpisu a zapnuté daňové posouzení zásob způsobem A.');
         }
         if ((new VatCoefficientRepository($this->db))->resolveProvisionalPercent($supplierId, (int) substr($date, 0, 4)) === null) {

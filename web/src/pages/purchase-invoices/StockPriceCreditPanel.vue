@@ -25,7 +25,7 @@ interface Detail {
 }
 interface Preview {
   preview_hash: string
-  parts: { line_id: number; doc_number: string; stock: string; expense: string; breakdown: StockDatedCostPart[] }[]
+  parts: { line_id: number; doc_number: string; stock: string; expense: string; eligible_basis: string; amount: string; breakdown: StockDatedCostPart[] }[]
 }
 const props = defineProps<{ invoiceId: number; canWrite: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -186,6 +186,7 @@ async function reverse() {
           </label>
           <div v-for="part in preview.parts" :key="part.line_id">
             <p class="font-medium">{{ part.doc_number }} · {{ t('stock.price_credit.split', { stock: money(part.stock), expense: money(part.expense) }) }}</p>
+            <p v-if="part.eligible_basis">{{ t('stock.price_credit.eligible_basis', { basis: money(part.eligible_basis), amount: money(part.amount) }) }}</p>
             <StockDatedCostBreakdown :parts="part.breakdown" />
           </div>
         </div>

@@ -1248,7 +1248,7 @@ export interface StockAccountingMethodState {
   history: { id: number; starts_on: string; method: StockAccountingMethod; decision_note?: string | null; created_by: number | null; created_at: string }[]
   revision: string
   stock_accounting_enabled: boolean
-  open_periods: { fiscal_year: number; starts_on: string; ends_on: string }[]
+  open_periods: { fiscal_year: number; starts_on: string; ends_on: string; tax?: boolean }[]
 }
 
 export interface StockFifoAccountingSetting {

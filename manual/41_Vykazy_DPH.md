@@ -915,6 +915,18 @@ za dotčené období. Tento záznam nevstupuje do kontrolního hlášení. Stejn
 doklad, vystavte jej a v posouzení uveďte odkaz. U již podaného období
 řešte opravu s účetní. Schválení ve skladu nepodává dodatečné přiznání.
 
+Pokud k přezkumu připojíte zápis obnovení odpočtu z pozdějšího období,
+porovnejte řádek 45 původního období s částkou a datem zápisu na účtu 343.
+V pozdějším období křížová kontrola vysvětlí časový rozdíl u odpovídajícího
+schváleného zápisu. Ověřte každý zbývající rozdíl. Při pozdějším nálezu zboží
+s poradcem rozlište změnu skutečností od chyby původního přiznání.
+
+U náhradní metody s krácením doložte původní datum uplatnění a částku DPH
+před krácením podle § 76. Při ročním vypořádání zkontrolujte řádky 46, 52
+a 53 proti podaným přiznáním a rozpisu zdrojů. Pokud chybí průkazný rozpis
+nebo nelze určit podíl kráceného odpočtu, prověřte původní podklady.
+Chybějící údaje nenahrazujte nulou.
+
 ## 41.14 Související kapitoly
 
 - [Kniha DPH](42_Kniha_DPH.md)

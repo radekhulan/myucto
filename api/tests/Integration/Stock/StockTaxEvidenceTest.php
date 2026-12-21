@@ -44,7 +44,7 @@ final class StockTaxEvidenceTest extends StockTestCase
         self::assertSame(600.0, $costs->sum($supplier, '2099-01-01', '2099-12-31'));
         $off = array_fill_keys(StockAccountingFeatures::KEYS, false);
         try {
-            StockAccountingFeatures::save($this->db->pdo(), $supplier, ['tax' => true] + $off, $off);
+            StockAccountingFeatures::save($this->db->pdo(), $supplier, ['tax' => true] + $off, $off, '2099-01-01', null);
             self::fail('Aktivní daňové posouzení musí zůstat dostupné.');
         } catch (StockException $e) {
             self::assertSame('stock_method_active_tax', $e->errorCode);
@@ -88,6 +88,38 @@ final class StockTaxEvidenceTest extends StockTestCase
         self::assertSame('1500.00', $result['creations'][0]['remaining_amount']);
         self::assertSame('500.00', $result['releases'][0]['amount']);
         self::assertSame(['qtyT' => 50000, 'valueC' => 500000], $this->level($supplier, $warehouse, $item));
+    }
+
+    public function testInventoryNormCoversOnlyProvenQuantityAndPreservesShortageProtocol(): void
+    {
+        [$supplier, $warehouse, $item] = $this->company();
+        $register = $this->container->get(StockTaxRegister::class);
+        $norm = $register->createNorm($supplier, [
+            'entry_date' => '2099-01-01', 'stock_item_id' => $item, 'warehouse_id' => $warehouse,
+            'limit_qty' => '3', 'reason' => 'Prokázané sesychání podle měření', 'evidence_ref' => 'N-2099',
+        ], $this->userId);
+        $draft = $this->documents->create($supplier, [
+            'doc_type' => 'issue', 'origin' => 'inventory', 'warehouse_id' => $warehouse, 'doc_date' => '2099-01-12',
+            'description' => 'Inventurní rozdíl', 'lines' => [['stock_item_id' => $item, 'qty' => '5']],
+        ], $this->userId);
+        $issue = $this->documents->post($supplier, $draft['id'], $this->userId);
+        $service = $this->container->get(StockTaxAssessmentService::class);
+        $input = $this->assessment($issue, 'approved_norm') + ['norm_id' => $norm, 'norm_qty' => '3'];
+        $costs = $this->container->get(NonDeductibleCostsService::class);
+        self::assertSame(500.0, $costs->sum($supplier, '2099-01-01', '2099-12-31'));
+        $id = $service->approve($supplier, $draft['id'], $input, $this->userId);
+        self::assertSame(200.0, $costs->sum($supplier, '2099-01-01', '2099-12-31'));
+        $doc = $service->document($supplier, $draft['id']);
+        self::assertSame('shortage', $doc['purpose']);
+        self::assertSame('inventory', $doc['origin']);
+        self::assertSame('0.000', $doc['matching_norms'][0]['remaining_qty']);
+        self::assertNotEmpty($doc['history'][0]['protocol']);
+        $service->cancel($supplier, $id, 'Oprava inventury', $this->userId);
+        self::assertSame(500.0, $costs->sum($supplier, '2099-01-01', '2099-12-31'));
+        self::assertSame('3.000', $service->document($supplier, $draft['id'])['matching_norms'][0]['remaining_qty']);
+        $manual = $this->issue($supplier, $warehouse, $item, 'shortage', '5');
+        $this->expectException(StockException::class);
+        $service->approve($supplier, $manual['id'], $this->assessment($manual, 'approved_norm') + ['norm_id' => $norm, 'norm_qty' => '3'], $this->userId);
     }
 
     public function testNormConsumptionIsBoundedAndReleasedByCancellation(): void

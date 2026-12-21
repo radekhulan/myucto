@@ -15,6 +15,9 @@ final class StockAccountingFeatures
         if (!in_array($key, self::KEYS, true)) {
             throw new \InvalidArgumentException('Neznámá volba skladu.');
         }
+        if ($key === 'tax') {
+            return StockAccountingTaxSettings::enabledForDate($pdo, $supplierId, date('Y-m-d'));
+        }
         $lock = $pdo->inTransaction() ? ' LOCK IN SHARE MODE' : '';
         $stmt = $pdo->prepare("SELECT stock_a_{$key} FROM supplier
             WHERE id = ? AND stock_enabled = 1 AND accounting_enabled = 1 AND accounting_mode = 'double_entry'{$lock}");
@@ -64,26 +67,39 @@ final class StockAccountingFeatures
         }
     }
 
-    public static function save(PDO $pdo, int $supplierId, array $before, array $options): void
+    public static function save(PDO $pdo, int $supplierId, array $before, array $options, string $startsOn, ?string $taxUntil): void
     {
         $checks = [
             'consumption' => 'SELECT 1 FROM stock_direct_consumption_rules WHERE supplier_id = ? AND ends_on >= CURRENT_DATE LIMIT 1',
             'analytics' => 'SELECT 1 FROM stock_warehouse_accounts WHERE supplier_id = ? AND account_code IS NOT NULL LIMIT 1',
             'settlements' => self::UNSETTLED,
-            'tax' => 'SELECT 1 FROM stock_tax_assessments WHERE supplier_id = ? AND cancelled_at IS NULL UNION ALL (' . self::ALLOWANCES . ') LIMIT 1',
             'fulfillment' => "SELECT 1 FROM stock_delivery_cases WHERE supplier_id = ? AND closed_on IS NULL LIMIT 1",
         ];
         foreach ($checks as $key => $query) {
             if (!$before[$key] || $options[$key]) continue;
             $stmt = $pdo->prepare($query);
-            $stmt->execute($key === 'tax' ? [$supplierId, $supplierId] : [$supplierId]);
+            $stmt->execute([$supplierId]);
             if ($stmt->fetchColumn() !== false) {
                 throw new StockException('stock_method_active_' . $key, 'Nejprve vyřešte otevřené případy této volby.', 409);
             }
         }
-        $columns = array_map(static fn (string $key): string => 'stock_a_' . $key . ' = ?', self::KEYS);
-        $pdo->prepare('UPDATE supplier SET ' . implode(', ', $columns) . ' WHERE id = ?')
-            ->execute([...array_map('intval', array_values($options)), $supplierId]);
+        if ($before['tax'] !== $options['tax']) {
+            if (!$options['tax']) {
+                $stmt = $pdo->prepare('SELECT 1 FROM stock_tax_assessments WHERE supplier_id=? AND cancelled_at IS NULL
+                    AND expense_on>=? AND expense_on<? UNION ALL (' . self::ALLOWANCES . ') LIMIT 1');
+                $stmt->execute([$supplierId, $startsOn, $taxUntil ?? '9999-12-31', $supplierId]);
+                if ($stmt->fetchColumn() !== false) {
+                    throw new StockException('stock_method_active_tax', 'Nejprve vyřešte otevřené případy této volby.', 409);
+                }
+            }
+            StockAccountingTaxSettings::save($pdo, $supplierId, $startsOn, $options['tax']);
+        }
+        $changed = array_filter($options, static fn (bool $value, string $key): bool => $key !== 'tax' && $value !== $before[$key], ARRAY_FILTER_USE_BOTH);
+        if ($changed !== []) {
+            $columns = array_map(static fn (string $key): string => 'stock_a_' . $key . ' = ?', array_keys($changed));
+            $pdo->prepare('UPDATE supplier SET ' . implode(', ', $columns) . ' WHERE id = ?')
+                ->execute([...array_map('intval', array_values($changed)), $supplierId]);
+        }
     }
 
     public static function validate(mixed $value): array

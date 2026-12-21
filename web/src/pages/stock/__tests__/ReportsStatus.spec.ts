@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { ref } from 'vue'
+import { reactive, ref } from 'vue'
 
 const m = vi.hoisted(() => ({
   reportStatus: vi.fn(),
   reportSales: vi.fn(),
   reportExportUrl: vi.fn(),
+  accountingOptions: vi.fn(),
   listWarehouses: vi.fn(),
   listCategories: vi.fn(),
   listAttributes: vi.fn(),
@@ -18,13 +19,14 @@ vi.mock('@/api/stock', () => ({
     reportStatus: m.reportStatus,
     reportSales: m.reportSales,
     reportExportUrl: m.reportExportUrl,
+    accountingOptions: m.accountingOptions,
     listWarehouses: m.listWarehouses,
   },
 }))
 vi.mock('@/api/eshop', () => ({ eshopApi: { listCategories: m.listCategories, listAttributes: m.listAttributes } }))
 vi.mock('@/api/catalogJobs', () => ({ catalogJobsApi: {} }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: (key: string) => m.readable.has(key), canWrite: () => true }) }))
-vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1 }) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1, currentSupplier: { accounting_mode: 'double_entry' } }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn(), warning: vi.fn() }) }))
 vi.mock('@/composables/useFormat', () => ({
   formatMoney: (value: number) => String(value), formatDate: (value: string) => value, formatNumber: (value: number) => String(value),
@@ -39,13 +41,17 @@ vi.mock('@/composables/useTablePrefs', () => ({
 }))
 vi.mock('@/components/ui/buttonStyles', () => ({ ICONS: new Proxy({}, { get: () => 'M0 0' }), btnOutline: () => '' }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ replace: vi.fn() }), useRoute: () => ({ query: {} }), RouterLink: { template: '<a><slot /></a>' } }))
+const route = reactive<{ query: Record<string, string> }>({ query: {} })
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ replace: vi.fn() }), useRoute: () => route, RouterLink: { template: '<a><slot /></a>' },
+}))
 
 import Reports from '../Reports.vue'
 
 const stubs = {
   ClientSearchSelect: true, PaginationBar: true, EmptyState: true, DateInput: true, CatalogJobProgress: true, ColumnPicker: true,
   RouterLink: { template: '<a><slot /></a>' },
+  StockReconciliationPanel: { props: ['initialDate', 'initialSection'], template: '<p data-test="reconciliation-panel">{{ initialDate }} {{ initialSection }}</p>' },
 }
 
 function row(over: Record<string, unknown> = {}) {
@@ -65,6 +71,8 @@ describe('Reports – stav zásob', () => {
     m.listAttributes.mockResolvedValue([{ id: 14, name: 'VIN', unit: null, data_type: 'text', archived: false }])
     m.reportStatus.mockResolvedValue({ items: [row()], totals: { value_total: '10.00', count: 1 } })
     m.reportExportUrl.mockReturnValue('/export')
+    m.accountingOptions.mockResolvedValue({ supplier_id: 1, features: { settlements: true } })
+    route.query = {}
   })
 
   it('keeps the default request without new parameters', async () => {
@@ -74,6 +82,16 @@ describe('Reports – stav zásob', () => {
     expect(params.category_id).toBeUndefined()
     expect(params.columns).toBeUndefined()
     expect(params.attribute_id).toBeUndefined()
+  })
+
+  it('respektuje odkaz uzávěrky do již otevřené sestavy', async () => {
+    m.readable.add('accounting')
+    const wrapper = mount(Reports, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.find('[data-test="reconciliation-panel"]').exists()).toBe(false)
+    route.query = { accounting_tab: 'reconciliation', reconciliation: '2098-12-31', reconciliation_section: 'sources' }
+    await flushPromises()
+    expect(wrapper.get('[data-test="reconciliation-panel"]').text()).toBe('2098-12-31 sources')
   })
 
   it('sends category, chosen columns and parameter to data and export', async () => {

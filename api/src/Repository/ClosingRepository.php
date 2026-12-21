@@ -16,6 +16,7 @@ use MyInvoice\Service\Accounting\JournalLineComparison;
 use MyInvoice\Service\Invoice\IssuedCzkAmounts;
 use MyInvoice\Support\Sql\AdvanceDrawSql;
 use MyInvoice\Support\Sql\LinkedManualSettlementSql;
+use MyInvoice\Support\Sql\StockTransitSql;
 use PDO;
 
 /**
@@ -985,7 +986,7 @@ final class ClosingRepository
             ? ''
             : 'AND a.account_code NOT IN (' . implode(',', array_fill(0, count($excludeCodes), '?')) . ')';
         $stmt = $this->db->pdo()->prepare(
-            "SELECT COALESCE(p.id, a.id) AS account_id,
+            "SELECT t.* FROM (SELECT ? AS supplier_id, CAST(? AS DATE) AS ends_on, COALESCE(p.id, a.id) AS account_id,
                     COALESCE(p.account_code, a.account_code) AS account_code,
                     COALESCE(p.name, a.name) AS name,
                     SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END) AS bal
@@ -998,10 +999,10 @@ final class ClosingRepository
                 AND (a.is_clearing = 1 OR COALESCE(p.is_clearing, 0) = 1)
                 {$exclude}
               GROUP BY COALESCE(p.id, a.id), COALESCE(p.account_code, a.account_code), COALESCE(p.name, a.name)
-             HAVING ABS(bal) > 0.005
-              ORDER BY account_code"
+             HAVING ABS(bal) > 0.005) t
+              WHERE " . StockTransitSql::UNEXPLAINED . " ORDER BY account_code"
         );
-        $stmt->execute([$supplierId, $asOf, ...array_values($excludeCodes)]);
+        $stmt->execute([$supplierId, $asOf, $supplierId, $asOf, ...array_values($excludeCodes)]);
         return array_map(self::castBalance(...), $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 

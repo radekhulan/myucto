@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Accounting;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\ActivityLogHashChain;
+use MyInvoice\Support\Sql\StockTransitSql;
 use PDO;
 
 /**
@@ -212,14 +213,16 @@ final class LedgerInvariantService
                 'migrace 1112 (is_clearing) neproběhla');
         }
 
+        $unexplained = $this->hasTable('stock_acquisition_events') && $this->hasTable('stock_acquisition_cases')
+            ? 'WHERE ' . StockTransitSql::UNEXPLAINED : '';
         return $this->run(
             'I20',
             'zúčtovací účty jsou k rozvahovému dni nulové',
             'ČÚS 017',
             "SELECT CONCAT('firma ', supplier_id, ', rok ', fiscal_year, ', zúčtovací účet ',
-                           account_code, ' zůstatek ', balance) AS violation
-               FROM (SELECT p.supplier_id, p.fiscal_year, a.account_code,
-                            ROUND(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 2) AS balance
+                           account_code, ' zůstatek ', bal) AS violation
+               FROM (SELECT p.supplier_id, p.fiscal_year, p.ends_on, a.account_code,
+                            ROUND(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 2) AS bal
                        FROM accounting_periods p
                        JOIN journal_entries e
                          ON e.supplier_id = p.supplier_id
@@ -247,8 +250,9 @@ final class LedgerInvariantService
                        JOIN chart_of_accounts a ON a.id = l.account_id
                       WHERE p.status IN (" . AccountingPeriodStatus::closedSqlList() . ")
                         AND a.is_clearing = 1
-                   GROUP BY p.supplier_id, p.fiscal_year, a.account_code
-                     HAVING ABS(balance) > 0.005) t
+                   GROUP BY p.supplier_id, p.fiscal_year, p.ends_on, a.account_code
+                     HAVING ABS(bal) > 0.005) t
+              {$unexplained}
               LIMIT " . self::SAMPLE_LIMIT,
         );
     }

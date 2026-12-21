@@ -26,7 +26,8 @@ final class StockAccountingMethodSettings
 
     public function state(int $supplierId): array
     {
-        return $this->buildState($supplierId, $this->history($supplierId), $this->periods($supplierId), $this->company($supplierId));
+        return $this->buildState($supplierId, $this->history($supplierId), $this->periods($supplierId), $this->company($supplierId),
+            StockAccountingTaxSettings::history($this->db->pdo(), $supplierId));
     }
 
     public function preview(int $supplierId, string $date, string $method): array
@@ -71,6 +72,7 @@ final class StockAccountingMethodSettings
             $periods = $this->periods($supplierId, true);
             $supplier = $this->company($supplierId, true);
             $history = $this->history($supplierId, true);
+            $taxHistory = StockAccountingTaxSettings::history($pdo, $supplierId, true);
             $current = 'B';
             $previous = 'B';
             $until = null;
@@ -84,8 +86,9 @@ final class StockAccountingMethodSettings
                     $previous = $current;
                 }
             }
-            $state = $this->buildState($supplierId, $history, $periods, $supplier);
+            $state = $this->buildState($supplierId, $history, $periods, $supplier, $taxHistory);
             $before = $state['features'];
+            $before['tax'] = StockAccountingTaxSettings::flagAt($taxHistory, (bool) $supplier['stock_a_tax'], $date);
             $options = $features === null ? $before : StockAccountingFeatures::validate($features);
             if ($current !== $method || $options !== $before) {
                 if (!hash_equals($state['revision'], $revision)) {
@@ -113,7 +116,7 @@ final class StockAccountingMethodSettings
                 $history = $this->history($supplierId, true);
                 $pdo->prepare('UPDATE supplier SET stock_method = ? WHERE id = ?')
                     ->execute([$history === [] ? 'B' : $history[array_key_last($history)]['method'], $supplierId]);
-                $state = $this->buildState($supplierId, $history, $periods, $supplier);
+                $state = $this->buildState($supplierId, $history, $periods, $supplier, $taxHistory);
                 $this->audit->log('stock.accounting_method_changed', $actorId, 'supplier', $supplierId,
                     ['starts_on' => $date, 'until_exclusive' => $until, 'previous_method' => $current, 'method' => $method,
                      'preview' => $preview, 'decision_note' => $decision],
@@ -130,10 +133,16 @@ final class StockAccountingMethodSettings
                     || !array_any($state['open_periods'], static fn (array $row): bool => $row['starts_on'] === $date)) {
                     throw new StockException('stock_method_features_require_a', 'Volby jsou dostupné pouze pro otevřené období způsobu A.', 409);
                 }
-                StockAccountingFeatures::save($pdo, $supplierId, $before, $options);
+                $nextTax = array_find($taxHistory, static fn (array $row): bool => $row['starts_on'] > $date);
+                $taxUntil = $nextTax['starts_on'] ?? null;
+                if ($before['tax'] !== $options['tax']) {
+                    $this->assertTaxChangeAllowed($supplierId, $date, $taxUntil, $supplier);
+                }
+                StockAccountingFeatures::save($pdo, $supplierId, $before, $options, $date, $taxUntil);
                 $this->audit->log('stock.accounting_features_changed', $actorId, 'supplier', $supplierId,
-                    ['before' => $before, 'after' => $options], supplierId: $supplierId);
-                $state = $this->buildState($supplierId, $history, $periods, $this->company($supplierId, true));
+                    ['before' => $before, 'after' => $options, 'starts_on' => $date], supplierId: $supplierId);
+                $state = $this->buildState($supplierId, $history, $periods, $this->company($supplierId, true),
+                    StockAccountingTaxSettings::history($pdo, $supplierId, true));
             }
             if ($own) {
                 $pdo->commit();
@@ -169,7 +178,8 @@ final class StockAccountingMethodSettings
     public static function hasPeriodStart(PDO $pdo, int $supplierId, string $startsOn): bool
     {
         return self::exists($pdo, 'SELECT id FROM stock_accounting_methods WHERE supplier_id = ? AND starts_on = ? LIMIT 1',
-            [$supplierId, $startsOn]);
+            [$supplierId, $startsOn]) || self::exists($pdo,
+            'SELECT 1 FROM stock_accounting_tax_settings WHERE supplier_id=? AND starts_on=?', [$supplierId, $startsOn]);
     }
 
     private static function hasMethodA(PDO $pdo, int $supplierId): bool
@@ -214,20 +224,45 @@ final class StockAccountingMethodSettings
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    private function buildState(int $supplierId, array $history, array $periods, array $supplier): array
+    private function buildState(int $supplierId, array $history, array $periods, array $supplier, array $taxHistory): array
     {
         $current = StockAccountingMethod::isA($this->db->pdo(), $supplierId, date('Y-m-d')) ? 'A' : 'B';
         $open = array_filter($periods, static fn (array $period): bool => $period['status'] === 'open' && $period['approved_at'] === null);
+        $features = StockAccountingFeatures::fromRow($supplier);
+        $features['tax'] = StockAccountingTaxSettings::flagAt($taxHistory, $features['tax'], date('Y-m-d'));
         return [
             'supplier_id' => $supplierId,
             'method' => $current,
             'history' => $history,
-            'features' => StockAccountingFeatures::fromRow($supplier),
-            'revision' => hash('sha256', json_encode([$history, StockAccountingFeatures::fromRow($supplier)], JSON_THROW_ON_ERROR)),
+            'features' => $features,
+            'revision' => hash('sha256', json_encode([$history, StockAccountingFeatures::fromRow($supplier), $taxHistory], JSON_THROW_ON_ERROR)),
             'stock_accounting_enabled' => $this->canUseStockAccounting($supplier),
             'open_periods' => array_values(array_map(static fn (array $period): array =>
-                array_intersect_key($period, array_flip(['fiscal_year', 'starts_on', 'ends_on'])), $open)),
+                array_intersect_key($period, array_flip(['fiscal_year', 'starts_on', 'ends_on'])) + [
+                    'tax' => StockAccountingTaxSettings::flagAt($taxHistory, (bool) $supplier['stock_a_tax'], $period['starts_on']),
+                ], $open)),
         ];
+    }
+
+    private function assertTaxChangeAllowed(int $supplierId, string $date, ?string $until, array $supplier): void
+    {
+        $pdo = $this->db->pdo();
+        $lockedUntil = $this->accountingSettings->getLockedUntil($supplierId, currentRead: true);
+        if (($lockedUntil ?? '') >= $date || ($supplier['stock_history_locked_until'] ?? '') >= $date) {
+            throw new StockException('stock_method_date_locked', 'Datum účinnosti spadá do zamčeného účetnictví nebo historie skladu.', 409);
+        }
+        if (self::exists($pdo, "SELECT 1 FROM accounting_periods p WHERE p.supplier_id=? AND p.ends_on>=? AND p.starts_on<?
+            AND (p.status<>'open' OR p.approved_at IS NOT NULL
+                OR EXISTS (SELECT 1 FROM income_tax_returns r WHERE r.supplier_id=p.supplier_id AND r.status='final'
+                    AND ((r.taxpayer_type='po' AND r.year=p.fiscal_year)
+                        OR (r.taxpayer_type='fo' AND r.year BETWEEN YEAR(p.starts_on) AND YEAR(p.ends_on))))
+                OR EXISTS (SELECT 1 FROM tax_submissions s WHERE s.supplier_id=p.supplier_id
+                    AND (s.status IN ('submitted','accepted') OR s.submitted_at IS NOT NULL)
+                    AND ((s.form_code='dppdp9' AND s.period_year=p.fiscal_year)
+                        OR (s.form_code='dpfdp7' AND s.period_year BETWEEN YEAR(p.starts_on) AND YEAR(p.ends_on))))) LIMIT 1",
+            [$supplierId, $date, $until ?? '9999-12-31'])) {
+            throw new StockException('stock_method_tax_period_locked', 'Změna daňového posouzení zásob zasahuje do uzavřeného období nebo do hotového přiznání k dani z příjmů.', 409);
+        }
     }
 
     private function assertChangeAllowed(int $supplierId, string $date, ?string $until, string $method, array $periods, array $supplier): void

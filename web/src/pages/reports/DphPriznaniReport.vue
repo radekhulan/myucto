@@ -188,6 +188,9 @@ const reasonSentence: Record<DphCrossCheck343Reason, (d: DphCrossCheckDocument) 
       : 'reports.dph.cross_check.reason.timing_booked_earlier'
     return t(key, { date: formatDate(d.entry_date ?? '') })
   },
+  timing_stock_vat_review: d => t('reports.dph.cross_check.reason.timing_stock_vat_review', {
+    period: formatClaimPeriod(d.claim_period ?? ''), date: formatDate(d.entry_date ?? ''),
+  }),
   value_mismatch: () => t('reports.dph.cross_check.reason.value_mismatch'),
   missing_entry: () => t('reports.dph.cross_check.reason.missing_entry'),
   extra_entry: () => t('reports.dph.cross_check.reason.extra_entry'),

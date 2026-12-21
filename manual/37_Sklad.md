@@ -947,7 +947,9 @@ historii nelze tímto postupem přepisovat.
 **Měrné jednotky, dodavatel a den spárování**
 
 Před zaúčtováním nastavte na kartě převod každého balení použitého na faktuře.
-Při neznámé jednotce opravte doklad nebo doplňte převod. Zaúčtováním se uloží
+U kusové karty lze použít ks, ks., kus, kusy nebo kusů. Výslovně nastavené
+balení má přednost. U jiné neznámé jednotky opravte doklad nebo doplňte převod.
+Zaúčtováním se uloží
 obě jednotky, převodní poměr, základní množství a hodnota. Pozdější změna
 balení nezvýší zbývající množství u už přijaté dodávky. Nová faktura na
 1 karton po 8 kusech dovolí přijmout 3 kusy a poté zbývajících 5.
@@ -969,7 +971,8 @@ doložené původní vazbou.
    vyhledejte jednu nebo více faktur. Označte řádky příjemek na odpovídající
    kartě od stejného dodavatele se shodným účtem pořízení a sazbou DPH.
 3. Automatické rozdělení používá zbývající pořizovací cenu po předchozích
-   slevách. Při volbě **Rozdělit částku ručně v Kč** vyplňte kladné částky.
+   slevách a po odečtení kusů vrácených dodavateli. Při volbě **Rozdělit
+   částku ručně v Kč** vyplňte kladné částky.
    Musí pokrýt celou položku. Při základech 300 a 700 Kč se sleva 100 Kč
    automaticky rozdělí na 30 a 70 Kč.
 4. Uveďte den zjištění slevy, datum vypořádání a podklad. Ověřte období
@@ -983,6 +986,12 @@ doložené původní vazbou.
    Potvrďte po ověření rozpisu. Změní-li se mezitím podklady, načtěte
    nový náhled. Před opravou zrušte vypořádání celé položky včetně všech
    napojených příjemek. V historii zůstane původní zápis i storno.
+
+**Sleva po vratce dodavateli.** Z deseti kusů po 100 Kč jste dva vrátili
+dodavateli a tři prodali. Nejprve vypořádejte dobropis za vrácené kusy.
+U další slevy 80 Kč zkontrolujte základ 800 Kč. Na pět zbývajících kusů
+připadá sleva 50 Kč, na prodané kusy 30 Kč. Hodnota skladu je 450 Kč,
+náklad na prodej 270 Kč. Ověřte nulový zůstatek pořízení za tuto dodávku.
 
 **Kontrola starších dokladů**
 
@@ -1150,6 +1159,11 @@ Po změně dokladů vytvořte export znovu.
 **Manka, škody, úbytky, likvidace a dary**
 
 V nastavení firmy zapněte **Manka, škody, daňové posouzení a opravné položky**.
+U volby rozhoduje začátek vybraného účetního období. Změna v dalším roce
+zachová posouzení starších výdejů. Při první změně se jako výchozí stav
+starších období uloží dosavadní nastavení. Při nesouladu s dřívějším podáním
+porovnejte podklady s archivem.
+
 V **Sklad → Sestavy → Daně a opravné položky → Posouzení výdejů** vyhledejte
 výdejku. Při různých důvodech vyřazení rozdělte výdej na samostatné doklady.
 Připravte podklady k dani z příjmů a samostatně rozhodněte o DPH.
@@ -1190,6 +1204,13 @@ Připravte podklady k dani z příjmů a samostatně rozhodněte o DPH.
    výsledek 99 526 Kč a přičtení 484 Kč. Bez jiných úprav je na řádku 200
    opět 100 010 Kč. V návrzích k ručnímu přičtení zkontrolujte zbylé zápisy,
    zejména pokud používáte vlastní nastavení daňovosti účtu 549.
+
+U inventurního manka na jediné kartě lze využít schválenou normu pro daný
+sklad a den. V protokolu doložte příčinu i množství přirozeného úbytku.
+Z pěti chybějících kusů po 100 Kč při doloženém úbytku tří kusů v normě
+zbývá bez náhrady 200 Kč k přičtení. Posouzení nemění účty původního zápisu.
+Zaúčtování úbytku proto zvlášť zkontrolujte. U více karet částky nejprve
+rozlište podle skutečného původu rozdílů.
 
 **Vyrovnání odpočtu u ztráty zásob**
 

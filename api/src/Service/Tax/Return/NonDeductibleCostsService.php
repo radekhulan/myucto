@@ -6,6 +6,8 @@ namespace MyInvoice\Service\Tax\Return;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
+use MyInvoice\Service\Stock\StockAccountingTaxSettings;
+use MyInvoice\Service\Stock\Tax\StockTaxCostHistory;
 
 /**
  * Σ daňově neuznatelných nákladů (§25 ZDP) z deníku za období — jeden zdroj pravdy sdílený
@@ -56,14 +58,29 @@ final class NonDeductibleCostsService
     public function stockRecoveryAdjustments(int $supplierId, string $startsOn, string $endsOn): array
     {
         if (!$this->db->hasTable('stock_tax_recoveries')) return [];
-        $stmt = $this->db->pdo()->prepare("SELECT r.id,d.doc_number,r.excluded_amount
-            FROM stock_tax_recoveries r
-            JOIN stock_tax_assessments a ON a.id=r.assessment_id AND a.supplier_id=r.supplier_id AND a.cancelled_at IS NULL
-            JOIN stock_documents d ON d.id=a.stock_document_id AND d.supplier_id=a.supplier_id AND d.status='posted' AND d.accounting_revision=a.accounting_revision
-            JOIN journal_entries e ON e.id=r.journal_entry_id AND e.supplier_id=r.supplier_id AND e.entry_date=r.recovery_on
-            WHERE r.supplier_id=? AND r.recovery_on BETWEEN ? AND ? AND r.cancelled_at IS NULL
-                AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
-            ORDER BY r.recovery_on,r.id");
+        $dated = $this->db->hasTable('stock_dated_cost_breakdown')
+            ? StockTaxCostHistory::expenseAdjustmentSql('a.supplier_id', 'a.stock_document_id', 's.end_on') : '0';
+        $limit = StockTaxCostHistory::recoveryLimitSql('a', $dated);
+        $stmt = $this->db->pdo()->prepare("WITH scope AS (SELECT ? AS sid, CAST(? AS DATE) AS start_on, CAST(? AS DATE) AS end_on),
+            approved AS (
+                SELECT r.id,r.assessment_id,r.recovery_on,r.excluded_amount
+                FROM scope s JOIN stock_tax_recoveries r ON r.supplier_id=s.sid AND r.recovery_on BETWEEN s.start_on AND s.end_on AND r.cancelled_at IS NULL
+                JOIN journal_entries e ON e.id=r.journal_entry_id AND e.supplier_id=r.supplier_id AND e.entry_date=r.recovery_on
+                WHERE e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+            ), balance AS (
+                SELECT a.id,d.doc_number,$limit - COALESCE((SELECT SUM(r.excluded_amount) FROM stock_tax_recoveries r
+                    JOIN journal_entries e ON e.id=r.journal_entry_id AND e.supplier_id=r.supplier_id AND e.entry_date=r.recovery_on
+                    WHERE r.supplier_id=s.sid AND r.assessment_id=a.id AND r.recovery_on<s.start_on AND r.cancelled_at IS NULL
+                        AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL),0) AS available
+                FROM (SELECT DISTINCT assessment_id FROM approved) r CROSS JOIN scope s
+                JOIN stock_tax_assessments a ON a.id=r.assessment_id AND a.supplier_id=s.sid AND a.cancelled_at IS NULL
+                JOIN stock_documents d ON d.id=a.stock_document_id AND d.supplier_id=a.supplier_id AND d.status='posted' AND d.accounting_revision=a.accounting_revision
+            ), amounts AS (
+                SELECT r.id,b.doc_number,r.recovery_on,GREATEST(0,LEAST(r.excluded_amount,b.available - COALESCE(
+                    SUM(r.excluded_amount) OVER (PARTITION BY r.assessment_id ORDER BY r.recovery_on,r.id
+                        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0))) AS excluded_amount
+                FROM approved r JOIN balance b ON b.id=r.assessment_id
+            ) SELECT doc_number,excluded_amount FROM amounts WHERE excluded_amount>0 ORDER BY recovery_on,id");
         $stmt->execute([$supplierId, $startsOn, $endsOn]);
         return array_map(static fn (array $row): array => [
             'line' => 140,
@@ -78,27 +95,75 @@ final class NonDeductibleCostsService
             AND (d.origin='inventory' OR d.accounting_purpose IN ('shortage','damage','disposal','donation','normal_loss'))";
     }
 
+    public function pendingStockAssessments(int $supplierId, string $startsOn, string $endsOn): int
+    {
+        $stmt = $this->db->pdo()->prepare("SELECT COUNT(*) FROM stock_documents d
+            LEFT JOIN stock_tax_assessments a ON a.supplier_id=d.supplier_id AND a.active_document_id=d.id
+                AND a.accounting_revision=d.accounting_revision
+            WHERE d.supplier_id=? AND d.doc_date BETWEEN ? AND ? AND a.id IS NULL
+                AND " . self::stockIssuePredicate() . ' AND ' . StockAccountingTaxSettings::appliesSql('d.supplier_id', 'd.doc_date'));
+        $stmt->execute([$supplierId, $startsOn, $endsOn]);
+        return (int) $stmt->fetchColumn();
+    }
+
+    public function stockGiftThresholdChanges(int $supplierId, string $startsOn, string $endsOn): int
+    {
+        if (!$this->db->hasTable('stock_dated_cost_breakdown')) return 0;
+        $prior = StockTaxCostHistory::expenseAdjustmentSql('a.supplier_id', 'a.stock_document_id', 's.start_on - INTERVAL 1 DAY');
+        $total = StockTaxCostHistory::expenseAdjustmentSql('a.supplier_id', 'a.stock_document_id', 's.end_on');
+        $threshold = "500*JSON_VALUE(a.proof,'$.gift_count')";
+        $stmt = $this->db->pdo()->prepare(self::revaluedStockCte() . "
+            SELECT COALESCE(SUM((a.book_cost+$prior>$threshold) <> (a.book_cost+$total>$threshold)),0)
+            FROM touched t CROSS JOIN scope s
+            JOIN stock_tax_assessments a ON a.supplier_id=s.sid AND a.active_document_id=t.target_document_id
+            JOIN stock_documents d ON d.supplier_id=a.supplier_id AND d.id=a.stock_document_id AND d.accounting_revision=a.accounting_revision
+            WHERE a.expense_on<s.start_on AND a.income_treatment='promotional_gift' AND JSON_VALUE(a.proof,'$.gift_matches_book')=1
+                AND d.status='posted'");
+        $stmt->execute([$supplierId, $startsOn, $endsOn]);
+        return (int) $stmt->fetchColumn();
+    }
+
+    public function stockRecoveryPriorPeriodConflicts(int $supplierId, string $startsOn, string $endsOn): int
+    {
+        if (!$this->db->hasTable('stock_dated_cost_breakdown') || !$this->db->hasTable('stock_tax_recoveries')) return 0;
+        $prior = StockTaxCostHistory::expenseAdjustmentSql('a.supplier_id', 'a.stock_document_id', 's.start_on - INTERVAL 1 DAY');
+        $total = StockTaxCostHistory::expenseAdjustmentSql('a.supplier_id', 'a.stock_document_id', 's.end_on');
+        $before = StockTaxCostHistory::recoveryLimitSql('a', $prior);
+        $after = StockTaxCostHistory::recoveryLimitSql('a', $total);
+        $stmt = $this->db->pdo()->prepare(self::revaluedStockCte() . ", compared AS (
+            SELECT $before AS limit_before, $after AS limit_after, SUM(r.excluded_amount) AS approved
+            FROM touched t CROSS JOIN scope s
+            JOIN stock_tax_assessments a ON a.supplier_id=s.sid AND a.active_document_id=t.target_document_id
+            JOIN stock_documents d ON d.supplier_id=a.supplier_id AND d.id=a.stock_document_id AND d.accounting_revision=a.accounting_revision
+            JOIN stock_tax_recoveries r ON r.supplier_id=a.supplier_id AND r.assessment_id=a.id AND r.cancelled_at IS NULL AND r.recovery_on<s.start_on
+            JOIN journal_entries e ON e.id=r.journal_entry_id AND e.supplier_id=r.supplier_id AND e.entry_date=r.recovery_on
+            WHERE d.status='posted' AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+            GROUP BY a.id,a.supplier_id,a.stock_document_id,a.book_cost,a.compensation_amount,s.start_on,s.end_on
+        ) SELECT COALESCE(SUM(limit_after<LEAST(approved,limit_before)),0) FROM compared");
+        $stmt->execute([$supplierId, $startsOn, $endsOn]);
+        return (int) $stmt->fetchColumn();
+    }
+
+    private static function revaluedStockCte(): string
+    {
+        return "WITH scope AS (SELECT ? AS sid, CAST(? AS DATE) AS start_on, CAST(? AS DATE) AS end_on), touched AS (
+            SELECT DISTINCT b.target_document_id FROM scope s
+            JOIN stock_dated_cost_adjustments j ON j.supplier_id=s.sid AND j.entry_date BETWEEN s.start_on AND s.end_on
+            JOIN journal_entries e ON e.supplier_id=j.supplier_id AND e.id=j.journal_entry_id
+            JOIN stock_dated_cost_breakdown b ON b.supplier_id=j.supplier_id AND b.adjustment_id=j.id AND b.kind='expense'
+            WHERE e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+        )";
+    }
+
     private static function stockVatExpensePredicate(): string
     {
         return "(t.income_treatment='nondeductible' OR JSON_VALUE(t.proof,'$.vat_expense_deductible')=0)";
     }
 
-    public function excludeStockAddbackSuggestions(?int $supplierId = null): string
+    public function excludeStockAddbackSuggestions(): string
     {
         if (!$this->db->hasTable('stock_tax_assessments')) return '';
-        $issue = self::stockIssuePredicate();
-        if ($supplierId !== null && !$this->stockTaxEnabled($supplierId)) {
-            $issue .= " AND EXISTS (SELECT 1 FROM stock_tax_assessments ta WHERE ta.supplier_id=d.supplier_id
-                AND ta.active_document_id=d.id AND ta.accounting_revision=d.accounting_revision AND ta.cancelled_at IS NULL)";
-        }
-        $dated = $this->db->hasTable('stock_dated_cost_breakdown') ? "
-            AND NOT EXISTS (
-                SELECT 1 FROM stock_dated_cost_adjustments j
-                JOIN stock_dated_cost_breakdown b ON b.supplier_id=j.supplier_id AND b.adjustment_id=j.id
-                JOIN stock_documents d ON d.supplier_id=b.supplier_id AND d.id=b.target_document_id
-                WHERE e.source_type='stock_adjustment' AND j.supplier_id=e.supplier_id AND j.journal_entry_id=e.id
-                    AND b.kind='expense' AND b.account_code=a.account_code AND $issue
-            )" : '';
+        $issue = self::handledStockIssuePredicate();
         return " AND NOT EXISTS (
                 SELECT 1 FROM stock_documents d
                 WHERE e.source_type='stock' AND d.supplier_id=e.supplier_id AND d.id=e.source_id AND $issue
@@ -110,16 +175,27 @@ final class NonDeductibleCostsService
                 SELECT 1 FROM stock_tax_assessments t
                 WHERE e.source_type='stock_tax_vat' AND t.supplier_id=e.supplier_id AND t.vat_journal_entry_id=e.id
                     AND t.cancelled_at IS NULL
-            )$dated";
+            )";
     }
 
-    /**
-     * Nedoložený úbytek bez posouzení se přičítá jen firmě s daňovým posouzením zásob. Bez něj
-     * zůstávají skladové výdaje v ř. 40 jen podle daňové uznatelnosti účtu jako před zavedením A.
-     */
-    private function stockTaxEnabled(int $supplierId): bool
+    public function stockAddbackSuggestionOffset(): string
     {
-        return \MyInvoice\Service\Stock\StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'tax');
+        if (!$this->db->hasTable('stock_tax_assessments') || !$this->db->hasTable('stock_dated_cost_breakdown')) return '0';
+        $issue = self::handledStockIssuePredicate();
+        return "CASE WHEN e.source_type='stock_adjustment' AND e.reversed_by IS NULL THEN COALESCE((
+            SELECT SUM(b.amount) FROM stock_dated_cost_adjustments j
+            JOIN stock_dated_cost_breakdown b ON b.supplier_id=j.supplier_id AND b.adjustment_id=j.id
+            JOIN stock_documents d ON d.supplier_id=b.supplier_id AND d.id=b.target_document_id
+            WHERE j.supplier_id=e.supplier_id AND j.journal_entry_id=e.id
+                AND b.kind='expense' AND b.account_code=a.account_code AND $issue
+        ),0) ELSE 0 END";
+    }
+
+    private static function handledStockIssuePredicate(): string
+    {
+        return self::stockIssuePredicate() . ' AND (' . StockAccountingTaxSettings::appliesSql('d.supplier_id', 'd.doc_date')
+            . " OR EXISTS (SELECT 1 FROM stock_tax_assessments ta WHERE ta.supplier_id=d.supplier_id
+                AND ta.active_document_id=d.id AND ta.accounting_revision=d.accounting_revision AND ta.cancelled_at IS NULL))";
     }
 
     public function stockAssessmentDifference(int $supplierId, string $startsOn, string $endsOn): float
@@ -130,8 +206,8 @@ final class NonDeductibleCostsService
             UNION ALL
             SELECT b.target_document_id, e.entry_date, b.amount,
                 CASE WHEN a.tax_deductibility='non_deductible' AND a.account_code NOT LIKE '59%' THEN b.amount ELSE 0 END
-            FROM scope s JOIN stock_dated_cost_breakdown b ON b.supplier_id=s.sid AND b.kind='expense' AND b.entry_date BETWEEN s.start_on AND s.end_on
-            JOIN stock_dated_cost_adjustments j ON j.supplier_id=b.supplier_id AND j.id=b.adjustment_id
+            FROM scope s JOIN stock_dated_cost_adjustments j ON j.supplier_id=s.sid AND j.entry_date BETWEEN s.start_on AND s.end_on
+            JOIN stock_dated_cost_breakdown b ON b.supplier_id=j.supplier_id AND b.adjustment_id=j.id AND b.kind='expense'
             JOIN journal_entries e ON e.supplier_id=j.supplier_id AND e.id=j.journal_entry_id
             JOIN journal_entry_lines l ON l.supplier_id=e.supplier_id AND l.entry_id=e.id
             " . \MyInvoice\Repository\AccountDefinitionRepository::journalJoin($supplierId) . "
@@ -139,14 +215,10 @@ final class NonDeductibleCostsService
                 AND a.account_code=b.account_code AND a.account_type='expense' AND l.side=IF(b.amount<0,'credit','debit')
             GROUP BY b.id,b.target_document_id,e.entry_date,b.amount,a.tax_deductibility,a.account_code
         " : '';
-        $priorDated = $hasBreakdown ? "COALESCE((SELECT SUM(b.amount)
-            FROM stock_dated_cost_breakdown b
-            JOIN stock_dated_cost_adjustments j ON j.supplier_id=b.supplier_id AND j.id=b.adjustment_id
-            JOIN journal_entries e ON e.supplier_id=j.supplier_id AND e.id=j.journal_entry_id
-            WHERE b.supplier_id=s.sid AND b.target_document_id=p.document_id AND b.kind='expense'
-                AND b.entry_date<s.start_on AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL),0)" : '0';
+        $priorDated = $hasBreakdown
+            ? StockTaxCostHistory::expenseAdjustmentSql('s.sid', 'p.document_id', 's.start_on - INTERVAL 1 DAY') : '0';
         $prior = "(COALESCE(IF(t.expense_on<s.start_on,t.book_cost,0),0)+$priorDated)";
-        $unassessed = $this->stockTaxEnabled($supplierId) ? 'p.amount' : 'p.already_counted';
+        $unassessed = StockAccountingTaxSettings::appliesSql('d.supplier_id', 'd.doc_date');
         $stmt = $this->db->pdo()->prepare("WITH scope AS (
             SELECT ? AS sid, CAST(? AS DATE) AS start_on, CAST(? AS DATE) AS end_on
         ), period_entries AS (
@@ -186,7 +258,7 @@ final class NonDeductibleCostsService
         )
         SELECT COALESCE(SUM(
             CASE
-                WHEN t.id IS NULL THEN $unassessed
+                WHEN t.id IS NULL THEN IF($unassessed,p.amount,p.already_counted)
                 WHEN t.income_treatment='nondeductible' THEN p.amount
                 WHEN t.income_treatment='compensated' THEN
                     GREATEST($prior+p.amount-t.compensation_amount,0) - GREATEST($prior-t.compensation_amount,0)

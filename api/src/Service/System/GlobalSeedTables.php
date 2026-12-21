@@ -593,7 +593,7 @@ final class GlobalSeedTables
         'small_assets',
         'statement_notes',
         'stereo_nx_import_map',
-        'stock_accounting_adjustments', 'stock_accounting_methods', 'stock_purchase_matches', 'stock_delivery_cases',
+        'stock_accounting_adjustments', 'stock_accounting_methods', 'stock_accounting_tax_settings', 'stock_purchase_matches', 'stock_delivery_cases',
         'stock_acquisition_cases', 'stock_acquisition_events', 'stock_acquisition_invoice_rows',
         'stock_dated_cost_adjustments', 'stock_dated_cost_parts', 'stock_dated_cost_breakdown', 'stock_return_matches',
         'stock_cutoff_evidence', 'stock_price_credits', 'stock_tax_vat_reviews',

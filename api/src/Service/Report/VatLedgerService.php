@@ -149,41 +149,70 @@ final class VatLedgerService
     public function stockSection77AnnualDifference(int $supplierId, int $year, int $finalPercent): ?float
     {
         if (!$this->db->hasTable('stock_tax_vat_sources')) return null;
-        $stmt = $this->db->pdo()->prepare("SELECT SUM(s.claimed_vat - GREATEST(0,ROUND(s.deduction_before_section76 * ? / 100, 2)
-                - COALESCE(CAST(JSON_VALUE(s.calculation,'$.section74b_part') AS DECIMAL(17,2)),0)))
-            FROM stock_tax_assessments a
-            JOIN stock_documents d ON d.supplier_id=a.supplier_id AND d.id=a.stock_document_id
-            JOIN stock_tax_vat_sources s ON s.supplier_id=a.supplier_id AND s.assessment_id=a.id
+        $stmt = $this->db->pdo()->prepare("WITH assessments AS (
+            SELECT a.id, a.supplier_id, JSON_QUERY(a.proof,'$.estimated_vat.section76') AS estimate
+            FROM stock_tax_assessments a JOIN stock_documents d ON d.supplier_id=a.supplier_id AND d.id=a.stock_document_id
             WHERE a.supplier_id=? AND a.vat_on BETWEEN ? AND ? AND a.vat_treatment='section77'
                 AND a.cancelled_at IS NULL AND d.status='posted' AND d.accounting_revision=a.accounting_revision
-                AND s.claim_on BETWEEN ? AND ? AND s.section76_final_percent IS NULL AND s.section76_provisional_percent IS NOT NULL");
+        ), sources AS (
+            SELECT s.claim_on, s.claimed_vat, s.deduction_before_section76, s.section76_final_percent, s.section76_provisional_percent,
+                COALESCE(CAST(JSON_VALUE(s.calculation,'$.section74b_part') AS DECIMAL(17,2)),0) AS section74b
+            FROM assessments a JOIN stock_tax_vat_sources s ON s.supplier_id=a.supplier_id AND s.assessment_id=a.id
+            UNION ALL
+            SELECT e.claim_on,e.claimed_vat,e.deduction_before_section76,e.section76_final_percent,e.section76_provisional_percent,0
+            FROM assessments a JOIN JSON_TABLE(a.estimate, '$' COLUMNS (
+                claim_on DATE PATH '$.claim_on', claimed_vat DECIMAL(17,2) PATH '$.claimed_vat',
+                deduction_before_section76 DECIMAL(17,2) PATH '$.deduction_before_section76',
+                section76_final_percent INT PATH '$.section76_final_percent', section76_provisional_percent INT PATH '$.section76_provisional_percent'
+            )) e ON a.estimate IS NOT NULL
+        )
+        SELECT SUM(claimed_vat - GREATEST(0, ROUND(deduction_before_section76 * ? / 100, 2) - section74b))
+        FROM sources WHERE claim_on BETWEEN ? AND ? AND section76_final_percent IS NULL AND section76_provisional_percent IS NOT NULL");
         $from = $year . '-01-01';
         $to = $year . '-12-31';
-        $stmt->execute([$finalPercent, $supplierId, $from, $to, $from, $to]);
+        $stmt->execute([$supplierId, $from, $to, $finalPercent, $from, $to]);
         $difference = $stmt->fetchColumn();
-        return $difference === null ? null : (float) $difference;
+        return $difference === null ? null : round((float) $difference, 2);
     }
 
     public function stockSection77Corrections(int $supplierId, string $start, string $end): array
     {
         if (!$this->db->hasTable('stock_tax_assessments')) return [];
         $query = "SELECT a.id, a.vat_on AS effective_on, -a.vat_amount AS amount, d.doc_number AS label,
-                a.vat_journal_entry_id, 'stock_section77' AS kind
+                a.vat_journal_entry_id, 'stock_section77' AS kind, a.vat_on AS accounting_on
             FROM stock_tax_assessments a JOIN stock_documents d ON d.id = a.stock_document_id AND d.supplier_id = a.supplier_id
             WHERE a.supplier_id = ? AND a.vat_on BETWEEN ? AND ? AND a.vat_treatment = 'section77' AND a.vat_amount>0 AND a.cancelled_at IS NULL
                 AND d.status = 'posted' AND d.accounting_revision = a.accounting_revision";
         $params = [$supplierId, $start, $end];
         if ($this->db->hasTable('stock_tax_vat_reviews')) {
-            $query .= " UNION ALL SELECT r.id,r.original_vat_on,r.approved_amount,d.doc_number,NULL,'stock_section77_restoration'
-                FROM stock_tax_vat_reviews r
-                JOIN stock_tax_assessments a ON a.supplier_id=r.supplier_id AND a.id=r.assessment_id AND a.cancelled_at IS NULL
-                JOIN stock_documents d ON d.id=a.stock_document_id AND d.supplier_id=a.supplier_id AND d.accounting_revision=a.accounting_revision
-                WHERE r.supplier_id=? AND r.original_vat_on BETWEEN ? AND ? AND r.approved_at IS NOT NULL AND d.status='posted'";
+            $query .= " UNION ALL SELECT r.id,r.original_vat_on,r.approved_amount,d.doc_number,r.journal_entry_id,'stock_section77_restoration',e.entry_date "
+                . self::stockSection77RestorationScope() . ' AND r.original_vat_on BETWEEN ? AND ?';
             $params = [...$params, $supplierId, $start, $end];
         }
         $stmt = $this->db->pdo()->prepare($query . ' ORDER BY effective_on,id,kind');
         $stmt->execute($params);
         return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    private static function stockSection77RestorationScope(): string
+    {
+        return "FROM stock_tax_vat_reviews r
+            JOIN stock_tax_assessments a ON a.supplier_id=r.supplier_id AND a.id=r.assessment_id
+            JOIN stock_documents d ON d.id=a.stock_document_id AND d.supplier_id=a.supplier_id AND d.accounting_revision=a.accounting_revision
+            LEFT JOIN journal_entries e ON e.supplier_id=r.supplier_id AND e.id=r.journal_entry_id
+            WHERE r.supplier_id=? AND r.approved_at IS NOT NULL AND r.approved_amount>0
+                AND a.cancelled_at IS NULL AND a.vat_treatment='section77' AND a.vat_on=r.original_vat_on AND d.status='posted'";
+    }
+
+    /** @param list<int> $reviewIds */
+    public function stockSection77Restorations(int $supplierId, array $reviewIds): array
+    {
+        if ($reviewIds === []) return [];
+        $marks = implode(',', array_fill(0, count($reviewIds), '?'));
+        $stmt = $this->db->pdo()->prepare('SELECT r.id,r.original_vat_on,r.reviewed_on,r.journal_entry_id,r.approved_amount,d.doc_number '
+            . self::stockSection77RestorationScope() . " AND r.id IN ($marks)");
+        $stmt->execute([$supplierId, ...$reviewIds]);
+        return array_column($stmt->fetchAll(\PDO::FETCH_ASSOC), null, 'id');
     }
 
     /**

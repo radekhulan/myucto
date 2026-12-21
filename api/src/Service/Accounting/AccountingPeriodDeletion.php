@@ -135,7 +135,7 @@ final class AccountingPeriodDeletion
                 409, ['entries_count' => $entryCount]);
         }
         $tables = $this->dependentTables($supplierId, [$periodId])[$periodId] ?? [];
-        if (!in_array('stock_accounting_methods', $tables, true)
+        if (array_intersect(['stock_accounting_methods', 'stock_accounting_tax_settings'], $tables) === []
             && StockAccountingMethodSettings::hasPeriodStart($pdo, $supplierId, (string) $period['starts_on'])) {
             $tables[] = 'stock_accounting_methods';
         }
@@ -258,6 +258,10 @@ final class AccountingPeriodDeletion
         $parts[] = "SELECT p.id AS period_id, 'stock_accounting_methods' AS tbl FROM accounting_periods p
             JOIN stock_accounting_methods m ON m.supplier_id = p.supplier_id AND m.starts_on = p.starts_on
             WHERE p.supplier_id = ? AND p.id IN ($marks)";
+        array_push($params, $supplierId, ...$periodIds);
+        $parts[] = "SELECT p.id AS period_id, 'stock_accounting_tax_settings' AS tbl FROM accounting_periods p
+            JOIN stock_accounting_tax_settings t ON t.supplier_id=p.supplier_id AND t.starts_on=p.starts_on
+            WHERE p.supplier_id=? AND p.id IN ($marks)";
         array_push($params, $supplierId, ...$periodIds);
         $stmt = $this->db->pdo()->prepare(implode(' UNION ALL ', $parts));
         $stmt->execute($params);

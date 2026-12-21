@@ -143,6 +143,7 @@ final class ArchiveService
         'stock_item_i18n'             => 'id',
         'stock_levels'                => 'warehouse_id, stock_item_id',
         'stock_accounting_methods'    => 'id',
+        'stock_accounting_tax_settings' => 'starts_on',
         'stock_warehouse_accounts'    => 'id',
         'stock_documents'             => 'id',
         'stock_accounting_adjustments' => 'id',

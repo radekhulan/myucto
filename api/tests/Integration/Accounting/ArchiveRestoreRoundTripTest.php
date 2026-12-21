@@ -599,6 +599,7 @@ final class ArchiveRestoreRoundTripTest extends TestCase
         $date = self::YEAR . '-01-01';
         $pdo->prepare("UPDATE supplier SET accounting_enabled = 1, accounting_mode = 'double_entry', stock_enabled = 1, stock_method = 'A', stock_a_analytics = 1 WHERE id = ?")->execute([$sid]);
         $pdo->prepare("INSERT INTO stock_accounting_methods (supplier_id, starts_on, method) VALUES (?, ?, 'A')")->execute([$sid, $date]);
+        \MyInvoice\Service\Stock\StockAccountingTaxSettings::save($pdo, $sid, $date, true);
         $container = Bootstrap::buildContainer();
         $wh = $container->get(\MyInvoice\Repository\WarehouseRepository::class)->insert($sid, ['code' => 'A', 'name' => 'Archiv', 'is_active' => true, 'is_default' => true]);
         $accounts = $container->get(\MyInvoice\Repository\ChartOfAccountsRepository::class);
@@ -632,6 +633,9 @@ final class ArchiveRestoreRoundTripTest extends TestCase
         $target = (int) $this->restore->restore($path)['new_supplier_id'];
         $this->cleanupSuppliers[] = $target;
         self::assertTrue(\MyInvoice\Service\Stock\StockAccountingMethod::isA($pdo, $target, $date));
+        self::assertTrue(\MyInvoice\Service\Stock\StockAccountingTaxSettings::enabledForDate($pdo, $target, $date));
+        self::assertSame(\MyInvoice\Service\Stock\StockAccountingTaxSettings::history($pdo, $sid),
+            \MyInvoice\Service\Stock\StockAccountingTaxSettings::history($pdo, $target));
         $audit = $pdo->prepare("SELECT e.id, COUNT(a.id) AS events FROM journal_entries e
             LEFT JOIN activity_log a ON a.supplier_id = e.supplier_id AND a.entity_type = 'journal_entry' AND a.entity_id = e.id
               AND a.action = 'journal.restored' AND JSON_VALUE(a.payload, '$.source_supplier_id') = ?

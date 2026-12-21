@@ -1417,7 +1417,8 @@
         "2511_stock_acquisition_proof.sql",
         "2512_stock_price_credits.sql",
         "2513_stock_cutoff_evidence.sql",
-        "2514_stock_vat_combined.sql"
+        "2514_stock_vat_combined.sql",
+        "2515_stock_accounting_tax_settings.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -28277,6 +28278,23 @@
             },
             "foreign_keys": {
                 "fk_stock_method_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "stock_accounting_tax_settings": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "enabled": "tinyint(1) NOT NULL",
+                "starts_on": "date NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id, starts_on)"
+            },
+            "foreign_keys": {
+                "fk_stock_accounting_tax_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": []
         },

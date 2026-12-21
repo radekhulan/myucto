@@ -48,7 +48,36 @@ final class StockDatedCostAdjustment
         return $query->fetchColumn() !== false || $this->book->hasDependentTaxAssessment($supplierId, (int) $doc['id'], $doc['doc_date']);
     }
 
-    public function plan(int $supplierId, array $doc, string $date, array $components, ?array $reverse = null): array
+    public function priceCreditLineage(int $supplierId, string $date, array $lines): array
+    {
+        if (!$this->db->pdo()->inTransaction() || !$this->dateAvailable($supplierId, $date, true)) {
+            throw new StockException('stock_dated_cost_period', 'Zvolte datum v otevřeném nezamčeném období způsobu A.', 409);
+        }
+        $start = $this->fifo->lockForMovement($supplierId, $date);
+        $lineage = $this->book->datedCostLineage($supplierId, $lines, min(array_column($lines, 'doc_date')), $date, $start);
+        foreach ($lines as $id => $line) {
+            $shares = $lineage['parts'][$id] ?? [];
+            self::verifyShares($shares, $line);
+            $remaining = '0';
+            $eligible = [];
+            foreach ($shares as $share) {
+                if ($share['purpose'] === 'supplier_return') {
+                    continue;
+                }
+                $eligible[] = $share;
+                $remaining = bcadd($remaining, $share['quantity_t'], 9);
+            }
+            if (bccomp($remaining, '0', 9) <= 0) {
+                throw new StockException('stock_match_ineligible', 'Celé množství této příjemky se vrátilo dodavateli. Vyberte jinou příjemku nebo spárujte fyzickou vratku.', 409);
+            }
+            $lineage['parts'][$id] = $eligible;
+            $lineage['eligible'][$id] = $remaining;
+        }
+        return $lineage;
+    }
+
+    public function plan(int $supplierId, array $doc, string $date, array $components, ?array $reverse = null,
+        ?array $creditLineage = null): array
     {
         $pdo = $this->db->pdo();
         if (!$pdo->inTransaction()) {
@@ -79,7 +108,7 @@ final class StockDatedCostAdjustment
             throw new StockException('stock_dated_cost_lineage', 'Storno musí určit konkrétní zdrojový řádek původní opravy.', 409);
         }
         $lineage = $reverse === null || $modernReversal
-            ? $this->book->datedCostLineage($supplierId, $sourceLines, $doc['doc_date'], $date, $start)
+            ? ($creditLineage ?? $this->book->datedCostLineage($supplierId, $sourceLines, $doc['doc_date'], $date, $start))
             : ['parts' => [], 'items' => []];
         $items = array_values(array_unique([...$sourceItems, ...$lineage['items']]));
         self::assertCanChange($pdo, $supplierId, $date, $items);
@@ -87,7 +116,9 @@ final class StockDatedCostAdjustment
             $lineId = $component['line_id'];
             $shares = $lineage['parts'][$lineId] ?? [];
             if ($reverse === null) {
-                $parts = self::allocate($shares, $component['line'], $component['amount']);
+                $parts = $creditLineage === null
+                    ? self::allocate($shares, $component['line'], $component['amount'])
+                    : self::distribute($shares, $creditLineage['eligible'][$lineId], $component['amount']);
             } elseif ($modernReversal) {
                 $difference = $this->book->reverseDatedDistribution($supplierId, $reverse['correction_date'],
                     $date, $items, $start, $reverseId);
@@ -129,6 +160,11 @@ final class StockDatedCostAdjustment
 
     public static function allocate(array $shares, array $line, int $amount): array
     {
+        return self::distribute($shares, self::verifyShares($shares, $line), $amount);
+    }
+
+    private static function verifyShares(array $shares, array $line): string
+    {
         $quantity = (string) StockValuation::qtyToT($line['qty']);
         $traced = '0';
         foreach ($shares as $share) {
@@ -138,6 +174,11 @@ final class StockDatedCostAdjustment
             throw new StockException('stock_dated_cost_lineage', 'Část původního množství nelze doložit skladovým pohybem.', 409,
                 ['source_line_id' => (int) $line['id']]);
         }
+        return $quantity;
+    }
+
+    private static function distribute(array $shares, string $quantity, int $amount): array
+    {
         $parts = [];
         $unallocated = $amount;
         $last = array_key_last($shares);

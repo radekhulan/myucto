@@ -19108,6 +19108,7 @@
       "add_invoice": "Add a cost from another invoice"
     },
     "price_credit": {
+      "eligible_basis": "Basis after supplier returns and previous discounts {basis} · Discount {amount}",
       "review_vat": "The discovery date falls in a different month. I verified the correction period in the VAT ledger.",
       "invoice": "Invoice",
       "title": "Price reduction without a return",
@@ -19386,7 +19387,8 @@
           "stock_method_unbalanced": "Reconcile inventory balances first.",
           "posting_rule_missing": "Complete missing inventory posting rules.",
           "stock_account_collision": "Use separate accounts per inventory type.",
-          "stock_method_active_consumption": "Check the validity of approved direct consumption rules first."
+          "stock_method_active_consumption": "Check the validity of approved direct consumption rules first.",
+          "stock_method_tax_period_locked": "The change affects a closed accounting period or a finalized income tax return."
         },
         "options": "Optional company-wide workflows for method A",
         "option_analytics": "Inventory subaccounts by warehouse",
@@ -19405,7 +19407,8 @@
         "difference": "Difference",
         "blocked": "Resolve ledger discrepancies and check items with negative or inconsistent balances ({count}) before switching.",
         "decision": "Reason for change and internal policy reference",
-        "option_consumption": "Direct consumption of selected materials"
+        "option_consumption": "Direct consumption of selected materials",
+        "option_tax_effective": "This option takes effect at the start of the selected accounting period. Earlier stock issues follow the setting applicable at the time."
       },
       "fifo_accounting": {
         "title": "FIFO for inventory valuation",
@@ -20239,6 +20242,8 @@
       "natural_disaster": "Documented natural disaster",
       "unknown_offender": "Unknown offender confirmed by police",
       "authority_ref": "Reference to police confirmation, insurance report or expert opinion",
+      "inventory_norm": "Include only documented natural losses within the limit. Record the quantity and cause in the report. The assessment leaves the original inventory accounts unchanged. Check the posting and VAT separately.",
+      "norm_missing": "No unused allowance is available for this item, warehouse and date. Check the allowances tab.",
       "norm_use": "Allowance limit and usage",
       "gift_value": "Value of the promotional item per unit excluding VAT",
       "gift_requirements": "I confirm the promotional item is marked as required by Czech Income Tax Act § 25(1)(t) and is exempt from excise duty.",
@@ -20372,7 +20377,9 @@
         "cancel": "Cancel this tax review and remove its impact from the returns? The reason will remain in the history.",
         "norm": "Approve the loss limit for this stock item, warehouse and accounting period?",
         "allowance": "Approve the impairment allowance and post it to the journal?"
-      }
+      },
+      "vat_estimate_reduced_base": "Documented VAT before reduction under § 76 in CZK (if the deduction was reduced)",
+      "vat_estimate_claim_on": "Date the reduced portion of the deduction was originally claimed"
     },
     "acquisition": {
       "draft_closing": "The draft is saved. To create a journal entry, safely abort the closing and return to this case.",
@@ -20451,7 +20458,9 @@
       "reversal_on": "Reversal date",
       "confirm_reversal": "Confirm reversal",
       "pages": "Stock acquisition pages",
-      "none": "None selected"
+      "none": "None selected",
+      "debit_credit": "Debit {debit} / Credit {credit}",
+      "transit_release_help": "After receiving the stock, open this case as of the receipt date or a later date in an open period. Use the documented receipt to release the quantity received from inventory in transit."
     },
     "opening_review": {
       "title": "Opening balances",
@@ -25640,7 +25649,12 @@
         "clear": "Acquisition accounts are balanced and the check found no open items.",
         "actions": "Check the supporting documents. Match the relevant lines, document an accrual or inventory in transit, or investigate the difference.",
         "abort_available": "To post a settlement, return the period to Open. Stock drafts are preserved, and you will repeat the inventory check when you resume. The monthly lock remains in effect.",
-        "abort_blocked": "Before aborting, revert the closing steps that posted entries. Stock drafts are preserved."
+        "abort_blocked": "Before aborting, revert the closing steps that posted entries. Stock drafts are preserved.",
+        "transit_help": "For a debit balance, check which items have already been received. Post the documented undelivered portion as debit 119 / credit 111 for materials or debit 139 / credit 131 for goods.",
+        "case_workflow": "Select the relevant line in Open acquisitions, document the quantity and confirm the draft. If the balance arose from receiving items already recorded in transit, release the corresponding portion in Settlement cases. Refresh this check after posting.",
+        "enable_option": "In Settings > Taxes and accounting > Inventory, select the open period starting {date}. Enable and save “{option}” in the method A options. Return here and refresh the check. If you post the transfer manually, document the entry when reviewing inventory.",
+        "ask_admin": "Ask a company administrator to enable “{option}” for the open period starting {date}. If the transfer was posted manually, document the entry when reviewing inventory.",
+        "ask_accountant": "Ask someone with access to inventory, purchase invoices and journal posting to document and post the case."
       },
       "abort_confirm": "Really abort the closing and return the period to the Open state?",
       "aborted": "Closing has been aborted.",
@@ -36367,7 +36381,7 @@
         "difference": "difference",
         "confirm_download_anyway": "The return diverges from the VAT control statement, EC sales list, or account 343 turnover (see breakdown above). The tax office matches filings automatically — a mismatch risks a query. Download the XML anyway?",
         "download_gate_hint": "Download is blocked until the mismatch is resolved, or you consciously confirm via the Download XML button.",
-        "explained_title": "Account 343 difference explained by a § 73 VAT Act timing shift",
+        "explained_title": "Account 343 difference explained by deduction timing",
         "draft_advance_title": "Unissued tax documents for advance payments in the period",
         "draft_advance_note": "Issue or review the listed advance-payment tax documents or final invoices before filing; VAT becomes due when the payment is received.",
         "reason": {
@@ -36377,7 +36391,8 @@
           "timing_booked_later": "booked on {date} in a later period; the deduction is claimed now",
           "value_mismatch": "amount on account 343 differs from the return — check the document's posting",
           "missing_entry": "document has no entry on account 343 — check its posting rule",
-          "extra_entry": "entry on account 343 has no counterpart in the period's return"
+          "extra_entry": "entry on account 343 has no counterpart in the period's return",
+          "timing_stock_vat_review": "Stock deduction restoration (§ 77). The date for VAT reporting falls in {period}. Posted on {date}."
         }
       },
       "vat_output": "VAT output",
@@ -38178,7 +38193,9 @@
     "check_corporate_signer_missing": "The first name, surname or relationship to the company of the authorised person (e.g. managing director) is missing. EPO rejects a legal entity return without it.",
     "check_corporate_signer_open_settings": "Fill in the authorised person",
     "check_closing_entries_misclassified": "Closing entries outside the closing type",
-    "check_closing_entries_misclassified_detail": "{count} entries with lines on 701/702/710 are neither closing nor opening; entries for {amount} transfer P&L accounts. Without them the profit for corporate income tax is zero."
+    "check_closing_entries_misclassified_detail": "{count} entries with lines on 701/702/710 are neither closing nor opening; entries for {amount} transfer P&L accounts. Without them the profit for corporate income tax is zero.",
+    "check_stock_tax_gift_prior_period": "Revaluation changed whether a promotional item meets the value limit. Review the expense in the original tax period.",
+    "check_stock_tax_recovery_prior_period": "A downward revaluation affected a recovery claimed in an earlier period. Review the tax adjustment."
   },
   "tax": {
     "title": "Tax optimizer",

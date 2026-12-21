@@ -122,6 +122,8 @@ export interface StockTaxIssueDetail extends Omit<StockTaxIssue, 'assessment_id'
   accounting_revision: number
   status: string
   items: StockTaxItem[]
+  origin?: string
+  matching_norms?: StockTaxNorm[]
   book_cost: string
   history: StockTaxProof[]
   cost_adjustments?: { adjustment_id: number; journal_entry_id: number; entry_date: string; amount: string }[]

@@ -84,6 +84,8 @@ interface ConflictingEntry {
 }
 
 export type AcquisitionQuote = AcquisitionSource & {
+  account_code: string
+  available_amount: string
   quantity: string
   amount: string
   settlement_account: string

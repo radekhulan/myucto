@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting\Closing;
 
 use MyInvoice\Infrastructure\Database\Connection;
-use MyInvoice\Service\Stock\StockAccountingFeatures;
+use MyInvoice\Service\Stock\StockAccountingTaxSettings;
 use MyInvoice\Service\Stock\StockValuation;
 use PDO;
 
@@ -112,7 +112,7 @@ final class StockAllowanceReconciliation
             if ($export !== null) $export('allowance', $row);
             if ($count++ < 100) $rows[] = $row;
         }
-        $tracked = StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'tax');
+        $tracked = StockAccountingTaxSettings::enabledForDate($this->db->pdo(), $supplierId, $date);
         foreach ($balances as $line) {
             $code = (string) $line['account_code'];
             if (preg_match('/^19[146]/', $code) === 1) {

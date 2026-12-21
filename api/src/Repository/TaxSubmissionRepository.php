@@ -188,6 +188,30 @@ final class TaxSubmissionRepository
         return $result;
     }
 
+    public function filedDphAnnualChain(int $supplierId, int $year, bool $quarterly): array
+    {
+        $slot = $quarterly ? 'period_quarter' : 'period_month';
+        $other = $quarterly ? 'period_month' : 'period_quarter';
+        $stmt = $this->db->pdo()->prepare("WITH filed AS (
+            SELECT id, {$slot} AS period_slot, form_variant, submitted_at, generated_at
+            FROM tax_submissions WHERE supplier_id=? AND form_code='dphdp3' AND period_year=?
+              AND {$slot} IS NOT NULL AND {$other} IS NULL
+              AND status IN ('submitted','accepted') AND validation_status<>'failed'
+        ), originals AS (
+            SELECT id, period_slot, submitted_at, ROW_NUMBER() OVER (PARTITION BY period_slot
+                ORDER BY submitted_at DESC, generated_at DESC, id DESC) AS position
+            FROM filed WHERE form_variant IN ('B','O')
+        )
+        SELECT f.id,f.period_slot,f.form_variant,s.xml_content,
+            JSON_VALUE(s.summary_json,'$.reference_submission_id') AS reference_submission_id
+        FROM filed f JOIN tax_submissions s ON s.id=f.id
+        LEFT JOIN originals o ON o.period_slot=f.period_slot AND o.position=1
+        WHERE f.id=o.id OR (f.form_variant IN ('D','E') AND (o.id IS NULL OR f.submitted_at>=o.submitted_at))
+        ORDER BY f.period_slot, f.form_variant NOT IN ('B','O'), f.submitted_at, f.generated_at, f.id");
+        $stmt->execute([$supplierId, $year]);
+        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
     /**
      * REFERENCE PRO REKONCILIACI — „proti čemu porovnat dnešní náhled".
      *

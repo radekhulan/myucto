@@ -439,14 +439,9 @@ final class DphPriznaniBuilder
         //                                  sazbou se sem remapuje ve VatLedgerService (S3).
         //                                  POZOR: odp_rezim/odp_rez_nar je ř.45 (korekce
         //                                  odpočtu dle §75/§77/§79), NE ř.44.
-        //   ř.45 odp_rez_nar             = korekce odpočtu při registraci a zrušení
-        //                                  registrace (§ 79/§ 79a) — plní se z vlastní
-        //                                  evidence přes Section79Service, NE z klasifikací
-        //                                  dokladů: nejde o vlastnost dokladu, ale
-        //                                  o jednorázovou událost registrace. Klasifikace
-        //                                  mířící na ř.45 se proto pořád nevykreslí ani
-        //                                  nezapočte (viz guard níže). Zbytek ř.45
-        //                                  (§ 75 odst. 4, § 77, § 77a) mimo rozsah.
+        //   ř.45 odp_rez_nar             = korekce při registraci a jejím zrušení (§ 79/§ 79a)
+        //                                  a vyrovnání nebo obnovení odpočtu u zásob (§ 77).
+        //                                  Řádek čte obě samostatné evidence níže.
         //   ř.46 odp_sum_nar             = součtový řádek odpočtu (ř.40-45, „V plné výši")
         //   ř.47 nar_maj/od_maj          = hodnota pořízeného majetku a odpočet daně z něj
         //                                  v plné výši (doplňující údaje). Daň je jen
@@ -526,11 +521,13 @@ final class DphPriznaniBuilder
         $oduprav            = 0.0;   // ř.52 „Odpočet" (odp_uprav_kf) za TOTO období
         $vyporOdp           = 0.0;   // ř.53 „Změna odpočtu" (vypor_odp) — jen poslední období
         $annualCoef         = null;
+        $annualFiled        = null;
 
         // Roční koeficient je potřeba v posledním období roku i tehdy, když TOTO období
         // žádné krácené řádky nemá — vypořádání se počítá z celoročních dat.
         if ($isLastPeriodOfYear) {
-            $annualCoef = $this->computeAnnualCoefficient($supplierId, $year);
+            $annualFiled = $this->annualFiledData($supplierId, $year, $period, $quarter ?? $month);
+            $annualCoef = $this->annualCoefficient($supplierId, $year, $period, $annualFiled);
         }
         $needsCoefficient = $totalDanOdpKraceny > 0.0
             || ($annualCoef !== null && $annualCoef['kr_year'] > 0.0);
@@ -568,7 +565,7 @@ final class DphPriznaniBuilder
         if ($annualCoef !== null && $annualCoef['kr_year'] > 0.0) {
             $annualAtFinal = (float) round($annualCoef['kr_year'] * $annualCoef['final_percent'] / 100);
             $stockDifference = $this->ledger->stockSection77AnnualDifference($supplierId, $year, $annualCoef['final_percent']);
-            $appliedSum    = $this->sumAppliedReducedDeduction($supplierId, $year, $quarter !== null, (int) $provisionalPercent, $stockDifference !== null);
+            $appliedSum    = $this->sumAppliedReducedDeduction($supplierId, $year, $period, (int) $provisionalPercent, $annualFiled ?? []);
             $vyporOdp      = $annualAtFinal - $appliedSum + (float) EpoAmount::wholeCzk($stockDifference ?? 0.0);
             $veta5Raw['koef_p20_vypor'] = (float) $annualCoef['final_percent'];
             $veta5Raw['vypor_odp']      = $vyporOdp;
@@ -596,9 +593,7 @@ final class DphPriznaniBuilder
         // ZÁPORNĚ v posledním období registrace. Období proto řídí `effective_on` položky,
         // ne datum pořízení majetku — tady stačí předat hranice období.
         //
-        // Řádek se dřív negeneroval vůbec (viz komentář u lineMap): klasifikace na něj
-        // mířit nemůže, protože nejde o vlastnost dokladu, ale o jednorázovou událost
-        // registrace. Proto se plní z vlastní evidence, ne z ledgeru dokladů.
+        // § 77 doplňuje do ř.45 vyrovnání ke dni zjištění a obnovu v původním zdaňovacím období.
         // Na celé Kč HNED: ř. 46 je součtem řádků tak, jak jsou vyplněné (viz ř. 43 v mapperu).
         $stockCorrections = $this->ledger->stockSection77Corrections($supplierId, $vatStart, $vatEnd);
         foreach ($stockCorrections as $correction) {
@@ -1182,12 +1177,58 @@ final class DphPriznaniBuilder
      */
     public function computeAnnualCoefficient(int $supplierId, int $year): array
     {
+        $period = (string) ($this->loadSupplier($supplierId)['vat_period'] ?? 'monthly');
+        return $this->annualCoefficient($supplierId, $year, $period, $this->annualFiledData($supplierId, $year, $period));
+    }
+
+    private function annualFiledData(int $supplierId, int $year, string $period, ?int $currentSlot = null): ?array
+    {
+        if ($this->ledger->stockSection77AnnualDifference($supplierId, $year, 100) === null) return null;
+        $filed = [];
+        $tips = [];
+        foreach ($this->submissions->filedDphAnnualChain($supplierId, $year, $period === 'quarterly') as $row) {
+            $slot = (int) $row['period_slot'];
+            if ($slot === $currentSlot) continue;
+            $variant = $row['form_variant'];
+            $veta = $this->parseBaselineXml((string) $row['xml_content']);
+            if ($veta === [] || $variant === 'E' || ($variant === 'D' && (!isset($tips[$slot]) || $tips[$slot] !== (int) $row['reference_submission_id']))) {
+                throw new PostingException('vat_coefficient_filing_chain',
+                    'Pro vypořádání koeficientu nelze doložit poslední podané částky za jedno z dřívějších období. Ověřte řetězec podání.', 422);
+            }
+            $filed[$slot] = $variant === 'D' ? $this->addBaselineDeltas($filed[$slot], $veta) : $veta;
+            $tips[$slot] = (int) $row['id'];
+        }
+        return $filed;
+    }
+
+    private function annualCoefficient(int $supplierId, int $year, string $period, ?array $annualFiled): array
+    {
         $fullThreshold = (int) ($this->constants->forYear($year)['vat_coefficient_full_threshold_pct'] ?? 95);
-        $yl = $this->mapper->aggregateForYear($supplierId, $year);
-        // Opravy § 43 jsou součástí řádků přiznání (ř. 1/2, ř. 40k/41k) za období původního
-        // plnění, takže patří i do ročních dat koeficientu a krácené daně ř. 53.
-        foreach ([3, 6, 9, 12] as $quarterEnd) {
-            $yl = $this->withSection43Lines($yl, $supplierId, $year, $quarterEnd, 'quarterly');
+        if ($annualFiled === null) {
+            $yl = $this->mapper->aggregateForYear($supplierId, $year);
+            foreach ([3, 6, 9, 12] as $quarterEnd) {
+                $yl = $this->withSection43Lines($yl, $supplierId, $year, $quarterEnd, 'quarterly');
+            }
+            $krYear = self::reducedDeductionVat($yl);
+        } else {
+            $yl = [];
+            $krYear = 0.0;
+            foreach (self::annualPeriods($period) as $slot => $month) {
+                if (isset($annualFiled[$slot])) {
+                    $veta = $annualFiled[$slot];
+                    $krYear += $veta['Veta4']['odp_sum_kr'] ?? 0.0;
+                    foreach (self::LINE_MAP as $key => $line) {
+                        $yl[$key]['base'] = ($yl[$key]['base'] ?? 0.0) + ($veta['Veta' . $line['veta']][$line['base']] ?? 0.0);
+                    }
+                } else {
+                    $lines = $this->mapper->aggregateForDphPriznani($supplierId, $year, $month, $period);
+                    $lines = $this->withSection43Lines($lines, $supplierId, $year, $month, $period);
+                    $krYear += self::reducedDeductionVat($lines);
+                    foreach ($lines as $key => $line) {
+                        $yl[$key]['base'] = ($yl[$key]['base'] ?? 0.0) + (float) EpoAmount::wholeCzk((float) $line['base']);
+                    }
+                }
+            }
         }
         $base = static fn (string $l): float => (float) ($yl[$l]['base'] ?? 0.0);
 
@@ -1205,12 +1246,6 @@ final class DphPriznaniBuilder
             if ($final >= $fullThreshold) $final = 100;
             if ($final < 0)   $final = 0;
         }
-
-        // Zaokrouhlení PER ŘÁDEK (round(40k)+round(41k)+round(42k)), shodně s build()
-        // ř.46 „Krácený odpočet" (odp_sum_kr). Sum-then-round by se v obdobích s víc krácenými
-        // sazbovými buckety (40k i 41k/42k) rozešlo o ≤ (počet bucketů−1) Kč se skutečně
-        // podaným ř.46/52 → identita „Σ podaných ř.52 + vypor_odp = roční nárok" by neplatila.
-        $krYear = self::reducedDeductionVat($yl);
 
         return [
             'final_percent' => $final,
@@ -1300,27 +1335,27 @@ final class DphPriznaniBuilder
      * zálohový koeficient/100), sečteno po obdobích (stejné zaokrouhlení jako reálně uplatněná
      * ř.52). Zálohový koeficient je per rok konstantní.
      */
-    private function sumAppliedReducedDeduction(int $supplierId, int $year, bool $quarterly, int $provisionalPercent, bool $useFiledAmounts): float
+    private function sumAppliedReducedDeduction(int $supplierId, int $year, string $period, int $provisionalPercent, array $annualFiled): float
     {
         $sum = 0.0;
-        $periods = $quarterly ? [3, 6, 9, 12] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-        $stored = $useFiledAmounts
-            ? ($this->submissions->filedDphCoefficients($supplierId, [$year])[$year][$quarterly ? 'applied_quarters' : 'applied_months'] ?? [])
-            : [];
-        foreach ($periods as $m) {
-            $slot = $quarterly ? intdiv($m, 3) : $m;
-            if (isset($stored[$slot])) {
-                $sum += $stored[$slot];
+        foreach (self::annualPeriods($period) as $slot => $m) {
+            if (isset($annualFiled[$slot])) {
+                $sum += $annualFiled[$slot]['Veta5']['odp_uprav_kf'] ?? 0.0;
                 continue;
             }
-            $lines = $this->mapper->aggregateForDphPriznani($supplierId, $year, $m, $quarterly ? 'quarterly' : 'monthly');
+            $lines = $this->mapper->aggregateForDphPriznani($supplierId, $year, $m, $period);
             // Ř. 52 období obsahuje i opravy § 43 na ř. 40k/41k, stejně jako v build().
-            $lines = $this->withSection43Lines($lines, $supplierId, $year, $m, $quarterly ? 'quarterly' : 'monthly');
+            $lines = $this->withSection43Lines($lines, $supplierId, $year, $m, $period);
             // Per-line round, shodně s build() ř.46 (odp_sum_kr) — viz computeAnnualCoefficient.
             $kr = self::reducedDeductionVat($lines);
             $sum += round($kr * $provisionalPercent / 100);
         }
         return $sum;
+    }
+
+    private static function annualPeriods(string $period): array
+    {
+        return $period === 'quarterly' ? [1 => 3, 2 => 6, 3 => 9, 4 => 12] : array_combine(range(1, 12), range(1, 12));
     }
 
     /**

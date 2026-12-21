@@ -62,6 +62,20 @@ describe('StockTaxPanel', () => {
     ])
   })
 
+  it('u inventury nabízí jen nevyčerpané normy dané karty a trvá na protokolu', async () => {
+    mocks.document.mockResolvedValue({
+      id: 8, purpose: 'shortage', origin: 'inventory', doc_number: 'IN-1', doc_date: '2099-01-10', status: 'posted',
+      warehouse: 'Sklad', accounting_revision: 3, book_cost: '100.00', items: [], history: [], vat_candidates: [],
+      matching_norms: [{ id: 22, sku: 'TEST', remaining_qty: '2' }, { id: 23, sku: 'EMPTY', remaining_qty: '0' }],
+    })
+    const wrapper = await openAssessment()
+    await wrapper.findAll('select').find(s => s.find('option[value="approved_norm"]').exists())!.setValue('approved_norm')
+    expect(wrapper.text()).toContain('stock.tax.inventory_norm')
+    expect(wrapper.text()).toContain('TEST')
+    expect(wrapper.text()).not.toContain('EMPTY')
+    expect(wrapper.find('fieldset').exists()).toBe(true)
+  })
+
   it('nabídne platnou nákladovou analytiku a odešle jen výslovný výběr', async () => {
     const wrapper = await openAssessment()
     await wrapper.findAll('select').find(select => select.find('option[value="section77"]').exists())!.setValue('section77')

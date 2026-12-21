@@ -642,6 +642,12 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   (nezávislá cesta výpočtu přes výkaz zisku a ztráty); rozdíl signalizuje chybu v mapování osnovy.
 - **Nedaňové účty s obratem (ř. 40)** - informativní výčet nedaňových účtů s nenulovým obratem
   a částkami (drill-down do deníku), ať máte jistotu o řádku 40.
+- **Zásoby způsobem A**. Porovnejte přičtení na řádku 40 s protokoly a tabulkou A.
+  Při pozdější náhradě zkontrolujte výnos a dostupnou část dříve neuznaného
+  nákladu po opravách ceny. Na řádku 140 neuplatňujte tutéž náhradu dvakrát.
+  Změní-li se po přecenění splnění limitu reklamního předmětu nebo klesne
+  náklad až po dříve uplatněné náhradě, projděte upozornění a s poradcem
+  určete dotčené období. Starší podání se automaticky neopraví.
 - **DPH přiznání za rok podána** - u plátce kontrola, že za všechna měsíční nebo čtvrtletní období DPH
   ve zdaňovacím období (u hospodářského roku i přes přelom kalendářních let) je přiznání k DPH označené
   jako podané. Vygenerované nebo stažené XML se nepočítá. Přiznání podaná předchozím programem nebo přímo

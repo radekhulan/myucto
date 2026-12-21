@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ overview: vi.fn(), quote: vi.fn(), save: vi.fn(), canWrite: vi.fn() }))
+const mocks = vi.hoisted(() => ({ overview: vi.fn(), quote: vi.fn(), save: vi.fn(), detail: vi.fn(), canWrite: vi.fn() }))
 vi.mock('@/api/stockAcquisition', () => ({ stockAcquisitionApi: mocks }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: mocks.canWrite }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
@@ -29,6 +29,11 @@ describe('StockAcquisitionCasesPanel', () => {
     })
     mocks.quote.mockResolvedValue({ ...source, quantity: '4.000', amount: '110.00', settlement_account: '139', conflicts: [] })
     mocks.save.mockResolvedValue({ id: 8 })
+    mocks.detail.mockResolvedValue({
+      case: { id: 8, kind: 'transit', purchase_invoice_item_id: 7, quantity: '2.125', amount: '58.44',
+        decision_on: date, status: 'draft', evidence: 'Dodací list 9' },
+      events: [], release_candidates: [],
+    })
     const wrapper = mount(StockAcquisitionCasesPanel, {
       props: { date, view: 'sources' }, global: { stubs: ['DateInput', 'RouterLink'] },
     })
@@ -50,5 +55,9 @@ describe('StockAcquisitionCasesPanel', () => {
       kind: 'transit', line_id: 7, date, quantity: '2.125', evidence: 'Dodací list 9',
     }))
     expect(wrapper.emitted('changed')).toHaveLength(1)
+    expect(mocks.detail).toHaveBeenCalledWith(8, date)
+    const confirmButton = wrapper.findAll('button').find(button => button.text() === 'stock.acquisition.confirm')
+    expect(confirmButton?.attributes('disabled')).toBeUndefined()
+    expect(confirmButton).toBeDefined()
   })
 })

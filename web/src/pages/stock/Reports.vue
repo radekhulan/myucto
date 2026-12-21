@@ -86,6 +86,11 @@ async function options() {
   }
 }
 watch(() => suppliers.currentSupplierId, () => { selectedByUser = false; extra.value = undefined; features.value = undefined; void options() })
+watch([() => route.query.accounting_tab, initialDate, initialSection], ([requested, date]) => {
+  if (features.value && (requested === 'reconciliation' || (!requested && date)) && extra.value !== 'reconciliation') {
+    choose('reconciliation')
+  }
+})
 onActivated(() => { if (optionsRequest) void options() })
 function choose(id: ReportTab | ExtraTab) {
   selectedByUser = true

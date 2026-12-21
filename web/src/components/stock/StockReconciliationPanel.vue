@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { downloadApiFile } from '@/utils/downloadFile'
 import { stockApi, type StockReconciliation } from '@/api/stock'
@@ -69,7 +69,10 @@ async function load() {
   }
 }
 
-watch(() => props.settlements, enabled => { if (!enabled && (section.value === 'cases' || section.value === 'opening' || section.value === 'cutoff')) section.value = 'summary' })
+watch(() => props.settlements, enabled => {
+  if (enabled && props.initialSection === 'cases') selectInitial()
+  if (!enabled && (section.value === 'cases' || section.value === 'opening' || section.value === 'cutoff')) section.value = 'summary'
+})
 watch(date, () => { ++sequence; busy.value = false; error.value = ''; data.value = undefined; section.value = 'summary' })
 watch(() => props.initialSection, selectInitial)
 watch(() => props.initialDate, value => {
@@ -79,6 +82,7 @@ watch(() => props.initialDate, value => {
   }
 })
 onMounted(() => { void load().then(selectInitial) })
+onActivated(() => { if (data.value) void load() })
 </script>
 
 <template>

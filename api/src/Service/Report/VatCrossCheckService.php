@@ -9,6 +9,7 @@ use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Service\Accounting\TakenOverRecord;
 use MyInvoice\Service\Invoice\TakenOverPayment;
 use MyInvoice\Service\Stock\Tax\StockTaxVat;
+use MyInvoice\Service\Stock\Tax\StockTaxVatReview;
 use MyInvoice\Service\Vat\CounterpartyDic;
 use MyInvoice\Service\Vat\DocumentCounterpartyDicService;
 use MyInvoice\Service\Vat\VatStatusService;
@@ -42,6 +43,7 @@ final class VatCrossCheckService
      * chybějící/přebývající doklad se projeví řádově výš.
      */
     private const ACCOUNT_343_TOLERANCE = 1.0;
+    private const STOCK_REVIEW_TIMING = 'timing_stock_vat_review';
 
     /** @var array<string, list<array<string,mixed>>> Memo KH sekcí per období (volá se 2×). */
     private array $khSectionsMemo = [];
@@ -62,7 +64,7 @@ final class VatCrossCheckService
      * nejsou všechny doklady zaúčtované).
      *
      * Tvar dokladu v `documents`: invoice_id, doc_number, source, declared, counter,
-     * difference — kontrola 4 navíc plní reason ENUM('timing_73','value_mismatch',
+     * difference — kontrola 4 navíc plní reason ENUM('timing_73','timing_stock_vat_review','value_mismatch',
      * 'missing_entry','extra_entry') + claim_period/entry_date/received_at a nález nese
      * `explained` (kontroly 1–3 tyto klíče neplní).
      *
@@ -800,7 +802,10 @@ final class VatCrossCheckService
         $declaredNet = (float) $summary['tax_due'];
 
         $difference = round($booked343Net - $exactNet, 2);
-        if (abs($difference) <= self::ACCOUNT_343_TOLERANCE) {
+        $corrections = $this->ledger->stockSection77Corrections($supplierId, $start, $end);
+        $hasReview = in_array('stock_section77_restoration', array_column($corrections, 'kind'), true)
+            || array_any(array_keys($booked), static fn (string $key): bool => str_starts_with($key, StockTaxVatReview::SOURCE_TYPE . ':'));
+        if (abs($difference) <= self::ACCOUNT_343_TOLERANCE && !$hasReview) {
             return [];
         }
 
@@ -812,43 +817,52 @@ final class VatCrossCheckService
         // nepřesný) — končí jako value_mismatch; bezpečný směr: kontrola blokuje,
         // nikdy tiše nepropustí. Blokuje i jakýkoli věcný (ne-timing) rozdíl dokladu
         // nad toleranci, i kdyby se rozdíly v součtu vynetovaly.
-        $dd = $this->drillDown343($supplierId, $accountId, $start, $end, $rows, $booked);
+        $dd = $this->drillDown343($supplierId, $accountId, $start, $end, $rows, $booked, $corrections);
         $unexplained = round($difference - $dd['explained'], 2);
         $hasMaterialMismatch = false;
         foreach ($dd['documents'] as $doc) {
-            if ($doc['reason'] !== 'timing_73' && abs((float) $doc['difference']) > self::ACCOUNT_343_TOLERANCE) {
+            if (!self::is343Timing($doc['reason']) && (abs((float) $doc['difference']) > self::ACCOUNT_343_TOLERANCE
+                || $doc['stock_review'])) {
                 $hasMaterialMismatch = true;
                 break;
             }
         }
         $blocking = abs($unexplained) > self::ACCOUNT_343_TOLERANCE || $hasMaterialMismatch;
+        if (!$blocking && $dd['documents'] === []) return [];
+
+        foreach ($dd['documents'] as &$document) {
+            unset($document['stock_review']);
+        }
+        unset($document);
+        $timingLabel = $hasReview ? 'Časové rozdíly odpočtu včetně obnovení odpočtu u zásob (§ 77)' : 'Časové posuny odpočtu podle § 73 ZDPH';
 
         if (!$blocking) {
             $note = sprintf(
-                'Rozdíl %s Kč je vysvětlen časovým posunem odpočtu podle § 73 ZDPH (viz doklady) '
-                    . '— přiznání je věcně správně a rozdíl se v následujícím období přirozeně otočí. '
-                    . 'Stažení není blokováno.',
+                '%s vysvětlují rozdíl %s Kč (viz doklady). Stažení není blokováno.',
+                $timingLabel,
                 number_format($difference, 2, ',', ' '),
             );
         } elseif (abs($unexplained) > self::ACCOUNT_343_TOLERANCE) {
             $note = sprintf(
                 'Zaúčtovaný obrat účtu 343 (%s Kč) se neshoduje s daní z přiznání (%s Kč, přiznáno %s Kč). '
                     . 'Zkontrolujte, zda jsou zaúčtované všechny DPH doklady a zda účtování DPH odpovídá klasifikaci. '
-                    . 'Časové posuny § 73 vysvětlují %s Kč, nevysvětlený zbytek %s Kč — zkontrolujte doklady v rozpisu.',
+                    . '%s vysvětlují %s Kč, nevysvětlený zbytek %s Kč. Zkontrolujte doklady v rozpisu.',
                 number_format($booked343Net, 2, ',', ' '),
                 number_format($exactNet, 2, ',', ' '),
                 number_format($declaredNet, 2, ',', ' '),
+                $timingLabel,
                 number_format($dd['explained'], 2, ',', ' '),
                 number_format($unexplained, 2, ',', ' '),
             );
         } else {
             $note = sprintf(
                 'Zaúčtovaný obrat účtu 343 (%s Kč) se neshoduje s daní z přiznání (%s Kč, přiznáno %s Kč). '
-                    . 'Věcné rozdíly dokladů se v součtu vynetovaly (časové posuny § 73 vysvětlují %s Kč), '
-                    . 'ale rozpis obsahuje rozdíly mimo § 73 — zkontrolujte doklady v rozpisu.',
+                    . 'Věcné rozdíly dokladů se v součtu vynetovaly nebo jsou v toleranci celkového obratu. '
+                    . '%s vysvětlují %s Kč. Zkontrolujte zbývající doklady v rozpisu.',
                 number_format($booked343Net, 2, ',', ' '),
                 number_format($exactNet, 2, ',', ' '),
                 number_format($declaredNet, 2, ',', ' '),
+                $timingLabel,
                 number_format($dd['explained'], 2, ',', ' '),
             );
         }
@@ -867,6 +881,11 @@ final class VatCrossCheckService
         ]];
     }
 
+    private static function is343Timing(string $reason): bool
+    {
+        return in_array($reason, ['timing_73', self::STOCK_REVIEW_TIMING], true);
+    }
+
     /**
      * Per-doklad drill-down rozdílu 343 ↔ přiznání + klasifikace důvodů.
      *
@@ -879,13 +898,15 @@ final class VatCrossCheckService
      *        per doklad (bez úhrad/vratek DPH) — TÝŽ, ze kterého je spočítán headline
      * @return array{documents: list<array<string,mixed>>, explained: float}
      */
-    private function drillDown343(int $supplierId, int $accountId, string $start, string $end, array $rows, array $booked): array
+    private function drillDown343(int $supplierId, int $accountId, string $start, string $end, array $rows, array $booked, array $corrections): array
     {
         [$declared, $docNo] = $this->declared343ByDoc($rows);
         $stockEntries = [];
-        foreach ($this->ledger->stockSection77Corrections($supplierId, $start, $end) as $correction) {
-            if ($correction['vat_journal_entry_id'] === null) continue;
-            $key = StockTaxVat::SOURCE_TYPE . ':' . $correction['id'];
+        $reviewIds = [];
+        foreach ($corrections as $correction) {
+            $restoration = $correction['kind'] === 'stock_section77_restoration';
+            if ($correction['vat_journal_entry_id'] === null && !$restoration) continue;
+            $key = ($restoration ? StockTaxVatReview::SOURCE_TYPE : StockTaxVat::SOURCE_TYPE) . ':' . $correction['id'];
             $declared[$key] = -(float) $correction['amount'];
             $docNo[$key] = $correction['label'];
             $stockEntries[$key] = (int) $correction['vat_journal_entry_id'];
@@ -909,6 +930,7 @@ final class VatCrossCheckService
             }
             $diffs[$k] = ['booked' => $b, 'declared' => $d, 'diff' => $diff];
             [$type, $id] = array_pad(explode(':', (string) $k, 2), 2, '0');
+            if ($type === StockTaxVatReview::SOURCE_TYPE) $reviewIds[] = (int) $id;
             if (abs($d) <= self::EPS && abs($b) > self::EPS) {
                 if ($type === 'purchase_invoice') {
                     $bookedOnlyPurchase[] = (int) $id;
@@ -934,6 +956,7 @@ final class VatCrossCheckService
         }
         $claimInfo = $this->ledger->purchaseClaimInfo($supplierId, $claimIds);
         $cashClaim = $this->ledger->cashClaimInfo($supplierId, $cashClaimIds);
+        $reviews = $this->ledger->stockSection77Restorations($supplierId, $reviewIds);
         $outside = $this->entry343Outside($supplierId, $accountId, $declaredOnly, $start, $end);
         $saleNo = $this->docNumbersByIds($supplierId, 'invoices', 'varsymbol', $bookedOnlySale);
         $cashNo = $this->docNumbersByIds($supplierId, 'cash_documents', 'doc_number', $bookedOnlyCash);
@@ -950,8 +973,29 @@ final class VatCrossCheckService
             $entryDate = null;
             $receivedAt = null;
             $number = $docNo[$k] ?? null;
+            $isStockReview = $type === StockTaxVatReview::SOURCE_TYPE;
 
-            if (abs($v['declared']) <= self::EPS && abs($v['booked']) > self::EPS) {
+            if ($isStockReview) {
+                $review = $reviews[$id] ?? null;
+                $journal = $booked[$k] ?? $outside[$k] ?? null;
+                if ($review !== null) {
+                    $stockEntries[$k] = (int) $review['journal_entry_id'];
+                    $number = $review['doc_number'];
+                } elseif (isset($booked[$k]['review_entry_id'])) {
+                    $stockEntries[$k] = $booked[$k]['review_entry_id'];
+                }
+                if ($review !== null && $journal !== null && $journal['live']
+                    && $journal['entry_date'] >= $review['reviewed_on']
+                    && abs($journal['net'] + (float) $review['approved_amount']) < self::EPS
+                    && (($review['original_vat_on'] >= $start && $review['original_vat_on'] <= $end)
+                        !== ($journal['entry_date'] >= $start && $journal['entry_date'] <= $end))) {
+                    $reason = self::STOCK_REVIEW_TIMING;
+                    $claimPeriod = substr($review['original_vat_on'], 0, 7);
+                    $entryDate = $journal['entry_date'];
+                } elseif ($journal === null) {
+                    $reason = 'missing_entry';
+                }
+            } elseif (abs($v['declared']) <= self::EPS && abs($v['booked']) > self::EPS) {
                 // Deník ano, přiznání ne. timing_73 smí dostat JEN doklad, který v claim
                 // období reálně vstoupí do přiznání — tj. splní tytéž filtry jako
                 // fetchPurchases (status, advance, nárok na odpočet); výdajový pokladní
@@ -1025,7 +1069,7 @@ final class VatCrossCheckService
                 }
             }
 
-            if ($reason === 'timing_73') {
+            if (self::is343Timing($reason)) {
                 $explained = round($explained + $v['diff'], 2);
             }
 
@@ -1033,7 +1077,7 @@ final class VatCrossCheckService
                 'invoice_id'   => $stockEntries[$k] ?? $id,
                 'doc_type'     => $type === 'manual' || isset($stockEntries[$k]) ? 'journal_entry' : $type,
                 'doc_number'   => $number,
-                'source'       => $sourceMap[$type] ?? $type,
+                'source'       => isset($stockEntries[$k]) ? 'manual' : ($sourceMap[$type] ?? $type),
                 'declared'     => $v['declared'],
                 'counter'      => $v['booked'],
                 'difference'   => $v['diff'],
@@ -1041,6 +1085,7 @@ final class VatCrossCheckService
                 'claim_period' => $claimPeriod,
                 'entry_date'   => $entryDate,
                 'received_at'  => $receivedAt,
+                'stock_review' => $isStockReview,
             ];
         }
 
@@ -1096,13 +1141,25 @@ final class VatCrossCheckService
     private function booked343ByDoc(int $supplierId, int $accountId, string $start, string $end): array
     {
         $docKey = TakenOverRecord::journalDocumentKeySql('e');
+        $reviewJoin = '';
+        $reviewLive = '0';
+        $reviewEntryId = 'NULL';
+        if ($this->db->hasTable('stock_tax_vat_reviews')) {
+            $reviewJoin = 'LEFT JOIN stock_tax_vat_reviews vtr ON vtr.supplier_id=e.supplier_id AND vtr.journal_entry_id=e.id AND vtr.approved_at IS NOT NULL';
+            $docKey = "COALESCE(CONCAT('" . StockTaxVatReview::SOURCE_TYPE . ":', vtr.id), {$docKey})";
+            $reviewLive = 'MAX(vtr.id IS NOT NULL AND ' . StockTaxVatReview::liveJournalSql() . ')';
+            $reviewEntryId = 'MAX(IF(vtr.id IS NOT NULL, e.id, NULL))';
+        }
         $stmt = $this->db->pdo()->prepare(
             "SELECT {$docKey} AS doc_key,
                     MIN(e.entry_date) AS entry_date,
+                    {$reviewLive} AS review_live,
+                    {$reviewEntryId} AS review_entry_id,
                     SUM(CASE WHEN l.side = 'credit' THEN l.signed_amount ELSE -l.signed_amount END) AS net
                FROM journal_entry_lines l
                JOIN journal_entries e    ON e.id = l.entry_id
                JOIN chart_of_accounts ca ON ca.id = l.account_id
+               {$reviewJoin}
               WHERE l.supplier_id = ? AND e.posted_at IS NOT NULL
                 AND (l.account_id = ? OR ca.parent_id = ?)
                 AND e.entry_date BETWEEN ? AND ?
@@ -1128,6 +1185,8 @@ final class VatCrossCheckService
             $out[(string) $r['doc_key']] = [
                 'net'        => round((float) $r['net'], 2),
                 'entry_date' => substr((string) $r['entry_date'], 0, 10),
+                'live'       => (bool) $r['review_live'],
+                'review_entry_id' => $r['review_entry_id'] === null ? null : (int) $r['review_entry_id'],
             ];
         }
         return $out;
@@ -1204,7 +1263,10 @@ final class VatCrossCheckService
             [$type, $id] = array_pad(explode(':', $k, 2), 2, '0');
             $idsByType[$type][(int) $id] = (int) $id;
         }
+        $reviewIds = $idsByType[StockTaxVatReview::SOURCE_TYPE] ?? [];
+        unset($idsByType[StockTaxVatReview::SOURCE_TYPE]);
         [$directWhere, $directParams] = self::typedIdFilter('e.source_type', 'e.source_id', $idsByType);
+        $directWhere = $directWhere === '' ? '0' : $directWhere;
         [$ownedWhere, $ownedParams] = self::typedIdFilter('jdp.doc_type', 'jdp.doc_id',
             array_intersect_key($idsByType, array_flip(['invoice', 'purchase_invoice'])));
         $owned = $ownedParams === [] ? '' : "
@@ -1212,21 +1274,29 @@ final class VatCrossCheckService
                  SELECT jdp.entry_id, CONCAT(jdp.doc_type, ':', jdp.doc_id)
                    FROM journal_document_postings jdp FORCE INDEX (uq_jdp_doc_entry)
                   WHERE jdp.supplier_id = ? AND ({$ownedWhere})";
+        $reviews = '';
+        if ($reviewIds !== []) {
+            $marks = implode(',', array_fill(0, count($reviewIds), '?'));
+            $reviews = " UNION ALL SELECT vtr.journal_entry_id, CONCAT('" . StockTaxVatReview::SOURCE_TYPE . ":', vtr.id)
+                FROM stock_tax_vat_reviews vtr WHERE vtr.supplier_id=? AND vtr.id IN ($marks) AND vtr.approved_at IS NOT NULL";
+        }
         $params = array_merge(
             [$supplierId],
             $directParams,
             $ownedParams === [] ? [] : [$supplierId, ...$ownedParams],
+            $reviewIds === [] ? [] : [$supplierId, ...array_values($reviewIds)],
             [$supplierId, $accountId, $accountId, $start, $end],
         );
         $stmt = $this->db->pdo()->prepare(
             "SELECT STRAIGHT_JOIN k.doc_key,
                     MIN(e.entry_date) AS entry_date,
+                    MIN(e.source_type IN ('manual','other_item')) AS review_live,
                     SUM(CASE WHEN l.side = 'credit' THEN l.signed_amount ELSE -l.signed_amount END) AS net
                FROM (SELECT e.id AS entry_id, CONCAT(e.source_type, ':', e.source_id) AS doc_key
                        FROM journal_entries e FORCE INDEX (idx_je_supplier_source)
                        LEFT JOIN journal_document_postings own FORCE INDEX (uq_jdp_entry)
                               ON own.supplier_id = e.supplier_id AND own.entry_id = e.id
-                      WHERE e.supplier_id = ? AND ({$directWhere}) AND own.entry_id IS NULL{$owned}
+                      WHERE e.supplier_id = ? AND ({$directWhere}) AND own.entry_id IS NULL{$owned}{$reviews}
                     ) k
                JOIN journal_entries e    ON e.supplier_id = ? AND e.id = k.entry_id
                JOIN journal_entry_lines l ON l.entry_id = e.id AND l.supplier_id = e.supplier_id
@@ -1245,6 +1315,7 @@ final class VatCrossCheckService
             $out[(string) $r['doc_key']] = [
                 'entry_date' => substr((string) $r['entry_date'], 0, 10),
                 'net'        => round((float) $r['net'], 2),
+                'live'       => (bool) $r['review_live'],
             ];
         }
         return $out;

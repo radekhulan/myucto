@@ -17,7 +17,7 @@ final class StockAcquisitionReview
         if (!StockAccountingFeatures::enabled($pdo, $supplierId, 'settlements') || $page > 1000000) {
             throw new StockException('stock_match_ineligible', 'Zapněte vypořádání pořízení zásob.', 409);
         }
-        if ($kind === 'tax' && !StockAccountingFeatures::enabled($pdo, $supplierId, 'tax')) {
+        if ($kind === 'tax' && !StockAccountingTaxSettings::hasAccess($pdo, $supplierId)) {
             throw new StockException('stock_tax_unavailable', 'Zapněte daňové posouzení zásob.', 403);
         }
         $methods = $pdo->prepare("SELECT 1 FROM stock_accounting_methods WHERE supplier_id = ? AND method = 'A' AND starts_on <= ? LIMIT 1");
@@ -35,6 +35,8 @@ final class StockAcquisitionReview
         $offset = ($page - 1) * 50;
         $method = "(SELECT m.method FROM stock_accounting_methods m WHERE m.supplier_id = d.supplier_id
             AND m.starts_on <= d.doc_date ORDER BY m.starts_on DESC LIMIT 1) = 'A'";
+        $unknownUnit = StockUnitConverter::sqlUnknownUnit('unit', 'card_unit', 'packaging_code');
+        $taxEnabled = StockAccountingTaxSettings::appliesSql('d.supplier_id', 'd.doc_date');
         $sql = match ($kind) {
             'cost' => "SELECT a.id, a.entry_date AS on_date, a.document_id, d.doc_number, a.journal_entry_id,
                         a.amount, a.price_credit_invoice_id AS invoice_id,
@@ -59,7 +61,7 @@ final class StockAcquisitionReview
                 WHERE j.supplier_id = ? AND j.entry_date BETWEEN ? AND ? AND j.source_type = 'purchase_invoice'
                     AND j.reversed_by IS NULL AND j.posted_at IS NOT NULL AND r.base_quantity > 0
                 HAVING base_quantity <> current_quantity OR received_quantity > base_quantity
-                    OR (unit <> '' AND unit <> card_unit AND packaging_code IS NULL)
+                    OR {$unknownUnit}
                 ORDER BY j.entry_date DESC, r.id DESC",
             'tax' => "SELECT d.id, d.doc_date AS on_date, d.id AS document_id, d.doc_number, d.journal_entry_id,
                     d.accounting_purpose, a.id AS assessment_id, a.vat_amount, a.nondeductible,
@@ -67,7 +69,7 @@ final class StockAcquisitionReview
                 FROM stock_documents d LEFT JOIN stock_tax_assessments a ON a.supplier_id = d.supplier_id AND a.active_document_id = d.id
                 WHERE d.supplier_id = ? AND d.doc_date BETWEEN ? AND ? AND d.status = 'posted' AND d.doc_type = 'issue'
                     AND d.journal_entry_id IS NOT NULL AND (d.origin = 'inventory' OR d.accounting_purpose IN ('shortage','damage','disposal','donation','normal_loss'))
-                    AND {$method} ORDER BY d.doc_date DESC, d.id DESC",
+                    AND ({$taxEnabled} OR a.id IS NOT NULL) ORDER BY d.doc_date DESC, d.id DESC",
             default => throw new StockException('invalid_document', 'Vyberte podporovanou část kontroly.', 422),
         };
         $stmt = $pdo->prepare($sql . " LIMIT 51 OFFSET {$offset}");

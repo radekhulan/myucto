@@ -47,7 +47,12 @@ watch(sections, current => {
   if (current.length && !current.some(row => row.key === section.value)) section.value = current[0]!.key
 })
 const featureKeys = Object.keys(defaults) as (keyof StockFeatures)[]
-const featureChanges = computed(() => featureKeys.some(key => features.value[key] !== (state.value?.features?.[key] ?? false)))
+const featuresForSelection = computed(() => ({
+  ...defaults,
+  ...state.value?.features,
+  tax: state.value?.open_periods.find(period => period.starts_on === startsOn.value)?.tax ?? state.value?.features?.tax ?? false,
+}))
+const featureChanges = computed(() => featureKeys.some(key => features.value[key] !== featuresForSelection.value[key]))
 let loadId = 0
 
 const today = appIsoDate()
@@ -87,7 +92,6 @@ async function inspect() {
 
 function apply(result: StockAccountingMethodState, preserveDate = false) {
   state.value = result
-  features.value = { ...defaults, ...result.features }
   decision.value = ''
   preview.value = undefined
   emit('loaded', result.history.some(row => row.method === 'A'))
@@ -95,6 +99,7 @@ function apply(result: StockAccountingMethodState, preserveDate = false) {
     startsOn.value = (result.open_periods.find(period => period.starts_on <= today && period.ends_on >= today)
       ?? result.open_periods.find(period => period.starts_on > today) ?? result.open_periods.at(-1))?.starts_on ?? ''
   }
+  features.value = { ...featuresForSelection.value }
   method.value = currentForSelection.value
 }
 
@@ -126,7 +131,7 @@ watch(() => props.supplierId, () => {
 }, { immediate: true })
 watch(startsOn, () => {
   method.value = currentForSelection.value
-  features.value = { ...defaults, ...state.value?.features }
+  features.value = { ...featuresForSelection.value }
   decision.value = ''
 })
 watch([method, startsOn], () => { saved.value = false; error.value = ''; preview.value = undefined; confirm.value = false })
@@ -139,7 +144,7 @@ async function save() {
   error.value = ''
   try {
     const result = await settingsApi.updateStockAccountingMethod(supplierId, startsOn.value, method.value, state.value.revision,
-      method.value === 'A' ? features.value : (state.value.features ?? defaults), decision.value, preview.value?.hash)
+      method.value === 'A' ? features.value : featuresForSelection.value, decision.value, preview.value?.hash)
     if (supplierId !== props.supplierId || result.supplier_id !== supplierId) return
     apply(result, true)
     saved.value = true
@@ -201,7 +206,10 @@ async function save() {
         <h4 class="text-sm font-semibold">{{ t('stock.settings.accounting_method.options') }}</h4>
         <div v-for="key in featureKeys" :key="key" class="flex items-start gap-3 text-sm">
           <ToggleSwitch v-model="features[key]" :disabled="!canEdit" :label="t(`stock.settings.accounting_method.option_${key}`)" :data-test="`stock-feature-${key}`" />
-          <span>{{ t(`stock.settings.accounting_method.option_${key}`) }}</span>
+          <div>
+            <span>{{ t(`stock.settings.accounting_method.option_${key}`) }}</span>
+            <p v-if="key === 'tax'" class="text-xs text-neutral-500">{{ t('stock.settings.accounting_method.option_tax_effective') }}</p>
+          </div>
         </div>
       </div>
       <div v-if="preview && changed" class="space-y-2 rounded-md border border-neutral-200 p-3 text-sm" data-test="stock-transition">

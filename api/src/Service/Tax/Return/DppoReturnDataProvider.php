@@ -333,10 +333,12 @@ final class DppoReturnDataProvider
         $prefixes = array_keys(self::LIKELY_NONDEDUCTIBLE);
         $likeSql = implode(' OR ', array_fill(0, count($prefixes), 'a.account_code LIKE ?'));
         $params = array_merge([$supplierId, $startsOn, $endsOn, ClosingSourceId::STOCK_SLOT_BASE], array_map(static fn (string $p): string => $p . '%', $prefixes));
-        $stockScope = $this->nonDeductibleCostsService->excludeStockAddbackSuggestions($supplierId);
+        $stockScope = $this->nonDeductibleCostsService->excludeStockAddbackSuggestions();
+        $stockOffset = $this->nonDeductibleCostsService->stockAddbackSuggestionOffset();
         $stmt = $this->db->pdo()->prepare(
-            "WITH RECURSIVE " . JournalTaxOrigin::cte($supplierId) . " SELECT a.account_code, a.name, a.tax_deductibility,
-                    COALESCE(SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END), 0) AS turnover
+            "WITH RECURSIVE " . JournalTaxOrigin::cte($supplierId) . ", per_entry AS (
+                SELECT a.account_code,a.name,a.tax_deductibility,
+                    SUM(CASE WHEN l.side='debit' THEN l.signed_amount ELSE -l.signed_amount END) - ($stockOffset) AS turnover
                FROM journal_entry_lines l
                JOIN journal_entries e   ON e.id = l.entry_id
                " . JournalTaxOrigin::join() . "
@@ -346,8 +348,9 @@ final class DppoReturnDataProvider
                 AND " . JournalTaxOrigin::includedSql() . "
                 AND a.account_type = 'expense'
                 AND (" . $likeSql . "){$stockScope}
-              GROUP BY a.account_code, a.name, a.tax_deductibility
-              ORDER BY turnover DESC"
+              GROUP BY e.id,e.supplier_id,e.source_type,e.reversed_by,a.account_code,a.name,a.tax_deductibility
+            ) SELECT account_code,name,tax_deductibility,SUM(turnover) AS turnover FROM per_entry
+                GROUP BY account_code,name,tax_deductibility ORDER BY turnover DESC"
         );
         $stmt->execute($params);
         $groups = [];

@@ -497,6 +497,15 @@ dokončete vypořádání a kontrolu zopakujte.
    potvrďte převedení na 119 či 139 nebo dohad na 389. Shodný zápis z deníku
    připojte jen jednou. Uložte přehled a termíny další kontroly. Bez této volby
    doložte ruční zápisy a jejich následné vypořádání.
+   Příklad pro fakturu na deset kusů po 100 Kč a příjem čtyř kusů do konce
+   roku. Před spuštěním uzávěrky otevřete z kontroly účtu 131 příslušné
+   pořízení. Ověřte přechod vlastnictví. Pokud vám zbývajících šest kusů
+   patří a jsou na cestě, doložte je a potvrďte 600 Kč MD 139 / D 131
+   (u materiálu MD 119 / D 111). Načtěte kontrolu znovu. Po otevření knih
+   ověřte 400 Kč na skladě a 600 Kč na cestě. Po příjmu zbývajících kusů
+   otevřete původní případ a uvolněte přijaté množství. Ověřte 1 000 Kč
+   na skladě a nulu na pořízení i na cestě. Pouhé chybění příjemky ještě
+   nedokládá, že zásoby byly ke konci roku vaše.
    U zamčené příjemky zkontrolujte datum a rozdělení pozdní úpravy mezi
    sklad a náklady. U dodavatelské vratky otevřete přijatý dobropis a ověřte
    vypořádání ceny i analytik podle [postupu ve skladu](37_Sklad.md).

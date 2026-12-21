@@ -8,8 +8,10 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Vat\VatClearingService;
+use MyInvoice\Service\Report\DphBookBuilder;
 use MyInvoice\Service\Report\DphPriznaniBuilder;
 use MyInvoice\Service\Report\KontrolniHlaseniBuilder;
+use MyInvoice\Service\Report\VatCrossCheckService;
 use MyInvoice\Service\Report\VatLedgerService;
 use MyInvoice\Service\Stock\Tax\StockTaxAssessmentService;
 use MyInvoice\Service\Stock\StockException;
@@ -168,6 +170,61 @@ final class StockTaxNativeRegressionTest extends StockTestCase
         self::assertSame('50', (string) $resultXml->DPHDP3->Veta5['vypor_odp']);
     }
 
+    #[DataProvider('estimatedAnnualAmounts')]
+    public function testDocumentedEstimateUsesFiledAnnualAmountsAndAppliesDifference(int $final, string $annualChange): void
+    {
+        [$supplier, $warehouse, $item] = $this->company();
+        $line = $this->original($supplier, $item, 'reduced');
+        $coefficients = $this->container->get(\MyInvoice\Repository\VatCoefficientRepository::class);
+        $coefficients->setProvisionalPercent($supplier, 2099, 60);
+        $builder = $this->container->get(DphPriznaniBuilder::class);
+        $submissions = $this->container->get(\MyInvoice\Repository\TaxSubmissionRepository::class);
+        $original = $builder->build($supplier, 2099, 1);
+        $id = $submissions->archive($supplier, 'dphdp3', 2099, 1, null, $original['xml'], $original['summary'], 'passed', [], $this->userId);
+        $submissions->markSubmitted($id, $supplier, '2099-02-02 12:00:00', 'EPO-B', $this->userId);
+
+        $replacement = new \SimpleXMLElement($original['xml']);
+        $replacement->DPHDP3->Veta4['odp_sum_kr'] = '231';
+        $replacement->DPHDP3->Veta4['odp_tuz23'] = '231';
+        $replacement->DPHDP3->Veta5['odp_uprav_kf'] = '139';
+        $replacement->DPHDP3->Veta5['plnosv_kf'] = $final === 50 ? '1000' : '0';
+        $replacement->DPHDP3->addChild('Veta1')->addAttribute('obrat23', '1000');
+        $id = $submissions->archive($supplier, 'dphdp3', 2099, 1, null, $replacement->asXML(), [], 'passed', [], $this->userId, 'O');
+        $submissions->markSubmitted($id, $supplier, '2099-02-05 12:00:00', 'EPO-O', $this->userId);
+
+        $delta = '<Pisemnost><DPHDP3><Veta4 odp_sum_kr="21" odp_tuz23="21"/><Veta5 odp_uprav_kf="12"/></DPHDP3></Pisemnost>';
+        $deltaId = $submissions->archive($supplier, 'dphdp3', 2099, 1, null, $delta, ['reference_submission_id' => $id], 'passed', [], $this->userId, 'D');
+        $submissions->markSubmitted($deltaId, $supplier, '2099-03-01 12:00:00', 'EPO-D', $this->userId);
+
+        $issue = $this->issue($supplier, $warehouse, $item, 'shortage', '4');
+        $this->container->get(StockTaxAssessmentService::class)->approve($supplier, (int) $issue['id'], [
+            'accounting_revision' => (int) $issue['accounting_revision'], 'income_treatment' => 'nondeductible',
+            'reason' => 'Nedoložená ztráta', 'evidence_ref' => 'EST-01', 'vat_treatment' => 'section77',
+            'vat_expense_account' => '549', 'vat_on' => '2099-02-04', 'vat_source_method' => 'documented_estimate',
+            'vat_estimate_method' => 'weighted_average', 'vat_estimate_amount' => '50.40',
+            'vat_estimate_reduced_base' => '84.00', 'vat_estimate_claim_on' => '2099-01-10',
+            'vat_calculation_ref' => 'KAL-01', 'vat_calculation_reason' => 'Doložený odhad kráceného odpočtu čtyř kusů',
+            'protocol' => ['cause' => 'Zjištění při inventuře', 'procedure' => 'Fyzické ověření', 'place' => 'Sklad 1',
+                'disposition' => 'Vyřazeno z evidence', 'responsible_person' => 'Jan Vzor', 'evidence_ref' => 'P-2099-001',
+                'performed_on' => '2099-02-04', 'time' => '09:45'],
+        ], $this->userId);
+        // Změna místního dokladu a nově stažený výkaz nesmějí změnit podané částky.
+        $this->db->pdo()->prepare('UPDATE purchase_invoice_items SET total_vat=900 WHERE id=?')->execute([$line]);
+        $submissions->archive($supplier, 'dphdp3', 2099, 1, null, $original['xml'], [], 'passed', [], $this->userId, 'O', 'downloaded');
+
+        $ledger = $this->container->get(VatLedgerService::class);
+        self::assertSame($final === 50 ? 8.4 : -33.6, $ledger->stockSection77AnnualDifference($supplier, 2099, $final));
+        self::assertSame('-50.40', $this->correction($supplier)['amount']);
+        $december = new \SimpleXMLElement($builder->build($supplier, 2099, 12)['xml']);
+        self::assertSame((string) $final, (string) $december->DPHDP3->Veta5['koef_p20_vypor']);
+        self::assertSame($annualChange, (string) $december->DPHDP3->Veta5['vypor_odp']);
+    }
+
+    public static function estimatedAnnualAmounts(): array
+    {
+        return ['lower final coefficient' => [50, '-17'], 'higher final coefficient' => [100, '67']];
+    }
+
     public function testReducedDeductionIgnoresHiddenPercentageOnLegacyDocuments(): void
     {
         $supplier = $this->createSupplier('double_entry');
@@ -275,7 +332,8 @@ final class StockTaxNativeRegressionTest extends StockTestCase
             'reviewed_on' => '2099-04-04', 'reason' => 'Později doloženo potvrzením', 'evidence_ref' => 'DOKLAD-01',
         ], $this->userId);
         self::assertSame('-84.00', $this->correction($supplier)['amount']);
-        $journal = $this->container->get(\MyInvoice\Service\Accounting\PostingService::class)->postDocument($supplier, 'manual', null, [
+        $posting = $this->container->get(PostingService::class);
+        $journal = $posting->postDocument($supplier, 'manual', null, [
             ['account_code' => '343', 'side' => 'debit', 'amount' => '84.00'],
             ['account_code' => '549', 'side' => 'credit', 'amount' => '84.00'],
         ], ['entry_date' => '2099-04-04', 'posted_by' => $this->userId, 'user_id' => $this->userId]);
@@ -283,6 +341,43 @@ final class StockTaxNativeRegressionTest extends StockTestCase
         self::assertSame($original['xml'], $submissions->find($id, $supplier)['xml_content']);
         $diff = $builder->build($supplier, 2099, 2, variant: 'dodatecne', dZjist: '2099-04-04', reason: 'Později doloženo')['xml'];
         self::assertStringContainsString('odp_rez_nar="84"', $diff);
+        $vatBook = $this->container->get(DphBookBuilder::class)->build($supplier, 2099, 2);
+        $bookRows = array_merge(...array_column($vatBook['sections'], 'rows'));
+        $restoration = array_values(array_filter($bookRows, static fn (array $row): bool => $row['direction'] === 'correction' && $row['vat'] === 84.0));
+        self::assertCount(1, $restoration);
+        self::assertSame('2099-02-04', $restoration[0]['tax_date']);
+        self::assertSame('2099-04-04', $restoration[0]['accounting_date']);
+
+        $check = $this->container->get(VatCrossCheckService::class);
+        foreach ([2 => 84.0, 4 => -84.0] as $month => $difference) {
+            $finding = $check->checkAccountBalanceVsReturn($supplier, 2099, $month, 'monthly')[0];
+            self::assertFalse($finding['blocking']);
+            self::assertSame($difference, $finding['explained']);
+            self::assertCount(1, $finding['documents']);
+            self::assertSame('timing_stock_vat_review', $finding['documents'][0]['reason']);
+            self::assertSame($journal, $finding['documents'][0]['invoice_id']);
+            self::assertSame('2099-02', $finding['documents'][0]['claim_period']);
+            self::assertSame('2099-04-04', $finding['documents'][0]['entry_date']);
+        }
+
+        $unrelated = $posting->postDocument($supplier, 'manual', null, [
+            ['account_code' => '343', 'side' => 'credit', 'amount' => '84.00'],
+            ['account_code' => '549', 'side' => 'debit', 'amount' => '84.00'],
+        ], ['entry_date' => '2099-04-04', 'posted_by' => $this->userId, 'user_id' => $this->userId]);
+        $offset = $check->checkAccountBalanceVsReturn($supplier, 2099, 4, 'monthly')[0];
+        self::assertTrue($offset['blocking']);
+        self::assertSame(0.0, $offset['difference']);
+        self::assertSame('extra_entry', array_column($offset['documents'], 'reason', 'invoice_id')[$unrelated]);
+
+        // Simulace nesouladu uloženého podkladu ze starší instalace.
+        $this->db->pdo()->prepare('UPDATE stock_tax_vat_reviews SET approved_amount = 84.01 WHERE supplier_id=? AND id=?')
+            ->execute([$supplier, $reviewId]);
+        foreach ([2, 4] as $month) {
+            $finding = $check->checkAccountBalanceVsReturn($supplier, 2099, $month, 'monthly')[0];
+            self::assertTrue($finding['blocking']);
+            self::assertSame(0.0, $finding['explained']);
+            self::assertSame('value_mismatch', array_column($finding['documents'], 'reason', 'invoice_id')[$journal]);
+        }
     }
 
     public function testNativePackageUsesSavedSourceConversion(): void

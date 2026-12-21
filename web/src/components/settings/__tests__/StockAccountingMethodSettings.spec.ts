@@ -82,6 +82,27 @@ describe('StockAccountingMethodSettings', () => {
     expect(wrapper.get('[role="tab"]').attributes('aria-selected')).toBe('true')
   })
 
+  it('uses the setting of the selected fiscal period when switching dates', async () => {
+    api.getStockAccountingMethod.mockResolvedValue({ ...initial,
+      history: [{ starts_on: '2099-07-01', method: 'A' }],
+      open_periods: [
+        { ...initial.open_periods[0], tax: true },
+        { fiscal_year: 2100, starts_on: '2100-07-01', ends_on: '2101-06-30', tax: false },
+      ],
+    })
+    const wrapper = render()
+    await flushPromises()
+    const option = '[data-test="stock-feature-tax"]'
+    expect(wrapper.get(option).attributes('aria-checked')).toBe('true')
+    await wrapper.get(option).trigger('click')
+    expect(wrapper.get('[data-test="stock-method-save"]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('[data-test="stock-method-period"]').setValue('2100-07-01')
+    expect(wrapper.get(option).attributes('aria-checked')).toBe('false')
+    expect(wrapper.get('[data-test="stock-method-save"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="stock-method-period"]').setValue('2099-07-01')
+    expect(wrapper.get(option).attributes('aria-checked')).toBe('true')
+  })
+
   it('hides options for B and stops the change on an unresolved stock difference', async () => {
     api.previewStockAccountingMethod.mockResolvedValue({ supplier_id: 7, method: 'A', starts_on: '2099-07-01',
       as_of: '2099-06-30', rows: [], accounts: {}, invalid_positions: 1, blocked: true })

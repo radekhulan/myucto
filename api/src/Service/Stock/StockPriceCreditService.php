@@ -123,7 +123,7 @@ final class StockPriceCreditService
               FROM deliveries GROUP BY purchase_id, line_id, stock_item_id, account_code, vat_rate_snapshot
         )
         SELECT l.*, d.doc_number, d.warehouse_id, d.description AS document_description, d.doc_date, c.item_type,
-               s.purchase_id, s.account_code, s.vat_rate_snapshot, s.entry_date, s.matched_on,
+               s.purchase_id, s.account_code, s.vat_rate_snapshot, s.entry_date, s.matched_on, s.basis,
                s.basis - COALESCE((SELECT SUM(pc.amount) FROM stock_price_credits pc WHERE pc.supplier_id = l.supplier_id
                    AND pc.receipt_line_id = l.id AND pc.purchase_id = s.purchase_id AND pc.reversed_on IS NULL), 0) AS available
         FROM sourced s JOIN stock_document_lines l ON l.supplier_id = ? AND l.id = s.line_id AND l.stock_item_id = s.stock_item_id
@@ -138,6 +138,34 @@ final class StockPriceCreditService
             throw new StockException('invalid_document', 'Zúžte výběr původních dodávek na nejvýše 500 řádků.', 422);
         }
         return array_values(array_filter($rows, static fn (array $r): bool => StockValuation::valueToC($r['available']) > 0));
+    }
+
+    private function limits(PDO $pdo, int $supplierId, array $lines, array $eligible): array
+    {
+        $limits = [];
+        foreach ($lines as $id => $line) {
+            $limits[$id] = StockValuation::proportionalValue(StockValuation::valueToC($line['basis']),
+                $eligible[$id], StockValuation::qtyToT($line['qty']));
+        }
+        $marks = implode(',', array_fill(0, count($lines), '?'));
+        $query = $pdo->prepare("SELECT p.receipt_line_id, p.purchase_id, p.amount, SUM(b.quantity) AS original_qty
+            FROM stock_price_credits p
+            LEFT JOIN stock_dated_cost_breakdown b ON b.supplier_id = p.supplier_id AND b.adjustment_id = p.adjustment_id
+                AND b.source_line_id = p.receipt_line_id
+            WHERE p.supplier_id = ? AND p.receipt_line_id IN ($marks) AND p.reversed_on IS NULL
+            GROUP BY p.id, p.receipt_line_id, p.purchase_id, p.amount");
+        $query->execute([$supplierId, ...array_keys($lines)]);
+        foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $id = (int) $row['receipt_line_id'];
+            if ((int) $row['purchase_id'] !== (int) $lines[$id]['purchase_id']) {
+                continue;
+            }
+            $original = bcmul((string) ($row['original_qty'] ?? '0'), (string) StockValuation::QTY_SCALE, 9);
+            $previous = StockValuation::valueToC($row['amount']);
+            $limits[$id] -= bccomp($original, $eligible[$id], 9) > 0
+                ? StockValuation::proportionalValue($previous, $eligible[$id], $original) : $previous;
+        }
+        return $limits;
     }
 
     public function settle(int $supplierId, int $creditId, array $input, ?int $actor, bool $confirm): array
@@ -186,8 +214,7 @@ final class StockPriceCreditService
                 }
                 $byLine[$row['purchase_id'] . ':' . $row['id']] = $row;
             }
-            $selected = [];
-            $base = 0;
+            $selected = $allocations = [];
             $manual = isset($parts[0]['amount']);
             foreach ($parts as $part) {
                 $lineId = $part['line_id'] ?? null;
@@ -204,26 +231,33 @@ final class StockPriceCreditService
                     || !StockAccountingMethod::isA($pdo, $supplierId, $row['doc_date'], true)) {
                     throw new StockException('stock_match_ineligible', 'Vyberte odpovídající příjemku stejného dodavatele, položky, účtu a sazby DPH.', 409);
                 }
-                $limit = StockValuation::valueToC($row['available']);
-                $base += $limit;
-                $selected[$lineId] = [$row, $limit, $manual ? StockValuation::valueToC($amount) : null];
+                $selected[$lineId] = $row;
+                $allocations[$lineId] = $manual ? StockValuation::valueToC($amount) : null;
             }
             ksort($selected);
+            $lineage = $this->costs->priceCreditLineage($supplierId, $date, $selected);
+            $limits = $this->limits($pdo, $supplierId, $selected, $lineage['eligible']);
+            if (min($limits) <= 0) {
+                throw new StockException('stock_match_ineligible', 'Na vybrané příjemce po odečtení vratek a slev nezbývá částka k vypořádání.', 409);
+            }
+            $base = array_sum($limits);
             $remaining = StockValuation::valueToC($item['amount']);
             $preview = ['entry_date' => $date, 'known_on' => $known, 'reason' => $reason, 'total' => $item['amount'], 'parts' => [],
                 'claim_date' => $this->vat->purchaseClaimInfo($supplierId, [$creditId])[$creditId]['claim_date'] ?? null];
             $plans = [];
-            foreach ($selected as $lineId => [$line, $limit, $allocation]) {
-                $value = $allocation ?? StockValuation::proportionalValue($remaining, (string) $limit, (string) $base);
+            foreach ($selected as $lineId => $line) {
+                $limit = $limits[$lineId];
+                $value = $allocations[$lineId] ?? StockValuation::proportionalValue($remaining, (string) $limit, (string) $base);
                 if ($value <= 0 || $value > $limit || $value > $remaining) {
-                    throw new StockException('stock_match_ineligible', 'Sleva musí být kladná a nesmí překročit pořizovací cenu po předchozích slevách.', 409);
+                    throw new StockException('stock_match_ineligible', 'Sleva musí být kladná a nesmí překročit pořizovací cenu po odečtení vratek a předchozích slev.', 409);
                 }
                 $base -= $limit;
                 $remaining -= $value;
                 $doc = self::document($line);
-                $plan = $this->costs->plan($supplierId, $doc, $date, [self::component($line, -$value, $item['account_code'])]);
+                $plan = $this->costs->plan($supplierId, $doc, $date, [self::component($line, -$value, $item['account_code'])], creditLineage: $lineage);
                 $preview['parts'][] = [
                     'line_id' => $lineId, 'purchase_id' => $line['purchase_id'], 'doc_number' => $doc['doc_number'],
+                    'eligible_basis' => StockValuation::cToDecimal($limit),
                     'amount' => StockValuation::cToDecimal($value), 'stock' => StockValuation::cToDecimal($plan['stock']),
                     'expense' => StockValuation::cToDecimal($plan['expense']), 'fingerprint' => $plan['fingerprint'],
                     'breakdown' => StockDatedCostAdjustment::breakdown($plan),

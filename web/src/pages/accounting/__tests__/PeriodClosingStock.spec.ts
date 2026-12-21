@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import type { ClosingState, ClosingStep, ClosingStepPayload } from '@/api/closing'
 
 // ── Mockovaný stav (hoisted, ať na něj mají mock-factory přístup) ─────────────
@@ -9,6 +9,8 @@ const m = vi.hoisted(() => ({
   revertStep: vi.fn(),
   listAccounts: vi.fn(),
   warning: vi.fn(),
+  canRead: vi.fn(),
+  canWrite: vi.fn(),
 }))
 
 // closingApi — v testu se volá jen state() (na mount); ostatní metody komponenta
@@ -43,7 +45,7 @@ vi.mock('vue-router', () => ({
 
 vi.mock('@/stores/auth', () => ({
   // Blok agendy Časové rozlišení (vlastní spec AccrualClosingBlock) tu zůstane skrytý.
-  useAuthStore: () => ({ can: () => true, canWrite: () => true, canRead: () => false }),
+  useAuthStore: () => ({ can: () => true, canWrite: m.canWrite, canRead: m.canRead, hasCommercialFeatures: true }),
 }))
 
 vi.mock('@/composables/useToast', () => ({
@@ -96,6 +98,8 @@ describe('PeriodClosing.vue — krok zásob (stock)', () => {
     m.warning.mockReset()
     m.listAccounts.mockReset()
     m.listAccounts.mockResolvedValue([])
+    m.canRead.mockReset().mockReturnValue(false)
+    m.canWrite.mockReset().mockReturnValue(true)
   })
 
   it('(a) stock je v seznamu kroků za daněmi a před close_books', async () => {
@@ -177,5 +181,44 @@ describe('PeriodClosing.vue — krok zásob (stock)', () => {
     expect(wrapper.text()).toContain('accounting.closing.stock.not_applicable')
     const stockBtns = wrapper.findAll('button').map((b) => b.text())
     expect(stockBtns.some((t) => t.includes('accounting.closing.stock.post'))).toBe(false)
+  })
+
+  it('odkáže na zapnutí vypořádání a po zapnutí navede k návrhu i uvolnění případu ke dni uzávěrky', async () => {
+    m.canRead.mockReturnValue(true)
+    const stock_precheck = { import_running: false, pending: { 131: 600 }, review_required: false, settlements_enabled: false }
+    m.state.mockResolvedValue(makeState({ stock_acquisition_precheck: stock_precheck }))
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    const section = wrapper.get('[data-test="closing-stock-preflight"]')
+    const link = (name: string) => section.findAllComponents({ name: 'RouterLink' }).find((item: VueWrapper) => item.text().includes(name))
+    expect(section.text()).toContain('accounting.closing.stock_preflight.transit_help')
+    expect(link('stock.settings.accounting_method.option_settlements')?.props('to')).toEqual({
+      name: 'admin-settings', query: { tab: 'accounting' },
+    })
+    expect(link('stock.acquisition.cases')).toBeUndefined()
+    const reload = section.findAll('button').find(item => item.text().includes('stock.cutoff.refresh'))
+    m.state.mockResolvedValue(makeState({ stock_acquisition_precheck: { ...stock_precheck, settlements_enabled: true } }))
+    await reload!.trigger('click')
+    await flushPromises()
+    expect(link('stock.settings.accounting_method.option_settlements')).toBeUndefined()
+    expect(link('stock.acquisition.sources')?.props('to')).toEqual({
+      name: 'stock-reports', query: { reconciliation: '2025-12-31', accounting_tab: 'reconciliation', reconciliation_section: 'sources' },
+    })
+    expect(link('stock.acquisition.cases')?.props('to')).toEqual({
+      name: 'stock-reports', query: { reconciliation: '2025-12-31', accounting_tab: 'reconciliation', reconciliation_section: 'cases' },
+    })
+  })
+
+  it('uživatele bez práv k nastavení odkáže na správce bez odkazu do nastavení', async () => {
+    m.canRead.mockReturnValue(true)
+    m.canWrite.mockImplementation((permission: string) => permission !== 'settings.company.write')
+    m.state.mockResolvedValue(makeState({
+      stock_acquisition_precheck: { import_running: false, pending: { 131: 600 }, review_required: false, settlements_enabled: false },
+    }))
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    const section = wrapper.get('[data-test="closing-stock-preflight"]')
+    expect(section.text()).toContain('accounting.closing.stock_preflight.ask_admin')
+    expect(section.findAll('a').some(item => item.text().includes('stock.settings.accounting_method.option_settlements'))).toBe(false)
   })
 })

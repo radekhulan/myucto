@@ -24,16 +24,17 @@ final class StockTaxRegister
         private readonly ActivityLogger $audit,
     ) {}
 
-    public function norms(int $supplierId, string $date): array
+    public function norms(int $supplierId, string $date, ?int $warehouse = null, ?int $item = null): array
     {
-        $this->guard->assertFeature($supplierId);
+        $this->guard->assertFeature($supplierId, $date);
+        $scope = $item !== null && $warehouse !== null ? ' AND n.warehouse_id=? AND n.stock_item_id=?' : '';
         $q = $this->db->pdo()->prepare('SELECT n.*, i.name AS item, i.sku, w.name AS warehouse,
                 n.limit_qty - COALESCE(SUM(a.norm_qty),0) AS remaining_qty
             FROM stock_tax_norms n JOIN stock_items i ON i.id=n.stock_item_id AND i.supplier_id=n.supplier_id
             JOIN warehouses w ON w.id=n.warehouse_id AND w.supplier_id=n.supplier_id
             LEFT JOIN stock_tax_assessments a ON a.supplier_id=n.supplier_id AND a.norm_id=n.id AND a.cancelled_at IS NULL
-            WHERE n.supplier_id=? AND ? BETWEEN n.starts_on AND n.ends_on GROUP BY n.id ORDER BY i.sku,w.name,n.id LIMIT 200');
-        $q->execute([$supplierId, $date]);
+            WHERE n.supplier_id=? AND ? BETWEEN n.starts_on AND n.ends_on' . $scope . ' GROUP BY n.id ORDER BY i.sku,w.name,n.id LIMIT 200');
+        $q->execute($scope === '' ? [$supplierId, $date] : [$supplierId, $date, $warehouse, $item]);
         return $q->fetchAll(PDO::FETCH_ASSOC);
     }
 
@@ -48,6 +49,7 @@ final class StockTaxRegister
         $evidence = StockTaxGuard::text($input['evidence_ref'] ?? null);
         return $this->guard->transaction($supplierId, function () use ($supplierId, $date, $item, $warehouse, $quantity, $reason, $evidence, $actor): int {
             $period = $this->guard->period($supplierId, $date);
+            $this->guard->assertFeature($supplierId, $date);
             $this->scope($supplierId, $warehouse, $item);
             if ($period['starts_on'] !== $date) {
                 throw new StockException('stock_tax_norm_start', 'Normu nastavte k prvnímu dni účetního období.');
@@ -107,6 +109,7 @@ final class StockTaxRegister
             }
             $this->guard->period($supplierId, $date);
             if ($kind === 'create') {
+                $this->guard->assertFeature($supplierId, $date);
                 \MyInvoice\Service\Stock\StockAccountingFeatures::assertNoPlannedB($pdo, $supplierId, $date);
                 $item = StockTaxGuard::id($body['stock_item_id'] ?? null);
                 $warehouse = StockTaxGuard::id($body['warehouse_id'] ?? null);

@@ -138,6 +138,7 @@ final class ArchiveRestoreService
         'stock_item_i18n',
         'stock_levels',
         'stock_accounting_methods',
+        'stock_accounting_tax_settings',
         'stock_warehouse_accounts',
         'stock_documents',
         'stock_accounting_adjustments',

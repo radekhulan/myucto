@@ -152,8 +152,11 @@ final class StockReportAction
                 AND EXISTS (SELECT 1 FROM stock_accounting_methods WHERE supplier_id = supplier.id AND method = 'A')");
             $stmt->execute([$supplierId]);
             $row = $stmt->fetch(\PDO::FETCH_ASSOC);
-            return Json::ok($response, ['supplier_id' => $supplierId, 'features' => $row
-                ? \MyInvoice\Service\Stock\StockAccountingFeatures::fromRow($row) : null]);
+            $features = $row ? \MyInvoice\Service\Stock\StockAccountingFeatures::fromRow($row) : null;
+            if ($features !== null) {
+                $features['tax'] = \MyInvoice\Service\Stock\StockAccountingTaxSettings::hasAccess($this->db->pdo(), $supplierId);
+            }
+            return Json::ok($response, ['supplier_id' => $supplierId, 'features' => $features]);
         }
         if (!StockAccountingMethod::isA($this->db->pdo(), $supplierId, $date)) {
             if ($csv) return Json::error($response, 'stock_method_a_required', 'Kontrolní export vyžaduje způsob A.', 409);

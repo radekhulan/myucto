@@ -82,16 +82,21 @@ final class PreFinalizeCheckService
         $checks[] = $this->checkClosingEntriesMisclassified($supplierId, $period, $isDoubleEntry);
         $checks[] = $this->checkNonDeductibleAccounts($supplierId, $startsOn, $endsOn, $isDoubleEntry);
         $stockTax = $isDoubleEntry && $this->db->hasTable('stock_tax_assessments')
-            && \MyInvoice\Service\Stock\StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'tax');
+            && \MyInvoice\Service\Stock\StockAccountingTaxSettings::hasAccess($this->db->pdo(), $supplierId);
         if ($stockTax) {
-            $stmt = $this->db->pdo()->prepare("SELECT COUNT(*) FROM stock_documents d
-                LEFT JOIN stock_tax_assessments a ON a.supplier_id=d.supplier_id AND a.active_document_id=d.id AND a.accounting_revision=d.accounting_revision
-                WHERE d.supplier_id=? AND d.status='posted' AND d.doc_date BETWEEN ? AND ? AND d.doc_type='issue'
-                    AND d.journal_entry_id IS NOT NULL AND a.id IS NULL
-                    AND (d.origin='inventory' OR d.accounting_purpose IN ('shortage','damage','disposal','donation','normal_loss'))");
-            $stmt->execute([$supplierId, $startsOn, $endsOn]);
-            $pending = (int) $stmt->fetchColumn();
-            $checks[] = ['key' => 'stock_tax_pending', 'severity' => 'warning', 'ok' => $pending === 0, 'value' => $pending];
+            $stockCosts = new NonDeductibleCostsService($this->db);
+            $pending = $stockCosts->pendingStockAssessments($supplierId, $startsOn, $endsOn);
+            if ($pending > 0 || \MyInvoice\Service\Stock\StockAccountingTaxSettings::enabledForDate($this->db->pdo(), $supplierId, $startsOn)) {
+                $checks[] = ['key' => 'stock_tax_pending', 'severity' => 'warning', 'ok' => $pending === 0, 'value' => $pending];
+            }
+            $gifts = $stockCosts->stockGiftThresholdChanges($supplierId, $startsOn, $endsOn);
+            if ($gifts > 0) {
+                $checks[] = ['key' => 'stock_tax_gift_prior_period', 'severity' => 'warning', 'ok' => false, 'value' => $gifts];
+            }
+            $recoveries = $stockCosts->stockRecoveryPriorPeriodConflicts($supplierId, $startsOn, $endsOn);
+            if ($recoveries > 0) {
+                $checks[] = ['key' => 'stock_tax_recovery_prior_period', 'severity' => 'warning', 'ok' => false, 'value' => $recoveries];
+            }
         }
         if ($stockTax && $this->db->hasTable('stock_dated_cost_breakdown')) {
             $stmt = $this->db->pdo()->prepare("SELECT COUNT(DISTINCT b.target_document_id)

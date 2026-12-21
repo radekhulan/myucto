@@ -9,7 +9,7 @@ export interface DphPriznaniLine {
   label: string
 }
 
-export type DphCrossCheck343Reason = 'timing_73' | 'value_mismatch' | 'missing_entry' | 'extra_entry'
+export type DphCrossCheck343Reason = 'timing_73' | 'timing_stock_vat_review' | 'value_mismatch' | 'missing_entry' | 'extra_entry'
 
 export interface DphCrossCheckDocument {
   invoice_id: number

@@ -11,8 +11,8 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\AccountingSupplierSettingsRepository;
 use MyInvoice\Repository\TaxSubmissionRepository;
 use MyInvoice\Service\Accounting\PostingService;
-use MyInvoice\Service\Stock\StockAccountingFeatures;
 use MyInvoice\Service\Stock\StockAccountingMethod;
+use MyInvoice\Service\Stock\StockAccountingTaxSettings;
 use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Vat\FiledVatPeriodLookup;
 use PDO;
@@ -60,9 +60,12 @@ final class StockTaxGuard
         }
     }
 
-    public function assertFeature(int $supplierId): void
+    public function assertFeature(int $supplierId, ?string $date = null): void
     {
-        if (!StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'tax')) {
+        $pdo = $this->db->pdo();
+        $enabled = $date === null ? StockAccountingTaxSettings::hasAccess($pdo, $supplierId)
+            : StockAccountingTaxSettings::enabledForDate($pdo, $supplierId, $date);
+        if (!$enabled) {
             throw new StockException('stock_tax_unavailable', 'Daňové posouzení zásob musí být povolené v nastavení firmy.', 403);
         }
     }

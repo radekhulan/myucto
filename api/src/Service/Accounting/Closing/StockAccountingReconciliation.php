@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Accounting\Closing;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\ClosingRepository;
 use MyInvoice\Service\Accounting\PostingService;
+use MyInvoice\Service\Tax\Return\NonDeductibleCostsService;
 use MyInvoice\Service\Stock\StockAccountingFeatures;
 use MyInvoice\Service\Stock\StockWarehouseAnalytics;
 use PDO;
@@ -42,7 +43,7 @@ final class StockAccountingReconciliation
     {
         $date = (string) $period['ends_on'];
         if ($this->valuation->importRunning($supplierId)) {
-            return ['import_running' => true, 'pending' => [], 'review_required' => false];
+            return ['import_running' => true, 'pending' => [], 'review_required' => false, 'settlements_enabled' => false];
         }
         $repo = new ClosingRepository($this->db);
         $periodId = (int) $period['id'];
@@ -54,6 +55,7 @@ final class StockAccountingReconciliation
         }
         [, $fingerprint] = $this->openItems($supplierId, (string) $period['starts_on'], $date, $codes, null);
         return ['import_running' => false, 'pending' => $this->acquisitionBalances($balances, $codes), 'review_required' => $fingerprint !== null,
+            'settlements_enabled' => StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'settlements'),
             'tax_pending' => $this->taxPending($supplierId, (string) $period['starts_on'], $date)];
     }
 
@@ -63,16 +65,7 @@ final class StockAccountingReconciliation
      */
     private function taxPending(int $supplierId, string $from, string $to): int
     {
-        if (!StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'tax')) {
-            return 0;
-        }
-        $stmt = $this->db->pdo()->prepare("SELECT COUNT(*) FROM stock_documents d
-            LEFT JOIN stock_tax_assessments a ON a.supplier_id=d.supplier_id AND a.active_document_id=d.id AND a.accounting_revision=d.accounting_revision
-            WHERE d.supplier_id=? AND d.status='posted' AND d.doc_date BETWEEN ? AND ? AND d.doc_type='issue'
-                AND d.journal_entry_id IS NOT NULL AND a.id IS NULL
-                AND (d.origin='inventory' OR d.accounting_purpose IN ('shortage','damage','disposal','donation','normal_loss'))");
-        $stmt->execute([$supplierId, $from, $to]);
-        return (int) $stmt->fetchColumn();
+        return (new NonDeductibleCostsService($this->db))->pendingStockAssessments($supplierId, $from, $to);
     }
 
     private function acquisitionBalances(array $balances, array $codes): array
@@ -295,6 +288,7 @@ final class StockAccountingReconciliation
 
     private function openItems(int $supplierId, string $from, string $date, array $codes, ?callable $export): array
     {
+        $unknownUnit = \MyInvoice\Service\Stock\StockUnitConverter::sqlUnknownUnit('i.unit', 'c.unit', 'u.unit_code');
         $stmt = $this->db->pdo()->prepare("WITH movements AS (
             SELECT a.account_code AS code, e.entry_date, e.document_no,
                 CASE WHEN e.source_type = 'purchase_invoice' THEN e.source_id
@@ -364,7 +358,7 @@ final class StockAccountingReconciliation
         WHERE r.supplier_id = ? AND e.entry_date BETWEEN ? AND ? AND e.source_type = 'purchase_invoice'
             AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL AND r.base_quantity > 0 AND r.unit_numerator IS NULL
             AND (r.base_quantity <> ROUND(i.quantity * COALESCE(u.numerator, 1) / COALESCE(u.denominator, 1), 3)
-                OR (i.unit <> '' AND i.unit <> c.unit AND u.unit_code IS NULL))
+                OR {$unknownUnit})
         ORDER BY entry_date, document_no, code, purchase_invoice_id, document_id, balance");
         $stmt->execute([$supplierId, $from, $date, ...$codes, ...$codes, $supplierId, $date, $date,
             $supplierId, $date, $date, $from, $from, $supplierId, $from, $date]);

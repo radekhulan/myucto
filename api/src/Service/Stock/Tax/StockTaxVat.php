@@ -101,7 +101,7 @@ final class StockTaxVat
         }
         $links = $this->origins->linked($supplierId, $document);
         if (($input['vat_source_method'] ?? null) === 'documented_estimate') {
-            return $this->estimated($date, $items, $links, $input);
+            return $this->estimated($supplierId, $date, $items, $links, $input);
         }
         $sources = $input['vat_sources'] ?? [];
         if (!is_array($sources) || !array_is_list($sources) || count($sources) > 50) StockTaxGuard::invalid();
@@ -327,8 +327,13 @@ final class StockTaxVat
         if (!str_ends_with($vat['dphdp3_line_secondary'] ?? '', 'k') && !str_ends_with($vat['dphdp3_line'] ?? '', 'k')) {
             return [null, null, 100];
         }
-        $year = (int) substr($vat['claim_date'], 0, 4);
-        $month = (int) substr($vat['claim_date'], 5, 2);
+        return $this->reducedCoefficient($lossDate, $vat['claim_date'], $coefficients, $filed);
+    }
+
+    private function reducedCoefficient(string $lossDate, string $claimDate, array $coefficients, array $filed): array
+    {
+        $year = (int) substr($claimDate, 0, 4);
+        $month = (int) substr($claimDate, 5, 2);
         $row = $coefficients[$year] ?? [];
         $prev = $coefficients[$year - 1] ?? [];
         $final = $filed[$year]['final_percent'] ?? (($row['settled_at'] ?? null) !== null ? $row['final_percent'] : null);
@@ -391,7 +396,7 @@ final class StockTaxVat
         return [];
     }
 
-    private function estimated(string $date, array $items, array $links, array $input): array
+    private function estimated(int $supplierId, string $date, array $items, array $links, array $input): array
     {
         if ($links !== []) {
             throw new StockException('stock_tax_vat_native_origin', 'U výdejky s dohledaným původem použijte nativní vazbu.');
@@ -399,10 +404,28 @@ final class StockTaxVat
         $method = $input['vat_estimate_method'] ?? null;
         if (!in_array($method, ['fifo', 'weighted_average'], true)) StockTaxGuard::invalid();
         $amount = StockTaxGuard::decimal($input['vat_estimate_amount'] ?? null, 2);
-        return ['section77', $date, $amount, [], ['estimated_vat' => [
+        $estimate = [
             'method' => $method, 'approved_amount' => $amount, 'source_quantities' => $items,
             'evidence_ref' => StockTaxGuard::text($input['vat_calculation_ref'] ?? null),
             'reason' => StockTaxGuard::text($input['vat_calculation_reason'] ?? null, 4000),
-        ]]];
+        ];
+        if (!empty($input['vat_estimate_reduced_base']) || !empty($input['vat_estimate_claim_on'])) {
+            $claimOn = StockTaxGuard::date($input['vat_estimate_claim_on'] ?? null);
+            $before76 = StockValuation::valueToC(StockTaxGuard::decimal($input['vat_estimate_reduced_base'] ?? null, 2));
+            if ($claimOn > $date || $before76 <= 0) StockTaxGuard::invalid();
+            $year = (int) substr($claimOn, 0, 4);
+            [$provisional, $final, $percent] = $this->reducedCoefficient($date, $claimOn,
+                $this->coefficients->byYears($supplierId, [$year, $year - 1]), $this->submissions->filedDphCoefficients($supplierId, [$year]));
+            $claimed = $this->applyPercent($before76, $percent);
+            if ($claimed > StockValuation::valueToC($amount)) {
+                throw new StockException('stock_tax_vat_amount_mismatch', 'Doložená krácená část přesahuje celkové vyrovnání odpočtu.');
+            }
+            $estimate['section76'] = [
+                'claim_on' => $claimOn, 'deduction_before_section76' => StockValuation::cToDecimal($before76),
+                'claimed_vat' => StockValuation::cToDecimal($claimed),
+                'section76_provisional_percent' => $provisional, 'section76_final_percent' => $final,
+            ];
+        }
+        return ['section77', $date, $amount, [], ['estimated_vat' => $estimate]];
     }
 }

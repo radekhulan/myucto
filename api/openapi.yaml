@@ -59445,7 +59445,7 @@ components:
         declared: { type: number, format: float }
         counter: { type: number, format: float }
         difference: { type: number, format: float }
-        reason: { type: [string, "null"], enum: [timing_73, value_mismatch, missing_entry, extra_entry, null] }
+        reason: { type: [string, "null"], enum: [timing_73, timing_stock_vat_review, value_mismatch, missing_entry, extra_entry, null] }
         claim_period: { type: [string, "null"], pattern: '^\d{4}-\d{2}$' }
         entry_date: { type: [string, "null"], format: date }
         received_at: { type: [string, "null"], format: date }

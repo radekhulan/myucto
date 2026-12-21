@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -18,6 +18,7 @@ const auth = useAuthStore()
 const { t } = useI18n()
 const data = ref<AcquisitionOverview>()
 const detail = ref<AcquisitionDetail>()
+const detailPanel = ref<HTMLElement>()
 const proposal = ref<AcquisitionQuote>()
 const page = ref(1)
 const busy = ref(false)
@@ -48,6 +49,10 @@ function quantityText(value: string) {
   return formatNumber(Number(value), { maximumFractionDigits: 3 })
 }
 
+function accounts(kind: AcquisitionSource['kind'], acquisition: string, settlement: string) {
+  return kind === 'transit' ? { debit: settlement, credit: acquisition } : { debit: acquisition, credit: settlement }
+}
+
 async function load() {
   const current = ++generation
   error.value = ''
@@ -67,6 +72,7 @@ async function propose(source: AcquisitionSource) {
   error.value = ''
   busy.value = true
   proposal.value = undefined
+  detail.value = undefined
   try {
     const quote = await stockAcquisitionApi.quote(source.kind, Number(source.line_id), props.date)
     if (generation !== current) return
@@ -118,9 +124,11 @@ async function save() {
     responsible_user_id: responsible.value || undefined,
   }))
   if (created) {
-    proposal.value = undefined
     emit('changed')
     await load()
+    await showCase(Number(created.id))
+    await nextTick()
+    detailPanel.value?.focus()
   }
 }
 
@@ -221,7 +229,7 @@ watch(() => [props.date, props.view], () => {
         </div>
       </div>
       <p v-else class="text-sm text-neutral-500">{{ t('stock.acquisition.no_sources') }}</p>
-      <form v-if="proposal" class="grid gap-3 rounded border border-primary-200 p-3" @submit.prevent="save">
+      <form v-if="proposal && !detail" class="grid gap-3 rounded border border-primary-200 p-3" @submit.prevent="save">
         <p class="font-medium">{{ t('stock.acquisition.proposal') }} · {{ proposal.description }}</p>
         <div class="flex flex-wrap items-end gap-3">
           <label class="grid gap-1">
@@ -230,7 +238,8 @@ watch(() => [props.date, props.view], () => {
               class="form-input w-32" required />
           </label>
           <div class="text-sm tabular-nums">
-            {{ proposal.account_code }} / {{ proposal.settlement_account }} · {{ amountProposed === null ? '—' : formatMoney(amountProposed) }}
+            {{ t('stock.acquisition.debit_credit', accounts(proposal.kind, proposal.account_code, proposal.settlement_account)) }}
+            · {{ amountProposed === null ? '—' : formatMoney(amountProposed) }}
           </div>
           <label class="grid gap-1">
             {{ t('stock.acquisition.expected') }}
@@ -263,7 +272,10 @@ watch(() => [props.date, props.view], () => {
       <div v-for="row in data.cases.items" :key="row.id" class="flex flex-wrap items-center justify-between gap-3 rounded border border-neutral-200 p-3">
         <div>
           <p class="font-medium">{{ t(`stock.acquisition.${row.kind}`) }} · {{ row.item_name }}</p>
-          <p class="text-sm text-neutral-600">{{ row.document_no }} · {{ formatDate(row.decision_on) }} · {{ row.acquisition_account }} / {{ row.settlement_account }}</p>
+          <p class="text-sm text-neutral-600">
+            {{ row.document_no }} · {{ formatDate(row.decision_on) }}
+            · {{ t('stock.acquisition.debit_credit', accounts(row.kind, row.acquisition_account, row.settlement_account)) }}
+          </p>
           <p class="text-xs text-neutral-500">
             {{ t(`stock.acquisition.status_${row.status}`) }}
             <span v-if="row.responsible_name"> · {{ row.responsible_name }}</span>
@@ -276,8 +288,13 @@ watch(() => [props.date, props.view], () => {
         </button>
       </div>
       <p v-if="!data.cases.items.length" class="text-sm text-neutral-500">{{ t('stock.acquisition.no_cases') }}</p>
-      <article v-if="detail" class="space-y-3 rounded border border-primary-200 p-3">
+    </template>
+    <template v-if="detail">
+      <article ref="detailPanel" tabindex="-1" class="space-y-3 rounded border border-primary-200 p-3">
         <p class="font-semibold">{{ t(`stock.acquisition.${detail.case.kind}`) }} #{{ detail.case.id }} · {{ formatMoney(Number(detail.case.amount)) }}</p>
+        <p class="text-sm">
+          {{ t('stock.acquisition.debit_credit', accounts(detail.case.kind, detail.case.acquisition_account, detail.case.settlement_account)) }}
+        </p>
         <p class="whitespace-pre-wrap break-words text-sm">{{ detail.case.evidence }}</p>
         <div v-if="detail.case.status === 'draft' && canWrite" class="grid gap-2">
           <div v-if="cannotPost" class="space-y-1 text-warning-800">
@@ -342,6 +359,15 @@ watch(() => [props.date, props.view], () => {
             </button>
           </li>
         </ul>
+        <p v-if="detail.case.status === 'confirmed' && detail.case.kind === 'transit' && Number(detail.case.released_quantity) < Number(detail.case.quantity)"
+          class="text-sm">
+          {{ t('stock.acquisition.transit_release_help') }}
+        </p>
+        <RouterLink v-if="detail.case.status === 'confirmed' && date === detail.case.decision_on && decisionPeriod?.id
+          && decisionPeriod.status === 'open' && auth.canWrite('accounting.periods.close')"
+          :to="{ name: 'accounting-period-closing', params: { id: decisionPeriod.id } }" :class="btnOutlineSm('neutral')">
+          <TabIcon name="calendar" /> {{ t('stock.acquisition.return_to_closing') }}
+        </RouterLink>
         <StockAcquisitionReviewPanel v-if="detail.review_context" :key="detail.case.id"
           :record="detail.case" :context="detail.review_context" :reviews="detail.reviews"
           :date="date" :can-write="canWrite" @saved="showCase(detail.case.id)" />

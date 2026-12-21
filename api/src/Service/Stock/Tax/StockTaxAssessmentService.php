@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Stock\Tax;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Stock\StockAccountingTaxSettings;
 use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\StockValuation;
 use PDO;
@@ -18,11 +19,13 @@ final class StockTaxAssessmentService
         private readonly StockTaxVat $vat,
         private readonly ActivityLogger $audit,
         private readonly StockTaxVatOrigins $origins,
+        private readonly StockTaxRegister $register,
     ) {}
 
     public function documents(int $supplierId, string $from, string $until, int $offset): array
     {
         $this->guard->assertFeature($supplierId);
+        $enabled = StockAccountingTaxSettings::appliesSql('d.supplier_id', 'd.doc_date');
         $stmt = $this->db->pdo()->prepare("SELECT d.id,d.doc_number,d.doc_date,d.description,d.warehouse_id,w.name AS warehouse,
                 CASE WHEN d.origin = 'inventory' THEN 'shortage' ELSE d.accounting_purpose END AS purpose,
                 a.id AS assessment_id, a.nondeductible, a.vat_amount, a.income_treatment, a.vat_treatment
@@ -30,6 +33,7 @@ final class StockTaxAssessmentService
             LEFT JOIN stock_tax_assessments a ON a.supplier_id = d.supplier_id AND a.active_document_id = d.id
             WHERE d.supplier_id = ? AND d.status = 'posted' AND d.doc_type = 'issue' AND d.journal_entry_id IS NOT NULL
                 AND (d.origin = 'inventory' OR d.accounting_purpose IN ('shortage','damage','disposal','donation','normal_loss'))
+                AND ($enabled OR a.id IS NOT NULL)
                 AND d.doc_date BETWEEN ? AND ?
             ORDER BY d.doc_date DESC, d.id DESC LIMIT 51 OFFSET ?");
         $stmt->execute([$supplierId, $from, $until, $offset]);
@@ -41,11 +45,13 @@ final class StockTaxAssessmentService
     {
         if (!$lock) $this->guard->assertFeature($supplierId);
         $pdo = $this->db->pdo();
-        $stmt = $pdo->prepare("SELECT d.id,d.doc_number,d.doc_date,d.description,d.warehouse_id,d.accounting_revision,d.status,w.name AS warehouse,
+        $enabled = StockAccountingTaxSettings::appliesSql('d.supplier_id', 'd.doc_date');
+        $stmt = $pdo->prepare("SELECT d.id,d.doc_number,d.doc_date,d.description,d.warehouse_id,d.accounting_revision,d.status,d.origin,w.name AS warehouse,
                 CASE WHEN d.origin = 'inventory' THEN 'shortage' ELSE d.accounting_purpose END AS purpose
             FROM stock_documents d JOIN warehouses w ON w.id = d.warehouse_id AND w.supplier_id = d.supplier_id
             WHERE d.supplier_id = ? AND d.id = ? AND d.doc_type = 'issue' AND d.journal_entry_id IS NOT NULL
-                AND (d.origin = 'inventory' OR d.accounting_purpose IN ('shortage','damage','disposal','donation','normal_loss'))"
+                AND (d.origin = 'inventory' OR d.accounting_purpose IN ('shortage','damage','disposal','donation','normal_loss'))
+                AND ($enabled OR EXISTS (SELECT 1 FROM stock_tax_assessments a WHERE a.supplier_id=d.supplier_id AND a.stock_document_id=d.id))"
             . ($lock ? ' FOR UPDATE' : ''));
         $stmt->execute([$supplierId, $documentId]);
         $doc = $stmt->fetch(PDO::FETCH_ASSOC) ?: throw new StockException('stock_tax_document_not_found', 'Vhodná zaúčtovaná výdejka nebyla nalezena.', 404);
@@ -56,6 +62,10 @@ final class StockTaxAssessmentService
         $doc['items'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $doc['book_cost'] = StockValuation::cToDecimal(array_sum(array_map(static fn (array $row): int => StockValuation::valueToC((string) $row['value_total']), $doc['items'])));
         if (!$lock) {
+            $itemIds = array_unique(array_column($doc['items'], 'stock_item_id'));
+            if (self::normEligible($doc, count($itemIds))) {
+                $doc['matching_norms'] = $this->register->norms($supplierId, $doc['doc_date'], (int) $doc['warehouse_id'], (int) reset($itemIds));
+            }
             $doc['cost_adjustments'] = $this->costAdjustments($supplierId, $documentId);
             $doc['vat_payer'] = $this->vat->isPayer($supplierId, $doc['doc_date']);
             $doc['history'] = $this->history($supplierId, $documentId);
@@ -168,6 +178,7 @@ final class StockTaxAssessmentService
                 throw new StockException('stock_tax_document_changed', 'Pohyb se mezitím změnil. Načtěte jeho aktuální stav.', 409);
             }
             $period = $this->guard->period($supplierId, $doc['doc_date']);
+            $this->guard->assertFeature($supplierId, $doc['doc_date']);
             $purpose = $doc['purpose'];
             $items = [];
             foreach ($doc['items'] as $line) {
@@ -207,7 +218,7 @@ final class StockTaxAssessmentService
                     $nondeductible = 0;
                     break;
                 case 'approved_norm':
-                    if ($purpose !== 'normal_loss' || count($items) !== 1) StockTaxGuard::invalid();
+                    if (!self::normEligible($doc, count($items))) StockTaxGuard::invalid();
                     $normId = StockTaxGuard::id($input['norm_id'] ?? null);
                     $lossQty = array_sum($items);
                     $normQty = isset($input['norm_qty']) ? StockValuation::qtyToT(StockTaxGuard::decimal($input['norm_qty'], 3)) : $lossQty;
@@ -314,7 +325,10 @@ final class StockTaxAssessmentService
         $prior = StockValuation::valueToC($priorAmount);
         return $this->guard->transaction($supplierId, function () use ($supplierId, $assessmentId, $entryId, $date, $evidence, $priorAmount, $prior, $actor): int {
             $pdo = $this->db->pdo();
-            $q = $pdo->prepare('SELECT expense_on,nondeductible,purpose,stock_document_id,book_cost,income_treatment,compensation_amount FROM stock_tax_assessments WHERE supplier_id=? AND id=? AND cancelled_at IS NULL FOR UPDATE');
+            $q = $pdo->prepare("SELECT a.expense_on,a.purpose,a.income_treatment FROM stock_tax_assessments a
+                JOIN stock_documents d ON d.supplier_id=a.supplier_id AND d.id=a.active_document_id
+                    AND d.accounting_revision=a.accounting_revision AND d.status='posted'
+                WHERE a.supplier_id=? AND a.id=? AND a.cancelled_at IS NULL FOR UPDATE");
             $q->execute([$supplierId, $assessmentId]);
             $original = $q->fetch(PDO::FETCH_ASSOC) ?: throw new StockException('stock_tax_document_not_found', 'Schválené posouzení nebylo nalezeno.', 404);
             $q = $pdo->prepare('SELECT id,assessment_id,recovery_on,prior_excluded_amount,evidence_ref FROM stock_tax_recoveries WHERE supplier_id=? AND active_journal_entry_id=? FOR UPDATE');
@@ -325,19 +339,24 @@ final class StockTaxAssessmentService
                 return (int) $existing['id'];
             }
             $period = $this->guard->period($supplierId, $date);
+            $limit = $this->incomeExclusionThrough($supplierId, $assessmentId, $date);
             if (!in_array($original['purpose'], ['shortage', 'damage'], true) || $original['expense_on'] >= $period['starts_on']
-                || $prior <= 0 || $prior > $this->originalIncomeExclusion($supplierId, $original)) {
-                throw new StockException('stock_tax_recovery_invalid', 'Doložte náhradu v pozdějším období a částku původního vyloučení z daňových nákladů.');
+                || !in_array($original['income_treatment'], ['nondeductible', 'compensated'], true) || $prior <= 0 || $prior > $limit) {
+                throw new StockException('stock_tax_recovery_invalid', 'Doložte náhradu v pozdějším období a částku vyloučenou z daňových nákladů včetně přecenění.');
             }
             $revenue = $this->compensation($supplierId, $entryId, $period, $date);
-            $q = $pdo->prepare('SELECT COALESCE(SUM(excluded_amount),0),MIN(prior_excluded_amount),MAX(recovery_on) FROM stock_tax_recoveries WHERE supplier_id=? AND assessment_id=? AND cancelled_at IS NULL');
+            $q = $pdo->prepare('SELECT SUM(excluded_amount) OVER (),prior_excluded_amount,recovery_on FROM stock_tax_recoveries
+                WHERE supplier_id=? AND assessment_id=? AND cancelled_at IS NULL ORDER BY recovery_on DESC,id DESC LIMIT 1');
             $q->execute([$supplierId, $assessmentId]);
-            [$used, $previousLimit, $lastDate] = $q->fetch(PDO::FETCH_NUM);
-            if ($lastDate !== null && $date < $lastDate) {
-                throw new StockException('stock_tax_recovery_order', 'Náhrady evidujte v pořadí podle data zaúčtování.', 409);
-            }
-            if ($previousLimit !== null && StockValuation::valueToC((string) $previousLimit) !== $prior) {
-                throw new StockException('stock_tax_recovery_limit_mismatch', 'Použijte stejnou částku vyloučenou v původním přiznání jako u již schválených náhrad.');
+            [$used, $previousLimit, $lastDate] = $q->fetch(PDO::FETCH_NUM) ?: [0, null, null];
+            if ($lastDate !== null) {
+                if ($date < $lastDate) {
+                    throw new StockException('stock_tax_recovery_order', 'Náhrady evidujte v pořadí podle data zaúčtování.', 409);
+                }
+                $previousCap = $this->incomeExclusionThrough($supplierId, $assessmentId, $lastDate);
+                if ($prior > StockValuation::valueToC((string) $previousLimit) + max(0, $limit - $previousCap)) {
+                    throw new StockException('stock_tax_recovery_limit_mismatch', 'Doloženou částku lze navýšit do výše pozdějších vyloučených nákladů.');
+                }
             }
             $exclude = min($revenue, $prior - StockValuation::valueToC((string) $used));
             if ($exclude <= 0) {
@@ -366,21 +385,14 @@ final class StockTaxAssessmentService
         });
     }
 
-    private function originalIncomeExclusion(int $supplierId, array $original): int
+    private function incomeExclusionThrough(int $supplierId, int $assessmentId, string $date): int
     {
-        if (!in_array($original['income_treatment'], ['nondeductible','compensated'], true)) return 0;
-        $amount = StockValuation::valueToC((string) $original['book_cost']);
-        if ($this->db->hasTable('stock_dated_cost_breakdown')) {
-            $period = $this->guard->period($supplierId, $original['expense_on'], false);
-            $stmt = $this->db->pdo()->prepare("SELECT COALESCE(SUM(b.amount),0) FROM stock_dated_cost_breakdown b
-                JOIN stock_dated_cost_adjustments j ON j.supplier_id=b.supplier_id AND j.id=b.adjustment_id
-                JOIN journal_entries e ON e.supplier_id=j.supplier_id AND e.id=j.journal_entry_id
-                WHERE b.supplier_id=? AND b.target_document_id=? AND b.kind='expense' AND b.entry_date BETWEEN ? AND ?
-                    AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL");
-            $stmt->execute([$supplierId, $original['stock_document_id'], $period['starts_on'], $period['ends_on']]);
-            $amount += StockValuation::valueToC((string) $stmt->fetchColumn());
-        }
-        return max(0, $amount - StockValuation::valueToC((string) ($original['compensation_amount'] ?? 0)));
+        $dated = $this->db->hasTable('stock_dated_cost_breakdown')
+            ? StockTaxCostHistory::expenseAdjustmentSql('a.supplier_id', 'a.stock_document_id', '?') : '0';
+        $stmt = $this->db->pdo()->prepare('SELECT ' . StockTaxCostHistory::recoveryLimitSql('a', $dated)
+            . ' FROM stock_tax_assessments a WHERE a.supplier_id=? AND a.id=?');
+        $stmt->execute($dated === '0' ? [$supplierId, $assessmentId] : [$date, $supplierId, $assessmentId]);
+        return StockValuation::valueToC((string) $stmt->fetchColumn());
     }
 
     private function giftValue(int $supplierId, array $document, array $input, int $book): array
@@ -440,6 +452,11 @@ final class StockTaxAssessmentService
             }
         }
         return $result;
+    }
+
+    private static function normEligible(array $doc, int $itemCount): bool
+    {
+        return $itemCount === 1 && ($doc['purpose'] === 'normal_loss' || $doc['origin'] === 'inventory');
     }
 
     private function assertNorm(int $supplierId, int $id, array $doc, int $item, int $qty): void
