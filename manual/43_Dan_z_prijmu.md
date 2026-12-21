@@ -1186,6 +1186,10 @@ Daňová úspora vznikne finalizací přiznání, které uplatní snížení zá
 2. Vyberte zaúčtovaný náklad následujícího období. Nabídka obsahuje jen náklady, které
    aktuální potvrzené daňové posouzení tohoto období vede jako způsobilé. Posouzení
    může být v obou formátech, nabídku i dostupnou částku ověřuje server.
+   U nákladu vedeného v hospodářské činnosti zaškrtněte, že patří k činnosti, kterou
+   organizace neprovozuje jako podnikání, a doplňte zdůvodnění. Zákon váže úsporu na
+   nepodnikatelskou činnost, ne na účetní hlavní činnost. Potvrzení i zdůvodnění zůstanou
+   v evidenci použití. Bez nich aplikace takový náklad nepřijme.
 3. Zadejte použitou částku a doložený účel a stiskněte **Zkontrolovat použití úspory**.
 4. V kontrole před potvrzením zaškrtněte, že jste uvedené skutečnosti ověřili, a použití
    potvrďte.
@@ -1201,6 +1205,22 @@ v poměru nepoužité úspory k celé úspoře: například při snížení 100 
 a aplikace ji rozvede na zvláštní příloze k řádku 30. Finální přiznání, jehož XML tuto přílohu
 nemá, aplikace označí upozorněním. Pokud jste ho ještě nepodali, vraťte ho do rozpracovaného
 stavu a znovu finalizujte.
+
+**Zkrácené následující období.** Úspora se používá v období, které začíná dnem po konci
+období se snížením, bez ohledu na jeho délku. Založíte-li ho jako zkrácené, nevyužitá část
+se přičte v přiznání za toto zkrácené období.
+
+**Navazující období chybí.** Obrazovka na to upozorní u zadání snížení i u zdrojové úspory
+a přiznání pozdějšího období se při mezeře mezi obdobími nespočítá. Postupujte podle situace:
+
+- Organizace pokračuje: v **Uzávěrka → Účetní období** založte chybějící období.
+- Činnost skončila v období, za které bylo snížení uplatněno: nevyužitá část se podle § 23
+  odst. 3 písm. a) bod 8 ZDP přičítá už v tomto období. Vraťte přiznání do rozpracovaného
+  stavu a snížení zrušte. Podané přiznání opravte opravným nebo dodatečným přiznáním bez
+  snížení.
+
+Ukončení činnosti aplikace sama nepozná. Přiznání za období předcházející zániku nebo při
+vstupu do likvidace nesestavuje, typ přiznání je vždy za zdaňovací období.
 
 Osvobozené příjmy na řádcích 109 (§ 19b) a 110 (§ 19) aplikace rozvede na zvláštní příloze
 podle právního základu osvobození z potvrzeného posouzení, například bezúplatné příjmy podle

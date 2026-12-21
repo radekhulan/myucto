@@ -792,6 +792,81 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         self::assertSame('1050000', $savings->context($this->supplier)['sources'][0]['remaining_cents']);
     }
 
+    /**
+     * § 20 odst. 7 ZDP váže úsporu na nepodnikatelskou činnost, ne na hlavní: náklad vedený v hospodářské činnosti ji
+     * smí použít s výslovným potvrzením a zdůvodněním, bez nich ne. U hlavní činnosti se nic nepotvrzuje.
+     */
+    public function testEconomicActivityCostUsesSavingOnlyWithReasonedConfirmation(): void
+    {
+        $this->pagedReferenceYearFinal();
+        $next = $this->nextPeriodPaged(activity: 'economic');
+        $savings = new NonprofitTaxSavingsService($this->db);
+        $source = $savings->context($this->supplier)['sources'][0];
+        self::assertTrue($source['eligibility']['ready'], json_encode($source['eligibility']));
+        self::assertSame([[$next['line'], true]], array_map(static fn (array $c): array => [$c['cost_line_id'], $c['requires_nonbusiness_confirmation']], $source['eligible_costs']));
+        $reason = 'Syntetický sportovní kroužek bez podnikatelského záměru';
+        foreach ([[], ['nonbusiness_confirmed' => true], ['nonbusiness_confirmed' => false, 'nonbusiness_reason' => $reason],
+            ['nonbusiness_confirmed' => true, 'nonbusiness_reason' => ' ']] as $i => $confirmation) {
+            try {
+                $this->useSaving($savings, $source, $next['line'], '2100000', 'tj-economic-refused-' . $i, $confirmation);
+                self::fail('Náklad hospodářské činnosti použil úsporu bez potvrzení a zdůvodnění.');
+            } catch (\MyInvoice\Service\Tax\Return\TaxReturnException $e) {
+                self::assertSame('nonprofit_tax_saving_activity_confirmation_required', $e->errorCode);
+            }
+        }
+        self::assertSame(100000, $this->due($next['period'])['addback_kc']);
+
+        $use = $this->useSaving($savings, $source, $next['line'], '2100000', 'tj-economic-use',
+            ['nonbusiness_confirmed' => true, 'nonbusiness_reason' => $reason]);
+        self::assertSame(['activity' => 'economic', 'confirmed' => true, 'reason' => $reason], $use['proof']['nonbusiness_activity']);
+        self::assertSame(0, $this->due($next['period'])['addback_kc']);
+    }
+
+    public function testMainActivityCostKeepsProofWithoutActivityConfirmation(): void
+    {
+        $this->pagedReferenceYearFinal();
+        $next = $this->nextPeriodPaged();
+        $savings = new NonprofitTaxSavingsService($this->db);
+        $source = $savings->context($this->supplier)['sources'][0];
+        self::assertFalse($source['eligible_costs'][0]['requires_nonbusiness_confirmation']);
+        try {
+            $this->useSaving($savings, $source, $next['line'], '100', 'tj-main-confirmed', ['nonbusiness_confirmed' => true, 'nonbusiness_reason' => 'x']);
+            self::fail('Potvrzení u hlavní činnosti nemá význam a nesmí měnit důkaz.');
+        } catch (\MyInvoice\Service\Tax\Return\TaxReturnException $e) {
+            self::assertSame('nonprofit_tax_saving_use_invalid', $e->errorCode);
+        }
+        self::assertArrayNotHasKey('nonbusiness_activity', $this->useSaving($savings, $source, $next['line'], '100', 'tj-main-use')['proof']);
+    }
+
+    /**
+     * Dodanění nevyužité úspory patří do bezprostředně následujícího období, i zkráceného. Dokud období neexistuje,
+     * evidence úspory na to upozorní; mezera v obdobích výpočet pozdějšího roku zastaví s postupem.
+     */
+    public function testMissingNextPeriodIsReportedAndShortPeriodAddsBackUnusedSaving(): void
+    {
+        $this->pagedReferenceYearFinal();
+        $periods = new AccountingPeriodRepository($this->db);
+        $savings = new NonprofitTaxSavingsService($this->db);
+        $next = $this->year + 1;
+        self::assertSame($next . '-01-01', $savings->context($this->supplier)['sources'][0]['next_period_missing_from']);
+
+        $later = $periods->create($this->supplier, $next + 1, ($next + 1) . '-01-01', ($next + 1) . '-12-31');
+        try {
+            $this->due($later);
+            self::fail('Mezera v obdobích nesmí nevyužitou úsporu tiše vynechat.');
+        } catch (\MyInvoice\Service\Tax\Return\TaxReturnException $e) {
+            self::assertSame('nonprofit_tax_saving_next_period_required', $e->errorCode);
+            self::assertStringContainsString('Založte chybějící období', $e->getMessage());
+        }
+
+        $short = $periods->create($this->supplier, $next, $next . '-01-01', $next . '-03-31');
+        self::assertSame(100000, $this->due($short)['addback_kc']);
+        self::assertSame(0, $this->due($later)['addback_kc']);
+        $context = $savings->context($this->supplier)['sources'][0];
+        self::assertNull($context['next_period_missing_from']);
+        self::assertSame($short, $context['next_period']['id']);
+    }
+
     /** @return array<string,array{0:bool,1:list<string>,2:string}> */
     public static function addbackAppendixCases(): array
     {
@@ -1020,9 +1095,9 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         }
     }
 
-    private function useSaving(NonprofitTaxSavingsService $savings, array $source, int $line, string $cents, string $key): array
+    private function useSaving(NonprofitTaxSavingsService $savings, array $source, int $line, string $cents, string $key, array $confirmation = []): array
     {
-        $input = ['cost_line_id' => $line, 'amount_cents' => $cents, 'purpose' => 'nonbusiness',
+        $input = $confirmation + ['cost_line_id' => $line, 'amount_cents' => $cents, 'purpose' => 'nonbusiness',
             'evidence' => 'Syntetické použití úspory na nepodnikatelský náklad'];
         $preview = $savings->previewUse($this->supplier, $source['source']['id'], $input);
         return $savings->confirmUse($this->supplier, $source['source']['id'], $input, $preview['preview_hash'], $preview['head_hash'], $key, $this->actor);
@@ -1033,12 +1108,12 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
      *
      * @param array<string,array<string,mixed>> $decisions další rozhodnutí posouzení podle zdroje (např. přijetí na fond)
      */
-    private function nextPeriodPaged(?int $period = null, array $decisions = []): array
+    private function nextPeriodPaged(?int $period = null, array $decisions = [], string $activity = 'main'): array
     {
         $year = $this->year + 1;
         $period ??= (new AccountingPeriodRepository($this->db))->create($this->supplier, $year, $year . '-01-01', $year . '-12-31');
         (new NonprofitLegalProfileService($this->db))->confirm($this->supplier, $period, $this->legalRequest('tj-legal-' . $year . '-paged'), $this->actor);
-        $main = $this->catalog['activity']['values']['main'];
+        $main = $this->catalog['activity']['values'][$activity];
         $subject = $this->catalog['tax_regime']['values']['subject'];
         $entry = $this->entry('N-01', $year . '-02-01', [['518', 'debit', '25000.00', [$main, $this->kinds['sport'], $subject]],
             ['221', 'credit', '25000.00']], $period);

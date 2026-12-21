@@ -49278,6 +49278,19 @@
     "noSavings": "Dosud není evidována daňová úspora.",
     "savingSource": "Zdrojová úspora a zbývající částka",
     "nextPeriod": "Následující účetní období",
+    "nextPeriodMissing": {
+      "title": "Chybí navazující účetní období od {date}. Nevyužitá úspora se bez něj do základu daně nepřičte.",
+      "continues": "Organizace pokračuje: založte navazující účetní období, i zkrácené. Úsporu v něm použijete na doložený náklad a nevyužitou část přiznání toho období přičte na řádku 30.",
+      "ended": "Činnost skončila v období, za které bylo snížení uplatněno: snížení se přičítá už v tomto období. Vraťte přiznání do rozpracovaného stavu a snížení zrušte; podané přiznání opravte opravným nebo dodatečným přiznáním bez snížení.",
+      "openPeriods": "Otevřít účetní období",
+      "openReturn": "Otevřít přiznání se snížením"
+    },
+    "economicActivity": "hospodářská činnost, vyžaduje potvrzení",
+    "activityConfirmation": {
+      "help": "Náklad je v účetnictví veden v hospodářské činnosti. Úsporu na něj lze použít, jen když jde o nepodnikatelskou činnost podle § 20 odst. 7 ZDP.",
+      "confirm": "Potvrzuji, že náklad patří k činnosti, kterou organizace neprovozuje jako podnikání.",
+      "reason": "Zdůvodnění nepodnikatelské povahy činnosti"
+    },
     "cost": "Ověřený náklad a dostupná částka",
     "amount": "Použitá částka v Kč",
     "purpose": "Doložený účel",
@@ -49336,6 +49349,7 @@
     },
     "reduction": "Snížení základu daně podle § 20",
     "reductionHelp": "Zadejte doložené snížení do návrhu přiznání. Nárok, zákonné meze, daň a skutečnou úsporu přepočítá server.",
+    "reductionNextPeriod": "Navazující účetní období zatím není založené. Úsporu je nutné použít v bezprostředně následujícím zdaňovacím období, jinak se nevyužitá část přičte k základu daně. Pokud činnost v tomto období skončila, snížení neuplatňujte.",
     "reductionAmount": "Požadované snížení v celých Kč",
     "reductionEvidence": "Doložení nároku a účelu snížení",
     "saveReduction": "Uložit snížení do návrhu",

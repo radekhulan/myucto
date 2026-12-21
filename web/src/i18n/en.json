@@ -50219,6 +50219,19 @@
     "noSavings": "No tax savings have been recorded.",
     "savingSource": "Source tax saving and remaining amount",
     "nextPeriod": "Next accounting period",
+    "nextPeriodMissing": {
+      "title": "The following accounting period starting {date} is missing. Without it, the unused saving is not added back to the tax base.",
+      "continues": "The organisation continues: create the following accounting period, even a shortened one. Use the saving there for a documented expense; the return for that period adds the unused part back on line 30.",
+      "ended": "The activity ended in the period in which the reduction was claimed: the reduction is added back in that same period. Return the tax return to draft and remove the reduction; correct a filed return with a corrective or additional return without the reduction.",
+      "openPeriods": "Open accounting periods",
+      "openReturn": "Open the return with the reduction"
+    },
+    "economicActivity": "economic activity, confirmation required",
+    "activityConfirmation": {
+      "help": "The expense is recorded in the economic activity. The saving can cover it only if the activity is non-business under Section 20(7) of the Income Tax Act.",
+      "confirm": "I confirm that the expense belongs to an activity the organisation does not run as a business.",
+      "reason": "Why the activity is non-business"
+    },
     "cost": "Verified cost and available amount",
     "amount": "Amount used in CZK",
     "purpose": "Evidenced purpose",
@@ -50277,6 +50290,7 @@
     },
     "reduction": "Tax base reduction under section 20",
     "reductionHelp": "Enter an evidenced reduction in the return draft. The server recalculates entitlement, statutory limits, tax and the actual saving.",
+    "reductionNextPeriod": "The following accounting period has not been created yet. The saving must be used in the immediately following tax period, otherwise the unused part is added back to the tax base. If the activity ended in this period, do not claim the reduction.",
     "reductionAmount": "Requested reduction in whole CZK",
     "reductionEvidence": "Evidence of entitlement and purpose",
     "saveReduction": "Save reduction in draft",

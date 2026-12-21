@@ -175,6 +175,9 @@ final class NonprofitTaxSavingsCloneScrubber
         $newRequest['expected_head_hash'] = $parent;
         if ($operation === 'use') {
             $newRequest['input']['evidence'] = $newProof['evidence'];
+            if (isset($newProof['nonbusiness_activity'])) {
+                $newRequest['input']['nonbusiness_reason'] = $newProof['nonbusiness_activity']['reason'];
+            }
         }
         if ($operation === 'reverse_use') {
             $newRequest['reason'] = $newProof['reason'];
@@ -257,7 +260,9 @@ final class NonprofitTaxSavingsCloneScrubber
             'evidence' => trim($this->scrubber->scrub((string) $proof['evidence'])),
             'cost_capacity_hash' => NonprofitTaxRules::hash($capacity),
             'cost_capacity' => $capacity,
-        ];
+        ] + (isset($proof['nonbusiness_activity']) ? ['nonbusiness_activity' => [
+            'reason' => trim($this->scrubber->scrub((string) $proof['nonbusiness_activity']['reason'])),
+        ] + $proof['nonbusiness_activity']] : []);
     }
 
     /**

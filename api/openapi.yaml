@@ -54094,8 +54094,23 @@ components:
               head_hash: { type: string, pattern: '^[a-f0-9]{64}$' }
               void: { type: boolean }
               next_period: { type: object, nullable: true }
+              next_period_missing_from:
+                type: string
+                format: date
+                nullable: true
+                description: Den, kterým má začínat chybějící navazující účetní období. Bez něj se nevyužitá úspora nedodaní. Null, když období existuje.
               eligibility: { type: object }
-              eligible_costs: { type: array, items: { type: object } }
+              eligible_costs:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    requires_nonbusiness_confirmation:
+                      type: boolean
+                      description: >-
+                        Náklad je veden v hospodářské činnosti. Použití úspory vyžaduje v `input` pole `nonbusiness_confirmed: true`
+                        a `nonbusiness_reason` (zdůvodnění, nejvýše 2000 znaků), jinak končí chybou
+                        `nonprofit_tax_saving_activity_confirmation_required`. U hlavní činnosti se pole neuvádějí.
               cost_findings: { type: array, items: { type: object } }
         capabilities: { type: object }
     DppoDeductionPeriodInput:
