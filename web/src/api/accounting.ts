@@ -61,6 +61,16 @@ export interface CreateAccountPayload {
   tax_deductibility?: 'deductible' | 'non_deductible'
 }
 
+/** Vlastní syntetika: v rámci 500 se do výkazů zařadí jako `statement_like`. */
+export interface CreateSyntheticPayload {
+  account_code: string
+  name: string
+  account_type: AccountType
+  normal_side?: NormalSide | null
+  tax_deductibility?: 'deductible' | 'non_deductible'
+  statement_like?: string
+}
+
 export interface UpdateAccountPayload {
   name?: string
   is_active?: boolean
@@ -2945,6 +2955,9 @@ export const accountingApi = {
     api.get<AccountDetailReport>(`/accounting/accounts/${id}`, { params }).then(r => r.data),
   createAccount: (payload: CreateAccountPayload) =>
     api.post<ChartAccount>('/accounting/accounts', payload).then(r => { invalidateSharedAccounts(); return r.data }),
+  createSynthetic: (payload: CreateSyntheticPayload) =>
+    api.post<ChartAccount & { statement_mapped_from: string | null }>('/accounting/accounts', { ...payload, is_synthetic: true })
+      .then(r => { invalidateSharedAccounts(); return r.data }),
   updateAccount: (id: number, payload: UpdateAccountPayload) =>
     api.patch<ChartAccount>(`/accounting/accounts/${id}`, payload).then(r => { invalidateSharedAccounts(); return r.data }),
   /** Smaže analytiku bez pohybů — kód účtu nejde přejmenovat, tohle je jediná oprava překlepu. */

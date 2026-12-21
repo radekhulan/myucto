@@ -5,8 +5,8 @@ import { createI18n } from 'vue-i18n'
 import cs from '@/i18n/cs.json'
 import type { ChartAccount } from '@/api/accounting'
 
-const m = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), update: vi.fn(), store: undefined as any }))
-vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: m.list, createAccount: m.create, updateAccount: m.update } }))
+const m = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), update: vi.fn(), synthetic: vi.fn(), store: undefined as any }))
+vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: m.list, createAccount: m.create, updateAccount: m.update, createSynthetic: m.synthetic } }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => m.store }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => true, isDemo: false }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
@@ -64,6 +64,38 @@ describe('Chart of accounts new analytic', () => {
     await wrapper.findAll('button').find(button => button.text() === cs.common.create)!.trigger('click')
     await flushPromises()
     expect(m.create).toHaveBeenLastCalledWith({ parent_id: 19, account_code: '019.300', name: 'Další' })
+  })
+})
+
+describe('Chart of accounts new synthetic', () => {
+  it('limits types by class, offers similar accounts and sends the statement placement', async () => {
+    m.list.mockResolvedValue([
+      { ...account('518', 'expense'), tax_deductibility: 'deductible' },
+      { ...account('602', 'revenue') },
+      { ...account('379', 'liability') },
+    ])
+    m.synthetic.mockResolvedValue({ account_code: '519', statement_mapped_from: '518' })
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.get('[data-test="new-synthetic"]').trigger('click')
+    await wrapper.get('[data-test="synthetic-code"]').setValue('519')
+    await wrapper.get('[data-test="synthetic-name"]').setValue('Služby skupiny')
+    const types = wrapper.get('[data-test="synthetic-type"]').findAll('option').map(o => o.element.value)
+    expect(types).toEqual(['expense'])
+    const like = wrapper.get('[data-test="synthetic-like"]').findAll('option').map(o => o.element.value)
+    expect(like).toEqual(['', '518'])
+    await wrapper.get('[data-test="synthetic-like"]').setValue('518')
+    await wrapper.get('[data-test="synthetic-tax"]').setValue('non_deductible')
+    await wrapper.get('[data-test="synthetic-save"]').trigger('click')
+    await flushPromises()
+    expect(m.synthetic).toHaveBeenCalledWith({ account_code: '519', name: 'Služby skupiny', account_type: 'expense',
+      tax_deductibility: 'non_deductible', statement_like: '518' })
+
+    await wrapper.get('[data-test="new-synthetic"]').trigger('click')
+    await wrapper.get('[data-test="synthetic-code"]').setValue('386')
+    expect(wrapper.get('[data-test="synthetic-type"]').findAll('option').map(o => o.element.value)).toEqual(['asset', 'liability'])
+    await wrapper.get('[data-test="synthetic-code"]').setValue('703')
+    expect(wrapper.text()).toContain(cs.accounting.accounts.synthetic_class_unsupported)
   })
 })
 

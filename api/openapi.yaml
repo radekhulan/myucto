@@ -59052,9 +59052,16 @@ components:
 
     ChartAccountCreate:
       type: object
-      description: Nová analytika. Zadejte `parent_id`, nebo `parent_code`. V datovaném rozvrhu vzniká k dnešnímu dni a nemění starší výkazy.
+      description: |
+        Nová analytika. Zadejte `parent_id`, nebo `parent_code`. V datovaném rozvrhu vzniká k dnešnímu dni a nemění starší výkazy.
+        S `is_synthetic: true` vznikne vlastní syntetika (třídy 0 až 6, podrozvaha 75 až 79). V rámci 500 převezme zařazení
+        ve výkazech účtu `statement_like` jako výjimku mapování firmy. Přes API token s omezeným rozsahem ji založit nelze.
       required: [account_code, name]
       properties:
+        is_synthetic: { type: boolean, description: "true = vlastní syntetika místo analytiky" }
+        account_type: { type: string, enum: [asset, liability, equity, revenue, expense, offbalance], description: "Jen syntetika: typ podle účtové třídy." }
+        normal_side: { type: [string, "null"], enum: [debit, credit, null], description: "Jen syntetika aktiv, závazků a podrozvahy; bez hodnoty podle typu." }
+        statement_like: { type: string, example: "518", description: "Jen syntetika rámce 500: syntetický účet stejné třídy a typu, podle kterého se zařadí do výkazů." }
         parent_id: { type: integer, minimum: 1, description: "ID syntetického účtu" }
         parent_code: { type: string, maxLength: 10, example: "378", description: "Kód syntetického účtu" }
         account_code: { type: string, pattern: '^[0-9A-Za-z.]{3,10}$', example: "378.800" }

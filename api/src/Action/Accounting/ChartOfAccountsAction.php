@@ -44,6 +44,7 @@ final class ChartOfAccountsAction
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
         private readonly Connection $db,
+        private readonly \MyInvoice\Service\Accounting\ChartSyntheticAccountService $synthetics,
         private readonly ChartAccountUsage $usage,
     ) {}
 
@@ -123,6 +124,10 @@ final class ChartOfAccountsAction
         if (!$this->requireDoubleEntry($this->db, $supplierId, $response, $err)) return $err;
         $body = (array) ($request->getParsedBody() ?? []);
 
+        if (($body['is_synthetic'] ?? false) === true) {
+            return $this->createSynthetic($request, $response, $supplierId, $body);
+        }
+
         $parentId = (int) ($body['parent_id'] ?? 0);
         // Integrace a AI asistent znají rodiče podle čísla (378), ne podle interního ID.
         $parentCode = trim((string) ($body['parent_code'] ?? ''));
@@ -191,6 +196,32 @@ final class ChartOfAccountsAction
 
         $this->log($request, 'accounting.account_created', $id, ['account_code' => $code, 'parent_id' => $parentId]);
         return Json::ok($response, $this->accounts->findById($supplierId, $id), 201);
+    }
+
+    /**
+     * Vlastní syntetika: mění strukturu rozvahy a výsledovky, proto ji přes omezený API
+     * token založit nelze (stejně jako upravit syntetiku).
+     *
+     * @param array<string,mixed> $body
+     */
+    private function createSynthetic(Request $request, Response $response, int $supplierId, array $body): Response
+    {
+        if (RequestAuthorization::isRestrictedBearer($request)) {
+            return Json::error($response, 'token_write_forbidden',
+                'Syntetický účet lze přes API token jen číst; přes token se zakládají jen analytické účty.', 403);
+        }
+        $input = array_intersect_key($body, array_flip(['account_code', 'name', 'account_type', 'normal_side', 'tax_deductibility', 'statement_like']));
+        try {
+            $result = $this->synthetics->create($supplierId, $input, $this->userId($request));
+        } catch (\MyInvoice\Service\Accounting\AccountDefinitionException $e) {
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        }
+        $account = $result['account'];
+        $this->log($request, 'accounting.account_created', (int) $account['id'], [
+            'account_code' => $account['account_code'], 'synthetic' => true,
+            'mapped_from' => $result['mapped_from'], 'statement_overrides' => $result['overrides'],
+        ]);
+        return Json::ok($response, $account + ['statement_mapped_from' => $result['mapped_from']], 201);
     }
 
     public function update(Request $request, Response $response, array $args): Response

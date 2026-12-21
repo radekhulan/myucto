@@ -41,9 +41,30 @@ v rámci firmy jedinečný. Nový účet vzniká jako aktivní. Kód účtu už 
 **Jak poznáte, že je hotovo:** Analytika je v seznamu odsazená pod rodičem a lze ji vybrat v zápisech,
 předkontacích a šablonách.
 
-> [!TIP]
-> Novou syntetiku tímto formulářem založit nejde. Pro řízený hromadný přenos slouží import
-> (viz [§ 66.5](#665-krok-za-krokem-import-a-export-osnovy)).
+### Založení vlastní syntetiky
+
+1. Klikněte na **Nová syntetika**.
+2. Zadejte třímístný **Kód** a **Název**. Vlastní syntetiku lze založit v účtových třídách 0 až 6
+   a v podrozvaze 75 až 79.
+3. Zvolte **Typ** podle třídy (například ve třídě 3 aktivum nebo závazek). U aktiv a závazků
+   můžete změnit obvyklou stranu nebo zvolit oboustranný účet, u nákladů daňovou uznatelnost.
+4. V poli **Ve výkazech jako účet** vyberte podobný syntetický účet stejné třídy a typu,
+   například pro nový nákladový účet 519 účet 518.
+5. Klikněte na **Vytvořit**.
+
+Rozvaha a výsledovka podle vyhlášky 500 řadí účty podle trojmístného kódu. Nový účet proto
+převezme zařazení vybraného účtu jako výjimku mapování firmy pro otevřená účetní období.
+Převezme i přiřazení funkce pro výkaz v účelovém členění, pokud ho vybraný účet má. Zařazení
+pak upravíte v `Účetnictví → Mapování účtů do výkazů`. Kód ze směrné osnovy (například chybějící
+417) převezme typ, stranu a zařazení ze šablony. V rámci 504 se účty řadí do výkazů podle
+dvoumístné skupiny, a aplikace proto ověří jen pravidla rámce 504.
+
+**Jak poznáte, že je hotovo:** Aplikace ohlásí „Účet 519 založen, ve výkazech jako účet 518“
+a syntetika je v seznamu. Pod ní pak zakládáte analytiky.
+
+> [!NOTE]
+> Syntetiku přes API token s omezeným rozsahem založit nejde. Hromadný přenos osnovy
+> umožňuje také import (viz [§ 66.5](#665-krok-za-krokem-import-a-export-osnovy)).
 
 ### Založení analytiky přímo z pravidla nebo šablony
 
@@ -221,6 +242,7 @@ identifikátoru účtu jiné firmy nestačí k jeho načtení nebo změně.
 ### 66.8.3 Syntetické a analytické účty
 
 - **Syntetický účet** je zpravidla třímístný účet standardní osnovy, například `311` nebo `501`.
+  Vlastní syntetiku založíte tlačítkem **Nová syntetika**.
 - **Analytický účet** je firemní podúčet syntetiky, například `311.100` nebo `501.200`.
 
 ### 66.8.4 Tečkovaný zápis analytik

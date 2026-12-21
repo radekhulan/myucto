@@ -166,6 +166,66 @@ async function toggleActive(a: ChartAccount) {
   }
 }
 
+// ── Vlastní syntetika ─────────────────────────────────────────────────────
+const CLASS_TYPES: Record<string, ChartAccount['account_type'][]> = {
+  '0': ['asset'], '1': ['asset'], '2': ['asset', 'liability'], '3': ['asset', 'liability'],
+  '4': ['equity', 'liability'], '5': ['expense'], '6': ['revenue'],
+}
+const showSynthetic = ref(false)
+const syntheticError = ref('')
+const syntheticSaving = ref(false)
+const synthetic = reactive({
+  account_code: '', name: '', account_type: '' as ChartAccount['account_type'] | '',
+  normal_side: 'default' as 'default' | 'debit' | 'credit' | 'none',
+  tax_deductibility: 'deductible' as 'deductible' | 'non_deductible', statement_like: '',
+})
+const syntheticOffbalance = computed(() => /^7[5-9]/.test(synthetic.account_code))
+const syntheticTypes = computed<ChartAccount['account_type'][]>(() =>
+  syntheticOffbalance.value ? ['offbalance'] : (CLASS_TYPES[synthetic.account_code.charAt(0)] ?? []))
+const syntheticNeedsMapping = computed(() => framework.value !== 'cz_504' && !syntheticOffbalance.value
+  && /^[0-6]/.test(synthetic.account_code))
+const syntheticLikeOptions = computed(() => accounts.value.filter(a => a.is_synthetic && a.is_active
+  && a.account_code.charAt(0) === synthetic.account_code.charAt(0) && a.account_type === synthetic.account_type))
+watch(syntheticTypes, types => {
+  if (!types.includes(synthetic.account_type as ChartAccount['account_type'])) synthetic.account_type = types[0] ?? ''
+})
+watch(() => [synthetic.account_code.charAt(0), synthetic.account_type], () => {
+  if (!syntheticLikeOptions.value.some(a => a.account_code === synthetic.statement_like)) synthetic.statement_like = ''
+})
+
+function openSynthetic() {
+  syntheticError.value = ''
+  Object.assign(synthetic, { account_code: '', name: '', account_type: '', normal_side: 'default', tax_deductibility: 'deductible', statement_like: '' })
+  showSynthetic.value = true
+}
+
+async function saveSynthetic() {
+  syntheticError.value = ''
+  if (blockDemoMutation()) { showSynthetic.value = false; return }
+  if (!/^\d{3}$/.test(synthetic.account_code)) { syntheticError.value = t('accounting.accounts.synthetic_code_invalid'); return }
+  if (!synthetic.name.trim() || !synthetic.account_type) { syntheticError.value = t('accounting.accounts.code_name_required'); return }
+  syntheticSaving.value = true
+  try {
+    const created = await accountingApi.createSynthetic({
+      account_code: synthetic.account_code,
+      name: synthetic.name.trim(),
+      account_type: synthetic.account_type,
+      ...(synthetic.normal_side === 'default' ? {} : { normal_side: synthetic.normal_side === 'none' ? null : synthetic.normal_side }),
+      ...(synthetic.account_type === 'expense' ? { tax_deductibility: synthetic.tax_deductibility } : {}),
+      ...(synthetic.statement_like ? { statement_like: synthetic.statement_like } : {}),
+    })
+    showSynthetic.value = false
+    toast.success(created.statement_mapped_from
+      ? t('accounting.accounts.synthetic_created_like', { code: created.account_code, like: created.statement_mapped_from })
+      : t('accounting.accounts.synthetic_created', { code: created.account_code }))
+    await load()
+  } catch (e: any) {
+    syntheticError.value = e?.response?.data?.error?.message || t('common.error')
+  } finally {
+    syntheticSaving.value = false
+  }
+}
+
 async function toggleDeductibility(a: ChartAccount) {
   const next = a.tax_deductibility === 'non_deductible' ? 'deductible' : 'non_deductible'
   if (!confirm(t(next === 'non_deductible' ? 'accounting.accounts.non_deductible_confirm' : 'accounting.accounts.deductible_confirm', { code: a.account_code }))) return
@@ -237,6 +297,10 @@ function sideLabel(side: string | null): string {
         <button v-if="auth.canWrite('accounting')" @click="importOpen = true" :class="btnOutline('primary')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.upload" /></svg>
           {{ t('codebookTransfer.import') }}
+        </button>
+        <button v-if="canCreateAccount" type="button" data-test="new-synthetic" @click="openSynthetic()" :class="btnOutline('primary')">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
+          {{ t('accounting.accounts.new_synthetic') }}
         </button>
         <button v-if="canCreateAccount" @click="openCreate()" :class="btnFilled('primary')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
@@ -354,6 +418,66 @@ function sideLabel(side: string | null): string {
                 {{ a.is_active ? t('accounting.accounts.deactivate') : t('accounting.accounts.reactivate') }}
               </button>
             </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: nová syntetika -->
+    <div v-if="showSynthetic" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+      <div class="bg-surface rounded-xl shadow-lg max-w-lg w-full p-5" role="dialog" aria-modal="true" :aria-label="t('accounting.accounts.new_synthetic')">
+        <h3 class="text-lg font-semibold mb-1">{{ t('accounting.accounts.new_synthetic') }}</h3>
+        <p class="text-sm text-neutral-500 mb-3">{{ t('accounting.accounts.synthetic_hint') }}</p>
+        <div class="space-y-3">
+          <div class="grid grid-cols-[7rem_1fr] gap-3">
+            <label class="block text-sm font-medium text-neutral-700">{{ t('accounting.accounts.code') }}
+              <input v-model="synthetic.account_code" data-test="synthetic-code" type="text" inputmode="numeric" maxlength="3" required
+                class="mt-1 w-full h-10 px-3 border border-neutral-300 rounded-md text-sm font-mono" placeholder="519" />
+            </label>
+            <label class="block text-sm font-medium text-neutral-700">{{ t('accounting.accounts.name') }}
+              <input v-model="synthetic.name" data-test="synthetic-name" type="text" required maxlength="190"
+                class="mt-1 w-full h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+            </label>
+          </div>
+          <div v-if="synthetic.account_code.length === 3" class="grid grid-cols-2 gap-3">
+            <label class="block text-sm font-medium text-neutral-700">{{ t('accounting.accounts.type_col') }}
+              <select v-model="synthetic.account_type" data-test="synthetic-type" class="mt-1 w-full h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface"
+                :disabled="syntheticTypes.length < 2">
+                <option v-for="type in syntheticTypes" :key="type" :value="type">{{ typeLabel(type) }}</option>
+              </select>
+            </label>
+            <label v-if="['asset', 'liability', 'offbalance'].includes(synthetic.account_type)" class="block text-sm font-medium text-neutral-700">{{ t('accounting.accounts.normal_side') }}
+              <select v-model="synthetic.normal_side" class="mt-1 w-full h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface">
+                <option value="default">{{ t('accounting.accounts.side_by_type') }}</option>
+                <option value="debit">{{ sideLabel('debit') }}</option>
+                <option value="credit">{{ sideLabel('credit') }}</option>
+                <option value="none">{{ t('accounting.accounts.side_both') }}</option>
+              </select>
+            </label>
+            <label v-if="synthetic.account_type === 'expense'" class="block text-sm font-medium text-neutral-700">{{ t('accounting.accounts.tax_deductibility') }}
+              <select v-model="synthetic.tax_deductibility" data-test="synthetic-tax" class="mt-1 w-full h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface">
+                <option value="deductible">{{ t('accounting.accounts.tax_deductible') }}</option>
+                <option value="non_deductible">{{ t('accounting.accounts.tax_non_deductible') }}</option>
+              </select>
+            </label>
+          </div>
+          <p v-if="synthetic.account_code.length === 3 && !syntheticTypes.length" class="text-sm text-danger-600">{{ t('accounting.accounts.synthetic_class_unsupported') }}</p>
+          <label v-if="syntheticNeedsMapping && syntheticTypes.length" class="block text-sm font-medium text-neutral-700">{{ t('accounting.accounts.statement_like') }}
+            <select v-model="synthetic.statement_like" data-test="synthetic-like" class="mt-1 w-full h-10 px-3 border border-neutral-300 rounded-md text-sm bg-surface">
+              <option value="">{{ t('accounting.accounts.statement_like_pick') }}</option>
+              <option v-for="a in syntheticLikeOptions" :key="a.id" :value="a.account_code">{{ a.account_code }} - {{ a.name }}</option>
+            </select>
+            <span class="mt-1 block text-xs font-normal text-neutral-500">{{ t('accounting.accounts.statement_like_hint') }}
+              <RouterLink :to="{ name: 'accounting-statement-mapping' }" class="text-primary-600 underline">{{ t('accounting.accounts.statement_mapping_link') }}</RouterLink>
+            </span>
+          </label>
+          <div v-if="syntheticError" class="text-sm text-danger-600" role="alert">{{ syntheticError }}</div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" @click="showSynthetic = false" :class="btnOutline('neutral')">{{ t('common.cancel') }}</button>
+            <button type="button" data-test="synthetic-save" :disabled="syntheticSaving" @click="saveSynthetic" :class="btnFilled('primary')">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
+              {{ t('common.create') }}
+            </button>
           </div>
         </div>
       </div>
