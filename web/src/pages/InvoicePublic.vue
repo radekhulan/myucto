@@ -300,7 +300,7 @@ onMounted(async () => {
                 <template v-if="isPaid">
                   <h2 class="text-lg font-semibold text-success-600 mb-1">✓ {{ tt('Uhrazeno', 'Paid') }}</h2>
                   <p class="text-sm text-neutral-600">
-                    {{ inv.payment_method === 'card' ? tt('Platba proběhla kartou online.', 'Paid online by card.')
+                    {{ inv.payment_method === 'card' ? tt('Platba proběhla kartou.', 'Paid by card.')
                       : inv.payment_method === 'cash' ? tt('Platba proběhla v hotovosti.', 'Paid in cash.')
                       : tt('Neplaťte prosím znovu.', 'Please do not pay again.') }}
                     <span v-if="inv.paid_at"> {{ tt('Datum úhrady', 'Paid on') }}: {{ fmtDate(inv.paid_at) }}</span>

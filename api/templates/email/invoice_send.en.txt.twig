@@ -18,7 +18,7 @@ Due date:        {{ invoice.due_date|date('M j, Y') }}
 
 {% if refund_amount is defined and refund_amount is not null %}>>> {% if payment_method == 'cash' %}{% if is_paid %}Paid out in cash.{% else %}We will pay the amount out to you in cash.{% endif %}{% elseif is_paid %}The amount has been refunded to you by bank transfer.{% else %}We will refund the amount by bank transfer under variable symbol {{ payment_varsymbol|default(invoice.varsymbol) }}.{% endif %}
 
-{% elseif is_paid %}>>> This invoice has been paid{% if payment_method == 'card' %} online by card — please do not pay again{% elseif payment_method == 'cash' %} in cash{% else %} — please do not pay again{% endif %}.
+{% elseif is_paid %}>>> This invoice has been paid{% if payment_method == 'card' %} by card — please do not pay again{% elseif payment_method == 'cash' %} in cash{% else %} — please do not pay again{% endif %}.
 
 {% elseif payment_method == 'card' %}>>> Card payment. Bank transfer and QR code are not used.
 
