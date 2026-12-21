@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Config\RuntimePaths;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\DimensionAssignmentRepository;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
+use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Anonymization\MembershipCloneScrubber;
 use MyInvoice\Service\Document\JournalAttachmentStorage;
 use PDO;
@@ -323,6 +324,7 @@ final class ArchiveRestoreService
     public function __construct(
         private readonly Connection $db,
         private readonly LoggerInterface $logger,
+        private readonly ActivityLogger $activity,
     ) {}
 
     /**
@@ -565,6 +567,12 @@ final class ArchiveRestoreService
                 throw new RestoreException('unbalanced', 'Kontrola Σ MD = Σ D po obnově selhala (' . $detail . ').');
             }
 
+            if (!empty($this->maps['journal_entries'])) {
+                $this->activity->logEntities('journal.restored', null, 'journal_entry', array_values($this->maps['journal_entries']), [
+                    'source_supplier_id' => $oldSupplierId,
+                    'journal_sha256' => $tables['journal_entries']['sha256'],
+                ], $newSupplierId);
+            }
             if ($ownTx) {
                 $pdo->commit();
             }

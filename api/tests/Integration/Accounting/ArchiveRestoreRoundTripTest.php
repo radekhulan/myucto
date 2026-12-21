@@ -632,6 +632,15 @@ final class ArchiveRestoreRoundTripTest extends TestCase
         $target = (int) $this->restore->restore($path)['new_supplier_id'];
         $this->cleanupSuppliers[] = $target;
         self::assertTrue(\MyInvoice\Service\Stock\StockAccountingMethod::isA($pdo, $target, $date));
+        $audit = $pdo->prepare("SELECT e.id, COUNT(a.id) AS events FROM journal_entries e
+            LEFT JOIN activity_log a ON a.supplier_id = e.supplier_id AND a.entity_type = 'journal_entry' AND a.entity_id = e.id
+              AND a.action = 'journal.restored' AND JSON_VALUE(a.payload, '$.source_supplier_id') = ?
+              AND CHAR_LENGTH(JSON_VALUE(a.payload, '$.journal_sha256')) = 64
+            WHERE e.supplier_id = ? AND e.posted_at IS NOT NULL GROUP BY e.id");
+        $audit->execute([$sid, $target]);
+        $events = $audit->fetchAll(PDO::FETCH_KEY_PAIR);
+        self::assertNotEmpty($events);
+        self::assertSame([1], array_values(array_unique(array_map('intval', $events))));
         $stmt = $pdo->prepare("SELECT d.id, d.accounting_purpose, d.accounting_revision, j.new_amount
             FROM stock_documents d JOIN stock_accounting_adjustments j ON j.supplier_id = d.supplier_id AND j.document_id = d.id
             JOIN journal_entries e ON e.id = d.journal_entry_id AND e.supplier_id = d.supplier_id AND e.source_id = d.id AND e.source_type = 'stock'
