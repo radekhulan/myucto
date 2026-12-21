@@ -127,6 +127,7 @@ final class PreFinalizeCheckService
         $checks[] = $this->checkExpenseModeTransition((array) ($computation['warnings'] ?? []));
         $checks[] = $this->checkLossAllocation($podklady);
         if ($type === 'po') {
+            $checks[] = $this->checkDeductionDeadline($supplierId, $startsOn, (array) ($computation['result']['deductions'] ?? []));
             $checks[] = $this->checkLegalForm($podklady);
             $checks[] = $this->checkCorporateSigner($supplierId);
         }
@@ -690,6 +691,16 @@ final class PreFinalizeCheckService
             'ok' => false,
             'value' => ['code' => (string) ($problem['code'] ?? ''), 'message' => (string) ($problem['message'] ?? '')],
         ];
+    }
+
+    /** Nároky z tabulky F po lhůtě § 34 odst. 4 ZDP ({@see DppoDeductionAppendix::expired}). */
+    private function checkDeductionDeadline(int $supplierId, string $startsOn, array $deductions): array
+    {
+        if (empty($deductions['rnd_periods']) && empty($deductions['education_periods'])) {
+            return ['key' => 'deduction_deadline', 'severity' => 'info', 'ok' => true, 'na' => true, 'value' => null];
+        }
+        $issues = DppoDeductionAppendix::expired($deductions, $startsOn, $this->periods->listForTenant($supplierId));
+        return ['key' => 'deduction_deadline', 'severity' => self::BLOCKING, 'ok' => $issues === [], 'value' => ['issues' => $issues]];
     }
 
     /**

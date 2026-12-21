@@ -231,6 +231,8 @@ export interface AssetSummary {
   tax_residual: number
   acc_residual: number
   accumulated_depreciation: number
+  /** Daňová ZC pro přiznání u vyřazeného vozidla M1 s přerušením (§ 30g odst. 3), jinak null. */
+  disposal_tax_residual?: number | null
 }
 
 export interface DepreciationPlan {

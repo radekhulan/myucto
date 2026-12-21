@@ -28,7 +28,7 @@ final class MoneyS3BatchUploads
     public const MAX_ACTIVE_UPLOADS = 100;
 
     /** Podané přiznání (XML) — jednotky kB, strop proti omylu. */
-    public const MAX_FILING_BYTES = 5 * 1024 * 1024;
+    public const MAX_FILING_BYTES = \MyInvoice\Service\Tax\Return\DppoEpoXmlParser::MAX_XML_BYTES;
 
     private static ?ChunkedUploadStore $store = null;
 

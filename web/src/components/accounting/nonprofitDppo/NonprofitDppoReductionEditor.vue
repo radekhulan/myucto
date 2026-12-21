@@ -5,7 +5,7 @@ import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { formInput as input, formLabel, formTextarea as textarea } from '@/components/ui/formStyles'
 import { nonprofitDppoApi as api } from '@/api/nonprofitDppo'
 import type { NonprofitDppoState } from '@/api/nonprofitDppoTypes'
-const props = defineProps<{ supplier: number; state: NonprofitDppoState; canEdit: boolean }>()
+const props = defineProps<{ supplier: number; state: NonprofitDppoState; canEdit: boolean; nextPeriodMissing?: boolean }>()
 const emit = defineEmits<{ updated: [state: NonprofitDppoState] }>()
 const { t } = useI18n()
 const reduction = ref(''), evidence = ref(''), busy = ref(false), uncertain = ref(false), error = ref('')
@@ -34,6 +34,7 @@ const actions = computed<ActionItem[]>(() => [{ key: 'save-reduction', label: t(
  <section class="space-y-3 rounded border p-4">
   <h3 class="font-semibold">{{ t('nonprofitDppo.reduction') }}</h3><p class="text-sm text-neutral-500">{{ t('nonprofitDppo.reductionHelp') }}</p><p v-if="error" role="alert" class="text-danger">{{ error }}</p>
   <fieldset :disabled="!editable || busy || uncertain" class="grid gap-3 sm:grid-cols-2"><label :class="formLabel">{{ t('nonprofitDppo.reductionAmount') }}<input v-model="reduction" data-field="reduction" inputmode="numeric" :class="input" /></label><label :class="formLabel">{{ t('nonprofitDppo.reductionEvidence') }}<textarea v-model="evidence" data-field="reduction-evidence" :class="textarea" /></label></fieldset>
+  <p v-if="nextPeriodMissing && Number(reduction) > 0" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="reduction-next-period">{{ t('nonprofitDppo.reductionNextPeriod') }}</p>
   <ActionBar :actions="actions" />
  </section>
 </template>

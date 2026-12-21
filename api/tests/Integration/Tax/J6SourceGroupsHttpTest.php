@@ -405,6 +405,10 @@ final class J6SourceGroupsHttpTest extends TestCase
         $bank = ['title' => 'bank_interest', 'evidence' => 'Syntetický výpis', 'facts' => ['domestic_bank_account' => true, 'foundation_endowment' => false]];
         [$status, $body] = $this->check($path, $revision, $interest, $bank, null, $ids($interest));
         self::assertSame([422, 'nonprofit_tax_group_template_per_row', 'facts.gross_interest_cents'], [$status, $body['error']['code'], $body['error']['field'] ?? null]);
+        // Úrok z veřejné sbírky je osvobozený, údaj na řádek nepotřebuje.
+        $collection = ['facts' => $bank['facts'] + ['public_collection' => true, 'public_collection_purpose' => true]] + $bank;
+        [$status, $body] = $this->check($path, $revision, $interest, $collection, null, $ids($interest));
+        self::assertSame([200, 0], [$status, $body['refused'] ?? null], json_encode($body));
         $bank['facts'] = ['domestic_bank_account' => true, 'foundation_endowment' => true, 'foundation_purpose_only' => true];
         [$status, $body] = $this->check($path, $revision, $interest, $bank, null, $ids($interest));
         self::assertSame([200, 0], [$status, $body['refused']], json_encode($body));

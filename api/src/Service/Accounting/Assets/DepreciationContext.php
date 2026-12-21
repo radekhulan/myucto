@@ -46,6 +46,44 @@ final class DepreciationContext
                 + $this->openingTaxYears);
     }
 
+    /** Vozidlo M1 v režimu § 30e až 30g ZDP: vstupní cena včetně TZ nad limitem, bez výjimky § 30g odst. 6. */
+    public function isLimitedM1Vehicle(float $limit): bool
+    {
+        if (!$this->isM1Vehicle || $this->m1LimitException) {
+            return false;
+        }
+        $total = $this->inputPrice;
+        foreach ($this->improvements as $improvement) {
+            if ($this->disposalDate === null || (string) $improvement['completed_on'] <= $this->disposalDate) {
+                $total += (float) $improvement['amount'];
+            }
+        }
+        return round($total, 2) > $limit;
+    }
+
+    /** První zdaňovací období, za které karta nemá daňový odpis (přerušení § 26 odst. 8 nebo nulový odpis). */
+    public function firstInterruptedTaxYear(): ?int
+    {
+        $years = [];
+        foreach ($this->confirmedEntries as $entry) {
+            if (($entry['kind'] ?? '') === 'tax' && (!empty($entry['is_paused']) || (float) $entry['full_amount'] < 0.005)) {
+                $years[] = (int) $entry['fiscal_year'];
+            }
+        }
+        return $years === [] ? null : min($years);
+    }
+
+    /** Stejná karta, jako by od daného roku nebyl potvrzený žádný daňový odpis. */
+    public function withoutTaxEntriesFrom(int $fiscalYear): self
+    {
+        return new self(...array_replace(get_object_vars($this), [
+            'confirmedEntries' => array_values(array_filter(
+                $this->confirmedEntries,
+                static fn (array $entry): bool => ($entry['kind'] ?? '') !== 'tax' || (int) $entry['fiscal_year'] < $fiscalYear,
+            )),
+        ]));
+    }
+
     /** Jediný převod normalizované cílové karty do výpočetního kontextu. */
     public static function fromAsset(array $asset, FiscalCalendar $calendar, array $improvements = [], array $confirmed = []): self
     {

@@ -10,7 +10,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Tax\Nonprofit\{NonprofitDppoAcceptanceService,NonprofitLegalProfileService,NonprofitTaxSavingsService,NonprofitDppoReadiness,NonprofitTaxAssessmentException};
-use MyInvoice\Service\Tax\Return\{AccountingDecreeService,Dppo504CapabilityService,TaxReturnException};
+use MyInvoice\Service\Tax\Return\{AccountingDecreeService,Dppo504CapabilityService,EpoFormPeriods,TaxReturnException};
 use MyInvoice\Infrastructure\Database\Connection;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -43,29 +43,31 @@ final class NonprofitDppoAction
     }
     public function acceptance(Request $q,Response $r,array $args=[]):Response
     {
-        return$this->handle($q,$r,false,fn(int$s):array=>$this->acceptanceView($q,$s));
+        return$this->handle($q,$r,false,fn(int$s):array=>$this->acceptanceView($q,$s,$this->formCode($q->getQueryParams())));
     }
     public function changeAcceptance(Request $q,Response $r,array $args):Response
     {
         return$this->handle($q,$r,true,function(int$s)use($q,$args):array{
             if(!RequestAuthorization::canAcceptNonprofitDppoCalculation($q))throw new TaxReturnException('nonprofit_dppo_acceptance_forbidden','Akceptaci výpočtu DPPO 504 smí měnit jen správce firmy.',403);
-            $b=$this->body($q);$this->fields($b,['confirmed','verification_reference','reason','idempotency_key','expected_head_id']);
+            $b=$this->body($q);$this->fields($b,['confirmed','verification_reference','reason','idempotency_key','expected_head_id','form_code']);
             $operation=(string)($args['operation']??'');if(!in_array($operation,[NonprofitDppoAcceptanceService::ACCEPT,NonprofitDppoAcceptanceService::REVOKE],true))$this->invalid();
             $expected=$b['expected_head_id']??null;if($expected!==null&&(!is_int($expected)||$expected<=0))$this->invalid();
             if(array_key_exists('confirmed',$b)&&!is_bool($b['confirmed']))$this->invalid();
             $reference=$b['verification_reference']??'';if(!is_string($reference))$this->invalid();
-            $this->acceptances->change($s,$operation,($b['confirmed']??false)===true,$reference,$this->text($b,'reason'),$this->text($b,'idempotency_key'),$expected,$this->userId($q)??0);
-            return$this->acceptanceView($q,$s);
+            $formCode=$this->formCode($b);
+            $this->acceptances->change($s,$operation,($b['confirmed']??false)===true,$reference,$this->text($b,'reason'),$this->text($b,'idempotency_key'),$expected,$this->userId($q)??0,$formCode);
+            return$this->acceptanceView($q,$s,$formCode);
         });
     }
-    private function acceptanceView(Request $q,int $s):array
+    private function acceptanceView(Request $q,int $s,string $formCode):array
     {
-        return$this->acceptances->state($s)+['history'=>$this->acceptances->history($s,20),
+        return$this->acceptances->state($s,$formCode)+['history'=>$this->acceptances->history($s,20,$formCode),
             'can_change'=>RequestAuthorization::actsAsSession($q)&&RequestAuthorization::canAcceptNonprofitDppoCalculation($q)];
     }
     private function profileCapabilities(Request $q,int $s,array $period,bool $gather):array
     {
-        $accepted=$this->acceptances->isAccepted($s);
+        $formCode=EpoFormPeriods::dppoFormCode($period['starts_on'],'A',$period['ends_on']);
+        $accepted=$formCode!==null&&$this->acceptances->isAccepted($s,$formCode);
         $operations=(new Dppo504CapabilityService())->capabilities($period['starts_on'],$period['ends_on'],'A',$accepted);
         $manifest=$operations['manifest'];unset($operations['manifest']);
         $caps=$this->capabilities($q)+['native_dppo'=>false,'calculation_ready'=>$gather?false:null,'readiness_checked'=>$gather,'filing_ready'=>false,
@@ -120,6 +122,12 @@ final class NonprofitDppoAction
     {$b=$q->getParsedBody();if(!is_array($b))$this->invalid();return$b;}
     private function fields(array $b,array $allowed):void
     {if(array_diff(array_keys($b),$allowed)!==[])$this->invalid();}
+    private function formCode(array $input): string
+    {
+        $formCode = $input['form_code'] ?? 'dppdp9';
+        if (!in_array($formCode, ['dppdp9', 'dppd10'], true)) $this->invalid();
+        return $formCode;
+    }
     private function text(array $b,string $key):string
     {if(!is_string($b[$key]??null))$this->invalid();return$b[$key];}
     private function id(array $a,string $key):int

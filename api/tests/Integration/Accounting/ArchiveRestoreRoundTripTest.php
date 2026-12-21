@@ -549,6 +549,67 @@ final class ArchiveRestoreRoundTripTest extends TestCase
         self::assertSame(\MyInvoice\Service\Accounting\Closing\ClosingSourceId::openingProfitDistribution($newPeriod), (int) $stmt->fetchColumn());
     }
 
+    /** PDF závěrky je binární sloupec; obnova ho musí vrátit bajt po bajtu a dávka se nesmí hromadit v paměti. */
+    public function testStatementPdfSurvivesArchiveRoundTrip(): void
+    {
+        $pdfs = [];
+        $insert = $this->db->pdo()->prepare("INSERT INTO income_tax_returns (supplier_id, year, taxpayer_type, inputs, statement_pdf)
+            VALUES (?, ?, 'po', '{}', ?)");
+        foreach (range(1, 6) as $i) {
+            $pdf = "%PDF-1.7\n%\xE2\xE3\xCF\xD3\n" . random_bytes(8 * 1024 * 1024) . "\n%%EOF\n";
+            $insert->execute([$this->supplierId, self::YEAR - $i, $pdf]);
+            $pdfs[self::YEAR - $i] = hash('sha256', $pdf);
+        }
+        $insert->execute([$this->supplierId, self::YEAR, null]);
+        unset($pdf);
+
+        gc_collect_cycles();
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $meta = $this->archive->export($this->supplierId, $this->userId);
+        self::assertLessThan(60 * 1024 * 1024, memory_get_peak_usage() - $before, 'Export nesmí držet všechna PDF najednou.');
+
+        $zip = $this->archive->filePath($this->supplierId, $meta);
+        $this->tempFiles[] = $zip;
+        $newSupplier = (int) $this->restore->restore($zip)['new_supplier_id'];
+        $this->cleanupSuppliers[] = $newSupplier;
+
+        $stmt = $this->db->pdo()->prepare('SELECT year, SHA2(statement_pdf, 256) FROM income_tax_returns
+            WHERE supplier_id = ? AND statement_pdf IS NOT NULL ORDER BY year DESC');
+        $stmt->execute([$newSupplier]);
+        self::assertSame($pdfs, $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
+    }
+
+    /** Archivy z doby před kódováním binárních sloupců mají v řádcích jen prosté hodnoty. */
+    public function testArchiveWithPlainRowsStillRestores(): void
+    {
+        $inputs = '{"note":"Příliš žluťoučký kůň"}';
+        $this->db->pdo()->prepare("INSERT INTO income_tax_returns (supplier_id, year, taxpayer_type, inputs) VALUES (?, ?, 'po', ?)")
+            ->execute([$this->supplierId, self::YEAR, $inputs]);
+        $meta = $this->archive->export($this->supplierId, $this->userId);
+        $path = $this->archive->filePath($this->supplierId, $meta);
+        $this->tempFiles[] = $path;
+
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($path));
+        $rows = (string) $zip->getFromName('income_tax_returns.jsonl');
+        self::assertStringNotContainsString('__myucto_binary', $rows);
+        $row = json_decode(trim($rows), true);
+        unset($row['statement_pdf']);
+        $rows = json_encode($row, JSON_UNESCAPED_UNICODE) . "\n";
+        $manifest = json_decode((string) $zip->getFromName('manifest.json'), true);
+        $manifest['tables']['income_tax_returns'] = ['rows' => 1, 'sha256' => hash('sha256', $rows)];
+        $zip->addFromString('income_tax_returns.jsonl', $rows);
+        $zip->addFromString('manifest.json', (string) json_encode($manifest, JSON_UNESCAPED_UNICODE));
+        self::assertTrue($zip->close());
+
+        $newSupplier = (int) $this->restore->restore($path)['new_supplier_id'];
+        $this->cleanupSuppliers[] = $newSupplier;
+        $stmt = $this->db->pdo()->prepare('SELECT inputs, statement_pdf FROM income_tax_returns WHERE supplier_id = ?');
+        $stmt->execute([$newSupplier]);
+        self::assertSame(['inputs' => $inputs, 'statement_pdf' => null], $stmt->fetch(PDO::FETCH_ASSOC));
+    }
+
     public function testProvisionSourceAndClosingStateSurviveArchiveRoundTrip(): void
     {
         $invoice = $this->saleInvoice('TEST-PROVISION', $this->client(), 50000);

@@ -10,6 +10,7 @@ use MyInvoice\Service\Accounting\Closing\ClosingException;
 use MyInvoice\Service\Accounting\Dimension\SharedDimensionReferences;
 use MyInvoice\Service\Backup\BackupZipPermissions;
 use MyInvoice\Service\Document\JournalAttachmentStorage;
+use MyInvoice\Service\Export\Instance\InstanceExportBinaryCodec;
 use PDO;
 use Psr\Log\LoggerInterface;
 
@@ -207,6 +208,9 @@ final class ArchiveService
         'bank_statements' => ['file_content', 'pdf_content'],
         'product_variants' => ['option_signature'],
     ];
+
+    /** Tabulky s velkými řádky (PDF závěrky) se čtou po menších dávkách. */
+    private const BATCH_ROWS = ['income_tax_returns' => 1];
 
     /**
      * Citlivé sloupce tabulky `supplier`, které se do přenositelného archivu NEexportují
@@ -584,6 +588,7 @@ final class ArchiveService
         }
         $hash = hash_init('sha256');
         $rows = 0;
+        $limit = self::BATCH_ROWS[$table] ?? 1000;
         try {
             $partitions = [null];
             if (($spec['partition'] ?? null) !== null) {
@@ -607,16 +612,16 @@ final class ArchiveService
                         [$after, $afterParams] = $lastKey === null ? ['', []] : self::keysetAfter($keyset, $lastKey);
                         $sql = 'SELECT ' . $columns . ' FROM ' . $table . ' WHERE ' . $where
                             . ($after !== '' ? ' AND ' . $after : '')
-                            . ' ORDER BY ' . $spec['order'] . ' LIMIT 1000';
+                            . ' ORDER BY ' . $spec['order'] . ' LIMIT ' . $limit;
                         $params = array_merge($baseParams, $afterParams);
                     } elseif ($spec['pk'] !== null) {
                         $sql = 'SELECT ' . $columns . ' FROM ' . $table . ' WHERE ' . $where
                             . ($lastId !== null ? ' AND ' . $spec['pk'] . ' > ?' : '')
-                            . ' ORDER BY ' . $spec['pk'] . ' LIMIT 1000';
+                            . ' ORDER BY ' . $spec['pk'] . ' LIMIT ' . $limit;
                         $params = $lastId !== null ? array_merge($baseParams, [$lastId]) : $baseParams;
                     } else {
                         $sql = 'SELECT ' . $columns . ' FROM ' . $table . ' WHERE ' . $where
-                            . ' ORDER BY ' . $spec['order'] . ' LIMIT 1000 OFFSET ' . $offset;
+                            . ' ORDER BY ' . $spec['order'] . ' LIMIT ' . $limit . ' OFFSET ' . $offset;
                         $params = $baseParams;
                     }
                     $stmt = $pdo->prepare($sql);
@@ -626,7 +631,7 @@ final class ArchiveService
                         break;
                     }
                     foreach ($batch as $row) {
-                        $line = json_encode($row, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PRESERVE_ZERO_FRACTION);
+                        $line = json_encode(InstanceExportBinaryCodec::encodeRow($row), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PRESERVE_ZERO_FRACTION);
                         if ($line === false) {
                             throw new \RuntimeException('JSON encode selhal pro ' . $table . ' (řádek ' . ($rows + 1) . ').');
                         }
@@ -642,7 +647,7 @@ final class ArchiveService
                     } else {
                         $offset += count($batch);
                     }
-                    if (count($batch) < 1000) {
+                    if (count($batch) < $limit) {
                         break;
                     }
                 }

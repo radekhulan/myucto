@@ -24,10 +24,10 @@ final class NonprofitDppoAcceptanceService
     public function __construct(private readonly Connection $db) {}
 
     /** Aktuální stav akceptace firmy bez zámků. */
-    public function state(int $supplierId): array
+    public function state(int $supplierId, string $formCode = 'dppdp9'): array
     {
-        $head = $this->head($supplierId, false);
-        $expected = $this->expectedBinding();
+        $expected = $this->expectedBinding($formCode);
+        $head = $this->head($supplierId, false, $formCode);
         $accepted = $head !== null && $head['status'] === 'accepted' && $this->matches($head, $expected);
         return [
             'accepted' => $accepted,
@@ -37,25 +37,25 @@ final class NonprofitDppoAcceptanceService
         ];
     }
 
-    public function isAccepted(int $supplierId): bool
+    public function isAccepted(int $supplierId, string $formCode = 'dppdp9'): bool
     {
-        return $this->state($supplierId)['accepted'];
+        return $this->state($supplierId, $formCode)['accepted'];
     }
 
-    public function assertAccepted(int $supplierId): void
+    public function assertAccepted(int $supplierId, string $formCode = 'dppdp9'): void
     {
-        if (!$this->isAccepted($supplierId)) {
+        if (!$this->isAccepted($supplierId, $formCode)) {
             throw new TaxReturnException('nonprofit_dppo_calculation_not_accepted',
                 'Finalizace, XML a podání DPPO 504 vyžadují výslovnou akceptaci výpočtu správcem firmy pro aktuální verzi pravidel a formuláře.', 409);
         }
     }
 
-    public function history(int $supplierId, int $limit = 50): array
+    public function history(int $supplierId, int $limit = 50, string $formCode = 'dppdp9'): array
     {
         if ($limit < 1 || $limit > 100) throw new \InvalidArgumentException('Acceptance history limit is invalid.');
         $stmt = $this->db->pdo()->prepare('SELECT * FROM nonprofit_dppo_acceptances
-            WHERE supplier_id=? ORDER BY revision_no DESC LIMIT ' . $limit);
-        $stmt->execute([$supplierId]);
+            WHERE supplier_id=? AND form_code=? ORDER BY revision_no DESC LIMIT ' . $limit);
+        $stmt->execute([$supplierId, $formCode]);
         return array_map($this->decode(...), $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
@@ -64,7 +64,7 @@ final class NonprofitDppoAcceptanceService
      * RequestAuthorization; služba vynucuje výslovné potvrzení, odkaz na ověření a CAS hlavy.
      */
     public function change(int $supplierId, string $operation, bool $confirmed, string $verificationReference,
-        string $reason, string $idempotencyKey, ?int $expectedHeadId, int $actor): array
+        string $reason, string $idempotencyKey, ?int $expectedHeadId, int $actor, string $formCode = 'dppdp9'): array
     {
         if (!in_array($operation, [self::ACCEPT, self::REVOKE], true)) throw new \InvalidArgumentException('Unknown acceptance operation.');
         $verificationReference = trim($verificationReference);
@@ -78,7 +78,7 @@ final class NonprofitDppoAcceptanceService
             throw new TaxReturnException('nonprofit_dppo_acceptance_confirmation_required',
                 'Akceptace výpočtu vyžaduje výslovné potvrzení a odkaz na provedené ověření.', 422);
         }
-        $binding = $this->expectedBinding();
+        $binding = $this->expectedBinding($formCode);
         $requestHash = NonprofitTaxRules::hash(['operation' => $operation, 'supplier_id' => $supplierId,
             'binding' => $binding, 'verification_reference' => $verificationReference, 'reason' => $reason,
             'expected_head_id' => $expectedHeadId, 'actor' => $actor, 'idempotency_key' => $idempotencyKey]);
@@ -98,7 +98,7 @@ final class NonprofitDppoAcceptanceService
                 }
                 $result = $this->decode($row);
             } else {
-                $head = $this->head($supplierId, true);
+                $head = $this->head($supplierId, true, $formCode);
                 if (($head['id'] ?? null) !== $expectedHeadId) {
                     throw new TaxReturnException('nonprofit_dppo_acceptance_changed', 'Stav akceptace se mezitím změnil. Načtěte jej znovu.', 409);
                 }
@@ -109,11 +109,12 @@ final class NonprofitDppoAcceptanceService
                     (supplier_id,revision_no,previous_id,status,ruleset,form_code,form_version,xsd_sha256,
                      verification_reference,reason,idempotency_key,request_hash,created_by)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)');
-                $insert->execute([$supplierId, ($head['revision_no'] ?? 0) + 1, $head['id'] ?? null,
+                $latest = $this->head($supplierId, true);
+                $insert->execute([$supplierId, ($latest['revision_no'] ?? 0) + 1, $head['id'] ?? null,
                     $operation === self::ACCEPT ? 'accepted' : 'revoked', $binding['ruleset'], $binding['form_code'],
                     $binding['form_version'], $binding['xsd_sha256'], $verificationReference, $reason,
                     $idempotencyKey, $requestHash, $actor]);
-                $result = $this->head($supplierId, true);
+                $result = $this->head($supplierId, true, $formCode);
             }
             if ($owned) $pdo->commit();
             return $result;
@@ -124,9 +125,13 @@ final class NonprofitDppoAcceptanceService
     }
 
     /** Verze, ke které se akceptace váže: právní pravidla DPPO 504 a připnutý formulář. */
-    public function expectedBinding(): array
+    public function expectedBinding(string $formCode = 'dppdp9'): array
     {
-        $manifest = (new Dppo504CapabilityService())->manifest();
+        try {
+            $manifest = (new Dppo504CapabilityService())->manifest($formCode);
+        } catch (\InvalidArgumentException) {
+            $this->invalid();
+        }
         return ['ruleset' => NonprofitDppoLegalRules::VERSION, 'form_code' => $manifest['form_code'],
             'form_version' => $manifest['form_version'], 'xsd_sha256' => $manifest['xsd_sha256']];
     }
@@ -139,11 +144,12 @@ final class NonprofitDppoAcceptanceService
         return true;
     }
 
-    private function head(int $supplierId, bool $currentRead): ?array
+    private function head(int $supplierId, bool $currentRead, ?string $formCode = null): ?array
     {
         $stmt = $this->db->pdo()->prepare('SELECT * FROM nonprofit_dppo_acceptances
-            WHERE supplier_id=? ORDER BY revision_no DESC LIMIT 1' . ($currentRead ? ' FOR UPDATE' : ''));
-        $stmt->execute([$supplierId]);
+            WHERE supplier_id=?' . ($formCode === null ? '' : ' AND form_code=?')
+            . ' ORDER BY revision_no DESC LIMIT 1' . ($currentRead ? ' FOR UPDATE' : ''));
+        $stmt->execute($formCode === null ? [$supplierId] : [$supplierId, $formCode]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row === false ? null : $this->decode($row);
     }

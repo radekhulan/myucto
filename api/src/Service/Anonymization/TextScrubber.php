@@ -72,6 +72,11 @@ final class TextScrubber
         if ($text === '' || preg_match('/[\p{L}\p{N}]/u', $text) !== 1) {
             return $text;
         }
+        if (str_contains($text, 'PP_OPISPUV')) {
+            $text = preg_replace_callback('~(<PredepsanaPriloha\b[^>]*\bkod=["\']PP_OPISPUV["\'][^>]*>)[^<]*</PredepsanaPriloha>~i',
+                static fn (array $match): string => $match[1] . base64_encode(PlaceholderFiles::pdf()) . '</PredepsanaPriloha>', $text)
+                ?? throw new \RuntimeException('Nelze anonymizovat přílohu závěrky.');
+        }
         $text = $this->pseudonymizer->dictionary()->apply($text);
 
         $result = preg_replace_callback(self::PATTERN, function (array $m): string {

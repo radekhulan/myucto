@@ -517,7 +517,23 @@ export interface ExternalVatFilingResult {
   declared: ExternalVatDeclaredResult[]
 }
 
+export type EpoXmlCheck = {
+  status: 'passed' | 'failed' | 'unsupported' | 'invalid_xml'
+  code: string | null
+  errors: string[]
+  title?: string
+  version?: string
+  date?: string
+}
+
 export const epoSubmissionsApi = {
+  checkXml: (file: File) => {
+    const data = new FormData()
+    data.append('file', file, file.name)
+    return api.post<EpoXmlCheck>('/reports/submissions/check-xml', data, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then(r => r.data)
+  },
   list: (params: TaxSubmissionListParams = {}) =>
     api.get<TaxSubmissionListResponse>('/reports/submissions', {
       params: {

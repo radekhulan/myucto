@@ -12,6 +12,7 @@ use MyInvoice\Service\Auth\SecretEncryption;
 use MyInvoice\Service\Report\TaxSubmissionArchiver;
 use MyInvoice\Service\Report\TaxSubmissionFilename;
 use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
+use MyInvoice\Service\Xml\SafeXmlLoader;
 
 final class EpoDirectSubmissionService
 {
@@ -1818,12 +1819,7 @@ final class EpoDirectSubmissionService
 
     private function loadXml(string $xml): ?\DOMDocument
     {
-        libxml_use_internal_errors(true);
-        $dom = new \DOMDocument();
-        $ok = $dom->loadXML($xml, LIBXML_NONET | LIBXML_NOBLANKS);
-        libxml_clear_errors();
-        libxml_use_internal_errors(false);
-        return $ok ? $dom : null;
+        return SafeXmlLoader::tryLoad($xml);
     }
 
     private function decryptBinaryPayload(

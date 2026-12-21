@@ -22,13 +22,14 @@ namespace MyInvoice\Service\Tax\Return;
  *         příjmy z prodeje §24/2/w + add-back PHM při paušálu na dopravu §24/2/zt)
  *   ř.50  účetní odpisy převyšující daňové (zvýšení základu)
  *   ř.62  ostatní částky zvyšující základ §23 (ruční mimo paušál dopravy)
- *   ř.112 doplňková informace k §23/3 písm. c) — např. paušální výdaj na dopravu (§24/2/zt),
- *         rozpoznáno dle textu ruční snižující položky (klíčová slova „paušál" + „doprav")
+ *   ř.65/165 kurzové rozdíly v režimu vylučování (§23i, období od 1. 1. 2024)
+ *   ř.112 částky podle §23/3 písm. c) — rozpuštění nedaňových rezerv a OP
  *   ř.150 daňové odpisy převyšující účetní (snížení základu)
  *   ř.160 daňové výdaje převyšující účetní náklady §24 (daňová ZC vyřazení převyšující účetní)
- *   ř.162 ostatní částky snižující základ §23 (ruční mimo paušál dopravy)
- *   ř.170 souhrn částek snižujících výsledek hospodaření (ř. 101–165 mezisoučet: ř.150+ř.160+ř.162+ř.112)
+ *   ř.162 ostatní částky snižující základ §23 (ruční, včetně paušálu na dopravu §24/2/zt)
+ *   ř.170 souhrn částek snižujících výsledek hospodaření (ř. 100–165)
  *   ř.200 základ daně (mezisoučet; může být záporný = daňová ztráta)
+ *   ř.210 zahraniční příjmy s metodou vynětí; ř.220 = 200 − 201 − 210
  *   ř.230 odečet ztráty minulých let §34
  *   ř.250 základ snížený o ztrátu
  *   ř.260 odečet darů §20/8 (cap % ze základu)
@@ -36,8 +37,10 @@ namespace MyInvoice\Service\Tax\Return;
  *   ř.290 daň = základ × sazba §21
  *   ř.300 slevy na dani §35 (zaměstnanci se ZP)
  *   ř.310 daň po slevách
- *   ř.340 celková daňová povinnost
- *   ř.360 poslední známá daň pro zálohy §38a
+ *   ř.320 zápočet daně zaplacené v zahraničí (§38f); ř.330 = 310 − 320
+ *   ř.331–335 samostatný základ daně a daň z něj (§20b, §21/4)
+ *   ř.340 celková daňová povinnost (330 + 335)
+ *   ř.360 poslední známá daň pro zálohy §38a (ř. 330)
  *   V.    zálohy na další období §38a (prahy 30/150 tis.)
  */
 final class DppoReturnCalculator
@@ -47,19 +50,27 @@ final class DppoReturnCalculator
      *
      * Zavedeno proto, že se paušál dosud poznával jen podle TEXTU položky. Heuristika
      * je nespolehlivá v obou směrech a nezařazená položka se tiše vykázala na obecném
-     * ř. 62/162 místo ř. 40/112 — přiznání tím nemá špatný základ daně, ale špatně
-     * vyplněné řádky, čehož si nikdo nevšimne.
+     * ř. 62 místo ř. 40 — přiznání tím nemá špatný základ daně, ale špatně
+     * vyplněné řádky, čehož si nikdo nevšimne. Paušál sám patří na ř. 162; položka
+     * s řádkem 112 (převzaté podání) na něm zůstane.
      */
     public const KIND_FLAT_RATE_TRAVEL = 'flat_rate_travel';
 
+    /** Daň, která se podle § 38b ZDP neplatí (v Kč). */
+    private const MINIMUM_TAX = 200;
+
     /** Řádky, na které lze ruční zvyšující položku zařadit (`line`); bez něj ř. 62. */
-    public const INCREASE_ITEM_LINES = [20, 30, 40, 61, 62];
+    public const INCREASE_ITEM_LINES = [20, 30, 40, 61, 62, 65];
 
     /** Řádky, na které lze ruční snižující položku zařadit (`line`); bez něj ř. 162. */
-    public const DECREASE_ITEM_LINES = [100, 101, 109, 110, 111, 112, 120, 130, 140, 160, 161, 162];
+    public const DECREASE_ITEM_LINES = [100, 101, 109, 110, 111, 112, 120, 130, 140, 160, 161, 162, 165];
+
+    /** Řádky kurzových rozdílů v režimu vylučování (§ 23i ZDP), jen pro období od 1. 1. 2024. */
+    private const FX_EXCLUSION_LINES = [65, 165];
+    private const FX_EXCLUSION_FROM = '2024-01-01';
 
     /** Řádky, jejichž částku pokyny k tiskopisu chtějí rozvést na zvláštní příloze (VetaR). */
-    public const ITEM_LINES_WITH_APPENDIX = [20, 30, 109, 110, 111, 112, 140];
+    public const ITEM_LINES_WITH_APPENDIX = [20, 30, 109, 110, 111, 112, 140, 160, 162];
 
     /** Text zvláštní přílohy k ř. 112 za rozpuštění rezerv a OP; i s částkou se vejde do 72 znaků t_prilohy. */
     public const PROVISION_RELEASE_TEXT = 'Rozpuštění nedaňových rezerv a OP (§ 23/3/c/3)';
@@ -75,6 +86,7 @@ final class DppoReturnCalculator
         'zdp_19b_2b_1_3' => 'Bezúplatné příjmy osvobozené (§ 19b/2/b/1-3)',
         'zdp_19_1a_2' => 'Členské příspěvky osvobozené (§ 19/1/a/2)',
         'zdp_19_1r' => 'Výnosy nadační jistiny osvobozené (§ 19/1/r)',
+        'zdp_19_1y' => 'Úroky z veřejné sbírky osvobozené (§ 19/1/y)',
     ];
 
     /** Text přílohy k ř. 109 a 110 u ručně doloženého posouzení, jehož právní základ je volný text. */
@@ -101,6 +113,8 @@ final class DppoReturnCalculator
         130 => 'Příjmy zdaňované v samostatném základu daně (§21/4)',
         140 => 'Částky nezahrnované do základu daně (§23/4)',
         161 => 'Úprava výsledku hospodaření při vstupu do likvidace (snížení)',
+        65 => 'Kurzové ztráty v režimu vylučování kurzových rozdílů (§23i)',
+        165 => 'Kurzové zisky v režimu vylučování kurzových rozdílů (§23i)',
     ];
 
     /**
@@ -118,6 +132,9 @@ final class DppoReturnCalculator
      *   bank_account: array{account_number:?string,bank_code:?string,bank_name:?string,iban:?string}|null,
      *   manual_increase_items_line62: list<array{text:string,amount:float}>,
      *   line160_appendix: list<array{group:string,amount:float}>,
+     *   table_a?: list<array{name:string,amount:float}>,
+     *   foreign_tax_credit?: array<string,mixed>,
+     *   foreign_appendix?: list<array{line:int,label:string}>,
      *   warnings: list<string>
      * }
      */
@@ -138,15 +155,11 @@ final class DppoReturnCalculator
         $depAcc = round((float) ($data['depreciation']['accounting'] ?? 0), 2);
 
         // ── Ruční vstupy ────────────────────────────────────────────────────
-        // §24/2/zt paušál na dopravu: účetní ho spolu s odpovídajícím add-backem PHM
-        // podává na samostatných řádcích (40/112/170), ne v obecném katalogu §23 (62/162)
-        // — ověřeno proti skutečně podanému přiznání za rok 2024. Ruční položky
-        // nemají typovaný kód (jen text), proto se rozpoznávají podle klíčových slov.
-        // Součty pro ř.200 (základ) se NEMĚNÍ — jde jen o přerozdělení MEZI řádky výpisu.
+        // Paušál na dopravu (§24/2/zt): vrácené PHM jsou nedaňový náklad (§25/1/x) → ř. 40,
+        // paušál sám podle pokynů ř. 162. Součet pro ř. 200 se tím nemění.
         $manualIncrease = $this->sumItems($inputs['manual_increase_items'] ?? []);
         $manualDecrease = $this->sumItems($inputs['manual_decrease_items'] ?? []);
         $flatRateTravelAddback = min($manualIncrease, $this->sumFlatRateTravelItems($inputs['manual_increase_items'] ?? []));
-        $flatRateTravelDeduction = min($manualDecrease, $this->sumFlatRateTravelItems($inputs['manual_decrease_items'] ?? []));
         // Ruční položky, které SKUTEČNĚ skončí na ř. 62 (viz $line62Reported níže) —
         // tj. bez těch, co paušál dopravy přesouvá na ř. 40 (VetaE). Zdroj pro
         // VetaXmlBuilder::buildVetaR („Zvláštní příloha ř. 62 II. odd.", chyba EPO) —
@@ -208,23 +221,20 @@ final class DppoReturnCalculator
         // (resp. 109 až 161) — pro ZC tedy ne. Základ daně to nemění, jen řádky.
         $line40 = self::accountingAdjustments($data)[40];
 
-        // ── Rozpad výpisu ř.40/62/112/162/170 — §24/2/zt paušál na dopravu ────
-        // Přesouvá add-back PHM (increase) z obecného ř.62 na ř.40 a paušální výdaj
-        // (decrease) z obecného ř.162 na ř.112/170, PŘESNĚ dle toho, jak to podává
-        // účetní — věcně ověřeno proti podanému přiznání za rok 2024 (DPPDP9:
-        // kc_ii_112=45000 + VetaR příloha k ř. 112, add-back PHM v kc_ii50_40 přes
-        // tabulku A). Add-back zaúčtovaných PHM je nedaňový náklad §25/1/x → ř. 40;
-        // paušál sám podle pokynů GFŘ patří na ř. 162, podání na ř. 112 s textovou
-        // přílohou je ale přijímaná praxe a základ daně (ř. 170/200) je identický.
-        // Jinak stejné částky, jen jiné řádky (kosmetika, součty výše beze změny).
         // Položky s explicitním řádkem (`line`, typicky převzaté z podaného přiznání) se
         // vykážou na svém řádku místo obecného ř. 62/162; součty ř. 70/170/200 se nemění.
         $increaseByLine = $this->itemsByLine($inputs['manual_increase_items'] ?? [], self::INCREASE_ITEM_LINES, 62);
         $decreaseByLine = $this->itemsByLine($inputs['manual_decrease_items'] ?? [], self::DECREASE_ITEM_LINES, 162);
+        $periodStart = (string) ($data['period']['starts_on'] ?? '');
+        if ($periodStart !== '' && $periodStart < self::FX_EXCLUSION_FROM
+            && (isset($increaseByLine[65]) || isset($decreaseByLine[165]))) {
+            $warnings[] = 'Ř. 65 a 165 (vylučování kurzových rozdílů, § 23i ZDP) lze vyplnit až za období započatá '
+                . 'od 1. 1. 2024. EPO přiznání s nimi odmítne; přesuňte položky na jiný řádek nebo je odeberte.';
+        }
         // Každý řádek formuláře v celých korunách, zaokrouhlený JEDNOU z haléřové hodnoty
         // ({@see TaxFormAmount}); součtové řádky se skládají až z těchto zaokrouhlených
-        // řádků. Tiskopis: ř. 70 = 20 + 30 + 40 + 50 + 61 + 62, ř. 170 = 100 + 101 + 109
-        // + 110 + 111 + 112 + 120 + 130 + 140 + 150 + 160 + 161 + 162, ř. 200 = 10 + 70
+        // řádků. Tiskopis: ř. 70 = 20 + 30 + 40 + 50 + 61 + 62 + 65, ř. 170 = 100 + 101 + 109
+        // + 110 + 111 + 112 + 120 + 130 + 140 + 150 + 160 + 161 + 162 + 165, ř. 200 = 10 + 70
         // − 170. Součet v haléřích zaokrouhlený až na konci se od součtu uvedených řádků
         // liší až o korunu a EPO ho odmítne („Hodnota ř.200 se nerovná správné
         // (ř.10+70-170)"). Rozpad paušálu na dopravu tak může posunout základ nejvýš
@@ -241,18 +251,38 @@ final class DppoReturnCalculator
         [50 => $line50, 150 => $line150] = self::depreciationLines($depAcc, $depTax);
         $line62Reported = TaxFormAmount::kc($manualIncrease - $flatRateTravelAddback - array_sum($increaseByLine));
         $line160Reported = TaxFormAmount::kc($disposalDecrease + ($decreaseByLine[160] ?? 0.0));
-        $line162Reported = TaxFormAmount::kc($manualDecrease - $flatRateTravelDeduction - array_sum($decreaseByLine));
+        $line162Reported = TaxFormAmount::kc($manualDecrease - array_sum($decreaseByLine));
         // Rozpuštění účetních rezerv a OP, jejichž tvorba nebyla daňovým nákladem (§ 23 odst. 3
         // písm. c) bod 3), jde na ř. 112; ř. 40 ho obsahuje v plné výši tvorby ({@see accountingAdjustments()}).
         $provisionRelease = self::accountingAdjustments($data)[112];
-        $line112Reported = TaxFormAmount::kc($flatRateTravelDeduction + ($decreaseByLine[112] ?? 0.0) + $provisionRelease);
+        $line112Reported = TaxFormAmount::kc(($decreaseByLine[112] ?? 0.0) + $provisionRelease);
         if ($nonprofit !== null) {
             $n=array_map(static fn(int $cents):float=>TaxFormAmount::kc($cents/100), $nonprofit['line_cents']);
             $line10=$n[10];$line40Reported=$n[40];$line50=$n[50];$line62Reported=$n[62];$line150=$n[150];$line160Reported=$n[160];$line162Reported=$n[162];$line112Reported=$n[112];
             $increaseLines=[20=>$n[20],30=>$n[30],61=>0.0];$decreaseLines=array_intersect_key($n,array_flip([100,101,109,110,111,112,120,130,140,160,161,162]));
         }
+        // Zahraniční příjmy a samostatný základ jen u společnosti: neziskové přiznání má řádky
+        // z posouzení a v.o.s. daní příjmy u společníků.
+        $foreign = DppoForeignIncome::inputs($inputs);
+        if ($foreign !== [] && ($nonprofit !== null || ($data['partnership'] ?? null) === PartnershipTaxShare::VOS)) {
+            $warnings[] = $nonprofit !== null
+                ? 'Zahraniční příjmy a samostatný základ daně aplikace u neziskového přiznání nevykazuje; doplňte je v EPO.'
+                : 'Zahraniční příjmy a samostatný základ daně se u v.o.s. nevykazují, patří do přiznání společníků.';
+            $foreign = [];
+        }
+        $separate = DppoForeignIncome::separate($foreign);
+        $line130 = $decreaseLines[130] ?? 0.0;
+        $separateIncome = (float) array_sum(array_column($foreign['separate_base_items'] ?? [], 'amount'));
+        if ($line130 > 0 && $separate === null) {
+            $warnings[] = 'Částka na ř. 130 snižuje obecný základ daně, ale samostatný základ daně je prázdný. '
+                . 'Doplňte příjmy v části Zahraniční příjmy a samostatný základ daně, jinak v přiznání chybí daň na ř. 331 až 335.';
+        } elseif ($separate !== null && abs($line130 - $separateIncome) >= 1.0) {
+            $warnings[] = 'Příjmy v samostatném základu daně (' . number_format($separateIncome, 0, ',', ' ') . ' Kč) se liší od ř. 130 ('
+                . number_format($line130, 0, ',', ' ') . ' Kč). Jsou-li příjmy ve výsledku hospodaření, zadejte je i jako snižující položku na ř. 130, '
+                . 'jinak se zdaní dvakrát.';
+        }
         $line70Reported = $line40Reported + $line50 + $line62Reported
-            + ($increaseLines[20] ?? 0.0) + ($increaseLines[30] ?? 0.0) + ($increaseLines[61] ?? 0.0);
+            + array_sum(array_diff_key($increaseLines, [40 => true, 62 => true]));
         $line170Reported = $line150 + $line160Reported + $line162Reported + $line112Reported
             + array_sum(array_diff_key($decreaseLines, [112 => true, 160 => true]));
 
@@ -265,7 +295,8 @@ final class DppoReturnCalculator
         // k.s. jen část připadající komplementářům (§ 20 odst. 4, § 34 odst. 2). Odečty § 34,
         // dary a daň se počítají až ze zbytku na ř. 220.
         $line201 = $partnership !== null ? PartnershipTaxShare::line201($partnership, $line200, $inputs) : 0.0;
-        $base = $line200 - $line201;
+        $line210 = DppoForeignIncome::exempt($foreign);
+        $base = $line200 - $line201 - $line210;
         if ($partnership === PartnershipTaxShare::VOS) {
             $warnings[] = 'Veřejná obchodní společnost: základ daně ' . number_format($line200, 0, ',', ' ')
                 . ' Kč se celý rozděluje mezi společníky podle podílu na zisku (§ 7 odst. 4 a § 20 odst. 5 ZDP) '
@@ -290,8 +321,8 @@ final class DppoReturnCalculator
             $warnings[] = 'Ruční položky zmiňují dopravu, ale nejsou označené jako paušál '
                 . '(§24/2/zt): „' . implode('", „', array_slice($ambiguous, 0, 5)) . '"'
                 . (count($ambiguous) > 5 ? ' a další' : '')
-                . '. Vykážou se na obecném ř. 62/162 — jde-li o paušál, označte je, ať skončí '
-                . 'na ř. 40/112.';
+                . '. Zvyšující položka se vykáže na obecném ř. 62. Jde-li o PHM vrácené při paušálu, '
+                . 'označte ji, ať skončí na ř. 40.';
         }
 
         if ($base < 0) {
@@ -322,8 +353,7 @@ final class DppoReturnCalculator
         $rndApplied = min($rndClaimed, max(0.0, $baseAfterLoss));
         if ($rndClaimed > $rndApplied) {
             $warnings[] = 'Odečet na podporu výzkumu a vývoje (ř. 242) se uplatnil jen do výše základu; '
-                . 'zbytek ' . number_format($rndClaimed - $rndApplied, 0, ',', ' ') . ' Kč lze podle § 34 odst. 5 '
-                . 'uplatnit v následujících 3 obdobích — systém tenhle přenos NEEVIDUJE, hlídejte si ho.';
+                . 'zbývá ' . number_format($rndClaimed - $rndApplied, 0, ',', ' ') . ' Kč.';
         }
         $baseAfterRnd = $baseAfterLoss - $rndApplied;
 
@@ -333,6 +363,12 @@ final class DppoReturnCalculator
             $warnings[] = 'Odečet na podporu odborného vzdělávání (ř. 243) se uplatnil jen do výše základu '
                 . 'sníženého o ztrátu a o odečet na výzkum a vývoj; zbytek '
                 . number_format($eduClaimed - $eduApplied, 0, ',', ' ') . ' Kč se neodečte.';
+        }
+        $deductions = DppoDeductionAppendix::inputs($inputs);
+        if (($rndClaimed > 0 && empty($deductions['rnd_periods'])) || ($eduClaimed > 0 && empty($deductions['education_periods']))) {
+            $warnings[] = 'U ř. 242 a 243 doplňte tabulku F podle evidence odpočtů. '
+                . 'U nároků z období započatých před rokem 2026 lze zbytek uplatnit v následujících 3 obdobích, '
+                . 'u nových nároků z období započatých od roku 2026 v následujících 5 obdobích.';
         }
         $baseAfterDeductions = $baseAfterRnd - $eduApplied;
         $reduction=0;
@@ -377,7 +413,22 @@ final class DppoReturnCalculator
 
         // ř.310 / ř.340 daň po slevách (nezáporná)
         $taxAfterCredits = max(0.0, $taxGross - $credits);
-        $totalTax = $taxAfterCredits;
+        // ř.320 zápočet zahraniční daně, ř.330 daň z obecného základu, ř.331–335 samostatný základ.
+        ['credit' => $foreignCredit, 'table' => $foreignTable] = DppoForeignIncome::credit($foreign, $base, $taxAfterCredits);
+        $generalTax = $taxAfterCredits - $foreignCredit;
+        $totalTax = $generalTax + ($separate['total'] ?? 0.0);
+        if ($foreignTable !== null && $foreignTable['unused'] > 0) {
+            $warnings[] = 'Z daně zaplacené v zahraničí se nezapočetlo ' . number_format($foreignTable['unused'], 0, ',', ' ')
+                . ' Kč. Za podmínek § 24 odst. 2 písm. ch) ZDP ji lze uplatnit jako náklad v následujícím období.';
+        }
+        if ($base < 0 && (isset($foreign['foreign_tax_full']) || isset($foreign['foreign_tax_states']))) {
+            $warnings[] = 'Při daňové ztrátě se zahraniční daň nezapočítává (ř. 320 se nevyplňuje). Za podmínek § 24 odst. 2 '
+                . 'písm. ch) ZDP ji lze uplatnit jako náklad v následujícím období.';
+        }
+        if ($foreign !== []) {
+            $warnings[] = 'Zahraniční příjmy a daň doložte seznamem potvrzení zahraničních správců daně (§ 38f odst. 10 ZDP) '
+                . 'a ověřte metodu zamezení dvojího zdanění podle smlouvy s daným státem.';
+        }
         if ($nonprofit !== null) {
             $rateDecimal=rtrim(rtrim(number_format($rate,8,'.',''),'0'),'.');$rateDenominator=10**strlen(explode('.',$rateDecimal)[1]??'');$rateNumerator=(int)str_replace('.','',$rateDecimal);
             $nonprofit['saving']=\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoLegalRules::saving((int)max(0,$baseAfterDeductions-$donationApplied),$reduction,(int)$creditsEntitlement,$rateNumerator,$rateDenominator,$roundBase);
@@ -406,7 +457,9 @@ final class DppoReturnCalculator
             if ($partnership !== null) {
                 $projectedBase -= PartnershipTaxShare::line201($partnership, $projectedBase, $inputs);
             }
-            $projectedTax = $this->taxFromBase($projectedBase, $lossCarry, $donations, $donationCapPct, $rate, $roundBase, $creditsEntitlement, $rndClaimed, $eduClaimed);
+            $projectedBase220 = $projectedBase - $line210;
+            $projectedTax = $this->taxFromBase($projectedBase220, $lossCarry, $donations, $donationCapPct, $rate, $roundBase, $creditsEntitlement, $rndClaimed, $eduClaimed);
+            $projectedTax = $projectedTax - DppoForeignIncome::credit($foreign, $projectedBase220, $projectedTax)['credit'] + ($separate['total'] ?? 0.0);
             $projection = [
                 'vh_posted' => round($vh, 2),
                 'vh_projected' => $vhProjected,
@@ -419,10 +472,16 @@ final class DppoReturnCalculator
             ];
         }
 
-        // ř.360 doplatek/přeplatek
-        $balanceDue = $totalTax - $advancesPaid;
+        // Doplatek/přeplatek (V. oddíl ř. 4). Daň do 200 Kč se neplatí (§ 38b ZDP), zaplacené zálohy
+        // se vracejí celé. Neziskové přiznání doplatek porovnává s uloženým důkazem, proto jen upozornění.
+        $taxNotPaid = $totalTax > 0 && $totalTax <= self::MINIMUM_TAX;
+        $balanceDue = ($taxNotPaid && $nonprofit === null ? 0.0 : $totalTax) - $advancesPaid;
+        if ($taxNotPaid) {
+            $warnings[] = 'Daň nepřesahuje ' . self::MINIMUM_TAX . ' Kč, proto se neplatí (§ 38b ZDP). V přiznání na ř. 340 zůstává uvedená.';
+        }
 
-        // V. oddíl — zálohy §38a dle poslední známé daňové povinnosti (ř.340). Splatnosti
+        // V. oddíl — zálohy §38a dle poslední známé daňové povinnosti (ř.330, bez daně
+        // ze samostatného základu). Splatnosti
         // = 15. den N-tého měsíce ZÁLOHOVÉHO období (období FOLLOWING po tomto), u
         // hospodářského roku posunuté. Kotví se na ZAČÁTEK zálohového období = den PO konci
         // tohoto období (ends_on + 1). U kalendářního i řádného hospodářského roku vyjde
@@ -444,15 +503,15 @@ final class DppoReturnCalculator
         // 12). Týká se zkráceného prvního roku, přechodu na hospodářský rok i prodlouženého
         // prvního období (10. 11. 2026 – 31. 12. 2027 = 14 měsíců).
         $periodMonths = self::periodMonths((string) ($data['period']['starts_on'] ?? ''), $periodEnd);
-        $advanceBase = $totalTax;
+        $advanceBase = $generalTax;
         if ($periodMonths !== null && $periodMonths !== 12) {
-            $advanceBase = round($totalTax / $periodMonths * 12, 2);
+            $advanceBase = round($generalTax / $periodMonths * 12, 2);
         }
         $nextAdvances = $this->advances($advanceBase, $advLow, $advHigh, $startMonth, $c);
         if ($periodMonths !== null && $periodMonths !== 12) {
             $nextAdvances['period_months'] = $periodMonths;
             $nextAdvances['last_known_tax_12m'] = $advanceBase;
-            $nextAdvances['note'] .= ' Poslední známá daňová povinnost ' . number_format($totalTax, 0, ',', ' ')
+            $nextAdvances['note'] .= ' Poslední známá daňová povinnost ' . number_format($generalTax, 0, ',', ' ')
                 . ' Kč za ' . $periodMonths . ' měsíců přepočtena na 12 měsíců: '
                 . number_format($advanceBase, 0, ',', ' ') . ' Kč (§ 38a odst. 6 ZDP).';
         }
@@ -482,21 +541,23 @@ final class DppoReturnCalculator
             $this->line(50, '50', 'Účetní odpisy převyšující daňové', $line50, 'rozdíl odpisů (zvýšení)'),
             $itemLine(61, $increaseLines),
             $this->line(62, '62', 'Ostatní částky zvyšující základ (§23)', $line62Reported, 'ruční vstupy (mimo paušál dopravy)'),
-            $this->line(70, '70', 'Souhrn částek zvyšujících výsledek hospodaření', $line70Reported, 'mezisoučet ř. 20–62 (ř.40 + ř.50 + ř.62)'),
+            $itemLine(65, $increaseLines),
+            $this->line(70, '70', 'Souhrn částek zvyšujících výsledek hospodaření', $line70Reported, 'mezisoučet ř. 20–65'),
             $itemLine(100, $decreaseLines),
             $itemLine(101, $decreaseLines),
             $itemLine(109, $decreaseLines),
             $itemLine(110, $decreaseLines),
             $itemLine(111, $decreaseLines),
-            $this->line(112, '112', 'Doplňková informace (§23/3 písm. c) — např. paušální výdaj na dopravu', $line112Reported, 'ruční položka rozpoznaná dle textu (§24/2/zt paušál dopravy)'),
+            $this->line(112, '112', 'Částky snižující výsledek hospodaření podle §23/3 písm. c)', $line112Reported, 'rozpuštění nedaňových rezerv a OP + ruční položky s ř. 112'),
             $itemLine(120, $decreaseLines),
             $itemLine(130, $decreaseLines),
             $itemLine(140, $decreaseLines),
             $this->line(150, '150', 'Daňové odpisy převyšující účetní', $line150, 'rozdíl odpisů (snížení)'),
             $this->line(160, '160', 'Daňové výdaje převyšující účetní náklady (§24)', $line160Reported, 'daňová ZC vyřazeného majetku převyšující účetní'),
             $itemLine(161, $decreaseLines),
-            $this->line(162, '162', 'Ostatní částky snižující základ (§23)', $line162Reported, 'ruční vstupy (mimo paušál dopravy)'),
-            $this->line(170, '170', 'Souhrn částek snižujících výsledek hospodaření', $line170Reported, 'mezisoučet ř. 101–165 (ř.150 odpisy + ř.160 ZC vyřazení + ř.162 ostatní §23 + ř.112 paušál dopravy)'),
+            $this->line(162, '162', 'Ostatní částky snižující základ (§23)', $line162Reported, 'ruční vstupy (včetně paušálu na dopravu §24/2/zt)'),
+            $itemLine(165, $decreaseLines),
+            $this->line(170, '170', 'Souhrn částek snižujících výsledek hospodaření', $line170Reported, 'mezisoučet ř. 100–165'),
             $this->line(200, '200', 'Základ daně', $line200, 'mezisoučet'),
             $this->line(230, '230', 'Odečet daňové ztráty minulých let (§34)', $lossApplied, 'ruční vstup'),
             $this->line(242, '242', 'Odečet na podporu výzkumu a vývoje (§34/4, §34a–34e)', $rndApplied, 'ruční vstup (projekt VaV)'),
@@ -507,26 +568,47 @@ final class DppoReturnCalculator
             $this->line(290, '290', 'Daň (' . $this->pct($rate) . ' §21)', $taxGross, 'základ × sazba'),
             $this->line(300, '300', 'Slevy na dani (§35 — zaměstnanci se ZP, zastavené exekuce)', $credits, 'ruční vstup'),
             $this->line(310, '310', 'Daň po slevách', $taxAfterCredits, 'mezisoučet'),
-            $this->line(340, '340', 'Celková daňová povinnost', $totalTax, 'výsledná daň'),
-            $this->line(360, '360', 'Poslední známá daň pro stanovení záloh (§38a)', $totalTax, 'ř. 340'),
+            ...($foreignTable !== null ? [
+                $this->line(320, '320', 'Zápočet daně zaplacené v zahraničí (§38f)', $foreignCredit, 'tabulka I, nejvýše ř. 310'),
+            ] : []),
+            ...($separate !== null ? [
+                $this->line(331, '331', 'Samostatný základ daně (§20b), zaokrouhlený na tis. Kč', $separate['base'], 'ruční vstup'),
+                $this->line(333, '333', 'Daň ze samostatného základu (' . DppoForeignIncome::SEPARATE_RATE_PCT . ' % §21/4)', $separate['tax'], 'ř. 331 × sazba'),
+                $this->line(334, '334', 'Zápočet zahraniční daně na daň ze samostatného základu', $separate['credit'], 'ruční vstup, nejvýše ř. 333'),
+                $this->line(335, '335', 'Daň ze samostatného základu po zápočtu', $separate['total'], 'ř. 333 − ř. 334'),
+            ] : []),
+            $this->line(340, '340', 'Celková daňová povinnost', $totalTax, $separate !== null ? 'ř. 330 + ř. 335' : 'výsledná daň'),
+            $this->line(360, '360', 'Poslední známá daň pro stanovení záloh (§38a)', $generalTax, $separate !== null ? 'ř. 340 − ř. 335' : 'ř. 340'),
         ];
         if ($nonprofit !== null) {
             $at=array_search(250,array_column($lines,'line'),true)+1;
             array_splice($lines,$at,0,[$this->line(251,'251','Snížení základu veřejně prospěšného poplatníka (§20/7)',(float)$reduction,'výslovná doložená volba po odečtech§34')]);
         }
+        // Ř. 201, 210 a 220 jen s věcnou náplní; jinak je ř. 220 totožný s ř. 200.
+        $between = [];
         if ($partnership !== null) {
+            $between[] = $this->line(201, '201', $partnership === PartnershipTaxShare::VOS
+                ? 'Část základu daně připadající společníkům v.o.s. (§ 7 odst. 4, § 20 odst. 5)'
+                : 'Část základu daně připadající komplementářům (§ 20 odst. 4)', $line201, 'podíl společníků na zisku');
+        }
+        if ($line210 !== 0.0) {
+            $between[] = $this->line(210, '210', 'Zahraniční příjmy s metodou vynětí', $line210, 'ruční vstup');
+        }
+        if ($between !== []) {
+            $between[] = $line210 !== 0.0
+                ? $this->line(220, '220', 'Základ daně před odečty', $base, 'ř. 200 − ř. 201 − ř. 210')
+                : $this->line(220, '220', 'Základ daně po úpravě o část společníků', $base, 'ř. 200 − ř. 201');
             $at = array_search(200, array_column($lines, 'line'), true) + 1;
-            array_splice($lines, $at, 0, [
-                $this->line(201, '201', $partnership === PartnershipTaxShare::VOS
-                    ? 'Část základu daně připadající společníkům v.o.s. (§ 7 odst. 4, § 20 odst. 5)'
-                    : 'Část základu daně připadající komplementářům (§ 20 odst. 4)', $line201, 'podíl společníků na zisku'),
-                $this->line(220, '220', 'Základ daně po úpravě o část společníků', $base, 'ř. 200 − ř. 201'),
-            ]);
+            array_splice($lines, $at, 0, $between);
         }
         // Řádky ručních položek s explicitním řádkem jen, když na nich něco je - přiznání
         // bez takových položek má výpis řádků beze změny.
         $lines = array_values(array_filter($lines, fn (array $l): bool
             => !isset(self::ITEM_LINE_LABELS[$l['line']]) || $l['value'] !== 0.0));
+
+        $tableA = $nonprofit !== null
+            ? DppoNonDeductibleTable::nonprofit($line40Reported)
+            : DppoNonDeductibleTable::build($data, $flatRateTravelAddback, $this->line40Items($inputs['manual_increase_items'] ?? []), $line40Reported);
 
         return [
             'lines' => $lines,
@@ -535,6 +617,7 @@ final class DppoReturnCalculator
             'advances_paid' => $advancesPaid,
             'balance_due' => $balanceDue,
             'next_advances' => $nextAdvances,
+            ...($deductions === [] ? [] : ['deductions' => $deductions]),
             'projection' => $projection,
             // Průchozí podklady z DppoReturnDataProvider pro DppoXmlBuilder (VetaF/VetaD/VetaNP) —
             // kalkulátor je nepočítá, jen je nese dál, aby builder nemusel dostávat $data zvlášť.
@@ -549,11 +632,14 @@ final class DppoReturnCalculator
                 ...$stockRecoveryItems,
                 ...($provisionRelease > 0.0 ? [['line' => 112, 'text' => self::PROVISION_RELEASE_TEXT, 'amount' => $provisionRelease]] : []),
             ],
+            ...($tableA === null || $tableA === [] ? [] : ['table_a' => $tableA]),
+            ...($foreignTable === null ? [] : ['foreign_tax_credit' => $foreignTable]),
+            ...($foreign === [] ? [] : ['foreign_appendix' => DppoForeignIncome::appendix($foreign)]),
             // Rozpad podle účtových skupin se páruje s haléřovou částkou skupin; je to jen
             // textová příloha, číselně ji EPO proti ř. 160 nekontroluje.
             'line160_appendix' => $this->line160Appendix(
                 $data['disposal_decrease_groups'] ?? null,
-                round($disposalDecrease + ($decreaseByLine[160] ?? 0.0), 2),
+                $nonprofit !== null ? $line160Reported : $disposalDecrease,
             ),
             'summary' => [
                 'rate' => $rate,
@@ -572,6 +658,8 @@ final class DppoReturnCalculator
                 'disabled_employees_severe_avg' => $disabledSevereAvg,
                 'stopped_execution_credit_amount' => $stoppedExecutionCredit,
                 'total_tax' => $totalTax,
+                'general_tax' => $generalTax,
+                ...($separate !== null ? ['separate_rate_pct' => DppoForeignIncome::SEPARATE_RATE_PCT, 'separate_tax' => $separate['total']] : []),
                 'balance_due' => $balanceDue,
                 'loss_applied' => $lossApplied,
                 'loss_deduction_excluded' => $lossExcluded,
@@ -580,6 +668,7 @@ final class DppoReturnCalculator
                 'donation_applied' => $donationApplied,
                 // Celková hodnota darů splňujících minimum § 20 odst. 8 (tabulka G přílohy č. 1).
                 'donations_total' => $donationsTotal,
+                ...($partnership === PartnershipTaxShare::KS ? ['limited_partner_donations' => $donations] : []),
             ],
             'warnings' => $warnings,
         ];
@@ -794,8 +883,25 @@ final class DppoReturnCalculator
     }
 
     /**
+     * Ruční položky zařazené na ř. 40 (mimo PHM při paušálu na dopravu) pro tabulku A.
+     *
+     * @return list<array{text:string,amount:float}>
+     */
+    private function line40Items(mixed $items): array
+    {
+        $out = [];
+        foreach (is_array($items) ? $items : [] as $item) {
+            if (is_array($item) && $this->explicitLine($item, self::INCREASE_ITEM_LINES, 62) === 40) {
+                $out[] = ['text' => (string) ($item['text'] ?? ''), 'amount' => round((float) ($item['amount'] ?? 0), 2)];
+            }
+        }
+        return $out;
+    }
+
+    /**
      * Explicitní řádek ruční položky, pokud je povolený a liší se od obecného řádku.
-     * Paušál na dopravu má vlastní zařazení (ř. 40/112) a řádek u něj nerozhoduje.
+     * PHM vrácené při paušálu na dopravu patří vždy na ř. 40; u paušálu samotného (ř. 162)
+     * se výslovný řádek respektuje, převzaté podání ho může mít na ř. 112.
      *
      * @param array<string,mixed> $item
      * @param list<int> $allowed
@@ -803,7 +909,7 @@ final class DppoReturnCalculator
     private function explicitLine(array $item, array $allowed, int $default): ?int
     {
         $line = $item['line'] ?? null;
-        if (!is_numeric($line) || $this->isFlatRateTravelItem($item)) {
+        if (!is_numeric($line) || ($default === 62 && $this->isFlatRateTravelItem($item))) {
             return null;
         }
         $line = (int) $line;
@@ -844,15 +950,8 @@ final class DppoReturnCalculator
     {
         $addback = $podklady['nonprofit']['unused_reduction_addback_kc'] ?? 0;
         if (!is_int($addback) || $addback <= 0 || $xml === '') return false;
-        $previous = libxml_use_internal_errors(true);
-        try {
-            $dom = new \DOMDocument();
-            $loaded = $dom->loadXML($xml, LIBXML_NONET);
-        } finally {
-            libxml_clear_errors();
-            libxml_use_internal_errors($previous);
-        }
-        if (!$loaded) return false;
+        $dom = \MyInvoice\Service\Xml\SafeXmlLoader::tryLoad($xml);
+        if ($dom === null) return false;
         foreach ($dom->getElementsByTagName('VetaR') as $row) {
             if ($row->getAttribute('c_radku') === '30' && str_starts_with($row->getAttribute('t_prilohy'), self::UNUSED_REDUCTION_TEXT)) return false;
         }
@@ -967,9 +1066,9 @@ final class DppoReturnCalculator
                 if (!is_array($item)) {
                     continue;
                 }
-                $line = $this->explicitLine($item, $allowed, $default);
+                $line = $this->explicitLine($item, $allowed, $default) ?? $default;
                 $amount = round((float) ($item['amount'] ?? 0), 2);
-                if ($line !== null && in_array($line, self::ITEM_LINES_WITH_APPENDIX, true) && $amount > 0.0) {
+                if (in_array($line, self::ITEM_LINES_WITH_APPENDIX, true) && $amount > 0.0) {
                     $out[] = ['line' => $line, 'text' => trim((string) ($item['text'] ?? '')), 'amount' => $amount];
                 }
             }
@@ -1039,7 +1138,7 @@ final class DppoReturnCalculator
 
     /**
      * Text mluví o paušálním výdaji na dopravu (§ 24/2/zt). Sdílí ho převzetí podaného
-     * přiznání, které podle textu zvláštní přílohy k ř. 112 pozná, zda jde o paušál.
+     * přiznání, které podle textu zvláštní přílohy k ř. 112 nebo 162 pozná, zda jde o paušál.
      */
     public static function looksLikeFlatRateTravel(string $text): bool
     {
@@ -1052,7 +1151,7 @@ final class DppoReturnCalculator
 
     /**
      * Položky, které o dopravě mluví, ale za paušál označené nejsou. Systém je zařadit
-     * neumí — a mlčet by znamenalo tiše je vykázat na obecném ř. 62/162.
+     * neumí — a mlčet by znamenalo tiše je vykázat na obecném ř. 62.
      *
      * @param mixed $items
      * @return list<string>

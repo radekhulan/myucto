@@ -16,6 +16,7 @@ use MyInvoice\Service\Epo\EpoSubmissionService;
 use MyInvoice\Service\Tax\Return\AccountingDecreeService;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
 use MyInvoice\Service\Tax\Return\DppoXmlBuilder;
+use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Tax\Return\UnsupportedCaseDetector;
 use PHPUnit\Framework\TestCase;
@@ -68,6 +69,32 @@ final class DppoAccountingFrameworkGuardTest extends TestCase
         self::assertTrue(true);
         $this->expectException(TaxReturnException::class);
         $guard->assertDppoSubmissionSupported(1, $this->submission('01.07.2026', '30.06.2027'));
+    }
+
+    public function testArchivedDppdp9ForPeriodStartingIn2026CanBeExportedButRequiresDppd10ToSend(): void
+    {
+        $guard = new AccountingDecreeService($this->db);
+        $gate = new IncomeTaxSubmissionGate($this->db);
+        $old = $this->submission('01.01.2026', '30.06.2026');
+        $new = $old;
+        $new['xml_content'] = str_replace(['DPPDP9', '<VetaD '], ['DPPD10', '<VetaD dokument="D10" '], $old['xml_content']);
+
+        $guard->assertDppoExportSupported(1, $old);
+        $gate->assertReady(1, $new);
+        try {
+            $gate->assertReady(1, $old);
+            self::fail('Transport accepted the obsolete form for a period starting in 2026.');
+        } catch (TaxReturnException $e) {
+            self::assertSame('dppo_form_generation_mismatch', $e->errorCode);
+        }
+
+        $new['xml_content'] = str_replace('dokument="D10"', 'dokument="DP9"', $new['xml_content']);
+        try {
+            $gate->assertReady(1, $new);
+            self::fail('Transport accepted the incorrect DPPD10 document code.');
+        } catch (TaxReturnException $e) {
+            self::assertSame('dppo_form_generation_mismatch', $e->errorCode);
+        }
     }
 
     public function testXmlExplicit504CannotBeSubmittedUnderHistorical500(): void

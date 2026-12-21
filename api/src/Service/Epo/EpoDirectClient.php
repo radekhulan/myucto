@@ -10,7 +10,7 @@ use GuzzleHttp\Exception\GuzzleException;
 final class EpoDirectClient
 {
     private const ENDPOINT_BASES = [
-        'production' => 'https://adisspr.mfcr.cz/dpr',
+        'production' => 'https://mojedane.gov.cz/dpr',
         'test' => 'https://zkus.mojedane.gov.cz/dpr',
     ];
     private const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;

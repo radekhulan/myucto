@@ -28,6 +28,27 @@ final class TaxReturnRepository
 {
     public function __construct(private readonly Connection $db) {}
 
+    public function setStatementPdf(int $supplierId, int $returnId, int $version, array $inputs, ?string $pdf): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "UPDATE income_tax_returns SET statement_pdf = ?, inputs = ?, row_version = row_version + 1
+              WHERE supplier_id = ? AND id = ? AND taxpayer_type = 'po' AND status = 'draft' AND row_version = ?"
+        );
+        $stmt->execute([$pdf, $this->encode($inputs), $supplierId, $returnId, $version]);
+        return $stmt->rowCount() === 1;
+    }
+
+    public function statementPdf(int $supplierId, int $year, string $variant, int $seq): ?string
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT statement_pdf FROM income_tax_returns
+              WHERE supplier_id = ? AND year = ? AND taxpayer_type = 'po' AND variant = ? AND variant_seq = ?"
+        );
+        $stmt->execute([$supplierId, $year, $this->normVariant($variant), $this->normSeq($variant, $seq)]);
+        $pdf = $stmt->fetchColumn();
+        return is_string($pdf) ? $pdf : null;
+    }
+
     private const TYPES = ['fo', 'po'];
     private const VARIANTS = ['radne', 'opravne', 'dodatecne'];
 
@@ -283,10 +304,15 @@ final class TaxReturnRepository
 
         foreach ($map as $key => $field) {
             $value = (float) ($matchedFromBank[$key] ?? 0);
+            $existing = round((float) ($inputs[$field] ?? 0), 2);
             if ($value <= 0.0) {
+                // Evidence už žádnou zálohu nenese: dřívější předvyplnění zmizí, ruční údaj zůstane.
+                if (isset($inputs[$field . '_auto']) && PaidAdvancesPrefill::isEarlierPrefill($inputs, $field, 0.0, [])) {
+                    $newInputs[$field] = 0;
+                    unset($newInputs[$field . '_auto']);
+                }
                 continue;
             }
-            $existing = round((float) ($inputs[$field] ?? 0), 2);
             if (abs($existing - round($value, 2)) < 0.005) {
                 if (!isset($inputs[$field . '_auto']) && $existing > 0.0) {
                     $newInputs[$field . '_auto'] = $existing;
@@ -305,7 +331,8 @@ final class TaxReturnRepository
 
         if ($applied === []) {
             if ($newInputs !== $inputs) {
-                // Jen doplněná značka u hodnoty, která už sedí: bez ní by ji pozdější záloha nezvýšila.
+                // Doplněná značka u hodnoty, která už sedí (bez ní by ji pozdější záloha nezvýšila),
+                // nebo zrušené předvyplnění, které už evidence nedokládá.
                 $this->updateInputs($supplierId, $year, $type, $newInputs, (int) $row['row_version'], $variant, $variantSeq);
             }
             return ['applied' => [], 'skipped' => $skipped, 'conflict' => false];
@@ -367,6 +394,18 @@ final class TaxReturnRepository
     }
 
     /**
+     * Naposledy stanovená daňová ztráta DPPO (ř. 220 posledního finálního přiznání, absolutně)
+     * pro IV. oddíl dodatečného přiznání; 0 = přiznání bez ztráty, null = žádné finální.
+     */
+    public function findLastKnownLoss(int $supplierId, int $year): ?float
+    {
+        $row = $this->lastFinalizedComputed($supplierId, $year, 'po');
+        $summary = $row === null ? [] : (array) ($row['computed']['computed']['summary'] ?? []);
+        $base = $summary['base_after_partners'] ?? $summary['base'] ?? null;
+        return $base === null ? null : round(max(0.0, -(float) $base), 2);
+    }
+
+    /**
      * Posouzení posledního finalizovaného DPPO proti aktuálnímu účetnictví
      * ({@see \MyInvoice\Service\Tax\Return\DppoBooksFingerprint::assess()}); null = žádné
      * finalizované přiznání. Průvodce uzávěrkou z něj ukazuje drobný rozdíl VH, který daň nemění.
@@ -410,6 +449,33 @@ final class TaxReturnRepository
     {
         return (new \MyInvoice\Service\Tax\Return\DppoBooksFingerprint($this->db))
             ->assess($supplierId, $year, $row['books_fingerprint'], $row['computed'], $row['inputs']);
+    }
+
+    /**
+     * Přiznání, jehož uložené vstupy platí pro dopočet daně roku mimo přiznání (návrh splatné
+     * daně a převod podílu společníkům v uzávěrce): poslední varianta v řetězu řádné → opravné
+     * → dodatečné, kterou by účetní finalizovala. Vrací řádek beze změny vstupů, takže dopočet
+     * čte přesně to, co finalizace.
+     *
+     * Koncept bez uložených vstupů vzniká pouhým otevřením druhu přiznání a volby předchozí
+     * varianty nezakrývá. Finalizované přiznání, které už neodpovídá knihám, své volby drží
+     * dál: účetnictví se změnilo, rozhodnutí poplatníka ne.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function findWorking(int $supplierId, int $year, string $type): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT ' . self::COLS . "
+               FROM income_tax_returns
+              WHERE supplier_id = ? AND year = ? AND taxpayer_type = ?
+                AND (status = 'final' OR JSON_LENGTH(inputs) > 0)
+              ORDER BY FIELD(variant,'radne','opravne','dodatecne') DESC, variant_seq DESC, id DESC
+              LIMIT 1"
+        );
+        $stmt->execute([$supplierId, $year, $this->normType($type)]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row === false ? null : $this->cast($row);
     }
 
     /** @return array<string,mixed>|null Poslední finalizovaná varianta přiznání za období. */

@@ -18,10 +18,10 @@ final class DppoReconciliationDiffBuilder
 {
     private const TOLERANCE = 1.0;
 
-    /** Ř. 220 — základ daně po odečtení části společníků (ř. 200 − ř. 201). */
+    /** Ř. 220 — základ daně před odečty (ř. 200 − ř. 201 − ř. 210). */
     private const LINE_BASE_AFTER_PARTNERS = 220;
 
-    /** Ř. 330 — kontrolní údaj daně podle sazby ({@see DppoXmlBuilder::controlTaxLine330()}). */
+    /** Ř. 330 — daň z obecného základu po zápočtu ({@see DppoXmlBuilder::controlTaxLine330()}). */
     private const LINE_CONTROL_TAX = 330;
 
     /**
@@ -89,8 +89,8 @@ final class DppoReconciliationDiffBuilder
         $maxAbsDiff = 0.0;
         $maxAbsDiffLine = null;
 
-        // Ř. 220 vypisuje výpočet jen u osobní společnosti; podání ho nese vždy. Jinak je
-        // to ř. 200 − ř. 201 (ř. 210 se nevyplňuje), stejně jako ho píše DppoXmlBuilder.
+        // Ř. 220 vypisuje výpočet jen s náplní ř. 201 nebo 210; podání ho nese vždy. Dopočítá se
+        // stejně, jak ho píše DppoXmlBuilder.
         $ours = array_map('intval', array_column($ourLines, 'line'));
         if (array_key_exists(self::LINE_BASE_AFTER_PARTNERS, $filedLines) && !in_array(self::LINE_BASE_AFTER_PARTNERS, $ours, true)) {
             $byLine = array_column($ourLines, 'value', 'line');
@@ -98,7 +98,7 @@ final class DppoReconciliationDiffBuilder
                 'line' => self::LINE_BASE_AFTER_PARTNERS,
                 'code' => (string) self::LINE_BASE_AFTER_PARTNERS,
                 'label' => TaxReturnLineCatalog::PO[self::LINE_BASE_AFTER_PARTNERS] ?? 'ř. 220',
-                'value' => round((float) ($byLine[200] ?? 0.0) - (float) ($byLine[201] ?? 0.0), 2),
+                'value' => round(DppoXmlBuilder::line220(array_map('floatval', $byLine)), 2),
             ];
             $ours[] = self::LINE_BASE_AFTER_PARTNERS;
         }

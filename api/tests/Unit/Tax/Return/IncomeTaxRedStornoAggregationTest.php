@@ -76,10 +76,9 @@ final class IncomeTaxRedStornoAggregationTest extends TestCase
 
         $dppo = (new ReflectionClass(DppoReturnDataProvider::class))->newInstanceWithoutConstructor();
         $this->setProperty($dppo, 'db', $this->db);
-        $this->setProperty($dppo, 'nonDeductibleCostsService', $this->nonDeductibleCosts);
 
         self::assertSame(170.0, $this->invoke($dppo, 'profitBeforeTax', [1, '2025-01-01', '2025-12-31']));
-        self::assertSame(80.0, $this->invoke($dppo, 'nonDeductibleCosts', [1, '2025-01-01', '2025-12-31']));
+        self::assertSame(80.0, $this->nonDeductibleCosts->sum(1, '2025-01-01', '2025-12-31'));
 
         $dpfo = (new ReflectionClass(DpfoReturnDataProvider::class))->newInstanceWithoutConstructor();
         $this->setProperty($dpfo, 'db', $this->db);

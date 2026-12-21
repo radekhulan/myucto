@@ -407,7 +407,7 @@ final class TaxLossService
         $pdo = $this->db->pdo();
         $q = $pdo->prepare('SELECT id,year,status,inputs,computed FROM income_tax_returns WHERE supplier_id=? AND taxpayer_type=? ORDER BY year,id' . $forUpdate);
         $q->execute([$supplierId, $type]); $owners = array_column($q->fetchAll(\PDO::FETCH_ASSOC), null, 'id');
-        $effective = (new \MyInvoice\Repository\TaxReturnRepository($this->db))->findLastFinalized($supplierId, $year, $type, null, true);
+        $effective = (new \MyInvoice\Repository\TaxReturnRepository($this->db))->findLastFinalized($supplierId, $year, $type, null, $lock);
         if (($effective === null ? null : (int) $effective['id']) !== $previousOwnerId) $this->ownerChanged();
         if ($nextOwnerId !== null && (!isset($owners[$nextOwnerId]) || (int) $owners[$nextOwnerId]['year'] !== $year)) $this->ownerChanged();
         $q = $pdo->prepare('SELECT id,origin_year,origin_starts_on,origin_ends_on,period_proof_kind,period_proof_hash,amount,source_return_id FROM tax_losses WHERE supplier_id=? AND taxpayer_type=? ORDER BY origin_year,id' . $forUpdate);
@@ -435,7 +435,7 @@ final class TaxLossService
         unset($loss);
         $constants = []; $periods = [];
         if (bccomp(TaxLossAllocationPlan::cents($requested), '0', 0) > 0) {
-            try { $constants = $this->constants->forExactYear($year, true); }
+            try { $constants = $this->constants->forExactYear($year, $lock); }
             catch (\OutOfRangeException $e) { throw new TaxReturnException('missing_tax_constants', $e->getMessage(), 422); }
             foreach (['tax_loss_carry_years', 'tax_loss_carryback_years', 'tax_loss_carryback_limit'] as $key) if (!isset($constants[$key]) || !is_numeric($constants[$key]) || (float) $constants[$key] < 0) throw new TaxReturnException('missing_tax_constants', 'Pro přesnou alokaci ztráty chybějí ověřené konstanty.', 422);
             $q = $pdo->prepare('SELECT id,fiscal_year,starts_on,ends_on FROM accounting_periods WHERE supplier_id=? ORDER BY starts_on,id' . $forUpdate);

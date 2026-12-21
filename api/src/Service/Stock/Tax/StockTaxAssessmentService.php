@@ -237,6 +237,13 @@ final class StockTaxAssessmentService
             }
             [$vatTreatment, $vatDate, $vatAmount, $vatSources, $vatProof] = $this->vat->assess($supplierId, $doc, $items, $input);
             $proof += $vatProof;
+            if ($vatTreatment === 'section77' && $protocol !== null && $vatDate !== $protocol['performed_on']) {
+                $reason = $input['vat_date_reason'] ?? null;
+                if (!is_string($reason) || trim($reason) === '' || mb_strlen(trim($reason)) > 255) {
+                    throw new StockException('stock_tax_vat_date_reason', 'Zdůvodněte, proč se den zjištění pro DPH liší od data v protokolu.');
+                }
+                $proof['vat_date_reason'] = trim($reason);
+            }
             if (($vatProof['gift_vat_basis'] ?? null) === 'economic_gift' && !isset($proof['gift_unit_value'])) {
                 $proof += $this->giftValue($supplierId, $doc, $input, $book);
             }

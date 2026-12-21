@@ -4,15 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Return;
 
-/**
- * Období, která přijímají připnuté struktury EPO přiznání k dani z příjmů. Hranice jsou
- * kritické kontroly z dokumentace atributů v XSD (`api/xsd/dppdp9_epo2.xsd` u `zdobd_od`,
- * `api/xsd/dpfdp7_epo2.xsd` u `rok`). Pozdější období EPO odmítne, dokud Finanční správa
- * nevydá novou verzi struktury; po jejím připnutí se hranice posune tady.
- *
- * Jediné místo pro tuto hranici: blokace DPPO 504 ({@see Dppo504CapabilityService}) i
- * varování v XML DPPO a DPFO ({@see DppoXmlBuilder}, {@see DpfoXmlBuilder}).
- */
+use MyInvoice\Http\IsoDate;
+
 final class EpoFormPeriods
 {
     public const DPPO_FIRST_START = '2021-01-01';
@@ -22,11 +15,31 @@ final class EpoFormPeriods
     /** @var list<int> */
     public const DPFO_YEARS = [2024, 2025];
 
-    /** @param string $startsOn YYYY-MM-DD */
-    public static function dppoAcceptsStart(string $startsOn, string $returnType = 'A'): bool
+    /** @return 'dppdp9'|'dppd10'|null */
+    public static function dppoFormCode(string $startsOn, string $returnType = 'A', ?string $endsOn = null): ?string
     {
-        $latest = strtoupper($returnType) === 'A' ? self::DPPO_LAST_START_REGULAR : self::DPPO_LAST_START_OTHER;
-        return $startsOn >= self::DPPO_FIRST_START && $startsOn <= $latest;
+        if (!IsoDate::isValid($startsOn) || ($endsOn !== null && (!IsoDate::isValid($endsOn) || $endsOn < $startsOn))) {
+            return null;
+        }
+
+        $regularPeriod = strtoupper($returnType) === 'A';
+        $latestDppdp9 = $regularPeriod ? self::DPPO_LAST_START_REGULAR : self::DPPO_LAST_START_OTHER;
+        if ($startsOn >= self::DPPO_FIRST_START && $startsOn <= $latestDppdp9) {
+            return 'dppdp9';
+        }
+        if (str_starts_with($startsOn, '2026-')) {
+            return 'dppd10';
+        }
+        if (str_starts_with($startsOn, '2027-')) {
+            $partOfPeriod = $endsOn === null ? !$regularPeriod : $endsOn < (new \DateTimeImmutable($startsOn))->modify('+1 year -1 day')->format('Y-m-d');
+            return $partOfPeriod ? 'dppd10' : null;
+        }
+        return null;
+    }
+
+    public static function dppoAcceptsStart(string $startsOn, string $returnType = 'A', ?string $endsOn = null): bool
+    {
+        return self::dppoFormCode($startsOn, $returnType, $endsOn) !== null;
     }
 
     public static function dpfoAcceptsYear(int $year): bool
@@ -36,16 +49,17 @@ final class EpoFormPeriods
 
     public static function dppoUnsupportedWarning(string $startsOn): string
     {
+        if (!IsoDate::isValid($startsOn)) {
+            return 'Pro výběr struktury EPO pro DPPO chybí platné datum začátku období.';
+        }
         if ($startsOn < self::DPPO_FIRST_START) {
             return 'Zveřejněná struktura EPO pro DPPO přijímá jen období začínající od '
                 . self::czDate(self::DPPO_FIRST_START) . '. Přiznání za období od ' . self::czDate($startsOn)
                 . ' se podává na starším vzoru tiskopisu, který MyÚčto negeneruje. Vyplňte ho přímo '
                 . 'v aplikaci EPO podle výpočtu z MyÚčta.';
         }
-        return 'Zveřejněná struktura EPO pro DPPO přijímá jen období začínající do '
-            . self::czDate(self::DPPO_LAST_START_REGULAR) . '. Přiznání za období od ' . self::czDate($startsOn)
-            . ' EPO zatím odmítne. Finanční správa vydává novou verzi obvykle na začátku roku, do té doby '
-            . 'lze přiznání vyplnit přímo v aplikaci EPO podle výpočtu z MyÚčta.';
+        return 'Pro přiznání k DPPO za období od ' . self::czDate($startsOn)
+            . ' není dostupná odpovídající podporovaná struktura EPO.';
     }
 
     public static function dpfoUnsupportedWarning(int $year): string

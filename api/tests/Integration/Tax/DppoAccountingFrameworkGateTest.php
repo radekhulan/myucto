@@ -19,6 +19,7 @@ use MyInvoice\Service\Tax\Return\Dppo504CapabilityService;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
+use MyInvoice\Tests\Support\NonprofitDppoAcceptanceFixture;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -289,10 +290,27 @@ final class DppoAccountingFrameworkGateTest extends TestCase
         $this->expectGate(fn () => $this->service->getReturn($this->supplierId, 2027, 'po', null),'nonprofit_dppo_ruleset_not_supported');
     }
 
-    public function test2026CalendarPeriodAllowsComputeButFinalizationCapabilityFails422():void
+    public function test2026CalendarFinalizationRequiresAcceptanceForDppd10(): void
     {
-        $pdo=$this->db->pdo();$pdo->prepare('DELETE FROM accounting_periods WHERE supplier_id=?')->execute([$this->supplierId]);$pdo->prepare('DELETE FROM supplier_accounting_frameworks WHERE supplier_id=?')->execute([$this->supplierId]);$pdo->prepare("INSERT INTO supplier_accounting_frameworks(supplier_id,effective_from,accounting_framework)VALUES(?,'1900-01-01','cz_504')")->execute([$this->supplierId]);$pdo->prepare("INSERT INTO accounting_periods(supplier_id,fiscal_year,starts_on,ends_on,status)VALUES(?,2026,'2026-01-01','2026-12-31','open')")->execute([$this->supplierId]);
-        $decrees=new AccountingDecreeService($this->db);self::assertSame('504',$decrees->assertDppoSupported($this->supplierId,2026,Dppo504CapabilityService::COMPUTE));$row=(new TaxReturnRepository($this->db))->create($this->supplierId,2026,'po',[],null);$this->expectGate(fn()=>$this->service->finalize($this->supplierId,2026,'po',$row['row_version'],null),'nonprofit_dppo_form_period_not_supported');self::assertSame('draft',(new TaxReturnRepository($this->db))->find($this->supplierId,2026,'po')['status']);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('DELETE FROM accounting_periods WHERE supplier_id=?')->execute([$this->supplierId]);
+        $pdo->prepare('DELETE FROM supplier_accounting_frameworks WHERE supplier_id=?')->execute([$this->supplierId]);
+        $pdo->prepare("INSERT INTO supplier_accounting_frameworks(supplier_id,effective_from,accounting_framework)VALUES(?,'1900-01-01','cz_504')")->execute([$this->supplierId]);
+        $pdo->prepare("INSERT INTO accounting_periods(supplier_id,fiscal_year,starts_on,ends_on,status)VALUES(?,2026,'2026-01-01','2026-12-31','open')")->execute([$this->supplierId]);
+        $actor = (int) $pdo->query('SELECT id FROM users ORDER BY id LIMIT 1')->fetchColumn();
+        NonprofitDppoAcceptanceFixture::accept($this->db, $this->supplierId, $actor, 'dppdp9');
+
+        $decrees = new AccountingDecreeService($this->db);
+        $returns = new TaxReturnRepository($this->db);
+        $row = $returns->create($this->supplierId, 2026, 'po', [], null);
+        self::assertSame('504', $decrees->assertDppoSupported($this->supplierId, 2026, Dppo504CapabilityService::COMPUTE));
+        $this->expectGate(
+            fn () => $this->service->finalize($this->supplierId, 2026, 'po', $row['row_version'], null),
+            'nonprofit_dppo_calculation_not_accepted'
+        );
+        self::assertSame('draft', $returns->find($this->supplierId, 2026, 'po')['status']);
+        NonprofitDppoAcceptanceFixture::accept($this->db, $this->supplierId, $actor, 'dppd10');
+        self::assertSame('504', $decrees->assertDppoSupported($this->supplierId, 2026, Dppo504CapabilityService::FINALIZE));
     }
 
     public function testUnsafeStaticActivationRemainsClosed():void

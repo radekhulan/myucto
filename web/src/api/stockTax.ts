@@ -99,7 +99,7 @@ export interface StockTaxProof {
   } | null
   income_treatment: TaxExpenseMethod
   vat_treatment: TaxVatMethod
-  proof: { reason: string; evidence_ref: string; authority_ref?: string; vat_document_ref?: string; vat_document_on?: string; vat_invoice_id?: number; gift_unit_value?: string; gift_count?: number }
+  proof: { reason: string; evidence_ref: string; authority_ref?: string; vat_document_ref?: string; vat_document_on?: string; vat_invoice_id?: number; gift_unit_value?: string; gift_count?: number; vat_date_reason?: string }
   protocol: StockTaxProtocol | null
   document_snapshot: { doc_number: string; doc_date: string; warehouse: string; items: StockTaxItem[]; book_cost: string }
   approved_at: string

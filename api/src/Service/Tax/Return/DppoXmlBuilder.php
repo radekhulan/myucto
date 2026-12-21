@@ -47,6 +47,7 @@ final class DppoXmlBuilder
         50 => 'kc_ii60_50',
         61 => 'kc_ii71_61',
         62 => 'kc_ii72_62',
+        65 => 'kc_ii_65',
         70 => 'kc_ii80_70',
         100 => 'kc_ii110_100',
         101 => 'kc_ii111_101',
@@ -61,10 +62,13 @@ final class DppoXmlBuilder
         160 => 'kc_ii180_160',
         161 => 'kc_ii181_161',
         162 => 'kc_ii182_162',
+        165 => 'kc_ii_165',
         170 => 'kc_ii190_170',
         200 => 'kc_ii200_200',
         // Část základu daně připadající společníkům v.o.s. a komplementářům k.s. ({@see PartnershipTaxShare}).
         201 => 'kc_ii201_201',
+        // Zahraniční příjmy a samostatný základ daně ({@see DppoForeignIncome}).
+        210 => 'kc_ii250_210',
         230 => 'kc_ii210_230',
         // § 34 odst. 4 — odečty na podporu VaV (§ 34a–34e) a odborného vzdělávání
         // (§ 34f–34h). Atributy byly v XSD připravené, ale nemapované, takže odpočet
@@ -79,6 +83,11 @@ final class DppoXmlBuilder
         290 => 'kc_ii280_290',
         300 => 'kc_ii290_300',
         310 => 'kc_ii300_310',
+        320 => 'kc_ii310_320',
+        331 => 'kc_ii_331',
+        333 => 'kc_ii_333',
+        334 => 'kc_ii_334',
+        335 => 'kc_ii_335',
         340 => 'kc_ii_340',
         360 => 'kc_ii_360',
     ];
@@ -97,7 +106,7 @@ final class DppoXmlBuilder
      * daňová ztráta."); ř. 251, 260 a 300 se odvozují z ř. 250/290, takže při ztrátě také
      * nemají co nést. Sazba ř. 280 (`kc_ii270_280`) se při ztrátě rovněž vynechává.
      */
-    private const LOSS_EMPTY = [250, 251, 260, 270, 290, 300, 310];
+    private const LOSS_EMPTY = [250, 251, 260, 270, 290, 300, 310, 320];
 
     /**
      * Čísla řádků přílohy účetní závěrky podle sekce — sdílí je DPFO u FO s účetnictvím,
@@ -159,16 +168,33 @@ final class DppoXmlBuilder
             }
         }
         $warnings = [];
+        $zdobdOd = (string) ($meta['zdobd_od'] ?? sprintf('01.01.%04d', $year));
+        $zdobdDo = (string) ($meta['zdobd_do'] ?? sprintf('31.12.%04d', $year));
+        $startsIso = self::periodDate($zdobdOd);
+        $endsIso = self::periodDate($zdobdDo);
+        $code = EpoFormPeriods::dppoFormCode($startsIso, (string) ($meta['typ_dapdpp'] ?? 'A'), $endsIso);
+        if ($native504 && isset($meta['epo_form_code'])) {
+            $code = $meta['epo_form_code'];
+        }
+        if ($code === null) {
+            $warnings[] = EpoFormPeriods::dppoUnsupportedWarning($startsIso);
+            $code = 'dppdp9';
+        }
+        $form = strtoupper($code);
+        if (!isset(DppoEpoForm::ROOT_DOCUMENTS[$form])) {
+            throw new TaxReturnException('wrong_form', 'Nepodporovaný formulář DPPO.', 422);
+        }
+        $version = $code === 'dppd10' ? '01.01.01' : self::VERZE_PIS;
         [$dom, $root] = EpoEnvelope::create(
-            'DPPDP9',
-            (string) ($meta['verze_pis'] ?? self::VERZE_PIS),
+            $form,
+            (string) ($meta['verze_pis'] ?? $version),
             isset($meta['verze_sw']) ? (string) $meta['verze_sw'] : null,
         );
 
         // ── VetaD — hlavička (povinné atributy) ─────────────────────────────
         $vetaD = $dom->createElement('VetaD');
         $vetaD->setAttribute('k_uladis', 'DPP');   // fixní
-        $vetaD->setAttribute('dokument', 'DP9');    // fixní
+        $vetaD->setAttribute('dokument', DppoEpoForm::ROOT_DOCUMENTS[$form]);
         $vetaD->setAttribute('typ_dapdpp', (string) ($meta['typ_dapdpp'] ?? 'A'));   // A = za zdaňovací období
         $vetaD->setAttribute('dapdpp_forma', (string) ($meta['dapdpp_forma'] ?? 'B')); // B = řádné
         // Typ poplatníka (§ 17) z nastavení firmy; číselník a jeho význam drží
@@ -211,14 +237,7 @@ final class DppoXmlBuilder
         }
         // Formát dd.mm.rrrr s vedoucími nulami (EPO konvence dle reálně podaného přiznání;
         // XSD dateInMultiFormat sice toleruje i „1.3.2024", ale zaběhlá podoba je zero-padded).
-        $startsIso = isset($meta['zdobd_od']) && preg_match('/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/', (string) $meta['zdobd_od'], $sm) === 1
-            ? sprintf('%04d-%02d-%02d', $sm[3], $sm[2], $sm[1])
-            : sprintf('%04d-01-01', $year);
-        if (!EpoFormPeriods::dppoAcceptsStart($startsIso, (string) ($meta['typ_dapdpp'] ?? 'A'))) {
-            $warnings[] = EpoFormPeriods::dppoUnsupportedWarning($startsIso);
-        }
-        $zdobdDo = (string) ($meta['zdobd_do'] ?? sprintf('31.12.%04d', $year));
-        $vetaD->setAttribute('zdobd_od', (string) ($meta['zdobd_od'] ?? sprintf('01.01.%04d', $year)));
+        $vetaD->setAttribute('zdobd_od', $zdobdOd);
         $vetaD->setAttribute('zdobd_do', $zdobdDo);
         $nace = EpoSupplierBlockBuilder::normalizeOkec((string) ($supplier['cz_nace_code'] ?? ''));
         if ($nace !== null) {
@@ -230,8 +249,8 @@ final class DppoXmlBuilder
         }
 
         // Dodatečné/opravné přiznání (dapdpp_forma = O/D/E). U dodatečného (D/E)
-        // datum zjištění důvodů (§141 DŘ, XSD kritická kontrola) + V. oddíl rozdíl
-        // daně: kc_dppiv1 = nově zjištěná daň (ř.340), kc_dppiv2 = poslední známá,
+        // datum zjištění důvodů (§141 DŘ, XSD kritická kontrola) + IV. oddíl rozdíl
+        // daně a ztráty (kc_dppiv4 až 6): kc_dppiv1 = nově zjištěná daň (ř.340), kc_dppiv2 = poslední známá,
         // kc_dppiv3 = rozdíl. Vše celé Kč. Řádné (B) tyto atributy nemá.
         $forma = (string) ($meta['dapdpp_forma'] ?? 'B');
         if (in_array($forma, ['D', 'E'], true)) {
@@ -241,19 +260,22 @@ final class DppoXmlBuilder
             } else {
                 $warnings[] = 'Dodatečné přiznání: chybí datum zjištění důvodů (d_zjist) — EPO ho vyžaduje.';
             }
-            foreach (['kc_dppiv1', 'kc_dppiv2', 'kc_dppiv3'] as $ivAttr) {
+            foreach (['kc_dppiv1', 'kc_dppiv2', 'kc_dppiv3', 'kc_dppiv4', 'kc_dppiv5', 'kc_dppiv6'] as $ivAttr) {
                 if (array_key_exists($ivAttr, $meta)) {
                     $vetaD->setAttribute($ivAttr, (string) (int) round((float) $meta[$ivAttr]));
                 }
             }
         }
-        // kc_v_1 (zaplacené zálohy) — vypustit, když je 0 (EPO konvence: reálně podané
-        // přiznání nulové atributy nemá, jen je při zálohách > 0 vyplní).
-        $advancesPaidV1 = max(0, (int) round((float) ($calc['advances_paid'] ?? 0)));
-        if ($advancesPaidV1 > 0) {
-            $vetaD->setAttribute('kc_v_1', (string) $advancesPaidV1);
+        // V. oddíl se u dodatečného přiznání nevyplňuje (tiskopis), rozdíl nese IV. oddíl.
+        // kc_v_1 (zaplacené zálohy) se u nuly vypouští (EPO konvence reálně podaných přiznání).
+        $amending = in_array($forma, ['D', 'E'], true);
+        if (!$amending) {
+            $advancesPaidV1 = max(0, (int) round((float) ($calc['advances_paid'] ?? 0)));
+            if ($advancesPaidV1 > 0) {
+                $vetaD->setAttribute('kc_v_1', (string) $advancesPaidV1);
+            }
+            $vetaD->setAttribute('kc_v_4', (string) (-(int) round((float) ($calc['balance_due'] ?? 0))));
         }
-        $vetaD->setAttribute('kc_v_4', (string) (-(int) round((float) ($calc['balance_due'] ?? 0))));
 
         $hasAppendix = !empty($appendix['balance_sheet']) && !empty($appendix['income_statement']);
         $nonprofit = ($meta['accounting_decree'] ?? '') === '504';
@@ -280,7 +302,7 @@ final class DppoXmlBuilder
         // zvl_pr — počet zvláštních příloh (VetaR, viz buildVetaR). Musí odpovídat počtu
         // SKUTEČNĚ vygenerovaných vět, jinak zkušební EPO hlásí nesoulad — proto se plní
         // až po sestavení $vetaRList níže, ne odhadem.
-        $vetaRList = $this->buildVetaR($dom, $calc);
+        $vetaRList = $this->buildVetaR($dom, $calc, $amending ? (string) ($meta['duvod'] ?? '') : '');
         $vetaD->setAttribute('zvl_pr', (string) count($vetaRList));
 
         // spoj_zahr — § 23 odst. 7 ZDP, transakce se spojenou osobou (tuzemskou/zahraniční)
@@ -319,19 +341,21 @@ final class DppoXmlBuilder
             $zdobdDo,
         );
         $lossAppendix=$this->buildLossAppendix($dom,$calc,$appendix['loss_appendix']??null);
-        $vetaD->setAttribute('p_pr_2od', (string) (($vetaE !== null ? 1 : 0) + ($vetaF !== null ? 1 : 0) + ($vetaG !== null ? 1 : 0) + ($lossAppendix!==[]?1:0)));
+        $vetaJ = DppoDeductionAppendix::table($dom, $calc, $code, $startsIso, $endsIso);
+        [$vetaN, $vetaZList] = $this->buildForeignTaxCredit($dom, $calc);
+        $ksAppendix = $code === 'dppd10' && ($calc['summary']['partnership'] ?? null) === PartnershipTaxShare::KS;
+        $vetaD->setAttribute('p_pr_2od', (string) (($ksAppendix ? 1 : 0) + ($vetaE !== null ? 1 : 0) + ($vetaF !== null ? 1 : 0) + ($vetaG !== null ? 1 : 0) + ($lossAppendix!==[]?1:0) + ($vetaJ !== null ? 1 : 0) + ($vetaN !== null ? 1 : 0)));
 
         // sam_pr — počet samostatných příloh. VetaA (přehled transakcí se spojenými osobami)
         // NENÍ ani „příloha II. oddílu" (p_pr_2od výše — to jsou tabulky a)-j) VetaE/F/G/…,
         // XSD sekvence je řadí PŘED VetaS), ani „zvláštní příloha" (zvl_pr — VetaR, volný
         // text). Ověřeno na zkušebním EPO 31. 8. 2026 (private/DANE-PLAN.md §11): reálné
         // odpovědi VetaA výslovně jmenují „List č. N sam. přílohy k pol. 12" — VetaA PATŘÍ do
-        // sam_pr (samostatné přílohy, položka 12 I. oddílu), dřív natvrdo '0' (VetaZ/T/B/C/H,
-        // které nestavíme, jsou taky sam_pr, ale jediná sam_pr věta, kterou builder skutečně
-        // staví, je VetaA). Musí se plnit počtem SKUTEČNĚ vygenerovaných vět, ne odhadem —
+        // sam_pr (samostatné přílohy, položka 12 I. oddílu), stejně jako samostatné přílohy
+        // k tabulce I (VetaZ). VetaT/B/C/H builder nestaví. Musí se plnit počtem SKUTEČNĚ vygenerovaných vět, ne odhadem —
         // proto až po sestavení $vetaAList níže.
         $vetaAList = $this->buildVetaA($dom, $calc, $warnings);
-        $vetaD->setAttribute('sam_pr', (string) count($vetaAList));
+        $vetaD->setAttribute('sam_pr', (string) (count($vetaAList) + count($vetaZList)));
 
         $root->appendChild($vetaD);
 
@@ -359,6 +383,21 @@ final class DppoXmlBuilder
         // ── VetaO — řádky II. oddílu ────────────────────────────────────────
         $root->appendChild($this->buildVetaO($dom, $calc, $year, $zdobdDo));
 
+        // ── VetaU — řádky tabulky A podle účtových skupin ({@see DppoNonDeductibleTable});
+        // XSD sekvence je chce mezi VetaO a VetaE.
+        if ($vetaE !== null) {
+            foreach (array_slice((array) ($calc['table_a'] ?? []), 0, DppoNonDeductibleTable::MAX_ROWS) as $row) {
+                $vetaU = $dom->createElement('VetaU');
+                $vetaU->setAttribute('naz_uc_skup', mb_substr((string) $row['name'], 0, 60));
+                $vetaU->setAttribute('kc_1a', (string) (int) round((float) $row['amount']));
+                $root->appendChild($vetaU);
+                if ((float) $row['amount'] < 0) {
+                    $warnings[] = 'Tabulka A (rozpis ř. 40) má u řádku „' . $row['name'] . '" zápornou částku. '
+                        . 'Ověřte storna a dobropisy na nedaňových účtech této skupiny.';
+                }
+            }
+        }
+
         // ── VetaE — tabulka a) (rozpad ř. 40), viz buildVetaE; XSD sekvence ji chce
         // hned za VetaO/VetaU, před VetaF.
         if ($vetaE !== null) {
@@ -378,15 +417,17 @@ final class DppoXmlBuilder
         }
 
         foreach($lossAppendix as$element)$root->appendChild($element);
+        if ($vetaJ !== null) $root->appendChild($vetaJ);
 
         // ── VetaL — příloha č. 1 II. oddílu, tabulka G: celková hodnota bezúplatných plnění
         // podle § 20 odst. 8 (dary alespoň 2 000 Kč), i nad strop odečtu. Ř. 260 je podle pokynů
         // „skutečně uplatněná částka … z tabulky G"; bez tabulky stojí ř. 260 bez podkladu.
         // XSD sekvence: za VetaV/VetaI, před VetaM.
         $donationsTotal = max(0, (int) round((float) ($calc['summary']['donations_total'] ?? 0)));
-        if ($donationsTotal > 0) {
+        $donationsG = $ksAppendix ? (int) $calc['summary']['limited_partner_donations'] : $donationsTotal;
+        if ($donationsG > 0) {
             $vetaL = $dom->createElement('VetaL');
-            $vetaL->setAttribute('pr1g_1', (string) $donationsTotal);
+            $vetaL->setAttribute('pr1g_1', (string) $donationsG);
             $root->appendChild($vetaL);
         }
 
@@ -415,8 +456,15 @@ final class DppoXmlBuilder
             $root->appendChild($vetaM);
         }
 
+        // ── VetaN — tabulka I (zápočet daně zaplacené v zahraničí), XSD: za VetaM, před VetaQ.
+        if ($vetaN !== null) {
+            $root->appendChild($vetaN);
+        }
+
+        if ($ksAppendix) {
+            $root->appendChild($this->partnershipAppendix($dom, $calc, $startsIso, $endsIso, $warnings));
+        }
         // ── VetaS — poc_zam/kc_dpp_i1/cisobr_mena (chyby EPO 1704+1703, viz buildVetaS).
-        // XSD sekvence: VetaS patří mezi VetaM a VetaUA (za VetaN/VetaQ, které nestavíme).
         $root->appendChild($this->buildVetaS($dom, $meta, $appendix, $warnings));
 
         // ── VetaR — zvláštní (textová) příloha k ř. 62 II. oddílu, viz buildVetaR výše
@@ -424,6 +472,11 @@ final class DppoXmlBuilder
         // (nestavíme) a VetaUA.
         foreach ($vetaRList as $vetaR) {
             $root->appendChild($vetaR);
+        }
+
+        // ── VetaZ — samostatné přílohy k tabulce I po státech; XSD: za VetaR, před VetaUA.
+        foreach ($vetaZList as $vetaZ) {
+            $root->appendChild($vetaZ);
         }
 
         // ── Příloha účetní závěrky (Epic DP) — VetaUA (aktiva) + VetaUB (VZZ) +
@@ -466,7 +519,7 @@ final class DppoXmlBuilder
 
         // ── VetaNP — žádost o vrácení přeplatku (§155 DŘ) — poslední věta před Přílohy,
         // staví se jen když z přiznání vyjde přeplatek (viz buildVetaNP).
-        $vetaNP = $this->buildVetaNP($dom, $calc, $warnings);
+        $vetaNP = $amending ? null : $this->buildVetaNP($dom, $calc, $warnings);
         if ($vetaNP !== null) {
             $root->appendChild($vetaNP);
         }
@@ -479,12 +532,57 @@ final class DppoXmlBuilder
         // ověřeno proti zkušebnímu EPO 31. 8. 2026, výtka je se souborem i bez něj identická
         // (DANE-PLAN.md dodatek 13, §13.3) — příčina zůstává neznámá (viz tam),
         // přiložení souborů je i tak samostatně správné.
+        foreach (DppoDeductionAppendix::controllers($dom, $calc, $code, $endsIso, $warnings) as $controller) {
+            $root->appendChild($controller);
+        }
         $prilohy = $this->buildPrilohy($dom, $appendix);
         if ($prilohy !== null) {
             $root->appendChild($prilohy);
         }
 
-        return ['xml' => $dom->saveXML() ?: '', 'warnings' => $warnings];
+        return ['xml' => $dom->saveXML() ?: '', 'warnings' => $warnings, 'epo_form_code' => $code];
+    }
+
+    private static function periodDate(string $date): string
+    {
+        if (preg_match('/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/D', $date, $m) !== 1 || !checkdate((int) $m[2], (int) $m[1], (int) $m[3])) {
+            throw new TaxReturnException('invalid_period', 'Neplatné datum období přiznání DPPO.', 422);
+        }
+        return sprintf('%04d-%02d-%02d', $m[3], $m[2], $m[1]);
+    }
+
+    private function partnershipAppendix(\DOMDocument $dom, array $calc, string $start, string $end, array &$warnings): \DOMElement
+    {
+        $summary = $calc['summary'];
+        $inputs = $calc['deductions'] ?? [];
+        $node = $dom->createElement('VetaQ');
+        $write = static function (int $row, int $general, int $limited) use ($node): void {
+            $node->setAttribute("pr1j_sl_2_r{$row}", (string) $general);
+            $node->setAttribute("pr1j_sl_3_r{$row}", (string) $limited);
+            $node->setAttribute("pr1j_sl_4_r{$row}", (string) ($general + $limited));
+        };
+        $write(1, (int) $summary['partners_base'], (int) $summary['base_after_partners']);
+        if ($summary['donations_total'] > 0) {
+            $limited = (int) $summary['limited_partner_donations'];
+            $write(5, (int) $summary['donations_total'] - $limited, $limited);
+        }
+        foreach ([3 => 'education', 4 => 'rnd', 7 => 'credits'] as $row => $key) {
+            $limited = $row === 7 ? (int) $summary['credits_entitlement'] : 0;
+            foreach ($inputs[$key . '_periods'] ?? [] as $period) {
+                if ($period['starts_on'] === $start && $period['ends_on'] === $end) {
+                    $limited = (int) $period['entitlement'];
+                }
+            }
+            $general = $inputs['partner_' . $key] ?? null;
+            if ($general === null && $limited > 0) {
+                $node->setAttribute("pr1j_sl_3_r{$row}", (string) $limited);
+                $warnings[] = "V příloze č. 4 k.s. doplňte podíl komplementářů na ř. $row, včetně případné nuly.";
+            } elseif ($general !== null && ($general > 0 || $limited > 0)) {
+                $write($row, $general, $limited);
+            }
+        }
+        $warnings[] = 'U k.s. ověřte rozdělení nároků v příloze č. 4. Při zahraničních příjmech doplňte v EPO ř. 2 a 9 a související údaje.';
+        return $node;
     }
 
     /**
@@ -802,7 +900,7 @@ final class DppoXmlBuilder
      * @param array<string,mixed> $calc výstup DppoReturnCalculator::compute
      * @return list<\DOMElement>
      */
-    private function buildVetaR(\DOMDocument $dom, array $calc): array
+    private function buildVetaR(\DOMDocument $dom, array $calc, string $amendReason = ''): array
     {
         $items = (array) ($calc['manual_increase_items_line62'] ?? []);
         $elements = [];
@@ -864,7 +962,89 @@ final class DppoXmlBuilder
             $poradi++;
         }
 
+        // Ř. 210 a 331: rozčlenění po státech a příjmech ({@see DppoForeignIncome::appendix()}).
+        foreach ((array) ($calc['foreign_appendix'] ?? []) as $item) {
+            $vetaR = $dom->createElement('VetaR');
+            $vetaR->setAttribute('c_radku', (string) (int) $item['line']);
+            $vetaR->setAttribute('t_prilohy', mb_substr((string) $item['label'], 0, 72));
+            $vetaR->setAttribute('kod_sekce', '2');
+            $vetaR->setAttribute('poradi', (string) $poradi);
+            $elements[] = $vetaR;
+            $poradi++;
+        }
+
+        // Důvody dodatečného přiznání (§ 141 odst. 5 DŘ), sekce D.
+        foreach (self::textRows($amendReason) as $row) {
+            $vetaR = $dom->createElement('VetaR');
+            $vetaR->setAttribute('t_prilohy', $row);
+            $vetaR->setAttribute('kod_sekce', 'D');
+            $vetaR->setAttribute('poradi', (string) $poradi);
+            $elements[] = $vetaR;
+            $poradi++;
+        }
+
         return $elements;
+    }
+
+    /**
+     * Volný text rozdělený po slovech do řádků přílohy (XSD: nejvýš 72 znaků na řádek).
+     *
+     * @return list<string>
+     */
+    private static function textRows(string $text): array
+    {
+        $rows = [];
+        foreach (preg_split('/\R/u', trim($text)) ?: [] as $paragraph) {
+            $row = '';
+            foreach (preg_split('/\s+/u', trim($paragraph), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
+                foreach (mb_str_split($word, 72) as $part) {
+                    if ($row !== '' && mb_strlen($row) + 1 + mb_strlen($part) > 72) {
+                        $rows[] = $row;
+                        $row = '';
+                    }
+                    $row = $row === '' ? $part : $row . ' ' . $part;
+                }
+            }
+            if ($row !== '') {
+                $rows[] = $row;
+            }
+        }
+        return $rows;
+    }
+
+    /**
+     * Tabulka I přílohy č. 1 II. oddílu (VetaN) a její samostatné přílohy po státech (VetaZ).
+     *
+     * @param array<string,mixed> $calc výstup DppoReturnCalculator::compute (nese foreign_tax_credit)
+     * @return array{0:?\DOMElement,1:list<\DOMElement>}
+     */
+    private function buildForeignTaxCredit(\DOMDocument $dom, array $calc): array
+    {
+        $table = $calc['foreign_tax_credit'] ?? null;
+        if (!is_array($table)) {
+            return [null, []];
+        }
+        $states = [];
+        foreach ($table['states'] as $state) {
+            $vetaZ = $dom->createElement('VetaZ');
+            $vetaZ->setAttribute('zvl_pr_i_k_stat', $state['country']);
+            foreach ([1 => 'tax_310', 2 => 'base_220', 3 => 'tax', 4 => 'income', 5 => 'expenses', 6 => 'net', 7 => 'credit'] as $row => $key) {
+                if ($state[$key] !== null) {
+                    $vetaZ->setAttribute('zvl_pr_i_r' . $row, (string) $state[$key]);
+                }
+            }
+            $states[] = $vetaZ;
+        }
+        $vetaN = $dom->createElement('VetaN');
+        if ($states !== []) {
+            $vetaN->setAttribute('poc_zvl_pr_i', (string) count($states));
+        }
+        foreach (['pr1i_1' => 'full', 'pr1i_2' => 'simple', 'pr1i_3' => 'simple_credit', 'pr1i_4' => 'total', 'kc_dppd17_g17' => 'unused'] as $attr => $key) {
+            if ($table[$key] !== 0 || $attr === 'pr1i_4') {
+                $vetaN->setAttribute($attr, (string) $table[$key]);
+            }
+        }
+        return [$vetaN, $states];
     }
 
     /**
@@ -874,7 +1054,7 @@ final class DppoXmlBuilder
      * odpisy podle § 24/2/v (mimo úhrn).
      */
     public const TABLE_B_ROWS = [
-        'kc_dppb1' => 1, 'kc_dppb2' => 3, 'kc_dppb3' => 4, 'kc_dppb4' => 5, 'kc_dppb5' => 6, 'kc_dpp_b6' => 7,
+        'kc_dppb1' => 1, 'kc_dppb2' => 3, 'kc_dppb3' => 4, 'kc_dppb4' => 5, 'kc_dppb5' => 6, 'kc_dpp_b_6odsk' => 7, 'kc_dpp_b6' => 8,
         'kc_dpp_b_ohm_30_6' => 9, 'kc_dpp_b_onm' => 10, 'kc_dppb6_b8' => 11, 'kc_dpp_b10' => 12,
     ];
 
@@ -885,7 +1065,8 @@ final class DppoXmlBuilder
         'kc_dppb3' => 'Daňové odpisy – 3. odpisová skupina',
         'kc_dppb4' => 'Daňové odpisy – 4. odpisová skupina',
         'kc_dppb5' => 'Daňové odpisy – 5. odpisová skupina',
-        'kc_dpp_b6' => 'Daňové odpisy – 6. odpisová skupina',
+        'kc_dpp_b_6odsk' => 'Daňové odpisy – 6. odpisová skupina',
+        'kc_dpp_b6' => 'Odpisy podle § 30 odst. 4 ve znění do 31. 12. 2007',
         'kc_dpp_b_ohm_30_6' => 'Daňové odpisy fotovoltaiky (§ 30b)',
         'kc_dpp_b_onm' => 'Odpisy nehmotného majetku (§ 32a)',
         'kc_dppb6_b8' => 'Úhrn daňových odpisů (ř. 1–10)',
@@ -910,7 +1091,7 @@ final class DppoXmlBuilder
     public static function tableBValues(array $byGroup): array
     {
         $tangible = (array) ($byGroup['tangible'] ?? []);
-        $groupAttr = [1 => 'kc_dppb1', 2 => 'kc_dppb2', 3 => 'kc_dppb3', 4 => 'kc_dppb4', 5 => 'kc_dppb5', 6 => 'kc_dpp_b6'];
+        $groupAttr = [1 => 'kc_dppb1', 2 => 'kc_dppb2', 3 => 'kc_dppb3', 4 => 'kc_dppb4', 5 => 'kc_dppb5', 6 => 'kc_dpp_b_6odsk'];
         $values = [];
         foreach ($groupAttr as $group => $attr) {
             $values[$attr] = (int) round((float) ($tangible[$group] ?? 0.0));
@@ -1353,7 +1534,7 @@ final class DppoXmlBuilder
         }
 
         $line220 = array_key_exists(220, $values) || array_key_exists(200, $values)
-            ? (int) round($values[220] ?? $values[200])
+            ? (int) round(self::line220($values))
             : null;
         $taxLoss = $line220 !== null && $line220 < 0;
 
@@ -1372,20 +1553,24 @@ final class DppoXmlBuilder
                 continue;
             }
             // Ř. 340 se při daňové ztrátě vyplní jen s věcnou náplní ř. 331 až 335 (dokumentace
-            // XSD k `kc_ii_340`); nulou bez ř. 330 hlásí zkušební EPO „Hodnota ř.340 se nerovná
-            // dle vzorce (ř.330+335)".
-            if ($taxLoss && $lineNo === 340 && $val === 0) {
+            // XSD k `kc_ii_340`), pak i nulou; bez ní a bez ř. 330 hlásí zkušební EPO „Hodnota
+            // ř.340 se nerovná dle vzorce (ř.330+335)". Ř. 360 je při ztrátě nula.
+            if ($taxLoss && $lineNo === 340 && $val === 0 && !array_key_exists(331, $values)) {
                 continue;
             }
             $vetaO->setAttribute($attr, (string) $val);
         }
 
-        // ř.220 = ř.200 − ř.201 − ř.210; ř.201 nese jen osobní společnost, ř.210 se nevyplňuje.
+        // ř.220 = ř.200 − ř.201 − ř.210; výpočet ho vypisuje jen s náplní ř. 201 nebo 210.
         if ($line220 !== null) {
             $vetaO->setAttribute('kc_ii_220', (string) $line220);
         }
         if (!$taxLoss) {
             $vetaO->setAttribute('kc_ii270_280', (string) (int) round(self::effectiveRate($calc, $year) * 100));
+        }
+
+        if (array_key_exists(331, $values)) {
+            $vetaO->setAttribute('kc_ii_332', (string) ($calc['summary']['separate_rate_pct'] ?? DppoForeignIncome::SEPARATE_RATE_PCT));
         }
 
         $line330 = self::controlTaxLine330($values);
@@ -1432,18 +1617,28 @@ final class DppoXmlBuilder
     }
 
     /**
-     * Ř. 330 (`kc_ii320_330`) — kontrolní údaj daně podle sazby, jak ho píše podání: daň
-     * z ř. 310, jen když základ na ř. 200 není ztrátou. Sdílí ho porovnání s podaným
-     * přiznáním ({@see DppoReconciliationDiffBuilder}), aby obě strany počítaly stejně.
+     * Ř. 330 (`kc_ii320_330`) — daň z obecného základu po zápočtu zahraniční daně (ř. 310 − 320),
+     * jen když na ř. 220 není ztráta. Sdílí ho porovnání s podaným přiznáním
+     * ({@see DppoReconciliationDiffBuilder}), aby obě strany počítaly stejně.
      *
      * @param array<int,float> $values číslo řádku → hodnota výpočtu
      */
     public static function controlTaxLine330(array $values): ?int
     {
-        if (!array_key_exists(310, $values) || ($values[200] ?? 0) < 0) {
+        if (!array_key_exists(310, $values) || self::line220($values) < 0) {
             return null;
         }
-        return max(0, (int) round($values[310]));
+        return max(0, (int) round($values[310] - ($values[320] ?? 0.0)));
+    }
+
+    /**
+     * Ř. 220 = ř. 200 − ř. 201 − ř. 210; výpočet ho vypisuje jen, když se od ř. 200 liší.
+     *
+     * @param array<int,float> $values číslo řádku → hodnota výpočtu
+     */
+    public static function line220(array $values): float
+    {
+        return (float) ($values[220] ?? ($values[200] ?? 0.0) - ($values[201] ?? 0.0) - ($values[210] ?? 0.0));
     }
 
     /**

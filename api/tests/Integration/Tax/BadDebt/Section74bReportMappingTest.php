@@ -9,6 +9,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Report\DphPriznaniBuilder;
 use MyInvoice\Service\Report\KontrolniHlaseniBuilder;
+use MyInvoice\Service\Report\VatCrossCheckService;
 use MyInvoice\Service\Tax\BadDebt\Section74bService;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -296,6 +297,39 @@ final class Section74bReportMappingTest extends TestCase
         }
         self::assertSame(['S'], $flags, 'Korekce § 74b odst. 3 v KH za 1/2027 nese zdph_44=S a je v B.2 i pod limitem.');
         self::assertGreaterThan(0, $id);
+    }
+
+    /** Bez DIČ dodavatele oprava v B.2 není, kontrola ji proto hlásí jako blokující nález s dokladem. */
+    public function testCorrectionWithoutVendorDicIsBlockingFinding(): void
+    {
+        $this->db->pdo()->prepare('UPDATE clients SET dic = NULL WHERE id = ?')->execute([$this->vendorId]);
+        $id = $this->seedSingleRateInvoice('PF-74B-BEZ-DIC', '2026-07-10', 1000.0, 210.0);
+        $this->service->recordAging($this->supplierId, 2027, 1, $this->userId);
+
+        $findings = array_column($this->container->get(VatCrossCheckService::class)->khCheck($this->supplierId, 2027, 1, 'monthly'), null, 'check');
+        $finding = $findings['counterparty_dic_correction_missing'] ?? null;
+        self::assertNotNull($finding);
+        self::assertTrue($finding['blocking']);
+        self::assertSame([[$id, 'purchase', 'B.2', 'PF-74B-BEZ-DIC', 'missing']], array_map(
+            static fn (array $d): array => [$d['invoice_id'], $d['source'], $d['section'], $d['doc_number'], $d['issue']],
+            $finding['documents'],
+        ));
+    }
+
+    public function testKontrolniHlaseniRestorationFrom2026ReductionUses2027Flag(): void
+    {
+        $id = $this->seedSingleRateInvoice('PF-74B-RESTORE', '2026-06-10', 1000.0, 210.0);
+        $this->service->recordAging($this->supplierId, 2026, 12, $this->userId);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET status='paid', paid_at='2027-01-10' WHERE id=?")->execute([$id]);
+        $this->service->recordAging($this->supplierId, 2027, 1, $this->userId);
+        $builder = $this->container->get(KontrolniHlaseniBuilder::class);
+        foreach ([[2026, 12, 'P', '-210.00'], [2027, 1, 'S', '210.00']] as [$year, $month, $flag, $vat]) {
+            $xml = new \SimpleXMLElement($builder->build($this->supplierId, $year, $month)['xml']);
+            $rows = $xml->DPHKH1->xpath('./VetaB2[@c_evid_dd="PF-74B-RESTORE"]');
+            self::assertCount(1, $rows);
+            self::assertSame($flag, (string) $rows[0]['zdph_44']);
+            self::assertSame($vat, (string) $rows[0]['dan1']);
+        }
     }
 
     // ── Zdroj `unpaid`: skutečné úhrady (záloha + banka + hotovost), NE amount_to_pay ──

@@ -403,7 +403,7 @@ onMounted(() => { void initialize() })
                     <span class="text-neutral-500">{{ row.state }}</span>
                     <span v-if="row.kh_zdph_44"
                       class="ml-1 inline-block bg-warning-100 text-warning-700 text-[10px] font-bold px-1 py-px rounded"
-                      :title="t('reports.s74b.kh_zdph_44_hint')">§44</span>
+                      :title="t('reports.s74b.kh_zdph_44_hint')">{{ t('reports.kh.correction_code', { code: row.kh_zdph_44 }) }}</span>
                   </td>
                 </tr>
               </tbody>

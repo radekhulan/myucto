@@ -34,7 +34,7 @@ use Psr\Log\LoggerInterface;
  *   GET /api/accounting/reports/income-statement          — výsledovka
  *   GET /api/accounting/reports/income-statement/export   — PDF / XLSX
  *   GET /api/accounting/reports/statement-accounts        — rozvaha a výsledovka po účtech
- *   GET /api/accounting/reports/statement-accounts/export — PDF / XLSX (?part=balance|profit_loss)
+ *   GET /api/accounting/reports/statement-accounts/export — PDF / XLSX (?part=balance|profit_loss&layout=side|stack)
  */
 final class FinancialStatementAction
 {
@@ -276,12 +276,20 @@ final class FinancialStatementAction
         if (!in_array($unit, ['czk', 'thousands'], true)) {
             return Json::error($response, 'validation_failed', "unit musí být 'czk' nebo 'thousands'.", 422);
         }
+        // Rozložení PDF: side = strany vedle sebe na šířku, stack = pod sebou na výšku. XLSX ho nemá.
+        $layout = strtolower(trim((string) ($q['layout'] ?? '')));
+        if ($layout === '') {
+            $layout = AccountViewPdfRenderer::LAYOUT_SIDE;
+        }
+        if (!in_array($layout, [AccountViewPdfRenderer::LAYOUT_SIDE, AccountViewPdfRenderer::LAYOUT_STACK], true)) {
+            return Json::error($response, 'validation_failed', "layout musí být 'side' nebo 'stack'.", 422);
+        }
 
         try {
             $data = $this->statements->accountView($supplierId, $params['period_id'], $params['as_of'], $params['dimension'] ?? null, $this->columnOptions($request), $params['accrual_spread'] ?? false, $params['inventory_valuation'] ?? false);
             $out = $format === 'pdf'
                 ? [
-                    'bytes'    => $this->accountViewPdf->render($data + ['part' => $part, 'unit' => $unit, 'estimate' => isset($data['columns']) && \MyInvoice\Security\RequestAuthorization::canReadYearEndTaxEstimate($request) ? $this->pdfEstimate($supplierId, $params['period_id'], $data) : null]),
+                    'bytes'    => $this->accountViewPdf->render($data + ['part' => $part, 'unit' => $unit, 'layout' => $layout, 'estimate' => isset($data['columns']) && \MyInvoice\Security\RequestAuthorization::canReadYearEndTaxEstimate($request) ? $this->pdfEstimate($supplierId, $params['period_id'], $data) : null]),
                     'filename' => sprintf('%s-po-uctech-%s.pdf', $part === 'balance' ? 'rozvaha' : 'vysledovka', (string) $data['as_of']),
                     'mime'     => 'application/pdf',
                 ]

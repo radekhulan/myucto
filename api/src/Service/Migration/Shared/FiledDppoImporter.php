@@ -7,7 +7,9 @@ namespace MyInvoice\Service\Migration\Shared;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Repository\TaxReturnRepository;
+use MyInvoice\Service\Tax\Return\DppoDeductionAppendix;
 use MyInvoice\Service\Tax\Return\DppoEpoXmlParser;
+use MyInvoice\Service\Tax\Return\DppoForeignIncome;
 use MyInvoice\Service\Tax\Return\DppoReconciliationDiffBuilder;
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
 use MyInvoice\Service\Tax\Return\DppoReturnDataProvider;
@@ -16,7 +18,7 @@ use MyInvoice\Service\Tax\Return\TaxReturnException;
 use MyInvoice\Service\Tax\Return\TaxReturnService;
 
 /**
- * Převzetí podaného přiznání k DPPO (EPO XML DPPDP9, řádné, opravné i dodatečné) do
+ * Převzetí podaného přiznání k DPPO (EPO XML, řádné, opravné i dodatečné) do
  * rozpracovaného přiznání MyÚčta a do evidence daňových ztrát.
  *
  * Co se z podání přebírá a co MyÚčto spočte z účetnictví, určuje sdílené pravidlo
@@ -38,13 +40,15 @@ final class FiledDppoImporter
         'manual_increase_items', 'manual_decrease_items', 'loss_carryforward', 'rnd_deduction',
         'education_deduction', 'donations', 'donation_items', 'disabled_employees_avg',
         'disabled_employees_severe_avg', 'stopped_execution_credit',
+        'rnd_periods', 'education_periods', 'rnd_group', 'foreign_tax_full', 'foreign_tax_states',
+        'partner_education', 'partner_rnd', 'partner_credits',
     ];
 
     /** Řádky spočtené z účetnictví a karet majetku; rozdíl na nich převzetí neřeší. */
     public const ACCOUNTING_LINES = [10, 40, 50, 150, 160];
 
     /** Mezisoučty a výsledné řádky; rozdíl na nich je jen důsledkem rozdílu jinde. */
-    public const DERIVED_LINES = [70, 170, 200, 220, 250, 270, 290, 310, 330, 340, 360];
+    public const DERIVED_LINES = [70, 170, 200, 220, 250, 270, 290, 310, 320, 330, 333, 334, 335, 340, 360];
 
     public const TEXTS = [
         'line' => 'Úprava základu z podaného přiznání (ř. %s)',
@@ -54,7 +58,7 @@ final class FiledDppoImporter
     ];
 
     /** Atributy mimo řádky II. oddílu, které jsou jen informativní (převzetí je nepotřebuje). */
-    private const INFORMATIVE_EXTRA = ['kc_ii_220', 'kc_ii320_330', 'kc_ii270_280'];
+    private const INFORMATIVE_EXTRA = ['kc_ii_220', 'kc_ii320_330', 'kc_ii270_280', 'kc_ii_332'];
 
     private const FORMA_VARIANT = ['B' => 'radne', 'O' => 'opravne', 'D' => 'dodatecne', 'E' => 'dodatecne'];
 
@@ -133,6 +137,7 @@ final class FiledDppoImporter
             'variant' => $variant,
             'variant_seq' => $variantSeq,
             'filing' => [
+                'dokument' => $parsed['dokument'],
                 'dapdpp_forma' => $parsed['dapdpp_forma'],
                 'verze_pis' => $parsed['verze_pis'],
                 'zdobd_od' => $parsed['zdobd_od'],
@@ -284,7 +289,8 @@ final class FiledDppoImporter
         foreach (self::OWNED_KEYS as $key) {
             unset($inputs[$key]);
         }
-        $imported = $built['inputs'];
+        $imported = $built['inputs'] + $this->deductionInputs((array) ($parsed['deductions'] ?? []), $notices)
+            + $this->foreignInputs($parsed, $current, $notices) + $this->partnerInputs($parsed, $notices);
         foreach (['manual_increase_items', 'manual_decrease_items'] as $key) {
             if (isset($imported[$key])) {
                 $imported[$key] = array_map(fn (array $item): array => $this->withAppendixText($item, $appendix), $imported[$key]);
@@ -304,6 +310,77 @@ final class FiledDppoImporter
         }
         if ($unsupported !== []) {
             $notices[] = 'Podání má vyplněné údaje, které převzetí do vstupů nepřenáší (doplňte je v přiznání ručně): ' . implode(', ', $unsupported) . '.';
+        }
+        return $inputs;
+    }
+
+    /**
+     * Zápočet zahraniční daně z tabulky I a jejích samostatných příloh. Ř. 210 a 331 podání
+     * rozepisuje jen volným textem, proto je doplní uživatel; už zadaný rozpis zůstane.
+     *
+     * @param array<string,mixed> $parsed
+     * @param array<string,mixed> $current
+     * @param list<string> $notices
+     * @return array<string,mixed>
+     */
+    private function foreignInputs(array $parsed, array $current, array &$notices): array
+    {
+        $lines = (array) $parsed['lines'];
+        $entered = DppoForeignIncome::inputs(array_intersect_key($current, array_flip(['foreign_exempt_items', 'separate_base_items'])));
+        $separate = DppoForeignIncome::separate($entered)['base'] ?? 0.0;
+        foreach ([210 => DppoForeignIncome::exempt($entered), 331 => $separate] as $line => $have) {
+            $filed = (float) ($lines[$line] ?? 0);
+            if (abs($filed - $have) >= 1.0) {
+                $notices[] = sprintf('Podání má na ř. %d částku %s Kč. Její rozpis po státech se nepřevzal, doplňte ho v přiznání v části Zahraniční příjmy a samostatný základ daně.',
+                    $line, number_format($filed, 0, ',', ' '));
+            }
+        }
+        try {
+            return DppoForeignIncome::inputs((array) ($parsed['foreign_tax'] ?? []));
+        } catch (TaxReturnException $e) {
+            $notices[] = 'Doplňte v přiznání zápočet daně zaplacené v zahraničí. ' . $e->getMessage();
+            return [];
+        }
+    }
+
+    /** Příloha č. 4 komanditní společnosti: podíly na nárocích se převezmou, podíl na zisku a zahraniční příjmy ne. */
+    private function partnerInputs(array $parsed, array &$notices): array
+    {
+        $shares = $parsed['partner_appendix'] ?? null;
+        if ($shares === null) {
+            return [];
+        }
+        $notice = 'Podání obsahuje přílohu č. 4 komanditní společnosti. Doplňte v přiznání podíl komplementářů na zisku a ověřte ř. 1, 2, 5 a 9 přílohy.';
+        if (($parsed['dokument'] ?? '') !== 'D10') {
+            $notices[] = $notice . ' Podíly komplementářů na odpočtech a slevách se z tohoto vzoru nepřevzaly.';
+            return [];
+        }
+        try {
+            $inputs = DppoDeductionAppendix::inputs($shares);
+            $notices[] = $notice;
+            return $inputs;
+        } catch (TaxReturnException $e) {
+            $notices[] = $notice . ' Podíly na odpočtech a slevách se nepřevzaly: ' . $e->getMessage();
+            return [];
+        }
+    }
+
+    private function deductionInputs(array $filed, array &$notices): array
+    {
+        $inputs = [];
+        foreach ([
+            'rnd_periods' => 'odpočet na podporu výzkumu a vývoje',
+            'education_periods' => 'odpočet na podporu odborného vzdělávání',
+            'rnd_group' => 'odpočtový celek',
+        ] as $key => $label) {
+            if (empty($filed[$key])) {
+                continue;
+            }
+            try {
+                $inputs += DppoDeductionAppendix::inputs([$key => $filed[$key]]);
+            } catch (TaxReturnException $e) {
+                $notices[] = "Doplňte v přiznání chybějící údaje pro {$label}. " . $e->getMessage();
+            }
         }
         return $inputs;
     }

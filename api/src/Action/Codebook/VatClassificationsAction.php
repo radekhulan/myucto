@@ -100,7 +100,7 @@ final class VatClassificationsAction
                 'kod_pred_pl', 'kh_regime_code', 'kh_bad_debt', 'display_order', 'archived',
             ]));
         }
-        $err = $this->validate($body, isUpdate: true);
+        $err = $this->validate($body, isUpdate: true, existing: $existing);
         if ($err !== null) return Json::error($response, 'validation_failed', $err, 400);
         try {
             $this->repo->update($id, $supplierId, $body);
@@ -126,7 +126,7 @@ final class VatClassificationsAction
         return Json::ok($response, ['ok' => true, 'archived' => true]);
     }
 
-    private function validate(array $body, bool $isUpdate = false): ?string
+    private function validate(array $body, bool $isUpdate = false, ?array $existing = null): ?string
     {
         if (!$isUpdate) {
             $code = trim((string) ($body['code'] ?? ''));
@@ -167,8 +167,10 @@ final class VatClassificationsAction
             return 'kh_bad_debt musí být ' . implode('|', VatClassificationRepository::KH_BAD_DEBT_CODES) . ' nebo null.';
         }
         // F (§ 46fa, věřitel přestal být plátcem) zná jen A.4, v B.2 takový příznak není.
-        if (($body['kh_bad_debt'] ?? null) === 'F' && ($body['direction'] ?? 'both') === 'purchase') {
-            return 'kh_bad_debt F (§ 46fa) platí jen pro uskutečněná plnění (KH A.4), ne pro přijatá.';
+        $direction = $body['direction'] ?? 'both';
+        $existingFlagUnchanged = ($existing['kh_bad_debt'] ?? null) === 'F' && ($existing['direction'] ?? null) === $direction;
+        if (($body['kh_bad_debt'] ?? null) === 'F' && $direction !== 'sale' && !$existingFlagUnchanged) {
+            return 'Příznak F (§ 46fa) vyžaduje klasifikaci jen pro uskutečněná plnění (KH A.4).';
         }
         // Řádek přiznání, který generátor neumí, by se do XML nedostal — základ i daň
         // by tiše zmizely (builder na to sice varuje, ale až při sestavení výkazu).

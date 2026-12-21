@@ -77,13 +77,13 @@ a používá členění tohoto rámce.
 1. Otevřete `Účetnictví → Rozvaha` a zvolte záložku **Účet 702 (po účtech)**.
 2. Nastavte **Rozvahový den**. Rozsah výkazu se tu nepoužívá. Pro stav jako po uzávěrce k rozvahovému dni zaškrtněte **Průběžné časové rozlišení a odpisy** ([§ 58.7.7](58_Vysledovka_druhova.md#5877-prubezne-casove-rozliseni-a-odpisy)).
 3. V otevřeném roce si nahoře přečtěte souhrn: výsledek k rozvahovému dni, zvýrazněný zaúčtovaný výsledek do konce období a odhad před a po zdanění.
-4. Projděte aktiva vlevo a pasiva vpravo. Přepínač **Zobrazit analytiky** analytiky skryje, **Skrýt nulové účty** schová účty bez zůstatku a pohybu.
+4. Projděte strany **Aktiva** a **Pasiva**. Přepínačem **Rozložení** zvolte **Vedle sebe** nebo **Pod sebou**. Přepínač **Zobrazit analytiky** analytiky skryje, **Skrýt nulové účty** schová účty bez zůstatku a pohybu. Kliknutím na šipku u třídy nebo syntetického účtu jeho řádky sbalíte.
 5. Klikněte na účet. Otevře se inventura účtu, odtud vede opis i otevřené položky.
-6. Zkontrolujte zvýrazněný řádek **Výsledek hospodaření k** rozvahovému dni pod součtem rozvahových účtů.
+6. Pod součtem pasiv zkontrolujte zvýrazněný řádek **Výsledek hospodaření k** rozvahovému dni a pod oběma stranami řádek **Bilance sedí**.
 7. V otevřeném roce si pod tabulkou přečtěte **Odhad do konce roku (nezaúčtováno)**: odhad výsledku před zdaněním a po zdanění a **Odhad daně k doplacení (341)**. **Zobrazit rozpad odhadu** ukáže cestu od výsledku k rozvahovému dni a odhadované změny rozvahových účtů.
-8. Klikněte na **Export PDF** nebo **Export XLSX**.
+8. Klikněte na **Export PDF** nebo **Export XLSX**. PDF se vytiskne ve zvoleném rozložení: vedle sebe na šířku, pod sebou na výšku.
 
-**Jak poznáte, že je hotovo:** Výsledek hospodaření z rozvahových účtů se neliší od výsledku z výsledkových účtů. Rozdíl stránka ohlásí nad tabulkou.
+**Jak poznáte, že je hotovo:** Pod stranami je řádek **Bilance sedí**, tedy výsledek hospodaření z rozvahových účtů se neliší od výsledku z výsledkových účtů. Rozdíl ukáže řádek **Bilance nesedí** a stránka ho ohlásí i nad tabulkou.
 
 ## 57.6 Když něco nejde
 
@@ -331,10 +331,17 @@ rozdílných řádků přílohy.
 ### 57.7.8 Rozvaha po účtech
 
 Záložka **Účet 702 (po účtech)** nad rozvahou ukáže místo zákonné struktury
-rozvahové účty tříd 0 až 4, aktiva vlevo a pasiva vpravo na jednom řádku. Stranu
+rozvahové účty tříd 0 až 4 na dvou stranách, **Aktiva** a **Pasiva**. Hlavička strany
+ukazuje počet účtů a konečný stav celkem. Stranu účtu
 určuje typ účtu, ne zůstatek: pohledávka v kreditu zůstává v aktivech se záporným
-znaménkem. Účty jsou seřazené po třídách, pod syntetikou jsou její analytiky
-(přepínač **Zobrazit analytiky** je skryje).
+znaménkem. Účty jsou seřazené po účtových třídách s názvem a součtem třídy, pod
+syntetikou jsou její analytiky (přepínač **Zobrazit analytiky** je skryje). Třídu
+i syntetický účet sbalíte šipkou na začátku řádku, součty se tím nemění.
+
+Přepínač **Rozložení** má volby **Vedle sebe** a **Pod sebou**. Volba se pamatuje
+a platí společně pro rozvahu i [výsledovku po účtech](58_Vysledovka_druhova.md#5876-vysledovka-po-uctech).
+Když je na dvě strany vedle sebe málo místa, složí se pod sebe samy. Na mobilu je na
+řádku účet a konečný stav, ostatní částky jsou pod ním.
 
 Každá strana má sloupce **Počáteční stav**, **Obrat** měsíce rozvahového dne, **Obrat
 od** začátku období a **Konečný stav**. Sloupce mají znaménko podle typu účtu: aktiva
@@ -347,10 +354,12 @@ Přepínač **Skrýt nulové účty** schová účty, které mají ve všech čt
 nulu, takže žádný součet nezmění. Účet s počátečním stavem a konečným stavem 0 se
 ukáže, protože v něm je pohyb. Účty bez jediného zápisu sestava neobsahuje.
 
-Pod součty stran je zvýrazněný řádek **Výsledek hospodaření k** rozvahovému dni (zisk
+Pod součtem pasiv je zvýrazněný řádek **Výsledek hospodaření k** rozvahovému dni (zisk
 zeleně, ztráta červeně) jako `aktiva celkem − pasiva celkem` a pod ním **Pasiva s výsledkem
-hospodaření**, která se rovnají aktivům. V otevřeném roce je nad tabulkou stejný souhrn
-a na konci tabulky stejné řádky **Zaúčtováno s datem po** a **Výsledek hospodaření do**
+hospodaření**, která se rovnají aktivům. Řádek **Bilance sedí** pod oběma stranami potvrzuje,
+že výsledek z rozvahových účtů odpovídá výsledku z výsledkových účtů. Když neodpovídá, je tam
+červeně **Bilance nesedí** a rozdíl. V otevřeném roce je nad tabulkou stejný souhrn
+a v bloku **Výsledek hospodaření** pod pasivy stejné řádky **Zaúčtováno s datem po** a **Výsledek hospodaření do**
 konce období jako u výsledovky po účtech
 ([§ 58.7.6](58_Vysledovka_druhova.md#5876-vysledovka-po-uctech)). S volbou **Průběžné časové
 rozlišení a odpisy** jsou úpravy přímo v obratech a konečných stavech 381, 384,
@@ -371,7 +380,10 @@ lišit může; stránka to pak ukáže jen jako upozornění a za výsledek dime
 platí výsledovka.
 
 Export XLSX i PDF z této záložky má stejný tvar jako obrazovka včetně přepínačů, jednotky
-**Kč / tis. Kč** a červeně označené neobvyklé strany. PDF se tiskne na šířku stránky.
+**Kč / tis. Kč** a červeně označené neobvyklé strany. PDF se řídí volbou **Rozložení**:
+**Vedle sebe** se tiskne na šířku stránky, **Pod sebou** na výšku. Názvy účtů jsou v PDF
+celé, dlouhý název se zalomí, a hlavička tabulky se opakuje na každé stránce. Sbalené
+třídy a účty se tisknou rozbalené.
 
 #### 57.7.8.1 Odhad do konce roku (nezaúčtováno)
 

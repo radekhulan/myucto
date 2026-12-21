@@ -35,7 +35,7 @@ export interface DphCrossCheckDocument {
   partner_id?: number
   document_dic?: string | null
   card_dic?: string | null
-  issue?: 'foreign_prefix' | 'foreign_country' | 'invalid_format' | 'checksum' | null
+  issue?: 'foreign_prefix' | 'foreign_country' | 'invalid_format' | 'checksum' | 'missing' | null
   differs_from_card?: boolean
   can_take_card?: boolean
   blocked?: PartnerChangeBlock | null
@@ -255,6 +255,7 @@ export interface KhEvidenceRow {
   vat12: number | null
   base_total: number
   vat_total: number
+  kh_bad_debt?: string | null
   is_correction: boolean
   is_aggregate?: boolean
   status?: KhEvidenceStatus
@@ -371,6 +372,7 @@ export interface KhPreview {
     b1_count: number
     b2_count: number
     b3_count_aggregated: number
+    correction_counts?: Partial<Record<'A.4' | 'B.2', Record<string, number>>>
     submission_deadline: string
     /** Rozhodný čas evidovaného podání v řádné lhůtě (null = nepodáno). */
     filed_at?: string | null
@@ -393,6 +395,7 @@ export interface KhPostFilingDocument {
   status: 'amount_diff' | 'only_submitted' | 'only_current'
   doc_number: string
   is_aggregate: boolean
+  kh_bad_debt?: string | null
   filed: { base: number; vat: number } | null
   current: { base: number; vat: number } | null
 }

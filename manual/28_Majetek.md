@@ -485,6 +485,15 @@ Přerušit lze jen rok, po kterém **není potvrzený žádný pozdější** da�
 posunulo odpisové schéma a znehodnotilo výši odpisu už potvrzeného pozdějšího roku. Pokud takový pozdější rok existuje, aplikace
 přerušení odmítne a je potřeba nejdřív vrátit potvrzení pozdějších let, teprve pak přerušit rok dřívější.
 
+**Vozidlo M1 nad limitem 2 000 000 Kč (§ 30e až 30g ZDP).** Pokud jste u takového vozidla odpisování přerušili, daňová zůstatková
+cena při vyřazení se pro přiznání počítá, **jako by přerušení nebylo** (§ 30g odst. 3 ZDP). Přerušení tak daňovou zůstatkovou cenu
+nezvýší. Příklad: vozidlo za 3 000 000 Kč, skupina 2, rovnoměrně, zařazené v lednu 2024, rok 2025 přerušený, prodané v březnu 2026.
+Plán odpisů končí na 2 336 250 Kč, do přiznání se ale převezme 1 668 750 Kč. Odpis roku prodeje (uplatněná část 222 500 Kč) se
+nemění. Karta ukazuje obě částky u dlaždice **Daňová ZC**, přiznání k dani z příjmů na rozdíl upozorní a podklad daňového základu
+označí zdroj částky **bez přerušení (§ 30g odst. 3)**.
+Pravidlo se nepoužije na ostatní majetek, vozidla do limitu a vozidla s výjimkou z limitu (například sanitní a pohřební vozy nebo
+licencovaná doprava).
+
 ### 28.12.10 Ruční přepis daňového odpisu: důsledky
 
 Po uložení přepisu:

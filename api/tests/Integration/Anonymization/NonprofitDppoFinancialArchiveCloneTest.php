@@ -22,6 +22,7 @@ use MyInvoice\Tests\Support\OwnedTestDatabaseCleanup;
 use MyInvoice\Tests\Support\OwnedTestDatabaseSessions;
 use MyInvoice\Tests\Support\CloneSandbox;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -32,10 +33,16 @@ final class NonprofitDppoFinancialArchiveCloneTest extends TestCase
 {
     private const MARKER = 'archive-private@example.test';
 
-    public function testCloneRewritesArchiveGraphWithoutIdentityAndKeepsProofsAndFinancialProjection(): void
+    public static function formGenerations(): array
     {
-        $this->withOwnedSource(function (Config $config, string $source, string $target, PDO $server): void {
-            $fixture = $this->finalArchive();
+        return ['DPPDP9' => ['dppdp9'], 'DPPD10' => ['dppd10'], 'DPPD10 with uploaded PDF' => ['dppd10', true]];
+    }
+
+    #[DataProvider('formGenerations')]
+    public function testCloneRewritesArchiveGraphWithoutIdentityAndKeepsProofsAndFinancialProjection(string $formCode, bool $uploaded = false): void
+    {
+        $this->withOwnedSource(function (Config $config, string $source, string $target, PDO $server) use ($formCode, $uploaded): void {
+            $fixture = $this->finalArchive($formCode, $uploaded);
             $supplier = $fixture['supplier'];
             $sourceDigest = $this->digest($server, $source);
             $tokens = $this->identityTokens($server, $source, $supplier);
@@ -51,6 +58,8 @@ final class NonprofitDppoFinancialArchiveCloneTest extends TestCase
                 self::assertSame(hash('sha256', $row['xml_content']), $row['xml_sha256']);
                 self::assertNotSame($originals[$id]['xml_sha256'], $row['xml_sha256']);
                 $snapshot = json_decode($row['snapshot_json'], true, 512, JSON_THROW_ON_ERROR);
+                self::assertSame($formCode, $snapshot['podklady']['nonprofit_calculation']['form_manifest']['form_code']);
+                self::assertStringContainsString('<' . strtoupper($formCode) . ' ', $row['xml_content']);
                 $proof = NonprofitDppoStoredProof::verify($snapshot, json_decode($row['source_manifest'], true, 512, JSON_THROW_ON_ERROR), $row['xml_content']);
                 $original = NonprofitDppoStoredProof::verify(
                     json_decode($originals[$id]['snapshot_json'], true, 512, JSON_THROW_ON_ERROR),
@@ -80,7 +89,10 @@ final class NonprofitDppoFinancialArchiveCloneTest extends TestCase
                 json_decode($final['snapshot_json'], true, 512, JSON_THROW_ON_ERROR),
                 json_decode($return['computed'], true, 512, JSON_THROW_ON_ERROR),
             );
-            $copies = $server->query('SELECT id, xml_content, xml_sha256 FROM ' . DatabaseCloner::quote($target) . ".tax_submissions WHERE form_code = 'dppdp9' ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+            $query = $server->prepare('SELECT id, xml_content, xml_sha256 FROM ' . DatabaseCloner::quote($target) . ".tax_submissions WHERE supplier_id = ? AND form_code = 'dppdp9' ORDER BY id");
+            $query->execute([$supplier]);
+            $copies = $query->fetchAll(PDO::FETCH_ASSOC);
+            self::assertSame([$fixture['sent'], $fixture['prepared']], array_column($copies, 'id'));
             self::assertCount(2, $copies);
             foreach ($copies as $copy) {
                 self::assertSame($final['xml_content'], $copy['xml_content']);
@@ -94,6 +106,11 @@ final class NonprofitDppoFinancialArchiveCloneTest extends TestCase
                 $container->set(Connection::class, $cloned);
                 $read = $container->get(TaxReturnService::class)->getReturn($supplier, 2026, 'po', $fixture['actor']);
                 self::assertSame('final', $read['return']['status']);
+                if ($uploaded) {
+                    $file = $container->get(TaxReturnService::class)->downloadStatementPdf($supplier, 2026, 'radne', 1);
+                    self::assertSame(\MyInvoice\Service\Anonymization\PlaceholderFiles::pdf(), $file['content']);
+                    self::assertSame($this->attachment($final['xml_content']), $file['content']);
+                }
                 $reopened = $container->get(TaxReturnService::class)->reopen($supplier, 2026, 'po', $read['return']['row_version'], $fixture['actor']);
                 self::assertSame('draft', $reopened['return']['status'] ?? $reopened['status'] ?? null);
             } finally {
@@ -136,10 +153,10 @@ final class NonprofitDppoFinancialArchiveCloneTest extends TestCase
      *
      * @return array{supplier:int, actor:int, return_id:int, snapshot_id:int}
      */
-    private function finalArchive(): array
+    private function finalArchive(string $formCode, bool $uploaded = false): array
     {
         $workflow = new NonprofitDppoNativeWorkflowTest('testNativeFinalizationStoresActual504XmlAndOnlyActualTaxSaving');
-        (new \ReflectionMethod($workflow, 'setUp'))->invoke($workflow);
+        (new \ReflectionMethod($workflow, 'prepareWorkflow'))->invoke($workflow, $formCode);
         $db = $this->property($workflow, 'db');
         $container = $this->property($workflow, 'container');
         $supplier = $this->property($workflow, 'supplier');
@@ -153,6 +170,12 @@ final class NonprofitDppoFinancialArchiveCloneTest extends TestCase
         $service = $container->get(TaxReturnService::class);
         $read = $service->getReturn($supplier, 2026, 'po', $actor);
         $draft = $service->saveInputs($supplier, 2026, 'po', ['nonprofit' => []], $read['return']['row_version'], $actor, partial: true);
+        if ($uploaded) {
+            $pdf = \MyInvoice\Service\Anonymization\PlaceholderFiles::pdf();
+            $note = \MyInvoice\Service\Anonymization\PlaceholderFiles::NOTE;
+            $pdf = str_replace($note, str_pad(self::MARKER, strlen($note)), $pdf);
+            $draft = $service->changeStatementPdf($supplier, 2026, 'radne', 1, $draft['return']['row_version'], $actor, $pdf);
+        }
         $final = $service->finalize($supplier, 2026, 'po', $draft['return']['row_version'], $actor, expectedNonprofitFilingProofHash: $draft['nonprofit_filing_proof_hash']);
         $built = $service->buildXml($supplier, 2026, 'po');
         $submissions = new TaxSubmissionRepository($db);

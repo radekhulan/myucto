@@ -111,7 +111,6 @@ final class StockTaxVatReview
         $q->execute([$supplierId, $entryId]);
         $date = $q->fetchColumn();
         if ($date === false || $date < $reviewedOn) StockTaxGuard::invalid();
-        $this->guard->period($supplierId, $date);
         $existing = $pdo->prepare('SELECT id FROM stock_tax_vat_reviews WHERE supplier_id=? AND journal_entry_id=? FOR UPDATE');
         $existing->execute([$supplierId, $entryId]);
         if ($existing->fetchColumn() !== false) {

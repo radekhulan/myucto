@@ -21,6 +21,13 @@ final class TextScrubberTest extends TestCase
         $this->scrubber = new TextScrubber($this->p);
     }
 
+    public function testEmbeddedStatementPdfIsReplaced(): void
+    {
+        $secret = base64_encode('Synthetic confidential notes');
+        $xml = '<Prilohy><PredepsanaPriloha cislo="1" kod="PP_OPISPUV">' . $secret . '</PredepsanaPriloha></Prilohy>';
+        self::assertStringNotContainsString($secret, $this->scrubber->scrub($xml));
+    }
+
     public function testKnownNamesAndIdentifiersGetTheSamePseudonymInText(): void
     {
         $ico = '1234567' . Pseudonymizer::icoCheckDigit('1234567');

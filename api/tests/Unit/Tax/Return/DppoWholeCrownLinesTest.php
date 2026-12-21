@@ -74,12 +74,12 @@ final class DppoWholeCrownLinesTest extends TestCase
         self::assertSame(500.0, $l[50]);
         self::assertSame(200.0, $l[62]);
         self::assertSame(1700.0, $l[70], 'ř. 70 = 40 + 50 + 62, ne 1 701,35 zaokrouhleno');
-        self::assertSame(100.0, $l[112]);
+        self::assertSame(0.0, $l[112]);
         self::assertSame(150.0, $l[160]);
-        self::assertSame(300.0, $l[162]);
-        self::assertSame(550.0, $l[170], 'ř. 170 = 112 + 160 + 162, ne 551,20 zaokrouhleno');
-        self::assertSame(100999.0, $l[200], 'ř. 200 = 10 + 70 − 170');
-        self::assertSame(100999.0, $l[250]);
+        self::assertSame(401.0, $l[162], 'ř. 162 = 400,80 jednou zaokrouhleno, včetně paušálu na dopravu');
+        self::assertSame(551.0, $l[170], 'ř. 170 = 160 + 162');
+        self::assertSame(100998.0, $l[200], 'ř. 200 = 10 + 70 − 170');
+        self::assertSame(100998.0, $l[250]);
         self::assertSame(100000.0, $l[270], 'ř. 270 z ř. 250 v celých korunách, ne z haléřového 101 000');
         self::assertSame(21000.0, $l[290]);
         self::assertSame(21000.0, $l[340]);
@@ -97,7 +97,7 @@ final class DppoWholeCrownLinesTest extends TestCase
         self::assertSame(1000.0, $r['advances_paid']);
         self::assertSame(20000.0, $r['balance_due']);
         self::assertSame(21000.0, $r['summary']['total_tax']);
-        self::assertSame(100999.0, $r['summary']['base']);
+        self::assertSame(100998.0, $r['summary']['base']);
     }
 
     /**

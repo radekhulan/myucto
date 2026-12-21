@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Epo;
 
 use MyInvoice\Infrastructure\Config\RuntimePaths;
+use MyInvoice\Service\Xml\SafeXmlLoader;
 
 /**
  * Rozbalí dodejku EPO (CMS/PKCS#7 SignedData v DER) na části, které jdou přečíst.
@@ -122,13 +123,8 @@ final class EpoConfirmationExtractor
      */
     private function embeddedSubmission(string $xml): ?array
     {
-        $dom = new \DOMDocument();
-        libxml_use_internal_errors(true);
-        libxml_clear_errors();
-        $loaded = $dom->loadXML($xml, LIBXML_NONET);
-        libxml_clear_errors();
-        libxml_use_internal_errors(false);
-        if (!$loaded) {
+        $dom = SafeXmlLoader::tryLoad($xml);
+        if ($dom === null) {
             return null;
         }
         $node = (new \DOMXPath($dom))->query('//*[local-name()="Data"]')->item(0);
@@ -175,14 +171,9 @@ final class EpoConfirmationExtractor
     {
         $out = [];
 
-        $dom = new \DOMDocument();
-        libxml_use_internal_errors(true);
-        libxml_clear_errors();
-        $loaded = $dom->loadXML($xml, LIBXML_NONET);
-        libxml_clear_errors();
-        libxml_use_internal_errors(false);
+        $dom = SafeXmlLoader::tryLoad($xml);
 
-        if ($loaded) {
+        if ($dom !== null) {
             $xp = new \DOMXPath($dom);
 
             $podani = $xp->query('//*[local-name()="Podani"]')->item(0);
@@ -316,13 +307,8 @@ final class EpoConfirmationExtractor
      */
     private function submissionCertificates(string $xml): ?string
     {
-        $dom = new \DOMDocument();
-        libxml_use_internal_errors(true);
-        libxml_clear_errors();
-        $loaded = $dom->loadXML($xml, LIBXML_NONET);
-        libxml_clear_errors();
-        libxml_use_internal_errors(false);
-        if (!$loaded) {
+        $dom = SafeXmlLoader::tryLoad($xml);
+        if ($dom === null) {
             return null;
         }
         $node = (new \DOMXPath($dom))->query('//*[local-name()="Certifikaty"]')->item(0);

@@ -1,0 +1,562 @@
+{
+  "DPHOC1": {
+    "title": "Oznámení CESOP platné od 1.1.2024",
+    "version": "02.01.02",
+    "date": "11.8.2026",
+    "file": "epo/dphoc1.xsd.gz",
+    "sha256": "60ac1e51ec66bfb154f8003ed03b63115ede9fc56f7e0794269523965f723ec2"
+  },
+  "DPHKH1": {
+    "title": "Kontrolní hlášení DPH",
+    "version": "03.01.17",
+    "date": "20.11.2026",
+    "file": "dphkh1.xsd",
+    "sha256": "df7af0231f3b4d262682de3e851cc4a74de06ce97687a0e2b469218eaa86c4a3"
+  },
+  "DPHDP3": {
+    "title": "Přiznání k dani z přidané hodnoty",
+    "version": "03.01.04",
+    "date": "11.8.2026",
+    "file": "dphdp3.xsd",
+    "sha256": "08e7b168b0675c896298217b7049889d14789353220a973665a0bf33064aa0cf"
+  },
+  "DPHZVD": {
+    "title": "Žádost o vrácení DPH/Samostatné prohlášení o upřesnění koeficientu",
+    "version": "01.01.13",
+    "date": "11.8.2026",
+    "file": "epo/dphzvd.xsd.gz",
+    "sha256": "fc2d63ac956d5e877b3f51730c984bf8d1b671c8ae8a4f5320d27d90827305b7"
+  },
+  "DPHSHV": {
+    "title": "Souhrnné hlášení VIES",
+    "version": "02.01.05",
+    "date": "11.8.2026",
+    "file": "dphshv.xsd",
+    "sha256": "29cab9ccb767704a6f9d897a6656dce8423e3b9e1d1e734719b79ab18ff88dde"
+  },
+  "DPHREF": {
+    "title": "Žádost o přidělení přístupu do Aplikace pro vracení daně z přidané hodnoty plátci v jiném členském státě",
+    "version": "02.01.06",
+    "date": "18.2.2026",
+    "file": "epo/dphref.xsd.gz",
+    "sha256": "3b7e452d6b865501ef861b722cf97c36f35ccbb8ffa78f8afa09a3e6bba77935"
+  },
+  "DPHEVD": {
+    "title": "Výpis z evidence pro účely daně z přidané hodnoty podle § 92a zákona o DPH",
+    "version": "01.02.10",
+    "date": "11.9.2023",
+    "file": "epo/dphevd.xsd.gz",
+    "sha256": "5da12dc6dfa54ff00bb272cf9b63d78012bb55af0b1e235098249918360297c9"
+  },
+  "DPHDP2": {
+    "title": "Přiznání k dani z přidané hodnoty platné od 1.1.2009 do 31.12.2010",
+    "version": "01.03.12",
+    "date": "11.8.2026",
+    "file": "epo/dphdp2.xsd.gz",
+    "sha256": "ca0fd0ffef3607e198d50efa8d03dafed93721d540da7d7d0618b22d11de20de"
+  },
+  "OSSEI1": {
+    "title": "DAP OSS - režim EU - Přiznání k DPH platné od 1.7.2021",
+    "version": "01.01.05",
+    "date": "11.8.2026",
+    "file": "ossei1.xsd",
+    "sha256": "c00267876009ba38439a62608c5cf1d4821b703d51b977e8b29aeb0c25c8a66b"
+  },
+  "OSSNI1": {
+    "title": "DAP OSS - režim mimo EU - Přiznání k DPH platné od 1.7.2021",
+    "version": "01.01.03",
+    "date": "11.8.2026",
+    "file": "epo/ossni1.xsd.gz",
+    "sha256": "b97a4f78f896556a4e645286eb3c635b7788b8df19e7dde9ec85d5743e898033"
+  },
+  "OSSII1": {
+    "title": "DAP OSS - dovozní režim - Přiznání k DPH platné od 1.7.2021",
+    "version": "01.01.03",
+    "date": "11.8.2026",
+    "file": "epo/ossii1.xsd.gz",
+    "sha256": "a728e2fd7babe3262396d8506edc2e9d242739ba476936304241f121d508af02"
+  },
+  "OSSNRE": {
+    "title": "Žádost o registraci do režimu OSS / Žádost o přístup do OSS (Režim EU)",
+    "version": "01.01.10",
+    "date": "27.8.2026",
+    "file": "epo/ossnre.xsd.gz",
+    "sha256": "11e56b3259fde41dc84e196d71d5e39d6b3c1852400b5c1575cd8aec2b0dccd2"
+  },
+  "OSSIOS": {
+    "title": "Žádost o registraci do režimu IOSS",
+    "version": "01.01.07",
+    "date": "27.8.2026",
+    "file": "epo/ossios.xsd.gz",
+    "sha256": "e574cb872fa97f45c42feb455a39d21125fd5420d4110830c7eb39adbedaf5a7"
+  },
+  "OSSZPR": {
+    "title": "Žádost o registraci zprostředkovatele",
+    "version": "01.01.08",
+    "date": "27.8.2026",
+    "file": "epo/osszpr.xsd.gz",
+    "sha256": "4d47b762d929a99001408ac6ebe036f2738e6f3e284ab3fc619d8af115dab12f"
+  },
+  "OSSIOZ": {
+    "title": "Žádost o zaevidování zastupované osoby do dovozního režimu",
+    "version": "01.01.06",
+    "date": "29.7.2026",
+    "file": "epo/ossioz.xsd.gz",
+    "sha256": "dd89ff4fb16519ef7c8c8b0220486e133238642161ab10785c5418169de21e3d"
+  },
+  "OSSNRN": {
+    "title": "Žádost o registraci do režimu mimo EU / Žádost o přístup do aplikace OSS režim mimo EU (The Non-Union Scheme Registration Application Form)",
+    "version": "01.01.06",
+    "date": "29.7.2026",
+    "file": "epo/ossnrn.xsd.gz",
+    "sha256": "a892ef9ca864857095da0531d8e74a7cf0eba4211912c63bfa8a6e089f21817f"
+  },
+  "OSSNOZ": {
+    "title": "Oznámení změny registračních údajů",
+    "version": "01.01.06",
+    "date": "29.7.2026",
+    "file": "epo/ossnoz.xsd.gz",
+    "sha256": "35e3e0ac921144e55d81cee4106618d5ef22f8ae2c80c02857101bf1bc9645a3"
+  },
+  "OSSNVY": {
+    "title": "Žádost o zrušení registrace ke zvláštnímu režimu jednoho správního místa",
+    "version": "01.01.03",
+    "date": "3.8.2021",
+    "file": "epo/ossnvy.xsd.gz",
+    "sha256": "b3276aaa42da22c745b060c9dc5e1cf7faf72056dd5b064d11f30a426ab990c8"
+  },
+  "OSSVYZ": {
+    "title": "Žádost o zrušení čísla Zprostředkovatele v rámci režimu dovozu",
+    "version": "01.01.04",
+    "date": "17.8.2021",
+    "file": "epo/ossvyz.xsd.gz",
+    "sha256": "082d6bf1b15ba6fa2d76dcf0b390cb7328d9562c9902e48da12d6f2826a8879c"
+  },
+  "OSSDI1": {
+    "title": "DAP MOSS - Přiznání k DPH platné od 1.1.2015 do 30.06.2021",
+    "version": "01.02.01",
+    "date": "15.1.2021",
+    "file": "epo/ossdi1.xsd.gz",
+    "sha256": "9cf27728d70f2d0d376dd45e31dc2707da4f8a733847875e9f20ef7a4b8fc440"
+  },
+  "SMEHL1": {
+    "title": "Oznámení o výši obratů za kalendářní čtvrtletí v přeshraničním režimu DPH pro malé podniky (SME)",
+    "version": "03.01.01",
+    "date": "7.10.2026",
+    "file": "epo/smehl1.xsd.gz",
+    "sha256": "766e7c511117c7bf1e6a0afeb35f340d25e7f8ce274d646e1201ade218889d63"
+  },
+  "SMEOZ1": {
+    "title": "Oznámení o překročení prahové hodnoty obratu v EU v přeshraničním režimu DPH pro malé podniky (SME)",
+    "version": "03.01.01",
+    "date": "7.10.2026",
+    "file": "epo/smeoz1.xsd.gz",
+    "sha256": "24c48592d1edbdb6c83548470e5f7c8ec7af12e4a951d3e6de3071ba2eafd3dd"
+  },
+  "SMEREG": {
+    "title": "Přihláška k registraci do režimu pro malé podniky (SME)",
+    "version": "01.01.07",
+    "date": "13.10.2026",
+    "file": "epo/smereg.xsd.gz",
+    "sha256": "d98c4132800467389a2e99d6d4e6a798b90e60cf7ae807f5485694397fdc2c2c"
+  },
+  "SMEZMR": {
+    "title": "Oznámení o změně registračních údajů v režimu pro malé podniky (SME)",
+    "version": "01.01.07",
+    "date": "3.11.2026",
+    "file": "epo/smezmr.xsd.gz",
+    "sha256": "5df44d4805f46408bf3a6ad042bbbffd6658925f68bd9f95c8855b1e3f96275d"
+  },
+  "DPFDP7": {
+    "title": "Daň z příjmů fyzických osob - od roku 2024 včetně",
+    "version": "01.01.02",
+    "date": "23.9.2025",
+    "file": "dpfdp7_epo2.xsd",
+    "sha256": "31da46eee620bd8d72f136345f3387ddaf9ea4ad8be53df6f457370b6d9b8870"
+  },
+  "DPFZC2": {
+    "title": "Daň z příjmů fyzických osob pro poplatníky mající pouze příjmy ze závislé činnosti ze zdrojů na území České republiky (včetně daňových nerezidentů České republiky) - od roku 2024 včetně",
+    "version": "01.01.02",
+    "date": "23.9.2025",
+    "file": "epo/dpfzc2.xsd.gz",
+    "sha256": "1f265b785ffccb64f562dc872b0813bada039d671a125cab2880a632de4309cb"
+  },
+  "DPFPR6": {
+    "title": "Průvodce pro daň z příjmů fyzických osob",
+    "version": "01.01.02",
+    "date": "11.9.2023",
+    "file": null,
+    "sha256": null
+  },
+  "DPFDP6": {
+    "title": "Daň z příjmů fyzických osob - od roku 2021 do roku 2023 včetně",
+    "version": "03.01.01",
+    "date": "29.11.2023",
+    "file": "epo/dpfdp6.xsd.gz",
+    "sha256": "bc380d7137aafe49703285687c44c45bf28667ff564281f4c8a99e16be51425c"
+  },
+  "DPFOPR": {
+    "title": "Oznámení o vstupu do paušálního režimu",
+    "version": "02.03.01",
+    "date": "23.9.2026",
+    "file": "epo/dpfopr.xsd.gz",
+    "sha256": "8be72837bb265a5165f68d8b40de4adb1342e1346306941716fb9a2593c52635"
+  },
+  "DPFZC1": {
+    "title": "Daň z příjmů fyzických osob pro poplatníky mající pouze příjmy ze závislé činnosti ze zdrojů na území České republiky (včetně daňových nerezidentů České republiky) - od roku 2016 do roku 2023 včetně",
+    "version": "03.02.03",
+    "date": "29.11.2023",
+    "file": "epo/dpfzc1.xsd.gz",
+    "sha256": "81d344bd2c0d3229c5a8cd35e2d58abefe389d15cee4fa479e9c691826bb1c3f"
+  },
+  "DPFDP5": {
+    "title": "Daň z příjmů fyzických osob - od roku 2013 do roku 2020 včetně",
+    "version": "06.03.02",
+    "date": "11.9.2023",
+    "file": "dpfdp5.xsd",
+    "sha256": "b5204e2a5336e36b1ed012e0027c6ddec8aed2f1cc2c59d7ab402e6013a9db17"
+  },
+  "DPPD10": {
+    "title": "Daň z příjmů právnických osob - za zdaňovací období roku 2026 a pro části zdaňovacího období roku 2027",
+    "version": "01.01.01",
+    "date": "23.9.2026",
+    "file": "dppd10_epo2.xsd",
+    "sha256": "3089ca12dbadd2adac8230b80d130e722b8d3b4363242818d89536e4076e5020"
+  },
+  "DPPOZ1": {
+    "title": "Oznámení o přesouvání průměru upravených srovnávacích základů daně v rámci skupiny podniků s neočekávanými zisky",
+    "version": "01.01.01",
+    "date": "2.9.2023",
+    "file": "epo/dppoz1.xsd.gz",
+    "sha256": "0a04273ab5cde70d5442ec1efae0a894c3a7fab8407cf12c5e1a7b7053222215"
+  },
+  "DPPNZ1": {
+    "title": "Daňové přiznání k dani z neočekávaných zisků",
+    "version": "01.01.01",
+    "date": "28.8.2023",
+    "file": "epo/dppnz1.xsd.gz",
+    "sha256": "0207a32ae6acc52ae46715d16a7898b313560dda2d06dace2d72ef013823826b"
+  },
+  "DPPPR9": {
+    "title": "Průvodce pro daň z příjmů právnických osob",
+    "version": "03.01.01",
+    "date": "27.11.2024",
+    "file": null,
+    "sha256": null
+  },
+  "DPPDP9": {
+    "title": "Daň z příjmů právnických osob - za zdaňovací období roku 2021, 2022, 2023, 2024, 2025",
+    "version": "05.01.01",
+    "date": "21.10.2025",
+    "file": "dppdp9_epo2.xsd",
+    "sha256": "8b9a8c879cfd013bbce2f1872d40a625285a4fb0dae4bda553e6aa2d257f5fbf"
+  },
+  "DPPDP8": {
+    "title": "Daň z příjmů právnických osob - pro zdaňovací období roku 2015, 2016, 2017, 2018, 2019 a 2020",
+    "version": "06.02.01",
+    "date": "21.12.2021",
+    "file": "epo/dppdp8.xsd.gz",
+    "sha256": "5725673937149c13cd921dffeacbfa9e7fd44f7f00a197d069ac804fdf55d361"
+  },
+  "DPPDP7": {
+    "title": "Daň z příjmů právnických osob - za zdaňovací období roků 2014, 2013, 2012, 2011, 2010",
+    "version": "06.03.04",
+    "date": "4.12.2018",
+    "file": "epo/dppdp7.xsd.gz",
+    "sha256": "e4f1f20ace689edfa71e4d49be9042743180b3c75d8cb9c8faf7fc13182722c5"
+  },
+  "DPZVD6": {
+    "title": "Vyúčtování daně z příjmů ze závislé činnosti včetně všech příloh - za zdaňovací období a části zdaňovacích období od roku 2010 včetně a vyšších",
+    "version": "09.03.01",
+    "date": "10.1.2024",
+    "file": "dpzvd6.xsd",
+    "sha256": "4b64e048f70d387a1fd8417c641d874648aaa1bb78d5c6eeefefee4d7045ebb6"
+  },
+  "DPZMB1": {
+    "title": "ŽÁDOST podle § 35d odst. 5 zákona o daních z příjmů o poukázání chybějící částky vyplacené plátcem daně poplatníkům na měsíčních daňových bonusech",
+    "version": "03.03.01",
+    "date": "10.1.2024",
+    "file": "dpzmb1.xsd",
+    "sha256": "390a2fccc7dd015eb80294ef9ae6aca619375f3e9ea0858a170d7818bec25663"
+  },
+  "DPZDB1": {
+    "title": "ŽÁDOST podle § 35d odst. 9 zákona o daních z příjmů o poukázání chybějící částky vyplacené plátcem daně poplatníkům na doplatku na daňovém bonusu z ročního zúčtování záloh a daňového zvýhodnění",
+    "version": "03.03.01",
+    "date": "10.1.2024",
+    "file": "dpzdb1.xsd",
+    "sha256": "5ed57fc755f306d5e18db69d3625007f4f4a379762bc4efed15affa2165bbad6"
+  },
+  "DPSZD1": {
+    "title": "Hlášení plátce daně o provedení srážky zajištění daně ze zdanitelných příjmů",
+    "version": "01.01.03",
+    "date": "11.9.2023",
+    "file": "dpszd1.xsd",
+    "sha256": "6dac89e19d937f62cdbc6b9a05878ae6abe1524d67844941d3d689f5489b90f0"
+  },
+  "DPSHL1": {
+    "title": "Oznámení o příjmech plynoucích do zahraničí / Hlášení plátce daně o dani z příjmů vybírané srážkou",
+    "version": "02.02.02",
+    "date": "11.9.2023",
+    "file": "dpshl1.xsd",
+    "sha256": "8cb3dfec567ea8c7468f372ec1a2372062de6fd697af44f2a9f10680fa676c65"
+  },
+  "DPSVD2": {
+    "title": "Vyúčtování daně vybírané srážkou podle zvláštní sazby daně - za zdaňovací období a části zdaňovacích období od roku 2010 včetně a vyšších",
+    "version": "09.04.01",
+    "date": "21.10.2025",
+    "file": "dpsvd2.xsd",
+    "sha256": "2bf1b84f4abb0182d03758072813d2b90996c423aa4f42f7fc40108ab7e90efe"
+  },
+  "DSLDP3": {
+    "title": "Daňové přiznání k dani silniční - od roku 2022 včetně",
+    "version": "01.01.02",
+    "date": "11.9.2023",
+    "file": "epo/dsldp3.xsd.gz",
+    "sha256": "06bf3adc06062890f5b53be6de2bbe8bcf079d73115e9decca37cb38c03697da"
+  },
+  "DSLPR2": {
+    "title": "Průvodce pro daňové přiznání k dani silniční",
+    "version": "01.01.02",
+    "date": "11.9.2023",
+    "file": null,
+    "sha256": null
+  },
+  "DSLDP2": {
+    "title": "Daňové přiznání k dani silniční - pouze za rok 2021",
+    "version": "01.02.02",
+    "date": "11.9.2023",
+    "file": "epo/dsldp2.xsd.gz",
+    "sha256": "ae6e022de96cb445878f35348c793a4bc19c500b37590de5b54573d7c1d49da6"
+  },
+  "DSLDP1": {
+    "title": "Daňové přiznání k dani silniční - od roku 2009 včetně",
+    "version": "04.05.02",
+    "date": "11.9.2023",
+    "file": "epo/dsldp1.xsd.gz",
+    "sha256": "68cf7e8272dd1f1ad06682c70f7855751b7308492c985bb5ae7e74cc82000662"
+  },
+  "DNEDP6": {
+    "title": "Daňové přiznání k dani z nemovitých věcí - od roku 2024",
+    "version": "01.02.01",
+    "date": "29.11.2024",
+    "file": "epo/dnedp6.xsd.gz",
+    "sha256": "75a5e22271903343dc1f5b3d161cea5aae5fc963724a34ae4f13f7e426c24a10"
+  },
+  "DNEDP5": {
+    "title": "Daňové přiznání k dani z nemovitých věcí - od roku 2017 do roku 2023",
+    "version": "01.01.05",
+    "date": "19.6.2024",
+    "file": "epo/dnedp5.xsd.gz",
+    "sha256": "bcca223a3b4c9eeebdefd2de5e4b69cba8e92d450160cf81d8c1b5967a7bb004"
+  },
+  "DNEPR5": {
+    "title": "Průvodce pro daňové přiznání k dani z nemovitých věcí",
+    "version": "01.01.02",
+    "date": "11.9.2023",
+    "file": null,
+    "sha256": null
+  },
+  "DNEDP4": {
+    "title": "Daňové přiznání k dani z nemovitých věcí - od roku 2011 do roku 2016",
+    "version": "05.03.03",
+    "date": "30.11.2023",
+    "file": "epo/dnedp4.xsd.gz",
+    "sha256": "2c9d2088d3db4d20d64842a11ba6e3cd8f3cedb7a80cbce349cbcdbd40aa118a"
+  },
+  "DHHDP3": {
+    "title": "Přiznání k dani z hazardních her - od 1. 1. 2024",
+    "version": "01.02.02",
+    "date": "11.8.2026",
+    "file": "epo/dhhdp3.xsd.gz",
+    "sha256": "fe05564e39c6dc829a6ba2608d95c8e0ab01802d719f0917d881c9768a018263"
+  },
+  "DHHDP2": {
+    "title": "Přiznání k dani z hazardních her - od 2. čtvrtletí roku 2019",
+    "version": "01.01.04",
+    "date": "11.8.2026",
+    "file": "epo/dhhdp2.xsd.gz",
+    "sha256": "0b70e3e65ec804b39d8593a1ce92e582555fa3d0d0f4001529f7c6e8bfb49990"
+  },
+  "DHHDP1": {
+    "title": "Přiznání k dani z hazardních her - od roku 2017 do 1. čtvrtletí roku 2019",
+    "version": "01.01.05",
+    "date": "11.8.2026",
+    "file": "epo/dhhdp1.xsd.gz",
+    "sha256": "4f4b1abbc68107895dab5e5a4794d35639bd6029096c1e7d034089e1751824fc"
+  },
+  "LPHOP2": {
+    "title": "Přiznání k odvodu z loterií a jiných podobných her - od roku 2014 do roku 2016",
+    "version": "01.01.08",
+    "date": "11.8.2026",
+    "file": "epo/lphop2.xsd.gz",
+    "sha256": "2f1f0321aab58a7504a067e4908ae089d4d9aa4ab923f851f75581b035c2e901"
+  },
+  "LPHHL2": {
+    "title": "Hlášení k záloze na odvod z loterií a jiných podobných her - od roku 2014 do roku 2016",
+    "version": "01.01.07",
+    "date": "11.8.2026",
+    "file": "epo/lphhl2.xsd.gz",
+    "sha256": "6c4e6a33f40d72b2634d90fb7225971748b7dff0d1c5f306a5b35d02396e8dd4"
+  },
+  "LPHOP1": {
+    "title": "Přiznání k odvodu z loterií a jiných podobných her - do roku 2013 včetně",
+    "version": "01.02.07",
+    "date": "11.8.2026",
+    "file": "epo/lphop1.xsd.gz",
+    "sha256": "6f9e12e4aade75e29ab254874b0f2e68498deea20eb91e050a60e3c6c73125f4"
+  },
+  "LPHHL1": {
+    "title": "Hlášení k záloze na odvod z loterií a jiných podobných her - do roku 2013 včetně",
+    "version": "01.02.06",
+    "date": "11.8.2026",
+    "file": "epo/lphhl1.xsd.gz",
+    "sha256": "121c3b011b3f0943b412ac2a6e6d01f956f9a491db29c1f4147dd8b5661d2702"
+  },
+  "DADPIS": {
+    "title": "Obecná písemnost určená pro podání orgánům Finanční správy ČR",
+    "version": "04.03.01",
+    "date": "10.1.2024",
+    "file": "epo/dadpis.xsd.gz",
+    "sha256": "15270e5d112f777417327099e2231d147d0085a018675691aa62050c73bf7d4c"
+  },
+  "DPRPM2": {
+    "title": "Plná moc",
+    "version": "01.02.05",
+    "date": "16.12.2025",
+    "file": "epo/dprpm2.xsd.gz",
+    "sha256": "cdd9e2fa1e3d64478cb170d5fc936d7c55ada7575bb4ec086a8984a118ad5a93"
+  },
+  "IRSPH1": {
+    "title": "Přihláška k registraci k dani z přidané hodnoty",
+    "version": "03.01.08",
+    "date": "29.10.2026",
+    "file": "epo/irsph1.xsd.gz",
+    "sha256": "49ea78d96e317f7ad3236498a356861067744e57586eb60a3a95ed1a98478164"
+  },
+  "IRSRPO": {
+    "title": "Přihláška k registraci pro právnické osoby",
+    "version": "02.02.16",
+    "date": "27.8.2026",
+    "file": "epo/irsrpo.xsd.gz",
+    "sha256": "ed2c98b7b27d8760b7252c23232a6b98ba0c45133bde4dcacb253ac54d2b6f65"
+  },
+  "IRSRPH": {
+    "title": "Přihláška k registraci k dani z přidané hodnoty platná od 1.1.2013 do 31.12.2014",
+    "version": "01.04.06",
+    "date": "11.8.2026",
+    "file": "epo/irsrph.xsd.gz",
+    "sha256": "45bc58795903b48bfd033c3e6e999d0c2377ca745e20323a68902f014fc91d51"
+  },
+  "IRSOZN": {
+    "title": "Oznámení o změně registračních údajů",
+    "version": "03.01.17",
+    "date": "12.11.2026",
+    "file": "epo/irsozn.xsd.gz",
+    "sha256": "5550cff73f0ecc47bdc320cd90023de7df7a80e84bddd90b659ed555996b54b1"
+  },
+  "IRSRVL": {
+    "title": "Příloha k přihlášce k registraci - Vlastníci právnické osoby, která má sídlo v zahraničí, ale skutečné místo vedení v ČR",
+    "version": "01.02.07",
+    "date": "27.8.2026",
+    "file": "epo/irsrvl.xsd.gz",
+    "sha256": "321085ee8eb1066b4370a1436e665844db2ae907a23320026391476831d48ae6"
+  },
+  "IRSRUS": {
+    "title": "Žádost o zrušení registrace",
+    "version": "02.01.14",
+    "date": "27.8.2026",
+    "file": "epo/irsrus.xsd.gz",
+    "sha256": "0e4af127bb0ad31bfe9ed182ba823f65c4c5a05d4744d4b7392c76796c8325bd"
+  },
+  "FATHLA": {
+    "title": "Oznámení FATCA",
+    "version": "01.02.03",
+    "date": "27.8.2026",
+    "file": "epo/fathla.xsd.gz",
+    "sha256": "d69b686fc5487df565e4f5a4f4d61c5d9884ade7cc55854a1140e7371222cf55"
+  },
+  "GATOZN": {
+    "title": "Oznámení GATCA",
+    "version": "01.02.03",
+    "date": "27.8.2026",
+    "file": "epo/gatozn.xsd.gz",
+    "sha256": "7da0406c4b371ac4733ac5b3fb7cf57785d0f424aa8ac75e80035371a7aa9fe0"
+  },
+  "CBCOZN": {
+    "title": "Oznámení CbCR",
+    "version": "01.01.01",
+    "date": "5.12.2017",
+    "file": "epo/cbcozn.xsd.gz",
+    "sha256": "12002244abf1de7758189f277eeb58d91769ff40bfeaed41c165b633302c54d2"
+  },
+  "CBCOHL": {
+    "title": "Ohlášení CbCR",
+    "version": "03.01.05",
+    "date": "27.8.2026",
+    "file": "epo/cbcohl.xsd.gz",
+    "sha256": "2d539943d32dcf89fe1d7ecea3e0f1dba7a677bda622e31e90a08c8727855cdd"
+  },
+  "MDROZN": {
+    "title": "Oznámení pro DAC6 / Disclosure DAC6",
+    "version": "03.01.06",
+    "date": "16.12.2025",
+    "file": "epo/mdrozn.xsd.gz",
+    "sha256": "d2c6e81610767658fc6ee9af2d0e7e428ca4fb625e356d1702fb8e1d3facbde4"
+  },
+  "DA7OZN": {
+    "title": "Oznámení o oznamované činnosti vykonávané oznamovaným prodejcem / Report on reportable activity performed by a reported seller",
+    "version": "01.01.02",
+    "date": "27.8.2026",
+    "file": "epo/da7ozn.xsd.gz",
+    "sha256": "497f2ba5cf2cc4b7d375a4b137b05d8117c142f558fa593a82a2b035e4388c5d"
+  },
+  "DA7DZR": {
+    "title": "Žádost o registraci neusazeného provozovatele platformy / Request for Registration of Non-EU Reporting Platform Operator",
+    "version": "01.01.04",
+    "date": "9.2.2023",
+    "file": "epo/da7dzr.xsd.gz",
+    "sha256": "b16e0a77106ac93c0811ed4d4d724426fcdfea88a2231f329a554fb007d5d895"
+  },
+  "DA7DOH": {
+    "title": "Ohlášení českého provozovatele platformy / Notification of Czech Reporting Platform Operator",
+    "version": "01.01.06",
+    "date": "27.8.2026",
+    "file": "epo/da7doh.xsd.gz",
+    "sha256": "821f681a33604c192e5dd2ac3c61876bbcd4025802d7a0f14eb525446d4c6fb8"
+  },
+  "DA7DZZ": {
+    "title": "Oznámení změny registračních údajů provozovatele platformy / Notification of change in the platform operator's registration data",
+    "version": "01.01.07",
+    "date": "26.1.2026",
+    "file": "epo/da7dzz.xsd.gz",
+    "sha256": "6bb0567cdcd779da9e30339aedda724bb6ec5a7ebe37cd04cbf62eeac8b1bb98"
+  },
+  "DA7DVY": {
+    "title": "Ohlášení provozovatele platformy o splnění podmínky pro vyloučení z oznamovací povinnosti / Notification of the platform operator on fulfillment of the exclusion condition from the reporting obligation",
+    "version": "01.01.03",
+    "date": "27.8.2026",
+    "file": "epo/da7dvy.xsd.gz",
+    "sha256": "003906a7d3def67abd54d8fe855d9c92fd89938fbd10292c4d2b51d2ae2531fc"
+  },
+  "DA7DZO": {
+    "title": "Ohlášení změny údajů českého provozovatele platformy / Notification of change in the Czech platform operator's notified data",
+    "version": "01.01.06",
+    "date": "27.8.2026",
+    "file": "epo/da7dzo.xsd.gz",
+    "sha256": "20ee4e571fe13df85b2f1914a7ca722d5a0a398a65fa2aaf1d3d6c71399171fe"
+  },
+  "SDDIP1": {
+    "title": "Informační přehled k dorovnávací dani / Oznámení o splnění výjimky z povinnosti podat informační přehled",
+    "version": "01.01.01",
+    "date": "18.3.2026",
+    "file": "epo/sddip1.xsd.gz",
+    "sha256": "c9c8d1562fcb0b156102015cf59833a71636a472048deb9f72d43661831c0010"
+  },
+  "SDDDP1": {
+    "title": "Daňové přiznání k české/přiřazované dorovnávací dani",
+    "version": "01.01.01",
+    "date": "18.3.2026",
+    "file": "epo/sdddp1.xsd.gz",
+    "sha256": "64b59f94ef043bb30b717e518f1800b0713d9c455ce57d82b90664d9faff3267"
+  }
+}

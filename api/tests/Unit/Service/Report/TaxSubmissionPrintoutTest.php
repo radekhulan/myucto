@@ -83,14 +83,24 @@ final class TaxSubmissionPrintoutTest extends TestCase
 
         self::assertSame([], $data['line_groups']);
         $tables = array_column($data['tables'], null, 'title');
-        $a4 = $tables['A.4 Uskutečněná plnění nad 10 000 Kč'];
+        $a4 = $tables['A.4 Uskutečněná plnění nad 10 000 Kč a vybrané opravy bez ohledu na limit'];
         self::assertCount(2, $a4['rows']);
         self::assertSame('FV-0001', $a4['rows'][0]['c_evid_dd']);
         $columns = array_column($a4['columns'], null, 'key');
         self::assertSame('Ev. číslo dokladu', $columns['c_evid_dd']['label']);
+        self::assertSame('ONP', $columns['zdph_44']['label']);
         self::assertTrue($columns['zakl_dane1']['num']);
         self::assertFalse($columns['dic_odb']['num']);
         self::assertArrayHasKey('C. Kontrolní řádky', $tables);
+    }
+
+    public function testControlStatement2027UsesCorrectionColumnAndKeepsExactFlags(): void
+    {
+        $xml = str_replace(['rok="2026"', 'zdph_44="N"'], ['rok="2027"', 'zdph_44="F"'], self::KH_XML);
+        $submission = ['period_year' => 2027] + self::submission('dphkh1', $xml);
+        $a4 = TaxSubmissionPrintout::build($submission)['tables'][0];
+        self::assertSame('Opravy', array_column($a4['columns'], 'label', 'key')['zdph_44']);
+        self::assertSame(['F', 'F'], array_column($a4['rows'], 'zdph_44'));
     }
 
     public function testReceiptEvidenceListsStoredConfirmationAndIsdsReceipt(): void

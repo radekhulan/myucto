@@ -16,6 +16,10 @@ export interface TaxReturnAmendment {
   new_tax: number
   last_known_tax: number
   tax_difference: number
+  /** Jen DPPO: změna daňové ztráty (IV. oddíl ř. 4 až 6). */
+  new_loss?: number
+  last_known_loss?: number
+  loss_difference?: number
   d_zjist: string
   reason: string
   warnings?: string[]
@@ -113,6 +117,8 @@ export interface TaxReturnState {
   variant_seq: number
   available_variants: AvailableVariant[]
   last_known_tax_suggested: number | null
+  /** Poslední známá daňová ztráta DPPO (IV. oddíl ř. 4); u DPFO a bez předchozího přiznání null. */
+  last_known_loss_suggested?: number | null
   /** Finalizované DPPO: odpovídá účetnictví období stavu při finalizaci? null = nelze posoudit. */
   books_current?: boolean | null
   /** Proč: otisk účetnictví, u přiznání bez otisku porovnání uloženého VH s VH z knih.
@@ -130,6 +136,14 @@ export interface TaxReturnState {
       partnership?: 'vos' | 'ks' | null
     }
     amendment?: TaxReturnAmendment
+    /** Tabulka A přílohy č. 1 II. oddílu DPPO (rozpis ř. 40). */
+    table_a?: Array<{ name: string; amount: number }>
+    /** Tabulka I přílohy č. 1 II. oddílu DPPO (zápočet zahraniční daně). */
+    foreign_tax_credit?: {
+      full: number
+      unused: number
+      states: Array<{ country: string; tax: number; net: number; credit: number | null }>
+    }
     projection?: TaxReturnProjection | null
     warnings?: string[]
   }
@@ -243,6 +257,9 @@ export interface ReconcileAmendment {
   kc_dppiv1: number | null
   kc_dppiv2: number | null
   kc_dppiv3: number | null
+  kc_dppiv4: number | null
+  kc_dppiv5: number | null
+  kc_dppiv6: number | null
   d_zjist: string
 }
 
@@ -365,6 +382,22 @@ export interface OpeningLossInput {
 }
 
 export const taxReturnApi = {
+  changeStatementPdf: (year: number, variant: TaxReturnVariant, seq: number, version: number, file: File | null) => {
+    const fd = new FormData()
+    fd.append('mode', file ? 'upload' : 'automatic')
+    fd.append('row_version', String(version))
+    if (file) fd.append('file', file, file.name)
+    return api.post<TaxReturnState>(`/tax-return/po/${year}/statement-pdf${vsQuery(variant, seq)}`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then(r => r.data)
+  },
+
+  statementPdfUrl: (year: number, variant: TaxReturnVariant, seq: number) => {
+    const params = new URLSearchParams(vsQuery(variant, seq))
+    supplierParam(params)
+    return `/api/tax-return/po/${year}/statement-pdf?${params.toString()}`
+  },
+
   saveOpeningLoss: (type: TaxpayerType, year: number, originYear: number, body: OpeningLossInput) =>
     api.put<{ tax_losses: TaxLossCard }>(`/tax-return/${type}/${year}/losses/${originYear}`, body).then(r => r.data.tax_losses),
 

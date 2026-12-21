@@ -8,12 +8,13 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Accounting\Funding\NativeCostCoverage;
 use MyInvoice\Service\Accounting\JournalLineAmount;
-use MyInvoice\Service\Tax\Return\TaxReturnException;
-use MyInvoice\Service\Validation\XmlSchemaValidator;
+use MyInvoice\Service\Tax\Return\{DppoEpoForm,TaxReturnException};
 use PDO;
 
 final class NonprofitTaxSavingsLedger
 {
+    private const string PERIOD_GAP='Po období se snížením základu daně podle § 20 odst. 7 ZDP chybí bezprostředně navazující účetní období, nevyužitou úsporu proto nejde dodanit ve správném období. Založte chybějící období v Účetních obdobích a výpočet zopakujte.';
+
     public function __construct(private readonly Connection $db) {}
 
     public function sources(int $supplier):array
@@ -55,7 +56,7 @@ final class NonprofitTaxSavingsLedger
                 if(!hash_equals($row['proof']['cost_capacity_hash']??'',NonprofitTaxRules::hash($row['proof']['cost_capacity']??[]))||bccomp($row['amount_cents'],(string)($row['proof']['cost_capacity']['available_cents']??'-1'),0)>0)$this->changed();
                 $c=\MyInvoice\Bootstrap::buildContainer();$c->set(Connection::class,$this->db);$assessment=$c->get(NonprofitDppoAssessmentSource::class)->historicalView($supplier,(int)($row['proof']['assessment']['id']??0));
                 $qualified=array_column($assessment['result']['rows'],null,'line_id')[$row['cost_line_id']]??null;
-                if($qualified===null||$qualified['activity']!=='main'||($qualified['decision']['title']??null)!=='nonbusiness_cost'||$assessment['input_hash']!==($row['proof']['assessment']['input_hash']??null)||$assessment['request_hash']!==($row['proof']['assessment']['request_hash']??null)||NonprofitTaxRules::hash($qualified)!==NonprofitTaxRules::hash($row['proof']['assessment']['row']??[]))$this->changed();
+                if($qualified===null||!self::activityProven($qualified['activity']??null,$input,$row['proof'])||($qualified['decision']['title']??null)!=='nonbusiness_cost'||$assessment['input_hash']!==($row['proof']['assessment']['input_hash']??null)||$assessment['request_hash']!==($row['proof']['assessment']['request_hash']??null)||NonprofitTaxRules::hash($qualified)!==NonprofitTaxRules::hash($row['proof']['assessment']['row']??[]))$this->changed();
                 $plan=['operation'=>'use','source_id'=>$source,'source_hash'=>$owner['record_hash'],'head_hash'=>$row['parent_hash'],'period_id'=>$row['period_id'],'cost_line_id'=>$row['cost_line_id'],'amount_cents'=>$row['amount_cents'],'proof'=>$row['proof']];
                 if(!hash_equals($command['request']['preview_hash']??'',NonprofitTaxRules::hash($plan)))$this->changed();
                 $used=bcadd($used,$row['amount_cents'],0);
@@ -91,7 +92,13 @@ final class NonprofitTaxSavingsLedger
     public function due(int $supplier,int $period):array
     {
         $this->locked();$current=(new AccountingPeriodRepository($this->db))->findById($supplier,$period)??throw new TaxReturnException('nonprofit_tax_saving_period_not_found','Účetní období nebylo nalezeno.',404);$items=[];$total=0;
-        foreach($this->sources($supplier)as$source){if($source['basis']['period']['ends_on']>=$current['starts_on'])continue;$next=$this->nextPeriod($supplier,$source);if($next['id']!==$period)continue;
+        foreach($this->sources($supplier)as$source){if($source['basis']['period']['ends_on']>=$current['starts_on'])continue;
+            if(!$this->hasNextPeriod($supplier,$source)){
+                // Zneplatněná úspora se nedodaňuje, mezera v obdobích proto přiznání neblokuje.
+                if($this->isVoid($this->events($supplier,$source['id'])))continue;
+                throw new TaxReturnException('nonprofit_tax_saving_next_period_required',self::PERIOD_GAP,422);
+            }
+            $next=$this->nextPeriod($supplier,$source);if($next['id']!==$period)continue;
             $events=$this->events($supplier,$source['id']);if($this->isVoid($events))continue;$this->assertFinalCurrent($supplier,$source);$used='0';foreach($events as$event)$used=bcadd($used,$event['operation']==='use'?$event['amount_cents']:bcsub('0',$event['amount_cents'],0),0);
             $addback=NonprofitDppoReduction::unusedAddback($source['reduction_kc'],(int)$source['saving_cents'],(int)$used);$total+=$addback;
             $items[]=['source_id'=>$source['id'],'source_hash'=>$source['record_hash'],'period_id'=>$period,'saving_cents'=>$source['saving_cents'],'used_cents'=>$used,'reduction_kc'=>$source['reduction_kc'],'addback_kc'=>$addback,'head_hash'=>$events===[]?$source['record_hash']:$events[array_key_last($events)]['record_hash']];
@@ -124,11 +131,39 @@ final class NonprofitTaxSavingsLedger
         if(!hash_equals($row['request_hash'],NonprofitTaxRules::hash(['request'=>$row['request'],'idempotency_key'=>$row['idempotency_key'],'actor'=>$row['created_by']])))$this->changed();return$row;
     }
 
+    /**
+     * Náklad vedený v hospodářské činnosti smí úsporu použít, jen když uživatel výslovně potvrdil a zdůvodnil, že jde
+     * o činnost nepodnikatelskou (§ 20 odst. 7 ZDP mluví o nepodnikatelské, ne o hlavní činnosti). U hlavní činnosti se
+     * potvrzení neuvádí a důkaz použití zůstává beze změny.
+     *
+     * @return ?array{activity:string,confirmed:true,reason:string} část důkazu použití; null = potvrzení není potřeba
+     */
+    public static function activityConfirmation(?string $activity,array $input):?array
+    {
+        $stated=array_key_exists('nonbusiness_confirmed',$input)||array_key_exists('nonbusiness_reason',$input);
+        if($activity==='main'){
+            if($stated)throw new TaxReturnException('nonprofit_tax_saving_use_invalid','Potvrzení nepodnikatelské činnosti se uvádí jen u nákladu vedeného v hospodářské činnosti.',422);
+            return null;
+        }
+        $reason=$input['nonbusiness_reason']??null;
+        if($activity!=='economic'||($input['nonbusiness_confirmed']??null)!==true||!is_string($reason)||trim($reason)===''||mb_strlen($reason)>2000)throw new TaxReturnException('nonprofit_tax_saving_activity_confirmation_required','Náklad je veden v hospodářské činnosti. Použití úspory potvrďte a zdůvodněte, že jde o nepodnikatelskou činnost podle § 20 odst. 7 ZDP.',422);
+        return['activity'=>$activity,'confirmed'=>true,'reason'=>trim($reason)];
+    }
+
+    private static function activityProven(?string $activity,array $input,array $proof):bool
+    {try{return self::activityConfirmation($activity,$input)===($proof['nonbusiness_activity']??null);}catch(TaxReturnException){return false;}}
+
+    /** Den, kterým musí začínat zdaňovací období, ve kterém se úspora použije nebo dodaní (i zkrácené). */
+    public static function nextPeriodStart(array $source):string
+    {return(new \DateTimeImmutable($source['basis']['period']['ends_on']))->modify('+1 day')->format('Y-m-d');}
+
+    public function hasNextPeriod(int $supplier,array $source):bool
+    {foreach((new AccountingPeriodRepository($this->db))->listForTenant($supplier)as$period)if($period['starts_on']===self::nextPeriodStart($source))return true;return false;}
+
     public function nextPeriod(int $supplier,array $source):array
     {
         $next=null;foreach((new AccountingPeriodRepository($this->db))->listForTenant($supplier)as$period)if($period['starts_on']>$source['basis']['period']['ends_on']&&($next===null||$period['starts_on']<$next['starts_on']))$next=$period;
-        $expected=(new \DateTimeImmutable($source['basis']['period']['ends_on']))->modify('+1 day')->format('Y-m-d');
-        if($next===null||$next['starts_on']!==$expected)throw new TaxReturnException('nonprofit_tax_saving_next_period_required','Použití úspory vyžaduje skutečné bezprostředně následující zdaňovací období.',422);return$next;
+        if($next===null||$next['starts_on']!==self::nextPeriodStart($source))throw new TaxReturnException('nonprofit_tax_saving_next_period_required','Použití úspory vyžaduje skutečné bezprostředně následující zdaňovací období.',422);return$next;
     }
 
     public function head(array $source,array $events):string
@@ -151,8 +186,9 @@ final class NonprofitTaxSavingsLedger
         $period=$data['podklady']['period']??[];if(!is_int($period['id']??null))$this->changed();$nativePeriod=(new AccountingPeriodRepository($this->db))->findById($supplier,$period['id']);if($nativePeriod===null||$nativePeriod['starts_on']!==($period['starts_on']??null)||$nativePeriod['ends_on']!==($period['ends_on']??null))$this->changed();
         $legal=$nonprofit['legal_profile']??[];$found=null;foreach((new NonprofitLegalProfileService($this->db))->history($supplier,$period['id'],true)as$profile)if($profile['id']===($legal['id']??null))$found=$profile;
         if($found===null||$found['record_hash']!==($legal['record_hash']??null)||($saving['reduction_kc']>0&&(!in_array($found['profile']['kind'],['narrow_vpp','broad_vpp'],true)||$found['profile']['reduction_band']==='ineligible'))||$saving['reduction_kc']>NonprofitDppoReduction::limit($saving['base_before_reduction_kc'],$found['profile']['reduction_band'],NonprofitDppoStoredProof::constantsForRecord($data['podklady']['nonprofit_calculation'])))$this->changed();
-        $dom=new \DOMDocument();if(!$dom->loadXML($row['xml_content'],LIBXML_NONET))$this->changed();$xp=new \DOMXPath($dom);$header=$xp->query('/Pisemnost/DPPDP9/VetaD')?->item(0);$form=$xp->query('/Pisemnost/DPPDP9/VetaO')?->item(0);
-        if(!$header instanceof \DOMElement||$header->getAttribute('uv_vyhl')!=='504'||!$form instanceof \DOMElement||(int)$form->getAttribute('kc_ii231_251')!==$saving['reduction_kc']||(new XmlSchemaValidator())->validate($row['xml_content'],'dppdp9')['status']!=='passed')$this->changed();
+        $dom=\MyInvoice\Service\Xml\SafeXmlLoader::tryLoad($row['xml_content']);if($dom===null)$this->changed();$root=DppoEpoForm::element($dom);if($root===null)$this->changed();
+        $form=(new \DOMXPath($dom))->query('./VetaO',$root)?->item(0);
+        if(!$form instanceof \DOMElement||(int)$form->getAttribute('kc_ii231_251')!==$saving['reduction_kc'])$this->changed();
         return['snapshot_id'=>$snapshot,'tax_return_id'=>(int)$row['tax_return_id'],'snapshot_hash'=>hash('sha256',$row['snapshot_json']),'source_sha256'=>$row['source_sha256'],'xml_sha256'=>$row['xml_sha256'],'finalized_by'=>(int)$row['finalized_by'],'period'=>['id'=>$period['id'],'starts_on'=>$period['starts_on'],'ends_on'=>$period['ends_on']],'legal_profile'=>['id'=>$found['id'],'record_hash'=>$found['record_hash'],'profile'=>$found['profile']],'saving'=>$saving,'nonprofit_proof_hash'=>$nonprofit['proof_hash']];
     }
     private function assertFinalCurrent(int $supplier,array $source):void

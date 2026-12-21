@@ -2,6 +2,7 @@
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import { routeLocationKey, routerKey } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import EpoXmlCheck from '@/components/reports/EpoXmlCheck.vue'
 import { apiErrorMessage } from '@/api/errors'
 import {
   epoSubmissionsApi,
@@ -1913,6 +1914,8 @@ useWindowRefresh(refreshSilently, () => !loading.value
         </button>
       </div>
     </div>
+
+    <EpoXmlCheck v-if="!clientScope && scope === 'tax'" />
 
     <div
       v-if="epoEnvironment === 'test'"

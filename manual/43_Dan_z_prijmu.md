@@ -2,7 +2,19 @@
 
 > Návod, jak z účetních dat sestavit roční přiznání k dani z příjmů, zkontrolovat
 > ho a stáhnout XML pro EPO. Pro OSVČ (DPFO, formulář DPFDP7) i pro s.r.o. a a.s.
-> (DPPO, formulář DPPDP9) a pro účetní, která za ně přiznání připravuje.
+> (DPPO, formuláře DPPDP9 a DPPD10) a pro účetní, která za ně přiznání připravuje.
+
+**DPPO za rok 2026.** MyÚčto vybírá podle začátku a konce období [strukturu EPO](https://adisspr.mfcr.cz/dpr/adis/idpr_pub/epo2_info/popis_struktury_seznam.faces).
+Pro rok 2026 a části období roku 2027 používá **DPPD10 (vzor 37)**, pro podporovaná
+starší období od roku 2021 **DPPDP9**. Hospodářský rok začínající v roce 2025
+a končící v roce 2026 obvykle zůstává na DPPDP9. Starší finální soubor se
+při stažení nemění. Pokud byl za rok 2026 vytvořen na DPPDP9, před podáním
+vraťte přiznání do konceptu, zkontrolujte výpočet a znovu finalizujte.
+U podaných přiznání zachovejte archiv a před opravou zvolte správný druh přiznání.
+
+Upravte rozpis nákladů v tabulce A podle účtových skupin. Při samostatném základu
+daně zkontrolujte ř. 130, dopočítejte ř. 331 až 335 a ověřte výslednou daň
+i doplatek. Při změně daňové ztráty doplňte ř. 4 až 6 IV. oddílu.
 
 Životní cyklus finálního XML, potvrzení podání a porovnání proti podanému souboru
 shrnuje samostatná kapitola [Archiv podání a daňová
@@ -45,12 +57,10 @@ rekonciliace](49_Archiv_podani_a_rekonciliace.md).
 
 DPPO pro účetní rámec 504 vychází z potvrzeného právního profilu a daňového
 posouzení konkrétního účetního období. Aplikace samostatně ukazuje dostupnost
-výpočtu, finalizace, XML a podání. Období začínající v roce 2026 lze v rozsahu
-ověřených pravidel vypočítat, dostupný formulář DPPDP9 05.01.01 však jeho
-finalizaci a podání neumožňuje: zveřejněná struktura přijímá začátek období nejpozději
-30. 12. 2025. Stránka DPPO neziskové organizace to v části **Dostupné operace přiznání** vysvětlí
-a odkáže na zveřejněnou strukturu na daňovém portálu. Výpočet daně a jeho zaúčtování v uzávěrce
-fungují, dokončení, XML a podání se zpřístupní aktualizací po zveřejnění nové struktury. Historická období s rámcem 500 zůstávají
+výpočtu, finalizace, XML a podání. Pro rok 2026 používá DPPD10.
+Správce firmy musí akceptovat výpočet pro tuto verzi formuláře. Předchozí souhlas
+pro DPPDP9 se nepřenáší. V části **Dostupné operace přiznání** zkontrolujte
+podmínky finalizace. Historická období s rámcem 500 zůstávají
 dostupná i po změně současného rámce firmy. Rozhoduje rámec příslušného období.
 
 ## 43.3 Krok za krokem: sestavení a podání přiznání
@@ -120,7 +130,7 @@ Pravidla výpočtu poslední známé daně jsou v [§ 43.11.13](#431113-opravne-
 Použijte u firmy převedené z jiného programu nebo od účetní kanceláře, která má podaná přiznání za minulé roky.
 
 1. Otevřete `Daně → Daň z příjmů`, zvolte **DPPO** a rok, který chcete porovnat.
-2. Na kartě **Export** v části **Rekonciliace proti podanému přiznání** vyberte soubor s XML skutečně podaného přiznání DPPDP9.
+2. Na kartě **Export** v části **Rekonciliace proti podanému přiznání** vyberte soubor s XML skutečně podaného přiznání DPPDP9 nebo DPPD10.
 3. Klikněte na **Porovnat**. Uvidíte shody, rozdíly a hodnoty přítomné jen v podaném souboru. Pod řádky II. oddílu je
    zvlášť **tabulka B přílohy č. 1** (odpisy podle odpisových skupin, fotovoltaika § 30b, nehmotný majetek). Rozdíl v ní
    opravíte na kartě majetku: odpisová skupina, příznak fotovoltaiky § 30b, datum pořízení nehmotného majetku.
@@ -182,6 +192,7 @@ Pravidla jsou v [§ 43.11.12](#431112-prijem-mimo-zaklad-dane-z-prijmu-osvobozen
 | Není vybrán druh příjmu § 10 | Druh příjmu je povinný, finanční úřad podání vytkne | Vyberte druh příjmu v kartě **Úpravy a odpočty** |
 | Zálohy se nespárovaly | Chybí výpis, nesedí variabilní symbol, částka nebo datum | Naimportujte výpis nebo potvrďte úhradu ručně |
 | Přiznání je uzamčené, nelze upravit | Je ve stavu **Finální** | Klikněte na **Odemknout** |
+| Databáze nepřijala tak velké přiznání | Přiznání s PDF přesahuje limit příkazu v databázi | Přiložte menší PDF, nebo správce zvýší `max_allowed_packet` alespoň na 64 MB |
 | Tlačítko pro stažení XML nebo PDF chybí | Chybí oprávnění k exportu výkazů | Požádejte správce firmy o oprávnění |
 
 ## 43.11 Podrobnosti a pravidla
@@ -233,8 +244,34 @@ Výši odečtu na **výzkum a vývoj** ani na **odborné vzdělávání** systé
 nemůže - plyne z projektu výzkumu a vývoje, resp. z evidence odborného vzdělávání. Zadává ji
 poplatník a systém hlídá **pořadí a strop**: odborné vzdělávání se odečítá až od základu
 sníženého o ztrátu a o odečet na výzkum a vývoj, limit darů § 20/8 se počítá až ze základu
-sníženého podle § 34. Nevyužitý zbytek odečtu na výzkum a vývoj lze podle § 34 odst. 5 uplatnit
-v následujících **3 obdobích** - tenhle přenos systém neeviduje a upozorní na něj.
+sníženého podle § 34. V ručních vstupech rozbalte **Tabulka F a odpočtový celek**.
+Pro každý nárok uveďte počátek a konec období vzniku, původní částku, dřívější
+a nynější čerpání. U zaniklého zbytku zaškrtněte **Nárok na zbytek zanikl**.
+Přes **Přenést součet do přiznání** srovnejte čerpání s ř. 242 nebo 243.
+Rozpis musí sedět na vypočtený ř. 242 nebo 243. Je-li základ daně nižší, aplikace
+u tabulky ukáže vypočtenou částku a sloupec **Uplatněno nyní** podle ní upravte.
+Starší přiznání se samotnou částkou rozpis automaticky nedoplní. Před podáním
+zkontrolujte i nevyužité nároky, jejich lhůty a případná zkrácená období.
+DPPD10 má pro každý druh šest řádků a součet na sedmém, DPPDP9 čtyři a součet na pátém.
+
+U odpočtového celku vyplňte údaje nejvýše postavené ovládající osoby včetně
+dvoupísmenného kódu státu a případného identifikátoru. Do výdajů zadejte částku
+před násobením 150 %. Za celý odpočtový celek ověřte společný limit 50 mil. Kč
+za období končící ve stejném kalendářním roce, aplikace ho hlídá u každé osoby
+zvlášť. Celek má jednu ovládající osobu (§ 34aa odst. 1), víc osob proto uvádí
+jen společně ovládaný poplatník, jehož výdaje se dělí mezi více celků
+(§ 34a odst. 4). Přesáhne-li součet za všechny celky 50 mil. Kč, aplikace upozorní.
+MyÚčto nemá údaje ostatních členů. Mimo celek se při období jiné délky než
+12 měsíců limit upravuje podle počtu dnů (§ 34a odst. 5).
+
+ Pro oba odpočty je rozhodující začátek období vzniku nároku.
+Před rokem 2026 lze zbytek uplatnit v následujících **3 obdobích**, od roku 2026
+v následujících **5 obdobích** podle [zákona č. 360/2025 Sb., čl. VI a VII](https://www.zakonyprolidi.cz/cs/2025-360).
+
+Lhůta se počítá v obdobích firmy, ne v kalendářních letech. Zkrácené i prodloužené
+období je jedno období. Aplikace bere účetní období z evidence a období z tabulky F,
+neznámý úsek před zavedením MyÚčta počítá po celých rocích. Měla-li firma v tomto
+úseku zkrácené období, zkontrolujte lhůtu sami.
 
 #### Sleva za zastavené exekuce (§ 35 odst. 4, DPPO)
 
@@ -314,17 +351,48 @@ připomene doplnit je ručně v EPO.
 
 #### Paušální výdaj na dopravu (§ 24/2/zt, DPPO)
 
-U volných položek § 23 lze zaškrtnout **Paušál na dopravu**. Označená položka (paušální výdaj
-i odpovídající add-back PHM) se vykáže na **ř. 40**, resp. **112/170** místo obecného ř. 62/162;
-základ daně se tím nemění, jde jen o zařazení na správný řádek. Bez zaškrtnutí se systém pokusí
-paušál rozpoznat z textu položky, a když si není jistý, upozorní na to.
+U volných položek § 23 lze zaškrtnout **Paušál na dopravu**. Zvyšující položka (náklady na
+pohonné hmoty a parkovné, které paušál nahrazuje) se vykáže na **ř. 40**, snižující položka
+(paušální výdaj) na **ř. 162** a její text jde do zvláštní přílohy. Vyberete-li u snižující
+položky jiný řádek, platí váš výběr. Bez zaškrtnutí se systém pokusí paušál rozpoznat z textu
+položky, a když si není jistý, upozorní na to.
 
 #### Řádek přiznání u ručních položek (DPPO)
 
 Každé volné položce § 23 lze vybrat **řádek přiznání**, na kterém se vykáže: zvyšující ř. 20, 30,
-40 nebo 61, snižující ř. 100, 101, 109 až 112, 120, 130, 140, 160 nebo 161. Bez volby jde položka
+40, 61 nebo 65, snižující ř. 100, 101, 109 až 112, 120, 130, 140, 160, 161 nebo 165. Bez volby jde položka
 na obecný ř. 62, resp. 162. Základ daně se volbou nemění, mění se jen řádek v přiznání a v XML.
-U ř. 20, 30, 109 až 112 a 140 se text položky přenese i do zvláštní přílohy k řádku.
+U ř. 20, 30, 109 až 112, 140, 160 a 162 se text položky přenese i do zvláštní přílohy k řádku.
+
+**Ř. 65 a 165** jsou pro nerealizované kurzové rozdíly, které firma vylučuje ze základu daně
+(§ 23i ZDP). Režim platí pro zdaňovací období započatá od 1. 1. 2024 a předpokládá oznámení
+finančnímu úřadu. Částky aplikace nepočítá, zadáte je ručními položkami.
+
+#### Zahraniční příjmy a samostatný základ daně (DPPO)
+
+Oddíl **Zahraniční příjmy a samostatný základ daně** v kartě **Úpravy a odpočty** vyplňte jen
+tehdy, když firma měla příjmy ze zahraničí. Způsob zamezení dvojího zdanění určuje smlouva
+s daným státem, z účetnictví ho poznat nelze. Částky se zadávají v celých korunách a stát
+vyberete ze seznamu.
+
+<!-- cols: 34 66 -->
+| Část | Co se z ní vyplní |
+|---|---|
+| Samostatný základ daně 15 % | Podíly na zisku, vypořádací podíly a obdobné příjmy podle § 20b ZDP před zdaněním. Základ po odečtení nabývací ceny se zaokrouhlí na tisíce dolů (ř. 331), daň 15 % je na ř. 333, zápočet zahraniční daně na ř. 334 a výsledek na ř. 335. |
+| Příjmy s metodou vynětí | Vyňatý základ daně nebo ztráta po státech (ř. 210). O tuto částku se základ na ř. 220 sníží, u ztráty zvýší. |
+| Zápočet daně zaplacené v zahraničí | Daň k úplnému zápočtu a prostý zápočet po státech (ř. 320, tabulka I a její samostatné přílohy). |
+
+Příjmy v samostatném základu bývají i ve výsledku hospodaření. Tlačítko **Doplnit na ř. 130**
+je vyjme z obecného základu, jinak by se zdanily dvakrát. Když se ř. 130 a součet příjmů liší,
+přiznání na to upozorní.
+
+U **prostého zápočtu** zadejte za každý stát hrubé příjmy, související výdaje a zaplacenou daň.
+Započíst lze nejvýš daň na ř. 310 v poměru, v jakém je základ ze zahraničí k ř. 220, a to za
+každý stát zvlášť (§ 38f ZDP). Náhled ukáže započtenou i nezapočtenou část. Při daňové ztrátě
+se zahraniční daň nezapočítává.
+
+Daň ze samostatného základu se platí i při ztrátě z běžné činnosti. Do **záloh** na další
+období se nepočítá (ř. 360). U v.o.s. a organizací podle vyhlášky 504/2002 Sb. se oddíl nezobrazuje.
 
 #### Daňové ztráty (§ 34)
 
@@ -374,11 +442,46 @@ Tabulka řádků formuláře (číslo řádku, popis, hodnota, zdroj) + **celkov
 **doplatek/přeplatek** a u DPPO **předpis záloh na další období** (§ 38a, prahy 30/150 tis. Kč).
 Nad tabulkou se zobrazují **upozornění** (chybějící FÚ, nadlimitní dary, daňová ztráta k převodu...).
 
+#### Příloha k účetní závěrce u DPPO
+
+V **Účetnictví → Uzávěrka** otevřete uzávěrkový balíček pro příslušné období.
+U položky **Příloha k účetní závěrce (§ 18/1/c)** klikněte na **Vyplnit přílohu**.
+Zkontrolujte předvyplněné údaje, doplňte povinné sekce a změny uložte. Při převzetí
+z minulého roku zkontrolujte každý převzatý text. Před finalizací se vraťte do
+přiznání a ověřte jeho náhled.
+
+Rozvaha a výsledovka se do přiznání předávají strukturovaně. Příloha k účetní
+závěrce je samostatný soubor PDF, který najdete v XML pod kódem `PP_OPISPUV`.
+U vyhlášky 500 MyÚčto upozorní na neúplné povinné sekce a takové PDF nepřiloží.
+Připojení k přiznání je nezávislé na volbě **Požádat o předání Přílohy účetní
+závěrky do sbírky listin**. Volba se týká zveřejnění a sama nevytvoří přílohu.
+U vyhlášky 504 se v MyÚčtu žádost o předání do sbírky listin nevytváří.
+
+Máte-li vlastní hotové PDF, otevřete rozpracované DPPO a v záložce **Úpravy a odpočty**
+zvolte **Příloha k účetní závěrce → Nahrát vlastní PDF**. Zkontrolujte firmu, období,
+druh přiznání, obsah a případné zveřejnění ve sbírce listin. Po potvrzení se soubor
+uloží ihned jen pro tuto variantu přiznání. Nahrazuje automatické PDF i při nevyplněných
+sekcích uzávěrky. Obsah uzávěrkového balíčku se nezmění. Aplikace ověří čitelnost PDF,
+věcnou správnost a úplnost ověřte před podáním sami.
+
+Použijte PDF bez hesla, skriptů a vložených souborů. Při odmítnutí aplikace napíše
+konkrétní důvod, většinou pomůže uložit dokument znovu tiskem do PDF. Celkový limit všech e-příloh je
+10 MiB. Při dalších povinných přehledech ponechte dostatek místa a ověřte náhled XML.
+Soubor můžete **stáhnout**, **nahradit** nebo zvolit **Vrátit automatickou přílohu**.
+Tím se vlastní PDF z konceptu odstraní. Změny finálního přiznání vyžadují jeho
+znovuotevření. U opravného a dodatečného přiznání vždy ověřte zdroj přílohy zvlášť.
+
+Pokud upravujete podání až v EPO, v předepsaných elektronických přílohách zkontrolujte
+**Přílohu účetní závěrky**.
+Ověřte údaje žádosti o předání závěrky, znovu spusťte kontrolu v EPO a uložte
+skutečně odeslané XML a potvrzení. Po ruční úpravě se XML liší od kopie v MyÚčtu.
+Původní verzi z MyÚčta už znovu neposílejte.
+
 ### 43.11.5 Export
 
 - **Pracovní XML** - pracovní XML rozpracovaného přiznání; nearchivuje se a není určeno
   k podání.
-- **Stáhnout XML** - DPPDP9 / DPFDP7 pro finalizované přiznání. Aplikace provede technickou kontrolu schématu a dostupné věcné kontroly.
+- **Stáhnout XML** - DPPDP9 / DPPD10 / DPFDP7 pro finalizované přiznání. Aplikace provede technickou kontrolu schématu a dostupné věcné kontroly.
   Finalizované **DPFO i DPPO** uchovávají neměnný výpočet a XML včetně příloh.
   Opakované stažení vrátí stejné uložené XML. Pokud starší finální DPPO uložené XML
   nemá, export jej sestaví z uloženého výpočtu a aktuálních identifikačních údajů
@@ -523,6 +626,13 @@ daňová ZC **neznámá**: přiznání rozdíl nedopočítá, podklady na to upo
 zadáte ruční položkou. Základ se před sazbou zaokrouhluje dolů na celé tisíce
 Kč; jednotlivé zálohy na další období se zaokrouhlují nahoru na celé stokoruny.
 
+**Tabulku A** přílohy č. 1 II. oddílu aplikace vyplní sama: ř. 40 rozepíše podle účtových skupin
+nedaňových nákladů a připojí ruční položky zařazené na ř. 40. Součet tabulky se vždy rovná
+ř. 40. U organizace podle vyhlášky 504/2002 Sb. nese tabulka jeden souhrnný řádek.
+
+Daň **do 200 Kč** včetně se neplatí (§ 38b ZDP). Přiznání ji na ř. 340 uvede, doplatek ale bude
+nulový a zaplacené zálohy se vrátí celé.
+
 Každý řádek přiznání se vyplňuje v celých korunách. Částka z účetnictví se zaokrouhlí
 matematicky a součtové řádky (70, 170, 200 a navazující) jsou součtem už
 zaokrouhlených řádků, protože přesně tak je kontroluje EPO. Strop odečtu darů se
@@ -562,6 +672,13 @@ Aplikace pozná osobní společnost podle právní formy firmy (111 v.o.s., 113 
   **Podíl komplementářů na zisku (%)** podle společenské smlouvy; bez něj aplikace použije zákonnou polovinu (§ 126 odst. 1
   zákona o obchodních korporacích) a upozorní na to.
 
+V DPPD10 MyÚčto přenáší rozdělení základu daně nebo ztráty a darů do přílohy č. 4.
+V ručních vstupech rozbalte **Příloha č. 4 komanditní společnosti**. Do ř. 3, 4 a 7 zadejte
+nároky komplementářů na odpočet za odborné vzdělávání, výzkum a vývoj a na slevy na dani
+za vykazované období v celých Kč. Pokud nárok připadá pouze komanditistům, zadejte 0.
+V tabulkách F a H uvádějte částky připadající na komanditisty. Při zahraničních příjmech
+doplňte v EPO ř. 2 a 9 přílohy a související údaje podle použité metody zamezení dvojího zdanění.
+
 Výsledek hospodaření na ř. 10 je před převodem podílů společníkům (účtová skupina 59 se do něj nepočítá).
 
 ### 43.11.8 Zálohy na daň a pojistné
@@ -576,6 +693,10 @@ záloh na **příští rok**:
   15. 12.; čtvrtletní 15. 6., 15. 9., 15. 12. a 15. 3. následujícího roku. Březnová záloha
   před podáním přiznání ještě patří do předchozího zálohového období. Při prodloužené lhůtě
   do července začíná nový harmonogram až zářijovou, resp. prosincovou zálohou.
+  U **hospodářského roku** se splatnosti řídí jeho začátkem: 15. den 6. a 12., u čtvrtletních
+  3., 6., 9. a 12. měsíce zdaňovacího období. Pro období duben až březen jsou to pololetně 15. 9.
+  a 15. 3., čtvrtletně 15. 6., 15. 9., 15. 12. a 15. 3. Stejně se posouvá i lhůta pro podání,
+  po které nové zálohy začínají (pro toto období 1. 7.).
 - **OSVČ (DPFO) - sociální a zdravotní:** nové **měsíční** zálohy dle přehledů pojistného.
   Nová výše se použije až od měsíce podání přehledu; do té doby platí dosavadní výše,
   nejméně aktuální zákonné minimum. Sociální je splatná do konce kalendářního měsíce,
@@ -590,6 +711,19 @@ zdravotní = číslo pojištěnce), označí
 odpovídající předpisy jako **zaplacené** a **předvyplní** zaplacené zálohy do rozpracovaného
 přiznání / přehledu daného roku. Nejbližší splatnosti ukazuje i **widget na Přehledu** (dashboard).
 Zálohy se **nepárují na doklady**, jen na bankovní pohyby - proto je nutné mít naimportované výpisy.
+
+**Které zálohy na daň se do přiznání započtou** (§ 38a odst. 1 ZDP):
+
+- Rozhoduje **splatnost v průběhu zdaňovacího období**, ne rok předpisu. Záloha splatná 15. 3. 2027
+  z předpisů roku 2026 patří u kalendářního roku na daň za rok 2027.
+- Opožděná záloha se započte, jen když byla **zaplacená do lhůty pro podání přiznání**. Aplikace bere
+  datum z pole **Lhůta pro podání přiznání**. Když je prázdné, počítá čtyři měsíce od konce období,
+  s daňovým poradcem evidovaným v nastavení firmy šest měsíců.
+- Zálohy, které se nezapočetly, vypíše upozornění u náhledu přiznání s částkou, splatností a datem
+  úhrady. Platí-li pro vás jiná lhůta (například kvůli auditu), vyplňte ji. Částku můžete zadat i ručně
+  do pole **Zaplacené zálohy na daň**, ruční údaj má vždy přednost.
+
+Zálohy OSVČ na sociální a zdravotní pojištění se dál sčítají podle roku předpisu.
 
 Karta **Rozhodnutí FÚ o zálohách** (§ 174 DŘ) umožní zadat rozhodnutí finančního úřadu o změně výše záloh na daň napříč roky. Každé rozhodnutí platí pro zvolené období (**Účinnost OD** až **Účinnost DO**, případně otevřený konec): uvnitř období se zálohy počítají podle rozhodnutí (výše a periodicita), mimo něj podle predikce z přiznání (§ 38a). Rozsahy se nesmí překrývat. Karta ukazuje i předpis placení záloh napříč roky se stavem úhrady, který se určuje automaticky spárováním s bankovními platbami.
 
@@ -630,6 +764,10 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   Tlačítko **Převzít dary z účtu 543** doplní obrat do souhrnné částky darů (u položkových darů
   otevře jejich úpravu); dar pod 2 000 Kč se odečíst nedá, proto ho ověřte.
 - **Odečet daňové ztráty proti evidenci** (blokující) - viz [Daňové ztráty](#danove-ztraty-34).
+- **Lhůta pro odpočty na výzkum, vývoj a vzdělávání** (blokující, DPPO) - nárok v tabulce F se
+  uplatňuje nebo převádí po lhůtě § 34 odst. 4. Tlačítko **Otevřít tabulku F** vede k opravě:
+  částku **Uplatněno nyní** vynulujte a zaškrtněte **Nárok na zbytek zanikl**
+  (viz [Odečty § 34 odst. 4](#odecty-34-odst-4-dppo)).
 - **Právní forma firmy** (jen DPPO) - bez právní formy přiznání nepozná osobní společnost (ř. 201)
   ani obecně prospěšnou společnost. Tlačítko otevře **Nastavení → Firma**.
 - **Oprávněná osoba podepisující přiznání** (jen DPPO) - jméno, příjmení a vztah k firmě (např. jednatel).
@@ -762,12 +900,17 @@ záznam za totéž období.
 **Poslední známá daň** se odvozuje z **naposledy pravomocně stanovené daně** (§ 141 odst. 1 DŘ) -
 tedy z posledního finalizovaného přiznání v řetězu **řádné → opravné → dodatečné č. 1 → č. 2 → ...**
 Systém ji u nového dodatečného předvyplní (lze ručně přepsat); rozdíl proti nově zjištěné dani se
-promítne do V. oddílu formuláře (u DPPO řádky iv1/iv2/iv3). Dodatečné přiznání č. N tedy vždy
-navazuje na to předchozí, ne na řádné.
+promítne do formuláře. Dodatečné přiznání č. N tedy vždy navazuje na to předchozí, ne na řádné.
+
+U **DPPO** se vyplní celý IV. oddíl: poslední známá a nově zjištěná daň s rozdílem (ř. 1 až 3)
+a poslední známá a nově zjištěná **daňová ztráta** s rozdílem (ř. 4 až 6). Poslední známou
+ztrátu aplikace předvyplní z předchozího přiznání, lze ji přepsat. Dodatečné přiznání tak
+podáte i tehdy, když se mění jen ztráta. **Důvody podání** se přenesou do zvláštní přílohy XML.
+V. oddíl a žádost o vrácení přeplatku se u dodatečného přiznání nevyplňují.
 
 ### 43.11.14 Převzetí podaného DPPO do vstupů přiznání
 
-U DPPO lze v kartě **Export** v části **Rekonciliace proti podanému přiznání** nahrát XML DPPDP9, které bylo skutečně podáno účetní nebo
+U DPPO lze v kartě **Export** v části **Rekonciliace proti podanému přiznání** nahrát XML DPPDP9 nebo DPPD10, které bylo skutečně podáno účetní nebo
 upraveno na EPO. Aplikace nejprve zkontroluje typ formuláře a rok a potom porovná
 formulářové řádky s aktuálním výpočtem. Zobrazí shody, rozdíly a hodnoty přítomné jen
 v podaném souboru. Jde o read-only kontrolu: nahrání nic nezaúčtuje, nepřepíše přiznání
@@ -778,12 +921,16 @@ Firma převedená z jiného programu nebo od účetní kanceláře má podaná p
 ale v MyÚčtu jen účetnictví. Tlačítko **Náhled převzetí do vstupů** ve stejném bloku převezme
 z podaného XML údaje, které z účetnictví neplynou:
 
-- úpravy základu na jejich řádcích (ř. 20, 30, 61, 62, 100 až 162 kromě ř. 150), texty ze
+- úpravy základu na jejich řádcích (ř. 20, 30, 61, 62, 65, 100 až 165 kromě ř. 150), texty ze
   zvláštní přílohy podání, když ji podání má;
 - z ř. 40 a ř. 160 jen část nad to, co MyÚčto spočte samo (nedaňové účty, rozdíl zůstatkových
   cen vyřazeného majetku);
+- zápočet daně zaplacené v zahraničí z tabulky I; vyňaté příjmy (ř. 210) a samostatný základ
+  daně (ř. 331) podání po jednotlivých příjmech nenese, aplikace na ně upozorní a doplníte je ručně;
 - odečet ztráty (ř. 230), odečty § 34 odst. 4 (ř. 242, 243), dary (ř. 260), slevy § 35 z tabulky H
-  a zaplacené zálohy.
+  a zaplacené zálohy;
+- u komanditní společnosti z přílohy č. 4 tiskopisu DPPD10 podíly komplementářů na odpočtech
+  a slevách. Podíl na zisku a zahraniční příjmy doplňte ručně, náhled na to upozorní.
 
 Výsledek hospodaření, odpisy a nedaňové účty spočte MyÚčto z účetnictví jako u každého
 přiznání. Náhled nic neukládá: ukáže navržené vstupy a porovnání přiznání s nimi proti podání.
@@ -1005,8 +1152,9 @@ ještě před podáním.
 | Atypické zdaňovací období | Přiznání se nevydá, pokud období neodpovídá kalendářnímu ani hospodářskému roku, nebo je delší než dvanáct měsíců. **Hospodářský rok podporovaný je** - jen na něj upozorní, protože lhůty, zálohy a roční sazby se odvozují od kalendářního roku. |
 | Spolupracující osoba (§ 13) - OSVČ | Přiznání se nevydá. Vazba mezi poplatníky se nevede, dílčí základ § 7 by vyšel vyšší, než jaký vám náleží. |
 | Zahraniční příjmy se zápočtem (§ 38f, Příloha č. 3) - OSVČ | Přiznání se nevydá. Evidence příjmů a daní po státech se nevede. Samostatný základ daně podle § 16a bez zapnutého příznaku vyvolá aspoň upozornění. |
+| Ř. 63, 163 a 319 DPPO (§ 23e až 23h a § 38fa ZDP) | Řádky pro omezení výpůjčních výdajů a ovládané zahraniční společnosti se nevyplňují. Doplňte je v EPO. |
 | Účetní odpisy hmotného majetku mimo zákonnou definici (§ 24 odst. 2 písm. v) | Evidence majetku ten režim nerozlišuje, ř. 12 tabulky B za hmotný majetek zůstane prázdný - doplňte ho v EPO. Fotovoltaiku § 30b (ř. 9) i nehmotný majetek pořízený od roku 2021 (ř. 12) aplikace vyplní sama. |
-| Zvláštní příloha k ř. 62, Příloha A k ř. 40 | Slovní popis, ne dopočet. Aplikace na ně upozorňuje, text napíšete v EPO. |
+| Zvláštní příloha k ř. 62 | Slovní popis, ne dopočet. Aplikace na ni upozorňuje, text napíšete v EPO. |
 
 ### 43.11.20 Právní profil organizace v režimu 504
 
@@ -1051,6 +1199,8 @@ období nebo období mimo podporovaná pravidla), se ukáže samostatně pod tla
 Teprve po úspěšné kontrole obrazovka nabídne převzetí do přiznání.
 
 V **Uzávěrka → Daňové posouzení** zvolte u řádku podkladů **Posoudit**. Rozhodnutí se otevře v bočním panelu nad seznamem, takže v podkladech zůstanete na stejném místě. **Právní titul** vyberete ze seznamu titulů, které pravidla pro daný řádek a postavení poplatníka připouštějí. Podle titulu a dalších odpovědí panel nabídne jen rozhodné skutečnosti, které pravidla čtou; povinná pole mají hvězdičku a chybějící hodnotu aplikace označí přímo u pole. Skutečnosti, které nový titul nepoužívá, se po změně titulu neuloží. U nákladu zadejte **Uznatelnou část nákladu před vyloučením financování** v Kč. U záporného nákladu zadejte zápornou uznatelnou část nebo nulu. U povinně neuznatelného nebo vyloučeného nákladu aplikace nastaví nulu, stejně jako u nákladu, u kterého nulu určuje podklad (například náklad společenství vlastníků jednotek s podkladem z modulu nemovitostí), a u ruční metody při konečném režimu **Osvobozeno** nebo **Mimo předmět daně**. Má-li druh činnosti řádku na záložce **Činnosti** doložené cenové skupiny, je **Skupina činnosti** povinná u příjmu, nákladu i zúčtování fondu a u daru přijatého na fond, který vstupuje do ročního testu činnosti (viz níže); bez doložených skupin se neuvádí. U ruční metody panel nabídne jen **Způsob zdanění**, který pravidla ke zvolenému konečnému režimu připouštějí; má-li režim jediný způsob, doplní ho sám. Po uložení zůstanete na stejné stránce podkladů a uložené rozhodnutí uvidíte u řádku. Pak spusťte **Náhled**.
+
+Úrok z prostředků **veřejné sbírky** je od daně osvobozený podle § 19 odst. 1 písm. y) ZDP a patří na řádek 110. U titulu **Bankovní úrok** odpovězte **Ano** na otázku **Jde o úrok z prostředků veřejné sbírky?** a potvrďte, že se sbírka koná k účelu podle § 15 odst. 1 nebo § 20 odst. 8 ZDP. Do doložení uveďte osvědčení o sbírce a účet, na kterém jsou její prostředky. Hrubý úrok ani sraženou daň pak nezadáváte. Otázka je nepovinná: bez odpovědi, nebo s odpovědí **Ne** zůstává úrok úzkého veřejně prospěšného poplatníka a společenství vlastníků jednotek ve srážkové dani a úrok ostatních poplatníků v základu daně. Úrok z účtu, na kterém jsou prostředky sbírky i ostatní peníze, rozdělte na samostatné řádky.
 
 Mnoho stejných řádků (například členské příspěvky na jednom účtu nebo náklady jedné činnosti) rozhodnete najednou přepínačem **Skupiny** nad podklady. Skupinu tvoří řádky se stejnou větví pravidel (výnos, náklad, povinně neuznatelný náklad), stejným účtem, činností, druhem činnosti a daňovým režimem. U skupiny vidíte počet rozhodnutých řádků, částku, uložené tituly a výjimky. Výjimky se skupinově nezapisují a rozhodnete je po řádku: řádky se zjištěním v podkladech, zúčtování a úbytek fondu, přijetí na fond, platby vlastníků jednotek a řádky neznámého druhu. **Zobrazit řádky** otevře tabulku podkladů s filtrem skupiny, která ukáže právě řádky skupiny; filtr zrušíte jako ostatní filtry tabulky. Skupina řádků se zjištěním, jejíž činnost nebo daňový režim nejsou v číselníku, otevře tabulku s filtrem účtu (čip ukazuje účet). **Rozhodnout skupinu** otevře panel se šablonou rozhodnutí: titul, rozhodné skutečnosti, odůvodnění a u nákladu uznatelnou část jako **Celá částka řádku**, nebo **Nula** (u povinně neuznatelného nákladu a vyloučeného nákladu je nula pevná). Titul, který vyžaduje údaj patřící jednomu řádku (hrubý úrok, sražená daň), skupinově zapsat nejde. Šablona se použije na všechny nerozhodnuté řádky skupiny bez výjimky. Přes **Vybrat řádky** ji omezíte jen na vybrané řádky (výběr ukazuje jen řádky skupiny; do 1 000 nerozhodnutých řádků hledá podle dokladu, protistrany a popisu a řadí v celé skupině, u větší skupiny na stránce), takže skupinu rozdělíte například podle cenové skupiny činnosti nebo podle dárce, protože protistrana ani cenová skupina součástí skupiny nejsou. **Ověřit šablonu** projde pravidla výpočtu u každého řádku a ukáže, kolik řádků se zapíše, kolik jich pravidla odmítla a u prvních odmítnutých i pole a důvod. Dokud pravidla některý řádek odmítají, zapsat nejde: upravte šablonu, nebo **Vyřadit odmítnuté řádky z ověření** odmítnuté řádky vynechá a ověří znovu; odmítnuté řádky pak rozhodnete po řádku. Výběr řádků se tím nemění a změna šablony nebo výběru vyřazení zruší; **Pokračovat** po přerušeném zápisu vyřazení ponechá, pokud se mezitím nezměnila pole šablony. Zapsat jde jen šablonu, kterou pravidla neodmítla u žádného řádku. Po zápisu aplikace řekne, kolik řádků skupiny zbývá rozhodnout po řádku (výjimky, nevybrané a vyřazené odmítnuté řádky). Vazby mezi řádky (financování, roční test činnosti, volbu u daru) ověří až **Náhled**. Zápis probíhá po dávkách. Přerušíte-li ho, nebo se koncept mezitím změní (jiná záložka, obnova konceptu), aplikace ukáže, kolik rozhodnutí už zapsala, a **Pokračovat** znovu ověří jen řádky, které ještě rozhodnuté nejsou; zápis pak spustíte znovu tlačítkem **Zapsat rozhodnutí**. Byl-li koncept mezitím obnoven nad novými podklady, aplikace to řekne zvlášť: pokračování ověří šablonu nad novým snímkem, proto zkontrolujte počty ve skupině. Změna šablony nebo výběru po přerušení hlášku i **Pokračovat** zruší a šablonu ověříte znovu. Skupinové rozhodnutí je dostupné jen u úplného podkladu, bez nevyřízených návrhů z obnovy konceptu, nad aktuálními podklady a pravidly, v otevřeném období a bez rozporu s potvrzeným právním profilem. Úplnost podkladu, návrhy obnovy, profil, právo úprav a otevřené období ověří i server při **Ověřit šablonu**; změnu pravidel a podkladů od načtení konceptu zachytí nejpozději **Náhled**. Když některá podmínka chybí, souhrn skupin řekne proč a kde to jde, nabídne nápravu: obnovu konceptu, zjištění v podkladech, nevyřízené návrhy obnovy nebo volbu daňového postavení. Po resetu konceptu rozhodněte skupiny znovu.
 
@@ -1116,6 +1266,10 @@ Daňová úspora vznikne finalizací přiznání, které uplatní snížení zá
 2. Vyberte zaúčtovaný náklad následujícího období. Nabídka obsahuje jen náklady, které
    aktuální potvrzené daňové posouzení tohoto období vede jako způsobilé. Posouzení
    může být v obou formátech, nabídku i dostupnou částku ověřuje server.
+   U nákladu vedeného v hospodářské činnosti zaškrtněte, že patří k činnosti, kterou
+   organizace neprovozuje jako podnikání, a doplňte zdůvodnění. Zákon váže úsporu na
+   nepodnikatelskou činnost, ne na účetní hlavní činnost. Potvrzení i zdůvodnění zůstanou
+   v evidenci použití. Bez nich aplikace takový náklad nepřijme.
 3. Zadejte použitou částku a doložený účel a stiskněte **Zkontrolovat použití úspory**.
 4. V kontrole před potvrzením zaškrtněte, že jste uvedené skutečnosti ověřili, a použití
    potvrďte.
@@ -1131,6 +1285,22 @@ v poměru nepoužité úspory k celé úspoře: například při snížení 100 
 a aplikace ji rozvede na zvláštní příloze k řádku 30. Finální přiznání, jehož XML tuto přílohu
 nemá, aplikace označí upozorněním. Pokud jste ho ještě nepodali, vraťte ho do rozpracovaného
 stavu a znovu finalizujte.
+
+**Zkrácené následující období.** Úspora se používá v období, které začíná dnem po konci
+období se snížením, bez ohledu na jeho délku. Založíte-li ho jako zkrácené, nevyužitá část
+se přičte v přiznání za toto zkrácené období.
+
+**Navazující období chybí.** Obrazovka na to upozorní u zadání snížení i u zdrojové úspory
+a přiznání pozdějšího období se při mezeře mezi obdobími nespočítá. Postupujte podle situace:
+
+- Organizace pokračuje: v `Nástroje → Uzávěrka` založte chybějící účetní období.
+- Činnost skončila v období, za které bylo snížení uplatněno: nevyužitá část se podle § 23
+  odst. 3 písm. a) bod 8 ZDP přičítá už v tomto období. Vraťte přiznání do rozpracovaného
+  stavu a snížení zrušte. Podané přiznání opravte opravným nebo dodatečným přiznáním bez
+  snížení.
+
+Ukončení činnosti aplikace sama nepozná. Přiznání za období předcházející zániku nebo při
+vstupu do likvidace nesestavuje, typ přiznání je vždy za zdaňovací období.
 
 Osvobozené příjmy na řádcích 109 (§ 19b) a 110 (§ 19) aplikace rozvede na zvláštní příloze
 podle právního základu osvobození z potvrzeného posouzení, například bezúplatné příjmy podle

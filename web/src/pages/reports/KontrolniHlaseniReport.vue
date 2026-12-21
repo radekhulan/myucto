@@ -45,10 +45,16 @@ function formatAmount(value: number): string {
 }
 
 type KhSectionRow = {
-  code: string
+  code: 'A.1' | 'A.2' | 'A.4' | 'A.5' | 'B.1' | 'B.2' | 'B.3'
   labelKey: string
   count: number
   aggregated: boolean
+}
+
+function correctionCounts(section: KhSectionRow['code']): string {
+  if (section !== 'A.4' && section !== 'B.2') return ''
+  return Object.entries(preview.value?.summary.correction_counts?.[section] ?? {})
+    .map(([code, count]) => `${code} (${count})`).join(', ')
 }
 
 const sectionARows = computed<KhSectionRow[]>(() => preview.value ? [
@@ -224,6 +230,10 @@ onMounted(() => { void initialize() })
         {{ t('reports.kh.variant.vyzva_hint') }}
       </span>
       <span class="text-xs text-neutral-500">{{ t('reports.kh.variant.hint') }}</span>
+      <details v-if="!isVyzvaOdpoved" class="basis-full text-xs text-neutral-600">
+        <summary class="cursor-pointer font-medium">{{ t('reports.kh.post_registration.title') }}</summary>
+        <p class="mt-1">{{ t('reports.kh.post_registration.hint') }}</p>
+      </details>
     </div>
 
     <div v-if="loading" class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-8 text-center text-neutral-400">{{ t('common.loading') }}…</div>
@@ -256,6 +266,7 @@ onMounted(() => { void initialize() })
           <li v-for="d in postFilingDocs" :key="d.section + d.status + d.doc_number">
             <span class="font-mono">{{ d.section }}</span>
             <span v-if="d.doc_number" class="font-mono"> {{ d.doc_number }}</span>
+            <span v-if="d.kh_bad_debt && d.kh_bad_debt !== 'N'"> · {{ t('reports.kh.correction_code', { code: d.kh_bad_debt }) }}</span>
             - {{ t(`reports.kh.post_filing.status.${d.status}`) }}
             <span class="text-xs text-neutral-500">
               <template v-if="d.filed">{{ t('reports.kh.post_filing.filed') }}: {{ formatAmount(d.filed.base) }} / {{ formatAmount(d.filed.vat) }}</template>
@@ -288,6 +299,9 @@ onMounted(() => { void initialize() })
             <tr v-for="section in sectionARows" :key="section.code">
               <td class="px-5 py-2.5 text-neutral-700">
                 <strong class="font-mono">{{ section.code }}</strong> - {{ t(section.labelKey) }}
+                <p v-if="correctionCounts(section.code)" class="text-xs text-neutral-500">
+                  {{ t('reports.kh.correction_counts', { counts: correctionCounts(section.code) }) }}
+                </p>
               </td>
               <td class="px-5 py-2.5 text-right font-mono">
                 {{ section.count }} {{ t(section.aggregated ? 'reports.kh.aggregated' : 'reports.kh.rows') }}
@@ -313,6 +327,9 @@ onMounted(() => { void initialize() })
             <tr v-for="section in sectionBRows" :key="section.code">
               <td class="px-5 py-2.5 text-neutral-700">
                 <strong class="font-mono">{{ section.code }}</strong> - {{ t(section.labelKey) }}
+                <p v-if="correctionCounts(section.code)" class="text-xs text-neutral-500">
+                  {{ t('reports.kh.correction_counts', { counts: correctionCounts(section.code) }) }}
+                </p>
               </td>
               <td class="px-5 py-2.5 text-right font-mono">
                 {{ section.count }} {{ t(section.aggregated ? 'reports.kh.aggregated' : 'reports.kh.rows') }}

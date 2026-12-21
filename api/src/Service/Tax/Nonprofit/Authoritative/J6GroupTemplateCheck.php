@@ -123,14 +123,23 @@ final readonly class J6GroupTemplateCheck
             if (!in_array($fact['key'], self::PER_ROW_FACTS, true)) continue;
             // Údaj na řádek nepatří do šablony ani mimo podmínku: zapsal by se do všech řádků skupiny a pravidla by ho četla,
             // jakmile by se podmínka u jednoho řádku splnila.
-            if (array_key_exists($fact['key'], $facts) || self::satisfied($fact['requires'] ?? [], $template)) {
+            if (array_key_exists($fact['key'], $facts) || self::offered($fact, $template)) {
                 throw new NonprofitTaxAssessmentException('nonprofit_tax_group_template_per_row', 'Šablona vyžaduje údaj, který patří jednomu řádku. Rozhodněte tyto řádky jednotlivě.',
                     422, 'facts.' . $fact['key']);
             }
         }
     }
 
-    /** Podmínka pole schématu (`requires`: pole a jejich hodnoty) podle hodnot šablony. */
+    /** Schéma pole k hodnotám šablony nabízí: splněné `requires` a u pole s `when` aspoň jedna alternativa. */
+    private static function offered(array $fact, array $template): bool
+    {
+        if (!self::satisfied($fact['requires'] ?? [], $template)) return false;
+        if (!isset($fact['when'])) return true;
+        foreach ($fact['when'] as $alternative) if (self::satisfied($alternative['requires'] ?? [], $template)) return true;
+        return false;
+    }
+
+    /** Podmínka pole schématu (`requires`: pole a jejich hodnoty, null = neuvedené) podle hodnot šablony. */
     private static function satisfied(array $requires, array $template): bool
     {
         $facts = is_array($template['facts'] ?? null) ? $template['facts'] : [];

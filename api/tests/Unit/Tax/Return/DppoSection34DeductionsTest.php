@@ -76,8 +76,10 @@ final class DppoSection34DeductionsTest extends TestCase
 
         self::assertSame(1000000.0, self::line($r['lines'], 242));
         self::assertSame(0.0, self::line($r['lines'], 250));
-        self::assertStringContainsString('3 obdobích', implode("\n", $r['warnings']),
-            'Zbytek lze uplatnit 3 roky — systém přenos needviduje a musí to říct.');
+        $warning = implode("\n", $r['warnings']);
+        self::assertStringContainsString('3 obdobích', $warning);
+        self::assertStringContainsString('5 obdobích', $warning);
+        self::assertStringContainsString('tabulku F', $warning);
     }
 
     /**

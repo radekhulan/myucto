@@ -6,9 +6,8 @@ namespace MyInvoice\Support\Sql;
 
 final class StockTransitSql
 {
-    public const UNEXPLAINED = "(
-        t.bal <= 0 OR LEFT(t.account_code, 3) NOT IN ('119', '139')
-        OR t.bal <> COALESCE((
+    /** Doložené zboží a materiál na cestě na účtu `t.account_code` k `t.ends_on` (jinde 0). */
+    public const DOCUMENTED = "IF(LEFT(t.account_code, 3) NOT IN ('119', '139'), 0, COALESCE((
             SELECT SUM(IF(v.kind='opening', v.amount, -v.amount))
             FROM stock_acquisition_cases c
             JOIN stock_acquisition_events v ON v.supplier_id=c.supplier_id AND v.case_id=c.id
@@ -18,4 +17,6 @@ final class StockTransitSql
               AND c.settlement_account=t.account_code AND c.decision_on<=t.ends_on
               AND v.document_date<=t.ends_on AND (v.reversed_on IS NULL OR v.reversed_on>t.ends_on)
         ),0))";
+
+    public const UNEXPLAINED = '(t.bal <= 0 OR t.bal <> ' . self::DOCUMENTED . ')';
 }

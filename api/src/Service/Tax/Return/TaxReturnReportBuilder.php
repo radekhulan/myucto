@@ -26,6 +26,7 @@ final class TaxReturnReportBuilder
         220 => ['kc_ii_220', 'money'],
         280 => ['kc_ii270_280', 'percent'],
         330 => ['kc_ii320_330', 'money'],
+        332 => ['kc_ii_332', 'percent'],
     ];
 
     /** Klíčové řádky DPFO (atributy), zobrazují se i s nulou. */
@@ -94,6 +95,8 @@ final class TaxReturnReportBuilder
         }
         $xml = (string) ($source['xml'] ?? '');
         $dom = $this->load($xml);
+        $dppo = $type === 'po' ? DppoEpoForm::element($dom) : null;
+        $formCode = strtoupper((string) ($source['form_code'] ?? ($type === 'po' ? 'dppdp9' : 'dpfdp7')));
         $now ??= new \DateTimeImmutable();
 
         $report = [
@@ -101,7 +104,8 @@ final class TaxReturnReportBuilder
             'title' => $type === 'po'
                 ? 'Přiznání k dani z příjmů právnických osob'
                 : 'Přiznání k dani z příjmů fyzických osob',
-            'form_code' => strtoupper((string) ($source['form_code'] ?? ($type === 'po' ? 'dppdp9' : 'dpfdp7'))),
+            'form_code' => $formCode,
+            'xml_form_code' => $dppo?->tagName ?? $formCode,
             'year' => (int) ($source['year'] ?? 0),
             'header' => $this->header($dom, $source, $now, $xml),
             'amendment' => null,
@@ -137,7 +141,11 @@ final class TaxReturnReportBuilder
         ];
 
         $po = fn (int $n, string $style = '') => $this->sum(TaxReturnLineCatalog::po($n), 'ř. ' . $n, $line($n), $style);
-        $rows = [$po(10), $po(70), $po(170), $po(200, 'strong'), $po(230)];
+        $rows = [$po(10), $po(70), $po(170), $po(200, 'strong')];
+        if ($line(210) !== 0.0) {
+            $rows[] = $po(210);
+        }
+        $rows[] = $po(230);
         foreach ([242, 243, 260] as $n) {
             if ($line($n) !== 0.0) {
                 $rows[] = $po($n);
@@ -147,22 +155,39 @@ final class TaxReturnReportBuilder
         $rows[] = $this->sum(TaxReturnLineCatalog::po(280), 'ř. 280', $this->num($o, 'kc_ii270_280'), '', 'percent');
         $rows[] = $po(290);
         $rows[] = $po(300);
+        foreach ([320, 331, 335] as $n) {
+            if ($line($n) !== 0.0) {
+                $rows[] = $po($n);
+            }
+        }
         $rows[] = $po(340, 'total');
-        $rows[] = $this->sum(TaxReturnLineCatalog::PO_OTHER['kc_v_1'], 'V. oddíl', $this->num($d, 'kc_v_1') ?? 0.0);
+        // V. oddíl se u dodatečného přiznání nevyplňuje, výsledkem je rozdíl z IV. oddílu.
+        $amending = in_array($d['dapdpp_forma'] ?? 'B', ['D', 'E'], true);
+        if (!$amending) {
+            $rows[] = $this->sum(TaxReturnLineCatalog::PO_OTHER['kc_v_1'], 'V. oddíl', $this->num($d, 'kc_v_1') ?? 0.0);
+        }
 
         // kc_v_4 nese doplatek se znaménkem EPO: záporné = doplatek, kladné = přeplatek.
         $balance = -($this->num($d, 'kc_v_4') ?? 0.0);
         $report['summary'] = [
             'rows' => $rows,
-            'result' => $this->balance($balance, 'Doplatek daně', 'Přeplatek daně'),
+            'result' => $amending
+                ? $this->balance($this->num($d, 'kc_dppiv3') ?? 0.0, 'Zvýšení daně', 'Snížení daně', 'Daň se nemění')
+                : $this->balance($balance, 'Doplatek daně', 'Přeplatek daně'),
             'advances' => $this->advances($line(360), (array) ($result['next_advances'] ?? [])),
         ];
 
-        if (($d['dapdpp_forma'] ?? 'B') === 'D' || ($d['dapdpp_forma'] ?? 'B') === 'E') {
+        if ($amending) {
+            $lossRows = $this->num($d, 'kc_dppiv6') === null ? [] : [
+                $this->sum('Poslední známá daňová ztráta', 'IV. oddíl ř. 4', $this->num($d, 'kc_dppiv5')),
+                $this->sum('Nově zjištěná daňová ztráta', 'IV. oddíl ř. 5', $this->num($d, 'kc_dppiv4')),
+                $this->sum('Rozdíl daňové ztráty', 'IV. oddíl ř. 6', $this->num($d, 'kc_dppiv6'), 'total'),
+            ];
             $report['amendment'] = [
-                $this->sum('Nově zjištěná daň', 'V. oddíl', $this->num($d, 'kc_dppiv1')),
-                $this->sum('Poslední známá daň', 'V. oddíl', $this->num($d, 'kc_dppiv2')),
-                $this->sum('Rozdíl daně', 'V. oddíl', $this->num($d, 'kc_dppiv3'), 'total'),
+                $this->sum('Poslední známá daň', 'IV. oddíl ř. 1', $this->num($d, 'kc_dppiv2')),
+                $this->sum('Nově zjištěná daň', 'IV. oddíl ř. 2', $this->num($d, 'kc_dppiv1')),
+                $this->sum('Rozdíl daně', 'IV. oddíl ř. 3', $this->num($d, 'kc_dppiv3'), 'total'),
+                ...$lossRows,
                 $this->sum('Datum zjištění důvodů', '', $this->isoDate($d['d_zjist'] ?? ''), '', 'date'),
             ];
         }
@@ -177,15 +202,83 @@ final class TaxReturnReportBuilder
             $report['notes'][] = 'Podání dále obsahuje: ' . implode(', ', $contents) . '.';
         }
 
-        $lossTable = $this->lossTable((array) ($source['tax_losses'] ?? []), $line(230), 'ř. 230', $line(200) < 0 ? -$line(200) : 0.0);
+        $lossTable = $this->lossTable((array) ($source['tax_losses'] ?? []), $line(230), 'ř. 230', max(0.0, -($this->num($o, 'kc_ii_220') ?? $line(200))));
         if ($lossTable !== null) {
             $report['tables'][] = $lossTable;
+        }
+        $form = DppoEpoForm::element($dom);
+        if ($form !== null) {
+            array_push($report['tables'], ...$this->deductionTables(DppoEpoXmlParser::deductionDetails($form)));
+            array_push($report['tables'], ...$this->line40AndForeignTables($dom, $form));
         }
         foreach ($this->inputTables('po', (array) ($source['inputs'] ?? [])) as $table) {
             $report['tables'][] = $table;
         }
 
         return $report;
+    }
+
+    /** Tabulka A (rozpis ř. 40) a zápočet zahraniční daně po státech, jak jsou v XML. */
+    private function line40AndForeignTables(\DOMDocument $dom, \DOMElement $form): array
+    {
+        $tables = [];
+        $groups = $this->all($dom, 'VetaU');
+        if ($groups !== []) {
+            $rows = array_map(fn (array $row): array => $this->row([
+                $this->c($row['naz_uc_skup'] ?? ''), $this->c($this->num($row, 'kc_1a'), 'money'),
+            ]), $groups);
+            $tables[] = $this->table('Tabulka A: rozpis ř. 40 podle účtových skupin', null, [['Účtová skupina', 'left'], ['Částka', 'right']], $rows);
+        }
+        $states = DppoEpoXmlParser::foreignTax($form)['foreign_tax_states'];
+        if ($states !== []) {
+            $rows = array_map(fn (array $row): array => $this->row([
+                $this->c($row['zvl_pr_i_k_stat'] ?? ''), $this->c($this->num($row, 'zvl_pr_i_r4'), 'money'),
+                $this->c($this->num($row, 'zvl_pr_i_r5') ?? 0.0, 'money'), $this->c($this->num($row, 'zvl_pr_i_r3'), 'money'),
+                $this->c($this->num($row, 'zvl_pr_i_r7') ?? 0.0, 'money'),
+            ]), $this->all($dom, 'VetaZ'));
+            $tables[] = $this->table('Zápočet daně zaplacené v zahraničí (tabulka I)', null, [
+                ['Stát', 'left'], ['Hrubé příjmy', 'right'], ['Výdaje', 'right'], ['Zaplacená daň', 'right'], ['Lze započíst', 'right'],
+            ], $rows);
+        }
+        return $tables;
+    }
+
+    private function deductionTables(array $details): array
+    {
+        $tables = [];
+        $columns = [
+            ['Od', 'left'], ['Do', 'left'], ['Nárok', 'right'],
+            ['Odečteno dříve', 'right'], ['Odečteno nyní', 'right'], ['Zbývá', 'right'],
+        ];
+        foreach ([
+            'rnd_periods' => 'Odpočet na podporu výzkumu a vývoje',
+            'education_periods' => 'Odpočet na podporu odborného vzdělávání',
+        ] as $key => $title) {
+            if ($details[$key] !== []) {
+                $rows = array_map(fn (array $period): array => $this->row([
+                    $this->c($period['starts_on'], 'date'),
+                    $this->c($period['ends_on'], 'date'),
+                    $this->c($period['entitlement'], 'money'),
+                    $this->c($period['used_before'], 'money'),
+                    $this->c($period['applied'], 'money'),
+                    $this->c($period['remaining'], 'money'),
+                ]), $details[$key]);
+                $tables[] = $this->table($title, null, $columns, $rows);
+            }
+        }
+        if ($details['rnd_group'] !== []) {
+            $rows = array_map(fn (array $member): array => $this->row([
+                $this->c($member['name']),
+                $this->c($member['identifier']),
+                $this->c($member['country']),
+                $this->c($member['expenses'], 'money'),
+            ]), $details['rnd_group']);
+            $tables[] = $this->table('Odpočtový celek pro výzkum a vývoj', null, [
+                ['Ovládající osoba', 'left'], ['Identifikační číslo', 'left'],
+                ['Stát', 'left'], ['Výdaje podle § 34a odst. 1 písm. a)', 'right'],
+            ], $rows);
+        }
+        return $tables;
     }
 
     /**
@@ -298,6 +391,11 @@ final class TaxReturnReportBuilder
             'VetaF' => 'tabulku B (odpisy)',
             'VetaG' => 'tabulku C (opravné položky a rezervy)',
             'VetaM' => 'tabulku H (slevy na dani)',
+            'VetaN' => 'tabulku I (zápočet daně zaplacené v zahraničí)',
+            'VetaZ' => 'samostatnou přílohu k tabulce I',
+            'VetaQ' => DppoEpoForm::element($dom)?->tagName === 'DPPD10'
+                ? 'přílohu č. 4 (rozdělení položek komanditní společnosti)'
+                : 'tabulku J (rozdělení položek komanditní společnosti)',
             'VetaA' => 'přehled transakcí se spojenými osobami',
             'VetaNP' => 'žádost o vrácení přeplatku',
         ];
@@ -319,6 +417,9 @@ final class TaxReturnReportBuilder
             $numbers = array_keys($rows);
             sort($numbers, SORT_NATURAL);
             $parts[] = 'zvláštní přílohu k ř. ' . implode(', ', $numbers);
+        }
+        if (array_filter($this->all($dom, 'VetaR'), static fn (array $veta): bool => ($veta['kod_sekce'] ?? '') === 'D') !== []) {
+            $parts[] = 'důvody dodatečného přiznání';
         }
         foreach ($this->all($dom, 'PredepsanaPriloha') as $attachment) {
             $kod = (string) ($attachment['kod'] ?? '');
@@ -691,7 +792,7 @@ final class TaxReturnReportBuilder
     }
 
     /** @return array{label:string,value:float,tone:string} */
-    private function balance(float $amount, string $dueLabel, string $refundLabel): array
+    private function balance(float $amount, string $dueLabel, string $refundLabel, string $zeroLabel = 'Bez doplatku a přeplatku'): array
     {
         $amount = round($amount, 2);
         if ($amount > 0) {
@@ -700,7 +801,7 @@ final class TaxReturnReportBuilder
         if ($amount < 0) {
             return ['label' => $refundLabel, 'value' => -$amount, 'tone' => 'refund'];
         }
-        return ['label' => 'Bez doplatku a přeplatku', 'value' => 0.0, 'tone' => 'zero'];
+        return ['label' => $zeroLabel, 'value' => 0.0, 'tone' => 'zero'];
     }
 
     /**
@@ -888,14 +989,8 @@ final class TaxReturnReportBuilder
 
     private function load(string $xml): \DOMDocument
     {
-        $dom = new \DOMDocument();
-        $dom->resolveExternals = false;
-        $dom->substituteEntities = false;
-        $previous = libxml_use_internal_errors(true);
-        $ok = trim($xml) !== '' && $dom->loadXML($xml, LIBXML_NONET);
-        libxml_clear_errors();
-        libxml_use_internal_errors($previous);
-        if (!$ok) {
+        $dom = \MyInvoice\Service\Xml\SafeXmlLoader::tryLoad($xml);
+        if ($dom === null) {
             throw new TaxReturnException('invalid_xml', 'XML přiznání se nepodařilo přečíst, sestavu nelze vytvořit.', 500);
         }
         return $dom;

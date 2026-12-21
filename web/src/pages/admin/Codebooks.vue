@@ -398,10 +398,6 @@ const vatClsDraft = reactive({
   archived: false,
 })
 const vatClsOpen = ref(false)
-// F (§ 46fa) zná jen KH A.4 — u přijatých plnění ho server odmítne.
-watch(() => vatClsDraft.direction, (direction) => {
-  if (direction === 'purchase' && vatClsDraft.kh_bad_debt === 'F') vatClsDraft.kh_bad_debt = ''
-})
 const vatClsEditMode = ref<'create' | 'edit'>('create')
 const vatClsSlug = useAutoSlug((s) => { vatClsDraft.code = s }, { maxLen: 8 })
 
@@ -1808,7 +1804,8 @@ watch(tab, (newTab) => {
                 <option value="N">N — {{ t('vat_classifications.kh_bad_debt_no') }}</option>
                 <option value="P">P — {{ t('vat_classifications.kh_bad_debt_yes') }}</option>
                 <option value="L">L — {{ t('vat_classifications.kh_bad_debt_l') }}</option>
-                <option v-if="vatClsDraft.direction !== 'purchase'" value="F">F — {{ t('vat_classifications.kh_bad_debt_f') }}</option>
+                <option v-if="vatClsDraft.direction === 'sale' || vatClsDraft.kh_bad_debt === 'F'" value="F"
+                  :disabled="vatClsDraft.direction !== 'sale'">F — {{ t('vat_classifications.kh_bad_debt_f') }}</option>
                 <option value="S">S — {{ t('vat_classifications.kh_bad_debt_s') }}</option>
               </select>
               <p v-if="['L', 'F', 'S'].includes(vatClsDraft.kh_bad_debt)" class="text-xs text-neutral-500 mt-1">

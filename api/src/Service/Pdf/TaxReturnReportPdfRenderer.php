@@ -31,7 +31,7 @@ final class TaxReturnReportPdfRenderer extends ReportPdfRendererBase
             'margin_footer' => 8,
         ]);
         $header = (array) ($data['header'] ?? []);
-        $mpdf->SetTitle(sprintf('%s %s, pracovní sestava', (string) ($data['form_code'] ?? ''), (string) ($data['year'] ?? '')));
+        $mpdf->SetTitle(sprintf('%s %s, pracovní sestava', (string) ($data['xml_form_code'] ?? $data['form_code'] ?? ''), (string) ($data['year'] ?? '')));
         $mpdf->SetHTMLHeader($this->runningHeader($data));
         $mpdf->SetHTMLFooter($this->footer((string) ($header['generated_at'] ?? '')));
         $mpdf->WriteHTML($this->html($data));

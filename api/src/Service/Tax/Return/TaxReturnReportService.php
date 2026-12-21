@@ -43,7 +43,7 @@ final class TaxReturnReportService
 
         return [
             'pdf' => $this->renderer->render($report),
-            'filename' => sprintf('%s-%04d%s-sestava.pdf', strtolower((string) $report['form_code']), $year, $suffix),
+            'filename' => sprintf('%s-%04d%s-sestava.pdf', strtolower((string) $report['xml_form_code']), $year, $suffix),
             'report' => $report,
         ];
     }

@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Epo\Isds;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\Submission\SubmissionRecipientRepository;
 use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
+use MyInvoice\Service\Xml\SafeXmlLoader;
 use PDO;
 
 /**
@@ -92,30 +93,21 @@ final readonly class TaxIsdsRouting
      */
     public static function officeCodeFromXml(string $xml): ?string
     {
-        if ($xml === '' || preg_match('/<!\s*(?:DOCTYPE|ENTITY)\b/i', $xml) === 1) {
+        $document = SafeXmlLoader::tryLoad($xml);
+        if ($document === null) {
             return null;
         }
-        $previous = libxml_use_internal_errors(true);
-        try {
-            $document = new \DOMDocument();
-            if (!$document->loadXML($xml, LIBXML_NONET)) {
-                return null;
-            }
-            $xpath = new \DOMXPath($document);
-            foreach (['c_ufo_cil', 'c_ufo'] as $attribute) {
-                $nodes = $xpath->query('//@' . $attribute);
-                if ($nodes !== false && $nodes->length > 0) {
-                    $value = trim((string) $nodes->item(0)?->nodeValue);
-                    if ($value !== '') {
-                        return $value;
-                    }
+        $xpath = new \DOMXPath($document);
+        foreach (['c_ufo_cil', 'c_ufo'] as $attribute) {
+            $nodes = $xpath->query('//@' . $attribute);
+            if ($nodes !== false && $nodes->length > 0) {
+                $value = trim((string) $nodes->item(0)?->nodeValue);
+                if ($value !== '') {
+                    return $value;
                 }
             }
-            return null;
-        } finally {
-            libxml_clear_errors();
-            libxml_use_internal_errors($previous);
         }
+        return null;
     }
 
     /**

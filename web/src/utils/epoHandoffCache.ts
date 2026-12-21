@@ -54,7 +54,7 @@ const STORAGE_PREFIX = 'myinvoice.epo_handoff_links.v1'
 export const HANDOFF_LINK_LIFETIME_MS = 20 * 60_000
 /** `expiresAt` počítá server, tohle je tolerance na rozdíl jeho a prohlížečových hodin. */
 const CLOCK_SKEW_TOLERANCE_MS = 5 * 60_000
-const ALLOWED_HOST = 'adisspr.mfcr.cz'
+const ALLOWED_HOSTS = new Set(['mojedane.gov.cz', 'adisspr.mfcr.cz'])
 const SHA256_HEX = /^[0-9a-f]{64}$/i
 
 function storageKey(userId: number, supplierId: number): string {
@@ -87,7 +87,7 @@ function validLink(value: unknown, now: number): value is CachedEpoHandoffLink {
 
   try {
     const url = new URL(link.url)
-    return url.protocol === 'https:' && url.hostname.toLowerCase() === ALLOWED_HOST
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port && ALLOWED_HOSTS.has(url.hostname.toLowerCase())
   } catch {
     return false
   }

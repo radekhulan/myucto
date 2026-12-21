@@ -830,7 +830,10 @@ export interface IncomeTaxPreview {
   suggested_amount: number | null
   suggested_source: 'finalized_return' | 'computed_from_ledger' | 'computed_from_assessment' | null
   /** Proč návrh chybí (u 504 např. chybějící nebo zastaralé daňové posouzení). */
-  suggested_unavailable?: { code: string; message: string } | null
+  suggested_unavailable?: { code: string; message: string; /** Bez voleb přiznání by výpočet prošel, opravit je potřeba přiznání. */ origin?: 'return_inputs' } | null
+  /** Přiznání, jehož uložené volby dopočet použil; null = za rok žádné uložené volby nejsou.
+   *  `problem` = proč by finalizace přiznání s těmito volbami odmítla. */
+  suggested_inputs?: { variant: 'radne' | 'opravne' | 'dodatecne'; variant_seq: number; status: 'draft' | 'final'; problem: { code: string; message: string } | null } | null
   has_finalized_return: boolean
   /** Posouzení finalizovaného DPPO, ze kterého je návrh, proti účetnictví (vh_differs_tax_same
    *  = drobný rozdíl VH bez dopadu na daň, jen informace). */
@@ -1029,7 +1032,7 @@ export interface TaxBaseDisposalRow {
   disposal_price: number | null
   /** null = daňová ZC není známa (odpisovaný majetek bez daňové historie) */
   tax_residual_value: number | null
-  tax_residual_source?: 'tax_entries' | 'by_accounting' | 'non_depreciable' | 'opening' | 'unknown'
+  tax_residual_source?: 'tax_entries' | 'section_30g' | 'by_accounting' | 'non_depreciable' | 'opening' | 'unknown'
   accounting_residual_value: number | null
   accounting_residual_source?: 'disposal_entry' | 'linked_entry' | 'card'
   deductibility: 'full' | 'none' | 'limited'

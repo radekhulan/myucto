@@ -54,7 +54,12 @@ const confirmation = ref<'assessment' | 'cancel' | 'recovery' | 'cancel_recovery
 const pendingCancel = ref(0)
 const cancelReason = ref('')
 const pendingRecoveryCancel = ref(0)
-const review = reactive({ assessment: 0, reviewed_on: '', reason: '', evidence_ref: '', journal_entry_id: null as number | null })
+const review = reactive({
+  assessment: 0, reviewed_on: '', reason: '', evidence_ref: '', journal_entry_id: null as number | null,
+  fullScopeConfirmed: false, legalGroundConfirmed: false,
+})
+const pendingVatReview = computed(() => detail.value?.history.find(row => row.id === review.assessment)?.vat_review)
+const canLinkVatReview = computed(() => canPost.value && !!review.journal_entry_id && review.fullScopeConfirmed && review.legalGroundConfirmed)
 const recovery = reactive({ assessment: 0, journal_entry_id: null as number | null, recovery_on: '', prior_excluded_amount: '', evidence_ref: '' })
 
 function openRecovery(row: StockTaxProof) {
@@ -67,6 +72,7 @@ let sequence = 0
 let itemSequence = 0
 const emptyProtocol = (): StockTaxProtocol => ({ cause: '', procedure: '', place: '', disposition: '', responsible_person: '', performed_on: '', time: '', evidence_ref: '', restricted_goods: '', restricted_goods_ref: '' })
 const emptySource = (): StockTaxSource => ({ purchase_invoice_item_id: null, invoice_qty: '', stock_qty: '', claimed_vat: '', deduction_until: '', evidence_ref: '' })
+const vatDateReason = ref('')
 const form = reactive({
   income_treatment: '' as '' | TaxExpenseMethod, vat_treatment: '' as '' | TaxVatMethod, reason: '', evidence_ref: '',
   compensation_entry_id: null as number | null, norm_id: null as number | null, damage_basis: '', authority_ref: '',
@@ -106,6 +112,9 @@ const estimatedGiftValue = computed(() => {
 })
 const affectsVat = computed(() => !!detail.value && (protocolRequired.value || detail.value.purpose === 'normal_loss'))
 const protocolRequired = computed(() => ['shortage', 'damage', 'disposal'].includes(detail.value?.purpose ?? ''))
+const vatDatesDiffer = computed(() => protocolRequired.value && form.vat_treatment === 'section77' &&
+  !!form.vat_on && !!form.protocol.performed_on && form.vat_on !== form.protocol.performed_on)
+const hasVatDateReason = computed(() => !vatDatesDiffer.value || !!vatDateReason.value.trim())
 const incomeChoices = computed<TaxExpenseMethod[]>(() => {
   const choices: TaxExpenseMethod[] = ['nondeductible']
   if (detail.value?.purpose === 'shortage' || detail.value?.purpose === 'damage') choices.push('compensated', 'qualifying_damage')
@@ -166,6 +175,7 @@ async function selectIssue(id: number) {
     const result = await stockTaxApi.document(supplier, id)
     if (request !== sequence) return
     detail.value = result
+    vatDateReason.value = ''
     Object.assign(form, { income_treatment: '', vat_treatment: '', compensation_entry_id: null, norm_id: null, damage_basis: '',
       authority_ref: '', gift_requirements_confirmed: false, gift_unit_value: '', vat_document_ref: '', reason: '', evidence_ref: '',
       norm_qty: '', gift_count: null, gift_vat_basis: '', gift_vat_ref: '', vat_invoice_id: null, vat_document_on: result.doc_date, vat_document_amount: '',
@@ -255,7 +265,9 @@ async function previewVat() {
 
 async function save() {
   if (!canWrite.value || saving.value || blockDemoMutation()) return
-  if (confirmation.value === 'assessment' && form.vat_treatment === 'section77' && (!canPost.value || !hasVatExpenseAccount.value)) return
+  if (confirmation.value === 'assessment' && form.vat_treatment === 'section77' &&
+    (!canPost.value || !hasVatExpenseAccount.value || !hasVatDateReason.value)) return
+  if (confirmation.value === 'vat_review' && pendingVatReview.value && !canLinkVatReview.value) return
   const supplier = supplierId.value
   const current = detail.value
   saving.value = true
@@ -265,6 +277,7 @@ async function save() {
     if (confirmation.value === 'assessment' && current) {
       await stockTaxApi.approve(supplier, current.id, {
         ...vatInput(), accounting_revision: current.accounting_revision, protocol: protocolRequired.value ? form.protocol : null,
+        vat_date_reason: vatDatesDiffer.value ? vatDateReason.value.trim() : undefined,
       })
     } else if (confirmation.value === 'cancel') {
       await stockTaxApi.cancel(supplier, pendingCancel.value, cancelReason.value)
@@ -365,6 +378,7 @@ onMounted(() => { void load() })
           <p v-if="row.vat_journal_entry_id">{{ t('stock.tax.journal_entry') }} #{{ row.vat_journal_entry_id }}</p>
           <p v-if="row.vat_external_stale" class="text-sm text-amber-700">{{ t('stock.tax.vat_external_stale') }}</p>
           <p>{{ row.proof.reason }} · {{ row.proof.evidence_ref }}</p>
+          <p v-if="row.proof.vat_date_reason">{{ t('stock.tax.vat_date_reason') }} · {{ row.proof.vat_date_reason }}</p>
           <p v-if="row.compensation_entry_id">{{ t('stock.tax.compensation') }} #{{ row.compensation_entry_id }} · {{ formatMoney(row.compensation_amount) }}</p>
           <ul v-if="row.recoveries.length" class="space-y-2 pl-4">
             <li v-for="entry in row.recoveries" :key="entry.id">
@@ -399,14 +413,17 @@ onMounted(() => { void load() })
           <div class="flex flex-wrap gap-2">
             <button v-if="row.protocol" type="button" :class="btnOutline('neutral')" @click="downloadProtocol(row)"><TabIcon name="download" />{{ t('stock.tax.download_protocol') }}</button>
             <button v-if="canWrite && !row.cancelled_at && Number(row.nondeductible) > 0 && ['shortage', 'damage'].includes(detail.purpose)" type="button" :class="btnOutline('neutral')" @click="openRecovery(row)"><TabIcon name="plus" />{{ t('stock.tax.add_recovery') }}</button>
-            <button v-if="canWrite && row.vat_return_filed && Number(row.vat_amount) > 0 && !row.vat_review?.approved_at && (!row.vat_review || canPost)" type="button"
-              :class="btnOutline('neutral')" @click="Object.assign(review, { assessment: row.id, reviewed_on: '', reason: '', evidence_ref: '', journal_entry_id: null })"><TabIcon name="clipboardCheck" />{{ t(row.vat_review ? 'stock.tax.vat_review_register' : 'stock.tax.vat_review_start') }}</button>
+            <button v-if="canWrite && !row.cancelled_at && row.vat_return_filed && Number(row.vat_amount) > 0 && !row.vat_review?.approved_at && (!row.vat_review || canPost)" type="button"
+              :class="btnOutline('neutral')" @click="Object.assign(review, { assessment: row.id, reviewed_on: '', reason: '', evidence_ref: '', journal_entry_id: null, fullScopeConfirmed: false, legalGroundConfirmed: false })"><TabIcon name="clipboardCheck" />{{ t(row.vat_review ? 'stock.tax.vat_review_register' : 'stock.tax.vat_review_start') }}</button>
             <button v-if="canWrite && !row.vat_filed && (!row.vat_journal_entry_id || canPost) && !row.cancelled_at && !row.recoveries.some(entry => !entry.cancelled_at)" type="button" :class="btnOutline('danger')" @click="pendingCancel = row.id; pendingRecoveryCancel = 0; recovery.assessment = 0; cancelReason = ''"><TabIcon name="x" />{{ t('stock.tax.cancel_assessment') }}</button>
           </div>
         </article>
-        <form v-if="review.assessment" class="space-y-3 rounded-md border border-neutral-200 p-3" @submit.prevent="confirmation = 'vat_review'">
-          <template v-if="detail.history.some(row => row.id === review.assessment && row.vat_review)">
+        <form v-if="review.assessment" class="space-y-3 rounded-md border border-neutral-200 p-3" @submit.prevent="(!pendingVatReview || canLinkVatReview) && (confirmation = 'vat_review')">
+          <p class="text-sm">{{ t('stock.tax.vat_review_full_only') }}</p>
+          <template v-if="pendingVatReview">
             <label class="grid gap-1 text-sm">{{ t('stock.tax.vat_review_journal') }}<input v-model.number="review.journal_entry_id" type="number" min="1" class="form-input" required /></label>
+            <label class="flex items-start gap-2 text-sm"><input v-model="review.fullScopeConfirmed" type="checkbox" class="mt-1" required />{{ t('stock.tax.vat_review_confirm_scope') }}</label>
+            <label class="flex items-start gap-2 text-sm"><input v-model="review.legalGroundConfirmed" type="checkbox" class="mt-1" required />{{ t('stock.tax.vat_review_confirm_basis') }}</label>
           </template>
           <template v-else>
             <p class="text-sm">{{ t('stock.tax.vat_review_help') }}</p>
@@ -415,7 +432,7 @@ onMounted(() => { void load() })
             <label class="grid gap-1 text-sm">{{ t('stock.tax.evidence_ref') }}<input v-model="review.evidence_ref" class="form-input" required maxlength="255" /></label>
           </template>
           <div class="flex flex-wrap gap-2">
-            <button :class="btnOutline('primary')" type="submit"><TabIcon name="check" />{{ t('stock.tax.approve') }}</button>
+            <button :class="btnOutline('primary')" type="submit" :disabled="saving || (!!pendingVatReview && !canLinkVatReview)"><TabIcon name="check" />{{ t('stock.tax.approve') }}</button>
             <button :class="btnOutline('neutral')" type="button" @click="review.assessment = 0"><TabIcon name="x" />{{ t('common.cancel') }}</button>
           </div>
         </form>
@@ -486,6 +503,7 @@ onMounted(() => { void load() })
             <legend class="px-1 text-sm font-medium">{{ t('stock.tax.vat.section77') }}</legend>
             <p class="text-sm text-neutral-600">{{ t('stock.tax.vat_instructions') }}</p>
             <label class="grid gap-1 text-sm">{{ t('stock.tax.vat_on') }}<DateInput v-model="form.vat_on" :aria-label="t('stock.tax.vat_on')" required /></label>
+            <label v-if="vatDatesDiffer" class="grid gap-1 text-sm">{{ t('stock.tax.vat_date_reason') }}<input v-model="vatDateReason" class="form-input" maxlength="255" required /></label>
             <div class="grid gap-1 text-sm">
               <label :for="expenseAccountId">{{ t('stock.tax.vat_expense_account') }}</label>
               <ChartAccountSelect v-model="form.vat_expense_account" :input-id="expenseAccountId" :accounts="expenseAccounts"
@@ -533,7 +551,7 @@ onMounted(() => { void load() })
               </ul>
             </div>
           </fieldset>
-          <button type="submit" :class="btnOutline('primary')" :disabled="saving || (form.vat_treatment === 'section77' && !hasVatExpenseAccount)"><TabIcon name="check" />{{ t('stock.tax.approve_assessment') }}</button>
+          <button type="submit" :class="btnOutline('primary')" :disabled="saving || (form.vat_treatment === 'section77' && (!hasVatExpenseAccount || !hasVatDateReason))"><TabIcon name="check" />{{ t('stock.tax.approve_assessment') }}</button>
         </form>
       </div>
     </template>

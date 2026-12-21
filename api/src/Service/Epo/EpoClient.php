@@ -14,7 +14,7 @@ use GuzzleHttp\Exception\GuzzleException;
  */
 final class EpoClient
 {
-    private const ENDPOINT_BASE = 'https://adisspr.mfcr.cz/dpr';
+    private const ENDPOINT_BASE = 'https://mojedane.gov.cz/dpr';
     private const MAX_RESPONSE_BYTES = 262144;
 
     /**
@@ -131,7 +131,8 @@ final class EpoClient
         if (
             !is_array($parts)
             || strtolower((string) ($parts['scheme'] ?? '')) !== 'https'
-            || strtolower((string) ($parts['host'] ?? '')) !== $allowedHost
+            || !in_array(strtolower((string) ($parts['host'] ?? '')), [$allowedHost, 'adisspr.mfcr.cz'], true)
+            || isset($parts['user']) || isset($parts['pass']) || ($parts['port'] ?? 443) !== 443
         ) {
             throw new EpoException(
                 'epo_invalid_url',

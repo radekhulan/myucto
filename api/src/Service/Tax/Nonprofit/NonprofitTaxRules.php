@@ -505,14 +505,30 @@ final class NonprofitTaxRules
     private static function interest(string $profile, array $facts, array $ordinary): array
     {
         if (($facts['domestic_bank_account'] ?? null) !== true) self::invalid('Bankovní srážkový režim vyžaduje doložený účet nebo vklad u tuzemské banky.', 'facts.domestic_bank_account');
-        if ($profile === 'svj') return ['regime' => 'subject', 'method' => 'final_withholding', 'legal_basis' => 'zdp_36_5b'];
-        if ($profile !== 'narrow_vpp') return $ordinary;
+        if ($profile === 'svj') return self::collectionInterest($facts) ?? ['regime' => 'subject', 'method' => 'final_withholding', 'legal_basis' => 'zdp_36_5b'];
+        if ($profile !== 'narrow_vpp') return self::collectionInterest($facts) ?? $ordinary;
         if (!array_key_exists('foundation_endowment', $facts) || !is_bool($facts['foundation_endowment'])) self::invalid('U úroku musí být doloženo, zda jde o nadační jistinu.', 'facts.foundation_endowment');
         if ($facts['foundation_endowment']) {
             if (($facts['foundation_purpose_only'] ?? null) !== true) self::invalid('Osvobození výnosu nadační jistiny vyžaduje doložení použití výhradně pro účel nadace.', 'facts.foundation_purpose_only');
             return ['regime' => 'exempt', 'method' => 'none', 'legal_basis' => 'zdp_19_1r'];
         }
-        return ['regime' => 'subject', 'method' => 'final_withholding', 'legal_basis' => 'zdp_36_5'];
+        return self::collectionInterest($facts) ?? ['regime' => 'subject', 'method' => 'final_withholding', 'legal_basis' => 'zdp_36_5'];
+    }
+
+    /**
+     * Úrok z prostředků veřejné sbírky pořádané k účelům § 15 odst. 1 a § 20 odst. 8 ZDP je osvobozený u každého
+     * pořadatele (§ 19 odst. 1 písm. y ZDP). Fakt je nepovinný a bez něj platí dosavadní zařazení: rozhodnutí uložená
+     * před jeho zavedením se přepočítají beze změny, proto se verze pravidel (`VERSION`) nemění.
+     *
+     * @return ?array{regime:string, method:string, legal_basis:string}
+     */
+    private static function collectionInterest(array $facts): ?array
+    {
+        $collection = $facts['public_collection'] ?? null;
+        if ($collection === null || $collection === false) return null;
+        if ($collection !== true) self::invalid('Údaj o veřejné sbírce musí být ano nebo ne.', 'facts.public_collection');
+        if (($facts['public_collection_purpose'] ?? null) !== true) self::invalid('Osvobození úroku z veřejné sbírky vyžaduje doložení, že se sbírka koná k účelu podle § 15 odst. 1 nebo § 20 odst. 8 ZDP. Jinak u veřejné sbírky zvolte ne.', 'facts.public_collection_purpose');
+        return ['regime' => 'exempt', 'method' => 'none', 'legal_basis' => 'zdp_19_1y'];
     }
 
     public static function svjClassification(array $source,array $decision,array $classification,string $profile):array

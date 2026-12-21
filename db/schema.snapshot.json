@@ -1418,7 +1418,8 @@
         "2512_stock_price_credits.sql",
         "2513_stock_cutoff_evidence.sql",
         "2514_stock_vat_combined.sql",
-        "2515_stock_accounting_tax_settings.sql"
+        "2515_stock_accounting_tax_settings.sql",
+        "2516_dppo_statement_pdf.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -7565,6 +7566,7 @@
                 "inputs": "longtext NOT NULL DEFAULT '{}' COLLATE utf8mb4_bin",
                 "last_submission_id": "int(10) unsigned NULL DEFAULT NULL",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
+                "statement_pdf": "mediumblob NULL DEFAULT NULL",
                 "status": "enum('draft','final') NOT NULL DEFAULT 'draft'",
                 "supplier_id": "int(10) unsigned NOT NULL",
                 "taxpayer_type": "enum('fo','po') NOT NULL",

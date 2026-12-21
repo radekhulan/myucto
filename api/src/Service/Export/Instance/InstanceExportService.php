@@ -155,6 +155,11 @@ final class InstanceExportService
     /** Řádků na dávku při čtení tabulky. */
     private const BATCH = 1000;
 
+    /** Řádky s přílohou nebo XML v desítkách MB se čtou po jednom. */
+    private const LARGE_ROW_TABLES = [
+        'company_messages', 'income_tax_returns', 'income_tax_return_snapshots', 'tax_submissions', 'tax_submission_attempts',
+    ];
+
     /** Výchozí platnost hotového archivu (dnů), než ho úklid smaže. */
     private const DEFAULT_TTL_DAYS = 14;
 
@@ -1182,9 +1187,7 @@ final class InstanceExportService
         $columns = implode(', ', array_map(static fn (string $c): string => '`' . $c . '`', $scope->columns));
         $fh = $this->openForWrite($filePath);
         $rows = 0;
-        $batchSize = in_array('attachment_content', $scope->columns, true) && $scope->table === 'company_messages'
-            ? 1
-            : self::BATCH;
+        $batchSize = in_array($scope->table, self::LARGE_ROW_TABLES, true) ? 1 : self::BATCH;
         try {
             $lastKey = null;
             $offset = 0;

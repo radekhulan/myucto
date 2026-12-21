@@ -4301,6 +4301,7 @@ final class Routes
         $app->get    ('/api/reports/dphshv/preview',  [SouhrnneHlaseniAction::class, 'preview']);
         $app->get    ('/api/reports/dphshv',          [SouhrnneHlaseniAction::class, 'download']);
         // Tax submission archive (historie všech generovaných EPO XML)
+        $app->post   ('/api/reports/submissions/check-xml',       [\MyInvoice\Action\Report\TaxSubmissionAction::class, 'checkXml']);
         $app->get    ('/api/reports/submissions',                 [\MyInvoice\Action\Report\TaxSubmissionAction::class, 'list']);
         $app->get    ('/api/reports/submissions/external/preview', [\MyInvoice\Action\Report\TaxSubmissionExternalAction::class, 'preview']);
         $app->post   ('/api/reports/submissions/external',        \MyInvoice\Action\Report\TaxSubmissionExternalAction::class);
@@ -5470,6 +5471,8 @@ final class Routes
         // staré /api/reports/income-tax* zůstávají (upstream kompatibilita).
         $app->group('/api/tax-return', function ($g) {
             $g->get('/{type}/{year:[0-9]+}',           [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'get']);
+            $g->post('/{type}/{year:[0-9]+}/statement-pdf', [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'statementPdf']);
+            $g->get('/{type}/{year:[0-9]+}/statement-pdf', [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'statementPdf']);
             $g->put('/{type}/{year:[0-9]+}/inputs',    [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'putInputs']);
             $g->post('/{type}/{year:[0-9]+}/finalize', [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'finalize']);
             $g->post('/{type}/{year:[0-9]+}/reopen',   [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'reopen']);

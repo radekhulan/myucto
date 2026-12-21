@@ -62,7 +62,16 @@ veřejně nedokládá, takže se nic neodesílá automaticky — viz
 📋 **Seznam schémat (popis struktury):**
 https://adisspr.mfcr.cz/dpr/adis/idpr_pub/epo2_info/popis_struktury_seznam.faces
 
-Poslední aktualizace EPO schémat: 20. 12. 2026 (mimo jiné DPHKH1 verze 03.01.17 z 20. 11. 2026
+Katalog `epo-catalog.json` ze seznamu EPO k 21. 12. 2026 obsahuje 80 kódů.
+Validátor archivu používá 14 samostatných XSD a dalších 62 v `epo/*.xsd.gz`.
+Čtyři průvodci bez XSD jsou označeni hodnotou null. Pro kontrolu katalogu spusťte
+`php vendor/bin/phpunit tests/Unit/Service/Epo/EpoSchemaCatalogTest.php` z api.
+Při aktualizaci ověřte novou verzi včetně věcných pravidel, uložte samostatné
+schéma s LF a aktualizujte SHA-256 nekomprimovaného obsahu s LF. Pro dodatečná
+schémata použijte gzip bez data a jména. Změnu schématu DPPO spojte s kontrolou
+akceptace v Dppo504CapabilityService.
+
+Poslední aktualizace EPO schémat 21. 12. 2026 (mimo jiné DPHKH1 verze 03.01.17 z 20. 11. 2026
 s novými hodnotami `zdph_44` pro kontrolní hlášení za období od 1. 1. 2027). DPPDP9 zůstal
 na verzi 05.01.01, změnila se jen dokumentace; otisk připnutý v `Dppo504CapabilityService`
 se při aktualizaci posouvá spolu se souborem.
@@ -75,7 +84,9 @@ se při aktualizaci posouvá spolu se souborem.
 | `dphkh1.xsd` | Kontrolní hlášení DPHKH1 | https://adisspr.mfcr.cz/adis/jepo/schema/dphkh1_epo2.xsd |
 | `dphshv.xsd` | Souhrnné hlášení DPHSHV | https://adisspr.mfcr.cz/adis/jepo/schema/dphshv_epo2.xsd |
 | `dpfdp5.xsd` | Daň z příjmů FO DPFDP5 | https://adisspr.mfcr.cz/adis/jepo/schema/dpfdp5_epo2.xsd |
-| `dppdp9.xsd` | Daň z příjmů PO DPPDP9 | https://adisspr.mfcr.cz/adis/jepo/schema/dppdp9_epo2.xsd |
+| `dpfdp7_epo2.xsd` | DPFO DPFDP7 | https://adisspr.mfcr.cz/adis/jepo/schema/dpfdp7_epo2.xsd |
+| `dppd10_epo2.xsd` | DPPO DPPD10 | https://adisspr.mfcr.cz/adis/jepo/schema/dppd10_epo2.xsd |
+| `dppdp9_epo2.xsd` | Daň z příjmů PO DPPDP9 | https://adisspr.mfcr.cz/adis/jepo/schema/dppdp9_epo2.xsd |
 | `dpzvd6.xsd` | Vyúčtování daně ze závislé činnosti DPZVD6 | https://adisspr.mfcr.cz/adis/jepo/schema/dpzvd6_epo2.xsd |
 | `dpsvd2.xsd` | Vyúčtování daně vybírané srážkou DPSVD2 | https://adisspr.mfcr.cz/adis/jepo/schema/dpsvd2_epo2.xsd |
 | `dpzmb1.xsd` | Žádost o poukázání měsíčního daňového bonusu DPZMB1 (§ 35d odst. 5) | https://adisspr.mfcr.cz/adis/jepo/schema/dpzmb1_epo2.xsd |

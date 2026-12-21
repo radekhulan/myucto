@@ -974,6 +974,9 @@ final class ClosingRepository
      * (vzor accountBalance/bsBalances; `reversed_by IS NULL` by účet posunul o storno).
      * Jen nenulové (tolerance 0,5 Kč — účty jsou saldokontní/haléřové zbytky nehlásíme).
      *
+     * Doložené zboží a materiál na cestě (119/139, {@see StockTransitSql}) se odečítá po
+     * analytikách; u takového účtu se hlásí jen analytiky s nedoloženým zůstatkem.
+     *
      * `$excludeCodes`: analytiky, které hlídá jiná kontrola (mezičlen plateb kartou pod
      * 261/395) — jinak by se tentýž zůstatek hlásil dvakrát.
      *
@@ -986,9 +989,11 @@ final class ClosingRepository
             ? ''
             : 'AND a.account_code NOT IN (' . implode(',', array_fill(0, count($excludeCodes), '?')) . ')';
         $stmt = $this->db->pdo()->prepare(
-            "SELECT t.* FROM (SELECT ? AS supplier_id, CAST(? AS DATE) AS ends_on, COALESCE(p.id, a.id) AS account_id,
-                    COALESCE(p.account_code, a.account_code) AS account_code,
-                    COALESCE(p.name, a.name) AS name,
+            "SELECT t.*, " . StockTransitSql::DOCUMENTED . " AS documented
+               FROM (SELECT ? AS supplier_id, CAST(? AS DATE) AS ends_on,
+                    a.id AS account_id, a.account_code, a.name,
+                    COALESCE(p.id, a.id) AS parent_id, COALESCE(p.account_code, a.account_code) AS parent_code,
+                    COALESCE(p.name, a.name) AS parent_name,
                     SUM(CASE WHEN l.side = 'debit' THEN l.signed_amount ELSE -l.signed_amount END) AS bal
                FROM journal_entry_lines l
                JOIN journal_entries e   ON e.id = l.entry_id
@@ -998,12 +1003,38 @@ final class ClosingRepository
                 AND e.entry_date <= ?
                 AND (a.is_clearing = 1 OR COALESCE(p.is_clearing, 0) = 1)
                 {$exclude}
-              GROUP BY COALESCE(p.id, a.id), COALESCE(p.account_code, a.account_code), COALESCE(p.name, a.name)
+              GROUP BY a.id, a.account_code, a.name, p.id, p.account_code, p.name
              HAVING ABS(bal) > 0.005) t
-              WHERE " . StockTransitSql::UNEXPLAINED . " ORDER BY account_code"
+              ORDER BY parent_code, account_code"
         );
         $stmt->execute([$supplierId, $asOf, $supplierId, $asOf, ...array_values($excludeCodes)]);
-        return array_map(self::castBalance(...), $stmt->fetchAll(PDO::FETCH_ASSOC));
+
+        $groups = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $groups[(int) $row['parent_id']][] = $row;
+        }
+        $out = [];
+        foreach ($groups as $parentId => $rows) {
+            if (array_filter($rows, static fn (array $r): bool => (float) $r['documented'] !== 0.0) !== []) {
+                // Doklad vysvětluje jen svou analytiku, protizůstatek na jiné ho nesmí vyrušit.
+                foreach ($rows as $row) {
+                    if (abs((float) $row['bal'] - (float) $row['documented']) > 0.005) {
+                        $out[] = self::castBalance($row);
+                    }
+                }
+                continue;
+            }
+            $bal = round(array_sum(array_map(static fn (array $r): float => (float) $r['bal'], $rows)), 2);
+            if ($bal !== 0.0) {
+                $out[] = [
+                    'account_id'   => $parentId,
+                    'account_code' => (string) $rows[0]['parent_code'],
+                    'name'         => (string) $rows[0]['parent_name'],
+                    'bal'          => $bal,
+                ];
+            }
+        }
+        return $out;
     }
 
     /**

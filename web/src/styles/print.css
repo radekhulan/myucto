@@ -49,6 +49,7 @@
     --color-accent-50:   #fff;
     --color-accent-100:  #fff;
     --color-teal-50:     #fff;
+    --color-teal-100:    #fff;
 
     /* main.css: "Přebití tokenů propíše změnu do všech existujících shadow-*
        utilit" — stejný mechanismus tady zhasne VŠECHNY stíny (karty, tlačítka,

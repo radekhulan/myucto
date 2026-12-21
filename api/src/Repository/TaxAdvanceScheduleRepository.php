@@ -186,13 +186,37 @@ final class TaxAdvanceScheduleRepository
     }
 
     /**
+     * Naplánované daňové zálohy splatné ve zdaňovacím období [$from, $to]: předpisy roku
+     * i předpisy jiného roku, které do období přesahují (březnová záloha), pokud rok nemá
+     * vlastní předpis se stejnou splatností.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function plannedTaxDueInPeriod(int $supplierId, string $type, int $periodYear, string $from, string $to): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT ' . self::COLS . "
+               FROM tax_advance_schedules s
+              WHERE supplier_id = ? AND taxpayer_type = ? AND advance_kind = 'tax' AND status = 'planned'
+                AND due_date BETWEEN ? AND ?
+                AND (period_year = ? OR NOT EXISTS (
+                    SELECT 1 FROM tax_advance_schedules own
+                     WHERE own.supplier_id = s.supplier_id AND own.taxpayer_type = s.taxpayer_type
+                       AND own.advance_kind = 'tax' AND own.period_year = ? AND own.due_date = s.due_date))
+              ORDER BY due_date, period_year, seq_no"
+        );
+        $stmt->execute([$supplierId, $type, $from, $to, $periodYear, $periodYear]);
+        return array_map([$this, 'cast'], $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /**
      * Označí předpis za zaplacený a naváže spárovanou bankovní transakci. `supplierId`
      * je defense-in-depth (id samo o sobě už přišlo z dotazu scopovaného na supplera,
      * ale WHERE ho vynucuje i tady, kdyby volající předal cizí id).
      *
      * `$confidence` (audit 2026-07): 'exact' = částka sedí na předpis (vstoupí do
      * automaticky předvyplněného součtu zaplacených záloh), 'uncertain' = částka nesedí
-     * (do automatického součtu NEvstupuje, {@see paidTotals()} ji vrací zvlášť).
+     * (do automatického součtu NEvstupuje, {@see \MyInvoice\Service\Tax\Return\PaidTaxAdvances::totals()} ji vrací zvlášť).
      */
     public function markPaid(int $supplierId, int $id, float $paidAmount, string $paidOn, int $transactionId, string $confidence = 'exact'): void
     {
@@ -310,35 +334,23 @@ final class TaxAdvanceScheduleRepository
     }
 
     /**
-     * Součet zaplacených záloh za rok per druh, rozdělený dle spolehlivosti shody
-     * částky (audit 2026-07). Do `exact` jdou JEN jisté shody (bezpečné k automatickému
-     * předvyplnění přiznání/přehledu); `uncertain` (nesedící částka — pojistné) se vrací
-     * ZVLÁŠŤ, aby ho volající nabídl k ručnímu potvrzení místo tichého započtení.
+     * Zaplacené předpisy, ze kterých se skládají zálohy roku: všechny předpisy roku a daňové
+     * zálohy splatné ve zdaňovacím období [$from, $to] z předpisů jiných let. Co z nich se
+     * započte, rozhoduje {@see \MyInvoice\Service\Tax\Return\PaidTaxAdvances::totals()}.
      *
-     * @return array{exact:array{tax:float,social:float,health:float},uncertain:array{tax:float,social:float,health:float}}
+     * @return list<array<string,mixed>>
      */
-    public function paidTotals(int $supplierId, string $type, int $periodYear): array
+    public function paidForPeriod(int $supplierId, string $type, int $periodYear, string $from, string $to): array
     {
         $stmt = $this->db->pdo()->prepare(
-            "SELECT advance_kind, match_confidence, COALESCE(SUM(paid_amount), 0) AS total
+            'SELECT ' . self::COLS . "
                FROM tax_advance_schedules
-              WHERE supplier_id = ? AND taxpayer_type = ? AND period_year = ? AND status = 'paid'
-              GROUP BY advance_kind, match_confidence"
+              WHERE supplier_id = ? AND taxpayer_type = ? AND status = 'paid'
+                AND (period_year = ? OR (advance_kind = 'tax' AND due_date BETWEEN ? AND ?))
+              ORDER BY due_date, period_year, seq_no"
         );
-        $stmt->execute([$supplierId, $type, $periodYear]);
-        $out = [
-            'exact'     => ['tax' => 0.0, 'social' => 0.0, 'health' => 0.0],
-            'uncertain' => ['tax' => 0.0, 'social' => 0.0, 'health' => 0.0],
-        ];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            $bucket = ((string) $r['match_confidence']) === 'uncertain' ? 'uncertain' : 'exact';
-            $kind = (string) $r['advance_kind'];
-            if (!isset($out[$bucket][$kind])) {
-                continue;
-            }
-            $out[$bucket][$kind] = round((float) $r['total'], 2);
-        }
-        return $out;
+        $stmt->execute([$supplierId, $type, $periodYear, $from, $to]);
+        return array_map([$this, 'cast'], $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
     /** @param array<string,mixed> $r @return array<string,mixed> */

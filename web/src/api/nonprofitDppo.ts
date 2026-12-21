@@ -15,7 +15,7 @@ export const nonprofitDppoApi = {
  profile: (supplier: number, period: number) => api.get<LegalOverview>(profile(period), options(supplier)).then(r => r.data),
  confirmProfile: (supplier: number, period: number, body: LegalConfirm) => api.post<LegalRevision>(`${profile(period)}/confirm`, body, options(supplier)).then(r => r.data),
  readiness: (supplier: number, period: number) => api.post<LegalReadiness>(`${profile(period)}/readiness`, {}, options(supplier)).then(r => r.data),
- acceptance: (supplier: number) => api.get<AcceptanceState>('/accounting/nonprofit-dppo/acceptance', options(supplier)).then(r => r.data),
+ acceptance: (supplier: number, formCode?: string) => api.get<AcceptanceState>('/accounting/nonprofit-dppo/acceptance', { ...options(supplier), params: { form_code: formCode } }).then(r => r.data),
  changeAcceptance: (supplier: number, operation: 'accept' | 'revoke', body: AcceptanceChange) => api.post<AcceptanceState>(`/accounting/nonprofit-dppo/acceptance/${operation}`, body, options(supplier)).then(r => r.data),
  savings: (supplier: number) => api.get<SavingOverview>('/accounting/nonprofit-tax-savings', options(supplier)).then(r => r.data),
  previewUse: (supplier: number, id: number, input: SavingUseInput) => api.post<SavingPlan>(`${source(id)}/preview`, input, options(supplier)).then(r => r.data),

@@ -45,7 +45,7 @@ final class VatCrossCheckService
     private const ACCOUNT_343_TOLERANCE = 1.0;
     private const STOCK_REVIEW_TIMING = 'timing_stock_vat_review';
 
-    /** @var array<string, list<array<string,mixed>>> Memo KH sekcí per období (volá se 2×). */
+    /** @var array<string, array{invoices:list<array<string,mixed>>, corrections_without_dic:list<array<string,mixed>>}> Memo KH sekcí per období (volá se vícekrát). */
     private array $khSectionsMemo = [];
 
     public function __construct(
@@ -158,6 +158,13 @@ final class VatCrossCheckService
             }
             $sections[$source][(int) $row['invoice_id']] = (string) $row['section'];
         }
+        // Vybraná oprava bez platného DIČ v KH chybí úplně (ani v A.5/B.3), má vlastní nález.
+        $corrections = $this->khSections($supplierId, $year, $month, $period)['corrections_without_dic'];
+        foreach ($corrections as $row) {
+            if (($row['document_kind'] ?? null) !== 'cash') {
+                unset($sections[$row['source']][(int) $row['invoice_id']]);
+            }
+        }
         $states = [
             'purchase' => $this->documentDic->purchaseStates($supplierId, array_keys($sections['purchase'])),
             'sale'     => $this->documentDic->saleStates($supplierId, array_keys($sections['sale'])),
@@ -199,6 +206,21 @@ final class VatCrossCheckService
         }
 
         $findings = [];
+        if ($corrections !== []) {
+            $findings[] = [
+                'check'      => 'counterparty_dic_correction_missing',
+                'label'      => 'Vybrané opravy bez platného českého DIČ protistrany',
+                'severity'   => 'mismatch',
+                'blocking'   => true,
+                'declared'   => null,
+                'counter'    => null,
+                'difference' => 0.0,
+                'documents'  => $this->correctionDocuments($supplierId, $corrections),
+                'note'       => 'Opravy s příznakem P, A, F nebo S a přijaté opravy s příznakem L patří do KH A.4 nebo B.2 '
+                    . 's českým DIČ protistrany. Bez něj v kontrolním hlášení chybí. Doplňte DIČ na kartě partnera '
+                    . 'a na dokladu ho převezměte z karty (detail dokladu, Převzít údaje z karty).',
+            ];
+        }
         if ($blocking !== []) {
             $findings[] = [
                 'check'      => 'counterparty_dic_invalid',
@@ -248,6 +270,47 @@ final class VatCrossCheckService
         }
 
         return $findings;
+    }
+
+    /**
+     * Doklady vybraných oprav bez platného DIČ, každý jednou. `issue` = `missing`, když DIČ chybí úplně.
+     *
+     * @param list<array<string,mixed>> $corrections
+     * @return list<array<string,mixed>>
+     */
+    private function correctionDocuments(int $supplierId, array $corrections): array
+    {
+        $ids = ['sale' => [], 'purchase' => []];
+        foreach ($corrections as $row) {
+            if (($row['document_kind'] ?? null) !== 'cash') {
+                $ids[$row['source']][] = (int) $row['invoice_id'];
+            }
+        }
+        $states = [
+            'sale'     => $this->documentDic->saleStates($supplierId, $ids['sale']),
+            'purchase' => $this->documentDic->purchaseStates($supplierId, $ids['purchase']),
+        ];
+        $documents = [];
+        foreach ($corrections as $row) {
+            $source = (string) $row['source'];
+            $id = (int) $row['invoice_id'];
+            $cash = ($row['document_kind'] ?? null) === 'cash';
+            $state = $cash ? [] : ($states[$source][$id] ?? []);
+            $documents[($cash ? 'cash' : $source) . ':' . $id] = ['issue' => $state['issue'] ?? 'missing'] + $state + [
+                'invoice_id'   => $id,
+                'source'       => $source,
+                'doc_number'   => $row['varsymbol'] ?? $row['vendor_invoice_number'] ?? null,
+                'tax_date'     => $row['tax_date'] ?? null,
+                'partner_name' => $row['counterparty_name'] ?? null,
+                'document_dic' => ($row['counterparty_dic'] ?? $row['client_dic'] ?? $row['vendor_dic'] ?? '') ?: null,
+                'blocked'      => ($state['can_take_card'] ?? false) ? $this->documentDic->blockedFor($supplierId, $source, $id) : null,
+                'section'      => $row['excluded_section'],
+                'declared'     => 0.0,
+                'counter'      => 0.0,
+                'difference'   => 0.0,
+            ] + ($cash ? ['doc_type' => 'cash'] : []);
+        }
+        return array_values($documents);
     }
 
     /**
@@ -1440,8 +1503,14 @@ final class VatCrossCheckService
      */
     private function khInvoiceSections(int $supplierId, int $year, int $month, string $period): array
     {
+        return $this->khSections($supplierId, $year, $month, $period)['invoices'];
+    }
+
+    /** @return array{invoices:list<array<string,mixed>>, corrections_without_dic:list<array<string,mixed>>} */
+    private function khSections(int $supplierId, int $year, int $month, string $period): array
+    {
         $key = "{$supplierId}|{$year}|{$month}|{$period}";
-        return $this->khSectionsMemo[$key] ??= $this->kh->invoiceSections($supplierId, $year, $month, $period);
+        return $this->khSectionsMemo[$key] ??= $this->kh->crossCheckSections($supplierId, $year, $month, $period);
     }
 
     /**

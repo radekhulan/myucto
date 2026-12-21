@@ -260,6 +260,72 @@ final class TaxReturnApiTest extends TestCase
         self::assertNotNull($lastSub);
     }
 
+    /** Zahraniční příjmy: uložení, částečná aktualizace, odmítnutí chybného státu a smazání prázdným seznamem. */
+    public function testForeignIncomeInputsAreSavedKeptAndCleared(): void
+    {
+        $args = ['type' => 'po', 'year' => (string) self::YEAR];
+        $this->returns->getReturn($this->supplierId, self::YEAR, 'po', $this->userId);
+        $put = function (int $version, array $inputs) use ($args): array {
+            [$req, $res] = $this->req('PUT', '/api/tax-return/po/' . self::YEAR . '/inputs', ['row_version' => $version, 'inputs' => $inputs]);
+            $r = $this->action->putInputs($req, $res, $args);
+            return [$r->getStatusCode(), $this->json($r)];
+        };
+        [$status, $body] = $put(1, [
+            'foreign_exempt_items' => [['country' => 'de', 'text' => 'Provozovna', 'amount' => 100000]],
+            'foreign_tax_states' => [['country' => 'AT', 'tax' => 9000, 'income' => 60000, 'expenses' => 0]],
+            'separate_base_items' => [['country' => 'SK', 'text' => 'Podíl na zisku', 'amount' => 50000]],
+        ]);
+        self::assertSame(200, $status);
+        self::assertSame('DE', $body['return']['inputs']['foreign_exempt_items'][0]['country']);
+        self::assertSame(600000.0, $this->line($body['computed']['lines'], 220));
+        self::assertSame(9000.0, $this->line($body['computed']['lines'], 320));
+        self::assertSame(124500.0, (float) $body['computed']['tax'], '126 000 − 9 000 + 7 500');
+
+        [$status, $body] = $put(2, ['tax_paid_advances' => 1000]);
+        self::assertSame(200, $status);
+        self::assertCount(1, $body['return']['inputs']['separate_base_items'], 'Vynechaný seznam zůstává.');
+
+        [$status, $body] = $put(3, ['separate_base_items' => [['country' => 'XQ', 'amount' => 1]]]);
+        self::assertSame(422, $status);
+        self::assertStringContainsString('číselníku zemí', $body['error']['message']);
+
+        [$req, $res] = $this->req('GET', '/api/tax-return/po/' . self::YEAR . '/xml');
+        $r = $this->action->xml($req, $res, $args);
+        self::assertSame('passed', $r->getHeaderLine('X-Validation-Status'));
+        self::assertStringContainsString('51 Služby', (string) $r->getBody(), 'Tabulka A rozepisuje reprezentaci podle účtové skupiny.');
+
+        [$status, $body] = $put(3, ['foreign_exempt_items' => [], 'foreign_tax_states' => [], 'separate_base_items' => []]);
+        self::assertSame(200, $status);
+        self::assertSame(147000.0, (float) $body['computed']['tax']);
+        self::assertSame([], array_intersect(array_keys($body['return']['inputs']), \MyInvoice\Service\Tax\Return\DppoForeignIncome::FIELDS));
+    }
+
+    /** Dodatečné přiznání, které mění jen ztrátu: daň zůstává 0, rozdíl nese ř. 6 IV. oddílu. */
+    public function testAmendedReturnReportsChangedLoss(): void
+    {
+        $this->postEntry(self::YEAR . '-06-01', [['518', 'debit', 1000000], ['321', 'credit', 1000000]]);
+        $draft = $this->returns->getReturn($this->supplierId, self::YEAR, 'po', $this->userId);
+        $this->returns->finalize($this->supplierId, self::YEAR, 'po', $draft['return']['row_version'], $this->userId);
+        $this->postEntry(self::YEAR . '-06-02', [['518', 'debit', 20000], ['321', 'credit', 20000]]);
+
+        $amended = $this->returns->getReturn($this->supplierId, self::YEAR, 'po', $this->userId, 'dodatecne');
+        self::assertSame(300000.0, (float) $amended['last_known_loss_suggested']);
+        $saved = $this->returns->saveInputs($this->supplierId, self::YEAR, 'po', [
+            'last_known_tax' => 0, 'last_known_loss' => 300000, 'd_zjist' => (self::YEAR + 1) . '-09-01', 'amend_reason' => 'Doplněná faktura.',
+        ], $amended['return']['row_version'], $this->userId, 'dodatecne');
+        $block = $saved['computed']['amendment'];
+        self::assertSame([320000.0, 300000.0, 20000.0], [$block['new_loss'], $block['last_known_loss'], $block['loss_difference']]);
+        self::assertStringNotContainsString('není důvod', implode("\n", $block['warnings']));
+
+        $args = ['type' => 'po', 'year' => (string) self::YEAR];
+        [$req, $res] = $this->req('GET', '/api/tax-return/po/' . self::YEAR . '/xml');
+        $r = $this->action->xml($req->withQueryParams(['variant' => 'dodatecne', 'seq' => '1']), $res, $args);
+        self::assertSame('passed', $r->getHeaderLine('X-Validation-Status'));
+        $xml = (string) $r->getBody();
+        self::assertStringContainsString('kc_dppiv6="20000"', $xml);
+        self::assertStringContainsString('Doplněná faktura.', $xml);
+    }
+
     public function testUnsupportedCaseWarnsWithoutPreventingXmlOrFinalize(): void
     {
         $pdo = $this->db->pdo();

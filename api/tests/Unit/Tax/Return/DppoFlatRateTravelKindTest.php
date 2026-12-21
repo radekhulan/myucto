@@ -70,8 +70,24 @@ final class DppoFlatRateTravelKindTest extends TestCase
             ],
         ]);
 
-        self::assertSame(45000.0, self::line($r['lines'], 112), 'Paušál patří na ř. 112.');
-        self::assertSame(0.0, self::line($r['lines'], 162), 'Ne na obecný ř. 162.');
+        self::assertSame(45000.0, self::line($r['lines'], 162), 'Paušál patří podle pokynů na ř. 162.');
+        self::assertSame(0.0, self::line($r['lines'], 112));
+        self::assertStringNotContainsString('Ruční položky zmiňují dopravu', implode("\n", $r['warnings']));
+        self::assertSame([['line' => 162, 'text' => 'Krácený výdaj na automobil dle zt', 'amount' => 45000.0]], $r['manual_items_line_appendix']);
+    }
+
+    /** Převzaté podání může mít paušál na ř. 112; výslovný řádek se respektuje. */
+    public function testExplicitLine112OfTravelItemIsRespected(): void
+    {
+        $r = $this->calc([
+            'manual_decrease_items' => [
+                ['text' => 'Paušál na dopravu', 'amount' => 45000, 'kind' => DppoReturnCalculator::KIND_FLAT_RATE_TRAVEL, 'line' => 112],
+            ],
+        ]);
+
+        self::assertSame(45000.0, self::line($r['lines'], 112));
+        self::assertSame(0.0, self::line($r['lines'], 162));
+        self::assertSame(112, $r['manual_items_line_appendix'][0]['line']);
     }
 
     /** Add-back PHM s explicitním druhem míří na ř. 40, ne na ř. 62. */
@@ -95,7 +111,7 @@ final class DppoFlatRateTravelKindTest extends TestCase
             'manual_decrease_items' => [['text' => 'Paušál na dopravu 9× 5000', 'amount' => 45000]],
         ]);
 
-        self::assertSame(45000.0, self::line($r['lines'], 112));
+        self::assertSame(45000.0, self::line($r['lines'], 162));
     }
 
     /**

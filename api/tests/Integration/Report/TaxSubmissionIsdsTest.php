@@ -323,6 +323,32 @@ final class TaxSubmissionIsdsTest extends TestCase
         self::assertNull(TaxIsdsRouting::recipientCodeFor('2001'));
     }
 
+    public function testDppd10QueuesTheExactArchivedXmlUnderDppdp9Agenda(): void
+    {
+        $xml = '<Pisemnost><DPPD10 verzePis="01.01.01">'
+            . '<VetaD dokument="D10" typ_dapdpp="A" typ_zo="A" typ_popldpp="1" dapdpp_forma="B" k_uladis="DPP"'
+            . ' c_ufo_cil="461" zdobd_od="01.01.2026" zdobd_do="31.12.2026"/>'
+            . '<VetaP rod_c="00000019" dic="12345678"/><VetaO kc_ii200_200="790000"/>'
+            . '</DPPD10></Pisemnost>';
+        $archived = $this->container->get(TaxSubmissionArchiver::class)->archive(
+            $this->supplierId, 'dppdp9', 2026, null, null, $xml, [], $this->userId, false,
+        );
+        self::assertSame('passed', $archived['validation_status'], implode("\n", $archived['validation_errors']));
+        $submissionId = (int) $archived['submission_id'];
+
+        $queued = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId);
+        $artifact = $this->container->get(SubmissionArtifactResolver::class)
+            ->resolve($this->supplierId, 'tax_submission', $submissionId);
+
+        self::assertSame('DPPDP9', $queued['row']['agenda_code']);
+        self::assertSame('fu_461', $queued['recipient']['code']);
+        self::assertSame('461', $queued['xml_office_code']);
+        self::assertSame(hash('sha256', $xml), $queued['attachment']['sha256']);
+        self::assertSame($xml, $artifact['bytes']);
+        $this->container->get(SubmissionArtifactValidator::class)
+            ->assertTransportAuthority('tax_submission', $artifact, 'production', 'DPPDP9');
+    }
+
     private function vatReturn(): int
     {
         $built = $this->container->get(DphPriznaniBuilder::class)

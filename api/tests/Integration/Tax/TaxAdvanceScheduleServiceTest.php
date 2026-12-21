@@ -30,6 +30,8 @@ final class TaxAdvanceScheduleServiceTest extends TestCase
     private TaxAdvanceOverrideRepository $overrides;
     private TaxReturnRepository $returns;
     private \MyInvoice\Service\Tax\Return\TaxReturnService $taxReturns;
+    private \MyInvoice\Service\Tax\Return\PaidTaxAdvances $paidAdvances;
+    private \MyInvoice\Service\Tax\Return\DppoReturnDataProvider $dppo;
     private int $supplierId = 0;
     private bool $inTx = false;
 
@@ -46,6 +48,8 @@ final class TaxAdvanceScheduleServiceTest extends TestCase
             $this->repo = $c->get(TaxAdvanceScheduleRepository::class);
             $this->overrides = $c->get(TaxAdvanceOverrideRepository::class);
             $this->returns = $c->get(TaxReturnRepository::class);
+            $this->dppo = $c->get(\MyInvoice\Service\Tax\Return\DppoReturnDataProvider::class);
+            $this->paidAdvances = $c->get(\MyInvoice\Service\Tax\Return\PaidTaxAdvances::class);
             $this->taxReturns = $c->get(\MyInvoice\Service\Tax\Return\TaxReturnService::class);
         } catch (\Throwable $e) {
             $this->markTestSkipped('DI nedostupné: ' . $e->getMessage());
@@ -367,7 +371,7 @@ final class TaxAdvanceScheduleServiceTest extends TestCase
     }
 
     /**
-     * Fix #2 (audit 2026-07): paidTotals sčítá do `exact` JEN jisté shody; nejisté
+     * Fix #2 (audit 2026-07): součet zaplacených záloh bere do `exact` JEN jisté shody; nejisté
      * (uncertain) vrací zvlášť, aby se tiše nezapočítaly do předvyplněného přiznání.
      */
     public function testPaidTotalsCountsOnlyExactConfidence(): void
@@ -386,7 +390,7 @@ final class TaxAdvanceScheduleServiceTest extends TestCase
         $this->repo->markPaid($this->supplierId, (int) $planned[0]['id'], 50000.0, '2101-06-14', $tx1, 'exact');
         $this->repo->markPaid($this->supplierId, (int) $planned[1]['id'], 30000.0, '2101-09-14', $tx2, 'uncertain');
 
-        $totals = $this->repo->paidTotals($this->supplierId, 'po', 2101);
+        $totals = $this->service->paidTotals($this->supplierId, 'po', 2101);
         self::assertSame(50000.0, $totals['exact']['tax']);
         self::assertSame(30000.0, $totals['uncertain']['tax']);
     }
@@ -634,7 +638,7 @@ final class TaxAdvanceScheduleServiceTest extends TestCase
             self::assertSame('manual', $r['paid_source']);
             self::assertSame(40000.0, $r['paid_amount']);
         }
-        $totals = $this->repo->paidTotals($this->supplierId, 'po', 2101);
+        $totals = $this->service->paidTotals($this->supplierId, 'po', 2101);
         self::assertSame(80000.0, $totals['exact']['tax']);
     }
 
@@ -830,6 +834,186 @@ final class TaxAdvanceScheduleServiceTest extends TestCase
         self::assertSame('2101-06-30', $a['effective_to']);
         self::assertNull($b['effective_to']);
         self::assertCount(2, $this->service->listTaxOverrides($this->supplierId, 'po'));
+    }
+
+    /**
+     * Hospodářský rok 4/2100 až 3/2101 (§ 38a odst. 3 a 4 ZDP): zálohy jsou splatné 15. den
+     * 3., 6., 9. a 12. měsíce zdaňovacího období, tedy v 6., 9., 12. a 3. měsíci kalendáře.
+     * Bez zadané lhůty končí zálohové období tři měsíce po konci období (1. 7. 2101).
+     */
+    public function testFiscalYearAdvancesFollowTaxPeriod(): void
+    {
+        $this->fiscalYear(2100);
+
+        $this->service->generateFromReturn($this->supplierId, 2100, 'po', null,
+            ['next_advances' => ['regime' => 'semiannual', 'count' => 2, 'amount' => 24000.0, 'total' => 48000.0]]);
+        self::assertSame(['2101-09-15', '2102-03-15'], $this->dueDates(2101));
+
+        $quarterly = ['regime' => 'quarterly', 'count' => 4, 'amount' => 50000.0, 'total' => 200000.0];
+        $this->service->generateFromReturn($this->supplierId, 2100, 'po', null, ['next_advances' => $quarterly]);
+        self::assertSame(['2101-09-15', '2101-12-15', '2102-03-15', '2102-06-15'], $this->dueDates(2101));
+
+        // S poradcem do 1. 10. 2101 začíná zálohové období až prosincovou zálohou.
+        $this->service->generateFromReturn($this->supplierId, 2100, 'po', null,
+            ['next_advances' => $quarterly + ['filing_deadline' => '2101-10-03']]);
+        self::assertSame(['2101-12-15', '2102-03-15', '2102-06-15', '2102-09-15'], $this->dueDates(2101));
+    }
+
+    /** Založené období příštího roku má přednost; druhá pololetní záloha je v jeho 12. měsíci. */
+    public function testFiscalYearOverrideStaysWithinTaxPeriod(): void
+    {
+        $this->fiscalYear(2100);
+        $this->fiscalYear(2101);
+        // Rozhodnutí účinné až v druhé polovině období (leden 2102) období 2101 pořád protíná.
+        $this->overrides->insert($this->supplierId, 'po', 'tax', 2102, '2102-01-01', null, 20000.0, 'quarterly', null, 'fu_decision');
+        self::assertNotNull($this->service->activeTaxOverride($this->supplierId, 'po', 2101));
+        self::assertNull($this->service->activeTaxOverride($this->supplierId, 'po', 2100));
+
+        $this->service->generateFromReturn($this->supplierId, 2100, 'po', null, []);
+        self::assertSame(['2102-03-15'], $this->dueDates(2101));
+    }
+
+    /** Rozhodnutí účinné od ledna 2102 patří do období 4/2101 až 3/2102, přepočet ho nesmí minout. */
+    public function testOverrideEntryRebuildsFiscalYearContainingItsStart(): void
+    {
+        $this->fiscalYear(2100);
+        $this->fiscalYear(2101);
+        $saved = $this->taxReturns->createAdvanceOverrideEntry($this->supplierId, 'po', [
+            'effective_from' => '2102-01-01', 'effective_to' => null, 'amount' => 20000, 'periodicity' => 'quarterly',
+        ])['override'];
+        self::assertSame(['2102-03-15'], $this->dueDates(2101));
+
+        $this->taxReturns->deleteAdvanceOverrideEntry($this->supplierId, 'po', (int) $saved['id']);
+        self::assertSame([], $this->dueDates(2101));
+    }
+
+    /** FO má zdaňovací období vždy kalendářní rok, i kdyby účetní období bylo jiné. */
+    public function testNaturalPersonAdvancesStayOnCalendarYear(): void
+    {
+        $this->fiscalYear(2100);
+        $this->service->generateFromReturn($this->supplierId, 2100, 'fo', null,
+            ['next_advances' => ['regime' => 'semiannual', 'count' => 2, 'amount' => 24000.0, 'total' => 48000.0]]);
+        self::assertSame(['2101-06-15', '2101-12-15'], $this->dueDates(2101, 'fo'));
+    }
+
+    /** Platba 15. 3. v hospodářském roce 4/2101 až 3/2102 je záloha téhož období. */
+    public function testFiscalYearMarchPaymentIsMatchedWithinPeriod(): void
+    {
+        $this->fiscalYear(2100);
+        $this->service->generateFromReturn($this->supplierId, 2100, 'po', null,
+            ['next_advances' => ['regime' => 'semiannual', 'count' => 2, 'amount' => 24000.0, 'total' => 48000.0]]);
+        $this->seedBankAccount('1000000005', '0100');
+        $stmtId = $this->seedStatement('1000000005', '0100');
+        $this->seedTransaction($stmtId, '2101-09-14', -24000.0, '12345678');
+        $this->seedTransaction($stmtId, '2102-03-14', -24000.0, '12345678');
+
+        self::assertSame(48000.0, $this->service->matchPayments($this->supplierId, 2101, 'po')['totals']['tax']);
+    }
+
+    /**
+     * § 38a odst. 1 ZDP: na daň období se započtou zálohy splatné v jeho průběhu. Březnová
+     * záloha 2102 z předpisů roku 2101 patří na daň roku 2102, ne 2101.
+     */
+    public function testMarchAdvanceIsCreditedToYearOfItsDueDate(): void
+    {
+        $this->service->generateFromReturn($this->supplierId, 2100, 'po', null,
+            ['next_advances' => ['regime' => 'quarterly', 'count' => 4, 'amount' => 50000.0, 'total' => 200000.0]]);
+        self::assertSame(4, $this->service->confirmAllPaidManual($this->supplierId, 'po', 2101, 'tax'));
+
+        $totals = $this->service->paidTotals($this->supplierId, 'po', 2101);
+        self::assertSame(150000.0, $totals['exact']['tax']);
+        self::assertSame(['2102-03-15'], array_column($totals['other_period'], 'due_date'));
+        self::assertSame(50000.0, $this->service->paidTotals($this->supplierId, 'po', 2102)['exact']['tax']);
+        self::assertStringContainsString('50 000,00 Kč z předpisů roku 2101', $this->advanceWarnings(2101));
+    }
+
+    /** Bankovní platba březnové zálohy se spáruje při práci s rokem, ve kterém je splatná. */
+    public function testMarchPaymentIsMatchedInYearOfItsDueDate(): void
+    {
+        $this->service->generateFromReturn($this->supplierId, 2100, 'po', null,
+            ['next_advances' => ['regime' => 'quarterly', 'count' => 4, 'amount' => 50000.0, 'total' => 200000.0]]);
+        $this->seedBankAccount('1000000005', '0100');
+        $this->seedTransaction($this->seedStatement('1000000005', '0100'), '2102-03-14', -50000.0, '12345678');
+
+        self::assertSame(0.0, $this->service->matchPayments($this->supplierId, 2101, 'po')['totals']['tax']);
+        self::assertSame(50000.0, $this->service->matchPayments($this->supplierId, 2102, 'po')['totals']['tax']);
+    }
+
+    /**
+     * Opožděná záloha se započte, jen když byla zaplacená do lhůty pro podání (§ 38a odst. 1).
+     * Bez zadané lhůty 2. 5. 2102 (1. 5. je svátek), po zadání prodloužené lhůty do 1. 7. ano.
+     */
+    public function testLateAdvanceIsLeftOutWithWarning(): void
+    {
+        $this->returns->create($this->supplierId, 2101, 'po', [], null);
+        $rows = array_map(static fn (int $seq, string $due): array => [
+            'seq_no' => $seq, 'amount' => 40000.0, 'due_date' => $due, 'variable_symbol' => '12345678',
+        ], [1, 2, 3], ['2101-06-15', '2101-09-15', '2101-12-15']);
+        $this->repo->replacePlanned($this->supplierId, 'po', 'tax', 2101, $rows, null);
+        [$onTime, $delayed, $late] = $this->repo->listForYear($this->supplierId, 2101, 'po');
+        $this->service->confirmPaidManual($this->supplierId, $onTime['id'], null, '2101-06-14');
+        $this->service->confirmPaidManual($this->supplierId, $delayed['id'], null, '2102-04-20');
+        $this->service->confirmPaidManual($this->supplierId, $late['id'], null, '2102-06-10');
+
+        $totals = $this->service->paidTotals($this->supplierId, 'po', 2101);
+        self::assertSame(80000.0, $totals['exact']['tax']);
+        self::assertSame([['due_date' => '2101-12-15', 'paid_on' => '2102-06-10', 'amount' => 40000.0]], $totals['late']);
+        self::assertStringContainsString('40 000,00 Kč uhrazených po lhůtě', $this->advanceWarnings(2101));
+        self::assertStringContainsString('uhrazených po lhůtě pro podání přiznání 2. 5. 2102',
+            implode("\n", $this->dppo->gather($this->supplierId, 2101)['warnings']), 'Upozornění je i v podkladech přiznání.');
+        self::assertSame(80000.0, $this->taxReturns->resolvePaidAdvances($this->supplierId, 2101, 'po', [])['inputs']['tax_paid_advances']);
+        // Ruční údaj má přednost.
+        self::assertSame(120000.0, $this->taxReturns->resolvePaidAdvances($this->supplierId, 2101, 'po', ['tax_paid_advances' => 120000.0])['inputs']['tax_paid_advances']);
+
+        $draft = $this->returns->find($this->supplierId, 2101, 'po');
+        $this->returns->updateInputs($this->supplierId, 2101, 'po', ['filing_deadline' => '2102-07-03'], (int) $draft['row_version']);
+        self::assertSame(120000.0, $this->service->paidTotals($this->supplierId, 'po', 2101)['exact']['tax']);
+        self::assertSame('', $this->advanceWarnings(2101));
+    }
+
+    /** Lhůta pro podání se u hospodářského roku počítá od konce období, s poradcem šest měsíců. */
+    public function testStatutoryFilingDeadlineFollowsTaxPeriod(): void
+    {
+        self::assertSame('2027-05-03', $this->paidAdvances->filingDeadline($this->supplierId, 'po', 2026));
+
+        $this->fiscalYear(2026);
+        self::assertSame('2027-08-02', $this->paidAdvances->filingDeadline($this->supplierId, 'po', 2026));
+        self::assertSame('2027-05-03', $this->paidAdvances->filingDeadline($this->supplierId, 'fo', 2026));
+        (new \MyInvoice\Service\Tax\Return\TaxRepresentationService($this->db))
+            ->upsert($this->supplierId, '2027-01-01', true, 'F', 'Jan', 'Poradce', evNumber: '1234', code: '4b', birthDate: '1980-01-01');
+        self::assertSame('2027-10-01', $this->paidAdvances->filingDeadline($this->supplierId, 'po', 2026));
+    }
+
+    /** Předvyplnění, které už evidence nedokládá, z rozpracovaného přiznání zmizí; ruční údaj ne. */
+    public function testStalePrefillIsClearedWhenNoAdvanceCounts(): void
+    {
+        $this->returns->create($this->supplierId, 2101, 'po', ['tax_paid_advances' => 40000.0, 'tax_paid_advances_auto' => 40000.0], null);
+        $this->returns->applyAutoMatchedAdvancesIfEmpty($this->supplierId, 2101, 'po', ['tax' => 0.0]);
+        $inputs = $this->returns->find($this->supplierId, 2101, 'po')['inputs'];
+        self::assertSame(0.0, (float) $inputs['tax_paid_advances']);
+        self::assertArrayNotHasKey('tax_paid_advances_auto', $inputs);
+
+        $this->returns->create($this->supplierId, 2102, 'po', ['tax_paid_advances' => 40000.0], null);
+        $this->returns->applyAutoMatchedAdvancesIfEmpty($this->supplierId, 2102, 'po', ['tax' => 0.0]);
+        self::assertSame(40000.0, (float) $this->returns->find($this->supplierId, 2102, 'po')['inputs']['tax_paid_advances']);
+    }
+
+    private function fiscalYear(int $label): void
+    {
+        (new \MyInvoice\Repository\AccountingPeriodRepository($this->db))
+            ->create($this->supplierId, $label, $label . '-04-01', ($label + 1) . '-03-31');
+    }
+
+    /** @return list<string> */
+    private function dueDates(int $periodYear, string $type = 'po'): array
+    {
+        return array_column(array_filter($this->repo->listForYear($this->supplierId, $periodYear, $type),
+            static fn (array $r): bool => $r['advance_kind'] === 'tax'), 'due_date');
+    }
+
+    private function advanceWarnings(int $year): string
+    {
+        return implode("\n", $this->paidAdvances->warnings($this->supplierId, 'po', $year));
     }
 
     private function seedSecondSupplier(): int

@@ -6,6 +6,9 @@ namespace MyInvoice\Service\Validation;
 
 use MyInvoice\Bootstrap;
 use MyInvoice\Service\Tax\Return\CsszPrehledForm;
+use MyInvoice\Service\Tax\Return\DppoEpoForm;
+use MyInvoice\Service\Xml\SafeXmlLoader;
+use MyInvoice\Service\Xml\UnsafeXmlException;
 
 /**
  * XSD validation pro EPO XML výkazy MFČR.
@@ -16,6 +19,10 @@ use MyInvoice\Service\Tax\Return\CsszPrehledForm;
  */
 final class XmlSchemaValidator
 {
+    /** Kontrolují se i vlastní hromadné výkazy, stropy jsou proto vyšší než u nahraných souborů. */
+    private const MAX_BYTES = 64 * 1024 * 1024;
+    private const MAX_NODES = 5_000_000;
+
     /**
      * @return array{status: 'passed'|'failed'|'skipped', errors: list<string>}
      */
@@ -28,21 +35,26 @@ final class XmlSchemaValidator
 
         $errors = [];
 
+        try {
+            $dom = SafeXmlLoader::load($xml, self::MAX_BYTES, 0, self::MAX_NODES, true);
+        } catch (UnsafeXmlException $e) {
+            return ['status' => 'failed', 'errors' => [
+                $e->detail === '' ? $e->getMessage() : $e->detail . ' (line ' . $e->xmlLine . ')',
+            ]];
+        }
+
         // PHP libxml errors collector
         libxml_use_internal_errors(true);
         libxml_clear_errors();
 
-        $dom = new \DOMDocument();
-        $loaded = $dom->loadXML($xml);
-        if (!$loaded) {
-            foreach (libxml_get_errors() as $err) {
-                $errors[] = trim($err->message) . ' (line ' . $err->line . ')';
+        if ($formCode === 'dppdp9' && DppoEpoForm::element($dom)?->tagName === 'DPPD10') {
+            $schemaPath = $this->resolveSchemaPath('dppd10');
+            if ($schemaPath === null || !is_file($schemaPath)) {
+                libxml_clear_errors();
+                libxml_use_internal_errors(false);
+                return ['status' => 'failed', 'errors' => ['Chybí schéma formuláře DPPD10.']];
             }
-            libxml_clear_errors();
-            libxml_use_internal_errors(false);
-            return ['status' => 'failed', 'errors' => $errors];
         }
-
         $valid = @$dom->schemaValidate($schemaPath);
         if (!$valid) {
             foreach (libxml_get_errors() as $err) {
@@ -85,6 +97,7 @@ final class XmlSchemaValidator
         // EPO2 verzi (starý MVP IncomeTaxBuilder generuje jen kostru — jeho XML
         // se archivuje se statusem validation, download i tak funguje).
         'dppdp9' => 'dppdp9_epo2.xsd',
+        'dppd10' => 'dppd10_epo2.xsd',
         'dpfdp7' => 'dpfdp7_epo2.xsd',
         // Vyúčtování daně ze závislé činnosti (§ 38j odst. 4 ZDP) a vyúčtování
         // daně vybírané srážkou. Pozor: srážková daň NENÍ „DPZ", ale vlastní

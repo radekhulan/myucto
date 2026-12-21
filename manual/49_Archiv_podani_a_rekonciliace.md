@@ -11,6 +11,13 @@ uložený v MyÚčtu není sám o sobě důkazem, že byl přijat finanční spr
 Související výpočty jsou popsány v kapitolách [Výkazy DPH](41_Vykazy_DPH.md),
 [Souhrnné hlášení](44_Souhrnne_hlaseni.md) a [Daň z příjmů](43_Dan_z_prijmu.md).
 
+V daňovém archivu rozbalte **Ověřit XML pro EPO** a vyberte jedno XML do 16 MiB. Limit počítá i s navýšením velikosti po převodu příloh do Base64.
+Server MyÚčta rozpozná písemnost a zkontroluje ji podle místního schématu XSD.
+Výsledek uvádí verzi, datum schématu a případné chyby s číslem řádku.
+Při neznámé písemnosti se kontrola neprovede. Soubor se nearchivuje a neodesílá
+Finanční správě. Úspěšná kontrola nezaručuje věcnou správnost, vhodnost pro
+dané období ani možnost sestavení nebo podání téže písemnosti v MyÚčtu.
+
 ## 49.1 Kdy to potřebujete
 
 - Máte vygenerované XML výkazu a chcete ho podat na Daňový portál.
@@ -552,7 +559,7 @@ formuláře EPO.
 
 ### 49.9.10 Rekonciliace proti skutečně podanému XML
 
-**DPPO.** U DPPO lze importovat podané **DPPDP9 XML** a porovnat je s výpočtem
+**DPPO.** U DPPO lze importovat podané **XML DPPDP9 nebo DPPD10** a porovnat je s výpočtem
 stejného roku. Systém nejprve tvrdě ověří rok a typ formuláře. Poté zobrazí rozdíly
 po řádcích, včetně částek, které vznikly ruční úpravou nebo odlišným zaokrouhlením.
 Importovaný soubor výpočet nepřepisuje, slouží jako nezávislý podklad k vysvětlení

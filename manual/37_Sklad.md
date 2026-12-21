@@ -1216,7 +1216,8 @@ rozlište podle skutečného původu rozdílů.
 
 - Nejprve posuďte průkaznost zničení, ztráty nebo odcizení. Při použití
   [§ 77 ZDPH](https://www.zakonyprolidi.cz/cs/2004-235#p77) ověřte den
-  zjištění, podklad rozhodnutí a příslušné období. U jednotlivých faktur
+  zjištění, podklad rozhodnutí a příslušné období. Liší-li se datum od protokolu,
+  zdůvodněte rozdíl. Berte v úvahu i den, kdy jste se o ztrátě měli a mohli dozvědět. U jednotlivých faktur
   ověřte množství v původní i základní jednotce a již použitý podíl.
   Při nejednoznačném původu zvolte **Náhradní metoda** jen s průkaznou
   kalkulací a odůvodněním. Uložte její podklady spolu s protokolem.
@@ -1238,13 +1239,21 @@ rozlište podle skutečného původu rozdílů.
   koruny ve výsledném XML. Při krácení prověřte původní rok, koeficient
   a roční vypořádání na řádcích 52 a 53. Již vypořádanou část nekráťte
   znovu. Viz [metodika GFŘ k § 77](https://financnisprava.gov.cz/assets/cs/prilohy/d-seznam-dani/Informace-par77_ZDPH.pdf#page=11).
+- Příklad krácení ve stejném roce bez dalších oprav. Za leden je na kráceném
+  ř. 46 daň 210 Kč a při 60 % na ř. 52 odpočet 126 Kč. V únoru chybí čtyři
+  z deseti kusů. Účetní zápis činí 50,40 Kč, krácený sloupec ř. 45 a 46
+  obsahuje −84 Kč a ř. 52 obsahuje −50 Kč. Při konečném koeficientu 100 %
+  vyjde ř. 53 jako (210 − 84) − (126 − 50) = 50 Kč. U samotného poměru
+  podle § 75 patří poměrná část do plného sloupce.
 - U plně nedaňového manka za 400 Kč s nedaňovým nákladem z vyrovnání
   odpočtu 84 Kč ověřte celkem 484 Kč. U části s náhradou doložte samostatné
   posouzení daňové uznatelnosti. Viz [stanovisko GFŘ ke KV 510](https://financnisprava.gov.cz/assets/cs/prilohy/d-prispevky-kv-kdp/zapis_KV_KDP_2018-01.pdf#page=5).
 - Získáte-li později důkaz o ztrátě po podání přiznání, použijte
   **Přezkoumat vyrovnání po podání**. Zaznamenejte den, důvod a podklad.
   Ověřte správný opravný postup, případné roční vypořádání a nezávisle
-  připravený účetní zápis. Zvolte **Připojit opravný zápis** a ověřte
+  připravený účetní zápis. Potvrďte, že doklady prokazují důvod obnovy
+  u všech dotčených zásob. Při částečném nálezu tuto volbu nepoužívejte.
+  Zvolte **Připojit opravný zápis** a ověřte
   rozdíl v dodatečném přiznání za původní období. Původní podání se zachová.
   Dodatečné přiznání zkontrolujte a podejte samostatně. Pozdější dobropis,
   změnu původního poměru, přechod mezi roky nebo starý zápis bez průkazného

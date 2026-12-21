@@ -6,6 +6,8 @@ namespace MyInvoice\Tests\Integration\Tax;
 
 use MyInvoice\Service\Tax\Return\DppoReturnCalculator;
 use MyInvoice\Service\Tax\Return\DppoXmlBuilder;
+use MyInvoice\Service\Tax\Return\TaxReturnException;
+use MyInvoice\Service\Tax\Return\TaxReturnReportBuilder;
 use MyInvoice\Service\Tax\TaxConstants;
 use MyInvoice\Service\Validation\XmlSchemaValidator;
 use PHPUnit\Framework\Attributes\Group;
@@ -41,6 +43,25 @@ final class DppoXmlBuilderXsdTest extends TestCase
         ];
     }
 
+    public function testFullAttachmentBudgetFitsInEncodedEpoFile(): void
+    {
+        $pdf = \MyInvoice\Service\Anonymization\PlaceholderFiles::pdf();
+        $xref = strpos($pdf, 'xref');
+        $limit = \MyInvoice\Service\Tax\Return\DppoStatementPdf::MAX_BYTES;
+        $newOffset = $limit - strlen($pdf) + $xref - (8 - strlen((string) $xref));
+        $pdf = substr($pdf, 0, $xref) . '%' . str_repeat('X', $newOffset - $xref - 2) . "\n"
+            . str_replace("startxref\n" . $xref, "startxref\n" . $newOffset, substr($pdf, $xref));
+        $metadata = \MyInvoice\Service\Tax\Return\DppoStatementPdf::inspect($pdf);
+        self::assertSame($limit, $metadata['bytes']);
+        $calc = (new DppoReturnCalculator())->compute(['vh' => 100000], [], TaxConstants::forYear(2026));
+        $xml = (new DppoXmlBuilder())->build($this->sampleSupplier(), 2026, $calc, [], [
+            'statement_notes_attachment' => \MyInvoice\Service\Tax\Return\DppoStatementPdf::attachment(2026, $pdf, $metadata),
+        ])['xml'];
+        self::assertGreaterThan($limit, strlen($xml));
+        self::assertSame('passed', \MyInvoice\Service\Epo\EpoSchemaCatalog::check($xml)['status']);
+        self::assertSame('D10', (new \MyInvoice\Service\Tax\Return\DppoEpoXmlParser())->parse($xml)['dokument']);
+    }
+
     private function buildXml(): array
     {
         $calc = (new DppoReturnCalculator())->compute(
@@ -60,6 +81,134 @@ final class DppoXmlBuilderXsdTest extends TestCase
             TaxConstants::forYear(2025)
         );
         return (new DppoXmlBuilder())->build($this->sampleSupplier(), 2025, $calc);
+    }
+
+    public function testNewAndHistoricalDeductionsUseTheirOwnRowsAndSchema(): void
+    {
+        foreach ([2025 => 5, 2026 => 7] as $year => $sum) {
+            $entries = [];
+            for ($n = 1; $n < $sum; $n++) {
+                $from = $year === 2026 ? sprintf('2026-%02d-01', $n) : (2021 + $n) . '-01-01';
+                $to = (new \DateTimeImmutable($from))->modify($year === 2026 ? 'last day of this month' : 'last day of december')->format('Y-m-d');
+                $entries[] = ['starts_on' => $from, 'ends_on' => $to, 'entitlement' => 6000,
+                    'applied' => 5000, 'remaining' => $n === $sum - 1 ? 1000 : 0];
+            }
+            $inputs = ['rnd_periods' => $entries, 'rnd_deduction' => count($entries) * 5000,
+                'education_periods' => [end($entries)], 'education_deduction' => 5000];
+            if ($year === 2026) {
+                $inputs['rnd_group'] = [['name' => 'Výzkum & vývoj', 'country' => 'cz', 'identifier' => '00012345', 'expenses' => 4000]];
+            }
+            $calc = (new DppoReturnCalculator())->compute(['vh' => 500000], $inputs, TaxConstants::forYear($year));
+            $meta = $year === 2026 ? ['zdobd_od' => '01.06.2026', 'zdobd_do' => '30.06.2026'] : [];
+            $result = (new DppoXmlBuilder())->build($this->sampleSupplier(), $year, $calc, $meta);
+            $xml = $result['xml'];
+            self::assertSame('passed', \MyInvoice\Service\Epo\EpoSchemaCatalog::check($xml)['status']);
+            $validator = new XmlSchemaValidator();
+            $code = $year === 2026 ? 'dppd10' : 'dppdp9';
+            self::assertSame($code, $result['epo_form_code']);
+            foreach (array_unique(['dppdp9', $code]) as $schema) {
+                $validation = $validator->validate($xml, $schema);
+                self::assertSame('passed', $validation['status'], implode("\n", $validation['errors']));
+            }
+            self::assertStringContainsString('pr1f_sl_4_r' . $sum . '="' . count($entries) * 5000 . '"', $xml);
+            self::assertStringContainsString('pr1fc_sl_4_r' . $sum . '="5000"', $xml);
+            self::assertStringContainsString('pr1f_sl_5_r' . $sum . '="1000"', $xml);
+            if ($year === 2026) {
+                self::assertStringContainsString('ovlos_ic="00012345"', $xml);
+                self::assertStringContainsString('ovlos_nazev="Výzkum &amp; vývoj"', $xml);
+                self::assertStringContainsString('ovlos_castka="4000"', $xml);
+                self::assertStringContainsString('ovlos_stat="CZ"', $xml);
+                self::assertSame('failed', $validator->validate(str_replace('dokument="D10"', 'dokument="DP9"', $xml), 'dppdp9')['status']);
+            } else {
+                self::assertStringNotContainsString('VetaJA', $xml);
+                self::assertSame('failed', $validator->validate($xml, 'dppd10')['status']);
+            }
+        }
+    }
+
+    public function testDeductionTableCannotOverstateClaimAfterTaxBaseCap(): void
+    {
+        $inputs = ['rnd_periods' => [['starts_on' => '2026-01-01', 'ends_on' => '2026-12-31',
+            'entitlement' => 6000, 'applied' => 5000]], 'rnd_deduction' => 5000];
+        $calc = (new DppoReturnCalculator())->compute(['vh' => 3000], $inputs, TaxConstants::forYear(2026));
+        $this->expectException(\MyInvoice\Service\Tax\Return\TaxReturnException::class);
+        $this->expectExceptionMessage('ř. 242');
+        (new DppoXmlBuilder())->build($this->sampleSupplier(), 2026, $calc);
+    }
+
+    public function testLimitedPartnershipAppendixReconcilesLossDonationsAndEntitlements(): void
+    {
+        $period = ['starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'];
+        $calc = (new DppoReturnCalculator())->compute(
+            ['vh' => -100000, 'partnership' => 'ks'],
+            [
+                'general_partner_share_pct' => 40,
+                'donations' => 10000,
+                'education_periods' => [$period + ['entitlement' => 3000]],
+                'rnd_periods' => [$period + ['entitlement' => 6000]],
+                'disabled_employees_avg' => 0.6,
+                'partner_education' => 2000,
+                'partner_rnd' => 4000,
+                'partner_credits' => 7200,
+            ],
+            TaxConstants::forYear(2026),
+        );
+        $supplier = array_replace($this->sampleSupplier(), ['company_name' => 'Ukázková firma k.s.', 'legal_form' => '113']);
+        $xml = (new DppoXmlBuilder())->build($supplier, 2026, $calc)['xml'];
+        $validation = (new XmlSchemaValidator())->validate($xml, 'dppd10');
+        self::assertSame('passed', $validation['status'], implode("\n", $validation['errors']));
+        $form = new \DOMDocument();
+        self::assertTrue($form->loadXML($xml));
+        $appendix = $form->getElementsByTagName('VetaQ')->item(0);
+        self::assertInstanceOf(\DOMElement::class, $appendix);
+        foreach ([1 => [-40000, -60000, -100000], 3 => [2000, 3000, 5000], 4 => [4000, 6000, 10000],
+            5 => [4000, 6000, 10000], 7 => [7200, 10800, 18000]] as $row => $values) {
+            foreach ($values as $index => $expected) {
+                $column = $index + 2;
+                self::assertSame((string) $expected, $appendix->getAttribute("pr1j_sl_{$column}_r{$row}"));
+            }
+        }
+        $tableF = $form->getElementsByTagName('VetaJ')->item(0);
+        self::assertSame('3000', $tableF?->getAttribute('pr1fc_sl_2_r1'));
+        self::assertSame('6000', $tableF?->getAttribute('pr1f_sl_2_r1'));
+        self::assertSame('0', $tableF?->getAttribute('pr1f_sl_4_r7'));
+        self::assertSame('6000', $form->getElementsByTagName('VetaL')->item(0)?->getAttribute('pr1g_1'));
+        self::assertSame('10800', $form->getElementsByTagName('VetaM')->item(0)?->getAttribute('kc_dpp_f4'));
+        self::assertSame(0.0, $calc['summary']['credits']);
+        $report = (new TaxReturnReportBuilder())->build(['type' => 'po', 'year' => 2026, 'form_code' => 'dppd10', 'xml' => $xml]);
+        self::assertStringContainsString('přílohu č. 4 (rozdělení položek komanditní společnosti)', implode(' ', $report['notes']));
+
+        unset($calc['deductions']['partner_education']);
+        $incomplete = (new DppoXmlBuilder())->build($supplier, 2026, $calc);
+        self::assertStringContainsString('pr1j_sl_3_r3="3000"', $incomplete['xml']);
+        self::assertStringNotContainsString('pr1j_sl_2_r3=', $incomplete['xml']);
+        self::assertContains('V příloze č. 4 k.s. doplňte podíl komplementářů na ř. 3, včetně případné nuly.', $incomplete['warnings']);
+    }
+
+    public function testDeductionGroupRejectsExpiredCountryCode(): void
+    {
+        $calc = (new DppoReturnCalculator())->compute(
+            ['vh' => 500000],
+            ['rnd_group' => [['name' => 'Ovládající osoba', 'country' => 'AN', 'expenses' => 4000]]],
+            TaxConstants::forYear(2026),
+        );
+        $this->expectException(TaxReturnException::class);
+        $this->expectExceptionMessage('podle číselníku zemí EPO');
+        (new DppoXmlBuilder())->build($this->sampleSupplier(), 2026, $calc);
+    }
+
+    public function testDeductionGroupRejectsDuplicateControllerByNameAndCountry(): void
+    {
+        $this->expectException(TaxReturnException::class);
+        $this->expectExceptionMessage('Ovládající osoba je uvedena vícekrát.');
+        (new DppoReturnCalculator())->compute(
+            ['vh' => 500000],
+            ['rnd_group' => [
+                ['name' => 'Ovládající osoba', 'country' => 'CZ', 'identifier' => '00012345', 'expenses' => 4000],
+                ['name' => ' ovládající  osoba ', 'country' => 'cz', 'identifier' => '00012346', 'expenses' => 5000],
+            ]],
+            TaxConstants::forYear(2026),
+        );
     }
 
     public function testStructure(): void

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Stock;
 
 use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\VatCoefficientRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Accounting\Vat\VatClearingService;
@@ -23,6 +24,20 @@ use MyInvoice\Service\Tax\Return\NonDeductibleCostsService;
 
 final class StockTaxNativeRegressionTest extends StockTestCase
 {
+    public function testLegacyDeadlineUsesTheFiledPeriodAtPurchase(): void
+    {
+        [$supplier] = $this->company();
+        $vat = $this->container->get(\MyInvoice\Service\Stock\Tax\StockTaxVat::class);
+        self::assertSame('2027-04-30', $vat->deductionLimit($supplier, '2024-04-04'));
+        $submissions = $this->container->get(\MyInvoice\Repository\TaxSubmissionRepository::class);
+        $id = $submissions->archive($supplier, 'dphdp3', 2024, null, 2, '<Pisemnost><DPHDP3/></Pisemnost>', [], 'passed', [], $this->userId);
+        $submissions->markSubmitted($id, $supplier, '2024-07-20 12:00:00', 'EPO-Q2', $this->userId);
+        self::assertSame('2027-06-30', $vat->deductionLimit($supplier, '2024-04-04'));
+        self::assertSame('2027-02-28', $vat->deductionLimit($supplier, '2024-02-29'));
+        self::assertSame('2027-12-31', $vat->deductionLimit($supplier, '2025-01-01'));
+        self::assertSame('2028-12-31', $vat->deductionLimit($supplier, '2026-03-01'));
+    }
+
     public function testFullDeductionForFourOriginalUnitsBooksTheirOriginalVat(): void
     {
         [$supplier, $warehouse, $item] = $this->company();
@@ -67,8 +82,12 @@ final class StockTaxNativeRegressionTest extends StockTestCase
         $this->approveVat($supplier, $issue, $line, '4', '4', '50.40');
         $february = $builder->build($supplier, 2099, 2);
         $resultXml = new \SimpleXMLElement($february['xml']);
+        self::assertSame('-84', (string) $resultXml->DPHDP3->Veta4['odp_rezim']);
+        self::assertSame('-84', (string) $resultXml->DPHDP3->Veta4['odp_sum_kr']);
+        self::assertSame('-50', (string) $resultXml->DPHDP3->Veta6['odp_zocelk']);
+        self::assertSame('50', (string) $resultXml->DPHDP3->Veta6['dano_da']);
         $clearing = $this->container->get(VatClearingService::class)->preview($supplier, 2099, 2, 'monthly');
-        self::assertSame(['correction' => '-50.40', 'row45Full' => '-50', 'row52' => '', 'settlement' => 50.4], [
+        self::assertSame(['correction' => '-50.40', 'row45Full' => '', 'row52' => '-50', 'settlement' => 50.4], [
             'correction' => $this->correction($supplier)['amount'],
             'row45Full' => (string) $resultXml->DPHDP3->Veta4['odp_rez_nar'],
             'row52' => (string) $resultXml->DPHDP3->Veta5['odp_uprav_kf'],
@@ -212,8 +231,9 @@ final class StockTaxNativeRegressionTest extends StockTestCase
         $this->db->pdo()->prepare('UPDATE purchase_invoice_items SET total_vat=900 WHERE id=?')->execute([$line]);
         $submissions->archive($supplier, 'dphdp3', 2099, 1, null, $original['xml'], [], 'passed', [], $this->userId, 'O', 'downloaded');
 
-        $ledger = $this->container->get(VatLedgerService::class);
-        self::assertSame($final === 50 ? 8.4 : -33.6, $ledger->stockSection77AnnualDifference($supplier, 2099, $final));
+        $february = new \SimpleXMLElement($builder->build($supplier, 2099, 2)['xml']);
+        self::assertSame('-84', (string) $february->DPHDP3->Veta4['odp_rezim']);
+        self::assertSame('-50', (string) $february->DPHDP3->Veta5['odp_uprav_kf']);
         self::assertSame('-50.40', $this->correction($supplier)['amount']);
         $december = new \SimpleXMLElement($builder->build($supplier, 2099, 12)['xml']);
         self::assertSame((string) $final, (string) $december->DPHDP3->Veta5['koef_p20_vypor']);
@@ -268,6 +288,9 @@ final class StockTaxNativeRegressionTest extends StockTestCase
         $issue = $this->issue($supplier, $warehouse, $item, 'shortage', '4');
         $this->approveVat($supplier, $issue, $line, '4', '4', '25.20');
         self::assertSame('-25.20', $this->correction($supplier)['amount']);
+        $xml = $this->container->get(DphPriznaniBuilder::class)->build($supplier, 2099, 2)['xml'];
+        self::assertStringContainsString('odp_rezim="-50"', $xml);
+        self::assertStringContainsString('odp_uprav_kf="-25"', $xml);
     }
 
     public function testLossUsesDeductionAfterSection74bAndActiveCreditNote(): void
@@ -313,6 +336,184 @@ final class StockTaxNativeRegressionTest extends StockTestCase
         self::assertSame([['purchase_invoice_id' => (int) $invoice, 'credit_invoice_id' => $credit, 'claim_on' => '2099-11-01',
             'deduction_vat' => -21.0]], $after['vat_followup']);
 
+    }
+
+    public function testSettledRestorationUsesFinalPercentOnceOnAmendedReducedColumn(): void
+    {
+        [$supplier, $warehouse, $item] = $this->company();
+        $line = $this->original($supplier, $item, 'reduced');
+        $repo = $this->container->get(\MyInvoice\Repository\VatCoefficientRepository::class);
+        $repo->setProvisionalPercent($supplier, 2099, 60);
+        $issue = $this->issue($supplier, $warehouse, $item, 'shortage', '4');
+        $this->approveVat($supplier, $issue, $line, '4', '4', '50.40');
+        $builder = $this->container->get(DphPriznaniBuilder::class);
+        $original = $builder->build($supplier, 2099, 2);
+        $submissions = $this->container->get(\MyInvoice\Repository\TaxSubmissionRepository::class);
+        $id = $submissions->archive($supplier, 'dphdp3', 2099, 2, null, $original['xml'], $original['summary'], 'passed', [], $this->userId);
+        $submissions->markSubmitted($id, $supplier, '2099-03-20 12:00:00', 'EPO-2099', $this->userId);
+        $repo->settleYear($supplier, 2099, 100, 10, 10, $this->userId);
+        $assessment = $this->container->get(StockTaxAssessmentService::class)->document($supplier, (int) $issue['id'])['history'][0];
+        $review = $this->container->get(\MyInvoice\Service\Stock\Tax\StockTaxVatReview::class);
+        $reviewId = $review->record($supplier, (int) $assessment['id'], [
+            'reviewed_on' => '2099-04-04', 'reason' => 'Později doloženo potvrzením', 'evidence_ref' => 'DOKLAD-01',
+        ], $this->userId);
+        self::assertSame('-50.40', $this->correction($supplier)['amount']);
+        $posting = $this->container->get(PostingService::class);
+        $journal = $posting->postDocument($supplier, 'manual', null, [
+            ['account_code' => '343', 'side' => 'debit', 'amount' => '84.00'],
+            ['account_code' => '549', 'side' => 'credit', 'amount' => '84.00'],
+        ], ['entry_date' => '2099-04-04', 'posted_by' => $this->userId, 'user_id' => $this->userId]);
+        self::assertSame($reviewId, $review->record($supplier, (int) $assessment['id'], ['journal_entry_id' => $journal], $this->userId));
+        self::assertSame($original['xml'], $submissions->find($id, $supplier)['xml_content']);
+        $diff = $builder->build($supplier, 2099, 2, variant: 'dodatecne', dZjist: '2099-04-04', reason: 'Později doloženo')['xml'];
+        $xml = (new \SimpleXMLElement($diff))->DPHDP3;
+        self::assertSame('', (string) $xml->Veta4['odp_rez_nar']);
+        self::assertSame('84', (string) $xml->Veta4['odp_rezim']);
+        self::assertSame('84', (string) $xml->Veta4['odp_sum_kr']);
+        self::assertSame('100', (string) $xml->Veta5['koef_p20_nov']);
+        self::assertSame('84', (string) $xml->Veta5['odp_uprav_kf']);
+        self::assertSame('', (string) $xml->Veta5['vypor_odp']);
+        self::assertSame('84', (string) $xml->Veta6['odp_zocelk']);
+        self::assertSame('-84', (string) $xml->Veta6['dano']);
+        $next = $submissions->archive($supplier, 'dphdp3', 2099, 2, null, $diff, ['reference_submission_id' => $id], 'passed', [], $this->userId, 'D');
+        $submissions->markSubmitted($next, $supplier, '2099-04-20 12:00:00', 'EPO-D', $this->userId);
+        $this->expectException(\MyInvoice\Service\Accounting\PostingException::class);
+        $this->expectExceptionMessage('Dodatečné přiznání nemá co vykázat');
+        $builder->build($supplier, 2099, 2, variant: 'dodatecne', dZjist: '2099-04-22', reason: 'Bez změny');
+    }
+
+    /** Obnova odpočtu 84 Kč a nová vystavená faktura v jednom dodatečném přiznání vypořádaného roku. */
+    #[DataProvider('settledYearSources')]
+    public function testSettledRestorationWithOutputChangeUsesFinalPercent(bool $filedDecember): void
+    {
+        [$supplier, $issue] = $this->reducedLoss();
+        $this->file($supplier, 1);
+        $this->file($supplier, 2);
+        if ($filedDecember) {
+            $this->file($supplier, 12);
+        } else {
+            $this->container->get(VatCoefficientRepository::class)->settleYear($supplier, 2099, 100, 10, 10, $this->userId);
+        }
+        $this->restoreDeduction($supplier, $issue);
+        $this->issuedInvoice($supplier, '2099-02-10', 1000);
+
+        $result = $this->amendment($supplier, 2);
+        $xml = (new \SimpleXMLElement($result['xml']))->DPHDP3;
+        self::assertSame('210', (string) $xml->Veta1['dan23']);
+        self::assertSame('100', (string) $xml->Veta5['koef_p20_nov']);
+        self::assertSame('84', (string) $xml->Veta5['odp_uprav_kf']);
+        self::assertSame('84', (string) $xml->Veta6['odp_zocelk']);
+        self::assertSame('126', (string) $xml->Veta6['dano']);
+        self::assertStringNotContainsString('ř. 52 ověřte', implode(' ', $result['warnings']));
+    }
+
+    public static function settledYearSources(): array
+    {
+        return ['evidence koeficientů' => [false], 'podaný prosinec' => [true]];
+    }
+
+    public function testSecondAmendmentWithOutputOnlyDoesNotRepeatReducedDeduction(): void
+    {
+        [$supplier, $issue] = $this->reducedLoss();
+        $original = $this->file($supplier, 2);
+        $this->container->get(VatCoefficientRepository::class)->settleYear($supplier, 2099, 100, 10, 10, $this->userId);
+        $this->restoreDeduction($supplier, $issue);
+        $first = $this->amendment($supplier, 2);
+        self::assertStringContainsString('odp_uprav_kf="84"', $first['xml']);
+        $this->file($supplier, 2, $first, $original);
+
+        $this->issuedInvoice($supplier, '2099-02-10', 1000);
+        $xml = (new \SimpleXMLElement($this->amendment($supplier, 2)['xml']))->DPHDP3;
+        self::assertCount(0, $xml->Veta5);
+        self::assertSame('0', (string) $xml->Veta6['odp_zocelk']);
+        self::assertSame('210', (string) $xml->Veta6['dano']);
+    }
+
+    /** § 76 odst. 9: oprava výstupů změní koeficient, roční nárok se dorovná v posledním období. */
+    public function testOutputChangeAffectingCoefficientIsReportedAndSettledInLastPeriod(): void
+    {
+        [$supplier] = $this->reducedLoss();
+        $this->issuedInvoice($supplier, '2099-01-20', 6000);
+        $total = 0;
+        $ids = [];
+        foreach (range(1, 12) as $month) {
+            $filed = $this->container->get(DphPriznaniBuilder::class)->build($supplier, 2099, $month);
+            $total += (int) (new \SimpleXMLElement($filed['xml']))->DPHDP3->Veta6['odp_zocelk'];
+            $ids[$month] = $this->file($supplier, $month, $filed);
+        }
+        self::assertSame(126, $total);
+
+        $this->issuedInvoice($supplier, '2099-02-10', 4000, '3');
+        $february = $this->amendment($supplier, 2);
+        $xml = (new \SimpleXMLElement($february['xml']))->DPHDP3;
+        self::assertSame('4000', (string) $xml->Veta5['plnosv_kf']);
+        self::assertSame('', (string) $xml->Veta5['odp_uprav_kf']);
+        self::assertStringContainsString('z 100 % na 60 %', implode(' ', $february['warnings']));
+        $this->file($supplier, 2, $february, $ids[2]);
+
+        $december = (new \SimpleXMLElement($this->amendment($supplier, 12)['xml']))->DPHDP3;
+        self::assertSame('60', (string) $december->Veta5['koef_p20_vypor']);
+        self::assertSame('-50', (string) $december->Veta6['odp_zocelk']);
+        self::assertSame((int) round(126 * 0.6), $total + (int) $xml->Veta6['odp_zocelk'] + (int) $december->Veta6['odp_zocelk']);
+    }
+
+    /** Ztráta i obnova v posledním období: ř. 52 a 53 dohromady dají roční nárok novým koeficientem. */
+    public function testLastPeriodAmendmentRebalancesAnnualSettlement(): void
+    {
+        [$supplier, $issue] = $this->reducedLoss('2099-12-04');
+        $this->issuedInvoice($supplier, '2099-01-20', 6000);
+        $january = $this->container->get(DphPriznaniBuilder::class)->build($supplier, 2099, 1);
+        $this->file($supplier, 1, $january);
+        $this->file($supplier, 12);
+        $this->restoreDeduction($supplier, $issue, '2099-12-20');
+        $this->issuedInvoice($supplier, '2099-12-10', 4000, '3');
+
+        $xml = (new \SimpleXMLElement($this->amendment($supplier, 12)['xml']))->DPHDP3;
+        self::assertSame('4000', (string) $xml->Veta5['plnosv_kf']);
+        self::assertSame('60', (string) $xml->Veta5['koef_p20_vypor']);
+        self::assertSame((int) $xml->Veta6['odp_zocelk'], (int) $xml->Veta5['odp_uprav_kf'] + (int) $xml->Veta5['vypor_odp']);
+        // Podáno 126 v lednu a 0 v prosinci (−50 na ř. 52, +50 na ř. 53), nárok za rok je 210 × 60 % = 126.
+        self::assertSame('0', (string) $xml->Veta6['odp_zocelk']);
+    }
+
+    public function testMethodBMonthWithNegativeReducedDeductionAppliesCoefficient(): void
+    {
+        $supplier = $this->createSupplier('double_entry');
+        $this->container->get(VatCoefficientRepository::class)->setProvisionalPercent($supplier, 2099, 40);
+        $this->original($supplier, $this->item($supplier, 'B-NAKUP'), 'reduced');
+        $credit = $this->original($supplier, $this->item($supplier, 'B-DOBROPIS'), 'reduced');
+        $this->db->pdo()->prepare("UPDATE purchase_invoice_items i JOIN purchase_invoices p ON p.id=i.purchase_invoice_id
+            SET i.total_without_vat=-500,i.total_vat=-105,i.total_with_vat=-605,p.issue_date='2099-02-10',p.tax_date='2099-02-10',
+                p.received_at='2099-02-10',p.document_kind='credit_note' WHERE i.id=?")->execute([$credit]);
+        $this->issuedInvoice($supplier, '2099-01-20', 6000);
+        $this->issuedInvoice($supplier, '2099-03-20', 4000, '3');
+
+        $builder = $this->container->get(DphPriznaniBuilder::class);
+        $february = (new \SimpleXMLElement($builder->build($supplier, 2099, 2)['xml']))->DPHDP3;
+        self::assertSame('-105', (string) $february->Veta4['odp_sum_kr']);
+        self::assertSame('-42', (string) $february->Veta5['odp_uprav_kf']);
+        self::assertSame('-42', (string) $february->Veta6['odp_zocelk']);
+        $deduction = 0;
+        foreach (range(1, 12) as $month) {
+            $deduction += (int) (new \SimpleXMLElement($builder->build($supplier, 2099, $month)['xml']))->DPHDP3->Veta6['odp_zocelk'];
+        }
+        self::assertSame((int) round((210 - 105) * 0.6), $deduction);
+    }
+
+    public function testQuarterlyLossCancelsEntireReducedPurchaseBeforeRounding(): void
+    {
+        [$supplier, $warehouse, $item] = $this->company();
+        $line = $this->original($supplier, $item, 'reduced');
+        $this->container->get(\MyInvoice\Repository\VatCoefficientRepository::class)->setProvisionalPercent($supplier, 2099, 60);
+        $issue = $this->issue($supplier, $warehouse, $item, 'shortage', '10');
+        $this->approveVat($supplier, $issue, $line, '10', '10', '126.00');
+        $builder = $this->container->get(DphPriznaniBuilder::class);
+        $first = (new \SimpleXMLElement($builder->build($supplier, 2099, 3, 'quarterly')['xml']))->DPHDP3;
+        self::assertSame('-210', (string) $first->Veta4['odp_rezim']);
+        self::assertSame(0, (int) $first->Veta4['odp_sum_kr']);
+        self::assertSame('0', (string) $first->Veta6['odp_zocelk']);
+        $last = (new \SimpleXMLElement($builder->build($supplier, 2099, 12, 'quarterly')['xml']))->DPHDP3;
+        self::assertSame('0', (string) $last->Veta5['vypor_odp']);
     }
 
     public function testLaterEvidencePreparesAmendmentToOriginalFiledPeriod(): void
@@ -456,7 +657,7 @@ final class StockTaxNativeRegressionTest extends StockTestCase
         $this->approveVat($supplier, $issue, $line, '4', '4', '50.40');
         self::assertSame('-50.40', $this->correction($supplier)['amount']);
         $december = new \SimpleXMLElement($builder->build($supplier, 2099, 12)['xml']);
-        self::assertSame('50', (string) $december->DPHDP3->Veta5['vypor_odp']);
+        self::assertSame('67', (string) $december->DPHDP3->Veta5['vypor_odp']);
     }
 
     public function testSettledSourceYearDeterminesAmountDespiteLaterYearCoefficient(): void
@@ -632,5 +833,61 @@ final class StockTaxNativeRegressionTest extends StockTestCase
     private function correction(int $supplier): array
     {
         return $this->container->get(VatLedgerService::class)->stockSection77Corrections($supplier, '2099-02-01', '2099-02-28')[0];
+    }
+
+    /** @return array{int, array<string,mixed>} firma se zálohovým koeficientem 60 % a ztrátou 4 z 10 kusů */
+    private function reducedLoss(string $vatDate = '2099-02-04'): array
+    {
+        [$supplier, $warehouse, $item] = $this->company();
+        $line = $this->original($supplier, $item, 'reduced');
+        $this->container->get(VatCoefficientRepository::class)->setProvisionalPercent($supplier, 2099, 60);
+        $issue = $this->issue($supplier, $warehouse, $item, 'shortage', '4');
+        $this->approveVat($supplier, $issue, $line, '4', '4', '50.40', vatDate: $vatDate);
+        return [$supplier, $issue];
+    }
+
+    private function restoreDeduction(int $supplier, array $issue, string $date = '2099-04-04'): void
+    {
+        $assessment = $this->container->get(StockTaxAssessmentService::class)->document($supplier, (int) $issue['id'])['history'][0];
+        $review = $this->container->get(\MyInvoice\Service\Stock\Tax\StockTaxVatReview::class);
+        $review->record($supplier, (int) $assessment['id'], [
+            'reviewed_on' => $date, 'reason' => 'Později doloženo potvrzením', 'evidence_ref' => 'DOKLAD-01',
+        ], $this->userId);
+        $journal = $this->container->get(PostingService::class)->postDocument($supplier, 'manual', null, [
+            ['account_code' => '343', 'side' => 'debit', 'amount' => '84.00'],
+            ['account_code' => '549', 'side' => 'credit', 'amount' => '84.00'],
+        ], ['entry_date' => $date, 'posted_by' => $this->userId, 'user_id' => $this->userId]);
+        $review->record($supplier, (int) $assessment['id'], ['journal_entry_id' => $journal], $this->userId);
+    }
+
+    /** Vystavená faktura na ř. 1, s kódem `3` osvobozená na ř. 50. */
+    private function issuedInvoice(int $supplier, string $date, float $base, string $code = '1'): void
+    {
+        $id = $this->invoiceDraft($supplier, $this->client($supplier), 'invoice',
+            ['issue_date' => $date, 'due_date' => $date, 'varsymbol' => str_replace('-', '', $date) . $code]);
+        $line = $this->invoiceItem($id, null, null, '1', $base);
+        $vat = $code === '1' ? round($base * 0.21, 2) : 0.0;
+        $this->db->pdo()->prepare('UPDATE invoice_items SET vat_classification_code=?,vat_rate_snapshot=?,total_vat=?,total_with_vat=? WHERE id=?')
+            ->execute([$code, $vat > 0 ? 21 : 0, $vat, $base + $vat, $line]);
+        $this->db->pdo()->prepare("UPDATE invoices SET status='issued',total_without_vat=?,total_vat=?,total_with_vat=? WHERE id=?")
+            ->execute([$base, $vat, $base + $vat, $id]);
+    }
+
+    private function amendment(int $supplier, int $month): array
+    {
+        return $this->container->get(DphPriznaniBuilder::class)
+            ->build($supplier, 2099, $month, variant: 'dodatecne', dZjist: '2100-02-04', reason: 'Oprava údajů');
+    }
+
+    /** Archivuje a označí za podané; s `$reference` jako dodatečné. */
+    private function file(int $supplier, int $month, ?array $return = null, ?int $reference = null): int
+    {
+        $return ??= $this->container->get(DphPriznaniBuilder::class)->build($supplier, 2099, $month);
+        $submissions = $this->container->get(\MyInvoice\Repository\TaxSubmissionRepository::class);
+        $id = $submissions->archive($supplier, 'dphdp3', 2099, $month, null, $return['xml'], $return['summary'], 'passed', [],
+            $this->userId, $reference === null ? 'B' : 'D');
+        $submissions->markSubmitted($id, $supplier, $reference === null ? sprintf('2099-%02d-28 12:00:00', $month) : '2100-02-20 12:00:00',
+            'EPO-' . $id, $this->userId);
+        return $id;
     }
 }

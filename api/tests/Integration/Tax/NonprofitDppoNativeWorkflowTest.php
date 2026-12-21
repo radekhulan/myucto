@@ -14,10 +14,21 @@ final class NonprofitDppoNativeWorkflowTest extends TestCase
     private NonprofitDppoDataProviderTest $fixture;private Connection $db;private \DI\Container $container;private int $supplier;private int $period;private int $actor;
     protected function setUp():void
     {
+        $this->prepareWorkflow();
+    }
+
+    private function prepareWorkflow(string $formCode = 'dppdp9'): void
+    {
         $this->fixture=new NonprofitDppoDataProviderTest('testCanonicalJ6AndNativeStatementsUseTrueFiscalInterval');(new \ReflectionMethod($this->fixture,'setUp'))->invoke($this->fixture);
         foreach(['db','container','supplier','period','actor']as$key)$this->$key=(new \ReflectionProperty($this->fixture,$key))->getValue($this->fixture);
-        $this->invoke('profile');$this->invoke('post','602','800000.00');$this->invoke('confirm');
-        \MyInvoice\Tests\Support\NonprofitDppoAcceptanceFixture::accept($this->db,$this->supplier,$this->actor);
+        $entryDate = '2025-08-01';
+        if ($formCode === 'dppd10') {
+            $this->db->pdo()->prepare("UPDATE accounting_periods SET starts_on='2026-01-01', ends_on='2026-12-31' WHERE id=?")
+                ->execute([$this->period]);
+            $entryDate = '2026-08-01';
+        }
+        $this->invoke('profile');$this->invoke('post','602','800000.00',$entryDate);$this->invoke('confirm');
+        \MyInvoice\Tests\Support\NonprofitDppoAcceptanceFixture::accept($this->db,$this->supplier,$this->actor,$formCode);
         $notes=$this->container->get(\MyInvoice\Service\Accounting\Reports\StatementNotesService::class);$read=$notes->build($this->supplier,$this->period);foreach($read['sections']as$section)$notes->saveSection($this->supplier,2026,$section['key'],'Synthetic reviewed statutory disclosure',$this->actor);
     }
     protected function tearDown():void

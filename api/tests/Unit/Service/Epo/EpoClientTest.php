@@ -96,7 +96,7 @@ final class EpoClientTest extends TestCase
             new Response(
                 200,
                 ['Content-Type' => 'application/xml'],
-                '<Odpoved><Url>https://adisspr.mfcr.cz/dpr/idpr_epo/epo2/formular?x=form</Url></Odpoved>',
+                '<Odpoved><Url>https://mojedane.gov.cz/dpr/idpr_epo/epo2/formular?x=form</Url></Odpoved>',
             ),
         ]));
         $handler->push(Middleware::history($history));
@@ -109,11 +109,11 @@ final class EpoClientTest extends TestCase
 
         self::assertSame('production', $client->environment());
         self::assertSame(
-            'https://adisspr.mfcr.cz/dpr/epo_podani?otevriFormular=1',
+            'https://mojedane.gov.cz/dpr/epo_podani?otevriFormular=1',
             (string) $history[0]['request']->getUri(),
         );
         self::assertSame(
-            'https://adisspr.mfcr.cz/dpr/idpr_epo/epo2/formular?x=form',
+            'https://mojedane.gov.cz/dpr/idpr_epo/epo2/formular?x=form',
             $result['url'],
         );
     }

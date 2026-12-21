@@ -18,6 +18,7 @@ const acceptance = ref<AcceptanceState | null>(null)
 const busy = ref(false), error = ref(''), notice = ref(''), uncertain = ref(false), acknowledged = ref(false), mode = ref<'profile' | 'use' | 'reverse'>('profile')
 const kind = ref<LegalKind | ''>(''), entity = ref(''), nonbusiness = ref(false), legalBasis = ref(''), evidence = ref(''), reason = ref('')
 const sourceId = ref(0), costId = ref(0), purpose = ref(''), amount = ref(''), eventId = ref(0), useEvidence = ref(''), reverseReason = ref(''), plan = ref<SavingPlan | null>(null)
+const activityConfirmed = ref(false), activityReason = ref('')
 const acceptanceConfirmed = ref(false), acceptanceReference = ref(''), acceptanceReason = ref('')
 type Pending = { kind: 'profile'; supplier: number; period: number; body: LegalConfirm } | { kind: 'use'; supplier: number; source: number; body: SavingConfirm } | { kind: 'reverse'; supplier: number; source: number; event: number; body: SavingReverseConfirm }
 const pending = ref<Pending | null>(null)
@@ -37,6 +38,13 @@ function followLink(next: number | undefined) {
 watch(() => props.initialPeriod, followLink)
 const source = computed(() => savings.value?.sources.find(s => s.source.id === sourceId.value))
 const cost = computed(() => source.value?.eligible_costs.find(c => c.cost_line_id === costId.value))
+// Úspora se použije nebo dodaní v období, které začíná dnem po konci období snížení (i zkráceném).
+const nextPeriodMissing = computed(() => {
+  if (!selectedPeriod.value) return false
+  const start = new Date(`${selectedPeriod.value.ends_on}T00:00:00Z`)
+  start.setUTCDate(start.getUTCDate() + 1)
+  return !periods.value.some(p => p.starts_on === start.toISOString().slice(0, 10))
+})
 const reversible = computed(() => source.value?.events.filter(e => e.operation === 'use' && !source.value?.events.some(r => r.operation === 'reverse_use' && r.original_id === e.id)) || [])
 const profileWritable = computed(() => props.canManage && legal.value?.capabilities.can_confirm === true)
 const savingsWritable = computed(() => props.canManage && savings.value?.capabilities.can_confirm === true)
@@ -48,12 +56,13 @@ function canLoadNative(c: Capabilities) { return c.native_dppo === true && (c.ca
 function canFinalize(c: Capabilities) { return c.operations?.finalize ? c.operations.finalize.allowed === true : true }
 function money(cents: string | number) { return new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK' }).format(Number(cents) / 100) }
 function kc(value: number) { return new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK' }).format(value) }
+function dateLabel(iso: string) { return new Intl.DateTimeFormat(locale.value, { timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`)) }
 function cents(value: string): string | null { const m = /^(\d+)(?:[,.](\d{1,2}))?$/.exec(value.trim()); if (!m) return null; const n = BigInt(m[1]!) * 100n + BigInt((m[2] || '').padEnd(2, '0')); return n > 0n ? String(n) : null }
 function message(e: unknown) { const r = (e as { response?: { status?: number; data?: { error?: { message?: string } } } }).response; return r?.data?.error?.message || (r?.status === 409 ? t('nonprofitDppo.stale') : t('nonprofitDppo.error')) }
 function resetReview() { revision++; if (uncertain.value) return; pending.value = null; plan.value = null; acknowledged.value = false }
-watch([kind, entity, nonbusiness, legalBasis, evidence, reason, sourceId, costId, purpose, amount, eventId, useEvidence, reverseReason, mode], resetReview, { flush: 'sync' })
+watch([kind, entity, nonbusiness, legalBasis, evidence, reason, sourceId, costId, purpose, amount, eventId, useEvidence, activityConfirmed, activityReason, reverseReason, mode], resetReview, { flush: 'sync' })
 watch(sourceId, () => { costId.value = 0; eventId.value = 0; purpose.value = ''; amount.value = '' })
-watch(costId, () => { purpose.value = '' })
+watch(costId, () => { purpose.value = ''; activityConfirmed.value = false; activityReason.value = '' })
 onBeforeUnmount(() => { alive = false; generation++ })
 function current(ticket: number, supplier: number) { return alive && ticket === generation && supplier === props.supplier }
 async function loadNativeIfReady(ticket: number, supplier: number) {
@@ -62,9 +71,14 @@ async function loadNativeIfReady(ticket: number, supplier: number) {
  if (current(ticket, supplier)) native.value = result
 }
 async function loadProfile() {
- const supplier = props.supplier, selected = period.value, ticket = ++generation; legal.value = null; native.value = null; resetReview(); if (!selected) return
+ const supplier = props.supplier, selected = period.value, ticket = ++generation; legal.value = null; native.value = null; resetReview()
+ acceptance.value = null; acceptanceConfirmed.value = false; acceptanceReference.value = ''; acceptanceReason.value = ''
+ if (!selected) return
  busy.value = true; error.value = ''
  try { const data = await api.profile(supplier, selected); if (!current(ticket, supplier)) return; legal.value = data; kind.value = data.latest?.profile.kind || ''; entity.value = data.latest?.profile.entity_type || ''; nonbusiness.value = data.latest?.profile.main_activity_nonbusiness || false; legalBasis.value = data.latest?.profile.legal_basis || ''; evidence.value = data.latest?.profile.evidence || ''; reason.value = ''
+  const accepted = await api.acceptance(supplier, data.capabilities.form_manifest?.form_code)
+  if (!current(ticket, supplier)) return
+  acceptance.value = accepted ?? null
   await loadNativeIfReady(ticket, supplier)
  } catch (e) { if (current(ticket, supplier)) error.value = message(e) } finally { if (current(ticket, supplier)) busy.value = false }
 }
@@ -77,13 +91,16 @@ async function checkReadiness() {
   const data = await api.readiness(supplier, legal.value.period.id)
   if (!current(ticket, supplier) || !legal.value) return
   legal.value = { ...legal.value, capabilities: data.capabilities }
+  const accepted = await api.acceptance(supplier, data.capabilities.form_manifest?.form_code)
+  if (!current(ticket, supplier)) return
+  acceptance.value = accepted ?? null
   await loadNativeIfReady(ticket, supplier)
  } catch (e) { if (current(ticket, supplier)) error.value = message(e) } finally { if (current(ticket, supplier)) busy.value = false }
 }
 async function reload() {
  if (uncertain.value) return
  const supplier = props.supplier, ticket = ++generation; busy.value = true; error.value = ''; legal.value = null; native.value = null; savings.value = null; resetReview()
- try { const [available, overview, accepted] = await Promise.all([api.periods(supplier), api.savings(supplier), api.acceptance(supplier)]); if (!current(ticket, supplier)) return; periods.value = available; savings.value = overview; acceptance.value = accepted ?? null; const next = available.some(p => p.id === period.value) ? period.value : available.find(p => p.id === props.initialPeriod)?.id || available[0]?.id || 0; if (period.value === next) await loadProfile(); else period.value = next }
+ try { const [available, overview] = await Promise.all([api.periods(supplier), api.savings(supplier)]); if (!current(ticket, supplier)) return; periods.value = available; savings.value = overview; const next = available.some(p => p.id === period.value) ? period.value : available.find(p => p.id === props.initialPeriod)?.id || available[0]?.id || 0; if (period.value === next) await loadProfile(); else period.value = next }
  catch (e) { if (current(ticket, supplier)) error.value = message(e) } finally { if (current(ticket, supplier)) busy.value = false }
 }
 watch(period, value => { if (value) emit('period', value); void loadProfile() })
@@ -94,9 +111,9 @@ function profileReview() {
 }
 async function reviewSaving(reverse = false) {
  const selected = source.value, amountCents = cents(amount.value)
- if (!selected || !savingsWritable.value || locked.value || (!reverse && (selected.void || !selected.eligibility.ready || !cost.value || !cost.value.allowed_purposes.includes(purpose.value) || !amountCents || !useEvidence.value.trim())) || (reverse && (!reversible.value.some(e => e.id === eventId.value) || !reverseReason.value.trim()))) return
+ if (!selected || !savingsWritable.value || locked.value || (!reverse && (selected.void || !selected.eligibility.ready || !cost.value || !cost.value.allowed_purposes.includes(purpose.value) || !amountCents || !useEvidence.value.trim() || (cost.value.requires_nonbusiness_confirmation && (!activityConfirmed.value || !activityReason.value.trim())))) || (reverse && (!reversible.value.some(e => e.id === eventId.value) || !reverseReason.value.trim()))) return
  mode.value = reverse ? 'reverse' : 'use'; const supplier = props.supplier, ticket = ++generation, edit = revision; busy.value = true; error.value = ''; pending.value = null; acknowledged.value = false
- const use: SavingUseInput = { cost_line_id: costId.value, amount_cents: amountCents || '0', purpose: purpose.value, evidence: useEvidence.value.trim() }, why = reverseReason.value.trim(), selectedEvent = eventId.value
+ const use: SavingUseInput = { cost_line_id: costId.value, amount_cents: amountCents || '0', purpose: purpose.value, evidence: useEvidence.value.trim(), ...(cost.value?.requires_nonbusiness_confirmation ? { nonbusiness_confirmed: true as const, nonbusiness_reason: activityReason.value.trim() } : {}) }, why = reverseReason.value.trim(), selectedEvent = eventId.value
  try { const preview = reverse ? await api.previewReverse(supplier, selected.source.id, selectedEvent, why) : await api.previewUse(supplier, selected.source.id, use); if (!current(ticket, supplier) || edit !== revision) return; if (preview.source_id !== selected.source.id || preview.head_hash !== selected.head_hash || preview.operation !== (reverse ? 'reverse_use' : 'use') || (!reverse && (preview.cost_line_id !== use.cost_line_id || preview.amount_cents !== use.amount_cents || preview.period_id !== cost.value?.period_id))) throw new Error('preview_changed'); plan.value = preview
   pending.value = reverse ? { kind: 'reverse', supplier, source: selected.source.id, event: selectedEvent, body: { reason: why, preview_hash: preview.preview_hash, expected_head_hash: preview.head_hash, idempotency_key: crypto.randomUUID() } } : { kind: 'use', supplier, source: selected.source.id, body: { input: use, preview_hash: preview.preview_hash, expected_head_hash: preview.head_hash, idempotency_key: crypto.randomUUID() } }
  } catch (e) { if (current(ticket, supplier)) error.value = message(e) } finally { if (current(ticket, supplier)) busy.value = false }
@@ -113,7 +130,7 @@ async function changeAcceptance(operation: 'accept' | 'revoke') {
  if (!state?.can_change || locked.value || !acceptanceConfirmed.value || !acceptanceReason.value.trim() || (operation === 'accept' && !acceptanceReference.value.trim())) return
  const supplier = props.supplier, ticket = ++generation; busy.value = true; error.value = ''
  try {
-  const next = await api.changeAcceptance(supplier, operation, { confirmed: acceptanceConfirmed.value, verification_reference: acceptanceReference.value.trim(),
+  const next = await api.changeAcceptance(supplier, operation, { form_code: state.binding?.form_code, confirmed: acceptanceConfirmed.value, verification_reference: acceptanceReference.value.trim(),
    reason: acceptanceReason.value.trim(), idempotency_key: crypto.randomUUID(), expected_head_id: state.head?.id ?? null })
   if (!current(ticket, supplier)) return
   acceptance.value = next; acceptanceConfirmed.value = false; acceptanceReference.value = ''; acceptanceReason.value = ''; notice.value = t('nonprofitDppo.saved')
@@ -152,6 +169,7 @@ function stepLink(step: ReadinessStepKey): RouteLocationRaw | null {
  return null
 }
 const filingActions = computed<ActionItem[]>(() => [{ key: 'open-filing', label: t('nonprofitDppo.openFiling'), icon: 'doc', variant: 'primary', tier: 'primary', show: filingReady.value, to: { name: 'reports-income-tax', query: { type: 'po', year: String(legal.value?.period.fiscal_year), tab: 'nahled' } } }])
+const sourceYear = computed(() => periods.value.find(p => p.id === source.value?.source.period_id)?.fiscal_year)
 function sourceLabel(s: SavingSource) { return `${s.source.basis.period.starts_on} - ${s.source.basis.period.ends_on} · ${money(s.remaining_cents)}` }
 function eventLabel(e: SavingEvent) {
  const used = source.value?.eligible_costs.find(c => c.cost_line_id === e.cost_line_id)
@@ -196,7 +214,7 @@ function eventLabel(e: SavingEvent) {
    </section>
    <ActionBar :actions="filingActions" /><p v-if="!filingReady" class="text-sm text-neutral-500" data-test="not-ready">{{ t('nonprofitDppo.notReady') }}</p>
    <dl v-if="native?.computed.nonprofit" class="grid gap-3 sm:grid-cols-2"><div><dt>{{ t('nonprofitDppo.filingObligation') }}</dt><dd>{{ t(native.computed.nonprofit.filing_obligation.required ? 'nonprofitDppo.required' : 'nonprofitDppo.notRequired') }} · {{ native.computed.nonprofit.filing_obligation.legal_basis }}</dd></div><div><dt>{{ t('nonprofitDppo.taxSaving') }}</dt><dd>{{ kc(native.computed.nonprofit.saving.saving_kc) }}</dd></div></dl>
-   <NonprofitDppoReductionEditor v-if="native?.computed.nonprofit" :supplier="supplier" :state="native" :can-edit="Boolean(nativeProofMatches && canEditReturn && legal.capabilities.can_edit_reduction)" @updated="native = $event" />
+   <NonprofitDppoReductionEditor v-if="native?.computed.nonprofit" :supplier="supplier" :state="native" :next-period-missing="nextPeriodMissing" :can-edit="Boolean(nativeProofMatches && canEditReturn && legal.capabilities.can_edit_reduction)" @updated="native = $event" />
   </article>
   <article v-if="acceptance" class="space-y-4 rounded-xl border border-neutral-200 bg-surface p-5" data-test="acceptance">
    <h2 class="text-lg font-semibold">{{ t('nonprofitDppo.acceptance.title') }}</h2>
@@ -218,8 +236,22 @@ function eventLabel(e: SavingEvent) {
    <h2 class="text-lg font-semibold">{{ t('nonprofitDppo.savings') }}</h2><p class="text-sm text-neutral-500">{{ t('nonprofitDppo.savingsHelp') }}</p><p v-if="!savings.sources.length">{{ t('nonprofitDppo.noSavings') }}</p>
    <fieldset :disabled="locked" class="space-y-4">
     <label :class="formLabel">{{ t('nonprofitDppo.savingSource') }}<select v-model.number="sourceId" data-field="source" :class="input"><option :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="s in savings.sources" :key="s.source.id" :value="s.source.id">{{ sourceLabel(s) }}</option></select></label>
-    <template v-if="source"><p v-if="source.void" class="text-warning-700">{{ t('nonprofitDppo.void') }}</p><p v-if="source.eligibility.message" class="text-sm">{{ source.eligibility.message }}</p><p v-if="source.next_period">{{ t('nonprofitDppo.nextPeriod') }}: {{ source.next_period.starts_on }} - {{ source.next_period.ends_on }}</p>
-     <div class="grid gap-4 md:grid-cols-2"><label :class="[formLabel, 'md:col-span-2']">{{ t('nonprofitDppo.cost') }}<select v-model.number="costId" data-field="cost" :class="input"><option :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="c in source.eligible_costs" :key="c.cost_line_id" :value="c.cost_line_id">{{ c.date }} · {{ c.account_code }} · {{ c.description }} · {{ c.document_ref }} · {{ money(c.available_cents) }}</option></select></label><label :class="formLabel">{{ t('nonprofitDppo.amount') }}<input v-model="amount" data-field="amount" inputmode="decimal" :class="input" /></label><label :class="formLabel">{{ t('nonprofitDppo.purpose') }}<select v-model="purpose" data-field="purpose" :class="input"><option value="">{{ t('nonprofitDppo.choose') }}</option><option v-for="value in cost?.allowed_purposes || []" :key="value" :value="value">{{ t(`nonprofitDppo.purposes.${value}`) }}</option></select></label><label :class="[formLabel, 'md:col-span-2']">{{ t('nonprofitDppo.evidence') }}<textarea v-model="useEvidence" data-field="use-evidence" :class="textarea" /></label></div>
+    <template v-if="source"><p v-if="source.void" class="text-warning-700">{{ t('nonprofitDppo.void') }}</p><p v-if="source.eligibility.message" class="text-sm">{{ source.eligibility.message }}</p>
+     <div v-if="source.next_period_missing_from && !source.void" class="space-y-2 rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="next-period-missing">
+      <p class="font-medium">{{ t('nonprofitDppo.nextPeriodMissing.title', { date: dateLabel(source.next_period_missing_from) }) }}</p>
+      <ul class="list-disc space-y-1 pl-5"><li>{{ t('nonprofitDppo.nextPeriodMissing.continues') }}</li><li>{{ t('nonprofitDppo.nextPeriodMissing.ended') }}</li></ul>
+      <div class="flex flex-wrap gap-2">
+       <RouterLink :to="{ name: 'accounting-periods' }" :class="btnOutline('primary')" class="whitespace-nowrap" data-test="next-period-open"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.calendar" /></svg>{{ t('nonprofitDppo.nextPeriodMissing.openPeriods') }}</RouterLink>
+       <RouterLink v-if="sourceYear" :to="{ name: 'reports-income-tax', query: { type: 'po', year: String(sourceYear), tab: 'nahled' } }" :class="btnOutline('neutral')" class="whitespace-nowrap" data-test="source-return-open"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.doc" /></svg>{{ t('nonprofitDppo.nextPeriodMissing.openReturn') }}</RouterLink>
+      </div>
+     </div>
+     <p v-if="source.next_period">{{ t('nonprofitDppo.nextPeriod') }}: {{ source.next_period.starts_on }} - {{ source.next_period.ends_on }}</p>
+     <div class="grid gap-4 md:grid-cols-2"><label :class="[formLabel, 'md:col-span-2']">{{ t('nonprofitDppo.cost') }}<select v-model.number="costId" data-field="cost" :class="input"><option :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="c in source.eligible_costs" :key="c.cost_line_id" :value="c.cost_line_id">{{ c.date }} · {{ c.account_code }} · {{ c.description }} · {{ c.document_ref }} · {{ money(c.available_cents) }}{{ c.requires_nonbusiness_confirmation ? ` · ${t('nonprofitDppo.economicActivity')}` : '' }}</option></select></label><label :class="formLabel">{{ t('nonprofitDppo.amount') }}<input v-model="amount" data-field="amount" inputmode="decimal" :class="input" /></label><label :class="formLabel">{{ t('nonprofitDppo.purpose') }}<select v-model="purpose" data-field="purpose" :class="input"><option value="">{{ t('nonprofitDppo.choose') }}</option><option v-for="value in cost?.allowed_purposes || []" :key="value" :value="value">{{ t(`nonprofitDppo.purposes.${value}`) }}</option></select></label><label :class="[formLabel, 'md:col-span-2']">{{ t('nonprofitDppo.evidence') }}<textarea v-model="useEvidence" data-field="use-evidence" :class="textarea" /></label>
+      <div v-if="cost?.requires_nonbusiness_confirmation" class="space-y-3 rounded-md bg-warning-50 px-3 py-2 md:col-span-2" data-test="activity-confirmation">
+       <p class="text-sm text-warning-800">{{ t('nonprofitDppo.activityConfirmation.help') }}</p>
+       <label class="flex items-start gap-2 text-sm"><input v-model="activityConfirmed" data-field="activity-confirmed" type="checkbox" class="mt-1" />{{ t('nonprofitDppo.activityConfirmation.confirm') }}</label>
+       <label :class="formLabel">{{ t('nonprofitDppo.activityConfirmation.reason') }}<textarea v-model="activityReason" data-field="activity-reason" maxlength="2000" :class="textarea" /></label>
+      </div></div>
      <div class="grid gap-4 md:grid-cols-2"><label :class="formLabel">{{ t('nonprofitDppo.reverseEvent') }}<select v-model.number="eventId" data-field="event" :class="input"><option :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="e in reversible" :key="e.id" :value="e.id">{{ eventLabel(e) }}</option></select></label><label :class="formLabel">{{ t('nonprofitDppo.reverseReason') }}<textarea v-model="reverseReason" data-field="reverse-reason" :class="textarea" /></label></div>
     </template>
    </fieldset><ActionBar :actions="savingActions" /><ul v-if="source?.cost_findings?.length" class="list-disc space-y-1 pl-5"><li v-for="finding in source.cost_findings" :key="`${finding.cost_line_id}:${finding.code}`">{{ finding.message }}</li></ul>

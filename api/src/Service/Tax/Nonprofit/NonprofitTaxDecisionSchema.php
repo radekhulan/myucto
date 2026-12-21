@@ -17,6 +17,7 @@ namespace MyInvoice\Service\Tax\Nonprofit;
  * Tvar pole: `key`, `type` (`boolean`, `cents`, `text`, `enum` s `values`, `receipt` = odkaz na řádek přijetí),
  * `required`, volitelně `requires` (pole je povinné, jen když ostatní pole mají uvedené hodnoty; více klíčů = všechny),
  * `values` (jediné hodnoty, které pravidla přijmou) a `control` (`receipt`, `cohort`: vlastní ovládací prvek editoru).
+ * Hodnota `null` v `requires` = pole není uvedené.
  * Klíč `requires` začínající `source.` je vlastnost řádku podkladu (např. `source.fund_release.mode`).
  * Klíč faktu s tečkou je vnořené pole (`receipt.regime` = `facts.receipt.regime`). `when` = seznam alternativ
  * `{requires, required}`: pole se nabízí, když platí aspoň jedna, a je povinné, když platí alternativa s `required: true`;
@@ -151,13 +152,25 @@ final class NonprofitTaxDecisionSchema
             'bank_interest' => [self::fact('domestic_bank_account', 'boolean', true, values: [true]), ...match ($profile) {
                 'narrow_vpp' => [self::fact('foundation_endowment', 'boolean', true),
                     self::fact('foundation_purpose_only', 'boolean', true, ['foundation_endowment' => true], [true]),
-                    self::fact('gross_interest_cents', 'cents', true, ['foundation_endowment' => false]),
-                    self::fact('withholding_cents', 'cents', true, ['foundation_endowment' => false])],
-                'svj' => [self::fact('gross_interest_cents', 'cents', true), self::fact('withholding_cents', 'cents', true)],
-                default => [],
+                    ...self::collectionInterest(['foundation_endowment' => false], true)],
+                'svj' => self::collectionInterest([], true),
+                default => self::collectionInterest([], false),
             }],
             default => [],
         };
+    }
+
+    /**
+     * Úrok z prostředků veřejné sbírky (NonprofitTaxRules::collectionInterest): nepovinná otázka, kladná odpověď vyžaduje
+     * účel sbírky. Hrubý úrok a srážka se uvádějí, jen když úrok ze sbírky není (odpověď ne, nebo neuvedená).
+     */
+    private static function collectionInterest(array $requires, bool $withholding): array
+    {
+        $taxed = ['when' => [['requires' => $requires + ['public_collection' => null], 'required' => true],
+            ['requires' => $requires + ['public_collection' => false], 'required' => true]]];
+        return [self::fact('public_collection', 'boolean', false, $requires ?: null),
+            self::fact('public_collection_purpose', 'boolean', true, $requires + ['public_collection' => true], [true]),
+            ...($withholding ? [self::fact('gross_interest_cents', 'cents', true) + $taxed, self::fact('withholding_cents', 'cents', true) + $taxed] : [])];
     }
 
     /**

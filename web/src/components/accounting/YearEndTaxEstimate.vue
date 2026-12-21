@@ -120,19 +120,19 @@ function signedValue(value: number): string {
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 px-3 pt-3" data-test="estimate-main">
         <div class="rounded-md border border-warning-100 bg-warning-50/40 p-3" data-test="estimate-main-before-tax">
           <div class="text-xs text-neutral-500">{{ t('accounting.statement_accounts.estimate.vh_before_tax') }}</div>
-          <div class="text-xl font-semibold font-mono whitespace-nowrap" :class="(estimate.vh_before_tax ?? 0) >= 0 ? 'text-success-700' : 'text-danger-600'">
+          <div class="text-xl font-semibold font-mono whitespace-nowrap" :class="(estimate.vh_before_tax ?? 0) >= 0 ? 'text-success-700 dark:text-success-800' : 'text-danger-600 dark:text-danger-700'">
             {{ format(estimate.vh_before_tax) }}
           </div>
         </div>
         <div v-if="hasTax" class="rounded-md border border-warning-100 bg-warning-50/40 p-3" data-test="estimate-main-after-tax">
           <div class="text-xs text-neutral-500">{{ t('accounting.statement_accounts.estimate.vh_after_tax') }}</div>
-          <div class="text-xl font-semibold font-mono whitespace-nowrap" :class="(estimate.vh_after_tax ?? 0) >= 0 ? 'text-success-700' : 'text-danger-600'">
+          <div class="text-xl font-semibold font-mono whitespace-nowrap" :class="(estimate.vh_after_tax ?? 0) >= 0 ? 'text-success-700 dark:text-success-800' : 'text-danger-600 dark:text-danger-700'">
             {{ format(estimate.vh_after_tax) }}
           </div>
         </div>
         <div v-if="part === 'balance' && hasTax" class="rounded-md border border-warning-100 bg-warning-50/40 p-3" data-test="estimate-main-341">
           <div class="text-xs text-neutral-500">{{ t('accounting.statement_accounts.estimate.balance_341') }}</div>
-          <div class="text-xl font-semibold font-mono whitespace-nowrap" :class="(estimate.balance_due ?? 0) >= 0 ? 'text-danger-600' : 'text-success-700'">
+          <div class="text-xl font-semibold font-mono whitespace-nowrap" :class="(estimate.balance_due ?? 0) >= 0 ? 'text-danger-600 dark:text-danger-700' : 'text-success-700 dark:text-success-800'">
             {{ format(estimate.balance_due) }}
           </div>
         </div>
@@ -253,13 +253,13 @@ function signedValue(value: number): string {
                 {{ (estimate.balance_due ?? 0) >= 0 ? t('accounting.statement_accounts.estimate.balance_due') : t('accounting.statement_accounts.estimate.overpayment') }}
               </td>
               <td class="px-3 py-1.5 text-right font-mono whitespace-nowrap"
-                :class="(estimate.balance_due ?? 0) >= 0 ? 'text-danger-600' : 'text-success-700'">{{ format(Math.abs(estimate.balance_due ?? 0)) }}</td>
+                :class="(estimate.balance_due ?? 0) >= 0 ? 'text-danger-600 dark:text-danger-700' : 'text-success-700 dark:text-success-800'">{{ format(Math.abs(estimate.balance_due ?? 0)) }}</td>
               <td class="px-3 py-1.5 text-xs"><RouterLink :to="dppoLink('nahled')" class="text-primary-600 hover:underline">{{ t('accounting.statement_accounts.estimate.src_dppo') }}</RouterLink></td>
             </tr>
           </tbody>
           <tfoot>
             <tr data-test="estimate-vh-after-tax"
-              :class="(estimate.vh_after_tax ?? 0) >= 0 ? 'bg-success-50 text-success-700' : 'bg-danger-50 text-danger-600'"
+              :class="(estimate.vh_after_tax ?? 0) >= 0 ? 'bg-success-50 text-success-700 dark:text-success-800' : 'bg-danger-50 text-danger-600 dark:text-danger-700'"
               class="font-bold border-t-2 border-neutral-300">
               <td class="px-3 py-2">{{ t('accounting.statement_accounts.estimate.vh_after_tax') }}</td>
               <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ format(estimate.vh_after_tax) }}</td>
@@ -307,7 +307,7 @@ function signedValue(value: number): string {
                 </td>
                 <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ signedValue(estimate.balance_check.assets) }}</td>
                 <td class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ signedValue(estimate.balance_check.liabilities) }}</td>
-                <td class="px-3 py-2 text-xs font-normal" :class="estimate.balance_check.matches ? 'text-success-700' : 'text-danger-600'">
+                <td class="px-3 py-2 text-xs font-normal" :class="estimate.balance_check.matches ? 'text-success-700 dark:text-success-800' : 'text-danger-600 dark:text-danger-700'">
                   {{ estimate.balance_check.matches ? t('accounting.statement_accounts.estimate.balance_check_ok') : t('accounting.statement_accounts.estimate.balance_check_mismatch') }}
                 </td>
               </tr>

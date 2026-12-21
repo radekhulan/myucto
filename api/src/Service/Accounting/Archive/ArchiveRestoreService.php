@@ -11,6 +11,7 @@ use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\Anonymization\MembershipCloneScrubber;
 use MyInvoice\Service\Document\JournalAttachmentStorage;
+use MyInvoice\Service\Export\Instance\InstanceExportBinaryCodec;
 use PDO;
 use Psr\Log\LoggerInterface;
 use ZipArchive;
@@ -663,6 +664,7 @@ final class ArchiveRestoreService
                 if (!is_array($row)) {
                     throw new RestoreException('json_row', "{$table}: neparsovatelný řádek");
                 }
+                $row = InstanceExportBinaryCodec::decodeRow($row);
                 $oldId = $hasId ? ($row['id'] ?? null) : null;
 
                 if ($isExchange) {
@@ -767,6 +769,7 @@ final class ArchiveRestoreService
                 if (!is_array($row)) {
                     throw new RestoreException('json_row', "{$table}: neparsovatelný řádek");
                 }
+                $row = InstanceExportBinaryCodec::decodeRow($row);
                 $reason = null;
                 if ($isLine) {
                     $newLine = $this->maps['journal_entry_lines'][(int) ($row['line_id'] ?? 0)] ?? null;

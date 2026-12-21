@@ -4178,7 +4178,7 @@ final class ClosingService
         $fromReturn = $applicable ? $this->taxReturns->findLastKnownTax($supplierId, $fiscalYear, 'po') : null;
         $ledger = $fromReturn === null && $applicable
             ? $this->incomeTaxFromLedger($supplierId, $fiscalYear)
-            : ['amount' => null, 'source' => null, 'reason' => null];
+            : ['amount' => null, 'source' => null, 'reason' => null, 'inputs' => null];
         $computed = $ledger['amount'];
         $suggested = $fromReturn ?? $computed;
         $existing = $this->journal->findBySource($supplierId, 'income_tax', $periodId);
@@ -4193,6 +4193,9 @@ final class ClosingService
             'suggested_source' => $fromReturn !== null ? 'finalized_return' : ($computed !== null ? $ledger['source'] : null),
             // Proč návrh chybí (např. u 504 chybí aktuální potvrzené daňové posouzení).
             'suggested_unavailable' => $suggested === null ? $ledger['reason'] : null,
+            // Přiznání, jehož uložené volby dopočet použil (druh, pořadí, stav), a případný
+            // důvod, proč by ho finalizace s těmito volbami odmítla.
+            'suggested_inputs' => $computed !== null ? $ledger['inputs'] : null,
             'has_finalized_return' => $fromReturn !== null,
             // Návrh z přiznání, jehož VH se od účetnictví drobně liší, ale daň nemění
             // (přiznání bez otisku, {@see \MyInvoice\Service\Tax\Return\DppoBooksFingerprint::assess()}):
@@ -4230,68 +4233,135 @@ final class ClosingService
     }
 
     /**
-     * Dopočet splatné daně (ř.340 DPPO) z AKTUÁLNÍHO účetnictví, když ještě neexistuje
-     * finalizované přiznání za rok. Sestavuje podklady stejným VH/nedaňové náklady/odpisy/
-     * vyřazení jako náhled DPPO ({@see DppoReturnDataProvider::gather}), bez ručních vstupů
-     * poplatníka (dary, ztráta, slevy §35 — ty zná jen rozpracované přiznání, ne uzávěrka) —
-     * proto je výsledek jen orientační odhad, ne závazný základ. U ostatních firem (500)
-     * počítá se stejnou projekcí nezaúčtovaných kroků uzávěrky jako náhled DPPO (Feature 1)
-     * a vrací projektovanou daň: krok Zásoby jde v jejich pořadí až po dani. Read-only, nic neúčtuje. Chyba v podkladech (chybějící období apod.)
-     * dopočet jen tiše přeskočí — nesmí shodit celý náhled kroku.
-     */
-    /**
-     * U neziskové organizace (504) staví podklady nativní zdroj DPPO nad potvrzeným daňovým
-     * posouzením ({@see \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoDataProvider}), stejně
-     * jako výpočet přiznání; zdroj návrhu je pak `computed_from_assessment`. Bez aktuálního
-     * posouzení návrh chybí a `reason` řekne proč (#400). Ostatní firmy beze změny.
+     * Dopočet splatné daně (ř.340 DPPO) z AKTUÁLNÍHO účetnictví, když za rok není finalizované
+     * přiznání odpovídající knihám. Podklady staví stejný zdroj jako náhled a finalizace DPPO
+     * ({@see DppoReturnDataProvider::gather}) a ruční vstupy (ztráta, dary, odpočty § 34, slevy,
+     * snížení § 20 odst. 7, podíl komplementářů) se berou beze změny z přiznání, které by účetní
+     * finalizovala ({@see TaxReturnRepository::findWorking}); bez uložených voleb se počítá bez
+     * nich. Daň 591 do výpočtu nevstupuje (ř. 10 je výsledek před zdaněním), návrh se proto jejím
+     * zaúčtováním nemění.
      *
-     * @return array{amount:?float, source:?string, reason:?array{code:string, message:string}}
+     * Ostatní firmy (500) počítají se stejnou projekcí nezaúčtovaných kroků uzávěrky jako náhled
+     * DPPO (Feature 1) a vrací projektovanou daň: krok Zásoby jde v jejich pořadí až po dani.
+     * U neziskové organizace (504) staví podklady nativní zdroj DPPO nad potvrzeným daňovým
+     * posouzením ({@see \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoDataProvider}); zdroj návrhu
+     * je pak `computed_from_assessment`. Bez aktuálního posouzení návrh chybí (#400).
+     *
+     * Read-only, nic neúčtuje. Chyba podkladů ani voleb přiznání uzávěrku neshodí: návrh chybí
+     * a `reason` řekne proč. `reason.origin = return_inputs` znamená, že bez voleb přiznání by
+     * výpočet prošel, opravit je tedy potřeba přiznání.
+     *
+     * @return array{amount:?float, source:?string, reason:?array{code:string, message:string, origin?:string},
+     *     inputs:?array{variant:string, variant_seq:int, status:string, problem:?array{code:string, message:string}}}
      */
     private function incomeTaxFromLedger(int $supplierId, int $fiscalYear): array
     {
+        $none = ['amount' => null, 'source' => null, 'reason' => null, 'inputs' => null];
+        $inputs = [];
+        $outerTransaction = $this->db->pdo()->inTransaction();
         try {
-            // Ostatní firmy (500): stejná projekce uzávěrky jako náhled DPPO přiznání. Krok
-            // Zásoby jde v pořadí 500 až po dani, takže bez projekce by návrh vynechal dopad
-            // nezaúčtovaných zásob a průvodce by ukázal jinou daň než náhled přiznání. Projekce
-            // čte jen náhledy kroků, daň z příjmů nepočítá, cyklus tedy nevzniká. Ruční vstupy
-            // rozpracovaného přiznání (ztráta, dary, slevy) se berou také, aby čísla seděla.
-            $period = $this->periods->findByYear($supplierId, $fiscalYear);
-            $is504 = $period !== null
-                && $this->roleProfile($supplierId, (string) $period['ends_on'])->framework === AccountingFrameworkService::CZ_504;
-            $provider = $is504
-                ? new DppoReturnDataProvider($this->db, $this->periods, $this->nonDeductibleCosts, null,
-                    nonprofit: $this->nonprofitDppo)
-                : new DppoReturnDataProvider($this->db, $this->periods, $this->nonDeductibleCosts, $this,
-                    depreciationPreview: $this->depreciation, nonprofit: $this->nonprofitDppo);
-            $draft = $is504 ? null : $this->taxReturns->find($supplierId, $fiscalYear, 'po');
-            $inputs = $draft !== null && ($draft['status'] ?? null) === 'draft' ? (array) ($draft['inputs'] ?? []) : [];
-            $this->projectionSkipsFx = !$is504 && $period !== null
-                && in_array($this->stepsMap($supplierId, (int) $period['id'])['fx_revaluation']['status'], ['done', 'skipped'], true);
-            try {
-                $data = $provider->gather($supplierId, $fiscalYear, $inputs);
-            } finally {
-                $this->projectionSkipsFx = false;
+            $working = $this->taxReturns->findWorking($supplierId, $fiscalYear, 'po');
+            $inputs = (array) ($working['inputs'] ?? []);
+            $computed = $this->computeIncomeTax($supplierId, $fiscalYear, $inputs);
+            if ($computed === null) {
+                return $none;
             }
-            if ($data['period'] === null) {
-                return ['amount' => null, 'source' => null, 'reason' => null];
-            }
-            $constants = $this->taxConstants->forYear(TaxPeriodShape::constantsYear($data['period'], $fiscalYear));
-            $result = $this->dppoCalc->compute($data, $inputs, $constants);
-            $projection = $result['projection'] ?? null;
-            $tax = !isset($data['nonprofit']) && is_array($projection) && ($projection['is_projection'] ?? false) === true
-                ? (float) ($projection['projected_tax'] ?? 0)
-                : (float) ($result['tax'] ?? 0);
             return [
-                'amount' => round($tax, 2),
-                'source' => isset($data['nonprofit']) ? 'computed_from_assessment' : 'computed_from_ledger',
+                'amount' => $computed['tax'],
+                'source' => $computed['nonprofit'] ? 'computed_from_assessment' : 'computed_from_ledger',
                 'reason' => null,
+                'inputs' => $working === null ? null : [
+                    'variant' => $working['variant'],
+                    'variant_seq' => $working['variant_seq'],
+                    'status' => $working['status'],
+                    'problem' => $this->lossAllocationProblem($supplierId, $fiscalYear, (int) $working['id'], $computed['loss_applied']),
+                ],
             ];
-        } catch (\MyInvoice\Service\Tax\Return\TaxReturnException $e) {
-            return ['amount' => null, 'source' => null, 'reason' => ['code' => $e->errorCode, 'message' => $e->getMessage()]];
+        } catch (\MyInvoice\Service\Tax\Return\TaxReturnException|\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException $e) {
+            $reason = ['code' => $e->errorCode, 'message' => $e->getMessage()];
         } catch (\Throwable $e) {
+            if ($outerTransaction && TransactionFailure::aborted($e)) {
+                throw $e;
+            }
             $this->logger->warning('Dopočet daně z příjmů z knih se nezdařil: ' . $e->getMessage(), ['exception' => $e]);
-            return ['amount' => null, 'source' => null, 'reason' => null];
+            $reason = ['code' => 'income_tax_not_computable', 'message' => 'Výpočet z účetnictví a uložených údajů přiznání se nezdařil.'];
+            if ($e instanceof \PDOException) {
+                return ['reason' => $reason] + $none;
+            }
         }
+        if ($inputs !== [] && $this->computesWithoutInputs($supplierId, $fiscalYear)) {
+            $reason['origin'] = 'return_inputs';
+        }
+        return ['reason' => $reason] + $none;
+    }
+
+    /**
+     * Daň roku z knih a zadaných vstupů přiznání; null, když rok nemá účetní období.
+     *
+     * @param array<string,mixed> $inputs
+     * @return array{tax:float, nonprofit:bool, loss_applied:float}|null
+     */
+    private function computeIncomeTax(int $supplierId, int $fiscalYear, array $inputs): ?array
+    {
+        // Projekce uzávěrky čte jen náhledy kroků, daň z příjmů nepočítá, cyklus tedy nevzniká.
+        $period = $this->periods->findByYear($supplierId, $fiscalYear);
+        $is504 = $period !== null
+            && $this->roleProfile($supplierId, (string) $period['ends_on'])->framework === AccountingFrameworkService::CZ_504;
+        $provider = $is504
+            ? new DppoReturnDataProvider($this->db, $this->periods, $this->nonDeductibleCosts, null,
+                nonprofit: $this->nonprofitDppo)
+            : new DppoReturnDataProvider($this->db, $this->periods, $this->nonDeductibleCosts, $this,
+                depreciationPreview: $this->depreciation, nonprofit: $this->nonprofitDppo);
+        $this->projectionSkipsFx = !$is504 && $period !== null
+            && in_array($this->stepsMap($supplierId, (int) $period['id'])['fx_revaluation']['status'], ['done', 'skipped'], true);
+        try {
+            $data = $provider->gather($supplierId, $fiscalYear, $inputs);
+        } finally {
+            $this->projectionSkipsFx = false;
+        }
+        if ($data['period'] === null) {
+            return null;
+        }
+        $constants = $this->taxConstants->forYear(TaxPeriodShape::constantsYear($data['period'], $fiscalYear));
+        $result = $this->dppoCalc->compute($data, $inputs, $constants);
+        $projection = $result['projection'] ?? null;
+        $tax = !isset($data['nonprofit']) && is_array($projection) && ($projection['is_projection'] ?? false) === true
+            ? (float) ($projection['projected_tax'] ?? 0)
+            : (float) ($result['tax'] ?? 0);
+        return [
+            'tax' => round($tax, 2),
+            'nonprofit' => isset($data['nonprofit']),
+            'loss_applied' => (float) ($result['summary']['loss_applied'] ?? 0),
+        ];
+    }
+
+    /** Projde výpočet bez voleb přiznání? Odliší chybu voleb od chybějících podkladů roku. */
+    private function computesWithoutInputs(int $supplierId, int $fiscalYear): bool
+    {
+        try {
+            return $this->computeIncomeTax($supplierId, $fiscalYear, []) !== null;
+        } catch (\Throwable $e) {
+            if (TransactionFailure::aborted($e)) {
+                throw $e;
+            }
+            return false;
+        }
+    }
+
+    /**
+     * Odečet ztráty z přiznání, který by finalizace odmítla (chybí v evidenci ztrát). Návrh s ním
+     * počítá stejně jako náhled přiznání, účetní se to ale musí dozvědět před zaúčtováním.
+     *
+     * @return array{code:string, message:string}|null
+     */
+    private function lossAllocationProblem(int $supplierId, int $fiscalYear, int $returnId, float $applied): ?array
+    {
+        if ($applied <= 0.0) {
+            return null;
+        }
+        $last = $this->taxReturns->findLastFinalized($supplierId, $fiscalYear, 'po');
+        return (new \MyInvoice\Service\Tax\Return\TaxLossService($this->db, $this->taxConstants))->previewAllocationProblem(
+            $supplierId, 'po', $fiscalYear, $applied, $last === null ? null : (int) $last['id'], $returnId);
     }
 
     /**
@@ -4611,8 +4681,8 @@ final class ClosingService
         $ownId = $own !== null && $own['posted_at'] !== null ? (int) $own['id'] : null;
 
         $basis = $this->partnerShareBasis($supplierId, $period, $ownId !== null ? [...$takenOver, $ownId] : $takenOver);
-        $draft = $this->taxReturns->find($supplierId, $fiscalYear, 'po');
-        $total = PartnerProfitShare::transferTotal($form, $basis['before_tax'], $basis['after_tax'], (array) ($draft['inputs'] ?? []));
+        $working = $this->taxReturns->findWorking($supplierId, $fiscalYear, 'po');
+        $total = PartnerProfitShare::transferTotal($form, $basis['before_tax'], $basis['after_tax'], (array) ($working['inputs'] ?? []));
         $toBook = round($total['amount'] - $basis['outside'], 2);
 
         $rule = $this->rules->resolve($supplierId, $toBook < 0 ? 'partner_share.loss' : 'partner_share.profit');
@@ -4690,7 +4760,7 @@ final class ClosingService
             'basis_amount' => $total['basis_amount'],
             'share' => $total['share'],
             'share_explicit' => $total['share_explicit'],
-            'has_tax_return' => $draft !== null,
+            'has_tax_return' => $working !== null,
             'required_amount' => $total['amount'],
             'booked_outside' => $basis['outside'],
             'booked_outside_entries' => abs($basis['outside']) >= 0.005
@@ -7582,6 +7652,11 @@ final class ClosingService
         $fromReturn = $this->taxReturns->findLastKnownTax($supplierId, (int) $period['fiscal_year'], 'po');
         $ledger = $fromReturn === null ? $this->incomeTaxFromLedger($supplierId, (int) $period['fiscal_year']) : null;
         $computed = $fromReturn ?? ($ledger['amount'] ?? null);
+        if (($ledger['reason']['origin'] ?? null) === 'return_inputs') {
+            return ['key' => 'income_tax_591_mismatch', 'severity' => 'warning', 'ok' => false,
+                'value' => ['reason' => 'return_inputs_invalid', 'account' => $account, 'posted' => $posted,
+                    'message' => $ledger['reason']['message']]];
+        }
         if ($computed === null) {
             return ['key' => 'income_tax_591_mismatch', 'severity' => 'info', 'ok' => true,
                 'value' => ['reason' => 'not_computable', 'account' => $account, 'posted' => $posted]];

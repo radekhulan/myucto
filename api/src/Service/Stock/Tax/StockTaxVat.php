@@ -192,8 +192,7 @@ final class StockTaxVat
             }
             $claimOn = $vat['claim_date'] ?? $origin['issue_date'];
             $taxPoint = $vat['tax_date'] ?? $origin['tax_date'] ?? $claimOn;
-            $limit = $taxPoint >= '2025-01-01' ? ((int) substr($taxPoint, 0, 4) + 2) . '-12-31'
-                : (new \DateTimeImmutable($taxPoint))->modify('first day of next month')->modify('+3 years -1 day')->format('Y-m-d');
+            $limit = $this->deductionLimit($supplierId, $taxPoint);
             $deductionUntil = !empty($row['deduction_until']) ? StockTaxGuard::date($row['deduction_until']) : $limit;
             if ($claimOn > $date || $deductionUntil < $date || $deductionUntil > $limit) {
                 throw new StockException('stock_tax_vat_deadline', 'Lhůta nebo den uplatnění odpočtu neodpovídají datu zjištění ztráty.');
@@ -260,6 +259,20 @@ final class StockTaxVat
             throw new StockException('stock_tax_vat_origin_incomplete', 'Rozpis musí pokrýt všechny kusy, na něž se vyrovnání vztahuje.');
         }
         return [$decision, $date, StockValuation::cToDecimal($total), $proved, []];
+    }
+
+    public function deductionLimit(int $supplierId, string $taxPoint): string
+    {
+        $year = (int) substr($taxPoint, 0, 4);
+        if ($year >= 2025) return ($year + 2) . '-12-31';
+        $month = (int) substr($taxPoint, 5, 2);
+        $quarter = (int) ceil($month / 3);
+        if ($month % 3 !== 0 && $this->submissions->findLatestForPeriod(
+            $supplierId, 'dphdp3', $year, null, $quarter, ['B', 'O', 'D', 'E']
+        ) !== null) {
+            $month = $quarter * 3;
+        }
+        return (new \DateTimeImmutable(sprintf('%04d-%02d-01', $year + 3, $month)))->format('Y-m-t');
     }
 
     public function subsequentCredits(int $supplierId, string $lossDate, array $sources): array
