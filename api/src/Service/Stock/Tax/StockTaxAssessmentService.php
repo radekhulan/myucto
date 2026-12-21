@@ -20,12 +20,22 @@ final class StockTaxAssessmentService
         private readonly ActivityLogger $audit,
         private readonly StockTaxVatOrigins $origins,
         private readonly StockTaxRegister $register,
+        private readonly StockTaxNormAssessment $normAssessment,
+        private readonly StockTaxNormReclassification $reclassification,
+        private readonly StockTaxGiftReview $giftReview,
     ) {}
 
-    public function documents(int $supplierId, string $from, string $until, int $offset): array
+    public function documents(int $supplierId, string $from, string $until, int $offset, bool $revaluedGifts = false): array
     {
         $this->guard->assertFeature($supplierId);
         $enabled = StockAccountingTaxSettings::appliesSql('d.supplier_id', 'd.doc_date');
+        $scope = $revaluedGifts
+            ? " AND " . StockTaxGiftReview::eligibleSql('a') . " AND d.id IN (
+                SELECT b.target_document_id FROM stock_dated_cost_adjustments j
+                JOIN stock_dated_cost_breakdown b ON b.supplier_id=j.supplier_id AND b.adjustment_id=j.id AND b.kind='expense'
+                JOIN journal_entries e ON e.supplier_id=j.supplier_id AND e.id=j.journal_entry_id
+                WHERE j.supplier_id=? AND j.entry_date BETWEEN ? AND ? AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL
+            )" : ' AND d.doc_date BETWEEN ? AND ?';
         $stmt = $this->db->pdo()->prepare("SELECT d.id,d.doc_number,d.doc_date,d.description,d.warehouse_id,w.name AS warehouse,
                 CASE WHEN d.origin = 'inventory' THEN 'shortage' ELSE d.accounting_purpose END AS purpose,
                 a.id AS assessment_id, a.nondeductible, a.vat_amount, a.income_treatment, a.vat_treatment
@@ -34,9 +44,9 @@ final class StockTaxAssessmentService
             WHERE d.supplier_id = ? AND d.status = 'posted' AND d.doc_type = 'issue' AND d.journal_entry_id IS NOT NULL
                 AND (d.origin = 'inventory' OR d.accounting_purpose IN ('shortage','damage','disposal','donation','normal_loss'))
                 AND ($enabled OR a.id IS NOT NULL)
-                AND d.doc_date BETWEEN ? AND ?
+                $scope
             ORDER BY d.doc_date DESC, d.id DESC LIMIT 51 OFFSET ?");
-        $stmt->execute([$supplierId, $from, $until, $offset]);
+        $stmt->execute($revaluedGifts ? [$supplierId, $supplierId, $from, $until, $offset] : [$supplierId, $from, $until, $offset]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         return ['rows' => array_slice($rows, 0, 50), 'has_more' => count($rows) > 50];
     }
@@ -63,12 +73,21 @@ final class StockTaxAssessmentService
         $doc['book_cost'] = StockValuation::cToDecimal(array_sum(array_map(static fn (array $row): int => StockValuation::valueToC((string) $row['value_total']), $doc['items'])));
         if (!$lock) {
             $itemIds = array_unique(array_column($doc['items'], 'stock_item_id'));
-            if (self::normEligible($doc, count($itemIds))) {
-                $doc['matching_norms'] = $this->register->norms($supplierId, $doc['doc_date'], (int) $doc['warehouse_id'], (int) reset($itemIds));
+            if (StockTaxNormAssessment::eligible($doc) && StockAccountingTaxSettings::enabledForDate($pdo, $supplierId, $doc['doc_date'])) {
+                $doc['matching_norms'] = $this->register->norms($supplierId, $doc['doc_date'], (int) $doc['warehouse_id'], array_values($itemIds));
             }
             $doc['cost_adjustments'] = $this->costAdjustments($supplierId, $documentId);
             $doc['vat_payer'] = $this->vat->isPayer($supplierId, $doc['doc_date']);
             $doc['history'] = $this->history($supplierId, $documentId);
+            foreach ($doc['history'] as $assessment) {
+                if ($assessment['cancelled_at'] !== null || (int) $assessment['accounting_revision'] !== (int) $doc['accounting_revision']) continue;
+                if ($doc['origin'] === 'inventory' && $assessment['income_treatment'] === 'approved_norm') {
+                    $doc['norm_reclassification'] = $this->reclassification->proposal($supplierId, $assessment);
+                }
+                if ($doc['purpose'] === 'donation' && isset($assessment['proof']['gift_count'])) {
+                    $doc['gift_revaluations'] = $this->giftReview->detail($supplierId, $assessment, $doc['cost_adjustments']);
+                }
+            }
             $doc['vat_linked_sources'] = $this->origins->linked($supplierId, $doc);
             $doc['vat_candidates'] = $this->vatCandidates($supplierId, array_unique(array_column($doc['items'], 'stock_item_id')), $doc['doc_date']);
         }
@@ -83,7 +102,9 @@ final class StockTaxAssessmentService
             $item = (int) $line['stock_item_id'];
             $items[$item] = ($items[$item] ?? 0) + StockValuation::qtyToT((string) $line['qty']);
         }
-        [, $date, $amount, $sources] = $this->vat->assess($supplierId, $doc, $items, $input, true);
+        $allocations = ($input['income_treatment'] ?? null) === 'approved_norm'
+            ? $this->normAssessment->allocate($supplierId, $doc, $input) : [];
+        [, $date, $amount, $sources] = $this->vat->assess($supplierId, $doc, $items, $input, $allocations, true);
         return ['vat_on' => $date, 'vat_amount' => $amount, 'sources' => array_map(static fn (array $source): array => [
             'purchase_invoice_id' => $source[1], 'purchase_invoice_item_id' => $source[2], 'invoice_qty' => $source[3],
             'stock_qty' => $source[4], 'claimed_vat' => $source[5], 'claim_on' => $source[6], 'deduction_until' => $source[8],
@@ -126,6 +147,7 @@ final class StockTaxAssessmentService
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         if ($rows === []) return [];
         $ids = array_column($rows, 'id');
+        $normAllocations = $this->normAssessment->history($supplierId, $ids);
         $marks = implode(',', array_fill(0, count($ids), '?'));
         $stmt = $pdo->prepare("SELECT * FROM stock_tax_vat_sources WHERE supplier_id = ? AND assessment_id IN ($marks) ORDER BY id");
         $stmt->execute([$supplierId, ...$ids]);
@@ -145,6 +167,7 @@ final class StockTaxAssessmentService
                 $row[$name] = $row[$name] === null ? null : json_decode($row[$name], true, flags: JSON_THROW_ON_ERROR);
             }
             $row['vat_sources'] = $sources[$row['id']] ?? [];
+            $row['norm_allocations'] = $normAllocations[$row['id']] ?? [];
             $row['vat_external_stale'] = $row['cancelled_at'] === null && $row['vat_treatment'] === 'external_document'
                 && !$this->vat->stillHasExternalDocument($supplierId, $row['expense_on'], $row['proof']);
             $row['recoveries'] = $recoveries[$row['id']] ?? [];
@@ -194,10 +217,16 @@ final class StockTaxAssessmentService
             $income = $input['income_treatment'] ?? null;
             $normId = null;
             $normQty = null;
+            $allocations = [];
             $compId = null;
             $compAmount = null;
             switch ($income) {
                 case 'nondeductible':
+                    if ($purpose === 'donation' && ($input['gift_above_limit'] ?? false) === true) {
+                        if (($input['gift_requirements_confirmed'] ?? null) !== true) StockTaxGuard::invalid();
+                        $proof += $this->giftValue($supplierId, $doc, $input, $book, false);
+                        $proof['gift_above_limit'] = 1;
+                    }
                     $nondeductible = $book;
                     break;
                 case 'compensated':
@@ -218,14 +247,14 @@ final class StockTaxAssessmentService
                     $nondeductible = 0;
                     break;
                 case 'approved_norm':
-                    if (!self::normEligible($doc, count($items))) StockTaxGuard::invalid();
-                    $normId = StockTaxGuard::id($input['norm_id'] ?? null);
-                    $lossQty = array_sum($items);
-                    $normQty = isset($input['norm_qty']) ? StockValuation::qtyToT(StockTaxGuard::decimal($input['norm_qty'], 3)) : $lossQty;
-                    if ($normQty <= 0 || $normQty > $lossQty) StockTaxGuard::invalid();
-                    $this->assertNorm($supplierId, $normId, $doc, (int) array_key_first($items), $normQty);
-                    $proof['loss_qty'] = StockValuation::tToDecimal($lossQty);
-                    $nondeductible = $book - StockValuation::proportionalValue($book, $normQty, $lossQty);
+                    $allocations = $this->normAssessment->allocate($supplierId, $doc, $input);
+                    if (!array_key_exists('norm_allocations', $input)) {
+                        $legacy = reset($allocations);
+                        $normId = $legacy['norm_id'];
+                        $normQty = $legacy['norm_qty'];
+                        $proof['loss_qty'] = $legacy['loss_qty'];
+                    }
+                    $nondeductible = $book - array_sum(array_map(StockTaxNormAssessment::deductible(...), $allocations));
                     break;
                 case 'promotional_gift':
                     if ($purpose !== 'donation' || ($input['gift_requirements_confirmed'] ?? null) !== true) StockTaxGuard::invalid();
@@ -235,7 +264,7 @@ final class StockTaxAssessmentService
                 default:
                     StockTaxGuard::invalid();
             }
-            [$vatTreatment, $vatDate, $vatAmount, $vatSources, $vatProof] = $this->vat->assess($supplierId, $doc, $items, $input);
+            [$vatTreatment, $vatDate, $vatAmount, $vatSources, $vatProof] = $this->vat->assess($supplierId, $doc, $items, $input, $allocations);
             $proof += $vatProof;
             if ($vatTreatment === 'section77' && $protocol !== null && $vatDate !== $protocol['performed_on']) {
                 $reason = $input['vat_date_reason'] ?? null;
@@ -244,7 +273,7 @@ final class StockTaxAssessmentService
                 }
                 $proof['vat_date_reason'] = trim($reason);
             }
-            if (($vatProof['gift_vat_basis'] ?? null) === 'economic_gift' && !isset($proof['gift_unit_value'])) {
+            if (($vatProof['gift_vat_basis'] ?? null) === 'economic_gift' && ($income !== 'promotional_gift')) {
                 $proof += $this->giftValue($supplierId, $doc, $input, $book);
             }
             if ($vatTreatment === 'section77' && $income !== 'nondeductible') {
@@ -271,10 +300,11 @@ final class StockTaxAssessmentService
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
             $stmt->execute([$supplierId, $documentId, $doc['accounting_revision'], $doc['doc_date'], $purpose, $doc['book_cost'],
                 StockValuation::cToDecimal($nondeductible), $income, $hash, $compId, $compAmount === null ? null : StockValuation::cToDecimal($compAmount),
-                $normId, $normQty === null ? null : StockValuation::tToDecimal($normQty), $vatTreatment, $vatDate, $vatAmount,
+                $normId, $normQty, $vatTreatment, $vatDate, $vatAmount,
                 json_encode($proof, JSON_THROW_ON_ERROR), $protocol === null ? null : json_encode($protocol, JSON_THROW_ON_ERROR),
                 json_encode($snapshot, JSON_THROW_ON_ERROR), $actor]);
             $id = (int) $pdo->lastInsertId();
+            if ($allocations !== [] && $normId === null) $this->normAssessment->save($supplierId, $id, $allocations);
             if ($vatSources !== []) {
                 $placeholders = implode(',', array_fill(0, count($vatSources), '(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'));
                 $params = array_merge(...array_map(static fn (array $source): array => [$supplierId, $id, ...$source], $vatSources));
@@ -303,6 +333,11 @@ final class StockTaxAssessmentService
             if ($row['cancelled_at'] !== null) return;
             if ($row['vat_journal_entry_id'] !== null && !$canPost) {
                 throw new StockException('forbidden', 'Ke stornu vyrovnání odpočtu potřebujete oprávnění zaúčtovat do deníku.', 403);
+            }
+            $linked = $pdo->prepare('SELECT journal_entry_id FROM stock_tax_norm_reclassifications WHERE supplier_id=? AND assessment_id=? AND journal_entry_id IS NOT NULL');
+            $linked->execute([$supplierId, $id]);
+            if ($linked->fetchColumn() !== false) {
+                throw new StockException('stock_tax_norm_reclassification_linked', 'Před zrušením posouzení vyřešte navázané ruční přeúčtování.', 409);
             }
             $stmt = $pdo->prepare('SELECT id FROM stock_tax_recoveries WHERE supplier_id=? AND assessment_id=? AND cancelled_at IS NULL FOR UPDATE');
             $stmt->execute([$supplierId, $id]);
@@ -402,7 +437,7 @@ final class StockTaxAssessmentService
         return StockValuation::valueToC((string) $stmt->fetchColumn());
     }
 
-    private function giftValue(int $supplierId, array $document, array $input, int $book): array
+    private function giftValue(int $supplierId, array $document, array $input, int $book, bool $withinLimit = true): array
     {
         $qty = count($document['items']) === 1 ? StockValuation::qtyToT((string) $document['items'][0]['qty']) : null;
         $count = isset($input['gift_count']) && $input['gift_count'] !== null ? StockTaxGuard::id($input['gift_count'])
@@ -429,12 +464,16 @@ final class StockTaxAssessmentService
         $hasNetEvidence = $issued > 0 && $issued === $covered;
         $giftValue = $hasNetEvidence ? $net : $book;
         $unitValue = StockValuation::proportionalValue($giftValue, 1, $count);
-        if ($giftValue > 50_000 * $count || isset($input['gift_unit_value']) && $input['gift_unit_value'] !== ''
+        if (!$withinLimit && $giftValue <= 50_000 * $count) {
+            throw new StockException('stock_tax_gift_value', 'Doložená hodnota jednoho předmětu nebo sady musí převyšovat 500 Kč bez DPH.');
+        }
+        if (($withinLimit && $giftValue > 50_000 * $count) || isset($input['gift_unit_value']) && $input['gift_unit_value'] !== ''
             && StockValuation::valueToC(StockTaxGuard::decimal($input['gift_unit_value'], 2)) !== $unitValue) {
             throw new StockException('stock_tax_gift_value', 'Doložená hodnota jednoho předmětu nebo sady musí odpovídat ocenění a nepřekročit 500 Kč bez DPH.');
         }
         return [
             'gift_unit_value' => StockValuation::cToDecimal($unitValue), 'gift_count' => $count,
+            'gift_base_total' => StockValuation::cToDecimal($giftValue),
             'gift_matches_book' => $giftValue === $book ? 1 : 0, 'gift_purchase_item_ids' => $hasNetEvidence ? array_keys($rows) : [],
         ];
     }
@@ -459,27 +498,6 @@ final class StockTaxAssessmentService
             }
         }
         return $result;
-    }
-
-    private static function normEligible(array $doc, int $itemCount): bool
-    {
-        return $itemCount === 1 && ($doc['purpose'] === 'normal_loss' || $doc['origin'] === 'inventory');
-    }
-
-    private function assertNorm(int $supplierId, int $id, array $doc, int $item, int $qty): void
-    {
-        $pdo = $this->db->pdo();
-        $stmt = $pdo->prepare('SELECT limit_qty FROM stock_tax_norms WHERE supplier_id=? AND id=? AND warehouse_id=? AND stock_item_id=?
-            AND ? BETWEEN starts_on AND ends_on FOR UPDATE');
-        $stmt->execute([$supplierId, $id, $doc['warehouse_id'], $item, $doc['doc_date']]);
-        $limit = $stmt->fetchColumn();
-        if ($limit === false) throw new StockException('stock_tax_norm_not_found', 'Norma neplatí pro tuto kartu, sklad nebo datum.');
-        $stmt = $pdo->prepare('SELECT COALESCE(SUM(norm_qty),0) FROM stock_tax_assessments WHERE supplier_id=? AND norm_id=? AND cancelled_at IS NULL');
-        $stmt->execute([$supplierId, $id]);
-        $used = StockValuation::qtyToT((string) $stmt->fetchColumn());
-        if ($qty <= 0 || $used + $qty > StockValuation::qtyToT((string) $limit)) {
-            throw new StockException('stock_tax_norm_exceeded', 'Zadaný úbytek je nad zbývající normou. Zadejte pouze množství v rámci normy.', 409);
-        }
     }
 
     private function compensation(int $supplierId, int $entryId, array $period, ?string $date = null): int

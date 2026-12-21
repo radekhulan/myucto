@@ -57,6 +57,7 @@ import AssetReserve504 from '@/components/accounting/AssetReserve504.vue'
 import LegalProvisions504 from '@/components/accounting/LegalProvisions504.vue'
 import FxRevaluation504 from '@/components/accounting/FxRevaluation504.vue'
 import FxBalanceDayRateNotice from '@/components/accounting/FxBalanceDayRateNotice.vue'
+import StockClosingTasks from './StockClosingTasks.vue'
 import StockValuationMethodBadge from '@/components/stock/StockValuationMethodBadge.vue'
 import { codeLabel } from '@/utils/codeLabel'
 import { accountingPeriodStatusClass } from '@/utils/accountingPeriod'
@@ -208,7 +209,10 @@ const stockReportLink = computed<RouteLocationRaw>(() => ({
   name: 'stock-reports',
   query: { reconciliation: state.value?.period.ends_on, accounting_tab: 'reconciliation' },
 }))
-const stockTaxLink = computed<RouteLocationRaw>(() => ({ name: 'stock-reports', query: { accounting_tab: 'tax' } }))
+const stockTaxLink = computed<RouteLocationRaw>(() => ({
+  name: 'stock-reports',
+  query: { accounting_tab: 'tax', reconciliation: state.value?.period.ends_on, tax_from: state.value?.period.starts_on },
+}))
 function acquisitionLink(section: 'sources' | 'cases'): RouteLocationRaw {
   return {
     name: 'stock-reports',
@@ -1064,6 +1068,9 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
       <h2 class="font-medium">{{ t('accounting.closing.stock_preflight.title') }}</h2>
       <p v-if="acquisitionPrecheck.import_running" role="status">{{ t('accounting.closing.stock_preflight.import_running') }}</p>
       <template v-else>
+        <h3 v-if="acquisitionNeedsReview" class="font-medium" :class="acquisitionBlocked ? 'text-danger-700' : 'text-warning-800'">
+          {{ t(acquisitionBlocked ? 'accounting.closing.stock_preflight.start_blocked' : 'accounting.closing.stock_preflight.note') }}
+        </h3>
         <p v-if="acquisitionNeedsReview" class="text-warning-800">
           {{ t(acquisitionBlocked ? 'accounting.closing.stock_preflight.balance' : 'accounting.closing.stock_preflight.offset') }}
         </p>
@@ -1085,13 +1092,16 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
               { option: t('stock.settings.accounting_method.option_settlements'), date: formatDate(state.period.starts_on) }) }}
           </p>
         </template>
+        <StockClosingTasks v-if="methodA && auth.canRead('stock') && auth.canRead('accounting') && !auth.isClientRole"
+          :period="state.period" :review="stockPayload" :precheck="acquisitionPrecheck" />
+        <p v-else-if="methodA" class="text-muted">{{ t('accounting.closing.stock_preflight.restricted') }}</p>
         <p v-if="acquisitionPrecheck.tax_pending" class="text-warning-800" data-test="closing-stock-tax-pending">
           {{ t('accounting.closing.stock_preflight.tax_pending', { count: acquisitionPrecheck.tax_pending }) }}
         </p>
       </template>
       <p v-if="isClosing">{{ t(state.can_abort ? 'accounting.closing.stock_preflight.abort_available' : 'accounting.closing.stock_preflight.abort_blocked') }}</p>
       <div class="flex flex-wrap gap-2">
-        <RouterLink v-if="auth.canRead('stock')" :to="stockReportLink" :class="btnOutline('neutral')">
+        <RouterLink v-if="auth.canRead('stock') && auth.canRead('accounting') && !acquisitionPrecheck.import_running" :to="stockReportLink" :class="btnOutline('neutral')">
           <TabIcon name="clipboardCheck" /> {{ t('stock.perpetual.check') }}
         </RouterLink>
         <RouterLink v-if="canSeeAcquisitionSources && acquisitionNeedsReview"
@@ -1106,7 +1116,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
           :to="{ name: 'admin-settings', query: { tab: 'accounting' } }" :class="btnOutline('neutral')">
           <TabIcon name="clipboardCheck" /> {{ t('stock.settings.accounting_method.option_settlements') }}
         </RouterLink>
-        <RouterLink v-if="auth.canRead('stock') && acquisitionPrecheck.tax_pending" :to="stockTaxLink" :class="btnOutline('neutral')">
+        <RouterLink v-if="!auth.isClientRole && auth.canRead('accounting') && auth.canRead('stock') && acquisitionPrecheck.tax_pending" :to="stockTaxLink" :class="btnOutline('neutral')">
           <TabIcon name="deduction" /> {{ t('stock.reports.tab_tax') }}
         </RouterLink>
         <button type="button" :class="btnOutline('neutral')" :disabled="busy || loading" @click="load">

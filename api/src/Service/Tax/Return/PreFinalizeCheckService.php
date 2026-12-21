@@ -93,6 +93,10 @@ final class PreFinalizeCheckService
             if ($gifts > 0) {
                 $checks[] = ['key' => 'stock_tax_gift_prior_period', 'severity' => 'warning', 'ok' => false, 'value' => $gifts];
             }
+            $gifts = $stockCosts->stockGiftThresholdChanges($supplierId, $startsOn, $endsOn, false);
+            if ($gifts > 0) {
+                $checks[] = ['key' => 'stock_tax_gift_revaluation', 'severity' => 'warning', 'ok' => false, 'value' => $gifts];
+            }
             $recoveries = $stockCosts->stockRecoveryPriorPeriodConflicts($supplierId, $startsOn, $endsOn);
             if ($recoveries > 0) {
                 $checks[] = ['key' => 'stock_tax_recovery_prior_period', 'severity' => 'warning', 'ok' => false, 'value' => $recoveries];

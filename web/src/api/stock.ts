@@ -957,7 +957,17 @@ export interface StockDocument {
   warnings?: string[]
 }
 
+export type StockVatHistory = { enabled: false } | {
+  enabled: true
+  pending_gifts: number
+  unlinked_norm_document: number | null
+  estimates: { document_id: number; vat_on: string }[]
+  has_more: boolean
+  filings: { submission_id: number; period_end: string; problem: 'xml' | 'reference' }[] | null
+}
+
 export interface StockAllowanceCheck {
+  fingerprint?: string | null
   gross: number
   correction: number
   net: number
@@ -976,6 +986,7 @@ export interface StockAllowanceCheck {
 export type StockReconciliation = { method: 'B'; as_of: string } | {
   method: 'A'
   as_of: string
+  review_fingerprint?: string | null
   ok: boolean
   rows: Record<string, { account: string; stock: number; book: number; difference: number; accounts: Record<string, number> }>
   pending: Record<string, number>
@@ -1661,6 +1672,8 @@ export const stockApi = {
     api.get<{ supplier_id: number; features: import('./settings').StockFeatures | null }>('/stock/reports/accounting', { params: { options: 1 } }).then(r => r.data),
   accountingCalendar: () =>
     api.get<{ starts_on: string; method: 'A' | 'B' }[]>('/stock/accounting-calendar').then(r => r.data),
+  vatHistory: (date: string, offset: number) =>
+    api.get<StockVatHistory>('/stock/reports/accounting', { params: { date, vat_history: 1, offset } }).then(r => r.data),
   reconcile: (date: string) =>
     api.get<StockReconciliation>('/stock/reports/accounting', { params: { date } }).then(r => r.data),
   reportCutoff: (date: string, selection?: { exceptions_page: number; costs_page: number; fingerprint: string }) =>

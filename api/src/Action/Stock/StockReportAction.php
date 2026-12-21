@@ -12,6 +12,7 @@ use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\Closing\ClosingException;
 use MyInvoice\Service\Accounting\Closing\StockAccountingReconciliation;
+use MyInvoice\Service\Accounting\Closing\StockVatEvidenceCheck;
 use MyInvoice\Service\Stock\StockAccountingMethod;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
@@ -168,6 +169,17 @@ final class StockReportAction
         $period = (new AccountingPeriodRepository($this->db))->findForDate($supplierId, $date);
         if ($period === null) {
             return Json::error($response, 'period_not_found', 'Pro zvolené datum není založené účetní období.', 422);
+        }
+        if (!$external && !$csv && ($request->getQueryParams()['vat_history'] ?? null) === '1') {
+            if (!RequestAuthorization::canAccessStockTax($request, AccessLevel::READ)) {
+                return Json::error($response, 'forbidden', 'Ke kontrole potřebujete přístup k daňovému posouzení zásob.', 403);
+            }
+            $offset = filter_var($request->getQueryParams()['offset'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+            if ($offset === false) return Json::error($response, 'validation_failed', 'Neplatný začátek stránky.', 422);
+            $readFilings = RequestAuthorization::canReadTaxSubmissions($request) && !RequestAuthorization::usesClientTaxSubmissionScope($request);
+            return Json::ok($response, (new StockVatEvidenceCheck($this->db))->inspect(
+                $supplierId, $period['starts_on'], $date, $readFilings, $offset,
+            ));
         }
         try {
             if ($csv) {

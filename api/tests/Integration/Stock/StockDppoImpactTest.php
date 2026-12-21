@@ -6,6 +6,8 @@ namespace MyInvoice\Tests\Integration\Stock;
 
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
+use MyInvoice\Service\Accounting\Closing\ClosingService;
+use MyInvoice\Service\Accounting\Closing\StockAccountingReconciliation;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Stock\StockAccountingMethodSettings;
 use MyInvoice\Service\Stock\StockException;
@@ -86,6 +88,52 @@ final class StockDppoImpactTest extends StockTestCase
     public function testUnresolvedShortageCannotBeAddedBackTwice(): void
     {
         [$supplier] = $this->company();
+        $this->assertDppo($supplier, 2025, 99610, 400, 100010, 21000);
+    }
+
+    public function testAnnualTaxPostingAndOpeningDoNotChangeTheAssessedLossOrReleaseAStock(): void
+    {
+        [$supplier, , , $issue] = $this->company(true);
+        $this->approve($supplier, $issue, null);
+        $periods = $this->container->get(AccountingPeriodRepository::class);
+        $period = $periods->findByYear($supplier, 2025);
+        $id = (int) $period['id'];
+        $closing = $this->container->get(ClosingService::class);
+        $version = static fn (): int => (int) $periods->findById($supplier, $id)['row_version'];
+        $meta = ['user_id' => $this->userId, 'posted_by' => $this->userId];
+        $this->container->get(PostingService::class)->postDocument($supplier, 'manual', null, [
+            ['account_code' => '131', 'side' => 'debit', 'amount' => 1000],
+            ['account_code' => '321', 'side' => 'credit', 'amount' => 1000],
+        ], ['entry_date' => '2025-01-10', 'description' => 'Pořízení zboží', 'posted' => true] + $meta);
+        $this->assertDppo($supplier, 2025, 99610, 400, 100010, 21000);
+        $state = $closing->state($supplier, $id);
+        self::assertSame(0, $state['stock_acquisition_precheck']['tax_pending']);
+        self::assertSame([], $state['stock_acquisition_precheck']['pending']);
+        $closing->start($supplier, $id, $version(), $meta);
+        $closing->runPrecheck($supplier, $id, $version(), $meta);
+        $closing->confirmStep($supplier, $id, 'depreciation', 'skipped', null, $version(), $meta);
+        $closing->runFxRevaluation($supplier, $id, [], $version(), $meta);
+        foreach (['estimates', 'deferrals', 'provisions'] as $step) {
+            $closing->confirmStep($supplier, $id, $step, 'skipped', null, $version(), $meta);
+        }
+        $stock = $closing->runStockValuation($supplier, $id, $version(), $meta, 'Ruční předpis pořízení zboží');
+        self::assertEquals(600, $stock['rows']['goods']['stock']);
+        self::assertSame([], $stock['entry_ids']);
+        $tax = $closing->incomeTaxPreview($supplier, $id)['suggested_amount'];
+        self::assertEquals(21000, $tax);
+        $closing->runIncomeTax($supplier, $id, $tax, $version(), $meta);
+        $items = [];
+        foreach ($closing->inventoryPreview($supplier, $id)['rows'] as $row) {
+            $items[$row['account_id']] = ['counted_balance' => (float) $row['book_balance'], 'resolution' => 'resolved', 'note' => null];
+        }
+        $closing->saveInventory($supplier, $id, $version(), ['complete' => true], $items, $meta);
+        $closing->closeBooks($supplier, $id, $version(), $meta);
+        $opening = $closing->openNext($supplier, $id, $version(), $meta);
+        self::assertNull($opening['stock_release_entry_id']);
+        $next = $periods->findByYear($supplier, 2026);
+        $check = $this->container->get(StockAccountingReconciliation::class)->report($supplier, $next, '2026-01-01');
+        self::assertTrue($check['ok']);
+        self::assertEquals(600, $check['rows']['goods']['book']);
         $this->assertDppo($supplier, 2025, 99610, 400, 100010, 21000);
     }
 

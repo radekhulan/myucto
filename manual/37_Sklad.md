@@ -1205,12 +1205,39 @@ Připravte podklady k dani z příjmů a samostatně rozhodněte o DPH.
    opět 100 010 Kč. V návrzích k ručnímu přičtení zkontrolujte zbylé zápisy,
    zejména pokud používáte vlastní nastavení daňovosti účtu 549.
 
-U inventurního manka na jediné kartě lze využít schválenou normu pro daný
-sklad a den. V protokolu doložte příčinu i množství přirozeného úbytku.
-Z pěti chybějících kusů po 100 Kč při doloženém úbytku tří kusů v normě
-zbývá bez náhrady 200 Kč k přičtení. Posouzení nemění účty původního zápisu.
-Zaúčtování úbytku proto zvlášť zkontrolujte. U více karet částky nejprve
-rozlište podle skutečného původu rozdílů.
+**Jedna inventura s více kartami**
+
+1. V **Normách úbytků** ověřte pro každou kartu sklad, období platnosti
+   a zbývající množství. Ekonomické zdůvodnění normy uschovejte spolu
+   s podklady k inventuře podle [§ 25 odst. 2 ZDP](https://www.zakonyprolidi.cz/cs/1992-586#p25-2).
+2. V posouzení inventurního manka zadejte u příslušných karet skutečný
+   přirozený úbytek. Nevyčerpaný limit jedné karty nelze použít na jinou.
+   Zbytek manka a případné vyrovnání DPH ověřte samostatně.
+3. Například u pěti chybějících kusů po 100 Kč doložíte tři kusy v normě.
+   U druhé karty chybí dva kusy po 60 Kč, v normě je jeden kus.
+   Do normy se zahrne 360 Kč. Bez náhrady a dalších úprav zbývá
+   260 Kč k přičtení. Po změně ocenění zkontrolujte jednotlivé karty znovu.
+4. Je-li třeba změnit kontaci, zkontrolujte **Návrh přeúčtování přirozeného
+   úbytku** včetně analytik. Schválením uložíte návrh a podklad. Zápis
+   vytvořte zvlášť v deníku k datu výdejky a po zaúčtování použijte
+   **Připojit zápis**. Ověřte obě strany i částku. U stejného nákladu
+   znovu nezadávejte ruční úpravu řádku 40 DPPO. Před odpojením ověřte,
+   jak se změní daňové posouzení podle použitých účtů.
+
+**Reklamní předmět po změně ceny**
+
+V daňovém posouzení zásob zvolte období změny ceny a zaškrtněte
+**Reklamní předměty přeceněné v období**. V původním protokolu otevřete
+**Posoudit nové ocenění**. Ověřte počet předmětů či sad a doložte hodnotu
+jednoho celku bez DPH. Při změně ze 490 na 510 Kč znovu posuďte původně
+uznaný náklad. Při poklesu na 500 Kč ověřte i označení předmětu a ostatní
+podmínky. Pokud jste původně dokládali předmět nad limitem, uložte tento
+údaj už při prvním posouzení.
+
+DPH ověřte samostatně k okamžiku poskytnutí. U přecenění v dalším období
+doložte také závěr pro původní rok. Ověřte s účetní dopad na původní přiznání
+i na nákladový rozdíl v roce přecenění. Uložením posouzení se dříve podané
+přiznání nezmění.
 
 **Vyrovnání odpočtu u ztráty zásob**
 

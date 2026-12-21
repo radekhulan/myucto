@@ -871,6 +871,8 @@ final class AnonymizationPolicy
         'stock_dated_cost_breakdown' => ['purpose' => 'keep', 'account_code' => 'keep', 'counter_account_code' => 'keep'],
         'stock_return_matches' => ['partner_evidence' => 'text', 'request_id' => 'keep', 'preview_hash' => 'keep', 'stock_account' => 'keep', 'credit_account' => 'keep'],
         'stock_direct_consumption_rules' => ['policy_ref' => 'text', 'reason' => 'text'],
+        'stock_tax_gift_reviews' => ['reason' => 'text', 'evidence_ref' => 'text', 'vat_followup' => 'text', 'prior_period_ref' => 'text'],
+        'stock_tax_norm_reclassifications' => ['proposed_lines' => 'keep', 'evidence_ref' => 'text'],
         'stock_tax_norms' => ['rationale' => 'text', 'evidence_ref' => 'text'],
         'stock_tax_assessments' => ['purpose' => 'keep', 'income_treatment' => 'keep', 'vat_treatment' => 'keep', 'request_hash' => 'keep',
             'proof' => 'json', 'protocol' => 'json', 'document_snapshot' => 'json', 'cancel_reason' => 'text'],

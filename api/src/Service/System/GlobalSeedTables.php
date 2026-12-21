@@ -598,6 +598,7 @@ final class GlobalSeedTables
         'stock_dated_cost_adjustments', 'stock_dated_cost_parts', 'stock_dated_cost_breakdown', 'stock_return_matches',
         'stock_cutoff_evidence', 'stock_price_credits', 'stock_tax_vat_reviews',
         'stock_opening_reviews', 'stock_acquisition_reviews', 'stock_direct_consumption_rules',
+        'stock_tax_gift_reviews', 'stock_tax_norm_allocations', 'stock_tax_norm_reclassifications',
         'stock_tax_norms', 'stock_tax_assessments', 'stock_tax_vat_sources', 'stock_tax_allowance_events', 'stock_tax_recoveries',
         'stock_attribute_i18n', 'stock_attribute_options', 'stock_attributes', 'stock_categories',
         'stock_category_i18n', 'stock_currencies', 'stock_cycle_count_documents', 'stock_cycle_count_lines',

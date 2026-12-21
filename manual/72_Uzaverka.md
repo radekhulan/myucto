@@ -485,7 +485,34 @@ firmám se přeskočí sám. Rozhoduje způsob účinný v uzavíraném období.
 
 **Způsob A v rámci vyhlášky 500/2002 Sb.**
 
-Ještě v otevřeném období projděte **Kontrolu pořízení zásob před uzávěrkou**.
+Ještě v otevřeném období projděte panel **Zásoby před uzávěrkou**.
+Po opravě se vraťte do průvodce a zvolte **Načíst znovu**.
+
+- **Brání zahájení uzávěrky**. Dokončete import a vyrovnejte účty pořízení.
+  Odkazy **Otevřená pořízení** a **Případy vypořádání** se zobrazí podle
+  oprávnění a zapnutých voleb firmy.
+- **Opravit před dokončením kroku Zásoby**. Otevřete uvedený skladový doklad
+  nebo příslušnou kontrolu. Zkontrolujte syntetiky i analytiky a zápisy
+  opravných položek. Potřebná zaúčtování proveďte v otevřeném období.
+- **K doložení v kroku Zásoby**. Ověřte vzájemně vyrovnané položky
+  a zůstatky mimo evidenci. Vysvětlení uložte v kroku Zásoby. Po změně
+  podkladů zopakujte kontrolu i v případě, že už jste poznámku uložili.
+- **DPH k ověření bez blokace uzávěrky**. Při zapnutém daňovém posouzení
+  otevřete z přehledu protokol úbytku nebo přímo podání v archivu.
+  Podklady ověřte podle [postupu k DPH](41_Vykazy_DPH.md).
+  Pokud archiv nevidíte, předejte ověření kolegovi s přístupem k výkazům.
+
+Pokud se změnila cena reklamního předmětu přes hranici 500 Kč, otevřete
+z přehledu přeceněné předměty. U schváleného návrhu přeúčtování úbytku
+bez zápisu otevřete uvedený protokol a ověřte deník. Po připojení zápisu
+obnovte přehled pro další doklad. Tyto kontroly uzávěrku samy neblokují.
+Podrobnosti najdete v [manuálu skladu](37_Sklad.md).
+
+Než uzávěrku zahájíte, vyřešte také případná neposouzená manka. Odkaz na
+daňové posouzení otevře období uzávěrky včetně hospodářského roku. Ověřte
+částku přičtenou na řádku 40 DPPO a po zaúčtování daně aktualizujte inventuru
+účtů o nové zůstatky. Při neúplném načtení kontrol nejdřív obnovte přehled.
+
 Nenulové účty pořízení vyřešte před zahájením uzávěrky. Pokud probíhá
 uzávěrka zahájená dříve, zkontrolujte už vytvořené účetní zápisy. Je-li
 přerušení zablokované, nejprve vraťte související kroky. Po přerušení

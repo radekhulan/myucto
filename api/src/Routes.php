@@ -5002,6 +5002,8 @@ final class Routes
             $g->post('/tax/documents/{id:[0-9]+}/vat-preview', [\MyInvoice\Action\Stock\StockTaxAction::class, 'previewVat']);
             $g->post('/tax/documents/{id:[0-9]+}/approve', [\MyInvoice\Action\Stock\StockTaxAction::class, 'approve']);
             $g->post('/tax/assessments/{id:[0-9]+}/cancel', [\MyInvoice\Action\Stock\StockTaxAction::class, 'cancel']);
+            $g->post('/tax/assessments/{id:[0-9]+}/norm-reclassification', [\MyInvoice\Action\Stock\StockTaxAction::class, 'recordReclassification']);
+            $g->post('/tax/assessments/{id:[0-9]+}/gift-review', [\MyInvoice\Action\Stock\StockTaxAction::class, 'recordGiftReview']);
             $g->post('/tax/assessments/{id:[0-9]+}/vat-review', [\MyInvoice\Action\Stock\StockTaxAction::class, 'reviewVat']);
             $g->post('/tax/assessments/{id:[0-9]+}/recoveries', [\MyInvoice\Action\Stock\StockTaxAction::class, 'approveRecovery']);
             $g->post('/tax/recoveries/{id:[0-9]+}/cancel', [\MyInvoice\Action\Stock\StockTaxAction::class, 'cancelRecovery']);

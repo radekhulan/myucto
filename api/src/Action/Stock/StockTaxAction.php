@@ -14,6 +14,8 @@ use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Stock\StockException;
 use MyInvoice\Service\Stock\Tax\StockTaxAssessmentService;
 use MyInvoice\Service\Stock\Tax\StockTaxGuard;
+use MyInvoice\Service\Stock\Tax\StockTaxNormReclassification;
+use MyInvoice\Service\Stock\Tax\StockTaxGiftReview;
 use MyInvoice\Service\Stock\Tax\StockTaxRegister;
 use MyInvoice\Service\Stock\Tax\StockTaxVatReview;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -25,6 +27,8 @@ final class StockTaxAction
         private readonly StockTaxAssessmentService $assessment,
         private readonly StockTaxRegister $register,
         private readonly StockTaxVatReview $review,
+        private readonly StockTaxNormReclassification $reclassification,
+        private readonly StockTaxGiftReview $giftReview,
     ) {}
 
     public function list(Request $request, Response $response): Response
@@ -35,7 +39,7 @@ final class StockTaxAction
             $to = StockTaxGuard::date($input['to'] ?? date('Y-12-31'));
             $offset = filter_var($input['offset'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 50000]]);
             if ($offset === false || $from > $to || (new \DateTimeImmutable($from))->diff(new \DateTimeImmutable($to))->days > 730) StockTaxGuard::invalid();
-            return $this->assessment->documents($supplier, $from, $to, $offset);
+            return $this->assessment->documents($supplier, $from, $to, $offset, ($input['revalued_gifts'] ?? null) === '1');
         });
     }
 
@@ -79,6 +83,22 @@ final class StockTaxAction
             }
             return ['id' => $this->review->record($supplier, (int) $args['id'], $body, $actor)];
         });
+    }
+
+    public function recordReclassification(Request $request, Response $response, array $args): Response
+    {
+        return $this->handle($request, $response, true, function (int $supplier, array $body, int $actor) use ($request, $args): array {
+            if (!RequestAuthorization::allows($request, 'accounting.journal.post', AccessLevel::WRITE)) {
+                throw new StockException('forbidden', 'Potvrzení přeúčtování vyžaduje oprávnění zaúčtovat do deníku.', 403);
+            }
+            return ['id' => $this->reclassification->record($supplier, (int) $args['id'], $body, $actor)];
+        });
+    }
+
+    public function recordGiftReview(Request $request, Response $response, array $args): Response
+    {
+        return $this->handle($request, $response, true, fn (int $supplier, array $body, int $actor): array =>
+            ['id' => $this->giftReview->record($supplier, (int) $args['id'], $body, $actor)]);
     }
 
     public function approveRecovery(Request $request, Response $response, array $args): Response

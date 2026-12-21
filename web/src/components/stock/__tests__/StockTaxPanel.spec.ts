@@ -76,6 +76,28 @@ describe('StockTaxPanel', () => {
     expect(wrapper.find('fieldset').exists()).toBe(true)
   })
 
+  it('odesílá čerpání normy samostatně pro každou kartu inventury', async () => {
+    mocks.document.mockResolvedValueOnce({
+      id: 8, purpose: 'shortage', origin: 'inventory', doc_number: 'IN-2', doc_date: '2099-01-10', status: 'posted',
+      warehouse: 'Sklad', accounting_revision: 3, book_cost: '100.00', history: [], vat_candidates: [],
+      items: [{ id: 100, stock_item_id: 1, qty: '5' }, { id: 200, stock_item_id: 2, qty: '4' }],
+      matching_norms: [{ id: 11, stock_item_id: 1, sku: 'A', remaining_qty: '2' },
+        { id: 22, stock_item_id: 2, sku: 'B', remaining_qty: '3' }],
+    })
+    const wrapper = await openAssessment()
+    await wrapper.findAll('select').find(s => s.find('option[value="approved_norm"]').exists())!.setValue('approved_norm')
+    const form = wrapper.get('form.space-y-3')
+    expect(form.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await form.get('input[aria-label="stock.tax.norm_partial_qty A"]').setValue('1,5')
+    await form.get('input[aria-label="stock.tax.norm_partial_qty B"]').setValue('3')
+    await form.trigger('submit')
+    wrapper.getComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm')
+    await flushPromises()
+    expect(mocks.approve).toHaveBeenCalledWith(7, 8, expect.objectContaining({
+      income_treatment: 'approved_norm', norm_allocations: [{ norm_id: 11, qty: '1.5' }, { norm_id: 22, qty: '3' }],
+    }))
+  })
+
   it('nabídne platnou nákladovou analytiku a odešle jen výslovný výběr', async () => {
     const wrapper = await openAssessment()
     await wrapper.findAll('select').find(select => select.find('option[value="section77"]').exists())!.setValue('section77')

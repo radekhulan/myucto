@@ -69,7 +69,7 @@ final class StockTaxVat
         ]);
     }
 
-    public function assess(int $supplierId, array $document, array $items, array $input, bool $preview = false): array
+    public function assess(int $supplierId, array $document, array $items, array $input, array $normAllocations = [], bool $preview = false): array
     {
         $decision = $input['vat_treatment'] ?? null;
         if (!in_array($decision, ['not_applicable', 'documented_loss', 'external_document', 'section77'], true)) {
@@ -89,19 +89,19 @@ final class StockTaxVat
         $this->guard->period($supplierId, $date, !$preview);
         if (!$preview) $this->guard->assertVatOpen($supplierId, $date);
 
-        if (($input['income_treatment'] ?? null) === 'approved_norm') {
-            $quantity = array_sum($items);
-            $norm = isset($input['norm_qty']) ? StockValuation::qtyToT(StockTaxGuard::decimal($input['norm_qty'], 3)) : $quantity;
-            if ($norm <= 0 || count($items) !== 1 || $norm >= $quantity) {
-                throw new StockException('stock_tax_vat_basis', 'Vyrovnání odpočtu se u normovaného úbytku týká jen nedoloženého množství nad normu.');
-            }
-            $items[array_key_first($items)] -= $norm;
-        } else {
-            $norm = 0;
+        $normQty = [];
+        foreach ($normAllocations as $item => $allocation) {
+            $normQty[$item] = StockValuation::qtyToT($allocation['norm_qty']);
+            $items[$item] -= $normQty[$item];
         }
+        if (array_sum($items) <= 0) {
+            throw new StockException('stock_tax_vat_basis', 'Vyrovnání odpočtu se u normovaného úbytku týká jen nedoloženého množství nad normu.');
+        }
+        $items = array_filter($items);
         $links = $this->origins->linked($supplierId, $document);
         if (($input['vat_source_method'] ?? null) === 'documented_estimate') {
-            return $this->estimated($supplierId, $date, $items, $links, $input);
+            $relevantLinks = array_filter($links, static fn (array $link): bool => isset($items[$link['stock_item_id']]));
+            return $this->estimated($supplierId, $date, $items, $relevantLinks, $input);
         }
         $sources = $input['vat_sources'] ?? [];
         if (!is_array($sources) || !array_is_list($sources) || count($sources) > 50) StockTaxGuard::invalid();
@@ -115,7 +115,7 @@ final class StockTaxVat
 
         $linked = array_column($links, null, 'source_id');
         foreach ($linked as $id => $link) {
-            if ($norm === 0) $selected[$id] ??= ['stock_qty' => StockValuation::tToDecimal(StockValuation::qtyToT((string) $link['qty']))];
+            if (!isset($normQty[$link['stock_item_id']])) $selected[$id] ??= ['stock_qty' => StockValuation::tToDecimal(StockValuation::qtyToT((string) $link['qty']))];
         }
         if ($selected === []) StockTaxGuard::invalid();
         $original = $this->origins->invoiceRows($supplierId, array_keys($selected));
@@ -164,7 +164,7 @@ final class StockTaxVat
 
         $remaining = $items;
         $total = 0;
-        $usedLinked = 0;
+        $usedLinked = [];
         $proved = [];
         foreach ($selected as $id => $row) {
             $origin = $original[$id] ?? null;
@@ -182,7 +182,7 @@ final class StockTaxVat
             $stockQty = StockValuation::qtyToT(StockTaxGuard::decimal($row['stock_qty'] ?? null, 3));
             $linkQty = isset($linked[$id]) ? StockValuation::qtyToT((string) $linked[$id]['qty']) : null;
             if ($purchaseQty <= 0 || $purchaseBase <= 0 || $stockQty <= 0 || $stockQty > $purchaseBase - $usedStock
-                || $stockQty > ($remaining[$item] ?? 0) || $linkQty !== null && ($norm === 0 ? $stockQty !== $linkQty : $stockQty > $linkQty)) {
+                || $stockQty > ($remaining[$item] ?? 0) || $linkQty !== null && (!isset($normQty[$item]) ? $stockQty !== $linkQty : $stockQty > $linkQty)) {
                 $this->quantityError();
             }
             $invoiceQty = StockValuation::proportionalValue($purchaseQty, $usedStock + $stockQty, $purchaseBase) - $usedQty;
@@ -237,7 +237,7 @@ final class StockTaxVat
                     422, ['purchase_invoice_item_id' => $id, 'amount' => StockValuation::cToDecimal($claimed)]);
             }
             $remaining[$item] -= $stockQty;
-            if ($linkQty !== null) $usedLinked += $stockQty;
+            if ($linkQty !== null) $usedLinked[$item] = ($usedLinked[$item] ?? 0) + $stockQty;
             $total += $claimed;
             $calculation = [
                 'invoice_unit' => $origin['unit'], 'stock_unit' => $origin['base_unit'], 'native_link' => $linkQty !== null,
@@ -254,8 +254,16 @@ final class StockTaxVat
                 StockValuation::cToDecimal($originalVat), StockValuation::cToDecimal($this->part($netBefore76, $usedStock, $stockQty, $purchaseBase)),
                 $provisional, $final, json_encode($calculation, JSON_THROW_ON_ERROR)];
         }
-        $linkedQuantity = array_sum(array_map(static fn (array $row): int => StockValuation::qtyToT((string) $row['qty']), $linked));
-        if (array_sum($remaining) !== 0 || $usedLinked < $linkedQuantity - $norm) {
+        $linkedQuantity = [];
+        foreach ($linked as $link) {
+            $item = (int) $link['stock_item_id'];
+            $linkedQuantity[$item] = ($linkedQuantity[$item] ?? 0) + StockValuation::qtyToT((string) $link['qty']);
+        }
+        $incomplete = false;
+        foreach ($linkedQuantity as $item => $quantity) {
+            $incomplete = $incomplete || ($usedLinked[$item] ?? 0) < $quantity - ($normQty[$item] ?? 0);
+        }
+        if (array_sum($remaining) !== 0 || $incomplete) {
             throw new StockException('stock_tax_vat_origin_incomplete', 'Rozpis musí pokrýt všechny kusy, na něž se vyrovnání vztahuje.');
         }
         return [$decision, $date, StockValuation::cToDecimal($total), $proved, []];

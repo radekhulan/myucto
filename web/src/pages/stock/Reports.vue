@@ -87,6 +87,7 @@ async function options() {
 }
 watch(() => suppliers.currentSupplierId, () => { selectedByUser = false; extra.value = undefined; features.value = undefined; void options() })
 watch([() => route.query.accounting_tab, initialDate, initialSection], ([requested, date]) => {
+  if (features.value?.tax && requested === 'tax' && extra.value !== 'tax') choose('tax')
   if (features.value && (requested === 'reconciliation' || (!requested && date)) && extra.value !== 'reconciliation') {
     choose('reconciliation')
   }
@@ -104,7 +105,7 @@ function choose(id: ReportTab | ExtraTab) {
   }
   extra.value = undefined
   if (route.query.accounting_tab || initialDate.value) {
-    void router.replace({ query: { ...route.query, accounting_tab: undefined, reconciliation: undefined, reconciliation_section: undefined } })
+    void router.replace({ query: { ...route.query, accounting_tab: undefined, reconciliation: undefined, reconciliation_section: undefined, tax_from: undefined, tax_document: undefined, tax_revalued: undefined, tax_section: undefined } })
   }
   selectTab(id)
 }
@@ -561,7 +562,8 @@ const valuationMethod = computed(() => {
     <StockReconciliationPanel v-if="extra === 'reconciliation' && features" :key="suppliers.currentSupplierId"
       :initial-date="initialDate" :initial-section="initialSection" :settlements="features.settlements" :tax="features.tax" />
     <StockHistoricalReviewPanel v-else-if="extra === 'review' && features?.settlements" :key="suppliers.currentSupplierId" :initial-date="initialDate" :tax="features.tax" />
-    <StockTaxPanel v-else-if="extra === 'tax' && features?.tax" :key="suppliers.currentSupplierId" :initial-date="initialDate" />
+    <StockTaxPanel v-else-if="extra === 'tax' && features?.tax"
+      :key="[suppliers.currentSupplierId, initialDate, route.query.tax_from, route.query.tax_document, route.query.tax_revalued, route.query.tax_section].join(':')" :initial-date="initialDate" />
     <StockDeliveryPanel v-else-if="extra === 'fulfillment' && features?.fulfillment" :key="suppliers.currentSupplierId" />
     <template v-else>
 

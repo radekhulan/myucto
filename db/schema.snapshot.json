@@ -1419,7 +1419,8 @@
         "2513_stock_cutoff_evidence.sql",
         "2514_stock_vat_combined.sql",
         "2515_stock_accounting_tax_settings.sql",
-        "2516_dppo_statement_pdf.sql"
+        "2516_dppo_statement_pdf.sql",
+        "2517_stock_tax_followup.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -30390,6 +30391,86 @@
                 "document_snapshot": "json_valid(`document_snapshot`)",
                 "proof": "json_valid(`proof`)",
                 "protocol": "json_valid(`protocol`)"
+            }
+        },
+        "stock_tax_gift_reviews": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "assessment_id": "bigint(20) unsigned NOT NULL",
+                "deductible": "tinyint(1) NOT NULL",
+                "evidence_ref": "varchar(255) NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "prior_period_ref": "varchar(255) NULL DEFAULT NULL",
+                "reason": "text NOT NULL",
+                "revaluation_amount": "decimal(17,2) NOT NULL",
+                "revaluation_on": "date NOT NULL",
+                "reviewed_at": "datetime(6) NOT NULL DEFAULT current_timestamp(6)",
+                "reviewed_by": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "unit_value": "decimal(17,2) NOT NULL",
+                "vat_followup": "varchar(255) NULL DEFAULT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "uq_stgr_snapshot": "UNIQUE BTREE (assessment_id, revaluation_on, revaluation_amount)"
+            },
+            "foreign_keys": {
+                "fk_stgr_assessment": "(assessment_id) -> stock_tax_assessments (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "stock_tax_norm_allocations": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "assessment_id": "bigint(20) unsigned NOT NULL",
+                "book_cost": "decimal(17,2) NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "loss_qty": "decimal(14,3) NOT NULL",
+                "norm_id": "bigint(20) unsigned NOT NULL",
+                "norm_qty": "decimal(14,3) NOT NULL",
+                "stock_item_id": "bigint(20) unsigned NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "ix_stna_norm": "BTREE (supplier_id, norm_id, assessment_id)",
+                "uq_stna_assessment_item": "UNIQUE BTREE (assessment_id, stock_item_id)"
+            },
+            "foreign_keys": {
+                "fk_stna_assessment": "(assessment_id) -> stock_tax_assessments (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "chk_stna_quantities": "`norm_qty` > 0 and `norm_qty` <= `loss_qty` and `book_cost` >= 0"
+            }
+        },
+        "stock_tax_norm_reclassifications": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "approved_at": "datetime(6) NOT NULL DEFAULT current_timestamp(6)",
+                "approved_by": "bigint(20) unsigned NOT NULL",
+                "assessment_id": "bigint(20) unsigned NOT NULL",
+                "evidence_ref": "varchar(255) NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "journal_entry_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "proposed_lines": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "uq_stnr_assessment": "UNIQUE BTREE (assessment_id)",
+                "uq_stnr_journal": "UNIQUE BTREE (supplier_id, journal_entry_id)"
+            },
+            "foreign_keys": {
+                "fk_stnr_assessment": "(assessment_id) -> stock_tax_assessments (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "proposed_lines": "json_valid(`proposed_lines`)"
             }
         },
         "stock_tax_norms": {

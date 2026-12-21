@@ -24,17 +24,24 @@ final class StockTaxRegister
         private readonly ActivityLogger $audit,
     ) {}
 
-    public function norms(int $supplierId, string $date, ?int $warehouse = null, ?int $item = null): array
+    public function norms(int $supplierId, string $date, ?int $warehouse = null, ?array $items = null): array
     {
         $this->guard->assertFeature($supplierId, $date);
-        $scope = $item !== null && $warehouse !== null ? ' AND n.warehouse_id=? AND n.stock_item_id=?' : '';
+        if ($items === []) return [];
+        $scope = $items === null ? '' : ' AND n.warehouse_id=? AND n.stock_item_id IN ('
+            . implode(',', array_fill(0, count($items), '?')) . ')';
         $q = $this->db->pdo()->prepare('SELECT n.*, i.name AS item, i.sku, w.name AS warehouse,
-                n.limit_qty - COALESCE(SUM(a.norm_qty),0) AS remaining_qty
+                n.limit_qty
+                  - COALESCE((SELECT SUM(a.norm_qty) FROM stock_tax_assessments a
+                      WHERE a.supplier_id=n.supplier_id AND a.norm_id=n.id AND a.cancelled_at IS NULL),0)
+                  - COALESCE((SELECT SUM(x.norm_qty) FROM stock_tax_norm_allocations x
+                      JOIN stock_tax_assessments a ON a.supplier_id=x.supplier_id AND a.id=x.assessment_id
+                      WHERE x.supplier_id=n.supplier_id AND x.norm_id=n.id AND a.cancelled_at IS NULL),0) AS remaining_qty
             FROM stock_tax_norms n JOIN stock_items i ON i.id=n.stock_item_id AND i.supplier_id=n.supplier_id
             JOIN warehouses w ON w.id=n.warehouse_id AND w.supplier_id=n.supplier_id
-            LEFT JOIN stock_tax_assessments a ON a.supplier_id=n.supplier_id AND a.norm_id=n.id AND a.cancelled_at IS NULL
-            WHERE n.supplier_id=? AND ? BETWEEN n.starts_on AND n.ends_on' . $scope . ' GROUP BY n.id ORDER BY i.sku,w.name,n.id LIMIT 200');
-        $q->execute($scope === '' ? [$supplierId, $date] : [$supplierId, $date, $warehouse, $item]);
+            WHERE n.supplier_id=? AND ? BETWEEN n.starts_on AND n.ends_on' . $scope . ' ORDER BY i.sku,w.name,n.id'
+            . ($items === null ? ' LIMIT 200' : ''));
+        $q->execute($items === null ? [$supplierId, $date] : [$supplierId, $date, $warehouse, ...$items]);
         return $q->fetchAll(PDO::FETCH_ASSOC);
     }
 

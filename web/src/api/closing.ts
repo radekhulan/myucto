@@ -240,7 +240,10 @@ export interface ClosingStepPayload {
   rate_info?: FxRateInfo[]
   bank_rows?: FxBankRow[]
   // Krok zásob (stock): totals + zaúčtované sloty + podklady; skipped nese jen `reason`.
+  method?: 'A' | 'B'
   review_note?: string | null
+  review_fingerprint?: string | null
+  allowance_fingerprint?: string | null
   allowance_totals?: { gross: number; correction: number; net: number }
   totals?: StockTotals
   entry_ids?: Record<string, number>

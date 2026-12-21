@@ -137,7 +137,7 @@ final class StockTaxGuard
 
     public static function compensationInUse(Connection $db, int $supplierId, int $entryId): bool
     {
-        foreach (['stock_tax_assessments' => 'active_compensation_id', 'stock_tax_recoveries' => 'active_journal_entry_id', 'stock_tax_vat_reviews' => 'journal_entry_id'] as $table => $column) {
+        foreach (['stock_tax_assessments' => 'active_compensation_id', 'stock_tax_recoveries' => 'active_journal_entry_id', 'stock_tax_vat_reviews' => 'journal_entry_id', 'stock_tax_norm_reclassifications' => 'journal_entry_id'] as $table => $column) {
             if (!$db->hasTable($table)) continue;
             $stmt = $db->pdo()->prepare("SELECT id FROM $table WHERE supplier_id=? AND $column=? LOCK IN SHARE MODE");
             $stmt->execute([$supplierId, $entryId]);
