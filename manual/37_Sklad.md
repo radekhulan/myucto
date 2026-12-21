@@ -2770,10 +2770,15 @@ Pořizovací cenu na příjemce systém určuje v tomto pořadí:
 > vydáte.
 > Není to jen kosmetický údaj, dokud ji neopravíte, má karta špatnou průměrnou cenu.
 >
-> **Automatické přecenění příjemky po doručení faktury v aplikaci není.** Máte dvě
-> cesty: buď nechat příjemku **v konceptu**, dokud faktura nedorazí, a cenu před
-> zaúčtováním přepsat (nejlevnější varianta), nebo ji, je-li už zaúčtovaná,
-> **stornovat** a přijmout znovu se správnou cenou. Storno je hodnotově neutrální
+> **Po doručení faktury cenu ověřte.** V konceptu příjemky můžete cenu před
+> zaúčtováním přepsat. U způsobu A se zapnutou volbou **Nevyfakturované dodávky
+> a zásoby na cestě** otevřete na faktuře **Párování se zaúčtovanými příjemkami**.
+> U příjemky dostupné k párování zkontrolujte rozpis rozdílu mezi zásoby
+> a náklady. I při zamčeném příjmu můžete rozdíl vypořádat v otevřeném období
+> podle postupu **Oprava ceny příjemky po zamčení a pozdní doprava**.
+>
+> Pokud je potřeba opravit samotný příjem a doklad lze **stornovat**,
+> přijměte po stornu zboží znovu se správnou cenou. Storno je hodnotově neutrální
 > a množství se navíc vrátí „na cestu“, takže se objednávka rozpadne zpátky do
 > částečně přijatého stavu a příjem jde zopakovat.
 >
@@ -3089,7 +3094,7 @@ Nákupní část modulu záměrně řeší jen evidenci objednaného zboží. To
 | **Párování objednávka ↔ přijatá faktura** | Obrazovka ani akce pro spárování neexistuje. Objednávku a fakturu k sobě dohledáte ručně přes číslo objednávky (pole **Reference dodavatele** a popis příjemky). |
 | **Kontrola cenové odchylky** faktura vs. objednávka | Neprovádí se, cenu z faktury porovnejte ručně. |
 | **Odeslání objednávky e-mailem** | Tlačítko **Odeslat** znamená „označ za odeslanou“, ne „odešli“. PDF stáhněte a pošlete dodavateli sami. |
-| **Automatické přecenění příjemky po doručení faktury** | Nechat příjemku v konceptu, nebo ji po zaúčtování stornovat a přijmout znovu ([§ 37.12.11.4](#3712114-prijem-zbozi-z-objednavky)). |
+| **Automatické přecenění příjemky po doručení faktury** | Cenu v konceptu opravte před zaúčtováním. U způsobu A ověřte možnost vypořádat rozdíl při párování příjemky s fakturou ([§ 37.12.11.4](#3712114-prijem-zbozi-z-objednavky)). |
 | **Dropshipping**, objednávání zboží až na zakázku | Doplnění zásob pracuje jen s kartami, které mají **minimální zásobu**. Zboží na objednávku objednávejte ručně. Cenotvorbu pro dropshipping popisuje [kapitola E-shop](38_Eshop.md#381192-dropshipping-zbozi-bez-skladu). |
 | **Schvalovací workflow objednávky** | PDF má podpisové pole „Schválil“, ale žádný schvalovací krok v aplikaci není. |
 | **Hromadné akce nad existujícími objednávkami** | Hromadně jde jen zakládat (z návrhu doplnění zásob). Odeslat, uzavřít nebo stornovat se musí po jedné. |
