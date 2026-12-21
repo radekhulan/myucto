@@ -38,6 +38,12 @@ describe('SalesOrderReservationRelease', () => {
     expect(text).toMatch(/3[,.]5/)
   })
 
+  it('shows the line amount without the released quantity', () => {
+    const priced = line({ unit_price: '100.000000', discount_percent: '0', vat_rate_snapshot: '21.00', total_without_vat: '500.00', total_with_vat: '605.00' })
+    expect(mountIt(order({ currency_code: 'CZK', prices_include_vat: false, lines: [priced] })).text()).toMatch(/350[,.]00/)
+    expect(mountIt(order({ currency_code: 'CZK', prices_include_vat: true, lines: [{ ...priced, qty_released: '0.000' }] })).text()).toMatch(/605[,.]00/)
+  })
+
   it('releases the entered quantity after confirmation and emits the updated order', async () => {
     const updated = order({ lines: [line({ qty_released: '3.500', qty_releasable: '1.500' })] })
     mocks.release.mockResolvedValue(updated)

@@ -2927,9 +2927,9 @@ odchylku. Běžné čtení stránky vyžaduje skladové oprávnění.
 ### 37.12.14 Prodejní objednávky a tvrdé rezervace
 
 Stránka `Prodej → Prodejní objednávky` odděluje obchodní stav, platební stav a stav
-expedice. Koncept lze měnit. Potvrzení uloží neměnný snapshot odběratele, cen, slev,
-měny, kurzu, režimu cen s DPH a skladových komponent a potom atomicky rezervuje
-dostupné množství na konkrétním skladu. Politika **Vše, nebo nic** potvrzení při
+expedice. Koncept lze měnit, částky řádků a součet se přepočítávají hned při úpravě.
+Potvrzení uloží neměnný snapshot odběratele, cen, slev, měny, kurzu, režimu cen s DPH
+a skladových komponent a potom atomicky rezervuje dostupné množství na konkrétním skladu. Politika **Vše, nebo nic** potvrzení při
 nedostatku odmítne. Politika **Povolit částečnou rezervaci** rezervuje dostupnou část
 a objednávku zařadí do fronty nedostatků.
 
@@ -2947,8 +2947,10 @@ zpracovaných objednávek.
 Když odběratel část objednávky odřekne dřív, než se vychystá, použijte pod tabulkou
 řádků u potvrzené objednávky akci **Uvolnit z rezervace**. Zadáte množství nejvýše do
 výše rezervovaného a dosud nevydaného zbytku řádku. Řádek ani snapshot objednávky se
-nemění, uvolněné množství se jen vede zvlášť. Přestane být rezervované (zvýší volnou
-zásobu i množství k prodeji v e-shopu), **Rezervovat zbývající množství** ho znovu
+nemění, uvolněné množství se jen vede zvlášť. Částka řádku a součet na detailu objednávky
+uvolněné kusy nepočítají, původní částka řádku zůstává přeškrtnutá. Uvolněné množství
+přestane být rezervované (zvýší volnou zásobu i množství k prodeji v e-shopu),
+**Rezervovat zbývající množství** ho znovu
 nerezervuje a faktura z objednávky ho nezahrne: řádek bez zbývajícího množství na
 faktuře chybí a když jsou uvolněné všechny řádky, faktura nevznikne. Když jsou uvolněná
 celá objednaná množství všech řádků, stav expedice se vrátí na **Bez rezervace**. Zbývá-li
@@ -2968,8 +2970,8 @@ návratu zboží. Naskladnění vráceného zboží se provádí přes zásilku 
 protidoklad. Peněžní vypořádání tento pohyb samo nespouští.
 
 Tlačítko **PDF** na detailu objednávky stáhne objednávku k tisku nebo k odeslání
-odběrateli: dodavatel, odběratel, řádky s objednaným množstvím, cenami a sazbou DPH
-a součty tak, jak jsou na objednávce uložené. Stav objednávky je v záhlaví.
+odběrateli: dodavatel, odběratel, řádky s množstvím, cenami a sazbou DPH a součty.
+Množství uvolněné z rezervace se v PDF nepočítá. Stav objednávky je v záhlaví.
 Objednávka není daňový doklad.
 
 ### 37.12.15 Intrastat export pro InstatEvo
