@@ -85,11 +85,12 @@ final class TaxReturnReportBuilderTest extends TestCase
     public function testPoAmendmentReadsDifferenceFromVetaD(): void
     {
         $source = self::poSource();
-        $source['xml'] = str_replace('dapdpp_forma="B"', 'dapdpp_forma="D" d_zjist="15.04.2026" kc_dppiv1="138600" kc_dppiv2="100000" kc_dppiv3="38600"', $source['xml']);
+        $source['xml'] = str_replace('dapdpp_forma="B"', 'dapdpp_forma="D" d_zjist="15.04.2026" kc_dppiv1="138600" kc_dppiv2="100000" kc_dppiv3="38600" kc_dppiv4="0" kc_dppiv5="50000" kc_dppiv6="-50000"', $source['xml']);
         $report = (new TaxReturnReportBuilder())->build($source, self::poLabels());
 
         self::assertSame('dodatečné přiznání', $report['header']['variant_label']);
-        self::assertSame([138600.0, 100000.0, 38600.0, '2026-04-15'], array_column($report['amendment'], 'value'));
+        self::assertSame([100000.0, 138600.0, 38600.0, 50000.0, 0.0, -50000.0, '2026-04-15'], array_column($report['amendment'], 'value'));
+        self::assertSame(['label' => 'Zvýšení daně', 'value' => 38600.0, 'tone' => 'due'], $report['summary']['result']);
     }
 
     public function testFoReadsAppendicesAndNeverPrintsBirthNumbers(): void

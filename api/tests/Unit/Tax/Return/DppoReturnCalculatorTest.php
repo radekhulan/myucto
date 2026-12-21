@@ -397,12 +397,11 @@ final class DppoReturnCalculatorTest extends TestCase
     // ── Úkol #41 — paušální výdaj na dopravu (§24/2/zt): řádkový rozpis ──────────
     //
     // Rekonciliace proti skutečně podanému přiznání ukázala, že základ i daň SEDÍ, ale
-    // rozpis na řádky se lišil: účetní dala paušál dopravy (45 000) na ř.170/112 (ne
-    // obecné ř.162) a odpovídající add-back PHM CELÝ na ř.40 spolu s ostatními
-    // nedaňovými náklady, ne rozdělený mezi ř.40/62. Ruční položky nemají
-    // typovaný kód (jen text) — rozpoznávají se podle klíčových slov „paušál"+„doprav".
+    // rozpis na řádky se lišil: add-back PHM patří CELÝ na ř.40 spolu s ostatními
+    // nedaňovými náklady, ne na ř.62. Paušál sám jde podle pokynů na ř.162; podání, které
+    // ho má na ř.112, se převezme s výslovným řádkem položky.
 
-    public function testFlatRateTravelExpenseMapsToLine170And112NotLine62Or162(): void
+    public function testFlatRateTravelExpenseMapsToLine162AndAddbackToLine40(): void
     {
         $r = $this->calcRun(
             ['vh' => 3010500, 'non_deductible_costs' => 12000, 'depreciation' => ['tax' => 0, 'accounting' => 0]],
@@ -414,8 +413,8 @@ final class DppoReturnCalculatorTest extends TestCase
         $L = $r['lines'];
         self::assertSame(26000.0, self::lineValue($L, 40), 'ř.40 = celý add-back (12 000 nedaňové + 14 000 PHM), stejně jako v podaném přiznání.');
         self::assertSame(0.0, self::lineValue($L, 62), 'ř.62 už paušál dopravy (add-back PHM) neobsahuje.');
-        self::assertSame(45000.0, self::lineValue($L, 112), 'ř.112 doplňková info §23/3c) — paušální výdaj na dopravu.');
-        self::assertSame(0.0, self::lineValue($L, 162), 'ř.162 už paušál dopravy neobsahuje.');
+        self::assertSame(0.0, self::lineValue($L, 112));
+        self::assertSame(45000.0, self::lineValue($L, 162), 'ř.162 = paušál na dopravu.');
         self::assertSame(45000.0, self::lineValue($L, 170), 'ř.170 souhrn snižujících = paušál dopravy.');
         self::assertSame(2991500.0, self::lineValue($L, 200), 'Základ daně beze změny.');
         self::assertSame(628110.0, $r['tax'], 'Daň beze změny.');
@@ -460,7 +459,7 @@ XML;
             ['vh' => 3010500, 'non_deductible_costs' => 12000, 'depreciation' => ['tax' => 0, 'accounting' => 0]],
             [
                 'manual_increase_items' => [['text' => 'PHM přičtené zpět (uplatněn paušál na dopravu)', 'amount' => 14000]],
-                'manual_decrease_items' => [['text' => 'Paušální výdaj na dopravu §24/2 zt (9 měsíců × 5 000)', 'amount' => 45000]],
+                'manual_decrease_items' => [['text' => 'Paušální výdaj na dopravu §24/2 zt (9 měsíců × 5 000)', 'amount' => 45000, 'line' => 112]],
             ]
         );
 
