@@ -117,7 +117,7 @@ final class Statement504ContextRegressionTest extends TestCase
         self::assertSame(['assets_net' => 2000.0, 'net_turnover' => 1000.0, 'employees' => 0.0], $category['criteria']);
         self::assertSame('small', $balance['scope']);
         self::assertSame(2000.0, $balance['totals']['assets_end']);
-        self::assertSame(serialize($balance), serialize($statements->balanceSheet($this->supplier, $this->periods[2024], null, 'auto')));
+        self::assertSame(self::comparable($balance), self::comparable($statements->balanceSheet($this->supplier, $this->periods[2024], null, 'auto')));
         self::assertSame(1000.0, $statements->incomeStatement($this->supplier, $this->periods[2024], '2024-12-31', 'auto')['checks']['profit_current']);
     }
 
@@ -198,10 +198,17 @@ final class Statement504ContextRegressionTest extends TestCase
         $date = min('2099-12-31', date('Y-m-d'));
         self::assertSame($date, $resolver->context($this->supplier, $this->periods[2099], null)['as_of']);
         $service = $container->get(FinancialStatementService::class);
-        self::assertSame(serialize($service->balanceSheet($this->supplier, $this->periods[2099], $date, 'full')),
-            serialize($service->balanceSheet($this->supplier, $this->periods[2099], null, 'full')));
-        self::assertSame(serialize($service->incomeStatement($this->supplier, $this->periods[2099], $date, 'full')),
-            serialize($service->incomeStatement($this->supplier, $this->periods[2099], null, 'full')));
+        self::assertSame(self::comparable($service->balanceSheet($this->supplier, $this->periods[2099], $date, 'full')),
+            self::comparable($service->balanceSheet($this->supplier, $this->periods[2099], null, 'full')));
+        self::assertSame(self::comparable($service->incomeStatement($this->supplier, $this->periods[2099], $date, 'full')),
+            self::comparable($service->incomeStatement($this->supplier, $this->periods[2099], null, 'full')));
+    }
+
+    /** Výkaz k porovnání bez času sestavení: je na minuty a běh testu přes celou minutu by shodu rozbil. */
+    private static function comparable(array $report): string
+    {
+        unset($report['entity']['prepared_at']);
+        return serialize($report);
     }
 
     private function refused(string $code, callable $work): void

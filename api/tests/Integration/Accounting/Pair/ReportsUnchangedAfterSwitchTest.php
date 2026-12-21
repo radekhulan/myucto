@@ -87,13 +87,18 @@ final class ReportsUnchangedAfterSwitchTest extends TestCase
         $c = $this->container;
         $fs = $c->get(FinancialStatementService::class);
         $json = static fn (mixed $v): string => json_encode($v, JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        // Čas sestavení je na minuty: běh testu přes celou minutu by jinak shodu výkazů rozbil.
+        $statement = static function (array $report) use ($json): string {
+            unset($report['entity']['prepared_at']);
+            return $json($report);
+        };
         $vatMonth = 6;
         return [
             'predvaha'        => $json($c->get(TrialBalanceService::class)->build($this->supplierId, $this->periodId, null, null)),
             'predvaha_analytika' => $json($c->get(TrialBalanceService::class)->build($this->supplierId, $this->periodId, null, null, true)),
             'hlavni_kniha'    => $json($c->get(GeneralLedgerService::class)->build($this->supplierId, $this->periodId, null, null)),
-            'rozvaha'         => $json($fs->balanceSheet($this->supplierId, $this->periodId, null, 'full')),
-            'vysledovka'      => $json($fs->incomeStatement($this->supplierId, $this->periodId, null, 'full')),
+            'rozvaha'         => $statement($fs->balanceSheet($this->supplierId, $this->periodId, null, 'full')),
+            'vysledovka'      => $statement($fs->incomeStatement($this->supplierId, $this->periodId, null, 'full')),
             'dph'             => $json($c->get(DphPriznaniBuilder::class)->build($this->supplierId, self::YEAR, $vatMonth, 'monthly')),
             'kontrolni_hlaseni' => $json($c->get(KontrolniHlaseniBuilder::class)->build($this->supplierId, self::YEAR, $vatMonth)),
             'souhrnne_hlaseni'  => $json($c->get(SouhrnneHlaseniBuilder::class)->build($this->supplierId, self::YEAR, $vatMonth)),
