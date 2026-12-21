@@ -644,6 +644,10 @@ záloh na **příští rok**:
   15. 12.; čtvrtletní 15. 6., 15. 9., 15. 12. a 15. 3. následujícího roku. Březnová záloha
   před podáním přiznání ještě patří do předchozího zálohového období. Při prodloužené lhůtě
   do července začíná nový harmonogram až zářijovou, resp. prosincovou zálohou.
+  U **hospodářského roku** se splatnosti řídí jeho začátkem: 15. den 6. a 12., u čtvrtletních
+  3., 6., 9. a 12. měsíce zdaňovacího období. Pro období duben až březen jsou to pololetně 15. 9.
+  a 15. 3., čtvrtletně 15. 6., 15. 9., 15. 12. a 15. 3. Stejně se posouvá i lhůta pro podání,
+  po které nové zálohy začínají (pro toto období 1. 7.).
 - **OSVČ (DPFO) - sociální a zdravotní:** nové **měsíční** zálohy dle přehledů pojistného.
   Nová výše se použije až od měsíce podání přehledu; do té doby platí dosavadní výše,
   nejméně aktuální zákonné minimum. Sociální je splatná do konce kalendářního měsíce,
@@ -658,6 +662,19 @@ zdravotní = číslo pojištěnce), označí
 odpovídající předpisy jako **zaplacené** a **předvyplní** zaplacené zálohy do rozpracovaného
 přiznání / přehledu daného roku. Nejbližší splatnosti ukazuje i **widget na Přehledu** (dashboard).
 Zálohy se **nepárují na doklady**, jen na bankovní pohyby - proto je nutné mít naimportované výpisy.
+
+**Které zálohy na daň se do přiznání započtou** (§ 38a odst. 1 ZDP):
+
+- Rozhoduje **splatnost v průběhu zdaňovacího období**, ne rok předpisu. Záloha splatná 15. 3. 2027
+  z předpisů roku 2026 patří u kalendářního roku na daň za rok 2027.
+- Opožděná záloha se započte, jen když byla **zaplacená do lhůty pro podání přiznání**. Aplikace bere
+  datum z pole **Lhůta pro podání přiznání**. Když je prázdné, počítá čtyři měsíce od konce období,
+  s daňovým poradcem evidovaným v nastavení firmy šest měsíců.
+- Zálohy, které se nezapočetly, vypíše upozornění u náhledu přiznání s částkou, splatností a datem
+  úhrady. Platí-li pro vás jiná lhůta (například kvůli auditu), vyplňte ji. Částku můžete zadat i ručně
+  do pole **Zaplacené zálohy na daň**, ruční údaj má vždy přednost.
+
+Zálohy OSVČ na sociální a zdravotní pojištění se dál sčítají podle roku předpisu.
 
 Karta **Rozhodnutí FÚ o zálohách** (§ 174 DŘ) umožní zadat rozhodnutí finančního úřadu o změně výše záloh na daň napříč roky. Každé rozhodnutí platí pro zvolené období (**Účinnost OD** až **Účinnost DO**, případně otevřený konec): uvnitř období se zálohy počítají podle rozhodnutí (výše a periodicita), mimo něj podle predikce z přiznání (§ 38a). Rozsahy se nesmí překrývat. Karta ukazuje i předpis placení záloh napříč roky se stavem úhrady, který se určuje automaticky spárováním s bankovními platbami.
 

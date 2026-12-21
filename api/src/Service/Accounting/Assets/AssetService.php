@@ -1762,6 +1762,8 @@ final class AssetService
                 'tax_residual' => round($increased - (float) $asset['opening_tax_amount'] - $taxFull, 2),
                 'acc_residual' => round($increased - (float) $asset['opening_acc_amount'] - $accAmount, 2),
                 'accumulated_depreciation' => round((float) $asset['opening_acc_amount'] + $accAmount, 2),
+                // Daňová ZC pro přiznání u vyřazeného vozidla M1 s přerušením (§ 30g odst. 3), jinak null.
+                'disposal_tax_residual' => $this->calculator->uninterruptedVehicleResidual($ctx, (string) $asset['tax_method']),
             ],
             'tax' => $plan['tax'] ?? [],
             'accounting' => $plan['accounting'] ?? [],

@@ -37208,7 +37208,7 @@ paths:
       tags: [TaxReturn]
       summary: Spáruje bankovní platby s předpisy záloh
       responses:
-        '200': { description: "OK {matched_count}", content: { application/json: { schema: { type: object } } } }
+        '200': { description: "OK {matched, suggested, totals, totals_uncertain, late, other_period, details}. `totals.tax` = zálohy splatné ve zdaňovacím období a zaplacené do lhůty pro podání (§ 38a odst. 1 ZDP). `late` = zálohy zaplacené po této lhůtě, `other_period` = zálohy z předpisů roku splatné v jiném období; položky {due_date, paid_on, amount} se do součtu nezapočítávají.", content: { application/json: { schema: { type: object } } } }
         '400': { description: Neplatný typ/rok }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: Nelze spárovat (chybí předpisy), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -52958,6 +52958,7 @@ components:
         tax_residual: { type: number }
         acc_residual: { type: number }
         accumulated_depreciation: { type: number }
+        disposal_tax_residual: { type: [number, 'null'], readOnly: true, description: 'Daňová zůstatková cena pro přiznání u vyřazeného vozidla M1 nad limitem § 30e ZDP s přerušeným odpisováním, určená bez přerušení (§ 30g odst. 3 ZDP). Jinak null a platí tax_residual.' }
     AssetDepreciationPlan:
       type: object
       required: [asset_summary, accounting, tax]

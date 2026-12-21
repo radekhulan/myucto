@@ -51,6 +51,7 @@ final class DpfoReturnDataProvider
         // Mzdy pro `kc_dpfmz18` — obě agendy najednou, viz payrollGross().
         private readonly PayrollAnnualReportService $payrollReports,
         private readonly PayrollMonthlyRecordRepository $payrollRecords,
+        private readonly PaidTaxAdvances $paidAdvances,
     ) {}
 
     /**
@@ -163,6 +164,7 @@ final class DpfoReturnDataProvider
         if ($payrollWarning !== null) {
             $warnings[] = $payrollWarning;
         }
+        array_push($warnings, ...$this->paidAdvances->warnings($supplierId, 'fo', $year));
 
         return [
             'year' => $year,

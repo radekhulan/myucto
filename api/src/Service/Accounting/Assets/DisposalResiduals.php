@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Accounting\Assets;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\AssetRepository;
+use MyInvoice\Repository\DepreciationEntryRepository;
 
 /**
  * Účetní a daňová zůstatková cena majetku vyřazeného v období. Jediné místo, kde se
@@ -29,6 +32,9 @@ use MyInvoice\Infrastructure\Database\Connection;
  *     účet). Nesedí-li, přiznání jede z karty a varování nese obě čísla.
  *
  * Daňová ZC:
+ *   - vozidlo M1 nad limitem § 30e s přerušeným odpisováním: průběh bez přerušení
+ *     (§ 30g odst. 3 ZDP, {@see DepreciationCalculator::uninterruptedVehicleResidual()}).
+ *     Platí pro každý způsob vyřazení, uznatelnost ZC řeší {@see self::deductibility()};
  *   - poslední daňový řádek karty (`depreciation_entries.kind = 'tax'`);
  *   - bez daňových řádků u karty „daňový = účetní" (§ 24/2/v nehmotný majetek) = účetní ZC;
  *   - neodpisovaný majetek (§ 27, bez oprávkového účtu, typicky pozemek) = vstupní cena
@@ -45,6 +51,7 @@ final class DisposalResiduals
     public const BOOK_SOURCE_CARD = 'card';
 
     public const TAX_SOURCE_ENTRIES = 'tax_entries';
+    public const TAX_SOURCE_SECTION_30G = 'section_30g';
     public const TAX_SOURCE_BY_ACCOUNTING = 'by_accounting';
     public const TAX_SOURCE_NON_DEPRECIABLE = 'non_depreciable';
     public const TAX_SOURCE_OPENING = 'opening';
@@ -244,6 +251,18 @@ final class DisposalResiduals
             }
 
             [$tax, $taxSource] = $this->taxResidual($r, $book, $increased, $depreciable);
+            $uninterrupted = $increased > DepreciationCalculator::M1_LIMIT
+                && in_array((string) $r['tax_method'], ['straight', 'accelerated'], true)
+                    ? $this->uninterruptedVehicleResidual($supplierId, (int) $r['id'])
+                    : null;
+            if ($uninterrupted !== null) {
+                if ($tax === null || abs($uninterrupted - $tax) >= 0.01) {
+                    $warnings[] = 'Vozidlo M1 ' . $number . ' (' . (string) $r['name'] . ') mělo přerušené odpisování: daňová '
+                        . 'zůstatková cena při vyřazení se podle § 30g odst. 3 ZDP počítá, jako by přerušení nebylo, tedy '
+                        . self::money($uninterrupted) . ($tax !== null ? ' místo ' . self::money($tax) . ' z odpisového plánu' : '') . '.';
+                }
+                [$tax, $taxSource] = [$uninterrupted, self::TAX_SOURCE_SECTION_30G];
+            }
             if ($taxSource === self::TAX_SOURCE_UNKNOWN) {
                 $warnings[] = 'U majetku ' . $number . ' (' . (string) $r['name'] . ') není známa daňová zůstatková cena: '
                     . 'karta nemá daňové odpisy ani počáteční daňový stav. Rozdíl účetní a daňové ZC se proto '
@@ -307,6 +326,25 @@ final class DisposalResiduals
             return [$fromCard, self::TAX_SOURCE_OPENING];
         }
         return [null, self::TAX_SOURCE_UNKNOWN];
+    }
+
+    /**
+     * Daňová ZC vyřazeného vozidla M1 podle § 30g odst. 3 ZDP; null, když se na kartu pravidlo
+     * nevztahuje a platí ZC z odpisového plánu.
+     */
+    private function uninterruptedVehicleResidual(int $supplierId, int $assetId): ?float
+    {
+        $asset = (new AssetRepository($this->db))->find($supplierId, $assetId);
+        if ($asset === null || $asset['status'] !== 'disposed') {
+            return null;
+        }
+        $context = DepreciationContext::fromAsset(
+            $asset,
+            (new AccountingPeriodRepository($this->db))->fiscalCalendar($supplierId),
+            (new AssetRepository($this->db))->improvements($assetId),
+            (new DepreciationEntryRepository($this->db))->forAsset($assetId),
+        );
+        return (new DepreciationCalculator())->uninterruptedVehicleResidual($context, (string) $asset['tax_method']);
     }
 
     /**
