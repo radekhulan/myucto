@@ -36671,6 +36671,8 @@
       "preliminary": "Preliminary: a foreign-currency document has no exchange rate, its amounts are converted at 1.0. Add the rate on the document."
     },
     "counterparty_dic": {
+      "correction_missing_title": "Selected corrections without a valid Czech counterparty VAT ID",
+      "correction_missing_note": "A correction with this flag belongs in A.4 or B.2 of the VAT control statement with the counterparty's Czech VAT ID. Without it the correction is missing from the statement. Add the VAT ID to the partner's contact card and take the details from the card on the document.",
       "invalid_title": "Domestic supplies with a counterparty VAT ID that is not a valid Czech VAT ID",
       "invalid_note": "Documents with Czech VAT carry a VAT ID of another country or a Czech VAT ID in an invalid format. The VAT control statement would get an invalid VAT ID, so these documents are in the summary row A.5/B.3 without a VAT ID. A vendor charging Czech VAT has a Czech VAT ID: fix it on the partner's contact card and take the details from the card on the document.",
       "checksum_title": "Counterparty VAT ID with an invalid check digit",
@@ -36684,7 +36686,8 @@
         "foreign_prefix": "VAT ID of another country",
         "foreign_country": "VAT ID without prefix on a foreign contact",
         "invalid_format": "invalid Czech VAT ID format",
-        "checksum": "invalid VAT ID check digit"
+        "checksum": "invalid VAT ID check digit",
+        "missing": "Czech VAT ID missing"
       },
       "download_gate_hint": "Until the documents have a valid Czech VAT ID, the XML can only be downloaded after confirmation.",
       "confirm_download_anyway": "The check found domestic supplies without a valid Czech counterparty VAT ID (see the list). Do you really want to download the XML anyway?"

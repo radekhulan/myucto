@@ -24,11 +24,14 @@ const pageSize = 20
 const pages = reactive<Record<string, number>>({})
 
 const blocking = computed(() => props.findings.find(f => f.check === 'counterparty_dic_invalid') ?? null)
+// Vybraná oprava (§ 42a, § 46, § 74b…) bez českého DIČ v KH chybí úplně, není ani v souhrnném řádku.
+const correction = computed(() => props.findings.find(f => f.check === 'counterparty_dic_correction_missing') ?? null)
 const info = computed(() => props.findings.find(f => f.check === 'counterparty_dic_foreign_customer') ?? null)
 // Tvar DIČ sedí, ale ne kontrolní číslice: EPO ho odmítne, doklad v KH ale zůstává (neblokuje).
 const checksum = computed(() => props.findings.find(f => f.check === 'counterparty_dic_checksum') ?? null)
 
 function textKey(f: DphCrossCheckFinding): string {
+  if (f.check === 'counterparty_dic_correction_missing') return 'correction_missing'
   if (f.blocking) return 'invalid'
   return f.check === 'counterparty_dic_checksum' ? 'checksum' : 'foreign_customer'
 }
@@ -53,14 +56,14 @@ function take(d: DphCrossCheckDocument): void {
 </script>
 
 <template>
-  <template v-for="(f, i) in [blocking, checksum, info]" :key="f?.check ?? `none-${i}`">
+  <template v-for="(f, i) in [correction, blocking, checksum, info]" :key="f?.check ?? `none-${i}`">
     <div v-if="f" :data-test="`counterparty-dic-${f.check}`"
       :class="f.blocking ? 'bg-danger-50 border-danger-500/40 text-danger-700' : 'bg-neutral-50 border-neutral-300 text-neutral-600'"
       class="border rounded-md p-3 text-sm space-y-2">
       <strong>{{ t(`reports.counterparty_dic.${textKey(f)}_title`) }}</strong>
       <div>{{ t(`reports.counterparty_dic.${textKey(f)}_note`) }}</div>
       <ul class="space-y-1.5">
-        <li v-for="d in paged(f)" :key="d.source + d.invoice_id" class="flex flex-wrap items-center gap-x-2 gap-y-1" data-test="counterparty-dic-document">
+        <li v-for="d in paged(f)" :key="(d.doc_type ?? d.source) + d.invoice_id" class="flex flex-wrap items-center gap-x-2 gap-y-1" data-test="counterparty-dic-document">
           <DphCrossCheckDocumentLink :document="d" />
           <span v-if="d.partner_name">{{ d.partner_name }}</span>
           <span v-if="d.section" class="text-xs">{{ d.section }}</span>
