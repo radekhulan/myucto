@@ -22942,6 +22942,7 @@
       },
       "source": {
         "manual": "Ruční",
+        "internal_document": "Interní doklad",
         "invoice": "Vydaná faktura",
         "purchase_invoice": "Přijatá faktura",
         "bank": "Banka",
@@ -50204,7 +50205,7 @@
       "dateFrom": "Od data",
       "dateTo": "Do data",
       "sources": "Druh dokladu",
-      "sourcesHint": "Bez výběru se berou všechny druhy dokladů. Partner se dohledá u vydaných a přijatých faktur a ostatních pohledávek a závazků.",
+      "sourcesHint": "Bez výběru se berou všechny druhy dokladů. Ruční zápisy zahrnují i interní doklady; faktury a ostatní položky i další převzaté zápisy, které jim patří. Partner se dohledá u vydaných a přijatých faktur, ostatních pohledávek a závazků a interních dokladů, včetně jejich storna a oprav.",
       "values": "Jaké členění",
       "axis": {
         "activity": "Činnost",

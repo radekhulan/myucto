@@ -22942,6 +22942,7 @@
       },
       "source": {
         "manual": "Manual",
+        "internal_document": "Internal document",
         "invoice": "Issued invoice",
         "purchase_invoice": "Received invoice",
         "bank": "Bank",
@@ -47432,7 +47433,7 @@
       "dateFrom": "From",
       "dateTo": "To",
       "sources": "Document type",
-      "sourcesHint": "Without a selection all document types are included. The partner is looked up on issued and received invoices and other receivables and payables.",
+      "sourcesHint": "Without a selection all document types are included. Manual entries also include internal documents; invoices and other items also include other imported entries that belong to them. The partner is looked up on issued and received invoices, other receivables and payables and internal documents, including their reversals and corrections.",
       "values": "Which classification",
       "axis": {
         "activity": "Activity",
