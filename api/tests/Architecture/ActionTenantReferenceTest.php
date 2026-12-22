@@ -192,6 +192,7 @@ final class ActionTenantReferenceTest extends TestCase
         'PosShiftAction.php::open:cash_register_id' => 'PosShiftService::open() zamyká pokladnu přes requireRegister() a PosShiftCashLedger::register() hledá podle supplier_id i id (PosShiftCashLedger.php:22).',
         'PreviewPaymentRegistryCheckAction.php::__invoke:vendor_id' => 'SupplierGuard::owns() verifies the vendor loaded in __invoke()',
         'PreviewPaymentRegistryCheckAction.php::__invoke:invoice_id' => 'PurchaseInvoiceRepository::find($invoiceId, $supplierId) in __invoke() scopes the invoice',
+        'PurchaseApprovalWorkflowSettingsAction.php::simulate:invoice_id' => 'PurchaseApprovalWorkflowPlanner::compare() načte PurchaseApprovalRequirements::invoiceFacts(), jehož SELECT má supplier_id i id; jiná firma dostane 404.',
         'McpOAuthAction.php::authorize:client_id' => 'OAuth string client id: McpOAuth::client(), registered redirect URI and S256 challenge; not clients.id',
         'McpOAuthAction.php::token:client_id' => 'OAuth string client id: McpOAuth::client(), exchange() binds client/redirect/resource/PKCE, refresh() binds client; not clients.id',
     ];

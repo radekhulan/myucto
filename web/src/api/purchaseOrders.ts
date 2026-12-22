@@ -23,6 +23,8 @@ export interface PurchaseOrder {
   currency_id: number
   exchange_rate: string | null
   state: PurchaseOrderState
+  approval_status?: 'none' | 'pending' | 'approved' | 'rejected'
+  my_open_review_tasks?: number
   total_without_vat: string
   total_with_vat: string
   note: string | null
@@ -79,13 +81,25 @@ export interface PurchaseOrderReceiptLink {
 }
 
 export interface PurchaseOrderDetail extends PurchaseOrder {
+  created_by?: number | null
+  approval?: {
+    status: 'none' | 'pending' | 'approved' | 'rejected'
+    version: number
+    requested_by: number | null
+    decided_by: number | null
+    reason: string | null
+    budget: {
+      period: string
+      limit_czk: number
+      order_czk: number | null
+      reserved_czk: number
+      spent_czk: number
+      available_czk: number
+      unknown_rate_count: number
+    } | null
+  }
   lines: PurchaseOrderLine[]
-  /**
-   * ⚠ NEPOUŽITO — vždy `[]`. Párování objednávka ↔ přijatá faktura (§ 5.2 plánu)
-   * není hotové: tabulku `purchase_order_invoice_links` nikdo neplní (viz
-   * `PurchaseOrderRepository::invoiceLinks()`). Až vznikne, dostane tvar.
-   */
-  invoice_links: unknown[]
+  invoice_links: { purchase_invoice_id: number; varsymbol: string | null; vendor_invoice_number: string; total_with_vat: string }[]
   receipts: PurchaseOrderReceiptLink[]
 }
 
@@ -119,6 +133,8 @@ export interface PurchaseOrderListFilters {
   state?: PurchaseOrderState | PurchaseOrderState[]
   /** 1 = draft+sent+confirmed+partially_received (zkratka pro „otevřené"). */
   open?: boolean
+  approval_pending?: boolean
+  review_tasks?: boolean
   vendor_id?: number
   warehouse_id?: number
   stock_item_id?: number
@@ -131,10 +147,25 @@ export interface PurchaseOrderListFilters {
 }
 
 export interface PurchaseOrderListResponse {
+  approval_enabled?: boolean
   items: PurchaseOrder[]
   total: number
   limit: number
   offset: number
+}
+
+export interface ProcurementTask {
+  id: number
+  purchase_invoice_id: number
+  purchase_invoice_item_id: number | null
+  issue_code: string
+  assigned_to: number
+  buyer_name: string | null
+  requester_name: string | null
+  request_note: string | null
+  resolution_note: string | null
+  status: 'open' | 'resolved' | 'returned'
+  facts: { description: string; unit: string; order_variance: number | null; delivery_variance: number | null }
 }
 
 export interface PurchaseOrderConfirmPayload {
@@ -370,6 +401,12 @@ export const purchaseOrdersApi = {
     api.put<PurchaseOrderDetail>(`/stock/purchase-orders/${id}`, payload).then(r => r.data),
   delete: (id: number) => api.delete<{ deleted: true }>(`/stock/purchase-orders/${id}`).then(r => r.data),
   send: (id: number) => api.post<PurchaseOrderDetail>(`/stock/purchase-orders/${id}/send`).then(r => r.data),
+  approvalPolicy: () => api.get<{ enabled: boolean }>('/stock/purchase-orders/approval-policy').then(r => r.data),
+  approval: (id: number, decision: 'request' | 'approve' | 'reject', version: number, reason?: string) =>
+    api.post<PurchaseOrderDetail>(`/stock/purchase-orders/${id}/approval/${decision}`, { version, reason }).then(r => r.data),
+  reviewTasks: (id: number) => api.get<{ tasks: ProcurementTask[] }>(`/stock/purchase-orders/${id}/review-tasks`).then(r => r.data.tasks),
+  resolveReviewTask: (id: number, task: number, outcome: 'resolved' | 'returned', note: string) =>
+    api.post(`/stock/purchase-orders/${id}/review-tasks/${task}/resolve`, { outcome, note }),
   confirm: (id: number, payload: PurchaseOrderConfirmPayload = {}) =>
     api.post<PurchaseOrderDetail>(`/stock/purchase-orders/${id}/confirm`, payload).then(r => r.data),
   cancel: (id: number, reason: string) =>

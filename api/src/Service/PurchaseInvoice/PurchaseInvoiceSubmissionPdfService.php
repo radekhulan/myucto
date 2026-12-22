@@ -6,6 +6,7 @@ namespace MyInvoice\Service\PurchaseInvoice;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\PurchaseInvoiceSubmissionRepository;
+use MyInvoice\Repository\PurchaseManagedIntakeRepository;
 use MyInvoice\Repository\DocumentRepository;
 use MyInvoice\Service\Document\DocumentStorage;
 use MyInvoice\Service\Import\PurchaseInvoicePdfSplitter;
@@ -23,6 +24,7 @@ final class PurchaseInvoiceSubmissionPdfService
         private readonly SubmissionOriginalFiler $filer,
         private readonly AiPdfBundleBoundaryDetector $aiPlan,
         private readonly DocumentRepository $documents,
+        private readonly PurchaseManagedIntakeRepository $intake,
     ) {}
 
     public function plan(int $id, int $supplierId, bool $useAi = false): array
@@ -34,6 +36,7 @@ final class PurchaseInvoiceSubmissionPdfService
             $plan['ranges'] = array_column($this->submissions->splitChildren($supplierId, $id), 'split_page_range');
             $plan['uncertain'] = false;
         } elseif ($useAi && $plan['splittable'] && $plan['uncertain']) {
+            $this->intake->reserveAiAttempt($supplierId, (string) $parent['submitted_via']);
             try {
                 return $this->aiPlan->plan($supplierId, $bytes);
             } catch (\RuntimeException) {
@@ -92,6 +95,9 @@ final class PurchaseInvoiceSubmissionPdfService
     {
         $existingSplit = $parent['status'] === 'processed' && $parent['extraction_source'] === 'pdf_split';
         $available = $parent['status'] === 'submitted' && empty($parent['purchase_invoice_id']) && empty($parent['replacement_submission_id']);
+        if (!empty($parent['intake_parent_id']) || !empty($parent['intake_attachment_count'])) {
+            throw new PurchaseInvoiceSubmissionException('intake_attachments_present', 'Před rozdělením vraťte související přílohy do podatelny a pak je přiřaďte jednotlivým částem.', 409);
+        }
         if (!empty($parent['split_parent_id']) || (!$existingSplit && !$available)) {
             throw new PurchaseInvoiceSubmissionException('invalid_status', 'Podání v tomto stavu nelze rozdělit.', 409);
         }

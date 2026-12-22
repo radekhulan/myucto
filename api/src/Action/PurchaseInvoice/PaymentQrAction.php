@@ -166,6 +166,9 @@ final class PaymentQrAction
         if ($fresh === null) {
             return Json::error($response, 'not_found', 'Přijatá faktura nenalezena.', 404);
         }
+        if ($this->approvals?->qrAllowed($supplierId, $id) === false) {
+            return Json::error($response, 'payment_not_released', 'Změněný účet vyžaduje kontrolu platby.', 409);
+        }
         if ($this->hasStoredAccount($fresh)) {
             return Json::ok($response, $this->reviewQr($request, $fresh, $this->buildQrPayload($fresh)));
         }
@@ -216,6 +219,9 @@ final class PaymentQrAction
         if ($fresh === null) {
             return Json::error($response, 'not_found', 'Přijatá faktura nenalezena.', 404);
         }
+        if ($this->approvals?->qrAllowed($supplierId, $id) === false) {
+            return Json::ok($response, $this->needsAccountPayload($fresh, canExtract: false) + ['payment_held' => true]);
+        }
         return Json::ok($response, $this->hasStoredAccount($fresh)
             ? $this->reviewQr($request, $fresh, $this->buildQrPayload($fresh))
             : $this->needsAccountPayload($fresh, canExtract: false));
@@ -243,6 +249,9 @@ final class PaymentQrAction
         $invoice = $this->repo->find($id, $supplierId);
         if ($invoice === null) {
             return [Json::error($response, 'not_found', 'Přijatá faktura nenalezena.', 404), [], $supplierId];
+        }
+        if ($request->getMethod() !== 'PUT' && $this->approvals?->qrAllowed($supplierId, $id) === false) {
+            return [Json::error($response, 'payment_not_released', 'Nejprve zkontrolujte a uvolněte platbu.', 409), [], $supplierId];
         }
         return [null, $invoice, $supplierId];
     }

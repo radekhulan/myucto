@@ -1287,9 +1287,14 @@ final class CrmAggregationService
      *   total: int
      * }
      */
-    public function actionItems(int $supplierId, ?int $userId = null, ?\DateTimeImmutable $now = null, bool $canManageBankConnections = false, bool $canRematchBank = false): array
+    public function actionItems(
+        int $supplierId, ?int $userId = null, ?\DateTimeImmutable $now = null,
+        bool $canManageBankConnections = false, bool $canRematchBank = false, array $workflowAudience = [],
+    ): array
     {
         $items = [
+            ...(new \MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalWorkflowAlerts($this->db))
+                ->forCompany($supplierId, $userId ?? 0, $workflowAudience),
             ...$this->bankSyncActionItems($supplierId, $canManageBankConnections),
             ...$this->bankProcessingActionItems($supplierId, $canRematchBank, $now),
         ];

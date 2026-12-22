@@ -25,7 +25,8 @@ import { useAuthStore } from '@/stores/auth'
 import { parseExtractionWarning, withoutExpenseKindSection } from '@/utils/extractionWarning'
 import { missingDimensions, needsReview } from '@/utils/purchaseReview'
 import { reverseChargeCodeForKind } from '@/utils/reverseChargeSupplyCode'
-import { announceApprovalRequested } from '@/utils/purchaseApproval'
+import { usePurchaseApprovalCount } from '@/composables/usePurchaseApprovalCount'
+import { announceApprovalRequested, confirmApprovalPath } from '@/utils/purchaseApproval'
 import { approvalErrorMessage } from '@/api/purchaseApprovals'
 import DimensionFields from '@/components/dimensions/DimensionFields.vue'
 import ItemDimensionsToggle from '@/components/dimensions/ItemDimensionsToggle.vue'
@@ -95,6 +96,9 @@ const expenseSuggestions = ref<Record<string, ExpenseKindSuggestion>>({})
 let expenseSeq = 0
 
 const invoice = computed<PurchaseInvoice | null>(() => queue.value[index.value] ?? null)
+const approvalFlow = usePurchaseApprovalCount(true)
+const saveForApproval = computed(() => approvalFlow.managedEnabled.value && invoice.value?.status === 'draft'
+  && invoice.value?.approval_status !== 'approved')
 const isLast = computed(() => index.value >= queue.value.length - 1)
 
 // ── Náhled originálu ────────────────────────────────────────────────────────
@@ -469,6 +473,7 @@ async function confirmPaid(): Promise<void> {
   if (!inv || !canConfirmPaid.value || confirmingPaid.value) return
   confirmingPaid.value = true
   try {
+    if (saveForApproval.value && (!await persistReview() || !await confirmApprovalPath(inv.id, t))) return
     const received = await purchaseInvoicesApi.transition(inv.id, 'received')
     // Doklad vyžaduje schválení: zůstal konceptem a čeká na schvalovatele, úhrada se neprovádí.
     if (announceApprovalRequested(received, toast, t)) {
@@ -509,6 +514,7 @@ async function saveAndAccept(): Promise<void> {
   accepting.value = true
   try {
     if (!await persistReview()) return
+    if (saveForApproval.value && !await confirmApprovalPath(inv.id, t)) return
     const received = await purchaseInvoicesApi.transition(inv.id, 'received')
     // Doklad vyžaduje schválení: zůstal konceptem a čeká na schvalovatele.
     if (announceApprovalRequested(received, toast, t)) {
@@ -728,10 +734,10 @@ onMounted(async () => {
             {{ isLast ? t('purchase_invoice.extraction_review.save_finish') : t('purchase_invoice.extraction_review.save_next') }}
           </button>
           <button v-if="canAccept" type="button" :class="btnFilled('success')" class="whitespace-nowrap"
-            :disabled="saving || accepting" :title="t('purchase_invoice.extraction_review.save_accept_hint')"
+            :disabled="saving || accepting" :title="t(saveForApproval ? 'flow_detail.request_hint' : 'purchase_invoice.extraction_review.save_accept_hint')"
             data-test="review-save-accept" @click="saveAndAccept">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-            {{ t('purchase_invoice.extraction_review.save_accept') }}
+            {{ t(saveForApproval ? 'flow_detail.save_request' : 'purchase_invoice.extraction_review.save_accept') }}
           </button>
         </div>
       </div>

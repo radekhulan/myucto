@@ -161,7 +161,7 @@ final class WebklexImapMailboxClient implements ImapMailboxClientInterface
             forwardedFrom: trim((string) ($settings['forwarded_from'] ?? '')),
             attachments: (empty($settings['ingest_pdf_invoices']) && empty($settings['ingest_pdf_statements']))
                 ? []
-                : $this->attachments($message),
+                : $this->attachments($message, !empty($settings['managed_invoice_intake'])),
             previewText: $text,
             previewHtml: trim($text) === '' ? $html : null,
         );
@@ -178,7 +178,7 @@ final class WebklexImapMailboxClient implements ImapMailboxClientInterface
      *
      * @return list<EmailAttachment>
      */
-    private function attachments(object $message): array
+    private function attachments(object $message, bool $managedIntake): array
     {
         try {
             if (!method_exists($message, 'getAttachments')) {
@@ -186,15 +186,19 @@ final class WebklexImapMailboxClient implements ImapMailboxClientInterface
             }
             $out = [];
             foreach ($message->getAttachments() as $attachment) {
-                // Hlavička posunutá o prázdný řádek / BOM se opraví, jinak by se faktura tiše přeskočila.
-                $content = PdfBytes::normalize((string) $attachment->getContent());
-                if ($content === '' || !str_starts_with($content, '%PDF')) {
-                    continue;
-                }
                 $name = trim(MimeHeaderDecoder::decode((string) $attachment->getName()));
                 if ($name === '') {
                     $ext = trim((string) $attachment->getExtension());
                     $name = 'priloha' . ($ext !== '' ? '.' . $ext : '');
+                }
+                $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+                $raw = (string) $attachment->getContent();
+                $content = PdfBytes::normalize($raw);
+                if (!str_starts_with($content, '%PDF')) {
+                    if (!$managedIntake || $raw === '' || !in_array($extension, ['isdoc', 'xml', 'isdocx', 'jpg', 'jpeg', 'png'], true)) {
+                        continue;
+                    }
+                    $content = $raw;
                 }
                 $out[] = new EmailAttachment(
                     filename: $name,

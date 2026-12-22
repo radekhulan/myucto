@@ -298,7 +298,9 @@ final class DynamicRolesMigrationRuntimeTest extends TestCase
             'cash_documents' => 'id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY',
             'journal_entry_lines' => 'id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY',
             'accounting_periods' => 'id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, supplier_id INT UNSIGNED NOT NULL, UNIQUE KEY uq_period_tenant (supplier_id,id)',
-            'purchase_invoices' => 'id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, supplier_id INT UNSIGNED NOT NULL',
+            'purchase_invoices' => 'id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, supplier_id INT UNSIGNED NOT NULL, vendor_id BIGINT UNSIGNED, currency_id INT UNSIGNED, document_kind VARCHAR(24), issue_date DATE',
+            'purchase_orders' => 'id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, supplier_id INT UNSIGNED NOT NULL, order_date DATE NOT NULL',
+            'purchase_invoice_items' => 'id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY',
             'document_requests' => 'id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, purchase_invoice_id BIGINT UNSIGNED NULL',
             'warehouses' => 'id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, is_active TINYINT(1) NOT NULL DEFAULT 1',
             'stock_documents' => 'id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY',
@@ -447,6 +449,8 @@ final class DynamicRolesMigrationRuntimeTest extends TestCase
                 '2372_company_message_archives.sql',
                 '2426_portfolio_agendas.sql',
                 '2456_pos_role_defaults.sql',
+                '2520_purchase_procurement_review.sql',
+                '2527_purchase_recurring_contracts.sql',
             ]),
         ];
         $env = getenv();

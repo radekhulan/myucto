@@ -931,6 +931,9 @@ final class Bootstrap
             // ?PayrollPaymentSettlementRecognizer je volitelný class-param, který
             // PHP-DI s useAttributes(false) nevyplní — bez bindu by avízo nikdy
             // nezhaslo termín zaplaceného odvodu.
+            \MyInvoice\Service\Import\PurchaseInvoiceInboxScanner::class => \DI\autowire()
+                ->constructorParameter('intake', \DI\get(\MyInvoice\Repository\PurchaseManagedIntakeRepository::class))
+                ->constructorParameter('staging', \DI\get(\MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionUploadService::class)),
             \MyInvoice\Service\Bank\EmailNotice\BankEmailNoticeScanner::class => fn (ContainerInterface $c) => new \MyInvoice\Service\Bank\EmailNotice\BankEmailNoticeScanner(
                 $c->get(\MyInvoice\Repository\BankEmailNoticeRepository::class),
                 $c->get(\MyInvoice\Service\Bank\EmailNotice\Parser\BankEmailNoticeParserRepository::class),
@@ -942,6 +945,7 @@ final class Bootstrap
                 pdfInvoices: $c->get(\MyInvoice\Service\Bank\EmailNotice\EmailPdfInvoiceIngestor::class),
                 pdfStatements: $c->get(\MyInvoice\Service\Bank\EmailNotice\EmailPdfStatementIngestor::class),
                 crossSupplier: $c->get(\MyInvoice\Security\CrossSupplierAuthorization::class),
+                intake: $c->get(\MyInvoice\Repository\PurchaseManagedIntakeRepository::class),
             ),
             \MyInvoice\Service\Bank\EmailNotice\EmailPdfStatementIngestor::class => fn (ContainerInterface $c) => new \MyInvoice\Service\Bank\EmailNotice\EmailPdfStatementIngestor(
                 $c->get(Connection::class),

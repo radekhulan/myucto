@@ -736,10 +736,14 @@ final class VatLedgerService
         if (!$this->db->hasColumn('purchase_invoices', 'approval_status')) {
             return [];
         }
+        $review = $this->db->hasColumn('purchase_approval_workflow_runs', 'accountant_review')
+            ? " OR (approval_status = 'approved' AND EXISTS (SELECT 1 FROM purchase_approval_workflow_runs wr
+                WHERE wr.supplier_id = purchase_invoices.supplier_id AND wr.purchase_invoice_id = purchase_invoices.id
+                AND wr.status = 'approved' AND wr.accountant_review = 1))" : '';
         $stmt = $this->db->pdo()->prepare(
             "SELECT id, approval_status FROM purchase_invoices
               WHERE supplier_id = ? AND status = 'draft'
-                AND approval_status IN ('pending', 'rejected')"
+                AND (approval_status IN ('pending', 'rejected') $review)"
         );
         $stmt->execute([$supplierId]);
         $pending = [];

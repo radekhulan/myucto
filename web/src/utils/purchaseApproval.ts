@@ -1,6 +1,22 @@
+import { purchaseApprovalsApi } from '@/api/purchaseApprovals'
+import { confirmDialog } from '@/composables/useConfirmDialog'
 import type { PurchaseInvoice } from '@/api/purchaseInvoices'
 
 type Translate = (key: string, params?: Record<string, unknown>) => string
+
+export async function confirmApprovalPath(invoiceId: number, t: Translate): Promise<boolean> {
+  const overview = await purchaseApprovalsApi.forInvoice(invoiceId)
+  const plan = overview.workflow?.preview
+  if (!plan?.managed) return false
+  const path = plan.groups.map(group => group.name + ' (' + group.participants.map(person => person.name).join(', ') + ')').join(' → ')
+  return confirmDialog({
+    title: t('flow_detail.request'),
+    message: plan.errors.length ? t('flow_detail.blocked') : path + '. ' + t(plan.accountant_review ? 'flow_detail.manual' : 'flow_detail.automatic'),
+    confirmLabel: t(plan.errors.length ? 'flow_detail.record_block' : 'flow_detail.request'),
+    cancelLabel: t('flow_detail.keep_draft'),
+    variant: 'primary',
+  })
+}
 
 /** Minimální rozhraní toastu, aby šel util testovat bez celé komposable. */
 interface ToastLike {

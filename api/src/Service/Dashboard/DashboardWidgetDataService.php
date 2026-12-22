@@ -139,7 +139,8 @@ final class DashboardWidgetDataService
                 $todo = $this->memo($memo, 'todo', fn () => $this->crm->actionItems($sid,
                     (int) (((array) $r->getAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER, []))['id'] ?? 0), $now,
                     RequestAuthorization::allows($r, 'settings.bank_accounts', AccessLevel::WRITE),
-                    RequestAuthorization::allows($r, 'bank.match', AccessLevel::WRITE)));
+                    RequestAuthorization::allows($r, 'bank.match', AccessLevel::WRITE),
+                    \MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalWorkflowAlerts::audience($r)));
                 $todo['items'] = array_slice($todo['items'], 0, $limit);
                 return $todo;
             case 'vat.current':

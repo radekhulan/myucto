@@ -155,6 +155,8 @@ Výchozí dimenze se pak předvyplní na novém dokladu. Pravidla jsou v
 
 ## 114.7 Krok za krokem: nastavit schvalování přijatých dokladů
 
+Tento postup popisuje samostatné schvalování podle dimenzí. Pro kombinaci vlastníků, dalších schvalovatelů a dokladů bez dimenzí použijte [Flow dokladů](127_Flow_dokladu.md).
+
 1. Otevřete `Firma → Dimenze` a vyberte typ (typicky Středisko).
 2. V hlavičce typu zapněte přepínač **Schvalování dokladů**.
 3. U každé hodnoty vyberte **Schvalovatele**. Schvaluje se jen u hodnot, které schvalovatele mají.

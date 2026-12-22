@@ -48,7 +48,9 @@ trait SubmitsDocumentOriginals
         ?string $note = null,
         ?string $kindHint = null,
         ?int $supersedesSubmissionId = null,
+        ?string $deliveryRef = null,
     ): array {
+        $deliveryRef ??= bin2hex(random_bytes(16));
         $items = [];
         $errors = [];
         $firstError = null;
@@ -63,6 +65,7 @@ trait SubmitsDocumentOriginals
                     $kindHint,
                     null,
                     $supersedesSubmissionId,
+                    $deliveryRef,
                 );
             } catch (PurchaseInvoiceSubmissionException $e) {
                 $firstError ??= $e;

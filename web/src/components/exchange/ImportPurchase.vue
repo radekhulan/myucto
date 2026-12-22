@@ -10,6 +10,7 @@ import PayrollPostingImport from '@/components/migration/PayrollPostingImport.vu
 import { useFileImportJob } from '@/composables/useFileImportJob'
 import { purchaseInvoicesApi, type InboxScanResult } from '@/api/purchaseInvoices'
 import { integrationsApi, type AiProviderInfo } from '@/api/integrations'
+import { usePurchaseApprovalCount } from '@/composables/usePurchaseApprovalCount'
 import { useToast } from '@/composables/useToast'
 import { apiErrorMessage } from '@/api/errors'
 import { useAuthStore } from '@/stores/auth'
@@ -29,6 +30,7 @@ const auth = useAuthStore()
  * tam vrací false, takže se tlačítko skrývá jinou cestou.
  */
 const isManaged = computed(() => auth.isManagedInstallation)
+const { managedEnabled, refresh: refreshApprovalMode } = usePurchaseApprovalCount()
 
 // ── Upload (multipart, kind=purchase) ───────────────────────────────────────
 // Import běží na pozadí, stejným composablem jako vydaná strana: dávka z Pohody má
@@ -40,7 +42,7 @@ const { files, running, cancelling, error, report, job, percent, purchaseStatus,
 // souboru je přitom úplný, takže výchozí je „přijatá"; koncept zůstává pro dávku,
 // kterou chce účetní ještě projít.
 const asDraft = computed({
-  get: () => purchaseStatus.value === 'draft',
+  get: () => managedEnabled.value || purchaseStatus.value === 'draft',
   set: (v: boolean) => { purchaseStatus.value = v ? 'draft' : 'received' },
 })
 
@@ -55,7 +57,18 @@ function onDrop(e: DragEvent) {
   e.preventDefault()
   pick(e.dataTransfer?.files ?? null)
 }
-const submit = () => start(failed)
+const refreshingMode = ref(false)
+const submit = async () => {
+  if (running.value || refreshingMode.value) return
+  refreshingMode.value = true
+  try {
+    await refreshApprovalMode()
+    if (managedEnabled.value) purchaseStatus.value = 'draft'
+    return start(failed)
+  } finally {
+    refreshingMode.value = false
+  }
+}
 
 // Zaúčtování mezd z PAMICY: server ho z dávky vyčlení (žádná přijatá faktura) a tady se
 // nabídne týž náhled a načtení jako v průvodci PAMICA. Soubor z balíčku ZIP se tu znovu
@@ -69,6 +82,7 @@ const clear = () => {
   reset()
 }
 const statusBadge = (s: string) => {
+  if (s === 'queued') return 'bg-primary-50 text-primary-700 border-primary-500/40'
   if (s === 'created') return 'bg-success-50 text-success-600 border-success-500/40'
   if (s === 'skipped') return 'bg-warning-50 text-warning-600 border-warning-500/40'
   return 'bg-danger-50 text-danger-500 border-danger-500/40'
@@ -98,7 +112,7 @@ async function loadAiStatus() {
     aiStatus.value = { configured: false, default_model: null }
   }
 }
-onMounted(loadAiStatus)
+onMounted(() => { void loadAiStatus(); void refreshApprovalMode() })
 
 // Kontrola vytěžených dokladů po skenu — okno přeskočí doklady bez hlášení.
 const reviewIds = ref<number[] | null>(null)
@@ -116,6 +130,7 @@ async function runScan() {
       skipped: scanResult.value.skipped,
       failed:  scanResult.value.failed,
     }))
+    if (scanResult.value.queued) toast.info(t('flow_setup.intake_scan_queued', { n: scanResult.value.queued }))
     if (createdIds.value.length) reviewIds.value = createdIds.value
   } catch (e) {
     toast.error(apiErrorMessage(e))
@@ -163,13 +178,17 @@ async function runScan() {
           </ul>
         </div>
 
-        <label class="flex items-start gap-2 text-sm text-neutral-700">
+        <label v-if="!managedEnabled" class="flex items-start gap-2 text-sm text-neutral-700">
           <input v-model="asDraft" type="checkbox" class="mt-0.5 rounded border-neutral-300 text-primary-600" />
           <span>
             {{ t('imports.purchase_as_draft') }}
             <span class="block text-xs text-neutral-500">{{ t('imports.purchase_as_draft_hint') }}</span>
           </span>
         </label>
+
+        <p v-else class="rounded-md border border-primary-500/30 bg-primary-50 p-3 text-sm text-primary-700">
+          {{ t('flow_setup.import_managed_draft') }}
+        </p>
 
         <ImportJobProgress :job="job" :percent="percent" :cancelling="cancelling" @cancel="cancel" />
 
@@ -178,7 +197,7 @@ async function runScan() {
         <div class="flex gap-2 flex-wrap">
           <button
             @click="submit"
-            :disabled="running || files.length === 0"
+            :disabled="running || refreshingMode || files.length === 0"
             :class="btnFilled('primary')"
             class="flex-1 justify-center whitespace-nowrap"
           >
@@ -280,6 +299,7 @@ async function runScan() {
         <div v-if="scanResult" class="mt-4 bg-surface border border-neutral-200 rounded-lg p-4">
           <div class="flex flex-wrap items-center gap-4 mb-3 text-sm">
             <div><span class="font-semibold text-success-600">{{ scanResult.created }}</span> {{ t('imports.summary_created') }}</div>
+            <div v-if="scanResult.queued" class="text-primary-700">{{ t('flow_setup.intake_scan_queued', { n: scanResult.queued }) }}</div>
             <div><span class="font-semibold text-warning-600">{{ scanResult.skipped }}</span> {{ t('imports.summary_skipped') }}</div>
             <div><span class="font-semibold text-danger-500">{{ scanResult.failed }}</span> {{ t('imports.summary_failed') }}</div>
           </div>
@@ -313,7 +333,7 @@ async function runScan() {
             </summary>
             <ul class="mt-2 space-y-1 max-h-72 overflow-y-auto">
               <li v-for="(d, i) in scanResult.details" :key="i" class="font-mono text-[11px] border-b border-neutral-50 py-1">
-                <span class="inline-block px-1.5 py-0.5 rounded text-[10px]" :class="statusBadge(d.status)">{{ d.status }}</span>
+                <span class="inline-block px-1.5 py-0.5 rounded text-[10px]" :class="statusBadge(d.status)">{{ d.status === 'queued' ? t('flow_setup.intake_scan_status_queued') : d.status }}</span>
                 <span class="ml-1 text-neutral-700">{{ d.file ? d.file.split(/[/\\]/).pop() : '—' }}</span>
                 <span v-if="d.reason" class="ml-1 text-neutral-500">— {{ d.reason }}</span>
                 <span v-if="d.warning" class="ml-1 text-warning-700">⚠ {{ d.warning }}</span>

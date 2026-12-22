@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\Integration\WebhookEvents;
+use MyInvoice\Service\PurchaseInvoice\Approval\FlowPaymentGuard;
 use PDO;
 
 final class PurchaseApprovalWorkflowRepository
@@ -55,14 +57,18 @@ final class PurchaseApprovalWorkflowRepository
         string $status,
         array $issues,
         ?int $requesterId,
+        bool $accountantReview = false,
+        bool $holdPayment = false,
     ): int {
         $this->query(
             'INSERT INTO purchase_approval_workflow_runs
-                (supplier_id, purchase_invoice_id, round, settings_revision, document_fingerprint, status, issues, requested_by, finished_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, IF(? = \'pending\', NULL, NOW()))',
-            [$supplierId, $invoiceId, $round, $revision, $fingerprint, $status, json_encode($issues, JSON_THROW_ON_ERROR), $requesterId, $status],
+                (supplier_id, purchase_invoice_id, round, settings_revision, document_fingerprint, status, issues, requested_by, accountant_review, hold_payment, finished_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(? = \'pending\', NULL, NOW()))',
+            [$supplierId, $invoiceId, $round, $revision, $fingerprint, $status, json_encode($issues, JSON_THROW_ON_ERROR), $requesterId, (int) $accountantReview, (int) $holdPayment, $status],
         );
-        return (int) $this->db->pdo()->lastInsertId();
+        $id = (int) $this->db->pdo()->lastInsertId();
+        $this->notifyChange($supplierId, $invoiceId, $id, $status);
+        return $id;
     }
 
     /** @param list<array<string,mixed>> $groups */
@@ -111,6 +117,18 @@ final class PurchaseApprovalWorkflowRepository
               WHERE supplier_id = ? AND id = ?",
             [...$parameters, $supplierId, $runId],
         );
+        if (in_array($status, ['returned', 'rejected', 'blocked', 'cancelled', 'approved'], true)) {
+            $invoice = $this->query('SELECT purchase_invoice_id FROM purchase_approval_workflow_runs WHERE supplier_id = ? AND id = ?',
+                [$supplierId, $runId])->fetchColumn();
+            if ($invoice) $this->notifyChange($supplierId, (int) $invoice, $runId, $status);
+        }
+    }
+
+    private function notifyChange(int $supplierId, int $invoiceId, int $runId, string $status): void
+    {
+        if (!FlowPaymentGuard::managed($this->db, $supplierId)) return;
+        WebhookEvents::enqueue($this->db->pdo(), $supplierId, WebhookEvents::PURCHASE_FLOW,
+            ['purchase_invoice_id' => $invoiceId, 'run_id' => $runId, 'status' => $status]);
     }
 
     /** @param list<int> $groupIds */
@@ -186,6 +204,22 @@ final class PurchaseApprovalWorkflowRepository
         );
     }
 
+    /** @param list<array<string,mixed>> $participants */
+    public function replaceParticipants(int $supplierId, int $runId, int $groupId, int $stage, array $participants, int $approvalId): void
+    {
+        $this->query(
+            "UPDATE purchase_approval_workflow_groups SET participants = ?,
+                    fingerprint = SHA2(CONCAT(fingerprint, ':', ?), 256)
+              WHERE supplier_id = ? AND workflow_run_id = ? AND id = ? AND status = 'active'",
+            [json_encode($participants, JSON_THROW_ON_ERROR), $approvalId, $supplierId, $runId, $groupId],
+        );
+        $this->query(
+            "UPDATE purchase_approval_workflow_groups SET fingerprint = SHA2(CONCAT(fingerprint, ':', ?), 256)
+              WHERE supplier_id = ? AND workflow_run_id = ? AND stage > ? AND status = 'queued'",
+            [$approvalId, $supplierId, $runId, $stage],
+        );
+    }
+
     private function query(string $sql, array $parameters): \PDOStatement
     {
         $stmt = $this->db->pdo()->prepare($sql);
@@ -199,6 +233,8 @@ final class PurchaseApprovalWorkflowRepository
             'id' => (int) $row['id'],
             'round' => (int) $row['round'],
             'revision' => (int) $row['settings_revision'],
+            'accountant_review' => (bool) $row['accountant_review'],
+            'hold_payment' => (bool) $row['hold_payment'],
             'document_fingerprint' => $row['document_fingerprint'],
             'status' => $row['status'],
             'issues' => json_decode($row['issues'], true, flags: JSON_THROW_ON_ERROR),

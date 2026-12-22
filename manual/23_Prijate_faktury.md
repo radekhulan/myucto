@@ -2238,6 +2238,8 @@ Pravidla rozpoznání jsou v [§ 30.11.10](30_Bankovni_ucty.md#301110-nacitani-p
 
 ### 23.11.27 Schvalovací cesty
 
+Pro celý postup od podatelny po uvolnění úhrady včetně nastavení bez dimenzí viz [Flow dokladů](127_Flow_dokladu.md). Níže je postup pro samostatné schvalovací cesty.
+
 V **Nastavení firmy → Schvalování dokladů** zapněte schvalovací cesty pro
 vybranou firmu. Schvalování podle odpovědných osob dimenzí lze používat i
 samostatně. Pokud cesta vyhoví dokladu jen pro některé dimenze, pro ostatní

@@ -179,6 +179,10 @@ final class ApiScopeMiddleware implements MiddlewareInterface
      * @var list<string>
      */
     private const BEARER_SESSION_ONLY = [
+        '#^/api/stock/purchase-orders/(approval-policy|[0-9]+/(approval|review-tasks))(/|$)#',
+        '#^/api/purchase-invoice-submissions/(intake|[0-9]+/intake)(/|$)#',
+        '#^/api/purchase-invoices/[0-9]+/(flow-payment|workflow-discussion|workflow-recurring|procurement-review|recurring-contract)(/|$)#',
+        '#^/api/purchase-invoices/payment-orders/[0-9]+/approve-batch$#',
         '#^/api/stock/fulfillment/cases$#',
         '#^/api/stock/documents/[0-9]+/landed-costs/preview$#',
         '#^/api/stock/(opening-reviews|accounting-analytics|direct-consumption|tax|acquisition-cases|acquisition-review|reports/cutoff/evidence)(/|$)#',
@@ -358,6 +362,9 @@ final class ApiScopeMiddleware implements MiddlewareInterface
         '#^/api/document-messages(/|$)#',
         '#^/api/document-collections(/|$)#',
         '#^/api/purchase-approval-workflow(/|$)#',
+        '#^/api/purchase-invoice-approvals/(work-queue|[0-9]+/handoff)$#',
+        '#^/api/purchase-invoices/payment-orders/[0-9]+/approve-batch$#',
+        '#^/api/purchase-invoices/[0-9]+/(flow-payment|workflow-discussion|workflow-recurring)$#',
         '#^/api/settings/(domains|signing|pdf-signing|certificates|email-profiles|databox|isds-gateway|bank-connections|ai-assist)(/|$)#',
         '#^/api/settings/client/signing(/|$)#',
     ];

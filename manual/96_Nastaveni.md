@@ -6,6 +6,8 @@
 
 ## 96.1 Kdy to potřebujete
 
+Na záložce **Schvalování dokladů** lze připravit a vyzkoušet [Flow dokladů](127_Flow_dokladu.md) včetně pravidel, zástupů, kontroly nákupu a úhrad.
+
 <!-- cols: 36 38 26 -->
 | Kdy | Co udělat | Postup |
 |---|---|---|

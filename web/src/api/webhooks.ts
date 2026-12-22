@@ -8,6 +8,7 @@ export const webhookEventTypes = [
   'invoice.cancelled',
   'purchase_invoice.received',
   'purchase_invoice.approved',
+  'purchase_invoice.flow_changed',
   'purchase_invoice.cancelled',
   'stock_document.posted',
   'stock_document.reversed',
@@ -33,6 +34,7 @@ export interface WebhookEndpoint extends WebhookEndpointInput {
 export interface WebhookConfiguration {
   available: boolean
   stock_accounting?: boolean
+  managed_flow?: boolean
   policy: 'public' | 'allowlist' | 'disabled'
   endpoints: WebhookEndpoint[]
 }

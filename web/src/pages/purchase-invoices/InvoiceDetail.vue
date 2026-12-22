@@ -53,6 +53,11 @@ import { useSidePreview } from '@/composables/useSidePreview'
 import { appIsoDate } from '@/utils/date'
 import { missingDimensions } from '@/utils/purchaseReview'
 import ApprovalStatusBadge from '@/components/purchase/ApprovalStatusBadge.vue'
+import { usePurchaseApprovalCount } from '@/composables/usePurchaseApprovalCount'
+import RecurringPurchaseReview from '@/components/purchase/RecurringPurchaseReview.vue'
+import ProcurementReviewPanel from '@/components/purchase/ProcurementReviewPanel.vue'
+import PurchaseIntakeEvidence from '@/components/purchase/PurchaseIntakeEvidence.vue'
+import PurchaseApprovalDiscussion from '@/components/purchase/PurchaseApprovalDiscussion.vue'
 import PurchaseApprovalPanel from '@/components/purchase/PurchaseApprovalPanel.vue'
 import { purchaseApprovalsApi, approvalErrorMessage } from '@/api/purchaseApprovals'
 import { announceApprovalRequested } from '@/utils/purchaseApproval'
@@ -609,11 +614,17 @@ async function onSettleRestDone() {
 }
 
 // ── Schvalování manažerem střediska (F6) ──────────────────────────────────────
+const approvalFlow = usePurchaseApprovalCount(true)
+const managedFlow = computed(() => !auth.isClientRole && approvalFlow.managedEnabled.value)
+const approvalRequired = ref(false)
+const approvalQrAllowed = ref(true)
 const approvalRefreshKey = ref(0)
 const approvalStatus = computed(() => invoice.value?.approval_status ?? 'none')
 const approvalDisplayStatus = ref<string | null>(null)
 const approvalWorkflowBlocked = ref(false)
 watch(() => invoice.value?.id, () => {
+  approvalRequired.value = false
+  approvalQrAllowed.value = true
   approvalDisplayStatus.value = null
   approvalWorkflowBlocked.value = false
 })
@@ -823,7 +834,7 @@ const canDelete = computed(() => invoice.value?.status === 'draft')
 // smí QR zobrazit z uloženého účtu; doplnění/editace účtu jen pro auth.canWrite('purchase_invoices')).
 const canPayWithQr = computed(() => {
   const inv = invoice.value
-  if (!inv || inv.status === 'paid' || inv.status === 'cancelled') return false
+  if (!inv || !approvalQrAllowed.value || inv.status === 'paid' || inv.status === 'cancelled') return false
   const toPay = inv.amount_to_pay > 0 ? inv.amount_to_pay : inv.total_with_vat
   return toPay > 0
 })
@@ -947,6 +958,10 @@ function payloadText(payload: Record<string, unknown> | null): string {
  */
 function transitionLabel(target: PurchaseInvoiceStatus): string {
   const from = invoice.value?.status
+  if (target === 'received' && from === 'draft') {
+    if (approvalStatus.value === 'approved' && managedFlow.value) return t('flow_detail.receive')
+    if (approvalRequired.value) return t('flow_detail.request')
+  }
   if (target === 'received' && from === 'paid')      return t('purchase_invoice.actions.unmark_paid')
   if (target === 'received' && from === 'cancelled') return t('purchase_invoice.actions.uncancel')
   return t(`purchase_invoice.actions.mark_${target}`)
@@ -1874,7 +1889,12 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
       <!-- Schvalování manažerem střediska (F6): kola, stavy a komentáře schvalovatelů. -->
       <PurchaseApprovalPanel v-if="showApprovalPanel" :invoice-id="invoice.id"
         :approval-status="invoice.approval_status ?? 'none'" :refresh-key="approvalRefreshKey"
-        @display-status="approvalDisplayStatus = $event" @workflow-blocked="approvalWorkflowBlocked = $event" />
+        :draft="invoice.status === 'draft'" @requires-approval="approvalRequired = $event" @qr-allowed="approvalQrAllowed = $event"
+        @review-updated="refreshInvoiceAfterApproval" @display-status="approvalDisplayStatus = $event" @workflow-blocked="approvalWorkflowBlocked = $event" />
+      <ProcurementReviewPanel v-if="managedFlow && stockIntegrationVisible" :invoice-id="invoice.id" />
+      <PurchaseIntakeEvidence v-if="managedFlow && auth.canRead('documents.inbox')" :invoice-id="invoice.id" />
+      <RecurringPurchaseReview v-if="managedFlow && auth.canWrite('purchase_invoices')" :key="'repeat-' + invoice.id" :invoice-id="invoice.id" />
+      <PurchaseApprovalDiscussion v-if="managedFlow && auth.canWrite('purchase_invoices')" :key="invoice.id" :invoice-id="invoice.id" />
 
       <!-- Zaúčtování — účetní klasifikace je dostupná i před vznikem zápisu,
            samotná kontace se dál načítá na pozadí. -->

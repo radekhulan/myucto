@@ -14,6 +14,8 @@
     "display_prefs",
     "eet",
     "favorites",
+    "flow_detail",
+    "flow_notifications",
     "hosting",
     "instance_alert",
     "invoice",
@@ -99,6 +101,10 @@
     "eshop",
     "expense_categories",
     "export",
+    "flow_contract",
+    "flow_inbox",
+    "flow_procurement",
+    "flow_setup",
     "foreign_income",
     "frameworkConversion",
     "fx504",
@@ -485,6 +491,7 @@
       "aiGateway",
       "dimensions",
       "export",
+      "flow_setup",
       "imports",
       "openingXlsx",
       "payroll_posting_import",
@@ -496,6 +503,7 @@
       "aiGateway",
       "dimensions",
       "export",
+      "flow_setup",
       "imports",
       "openingXlsx",
       "payroll_posting_import",
@@ -515,11 +523,15 @@
       "purchase_invoice",
       "vat_classifications"
     ],
+    "purchase-approvals": [
+      "flow_inbox"
+    ],
     "purchase-invoice-submissions": [
       "capture_photo",
       "company_message_context",
       "dimensions",
       "email_oversized",
+      "flow_setup",
       "integrations",
       "purchase_cloud",
       "purchase_email",
@@ -531,6 +543,7 @@
       "aiGateway",
       "dimensions",
       "export",
+      "flow_setup",
       "imports",
       "openingXlsx",
       "payroll_posting_import",
@@ -542,6 +555,7 @@
       "aiGateway",
       "dimensions",
       "export",
+      "flow_setup",
       "imports",
       "openingXlsx",
       "payroll_posting_import",
@@ -665,6 +679,10 @@
       "credit_note_offset",
       "dimensions",
       "documents",
+      "flow_contract",
+      "flow_inbox",
+      "flow_procurement",
+      "flow_setup",
       "linked_documents",
       "list_nav",
       "lock",
@@ -1145,14 +1163,17 @@
       "stock"
     ],
     "stock-purchase-orders": [
+      "flow_procurement",
       "stock"
     ],
     "stock-purchase-order-new": [
+      "flow_procurement",
       "purchase_invoice",
       "stock",
       "vendor"
     ],
     "stock-purchase-order-detail": [
+      "flow_procurement",
       "purchase_invoice",
       "stock",
       "vendor"
@@ -1369,6 +1390,7 @@
       "company_profile",
       "dimensions",
       "domains",
+      "flow_setup",
       "invoice_default_note",
       "number_series",
       "number_template",
@@ -1377,6 +1399,7 @@
       "settings",
       "stock",
       "users",
+      "vendor",
       "workReportDisplay"
     ],
     "accounting-activation": [

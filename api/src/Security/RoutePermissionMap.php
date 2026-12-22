@@ -188,6 +188,7 @@ final class RoutePermissionMap
         ['POST', '#^/api/sales-quotes/[0-9]+/send$#', 'sales_quotes.send', AccessLevel::WRITE],
         ['*', '#^/api/sales-quotes(/|$)#', 'sales_quotes.write', AccessLevel::WRITE],
 
+        ['POST', '#^/api/purchase-invoices/[0-9]+/flow-payment$#', 'purchase_invoices.payment_orders', AccessLevel::WRITE],
         ['GET', '#^/api/purchase-invoices/payment-orders(/|$)#', 'purchase_invoices.payment_orders', AccessLevel::READ],
         ['*', '#^/api/purchase-invoices/payment-orders(/|$)#', 'purchase_invoices.payment_orders', AccessLevel::WRITE],
         ['POST', '#^/api/purchase-invoices/scan-inbox$#', 'purchase_invoices.scan', AccessLevel::WRITE],
@@ -208,8 +209,13 @@ final class RoutePermissionMap
         // vlastní schválení (hlídá PurchaseInvoiceApprovalService).
         ['POST', '#^/api/purchase-invoices/[0-9]+/approvals/(request|cancel)$#', 'purchase_invoices.transition', AccessLevel::WRITE],
         ['POST', '#^/api/purchase-invoice-approvals/[0-9]+/remind$#', 'purchase_invoices.transition', AccessLevel::WRITE],
+        ['POST', '#^/api/purchase-invoice-approvals/[0-9]+/handoff$#', 'purchase_invoices.transition', AccessLevel::WRITE],
+        ['GET', '#^/api/purchase-invoices/[0-9]+/recurring-contract$#', 'purchase_invoices', AccessLevel::READ],
+        ['POST', '#^/api/purchase-invoices/[0-9]+/recurring-contract/(policies(/[0-9]+/state)?|assignment|exception)$#', 'purchase_invoices.recurring_contracts', AccessLevel::WRITE],
+        ['GET', '#^/api/purchase-invoices/[0-9]+/workflow-recurring$#', 'purchase_invoices', AccessLevel::WRITE],
+        ['GET', '#^/api/purchase-invoice-approvals/work-queue$#', 'purchase_invoices', AccessLevel::WRITE],
         ['*', '#^/api/purchase-invoice-approvals(/|$)#', 'purchase_invoices.approve', AccessLevel::READ],
-        ['*', '#^/api/purchase-approval-workflow/settings$#', 'settings.company.write', AccessLevel::WRITE],
+        ['*', '#^/api/purchase-approval-workflow/settings(/simulate|/history)?$#', 'settings.company.write', AccessLevel::WRITE],
         // Doklad převzatý z počátečních stavů: vazba na otevírací zápis je účetní úkon.
         ['GET', '#^/api/purchase-invoices/[0-9]+/opening-balance$#', 'purchase_invoices', AccessLevel::READ],
         ['*', '#^/api/purchase-invoices/[0-9]+/opening-balance$#', 'accounting.journal.post', AccessLevel::WRITE],
@@ -220,6 +226,7 @@ final class RoutePermissionMap
         ['*', '#^/api/purchase-invoices(/|$)#', 'purchase_invoices', AccessLevel::WRITE],
 
         ['*', '#^/api/purchase-invoice-submissions/cloud-settings(?:/|$)#', 'settings.company.write', AccessLevel::WRITE],
+        ['*', '#^/api/purchase-invoice-submissions/intake/settings$#', 'settings.company.write', AccessLevel::WRITE],
         ['GET', '#^/api/purchase-invoice-submissions(/|$)#', 'documents.inbox', AccessLevel::READ],
         ['DELETE', '#^/api/purchase-invoice-submissions/[0-9]+$#', 'documents.inbox.delete', AccessLevel::WRITE],
         ['*', '#^/api/purchase-invoice-submissions(/|$)#', 'documents.inbox', AccessLevel::WRITE],
@@ -1123,6 +1130,8 @@ final class RoutePermissionMap
         // „zavřít nedodaný zbytek objednávky" spadlo pod skladovou uzávěrku
         // (`stock.close`), což je úplně jiné oprávnění — i před catch-all `^/api/stock`.
         ['*', '#^/api/stock/sales-orders(/|$)#', 'stock.orders.write', AccessLevel::WRITE],
+        ['POST', '#^/api/stock/purchase-orders/[0-9]+/approval/(approve|reject)$#', 'stock.orders.approve', AccessLevel::WRITE],
+        ['POST', '#^/api/stock/purchase-orders/[0-9]+/review-tasks/[0-9]+/resolve$#', 'stock', AccessLevel::READ],
         ['*', '#^/api/stock/purchase-orders(/|$)#', 'stock.orders.write', AccessLevel::WRITE],
         ['POST', '#^/api/stock/items/[0-9]+/neighbors$#', 'stock', AccessLevel::READ],
         // Nacenění řádků dokladu (balení, zákaznické ceny) jen čte — potřebuje ho
@@ -1327,6 +1336,12 @@ final class RoutePermissionMap
     public function match(string $method, string $path): ?RoutePermission
     {
         $method = strtoupper($method);
+        if (in_array($method, ['GET', 'HEAD', 'POST'], true) && preg_match('#^/api/purchase-invoices/[0-9]+/workflow-discussion$#D', $path)) {
+            return new RoutePermission(self::PERMISSION, 'purchase_invoices.approve', AccessLevel::READ, ['purchase_invoices']);
+        }
+        if (in_array($method, ['GET', 'HEAD'], true) && $path === '/api/purchase-invoice-approvals/count') {
+            return new RoutePermission(self::PERMISSION, 'purchase_invoices.approve', AccessLevel::READ, ['purchase_invoices']);
+        }
         if (in_array($method, ['GET', 'HEAD'], true) && $path === '/api/eet/capabilities') {
             return new RoutePermission(self::PERMISSION, 'eet', AccessLevel::READ, ['pos.gastro', 'pos.kitchen']);
         }

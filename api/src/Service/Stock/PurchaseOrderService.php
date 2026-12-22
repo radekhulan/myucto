@@ -39,6 +39,7 @@ final class PurchaseOrderService
         private readonly WarehouseRepository $warehouses,
         private readonly DocumentSeriesService $series,
         private readonly PurchaseOrderStateService $states,
+        private readonly PurchaseOrderApproval $approval,
     ) {}
 
     // ── CRUD ─────────────────────────────────────────────────────────────────
@@ -75,7 +76,7 @@ final class PurchaseOrderService
      */
     public function update(int $supplierId, int $id, array $body, ?int $userId): array
     {
-        return $this->runInTransaction(function () use ($supplierId, $id, $body): array {
+        return $this->runInTransaction(function () use ($supplierId, $id, $body, $userId): array {
             $existing = $this->requireLocked($supplierId, $id);
             if (!in_array((string) $existing['state'], self::EDITABLE_STATES, true)) {
                 throw new StockException('order_not_editable', 'Upravovat lze jen rozpracovanou objednávku.', 409);
@@ -101,6 +102,7 @@ final class PurchaseOrderService
             }
             $this->orders->replaceLines($supplierId, $id, $lines);
             $this->recalcTotals($supplierId, $id, $lines);
+            $this->approval->invalidate($supplierId, $existing, $userId);
 
             return $this->detailOrFail($supplierId, $id);
         });
@@ -130,7 +132,11 @@ final class PurchaseOrderService
             return null;
         }
 
-        return $this->withFulfilment($supplierId, $order);
+        $detail = $this->withFulfilment($supplierId, $order);
+        $approval = $this->approval->snapshot($supplierId, $order);
+        unset($detail['approval_status'], $detail['approval_requested_by'], $detail['approval_decided_by'], $detail['approval_reason'], $detail['approval_version']);
+        if ($approval !== null) $detail['approval'] = $approval;
+        return $detail;
     }
 
     /**
@@ -216,6 +222,7 @@ final class PurchaseOrderService
     public function send(int $supplierId, int $id, ?int $userId): array
     {
         return $this->runInTransaction(function () use ($supplierId, $id, $userId): array {
+            $policy = $this->approval->policy($supplierId, true);
             $order = $this->requireLocked($supplierId, $id);
             if ((string) $order['state'] === 'sent') {
                 // Idempotence dvojkliku — číslo se podruhé nepřiděluje.
@@ -227,6 +234,7 @@ final class PurchaseOrderService
             if ($this->orders->lines($supplierId, $id) === []) {
                 throw new StockException('invalid_order', 'Objednávka musí mít aspoň jeden řádek.');
             }
+            $this->approval->assertSendAllowed($supplierId, $order, $policy);
 
             if ($order['order_number'] === null) {
                 $year   = (int) substr((string) $order['order_date'], 0, 4);
@@ -241,6 +249,25 @@ final class PurchaseOrderService
 
             return $this->detailOrFail($supplierId, $id);
         });
+    }
+
+    public function approval(int $supplierId, int $id, int $userId, int $version, string $decision, ?string $reason): array
+    {
+        return $this->runInTransaction(function () use ($supplierId, $id, $userId, $version, $decision, $reason): array {
+            $policy = $this->approval->policy($supplierId, true);
+            $order = $this->requireLocked($supplierId, $id);
+            if ($policy === null || $order['state'] !== 'draft') {
+                throw new StockException('order_approval_unavailable', 'Objednávku teď nelze předložit ke schválení.', 409);
+            }
+            if ($decision === 'request') $this->approval->request($supplierId, $order, $userId, $version);
+            else $this->approval->decide($supplierId, $order, $userId, $version, $decision, $reason, $policy);
+            return $this->detailOrFail($supplierId, $id);
+        });
+    }
+
+    public function approvalEnabled(int $supplierId): bool
+    {
+        return $this->approval->policy($supplierId) !== null;
     }
 
     /**
@@ -401,10 +428,12 @@ final class PurchaseOrderService
     public function reopen(int $supplierId, int $id, ?int $userId): array
     {
         return $this->runInTransaction(function () use ($supplierId, $id): array {
+            $policy = $this->approval->policy($supplierId, true);
             $order = $this->requireLocked($supplierId, $id);
             if ((string) $order['state'] !== 'closed') {
                 throw $this->badState($order, 'Znovu otevřít lze jen uzavřenou objednávku.');
             }
+            $this->approval->checkBudget($supplierId, $order, $policy);
 
             foreach ($this->orders->lines($supplierId, $id) as $line) {
                 if (StockValuation::qtyToT((string) $line['qty_cancelled']) !== 0) {

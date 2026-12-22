@@ -1255,7 +1255,12 @@ final class PurchaseInvoiceRepository
             $where[] = "pi.extraction_warning IS NOT NULL";
         }
         // Schvalování manažerem střediska (F6, migrace 1959).
-        if (in_array($filters['approval_status'] ?? null, ['none', 'pending', 'approved', 'rejected'], true)) {
+        if (in_array($filters['approval_status'] ?? null, ['blocked', 'returned', 'awaiting', 'declined'], true)) {
+            $where[] = self::FLOW_STATE . ' = ?';
+            $params[] = match ($filters['approval_status']) {
+                'awaiting' => 'pending', 'declined' => 'rejected', default => $filters['approval_status'],
+            };
+        } elseif (in_array($filters['approval_status'] ?? null, ['none', 'pending', 'approved', 'rejected'], true)) {
             $where[] = 'pi.approval_status = ?';
             $params[] = (string) $filters['approval_status'];
         }
@@ -1313,6 +1318,11 @@ final class PurchaseInvoiceRepository
         }
         return [implode(' AND ', $where), $params];
     }
+
+    private const FLOW_STATE = "CASE WHEN pi.approval_status IN ('pending','rejected') THEN
+        COALESCE((SELECT CASE WHEN wr.status IN ('blocked','returned') THEN wr.status ELSE NULL END
+            FROM purchase_approval_workflow_runs wr WHERE wr.supplier_id = pi.supplier_id AND wr.purchase_invoice_id = pi.id
+            ORDER BY wr.round DESC LIMIT 1), pi.approval_status) ELSE pi.approval_status END";
 
     /**
      * @param list<mixed> $params
@@ -1413,6 +1423,7 @@ final class PurchaseInvoiceRepository
                        pi.payment_ordered_at,
                        pi.payment_registry_check, pi.payment_account_number, pi.payment_bank_code, pi.payment_iban,
                        pi.status, pi.booked_at, pi.paid_at, pi.cancelled_at, pi.approval_status,
+                       " . self::FLOW_STATE . " AS approval_workflow_status,
                        pi.extraction_warning, pi.vat_deduction, pi.vat_deduction_percent, pi.tax_deductible,
                        pi.reverse_charge, pi.prices_include_vat,
                        ec.label AS expense_category_label, ec.code AS expense_category_code,
@@ -2263,6 +2274,7 @@ final class PurchaseInvoiceRepository
         $where = [
             "pi.supplier_id = ?",
             "pi.status IN ('received','booked')",
+            \MyInvoice\Service\PurchaseInvoice\Approval\FlowPaymentGuard::allowedSql(),
             PayablePredicate::outstandingBalanceCondition('pi'),
             "pi.document_kind <> 'tax_document'",
         ];
@@ -3506,6 +3518,7 @@ final class PurchaseInvoiceRepository
             $sets[] = 'paid_at = ?';
             $params[] = $paidDate ?? date('Y-m-d');
         } elseif ($newStatus === 'cancelled') {
+            array_unshift($sets, "flow_cancelled_draft = IF(status = 'draft', 1, 0)");
             $sets[] = 'cancelled_at = NOW()';
         } elseif ($newStatus === 'received') {
             // Reverse transition (paid→received / cancelled→received) — vyčisti timestamp

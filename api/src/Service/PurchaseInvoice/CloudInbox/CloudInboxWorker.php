@@ -78,7 +78,7 @@ final class CloudInboxWorker
                 $addressee = $this->distribution->addressee($bytes, $extension, $scope);
                 $target = $addressee['supplier_id'] ?? $source->supplierId;
             }
-            $submitted = $this->upload->submitBytes($bytes, $item->name, $target, null, 'cloud');
+            $submitted = $this->upload->submitBytes($bytes, $item->name, $target, null, 'cloud', deliveryRef: $source->key . ':' . $item->id . ':' . $item->revisionKey());
         } catch (PurchaseInvoiceSubmissionException $e) {
             if ($e->httpStatus >= 500) throw $e;
             $this->journal->record($source, $item, null, $e->errorCode);

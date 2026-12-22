@@ -11,12 +11,13 @@ import { codebooksApi, type Currency, type VatRate, type Unit } from '@/api/code
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { apiErrorMessage } from '@/api/errors'
-import { formatUnitPrice, formatDate } from '@/composables/useFormat'
+import { formatUnitPrice, formatDate, formatMoney } from '@/composables/useFormat'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import VendorPicker from '@/components/purchase/VendorPicker.vue'
 import ExchangeRateInput from '@/components/purchase/ExchangeRateInput.vue'
 import PurchaseOrderReceiptModal from '@/components/stock/PurchaseOrderReceiptModal.vue'
+import ProcurementTasks from '@/components/stock/ProcurementTasks.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { appIsoDate } from '@/utils/date'
 import DateInput from '@/components/ui/DateInput.vue'
@@ -36,6 +37,10 @@ const loading = ref(false)
 const error = ref('')
 const saving = ref(false)
 const acting = ref(false)
+const approvalPolicy = ref<boolean | null>(null)
+const editingApproved = ref(false)
+const rejectionOpen = ref(false)
+const rejectionReason = ref('')
 
 const warehouses = ref<Warehouse[]>([])
 const currencies = ref<Currency[]>([])
@@ -88,7 +93,8 @@ const rowLoading = reactive<Record<number, boolean>>({})
 const itemsCache = new Map<number, StockItemSearchResult>()
 
 const isDraftMode = computed(() => !order.value || order.value.state === 'draft')
-const readOnly = computed(() => !isDraftMode.value)
+const frozen = computed(() => order.value?.approval?.status === 'pending' || order.value?.approval?.status === 'approved')
+const readOnly = computed(() => !isDraftMode.value || (frozen.value && !editingApproved.value))
 
 const currencyCode = computed(() => currencies.value.find(c => c.id === form.currency_id)?.code ?? 'CZK')
 
@@ -134,6 +140,7 @@ async function loadOrder() {
   try {
     const o = await purchaseOrdersApi.get(orderId.value)
     order.value = o
+    editingApproved.value = false
     form.vendor_id = o.vendor_id
     form.warehouse_id = o.warehouse_id
     form.order_date = o.order_date.slice(0, 10)
@@ -245,7 +252,7 @@ async function send() {
   error.value = ''
   try {
     let id = orderId.value
-    if (isDraftMode.value) {
+    if (isDraftMode.value && !order.value?.approval) {
       const payload = buildPayload()
       if (id) {
         order.value = await purchaseOrdersApi.update(id, payload)
@@ -262,6 +269,30 @@ async function send() {
     const msg = apiErrorMessage(e)
     error.value = msg
     toast.error(msg)
+  } finally {
+    acting.value = false
+  }
+}
+
+async function submitApproval(decision: 'request' | 'approve' | 'reject') {
+  if (decision === 'request' && !validate()) return
+  if (decision === 'reject' && !rejectionReason.value.trim()) return
+  acting.value = true
+  error.value = ''
+  try {
+    let target = order.value
+    if (decision === 'request') {
+      target = target ? await purchaseOrdersApi.update(target.id, buildPayload()) : await purchaseOrdersApi.create(buildPayload())
+      order.value = target
+      if (isNew.value) await router.replace(`/stock/purchase-orders/${target.id}`)
+    }
+    if (!target?.approval) return
+    order.value = await purchaseOrdersApi.approval(target.id, decision, target.approval.version, decision === 'reject' ? rejectionReason.value.trim() : undefined)
+    rejectionOpen.value = false
+    toast.success(t('common.saved'))
+    await loadOrder()
+  } catch (e) {
+    error.value = apiErrorMessage(e)
   } finally {
     acting.value = false
   }
@@ -368,10 +399,22 @@ const STATE_BADGE: Record<PurchaseOrderState, string> = {
 const actions = computed<ActionItem[]>(() => {
   const w = auth.canWrite('stock.orders.write')
   const st = order.value?.state
+  const approval = order.value?.approval
+  const isProcurement = approval !== undefined || (isNew.value && approvalPolicy.value === true)
+  const mayDecide = auth.canWrite('stock.orders.approve') && approval?.status === 'pending'
+    && approval.requested_by !== auth.user?.id && order.value?.created_by !== auth.user?.id && !editingApproved.value
   const items: ActionItem[] = []
 
   items.push({ key: 'send', label: t('stock.orders.send'), icon: 'send', tier: 'primary', variant: 'primary',
-    show: isDraftMode.value && w, loading: acting.value, run: send })
+    show: isDraftMode.value && w && (isProcurement ? approval?.status === 'approved' && !editingApproved.value : !isNew.value || approvalPolicy.value === false), loading: acting.value, run: send })
+  items.push({ key: 'request-approval', label: t('flow_procurement.request'), icon: 'send', tier: 'primary', variant: 'primary',
+    show: isDraftMode.value && w && isProcurement && !frozen.value, loading: acting.value, run: () => submitApproval('request') })
+  items.push({ key: 'approve', label: t('flow_procurement.approve'), icon: 'check', tier: 'primary', variant: 'success',
+    show: isDraftMode.value && mayDecide, loading: acting.value, run: () => submitApproval('approve') })
+  items.push({ key: 'reject', label: t('flow_procurement.reject'), icon: 'x', tier: 'secondary', variant: 'danger',
+    show: isDraftMode.value && mayDecide, run: () => { rejectionReason.value = ''; rejectionOpen.value = true } })
+  items.push({ key: 'edit-approved', label: t('flow_procurement.edit'), icon: 'edit', tier: 'overflow', variant: 'neutral',
+    show: isDraftMode.value && w && frozen.value && !editingApproved.value, run: () => { editingApproved.value = true } })
 
   items.push({ key: 'confirm', label: t('stock.orders.confirm'), icon: 'check', tier: 'primary', variant: 'primary',
     show: st === 'sent' && w, run: openConfirmModal })
@@ -380,7 +423,7 @@ const actions = computed<ActionItem[]>(() => {
     show: (st === 'confirmed' || st === 'partially_received') && w, run: () => { receiptModalOpen.value = true } })
 
   items.push({ key: 'pdf', label: t('stock.orders.pdf'), icon: 'download', tier: 'secondary', variant: 'neutral',
-    show: !!orderId.value, href: purchaseOrdersApi.pdfUrl(orderId.value ?? 0) })
+    show: !!orderId.value && (!isProcurement || st !== 'draft'), href: purchaseOrdersApi.pdfUrl(orderId.value ?? 0) })
 
   items.push({ key: 'close-remainder', label: t('stock.orders.close_remainder'), icon: 'archive', tier: 'overflow', variant: 'warning',
     show: (st === 'sent' || st === 'confirmed' || st === 'partially_received' || st === 'received') && w,
@@ -401,6 +444,7 @@ const actions = computed<ActionItem[]>(() => {
 onMounted(async () => {
   await loadRefData()
   if (isNew.value) {
+    approvalPolicy.value = await purchaseOrdersApi.approvalPolicy().then(r => r.enabled, () => false)
     form.warehouse_id = warehouses.value.find(w => w.is_default)?.id ?? warehouses.value[0]?.id ?? null
     form.currency_id = currencies.value.find(c => c.code === 'CZK')?.id ?? currencies.value[0]?.id ?? null
     const qVendor = route.query.vendor_id
@@ -433,11 +477,37 @@ onMounted(async () => {
       </div>
 
       <div v-if="error" class="rounded-md bg-danger-50 border border-danger-500/40 px-3 py-2 text-sm text-danger-500 mb-4">{{ error }}</div>
+      <section v-if="order?.approval" class="bg-surface border border-neutral-200 rounded-lg p-4 mb-4 text-sm space-y-2">
+        <p class="font-semibold">{{ t(`flow_procurement.order_${order.approval.status}`) }}</p>
+        <p v-if="order.approval.reason">{{ order.approval.reason }}</p>
+        <p v-if="editingApproved">{{ t('flow_procurement.edit_resets') }}</p>
+        <p v-if="order.approval.budget">
+          {{ t('flow_procurement.budget', {
+            period: order.approval.budget.period,
+            limit: formatMoney(order.approval.budget.limit_czk), available: formatMoney(order.approval.budget.available_czk),
+            reserved: formatMoney(order.approval.budget.reserved_czk), spent: formatMoney(order.approval.budget.spent_czk),
+            order: formatMoney(order.approval.budget.order_czk),
+          }) }}
+        </p>
+        <div v-if="auth.canRead('purchase_invoices') && order.invoice_links.length" class="flex flex-wrap gap-3">
+          <RouterLink v-for="invoice in order.invoice_links" :key="invoice.purchase_invoice_id" :to="`/purchase-invoices/${invoice.purchase_invoice_id}`" class="text-primary-700 hover:underline">
+            {{ invoice.varsymbol || invoice.vendor_invoice_number }}
+          </RouterLink>
+        </div>
+        <div v-if="rejectionOpen" class="flex flex-wrap items-end gap-2">
+          <label class="grow">{{ t('flow_procurement.reject_reason') }}
+            <textarea v-model="rejectionReason" maxlength="500" rows="2" class="block w-full border border-neutral-300 rounded-md p-2"></textarea>
+          </label>
+          <button type="button" :class="btnFilled('danger')" :disabled="acting || !rejectionReason.trim()" @click="submitApproval('reject')">{{ t('flow_procurement.reject') }}</button>
+          <button type="button" :class="btnOutline('neutral')" @click="rejectionOpen = false">{{ t('common.cancel') }}</button>
+        </div>
+      </section>
+      <ProcurementTasks v-if="order?.approval" :order-id="order.id" />
 
       <!-- Hlavička -->
       <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-5 space-y-4 mb-4">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div v-if="isDraftMode">
+          <div v-if="!readOnly">
             <VendorPicker v-model="form.vendor_id" />
           </div>
           <div v-else>
@@ -500,13 +570,13 @@ onMounted(async () => {
       <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm mb-4">
         <div class="px-5 py-3 border-b border-neutral-200 flex items-center justify-between">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-neutral-500">{{ t('stock.orders.lines_title') }}</h3>
-          <button v-if="isDraftMode" type="button" @click="addLine" :class="btnOutline('primary')">
+          <button v-if="!readOnly" type="button" @click="addLine" :class="btnOutline('primary')">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.plus" /></svg>
             {{ t('stock.orders.add_line') }}
           </button>
         </div>
 
-        <div v-if="isDraftMode" class="divide-y divide-neutral-100">
+        <div v-if="!readOnly" class="divide-y divide-neutral-100">
           <div v-if="lines.length === 0" class="px-5 py-6 text-center text-sm text-neutral-400">{{ t('stock.orders.no_lines') }}</div>
           <div v-for="(row, i) in lines" :key="i" class="p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-3 items-start">
             <div class="sm:col-span-4">
@@ -613,7 +683,7 @@ onMounted(async () => {
       <div v-else-if="order" class="text-sm text-neutral-400 mb-4">{{ t('stock.orders.no_receipts') }}</div>
 
       <!-- Jediné sdílené „Uložit" — jen v konceptu -->
-      <div v-if="isDraftMode" class="sticky bottom-[var(--app-footer-height,0px)] mt-2 flex flex-wrap justify-end gap-2 border-t border-neutral-200 bg-surface py-3">
+      <div v-if="!readOnly" class="sticky bottom-[var(--app-footer-height,0px)] mt-2 flex flex-wrap justify-end gap-2 border-t border-neutral-200 bg-surface py-3">
         <RouterLink to="/stock/purchase-orders" :class="btnOutline('neutral')">{{ t('common.cancel') }}</RouterLink>
         <button type="button" @click="saveDraft" :disabled="saving" :class="btnFilled('primary')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.checkCircle" /></svg>

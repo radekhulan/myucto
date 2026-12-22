@@ -6,6 +6,7 @@ namespace MyInvoice\Repository;
 
 use MyInvoice\Service\Integration\WebhookEvents;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Service\PurchaseInvoice\Approval\FlowPaymentGuard;
 use PDO;
 
 /**
@@ -84,13 +85,22 @@ final class PurchaseInvoiceApprovalRepository
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    /** @return list<array<string,mixed>> */
+    public function pendingForInvoice(int $supplierId, int $invoiceId): array
+    {
+        $stmt = $this->db->pdo()->prepare(self::ROW_SELECT . " WHERE a.supplier_id = ? AND a.purchase_invoice_id = ?
+            AND a.status = 'pending' AND pi.status = 'draft' AND (wg.id IS NULL OR (wg.status = 'active' AND wr.status = 'pending'))");
+        $stmt->execute([$supplierId, $invoiceId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     /**
      * Schránka schvalovatele / přehled účetní.
      *
      * @param 'pending'|'decided' $status
      * @return array{rows:list<array<string,mixed>>, total:int}
      */
-    public function inbox(int $supplierId, ?int $approverUserId, string $status, int $page, int $perPage): array
+    public function inbox(int $supplierId, ?int $approverUserId, string $status, int $page, int $perPage, bool $managed = false): array
     {
         $where = ['1 = 1'];
         $params = [$supplierId];
@@ -100,6 +110,7 @@ final class PurchaseInvoiceApprovalRepository
         }
         $where[] = $status === 'pending' ? "a.status = 'pending'" : "a.status IN ('approved','rejected','returned')";
         $order = $status === 'pending' ? 'a.requested_at ASC, a.id ASC' : 'a.decided_at DESC, a.id DESC';
+        if ($managed && $status === 'pending') $order = 'pi.due_date ASC, ' . $order;
         $sql = str_replace('SELECT a.id,', 'SELECT COUNT(*) OVER() AS total_rows, a.id,', self::ROW_SELECT)
             . ' WHERE a.supplier_id = ? AND ' . implode(' AND ', $where) . " ORDER BY {$order} LIMIT ? OFFSET ?";
         $stmt = $this->db->pdo()->prepare($sql);
@@ -134,6 +145,211 @@ final class PurchaseInvoiceApprovalRepository
         );
         $stmt->execute([$supplierId, $userId]);
         return (int) $stmt->fetchColumn();
+    }
+
+    /**
+     * @param array<string,string|int> $filters
+     * @return array{rows:array,total:int,insights:?array}
+     */
+    public function workQueue(int $supplierId, array $filters, int $page, int $perPage): array
+    {
+        $from = "FROM purchase_invoices pi
+            JOIN clients c ON c.id = pi.vendor_id AND c.supplier_id = pi.supplier_id
+            LEFT JOIN purchase_approval_workflow_runs wr ON wr.id = (
+                SELECT r.id FROM purchase_approval_workflow_runs r
+                 WHERE r.supplier_id = pi.supplier_id AND r.purchase_invoice_id = pi.id
+                 ORDER BY r.round DESC LIMIT 1
+            )";
+        $hasPending = "EXISTS (SELECT 1 FROM purchase_invoice_approvals a
+                 WHERE a.supplier_id = pi.supplier_id AND a.purchase_invoice_id = pi.id AND a.status = 'pending')";
+        $hasDimensions = "EXISTS (SELECT 1 FROM document_dimensions d
+                WHERE d.supplier_id = pi.supplier_id AND d.doc_type = 'purchase_invoice' AND d.doc_id = pi.id)
+            OR EXISTS (SELECT 1 FROM document_dimension_splits d
+                WHERE d.supplier_id = pi.supplier_id AND d.doc_type = 'purchase_invoice' AND d.doc_id = pi.id)";
+        $state = $filters['state'] ?? 'intervention';
+        $caseStatus = $state === 'intervention' ? "CASE
+            WHEN wr.status IN ('blocked','returned','rejected') THEN wr.status
+            WHEN pi.approval_status = 'rejected' THEN 'rejected'
+            ELSE 'blocked'
+            END" : match ($state) {
+                'waiting' => "'waiting'",
+                'accountant' => "'accountant'",
+                'discussion' => "'discussion'",
+                'payment' => "'payment'",
+                default => "'done'",
+            };
+        $lastDecision = "(SELECT a.id FROM purchase_invoice_approvals a
+              WHERE a.supplier_id = pi.supplier_id AND a.purchase_invoice_id = pi.id
+                AND a.status IN ('returned','rejected') AND (wr.id IS NULL OR a.round = wr.round)
+              ORDER BY a.round DESC, a.id DESC LIMIT 1)";
+        $oldestPending = "(SELECT MIN(a.requested_at) FROM purchase_invoice_approvals a
+             WHERE a.supplier_id = pi.supplier_id AND a.purchase_invoice_id = pi.id AND a.status = 'pending')";
+        $openDiscussion = 'd.supplier_id = pi.supplier_id AND d.purchase_invoice_id = pi.id AND d.resolved_at IS NULL';
+        $since = $state === 'discussion' ? "(SELECT MIN(d.asked_at) FROM purchase_approval_discussions d WHERE $openDiscussion)"
+            : "COALESCE(wr.finished_at, $oldestPending, wr.started_at, last_decision.decided_at, pi.created_at)";
+        $where = ['pi.supplier_id = ?'];
+        $params = [$supplierId];
+
+        $status = $filters['case_status'] ?? null;
+        $payment = "pi.status IN ('received','booked') AND pi.approval_status = 'approved'
+            AND wr.status <=> 'approved' AND pi.payment_method = 'bank_transfer'
+            AND pi.document_kind <> 'tax_document' AND pi.amount_to_pay > 0
+            AND NOT (" . FlowPaymentGuard::allowedSql() . ")";
+        if ($state === 'done') {
+            $where[] = "pi.status IN ('received','booked','paid') AND pi.approval_status = 'approved' AND NOT ($payment)";
+        } elseif ($state === 'payment') {
+            $where[] = $payment;
+        } elseif ($state === 'discussion') {
+            $where[] = "pi.status IN ('draft','received','booked','paid') AND EXISTS (
+                SELECT 1 FROM purchase_approval_discussions d WHERE $openDiscussion)";
+        } elseif ($state === 'accountant') {
+            $where[] = "pi.status = 'draft' AND pi.approval_status = 'approved'";
+        } elseif ($state === 'waiting') {
+            $where[] = "pi.status = 'draft' AND pi.approval_status = 'pending'
+                AND (wr.status IS NULL OR wr.status = 'pending') AND $hasPending";
+        } else {
+            $where[] = "pi.status = 'draft' AND pi.approval_status IN ('none','pending','rejected')
+                AND (wr.status IN ('blocked','returned','rejected') OR pi.approval_status = 'rejected'
+                    OR (pi.approval_status = 'pending' AND NOT $hasPending))";
+            if ($status !== null) {
+                $where[] = "($caseStatus) = ?";
+                $params[] = $status;
+            }
+        }
+
+        if (isset($filters['search'])) {
+            $term = '%' . strtr((string) $filters['search'], ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+            $where[] = "(pi.vendor_invoice_number LIKE ? ESCAPE '!' OR pi.varsymbol LIKE ? ESCAPE '!'
+                OR c.company_name LIKE ? ESCAPE '!')";
+            array_push($params, $term, $term, $term);
+        }
+        $due = match ($filters['due'] ?? null) {
+            'overdue' => 'pi.due_date < CURRENT_DATE',
+            'soon' => 'pi.due_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL 2 DAY',
+            'later' => 'pi.due_date > CURRENT_DATE + INTERVAL 2 DAY',
+            default => null,
+        };
+        if ($due !== null) $where[] = $due;
+        if (isset($filters['dimensions'])) {
+            $where[] = ($filters['dimensions'] === 'without' ? 'NOT ' : '') . "($hasDimensions)";
+        }
+        if (isset($filters['document_kind'])) {
+            $where[] = 'pi.document_kind = ?';
+            $params[] = $filters['document_kind'];
+        }
+        if (isset($filters['owner_user_id'])) {
+            $where[] = $state === 'waiting'
+                ? "EXISTS (SELECT 1 FROM purchase_invoice_approvals a WHERE a.supplier_id = pi.supplier_id
+                    AND a.purchase_invoice_id = pi.id AND a.status = 'pending' AND a.approver_user_id = ?)"
+                : 'wr.requested_by = ?';
+            $params[] = $filters['owner_user_id'];
+        }
+        if (isset($filters['vendor_id'])) {
+            $where[] = 'pi.vendor_id = ?';
+            $params[] = $filters['vendor_id'];
+        }
+        $where = implode(' AND ', $where);
+        $order = $state === 'done' ? 'since DESC, pi.id DESC' : 'pi.due_date, since, pi.id';
+        $stmt = $this->db->pdo()->prepare("SELECT COUNT(*) OVER() AS total_rows, pi.id, pi.vendor_id,
+                COALESCE(NULLIF(pi.vendor_invoice_number, ''), pi.varsymbol) AS document_number,
+                c.company_name AS supplier_name, pi.document_kind, pi.due_date, pi.total_without_vat,
+                pi.total_with_vat, cur.code AS currency, pi.status AS invoice_status, pi.approval_status,
+                $caseStatus AS case_status, $since AS since, DATEDIFF(CURRENT_DATE, $since) AS age_days,
+                wr.issues, wr.requested_by AS requester_id, requester.name AS requester_name,
+                last_decision.comment, (pi.due_date < CURRENT_DATE) AS overdue
+            $from
+            JOIN currencies cur ON cur.id = pi.currency_id AND cur.supplier_id = pi.supplier_id
+            LEFT JOIN users requester ON requester.id = wr.requested_by
+            LEFT JOIN purchase_invoice_approvals last_decision ON last_decision.supplier_id = pi.supplier_id AND last_decision.id = $lastDecision
+            WHERE $where ORDER BY $order LIMIT ? OFFSET ?");
+        foreach ($params as $i => $value) {
+            $stmt->bindValue($i + 1, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $stmt->bindValue(count($params) + 1, $perPage, PDO::PARAM_INT);
+        $stmt->bindValue(count($params) + 2, ($page - 1) * $perPage, PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $total = (int) ($rows[0]['total_rows'] ?? 0);
+        if ($rows === [] && $page > 1) {
+            $count = $this->db->pdo()->prepare("SELECT COUNT(*) $from WHERE $where");
+            $count->execute($params);
+            $total = (int) $count->fetchColumn();
+        }
+
+        $tasks = $state === 'waiting' && $rows !== []
+            ? $this->workQueueTasks($supplierId, array_column($rows, 'id'))
+            : [];
+        foreach ($rows as &$row) {
+            $row['tasks'] = $tasks[$row['id']] ?? [];
+        }
+        unset($row);
+        $insights = isset($filters['insights']) && in_array($state, ['waiting', 'intervention'], true)
+            ? $this->workQueueInsights($from, $where, $params, $state === 'intervention')
+            : null;
+        return ['rows' => $rows, 'total' => $total, 'insights' => $insights];
+    }
+
+    /** @param list<int> $invoiceIds */
+    private function workQueueTasks(int $supplierId, array $invoiceIds): array
+    {
+        $ids = implode(',', array_fill(0, count($invoiceIds), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT a.id, a.purchase_invoice_id, a.approver_user_id, a.workflow_group_id,
+                 COALESCE(NULLIF(u.name, ''), u.email) AS approver_name, wg.name AS step_name, a.requested_at, a.last_reminder_at
+            FROM purchase_invoice_approvals a
+            JOIN users u ON u.id = a.approver_user_id
+            LEFT JOIN purchase_approval_workflow_groups wg ON wg.id = a.workflow_group_id AND wg.supplier_id = a.supplier_id
+            WHERE a.supplier_id = ? AND a.purchase_invoice_id IN ($ids) AND a.status = 'pending'
+            ORDER BY a.requested_at, a.id");
+        $stmt->execute([$supplierId, ...$invoiceIds]);
+        $tasks = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $task) {
+            $tasks[$task['purchase_invoice_id']][] = [
+                'id' => (int) $task['id'],
+                'user_id' => (int) $task['approver_user_id'],
+                'name' => (string) $task['approver_name'],
+                'step' => $task['step_name'],
+                'supports_handoff' => $task['workflow_group_id'] !== null,
+                'requested_at' => $task['requested_at'],
+                'last_reminder_at' => $task['last_reminder_at'],
+            ];
+        }
+        return $tasks;
+    }
+
+    private function workQueueInsights(string $from, string $where, array $params, bool $issues): array
+    {
+        $pdo = $this->db->pdo();
+        $ownerRows = [];
+        if (!$issues) {
+            $owners = $pdo->prepare("SELECT u.id, COALESCE(NULLIF(u.name, ''), u.email) AS name,
+                COUNT(DISTINCT pi.id) AS documents,
+                COUNT(DISTINCT CASE WHEN pi.due_date < CURRENT_DATE THEN pi.id END) AS overdue,
+                MAX(DATEDIFF(CURRENT_DATE, a.requested_at)) AS oldest_days
+             $from
+             JOIN purchase_invoice_approvals a ON a.supplier_id = pi.supplier_id AND a.purchase_invoice_id = pi.id AND a.status = 'pending'
+             JOIN users u ON u.id = a.approver_user_id
+             WHERE $where GROUP BY u.id, u.name, u.email
+             ORDER BY overdue DESC, documents DESC, u.id LIMIT 10");
+            $owners->execute($params);
+            $ownerRows = $owners->fetchAll(PDO::FETCH_ASSOC);
+        }
+        $repeatOnly = $issues ? ' HAVING COUNT(*) > 1' : '';
+        $vendors = $pdo->prepare("SELECT c.id, c.company_name AS name, COUNT(*) AS documents,
+                SUM(pi.due_date < CURRENT_DATE) AS overdue,
+                MAX(DATEDIFF(CURRENT_DATE, COALESCE(wr.started_at, pi.created_at))) AS oldest_days
+             $from
+             WHERE $where GROUP BY c.id, c.company_name $repeatOnly
+             ORDER BY overdue DESC, documents DESC, c.id LIMIT 10");
+        $vendors->execute($params);
+        $serialize = static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'name' => (string) $row['name'],
+            'documents' => (int) $row['documents'],
+            'overdue' => (int) $row['overdue'],
+            'oldest_days' => max(0, (int) $row['oldest_days']),
+        ];
+        return ['owners' => array_map($serialize, $ownerRows),
+            'vendors' => array_map($serialize, $vendors->fetchAll(PDO::FETCH_ASSOC))];
     }
 
     /** @return list<int> čekající schválení uživatele (akční položky) */
@@ -411,7 +627,11 @@ final class PurchaseInvoiceApprovalRepository
                JOIN purchase_invoices pi ON pi.id = a.purchase_invoice_id AND pi.supplier_id = a.supplier_id
               WHERE a.status = 'pending' AND pi.status = 'draft'
                 AND a.reminders_sent < ?
-                AND COALESCE(a.last_reminder_at, a.requested_at) <= DATE_SUB(NOW(), INTERVAL ? DAY)
+                AND (COALESCE(a.last_reminder_at, a.requested_at) <= DATE_SUB(NOW(), INTERVAL ? DAY)
+                    OR (a.workflow_group_id IS NOT NULL AND pi.due_date <= CURRENT_DATE + INTERVAL 2 DAY
+                        AND COALESCE(a.last_reminder_at, a.requested_at) <= NOW() - INTERVAL 1 DAY
+                        AND EXISTS (SELECT 1 FROM purchase_approval_workflow_settings s WHERE s.supplier_id = pi.supplier_id
+                            AND JSON_VALUE(s.configuration, '$.managed') = 1)))
               ORDER BY a.supplier_id, a.id"
         );
         $stmt->execute([$maxReminders, $minDays]);

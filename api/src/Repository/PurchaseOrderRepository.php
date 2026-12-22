@@ -26,7 +26,8 @@ final class PurchaseOrderRepository
         'id, supplier_id, vendor_id, order_number, vendor_reference, order_date, expected_date,
          warehouse_id, currency_id, exchange_rate, state, total_without_vat, total_with_vat,
          note, internal_note, sent_at, confirmed_at, confirmed_by, closed_at, closed_by,
-         close_reason, cancelled_at, cancelled_by, cancel_reason, created_by, created_at, updated_at';
+         close_reason, cancelled_at, cancelled_by, cancel_reason, created_by, created_at, updated_at,
+         approval_status, approval_requested_by, approval_decided_by, approval_reason, approval_version';
 
     private const LINE_COLUMNS =
         'id, order_id, supplier_id, line_no, stock_item_id, warehouse_id, vendor_sku, description,
@@ -76,6 +77,16 @@ final class PurchaseOrderRepository
         return $row === false ? null : self::cast($row);
     }
 
+    public function putApproval(int $supplierId, int $id, string $status, ?int $requester, ?int $decider, ?string $reason): void
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'UPDATE purchase_orders SET approval_status = ?, approval_requested_by = ?, approval_decided_by = ?, approval_reason = ?,
+                      approval_version = approval_version + 1
+              WHERE supplier_id = ? AND id = ? AND state = ?'
+        );
+        $stmt->execute([$status, $requester, $decider, $reason, $supplierId, $id, 'draft']);
+    }
+
     /** @return array<string,mixed>|null */
     public function findWithLines(int $supplierId, int $id): ?array
     {
@@ -122,6 +133,16 @@ final class PurchaseOrderRepository
     {
         $where  = ['o.supplier_id = ?'];
         $params = [$supplierId];
+
+        if (isset($filters['approval_status'])) {
+            $where[] = 'o.approval_status = ?';
+            $params[] = $filters['approval_status'];
+        }
+        if (isset($filters['review_tasks_buyer'])) {
+            $where[] = "EXISTS (SELECT 1 FROM purchase_procurement_tasks t
+                                   WHERE t.supplier_id = o.supplier_id AND t.assigned_to = ? AND t.status = 'open' AND t.purchase_order_id = o.id)";
+            $params[] = $filters['review_tasks_buyer'];
+        }
 
         if (!empty($filters['state'])) {
             $states = is_array($filters['state']) ? $filters['state'] : [(string) $filters['state']];
@@ -609,6 +630,18 @@ final class PurchaseOrderRepository
         return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
 
+    public function matchedInvoices(int $supplierId, int $orderId): array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT DISTINCT p.id AS purchase_invoice_id, p.varsymbol, p.vendor_invoice_number, p.total_with_vat
+               FROM purchase_order_lines l JOIN purchase_invoice_items i ON i.purchase_order_line_id = l.id
+               JOIN purchase_invoices p ON p.supplier_id = l.supplier_id AND p.id = i.purchase_invoice_id
+              WHERE l.supplier_id = ? AND l.order_id = ? ORDER BY p.id DESC LIMIT 50'
+        );
+        $stmt->execute([$supplierId, $orderId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     public function linkInvoice(int $supplierId, int $orderId, int $purchaseInvoiceId, ?int $userId, string $source = 'manual'): void
     {
         $this->db->pdo()->prepare(
@@ -665,7 +698,8 @@ final class PurchaseOrderRepository
         $r['vendor_id']    = (int) $r['vendor_id'];
         $r['warehouse_id'] = (int) $r['warehouse_id'];
         $r['currency_id']  = (int) $r['currency_id'];
-        foreach (['confirmed_by', 'closed_by', 'cancelled_by', 'created_by'] as $col) {
+        $r['approval_version'] = (int) $r['approval_version'];
+        foreach (['confirmed_by', 'closed_by', 'cancelled_by', 'created_by', 'approval_requested_by', 'approval_decided_by'] as $col) {
             $r[$col] = $r[$col] !== null ? (int) $r[$col] : null;
         }
 

@@ -133,7 +133,7 @@ const routePermissions: Record<string, [PermissionKey | readonly PermissionKey[]
   'purchase-invoices': ['purchase_invoices'], 'purchase-invoices-payment-orders': ['purchase_invoices.payment_orders'],
   'purchase-invoice-submissions': ['documents.inbox'],
   // Schvalovací schránka (F6): oprávnění lze přidělit i roli readonly, bez zápisu přijatých faktur.
-  'purchase-approvals': ['purchase_invoices.approve'],
+  'purchase-approvals': [['purchase_invoices.approve', 'purchase_invoices']],
   'purchase-invoice-new': ['purchase_invoices.create', 'write'], 'purchase-invoice-detail': ['purchase_invoices'], 'purchase-invoice-edit': ['purchase_invoices', 'write'],
   // Export/Import přijatých (reorg UX 2026-07) — nav pod Nákup, viz AppLayout.vue.
   'purchase-invoices-export': ['purchase_invoices'], 'purchase-invoices-import': ['purchase_invoices'],
@@ -317,7 +317,7 @@ export function applyAuthorizationMeta(records: RouteRecordRaw[], inheritedRequi
     if (record.meta?.requiresDoubleEntry || record.meta?.requiresStock || record.meta?.frameworkScope === 'svj' || commercialOnlyRouteNames.has(name)) {
       record.meta = { ...record.meta, commercialOnly: true }
     }
-    if (name === 'admin-branding') record.meta = { ...record.meta, staffOnly: true }
+    if (name === 'admin-branding' || name === 'purchase-approvals') record.meta = { ...record.meta, staffOnly: true }
     if (name.startsWith('stock-') && !['stock-items', 'stock-item-new', 'stock-item-detail', 'stock-item-edit', 'stock-fulfillment'].includes(name)) {
       record.meta = { ...record.meta, staffOnly: true }
     }

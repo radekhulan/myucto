@@ -200,6 +200,9 @@ export interface PaymentOrderItem {
 
 /** Detail platebního příkazu (hlavička + položky) — kanonický pohled `view()`. */
 export interface PaymentOrderView {
+  flow_batch_pending?: boolean
+  flow_batch_version?: string | null
+  flow_batch_creator?: number
   id: number
   currency: string
   payment_date: string
@@ -224,6 +227,8 @@ export interface PaymentOrderView {
 
 /** Položka v přehledu historie platebních příkazů. */
 export interface PaymentOrderListItem {
+  flow_batch_review?: boolean
+  flow_batch_approved_by?: number | null
   id: number
   currency: string
   payment_date: string
@@ -336,6 +341,8 @@ export interface CreateRefundOrderResponse {
 export type PaymentOrderFormat = 'abo' | 'csv' | 'pdf' | 'pdf_qr' | 'sepa'
 
 export const paymentOrdersApi = {
+  approveBatch: (id: number, version: string) =>
+    api.post('/purchase-invoices/payment-orders/' + id + '/approve-batch', { version }),
   delete: (id: number) => api.delete(`/purchase-invoices/payment-orders/${id}`),
   archiveAfterBankCancellation: (id: number) => api.post(`/purchase-invoices/payment-orders/${id}/archive`, { bank_cancellation_confirmed: true }),
   /**

@@ -894,6 +894,11 @@ final class Routes
         $app->post   ('/api/purchase-invoice-submissions/cloud-settings/onedrive/poll', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'pollPersonal']);
         $app->get    ('/api/purchase-invoice-submissions/cloud-settings/microsoft', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'microsoftOptions']);
         $app->post   ('/api/purchase-invoice-submissions/cloud-settings/microsoft', [\MyInvoice\Action\PurchaseInvoice\PurchaseCloudSettingsAction::class, 'microsoft']);
+        $app->get    ('/api/purchase-invoice-submissions/intake/settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseManagedIntakeAction::class, 'getSettings']);
+        $app->put    ('/api/purchase-invoice-submissions/intake/settings', [\MyInvoice\Action\PurchaseInvoice\PurchaseManagedIntakeAction::class, 'saveSettings']);
+        $app->get    ('/api/purchase-invoice-submissions/intake/purchase-invoice/{id:[0-9]+}', [\MyInvoice\Action\PurchaseInvoice\PurchaseManagedIntakeAction::class, 'invoice']);
+        $app->get    ('/api/purchase-invoice-submissions/{id:[0-9]+}/intake', [\MyInvoice\Action\PurchaseInvoice\PurchaseManagedIntakeAction::class, 'evidence']);
+        $app->put    ('/api/purchase-invoice-submissions/{id:[0-9]+}/intake/attachments/{attachmentId:[0-9]+}', [\MyInvoice\Action\PurchaseInvoice\PurchaseManagedIntakeAction::class, 'attachment']);
         $app->post   ('/api/purchase-invoice-submissions/dimensions', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'bulkDimensions']);
         $app->get    ('/api/purchase-invoice-submissions/{id:[0-9]+}', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionAction::class, 'get']);
         $app->get    ('/api/purchase-invoice-submissions/{id:[0-9]+}/preview', [\MyInvoice\Action\PurchaseInvoice\PurchaseInvoiceSubmissionFileAction::class, 'staffPreview']);
@@ -983,6 +988,9 @@ final class Routes
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/stock-receipt',  [\MyInvoice\Action\Stock\StockReceiptAction::class, 'propose']);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/stock-receipt',  [\MyInvoice\Action\Stock\StockReceiptAction::class, 'create']);
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/stock-receipts', [\MyInvoice\Action\Stock\StockReceiptAction::class, 'list']);
+        $app->get    ('/api/purchase-invoices/{id:[0-9]+}/procurement-review', [\MyInvoice\Action\Stock\PurchaseProcurementReviewAction::class, 'get']);
+        $app->put    ('/api/purchase-invoices/{id:[0-9]+}/procurement-review', [\MyInvoice\Action\Stock\PurchaseProcurementReviewAction::class, 'put']);
+        $app->post   ('/api/purchase-invoices/{id:[0-9]+}/procurement-review/tasks', [\MyInvoice\Action\Stock\PurchaseProcurementReviewAction::class, 'assign']);
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/stock-price-credits', [\MyInvoice\Action\Stock\StockReturnMatchingAction::class, 'priceDetail']);
         $app->post   ('/api/purchase-invoices/{id:[0-9]+}/stock-price-credits/{operation:preview|confirm|reverse}', [\MyInvoice\Action\Stock\StockReturnMatchingAction::class, 'priceSettle']);
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/stock-return-matches', [\MyInvoice\Action\Stock\StockReturnMatchingAction::class, 'detail']);
@@ -1005,6 +1013,7 @@ final class Routes
         $app->get    ('/api/purchase-invoices/payment-orders',                      [PaymentOrderAction::class, 'history']);
         $app->post   ('/api/purchase-invoices/payment-orders',                      [PaymentOrderAction::class, 'create']);
         $app->post   ('/api/purchase-invoices/payment-orders/mark',                 [PaymentOrderAction::class, 'markOrdered']);
+        $app->post   ('/api/purchase-invoices/payment-orders/{id:[0-9]+}/approve-batch', [PaymentOrderAction::class, 'approveBatch']);
         $app->get    ('/api/purchase-invoices/payment-orders/{id:[0-9]+}/download', [PaymentOrderAction::class, 'download']);
         $app->get    ('/api/purchase-invoices/payment-orders/{orderId:[0-9]+}/submission', [BankPaymentOrderSubmissionAction::class, 'get']);
         $app->post   ('/api/purchase-invoices/payment-orders/{orderId:[0-9]+}/submit', [BankPaymentOrderSubmissionAction::class, 'post']);
@@ -1122,8 +1131,22 @@ final class Routes
         // Schvalování přijatých dokladů manažerem střediska (F6) — interní API
         $app->get    ('/api/purchase-invoice-approvals',                         [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseInvoiceApprovalAction::class, 'list']);
         $app->get    ('/api/purchase-invoice-approvals/count',                   [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseInvoiceApprovalAction::class, 'count']);
+        $app->get    ('/api/purchase-invoice-approvals/notification-snapshot',   \MyInvoice\Action\PurchaseInvoice\Approval\PurchaseApprovalPendingNotificationsAction::class);
         $app->post   ('/api/purchase-invoice-approvals/{id:[0-9]+}/decide',      [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseInvoiceApprovalAction::class, 'decide']);
         $app->post   ('/api/purchase-invoice-approvals/{id:[0-9]+}/remind',      [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseInvoiceApprovalAction::class, 'remind']);
+        $app->post('/api/purchase-invoices/{id:[0-9]+}/flow-payment', \MyInvoice\Action\PurchaseInvoice\Approval\ReleasePaymentAction::class);
+        $app->get('/api/purchase-invoices/{id:[0-9]+}/recurring-contract', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseRecurringContractAction::class, 'get']);
+        $app->post('/api/purchase-invoices/{id:[0-9]+}/recurring-contract/policies', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseRecurringContractAction::class, 'savePolicy']);
+        $app->post('/api/purchase-invoices/{id:[0-9]+}/recurring-contract/policies/{policyId:[0-9]+}/state', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseRecurringContractAction::class, 'state']);
+        $app->post('/api/purchase-invoices/{id:[0-9]+}/recurring-contract/assignment', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseRecurringContractAction::class, 'assignment']);
+        $app->post('/api/purchase-invoices/{id:[0-9]+}/recurring-contract/exception', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseRecurringContractAction::class, 'exception']);
+        $app->get('/api/purchase-invoices/{id:[0-9]+}/workflow-recurring', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseInvoiceApprovalAction::class, 'recurringReview']);
+        $app->get('/api/purchase-invoices/{id:[0-9]+}/workflow-discussion', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseApprovalDiscussionAction::class, 'list']);
+        $app->post('/api/purchase-invoices/{id:[0-9]+}/workflow-discussion', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseApprovalDiscussionAction::class, 'change']);
+        $app->post('/api/purchase-invoice-approvals/{id:[0-9]+}/handoff', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseInvoiceApprovalAction::class, 'handoff']);
+        $app->get('/api/purchase-invoice-approvals/work-queue', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseInvoiceApprovalAction::class, 'workQueue']);
+        $app->post('/api/purchase-approval-workflow/settings/simulate', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseApprovalWorkflowSettingsAction::class, 'simulate']);
+        $app->get('/api/purchase-approval-workflow/settings/history', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseApprovalWorkflowSettingsAction::class, 'history']);
         $app->get('/api/purchase-approval-workflow/settings', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseApprovalWorkflowSettingsAction::class, 'get']);
         $app->put('/api/purchase-approval-workflow/settings', [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseApprovalWorkflowSettingsAction::class, 'save']);
         $app->get    ('/api/purchase-invoices/{id:[0-9]+}/approvals',            [\MyInvoice\Action\PurchaseInvoice\Approval\PurchaseInvoiceApprovalAction::class, 'forInvoice']);
@@ -5117,12 +5140,16 @@ final class Routes
 
             // Objednávky dodavatelům (fáze 1) — literální /bulk PŘED generickým /{id}.
             $g->post  ('/purchase-orders/bulk',                    [\MyInvoice\Action\Stock\PurchaseOrderBulkAction::class, 'create']);
+            $g->get   ('/purchase-orders/approval-policy',         [\MyInvoice\Action\Stock\PurchaseOrderAction::class, 'approvalPolicy']);
             $g->get   ('/purchase-orders',                         [\MyInvoice\Action\Stock\PurchaseOrderAction::class, 'list']);
             $g->post  ('/purchase-orders',                         [\MyInvoice\Action\Stock\PurchaseOrderAction::class, 'create']);
             $g->get   ('/purchase-orders/{id:[0-9]+}',             [\MyInvoice\Action\Stock\PurchaseOrderAction::class, 'get']);
             $g->put   ('/purchase-orders/{id:[0-9]+}',             [\MyInvoice\Action\Stock\PurchaseOrderAction::class, 'update']);
             $g->delete('/purchase-orders/{id:[0-9]+}',             [\MyInvoice\Action\Stock\PurchaseOrderAction::class, 'delete']);
             $g->post  ('/purchase-orders/{id:[0-9]+}/send',        [\MyInvoice\Action\Stock\PurchaseOrderAction::class, 'send']);
+            $g->post  ('/purchase-orders/{id:[0-9]+}/approval/{operation:request|approve|reject}', [\MyInvoice\Action\Stock\PurchaseOrderAction::class, 'approval']);
+            $g->get   ('/purchase-orders/{id:[0-9]+}/review-tasks', [\MyInvoice\Action\Stock\PurchaseOrderAction::class, 'reviewTasks']);
+            $g->post  ('/purchase-orders/{id:[0-9]+}/review-tasks/{taskId:[0-9]+}/resolve', [\MyInvoice\Action\Stock\PurchaseOrderAction::class, 'resolveReviewTask']);
             $g->post  ('/purchase-orders/{id:[0-9]+}/confirm',     [\MyInvoice\Action\Stock\PurchaseOrderAction::class, 'confirm']);
             $g->post  ('/purchase-orders/{id:[0-9]+}/cancel',      [\MyInvoice\Action\Stock\PurchaseOrderAction::class, 'cancel']);
             $g->post  ('/purchase-orders/{id:[0-9]+}/close',       [\MyInvoice\Action\Stock\PurchaseOrderAction::class, 'close']);

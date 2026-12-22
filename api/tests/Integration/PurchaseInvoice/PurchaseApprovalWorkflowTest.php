@@ -11,9 +11,14 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Repository\DimensionAssignmentRepository;
+use MyInvoice\Repository\DocumentRequestRepository;
 use MyInvoice\Repository\PurchaseApprovalWorkflowSettingsRepository;
 use MyInvoice\Repository\PurchaseInvoiceApprovalRepository;
 use MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalException;
+use MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalDiscussion;
+use MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalHandoff;
+use MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalRecurringReview;
+use MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalWorkflowAlerts;
 use MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalWorkflow;
 use MyInvoice\Service\PurchaseInvoice\Approval\PurchaseInvoiceApprovalService;
 use PDO;
@@ -97,6 +102,246 @@ final class PurchaseApprovalWorkflowTest extends TestCase
         self::assertSame(0, $this->approvals->pendingCount($this->supplier, $this->invoice));
     }
 
+    public function testWorkQueueFindsBlockedCaseWithoutAnyRequestAndFiltersActualDimensions(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare(
+            "INSERT INTO purchase_approval_workflow_runs
+                (supplier_id, purchase_invoice_id, round, settings_revision, document_fingerprint, status, issues, requested_by)
+             VALUES (?, ?, 1, 1, REPEAT('a', 64), 'blocked',
+                '[{\"key\":\"document\",\"code\":\"workflow_no_matching_rule\"}]', ?)",
+        )->execute([$this->supplier, $this->invoice, $this->administrator]);
+        $filters = ['state' => 'intervention', 'case_status' => 'blocked', 'search' => 'Dodavatel schvalování'];
+        $find = fn (array $additional = []): array => $this->approvals->workQueue($this->supplier, $filters + $additional, 1, 50);
+        $row = $find(['dimensions' => 'with'])['rows'][0];
+        self::assertSame($this->invoice, (int) $row['id']);
+        self::assertSame('blocked', $row['case_status']);
+        self::assertSame([], $row['tasks']);
+        self::assertSame(0, $find(['dimensions' => 'without'])['total']);
+        $this->container->get(DimensionAssignmentRepository::class)->replaceDocumentDimensions(
+            $this->supplier, 'purchase_invoice', $this->invoice, [], [],
+        );
+        self::assertSame(1, $find(['dimensions' => 'without', 'due' => 'later'])['total']);
+        self::assertSame(0, $find(['due' => 'overdue'])['total']);
+        $outOfPage = $this->approvals->workQueue($this->supplier, $filters, 2, 50);
+        self::assertSame([], $outOfPage['rows']);
+        self::assertSame(1, $outOfPage['total']);
+        $otherSupplier = $this->approvals->workQueue($this->supplier + 1, $filters, 1, 50);
+        self::assertNotContains($this->invoice, array_map('intval', array_column($otherSupplier['rows'], 'id')));
+    }
+
+    public function testWorkQueueShowsOneWaitingCaseWithAllApproversThenReturnedAndAccountant(): void
+    {
+        $this->workflow->evaluateLocked($this->supplier, $this->invoice, $this->administrator);
+        $filters = ['search' => 'Dodavatel schvalování'];
+        $waiting = $this->approvals->workQueue($this->supplier, $filters + ['state' => 'waiting', 'insights' => '1'], 1, 50);
+        self::assertSame(1, $waiting['total']);
+        self::assertSame($this->invoice, (int) $waiting['rows'][0]['id']);
+        self::assertCount(3, $waiting['rows'][0]['tasks']);
+        self::assertCount(3, $waiting['insights']['owners']);
+        self::assertSame(1, $waiting['insights']['vendors'][0]['documents']);
+        self::assertSame(0, $this->approvals->workQueue(
+            $this->supplier, $filters + ['state' => 'waiting', 'owner_user_id' => $this->users['director']], 1, 50,
+        )['total']);
+
+        $this->workflow->decideLocked(
+            $this->supplier, $this->invoice, $this->rowFor('office'), 'return', 'Chybí objednávka', 'app', $this->users['office'],
+        );
+        $returned = $this->approvals->workQueue($this->supplier, $filters + ['state' => 'intervention'], 1, 50);
+        self::assertSame('returned', $returned['rows'][0]['case_status']);
+        self::assertSame('Chybí objednávka', $returned['rows'][0]['comment']);
+        self::assertSame(0, $this->approvals->workQueue($this->supplier, $filters + ['state' => 'waiting'], 1, 50)['total']);
+
+        $this->workflow->evaluateLocked($this->supplier, $this->invoice, $this->administrator, restart: true);
+        foreach (['it_one', 'office', 'director'] as $name) {
+            $this->approve($name);
+        }
+        $accountant = $this->approvals->workQueue($this->supplier, $filters + ['state' => 'accountant'], 1, 50);
+        self::assertSame($this->invoice, (int) $accountant['rows'][0]['id']);
+        self::assertSame('accountant', $accountant['rows'][0]['case_status']);
+    }
+
+    public function testInternalQuestionOnlyVisibleToItsOwnerRecipientAndAccountingAndResolvesOnce(): void
+    {
+        $this->enableManaged();
+        $this->workflow->evaluateLocked($this->supplier, $this->invoice, $this->administrator);
+        $discussion = $this->container->get(PurchaseApprovalDiscussion::class);
+        $result = $discussion->change($this->supplier, $this->invoice, $this->administrator, true, [
+            'action' => 'ask', 'assignee_id' => $this->users['office'], 'message' => 'Je dodávka kompletní?',
+        ]);
+        self::assertCount(1, $result['data']);
+        self::assertFalse($result['data'][0]['can_answer']);
+        $id = $result['data'][0]['id'];
+        $another = $discussion->list($this->supplier, $this->invoice, $this->users['it_one'], false);
+        self::assertSame([], $another['data']);
+
+        $queue = $this->approvals->workQueue($this->supplier, ['state' => 'discussion', 'search' => 'Dodavatel schvalování'], 1, 50);
+        self::assertSame(1, $queue['total']);
+        self::assertSame('discussion', $queue['rows'][0]['case_status']);
+        $answer = fn (int $user): array => $discussion->change($this->supplier, $this->invoice, $user, false, [
+            'action' => 'answer', 'discussion_id' => $id, 'message' => 'Ano, dle objednávky.',
+        ]);
+        try {
+            $answer($this->users['it_one']);
+            self::fail('Jiný řešitel nesmí odpovědět.');
+        } catch (PurchaseApprovalException $e) {
+            self::assertSame('not_found', $e->errorCode);
+        }
+        self::assertSame('Ano, dle objednávky.', $answer($this->users['office'])['data'][0]['answer']);
+        $closed = $discussion->change($this->supplier, $this->invoice, $this->administrator, true, [
+            'action' => 'resolve', 'discussion_id' => $id,
+        ]);
+        self::assertNotNull($closed['data'][0]['resolved_at']);
+        self::assertSame(0, $this->approvals->workQueue($this->supplier, ['state' => 'discussion', 'search' => 'Dodavatel schvalování'], 1, 50)['total']);
+        try {
+            $answer($this->users['office']);
+            self::fail('Do uzavřeného dotazu nelze přidat odpověď.');
+        } catch (PurchaseApprovalException $e) {
+            self::assertSame('discussion_changed', $e->errorCode);
+        }
+    }
+
+    public function testClientRequestLinkReusesPortalItemAndKeepsInternalTextPrivate(): void
+    {
+        $this->enableManaged();
+        $requests = $this->container->get(DocumentRequestRepository::class);
+        $requestId = $requests->create($this->supplier, [
+            'description' => 'Nahrajte prosím dodací list', 'amount' => null, 'context_date' => null,
+            'deadline' => null, 'bank_transaction_id' => null,
+        ], $this->administrator);
+        $discussion = $this->container->get(PurchaseApprovalDiscussion::class);
+        $discussion->change($this->supplier, $this->invoice, $this->administrator, true, [
+            'action' => 'ask', 'message' => 'Interní poznámka k ceně.',
+        ]);
+        $link = fn (int $id, bool $rights): array => $discussion->change(
+            $this->supplier, $this->invoice, $this->administrator, true,
+            ['action' => 'link_client_request', 'document_request_id' => $id],
+            viewClientRequests: $rights, linkClientRequests: $rights,
+        );
+        foreach ([[$requestId, false], [PHP_INT_MAX, true]] as [$id, $rights]) {
+            try {
+                $link($id, $rights);
+                self::fail('Vazba vyžaduje oprávnění a existující žádost této firmy.');
+            } catch (PurchaseApprovalException $e) {
+                self::assertSame('not_found', $e->errorCode);
+            }
+        }
+        $link($requestId, true);
+        $case = $link($requestId, true);
+        self::assertSame([$requestId], array_column($case['client_requests'], 'id'));
+        self::assertSame('Interní poznámka k ceně.', $case['data'][0]['question']);
+        self::assertSame('Nahrajte prosím dodací list', $requests->find($requestId, $this->supplier)['description']);
+        self::assertNull($requests->find($requestId, $this->supplier)['purchase_invoice_id']);
+        self::assertSame([], $discussion->list($this->supplier, $this->invoice, $this->administrator, true)['client_requests']);
+        $unlinked = $discussion->change($this->supplier, $this->invoice, $this->administrator, true, [
+            'action' => 'unlink_client_request', 'document_request_id' => $requestId,
+        ], viewClientRequests: true, linkClientRequests: true);
+        self::assertSame([], $unlinked['client_requests']);
+        self::assertNotNull($requests->find($requestId, $this->supplier));
+    }
+
+    public function testWorkflowAlertsExposeOnlyCountsForManagedCompanyAndEligibleAudience(): void
+    {
+        $this->enableManaged();
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET due_date = CURRENT_DATE - INTERVAL 1 DAY WHERE id = ?")
+            ->execute([$this->invoice]);
+        $this->workflow->evaluateLocked($this->supplier, $this->invoice, $this->administrator);
+        $this->container->get(PurchaseApprovalDiscussion::class)->change($this->supplier, $this->invoice, $this->administrator, true, [
+            'action' => 'ask', 'assignee_id' => $this->users['office'], 'message' => 'Důvěrná interní informace.',
+        ]);
+        $alerts = $this->container->get(PurchaseApprovalWorkflowAlerts::class);
+        $approver = ['approver' => true];
+        $office = $alerts->forCompany($this->supplier, $this->users['office'], $approver);
+        self::assertSame(['purchase_workflow_discussion', 'purchase_workflow_overdue'], array_column($office, 'type'));
+        self::assertSame([1, 1], array_column($office, 'count'));
+        self::assertStringNotContainsString('Důvěrná interní informace.', json_encode($office, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+        self::assertSame([], $alerts->forCompany($this->supplier, $this->users['office'], []));
+        self::assertSame([], $alerts->forCompany($this->supplier + 1, $this->users['office'], $approver));
+        self::assertSame([], $alerts->forCompany($this->supplier, $this->users['director'], $approver));
+        $repo = $this->container->get(PurchaseApprovalWorkflowSettingsRepository::class);
+        $config = $repo->get($this->supplier);
+        $config['managed'] = false;
+        self::assertTrue($repo->save($this->supplier, $config));
+        self::assertSame([], $alerts->forCompany($this->supplier, $this->users['office'], $approver));
+    }
+
+    public function testHandoffCancelsOriginalAndGivesOnlyConfiguredDelegateTheOpenDecision(): void
+    {
+        $this->enableManaged();
+        $start = $this->workflow->evaluateLocked($this->supplier, $this->invoice, $this->administrator);
+        $task = $this->rowFor('office');
+        $previousToken = array_column($start['notifications'], 'token', 'id')[$task];
+        $repo = $this->container->get(PurchaseApprovalWorkflowSettingsRepository::class);
+        $settings = $repo->get($this->supplier);
+        $settings['delegations'][] = [
+            'user_id' => $this->users['office'], 'delegate_user_id' => $this->users['deputy'],
+            'from' => date('Y-m-d'), 'to' => date('Y-m-d'),
+        ];
+        self::assertTrue($repo->save($this->supplier, $settings));
+        $handoff = $this->container->get(PurchaseApprovalHandoff::class)->transfer($this->supplier, $task, $this->administrator, 'Dovolená');
+        self::assertSame($this->users['deputy'], $handoff['user_id']);
+        self::assertSame('cancelled', $this->approvals->find($this->supplier, $task)['status']);
+        self::assertNull($this->approvals->findByTokenHash(hash('sha256', $previousToken)));
+        self::assertSame('pending', $this->approvals->find($this->supplier, $handoff['id'])['status']);
+        $this->approve('deputy');
+        $this->approve('it_one');
+        self::assertSame('approved', $this->approve('director')['state']);
+    }
+
+    public function testRecurringReviewComparesMatchingVendorPeriodAndMasksAccountDetails(): void
+    {
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE purchase_invoices SET payment_account_number = '1000000005', payment_bank_code = '0800' WHERE id = ?")
+            ->execute([$this->invoice]);
+        $insert = $pdo->prepare(
+            "INSERT INTO purchase_invoices
+                (supplier_id, vendor_id, vendor_invoice_number, issue_date, due_date, received_at, currency_id,
+                 status, total_with_vat, payment_account_number, payment_bank_code, vendor_snapshot, created_by)
+             SELECT supplier_id, vendor_id, vendor_invoice_number, ?, due_date, ?, currency_id,
+                    'received', COALESCE(?, total_with_vat), '1000000005', '0100', vendor_snapshot, created_by
+              FROM purchase_invoices WHERE id = ?",
+        );
+        $insert->execute(['2098-02-01', '2098-02-01', 12.34, $this->invoice]);
+        $previousId = (int) $pdo->lastInsertId();
+        $insert->execute(['2098-03-02', '2098-03-02', null, $this->invoice]);
+        $duplicateId = (int) $pdo->lastInsertId();
+
+        $review = $this->container->get(PurchaseApprovalRecurringReview::class);
+        $observations = $review->review($this->supplier, $this->invoice, '1.00');
+        self::assertSame('2098-03-01', $observations['period_start']);
+        self::assertSame(1, $observations['other_period_documents']);
+        self::assertTrue($observations['over_limit']);
+        self::assertTrue($observations['payment_account_changed']);
+        self::assertTrue($observations['gross_amount_changed']);
+        self::assertSame($previousId, $observations['previous']['id']);
+        self::assertContains($duplicateId, array_column($observations['possible_duplicates'], 'id'));
+        self::assertArrayNotHasKey('payment_account_number', $observations['previous']);
+        self::assertNull($review->review($this->supplier + 1, $this->invoice, null));
+        self::assertNull($observations['split_signal']);
+
+        $this->enableManaged();
+        $settingsRepo = $this->container->get(PurchaseApprovalWorkflowSettingsRepository::class);
+        $settings = $settingsRepo->get($this->supplier);
+        $settings['rules'][2]['min_amount_czk'] = 1000;
+        self::assertTrue($settingsRepo->save($this->supplier, $settings));
+        $pdo->prepare('UPDATE purchase_invoices SET total_without_vat = 950 WHERE id IN (?, ?)')
+            ->execute([$this->invoice, $duplicateId]);
+        $signal = $review->review($this->supplier, $this->invoice, null)['split_signal'];
+        self::assertSame(1000.0, $signal['threshold_czk']);
+        self::assertSame(1900.0, $signal['combined_base_czk']);
+        self::assertSame([$duplicateId], array_column($signal['related'], 'id'));
+        $pdo->prepare('UPDATE purchase_invoices SET total_without_vat = 1000 WHERE id = ?')->execute([$duplicateId]);
+        self::assertNull($review->review($this->supplier, $this->invoice, null)['split_signal']);
+    }
+
+    private function enableManaged(): void
+    {
+        $repo = $this->container->get(PurchaseApprovalWorkflowSettingsRepository::class);
+        $settings = $repo->get($this->supplier);
+        $settings['managed'] = true;
+        self::assertTrue($repo->save($this->supplier, $settings));
+    }
+
     public function testNormalReceiptGateKeepsFrozenWorkflowAndAcceptsOnlyAfterTheLastDecision(): void
     {
         $service = $this->container->get(PurchaseInvoiceApprovalService::class);
@@ -117,6 +362,93 @@ final class PurchaseApprovalWorkflowTest extends TestCase
         self::assertSame('received', $completed['invoice']['status']);
         self::assertSame('approved', $completed['invoice_approval_status']);
         self::assertSame('approved', $this->currentRun()['status']);
+    }
+
+    public function testAccountantReceiptAndPaymentReleaseStaySeparateAndDetectBankChanges(): void
+    {
+        $service = $this->container->get(PurchaseInvoiceApprovalService::class);
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE purchase_approval_workflow_settings SET configuration = JSON_MERGE_PATCH(configuration,
+            '{\"managed\":true,\"accountant_review\":true,\"hold_payment\":true,\"exclude_self\":false}') WHERE supplier_id = ?")
+            ->execute([$this->supplier]);
+        $pdo->prepare("UPDATE purchase_invoices SET payment_method = 'bank_transfer', payment_account_number = '123456',
+            payment_bank_code = '0100' WHERE id = ?")->execute([$this->invoice]);
+        $guard = new \MyInvoice\Service\PurchaseInvoice\Approval\FlowPaymentGuard($this->db);
+        self::assertTrue($guard::managed($this->db, $this->supplier));
+        self::assertFalse($service->qrAllowed($this->supplier, $this->invoice));
+        self::assertTrue($service->gateReceive($this->supplier, $this->invoice, $this->administrator)['approval_requested']);
+        foreach (['it_one', 'office', 'director'] as $name) {
+            $result = $service->decide($this->supplier, $this->rowFor($name), 'approve', null, 'app', $this->users[$name]);
+            self::assertSame('draft', $result['invoice']['status']);
+        }
+        self::assertSame('approved', $result['invoice_approval_status']);
+        self::assertNull($guard->review($this->supplier, $this->invoice));
+        $gate = $service->gateReceive($this->supplier, $this->invoice, $this->administrator,
+            receiveApproved: function () use ($pdo): void {
+                $pdo->prepare("UPDATE purchase_invoices SET status = 'received' WHERE id = ?")->execute([$this->invoice]);
+            });
+        self::assertTrue($gate['approval_received']);
+        $review = $service->overview($this->supplier, $this->invoice)['workflow']['payment_review'];
+        self::assertFalse($review['released']);
+        self::assertSame([], $guard->versions($this->supplier, [$this->invoice]));
+        $update = fn (bool $release, array $check) => $service->changePaymentRelease(
+            $this->supplier, $this->invoice, $this->administrator, ['release' => $release] + $check,
+        );
+        self::assertTrue($update(true, $review)['released']);
+        self::assertTrue($service->qrAllowed($this->supplier, $this->invoice));
+        self::assertSame([$this->invoice => $review['version']], $guard->versions($this->supplier, [$this->invoice], true));
+        $pdo->prepare("UPDATE purchase_invoices SET payment_account_number = '123457' WHERE id = ?")->execute([$this->invoice]);
+        self::assertFalse($service->qrAllowed($this->supplier, $this->invoice));
+        self::assertSame([], $guard->versions($this->supplier, [$this->invoice]));
+        $fresh = $guard->review($this->supplier, $this->invoice);
+        self::assertTrue($fresh['changed']);
+        try {
+            $update(true, $review);
+            self::fail('Původní potvrzení nesmí platit pro jiný účet.');
+        } catch (PurchaseApprovalException $e) {
+            self::assertSame('payment_review_changed', $e->errorCode);
+        }
+        self::assertTrue($update(true, $fresh)['released']);
+        self::assertFalse($update(false, $fresh)['released']);
+        self::assertFalse($service->qrAllowed($this->supplier, $this->invoice));
+    }
+
+    public function testBatchRequiresIndependentConfirmationAndRevalidatesItsPaymentItems(): void
+    {
+        $pdo = $this->db->pdo();
+        $repo = $this->container->get(PurchaseApprovalWorkflowSettingsRepository::class);
+        $settings = $repo->get($this->supplier);
+        $settings['managed'] = true;
+        $settings['batch_limit_czk'] = 1.0;
+        self::assertTrue($repo->save($this->supplier, $settings));
+        $pdo->prepare("UPDATE purchase_invoices SET status = 'received', payment_method = 'bank_transfer',
+            payment_account_number = '123456789', payment_bank_code = '0100', payment_variable_symbol = '54321' WHERE id = ?")
+            ->execute([$this->invoice]);
+        $service = $this->container->get(\MyInvoice\Service\Payment\PaymentOrderService::class);
+        $currency = $pdo->query("SELECT currency_id FROM purchase_invoices WHERE id = $this->invoice")->fetchColumn();
+        $batch = $service->create($this->supplier, ['invoice_ids' => [$this->invoice],
+            'payer_currency_id' => (int) $currency, 'payment_date' => date('Y-m-d')], $this->administrator);
+        $id = $batch['order_id'];
+        $view = $batch['view'];
+        $version = $view['flow_batch_version'];
+        self::assertTrue($view['flow_batch_pending']);
+        self::assertFalse($service->approveBatch($this->supplier, $id, $this->administrator, $version));
+        self::assertFalse($service->approveBatch($this->supplier + 1, $id, $this->users['director'], $version));
+        self::assertFalse($service->approveBatch($this->supplier, $id, $this->users['director'], 'stale'));
+        try {
+            $service->download($id, $this->supplier, 'csv');
+            self::fail('Příkaz bez souhlasu nesmí být exportován.');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('schválit', $e->getMessage());
+        }
+        self::assertTrue($service->approveBatch($this->supplier, $id, $this->users['director'], $version));
+        self::assertFalse($service->approveBatch($this->supplier, $id, $this->users['director'], $version));
+        self::assertNotNull($service->download($id, $this->supplier, 'csv'));
+        $pdo->prepare("UPDATE payment_order_items SET variable_symbol = '54322' WHERE payment_order_id = ?")->execute([$id]);
+        self::assertTrue($service->view($id, $this->supplier)['flow_batch_pending']);
+        self::assertFalse($service->approveBatch($this->supplier, $id, $this->users['director'], $version));
+        $this->expectException(\RuntimeException::class);
+        $service->download($id, $this->supplier, 'abo');
     }
 
     public function testChangedDimensionRunsAgainWhenOtherDimensionApprovalStillApplies(): void
@@ -228,7 +560,7 @@ final class PurchaseApprovalWorkflowTest extends TestCase
              VALUES (?, 'disabled-test-password', ?, ?, 'cs', 1)",
         );
         $membership = $pdo->prepare('INSERT INTO user_suppliers (user_id, supplier_id) VALUES (?, ?)');
-        foreach (['it_one', 'it_two', 'office', 'director'] as $name) {
+        foreach (['it_one', 'it_two', 'office', 'director', 'deputy'] as $name) {
             $user->execute(['wf-' . bin2hex(random_bytes(5)) . '@example.invalid', $name, $role]);
             $id = (int) $pdo->lastInsertId();
             $membership->execute([$id, $this->supplier]);

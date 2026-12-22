@@ -9,6 +9,9 @@ use MyInvoice\Repository\ClientRepository;
 use MyInvoice\Repository\PurchaseInvoiceInboxAiAttemptRepository;
 use MyInvoice\Repository\PurchaseInvoiceInboxDismissalRepository;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
+use MyInvoice\Repository\PurchaseManagedIntakeRepository;
+use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionException;
+use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionUploadService;
 use MyInvoice\Service\Invoice\PurchaseInvoiceCalculator;
 use PDO;
 use MyInvoice\Infrastructure\Database\Connection;
@@ -85,6 +88,8 @@ final class PurchaseInvoiceInboxScanner
         private readonly PurchaseInvoiceInboxDismissalRepository $dismissals,
         private readonly PurchaseInvoiceInboxAiAttemptRepository $aiAttempts,
         private readonly ImageToPdfConverter $images,
+        private readonly ?PurchaseManagedIntakeRepository $intake = null,
+        private readonly ?PurchaseInvoiceSubmissionUploadService $staging = null,
     ) {}
 
     /**
@@ -159,7 +164,7 @@ final class PurchaseInvoiceInboxScanner
         $allowedExts = array_map('strtolower', $allowedExts);
 
         $details = [];
-        $counters = ['created' => 0, 'skipped' => 0, 'failed' => 0];
+        $counters = ['created' => 0, 'queued' => 0, 'skipped' => 0, 'failed' => 0];
 
         $groups = InboxFileGrouper::group($this->listFiles($inboxReal, $recursive, $allowedExts));
         $totalGroups = count($groups);
@@ -170,6 +175,7 @@ final class PurchaseInvoiceInboxScanner
             $details[] = $detail;
             $bucket = match ((string) ($detail['status'] ?? '')) {
                 'created', 'imported' => 'created',
+                'queued'              => 'queued',
                 'skipped'             => 'skipped',
                 'failed', 'rejected'  => 'failed',
                 default               => null,
@@ -183,6 +189,7 @@ final class PurchaseInvoiceInboxScanner
         };
 
         $filesProcessed = 0;
+        $managed = !$dryRun && $this->staging !== null && $this->intake?->enabled($supplierId);
         foreach ($groups as $idx => $group) {
             $primary = $group->primary();
             if ($progress !== null) {
@@ -261,6 +268,11 @@ final class PurchaseInvoiceInboxScanner
                 continue;
             }
 
+            if ($managed && $this->stagingSupported($members)) {
+                $this->stage($members, $supplierId, $userId, $emit);
+                continue;
+            }
+
             $dataPath = $group->data;
             $pdfPath  = ($group->pdf !== null && isset($members[$group->pdf])) ? $group->pdf : null;
 
@@ -301,12 +313,48 @@ final class PurchaseInvoiceInboxScanner
 
         return [
             'created'   => $counters['created'],
+            'queued'    => $counters['queued'],
             'skipped'   => $counters['skipped'],
             'failed'    => $counters['failed'],
             'dry_run'   => $dryRun,
             'inbox_dir' => $inboxReal,
             'details'   => $details,
         ];
+    }
+
+    private function stagingSupported(array $members): bool
+    {
+        foreach ($members as $info) {
+            if (!in_array(strtolower(pathinfo($info['real'], PATHINFO_EXTENSION)), PurchaseInvoiceSubmissionUploadService::ALLOWED_EXTENSIONS, true)) {
+                return false;
+            }
+        }
+        return $members !== [];
+    }
+
+    private function stage(array $members, int $supplierId, int $userId, callable $emit): void
+    {
+        $reference = implode("\n", array_column($members, 'real'));
+        foreach ($members as $info) {
+            $file = $info['real'];
+            $bytes = @file_get_contents($file);
+            if ($bytes === false || hash('sha256', $bytes) !== $info['sha']) {
+                $emit(['file' => $file, 'status' => 'rejected', 'reason' => 'Soubor se změnil nebo jej nelze načíst.']);
+                continue;
+            }
+            try {
+                $result = $this->staging->submitBytes($bytes, basename($file), $supplierId, $userId > 0 ? $userId : null,
+                    'folder', deliveryRef: $reference);
+                $emit([
+                    'file' => $file,
+                    'status' => $result['duplicate'] ? 'skipped' : 'queued',
+                    'submission_id' => $result['submission']['id'],
+                    'reason' => $result['duplicate'] ? 'Doklad je už v podatelně.' : 'Doklad předán do podatelny.',
+                ]);
+            } catch (PurchaseInvoiceSubmissionException $e) {
+                $emit(['file' => $file, 'status' => 'failed', 'reason' => $e->getMessage()]);
+            }
+        }
     }
 
     /**
@@ -566,6 +614,12 @@ final class PurchaseInvoiceInboxScanner
             $attempts = ($previous['attempts'] ?? 0) + 1;
             $delay = self::AI_RETRY_DELAYS_MINUTES[min($attempts - 1, count(self::AI_RETRY_DELAYS_MINUTES) - 1)];
             // Odklad přežije i pád procesu během volání poskytovatele.
+            try {
+                $this->intake?->reserveAiAttempt($supplierId, 'folder');
+            } catch (PurchaseInvoiceSubmissionException $e) {
+                $emit(['file' => $file, 'status' => 'skipped', 'reason' => $reasonPrefix . $e->getMessage()]);
+                return;
+            }
             $this->aiAttempts->startAttempt($supplierId, $sha256, $attempts, $delay);
             // Fotka: soubor v inboxu zůstává ležet, takže identitou dokladu musí být hash TOHO souboru,
             // ne převedeného PDF. Jinak by dedup příštího běhu minul a tatáž fotka by se zakládala znovu.

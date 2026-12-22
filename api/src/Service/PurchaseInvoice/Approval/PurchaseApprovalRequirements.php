@@ -93,7 +93,8 @@ final class PurchaseApprovalRequirements
                  pi.amount_to_pay, pi.rounding, pi.advance_paid_amount, pi.vendor_snapshot, pi.vendor_invoice_number,
                  pi.payment_account_number, pi.payment_bank_code, pi.payment_iban, pi.payment_bic,
                  pi.payment_variable_symbol, pi.payment_constant_symbol, pi.payment_method,
-                 pi.reverse_charge, pi.prices_include_vat, pi.pdf_path, pi.pdf_uploaded_at'
+                 pi.reverse_charge, pi.prices_include_vat, pi.pdf_path, pi.pdf_uploaded_at,
+                 pi.created_by, pi.parent_purchase_invoice_id'
             : '';
         $stmt = $pdo->prepare(
             'SELECT pi.id, pi.vendor_id, pi.project_id, pi.document_kind, pi.exchange_rate, pi.total_without_vat,

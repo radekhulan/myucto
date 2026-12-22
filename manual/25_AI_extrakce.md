@@ -6,6 +6,8 @@
 
 ## 25.1 Kdy to potřebujete
 
+Ve firmě s řízeným oběhem nastavíte [zdroje a měsíční limit pokusů v podatelně](127_Flow_dokladu.md#1276-podatelna-originaly-a-ai).
+
 - Máte hromadu PDF faktur od dodavatelů a nechcete je přepisovat ručně.
 - Nahráváte vydané faktury z jiného systému jako PDF a potřebujete z nich koncepty.
 - Po importu vidíte na faktuře žlutou hlášku **Ke kontrole** a nevíte, co s ní.

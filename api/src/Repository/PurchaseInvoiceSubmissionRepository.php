@@ -38,6 +38,8 @@ final class PurchaseInvoiceSubmissionRepository
                vendor.company_name AS vendor_name,
                conflict.status AS conflict_invoice_status,
                conflict.vendor_invoice_number AS conflict_invoice_number,
+               (SELECT COUNT(*) FROM purchase_invoice_submissions part
+                 WHERE part.supplier_id = s.supplier_id AND part.intake_parent_id = s.id) AS intake_attachment_count,
                (SELECT COUNT(*)
                   FROM document_requests dr
                  WHERE dr.submission_id = s.id AND dr.supplier_id = s.supplier_id) AS request_count,
@@ -70,7 +72,7 @@ final class PurchaseInvoiceSubmissionRepository
     /** @return array{items:list<array<string,mixed>>,total:int} */
     public function paginate(int $supplierId, ?string $status, int $limit, int $offset, ?string $via = null): array
     {
-        $where = ' WHERE s.supplier_id = ?';
+        $where = ' WHERE s.supplier_id = ? AND s.intake_parent_id IS NULL';
         $params = [$supplierId];
         if ($status === 'submitted') {
             // Přerušené vytěžení čeká na zpracování stejně jako nové podání.
@@ -122,7 +124,7 @@ final class PurchaseInvoiceSubmissionRepository
             "SELECT COUNT(DISTINCT COALESCE(s.split_parent_id,s.id)) FROM purchase_invoice_submissions s
               WHERE s.supplier_id = ?
                 AND (s.status = 'submitted' OR " . self::STALE_PROCESSING_SQL . ")
-                AND s.submitted_via = 'email'"
+                AND s.submitted_via = 'email' AND s.intake_parent_id IS NULL"
         );
         $waiting->execute([$supplierId]);
 
@@ -226,7 +228,7 @@ final class PurchaseInvoiceSubmissionRepository
             "UPDATE purchase_invoice_submissions
                 SET status = 'processing', extraction_status = 'running', extraction_error = NULL,
                     processing_started_at = NOW(), status_reason = NULL
-              WHERE id = ? AND supplier_id = ?
+              WHERE id = ? AND supplier_id = ? AND intake_parent_id IS NULL
                 AND (status = 'submitted'
                      OR (status = 'processing' AND processing_started_at < NOW() - INTERVAL "
                 . self::STALE_PROCESSING_MINUTES . ' MINUTE))'
@@ -241,7 +243,7 @@ final class PurchaseInvoiceSubmissionRepository
         $stmt = $this->db->pdo()->prepare(
             "UPDATE purchase_invoice_submissions
                 SET status = 'processing', processing_started_at = NOW(), status_reason = NULL
-              WHERE id = ? AND supplier_id = ? AND status = 'submitted'"
+              WHERE id = ? AND supplier_id = ? AND status = 'submitted' AND intake_parent_id IS NULL"
         );
         $stmt->execute([$id, $supplierId]);
         return $stmt->rowCount() === 1;
@@ -383,12 +385,17 @@ final class PurchaseInvoiceSubmissionRepository
         }
         $staleProcessing = str_replace('s.', 'purchase_invoice_submissions.', self::STALE_PROCESSING_SQL);
         $sql = "DELETE FROM purchase_invoice_submissions
-                  WHERE id = ? AND supplier_id = ? AND purchase_invoice_id IS NULL AND split_parent_id IS NULL
+                  WHERE id = ? AND supplier_id = ? AND purchase_invoice_id IS NULL AND split_parent_id IS NULL AND intake_parent_id IS NULL
                     AND (status IN ('submitted','needs_information','rejected') OR {$staleProcessing})
                     AND NOT EXISTS (
                         SELECT 1 FROM purchase_invoice_submissions child
                         WHERE child.supplier_id = purchase_invoice_submissions.supplier_id
                           AND child.split_parent_id = purchase_invoice_submissions.id
+                    )
+                    AND NOT EXISTS (
+                        SELECT 1 FROM purchase_invoice_submissions part
+                        WHERE part.supplier_id = purchase_invoice_submissions.supplier_id
+                          AND part.intake_parent_id = purchase_invoice_submissions.id
                     )
                     AND NOT EXISTS (
                         SELECT 1 FROM document_links dl
@@ -422,7 +429,7 @@ final class PurchaseInvoiceSubmissionRepository
             "UPDATE purchase_invoice_submissions
                 SET status = ?, status_reason = ?, processing_started_at = NULL,
                     extraction_status = IF(extraction_status = 'running', 'failed', extraction_status)
-              WHERE id = ? AND supplier_id = ? AND status IN $allowedStatuses AND purchase_invoice_id IS NULL"
+              WHERE id = ? AND supplier_id = ? AND intake_parent_id IS NULL AND status IN $allowedStatuses AND purchase_invoice_id IS NULL"
         );
         $stmt->execute([$status, mb_substr(trim($reason), 0, 8000), $id, $supplierId]);
         return $stmt->rowCount() === 1;
@@ -438,7 +445,7 @@ final class PurchaseInvoiceSubmissionRepository
     {
         $row['processing_stale'] = !empty($row['processing_stale']);
         foreach (['id','supplier_id','document_id','bank_transaction_id','supersedes_submission_id',
-            'split_parent_id','submitted_by','purchase_invoice_id','processed_by','size_bytes','request_count',
+            'split_parent_id','intake_parent_id','intake_attachment_count','submitted_by','purchase_invoice_id','processed_by','size_bytes','request_count',
             'replacement_submission_id'] as $key) {
             if (array_key_exists($key, $row) && $row[$key] !== null) $row[$key] = (int) $row[$key];
         }

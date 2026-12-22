@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\DocumentLinkRepository;
 use MyInvoice\Repository\DocumentRequestRepository;
 use MyInvoice\Repository\PurchaseInvoiceSubmissionRepository;
+use MyInvoice\Repository\PurchaseManagedIntakeRepository;
 use MyInvoice\Service\Document\DocumentStorage;
 use MyInvoice\Service\Import\ImageToPdfConverter;
 use MyInvoice\Service\Import\InvoiceExtractionRouter;
@@ -27,6 +28,7 @@ final class PurchaseInvoiceSubmissionCompletionService
         private readonly SubmissionOriginalFiler $filer,
         private readonly Connection $db,
         private readonly SubmissionDimensions $dimensions,
+        private readonly PurchaseManagedIntakeRepository $intake,
     ) {}
 
     public function complete(
@@ -70,6 +72,9 @@ final class PurchaseInvoiceSubmissionCompletionService
         // vedle vlastního PDF dokladu. Jiný soubor (fotka převedená na PDF, ISDOCX) ano.
         if (!$this->isInvoicePdf($supplierId, $purchaseInvoiceId, (string) $submission['document_sha256'])) {
             $this->links->attach($supplierId, $documentId, 'purchase_invoice', $purchaseInvoiceId);
+        }
+        foreach ($this->intake->attachments($supplierId, $submissionId) as $attachment) {
+            $this->links->attach($supplierId, (int) $attachment['document_id'], 'purchase_invoice', $purchaseInvoiceId);
         }
         $this->filer->archive($supplierId, $submission);
         // Středisko (a další dimenze) zvolené při nahrání → hlavička vzniklé faktury.

@@ -1148,7 +1148,8 @@ final class DocumentRequestTest extends TestCase
 
     private function buildDeletionService(): PurchaseInvoiceSubmissionDeletionService
     {
-        return new PurchaseInvoiceSubmissionDeletionService($this->db, $this->submissions, $this->documents, $this->repo, $this->activity);
+        return new PurchaseInvoiceSubmissionDeletionService($this->db, $this->submissions, $this->documents, $this->repo,
+            $this->activity, new \MyInvoice\Repository\PurchaseInvoiceInboxDismissalRepository($this->db));
     }
 
     private function buildInboxAction(?\MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionPdfService $pdf = null): PurchaseInvoiceSubmissionAction
@@ -1156,6 +1157,7 @@ final class DocumentRequestTest extends TestCase
         $container = Bootstrap::buildContainer();
         return new PurchaseInvoiceSubmissionAction(
             $this->submissions,
+            $container->get(\MyInvoice\Repository\PurchaseManagedIntakeRepository::class),
             $this->processing,
             $this->upload,
             $this->documents,

@@ -88,6 +88,8 @@ final class ClientMergeService
         'purchase_invoices.vendor_id' => ['mode' => self::MOVE,
             'unique' => [['vendor_invoice_number', 'issue_date', 'vendor_number_seq']], 'conflict' => self::REFUSE],
         'purchase_orders.vendor_id' => ['mode' => self::MOVE],
+        'purchase_recurring_contracts.vendor_id' => ['mode' => self::MOVE,
+            'unique' => [['currency_id', 'document_kind', 'contract_reference']], 'conflict' => self::REFUSE],
         'recurring_invoice_templates.client_id' => ['mode' => self::MOVE],
         'sales_orders.client_id' => ['mode' => self::MOVE],
         'sales_quotes.client_id' => ['mode' => self::MOVE],
@@ -174,7 +176,7 @@ final class ClientMergeService
         }
         try {
             [$source, $target] = $this->cards($supplierId, $sourceId, $targetId, true);
-            $plan = $this->plan($supplierId, $source, $target);
+            $plan = $this->plan($supplierId, $source, $target, true);
             if ($plan['conflicts'] !== []) {
                 throw new ClientMergeException('merge_conflict', (string) $plan['conflicts'][0]['message'], 409, $plan['conflicts']);
             }
@@ -248,7 +250,7 @@ final class ClientMergeService
      * @param array<string,mixed> $target
      * @return array<string, mixed>
      */
-    private function plan(int $supplierId, array $source, array $target): array
+    private function plan(int $supplierId, array $source, array $target, bool $lock = false): array
     {
         $sourceId = (int) $source['id'];
         $targetId = (int) $target['id'];
@@ -275,6 +277,18 @@ final class ClientMergeService
             if ($a !== null && $b !== null && $a !== $b) {
                 $conflicts[] = self::conflict('identity_mismatch', "Karty mají rozdílné {$label} ({$source[$field]} a {$target[$field]}); sloučit lze jen karty téhož subjektu.",
                     ['field' => $field, 'source' => (string) $source[$field], 'target' => (string) $target[$field]]);
+            }
+        }
+
+        $settings = $this->db->pdo()->prepare('SELECT configuration FROM purchase_approval_workflow_settings
+            WHERE supplier_id = ?' . ($lock ? ' FOR UPDATE' : ''));
+        $settings->execute([$supplierId]);
+        $configuration = json_decode((string) ($settings->fetchColumn() ?: '{}'), true, flags: JSON_THROW_ON_ERROR);
+        foreach ($configuration['rules'] ?? [] as $rule) {
+            if ((int) ($rule['vendor_id'] ?? 0) === $sourceId) {
+                $conflicts[] = self::conflict('approval_vendor',
+                    'Ve schvalovacích pravidlech nejprve nahraďte zdrojového dodavatele cílovou kartou a ověřte cestu schválení.');
+                break;
             }
         }
 
@@ -719,6 +733,9 @@ final class ClientMergeService
         return match ($table) {
             'purchase_invoices' => self::conflict('duplicate_document',
                 "Obě karty mají přijatý doklad se stejným číslem dodavatele a datem ({$count}×). Duplicitní doklad nejdříve zrušte nebo opravte.",
+                ['table' => $table, 'count' => $count]),
+            'purchase_recurring_contracts' => self::conflict('duplicate_contract',
+                'Obě karty mají smluvní pravidlo se stejnou referencí, měnou a druhem dokladu. Nejprve odlište reference smluv.',
                 ['table' => $table, 'count' => $count]),
             'nonprofit_members' => self::conflict('duplicate_member',
                 'Obě karty jsou vedeny jako člen spolku. Sloučit je lze, až bude členství vedeno jen na jedné z nich.',

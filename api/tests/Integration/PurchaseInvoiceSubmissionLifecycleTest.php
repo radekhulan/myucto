@@ -22,6 +22,7 @@ use MyInvoice\Repository\DocumentRequestRepository;
 use MyInvoice\Repository\DocumentRepository;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
 use MyInvoice\Repository\PurchaseInvoiceSubmissionRepository;
+use MyInvoice\Repository\PurchaseManagedIntakeRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\EffectiveRole;
 use MyInvoice\Repository\OAuthSessionRepository;
@@ -40,6 +41,8 @@ use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSettingsStore;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxSource;
 use MyInvoice\Service\PurchaseInvoice\CloudInbox\CloudInboxWorker;
 use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionUploadService;
+use MyInvoice\Service\PurchaseInvoice\PurchaseInvoiceSubmissionException;
+use MyInvoice\Service\PurchaseInvoice\PurchaseManagedIntake;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -996,6 +999,75 @@ final class PurchaseInvoiceSubmissionLifecycleTest extends TestCase
         self::assertSame('resolved', $this->repo->find($requestId, $this->supplierA)['status']);
         self::assertSame($resolvedRow['id'], (int) $this->repo->find($requestId, $this->supplierA)['submission_id']);
         self::assertNull($this->documentDeletedAt($resolvedRow['document_id']));
+    }
+
+    public function testManagedIntakeGroupsRelatedFilesAndTracksRepeatDeliveryWithoutNewSubmission(): void
+    {
+        $container = Bootstrap::buildContainer();
+        $intake = $container->get(PurchaseManagedIntake::class);
+        $invoiceId = $this->createPurchaseInvoiceDraft($this->supplierA, 'intake-01');
+        $this->enableManagedIntake($this->supplierA);
+        $rootBytes = "%PDF-1.4\n% managed primary " . bin2hex(random_bytes(6));
+        $primary = $this->upload->submitBytes($rootBytes, 'invoice.pdf', $this->supplierA, null, 'email', deliveryRef: 'message-1')['submission'];
+        $this->trackSubmissionFile($primary);
+        $attachment = $this->upload->submitBytes("%PDF-1.4\n% managed attachment " . bin2hex(random_bytes(6)), 'proof.pdf',
+            $this->supplierA, null, 'email', deliveryRef: 'message-1')['submission'];
+        $this->trackSubmissionFile($attachment);
+        $retry = $this->upload->submitBytes($rootBytes, 'invoice.pdf', $this->supplierA, null, 'email', deliveryRef: 'message-1');
+        $portal = $this->upload->submitBytes($rootBytes, 'invoice-again.pdf', $this->supplierA, $this->userId, 'portal', deliveryRef: 'portal-1');
+        self::assertTrue($retry['duplicate']);
+        self::assertTrue($portal['duplicate']);
+        self::assertSame($primary['id'], $portal['submission']['id']);
+        $evidence = $intake->evidence($this->supplierA, $primary['id']);
+        self::assertSame([$attachment['id']], array_map('intval', array_column($evidence['related'], 'id')));
+        self::assertSame(['portal', 'email'], array_column($evidence['deliveries'], 'source'));
+        self::assertSame([true, false], array_column($evidence['deliveries'], 'duplicate'));
+        self::assertNull($intake->evidence($this->supplierB, $primary['id']));
+
+        $intake->link($this->supplierA, $primary['id'], $attachment['id'], 'supporting');
+        self::assertFalse($this->submissions->claimForExtraction($attachment['id'], $this->supplierA));
+        self::assertFalse($this->submissions->claimForManual($attachment['id'], $this->supplierA));
+        self::assertSame([$primary['id']], array_column($this->submissions->paginate($this->supplierA, 'submitted', 10, 0)['items'], 'id'));
+        self::assertSame(['supporting'], array_column($intake->evidence($this->supplierA, $primary['id'])['attachments'], 'kind'));
+
+        $this->db->pdo()->prepare("UPDATE purchase_invoice_submissions SET status = 'processed', purchase_invoice_id = ? WHERE id = ?")
+            ->execute([$invoiceId, $primary['id']]);
+        $invoiceEvidence = $container->get(PurchaseManagedIntakeRepository::class)->invoiceEvidence($this->supplierA, $invoiceId);
+        self::assertCount(1, $invoiceEvidence);
+        self::assertSame('proof.pdf', $invoiceEvidence[0]['attachments'][0]['original_name']);
+        $intake->link($this->supplierA, $primary['id'], $attachment['id'], null);
+        self::assertTrue($this->submissions->claimForManual($attachment['id'], $this->supplierA));
+    }
+
+    public function testManagedIntakeAiLimitAppliesPerCompanyAndPreservesLegacyMode(): void
+    {
+        $repo = Bootstrap::buildContainer()->get(PurchaseManagedIntakeRepository::class);
+        $repo->saveSettings($this->supplierA, ['email'], 1);
+        $repo->reserveAiAttempt($this->supplierA, 'cloud');
+        self::assertSame(0, $repo->settings($this->supplierA)['attempts']);
+        $this->enableManagedIntake($this->supplierA);
+        try {
+            $repo->reserveAiAttempt($this->supplierA, 'cloud');
+            self::fail('Zakázaný zdroj se nesmí vytěžit.');
+        } catch (PurchaseInvoiceSubmissionException $e) {
+            self::assertSame('intake_ai_source_disabled', $e->errorCode);
+        }
+        $repo->reserveAiAttempt($this->supplierA, 'email');
+        $repo->reserveAiAttempt($this->supplierB, 'email');
+        self::assertSame(1, $repo->settings($this->supplierA)['attempts']);
+        self::assertSame(0, $repo->settings($this->supplierB)['attempts']);
+        try {
+            $repo->reserveAiAttempt($this->supplierA, 'email');
+            self::fail('Z vyčerpaného limitu nesmí vzniknout nový pokus.');
+        } catch (PurchaseInvoiceSubmissionException $e) {
+            self::assertSame('intake_ai_limit_reached', $e->errorCode);
+        }
+    }
+
+    private function enableManagedIntake(int $supplierId): void
+    {
+        $this->db->pdo()->prepare('INSERT INTO purchase_approval_workflow_settings (supplier_id, enabled, revision, configuration) VALUES (?, 1, 1, ?)')
+            ->execute([$supplierId, '{"managed":true}']);
     }
 
     private function clientRequest(string $method): \Psr\Http\Message\ServerRequestInterface

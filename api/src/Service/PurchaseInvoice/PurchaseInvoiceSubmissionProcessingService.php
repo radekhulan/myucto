@@ -6,6 +6,7 @@ namespace MyInvoice\Service\PurchaseInvoice;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\PurchaseInvoiceSubmissionRepository;
+use MyInvoice\Repository\PurchaseManagedIntakeRepository;
 use MyInvoice\Service\Document\DocumentStorage;
 use MyInvoice\Service\Import\AiPdfExtractor;
 use MyInvoice\Service\Import\InvoiceExtractionRouter;
@@ -23,6 +24,7 @@ final class PurchaseInvoiceSubmissionProcessingService
         private readonly InvoiceImportService $importer,
         private readonly AiPdfExtractor $ai,
         private readonly PurchaseInvoiceSubmissionCompletionService $completion,
+        private readonly PurchaseManagedIntakeRepository $intake,
     ) {}
 
     /**
@@ -129,6 +131,7 @@ final class PurchaseInvoiceSubmissionProcessingService
                         403,
                     );
                 }
+                $this->intake->reserveAiAttempt($supplierId, (string) $submission['submitted_via']);
                 $result = $this->ai->extractAndCreate(
                     $supplierId, $userId, $bytes, null, $name,
                     requireReview: !empty($submission['split_parent_id']), withoutItems: $withoutItems,

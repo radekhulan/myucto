@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
@@ -36,6 +36,8 @@ import { useSidePreview } from '@/composables/useSidePreview'
 import { useIsPhone } from '@/composables/useIsPhone'
 import type { DimensionMap } from '@/api/dimensions'
 
+const PurchaseIntakeEvidence = defineAsyncComponent(() => import('@/components/purchase/PurchaseIntakeEvidence.vue'))
+
 const { t } = useI18n()
 const router = useRouter()
 const route = useRoute()
@@ -46,6 +48,7 @@ const toast = useToast()
 const preview = useSidePreview('purchase_invoices', 'inbox_preview_open', { defaultOpen: true })
 
 const items = ref<PurchaseInvoiceSubmission[]>([])
+const managedIntake = ref(false)
 const selected = ref<PurchaseInvoiceSubmission | null>(null)
 const messageActions = useCompanyMessageContextActions('incoming_document', () => selected.value?.id)
 const status = ref<PurchaseInvoiceSubmissionStatus | ''>('submitted')
@@ -90,7 +93,7 @@ const hasClientToInform = computed(() => selected.value !== null
 // počítá server (oprávnění v cílové firmě, ISDOC, text PDF, vytěžený odběratel).
 const hasOtherCompanies = computed(() => supplierStore.availableSuppliers.length > 1)
 function canMove(item: PurchaseInvoiceSubmission): boolean {
-  return canWrite.value && hasOtherCompanies.value && !item.split_parent_id
+  return canWrite.value && hasOtherCompanies.value && !item.split_parent_id && !item.intake_parent_id && !item.intake_attachment_count
     && ['submitted', 'needs_information', 'rejected'].includes(item.status)
     && item.purchase_invoice_id === null
     && (item.submitted_via === 'staff' || item.submitted_via === 'email')
@@ -153,10 +156,11 @@ function canReview(item: PurchaseInvoiceSubmission): boolean {
 const canReviewSelected = computed(() => canWrite.value && selected.value !== null && canReview(selected.value))
 /** Přerušené vytěžení (`processing_stale`) jde spustit znovu i smazat jako čekající podání. */
 function canExtract(item: PurchaseInvoiceSubmission): boolean {
+  if (item.intake_parent_id) return false
   return item.status === 'submitted' || !!item.processing_stale
 }
 function canDeleteItem(item: PurchaseInvoiceSubmission): boolean {
-  return !item.split_parent_id && item.status !== 'processed' && (item.status !== 'processing' || !!item.processing_stale)
+  return !item.split_parent_id && !item.intake_parent_id && !item.intake_attachment_count && item.status !== 'processed' && (item.status !== 'processing' || !!item.processing_stale)
 }
 const canDeleteSelected = computed(() => canDelete.value && selected.value !== null && canDeleteItem(selected.value))
 
@@ -360,6 +364,7 @@ async function load(keepSelection = true) {
       ? page.items.find(item => item.id === focusId) ?? await purchaseInvoiceSubmissionsApi.get(focusId)
       : null
     if (currentContext !== context || request !== loadRequest) return
+    managedIntake.value = page.managed_intake === true
     items.value = focused && !page.items.some(item => item.id === focused.id) ? [focused, ...page.items] : page.items
     const present = new Set(items.value.map(i => i.id))
     checkedIds.value = new Set([...checkedIds.value].filter(id => present.has(id)))
@@ -421,11 +426,12 @@ async function upload() {
   try {
     // Po jednom souboru: velká dávka nenarazí na limit požadavku a chyba jednoho
     // souboru (velikost, formát, výpadek spojení) neshodí ostatní.
+    const intakeBatch = managedIntake.value ? crypto.randomUUID() : undefined
     const result: SubmissionUploadResult = { items: [], created: 0, duplicates: 0, errors: [] }
     for (const file of files.value) {
       try {
         const part = await purchaseInvoiceSubmissionsApi.upload([file], note.value, kindHint.value, dims.canEdit.value ? uploadDims.value : {},
-          hasOtherCompanies.value && distributeUpload.value)
+          hasOtherCompanies.value && distributeUpload.value, intakeBatch)
         result.items.push(...part.items)
         result.created += part.created
         result.duplicates += part.duplicates
@@ -527,7 +533,7 @@ async function extract() {
 
 const canSuggestSplitWithAi = computed(() => auth.canWrite('purchase_invoices.scan'))
 const canSplitSelected = computed(() => canWrite.value && canCreateInvoice.value
-  && selected.value?.doc_type === 'pdf' && !selected.value.split_parent_id && canExtract(selected.value))
+  && selected.value?.doc_type === 'pdf' && !selected.value.split_parent_id && !selected.value.intake_attachment_count && canExtract(selected.value))
 const splitEditor = ref<{ item: PurchaseInvoiceSubmission; plan: PdfPagePlan | null; loading: boolean; error?: string } | null>(null)
 const splitOutcome = ref<{ item: PurchaseInvoiceSubmission; ranges: string[]; withoutItems: boolean; parts: PdfPart[] } | null>(null)
 const showSplitOutcome = ref(false)
@@ -829,6 +835,7 @@ watch(() => supplierStore.currentSupplierId, () => {
   if (phoneOpen.value) closePhoneDetail()
   context++
   items.value = []
+  managedIntake.value = false
   selected.value = null
   splitEditor.value = null
   splitOutcome.value = null
@@ -852,7 +859,7 @@ onBeforeUnmount(() => { context++; loadRequest++ })
           <span class="mr-2">{{ t('purchase_submissions.filter_source') }}</span>
           <select v-model="source" class="h-9 px-3 border border-neutral-300 rounded-md bg-surface max-md:h-10 max-md:text-base" data-testid="inbox-source">
             <option value="">{{ t('common.all') }}</option>
-            <option v-for="s in SOURCES" :key="s" :value="s">{{ t(`purchase_submissions.source.${s}`) }}</option>
+            <option v-for="s in [...SOURCES, ...(managedIntake ? ['folder' as const] : [])]" :key="s" :value="s">{{ s === 'folder' ? t('flow_setup.intake_source_folder') : t(`purchase_submissions.source.${s}`) }}</option>
           </select>
         </label>
         <label class="text-sm text-neutral-700 whitespace-nowrap">
@@ -1169,6 +1176,12 @@ onBeforeUnmount(() => { context++; loadRequest++ })
               {{ t('purchase_submissions.replaces_submission', { id: selected.supersedes_submission_id }) }}
             </span>
           </p>
+          <PurchaseIntakeEvidence v-if="managedIntake || selected.intake_attachment_count || selected.intake_parent_id"
+            :submission-id="selected.id" :allow-link="managedIntake"
+            :editable="canWrite && ['submitted', 'processed'].includes(selected.status)"
+            :candidates="items.filter(item => item.status === 'submitted' && !item.request_count && !item.split_parent_id
+              && !item.bank_transaction_id && !item.intake_parent_id && !item.intake_attachment_count)"
+            @change="load()" />
           <p v-if="selected.status_reason" class="text-sm text-danger-600">{{ selected.status_reason }}</p>
           <p v-if="selected.extraction_error" class="text-xs rounded bg-warning-50 text-warning-700 px-3 py-2">
             {{ selected.extraction_error }}
@@ -1216,7 +1229,7 @@ onBeforeUnmount(() => { context++; loadRequest++ })
               data-testid="inbox-split-pdf" @click="openPdfSplit">
               {{ t('purchase_invoice.pdf_split.title') }}
             </button>
-            <RouterLink v-if="selected.status === 'submitted' && canWrite && canCreateInvoice"
+            <RouterLink v-if="selected.status === 'submitted' && !selected.intake_parent_id && canWrite && canCreateInvoice"
               :to="{ path: '/purchase-invoices/new', query: { submission_id: selected.id } }" :class="btnOutline('primary')">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L8 18l-4 1 1-4L16.5 3.5z" /></svg>
               {{ t('purchase_submissions.manual') }}
@@ -1322,7 +1335,7 @@ onBeforeUnmount(() => { context++; loadRequest++ })
             data-testid="inbox-phone-split-pdf" @click="openPdfSplit">
             {{ t('purchase_invoice.pdf_split.title') }}
           </button>
-          <RouterLink v-if="selected.status === 'submitted' && canWrite && canCreateInvoice"
+          <RouterLink v-if="selected.status === 'submitted' && !selected.intake_parent_id && canWrite && canCreateInvoice"
             :to="{ path: '/purchase-invoices/new', query: { submission_id: selected.id } }" :class="btnOutline('primary')">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20h9M16.5 3.5a2.12 2.12 0 013 3L8 18l-4 1 1-4L16.5 3.5z" /></svg>
             {{ t('purchase_submissions.manual') }}

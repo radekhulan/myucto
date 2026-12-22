@@ -3,8 +3,11 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import ImportPurchase from '../ImportPurchase.vue'
 
-const m = vi.hoisted(() => ({ job: null as any }))
+const m = vi.hoisted(() => ({ job: null as any, mode: false }))
 
+vi.mock('@/composables/usePurchaseApprovalCount', () => ({
+  usePurchaseApprovalCount: () => ({ managedEnabled: ref(m.mode), refresh: vi.fn().mockResolvedValue(undefined) }),
+}))
 vi.mock('@/composables/useFileImportJob', () => ({ useFileImportJob: () => m.job }))
 vi.mock('@/api/integrations', () => ({ integrationsApi: { getAiExtractionStatus: vi.fn().mockResolvedValue({ ai_provider: 'x', providers: {} }) } }))
 vi.mock('@/api/purchaseInvoices', () => ({ purchaseInvoicesApi: {} }))
@@ -43,4 +46,22 @@ describe('Import přijatých faktur: zaúčtování mezd z PAMICY', () => {
     expect(wrapper.get('[data-testid="posting-preview"]').text()).toBe('mzdy.xml')
     expect(wrapper.find('[data-testid="report"]').exists()).toBe(true)
   })
+  it('pro řízený oběh vynutí koncept a odstraní volbu přímého přijetí', async () => {
+    m.mode = true
+    m.job = {
+      files: ref([new File(['<xml/>'], 'faktury.xml')]), running: ref(false), cancelling: ref(false), error: ref(''),
+      report: ref(null), job: ref(null), percent: ref(null), purchaseStatus: ref('received'), uploaded: ref(null),
+      pick: vi.fn(), start: vi.fn(), cancel: vi.fn(), reset: vi.fn(),
+    }
+    const wrapper = mount(ImportPurchase, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('flow_setup.import_managed_draft')
+    expect(wrapper.text()).not.toContain('imports.purchase_as_draft')
+    const submit = wrapper.findAll('button').find(button => button.text() === 'imports.upload')
+    await submit?.trigger('click')
+    await flushPromises()
+    expect(m.job.purchaseStatus.value).toBe('draft')
+    expect(m.job.start).toHaveBeenCalledOnce()
+  })
+
 })

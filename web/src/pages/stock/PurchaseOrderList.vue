@@ -30,6 +30,7 @@ const navigate = useRowLink()
 const orders = ref<PurchaseOrder[]>([])
 const warehouses = ref<Warehouse[]>([])
 const loading = ref(false)
+const approvalEnabled = ref(false)
 
 const limit = ref(50)
 const offset = ref(0)
@@ -40,7 +41,7 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / limit.valu
 const STATES: PurchaseOrderState[] = ['draft', 'sent', 'confirmed', 'partially_received', 'received', 'closed', 'cancelled']
 
 const filters = reactive({
-  state: '' as '' | PurchaseOrderState | 'open',
+  state: '' as '' | PurchaseOrderState | 'open' | 'approval_pending' | 'review_tasks',
   warehouse_id: '' as number | '',
   q: '',
   from: '',
@@ -62,6 +63,8 @@ const hasActiveFilters = computed(() => activeFilterCount.value > 0 || !!filters
 const filterChips = computed<FilterChip[]>(() => {
   const chips: FilterChip[] = []
   if (filters.state === 'open') chips.push({ key: 'state', value: t('stock.orders.filter_state_open') })
+  else if (filters.state === 'approval_pending') chips.push({ key: 'state', value: t('flow_procurement.order_pending') })
+  else if (filters.state === 'review_tasks') chips.push({ key: 'state', value: t('flow_procurement.my_tasks') })
   else if (filters.state) chips.push({ key: 'state', value: t(`stock.order_state.${filters.state}`) })
   if (filters.warehouse_id !== '') {
     const w = warehouses.value.find(x => x.id === filters.warehouse_id)
@@ -86,8 +89,10 @@ async function load() {
   loading.value = true
   try {
     const r = await purchaseOrdersApi.list({
-      state: filters.state && filters.state !== 'open' ? filters.state : undefined,
+      state: STATES.find(state => state === filters.state),
       open: filters.state === 'open' ? true : undefined,
+      approval_pending: filters.state === 'approval_pending' ? true : undefined,
+      review_tasks: filters.state === 'review_tasks' ? true : undefined,
       warehouse_id: filters.warehouse_id || undefined,
       q: filters.q || undefined,
       from: filters.from || undefined,
@@ -97,6 +102,8 @@ async function load() {
       offset: offset.value,
     })
     orders.value = r.items
+    approvalEnabled.value = r.approval_enabled === true
+    if (!approvalEnabled.value && (filters.state === 'approval_pending' || filters.state === 'review_tasks')) filters.state = ''
     total.value = r.total
     limit.value = r.limit
   } catch (e: any) {
@@ -133,7 +140,7 @@ function buildQuery(): Record<string, string> {
   return q
 }
 function applyQueryToPage(q: Record<string, string>) {
-  filters.state = (q.state as PurchaseOrderState | 'open') || ''
+  filters.state = (q.state as PurchaseOrderState | 'open' | 'approval_pending' | 'review_tasks') || ''
   filters.warehouse_id = q.warehouse_id ? Number(q.warehouse_id) : ''
   filters.q = q.q ?? ''
   filters.from = q.from ?? ''
@@ -273,6 +280,8 @@ onMounted(async () => {
         :title="t('stock.orders.filter_state')">
         <option value="">{{ t('stock.orders.filter_state') }}: {{ t('common.all') }}</option>
         <option value="open">{{ t('stock.orders.filter_state_open') }}</option>
+        <option v-if="approvalEnabled" value="approval_pending">{{ t('flow_procurement.order_pending') }}</option>
+        <option v-if="approvalEnabled" value="review_tasks">{{ t('flow_procurement.my_tasks') }}</option>
         <option v-for="s in STATES" :key="s" :value="s">{{ t(`stock.order_state.${s}`) }}</option>
       </select>
       <select v-model="filters.warehouse_id" @change="applyFilters" class="h-9 px-3 border border-neutral-300 rounded-md text-sm bg-surface"
@@ -341,6 +350,8 @@ onMounted(async () => {
               <td v-if="tbl.isVisible('total')" class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ formatMoney(Number(o.total_without_vat), o.currency_code ?? 'CZK') }}</td>
               <td v-if="tbl.isVisible('state')" class="px-3 py-2 text-center">
                 <span class="text-xs px-2 py-0.5 rounded font-medium" :class="STATE_BADGE[o.state]">{{ t(`stock.order_state.${o.state}`) }}</span>
+                <p v-if="o.state === 'draft' && o.approval_status && o.approval_status !== 'none'" class="mt-1 text-xs text-neutral-500">{{ t(`flow_procurement.order_${o.approval_status}`) }}</p>
+                <p v-if="o.my_open_review_tasks" class="mt-1 text-xs text-warning-700">{{ t('flow_procurement.task_count', { count: o.my_open_review_tasks }) }}</p>
               </td>
             </tr>
           </tbody>

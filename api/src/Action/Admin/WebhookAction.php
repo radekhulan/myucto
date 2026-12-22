@@ -39,6 +39,7 @@ final class WebhookAction
         if ($method === 'GET' && $id === null) {
             return Json::ok($response, [
                 'available' => $licensed,
+                'managed_flow' => $licensed && \MyInvoice\Service\PurchaseInvoice\Approval\FlowPaymentGuard::managed($this->db, $supplierId),
                 'stock_accounting' => $licensed && \MyInvoice\Service\Stock\StockAccountingFeatures::enabled($this->db->pdo(), $supplierId, 'integrations'),
                 'policy' => $policy,
                 'endpoints' => $licensed ? $this->endpoints->list($supplierId) : [],

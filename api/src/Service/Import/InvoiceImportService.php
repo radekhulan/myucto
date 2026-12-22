@@ -289,6 +289,9 @@ final class InvoiceImportService
             throw new \InvalidArgumentException("Neznámý kind '{$kind}', použij auto|issued|purchase.");
         }
 
+        if ($kind !== 'issued' && $purchaseStatus === 'received' && \MyInvoice\Service\PurchaseInvoice\Approval\FlowPaymentGuard::managed($this->db, $supplierId)) {
+            $purchaseStatus = 'draft';
+        }
         $supplierIc = $this->loadSupplierIc($supplierId);
         if ($supplierIc === null) {
             throw new \RuntimeException("Supplier #$supplierId nemá vyplněné IČO — import nemůže ověřit shodu.");

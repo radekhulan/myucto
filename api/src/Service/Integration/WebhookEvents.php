@@ -11,6 +11,7 @@ use PDO;
 final class WebhookEvents
 {
     public const PURCHASE_RECEIVED = 'purchase_invoice.received';
+    public const PURCHASE_FLOW = 'purchase_invoice.flow_changed';
     public const PURCHASE_APPROVED = 'purchase_invoice.approved';
     public const PURCHASE_CANCELLED = 'purchase_invoice.cancelled';
     public const STOCK_POSTED = 'stock_document.posted';
@@ -22,6 +23,7 @@ final class WebhookEvents
         ...InvoiceWebhookEvents::TYPES,
         self::PURCHASE_RECEIVED,
         self::PURCHASE_APPROVED,
+        self::PURCHASE_FLOW,
         self::PURCHASE_CANCELLED,
         self::STOCK_POSTED,
         self::STOCK_REVERSED,

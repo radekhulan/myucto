@@ -211,6 +211,24 @@ final class PaymentOrderAction
     }
 
     /** GET — detail dávky (vč. položek). */
+    public function approveBatch(Request $request, Response $response, array $args): Response
+    {
+        if (!RequestAuthorization::actsAsSession($request) || RequestAuthorization::isClientType($request)) {
+            return Json::sessionRequired($response);
+        }
+        if ($err = $this->denied($request, $response, AccessLevel::WRITE)) return $err;
+        $supplierId = SupplierGuard::currentId($request);
+        $id = (int) ($args['id'] ?? 0);
+        $actor = (int) ($request->getAttribute(AuthMiddleware::ATTR_USER)['id'] ?? 0);
+        $version = ((array) $request->getParsedBody())['version'] ?? null;
+        if (!is_string($version) || !$this->service->approveBatch($supplierId, $id, $actor, $version)) {
+            return Json::error($response, 'batch_review_failed', 'Zkontrolujte aktuální příkaz a uvolnění plateb. Schválit jej musí jiná osoba.', 409);
+        }
+        $this->logger->log('payment_order.approved', $actor, 'payment_order', $id, ['version' => $version],
+            $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'), $supplierId);
+        return Json::ok($response, ['approved' => true]);
+    }
+
     public function show(Request $request, Response $response, array $args): Response
     {
         if ($err = $this->denied($request, $response, AccessLevel::READ)) return $err;

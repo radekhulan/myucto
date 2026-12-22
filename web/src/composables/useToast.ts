@@ -17,6 +17,7 @@ function push(type: Toast['type'], text: string, ttl = 5000, action?: Toast['act
     const i = toasts.value.findIndex(t => t.id === id)
     if (i !== -1) toasts.value.splice(i, 1)
   }, ttl)
+  return id
 }
 
 function dismiss(id: number) {
@@ -27,20 +28,21 @@ function dismiss(id: number) {
 export function useToast() {
   return {
     toasts,
-    success: (t: string, action?: Toast['action']) => push('success', t, action ? 10000 : 5000, action),
+    trackedInfo: (t: string) => push('info', t),
+    success: (t: string, action?: Toast['action']) => void push('success', t, action ? 10000 : 5000, action),
     /*
      * Chyba smí nést akci ze stejného důvodu jako úspěch: „rok je uzavřený"
      * bez prokliku na uzávěrku je slepá ulička — uživatel ví, co se stalo,
      * ale ne kam jít. S akcí toast drží déle, aby ji stihl kliknout.
      */
-    error:   (t: string, action?: Toast['action']) => push('error', t, action ? 12000 : 8000, action),
-    info:    (t: string) => push('info', t),
+    error:   (t: string, action?: Toast['action']) => void push('error', t, action ? 12000 : 8000, action),
+    info:    (t: string) => void push('info', t),
     /*
      * Varování akci nese ze stejného důvodu jako chyba: hromadné zaúčtování,
      * kterému část dokladů propadla na chybějící účetní období, je varování
      * (zbytek prošel) — ale bez prokliku na Uzávěrku je to pořád slepá ulička.
      */
-    warning: (t: string, action?: Toast['action']) => push('warning', t, action ? 12000 : 6000, action),
+    warning: (t: string, action?: Toast['action']) => void push('warning', t, action ? 12000 : 6000, action),
     dismiss,
   }
 }

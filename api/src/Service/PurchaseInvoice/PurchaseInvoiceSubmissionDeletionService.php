@@ -8,6 +8,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\DocumentRepository;
 use MyInvoice\Repository\DocumentRequestRepository;
+use MyInvoice\Repository\PurchaseInvoiceInboxDismissalRepository;
 use MyInvoice\Repository\PurchaseInvoiceSubmissionRepository;
 use MyInvoice\Service\ActivityLogger;
 
@@ -19,6 +20,7 @@ final class PurchaseInvoiceSubmissionDeletionService
         private readonly DocumentRepository $documents,
         private readonly DocumentRequestRepository $requests,
         private readonly ActivityLogger $logger,
+        private readonly PurchaseInvoiceInboxDismissalRepository $dismissals,
     ) {}
 
     /**
@@ -34,6 +36,7 @@ final class PurchaseInvoiceSubmissionDeletionService
             && (in_array($status, ['rejected', 'needs_information'], true)
                 || ($status === 'submitted' && empty($row['processing_started_at'])))
             && empty($row['purchase_invoice_id']) && empty($row['split_parent_id'])
+            && empty($row['intake_parent_id']) && empty($row['intake_attachment_count'])
             && (int) ($row['document_link_count'] ?? 0) === 0
             && (int) ($row['resolved_request_count'] ?? 0) === 0
             && ($row['extraction_status'] ?? '') !== 'running';
@@ -66,6 +69,9 @@ final class PurchaseInvoiceSubmissionDeletionService
                 throw new PurchaseInvoiceSubmissionException('invalid_status', 'Zpracované ani právě zpracovávané podání smazat nelze.', 409);
             }
             $this->documents->softDelete((int) $deleted['document_id'], $supplierId, $userId ?: null);
+            if ($deleted['submitted_via'] === 'folder') {
+                $this->dismissals->remember($supplierId, [$deleted['document_sha256']], null, null, $userId ?: null);
+            }
             $this->logger->log('purchase_invoice_submission.deleted', $userId ?: null, 'purchase_invoice_submission', $id, [
                 'document_id' => (int) $deleted['document_id'],
                 'filename' => (string) $deleted['original_name'],

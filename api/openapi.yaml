@@ -13348,7 +13348,7 @@ paths:
         - in: query
           name: filter[approval_status]
           description: "Schvalování manažerem střediska (approval_status dokladu)"
-          schema: { type: string, enum: [none, pending, approved, rejected] }
+          schema: { type: string, enum: [none, pending, approved, rejected, blocked, returned, awaiting, declined] }
         - $ref: '#/components/parameters/ListDimensionValueId'
         - $ref: '#/components/parameters/ListDimensionDescendants'
         - in: query
@@ -15527,7 +15527,7 @@ paths:
         - { in: query, name: 'filter[unmatched]', schema: { type: boolean } }
         - { in: query, name: 'filter[needs_review]', schema: { type: boolean } }
         - { in: query, name: 'filter[paid_shortfall]', schema: { type: integer, enum: [0, 1] } }
-        - { in: query, name: 'filter[approval_status]', schema: { type: string, enum: [none, pending, approved, rejected] } }
+        - { in: query, name: 'filter[approval_status]', schema: { type: string, enum: [none, pending, approved, rejected, blocked, returned, awaiting, declined] } }
         - { in: query, name: 'filter[payment_ordered]', schema: { type: string, enum: ['1', '0'] } }
         - { in: query, name: 'filter[booked]', schema: { type: string, enum: ['1', '0'] } }
         - { in: query, name: 'filter[has_visual_document]', schema: { type: string, enum: ['0', '1'] } }
@@ -54957,7 +54957,7 @@ components:
       properties:
         type:
           type: string
-          enum: [invoice.issued, invoice.paid, invoice.payment_reversed, invoice.published, invoice.cancelled, purchase_invoice.received, purchase_invoice.approved, purchase_invoice.cancelled, stock_document.posted, stock_document.reversed, stock_document.accounting, sales_order.confirmed, webhook.test]
+          enum: [invoice.issued, invoice.paid, invoice.payment_reversed, invoice.published, invoice.cancelled, purchase_invoice.received, purchase_invoice.approved, purchase_invoice.flow_changed, purchase_invoice.cancelled, stock_document.posted, stock_document.reversed, stock_document.accounting, sales_order.confirmed, webhook.test]
         version: { type: integer, const: 1 }
         event_id: { type: string, description: Stabilní ID shodné s hlavičkou Webhook-Id. }
         occurred_at: { type: string, format: date-time }

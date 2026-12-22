@@ -49,6 +49,7 @@ nasazuje). Zbytek je psaný pro běžného uživatele — bez programátorského
 ### Nákup
 
 23. [Přijaté faktury](23_Prijate_faktury.md)
+127. [Flow dokladů](127_Flow_dokladu.md)
 24. [Export přijatých](24_Export_prijatych.md)
 25. [AI extrakce](25_AI_extrakce.md)
 26. [Platební příkazy](26_Platebni_prikazy.md)

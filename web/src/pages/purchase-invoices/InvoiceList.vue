@@ -66,6 +66,7 @@ import DimensionReportFilters from '@/components/dimensions/DimensionReportFilte
 import { dimensionFilterChip, dimensionValueIdsParam, parseDimensionValueIds } from '@/utils/dimensionFilter'
 import { needsReview } from '@/utils/purchaseReview'
 import ApprovalStatusBadge from '@/components/purchase/ApprovalStatusBadge.vue'
+import { usePurchaseApprovalCount } from '@/composables/usePurchaseApprovalCount'
 import { approvalErrorMessage } from '@/api/purchaseApprovals'
 import { useScrollLoadMore } from '@/composables/useScrollLoadMore'
 import { ensurePrefsLoaded } from '@/composables/useUserPrefs'
@@ -132,7 +133,12 @@ const unmatchedOnly = ref(false)
 const paidShortfallOnly = ref(false)
 const needsReviewOnly = ref(false)
 // Schvalování manažerem střediska (F6): '' = vše.
-const approvalFilter = ref<'' | 'pending' | 'approved' | 'rejected'>('')
+const approvalCount = usePurchaseApprovalCount(true)
+const approvalFilter = ref<'' | 'pending' | 'approved' | 'rejected' | 'blocked' | 'returned'>('')
+const specificApprovalFilter = computed(() => {
+  if (!approvalCount.managedEnabled.value) return approvalFilter.value
+  return approvalFilter.value === 'pending' ? 'awaiting' : approvalFilter.value === 'rejected' ? 'declined' : approvalFilter.value
+})
 const paymentOrderedFilter = ref<'' | '1' | '0'>('')
 // Zaúčtováno/nezaúčtováno (0.9) — jen podvojné účetnictví. '' = vše, '1' = zaúčtováno, '0' = nezaúčtováno.
 const bookedFilter = ref<'' | '1' | '0'>('')
@@ -214,7 +220,7 @@ const filterChips = computed<FilterChip[]>(() => {
   if (unmatchedOnly.value) chips.push({ key: 'unmatched', value: t('purchase_invoice.filters.unmatched') })
   if (paidShortfallOnly.value) chips.push({ key: 'paidShortfall', value: t('purchase_invoice.filters.paid_shortfall') })
   if (needsReviewOnly.value) chips.push({ key: 'needsReview', value: t('purchase_invoice.filters.needs_review') })
-  if (approvalFilter.value) chips.push({ key: 'approval', value: t(`purchase_approval.filter.${approvalFilter.value}`) })
+  if (approvalFilter.value) chips.push({ key: 'approval', value: t(approvalFilter.value === 'blocked' || approvalFilter.value === 'returned' ? 'purchase_approval.status.' + approvalFilter.value : 'purchase_approval.filter.' + approvalFilter.value) })
   if (paymentOrderedFilter.value) {
     chips.push({ key: 'paymentOrdered', value: t(paymentOrderedFilter.value === '1' ? 'purchase_invoice.filters.payment_ordered_yes' : 'purchase_invoice.filters.payment_ordered_no') })
   }
@@ -553,7 +559,7 @@ function loadFiltersFromQuery(q: typeof route.query) {
   unmatchedOnly.value = q.unmatched === '1' || q.unmatched === 'true'
   paidShortfallOnly.value = q.paid_shortfall === '1' || q.paid_shortfall === 'true'
   needsReviewOnly.value = q.needs_review === '1' || q.needs_review === 'true'
-  approvalFilter.value = q.approval_status === 'pending' || q.approval_status === 'approved' || q.approval_status === 'rejected'
+  approvalFilter.value = q.approval_status === 'pending' || q.approval_status === 'approved' || q.approval_status === 'rejected' || q.approval_status === 'blocked' || q.approval_status === 'returned'
     ? q.approval_status : ''
   paymentOrderedFilter.value = q.payment_ordered === '1' ? '1' : (q.payment_ordered === '0' ? '0' : '')
   bookedFilter.value = q.booked === '1' ? '1' : (q.booked === '0' ? '0' : '')
@@ -631,7 +637,7 @@ function applyQueryToPage(q: Record<string, string>) {
 }
 
 watch([statusFilter, kindFilter, yearFilter, monthFilter, dateFrom, dateTo,
-       overdueOnly, unpaidOnly, unpaidAsOf, unmatchedOnly, paidShortfallOnly, needsReviewOnly, approvalFilter, paymentOrderedFilter, bookedFilter, structuredSourceFilter, visualDocumentFilter,
+       overdueOnly, unpaidOnly, unpaidAsOf, unmatchedOnly, paidShortfallOnly, needsReviewOnly, specificApprovalFilter, paymentOrderedFilter, bookedFilter, structuredSourceFilter, visualDocumentFilter,
        currencyFilter, vendorFilter, projectFilter, importBatchFilter, dimensionValueIds, dimensionDescendants, documentFilters.requestKey], () => {
   syncFiltersToUrl()
   load()
@@ -789,7 +795,7 @@ function listParams(): PurchaseListParams {
     unmatched:     unmatchedOnly.value || undefined,
     paid_shortfall: paidShortfallOnly.value || undefined,
     needs_review:  needsReviewOnly.value || undefined,
-    approval_status: approvalFilter.value || undefined,
+    approval_status: specificApprovalFilter.value || undefined,
     payment_ordered: paymentOrderedFilter.value || undefined,
     booked:        bookedFilter.value  || undefined,
     has_structured_source: structuredSourceFilter.value || undefined,
@@ -1432,11 +1438,13 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
           <input v-model="needsReviewOnly" type="checkbox" class="rounded border-neutral-300 text-warning-600" />
           {{ t('purchase_invoice.filters.needs_review') }}
         </label>
-        <select v-if="dimensions.enabled.value || approvalFilter" v-model="approvalFilter" data-test="approval-filter"
+        <select v-if="dimensions.enabled.value || approvalCount.workflowEnabled.value || approvalCount.managedEnabled.value || approvalFilter" v-model="approvalFilter" data-test="approval-filter"
           class="h-9 px-3 border border-neutral-300 rounded-md bg-surface text-sm"
           :title="t('purchase_approval.filter.label')">
           <option value="">{{ t('purchase_approval.filter.all') }}</option>
           <option value="pending">{{ t('purchase_approval.filter.pending') }}</option>
+          <option v-if="approvalCount.managedEnabled.value" value="blocked">{{ t('purchase_approval.status.blocked') }}</option>
+          <option v-if="approvalCount.managedEnabled.value" value="returned">{{ t('purchase_approval.status.returned') }}</option>
           <option value="approved">{{ t('purchase_approval.filter.approved') }}</option>
           <option value="rejected">{{ t('purchase_approval.filter.rejected') }}</option>
         </select>
@@ -1671,7 +1679,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                       {{ t(`purchase_invoice.status.${inv.status}`) }}
                     </span>
                     <div v-if="inv.approval_status && inv.approval_status !== 'none'" class="mt-1">
-                      <ApprovalStatusBadge :status="inv.approval_status" small />
+                      <ApprovalStatusBadge :status="approvalCount.managedEnabled.value ? inv.approval_workflow_status ?? inv.approval_status : inv.approval_status" small />
                     </div>
                     <div v-if="inv.payment_ordered_at" class="mt-1">
                       <span class="text-[10px] px-1.5 py-0.5 rounded bg-teal-50 text-teal-600 border border-teal-500/30 inline-flex items-center gap-0.5"
@@ -1874,7 +1882,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                   </span>
                 </div>
                 <div v-if="inv.approval_status && inv.approval_status !== 'none'" class="mt-1">
-                  <ApprovalStatusBadge :status="inv.approval_status" small />
+                  <ApprovalStatusBadge :status="approvalCount.managedEnabled.value ? inv.approval_workflow_status ?? inv.approval_status : inv.approval_status" small />
                 </div>
                 <div v-if="inv.payment_ordered_at" class="mt-1">
                   <span class="text-[10px] px-1.5 py-0.5 rounded bg-teal-50 text-teal-600 border border-teal-500/30 inline-flex items-center gap-0.5">

@@ -49,6 +49,26 @@ final class PurchaseInvoiceApprovalService
         return $this->requirements->approvalTypes($supplierId) !== [];
     }
 
+    public function changePaymentRelease(int $supplierId, int $invoiceId, int $actor, array $input): array
+    {
+        return $this->withInvoiceLock($supplierId, $invoiceId, function () use ($supplierId, $invoiceId, $actor, $input): array {
+            $review = (new FlowPaymentGuard($this->db))->change($supplierId, $invoiceId, $actor, $input);
+            $this->logger->log($review['released'] ? 'purchase_invoice.payment_released' : 'purchase_invoice.payment_held',
+                $actor, 'purchase_invoice', $invoiceId, ['run_id' => $review['run_id'], 'version' => $review['version']], null, null, $supplierId);
+            return $review;
+        });
+    }
+
+    public function qrAllowed(int $supplierId, int $invoiceId): bool
+    {
+        return (new FlowPaymentGuard($this->db))->qrAllowed($supplierId, $invoiceId);
+    }
+
+    public function managedFor(int $supplierId): bool
+    {
+        return $this->workflowPlanner->options($supplierId)['managed'];
+    }
+
     public function workflowEnabledFor(int $supplierId): bool
     {
         return $this->workflowPlanner->enabled($supplierId);
@@ -278,10 +298,10 @@ final class PurchaseInvoiceApprovalService
      *
      * @return array{data:list<array<string,mixed>>, required:bool, requirements:list<array<string,mixed>>}
      */
-    public function overview(int $supplierId, int $invoiceId): array
+    public function overview(int $supplierId, int $invoiceId, ?int $actorId = null): array
     {
         $required = $this->requirements->forInvoice($supplierId, $invoiceId);
-        $workflow = $this->workflow->overview($supplierId, $invoiceId);
+        $workflow = $this->workflow->overview($supplierId, $invoiceId, $actorId);
         return [
             'data' => array_map([self::class, 'serialize'], $this->approvals->forInvoice($supplierId, $invoiceId)),
             'required' => $required !== [] || ($workflow['preview'] ?? null) !== null,
@@ -298,7 +318,10 @@ final class PurchaseInvoiceApprovalService
                     : null,
                 'amount_czk' => $r['amount_czk'],
             ], $required),
-        ] + ($workflow !== null ? ['workflow' => $workflow] : []);
+        ] + ($workflow !== null ? ['workflow' => $workflow + [
+            'payment_review' => (new FlowPaymentGuard($this->db))->review($supplierId, $invoiceId),
+            'qr_allowed' => $this->qrAllowed($supplierId, $invoiceId),
+        ]] : []);
     }
 
     /**
@@ -515,7 +538,7 @@ final class PurchaseInvoiceApprovalService
                     'comment' => $comment,
                 ], $ip, $userAgent);
             }
-            if ($result['state'] === 'approved'
+            if ($result['state'] === 'approved' && empty($result['accountant_review'])
                 && $this->receiver->markDraftReceived($supplierId, $invoiceId, $logUser, $ip, $userAgent, ['via' => 'approval'])) {
                 AfterCommit::run($this->db->pdo(), 'purchase_approval.received.' . $invoiceId,
                     fn () => $this->receiver->afterReceived($supplierId, $invoiceId, $logUser, $ip, $userAgent));

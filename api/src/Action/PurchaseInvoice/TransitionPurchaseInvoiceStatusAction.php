@@ -213,6 +213,24 @@ final class TransitionPurchaseInvoiceStatusAction
             }
         }
 
+        if ($currentStatus === 'cancelled' && $target === 'received' && !empty($existing['flow_cancelled_draft'])
+            && $this->approvals->managedFor($supplierId)) {
+            if (RequestAuthorization::isClientType($request)) {
+                return Json::error($response, 'forbidden_transition', 'Obnovu konceptu provádí účetní.', 403);
+            }
+            $restore = $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'draft',
+                approval_status = 'none', cancelled_at = NULL, flow_cancelled_draft = 0
+                WHERE supplier_id = ? AND id = ? AND status = 'cancelled' AND flow_cancelled_draft = 1");
+            $restore->execute([$supplierId, $id]);
+            if ($restore->rowCount() !== 1) {
+                return Json::error($response, 'document_locked', 'Stav dokladu se mezitím změnil.', 409);
+            }
+            $this->logger->log('purchase_invoice.transitioned', $user['id'] ?? null, 'purchase_invoice', $id,
+                ['from' => 'cancelled', 'to' => 'draft'], $this->ipMatcher->clientIpFromRequest($request->getServerParams()),
+                $request->getHeaderLine('User-Agent'), $supplierId);
+            return Json::ok($response, $this->repo->find($id, $supplierId));
+        }
+
         $workflowReceived = false;
         // Schvalování manažerem střediska (F6): doklad, který schválení vyžaduje a ještě
         // ho nemá, se nepřijme — místo toho vznikne kolo schvalování a doklad zůstane
@@ -229,6 +247,14 @@ final class TransitionPurchaseInvoiceStatusAction
                         $current = $this->repo->find($id, $supplierId);
                         if ($current === null || $current['status'] !== 'draft') {
                             throw new PurchaseApprovalException('document_locked', 'Stav dokladu se mezitím změnil.', 409);
+                        }
+                        if (!RequestAuthorization::actsAsSession($request) || RequestAuthorization::isClientType($request)) {
+                            $review = $this->db->pdo()->prepare('SELECT accountant_review FROM purchase_approval_workflow_runs
+                                WHERE supplier_id = ? AND purchase_invoice_id = ? ORDER BY round DESC LIMIT 1');
+                            $review->execute([$supplierId, $id]);
+                            if ($review->fetchColumn()) {
+                                throw new PurchaseApprovalException('accountant_required', 'Přijetí po schválení musí potvrdit účetní.', 403);
+                            }
                         }
                         if (empty($current['varsymbol'])) {
                             $this->repo->ensureVarsymbol($id, $supplierId);

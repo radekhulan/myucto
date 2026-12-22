@@ -3,17 +3,17 @@ import { flushPromises, mount } from '@vue/test-utils'
 import type { PurchaseApprovalWorkflowSettings as Settings, PurchaseApprovalWorkflowInput } from '@/api/purchaseApprovalWorkflow'
 import PurchaseApprovalWorkflowSettings from '../PurchaseApprovalWorkflowSettings.vue'
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), success: vi.fn(), refreshCount: vi.fn(), canWrite: true }))
+const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), simulate: vi.fn(), success: vi.fn(), refreshCount: vi.fn(), canWrite: true }))
 
 vi.mock('@/api/purchaseApprovalWorkflow', () => ({
-  purchaseApprovalWorkflowApi: { get: mocks.get, save: mocks.save },
+  purchaseApprovalWorkflowApi: { get: mocks.get, save: mocks.save, simulate: mocks.simulate },
 }))
 vi.mock('@/api/errors', () => ({
   apiErrorCode: () => '',
   apiErrorMessage: (error: Error) => error.message,
 }))
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ isClientRole: false, canWrite: () => mocks.canWrite }),
+  useAuthStore: () => ({ isClientRole: false, canRead: () => true, canWrite: () => mocks.canWrite }),
 }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1 }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: mocks.success }) }))
@@ -21,7 +21,10 @@ vi.mock('@/composables/usePurchaseApprovalCount', () => ({
   usePurchaseApprovalCount: () => ({ refresh: mocks.refreshCount }),
 }))
 vi.mock('@/composables/useDemoMode', () => ({ useDemoMode: () => ({ blockDemoMutation: () => false }) }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-i18n')>(),
+  useI18n: () => ({ t: (key: string) => key, te: () => true }),
+}))
 
 const settings: Settings = {
   enabled: true,
@@ -83,4 +86,45 @@ describe('Schvalovací cesty', () => {
     expect(wrapper.get('[role="alert"]').text()).toBe('purchase_approval.workflow.invalid_rule')
     wrapper.unmount()
   })
+  it('simuluje neuložený návrh a přechod do aktivního režimu vyžaduje samostatné potvrzení', async () => {
+    const fallback = [{ name: 'Tým', mode: 'any' as const, approvers: [{ kind: 'group' as const, id: 1 }] }]
+    mocks.get.mockResolvedValue({ ...structuredClone(settings), managed: false, fallback_steps: fallback })
+    mocks.simulate.mockResolvedValue({ results: [] })
+    const wrapper = mount(PurchaseApprovalWorkflowSettings, {
+      global: { stubs: { PurchaseIntakeAiSettings: true, ConfirmDialog: { template: `<button data-test="confirm" @click="$emit('confirm')" />` } } },
+    })
+    await flushPromises()
+    const findButton = (text: string) => {
+      const match = wrapper.findAll('button').find(button => button.text() === text)
+      if (!match) throw new Error(text)
+      return match
+    }
+    await findButton('flow_setup.prepare').trigger('click')
+    await findButton('flow_setup.tab_simulate').trigger('click')
+    await findButton('flow_setup.simulate').trigger('click')
+    await flushPromises()
+    expect(mocks.simulate).toHaveBeenCalledWith(
+      expect.objectContaining({ managed: true, revision: 3, fallback_steps: fallback }),
+      { model: expect.objectContaining({ document_kind: 'invoice', total_without_vat: 0, currency: 'CZK' }) },
+    )
+    expect(mocks.save).not.toHaveBeenCalled()
+    await wrapper.get('form').trigger('submit')
+    expect(mocks.save).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="confirm"]').trigger('click')
+    await flushPromises()
+    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ managed: true, revision: 3, fallback_steps: fallback }))
+    wrapper.unmount()
+  })
+
+  it('při neaktivním režimu neukládá rozpracovaný návrh při zrušení přípravy', async () => {
+    const wrapper = mount(PurchaseApprovalWorkflowSettings)
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'flow_setup.prepare')?.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'flow_setup.cancel_preparation')?.trigger('click')
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false)
+    expect(wrapper.get<HTMLInputElement>('input[type=checkbox]').element.checked).toBe(true)
+    expect(mocks.save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
 })

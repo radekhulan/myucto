@@ -25,7 +25,7 @@ export interface PurchaseInvoiceSubmission {
   supersedes_submission_id: number | null
   replacement_submission_id: number | null
   submitted_by: number | null
-  submitted_via: 'portal' | 'document_request' | 'staff' | 'email' | 'cloud'
+  submitted_via: 'portal' | 'document_request' | 'staff' | 'email' | 'cloud' | 'folder'
   note: string | null
   document_kind_hint: PurchaseInvoiceSubmissionKindHint | null
   status: PurchaseInvoiceSubmissionStatus
@@ -62,6 +62,8 @@ export interface PurchaseInvoiceSubmission {
   /** Vytěžení se nedokončilo (přerušený požadavek); podání jde vytěžit znovu nebo smazat. */
   processing_stale?: boolean
   split_parent_id?: number | null
+  intake_parent_id?: number | null
+  intake_attachment_count?: number
   document_sha256?: string
   thumb_status?: string
   processed_by?: number | null
@@ -86,6 +88,7 @@ export interface SubmissionMoveTargets {
 export interface PurchaseInvoiceSubmissionPage {
   items: PurchaseInvoiceSubmission[]
   total: number
+  managed_intake?: boolean
 }
 
 export interface SubmissionUploadResult {
@@ -114,10 +117,12 @@ function uploadForm(
   documentKindHint: PurchaseInvoiceSubmissionKindHint | null,
   dimensions: Record<number, number | null> = {},
   distribute = false,
+  intakeBatch?: string,
 ): FormData {
   const fd = new FormData()
   for (const file of files) fd.append('file[]', file, file.name)
   if (distribute) fd.append('distribute', '1')
+  if (intakeBatch) fd.append('intake_batch', intakeBatch)
   if (note.trim()) fd.append('note', note.trim())
   if (documentKindHint) fd.append('document_kind_hint', documentKindHint)
   for (const [typeId, valueId] of Object.entries(dimensions)) {
@@ -208,10 +213,10 @@ export const purchaseInvoiceSubmissionsApi = {
    * Doklad, který přišel mimo portál (e-mailem, papírově) — účetní ho vloží do fronty sama.
    * `distribute` pošle každý soubor do firmy podle odběratele (jen firmy s právem na příchozí doklady).
    */
-  upload: (files: File[], note: string, documentKindHint: PurchaseInvoiceSubmissionKindHint | null, dimensions: Record<number, number | null> = {}, distribute = false) =>
+  upload: (files: File[], note: string, documentKindHint: PurchaseInvoiceSubmissionKindHint | null, dimensions: Record<number, number | null> = {}, distribute = false, intakeBatch?: string) =>
     api.post<SubmissionUploadResult>(
       '/purchase-invoice-submissions',
-      uploadForm(files, note, documentKindHint, dimensions, distribute),
+      uploadForm(files, note, documentKindHint, dimensions, distribute, intakeBatch),
       { headers: { 'Content-Type': 'multipart/form-data' } },
     ).then(r => r.data),
   get: (id: number) =>

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Bank\EmailNotice;
 
+use MyInvoice\Repository\PurchaseManagedIntakeRepository;
 use MyInvoice\Repository\BankEmailNoticeRepository;
 use MyInvoice\Security\CrossSupplierAuthorization;
 use MyInvoice\Service\Bank\StatementMatcher;
@@ -41,6 +42,7 @@ final class BankEmailNoticeScanner
          * zpracuje jen firmu schránky, i když má účet rozdělování zapnuté.
          */
         private readonly ?CrossSupplierAuthorization $crossSupplier = null,
+        private readonly ?PurchaseManagedIntakeRepository $intake = null,
     ) {}
 
     /**
@@ -143,6 +145,9 @@ final class BankEmailNoticeScanner
      */
     private function scanAccount(int $supplierId, array $settings, ?int $limitOverride, ?EmailDistributionScope $scope = null): array
     {
+        if (!empty($settings['ingest_pdf_invoices']) && $this->intake?->enabled($supplierId)) {
+            $settings['managed_invoice_intake'] = true;
+        }
         $accountId = (int) ($settings['id'] ?? 0);
         $accountName = (string) ($settings['name'] ?? ('IMAP #' . $accountId));
         $requiredSettings = ($settings['auth_mode'] ?? null) === ImapAuthSettings::MICROSOFT

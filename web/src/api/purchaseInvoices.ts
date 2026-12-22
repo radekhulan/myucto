@@ -728,6 +728,7 @@ export interface PurchaseInvoiceListItem {
   paid_shortfall?: boolean
   status: PurchaseInvoiceStatus
   approval_status?: PurchaseApprovalStatus
+  approval_workflow_status?: PurchaseApprovalStatus | 'blocked' | 'returned'
   booked_at: string | null
   paid_at: string | null
   cancelled_at: string | null
@@ -947,7 +948,7 @@ export interface PurchaseListFilters extends DocumentListFilterParams {
   paid_shortfall?: boolean
   needs_review?: boolean
   /** Souhrnný stav schvalování (F6). */
-  approval_status?: Exclude<PurchaseApprovalStatus, 'none'>
+  approval_status?: Exclude<PurchaseApprovalStatus, 'none'> | 'returned' | 'blocked' | 'awaiting' | 'declined'
   /** '1' = předané k úhradě, '0' = nepředané (odvozeno z payment_ordered_at). */
   payment_ordered?: '1' | '0'
   /** Zaúčtování (jen podvojné účetnictví): '1' = zaúčtováno, '0' = nezaúčtováno. */
@@ -981,9 +982,10 @@ export interface PurchaseListMeta {
 
 export interface InboxScanResultDetail {
   file: string
-  status: 'created' | 'skipped' | 'failed' | 'rejected' | 'mapper_pending' | 'config_missing' | 'inbox_missing' | 'limit_reached'
+  status: 'created' | 'queued' | 'skipped' | 'failed' | 'rejected' | 'mapper_pending' | 'config_missing' | 'inbox_missing' | 'limit_reached'
   reason?: string
   purchase_invoice_id?: number
+  submission_id?: number
   isdoc_invoice_count?: number
   supplier_ic?: string | null
   /** PDF spárované s ISDOC podle shodného základu jména (bez volání AI). */
@@ -994,6 +996,7 @@ export interface InboxScanResultDetail {
 
 export interface InboxScanResult {
   created: number
+  queued?: number
   skipped: number
   failed: number
   dry_run: boolean

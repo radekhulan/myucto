@@ -27,6 +27,7 @@ import { formatMoney, formatDate } from '@/composables/useFormat'
 import { bankNameByCode } from '@/utils/czBankCodes'
 import { useToast } from '@/composables/useToast'
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
+import FlowBatchReview from '@/components/purchase/FlowBatchReview.vue'
 import TableSkeleton from '@/components/ui/TableSkeleton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { ICONS, OUTLINE, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
@@ -115,6 +116,7 @@ const markPaid = ref(false)
 
 // Historie
 const history = ref<PaymentOrderListItem[]>([])
+const reviewBatch = ref<number | null>(null)
 // Návrat z podpisu v bance (?bank_order=ID) otevře stav odeslání tohoto příkazu.
 const bankOrderId = ref<number | null>((() => {
   const raw = route.query.bank_order
@@ -755,10 +757,13 @@ async function createAndDownload(format: PaymentDestination, decisions: VatPayme
     // Reset výběru + přenačtení (uhrazené/zařazené faktury vypadnou) a historie.
     clearSelection()
     downloadFailure.value = null
-    if (format !== 'bank') await downloadSaved(res.order_id, format)
+    if (res.view.flow_batch_pending) {
+      reviewBatch.value = res.order_id
+      toast.info(t('flow_detail.batch_wait'))
+    } else if (format !== 'bank') await downloadSaved(res.order_id, format)
     await refreshCandidatesKeepSelection()
     await loadHistory()
-    if (format === 'bank') bankOrderId.value = res.order_id
+    if (format === 'bank' && !res.view.flow_batch_pending) bankOrderId.value = res.order_id
   } catch (e) {
     if (apiErrorCode(e) === 'payment_order_vat_review_required') {
       const error = e as { response?: { data?: { error?: { rows?: VatPaymentRiskRow[] } } } }
@@ -1717,7 +1722,8 @@ function payerAccountDisplay(item: PaymentOrderListItem): string {
     <!-- ═══ Historie příkazů ═══ -->
     <section class="mt-8">
       <h2 class="text-lg font-semibold mb-3">{{ t('payment_order.history_title') }}</h2>
-      <BankPaymentSubmission v-model="bankOrderId" :orders="history" />
+      <FlowBatchReview v-if="reviewBatch" :key="reviewBatch" :order-id="reviewBatch" @close="reviewBatch = null" @approved="reviewBatch = null; loadHistory()" />
+      <BankPaymentSubmission v-model="bankOrderId" :orders="history.filter(item => !item.flow_batch_review || item.flow_batch_approved_by)" />
 
       <div v-if="historyLoading" class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden">
         <TableSkeleton :rows="3" :cols="5" />
@@ -1752,6 +1758,10 @@ function payerAccountDisplay(item: PaymentOrderListItem): string {
                 </td>
                 <td class="px-4 py-2.5 text-right">
                   <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
+                    <button v-if="item.flow_batch_review" type="button" :class="btnOutline('primary')" @click="reviewBatch = item.id">
+                      {{ t(item.flow_batch_approved_by ? 'flow_detail.batch_done' : 'flow_detail.batch_review') }}
+                    </button>
+                    <template v-if="!item.flow_batch_review || item.flow_batch_approved_by">
                     <button type="button" @click="downloadSaved(item.id, 'csv')"
                       class="cursor-pointer text-xs px-2 py-1 border border-neutral-300 rounded hover:bg-neutral-100 text-neutral-600">
                       CSV
@@ -1777,6 +1787,7 @@ function payerAccountDisplay(item: PaymentOrderListItem): string {
                       class="cursor-pointer text-xs px-2 py-1 border border-primary-300 rounded hover:bg-primary-50 text-primary-700 disabled:opacity-40 disabled:cursor-not-allowed">
                       SEPA
                     </button>
+                    </template>
                     <button v-if="auth.canWrite('purchase_invoices.payment_orders')" type="button" @click="deleteOrder(item)"
                       :disabled="deletingOrderId !== null" :class="OUTLINE.danger"
                       class="inline-flex items-center gap-1 whitespace-nowrap cursor-pointer text-xs px-2 py-1 rounded disabled:opacity-40 disabled:cursor-not-allowed">

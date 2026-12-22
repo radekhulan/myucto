@@ -8,6 +8,8 @@
 
 ## 26.1 Kdy to potřebujete
 
+Při zapnutém [Flow dokladů](127_Flow_dokladu.md#12712-prijeti-zauctovani-a-uhrada) může příprava převodu čekat na uvolnění faktury a export příkazu na schválení druhým člověkem.
+
 - Blíží se splatnost několika přijatých faktur a nechcete je v bance zadávat po jedné.
 - Platíte zahraničním dodavatelům v EUR a potřebujete soubor SEPA.
 - Potřebujete tištěný nebo tabulkový přehled plateb (PDF, CSV) pro schválení.

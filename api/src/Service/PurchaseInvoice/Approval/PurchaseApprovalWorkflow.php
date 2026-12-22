@@ -25,10 +25,11 @@ final class PurchaseApprovalWorkflow
         return $this->workflows->latest($supplierId, $invoiceId) !== null;
     }
 
-    public function overview(int $supplierId, int $invoiceId): ?array
+    public function overview(int $supplierId, int $invoiceId, ?int $actorId = null): ?array
     {
-        $preview = $this->planner->plan($supplierId, $invoiceId);
         $runs = $this->workflows->history($supplierId, $invoiceId);
+        if (!empty($runs) && $runs[0]['status'] !== 'cancelled') $actorId = $runs[0]['requested_by'] ?? $actorId;
+        $preview = $this->planner->plan($supplierId, $invoiceId, $actorId);
         return $preview === null && $runs === [] ? null : ['preview' => $preview, 'runs' => $runs];
     }
 
@@ -52,7 +53,7 @@ final class PurchaseApprovalWorkflow
     {
         $run = $this->workflows->latest($supplierId, $invoiceId, true);
         if ($run === null || $run['status'] === 'cancelled') {
-            $plan = $this->planner->plan($supplierId, $invoiceId);
+            $plan = $this->planner->plan($supplierId, $invoiceId, $actorUserId);
             return $plan === null ? null : $this->start($supplierId, $invoiceId, $actorUserId, $plan, $run, []);
         }
 
@@ -160,7 +161,8 @@ final class PurchaseApprovalWorkflow
         }
 
         $updated = $this->advance($supplierId, $invoiceId, $runId, $run['round'], $run['requested_by']);
-        return self::result($updated['state'] === 'clear' ? 'approved' : 'pending', $updated['notifications'], $updated['issues']);
+        return self::result($updated['state'] === 'clear' ? 'approved' : 'pending', $updated['notifications'], $updated['issues'])
+            + ['accountant_review' => $run['accountant_review']];
     }
 
     public function cancelLocked(int $supplierId, int $invoiceId, ?int $actorUserId = null, bool $includeDecided = true): int
@@ -181,7 +183,8 @@ final class PurchaseApprovalWorkflow
 
     private function replan(int $supplierId, int $invoiceId, ?int $actorUserId, array $run, array $facts): array
     {
-        $plan = $this->planner->plan($supplierId, $invoiceId) ?? [
+        $actorUserId = $run['requested_by'] ?? $actorUserId;
+        $plan = $this->planner->plan($supplierId, $invoiceId, $actorUserId) ?? [
             'revision' => $run['revision'], 'fingerprint' => $facts['fingerprint'], 'groups' => [],
             'errors' => [['key' => 'document', 'code' => 'workflow_no_matching_rule']],
         ];
@@ -209,6 +212,8 @@ final class PurchaseApprovalWorkflow
         $runId = $this->workflows->create(
             $supplierId, $invoiceId, $round, $plan['revision'], $plan['fingerprint'],
             $issues === [] ? 'pending' : 'blocked', $issues, $actorUserId,
+            !empty($plan['managed']) && !empty($plan['accountant_review']),
+            !empty($plan['managed']) && !empty($plan['hold_payment']),
         );
         $this->workflows->createGroups($supplierId, $runId, $this->prepareGroups($plan['groups'], $priorGroups));
         if ($issues !== []) {

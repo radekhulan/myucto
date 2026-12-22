@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Stock;
 
+use MyInvoice\Repository\PurchaseApprovalWorkflowSettingsRepository;
 use MyInvoice\Repository\PurchaseOrderRepository;
+use MyInvoice\Service\Stock\PurchaseOrderReceiptService;
 use MyInvoice\Service\Stock\PurchaseOrderService;
+use MyInvoice\Service\Stock\PurchaseProcurementReview;
+use MyInvoice\Service\Stock\PurchaseProcurementTasks;
 use MyInvoice\Service\Stock\StockException;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -88,6 +92,97 @@ final class PurchaseOrderLifecycleTest extends StockTestCase
         $again = $this->orders->send($sid, $id, $this->userId);
         self::assertSame($sent['order_number'], $again['order_number']);
         self::assertSame('sent', $again['state']);
+    }
+
+    public function testManagedOrderMustBeApprovedByOtherUserAndEditInvalidatesApproval(): void
+    {
+        $sid = $this->createSupplier();
+        $this->enableManagedProcurement($sid);
+        $warehouse = $this->warehouse($sid);
+        $item = $this->item($sid, 'PROC-A');
+        $lines = [['stock_item_id' => $item, 'qty_ordered' => '5', 'unit_price' => '10']];
+        $order = $this->createOrder($sid, $warehouse, $lines);
+        $id = $order['id'];
+        $this->expectStockError('order_approval_required', fn () => $this->orders->send($sid, $id, $this->userId));
+        $pending = $this->orders->approval($sid, $id, $this->userId, $order['approval']['version'], 'request', null);
+        $version = $pending['approval']['version'];
+        $this->expectStockError('order_approval_self', fn () => $this->orders->approval($sid, $id, $this->userId, $version, 'approved', null));
+
+        $approver = $this->userId + 100_000;
+        $approved = $this->orders->approval($sid, $id, $approver, $version, 'approved', null);
+        self::assertSame('approved', $approved['approval']['status']);
+        self::assertSame($approver, $approved['approval']['decided_by']);
+        $changed = $this->orders->update($sid, $id, $this->body($sid, $warehouse, $lines), $this->userId);
+        self::assertSame('none', $changed['approval']['status']);
+        $this->expectStockError('order_approval_required', fn () => $this->orders->send($sid, $id, $this->userId));
+        $pending = $this->orders->approval($sid, $id, $this->userId, $changed['approval']['version'], 'request', null);
+        $this->expectStockError('order_approval_changed', fn () => $this->orders->approval($sid, $id, $approver, $version, 'approved', null));
+        $this->orders->approval($sid, $id, $approver, $pending['approval']['version'], 'approved', null);
+        self::assertSame('sent', $this->orders->send($sid, $id, $this->userId)['state']);
+    }
+
+    public function testPartialReceiptAndEarlierInvoicesConsumeQuantitiesAndDoNotDoubleBookBudget(): void
+    {
+        $sid = $this->createSupplier();
+        $this->enableManagedProcurement($sid, 1150);
+        $warehouse = $this->warehouse($sid);
+        $stockItem = $this->item($sid, 'PROC-B');
+        $order = $this->createOrder($sid, $warehouse, [['stock_item_id' => $stockItem, 'qty_ordered' => '100', 'unit_price' => '10']]);
+        $pending = $this->orders->approval($sid, $order['id'], $this->userId, $order['approval']['version'], 'request', null);
+        $this->orders->approval($sid, $order['id'], $this->userId + 100_000, $pending['approval']['version'], 'approved', null);
+        $this->orders->send($sid, $order['id'], $this->userId);
+        $orderLine = $order['lines'][0]['id'];
+        $receiptService = $this->container->get(PurchaseOrderReceiptService::class);
+        $receipt = $receiptService->createReceipt($sid, $order['id'], [
+            'doc_date' => '2099-08-15', 'lines' => [['purchase_order_line_id' => $orderLine, 'qty' => '60']],
+        ], $this->userId);
+        $this->documents->post($sid, $receipt['id'], $this->userId);
+
+        $review = $this->container->get(PurchaseProcurementReview::class);
+        $firstId = $this->purchaseInvoice($sid, $order['vendor_id'], ['status' => 'draft']);
+        $firstLine = $this->purchaseInvoiceItem($firstId, $stockItem, '50', 10);
+        $review->link($sid, $firstId, $firstLine, $orderLine, false, $this->userId);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'received' WHERE supplier_id = ? AND id = ?")
+            ->execute([$sid, $firstId]);
+        $secondId = $this->purchaseInvoice($sid, $order['vendor_id'], ['status' => 'draft']);
+        $secondLine = $this->purchaseInvoiceItem($secondId, $stockItem, '20', 11);
+        $review->link($sid, $secondId, $secondLine, $orderLine, false, $this->userId);
+        $comparison = $review->preview($sid, $secondId, $order['id'])['lines'][0]['comparison'];
+        self::assertEquals(100, $comparison['ordered']);
+        self::assertEquals(60, $comparison['received']);
+        self::assertEquals(50, $comparison['previously_billed']);
+        self::assertEquals(10, $comparison['remaining']);
+        self::assertEquals(10, $comparison['delivery_variance']);
+        self::assertSame(['over_received', 'over_price'], $comparison['issues']);
+
+        $tasks = $this->container->get(PurchaseProcurementTasks::class);
+        $buyer = $this->userId;
+        $taskId = $tasks->assign($sid, $secondId, $secondLine, 'over_received', $buyer, 'Ověřte příjem 10 kusů.', $this->userId);
+        self::assertSame($taskId, $tasks->assign($sid, $secondId, $secondLine, 'over_received', $buyer, null, $this->userId));
+        self::assertSame([$order['id'] => 1], $tasks->countByOrders($sid, $buyer, [$order['id']]));
+        self::assertSame([], $tasks->forOrder($sid, $order['id'], $buyer + 100_000));
+        $task = $tasks->forOrder($sid, $order['id'], $buyer)[0];
+        self::assertSame($secondLine, (int) $task['purchase_invoice_item_id']);
+        self::assertSame($orderLine, (int) $task['purchase_order_line_id']);
+        self::assertEquals(10, $task['facts']['delivery_variance']);
+        $this->expectStockError('not_found', fn () => $tasks->resolve($sid, $order['id'], $taskId, $buyer + 100_000, 'returned', 'Cizí úkol.'));
+        $tasks->resolve($sid, $order['id'], $taskId, $buyer, 'returned', 'Čekáme na další příjemku.');
+        self::assertSame([], $tasks->countByOrders($sid, $buyer, [$order['id']]));
+        $returned = $tasks->forInvoice($sid, $secondId)[0];
+        self::assertSame('returned', $returned['status']);
+        self::assertSame('Čekáme na další příjemku.', $returned['resolution_note']);
+        $next = $tasks->assign($sid, $secondId, $secondLine, 'over_received', $buyer, null, $this->userId);
+        self::assertNotSame($taskId, $next);
+        $tasks->resolve($sid, $order['id'], $next, $buyer, 'resolved', 'Dodávka byla potvrzena.');
+        self::assertSame('resolved', $tasks->forInvoice($sid, $secondId)[0]['status']);
+
+        $secondOrder = $this->createOrder($sid, $warehouse, [['stock_item_id' => $stockItem, 'qty_ordered' => '20', 'unit_price' => '10']]);
+        $budget = $secondOrder['approval']['budget'];
+        self::assertSame(500.0, $budget['reserved_czk']);
+        self::assertSame(500.0, $budget['spent_czk']);
+        self::assertSame(150.0, $budget['available_czk']);
+        $queued = $this->orders->approval($sid, $secondOrder['id'], $this->userId, $secondOrder['approval']['version'], 'request', null);
+        $this->expectStockError('order_budget_exceeded', fn () => $this->orders->approval($sid, $secondOrder['id'], $this->userId + 100_000, $queued['approval']['version'], 'approved', null));
     }
 
     public function testSendRejectsEmptyOrderAndNonDraft(): void
@@ -348,6 +443,14 @@ final class PurchaseOrderLifecycleTest extends StockTestCase
     private function createOrder(int $supplierId, int $warehouseId, array $lines): array
     {
         return $this->orders->create($supplierId, $this->body($supplierId, $warehouseId, $lines), $this->userId);
+    }
+
+    private function enableManagedProcurement(int $supplierId, ?float $budget = null): void
+    {
+        $settings = $this->container->get(PurchaseApprovalWorkflowSettingsRepository::class);
+        self::assertTrue($settings->save($supplierId, [
+            'revision' => 0, 'managed' => true, 'procurement_review' => true, 'procurement_budget_czk' => $budget,
+        ]));
     }
 
     /**

@@ -20,7 +20,8 @@ const stages = computed(() => {
 
 function issueLabel(issue: ApprovalPlanIssue): string {
   const key = `purchase_approval.workflow.issues.${issue.code}`
-  const detail = te(key) ? t(key) : t('purchase_approval.workflow.issues.generic')
+  const detail = issue.code === 'self_approval_excluded' ? t('flow_setup.self_approval_excluded')
+    : te(key) ? t(key) : t('purchase_approval.workflow.issues.generic')
   const group = props.plan.groups.find(row => row.key === issue.key)
   return group ? `${group.name} · ${detail}` : detail
 }
@@ -36,6 +37,7 @@ function isDeputy(userId: number, principalIds: number[]): boolean {
       <svg class="h-4 w-4 text-primary-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path :d="ICONS.eye" /></svg>
       {{ t('purchase_approval.workflow.preview') }}
     </h4>
+    <p v-if="plan.managed" class="text-sm text-neutral-600">{{ t(plan.accountant_review ? 'flow_detail.manual' : 'flow_detail.automatic') }}</p>
     <ul v-if="plan.errors.length" class="space-y-1 rounded-md border border-warning-300 bg-warning-50 px-3 py-2 text-sm text-warning-800" role="alert">
       <li v-for="(issue, index) in plan.errors" :key="index">{{ issueLabel(issue) }}</li>
     </ul>

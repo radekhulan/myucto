@@ -13,6 +13,8 @@ u dodavatele**, **objednávky vydané dodavatelům** a návrh **doplnění záso
 Prodejní objednávky v sekci **Prodej** rezervují skutečně dostupné zboží před
 fakturací a předávají rezervaci do vychystání.
 
+Ve [Flow dokladů](127_Flow_dokladu.md#12710-objednavka-prijemka-a-faktura) můžete zapnout schválení objednávek před odesláním, kontrolu rozpočtu a porovnání fakturovaných položek s příjmem.
+
 Sklad funguje **nezávisle na účetním režimu**, stejně dobře pro podvojné
 účetnictví i pro daňovou evidenci. Skladové karty sdílí s
 [e-shopovým modulem](38_Eshop.md) (ceny, kategorie, parametry, dodavatelé,

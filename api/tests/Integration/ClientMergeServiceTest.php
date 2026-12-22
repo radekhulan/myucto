@@ -70,6 +70,33 @@ final class ClientMergeServiceTest extends TestCase
         }
     }
 
+    public function testPurchaseFlowProtectsRoutingAndMovesContractsWithoutDroppingCollisions(): void
+    {
+        $pdo = $this->db->pdo();
+        $source = $this->client('Servis');
+        $target = $this->client('Servis');
+        $pdo->prepare('INSERT INTO purchase_approval_workflow_settings (supplier_id, enabled, revision, configuration) VALUES (?, 1, 1, ?)')
+            ->execute([$this->supplierId, json_encode(['managed' => true, 'rules' => [['vendor_id' => $source]]])]);
+        $plan = $this->merge->preview($this->supplierId, $source, $target);
+        self::assertContains('approval_vendor', array_column($plan['conflicts'], 'code'));
+        $pdo->prepare('UPDATE purchase_approval_workflow_settings SET configuration = ? WHERE supplier_id = ?')
+            ->execute([json_encode(['managed' => true, 'rules' => [['vendor_id' => $target]]]), $this->supplierId]);
+        $insert = $pdo->prepare("INSERT INTO purchase_recurring_contracts
+            (supplier_id, vendor_id, currency_id, document_kind, name, period_unit, valid_from)
+            VALUES (?, ?, ?, 'invoice', 'Nájem', 'month', '2026-01-01')");
+        foreach ([$source, $target] as $vendor) {
+            $insert->execute([$this->supplierId, $vendor, $this->currencyId]);
+        }
+        $plan = $this->merge->preview($this->supplierId, $source, $target);
+        self::assertContains('duplicate_contract', array_column($plan['conflicts'], 'code'));
+        $pdo->prepare("UPDATE purchase_recurring_contracts SET contract_reference = 'B' WHERE supplier_id = ? AND vendor_id = ?")
+            ->execute([$this->supplierId, $target]);
+        $this->merge->merge($this->supplierId, $source, $target, $this->userId);
+        $check = $pdo->prepare('SELECT COUNT(*) FROM purchase_recurring_contracts WHERE supplier_id = ? AND vendor_id = ?');
+        $check->execute([$this->supplierId, $target]);
+        self::assertSame(2, (int) $check->fetchColumn());
+    }
+
     public function testMergeMovesInvoicePurchaseInvoiceBankAccountAndOffset(): void
     {
         $pdo = $this->db->pdo();

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { usePurchaseApprovalCount } from '@/composables/usePurchaseApprovalCount'
+import { announceApprovalRequested, confirmApprovalPath } from '@/utils/purchaseApproval'
 import VatClassificationSelect from '@/components/ui/VatClassificationSelect.vue'
 import DensityToggle from '@/components/ui/DensityToggle.vue'
 import { useDocumentDensity } from '@/composables/useDocumentDensity'
@@ -270,6 +272,8 @@ function readOpenNextPref(): boolean {
 const openNextAfterSave = ref(readOpenNextPref())
 /** Stav načteného dokladu (null = nový koncept). */
 const loadedStatus = ref<string | null>(null)
+const approvalFlow = usePurchaseApprovalCount(true)
+const saveForApproval = computed(() => approvalFlow.managedEnabled.value && (!loadedStatus.value || loadedStatus.value === 'draft'))
 watch(openNextAfterSave, value => {
   try {
     if (value) localStorage.setItem(OPEN_NEXT_STORAGE_KEY, '1')
@@ -2405,7 +2409,13 @@ async function saveAndPost() {
  */
 async function postSavedInvoice(inv: PurchaseInvoice): Promise<boolean> {
   try {
+    if (saveForApproval.value && inv.status === 'draft' && !await confirmApprovalPath(inv.id, t)) return false
     const target = inv.status === 'draft' ? await purchaseInvoicesApi.transition(inv.id, 'received') : inv
+    if (announceApprovalRequested(target, toast, t)) return true
+    if (saveForApproval.value) {
+      toast.success(t('common.saved'))
+      return true
+    }
     await accountingApi.postPurchase(target.id)
     toast.success(t('accounting.editor_posting.posted_toast'))
     return true
@@ -4111,10 +4121,10 @@ const tipDismissed = ref(false)
         </label>
         <div class="flex flex-wrap items-center gap-2 max-md:w-full max-md:flex-nowrap">
           <button v-if="editorPosting.canPost.value && !copyFrom" type="button" :disabled="submitting" data-test="save-and-post"
-            :title="t('accounting.editor_posting.save_and_post_hint_purchase')"
+            :title="t(saveForApproval ? 'flow_detail.request_hint' : 'accounting.editor_posting.save_and_post_hint_purchase')"
             :class="btnFilled('success')" class="whitespace-nowrap max-md:h-11 max-md:shrink-0 max-md:px-3 max-md:text-xs" @click="saveAndPost">
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.check" /></svg>
-            {{ t('accounting.editor_posting.save_and_post') }}
+            {{ t(saveForApproval ? 'flow_detail.save_request' : 'accounting.editor_posting.save_and_post') }}
           </button>
           <button type="submit" :disabled="submitting || (!!copyFrom && !cloneReady)" data-test="purchase-editor-save" class="cursor-pointer px-5 h-10 inline-flex items-center text-sm font-medium bg-primary-600 hover:bg-primary-700 text-white rounded-md disabled:opacity-50 whitespace-nowrap max-md:order-first max-md:h-11 max-md:flex-1 max-md:justify-center max-md:text-base">
             {{ submitting ? '…' : t('purchase_invoice.actions.save') }}

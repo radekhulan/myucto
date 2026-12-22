@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { purchaseApprovalsApi, type PurchaseApprovalRow, type PurchaseInvoiceApprovals } from '@/api/purchaseApprovals'
+import FlowPaymentReviewPanel from './FlowPaymentReviewPanel.vue'
 import ApprovalStatusBadge from '@/components/purchase/ApprovalStatusBadge.vue'
 import PurchaseApprovalWorkflowPreview from '@/components/purchase/PurchaseApprovalWorkflowPreview.vue'
 import PurchaseApprovalWorkflowHistory from '@/components/purchase/PurchaseApprovalWorkflowHistory.vue'
@@ -14,6 +15,7 @@ import { formatDate, formatMoney } from '@/composables/useFormat'
  */
 const props = defineProps<{
   invoiceId: number
+  draft?: boolean
   /** Souhrnný stav z dokladu; změna přenačte panel. */
   approvalStatus?: string | null
   /** Zvýšením se panel přenačte (po akci v ActionBar). */
@@ -24,6 +26,9 @@ const { t } = useI18n()
 const emit = defineEmits<{
   'display-status': [status: string | null]
   'workflow-blocked': [blocked: boolean]
+  'requires-approval': [required: boolean]
+  'qr-allowed': [allowed: boolean]
+  'review-updated': []
 }>()
 
 const data = ref<PurchaseInvoiceApprovals | null>(null)
@@ -71,6 +76,10 @@ const workflowStatus = computed(() => {
   if (latestRun.value?.status === 'blocked') return 'blocked'
   return props.approvalStatus === 'rejected' && latestRun.value?.status === 'returned' ? 'returned' : null
 })
+watch(data, value => {
+  emit('requires-approval', !!value?.required)
+  emit('qr-allowed', value?.workflow?.qr_allowed !== false)
+})
 watch(workflowStatus, value => { emit('display-status', value) }, { immediate: true })
 watch(workflowBlocked, value => { emit('workflow-blocked', value) }, { immediate: true })
 
@@ -101,6 +110,10 @@ defineExpose({ reload })
       </h3>
     </div>
 
+    <FlowPaymentReviewPanel v-if="workflow?.payment_review" :key="invoiceId" :invoice-id="invoiceId" :review="workflow.payment_review"
+      @changed="reload(); emit('review-updated')" />
+    <p v-if="approvalStatus === 'approved' && latestRun?.accountant_review && workflow?.preview && !workflow.payment_review && draft"
+      class="text-sm text-primary-700">{{ t('flow_detail.waiting') }}</p>
     <p v-if="approvalStatus === 'pending' && !workflowBlocked" class="text-sm text-warning-700">
       {{ t(workflow?.runs.length ? 'purchase_approval.workflow.pending_hint' : 'purchase_approval.panel.pending_hint') }}
     </p>
@@ -108,7 +121,7 @@ defineExpose({ reload })
     <p v-else-if="approvalStatus === 'rejected'" class="text-sm text-danger-600">{{ t('purchase_approval.panel.rejected_hint') }}</p>
     <p v-else-if="!hasRounds && data.required && !hasWorkflowPreview" class="text-sm text-neutral-600">{{ t('purchase_approval.panel.required_hint') }}</p>
 
-    <PurchaseApprovalWorkflowPreview v-if="workflowPreview && hasWorkflowPreview" :plan="workflowPreview" />
+    <PurchaseApprovalWorkflowPreview v-if="workflowPreview && hasWorkflowPreview && draft !== false" :plan="workflowPreview" />
     <PurchaseApprovalWorkflowHistory v-if="workflow?.runs.length" :runs="workflow.runs" :rows="data.data" />
 
     <p v-for="req in missingApprovers" :key="`miss-${req.dimension_value.id}`"

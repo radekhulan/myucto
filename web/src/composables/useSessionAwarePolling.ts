@@ -104,5 +104,5 @@ export function useSessionAwarePolling(
     document.removeEventListener('visibilitychange', visibilityChanged)
   })
 
-  return { active: allowed }
+  return { active: allowed, restart }
 }

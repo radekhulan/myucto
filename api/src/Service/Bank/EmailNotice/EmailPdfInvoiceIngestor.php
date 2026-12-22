@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Bank\EmailNotice;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\BankEmailAttachmentIngestRepository;
+use MyInvoice\Repository\PurchaseManagedIntakeRepository;
 use MyInvoice\Repository\PurchaseInvoiceSubmissionRepository;
 use MyInvoice\Service\Import\DocumentAddresseeResolver;
 use MyInvoice\Service\Import\InvoiceDocumentRecognizer;
@@ -56,6 +57,7 @@ final class EmailPdfInvoiceIngestor
         private readonly PurchaseInvoiceSubmissionUploadService $submissions,
         private readonly DocumentAddresseeResolver $addressees,
         private readonly PurchaseInvoiceSubmissionRepository $submissionRows,
+        private readonly PurchaseManagedIntakeRepository $intake,
     ) {}
 
     /**
@@ -80,6 +82,7 @@ final class EmailPdfInvoiceIngestor
         $identity = $this->ourIdentity($supplierId);
         $imapAccountId = isset($settings['id']) ? (int) $settings['id'] : null;
         $seen = 0;
+        $managed = !empty($settings['managed_invoice_intake']);
 
         foreach ($message->attachments as $attachment) {
             if (!$attachment instanceof EmailAttachment) {
@@ -89,7 +92,7 @@ final class EmailPdfInvoiceIngestor
                 break;
             }
             $summary['considered']++;
-            $detail = $this->ingestAttachment($supplierId, $imapAccountId, $message, $attachment, $identity, $scope);
+            $detail = $this->ingestAttachment($supplierId, $imapAccountId, $message, $attachment, $identity, $scope, $managed);
             $summary['details'][] = $detail;
             $bucket = match ((string) $detail['status']) {
                 'imported' => 'imported',
@@ -114,6 +117,7 @@ final class EmailPdfInvoiceIngestor
         EmailAttachment $attachment,
         array $identity,
         ?EmailDistributionScope $scope = null,
+        bool $managed = false,
     ): array {
         $base = [
             'supplier_id' => $supplierId,
@@ -126,7 +130,9 @@ final class EmailPdfInvoiceIngestor
             'size_bytes' => $attachment->size(),
         ];
 
-        if (!$attachment->isPdf()) {
+        $extension = strtolower(pathinfo($attachment->filename, PATHINFO_EXTENSION));
+        $reference = $imapAccountId . ':' . ($message->messageId ?? $message->uid ?? $message->fallbackHash());
+        if (!$attachment->isPdf() && (!$managed || !in_array($extension, ['isdoc', 'xml', 'isdocx', 'jpg', 'jpeg', 'png'], true))) {
             return $this->record($base, 'rejected', 'Příloha není PDF.');
         }
         if ($attachment->size() > self::MAX_ATTACHMENT_BYTES) {
@@ -140,6 +146,12 @@ final class EmailPdfInvoiceIngestor
         // začala rozdělovat. S rozdělováním jde do fronty každé PDF, tak se posoudí znovu.
         $reconsider = $scope !== null && $known !== null && (string) $known['status'] === 'skipped_not_invoice';
         if ($known !== null && !$reconsider) {
+            if (isset($known['submission_id'])) {
+                $submission = $this->submissionRows->findByHash($supplierId, $base['sha256']);
+                if ($submission !== null && (int) $submission['id'] === (int) $known['submission_id']) {
+                    $this->intake->recordRepeat($supplierId, (int) $known['submission_id'], 'email', $reference, $attachment->filename);
+                }
+            }
             return $this->record(
                 $base,
                 'skipped_duplicate',
@@ -150,46 +162,49 @@ final class EmailPdfInvoiceIngestor
         }
 
         if ($scope !== null) {
-            return $this->distributeAttachment($supplierId, $base, $message, $attachment, $scope);
+            return $this->distributeAttachment($supplierId, $base, $message, $attachment, $scope, $reference);
         }
 
-        try {
-            $embeddedIsdoc = $this->pdfIsdoc->extract($attachment->content) !== null;
-        } catch (\Throwable) {
-            $embeddedIsdoc = false;
-        }
-
+        $embeddedIsdoc = false;
         $matchedBy = null;
         $matchScore = null;
         $unreadable = false;
-        if ($embeddedIsdoc) {
-            $matchedBy = 'isdoc';
-            $matchScore = 100.0;
-        } else {
-            $text = $this->pdfText->extractText($attachment->content);
-            if ($text === null) {
-                // PDF se nepodařilo přečíst (chyba parseru, ne sken bez textu). O dokladu
-                // nejde rozhodnout, a zahodit fakturu je horší než ji dát ke kontrole.
-                $unreadable = true;
+        $kindHint = null;
+        if ($attachment->isPdf()) {
+            try {
+                $embeddedIsdoc = $this->pdfIsdoc->extract($attachment->content) !== null;
+            } catch (\Throwable) {
+            }
+            if ($embeddedIsdoc) {
+                $matchedBy = 'isdoc';
+                $matchScore = 100.0;
             } else {
-                $verdict = $this->recognizer->recognize($text, $identity);
-                if (!$verdict['is_invoice']) {
-                    return $this->record($base, 'skipped_not_invoice', (string) $verdict['reason']);
+                $text = $this->pdfText->extractText($attachment->content);
+                if ($text === null) {
+                    $unreadable = true;
+                } else {
+                    $verdict = $this->recognizer->recognize($text, $identity);
+                    if (!$verdict['is_invoice'] && !$managed) {
+                        return $this->record($base, 'skipped_not_invoice', (string) $verdict['reason']);
+                    }
+                    if (!$verdict['is_invoice']) $kindHint = 'other';
+                    $matchedBy = $verdict['matched_by'] !== null ? (string) $verdict['matched_by'] : null;
+                    $matchScore = $verdict['match_score'] !== null ? (float) $verdict['match_score'] : null;
                 }
-                $matchedBy = $verdict['matched_by'] !== null ? (string) $verdict['matched_by'] : null;
-                $matchScore = $verdict['match_score'] !== null ? (float) $verdict['match_score'] : null;
             }
         }
 
         try {
             $result = $this->submissions->submitBytes(
                 $attachment->content,
-                $this->safeFilename($attachment->filename),
+                $attachment->isPdf() ? $this->safeFilename($attachment->filename) : $attachment->filename,
                 $supplierId,
                 null,
                 'email',
                 'Automaticky převzato z e-mailu od ' . $message->sender
                     . ($message->subject !== '' ? ' — ' . $message->subject : ''),
+                kindHint: $kindHint,
+                deliveryRef: $reference,
             );
         } catch (\Throwable $e) {
             return $this->record($base, 'failed', 'Založení podání selhalo: ' . $e->getMessage());
@@ -202,7 +217,7 @@ final class EmailPdfInvoiceIngestor
                 ? 'PDF obsahuje strojový ISDOC — přidáno do příchozích dokladů.'
                 : ($unreadable
                     ? 'Text PDF se nepodařilo přečíst, doklad je v příchozích dokladech ke kontrole.'
-                    : 'Rozpoznán doklad naší firmy — přidáno do příchozích dokladů.'));
+                    : ($kindHint === 'other' ? 'Příloha je v příchozích dokladech k roztřídění.' : 'Rozpoznán doklad naší firmy — přidáno do příchozích dokladů.')));
 
         return $this->record(
             $base,
@@ -227,9 +242,10 @@ final class EmailPdfInvoiceIngestor
         BankEmailNoticeMessage $message,
         EmailAttachment $attachment,
         EmailDistributionScope $scope,
+        string $reference,
     ): array {
         try {
-            $addressee = $this->addressees->resolve($attachment->content, 'pdf', $scope->inboxSupplierIds);
+            $addressee = $this->addressees->resolve($attachment->content, $attachment->isPdf() ? 'pdf' : strtolower(pathinfo($attachment->filename, PATHINFO_EXTENSION)), $scope->inboxSupplierIds);
         } catch (\Throwable) {
             $addressee = ['supplier_id' => null, 'matched_by' => null, 'buyer_ic' => null, 'buyer_dic' => null, 'ambiguous' => false];
         }
@@ -238,12 +254,13 @@ final class EmailPdfInvoiceIngestor
         try {
             $result = $this->submissions->submitBytes(
                 $attachment->content,
-                $this->safeFilename($attachment->filename),
+                $attachment->isPdf() ? $this->safeFilename($attachment->filename) : $attachment->filename,
                 $targetId,
                 null,
                 'email',
                 'Automaticky převzato z e-mailu od ' . $message->sender
                     . ($message->subject !== '' ? ' — ' . $message->subject : ''),
+                deliveryRef: $reference,
             );
         } catch (\Throwable $e) {
             return $this->record($base, 'failed', 'Založení podání selhalo: ' . $e->getMessage());

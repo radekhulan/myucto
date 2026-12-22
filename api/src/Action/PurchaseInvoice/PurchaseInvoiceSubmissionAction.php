@@ -12,6 +12,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\DocumentRepository;
 use MyInvoice\Repository\PurchaseInvoiceSubmissionRepository;
+use MyInvoice\Repository\PurchaseManagedIntakeRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\CrossSupplierAuthorization;
 use MyInvoice\Security\RequestAuthorization;
@@ -36,10 +37,11 @@ final class PurchaseInvoiceSubmissionAction
     use SubmitsDocumentOriginals;
 
     private const STATUSES = ['submitted', 'processing', 'needs_information', 'processed', 'rejected'];
-    private const SOURCES = ['portal', 'document_request', 'staff', 'email', 'cloud'];
+    private const SOURCES = ['portal', 'document_request', 'staff', 'email', 'cloud', 'folder'];
 
     public function __construct(
         private readonly PurchaseInvoiceSubmissionRepository $submissions,
+        private readonly PurchaseManagedIntakeRepository $intake,
         private readonly PurchaseInvoiceSubmissionProcessingService $processing,
         private readonly PurchaseInvoiceSubmissionUploadService $upload,
         private readonly DocumentRepository $documents,
@@ -216,6 +218,9 @@ final class PurchaseInvoiceSubmissionAction
             }
         }
         $userId = $this->userId($request);
+        $batchId = $body['intake_batch'] ?? null;
+        $deliveryRef = is_string($batchId) && preg_match('/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/D', $batchId) === 1
+            ? $userId . ':' . $batchId : bin2hex(random_bytes(16));
         // Rozdělení dávky mezi firmy podle odběratele. Cílem smí být jen firma, kde
         // uživatel zapisuje příchozí doklady; s jedinou takovou se nahrává postaru.
         $candidates = !empty($body['distribute'])
@@ -228,6 +233,7 @@ final class PurchaseInvoiceSubmissionAction
                 $userId > 0 ? $userId : null,
                 isset($body['note']) ? (string) $body['note'] : null,
                 isset($body['document_kind_hint']) ? (string) $body['document_kind_hint'] : null,
+                deliveryRef: $deliveryRef,
             )
             : $this->submitOriginals(
                 $files,
@@ -236,6 +242,7 @@ final class PurchaseInvoiceSubmissionAction
                 'staff',
                 isset($body['note']) ? (string) $body['note'] : null,
                 isset($body['document_kind_hint']) ? (string) $body['document_kind_hint'] : null,
+                deliveryRef: $deliveryRef,
             );
         $items = $batch['items'];
         $errors = $batch['errors'];
@@ -318,6 +325,7 @@ final class PurchaseInvoiceSubmissionAction
         );
         $page['items'] = $this->submissionDimensions->attach($supplierId, $page['items']);
         $page['items'] = $this->withMoveSuggestions($request, $supplierId, $page['items']);
+        if ($this->intake->enabled($supplierId)) $page['managed_intake'] = true;
         return Json::ok($response, $page);
     }
 
@@ -559,7 +567,7 @@ final class PurchaseInvoiceSubmissionAction
      *   first_error:?PurchaseInvoiceSubmissionException
      * }
      */
-    private function submitDistributed(array $files, array $candidates, ?int $userId, ?string $note, ?string $kindHint): array
+    private function submitDistributed(array $files, array $candidates, ?int $userId, ?string $note, ?string $kindHint, string $deliveryRef): array
     {
         $items = [];
         $errors = [];
@@ -577,7 +585,7 @@ final class PurchaseInvoiceSubmissionAction
                 } catch (\Throwable) {
                     $target = null;
                 }
-                $items[] = $this->upload->submitBytes($bytes, $name, $target ?? $candidates[0], $userId, 'staff', $note, $kindHint);
+                $items[] = $this->upload->submitBytes($bytes, $name, $target ?? $candidates[0], $userId, 'staff', $note, $kindHint, deliveryRef: $deliveryRef);
             } catch (PurchaseInvoiceSubmissionException $e) {
                 $firstError ??= $e;
                 $errors[] = ['filename' => $name, 'code' => $e->errorCode, 'message' => $e->getMessage()];

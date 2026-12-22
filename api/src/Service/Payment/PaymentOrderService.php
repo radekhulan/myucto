@@ -362,11 +362,16 @@ final class PaymentOrderService
         $riskRows = [];
         $riskDecisions = [];
         $submittedDecisions = is_array($input['vat_risk_decisions'] ?? null) ? $input['vat_risk_decisions'] : [];
+        $versions = (new \MyInvoice\Service\PurchaseInvoice\Approval\FlowPaymentGuard($this->db))->versions($supplierId, $ids);
         $payerDic = $ids === [] ? null : $this->supplierDic($supplierId);
         foreach ($ids as $id) {
             $inv = $this->invoices->find($id, $supplierId);
             if ($inv === null) {
                 $skipped[] = ['id' => $id, 'reason' => 'not_found'];
+                continue;
+            }
+            if (!array_key_exists($id, $versions)) {
+                $skipped[] = ['id' => $id, 'reason' => 'payment_not_released'];
                 continue;
             }
             if (strtoupper((string) ($inv['currency'] ?? '')) !== $orderCurrency) {
@@ -408,6 +413,7 @@ final class PaymentOrderService
 
             $item = [
                 'purchase_invoice_id' => $id,
+                'flow_release_version' => $versions[$id],
                 'payee_name'          => $inv['vendor_company_name'] ?? null,
                 'payee_account_number' => $account,
                 'payee_bank_code'     => $bank,
@@ -454,7 +460,7 @@ final class PaymentOrderService
                         throw new \InvalidArgumentException('Dělenou úhradu označí jako zaplacenou až kontrola obou skutečných plateb.');
                     }
                     $item['amount'] = $split['supplier_amount'];
-                    $items[] = $split['tax_item'];
+                    $items[] = ['flow_release_version' => $versions[$id]] + $split['tax_item'];
                 }
             }
             $items[] = $item;
@@ -501,7 +507,19 @@ final class PaymentOrderService
             $total += (float) $it['amount'];
         }
 
+        $batchReview = false;
+        if ($validIds !== [] && \MyInvoice\Service\PurchaseInvoice\Approval\FlowPaymentGuard::managed($this->db, $supplierId)) {
+            $settings = (new \MyInvoice\Repository\PurchaseApprovalWorkflowSettingsRepository($this->db,
+                new \MyInvoice\Repository\DimensionRepository($this->db)))->get($supplierId);
+            $limit = $settings['batch_limit_czk'] ?? null;
+            $batchReview = $limit !== null && ($orderCurrency !== 'CZK' || round($total, 2) >= (float) $limit);
+            if ($batchReview && !$userId) throw new \InvalidArgumentException('Dávku s kontrolou musí připravit přihlášený uživatel.');
+        }
+        if (!empty($input['mark_paid']) && ($batchReview || array_filter(array_column($items, 'flow_release_version')))) {
+            throw new \InvalidArgumentException('U kontrolované platby vypněte označení za zaplacené. Úhradu potvrďte až po zaplacení.');
+        }
         $orderId = $this->orders->create([
+            'flow_batch_review'    => $batchReview,
             'supplier_id'          => $supplierId,
             'currency'             => $orderCurrency,
             'payer_currency_id'    => $payerCurrencyId,
@@ -662,6 +680,9 @@ final class PaymentOrderService
         return [
             'id'           => $order['id'],
             'currency'     => $order['currency'],
+            'flow_batch_pending' => !PaymentOrderRepository::batchAllowed($order),
+            'flow_batch_version' => !empty($order['flow_batch_review']) ? PaymentOrderRepository::batchVersion($order) : null,
+            'flow_batch_creator' => (int) ($order['created_by_user_id'] ?? 0),
             'payment_date' => $order['payment_date'],
             'created_at'   => $order['created_at'],
             'note'         => $order['note'],
@@ -759,8 +780,19 @@ final class PaymentOrderService
         if ($view === null) {
             return null;
         }
+        if ($view['flow_batch_pending']) {
+            throw new \RuntimeException('Příkaz musí před exportem schválit druhá osoba v historii platebních příkazů.');
+        }
+        if (!(new \MyInvoice\Service\PurchaseInvoice\Approval\FlowPaymentGuard($this->db))->orderAllowed($supplierId, $orderId)) {
+            throw new \RuntimeException('Platba již není uvolněna pro původní údaje. Zkontrolujte doklady a sestavte nový příkaz.');
+        }
         $datePart = ExportFilename::sanitize((string) $view['payment_date'], 'prikaz');
         return $this->render($view, $format, 'platebni-prikaz-' . $orderId . '-' . $datePart);
+    }
+
+    public function approveBatch(int $supplierId, int $id, int $userId, string $version): bool
+    {
+        return $this->orders->approveBatch($supplierId, $id, $userId, $version);
     }
 
     public function registryReviewStillValid(array $order): bool

@@ -47,6 +47,9 @@ final class PurchaseInvoiceSubmissionTransferService
      */
     public static function blockReason(array $row): ?string
     {
+        if (!empty($row['intake_parent_id']) || !empty($row['intake_attachment_count'])) {
+            return 'Příloha musí zůstat u původního podání.';
+        }
         if (!empty($row['split_parent_id'])) {
             return 'Část rozděleného podání musí zůstat u původní firmy.';
         }

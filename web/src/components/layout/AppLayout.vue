@@ -14,6 +14,7 @@ import { settingsApi } from '@/api/settings'
 import { CHROME_FILLED_PRIMARY, ICONS as ACTION_ICONS } from '@/components/ui/buttonStyles'
 import { ensurePrefsLoaded } from '@/composables/useUserPrefs'
 import { useNavOrder } from '@/composables/useNavOrder'
+import PurchaseApprovalNotificationMonitor from '@/components/purchase/PurchaseApprovalNotificationMonitor.vue'
 import { usePurchaseApprovalCount } from '@/composables/usePurchaseApprovalCount'
 import { useSessionAwarePolling } from '@/composables/useSessionAwarePolling'
 import SupplierSwitcher from './SupplierSwitcher.vue'
@@ -547,7 +548,7 @@ const navSections = computed<NavSection[]>(() => {
         { to: '/purchase-invoices/import', label: t('nav.import'), icon: ICONS.imports, permission: 'utilities.import' as PermissionKey, access: 'write' },
         // Schvalování dokladů manažerem střediska (F6); badge = čeká na moje rozhodnutí.
         ...(dimensionsEnabled || approvalCount.workflowEnabled.value || approvalCount.pending.value > 0
-          ? [{ to: '/purchase-approvals', label: t('nav.purchase_approvals'), icon: ICONS.approvals, badge: approvalCount.pending.value, permission: 'purchase_invoices.approve' as PermissionKey }] : []),
+          ? [{ to: '/purchase-approvals', label: t(approvalCount.managedEnabled.value ? 'flow_detail.menu' : 'nav.purchase_approvals'), icon: ICONS.approvals, badge: approvalCount.pending.value, permission: (approvalCount.canWorkQueue.value ? 'purchase_invoices' : 'purchase_invoices.approve') as PermissionKey }] : []),
         // 2) Dodavatelé a platby. Předěl nese položka bez zvláštního oprávnění, aby se nikomu neztratil.
         { to: '/clients?role=vendors',       label: t('nav.vendors'),            icon: ICONS.suppliers, newTo: '/clients/new?role=vendor', dividerBefore: true },
         { to: '/purchase-invoices/payment-orders', label: t('nav.payment_orders'), icon: ICONS.payment_orders },
@@ -1928,7 +1929,7 @@ onMounted(async () => {
   }
   try { versionInfo.value = await updateApi.publicVersion() } catch {}
 })
-watch([() => supplierStore.currentSupplierId, clientExperience, () => auth.canRead('purchase_invoices.approve')], ([id, client, canApprove]) => {
+watch([() => supplierStore.currentSupplierId, clientExperience, () => auth.canRead('purchase_invoices.approve') || auth.canWrite('purchase_invoices')], ([id, client, canApprove]) => {
   approvalCount.reset()
   if (id && !client && canApprove) void approvalCount.refresh()
 }, { immediate: true })
@@ -1936,7 +1937,7 @@ watch([() => supplierStore.currentSupplierId, clientExperience, () => auth.canRe
 function refreshNavigationAfterMutation(supplierId: number, path: string) {
   if (supplierId !== supplierStore.currentSupplierId || clientExperience.value) return
   if (path === '/settings/supplier') void auth.refresh({ reuseDomainContext: true })
-  if (auth.canRead('purchase_invoices.approve') && /^\/(?:purchase-approval-workflow\/settings|purchase-invoice-approvals\/\d+\/decide|purchase-invoices\/\d+\/(?:transition|approvals\/(?:request|cancel)))$/.test(path)) {
+  if ((auth.canRead('purchase_invoices.approve') || auth.canWrite('purchase_invoices')) && /^\/(?:purchase-approval-workflow\/settings|purchase-invoice-approvals\/\d+\/decide|purchase-invoices\/\d+\/(?:transition|approvals\/(?:request|cancel)))$/.test(path)) {
     void approvalCount.refresh(true)
   }
 }
@@ -1958,6 +1959,7 @@ onBeforeUnmount(() => {
   <div :style="{ '--app-footer-height': `${appFooterHeight}px`, '--app-header-height': `${appHeaderHeight}px` }" class="min-h-screen flex flex-col overflow-x-clip bg-neutral-50" @keydown.esc="userMenuOpen = false; navigationLayoutOpen = false">
 
     <!-- ═════════════════════ TOPBAR ═════════════════════ -->
+    <PurchaseApprovalNotificationMonitor v-if="approvalCount.managedEnabled.value && !clientExperience" :managed="approvalCount.managedEnabled.value" @pending="approvalCount.set" />
     <header ref="appHeader" :class="APP_HEADER">
       <!-- Blokující stav instalace (H-31) — červená linka úplně nahoře, uvnitř
            připnuté lišty, takže nejde odrolovat. Nemá zavírací prvek a na
