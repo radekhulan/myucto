@@ -296,6 +296,14 @@ final class AbraFlexiXmlExporterTest extends TestCase
         self::assertSame(['code:000U', 'code:0.0.'], [$item['clenDph'], $item['clenKonVykDph']]);
     }
 
+    public function testOnlineCardUsesTheFlexiCardForm(): void
+    {
+        $form = '//faktura-vydana/formaUhradyCis';
+        $card = $this->value($this->build($this->invoice(['payment_method' => 'card'])), $form);
+        self::assertStringContainsString('KARTA', (string) $card);
+        self::assertSame($card, $this->value($this->build($this->invoice(['payment_method' => 'card_online'])), $form));
+    }
+
     public function testDocumentTurnsOffFlexiRounding(): void
     {
         $xml = $this->build($this->invoice(['payment_method' => 'cash']));

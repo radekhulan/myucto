@@ -9,7 +9,9 @@ namespace MyInvoice\Support;
  *
  * Stejná sada platí pro vydané (`invoices.payment_method`) i přijaté faktury
  * (`purchase_invoices.payment_method`), ať se obě strany a exportní mapování
- * nerozcházejí.
+ * nerozcházejí. Jediná výjimka je `card_online` (platební brána): rozlišuje, na čím
+ * výpisu se inkasovaná platba objeví, takže ji znají jen vydané doklady. Na přijaté
+ * faktuře jde vždy o kartu firmy a její výpis, viz {@see PURCHASE}.
  *
  * Klíčová hodnota je `direct_debit` (inkaso / SIPO): peníze si strhne DODAVATEL sám,
  * takže se na takovou fakturu NESMÍ vystavit platební příkaz — jinak zaplatíme dvakrát.
@@ -36,6 +38,18 @@ final class PaymentMethods
         'cash_on_delivery',
         'offset',
         'other',
+        'card_online',
+    ];
+
+    /** Přijaté faktury a předvolba dodavatele. @var list<string> */
+    public const PURCHASE = [
+        'bank_transfer',
+        'direct_debit',
+        'card',
+        'cash',
+        'cash_on_delivery',
+        'offset',
+        'other',
     ];
 
     /** @var list<string> */
@@ -51,16 +65,27 @@ final class PaymentMethods
         return in_array($v, self::ALL, true) ? $v : $fallback;
     }
 
-    /** Whitelist bez fallbacku — null, když hodnota není v doméně (pro nullable sloupce). */
+    /** Whitelist přijaté strany bez fallbacku — null, když hodnota není v doméně (pro nullable sloupce). */
     public static function normalizeNullable(mixed $value): ?string
     {
         $v = is_string($value) ? trim($value) : '';
-        return in_array($v, self::ALL, true) ? $v : null;
+        return in_array($v, self::PURCHASE, true) ? $v : null;
     }
 
     public static function isValid(mixed $value): bool
     {
         return is_string($value) && in_array($value, self::ALL, true);
+    }
+
+    public static function isValidPurchase(mixed $value): bool
+    {
+        return is_string($value) && in_array($value, self::PURCHASE, true);
+    }
+
+    /** Platba kartou, na terminálu i přes platební bránu (zaokrouhlení mají stejné). */
+    public static function isCard(mixed $value): bool
+    {
+        return $value === 'card' || $value === 'card_online';
     }
 
     public static function normalizeSource(mixed $value): string

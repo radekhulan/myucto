@@ -35,7 +35,7 @@ final class SupplierResponseAllowlistTest extends TestCase
     private const UNDOCUMENTED = [
         'country_name_cs', 'country_name_en', 'auto_generate_recurring', 'embed_isdoc',
         'proforma_payment_document', 'pohoda_account_code', 'pohoda_centre_code', 'pohoda_activity_code',
-        'pohoda_contract_code', 'pohoda_accounting_code', 'pdf_logo_show_name', 'branding_profiles_enabled',
+        'pohoda_contract_code', 'pohoda_accounting_code', 'pohoda_card_online_code', 'pdf_logo_show_name', 'branding_profiles_enabled',
         'default_branding_profile_id', 'payment_thanks_enabled', 'payment_thanks_auto_send',
         'payment_thanks_default_checked', 'payment_thanks_attach_paid_pdf', 'cfg_self_copy_fallback',
         'accounting_enabled', 'payroll_enabled', 'auto_post_invoices', 'auto_post_purchases', 'workplace_code',

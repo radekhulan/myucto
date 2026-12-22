@@ -62,7 +62,7 @@ import {
 import { PURCHASE_TOOLS } from './purchase-tools.mjs';
 import { OTHER_ITEM_TOOLS } from './other-item-tools.mjs';
 import {
-  CONFIRM, DOCUMENT_ENTITY_TYPES, PAYMENT_METHODS, PAYMENT_METHOD_HELP, changed, confirmed, merged,
+  CONFIRM, DOCUMENT_ENTITY_TYPES, ISSUED_PAYMENT_METHODS, PAYMENT_METHOD_HELP, changed, confirmed, merged,
   nullIfEmpty, requireConfirm, seg,
 } from './tool-shared.mjs';
 import { FILE_TOOLS } from './file-tools.mjs';
@@ -561,7 +561,7 @@ const INVOICE_OPTIONAL_HEADER_FIELDS = [
  * `list_branding_profiles`, `list_revenue_categories`, `list_vat_classifications`.
  */
 const INVOICE_HEADER_INPUT = {
-  payment_method: str(PAYMENT_METHOD_HELP, { enum: PAYMENT_METHODS }),
+  payment_method: str(`${PAYMENT_METHOD_HELP} Kartou přes platební bránu na e-shopu \`card_online\`.`, { enum: ISSUED_PAYMENT_METHODS }),
   cash_register_id: int(
     'Jen `payment_method: "cash"`: pokladna (`list_cash_registers`), do které se platba inkasuje. Po vystavení '
     + 'z ní vznikne příjmový pokladní doklad. 0 volbu zruší.',

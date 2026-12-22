@@ -535,6 +535,7 @@ final class MoneyS3XmlExporter
         return match ($paymentMethod) {
             'cash'             => 'v hotovosti',
             'card'             => 'kartou',
+            'card_online'      => 'kartou online',
             'direct_debit'     => 'inkasem',
             'cash_on_delivery' => 'dobírkou',
             'offset'           => 'zápočtem',

@@ -1951,7 +1951,7 @@ final class PurchaseInvoiceRepository
      */
     private function resolvePaymentMethodForCreate(array $data, int $vendorId): array
     {
-        if (array_key_exists('payment_method', $data) && PaymentMethods::isValid($data['payment_method'])) {
+        if (array_key_exists('payment_method', $data) && PaymentMethods::isValidPurchase($data['payment_method'])) {
             return [
                 PaymentMethods::normalize($data['payment_method']),
                 PaymentMethods::normalizeSource($data['payment_method_source'] ?? 'manual'),
@@ -1989,7 +1989,7 @@ final class PurchaseInvoiceRepository
      */
     public function setPaymentMethod(int $id, int $supplierId, string $method, string $source): bool
     {
-        if (!PaymentMethods::isValid($method)) {
+        if (!PaymentMethods::isValidPurchase($method)) {
             return false;
         }
         $source = PaymentMethods::normalizeSource($source);
@@ -2454,7 +2454,7 @@ final class PurchaseInvoiceRepository
         // AI re-extrakce nebo změna předvolby dodavatele tiše přebila to, co účetní
         // ručně nastavila. Ostatní update cesty pole neposílají → zůstává nedotčené.
         $hasPaymentMethod = array_key_exists('payment_method', $data)
-            && PaymentMethods::isValid($data['payment_method']);
+            && PaymentMethods::isValidPurchase($data['payment_method']);
         $paymentMethodSet = '';
         $paymentMethodParams = [];
         if ($hasPaymentMethod) {

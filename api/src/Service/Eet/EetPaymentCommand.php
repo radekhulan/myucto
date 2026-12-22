@@ -61,6 +61,7 @@ final class EetPaymentCommand
     public const DEFAULT_METHOD_BY_CHANNEL = [
         'cash' => 'cash',
         'card_terminal' => 'card',
+        // Kanál už online platbu odlišuje, `card` proto zůstává i po zavedení formy `card_online`.
         'card_online' => 'card',
         'qr_in_person' => 'bank_transfer',
         'bank_transfer' => 'bank_transfer',

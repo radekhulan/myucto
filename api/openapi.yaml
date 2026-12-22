@@ -62199,7 +62199,7 @@ components:
           description: "Odvozený platební stav (#89) z paid_total vs. amount_to_pay (tolerance 0,05). Null pro draft/cancelled."
         payment_method:
           type: string
-          enum: [bank_transfer, direct_debit, card, cash, cash_on_delivery, offset, other]
+          enum: [bank_transfer, direct_debit, card, cash, cash_on_delivery, offset, other, card_online]
           default: bank_transfer
           description: |
             Způsob úhrady (doména `Support\PaymentMethods::ALL`, migrace 1128 — společná
@@ -62622,7 +62622,7 @@ components:
             NEposílej ručně v `items` — generuje se z tohoto pole.
         payment_method:
           type: string
-          enum: [bank_transfer, direct_debit, card, cash, cash_on_delivery, offset, other]
+          enum: [bank_transfer, direct_debit, card, cash, cash_on_delivery, offset, other, card_online]
           default: bank_transfer
           description: |
             Způsob úhrady (doména `Support\PaymentMethods::ALL`, migrace 1128).
@@ -62704,7 +62704,7 @@ components:
         reverse_charge: { type: boolean, default: false, description: "Přenesená daňová povinnost — vyžaduje DIČ odběratele, položky nesou DPH 0." }
         payment_method:
           type: string
-          enum: [bank_transfer, direct_debit, card, cash, cash_on_delivery, offset, other]
+          enum: [bank_transfer, direct_debit, card, cash, cash_on_delivery, offset, other, card_online]
           default: bank_transfer
         payment_variable_symbol:
           type: [string, "null"]

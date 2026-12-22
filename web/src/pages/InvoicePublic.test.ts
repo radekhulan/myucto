@@ -71,6 +71,7 @@ describe('public invoice paid state', () => {
 describe('public invoice payment method without bank transfer', () => {
   it.each([
     { method: 'direct_debit', language: 'cs', label: 'Úhrada inkasem.' },
+    { method: 'card_online', language: 'cs', label: 'Úhrada platební kartou' },
     { method: 'cash_on_delivery', language: 'cs', label: 'Úhrada na dobírku.' },
     { method: 'offset', language: 'cs', label: 'Úhrada zápočtem.' },
     { method: 'offset', language: 'en', label: 'Payment by offset.' },

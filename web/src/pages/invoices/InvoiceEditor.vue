@@ -2348,8 +2348,9 @@ const roundingAdvanceOptionVisible = computed(() =>
   || supplierStore.currentSupplier?.default_rounding_mode === 'whole_czk_advance')
 
 // Stejné podmínky jako v InvoiceRounding::adjustment().
+const paidByCard = computed(() => form.value.payment_method === 'card' || form.value.payment_method === 'card_online')
 const cardNotRounded = computed(() =>
-  form.value.payment_method === 'card' && ['auto', 'whole_czk'].includes(form.value.rounding_mode))
+  paidByCard.value && ['auto', 'whole_czk'].includes(form.value.rounding_mode))
 
 // Live výpočet sumace na frontendu (server přepočítá při uložení)
 const computed_totals = computed(() => {
@@ -2428,7 +2429,7 @@ const computed_totals = computed(() => {
     && (form.value.invoice_type !== 'proforma' || form.value.rounding_mode === 'whole_czk_advance')
     && (form.value.rounding_mode === 'whole_czk_advance'
       || form.value.rounding_mode === 'whole_czk_card'
-      || (form.value.rounding_mode === 'whole_czk' && form.value.payment_method !== 'card')
+      || (form.value.rounding_mode === 'whole_czk' && !paidByCard.value)
       || (form.value.rounding_mode === 'auto' && form.value.payment_method === 'cash'))
   const roundedPayable = shouldRound
     ? (Math.sign(unroundedPayable) * Math.round(Math.abs(unroundedPayable)) || 0)
@@ -3868,11 +3869,12 @@ const tipDismissed = ref(false)
               <label :for="`${pageId}-payment-method`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('payment_method.label') }}</label>
               <select :id="`${pageId}-payment-method`" v-model="form.payment_method" data-density-control
                 class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface">
-                <!-- Stejná sada jako u přijatých faktur (a jako ENUM v DB). Kdyby tu chyběly,
+                <!-- Stejná sada jako ENUM v DB (přijaté faktury nemají jen `card_online`). Kdyby tu chyběly,
                      doklad s nově povolenou hodnotou by vykreslil PRÁZDNÝ select. -->
                 <option value="bank_transfer">{{ t('payment_method.bank_transfer') }}</option>
                 <option value="direct_debit">{{ t('payment_method.direct_debit') }}</option>
                 <option value="card">{{ t('payment_method.card') }}</option>
+                <option value="card_online">{{ t('payment_method.card_online') }}</option>
                 <option value="cash">{{ t('payment_method.cash') }}</option>
                 <option value="cash_on_delivery">{{ t('payment_method.cash_on_delivery') }}</option>
                 <option value="offset">{{ t('payment_method.offset') }}</option>

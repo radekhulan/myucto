@@ -244,6 +244,13 @@ final class MoneyS3XmlExporterTest extends TestCase
         self::assertSame('EUR', $this->xpathOne($xml, '//FaktVyd/MojeFirma/MenaKod'));
     }
 
+    public function testOnlineCardHasItsOwnLabelAndIsNotATransfer(): void
+    {
+        foreach (['card' => 'kartou', 'card_online' => 'kartou online'] as $method => $label) {
+            self::assertSame($label, $this->xpathOne($this->exporter->buildXml([$this->invoice(['payment_method' => $method])]), '//Uhrada'));
+        }
+    }
+
     public function testItemLinePerUnitBucketsMatchLineTotalsForSingleUnit(): void
     {
         $xml = $this->exporter->buildXml([$this->invoice()]);

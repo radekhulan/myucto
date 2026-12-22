@@ -80,6 +80,14 @@ final class PurchaseInvoiceValidationTest extends TestCase
         }
     }
 
+    public function testOnlineCardIsRejectedOnReceivedInvoices(): void
+    {
+        foreach (['card' => false, 'card_online' => true] as $method => $rejected) {
+            $err = PurchaseInvoiceValidation::invoice(['payment_method' => $method] + $this->validBase(), [1 => 21.0]);
+            self::assertSame($rejected, isset($err['payment_method']), $method);
+        }
+    }
+
     public function testInvalidDateFormat(): void
     {
         $data = $this->validBase();

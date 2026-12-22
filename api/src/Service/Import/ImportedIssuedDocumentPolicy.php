@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Import;
 
 use MyInvoice\Service\Invoice\InvoiceRounding;
+use MyInvoice\Support\PaymentMethods;
 use PDO;
 
 /**
@@ -224,7 +225,7 @@ final class ImportedIssuedDocumentPolicy
             return 0.0;
         }
         // Kartu zaokrouhlí jen `whole_czk_card`, ostatní úhrady dál `whole_czk`.
-        $mode = (string) $row['payment_method'] === 'card' ? 'whole_czk_card' : 'whole_czk';
+        $mode = PaymentMethods::isCard($row['payment_method']) ? 'whole_czk_card' : 'whole_czk';
         $wholeCzk = InvoiceRounding::adjustment(
             $linesTotal - (float) $row['advance_paid_amount'],
             $mode,

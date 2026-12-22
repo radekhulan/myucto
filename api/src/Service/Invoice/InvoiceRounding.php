@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Invoice;
 
+use MyInvoice\Support\PaymentMethods;
+
 /**
  * Zaokrouhlení částky k úhradě na celé koruny podle režimu uloženého na dokladu.
  * Výchozí režim nových dokladů je volba firmy (`supplier.default_rounding_mode`,
@@ -55,7 +57,7 @@ final class InvoiceRounding
             || (!in_array($invoiceType, ['invoice', 'credit_note'], true)
                 && !($invoiceType === 'proforma' && $mode === 'whole_czk_advance'))
             || $mode === 'none' || ($mode === 'auto' && $paymentMethod !== 'cash')
-            || ($mode === 'whole_czk' && $paymentMethod === 'card')) {
+            || ($mode === 'whole_czk' && PaymentMethods::isCard($paymentMethod))) {
             return 0.0;
         }
         $payable = round($payable, 2, PHP_ROUND_HALF_UP);

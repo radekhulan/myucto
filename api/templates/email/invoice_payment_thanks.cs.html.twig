@@ -22,7 +22,7 @@
           <td style="padding:4px 0;color:#7A748C;">Datum úhrady</td>
           <td style="padding:4px 0;font-weight:600;">{{ paid_at|date('j.n.Y') }}</td>
         </tr>
-        {% if payment_method == 'card' %}
+        {% if payment_method in ['card', 'card_online'] %}
         <tr><td style="padding:4px 0;color:#7A748C;">Způsob platby</td><td style="padding:4px 0;">platební karta</td></tr>
         {% elseif payment_method == 'cash' %}
         <tr><td style="padding:4px 0;color:#7A748C;">Způsob platby</td><td style="padding:4px 0;">hotovost</td></tr>

@@ -19,7 +19,8 @@ final class PohodaPaymentTypeTest extends TestCase
                 continue;
             }
             self::assertNotNull($pohoda, $method);
-            self::assertSame($method, PohodaPaymentType::fromPohoda($pohoda), $method);
+            // Online karta vlastní token nemá, zpět přijde jako karta.
+            self::assertSame($method === 'card_online' ? 'card' : $method, PohodaPaymentType::fromPohoda($pohoda), $method);
         }
     }
 

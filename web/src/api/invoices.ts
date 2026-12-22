@@ -458,18 +458,19 @@ export interface PublicInvoiceRetention {
  * Forma úhrady (migrace 1128) — sdílená doména pro vydané i přijaté faktury,
  * zrcadlí PHP `MyInvoice\Support\PaymentMethods`. `direct_debit` (inkaso/SIPO) je
  * důvod, proč pole vzniklo: na takovou přijatou fakturu se NESMÍ vystavit platební
- * příkaz, jinak se platí dvakrát.
+ * příkaz, jinak se platí dvakrát. `card_online` (platební brána) mají jen vydané doklady.
  */
 export type PaymentMethod =
   | 'bank_transfer'
   | 'direct_debit'
   | 'card'
+  | 'card_online'
   | 'cash'
   | 'cash_on_delivery'
   | 'offset'
   | 'other'
 
-/** Pořadí pro selecty; klíč i18n je `payment_method.<hodnota>`. */
+/** Pořadí pro selecty přijatých faktur a dodavatelů (bez `card_online`); klíč i18n je `payment_method.<hodnota>`. */
 export const PAYMENT_METHODS: PaymentMethod[] = [
   'bank_transfer',
   'direct_debit',

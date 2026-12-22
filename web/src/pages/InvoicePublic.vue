@@ -45,6 +45,7 @@ const typeLabel = computed(() => {
 // is_paid počítá server stejně jako PDF a e-mail (InvoicePaidState) — zaplacená
 // faktura s dodatečně přidanými položkami má doplatek. Status je jen fallback.
 const isPaid = computed(() => inv.value?.is_paid ?? inv.value?.status === 'paid')
+const paidByCard = computed(() => inv.value?.payment_method === 'card' || inv.value?.payment_method === 'card_online')
 const isCancelled = computed(() => inv.value?.status === 'cancelled')
 const remaining = computed(() => {
   if (!inv.value) return 0
@@ -300,7 +301,7 @@ onMounted(async () => {
                 <template v-if="isPaid">
                   <h2 class="text-lg font-semibold text-success-600 mb-1">✓ {{ tt('Uhrazeno', 'Paid') }}</h2>
                   <p class="text-sm text-neutral-600">
-                    {{ inv.payment_method === 'card' ? tt('Platba proběhla kartou.', 'Paid by card.')
+                    {{ paidByCard ? tt('Platba proběhla kartou.', 'Paid by card.')
                       : inv.payment_method === 'cash' ? tt('Platba proběhla v hotovosti.', 'Paid in cash.')
                       : tt('Neplaťte prosím znovu.', 'Please do not pay again.') }}
                     <span v-if="inv.paid_at"> {{ tt('Datum úhrady', 'Paid on') }}: {{ fmtDate(inv.paid_at) }}</span>
@@ -315,7 +316,7 @@ onMounted(async () => {
                       {{ fmtMoney(payableHeadline) }}
                     </div>
                   </div>
-                  <div v-if="inv.payment_method === 'card'" class="text-sm text-neutral-600">
+                  <div v-if="paidByCard" class="text-sm text-neutral-600">
                     {{ tt('Úhrada platební kartou — bankovní převod se nepoužije.', 'Card payment — bank transfer is not used.') }}
                   </div>
                   <div v-else-if="inv.payment_method === 'cash'" class="text-sm text-neutral-600">

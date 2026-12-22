@@ -737,9 +737,14 @@ hlášení, kniha DPH) ukazují stejné číslo.
 
 #### Způsob úhrady a platba hotově
 
-Pole **Způsob úhrady** (**Bankovní převod**, **Inkaso**, **Platební karta**, **Hotově**,
-**Dobírka**, **Zápočet**, **Jiný způsob**) se tiskne na fakturu. QR platba se tiskne jen u
-**Bankovního převodu**. U platby kartou, v hotovosti, inkasem, na dobírku nebo zápočtem PDF ani
+Pole **Způsob úhrady** (**Bankovní převod**, **Inkaso**, **Platební karta**, **Kartou online**,
+**Hotově**, **Dobírka**, **Zápočet**, **Jiný způsob**) se tiskne na fakturu. **Platební karta** je
+platba na terminálu, která se objeví na karetním výpisu banky. **Kartou online** je platba přes
+platební bránu, například GoPay na e-shopu, která se objeví na výpisu brány. Zaokrouhlení mají
+stejné.
+
+QR platba se tiskne jen u **Bankovního převodu**. U platby kartou, v hotovosti, inkasem,
+na dobírku nebo zápočtem PDF ani
 online faktura nenabízí úhradu převodem. Bankovní spojení lze na PDF zobrazit informativně
 v nastavení vzhledu, viz [§ 16.10.4](16_Faktura_PDF.md#16104-pdf-struktura). Volba **Hotově** navíc
 otevře **hotovostní vyrovnání**, třetí způsob, jak se faktura stane uhrazenou, vedle bankovního

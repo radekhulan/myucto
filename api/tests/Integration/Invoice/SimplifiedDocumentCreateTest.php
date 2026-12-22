@@ -10,6 +10,8 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Middleware\SupplierScopeMiddleware;
+use MyInvoice\Repository\InvoiceRepository;
+use MyInvoice\Service\Invoice\InvoiceCreditNoteDraft;
 use MyInvoice\Support\PaymentMethods;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -30,6 +32,8 @@ final class SimplifiedDocumentCreateTest extends TestCase
     private Connection $db;
     private CreateInvoiceAction $create;
     private UpdateInvoiceAction $update;
+    private InvoiceRepository $invoices;
+    private InvoiceCreditNoteDraft $creditNotes;
 
     private int $supplierId = 0;
     private int $userId = 0;
@@ -49,6 +53,8 @@ final class SimplifiedDocumentCreateTest extends TestCase
             $this->db     = $c->get(Connection::class);
             $this->create = $c->get(CreateInvoiceAction::class);
             $this->update = $c->get(UpdateInvoiceAction::class);
+            $this->invoices = $c->get(InvoiceRepository::class);
+            $this->creditNotes = $c->get(InvoiceCreditNoteDraft::class);
         } catch (\Throwable $e) {
             $this->markTestSkipped('DI/DB nedostupné: ' . $e->getMessage());
         }
@@ -73,7 +79,8 @@ final class SimplifiedDocumentCreateTest extends TestCase
             return;
         }
         $pdo = $this->db->pdo();
-        foreach ($this->invoiceIds as $id) {
+        // Dobropis dřív než jeho faktura.
+        foreach (array_reverse($this->invoiceIds) as $id) {
             $pdo->prepare('DELETE FROM invoice_items WHERE invoice_id = ?')->execute([$id]);
             $pdo->prepare('DELETE FROM invoices WHERE id = ?')->execute([$id]);
         }
@@ -118,6 +125,35 @@ final class SimplifiedDocumentCreateTest extends TestCase
 
         self::assertSame(200, $res->getStatusCode(), json_encode($body, JSON_UNESCAPED_UNICODE));
         self::assertSame($this->walkInId(), (int) $body['client_id']);
+    }
+
+    /** Karta online se nesmí cestou ztratit: neznámá hodnota se jinak ukládá jako převod. */
+    public function testOnlineCardSurvivesCreateUpdateAndCreditNote(): void
+    {
+        $created = $this->post(['payment_method' => 'card_online'] + $this->payload(simplified: true));
+        self::assertSame(201, $created['status'], json_encode($created['body'], JSON_UNESCAPED_UNICODE));
+        self::assertSame('card_online', $created['body']['payment_method']);
+        $id = (int) $created['body']['id'];
+
+        $res = ($this->update)(
+            $this->request('PUT', ['payment_method' => 'card'] + $this->payload(simplified: true)),
+            new Psr7Response(),
+            ['id' => (string) $id],
+        );
+        self::assertSame(200, $res->getStatusCode());
+        self::assertSame('card', $this->invoices->find($id)['payment_method']);
+
+        $res = ($this->update)(
+            $this->request('PUT', ['payment_method' => 'card_online'] + $this->payload(simplified: true)),
+            new Psr7Response(),
+            ['id' => (string) $id],
+        );
+        self::assertSame(200, $res->getStatusCode());
+        $this->db->pdo()->prepare("UPDATE invoices SET status = 'issued', varsymbol = 'PHPUNIT-KARTA' WHERE id = ?")->execute([$id]);
+
+        $creditNoteId = $this->creditNotes->create($this->invoices->find($id), $this->userId);
+        $this->invoiceIds[] = $creditNoteId;
+        self::assertSame('card_online', $this->invoices->find($creditNoteId)['payment_method']);
     }
 
     private function walkInId(): ?int
