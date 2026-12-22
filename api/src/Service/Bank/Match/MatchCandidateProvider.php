@@ -39,6 +39,9 @@ final class MatchCandidateProvider
         if (\MyInvoice\Service\Bank\BankNoticeLifecycle::isSuperseded($this->db->pdo(), (int) $tx['id'])) return [];
         $amount = abs((float) ($tx['amount'] ?? 0.0));
         if ($amount <= 0.0) return [];
+        if (\MyInvoice\Service\Bank\Card\CardNumberMask::isFioCardSymbol($tx)) {
+            $tx['variable_symbol'] = null;
+        }
         $incoming = (float) $tx['amount'] > 0.0;
         $side = $incoming ? 'incoming' : 'outgoing';
         $currency = strtoupper((string) ($tx['currency'] ?? $tx['statement_currency'] ?? self::LOCAL_CURRENCY));

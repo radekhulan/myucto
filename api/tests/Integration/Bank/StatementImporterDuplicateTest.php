@@ -374,6 +374,57 @@ final class StatementImporterDuplicateTest extends TestCase
         self::assertSame($first['statement_id'], $second['statement_id']);
     }
 
+    public function testFioPurchasesFromGpcAndApiAndHistoricalRecovery(): void
+    {
+        $account = '9990562354';
+        $currencyId = $this->registerCurrency($account, '2010');
+        $content = str_replace(
+            ['2' . self::VS, str_pad('OPAKOVANA PLATBA', 20)],
+            ['10000000080', str_pad((string) iconv('UTF-8', 'CP1250', 'Nákup: TEST'), 20)],
+            $this->gpc($account, ['99041'], '031'),
+        );
+        $this->import($content, $currencyId);
+        $apiAccount = '9990562355';
+        $currencyId = $this->activeCurrency($apiAccount, '2010');
+        $data = [
+            'info' => ['accountId' => $apiAccount, 'currency' => 'CZK', 'dateEnd' => '2099-01-31'],
+            'transactions' => [[
+                'id' => '99042', 'date' => '2099-01-16', 'amount' => '-350.00',
+                'type' => 'Platba kartou', 'ident' => 'Nákup: TEST', 'vs' => '1230',
+            ]],
+        ];
+        $result = $this->importer->importConnectedParsed(
+            (new \MyInvoice\Service\Bank\Connector\FioTransactionParser())->parse($data),
+            json_encode($data, JSON_THROW_ON_ERROR), 'test-fio.json', null, $currencyId, $this->supplierId,
+        );
+        $this->statementIds[] = (int) ($result['evidence_statement_id'] ?? $result['statement_id']);
+        $this->statementIds[] = (int) $result['statement_id'];
+        $pdo = $this->db->pdo();
+        $select = $pdo->prepare(
+            'SELECT bt.id, bt.card_last4, bt.variable_symbol FROM bank_transactions bt
+             JOIN bank_statements bs ON bs.id = bt.statement_id WHERE bs.account_number IN (?, ?, ?) ORDER BY bt.id'
+        );
+        $accounts = [$account, str_pad($account, 16, '0', STR_PAD_LEFT), $apiAccount];
+        $select->execute($accounts);
+        $rows = $select->fetchAll(PDO::FETCH_ASSOC);
+        self::assertSame(['80', '1230'], array_column($rows, 'variable_symbol'));
+        self::assertSame(['0080', '1230'], array_column($rows, 'card_last4'));
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('UPDATE bank_transactions SET card_last4 = NULL WHERE id IN (?, ?)')->execute(array_column($rows, 'id'));
+            $repair = new \MyInvoice\Service\Bank\Card\CardLast4Backfill($pdo);
+            $pending = $repair->pending();
+            self::assertGreaterThanOrEqual(2, $pending);
+            self::assertSame(['found' => $pending, 'updated' => 0], $repair->run(false));
+            self::assertSame($pending, $repair->run(true)['updated']);
+            self::assertSame(0, $repair->run(true)['updated']);
+            $select->execute($accounts);
+            self::assertSame($rows, $select->fetchAll(PDO::FETCH_ASSOC));
+        } finally {
+            $pdo->rollBack();
+        }
+    }
+
     public function testUniquelyOwnedLegacyStatementIsClaimedBeforeDeduplication(): void
     {
         $account = '9990562354';

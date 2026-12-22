@@ -60,12 +60,16 @@ final class CardLast4Backfill
     private function walk(callable $visit): void
     {
         $select = $this->pdo->prepare(
-            "SELECT id, counterparty_name, description
-               FROM bank_transactions
-              WHERE card_last4 IS NULL
-                AND id > ?
-                AND CONCAT_WS(' ', counterparty_name, description) REGEXP ?
-              ORDER BY id
+            "SELECT bt.id, bt.counterparty_name, bt.description, bt.amount, bt.variable_symbol,
+                    bt.counterparty_account, bt.counterparty_bank, bs.bank_code, bs.source AS statement_source
+               FROM bank_transactions bt
+               JOIN bank_statements bs ON bs.id = bt.statement_id
+              WHERE bt.card_last4 IS NULL
+                AND bt.id > ?
+                AND (CONCAT_WS(' ', bt.counterparty_name, bt.description) REGEXP ?
+                     OR (bs.bank_code = '2010' AND bs.source IN ('gpc', 'bank_api')
+                         AND bt.source = 'statement' AND bt.amount < 0 AND bt.variable_symbol IS NOT NULL))
+              ORDER BY bt.id
               LIMIT " . self::BATCH
         );
         $lastId = 0;
@@ -74,10 +78,7 @@ final class CardLast4Backfill
             $rows = $select->fetchAll(PDO::FETCH_ASSOC) ?: [];
             foreach ($rows as $row) {
                 $lastId = (int) $row['id'];
-                $last4 = CardNumberMask::last4FromText(
-                    $row['counterparty_name'] !== null ? (string) $row['counterparty_name'] : null,
-                    $row['description'] !== null ? (string) $row['description'] : null,
-                );
+                $last4 = CardNumberMask::forParsedTransaction($row, $row['bank_code'], $row['statement_source']);
                 if ($last4 !== null) {
                     $visit($lastId, $last4);
                 }

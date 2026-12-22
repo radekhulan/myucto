@@ -31,7 +31,7 @@ $result = (new \MyInvoice\Service\Bank\Card\CardLast4Backfill($pdo))->run(
 );
 
 if ($result['found'] === 0) {
-    echo "Žádné pohyby s maskovaným číslem karty bez koncovky — nic k doplnění.\n";
+    echo "Žádné koncovky karet k doplnění.\n";
     exit(0);
 }
 if ($apply) {

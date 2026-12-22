@@ -614,7 +614,7 @@ final class StatementImporter
                     $tx['original_amount'] ?? null, $tx['original_currency'] ?? null,
                     $tx['variable_symbol'], $tx['constant_symbol'], $tx['specific_symbol'],
                     $tx['counterparty_account'], $tx['counterparty_bank'], $tx['counterparty_name'],
-                    \MyInvoice\Service\Bank\Card\CardNumberMask::forParsedTransaction($tx),
+                    \MyInvoice\Service\Bank\Card\CardNumberMask::forParsedTransaction($tx, $accountBankCode, $source),
                     $tx['description'], $tx['bank_ref'], $fingerprint, $portableFingerprint,
                     $pendingSince, $tx['end_to_end_reference'] ?? null,
                 ]);

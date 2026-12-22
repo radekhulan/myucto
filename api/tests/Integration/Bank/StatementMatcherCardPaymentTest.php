@@ -428,6 +428,30 @@ final class StatementMatcherCardPaymentTest extends TestCase
         self::assertSame(0, $this->matchCount($tx));
     }
 
+    public function testFioPurchaseSymbolIsNotAnInvoiceReference(): void
+    {
+        $pdo = $this->db->pdo();
+        $this->account = '1000000005';
+        $this->bankCode = '2010';
+        $pdo->prepare("INSERT INTO currencies (supplier_id, code, label, symbol, name_cs, name_en, account_number, bank_code)
+                       VALUES (?, 'CZK', ?, 'CZK', 'CZK', 'CZK', ?, ?)")
+            ->execute([$this->supplierId, self::MARKER, $this->account, $this->bankCode]);
+        $doc = $this->seedPurchase(321.50, self::DAY, '2222');
+        $pdo->prepare("UPDATE purchase_invoices SET varsymbol = '1234' WHERE id = ?")->execute([$doc]);
+        $tx = $this->seedTransaction($this->seedStatement(), -321.50, self::DAY, '1234', 'Nákup: TEST');
+        $pdo->prepare("UPDATE bank_transactions SET variable_symbol = '1234' WHERE id = ?")->execute([$tx]);
+        $result = $this->matcher->matchBatch([$tx])[$tx];
+        self::assertSame('unmatched', $result['status']);
+        self::assertSame('received', $this->purchaseStatus($doc));
+        self::assertSame(0, $this->matchCount($tx));
+
+        $rightDoc = $this->seedPurchase(321.50, self::DAY, '1234');
+        $result = $this->matcher->matchBatch([$tx])[$tx];
+        self::assertSame('auto_exact', $result['status']);
+        self::assertSame($rightDoc, $result['purchase_invoice_id']);
+        self::assertSame('received', $this->purchaseStatus($doc));
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private function vendorName(): string

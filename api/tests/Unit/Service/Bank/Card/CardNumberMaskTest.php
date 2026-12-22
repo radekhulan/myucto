@@ -115,6 +115,28 @@ final class CardNumberMaskTest extends TestCase
         self::assertFalse(CardNumberMask::containsFullPan((string) json_encode($scrubbed)));
     }
 
+    public function testFioPurchaseUsesSymbolOnlyForOutgoingStatementPaymentsWithoutAccount(): void
+    {
+        $tx = ['amount' => '-100.50', 'description' => 'Nákup: TEST', 'variable_symbol' => '0120'];
+        self::assertSame('0120', CardNumberMask::forParsedTransaction($tx, '2010', 'bank_api'));
+        self::assertSame('0120', CardNumberMask::forParsedTransaction(['variable_symbol' => '120'] + $tx, '2010', 'gpc'));
+        self::assertNull(CardNumberMask::forParsedTransaction(['variable_symbol' => '120'] + $tx, '2010', 'bank_api'));
+        self::assertSame('5678', CardNumberMask::forParsedTransaction(['card_last4' => '5678'] + $tx, '2010', 'gpc'));
+        self::assertSame('5678', CardNumberMask::forParsedTransaction(['counterparty_name' => '****5678'] + $tx, '2010', 'gpc'));
+        self::assertNull(CardNumberMask::forParsedTransaction($tx, '0100', 'gpc'));
+        self::assertNull(CardNumberMask::forParsedTransaction($tx, null, 'gpc'));
+        self::assertNull(CardNumberMask::forParsedTransaction($tx, '2010', 'pdf'));
+        foreach ([
+            ['amount' => 100], ['amount' => 0], ['variable_symbol' => '12345'],
+            ['variable_symbol' => '12a3'], ['variable_symbol' => null],
+            ['description' => 'Úhrada za nákup: TEST'], ['description' => 'Nákup zboží'],
+            ['counterparty_account' => '1000000005'], ['counterparty_bank' => '0100'],
+            ['description' => 'Nákup: ****1111 ****2222'],
+        ] as $other) {
+            self::assertNull(CardNumberMask::forParsedTransaction($other + $tx, '2010', 'gpc'));
+        }
+    }
+
     public function testParsedTransactionPrefersExplicitColumnThenTextThenApiMetadata(): void
     {
         self::assertSame('3333', CardNumberMask::forParsedTransaction([

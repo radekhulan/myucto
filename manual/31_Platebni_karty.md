@@ -152,6 +152,8 @@ Dvě karty se stejnou koncovkou nesmí u jedné firmy platit ve stejném období
 
 Při importu výpisu se z maskovaného čísla karty (například `PK: 000000******1234`) uloží koncovka k pohybu. Funguje to pro GPC výpisy (doplňující řádky 078/079), PDF výpisy CREDITAS a KB, bankovní API a e-mailová avíza, pokud maskované číslo obsahují. Jméno obchodníka se u karetních plateb doplní do protistrany. Maskovaný IBAN nebo číslo účtu (`CZ** **** … 1234`, `******1234/0100`) se za kartu nepovažuje.
 
+U **Fio banky (2010)** může být koncovka karty ve variabilním symbolu. Při importu GPC i přes API ji MyÚčto rozpozná u odchozí platby bez protiúčtu, jejíž popis začíná „Nákup:“. U GPC doplní případné úvodní nuly koncovky. Variabilní symbol zůstane ve výpisu, ale při automatickém párování se nepoužije jako číslo faktury.
+
 V detailu výpisu se u platby kartou zobrazí koncovka, a je-li karta v evidenci, i její držitel nebo název.
 
 Pohyby importované dřív se doplní samy při aktualizaci aplikace (krok auto-backfill příkazu `php api/bin/migrate.php`). Ručně lze doplnění spustit příkazem `php api/bin/backfill-card-last4.php --apply`.

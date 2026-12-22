@@ -333,8 +333,8 @@ function runAutoBackfills(\PDO $db, string $binDir, Connection $connection, bool
         [
             // Koncovka karty u pohybů importovaných před migrací 1799 — rozhoduje PHP
             // (CardNumberMask), ne SQL, viz CardLast4Backfill.
-            'name'    => 'card-last4',
-            'reason'  => 'bankovních pohybů s maskovaným číslem karty bez koncovky',
+            'name'    => 'card-last4-fio',
+            'reason'  => 'bankovních pohybů s rozpoznanou kartou bez uložené koncovky',
             'count'   => static fn (): int => (new \MyInvoice\Service\Bank\Card\CardLast4Backfill($db))->pending(),
             'script'  => 'backfill-card-last4.php',
         ],

@@ -768,6 +768,7 @@ final class StatementMatcher
 
         // ── Outgoing → purchase_invoice (přijaté faktury) ────────────────
         if ($isOutgoing) {
+            $invoiceVs = $vs && !\MyInvoice\Service\Bank\Card\CardNumberMask::isFioCardSymbol($row);
             $endToEndReference = (string) ($row['end_to_end_reference'] ?? '');
             if (!$vs && $endToEndReference !== '' && ($row['card_last4'] ?? null) === null) {
                 return $this->matchPurchaseByEndToEnd(
@@ -775,7 +776,7 @@ final class StatementMatcher
                 );
             }
             // Vrácení peněz odběrateli k dokladu k vyplacení (dobropis, záporná faktura): 311/221.
-            if ($vs) {
+            if ($invoiceVs) {
                 $refund = $this->matchIssuedCreditRefund(
                     $pdo,
                     $supplierId,
@@ -790,7 +791,7 @@ final class StatementMatcher
                 }
             }
             // 1) přesný match dle VS dodavatele (vendor_invoice_number / varsymbol)
-            if ($vs) {
+            if ($invoiceVs) {
                 $res = $this->matchPurchase($pdo, $supplierId, (string) $vs, abs($amount), (string) $row['posted_at'], $transactionId, $txCurrency);
                 if (($res['status'] ?? 'unmatched') !== 'unmatched' || !empty($res['requires_review'])) {
                     return $res;

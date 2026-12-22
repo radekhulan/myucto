@@ -111,7 +111,7 @@ final class CardNumberMask
      *
      * @param array<string,mixed> $tx
      */
-    public static function forParsedTransaction(array $tx): ?string
+    public static function forParsedTransaction(array $tx, ?string $bankCode = null, ?string $source = null): ?string
     {
         $explicit = $tx['card_last4'] ?? null;
         if (is_string($explicit) && self::isValidLast4($explicit)) {
@@ -124,7 +124,34 @@ final class CardNumberMask
         if ($fromText !== null) {
             return $fromText;
         }
-        return is_array($tx['metadata'] ?? null) ? self::last4FromStructured($tx['metadata']) : null;
+        $structured = is_array($tx['metadata'] ?? null) ? self::last4FromStructured($tx['metadata']) : null;
+        if ($structured !== null || !in_array($source, ['gpc', 'bank_api'], true)) {
+            return $structured;
+        }
+        $last4 = self::fioPurchaseSymbol($tx, $bankCode);
+        if ($last4 === null || ($source === 'bank_api' && strlen((string) $tx['variable_symbol']) !== 4)
+            || preg_match('/' . self::MASKED_PATTERN . '/u', ($tx['counterparty_name'] ?? '') . ' ' . ($tx['description'] ?? ''))) {
+            return null;
+        }
+        return $last4;
+    }
+
+    public static function isFioCardSymbol(array $tx): bool
+    {
+        return isset($tx['card_last4'])
+            && $tx['card_last4'] === self::fioPurchaseSymbol($tx, $tx['recipient_bank'] ?? null);
+    }
+
+    private static function fioPurchaseSymbol(array $tx, ?string $bankCode): ?string
+    {
+        if ($bankCode !== '2010' || (float) ($tx['amount'] ?? 0) >= 0
+            || trim((string) ($tx['counterparty_account'] ?? '')) !== ''
+            || !in_array(trim((string) ($tx['counterparty_bank'] ?? '')), ['', '0000'], true)
+            || preg_match('/^\s*n[áa]kup\s*:/iu', (string) ($tx['description'] ?? '')) !== 1) {
+            return null;
+        }
+        $symbol = (string) ($tx['variable_symbol'] ?? '');
+        return preg_match('/^[0-9]{1,4}$/D', $symbol) === 1 ? str_pad($symbol, 4, '0', STR_PAD_LEFT) : null;
     }
 
     /** Text bez maskovaného čísla karty a jeho štítku „PK:" (pro jméno obchodníka). */
