@@ -44,6 +44,7 @@ const TABLES = [
     aliases: {},
     serverOwned: {
       purchase_invoice_id: 'vazba na doklad z cesty',
+      procurement_service_confirmed: 'převzetí služby potvrzuje pouze samostatná kontrola nákupu, při nahrazení řádku se potvrzuje znovu',
       vat_rate_snapshot: 'sazbu dosadí server podle vat_rate_id',
       total_without_vat: 'součty řádku počítá server',
       total_vat: 'součty řádku počítá server',

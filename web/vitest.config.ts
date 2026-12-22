@@ -45,6 +45,7 @@ const jsdomTests = [
 ]
 
 const nativeDomTests = [
+  'src/components/mcp/McpServerAddress.spec.ts',
   'src/utils/downloadFile.spec.ts',
   'src/utils/__tests__/mergeDocuments.spec.ts',
   'src/workspace/__tests__/{windowManager,frameSurface}.spec.ts',
