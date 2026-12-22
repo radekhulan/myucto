@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Accounting\Dimension;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Service\Accounting\AccountingPeriodStatus;
+use MyInvoice\Service\Accounting\DocumentPostingGroup;
 use PDO;
 
 final class DimensionPeriodGuard
@@ -38,19 +39,29 @@ final class DimensionPeriodGuard
         }
     }
 
-    /** @param list<array{0:string,1:int}> $sources @return array<int,array<string,mixed>> */
+    /**
+     * Zamkne zápisy zdrojů, u faktur i zápisy vlastněné skupinou zaúčtování
+     * ({@see DocumentPostingGroup::sourceEntries()}). Vlastněný zápis zdroj nenese, proto řádek vrací
+     * i `posting_source` („typ:id" zdroje, ke kterému patří) a `taken_over` (převzaté zaúčtování).
+     *
+     * @param list<array{0:string,1:int}> $sources
+     * @return array<int,array<string,mixed>>
+     */
     public function lockSources(int $supplierId, array $sources): array
     {
         $this->lockPeriods($supplierId);
-        $find = $this->db->pdo()->prepare(
-            'SELECT id FROM journal_entries WHERE supplier_id = ? AND source_type = ? AND source_id = ? FOR UPDATE'
-        );
-        $entryIds = [];
+        $groups = new DocumentPostingGroup($this->db);
+        $owners = [];
         foreach ($sources as [$sourceType, $sourceId]) {
-            $find->execute([$supplierId, $sourceType, $sourceId]);
-            array_push($entryIds, ...array_map('intval', $find->fetchAll(PDO::FETCH_COLUMN)));
+            foreach ($groups->sourceEntries($supplierId, $sourceType, $sourceId, true) as $entryId => $flags) {
+                $owners[$entryId] = ['posting_source' => $sourceType . ':' . $sourceId, 'taken_over' => $flags['taken_over']];
+            }
         }
-        return $this->lockEntries($supplierId, $entryIds);
+        $entries = $this->lockEntries($supplierId, array_keys($owners));
+        foreach ($entries as $entryId => $entry) {
+            $entries[$entryId] = $entry + $owners[$entryId];
+        }
+        return $entries;
     }
 
     /** @return array<int,string> */

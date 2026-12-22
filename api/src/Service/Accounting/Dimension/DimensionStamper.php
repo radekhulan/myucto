@@ -316,12 +316,18 @@ final class DimensionStamper
      * uložená souběžně se neztratí. `$released` i `$releaseDefaultLines` platí jen s `$keepLineTypes`;
      * bez něj řádek dostane dimenze dokladu celé a nic se nezachovává.
      *
+     * Převzaté zaúčtování faktury ({@see \MyInvoice\Service\Accounting\DocumentPostingGroup}) typy, které
+     * doklad neurčuje, zachovává vždy: řádky nesou dimenze z původního programu, které doklad
+     * na detailu neukazuje (činnost, středisko řádku). Výchozí hodnoty pravidel a odvozená Činnost
+     * u něj řádek jen doplní, převzatou hodnotu nepřepíšou. Doklad účtovaný po řádcích má zápisů
+     * víc, přerazítkují se všechny a rozdělení mezi položky se posuzuje přes celou skupinu.
+     *
      * `account_change` = dimenze by změnila analytický účet (účtotvorná dimenze) —
      * dotčené řádky se nepřerazítkovaly a doklad potřebuje přeúčtovat. Posuzují se
      * výsledné dimenze řádku (po zachování ručních typů), takže ruční středisko
      * řádku, které doklad neurčuje, konflikt nevyvolá.
      *
-     * @param array<int,?int> $released
+     * @param array<int,int|list<?int>|null> $released viz {@see keepLineTypes()}
      * @param array<string,string> $singleAnalytics syntetika => jediná analytika (přesměr PostingService)
      * @param list<int> $releaseDefaultLines id řádků, z nichž se uvolní výchozí (neruční) hodnoty
      * @return array{lines:int, needs_repost:bool, account_change:bool}
@@ -362,12 +368,32 @@ final class DimensionStamper
         $changed = 0;
         $needsRepost = false;
         $accountChange = false;
+        $stmt = $pdo->prepare(
+            'SELECT id, account_id, side, amount, currency_code FROM journal_entry_lines
+              WHERE supplier_id = ? AND entry_id = ? ORDER BY line_no, id FOR UPDATE'
+        );
+        $entryRows = [];
+        $siblingAccounts = [];
+        // Sourozenci řádku se počítají přes všechny živé zápisy zdroje: převzatý doklad účtovaný
+        // po řádcích má každou položku ve vlastním zápisu.
+        $siblings = [];
         foreach ($entryDates as $entryId => $entryDate) {
-            $stmt = $pdo->prepare(
-                'SELECT id, account_id, side, amount, currency_code FROM journal_entry_lines
-                  WHERE supplier_id = ? AND entry_id = ? ORDER BY line_no, id FOR UPDATE'
-            );
             $stmt->execute([$supplierId, $entryId]);
+            $entryRows[$entryId] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            // Řádek rozdělený při zaúčtování mohla účtotvorná dimenze rozeslat na různé
+            // analytiky téže syntetiky — sourozence proto počítá syntetika, ne analytika.
+            $siblingAccounts[$entryId] = $router->siblingAccounts($supplierId, $entryDate, $singleAnalytics, true);
+            foreach ($entryRows[$entryId] as $l) {
+                $key = ($siblingAccounts[$entryId][(int) $l['account_id']] ?? (int) $l['account_id']) . '|' . $l['side'];
+                $siblings[$key] = ($siblings[$key] ?? 0) + 1;
+            }
+        }
+        // Typy, které doklad určuje (nebo určoval před změnou hlavičky): podle nich se pozná,
+        // kterou kombinaci položek převzatý řádek nese. Ostatní typy řádku se do porovnání nepočítají.
+        $documentTypes = $header + ($previousHeader ?? []);
+        foreach ($items as $item) $documentTypes += $item['dims'];
+        foreach ($entryDates as $entryId => $entryDate) {
+            $takenOver = !$keepLineTypes && !empty($lockedEntries[$entryId]['taken_over']);
             $current = $assignments->entryLineDimensions($supplierId, $entryId, true);
             $originalDims = $current;
             $originalOrigins = $assignments->entryLineOrigins($supplierId, $entryId, true);
@@ -385,19 +411,13 @@ final class DimensionStamper
                     }
                 }
             }
-            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            // Řádek rozdělený při zaúčtování mohla účtotvorná dimenze rozeslat na různé
-            // analytiky téže syntetiky — sourozence proto počítá syntetika, ne analytika.
-            $siblingAccount = $router->siblingAccounts($supplierId, $entryDate, $singleAnalytics, true);
+            $rows = $entryRows[$entryId];
+            $siblingAccount = $siblingAccounts[$entryId];
             $siblingKey = static fn (array $l): string
                 => ($siblingAccount[(int) $l['account_id']] ?? (int) $l['account_id']) . '|' . $l['side'];
-            $siblings = [];
-            foreach ($rows as $l) {
-                $key = $siblingKey($l);
-                $siblings[$key] = ($siblings[$key] ?? 0) + 1;
-            }
-            $lines = array_map(static function (array $l) use ($current, $originalOrigins, $siblings, $siblingKey): array {
+            $lines = array_map(static function (array $l) use ($current, $originalOrigins, $siblings, $siblingKey, $takenOver, $documentTypes): array {
                 $l['current_dimensions'] = $current[(int) $l['id']] ?? [];
+                if ($takenOver) $l['current_dimensions'] = array_intersect_key($l['current_dimensions'], $documentTypes);
                 $l['current_dimension_origins'] = $originalOrigins[(int) $l['id']] ?? [];
                 $l['split_siblings'] = $siblings[$siblingKey($l)];
                 return $l;
@@ -426,6 +446,36 @@ final class DimensionStamper
             if ($bankRule !== null) {
                 $restamped = self::fillBankAccount($restamped, $bankRule, $this->lineAccountCodes($supplierId, $restamped), $this->transferCodes($supplierId));
             }
+            // Výsledné dimenze řádku se zachovanými typy, které doklad neurčuje.
+            $keepTypes = static function (array $line, array $released) use ($originalDims, $originalSplits, $originalOrigins, $originalSplitOrigins): array {
+                $lineId = (int) $line['id'];
+                [$dims, $lineSplits] = self::keepLineTypes(
+                    $originalDims[$lineId] ?? [],
+                    $originalSplits[$lineId] ?? [],
+                    array_map('intval', (array) ($line['dimensions'] ?? [])),
+                    (array) ($line['dimension_splits'] ?? []),
+                    $released,
+                );
+                $out = $line;
+                unset($out['dimensions'], $out['dimension_splits']);
+                if ($dims !== []) {
+                    $out['dimensions'] = $dims;
+                    $out['dimension_origins'] = array_intersect_key(($line['dimension_origins'] ?? []) + ($originalOrigins[$lineId] ?? []), $dims);
+                }
+                if ($lineSplits !== []) {
+                    $out['dimension_splits'] = $lineSplits;
+                    $out['dimension_split_origins'] = array_intersect_key(($line['dimension_split_origins'] ?? []) + ($originalSplitOrigins[$lineId] ?? []), $lineSplits);
+                }
+                return $out;
+            };
+            if ($takenOver) {
+                // Převzaté hodnoty se vrátí na řádek ještě před pravidly a odvozením Činnosti, aby je
+                // výchozí hodnota nepřepsala. Činnost odvozená z hodnoty dokladu se odvodí znovu.
+                $restamped = array_map(static function (array $line) use ($keepTypes, $released, $originalDims, $originalOrigins): array {
+                    $lineId = (int) $line['id'];
+                    return $keepTypes($line, $released + self::derivedValues($originalDims[$lineId] ?? [], $originalOrigins[$lineId] ?? []));
+                }, $restamped);
+            }
             // Řádek z `$releaseDefaultLines` řídí doklad, který ho hradí (členský předpis): výchozí hodnota
             // pravidla by na něj přidala typ, který doklad nenese, a saldokonto by se po dimenzi nevyrovnalo.
             $ruleFree = $keepLineTypes ? array_flip($releaseDefaultLines) : [];
@@ -447,24 +497,9 @@ final class DimensionStamper
                     continue;
                 }
                 $lineId = (int) $line['id'];
-                [$dims, $lineSplits] = self::keepLineTypes(
-                    $originalDims[$lineId] ?? [],
-                    $originalSplits[$lineId] ?? [],
-                    array_map('intval', (array) ($line['dimensions'] ?? [])),
-                    (array) ($line['dimension_splits'] ?? []),
-                    in_array($lineId, $releaseDefaultLines, true)
-                        ? $released + self::defaultValues($originalDims[$lineId] ?? [], $originalOrigins[$lineId] ?? [])
-                        : $released,
-                );
-                unset($restamped[$i]['dimensions'], $restamped[$i]['dimension_splits']);
-                if ($dims !== []) {
-                    $restamped[$i]['dimensions'] = $dims;
-                    $restamped[$i]['dimension_origins'] = array_intersect_key(($line['dimension_origins'] ?? []) + ($originalOrigins[$lineId] ?? []), $dims);
-                }
-                if ($lineSplits !== []) {
-                    $restamped[$i]['dimension_splits'] = $lineSplits;
-                    $restamped[$i]['dimension_split_origins'] = array_intersect_key(($line['dimension_split_origins'] ?? []) + ($originalSplitOrigins[$lineId] ?? []), $lineSplits);
-                }
+                $restamped[$i] = $keepTypes($line, in_array($lineId, $releaseDefaultLines, true)
+                    ? $released + self::defaultValues($originalDims[$lineId] ?? [], $originalOrigins[$lineId] ?? [])
+                    : $released);
             }
             // Účtotvorná dimenze: nová hodnota, která by změnila analytický účet nebo
             // rozdělení řádků mezi analytiky, se tiše nepřerazítkuje — řádek si ponechá
@@ -553,6 +588,18 @@ final class DimensionStamper
     }
 
     /**
+     * Hodnoty řádku odvozené implikací ({@see DimensionImplicationService}) ve tvaru `$released`.
+     *
+     * @param array<int,int> $dims
+     * @param array<int,array<string,mixed>> $origins
+     * @return array<int,int>
+     */
+    private static function derivedValues(array $dims, array $origins): array
+    {
+        return array_filter($dims, static fn (int $typeId): bool => ($origins[$typeId]['origin'] ?? null) === 'derived', ARRAY_FILTER_USE_KEY);
+    }
+
+    /**
      * Sloučí dimenze řádku s tím, co určuje doklad: typy dokladu (hodnota i rozpad)
      * přepíšou řádek, ostatní typy řádku zůstanou. Uvolněný typ (doklad ho dřív
      * určoval, teď ne) se odebere, jen když řádek pořád nese uvolněnou hodnotu.
@@ -561,7 +608,7 @@ final class DimensionStamper
      * @param array<int,array<int,float>> $lineSplits
      * @param array<int,int> $docDims
      * @param array<int,array<int,float>> $docSplits
-     * @param array<int,?int> $released typ => hodnota, null = rozpad
+     * @param array<int,int|list<?int>|null> $released typ => hodnota (nebo seznam hodnot), null = rozpad
      * @return array{0:array<int,int>, 1:array<int,array<int,float>>}
      */
     public static function keepLineTypes(array $lineDims, array $lineSplits, array $docDims, array $docSplits, array $released): array
@@ -570,10 +617,12 @@ final class DimensionStamper
             if (isset($docDims[$typeId]) || isset($docSplits[$typeId])) {
                 continue;
             }
-            if ($valueId === null) {
-                unset($lineSplits[$typeId]);
-            } elseif (($lineDims[$typeId] ?? null) === (int) $valueId) {
-                unset($lineDims[$typeId]);
+            foreach (is_array($valueId) ? $valueId : [$valueId] as $value) {
+                if ($value === null) {
+                    unset($lineSplits[$typeId]);
+                } elseif (($lineDims[$typeId] ?? null) === (int) $value) {
+                    unset($lineDims[$typeId]);
+                }
             }
         }
         foreach ($docDims as $typeId => $valueId) {

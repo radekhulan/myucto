@@ -6308,6 +6308,11 @@ final class PostingService
         );
     }
 
+    /**
+     * Datum přímého zápisu zdroje, ze kterého se sestavuje předpis. Zápisy vlastněné skupinou se
+     * záměrně nepočítají: převzatý doklad bez přímého zápisu se sestavuje k datu dokladu, dimenze
+     * a skutečné účty skupiny čte {@see DocumentPostingGroup}.
+     */
     public function sourcePostingDate(int $supplierId, string $sourceType, int $sourceId, bool $currentRead = false): ?string
     {
         $stmt = $this->db->pdo()->prepare(
@@ -6352,11 +6357,12 @@ final class PostingService
         if ($mapTargets === []) {
             return $identity;
         }
-        $entryDate = $this->sourcePostingDate($supplierId, $sourceType, $sourceId);
-        if ($entryDate === null) {
+        $entries = (new DocumentPostingGroup($this->db))->active($supplierId, $sourceType, $sourceId);
+        if ($entries === []) {
             return $identity;
         }
-        $posted = $this->postedAccountAmounts($supplierId, $sourceType, $sourceId);
+        $entryDate = max(array_map(static fn (array $entry): string => (string) $entry['entry_date'], $entries));
+        $posted = $this->postedAccountAmounts($supplierId, array_map(static fn (array $entry): int => (int) $entry['id'], $entries));
         $accounts = $mapRepo->accounts($supplierId, $entryDate);
         $codeMap = $this->accounts->codeToIdMap($supplierId, $entryDate);
         $single = $this->singleAnalyticMap($supplierId, $entryDate);
@@ -6442,19 +6448,19 @@ final class PostingService
      * Obrat živých zápisů dokladu po účtech (absolutní hodnota) — podklad pro časové
      * rozlišení účtotvorné dimenze.
      *
+     * @param non-empty-list<int> $entryIds
      * @return array<int,float> id účtu => částka
      */
-    private function postedAccountAmounts(int $supplierId, string $sourceType, int $sourceId): array
+    private function postedAccountAmounts(int $supplierId, array $entryIds): array
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT l.account_id, ABS(SUM(l.signed_amount)) AS amount
                FROM journal_entry_lines l
                JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
-              WHERE e.supplier_id = ? AND e.source_type = ? AND e.source_id = ?
-                AND e.reversed_by IS NULL AND e.posted_at IS NOT NULL
+              WHERE e.supplier_id = ? AND e.id IN (' . implode(',', array_fill(0, count($entryIds), '?')) . ')
               GROUP BY l.account_id'
         );
-        $stmt->execute([$supplierId, $sourceType, $sourceId]);
+        $stmt->execute([$supplierId, ...$entryIds]);
         $out = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $out[(int) $r['account_id']] = round((float) $r['amount'], 2);

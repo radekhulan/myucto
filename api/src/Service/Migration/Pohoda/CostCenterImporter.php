@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Migration\Pohoda;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\CostCenterRepository;
 use MyInvoice\Repository\DimensionRepository;
+use MyInvoice\Service\Accounting\DocumentPostingGroup;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
 
 /**
@@ -88,16 +89,19 @@ final class CostCenterImporter
             (supplier_id, doc_type, doc_id, item_no, dimension_type_id, dimension_value_id) VALUES (?, ?, ?, 0, ?, ?)');
         $periodFilter = implode(',', array_fill(0, count($periodIds), '?'));
         // STRAIGHT_JOIN jako u Money S3: čerstvě naplněné tabulky nemají statistiky.
-        $rows = $pdo->prepare("SELECT je.source_id, MIN(jd.dimension_value_id) AS value_id
-              FROM journal_entries je
+        // Zápisy dokladu včetně skupiny zaúčtování: zdroj nese jen první z nich. Shodu musí mít všechny,
+        // i ty z jiného období; převáděné období jen vybírá doklady.
+        $sql = static fn (string $sourceType): string => "SELECT de.doc_id AS source_id, MIN(jd.dimension_value_id) AS value_id
+              FROM (" . DocumentPostingGroup::sourceEntriesSql($sourceType, $supplierId) . ") de
+              STRAIGHT_JOIN journal_entries je ON je.id = de.entry_id AND je.supplier_id = ?
               STRAIGHT_JOIN journal_entry_lines jel ON jel.entry_id = je.id AND jel.supplier_id = je.supplier_id
               STRAIGHT_JOIN journal_entry_line_dimensions jd ON jd.line_id = jel.id
-             WHERE je.supplier_id = ? AND je.source_type = ? AND je.source_id IS NOT NULL AND jd.dimension_type_id = ?
-               AND je.period_id IN ({$periodFilter})
-             GROUP BY je.source_id
-            HAVING COUNT(DISTINCT jd.dimension_value_id) = 1");
+             WHERE jd.dimension_type_id = ?
+             GROUP BY de.doc_id
+            HAVING COUNT(DISTINCT jd.dimension_value_id) = 1 AND MAX(je.period_id IN ({$periodFilter})) = 1";
         foreach (self::DOCUMENT_SOURCES as $sourceType => $docType) {
-            $rows->execute([$supplierId, $sourceType, $typeId, ...$periodIds]);
+            $rows = $pdo->prepare($sql($sourceType));
+            $rows->execute([$supplierId, $typeId, ...$periodIds]);
             foreach ($rows->fetchAll(\PDO::FETCH_ASSOC) as $row) {
                 $insert->execute([$supplierId, $docType, (int) $row['source_id'], $typeId, (int) $row['value_id']]);
             }

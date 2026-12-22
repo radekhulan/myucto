@@ -131,6 +131,13 @@ zápisu do účetnictví.
 > [!WARNING]
 > U zápisu z dokladu platí doklad. Další změna dimenzí dokladu ruční úpravu řádků přepíše.
 
+**Faktura převzatá z jiného účetního programu:** původní program ji mohl zaúčtovat
+i několika zápisy (například každou položku zvlášť). Dimenze dokladu se promítnou
+do všech. Řádky si přitom ponechají převzaté dimenze typů, které na dokladu
+nevyplníte (třeba činnost). Hodnotu, kterou na dokladu změníte nebo odeberete,
+změna přepíše i na řádcích. Leží-li kterýkoli ze zápisů v uzavřeném nebo zamčeném
+období, dimenze dokladu změnit nejde.
+
 ## 114.5 Krok za krokem: nastavit výchozí dimenze klienta a zakázky
 
 1. Otevřete formulář klienta nebo zakázky.

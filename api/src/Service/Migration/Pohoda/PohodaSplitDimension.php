@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Migration\Pohoda;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\DimensionRepository;
 use MyInvoice\Service\Accounting\AccountingPeriodStatus;
+use MyInvoice\Service\Accounting\DocumentPostingGroup;
 use MyInvoice\Service\Accounting\Dimension\DimensionException;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 
@@ -326,26 +327,28 @@ final class PohodaSplitDimension
     {
         $pdo = $this->db->pdo();
         // STRAIGHT_JOIN jako u středisek: čerstvě naplněné tabulky nemají statistiky.
-        $rows = $pdo->prepare("SELECT x.source_id, x.value_id, x.entries
-              FROM (SELECT je.source_id, MIN(jd.dimension_value_id) AS value_id, GROUP_CONCAT(DISTINCT je.id) AS entries
-                      FROM journal_entries je
-                      STRAIGHT_JOIN journal_entry_lines jel ON jel.entry_id = je.id AND jel.supplier_id = je.supplier_id
-                      STRAIGHT_JOIN journal_entry_line_dimensions jd ON jd.line_id = jel.id
-                     WHERE je.supplier_id = ? AND je.source_type = ? AND je.source_id IS NOT NULL AND jd.dimension_type_id = ?
-                     GROUP BY je.source_id
+        // Zápisy dokladu včetně skupiny zaúčtování: zdroj nese jen první z nich. `entries` jsou všechny,
+        // i bez hodnoty typu, aby hlavičku nedostal doklad, jehož část leží v uzavřeném období.
+        $sql = static fn (string $sourceType): string => "SELECT x.source_id, x.value_id, x.entries
+              FROM (SELECT de.doc_id AS source_id, MIN(jd.dimension_value_id) AS value_id, GROUP_CONCAT(DISTINCT de.entry_id) AS entries
+                      FROM (" . DocumentPostingGroup::sourceEntriesSql($sourceType, $ctx->supplierId) . ") de
+                      STRAIGHT_JOIN journal_entry_lines jel ON jel.entry_id = de.entry_id AND jel.supplier_id = ?
+                      LEFT JOIN journal_entry_line_dimensions jd ON jd.line_id = jel.id AND jd.dimension_type_id = ?
+                     GROUP BY de.doc_id
                     HAVING COUNT(DISTINCT jd.dimension_value_id) = 1) x
              WHERE NOT EXISTS (SELECT 1 FROM document_dimensions dd
                                 WHERE dd.supplier_id = ? AND dd.doc_type = ? AND dd.doc_id = x.source_id
                                   AND dd.item_no = 0 AND dd.dimension_type_id = ?)
                AND NOT EXISTS (SELECT 1 FROM document_dimension_splits ds
                                 WHERE ds.supplier_id = ? AND ds.doc_type = ? AND ds.doc_id = x.source_id
-                                  AND ds.item_no = 0 AND ds.dimension_type_id = ?)");
+                                  AND ds.item_no = 0 AND ds.dimension_type_id = ?)";
         $insert = $pdo->prepare("INSERT IGNORE INTO document_dimensions
             (supplier_id, doc_type, doc_id, item_no, dimension_type_id, dimension_value_id, assignment_origin, assignment_origin_ref)
             VALUES (?, ?, ?, 0, ?, ?, 'explicit', 'pohoda_import')");
         $headers = [];
         foreach (self::JOURNAL_DOCUMENTS as $sourceType => $docType) {
-            $rows->execute([$ctx->supplierId, $sourceType, $typeId, $ctx->supplierId, $docType, $typeId, $ctx->supplierId, $docType, $typeId]);
+            $rows = $pdo->prepare($sql($sourceType));
+            $rows->execute([$ctx->supplierId, $typeId, $ctx->supplierId, $docType, $typeId, $ctx->supplierId, $docType, $typeId]);
             $candidates = $rows->fetchAll(\PDO::FETCH_ASSOC);
             if ($candidates === []) {
                 continue;
@@ -415,8 +418,9 @@ final class PohodaSplitDimension
         $dates = [];
         foreach (array_chunk($docIds, self::BATCH) as $chunk) {
             $marks = implode(',', array_fill(0, count($chunk), '?'));
-            $stmt = $pdo->prepare("SELECT id, source_id FROM journal_entries WHERE supplier_id = ? AND source_type = ? AND source_id IN ({$marks})");
-            $stmt->execute([$supplierId, $docType, ...$chunk]);
+            $stmt = $pdo->prepare("SELECT id, source_id FROM journal_entries WHERE supplier_id = ? AND source_type = ? AND source_id IN ({$marks})
+                UNION SELECT entry_id, doc_id FROM journal_document_postings WHERE supplier_id = ? AND doc_type = ? AND doc_id IN ({$marks})");
+            $stmt->execute([$supplierId, $docType, ...$chunk, $supplierId, $docType, ...$chunk]);
             foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
                 $entries[(int) $row['source_id']][] = (int) $row['id'];
             }

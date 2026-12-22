@@ -670,7 +670,7 @@ final class DimensionService
         $sourceKeys = array_fill_keys(array_map(static fn (array $source): string => $source[0] . ':' . $source[1], $sources), true);
         $dates = [];
         foreach ($lockedEntries as $entry) {
-            if ($entry['reversed_by'] === null && isset($sourceKeys[$entry['source_type'] . ':' . $entry['source_id']])) $dates[(string) $entry['entry_date']] = (string) $entry['entry_date'];
+            if ($entry['reversed_by'] === null && isset($sourceKeys[$entry['posting_source']])) $dates[(string) $entry['entry_date']] = (string) $entry['entry_date'];
         }
         if ($dates === []) $dates = [$context['date']];
         $changed = $normHeader != $current['header'] || $normItems != $current['items'] || $normSplits != $currentSplits;
@@ -702,12 +702,18 @@ final class DimensionService
         foreach ($currentSplits[0] ?? [] as $typeId => $_) {
             $released[$typeId] = null;
         }
+        // Faktura: `$released` se uplatní jen na převzatém zaúčtování, které typy mimo doklad zachovává
+        // (vlastní zápis dostává celou sadu dokladu). Uvolní se i hodnoty položek, ale jen u typů, které
+        // toto uložení změnilo: řádek smí nést hodnotu, kterou doklad určuje jen některé položce.
+        $releasedOwn = in_array($docType, ['invoice', 'purchase_invoice'], true)
+            ? self::releasedValues([0 => $current['header']] + $current['items'], $currentSplits, [0 => $normHeader] + $normItems, $normSplits)
+            : $released;
         $restamp = ['lines' => 0, 'needs_repost' => false, 'account_change' => false, 'locked' => false];
         foreach ($sources as [$source, $sourceId]) {
             $previousHeader = $docType === 'purchase_invoice' && $source === 'purchase_invoice'
                 && $sourceId === $docId && $normItems == $current['items'] && $normSplits == $currentSplits
                 ? $current['header'] : null;
-            $one = $this->posting->restampDimensions($supplierId, $source, $sourceId, false, $released, previousHeader: $previousHeader);
+            $one = $this->posting->restampDimensions($supplierId, $source, $sourceId, false, $releasedOwn, previousHeader: $previousHeader);
             $restamp['lines'] += $one['lines'];
             $restamp['needs_repost'] = $restamp['needs_repost'] || $one['needs_repost'];
             $restamp['account_change'] = $restamp['account_change'] || !empty($one['account_change']);
@@ -737,12 +743,49 @@ final class DimensionService
     }
 
     /**
+     * Hodnoty (a rozpady = null) typů, jejichž přiřazení na dokladu se uložením změnilo, ve tvaru
+     * `$released` pro {@see DimensionStamper::keepLineTypes()}.
+     *
+     * @param array<int,array<int,int>> $before pořadí položky (0 = hlavička) => typ => hodnota
+     * @param array<int,array<int,array<int,float>>> $beforeSplits
+     * @param array<int,array<int,int>> $after
+     * @param array<int,array<int,array<int,float>>> $afterSplits
+     * @return array<int,list<?int>>
+     */
+    private static function releasedValues(array $before, array $beforeSplits, array $after, array $afterSplits): array
+    {
+        $out = [];
+        foreach ($before as $no => $dims) {
+            foreach ($dims as $typeId => $valueId) {
+                $out[$typeId][] = (int) $valueId;
+            }
+        }
+        foreach ($beforeSplits as $byType) {
+            foreach ($byType as $typeId => $_) {
+                $out[$typeId][] = null;
+            }
+        }
+        $ofType = static function (int $typeId, array $values, array $splits): array {
+            $byItem = array_filter(array_map(static fn (array $dims): ?int => $dims[$typeId] ?? null, $values), static fn (?int $v): bool => $v !== null);
+            $splitByItem = array_filter(array_map(static fn (array $byType): array => $byType[$typeId] ?? [], $splits));
+            ksort($byItem);
+            ksort($splitByItem);
+            return [$byItem, $splitByItem];
+        };
+        return array_filter($out, static fn (int $typeId): bool
+            => $ofType($typeId, $before, $beforeSplits) != $ofType($typeId, $after, $afterSplits), ARRAY_FILTER_USE_KEY);
+    }
+
+    /**
      * Zápisy jiných dokladů, které dimenze dokladu přebírají, a proto se s jeho změnou
      * přerazítkují:
      *   • faktura: bankovní a pokladní úhrady (dosavadní chování, přepíšou celou sadu),
      *     zápočty proti účtu a vzájemné zápočty (ruční typy řádků zůstanou),
      *   • přijatá faktura navíc karty majetku, které z ní vznikly a vlastní dimenze nemají,
      *   • ostatní pohledávka / závazek: jejich bankovní a pokladní úhrady.
+     *
+     * Vracejí se jen zdroje bez skupiny zaúčtování (banka, pokladna, zápočty, majetek), takže jejich
+     * zápisy určuje přímo source_id; skupinu mají jen faktury ({@see DocumentPostingGroup}).
      *
      * @return list<array{0:string, 1:int, 2:bool}> zdroj, id, zachovat ruční typy řádků
      */
@@ -903,22 +946,18 @@ final class DimensionService
     public function postedOutsideOpenPeriod(int $supplierId, string $sourceType, int $docId): bool
     {
         $pdo = $this->db->pdo();
+        $entryIds = array_keys((new DocumentPostingGroup($this->db))->sourceEntries($supplierId, $sourceType, $docId, liveOnly: true));
+        if ($entryIds === []) {
+            return false;
+        }
         $stmt = $pdo->prepare(
             'SELECT je.entry_date, ap.status
                FROM journal_entries je
                LEFT JOIN accounting_periods ap ON ap.id = je.period_id AND ap.supplier_id = je.supplier_id
-              WHERE je.supplier_id = ? AND je.source_type = ? AND je.source_id = ? AND je.reversed_by IS NULL'
+              WHERE je.supplier_id = ? AND je.id IN (' . implode(',', array_fill(0, count($entryIds), '?')) . ')'
         );
-        $stmt->execute([$supplierId, $sourceType, $docId]);
+        $stmt->execute([$supplierId, ...$entryIds]);
         $entries = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        foreach ((new DocumentPostingGroup($this->db))->active($supplierId, $sourceType, $docId) as $owned) {
-            if ((bool) $owned['grouped']) {
-                $entries[] = ['entry_date' => $owned['entry_date'], 'status' => $owned['period_status']];
-            }
-        }
-        if ($entries === []) {
-            return false;
-        }
         $lock = $pdo->prepare('SELECT locked_until FROM accounting_supplier_settings WHERE supplier_id = ?');
         $lock->execute([$supplierId]);
         $lockedUntil = $lock->fetchColumn();
@@ -941,7 +980,7 @@ final class DimensionService
     }
 
     /**
-     * Řádky živých (nestornovaných) zápisů dokladu i s dimenzemi.
+     * Řádky živých (nestornovaných) zápisů dokladu i s dimenzemi, včetně zápisů skupiny zaúčtování.
      *
      * @return list<array{id:int, entry_id:int, account_code:?string, account_name:?string, side:string, amount:float, is_red_storno:bool, dimensions:array<int,int>}>
      */
@@ -950,15 +989,19 @@ final class DimensionService
         if ($sourceType === null) {
             return [];
         }
+        $entryIds = array_keys((new DocumentPostingGroup($this->db))->sourceEntries($supplierId, $sourceType, $docId, liveOnly: true));
+        if ($entryIds === []) {
+            return [];
+        }
         $stmt = $this->db->pdo()->prepare(
             'SELECT l.id, l.entry_id, a.account_code, a.name AS account_name, l.side, l.amount, l.is_red_storno
                FROM journal_entries je
                JOIN journal_entry_lines l ON l.entry_id = je.id AND l.supplier_id = je.supplier_id
                LEFT JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = je.supplier_id
-              WHERE je.supplier_id = ? AND je.source_type = ? AND je.source_id = ? AND je.reversed_by IS NULL
+              WHERE je.supplier_id = ? AND je.id IN (' . implode(',', array_fill(0, count($entryIds), '?')) . ')
               ORDER BY je.id, l.line_no, l.id'
         );
-        $stmt->execute([$supplierId, $sourceType, $docId]);
+        $stmt->execute([$supplierId, ...$entryIds]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $dims = $this->assignments->lineDimensions($supplierId, array_map(static fn (array $r): int => (int) $r['id'], $rows));
         return array_map(static fn (array $r): array => [
@@ -1137,7 +1180,10 @@ final class DimensionService
             $sourceType = self::DOCUMENTS[$docType][1];
             $this->assertBulkMutable($supplierId, [[$sourceType, $docId]]);
             $before = $this->documentSnapshot($supplierId, $docType, $docId);
-            if (self::snapshotFingerprint($before) !== $expected) {
+            // Akce provedená dřív, než snímek obsahoval zápisy skupiny zaúčtování, má otisk bez jejich
+            // řádků; vrátit jde dál. Běh nanečisto starý tvar neuznává: tyto řádky uživateli neukázal.
+            if (self::snapshotFingerprint($before) !== $expected
+                && self::snapshotFingerprint($this->documentSnapshot($supplierId, $docType, $docId, false)) !== $expected) {
                 throw new DimensionException('changed_after_apply', 'Dimenze dokladu se od hromadné změny znovu změnily.', 409);
             }
             $cascadeBefore = $this->cascadeLineSnapshot($supplierId, $docType, $docId);
@@ -1344,7 +1390,13 @@ final class DimensionService
         return $out;
     }
 
-    private function documentSnapshot(int $supplierId, string $docType, int $docId): array
+    /**
+     * Stav dokladu pro hromadnou akci: hlavička, položky a řádky všech živých zápisů dokladu.
+     * `$withOwned` false = bez zápisů, které doklad jen vlastní ve skupině zaúčtování (otisk starších akcí).
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function documentSnapshot(int $supplierId, string $docType, int $docId, bool $withOwned = true): array
     {
         $dims = $this->assignments->documentDimensions($supplierId, $docType, $docId, true);
         $splits = $this->assignments->documentSplits($supplierId, $docType, $docId, true);
@@ -1355,13 +1407,17 @@ final class DimensionService
             $rows[] = self::snapshotRow('item', (int) $no, null, $dims['items'][$no] ?? [], $splits[$no] ?? []);
         }
         foreach ($this->postingSources($supplierId, $docType, $docId) as [$sourceType, $sourceId]) {
+            $entries = (new DocumentPostingGroup($this->db))->sourceEntries($supplierId, $sourceType, $sourceId, liveOnly: true);
+            $entryIds = array_keys($withOwned ? $entries : array_filter($entries, static fn (array $e): bool => !$e['owned']));
+            if ($entryIds === []) {
+                continue;
+            }
             $stmt = $this->db->pdo()->prepare(
-                'SELECT l.id FROM journal_entries je
-                   JOIN journal_entry_lines l ON l.entry_id = je.id AND l.supplier_id = je.supplier_id
-                  WHERE je.supplier_id = ? AND je.source_type = ? AND je.source_id = ? AND je.reversed_by IS NULL
-                  ORDER BY je.id, l.line_no, l.id'
+                'SELECT l.id FROM journal_entry_lines l
+                  WHERE l.supplier_id = ? AND l.entry_id IN (' . implode(',', array_fill(0, count($entryIds), '?')) . ')
+                  ORDER BY l.entry_id, l.line_no, l.id'
             );
-            $stmt->execute([$supplierId, $sourceType, $sourceId]);
+            $stmt->execute([$supplierId, ...$entryIds]);
             array_push($rows, ...$this->lineSnapshotRows($supplierId, array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN))));
         }
         return $rows;
