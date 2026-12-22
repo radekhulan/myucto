@@ -39,6 +39,8 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
 {
     use IsolatedSupplierTrait;
 
+    private const SOURCES_INCOMPLETE = 'Některé účetní řádky nejdou použít pro daňové posouzení: jejich členění je neúplné, chybné nebo nedoložené, nebo je zápis nejednoznačný. Které to jsou a jak je opravit, ukáže Zjištění podkladů v daňovém posouzení období.';
+
     private \DI\Container $container;
     private Connection $db;
     private PDO $pdo;
@@ -666,12 +668,25 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
             $this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoDataProvider::class)->gather($this->supplier, $this->year);
             self::fail('DPPO 504 accepted incomplete sources.');
         } catch (TaxReturnException $e) {
-            self::assertSame('nonprofit_dppo_sources_incomplete', $e->errorCode);
+            self::assertSame(['nonprofit_dppo_sources_incomplete', 422, self::SOURCES_INCOMPLETE], [$e->errorCode, $e->httpStatus, $e->getMessage()]);
         }
         $caps = $this->readiness();
         self::assertSame('failed', $caps['readiness_steps'][0]['status']);
-        self::assertSame('nonprofit_dppo_sources_incomplete', $caps['readiness_steps'][0]['code']);
+        self::assertSame(['nonprofit_dppo_sources_incomplete', self::SOURCES_INCOMPLETE],
+            [$caps['readiness_steps'][0]['code'], $caps['readiness_steps'][0]['message']]);
         self::assertSame('ok', $caps['readiness_steps'][1]['status']);
+        // Hlášky v odpovědi 200 (připravenost, náhled daně v uzávěrce) jsou v jazyce uživatele jako chybové odpovědi.
+        $english = \MyInvoice\I18n\ErrorCatalog::lookup(self::SOURCES_INCOMPLETE, 'en');
+        \MyInvoice\I18n\Locale::set('en');
+        try {
+            $caps = $this->readiness();
+            [$status, $preview] = $this->http('GET', '/periods/' . $this->period . '/closing/income-tax-preview');
+        } finally {
+            \MyInvoice\I18n\Locale::set('cs');
+        }
+        self::assertSame($english, $caps['readiness_steps'][0]['message']);
+        self::assertStringStartsWith('The company administrator must accept', (string) $caps['operations']['finalize']['message']);
+        self::assertSame([200, $english], [$status, $preview['suggested_unavailable']['message'] ?? null], json_encode($preview));
     }
 
     private function readiness(): array
@@ -679,6 +694,58 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         [$status, $body] = $this->http('POST', '/periods/' . $this->period . '/nonprofit-legal-profile/readiness');
         self::assertSame(200, $status, json_encode($body));
         return $body['capabilities'];
+    }
+
+    /**
+     * Řádek bez členění zaúčtovaný po potvrzení stránkovaného posouzení: nové potvrzení by neprošlo, DPPO, uzávěrka
+     * i úspora proto shodně žádají opravu podkladů. Po doplnění členění zbývá jen nové potvrzení.
+     */
+    public function testUnclassifiedCostAfterPagedConfirmationIsReportedAsIncompleteSources(): void
+    {
+        $this->pagedReferenceYearFinal();
+        $next = $this->nextPeriodPaged();
+        $entry = $this->entry('N-02', ($this->year + 1) . '-03-01', [['518', 'debit', '10.00'], ['221', 'credit', '10.00']], $next['period']);
+        $gather = function (): array {
+            try {
+                $this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoDataProvider::class)->gather($this->supplier, $this->year + 1);
+            } catch (TaxReturnException $e) {
+                return [$e->errorCode, $e->httpStatus, $e->getMessage()];
+            }
+            return [];
+        };
+        self::assertSame(['nonprofit_dppo_sources_incomplete', 422, self::SOURCES_INCOMPLETE], $gather());
+        $preview = $this->container->get(\MyInvoice\Service\Accounting\Closing\ClosingService::class)->incomeTaxPreview($this->supplier, $next['period']);
+        self::assertSame('nonprofit_dppo_sources_incomplete', $preview['suggested_unavailable']['code'] ?? null, json_encode($preview));
+        $check = fn (): array => array_column($this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentGuard::class)
+            ->closingCheck($this->supplier, $next['period'], true)['findings'], 'code');
+        self::assertSame(['sources_incomplete', 'assessment_stale'], $check());
+        $savings = new NonprofitTaxSavingsService($this->db);
+        $source = $savings->context($this->supplier)['sources'][0];
+        self::assertSame(['ready' => false, 'code' => 'nonprofit_dppo_sources_incomplete', 'message' => self::SOURCES_INCOMPLETE,
+            'sources_period' => ['id' => $next['period'], 'starts_on' => ($this->year + 1) . '-01-01', 'ends_on' => ($this->year + 1) . '-12-31']], $source['eligibility']);
+        try {
+            $this->useSaving($savings, $source, $next['line'], '100', 'tj-incomplete-use');
+            self::fail('Tax saving use accepted incomplete sources.');
+        } catch (TaxReturnException $e) {
+            self::assertSame(['nonprofit_dppo_sources_incomplete', 422], [$e->errorCode, $e->httpStatus]);
+        }
+
+        foreach (['activity' => $this->catalog['activity']['values']['main'], 'activity_kind' => $this->kinds['sport'],
+            'tax_regime' => $this->catalog['tax_regime']['values']['subject']] as $type => $value) {
+            $this->pdo->prepare("INSERT INTO journal_entry_line_dimensions(supplier_id,line_id,dimension_type_id,dimension_value_id,assignment_origin)
+                SELECT supplier_id,id,?,?,'explicit' FROM journal_entry_lines WHERE supplier_id=? AND entry_id=? AND side='debit'")
+                ->execute([$this->catalog[$type]['id'], $value, $this->supplier, $entry]);
+        }
+        self::assertSame(['nonprofit_dppo_j6_receipt_invalid', 409], array_slice($gather(), 0, 2));
+        self::assertSame(['assessment_stale'], $check());
+        $eligibility = $savings->context($this->supplier)['sources'][0]['eligibility'];
+        self::assertSame('nonprofit_dppo_j6_receipt_invalid', $eligibility['code']);
+        self::assertArrayNotHasKey('sources_period', $eligibility);
+
+        // Řádek k opravě v období vzniku úspory: karta ukáže na něj, ne na následující období.
+        $this->entry('O-97', $this->year . '-06-01', [['518', 'debit', '10.00'], ['221', 'credit', '10.00']]);
+        $eligibility = $savings->context($this->supplier)['sources'][0]['eligibility'];
+        self::assertSame(['nonprofit_dppo_sources_incomplete', $this->period], [$eligibility['code'], $eligibility['sources_period']['id'] ?? null]);
     }
 
     public function testBalanceSheetEntriesDoNotStaleConfirmedAssessment(): void
@@ -865,6 +932,18 @@ final class NonprofitReferenceAssociationEndToEndTest extends TestCase
         $context = $savings->context($this->supplier)['sources'][0];
         self::assertNull($context['next_period_missing_from']);
         self::assertSame($short, $context['next_period']['id']);
+        $locale = \MyInvoice\I18n\Locale::current();
+        \MyInvoice\I18n\Locale::set('en');
+        try {
+            [$status, $body] = $this->http('GET', '/nonprofit-tax-savings');
+        } finally {
+            \MyInvoice\I18n\Locale::set($locale);
+        }
+        self::assertSame(200, $status, json_encode($body));
+        self::assertSame($context['eligibility']['code'], $body['sources'][0]['eligibility']['code']);
+        self::assertNotSame('', (string) $context['eligibility']['message']);
+        self::assertSame(\MyInvoice\I18n\ErrorCatalog::lookup($context['eligibility']['message'], 'en'), $body['sources'][0]['eligibility']['message']);
+        self::assertNotSame($context['eligibility']['message'], $body['sources'][0]['eligibility']['message']);
     }
 
     /** @return array<string,array{0:bool,1:list<string>,2:string}> */

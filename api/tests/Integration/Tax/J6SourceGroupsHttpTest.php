@@ -522,6 +522,8 @@ final class J6SourceGroupsHttpTest extends TestCase
         [$status, $body] = $this->check($path, $revision, $revenue, $membership, null, array_column($this->rows($path, $revenue, true), 'source_id'));
         self::assertSame([409, 'nonprofit_tax_sources_incomplete', 'nonprofit_tax_sources_incomplete'], [$status, $body['error']['code'] ?? null,
             $this->http('GET', $path)[1]['capabilities']['actions']['group']['code'] ?? null], json_encode($body));
+        self::assertSame('Podklady zachycené v konceptu obsahují řádky, které nejdou použít pro daňové posouzení: jejich členění je neúplné, chybné nebo nedoložené, nebo je zápis nejednoznačný. Opravte je podle části Zjištění podkladů a koncept obnovte. Pokud už podklady žádná zjištění nemají, stačí koncept obnovit.',
+            $body['error']['message'] ?? null);
         // Druhá linie obrany pod podmínkami režimu: řádek se zjištěním (výjimka skupiny) do skupinové dávky nejde ani při
         // přímém volání ověření (kdyby se podmínka úplného podkladu jednou zúžila).
         $queries = $this->container->get(J6AssessmentDraftQueryService::class);
@@ -535,6 +537,11 @@ final class J6SourceGroupsHttpTest extends TestCase
         } catch (NonprofitTaxAssessmentException $error) {
             self::assertSame([422, 'nonprofit_tax_group_rows_invalid'], [$error->httpStatus, $error->errorCode]);
         }
+        // Náhled: v otevřeném období rada obnovit koncept, v uzamčeném obnovit nejde.
+        $preview = fn (): ?string => $this->http('GET', $path)[1]['capabilities']['actions']['preview']['code'] ?? null;
+        self::assertSame('nonprofit_tax_sources_incomplete', $preview());
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->period]);
+        self::assertSame('nonprofit_tax_period_locked', $preview());
     }
 
     /**

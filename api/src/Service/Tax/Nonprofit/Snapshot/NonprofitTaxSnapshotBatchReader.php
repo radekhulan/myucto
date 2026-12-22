@@ -147,10 +147,11 @@ final class NonprofitTaxSnapshotBatchReader
             $fundEntries[(int) $row['entry_id']]['opening_balance'] ?? false, $fundEntries[(int) $row['entry_id']]['profit_loss'] ?? false);
         // Složený zápis bez dvojic, kde kredit fondu stojí proti debetu 648 nebo třídy 9 i jinému debetu, nejde
         // jednoznačně rozdělit na přijetí a převod: nic se nehádá, zápis se musí stornovat a zaúčtovat znovu rozdělený
-        // nebo s očíslovanými dvojicemi. Stornovaný zápis už nic nepřináší (storno přijetím také není).
+        // nebo s očíslovanými dvojicemi. Stornovaný zápis už nic nepřináší a jeho storno (smíšený úbytek v zrcadle vypadá
+        // jako nejednoznačný kredit) jen ruší původní pohyby, proto zjištění nemá ani jeden.
         $fundFindings = [];
         foreach ($fundGifts ? $scanned : [] as $row) {
-            if ($row['side'] === 'credit' && $row['reversed_by'] === null && str_starts_with($row['account_code'], $fund)
+            if ($row['side'] === 'credit' && $row['reversed_by'] === null && !isset($reversals[(int) $row['entry_id']]) && str_starts_with($row['account_code'], $fund)
                 && !in_array($row['source_type'], self::NON_RECEIPT_ORIGINS, true) && !$opening($row)
                 && self::ambiguousCredit($fundEntries[(int) $row['entry_id']] ?? [], $row['pair_no'])) {
                 $fundFindings[] = ['line_id' => (int) $row['id'], 'code' => 'fund_entry_ambiguous'];

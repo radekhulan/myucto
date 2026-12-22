@@ -74,6 +74,18 @@ final class J6SourceRules
         return self::atLeast($rules, self::CANCELLED_ALLOCATIONS);
     }
 
+    /**
+     * Zjištění legacy snímku bez řádků fondu, které tato cesta jen neumí posoudit (`fund_*_requires_paged`): členění
+     * jim nechybí a Zjištění podkladů je neukáže.
+     *
+     * @param list<array{line_id:int, code:string}> $findings
+     * @return list<array{line_id:int, code:string}>
+     */
+    public static function withoutUnsupportedFund(array $findings): array
+    {
+        return array_values(array_filter($findings, static fn (array $finding): bool => !str_starts_with($finding['code'], 'fund_')));
+    }
+
     /** Obsahuje verze `$rules` pravidla verze `$version`? */
     public static function atLeast(string $rules, string $version): bool
     {

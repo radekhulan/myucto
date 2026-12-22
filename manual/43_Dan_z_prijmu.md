@@ -1183,7 +1183,8 @@ tlačítkem **Ověřit připravenost výpočtu**. Obrazovka pak v části **Při
 výpočtu** ukáže samostatně čtyři kroky se stavem a důvodem:
 
 - **Podklady a daňové posouzení:** podklady bez zjištění a aktuální potvrzené
-  posouzení. Odkaz vede do daňového posouzení období.
+  posouzení. Odkaz vede do daňového posouzení období. Přibude-li po potvrzení řádek bez
+  úplného členění, krok žádá nejdřív opravu podkladů, nové potvrzení by s nimi neprošlo.
 - **Právní profil:** potvrzený profil vybraného období.
 - **Shoda profilu s posouzením:** postavení v posouzení odpovídá právnímu profilu.
   Krok ukáže také revizi profilu připnutou potvrzeným posouzením a aktuální revizi;
@@ -1197,6 +1198,27 @@ výpočtu** ukáže samostatně čtyři kroky se stavem a důvodem:
   počátečními stavy prvního roku jde rozhodnout rovnou. Výsledek z převodu z vyhlášky 500 se
   rozhoduje v detailu převodu. Karta v obou případech ukáže důvod a odkaz. Stejný důvod a odkaz ukáže i obrazovka **Daň z příjmů**.
   Dokud přiznání nejde spočítat, chybí odhad doplatku DPPO i v přehledech a predikcích.
+
+Hláška „Některé účetní řádky nejdou použít pro daňové posouzení“ znamená, že řádkům
+výnosů a nákladů chybí činnost, druh činnosti, daňové zařazení nebo společná alokace,
+členění nemá platný význam, není doložen jeho původ, nebo nesouhlasí se společnou
+alokací. V daňovém posouzení se ukáže i u složeného zápisu fondu, který nejde
+jednoznačně rozdělit. Které řádky to jsou, proč a jak je opravit, ukáže část
+**Zjištění podkladů** v daňovém posouzení období. Rozepsaný koncept posouzení po opravě
+ještě obnovte, pracuje s podklady zachycenými při svém založení nebo poslední obnově.
+
+Když výpočet neziskové organizace zastaví chyba v **Daně → Daň z příjmů**, stránka
+pod hláškou nabídne cestu k opravě: u neúplného členění **Otevřít zjištění podkladů**,
+u nevypořádaného výsledku minulého roku rozhodnutí o výsledku v uzávěrce období,
+u ostatních chyb DPPO neziskové organizace **Otevřít DPPO neziskové organizace**. Jiné
+chyby vysvětlí jen hláška, u nezařazeného účtu s jeho číslem. Vše se otevře ve stejném
+účetním období, jaké máte zvolené v přiznání. Když stránka období zvoleného roku
+nezná, nabídne DPPO neziskové organizace; pokud období roku neexistuje, DPPO upozorní,
+že zobrazuje jiné období. Až období založíte, přepne na něj akce **Obnovit podklady**.
+Když uložení nebo finalizaci zastaví chyba výpočtu, odkaz se otevře v nové záložce
+a rozepsané úpravy přiznání zůstanou na stránce. Pokud ale přiznání mezitím změnil
+někdo jiný, stránka načte jeho aktuální verzi. Odkazy vidí uživatel s přístupem do
+účetnictví, odkaz na rozhodnutí o výsledku uživatel s právem uzavírat období.
 
 Výpočet se zastaví na první chybě; kroky, ke kterým se nedostal, zůstanou
 neověřené. Chybějící právní profil a chybějící potvrzené posouzení se ale ukážou
@@ -1272,6 +1294,8 @@ Daňová úspora vznikne finalizací přiznání, které uplatní snížení zá
 2. Vyberte zaúčtovaný náklad následujícího období. Nabídka obsahuje jen náklady, které
    aktuální potvrzené daňové posouzení tohoto období vede jako způsobilé. Posouzení
    může být v obou formátech, nabídku i dostupnou částku ověřuje server.
+   Má-li období vzniku úspory nebo následující období v podkladech řádky k opravě, obrazovka
+   místo nabídky ukáže důvod, období, kterého se týká, a odkaz na jeho **Zjištění podkladů**.
    U nákladu vedeného v hospodářské činnosti zaškrtněte, že patří k činnosti, kterou
    organizace neprovozuje jako podnikání, a doplňte zdůvodnění. Zákon váže úsporu na
    nepodnikatelskou činnost, ne na účetní hlavní činnost. Potvrzení i zdůvodnění zůstanou

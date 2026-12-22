@@ -122,6 +122,52 @@ final class ErrorCatalogTest extends TestCase
         }
     }
 
+    public function testIncompleteNonprofitSourcesMessageIsBilingual(): void
+    {
+        self::assertSame(
+            'Some accounting lines cannot be used for the tax assessment: their classification is incomplete, invalid or undocumented, or the entry is ambiguous. Source findings in the tax assessment of the period show which lines and how to fix them.',
+            ErrorCatalog::lookup('Některé účetní řádky nejdou použít pro daňové posouzení: jejich členění je neúplné, chybné nebo nedoložené, nebo je zápis nejednoznačný. Které to jsou a jak je opravit, ukáže Zjištění podkladů v daňovém posouzení období.', 'en'),
+        );
+        self::assertSame(
+            'The sources captured in the draft contain lines that cannot be used for the tax assessment: their classification is incomplete, invalid or undocumented, or the entry is ambiguous. Fix them using Source findings and restore the draft. If the sources have no findings any more, just restore the draft.',
+            ErrorCatalog::lookup('Podklady zachycené v konceptu obsahují řádky, které nejdou použít pro daňové posouzení: jejich členění je neúplné, chybné nebo nedoložené, nebo je zápis nejednoznačný. Opravte je podle části Zjištění podkladů a koncept obnovte. Pokud už podklady žádná zjištění nemají, stačí koncept obnovit.', 'en'),
+        );
+        self::assertSame(
+            'The accounting sources contain fund lines (account 911) that this assessment does not support. Assess the period in the line-by-line tax assessment.',
+            ErrorCatalog::lookup('Účetní podklady obsahují řádky fondu (účet 911), které toto posouzení nezná. Posuďte období v daňovém posouzení po řádcích.', 'en'),
+        );
+    }
+
+    /** Hlášky připravenosti DPPO a náhledu daně v uzávěrce: jdou v odpovědi 200 a překládají se v akci. */
+    public function testNonprofitReadinessMessagesHaveEnglishTranslations(): void
+    {
+        $messages = ['Potvrzené posouzení J6 neodpovídá aktuálním účetním podkladům nebo právnímu profilu období. Potvrďte posouzení znovu. V uzavřeném období to jde až po jeho otevření; když už otevřít nejde, opravu řeší dodatečné přiznání připravené mimo tento výpočet.',
+            'Výpočet z účetnictví a uložených údajů přiznání se nezdařil.',
+            'Posouzení J6 tohoto období bylo potvrzeno podle dřívějších pravidel a současným podkladům neodpovídá. Potvrďte posouzení J6 období znovu. V uzavřeném období to jde až po jeho otevření; když už otevřít nejde, opravu řeší dodatečné přiznání připravené mimo tento výpočet.',
+            'Účetní podklady obsahují řádky fondu (účet 911), které posouzení J6 tohoto období nezná. Potvrďte posouzení J6 období znovu. V uzavřeném období to jde až po jeho otevření; když už otevřít nejde, opravu řeší dodatečné přiznání připravené mimo tento výpočet.',
+            'Pro přesnou alokaci ztráty chybějí ověřené konstanty.',
+            'Vypočtený odpočet ztráty nelze celý přiřadit k evidovaným ztrátám. Opravte výši odpočtu nebo doplňte evidenci.',
+            'Přesná alokace ztráty vyžaduje doložený řetězec kalendářních zdaňovacích období. Hospodářská, zkrácená nebo neúplná období tato evidence zatím nerozlišuje.',
+            'Vlastník nebo stav uplatnění daňové ztráty není průkazný. Evidence se nezměnila.',
+            'Předchozí období je posouzené ve stránkovaném formátu. Navazující posouzení potvrďte také stránkovanou cestou.',
+            'Posouzení má příliš mnoho řádků pro jeden výpočet DPPO 504.',
+            'DPPO 504 vyžaduje úplný aktuální a neměnný receipt potvrzeného posouzení J6.',
+            'Náklad má nativní dobropis a vyžaduje průkazné vypořádání před financováním.',
+            'Součet potvrzeného financování převyšuje skutečný náklad po opravách a přímém krytí.',
+            'Dříve potvrzené financování nákladu vyžaduje nové posouzení účetních podkladů.',
+            'Nativní výsledovka 504 neobsahuje řádek 62 výsledku hospodaření před zdaněním.',
+            'Posouzení J6 je ruční (doložená metoda mimo ověřenou metodiku); DPPO 504 ho nepřevezme, ani když postavení odpovídá právnímu profilu.'];
+        $capabilities = new \MyInvoice\Service\Tax\Return\Dppo504CapabilityService();
+        foreach ([['2025-01-01', '2025-12-31'], ['2026-01-01', '2026-12-31'], ['2020-01-01', '2020-12-31'], ['2025-12-31', '2025-01-01']] as [$from, $to]) {
+            foreach (['compute', 'finalize'] as $operation) {
+                $message = $capabilities->capabilities($from, $to)[$operation]['message'];
+                if ($message !== null) $messages[] = $message;
+            }
+        }
+        self::assertGreaterThan(7, count($messages));
+        foreach ($messages as $message) self::assertNotSame($message, ErrorCatalog::lookup($message, 'en'), $message);
+    }
+
     public function testStatement504MessagesAreBilingual(): void
     {
         $messages = [
@@ -131,6 +177,10 @@ final class ErrorCatalogTest extends TestCase
             'Účetní rámec se mění uvnitř vykazovaného období.' => 'Accounting framework changes inside the reporting period.',
             'Účetní období neexistuje.' => 'Accounting period does not exist.',
             'Účet nemá jednoznačné přiřazení k řádku výkazu 504.' => 'An account is not uniquely mapped to the 504 statement.',
+            'Účet nemá jednoznačné přiřazení k řádku výkazu 504: 399' => 'An account is not uniquely mapped to the 504 statement: 399',
+            'Mapování odporuje potvrzenému oddělenému vykázání vlastní metody odložené daně.' => 'The mapping conflicts with the confirmed separate reporting of the entity\'s own deferred tax method.',
+            'Ve výkazu chybí položka pro oddělený rozpis odložené daně.' => 'The statement has no item for the separate deferred tax breakdown.',
+            'Zůstatky a historie odložené daně neodpovídají doložené metodě. Obnovte podklady a zkontrolujte navazující zápisy.' => 'The deferred tax balances and history do not match the documented method. Refresh the source data and check the related entries.',
             'Neplatný rozsah účetního výkazu.' => 'Invalid statement scope.',
             'PDF a XLSX šablony výkazů 504 zatím nejsou k dispozici.' => 'PDF and XLSX templates for 504 statements are not available yet.',
             'Rozpad zaúčtované činnosti nesouhlasí s částkou řádku.' => 'Posted activity allocation does not reconcile.',

@@ -11,6 +11,15 @@ namespace MyInvoice\Service\Tax\Nonprofit;
  */
 final class NonprofitTaxAssessmentException extends \RuntimeException
 {
+    /** Aktuální podklady se zjištěním; stejný text hlásí posouzení J6 i výpočet DPPO 504. */
+    public const MSG_SOURCES_INCOMPLETE = 'Některé účetní řádky nejdou použít pro daňové posouzení: jejich členění je neúplné, chybné nebo nedoložené, nebo je zápis nejednoznačný. Které to jsou a jak je opravit, ukáže Zjištění podkladů v daňovém posouzení období.';
+
+    /** Zjištění v neměnném podkladu konceptu: aktuální podklady už mohou být opravené, koncept se musí obnovit vždy. */
+    public const MSG_DRAFT_SOURCES_INCOMPLETE = 'Podklady zachycené v konceptu obsahují řádky, které nejdou použít pro daňové posouzení: jejich členění je neúplné, chybné nebo nedoložené, nebo je zápis nejednoznačný. Opravte je podle části Zjištění podkladů a koncept obnovte. Pokud už podklady žádná zjištění nemají, stačí koncept obnovit.';
+
+    /** Řádky fondu ve starší cestě posouzení: členění jim nechybí, tato cesta je jen neumí posoudit. */
+    public const MSG_FUND_REQUIRES_PAGED = 'Účetní podklady obsahují řádky fondu (účet 911), které toto posouzení nezná. Posuďte období v daňovém posouzení po řádcích.';
+
     public function __construct(
         public readonly string $errorCode,
         string $message,

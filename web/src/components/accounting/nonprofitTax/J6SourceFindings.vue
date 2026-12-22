@@ -18,6 +18,8 @@ import J6BulkClassification from './J6BulkClassification.vue'
  */
 const props = defineProps<{ supplierId: number; periodId: number; currentHash?: string; autoload?: boolean; bulk?: boolean }>()
 const JOINT_CODES = ['joint_allocation_required', 'joint_dimensions_changed']
+/** Doplnění členění je neopraví: společná alokace má vlastní obrazovku, složený zápis fondu se stornuje a zaúčtuje znovu. */
+const NOT_CLASSIFIABLE = [...JOINT_CODES, 'fund_entry_ambiguous']
 const { t, locale } = useI18n()
 const auth = useAuthStore()
 /** Hromadné členění mění dimenze zápisů: jen s právem zápisu do účetnictví (server to ověří znovu). */
@@ -177,7 +179,7 @@ watch(() => [props.supplierId, props.periodId], () => {
           <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
             <span class="text-neutral-600">{{ t('nonprofitTaxJ6.sourceFindings.lines') }}: {{ group.line_count }}</span>
             <div class="flex flex-wrap gap-2">
-              <button v-if="canClassify && !JOINT_CODES.includes(group.code)" type="button" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="loading" @click="openBulk(group.account_code)">
+              <button v-if="canClassify && !NOT_CLASSIFIABLE.includes(group.code)" type="button" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="loading" @click="openBulk(group.account_code)">
                 <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.clipboardCheck" /></svg>{{ t('nonprofitTaxJ6.bulk.openForAccount') }}
               </button>
               <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading" @click="showLines(group)">
@@ -204,7 +206,7 @@ watch(() => [props.supplierId, props.periodId], () => {
               <td class="px-3 py-2 text-right whitespace-nowrap">{{ group.line_count }}</td>
               <td class="px-3 py-2 text-right">
                 <div class="flex flex-wrap justify-end gap-2">
-                  <button v-if="canClassify && !JOINT_CODES.includes(group.code)" type="button" data-test="source-finding-bulk" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="loading" @click="openBulk(group.account_code)">
+                  <button v-if="canClassify && !NOT_CLASSIFIABLE.includes(group.code)" type="button" data-test="source-finding-bulk" class="whitespace-nowrap" :class="btnOutline('primary')" :disabled="loading" @click="openBulk(group.account_code)">
                     <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.clipboardCheck" /></svg>{{ t('nonprofitTaxJ6.bulk.openForAccount') }}
                   </button>
                   <button type="button" data-test="source-finding-show" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="loading" @click="showLines(group)">

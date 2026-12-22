@@ -7,7 +7,7 @@ use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\Dimension\SystemDimensionCatalog;
 use MyInvoice\Service\Accounting\Reports\StatementNotesService;
-use MyInvoice\Service\Tax\Nonprofit\{NonprofitLegalProfileService,NonprofitTaxAssessmentService,NonprofitDppoDataProvider,NonprofitDppoComputation,NonprofitTaxAssessmentException};
+use MyInvoice\Service\Tax\Nonprofit\{NonprofitLegalProfileService,NonprofitTaxAssessmentService,NonprofitDppoDataProvider,NonprofitDppoComputation};
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoAcceptanceService;
 use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
@@ -139,6 +139,6 @@ final class NonprofitDppoDataProviderTest extends TestCase
     {$this->confirm();$this->expectException(TaxReturnException::class);$this->container->get(NonprofitDppoDataProvider::class)->gather($this->supplier,2026);}
     public function testSameAmountLegalProfileRefreshInvalidatesDppoSourceProof():void
     {
-        $this->profile();$this->confirm();$profile=new NonprofitLegalProfileService($this->db);$a=$profile->read($this->supplier,$this->period)['latest'];$facts=$a['profile'];unset($facts['reduction_band'],$facts['ruleset']);$profile->confirm($this->supplier,$this->period,['expected_revision'=>1,'idempotency_key'=>'legal-refresh','reason'=>'Synthetic refresh','profile'=>$facts],$this->actor);$this->expectException(NonprofitTaxAssessmentException::class);$this->container->get(NonprofitDppoDataProvider::class)->gather($this->supplier,2026);
+        $this->profile();$this->confirm();$profile=new NonprofitLegalProfileService($this->db);$a=$profile->read($this->supplier,$this->period)['latest'];$facts=$a['profile'];unset($facts['reduction_band'],$facts['ruleset']);$profile->confirm($this->supplier,$this->period,['expected_revision'=>1,'idempotency_key'=>'legal-refresh','reason'=>'Synthetic refresh','profile'=>$facts],$this->actor);$this->expectException(TaxReturnException::class);$this->expectExceptionMessage('právnímu profilu');$this->container->get(NonprofitDppoDataProvider::class)->gather($this->supplier,2026);
     }
 }

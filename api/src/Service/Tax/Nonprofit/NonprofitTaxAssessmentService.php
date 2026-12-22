@@ -94,7 +94,10 @@ final class NonprofitTaxAssessmentService
 
     private function calculate(array $snapshot, array $assessment, bool $currentRead = false): array
     {
-        if ($snapshot['findings'] !== []) throw new NonprofitTaxAssessmentException('nonprofit_tax_sources_incomplete', 'Chybí průkazné sémantické členění nebo společná alokace účetních podkladů.');
+        foreach ($snapshot['findings'] as $finding) {
+            if (str_starts_with($finding['code'], 'fund_')) throw new NonprofitTaxAssessmentException('nonprofit_tax_sources_incomplete', NonprofitTaxAssessmentException::MSG_FUND_REQUIRES_PAGED);
+        }
+        if ($snapshot['findings'] !== []) throw new NonprofitTaxAssessmentException('nonprofit_tax_sources_incomplete', NonprofitTaxAssessmentException::MSG_SOURCES_INCOMPLETE);
         $result = $this->calculator->calculate($snapshot, $assessment);
         if ($result['accounting_result_cents'] !== $snapshot['accounting_result_cents']) {
             throw new NonprofitTaxAssessmentException('nonprofit_tax_reconciliation_failed', 'Posouzení nesouhlasí s výsledkem účetního deníku.');

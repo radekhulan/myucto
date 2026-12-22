@@ -224,6 +224,17 @@ describe('J6 source findings', () => {
     expect(api.sourceFindings).toHaveBeenCalledTimes(2)
   })
 
+  it('offers no bulk classification for findings it cannot fix (fund entry, joint allocation)', async () => {
+    api.sourceFindings.mockResolvedValue({ ...summary, groups: [...summary.groups,
+      { account_id: 3, account_code: '911', account_name: 'Synthetic fund', code: 'fund_entry_ambiguous', line_count: 1 },
+      { account_id: 1, account_code: '518', account_name: 'Synthetic services', code: 'joint_dimensions_changed', line_count: 1 }] })
+    const w = render()
+    await w.get('[data-test=source-findings-load]').trigger('click')
+    await flushPromises()
+    expect(w.findAll('[data-test=source-finding-group]').map(row => row.find('[data-test=source-finding-bulk]').exists())).toEqual([true, true, false, false])
+    expect(w.findAll('[data-test=source-finding-show]')).toHaveLength(4)
+  })
+
   it('opens the bulk classification right away from the closing wizard and hides it without write access', async () => {
     const w = mount(J6SourceFindings, { props: { supplierId: 1, periodId: 7, autoload: true, bulk: true }, global: { stubs: { RouterLink, J6BulkClassification: Bulk } } })
     await flushPromises()

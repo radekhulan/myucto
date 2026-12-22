@@ -230,7 +230,8 @@ export interface J6SourceFindingLine extends JournalSourceRef {
   line_no: number
   date: string
   account_code: string
-  kind: 'revenue' | 'expense'
+  /** `fund` = řádek nejednoznačného složeného zápisu fondu, který mezi výnosy ani náklady nepatří. */
+  kind: 'revenue' | 'expense' | 'fund'
   amount_cents: number
   codes: J6FindingCode[]
   source_type: string

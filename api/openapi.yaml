@@ -54144,7 +54144,19 @@ components:
                 format: date
                 nullable: true
                 description: Den, kterým má začínat chybějící navazující účetní období. Bez něj se nevyužitá úspora nedodaní. Null, když období existuje.
-              eligibility: { type: object }
+              eligibility:
+                type: object
+                properties:
+                  ready: { type: boolean }
+                  code: { type: string, nullable: true }
+                  message: { type: string, nullable: true }
+                  sources_period:
+                    type: object
+                    description: Období, jehož účetní podklady je třeba opravit (období vzniku úspory, nebo období jejího použití). Jen u kódu nonprofit_dppo_sources_incomplete.
+                    properties:
+                      id: { type: integer }
+                      starts_on: { type: string, format: date }
+                      ends_on: { type: string, format: date }
               eligible_costs:
                 type: array
                 items:

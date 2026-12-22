@@ -110,7 +110,9 @@ final class J6DraftAvailability
         if (array_key_exists('rules_changed', $state) && $state['rules_changed'] === null) {
             return ['nonprofit_tax_draft_rules_unchecked', 'Po úpravě konceptu se neověřovalo, zda podklady odpovídají platným pravidlům. Načtěte koncept znovu.', 409];
         }
-        if ($findings > 0) return ['nonprofit_tax_sources_incomplete', 'Účetní podklady vyžadují úplné průkazné sémantické členění.', 409];
+        // Náhled uzamčeného období se pouští, zjištění tam ale opravit ani koncept obnovit nejde.
+        if ($findings > 0 && !$open) return ['nonprofit_tax_period_locked', 'V uzamčeném období nelze upravovat koncept daňového posouzení.', 409];
+        if ($findings > 0) return ['nonprofit_tax_sources_incomplete', NonprofitTaxAssessmentException::MSG_DRAFT_SOURCES_INCOMPLETE, 409];
         if (($state['source_stale'] ?? null) === true) {
             $error = self::staleSources();
             return [$error->errorCode, $error->getMessage(), $error->httpStatus];

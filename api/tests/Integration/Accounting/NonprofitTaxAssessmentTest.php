@@ -218,7 +218,12 @@ final class NonprofitTaxAssessmentTest extends TestCase
         $this->post('602', '120.00', true, 'unknown');
         $snapshot = $this->service->read($this->supplier, $this->period)['snapshot'];
         self::assertContains('unknown_activity_origin', array_column($snapshot['findings'], 'code'));
-        $this->refused('nonprofit_tax_sources_incomplete', fn () => $this->service->preview($this->supplier, $this->period, $this->assessment($snapshot)));
+        try {
+            $this->service->preview($this->supplier, $this->period, $this->assessment($snapshot));
+            self::fail('Expected refusal nonprofit_tax_sources_incomplete');
+        } catch (NonprofitTaxAssessmentException $e) {
+            self::assertSame(['nonprofit_tax_sources_incomplete', 'Některé účetní řádky nejdou použít pro daňové posouzení: jejich členění je neúplné, chybné nebo nedoložené, nebo je zápis nejednoznačný. Které to jsou a jak je opravit, ukáže Zjištění podkladů v daňovém posouzení období.'], [$e->errorCode, $e->getMessage()]);
+        }
         self::assertSame([], $this->repository->history($this->supplier, $this->period));
     }
 
