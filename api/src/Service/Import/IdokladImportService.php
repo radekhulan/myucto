@@ -163,6 +163,10 @@ final class IdokladImportService
                 $this->checkCancel($jobId);
                 $this->importIssuedCorrections($jobId, $supplierId, $userId, $dryRun, $bookmarkSince, $downloadAttachments);
                 $this->checkCancel($jobId);
+                $this->importProformasOrReceipts('proforma', $jobId, $supplierId, $userId, $dryRun, $bookmarkSince, $downloadAttachments);
+                $this->checkCancel($jobId);
+                $this->importProformasOrReceipts('receipt', $jobId, $supplierId, $userId, $dryRun, $bookmarkSince, $downloadAttachments);
+                $this->checkCancel($jobId);
                 // Cache seznamu klientů je jen cache — selhání přepočtu nesmí shodit
                 // dokončený import, jen se zaloguje do úlohy (jinak by cache tiše
                 // zůstala stará).
@@ -489,19 +493,125 @@ final class IdokladImportService
     }
 
     /**
-     * Vytvoří jednu vydanou fakturu z iDoklad payloadu.
+     * Import zálohových faktur (ProformaInvoices) a prodejek (SalesReceipts) z iDokladu.
+     * Oba typy sdílí smyčku; liší se endpoint, posun ID ({@see self::PROFORMA_ID_OFFSET}) a druh dokladu.
+     *
+     * @param 'proforma'|'receipt' $kind
      */
-    private function createIssuedFromIdoklad(array $i, int $supplierId, int $userId): int
+    private function importProformasOrReceipts(string $kind, int $jobId, int $supplierId, int $userId, bool $dryRun, ?string $bookmarkSince, bool $downloadAttachments): void
+    {
+        $isProforma = $kind === 'proforma';
+        $endpoint = $isProforma ? 'ProformaInvoices' : 'SalesReceipts';
+        $offset = $isProforma ? self::PROFORMA_ID_OFFSET : self::RECEIPT_ID_OFFSET;
+        $label = $isProforma ? 'Proforma' : 'Prodejka';
+        $this->jobs->updateProgress($jobId, ['current_step' => $isProforma ? 'Importing proforma invoices…' : 'Importing sales receipts…', 'processed' => 0]);
+        $this->jobs->appendLog($jobId, 'Stahuji ' . ($isProforma ? 'zálohové faktury (proformy)' : 'prodejky') . ' z iDoklad…');
+
+        // Prodejky neumí filtr podle DateLastChange; dozbíráme je podle data vystavení.
+        $query = $isProforma
+            ? self::incrementalFilter($bookmarkSince)
+            : ($bookmarkSince !== null ? ['filter' => "DateOfIssue~gte~{$bookmarkSince}"] : []);
+
+        $created = 0; $skipped = 0; $failed = 0; $processed = 0;
+        foreach ($this->idoklad->getAll($supplierId, $endpoint, $query) as $idoklad) {
+            $processed++;
+            if ($processed % self::PROGRESS_FLUSH_EVERY === 0) {
+                $this->jobs->updateProgress($jobId, ['processed' => $processed, 'created_count' => $created, 'skipped_count' => $skipped, 'failed_count' => $failed]);
+                $this->checkCancel($jobId);
+            }
+
+            $idokladId = (int) ($idoklad['Id'] ?? 0);
+            if ($idokladId === 0) continue;
+            $storedId = $offset + $idokladId;
+
+            $stmt = $this->db->pdo()->prepare('SELECT id FROM invoices WHERE supplier_id = ? AND idoklad_id = ? LIMIT 1');
+            $stmt->execute([$supplierId, $storedId]);
+            if ($stmt->fetchColumn() !== false) { $skipped++; continue; }
+
+            if ($dryRun) { $created++; continue; }
+
+            try {
+                $invoiceId = $this->createIssuedFromIdoklad($idoklad, $supplierId, $userId, $kind);
+                $this->db->pdo()->prepare('UPDATE invoices SET idoklad_id = ? WHERE id = ?')->execute([$storedId, $invoiceId]);
+                $this->invCalc->recompute($invoiceId);
+                ImportedPaidInvoicePayment::record($this->db->pdo(), $invoiceId);
+                if ($downloadAttachments && $isProforma) {
+                    $this->archiveIssuedPdf($supplierId, $invoiceId, $idokladId, $idoklad);
+                }
+                if ($this->lastCreatedClientId !== null) {
+                    $this->touchedClientIds[$this->lastCreatedClientId] = true;
+                }
+                $created++;
+            } catch (\Throwable $e) {
+                $failed++;
+                $this->jobs->appendLog($jobId, "{$label} #{$idokladId}: " . $e->getMessage());
+            }
+            foreach ($this->ossWarnings as $warning) {
+                $this->jobs->appendLog($jobId, "{$label} #{$idokladId}: " . $warning);
+            }
+            $this->ossWarnings = [];
+        }
+        $this->jobs->updateProgress($jobId, ['processed' => $processed, 'created_count' => $created, 'skipped_count' => $skipped, 'failed_count' => $failed]);
+        $this->jobs->appendLog($jobId, ($isProforma ? 'Proformy' : 'Prodejky') . ": vytvořeno {$created}, přeskočeno {$skipped}, chyby {$failed} (z {$processed}).");
+    }
+
+    /**
+     * Anonymní karta pro prodejky bez zákazníka (hotovostní prodej). Rozpoznává se podle
+     * pevného `idoklad_id`, aby nevznikla podruhé.
+     */
+    private const CASH_SALES_CLIENT_IDOKLAD_ID = 999999999990;
+
+    /**
+     * Posun `idoklad_id` proforem a prodejek: jejich ID se v iDokladu kryje s ID faktur
+     * a narazilo by na unikátní klíč `(supplier_id, idoklad_id)`.
+     */
+    private const PROFORMA_ID_OFFSET = 1000000000000;
+    private const RECEIPT_ID_OFFSET  = 2000000000000;
+
+    private function cashSalesClientId(int $supplierId): int
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT id FROM clients WHERE supplier_id = ? AND idoklad_id = ? LIMIT 1');
+        $stmt->execute([$supplierId, self::CASH_SALES_CLIENT_IDOKLAD_ID]);
+        $id = $stmt->fetchColumn();
+        if ($id !== false) return (int) $id;
+
+        $clientId = $this->clients->create([
+            'company_name' => 'Prodej v hotovosti',
+            'ic' => null, 'dic' => null,
+            'street' => '—', 'city' => '—', 'zip' => '00000',
+            'country_iso2' => 'CZ',
+            'main_email' => null, 'phone' => null,
+            'language' => 'cs',
+            'is_customer' => true, 'is_vendor' => false,
+        ], $supplierId);
+        $this->db->pdo()->prepare('UPDATE clients SET idoklad_id = ? WHERE id = ?')
+            ->execute([self::CASH_SALES_CLIENT_IDOKLAD_ID, $clientId]);
+        return $clientId;
+    }
+
+    /**
+     * Vytvoří jednu vydanou fakturu z iDoklad payloadu.
+     *
+     * @param 'invoice'|'proforma'|'receipt' $kind proformy (ProformaInvoices) a prodejky
+     *        (SalesReceipts) nemají `DocumentType`, druh určuje endpoint
+     */
+    private function createIssuedFromIdoklad(array $i, int $supplierId, int $userId, string $kind = 'invoice'): int
     {
         // Resolve client by PartnerId → idoklad_id v clients
         $partnerId = (int) ($i['PartnerId'] ?? 0);
         $clientId = $this->resolveClientByIdoklad($partnerId, $supplierId);
+        if ($clientId === null && $kind === 'receipt' && $partnerId === 0) {
+            // Prodejka bez zákazníka patří anonymní kartě „Prodej v hotovosti“.
+            $clientId = $this->cashSalesClientId($supplierId);
+        }
         if ($clientId === null) {
             throw new \RuntimeException("Klient s iDoklad ID {$partnerId} nenalezen — nejdřív naimportuj kontakty.");
         }
         $this->lastCreatedClientId = $clientId;
 
-        $invoiceType = $this->mapIssuedDocumentType((int) ($i['DocumentType'] ?? 0));
+        $invoiceType = $kind === 'proforma'
+            ? 'proforma'
+            : ($kind === 'receipt' ? 'invoice' : $this->mapIssuedDocumentType((int) ($i['DocumentType'] ?? 0)));
 
         // Sleva (issue #48/#50): iDoklad drží slevu na hlavičce (DiscountPercentage +
         // DiscountType) i na položce (Items[].DiscountPercentage). Slevu na úrovni
@@ -526,7 +636,7 @@ final class IdokladImportService
             'varsymbol'        => $this->sanitizeVarsymbol(self::idokladDocNumber($i)),
             // Platební VS z iDokladu, liší-li se od čísla dokladu (#249).
             'payment_variable_symbol' => self::idokladPaymentVariableSymbol($i),
-            'payment_method'   => 'bank_transfer',
+            'payment_method'   => $kind === 'receipt' ? 'cash' : 'bank_transfer',
             'discount_percent' => $docDiscountPercent,
         ];
 
@@ -572,15 +682,21 @@ final class IdokladImportService
 
         // #121: promítni platební stav z iDokladu (PaymentStatus 1=Paid / 3=Overpaid)
         // — zaplacené historické doklady nesmí zůstat viset jako nezaplacené pohledávky.
+        // Prodejka je vždy zaplacená (v hotovosti) k datu vystavení. Neuhrazený doklad se
+        // vystaví pod původním číslem z iDokladu bez upomínek ($issueUnpaid).
+        $paymentState = $kind === 'receipt'
+            ? ['status' => 'paid', 'paid_at' => ImportedPaymentStateMapper::normalizeDate($i['DateOfIssue'] ?? null)]
+            : ImportedPaymentStateMapper::fromIdoklad($i);
         $this->applyIssuedPaymentState(
             $invoiceId,
             $clientId,
             (int) $payload['currency_id'],
             $supplierId,
-            ImportedPaymentStateMapper::fromIdoklad($i),
+            $paymentState,
             (string) ($payload['tax_date'] ?? '') ?: (string) $payload['issue_date'],
             (string) $payload['issue_date'],
             (string) ($payload['tax_date'] ?? '') ?: (string) $payload['issue_date'],
+            true,
         );
         return $invoiceId;
     }
@@ -592,10 +708,25 @@ final class IdokladImportService
      * (InvoiceImportService) a IssueInvoiceAction; sent_at = issue_date 12:00 (stejná
      * aproximace jako file import).
      *
-     * @param ?array{status:string, paid_at:?string} $state  null = ponechat draft
+     * @param ?array{status:string, paid_at:?string} $state  null = ponechat draft, s $issueUnpaid vystavit
+     * @param bool $issueUnpaid neuhrazený doklad ($state === null) vystavit (`issued`) bez automatických upomínek
      */
-    private function applyIssuedPaymentState(int $invoiceId, int $clientId, int $currencyId, int $supplierId, ?array $state, string $fallbackPaidAt, string $issueDate, string $documentDate): void
+    private function applyIssuedPaymentState(int $invoiceId, int $clientId, int $currencyId, int $supplierId, ?array $state, string $fallbackPaidAt, string $issueDate, string $documentDate, bool $issueUnpaid = false): void
     {
+        if ($state === null && $issueUnpaid) {
+            $snapshots = $this->snapshots->build($clientId, $currencyId, $supplierId, null, $documentDate);
+            $this->db->pdo()->prepare(
+                "UPDATE invoices SET status = 'issued', auto_send_reminders = 0,
+                        client_snapshot = ?, supplier_snapshot = ?, bank_snapshot = ?
+                  WHERE id = ? AND status = 'draft'"
+            )->execute([
+                json_encode($snapshots['client'],   JSON_UNESCAPED_UNICODE),
+                json_encode($snapshots['supplier'], JSON_UNESCAPED_UNICODE),
+                $snapshots['bank'] !== null ? json_encode($snapshots['bank'], JSON_UNESCAPED_UNICODE) : null,
+                $invoiceId,
+            ]);
+            return;
+        }
         if ($state === null || $state['status'] !== 'paid') return;
 
         // Plátcovství DPH firmy k rozhodnému datu importovaného dokladu (tax ?? issue).
