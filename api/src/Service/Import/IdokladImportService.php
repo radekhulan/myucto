@@ -509,8 +509,9 @@ final class IdokladImportService
         // — InvoiceRepository::replaceItems z ní dopočítá zápornou položku „Sleva X %".
         // Položkovou slevu (Individual/Grouped) zapečeme do jednotkové ceny, ať částka
         // sedí i bez položkové slevy v našem modelu.
-        $docDiscountOnDocument = (int) ($i['DiscountType'] ?? 0) === 3;
-        $docDiscountPercent = $docDiscountOnDocument ? (float) ($i['DiscountPercentage'] ?? 0) : 0.0;
+        // Jednotkové ceny z Items[].Prices.TotalWithoutVat ale už slevu na celý doklad
+        // obsahují, proto se hlavičková sleva nepřenáší (viz idokladHeaderDiscountPercent()).
+        $docDiscountPercent = self::idokladHeaderDiscountPercent($i);
 
         $payload = [
             'invoice_type'     => $invoiceType,
@@ -708,12 +709,12 @@ final class IdokladImportService
         $taxDate   = (string) ($i['DateOfTaxing'] ?? $issueDate);
         $dueDate   = (string) ($i['DateOfMaturity'] ?? $issueDate);
 
-        // Sleva (issue #48): přijaté faktury nemají header discount_percent — slevu
-        // z iDokladu (DiscountType=OnDocument) materializujeme rovnou jako zápornou
-        // položku „Sleva X %" na každou sazbu DPH (per-rate split = správné DPH).
+        // Sleva (issue #48): přijaté faktury nemají header discount_percent. Jednotkové
+        // ceny z Items[].Prices.TotalWithoutVat jsou v iDokladu už PO slevě na celý doklad
+        // (DiscountType=OnDocument), proto zápornou položku „Sleva X %" nevytváříme,
+        // jinak by se sleva odečetla podruhé (viz idokladHeaderDiscountPercent()).
         // Položkovou slevu (Individual/Grouped) zapečeme do jednotkové ceny.
-        $docDiscountOnDocument = (int) ($i['DiscountType'] ?? 0) === 3;
-        $docDiscountPercent = $docDiscountOnDocument ? (float) ($i['DiscountPercentage'] ?? 0) : 0.0;
+        $docDiscountPercent = self::idokladHeaderDiscountPercent($i);
 
         $items = [];
         $discountBaseByRate = []; // vat_rate_id => ['rate_id' => int, 'base' => float]
@@ -1331,6 +1332,23 @@ final class IdokladImportService
     }
 
     /**
+     * Hlavičková sleva, kterou import dokladu z iDokladu přenáší do MyÚčta
+     * (`invoices.discount_percent`, resp. záporná položka „Sleva X %" u přijatých faktur).
+     *
+     * Vždy 0. iDoklad vrací `Items[].Prices.TotalWithoutVat` (z něj {@see idokladNetUnitPrice()}
+     * bere jednotkovou cenu) už PO slevě na celý doklad (`DiscountType = 3`, OnDocument).
+     * Přenesená hlavičková sleva by se odečetla podruhé a doklad by vyšel nižší než
+     * v iDokladu. Společné pro vydané faktury, dobropisy i přijaté faktury, ať se rozdíl
+     * nevrátí v jedné z větví.
+     *
+     * @param array<string,mixed> $doc payload dokladu z iDokladu
+     */
+    public static function idokladHeaderDiscountPercent(array $doc): float
+    {
+        return 0.0;
+    }
+
+    /**
      * Netto jednotková cena (bez DPH, po případné položkové slevě) z iDoklad v3 položky.
      *
      * iDoklad v3 GET model NEMÁ top-level `UnitPrice` — zadaná cena je vnořená v
@@ -1479,8 +1497,7 @@ final class IdokladImportService
                 }
                 $this->touchedClientIds[$clientId] = true;
 
-                $docDiscountOnDocument = (int) ($i['DiscountType'] ?? 0) === 3;
-                $docDiscountPercent = $docDiscountOnDocument ? (float) ($i['DiscountPercentage'] ?? 0) : 0.0;
+                $docDiscountPercent = self::idokladHeaderDiscountPercent($i);
 
                 $payload = [
                     'invoice_type'      => 'credit_note',
@@ -1555,6 +1572,7 @@ final class IdokladImportService
                     ImportedPaymentStateMapper::fromIdoklad($i),
                     (string) ($payload['tax_date'] ?? '') ?: (string) $payload['issue_date'],
                     (string) $payload['issue_date'],
+                    (string) ($payload['tax_date'] ?? '') ?: (string) $payload['issue_date'],
                 );
                 $this->invCalc->recompute($invoiceId);
                 if ($downloadAttachments) {
