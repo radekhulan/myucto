@@ -90,7 +90,7 @@ final class PurchaseInvoiceValidation
         // Forma úhrady (migrace 1128) — whitelist; neznámá hodnota je chyba, ať uživatel
         // vidí, že se jeho volba neuložila. Repository navíc padá na 'bank_transfer'.
         if (array_key_exists('payment_method', $data) && $data['payment_method'] !== null && $data['payment_method'] !== '') {
-            if (!PaymentMethods::isValid($data['payment_method'])) {
+            if (!PaymentMethods::isValidPurchase($data['payment_method'])) {
                 $err['payment_method'][] = 'Neplatný způsob úhrady';
             }
         }

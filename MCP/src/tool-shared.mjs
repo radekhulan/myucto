@@ -96,8 +96,11 @@ export const merged = (current, a, keys) => Object.fromEntries(
     .map((k) => [k, a[k] !== undefined ? a[k] : current[k]]),
 );
 
-/** Způsoby úhrady dokladu, zrcadlo `PaymentMethods::ALL` na serveru. */
+/** Způsoby úhrady přijatých faktur a šablon, zrcadlo `PaymentMethods::PURCHASE` na serveru. */
 export const PAYMENT_METHODS = ['bank_transfer', 'direct_debit', 'card', 'cash', 'cash_on_delivery', 'offset', 'other'];
+
+/** Vydané doklady navíc rozlišují platbu přes platební bránu (`PaymentMethods::ALL`). */
+export const ISSUED_PAYMENT_METHODS = [...PAYMENT_METHODS, 'card_online'];
 
 /** Popis způsobů úhrady pro model; inkaso a zápočet se jinak zaplatí podruhé příkazem. */
 export const PAYMENT_METHOD_HELP = 'Způsob úhrady: `bank_transfer` převodem, `direct_debit` inkaso nebo SIPO, '

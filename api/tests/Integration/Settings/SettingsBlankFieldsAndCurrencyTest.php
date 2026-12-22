@@ -74,6 +74,26 @@ final class SettingsBlankFieldsAndCurrencyTest extends TestCase
         }
     }
 
+    public function testPohodaOnlineCardCodeIsValidatedBeforeUpdatingSettings(): void
+    {
+        $key = 'pohoda_card_online_code';
+        $limit = str_repeat('ř', 32);
+        self::assertSame(200, $this->saveSupplier([$key => $limit])->getStatusCode());
+        self::assertSame($limit, $this->supplierRow()[$key]);
+        foreach ([$limit . 'x', ['code'], 123, "x\x01y", "x\0"] as $invalid) {
+            $response = $this->saveSupplier([$key => $invalid]);
+            self::assertSame(400, $response->getStatusCode());
+            self::assertSame('validation_failed', json_decode((string) $response->getBody(), true)['error']['code']);
+            self::assertSame($limit, $this->supplierRow()[$key]);
+        }
+        foreach ([' Brána & karta ' => 'Brána & karta', '   ' => null] as $input => $expected) {
+            self::assertSame(200, $this->saveSupplier([$key => $input])->getStatusCode());
+            self::assertSame($expected, $this->supplierRow()[$key]);
+        }
+        self::assertSame(200, $this->saveSupplier([$key => null])->getStatusCode());
+        self::assertNull($this->supplierRow()[$key]);
+    }
+
     public function testBlankNumericAndDateFieldsDoNotBreakSupplierSave(): void
     {
         $before = $this->supplierRow();
@@ -359,7 +379,7 @@ final class SettingsBlankFieldsAndCurrencyTest extends TestCase
         $stmt = $this->db->pdo()->prepare(
             'SELECT display_name, default_hourly_rate, country_id, default_currency_id, default_vat_rate_id,
                     default_payment_due_days, reminder_days_after_due, fiscal_year_start_month,
-                    oss_valid_from, tax_entity_status_date
+                    oss_valid_from, tax_entity_status_date, pohoda_card_online_code
                FROM supplier WHERE id = ?'
         );
         $stmt->execute([$this->supplierId]);

@@ -8,7 +8,7 @@
 
 Variabilní symbol: {{ payment_varsymbol|default(invoice.varsymbol) }}
 Datum úhrady:      {{ paid_at|date('j.n.Y') }}
-{% if payment_method == 'card' %}Způsob platby:     platební karta
+{% if payment_method in ['card', 'card_online'] %}Způsob platby:     platební karta
 {% elseif payment_method == 'cash' %}Způsob platby:     hotovost
 {% endif %}Uhrazeno:          {{ amount_paid|number_format(2, ',', ' ') }} {{ currency }} ✓
 {% if is_proforma %}

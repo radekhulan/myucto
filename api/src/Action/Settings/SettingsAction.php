@@ -733,7 +733,7 @@ final class SettingsAction
             // Pohoda kódy; `pohoda_accounting_code` = předkontace (migrace 1376) — bez ní
             // si Pohoda po importu dosadí vlastní default a doklad se zaúčtuje jinam.
             'pohoda_account_code', 'pohoda_centre_code', 'pohoda_activity_code', 'pohoda_contract_code',
-            'pohoda_accounting_code',
+            'pohoda_accounting_code', 'pohoda_card_online_code',
             // Per-supplier konfigurace číslování faktur (migrace 0014; přijaté 0095)
             'invoice_number_format', 'proforma_number_format', 'credit_note_number_format',
             'purchase_invoice_number_format',
@@ -1292,6 +1292,13 @@ final class SettingsAction
                 }
                 $body['self_copy'] = $clean === [] ? null : json_encode($clean, JSON_UNESCAPED_UNICODE);
             }
+        }
+        if (isset($body['pohoda_card_online_code'])) {
+            $code = $body['pohoda_card_online_code'];
+            if (!is_string($code) || mb_strlen($code) > 32 || preg_match('/[\x00-\x1F\x7F\x{FFFE}\x{FFFF}]/u', $code) !== 0) {
+                return Json::error($response, 'validation_failed', 'Forma úhrady kartou online pro Pohodu musí být text o nejvýše 32 znacích bez řídicích znaků.', 400);
+            }
+            $body['pohoda_card_online_code'] = trim($code) === '' ? null : trim($code);
         }
         if (array_key_exists('commercial_register_en', $body)) {
             if ($body['commercial_register_en'] !== null && !is_string($body['commercial_register_en'])) {

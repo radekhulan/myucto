@@ -146,6 +146,10 @@ final class IsdocParser
         $issueDate = $this->text($xpath, 'i:IssueDate', $root);
         $taxDate   = $this->text($xpath, 'i:TaxPointDate', $root) ?: null;
         $dueDate   = $this->text($xpath, 'i:PaymentMeans/i:Payment/i:Details/i:PaymentDueDate', $root) ?: $issueDate;
+        $cardOnly = $xpath->evaluate(
+            'boolean(i:PaymentMeans/i:Payment) and not(i:PaymentMeans/i:Payment[count(i:PaymentMeansCode) != 1 or normalize-space(i:PaymentMeansCode) != "48"])',
+            $root,
+        );
 
         $localCur = strtoupper($this->text($xpath, 'i:LocalCurrencyCode', $root) ?: 'CZK');
         // Schema-validní ISDOC 6.0.2 používá <ForeignCurrencyCode>; starší soubory
@@ -258,6 +262,7 @@ final class IsdocParser
             // Platební účet dodavatele z <PaymentMeans> — pro „Zaplatit pomocí QR"
             // u přijatých faktur (číslo účtu / IBAN / VS).
             'payment'        => $this->parsePayment($xpath, $root),
+            ...($cardOnly ? ['payment_method' => 'card'] : []),
             'items'          => $items,
             // Částka „k úhradě" z <LegalMonetaryTotal>/<PayableAmount> — už zahrnuje
             // <PayableRoundingAmount> (haléřové zaokrouhlení dodavatele). Mapper z ní

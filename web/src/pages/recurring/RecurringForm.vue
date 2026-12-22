@@ -798,7 +798,8 @@ onMounted(async () => {
         form.value.invoice_type = inv.invoice_type === 'proforma' ? 'proforma' : 'invoice'
         form.value.currency_id = inv.currency_id
         form.value.language = inv.language
-        form.value.payment_method = inv.payment_method ?? 'bank_transfer'
+        // Šablona nezná `card_online`, nejbližší je karta.
+        form.value.payment_method = inv.payment_method === 'card_online' ? 'card' : (inv.payment_method ?? 'bank_transfer')
         form.value.reverse_charge = inv.reverse_charge
         form.value.prices_include_vat = (inv as { prices_include_vat?: boolean }).prices_include_vat ?? false
         form.value.discount_percent = inv.discount_percent ?? 0

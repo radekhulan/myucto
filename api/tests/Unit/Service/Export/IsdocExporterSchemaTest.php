@@ -46,7 +46,60 @@ final class IsdocExporterSchemaTest extends TestCase
 
     public function testDomesticCzkInvoiceIsSchemaValid(): void
     {
-        $this->assertValidIsdoc($this->exporter->buildXml($this->invoice()));
+        $xml = $this->exporter->buildXml($this->invoice());
+        $this->assertValidIsdoc($xml);
+        self::assertSame('42', $this->xpathOne($xml, '//i:Payment/i:PaymentMeansCode'));
+        self::assertSame('1000000005', $this->xpathOne($xml, '//i:Payment/i:Details/i:ID'));
+    }
+
+    public function testOnlineCardOmitsTransferInstructionsEvenWithBankSnapshot(): void
+    {
+        $xml = $this->exporter->buildXml($this->invoice([
+            'payment_method' => 'card_online',
+            'amount_to_pay' => 3049.2,
+        ]));
+
+        $this->assertValidIsdoc($xml);
+        self::assertSame('48', $this->xpathOne($xml, '//i:Payment/i:PaymentMeansCode'));
+        self::assertSame('3049.20', $this->xpathOne($xml, '//i:Payment/i:PaidAmount'));
+        self::assertSame(0, $this->xpathCount($xml, '//i:Payment/i:Details'));
+        $parsed = (new IsdocParser())->parse($xml)['invoices'][0];
+        self::assertSame('card', $parsed['payment_method'] ?? null);
+    }
+
+    public function testOnlineCardWithoutBankKeepsPaymentInLocalCurrency(): void
+    {
+        $xml = $this->exporter->buildXml($this->invoice([
+            'payment_method' => 'card_online',
+            'bank_snapshot' => null,
+            'currency' => 'EUR',
+            'exchange_rate' => 24.36,
+            'amount_to_pay' => 3049.2,
+        ]));
+
+        $this->assertValidIsdoc($xml);
+        self::assertSame('48', $this->xpathOne($xml, '//i:Payment/i:PaymentMeansCode'));
+        self::assertSame('74278.51', $this->xpathOne($xml, '//i:Payment/i:PaidAmount'));
+        self::assertSame(0, $this->xpathCount($xml, '//i:Payment/i:Details'));
+    }
+
+    public function testMixedPaymentMeansDoNotForceCardOnImport(): void
+    {
+        $xml = $this->exporter->buildXml($this->invoice([
+            'payment_method' => 'card_online',
+            'amount_to_pay' => 3049.2,
+            'retention_mode' => 'amount',
+            'retention_amount' => 1000.0,
+            'retention_due_date' => '2027-05-18',
+        ]));
+
+        $this->assertValidIsdoc($xml);
+        self::assertSame(2, $this->xpathCount($xml, '//i:Payment[i:PaymentMeansCode="48"]'));
+        $parser = new IsdocParser();
+        self::assertSame('card', $parser->parse($xml)['invoices'][0]['payment_method'] ?? null);
+        $mixed = preg_replace('~<PaymentMeansCode>48</PaymentMeansCode>~', '<PaymentMeansCode>42</PaymentMeansCode>', $xml, 1);
+        self::assertSame(1, $this->xpathCount($mixed, '//i:Payment[i:PaymentMeansCode="42"]'));
+        self::assertNull($parser->parse($mixed)['invoices'][0]['payment_method'] ?? null);
     }
 
     public function testMinuteDurationKeepsHourlyUnitRateAndAuthoritativeLineTotal(): void

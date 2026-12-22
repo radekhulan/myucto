@@ -1430,7 +1430,8 @@
         "2524_flow_payment_batch.sql",
         "2525_purchase_procurement_tasks.sql",
         "2526_purchase_approval_client_requests.sql",
-        "2527_purchase_recurring_contracts.sql"
+        "2527_purchase_recurring_contracts.sql",
+        "2528_invoice_payment_card_online.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -8517,7 +8518,7 @@
                 "paid_at": "date NULL DEFAULT NULL",
                 "paid_total": "decimal(12,2) NOT NULL DEFAULT 0.00",
                 "parent_invoice_id": "bigint(20) unsigned NULL DEFAULT NULL",
-                "payment_method": "enum('bank_transfer','direct_debit','card','cash','cash_on_delivery','offset','other') NOT NULL DEFAULT 'bank_transfer'",
+                "payment_method": "enum('bank_transfer','direct_debit','card','cash','cash_on_delivery','offset','other','card_online') NOT NULL DEFAULT 'bank_transfer'",
                 "payment_ordered_at": "timestamp NULL DEFAULT NULL",
                 "payment_thanks_sent_at": "timestamp NULL DEFAULT NULL",
                 "payment_thanks_sent_to": "varchar(512) NULL DEFAULT NULL",
@@ -31718,6 +31719,7 @@
                 "pohoda_account_code": "varchar(20) NULL DEFAULT NULL",
                 "pohoda_accounting_code": "varchar(20) NULL DEFAULT NULL",
                 "pohoda_activity_code": "varchar(20) NULL DEFAULT NULL",
+                "pohoda_card_online_code": "varchar(32) NULL DEFAULT NULL",
                 "pohoda_centre_code": "varchar(20) NULL DEFAULT NULL",
                 "pohoda_contract_code": "varchar(20) NULL DEFAULT NULL",
                 "proforma_number_format": "varchar(60) NULL DEFAULT NULL",

@@ -383,6 +383,7 @@ final class StereoXmlExporter
             'bank_transfer'    => 'BankTransfer',
             'cash'             => 'Cash',
             'card'             => 'CreditCard',
+            'card_online'      => 'CreditCard',
             'direct_debit'     => 'Other',
             'cash_on_delivery' => 'Other',
             'offset'           => 'Other',

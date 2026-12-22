@@ -245,6 +245,14 @@ final class StereoXmlExporterTest extends TestCase
         self::assertStringNotContainsString('Zakazka 42', $xml);
     }
 
+    public function testOnlineCardExportsAsCreditCard(): void
+    {
+        self::assertStringContainsString(
+            '<PaymentType>CreditCard</PaymentType>',
+            $this->exporter->buildXml([$this->invoice(['payment_method' => 'card_online'])]),
+        );
+    }
+
     public function testNonOssInvoiceStillExports(): void
     {
         $xml = $this->exporter->buildXml([$this->invoice()]);

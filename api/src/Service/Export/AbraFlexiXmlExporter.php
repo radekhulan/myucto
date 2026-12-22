@@ -70,6 +70,7 @@ final class AbraFlexiXmlExporter
         'bank_transfer' => 'PREVOD',
         'cash' => 'HOTOVE',
         'card' => 'KARTA',
+        'card_online' => 'KARTA',
         'cash_on_delivery' => 'DOBIRKA',
         'offset' => 'ZAPOCET',
     ];

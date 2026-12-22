@@ -182,6 +182,9 @@ final class IsdocToPurchaseInvoiceMapper
         // Platební účet dodavatele z ISDOC <PaymentMeans> — pro „Zaplatit pomocí QR".
         // Repository nastaví source/checked_at jen pokud je účet skutečně použitelný.
         $isdocPayment = (array) ($parsed['payment'] ?? []);
+        if (($parsed['payment_method'] ?? null) === 'card') {
+            $payload['payment_method'] = 'card';
+        }
         $payload['payment'] = [
             'account_number'  => $isdocPayment['account_number'] ?? null,
             'bank_code'       => $isdocPayment['bank_code'] ?? null,

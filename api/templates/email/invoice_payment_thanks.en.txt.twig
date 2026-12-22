@@ -8,7 +8,7 @@
 
 Variable symbol: {{ payment_varsymbol|default(invoice.varsymbol) }}
 Payment date:    {{ paid_at|date('M j, Y') }}
-{% if payment_method == 'card' %}Payment method:  card
+{% if payment_method in ['card', 'card_online'] %}Payment method:  card
 {% elseif payment_method == 'cash' %}Payment method:  cash
 {% endif %}Paid:            {{ amount_paid|number_format(2, '.', ',') }} {{ currency }} ✓
 {% if is_proforma %}

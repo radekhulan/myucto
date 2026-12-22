@@ -495,12 +495,13 @@ final class IsdocExporter
         // větví; my generujeme Money transfer: PaymentDueDate, BankAccount group inline
         // (ID, BankCode, Name, IBAN, BIC — všech 5 elementů REQUIRED v schema, posíláme
         // prázdné jako fallback), pak volitelně VariableSymbol/ConstantSymbol/SpecificSymbol.
-        $bank = $this->resolveBank($invoice);
+        $onlineCard = ($invoice['payment_method'] ?? null) === 'card_online' && ($invoice['_direction'] ?? 'sale') !== 'purchase';
+        $bank = $onlineCard ? null : $this->resolveBank($invoice);
         $explicitPaymentVariableSymbol = VariableSymbolNormalizer::forPayment((string) ($invoice['payment_variable_symbol'] ?? ''));
         $paymentVariableSymbol = $explicitPaymentVariableSymbol !== ''
             ? $explicitPaymentVariableSymbol
             : trim((string) ($invoice['varsymbol'] ?? ''));
-        if ($bank !== null && ($payable > 0 || $explicitPaymentVariableSymbol !== '')) {
+        if (($onlineCard || $bank !== null) && ($payable > 0 || $explicitPaymentVariableSymbol !== '')) {
             $pm = $dom->createElementNS(self::NS, 'PaymentMeans');
             // Pozastávka: část k úhradě nyní se splatností dokladu a pozastávka jako druhá
             // platba se svou splatností. Pozastávka bez data splatnosti („do dokončení díla")
@@ -518,8 +519,13 @@ final class IsdocExporter
             }
             foreach ($tranches as [$trancheAmount, $trancheCzk, $trancheDue]) {
                 $payment = $dom->createElementNS(self::NS, 'Payment');
+                $pm->appendChild($payment);
                 // PaidAmount nemá v ISDOC Curr variantu → lokální měna (CZK).
                 $this->elAmount($dom, $payment, 'PaidAmount', $trancheAmount, $trancheCzk);
+                if ($onlineCard) {
+                    $this->el($dom, $payment, 'PaymentMeansCode', '48');
+                    continue;
+                }
                 $this->el($dom, $payment, 'PaymentMeansCode', $currencyCode === 'CZK' ? '42' : '31');
 
                 $details = $dom->createElementNS(self::NS, 'Details');
@@ -554,7 +560,6 @@ final class IsdocExporter
                 }
 
                 $payment->appendChild($details);
-                $pm->appendChild($payment);
             }
             $root->appendChild($pm);
         }

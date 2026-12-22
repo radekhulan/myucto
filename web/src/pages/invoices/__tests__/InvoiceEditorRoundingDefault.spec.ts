@@ -42,6 +42,7 @@ describe('InvoiceEditor výchozí zaokrouhlení firmy', () => {
       global: {
         plugins: [router, pinia, createI18n({ legacy: false, locale: 'cs', messages: { cs: {} }, missingWarn: false, fallbackWarn: false })],
         directives: { math: {} },
+        renderStubDefaultSlot: true,
       },
     })
     useSupplierStore().setAvailable(
@@ -51,8 +52,18 @@ describe('InvoiceEditor výchozí zaokrouhlení firmy', () => {
     )
     await flushPromises()
 
-    const vm = wrapper.vm as unknown as { form: { rounding_mode: InvoiceRoundingMode } }
+    const vm = wrapper.vm as unknown as {
+      form: { rounding_mode: InvoiceRoundingMode; payment_method: string }
+      cardNotRounded: boolean
+    }
     expect(vm.form.rounding_mode).toBe('whole_czk')
+
+    // Karta online se nabízí a zaokrouhluje stejně jako karta na terminálu.
+    expect(wrapper.find('option[value="card_online"]').exists()).toBe(true)
+    for (const [method, notRounded] of [['card', true], ['card_online', true], ['bank_transfer', false]] as const) {
+      vm.form.payment_method = method
+      expect(vm.cardNotRounded, method).toBe(notRounded)
+    }
     wrapper.unmount()
   })
 })

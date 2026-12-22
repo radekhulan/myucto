@@ -561,6 +561,7 @@ final class ErrorCatalog
         'Rozpad zaúčtované činnosti je nejednoznačný nebo neúplný.' => 'Posted activity allocation is ambiguous or incomplete.',
         'Zařazení činnosti na zaúčtovaném řádku chybí nebo není platné.' => 'Posted activity classification is missing or invalid.',
         'Datum výkazu leží mimo účetní období.' => 'Statement date is outside the accounting period.',
+        'Forma úhrady kartou online pro Pohodu musí být text o nejvýše 32 znacích bez řídicích znaků.' => 'The Pohoda online card payment method must be text of up to 32 characters without control characters.',
         'Definice výkazu 504 není úplná.' => 'The 504 statement definition is incomplete.',
         'Definice výkazu 504 chybí nebo zatím není podporovaná.' => 'The 504 statement definition is missing or unsupported.',
         'Mapování účtu neodpovídá účtové skupině nebo řádku výkazu 504.' => 'The account mapping conflicts with the 504 account group or statement row.',

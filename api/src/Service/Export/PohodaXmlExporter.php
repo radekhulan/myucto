@@ -40,6 +40,7 @@ use MyInvoice\Support\PohodaPaymentType;
  *   pohoda_activity_code   → <inv:activity><typ:ids>...</typ:ids></inv:activity>
  *   pohoda_contract_code   → <inv:contract><typ:ids>...</typ:ids></inv:contract>
  *   pohoda_accounting_code → <inv:accounting><typ:ids>...</typ:ids></inv:accounting>
+ *   pohoda_card_online_code → <inv:paymentType><typ:ids>...</typ:ids> jen u `card_online`
  *
  * PŘEDKONTACE (`<inv:accounting>`) — bez ní si Pohoda po importu dosadí předkontaci
  * z uživatelského nastavení cílové instalace (invoice.xsd: „Pokud není uveden typ
@@ -99,6 +100,9 @@ final class PohodaXmlExporter
 
     private const DOCUMENT_NUMBER_LIMIT = 32;
     private const REFERENCE_CODE_LIMIT = 19;
+
+    /** `typ:paymentType/typ:ids` je string32. */
+    private const PAYMENT_TYPE_IDS_LIMIT = 32;
     private const ITEM_UNIT_LIMIT = 10;
 
     private readonly InvoiceExportDataResolver $dataResolver;
@@ -146,7 +150,7 @@ final class PohodaXmlExporter
         // Supplier config + IČO pro dataPackHeader
         $stmt = $this->db->pdo()->prepare(
             'SELECT ic, pohoda_account_code, pohoda_centre_code, pohoda_activity_code, pohoda_contract_code,
-                    pohoda_accounting_code
+                    pohoda_accounting_code, pohoda_card_online_code
                FROM supplier WHERE id = ?'
         );
         $stmt->execute([$supplierId]);
@@ -292,6 +296,12 @@ final class PohodaXmlExporter
             $paymentType = PohodaPaymentType::toPohoda($invoice['payment_method'] ?? null);
             if ($paymentType !== null) {
                 $payment = $dom->createElementNS(self::NS_INV, 'inv:paymentType');
+                // `ids` má v Pohodě přednost před `paymentType`. Bez nastaveného názvu odejde
+                // online karta jako každá jiná karta.
+                $cardOnline = trim((string) ($cfg['pohoda_card_online_code'] ?? ''));
+                if ($cardOnline !== '' && ($invoice['payment_method'] ?? null) === 'card_online') {
+                    $this->el($dom, $payment, self::NS_TYP, 'typ:ids', mb_substr($cardOnline, 0, self::PAYMENT_TYPE_IDS_LIMIT));
+                }
                 $this->el($dom, $payment, self::NS_TYP, 'typ:paymentType', $paymentType);
                 $hdr->appendChild($payment);
             }

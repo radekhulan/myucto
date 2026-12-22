@@ -358,6 +358,37 @@ final class PohodaExporterSchemaTest extends TestCase
         }
     }
 
+    /** Terminál a platební brána mají v Pohodě stejný token, rozliší je až název formy úhrady. */
+    public function testOnlineCardCarriesTheNameOfThePohodaPaymentType(): void
+    {
+        $ids = '//inv:invoiceHeader/inv:paymentType/typ:ids';
+        $type = '//inv:invoiceHeader/inv:paymentType/typ:paymentType';
+        $cfg = array_merge($this->issuedCfg(), ['pohoda_card_online_code' => 'GoPay']);
+
+        foreach (['invoice', 'credit_note', 'proforma'] as $invoiceType) {
+            $online = $this->exporter->buildXml([$this->issuedInvoice(['payment_method' => 'card_online', 'invoice_type' => $invoiceType])], $cfg);
+            $this->assertValidPohoda($online);
+            self::assertSame('GoPay', $this->xpathOne($online, $ids), $invoiceType);
+            self::assertSame('creditcard', $this->xpathOne($online, $type), $invoiceType);
+        }
+
+        $terminal = $this->exporter->buildXml([$this->issuedInvoice(['payment_method' => 'card'])], $cfg);
+        $this->assertValidPohoda($terminal);
+        self::assertNull($this->xpathOne($terminal, $ids), 'Karta na terminálu název nenese.');
+
+        $withoutName = $this->exporter->buildXml([$this->issuedInvoice(['payment_method' => 'card_online'])], $this->issuedCfg());
+        $this->assertValidPohoda($withoutName);
+        self::assertNull($this->xpathOne($withoutName, $ids));
+        self::assertSame('creditcard', $this->xpathOne($withoutName, $type));
+
+        $long = $this->exporter->buildXml(
+            [$this->issuedInvoice(['payment_method' => 'card_online'])],
+            array_merge($this->issuedCfg(), ['pohoda_card_online_code' => str_repeat('Ž', 40)]),
+        );
+        $this->assertValidPohoda($long);
+        self::assertSame(32, mb_strlen((string) $this->xpathOne($long, $ids)));
+    }
+
     public function testPaymentTypeOtherIsOmittedAndMissingFallsBackToTransfer(): void
     {
         // `other` nemá v Pohodě ekvivalent — element se vynechá, Pohoda dosadí svou výchozí formu.

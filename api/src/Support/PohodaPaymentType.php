@@ -13,6 +13,10 @@ namespace MyInvoice\Support;
  * proto se element u takového dokladu vynechá a Pohoda dosadí svou výchozí formu.
  * Tipovat `draft` by bylo horší: inkaso ani zápočet se nesmí v Pohodě objevit jako
  * příkaz k úhradě.
+ *
+ * `card_online` vlastní token nemá, jde jako `creditcard`. Od terminálu ji odliší název
+ * formy úhrady z číselníku Pohody (`typ:ids`), když ho má firma nastavený, viz
+ * `PohodaXmlExporter`. Zpět se proto převádí na `card`.
  */
 final class PohodaPaymentType
 {
@@ -21,6 +25,7 @@ final class PohodaPaymentType
         'bank_transfer'    => 'draft',
         'cash'             => 'cash',
         'card'             => 'creditcard',
+        'card_online'      => 'creditcard',
         'cash_on_delivery' => 'delivery',
         'direct_debit'     => 'encashment',
         'offset'           => 'compensation',

@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Migration\Shared;
 use DateTimeImmutable;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\RecurringTemplateRepository;
+use MyInvoice\Support\PaymentMethods;
 use PDO;
 
 /**
@@ -180,7 +181,8 @@ final class RecurringSeriesTakeover
             'invoice_type' => 'invoice',
             'currency_id' => (int) $last['currency_id'],
             'language' => (string) ($last['language'] ?? 'cs'),
-            'payment_method' => (string) ($last['payment_method'] ?? 'bank_transfer'),
+            // Šablona `card_online` nezná (ENUM 0021), nejbližší je karta.
+            'payment_method' => PaymentMethods::isCard($last['payment_method'] ?? null) ? 'card' : (string) ($last['payment_method'] ?? 'bank_transfer'),
             'reverse_charge' => !empty($last['reverse_charge']),
             'prices_include_vat' => !empty($last['prices_include_vat']),
             'discount_percent' => (float) ($last['discount_percent'] ?? 0),

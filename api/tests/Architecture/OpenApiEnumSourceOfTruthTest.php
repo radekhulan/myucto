@@ -27,7 +27,11 @@ final class OpenApiEnumSourceOfTruthTest extends TestCase
 {
     public function testPaymentMethodEnumsCoverWholeDomain(): void
     {
-        $this->assertEveryEnumNamed('payment_method', PaymentMethods::ALL);
+        $this->assertEveryEnumNamed('payment_method', PaymentMethods::PURCHASE);
+        // Vydané doklady navíc rozlišují kartu online.
+        foreach (['Invoice', 'InvoiceFields', 'InvoiceImportInput'] as $schema) {
+            self::assertSame([], array_values(array_diff(PaymentMethods::ALL, $this->enumAfter("    $schema:", 'payment_method'))), $schema);
+        }
     }
 
     public function testDocumentLinkEntityTypesCoverWholeDomain(): void

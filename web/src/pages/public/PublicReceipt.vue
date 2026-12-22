@@ -32,7 +32,8 @@ const docLabel = computed(() => {
 const paidLabel = computed(() => {
   switch (rcpt.value?.payment_method) {
     case 'cash': return tr('publicReceipt.paid_cash')
-    case 'card': return tr('publicReceipt.paid_card')
+    case 'card':
+    case 'card_online': return tr('publicReceipt.paid_card')
     case 'offset': return tr('publicReceipt.paid_voucher')
     default: return tr('publicReceipt.paid')
   }
