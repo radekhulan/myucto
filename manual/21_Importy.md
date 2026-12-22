@@ -692,11 +692,11 @@ dostane upozornění "Účtenka bez identifikace dodavatele...". Chcete-li si od
 uplatnit, otevřete doklad, **doplňte skutečného dodavatele a přepněte odpočet**
 na plný. Pro neplátce DPH je tohle bez dopadu, účtenka je jen daňový náklad.
 
-**Sleva.** Sleva z iDokladu se přenáší: sleva na úrovni dokladu
-(`DiscountType=OnDocument`) se u vydaných faktur uloží jako procentuální sleva
-(viz § 10.4.1), u přijatých jako záporná položka "Sleva X %" po sazbách DPH;
-položková sleva se zapečetí do jednotkové ceny. Importovaná částka tak odpovídá
-iDokladu.
+**Sleva.** Jednotkové ceny položek vrací iDoklad už po slevě (včetně slevy
+na celý doklad, `DiscountType=OnDocument`), proto se importují tak, jak jsou,
+a sleva na celý doklad se u vydaných faktur, dobropisů ani přijatých faktur
+nepřidává podruhé. Doklad v MyÚčtu tak nemá samostatný řádek ani procento
+slevy, ale částka a DPH odpovídají iDokladu.
 
 ### 21.9.12 API import z Fakturoidu
 
