@@ -142,15 +142,15 @@ final class DimensionRuleService
      * @return list<array{account_code:string, account_name:string, type_id:int, type_name:string, message:string}> varování
      * @throws PostingException `dimension_required`, když řádku chybí dimenze pravidla s vynucením `error`
      */
-    public function check(int $supplierId, string $sourceType, array $lines, string $entryDate, array $previousLines = []): array
+    public function check(int $supplierId, string $sourceType, array $lines, string $entryDate, array $previousLines = [], array $keptEmpty = []): array
     {
         (new DimensionPeriodGuard($this->db))->transaction(fn () => (new SystemDimensionWritePolicy($this->db))->assertJournal(
-            ['supplier_id' => $supplierId, 'source_type' => $sourceType, 'entry_date' => $entryDate], $lines, $previousLines, $previousLines,
+            ['supplier_id' => $supplierId, 'source_type' => $sourceType, 'entry_date' => $entryDate], $lines, $previousLines, $keptEmpty,
         ));
         if (!in_array($sourceType, self::RULE_SOURCES, true)) {
             return [];
         }
-        $violations = $this->violations($supplierId, $lines, $entryDate);
+        $violations = $this->violations($supplierId, $lines, $entryDate, $keptEmpty);
         $errors = array_values(array_filter($violations, static fn (array $v): bool => $v['enforcement'] === 'error'));
         if ($errors !== []) {
             $messages = array_map(static fn (array $v): string => $v['message'], array_slice($errors, 0, self::MAX_LISTED));
@@ -174,10 +174,10 @@ final class DimensionRuleService
      * @param list<array<string,mixed>> $lines řádky s `account_id`, `side`, `amount`, `dimensions`, `dimension_splits`
      * @throws DimensionException `dimension_required`
      */
-    public function assertLines(int $supplierId, string $sourceType, array $lines, string $entryDate, array $previousLines = []): void
+    public function assertLines(int $supplierId, string $sourceType, array $lines, string $entryDate, array $previousLines = [], array $keptEmpty = []): void
     {
         try {
-            $this->check($supplierId, $sourceType, $lines, $entryDate, $previousLines);
+            $this->check($supplierId, $sourceType, $lines, $entryDate, $previousLines, $keptEmpty);
         } catch (PostingException $e) {
             throw new DimensionException($e->errorCode, $e->getMessage(), $e->httpStatus);
         }
@@ -217,7 +217,7 @@ final class DimensionRuleService
      * @param list<array<string,mixed>> $lines
      * @return list<array{account_code:string, account_name:string, type_id:int, type_name:string, enforcement:string, message:string}>
      */
-    private function violations(int $supplierId, array $lines, string $entryDate): array
+    private function violations(int $supplierId, array $lines, string $entryDate, array $keptEmpty = []): array
     {
         $rules = $this->usableRules($supplierId);
         if ($rules === []) {
@@ -237,6 +237,7 @@ final class DimensionRuleService
         $out = [];
         foreach ($result['violations'] as $v) {
             $line = $withCodes[$v['line']];
+            if (isset($keptEmpty[(int) ($line['id'] ?? 0)][(int) $v['type_id']])) continue;
             $name = $codes[(int) ($line['account_id'] ?? 0)]['name'] ?? '';
             $typeName = $typeNames[$v['type_id']] ?? ('#' . $v['type_id']);
             $side = ($line['side'] ?? '') === 'credit' ? 'D' : 'MD';

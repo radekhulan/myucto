@@ -19079,7 +19079,7 @@ paths:
       summary: Výsledek běhu hromadné akce po záznamech
       description: >
         Stav před a po u každého záznamu. Podoba `before`/`after` závisí na operaci:
-        přeúčtování nese řádky zápisu, dimenze snímek hlavičky, položek a řádků zápisu
+        přeúčtování nese řádky zápisu, dimenze snímek hlavičky, položek, řádků zápisu a změněných řádků úhrad
         (`dimensions` typ => hodnota, `splits` typ => hodnota => podíl), předkontace
         položky a řádky zápisu, smazání stav záznamu a provedený krok.
       parameters:

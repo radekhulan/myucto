@@ -157,8 +157,10 @@ final class DimensionStamper
         $takenOver = $enabled && $sourceId !== null && $carryFrom !== [] && in_array($sourceType, ['invoice', 'purchase_invoice'], true)
             ? $this->takenOverSource($supplierId, $sourceType, $sourceId, $carryFrom, $entryDate, $singleAnalytics) : null;
         if ($takenOver !== null) {
+            // Důkaz, co doklad v účetnictví už nesl, zůstává celý, i když se přenáší jen z nahrazených řádků.
+            $postedLines = array_keys($takenOver['lines']);
             if ($carryLines !== null) $takenOver['lines'] = array_intersect_key($takenOver['lines'], array_flip($carryLines));
-            $items = self::postedItems($items);
+            [$header, $items] = self::withSharedSplits($header, self::postedItems($items), $splits);
             $resolved = self::withPostedDimensions($resolved, $takenOver, $header, $items, $headerOrigins, $splits,
                 $this->itemAccountTest($supplierId, $sourceType, $entryDate, $resolved), $itemAmounts);
         }
@@ -204,7 +206,7 @@ final class DimensionStamper
             $resolved = $entryDate === null ? $kept : $this->refillDependentTypes($supplierId, $sourceType, $sourceId, $resolved, $kept, $entryDate);
             // Důkaz pro SystemDimensionWritePolicy: hodnotu, kterou doklad v účetnictví už měl, smí nový zápis nést
             // dál i po jejím uzavření, a to na všech řádcích (hlavička dokladu ji dává i saldokontu).
-            foreach (array_keys($resolved) as $i) $resolved[$i]['dimension_carry_lines'] = array_keys($takenOver['lines']);
+            foreach (array_keys($resolved) as $i) $resolved[$i]['dimension_carry_lines'] = $postedLines;
         }
         return $this->syncLinkedColumns($supplierId, $resolved);
     }
@@ -353,20 +355,24 @@ final class DimensionStamper
      * @param array<string,string> $singleAnalytics syntetika => jediná analytika (přesměr PostingService)
      * @param list<int> $releaseDefaultLines id řádků, z nichž se uvolní výchozí (neruční) hodnoty
      * @param (\Closure():array{rate:float, amounts:list<array<int,float>>})|null $itemAmounts viz {@see stamp()}
-     * @return array{lines:int, needs_repost:bool, account_change:bool}
+     * @param array<int,array<int,true>>|null $restoredEmpty úhrada dokladu při vrácení hromadné akce: řádek => typy, které mu smějí chybět, i když jsou
+     *     mezitím povinné; hodnoty uzavřené až po akci se přitom vracejí, ne přiřazují nově. null = běžné uložení
+     * @param list<int> $restoredEntries zápisy, kterým hodnoty vrátí snímek hromadné akce, a proto se nepřerazítkují
+     * @return array{lines:int, needs_repost:bool, account_change:bool, kept_empty:array<int,array<int,true>>} `kept_empty` = řádek => typy,
+     *     které řádku chybí dál, protože je položky určují různě
      */
-    public function restamp(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes = false, array $released = [], array $singleAnalytics = [], array $releaseDefaultLines = [], ?\Closure $itemAccountsAt = null, ?array $previousHeader = null, array $documentChange = [], ?\Closure $itemAmounts = null): array
+    public function restamp(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes = false, array $released = [], array $singleAnalytics = [], array $releaseDefaultLines = [], ?\Closure $itemAccountsAt = null, ?array $previousHeader = null, array $documentChange = [], ?\Closure $itemAmounts = null, ?array $restoredEmpty = null, array $restoredEntries = []): array
     {
         $keepLineTypes = $keepLineTypes || in_array($sourceType, self::KEEP_LINE_TYPES, true);
         if (!isset(self::SOURCES[$sourceType]) || !$this->enabled($supplierId)) {
-            return ['lines' => 0, 'needs_repost' => false, 'account_change' => false];
+            return ['lines' => 0, 'needs_repost' => false, 'account_change' => false, 'kept_empty' => []];
         }
         return (new DimensionPeriodGuard($this->db))->transaction(
-            fn (): array => $this->restampLocked($supplierId, $sourceType, $sourceId, $keepLineTypes, $released, $singleAnalytics, $releaseDefaultLines, $itemAccountsAt, $previousHeader, $documentChange, $itemAmounts),
+            fn (): array => $this->restampLocked($supplierId, $sourceType, $sourceId, $keepLineTypes, $released, $singleAnalytics, $releaseDefaultLines, $itemAccountsAt, $previousHeader, $documentChange, $itemAmounts, $restoredEmpty, $restoredEntries),
         );
     }
 
-    private function restampLocked(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes, array $released, array $singleAnalytics, array $releaseDefaultLines, ?\Closure $itemAccountsAt, ?array $previousHeader, array $documentChange, ?\Closure $itemAmounts): array
+    private function restampLocked(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes, array $released, array $singleAnalytics, array $releaseDefaultLines, ?\Closure $itemAccountsAt, ?array $previousHeader, array $documentChange, ?\Closure $itemAmounts, ?array $restoredEmpty, array $restoredEntries): array
     {
         $pdo = $this->db->pdo();
         $guard = new DimensionPeriodGuard($this->db);
@@ -376,20 +382,23 @@ final class DimensionStamper
         $lockedEntries = $guard->lockSources($supplierId, [[$sourceType, $sourceId]]);
         $entryDates = [];
         foreach ($lockedEntries as $entryId => $entry) {
-            if ($entry['reversed_by'] === null) {
+            if ($entry['reversed_by'] === null && !in_array($entryId, $restoredEntries, true)) {
                 $entryDates[$entryId] = (string) $entry['entry_date'];
             }
         }
         if ($entryDates === []) {
-            return ['lines' => 0, 'needs_repost' => false, 'account_change' => false];
+            return ['lines' => 0, 'needs_repost' => false, 'account_change' => false, 'kept_empty' => []];
         }
         // Doklad s převzatou historií: zápis přeúčtovaný v MyÚčtu chrání jen hodnoty podle {@see carries()}.
         $history = !$keepLineTypes && array_any($lockedEntries, static fn (array $entry): bool => !empty($entry['taken_over']));
         // Hlavičku před změnou potřebuje vydaná faktura jen k rozpoznání položek převzatých řádků.
         if ($sourceType === 'invoice' && !$history) $previousHeader = null;
         // Přerazítkování bere i deaktivovaný bankovní účet: pohyb na něm už je zaúčtovaný.
-        [$header, $items, $splits, , $headerOrigins, $splitOrigins, , $bankAccount, $bankRule, $previousHeader] = $this->documentContext($supplierId, $sourceType, $sourceId, null, true, true, $previousHeader);
-        if ($history) $items = self::postedItems($items);
+        [$header, $items, $splits, , $headerOrigins, $splitOrigins, , $bankAccount, $bankRule, $previousHeader, $headerDefaults] = $this->documentContext($supplierId, $sourceType, $sourceId, null, true, true, $previousHeader);
+        if ($history) {
+            [$header, $items] = self::withSharedSplits($header, self::postedItems($items), $splits);
+            if ($previousHeader !== null) [$previousHeader] = self::withSharedSplits($previousHeader, [], $splits);
+        }
         $types = $this->accountTypes($supplierId);
         $assignments = new DimensionAssignmentRepository($this->db);
         $router = new DimensionAccountRouter($this->db);
@@ -462,18 +471,76 @@ final class DimensionStamper
         // přeúčtování ({@see withPostedDimensions()}), počet řádků na účtu nerozhoduje: každá položka může být na jiném.
         $postedCombos = [];
         $itemsPosted = false;
-        // Stejná hodnota zadaná všem položkám platí pro každý jejich řádek, i když se položky liší v jiném typu
-        // a řádek se jim přiřadit nedá. Změnu hlavičky řeší kombinace podle předchozí hlavičky.
-        $common = [];
-        $commonOrigins = [];
-        if ($history && count($items) > 1 && $previousHeader === null) {
-            foreach (array_keys($documentChange) as $typeId) {
-                $values = array_unique(array_map(static fn (array $item): ?int => self::merge($header, $item['dims'])[$typeId] ?? null, $items));
-                if (count($values) !== 1 || $values[0] === null) continue;
-                $common[$typeId] = $values[0];
-                $commonOrigins[$typeId] = $items[0]['origins'][$typeId] ?? $headerOrigins[$typeId] ?? [];
+        // Typ se stejnou hodnotou u všech položek platí pro každý jejich řádek, i když se položky liší v jiném typu
+        // a řádek se jim přiřadit nedá. Nezměněný typ, ve kterém se položky liší, takovému řádku určit nejde
+        // a zůstane mu přesně to, co měl, i prázdno: výchozí hodnota pravidla nebo implikace by platila pro celou
+        // částku, zatímco přeúčtování ji rozdělí podle položek.
+        $implications = $this->implications()->map($supplierId);
+        $activityType = (int) $implications['type_id'];
+        // Dimenze položky nebo hlavičky i s Činností odvozenou ze střediska; rozpad má v porovnání zástupný text.
+        $shareKey = static function (array $shares): string {
+            ksort($shares);
+            return (string) json_encode(array_map(DimensionAssignmentRepository::share(...), $shares));
+        };
+        $cellOf = static function (array $dims, array $shares) use ($activityType, $implications, $shareKey): array {
+            $derived = $activityType === 0 ? null : DimensionImplicationService::derive(['dimensions' => $dims, 'dimension_splits' => $shares], $implications);
+            $origin = $derived === null ? null : ($derived['dimension_origins'][$activityType] ?? array_first($derived['dimension_split_origins'][$activityType]));
+            return [$dims + ($derived['dimensions'] ?? []) + array_map($shareKey, $shares + ($derived['dimension_splits'] ?? [])), $origin];
+        };
+        $documentCell = static function (array $dims) use ($cellOf, $splits): array {
+            $plain = array_filter($dims, static fn (int $value): bool => $value > 0);
+            return $cellOf($plain, array_map(static fn (int $value): array => $splits[-$value - 1], array_diff_key($dims, $plain)));
+        };
+        $common = $commonOrigins = $divergent = $changedDivergent = $itemCells = [];
+        $commonDerived = false;
+        if ($history && count($items) > 1) {
+            $derivedOrigin = null;
+            $derives = $activityChanged = false;
+            foreach ($items as $item) {
+                $dims = self::merge($header, $item['dims']);
+                [$cell, $origin] = $documentCell($dims);
+                $itemCells[] = $cell;
+                $derivedOrigin ??= $origin;
+                if ($activityType === 0) continue;
+                // Změna střediska mění odvozenou Činnost jen tehdy, vychází-li z něj položce jiná než před uložením.
+                $was = [];
+                foreach ($documentChange as $typeId => $change) {
+                    // Typ, který doklad před uložením neměl, určovala výchozí hodnota produktu, zakázky nebo klienta.
+                    $value = $change['was'][$item['item_no'] ?? 0] ?? $item['defaults'][$typeId] ?? $change['was'][0] ?? $headerDefaults[$typeId] ?? null;
+                    if ($value !== null) $was[$typeId] = $value;
+                }
+                $kept = array_diff_key($dims, $documentChange);
+                $keptPlain = array_filter($kept, static fn (int $value): bool => $value > 0);
+                [$before] = $cellOf($keptPlain + array_filter($was, is_int(...)), array_map(static fn (int $value): array => $splits[-$value - 1], array_diff_key($kept, $keptPlain)) + array_filter($was, is_array(...)));
+                $derives = $derives || isset($cell[$activityType]) || isset($before[$activityType]);
+                $activityChanged = $activityChanged || ($cell[$activityType] ?? 0) !== ($before[$activityType] ?? 0);
+            }
+            foreach (array_keys($documentTypes + ($derives ? [$activityType => true] : [])) as $typeId) {
+                $values = array_values(array_unique(array_map(static fn (array $cell): int|string => $cell[$typeId] ?? 0, $itemCells), SORT_REGULAR));
+                if (count($values) > 1) {
+                    // Změněný typ hlásí výzva k přeúčtování a do něj platí hlavička, stejně jako u vlastního zápisu.
+                    if (isset($documentChange[$typeId]) || ($typeId === $activityType && $activityChanged)) {
+                        $changedDivergent[$typeId] = !in_array(0, $values, true);
+                        $itemsDiffer = true;
+                    } else {
+                        $divergent[$typeId] = true;
+                    }
+                } elseif ($values[0] !== 0) {
+                    $value = self::merge($header, $items[0]['dims'])[$typeId] ?? null;
+                    if ($value === null) {
+                        if (!is_int($values[0])) continue;
+                        $commonDerived = true;
+                    }
+                    $common[$typeId] = $value ?? $values[0];
+                    $commonOrigins[$typeId] = ($value === null ? $derivedOrigin : null) ?? $items[0]['origins'][$typeId] ?? $headerOrigins[$typeId] ?? [];
+                }
             }
         }
+        // Změněný typ, který má každá položka jinak a hlavička ho neurčuje: do přeúčtování platí, co řádek nesl.
+        $kept = $divergent + array_diff_key(array_filter($changedDivergent), $documentCell($header)[0]);
+        // Nově zadanou společnou hodnotu řádek ještě nenese, k položce ho přiřadí ostatní typy. Změnu hlavičky
+        // řeší kombinace podle předchozí hlavičky ({@see assign()}).
+        $assigned = $previousHeader === null ? array_intersect_key($common, $documentChange) : [];
         if ($history && count($items) > 1) {
             $isItemAccount = $this->itemAccountTest($supplierId, $sourceType, array_first($entryDates), array_merge(...array_values($entryRows)));
             if ($itemAmounts !== null) $amounts = $itemAmounts();
@@ -482,14 +549,15 @@ final class DimensionStamper
                 foreach ($rows as $row) {
                     if (!$isItemAccount((int) $row['account_id'])) continue;
                     $lineId = (int) $row['id'];
-                    $postedCombos[$lineId] = self::lineCombo(array_replace(($lineDims[$entryId][0][$lineId] ?? []) + ($lineDims[$entryId][2][$lineId] ?? []), $common),
-                        array_replace($lineDims[$entryId][1][$lineId] ?? [], $commonOrigins), $previousHeader ?? $header, $items, $headerOrigins, $splits);
+                    $postedCombos[$lineId] = self::lineCombo(array_replace(($lineDims[$entryId][0][$lineId] ?? []) + ($lineDims[$entryId][2][$lineId] ?? []), $assigned),
+                        array_replace($lineDims[$entryId][1][$lineId] ?? [], array_intersect_key($commonOrigins, $assigned)), $previousHeader ?? $header, $items, $headerOrigins, $splits);
                     $posted[] = self::itemRow($row, $siblingAccounts[$entryId], $postedCombos[$lineId][0]);
                 }
             }
             $match = self::itemTotalsMatch($posted, $previousHeader ?? $header, $itemsAt((string) array_last($entryDates), !empty($lockedEntries[array_key_last($entryDates)]['taken_over'])), $isItemAccount, $amounts);
             $itemsPosted = $match !== [] && array_all($match, static fn (?bool $matches): bool => $matches === true);
         }
+        $keptEmpty = [];
         foreach ($entryDates as $entryId => $entryDate) {
             $takenOver = !$keepLineTypes && !empty($lockedEntries[$entryId]['taken_over']);
             [$current, $originalOrigins, $originalSplits, $originalSplitOrigins] = $lineDims[$entryId];
@@ -549,14 +617,43 @@ final class DimensionStamper
                     foreach (array_filter($combos) as $combo => $_) $coverage[$key][$combo] = true;
                 }
             }
-            if ($common !== []) {
-                foreach ($result['lines'] as $i => $line) {
-                    if (!isset($postedCombos[(int) $line['id']])) continue;
-                    $result['lines'][$i]['dimensions'] = array_replace($line['dimensions'] ?? [], $common);
-                    $result['lines'][$i]['dimension_origins'] = array_replace($line['dimension_origins'] ?? [], $commonOrigins);
-                }
+            $undecided = [];
+            $codes = $commonDerived && $result['unassigned'] !== [] ? $this->lineAccountCodes($supplierId, $result['lines']) : [];
+            foreach ($result['unassigned'] as $i) {
+                $line = $result['lines'][$i];
+                if (!isset($postedCombos[(int) $line['id']])) continue;
+                // Odvozená Činnost patří jen na účty, na které ji dává i implikace.
+                $lineCommon = !$commonDerived || DimensionImplicationService::activityAccount($codes[(int) $line['account_id']] ?? '') ? $common : array_diff_key($common, [$activityType => true]);
+                $result['lines'][$i]['dimensions'] = array_replace($line['dimensions'] ?? [], $lineCommon);
+                $result['lines'][$i]['dimension_origins'] = array_replace($line['dimension_origins'] ?? [], array_intersect_key($commonOrigins, $lineCommon));
+                if ($takenOver) $undecided[(int) $line['id']] = true;
             }
             $restamped = self::expandSplits($result['lines'], $splits, $splitOrigins);
+            $fromDocument = array_column($restamped, null, 'id');
+            // Hodnota, která patřila k nahrazenému zdroji (středisku, Činnosti) a s novým zdrojem ji nenese žádná položka, se nevrací:
+            // s novým zdrojem by tvořila kombinaci, kterou doklad nezná.
+            $foreign = [];
+            $isForeign = static function (array $line, int $typeId, int $sourceType) use ($undecided, $kept, $originalDims, $originalSplits, $itemCells, $shareKey, $activityType): bool {
+                $lineId = (int) $line['id'];
+                if (!isset($undecided[$lineId], $kept[$typeId])) return false;
+                $cell = static fn (?int $value, ?array $shares): int|string => $value ?? ($shares === null ? 0 : $shareKey($shares));
+                $value = $cell($originalDims[$lineId][$typeId] ?? null, $originalSplits[$lineId][$typeId] ?? null);
+                $source = $cell($line['dimensions'][$sourceType] ?? null, $line['dimension_splits'][$sourceType] ?? null);
+                // Položce bez Činnosti ji dá až pravidlo, takže její druh patří k té, kterou řádek nese.
+                return !array_any($itemCells, static fn (array $item): bool => ($item[$typeId] ?? 0) === $value
+                    && (($item[$sourceType] ?? 0) === $source || ($sourceType === $activityType && !isset($item[$sourceType]))));
+            };
+            $keepUndecided = static function (array $lines) use ($undecided, $kept, &$foreign, $originalDims, $originalSplits, $originalOrigins, $originalSplitOrigins): array {
+                foreach ($undecided === [] ? [] : $lines as $i => $line) {
+                    if (!isset($undecided[(int) $line['id']])) continue;
+                    foreach (array_keys(array_diff_key($kept, $foreign[(int) $line['id']] ?? [])) as $typeId) $lines[$i] = self::withOriginalType($lines[$i], $typeId, $originalDims, $originalSplits, $originalOrigins, $originalSplitOrigins);
+                }
+                return $lines;
+            };
+            $undecidedBefore = [];
+            foreach (array_keys($undecided) as $lineId) $undecidedBefore[$lineId] = ($originalDims[$lineId] ?? []) + ($originalSplits[$lineId] ?? []);
+            $keptEmpty += SystemDimensionWritePolicy::missingInBaseline($undecidedBefore, $divergent + $changedDivergent);
+            $restamped = $keepUndecided($restamped);
             if ($bankRule !== null) {
                 $restamped = self::fillBankAccount($restamped, $bankRule, $this->lineAccountCodes($supplierId, $restamped), $this->transferCodes($supplierId));
             }
@@ -571,13 +668,16 @@ final class DimensionStamper
                     $documentChange,
                     $refreshDefaults,
                 ), $restamped);
+                $restamped = $keepUndecided($restamped);
             }
-            $implications = $this->implications()->map($supplierId);
-            $activityType = (int) $implications['type_id'];
             if ($history && $activityType !== 0) {
                 // I bez platné implikace: Činnost odvozená z nahrazeného střediska k novému nepatří.
-                $restamped = array_map(fn (array $line): array => $this->withoutStaleDerived(
-                    $line, $activityType, $originalDims[(int) $line['id']] ?? [], $originalSplits[(int) $line['id']] ?? []), $restamped);
+                foreach ($restamped as $i => $line) {
+                    $lineId = (int) $line['id'];
+                    $restamped[$i] = $this->withoutStaleDerived($line, $activityType, $originalDims[$lineId] ?? [], $originalSplits[$lineId] ?? []);
+                    $source = $this->derivedSource($line['dimension_origins'][$activityType] ?? array_first($line['dimension_split_origins'][$activityType] ?? []) ?? []);
+                    if ($restamped[$i] !== $line && $source !== null && $isForeign($restamped[$i], $activityType, $source[0])) $foreign[$lineId][$activityType] = true;
+                }
                 $restamped = $this->withImpliedOverRule($supplierId, $restamped, $activityType, $implications, $documentChange);
                 // Nová implikace má přednost před výchozí hodnotou pravidla, stejně jako při zaúčtování.
                 if ($implications['by_value'] !== []) $restamped = $this->implications()->apply($supplierId, $restamped, $implications);
@@ -590,12 +690,14 @@ final class DimensionStamper
                     array_values(array_filter($restamped, static fn (array $l): bool => !isset($ruleFree[(int) $l['id']]))), $entryDate),
                 array_values(array_filter($restamped, static fn (array $l): bool => isset($ruleFree[(int) $l['id']]))),
             );
+            // Ještě před implikací, aby se z výchozí hodnoty, která na řádek nepatří, neodvodila Činnost.
+            $restamped = $keepUndecided($restamped);
             if ($bankAccount !== null) {
                 $restamped = self::fillBankAccount($restamped, $bankAccount, $this->lineAccountCodes($supplierId, $restamped), $this->transferCodes($supplierId));
             }
             // Činnost z implikace jako při zaúčtování: hodnota dokladu, která ji určuje, se mohla změnit.
             if ($activityType !== 0 && $implications['by_value'] !== []) {
-                $restamped = $this->implications()->apply($supplierId, $restamped, $implications);
+                $restamped = $keepUndecided($this->implications()->apply($supplierId, $restamped, $implications));
             }
             if ($unchanged) {
                 // Uložení beze změny převzatým řádkům nic nedoplňuje: prázdný typ je stav z původního programu.
@@ -691,10 +793,21 @@ final class DimensionStamper
                     foreach ($this->dependentSystemTypes($supplierId) as $typeId) {
                         $origin = $line['dimension_origins'][$typeId] ?? array_first($line['dimension_split_origins'][$typeId] ?? []);
                         if ($origin === null || !self::carries($origin, $takenOver, $history)) continue;
+                        if ($isForeign($line, $typeId, $activityType)) $foreign[$lineId][$typeId] = true;
+                        unset($restamped[$i]['dimensions'][$typeId], $restamped[$i]['dimension_origins'][$typeId], $restamped[$i]['dimension_splits'][$typeId], $restamped[$i]['dimension_split_origins'][$typeId]);
+                        // Druh nebo režim, který doklad řádku dává i s novou Činností, k ní patří.
+                        if (isset($undecided[$lineId], $kept[$typeId])) continue;
+                        foreach (['dimensions', 'dimension_origins', 'dimension_splits', 'dimension_split_origins'] as $field) {
+                            if (isset($fromDocument[$lineId][$field][$typeId])) $restamped[$i][$field][$typeId] = $fromDocument[$lineId][$field][$typeId];
+                        }
+                    }
+                }
+                $restamped = $keepUndecided($this->refillDependentTypes($supplierId, $sourceType, $sourceId, $complete, $restamped, $entryDate));
+                foreach ($restamped as $i => $line) {
+                    foreach (array_keys(array_diff_key($foreign[(int) $line['id']] ?? [], [$activityType => true])) as $typeId) {
                         unset($restamped[$i]['dimensions'][$typeId], $restamped[$i]['dimension_origins'][$typeId], $restamped[$i]['dimension_splits'][$typeId], $restamped[$i]['dimension_split_origins'][$typeId]);
                     }
                 }
-                $restamped = $this->refillDependentTypes($supplierId, $sourceType, $sourceId, $complete, $restamped, $entryDate);
             }
             $prospective = array_column($restamped, null, 'id');
             foreach ($rows as $row) {
@@ -726,13 +839,22 @@ final class DimensionStamper
                 }
             }
             if ($hasChanges) {
+                // Hodnotu, kterou nese převzatý doklad, smí jeho řádek dostat i uzavřenou. Zadat ji nově na doklad nejde,
+                // to odmítne už jeho uložení ({@see SystemDimensionWritePolicy::assertDocumentAssignments()}).
+                $documentKept = [];
+                foreach ($history ? $prospective : [] as $lineId => $line) {
+                    foreach (['dimensions', 'dimension_splits'] as $field) {
+                        $documentKept[$lineId][$field] = array_filter($fromDocument[$lineId][$field] ?? [], static fn (int|array $value, int $typeId): bool => $value == ($line[$field][$typeId] ?? null), ARRAY_FILTER_USE_BOTH);
+                    }
+                }
                 (new SystemDimensionWritePolicy($this->db))->assertJournal(
                     $lockedEntries[$entryId] + ['supplier_id' => $supplierId],
                     array_values($prospective),
-                    array_map(static fn (array $row): array => $row + [
-                        'dimensions' => $originalDims[(int) $row['id']] ?? [],
-                        'dimension_splits' => $originalSplits[(int) $row['id']] ?? [],
+                    $restoredEmpty !== null ? array_values($prospective) : array_map(static fn (array $row): array => $row + [
+                        'dimensions' => array_replace($originalDims[(int) $row['id']] ?? [], $documentKept[(int) $row['id']]['dimensions'] ?? []),
+                        'dimension_splits' => array_replace($originalSplits[(int) $row['id']] ?? [], $documentKept[(int) $row['id']]['dimension_splits'] ?? []),
                     ], $rows),
+                    $restoredEmpty ?? $keptEmpty,
                 );
             }
             foreach ($restamped as $line) {
@@ -762,7 +884,7 @@ final class DimensionStamper
         if (!$needsRepost && $itemRows !== []) {
             $needsRepost = in_array(false, self::itemTotalsMatch($itemRows, $changedOnly($header), $changedItems, $isItemAccount, $amounts), true);
         }
-        return ['lines' => $changed, 'needs_repost' => $needsRepost, 'account_change' => $accountChange];
+        return ['lines' => $changed, 'needs_repost' => $needsRepost, 'account_change' => $accountChange, 'kept_empty' => $keptEmpty];
     }
 
     /**
@@ -788,7 +910,8 @@ final class DimensionStamper
      * Jinak zůstává převzatá hodnota: řádek smí nést i středisko, se kterým se hlavička rozchází.
      * Výchozí hodnotu zakázky, klienta či produktu, kterou řádku dalo MyÚčto, určí znovu dnešní nastavení
      * (`$refreshDefaults`), stejně jako u vlastního zápisu.
-     * Typ, který řádek nemá, se při změně dokladu doplní jako u vlastního zápisu.
+     * Typ, který řádek nemá, se při změně dokladu doplní jako u vlastního zápisu. Výjimku má řádek, který nejde přiřadit
+     * k položce: typ, který položky určují různě, mu zůstane, jak byl ({@see restampLocked()}).
      *
      * @param array<string,mixed> $line řádek s dimenzemi podle dokladu
      * @param array<int,int> $dims dosavadní hodnoty řádku
@@ -1275,6 +1398,27 @@ final class DimensionStamper
     }
 
     /**
+     * Shodné rozpady hlavičky a položek pod jedním odkazem: položky se stejným rozpadem se v něm neliší.
+     *
+     * @param array<int,int> $header
+     * @param list<array<string,mixed>> $items
+     * @param list<array<int,float>> $splits
+     * @return array{0:array<int,int>, 1:list<array<string,mixed>>}
+     */
+    private static function withSharedSplits(array $header, array $items, array $splits): array
+    {
+        $share = static function (array $dims) use ($splits): array {
+            foreach ($dims as $typeId => $value) {
+                if ($value >= 0) continue;
+                $first = array_find_key($splits, static fn (array $shares): bool => DimensionAssignmentRepository::sameSplits([$typeId => $splits[-$value - 1]], [$typeId => $shares]));
+                $dims[$typeId] = -((int) $first + 1);
+            }
+            return $dims;
+        };
+        return [$share($header), array_map(static fn (array $item): array => ['dims' => $share($item['dims'])] + $item, $items)];
+    }
+
+    /**
      * Řádky, které podle částek patří každý jedné položce dokladu (stejný počet, stejné částky).
      *
      * @param array<int,array{account:int, posted_to:int, side:string, red:bool, cents:int}> $lines
@@ -1570,13 +1714,15 @@ final class DimensionStamper
      * @param array<int,int> $header typ => hodnota
      * @param list<array{dims:array<int,int>, weight:float, account_id:?int}> $items
      * @param array<int,string> $accountTypes id účtu => account_type
-     * @return array{lines:list<array<string,mixed>>, needs_split:bool, coverage:array<string,array<string,bool>>}
+     * @return array{lines:list<array<string,mixed>>, needs_split:bool, unassigned:list<int>, coverage:array<string,array<string,bool>>}
+     *         unassigned = pozice řádků, které položkám přiřadit nešlo (nesou jen hlavičku);
      *         coverage = účet (skupina) a strana => kombinace položek => ponechal si ji některý řádek
      */
     public static function assign(array $lines, array $header, array $items, array $accountTypes, bool $allowSplit, array $headerOrigins = [], array $serviceCostAccounts = [], ?array $previousHeader = null, array $accountGroups = []): array
     {
         $out = [];
         $needsSplit = false;
+        $unassigned = [];
         $coverage = [];
         foreach ($lines as $line) {
             $explicit = array_map('intval', (array) ($line['dimensions'] ?? []));
@@ -1648,6 +1794,7 @@ final class DimensionStamper
             }
             if (!$allowSplit || !$splittable) {
                 $needsSplit = true;
+                $unassigned[] = count($out);
                 $out[] = self::withDims($line, self::merge($header, $explicit), $headerOrigins);
                 continue;
             }
@@ -1661,7 +1808,7 @@ final class DimensionStamper
                 $out[] = self::withDims($part, self::merge($combo['dims'], $explicit), $combo['origins']);
             }
         }
-        return ['lines' => $out, 'needs_split' => $needsSplit, 'coverage' => $coverage];
+        return ['lines' => $out, 'needs_split' => $needsSplit, 'unassigned' => $unassigned, 'coverage' => $coverage];
     }
 
     /**
@@ -2136,10 +2283,12 @@ final class DimensionStamper
                     }
                     $items[$i] = [
                         'item_id' => (int) $row['id'],
+                        'item_no' => $i + 1,
                         'dims' => DimensionDefaults::fill(
                             $dims['items'][$i + 1] ?? [],
                             $productDims[(int) ($row['stock_item_id'] ?? 0)]['header'] ?? [],
                         ),
+                        'defaults' => $productDims[(int) ($row['stock_item_id'] ?? 0)]['header'] ?? [],
                         'origins' => $byItemOrigins[(int) $row['id']],
                         'weight' => round((float) $row['total_without_vat'], 2),
                         'account_id' => $itemAccounts[(int) $row['id']] ?? null,
@@ -2167,7 +2316,7 @@ final class DimensionStamper
                 $inherited['header'],
             );
         }
-        return [$header, $items, $splits, $byItem, $headerOrigins, $splitOrigins, $byItemOrigins, $inherited['bank_account'] ?? null, $inherited['bank_rule'] ?? null, $previousHeader];
+        return [$header, $items, $splits, $byItem, $headerOrigins, $splitOrigins, $byItemOrigins, $inherited['bank_account'] ?? null, $inherited['bank_rule'] ?? null, $previousHeader, $inherited['splits'] + $inherited['header']];
     }
 
     /**

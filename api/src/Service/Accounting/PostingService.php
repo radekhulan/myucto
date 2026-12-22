@@ -6308,9 +6308,11 @@ final class PostingService
      * @param array<int,?int> $released
      * @param list<int> $releaseDefaultLines viz {@see DimensionStamper::restamp()}
      * @param array<int,array{before:list<?int>, after:list<?int>}> $documentChange viz {@see DimensionStamper::takenOverLine()}
-     * @return array{lines:int, needs_repost:bool, account_change:bool}
+     * @param array<int,array<int,true>>|null $restoredEmpty viz {@see DimensionStamper::restamp()}
+     * @param list<int> $restoredEntries viz {@see DimensionStamper::restamp()}
+     * @return array{lines:int, needs_repost:bool, account_change:bool, kept_empty:array<int,array<int,true>>}
      */
-    public function restampDimensions(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes = false, array $released = [], array $releaseDefaultLines = [], ?array $previousHeader = null, array $documentChange = []): array
+    public function restampDimensions(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes = false, array $released = [], array $releaseDefaultLines = [], ?array $previousHeader = null, array $documentChange = [], ?array $restoredEmpty = null, array $restoredEntries = []): array
     {
         return $this->dimensionStamper()->restamp(
             $supplierId,
@@ -6330,6 +6332,8 @@ final class PostingService
             $previousHeader,
             $documentChange,
             $this->dimensionItemAmounts($supplierId, $sourceType, $sourceId),
+            $restoredEmpty,
+            $restoredEntries,
         );
     }
 

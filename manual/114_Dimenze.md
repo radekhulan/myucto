@@ -135,7 +135,11 @@ zápisu do účetnictví.
 i několika zápisy (například každou položku zvlášť). Dimenze dokladu se promítnou
 do všech. Řádky mohou nést i dimenze, které na dokladu nevidíte (třeba činnost
 nebo jiné středisko než v hlavičce). Změna dokladu přepíše na řádcích jen ty typy,
-které na něm právě změníte nebo odeberete; ostatní převzaté hodnoty zůstanou.
+které na něm právě změníte nebo odeberete; ostatní převzaté hodnoty zůstanou. Typ, který
+na řádku chybí, se při změně doplní z dokladu nebo z pravidla podle účtu. Nedoplní se jen
+tam, kde jeden řádek patří více položkám s různými hodnotami; ty rozdělí až přeúčtování.
+S vyměněným střediskem odejde i činnost, která z něj byla odvozená, a s vyměněnou činností
+druh činnosti a daňový režim, které k ní patřily, pokud je s novou hodnotou nenese položka dokladu.
 Hromadná změna **Doplnit jen prázdné údaje** převzatou hodnotu řádku nepřepíše. Leží-li
 některý ze zápisů, kterých se změna týká, v uzavřeném období, dimenze dokladu
 uložit nejde.

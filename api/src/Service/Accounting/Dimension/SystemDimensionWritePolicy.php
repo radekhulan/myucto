@@ -34,13 +34,29 @@ final class SystemDimensionWritePolicy
         } catch (\MyInvoice\Service\Property\PropertyException $e) { throw new PostingException($e->errorCode, $e->getMessage(), $e->httpStatus, $e->details); }
     }
 
-    public function assertJournal(array $header, array $lines, array $previousLines = []): void
+    /**
+     * Povinné typy, které řádkům chyběly ve výchozím stavu, takže jim smějí chybět dál ({@see assertJournal()}, `$keptEmpty`).
+     * Výchozí stav určuje volající: při uložení dokladu řádky před ním, při vrácení hromadné akce snímek před akcí.
+     * Předat smí jen řádky, na které se výjimka vztahuje; řádek, který ve výchozím stavu není, ji nedostane.
+     *
+     * @param array<int,array<int,mixed>> $baseline řádek => typ => hodnota nebo rozpad ve výchozím stavu
+     * @param array<int,mixed> $types typy, u kterých se výjimka připouští (klíč = id typu)
+     * @return array<int,array<int,true>> řádek => typy
+     */
+    public static function missingInBaseline(array $baseline, array $types): array
+    {
+        $types = array_fill_keys(array_keys($types), true);
+        return array_filter(array_map(static fn (array $had): array => array_diff_key($types, $had), $baseline));
+    }
+
+    /** @param array<int,array<int,true>> $keptEmpty viz {@see missingInBaseline()} */
+    public function assertJournal(array $header, array $lines, array $previousLines = [], array $keptEmpty = []): void
     {
         $context = $header['issuance_posting_batch_context'] ?? null;
         if ($context !== null && !$context instanceof \MyInvoice\Service\Property\Charges\Issuance\IssuancePostingBatchContext) {
             throw new \LogicException('Invalid issuance posting batch capability.');
         }
-        $this->assertJournalCore($header, $lines, $previousLines);
+        $this->assertJournalCore($header, $lines, $previousLines, keptEmpty: $keptEmpty);
         $context?->assertJournalAfterCore($this->db, $header, $lines, $previousLines);
     }
 
@@ -92,7 +108,7 @@ final class SystemDimensionWritePolicy
     public function assertNonprofitCapital(array $header,array $lines,\MyInvoice\Service\Nonprofit\Capital\CapitalJournalProof $proof):void
     {$this->assertJournalCore($header,$lines,[],capital:$proof);}
 
-    private function assertJournalCore(array $header, array $lines, array $previousLines, ?\MyInvoice\Service\Property\Payments\PaymentHistoricalCarrierProof $proof = null, \MyInvoice\Service\Accounting\Closing\ClosingCarryJournalProof|\MyInvoice\Service\Accounting\Conversion\FrameworkConversionJournalProof|null $closingCarry = null, \MyInvoice\Service\Accounting\Closing\ClosingLegal504Proof|\MyInvoice\Service\Accounting\Closing\AssetReserveCorrection504Proof|\MyInvoice\Service\Accounting\Closing\DeferredTax504Proof|null $assetCarry = null, ?\MyInvoice\Service\Accounting\Closing\Fx504JournalProof $fx = null, ?\MyInvoice\Service\Property\Opening\OpeningOwnerProof $opening = null, string $openingPart = 'journal', ?\MyInvoice\Service\Property\Services\Settlement\SettlementHistoricalCarrierProof $settlement = null, ?\MyInvoice\Service\Property\Services\Settlement\ServiceLifecycleProof $lifecycle = null, ?\MyInvoice\Service\Property\Funds\FundingProof $funding = null, ?\MyInvoice\Service\Nonprofit\Capital\CapitalJournalProof $capital = null): void
+    private function assertJournalCore(array $header, array $lines, array $previousLines, ?\MyInvoice\Service\Property\Payments\PaymentHistoricalCarrierProof $proof = null, \MyInvoice\Service\Accounting\Closing\ClosingCarryJournalProof|\MyInvoice\Service\Accounting\Conversion\FrameworkConversionJournalProof|null $closingCarry = null, \MyInvoice\Service\Accounting\Closing\ClosingLegal504Proof|\MyInvoice\Service\Accounting\Closing\AssetReserveCorrection504Proof|\MyInvoice\Service\Accounting\Closing\DeferredTax504Proof|null $assetCarry = null, ?\MyInvoice\Service\Accounting\Closing\Fx504JournalProof $fx = null, ?\MyInvoice\Service\Property\Opening\OpeningOwnerProof $opening = null, string $openingPart = 'journal', ?\MyInvoice\Service\Property\Services\Settlement\SettlementHistoricalCarrierProof $settlement = null, ?\MyInvoice\Service\Property\Services\Settlement\ServiceLifecycleProof $lifecycle = null, ?\MyInvoice\Service\Property\Funds\FundingProof $funding = null, ?\MyInvoice\Service\Nonprofit\Capital\CapitalJournalProof $capital = null, array $keptEmpty = []): void
     {
         if($capital===null)\MyInvoice\Service\Nonprofit\Capital\CapitalUseGuard::assertGenericInsert($header);
         $carried = $capital?->indices($this->db,$header,$lines) ?? $funding?->indices($this->db,$header,$lines) ?? $lifecycle?->indices($this->db,$header,$lines) ?? $settlement?->indices($this->db,$header,$lines) ?? $opening?->indices($this->db,$header,$lines,$openingPart) ?? $assetCarry?->indices($this->db, $header, $lines) ?? $closingCarry?->indices($this->db, $header, $lines) ?? $proof?->indices($this->db, $header, $lines) ?? [];
@@ -175,8 +191,9 @@ final class SystemDimensionWritePolicy
                 (string) ($header['source_type'] ?? 'manual'), $account['account_type'], $rule['enforcement'],
             )));
             $result = DimensionRuleEngine::apply($selected, [$line + ['account_code' => $account['account_code']]], (string) $header['entry_date'], null, false);
-            if ($result['violations'] !== []) {
-                throw new PostingException('dimension_required', $this->requiredMessage($supplierId, $result['violations']), 422, ['violations' => $result['violations']]);
+            $violations = array_values(array_filter($result['violations'], static fn (array $v): bool => !isset($keptEmpty[(int) ($line['id'] ?? 0)][(int) $v['type_id']])));
+            if ($violations !== []) {
+                throw new PostingException('dimension_required', $this->requiredMessage($supplierId, $violations), 422, ['violations' => $violations]);
             }
         }
     }

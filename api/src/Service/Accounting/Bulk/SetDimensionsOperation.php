@@ -24,7 +24,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *
  * Vrácení obnoví přesně předchozí hodnoty včetně „bez hodnoty" a rozpadů.
  */
-final class SetDimensionsOperation implements BulkOperation
+final class SetDimensionsOperation implements BulkOperation, BulkReverseRollback
 {
     public const KEY = 'set_dimensions';
     private const MODES = ['set', 'fill', 'clear'];
@@ -162,7 +162,7 @@ final class SetDimensionsOperation implements BulkOperation
         try {
             $result = $applied['source_type'] === 'journal_entry'
                 ? $this->dimensions->bulkRestoreEntryLines($ctx->supplierId, (int) $applied['source_id'], (array) $applied['before'], (string) $applied['fingerprint'])
-                : $this->dimensions->bulkRestoreDocument($ctx->supplierId, (string) $applied['source_type'], (int) $applied['source_id'], (array) $applied['before'], (string) $applied['fingerprint']);
+                : $this->dimensions->bulkRestoreDocument($ctx->supplierId, (string) $applied['source_type'], (int) $applied['source_id'], (array) $applied['before'], (string) $applied['fingerprint'], (array) $applied['after']);
         } catch (DimensionException $e) {
             return ['status' => 'failed', 'reason_code' => self::reason($e), 'message' => $e->getMessage()] + $item;
         }
