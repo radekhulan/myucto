@@ -26282,6 +26282,10 @@
         "revert": "Zrušit uzávěrku zásob"
       },
       "profit_distribution": {
+        "target_closed": "Rozhodnutí o výsledku minulého roku sem už zapsat nejde, období je uzavřené nebo schválené. Uzavřené období nejdřív znovu otevřete v přehledu období; schválené období znovu otevřít nejde.",
+        "open_periods": "Otevřít účetní období",
+        "after_conversion": "Výsledek na účtu 931 přišel převodem z vyhlášky 500. Rozhodnutí o něm se zapisuje v detailu převodu účetního rámce, ne v uzávěrce období.",
+        "open_conversion": "Otevřít převod účetního rámce",
         "title": "Rozdělení výsledku hospodaření",
         "description": "Rozdělení zisku / úhrada ztráty po schválení závěrky (431 → 428/429, příděly fondům, podíly společníků 364 + srážková daň 342). Účtuje se do otevřeného období.",
         "open": "Rozdělit výsledek hospodaření",
@@ -38364,6 +38368,7 @@
     "loss_exception_34_3_health_care": "Poskytovatel zdravotních služeb s oprávněním",
     "loss_exception_34_3_hint": "Obecně prospěšná společnost daňovou ztrátu neodečítá ani nepřenáší (§ 34 odst. 3 ZDP), pokud není vysokou školou nebo poskytovatelem zdravotních služeb.",
     "open_nonprofit_dppo": "Otevřít DPPO neziskové organizace",
+    "open_result_decision": "Zapsat rozhodnutí o výsledku hospodaření",
     "check_period_create": "Založit účetní období",
     "check_period_filed_import": "Převzít podané přiznání",
     "check_period_missing_blocked": "Účetní období roku neexistuje. Přiznání by neslo nuly nepodložené účetnictvím, proto ho nejde finalizovat. Založte účetní období, nebo převezměte přiznání, které firma podala jinde.",
@@ -49490,7 +49495,8 @@
       },
       "links": {
         "sources": "Otevřít daňové posouzení",
-        "profile_match": "Otevřít daňové posouzení"
+        "profile_match": "Otevřít daňové posouzení",
+        "return_data": "Zapsat rozhodnutí o výsledku"
       }
     }
   },

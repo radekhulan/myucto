@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   revertStep: vi.fn(),
   listAccounts: vi.fn(),
   start: vi.fn(),
+  query: {} as Record<string, string>,
 }))
 
 // closingApi — v testu se volá jen state() (na mount); ostatní metody komponenta
@@ -37,7 +38,7 @@ vi.mock('vue-i18n', () => ({
 
 // vue-router — useRoute pro periodId, RouterLink jako jednoduchý stub.
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { id: '1' } }),
+  useRoute: () => ({ params: { id: '1' }, query: m.query }),
   RouterLink: { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' },
 }))
 
@@ -87,4 +88,76 @@ it('opens the first-year result decision when starting the closing finds an unde
   expect(m.start).toHaveBeenCalledWith(1, 3)
   expect(wrapper.find('[data-testid="result-decision-504"]').exists()).toBe(true)
   expect(wrapper.find('[data-test="result-decision-504-opening-source"]').exists()).toBe(true)
+})
+
+it('opens the result decision directly when coming from the tax return', async () => {
+  m.state.mockResolvedValue({ accounting_framework: 'cz_504', period: { id: 1, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31', status: 'open', row_version: 3 }, steps: [] })
+  m.listAccounts.mockResolvedValue([])
+  m.preview.mockResolvedValue({ accounting_framework: 'cz_504', as_of: '2026-12-31', cells: [], dimension_labels: {}, resources: [], target_roles: [], snapshot_hash: 'test', decision: null, existing_entry_id: null,
+    target_period: { id: 1, fiscal_year: 2026, row_version: 3, starts_on: '2026-01-01', ends_on: '2026-12-31' } })
+  m.query.decision = '1'
+  try {
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="result-decision-504"]').exists()).toBe(true)
+  } finally { delete m.query.decision }
+})
+
+it('keeps the reason on the card when the previous year is not approved yet', async () => {
+  m.state.mockResolvedValue({ accounting_framework: 'cz_504', period: { id: 1, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31', status: 'open', row_version: 3 }, steps: [] })
+  m.listAccounts.mockResolvedValue([])
+  m.preview.mockRejectedValue({ response: { status: 422, data: { error: { code: 'profit_distribution_requires_approved_period', message: 'Synthetic approval reason' } } } })
+  m.query.decision = '1'
+  try {
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    const blocked = wrapper.get('[data-test="profit-distribution-blocked"]')
+    expect(blocked.text()).toContain('Synthetic approval reason')
+    expect(blocked.getComponent({ name: 'RouterLink' }).props('to')).toEqual({ name: 'accounting-periods' })
+  } finally { delete m.query.decision }
+})
+
+it('points to the framework conversion when the pending result comes from a 500 to 504 conversion', async () => {
+  m.state.mockResolvedValue({ accounting_framework: 'cz_504', period: { id: 1, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31', status: 'open', row_version: 3 }, steps: [] })
+  m.listAccounts.mockResolvedValue([])
+  m.preview.mockRejectedValue({ response: { status: 409, data: { error: { code: 'accounting_framework_transition_not_supported', message: 'Synthetic transition' } } } })
+  m.query.decision = '1'
+  try {
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    const blocked = wrapper.get('[data-test="profit-distribution-blocked"]')
+    expect(blocked.text()).toContain('accounting.closing.profit_distribution.after_conversion')
+    expect(blocked.getComponent({ name: 'RouterLink' }).props('to')).toEqual({ name: 'accounting-framework-conversion' })
+  } finally { delete m.query.decision }
+})
+
+it('does not blame the user when the year is closed after the decision was recorded', async () => {
+  const period = { id: 1, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31', row_version: 3 }
+  m.state.mockResolvedValueOnce({ accounting_framework: 'cz_504', period: { ...period, status: 'open' }, steps: [] })
+    .mockResolvedValue({ accounting_framework: 'cz_504', period: { ...period, status: 'closed' }, steps: [] })
+  m.listAccounts.mockResolvedValue([])
+  m.preview.mockResolvedValue({ accounting_framework: 'cz_504', as_of: '2026-12-31', cells: [], dimension_labels: {}, resources: [], target_roles: [], snapshot_hash: 'test', decision: null, existing_entry_id: null,
+    target_period: { ...period } })
+  m.query.decision = '1'
+  try {
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    await (wrapper.vm as unknown as { load: () => Promise<void> }).load()
+    await flushPromises()
+    expect(wrapper.find('[data-test="profit-distribution-card"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="decision-target-closed"]').exists()).toBe(false)
+  } finally { delete m.query.decision }
+})
+
+it.each(['closed', 'reviewed', 'approved'])('explains that the decision can no longer be recorded in a %s year', async (status) => {
+  m.state.mockResolvedValue({ accounting_framework: 'cz_504', period: { id: 1, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31', status, row_version: 3 }, steps: [] })
+  m.listAccounts.mockResolvedValue([])
+  m.preview.mockClear()
+  m.query.decision = '1'
+  try {
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    expect(wrapper.find('[data-test="decision-target-closed"]').exists()).toBe(true)
+    expect(m.preview).not.toHaveBeenCalled()
+  } finally { delete m.query.decision }
 })

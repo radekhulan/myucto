@@ -54,6 +54,7 @@ vi.mock('@/composables/useFormat', () => ({
   formatDate: (d: string | null | undefined) => String(d ?? ''),
 }))
 
+import { closingApi } from '@/api/closing'
 import PeriodClosing from '@/pages/accounting/PeriodClosing.vue'
 
 const ORDER_500 = [
@@ -241,6 +242,55 @@ describe('PeriodClosing.vue - daň z příjmů a odložená daň', () => {
     await select(wrapper, 'income_tax')
     expect(wrapper.find('[data-test="income-tax-unavailable"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="income-tax-unavailable-fix"]').exists()).toBe(false)
+  })
+
+  it('v již schváleném období nenabídne k 931 rozhodnutí za další rok', async () => {
+    const state = makeState({ accounting_framework: 'cz_504' })
+    state.period.status = 'approved'
+    m.state.mockResolvedValue(state)
+    m.incomeTaxPreview.mockResolvedValue(taxPreview({ suggested_amount: null, suggested_source: null, has_finalized_return: false,
+      suggested_unavailable: { code: 'statement_result_pending_approval_unresolved', message: 'Synthetic pending result' } }))
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    await select(wrapper, 'income_tax')
+    expect(wrapper.find('[data-test="income-tax-unavailable"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="income-tax-unavailable-decision"]').exists()).toBe(false)
+  })
+
+  it('po rozhodnutí o 931 obnoví návrh daně a po stornu zachová ruční částku i činnost', async () => {
+    m.state.mockResolvedValue(makeState({ accounting_framework: 'cz_504' }))
+    const pending = taxPreview({ suggested_amount: null, suggested_source: null, has_finalized_return: false, activity_required: true,
+      suggested_unavailable: { code: 'statement_result_pending_approval_unresolved', message: 'Synthetic pending result' } })
+    m.incomeTaxPreview.mockResolvedValue(pending)
+    vi.mocked(closingApi.profitDistributionPreview).mockResolvedValueOnce({
+      accounting_framework: 'cz_504', as_of: '2025-01-01', approved_period: null, source: 'opening',
+      target_period: { id: 1, fiscal_year: 2025, row_version: 7, starts_on: '2025-01-01', ends_on: '2025-12-31' },
+      available_profit: 100, pending_account: '931', cells: [], resources: [], dimension_labels: {}, snapshot_hash: 'test',
+      target_roles: [], existing_entry_id: null, decision: null,
+    })
+    const wrapper = mount(PeriodClosing, { global: { stubs: { ResultDecision504: true } } })
+    await flushPromises()
+    await select(wrapper, 'income_tax')
+    await wrapper.get('[data-test="income-tax-unavailable-decision"]').trigger('click')
+    await flushPromises()
+    expect(closingApi.profitDistributionPreview).toHaveBeenCalledWith(1)
+    m.incomeTaxPreview.mockResolvedValueOnce(taxPreview({ suggested_source: 'computed_from_assessment', has_finalized_return: false, activity_required: true }))
+    wrapper.getComponent({ name: 'ResultDecision504' }).vm.$emit('updated')
+    await flushPromises()
+    expect(wrapper.find('[data-test="income-tax-unavailable"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="income-tax-from-assessment"]').text()).toContain('691950')
+    const amount = () => wrapper.get<HTMLInputElement>('input[type="number"]')
+    const activity = () => wrapper.get<HTMLInputElement>('input[value="economic"]')
+    expect(amount().element.value).toBe('691950')
+    await amount().setValue('9200')
+    await activity().setValue(true)
+    await select(wrapper, 'precheck')
+    wrapper.getComponent({ name: 'ResultDecision504' }).vm.$emit('updated')
+    await flushPromises()
+    await select(wrapper, 'income_tax')
+    expect(wrapper.find('[data-test="income-tax-unavailable-decision"]').exists()).toBe(true)
+    expect(amount().element.value).toBe('9200')
+    expect(activity().element.checked).toBe(true)
   })
 
   it('neplatné volby přiznání řeší proklikem do přiznání, ne do posouzení 504', async () => {

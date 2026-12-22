@@ -5,6 +5,8 @@ namespace MyInvoice\Action\Accounting\Closing;
 
 use MyInvoice\Action\Accounting\AccountingActionSupport;
 use MyInvoice\Http\Json;
+use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Http\SessionOnlyAccountingAct;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
@@ -80,7 +82,9 @@ final class NonprofitDppoAction
             $caps['native_dppo']=$operations['compute']['allowed'];
             if(!$gather)return$caps;
             $readiness=$this->readiness->check($s,$period);
-            $caps['readiness_steps']=$readiness['steps'];$caps['preparation_findings']=$readiness['findings'];
+            // Hlášky jdou v odpovědi 200, kterou Json::error nepřeloží.
+            $localized=static fn(array $row):array=>is_string($row['message']??null)?['message'=>ErrorCatalog::lookup($row['message'],Locale::current())]+$row:$row;
+            $caps['readiness_steps']=array_map($localized,$readiness['steps']);$caps['preparation_findings']=array_map($localized,$readiness['findings']);
             if(!$readiness['ready'])return$caps;
             $caps['calculation_ready']=true;$caps['filing_ready']=$operations['finalize']['allowed'];
             if(!$caps['filing_ready'])$caps['preparation_findings'][]=['code'=>$operations['finalize']['code'],'message'=>$operations['finalize']['message']];

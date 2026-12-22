@@ -8,12 +8,16 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
 use MyInvoice\Repository\NonprofitTaxSourceRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
+use MyInvoice\Service\Accounting\Reports\ReportException;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 
 final class NonprofitDppoDataProvider
 {
     /** Uzamčené období potvrzené podle pravidel bez fondu, podklady dnes řádky fondu obsahují (J6RevisionRules::outdated). */
     private const string FUND_RULES_OUTDATED='Posouzení J6 tohoto uzamčeného období bylo potvrzeno podle pravidel, která neznala dary přes fond (účet 911). Účetní podklady roku takové řádky obsahují (přijetí na fond, jeho zúčtování nebo úbytek fondu), přiznání proto může přijetí daru (ř. 30) nebo vyloučení zúčtování (ř. 140) chybět. Posouzení uzamčeného období znovu potvrdit nelze; je-li to potřeba, opravu řešte dodatečným přiznáním.';
+
+    /** Rozvaha 504 je přílohou přiznání a s výsledkem na 931 ji nelze sestavit (Statement504Builder). */
+    private const string PENDING_RESULT='Výsledek hospodaření minulého roku je stále ve schvalovacím řízení (účet 931), proto nejde sestavit rozvahu, která je přílohou přiznání. Zapište Rozhodnutí o výsledku hospodaření v uzávěrce období, po převodu z vyhlášky 500 v detailu převodu.';
 
     public function __construct(private readonly Connection $db,private readonly NonprofitTaxSourceRepository $sources,
         private readonly NonprofitTaxAssessmentRepository $assessments,private readonly J6FundingCapacity $fundingCapacity,private readonly \MyInvoice\Service\Accounting\Reports\FinancialStatementService $statements,private readonly \MyInvoice\Service\Accounting\Reports\Statement504Service $statements504,
@@ -72,16 +76,33 @@ final class NonprofitDppoDataProvider
                 'warnings'=>[...NonprofitDppoClassificationBridge::priorPeriodWarnings($assessment['result']),...($this->assessmentSource->rulesOutdated($supplier,(int)$period['id'])?[self::FUND_RULES_OUTDATED]:[])],'nonprofit'=>$context,'j6_receipt'=>$j6Receipt,
                 'source_manifest'=>['accounting_decree'=>'504','period'=>['id'=>(int)$period['id'],'starts_on'=>$period['starts_on'],'ends_on'=>$period['ends_on']],
                     'legal_profile'=>$legal,'assessment_id'=>$assessment['id'],'input_hash'=>$assessment['input_hash'],'request_hash'=>$assessment['request_hash'],'j6_receipt_hash'=>$j6Receipt['receipt_hash'],'nonprofit_proof_hash'=>$context['proof_hash'],'saving_due'=>$savingDue,'adjustments'=>$adjustments]];
-            $balance=$this->statements->balanceSheet($supplier,(int)$period['id'],$period['ends_on'],'full');
-            $income=$this->statements->incomeStatement($supplier,(int)$period['id'],$period['ends_on'],'full');
+            $balance=self::statement(fn():array=>$this->statements->balanceSheet($supplier,(int)$period['id'],$period['ends_on'],'full'));
+            $income=self::statement(fn():array=>$this->statements->incomeStatement($supplier,(int)$period['id'],$period['ends_on'],'full'));
             self::assertStatementResult($income,$accountingResult);
             $result['statements']=['balance_sheet'=>$balance,'income_statement'=>$income,'epo_rows'=>(new NonprofitDppoStatementRows())->build($balance,$income)];
             $result['source_manifest']['statements_hash']=NonprofitTaxRules::hash($result['statements']);
-            $criteria=$this->statements504->criteria($supplier,$period,$period['ends_on']);
+            $criteria=self::statement(fn():array=>$this->statements504->criteria($supplier,$period,$period['ends_on']));
             $result['net_turnover_annual_kc']=(int)\MyInvoice\Service\Tax\Return\TaxFormAmount::kc($criteria['net_turnover']);
             $result['source_manifest']['net_turnover']=['legal_basis'=>'zou_1d_5_2','annual_kc'=>$result['net_turnover_annual_kc'],'ledger_hash'=>$ledgerHash];
             NonprofitDppoComputation::validate($result,$inputs);if($passed!==null)$passed('return_data');return$result;
         });
+    }
+
+    /**
+     * Výkaz, který nejde sestavit, je chyba podkladů přiznání, ne chyba serveru. Volající DPPO (připravenost,
+     * přiznání, úspory, uzávěrka) znají jen TaxReturnException, proto se ReportException překládá na jednom místě.
+     *
+     * @param callable():array $build
+     */
+    private static function statement(callable $build):array
+    {
+        try{return$build();}
+        catch(ReportException $e){
+            $message=$e->errorCode==='statement_result_pending_approval_unresolved'?self::PENDING_RESULT:$e->getMessage();
+            // Číslo účtu nese jen kontext výjimky; bez něj uživatel neví, který účet opravit.
+            if(isset($e->context['account_code']))$message=rtrim($message,'.').': '.$e->context['account_code'];
+            throw new TaxReturnException($e->errorCode,$message,$e->httpStatus,$e);
+        }
     }
 
     /** Chybějící potvrzený právní profil období; sdílí ho výpočet i připravenost DPPO. */

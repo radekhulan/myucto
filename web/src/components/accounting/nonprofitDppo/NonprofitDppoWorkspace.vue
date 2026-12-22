@@ -7,6 +7,7 @@ import DateInput from '@/components/ui/DateInput.vue'
 import { formDateInput as dateInput, formInput as input, formLabel, formTextarea as textarea } from '@/components/ui/formStyles'
 import NonprofitDppoReductionEditor from './NonprofitDppoReductionEditor.vue'
 import { nonprofitDppoApi as api } from '@/api/nonprofitDppo'
+import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionLink'
 import type { AccountingPeriod } from '@/api/accounting'
 import type { RouteLocationRaw } from 'vue-router'
 import type { AcceptanceState, LegalConfirm, LegalKind, LegalOverview, NonprofitDppoState, NonprofitOperationKey, ReadinessStepKey, SavingConfirm, SavingEvent, SavingOverview, SavingPlan, SavingReverseConfirm, SavingSource, SavingUseInput } from '@/api/nonprofitDppoTypes'
@@ -152,7 +153,8 @@ const formManifest = computed(() => legal.value?.capabilities.form_manifest || n
 const formPeriodUnsupported = computed(() => operations.value.some(op => op.code === 'nonprofit_dppo_form_period_not_supported'))
 const readinessPending = computed(() => legal.value?.capabilities.readiness_checked === false && legal.value.capabilities.native_dppo === true)
 // Kroky ukazujeme jen po kontrole připravenosti; zjištění bez vlastního kroku (akceptace, rámec) zůstávají v seznamu pod nimi.
-// Údaje pro přiznání nemají odkaz: výsledovka nebere období z adresy a úpravy se opravují na této stránce.
+// Údaje pro přiznání mají odkaz jen u nevypořádaného výsledku (931), který se zapisuje v uzávěrce období; výsledovka
+// nebere období z adresy a úpravy se opravují na této stránce.
 const readinessSteps = computed(() => {
  const steps = legal.value?.capabilities.readiness_checked ? legal.value.capabilities.readiness_steps ?? [] : []
  // Obecná chyba (období, rámec) nevyhodnotí žádný krok; důvod pak stojí sám v seznamu pod nimi.
@@ -162,8 +164,9 @@ const otherFindings = computed(() => {
  const shown = new Set(readinessSteps.value.filter(step => step.status === 'failed').map(step => step.code))
  return (legal.value?.capabilities.preparation_findings ?? []).filter(finding => !shown.has(finding.code))
 })
-function stepLink(step: ReadinessStepKey): RouteLocationRaw | null {
+function stepLink(step: ReadinessStepKey, code: string | null = null): RouteLocationRaw | null {
  if (!legal.value) return null
+ if (step === 'return_data' && code === PENDING_RESULT_CODE) return props.canManage ? resultDecisionLink(legal.value.period.id) : null
  if (step === 'sources') return { name: 'accounting-nonprofit-tax', params: { id: String(legal.value.period.id) }, query: { findings: '1' } }
  if (step === 'profile_match') return { name: 'accounting-nonprofit-tax', params: { id: String(legal.value.period.id) } }
  return null
@@ -196,7 +199,7 @@ function eventLabel(e: SavingEvent) {
    <section v-if="readinessSteps.length" class="space-y-2" data-test="readiness-steps">
     <h3 class="font-semibold">{{ t('nonprofitDppo.readiness.title') }}</h3>
     <ul class="space-y-1 text-sm">
-     <li v-for="step in readinessSteps" :key="step.step" :data-step="step.step" :data-status="step.status"><span class="font-medium">{{ t(`nonprofitDppo.readiness.steps.${step.step}`) }}</span> · <span :class="step.status === 'ok' ? 'text-success-700' : step.status === 'failed' ? 'text-warning-700' : 'text-neutral-500'">{{ t(`nonprofitDppo.readiness.status.${step.status}`) }}</span><span v-if="step.message"> - {{ step.message }}</span><span v-if="step.step === 'profile_match' && step.pinned_profile_revision != null && step.current_profile_revision != null && step.pinned_profile_revision !== step.current_profile_revision" data-test="readiness-profile-revisions" class="text-neutral-600"> · {{ t('nonprofitDppo.readiness.profileRevisions', { pinned: step.pinned_profile_revision, current: step.current_profile_revision }) }}</span><RouterLink v-if="step.status === 'failed' && stepLink(step.step)" :to="stepLink(step.step)!" data-test="readiness-link" class="ml-2 text-xs font-medium text-primary-600 hover:underline whitespace-nowrap">{{ t(`nonprofitDppo.readiness.links.${step.step}`) }} →</RouterLink></li>
+     <li v-for="step in readinessSteps" :key="step.step" :data-step="step.step" :data-status="step.status"><span class="font-medium">{{ t(`nonprofitDppo.readiness.steps.${step.step}`) }}</span> · <span :class="step.status === 'ok' ? 'text-success-700' : step.status === 'failed' ? 'text-warning-700' : 'text-neutral-500'">{{ t(`nonprofitDppo.readiness.status.${step.status}`) }}</span><span v-if="step.message"> - {{ step.message }}</span><span v-if="step.step === 'profile_match' && step.pinned_profile_revision != null && step.current_profile_revision != null && step.pinned_profile_revision !== step.current_profile_revision" data-test="readiness-profile-revisions" class="text-neutral-600"> · {{ t('nonprofitDppo.readiness.profileRevisions', { pinned: step.pinned_profile_revision, current: step.current_profile_revision }) }}</span><RouterLink v-if="step.status === 'failed' && stepLink(step.step, step.code)" :to="stepLink(step.step, step.code)!" data-test="readiness-link" class="ml-2 text-xs font-medium text-primary-600 hover:underline whitespace-nowrap">{{ t(`nonprofitDppo.readiness.links.${step.step}`) }} →</RouterLink></li>
     </ul>
    </section>
    <ul v-if="otherFindings.length" class="list-disc space-y-1 pl-5"><li v-for="finding in otherFindings" :key="finding.code">{{ finding.message }}</li></ul>

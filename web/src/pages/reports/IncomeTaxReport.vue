@@ -21,6 +21,7 @@ import ClosingEntriesMisclassified from '@/components/accounting/ClosingEntriesM
 import { taxApi, type TaxProfile, type TaxActivity, type TaxChild, type SpouseClaim, type OsvcMonth, type TaxFamilyIdentity, type TaxFamilyReveal } from '@/api/tax'
 import { taxEvidenceApi, type TaxEvidenceClosing, type TaxEvidenceAdjustment } from '@/api/taxEvidence'
 import { downloadApiFile } from '@/utils/downloadFile'
+import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionLink'
 import { btnOutline, btnFilled, ICONS } from '@/components/ui/buttonStyles'
 import DateInput from '@/components/ui/DateInput.vue'
 import { closingProjectionLabelKey, closingProjectionSource, closingProjectionWarningLabelKey, type ClosingProjectionWarning } from '@/utils/closingProjection'
@@ -87,6 +88,11 @@ const saving = ref(false)
 const error = ref('')
 // Kód chyby načtení přiznání: chyby DPPO neziskové organizace (504) mají cestu do sekce DPPO neziskové.
 const errorCode = ref('')
+/** Hláška a kód vždy z téže chyby: podle kódu se nabízí proklik na nápravu. */
+function showError(e: unknown, fallback?: string) {
+  error.value = apiErrorMessage(e, fallback)
+  errorCode.value = apiErrorCode(e)
+}
 
 // Editovatelná kopie ručních vstupů (draft) + dirty tracking.
 const inputs = reactive<Record<string, any>>({})
@@ -363,7 +369,7 @@ async function toggleFamilyReveal() {
     familyReveal.value = await taxApi.revealFamily(year.value)
     familyRevealShown.value = true
   } catch (e) {
-    error.value = apiErrorMessage(e, t('taxReturn.birth_number_reveal_failed'))
+    showError(e, t('taxReturn.birth_number_reveal_failed'))
   } finally {
     familyRevealing.value = false
   }
@@ -394,6 +400,9 @@ async function loadClosing() {
   try { closing.value = await taxEvidenceApi.closing(year.value) } catch { closing.value = null }
 }
 
+// Nevypořádaný výsledek (931) se zapisuje v uzávěrce období; chyba přiznání nese jen rok.
+const decisionPeriodId = computed(() => errorCode.value === PENDING_RESULT_CODE && auth.canWrite('accounting.periods.close') ? periods.value.find(p => p.fiscal_year === year.value)?.id ?? null : null)
+
 async function load() {
   loading.value = true
   error.value = ''
@@ -408,8 +417,7 @@ async function load() {
     hydrateProfile((s.podklady.profile as Record<string, any>) ?? {})
     await loadClosing()
   } catch (e) {
-    error.value = apiErrorMessage(e)
-    errorCode.value = apiErrorCode(e)
+    showError(e)
     state.value = null
   } finally {
     loading.value = false
@@ -439,6 +447,7 @@ async function save() {
   if (!state.value || isFinal.value) return
   saving.value = true
   error.value = ''
+  errorCode.value = ''
   try {
     if (type.value === 'fo' && profileDirty.value) {
       const savedYear = year.value
@@ -450,7 +459,7 @@ async function save() {
     state.value = s
     hydrateInputs(s.return.inputs, s.last_known_tax_suggested)
   } catch (e: any) {
-    error.value = apiErrorMessage(e)
+    showError(e)
     if (e?.response?.status === 409) await load()
   } finally {
     saving.value = false
@@ -466,7 +475,7 @@ async function finalize() {
     state.value = await taxReturnApi.finalize(type.value, year.value, state.value!.return.row_version, variant.value, seqParam(), state.value!.nonprofit_filing_proof_hash)
     hydrateInputs(state.value.return.inputs, state.value.last_known_tax_suggested)
   } catch (e: any) {
-    error.value = apiErrorMessage(e)
+    showError(e)
     if (e?.response?.status === 409) await load()
   } finally {
     saving.value = false
@@ -480,7 +489,7 @@ async function reopen() {
     state.value = await taxReturnApi.reopen(type.value, year.value, state.value.return.row_version, variant.value, seqParam())
     hydrateInputs(state.value.return.inputs, state.value.last_known_tax_suggested)
   } catch (e: any) {
-    error.value = apiErrorMessage(e)
+    showError(e)
     if (e?.response?.status === 409) await load()
   } finally {
     saving.value = false
@@ -544,7 +553,7 @@ async function downloadXml() {
       await router.push('/reports/submissions')
     }
   } catch (e) {
-    error.value = apiErrorMessage(e)
+    showError(e)
   }
 }
 
@@ -552,7 +561,7 @@ async function downloadReportPdf() {
   try {
     await downloadApiFile(taxReturnApi.reportPdfUrl(type.value, year.value, variant.value, seqParam()), `${type.value}-${year.value}-sestava.pdf`)
   } catch (e) {
-    error.value = apiErrorMessage(e)
+    showError(e)
   }
 }
 
@@ -584,19 +593,19 @@ async function saveClosing() {
   if (!closing.value) return
   closingBusy.value = true
   try { closing.value = await taxEvidenceApi.saveClosing(year.value, closing.value, closing.value.row_version); await load() }
-  catch (e) { error.value = apiErrorMessage(e) } finally { closingBusy.value = false }
+  catch (e) { showError(e) } finally { closingBusy.value = false }
 }
 async function finalizeClosing() {
   if (!closing.value) return
   closingBusy.value = true
   try { closing.value = await taxEvidenceApi.finalizeClosing(year.value, closing.value.row_version); await load() }
-  catch (e) { error.value = apiErrorMessage(e) } finally { closingBusy.value = false }
+  catch (e) { showError(e) } finally { closingBusy.value = false }
 }
 async function reopenClosing() {
   if (!closing.value) return
   closingBusy.value = true
   try { closing.value = await taxEvidenceApi.reopenClosing(year.value, closing.value.row_version); await load() }
-  catch (e) { error.value = apiErrorMessage(e) } finally { closingBusy.value = false }
+  catch (e) { showError(e) } finally { closingBusy.value = false }
 }
 
 // ── Pojistné (FO) ──────────────────────────────────────────────────────────
@@ -907,7 +916,9 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible
 // jinde: po návratu na stránku (KeepAlive), do záložky prohlížeče nebo do záložky přiznání
 // se načte znovu, aby tlačítko Finalizovat nezůstalo zakázané podle starého stavu.
 async function refreshPrefinalize() {
-  if (!state.value || isFinal.value || loading.value || saving.value) return
+  if (loading.value || saving.value) return
+  if (!state.value && errorCode.value === PENDING_RESULT_CODE) return load()
+  if (!state.value || isFinal.value) return
   try {
     const check = await taxReturnApi.prefinalizeCheck(type.value, year.value, variant.value, seqParam())
     if (state.value && !isFinal.value) state.value.prefinalize_check = check
@@ -1225,6 +1236,12 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
         <RouterLink :to="{ name: 'accounting-nonprofit-dppo', query: { year: String(year) } }" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="nonprofit-dppo-link">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
           {{ t('taxReturn.open_nonprofit_dppo') }}
+        </RouterLink>
+      </div>
+      <div v-else-if="decisionPeriodId !== null" class="mt-2">
+        <RouterLink :to="resultDecisionLink(decisionPeriodId)" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="result-decision-link">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+          {{ t('taxReturn.open_result_decision') }}
         </RouterLink>
       </div>
     </div>

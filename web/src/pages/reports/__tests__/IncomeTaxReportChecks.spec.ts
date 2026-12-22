@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
-import { reactive } from 'vue'
+import { h, KeepAlive, reactive, ref } from 'vue'
 import type { PreFinalizeCheckResult, TaxReturnState, taxReturnApi } from '@/api/taxReturn'
 
 // Každý nález předfinalizační kontroly DPPO má v UI cestu k vyřešení: odkaz nebo akci.
@@ -8,6 +8,8 @@ const m = vi.hoisted(() => ({
   route: { query: {} as Record<string, unknown> },
   listPeriods: vi.fn(),
   canRead: true,
+  deniedWrite: '',
+  saveInputs: vi.fn(),
   taxpayerType: 'po' as 'po' | 'fo',
   get: vi.fn(),
   prefinalizeCheck: vi.fn<typeof taxReturnApi.prefinalizeCheck>(),
@@ -20,6 +22,7 @@ const m = vi.hoisted(() => ({
 vi.mock('@/api/taxReturn', () => ({
   taxReturnApi: {
     get: m.get,
+    saveInputs: m.saveInputs,
     prefinalizeCheck: m.prefinalizeCheck,
     saveOpeningLoss: m.saveOpeningLoss,
     deleteOpeningLoss: vi.fn(),
@@ -44,7 +47,7 @@ vi.mock('@/stores/supplier', () => ({
   useSupplierStore: () => ({ currentSupplier: { taxpayer_type: m.taxpayerType } }),
 }))
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ canRead: () => m.canRead, canWrite: () => true }),
+  useAuthStore: () => ({ canRead: () => m.canRead, canWrite: (key: string) => key !== m.deniedWrite }),
 }))
 vi.mock('vue-router', () => ({
   useRoute: () => m.route,
@@ -121,6 +124,8 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     m.route = reactive({ query: { type: 'po', year: '2025' } })
     m.listPeriods.mockReset().mockResolvedValue([])
     m.canRead = true
+    m.deniedWrite = ''
+    m.saveInputs.mockReset()
     m.taxpayerType = 'po'
     m.get.mockReset()
     m.prefinalizeCheck.mockReset()
@@ -225,5 +230,62 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     wrapper = mount(IncomeTaxReport, { attachTo: document.body })
     await flushPromises()
     expect(link(wrapper, 'nonprofit-dppo-link')?.props('to')).toMatchObject({ name: 'accounting-nonprofit-dppo' })
+  })
+
+  it('points a pending prior-year result to the result decision of the same year', async () => {
+    m.get.mockRejectedValue({ message: 'Výsledek čeká na rozhodnutí', code: 'statement_result_pending_approval_unresolved' })
+    m.listPeriods.mockResolvedValue([
+      { id: 8, fiscal_year: 2024, starts_on: '2024-01-01', ends_on: '2024-12-31' },
+      { id: 9, fiscal_year: 2025, starts_on: '2025-01-01', ends_on: '2025-12-31' },
+    ])
+    wrapper = mount(IncomeTaxReport, { attachTo: document.body })
+    await flushPromises()
+    expect(link(wrapper, 'result-decision-link')?.props('to')).toEqual({ name: 'accounting-period-closing', params: { id: '9' }, query: { decision: '1' } })
+    expect(link(wrapper, 'nonprofit-dppo-link')).toBeUndefined()
+  })
+
+  it('reloads a blocked return when returning from the result decision without reloading a draft', async () => {
+    m.get.mockRejectedValueOnce({ message: 'Výsledek čeká na rozhodnutí', code: 'statement_result_pending_approval_unresolved' })
+      .mockResolvedValue(makeState('po'))
+    m.listPeriods.mockResolvedValue([{ id: 9, fiscal_year: 2025, starts_on: '2025-01-01', ends_on: '2025-12-31' }])
+    const visible = ref(true)
+    wrapper = mount({ render: () => h(KeepAlive, null, () => visible.value ? h(IncomeTaxReport) : null) }, { attachTo: document.body })
+    await flushPromises()
+    expect(link(wrapper, 'result-decision-link')).toBeDefined()
+    for (let i = 0; i < 2; i++) {
+      visible.value = false
+      await flushPromises()
+      visible.value = true
+      await flushPromises()
+      expect(m.get).toHaveBeenCalledTimes(2)
+      expect(link(wrapper, 'result-decision-link')).toBeUndefined()
+      expect(wrapper.text()).not.toContain('Výsledek čeká na rozhodnutí')
+    }
+  })
+
+  it('keeps the reason but hides the result decision link without the closing permission', async () => {
+    m.deniedWrite = 'accounting.periods.close'
+    m.get.mockRejectedValue({ message: 'Výsledek čeká na rozhodnutí', code: 'statement_result_pending_approval_unresolved' })
+    m.listPeriods.mockResolvedValue([{ id: 9, fiscal_year: 2025, starts_on: '2025-01-01', ends_on: '2025-12-31' }])
+    wrapper = mount(IncomeTaxReport, { attachTo: document.body })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Výsledek čeká na rozhodnutí')
+    expect(link(wrapper, 'result-decision-link')).toBeUndefined()
+  })
+
+  it('links the result decision also when the pending result appears while saving', async () => {
+    m.listPeriods.mockResolvedValue([{ id: 9, fiscal_year: 2025, starts_on: '2025-01-01', ends_on: '2025-12-31' }])
+    m.saveInputs.mockRejectedValue({ message: 'Výsledek čeká na rozhodnutí', code: 'statement_result_pending_approval_unresolved' })
+    const w = await mountPage(makeState('po'))
+    await (w.vm as unknown as { save: () => Promise<void> }).save()
+    await flushPromises()
+    expect(m.saveInputs).toHaveBeenCalled()
+    expect(link(w, 'result-decision-link')?.props('to')).toMatchObject({ params: { id: '9' } })
+    // Jiná chyba proklik na rozhodnutí nezdědí.
+    m.download.mockRejectedValue({ message: 'Export selhal', code: 'xml_build_failed' })
+    await (w.vm as unknown as { downloadReportPdf: () => Promise<void> }).downloadReportPdf()
+    await flushPromises()
+    expect(w.text()).toContain('Export selhal')
+    expect(link(w, 'result-decision-link')).toBeUndefined()
   })
 })
