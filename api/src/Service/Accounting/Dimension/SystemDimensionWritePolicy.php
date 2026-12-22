@@ -323,6 +323,9 @@ final class SystemDimensionWritePolicy
     /**
      * Přiřazení, která zápis časového rozlišení (odklad a rozpuštění 381/384, drobný majetek 381/501) převzal ze
      * živých výsledkových řádků dokladu ({@see \MyInvoice\Service\Accounting\Closing\AccrualDeferralService::dimensionAllocations()}).
+     * U faktur jsou to hodnoty, které přeúčtování přeneslo z převzatého zápisu ({@see DimensionStamper::carryTakenOver()}):
+     * stačí zaúčtovaný řádek firmy, i stornovaný a na kterémkoli účtu. Klíč z požadavku se u faktur zahazuje
+     * (PostingService::resolveLines()), nastavuje ho jen razítko.
      * Platí jako zachovaná: hodnotu uzavřenou až po zaúčtování dokladu smí odklad nést dál,
      * protože jen zrcadlí řádek, který ji už nese. Uznává se jen u zdrojů uzávěrky, a jen
      * pro dvojici typ–hodnota, kterou některý z uvedených řádků prokazatelně nese
@@ -336,7 +339,10 @@ final class SystemDimensionWritePolicy
      */
     private function carriedAccrualAssignments(array $header, array $lines): array
     {
-        if (!in_array((string) ($header['source_type'] ?? ''), ['deferred_revenue_accrual', 'prepaid_expense_accrual', 'small_asset_accrual'], true)) {
+        // Přeúčtovaná faktura přenáší hodnoty z převzatého zápisu ({@see DimensionStamper}): ten už může být
+        // stornovaný a nese je na kterémkoli účtu.
+        $repost = in_array((string) ($header['source_type'] ?? ''), ['invoice', 'purchase_invoice'], true);
+        if (!$repost && !in_array((string) ($header['source_type'] ?? ''), ['deferred_revenue_accrual', 'prepaid_expense_accrual', 'small_asset_accrual'], true)) {
             return [];
         }
         $ids = [];
@@ -352,6 +358,8 @@ final class SystemDimensionWritePolicy
         $ids = array_values($ids);
         sort($ids, SORT_NUMERIC);
         $live = [];
+        $scope = $repost ? '' : " AND (e.reversed_by IS NULL OR e.source_type = 'other_item')
+                    AND (a.account_code LIKE '5%' OR a.account_code LIKE '6%')";
         foreach (array_chunk($ids, 1000) as $chunk) {
             $marks = implode(',', array_fill(0, count($chunk), '?'));
             $stmt = $this->db->pdo()->prepare(
@@ -360,8 +368,7 @@ final class SystemDimensionWritePolicy
                    JOIN journal_entries e    ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
                    JOIN chart_of_accounts a  ON a.id = l.account_id
                   WHERE l.supplier_id = ? AND l.id IN ({$marks})
-                    AND e.posted_at IS NOT NULL AND (e.reversed_by IS NULL OR e.source_type = 'other_item')
-                    AND (a.account_code LIKE '5%' OR a.account_code LIKE '6%')
+                    AND e.posted_at IS NOT NULL{$scope}
                   ORDER BY l.id
                   LOCK IN SHARE MODE"
             );

@@ -133,10 +133,19 @@ zápisu do účetnictví.
 
 **Faktura převzatá z jiného účetního programu:** původní program ji mohl zaúčtovat
 i několika zápisy (například každou položku zvlášť). Dimenze dokladu se promítnou
-do všech. Řádky si přitom ponechají převzaté dimenze typů, které na dokladu
-nevyplníte (třeba činnost). Hodnotu, kterou na dokladu změníte nebo odeberete,
-změna přepíše i na řádcích. Leží-li kterýkoli ze zápisů v uzavřeném nebo zamčeném
-období, dimenze dokladu změnit nejde.
+do všech. Řádky mohou nést i dimenze, které na dokladu nevidíte (třeba činnost
+nebo jiné středisko než v hlavičce). Změna dokladu přepíše na řádcích jen ty typy,
+které na něm právě změníte nebo odeberete; ostatní převzaté hodnoty zůstanou.
+Hromadná změna **Doplnit jen prázdné údaje** převzatou hodnotu řádku nepřepíše. Leží-li
+některý ze zápisů, kterých se změna týká, v uzavřeném období, dimenze dokladu
+uložit nejde.
+
+Když aplikace vyzve k přeúčtování, sestaví zápis znovu z dokladu a převzaté dimenze
+přenese na odpovídající řádky. Dimenze zadané na dokladu mají přitom přednost, takže
+nahradí i odlišnou hodnotu řádku. Sloučí-li se přitom řádky s různými hodnotami, sloučený
+řádek hodnotu nedostane, protože ji nelze jednoznačně určit; doplňte ji v deníku přes
+**Upravit dimenze**. Stejně postupujte u dimenze, která určuje analytický účet, pokud
+není zadaná na dokladu. Tamtéž sjednotíte řádky, které mají jinou hodnotu než hlavička.
 
 ## 114.5 Krok za krokem: nastavit výchozí dimenze klienta a zakázky
 

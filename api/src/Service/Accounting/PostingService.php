@@ -293,7 +293,7 @@ final class PostingService
     }
 
     /** @return list<array<string,mixed>> */
-    public function prepareDocumentLines(int $supplierId, string $sourceType, ?int $sourceId, array $lines, string $entryDate, bool $currentRead = false, bool $keepComposite = false, bool $repost = false, ?bool &$sourceLinesRequired = null): array
+    public function prepareDocumentLines(int $supplierId, string $sourceType, ?int $sourceId, array $lines, string $entryDate, bool $currentRead = false, bool $keepComposite = false, bool $repost = false, ?bool &$sourceLinesRequired = null, ?array $carryFrom = null): array
     {
         $this->pairOutcome = null;
         // 1) překlad CODE → account_id (v rámci osnovy firmy) + kontrola vyváženosti.
@@ -315,12 +315,11 @@ final class PostingService
             $resolved,
             $itemAccounts,
             $entryDate,
+            $this->takenOverEntries($supplierId, $sourceType, $sourceId, $carryFrom),
+            $this->singleAnalyticMap($supplierId, $entryDate, $currentRead),
+            $this->dimensionItemAmounts($supplierId, $sourceType, $sourceId),
         );
-        foreach ($resolved as $i => $line) {
-            if (isset($line['split_siblings'])) {
-                unset($resolved[$i]['current_dimensions'], $resolved[$i]['current_dimension_origins'], $resolved[$i]['split_siblings']);
-            }
-        }
+        $resolved = self::withoutStampHints($resolved);
         // Účtotvorná dimenze (migrace 1952): hodnota dimenze přepíše výsledkovou syntetiku
         // na analytiku z mapy, rozpad typu rozdělí řádek po analytikách. Až po razítkování
         // a rozpadech dokladu — rozhoduje výsledná dimenze řádku, ať ji dal doklad, položka,
@@ -350,6 +349,20 @@ final class PostingService
         }
 
         return $this->pairLines($supplierId, $sourceType, $entryDate, $resolved, $currentRead, $keepComposite);
+    }
+
+    /**
+     * Zápisy faktury, ze kterých nové zaúčtování přenese převzaté dimenze ({@see DimensionStamper}).
+     * Bez zadání jsou to její živé zápisy: přepis na místě i náhled tak dají totéž co přeúčtování.
+     *
+     * @param list<int>|null $carryFrom zápisy, které volající právě stornoval
+     * @return list<int>
+     */
+    private function takenOverEntries(int $supplierId, string $sourceType, ?int $sourceId, ?array $carryFrom): array
+    {
+        if ($sourceId === null || !in_array($sourceType, ['invoice', 'purchase_invoice'], true)) return [];
+        return array_map('intval', $carryFrom ?? array_keys((new DocumentPostingGroup($this->db))
+            ->sourceEntries($supplierId, $sourceType, $sourceId, $this->db->pdo()->inTransaction(), true)));
     }
 
     /**
@@ -722,8 +735,10 @@ final class PostingService
                     throw self::automaticPairingFailed($sourceType, JournalPairer::REASON_MANY_TO_MANY);
                 }
             } else {
+                $carryFrom = $meta['carry_dimensions_from'] ?? $meta['inherit_line_trace_from'] ?? null;
                 $resolved = $this->prepareDocumentLines($supplierId, $sourceType, $sourceId, $lines, $entryDate, true, $keepComposite,
-                    repost: !empty($meta['explicit_repost']));
+                    repost: !empty($meta['explicit_repost']),
+                    carryFrom: $carryFrom === null ? null : array_map('intval', (array) $carryFrom));
                 $pairOutcome = $this->pairOutcome;
             }
 
@@ -1036,7 +1051,12 @@ final class PostingService
                     $resolved,
                     $this->itemAccountIds($supplierId, $sourceType, $sourceId, $codeMap, $entryDate, true),
                     $entryDate,
+                    // Vyměněný řádek převzatého dokladu nese dál hodnoty, které doklad neukazuje.
+                    [$entryId],
+                    itemAmounts: $this->dimensionItemAmounts($supplierId, $sourceType, $sourceId),
+                    carryLines: array_map('intval', $removeLineIds),
                 );
+                $resolved = self::withoutStampHints($resolved);
                 // Pravidla dimenzí podle účtu stejně jako postDocument: vynucená dimenze
                 // (`error`) na 321/314 výměnu odmítne, `warning` se vrátí přes dimensionWarnings().
                 $this->dimensionWarnings = $this->dimensionStamper()->rules()->check($supplierId, $sourceType, $resolved, $entryDate);
@@ -1065,7 +1085,7 @@ final class PostingService
                     'reposted'    => true,
                     'partial'     => true,
                     'removed'     => array_values(array_intersect_key($existing, array_flip(array_map('intval', $removeLineIds)))),
-                    'added'       => $resolved,
+                    'added'       => array_map(static fn (array $line): array => array_diff_key($line, ['dimension_carry_lines' => 1]), $resolved),
                 ],
                 $meta['ip'] ?? null,
                 $meta['user_agent'] ?? null,
@@ -6287,9 +6307,10 @@ final class PostingService
      *
      * @param array<int,?int> $released
      * @param list<int> $releaseDefaultLines viz {@see DimensionStamper::restamp()}
+     * @param array<int,array{before:list<?int>, after:list<?int>}> $documentChange viz {@see DimensionStamper::takenOverLine()}
      * @return array{lines:int, needs_repost:bool, account_change:bool}
      */
-    public function restampDimensions(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes = false, array $released = [], array $releaseDefaultLines = [], ?array $previousHeader = null): array
+    public function restampDimensions(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes = false, array $released = [], array $releaseDefaultLines = [], ?array $previousHeader = null, array $documentChange = []): array
     {
         return $this->dimensionStamper()->restamp(
             $supplierId,
@@ -6299,12 +6320,16 @@ final class PostingService
             $released,
             $this->singleAnalyticMap($supplierId),
             $releaseDefaultLines,
-            $sourceType === 'purchase_invoice'
-                ? fn (string $date): array => $this->purchaseDimensionAccountIds(
+            match ($sourceType) {
+                'purchase_invoice' => fn (string $date): array => $this->purchaseDimensionAccountIds(
                     $supplierId, $sourceId, $this->accounts->codeToIdMap($supplierId, $date, true), $date, true,
-                )
-                : null,
+                ),
+                'invoice' => fn (string $date): array => $this->issuedDimensionAccountIds($supplierId, $sourceId, $date),
+                default => null,
+            },
             $previousHeader,
+            $documentChange,
+            $this->dimensionItemAmounts($supplierId, $sourceType, $sourceId),
         );
     }
 
@@ -6514,6 +6539,64 @@ final class PostingService
         return $this->dimensionAccountIds($supplierId, $accounts, $codeMap, $entryDate, $currentRead);
     }
 
+    /** @return array<int,int> */
+    private function issuedDimensionAccountIds(int $supplierId, int $invoiceId, string $entryDate): array
+    {
+        try {
+            $accounts = $this->issuedItemRevenueAccounts($supplierId, $invoiceId, $entryDate, true)['accounts'];
+        } catch (PostingException) {
+            return [];
+        }
+
+        return $this->dimensionAccountIds($supplierId, $accounts, $this->accounts->codeToIdMap($supplierId, $entryDate, true), $entryDate, true);
+    }
+
+    /**
+     * Kurz dokladu a částky, za které mohl položky zaúčtovat původní program: převzatý korunový základ, u přijaté
+     * faktury náklad podle nároku na odpočet ({@see purchaseItemCostsCzk()}) nebo celá cena s daní. Základ
+     * položek podle dokladu zná razítko samo.
+     * Počítá se, až když ho {@see DimensionStamper} potřebuje (převzatý doklad s různými položkami).
+     *
+     * @return (\Closure():array{rate:float, amounts:list<array<int,float>>})|null
+     */
+    private function dimensionItemAmounts(int $supplierId, string $sourceType, ?int $sourceId): ?\Closure
+    {
+        if ($sourceId === null || !in_array($sourceType, ['invoice', 'purchase_invoice'], true)) return null;
+        return function () use ($supplierId, $sourceType, $sourceId): array {
+            $purchase = $sourceType === 'purchase_invoice';
+            $rate = 1.0;
+            $amounts = [];
+            try {
+                $rate = $this->fxRate($this->fetchDocHeader($purchase ? 'purchase_invoices' : 'invoices', $supplierId, $sourceId) ?? []);
+                // Korunovou částku položky mohl převod uložit přímo z původního programu.
+                $stmt = $this->db->pdo()->prepare('SELECT id, total_without_vat, total_vat, import_tax_base_czk FROM ' . ($purchase
+                    ? 'purchase_invoice_items WHERE purchase_invoice_id = ?' : 'invoice_items WHERE invoice_id = ?'));
+                $stmt->execute([$sourceId]);
+                $rows = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id');
+                $amounts = [array_map(static fn (array $row): float => IssuedCzkAmounts::itemBase($row, $rate), $rows)];
+                if ($purchase) {
+                    $amounts[] = array_map(static fn (array $row): float => round(((float) $row['total_without_vat'] + (float) $row['total_vat']) * $rate, 2), $rows);
+                    $amounts[] = $this->purchaseItemCostsCzk($supplierId, $sourceId, sourceSelfTax: true);
+                }
+            } catch (PostingException) {
+                // Doklad bez kurzu nebo bez nákladu podle odpočtu: porovná se jen to, co je známé.
+            }
+            return ['rate' => $rate, 'amounts' => $amounts];
+        };
+    }
+
+    /**
+     * Pomocné klíče razítka ({@see DimensionStamper::stamp()}) do zápisu ani do auditního záznamu nepatří.
+     *
+     * @param list<array<string,mixed>> $lines
+     * @return list<array<string,mixed>>
+     */
+    private static function withoutStampHints(array $lines): array
+    {
+        $hints = ['current_dimensions' => 1, 'current_dimension_origins' => 1, 'split_siblings' => 1];
+        return array_map(static fn (array $line): array => isset($line['split_siblings']) ? array_diff_key($line, $hints) : $line, $lines);
+    }
+
     private function dimensionAccountIds(int $supplierId, array $accounts, array $codeMap, string $entryDate, bool $currentRead): array
     {
         $out = [];
@@ -6666,7 +6749,8 @@ final class PostingService
             }
             // Zdrojové řádky dokladu, ze kterých časové rozlišení dimenze převzalo; ověřuje je
             // SystemDimensionWritePolicy::carriedAccrualAssignments() a do deníku se neukládají.
-            if (isset($line['dimension_carry_lines']) && is_array($line['dimension_carry_lines'])) {
+            // U faktur je určuje jen DimensionStamper::carryTakenOver().
+            if (isset($line['dimension_carry_lines']) && is_array($line['dimension_carry_lines']) && !in_array($sourceType, ['invoice', 'purchase_invoice'], true)) {
                 $resolvedLine['dimension_carry_lines'] = array_values(array_map('intval', $line['dimension_carry_lines']));
             }
             // cizoměnová stopa (jen saldokontní řádky cizoměnových dokladů)

@@ -8,17 +8,24 @@ use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\DimensionAssignmentRepository;
+use MyInvoice\Repository\DimensionDefaultRepository;
+use MyInvoice\Repository\DimensionRuleRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\Dimension\DimensionAccountMapService;
 use MyInvoice\Service\Accounting\Dimension\DimensionException;
+use MyInvoice\Service\Accounting\Dimension\DimensionImplicationService;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Accounting\Dimension\DimensionRuleService;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
+use MyInvoice\Service\Accounting\DocumentJournalSync;
 use MyInvoice\Service\Accounting\DocumentPostingGroup;
+use MyInvoice\Service\Accounting\DocumentRepostService;
+use MyInvoice\Service\Accounting\InvoicePostingProposal;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Migration\MoneyS3\DimensionImporter;
 use MyInvoice\Service\Migration\MoneyS3\ImportContext;
 use MyInvoice\Service\Migration\MoneyS3\ImportProtocol;
+use MyInvoice\Service\Migration\Pohoda\ContractImporter;
 use MyInvoice\Service\Migration\Pohoda\CostCenterImporter;
 use MyInvoice\Service\Migration\Pohoda\PohodaContext;
 use MyInvoice\Service\Migration\Pohoda\PohodaSplitDimension;
@@ -348,7 +355,7 @@ final class DimensionPostingGroupTest extends TestCase
     {
         [$doc, $entries] = $this->group('purchase_invoice', false);
         $locked = (new DimensionPeriodGuard($this->db))->lockSources($this->supplierId, [['purchase_invoice', $doc]]);
-        self::assertSame($entries, array_keys($locked), 'Pojistky alokací, předpisů a J6 chrání i vlastněné zápisy.');
+        self::assertSame($entries, array_keys($locked), 'Seznam zápisů, který si z dokladu berou zámky i pojistky, obsahuje vlastněné zápisy.');
         self::assertSame(['purchase_invoice:' . $doc], array_values(array_unique(array_column($locked, 'posting_source'))));
     }
 
@@ -363,11 +370,12 @@ final class DimensionPostingGroupTest extends TestCase
         foreach ($this->linesOf($entries[1]) as $line) self::assertSame($project, (int) $line['project_id']);
     }
 
-    public function testAccountDrivingDimensionOfOwnedEntryNeedsRepost(): void
+    #[DataProvider('drivingEntryOrders')]
+    public function testAccountDrivingDimensionOfOwnedEntryNeedsRepost(bool $drivingFirst): void
     {
         $a = $this->drivingValue('D-A', '501.100');
         $b = $this->drivingValue('D-B', '501.200');
-        [$doc, $entries] = $this->group('purchase_invoice', true, [[1_500.00, 0.0]], '518', '501.100');
+        [$doc, $entries] = $this->group('purchase_invoice', true, [[1_500.00, 0.0]], ...($drivingFirst ? ['501.100', '518'] : ['518', '501.100']));
         $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $a], []);
         foreach ($entries as $entry) $this->stampLines($entry, [$this->centerType => $a]);
 
@@ -377,8 +385,31 @@ final class DimensionPostingGroupTest extends TestCase
         self::assertTrue($result['restamp']['needs_repost']);
         self::assertTrue($result['restamp']['account_change']);
         self::assertTrue($preview['restamp']['account_change'], 'Náhled hlásí totéž co uložení.');
-        self::assertSame($a, $this->expenseDims($entries[1])[$this->centerType] ?? null, 'Řádek na analytice staré hodnoty se potichu nepřerazítkuje.');
-        self::assertSame($b, $this->expenseDims($entries[0])[$this->centerType] ?? null);
+        self::assertSame($a, $this->expenseDims($entries[$drivingFirst ? 0 : 1])[$this->centerType] ?? null, 'Řádek na analytice staré hodnoty se potichu nepřerazítkuje.');
+        self::assertSame($b, $this->expenseDims($entries[$drivingFirst ? 1 : 0])[$this->centerType] ?? null);
+    }
+
+    /** @return array<string,array{0:bool}> */
+    public static function drivingEntryOrders(): array
+    {
+        return ['účtotvorný řádek v posledním zápisu' => [false], 'v prvním zápisu' => [true]];
+    }
+
+    /** Odebraný typ se uloží i na řádek, kterému účtotvorná dimenze změnit nejde; přeúčtování by ho jinak vrátilo. */
+    public function testRemovedTypeLeavesLineBlockedByAccountDrivingDimension(): void
+    {
+        $a = $this->drivingValue('E-A', '501.100');
+        $b = $this->drivingValue('E-B', '501.200');
+        $project = $this->value($this->projectType, 'E-P');
+        [$doc, $entries] = $this->group('purchase_invoice', true, [[1_500.00, 0.0]], '518', '501.100');
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $a, $this->projectType => $project], []);
+        foreach ($entries as $entry) $this->stampLines($entry, [$this->centerType => $a, $this->projectType => $project]);
+
+        $result = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $b], null);
+
+        self::assertTrue($result['restamp']['account_change']);
+        self::assertSame([$this->centerType => $a], $this->expenseDims($entries[1]));
+        self::assertSame([$this->centerType => $b], $this->expenseDims($entries[0]));
     }
 
     public function testAccrualTakesAnalyticFromOwnedEntry(): void
@@ -430,6 +461,1193 @@ final class DimensionPostingGroupTest extends TestCase
         $this->importHeaders($importer);
 
         self::assertSame([], $this->assignments->documentDimensions($this->supplierId, 'purchase_invoice', $doc)['header']);
+    }
+
+    /** @return array<string,array{0:string}> odkud doklad dědí výchozí středisko */
+    public static function defaultSources(): array
+    {
+        return ['klient' => ['client'], 'zakázka' => ['project'], 'produkt' => ['product']];
+    }
+
+    #[DataProvider('defaultSources')]
+    public function testInheritedDefaultDoesNotOverwriteTakenOverValue(string $source): void
+    {
+        $imported = $this->value($this->centerType, 'H-IMP');
+        $default = $this->value($this->centerType, 'H-DEF');
+        $project = $this->value($this->projectType, 'H-P');
+        [$doc, $entries] = $this->group('purchase_invoice', true);
+        $this->inheritedDefault($source, $doc, $default);
+        $this->stampLines($entries[0], [$this->centerType => $imported]);
+
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->projectType => $project], null);
+
+        self::assertEquals([$this->centerType => $imported, $this->projectType => $project], $this->expenseDims($entries[0]), 'Výchozí hodnota převzatou nepřepíše.');
+        self::assertEquals([$this->centerType => $default, $this->projectType => $project], $this->expenseDims($entries[1]), 'Prázdný typ výchozí hodnota doplní.');
+
+        // Středisko zadané na dokladu přepíše všechno; po odebrání nastoupí výchozí hodnota.
+        $own = $this->value($this->centerType, 'H-OWN');
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $own], null);
+        if ($source !== 'product') self::assertSame($own, $this->expenseDims($entries[0])[$this->centerType] ?? null);
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [], null);
+        self::assertSame($source === 'product' ? $imported : $default, $this->expenseDims($entries[0])[$this->centerType] ?? null);
+    }
+
+    public function testUnchangedSaveInClosedPeriodPassesWithInheritedDefault(): void
+    {
+        $imported = $this->value($this->centerType, 'V-IMP');
+        [$doc, $entries] = $this->group('purchase_invoice', true);
+        $this->inheritedDefault('client', $doc, $this->value($this->centerType, 'V-DEF'));
+        foreach ($entries as $entry) $this->stampLines($entry, [$this->centerType => $imported]);
+        $this->periods->setStatus($this->periodId, $this->supplierId, 'closed');
+
+        self::assertSame(0, $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [], null)['restamp']['lines']);
+    }
+
+    /** Hlavičku odvozenou starším převodem jen z prvního zápisu změna jiného typu do ostatních nerozšíří. */
+    public function testHeaderDivergingFromLinesDoesNotSpread(): void
+    {
+        [$a, $b, $c] = [$this->value($this->centerType, 'J-A'), $this->value($this->centerType, 'J-B'), $this->value($this->centerType, 'J-C')];
+        $project = $this->value($this->projectType, 'J-P');
+        [$doc, $entries] = $this->group('purchase_invoice', true);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $a], []);
+        $this->stampLines($entries[0], [$this->centerType => $a]);
+        $this->stampLines($entries[1], [$this->centerType => $b]);
+
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $a, $this->projectType => $project], null);
+        self::assertEquals([$this->centerType => $b, $this->projectType => $project], $this->expenseDims($entries[1]));
+
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $c], null);
+        foreach ($entries as $entry) self::assertSame([$this->centerType => $c], $this->expenseDims($entry), 'Změněný typ platí pro celý doklad.');
+    }
+
+    public function testItemValueMissingInWholeGroupNeedsRepost(): void
+    {
+        [$a, $b] = [$this->value($this->centerType, 'K-A'), $this->value($this->centerType, 'K-B')];
+        [$doc, $entries] = $this->group('purchase_invoice', true, [[1_000.00, 0.0], [500.00, 0.0]], '518', '518');
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $a], null);
+
+        $result = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $a], [2 => [$this->centerType => $b]]);
+
+        self::assertTrue($result['restamp']['needs_repost'], 'Hodnotu druhé položky žádný řádek nenese, úspěch by byl zavádějící.');
+        foreach ($entries as $entry) self::assertSame($a, $this->expenseDims($entry)[$this->centerType] ?? null);
+
+        $entry = $this->repost($doc, [['518', 'debit', 1_000.0], ['518', 'debit', 500.0], ['321', 'credit', 1_500.0]]);
+        self::assertEquals([$a => 1000.0, $b => 500.0], $this->totalsBy($entry, $this->centerType), 'Vyžádané přeúčtování hodnotu položky do deníku dostane.');
+    }
+
+    #[DataProvider('takenOver')]
+    public function testBulkRestoreReturnsTakenOverValuesWithOrigin(bool $group): void
+    {
+        [$a, $b, $c] = [$this->value($this->centerType, 'L-A'), $this->value($this->centerType, 'L-B'), $this->value($this->centerType, 'L-C')];
+        [$doc, $entries] = $group ? $this->group('purchase_invoice', true) : $this->single();
+        foreach ($entries as $i => $entry) {
+            foreach (array_keys($this->linesOf($entry)) as $line) {
+                $this->assignments->replaceLineDimensions($this->supplierId, $line, [$this->centerType => $i === 0 ? $a : $b],
+                    [$this->centerType => ['origin' => 'module', 'ref' => 'prevod']]);
+            }
+        }
+        $origins = fn (): array => array_map(fn (int $entry): array => $this->assignments->entryLineOrigins($this->supplierId, $entry), $entries);
+        $before = [array_map($this->dims(...), $entries), $origins()];
+        $done = $this->dimensions->bulkPatchDocument($this->supplierId, 'purchase_invoice', $doc, [['type_id' => $this->centerType, 'mode' => 'set', 'value_id' => $c]], 'document', false);
+        foreach ($entries as $entry) self::assertSame($c, $this->expenseDims($entry)[$this->centerType] ?? null);
+        // Hodnotu, která se mezitím přestala používat, musí jít vrátit taky.
+        $this->db->pdo()->prepare('UPDATE dimension_values SET is_active = 0 WHERE id = ?')->execute([$a]);
+
+        // Snímek prochází v úloze přes JSON.
+        $target = json_decode(json_encode($done['before'], JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+        $restored = $this->dimensions->bulkRestoreDocument($this->supplierId, 'purchase_invoice', $doc, $target, $done['fingerprint_after']);
+
+        self::assertTrue($restored['changed']);
+        self::assertSame($done['fingerprint_before'], $restored['fingerprint_after']);
+        self::assertEquals($before, [array_map($this->dims(...), $entries), $origins()]);
+    }
+
+    public function testRestoreOfActionFromBeforeGroupSnapshotKeepsOwnedValues(): void
+    {
+        [$a, $b, $c] = [$this->value($this->centerType, 'M-1'), $this->value($this->centerType, 'M-2'), $this->value($this->centerType, 'M-3')];
+        [$doc, $entries] = $this->group('purchase_invoice', true);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $c], []);
+        $this->stampLines($entries[0], [$this->centerType => $c]);
+        $this->stampLines($entries[1], [$this->centerType => $b]);
+        $row = static fn (string $kind, ?int $no, ?int $line): array => ['kind' => $kind, 'no' => $no, 'line_id' => $line, 'dimensions' => [], 'splits' => []];
+        $snapshot = function (int $value) use ($row, $entries): array {
+            $rows = [$row('header', 0, null)];
+            foreach (array_keys($this->linesOf($entries[0])) as $line) $rows[] = $row('line', null, $line);
+            return array_map(fn (array $r): array => ['dimensions' => [$this->centerType => $value]] + $r, $rows);
+        };
+
+        $this->dimensions->bulkRestoreDocument($this->supplierId, 'purchase_invoice', $doc, $snapshot($a), DimensionService::snapshotFingerprint($snapshot($c)));
+
+        self::assertSame([$this->centerType => $a], $this->expenseDims($entries[0]));
+        self::assertSame([$this->centerType => $b], $this->expenseDims($entries[1]), 'Zápis, kterého se starší akce nedotkla, zůstal.');
+    }
+
+    /** @return array<string,array{0:string}> */
+    public static function fillScopes(): array
+    {
+        return ['hlavička' => ['document'], 'položky' => ['items']];
+    }
+
+    #[DataProvider('fillScopes')]
+    public function testBulkFillKeepsTakenOverValuesAndFillsEmptyLines(string $scope): void
+    {
+        [$a, $c] = [$this->value($this->centerType, 'N-A'), $this->value($this->centerType, 'N-B')];
+        [$doc, $entries] = $this->group('purchase_invoice', true);
+        $this->stampLines($entries[0], [$this->centerType => $a]);
+
+        $this->dimensions->bulkPatchDocument($this->supplierId, 'purchase_invoice', $doc, [['type_id' => $this->centerType, 'mode' => 'fill', 'value_id' => $c]], $scope, false);
+
+        self::assertSame($a, $this->expenseDims($entries[0])[$this->centerType] ?? null, 'Doplňuje se jen prázdné.');
+        self::assertSame($c, $this->expenseDims($entries[1])[$this->centerType] ?? null);
+    }
+
+    public function testFrozenDimensionsOfOwnedEntryRefuseChange(): void
+    {
+        $a = $this->value($this->projectType, 'F-A');
+        [$doc, $entries] = $this->group('purchase_invoice', true);
+        $next = $this->periods->create($this->supplierId, self::YEAR + 1, (self::YEAR + 1) . '-01-01', (self::YEAR + 1) . '-12-31');
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE journal_entries SET period_id = ?, entry_date = ? WHERE id = ?')->execute([$next, (self::YEAR + 1) . '-01-10', $entries[1]]);
+        $pdo->prepare("INSERT INTO journal_entries (supplier_id, period_id, entry_date, source_type, source_id, posted_at) VALUES (?, ?, ?, 'closing', ?, NOW())")
+            ->execute([$this->supplierId, $next, (self::YEAR + 1) . '-12-31', $next]);
+        try {
+            $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->projectType => $a], null);
+            self::fail('Dimenze zmrazené uzavřením knih se nesmí změnit ani přes vlastněný zápis.');
+        } catch (DimensionException $e) {
+            self::assertSame('period_not_open', $e->errorCode);
+        }
+        self::assertSame([], $this->expenseDims($entries[0]));
+    }
+
+    /** Uložení beze změny nic nedoplňuje ani na řádky, které typ nemají, takže v uzavřeném období projde. */
+    #[DataProvider('unchangedSources')]
+    public function testUnchangedSaveLeavesEmptyTakenOverLines(string $source): void
+    {
+        $a = $this->value($this->centerType, 'Q-A');
+        [$doc, $entries] = $this->group('purchase_invoice', true);
+        $header = [];
+        if ($source === 'header') {
+            $header = [$this->centerType => $a];
+            $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, $header, []);
+            $this->assignments->replaceLineDimensions($this->supplierId, array_key_first($this->linesOf($entries[0])), $header);
+        } else {
+            $this->inheritedDefault('client', $doc, $a);
+        }
+        $before = array_map($this->dims(...), $entries);
+
+        $open = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, $header, null);
+        $this->periods->setStatus($this->periodId, $this->supplierId, 'closed');
+        $closed = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, $header, null);
+
+        self::assertSame([0, 0], [$open['restamp']['lines'], $closed['restamp']['lines']]);
+        self::assertSame($before, array_map($this->dims(...), $entries));
+    }
+
+    /** @return array<string,array{0:string}> */
+    public static function unchangedSources(): array
+    {
+        return ['hlavička' => ['header'], 'výchozí hodnota klienta' => ['client']];
+    }
+
+    /** Rozdíl položek, který tu byl už před uložením, nevyžaduje přeúčtování a zamčené datum neblokuje jinou změnu. */
+    public function testUnrelatedChangePassesInLockedDateWithDivergingItems(): void
+    {
+        [$a, $b, $x] = [$this->value($this->centerType, 'R-A'), $this->value($this->centerType, 'R-B'), $this->value($this->centerType, 'R-X')];
+        $project = $this->value($this->projectType, 'R-P');
+        [$doc, $entries] = $this->group('purchase_invoice', true, [[1_000.00, 0.0], [500.00, 0.0]], '518', '518');
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->centerType => $a], 2 => [$this->centerType => $b]]);
+        foreach ($entries as $entry) $this->stampLines($entry, [$this->centerType => $x]);
+        $this->lockUntil(self::YEAR . '-12-31');
+
+        self::assertFalse($this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [], null)['restamp']['needs_repost']);
+        $result = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->projectType => $project], null);
+
+        self::assertFalse($result['restamp']['needs_repost']);
+        foreach ($entries as $entry) self::assertEquals([$this->centerType => $x, $this->projectType => $project], $this->expenseDims($entry));
+    }
+
+    public function testInvoicePostedByLinesTakesHeaderProjectWithoutRepost(): void
+    {
+        [$a, $b] = [$this->value($this->centerType, 'S-A'), $this->value($this->centerType, 'S-B')];
+        $project = $this->value($this->projectType, 'S-P');
+        [$doc, $entries] = $this->group('invoice', true);
+        $item = $this->db->pdo()->prepare('INSERT INTO invoice_items (invoice_id, description, quantity, unit, unit_price_without_vat, vat_rate_id, vat_rate_snapshot,
+            total_without_vat, total_vat, total_with_vat, order_index) VALUES (?, "Položka", 1, "ks", ?, ?, 0, ?, 0, ?, ?)');
+        foreach ([1000, 500] as $i => $amount) $item->execute([$doc, $amount, $this->vatRateId, $amount, $amount, $i]);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'invoice', $doc, [], [1 => [$this->centerType => $a], 2 => [$this->centerType => $b]]);
+        foreach ([$a, $b] as $i => $value) $this->stampLines($entries[$i], [$this->centerType => $value]);
+        $this->lockUntil(self::YEAR . '-12-31');
+
+        $result = $this->dimensions->saveDocument($this->supplierId, 'invoice', $doc, [$this->projectType => $project], null);
+
+        self::assertFalse($result['restamp']['needs_repost']);
+        foreach ([$a, $b] as $i => $value) {
+            foreach ($this->dims($entries[$i]) as $dims) self::assertEquals([$this->centerType => $value, $this->projectType => $project], $dims);
+        }
+    }
+
+    public function testBulkRestorePassesInLockedDate(): void
+    {
+        [$a, $b, $c] = [$this->value($this->centerType, 'T-A'), $this->value($this->centerType, 'T-B'), $this->value($this->centerType, 'T-C')];
+        [$doc, $entries] = $this->group('purchase_invoice', true, [[1_000.00, 0.0], [500.00, 0.0]], '518', '518');
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->centerType => $a], 2 => [$this->centerType => $b]]);
+        foreach ([$a, $b] as $i => $value) $this->stampLines($entries[$i], [$this->centerType => $value]);
+        $this->lockUntil(self::YEAR . '-12-31');
+        $done = $this->dimensions->bulkPatchDocument($this->supplierId, 'purchase_invoice', $doc, [['type_id' => $this->centerType, 'mode' => 'set', 'value_id' => $c]], 'items', false);
+
+        $restored = $this->dimensions->bulkRestoreDocument($this->supplierId, 'purchase_invoice', $doc, $done['before'], $done['fingerprint_after']);
+
+        self::assertSame($done['fingerprint_before'], $restored['fingerprint_after']);
+        self::assertSame([$a, $b], array_map(fn (int $entry): ?int => $this->expenseDims($entry)[$this->centerType] ?? null, $entries));
+    }
+
+    /** Přeúčtování sestaví zápis z dokladu; hodnoty původního programu, které doklad neukazuje, přejdou na nové řádky. */
+    #[DataProvider('takenOver')]
+    public function testRepostCarriesTakenOverValues(bool $group): void
+    {
+        [$x, $y, $c] = [$this->value($this->centerType, 'U-X'), $this->value($this->centerType, 'U-Y'), $this->value($this->centerType, 'U-C')];
+        [$p, $q] = [$this->value($this->projectType, 'U-P'), $this->value($this->projectType, 'U-Q')];
+        [$doc, $entries] = $group ? $this->group('purchase_invoice', true, [[1_500.00, 0.0]]) : $this->single();
+        $this->stampLines($entries[0], [$this->centerType => $x, $this->projectType => $p]);
+        if ($group) $this->stampLines($entries[1], [$this->centerType => $y, $this->projectType => $p]);
+        $lines = $group
+            ? [['518', 'debit', 1_000.0], ['501', 'debit', 500.0], ['321', 'credit', 1_500.0]]
+            : array_map(static fn (array $l): array => [$l['account_code'], $l['side'], (float) $l['amount']], array_values($this->linesOf($entries[0])));
+        $repost = fn (): int => $this->repost($doc, $lines);
+        $byAccount = function (int $entry): array {
+            $dims = $this->dims($entry);
+            $out = [];
+            foreach ($this->linesOf($entry) as $id => $line) $out[(string) $line['account_code']] = $dims[$id];
+            return $out;
+        };
+
+        $first = $byAccount($entry = $repost());
+        self::assertEquals([$this->centerType => $x, $this->projectType => $p], $first['518']);
+        if ($group) {
+            self::assertEquals([$this->centerType => $y, $this->projectType => $p], $first['501']);
+            self::assertEquals([$this->projectType => $p], $first['321'], 'Sloučený řádek přebírá jen typ, ve kterém se původní řádky shodují.');
+        }
+
+        // Další změna dokladu i další přeúčtování chrání přenesené hodnoty stejně.
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->projectType => $q], null);
+        self::assertEquals([$this->centerType => $x, $this->projectType => $q], $byAccount($entry)['518']);
+        $entry = $repost();
+        self::assertEquals([$this->centerType => $x, $this->projectType => $q], $byAccount($entry)['518']);
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $c], null);
+        self::assertSame([$this->centerType => $c], $byAccount($entry)['518'], 'Typ změněný na dokladu hodnotu přepíše, odebraný zmizí.');
+    }
+
+    /** Výchozí hodnotu, kterou řádku dalo MyÚčto, chrání jen převzaté hodnoty: po změně nastavení se určí znovu. */
+    public function testDefaultAssignedByAppIsNotTakenOver(): void
+    {
+        [$x, $y] = [$this->value($this->centerType, 'W-X'), $this->value($this->centerType, 'W-Y')];
+        $project = $this->value($this->projectType, 'W-P');
+        [$doc, $entries] = $this->group('purchase_invoice', true);
+        $this->inheritedDefault('client', $doc, $x);
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->projectType => $project], null);
+        self::assertSame($x, $this->expenseDims($entries[1])[$this->centerType] ?? null);
+
+        $this->inheritedDefault('client', $doc, $y);
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->projectType => $project], null);
+        foreach ($entries as $entry) self::assertEquals([$this->centerType => $y, $this->projectType => $project], $this->expenseDims($entry));
+
+        $this->inheritedDefault('client', $doc, $x);
+        $this->periods->setStatus($this->periodId, $this->supplierId, 'closed');
+        self::assertSame(0, $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->projectType => $project], null)['restamp']['lines']);
+    }
+
+    /** Zakázka ze smlouvy POHODY patří na řádky všech zápisů dokladu. */
+    public function testContractProjectReachesOwnedEntries(): void
+    {
+        [$doc, $entries] = $this->group('purchase_invoice', true);
+        $pdo = $this->db->pdo();
+        $vendor = (int) $pdo->query('SELECT vendor_id FROM purchase_invoices WHERE id = ' . $doc)->fetchColumn();
+        $pdo->prepare('INSERT INTO projects (client_id, name, currency_id) VALUES (?, "Smlouva", ?)')->execute([$vendor, $this->currencyId]);
+        $project = (int) $pdo->lastInsertId();
+        $container = Bootstrap::buildContainer();
+        $container->set(Connection::class, $this->db);
+        $class = new \ReflectionClass(PohodaContext::class);
+        $ctx = $class->newInstanceWithoutConstructor();
+        $class->getProperty('supplierId')->setValue($ctx, $this->supplierId);
+        $class->getProperty('protocol')->setValue($ctx, new ImportProtocol('import'));
+
+        (new \ReflectionMethod(ContractImporter::class, 'linkDocumentsToProjects'))
+            ->invoke($container->get(ContractImporter::class), $ctx, ['purchase_invoice' => [$doc => 77]], [['value' => 77, 'project' => $project]]);
+
+        foreach ($entries as $entry) {
+            foreach ($this->linesOf($entry) as $line) self::assertSame($project, (int) $line['project_id'], 'Zápis #' . $entry);
+        }
+    }
+
+    /** Výchozí středisko dokladu ustoupí převzatému i v textovém sloupci a náhled ukáže totéž co zápis. */
+    public function testRepostKeepsCostCenterColumnInLineWithDimension(): void
+    {
+        [$default, $imported] = [$this->linkedCenter('ZA-1'), $this->linkedCenter('ZA-2')];
+        [$doc, $entries] = $this->group('purchase_invoice', true, [[1_500.00, 0.0]]);
+        $this->inheritedDefault('client', $doc, $default);
+        foreach ($entries as $entry) $this->stampLines($entry, [$this->centerType => $imported]);
+        $lines = [['518', 'debit', 1_000.0], ['501', 'debit', 500.0], ['321', 'credit', 1_500.0]];
+
+        $preview = $this->service(InvoicePostingProposal::class)->prepared($this->supplierId, 'purchase_invoice', $doc, self::lines($lines), self::YEAR . '-06-15');
+        $entry = $this->repost($doc, $lines);
+
+        self::assertSame(['ZA-2', 'ZA-2', 'ZA-2'], array_column($preview, 'cost_center'));
+        self::assertSame(['ZA-2', 'ZA-2', 'ZA-2'], array_column($this->linesOf($entry), 'cost_center'));
+        foreach ($this->dims($entry) as $dims) self::assertSame([$this->centerType => $imported], $dims);
+    }
+
+    /** V jednoduchém zápisu nese převzatou hodnotu i saldokontní strana dvojice. */
+    public function testRepostInSingleFormSharesCarriedValueWithinPair(): void
+    {
+        [$x, $y] = [$this->value($this->centerType, 'ZB-X'), $this->value($this->centerType, 'ZB-Y')];
+        [$doc, $entries] = $this->group('purchase_invoice', true, [[1_500.00, 0.0]]);
+        foreach ([$x, $y] as $i => $value) {
+            foreach ($this->linesOf($entries[$i]) as $id => $line) {
+                if (str_starts_with((string) $line['account_code'], '5')) $this->assignments->replaceLineDimensions($this->supplierId, $id, [$this->centerType => $value]);
+            }
+        }
+        $this->db->pdo()->prepare("INSERT INTO accounting_entry_form_history (supplier_id, valid_from, entry_form) VALUES (?, ?, 'single')")
+            ->execute([$this->supplierId, self::YEAR . '-01-01']);
+
+        $entry = $this->repost($doc, [['518', 'debit', 1_000.0], ['501', 'debit', 500.0], ['321', 'credit', 1_500.0]]);
+
+        $byAmount = [];
+        $dims = $this->dims($entry);
+        foreach ($this->linesOf($entry) as $id => $line) $byAmount[(int) $line['amount']][] = $dims[$id];
+        self::assertSame([[$this->centerType => $x], [$this->centerType => $x]], $byAmount[1000]);
+        self::assertSame([[$this->centerType => $y], [$this->centerType => $y]], $byAmount[500]);
+    }
+
+    /** Oprava dokladu v uzavřeném roce nesmí zahodit hodnoty, které přeneslo dřívější přeúčtování. */
+    public function testForceReconcileAfterRepostKeepsCarriedValues(): void
+    {
+        $project = $this->value($this->projectType, 'ZC-P');
+        [$doc, $entries] = $this->group('purchase_invoice', true, [[1_500.00, 0.0]]);
+        foreach ($entries as $entry) $this->stampLines($entry, [$this->projectType => $project]);
+        $this->repost($doc, [['518', 'debit', 1_000.0], ['501', 'debit', 500.0], ['321', 'credit', 1_500.0]]);
+        $this->periods->setStatus($this->periodId, $this->supplierId, 'closed');
+        $year = date('Y');
+        $this->periods->create($this->supplierId, (int) $year, $year . '-01-01', $year . '-12-31');
+
+        $result = $this->service(DocumentJournalSync::class)->reconcileForceEdit($this->supplierId, 'purchase_invoice', $doc, ['posted_by' => $this->userId]);
+
+        foreach ($this->dims((int) $result['new_entry_id']) as $dims) self::assertSame([$this->projectType => $project], $dims);
+    }
+
+    /** Řádky rozdělené podle položek se dalším přeúčtováním znovu nedělí, ani když doklad dědí výchozí hodnotu. */
+    public function testRepeatedRepostDoesNotSplitItemLinesAgain(): void
+    {
+        [$p, $q] = [$this->value($this->projectType, 'ZD-P'), $this->value($this->projectType, 'ZD-Q')];
+        [$default, $x] = [$this->value($this->centerType, 'ZD-D'), $this->value($this->centerType, 'ZD-X')];
+        [$doc, $entries] = $this->group('purchase_invoice', true, [[1_000.00, 0.0], [500.00, 0.0]], '518', '518');
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->projectType => $p], 2 => [$this->projectType => $q]]);
+        $this->inheritedDefault('client', $doc, $default);
+        $this->stampLines($entries[0], [$this->projectType => $p, $this->centerType => $x]);
+        $this->stampLines($entries[1], [$this->projectType => $q]);
+
+        foreach ([1, 2] as $_) {
+            $entry = $this->repost($doc, [['518', 'debit', 1_000.0], ['518', 'debit', 500.0], ['321', 'credit', 1_500.0]]);
+            $dims = $this->dims($entry);
+            $byAmount = [];
+            foreach ($this->linesOf($entry) as $id => $line) $byAmount[(int) $line['amount']][] = $dims[$id];
+            self::assertCount(3, $dims);
+            self::assertEquals([[$this->projectType => $p, $this->centerType => $x]], $byAmount[1000]);
+            self::assertEquals([[$this->projectType => $q, $this->centerType => $default]], $byAmount[500]);
+        }
+    }
+
+    /** Ze dvou stejně velkých řádků převezme položka hodnoty toho, který nese její dimenzi. */
+    public function testEqualAmountsArePairedByDocumentDimension(): void
+    {
+        [$p, $q] = [$this->value($this->projectType, 'ZE-P'), $this->value($this->projectType, 'ZE-Q')];
+        [$x, $y] = [$this->value($this->centerType, 'ZE-X'), $this->value($this->centerType, 'ZE-Y')];
+        $doc = $this->purchase('EQ-' . uniqid(), [[500.00, 0.0], [500.00, 0.0]]);
+        $entries = [];
+        foreach ([[$q, $y], [$p, $x]] as [$project, $center]) {
+            $entries[] = $entry = $this->posting->postDocument($this->supplierId, 'manual', null, self::lines([['518', 'debit', 500.0], ['321', 'credit', 500.0]]),
+                ['entry_date' => self::YEAR . '-06-15', 'posted_by' => $this->userId]);
+            $this->stampLines($entry, [$this->projectType => $project, $this->centerType => $center]);
+        }
+        (new DocumentPostingGroup($this->db))->attach($this->supplierId, 'purchase_invoice', $doc, $entries);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->projectType => $p], 2 => [$this->projectType => $q]]);
+
+        $entry = (int) $this->service(DocumentJournalSync::class)->repostForceEdit($this->supplierId, 'purchase_invoice', $doc, ['posted_by' => $this->userId]);
+
+        $centers = [];
+        foreach ($this->dims($entry) as $dims) if (isset($dims[$this->projectType])) $centers[$dims[$this->projectType]] = $dims[$this->centerType] ?? null;
+        self::assertEquals([$p => $x, $q => $y], $centers);
+    }
+
+    /** Změněné výchozí účtotvorné středisko nesmí v zamčeném datu zablokovat uložení jiného typu. */
+    public function testChangedAccountDrivingDefaultDoesNotBlockOtherChangeInLockedDate(): void
+    {
+        $a = $this->drivingValue('ZF-A', '501.100');
+        $b = $this->drivingValue('ZF-B', '501.200');
+        [$p, $q] = [$this->value($this->projectType, 'ZF-P'), $this->value($this->projectType, 'ZF-Q')];
+        [$doc, $entries] = $this->group('purchase_invoice', true, [[1_500.00, 0.0]], '518', '501.100');
+        $this->inheritedDefault('client', $doc, $a);
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->projectType => $p], null);
+        self::assertEquals([$this->centerType => $a, $this->projectType => $p], $this->expenseDims($entries[1]));
+        $this->inheritedDefault('client', $doc, $b);
+        $this->lockUntil(self::YEAR . '-12-31');
+
+        $same = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->projectType => $p], null);
+        $changed = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->projectType => $q], null);
+
+        self::assertSame([false, false], [$same['restamp']['needs_repost'], $changed['restamp']['needs_repost']]);
+        self::assertEquals([$this->centerType => $a, $this->projectType => $q], $this->expenseDims($entries[1]));
+    }
+
+    /** Nativní doklad přeúčtování sestaví jen z dokladu: ruční hodnota řádku se nepřenáší. */
+    public function testNativeRepostTakesOnlyDocumentDimensions(): void
+    {
+        [$project, $manual] = [$this->value($this->projectType, 'ZG-P'), $this->value($this->centerType, 'ZG-M')];
+        $doc = $this->purchase('NAT-' . uniqid(), [[1_000.00, 210.00]]);
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->projectType => $project], null);
+        $entry = $this->postPurchase($doc);
+        $lines = array_map(static fn (array $l): array => [$l['account_code'], $l['side'], (float) $l['amount']], array_values($this->linesOf($entry)));
+        foreach ([fn (): int => $this->repost($doc, $lines), fn (): int => $this->postPurchase($doc),
+            fn (): int => (int) $this->service(DocumentJournalSync::class)->repostForceEdit($this->supplierId, 'purchase_invoice', $doc, ['posted_by' => $this->userId])] as $path) {
+            $this->stampLines($entry, [$this->projectType => $project, $this->centerType => $manual]);
+            $entry = $path();
+            foreach ($this->dims($entry) as $dims) self::assertSame([$this->projectType => $project], $dims);
+        }
+        $this->stampLines($entry, [$this->projectType => $project, $this->centerType => $manual]);
+        $this->periods->setStatus($this->periodId, $this->supplierId, 'closed');
+        $year = date('Y');
+        $this->periods->create($this->supplierId, (int) $year, $year . '-01-01', $year . '-12-31');
+        $new = (int) $this->service(DocumentJournalSync::class)->reconcileForceEdit($this->supplierId, 'purchase_invoice', $doc, ['posted_by' => $this->userId])['new_entry_id'];
+        foreach ($this->dims($new) as $dims) self::assertSame([$this->projectType => $project], $dims);
+    }
+
+    /** Hromadná akce nad přeúčtovaným dokladem jde vrátit včetně přenesených hodnot. */
+    public function testBulkRestoreAfterRepostReturnsCarriedValues(): void
+    {
+        [$x, $c] = [$this->value($this->centerType, 'ZH-X'), $this->value($this->centerType, 'ZH-C')];
+        [$doc, $entries] = $this->group('purchase_invoice', true, [[1_500.00, 0.0]]);
+        $this->stampLines($entries[0], [$this->centerType => $x]);
+        $entry = $this->repost($doc, [['518', 'debit', 1_000.0], ['501', 'debit', 500.0], ['321', 'credit', 1_500.0]]);
+        $before = $this->dims($entry);
+        $done = $this->dimensions->bulkPatchDocument($this->supplierId, 'purchase_invoice', $doc, [['type_id' => $this->centerType, 'mode' => 'set', 'value_id' => $c]], 'document', false);
+        self::assertNotSame($before, $this->dims($entry));
+
+        $this->dimensions->bulkRestoreDocument($this->supplierId, 'purchase_invoice', $doc, $done['before'], $done['fingerprint_after']);
+
+        self::assertSame($before, $this->dims($entry));
+    }
+
+    /** Vydaná faktura účtovaná po položkách se přeúčtováním podle položek znovu nedělí. */
+    public function testRepostOfInvoicePostedByLinesKeepsLines(): void
+    {
+        [$p, $q] = [$this->value($this->projectType, 'ZI-P'), $this->value($this->projectType, 'ZI-Q')];
+        [$x, $y] = [$this->value($this->centerType, 'ZI-X'), $this->value($this->centerType, 'ZI-Y')];
+        [$doc, $entries] = $this->group('invoice', true);
+        $item = $this->db->pdo()->prepare('INSERT INTO invoice_items (invoice_id, description, quantity, unit, unit_price_without_vat, vat_rate_id, vat_rate_snapshot,
+            total_without_vat, total_vat, total_with_vat, order_index) VALUES (?, "Položka", 1, "ks", ?, ?, 0, ?, 0, ?, ?)');
+        foreach ([1000, 500] as $i => $amount) $item->execute([$doc, $amount, $this->vatRateId, $amount, $amount, $i]);
+        // Obě položky na jednom účtu, jinak by je rozlišil už účet.
+        $this->db->pdo()->prepare("UPDATE journal_entry_lines SET account_id = (SELECT id FROM chart_of_accounts WHERE supplier_id = ? AND account_code = '602') WHERE entry_id = ? AND side = 'credit'")
+            ->execute([$this->supplierId, $entries[1]]);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'invoice', $doc, [], [1 => [$this->projectType => $p], 2 => [$this->projectType => $q]]);
+        $this->stampLines($entries[0], [$this->projectType => $p, $this->centerType => $x]);
+        $this->stampLines($entries[1], [$this->projectType => $q, $this->centerType => $y]);
+
+        foreach ([1, 2] as $_) {
+            $entry = $this->repost($doc, [['311', 'debit', 1_500.0], ['602', 'credit', 1_000.0], ['602', 'credit', 500.0]], 'invoice');
+            $dims = $this->dims($entry);
+            $byAmount = [];
+            foreach ($this->linesOf($entry) as $id => $line) $byAmount[(int) $line['amount']][] = $dims[$id];
+            self::assertCount(3, $dims);
+            self::assertEquals([[$this->projectType => $p, $this->centerType => $x]], $byAmount[1000]);
+            self::assertEquals([[$this->projectType => $q, $this->centerType => $y]], $byAmount[500]);
+        }
+    }
+
+    /** Hodnotu doplněnou v deníku podle manuálu další uložení ani přeúčtování nezahodí. */
+    public function testManualValueAddedAfterRepostSurvives(): void
+    {
+        [$x, $p] = [$this->value($this->centerType, 'ZJ-X'), $this->value($this->projectType, 'ZJ-P')];
+        [$doc] = $this->group('purchase_invoice', true, [[1_500.00, 0.0]]);
+        $lines = [['518', 'debit', 1_000.0], ['501', 'debit', 500.0], ['321', 'credit', 1_500.0]];
+        $entry = $this->repost($doc, $lines);
+        $this->dimensions->saveEntryLines($this->supplierId, $entry, array_fill_keys(array_keys($this->linesOf($entry)), [$this->centerType => $x]));
+
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->projectType => $p], null);
+        foreach ($this->dims($entry) as $dims) self::assertEquals([$this->centerType => $x, $this->projectType => $p], $dims);
+        foreach ($this->dims($this->repost($doc, $lines)) as $dims) self::assertEquals([$this->centerType => $x, $this->projectType => $p], $dims);
+    }
+
+    /** Je-li účtotvorná Činnost odvozená ze střediska, jeho změna na dokladu si řekne o přeúčtování. */
+    public function testChangedSourceOfAccountDrivingActivityNeedsRepost(): void
+    {
+        [$doc, $entries, $activity, $main, , , $b] = $this->drivingActivity('ZK');
+
+        $result = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $b], null);
+
+        self::assertTrue($result['restamp']['needs_repost']);
+        self::assertTrue($result['restamp']['account_change']);
+        self::assertSame($main, $this->expenseDims($entries[1])[$activity] ?? null);
+    }
+
+    /** Převod středisek POHODY posuzuje doklad bez skupiny jen podle zápisů převáděného období. */
+    public function testCenterImportJudgesUngroupedDocumentByOwnPeriod(): void
+    {
+        [$a, $b] = [$this->value($this->centerType, 'ZL-A'), $this->value($this->centerType, 'ZL-B')];
+        $doc = $this->purchase('IMP-' . uniqid(), [[1_000.00, 210.00]]);
+        $first = $this->postPurchase($doc);
+        $next = $this->periods->create($this->supplierId, self::YEAR + 1, (self::YEAR + 1) . '-01-01', (self::YEAR + 1) . '-12-31');
+        $reversal = $this->posting->reverse($this->supplierId, $first, ['entry_date' => (self::YEAR + 1) . '-01-10', 'posted_by' => $this->userId]);
+        $second = $this->posting->postDocument($this->supplierId, 'purchase_invoice', $doc, $this->posting->buildFromPurchaseInvoice($this->supplierId, $doc),
+            ['entry_date' => (self::YEAR + 1) . '-01-10', 'posted_by' => $this->userId]);
+        self::assertNotSame($first, $second);
+        self::assertGreaterThan(0, $reversal);
+        $this->stampLines($first, [$this->centerType => $a]);
+        $this->stampLines($second, [$this->centerType => $b]);
+
+        $this->importHeaders('pohoda_center');
+
+        self::assertSame([$this->centerType => $a], $this->assignments->documentDimensions($this->supplierId, 'purchase_invoice', $doc)['header']);
+    }
+
+    /** Změněné částky položek vydané faktury se rozdělí nově; částka, která náhodou sedí na původní řádek, je celá nezíská. */
+    public function testChangedInvoiceItemsAreSplitAgain(): void
+    {
+        [$doc, $p, $q, $x, $y] = $this->invoiceByLines('ZM');
+        $this->invoiceItems($doc, [600, 400]);
+
+        $entry = $this->repost($doc, [['311', 'debit', 1_000.0], ['602', 'credit', 1_000.0]], 'invoice');
+
+        $byAmount = [];
+        foreach ($this->dims($entry) as $id => $dims) $byAmount[(int) $this->linesOf($entry)[$id]['amount']] = $dims;
+        self::assertEquals([$this->projectType => $p, $this->centerType => $x], $byAmount[600] ?? null);
+        self::assertEquals([$this->projectType => $q, $this->centerType => $y], $byAmount[400] ?? null);
+    }
+
+    /** Výchozí hodnota pravidla na řádcích nesmí při dalším přeúčtování způsobit nové dělení. */
+    public function testRuleDefaultDoesNotSplitInvoiceLinesAgain(): void
+    {
+        [$doc, $p, $q] = $this->invoiceByLines('ZN');
+        $type = (int) $this->dimensions->createType($this->supplierId, ['code' => 'oddeleni', 'name' => 'Oddělení'])['id'];
+        $value = $this->value($type, 'ZN-T');
+        (new DimensionRuleRepository($this->db))->create($this->supplierId, ['dimension_type_id' => $type, 'account_mask' => '602', 'enforcement' => 'none', 'default_value_id' => $value,
+            'default_from_card' => false, 'valid_from' => null, 'valid_to' => null, 'is_active' => true, 'note' => null]);
+
+        foreach ([1, 2, 3] as $_) {
+            $entry = $this->repost($doc, [['311', 'debit', 1_500.0], ['602', 'credit', 1_000.0], ['602', 'credit', 500.0]], 'invoice');
+            $byAmount = [];
+            foreach ($this->dims($entry) as $id => $dims) $byAmount[(int) $this->linesOf($entry)[$id]['amount']][] = [$dims[$this->projectType] ?? null, $dims[$type] ?? null];
+            self::assertSame([[$p, $value]], $byAmount[1000]);
+            self::assertSame([[$q, $value]], $byAmount[500]);
+        }
+    }
+
+    /** Položka s rozpadem dimenze si při přeúčtování nechá svůj řádek vcelku. */
+    public function testItemSplitDoesNotSplitInvoiceLinesAgain(): void
+    {
+        [$doc, $p, $q] = $this->invoiceByLines('ZO');
+        $shares = [$p => 0.5, $q => 0.5];
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'invoice', $doc, [], [2 => [$this->projectType => $q]]);
+        $this->assignments->replaceDocumentSplits($this->supplierId, 'invoice', $doc, [1 => [$this->projectType => $shares]]);
+        $entries = $this->db->pdo()->query("SELECT l.id FROM journal_entry_lines l JOIN journal_document_postings p ON p.entry_id = l.entry_id
+            WHERE p.supplier_id = {$this->supplierId} AND l.side = 'credit' AND l.amount = 1000")->fetchAll(PDO::FETCH_COLUMN);
+        $this->assignments->replaceLineDimensions($this->supplierId, (int) $entries[0], []);
+        $this->assignments->replaceLineSplits($this->supplierId, (int) $entries[0], [$this->projectType => $shares]);
+
+        $entry = $this->repost($doc, [['311', 'debit', 1_500.0], ['602', 'credit', 1_000.0], ['602', 'credit', 500.0]], 'invoice');
+
+        $lines = $this->linesOf($entry);
+        self::assertCount(3, $lines);
+        $splits = $this->assignments->entryLineSplits($this->supplierId, $entry);
+        foreach ($lines as $id => $line) {
+            if ($line['side'] === 'credit' && (int) $line['amount'] === 1000) self::assertTrue(DimensionAssignmentRepository::sameSplits([$this->projectType => $shares], $splits[$id] ?? []));
+        }
+    }
+
+    /** Položka přeřazená na jinou zakázku: přeúčtování dá součty podle položek, ne podle původních řádků. */
+    #[DataProvider('documentTypes')]
+    public function testRepostAfterItemMovedToNewProjectMatchesItems(string $type): void
+    {
+        [$doc, $p, $q] = $this->byLines($type, 'ZP');
+        $r = $this->value($this->projectType, 'ZP-R');
+
+        $saved = $this->dimensions->saveDocument($this->supplierId, $type, $doc, [], [1 => [$this->projectType => $p], 2 => [$this->projectType => $r]]);
+        $entry = $this->repost($doc, self::byLinesPosting($type), $type);
+
+        self::assertTrue($saved['restamp']['needs_repost']);
+        self::assertEquals([$p => 1000.0, $r => 500.0], $this->totalsBy($entry, $this->projectType));
+    }
+
+    /** Přesun hodnoty mezi položkami nechá obě zakázky v deníku, ale s cizími součty: doklad se musí přeúčtovat. */
+    #[DataProvider('swappedPostings')]
+    public function testSwappedItemProjectsNeedRepost(string $type, bool $merged): void
+    {
+        [$doc, $p, $q, $x, $y] = $this->byLines($type, 'ZQ');
+
+        $saved = $this->dimensions->saveDocument($this->supplierId, $type, $doc, [], [1 => [$this->projectType => $q], 2 => [$this->projectType => $p]]);
+        self::assertTrue($saved['restamp']['needs_repost']);
+        $entry = $this->repost($doc, $merged ? ($type === 'invoice' ? [['311', 'debit', 1_500.0], ['602', 'credit', 1_500.0]] : [['518', 'debit', 1_500.0], ['321', 'credit', 1_500.0]])
+            : self::byLinesPosting($type), $type);
+
+        self::assertEquals([$q => 1000.0, $p => 500.0], $this->totalsBy($entry, $this->projectType));
+        // Středisko uživatel nezměnil: zůstává u své částky.
+        self::assertEquals([$x => 1000.0, $y => 500.0], $this->totalsBy($entry, $this->centerType));
+        self::assertFalse($this->dimensions->saveDocument($this->supplierId, $type, $doc, [], null)['restamp']['needs_repost']);
+    }
+
+    /** @return array<string,array{0:string,1:bool}> */
+    public static function swappedPostings(): array
+    {
+        return ['vydaná po řádcích' => ['invoice', false], 'vydaná jedním řádkem' => ['invoice', true],
+            'přijatá po řádcích' => ['purchase_invoice', false], 'přijatá jedním řádkem' => ['purchase_invoice', true]];
+    }
+
+    /** Změna zakázky položky na rozvahovém účtu nesmí tvrdit, že nesedí nákladové řádky, a to ani v zamčeném období. */
+    public function testItemOnBalanceAccountDoesNotRequireRepost(): void
+    {
+        [$p, $q, $r] = [$this->value($this->projectType, 'ZX-P'), $this->value($this->projectType, 'ZX-Q'), $this->value($this->projectType, 'ZX-R')];
+        [$doc, $entries] = $this->takenOverLines([[1_000.0, 0.0], [500.0, 0.0], [300.0, 0.0]], [['042', 1_000.0, []], ['518', 500.0, [$this->projectType => $q]], ['518', 300.0, []]]);
+        $this->db->pdo()->prepare("UPDATE purchase_invoice_items SET expense_account_code = '042' WHERE purchase_invoice_id = ? AND order_index = 0")->execute([$doc]);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->projectType => $p], 2 => [$this->projectType => $q]]);
+        $this->lockUntil(self::YEAR . '-12-31');
+
+        $saved = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->projectType => $r], 2 => [$this->projectType => $q]]);
+
+        self::assertFalse($saved['restamp']['needs_repost']);
+        self::assertSame([$this->projectType => $q], $this->expenseDims($entries[1]));
+    }
+
+    /**
+     * Náklad s neodečtenou DPH: prohozené zakázky se poznají, i když se částky liší méně než o sazbu daně.
+     *
+     * @param list<array{0:float,1:float}> $items
+     */
+    #[DataProvider('nonDeductibleItems')]
+    public function testSwapIsFoundInCostsWithNonDeductibleVat(array $items): void
+    {
+        [$p, $q] = [$this->value($this->projectType, 'ZY-P'), $this->value($this->projectType, 'ZY-Q')];
+        [$first, $second] = [array_sum($items[0]), array_sum($items[1])];
+        [$doc] = $this->takenOverLines($items, [['518', $first, [$this->projectType => $p]], ['518', $second, [$this->projectType => $q]]]);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET vat_deduction = 'none' WHERE id = ?")->execute([$doc]);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->projectType => $p], 2 => [$this->projectType => $q]]);
+
+        $saved = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->projectType => $q], 2 => [$this->projectType => $p]]);
+        $entry = $this->repost($doc, [['518', 'debit', $first], ['518', 'debit', $second], ['321', 'credit', $first + $second]]);
+
+        self::assertTrue($saved['restamp']['needs_repost']);
+        self::assertEquals([$q => $first, $p => $second], $this->totalsBy($entry, $this->projectType));
+    }
+
+    /** @return array<string,array{0:list<array{0:float,1:float}>}> */
+    public static function nonDeductibleItems(): array
+    {
+        return ['stejná sazba' => [[[1_000.0, 120.0], [1_080.0, 129.6]]], 'různé sazby' => [[[1_000.0, 120.0], [1_000.0, 210.0]]]];
+    }
+
+    /** Cizí měna a položky s různou sazbou neodečtené DPH: řádky sedí, změna střediska hlavičky výzvu nevyvolá. */
+    public function testForeignCurrencyWithMixedVatDoesNotRequireRepost(): void
+    {
+        [$a, $h, $n] = [$this->value($this->centerType, 'ZZ-A'), $this->value($this->centerType, 'ZZ-H'), $this->value($this->centerType, 'ZZ-N')];
+        [$doc, $entries] = $this->takenOverLines([[1_000.0, 210.0], [500.0, 0.0]], [['518', 30_250.0, [$this->centerType => $a]], ['518', 12_500.0, [$this->centerType => $h]]]);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET vat_deduction = 'none', exchange_rate = 25, currency_id = (SELECT id FROM currencies WHERE code = 'EUR' ORDER BY id LIMIT 1) WHERE id = ?")->execute([$doc]);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $h], [1 => [$this->centerType => $a]]);
+
+        $saved = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $n], null);
+
+        self::assertFalse($saved['restamp']['needs_repost']);
+        self::assertSame([$this->centerType => $a], $this->expenseDims($entries[0]));
+        self::assertSame([$this->centerType => $n], $this->expenseDims($entries[1]));
+    }
+
+    /**
+     * Každá položka má v převzatém zápisu svůj řádek, ať leží na kterémkoli účtu: změna střediska hlavičky
+     * přepíše jen řádek, který ho z hlavičky měl, a přeúčtovat není co.
+     *
+     * @param list<array{0:float,1:float}> $items první má vlastní středisko, ostatní středisko hlavičky
+     * @param list<array{0:string,1:float}> $posting účet a částka řádků ve stejném pořadí
+     */
+    #[DataProvider('itemsOnOwnLines')]
+    public function testHeaderChangeKeepsItemsPostedOnOwnLines(array $items, array $posting): void
+    {
+        [$a, $h, $n] = [$this->value($this->centerType, 'YF-A'), $this->value($this->centerType, 'YF-H'), $this->value($this->centerType, 'YF-N')];
+        foreach ($posting as $i => [$account, $amount]) $posting[$i][] = [$this->centerType => $i === 0 ? $a : $h];
+        [$doc, $entries] = $this->takenOverLines($items, $posting);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $h], [1 => [$this->centerType => $a]]);
+
+        $saved = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $n], null);
+
+        self::assertFalse($saved['restamp']['needs_repost']);
+        foreach ($entries as $i => $entry) self::assertSame([$this->centerType => $i === 0 ? $a : $n], $this->expenseDims($entry));
+    }
+
+    /** @return array<string,array{0:list<array{0:float,1:float}>, 1:list<array{0:string,1:float}>}> */
+    public static function itemsOnOwnLines(): array
+    {
+        return [
+            'dva účty' => [[[1_000.0, 0.0], [500.0, 0.0]], [['518', 1_000.0], ['501', 500.0]]],
+            'řádek vyrovnání' => [[[1_000.0, 0.0], [500.0, 0.0]], [['518', 1_000.0], ['518', 500.0], ['548', 0.4]]],
+            'záporná položka' => [[[1_000.0, 0.0], [-100.0, 0.0]], [['518', 1_000.0], ['518', -100.0]]],
+        ];
+    }
+
+    /**
+     * Stejné středisko zadané všem položkám dostanou všechny jejich řádky, i když se položky liší zakázkou
+     * a řádek se k položce přiřadit nedá. Závazek ho z položek nedostane.
+     *
+     * @param list<float> $amounts
+     */
+    #[DataProvider('commonItemValues')]
+    public function testValueSetOnAllItemsReachesTheirLines(array $amounts, bool $header, ?string $posted, bool $bulk): void
+    {
+        [$p, $q] = [$this->value($this->projectType, 'YL-P'), $this->value($this->projectType, 'YL-Q')];
+        [$c1, $c2, $z] = [$this->value($this->centerType, 'YL-1'), $this->value($this->centerType, 'YL-2'), $this->value($this->centerType, 'YL-Z')];
+        $old = match ($posted) { 'doklad' => [$this->centerType => $c1], 'jiné' => [$this->centerType => $z], default => [] };
+        $projects = count($amounts) === 1 ? [[]] : [[$this->projectType => $p], [$this->projectType => $q]];
+        $posting = [];
+        foreach ($amounts as $i => $amount) $posting[] = ['518', $amount, $projects[$i] + $old];
+        [$doc, $entries] = $this->takenOverLines([[1_000.0, 0.0], [500.0, 0.0]], $posting);
+        $before = $posted === 'doklad' && !$header ? [$this->centerType => $c1] : [];
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, $header ? [$this->centerType => $c1] : [],
+            [1 => [$this->projectType => $p] + $before, 2 => [$this->projectType => $q] + $before]);
+
+        $restamp = $bulk
+            ? $this->dimensions->bulkPatchDocument($this->supplierId, 'purchase_invoice', $doc, [['type_id' => $this->centerType, 'mode' => 'set', 'value_id' => $c2]], 'items', false)['restamp'] ?? null
+            : $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, $header ? [$this->centerType => $c1] : [],
+                [1 => [$this->projectType => $p, $this->centerType => $c2], 2 => [$this->projectType => $q, $this->centerType => $c2]])['restamp'];
+
+        foreach ($entries as $i => $entry) {
+            self::assertEquals($projects[$i] + [$this->centerType => $c2], $this->expenseDims($entry));
+            $payable = array_find_key($this->linesOf($entry), static fn (array $line): bool => $line['account_code'][0] === '3');
+            self::assertNotSame($c2, $this->dims($entry)[$payable][$this->centerType] ?? null);
+        }
+        if ($restamp !== null) self::assertFalse($restamp['needs_repost']);
+    }
+
+    /** @return array<string,array{0:list<float>,1:bool,2:?string,3:bool}> */
+    public static function commonItemValues(): array
+    {
+        $lines = [1_000.0, 500.0];
+        return [
+            'změna' => [$lines, false, 'doklad', false],
+            'nově zadané' => [$lines, false, null, false],
+            'hlavička má jiné' => [$lines, true, 'doklad', false],
+            'řádek nese cizí hodnotu' => [$lines, false, 'jiné', false],
+            'jeden sloučený řádek' => [[1_500.0], false, 'doklad', false],
+            'hromadná akce' => [$lines, false, 'doklad', true],
+        ];
+    }
+
+    /** Totéž po přeúčtování v MyÚčtu: výzva k dalšímu přeúčtování nevznikne. */
+    public function testValueSetOnAllItemsAfterRepost(): void
+    {
+        [$doc, $p, $q] = $this->byLines('purchase_invoice', 'YM');
+        $entry = $this->repost($doc, self::byLinesPosting('purchase_invoice'));
+        $c = $this->value($this->centerType, 'YM-C');
+
+        $saved = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [],
+            [1 => [$this->projectType => $p, $this->centerType => $c], 2 => [$this->projectType => $q, $this->centerType => $c]]);
+
+        self::assertFalse($saved['restamp']['needs_repost']);
+        self::assertEquals([$p => 1000.0, $q => 500.0], $this->totalsBy($entry, $this->projectType));
+        self::assertEquals([$c => 1500.0], $this->totalsBy($entry, $this->centerType));
+    }
+
+    /** Doplněné zúčtování zálohy nenahrazuje žádný řádek, proto nepřebírá středisko nákladu ani závazku. */
+    public function testAddedLinesWithoutRemovedOnesTakeOnlyDocumentDimensions(): void
+    {
+        $x = $this->value($this->centerType, 'YN-X');
+        [$doc] = $this->takenOverLines([[1_000.0, 0.0]], [['518', 1_000.0, [$this->centerType => $x]]]);
+        $entry = $this->repost($doc, [['518', 'debit', 1_000.0], ['321', 'credit', 1_000.0]]);
+        $kept = array_keys($this->linesOf($entry));
+        $version = (int) $this->db->pdo()->query('SELECT row_version FROM journal_entries WHERE id = ' . $entry)->fetchColumn();
+
+        $this->posting->replaceEntryLines($this->supplierId, 'purchase_invoice', $doc, $version, [],
+            self::lines([['321', 'debit', 1_000.0], ['314', 'credit', 1_000.0]]), ['user_id' => $this->userId]);
+
+        $added = array_diff_key($this->dims($entry), array_flip($kept));
+        self::assertCount(2, $added);
+        foreach ($added as $dims) self::assertArrayNotHasKey($this->centerType, $dims);
+    }
+
+    /** Totéž u vydané faktury, kde položky nemají vlastní výnosový účet. */
+    public function testHeaderChangeKeepsInvoiceItemsOnDifferentAccounts(): void
+    {
+        [$a, $h, $n] = [$this->value($this->centerType, 'YG-A'), $this->value($this->centerType, 'YG-H'), $this->value($this->centerType, 'YG-N')];
+        [$doc, $entries] = $this->group('invoice', true);
+        $this->invoiceItems($doc, [1000, 500]);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'invoice', $doc, [$this->centerType => $h], [1 => [$this->centerType => $a]]);
+        $this->stampLines($entries[0], [$this->centerType => $a]);
+        $this->stampLines($entries[1], [$this->centerType => $h]);
+
+        $saved = $this->dimensions->saveDocument($this->supplierId, 'invoice', $doc, [$this->centerType => $n], null);
+
+        self::assertFalse($saved['restamp']['needs_repost']);
+        self::assertEquals([$a => 1000.0], $this->totalsBy($entries[0], $this->centerType));
+        self::assertEquals([$n => 500.0], $this->totalsBy($entries[1], $this->centerType));
+    }
+
+    /** Přeúčtování na jiné účty, než jaké položkám dává MyÚčto: další uložení beze změny zápis uzná. */
+    public function testUnchangedSaveAfterRepostOnOtherAccountsKeepsItems(): void
+    {
+        [$p, $q] = [$this->value($this->projectType, 'YH-P'), $this->value($this->projectType, 'YH-Q')];
+        [$doc] = $this->takenOverLines([[1_000.0, 0.0], [500.0, 0.0]], [['518', 1_000.0, [$this->projectType => $p]], ['501', 500.0, [$this->projectType => $q]]]);
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->projectType => $p], 2 => [$this->projectType => $q]]);
+        $entry = $this->repost($doc, [['518', 'debit', 1_000.0], ['501', 'debit', 500.0], ['321', 'credit', 1_500.0]]);
+
+        $saved = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [], null);
+
+        self::assertFalse($saved['restamp']['needs_repost']);
+        self::assertEquals([$p => 1000.0, $q => 500.0], $this->totalsBy($entry, $this->projectType));
+    }
+
+    /** Korunový základ položky z původního programu, který se od přepočtu kurzem liší o haléře. */
+    public function testImportedCrownAmountOfItemIsUsed(): void
+    {
+        [$a, $h, $n] = [$this->value($this->centerType, 'YI-A'), $this->value($this->centerType, 'YI-H'), $this->value($this->centerType, 'YI-N')];
+        [$doc, $entries] = $this->takenOverLines([[33.33, 0.0], [66.67, 0.0]], [['518', 833.33, [$this->centerType => $a]], ['518', 1_666.67, [$this->centerType => $h]]]);
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE purchase_invoices SET exchange_rate = 25, currency_id = (SELECT id FROM currencies WHERE code = 'EUR' ORDER BY id LIMIT 1) WHERE id = ?")->execute([$doc]);
+        $pdo->prepare('UPDATE purchase_invoice_items SET import_tax_base_czk = IF(order_index = 0, 833.33, 1666.67) WHERE purchase_invoice_id = ?')->execute([$doc]);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $h], [1 => [$this->centerType => $a]]);
+
+        $saved = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $n], null);
+
+        self::assertFalse($saved['restamp']['needs_repost']);
+        self::assertSame([$this->centerType => $n], $this->expenseDims($entries[1]));
+    }
+
+    /** Zaokrouhlení schované v nákladu prohození zakázek nezamaskuje. */
+    public function testSwapIsFoundWithRoundingInsideCost(): void
+    {
+        [$p, $q] = [$this->value($this->projectType, 'YJ-P'), $this->value($this->projectType, 'YJ-Q')];
+        [$doc] = $this->takenOverLines([[1_000.0, 0.0], [500.4, 0.0]], [['518', 1_000.0, [$this->projectType => $p]], ['518', 500.0, [$this->projectType => $q]]]);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->projectType => $p], 2 => [$this->projectType => $q]]);
+
+        $saved = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->projectType => $q], 2 => [$this->projectType => $p]]);
+
+        self::assertTrue($saved['restamp']['needs_repost']);
+    }
+
+    /** Prohození se pozná i u převzatého dokladu, který už byl jednou přeúčtovaný. */
+    #[DataProvider('documentTypes')]
+    public function testSecondSwapAfterRepostNeedsRepost(string $type): void
+    {
+        [$doc, $p, $q] = $this->byLines($type, 'YK');
+        $this->repost($doc, self::byLinesPosting($type), $type);
+
+        $saved = $this->dimensions->saveDocument($this->supplierId, $type, $doc, [], [1 => [$this->projectType => $q], 2 => [$this->projectType => $p]]);
+        $entry = $this->repost($doc, self::byLinesPosting($type), $type);
+
+        self::assertTrue($saved['restamp']['needs_repost']);
+        self::assertEquals([$q => 1000.0, $p => 500.0], $this->totalsBy($entry, $this->projectType));
+    }
+
+    /** Položka za nulu (doprava zdarma) nebrání rozdělit řádek mezi ostatní položky. */
+    public function testZeroItemDoesNotBlockSplit(): void
+    {
+        [$p, $q] = [$this->value($this->projectType, 'YA-P'), $this->value($this->projectType, 'YA-Q')];
+        [$doc] = $this->takenOverLines([[1_000.0, 0.0], [500.0, 0.0], [0.0, 0.0]], [['518', 1_000.0, [$this->projectType => $p]], ['518', 500.0, [$this->projectType => $q]]]);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->projectType => $p], 2 => [$this->projectType => $q]]);
+
+        $saved = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->projectType => $q], 2 => [$this->projectType => $p]]);
+        $entry = $this->repost($doc, [['518', 'debit', 1_500.0], ['321', 'credit', 1_500.0]]);
+
+        self::assertTrue($saved['restamp']['needs_repost']);
+        self::assertEquals([$q => 1000.0, $p => 500.0], $this->totalsBy($entry, $this->projectType));
+        self::assertFalse($this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [], null)['restamp']['needs_repost']);
+    }
+
+    /** Přeúčtovaná vydaná faktura s položkami na různých výnosových účtech: uložení beze změny nic nesundá. */
+    public function testRepostedInvoiceWithTwoRevenueAccountsStaysInOrder(): void
+    {
+        [$doc, $p, $q] = $this->byLines('invoice', 'YB');
+        $this->db->pdo()->prepare("UPDATE invoice_items SET revenue_account_code = IF(order_index = 0, '602', '604') WHERE invoice_id = ?")->execute([$doc]);
+        $entry = $this->repost($doc, [['311', 'debit', 1_500.0], ['602', 'credit', 1_000.0], ['604', 'credit', 500.0]], 'invoice');
+
+        $saved = $this->dimensions->saveDocument($this->supplierId, 'invoice', $doc, [], null);
+
+        self::assertFalse($saved['restamp']['needs_repost']);
+        self::assertEquals([$p => 1000.0, $q => 500.0], $this->totalsBy($entry, $this->projectType));
+    }
+
+    /** Zakázka doplněná jedné položce: řádky účtované po položkách se nedělí a střediska jim zůstanou. */
+    public function testProjectAddedToOneItemKeepsLinesAndCenters(): void
+    {
+        $p = $this->value($this->projectType, 'YC-P');
+        [$x, $y] = [$this->value($this->centerType, 'YC-X'), $this->value($this->centerType, 'YC-Y')];
+        [$doc] = $this->takenOverLines([[1_000.0, 0.0], [500.0, 0.0]], [['518', 1_000.0, [$this->centerType => $x]], ['518', 500.0, [$this->centerType => $y]]]);
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->projectType => $p]]);
+
+        $entry = $this->repost($doc, self::byLinesPosting('purchase_invoice'));
+
+        self::assertCount(3, $this->linesOf($entry));
+        self::assertEquals([$p => 1000.0, 0 => 500.0], $this->totalsBy($entry, $this->projectType));
+        self::assertEquals([$x => 1000.0, $y => 500.0], $this->totalsBy($entry, $this->centerType));
+    }
+
+    /** Dvě stejně velké položky sloučené na novém účtu do jednoho řádku: středisko jde za zakázkou. */
+    public function testEqualItemsMergedOnOtherAccountKeepCenters(): void
+    {
+        [$p, $q] = [$this->value($this->projectType, 'YD-P'), $this->value($this->projectType, 'YD-Q')];
+        [$x, $y] = [$this->value($this->centerType, 'YD-X'), $this->value($this->centerType, 'YD-Y')];
+        [$doc] = $this->takenOverLines([[500.0, 0.0], [500.0, 0.0]], [['518', 500.0, [$this->projectType => $p, $this->centerType => $x]], ['518', 500.0, [$this->projectType => $q, $this->centerType => $y]]]);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->projectType => $p], 2 => [$this->projectType => $q]]);
+
+        $entry = $this->repost($doc, [['501', 'debit', 1_000.0], ['321', 'credit', 1_000.0]]);
+
+        $found = array_values(array_filter($this->dims($entry), fn (array $dims): bool => isset($dims[$this->projectType])));
+        self::assertEqualsCanonicalizing([[$p, $x], [$q, $y]], array_map(fn (array $dims): array => [$dims[$this->projectType], $dims[$this->centerType] ?? null], $found));
+    }
+
+    /** Vyměněný řádek přebírá jen od řádku, který nahrazuje, a pomocné klíče nejdou do auditního záznamu. */
+    public function testReplacedLineTakesOnlyFromRemovedLine(): void
+    {
+        [$x, $y] = [$this->value($this->centerType, 'YE-X'), $this->value($this->centerType, 'YE-Y')];
+        [$doc] = $this->takenOverLines([[500.0, 0.0], [500.0, 0.0]], [['518', 500.0, [$this->centerType => $x]], ['518', 500.0, [$this->centerType => $y]]]);
+        $entry = $this->repost($doc, [['518', 'debit', 500.0], ['518', 'debit', 500.0], ['321', 'credit', 1_000.0]]);
+        $removed = array_find_key($this->dims($entry), fn (array $dims): bool => ($dims[$this->centerType] ?? null) === $y);
+        $version = (int) $this->db->pdo()->query('SELECT row_version FROM journal_entries WHERE id = ' . $entry)->fetchColumn();
+
+        $this->posting->replaceEntryLines($this->supplierId, 'purchase_invoice', $doc, $version, [$removed],
+            self::lines([['518', 'debit', 300.0], ['518', 'debit', 200.0]]), ['user_id' => $this->userId]);
+
+        self::assertEquals([$x => 500.0, $y => 500.0], $this->totalsBy($entry, $this->centerType));
+        $log = (string) $this->db->pdo()->query("SELECT payload FROM activity_log WHERE action = 'accounting.posted' AND entity_id = {$entry} ORDER BY id DESC LIMIT 1")->fetchColumn();
+        self::assertStringContainsString('"partial"', $log);
+        foreach (['split_siblings', 'current_dimensions', 'dimension_carry_lines', 'posted_line'] as $key) self::assertStringNotContainsString($key, $log);
+    }
+
+    /** Položka bez zakázky je taky položka: její středisko nepřejde na řádek zakázky ani naopak. */
+    #[DataProvider('amountsWithoutProject')]
+    public function testItemWithoutProjectKeepsItsOwnCenter(int $first, int $second): void
+    {
+        [$doc, $p, , $x, $y] = $this->byLines('invoice', 'ZR', false);
+        $this->invoiceItems($doc, [$first, $second]);
+
+        $entry = $this->repost($doc, [['311', 'debit', $first + $second], ['602', 'credit', $first + $second]], 'invoice');
+
+        self::assertEquals([$x => (float) $first, $y => (float) $second], $this->totalsBy($entry, $this->centerType));
+        self::assertEquals([$p => (float) $first, 0 => (float) $second], $this->totalsBy($entry, $this->projectType));
+    }
+
+    /** @return array<string,array{0:int,1:int}> */
+    public static function amountsWithoutProject(): array
+    {
+        return ['jiné částky' => [600, 400], 'částka shodná s cizím řádkem' => [500, 600]];
+    }
+
+    /** Dvě stejně velké položky přeúčtované na jiný účet si nechají svou zakázku i středisko. */
+    #[DataProvider('movedAccounts')]
+    public function testEqualLinesMovedToOtherAccountKeepTheirItems(string $first, string $second): void
+    {
+        [$p, $q] = [$this->value($this->projectType, 'ZS-P'), $this->value($this->projectType, 'ZS-Q')];
+        [$x, $y] = [$this->value($this->centerType, 'ZS-X'), $this->value($this->centerType, 'ZS-Y')];
+        $doc = $this->purchase('MOV-' . uniqid(), [[500.00, 0.0], [500.00, 0.0]]);
+        $entries = [];
+        foreach ([[$p, $x], [$q, $y]] as [$project, $center]) {
+            $entries[] = $entry = $this->posting->postDocument($this->supplierId, 'manual', null, self::lines([['518', 'debit', 500.0], ['321', 'credit', 500.0]]),
+                ['entry_date' => self::YEAR . '-06-15', 'posted_by' => $this->userId]);
+            $this->stampLines($entry, [$this->projectType => $project, $this->centerType => $center]);
+        }
+        (new DocumentPostingGroup($this->db))->attach($this->supplierId, 'purchase_invoice', $doc, $entries);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [], [1 => [$this->projectType => $p], 2 => [$this->projectType => $q]]);
+
+        $entry = $this->repost($doc, [[$first, 'debit', 500.0], [$second, 'debit', 500.0], ['321', 'credit', 1_000.0]]);
+
+        $found = [];
+        $dims = $this->dims($entry);
+        foreach ($this->linesOf($entry) as $id => $line) if ($line['side'] === 'debit') $found[] = [$line['account_code'], $dims[$id][$this->projectType] ?? null, $dims[$id][$this->centerType] ?? null];
+        self::assertSame([[$first, $p, $x], [$second, $q, $y]], $found);
+    }
+
+    /** @return array<string,array{0:string,1:string}> */
+    public static function movedAccounts(): array
+    {
+        return ['obě položky' => ['501', '501'], 'jen první' => ['501', '518']];
+    }
+
+    /** Činnost účtotvorná a odvozená: po výměně střediska ji může dát i pravidlo, přeúčtování je pořád potřeba. */
+    public function testReplacedSourceFallingBackToRuleNeedsRepost(): void
+    {
+        [$doc, $entries, $activity, $main, $economic, , $b] = $this->drivingActivity('ZT');
+        (new DimensionImplicationService($this->db))->set($this->supplierId, $b, null, $this->userId);
+        (new DimensionRuleRepository($this->db))->create($this->supplierId, ['dimension_type_id' => $activity, 'account_mask' => '5', 'enforcement' => 'none', 'default_value_id' => $economic,
+            'default_from_card' => false, 'valid_from' => null, 'valid_to' => null, 'is_active' => true, 'note' => null]);
+
+        $result = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $b], null);
+
+        self::assertTrue($result['restamp']['account_change']);
+        self::assertSame($main, $this->expenseDims($entries[1])[$activity] ?? null);
+    }
+
+    /** Vrácení akce, jejíž snímek původ hodnot ještě neobsahoval, neudělá z výchozí hodnoty ruční. */
+    public function testRestoreOfSnapshotWithoutOriginsDoesNotInventManualValue(): void
+    {
+        [$a, $c] = [$this->value($this->centerType, 'ZU-A'), $this->value($this->centerType, 'ZU-C')];
+        [$doc] = $this->group('purchase_invoice', true, [[1_500.00, 0.0]]);
+        $entry = $this->repost($doc, [['518', 'debit', 1_000.0], ['501', 'debit', 500.0], ['321', 'credit', 1_500.0]]);
+        foreach (array_keys($this->linesOf($entry)) as $line) {
+            $this->assignments->replaceLineDimensions($this->supplierId, $line, [$this->centerType => $a], [$this->centerType => ['origin' => 'entity_default', 'ref' => 'client:1']]);
+        }
+        $done = $this->dimensions->bulkPatchDocument($this->supplierId, 'purchase_invoice', $doc, [['type_id' => $this->centerType, 'mode' => 'set', 'value_id' => $c]], 'document', false);
+        $before = array_map(static fn (array $row): array => array_diff_key($row, ['origins' => 1, 'split_origins' => 1]), $done['before']);
+
+        $this->dimensions->bulkRestoreDocument($this->supplierId, 'purchase_invoice', $doc, $before, $done['fingerprint_after']);
+
+        foreach ($this->dims($entry) as $dims) self::assertSame([$this->centerType => $a], $dims);
+        foreach ($this->assignments->entryLineOrigins($this->supplierId, $entry) as $origins) self::assertNotSame('explicit', $origins[$this->centerType]['origin']);
+    }
+
+    /** Výměna řádků zúčtování zálohy nechá novému řádku středisko, které doklad neukazuje. */
+    public function testReplacedEntryLineKeepsCarriedCenter(): void
+    {
+        $x = $this->value($this->centerType, 'ZV-X');
+        [$doc, $entries] = $this->group('purchase_invoice', true, [[1_500.00, 0.0]]);
+        foreach ($entries as $entry) $this->stampLines($entry, [$this->centerType => $x]);
+        $entry = $this->repost($doc, [['518', 'debit', 1_500.0], ['321', 'credit', 1_500.0]]);
+        $payable = array_find_key($this->linesOf($entry), static fn (array $l): bool => $l['side'] === 'credit');
+        $version = (int) $this->db->pdo()->query('SELECT row_version FROM journal_entries WHERE id = ' . $entry)->fetchColumn();
+
+        $this->posting->replaceEntryLines($this->supplierId, 'purchase_invoice', $doc, $version, [$payable],
+            self::lines([['321', 'credit', 900.0], ['321', 'credit', 600.0]]), ['user_id' => $this->userId]);
+
+        self::assertCount(3, $this->linesOf($entry));
+        foreach ($this->dims($entry) as $dims) self::assertSame([$this->centerType => $x], $dims);
+    }
+
+    /** Převod rozpisu POHODY: zápis bez hodnoty v uzavřeném období neblokuje doklad, který skupinu nemá. */
+    public function testSplitImportIgnoresValuelessEntryOfUngroupedDocument(): void
+    {
+        $a = $this->value($this->centerType, 'ZW-A');
+        $doc = $this->purchase('IMS-' . uniqid(), [[1_000.00, 210.00]]);
+        $first = $this->postPurchase($doc);
+        $this->periods->create($this->supplierId, self::YEAR + 1, (self::YEAR + 1) . '-01-01', (self::YEAR + 1) . '-12-31');
+        $this->posting->reverse($this->supplierId, $first, ['entry_date' => (self::YEAR + 1) . '-01-10', 'posted_by' => $this->userId]);
+        $second = $this->posting->postDocument($this->supplierId, 'purchase_invoice', $doc, $this->posting->buildFromPurchaseInvoice($this->supplierId, $doc),
+            ['entry_date' => (self::YEAR + 1) . '-01-10', 'posted_by' => $this->userId]);
+        $this->stampLines($second, [$this->centerType => $a]);
+        $this->periods->setStatus($this->periodId, $this->supplierId, 'closed');
+
+        $this->importHeaders('pohoda_split');
+
+        self::assertSame([$this->centerType => $a], $this->assignments->documentDimensions($this->supplierId, 'purchase_invoice', $doc)['header']);
+    }
+
+    /** @return array<string,array{0:string}> */
+    public static function documentTypes(): array
+    {
+        return ['vydaná faktura' => ['invoice'], 'přijatá faktura' => ['purchase_invoice']];
+    }
+
+    /** @return array<int,float> hodnota typu (0 = žádná) => součet nákladových a výnosových řádků */
+    private function totalsBy(int $entry, int $typeId): array
+    {
+        $out = [];
+        $dims = $this->dims($entry);
+        foreach ($this->linesOf($entry) as $id => $line) {
+            if (!in_array($line['account_code'][0], ['5', '6'], true)) continue;
+            $key = $dims[$id][$typeId] ?? 0;
+            $out[$key] = round(($out[$key] ?? 0.0) + (float) $line['amount'], 2);
+        }
+        return $out;
+    }
+
+    /** @return list<array{0:string,1:string,2:float}> */
+    private static function byLinesPosting(string $type): array
+    {
+        return $type === 'invoice'
+            ? [['311', 'debit', 1_500.0], ['602', 'credit', 1_000.0], ['602', 'credit', 500.0]]
+            : [['518', 'debit', 1_000.0], ['518', 'debit', 500.0], ['321', 'credit', 1_500.0]];
+    }
+
+    /**
+     * Přijatá faktura převzatá po řádcích, každý řádek vlastním zápisem.
+     *
+     * @param list<array{0:float,1:float}> $items základ a DPH položek
+     * @param list<array{0:string,1:float,2:array<int,int>}> $posting účet, částka (záporná = strana Dal) a dimenze řádku
+     * @return array{0:int, 1:list<int>}
+     */
+    private function takenOverLines(array $items, array $posting): array
+    {
+        $doc = $this->purchase('TOL-' . uniqid(), $items);
+        $entries = [];
+        foreach ($posting as [$account, $amount, $dims]) {
+            $entries[] = $entry = $this->posting->postDocument($this->supplierId, 'manual', null, self::lines($amount > 0
+                ? [[$account, 'debit', $amount], ['321', 'credit', $amount]] : [['321', 'debit', -$amount], [$account, 'credit', -$amount]]),
+                ['entry_date' => self::YEAR . '-06-15', 'posted_by' => $this->userId]);
+            if ($dims !== []) $this->stampLines($entry, $dims);
+        }
+        (new DocumentPostingGroup($this->db))->attach($this->supplierId, 'purchase_invoice', $doc, $entries);
+        return [$doc, $entries];
+    }
+
+    /** @return array{0:int,1:int,2:int,3:int,4:int} */
+    private function invoiceByLines(string $code): array
+    {
+        return $this->byLines('invoice', $code);
+    }
+
+    /**
+     * Převzatý doklad účtovaný po položkách: 1000 (P, X) a 500 (Q nebo bez zakázky, Y) na témž účtu.
+     *
+     * @return array{0:int,1:int,2:int,3:int,4:int} doklad, P, Q, X, Y
+     */
+    private function byLines(string $type, string $code, bool $secondProject = true): array
+    {
+        [$p, $q] = [$this->value($this->projectType, $code . '-P'), $this->value($this->projectType, $code . '-Q')];
+        [$x, $y] = [$this->value($this->centerType, $code . '-X'), $this->value($this->centerType, $code . '-Y')];
+        [$doc, $entries] = $this->group($type, true, [[1_000.00, 0.0], [500.00, 0.0]], '518', '518');
+        if ($type === 'invoice') {
+            $this->invoiceItems($doc, [1000, 500]);
+            $this->db->pdo()->prepare("UPDATE journal_entry_lines SET account_id = (SELECT id FROM chart_of_accounts WHERE supplier_id = ? AND account_code = '602') WHERE entry_id = ? AND side = 'credit'")
+                ->execute([$this->supplierId, $entries[1]]);
+        }
+        $second = $secondProject ? [$this->projectType => $q] : [];
+        $this->assignments->replaceDocumentDimensions($this->supplierId, $type, $doc, [], array_filter([1 => [$this->projectType => $p], 2 => $second]));
+        $this->stampLines($entries[0], [$this->projectType => $p, $this->centerType => $x]);
+        $this->stampLines($entries[1], $second + [$this->centerType => $y]);
+        return [$doc, $p, $q, $x, $y];
+    }
+
+    /** @return array{0:int,1:list<int>,2:int,3:int,4:int,5:int,6:int} doklad, zápisy, typ Činnost, hlavní, hospodářská, středisko dokladu, druhé středisko */
+    private function drivingActivity(string $code): array
+    {
+        $this->drivingValue($code . '-0', '501.100');
+        $this->drivingValue($code . '-1', '501.200');
+        [$doc, $entries] = $this->group('purchase_invoice', true, [[1_500.00, 0.0]], '518', '501.100');
+        // Rámec 504 až po zaúčtování: převzatý zápis Činnost ještě mít nemusel.
+        $this->db->pdo()->prepare("INSERT INTO supplier_accounting_frameworks (supplier_id, effective_from, accounting_framework) VALUES (?, '2026-01-01', 'cz_504')")
+            ->execute([$this->supplierId]);
+        $catalog = $this->dimensions->ensureSystemDimensions($this->supplierId, $this->userId);
+        $activity = (int) $catalog['activity']['id'];
+        $main = (int) $catalog['activity']['values']['main'];
+        $economic = (int) $catalog['activity']['values']['economic'];
+        $this->dimensions->updateType($this->supplierId, $this->centerType, ['drives_accounts' => false]);
+        $this->dimensions->updateType($this->supplierId, $activity, ['drives_accounts' => true]);
+        $map = new DimensionAccountMapService($this->db);
+        foreach ([$main => '501.100', $economic => '501.200'] as $value => $analytic) {
+            $map->saveForValue($this->supplierId, $value, [['synthetic_code' => '501', 'analytic_code' => $analytic]], $this->userId);
+        }
+        [$a, $b] = [$this->value($this->centerType, $code . '-A'), $this->value($this->centerType, $code . '-B')];
+        $implications = new DimensionImplicationService($this->db);
+        $implications->set($this->supplierId, $a, $main, $this->userId);
+        $implications->set($this->supplierId, $b, $economic, $this->userId);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $a], []);
+        foreach ($entries as $entry) {
+            foreach (array_keys($this->linesOf($entry)) as $line) {
+                $this->assignments->replaceLineDimensions($this->supplierId, $line, [$this->centerType => $a, $activity => $main], [$activity => ['origin' => 'derived', 'ref' => 'implication:' . $a]]);
+            }
+        }
+
+        return [$doc, $entries, $activity, $main, $economic, $a, $b];
+    }
+
+    /** @param list<int> $amounts */
+    private function invoiceItems(int $doc, array $amounts): void
+    {
+        $this->db->pdo()->prepare('DELETE FROM invoice_items WHERE invoice_id = ?')->execute([$doc]);
+        $item = $this->db->pdo()->prepare('INSERT INTO invoice_items (invoice_id, description, quantity, unit, unit_price_without_vat, vat_rate_id, vat_rate_snapshot,
+            total_without_vat, total_vat, total_with_vat, order_index) VALUES (?, "Položka", 1, "ks", ?, ?, 0, ?, 0, ?, ?)');
+        foreach ($amounts as $i => $amount) $item->execute([$doc, $amount, $this->vatRateId, $amount, $amount, $i]);
     }
 
     // ── pomocné ──────────────────────────────────────────────────────────────
@@ -497,6 +1715,63 @@ final class DimensionPostingGroupTest extends TestCase
         $value = $this->value($this->centerType, $code);
         (new DimensionAccountMapService($this->db))->saveForValue($this->supplierId, $value, [['synthetic_code' => '501', 'analytic_code' => $analytic]], $this->userId);
         return $value;
+    }
+
+    /**
+     * @template T of object
+     * @param class-string<T> $class
+     * @return T
+     */
+    private function service(string $class): object
+    {
+        $container = Bootstrap::buildContainer();
+        $container->set(Connection::class, $this->db);
+        return $container->get($class);
+    }
+
+    /** @param list<array{0:string,1:string,2:float}> $lines účet, strana, částka */
+    private static function lines(array $lines): array
+    {
+        return array_map(static fn (array $l): array => ['account_code' => $l[0], 'side' => $l[1], 'amount' => $l[2]], $lines);
+    }
+
+    /** @param list<array{0:string,1:string,2:float}> $lines */
+    private function repost(int $doc, array $lines, string $type = 'purchase_invoice'): int
+    {
+        return (int) $this->service(DocumentRepostService::class)->repost($this->supplierId, $type, $doc, self::lines($lines),
+            ['posted_by' => $this->userId, 'user_id' => $this->userId])['entry_id'];
+    }
+
+    /** Hodnota střediska navázaná na číselník středisek (sloupec cost_center řádku). */
+    private function linkedCenter(string $code): int
+    {
+        $value = $this->value($this->centerType, $code);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('INSERT INTO cost_centers (supplier_id, code, name) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)')->execute([$this->supplierId, $code, $code]);
+        $pdo->prepare('UPDATE dimension_values SET cost_center_id = ? WHERE id = ?')->execute([(int) $pdo->lastInsertId(), $value]);
+        return $value;
+    }
+
+    private function lockUntil(string $date): void
+    {
+        $this->db->pdo()->prepare('INSERT INTO accounting_supplier_settings (supplier_id, locked_until) VALUES (?, ?) ON DUPLICATE KEY UPDATE locked_until = VALUES(locked_until)')
+            ->execute([$this->supplierId, $date]);
+    }
+
+    private function inheritedDefault(string $source, int $doc, int $value): void
+    {
+        $pdo = $this->db->pdo();
+        $entity = (int) $pdo->query('SELECT vendor_id FROM purchase_invoices WHERE id = ' . $doc)->fetchColumn();
+        if ($source === 'project') {
+            $pdo->prepare('INSERT INTO projects (client_id, name, currency_id) VALUES (?, "Zakázka výchozí", ?)')->execute([$entity, $this->currencyId]);
+            $entity = (int) $pdo->lastInsertId();
+            $pdo->prepare('UPDATE purchase_invoices SET project_id = ? WHERE id = ?')->execute([$entity, $doc]);
+        } elseif ($source === 'product') {
+            $pdo->prepare('INSERT INTO stock_items (supplier_id, sku, name) VALUES (?, ?, "Produkt")')->execute([$this->supplierId, uniqid('P')]);
+            $entity = (int) $pdo->lastInsertId();
+            $pdo->prepare('UPDATE purchase_invoice_items SET stock_item_id = ? WHERE purchase_invoice_id = ?')->execute([$entity, $doc]);
+        }
+        (new DimensionDefaultRepository($this->db))->replace($this->supplierId, $source, $entity, [$this->centerType => $value]);
     }
 
     /** @return array{0:int, 1:list<int>} */

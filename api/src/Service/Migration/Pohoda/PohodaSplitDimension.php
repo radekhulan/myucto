@@ -327,11 +327,13 @@ final class PohodaSplitDimension
     {
         $pdo = $this->db->pdo();
         // STRAIGHT_JOIN jako u středisek: čerstvě naplněné tabulky nemají statistiky.
-        // Zápisy dokladu včetně skupiny zaúčtování: zdroj nese jen první z nich. `entries` jsou všechny,
-        // i bez hodnoty typu, aby hlavičku nedostal doklad, jehož část leží v uzavřeném období.
+        // Zápisy dokladu včetně skupiny zaúčtování: zdroj nese jen první z nich. `entries` jsou u skupiny všechny,
+        // i bez hodnoty typu, aby hlavičku nedostal doklad, jehož část leží v uzavřeném období; jinak jen ty s hodnotou.
         $sql = static fn (string $sourceType): string => "SELECT x.source_id, x.value_id, x.entries
-              FROM (SELECT de.doc_id AS source_id, MIN(jd.dimension_value_id) AS value_id, GROUP_CONCAT(DISTINCT de.entry_id) AS entries
-                      FROM (" . DocumentPostingGroup::sourceEntriesSql($sourceType, $ctx->supplierId) . ") de
+              FROM (SELECT de.doc_id AS source_id, MIN(jd.dimension_value_id) AS value_id, GROUP_CONCAT(DISTINCT IF(de.grouped = 1 OR jd.line_id IS NOT NULL, de.entry_id, NULL)) AS entries
+                      FROM (SELECT s.doc_id, s.entry_id, MAX(je.source_id IS NULL) OVER (PARTITION BY s.doc_id) AS grouped
+                              FROM (" . DocumentPostingGroup::sourceEntriesSql($sourceType, $ctx->supplierId) . ") s
+                              STRAIGHT_JOIN journal_entries je ON je.id = s.entry_id AND je.supplier_id = ?) de
                       STRAIGHT_JOIN journal_entry_lines jel ON jel.entry_id = de.entry_id AND jel.supplier_id = ?
                       LEFT JOIN journal_entry_line_dimensions jd ON jd.line_id = jel.id AND jd.dimension_type_id = ?
                      GROUP BY de.doc_id
@@ -348,7 +350,7 @@ final class PohodaSplitDimension
         $headers = [];
         foreach (self::JOURNAL_DOCUMENTS as $sourceType => $docType) {
             $rows = $pdo->prepare($sql($sourceType));
-            $rows->execute([$ctx->supplierId, $typeId, $ctx->supplierId, $docType, $typeId, $ctx->supplierId, $docType, $typeId]);
+            $rows->execute([$ctx->supplierId, $ctx->supplierId, $typeId, $ctx->supplierId, $docType, $typeId, $ctx->supplierId, $docType, $typeId]);
             $candidates = $rows->fetchAll(\PDO::FETCH_ASSOC);
             if ($candidates === []) {
                 continue;

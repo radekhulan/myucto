@@ -45,6 +45,10 @@ final class PaymentMutationContext
         }
     }
 
+    /**
+     * Volá se jen pro bankovní pohyb a pokladní doklad. Ty skupinu zaúčtování nemají, proto část pojistek
+     * hledá zápisy přímo podle source_id. Faktury jdou přes {@see assertSourcesMutable()}, které bere i zápisy skupiny.
+     */
     public function assertSourceMutable(int $supplier, string $kind, int $id): void
     {
         (new MembershipBankPaymentGuard($this->db))->assertSourceMutable($supplier, $kind, $id);

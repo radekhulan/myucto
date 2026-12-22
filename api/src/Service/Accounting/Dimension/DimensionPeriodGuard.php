@@ -146,12 +146,18 @@ final class DimensionPeriodGuard
     }
 
     /** @param array<string,mixed> $entry */
-    public function assertMutable(array $entry): void
+    public function isMutable(array $entry): bool
     {
         if (!array_key_exists('dimensions_frozen', $entry)) {
             throw new \LogicException('Zápis byl zamčen bez zjištění zmrazení dimenzí.');
         }
-        if (AccountingPeriodStatus::isClosed((string) $entry['period_status']) || !empty($entry['dimensions_frozen'])) {
+        return !AccountingPeriodStatus::isClosed((string) $entry['period_status']) && empty($entry['dimensions_frozen']);
+    }
+
+    /** @param array<string,mixed> $entry */
+    public function assertMutable(array $entry): void
+    {
+        if (!$this->isMutable($entry)) {
             throw new DimensionException('period_not_open', 'Dimenze uzavřeného účetního období nelze měnit. Nejprve znovu otevřete účetní knihy.', 409);
         }
     }

@@ -594,9 +594,10 @@ final class DimensionService
      * @param list<int> $dropHeaderSplitTypes
      * @param list<int> $dropItemSplitTypes
      * @param list<int> $allowIds
+     * @param list<int> $fillTypes typy, které se jen doplňují: převzatý řádek s vlastní hodnotou si ji ponechá
      * @return array{header:array<int,int>, items:array<int,array<int,int>>, splits:array<int,array<int,list<array{value_id:int, share:float}>>>, restamp:array{lines:int,needs_repost:bool,account_change:bool,locked:bool}, changed:bool}
      */
-    private function applyDocument(int $supplierId, string $docType, int $docId, array|\Closure $header, array|\Closure|null $items, ?array $splits = null, array $dropHeaderSplitTypes = [], array $dropItemSplitTypes = [], array $allowIds = []): array
+    private function applyDocument(int $supplierId, string $docType, int $docId, array|\Closure $header, array|\Closure|null $items, ?array $splits = null, array $dropHeaderSplitTypes = [], array $dropItemSplitTypes = [], array $allowIds = [], array $fillTypes = []): array
     {
         $guard = new DimensionPeriodGuard($this->db);
         (new \MyInvoice\Service\Property\Charges\Issuance\IssuanceUseGuard($this->db))->lockClaims($supplierId);
@@ -702,18 +703,16 @@ final class DimensionService
         foreach ($currentSplits[0] ?? [] as $typeId => $_) {
             $released[$typeId] = null;
         }
-        // Faktura: `$released` se uplatní jen na převzatém zaúčtování, které typy mimo doklad zachovává
-        // (vlastní zápis dostává celou sadu dokladu). Uvolní se i hodnoty položek, ale jen u typů, které
-        // toto uložení změnilo: řádek smí nést hodnotu, kterou doklad určuje jen některé položce.
-        $releasedOwn = in_array($docType, ['invoice', 'purchase_invoice'], true)
-            ? self::releasedValues([0 => $current['header']] + $current['items'], $currentSplits, [0 => $normHeader] + $normItems, $normSplits)
-            : $released;
+        // Převzaté zaúčtování přepisuje na řádcích jen typy, které toto uložení změnilo.
+        // Doplnění prázdných údajů je taky změna, ale hodnotu, kterou řádek už nese, nepřepíše.
+        $documentChange = self::documentChange([0 => $current['header']] + $current['items'], $currentSplits, [0 => $normHeader] + $normItems, $normSplits);
+        foreach (array_intersect(array_keys($documentChange), $fillTypes) as $typeId) $documentChange[$typeId] = ['before' => [], 'after' => []];
         $restamp = ['lines' => 0, 'needs_repost' => false, 'account_change' => false, 'locked' => false];
         foreach ($sources as [$source, $sourceId]) {
-            $previousHeader = $docType === 'purchase_invoice' && $source === 'purchase_invoice'
+            $previousHeader = in_array($docType, ['invoice', 'purchase_invoice'], true) && $source === $docType
                 && $sourceId === $docId && $normItems == $current['items'] && $normSplits == $currentSplits
                 ? $current['header'] : null;
-            $one = $this->posting->restampDimensions($supplierId, $source, $sourceId, false, $releasedOwn, previousHeader: $previousHeader);
+            $one = $this->posting->restampDimensions($supplierId, $source, $sourceId, false, $released, previousHeader: $previousHeader, documentChange: $documentChange);
             $restamp['lines'] += $one['lines'];
             $restamp['needs_repost'] = $restamp['needs_repost'] || $one['needs_repost'];
             $restamp['account_change'] = $restamp['account_change'] || !empty($one['account_change']);
@@ -743,37 +742,37 @@ final class DimensionService
     }
 
     /**
-     * Hodnoty (a rozpady = null) typů, jejichž přiřazení na dokladu se uložením změnilo, ve tvaru
-     * `$released` pro {@see DimensionStamper::keepLineTypes()}.
+     * Typy, jejichž přiřazení na dokladu (hlavička, položky, rozpady) se uložením změnilo, s vlastními
+     * hodnotami dokladu před a po ({@see DimensionStamper::takenOverLine()}); null = rozpad.
      *
      * @param array<int,array<int,int>> $before pořadí položky (0 = hlavička) => typ => hodnota
      * @param array<int,array<int,array<int,float>>> $beforeSplits
      * @param array<int,array<int,int>> $after
      * @param array<int,array<int,array<int,float>>> $afterSplits
-     * @return array<int,list<?int>>
+     * @return array<int,array{before:list<?int>, after:list<?int>}>
      */
-    private static function releasedValues(array $before, array $beforeSplits, array $after, array $afterSplits): array
+    private static function documentChange(array $before, array $beforeSplits, array $after, array $afterSplits): array
     {
-        $out = [];
-        foreach ($before as $no => $dims) {
-            foreach ($dims as $typeId => $valueId) {
-                $out[$typeId][] = (int) $valueId;
+        $collect = static function (array $dims, array $splits): array {
+            $byType = [];
+            foreach ($dims as $no => $values) {
+                foreach ($values as $typeId => $valueId) $byType[$typeId][$no] = (int) $valueId;
             }
-        }
-        foreach ($beforeSplits as $byType) {
-            foreach ($byType as $typeId => $_) {
-                $out[$typeId][] = null;
+            foreach ($splits as $no => $types) {
+                foreach ($types as $typeId => $shares) $byType[$typeId][$no] = $shares;
             }
-        }
-        $ofType = static function (int $typeId, array $values, array $splits): array {
-            $byItem = array_filter(array_map(static fn (array $dims): ?int => $dims[$typeId] ?? null, $values), static fn (?int $v): bool => $v !== null);
-            $splitByItem = array_filter(array_map(static fn (array $byType): array => $byType[$typeId] ?? [], $splits));
-            ksort($byItem);
-            ksort($splitByItem);
-            return [$byItem, $splitByItem];
+            return $byType;
         };
-        return array_filter($out, static fn (int $typeId): bool
-            => $ofType($typeId, $before, $beforeSplits) != $ofType($typeId, $after, $afterSplits), ARRAY_FILTER_USE_KEY);
+        [$old, $new] = [$collect($before, $beforeSplits), $collect($after, $afterSplits)];
+        $values = static fn (array $byItem): array => array_values(array_unique(
+            array_map(static fn (int|array $v): ?int => is_array($v) ? null : $v, $byItem), SORT_REGULAR));
+        $out = [];
+        foreach (array_keys($old + $new) as $typeId) {
+            if (($old[$typeId] ?? []) != ($new[$typeId] ?? [])) {
+                $out[$typeId] = ['before' => $values($old[$typeId] ?? []), 'after' => $values($new[$typeId] ?? [])];
+            }
+        }
+        return $out;
     }
 
     /**
@@ -1150,6 +1149,8 @@ final class DimensionService
                 $supplierId, $docType, $docId, $headerPatch, $itemsPatch, null,
                 $scope === 'items' ? [] : array_values(array_unique([...$remove, ...array_keys($set)])),
                 $onlyNos !== null ? [] : array_values(array_unique($dropItemTypes)),
+                // „Jen kde je prázdné" platí i pro řádky převzatého zaúčtování, které hodnotu mají mimo doklad.
+                fillTypes: array_map(static fn (array $c): int => (int) $c['type_id'], array_values(array_filter($changes, static fn (array $c): bool => $c['mode'] === 'fill'))),
             ), false);
             $after = $this->documentSnapshot($supplierId, $docType, $docId);
             $this->assertBulkRules($supplierId, $sourceType, $before, $after);
@@ -1204,21 +1205,75 @@ final class DimensionService
                 }
                 if ($rowSplits !== []) $splits[(int) $row['no']] = $rowSplits;
             }
-            $result = self::refuseLockedRepost(
-                $this->applyDocument($supplierId, $docType, $docId, $header, $items, $splits, [], [], $allow),
-                false,
-            );
+            $result = $this->applyDocument($supplierId, $docType, $docId, $header, $items, $splits, [], [], $allow);
+            $restoredLines = $this->restoreTakenOverLines($supplierId, $sourceType, $docId, $before, $target);
             $after = $this->documentSnapshot($supplierId, $docType, $docId);
+            // Převzaté řádky vrátil přesně snímek, takže rozdělovat není co, i když by se z dokladu dopočítat nedaly.
+            if ($restoredLines && empty($result['restamp']['account_change'])
+                && in_array(self::snapshotFingerprint($target), [self::snapshotFingerprint($after), self::snapshotFingerprint($this->documentSnapshot($supplierId, $docType, $docId, false))], true)) {
+                $result['restamp']['needs_repost'] = false;
+            }
+            self::refuseLockedRepost($result, false);
             $this->assertBulkRules($supplierId, $sourceType, $before, $after);
             $this->assertBulkCascadeRules($supplierId, $docType, $docId, $cascadeBefore);
             return [
-                'changed' => $result['changed'],
+                'changed' => $result['changed'] || $restoredLines,
                 'before' => $before,
                 'after' => $after,
                 'fingerprint_before' => self::snapshotFingerprint($before),
                 'fingerprint_after' => self::snapshotFingerprint($after),
             ];
         });
+    }
+
+    /**
+     * Vrátí řádkům převzatého zaúčtování přesně dimenze ze snímku před akcí: nesou i hodnoty,
+     * které doklad nezná a z hlavičky se nedopočítají. Řádek, který snímek starší akce neobsahuje
+     * (zápis vlastněný skupinou), akce nezměnila a zůstane, jak byl před vrácením.
+     *
+     * @param list<array<string,mixed>> $before stav před vrácením
+     * @param list<array<string,mixed>> $target stav před hromadnou akcí
+     * @return bool změnil se některý řádek proti stavu po uložení dokladu
+     */
+    private function restoreTakenOverLines(int $supplierId, string $sourceType, int $docId, array $before, array $target): bool
+    {
+        $group = new DocumentPostingGroup($this->db);
+        // Stačí převzatá historie: i zápis mezitím přeúčtovaný v MyÚčtu nese hodnoty, které doklad neukazuje.
+        if (!array_any($group->sourceEntries($supplierId, $sourceType, $docId), static fn (array $entry): bool => $entry['taken_over'])) return false;
+        $entries = $group->sourceEntries($supplierId, $sourceType, $docId, liveOnly: true);
+        $wanted = [];
+        foreach ([...$before, ...$target] as $row) {
+            if ($row['kind'] === 'line') $wanted[(int) $row['line_id']] = $row;
+        }
+        $restored = false;
+        foreach (array_keys($entries) as $entryId) {
+            $lines = $splits = $origins = $splitOrigins = $allow = [];
+            foreach ($this->entrySnapshot($supplierId, $entryId) as $row) {
+                $lineId = (int) $row['line_id'];
+                $goal = $wanted[$lineId] ?? null;
+                if ($goal === null) continue;
+                $sameOrigins = !isset($goal['origins'])
+                    || ((array) $goal['origins'] == $row['origins'] && (array) ($goal['split_origins'] ?? []) == $row['split_origins']);
+                if ($sameOrigins && self::snapshotFingerprint([$row]) === self::snapshotFingerprint([$goal])) continue;
+                $lines[$lineId] = self::intMap((array) $goal['dimensions']);
+                $splits[$lineId] = self::splitMap((array) $goal['splits']);
+                $origins[$lineId] = (array) ($goal['origins'] ?? []);
+                $splitOrigins[$lineId] = (array) ($goal['split_origins'] ?? []);
+                if (!isset($goal['origins'])) {
+                    // Snímek z doby před evidencí původu: ručně zadanou hodnotu z něj vyvodit nejde.
+                    foreach ($lines[$lineId] as $typeId => $valueId) {
+                        $origins[$lineId][$typeId] = (int) ($row['dimensions'][$typeId] ?? 0) === $valueId && isset($row['origins'][$typeId])
+                            ? (array) $row['origins'][$typeId] : ['origin' => 'unknown', 'ref' => null];
+                    }
+                }
+                array_push($allow, ...array_values($lines[$lineId]));
+                foreach ($splits[$lineId] as $shares) array_push($allow, ...array_keys($shares));
+            }
+            if ($lines === []) continue;
+            $this->applyEntryLines($supplierId, $entryId, $lines, $splits, $origins, $splitOrigins, allowIds: $allow);
+            $restored = true;
+        }
+        return $restored;
     }
 
     /**
@@ -1453,6 +1508,9 @@ final class DimensionService
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) $byId[(int) $r['id']] = $r;
         $dims = $this->assignments->lineDimensions($supplierId, $lineIds, true);
         $splits = $this->assignments->lineSplits($supplierId, $lineIds, true);
+        // Původ hodnot pro přesné vrácení; do otisku nevstupuje, takže starší otisky platí dál.
+        $origins = $this->assignments->lineOrigins($supplierId, $lineIds, true);
+        $splitOrigins = $this->assignments->lineSplitOrigins($supplierId, $lineIds, true);
         $rows = [];
         foreach ($lineIds as $lineId) {
             $r = $byId[$lineId] ?? null;
@@ -1463,6 +1521,8 @@ final class DimensionService
                 'side' => (string) $r['side'],
                 'amount' => round((float) $r['amount'], 2),
                 'entry_date' => (string) $r['entry_date'],
+                'origins' => $origins[$lineId] ?? [],
+                'split_origins' => $splitOrigins[$lineId] ?? [],
             ]);
         }
         return $rows;
@@ -1768,8 +1828,9 @@ final class DimensionService
      * @param array<int,array<int,array{origin:string, ref:?string}>> $origins řádek => typ => původ nově přiřazené hodnoty (jinak ruční volba v zápisu)
      * @param array<int,array<int,array<int,array{origin:string, ref:?string}>>> $splitOrigins řádek => typ => hodnota => původ nového podílu rozpadu
      * @param bool $derive upraveným řádkům bez Činnosti ji doplní implikace ({@see DimensionImplicationService})
+     * @param list<int> $allowIds hodnoty, které smí řádek dostat, i když jsou mezitím neaktivní (vrácení akce)
      */
-    private function applyEntryLines(int $supplierId, int $entryId, array $lines, ?array $splits, array $origins = [], array $splitOrigins = [], bool $derive = false): int
+    private function applyEntryLines(int $supplierId, int $entryId, array $lines, ?array $splits, array $origins = [], array $splitOrigins = [], bool $derive = false, array $allowIds = []): int
     {
         (new SystemDimensionWritePolicy($this->db))->lockContext($supplierId);
         (new \MyInvoice\Service\Property\Charges\Issuance\IssuanceUseGuard($this->db))->lockClaims($supplierId);
@@ -1801,7 +1862,7 @@ final class DimensionService
             if (!isset($rows[$lineId]) || !is_array($dims)) {
                 throw new DimensionException('invalid_line', 'Řádek #' . $lineId . ' do zápisu nepatří.', 400);
             }
-            $newDims[$lineId] = $this->normalize($supplierId, $dims, array_values($current[$lineId] ?? []));
+            $newDims[$lineId] = $this->normalize($supplierId, $dims, [...array_values($current[$lineId] ?? []), ...$allowIds]);
             if ($splits === null && isset($newSplits[$lineId])) {
                 $newSplits[$lineId] = array_diff_key($newSplits[$lineId], $newDims[$lineId]);
             }
@@ -1811,7 +1872,7 @@ final class DimensionService
             if (!isset($rows[$lineId]) || !is_array($byType)) {
                 throw new DimensionException('invalid_line', 'Řádek #' . $lineId . ' do zápisu nepatří.', 400);
             }
-            $currentIds = [];
+            $currentIds = $allowIds;
             foreach ($currentSplits[$lineId] ?? [] as $shares) {
                 array_push($currentIds, ...array_keys($shares));
             }

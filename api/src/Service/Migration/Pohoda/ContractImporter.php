@@ -301,12 +301,18 @@ final class ContractImporter
                     $update = $pdo->prepare("UPDATE {$table} SET project_id = ? WHERE supplier_id = ? AND project_id IS NULL AND id IN ({$marks})");
                     $update->execute([$projectId, $ctx->supplierId, ...$chunk]);
                     $this->split->count($ctx, self::STEP, 'contract_project_documents', $update->rowCount());
-                    $lines = $pdo->prepare("UPDATE journal_entries je
-                          STRAIGHT_JOIN journal_entry_lines jel ON jel.entry_id = je.id AND jel.supplier_id = je.supplier_id
-                            SET jel.project_id = ?
-                          WHERE je.supplier_id = ? AND je.source_type = ? AND je.source_id IN ({$marks}) AND jel.project_id IS NULL");
-                    $lines->execute([$projectId, $ctx->supplierId, $docType, ...$chunk]);
-                    $this->split->count($ctx, self::STEP, 'contract_project_lines', $lines->rowCount());
+                    // Zápisy dokladu jako v DocumentPostingGroup: přímý zdroj a vlastněné zápisy skupiny zaúčtování.
+                    foreach (["journal_entries je", "journal_document_postings g STRAIGHT_JOIN journal_entries je ON je.supplier_id = g.supplier_id AND je.id = g.entry_id AND je.source_id IS NULL"] as $i => $from) {
+                        $where = $i === 0
+                            ? "je.supplier_id = ? AND je.source_type = ? AND je.source_id IN ({$marks})"
+                            : "g.supplier_id = ? AND g.doc_type = ? AND g.doc_id IN ({$marks})";
+                        $lines = $pdo->prepare("UPDATE {$from}
+                              STRAIGHT_JOIN journal_entry_lines jel ON jel.entry_id = je.id AND jel.supplier_id = je.supplier_id
+                                SET jel.project_id = ?
+                              WHERE {$where} AND jel.project_id IS NULL");
+                        $lines->execute([$projectId, $ctx->supplierId, $docType, ...$chunk]);
+                        $this->split->count($ctx, self::STEP, 'contract_project_lines', $lines->rowCount());
+                    }
                 }
             }
         }
