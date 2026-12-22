@@ -178,9 +178,9 @@ a v logu.
 
 > [!WARNING]
 > Doklady, které iDoklad vede jako neuhrazené nebo částečně uhrazené, se
-> importují jako **Koncept**. Zkontrolujte je a vystavte sami. Automaticky se
-> nevystavují, aby klientům nezačaly odcházet upomínky na reálně nezaplacené
-> historické faktury.
+> importují jako **Vystavená** pod původním číslem z iDokladu a s **vypnutými
+> automatickými upomínkami**, aby klientům nezačaly odcházet upomínky na reálně
+> nezaplacené historické faktury. Úhradu zadáte sami nebo ji spáruje banka.
 
 ## 21.6 Krok za krokem: import z Fakturoidu
 
@@ -629,6 +629,8 @@ Client Secret se ukládá šifrovaně (AES-256-GCM) pro každou firmu zvlášť.
 | **Kontakty** | Klienti (IČO, název, adresa, DIČ, e-mail, telefon). ARES se nevolá, důvěřuje se datům z iDokladu. |
 | **Vydané faktury** | Faktury s položkami a klasifikací DPH. Stav viz [§ 21.9.11.3](#219113-platebni-stav). |
 | **Dobropisy** | Dobropisy navázané na původní fakturu. |
+| **Zálohové faktury (proformy)** | Proformy s položkami; stav se přebírá stejně jako u faktur. |
+| **Prodejky** | Prodejky jako faktury s platbou **hotově**, zaplacené k datu vystavení. Prodejka bez zákazníka se navěsí na anonymní kartu **Prodej v hotovosti** (jedna na firmu). |
 | **Přijaté faktury** | Přijaté faktury s položkami, dodavatel se založí jako klient s rolí dodavatele. |
 | **Přijaté účtenky a paragony** | Přijaté faktury druhu účtenka. Účtenka nemá splatnost ani DUZP, proto datum vystavení = DUZP = splatnost. Hrazená na místě se importuje rovnou jako **Zaplacená**. Hotovostní účtenka **bez dodavatele** viz [§ 21.9.11.3](#219113-platebni-stav). |
 | **Bankovní účty** a **Bankovní pohyby** | Výpisy a transakce se zachováním firmy, mapováním účtů a deduplikací proti GPC, PDF a e-mailovým avízům. |
@@ -673,11 +675,11 @@ při souborovém importu platí [§ 21.9.4](#2194-stav-vydanych-faktur).
 
 - Doklad v iDokladu **Uhrazeno / Přeplaceno** se importuje jako **Zaplacená**
   (datum úhrady z iDokladu; nepošle se na ni upomínka).
-- Vše ostatní (neuhrazeno, částečně uhrazeno) se importuje jako **Koncept**.
-  Doklady si zkontrolujete a vystavíte sami, záměrně se automaticky nevystavují,
-  aby na reálně nezaplacené historické faktury nezačaly klientům odcházet
-  upomínky.
-- Totéž platí pro **přijaté faktury** (uhrazeno je Zaplacená, jinak Koncept).
+- Vše ostatní (neuhrazeno, částečně uhrazeno) se importuje jako **Vystavená**
+  pod původním číslem z iDokladu, s **vypnutými automatickými upomínkami**
+  (aby na reálně nezaplacené historické faktury nezačaly klientům odcházet
+  upomínky). Platí pro faktury i proformy; neuhrazený dobropis zůstává Koncept.
+- U **přijatých faktur** platí, že uhrazeno je Zaplacená, jinak Koncept.
   Úhradu ze zdroje nese u přijaté faktury **úhrada mimo evidenci** ve výši částky
   k úhradě, takže ji párování banky nenabídne k zaplacení znovu.
 - **Přijaté účtenky a paragony** jsou hrazené na místě, importují se rovnou jako
