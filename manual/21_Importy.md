@@ -631,6 +631,7 @@ Client Secret se ukládá šifrovaně (AES-256-GCM) pro každou firmu zvlášť.
 | **Dobropisy** | Dobropisy navázané na původní fakturu. |
 | **Zálohové faktury (proformy)** | Proformy s položkami; stav se přebírá stejně jako u faktur. |
 | **Prodejky** | Prodejky jako faktury s platbou **hotově**, zaplacené k datu vystavení. Prodejka bez zákazníka se navěsí na anonymní kartu **Prodej v hotovosti** (jedna na firmu). |
+| **Cenové nabídky** | Nabídky z iDokladu (jen s komerčním modulem Nabídky, bez něj se krok přeskočí) s původním číslem a datem vystavení; číslo se nebere z řady NAB-RRRR-NNNN. Klient se páruje přes aktuální kontakt iDokladu. Nabídka odeslaná v iDokladu se převezme jako **Odeslaná**, ostatní jako **Koncept**; přijetí nebo zamítnutí si doplníte sami. Ceny jsou po slevě, jako u faktur. |
 | **Přijaté faktury** | Přijaté faktury s položkami, dodavatel se založí jako klient s rolí dodavatele. |
 | **Přijaté účtenky a paragony** | Přijaté faktury druhu účtenka. Účtenka nemá splatnost ani DUZP, proto datum vystavení = DUZP = splatnost. Hrazená na místě se importuje rovnou jako **Zaplacená**. Hotovostní účtenka **bez dodavatele** viz [§ 21.9.11.3](#219113-platebni-stav). |
 | **Bankovní účty** a **Bankovní pohyby** | Výpisy a transakce se zachováním firmy, mapováním účtů a deduplikací proti GPC, PDF a e-mailovým avízům. |

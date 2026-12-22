@@ -18,7 +18,9 @@ use MyInvoice\Service\Invoice\IssuedInvoiceOriginalPdfStore;
 use MyInvoice\Service\Invoice\PurchaseInvoiceCalculator;
 use MyInvoice\Service\Invoice\SnapshotBuilder;
 use MyInvoice\Service\Invoice\TimeBilling;
+use MyInvoice\Service\License\CommercialFeatureAccess;
 use MyInvoice\Service\Oss\OssItemPlanner;
+use MyInvoice\Service\SalesQuote\QuoteWorkflow;
 use MyInvoice\Service\Stats\StatsRecomputer;
 use Psr\Log\LoggerInterface;
 use MyInvoice\Support\ColumnText;
@@ -68,6 +70,8 @@ final class IdokladImportService
         private readonly StatsRecomputer $stats,
         private readonly ImportedSubjectLinker $subjectLinker,
         private readonly IssuedInvoiceOriginalPdfStore $originalPdfs,
+        private readonly QuoteWorkflow $quotes,
+        private readonly CommercialFeatureAccess $commercial,
     ) {}
 
     /**
@@ -166,6 +170,8 @@ final class IdokladImportService
                 $this->importProformasOrReceipts('proforma', $jobId, $supplierId, $userId, $dryRun, $bookmarkSince, $downloadAttachments);
                 $this->checkCancel($jobId);
                 $this->importProformasOrReceipts('receipt', $jobId, $supplierId, $userId, $dryRun, $bookmarkSince, $downloadAttachments);
+                $this->checkCancel($jobId);
+                $this->importSalesQuotes($jobId, $supplierId, $userId, $dryRun, $bookmarkSince);
                 $this->checkCancel($jobId);
                 // Cache seznamu klientů je jen cache — selhání přepočtu nesmí shodit
                 // dokončený import, jen se zaloguje do úlohy (jinak by cache tiše
@@ -553,6 +559,115 @@ final class IdokladImportService
         }
         $this->jobs->updateProgress($jobId, ['processed' => $processed, 'created_count' => $created, 'skipped_count' => $skipped, 'failed_count' => $failed]);
         $this->jobs->appendLog($jobId, ($isProforma ? 'Proformy' : 'Prodejky') . ": vytvořeno {$created}, přeskočeno {$skipped}, chyby {$failed} (z {$processed}).");
+    }
+
+    /**
+     * Import cenových nabídek (SalesOrders) → `sales_quotes`. Nabídky jsou součást komerčního
+     * modulu (route `/api/sales-quotes` je za licencí), takže bez něj se krok přeskočí stejně
+     * jako přístup přes API.
+     *
+     * Klient se páruje přes aktuální kontakt iDokladu (`PartnerId`), ne podle historické
+     * adresy na nabídce (ta bývá jiná). Zachová se původní číslo a datum vystavení.
+     * Stav: odeslaná nabídka (`PurchaserSentStatus` = 1) se převezme jako odeslaná, ostatní
+     * jako koncept. Číselník `State` iDokladu se nepřekládá, protože jeho význam není
+     * v dokumentaci API; výsledek přijetí/zamítnutí si uživatel doplní v MyÚčtu.
+     */
+    private function importSalesQuotes(int $jobId, int $supplierId, int $userId, bool $dryRun, ?string $bookmarkSince): void
+    {
+        $this->jobs->updateProgress($jobId, ['current_step' => 'Importing quotes…', 'processed' => 0]);
+        if (!$this->commercial->isAvailable()) {
+            $this->jobs->appendLog($jobId, 'Cenové nabídky: přeskočeno (vyžadují komerční modul).');
+            return;
+        }
+        $this->jobs->appendLog($jobId, 'Stahuji cenové nabídky z iDoklad…');
+
+        $query = $bookmarkSince !== null ? ['filter' => "DateOfIssue~gte~{$bookmarkSince}"] : [];
+        $created = 0; $skipped = 0; $failed = 0; $processed = 0;
+        foreach ($this->idoklad->getAll($supplierId, 'SalesOrders', $query) as $order) {
+            $processed++;
+            if ($processed % self::PROGRESS_FLUSH_EVERY === 0) {
+                $this->jobs->updateProgress($jobId, ['processed' => $processed, 'created_count' => $created, 'skipped_count' => $skipped, 'failed_count' => $failed]);
+                $this->checkCancel($jobId);
+            }
+            $idokladId = (int) ($order['Id'] ?? 0);
+            if ($idokladId === 0) continue;
+
+            $stmt = $this->db->pdo()->prepare('SELECT id FROM sales_quotes WHERE supplier_id = ? AND idoklad_id = ? LIMIT 1');
+            $stmt->execute([$supplierId, $idokladId]);
+            if ($stmt->fetchColumn() !== false) { $skipped++; continue; }
+            if ($dryRun) { $created++; continue; }
+
+            try {
+                $this->createQuoteFromIdoklad($order, $supplierId, $userId);
+                $created++;
+            } catch (\Throwable $e) {
+                $failed++;
+                $this->jobs->appendLog($jobId, "Nabídka #{$idokladId} (" . self::idokladDocNumber($order) . '): ' . $e->getMessage());
+            }
+        }
+        $this->jobs->updateProgress($jobId, ['processed' => $processed, 'created_count' => $created, 'skipped_count' => $skipped, 'failed_count' => $failed]);
+        $this->jobs->appendLog($jobId, "Cenové nabídky: vytvořeno {$created}, přeskočeno {$skipped}, chyby {$failed} (z {$processed}).");
+    }
+
+    /** @param array<string,mixed> $order payload SalesOrders z iDokladu */
+    private function createQuoteFromIdoklad(array $order, int $supplierId, int $userId): int
+    {
+        $partnerId = (int) ($order['PartnerId'] ?? 0);
+        $clientId = $this->resolveClientByIdoklad($partnerId, $supplierId);
+        if ($clientId === null) {
+            throw new \RuntimeException("Klient s iDoklad ID {$partnerId} nenalezen — nejdřív naimportuj kontakty.");
+        }
+        $number = self::idokladDocNumber($order);
+        $issueDate = substr((string) ($order['DateOfIssue'] ?? ''), 0, 10) ?: date('Y-m-d');
+        $validUntil = substr((string) ($order['DateOfExpiration'] ?? ''), 0, 10) ?: $issueDate;
+
+        $items = [];
+        foreach (($order['Items'] ?? []) as $idx => $line) {
+            $rate = (float) ($line['VatRate'] ?? 0);
+            $qty = (float) ($line['Amount'] ?? 1);
+            if ($qty == 0.0) $qty = 1.0;
+            $items[] = [
+                'kind'             => 'product',
+                'description'      => (string) ($line['Name'] ?? $line['Description'] ?? ''),
+                'unit'             => ImportedItemUnit::fit($line['Unit'] ?? 'ks', ''),
+                'quantity'         => $qty,
+                // Ceny z iDokladu jsou po slevě, viz idokladHeaderDiscountPercent().
+                'unit_price'       => round((float) (($line['Prices']['TotalWithoutVat'] ?? 0)) / $qty, 6),
+                'discount_percent' => 0,
+                'vat_rate'         => $rate,
+                'vat_rate_id'      => $this->requireVatRateId($supplierId, $rate, $issueDate, (int) $idx),
+            ];
+        }
+        if ($items === []) {
+            throw new \RuntimeException('Nabídka nemá žádné položky.');
+        }
+
+        $text = 'Převzato z iDokladu. Původní číslo nabídky: **' . $number . '**.';
+        foreach (['Note', 'ItemsTextPrefix', 'ItemsTextSuffix'] as $key) {
+            if (trim((string) ($order[$key] ?? '')) !== '') {
+                $text .= "\n\n" . trim((string) $order[$key]);
+            }
+        }
+        $first = trim((string) ($order['Description'] ?? '')) ?: (string) ($items[0]['description'] ?? '');
+        $title = mb_substr($number . ' | ' . $first, 0, 190);
+
+        return $this->quotes->create($supplierId, $userId, [
+            'title'              => $title,
+            'client_id'          => $clientId,
+            'project_id'         => null,
+            'currency_id'        => $this->resolveIssuedCurrencyId($order, $supplierId),
+            'language'           => 'cs',
+            'prices_include_vat' => false,
+            'valid_until'        => $validUntil,
+            'sections'           => [[
+                'title' => 'Rozsah a cena', 'kind' => 'required', 'markdown' => $text, 'items' => $items,
+            ]],
+        ], [
+            'number'     => $number,
+            'idoklad_id' => (int) $order['Id'],
+            'created_at' => $issueDate . ' 12:00:00',
+            'status'     => (int) ($order['PurchaserSentStatus'] ?? 0) === 1 ? 'sent' : 'draft',
+        ]);
     }
 
     /**

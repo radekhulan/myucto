@@ -63,31 +63,44 @@ final class QuoteWorkflow
         ];
     }
 
-    public function create(int $supplierId, int $userId, array $body): int
+    /**
+     * @param ?array{number:string, idoklad_id:int, created_at:string, status:string} $imported
+     *        nabídka převzatá z cizího systému: zachová původní číslo a datum vystavení
+     *        a nespotřebuje číslo z řady NAB-RRRR-NNNN
+     */
+    public function create(int $supplierId, int $userId, array $body, ?array $imported = null): int
     {
         $data = $this->content->normalize($supplierId, $body);
         $data['totals'] = QuoteContent::totals($data);
-        return $this->quotes->transaction(function () use ($supplierId, $userId, $data): int {
+        return $this->quotes->transaction(function () use ($supplierId, $userId, $data, $imported): int {
             $pdo = $this->db->pdo();
-            $year = (int) date('Y');
+            if ($imported !== null) {
+                $number = $imported['number'];
+            } else {
+                $year = (int) date('Y');
+                $pdo->prepare(
+                    'INSERT INTO sales_quote_counters (supplier_id, series_year, last_number) VALUES (?, ?, 1)
+                     ON DUPLICATE KEY UPDATE last_number = last_number + 1'
+                )->execute([$supplierId, $year]);
+                $sequence = $pdo->prepare('SELECT last_number FROM sales_quote_counters WHERE supplier_id = ? AND series_year = ?');
+                $sequence->execute([$supplierId, $year]);
+                $number = sprintf('NAB-%04d-%04d', $year, (int) $sequence->fetchColumn());
+            }
             $pdo->prepare(
-                'INSERT INTO sales_quote_counters (supplier_id, series_year, last_number) VALUES (?, ?, 1)
-                 ON DUPLICATE KEY UPDATE last_number = last_number + 1'
-            )->execute([$supplierId, $year]);
-            $sequence = $pdo->prepare('SELECT last_number FROM sales_quote_counters WHERE supplier_id = ? AND series_year = ?');
-            $sequence->execute([$supplierId, $year]);
-            $number = sprintf('NAB-%04d-%04d', $year, (int) $sequence->fetchColumn());
-            $pdo->prepare(
-                'INSERT INTO sales_quotes (supplier_id, quote_number, title, client_id, project_id, currency_id, valid_until, total_without_vat, total_with_vat)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO sales_quotes (supplier_id, quote_number, idoklad_id, title, client_id, project_id, currency_id, valid_until, status, total_without_vat, total_with_vat, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))'
             )->execute([
-                $supplierId, $number, $data['title'], $data['client_id'], $data['project_id'], $data['currency_id'], $data['valid_until'],
-                $data['totals']['without_vat'], $data['totals']['with_vat'],
+                $supplierId, $number, $imported['idoklad_id'] ?? null, $data['title'], $data['client_id'], $data['project_id'], $data['currency_id'], $data['valid_until'],
+                $imported['status'] ?? 'draft', $data['totals']['without_vat'], $data['totals']['with_vat'], $imported['created_at'] ?? null,
             ]);
             $id = (int) $pdo->lastInsertId();
-            $version = $this->insertVersion($supplierId, $id, 1, $data);
+            $version = $this->insertVersion($supplierId, $id, 1, $data, $imported['status'] ?? 'draft', $imported['created_at'] ?? null);
             $pdo->prepare('UPDATE sales_quotes SET current_version_id = ? WHERE supplier_id = ? AND id = ?')->execute([$version, $supplierId, $id]);
             $this->quotes->event($supplierId, $id, $version, $userId, 'created');
+            if ($imported !== null) {
+                // Událost vznikla při převzetí, ale historie nabídky má začínat původním datem vystavení.
+                $pdo->prepare('UPDATE sales_quote_events SET created_at = ? WHERE quote_id = ?')->execute([$imported['created_at'], $id]);
+            }
             return $id;
         });
     }
@@ -286,11 +299,11 @@ final class QuoteWorkflow
         return $row + ['path' => $this->storage->path($supplierId, $id, $row['storage_key'])];
     }
 
-    private function insertVersion(int $supplierId, int $id, int $revision, array $data): int
+    private function insertVersion(int $supplierId, int $id, int $revision, array $data, string $status = 'draft', ?string $createdAt = null): int
     {
         $pdo = $this->db->pdo();
-        $pdo->prepare('INSERT INTO sales_quote_versions (supplier_id, quote_id, revision, data_json) VALUES (?, ?, ?, ?)')
-            ->execute([$supplierId, $id, $revision, QuoteRepository::encode($data)]);
+        $pdo->prepare('INSERT INTO sales_quote_versions (supplier_id, quote_id, revision, status, data_json, created_at) VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))')
+            ->execute([$supplierId, $id, $revision, $status, QuoteRepository::encode($data), $createdAt]);
         return (int) $pdo->lastInsertId();
     }
 
