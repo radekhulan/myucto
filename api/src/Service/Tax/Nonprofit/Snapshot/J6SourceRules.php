@@ -37,6 +37,8 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
  *   i v každé buňce členění, a stejně dvojici stornovanou opravným zápisem ({@see J6ReversedPairs}). Účetní částka žádné buňky se nemění, jen řádky, zjištění a otisk
  *   podkladů. Daňový základ se změnit může: originál a storno mohly mít různou uznatelnost (definice účtu změněná mezi
  *   nimi) nebo různé rozhodnutí v posouzení, a zrušený doklad tak základ ovlivňoval.
+ *   Řádek datovaný před první definicí svého účtu stránkovaná čtečka vynechá na každé stránce jako starší čtečka; dřívější
+ *   verze ho čtou, když stránka končí před touto definicí.
  *   Revize podle dřívější verze čte pár jako dřív a platí dál; koncept podle dřívější verze v období s takovým párem
  *   se obnoví ({@see J6RevisionRules}).
  *

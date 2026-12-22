@@ -207,7 +207,8 @@ final class NonprofitTaxSnapshotBatchReader
             $rows[(int) $raw['id']] = $raw;
         }
         if ($rows === []) return $this->finishPage($supplierId, $receipts, [], $firstCursor, $lastCursor, $nextCursor, count($scanned), $currentRead, $fundFindings);
-        $this->applyAccountDefinitions($supplierId, $rows, $currentRead);
+        $this->applyAccountDefinitions($supplierId, $rows, $currentRead, $rules);
+        if ($rows === []) return $this->finishPage($supplierId, $receipts, [], $firstCursor, $lastCursor, $nextCursor, count($scanned), $currentRead, $fundFindings);
         // Zápis a jeho storno v témže období (J6ReversedPairs) jsou neutrální. Kandidáti jsou jen zápisy stránky, které
         // jsou stornované nebo stornem (rodič z journalOrigins); bez storna na stránce se čtou jen vazby stornovaných dvojic. O páru se
         // rozhoduje podle obou celých zápisů, i když druhý leží na jiné stránce, takže výsledek nezávisí na hranici stránky.
@@ -236,7 +237,7 @@ final class NonprofitTaxSnapshotBatchReader
         $live = array_filter($rows, static fn (array $row, int $id): bool => !isset($cancelled[(int) ($carrier[$id]['batch_id'] ?? 0)])
             || $carrier[$id]['role'] === 'source', ARRAY_FILTER_USE_BOTH);
         $ultimateIds = $this->ultimateSourceIds($supplierId, $live, $carrier, $projections, $currentRead);
-        $originLines = $this->ledgerLinesByIds($supplierId, array_values(array_unique($ultimateIds)), $currentRead);
+        $originLines = $this->ledgerLinesByIds($supplierId, array_values(array_unique($ultimateIds)), $currentRead, rules: $rules);
         $allTaxRows = $live + $originLines;
         $purchaseDeductibility = $this->purchaseDeductibility($supplierId, $allTaxRows, $currentRead);
         $neutral = $this->neutralLines($supplierId, $period, $rows, $projections, $currentRead, $rules, $cancelled);
@@ -785,17 +786,24 @@ final class NonprofitTaxSnapshotBatchReader
                 WHERE supplier_id=? AND reversed_by IN (' . implode(',', array_fill(0, $count, '?')) . ') ORDER BY id';
     }
 
-    /** @param array<int,array<string,mixed>> $rows */
-    private function applyAccountDefinitions(int $supplierId, array &$rows, bool $currentRead): void
+    /**
+     * Definice účtu k datu řádku jako ve starší čtečce (AccountDefinitionRepository::journalJoin): řádek účtu, jehož
+     * historie definic začíná až po jeho datu, se vynechá. Čte se celá historie účtů stránky, ne jen do nejvyššího data
+     * stránky: jinak by stránka s takovým řádkem pozdější definici neviděla a řádek by vstoupil podle hranice stránky.
+     * Verze před {@see J6SourceRules::REVERSED_PAIRS} čtou stránku podkladů jako dřív, aby potvrzená revize nezastarala.
+     *
+     * @param array<int,array<string,mixed>> $rows
+     */
+    private function applyAccountDefinitions(int $supplierId, array &$rows, bool $currentRead, string $rules): void
     {
         $accountIds = array_values(array_unique(array_map(static fn (array $row): int => (int) $row['account_id'], $rows)));
         $marks = implode(',', array_fill(0, count($accountIds), '?'));
-        $maxDate = max(array_column($rows, 'entry_date'));
         $stmt = $this->db->pdo()->prepare("SELECT * FROM accounting_account_definition_history
-            WHERE supplier_id=? AND account_id IN ({$marks}) AND effective_from<=? ORDER BY account_id,effective_from,id" . $this->lock($currentRead));
-        $stmt->execute([$supplierId, ...$accountIds, $maxDate]);
+            WHERE supplier_id=? AND account_id IN ({$marks}) ORDER BY account_id,effective_from,id" . $this->lock($currentRead));
+        $stmt->execute([$supplierId, ...$accountIds]);
         $history = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $definition) $history[(int) $definition['account_id']][] = $definition;
+        $until = J6SourceRules::reversedPairs($rules) ? null : max(array_column($rows, 'entry_date'));
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $definition) if ($until === null || $definition['effective_from'] <= $until) $history[(int) $definition['account_id']][] = $definition;
         foreach ($rows as $id => &$row) {
             $chosen = null;
             foreach ($history[(int) $row['account_id']] ?? [] as $definition) if ($definition['effective_from'] <= $row['entry_date']) $chosen = $definition;
@@ -857,7 +865,7 @@ final class NonprofitTaxSnapshotBatchReader
             foreach ($this->projections($supplierId, $batchIds, $currentRead) as $projection) foreach ($projection as $lineId => $line) {
                 if ($line['role'] === 'source') $sources[(int) $lineId] = $line;
             }
-            $ledger = $this->ledgerLinesByIds($supplierId, array_keys($sources), $currentRead, false);
+            $ledger = $this->ledgerLinesByIds($supplierId, array_keys($sources), $currentRead, false, J6SourceRules::FUND_GIFTS);
             if (count($ledger) !== count($sources)) return true;
             foreach ($ledger as $lineId => $row) NonprofitTaxSourceRepository::assertJointLedgerLine($row, $sources[$lineId]);
         } catch (NonprofitTaxAssessmentException $failure) {
@@ -996,7 +1004,7 @@ final class NonprofitTaxSnapshotBatchReader
      * @param bool $complete chybějící řádek (i vyřazený filtrem definic účtů) je změněný podklad; jinak se jen vynechá
      * @return array<int,array<string,mixed>>
      */
-    private function ledgerLinesByIds(int $supplierId, array $lineIds, bool $currentRead, bool $complete = true): array
+    private function ledgerLinesByIds(int $supplierId, array $lineIds, bool $currentRead, bool $complete = true, string $rules = J6SourceRules::LATEST): array
     {
         $out = [];
         foreach (array_chunk($lineIds, 500) as $chunk) {
@@ -1013,7 +1021,7 @@ final class NonprofitTaxSnapshotBatchReader
         }
         // Až po filtru definic účtů: řádek alokace na účtu bez platné definice k datu se nedá doložit (starší čtečka
         // ho nenajde v deníku období a odmítne stejně), jinak by původ cíle tiše převzal cíl sám.
-        if ($out !== []) $this->applyAccountDefinitions($supplierId, $out, $currentRead);
+        if ($out !== []) $this->applyAccountDefinitions($supplierId, $out, $currentRead, $rules);
         if ($complete && count($out) !== count(array_unique($lineIds))) {
             throw NonprofitTaxSourceRepository::jointLineMissing('Původní řádek společné alokace není dohledatelný.', array_values(array_diff(array_unique($lineIds), array_keys($out))));
         }
@@ -1093,7 +1101,7 @@ final class NonprofitTaxSnapshotBatchReader
                 && isset($sources[(int) $line['source_line_id']])) $pool[(int) $lineId] = $line;
         }
         $periodLines = [];
-        foreach ($pool === [] ? [] : $this->ledgerLinesByIds($supplierId, array_keys($pool), $currentRead) as $lineId => $row) {
+        foreach ($pool === [] ? [] : $this->ledgerLinesByIds($supplierId, array_keys($pool), $currentRead, rules: $rules) as $lineId => $row) {
             NonprofitTaxSourceRepository::assertJointLedgerLine($row, $pool[$lineId]);
             if (self::inPeriod($row, $period)) $periodLines[$lineId] = $row;
         }
@@ -1116,7 +1124,7 @@ final class NonprofitTaxSnapshotBatchReader
         }
         if ($lines === []) return [];
         $periodLines = $dimensions = [];
-        foreach ($this->ledgerLinesByIds($supplierId, array_keys($lines), $currentRead, false) as $lineId => $row) {
+        foreach ($this->ledgerLinesByIds($supplierId, array_keys($lines), $currentRead, false, $rules) as $lineId => $row) {
             if (!self::inPeriod($row, $period)) continue;
             NonprofitTaxSourceRepository::assertJointLedgerLine($row, $lines[$lineId]);
             $periodLines[$lineId] = $row;

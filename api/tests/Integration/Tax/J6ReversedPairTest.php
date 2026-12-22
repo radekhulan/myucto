@@ -219,6 +219,36 @@ final class J6ReversedPairTest extends TestCase
     }
 
     /**
+     * Účet s definicí platnou až mezi originálem a stornem: čtečky originál vynechají a čtou jen storno, pár proto
+     * neutrální není (vyřazení by změnilo součet buňky). Podklady jsou stejné jako podle předchozí verze pravidel.
+     */
+    public function testPairOnAccountDefinedBetweenEntriesReadsAsEarlierRules(): void
+    {
+        $original = $this->post('2026-02-01', '518', '100.00', true);
+        $reversal = $this->reverse($original, '2026-02-15');
+        $this->defineAccount('518', '2026-02-10');
+
+        $this->assertSameAsLegacy(['line:' . $this->line($reversal, '518')]);
+        self::assertSame($this->legacy(null, J6SourceRules::CANCELLED_ALLOCATIONS), $this->legacy());
+    }
+
+    /**
+     * Řádek na účtu, jehož historie definic začíná až po jeho datu, nevstupuje do podkladů na žádné stránce (jako ve
+     * starší čtečce), i když stránka končí dřív než první definice.
+     */
+    public function testLineBeforeFirstAccountDefinitionIsSkippedOnEveryPage(): void
+    {
+        $this->post('2026-02-01', '518', '100.00', true);
+        $later = $this->post('2026-02-20', '518', '40.00', true);
+        $this->defineAccount('518', '2026-02-10');
+
+        $this->assertSameAsLegacy(['line:' . $this->line($later, '518')]);
+        // Dřívější verze čte stránku jako dřív (řádek před definicí vstoupí, když stránka končí před ní).
+        self::assertCount(2, $this->paged(1, null, J6SourceRules::CANCELLED_ALLOCATIONS)[0]);
+        self::assertCount(1, $this->paged(500, null, J6SourceRules::CANCELLED_ALLOCATIONS)[0]);
+    }
+
+    /**
      * Koncept podle předchozí verze pravidel v období s neutrálním párem potvrdit nejde (podklady se obnoví), v období
      * bez páru ano. Sonda páru čte jen páry období.
      */
