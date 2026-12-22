@@ -706,30 +706,40 @@ final class NonprofitTaxSnapshotBatchReader
         return $out;
     }
 
-    /** @param list<array<string,mixed>> $rows @return array<int,array{source_type:string,source_id:?int}> */
+    /**
+     * Původ zápisů podle kořene řetězce storen a přímý rodič (`parent_id`, zápis, který daný zápis stornuje; jinak null).
+     * Rodiče se zjišťují jen jednou pro každý zápis: v řetězci A → B → C na jedné stránce je B zápisem stránky i rodičem C,
+     * opakovaný dotaz by ho načetl dvakrát. Nejednoznačný je jen zápis se dvěma různými rodiči.
+     *
+     * @param list<array<string,mixed>> $rows @return array<int,array{source_type:string,source_id:?int,parent_id:?int}>
+     */
     private function journalOrigins(int $supplierId, array $rows, bool $currentRead): array
     {
         $headers = [];
         foreach ($rows as $row) $headers[(int) $row['entry_id']] = ['id' => (int) $row['entry_id'], 'source_type' => $row['source_type'],
             'source_id' => $row['source_id'] === null ? null : (int) $row['source_id'], 'reversed_by' => $row['reversed_by'] === null ? null : (int) $row['reversed_by']];
         $parents = [];
+        $asked = [];
         $frontier = array_keys($headers);
         for ($depth = 0; $frontier !== []; ++$depth) {
             if ($depth >= 64) throw new NonprofitTaxAssessmentException('nonprofit_tax_origin_cycle', 'Původ účetního zápisu obsahuje příliš hluboký nebo cyklický řetězec.', 409);
+            foreach ($frontier as $id) $asked[$id] = true;
             $stmt = $this->db->pdo()->prepare(self::journalOriginsSql(count($frontier)) . $this->lock($currentRead));
             $stmt->execute([$supplierId, ...$frontier]);
             $next = [];
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $parent) {
                 $child = (int) $parent['reversed_by'];
-                if (isset($parents[$child])) throw new NonprofitTaxAssessmentException('nonprofit_tax_origin_ambiguous', 'Původ účetního zápisu není jednoznačný.', 409);
                 $parent['id'] = (int) $parent['id'];
+                if (isset($parents[$child]) && $parents[$child] !== $parent['id']) {
+                    throw new NonprofitTaxAssessmentException('nonprofit_tax_origin_ambiguous', 'Původ účetního zápisu není jednoznačný.', 409);
+                }
                 $parent['source_id'] = $parent['source_id'] === null ? null : (int) $parent['source_id'];
                 $parent['reversed_by'] = $parent['reversed_by'] === null ? null : (int) $parent['reversed_by'];
                 $parents[$child] = $parent['id'];
-                $headers[$parent['id']] = $parent;
-                $next[] = $parent['id'];
+                $headers[$parent['id']] ??= $parent;
+                if (!isset($asked[$parent['id']])) $next[$parent['id']] = $parent['id'];
             }
-            $frontier = $next;
+            $frontier = array_values($next);
         }
         $out = [];
         foreach ($rows as $row) {
@@ -741,7 +751,7 @@ final class NonprofitTaxSnapshotBatchReader
                 $seen[$root] = true;
                 $root = $parents[$root];
             }
-            $out[$target] = ['source_type' => $headers[$root]['source_type'], 'source_id' => $headers[$root]['source_id']];
+            $out[$target] = ['source_type' => $headers[$root]['source_type'], 'source_id' => $headers[$root]['source_id'], 'parent_id' => $parents[$target] ?? null];
         }
         return $out;
     }
