@@ -6249,14 +6249,39 @@ final class PostingService
     }
 
     /**
+     * Zakázky, ke kterým byl doklad podle auditní stopy zařazený dřív (0 = bez zakázky). Řádek navazujícího
+     * zápisu s některou z nich minulo starší přeřazení; zakázka na řádku vlastní původ nemá.
+     * Starší záznamy o přijatých fakturách firmu nenesou; doklad firmě patří, jeho zápisy už jsou zamčené.
+     *
+     * @return array<int,true>
+     */
+    private function formerProjects(int $supplierId, string $sourceType, int $sourceId): array
+    {
+        $stmt = $this->db->pdo()->prepare("SELECT JSON_VALUE(payload, '$.from') AS project_from FROM activity_log
+            WHERE entity_type = ? AND entity_id = ? AND (supplier_id = ? OR supplier_id IS NULL) AND action = ?");
+        $stmt->execute([$sourceType, $sourceId, $supplierId, $sourceType . '.project_changed']);
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $from) $out[(int) $from] = true;
+        // Dosavadní zakázka dokladu: mění se až po přepsání řádků a ve stopě ještě není.
+        $table = self::PROJECT_DIMENSION_SOURCES[$sourceType];
+        $stmt = $this->db->pdo()->prepare("SELECT project_id FROM {$table} WHERE id = ? AND supplier_id = ?");
+        $stmt->execute([$sourceId, $supplierId]);
+        $out[(int) $stmt->fetchColumn()] = true;
+        return $out;
+    }
+
+    /**
      * Přepíše zakázku na řádcích JIŽ zaúčtovaného dokladu (issue #29).
      *
      * Zařazení dokladu k zakázce může přijít až po zaúčtování. Před uzavřením
      * knih se promítne i přes zámek účetního data. Uzavřené knihy ale uchovávají
      * dimenzované závěrkové a počáteční zůstatky, proto se jejich zakázka nemění.
      *
-     * Vědomé omezení: storna (`source_id` je u nich ZÁMĚRNĚ NULL, viz reverse()) se
-     * nepřerazítkují. Stornovaný doklad se k jiné zakázce nepřeřazuje — ruší se.
+     * Storna a opravné zápisy dvojic zdroj nemají (`source_id` je u nich ZÁMĚRNĚ NULL, viz reverse()),
+     * ale nesou zakázku řádků, které ruší nebo nahrazují. Přepíšou se s nimi stejně jako dimenze
+     * ({@see \MyInvoice\Service\Accounting\Dimension\LinkedEntryDimensions}), jinak by se dvojice po zakázce
+     * nevynulovala. Mění se v nich jen řádky se zakázkou, kterou doklad má nebo dřív měl ({@see formerProjects()}),
+     * ručně přiřazená jiná zůstane.
      *
      * @param 'invoice'|'purchase_invoice'|'cash' $sourceType
      * @return int počet přerazítkovaných řádků deníku
@@ -6277,17 +6302,25 @@ final class PostingService
             );
             $update = $this->db->pdo()->prepare('UPDATE journal_entry_lines SET project_id = ? WHERE supplier_id = ? AND id = ?');
             $changed = 0;
-            foreach ($entries as $entryId => $entry) {
+            $linked = (new \MyInvoice\Service\Accounting\Dimension\LinkedEntryDimensions($this->db))->correctionEntryIds($supplierId, array_keys($entries));
+            $replaced = $linked === [] ? [] : $this->formerProjects($supplierId, $sourceType, $sourceId);
+            foreach ($entries + $guard->lockEntries($supplierId, $linked) as $entryId => $entry) {
                 $find->execute([$supplierId, $entryId]);
                 foreach ($find->fetchAll(PDO::FETCH_ASSOC) as $line) {
                     $before = $line['project_id'] === null ? null : (int) $line['project_id'];
-                    if ($before === $projectId) {
+                    if ($before === $projectId || (!isset($entries[$entryId]) && !isset($replaced[$before ?? 0]))) {
                         continue;
                     }
-                    $guard->assertMutable($entry);
-                    (new \MyInvoice\Service\Property\Charges\Issuance\IssuanceUseGuard($this->db))->assertPostingLinesMutable($supplierId, [(int) $line['id']]);
-                    (new \MyInvoice\Service\Property\Payments\Workflow\PaymentMutationContext($this->db))->assertLinesMutable($supplierId, [(int) $line['id']]);
-                    (new \MyInvoice\Service\Accounting\Allocation\JointAllocationUseGuard($this->db))->assertLinesMutable($supplierId, [(int) $line['id']]);
+                    $replaced[$before ?? 0] = true;
+                    try {
+                        $guard->assertMutable($entry);
+                        (new \MyInvoice\Service\Property\Charges\Issuance\IssuanceUseGuard($this->db))->assertPostingLinesMutable($supplierId, [(int) $line['id']]);
+                        (new \MyInvoice\Service\Property\Payments\Workflow\PaymentMutationContext($this->db))->assertLinesMutable($supplierId, [(int) $line['id']]);
+                        (new \MyInvoice\Service\Accounting\Allocation\JointAllocationUseGuard($this->db))->assertLinesMutable($supplierId, [(int) $line['id']]);
+                    } catch (PostingException|\MyInvoice\Service\Accounting\Allocation\JointAllocationException|\MyInvoice\Service\Accounting\Dimension\DimensionException $e) {
+                        // Bránit může i protizápis nebo opravný zápis, který uživatel z dokladu nevidí.
+                        throw \MyInvoice\Service\Accounting\Dimension\DimensionException::from($e, $e->getMessage() . (str_contains($e->getMessage(), '#') ? '' : ' Zápis: #' . $entryId));
+                    }
                     $update->execute([$projectId, $supplierId, (int) $line['id']]);
                     $changed += $update->rowCount();
                 }
@@ -6312,7 +6345,7 @@ final class PostingService
      * @param list<int> $restoredEntries viz {@see DimensionStamper::restamp()}
      * @return array{lines:int, needs_repost:bool, account_change:bool, kept_empty:array<int,array<int,true>>}
      */
-    public function restampDimensions(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes = false, array $released = [], array $releaseDefaultLines = [], ?array $previousHeader = null, array $documentChange = [], ?array $restoredEmpty = null, array $restoredEntries = []): array
+    public function restampDimensions(int $supplierId, string $sourceType, int $sourceId, bool $keepLineTypes = false, array $released = [], array $releaseDefaultLines = [], ?array $previousHeader = null, array $documentChange = [], ?array $restoredEmpty = null, array $restoredEntries = [], bool $cancelledPair = false, ?array $previousDocument = null, bool $keepManual = false): array
     {
         return $this->dimensionStamper()->restamp(
             $supplierId,
@@ -6334,6 +6367,9 @@ final class PostingService
             $this->dimensionItemAmounts($supplierId, $sourceType, $sourceId),
             $restoredEmpty,
             $restoredEntries,
+            $cancelledPair,
+            $previousDocument,
+            $keepManual,
         );
     }
 

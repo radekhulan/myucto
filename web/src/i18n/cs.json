@@ -52561,8 +52561,13 @@
       "rollback_not_exact": "Doklad se od akce změnil, přesné vrácení není možné.",
       "not_editable": "Doklad nejde upravit.",
       "period_filed": "Období je podané.",
-      "journal_post_forbidden": "Chybí právo zaúčtovat změnu do deníku."
+      "journal_post_forbidden": "Chybí právo zaúčtovat změnu do deníku.",
+      "cancelled_pair_mismatch": "Protizápis stornovaného dokladu neodpovídá zápisu, dimenze upravte v účetním deníku",
+      "cancelled_document_repost": "Stornovaný doklad nejde přeúčtovat, změna by měnila účet nebo rozdělení řádků",
+      "pair_correction_mismatch": "Opravný zápis dvojice neodpovídá dvojici, dimenze upravte v účetním deníku",
+      "pair_correction_account": "Dimenze by na opravném zápisu dvojice změnila účet; ponechte dosavadní hodnotu"
     },
+    "reason_entries": "(zápisy {entries})",
     "rebook_hint": "Pro ručně vybrané doklady nebo zápisy použijte v seznamu Vydaných faktur, Přijatých faktur nebo v Účetním deníku nabídku „…“ a Hromadné akce.",
     "bank_link": "Bankovní pohyby podle filtru",
     "note": {

@@ -179,7 +179,7 @@ final class DimensionRuleService
         try {
             $this->check($supplierId, $sourceType, $lines, $entryDate, $previousLines, $keptEmpty);
         } catch (PostingException $e) {
-            throw new DimensionException($e->errorCode, $e->getMessage(), $e->httpStatus);
+            throw DimensionException::from($e);
         }
     }
 
@@ -245,6 +245,7 @@ final class DimensionRuleService
                 'account_code' => $v['account_code'],
                 'account_name' => $name,
                 'type_id' => $v['type_id'],
+                'line_id' => isset($line['id']) ? (int) $line['id'] : null,
                 'type_name' => $typeName,
                 'enforcement' => $v['enforcement'],
                 'message' => sprintf(

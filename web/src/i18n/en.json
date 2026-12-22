@@ -52561,8 +52561,13 @@
       "rollback_not_exact": "The document changed since the action, an exact rollback is not possible.",
       "not_editable": "The document cannot be edited.",
       "period_filed": "The period is filed.",
-      "journal_post_forbidden": "Missing permission to post the change to the journal."
+      "journal_post_forbidden": "Missing permission to post the change to the journal.",
+      "cancelled_pair_mismatch": "The reversal of the cancelled document does not match its entry; edit the dimensions in the general journal",
+      "cancelled_document_repost": "A cancelled document cannot be reposted; the change would alter the account or the split of lines",
+      "pair_correction_mismatch": "The correction entry of the pair does not match the pair; edit the dimensions in the general journal",
+      "pair_correction_account": "The dimension would change the account on the correction entry of the pair; keep the current value"
     },
+    "reason_entries": "(entries {entries})",
     "rebook_hint": "For manually selected documents or entries, use the \"…\" menu and Bulk actions in the Issued invoices, Received invoices or Accounting journal list.",
     "bank_link": "Bank transactions by filter",
     "note": {

@@ -188,12 +188,30 @@ export const BULK_REASON_CODES = [
   'reversed_instead', 'not_found', 'invalid_posting_rule', 'dimensions_disabled',
   'document_cancelled', 'rollback_not_supported', 'journal_period_not_open', 'calendar_not_deletable',
   'vat_period_filed', 'items_not_found', 'oss_item', 'vat_allocations', 'rollback_not_exact', 'not_editable',
-  'period_filed', 'journal_post_forbidden',
+  'period_filed', 'journal_post_forbidden', 'cancelled_pair_mismatch', 'cancelled_document_repost',
+  'pair_correction_mismatch', 'pair_correction_account',
 ] as const
 
-export function bulkReasonText(item: Pick<BulkItem, 'reason_code' | 'message'>, t: (key: string) => string): string {
+/** Důvody, jejichž zpráva serveru končí čísly zápisů, které změnu blokují (stornovaný pár, opravný zápis dvojice). */
+const ENTRY_REASON_CODES: readonly string[] = ['cancelled_pair_mismatch', 'cancelled_document_repost', 'pair_correction_mismatch', 'pair_correction_account']
+
+/** Čísla zápisů ze zprávy serveru: u stornovaného páru všechna, jinak jen z koncovky „Zápis: #N, #M“. */
+function reasonEntries(code: string, message: string): string[] | null {
+  if (ENTRY_REASON_CODES.includes(code)) return message.match(/#\d+/g)
+  const tail = message.match(/Zápis: (#\d+(?:, #\d+)*)\s*$/)
+  return tail ? tail[1].split(', ') : null
+}
+
+export function bulkReasonText(
+  item: Pick<BulkItem, 'reason_code' | 'message'>,
+  t: (key: string, params?: Record<string, unknown>) => string,
+): string {
   const code = item.reason_code
-  if (code && (BULK_REASON_CODES as readonly string[]).includes(code)) return t('bulk_actions.reason.' + code)
+  if (code && (BULK_REASON_CODES as readonly string[]).includes(code)) {
+    const text = t('bulk_actions.reason.' + code)
+    const entries = reasonEntries(code, item.message ?? '')
+    return entries ? `${text} ${t('bulk_actions.reason_entries', { entries: entries.join(', ') })}` : text
+  }
   const own = noteSymbolReasonText(item, t)
   if (own) return own
   return item.message || code || '—'

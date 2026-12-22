@@ -109,7 +109,7 @@ final class SetPurchaseInvoiceProjectAction
                 return $updated;
             });
         } catch (DimensionException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
         }
 
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);
@@ -121,7 +121,7 @@ final class SetPurchaseInvoiceProjectAction
             'from'                 => $before,
             'to'                   => $projectId,
             'journal_lines_updated' => $restamped,
-        ], $ip, $request->getHeaderLine('User-Agent'));
+        ], $ip, $request->getHeaderLine('User-Agent'), $supplierId);
 
         return Json::ok($response, $this->repo->find($id, $supplierId));
     }

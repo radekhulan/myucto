@@ -1981,6 +1981,166 @@ final class DimensionPostingGroupTest extends TestCase
         self::assertSame([$this->centerType => $a], $this->assignments->documentDimensions($this->supplierId, 'purchase_invoice', $doc)['header']);
     }
 
+    /** @return array<string,array{0:string,1:bool}> */
+    public static function cancelledGroups(): array
+    {
+        return [
+            'přijatá, první zápis přímý' => ['purchase_invoice', true], 'přijatá, jen vlastněné zápisy' => ['purchase_invoice', false],
+            'vydaná, první zápis přímý' => ['invoice', true], 'vydaná, jen vlastněné zápisy' => ['invoice', false],
+        ];
+    }
+
+    /** Stornovaný doklad se skupinou zápisů: dimenze dostane každý zápis skupiny i jeho protizápis. */
+    #[DataProvider('cancelledGroups')]
+    public function testCancelledGroupCarriesDimensionsToEveryPair(string $type, bool $direct): void
+    {
+        $a = $this->value($this->projectType, 'CG-A');
+        $b = $this->value($this->projectType, 'CG-B');
+        $legacy = $this->value($this->centerType, 'CG-L');
+        [$doc, $entries] = $this->group($type, $direct);
+        $this->stampLines($entries[1], [$this->centerType => $legacy]);
+        $reversals = $this->cancelGroup($type, $doc);
+        self::assertSame($entries, array_keys($reversals));
+
+        foreach ([$a, $b] as $value) {
+            $preview = $this->dimensions->previewDocument($this->supplierId, $type, $doc, [$this->projectType => $value], null);
+            $saved = $this->dimensions->saveDocument($this->supplierId, $type, $doc, [$this->projectType => $value], null);
+            self::assertSame(8, $saved['restamp']['lines']);
+            self::assertCount(8, $preview['lines']);
+            foreach ($reversals as $entry => $reversal) {
+                $expected = [$this->projectType => $value] + ($entry === $entries[1] ? [$this->centerType => $legacy] : []);
+                foreach ([$entry, $reversal] as $id) foreach ($this->dims($id) as $dims) self::assertEquals($expected, $dims, 'Zápis #' . $id);
+            }
+        }
+        $this->dimensions->saveDocument($this->supplierId, $type, $doc, [], null);
+        foreach ($reversals as $entry => $reversal) {
+            foreach ([$entry, $reversal] as $id) foreach ($this->dims($id) as $dims) self::assertSame($entry === $entries[1] ? [$this->centerType => $legacy] : [], $dims);
+        }
+    }
+
+    /** Hromadná akce nad stornovanou skupinou: snímek nese všechny zápisy a vrácení je obnoví přesně. */
+    public function testBulkActionOnCancelledGroupIsRestoredExactly(): void
+    {
+        $a = $this->value($this->projectType, 'CB-A');
+        $legacy = $this->value($this->projectType, 'CB-L');
+        [$doc, $entries] = $this->group('purchase_invoice', false);
+        $this->stampLines($entries[1], [$this->projectType => $legacy]);
+        $reversals = $this->cancelGroup('purchase_invoice', $doc);
+        $all = [...$entries, ...array_values($reversals)];
+        $before = array_map($this->dims(...), $all);
+        $change = [['type_id' => $this->projectType, 'mode' => 'set', 'value_id' => $a]];
+
+        $dry = $this->dimensions->bulkPatchDocument($this->supplierId, 'purchase_invoice', $doc, $change, 'document', true);
+        self::assertCount(8, array_filter($dry['after'], static fn (array $r): bool => $r['kind'] === 'line'));
+        $done = $this->dimensions->bulkPatchDocument($this->supplierId, 'purchase_invoice', $doc, $change, 'document', false, $dry['fingerprint_before']);
+        self::assertSame($dry['fingerprint_after'], $done['fingerprint_after']);
+        $this->dimensions->bulkRestoreDocument($this->supplierId, 'purchase_invoice', $doc, $done['before'], $done['fingerprint_after']);
+
+        self::assertSame($before, array_map($this->dims(...), $all));
+    }
+
+    /** Účtotvorná dimenze by na stornované skupině chtěla jiný účet: uložení se odmítne celé. */
+    public function testCancelledGroupRefusesAccountChange(): void
+    {
+        $driving = $this->drivingValue('CGD', '501.901');
+        [$doc, $entries] = $this->group('purchase_invoice', false);
+        $this->cancelGroup('purchase_invoice', $doc);
+
+        try {
+            $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->centerType => $driving], null);
+            self::fail('Stornovaný doklad přeúčtovat nejde.');
+        } catch (DimensionException $e) {
+            self::assertSame('cancelled_document_repost', $e->errorCode);
+            self::assertStringContainsString('#' . $entries[1], $e->getMessage());
+            self::assertStringNotContainsString('v účetním deníku', $e->getMessage(), 'Deník by stejnou hodnotu odmítl taky.');
+        }
+        foreach ($entries as $entry) foreach ($this->dims($entry) as $dims) self::assertSame([], $dims);
+    }
+
+    /** Brání-li jediný protizápis skupiny, hláška jmenuje jen jeho pár. */
+    public function testRefusalOfCancelledGroupNamesOnlyBlockingPair(): void
+    {
+        $a = $this->value($this->projectType, 'ONE');
+        [$doc, $entries] = $this->group('purchase_invoice', false);
+        $next = $this->periods->create($this->supplierId, self::YEAR + 1, (self::YEAR + 1) . '-01-01', (self::YEAR + 1) . '-12-31');
+        $first = $this->posting->reverse($this->supplierId, $entries[0], ['user_id' => $this->userId, 'posted_by' => $this->userId]);
+        $second = $this->posting->reverse($this->supplierId, $entries[1], ['user_id' => $this->userId, 'posted_by' => $this->userId, 'entry_date' => (self::YEAR + 1) . '-01-10']);
+        $this->db->pdo()->exec("UPDATE purchase_invoices SET status = 'cancelled' WHERE id = {$doc}");
+        $this->periods->setStatus($next, $this->supplierId, 'closed');
+
+        try {
+            $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->projectType => $a], null);
+            self::fail('Protizápis leží v uzavřeném období.');
+        } catch (DimensionException $e) {
+            self::assertSame(409, $e->httpStatus);
+            self::assertStringEndsWith('Zápis: #' . $entries[1] . ', #' . $second, $e->getMessage());
+            self::assertStringNotContainsString('#' . $first, $e->getMessage());
+        }
+    }
+
+    /** Storno dvojic vlastněného zápisu bez nové dvojice nese dimenze dokladu jako zápis sám. */
+    public function testReversedPairsOfOwnedEntryFollowDocument(): void
+    {
+        $a = $this->value($this->projectType, 'RP-A');
+        $doc = $this->purchase('RP-' . uniqid(), [[1_000.00, 0.00]]);
+        $entry = $this->posting->postDocument($this->supplierId, 'manual', null, self::lines([
+            ['518', 'debit', 400.0], ['321', 'credit', 400.0], ['518', 'debit', 350.0], ['321', 'credit', 350.0], ['518', 'debit', 250.0], ['321', 'credit', 250.0],
+        ]), ['entry_date' => self::YEAR . '-06-15', 'posted_by' => $this->userId]);
+        $this->db->pdo()->prepare('UPDATE journal_entry_lines SET pair_no = FLOOR(line_no / 2) + 1 WHERE supplier_id = ? AND entry_id = ?')->execute([$this->supplierId, $entry]);
+        (new DocumentPostingGroup($this->db))->attach($this->supplierId, 'purchase_invoice', $doc, [$entry]);
+        $reversal = $this->service(\MyInvoice\Service\Accounting\Pair\JournalPairCorrectionService::class)
+            ->reversePairs($this->supplierId, $entry, [2, 3], ['user_id' => $this->userId, 'posted_by' => $this->userId]);
+
+        $saved = $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $doc, [$this->projectType => $a], null);
+
+        self::assertSame(10, $saved['restamp']['lines']);
+        foreach ([$entry, $reversal] as $id) foreach ($this->dims($id) as $dims) self::assertSame([$this->projectType => $a], $dims);
+    }
+
+    /** @return array<string,array{0:bool}> */
+    public static function olderSnapshots(): array
+    {
+        return ['jen přímé zápisy' => [false], 'i vlastněné zápisy' => [true]];
+    }
+
+    /** Akci z doby, kdy snímek nenesl opravné zápisy (nebo ani vlastněné zápisy skupiny), jde vrátit. */
+    #[DataProvider('olderSnapshots')]
+    public function testOlderSnapshotShapesOfGroupWithCorrectionAreRestorable(bool $withOwned): void
+    {
+        $a = $this->value($this->projectType, 'OS-A');
+        [$doc, $entries] = $this->group('purchase_invoice', true);
+        $entries[1] = $this->posting->postDocument($this->supplierId, 'manual', null, self::lines([
+            ['518', 'debit', 400.0], ['321', 'credit', 400.0], ['518', 'debit', 350.0], ['321', 'credit', 350.0],
+        ]), ['entry_date' => self::YEAR . '-06-15', 'posted_by' => $this->userId]);
+        (new DocumentPostingGroup($this->db))->attach($this->supplierId, 'purchase_invoice', $doc, [$entries[1]]);
+        $this->db->pdo()->prepare('UPDATE journal_entry_lines SET pair_no = FLOOR(line_no / 2) + 1 WHERE supplier_id = ? AND entry_id = ?')->execute([$this->supplierId, $entries[1]]);
+        $reversal = $this->service(\MyInvoice\Service\Accounting\Pair\JournalPairCorrectionService::class)
+            ->reversePairs($this->supplierId, $entries[1], [1], ['user_id' => $this->userId, 'posted_by' => $this->userId]);
+        $change = [['type_id' => $this->projectType, 'mode' => 'set', 'value_id' => $a]];
+        $done = $this->dimensions->bulkPatchDocument($this->supplierId, 'purchase_invoice', $doc, $change, 'document', false);
+        $owned = array_filter(array_keys((new DocumentPostingGroup($this->db))->sourceEntries($this->supplierId, 'purchase_invoice', $doc, liveOnly: true)), static fn (int $id): bool => $id !== $entries[0]);
+        $known = array_keys($this->linesOf($entries[0]));
+        foreach ($withOwned ? $owned : [] as $id) array_push($known, ...array_keys($this->linesOf($id)));
+        $older = static fn (array $rows): array => array_values(array_filter($rows, static fn (array $r): bool => $r['kind'] !== 'line' || in_array($r['line_id'], $known, true)));
+        self::assertNotCount(count($done['after']), $older($done['after']));
+
+        $this->dimensions->bulkRestoreDocument($this->supplierId, 'purchase_invoice', $doc, $older($done['before']), DimensionService::snapshotFingerprint($older($done['after'])));
+
+        self::assertSame([], $this->assignments->documentDimensions($this->supplierId, 'purchase_invoice', $doc)['header']);
+        foreach ($this->dims($entries[0]) as $dims) self::assertSame([], $dims);
+        self::assertSame(array_slice(array_values($this->dims($entries[1])), 0, 2), array_values($this->dims($reversal)), 'Storno dvojice nese totéž co dvojice.');
+        if ($withOwned) foreach ([$entries[1], $reversal] as $id) foreach ($this->dims($id) as $dims) self::assertSame([], $dims);
+    }
+
+    /** Zruší doklad a stornuje všechny jeho zápisy. @return array<int,int> zápis => protizápis */
+    private function cancelGroup(string $type, int $doc): array
+    {
+        $reversals = $this->posting->reverseDocument($this->supplierId, $type, $doc, ['user_id' => $this->userId, 'posted_by' => $this->userId]);
+        ksort($reversals);
+        $this->db->pdo()->exec('UPDATE ' . ($type === 'invoice' ? 'invoices' : 'purchase_invoices') . " SET status = 'cancelled' WHERE id = {$doc}");
+        return $reversals;
+    }
+
     /** @return array<string,array{0:string}> */
     public static function documentTypes(): array
     {

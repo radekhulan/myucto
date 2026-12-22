@@ -242,6 +242,7 @@ Podrobnosti v [§ 114.11.10](#1141110-pravidla-dimenzi-podle-uctu).
 | Doklad v cizí měně se vždy schvaluje | Doklad nemá kurz, nejde ocenit a limit se neuplatní | Doplňte kurz |
 | Odkaz ke schválení nefunguje | Platí 14 dní a jen pro jedno rozhodnutí, nová připomínka vydá nový odkaz | Použijte nejnovější e-mail nebo `Nákup → Ke schválení` |
 | Zaúčtování skončilo chybou s názvem účtu produktu | Účet produktu zmizel z rozvrhu nebo se deaktivoval | Opravte účet na kartě produktu nebo ho znovu aktivujte |
+| Změna dimenzí stornovaného dokladu je odmítnutá | Zápis nebo protizápis leží v uzavřeném období, protizápis neodpovídá zápisu, nebo by změna vyžadovala přeúčtování | Hláška uvádí čísla zápisů. U neshody protizápisu a u rozdělení řádků upravte dimenze na řádcích obou zápisů v účetním deníku, uzavřené období nejdřív znovu otevřete. Účtotvorná dimenze, která by změnila účet, u stornovaného dokladu změnit nejde |
 | Změna dimenze v uzavřeném období je odmítnutá | Dimenzované závěrkové a počáteční zůstatky musí navazovat | Nejprve znovu otevřete účetní knihy v průvodci uzávěrkou; ochrana platí i pro řádky deníku a podíly rozpadů |
 | Rozvaha po dimenzi nesedí | Hodnotu nenesou obě strany zápisů, například úhrada v bance bez projektu | Doplňte dimenzi na bankovní pohyb |
 | Výkaz 504 nebo zaúčtování hlásí chybějící Činnost | Firma nemá systémové dimenze nebo řádek Činnost nemá | Založte systémové dimenze a u středisek nastavte **Činnost (Rámec 504)**, viz [Založení systémových dimenzí](#zalozeni-systemovych-dimenzi-a-cinnost-odvozena-ze-strediska) |
@@ -388,10 +389,53 @@ hned, pokud neleží v uzavřeném období. V uzavřeném období se změna odm�
 - Změna dimenzí už zaúčtovaného dokladu se promítne do jeho řádků deníku. Řádky
   se přitom nedělí: když by rozdělení bylo potřeba (položky nově nesou různé
   hodnoty), aplikace upozorní, že doklad je potřeba **přeúčtovat**.
+- Dvojici zápisu, kterou přeúčtoval opravný zápis (přeúčtování dvojice v uzavřeném
+  nebo podaném období), změna dimenzí dokladu promítne i do opravného zápisu:
+  do zrcadla dvojice i do nové dvojice, takže se původní dvojice po dimenzi
+  vynuluje a nová nese dimenze dokladu. Stejně se promítne do dalších oprav
+  a do storna opravného zápisu i protizápisu. Leží-li opravný zápis v uzavřeném
+  období, neodpovídá-li dvojici (ručně upravený), nebo by účtotvorná dimenze na
+  řádku nové dvojice změnila analytický účet, uložení se odmítne celé a hláška
+  uvede čísla zápisů.
+- Opravný zápis, který nese starší hodnotu dokladu, dorovná i uložení dokladu beze
+  změny. Uložení to nikdy nezablokuje: zápis v uzavřeném období, ručně upravený
+  zápis a hodnota, kterou jste upravili v deníku nebo o které rozhodl jiný modul,
+  zůstanou, jak jsou.
+- Změna zakázky zaúčtovaného dokladu se do protizápisu a opravných zápisů promítne
+  taky; řádek, kterému jste v deníku dali jinou zakázku, si ji nechá.
+- Stornovaný doklad (vydaná a přijatá faktura, pokladní doklad, ostatní pohledávka
+  či závazek) nemá živý zápis. Změna jeho dimenzí se promítne do stornovaného
+  zápisu i do jeho protizápisu stejnými pravidly jako u živého zápisu, takže se
+  pár po dimenzi dál vynuluje. Platí to i pro převzatý doklad účtovaný po řádcích,
+  který má zápisů víc. Typ, který doklad neurčuje (například převzatý
+  z jiného programu), na řádcích páru zůstane. Řádek, který nejde přiřadit jedné
+  položce, dostane jen hodnoty společné všem položkám svého účtu; ve kterých se
+  položky liší, ty mu zůstanou, jak byly. I prázdné: nedoplní je hlavička dokladu,
+  výchozí hodnota pravidla ani činnost odvozená ze střediska. Povinná dimenze, která
+  na řádku chyběla už před uložením (například činnost podle vyhlášky 504), změně
+  jiného typu nebrání a vrácení hromadné akce ji nechá prázdnou. Odebrat z řádku
+  povinnou systémovou dimenzi, kterou má, nejde; dimenzi povinnou podle pravidla firmy
+  neodebere hromadná akce ani úprava v deníku. Řádky položek, které měly dosud stejné dimenze, se rozliší
+  podle částky. Nemá-li změněná položka na zápisu svůj
+  řádek (například jste ho v deníku přesunuli na jinou zakázku), uložení se
+  odmítne: srovnejte nejdřív řádky obou zápisů v deníku. Leží-li kterýkoli zápis páru
+  v uzavřeném období, neodpovídá-li protizápis zápisu (ručně upravené storno),
+  nebo by změna vyžadovala přeúčtování, uložení se odmítne celé a doklad se
+  nezmění; dimenze pak upravte přímo na řádcích obou zápisů v účetním deníku
+  (kromě účtotvorné dimenze, která by na řádku změnila účet, tu odmítne i deník).
+  U přeúčtovaného dokladu se mění jen jeho živý zápis, starší stornovaný pár
+  zůstává beze změny. Doklad, jehož zápis se jen stornoval a čeká na nové
+  zaúčtování (například bankovní pohyb nebo karta majetku po stornu zápisu
+  v deníku), dostane nové dimenze až novým zápisem. Dvojici, kterou před stornem
+  dokladu přeúčtoval opravný zápis, protizápis nenese: její řádky se na zápisu
+  mění jako u živého dokladu. Dimenzi, kterou
+  jste v deníku ručně upravili na jednom nebo obou zápisech páru, změní uložení
+  dokladu jen tehdy, když mění stejný typ na stejném řádku zápisu.
 
 U řádků zápisu lze dimenze upravit i ručně v rozbaleném zápisu deníku tlačítkem
-**Upravit dimenze**. U zápisu z dokladu platí doklad: další změna dimenzí dokladu
-ruční úpravu řádků přepíše.
+**Upravit dimenze**. U živého zápisu z dokladu platí doklad: další změna dimenzí dokladu
+ruční úpravu řádků přepíše. Na zápisech stornovaného dokladu a na opravných zápisech
+ji přepíše jen změna stejného typu.
 
 ### 114.11.4 Účetní deník
 

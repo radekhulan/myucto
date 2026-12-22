@@ -779,6 +779,11 @@ final class ErrorCatalog
         'Systémové dimenze patří jen k účetnictví podle vyhlášky 504. Firma k dnešnímu dni účtuje v jiném rámci.' => 'System dimensions belong to Decree 504 bookkeeping only. As of today the company keeps its books under another framework.',
         'Žádná hodnota dimenze nemá nastavenou odvozenou činnost. Nastavte ji u hodnot střediska ve Firma → Dimenze (pole Činnost (Rámec 504)).' => 'No dimension value has a derived activity. Set it on cost centre values in Company → Dimensions (the Activity (Framework 504) field).',
         'target_value_id musí být id hodnoty Činnosti nebo null.' => 'target_value_id must be the id of an Activity value or null.',
+        \MyInvoice\Service\Accounting\Dimension\CancelledDocumentPair::MISMATCH_MESSAGE => 'The reversing entry of the cancelled document does not match its entry (the lines differ in account or amount, e.g. an edited reversal), so the document dimensions cannot be carried into it. Edit the dimensions directly on the lines of both entries in the general journal. Entry and reversal: ',
+        \MyInvoice\Service\Accounting\Dimension\CancelledDocumentPair::CORRECTION_MISMATCH_MESSAGE => 'The correction entry of the pair does not match the pair it reposted (the lines differ in account, amount or side, e.g. an edited correction entry), so the document dimensions cannot be applied to it. Edit the dimensions directly on the lines of both entries in the general journal. Entry and correction entry: ',
+        \MyInvoice\Service\Accounting\Dimension\CancelledDocumentPair::CORRECTION_ACCOUNT_MESSAGE => 'The new document dimensions would change the analytical account on a line of a linked entry (correction entry of a pair or its reversal; account-driving dimension). Keep the current value of this dimension. Entry and linked entry: ',
+        \MyInvoice\Service\Accounting\Dimension\CancelledDocumentPair::REPOST_MESSAGE => 'The document is cancelled and the new item dimensions would require splitting the lines of its entry. A cancelled entry cannot be reposted: keep the current value, or edit the dimensions directly on the lines of the entry and its reversal in the general journal. Entry: ',
+        \MyInvoice\Service\Accounting\Dimension\CancelledDocumentPair::REPOST_ACCOUNT_MESSAGE => 'The document is cancelled and the new dimensions would change the analytical account of its entry (account-driving dimension). A cancelled entry cannot be reposted, keep the current value of this dimension. Entry: ',
     ];
 
     /**
@@ -797,6 +802,11 @@ final class ErrorCatalog
             if (str_ends_with($key, ': ') && str_starts_with($cs, $key)) {
                 return $en . substr($cs, strlen($key));
             }
+        }
+        // Hláška, ke které služba doplnila čísla dotčených účetních zápisů („… Zápis: #10, #11")
+        if (preg_match('/^(.+) Zápis: (#\d+(?:, #\d+)*)$/Du', $cs, $m) === 1) {
+            $base = self::lookup($m[1], $locale);
+            return $base === $m[1] ? $cs : $base . ' Entry: ' . $m[2];
         }
         return $cs;
     }

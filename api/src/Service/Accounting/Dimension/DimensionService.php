@@ -568,10 +568,10 @@ final class DimensionService
             // Náhled ukáže i zápisy, které dimenze dokladu přebírají (úhrady, zápočty, karty).
             $result['lines'] = [];
             $sources = $this->postingSources($supplierId, $docType, $docId);
-            foreach ($this->cascadeSources($supplierId, $docType, $docId) as [$sourceType, $sourceId]) {
-                $sources[] = [$sourceType, $sourceId];
-            }
             foreach ($sources as [$sourceType, $sourceId]) {
+                array_push($result['lines'], ...$this->postedLines($supplierId, $sourceType, $sourceId, $this->cancelledPairEntryIds($supplierId, $docType, $docId, $sourceType)));
+            }
+            foreach ($this->cascadeSources($supplierId, $docType, $docId) as [$sourceType, $sourceId]) {
                 array_push($result['lines'], ...$this->postedLines($supplierId, $sourceType, $sourceId));
             }
             unset($result['kept_empty']);
@@ -595,13 +595,13 @@ final class DimensionService
      * @param list<int> $dropHeaderSplitTypes
      * @param list<int> $dropItemSplitTypes
      * @param list<int> $allowIds
-     * @param array<int,array<int,true>>|null $restoredEmpty vrácení hromadné akce nad převzatým dokladem ({@see DimensionStamper::restamp()}): vlastní řádky
-     *     dokladu se nepřerazítkují, vrátí je snímek
+     * @param array<int,array<int,true>>|null $restoredEmpty vrácení hromadné akce nad převzatým nebo stornovaným dokladem
+     *     ({@see DimensionStamper::restamp()}): řádek úhrady => typy, které mu smějí chybět. null = běžné uložení i vrácení na dokladu z MyÚčta
      * @param list<int> $restoredEntries zápisy, kterým hodnoty vrátí snímek hromadné akce ({@see DimensionStamper::restamp()})
      * @param list<int> $fillTypes typy, které se jen doplňují: převzatý řádek s vlastní hodnotou si ji ponechá
      * @return array{header:array<int,int>, items:array<int,array<int,int>>, splits:array<int,array<int,list<array{value_id:int, share:float}>>>, restamp:array{lines:int,needs_repost:bool,account_change:bool,locked:bool}, changed:bool, kept_empty:array<int,array<int,true>>}
      */
-    private function applyDocument(int $supplierId, string $docType, int $docId, array|\Closure $header, array|\Closure|null $items, ?array $splits = null, array $dropHeaderSplitTypes = [], array $dropItemSplitTypes = [], array $allowIds = [], array $fillTypes = [], ?array $restoredEmpty = null, array $restoredEntries = []): array
+    private function applyDocument(int $supplierId, string $docType, int $docId, array|\Closure $header, array|\Closure|null $items, ?array $splits = null, array $dropHeaderSplitTypes = [], array $dropItemSplitTypes = [], array $allowIds = [], array $fillTypes = [], ?array $restoredEmpty = null, array $restoredEntries = [], bool $keepManual = false): array
     {
         $guard = new DimensionPeriodGuard($this->db);
         (new \MyInvoice\Service\Property\Charges\Issuance\IssuanceUseGuard($this->db))->lockClaims($supplierId);
@@ -673,9 +673,13 @@ final class DimensionService
         $prospective = DocumentDimensionContext::identify(self::documentAssignmentLines($normHeader, $normItems, $normSplits, $itemNos), $context, $normHeader, $normItems, $normSplits);
         $previous = DocumentDimensionContext::identify(self::documentAssignmentLines($current['header'], $current['items'], $currentSplits, $itemNos), $context, $current['header'], $current['items'], $currentSplits);
         $sourceKeys = array_fill_keys(array_map(static fn (array $source): string => $source[0] . ':' . $source[1], $sources), true);
+        // Stornovaný doklad: dimenze se promítnou do jeho stornovaného páru ({@see CancelledDocumentPair}).
+        $cancelled = (new CancelledDocumentPair($this->db))->isCancelled($supplierId, $docType, $docId, true);
+        $own = array_filter($lockedEntries, static fn (array $entry): bool => isset($sourceKeys[$entry['posting_source']]));
+        $pairs = $cancelled ? CancelledDocumentPair::select($own) : [];
         $dates = [];
-        foreach ($lockedEntries as $entry) {
-            if ($entry['reversed_by'] === null && isset($sourceKeys[$entry['posting_source']])) $dates[(string) $entry['entry_date']] = (string) $entry['entry_date'];
+        foreach ($own as $entryId => $entry) {
+            if ($entry['reversed_by'] === null || isset($pairs[$entryId])) $dates[(string) $entry['entry_date']] = (string) $entry['entry_date'];
         }
         if ($dates === []) $dates = [$context['date']];
         $changed = $normHeader != $current['header'] || $normItems != $current['items'] || $normSplits != $currentSplits;
@@ -685,10 +689,17 @@ final class DimensionService
                 (new \MyInvoice\Service\Property\Payments\Workflow\PaymentMutationContext($this->db))->assertSourcesMutable($supplierId, [...$sources, ...$cascade]);
                 (new JointAllocationUseGuard($this->db))->assertSourcesMutable($supplierId, [...$sources, ...$cascade]);
                 // Vrácení hromadné akce nepřiřazuje nově: hodnotu uzavřenou až po akci doklad nesl už před ní.
-                foreach ($dates as $date) (new SystemDimensionWritePolicy($this->db))->assertDocumentAssignments($supplierId, $prospective, $date, $restoredEmpty !== null ? $prospective : $previous);
+                foreach ($dates as $date) {
+                    try {
+                        (new SystemDimensionWritePolicy($this->db))->assertDocumentAssignments($supplierId, $prospective, $date, $restoredEmpty !== null ? $prospective : $previous);
+                    } catch (PostingException|DimensionException $e) {
+                        $blocked = array_filter($pairs, static fn (int $entryId): bool => (string) $own[$entryId]['entry_date'] === $date, ARRAY_FILTER_USE_KEY);
+                        throw $blocked === [] ? $e : DimensionException::from($e, self::withEntryNumbers($e->getMessage(), self::pairIds($blocked)));
+                    }
+                }
             }
         } catch (PostingException|JointAllocationException $e) {
-            throw new DimensionException($e->errorCode, $e->getMessage(), $e->httpStatus);
+            throw DimensionException::from($e, self::withEntryNumbers($e->getMessage(), !$cancelled ? [] : $this->refusingEntries($supplierId, $pairs, array_keys($lockedEntries))));
         }
         $ref = 'document:' . $docType . ':' . $docId . ':';
         $itemOrigins = [];
@@ -712,21 +723,63 @@ final class DimensionService
         // Doplnění prázdných údajů je taky změna, ale hodnotu, kterou řádek už nese, nepřepíše.
         $documentChange = self::documentChange([0 => $current['header']] + $current['items'], $currentSplits, [0 => $normHeader] + $normItems, $normSplits);
         foreach (array_intersect(array_keys($documentChange), $fillTypes) as $typeId) $documentChange[$typeId] = ['before' => [], 'after' => []] + $documentChange[$typeId];
+        // Stornovaný pár zachovává typy, které doklad neurčuje ({@see DimensionStamper::restamp()}); uvolní se
+        // proto i hodnoty a rozpady položek, jinak by odebraná dimenze položky na páru zůstala (živá faktura
+        // dostává celou sadu dokladu a o ni přijde).
+        // Typ může mít na dokladu hodnotu i rozpad (hlavička a položky), uvolňuje se obojí. Typ, který uložení
+        // nezměnilo, se neuvolňuje: hodnota, kterou na řádek doplnil uživatel, zůstane.
+        $releasedPair = array_map(static fn (?int $valueId): array => [$valueId], $released);
+        foreach ($current['items'] as $dims) {
+            foreach ($dims as $typeId => $valueId) $releasedPair[$typeId][] = (int) $valueId;
+        }
+        foreach ($current['header'] as $typeId => $valueId) $releasedPair[$typeId][] = (int) $valueId;
+        foreach ($currentSplits as $byType) {
+            foreach (array_keys($byType) as $typeId) $releasedPair[$typeId][] = null;
+        }
+        $releasedPair = array_intersect_key($releasedPair, $documentChange);
         $restamp = ['lines' => 0, 'needs_repost' => false, 'account_change' => false, 'locked' => false];
         $keptEmpty = [];
-        foreach ($restoredEmpty !== null ? [] : $sources as [$source, $sourceId]) {
+        foreach ($sources as [$source, $sourceId]) {
             $previousHeader = in_array($docType, ['invoice', 'purchase_invoice'], true) && $source === $docType
                 && $sourceId === $docId && $normItems == $current['items'] && $normSplits == $currentSplits
                 ? $current['header'] : null;
-            $one = $this->posting->restampDimensions($supplierId, $source, $sourceId, false, $released, previousHeader: $previousHeader, documentChange: $documentChange, restoredEntries: $restoredEntries);
+            try {
+                $one = $this->posting->restampDimensions($supplierId, $source, $sourceId, false, $cancelled ? $releasedPair : $released, previousHeader: $previousHeader, documentChange: $documentChange, restoredEntries: $restoredEntries, cancelledPair: $cancelled, keepManual: $keepManual,
+                    previousDocument: self::previousDocument([0 => $current['header']] + $current['items'], $currentSplits));
+            } catch (PostingException|JointAllocationException|DimensionException $e) {
+                // Protizápis nemá source_id, předkontroly dokladu výše ho nevidí; jeho zámky (systémové
+                // dimenze v roce protizápisu, moduly vlastnící řádky v replaceLineDimensions) proto odmítají
+                // až tady. Odmítnutí s kódem a hláškou jako u dokladu, ať ho hromadná akce přeskočí;
+                // hláška bez čísla zápisu dostane čísla páru (protizápis z detailu dokladu nenajdete).
+                if (!$cancelled) throw $e;
+                throw DimensionException::from($e, self::withEntryNumbers($e->getMessage(), self::pairIds($pairs)));
+            }
             $keptEmpty += $one['kept_empty'];
             $restamp['lines'] += $one['lines'];
             $restamp['needs_repost'] = $restamp['needs_repost'] || $one['needs_repost'];
             $restamp['account_change'] = $restamp['account_change'] || !empty($one['account_change']);
             $restamp['locked'] = $restamp['locked'] || $this->postedOutsideOpenPeriod($supplierId, $source, $sourceId);
         }
+        // Úhrady a zápočty přebírají hlavičku dokladu, hodnoty položek se jich netýkají; karta majetku má dimenze položky.
+        $headerChange = self::documentChange([0 => $current['header']], array_intersect_key($currentSplits, [0 => true]), [0 => $normHeader], array_intersect_key($normSplits, [0 => true]));
+        // Karta neví, ze které položky vznikla: stav „nic“ změněné položky se proto uvádí mezi hodnotami před změnou.
+        $assetChange = $documentChange;
+        foreach ($assetChange as $typeId => $change) {
+            $had = static fn (int $no): bool => isset($current['header'][$typeId]) || isset($currentSplits[0][$typeId]) || isset($current['items'][$no][$typeId]) || isset($currentSplits[$no][$typeId]);
+            $gained = array_filter([0 => $normHeader] + $normItems + $normSplits, static fn (array $byType, int $no): bool
+                => (isset($byType[$typeId]) || isset($normSplits[$no][$typeId])) && !$had($no), ARRAY_FILTER_USE_BOTH);
+            if ($change['before'] !== [] && $gained !== []) $assetChange[$typeId]['before'][] = 0;
+        }
         foreach ($cascade as [$source, $sourceId, $keep]) {
-            $one = $this->posting->restampDimensions($supplierId, $source, $sourceId, $keep, $keep ? $released : [], restoredEmpty: $restoredEmpty, restoredEntries: $restoredEntries);
+            try {
+                $one = $this->posting->restampDimensions($supplierId, $source, $sourceId, $keep, $keep ? $released : [],
+                    documentChange: in_array($source, ['bank', 'cash', 'settlement', 'offset'], true) ? $headerChange : $assetChange, restoredEmpty: $restoredEmpty, restoredEntries: $restoredEntries);
+            } catch (PostingException|JointAllocationException|DimensionException $e) {
+                if (!$cancelled) throw $e;
+                $paid = array_keys(array_filter($lockedEntries, static fn (array $entry): bool => $entry['posting_source'] === $source . ':' . $sourceId && $entry['reversed_by'] === null));
+                throw DimensionException::from($e, self::withEntryNumbers($e->getMessage(), $paid));
+            }
+            $keptEmpty += $one['kept_empty'];
             $restamp['lines'] += $one['lines'];
             // Účtotvorná dimenze i v kaskádě: zápis úhrady / zápočtu, jehož řádek by změnil
             // analytiku, se nepřerazítkoval — doklad (a jeho úhrada) potřebuje přeúčtovat.
@@ -747,6 +800,62 @@ final class DimensionService
             'changed' => $changed,
             'kept_empty' => $keptEmpty,
         ];
+    }
+
+    /**
+     * Zápisy, které odmítla předkontrola dokladu: stornovaný pár, nebo zápis úhrady, jehož řádky vlastní jiný modul.
+     *
+     * @param array<int,int> $pairs originál => protizápis
+     * @param list<int> $entryIds zápisy dokladu a jeho úhrad
+     * @return list<int> není-li poznat, všechny páry
+     */
+    private function refusingEntries(int $supplierId, array $pairs, array $entryIds): array
+    {
+        foreach (array_unique([...array_keys($pairs), ...$entryIds]) as $entryId) {
+            try {
+                (new \MyInvoice\Service\Property\Charges\Issuance\IssuanceUseGuard($this->db))->assertPostingEntriesMutable($supplierId, [$entryId]);
+                (new \MyInvoice\Service\Property\Payments\Workflow\PaymentMutationContext($this->db))->assertEntriesMutable($supplierId, [$entryId]);
+                (new JointAllocationUseGuard($this->db))->assertEntriesMutable($supplierId, [$entryId]);
+            } catch (PostingException|JointAllocationException) {
+                return isset($pairs[$entryId]) ? [$entryId, $pairs[$entryId]] : [$entryId];
+            }
+        }
+        return self::pairIds($pairs);
+    }
+
+    /**
+     * @param array<int,int> $pairs originál => protizápis
+     * @return list<int>
+     */
+    private static function pairIds(array $pairs): array
+    {
+        $ids = [];
+        foreach ($pairs as $originalId => $reversalId) array_push($ids, $originalId, $reversalId);
+        return $ids;
+    }
+
+    /**
+     * Hláška bez čísla zápisu dostane čísla zápisů stornovaného dokladu: z jeho detailu je uživatel nenajde.
+     *
+     * @param list<int> $entryIds
+     */
+    private static function withEntryNumbers(string $message, array $entryIds): string
+    {
+        return $entryIds === [] || str_contains($message, '#') ? $message
+            : $message . ' Zápis: ' . implode(', ', array_map(static fn (int $id): string => '#' . $id, $entryIds));
+    }
+
+    /**
+     * Přiřazení dokladu před změnou, hodnoty i rozpady pohromadě ({@see DimensionStamper::restamp()}).
+     *
+     * @param array<int,array<int,int>> $dims pořadí položky (0 = hlavička) => typ => hodnota
+     * @param array<int,array<int,array<int,float>>> $splits
+     * @return array<int,array<int,int|array<int,float>>>
+     */
+    private static function previousDocument(array $dims, array $splits): array
+    {
+        foreach ($splits as $no => $byType) $dims[$no] = $byType + ($dims[$no] ?? []);
+        return $dims;
     }
 
     /**
@@ -915,7 +1024,7 @@ final class DimensionService
             try {
                 foreach ($dates as $date) (new SystemDimensionWritePolicy($this->db))->assertDocumentAssignments($supplierId, $lines, $date, $previous);
             } catch (PostingException $e) {
-                throw new DimensionException($e->errorCode, $e->getMessage(), $e->httpStatus);
+                throw DimensionException::from($e);
             }
         }
         foreach ($targets as $itemId) {
@@ -988,26 +1097,50 @@ final class DimensionService
     }
 
     /**
-     * Řádky živých (nestornovaných) zápisů dokladu i s dimenzemi, včetně zápisů skupiny zaúčtování.
+     * Zápisy stornovaného páru dokladu (originály i protizápisy, {@see CancelledDocumentPair}),
+     * kam se promítají jeho dimenze; prázdné u dokladu, který stornovaný není nebo má živý zápis.
      *
-     * @return list<array{id:int, entry_id:int, account_code:?string, account_name:?string, side:string, amount:float, is_red_storno:bool, dimensions:array<int,int>}>
+     * @return list<int>
      */
-    private function postedLines(int $supplierId, ?string $sourceType, int $docId): array
+    private function cancelledPairEntryIds(int $supplierId, string $docType, int $docId, ?string $sourceType): array
     {
         if ($sourceType === null) {
             return [];
         }
-        $entryIds = array_keys((new DocumentPostingGroup($this->db))->sourceEntries($supplierId, $sourceType, $docId, liveOnly: true));
-        if ($entryIds === []) {
+        $ids = [];
+        foreach ((new CancelledDocumentPair($this->db))->pairs($supplierId, $docType, $docId, $sourceType) as $original => $reversal) {
+            array_push($ids, $original, $reversal);
+        }
+        return $ids;
+    }
+
+    /**
+     * Řádky živých (nestornovaných) zápisů dokladu včetně skupiny zaúčtování i s dimenzemi, u stornovaného dokladu
+     * řádky jeho stornovaného páru (`$pairEntryIds`), a řádky opravných zápisů jejich dvojic
+     * ({@see LinkedEntryDimensions}).
+     *
+     * @param list<int> $pairEntryIds
+     * @return list<array{id:int, entry_id:int, account_code:?string, account_name:?string, side:string, amount:float, is_red_storno:bool, dimensions:array<int,int>}>
+     */
+    private function postedLines(int $supplierId, ?string $sourceType, int $docId, array $pairEntryIds = []): array
+    {
+        if ($sourceType === null) {
             return [];
         }
+        if ($pairEntryIds === []) {
+            $pairEntryIds = array_keys((new DocumentPostingGroup($this->db))->sourceEntries($supplierId, $sourceType, $docId, liveOnly: true));
+        }
+        if ($pairEntryIds === []) {
+            return [];
+        }
+        // Uložení se promítne i do opravných zápisů přeúčtovaných dvojic, náhled je proto ukazuje také.
+        $entryIds = [...$pairEntryIds, ...(new LinkedEntryDimensions($this->db))->correctionEntryIds($supplierId, $pairEntryIds)];
         $stmt = $this->db->pdo()->prepare(
             'SELECT l.id, l.entry_id, a.account_code, a.name AS account_name, l.side, l.amount, l.is_red_storno
-               FROM journal_entries je
-               JOIN journal_entry_lines l ON l.entry_id = je.id AND l.supplier_id = je.supplier_id
-               LEFT JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = je.supplier_id
-              WHERE je.supplier_id = ? AND je.id IN (' . implode(',', array_fill(0, count($entryIds), '?')) . ')
-              ORDER BY je.id, l.line_no, l.id'
+               FROM journal_entry_lines l
+               LEFT JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
+              WHERE l.supplier_id = ? AND l.entry_id IN (' . implode(',', array_fill(0, count($entryIds), '?')) . ')
+              ORDER BY l.entry_id, l.line_no, l.id'
         );
         $stmt->execute([$supplierId, ...$entryIds]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -1045,7 +1178,7 @@ final class DimensionService
                 $ownTx ? $pdo->rollBack() : $pdo->exec('ROLLBACK TO SAVEPOINT dimension_document');
             }
             if ($e instanceof PostingException && str_starts_with($e->errorCode, 'allocation_')) {
-                throw new DimensionException($e->errorCode, $e->getMessage(), $e->httpStatus);
+                throw DimensionException::from($e);
             }
             throw $e;
         }
@@ -1162,11 +1295,18 @@ final class DimensionService
                 fillTypes: array_map(static fn (array $c): int => (int) $c['type_id'], array_values(array_filter($changes, static fn (array $c): bool => $c['mode'] === 'fill'))),
             ), false);
             $after = $this->documentSnapshot($supplierId, $docType, $docId);
-            $this->assertBulkRules($supplierId, $sourceType, $before, $after, $result['kept_empty'], assigned: true);
-            $this->assertBulkCascadeRules($supplierId, $docType, $docId, $cascadeBefore);
+            $typeIds = array_map(static fn (array $c): int => (int) $c['type_id'], $changes);
+            $this->assertBulkRules($supplierId, $sourceType, $before, $after, $result['kept_empty'], assigned: true, types: $typeIds);
+            $this->assertBulkCascadeRules($supplierId, $docType, $docId, $cascadeBefore, types: $typeIds, keptEmpty: $result['kept_empty']);
+            // Otisk dokladu opravné zápisy úhrad nehlídá, tady se ale porovnávají.
+            $linked = static fn (array $rows): string => self::snapshotFingerprint(array_map(static fn (array $r): array => ['cascade' => false] + $r,
+                array_values(array_filter($rows, static fn (array $r): bool => !empty($r['linked'])))));
+            $aligned = $linked($before) !== $linked($after);
             [$before, $after] = self::changedPayments($before, $after);
             return [
-                'changed' => $result['changed'],
+                // Uložení stejných hodnot může dorovnat navazující zápisy: i to je změna, kterou má uživatel vidět.
+                'changed' => $result['changed'] || $aligned,
+                'aligned' => $aligned,
                 'before' => $before,
                 'after' => $after,
                 'fingerprint_before' => self::snapshotFingerprint($before),
@@ -1180,6 +1320,8 @@ final class DimensionService
      * ze snímku `$target` (i „bez hodnoty"), jen když má pořád stav `$expected`.
      *
      * @param list<array<string,mixed>> $target
+     * @param list<array<string,mixed>> $applied snímek po akci; podle něj se na opravných zápisech úhrad pozná, co
+     *        změnila akce (bez něj se tyto řádky jen dorovnají podle vráceného dokladu)
      * @return array{changed:bool, before:list<array<string,mixed>>, after:list<array<string,mixed>>, fingerprint_before:string, fingerprint_after:string}
      * @throws DimensionException
      */
@@ -1191,10 +1333,7 @@ final class DimensionService
             $sourceType = self::DOCUMENTS[$docType][1];
             $this->assertBulkMutable($supplierId, [[$sourceType, $docId]]);
             $before = $this->documentSnapshot($supplierId, $docType, $docId);
-            // Akce provedená dřív, než snímek obsahoval zápisy skupiny zaúčtování, má otisk bez jejich
-            // řádků; vrátit jde dál. Běh nanečisto starý tvar neuznává: tyto řádky uživateli neukázal.
-            if (self::snapshotFingerprint($before) !== $expected
-                && self::snapshotFingerprint($this->documentSnapshot($supplierId, $docType, $docId, false)) !== $expected) {
+            if (!$this->snapshotMatches($supplierId, $docType, $docId, $before, $expected)) {
                 throw new DimensionException('changed_after_apply', 'Dimenze dokladu se od hromadné změny znovu změnily.', 409);
             }
             $cascadeBefore = $this->cascadeLineSnapshot($supplierId, $docType, $docId);
@@ -1215,41 +1354,74 @@ final class DimensionService
                 }
                 if ($rowSplits !== []) $splits[(int) $row['no']] = $rowSplits;
             }
-            // Řádkům dokladu s převzatým zaúčtováním vrátí hodnoty rovnou snímek. Mezistav dopočtený z dokladu by se neposuzoval
-            // proti stavu před akcí: chyběla by v něm hodnota, kterou řádek nesl a doklad nezná.
-            $takenOver = array_any((new DocumentPostingGroup($this->db))->sourceEntries($supplierId, $sourceType, $docId), static fn (array $entry): bool => $entry['taken_over']);
-            // Povinný typ, který převzatému řádku chyběl před akcí, smí po vrácení chybět zase.
-            // Úhradám vrátí hodnoty taky snímek ({@see paymentGoals()}), uložení dokladu je vynechá. Úhradu, kterou snímek nenese
-            // (starší akce, později spárovaná platba), srovná uložení dokladu a u převzatého dokladu jí smí chybět, co jí chybí už teď.
-            // Známá je jen úhrada se stejnými řádky: přeúčtovanou na místě srovná taky uložení dokladu.
+            // Zápisům dokladu, i stornovanému páru, vrátí hodnoty rovnou snímek. Mezistav dopočtený z dokladu by se neposuzoval
+            // proti stavu před akcí: chyběla by v něm hodnota, kterou řádek nesl (převzatá, nebo zadaná v deníku) a doklad nezná.
+            $group = new DocumentPostingGroup($this->db);
+            $takenOver = array_any($group->sourceEntries($supplierId, $sourceType, $docId), static fn (array $entry): bool => $entry['taken_over']);
+            $originals = array_keys((new CancelledDocumentPair($this->db))->pairs($supplierId, $docType, $docId, $sourceType));
+            $own = $originals;
+            foreach ($originals !== [] ? [] : $this->postingSources($supplierId, $docType, $docId) as [$source, $sourceId]) {
+                array_push($own, ...array_keys($group->sourceEntries($supplierId, $source, $sourceId, liveOnly: true)));
+            }
+            // Snímek akce z doby, kdy se dimenze do stornovaného páru nepromítaly, jeho řádky nemá: srovná je uložení vráceného dokladu.
+            $fromSnapshot = array_intersect(array_column($target, 'line_id'), $this->entryLineIds($supplierId, $own)) !== [];
+            // Úhradám a jejich opravným zápisům vrátí hodnoty taky snímek ({@see paymentGoals()}), uložení dokladu je vynechá. Úhradu, kterou
+            // snímek nenese (starší akce, později spárovaná platba), srovná uložení dokladu a u převzatého nebo stornovaného dokladu jí smí
+            // chybět, co jí chybí už teď. Známá je jen úhrada se stejnými řádky: přeúčtovanou na místě srovná taky uložení dokladu.
             $now = self::cascadeRows($before);
             [$known, $was, $done] = [self::paymentEntries($now), (array) ($target[0]['payments'] ?? []), (array) ($applied[0]['payments'] ?? [])];
             $payments = array_keys(array_filter($known, static fn (array $entry, int $id): bool => $entry['lines'] === ($was[$id]['lines'] ?? null)
                 && $entry['lines'] === ($done[$id]['lines'] ?? null), ARRAY_FILTER_USE_BOTH));
+            // Uložení dokladu srovná s neznámou úhradou i zápisy, které na ni navazují.
+            $linked = new LinkedEntryDimensions($this->db);
+            $payments = array_values(array_diff($payments, $linked->correctionEntryIds($supplierId, array_values(array_diff(array_keys($known), $payments)))));
             [$old, $new] = [self::cascadeRows($target), self::cascadeRows($applied)];
             // Úhradu, kterou od akce změnil někdo jiný, posoudí {@see paymentGoals()} podle toho, co by jí dal doklad před vrácením a po něm.
             $shared = array_values(array_filter($payments, static fn (int $id): bool => $known[$id]['state'] !== $done[$id]['state']));
-            $paymentEmpty = $takenOver ? $this->missingInSnapshot($supplierId, $now) : null;
+            // Opravný zápis zdroj nemá, dopočítá ho úhrada, na kterou navazuje.
+            foreach ($shared === [] ? [] : $payments as $id) {
+                if (array_intersect($shared, $linked->correctionEntryIds($supplierId, [$id])) !== []) $shared[] = $id;
+            }
+            $missingNow = $this->missingInSnapshot($supplierId, $now);
+            $paymentEmpty = $takenOver || $originals !== [] ? $missingNow : null;
             try {
                 $documented = $this->documentedPayments($supplierId, $docType, $docId, $shared, []);
-                $result = $this->applyDocument($supplierId, $docType, $docId, $header, $items, $splits, [], [], $allow, restoredEmpty: $paymentEmpty, restoredEntries: $payments);
+                $result = $this->applyDocument($supplierId, $docType, $docId, $header, $items, $splits, [], [], $allow, restoredEmpty: $paymentEmpty,
+                    restoredEntries: [...$payments, ...($fromSnapshot ? $own : [])], keepManual: !$fromSnapshot);
                 $recomputed = $this->documentedPayments($supplierId, $docType, $docId, $shared, $before[0]['dimensions'] + array_map(static fn (): mixed => null, $before[0]['splits']));
-            } catch (PostingException $e) {
-                throw new DimensionException($e->errorCode, $e->getMessage(), $e->httpStatus);
+            } catch (PostingException|JointAllocationException $e) {
+                throw DimensionException::from($e);
             }
-            $goals = self::paymentGoals(array_filter($now, static fn (array $row): bool => in_array($row['entry_id'], $payments, true)), $old, $new, $documented, $recomputed);
-            // Povinný typ smí po vrácení chybět, jen když řádku chyběl už před akcí nebo chybí před vrácením.
-            $paymentAllowed = $this->missingInSnapshot($supplierId, $now);
-            foreach ($this->missingInSnapshot($supplierId, $old) as $lineId => $types) $paymentAllowed[$lineId] = ($paymentAllowed[$lineId] ?? []) + $types;
-            $restoredLines = $takenOver && $this->restoreEntryLines($supplierId,
-                array_keys((new DocumentPostingGroup($this->db))->sourceEntries($supplierId, $sourceType, $docId, liveOnly: true)),
-                $target, $this->missingInSnapshot($supplierId, $target), [$docType, $docId]);
-            $restoredLines = $this->restoreEntryLines($supplierId, array_values(array_unique(array_column($goals, 'entry_id'))), $goals, $paymentAllowed) || $restoredLines;
+            $known = array_filter($now, static fn (array $row): bool => in_array($row['entry_id'], $payments, true));
+            $goals = $this->followerGoals($supplierId, $payments, self::paymentGoals($known, $old, $new, $documented, $recomputed), $known);
+            // Povinný typ smí úhradě po vrácení chybět, jen když jí chyběl už před akcí nebo chybí před vrácením. Navazující zápisy
+            // přeúčtováním doplnit nejde: těm smí chybět, co chybí řádku, podle kterého se vracejí.
+            $allowEmpty = self::addTypes($missingNow, $this->missingInSnapshot($supplierId, $old));
+            $allowEmpty = self::addTypes($allowEmpty, $this->missingInSnapshot($supplierId, array_filter($goals,
+                static fn (array $row, int $lineId): bool => !isset($known[$lineId]) || !empty($known[$lineId]['linked']), ARRAY_FILTER_USE_BOTH)));
+            // Totéž platí pro převzaté zápisy, stornovaný pár (i zápisy z MyÚčta) a opravné zápisy dokladu. Živý doklad z MyÚčta výjimku nemá.
+            $ownGoals = $this->ownGoals($supplierId, $own, $fromSnapshot, $target);
+            $ownLines = $takenOver || $originals !== [] ? [] : array_flip($this->entryLineIds($supplierId, $own));
+            $allowEmpty = self::addTypes($allowEmpty, $this->missingInSnapshot($supplierId, array_diff_key($ownGoals, $ownLines)));
+            $goals += $ownGoals;
+            // Řádek z MyÚčta, který povinný typ před akcí nenesl, ho dostane z vráceného dokladu.
+            $documentedOwn = null;
+            $require = function (array $wanted, array $violations) use (&$documentedOwn, $supplierId, $docType, $docId, $before, $ownLines): array {
+                $documentedOwn ??= $this->documentedLines($supplierId, $docType, $docId, $before[0], array_keys($ownLines));
+                return $this->withRequiredTypes($supplierId, $wanted, $documentedOwn, $violations);
+            };
+            // Navazující zápis má vždy vyšší číslo, vrací se tedy až po zápisu, podle kterého se mu typ doplní.
+            $entryIds = array_values(array_unique(array_column($goals, 'entry_id')));
+            sort($entryIds);
+            $restoredLines = $this->restoreEntryLines($supplierId, $entryIds, $goals, $allowEmpty, [$docType, $docId], $ownLines === [] ? null : $require);
             $after = $this->documentSnapshot($supplierId, $docType, $docId);
             self::refuseLockedRepost($result, false);
-            // Řádky převzatého dokladu a systémové typy úhrad zkontrolovalo už jejich vrácení.
-            if (!$takenOver) $this->assertBulkRules($supplierId, $sourceType, $before, $after);
-            $this->assertBulkCascadeRules($supplierId, $docType, $docId, $cascadeBefore, $paymentEmpty, $payments);
+            // Řádky vrácené ze snímku a systémové typy úhrad zkontrolovalo už jejich vrácení. Zápisům, které přeúčtovat nejde,
+            // smí chybět, co jim chybělo před vrácením.
+            $linkedLines = array_column(array_filter($before, static fn (array $row): bool => $row['kind'] === 'line' && ($originals !== [] || !empty($row['linked']))), 'line_id', 'line_id');
+            $final = array_intersect_key(self::addTypes($allowEmpty, $result['kept_empty']), $linkedLines);
+            if (!$fromSnapshot || $ownLines !== []) $this->assertBulkRules($supplierId, $sourceType, $before, $after, $final, assigned: true);
+            $this->assertBulkCascadeRules($supplierId, $docType, $docId, $cascadeBefore, keptEmpty: self::addTypes($paymentEmpty ?? [], $final), restoredEntries: $payments);
             [$before, $after] = self::changedPayments($before, $after);
             return [
                 'changed' => $result['changed'] || $restoredLines,
@@ -1259,6 +1431,162 @@ final class DimensionService
                 'fingerprint_after' => self::snapshotFingerprint($after),
             ];
         });
+    }
+
+    /**
+     * Cílový stav řádků, které vrácení hromadné akce nastaví přímo: zápisy dokladu (`$own`, jen s `$fromSnapshot`; jinak
+     * je srovnalo už jeho uložení) a zápisy, které na ně navazují (protizápis, opravné zápisy). Ty mohly nést ruční hodnotu,
+     * kterou akce přepsala a z dokladu se nedopočítá. Řádek dokladu, který snímek nemá, zůstane, jak je; navazující zápis se srovná
+     * podle řádku, ze kterého vznikl ({@see followerGoals()}).
+     *
+     * @param list<int> $own
+     * @param list<array<string,mixed>> $target stav před hromadnou akcí
+     * @return array<int,array<string,mixed>> řádek => cílový stav s `entry_id`
+     */
+    private function ownGoals(int $supplierId, array $own, bool $fromSnapshot, array $target): array
+    {
+        $wanted = $goals = [];
+        foreach ($target as $row) {
+            if ($row['kind'] === 'line' && empty($row['cascade'])) $wanted[(int) $row['line_id']] = $row;
+        }
+        $chain = [...$own, ...array_diff((new LinkedEntryDimensions($this->db))->correctionEntryIds($supplierId, $own), $own)];
+        $lines = array_values(array_intersect($this->entryLineIds($supplierId, $fromSnapshot ? $chain : array_values(array_diff($chain, $own))), array_keys($wanted)));
+        foreach ($this->lineSnapshotRows($supplierId, $lines) as $row) $goals[$row['line_id']] = ['entry_id' => $row['entry_id']] + $wanted[$row['line_id']];
+        return $fromSnapshot && $chain !== $own ? $this->followerGoals($supplierId, $chain, $goals, $goals) : $goals;
+    }
+
+    /**
+     * Doplní cílový stav řádků zápisů, které na vracené navazují a snímek je nemá (vznikly až po akci, nebo je starší akce
+     * nesledovala): typ, ve kterém řádek souhlasí s řádkem, ze kterého vznikl, se vrátí s ním, jiná (ruční) hodnota zůstane.
+     *
+     * @param list<int> $entryIds vracené zápisy
+     * @param array<int,array<string,mixed>> $goals řádek => cílový stav s `entry_id`
+     * @param array<int,mixed> $known řádky, o kterých rozhodl snímek
+     * @return array<int,array<string,mixed>>
+     */
+    private function followerGoals(int $supplierId, array $entryIds, array $goals, array $known): array
+    {
+        if ($goals === []) return [];
+        $linked = new LinkedEntryDimensions($this->db);
+        // Navazující zápis má vždy vyšší číslo než ten, na který navazuje.
+        $chain = array_unique([...$entryIds, ...$linked->correctionEntryIds($supplierId, $entryIds)]);
+        sort($chain);
+        foreach ($chain as $entryId) {
+            $rows = array_column($this->entrySnapshot($supplierId, $entryId), null, 'line_id');
+            if (array_intersect_key($goals, $rows) === []) continue;
+            foreach ($linked->followers($supplierId, $entryId) as $followerId => $map) {
+                $current = array_column($this->entrySnapshot($supplierId, $followerId), null, 'line_id');
+                foreach ($map as $lineId => $from) {
+                    if (isset($known[$lineId]) || !isset($goals[$from])) continue;
+                    $goal = self::followedRow($current[$lineId], $rows[$from], $goals[$from]);
+                    // Původ hodnot ze staršího snímku se dohledá podle dokladu ({@see restoredOrigins()}).
+                    if (!isset($goals[$from]['origins'])) unset($goal['origins'], $goal['split_origins']);
+                    $goals[$lineId] = $goal;
+                }
+            }
+        }
+        return $goals;
+    }
+
+    /**
+     * Co by řádkům zápisů dokladu dal už vrácený doklad; nic se nezapíše. Prázdné, když doklad hodnoty promítnout nemůže
+     * (chybí mu povinný typ, změnil by účet řádku): z řádku by se jinak přečetla hodnota vracené akce.
+     *
+     * @param array<string,mixed> $header hlavička dokladu před vrácením
+     * @param list<int> $lineIds
+     * @return array<int,array<string,mixed>> řádek => řádek snímku
+     */
+    private function documentedLines(int $supplierId, string $docType, int $docId, array $header, array $lineIds): array
+    {
+        $pdo = $this->db->pdo();
+        $released = $header['dimensions'] + array_map(static fn (): mixed => null, $header['splits']);
+        $pdo->exec('SAVEPOINT dimension_lines');
+        try {
+            $applied = array_all($this->postingSources($supplierId, $docType, $docId),
+                fn (array $source): bool => !$this->posting->restampDimensions($supplierId, $source[0], $source[1], false, $released)['account_change']);
+        } catch (PostingException|JointAllocationException|DimensionException $e) {
+            if (TransactionFailure::rollbackIfAborted($pdo, $e)) throw $e;
+            $applied = false;
+        }
+        $rows = $applied ? array_column($this->lineSnapshotRows($supplierId, $lineIds), null, 'line_id') : [];
+        $pdo->exec('ROLLBACK TO SAVEPOINT dimension_lines');
+        return $rows;
+    }
+
+    /**
+     * Doplní cílovému stavu řádků chybějící povinné typy podle vráceného dokladu, ostatní zůstanou, jak byly před akcí.
+     * Nemá-li je doklad všechny, vrátí stav beze změny.
+     *
+     * @param array<int,array<string,mixed>> $goals řádek => cílový stav s `entry_id`
+     * @param array<int,array<string,mixed>> $documented viz {@see documentedLines()}
+     * @param list<array<string,mixed>> $violations porušená pravidla s `line_id` a `type_id`
+     * @return array<int,array<string,mixed>>
+     */
+    private function withRequiredTypes(int $supplierId, array $goals, array $documented, array $violations): array
+    {
+        $out = $goals;
+        foreach ($violations as $violation) {
+            [$lineId, $typeId] = [(int) ($violation['line_id'] ?? 0), (int) $violation['type_id']];
+            $row = $documented[$lineId] ?? null;
+            if (!isset($out[$lineId]) || !isset($row['dimensions'][$typeId]) && !isset($row['splits'][$typeId])) return $goals;
+            // Hodnota odvozená ze zdroje, který doklad řádku už nedává, není hodnota dokladu.
+            $origin = $row['origins'][$typeId] ?? array_first((array) ($row['split_origins'][$typeId] ?? [])) ?? [];
+            if (($origin['origin'] ?? '') === 'derived' && preg_match('/(?:^|:)implication:(type:)?(\d+)$/D', (string) ($origin['ref'] ?? ''), $m) === 1) {
+                $values = [...array_values($row['dimensions']), ...array_merge(...array_map(array_keys(...), array_values($row['splits'])))];
+                if ($m[1] !== '' ? !isset($row['dimensions'][(int) $m[2]]) && !isset($row['splits'][(int) $m[2]]) : !in_array((int) $m[2], $values, true)) return $goals;
+            }
+            $out = $this->withTypeOf($supplierId, $out, $lineId, $typeId, $row);
+        }
+        return $out;
+    }
+
+    /**
+     * Dá řádku typ podle `$row`, a s ním řádkům navazujících zápisů, kterým chybí taky.
+     *
+     * @param array<int,array<string,mixed>> $goals
+     * @param array<string,mixed> $row
+     * @return array<int,array<string,mixed>>
+     */
+    private function withTypeOf(int $supplierId, array $goals, int $lineId, int $typeId, array $row): array
+    {
+        if (isset($goals[$lineId]['dimensions'][$typeId]) || isset($goals[$lineId]['splits'][$typeId])) return $goals;
+        foreach (isset($goals[$lineId]['origins']) ? ['dimensions', 'splits', 'origins', 'split_origins'] : ['dimensions', 'splits'] as $part) {
+            if (!isset($row[$part][$typeId])) continue;
+            $goals[$lineId][$part][$typeId] = $row[$part][$typeId];
+            ksort($goals[$lineId][$part]);
+        }
+        foreach ((new LinkedEntryDimensions($this->db))->followers($supplierId, (int) $goals[$lineId]['entry_id']) as $map) {
+            foreach (array_keys($map, $lineId, true) as $follower) {
+                if (isset($goals[$follower])) $goals = $this->withTypeOf($supplierId, $goals, $follower, $typeId, $row);
+            }
+        }
+        return $goals;
+    }
+
+    /**
+     * @param array<int,array<int,true>> $types řádek => typy
+     * @param array<int,array<int,true>> $more
+     * @return array<int,array<int,true>>
+     */
+    private static function addTypes(array $types, array $more): array
+    {
+        foreach ($more as $lineId => $byType) $types[$lineId] = ($types[$lineId] ?? []) + $byType;
+        return $types;
+    }
+
+    /**
+     * @param list<int> $entryIds
+     * @return list<int>
+     */
+    private function entryLineIds(int $supplierId, array $entryIds): array
+    {
+        if ($entryIds === []) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($entryIds), '?'));
+        $stmt = $this->db->pdo()->prepare("SELECT id FROM journal_entry_lines WHERE supplier_id = ? AND entry_id IN ({$marks})");
+        $stmt->execute([$supplierId, ...$entryIds]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
     }
 
     /**
@@ -1365,9 +1693,6 @@ final class DimensionService
      */
     private static function paymentGoals(array $now, array $target, array $applied, array $documented, array $recomputed): array
     {
-        $same = static fn (array $a, array $b, int $typeId): bool => (int) ($a['dimensions'][$typeId] ?? 0) === (int) ($b['dimensions'][$typeId] ?? 0)
-            && DimensionAssignmentRepository::sameSplits(array_intersect_key(self::splitMap((array) $a['splits']), [$typeId => true]),
-                array_intersect_key(self::splitMap((array) $b['splits']), [$typeId => true]));
         $manual = static fn (array $origin): bool => ($origin['ref'] ?? null) === DimensionStamper::TAKEN_OVER_REF || ($origin['origin'] ?? 'unknown') === 'unknown'
             || ($origin['origin'] === 'explicit' && !str_starts_with((string) ($origin['ref'] ?? ''), 'document:'));
         $goals = [];
@@ -1388,8 +1713,8 @@ final class DimensionService
             $goal = $row;
             foreach (array_keys($types) as $typeId) {
                 $source = match (true) {
-                    $old !== null && $new !== null && !$same($old, $new, $typeId) && $same($row, $new, $typeId) => $old,
-                    $before !== null && $after !== null && empty($own[$typeId]) && $same($row, $before, $typeId) => $after,
+                    $old !== null && $new !== null && !self::sameType($old, $new, $typeId) && self::sameType($row, $new, $typeId) => $old,
+                    $before !== null && $after !== null && empty($own[$typeId]) && self::sameType($row, $before, $typeId) => $after,
                     default => $row,
                 };
                 foreach (['dimensions', 'splits', 'origins', 'split_origins'] as $part) {
@@ -1412,9 +1737,11 @@ final class DimensionService
      * @param list<array<string,mixed>> $target stav před hromadnou akcí
      * @param array<int,array<int,true>> $allowEmpty povinné typy, které řádku smějí chybět ({@see missingInSnapshot()})
      * @param array{0:string,1:int}|null $document už vrácený doklad zápisů; určí původ hodnot, který starší snímek nenese
+     * @param \Closure(array<int,array<string,mixed>>,list<array<string,mixed>>):array<int,array<string,mixed>>|null $require doplní cílovému
+     *     stavu chybějící povinné typy; vrátí-li ho beze změny, vrácení se odmítne
      * @return bool změnil se některý řádek
      */
-    private function restoreEntryLines(int $supplierId, array $entryIds, array $target, array $allowEmpty, ?array $document = null): bool
+    private function restoreEntryLines(int $supplierId, array $entryIds, array $target, array $allowEmpty, ?array $document = null, ?\Closure $require = null): bool
     {
         $wanted = [];
         foreach ($target as $row) {
@@ -1422,24 +1749,86 @@ final class DimensionService
         }
         $restored = false;
         foreach ($entryIds as $entryId) {
-            $lines = $splits = $origins = $splitOrigins = [];
-            foreach ($this->entrySnapshot($supplierId, $entryId) as $row) {
-                $lineId = (int) $row['line_id'];
-                $goal = $wanted[$lineId] ?? null;
-                if ($goal === null) continue;
-                // Akce původ nezměněné hodnoty nemění; doplnil-li ho někdo mezitím, zůstane.
-                if (self::snapshotFingerprint([$row]) === self::snapshotFingerprint([$goal])) continue;
-                $lines[$lineId] = self::intMap((array) $goal['dimensions']);
-                $splits[$lineId] = self::splitMap((array) $goal['splits']);
-                [$origins[$lineId], $splitOrigins[$lineId]] = isset($goal['origins'])
-                    ? [(array) $goal['origins'], (array) ($goal['split_origins'] ?? [])]
-                    : $this->restoredOrigins($supplierId, $row, $lines[$lineId], $splits[$lineId], $document);
-            }
-            if ($lines === []) continue;
-            $this->applyEntryLines($supplierId, $entryId, $lines, $splits, $origins, $splitOrigins, restore: true, allowEmpty: $allowEmpty);
-            $restored = true;
+            do {
+                $retry = false;
+                $lines = $splits = $origins = $splitOrigins = [];
+                foreach ($this->entrySnapshot($supplierId, $entryId) as $row) {
+                    $lineId = (int) $row['line_id'];
+                    $goal = $wanted[$lineId] ?? null;
+                    if ($goal === null) continue;
+                    // Akce původ nezměněné hodnoty nemění; doplnil-li ho někdo mezitím, zůstane.
+                    if (self::snapshotFingerprint([$row]) === self::snapshotFingerprint([$goal])) continue;
+                    $lines[$lineId] = self::intMap((array) $goal['dimensions']);
+                    $splits[$lineId] = self::splitMap((array) $goal['splits']);
+                    [$origins[$lineId], $splitOrigins[$lineId]] = isset($goal['origins'])
+                        ? [(array) $goal['origins'], (array) ($goal['split_origins'] ?? [])]
+                        : $this->restoredOrigins($supplierId, $row, $lines[$lineId], $splits[$lineId], $document);
+                }
+                if ($lines === []) break;
+                try {
+                    $this->applyEntryLines($supplierId, $entryId, $lines, $splits, $origins, $splitOrigins, restore: true, allowEmpty: $allowEmpty);
+                    $restored = true;
+                } catch (DimensionException $e) {
+                    // Povinné typy se kontrolují před zápisem, zápis je tedy beze změny.
+                    $filled = $require !== null && $e->errorCode === 'dimension_required' ? $require($wanted, (array) ($e->context['violations'] ?? [])) : $wanted;
+                    $retry = $filled !== $wanted;
+                    $wanted = $filled;
+                    if (!$retry) throw $this->restoreRefusal($supplierId, $entryId, $e);
+                }
+            } while ($retry);
         }
         return $restored;
+    }
+
+    /** Odmítnuté vrácení s číslem zápisu. Účet na stornovaném páru a opravném zápisu přeúčtováním změnit nejde, hláška k němu proto neradí. */
+    private function restoreRefusal(int $supplierId, int $entryId, DimensionException $e): DimensionException
+    {
+        if ($e->errorCode === 'account_change_needs_repost') {
+            $stmt = $this->db->pdo()->prepare('SELECT EXISTS (SELECT 1 FROM journal_pair_reversals WHERE supplier_id = ? AND reversal_entry_id = ?) AS correction,
+                (EXISTS (SELECT 1 FROM journal_entries WHERE supplier_id = ? AND reversed_by = ?)
+                 OR EXISTS (SELECT 1 FROM journal_entries WHERE supplier_id = ? AND id = ? AND reversed_by IS NOT NULL)) AS cancelled');
+            $stmt->execute([$supplierId, $entryId, $supplierId, $entryId, $supplierId, $entryId]);
+            $entry = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($entry['correction']) return new DimensionException('pair_correction_account', CancelledDocumentPair::CORRECTION_ACCOUNT_MESSAGE . '#' . $entryId, 409, previous: $e);
+            if ($entry['cancelled']) return new DimensionException('cancelled_document_repost', CancelledDocumentPair::REPOST_ACCOUNT_MESSAGE . '#' . $entryId, 409, previous: $e);
+        }
+        // Znak # může nést i název účtu nebo dimenze v hlášce.
+        return DimensionException::from($e, preg_match('/#' . $entryId . '(?!\d)/', $e->getMessage()) === 1 ? null : $e->getMessage() . ' Zápis: #' . $entryId);
+    }
+
+    /**
+     * Cílový stav řádku, který se vrací se svým zdrojem, typ po typu ({@see followerGoals()}).
+     *
+     * @param array<string,mixed> $row
+     * @param array<string,mixed> $source dnešní stav zdroje
+     * @param array<string,mixed> $goal cílový stav zdroje
+     * @return array<string,mixed>
+     */
+    private static function followedRow(array $row, array $source, array $goal): array
+    {
+        $types = [];
+        foreach ([$row, $source, $goal] as $state) $types += (array) $state['dimensions'] + (array) $state['splits'];
+        foreach (array_keys($types) as $typeId) {
+            if (!self::sameType($row, $source, $typeId)) continue;
+            foreach (['dimensions', 'splits', 'origins', 'split_origins'] as $part) {
+                unset($row[$part][$typeId]);
+                if (isset($goal[$part][$typeId])) $row[$part][$typeId] = $goal[$part][$typeId];
+            }
+        }
+        return $row;
+    }
+
+    /**
+     * Nesou řádky snímku stejnou hodnotu (i rozpad) typu?
+     *
+     * @param array<string,mixed> $a
+     * @param array<string,mixed> $b
+     */
+    private static function sameType(array $a, array $b, int $typeId): bool
+    {
+        return (int) ($a['dimensions'][$typeId] ?? 0) === (int) ($b['dimensions'][$typeId] ?? 0)
+            && DimensionAssignmentRepository::sameSplits(array_intersect_key(self::splitMap((array) $a['splits']), [$typeId => true]),
+                array_intersect_key(self::splitMap((array) $b['splits']), [$typeId => true]));
     }
 
     /**
@@ -1580,7 +1969,9 @@ final class DimensionService
             $group = new DocumentPostingGroup($this->db);
             $owner = $group->owner($supplierId, $entryId);
             $takenOver = $owner !== null && array_any($group->sourceEntries($supplierId, $owner['doc_type'], $owner['doc_id']), static fn (array $entry): bool => $entry['taken_over']);
-            $changed = $this->restoreEntryLines($supplierId, [$entryId], $target, $takenOver ? $this->missingInSnapshot($supplierId, $target) : []);
+            // Totéž platí pro protizápis a opravný zápis dvojice, i když vznikly v MyÚčtu: živému zápisu dimenzi doplní přeúčtování, jim ne.
+            $final = $takenOver || $this->isLinked($supplierId, $entryId);
+            $changed = $this->restoreEntryLines($supplierId, [$entryId], $target, $final ? $this->missingInSnapshot($supplierId, $target) : []);
             $after = $this->entrySnapshot($supplierId, $entryId);
             return [
                 'changed' => $changed,
@@ -1592,8 +1983,17 @@ final class DimensionService
         });
     }
 
+    /** Je zápis protizápisem jiného nebo opravným zápisem dvojice? (Stornovaný zápis hromadná úprava řádků v deníku odmítá sama.) */
+    private function isLinked(int $supplierId, int $entryId): bool
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT EXISTS (SELECT 1 FROM journal_entries WHERE supplier_id = ? AND reversed_by = ?)
+            OR EXISTS (SELECT 1 FROM journal_pair_reversals WHERE supplier_id = ? AND reversal_entry_id = ?)');
+        $stmt->execute([$supplierId, $entryId, $supplierId, $entryId]);
+        return (bool) $stmt->fetchColumn();
+    }
+
     /**
-     * Otisk snímku dimenzí ({@see documentSnapshot()}, {@see entrySnapshot()}), bez řádků úhrad.
+     * Otisk snímku dimenzí ({@see documentSnapshot()}, {@see entrySnapshot()}), bez řádků úhrad a jejich opravných zápisů.
      *
      * @param list<array<string,mixed>> $snapshot
      */
@@ -1656,13 +2056,33 @@ final class DimensionService
         return $out;
     }
 
+    /** Tvary snímku, ve kterých mohla otisk uložit starší akce ({@see documentSnapshot()}). */
+    private const OLDER_SNAPSHOTS = ['live', 'direct'];
+
     /**
-     * Stav dokladu pro hromadnou akci: hlavička, položky a řádky všech živých zápisů dokladu.
-     * `$withOwned` false = bez zápisů, které doklad jen vlastní ve skupině zaúčtování (otisk starších akcí).
+     * Má doklad stav, který uložila provedená hromadná akce? Snímek nese i řádky zápisů, které doklad jen
+     * vlastní ve skupině zaúčtování, stornovaného páru ({@see CancelledDocumentPair}) a opravných zápisů
+     * dvojic ({@see LinkedEntryDimensions}). Otisk akce provedené dřív, než se do snímku dostaly, je nemá;
+     * porovná se se snímkem ve starších tvarech, aby šla akce vrátit. Změnu hlavičky, položek a živých
+     * zápisů od akce odhalí stejně jako dřív. Běh nanečisto starší tvar neuznává: ostrý běh by
+     * změnil řádky, které náhled neukázal.
+     *
+     * @param list<array<string,mixed>> $snapshot {@see documentSnapshot()}
+     */
+    private function snapshotMatches(int $supplierId, string $docType, int $docId, array $snapshot, string $expected): bool
+    {
+        return self::snapshotFingerprint($snapshot) === $expected
+            || array_any(self::OLDER_SNAPSHOTS, fn (string $shape): bool
+                => self::snapshotFingerprint($this->documentSnapshot($supplierId, $docType, $docId, $shape)) === $expected);
+    }
+
+    /**
+     * Stav dokladu pro hromadnou akci: hlavička, položky a řádky všech zápisů, kam se dimenze dokladu promítnou.
+     * `$shape` = tvar starších akcí: `live` jen živé zápisy i se skupinou, `direct` jen živé přímé zápisy.
      *
      * @return list<array<string,mixed>>
      */
-    private function documentSnapshot(int $supplierId, string $docType, int $docId, bool $withOwned = true): array
+    private function documentSnapshot(int $supplierId, string $docType, int $docId, string $shape = 'full'): array
     {
         $dims = $this->assignments->documentDimensions($supplierId, $docType, $docId, true);
         $splits = $this->assignments->documentSplits($supplierId, $docType, $docId, true);
@@ -1673,8 +2093,12 @@ final class DimensionService
             $rows[] = self::snapshotRow('item', (int) $no, null, $dims['items'][$no] ?? [], $splits[$no] ?? []);
         }
         foreach ($this->postingSources($supplierId, $docType, $docId) as [$sourceType, $sourceId]) {
-            $entries = (new DocumentPostingGroup($this->db))->sourceEntries($supplierId, $sourceType, $sourceId, liveOnly: true);
-            $entryIds = array_keys($withOwned ? $entries : array_filter($entries, static fn (array $e): bool => !$e['owned']));
+            // Stornovaný doklad: řádky jeho stornovaného páru, na které uložení dimenze promítne.
+            $entryIds = $pair = $shape === 'full' ? $this->cancelledPairEntryIds($supplierId, $docType, $docId, $sourceType) : [];
+            if ($pair === []) {
+                $entries = (new DocumentPostingGroup($this->db))->sourceEntries($supplierId, $sourceType, $sourceId, liveOnly: true);
+                $entryIds = array_keys($shape === 'direct' ? array_filter($entries, static fn (array $e): bool => !$e['owned']) : $entries);
+            }
             if ($entryIds === []) {
                 continue;
             }
@@ -1684,14 +2108,44 @@ final class DimensionService
                   ORDER BY l.entry_id, l.line_no, l.id'
             );
             $stmt->execute([$supplierId, ...$entryIds]);
-            array_push($rows, ...$this->lineSnapshotRows($supplierId, array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN))));
+            $lineIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+            // Protizápis a opravné zápisy se od vlastních zápisů dokladu odlišují ({@see assertBulkRules()}).
+            $own = $pair === [] ? array_flip($lineIds) : [];
+            foreach ($this->lineSnapshotRows($supplierId, $shape === 'full' ? $this->withCorrectionLines($supplierId, $lineIds) : $lineIds) as $row) {
+                $rows[] = $row + ['linked' => !isset($own[$row['line_id']])];
+            }
         }
-        // Řádky úhrad: uložení je mění taky a vrácení musí obnovit, co nesly. Do otisku nevstupují ({@see snapshotFingerprint()}),
-        // společnou úhradu mění i ostatní doklady téže hromadné akce.
-        foreach ($withOwned ? $this->cascadeLineSnapshot($supplierId, $docType, $docId) : [] as $lines) {
-            foreach ($lines as $row) $rows[] = $row + ['cascade' => true];
+        // Úhrady a jejich opravné zápisy: uložení je mění taky a vrácení musí obnovit, co nesly. Do otisku nevstupují
+        // ({@see snapshotFingerprint()}): společnou úhradu mění i ostatní doklady téže hromadné akce.
+        foreach ($shape === 'full' ? $this->cascadeLineSnapshot($supplierId, $docType, $docId) : [] as $lines) {
+            foreach ($lines as $row) {
+                $rows[] = $row + ['cascade' => true];
+            }
         }
         return $rows;
+    }
+
+    /**
+     * Řádky zápisů a za nimi řádky opravných zápisů jejich dvojic, kam se dimenze dokladu promítnou taky.
+     *
+     * @param list<int> $lineIds
+     * @return list<int>
+     */
+    private function withCorrectionLines(int $supplierId, array $lineIds): array
+    {
+        if ($lineIds === []) {
+            return [];
+        }
+        $pdo = $this->db->pdo();
+        $stmt = $pdo->prepare('SELECT DISTINCT entry_id FROM journal_entry_lines WHERE supplier_id = ? AND id IN (' . implode(',', array_fill(0, count($lineIds), '?')) . ')');
+        $stmt->execute([$supplierId, ...$lineIds]);
+        $corrections = (new LinkedEntryDimensions($this->db))->correctionEntryIds($supplierId, array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+        if ($corrections === []) {
+            return $lineIds;
+        }
+        $stmt = $pdo->prepare('SELECT id FROM journal_entry_lines WHERE supplier_id = ? AND entry_id IN (' . implode(',', array_fill(0, count($corrections), '?')) . ') ORDER BY entry_id, line_no, id');
+        $stmt->execute([$supplierId, ...$corrections]);
+        return [...$lineIds, ...array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN))];
     }
 
     /** @return list<array<string,mixed>> */
@@ -1836,10 +2290,10 @@ final class DimensionService
     private static function assertBulkEntryState(array $entry): void
     {
         if (\MyInvoice\Service\Accounting\AccountingPeriodStatus::isClosed((string) $entry['period_status'])) {
-            throw new DimensionException('period_not_open', 'Zápis leží v uzavřeném účetním období.', 409);
+            throw new DimensionException('period_not_open', 'Zápis leží v uzavřeném účetním období. Zápis: #' . $entry['id'], 409);
         }
         if (!empty($entry['dimensions_frozen'])) {
-            throw new DimensionException('dimensions_frozen', 'Dimenze období jsou zmrazené uzavřením knih.', 409);
+            throw new DimensionException('dimensions_frozen', 'Dimenze období jsou zmrazené uzavřením knih. Zápis: #' . $entry['id'], 409);
         }
     }
 
@@ -1850,9 +2304,11 @@ final class DimensionService
      *
      * @param list<array<string,mixed>> $before
      * @param list<array<string,mixed>> $after
-     * @param array<int,array<int,true>> $keptEmpty řádek => typy, které převzatému řádku chyběly už před změnou
+     * @param array<int,array<int,true>> $keptEmpty řádek => typy, které řádku chyběly už před změnou a smějí chybět dál
+     * @param list<int>|null $types typy, které mění akce: navazující řádek, na kterém se žádný z nich
+     *        nezměnil, jen dorovnal starší stav a také se neposuzuje (null = posoudit všechny změněné)
      */
-    private function assertBulkRules(int $supplierId, ?string $sourceType, array $before, array $after, array $keptEmpty = [], bool $assigned = false): void
+    private function assertBulkRules(int $supplierId, ?string $sourceType, array $before, array $after, array $keptEmpty = [], bool $assigned = false, ?array $types = null): void
     {
         if ($sourceType === null) {
             return;
@@ -1861,8 +2317,7 @@ final class DimensionService
         foreach ($before as $row) {
             if ($row['kind'] === 'line') $previous[(int) $row['line_id']] = $row;
         }
-        $byDate = [];
-        $prevByDate = [];
+        $dates = $byEntry = $prevByEntry = [];
         foreach ($after as $row) {
             if ($row['kind'] !== 'line' || !empty($row['cascade'])) continue;
             $old = $previous[(int) $row['line_id']] ?? null;
@@ -1870,20 +2325,27 @@ final class DimensionService
                 && self::splitMap((array) $old['splits']) == self::splitMap((array) $row['splits'])) {
                 continue;
             }
+            $values = static fn (array $r): array => $types === null ? []
+                : [array_intersect_key(self::intMap((array) $r['dimensions']), array_flip($types)), array_intersect_key(self::splitMap((array) $r['splits']), array_flip($types))];
+            if ($types !== null && $old !== null && !empty($row['linked']) && $values($old) == $values($row)) {
+                continue;
+            }
             $line = static fn (array $r): array => [
                 'id' => (int) $r['line_id'], 'account_id' => (int) $r['account_id'], 'side' => (string) $r['side'],
                 'amount' => (float) $r['amount'], 'dimensions' => self::intMap((array) $r['dimensions']),
                 'dimension_splits' => self::splitMap((array) $r['splits']),
             ];
-            $byDate[(string) $row['entry_date']][] = $line($row);
+            // Po zápisech, ať odmítnutí řekne, kterého se týká.
+            $dates[(int) $row['entry_id']] = (string) $row['entry_date'];
+            $byEntry[(int) $row['entry_id']][] = $line($row);
             // `$assigned`: hodnoty už posoudilo jejich přiřazení na řádek, tady se hlídají jen povinné typy.
-            if ($assigned || $old !== null) $prevByDate[(string) $row['entry_date']][] = $line($assigned ? $row : $old);
+            if ($assigned || $old !== null) $prevByEntry[(int) $row['entry_id']][] = $line($assigned ? $row : $old);
         }
-        foreach ($byDate as $date => $lines) {
+        foreach ($byEntry as $entryId => $lines) {
             try {
-                $this->ruleService()->check($supplierId, $sourceType, $lines, (string) $date, $prevByDate[$date] ?? [], $keptEmpty);
+                $this->ruleService()->check($supplierId, $sourceType, $lines, $dates[$entryId], $prevByEntry[$entryId] ?? [], $keptEmpty);
             } catch (PostingException $e) {
-                throw new DimensionException($e->errorCode, $e->getMessage(), $e->httpStatus);
+                throw DimensionException::from($e, $e->getMessage() . (str_contains($e->getMessage(), '#') ? '' : ' Zápis: #' . $entryId));
             }
         }
     }
@@ -1914,21 +2376,25 @@ final class DimensionService
             );
             $stmt->execute([$supplierId, $source, ...$ids]);
             $lineIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
-            if ($lineIds !== []) {
-                $out[$source] = $this->lineSnapshotRows($supplierId, $lineIds);
+            $own = array_flip($lineIds);
+            foreach ($this->lineSnapshotRows($supplierId, $this->withCorrectionLines($supplierId, $lineIds)) as $row) {
+                $out[$source][] = $row + ['linked' => !isset($own[$row['line_id']])];
             }
         }
         return $out;
     }
 
-    /** @param array<string,list<array<string,mixed>>> $before {@see cascadeLineSnapshot()} před uložením */
-    private function assertBulkCascadeRules(int $supplierId, string $docType, int $docId, array $before, ?array $restoredEmpty = null, array $restoredEntries = []): void
+    /**
+     * @param array<string,list<array<string,mixed>>> $before {@see cascadeLineSnapshot()} před uložením
+     * @param list<int>|null $types viz {@see assertBulkRules()}; null = vrácení akce
+     * @param array<int,array<int,true>> $keptEmpty viz {@see assertBulkRules()}
+     * @param list<int> $restoredEntries zápisy vrácené ze snímku, zkontrolovalo je už jejich vrácení ({@see restoreEntryLines()})
+     */
+    private function assertBulkCascadeRules(int $supplierId, string $docType, int $docId, array $before, ?array $types = null, array $keptEmpty = [], array $restoredEntries = []): void
     {
         foreach ($this->cascadeLineSnapshot($supplierId, $docType, $docId) as $source => $after) {
-            // Zápisy vrácené ze snímku zkontrolovalo už jejich vrácení ({@see restoreEntryLines()}).
             $after = array_values(array_filter($after, static fn (array $row): bool => !in_array($row['entry_id'], $restoredEntries, true)));
-            $this->assertBulkRules($supplierId, $source, $before[$source] ?? [], $after,
-                $restoredEmpty ?? [], $restoredEmpty !== null);
+            $this->assertBulkRules($supplierId, $source, $before[$source] ?? [], $after, $keptEmpty, $types === null, $types);
         }
     }
 
@@ -2163,7 +2629,7 @@ final class DimensionService
                     $entries[$entryId] + ['supplier_id' => $supplierId], $prospective, $previousLines, $allowEmpty,
                 );
             } catch (PostingException|JointAllocationException $e) {
-                throw new DimensionException($e->errorCode, $e->getMessage(), $e->httpStatus);
+                throw DimensionException::from($e);
             }
         }
         $this->ruleService()->assertLines(

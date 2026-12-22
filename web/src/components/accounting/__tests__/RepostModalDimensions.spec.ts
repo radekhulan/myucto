@@ -107,6 +107,22 @@ describe('RepostModal — dimenze dokladu', () => {
     expect(wrapper.emitted('reposted')).toBeUndefined()
   })
 
+  it('náhled přes víc zápisů (opravný zápis dvojice) uvede u řádku číslo zápisu', async () => {
+    m.plan = plan('blocked')
+    const line = (id: number, entry_id: number) => ({ id, entry_id, account_code: '518', account_name: 'Služby', side: 'debit', amount: 100, dimensions: { 1: 7 } })
+    const result = { header: { 1: 7 }, items: {}, restamp: { lines: 2, needs_repost: false, locked: true }, refused: false }
+    m.previewDocument.mockResolvedValue({ ...result, lines: [line(1, 9), line(2, 14)] })
+    const wrapper = await mountModal()
+    await changeDimension(wrapper)
+    expect(wrapper.findAll('[data-test="repost-preview-entry"]').map(e => e.text())).toEqual(['#9', '#14'])
+
+    m.previewDocument.mockResolvedValue({ ...result, lines: [line(1, 9), line(3, 9)] })
+    wrapper.findComponent({ name: 'DimensionFields' }).vm.$emit('update:modelValue', { 1: 8 })
+    await vi.advanceTimersByTimeAsync(500)
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="repost-preview-entry"]')).toHaveLength(0)
+  })
+
   it('odmítnuté rozdělení řádku zablokuje uložení a ukáže důvod', async () => {
     m.plan = plan('blocked')
     m.previewDocument.mockResolvedValue({ header: { 1: 7 }, items: {}, restamp: { lines: 0, needs_repost: true, locked: true }, refused: true, lines: [] })

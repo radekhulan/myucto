@@ -135,7 +135,7 @@ final class SetDimensionsOperation implements BulkOperation, BulkReverseRollback
         }
         $item['before'] = $result['before'];
         $item['after'] = $result['after'];
-        if (!$result['changed'] || $result['fingerprint_before'] === $result['fingerprint_after']) {
+        if (!$result['changed'] || ($result['fingerprint_before'] === $result['fingerprint_after'] && empty($result['aligned']))) {
             $noLines = ($result['matched'] ?? 1) === 0;
             return ['status' => 'unchanged', 'reason_code' => $noLines ? 'no_matching_lines' : null] + $item;
         }
@@ -193,7 +193,8 @@ final class SetDimensionsOperation implements BulkOperation, BulkReverseRollback
         return match ($e->errorCode) {
             'not_found', 'period_not_open', 'dimensions_frozen', 'dimension_required', 'split_in_locked_period',
             'account_change_in_locked_period', 'account_change_needs_repost', 'changed_after_dry_run',
-            'changed_after_apply', 'entry_reversed', 'dimensions_disabled' => $e->errorCode,
+            'changed_after_apply', 'entry_reversed', 'dimensions_disabled', 'cancelled_pair_mismatch',
+            'cancelled_document_repost', 'pair_correction_mismatch', 'pair_correction_account' => $e->errorCode,
             default => $e->errorCode !== '' ? mb_substr($e->errorCode, 0, 80) : 'failed',
         };
     }

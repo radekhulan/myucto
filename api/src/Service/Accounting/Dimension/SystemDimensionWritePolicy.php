@@ -193,7 +193,11 @@ final class SystemDimensionWritePolicy
             $result = DimensionRuleEngine::apply($selected, [$line + ['account_code' => $account['account_code']]], (string) $header['entry_date'], null, false);
             $violations = array_values(array_filter($result['violations'], static fn (array $v): bool => !isset($keptEmpty[(int) ($line['id'] ?? 0)][(int) $v['type_id']])));
             if ($violations !== []) {
-                throw new PostingException('dimension_required', $this->requiredMessage($supplierId, $violations), 422, ['violations' => $violations]);
+                // Změna dimenzí zaúčtovaného zápisu (živého i zápisu stornovaného páru) jmenuje
+                // zápis, aby uživatel věděl, který brání; nový zápis číslo ještě nemá.
+                $entryId = $previousLines !== [] && isset($header['id']) ? (int) $header['id'] : null;
+                throw new PostingException('dimension_required', $this->requiredMessage($supplierId, $violations, $entryId), 422,
+                    ['violations' => array_map(static fn (array $v): array => $v + ['line_id' => isset($line['id']) ? (int) $line['id'] : null], $violations)]);
             }
         }
     }
@@ -204,7 +208,7 @@ final class SystemDimensionWritePolicy
      *
      * @param list<array{account_code:string, type_id:int}> $violations
      */
-    private function requiredMessage(int $supplierId, array $violations): string
+    private function requiredMessage(int $supplierId, array $violations, ?int $entryId = null): string
     {
         $ids = array_values(array_unique(array_map(static fn (array $v): int => (int) $v['type_id'], $violations)));
         $stmt = $this->db->pdo()->prepare('SELECT id, name FROM dimension_types WHERE supplier_id = ? AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
@@ -215,7 +219,8 @@ final class SystemDimensionWritePolicy
             $parts[] = sprintf('řádek %s nemá dimenzi „%s"', $v['account_code'], (string) ($names[$v['type_id']] ?? ('#' . $v['type_id'])));
         }
         return 'Zápis nelze zaúčtovat bez povinných systémových dimenzí: ' . implode('; ', array_unique($parts))
-            . '. Doplňte dimenzi na doklad nebo zápis, nebo nastavte výchozí hodnotu v pravidle dimenze (Firma → Dimenze → Pravidla).';
+            . '. Doplňte dimenzi na doklad nebo zápis, nebo nastavte výchozí hodnotu v pravidle dimenze (Firma → Dimenze → Pravidla).'
+            . ($entryId === null ? '' : ' Zápis: #' . $entryId);
     }
 
     public function assertAssignments(int $supplierId, array $lines, ?string $date = null, array $previousLines = []): void

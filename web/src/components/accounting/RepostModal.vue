@@ -68,6 +68,8 @@ const dimHeader = ref<DimensionMap>({})
 const dimSaved = ref('{}')
 const dimPreview = ref<DocumentDimensionsPreview | null>(null)
 const dimPreviewLoading = ref(false)
+/** Náhled přes víc zápisů (úhrady, protizápis, opravný zápis dvojice): řádek uvede číslo zápisu. */
+const dimPreviewMulti = computed(() => new Set(dimPreview.value?.lines.map(l => l.entry_id)).size > 1)
 const dimSaving = ref(false)
 let previewTimer: ReturnType<typeof setTimeout> | null = null
 let previewSeq = 0
@@ -500,6 +502,7 @@ async function submit(): Promise<void> {
             <p class="text-xs text-neutral-500 mb-1">{{ t('accounting.repost.dimensions_preview') }}</p>
             <ul class="divide-y divide-neutral-100">
               <li v-for="line in dimPreview.lines" :key="line.id" class="flex flex-wrap items-center gap-x-2 gap-y-1 py-1">
+                <span v-if="dimPreviewMulti" class="font-mono text-xs text-neutral-500" data-test="repost-preview-entry">#{{ line.entry_id }}</span>
                 <span class="font-mono font-medium">{{ line.account_code }}</span>
                 <span class="text-xs text-neutral-500">{{ line.side === 'debit' ? t('accounting.journal.side.debit') : t('accounting.journal.side.credit') }}</span>
                 <span class="font-mono">{{ formatMoney(journalAmount(line)) }}</span>

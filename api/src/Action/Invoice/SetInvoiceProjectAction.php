@@ -104,7 +104,7 @@ final class SetInvoiceProjectAction
                 return $updated;
             });
         } catch (DimensionException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
         }
 
         $user = (array) $request->getAttribute(AuthMiddleware::ATTR_USER, []);

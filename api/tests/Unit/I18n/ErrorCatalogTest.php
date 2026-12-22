@@ -212,4 +212,14 @@ final class ErrorCatalogTest extends TestCase
         Locale::set('xx');
         self::assertSame('cs', Locale::current());
     }
+
+    public function testAppendedEntryNumbersKeepTranslation(): void
+    {
+        $cs = 'Pro tuto akci nemáte oprávnění.';
+        $en = ErrorCatalog::lookup($cs, 'en');
+        self::assertNotSame($cs, $en);
+        self::assertSame($en . ' Entry: #10, #11', ErrorCatalog::lookup($cs . ' Zápis: #10, #11', 'en'));
+        self::assertSame($cs . ' Zápis: #10', ErrorCatalog::lookup($cs . ' Zápis: #10', 'cs'));
+        self::assertSame('Neznámá hláška. Zápis: #10', ErrorCatalog::lookup('Neznámá hláška. Zápis: #10', 'en'));
+    }
 }
