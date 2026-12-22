@@ -50853,8 +50853,8 @@ components:
               type: string
             source_rules:
               type: string
-              enum: [fund-gifts.v1, cancelled-allocations.v1]
-              description: Version of the source reader rules. Missing = rules without gifts received on the fund. fund-gifts.v1 adds gifts received on the fund and fund releases; cancelled-allocations.v1 (current) also leaves out a joint allocation cancelled within the same period (its lines and their cancellation mirrors net to zero in the same cell). Assessments confirmed under an earlier version keep being verified under it.
+              enum: [fund-gifts.v1, cancelled-allocations.v1, reversed-pairs.v1]
+              description: Version of the source reader rules. Missing = rules without gifts received on the fund. fund-gifts.v1 adds gifts received on the fund and fund releases; cancelled-allocations.v1 also leaves out a joint allocation cancelled within the same period (its lines and their cancellation mirrors net to zero in the same cell); reversed-pairs.v1 (current) also leaves out an entry and its full reversal within the same period when they net to zero on every account and in the same cell (not with a fund or 648 line or a joint allocation line), and likewise a line pair and its mirror in a correction entry. The accounting amount of a cell does not change; the tax base can, when the entry and its reversal differed in deductibility or in their decisions. Assessments confirmed under an earlier version keep being verified under it.
         row_count:
           type: integer
           minimum: 0

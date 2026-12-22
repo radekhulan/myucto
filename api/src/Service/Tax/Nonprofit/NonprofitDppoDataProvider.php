@@ -47,7 +47,7 @@ final class NonprofitDppoDataProvider
                 if(NonprofitDppoAssessmentSource::pagedHistory($this->db,$supplier,(int)$period['id'],true))$this->assessmentSource->currentView($supplier,(int)$period['id']);
                 $rules=$this->assessmentSource->currentRules($supplier,(int)$period['id']);
                 $snapshot=$this->sources->snapshot($supplier,(int)$period['id'],true,$rules);
-                // Zjištění jen podle dřívějších pravidel revize (alokace zrušená v témže období) Zjištění podkladů neukáže:
+                // Zjištění jen podle dřívějších pravidel revize (alokace zrušená nebo zápis stornovaný v témže období) Zjištění podkladů neukáže:
                 // podle platných pravidel jsou podklady úplné, zastaralo posouzení.
                 $findings=J6SourceRules::withoutUnsupportedFund($snapshot['findings']);
                 $today=$findings!==[]&&$rules!==J6SourceRules::LATEST?$this->sources->snapshot($supplier,(int)$period['id'],true)['findings']:null;

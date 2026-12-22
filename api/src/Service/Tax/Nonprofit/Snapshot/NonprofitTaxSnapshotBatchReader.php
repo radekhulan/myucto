@@ -22,8 +22,10 @@ final class NonprofitTaxSnapshotBatchReader
     /** Dávka nebo její zrušení k datu v období. */
     private const POOL_DATES = '((b.target_date>=? AND b.target_date<=?) OR (c.target_date>=? AND c.target_date<=?))';
 
-    /** Zdroje zrušených dávek z neměnného snímku (cancelledBatchSources). @var array<int,array<int,list<int>>> */
-    private array $cancelledSources = [];
+    /** Zdroje zrušených dávek z neměnného snímku ({@see cancelledBatchSources()} a neutrální stornovaný pár). */
+    private ?J6CancelledBatchSources $cancelledSources = null;
+    /** Neutrální stornovaný pár; jedna instance po dobu života čtečky. */
+    private ?J6ReversedPairs $reversedPairs = null;
 
     public function __construct(
         private readonly Connection $db,
@@ -160,8 +162,7 @@ final class NonprofitTaxSnapshotBatchReader
         $fundRows = !$fundGifts ? [] : array_values(array_filter($scanned, static fn (array $row): bool => str_starts_with($row['account_code'], $fund)
             && !$opening($row)
             && !($row['side'] === 'credit' && self::creditIsTransfer($fundEntries[(int) $row['entry_id']] ?? [], $row['pair_no']))));
-        $taxRows = array_values(array_filter($scanned, static fn (array $row): bool => (str_starts_with($row['account_code'], '5')
-            || str_starts_with($row['account_code'], '6')) && !str_starts_with($row['account_code'], '59')));
+        $taxRows = array_values(array_filter($scanned, static fn (array $row): bool => NonprofitTaxSourceRepository::taxAccount($row['account_code'])));
         // Původ zápisů výnosů, nákladů i řádků fondu jedním průchodem řetězcem storen.
         $origins = $taxRows === [] && $fundRows === [] ? [] : $this->journalOrigins($supplierId, array_merge($taxRows, $fundRows), $currentRead);
         // Úbytek fondu proti jinému účtu než 648 a třídě 9 mimo storno a systémové zápisy (např. vrácení daru D911/C221)
@@ -207,6 +208,23 @@ final class NonprofitTaxSnapshotBatchReader
         }
         if ($rows === []) return $this->finishPage($supplierId, $receipts, [], $firstCursor, $lastCursor, $nextCursor, count($scanned), $currentRead, $fundFindings);
         $this->applyAccountDefinitions($supplierId, $rows, $currentRead);
+        // Zápis a jeho storno v témže období (J6ReversedPairs) jsou neutrální. Kandidáti jsou jen zápisy stránky, které
+        // jsou stornované nebo stornem (rodič z journalOrigins); bez storna na stránce se čtou jen vazby stornovaných dvojic. O páru se
+        // rozhoduje podle obou celých zápisů, i když druhý leží na jiné stránce, takže výsledek nezávisí na hranici stránky.
+        // Řádek zúčtování fondu (648) neutrální být nemůže, kandidáta nezakládá: storna zápisů fondu jsou častá a jejich
+        // řádky by se jinak četly zbytečně. Ostatní pojistky rozhodují nad celým párem, ne podle řádků stránky.
+        $pairOriginals = $pairEntries = [];
+        foreach ($rows as $row) {
+            if (NonprofitManualFundRelease::fundOrRelease($row['account_code'], $fund)) continue;
+            $entryId = (int) $row['entry_id'];
+            if ($row['pair_no'] !== null) $pairEntries[$entryId] = $entryId;
+            if ($row['reversed_by'] !== null) $pairOriginals[$entryId] = $entryId;
+            $parent = $origins[$entryId]['parent_id'];
+            if ($parent !== null) $pairOriginals[$parent] = $parent;
+        }
+        $pairs = J6SourceRules::reversedPairs($rules) && ($pairOriginals !== [] || $pairEntries !== [])
+            ? ($this->reversedPairs ??= new J6ReversedPairs($this->db, $this->cancelledSources ??= new J6CancelledBatchSources($this->db)))->neutralLineIds($supplierId, $period, array_values($pairOriginals), array_values($pairEntries), $currentRead) : [];
+        $rows = array_diff_key($rows, $pairs);
         if ($rows === []) return $this->finishPage($supplierId, $receipts, [], $firstCursor, $lastCursor, $nextCursor, count($scanned), $currentRead, $fundFindings);
         $dimensions = $this->dimensions($supplierId, array_keys($rows), $currentRead);
         $batchIds = $this->pageBatchIds($supplierId, $rows, $period, $currentRead);
@@ -1111,7 +1129,7 @@ final class NonprofitTaxSnapshotBatchReader
     private static function inPeriod(array $row, array $period): bool
     {
         return $row['entry_date'] >= $period['starts_on'] && $row['entry_date'] <= $period['ends_on']
-            && preg_match('/^[56]/D', $row['account_code']) === 1 && !str_starts_with($row['account_code'], '59');
+            && NonprofitTaxSourceRepository::taxAccount($row['account_code']);
     }
 
     /**
@@ -1170,19 +1188,8 @@ final class NonprofitTaxSnapshotBatchReader
                 WHERE c.supplier_id=? AND c.reversal_entry_id IS NOT NULL AND b.journal_entry_id IS NOT NULL AND " . self::POOL_DATES . "
                 ORDER BY c.batch_id");
         $stmt->execute([$supplierId, ...self::poolDateRange($period)]);
-        $ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
-        $known = $this->cancelledSources[$supplierId] ?? [];
-        foreach (array_chunk(array_values(array_diff($ids, array_keys($known))), 500) as $chunk) {
-            $stmt = $this->db->pdo()->prepare("SELECT b.id, JSON_EXTRACT(b.snapshot_json, '$.plan.sources[*].source_line_id') AS sources
-                FROM joint_allocation_batches b FORCE INDEX (PRIMARY)
-                WHERE b.supplier_id=? AND b.id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ") ORDER BY b.id");
-            $stmt->execute([$supplierId, ...$chunk]);
-            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $batch) {
-                $known[(int) $batch['id']] = array_map('intval', (array) json_decode((string) ($batch['sources'] ?? '[]'), true, 4, JSON_THROW_ON_ERROR));
-            }
-        }
-        $this->cancelledSources[$supplierId] = $known;
-        return array_intersect_key($known, array_flip($ids));
+        return ($this->cancelledSources ??= new J6CancelledBatchSources($this->db))
+            ->forBatches($supplierId, array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
     }
 
     private function lock(bool $currentRead): string

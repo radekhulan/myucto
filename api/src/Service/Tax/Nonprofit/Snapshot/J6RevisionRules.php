@@ -30,9 +30,12 @@ use MyInvoice\Service\Tax\Nonprofit\SourceFacts\NonprofitTaxSourceFactRegistry;
  * kontrolu uzávěrky i historii financování dalších let. Uzamčené období se nemění a upozornění nedostane: data se v něm
  * nemění a pravidla fund-gifts.v1 řádky dávky ukazovala všechny, rozhodnutí o nich potvrdil poplatník.
  *
+ * Revize podle verze bez {@see J6SourceRules::REVERSED_PAIRS} čte zápis a jeho storno v témže období jako dřív (oba
+ * řádky a jejich zjištění), podle své verze jde ověřit vždy a platí dál v otevřeném i uzamčeném období.
+ *
  * Rozepsaný koncept ({@see forDraft()}) se ověřuje ve verzi svých podkladů stejně. Koncept podle dřívější verze
- * v období, které podle nejnovějších pravidel obsahuje řádky fondu (u BASE) nebo alokaci zrušenou v témže období,
- * potvrdit nejde: vrátí `nonprofit_tax_draft_rules_changed` a podklady konceptu se obnoví se zachováním rozhodnutí
+ * v období, které podle nejnovějších pravidel obsahuje řádky fondu (u BASE), alokaci zrušenou v témže období nebo
+ * neutrální stornovaný pár ({@see hasReversedPairs()}), potvrdit nejde: vrátí `nonprofit_tax_draft_rules_changed` a podklady konceptu se obnoví se zachováním rozhodnutí
  * u nezměněných řádků. Koncept se na rozdíl od revize převádí hned: podle dřívější verze nese u kompenzací zdroje bez
  * členění zjištění, která doplnění na zdroji neopraví, a potvrdit by ho nešlo ani beze změny dat.
  */
@@ -40,6 +43,7 @@ final class J6RevisionRules
 {
     /** @var array<string,bool> výsledek sondy uzamčeného období podle dodavatele, období a verze řádku období */
     private array $lockedFundSources = [];
+    private ?J6ReversedPairs $pairs = null;
 
     public function __construct(
         private readonly Connection $db,
@@ -71,10 +75,14 @@ final class J6RevisionRules
     /**
      * Čtou nejnovější pravidla období jinak než verze revize nebo konceptu tak, že ji nahrazují? Řádky fondu
      * ({@see hasFundSources()}) proti {@see J6SourceRules::BASE}, alokace zrušená v témže období proti verzím bez
-     * {@see J6SourceRules::CANCELLED_ALLOCATIONS}; u revize jen tehdy, když ji podle její verze ověřit nejde.
+     * {@see J6SourceRules::CANCELLED_ALLOCATIONS}; u revize jen tehdy, když ji podle její verze ověřit nejde. Zápis nebo
+     * dvojice stornovaná v témže období proti verzím bez {@see J6SourceRules::REVERSED_PAIRS} nahrazuje jen koncept.
      */
     private function superseded(string $rules, int $supplierId, int $periodId, bool $currentRead, bool $revision = false): bool
     {
+        // Revize podle verze bez neutrálního páru čte pár jako dřív a ověřit ji jde vždy: zastará jen koncept.
+        if (!$revision && J6SourceRules::reversedPairs($this->rules) && !J6SourceRules::reversedPairs($rules)
+            && $this->hasReversedPairs($supplierId, $periodId, $currentRead)) return true;
         if (J6SourceRules::cancelledAllocations($this->rules) && !J6SourceRules::cancelledAllocations($rules)
             && ($revision ? $this->reader->cancelledSourcesChanged($supplierId, $this->cancelledBatchIds($supplierId, $periodId, $currentRead), $currentRead)
                 : $this->hasCancelledAllocations($supplierId, $periodId, $currentRead))) return true;
@@ -109,6 +117,18 @@ final class J6RevisionRules
         return array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
     }
 
+    /**
+     * Má období neutrální stornovaný pár, který čtečky čtou ({@see J6ReversedPairs::exists()})? Čte jen páry období podle
+     * SSOT hlavní knihy a jejich řádky do první dávky s neutrálním párem, ne celé podklady.
+     */
+    public function hasReversedPairs(int $supplierId, int $periodId, bool $currentRead = false): bool
+    {
+        $stmt = $this->db->pdo()->prepare('SELECT id, starts_on, ends_on FROM accounting_periods WHERE supplier_id=? AND id=?' . ($currentRead ? ' FOR UPDATE' : ''));
+        $stmt->execute([$supplierId, $periodId]);
+        $period = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $period !== false && ($this->pairs ??= new J6ReversedPairs($this->db))->exists($supplierId, $period, $currentRead);
+    }
+
     /** Verze pravidel, podle které vznikl zmrazený snímek konceptu (bez sondy podkladů). */
     public function capturedRules(array $draft, bool $currentRead = false): string
     {
@@ -136,12 +156,12 @@ final class J6RevisionRules
     public static function rulesChangedError(): NonprofitTaxAssessmentException
     {
         return new NonprofitTaxAssessmentException('nonprofit_tax_draft_rules_changed',
-            'Podklady konceptu vznikly podle dřívějších pravidel, období dnes obsahuje řádky fondu nebo alokaci zrušenou v témže období. Obnovte koncept.', 409);
+            'Podklady konceptu vznikly podle dřívějších pravidel, období dnes obsahuje řádky fondu, alokaci zrušenou v témže období nebo zápis nebo dvojici stornovanou v témže období. Obnovte koncept.', 409);
     }
 
     /**
      * Koncept podle dřívější verze v období, které nejnovější pravidla čtou jinak ({@see superseded()}: řádky fondu
-     * u {@see J6SourceRules::BASE}, nebo je podle nich nejde sestavit; alokace zrušená v témže období): potvrdit ho
+     * u {@see J6SourceRules::BASE}, nebo je podle nich nejde sestavit; alokace zrušená nebo zápis či dvojice stornovaná v témže období): potvrdit ho
      * nejde, podklady je třeba obnovit.
      */
     public function draftRulesChanged(array $draft, bool $currentRead = false): bool
@@ -201,7 +221,7 @@ final class J6RevisionRules
         if ($stmt->fetchColumn() === false) return false;
         $after = null;
         do {
-            $page = $this->reader->page($supplierId, $periodId, $after, 500, $currentRead, J6SourceRules::LATEST);
+            $page = $this->reader->page($supplierId, $periodId, $after, 500, $currentRead, $this->rules);
             foreach ($page->rows as $row) if (self::fundRow($row)) return true;
             foreach ($page->findings as $finding) if (str_starts_with((string) ($finding['code'] ?? ''), 'fund_')) return true;
             $after = $page->nextCursor;

@@ -47374,7 +47374,7 @@
       "nonprofit_tax_facts_incomplete": "Required facts or their evidence are missing.",
       "nonprofit_tax_framework_unsupported": "The accounting framework or period is not supported for this calculation.",
       "nonprofit_tax_preview_not_found": "The preview expired or no longer belongs to the current revision. Prepare a new preview.",
-      "nonprofit_tax_draft_rules_changed": "The draft was created under earlier rules and the period now contains gifts received on a fund or a joint allocation cancelled within the same period. Restore the draft.",
+      "nonprofit_tax_draft_rules_changed": "The draft was created under earlier rules and the period now contains gifts received on a fund, a joint allocation cancelled within the same period or an entry or a line pair reversed within the same period. Restore the draft.",
       "nonprofit_tax_draft_rules_unchecked": "After the draft edit it was not checked whether the sources match the current rules. Reload the draft.",
       "nonprofit_tax_legal_profile_conflict": "The draft position does not match the confirmed CIT legal profile or the SVJ module. Use \"Restore draft\" to adopt the current position.",
       "nonprofit_tax_legal_profile_mismatch": "The entered posture does not match the confirmed CIT legal profile. The form was refreshed from the profile; repeat the action.",
@@ -47466,7 +47466,7 @@
       "done": "Done: classification set on {changed} lines, origin documented on {documented} assignments (decision no. {batch}).",
       "skipped": "Skipped {lines} lines in {entries} entries. Open the entry, remove the reason and repeat the decision:"
     },
-    "rulesChanged": "The draft was created under earlier rules and the latest rules read the period sources differently: the period contains gifts received on a fund (account 911) or a joint allocation cancelled within the same period. It cannot be confirmed. Restore the draft: decisions on unchanged rows are kept, you add the new rows, and whatever cannot be carried over is shown in the restore preview.",
+    "rulesChanged": "The draft was created under earlier rules and the latest rules read the period sources differently: the period contains gifts received on a fund (account 911), a joint allocation cancelled within the same period or an entry or a line pair reversed within the same period. It cannot be confirmed. Restore the draft: decisions on unchanged rows are kept, you add the new rows, and whatever cannot be carried over is shown in the restore preview.",
     "restore": {
       "open": "Restore draft",
       "title": "Draft restore",
@@ -47741,7 +47741,7 @@
       "failed": "The receipt lines could not be loaded. Without them the chosen line cannot be checked, so saving waits until they load.",
       "truncated": "Only some rows are shown. Load more with Load more rows.",
       "sourceStale": "The accounting sources have changed since the draft was created, so receipt lines cannot be offered or verified. Restore the draft to save a receipt link.",
-      "rulesChanged": "The draft sources were captured under earlier rules and the period now contains fund lines or a joint allocation cancelled within the same period, so receipt lines cannot be offered or verified. Restore the draft to save a receipt link."
+      "rulesChanged": "The draft sources were captured under earlier rules and the period now contains fund lines, a joint allocation cancelled within the same period or an entry or a line pair reversed within the same period, so receipt lines cannot be offered or verified. Restore the draft to save a receipt link."
     },
     "decisionNeedsSource": "First choose a source row with Assess on the Sources tab.",
     "decisionNeedsTitle": "Fill in the legal title of the decision.",
