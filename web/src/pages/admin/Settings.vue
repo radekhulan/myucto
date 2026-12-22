@@ -1810,8 +1810,9 @@ async function confirmTaxRepDelete() {
             <p class="text-xs text-neutral-500 mt-1">{{ t('stock.settings.in_transit_from_hint') }}</p>
           </div>
           <StockAccountingMethodSettings
-            v-if="savedStockEnabled && !auth.isClientRole && auth.canRead('stock') && auth.canRead('accounting')"
+            v-if="supplier.stock_enabled && !auth.isClientRole && auth.canRead('stock') && auth.canRead('accounting')"
             :key="`stock-method-${supplier.id}`" class="sm:ml-6" :supplier-id="supplier.id"
+            :stock-saved="savedStockEnabled"
             :framework-history="supplier.accounting_framework_history"
             :can-change="auth.hasCommercialFeatures && auth.canWrite('stock') && auth.canWrite('accounting') && auth.canWrite('settings.company.write')"
             @loaded="stockMethodALocksCompany = $event" />

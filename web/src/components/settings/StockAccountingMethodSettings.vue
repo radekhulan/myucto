@@ -15,6 +15,7 @@ const StockDirectConsumptionSettings = defineAsyncComponent(() => import('@/comp
 const StockAnalyticsSettings = defineAsyncComponent(() => import('@/components/stock/StockAnalyticsSettings.vue'))
 const props = defineProps<{
   supplierId: number
+  stockSaved: boolean
   frameworkHistory?: AccountingFrameworkHistoryEntry[]
   canChange: boolean
 }>()
@@ -110,6 +111,7 @@ function message(code: string) {
 
 async function load(preserveDate = false) {
   const requestId = ++loadId
+  if (!props.stockSaved) return
   const supplierId = props.supplierId
   loading.value = true
   error.value = ''
@@ -123,8 +125,11 @@ async function load(preserveDate = false) {
   }
 }
 
-watch(() => props.supplierId, () => {
+watch([() => props.supplierId, () => props.stockSaved], () => {
   state.value = null
+  method.value = 'B'
+  loading.value = false
+  error.value = ''
   saved.value = false
   confirm.value = false
   void load()
@@ -164,7 +169,8 @@ async function save() {
 <template>
   <section class="space-y-3 border-t border-neutral-200 pt-3" :aria-labelledby="`${controlId}-title`" data-test="stock-accounting-method">
     <h3 :id="`${controlId}-title`" class="text-sm font-medium text-neutral-800">{{ t('stock.settings.accounting_method.title') }}</h3>
-    <p v-if="state" class="text-sm" data-test="stock-method-current">
+    <p v-if="!stockSaved" class="text-xs text-neutral-500">{{ t('stock.settings.fifo.save_stock_first') }}</p>
+    <p v-else-if="state" class="text-sm" data-test="stock-method-current">
       {{ t('stock.settings.accounting_method.current', { method: t(`stock.settings.accounting_method.method_${state.method}`) }) }}
     </p>
     <fieldset :disabled="!canEdit" class="grid gap-3 sm:grid-cols-2">

@@ -26,7 +26,7 @@ const initial: StockAccountingMethodState = {
 
 function render(props: Partial<InstanceType<typeof StockAccountingMethodSettings>['$props']> = {}) {
   return mount(StockAccountingMethodSettings, {
-    props: { supplierId: 7, canChange: true, ...props },
+    props: { supplierId: 7, stockSaved: true, canChange: true, ...props },
     global: {
       plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs } })],
       stubs: { StockDirectConsumptionSettings: true, StockAnalyticsSettings: true, RouterLink: true, ConfirmDialog: { template: '<button data-test="confirm" @click="$emit(\'confirm\')" />' } },

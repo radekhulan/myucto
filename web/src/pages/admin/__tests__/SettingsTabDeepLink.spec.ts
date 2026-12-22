@@ -17,6 +17,7 @@ const m = vi.hoisted(() => ({
   replace: vi.fn(),
   getSupplier: vi.fn(),
   updateSupplier: vi.fn(),
+  getStockAccountingMethod: vi.fn(),
   brandingWrite: true,
   invoiceDefaultsWrite: true,
   payrollModuleDisabled: false,
@@ -34,6 +35,7 @@ vi.mock('@/api/settings', () => ({
   settingsApi: {
     getSupplier: m.getSupplier,
     updateSupplier: m.updateSupplier,
+    getStockAccountingMethod: m.getStockAccountingMethod,
     getModeSwitchPreview: vi.fn().mockResolvedValue({ total: 0 }),
     getVatRegistrationCheck: vi.fn().mockResolvedValue(null),
     searchNaceCodes: vi.fn().mockResolvedValue([]),
@@ -118,6 +120,36 @@ describe('Nastavení — adresovatelné záložky', () => {
     expect(wrapper.text()).toContain('settings.payroll_enabled.label')
     expect(wrapper.find('[data-test="settings-stock"]').exists()).toBe(true)
     wrapper.unmount()
+  })
+
+  it('ukáže způsoby B a A hned po zapnutí skladu a načte období až po uložení firmy', async () => {
+    m.getSupplier.mockResolvedValue({ ...SUPPLIER, stock_enabled: false, accounting_enabled: true, accounting_mode: 'double_entry' })
+    m.getStockAccountingMethod.mockResolvedValue({
+      supplier_id: 1, method: 'B', history: [], stock_accounting_enabled: true,
+      open_periods: [{ fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31' }],
+    })
+    const wrapper = await mountSettings('accounting')
+    try {
+      const toggle = wrapper.get('[data-test="settings-stock"] input[type="checkbox"]')
+      const panel = '[data-test="stock-accounting-method"]'
+      expect(wrapper.find(panel).exists()).toBe(false)
+      await toggle.setValue(true)
+      expect(wrapper.get<HTMLInputElement>('[data-test="stock-method-B"]').element.checked).toBe(true)
+      expect(wrapper.find('[data-test="stock-method-A"]').exists()).toBe(true)
+      expect(wrapper.get(panel).text()).toContain('stock.settings.fifo.save_stock_first')
+      expect(wrapper.get(panel).get('fieldset').attributes('disabled')).toBeDefined()
+      await toggle.setValue(false)
+      expect(wrapper.find(panel).exists()).toBe(false)
+      await toggle.setValue(true)
+      expect(m.getStockAccountingMethod).not.toHaveBeenCalled()
+      await wrapper.findAll('button').find(button => button.text() === 'settings.save_supplier')!.trigger('click')
+      await flushPromises()
+      expect(m.updateSupplier).toHaveBeenCalledWith(expect.objectContaining({ stock_enabled: true }))
+      expect(m.getStockAccountingMethod).toHaveBeenCalledExactlyOnceWith(1)
+      expect(wrapper.get(panel).get('fieldset').attributes('disabled')).toBeUndefined()
+      await wrapper.get('[data-test="stock-method-A"]').setValue()
+      expect(wrapper.find('[data-test="stock-method-preview"]').exists()).toBe(true)
+    } finally { wrapper.unmount() }
   })
 
   it('skryje mzdy celé instance a uložení jiných nastavení nepošle starou hodnotu', async () => {
