@@ -81,7 +81,7 @@ final class ReceiptImportService
 
     /**
      * Náhled příjmu. Vstup: `source_id` (nahraný soubor) + `config` s mapováním, nebo `rows`
-     * (pole řádků se stejnými poli) + volitelné `config.options`; hlavička `warehouse_id`,
+     * (pole řádků se stejnými poli) + volitelné `options` nebo `config.options`; hlavička `warehouse_id`,
      * `doc_date`, `vendor_id`, `document_id` (připojit do konceptu), `description`.
      *
      * @param array<string,mixed> $body
@@ -89,7 +89,7 @@ final class ReceiptImportService
      */
     public function preview(int $supplierId, array $body, ReceiptImportRights $rights, ?int $userId): array
     {
-        $allowed = ['source_id', 'rows', 'config', 'warehouse_id', 'doc_date', 'vendor_id', 'document_id', 'description'];
+        $allowed = ['source_id', 'rows', 'config', 'options', 'warehouse_id', 'doc_date', 'vendor_id', 'document_id', 'description'];
         if (array_diff(array_keys($body), $allowed) !== []) {
             throw new ReceiptImportException('request_invalid', 'Požadavek obsahuje neznámé pole.');
         }
@@ -100,6 +100,15 @@ final class ReceiptImportService
         $config = $body['config'] ?? [];
         if (!is_array($config)) {
             throw new ReceiptImportException('request_invalid', 'Konfigurace importu musí být objekt.');
+        }
+        if (array_key_exists('options', $body)) {
+            if (array_key_exists('options', $config)) {
+                throw new ReceiptImportException('request_invalid', 'Volby importu zadejte jen jednou, v options nebo v config.options.');
+            }
+            if (!is_array($body['options'])) {
+                throw new ReceiptImportException('options_invalid', 'Volby importu musí být objekt.');
+            }
+            $config['options'] = $body['options'];
         }
         $source = null;
         if ($hasSource) {

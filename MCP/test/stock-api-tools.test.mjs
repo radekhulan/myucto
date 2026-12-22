@@ -73,11 +73,11 @@ testEndpoints([
     {
       rows: [{ ean: '8599000001008', quantity: 2, purchase_price: '50.5', name: 'Tričko', attribute_values: { 3: 'M' } }],
       warehouse_id: 1, doc_date: '2026-12-10', vendor_id: 2, description: 'Dodávka',
-      options: { create_missing_manufacturers: true },
+      options: { create_missing_manufacturers: true, create_missing_attribute_options: true },
     }, 'POST', '/stock/receipt-import/preview', {
       rows: [{ ean: '8599000001008', quantity: 2, purchase_price: '50.5', name: 'Tričko', attribute_values: { 3: 'M' } }],
       warehouse_id: 1, doc_date: '2026-12-10', vendor_id: 2, description: 'Dodávka',
-      options: { create_missing_manufacturers: true },
+      options: { create_missing_manufacturers: true, create_missing_attribute_options: true },
     }],
   ['confirm_stock_receipt_import',
     { token: 'a'.repeat(64) }, 'POST', '/stock/receipt-import/confirm', { token: 'a'.repeat(64) }],

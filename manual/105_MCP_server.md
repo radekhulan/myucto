@@ -1355,6 +1355,14 @@ může navazovat podle nastavení firmy; přímé účetní operace katalog MCP 
 | **Příjemky, výdejky, převodky** | seznam, detail s řádky | založit koncept, upravit, zaúčtovat, stornovat, smazat koncept; příjemka z řádků dodávky (`preview_stock_receipt_import` a `confirm_stock_receipt_import`): náhled spárování podle EAN, založení nových karet a koncept příjemky ([§ 37.4.5](37_Sklad.md#3745-prijem-dodavky-ze-souboru)) |
 | **Inventury** | seznam, detail s rozdíly | založit, spustit, zapsat napočítané množství, uzavřít |
 
+U nástroje `preview_stock_receipt_import` se volby zadávají v objektu `options` vedle `rows`.
+Chcete-li při potvrzení založit chybějící výrobce a nové hodnoty výběrových parametrů
+(například velikost XL), nastavte v něm `create_missing_manufacturers` a
+`create_missing_attribute_options` na `true`. Obě volby jsou ve výchozím stavu vypnuté.
+Pro zakládání číselníkových položek potřebujete právo zápisu do e-shopu.
+Náhled ukáže plánované změny. Teprve po jejich kontrole předejte token nástroji
+`confirm_stock_receipt_import`. Stav zásob se změní až zaúčtováním příjemky.
+
 #### 105.8.9.2 Dávkové čtení katalogu
 
 Když asistent potřebuje více karet najednou, použije `get_products_batch`

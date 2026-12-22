@@ -31955,6 +31955,7 @@ paths:
         Spáruje řádky s kartami podle kódu dodavatele a EAN, sloučí opakované EAN (množství se sečte,
         cena je vážený průměr) a vrátí, co se při potvrzení vytvoří. Nic nezapisuje kromě tokenu náhledu
         platného 24 hodin. Pošlete buď `source_id` s `config`, nebo `rows`.
+        Volby importu zadejte v `options` nebo v `config.options`. Při zadání obou vrátí API chybu 422.
       requestBody:
         required: true
         content:
@@ -57725,6 +57726,7 @@ components:
         options: { $ref: '#/components/schemas/StockReceiptImportOptions' }
     StockReceiptImportOptions:
       type: object
+      additionalProperties: false
       properties:
         create_missing_manufacturers: { type: boolean, default: false }
         create_missing_attribute_options: { type: boolean, default: false }

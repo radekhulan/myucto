@@ -457,6 +457,26 @@ final class ReceiptImportTest extends StockTestCase
         self::assertTrue($preview['can_confirm']);
     }
 
+    public function testPreviewRejectsUnknownOrAmbiguousOptions(): void
+    {
+        $body = [
+            'warehouse_id' => $this->wh,
+            'rows' => [['ean' => self::EAN_A, 'quantity' => 1, 'purchase_price' => 10, 'name' => 'Triko']],
+        ];
+        foreach ([null, 'ano', ['unknown' => true], ['create_missing_manufacturers' => 'true']] as $invalid) {
+            $this->assertImportError('options_invalid', fn () => $this->imports->preview(
+                $this->sid, $body + ['options' => $invalid], $this->rights(), $this->userId,
+            ));
+        }
+        $this->assertImportError('request_invalid', fn () => $this->imports->preview($this->sid, $body + [
+            'options' => ['create_missing_manufacturers' => true],
+            'config' => ['options' => ['create_missing_manufacturers' => false]],
+        ], $this->rights(), $this->userId));
+        $this->assertImportError('request_invalid', fn () => $this->imports->preview(
+            $this->sid, $body + ['unknown' => true], $this->rights(), $this->userId,
+        ));
+    }
+
     public function testVariantsOfOneModelShareOneMasterWithNewManufacturerAndVatPercent(): void
     {
         $attributes = $this->container->get(StockAttributeRepository::class);
@@ -468,7 +488,20 @@ final class ReceiptImportTest extends StockTestCase
             ['ean' => self::EAN_B, 'quantity' => '1', 'purchase_price' => '300', 'name' => 'Mikina Alfa M', 'model_code' => 'ALFA-01',
                 'manufacturer_name' => 'Nová Značka', 'vat_rate' => '21', 'attribute_values' => [$size => 'M']],
         ];
-        $preview = $this->preview($rows, [], ['create_missing_manufacturers' => true, 'create_missing_attribute_options' => true]);
+        $options = ['create_missing_manufacturers' => true, 'create_missing_attribute_options' => true];
+        $body = ['warehouse_id' => $this->wh, 'doc_date' => self::DOC_DATE, 'rows' => $rows, 'options' => $options];
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/v1/stock/receipt-import/preview')
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->sid)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'admin'])
+            ->withParsedBody($body);
+        $response = $this->container->get(ReceiptImportAction::class)->preview($request, new Response());
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $preview = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        $nested = $this->preview($rows, [], $options);
+        self::assertSame($nested['lines'], $preview['lines']);
+        $restricted = $this->imports->preview($this->sid, $body, new ReceiptImportRights(true, false), $this->userId);
+        self::assertFalse($restricted['can_confirm']);
+        self::assertContains('manufacturer_create_forbidden', array_column($restricted['lines'][0]['errors'], 'code'));
         self::assertTrue($preview['can_confirm'], json_encode($preview['lines'], JSON_UNESCAPED_UNICODE));
         self::assertSame(['ALFA-01'], $preview['masters_to_create']);
         self::assertSame(['Nová Značka'], $preview['manufacturers_to_create']);
