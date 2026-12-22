@@ -109,7 +109,7 @@ final class RefundInvoiceOutputsTest extends StockTestCase
     {
         // InvoicePaymentService::TOLERANCE (0.05) nechává fakturu "paid" i s drobným
         // zůstatkem (zaokrouhlení platby) — e-mail nesmí ukázat kladnou částku k úhradě
-        // vedle textu "Faktura již byla uhrazena. Neplaťte prosím znovu."
+        // vedle textu "Faktura již byla uhrazena. Neplaťte, prosím, znovu."
         $inv = $this->positiveInvoice();
         $inv['status'] = 'paid';
         $inv['paid_total'] = round((float) $inv['amount_to_pay'] - 0.03, 2);
@@ -236,13 +236,13 @@ final class RefundInvoiceOutputsTest extends StockTestCase
     public function testPdfOfPaidInvoiceWithLaterBalanceAsksForRemainingAmount(): void
     {
         // Zaplacená faktura s dodatečně přidanými položkami: PDF musí říct totéž co
-        // e-mail (doplatek + QR), ne „UHRAZENO, neplaťte prosím znovu".
+        // e-mail (doplatek + QR), ne „UHRAZENO, neplaťte, prosím, znovu".
         $inv = $this->positiveInvoice();
         $inv['status'] = 'paid';
         $inv['paid_total'] = round((float) $inv['amount_to_pay'] - 100.0, 2);
 
         $html = $this->container->get(InvoicePdfRenderer::class)->renderHtml($inv);
-        self::assertStringNotContainsString('Neplaťte prosím znovu', $html);
+        self::assertStringNotContainsString('Neplaťte, prosím, znovu', $html);
         self::assertStringContainsString('Zbývá uhradit', $html);
         self::assertStringContainsString('100,00 CZK', $html);
         self::assertStringContainsString('alt="QR"', $html);
@@ -255,7 +255,7 @@ final class RefundInvoiceOutputsTest extends StockTestCase
         $inv['paid_total'] = round((float) $inv['amount_to_pay'] - 0.03, 2);
 
         $html = $this->container->get(InvoicePdfRenderer::class)->renderHtml($inv);
-        self::assertStringContainsString('Neplaťte prosím znovu', $html);
+        self::assertStringContainsString('Neplaťte, prosím, znovu', $html);
         self::assertStringNotContainsString('Zbývá uhradit', $html);
         self::assertStringNotContainsString('alt="QR"', $html);
     }
@@ -274,7 +274,7 @@ final class RefundInvoiceOutputsTest extends StockTestCase
         $inv['paid_at'] = '2099-06-10';
         $paid = $renderer->renderHtml($inv);
         self::assertStringContainsString('Vyplaceno v hotovosti.', $paid);
-        self::assertStringNotContainsString('Neplaťte prosím znovu', $paid);
+        self::assertStringNotContainsString('Neplaťte, prosím, znovu', $paid);
     }
 
     public function testEnglishPdfAndEmailUseRefundTexts(): void

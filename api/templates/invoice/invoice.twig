@@ -577,7 +577,7 @@
                 {%- if payment_method == 'card' -%}{{ t('Platba kartou', 'Paid by card') }}
                 {%- elseif payment_method == 'card_online' -%}{{ t('Platba kartou online', 'Paid online by card') }}
                 {%- elseif payment_method == 'cash' -%}{{ t('Hotově', 'Cash') }}
-                {%- else -%}{{ t('Neplaťte prosím znovu', 'Do not pay again') }}{%- endif -%}
+                {%- else -%}{{ t('Neplaťte, prosím, znovu', 'Do not pay again') }}{%- endif -%}
               </div>
               {% if invoice.paid_at %}
                 <div class="spacer-2">&nbsp;</div>
