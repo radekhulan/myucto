@@ -276,11 +276,11 @@
 {% set dense_items = show_ean or show_unit_gross %}
 {% set code_w = show_item_code ? (show_ean or compact_items ? 14 : 13) : (show_ean ? 14 : 0) %}
 {% if line_discount_columns|default(false) %}
-{% set desc_base = supplier.is_vat_payer ? (compact_items ? 25 : 20) : (compact_items ? 40 : 27) %}
+{% set desc_base = supplier.is_vat_payer ? (compact_items ? 21.5 : 16.5) : (compact_items ? 36.5 : 23.5) %}
 {% set gross_base = supplier.is_vat_payer ? (compact_items ? 13.5 : 14.5) : 0 %}
 {% set unit_gross_base = show_unit_gross ? (compact_items ? 11 : 12) : 0 %}
 {% else %}
-{% set desc_base = supplier.is_vat_payer ? (compact_items ? 42 : 30) : (compact_items ? 58 : 42) %}
+{% set desc_base = supplier.is_vat_payer ? (compact_items ? 38.5 : 26.5) : (compact_items ? 55 : 39) %}
 {% set gross_base = supplier.is_vat_payer ? (compact_items ? 14 : 17) : 0 %}
 {% set unit_gross_base = show_unit_gross ? (compact_items ? 12 : 14) : 0 %}
 {% endif %}
@@ -304,7 +304,7 @@
       {% if line_discount_columns|default(false) %}
       {% if supplier.is_vat_payer %}
       <th style="width:{{ desc_w }}%">{{ t('Popis', 'Description') }}</th>
-      <th class="num nowrap" style="width:{{ ((compact_items ? 5.5 : 5.5) * col_f)|round(2) }}%">{{ t('Mn.', 'Qty') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 9 : 9) * col_f)|round(2) }}%">{{ t('Mn.', 'Qty') }}</th>
       <th class="nowrap" style="width:{{ ((compact_items ? 5.5 : 5.5) * col_f)|round(2) }}%">{{ t('Jed.', 'Unit') }}</th>
       <th class="num" style="width:{{ ((compact_items ? 12 : 13) * col_f)|round(2) }}%">{{ t('Cena/j před slevou', 'Unit price before discount') }}</th>
       <th class="num nowrap" style="width:{{ ((compact_items ? 8 : 8) * col_f)|round(2) }}%">{{ t('Sleva', 'Discount') }}</th>
@@ -319,7 +319,7 @@
 {% endif %}
       {% else %}
       <th style="width:{{ desc_w }}%">{{ t('Popis', 'Description') }}</th>
-      <th class="num nowrap" style="width:{{ ((compact_items ? 6 : 7) * col_f)|round(2) }}%">{{ t('Mn.', 'Qty') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 9.5 : 10.5) * col_f)|round(2) }}%">{{ t('Mn.', 'Qty') }}</th>
       <th class="nowrap" style="width:{{ ((compact_items ? 6 : 6) * col_f)|round(2) }}%">{{ t('Jed.', 'Unit') }}</th>
       <th class="num" style="width:{{ ((compact_items ? 12.5 : 15) * col_f)|round(2) }}%">{{ t('Cena/j před slevou', 'Unit price before discount') }}</th>
       <th class="num nowrap" style="width:{{ ((compact_items ? 8 : 9) * col_f)|round(2) }}%">{{ t('Sleva', 'Discount') }}</th>
@@ -332,7 +332,7 @@
       {% endif %}
       {% elseif supplier.is_vat_payer %}
       <th style="width:{{ desc_w }}%">{{ t('Popis', 'Description') }}</th>
-      <th class="num nowrap" style="width:{{ ((compact_items ? 6.5 : 7) * col_f)|round(2) }}%">{{ t('Mn.', 'Qty') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 10 : 10.5) * col_f)|round(2) }}%">{{ t('Mn.', 'Qty') }}</th>
       <th class="nowrap" style="width:{{ ((compact_items ? 6 : 7) * col_f)|round(2) }}%">{{ t('Jed.', 'Unit') }}</th>
       <th class="num nowrap" style="width:{{ ((compact_items ? 12 : 15) * col_f)|round(2) }}%">{{ t('Cena/j', 'Price/unit') }}</th>
 {% if show_unit_gross %}
@@ -345,7 +345,7 @@
 {% endif %}
       {% else %}
       <th style="width:{{ desc_w }}%">{{ t('Popis', 'Description') }}</th>
-      <th class="num nowrap" style="width:{{ ((compact_items ? 7 : 9) * col_f)|round(2) }}%">{{ t('Mn.', 'Qty') }}</th>
+      <th class="num nowrap" style="width:{{ ((compact_items ? 10 : 12) * col_f)|round(2) }}%">{{ t('Mn.', 'Qty') }}</th>
       <th class="nowrap" style="width:{{ ((compact_items ? 7 : 8) * col_f)|round(2) }}%">{{ t('Jed.', 'Unit') }}</th>
       <th class="num nowrap" style="width:{{ ((compact_items ? 13 : 18) * col_f)|round(2) }}%">{{ t('Cena/j', 'Price/unit') }}</th>
       {# RC doklad neplátce/IO: částky jsou základ daně (samovyměří odběratel) —
