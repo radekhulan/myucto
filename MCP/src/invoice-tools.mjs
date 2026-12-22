@@ -269,7 +269,7 @@ const RECURRING_ITEMS = {
     unit_price_without_vat: num('Jednotková cena (bez DPH, u šablony s `prices_include_vat` s DPH).'),
     vat_rate_id: int('ID sazby DPH, viz `list_vat_rates`. Sazbu nehádej.'),
     revenue_account_code: str('Účet položky na vygenerované faktuře (`chart_of_accounts`). Bez zadání výchozí.', { maxLength: 10 }),
-    vat_classification_code: str('Kód členění DPH (`list_vat_classifications`, strana `sales`). Jen na výslovný pokyn.'),
+    vat_classification_code: str('Kód členění DPH (`list_vat_classifications`, strana `sale`). Jen na výslovný pokyn.'),
     stock_item_id: int('Vazba na skladovou kartu; generovaná faktura z ní vydá zboží.'),
     warehouse_id: int('Sklad k výdeji; jen spolu se `stock_item_id`.'),
   }, ['description', 'quantity', 'unit_price_without_vat', 'vat_rate_id']),
@@ -277,7 +277,7 @@ const RECURRING_ITEMS = {
 
 const RECURRING_INPUT = {
   client_id: int('ID odběratele (`search_clients`).'),
-  name: str('Název šablony.', { maxLength: 190 }),
+  name: str('Název šablony.', { maxLength: 200 }),
   frequency: str('Periodicita.', { enum: ['monthly', 'quarterly', 'semi_annually', 'annually'] }),
   anchor_date: date('Datum první faktury; od něj se počítá rozvrh.'),
   end_date: date('Poslední den platnosti šablony; bez zadání neomezeně.'),

@@ -1,6 +1,77 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { validateToolArguments } from '../src/tool-args.mjs';
+import { TOOLS_BY_NAME } from '../src/tools.mjs';
 import { testEndpoints } from './support/endpoint-cases.mjs';
 
+test('Filtry dokladů a inventur přijímají i původ z objednávky, přiřazení sérií a přípravu inventury', async () => {
+  for (const [name, filters] of [
+    ['list_stock_documents', { origin: 'purchase_order' }],
+    ['list_stock_documents', { origin: 'serial_assignment' }],
+    ['list_stock_takes', { status: 'preparing' }],
+  ]) {
+    const tool = TOOLS_BY_NAME.get(name);
+    const query = await tool.run({ get: (_, params) => params }, validateToolArguments(tool, filters), name);
+    assert.deepEqual(JSON.parse(JSON.stringify(query)), filters);
+  }
+});
+
+test('Cenová matice vyžaduje neprázdný výběr konkrétních karet a měn', () => {
+  const tool = TOOLS_BY_NAME.get('preview_eshop_price_matrix');
+  const selection = { ids: [7] };
+  const options = { currencies: ['CZK'] };
+  assert.deepEqual(validateToolArguments(tool, { selection, options }), { selection, options });
+  for (const invalid of [{}, { currencies: [] }, { ...options, unknown: true }]) {
+    assert.throws(() => validateToolArguments(tool, { selection, options: invalid }), /options/);
+  }
+  for (const invalid of [{ ids: [] }, { ids: [0] }, { ids: [1.5] }, { ids: [7], all_matching: true }]) {
+    assert.throws(() => validateToolArguments(tool, { selection: invalid, options }), /selection/);
+  }
+});
+
+test('Číslo objednávky lze zadat pouze při vytvoření', () => {
+  const tool = TOOLS_BY_NAME.get('update_stock_sales_order');
+  assert.throws(() => validateToolArguments(tool, { id: 1, row_version: 2, order_number: 'P1' }), /order_number/);
+});
+
+test('Akční cena je povinná u nové akce i při kombinaci s existující akcí', async () => {
+  for (const [name, fields] of [
+    ['replace_eshop_product_promo_prices', { id: 1 }],
+    ['update_eshop_product_card', { id: 1, row_version: 2 }],
+  ]) {
+    const tool = TOOLS_BY_NAME.get(name);
+    for (const row of [{}, { id: null }]) {
+      const args = validateToolArguments(tool, { ...fields, promo_prices: [{ id: 3 }, row], confirm: true });
+      await assert.rejects(tool.run({}, args, name), /promo_prices\[1\]\.promo_price/);
+    }
+  }
+});
+
+const prices = [{ currency_code: 'CZK', price_mode: 'target_margin', markup_pct: 25, fixed_price: null, use_pricing_rules: false }];
+const promo_prices = [{ id: 3, label: 'Sleva' }, { promo_price: 0 }];
+
 testEndpoints([
+  ['set_stock_take_counts', {
+    id: 5,
+    lines: [
+      { line_id: 1, surplus_unit_cost: 42 },
+      { line_id: 2, counted_qty: 0 },
+      { line_id: 3, counted_qty: null, surplus_unit_cost: null },
+    ],
+  }, 'PUT', '/stock/takes/5', { lines: [
+    { id: 1, surplus_unit_cost: 42 },
+    { id: 2, counted_qty: 0 },
+    { id: 3, counted_qty: null, surplus_unit_cost: null },
+  ] }],
+  ['set_product_prices', { id: 1, prices }, 'PUT', '/eshop/products/1/prices', { prices }],
+  ['replace_eshop_product_promo_prices', { id: 1, promo_prices, confirm: true },
+    'PUT', '/eshop/products/1/promo-prices', { promo_prices }],
+  ['replace_eshop_product_promo_prices', { id: 1, promo_prices: [], confirm: true },
+    'PUT', '/eshop/products/1/promo-prices', { promo_prices: [] }],
+  ['update_eshop_product_card', { id: 1, row_version: 1, promo_prices, confirm: true },
+    'PUT', '/eshop/products/1/editor', { row_version: 1, promo_prices }],
+  ['update_stock_sales_order', { id: 1, row_version: 2, allocation_policy: 'partial' },
+    'PUT', '/stock/sales-orders/1', { row_version: 2, allocation_policy: 'partial' }],
   ['get_eshop_category_dimensions',
     { id: 1 }, 'GET', '/eshop/categories/1/dimensions', null],
   ['get_eshop_currency',
@@ -526,7 +597,6 @@ testEndpoints([
       id: 1,
       client_id: 1,
       currency_id: 1,
-      order_number: 'Test',
       allocation_policy: 'all_or_nothing',
       prices_include_vat: false,
       exchange_rate: 'Test',
@@ -546,7 +616,6 @@ testEndpoints([
     }, 'PUT', '/stock/sales-orders/1', {
       client_id: 1,
       currency_id: 1,
-      order_number: 'Test',
       allocation_policy: 'all_or_nothing',
       prices_include_vat: false,
       exchange_rate: 'Test',

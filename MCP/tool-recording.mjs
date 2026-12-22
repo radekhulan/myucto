@@ -15,6 +15,7 @@ export class RecordingClient {
   } = {}) {
     this.name = name;
     this.calls = [];
+    this.requests = [];
     this.status = status;
     this.projectRate = projectRate;
     this.clientRate = clientRate;
@@ -24,8 +25,9 @@ export class RecordingClient {
     this.invoiceType = invoiceType;
   }
 
-  async call(method, path) {
+  async call(method, path, data) {
     this.calls.push([method, `/api${path}`]);
+    this.requests.push({ method, path: `/api/v1${path}`, data });
     const item = { id: 7, description: 'Syntetická položka', quantity: 2, unit: 'ks', unit_price_without_vat: 100, vat_rate_id: 7 };
     const row = { id: 7, name: 'Syntetický projekt', company_name: 'Syntetický klient', status: this.status,
       invoice_type: this.invoiceType, document_kind: 'invoice', client_id: 7, vendor_id: 7, project_id: 7, issue_date: '2026-01-01',
@@ -75,15 +77,15 @@ export class RecordingClient {
     return row;
   }
 
-  get(path) { return this.call('GET', path); }
-  post(path) { return this.call('POST', path); }
-  put(path) { return this.call('PUT', path); }
-  patch(path) { return this.call('PATCH', path); }
-  del(path) { return this.call('DELETE', path); }
-  postRead(path) { return this.call('POST', path); }
+  get(path, query) { return this.call('GET', path, query); }
+  post(path, body) { return this.call('POST', path, body); }
+  put(path, body) { return this.call('PUT', path, body); }
+  patch(path, body) { return this.call('PATCH', path, body); }
+  del(path, tool, query) { return this.call('DELETE', path, query); }
+  postRead(path, body) { return this.call('POST', path, body); }
   upload(path) { return this.call('POST', path); }
-  async download(path) {
-    await this.call('GET', path);
+  async download(path, query) {
+    await this.call('GET', path, query);
     return { filename: 'synthetic.pdf', content_type: 'application/pdf', size: 3, content_base64: 'UERG' };
   }
 }
@@ -134,6 +136,7 @@ function basicArgs(tool) {
 
 export function scenarios(tool) {
   const args = basicArgs(tool);
+  if (tool.name === 'create_invoice') Object.assign(args.items[0], { quantity: 1, unit_price_without_vat: 100, vat_rate_id: 7 });
   const cases = [{ args }];
   if (tool.name === 'reverse_other_item_euro_payment') cases.push({ args: { ...args, allocation_id: 7 } });
   if (tool.api === false && args.confirm === true) cases.push({ args: { ...args, confirm: false } });
@@ -270,9 +273,16 @@ function branchCases(tool, args) {
  * `tolerant` zachová volání i z běhu, který skončil chybou (nástroje mimo klientský
  * katalog nemají scénáře doladěné na všechny větve).
  */
-export async function recordToolCalls(tool, { tolerant = false } = {}) {
+export async function recordToolCalls(tool, { tolerant = false, withRequests = false } = {}) {
   const recorded = [];
-  for (const entry of scenarios(tool)) {
+  const cases = scenarios(tool);
+  if (withRequests) {
+    const base = cases[0].args;
+    for (const [key, property] of Object.entries(tool.inputSchema.properties)) {
+      if (!(key in base)) cases.push({ args: { ...base, [key]: sample(property) } });
+    }
+  }
+  for (const entry of cases) {
     const status = tool.name === 'cancel_invoice' || tool.name === 'set_invoice_retention' ? 'issued'
       : tool.name === 'unmark_invoice_paid' ? 'paid' : 'draft';
     const client = new RecordingClient(tool.name, { status, ...entry.options });
@@ -282,7 +292,7 @@ export async function recordToolCalls(tool, { tolerant = false } = {}) {
       if (!tolerant) throw error;
     }
     if (!tolerant && client.calls.length === 0) throw new Error(`${tool.name}: scénář musí dojít k API`);
-    recorded.push(...client.calls);
+    recorded.push(...(withRequests ? client.requests : client.calls));
   }
   return recorded;
 }

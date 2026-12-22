@@ -4,6 +4,7 @@ import test from 'node:test';
 // Katalog se načítá přes tools.mjs, ne přímo: invoice-tools.mjs z něj importuje
 // sdílené pomocné funkce (viz hlavička modulu).
 import { TOOLS_BY_NAME } from '../src/tools.mjs';
+import { validateToolArguments } from '../src/tool-args.mjs';
 
 class FakeClient {
   constructor(responses = {}) {
@@ -47,6 +48,14 @@ const tool = (name) => {
 };
 
 const run = (client, name, args) => tool(name).run(client, args, name);
+
+test('Číslo objednávky odběratele má při založení i úpravě faktury limit 80 znaků', () => {
+  for (const [name, args] of [['create_invoice', { items: [{ item_kind: 'text', description: 'Test' }] }], ['update_invoice', { invoice_id: 7 }]]) {
+    const validate = (length) => validateToolArguments(tool(name), { ...args, supplier_order_number: 'X'.repeat(length) });
+    assert.doesNotThrow(() => validate(80));
+    assert.throws(() => validate(81), /supplier_order_number/);
+  }
+});
 
 const NEW_TOOLS = {
   delete_invoice_draft: 'destructive',

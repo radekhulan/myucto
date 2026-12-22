@@ -125,7 +125,7 @@ export const API_PURCHASE_TOOLS = [
             purchase_invoice_item_id: { type: 'integer', description: 'ID řádku přijaté faktury.', minimum: 1 },
             description: { type: 'string', description: 'Popis vedlejšího nákladu.' },
             amount: { type: 'number', description: 'Částka v měně dokladu.' },
-            allocation: { type: 'string', description: 'Rozdělení vedlejšího nákladu podle hodnoty (`by_value`) nebo množství (`by_qty`).', enum: ['by_value', 'by_qty'], default: 'by_value' },
+            allocation: { type: 'string', description: 'Rozdělení vedlejšího nákladu podle hodnoty (`by_value`), množství (`by_qty`) nebo u způsobu A podle hmotnosti (`by_weight`).', enum: ['by_value', 'by_qty', 'by_weight'], default: 'by_value' },
           },
           additionalProperties: false,
           required: ['amount'],

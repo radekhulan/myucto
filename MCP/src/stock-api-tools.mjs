@@ -1,6 +1,50 @@
 import { endpoint, previewRecord } from './endpoint-tool.mjs';
+import { ToolArgumentsError } from './tool-args.mjs';
 import { pick } from './tool-schema.mjs';
 import { seg } from './tool-shared.mjs';
+
+const PROMO_PRICES = {
+  type: 'array',
+  description: 'Úplný seznam akčních cen. Vynechané akční ceny se odeberou.',
+  minItems: 0,
+  maxItems: 50,
+  items: {
+    type: 'object',
+    description: 'Jedna akce s cenou, měnou, dobou platnosti a případným množstevním limitem.',
+    properties: {
+      id: { type: ['integer', 'null'], description: 'Existující akce k úpravě; prázdné = nová.', minimum: 1 },
+      currency_code: { type: 'string', description: 'Třípísmenný kód měny ISO 4217, například CZK nebo EUR.', minLength: 3, maxLength: 3, default: 'CZK' },
+      promo_price: { type: 'number', description: 'Akční cena bez DPH. Povinná u nové akce. U existující akce s ID ji vynecháním zachováte.', minimum: 0 },
+      label: { type: ['string', 'null'], description: 'Krátký název akce.', maxLength: 60 },
+      valid_from: { type: ['string', 'null'], description: 'Začátek platnosti včetně; null = bez omezení zdola.', format: 'date' },
+      valid_to: { type: ['string', 'null'], description: 'Konec platnosti včetně; null = bez omezení shora.', format: 'date' },
+      qty_mode: {
+        type: 'string',
+        description: '`stock` = do vyprodání zásob (strop = živý stav skladu, doskladnění akci obnoví); `limited` = pevný rozpočet `qty_limit` kusů odečítaný prodejem; `unlimited` = bez množstevního stropu.',
+        enum: ['stock', 'limited', 'unlimited'],
+        default: 'stock',
+      },
+      qty_limit: { type: ['number', 'null'], description: 'Povinné a kladné pro `qty_mode=limited`, jinak se ignoruje.' },
+      is_active: { type: 'boolean', description: 'Zda je záznam aktivní a lze jej běžně používat.', default: true },
+      note: { type: ['string', 'null'], description: 'Volitelná poznámka.', maxLength: 255 },
+    },
+    additionalProperties: false,
+  },
+};
+
+function promoEndpoint(...definition) {
+  const tool = endpoint(...definition);
+  return {
+    ...tool,
+    async run(client, args, name) {
+      const index = args.promo_prices?.findIndex((row) => row.id == null && row.promo_price === undefined);
+      if (index >= 0) {
+        throw new ToolArgumentsError(tool.name, [`promo_prices[${index}].promo_price je pro novou akci povinná.`]);
+      }
+      return tool.run(client, args, name);
+    },
+  };
+}
 
 export const API_STOCK_TOOLS = [
   endpoint('get_eshop_category_dimensions', 'Výchozí dimenze kategorie produktů',
@@ -148,15 +192,17 @@ export const API_STOCK_TOOLS = [
         type: 'object',
         description: 'Výběr skladových karet podle seznamu ID.',
         properties: {
-          all_matching: { type: 'boolean', description: 'Pro výběr konkrétních skladových karet podle `ids` zadejte `false`.' },
+          all_matching: { type: 'boolean', enum: [false], description: 'Pro výběr konkrétních skladových karet podle `ids` zadejte `false`.' },
           ids: {
             type: 'array',
             description: 'Seznam ID skladových karet zahrnutých do náhledu.',
-            items: { type: 'number', description: 'ID záznamu.' },
+            minItems: 1,
+            maxItems: 30000,
+            items: { type: 'integer', description: 'ID záznamu.', minimum: 1 },
           },
         },
         additionalProperties: false,
-        required: ['all_matching', 'ids'],
+        required: ['ids'],
       },
       options: {
         type: 'object',
@@ -164,6 +210,7 @@ export const API_STOCK_TOOLS = [
         properties: {
           currencies: {
             type: 'array',
+            minItems: 1,
             description: 'Seznam kódů měn, pro které se má cenová matice vypočítat.',
             items: { type: 'string', description: 'Třípísmenný kód měny, například CZK nebo EUR.' },
           },
@@ -194,6 +241,7 @@ export const API_STOCK_TOOLS = [
           },
         },
         additionalProperties: false,
+        required: ['currencies'],
       },
     },
     required: ['selection', 'options'],
@@ -579,7 +627,7 @@ export const API_STOCK_TOOLS = [
     body: { row_version: { type: 'integer', description: 'Aktuální verze záznamu z jeho detailu. U změny musí odpovídat uložené verzi.', minimum: 1 } },
     required: ['row_version'],
   }),
-  endpoint('update_eshop_product_card', 'Upravit údaje skladové karty pro e-shop',
+  promoEndpoint('update_eshop_product_card', 'Upravit údaje skladové karty pro e-shop',
     'Uloží předaná nastavení karty v jednom kroku. Pro provedení je potřeba confirm: true.',
     '/eshop/products/{id}/editor', {
     method: 'PUT',
@@ -626,33 +674,7 @@ export const API_STOCK_TOOLS = [
           required: ['currency_code'],
         },
       },
-      promo_prices: {
-        type: 'array',
-        description: 'Úplný seznam akčních cen. Vynechané akční ceny se odeberou.',
-        items: {
-          type: 'object',
-          description: 'Jedna akce s cenou, měnou, dobou platnosti a případným množstevním limitem.',
-          properties: {
-            id: { type: ['integer', 'null'], description: 'Existující akce k úpravě; prázdné = nová.', minimum: 1 },
-            currency_code: { type: 'string', description: 'Třípísmenný kód měny ISO 4217, například CZK nebo EUR.', minLength: 3, maxLength: 3, default: 'CZK' },
-            promo_price: { type: 'number', description: 'Akční cena bez DPH.' },
-            label: { type: ['string', 'null'], description: 'Krátký název akce.', maxLength: 60 },
-            valid_from: { type: ['string', 'null'], description: 'Začátek platnosti včetně; null = bez omezení zdola.', format: 'date' },
-            valid_to: { type: ['string', 'null'], description: 'Konec platnosti včetně; null = bez omezení shora.', format: 'date' },
-            qty_mode: {
-              type: 'string',
-              description: '`stock` = do vyprodání zásob (strop = živý stav skladu, doskladnění akci obnoví); `limited` = pevný rozpočet `qty_limit` kusů odečítaný prodejem; `unlimited` = bez množstevního stropu.',
-              enum: ['stock', 'limited', 'unlimited'],
-              default: 'stock',
-            },
-            qty_limit: { type: ['number', 'null'], description: 'Povinné a kladné pro `qty_mode=limited`, jinak se ignoruje.' },
-            is_active: { type: 'boolean', description: 'Zda je záznam aktivní a lze jej běžně používat.', default: true },
-            note: { type: ['string', 'null'], description: 'Volitelná poznámka.', maxLength: 255 },
-          },
-          additionalProperties: false,
-          required: ['promo_price'],
-        },
-      },
+      promo_prices: PROMO_PRICES,
       vendors: { type: 'array', description: 'Seznam dodavatelů skladové karty a jejich nákupních údajů.', items: { type: 'object', description: 'Jeden dodavatel s nákupními údaji pro tuto kartu.' } },
     },
     required: ['row_version'],
@@ -733,7 +755,7 @@ export const API_STOCK_TOOLS = [
     '/eshop/products/{id}/promo-prices', {
     params: { id: { type: 'integer', description: 'ID záznamu.', minimum: 1 } },
   }),
-  endpoint('replace_eshop_product_promo_prices', 'Nahradit akční ceny zboží',
+  promoEndpoint('replace_eshop_product_promo_prices', 'Nahradit akční ceny zboží',
     'Nahradí seznam akčních cen. Akci s ID aktualizuje, bez ID založí novou. Vynechanou akční cenu odebere. Pro provedení je potřeba confirm: true.',
     '/eshop/products/{id}/promo-prices', {
     method: 'PUT',
@@ -741,35 +763,9 @@ export const API_STOCK_TOOLS = [
     preview: '/eshop/products/{id}/promo-prices',
     params: { id: { type: 'integer', description: 'ID záznamu.', minimum: 1 } },
     body: {
-      promo_prices: {
-        type: 'array',
-        description: 'Úplný seznam akčních cen. Vynechané akční ceny se odeberou.',
-        maxItems: 50,
-        items: {
-          type: 'object',
-          description: 'Jedna akce s cenou, měnou, dobou platnosti a případným množstevním limitem.',
-          properties: {
-            id: { type: ['integer', 'null'], description: 'Existující akce k úpravě; prázdné = nová.', minimum: 1 },
-            currency_code: { type: 'string', description: 'Třípísmenný kód měny ISO 4217, například CZK nebo EUR.', minLength: 3, maxLength: 3, default: 'CZK' },
-            promo_price: { type: 'number', description: 'Akční cena bez DPH.' },
-            label: { type: ['string', 'null'], description: 'Krátký název akce.', maxLength: 60 },
-            valid_from: { type: ['string', 'null'], description: 'Začátek platnosti včetně; null = bez omezení zdola.', format: 'date' },
-            valid_to: { type: ['string', 'null'], description: 'Konec platnosti včetně; null = bez omezení shora.', format: 'date' },
-            qty_mode: {
-              type: 'string',
-              description: '`stock` = do vyprodání zásob (strop = živý stav skladu, doskladnění akci obnoví); `limited` = pevný rozpočet `qty_limit` kusů odečítaný prodejem; `unlimited` = bez množstevního stropu.',
-              enum: ['stock', 'limited', 'unlimited'],
-              default: 'stock',
-            },
-            qty_limit: { type: ['number', 'null'], description: 'Povinné a kladné pro `qty_mode=limited`, jinak se ignoruje.' },
-            is_active: { type: 'boolean', description: 'Zda je záznam aktivní a lze jej běžně používat.', default: true },
-            note: { type: ['string', 'null'], description: 'Volitelná poznámka.', maxLength: 255 },
-          },
-          additionalProperties: false,
-          required: ['promo_price'],
-        },
-      },
+      promo_prices: PROMO_PRICES,
     },
+    required: ['promo_prices'],
   }),
   endpoint('list_eshop_product_relations', 'Typované produktové vazby',
     'Typované produktové vazby.',
@@ -1387,14 +1383,13 @@ export const API_STOCK_TOOLS = [
     required: ['client_id', 'currency_id', 'allocation_policy', 'prices_include_vat', 'lines'],
   }),
   endpoint('update_stock_sales_order', 'Úprava prodejní objednávky',
-    'Úprava prodejní objednávky.',
+    'Upraví koncept prodejní objednávky. Vynechaná pole se zachovají. Číslo objednávky nelze změnit.',
     '/stock/sales-orders/{id}', {
     method: 'PUT',
     params: { id: { type: 'integer', description: 'ID záznamu.', minimum: 1 } },
     body: {
       client_id: { type: 'integer', description: 'ID obchodního partnera.', minimum: 1 },
       currency_id: { type: 'integer', description: 'ID měny.', minimum: 1 },
-      order_number: { type: 'string', description: 'Vlastní číslo prodejní objednávky.' },
       allocation_policy: { type: 'string', description: '`all_or_nothing` rezervuje jen při dostatečné zásobě pro celou objednávku, `partial` dovolí částečnou rezervaci.', enum: ['all_or_nothing', 'partial'] },
       prices_include_vat: { type: 'boolean', description: 'Při `true` jsou jednotkové ceny zadány včetně DPH.' },
       exchange_rate: { type: ['string', 'null'], description: 'Kurz měny objednávky vůči koruně.' },
@@ -1422,7 +1417,7 @@ export const API_STOCK_TOOLS = [
         },
       },
     },
-    required: ['client_id', 'currency_id', 'allocation_policy', 'prices_include_vat', 'lines', 'row_version'],
+    required: ['row_version'],
   }),
   endpoint('cancel_stock_sales_order', 'Zrušení objednávky a uvolnění rezervací',
     'Zrušení objednávky a uvolnění rezervací. Pro provedení je potřeba confirm: true.',
@@ -1432,6 +1427,7 @@ export const API_STOCK_TOOLS = [
     preview: '/stock/sales-orders/{id}',
     params: { id: { type: 'integer', description: 'ID záznamu.', minimum: 1 } },
     body: { idempotency_key: { type: 'string', description: 'Vlastní identifikátor požadavku. Při opakování stejné žádosti použijte stejnou hodnotu.', minLength: 1, maxLength: 191 } },
+    required: ['idempotency_key'],
   }),
   endpoint('confirm_stock_sales_order', 'Potvrzení objednávky a rezervace zásob',
     'Potvrzení objednávky a rezervace zásob. Pro provedení je potřeba confirm: true.',
@@ -1441,6 +1437,7 @@ export const API_STOCK_TOOLS = [
     preview: '/stock/sales-orders/{id}',
     params: { id: { type: 'integer', description: 'ID záznamu.', minimum: 1 } },
     body: { idempotency_key: { type: 'string', description: 'Vlastní identifikátor požadavku. Při opakování stejné žádosti použijte stejnou hodnotu.', minLength: 1, maxLength: 191 } },
+    required: ['idempotency_key'],
   }),
   endpoint('create_invoice_from_stock_sales_order', 'Vytvoření konceptu faktury z objednávky',
     'Vytvoření konceptu faktury z objednávky.',
@@ -1448,6 +1445,7 @@ export const API_STOCK_TOOLS = [
     method: 'POST',
     params: { id: { type: 'integer', description: 'ID záznamu.', minimum: 1 } },
     body: { idempotency_key: { type: 'string', description: 'Vlastní identifikátor požadavku. Při opakování stejné žádosti použijte stejnou hodnotu.', minLength: 1, maxLength: 191 } },
+    required: ['idempotency_key'],
   }),
   endpoint('request_stock_sales_order_return', 'Požadavek na vratku objednávky',
     'Požadavek na vratku objednávky. Pro provedení je potřeba confirm: true.',

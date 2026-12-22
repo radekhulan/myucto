@@ -411,6 +411,13 @@ test('cenové hladiny, balení, individuální ceny a ceník jsou jen ke čtení
   assert.match(tool('purchase_orders_create').inputSchema.properties.currency_id.description, /list_currencies/);
 });
 
+test('úprava poznámky objednávky nepřepisuje řádky ani zbytek hlavičky', async () => {
+  const client = new FakeClient();
+  const update = tool('purchase_orders_update');
+  await update.run(client, validateToolArguments(update, { id: 8, note: 'Ráno' }), update.name);
+  assert.deepEqual(client.calls, [{ method: 'PUT', path: '/stock/purchase-orders/8', body: { note: 'Ráno' }, tool: update.name }]);
+});
+
 test('nacenění pro odběratele volá čtecí POST s výchozí měnou CZK', async () => {
   const client = new FakeClient();
   const quote = tool('quote_product_prices');
@@ -893,6 +900,82 @@ test('založení osoby nenutí měsíční režim a nepředstírá podporu hodin
   assert.equal(client.calls[0].body.monthly_gross, undefined);
   assert.equal(tool('create_payroll_person').inputSchema.properties.hourly_rate_minor, undefined);
   assert.match(tool('get_payroll_person').description, /NULL\/monthly\/hourly/);
+});
+
+test('mzdy předají filtr nálezu včetně období a data výplaty', async () => {
+  const client = new FakeClient();
+  const list = tool('list_payroll_people');
+  const args = { filter: 'run_finding', finding: 'missing_data', period: '2026-10', payment_date: '2026-11-15' };
+  await list.run(client, validateToolArguments(list, args), list.name);
+  assert.deepEqual(client.calls[0].query, { ...args, q: undefined, limit: undefined, offset: undefined });
+  assert.throws(() => validateToolArguments(list, { ...args, period: '2026-13' }), ToolArgumentsError);
+});
+
+test('založení osoby bez rodného čísla předá údaje a rozliší neurčenou a zkrácenou týdenní dobu', async () => {
+  const client = new FakeClient();
+  const create = tool('create_payroll_person');
+  const base = {
+    full_name: 'Syntetická Osoba', birth_surname: 'Testovací', relation_type: 'dpp',
+    planned_start_on: '2026-11-01', fixed_term_end_on: '2026-12-31',
+    work_place: 'Brno', regular_workplace: 'Brno',
+  };
+  for (const weekly_hours of [null, '37.50', 42]) {
+    const args = { ...base, weekly_hours };
+    await create.run(client, validateToolArguments(create, args), create.name);
+    assert.deepEqual(JSON.parse(JSON.stringify(client.calls.at(-1).body)), args);
+  }
+  for (const invalid of [{ weekly_hours: 0 }, { weekly_hours: 169 }, { weekly_hours: '0.123' },
+    { full_name: 'A'.repeat(192) }, { first_name: 'A'.repeat(97) }, { last_name: 'A'.repeat(97) },
+    { birth_surname: 'A'.repeat(97) }, { monthly_gross: 10000001 }]) {
+    assert.throws(() => validateToolArguments(create, { ...base, ...invalid }), ToolArgumentsError);
+  }
+});
+
+test('mzdový vstup zachová ruční původy při založení a dovolí částečnou opravu bez změny původu', async () => {
+  const client = new FakeClient();
+  const create = tool('create_payroll_input');
+  const update = tool('update_payroll_input');
+  const base = { employee_id: 7, employment_id: 11, component_id: 5, period: '2026-12', amount_minor: 13000 };
+  for (const source_kind of [undefined, 'manual', 'correction']) {
+    const args = source_kind ? { ...base, source_kind } : base;
+    await create.run(client, validateToolArguments(create, args), create.name);
+    assert.equal(client.calls.at(-1).body.source_kind, source_kind ?? 'manual');
+  }
+  for (const source_kind of ['travel', 'import', 'recurring', 'absence', 'time']) {
+    assert.throws(() => validateToolArguments(create, { ...base, source_kind }), ToolArgumentsError);
+  }
+  const patch = { row_version: 2, source_period: null, quantity_milliunits: null, external_id: null };
+  await update.run(client, validateToolArguments(update, { id: 8, ...patch }), update.name);
+  assert.equal(client.calls.at(-1).path, '/payroll/inputs/8');
+  assert.deepEqual(JSON.parse(JSON.stringify(client.calls.at(-1).body)), patch);
+  assert.throws(() => validateToolArguments(update, { id: 8, ...patch, source_kind: 'manual' }), ToolArgumentsError);
+  assert.throws(() => validateToolArguments(update, { id: 8, ...patch, external_id: 'a'.repeat(191) }), ToolArgumentsError);
+});
+
+test('absence předá údaje pro mateřskou, ošetřovné a placené překážky bez povinného průměru při zápisu', async () => {
+  const client = new FakeClient();
+  const create = tool('create_payroll_absence');
+  const base = { employment_id: 11, date_from: '2026-10-12', date_to: '2026-10-13' };
+  for (const details of [
+    { absence_type: 'ppm', expected_childbirth_date: '2026-11-23', childbirth_date: '2026-11-22' },
+    { absence_type: 'ocr', lone_carer: true },
+    { absence_type: 'employee_obstacle', obstacle_kind: 'medical_examination' },
+    { absence_type: 'employer_obstacle', obstacle_kind: 'partial_unemployment', compensation_rate_basis_points: 7500, compensation_rate_reason: 'Vnitřní předpis' },
+    { absence_type: 'employee_obstacle_unpaid' }, { absence_type: 'public_function' },
+    { absence_type: 'invalid_termination' }, { absence_type: 'holiday_compensatory_time_off' },
+  ]) {
+    const args = { ...base, ...details };
+    await create.run(client, validateToolArguments(create, args), create.name);
+    assert.equal(client.calls.at(-1).path, '/payroll/time/absences');
+    assert.deepEqual(JSON.parse(JSON.stringify(client.calls.at(-1).body)), {
+      ...args, timezone_name: 'Europe/Prague', partial_first_minutes: null, partial_last_minutes: null,
+      average_snapshot_id: null, note: null,
+    });
+  }
+  for (const invalid of [{ obstacle_kind: 'unknown' }, { compensation_rate_basis_points: 5999 },
+    { compensation_rate_basis_points: 10001 }, { compensation_rate_reason: 'a'.repeat(501) }]) {
+    assert.throws(() => validateToolArguments(create, { ...base, absence_type: 'employer_obstacle', ...invalid }), ToolArgumentsError);
+  }
 });
 
 const storedStockLine = {

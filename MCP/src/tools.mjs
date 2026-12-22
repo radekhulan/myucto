@@ -454,7 +454,7 @@ const INVOICE_ITEM_ACCOUNTING = {
   ),
   posting_rule_key: str('Předkontace řádku: `key` z `list_posting_rules`. Doplní účty, které řádek sám nemá.', { maxLength: 64 }),
   vat_classification_code: str(
-    'Kód členění pro přiznání DPH a kontrolní hlášení: `code` z `list_vat_classifications` (strana `sales`), '
+    'Kód členění pro přiznání DPH a kontrolní hlášení: `code` z `list_vat_classifications` (strana `sale`), '
     + 'např. 1m (prodej dlouhodobého majetku) nebo 26 (vývoz). Zadávej jen na výslovný pokyn; bez něj ho '
     + 'server odvodí ze sazby, odběratele a přenesené povinnosti.',
   ),
@@ -585,13 +585,13 @@ const INVOICE_HEADER_INPUT = {
     { enum: ['auto', 'none', 'whole_czk', 'whole_czk_card', 'whole_czk_advance'] },
   ),
   vat_classification_code: str(
-    'Kód členění DPH hlavičky (`list_vat_classifications`, strana `sales`). Jen na výslovný pokyn; '
+    'Kód členění DPH hlavičky (`list_vat_classifications`, strana `sale`). Jen na výslovný pokyn; '
     + 'bez něj ho server odvodí z položek, odběratele a přenesené povinnosti.',
   ),
   auto_send_reminders: bool('Posílat k dokladu automatické upomínky po splatnosti.'),
   income_tax_exempt: bool('Příjem osvobozený od daně z příjmů (nezahrne se do základu daně).'),
   income_tax_exempt_reason: str('Důvod osvobození, např. paragraf zákona.', { maxLength: 255 }),
-  supplier_order_number: str('Číslo objednávky odběratele.', { maxLength: 100 }),
+  supplier_order_number: str('Číslo objednávky odběratele.', { maxLength: 80 }),
   invoice_description: str(
     'Popis faktury pro přehled (např. „Dofakturace hodin nad paušál"), nejvýše 255 znaků. V seznamu faktur '
     + 'se ukazuje pod odběratelem místo zakázky, na PDF se netiskne. Prázdný text popis odebere.',
@@ -685,11 +685,12 @@ const PRICE_ROWS = arrayOf(
   'Kompletní sada cen po měnách. Měna, která tu není, se ze zboží SMAŽE.',
   {
     currency_code: str('Kód měny podle ISO 4217, např. CZK.', { minLength: 3, maxLength: 3 }),
-    price_mode: str('Režim: `markup` = přirážka k pořizovací ceně, `fixed` = pevná cena.', { enum: ['markup', 'fixed'] }),
-    markup_pct: num('Přirážka v procentech. Používá se u režimu `markup`.'),
-    fixed_price: num('Pevná prodejní cena. Povinná u režimu `fixed`.'),
+    price_mode: str('Režim `markup` používá přirážku k pořizovací ceně, `target_margin` cílovou marži a `fixed` pevnou cenu.', { enum: ['markup', 'target_margin', 'fixed'] }),
+    markup_pct: num('Přirážka v procentech, u `target_margin` cílová marže od 0 do méně než 100 %.', { type: ['number', 'null'] }),
+    fixed_price: num('Pevná prodejní cena. Povinná u režimu `fixed` bez cenových pravidel.', { type: ['number', 'null'], minimum: 0 }),
     rounding: str('Zaokrouhlení výsledné ceny.', { enum: ['none', '0.01', '0.10', '0.50', '1', '9_ending'] }),
     is_manual_override: bool('Cenu needituje automatický přepočet.'),
+    use_pricing_rules: bool('Použít cenový profil a pravidlo firmy místo lokálního výpočtu.'),
   },
   ['currency_code'],
 );
@@ -966,7 +967,12 @@ export const TOOLS = [
       'Najde zaměstnance a vrátí lehký přehled jejich pracovních vztahů. '
       + 'Pro sjednanou mzdu a úplné podmínky načti následně `get_payroll_person`.',
     inputSchema: schema({
-      filter: str('Filtr zaměstnanců.', { enum: ['all', 'active', 'needs_setup'] }),
+      filter: str('Filtr zaměstnanců. Pro run_finding uveď také finding a period.', {
+        enum: ['all', 'active', 'needs_setup', 'needs_data', 'blocking_data', 'tax_declaration_signed_on', 'dpp_hours_limit', 'run_finding'],
+      }),
+      finding: str('Kód nálezu pro filtr run_finding.', { pattern: '^[a-z0-9_]{1,100}$' }),
+      period: str('Měsíc YYYY-MM pro filtr run_finding.', { pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }),
+      payment_date: date('Datum výplaty pro filtr run_finding. Při vynechání se použije návrh ze mzdové politiky.'),
       query: str('Hledání podle jména.', { maxLength: 100 }),
       limit: int('Počet záznamů, nejvýše 200.', { minimum: 1, maximum: 200 }),
       offset: int('Kolik záznamů přeskočit.', { minimum: 0 }),
@@ -974,6 +980,9 @@ export const TOOLS = [
     write: false,
     run: (c, a, tool) => c.get('/payroll/people', {
       filter: a.filter,
+      finding: a.finding,
+      period: a.period,
+      payment_date: a.payment_date,
       q: a.query,
       limit: a.limit,
       offset: a.offset,
@@ -993,29 +1002,43 @@ export const TOOLS = [
       + '`remuneration_type` NULL (dosavadní chování); nástroj režim nemění. Hodinové '
       + 'podmínky se nastavují na kartě pracovního vztahu ve webu.',
     inputSchema: schema({
-      full_name: str('Celé jméno tak, jak má být na mzdových dokladech.', { minLength: 2, maxLength: 200 }),
-      first_name: str('Křestní jméno; bez něj se odvodí z `full_name`.', { maxLength: 100 }),
-      last_name: str('Příjmení; bez něj se odvodí z `full_name`.', { maxLength: 100 }),
+      full_name: str('Celé jméno tak, jak má být na mzdových dokladech.', { minLength: 1, maxLength: 191 }),
+      first_name: str('Křestní jméno pro JMHZ. Z full_name se neodvozuje.', { maxLength: 96 }),
+      last_name: str('Příjmení pro JMHZ. Z full_name se neodvozuje.', { maxLength: 96 }),
+      birth_surname: str('Rodné příjmení pro registraci u ČSSZ.', { maxLength: 96 }),
       birth_number: str('Rodné číslo bez lomítka nebo s ním.', { maxLength: 11 }),
-      birth_date: date('Datum narození; u cizince bez rodného čísla povinné.'),
-      relation_type: str('Druh pracovního vztahu (např. `employment`, `dpp`, `dpc`).'),
+      birth_date: date('Datum narození. Při vynechání se odvodí z rodného čísla, pokud je zadané.'),
+      relation_type: str('Druh pracovního vztahu.', {
+        enum: ['employment', 'small_scale_employment', 'dpp', 'dpc', 'partner_dependent', 'statutory_body'],
+      }),
       planned_start_on: date('Den nástupu.'),
-      monthly_gross: int('Sjednaná měsíční hrubá mzda v korunách.', { minimum: 0 }),
-      weekly_hours: int('Týdenní úvazek v hodinách.', { minimum: 0, maximum: 40 }),
+      fixed_term_end_on: date('Sjednaný konec doby určité.'),
+      monthly_gross: int('Sjednaná měsíční hrubá mzda v korunách.', { minimum: 0, maximum: 10000000 }),
+      weekly_hours: {
+        type: ['integer', 'string', 'null'], minimum: 1, maximum: 168,
+        pattern: '^[0-9]{1,3}([.][0-9]{1,2})?$',
+        description: 'Kladný týdenní úvazek do 168 hodin. Zlomky hodin zadej jako text, např. "37.50". U DPP a DPČ lze zadat null.',
+      },
+      work_place: str('Místo výkonu práce.', { maxLength: 255 }),
+      regular_workplace: str('Pravidelné pracoviště.', { maxLength: 255 }),
       office_id: int('Pracoviště, pod které vztah spadá.'),
       health_insurer_code: str('Kód zdravotní pojišťovny.', { maxLength: 8 }),
-    }, ['full_name', 'birth_number', 'relation_type', 'planned_start_on']),
+    }, ['full_name', 'relation_type', 'planned_start_on']),
     write: true,
     run: (c, a, tool) => c.post('/payroll/people', {
       full_name: a.full_name,
       first_name: a.first_name,
       last_name: a.last_name,
+      birth_surname: a.birth_surname,
       birth_number: a.birth_number,
       birth_date: a.birth_date,
       relation_type: a.relation_type,
       planned_start_on: a.planned_start_on,
+      fixed_term_end_on: a.fixed_term_end_on,
       monthly_gross: a.monthly_gross,
       weekly_hours: a.weekly_hours,
+      work_place: a.work_place,
+      regular_workplace: a.regular_workplace,
       office_id: a.office_id,
       health_insurer_code: a.health_insurer_code,
     }, tool),
@@ -1133,12 +1156,12 @@ export const TOOLS = [
       employee_id: int('ID zaměstnance.'),
       employment_id: int('ID pracovního vztahu.'),
       component_id: int('ID mzdové složky.'),
-      period: str('Měsíc YYYY-MM.', { pattern: '^\\d{4}-\\d{2}$' }),
-      source_period: str('Zdrojový měsíc YYYY-MM, pokud se liší.'),
+      period: str('Měsíc YYYY-MM.', { pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }),
+      source_period: str('Zdrojový měsíc YYYY-MM, pokud se liší.', { type: ['string', 'null'], pattern: '^([0-9]{4}-(0[1-9]|1[0-2]))?$' }),
       amount_minor: int('Částka v haléřích. Znaménko určuje definice mzdové složky.'),
-      quantity_milliunits: int('Množství v tisícinách jednotky.'),
-      source_kind: str('Původ ručního vstupu.', { enum: ['manual', 'correction'] }),
-      external_id: str('Volitelný idempotentní identifikátor externího systému.'),
+      quantity_milliunits: int('Množství v tisícinách jednotky.', { type: ['integer', 'null'] }),
+      source_kind: str('Původ ručního vstupu.', { enum: ['manual', 'correction'], default: 'manual' }),
+      external_id: str('Volitelný identifikátor externího systému.', { type: ['string', 'null'], maxLength: 190 }),
     }, ['employee_id', 'employment_id', 'component_id', 'period', 'amount_minor']),
     write: true,
     run: (c, a, tool) => c.post('/payroll/inputs', {
@@ -1159,19 +1182,18 @@ export const TOOLS = [
     apiReason: NOT_IN_CLIENT_CATALOG,
     title: 'Upravit mzdový vstup',
     description:
-      'Upraví existující mzdový vstup ve stavu `draft`. Po schválení nebo uzamčení ho server odmítne.',
+      'Upraví vybraná pole mzdového vstupu ve stavu `draft`. Původ vstupu nelze změnit.',
     inputSchema: schema({
       id: int('ID mzdového vstupu.'),
       row_version: int('Aktuální verze vstupu.', { minimum: 1 }),
       employee_id: int('ID zaměstnance.'),
       employment_id: int('ID pracovního vztahu.'),
       component_id: int('ID mzdové složky.'),
-      period: str('Měsíc YYYY-MM.', { pattern: '^\\d{4}-\\d{2}$' }),
-      source_period: str('Zdrojový měsíc YYYY-MM, pokud se liší.'),
+      period: str('Měsíc YYYY-MM.', { pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }),
+      source_period: str('Zdrojový měsíc YYYY-MM. Hodnota null jej smaže.', { type: ['string', 'null'], pattern: '^([0-9]{4}-(0[1-9]|1[0-2]))?$' }),
       amount_minor: int('Částka v haléřích.'),
-      quantity_milliunits: int('Množství v tisícinách jednotky.'),
-      source_kind: str('Původ vstupu.', { enum: ['manual', 'correction'] }),
-      external_id: str('Volitelný idempotentní identifikátor externího systému.'),
+      quantity_milliunits: int('Množství v tisícinách jednotky. Hodnota null jej smaže.', { type: ['integer', 'null'] }),
+      external_id: str('Identifikátor externího systému. Hodnota null jej smaže.', { type: ['string', 'null'], maxLength: 190 }),
     }, ['id', 'row_version']),
     write: true,
     // Vynechaný argument zůstane uložený (PUT je částečný), proto bez `?? null`.
@@ -1184,7 +1206,6 @@ export const TOOLS = [
       source_period: a.source_period,
       amount_minor: a.amount_minor,
       quantity_milliunits: a.quantity_milliunits,
-      source_kind: a.source_kind,
       external_id: a.external_id,
     }, tool),
   },
@@ -1342,8 +1363,8 @@ export const TOOLS = [
     apiReason: NOT_IN_CLIENT_CATALOG,
     title: 'Zadat absenci nebo neschopenku',
     description:
-      'Založí absenci ve stavu `requested`. Pro neschopenku použij `dpn`. DPN, dovolená '
-      + 'a překážky vyžadují `average_snapshot_id` z `list_payroll_average_earnings`. '
+      'Založí absenci ve stavu `requested`. Pro neschopenku použij `dpn`. '
+      + 'Průměr z `list_payroll_average_earnings` lze doplnit až před schválením. '
       + 'Samotné založení absenci neschvaluje.',
     inputSchema: schema({
       employment_id: int('ID pracovního vztahu.'),
@@ -1352,10 +1373,26 @@ export const TOOLS = [
           'vacation', 'dpn', 'quarantine', 'ocr', 'long_term_care', 'ppm',
           'paternity', 'parental', 'unpaid_leave', 'employee_obstacle',
           'employer_obstacle', 'compensatory_time_off', 'unexcused', 'other',
+          'public_function', 'employee_obstacle_unpaid', 'invalid_termination', 'holiday_compensatory_time_off',
         ],
       }),
       date_from: date('První den absence.'),
       date_to: date('Poslední den absence.'),
+      expected_childbirth_date: date('Očekávaný den porodu. Povinný u ppm, jinak vynech.'),
+      childbirth_date: date('Skutečný den porodu. Pouze u ppm, pokud je již známý.'),
+      lone_carer: bool('Osamělý zaměstnanec pečující o dítě do 16 let. Pouze u ocr.'),
+      obstacle_kind: str('Povinný u placené překážky. Pro employer_obstacle použij downtime, weather_interruption, other_employer_obstacle, partial_unemployment nebo partial_work. Ostatní druhy patří k employee_obstacle.', {
+        type: ['string', 'null'],
+        enum: [
+          'medical_examination', 'commute_prevented_disabled', 'own_wedding', 'child_wedding',
+          'childbirth_transport', 'death_close_relative', 'death_relative', 'family_escort',
+          'disabled_child_escort', 'coworker_funeral', 'relocation_employer_interest', 'job_search_redundancy',
+          'blood_donation', 'employee_representation', 'qualification_training', 'other_paid_employee',
+          'downtime', 'weather_interruption', 'other_employer_obstacle', 'partial_unemployment', 'partial_work', null,
+        ],
+      }),
+      compensation_rate_basis_points: int('Pouze pro placenou překážku. 10000 odpovídá 100 %. Při vynechání se použije sazba podle druhu překážky.', { minimum: 6000, maximum: 10000 }),
+      compensation_rate_reason: str('Důvod sazby u placené překážky. Povinný při změně sazby a u partial_unemployment nebo other_paid_employee.', { maxLength: 500 }),
       timezone_name: str('IANA časová zóna.', { default: 'Europe/Prague' }),
       partial_first_minutes: int('Minuty absence v prvním dni při částečném dni.', { minimum: 1 }),
       partial_last_minutes: int('Minuty absence v posledním dni při částečném dni.', { minimum: 1 }),
@@ -1368,6 +1405,12 @@ export const TOOLS = [
       absence_type: a.absence_type,
       date_from: a.date_from,
       date_to: a.date_to,
+      expected_childbirth_date: a.expected_childbirth_date,
+      childbirth_date: a.childbirth_date,
+      lone_carer: a.lone_carer,
+      obstacle_kind: a.obstacle_kind,
+      compensation_rate_basis_points: a.compensation_rate_basis_points,
+      compensation_rate_reason: a.compensation_rate_reason,
       timezone_name: a.timezone_name ?? 'Europe/Prague',
       partial_first_minutes: a.partial_first_minutes ?? null,
       partial_last_minutes: a.partial_last_minutes ?? null,
@@ -5575,8 +5618,8 @@ export const TOOLS = [
     apiReason: NOT_IN_CLIENT_CATALOG,
     title: 'Upravit objednávku',
     description:
-      'Přepíše rozpracovanou (draft) objednávku VČETNĚ ŘÁDKŮ — pošli je všechny, '
-      + 'chybějící se smaže. Načti si proto nejdřív `purchase_orders_get`.\n\n'
+      'Upraví rozpracovanou objednávku. Vynechaná pole se zachovají. Pokud měníš řádky, '
+      + 'načti je přes `purchase_orders_get` a pošli celý seznam. Při změně měny zadej i nový kurz.\n\n'
       + 'Odeslanou objednávku upravit nejde (409): u dodavatele už existuje. '
       + 'Změnu množství zaznamenej přes `purchase_orders_confirm`, nedodaný zbytek '
       + 'přes `purchase_orders_close`.',
@@ -5608,7 +5651,7 @@ export const TOOLS = [
         ['qty_ordered'],
         { minItems: 1 },
       ),
-    }, ['id', 'vendor_id', 'order_date', 'warehouse_id', 'currency_id', 'lines']),
+    }, ['id']),
     write: true,
     run: (c, a, tool) => c.put(`/stock/purchase-orders/${seg(a.id)}`, changed(a, [
       'vendor_id', 'order_date', 'warehouse_id', 'currency_id', 'expected_date',
@@ -5874,7 +5917,7 @@ export const TOOLS = [
         enum: ['draft', 'posted', 'reversed'],
       }),
       origin: str('Původ dokladu.', {
-        enum: ['manual', 'invoice', 'credit_note', 'purchase_invoice', 'inventory'],
+        enum: ['manual', 'invoice', 'credit_note', 'purchase_invoice', 'inventory', 'purchase_order', 'serial_assignment'],
       }),
       warehouse_id: int('Jen tento sklad.'),
       query: str('Fulltext přes číslo dokladu a popis.'),
@@ -6045,11 +6088,11 @@ export const TOOLS = [
     api: false,
     apiReason: NOT_IN_CLIENT_CATALOG,
     title: 'Seznam inventur',
-    description: 'Inventury s filtrem na sklad a fázi (rozpracovaná / počítá se / uzavřená).',
+    description: 'Inventury s filtrem na sklad a fázi (rozpracovaná / připravuje se / počítá se / uzavřená).',
     inputSchema: schema({
       warehouse_id: int('Jen tento sklad.'),
-      status: str('Fáze: `draft` rozpracovaná, `counting` probíhá počítání, `closed` uzavřená.', {
-        enum: ['draft', 'counting', 'closed'],
+      status: str('Fáze inventury. `draft` rozpracovaná, `preparing` připravuje se, `counting` probíhá počítání, `closed` uzavřená.', {
+        enum: ['draft', 'preparing', 'counting', 'closed'],
       }),
     }),
     write: false,
@@ -6125,8 +6168,8 @@ export const TOOLS = [
         'Řádky inventury, které se mají zapsat.',
         {
           line_id: int('ID řádku inventury z `get_stock_take`.'),
-          counted_qty: num('Napočítané množství. Vynech pro „nepočítáno".', { minimum: 0 }),
-          surplus_unit_cost: num('Cena za MJ pro ocenění přebytku (reprodukční pořizovací cena).', { minimum: 0 }),
+          counted_qty: num('Napočítané množství. Vynecháním ponecháš uložený počet, hodnotou null jej smažeš.', { type: ['number', 'null'], minimum: 0 }),
+          surplus_unit_cost: num('Reprodukční pořizovací cena za MJ přebytku. Vynecháním ponecháš uloženou cenu, hodnotou null ji smažeš.', { type: ['number', 'null'], minimum: 0 }),
         },
         ['line_id'],
         { minItems: 1 },
@@ -6136,8 +6179,7 @@ export const TOOLS = [
     run: (c, a, tool) => c.put(`/stock/takes/${seg(a.id)}`, {
       lines: a.lines.map((l) => ({
         id: l.line_id,
-        counted_qty: l.counted_qty ?? null,
-        ...(l.surplus_unit_cost === undefined ? {} : { surplus_unit_cost: l.surplus_unit_cost }),
+        ...changed(l, ['counted_qty', 'surplus_unit_cost']),
       })),
     }, tool),
   },

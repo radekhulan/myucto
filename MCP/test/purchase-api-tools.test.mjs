@@ -35,7 +35,7 @@ testEndpoints([
         fill_intrastat: false,
         remember_seller_code: false,
       }],
-      landed_costs: [{ purchase_invoice_id: 1, purchase_invoice_item_id: 1, description: 'Test', amount: 1, allocation: 'by_value' }],
+      landed_costs: [{ purchase_invoice_id: 1, purchase_invoice_item_id: 1, description: 'Test', amount: 1, allocation: 'by_weight' }],
     }, 'POST', '/purchase-invoices/1/stock-receipt', {
       warehouse_id: 1,
       doc_date: '2026-02-01',
@@ -48,7 +48,7 @@ testEndpoints([
         fill_intrastat: false,
         remember_seller_code: false,
       }],
-      landed_costs: [{ purchase_invoice_id: 1, purchase_invoice_item_id: 1, description: 'Test', amount: 1, allocation: 'by_value' }],
+      landed_costs: [{ purchase_invoice_id: 1, purchase_invoice_item_id: 1, description: 'Test', amount: 1, allocation: 'by_weight' }],
     }],
   ['list_purchase_invoice_stock_receipts',
     { id: 1 }, 'GET', '/purchase-invoices/1/stock-receipts', null],
