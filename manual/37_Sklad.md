@@ -2934,7 +2934,9 @@ a odhad ceny. Filtrovat jde podle skladu, **Jen pod minimem** a **Koeficientu**
 (násobek minimální zásoby, na který se doobjednává). Zaškrtnuté řádky pak tlačítkem
 **Vytvořit objednávky** hromadně založíte: vznikne jedna objednávka na dodavatele,
 vždy jako koncept, a karty bez dodavatele nebo množství se vypíšou jako přeskočené.
-Odeslat objednávku (a tím pustit zboží „na cestu“) můžete až na jejím detailu.
+Objednáváte-li v systému dodavatele, stáhněte návrh tlačítkem **Export XLSX**: obsahuje
+všechny karty podle zvolených filtrů i s kódem dodavatele, také karty bez dodavatele.
+Množství přepsaná na obrazovce se do souboru nepřenášejí. Odeslat objednávku (a tím pustit zboží „na cestu“) můžete až na jejím detailu.
 Stejný výpočet je dostupný i přes [REST API](103_API.md) a
 [MCP server](105_MCP_server.md).
 

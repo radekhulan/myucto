@@ -72,6 +72,50 @@ final class StockReportXlsxExporter
     }
 
     /**
+     * Podklad pro objednání u dodavatele: jeho kód a množství patří na začátek.
+     *
+     * @param list<array<string,mixed>> $items výstup ReplenishmentService::all()
+     * @return array{bytes:string, filename:string, mime:string}
+     */
+    public function replenishment(array $items): array
+    {
+        $today = new \DateTimeImmutable();
+        $ss = new Spreadsheet();
+        $sheet = $ss->getActiveSheet();
+        $sheet->setTitle('Doplnění zásob');
+        $sheet->setCellValue('A1', 'Doplnění zásob k ' . $today->format('d.m.Y'));
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
+
+        $headers = ['SKU', 'Kód dodavatele', 'Název', 'Objednat', 'MJ', 'Skladem', 'Rezervováno', 'Na cestě', 'Minimum', 'Dodavatel', 'Nákupní cena', 'Měna'];
+        $numeric = [4, 6, 7, 8, 9, 11];
+        $this->headerRow($sheet, 3, $headers);
+
+        $r = 4;
+        foreach ($items as $row) {
+            $vendor = $row['preferred_vendor'];
+            $values = [
+                $row['sku'], $vendor['vendor_sku'] ?? null, $row['name'], $row['suggested_qty'], $row['unit'],
+                $row['on_hand'], $row['reserved'], $row['in_transit'], $row['min_qty'],
+                $vendor['vendor_name'] ?? null, $vendor['purchase_price'] ?? null, $vendor['currency_code'] ?? null,
+            ];
+            foreach ($values as $i => $value) {
+                if ($value === null) {
+                    continue;
+                }
+                if (in_array($i + 1, $numeric, true)) {
+                    $sheet->setCellValue([$i + 1, $r], (float) $value);
+                } else {
+                    $sheet->setCellValueExplicit([$i + 1, $r], (string) $value, DataType::TYPE_STRING);
+                }
+            }
+            $r++;
+        }
+        $this->finishTable($sheet, 3, $r - 1, count($headers), 6, 9);
+
+        return $this->out($ss, 'doplneni-zasob-' . $today->format('Y-m-d') . '.xlsx');
+    }
+
+    /**
      * @param array<string,mixed> $data výstup StockReportService::valuation()
      * @return array{bytes:string, filename:string, mime:string}
      */

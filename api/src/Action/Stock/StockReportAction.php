@@ -13,6 +13,7 @@ use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Service\Accounting\Closing\ClosingException;
 use MyInvoice\Service\Accounting\Closing\StockAccountingReconciliation;
 use MyInvoice\Service\Accounting\Closing\StockVatEvidenceCheck;
+use MyInvoice\Service\Stock\ReplenishmentService;
 use MyInvoice\Service\Stock\StockAccountingMethod;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
@@ -41,14 +42,14 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *   GET  .../value-trend-jobs/{id}[/status]      — výsledek po kategoriích ke koncům měsíců a ke dni `to`, stav a průběh;
  *   POST .../value-trend-jobs/{id}/cancel        — zrušení
  *   GET /api/stock/reports/sales                — prodeje karet z řádků FV a dobropisů (právo i na vydané faktury)
- *   GET /api/stock/reports/{name}/export        — PDF/XLSX (?format=pdf|xlsx), name = status|valuation; sales jen XLSX
+ *   GET /api/stock/reports/{name}/export        — PDF/XLSX (?format=pdf|xlsx), name = status|valuation; sales a replenishment jen XLSX
  */
 final class StockReportAction
 {
     use AccountingActionSupport;
     use GuardsStockEnabled;
 
-    private const REPORTS = ['status', 'valuation', 'value-trend', 'sales'];
+    private const REPORTS = ['status', 'valuation', 'value-trend', 'sales', 'replenishment'];
 
     public function __construct(
         private readonly Connection $db,
@@ -66,6 +67,7 @@ final class StockReportAction
         private readonly StockValueTrendPdfRenderer $valueTrendPdf,
         private readonly StockAccountingReconciliation $reconciliation,
         private readonly \MyInvoice\Service\Stock\StockOpeningReview $reviews,
+        private readonly ReplenishmentService $replenishment,
     ) {}
 
     public function openingReviews(Request $request, Response $response): Response
@@ -455,9 +457,9 @@ final class StockReportAction
             if (!$this->requirePermission($request, $response, 'invoices', \MyInvoice\Security\AccessLevel::READ, $err)) {
                 return $err;
             }
-            if ($format !== 'xlsx') {
-                return Json::error($response, 'validation_failed', "Sestavu prodejů lze exportovat jen do XLSX.", 422);
-            }
+        }
+        if ($format !== 'xlsx' && in_array($name, ['sales', 'replenishment'], true)) {
+            return Json::error($response, 'validation_failed', 'Tuto sestavu lze exportovat jen do XLSX.', 422);
         }
 
         try {
@@ -465,6 +467,13 @@ final class StockReportAction
                 $filters = StockSalesReportService::normalizeFilters($request->getQueryParams());
                 $canReadMargin = RequestAuthorization::allows($request, 'accounting', AccessLevel::READ);
                 $out = $this->xlsx->sales($this->sales->export($supplierId, $filters, $canReadMargin));
+            } elseif ($name === 'replenishment') {
+                $q = $request->getQueryParams();
+                $out = $this->xlsx->replenishment($this->replenishment->all($supplierId, [
+                    'warehouse_id' => $q['warehouse_id'] ?? null,
+                    'below_min'    => !empty($q['below_min']),
+                    'coefficient'  => $q['coefficient'] ?? null,
+                ]));
             } elseif ($name === 'status') {
                 $data = $this->service->status($supplierId, $this->statusFilters($request));
                 $out = $format === 'pdf'

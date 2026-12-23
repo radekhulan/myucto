@@ -33435,6 +33435,7 @@ paths:
         - valuation
         - value-trend
         - sales
+        - replenishment
     get:
       tags:
       - Stock
@@ -33444,7 +33445,8 @@ paths:
         podle dat přidává VIN z parametru karty a přepočet cizích měn do Kč.
         Se čtením účetnictví uvádí i skladovou cenu při výdeji a jednoznačnou
         nákupní cenu z příjemky v Kč za skladovou jednotku. Filtry jsou
-        stejné jako u dat sestavy.
+        stejné jako u dat sestavy. `replenishment` (jen XLSX) je celý návrh
+        z `/stock/replenishment` bez stránkování, s kódem zboží u dodavatele.
       parameters:
       - in: query
         name: format
@@ -33471,7 +33473,7 @@ paths:
         name: below_min
         schema:
           type: boolean
-        description: Jen u sestavy status.
+        description: Jen u sestav status a replenishment.
       - in: query
         name: active
         schema:
@@ -33535,6 +33537,10 @@ paths:
         name: include_fifo
         schema: { type: boolean, default: false }
         description: Jen u sestavy sales. Vyžaduje právo číst účetnictví a nastavené FIFO.
+      - in: query
+        name: coefficient
+        schema: { type: number, default: 1 }
+        description: Jen u replenishment. Násobek minimální zásoby, na který se doobjednává.
       responses:
         '200':
           description: Soubor (PDF nebo XLSX dle `format`).

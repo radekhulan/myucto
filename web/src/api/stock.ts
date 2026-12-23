@@ -1684,7 +1684,7 @@ export const stockApi = {
     api.get<StockValuationReport>('/stock/reports/valuation', { params: toParams(filters) }).then(r => r.data),
   reportSales: (filters: StockSalesFilters = {}) =>
     api.get<StockSalesReport>('/stock/reports/sales', { params: toParams(filters) }).then(r => r.data),
-  reportExportUrl: (name: 'status' | 'valuation' | 'value-trend' | 'sales', format: 'pdf' | 'xlsx', filters: Record<string, unknown> = {}) => {
+  reportExportUrl: (name: 'status' | 'valuation' | 'value-trend' | 'sales' | 'replenishment', format: 'pdf' | 'xlsx', filters: Record<string, unknown> = {}) => {
     const params = new URLSearchParams(toParams({ ...filters, format }) as Record<string, string>)
     return downloadUrl(`/stock/reports/${name}/export?${params.toString()}`)
   },
