@@ -70,6 +70,11 @@ final class J6SnapshotReaderIndexGuardTest extends TestCase
         self::assertSame(1, preg_match_all('/prepare\((?:self|JointAllocationReadRepository|IssuanceJournalProof)::' . $query . '\(/', $code));
         // Zámek musí nést právě tento dotaz, ne jen jiný dotaz téže metody (hlavičky zápisů).
         self::assertMatchesRegularExpression('/::' . $query . '\([^;]*(?:\'\s*FOR UPDATE\'|\$suffix\b)/', $code, 'Bez zámku by řádky mezi kontrolou a zápisem změnil souběh.');
+        // Proměnná se zámkem má jediné přiřazení a při aktuálním čtení zámek opravdu nese.
+        if (preg_match('/::' . $query . '\([^;]*\$suffix\b/', $code) === 1) {
+            self::assertSame(1, preg_match_all('/\$suffix\s*\.?=(?!=)/', $code));
+            self::assertMatchesRegularExpression('/\$suffix\s*=\s*\$currentRead\s*\?\s*\' FOR UPDATE\'\s*:\s*\'\'\s*;/', $code);
+        }
         self::assertStringNotContainsString(' IN ', self::sql(self::method($owner, $query)));
     }
 
@@ -94,7 +99,7 @@ final class J6SnapshotReaderIndexGuardTest extends TestCase
             'DocumentPostingGroup::lines', // zápisy jednoho dokladu, vedlejší náklady příjemky nejvýš desítky
             'FxLedgerPositionProof::accountLines', // zápisy jednoho dokladu
             'JournalPairConversionJob::classifyBatch', // se zámkem vždy jediný zápis, dávka se čte bez zámku
-            'LegalClosing504Repository::verifiedSourceLineIds', // tytéž řádky už předtím zamkl dotaz saldokonta, index by čekání neodstranil
+            'LegalClosing504Repository::verifiedSourceLineIds', // opravné položky: tytéž řádky dřív zamkne dotaz saldokonta, index by čekání neodstranil; odložená daň: jednotky zápisů ročně
         ];
         $found = [];
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(dirname(__DIR__, 2) . '/src', \FilesystemIterator::SKIP_DOTS)) as $file) {
@@ -115,6 +120,13 @@ final class J6SnapshotReaderIndexGuardTest extends TestCase
         self::assertSame(['a'], $method("\$q = '" . sprintf($read, ' l') . "' . \$suffix;"));
         self::assertSame([], $method("\$q = '" . sprintf($read, '') . "';"));
         self::assertSame([], $method("\$q = '" . sprintf($read, ' l FORCE INDEX (idx_jel_supplier_entry)') . " FOR UPDATE';"));
+        self::assertSame(['a'], $method("\$q = '" . sprintf($read, '') . " LOCK IN SHARE MODE';"));
+        self::assertSame(['a'], $method("\$this->rows('" . sprintf($read, '') . "', [1], \$current);"));
+        self::assertSame(['a'], $method("\$this->rows('" . sprintf($read, '') . "', [1], \$this->currentRead);"));
+        self::assertSame(['a'], $method("\$q = '" . sprintf($read, '') . "'; if (\$x) \$q .= ' FOR UPDATE';"));
+        self::assertSame(['a'], $method("\$q = '" . sprintf($read, ' FORCE INDEX (PRIMARY)') . " FOR UPDATE';"));
+        self::assertSame([], $method("\$q = '" . sprintf($read, '') . "'; \$r = 'SELECT 1 FROM x FOR UPDATE';"));
+        self::assertSame([], $method("\$q = 'SELECT 1 FROM x JOIN journal_entry_lines l FORCE INDEX (PRIMARY) ON l.id=x.line_id WHERE x.entry_id IN (?) FOR UPDATE';"));
         self::assertSame([], $method("// " . sprintf($read, '') . " FOR UPDATE\n        \$q = 1;"));
     }
 
@@ -125,10 +137,17 @@ final class J6SnapshotReaderIndexGuardTest extends TestCase
         foreach (token_get_all($code) as $token) $plain .= is_array($token) ? (in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true) ? ' ' : $token[1]) : $token;
         $found = [];
         foreach (array_slice((array) preg_split('/\bfunction\s+(?=\w+\s*\()/', $plain), 1) as $method) {
-            foreach (explode(';', $method) as $statement) {
-                if (preg_match('/\b(?:FROM|JOIN)\s+journal_entry_lines\b(?!\s+(?:(?:AS\s+)?\w+\s+)?FORCE INDEX)/i', $statement) === 1
-                    && preg_match('/\bentry_id\s+IN\s*\(/i', $statement) === 1
-                    && preg_match('/\bFOR UPDATE\b|->lock\(\)|\$(?:lock|suffix|currentRead|forUpdate)\b/', $statement) === 1) $found[] = (string) preg_replace('/\W.*/s', '', $method);
+            $statements = explode(';', $method);
+            foreach ($statements as $at => $statement) {
+                // Podmínka na zápis se počítá jen u řádků deníku, ne u jiné tabulky téhož dotazu.
+                preg_match_all('/\b(?:FROM|JOIN)\s+journal_entry_lines\b(?:\s+(?:AS\s+)?(?!(?:FORCE|WHERE|ON|JOIN|STRAIGHT_JOIN|LEFT|INNER)\b)(\w+))?+(?!\s+FORCE INDEX \(idx_jel_supplier_entry(?:_pair)?\))/i', $statement, $tables, PREG_SET_ORDER);
+                $listed = array_filter($tables, static fn (array $table): bool => preg_match('/(?<![\w.])' . (isset($table[1]) ? '(?:' . $table[1] . '\.)?' : '') . 'entry_id\s+IN\s*\(/i', $statement) === 1);
+                if ($listed === []) continue;
+                // Zámek může k dotazu přibýt až dalším příkazem.
+                if (preg_match('/(\$\w+)\s*=(?!=)/', $statement, $variable) === 1) {
+                    foreach (array_slice($statements, $at + 1) as $next) if (preg_match('/' . preg_quote($variable[1], '/') . '\s*\.=/', $next) === 1) $statement .= $next;
+                }
+                if (preg_match('/\bFOR UPDATE\b|\bLOCK IN SHARE MODE\b|->(?:lock\(\)|currentRead\b)|\$(?:lock|suffix|current|currentRead|forUpdate)\b/', $statement) === 1) $found[] = (string) preg_replace('/\W.*/s', '', $method);
             }
         }
         return array_values(array_unique($found));

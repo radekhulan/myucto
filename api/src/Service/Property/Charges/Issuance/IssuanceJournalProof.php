@@ -91,6 +91,7 @@ final class IssuanceJournalProof
     /**
      * Řádky zápisů s účtem; parametry jsou id zápisů a pak firma. Ke každému zápisu se jde zvlášť po celém klíči (firma, zápis):
      * od 200 hodnot v `IN` věří databáze statistikám, při nulových četla celou tabulku a zámek vzal i řádky jiných firem.
+     * Seznam nesmí být prázdný a id se nesmí opakovat, opakované by na rozdíl od `IN` vrátilo řádky víckrát.
      */
     public static function ledgerLinesSql(int $count): string
     {
