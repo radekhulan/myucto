@@ -47195,6 +47195,10 @@
     }
   },
   "nonprofitTaxJ6": {
+    "factHints": {
+      "gross_interest_cents": "Gross interest minus the withheld tax must equal the row amount. If the row holds only the withheld tax, enter 0.",
+      "withholding_cents": "If the tax is posted on another row or account, or was rounded down to zero, enter 0. On a row that holds only the tax, enter it as a positive amount, for a reversal of the tax as a negative one."
+    },
     "title": "Nonprofit corporate income tax",
     "errorRow": "(Source row {id}.)",
     "scope": "The workspace loads one evidence page at a time. Tax decisions are saved in bounded batches and confirmation is recomputed from the current accounting source.",
@@ -47320,6 +47324,11 @@
     "preview": "Prepare preview",
     "noPreview": "No preview is prepared. The preview is not kept after the page is reloaded; prepare it again.",
     "previewSummary": "Preview summary",
+    "previewWarnings": {
+      "interest_tax_in_base": "Account {account}: a separate row of interest or withheld tax is subject to final withholding, but negative rows ({count}, {amount} in total) stayed in the tax base. If the withheld tax is among them, it wrongly reduces the base: assess the interest and the tax under the same title and the same taxation method. Leave a reversal of other revenue unchanged.",
+      "interest_gross_in_base": "Account {account}: the withheld tax (rows: {count}, {amount} in total) is subject to final withholding, but no interest in the period is. If the interest stayed in the tax base, it would be taxed twice: assess it under the same title and taxation method as the tax. A reversal of last year's interest is fine.",
+      "more": "More such rows: {count}. You will find them all in the source rows of account {account}."
+    },
     "previewKinds": {
       "source": "Source",
       "decision": "Decision",
@@ -47402,7 +47411,7 @@
       "nonprofit_tax_draft_proposal_not_found": "The carry-over proposal no longer exists. Reload the overview.",
       "nonprofit_tax_draft_proposal_conflict": "You edited the record after the restore; the proposal would overwrite your change. Discard the proposal or revert the change.",
       "nonprofit_tax_draft_proposals_none": "The draft has no unresolved carry-over proposals.",
-      "nonprofit_tax_group_template_per_row": "The template needs a value that belongs to a single row. Decide these rows one by one.",
+      "nonprofit_tax_group_template_per_row": "The template needs a value that belongs to a single row. For interest, choose whether the selected rows are gross interest or withheld tax. Decide the other rows one by one.",
       "nonprofit_tax_group_rows_invalid": "The batch rows no longer match the group. Reload the group summary and try again."
     },
     "sourceFindings": {
@@ -47870,15 +47879,30 @@
         "noSchema": "Choose posture"
       },
       "writtenAll": "The group decisions have been saved.",
-      "writtenLeft": "The template is saved. Rows of the group left for a row-by-row decision: {count} (exceptions, unselected or removed refused rows).",
+      "writtenLeft": "The template is saved. Undecided rows of the group: {count} (exceptions, unselected or removed rows).",
       "conflictSnapshot": "The draft was meanwhile restored over new source data. The template must be checked again over the new snapshot; review the counts in the group summary.",
       "panelTitle": "Group decision {group}",
       "panelSubtitle": "Rows: {rows}, decided: {decided}, total {amount}",
       "panelHint": "The template applies to all undecided rows of the group without an exception (or only to the selected ones). Before saving, the server checks it with the calculation rules on every row; links between rows (funding, the annual activity test) are checked by the preview.",
-      "perRow": "This title needs a value that belongs to a single row ({fields}). Decide the rows of this group one by one in the source table.",
-      "titleMostlyPerRow": "{title} (usually row by row)",
+      "titleNetPerRow": "{title} (net interest row by row)",
+      "interestLegend": "Interest and tax are on separate rows. The selected rows are:",
+      "interestChoices": {
+        "gross": "Gross interest (the withheld tax is posted elsewhere or was rounded down to zero)",
+        "withheld": "Withheld tax"
+      },
+      "interestHint": "The application fills in the amounts from each row. Net interest, that is interest after tax in a single amount, does not belong here: decide it row by row in the source table.",
+      "oppositeGross": "Negative rows among the gross interest: {count}. Tick and remove the withheld tax rows, you will save them with the other choice. A reversal of interest belongs here, do not tick it.",
+      "oppositeWithheld": "Positive rows among the withheld tax: {count}. Tick and remove the interest rows, you will save them with the other choice. A reversal or refund of the tax belongs here, do not tick it.",
+      "oppositeMarkAll": "Tick all listed rows",
+      "oppositeUnmarkAll": "Clear the ticks",
+      "oppositeBlocked": "Saving waits for a review of these rows: remove those that do not belong here, confirm the rest.",
+      "oppositeBlockedMarked": "Saving waits: remove the ticked rows first, or clear their ticks.",
+      "nothingLeft": "No row is left to save. Change the template or the selection of rows.",
+      "nothingLeftInterest": "No row is left to save. Pick the other choice (gross interest or withheld tax), or change the selection of rows.",
+      "grossReminder": "The rows will be saved as gross interest with withheld tax 0. Interest after tax does not belong here, decide it row by row.",
+      "oppositeExclude": "Remove the ticked rows from the check ({count})",
+      "oppositeConfirm": "The listed rows have been reviewed and belong to the chosen kind",
       "leftUnfinished": "Writing the group “{group}” was interrupted by leaving; {written} of {total} rows are confirmed. Check the rest in the draft.",
-      "titlePerRow": "{title} (row by row only)",
       "deductibleFull": "Full row amount",
       "deductibleNone": "Zero",
       "deductibleLocked": "The deductible part of these rows is always zero.",
@@ -47891,7 +47915,7 @@
       "checkCounts": "To be saved: {writable}, refused: {refused}",
       "checkExceptions": "Exceptions left for row-by-row decisions: {count}",
       "checkUnselected": "Rows not selected (will not be saved): {count}",
-      "checkExcluded": "Removed refused rows: {count}. They stay undecided for a row-by-row decision; changing the template or the selection cancels the removal.",
+      "checkExcluded": "Removed rows: {count}. They stay undecided; changing the template or the selection cancels the removal.",
       "refusedHint": "The template cannot be saved while the rules refuse it for some row. Change the template, or remove the refused rows from the check with the button below and decide them row by row.",
       "excludeRefused": "Remove refused rows from the check ({count})",
       "groupFilter": "Group",
@@ -50072,7 +50096,7 @@
       "election_evidence": "Evidence of exemption election",
       "foundation_endowment": "Is this foundation endowment principal?",
       "foundation_purpose_only": "Is the yield used exclusively for the foundation purpose?",
-      "gross_interest_cents": "Gross interest in CZK",
+      "gross_interest_cents": "Gross interest on this row in CZK",
       "income_attribution_evidence": "Evidence of income attribution to activity",
       "income_treatment": "Attribution of nonexempt income",
       "public_budget": "Is the public-budget source documented?",
@@ -50080,7 +50104,7 @@
       "public_collection_purpose": "Is the collection held for a purpose under Section 15(1) or 20(8) of the Income Tax Act?",
       "qualifying_membership": "Are the statutory membership-fee exemption conditions met?",
       "qualifying_purpose": "Is the statutory exempt purpose met?",
-      "withholding_cents": "Withheld tax in CZK"
+      "withholding_cents": "Tax withheld on this row in CZK"
     },
     "findings": {
       "fund_debit_requires_paged": "Fund decrease outside a release on 648 or a class 9 transfer: assess the period with the paged tax assessment.",

@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 
 use MyInvoice\Service\Anonymization\Streaming\CanonicalJsonProfile;
 use MyInvoice\Service\Anonymization\Streaming\CanonicalJsonSpool;
+use MyInvoice\Service\Tax\Nonprofit\J6InterestMismatch;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 
 /**
@@ -25,6 +26,7 @@ final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionS
     private array $chunks = [];
     private int $activityPages = 0;
     private bool $closed = false;
+    private readonly J6InterestMismatch $interest;
 
     public function __construct(
         private readonly J6PreviewCache $cache,
@@ -33,6 +35,7 @@ final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionS
         private readonly int $createdAt,
     ) {
         $this->canonical = $canonical;
+        $this->interest = new J6InterestMismatch();
         $this->hasher = new J6CalculationPageHasher($canonical);
         $this->evidenceHasher = new J6SourceEvidencePageHasher($canonical);
         $this->token = bin2hex(random_bytes(32));
@@ -65,7 +68,11 @@ final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionS
     }
 
     public function appendDecisionPage(array $rows): void { $this->append('decision', $rows); }
-    public function appendResultPage(array $rows): void { $this->append('result', $rows); }
+    public function appendResultPage(array $rows): void
+    {
+        $this->append('result', $rows);
+        $this->interest->add($rows);
+    }
     public function appendCoveragePage(array $rows): void { $this->append('coverage', $rows); }
     public function appendFundingUsagePage(array $rows): void { $this->append('usage', $rows); }
     public function appendFundingReferencePage(array $rows): void { $this->append('funding_reference', $rows); }
@@ -119,7 +126,7 @@ final class J6PreviewSpoolSink implements J6CalculationSink, J6LegacyProjectionS
             $this->write('metadata.json', $metadata);
             $receipt = new J6CalculationReceipt($header, [], $roots,
                 array_intersect_key($this->counts, array_flip(['decision', 'result', 'coverage', 'usage'])), $summary, $this->token,
-                [], $evidenceRoots, array_intersect_key($this->counts, array_flip(['funding_reference', 'funding_history'])));
+                [], $evidenceRoots, array_intersect_key($this->counts, array_flip(['funding_reference', 'funding_history'])), $this->interest->warnings());
             $target = $this->cache->previewPath($this->token, false);
             if (!rename($this->work, $target)) throw new \RuntimeException('J6 preview cannot be published.');
             $this->closed = true;

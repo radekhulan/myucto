@@ -1262,6 +1262,13 @@ onMounted(() => {
             <h2 class="font-semibold">{{ t('nonprofitTaxJ6.previewSummary') }}</h2>
             <J6PreviewTables :kind="previewKind" :rows="[]" :summary="preview.summary" summary-only />
           </div>
+          <div v-for="warning in preview.warnings ?? []" :key="warning.code + warning.account_code" role="status" data-test="preview-warning" class="space-y-2 rounded-lg border border-warning-300 bg-warning-50 p-4 text-sm text-warning-800">
+            <p>{{ t('nonprofitTaxJ6.previewWarnings.' + warning.code, { account: warning.account_code, count: warning.count, amount: money(warning.amount_cents) }) }}</p>
+            <ul class="space-y-1">
+              <li v-for="row in warning.rows" :key="row.source_id"><strong class="whitespace-nowrap">{{ money(row.amount_cents) }}</strong> · {{ journalLineLabel(t, lang, row.source_id, contextMap(preview.lines)[row.source_id]) }}</li>
+            </ul>
+            <p v-if="warning.count > warning.rows.length" class="text-xs">{{ t('nonprofitTaxJ6.previewWarnings.more', { count: warning.count - warning.rows.length, account: warning.account_code }) }}</p>
+          </div>
           <div role="tablist" class="flex gap-1 overflow-x-auto border-b border-neutral-200" :aria-label="t('nonprofitTaxJ6.previewSections')">
             <button v-for="kind in PREVIEW_KINDS" :key="kind" type="button" v-bind="previewTabs.tab(kind)" :data-test="'preview-kind-' + kind"
               class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2 text-sm transition" :class="tabClass(previewKind === kind)" @click="selectPreviewKind(kind)" @keydown="previewTabs.onKeydown">{{ t('nonprofitTaxJ6.previewKinds.' + kind) }}</button>

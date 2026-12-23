@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import cs from '@/i18n/cs.json'
 import en from '@/i18n/en.json'
-import { GROUP_BRANCHES, PER_ROW_FACTS, ROW_ONLY_BRANCHES } from '../j6SourceGroups'
+import { GROUP_BRANCHES, INTEREST_CHOICES, PER_ROW_FACTS, ROW_ONLY_BRANCHES } from '../j6SourceGroups'
 
 // Seznamy klienta jsou kopie konstant serveru; bez vazby by nové pole na řádek panel nabídl a server odmítl až po ověření.
 const service = resolve(__dirname, '../../../../../../api/src/Service/Tax/Nonprofit/Authoritative')
@@ -19,10 +19,11 @@ describe('J6 group constants match the server', () => {
     expect([...GROUP_BRANCHES]).toEqual(phpList('J6SourceGroupKey.php', 'BRANCHES'))
     expect([...ROW_ONLY_BRANCHES]).toEqual(phpList('J6SourceGroupKey.php', 'ROW_ONLY_BRANCHES'))
     expect([...PER_ROW_FACTS]).toEqual(phpList('J6GroupTemplateCheck.php', 'PER_ROW_FACTS'))
+    expect([...INTEREST_CHOICES]).toEqual(phpList('J6GroupTemplateCheck.php', 'INTEREST'))
   })
 
-  // Podmínky polí na řádek čte `perRowTitle` a vzor úroku v J6GroupDecisionPanel.spec.ts je jejich kopie: změna schématu
-  // na serveru musí projít i tudy, jinak by označení „jen/zpravidla po řádcích“ tiše přestalo platit.
+  // Podmínky polí na řádek čte `netInterestTitle` a vzor úroku v J6GroupDecisionPanel.spec.ts je jejich kopie: změna schématu
+  // na serveru musí projít i tudy, jinak by označení „čistý úrok po řádcích“ tiše přestalo platit.
   it('mirrors the conditions under which the server asks for per-row facts of bank interest', () => {
     const schema = readFileSync(resolve(service, '../NonprofitTaxDecisionSchema.php'), 'utf8').replace(/\s+/g, ' ')
     expect(schema).toContain("'narrow_vpp' => [self::fact('foundation_endowment', 'boolean', true), self::fact('foundation_purpose_only', 'boolean', true, "

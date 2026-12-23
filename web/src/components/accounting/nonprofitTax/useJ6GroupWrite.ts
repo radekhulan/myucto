@@ -1,6 +1,7 @@
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6DraftEnvelope, J6LineContext, J6SourceGroupCheckError, J6TaxDecision } from '@/api/nonprofitTaxJ6Types'
+import type { J6InterestChoice } from './j6SourceGroups'
 import { contextMap } from './j6SourceView'
 
 /** Nejvýše tolik chyb pravidel ukáže panel skupiny (server vrací prvních 20 z každé dávky). */
@@ -23,22 +24,26 @@ export interface J6GroupCheckResult {
   exceptions: number
   /** Nerozhodnuté řádky bez výjimky, které uživatel do výběru nezahrnul. */
   unselected: number
-  /** Řádky vyřazené z tohoto ověření tlačítkem „Vyřadit odmítnuté“ (zůstávají na rozhodnutí po řádku). */
+  /** Řádky vyřazené z tohoto ověření (odmítnuté nebo s opačným znaménkem); zůstávají nerozhodnuté. */
   excluded: number
   /**
    * Všechny odmítnuté řádky: odeslané minus přijaté (rozhodnutí z ověření). `errors` jsou jen ukázka (server vrací
    * nejvýš 20 chyb na dávku), vyřazení odmítnutých proto stojí na této úplné množině.
    */
   refusedIds: string[]
+  /** Přijaté řádky se znaménkem opačným k volbě úroku nebo daně (s částkou řádku): před zápisem je uživatel potvrdí, nebo vyřadí. */
+  opposite: { id: string; amount: number }[]
 }
 
 export interface J6GroupTemplate {
   group: string
   template: J6TaxDecision
   deductible: 'full' | 'none' | null
+  /** Co řádky jsou u titulu s hrubým úrokem a sraženou daní; null = titul údaje nechce. */
+  interest?: J6InterestChoice | null
   /** Vybrané řádky (výběr řádků v panelu skupiny); null = všechny nerozhodnuté bez výjimky. */
   selected: ReadonlySet<string> | null
-  /** Řádky, které tato šablona odmítla a uživatel je z ověření vyřadil; výběr se tím nemění. */
+  /** Řádky, které uživatel z ověření této šablony vyřadil (odmítnuté, s opačným znaménkem); výběr se tím nemění. */
   excluded?: ReadonlySet<string> | null
 }
 
@@ -84,7 +89,7 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
       if (active(current) && at.left()) reset()
       return !active(current)
     }
-    const out: J6GroupCheckResult = { revision, batches: [], writable: 0, refused: 0, errors: [], lines: {}, exceptions: 0, unselected: 0, excluded: 0, refusedIds: [] }
+    const out: J6GroupCheckResult = { revision, batches: [], writable: 0, refused: 0, errors: [], lines: {}, exceptions: 0, unselected: 0, excluded: 0, refusedIds: [], opposite: [] }
     try {
       let after: string | null = null
       do {
@@ -100,12 +105,17 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
         }
         if (ids.length) {
           const checked = await nonprofitTaxJ6Api.sourceGroupCheck(at.supplierId, at.periodId, at.draftId,
-            { revision, group: request.group, template: request.template, deductible: request.deductible, source_ids: ids })
+            { revision, group: request.group, template: request.template, deductible: request.deductible, ...(request.interest ? { interest: request.interest } : {}), source_ids: ids })
           if (ended()) return null
           out.refused += checked.refused
           const accepted = new Set(checked.decisions.map(decision => decision.source_id))
           out.refusedIds.push(...ids.filter(id => !accepted.has(id)))
           out.errors.push(...checked.errors.slice(0, GROUP_ERROR_LIMIT - out.errors.length))
+          // Částka řádku = hrubý úrok minus sražená daň, tak ji server rozhodnutí doplnil.
+          const signed = new Set(checked.opposite_sign ?? [])
+          for (const { source_id: id, payload } of checked.decisions) {
+            if (signed.has(id)) out.opposite.push({ id, amount: Number(payload.facts?.gross_interest_cents ?? 0) - Number(payload.facts?.withholding_cents ?? 0) })
+          }
           Object.assign(out.lines, contextMap(checked.lines))
           if (checked.decisions.length) out.batches.push(checked.decisions)
           out.writable += checked.decisions.length

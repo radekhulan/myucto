@@ -46885,7 +46885,7 @@
       "election_evidence": "Doložení volby osvobození",
       "foundation_endowment": "Jde o nadační jistinu?",
       "foundation_purpose_only": "Je výnos použit výhradně pro účel nadace?",
-      "gross_interest_cents": "Hrubý úrok v Kč",
+      "gross_interest_cents": "Hrubý úrok na tomto řádku v Kč",
       "income_attribution_evidence": "Doložení příslušnosti příjmu k činnosti",
       "income_treatment": "Příslušnost neosvobozeného příjmu",
       "public_budget": "Jde o doložený veřejný rozpočet?",
@@ -46893,7 +46893,7 @@
       "public_collection_purpose": "Koná se sbírka k účelu podle § 15 odst. 1 nebo § 20 odst. 8 ZDP?",
       "qualifying_membership": "Jsou splněny zákonné podmínky osvobození příspěvku?",
       "qualifying_purpose": "Je splněn zákonný účel osvobození?",
-      "withholding_cents": "Sražená daň v Kč"
+      "withholding_cents": "Sražená daň na tomto řádku v Kč"
     },
     "findings": {
       "fund_debit_requires_paged": "Úbytek fondu mimo zúčtování na 648 a převody třídy 9: období posuďte stránkovaným daňovým posouzením.",
@@ -49969,6 +49969,10 @@
     }
   },
   "nonprofitTaxJ6": {
+    "factHints": {
+      "gross_interest_cents": "Hrubý úrok mínus sražená daň musí dát částku řádku. Je-li na řádku jen sražená daň, zadejte 0.",
+      "withholding_cents": "Je-li daň zaúčtovaná na jiném řádku nebo účtu, nebo se zaokrouhlila na nulu, zadejte 0. Na řádku, který nese jen daň, zadejte její výši kladně, u storna daně záporně."
+    },
     "title": "DPPO neziskové organizace",
     "errorRow": "(Řádek podkladu {id}.)",
     "scope": "Pracovní plocha načítá vždy jen jednu stránku podkladů. Daňové posouzení ukládáte po dávkách a potvrzení se znovu vypočte z aktuálních účetních podkladů.",
@@ -50094,6 +50098,11 @@
     "preview": "Připravit náhled",
     "noPreview": "Náhled není připravený. Náhled se po obnovení stránky nezachová, připravte ho znovu.",
     "previewSummary": "Souhrn náhledu",
+    "previewWarnings": {
+      "interest_tax_in_base": "Účet {account}: samostatný řádek úroku nebo sražené daně má konečnou srážku, ale záporné řádky ({count}, celkem {amount}) zůstaly v základu daně. Je-li mezi nimi sražená daň, základ neprávem snižuje: posuďte úrok i daň stejným titulem a stejným způsobem zdanění. Storno jiného výnosu nechte beze změny.",
+      "interest_gross_in_base": "Účet {account}: sražená daň (řádky: {count}, celkem {amount}) má konečnou srážku, ale žádný úrok v období ji nemá. Zůstal-li úrok v základu daně, zdanil by se podruhé: posuďte ho stejným titulem a způsobem zdanění jako daň. Storno loňského úroku je v pořádku.",
+      "more": "Další takové řádky: {count}. Všechny najdete v podkladech účtu {account}."
+    },
     "previewKinds": {
       "source": "Zdroj",
       "decision": "Rozhodnutí",
@@ -50176,7 +50185,7 @@
       "nonprofit_tax_draft_proposal_not_found": "Návrh přenosu už neexistuje. Obnovte přehled.",
       "nonprofit_tax_draft_proposal_conflict": "Záznam jste po obnově konceptu upravili; návrh by úpravu přepsal. Návrh zahoďte, nebo úpravu vraťte.",
       "nonprofit_tax_draft_proposals_none": "Koncept nemá nevyřízené návrhy přenosu.",
-      "nonprofit_tax_group_template_per_row": "Šablona vyžaduje údaj, který patří jednomu řádku. Rozhodněte tyto řádky jednotlivě.",
+      "nonprofit_tax_group_template_per_row": "Šablona vyžaduje údaj, který patří jednomu řádku. U úroku zvolte, zda jsou vybrané řádky hrubý úrok, nebo sražená daň. Ostatní řádky rozhodněte jednotlivě.",
       "nonprofit_tax_group_rows_invalid": "Řádky dávky už neodpovídají skupině. Obnovte souhrn skupin a zkuste to znovu."
     },
     "sourceFindings": {
@@ -50644,15 +50653,30 @@
         "noSchema": "Zvolit postavení"
       },
       "writtenAll": "Rozhodnutí skupiny jsou zapsaná.",
-      "writtenLeft": "Šablona je zapsaná. Ve skupině zbývá rozhodnout po řádku: {count} (výjimky, nevybrané nebo vyřazené odmítnuté řádky).",
+      "writtenLeft": "Šablona je zapsaná. Nerozhodnuté řádky skupiny: {count} (výjimky, nevybrané nebo vyřazené řádky).",
       "conflictSnapshot": "Koncept se mezitím obnovil nad novými podklady. Šablona se musí ověřit znovu nad novým snímkem; zkontrolujte počty v souhrnu skupiny.",
       "panelTitle": "Rozhodnutí skupiny {group}",
       "panelSubtitle": "Řádků: {rows}, rozhodnuto: {decided}, celkem {amount}",
       "panelHint": "Šablona se použije pro všechny nerozhodnuté řádky skupiny bez výjimky (nebo jen pro vybrané). Před zápisem ji server ověří pravidly výpočtu u každého řádku; vazby mezi řádky (financování, roční test činnosti) ověří až náhled.",
-      "perRow": "Tento titul vyžaduje údaj, který patří jednomu řádku ({fields}). Řádky skupiny rozhodněte jednotlivě v tabulce podkladu.",
-      "titleMostlyPerRow": "{title} (zpravidla po řádcích)",
+      "titleNetPerRow": "{title} (čistý úrok po řádcích)",
+      "interestLegend": "Úrok a daň jsou na samostatných řádcích. Vybrané řádky jsou:",
+      "interestChoices": {
+        "gross": "Hrubý úrok (sražená daň je zaúčtovaná jinde, nebo se zaokrouhlila na nulu)",
+        "withheld": "Sražená daň"
+      },
+      "interestHint": "Částky doplní aplikace podle řádku. Čistý úrok, tedy úrok po odečtení daně v jedné částce, sem nepatří: rozhodněte ho po řádcích v tabulce podkladů.",
+      "oppositeGross": "Záporné řádky mezi hrubými úroky: {count}. Označte a vyřaďte řádky sražené daně, zapíšete je druhou volbou. Storno úroku sem patří, neoznačujte ho.",
+      "oppositeWithheld": "Kladné řádky mezi sraženou daní: {count}. Označte a vyřaďte řádky úroku, zapíšete je druhou volbou. Storno nebo vrácení daně sem patří, neoznačujte ho.",
+      "oppositeMarkAll": "Označit všechny vypsané",
+      "oppositeUnmarkAll": "Zrušit označení",
+      "oppositeBlocked": "Zápis čeká na kontrolu těchto řádků: nepatřící vyřaďte, zbylé potvrďte.",
+      "oppositeBlockedMarked": "Zápis čeká: označené řádky nejdřív vyřaďte, nebo jejich označení zrušte.",
+      "nothingLeft": "Nezbývá žádný řádek k zápisu. Změňte šablonu nebo výběr řádků.",
+      "nothingLeftInterest": "Nezbývá žádný řádek k zápisu. Zvolte druhou volbu (hrubý úrok, nebo sražená daň), nebo změňte výběr řádků.",
+      "grossReminder": "Řádky se zapíší jako hrubý úrok se sraženou daní 0. Úrok po odečtení daně sem nepatří, rozhodněte ho po řádcích.",
+      "oppositeExclude": "Vyřadit označené řádky z ověření ({count})",
+      "oppositeConfirm": "Vypsané řádky jsou zkontrolované a do zvolené volby patří",
       "leftUnfinished": "Zápis skupiny „{group}“ se odchodem přerušil, potvrzeno {written} z {total} řádků. Zbývající ověřte v konceptu.",
-      "titlePerRow": "{title} (jen po řádcích)",
       "deductibleFull": "Celá částka řádku",
       "deductibleNone": "Nula",
       "deductibleLocked": "Uznatelná část je u těchto řádků vždy nulová.",
@@ -50665,7 +50689,7 @@
       "checkCounts": "Zapíše se: {writable}, odmítnuto: {refused}",
       "checkExceptions": "Výjimky, které zůstávají na rozhodnutí po řádku: {count}",
       "checkUnselected": "Nevybrané řádky (nezapíší se): {count}",
-      "checkExcluded": "Vyřazené odmítnuté řádky: {count}. Zůstanou nerozhodnuté k rozhodnutí po řádku; změna šablony nebo výběru vyřazení zruší.",
+      "checkExcluded": "Vyřazené řádky: {count}. Zůstanou nerozhodnuté; změna šablony nebo výběru vyřazení zruší.",
       "refusedHint": "Šablonu nelze zapsat, dokud ji pravidla u některého řádku odmítají. Upravte šablonu, nebo odmítnuté řádky vyřaďte z ověření tlačítkem níže a rozhodněte je po řádku.",
       "excludeRefused": "Vyřadit odmítnuté řádky z ověření ({count})",
       "groupFilter": "Skupina",

@@ -14,6 +14,7 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentExporter;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentGuard;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxRules;
 use MyInvoice\Tests\Support\IsolatedSupplierTrait;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -144,6 +145,30 @@ final class NonprofitTaxAssessmentTest extends TestCase
             $out[$table] = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         return $out;
+    }
+
+    /** Náhled celého těla upozorní na úrok a sraženou daň posouzené rozdílně (#402); výsledek ani potvrzení upozornění nenese. */
+    public function testPreviewWarnsWhenInterestAndItsTaxAreAssessedDifferently(): void
+    {
+        $gross = 'line:' . $this->post('602', '100.00');
+        $tax = 'line:' . $this->post('602', '19.00', red: true);
+        $snapshot = $this->service->read($this->supplier, $this->period)['snapshot'];
+        $bank = static fn (int $interest, int $withheld): array => ['title' => 'bank_interest', 'evidence' => 'Syntetický výpis',
+            'facts' => ['domestic_bank_account' => true, 'foundation_endowment' => false, 'gross_interest_cents' => $interest, 'withholding_cents' => $withheld]];
+        $assessment = $this->assessment($snapshot);
+        $assessment['decisions'][$gross] = $bank(10000, 0);
+        $assessment['decisions'][$tax] = $bank(0, 1900);
+        $preview = $this->service->preview($this->supplier, $this->period, $assessment);
+        self::assertSame([0, []], [$preview['result']['assessed_result_cents'], $preview['warnings']]);
+
+        $assessment['decisions'][$tax] = ['title' => 'other_taxable', 'evidence' => 'Syntetický výpis'];
+        $preview = $this->service->preview($this->supplier, $this->period, $assessment);
+        self::assertSame(-1900, $preview['result']['assessed_result_cents']);
+        self::assertSame([['code' => 'interest_tax_in_base', 'account_code' => '602', 'count' => 1, 'amount_cents' => -1900,
+            'rows' => [['source_id' => $tax, 'amount_cents' => -1900]]]], $preview['warnings']);
+        $confirmed = $this->service->confirm($this->supplier, $this->period, $assessment, $snapshot['input_hash'], 'Kontrola', 'interest', $this->actor);
+        self::assertSame(NonprofitTaxRules::canonicalJson($preview['result']), NonprofitTaxRules::canonicalJson($confirmed['result']));
+        self::assertArrayNotHasKey('warnings', $confirmed['result']);
     }
 
     public function testPreviewAndExportAreReadonlyAndMainExemptDimensionDoesNotOverrideTaxableRent(): void

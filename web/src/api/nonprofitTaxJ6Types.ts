@@ -356,6 +356,8 @@ export interface J6SourceGroupCheckRequest {
   group: string
   template: J6TaxDecision
   deductible: 'full' | 'none' | null
+  /** Co řádky jsou, chce-li titul hrubý úrok a sraženou daň: `gross` = hrubý úrok, `withheld` = sražená daň. */
+  interest?: 'gross' | 'withheld'
   source_ids: string[]
 }
 export interface J6SourceGroupCheckError { source_id: string; code: string; field: string | null; message: string }
@@ -367,8 +369,18 @@ export interface J6SourceGroupCheck {
   errors: J6SourceGroupCheckError[]
   /** Rozhodnutí přijatých řádků přesně tak, jak se zapíší přes PATCH rozhodnutí. */
   decisions: { source_id: string; payload: J6TaxDecision }[]
-  /** Doklad, datum a protistrana odmítnutých řádků (`errors[].source_id`); prázdná mapa přichází jako pole. */
+  /** Přijaté řádky se znaménkem opačným k volbě `interest` (záporný úrok, kladná daň). */
+  opposite_sign?: string[]
+  /** Doklad, datum a protistrana odmítnutých řádků (`errors[].source_id`) a řádků `opposite_sign`; prázdná mapa přichází jako pole. */
   lines?: Record<string, J6LineContext> | []
+}
+/** Upozornění náhledu (J6InterestMismatch): úrok a sražená daň na jednom účtu posouzené rozdílně. Neblokuje; `rows` je nejvýš 20 řádků z `count`. */
+export interface J6PreviewWarning {
+  code: 'interest_tax_in_base' | 'interest_gross_in_base'
+  account_code: string
+  count: number
+  amount_cents: number
+  rows: { source_id: string; amount_cents: number }[]
 }
 export interface J6PreviewReceipt {
   header: Record<string, unknown>
@@ -379,6 +391,9 @@ export interface J6PreviewReceipt {
   summary: Record<string, number | string | boolean | null>
   preview_token: string
   expires_in: 900
+  warnings?: J6PreviewWarning[]
+  /** Doklady řádků vyjmenovaných v upozorněních. */
+  lines?: Record<string, J6LineContext> | []
 }
 /** Posouzení jiného roku, na které odkazuje stránka financování (mapa `assessments` vedle řádků). */
 export interface J6AssessmentRef { period_id: number; fiscal_year: number; revision_no: number; status: string }

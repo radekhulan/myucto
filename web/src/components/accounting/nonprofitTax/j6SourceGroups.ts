@@ -13,21 +13,20 @@ export interface J6MergedGroups { groups: Map<string, J6MergedGroup>; declaredCo
 export const ROW_ONLY_BRANCHES: ReadonlySet<string> = new Set(['fund_release', 'svj_owner', 'receipt', 'fund_decrease', 'unknown'])
 /** Větve klíče skupiny v pořadí filtru (J6SourceGroupKey::BRANCHES). */
 export const GROUP_BRANCHES = ['revenue', 'expense', 'expense:zero', 'fund_release', 'svj_owner', 'receipt', 'fund_decrease', 'unknown'] as const
-/** Fakta, která patří jednomu řádku (J6GroupTemplateCheck::PER_ROW_FACTS): šablona skupiny je nenabízí. */
+/** Fakta, která patří jednomu řádku (J6GroupTemplateCheck::PER_ROW_FACTS): šablona skupiny je nenabízí, doplní je server podle volby. */
 export const PER_ROW_FACTS: ReadonlySet<string> = new Set(['gross_interest_cents', 'withholding_cents'])
+/** Co řádky skupiny jsou, je-li úrok a daň na samostatných řádcích (J6GroupTemplateCheck::INTEREST). */
+export const INTEREST_CHOICES = ['gross', 'withheld'] as const
+export type J6InterestChoice = typeof INTEREST_CHOICES[number]
 
 /**
- * Rozhoduje se titul po řádcích, protože vyžaduje údaj jednoho řádku (hrubý úrok a sraženou daň)? `always` = vždy, `usually` = jen
- * podle jiného faktu (úrok z nadační jistiny nebo z veřejné sbírky jde rozhodnout skupinou). Podmínky nese `requires` i alternativy
- * `when`. Údaj, který vyvolá až zvolený způsob zdanění ruční metody (`final_method`), titul neoznačí.
+ * Chce titul hrubý úrok a sraženou daň? Čistý úrok v jedné částce se pak rozhoduje po řádcích. Podmínky nese `requires`
+ * i alternativy `when`. Údaj, který vyvolá až zvolený způsob zdanění ruční metody (`final_method`), titul neoznačí.
  */
-export function perRowTitle(fields: J6DecisionTitleFields | null): 'always' | 'usually' | null {
-  const conditions = (fields?.facts ?? []).filter(field => PER_ROW_FACTS.has(field.key))
-    .flatMap(field => (field.when ?? [{ required: field.required }]).filter(option => option.required)
-      .map(option => Object.keys({ ...field.requires, ...option.requires })))
-    .filter(keys => !keys.includes('final_method'))
-  if (!conditions.length) return null
-  return conditions.some(keys => !keys.length) ? 'always' : 'usually'
+export function netInterestTitle(fields: J6DecisionTitleFields | null): boolean {
+  return (fields?.facts ?? []).filter(field => PER_ROW_FACTS.has(field.key))
+    .some(field => (field.when ?? [{ required: field.required, requires: {} }])
+      .some(option => option.required && !('final_method' in { ...field.requires, ...option.requires })))
 }
 
 export function emptyGroups(): J6MergedGroups {

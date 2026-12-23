@@ -32,7 +32,10 @@ final class NonprofitTaxAssessmentService
     public function preview(int $supplierId, int $periodId, array $assessment): array
     {
         $snapshot = $this->sources->snapshot($supplierId, $periodId);
-        return ['snapshot' => $snapshot, 'result' => $this->calculate($snapshot, $assessment),
+        $result = $this->calculate($snapshot, $assessment);
+        $interest = new J6InterestMismatch();
+        $interest->add($result['rows']);
+        return ['snapshot' => $snapshot, 'result' => $result, 'warnings' => $interest->warnings(),
             'previous_assessment_id' => $this->assessments->latest($supplierId, $periodId)['id'] ?? null];
     }
 
