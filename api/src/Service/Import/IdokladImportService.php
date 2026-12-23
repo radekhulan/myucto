@@ -801,7 +801,6 @@ final class IdokladImportService
                 }
             } catch (\Throwable $e) {
                 $failed++;
-                $this->failures++;
                 $this->jobs->appendLog($jobId, "Nabídka #{$idokladId} (" . self::idokladDocNumber($order) . '): ' . $e->getMessage());
             }
         }
@@ -863,7 +862,7 @@ final class IdokladImportService
             $gross += (float) $prices['TotalWithVat'];
             $items[] = [
                 'kind'             => 'product',
-                'description'      => (string) ($line['Name'] ?? $line['Description'] ?? ''),
+                'description'      => mb_substr(trim((string) ($line['Name'] ?? $line['Description'] ?? '')) ?: 'Položka', 0, 500),
                 'unit'             => ImportedItemUnit::fit($line['Unit'] ?? 'ks', ''),
                 'quantity'         => $qty,
                 // Ceny z iDokladu jsou po slevě, viz idokladLineNetUnitPrice().
