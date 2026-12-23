@@ -243,11 +243,19 @@ final class FxRevaluationService
         $bankLines = [];
         $otherItemAccounts = array_fill_keys(array_column($otherItems, 'account_code'), true);
         $seenBankAccounts = [];
+        $bankReview = $this->repo->bankCurrencyReview($supplierId, $endsOn);
+        $reviewByAccount = array_column($bankReview, 'currencies', 'account_code');
         foreach ($bankRows as $row) {
             $currency = strtoupper(trim((string) $row['currency_code']));
             $accountCode = trim((string) $row['account_code']);
             if ($currency === '' || $currency === 'CZK' || $accountCode === '') {
                 continue;
+            }
+            if (count($reviewByAccount[$accountCode] ?? []) > 1) {
+                throw new ClosingException(
+                    'fx_mixed_bank_account',
+                    'Na účtu ' . $accountCode . ' se účtuje ve více měnách. Vynechte jej z návrhu a přeceňte jednotlivé měny ručně podle výpisů.',
+                );
             }
             if (isset($seenBankAccounts[$accountCode])) {
                 throw new ClosingException(
@@ -353,7 +361,7 @@ final class FxRevaluationService
         return [
             'rate_info' => BalanceDayFxRate::annotate(array_values($rates), $endsOn),
             'saldo'     => ['lines' => array_values($groups), 'detail' => $detail],
-            'bank'      => ['lines' => $bankLines],
+            'bank'      => ['lines' => $bankLines, 'review' => $bankReview],
             'ledger'    => ['lines' => $ledgerLines],
             'other_items' => ['lines' => $otherItemLines],
             'totals'    => ['loss' => round($loss, 2), 'gain' => round($gain, 2)],

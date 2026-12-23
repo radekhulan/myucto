@@ -4910,8 +4910,11 @@ final class PostingService
      */
     private function postedAdvancePaid(int $supplierId, array $advance): float
     {
-        $paid = (new AdvanceSettlementEvidenceReader($this->db))->postedAdvancePaid($supplierId, $advance, $this->fxRate(...));
-        if (($advance['currency_code'] ?? 'CZK') === 'CZK') {
+        $isCzk = ($advance['currency_code'] ?? 'CZK') === 'CZK';
+        $account = $isCzk ? $this->redirectedAccountCode($supplierId,
+            $this->purchaseAdvanceSettlementAccounts($supplierId, (int) $advance['id'])['credit']) : null;
+        $paid = (new AdvanceSettlementEvidenceReader($this->db))->postedAdvancePaid($supplierId, $advance, $this->fxRate(...), $account);
+        if ($isCzk) {
             return $paid;
         }
         $traced = $this->tracedAdvance($supplierId, 'purchase', $advance);

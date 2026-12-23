@@ -54,8 +54,9 @@ vlastní adresu; žádný společný server MyÚčta není potřeba.
    Pro online připojení není Node na vašem zařízení potřeba.
 
 > [!WARNING]
-> Do účetnictví a daní asistent nezapisuje. Zaúčtovat doklad, uzavřít období,
-> zaevidovat opravu podle § 46 / § 74b ani odeslat podání na EPO nemůže.
+> Běžné připojení čte účetní a daňové sestavy.
+> Lokální připojení s již povoleným plným zápisem má navíc vybrané účetní operace
+> po vašem potvrzení. Podrobnosti jsou v [§ 105.8.16](#105816-potvrzene-ucetni-zapisy-v-lokalnim-mcp).
 > Mzdy: může jen číst a zapisovat připravované vstupy, nikdy mzdy nepočítá,
 > neschvaluje, neodesílá. Podrobnosti v [§ 105.8.2](#10582-rozsah-co-asistent-umi).
 
@@ -336,7 +337,7 @@ Podstatné vlastnosti:
 | Fakturace | čtení, založení, úprava a smazání konceptu (hlavička i jednotlivé položky včetně účtů, předkontací, členění DPH a dimenzí), vystavování, odesílání a příjemci, storno nezaúčtovaného dokladu a dobropis, zápočet dobropisu, vratka odběrateli, kopie dokladu, vyúčtování a propojení zálohy, penalizační faktura, evidence a mazání úhrad, daňový doklad k platbě, platební kalendář s rozpisem plateb, výkaz práce do položek, náhled zaúčtování, ISDOC, upomínky jednotlivě i hromadně, historie a verzovaný archiv PDF. Více dokladů lze zkopírovat do samostatných konceptů |
 | Pravidelná fakturace | čtení šablon a vygenerovaných faktur, založení, úprava, smazání, pozastavení, obnovení, přeplánování a ruční vygenerování faktury |
 | Odběratelé | vyhledání, založení a úprava karty, dotažení údajů z ARES, bankovní účty partnera, ověření plátcovství DPH, zakázky klienta, duplicitní karty, archivace a obnovení karty, čtení výchozích dimenzí |
-| Banka | výpisy, zůstatky účtů, přehled a detail pohybů, kandidáti párování, ruční spárování s jedním i více doklady, zrušení párování nezaúčtovaného pohybu, ignorování, přijetí a zamítnutí návrhu, koncept přijaté faktury z platby, vlastní účty a vyúčtování GoPay. Více volných pohybů k jedné faktuře lze nejprve zobrazit v náhledu a poté potvrdit s verzí tohoto náhledu. **Párování se přes MCP nezaúčtuje** (viz [§ 105.8.8.7](#105887-banka-a-parovani-plateb)) |
+| Banka | výpisy, zůstatky účtů, přehled a detail pohybů, kandidáti párování, ruční spárování s jedním i více doklady, zrušení párování nezaúčtovaného pohybu, ignorování, přijetí a zamítnutí návrhu, koncept přijaté faktury z platby, vlastní účty a vyúčtování GoPay. Více volných pohybů k jedné faktuře lze nejprve zobrazit v náhledu a poté potvrdit s verzí tohoto náhledu. Lokální plný zápis umožňuje po potvrzení zaúčtovat volný pohyb a uložit původní částku v jiné měně (viz [§ 105.8.16](#105816-potvrzene-ucetni-zapisy-v-lokalnim-mcp)) |
 | Přijaté faktury | čtení, založení a úprava konceptu (hlavička i jednotlivé položky včetně účtů, předkontací a dimenzí), přijetí, úhrada, storno nezaúčtovaného dokladu, zálohy, zápočet dobropisu, zakázka, druh nákladu a účet po položkách, oprava nároku na odpočet, náhled zaúčtování, účet dodavatele, příprava příkazu k úhradě, čtení podkladů odpočtu zálohy a vytvoření konceptu skladové příjemky. Zaúčtování a odeslání do banky ne (viz [§ 105.8.8.4](#105884-prijate-faktury)) |
 | Výkazy práce a materiálu | přidání a odebrání řádků u konceptu faktury, automatická hodinová sazba |
 | Zakázky | **čtení i zápis** - založení, úprava, archivace a rozpočty; čtení ziskovosti a výchozích dimenzí |
@@ -346,7 +347,7 @@ Podstatné vlastnosti:
 | Kniha jízd | **čtení i zápis** - vozidla, jízdy, tankování, šablony cest a stavy tachometru. Kontrola návaznosti kilometrů, podklady tankování a daňový souhrn jsou čtecí. Jednotlivá tankování lze přiřadit k existujícím dokladům |
 | Pohledávky a závazky | zaplacené / nezaplacené / po splatnosti, stáří pohledávek |
 | Daně | odhad DPH za měsíc i kvartál, kontrolní a souhrnné hlášení, daň z příjmů, daňový kalendář, kontroly před podáním DPH (změny po podání, § 46, § 74b, koeficient, spojené osoby), detail podání s platebními údaji, odhad daně OSVČ, rozhodnutí FÚ o zálohách, roční daňové konstanty, evidence a archiv OSS s rekonciliací, zdroje podaného KH a obnovení daně podle § 46 - **jen čtení** |
-| Účetnictví | obratovka, rozvaha, výsledovka, hlavní kniha, saldo, nevyúčtované zálohy (`unsettled_advances`), deník včetně dvojic jednoduchého zápisu a formy zápisu firmy, historie a vazby zápisu, zápisy faktury, otevřené položky, fronty zaúčtování, nálezy kontrol období, karty účtů, interní doklady, účetní šablony, náhledy uzávěrky, plány časového rozlišení, vypořádání DPH a měsíční přehled pro klienta: **jen čtení** ([§ 105.8.15](#105815-jednoduchy-zapis-a-dvojice-v-deniku)); výjimkou jsou koncepty ostatních pohledávek a závazků a založení či úprava analytického účtu v osnově |
+| Účetnictví | obratovka, rozvaha, výsledovka, hlavní kniha, saldo, nevyúčtované zálohy (`unsettled_advances`), deník včetně dvojic jednoduchého zápisu a formy zápisu firmy, historie a vazby zápisu, zápisy faktury, otevřené položky, fronty zaúčtování, nálezy kontrol období, karty účtů, interní doklady, účetní šablony, náhledy uzávěrky, plány časového rozlišení, vypořádání DPH a měsíční přehled pro klienta. Zápis zahrnuje koncepty ostatních pohledávek a závazků a analytické účty v osnově. Lokální plný zápis umožňuje po potvrzení vytvořit také ruční zápis deníku (viz [§ 105.8.16](#105816-potvrzene-ucetni-zapisy-v-lokalnim-mcp)) |
 | Ostatní pohledávky a závazky | čtení dokladů, úhrad, opakování a splátek. Zápis a import konceptů v CZK a EUR. S tokenem `system_write` lze po výslovném potvrzení převzít zůstatek řádku deníku, spárovat a zaúčtovat eurovou úhradu nebo ji stornovat. ([§ 105.8.8.5](#105885-ostatni-pohledavky-a-zavazky)) |
 | Pokladna a majetek | pokladny, pokladní doklady a pokladní kniha, majetkové karty, plány odpisů, inventární karty PDF, drobný majetek, přijaté faktury na majetek bez karty - **jen čtení** |
 | Dimenze | typy a hodnoty, zisk, roční a měsíční vývoj, manažerské cash flow, rozvaha a výsledovka s filtrem dimenze, přiřazení na dokladech, výchozí dimenze a kontrola pravidel - **jen čtení**; zápis dimenzí je dostupný jen u konceptů vydaných a přijatých faktur a ostatních pohledávek a závazků |
@@ -403,15 +404,11 @@ nepřiřazený rozdíl a kontrolu shody. Úhrada bez dimenze proto není vydáv�
 peněžní pohyb konkrétního projektu.
 
 > [!WARNING]
-> **Běžný token do účetnictví a daní nezapisuje.** Zaúčtovat doklad, uzavřít období,
-> zaevidovat opravu podle § 46 / § 74b ani odeslat podání na EPO nemůže. Je to
-> agenda s daňovou odpovědností a tyto akce nejsou v katalogu nástrojů MCP.
-> Běžný token na přímý účetní nebo daňový zápis dostane
-> `403 token_write_forbidden`. REST API umožňuje zvlášť povolený
-> **Plný zápis** ([§ 103.9.7.3](103_API.md#103973-plny-zapis-tokenem-systemwrite));
-> lokální MCP server s tímto tokenem dovoluje výslovně potvrzené převzetí zůstatku
-> a zaúčtování nebo storno EUR úhrady ostatní položky. Online OAuth připojení MCP
-> plný zápis nepřebírá.
+> **Přímé účetní operace vyžadují zvláštní schválení.** Lokální MCP s platným
+> tokenem s již povoleným **Plným zápisem** podporuje vybrané potvrzované operace
+> v deníku, bance a u ostatních pohledávek a závazků. Uzavření období, evidence
+> oprav podle § 46 / § 74b a odeslání podání na EPO zůstávají v aplikaci.
+> Podrobnosti jsou v [§ 105.8.16](#105816-potvrzene-ucetni-zapisy-v-lokalnim-mcp).
 >
 > Výjimkou jsou **koncepty ostatních pohledávek a závazků** a **analytické účty
 > účtové osnovy** ([§ 105.8.8.5](#105885-ostatni-pohledavky-a-zavazky)). Koncept
@@ -655,6 +652,7 @@ Lokální server `.mjs` se konfiguruje proměnnými prostředí:
 | `MYUCTO_API_TOKEN` | - | **Povinné.** Token `mi_pat_…`. |
 | `MYUCTO_SUPPLIER_ID` | - | Firma, se kterou pracovat. Jen u tokenů nevázaných na jednu firmu. |
 | `MYUCTO_READ_ONLY` | `0` | `1` = zápisové nástroje se asistentovi vůbec nenabídnou. |
+| `MYUCTO_ENABLE_ACCOUNTING_WRITES` | `0` | `1` = nabídne tři potvrzované účetní operace, pokud už token má plný zápis a připojení má určenou firmu. Podmínky jsou v [§ 105.8.16](#105816-potvrzene-ucetni-zapisy-v-lokalnim-mcp). |
 | `MYUCTO_MAX_RPS` | `8` | Nejvýš tolik požadavků za sekundu. |
 | `MYUCTO_MAX_CONCURRENT` | `3` | Nejvýš tolik souběžných volání. |
 | `MYUCTO_TIMEOUT_MS` | `30000` | Timeout jednoho požadavku. |
@@ -1301,21 +1299,20 @@ párování, označí pohyb jako ignorovaný (například převod mezi vlastním
 přijme nebo zamítne návrh párování z výpisu a z odchozí platby bez dokladu založí
 koncept přijaté faktury. Zrušení párování vyžaduje potvrzení.
 
-**Párování přes MCP se nezaúčtuje.** V aplikaci se spárovaná platba podle politiky
-automatického účtování firmy rovnou zaúčtuje. Přes MCP (API token) se pohyb jen
-spáruje a do účetního deníku se nic nezapíše. Spárovanou platbu pak zaúčtujete
+**Párování běžným tokenem odkládá zápis do deníku.** V aplikaci a u tokenu s
+plným zápisem může na párování rovnou navázat zaúčtování podle politiky firmy.
+Platbu spárovanou běžným tokenem pak zaúčtujete
 v aplikaci (Automat, fronta K zaúčtování) nebo ji zpracuje ranní přepočet fronty
 automatiky podle stejné politiky firmy: buď ji zaúčtuje, nebo ji nabídne
 k potvrzení. Platí to i pro přijetí návrhu párování. Čekající návrh kontace
 z doby před spárováním (např. pravidlo pro platbu bez dokladu) se při spárování
 odloží, aby ho nikdo nepotvrdil proti spárované úhradě.
 
-Pohyb, který už má zápis v deníku, asistent nepřepáruje ani neodpáruje; zrušení
-párování by zápis stornovalo a to patří účetní v aplikaci. Stejně tak nezruší
-párování platby zálohy, protože by se změnilo zúčtování zálohy. Zaúčtování
-a zrušení zaúčtování pohybu, přepárování celého výpisu, nahrání a smazání výpisu
-ani AI návrh kontace přes MCP nejdou. Náhled, jak by se pohyb zaúčtoval, si
-asistent zobrazit může.
+Pohyb se zápisem v deníku a platbu zálohy odpárujete v aplikaci. Aplikace
+slouží také ke zrušení zaúčtování pohybu, přepárování, nahrání nebo smazání
+výpisu a hromadnému vyhodnocení nezaúčtovaných pohybů v Automatu. Asistent
+může zobrazit náhled zaúčtování. Ruční zaúčtování jednotlivého pohybu a uložení
+původní částky přes lokální MCP popisuje [§ 105.8.16](#105816-potvrzene-ucetni-zapisy-v-lokalnim-mcp).
 
 Podle nastavení firmy může po spárování odejít poděkování za platbu, stejně jako
 při párování v aplikaci.
@@ -1326,7 +1323,7 @@ Na rozdíl od účetnictví je e-shopová a skladová agenda **obousměrná** - 
 umí katalog nejen číst, ale i zakládat, upravovat a mazat. Důvod je prostý:
 skladový pohyb je dohledatelný ve skladové knize a zaúčtovaný doklad jde
 stornovat protidokladem, takže se chyba dá v aplikaci napravit. Účetní dopad
-může navazovat podle nastavení firmy; přímé účetní operace katalog MCP nenabízí.
+může navazovat podle nastavení firmy.
 
 > [!TIP]
 > Celá tahle agenda je **volitelný modul**. Když ho firma nemá zapnutý,
@@ -1605,9 +1602,8 @@ osnovu nebo dimenze a nemění účetnictví. Podrobnosti jsou v kapitole
 ### 105.8.15 Jednoduchý zápis a dvojice v deníku
 
 Firma, která účtuje jednoduchým zápisem (řádky deníku po dvojicích Účet MD /
-Účet Dal), vrací nástroje deníku navíc údaje o dvojicích. Všechno je **jen
-čtení**; formu zápisu, storno ani přeúčtování dvojice asistent nemění, to se
-dělá v aplikaci.
+Účet Dal), vrací nástroje deníku navíc údaje o dvojicích. Formu zápisu měníte
+v aplikaci. Tam také stornujete nebo přeúčtujete dvojici.
 
 - `get_journal_entry` vrací kromě řádků (`pair_no`, `line_text`) pole `pairs`:
   číslo dvojice, účet MD, účet Dal, částku, text a případný opravný zápis
@@ -1627,6 +1623,30 @@ dělá v aplikaci.
 
 Dvojice a jejich ovládání v aplikaci popisuje kapitola
 [Účetní deník](52_Ucetni_denik.md).
+
+### 105.8.16 Potvrzené účetní zápisy v lokálním MCP
+
+Používáte-li už pro tuto integraci token s povoleným plným zápisem (`system_write`),
+můžete pro ni v lokálním `.mjs` zapnout `MYUCTO_ENABLE_ACCOUNTING_WRITES=1`.
+Připojení musí mít určenou firmu, která je buď vázaná na token, nebo zvolená
+pomocí `MYUCTO_SUPPLIER_ID`. Běžné a online připojení tyto nástroje nenabízí.
+Stále platí oprávnění k dané agendě a účetní zámky firmy.
+
+| Nástroj | Co zobrazí před potvrzením |
+|---|---|
+| `post_bank_transaction` | Jednotlivý volný nezaúčtovaný pohyb, jeho skutečnou částku v měně účtu, přepočet do Kč a vámi zadanou dvojici MD/Dal. Bankovní stranu zadejte na účtu 221. Server při zápisu může doplnit analytiku bankovního účtu. |
+| `set_bank_transaction_original_amount` | Pohyb a původní částku a měnu před změnou i po ní. Zadává se kladná částka v měně odlišné od měny účtu, znaménko převezme server ze směru pohybu. U spárovaného pohybu může změna přepočítat úhradu a vytvořit či přepsat zaúčtování. Výsledek přepočtu uvidíte až po uložení. |
+| `create_journal_entry` | Datum, řádky `lines` nebo dvojice `pairs`, účty a kontrolní součty v Kč. Forma účtování se odvozuje od data zápisu. Jde o přímé zaúčtování nového ručního zápisu. |
+
+1. Asistent nejprve zobrazí náhled s konkrétní firmou a údaji. U ruční kontace
+   banky a zápisu do deníku jde o náhled odesílaných údajů. Účty, období a další
+   účetní podmínky ověřuje server při zápisu.
+2. Po vaší výslovné žádosti o provedení asistent opakuje stejné údaje s
+   `confirm: true` a `preview_id` z náhledu. Náhled platí deset minut v témže
+   běhu lokálního MCP a k zápisu jej lze použít jednou. Pokud se údaje změnily,
+   zkontrolujte a potvrďte nový náhled.
+3. Pokud se spojení při zápisu přeruší, nejprve zkontrolujte výsledek v aplikaci.
+   MCP zápis automaticky neopakuje.
 
 ## Čtecí nástroje služeb a financování vlastníků
 

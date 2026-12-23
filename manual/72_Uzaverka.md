@@ -257,13 +257,21 @@ Krok se zpřístupní až po zahájení uzávěrky. Zobrazí přecenění cizom�
 dni (§ 24 odst. 6 a 7 zákona o účetnictví, ČÚS 006 pro rámec 500 a ČÚS 404 pro rámec 504).
 
 1. V části **Saldokonto** zkontrolujte tabulku cizoměnových vydaných (FV) a přijatých (FP) faktur: zbývá v cizí měně, kurz dokladu a kurz ČNB. Změna ocenění od dokladu, přecenění přenesené z minulých let a skutečný zisk nebo ztráta tohoto roku mají samostatné sloupce. Zelená označuje zisk běžného roku, červená ztrátu; změna korunové hodnoty závazku sama o sobě není zisk. Nad tabulkou je pro každou měnu použitý kurz ČNB a datum. Připadne-li rozvahový den na víkend nebo svátek, platí kurz z posledního předchozího pracovního dne a varování se nezobrazí.
-2. V části **Devizové účty a valutové pokladny** doplňte řádky: účet z osnovy, měna, **Zůstatek v cizí měně**. Tlačítkem **Přidat řádek pokladny** přidáte řádek, křížkem ho odeberete. Aplikace nabízí i návrhy zůstatků z posledních bankovních výpisů, účet osnovy ale doplňte ručně (výpis nese jen číslo účtu banky).
+2. V části **Devizové účty a valutové pokladny** porovnejte návrhy z účetního deníku s konečnými zůstatky podle výpisů a pokladní knihy. Ověřte účet z osnovy, měnu a **Zůstatek v cizí měně**. Tlačítkem **Přidat řádek pokladny** přidáte řádek, křížkem ho odeberete. Řádek je určen pro účet vedený v jedné cizí měně. Chybějící návrh sám o sobě neznamená nulový zůstatek.
 3. Cizoměnové zůstatky účtů **378** a **379** (například eurová záloha od faktora) aplikace přecení sama z účetního deníku. Zobrazí je v samostatné tabulce jen pro čtení. Bere jen řádky v dané měně, korunové pohyby na týchž účtech se nepřeceňují. Tyto účty do devizových účtů nezadávejte, aplikace je tam odmítne.
 4. Klikněte na **Přepočítat návrh** (náhled bez zaúčtování).
 5. Klikněte na **Zaúčtovat kurzové rozdíly** (jen ve stavu Uzavírá se). Účty se řídí rámcem platným na konci daného období: pro vyhlášku 500 jde o **563** (kurzová ztráta) a **663** (kurzový zisk), pro vyhlášku 504 o **545** a **645**. V rámci 500 se zachovávají vlastní nastavené kontace. Součty jsou pod tabulkami.
 6. Potvrďte krok.
 
 Administrátor může přecenění vzít zpět tlačítkem **Zrušit přecenění** (smaže zaúčtovaný zápis).
+
+**Jeden IBAN pro několik měn v rámci 500**
+
+Výpisy stejného účtu v CZK, EUR a USD mohou směřovat na stejnou analytiku 221. Každý výpis zkontrolujte ve vlastní měně. Navazujte na předchozí konečný zůstatek téže měny, přičtěte příjmy a odečtěte výdaje. Ověřte také nezaúčtované pohyby. Shoda součtu výpisu ještě nedokládá shodu s deníkem.
+
+Pokud náhled na účtu zjistí více měn nebo neúplné údaje o měně bankovního zápisu, uvede jej ke kontrole. Smíšený účet nezadávejte do přecenění jako jednu měnu ani opakovaně pro více měn. Pro každou cizí měnu doložte její zůstatek podle výpisu a jí odpovídající účetní hodnotu v Kč včetně počátečních stavů. Rozdíl mezi hodnotou přepočtenou k rozvahovému dni a účetní hodnotou dané měny zaúčtujte samostatně v deníku. Korunovou část nepřeceňujte. Pokud údaje v deníku chybějí, nejprve je odsouhlaste podle původních dokladů. Samotné vynechání účtu z návrhu rozdíl nezaúčtuje.
+
+Pro samostatné analytiky musí jít účty jednoznačně rozlišit. Pouhé přidání stejného IBANu k další měně nevytvoří samostatnou analytiku. Číslo účtu neupravujte uměle. Před případnou změnou členění odsouhlaste převáděné zůstatky a návaznost na výpisy.
 
 Saldokontní kurzové zisky a ztráty se počítají pro jednotlivé doložené účetní případy. Zisk jedné faktury se při účtování nezapočítává proti ztrátě jiné faktury. Dobropis se posuzuje spolu s původním dokladem, pokud je doložena jejich vazba a stejná protistrana. Přecenění zachovává středisko, projekt i úplné dimenze zdrojového zápisu. Při pokračování z minulého období se odečte pouze prokazatelně přenesené přecenění. Program kontroluje uložený rozpis, účetní zápis, případné storno a návaznost uzavření a otevření knih. Pokud podklady nesouhlasí nebo chybí, přecenění zastaví s konkrétním důvodem; uzavřené knihy automaticky nemění.
 

@@ -124,14 +124,13 @@ final class BankPostingSuggestionAction
         $rule = $ruleId !== null ? $this->rules->find($supplierId, (int) $ruleId) : null;
         return Json::ok($response, [
             'journal_entry_id' => $entryId,
-            'document_no' => $this->documentNo($supplierId, $entryId),
             'rule_progress' => $rule === null ? null : [
                 'rule_id' => (int) $rule['id'],
                 'rule_name' => (string) $rule['name'],
                 'approved_streak' => (int) $rule['approved_streak'],
                 'promotion_candidate' => RulePromotionService::isCandidate($rule),
             ],
-        ]);
+        ] + $this->postedAccounts($supplierId, $entryId));
     }
 
     public function reject(Request $request, Response $response, array $args): Response
@@ -441,12 +440,30 @@ final class BankPostingSuggestionAction
         }
     }
 
-    private function documentNo(int $supplierId, int $entryId): ?string
+    /** @return array{document_no:?string,debit_account_codes:list<string>,credit_account_codes:list<string>} */
+    private function postedAccounts(int $supplierId, int $entryId): array
     {
-        $stmt = $this->db->pdo()->prepare('SELECT document_no FROM journal_entries WHERE id = ? AND supplier_id = ?');
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT je.document_no, jel.side, coa.account_code
+               FROM journal_entries je
+               LEFT JOIN journal_entry_lines jel ON jel.entry_id = je.id AND jel.supplier_id = je.supplier_id
+               LEFT JOIN chart_of_accounts coa ON coa.id = jel.account_id AND coa.supplier_id = jel.supplier_id
+              WHERE je.id = ? AND je.supplier_id = ? ORDER BY jel.line_no, jel.id'
+        );
         $stmt->execute([$entryId, $supplierId]);
-        $v = $stmt->fetchColumn();
-        return $v === false || $v === null ? null : (string) $v;
+        $documentNo = null;
+        $accounts = ['debit' => [], 'credit' => []];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $documentNo = $row['document_no'];
+            if ($row['account_code'] !== null) {
+                $accounts[$row['side']][] = (string) $row['account_code'];
+            }
+        }
+        return [
+            'document_no' => $documentNo,
+            'debit_account_codes' => array_values(array_unique($accounts['debit'])),
+            'credit_account_codes' => array_values(array_unique($accounts['credit'])),
+        ];
     }
 
     private function log(Request $request, string $action, int $id, array $payload): void

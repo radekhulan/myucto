@@ -1358,6 +1358,12 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                     + {{ t('accounting.closing.fx.add_cash_row') }}
                   </button>
                 </div>
+                <div v-for="row in fxPreview.bank?.review" :key="row.account_code"
+                  class="mb-2 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-sm text-warning-800">
+                  <strong>{{ row.account_code }} ({{ row.currencies.join(', ') }})</strong>
+                  <p v-if="row.currencies.length > 1">{{ t('accounting.closing.fx.bank_mixed') }}</p>
+                  <p v-if="row.missing_lines">{{ t('accounting.closing.fx.bank_missing', { count: row.missing_lines }) }}</p>
+                </div>
                 <datalist :id="`${pageId}-closing-fx-coa-options`">
                   <option v-for="a in pickableAccounts" :key="a.id" :value="a.account_code">{{ a.account_code }} - {{ a.name }}</option>
                 </datalist>

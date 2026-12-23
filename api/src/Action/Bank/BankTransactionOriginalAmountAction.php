@@ -8,6 +8,7 @@ use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Repository\JournalEntryRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\Bank\BankPostingService;
@@ -41,6 +42,7 @@ final class BankTransactionOriginalAmountAction
         private readonly PurchasePaidStatusRestore $paidStatus,
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
+        private readonly JournalEntryRepository $journal,
     ) {}
 
     public function __invoke(Request $request, Response $response, array $args): Response
@@ -51,6 +53,9 @@ final class BankTransactionOriginalAmountAction
         $supplierId = SupplierGuard::currentId($request);
         $txId = (int) ($args['id'] ?? 0);
         $body = (array) ($request->getParsedBody() ?? []);
+        if (array_diff(array_keys($body), ['amount', 'currency']) !== []) {
+            return Json::error($response, 'validation_error', 'Původní částku zadejte v polích amount a currency.', 422);
+        }
 
         $currency = strtoupper(trim((string) ($body['currency'] ?? '')));
         $rawAmount = $body['amount'] ?? null;
@@ -80,6 +85,15 @@ final class BankTransactionOriginalAmountAction
                 }
                 return Json::error($response, 'not_found', 'Transakce nenalezena.', 404);
             }
+            if (RequestAuthorization::isRestrictedBearer($request)
+                && ($tx['matched_invoice_id'] !== null || !empty($tx['has_explicit_allocation'])
+                    || $this->journal->findActiveBySourceForUpdate($supplierId, 'bank', $txId) !== null)
+            ) {
+                if ($own) {
+                    $pdo->rollBack();
+                }
+                return Json::error($response, 'token_write_forbidden', 'Úprava spárovaného nebo zaúčtovaného pohybu může změnit účetní zápis. Použijte aplikaci nebo token s plným zápisem.', 403);
+            }
             $accountCurrency = strtoupper((string) ($tx['currency'] ?: ($tx['statement_currency'] ?? 'CZK')));
             if (!$clear && $currency === $accountCurrency) {
                 if ($own) {
@@ -88,6 +102,17 @@ final class BankTransactionOriginalAmountAction
                 return Json::error($response, 'validation_error', 'Měna se shoduje s měnou účtu, původní částku v cizí měně netřeba zadávat.', 422);
             }
             $signed = $amount === null ? null : ((float) $tx['amount'] < 0 ? -$amount : $amount);
+            $purchaseIds = $this->purchaseInvoiceIds($supplierId, $txId);
+            if ($purchaseIds !== [] && $accountCurrency !== 'CZK' && (float) $tx['amount'] < 0
+                && ($tx['original_currency'] === 'CZK' || $currency === 'CZK')
+                && ($tx['original_currency'] !== $currency || (float) $tx['original_amount'] !== $signed)
+                && $this->journal->findActiveBySourceForUpdate($supplierId, 'bank', $txId) !== null
+            ) {
+                if ($own) {
+                    $pdo->rollBack();
+                }
+                return Json::error($response, 'already_posted', 'Změna původní částky by změnila krytí dokladu. Nejdříve zkontrolujte a stornujte zaúčtování pohybu.', 409);
+            }
             $pdo->prepare('UPDATE bank_transactions SET original_amount = ?, original_currency = ? WHERE id = ?')
                 ->execute([$signed, $clear ? null : $currency, $txId]);
             $this->logger->log('bank.tx_original_amount', $this->userId($request), 'bank_transaction', $txId, [
@@ -97,7 +122,6 @@ final class BankTransactionOriginalAmountAction
                 'currency' => $clear ? null : $currency,
             ], $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'), $supplierId);
 
-            $purchaseIds = $this->purchaseInvoiceIds($supplierId, $txId);
             if ($purchaseIds !== []) {
                 $this->paidStatus->afterRefundRemoved($supplierId, $purchaseIds);
             }

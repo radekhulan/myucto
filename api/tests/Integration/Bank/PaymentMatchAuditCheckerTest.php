@@ -7,10 +7,12 @@ namespace MyInvoice\Tests\Integration\Bank;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingPeriodRepository;
+use MyInvoice\Repository\ClosingRepository;
 use MyInvoice\Service\Accounting\ChartOfAccountsSeeder;
 use MyInvoice\Service\Accounting\PostingService;
 use MyInvoice\Service\Bank\Match\PaymentMatchAuditChecker;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -35,6 +37,7 @@ final class PaymentMatchAuditCheckerTest extends TestCase
     private Connection $db;
     private PostingService $posting;
     private PaymentMatchAuditChecker $checker;
+    private ClosingRepository $closing;
 
     private int $supplierId = 0;
     private int $userId = 0;
@@ -55,6 +58,7 @@ final class PaymentMatchAuditCheckerTest extends TestCase
             $this->db = $container->get(Connection::class);
             $this->posting = $container->get(PostingService::class);
             $this->checker = $container->get(PaymentMatchAuditChecker::class);
+            $this->closing = $container->get(ClosingRepository::class);
             $seeder = $container->get(ChartOfAccountsSeeder::class);
             $periods = $container->get(AccountingPeriodRepository::class);
         } catch (\Throwable $e) {
@@ -229,6 +233,63 @@ final class PaymentMatchAuditCheckerTest extends TestCase
         $found = $this->findForTx($items, $txId);
 
         self::assertNull($found, 'Legitimní CZK úhrada cizoměnové faktury (AVYX vzor) se nesmí flagovat.');
+    }
+
+    #[TestWith(['invoice'])]
+    #[TestWith(['advance'])]
+    public function testForeignPaymentOfCzkPurchaseRequiresExactOriginalAmountAndLivePosting(string $kind): void
+    {
+        $date = self::YEAR . '-04-06';
+        $pfId = $this->createPurchaseInvoice('PMA-CROSS-CZK', $this->czkId, 631.19, 1.0, 'paid', $date);
+        $txId = $this->createBankTx('EUR', -25.71, $date);
+        $pdo = $this->db->pdo();
+        $pdo->prepare('UPDATE purchase_invoices SET document_kind = ? WHERE id = ?')->execute([$kind, $pfId]);
+        $pdo->prepare('UPDATE bank_transactions SET original_amount = -631.19, original_currency = ? WHERE id = ?')->execute(['CZK', $txId]);
+        $this->linkPaymentMatch($txId, $pfId, 25.71);
+        $find = fn (): ?array => $this->findForTx($this->checker->audit($this->supplierId, self::STARTS_ON, self::ENDS_ON), $txId);
+        $meta = ['entry_date' => $date, 'posted_by' => $this->userId, 'user_id' => $this->userId];
+
+        self::assertContains('currency_mismatch', $find()['issues'] ?? []);
+        if ($kind === 'invoice') {
+            $this->posting->postDocument($this->supplierId, 'purchase_invoice', $pfId, [
+                ['account_code' => '518', 'side' => 'debit', 'amount' => 631.19],
+                ['account_code' => '321', 'side' => 'credit', 'amount' => 631.19],
+            ], $meta);
+            $before = array_column($this->closing->paidPurchasesOpenSaldo($this->supplierId, $date), null, 'id');
+            self::assertContains('marked_paid_unposted', $before[$pfId]['issues'] ?? []);
+        }
+
+        $entryId = $this->posting->postDocument($this->supplierId, 'bank', $txId, $kind === 'invoice' ? [
+            ['account_code' => '321', 'side' => 'debit', 'amount' => 631.19],
+            ['account_code' => '221', 'side' => 'credit', 'amount' => 628.61, 'currency_code' => 'EUR', 'amount_foreign' => 25.71, 'fx_rate' => 24.45],
+            ['account_code' => '663', 'side' => 'credit', 'amount' => 2.58],
+        ] : [
+            ['account_code' => '314', 'side' => 'debit', 'amount' => 628.61],
+            ['account_code' => '221', 'side' => 'credit', 'amount' => 628.61, 'currency_code' => 'EUR', 'amount_foreign' => 25.71, 'fx_rate' => 24.45],
+        ], $meta);
+
+        self::assertNull($find());
+        if ($kind === 'invoice') {
+            $after = array_column($this->closing->paidPurchasesOpenSaldo($this->supplierId, $date), null, 'id');
+            self::assertArrayNotHasKey($pfId, $after);
+        }
+
+        $pdo->prepare('UPDATE bank_transactions SET original_amount = -631.18 WHERE id = ?')->execute([$txId]);
+        self::assertContains('currency_mismatch', $find()['issues'] ?? []);
+        $pdo->prepare('UPDATE bank_transactions SET original_amount = -631.19 WHERE id = ?')->execute([$txId]);
+        $pdo->prepare('UPDATE payment_matches SET amount = 25.70 WHERE bank_transaction_id = ?')->execute([$txId]);
+        self::assertContains('currency_mismatch', $find()['issues'] ?? []);
+        $pdo->prepare('UPDATE payment_matches SET amount = 25.71 WHERE bank_transaction_id = ?')->execute([$txId]);
+
+        $otherId = $this->createPurchaseInvoice('PMA-CROSS-OTHER', $this->czkId, 20.00, 1.0, 'paid', $date);
+        $this->linkPaymentMatch($txId, $otherId, 1.00);
+        $split = $find();
+        self::assertSame($pfId, $split['doc_id'] ?? null);
+        self::assertContains('currency_mismatch', $split['issues']);
+        $pdo->prepare('DELETE FROM payment_matches WHERE bank_transaction_id = ? AND purchase_invoice_id = ?')->execute([$txId, $otherId]);
+
+        $this->posting->reverse($this->supplierId, $entryId, $meta);
+        self::assertContains('currency_mismatch', $find()['issues'] ?? []);
     }
 
     /** Částka spárování mimo toleranci 1 Kč — jednorázová plná úhrada CZK faktury. */

@@ -58,7 +58,7 @@ test('účetní deník zůstává jen ke čtení: žádný nástroj nevolá zaú
     }
   }
   for (const name of ['match_bank_transaction', 'resolve_bank_match_suggestion']) {
-    assert.match(tool(name).description, /NEZAPISUJE/);
+    assert.match(tool(name).description, /U běžného tokenu se účetní zápis odkládá/);
     assert.match(tool(name).description, /deferred/);
   }
   assert.match(tool('unmatch_bank_transaction').description, /BEZ zápisu v účetním deníku/);

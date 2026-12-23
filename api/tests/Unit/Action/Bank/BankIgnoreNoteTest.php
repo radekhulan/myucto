@@ -227,6 +227,7 @@ final class BankIgnoreNoteTest extends TestCase
             'counterparty_bank', 'counterparty_name', 'description', 'bank_ref', 'matched_invoice_id',
             'matched_varsymbol', 'matched_invoice_amount', 'matched_client_name', 'matched_purchase_invoice_id',
             'matched_purchase_ref', 'matched_vendor_name', 'matched_at', 'bank_code', 'account_label',
+            'original_amount', 'original_currency',
         ], null);
         $row += ['id' => 1, 'transaction_source' => 'statement', 'statement_id' => 2,
             'posted_at' => '2099-01-01', 'amount' => -25, 'currency' => 'CZK', 'account_number' => '1000000005',

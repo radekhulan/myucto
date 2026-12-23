@@ -9767,12 +9767,14 @@ paths:
         Vyžaduje oprávnění `bank.match` k zápisu. Zadejte kladnou částku a měnu
         odlišnou od měny účtu. Znaménko uložené částky odpovídá pohybu. Prázdný
         objekt původní částku a měnu odstraní. U spárovaného pohybu aplikace
-        znovu vyhodnotí automatické zaúčtování.
+        znovu vyhodnotí automatické zaúčtování. Spárovaný pohyb nebo pohyb s aktivním
+        zápisem v deníku lze měnit jen v aplikaci nebo tokenem s plným zápisem (system_write).
       requestBody:
         content:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               properties:
                 currency:
                   type: [string, 'null']
@@ -9800,6 +9802,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409': { description: Původní korunovou částku devizové úhrady přijatého dokladu nelze měnit při aktivním zaúčtování. }
         '422': { description: Neplatná částka nebo měna }
 
   /api/v1/bank-transactions/{id}/match:
@@ -10125,13 +10128,15 @@ paths:
         schema: { type: integer, format: int64 }
     post:
       tags: [Bank]
-      summary: Ruční zaúčtování bankovní transakce (MD/D + volitelně založení pravidla)
+      summary: Ruční zaúčtování bankovní transakce
       description: >
-        Automatizace (mini-epic). Zaúčtuje nespárovanou transakci na zvolené účty
-        (2 řádky, ABS(amount)). Saldokontní účty na ne-bankovní straně jsou zakázané
-        (H2). Volitelný `create_rule` založí pravidlo (vždy mode=suggest) v téže transakci.
+        Zaúčtuje pohyb na zvolené účty MD/D. Volitelný `create_rule` založí pravidlo
+        v téže transakci.
         Pro rozúčtování na víc řádků pošli `lines` — protiúčty z `debit_account_code`
-        a `credit_account_code` se pak neuplatní. Účetní úkon: běžný API token 403
+        a `credit_account_code` se pak neuplatní. Volbou `from_match: true` potvrdíte
+        zaúčtování podle spárovaného dokladu. Server z aktuálního párování znovu
+        sestaví úplný účetní zápis, včetně měnových údajů, a ověří jej proti otisku náhledu
+        v `match_fingerprint`. Účetní úkon: běžný API token 403
         `token_write_forbidden`, token s plným zápisem (`system_write`) jako uživatel
         v aplikaci; uzavřené období ani zámek k datu nepřebije (`period_not_open`, `date_locked`).
         Chybějící období, které nelze založit automaticky, vrátí 422 `period_before_start`,
@@ -10142,11 +10147,18 @@ paths:
           application/json:
             schema:
               type: object
-              required: [debit_account_code, credit_account_code]
               properties:
                 debit_account_code: { type: string }
                 credit_account_code: { type: string }
                 description: { type: [string, "null"] }
+                from_match:
+                  type: boolean
+                  default: false
+                  description: Potvrzení kontace ze spárovaného dokladu. Odešlete s otiskem náhledu a volitelným popisem, bez účtů, řádků a nového pravidla.
+                match_fingerprint:
+                  type: string
+                  pattern: '^[0-9a-f]{64}$'
+                  description: 'Otisk z náhledu zaúčtování, povinný při `from_match: true`.'
                 lines:
                   type: array
                   description: |
@@ -10188,7 +10200,7 @@ paths:
                       last_seen: { type: [string, "null"] }
         '403': { $ref: '#/components/responses/SystemWriteRequired' }
         '409':
-          description: Transakce už je zaúčtovaná (already_posted)
+          description: Transakce už je zaúčtovaná (already_posted) nebo se změnilo párování či kontace z náhledu (match_preview_changed).
         '422':
           description: Chybná kontace (rule_account_forbidden / account_not_found / foreign_currency …), uzavřené období (period_not_open) nebo zamčené datum (date_locked)
 
@@ -10863,7 +10875,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-        '200': { description: OK }
+        '200':
+          description: Zaúčtováno, výsledné účty odpovídají řádkům zápisu v deníku.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BankPostingSuggestionApproval' }
         '409': { description: suggestion_not_pending / already_posted / period_closed }
         '422': { description: Neplatný override nebo selected_rule_id. }
 
@@ -41690,6 +41706,12 @@ paths:
           type: integer
           minimum: 1
         description: ID právě aktuální firmy
+      - name: job_id
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+        description: ID konkrétní úlohy aktuální firmy. Bez tohoto parametru se vrací poslední úloha.
       responses:
         '200':
           description: Úspěšná odpověď
@@ -41708,6 +41730,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422': { description: Neplatné ID firmy nebo úlohy. }
   /api/v1/reports/s74b/preview:
     get:
       tags:
@@ -64551,6 +64574,8 @@ components:
         - $ref: '#/components/schemas/BankTransaction'
         - type: object
           properties:
+            original_amount: { type: [number, "null"], description: Původní částka se znaménkem pohybu. }
+            original_currency: { type: [string, "null"], description: Měna původní částky. }
             account_number: { type: string, description: Náš účet z výpisu. }
             bank_code: { type: [string, "null"] }
             account_label: { type: [string, "null"], description: Název našeho účtu z nastavení firmy. }
@@ -76221,6 +76246,28 @@ components:
         expected_next_run_date:
           type: string
           format: date
+    BankPostingSuggestionApproval:
+      type: object
+      required: [journal_entry_id, document_no, debit_account_codes, credit_account_codes, rule_progress]
+      properties:
+        journal_entry_id: { type: integer }
+        document_no: { type: [string, 'null'] }
+        debit_account_codes:
+          type: array
+          items: { type: string }
+          description: Kódy skutečně použitých účtů na straně MD.
+        credit_account_codes:
+          type: array
+          items: { type: string }
+          description: Kódy skutečně použitých účtů na straně Dal.
+        rule_progress:
+          type: [object, 'null']
+          required: [rule_id, rule_name, approved_streak, promotion_candidate]
+          properties:
+            rule_id: { type: integer }
+            rule_name: { type: string }
+            approved_streak: { type: integer }
+            promotion_candidate: { type: boolean }
     AutomationRecommendationsJob:
       type: object
       required:
@@ -76255,6 +76302,15 @@ components:
           - type: 'null'
         created_count:
           type: integer
+        bank_evaluation:
+          type: [object, 'null']
+          description: Průběžný nebo konečný výsledek vyhodnocení bankovních pohybů, pokud úloha toto vyhodnocení provádí.
+          required: [candidates, posted, suggested, skipped]
+          properties:
+            candidates: { type: integer, minimum: 0 }
+            posted: { type: integer, minimum: 0 }
+            suggested: { type: integer, minimum: 0 }
+            skipped: { type: integer, minimum: 0 }
         last_error:
           anyOf:
           - type: string
@@ -76369,6 +76425,10 @@ components:
           - type: 'null'
         matched:
           type: boolean
+        match_fingerprint:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Otisk spárovaných úhrad a sestavených řádků k potvrzení náhledu.
         lines:
           type: array
           items:
@@ -79416,6 +79476,17 @@ components:
                 $ref: '#/components/schemas/ClosingFxCaseDetail'
         bank:
           type: object
+          properties:
+            review:
+              type: array
+              description: Bankovní účty s více měnami nebo neúplnými údaji o měně v deníku.
+              items:
+                type: object
+                required: [account_code, currencies, missing_lines]
+                properties:
+                  account_code: { type: string }
+                  currencies: { type: array, items: { type: string } }
+                  missing_lines: { type: integer, minimum: 0 }
         ledger:
           type: object
         proposals:

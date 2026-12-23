@@ -23,9 +23,9 @@ final class PaymentMatchAuditBatchTest extends TestCase
         $this->pdo->createFunction('CONCAT', static fn (...$parts): string => implode('', $parts));
         foreach ([
             'bank_statements (id INTEGER PRIMARY KEY, currency TEXT)',
-            'bank_transactions (id INTEGER PRIMARY KEY, statement_id INTEGER, posted_at TEXT, amount NUMERIC, currency TEXT, counterparty_name TEXT, matched_invoice_id INTEGER, match_status TEXT, card_last4 TEXT)',
+            'bank_transactions (id INTEGER PRIMARY KEY, statement_id INTEGER, posted_at TEXT, amount NUMERIC, currency TEXT, counterparty_name TEXT, matched_invoice_id INTEGER, match_status TEXT, card_last4 TEXT, source TEXT, original_amount NUMERIC, original_currency TEXT)',
             'invoices (id INTEGER PRIMARY KEY, supplier_id INTEGER, varsymbol TEXT, exchange_rate NUMERIC, amount_to_pay NUMERIC, status TEXT, currency_id INTEGER, client_id INTEGER, import_amount_to_pay_czk NUMERIC)',
-            'purchase_invoices (id INTEGER PRIMARY KEY, supplier_id INTEGER, varsymbol TEXT, vendor_invoice_number TEXT, exchange_rate NUMERIC, amount_to_pay NUMERIC, status TEXT, currency_id INTEGER, vendor_id INTEGER)',
+            'purchase_invoices (id INTEGER PRIMARY KEY, supplier_id INTEGER, varsymbol TEXT, vendor_invoice_number TEXT, exchange_rate NUMERIC, amount_to_pay NUMERIC, status TEXT, currency_id INTEGER, vendor_id INTEGER, document_kind TEXT)',
             'currencies (id INTEGER PRIMARY KEY, code TEXT)',
             'clients (id INTEGER PRIMARY KEY, company_name TEXT)',
             'invoice_payments (invoice_id INTEGER, bank_transaction_id INTEGER, amount NUMERIC)',
@@ -53,7 +53,7 @@ final class PaymentMatchAuditBatchTest extends TestCase
         $this->pdo->exec("UPDATE invoices SET currency_id = 2, exchange_rate = 25 WHERE id = 5");
         $this->pdo->exec('UPDATE bank_transactions SET amount = 2600 WHERE id = 5');
         $this->pdo->exec('UPDATE bank_transactions SET matched_invoice_id = NULL WHERE id = 6');
-        $this->pdo->exec("INSERT INTO purchase_invoices VALUES (6, 10, 'TEST-P6', NULL, 1, 100, 'paid', 1, 1), (9, 10, 'TEST-P9', NULL, 1, 100, 'paid', 1, 1)");
+        $this->pdo->exec("INSERT INTO purchase_invoices VALUES (6, 10, 'TEST-P6', NULL, 1, 100, 'paid', 1, 1, 'invoice'), (9, 10, 'TEST-P9', NULL, 1, 100, 'paid', 1, 1, 'invoice')");
         $this->pdo->exec('INSERT INTO payment_matches VALUES (6, 6, 100, 10), (9, 6, 100, 10)');
         $this->pdo->exec("INSERT INTO journal_entries VALUES
             (1, 10, 'bank', 1, '2099-01-01', NULL),
@@ -125,7 +125,7 @@ final class PaymentMatchAuditBatchTest extends TestCase
     private function addIssued(int $id, int $supplierId): void
     {
         $this->pdo->prepare("INSERT INTO invoices VALUES (?, ?, ?, 1, 100, 'paid', 1, 1, NULL)")->execute([$id, $supplierId, 'TEST-I' . $id]);
-        $this->pdo->prepare("INSERT INTO bank_transactions VALUES (?, 1, '2099-01-01', 100, 'CZK', '', ?, 'manual', NULL)")->execute([$id, $id]);
+        $this->pdo->prepare("INSERT INTO bank_transactions VALUES (?, 1, '2099-01-01', 100, 'CZK', '', ?, 'manual', NULL, 'statement', NULL, NULL)")->execute([$id, $id]);
     }
 }
 

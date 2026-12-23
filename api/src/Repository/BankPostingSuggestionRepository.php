@@ -787,6 +787,7 @@ final class BankPostingSuggestionRepository
         $stmt = $pdo->prepare(
             "SELECT bt.id, bt.source AS transaction_source, bt.statement_id, bt.posted_at, bt.amount,
                     COALESCE(bt.currency, bs.currency, 'CZK') AS currency,
+                    bt.original_amount, bt.original_currency,
                     bt.variable_symbol, bt.constant_symbol, bt.specific_symbol,
                     bt.counterparty_account, bt.counterparty_bank, bt.counterparty_name,
                     bt.description, bt.bank_ref, bt.match_status, bt.ignore_note, bt.ignore_origin, i.id AS matched_invoice_id, bt.matched_at,
@@ -877,6 +878,8 @@ final class BankPostingSuggestionRepository
                 'posted_at' => (string) $row['posted_at'],
                 'amount' => (float) $row['amount'],
                 'currency' => (string) $row['currency'],
+                'original_amount' => $row['original_amount'] === null ? null : (float) $row['original_amount'],
+                'original_currency' => $row['original_currency'],
                 'variable_symbol' => $row['variable_symbol'] === null ? null : (string) $row['variable_symbol'],
                 'constant_symbol' => $row['constant_symbol'] === null ? null : (string) $row['constant_symbol'],
                 'specific_symbol' => $row['specific_symbol'] === null ? null : (string) $row['specific_symbol'],
