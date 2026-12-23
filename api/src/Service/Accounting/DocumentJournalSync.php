@@ -159,6 +159,9 @@ final class DocumentJournalSync
                     // Nativní zápis se znovu staví z dokladu: stopa starého zápisu by
                     // vrátila odebrané středisko nebo měnu platnou před opravou.
                     $postMeta['inherit_line_trace_from'] = array_column($members, 'id');
+                } else {
+                    // Dimenze přenesené dřívějším přeúčtováním převzaté skupiny doklad neukazuje, jinak by zmizely.
+                    $postMeta['carry_dimensions_from'] = [$entryId];
                 }
                 $newEntryId = $this->posting->postDocument($supplierId, $sourceType, $sourceId, $lines, $postMeta);
 

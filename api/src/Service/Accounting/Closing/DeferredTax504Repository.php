@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Accounting\Closing;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\{DimensionAssignmentRepository, JournalEntryRepository};
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use PDO;
 
 final class DeferredTax504Repository
@@ -14,11 +15,11 @@ final class DeferredTax504Repository
 
     /**
      * Otisk podkladů odložené daně ukládaný k rozhodnutí: obsah zdrojových řádků období
-     * ({@see DeferredTax504SourceContent}), ne jejich id.
+     * ({@see DeferredTax504SourceContent}), ne jejich id. `$rules` = verze pravidel J6, null podle revize období.
      */
-    public static function sourceHash(Connection $db, int $supplierId, int $periodId, bool $currentRead = false): string
+    public static function sourceHash(Connection $db, int $supplierId, int $periodId, bool $currentRead = false, ?string $rules = null): string
     {
-        return self::sourceHashes($db, $supplierId, $periodId, $currentRead)['content'];
+        return self::sourceHashes($db, $supplierId, $periodId, $currentRead, $rules)['content'];
     }
 
     /**
@@ -30,16 +31,28 @@ final class DeferredTax504Repository
         return self::sourceHashes($db, $supplierId, $periodId, $currentRead)['legacy'];
     }
 
-    /** Odpovídá uložený otisk aktuálním podkladům? Rozhodnutí z doby před obsahovým otiskem nese původní otisk. */
+    /**
+     * Odpovídá uložený otisk aktuálním podkladům? Rozhodnutí z doby před obsahovým otiskem nese původní otisk. Rozhodnutí
+     * uložené bez potvrzené revize J6 nese otisk podle tehdy nejnovějších pravidel čtečky: bez změny podkladů platí dál
+     * i po nové verzi, stejně jako potvrzená revize. Verze před {@see J6SourceRules::CANCELLED_ALLOCATIONS} se nezkoušejí:
+     * jejich rozhodnutí zastarala už zavedením nové verze a podle {@see J6SourceRules::BASE} mají v otevřeném období zastarat.
+     */
     public static function sourceHashMatches(Connection $db, mixed $stored, int $supplierId, int $periodId, bool $currentRead = false): bool
     {
         if (!is_string($stored)) return false;
         $hashes = self::sourceHashes($db, $supplierId, $periodId, $currentRead);
-        return hash_equals($hashes['content'], $stored) || hash_equals($hashes['legacy'], $stored);
+        if (hash_equals($hashes['content'], $stored) || hash_equals($hashes['legacy'], $stored)) return true;
+        if ($hashes['rules'] !== J6SourceRules::LATEST) return false;
+        foreach (array_reverse(J6SourceRules::VERSIONS) as $rules) {
+            if ($rules === J6SourceRules::LATEST || !J6SourceRules::cancelledAllocations($rules)) continue;
+            $hashes = self::sourceHashes($db, $supplierId, $periodId, $currentRead, $rules);
+            if (hash_equals($hashes['content'], $stored) || hash_equals($hashes['legacy'], $stored)) return true;
+        }
+        return false;
     }
 
-    /** @return array{content:string, legacy:string} */
-    private static function sourceHashes(Connection $db, int $supplierId, int $periodId, bool $currentRead): array
+    /** @return array{content:string, legacy:string, rules:string} */
+    private static function sourceHashes(Connection $db, int $supplierId, int $periodId, bool $currentRead, ?string $rules = null): array
     {
         $content = new DeferredTax504SourceContent();
         if (\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoAssessmentSource::pagedHistory($db, $supplierId, $periodId, $currentRead)) {
@@ -48,17 +61,18 @@ final class DeferredTax504Repository
             $container->set(Connection::class, $db);
             $factory = $container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory::class);
             // Podklady se sestaví podle pravidel čtečky aktuální revize J6 období (J6SourceRules).
-            $rules = $factory->rules((new \MyInvoice\Repository\NonprofitTaxAssessmentRepository($db))->latest($supplierId, $periodId, $currentRead), $currentRead);
+            $rules ??= $factory->rules((new \MyInvoice\Repository\NonprofitTaxAssessmentRepository($db))->latest($supplierId, $periodId, $currentRead), $currentRead);
             $fingerprint = $factory->fingerprint($supplierId, $periodId, $currentRead, $content->add(...), $rules);
-            return ['content' => $content->finish($fingerprint->header->data), 'legacy' => $fingerprint->inputHash];
+            return ['content' => $content->finish($fingerprint->header->data), 'legacy' => $fingerprint->inputHash, 'rules' => $rules];
         }
         $frameworks = new \MyInvoice\Service\Accounting\AccountingFrameworkService($db, new \MyInvoice\Repository\AccountingFrameworkRepository($db));
         $sources = new \MyInvoice\Repository\NonprofitTaxSourceRepository($db, $frameworks,
             new \MyInvoice\Repository\JointAllocationReadRepository($db), new \MyInvoice\Repository\NonprofitTaxAssessmentRepository($db));
         $latest = (new \MyInvoice\Repository\NonprofitTaxAssessmentRepository($db))->latest($supplierId, $periodId, $currentRead);
-        $snapshot = $sources->snapshot($supplierId, $periodId, $currentRead, $sources->revisionRules($latest, $currentRead));
+        $rules ??= $sources->revisionRules($latest, $currentRead);
+        $snapshot = $sources->snapshot($supplierId, $periodId, $currentRead, $rules);
         $content->add($snapshot['sources'], $snapshot['findings']);
-        return ['content' => $content->finish(DeferredTax504SourceContent::snapshotHeader($snapshot)), 'legacy' => $snapshot['input_hash']];
+        return ['content' => $content->finish(DeferredTax504SourceContent::snapshotHeader($snapshot)), 'legacy' => $snapshot['input_hash'], 'rules' => $rules];
     }
 
     public function hasApplicableDecision(int $supplierId, string $asOf): bool

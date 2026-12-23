@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiErrorCode } from '@/api/errors'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
@@ -32,6 +32,8 @@ const emit = defineEmits<{
   /** Odvolání nebo převod proběhly: plocha načte období znovu. */
   changed: []
   failed: [error: unknown]
+  /** Běží odvolání nebo převod: plocha zatím nenačte přehled, odpojený panel by výsledek ani chybu nepředal. */
+  writing: [value: boolean]
 }>()
 const { t, locale } = useI18n()
 const toast = useToast()
@@ -83,10 +85,16 @@ function start(kind: 'withdraw' | 'convert', row: J6AssessmentSummary) {
   reason.value = ''
   acknowledged.value = false
 }
+function setActing(value: boolean) {
+  if (acting.value === value) return
+  acting.value = value
+  emit('writing', value)
+}
+onBeforeUnmount(() => setActing(false))
 async function run() {
   const current = action.value
   if (!current || props.busy || acting.value || !acknowledged.value || !reason.value.trim()) return
-  acting.value = true
+  setActing(true)
   emit('started')
   try {
     if (current.kind === 'withdraw') {
@@ -98,10 +106,13 @@ async function run() {
         expected_input_hash: current.row.source_input_hash ?? '', reason: reason.value.trim() })
     }
     action.value = null
+    setActing(false)
     toast.success(t(current.kind === 'withdraw' ? 'nonprofitTaxJ6.toast.withdrawn' : 'nonprofitTaxJ6.toast.converted'))
     emit('changed')
-  } catch (value) { emit('failed', value) }
-  finally { acting.value = false }
+  } catch (value) {
+    setActing(false)
+    emit('failed', value)
+  }
 }
 function saveBlob(data: Blob, name: string) {
   const url = URL.createObjectURL(data)

@@ -168,6 +168,28 @@ describe('hromadné akce: členění DPH a položky dokladů', () => {
     }, undefined, t)).toEqual([{ label: 'bulk_actions.side.debit 10,00', from: '518', to: '501' }])
   })
 
+  it('stornovaný pár: překlad důvodu nese čísla zápisů ze zprávy serveru', () => {
+    const message = 'Protizápis stornovaného dokladu neodpovídá jeho zápisu (…). Zápis a protizápis: #812, #815'
+    expect(bulkReasonText({ reason_code: 'cancelled_pair_mismatch', message }, t))
+      .toBe('bulk_actions.reason.cancelled_pair_mismatch bulk_actions.reason_entries:{"entries":"#812, #815"}')
+    expect(bulkReasonText({ reason_code: 'cancelled_document_repost', message: 'Doklad je stornovaný (…). Zápis: #77' }, t))
+      .toBe('bulk_actions.reason.cancelled_document_repost bulk_actions.reason_entries:{"entries":"#77"}')
+    expect(bulkReasonText({ reason_code: 'cancelled_pair_mismatch', message: null }, t)).toBe('bulk_actions.reason.cancelled_pair_mismatch')
+    expect(bulkReasonText({ reason_code: 'pair_correction_mismatch', message: 'Opravný zápis dvojice neodpovídá (…). Zápis a opravný zápis: #30, #34' }, t))
+      .toBe('bulk_actions.reason.pair_correction_mismatch bulk_actions.reason_entries:{"entries":"#30, #34"}')
+    expect(bulkReasonText({ reason_code: 'pair_correction_account', message: 'Nové dimenze dokladu by (…). Zápis a navazující zápis: #30, #34' }, t))
+      .toBe('bulk_actions.reason.pair_correction_account bulk_actions.reason_entries:{"entries":"#30, #34"}')
+  })
+
+  it('jiný důvod odmítnutý zápisem stornovaného páru ukáže čísla z koncovky „Zápis:“', () => {
+    expect(bulkReasonText({ reason_code: 'dimension_required', message: 'Řádek 602 nemá dimenzi „Činnost“. Zápis: #41' }, t))
+      .toBe('bulk_actions.reason.dimension_required bulk_actions.reason_entries:{"entries":"#41"}')
+    expect(bulkReasonText({ reason_code: 'period_not_open', message: 'Dimenze uzavřeného období nelze měnit. Zápis: #40, #41' }, t))
+      .toBe('bulk_actions.reason.period_not_open bulk_actions.reason_entries:{"entries":"#40, #41"}')
+    expect(bulkReasonText({ reason_code: 'period_not_open', message: 'Doklad #12 leží v uzavřeném období.' }, t))
+      .toBe('bulk_actions.reason.period_not_open')
+  })
+
   it('nové důvody přeskočení mají překlad', () => {
     expect(bulkReasonText({ reason_code: 'vat_period_filed', message: 'x' }, t)).toBe('bulk_actions.reason.vat_period_filed')
     expect(bulkReasonText({ reason_code: 'oss_item', message: 'x' }, t)).toBe('bulk_actions.reason.oss_item')

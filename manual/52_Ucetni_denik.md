@@ -2898,7 +2898,7 @@ Pravidla společná všem operacím:
 - U zápisů v deníku se dimenze mění přímo na řádcích, jako úprava dimenzí řádků v detailu zápisu. Pole **Jen řádky na účtech začínajících** omezí změnu na řádky s účtem začínajícím některým ze zadaných čísel.
 - Vynechá se záznam, jehož zápis leží v uzavřeném účetním období nebo v období se zmrazenými dimenzemi (uzavřené knihy), a změna, po které by řádek porušil pravidlo povinné dimenze ([Dimenze](114_Dimenze.md)). Povinné dimenze se ověřují na řádcích zápisu dokladu i na zápisech jeho úhrad a zápočtů, které změna hlavičky přepíše. Běh nanečisto takové záznamy ukáže s důvodem, provedení je nezmění.
 - Změna účtotvorné dimenze, která by přesunula řádek na jiný analytický účet, se vynechá. Doklad je potřeba přeúčtovat.
-- Vrácení obnoví přesně předchozí hodnoty, i to, že typ hodnotu neměl, a rozpady.
+- Vrácení obnoví přesně předchozí hodnoty, i to, že typ hodnotu neměl, a rozpady. Obnoví i hodnoty, které jste před provedením zadali na řádcích v deníku a provedení je přepsalo. Je-li dimenze mezitím povinná a řádek živého zápisu ji předtím neměl, doplní se z vráceného dokladu; nemá-li ji ani doklad, záznam se nevrátí. Doklad, který se od provedení znovu zaúčtoval, se nevrátí taky.
 
 **Změnit předkontaci:**
 

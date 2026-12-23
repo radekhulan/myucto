@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { apiErrorMessage } from '@/api/errors'
 import { journalAmount } from '@/utils/journalAmount'
 /**
  * Přeúčtování už zaúčtovaného dokladu — oprava kontace, která v deníku je.
@@ -68,6 +69,9 @@ const dimHeader = ref<DimensionMap>({})
 const dimSaved = ref('{}')
 const dimPreview = ref<DocumentDimensionsPreview | null>(null)
 const dimPreviewLoading = ref(false)
+const dimPreviewError = ref('')
+/** Náhled přes víc zápisů (úhrady, protizápis, opravný zápis dvojice): řádek uvede číslo zápisu. */
+const dimPreviewMulti = computed(() => new Set(dimPreview.value?.lines.map(l => l.entry_id)).size > 1)
 const dimSaving = ref(false)
 let previewTimer: ReturnType<typeof setTimeout> | null = null
 let previewSeq = 0
@@ -75,9 +79,10 @@ let previewSeq = 0
 const dimsShown = computed(() => dimensionSource.value !== null && dims.enabled.value && dims.documentTypes.value.length > 0)
 const dimsDirty = computed(() => JSON.stringify(compactDimensions(dimHeader.value)) !== dimSaved.value)
 const dimsRefused = computed(() => dimsDirty.value && dimPreview.value?.refused === true)
+const previewReady = computed(() => !dimPreviewLoading.value && dimPreview.value !== null && !dimsRefused.value)
 const canSaveDimensions = computed(() =>
-  !!originSource.value && dimsShown.value && dims.canEdit.value && dimsDirty.value && !dimsRefused.value
-  && !dimPreviewLoading.value && !dimSaving.value && !saving.value)
+  !!originSource.value && dimsShown.value && dims.canEdit.value && dimsDirty.value && previewReady.value
+  && !dimSaving.value && !saving.value)
 
 async function loadDimensions(): Promise<void> {
   dimHeader.value = {}
@@ -99,20 +104,20 @@ async function loadDimensions(): Promise<void> {
 function schedulePreview(): void {
   if (previewTimer) clearTimeout(previewTimer)
   const source = dimensionSource.value
+  const seq = ++previewSeq
+  dimPreviewError.value = ''
+  dimPreview.value = null
   if (!source || !dimsDirty.value) {
-    previewSeq++
-    dimPreview.value = null
     dimPreviewLoading.value = false
     return
   }
   dimPreviewLoading.value = true
   previewTimer = setTimeout(async () => {
-    const seq = ++previewSeq
     try {
       const result = await dimensionsApi.previewDocument(source, props.docId, { header: dimHeader.value })
       if (seq === previewSeq) dimPreview.value = result
-    } catch {
-      if (seq === previewSeq) dimPreview.value = null
+    } catch (e) {
+      if (seq === previewSeq) dimPreviewError.value = apiErrorMessage(e, t('common.error'))
     } finally {
       if (seq === previewSeq) dimPreviewLoading.value = false
     }
@@ -319,6 +324,8 @@ const notesOnly = computed(() => notesPending.value && !postingChanged.value && 
 const canSubmit = computed(() => notesOnly.value
   ? !loading.value && !saving.value
   : !!plan.value && !blocked.value && !loading.value && !saving.value && !linesPlanLoading.value
+    && (!dimsDirty.value || previewReady.value)
+    && !dimSaving.value
     && (originSource.value !== null || postingChanged.value || dimsDirty.value)
     && (editorRef.value?.valid ?? false)
     && (!needsShiftConfirm.value || confirmShift.value))
@@ -492,6 +499,10 @@ async function submit(): Promise<void> {
           <DimensionFields v-model="dimHeader" :disabled="!dims.canEdit.value || saving || dimSaving" teleport />
           <p class="text-xs text-neutral-500">{{ t('accounting.repost.dimensions_hint') }}</p>
           <div v-if="dimsDirty && dimPreviewLoading" class="text-xs text-neutral-500">{{ t('common.loading') }}</div>
+          <div v-else-if="dimsDirty && dimPreviewError" role="alert" class="flex items-center gap-2 text-sm text-danger-700">
+            {{ dimPreviewError }}
+            <button type="button" :class="btnOutline('primary')" data-test="repost-preview-retry" @click="schedulePreview">{{ t('common.retry') }}</button>
+          </div>
           <p v-else-if="dimsRefused" class="rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-800"
              data-test="repost-dimensions-refused">
             {{ t('accounting.repost.dimensions_refused') }}
@@ -500,6 +511,7 @@ async function submit(): Promise<void> {
             <p class="text-xs text-neutral-500 mb-1">{{ t('accounting.repost.dimensions_preview') }}</p>
             <ul class="divide-y divide-neutral-100">
               <li v-for="line in dimPreview.lines" :key="line.id" class="flex flex-wrap items-center gap-x-2 gap-y-1 py-1">
+                <span v-if="dimPreviewMulti" class="font-mono text-xs text-neutral-500" data-test="repost-preview-entry">#{{ line.entry_id }}</span>
                 <span class="font-mono font-medium">{{ line.account_code }}</span>
                 <span class="text-xs text-neutral-500">{{ line.side === 'debit' ? t('accounting.journal.side.debit') : t('accounting.journal.side.credit') }}</span>
                 <span class="font-mono">{{ formatMoney(journalAmount(line)) }}</span>

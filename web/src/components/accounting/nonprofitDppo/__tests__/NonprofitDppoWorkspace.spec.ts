@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { ref } from 'vue'
+import { h, KeepAlive, ref } from 'vue'
 import Workspace from '../NonprofitDppoWorkspace.vue'
 const api = vi.hoisted(() => ({ periods: vi.fn(), profile: vi.fn(), savings: vi.fn(), native: vi.fn(), confirmProfile: vi.fn(), previewUse: vi.fn(), confirmUse: vi.fn(), previewReverse: vi.fn(), confirmReverse: vi.fn(), readiness: vi.fn(), acceptance: vi.fn(), changeAcceptance: vi.fn() }))
 vi.mock('@/api/nonprofitDppo', () => ({ nonprofitDppoApi: api }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: ref('cs') }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, named?: { year?: number }) => named?.year ? `${key}:${named.year}` : key, locale: ref('cs') }) }))
 const period = { id: 7, supplier_id: 1, fiscal_year: 2026, starts_on: '2026-01-01', ends_on: '2026-12-31', status: 'open', closed_at: null, created_at: '' }
 const legal = () => ({ period, latest: null, kinds: ['narrow_vpp', 'svj'], entity_types: ['association', 'svj'], capabilities: { can_confirm: true, session_only: true, native_dppo: false, filing_ready: false, preparation_findings: [] } })
 const saving = () => ({ capabilities: { can_confirm: true, session_only: true }, sources: [{ source: { id: 9, period_id: 7, snapshot_id: 10, reduction_kc: 100000, saving_cents: '2100000', basis: { period, legal_profile: { profile: { kind: 'narrow_vpp', entity_type: 'association', reduction_band: 'standard' } } }, record_hash: 'source-proof' }, events: [{ id: 12, operation: 'use', cost_line_id: 32, amount_cents: '10000' }], remaining_cents: '2090000', void: false, head_hash: 'head-proof', next_period: { ...period, id: 8, fiscal_year: 2027, starts_on: '2027-01-01', ends_on: '2027-12-31' }, eligibility: { ready: true, code: null, message: null }, eligible_costs: [{ cost_line_id: 31, period_id: 8, date: '2027-04-01', account_code: '501.100', amount_cents: '500000', available_cents: '500000', allowed_purposes: ['nonbusiness'], assessment_id: 22 }] }] })
@@ -63,6 +63,33 @@ describe('Nonprofit DPPO workspace', () => {
   expect(w.find('[data-test=next-period-missing]').exists()).toBe(true)
   expect(JSON.parse(w.get('[data-test=next-period-open]').attributes('data-to')!)).toEqual({ name: 'accounting-periods' })
   expect(JSON.parse(w.get('[data-test=source-return-open]').attributes('data-to')!)).toEqual({ name: 'reports-income-tax', query: { type: 'po', year: '2026', tab: 'nahled' } })
+  w.unmount()
+ })
+ it.each([['nonprofit_dppo_sources_incomplete', true], ['nonprofit_dppo_j6_receipt_invalid', false]] as const)('opens the findings of the period with the incomplete sources (%s)', async (code, shown) => {
+  const data = saving(); Object.assign(data.sources[0]!, { next_period: null, eligible_costs: [], eligibility: { ready: false, code, message: 'Synthetic', ...(shown ? { sources_period: { id: 8, starts_on: '2026-01-01', ends_on: '2026-12-31' } } : {}) } })
+  api.savings.mockResolvedValueOnce(data)
+  const w = render(); await flushPromises(); await field(w, 'source', '9')
+  const link = w.find('[data-test=saving-sources-findings]')
+  expect(link.exists()).toBe(shown)
+  if (shown) expect(JSON.parse(link.attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '8' }, query: { findings: '1' } })
+  w.unmount()
+ })
+ it('refreshes blocked savings after returning from the source findings and keeps the edited form', async () => {
+  const data = saving(); Object.assign(data.sources[0]!, { eligible_costs: [], eligibility: { ready: false, code: 'nonprofit_dppo_sources_incomplete', message: 'Synthetic', sources_period: { id: 8, starts_on: '2026-01-01', ends_on: '2026-12-31' } } })
+  api.savings.mockResolvedValueOnce(data)
+  const visible = ref(true)
+  const w = mount({ render: () => h(KeepAlive, null, () => visible.value ? h(Workspace, { supplier: 1, canManage: true }) : null) }, { global: { stubs: { ActionBar, DateInput: true, RouterLink } } })
+  const comeBack = async () => { visible.value = false; await flushPromises(); visible.value = true; await flushPromises() }
+  await flushPromises(); await w.get('[data-field="source"]').setValue('9'); await w.get('[data-field="profile-evidence"]').setValue('Rozepsaný doklad')
+  expect(w.find('[data-test=saving-sources-findings]').exists()).toBe(true)
+  const calls = api.savings.mock.calls.length, profiles = api.profile.mock.calls.length
+  document.dispatchEvent(new Event('visibilitychange')); await flushPromises()
+  expect(w.find('[data-test=saving-sources-findings]').exists()).toBe(false)
+  expect((w.get('[data-field="source"]').element as HTMLSelectElement).value).toBe('9')
+  expect((w.get('[data-field="profile-evidence"]').element as HTMLTextAreaElement).value).toBe('Rozepsaný doklad')
+  await comeBack()
+  expect(api.savings).toHaveBeenCalledTimes(calls + 1)
+  expect(api.profile).toHaveBeenCalledTimes(profiles)
   w.unmount()
  })
  it('retries use without regenerating the request, hash, head or idempotency token', async () => { const w = render(); await flushPromises(); await useForm(w); await w.get('[data-action=preview-use]').trigger('click'); await flushPromises(); await field(w, 'acknowledged', true); api.confirmUse.mockRejectedValueOnce(new Error('Synthetic lost response')).mockResolvedValueOnce({ id: 24 }); await w.get('[data-action=confirm]').trigger('click'); await flushPromises(); const first = JSON.parse(JSON.stringify(api.confirmUse.mock.calls[0])); await w.get('[data-action=confirm]').trigger('click'); await flushPromises(); expect(api.confirmUse.mock.calls[1]).toEqual(first); w.unmount() })
@@ -141,6 +168,131 @@ describe('Nonprofit DPPO workspace', () => {
   await w.setProps({ initialPeriod: 7 }); await flushPromises()
   expect(api.profile).toHaveBeenLastCalledWith(1, 7)
   w.unmount()
+ })
+ describe('year from the income tax link', () => {
+  const older = { ...period, id: 8, fiscal_year: 2025, starts_on: '2025-04-01', ends_on: '2026-03-31' }
+  const open = (props: { initialPeriod?: number; initialYear?: number }) => mount(Workspace, { props: { supplier: 1, canManage: true, ...props }, global: { stubs: { ActionBar, DateInput: true, RouterLink } } })
+  beforeEach(() => { api.periods.mockResolvedValue([period, older]) })
+  it('opens the period of the fiscal year and reports it for the address', async () => {
+   const w = open({ initialYear: 2025 }); await flushPromises()
+   expect(api.profile.mock.calls).toEqual([[1, 8]])
+   expect(w.emitted('period')).toEqual([[8]])
+   w.unmount()
+  })
+  it('gives the period in the address precedence over the year', async () => {
+   const w = open({ initialPeriod: 7, initialYear: 2025 }); await flushPromises()
+   expect(api.profile.mock.calls).toEqual([[1, 7]])
+   w.unmount()
+  })
+  it('keeps the default period when the year has none and says so until another period is chosen', async () => {
+   const w = open({ initialYear: 2019 }); await flushPromises()
+   expect(api.profile.mock.calls).toEqual([[1, 7]])
+   // Adresa po výběru období rok ztratí, upozornění ale zůstává.
+   await w.setProps({ initialPeriod: 7, initialYear: 0 }); await flushPromises()
+   expect(w.get('[data-test=missing-year]').text()).toBe('nonprofitDppo.missingYear:2019')
+   await w.get('[data-field=period]').setValue('8'); await flushPromises()
+   expect(w.find('[data-test=missing-year]').exists()).toBe(false)
+   w.unmount()
+  })
+  it('says on an already opened page that the year has no period', async () => {
+   const w = open({ initialPeriod: 7 }); await flushPromises()
+   await w.setProps({ initialPeriod: 0, initialYear: 2019 }); await flushPromises()
+   expect(w.find('[data-test=missing-year]').exists()).toBe(true)
+   expect(api.profile.mock.calls).toEqual([[1, 7]])
+   await w.setProps({ initialYear: 2025 }); await flushPromises()
+   expect(w.find('[data-test=missing-year]').exists()).toBe(false)
+   w.unmount()
+  })
+  it('drops the missing year once a later link resolves to the already selected period', async () => {
+   const w = open({ initialPeriod: 7 }); await flushPromises()
+   await w.setProps({ initialPeriod: 0, initialYear: 2019 }); await flushPromises()
+   expect(w.find('[data-test=missing-year]').exists()).toBe(true)
+   await w.setProps({ initialYear: 2026 }); await flushPromises()
+   expect(w.find('[data-test=missing-year]').exists()).toBe(false)
+   w.unmount()
+  })
+  it('drops the missing year when a later link asks for the shown period', async () => {
+   const w = open({ initialPeriod: 7 }); await flushPromises()
+   await w.setProps({ initialPeriod: 0, initialYear: 2019 }); await flushPromises()
+   await w.setProps({ initialPeriod: 7, initialYear: 0 }); await flushPromises()
+   expect(w.find('[data-test=missing-year]').exists()).toBe(false)
+   w.unmount()
+  })
+  it.each([{ initialYear: 2019 }, { initialPeriod: 7 }])('opens the missing year once a refresh brings its period (%o)', async (first) => {
+   const w = open(first); await flushPromises()
+   await w.setProps({ initialPeriod: 0, initialYear: 2019 }); await flushPromises()
+   expect(w.find('[data-test=missing-year]').exists()).toBe(true)
+   api.periods.mockResolvedValue([period, older, { ...period, id: 9, fiscal_year: 2019 }])
+   await w.get('[data-action=refresh]').trigger('click'); await flushPromises()
+   expect(w.find('[data-test=missing-year]').exists()).toBe(false)
+   expect((w.get('[data-field=period]').element as HTMLSelectElement).value).toBe('9')
+   expect(w.emitted('period')?.at(-1)).toEqual([9])
+   w.unmount()
+  })
+  it('stays on the edited period when the missing one appears while saving', async () => {
+   api.confirmProfile.mockResolvedValue({ id: 23 })
+   const w = open({ initialYear: 2019 }); await flushPromises()
+   api.periods.mockResolvedValue([period, older, { ...period, id: 9, fiscal_year: 2019 }])
+   await profileForm(w as ReturnType<typeof render>)
+   await w.get('[data-action=review-profile]').trigger('click')
+   await field(w as ReturnType<typeof render>, 'acknowledged', true)
+   await w.get('[data-action=confirm]').trigger('click'); await flushPromises()
+   expect(api.confirmProfile).toHaveBeenCalledTimes(1)
+   expect((w.get('[data-field=period]').element as HTMLSelectElement).value).toBe('7')
+   w.unmount()
+  })
+  it('does not claim another period is shown when the company has none', async () => {
+   api.periods.mockResolvedValue([])
+   const w = open({ initialYear: 2025 }); await flushPromises()
+   expect(w.find('[data-test=missing-year]').exists()).toBe(false)
+   w.unmount()
+  })
+  it('lets the last link win when its year has no period', async () => {
+   let release!: (value: unknown) => void
+   api.readiness.mockImplementationOnce(() => new Promise(r => { release = r }))
+   const w = open({ initialPeriod: 7 }); await flushPromises()
+   await w.get('[data-action=check-readiness]').trigger('click'); await flushPromises()
+   await w.setProps({ initialPeriod: 0, initialYear: 2025 }); await w.setProps({ initialYear: 2019 })
+   release({ period, capabilities: { ...legal().capabilities, readiness_checked: true, readiness_steps: [], preparation_findings: [] } }); await flushPromises()
+   expect(api.profile.mock.calls).toEqual([[1, 7]])
+   expect(w.find('[data-test=missing-year]').exists()).toBe(true)
+   w.unmount()
+  })
+  it('uses the year that arrived while the periods were still loading', async () => {
+   let release!: (value: unknown) => void
+   api.periods.mockImplementationOnce(() => new Promise(r => { release = r }))
+   const w = open({}); await flushPromises()
+   await w.setProps({ initialYear: 2025 }); await flushPromises()
+   release([period, older]); await flushPromises()
+   expect(api.profile.mock.calls).toEqual([[1, 8]])
+   w.unmount()
+  })
+  it('switches an already opened page to the year', async () => {
+   const w = open({ initialPeriod: 7 }); await flushPromises()
+   await w.setProps({ initialPeriod: 0, initialYear: 2025 }); await flushPromises()
+   expect(api.profile).toHaveBeenLastCalledWith(1, 8)
+   expect(w.emitted('period')?.at(-1)).toEqual([8])
+   w.unmount()
+  })
+  it('replaces the year of the already selected period in the address', async () => {
+   const w = open({ initialPeriod: 7 }); await flushPromises()
+   const before = w.emitted('period')!.length
+   await w.setProps({ initialPeriod: 0, initialYear: 2026 }); await flushPromises()
+   expect(w.emitted('period')!.slice(before)).toEqual([[7]])
+   expect(api.profile).toHaveBeenCalledTimes(1)
+   w.unmount()
+  })
+  it('switches to the year only after the running operation finished', async () => {
+   let release!: (value: unknown) => void
+   api.readiness.mockImplementationOnce(() => new Promise(r => { release = r }))
+   const w = open({ initialPeriod: 7 }); await flushPromises()
+   await w.get('[data-action=check-readiness]').trigger('click'); await flushPromises()
+   await w.setProps({ initialPeriod: 0, initialYear: 2025 }); await flushPromises()
+   expect(api.profile).toHaveBeenLastCalledWith(1, 7)
+   release({ period, capabilities: { ...legal().capabilities, readiness_checked: true, readiness_steps: [], preparation_findings: [] } }); await flushPromises()
+   expect(api.profile).toHaveBeenLastCalledWith(1, 8)
+   w.unmount()
+  })
  })
  it('does not leave the previous readiness result visible when a new check fails', async () => {
   const ok = ['sources', 'legal_profile', 'profile_match', 'return_data'].map(step => ({ step, status: 'ok', code: null, message: null }))

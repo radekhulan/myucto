@@ -23,12 +23,14 @@ describe('J6 preview summary counts', () => {
   it('uses the Czech plural forms of the counts', () => {
     locale.value = 'cs'
     const text = render().text()
-    for (const part of ['1 řádek podkladů', '5 rozhodnutí', '2 skupiny činností', 'žádné čerpání zdrojů']) expect(text).toContain(part)
+    // Součet rozhodnutí míchá řádky, činnosti a financování; vedle počtu řádků se neukazuje.
+    expect(text).not.toContain('5')
+    for (const part of ['1 řádek podkladů', '2 skupiny činností', 'žádné čerpání zdrojů']) expect(text).toContain(part)
   })
 
   it('uses the English singular for one line', () => {
     locale.value = 'en'
     const text = render().text()
-    for (const part of ['1 source line', '5 decisions', '2 activity groups', 'no source drawdowns']) expect(text).toContain(part)
+    for (const part of ['1 source line', '2 activity groups', 'no source drawdowns']) expect(text).toContain(part)
   })
 })

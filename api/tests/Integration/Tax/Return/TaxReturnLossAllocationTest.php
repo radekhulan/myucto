@@ -33,6 +33,24 @@ final class TaxReturnLossAllocationTest extends TestCase
         (new \ReflectionMethod($this->fixture, 'tearDown'))->invoke($this->fixture);
     }
 
+    public function testNonprofitLossAppendixLoadsOutsideFinalizationTransaction(): void
+    {
+        $db = Connection::withoutSharedTestConnection(static fn (): Connection =>
+            \MyInvoice\Bootstrap::buildContainer()->get(Connection::class));
+        $losses = new TaxLossService($db, new TaxConstantsRepository($db));
+        $period = ['starts_on' => '2026-01-01', 'ends_on' => '2026-12-31'];
+        self::assertFalse($db->pdo()->inTransaction());
+        $preview = $losses->dppoAppendixCard($this->supplierId, 2026, $period, 0, 0);
+        self::assertSame([], $preview['rows']);
+        self::assertFalse($db->pdo()->inTransaction());
+        $db->pdo()->beginTransaction();
+        try {
+            self::assertSame($preview, $losses->dppoAppendixCard($this->supplierId, 2026, $period, 0, 0));
+        } finally {
+            $db->pdo()->rollBack();
+        }
+    }
+
     public function testNative500FinalizationRejectsUnallocatedLossBeforeSnapshotOrLedgerWrites(): void
     {
         $losses = new TaxLossService($this->db, new TaxConstantsRepository($this->db));

@@ -3113,6 +3113,556 @@ final class J6FundGiftReceiptTest extends TestCase
         self::assertContains($withTransfer, $legacy);
     }
 
+    public function testSourceFindingsRespectSignedAmountsOfRedFundCorrections(): void
+    {
+        $credit = $this->post('2025-04-01', [['221', 'debit', '500.00'], ['931', 'debit', '200.00'], ['911', 'credit', '700.00']]);
+        $mixed = $this->entryOf($this->post('2025-08-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00'], ['518', 'debit', '300.00'], ['221', 'credit', '300.00']]));
+        $this->pdo->prepare('UPDATE journal_entry_lines SET is_red_storno=1 WHERE supplier_id=? AND entry_id IN (?,?)')
+            ->execute([$this->supplier, $this->entryOf($credit), $mixed]);
+        $service = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFindingService::class);
+        $page = $service->lines($this->supplier, $this->periods[2025], 'fund_entry_ambiguous', '911', null, 50);
+        self::assertSame([$credit => -70000, $this->fundLineOf($mixed, 'debit') => 30000], array_column($page['rows'], 'amount_cents', 'line_id'));
+    }
+
+    /** Zjištění podkladů musí nejednoznačný zápis fondu ukázat (účet, zápis, částka), i když mezi řádky podkladu není. */
+    public function testSourceFindingsShowAmbiguousFundEntries(): void
+    {
+        $credit = $this->post('2025-04-01', [['221', 'debit', '500.00'], ['931', 'debit', '200.00'], ['911', 'credit', '700.00']]);
+        $undimensioned = $this->lineOf($this->entryOf($this->post('2025-05-01', [['518', 'debit', '50.00'], ['221', 'credit', '50.00']])), '518');
+        $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=?')->execute([$this->supplier, $undimensioned]);
+        $mixed = $this->entryOf($this->post('2025-08-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00'], ['518', 'debit', '300.00'], ['221', 'credit', '300.00']]));
+        $debit = $this->fundLineOf($mixed, 'debit');
+        $service = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFindingService::class);
+        $fund = array_values(array_filter($service->summary($this->supplier, $this->periods[2025])['groups'],
+            static fn (array $group): bool => $group['code'] === 'fund_entry_ambiguous'));
+        self::assertCount(1, $fund);
+        self::assertSame(['911', 2], [$fund[0]['account_code'], $fund[0]['line_count']]);
+        self::assertNotEmpty($fund[0]['account_name']);
+
+        $page = $service->lines($this->supplier, $this->periods[2025], 'fund_entry_ambiguous', '911', null, 50);
+        self::assertSame([[$credit, 70000, 'fund'], [$debit, -30000, 'fund']],
+            array_map(static fn (array $row): array => [$row['line_id'], $row['amount_cents'], $row['kind']], $page['rows']));
+        self::assertSame([$this->entryOf($credit), $mixed], array_column($page['rows'], 'entry_id'));
+        // Po jednom řádku a bez filtru: pořadí podkladů, nic nechybí ani se neopakuje.
+        $seen = [];
+        $after = null;
+        do {
+            $page = $service->lines($this->supplier, $this->periods[2025], null, null, $after, 1);
+            array_push($seen, ...array_column($page['rows'], 'line_id'));
+            $after = $page['next_cursor'] === null ? null
+                : new \MyInvoice\Service\Tax\Nonprofit\Snapshot\SnapshotCursor($page['next_cursor']['entry_date'], $page['next_cursor']['entry_id'], $page['next_cursor']['line_id']);
+        } while ($after !== null && count($seen) < 20);
+        self::assertSame(array_values(array_unique($seen)), $seen);
+        self::assertSame([$credit, $undimensioned, $debit], array_values(array_intersect($seen, [$credit, $undimensioned, $debit])));
+
+        // Postup z nápovědy (storno a rozdělené zaúčtování) zjištění odstraní, i když storno zrcadlí smíšený debet do kreditu.
+        $this->reverse($credit, $this->post('2025-04-02', [['221', 'credit', '500.00'], ['931', 'credit', '200.00'], ['911', 'debit', '700.00']]));
+        $this->reverse($debit, $this->post('2025-08-02', [['911', 'credit', '300.00'], ['648', 'debit', '300.00'], ['518', 'credit', '300.00'], ['221', 'debit', '300.00']]));
+        self::assertNotContains('fund_entry_ambiguous', array_column($service->summary($this->supplier, $this->periods[2025])['groups'], 'code'));
+        $after = null;
+        do {
+            $slice = $this->container->get(NonprofitTaxSnapshotBatchReader::class)->page($this->supplier, $this->periods[2025], $after, 1);
+            self::assertNotContains('fund_entry_ambiguous', array_column($slice->findings, 'code'), 'Storno rozdělené na hranici stránek.');
+            $after = $slice->nextCursor;
+        } while ($after !== null);
+    }
+
+    /** Starší (JSON) cesta fond neumí: členění řádkům nechybí, hláška proto nesmí posílat do Zjištění podkladů. */
+    public function testLegacyAssessmentNamesUnsupportedFundLines(): void
+    {
+        $this->receive('2025-03-01', '500.00');
+        $this->expectFailure('nonprofit_tax_sources_incomplete', fn () => $this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService::class)
+            ->preview($this->supplier, $this->periods[2025], ['profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy'],
+                'activities' => [], 'decisions' => [], 'funding' => []]), 'Účetní podklady obsahují řádky fondu (účet 911), které toto posouzení nezná. Posuďte období v daňovém posouzení po řádcích.');
+    }
+
+    /**
+     * Zjištění jen podle dřívějších pravidel legacy revize (kompenzace a cíle alokace zrušené v témže období, zdroj doplněný
+     * až po zrušení): Zjištění podkladů žádné neukáže, DPPO proto žádá nové potvrzení, ne opravu členění.
+     */
+    public function testDppoAsksForNewConfirmationWhenOnlyEarlierRulesHaveFindings(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $this->post('2026-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']]);
+        $this->appendLegacyBaseRevision($this->container, $this->supplier, $this->periods[2026], $this->actor, $this->kind,
+            fn (array $source): array => ['title' => 'cost', 'evidence' => self::EVIDENCE, 'legal_basis' => 'zdp_24_1',
+                'deductible_cents' => $source['amount_cents']], 'legacy-findings-' . $this->supplier);
+        $cost = $this->lineOf($this->entryOf($this->post('2026-06-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=?')->execute([$this->supplier, $cost]);
+        $gather = function (): string {
+            try {
+                $this->container->get(NonprofitDppoDataProvider::class)->gather($this->supplier, 2026, []);
+            } catch (\MyInvoice\Service\Tax\Return\TaxReturnException $failure) {
+                return $failure->errorCode;
+            }
+            return '';
+        };
+        self::assertSame('nonprofit_dppo_sources_incomplete', $gather(), 'Chybějící členění podle platných pravidel zůstává zjištěním.');
+        self::assertSame('nonprofit_dppo_sources_incomplete', $this->currentViewCode(), 'Stejně původní posouzení u použití úspory.');
+        $batch = $this->allocateJointly($cost);
+        $this->jointAllocations()->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
+            'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel']);
+        self::assertTrue($this->container->get(\MyInvoice\Repository\DimensionAssignmentRepository::class)->replaceLineDimensions($this->supplier, $cost,
+            $this->dimensions, array_fill_keys(array_keys($this->dimensions), ['origin' => 'explicit', 'ref' => null])));
+        $sources = $this->container->get(NonprofitTaxSourceRepository::class);
+        self::assertSame([], $sources->snapshot($this->supplier, $this->periods[2026])['findings']);
+        self::assertNotSame([], $sources->snapshot($this->supplier, $this->periods[2026], false, J6SourceRules::BASE)['findings']);
+        self::assertSame('nonprofit_dppo_assessment_required', $gather());
+        self::assertSame('nonprofit_dppo_j6_receipt_invalid', $this->currentViewCode());
+        // Uzávěrka vidí totéž: jen zastaralou revizi, ne podklady k opravě.
+        $check = fn (): array => array_column($this->container->get(NonprofitTaxAssessmentGuard::class)
+            ->closingCheck($this->supplier, $this->periods[2026], true)['findings'], 'code');
+        self::assertSame(['assessment_stale'], $check());
+        // Uzavřené období se čte podle pravidel revize; řádek fondu, který starší cesta neumí, na závěru nic nemění.
+        $this->receive('2026-08-01', '500.00');
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2026]]);
+        self::assertSame('nonprofit_dppo_assessment_required', $gather());
+        self::assertSame(['assessment_stale'], $check());
+        // Nejednoznačný zápis fondu by nové potvrzení po otevření období zastavil, proto jsou na řadě podklady.
+        $this->pdo->prepare("UPDATE accounting_periods SET status='open' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2026]]);
+        $this->post('2026-09-01', [['221', 'debit', '500.00'], ['931', 'debit', '200.00'], ['911', 'credit', '700.00']]);
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2026]]);
+        self::assertSame('nonprofit_dppo_sources_incomplete', $gather());
+        self::assertSame(['sources_incomplete', 'assessment_stale'], $check());
+    }
+
+    /** Totéž u stránkované revize: uzávěrka hlásí jen zastaralé posouzení, chybějící členění podle platných pravidel dál jako podklady. */
+    public function testClosingCheckOfPagedRevisionIgnoresFindingsOfEarlierRulesOnly(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $first = $this->lineOf($this->entryOf($this->post('2026-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']])), '518');
+        $this->confirm(2026, 'narrow_vpp', [$this->costDecision($first, 40000)], 'earlier', via: $this->rulesContainer(J6SourceRules::FUND_GIFTS));
+        $check = fn (): array => array_column($this->container->get(NonprofitTaxAssessmentGuard::class)
+            ->closingCheck($this->supplier, $this->periods[2026], true)['findings'], 'code');
+        $view = $this->currentViewCode(...);
+        self::assertSame([], $check());
+        self::assertSame('', $view());
+        $cost = $this->lineOf($this->entryOf($this->post('2026-06-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=?')->execute([$this->supplier, $cost]);
+        self::assertSame(['sources_incomplete', 'assessment_stale'], $check());
+        self::assertSame('nonprofit_dppo_sources_incomplete', $view());
+        $batch = $this->allocateJointly($cost);
+        $this->jointAllocations()->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2026-07-01',
+            'reason' => 'Syntetická oprava', 'idempotency_key' => 'joint-cancel']);
+        self::assertTrue($this->container->get(\MyInvoice\Repository\DimensionAssignmentRepository::class)->replaceLineDimensions($this->supplier, $cost,
+            $this->dimensions, array_fill_keys(array_keys($this->dimensions), ['origin' => 'explicit', 'ref' => null])));
+        self::assertSame(['assessment_stale'], $check());
+        self::assertSame('nonprofit_dppo_j6_receipt_invalid', $view(), 'Podle platných pravidel jsou podklady úplné.');
+    }
+
+    /**
+     * Nejednoznačný zápis fondu po potvrzení původního posouzení je zjištění k opravě: DPPO, úspora ani kontrola uzávěrky
+     * neradí jen nové potvrzení, které by neprošlo. Běžné přijetí na fond opravu nepotřebuje.
+     */
+    public function testAmbiguousFundEntryAfterLegacyConfirmationIsReportedAsIncompleteSources(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $this->confirmLegacyEmpty();
+        $dppo = $this->dppoFailure(...);
+        $check = fn (): array => array_column($this->container->get(NonprofitTaxAssessmentGuard::class)
+            ->closingCheck($this->supplier, $this->periods[2026], true)['findings'], 'code');
+        self::assertSame('', $this->currentViewCode());
+
+        $this->receive('2026-03-01', '500.00');
+        self::assertSame('nonprofit_dppo_assessment_required', $dppo()[0]);
+        self::assertStringContainsString('řádky fondu', $dppo()[1]);
+        self::assertSame('nonprofit_dppo_j6_receipt_invalid', $this->currentViewCode());
+        self::assertNotContains('sources_incomplete', $check());
+        $this->setPeriodStatus('closed');
+        self::assertStringContainsString('až po jeho otevření', $dppo()[1]);
+        $this->setPeriodStatus('open');
+
+        $this->post('2026-04-01', [['221', 'debit', '500.00'], ['931', 'debit', '200.00'], ['911', 'credit', '700.00']]);
+        self::assertSame('nonprofit_dppo_sources_incomplete', $dppo()[0]);
+        self::assertSame('nonprofit_dppo_sources_incomplete', $this->currentViewCode());
+        self::assertContains('sources_incomplete', $check());
+    }
+
+    /**
+     * Rok bez posouzení za stránkovaně posouzeným rokem: neúplné podklady se hlásí jako podklady k opravě, protože
+     * potvrzení by s nimi neprošlo. S úplnými podklady DPPO i úspora žádají potvrzené posouzení.
+     */
+    public function testMissingAssessmentAfterPagedPeriodReportsIncompleteSourcesFirst(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $first = $this->lineOf($this->entryOf($this->post('2025-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']])), '518');
+        $this->confirm(2025, 'narrow_vpp', [$this->costDecision($first, 40000)], 'paged-prior');
+        $gather = fn (): string => $this->dppoFailure()[0];
+        $check = $this->closingCodes(...);
+        $cost = $this->lineOf($this->entryOf($this->post('2026-06-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        self::assertSame(['nonprofit_dppo_assessment_required', 'nonprofit_dppo_assessment_required'], [$gather(), $this->currentViewCode()]);
+        self::assertSame(['assessment_missing'], $check());
+        $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=?')->execute([$this->supplier, $cost]);
+        self::assertSame(['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_sources_incomplete'], [$gather(), $this->currentViewCode()]);
+        self::assertSame(['sources_incomplete', 'assessment_missing'], $check());
+    }
+
+    /** Rok 2026 bez posouzení i bez předchozí stránkované historie: s neúplnými podklady rozhodují podklady i u úspory. */
+    public function testMissingAssessmentReportsIncompleteSourcesFirst(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $cost = $this->lineOf($this->entryOf($this->post('2026-06-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        self::assertSame(['nonprofit_dppo_assessment_required', 'nonprofit_dppo_assessment_required'], [$this->dppoFailure()[0], $this->currentViewCode()]);
+        $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=?')->execute([$this->supplier, $cost]);
+        self::assertSame(['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_sources_incomplete'], [$this->dppoFailure()[0], $this->currentViewCode()]);
+        self::assertNotSame(['assessment_missing'], $this->closingCodes());
+    }
+
+    /**
+     * Původní posouzení roku 2026, před kterým se rok 2025 dodatečně posoudil stránkovaně: aktuální být nemůže. Rada
+     * potvrdit znovu platí jen bez zjištění a v uzavřeném období říká, že je třeba ho nejdřív otevřít.
+     */
+    public function testLegacyRevisionBehindPagedPeriodIsStaleOrReportsSources(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $this->confirmLegacyEmpty();
+        $first = $this->lineOf($this->entryOf($this->post('2025-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']])), '518');
+        $this->confirm(2025, 'narrow_vpp', [$this->costDecision($first, 40000)], 'paged-prior-later');
+        $cost = $this->lineOf($this->entryOf($this->post('2026-06-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']])), '518');
+        foreach (['closed', 'open'] as $status) {
+            $this->setPeriodStatus($status);
+            [$code, $message] = $this->dppoFailure();
+            self::assertSame(['nonprofit_dppo_j6_receipt_invalid', 'nonprofit_dppo_j6_receipt_invalid'], [$code, $this->currentViewCode()]);
+            self::assertStringContainsString('až po jeho otevření', $message);
+            self::assertSame(['assessment_stale'], $this->closingCodes());
+        }
+        $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=?')->execute([$this->supplier, $cost]);
+        foreach (['closed', 'open'] as $status) {
+            $this->setPeriodStatus($status);
+            self::assertSame(['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_sources_incomplete'], [$this->dppoFailure()[0], $this->currentViewCode()]);
+            self::assertSame(['sources_incomplete', 'assessment_stale'], $this->closingCodes());
+        }
+    }
+
+    /** Původní posouzení a nově přibylý úplný řádek: zastaralo posouzení, podklady k opravě nejsou. */
+    public function testNewCompleteLineMakesLegacyRevisionStale(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $this->confirmLegacyEmpty();
+        $this->post('2026-06-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']]);
+        self::assertSame(['nonprofit_dppo_j6_receipt_invalid', 'nonprofit_dppo_j6_receipt_invalid'], [$this->dppoFailure()[0], $this->currentViewCode()]);
+        self::assertSame(['assessment_stale'], $this->closingCodes());
+    }
+
+    /**
+     * Uzavřené období potvrzené podle pravidel bez fondu, která nejednoznačný zápis fondu neznají: jakmile posouzení
+     * zastará, nové potvrzení by zápis zastavil, proto se hlásí podklady. Samotné přijetí na fond opravu nepotřebuje.
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testClosedPeriodUnderEarlierRulesReportsAmbiguousFundEntryOnceStale(bool $paged): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $first = $this->lineOf($this->entryOf($this->post('2026-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']])), '518');
+        if ($paged) $this->confirm(2026, 'narrow_vpp', [$this->costDecision($first, 40000)], 'base-paged', via: $this->rulesContainer(J6SourceRules::BASE));
+        else $this->appendLegacyBaseRevision($this->container, $this->supplier, $this->periods[2026], $this->actor, $this->kind,
+            fn (array $source): array => ['title' => 'cost', 'evidence' => self::EVIDENCE, 'legal_basis' => 'zdp_24_1',
+                'deductible_cents' => $source['amount_cents']], 'base-legacy-' . $this->supplier);
+        $this->post('2026-06-01', [['518', 'debit', '800.00'], ['221', 'credit', '800.00']]);
+        $this->receive('2026-07-01', '500.00');
+        $this->setPeriodStatus('closed');
+        self::assertSame('nonprofit_dppo_j6_receipt_invalid', $this->currentViewCode());
+        self::assertSame(['assessment_stale'], $this->closingCodes());
+
+        $this->setPeriodStatus('open');
+        $this->post('2026-09-01', [['221', 'debit', '500.00'], ['931', 'debit', '200.00'], ['911', 'credit', '700.00']]);
+        $this->setPeriodStatus('closed');
+        self::assertSame(['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_sources_incomplete'], [$this->dppoFailure()[0], $this->currentViewCode()]);
+        self::assertSame(['sources_incomplete', 'assessment_stale'], $this->closingCodes());
+    }
+
+    /** Totéž u revize pod starší verzí metodiky: ta skončí dřív, než se pozná stránkovaná historie. */
+    public function testLegacyRevisionOfOlderMethodologyBehindPagedPeriodIsStale(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $id = $this->confirmLegacyEmpty();
+        $this->pdo->prepare("INSERT INTO nonprofit_tax_assessments
+            (supplier_id,period_id,revision_no,previous_id,status,reason,ruleset,input_hash,request_hash,idempotency_key,snapshot_json,assessment_json,result_json,created_by)
+            SELECT supplier_id,period_id,revision_no+1,id,status,reason,'cz-nonprofit-assessment-2024-2026-v1',input_hash,request_hash,'legacy-older',snapshot_json,assessment_json,result_json,created_by
+            FROM nonprofit_tax_assessments WHERE supplier_id=? AND id=?")->execute([$this->supplier, $id]);
+        $first = $this->lineOf($this->entryOf($this->post('2025-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']])), '518');
+        $this->confirm(2025, 'narrow_vpp', [$this->costDecision($first, 40000)], 'paged-prior-older');
+        self::assertSame(['nonprofit_dppo_j6_receipt_invalid', 'nonprofit_dppo_j6_receipt_invalid'], [$this->dppoFailure()[0], $this->currentViewCode()]);
+        $this->post('2026-04-01', [['221', 'debit', '500.00'], ['931', 'debit', '200.00'], ['911', 'credit', '700.00']]);
+        self::assertSame(['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_sources_incomplete'], [$this->dppoFailure()[0], $this->currentViewCode()]);
+    }
+
+    /** Odvolané posouzení se chová jako chybějící: s neúplnými podklady mají přednost podklady. */
+    public function testWithdrawnAssessmentReportsIncompleteSourcesFirst(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $id = $this->confirmLegacyEmpty();
+        $this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService::class)
+            ->withdraw($this->supplier, $this->periods[2026], $id, 'Syntetické odvolání', 'legacy-withdraw', $this->actor);
+        self::assertSame(['nonprofit_dppo_assessment_required', 'nonprofit_dppo_assessment_required'], [$this->dppoFailure()[0], $this->currentViewCode()]);
+        self::assertSame(['assessment_withdrawn'], $this->closingCodes());
+        $this->post('2026-04-01', [['221', 'debit', '500.00'], ['931', 'debit', '200.00'], ['911', 'credit', '700.00']]);
+        self::assertSame(['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_sources_incomplete'], [$this->dppoFailure()[0], $this->currentViewCode()]);
+        self::assertContains('sources_incomplete', $this->closingCodes());
+        self::assertContains('assessment_withdrawn', $this->closingCodes());
+    }
+
+    /** Zápis modulu fondů bez události čerpání: přehled uzávěrky nespadne, DPPO hlásí přesnou chybu zápisu. */
+    public function testFundEntryWithoutCapitalEventDoesNotBreakClosingCheck(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $this->post('2026-05-01', [['911', 'debit', '100.00'], ['648', 'credit', '100.00']], 'nonprofit_capital');
+        $codes = $this->closingCodes();
+        self::assertContains('fund_release_requires_paged', $codes);
+        self::assertContains('assessment_missing', $codes);
+        self::assertNotContains('sources_incomplete', $codes);
+        self::assertSame('nonprofit_tax_account_changed', $this->dppoFailure()[0]);
+    }
+
+    /** Totéž u porušené vazby storna: dva zápisy na fond ukazují na stejné storno. */
+    public function testAmbiguousReversalOfFundEntryDoesNotBreakClosingCheck(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $this->confirmLegacyEmpty();
+        $first = $this->receive('2026-05-01', '100.00');
+        $second = $this->receive('2026-05-02', '100.00');
+        $reversal = $this->post('2026-05-03', [['911', 'debit', '100.00'], ['221', 'credit', '100.00']]);
+        $this->reverse($first, $reversal);
+        $this->reverse($second, $reversal);
+        $codes = $this->closingCodes();
+        self::assertContains('assessment_stale', $codes);
+        self::assertNotContains('sources_incomplete', $codes);
+        self::assertSame('nonprofit_tax_origin_ambiguous', $this->dppoFailure()[0]);
+    }
+
+    private function setPeriodStatus(string $status): void
+    {
+        $this->pdo->prepare('UPDATE accounting_periods SET status=? WHERE supplier_id=? AND id=?')->execute([$status, $this->supplier, $this->periods[2026]]);
+    }
+
+    /** Potvrdí původní cestou rok 2026 bez výnosů a nákladů. */
+    private function confirmLegacyEmpty(): int
+    {
+        $service = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService::class);
+        $snapshot = $service->read($this->supplier, $this->periods[2026])['snapshot'];
+        self::assertSame([], $snapshot['findings']);
+        return (int) $service->confirm($this->supplier, $this->periods[2026], ['profile' => ['kind' => 'narrow_vpp', 'evidence' => 'Syntetické stanovy'],
+            'activities' => [], 'decisions' => [], 'funding' => []], $snapshot['input_hash'], 'Syntetické posouzení', 'legacy-empty', $this->actor)['id'];
+    }
+
+    /** @return array{0:string, 1:string} kód a hláška chyby výpočtu DPPO roku 2026; prázdné, když projde */
+    private function dppoFailure(): array
+    {
+        try {
+            $this->container->get(NonprofitDppoDataProvider::class)->gather($this->supplier, 2026, []);
+        } catch (\MyInvoice\Service\Tax\Return\TaxReturnException | \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException $failure) {
+            return [$failure->errorCode, $failure->getMessage()];
+        }
+        return ['', ''];
+    }
+
+    /** @return list<string> kódy zjištění kontroly uzávěrky roku 2026 */
+    private function closingCodes(): array
+    {
+        return array_column($this->container->get(NonprofitTaxAssessmentGuard::class)
+            ->closingCheck($this->supplier, $this->periods[2026], true)['findings'], 'code');
+    }
+
+    /** Kód chyby společné čtecí cesty DPPO a úspory k potvrzenému posouzení roku 2026; prázdný, když je aktuální. */
+    private function currentViewCode(): string
+    {
+        try {
+            $this->container->get(NonprofitDppoAssessmentSource::class)->currentView($this->supplier, $this->periods[2026]);
+        } catch (\MyInvoice\Service\Tax\Return\TaxReturnException | \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException $failure) {
+            return $failure->errorCode;
+        }
+        return '';
+    }
+
+    /**
+     * Nezařazený náklad zaúčtovaný po potvrzení a stornovaný v témže období: podle platných pravidel zjištění nemá, revize
+     * podle dřívějších pravidel ano. DPPO i uzávěrka proto žádají nové potvrzení, ne opravu členění.
+     */
+    public function testReversedEntryAfterLegacyRevisionAsksForNewConfirmation(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $this->post('2026-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']]);
+        $this->appendLegacyBaseRevision($this->container, $this->supplier, $this->periods[2026], $this->actor, $this->kind,
+            fn (array $source): array => ['title' => 'cost', 'evidence' => self::EVIDENCE, 'legal_basis' => 'zdp_24_1',
+                'deductible_cents' => $source['amount_cents']], 'legacy-reversed-' . $this->supplier);
+        $cost = $this->unclassifiedCost('2026-06-01', false);
+        self::assertSame('nonprofit_dppo_sources_incomplete', $this->dppoFailure()[0], 'Nestornovaný náklad bez členění zůstává zjištěním.');
+        self::assertContains('missing_activity', $this->closingCodes());
+        self::assertContains('assessment_stale', $this->closingCodes());
+        $this->reverse($cost, $this->unclassifiedCost('2026-06-15', true));
+        $sources = $this->container->get(NonprofitTaxSourceRepository::class);
+        self::assertSame([], $sources->snapshot($this->supplier, $this->periods[2026])['findings']);
+        self::assertNotSame([], $sources->snapshot($this->supplier, $this->periods[2026], false, J6SourceRules::BASE)['findings']);
+        // Stornovaný pár nezakryje jiný náklad bez členění; po jeho stornu zbývá zase jen nové potvrzení.
+        $other = $this->unclassifiedCost('2026-07-01', false);
+        self::assertSame('nonprofit_dppo_sources_incomplete', $this->dppoFailure()[0]);
+        self::assertContains('missing_activity', $this->closingCodes());
+        self::assertContains('assessment_stale', $this->closingCodes());
+        $this->reverse($other, $this->unclassifiedCost('2026-07-15', true));
+        foreach (['open', 'closed'] as $status) {
+            $this->setPeriodStatus($status);
+            self::assertSame('nonprofit_dppo_assessment_required', $this->dppoFailure()[0], $status);
+            self::assertSame(['assessment_stale'], $this->closingCodes(), $status);
+        }
+    }
+
+    /** Totéž u stránkované revize podle předchozí verze pravidel; nové potvrzení kontrolu uzávěrky splní. */
+    public function testReversedEntryAfterPagedRevisionAsksForNewConfirmation(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $first = $this->lineOf($this->entryOf($this->post('2026-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']])), '518');
+        $this->confirm(2026, 'narrow_vpp', [$this->costDecision($first, 40000)], 'earlier', via: $this->rulesContainer(J6SourceRules::CANCELLED_ALLOCATIONS));
+        self::assertSame([], $this->closingCodes());
+        $cost = $this->unclassifiedCost('2026-06-01', false);
+        self::assertSame(['sources_incomplete', 'assessment_stale'], $this->closingCodes());
+        self::assertSame('nonprofit_dppo_sources_incomplete', $this->dppoFailure()[0], 'Nestornovaný náklad bez členění zůstává zjištěním.');
+        $this->reverse($cost, $this->unclassifiedCost('2026-06-15', true));
+        self::assertSame([], $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFindingService::class)
+            ->summary($this->supplier, $this->periods[2026])['groups'], 'Zjištění podkladů stornovaný zápis neukáže.');
+        // Stornovaný pár nezakryje jiný náklad bez členění; po jeho stornu zbývá zase jen nové potvrzení.
+        $other = $this->unclassifiedCost('2026-07-01', false);
+        self::assertSame('nonprofit_dppo_sources_incomplete', $this->dppoFailure()[0]);
+        self::assertSame(['sources_incomplete', 'assessment_stale'], $this->closingCodes());
+        $this->reverse($other, $this->unclassifiedCost('2026-07-15', true));
+        foreach (['closed', 'open'] as $status) {
+            $this->setPeriodStatus($status);
+            self::assertSame(['assessment_stale'], $this->closingCodes(), $status);
+            self::assertSame('nonprofit_dppo_j6_receipt_invalid', $this->dppoFailure()[0], $status);
+        }
+        $this->confirm(2026, 'narrow_vpp', [$this->costDecision($first, 40000)], 'renewed');
+        self::assertSame([], $this->closingCodes());
+        self::assertSame('', $this->currentViewCode(), 'Nové potvrzení DPPO převezme.');
+    }
+
+    /**
+     * Stornovaný pár s řádkem fondu: neutrální není, nejednoznačný zápis ale po stornu zjištění nemá. DPPO a uzávěrka
+     * proto po stornu žádají nové potvrzení. Nezařazený náklad v zápisu s fondem v podkladech zůstává i po stornu,
+     * Zjištění podkladů ho ukáže a obě kontroly žádají opravu, dokud členění nedostane zápis i protizápis.
+     */
+    public function testReversedFundEntryAfterLegacyRevisionFollowsCurrentFindings(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $receipt = $this->receive('2026-01-15', '1000.00');
+        $this->post('2026-02-01', [['518', 'debit', '400.00'], ['221', 'credit', '400.00']]);
+        $this->appendLegacyBaseRevision($this->container, $this->supplier, $this->periods[2026], $this->actor, $this->kind,
+            fn (array $source): array => ['title' => 'cost', 'evidence' => self::EVIDENCE, 'legal_basis' => 'zdp_24_1',
+                'deductible_cents' => $source['amount_cents']], 'legacy-reversed-fund-' . $this->supplier);
+        // Řádky fondu, které původní cesta neumí (`fund_*_requires_paged`), uzávěrka vypisuje vždy; k opravě nejsou.
+        $state = fn (): array => [$this->dppoFailure()[0], array_values(array_filter($this->closingCodes(),
+            static fn (string $code): bool => !str_starts_with($code, 'fund_')))];
+        $groups = fn (): array => array_values(array_unique(array_column($this->container
+            ->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFindingService::class)
+            ->summary($this->supplier, $this->periods[2026])['groups'], 'account_code')));
+
+        $credit = $this->post('2026-04-01', [['221', 'debit', '500.00'], ['931', 'debit', '200.00'], ['911', 'credit', '700.00']]);
+        self::assertSame(['911'], $groups());
+        self::assertSame(['nonprofit_dppo_sources_incomplete', ['sources_incomplete', 'assessment_stale']], $state());
+        $this->reverse($credit, $this->post('2026-04-02', [['221', 'credit', '500.00'], ['931', 'credit', '200.00'], ['911', 'debit', '700.00']]));
+        self::assertSame([], $groups());
+        self::assertSame(['nonprofit_dppo_assessment_required', ['assessment_stale']], $state());
+
+        $lines = $costs = [];
+        foreach ([['2026-08-01', 'debit', 'credit'], ['2026-08-02', 'credit', 'debit']] as [$date, $debit, $other]) {
+            $line = $this->post($date, [['911', $debit, '300.00'], ['648', $other, '300.00'], ['518', $debit, '300.00'], ['221', $other, '300.00']]);
+            $cost = $this->lineOf($this->entryOf($line), '518');
+            $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=?')->execute([$this->supplier, $cost]);
+            $lines[] = $line;
+            $costs[$this->entryOf($line)] = $cost;
+        }
+        $this->reverse($lines[0], $lines[1]);
+        self::assertSame(['518'], $groups(), 'Pár s řádkem fondu není neutrální, náklad bez členění zůstává k opravě.');
+        self::assertSame('nonprofit_dppo_sources_incomplete', $state()[0]);
+        self::assertContains('sources_incomplete', $state()[1]);
+
+        // Doplnění členění v deníku na zápisu i protizápisu zjištění odstraní a posouzení jde potvrdit: hláška radí krok, který projde.
+        $this->pdo->prepare('UPDATE supplier SET dimensions_enabled=1 WHERE id=?')->execute([$this->supplier]);
+        foreach ($costs as $entry => $cost) {
+            self::assertSame(1, $this->container->get(\MyInvoice\Service\Accounting\Dimension\DimensionService::class)
+                ->saveEntryLines($this->supplier, $entry, [$cost => $this->dimensions]));
+        }
+        self::assertSame([], $groups());
+        self::assertSame(['nonprofit_dppo_assessment_required', ['assessment_stale']], $state());
+        $decisions = array_map(fn (array $row): array => match (true) {
+            $row['kind'] === 'receipt' => $this->receiptDecision((int) $row['line_id'], false),
+            $row['kind'] === 'expense' => $this->costDecision((int) $row['line_id'], $row['amount_cents']),
+            default => $this->releaseDecision((int) $row['line_id'], $receipt, false),
+        }, $this->container->get(NonprofitTaxSnapshotBatchReader::class)->page($this->supplier, $this->periods[2026], null, 500)->rows);
+        $this->confirm(2026, 'narrow_vpp', $decisions, 'renewed-fund');
+        self::assertSame([], $state()[1]);
+        self::assertSame('', $this->currentViewCode());
+    }
+
+    /** Seznam zjištění po jednom řádku a souhrn vidí totéž, i když mezi zápisem a jeho stornem leží jiná zjištění. */
+    public function testSourceFindingLinesSkipReversedEntryAcrossPages(): void
+    {
+        $cost = $this->unclassifiedCost('2026-02-01', false);
+        $control = $this->unclassifiedCost('2026-02-10', false);
+        $fund = $this->post('2026-02-12', [['221', 'debit', '500.00'], ['931', 'debit', '200.00'], ['911', 'credit', '700.00']]);
+        $mirror = $this->unclassifiedCost('2026-02-15', true);
+        $service = $this->container->get(\MyInvoice\Service\Tax\Nonprofit\Authoritative\J6SourceFindingService::class);
+        $read = function (int $limit) use ($service): array {
+            [$seen, $after] = [[], null];
+            do {
+                $page = $service->lines($this->supplier, $this->periods[2026], null, null, $after, $limit);
+                array_push($seen, ...array_column($page['rows'], 'line_id'));
+                $after = $page['next_cursor'] === null ? null
+                    : new \MyInvoice\Service\Tax\Nonprofit\Snapshot\SnapshotCursor($page['next_cursor']['entry_date'], $page['next_cursor']['entry_id'], $page['next_cursor']['line_id']);
+            } while ($after !== null && count($seen) < 20);
+            return $seen;
+        };
+        self::assertSame([$cost, $control, $fund, $mirror], array_values(array_unique($read(1))), 'Bez vazby storna jsou to dva samostatné řádky.');
+        $this->reverse($cost, $mirror);
+        self::assertSame([$control, $fund], array_values(array_unique($read(1))));
+        self::assertSame($read(500), $read(1));
+        $groups = $service->summary($this->supplier, $this->periods[2026])['groups'];
+        self::assertSame(['518', '911'], array_values(array_unique(array_column($groups, 'account_code'))));
+        self::assertSame([1], array_values(array_unique(array_column($groups, 'line_count'))));
+    }
+
+    /** Náklad bez členění, nebo jeho zrcadlové storno; vrací řádek účtu 518. */
+    private function unclassifiedCost(string $date, bool $mirror): int
+    {
+        [$debit, $credit] = $mirror ? ['credit', 'debit'] : ['debit', 'credit'];
+        $line = $this->lineOf($this->entryOf($this->post($date, [['518', $debit, '800.00'], ['221', $credit, '800.00']])), '518');
+        $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=?')->execute([$this->supplier, $line]);
+        return $line;
+    }
+
+    /** Storno smíšeného úbytku fondu v dalším roce nemá zjištění v žádném z obou období. */
+    public function testReversalOfMixedFundDecreaseInNextYearHasNoFinding(): void
+    {
+        $debit = $this->fundLineOf($this->entryOf($this->post('2025-08-01', [['911', 'debit', '300.00'], ['648', 'credit', '300.00'], ['518', 'debit', '300.00'], ['221', 'credit', '300.00']])), 'debit');
+        $codes = fn (int $year): array => array_column($this->container->get(NonprofitTaxSnapshotBatchReader::class)
+            ->page($this->supplier, $this->periods[$year], null, 500)->findings, 'code');
+        self::assertContains('fund_entry_ambiguous', $codes(2025));
+        $this->reverse($debit, $this->post('2026-01-15', [['911', 'credit', '300.00'], ['648', 'debit', '300.00'], ['518', 'credit', '300.00'], ['221', 'debit', '300.00']]));
+        self::assertNotContains('fund_entry_ambiguous', $codes(2025));
+        self::assertNotContains('fund_entry_ambiguous', $codes(2026));
+    }
+
+    /** Bez potvrzeného posouzení DPPO netvrdí, že posouzení období nezná řádky fondu. */
+    public function testDppoWithFundLinesAndNoAssessmentAsksForAssessment(): void
+    {
+        $this->legalProfiles('narrow_vpp');
+        $this->receive('2025-03-01', '500.00');
+        $expected = \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoAssessmentSource::assessmentRequired();
+        try {
+            $this->container->get(NonprofitDppoDataProvider::class)->gather($this->supplier, 2025, []);
+            self::fail('DPPO bez posouzení nejde sestavit.');
+        } catch (\MyInvoice\Service\Tax\Return\TaxReturnException $failure) {
+            self::assertSame([$expected->errorCode, $expected->getMessage()], [$failure->errorCode, $failure->getMessage()]);
+        }
+        // Podklady k opravě mají přednost před fondem: bez ní by posouzení nešlo potvrdit.
+        $cost = $this->lineOf($this->entryOf($this->post('2025-04-01', [['518', 'debit', '80.00'], ['221', 'credit', '80.00']])), '518');
+        $this->pdo->prepare('DELETE FROM journal_entry_line_dimensions WHERE supplier_id=? AND line_id=?')->execute([$this->supplier, $cost]);
+        try {
+            $this->container->get(NonprofitDppoDataProvider::class)->gather($this->supplier, 2025, []);
+            self::fail('DPPO s neúplnými podklady nejde sestavit.');
+        } catch (\MyInvoice\Service\Tax\Return\TaxReturnException $failure) {
+            self::assertSame('nonprofit_dppo_sources_incomplete', $failure->errorCode);
+        }
+    }
+
     /** N4: § 25 odst. 1 písm. i) platí i pro dar mimo předmět daně (roční test činnosti v roce přijetí). */
     public function testCapitalReleaseOfOutOfScopeGiftRestrictsFundedCost(): void
     {

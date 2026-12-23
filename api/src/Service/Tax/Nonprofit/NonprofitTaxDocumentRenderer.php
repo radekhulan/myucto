@@ -183,6 +183,6 @@ final class NonprofitTaxDocumentRenderer extends ReportPdfRendererBase
             'public_budget' => 'Veřejný rozpočet', 'domestic_bank_account' => 'Účet u tuzemské banky',
             'foundation_endowment' => 'Nadační jistina', 'foundation_purpose_only' => 'Výhradně účel nadace',
             'public_collection' => 'Úrok z prostředků veřejné sbírky', 'public_collection_purpose' => 'Zákonný účel veřejné sbírky',
-            'gross_interest_cents' => 'Hrubý úrok v haléřích', 'withholding_cents' => 'Sražená daň v haléřích'][$key] ?? $key;
+            'gross_interest_cents' => 'Hrubý úrok na tomto řádku v haléřích', 'withholding_cents' => 'Sražená daň na tomto řádku v haléřích'][$key] ?? $key;
     }
 }

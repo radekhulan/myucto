@@ -66,7 +66,14 @@ final class NonprofitDppoAction
         return$this->acceptances->state($s,$formCode)+['history'=>$this->acceptances->history($s,20,$formCode),
             'can_change'=>RequestAuthorization::actsAsSession($q)&&RequestAuthorization::canAcceptNonprofitDppoCalculation($q)];
     }
+    /** Příznaky s hláškami v jazyce uživatele: jdou v odpovědi 200, ne přes Json::error, proto se překládají tady. */
     private function profileCapabilities(Request $q,int $s,array $period,bool $gather):array
+    {
+        $caps=$this->profileState($q,$s,$period,$gather);
+        foreach(['operations','readiness_steps','preparation_findings']as$key)$caps[$key]=array_map(self::localized(...),$caps[$key]);
+        return$caps;
+    }
+    private function profileState(Request $q,int $s,array $period,bool $gather):array
     {
         $formCode=EpoFormPeriods::dppoFormCode($period['starts_on'],'A',$period['ends_on']);
         $accepted=$formCode!==null&&$this->acceptances->isAccepted($s,$formCode);
@@ -82,9 +89,7 @@ final class NonprofitDppoAction
             $caps['native_dppo']=$operations['compute']['allowed'];
             if(!$gather)return$caps;
             $readiness=$this->readiness->check($s,$period);
-            // Hlášky jdou v odpovědi 200, kterou Json::error nepřeloží.
-            $localized=static fn(array $row):array=>is_string($row['message']??null)?['message'=>ErrorCatalog::lookup($row['message'],Locale::current())]+$row:$row;
-            $caps['readiness_steps']=array_map($localized,$readiness['steps']);$caps['preparation_findings']=array_map($localized,$readiness['findings']);
+            $caps['readiness_steps']=$readiness['steps'];$caps['preparation_findings']=$readiness['findings'];
             if(!$readiness['ready'])return$caps;
             $caps['calculation_ready']=true;$caps['filing_ready']=$operations['finalize']['allowed'];
             if(!$caps['filing_ready'])$caps['preparation_findings'][]=['code'=>$operations['finalize']['code'],'message'=>$operations['finalize']['message']];
@@ -95,7 +100,16 @@ final class NonprofitDppoAction
     public function confirmProfile(Request $q,Response $r,array $args):Response
     {return$this->handle($q,$r,true,fn(int$s):array=>$this->profiles->confirm($s,$this->id($args,'id'),$this->body($q),$this->userId($q)??0));}
     public function savings(Request $q,Response $r,array $args=[]):Response
-    {return$this->handle($q,$r,false,fn(int$s):array=>$this->savings->context($s)+['capabilities'=>$this->capabilities($q)]);}
+    {return$this->handle($q,$r,false,function(int$s)use($q):array{
+        $context=$this->savings->context($s);
+        // Důvody u úspor jdou také v odpovědi 200.
+        foreach($context['sources']as&$source){$source['eligibility']=self::localized($source['eligibility']);$source['cost_findings']=array_map(self::localized(...),$source['cost_findings']);}
+        unset($source);
+        return$context+['capabilities'=>$this->capabilities($q)];
+    });}
+    /** Položka s hláškou v jazyce uživatele. */
+    private static function localized(array $item):array
+    {if(is_string($item['message']??null))$item['message']=ErrorCatalog::lookup($item['message'],Locale::current());return$item;}
     public function previewUse(Request $q,Response $r,array $args):Response
     {return$this->handle($q,$r,false,fn(int$s):array=>$this->savings->previewUse($s,$this->id($args,'id'),$this->body($q)));}
     public function confirmUse(Request $q,Response $r,array $args):Response

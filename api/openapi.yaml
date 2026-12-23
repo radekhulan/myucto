@@ -19095,7 +19095,7 @@ paths:
       summary: Výsledek běhu hromadné akce po záznamech
       description: >
         Stav před a po u každého záznamu. Podoba `before`/`after` závisí na operaci:
-        přeúčtování nese řádky zápisu, dimenze snímek hlavičky, položek a řádků zápisu
+        přeúčtování nese řádky zápisu, dimenze snímek hlavičky, položek, řádků zápisu a změněných řádků úhrad
         (`dimensions` typ => hodnota, `splits` typ => hodnota => podíl), předkontace
         položky a řádky zápisu, smazání stav záznamu a provedený krok.
       parameters:
@@ -39111,6 +39111,16 @@ paths:
         Přes API token jen u KONCEPTU, který nepatří do opakování s automatickým
         účtováním; jinak `403 token_write_forbidden`. Vyžaduje oprávnění zápisu
         `accounting` i `other_items`. Koncept nemá řádky v deníku, nic se nepřeúčtuje.
+        Token s plným zápisem (`system_write`) a přihlášená relace smí dimenze zapsat
+        i k zaúčtovanému a stornovanému dokladu: změna se promítne do řádků živého
+        zápisu, u stornovaného dokladu do jeho zápisu i protizápisu stejnými pravidly,
+        a dál do opravných zápisů jejich dvojic a do storen těchto zápisů (`restamp.lines`
+        počítá změněné řádky všech). Co by šlo provést jen přeúčtováním, nebo co narazí
+        na zámek kteréhokoli z těchto zápisů, se odmítne celé (409) a doklad se nezmění.
+        Stejně celé se odmítne uložení, které by řádku kteréhokoli z nich odebralo povinnou
+        systémovou dimenzi (422 `dimension_required`, hláška uvádí číslo zápisu).
+        Uložení beze změny (`changed: false`) může dorovnat opravné zápisy, které nesou
+        starší hodnotu dokladu; `restamp.lines` je pak větší než 0.
       parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - in: path
@@ -39136,6 +39146,21 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Uložení se odmítlo celé, doklad ani deník se nezměnily. Mimo jiné `period_not_open`:
+            zaúčtovaný zápis (u stornovaného dokladu kterýkoli zápis páru) leží
+            v uzavřeném období. `cancelled_pair_mismatch`: protizápis stornovaného dokladu
+            neodpovídá jeho zápisu (ručně upravené storno). `cancelled_document_repost`:
+            změna stornovaného dokladu by vyžadovala přeúčtování (účtotvorná dimenze,
+            rozdělení řádku). `pair_correction_mismatch`: opravný zápis přeúčtované
+            dvojice dokladu neodpovídá dvojici (ručně upravený). `pair_correction_account`:
+            účtotvorná dimenze by na řádku opravného zápisu změnila analytický účet.
+            Hláška u těchto kódů končí čísly dotčených zápisů.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '422':
           $ref: '#/components/responses/ValidationFailed'
   /api/v1/accounting/dimensions/documents/invoices/{id}:
@@ -39150,6 +39175,16 @@ paths:
         Firma musí mít dimenze zapnuté. Přes API token jen u KONCEPTU (u vystaveného,
         přijatého nebo zaúčtovaného dokladu `403 token_write_forbidden`); koncept nemá řádky
         v deníku, nic se nepřeúčtuje. Vyžaduje oprávnění zápisu `accounting` i `invoices`.
+        Token s plným zápisem (`system_write`) a přihlášená relace smí dimenze zapsat
+        i k zaúčtovanému a stornovanému dokladu: změna se promítne do řádků živého
+        zápisu, u stornovaného dokladu do jeho zápisu i protizápisu stejnými pravidly,
+        a dál do opravných zápisů jejich dvojic a do storen těchto zápisů (`restamp.lines`
+        počítá změněné řádky všech). Co by šlo provést jen přeúčtováním, nebo co narazí
+        na zámek kteréhokoli z těchto zápisů, se odmítne celé (409) a doklad se nezmění.
+        Stejně celé se odmítne uložení, které by řádku kteréhokoli z nich odebralo povinnou
+        systémovou dimenzi (422 `dimension_required`, hláška uvádí číslo zápisu).
+        Uložení beze změny (`changed: false`) může dorovnat opravné zápisy, které nesou
+        starší hodnotu dokladu; `restamp.lines` je pak větší než 0.
       parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - in: path
@@ -39175,6 +39210,21 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Uložení se odmítlo celé, doklad ani deník se nezměnily. Mimo jiné `period_not_open`:
+            zaúčtovaný zápis (u stornovaného dokladu kterýkoli zápis páru) leží
+            v uzavřeném období. `cancelled_pair_mismatch`: protizápis stornovaného dokladu
+            neodpovídá jeho zápisu (ručně upravené storno). `cancelled_document_repost`:
+            změna stornovaného dokladu by vyžadovala přeúčtování (účtotvorná dimenze,
+            rozdělení řádku). `pair_correction_mismatch`: opravný zápis přeúčtované
+            dvojice dokladu neodpovídá dvojici (ručně upravený). `pair_correction_account`:
+            účtotvorná dimenze by na řádku opravného zápisu změnila analytický účet.
+            Hláška u těchto kódů končí čísly dotčených zápisů.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '422':
           $ref: '#/components/responses/ValidationFailed'
   /api/v1/accounting/dimensions/documents/purchase-invoices/{id}:
@@ -39189,6 +39239,16 @@ paths:
         Firma musí mít dimenze zapnuté. Přes API token jen u KONCEPTU (u vystaveného,
         přijatého nebo zaúčtovaného dokladu `403 token_write_forbidden`); koncept nemá řádky
         v deníku, nic se nepřeúčtuje. Vyžaduje oprávnění zápisu `accounting` i `purchase_invoices`.
+        Token s plným zápisem (`system_write`) a přihlášená relace smí dimenze zapsat
+        i k zaúčtovanému a stornovanému dokladu: změna se promítne do řádků živého
+        zápisu, u stornovaného dokladu do jeho zápisu i protizápisu stejnými pravidly,
+        a dál do opravných zápisů jejich dvojic a do storen těchto zápisů (`restamp.lines`
+        počítá změněné řádky všech). Co by šlo provést jen přeúčtováním, nebo co narazí
+        na zámek kteréhokoli z těchto zápisů, se odmítne celé (409) a doklad se nezmění.
+        Stejně celé se odmítne uložení, které by řádku kteréhokoli z nich odebralo povinnou
+        systémovou dimenzi (422 `dimension_required`, hláška uvádí číslo zápisu).
+        Uložení beze změny (`changed: false`) může dorovnat opravné zápisy, které nesou
+        starší hodnotu dokladu; `restamp.lines` je pak větší než 0.
       parameters:
       - $ref: '#/components/parameters/SupplierIdHeader'
       - in: path
@@ -39214,6 +39274,21 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Uložení se odmítlo celé, doklad ani deník se nezměnily. Mimo jiné `period_not_open`:
+            zaúčtovaný zápis (u stornovaného dokladu kterýkoli zápis páru) leží
+            v uzavřeném období. `cancelled_pair_mismatch`: protizápis stornovaného dokladu
+            neodpovídá jeho zápisu (ručně upravené storno). `cancelled_document_repost`:
+            změna stornovaného dokladu by vyžadovala přeúčtování (účtotvorná dimenze,
+            rozdělení řádku). `pair_correction_mismatch`: opravný zápis přeúčtované
+            dvojice dokladu neodpovídá dvojici (ručně upravený). `pair_correction_account`:
+            účtotvorná dimenze by na řádku opravného zápisu změnila analytický účet.
+            Hláška u těchto kódů končí čísly dotčených zápisů.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '422':
           $ref: '#/components/responses/ValidationFailed'
   /api/v1/accounting/dimensions/journal/{id}:
@@ -40881,7 +40956,11 @@ paths:
 
         Jednohodnotová akce: klíč `project_id` je povinný. Chybí-li v těle, vrací 400
         `validation_failed` (`fields.project_id`); `null` zakázku odebere.
-        Skutečná změna zakázky na zápisu uzavřeného období vrací 409 `period_not_open`.
+        Změna se promítne do zápisů dokladu včetně protizápisů dřívějšího zaúčtování a opravných zápisů
+        přeúčtovaných dvojic; ručně přiřazená jiná zakázka na opravném zápisu zůstane. Stornovaný doklad
+        změnit nejde (409 `not_editable`). Skutečná změna zakázky na kterémkoli z těchto zápisů v uzavřeném
+        období vrací 409 `period_not_open`, na řádku společné alokace 409 `allocation_source_in_use`,
+        `allocation_entry_immutable` nebo `allocation_source_changed`; hláška uvádí číslo zápisu a nezmění se nic.
         Bez oprávnění `projects` (READ) vrací 403 `forbidden_permission`; klientská role
         na zamčeném (zaúčtovaném) dokladu 403 `document_locked`.
         Uložení stejné hodnoty je povoleno; datumový zámek otevřeného období změně analytiky nebrání.
@@ -41290,7 +41369,11 @@ paths:
 
         Jednohodnotová akce: klíč `project_id` je povinný (může být `null`, což zakázku odebere).
         Chybí-li v těle, vrací 400 `validation_failed`.
-        Skutečná změna zakázky na zápisu uzavřeného období vrací 409 `period_not_open`.
+        Změna se promítne do zápisů dokladu včetně protizápisů dřívějšího zaúčtování a opravných zápisů
+        přeúčtovaných dvojic; ručně přiřazená jiná zakázka na opravném zápisu zůstane. Stornovaný doklad
+        změnit nejde (409 `not_editable`). Skutečná změna zakázky na kterémkoli z těchto zápisů v uzavřeném
+        období vrací 409 `period_not_open`, na řádku společné alokace 409 `allocation_source_in_use`,
+        `allocation_entry_immutable` nebo `allocation_source_changed`; hláška uvádí číslo zápisu a nezmění se nic.
         Bez oprávnění `projects` (READ) vrací 403 `forbidden_permission`; klientská role
         na zamčeném (zaúčtovaném) dokladu 403 `document_locked`.
         Uložení stejné hodnoty je povoleno; datumový zámek otevřeného období změně analytiky nebrání.
@@ -50876,8 +50959,8 @@ components:
               type: string
             source_rules:
               type: string
-              enum: [fund-gifts.v1, cancelled-allocations.v1]
-              description: Version of the source reader rules. Missing = rules without gifts received on the fund. fund-gifts.v1 adds gifts received on the fund and fund releases; cancelled-allocations.v1 (current) also leaves out a joint allocation cancelled within the same period (its lines and their cancellation mirrors net to zero in the same cell). Assessments confirmed under an earlier version keep being verified under it.
+              enum: [fund-gifts.v1, cancelled-allocations.v1, reversed-pairs.v1]
+              description: Version of the source reader rules. Missing = rules without gifts received on the fund. fund-gifts.v1 adds gifts received on the fund and fund releases; cancelled-allocations.v1 also leaves out a joint allocation cancelled within the same period (its lines and their cancellation mirrors net to zero in the same cell); reversed-pairs.v1 (current) also leaves out an entry and its full reversal within the same period when they net to zero on every account and in the same cell (not with a fund or 648 line or a joint allocation line), and likewise a line pair and its mirror in a correction entry. The accounting amount of a cell does not change; the tax base can, when the entry and its reversal differed in deductibility or in their decisions. Assessments confirmed under an earlier version keep being verified under it.
         row_count:
           type: integer
           minimum: 0
@@ -54167,7 +54250,19 @@ components:
                 format: date
                 nullable: true
                 description: Den, kterým má začínat chybějící navazující účetní období. Bez něj se nevyužitá úspora nedodaní. Null, když období existuje.
-              eligibility: { type: object }
+              eligibility:
+                type: object
+                properties:
+                  ready: { type: boolean }
+                  code: { type: string, nullable: true }
+                  message: { type: string, nullable: true }
+                  sources_period:
+                    type: object
+                    description: Období, jehož účetní podklady je třeba opravit (období vzniku úspory, nebo období jejího použití). Jen u kódu nonprofit_dppo_sources_incomplete.
+                    properties:
+                      id: { type: integer }
+                      starts_on: { type: string, format: date }
+                      ends_on: { type: string, format: date }
               eligible_costs:
                 type: array
                 items:
@@ -72653,6 +72748,29 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/DimensionSplitShare'
+        changed:
+          type: boolean
+          description: Jen v odpovědi na uložení (PUT). Změnily se dimenze dokladu?
+        restamp:
+          type: object
+          description: |
+            Jen v odpovědi na uložení (PUT). Promítnutí do řádků deníku: `lines` = počet
+            změněných řádků (živý zápis, u stornovaného dokladu zápis i protizápis, opravné
+            zápisy dvojic a jejich storna, zápisy úhrad a dalších dokladů, které dimenze
+            přebírají; nenulový může být i při `changed: false`), `needs_repost` =
+            změnu nejde provést na místě a doklad je potřeba přeúčtovat, `account_change` =
+            změna by měnila analytický účet, `locked` = zápis leží v uzavřeném období
+            nebo zamčeném datu.
+          properties:
+            lines:
+              type: integer
+              minimum: 0
+            needs_repost:
+              type: boolean
+            account_change:
+              type: boolean
+            locked:
+              type: boolean
     OtherItemDimensionsInput:
       type: object
       required:

@@ -8,10 +8,11 @@ import { formDateInput as dateInput, formInput as input, formLabel, formTextarea
 import NonprofitDppoReductionEditor from './NonprofitDppoReductionEditor.vue'
 import { nonprofitDppoApi as api } from '@/api/nonprofitDppo'
 import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionLink'
+import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import type { AccountingPeriod } from '@/api/accounting'
 import type { RouteLocationRaw } from 'vue-router'
 import type { AcceptanceState, LegalConfirm, LegalKind, LegalOverview, NonprofitDppoState, NonprofitOperationKey, ReadinessStepKey, SavingConfirm, SavingEvent, SavingOverview, SavingPlan, SavingReverseConfirm, SavingSource, SavingUseInput } from '@/api/nonprofitDppoTypes'
-const props = defineProps<{ supplier: number; canManage: boolean; canEditReturn?: boolean; initialPeriod?: number }>()
+const props = defineProps<{ supplier: number; canManage: boolean; canEditReturn?: boolean; initialPeriod?: number; initialYear?: number }>()
 const emit = defineEmits<{ period: [id: number] }>()
 const { t, locale } = useI18n()
 const periods = ref<AccountingPeriod[]>([]), period = ref(0), legal = ref<LegalOverview | null>(null), savings = ref<SavingOverview | null>(null), native = ref<NonprofitDppoState | null>(null)
@@ -30,13 +31,35 @@ const selectedPeriod = computed(() => periods.value.find(p => p.id === period.va
 // nebo nejisté operace (výběr je pak vypnutý) počká a přepne až po ní; vybrané období se zrcadlí do adresy (emit period),
 // takže proklik na období, ze kterého uživatel ručně odešel, změnu adresy vyvolá.
 let pendingLink = 0
+/** Rok z odkazu, ke kterému období není: plocha ukazuje jiné období a musí to říct. Tlačítko obnovení na období roku přepne, jakmile přibude. */
+const unresolvedYear = ref(0)
+/** Vlastní výběr, který se teprve vrátí v adrese; bez něj by nešel odlišit od odkazu na stejné období. */
+let echo = 0
+function report(value: number) {
+  if (value !== props.initialPeriod || props.initialYear) echo = value
+  emit('period', value)
+}
+const missingYear = computed(() => period.value && !periods.value.some(p => p.fiscal_year === unresolvedYear.value) ? unresolvedYear.value : 0)
 function followLink(next: number | undefined) {
   if (!next || !periods.value.some(p => p.id === next)) return
   if (locked.value) { pendingLink = next; return }
   pendingLink = 0
-  if (next !== period.value) period.value = next
+  if (next !== period.value) { unresolvedYear.value = 0; period.value = next }
+  else if (next !== props.initialPeriod) report(next)
 }
-watch(() => props.initialPeriod, followLink)
+/** Období z adresy: přednost má období, jinak období účetního roku. */
+function linkedPeriod(list: AccountingPeriod[]): number | undefined {
+  return (list.find(p => p.id === props.initialPeriod) ?? list.find(p => p.fiscal_year === props.initialYear))?.id
+}
+watch(() => [props.initialPeriod, props.initialYear], () => {
+  const next = linkedPeriod(periods.value)
+  // Poslední odkaz platí: rok bez období upozornění zapne, odkaz na existující období ho zruší. Ozvěna vlastního výběru ho nemění.
+  const own = !props.initialYear && props.initialPeriod === echo
+  echo = 0
+  if (props.initialYear) { unresolvedYear.value = next ? 0 : props.initialYear; if (!next) pendingLink = 0 }
+  else if (next && !own) unresolvedYear.value = 0
+  followLink(next)
+})
 const source = computed(() => savings.value?.sources.find(s => s.source.id === sourceId.value))
 const cost = computed(() => source.value?.eligible_costs.find(c => c.cost_line_id === costId.value))
 // Úspora se použije nebo dodaní v období, které začíná dnem po konci období snížení (i zkráceném).
@@ -98,13 +121,20 @@ async function checkReadiness() {
   await loadNativeIfReady(ticket, supplier)
  } catch (e) { if (current(ticket, supplier)) error.value = message(e) } finally { if (current(ticket, supplier)) busy.value = false }
 }
-async function reload() {
+async function reload(followYear = false) {
  if (uncertain.value) return
  const supplier = props.supplier, ticket = ++generation; busy.value = true; error.value = ''; legal.value = null; native.value = null; savings.value = null; resetReview()
- try { const [available, overview] = await Promise.all([api.periods(supplier), api.savings(supplier)]); if (!current(ticket, supplier)) return; periods.value = available; savings.value = overview; const next = available.some(p => p.id === period.value) ? period.value : available.find(p => p.id === props.initialPeriod)?.id || available[0]?.id || 0; if (period.value === next) await loadProfile(); else period.value = next }
+ try { const [available, overview] = await Promise.all([api.periods(supplier), api.savings(supplier)]); if (!current(ticket, supplier)) return; periods.value = available; if (!period.value) unresolvedYear.value = linkedPeriod(available) ? 0 : props.initialYear ?? 0; savings.value = overview; const next = (followYear && available.find(p => p.fiscal_year === unresolvedYear.value)?.id) || (available.some(p => p.id === period.value) ? period.value : 0) || linkedPeriod(available) || available[0]?.id || 0; if (period.value === next) await loadProfile(); else period.value = next }
  catch (e) { if (current(ticket, supplier)) error.value = message(e) } finally { if (current(ticket, supplier)) busy.value = false }
 }
-watch(period, value => { if (value) emit('period', value); void loadProfile() })
+/** Podklady blokované úspory se opravují na jiné stránce: po návratu se znovu načtou jen úspory, rozepsané formuláře zůstanou. */
+async function refreshBlockedSavings() {
+ if (locked.value || pending.value || !savings.value?.sources.some(s => !s.void && !s.eligibility.ready)) return
+ const supplier = props.supplier, ticket = generation
+ try { const overview = await api.savings(supplier); if (current(ticket, supplier) && !pending.value) savings.value = overview } catch { /* zůstává poslední načtený stav */ }
+}
+useReturnRefresh(() => { void refreshBlockedSavings() })
+watch(period, value => { if (value) report(value); void loadProfile() })
 watch(() => props.supplier, () => { generation++; uncertain.value = false; pending.value = null; period.value = 0; periods.value = []; sourceId.value = 0; legal.value = null; savings.value = null; native.value = null; acceptance.value = null; void reload() }, { immediate: true })
 function profileReview() {
  if (!profileWritable.value || locked.value || !kind.value || !legal.value?.kinds.includes(kind.value) || !legal.value.entity_types.includes(entity.value) || !legalBasis.value.trim() || !evidence.value.trim() || !reason.value.trim()) return
@@ -138,7 +168,7 @@ async function changeAcceptance(operation: 'accept' | 'revoke') {
   busy.value = false; await loadProfile()
  } catch (e) { if (current(ticket, supplier)) error.value = message(e) } finally { if (current(ticket, supplier)) busy.value = false }
 }
-const actions = computed<ActionItem[]>(() => [{ key: 'refresh', label: t('nonprofitDppo.refresh'), icon: 'cycle', variant: 'neutral', tier: 'secondary', disabled: locked.value, run: reload }])
+const actions = computed<ActionItem[]>(() => [{ key: 'refresh', label: t('nonprofitDppo.refresh'), icon: 'cycle', variant: 'neutral', tier: 'secondary', disabled: locked.value, run: () => reload(true) }])
 const confirmActions = computed<ActionItem[]>(() => [{ key: 'confirm', label: t(uncertain.value ? 'nonprofitDppo.retry' : 'nonprofitDppo.confirm'), icon: 'check', variant: 'success', tier: 'primary', show: Boolean(pending.value), disabled: busy.value || (!uncertain.value && !acknowledged.value) || !props.canManage, run: confirm }])
 const profileActions = computed<ActionItem[]>(() => [
  { key: 'review-profile', label: t('nonprofitDppo.reviewProfile'), icon: 'eye', variant: 'primary', tier: 'primary', disabled: locked.value || !profileWritable.value, run: profileReview },
@@ -185,7 +215,8 @@ function eventLabel(e: SavingEvent) {
   <header><h1 class="text-2xl font-bold">{{ t('nonprofitDppo.title') }}</h1><p class="text-sm text-neutral-500">{{ t('nonprofitDppo.intro') }}</p></header>
   <p v-if="error" role="alert" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-danger-700">{{ error }}</p><p v-if="notice" role="status" class="rounded-lg border border-success-300 bg-success-50 p-3 text-success-700">{{ notice }}</p>
   <ActionBar :actions="actions" />
-  <label :class="[formLabel, 'max-w-lg']">{{ t('nonprofitDppo.period') }}<select v-model.number="period" data-field="period" :class="input" :disabled="locked"><option :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="p in periods" :key="p.id" :value="p.id">{{ p.starts_on }} - {{ p.ends_on }}</option></select></label>
+  <label :class="[formLabel, 'max-w-lg']">{{ t('nonprofitDppo.period') }}<select v-model.number="period" data-field="period" :class="input" :disabled="locked" @change="unresolvedYear = 0"><option :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="p in periods" :key="p.id" :value="p.id">{{ p.starts_on }} - {{ p.ends_on }}</option></select></label>
+  <p v-if="missingYear" role="status" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="missing-year">{{ t('nonprofitDppo.missingYear', { year: missingYear }) }}</p>
   <div v-if="selectedPeriod" class="grid gap-3 sm:grid-cols-2"><label :class="formLabel">{{ t('nonprofitDppo.from') }}<DateInput :class="dateInput" :model-value="selectedPeriod.starts_on" readonly /></label><label :class="formLabel">{{ t('nonprofitDppo.to') }}<DateInput :class="dateInput" :model-value="selectedPeriod.ends_on" readonly /></label></div>
   <article v-if="legal" class="space-y-4 rounded-xl border border-neutral-200 bg-surface p-5">
    <h2 class="text-lg font-semibold">{{ t('nonprofitDppo.profile') }}</h2><p class="text-sm text-neutral-500">{{ t('nonprofitDppo.profileHelp') }}</p><p v-if="legal.latest" data-test="revision">{{ t('nonprofitDppo.revision', { n: legal.latest.revision_no }) }} · {{ t(`nonprofitDppo.kinds.${legal.latest.profile.kind}`) }}</p>
@@ -240,6 +271,10 @@ function eventLabel(e: SavingEvent) {
    <fieldset :disabled="locked" class="space-y-4">
     <label :class="formLabel">{{ t('nonprofitDppo.savingSource') }}<select v-model.number="sourceId" data-field="source" :class="input"><option :value="0">{{ t('nonprofitDppo.choose') }}</option><option v-for="s in savings.sources" :key="s.source.id" :value="s.source.id">{{ sourceLabel(s) }}</option></select></label>
     <template v-if="source"><p v-if="source.void" class="text-warning-700">{{ t('nonprofitDppo.void') }}</p><p v-if="source.eligibility.message" class="text-sm">{{ source.eligibility.message }}</p>
+     <div v-if="source.eligibility.sources_period" class="flex flex-wrap items-center gap-2 text-sm" data-test="saving-sources-period">
+      <span>{{ t('nonprofitDppo.savingSourcesPeriod', { from: dateLabel(source.eligibility.sources_period.starts_on), to: dateLabel(source.eligibility.sources_period.ends_on) }) }}</span>
+      <RouterLink :to="{ name: 'accounting-nonprofit-tax', params: { id: String(source.eligibility.sources_period.id) }, query: { findings: '1' } }" :class="btnOutline('primary')" class="whitespace-nowrap" data-test="saving-sources-findings"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.search" /></svg>{{ t('accounting.closing.income_tax.nonprofit_sources_fix') }}</RouterLink>
+     </div>
      <div v-if="source.next_period_missing_from && !source.void" class="space-y-2 rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="next-period-missing">
       <p class="font-medium">{{ t('nonprofitDppo.nextPeriodMissing.title', { date: dateLabel(source.next_period_missing_from) }) }}</p>
       <ul class="list-disc space-y-1 pl-5"><li>{{ t('nonprofitDppo.nextPeriodMissing.continues') }}</li><li>{{ t('nonprofitDppo.nextPeriodMissing.ended') }}</li></ul>

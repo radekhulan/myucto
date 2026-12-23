@@ -146,6 +146,30 @@ describe('J6DecisionEditor', () => {
     expect((field(wrapper, 'fact-income_treatment').element as HTMLSelectElement).selectedIndex).toBe(0)
   })
 
+  it('stays open until its write ends, so the workspace gets the result', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await field(wrapper, 'decision-title').setValue('gift')
+    await field(wrapper, 'fact-claim_exemption').setValue('false')
+    await field(wrapper, 'fact-income_treatment').setValue('separate_taxable_income')
+    await field(wrapper, 'fact-income_attribution_evidence').setValue('Synthetic attribution')
+    await field(wrapper, 'decision-evidence').setValue('Synthetic deed of gift')
+    await field(wrapper, 'decision-cohort').setValue('members')
+    let refuse!: (value: unknown) => void
+    mocks.patchDecisions.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject }))
+    await field(wrapper, 'decision-save').trigger('click')
+    expect(field(wrapper, 'decision-close').attributes('disabled')).toBeDefined()
+    // Zavření klávesou Esc nebo klepnutím mimo panel jde přes Drawer.
+    wrapper.getComponent({ name: 'Drawer' }).vm.$emit('close')
+    expect(wrapper.emitted('close')).toBeUndefined()
+    refuse(new Error('timeout'))
+    await flushPromises()
+    expect(wrapper.emitted('busy')).toEqual([[true], [false]])
+    expect(wrapper.emitted('failed')).toHaveLength(1)
+    await field(wrapper, 'decision-close').trigger('click')
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
   it('marks every missing required field instead of saving, then saves typed facts only for the active fields', async () => {
     const wrapper = render()
     await flushPromises()

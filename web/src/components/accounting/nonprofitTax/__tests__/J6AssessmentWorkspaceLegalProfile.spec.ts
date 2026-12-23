@@ -21,7 +21,7 @@ const RouterLink = { props: ['to'], template: '<a :data-to="JSON.stringify(to)">
 // ActionBar jen vypíše viditelné akce jako tlačítka, aby šlo ověřit jejich stav.
 const ActionBar = {
   props: ['actions'],
-  template: '<div><button v-for="a in actions.filter((x) => x.show !== false)" :key="a.key" type="button" :data-action="a.key" :disabled="a.disabled" @click="a.run()">{{ a.label }}</button></div>',
+  template: '<div><button v-for="a in actions.filter((x) => x.show !== false)" :key="a.key" type="button" :data-action="a.key" :data-tier="a.tier" :data-reason="a.disabled ? a.disabledReason : undefined" :disabled="a.disabled" @click="a.run()">{{ a.label }}</button></div>',
 }
 
 // Potvrzovací dialog aplikace (ConfirmDialog) bez Modalu: zpráva, varianta a obě tlačítka přímo ve stromu komponenty.
@@ -117,7 +117,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     api.restorePreview.mockResolvedValueOnce(none).mockResolvedValueOnce(restorePreview())
     const w = render()
     await flushPromises()
-    await w.get('[data-test=legal-profile-restore]').trigger('click')
+    await w.get('[data-action=restore]').trigger('click')
     await w.get('[data-test=restore-preview]').trigger('click')
     await flushPromises()
 
@@ -150,7 +150,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     expect(w.get('[data-action=preview]').attributes('disabled')).toBeDefined()
     expect(w.find('[data-test=legal-profile-pin]').exists()).toBe(false)
 
-    await w.get('[data-test=legal-profile-restore]').trigger('click')
+    await w.get('[data-action=restore]').trigger('click')
     await w.get('[data-test=restore-preview]').trigger('click')
     await flushPromises()
     expect(api.restorePreview).toHaveBeenCalledWith(1, 7, 11, { expected_revision: 3 })
@@ -222,7 +222,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     const w = render()
     await flushPromises()
     expect(w.get('[data-test=legal-profile-status]').text()).toContain('"draft":"nonprofitTaxJ6.profiles.documented"')
-    expect(w.find('[data-test=legal-profile-restore]').exists()).toBe(true)
+    expect(w.find('[data-action=restore]').exists()).toBe(true)
     expect(w.find('[data-test=legal-profile-pin]').exists()).toBe(false)
   })
 
@@ -233,10 +233,10 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     await flushPromises()
     expect(w.get('[data-test=legal-profile-status]').text()).toContain('nonprofitTaxJ6.legalProfile.svjModule')
     expect(w.get('[data-test=legal-profile-status]').text()).not.toContain('nonprofitTaxJ6.legalProfile.conflict ')
-    expect(w.get('[data-test=legal-profile-restore]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-action=restore]').attributes('disabled')).toBeDefined()
     await w.get('[data-test=profile-kind]').setValue('svj')
-    expect(w.get('[data-test=legal-profile-restore]').attributes('disabled')).toBeUndefined()
-    await w.get('[data-test=legal-profile-restore]').trigger('click')
+    expect(w.get('[data-action=restore]').attributes('disabled')).toBeUndefined()
+    await w.get('[data-action=restore]').trigger('click')
     await w.get('[data-test=restore-preview]').trigger('click')
     await flushPromises()
     expect(api.restorePreview).toHaveBeenCalledWith(1, 7, 11, { expected_revision: 3, profile: { kind: 'svj', evidence: 'Synthetic statutes' } })
@@ -269,6 +269,29 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     expect(w.get('[data-action=preview]').attributes('disabled')).toBeUndefined()
   })
 
+  it('waits with the overview reload until the carry-over proposals are resolved', async () => {
+    const pending = envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } }))
+    pending.capabilities = { ...pending.capabilities, pending_proposals: 1 }
+    api.currentDraft.mockResolvedValue(pending)
+    api.proposals.mockResolvedValue({ draft: pending.draft, rows: [{ record_kind: 'decision', record_key: 'line:5', candidate_key: 'line:5',
+      reason: 'changed', payload: { title: 'business' }, detail: { row: null, title: 'business' }, created_revision: 3 }], after: null })
+    let resolve!: (value: unknown) => void
+    api.resolveProposals.mockImplementationOnce(() => new Promise(done => { resolve = done }))
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=carry-proposal-apply]').trigger('click')
+    await approve(w)
+    await w.setProps({ reloadKey: 1 })
+    await flushPromises()
+    expect(api.periodSummary).toHaveBeenCalledTimes(1)
+    const next = envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } }), 'narrow_vpp', 4)
+    api.currentDraft.mockResolvedValue(next)
+    resolve(next)
+    await flushPromises()
+    expect(toast.success).toHaveBeenCalledWith('nonprofitTaxJ6.proposals.applied {"count":1}')
+    expect(api.periodSummary).toHaveBeenCalledTimes(2)
+  })
+
   it('recommends restoring when the sources changed since the draft was captured', async () => {
     const changed = envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } }))
     changed.capabilities = { ...changed.capabilities, source_stale: true }
@@ -279,7 +302,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     // Koncept dostal otisk podkladů z přehledu období (bez druhého průchodu podkladů na serveru).
     expect(api.currentDraft).toHaveBeenCalledWith(1, 7, 'h')
     expect(w.get('[data-action=preview]').attributes('disabled')).toBeDefined()
-    await w.get('[data-test=source-stale-restore]').trigger('click')
+    await w.get('[data-action=restore]').trigger('click')
     expect(w.find('[data-test=restore-panel]').exists()).toBe(true)
     // Review FE5: přehled jiného období nebo návrat do záložky panel zavře.
     await w.setProps({ reloadKey: 1 })
@@ -288,18 +311,67 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
   })
 
   it('keeps the changed-sources state after a draft mutation whose response does not determine it', async () => {
+    const pinnedNow = status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } })
+    const changed = envelope(pinnedNow)
+    changed.capabilities = { ...changed.capabilities, source_stale: true, pending_proposals: 1 }
+    api.currentDraft.mockResolvedValue(changed)
+    api.proposals.mockResolvedValue({ draft: changed.draft, rows: [{ record_kind: 'decision', record_key: 'line:5', candidate_key: 'line:5',
+      reason: 'changed', payload: { title: 'business' }, detail: { row: null, title: 'business' }, created_revision: 3 }], after: null })
+    const resolved = envelope(pinnedNow, 'narrow_vpp', 4)
+    resolved.capabilities = { ...resolved.capabilities, source_stale: null, pending_proposals: 0 }
+    api.resolveProposals.mockResolvedValue(resolved)
+    const w = render()
+    await flushPromises()
+    await w.get('[data-test=carry-proposal-apply]').trigger('click')
+    await approve(w)
+    await flushPromises()
+    expect(w.find('[data-test=carry-proposals]').exists()).toBe(false)
+    expect(w.find('[data-test=source-stale]').exists()).toBe(true)
+    expect(w.get('[data-action=preview]').attributes('disabled')).toBeDefined()
+  })
+
+  it('offers a recommended restore once, as the main action, and the warnings are text only', async () => {
+    const changed = envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } }))
+    changed.capabilities = { ...changed.capabilities, source_stale: true }
+    api.currentDraft.mockResolvedValueOnce(envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } })))
+      .mockResolvedValueOnce(changed).mockResolvedValueOnce(envelope(status({ state: 'conflict', current, pinned: null }), 'broad_vpp'))
+    const w = render()
+    await flushPromises()
+    // Bez důvodu k obnově zůstává v nabídce „…“ a hlavní krok je náhled.
+    expect(w.get('[data-action=restore]').attributes('data-tier')).toBe('overflow')
+    expect(w.get('[data-action=preview]').attributes('data-tier')).toBe('primary')
+    for (const [reloadKey, box] of [[1, 'source-stale'], [2, 'legal-profile-status']] as const) {
+      await w.setProps({ reloadKey })
+      await flushPromises()
+      expect(w.get('[data-action=restore]').attributes('data-tier')).toBe('primary')
+      expect(w.get('[data-action=preview]').attributes('data-tier')).toBe('secondary')
+      expect(w.get(`[data-test=${box}]`).findAll('button')).toHaveLength(0)
+      expect(w.findAll('button').filter(button => button.text() === 'nonprofitTaxJ6.restore.open')).toHaveLength(1)
+    }
+  })
+
+  it('does not make a restore the server refuses the main action', async () => {
+    const pending = envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } }))
+    const allowed = { allowed: true, code: null, message: null }
+    const refused = { allowed: false, code: 'nonprofit_tax_draft_proposals_pending', message: 'Nevyřízené návrhy.' }
+    pending.capabilities = { ...pending.capabilities, source_stale: true,
+      actions: { open: allowed, restore: refused, reset: allowed, pin: refused, preview: refused, confirm: refused, resolve: allowed, group: refused } }
+    api.currentDraft.mockResolvedValue(pending)
+    const w = render()
+    await flushPromises()
+    expect(w.get('[data-action=restore]').attributes('data-tier')).toBe('secondary')
+    expect(w.get('[data-action=restore]').attributes('data-reason')).toBe('Nevyřízené návrhy.')
+  })
+
+  it('does not offer pinning the profile while the restore, which takes the revision over, is recommended', async () => {
     const outdated = envelope(status({ state: 'pinned_same_kind_outdated', current, pinned: { id: 30, revision_no: 1 }, pinnable: true }))
     outdated.capabilities = { ...outdated.capabilities, source_stale: true }
     api.currentDraft.mockResolvedValue(outdated)
-    const pinned = envelope(status({ state: 'pinned_current', current, pinned: { id: 31, revision_no: 2 } }), 'narrow_vpp', 4)
-    pinned.capabilities = { ...pinned.capabilities, source_stale: null }
-    api.pinLegalProfile.mockResolvedValue(pinned)
     const w = render()
     await flushPromises()
-    await w.get('[data-test=legal-profile-pin]').trigger('click')
-    await flushPromises()
-    expect(w.find('[data-test=source-stale]').exists()).toBe(true)
-    expect(w.get('[data-action=preview]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-test=legal-profile-pin]').exists()).toBe(false)
+    // Text nesmí radit k připnutí, které není v nabídce.
+    expect(w.get('[data-test=legal-profile-status]').text()).toContain('nonprofitTaxJ6.legalProfile.outdatedRestore {"pinned":1,"current":2}')
   })
 
   it('reports a failed restore through the workspace with the translated reason and drops the stale preview', async () => {
@@ -309,7 +381,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     api.restore.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_restore_plan_changed', message: 'Česká hláška serveru.' } } } })
     const w = render()
     await flushPromises()
-    await w.get('[data-test=legal-profile-restore]').trigger('click')
+    await w.get('[data-action=restore]').trigger('click')
     await w.get('[data-test=restore-preview]').trigger('click')
     await flushPromises()
     await w.get('[data-test=restore-apply]').trigger('click')
@@ -328,7 +400,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     api.restore.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
     const w = render()
     await flushPromises()
-    await w.get('[data-test=legal-profile-restore]').trigger('click')
+    await w.get('[data-action=restore]').trigger('click')
     await w.get('[data-test=restore-preview]').trigger('click')
     await flushPromises()
     await w.get('[data-test=restore-apply]').trigger('click')
@@ -345,7 +417,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     const w = render()
     await flushPromises()
     await w.get('[data-test=profile-kind]').setValue('svj')
-    await w.get('[data-test=legal-profile-restore]').trigger('click')
+    await w.get('[data-action=restore]').trigger('click')
     await w.get('[data-test=restore-preview]').trigger('click')
     await flushPromises()
     expect(w.find('[data-test=restore-apply]').exists()).toBe(true)
@@ -364,15 +436,15 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     // Ruční metoda: modul vyžaduje doložený druh organizace SVJ; formulář ho předvyplní jako server.
     expect((w.get('[data-test=profile-kind]').element as HTMLSelectElement).value).toBe('documented')
     expect((w.get('[data-test=entity-kind]').element as HTMLInputElement).value).toBe('svj')
-    expect(w.get('[data-test=legal-profile-restore]').attributes('disabled')).toBeUndefined()
+    expect(w.get('[data-action=restore]').attributes('disabled')).toBeUndefined()
     // Vědomě: „Začít znovu“ (v nabídce …, s potvrzením) použije stejnou doplněnou identitu jako obnova.
     expect(w.get('[data-action=reset]').attributes('disabled')).toBeUndefined()
     // Samotné postavení SVJ bez doloženého druhu organizace obnovu nepustí.
     await w.get('[data-test=profile-kind]').setValue('svj')
-    expect(w.get('[data-test=legal-profile-restore]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-action=restore]').attributes('disabled')).toBeDefined()
     await w.get('[data-test=profile-kind]').setValue('documented')
     await w.get('[data-test=entity-kind]').setValue('svj')
-    await w.get('[data-test=legal-profile-restore]').trigger('click')
+    await w.get('[data-action=restore]').trigger('click')
     await w.get('[data-test=restore-preview]').trigger('click')
     await flushPromises()
     expect(api.restorePreview).toHaveBeenCalledWith(1, 7, 11, { expected_revision: 3,
@@ -387,7 +459,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     const w = render()
     await flushPromises()
     expect((w.get('[data-test=entity-kind]').element as HTMLInputElement).value).toBe('non_vpp')
-    expect(w.get('[data-test=legal-profile-restore]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-action=restore]').attributes('disabled')).toBeDefined()
   })
 
   it('shows why the server refuses an action and disables opening a draft the server would refuse', async () => {
@@ -790,7 +862,7 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     api.restorePreview.mockImplementation(() => new Promise(() => {}))
     const w = render()
     await flushPromises()
-    await w.get('[data-test=legal-profile-restore]').trigger('click')
+    await w.get('[data-action=restore]').trigger('click')
     await w.get('[data-test=restore-preview]').trigger('click')
     await flushPromises()
     expect(w.get('[data-action=reset]').attributes('disabled')).toBeDefined()
@@ -841,10 +913,12 @@ describe('J6 workspace and the confirmed CIT legal profile', () => {
     const select = w.get('[data-test=entity-kind]')
     expect(select.element.tagName).toBe('SELECT')
     expect(select.findAll('option').map(o => o.attributes('value'))).toEqual(['', 'narrow_vpp', 'broad_vpp', 'non_vpp', 'svj'])
-    expect(w.get('[data-test=legal-profile-restore-reason]').text()).toBe('nonprofitTaxJ6.restore.needsSvj')
+    expect(w.get('[data-action=restore]').attributes('data-reason')).toBe('nonprofitTaxJ6.restore.needsSvj')
+    expect(w.get('[data-action=restore]').attributes('data-tier')).toBe('secondary')
     await select.setValue('svj')
-    expect(w.get('[data-test=legal-profile-restore]').attributes('disabled')).toBeUndefined()
-    expect(w.find('[data-test=legal-profile-restore-reason]').exists()).toBe(false)
+    expect(w.get('[data-action=restore]').attributes('disabled')).toBeUndefined()
+    expect(w.get('[data-action=restore]').attributes('data-reason')).toBeUndefined()
+    expect(w.get('[data-action=restore]').attributes('data-tier')).toBe('primary')
   })
 
   // bez konceptu i profilu se zapnutým modulem SVJ formulář předvyplní SVJ a jiné postavení nezaloží.

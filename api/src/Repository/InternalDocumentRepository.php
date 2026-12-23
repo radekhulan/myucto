@@ -61,6 +61,8 @@ final class InternalDocumentRepository
 
     /**
      * Odkazy deníku na interní doklady pro stránku zápisů - jeden dotaz na stránku.
+     * Vychází ze zápisů stránky a doklady dohledává celým klíčem indexu: `reversal_entry_id` je skoro
+     * vždy NULL a nad seznamem `IN` by optimalizátor podle statistik četl všechny doklady firmy.
      *
      * @param list<int> $entryIds
      * @return array<int, array{id:int, document_no:?string, status:string, role:string}>
@@ -71,13 +73,17 @@ final class InternalDocumentRepository
         if ($entryIds === []) return [];
         $in = implode(',', array_fill(0, count($entryIds), '?'));
         $stmt = $this->db->pdo()->prepare(
-            "SELECT journal_entry_id AS entry_id, id, document_no, status, 'posting' AS role
-               FROM internal_documents
-              WHERE supplier_id = ? AND journal_entry_id IN ({$in})
+            "SELECT e.id AS entry_id, d.id, d.document_no, d.status, 'posting' AS role
+               FROM journal_entries e FORCE INDEX (PRIMARY)
+               STRAIGHT_JOIN internal_documents d FORCE INDEX (uq_internal_document_entry)
+                  ON d.supplier_id = e.supplier_id AND d.journal_entry_id = e.id
+              WHERE e.supplier_id = ? AND e.id IN ({$in})
              UNION ALL
-             SELECT reversal_entry_id, id, document_no, status, 'reversal'
-               FROM internal_documents
-              WHERE supplier_id = ? AND reversal_entry_id IN ({$in})"
+             SELECT e.id, d.id, d.document_no, d.status, 'reversal'
+               FROM journal_entries e FORCE INDEX (PRIMARY)
+               STRAIGHT_JOIN internal_documents d FORCE INDEX (idx_internal_document_reversal)
+                  ON d.supplier_id = e.supplier_id AND d.reversal_entry_id = e.id
+              WHERE e.supplier_id = ? AND e.id IN ({$in})"
         );
         $stmt->execute([$supplierId, ...$entryIds, $supplierId, ...$entryIds]);
         $out = [];

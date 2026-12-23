@@ -7,6 +7,8 @@ namespace MyInvoice\Action\Accounting\Closing;
 use MyInvoice\Action\Accounting\AccountingActionSupport;
 use MyInvoice\Http\GuardsAccountingMode;
 use MyInvoice\Http\Json;
+use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\AccountingFrameworkRepository;
 use MyInvoice\Service\Accounting\AccountingFrameworkService;
@@ -625,6 +627,13 @@ final class ClosingAction
 
         try {
             $data = $this->closing->incomeTaxPreview($supplierId, $periodId);
+            // Důvod jde v odpovědi 200, ne přes Json::error: přeloží se stejně.
+            if (isset($data['suggested_unavailable']['message'])) {
+                $data['suggested_unavailable']['message'] = ErrorCatalog::lookup($data['suggested_unavailable']['message'], Locale::current());
+            }
+            if (isset($data['suggested_inputs']['problem']['message'])) {
+                $data['suggested_inputs']['problem']['message'] = ErrorCatalog::lookup($data['suggested_inputs']['problem']['message'], Locale::current());
+            }
         } catch (\Throwable $e) {
             return $this->mapError($response, $e, 'Náhled splatné daně selhal');
         }

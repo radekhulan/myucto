@@ -877,9 +877,13 @@ final class J6AuthoritativeCalculator
                 $facts = $decision['facts'] ?? [];
                 $gross = $facts['gross_interest_cents'] ?? null;
                 $withheld = $facts['withholding_cents'] ?? null;
-                if (!is_int($gross) || !is_int($withheld) || $gross - $withheld !== $amount
-                    || abs($withheld) > abs($gross) || $withheld * ($gross <=> 0) < 0) {
-                    NonprofitTaxRules::invalid('Čistý bankovní úrok musí souhlasit s doloženým hrubým úrokem a sraženou daní.', 'facts.gross_interest_cents');
+                // Obě částky platí za tento řádek: čistý úrok v jedné částce, nebo hrubý úrok a daň na samostatných řádcích.
+                if (!is_int($gross) || !is_int($withheld) || $gross - $withheld !== $amount) {
+                    NonprofitTaxRules::invalid('Částka řádku musí být hrubý úrok minus sražená daň na tomto řádku. Je-li daň na samostatném řádku, zadejte u úroku sraženou daň 0 a u řádku daně hrubý úrok 0.', 'facts.gross_interest_cents');
+                }
+                // Hrubý úrok 0 = řádek nese jen sraženou daň (záporný výnos), její storno je kladné.
+                if ($gross !== 0 && (abs($withheld) > abs($gross) || $withheld * ($gross <=> 0) < 0)) {
+                    NonprofitTaxRules::invalid('Sražená daň nesmí být vyšší než hrubý úrok a musí mít stejné znaménko. Je-li na řádku jen sražená daň, zadejte hrubý úrok 0.', 'facts.withholding_cents');
                 }
             }
             $row['deductible_cents'] = 0;

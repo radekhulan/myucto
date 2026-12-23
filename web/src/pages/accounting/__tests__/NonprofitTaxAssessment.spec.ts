@@ -350,7 +350,7 @@ describe('bounded nonprofit J6 assessment workspace', () => {
 
   it('saves a revenue decision without an expense field and displays the specific preview error', async () => {
     mocks.patchDecisions.mockResolvedValueOnce(envelope)
-    const message = 'Čistý bankovní úrok musí souhlasit s doloženým hrubým úrokem a sraženou daní.'
+    const message = 'Částka řádku musí být hrubý úrok minus sražená daň na tomto řádku. Je-li daň na samostatném řádku, zadejte u úroku sraženou daň 0 a u řádku daně hrubý úrok 0.'
     mocks.preview.mockRejectedValueOnce({ response: { data: { error: { code: 'nonprofit_tax_facts_incomplete', message } } } })
     const wrapper = render()
     await flushPromises()
