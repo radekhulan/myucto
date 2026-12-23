@@ -146,7 +146,7 @@ final class StockIssueService
      * k platbě, storno a faktury bez skladových položek.
      *
      * @param array<string,mixed> $invoice řádek faktury (id, supplier_id,
-     *   invoice_type, parent_invoice_id, issue_date, varsymbol)
+     *   invoice_type, parent_invoice_id, issue_date, varsymbol, is_simplified)
      */
     public function issueForInvoice(int $supplierId, array $invoice, ?int $userId = null): void
     {
@@ -214,7 +214,8 @@ final class StockIssueService
         ]);
 
         $number = trim((string) ($invoice['varsymbol'] ?? ''));
-        $description = 'Výdej k faktuře ' . ($number !== '' ? $number : ('#' . $invoiceId));
+        $document = (empty($invoice['is_simplified']) ? 'k faktuře ' : 'ke zjednodušenému daňovému dokladu ')
+            . ($number !== '' ? $number : ('#' . $invoiceId));
 
         // Řádky přes víc skladů → jedna výdejka per sklad (doklad má jeden sklad).
         $docDate = (string) (($invoice['tax_date'] ?? null) ?: $invoice['issue_date']);
@@ -226,7 +227,7 @@ final class StockIssueService
                     'origin'       => 'invoice',
                     'warehouse_id' => $warehouseId,
                     'doc_date'     => $docDate,
-                    'description'  => $description,
+                    'description'  => 'Výdej ' . $document,
                     'invoice_id'   => $invoiceId,
                     'lines'        => $lines,
                 ], $userId, false); // B10: deaktivovaná karta neblokuje výdej k FV
@@ -264,7 +265,7 @@ final class StockIssueService
                     'origin'       => 'invoice',
                     'warehouse_id' => $warehouseId,
                     'doc_date'     => $docDate,
-                    'description'  => 'Vratka k faktuře ' . ($number !== '' ? $number : ('#' . $invoiceId)),
+                    'description'  => 'Vratka ' . $document,
                     'invoice_id'   => $invoiceId,
                     'lines'        => $lines,
                 ], $userId, false);

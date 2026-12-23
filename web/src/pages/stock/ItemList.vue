@@ -4,7 +4,6 @@ import { ref, reactive, computed, onMounted, watch, onBeforeUnmount } from 'vue'
 import StockSearchMatchHint from '@/components/stock/StockSearchMatchHint.vue'
 import { indentedCategoryLabel } from '@/utils/categoryLabel'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
 import { stockApi, type StockItem, type StockItemType, type Warehouse, type StockItemAttributeFilter, type StockItemListFilters, type StockItemNeighborsOptions } from '@/api/stock'
 import { eshopApi, type Manufacturer, type Category, type Tag, type Attribute, type AttributeOption } from '@/api/eshop'
 import { clientsApi, type Client } from '@/api/clients'
@@ -12,6 +11,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { formatMoney, formatUnitPrice } from '@/composables/useFormat'
 import { useRowLink } from '@/composables/useRowLink'
+import { useListQuery } from '@/composables/useListQuery'
 import FilterBar, { type FilterChip } from '@/components/ui/FilterBar.vue'
 import SavedFiltersMenu from '@/components/ui/SavedFiltersMenu.vue'
 import ColumnPicker from '@/components/ui/ColumnPicker.vue'
@@ -36,7 +36,6 @@ const { t } = useI18n()
 const bulkT = (key: string, params?: Record<string, unknown>) => t(`stock.items.bulk.${key}`, params ?? {})
 const auth = useAuthStore()
 const toast = useToast()
-const route = useRoute()
 const navigate = useRowLink()
 
 const PER_PAGE = 50
@@ -267,6 +266,7 @@ function clearFilter(key: string) {
 
 async function load(reset = true) {
   if (auth.isClientRole || unmounted) return
+  if (reset) listQuery.sync()
   const version = ++requestVersion
   requestController?.abort()
   requestController = new AbortController()
@@ -413,6 +413,7 @@ function applyQueryToPage(q: Record<string, string>) {
   filters.q = q.q ?? ''
   applyFilters()
 }
+const listQuery = useListQuery(buildQuery, applyQueryToPage)
 
 const COLUMNS: ColumnDef[] = [
   { key: 'sku', labelKey: 'stock.items.col_sku', required: true, sortable: true },
@@ -542,7 +543,7 @@ function listGross(i: StockItem, net: string | null | undefined): number | null 
 onMounted(async () => {
   if (auth.isClientRole) return
   if (salePriceGrossPrimary.value) void codebooksApi.vatRates('CZ').then(rows => { vatRates.value = rows }).catch(() => undefined)
-  const hasDefault = Object.keys(route.query).length === 0 && await saved.applyDefaultIfAny()
+  const hasDefault = listQuery.restore() || await saved.applyDefaultIfAny()
   if (unmounted) return
   initialized = true
   if (!hasDefault) void load()

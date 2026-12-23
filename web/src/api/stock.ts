@@ -1049,7 +1049,8 @@ export interface StockCycleCount {
 export interface StockDocumentListFilters {
   doc_type?: StockDocType
   status?: StockDocStatus
-  origin?: StockDocOrigin
+  /** 'auto' = vše kromě ručně založených. */
+  origin?: StockDocOrigin | 'auto'
   q?: string
   from?: string
   to?: string

@@ -125,3 +125,29 @@ describe('DocumentList receipt import', () => {
     wrapper.unmount()
   })
 })
+
+describe('DocumentList filtry', () => {
+  it('oddělí ruční a automatické doklady a výběr drží v adrese', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    const origin = wrapper.get('select[title="stock.documents.filter_origin"]')
+    expect(origin.findAll('option').map(option => option.attributes('value'))).toEqual(
+      ['', 'manual', 'auto', 'invoice', 'credit_note', 'purchase_invoice', 'purchase_order', 'inventory', 'serial_assignment'])
+    await origin.setValue('auto')
+    await flushPromises()
+    expect(m.listDocuments).toHaveBeenLastCalledWith(expect.objectContaining({ origin: 'auto' }))
+    expect(m.route.query).toEqual({ origin: 'auto' })
+    wrapper.unmount()
+  })
+
+  it('po návratu z dokladu obnoví záložku, filtry i stránku', async () => {
+    m.listDocuments.mockResolvedValue({ items: [], total: 120, limit: 50 })
+    m.route.query = { type: 'issue', origin: 'manual', status: 'posted', warehouse_id: '3', q: 'SYN', page: '2' }
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(m.listDocuments).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      doc_type: 'issue', origin: 'manual', status: 'posted', warehouse_id: 3, q: 'SYN', offset: 50,
+    }))
+    wrapper.unmount()
+  })
+})

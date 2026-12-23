@@ -18611,6 +18611,7 @@
     },
     "origin": {
       "manual": "Manual",
+      "auto": "Automatic (not manual)",
       "invoice": "Issued invoice",
       "credit_note": "Credit note",
       "purchase_invoice": "Received invoice",
@@ -19141,6 +19142,7 @@
       "col_status": "Status",
       "filter_warehouse": "Warehouse",
       "filter_status": "Status",
+      "filter_origin": "Origin",
       "filter_q": "Search",
       "reset_filters": "Reset filters",
       "empty": "No stock document yet.",
