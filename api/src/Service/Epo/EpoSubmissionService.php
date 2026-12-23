@@ -51,6 +51,20 @@ final class EpoSubmissionService
         $environment = $this->client->environment();
         $annualFiling = new VatAnnualFilingGuard(new TaxSubmissionRepository($this->db));
         $pdo = $this->db->pdo();
+        $gate = new IncomeTaxSubmissionGate($this->db);
+        // Úplná kontrola patří před transakci: zamyká období a firmu, uvnitř by to šlo proti pořadí
+        // znovuotevření a její první obyčejné čtení by otevřelo pohled na starý stav přiznání.
+        $archived = (new TaxSubmissionRepository($this->db))->find($submissionId, $supplierId);
+        if ($archived === null) {
+            throw new EpoSubmissionException('not_found', 'Podání nebylo nalezeno.', 404);
+        }
+        try {
+            $gate->assertReady($supplierId, $archived);
+        } catch (\MyInvoice\Service\Tax\Return\TaxReturnException $e) {
+            throw new EpoSubmissionException($e->errorCode, $e->getMessage(), $e->httpStatus);
+        } catch (\PDOException $e) {
+            throw EpoSubmissionException::busy($e) ?? $e;
+        }
         $pdo->beginTransaction();
         try {
             $submission = $this->repo->lockSubmission($submissionId, $supplierId);
@@ -58,7 +72,7 @@ final class EpoSubmissionService
                 throw new EpoSubmissionException('not_found', 'Podání nebylo nalezeno.', 404);
             }
             try {
-                (new IncomeTaxSubmissionGate($this->db))->assertReady($supplierId, $submission);
+                $gate->assertStillCurrent($supplierId, $submission);
                 $annualFiling->assertCurrent($supplierId, $submission);
             } catch (\MyInvoice\Service\Tax\Return\TaxReturnException|PostingException $e) {
                 throw new EpoSubmissionException($e->errorCode, $e->getMessage(), $e->httpStatus);
@@ -154,7 +168,7 @@ final class EpoSubmissionService
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            throw $e;
+            throw EpoSubmissionException::busy($e) ?? $e;
         }
 
         try {
@@ -218,18 +232,12 @@ final class EpoSubmissionService
         } catch (EpoSubmissionException $e) {
             $this->repo->markAttemptFailed($attemptId, $e->errorCode, $e->getMessage(), null);
             throw $e;
-        } catch (\Throwable) {
-            $this->repo->markAttemptFailed(
-                $attemptId,
-                'handoff_failed',
-                'Předání do EPO se nepodařilo.',
-                null,
-            );
-            throw new EpoSubmissionException(
-                'handoff_failed',
-                'Předání do EPO se nepodařilo.',
-                500,
-            );
+        } catch (\Throwable $e) {
+            // Předání samo nic nepodává a odkaz uživatel nedostal, takže souběh jde bezpečně zopakovat.
+            $error = EpoSubmissionException::busy($e)
+                ?? new EpoSubmissionException('handoff_failed', 'Předání do EPO se nepodařilo.', 500);
+            $this->repo->markAttemptFailed($attemptId, $error->errorCode, $error->getMessage(), null);
+            throw $error;
         }
     }
 }

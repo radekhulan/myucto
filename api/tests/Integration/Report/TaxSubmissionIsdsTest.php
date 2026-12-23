@@ -335,6 +335,10 @@ final class TaxSubmissionIsdsTest extends TestCase
         );
         self::assertSame('passed', $archived['validation_status'], implode("\n", $archived['validation_errors']));
         $submissionId = (int) $archived['submission_id'];
+        $returns = new \MyInvoice\Repository\TaxReturnRepository($this->db);
+        $row = $returns->create($this->supplierId, 2026, 'po', [], null);
+        $snapshotId = $returns->createSnapshot((int) $row['id'], $this->supplierId, [], [], $xml, 'passed', [], $this->userId);
+        $returns->finalize($this->supplierId, 2026, 'po', [], 1, snapshotId: $snapshotId);
 
         $queued = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId);
         $artifact = $this->container->get(SubmissionArtifactResolver::class)
@@ -347,6 +351,11 @@ final class TaxSubmissionIsdsTest extends TestCase
         self::assertSame($xml, $artifact['bytes']);
         $this->container->get(SubmissionArtifactValidator::class)
             ->assertTransportAuthority('tax_submission', $artifact, 'production', 'DPPDP9');
+
+        // Zabraná zpráva nesmí zablokovat sama sebe jako „právě odesílanou".
+        $sent = $this->sender->confirmAndSend($this->supplierId, $queued['outbox_id'], $this->userId, $this->context());
+        self::assertTrue($sent['dispatched'], (string) ($sent['row']['last_error_message'] ?? ''));
+        self::assertCount(1, $this->transport->sentMessages);
     }
 
     private function vatReturn(): int

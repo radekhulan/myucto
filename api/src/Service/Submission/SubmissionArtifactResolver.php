@@ -25,4 +25,19 @@ interface SubmissionArtifactResolver
      *         null = artefakt už neexistuje
      */
     public function resolve(int $supplierId, string $artifactKind, int $artifactId): ?array;
+
+    /**
+     * Tytéž bajty pro zápis toho, co už odešlo, a pro stažení z fronty: BEZ kontroly, zda se podklad
+     * ještě smí odeslat. K odeslání používej výhradně {@see resolve()}.
+     *
+     * @return array{filename:string,mime:string,bytes:string}|null null = artefakt už neexistuje
+     */
+    public function resolveForRecord(int $supplierId, string $artifactKind, int $artifactId): ?array;
+
+    /**
+     * Krátké zopakování kontroly těsně před síťovým voláním. Zámky končí s návratem, přes síť se nedrží.
+     *
+     * @throws Channel\SubmissionChannelException podklad se od {@see resolve()} změnil a odejít nesmí
+     */
+    public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId): void;
 }

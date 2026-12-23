@@ -481,6 +481,13 @@ final class DeliveryFictionAndDefectNoticeTest extends TestCase
 
                 return ['filename' => 'podani.xml', 'mime' => 'application/xml', 'bytes' => '<neco/>'];
             }
+
+            public function resolveForRecord(int $supplierId, string $artifactKind, int $artifactId): ?array
+            {
+                return $this->resolve($supplierId, $artifactKind, $artifactId);
+            }
+
+            public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId): void {}
         };
     }
 

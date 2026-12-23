@@ -1,0 +1,168 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MyInvoice\Tests\Integration\Tax;
+
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use MyInvoice\Bootstrap;
+use MyInvoice\Infrastructure\Config\Config;
+use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\EpoDirectSubmissionRepository;
+use MyInvoice\Repository\TaxReturnRepository;
+use MyInvoice\Repository\TaxSubmissionEpoRepository;
+use MyInvoice\Repository\TaxSubmissionRepository;
+use MyInvoice\Service\Epo\EpoClient;
+use MyInvoice\Service\Epo\EpoDirectClient;
+use MyInvoice\Service\Epo\EpoDirectSubmissionService;
+use MyInvoice\Service\Epo\EpoSigningCredentialService;
+use MyInvoice\Service\Epo\EpoSubmissionException;
+use MyInvoice\Service\Epo\EpoSubmissionService;
+use MyInvoice\Service\Epo\TaxSubmissionDocumentService;
+use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Přiznání se změní druhým spojením mezi kontrolou a zabráním pokusu. Data jsou potvrzená, aby je
+ * druhé spojení vidělo, a uklízí se adresně. Finální přiznání je bez snímku, jako po převodu.
+ */
+final class IncomeTaxSubmissionRaceTest extends TestCase
+{
+    private const YEAR = 2019;
+
+    private Connection $db;
+    private PDO $other;
+    private int $supplierId;
+    private int $userId;
+    /** @var list<int> */
+    private array $ids = [];
+
+    protected function setUp(): void
+    {
+        $container = Bootstrap::buildContainer();
+        $this->db = $container->get(Connection::class);
+        $pdo = $this->db->pdo();
+        self::assertStringEndsWith('_test', (string) $pdo->query('SELECT DATABASE()')->fetchColumn());
+        self::assertFalse($pdo->inTransaction());
+        $config = $container->get(Config::class);
+        $this->other = new PDO(
+            sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $config->get('db.host', '127.0.0.1'), (int) $config->get('db.port', 3306), $config->get('db.name')),
+            $config->get('db.user'), $config->get('db.pass', ''), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
+        );
+        $this->supplierId = (int) $pdo->query('SELECT id FROM supplier ORDER BY id LIMIT 1')->fetchColumn();
+        $this->userId = (int) $pdo->query('SELECT id FROM users ORDER BY id LIMIT 1')->fetchColumn();
+        $this->cleanReturn();
+        $returns = new TaxReturnRepository($this->db);
+        $returns->create($this->supplierId, self::YEAR, 'fo', [], $this->userId);
+        self::assertNotNull($returns->finalize($this->supplierId, self::YEAR, 'fo', [], 1));
+        $returns->setLastSubmission($this->supplierId, self::YEAR, 'fo', $this->archive());
+    }
+
+    protected function tearDown(): void
+    {
+        if (!isset($this->other)) {
+            return;
+        }
+        if ($this->db->pdo()->inTransaction()) {
+            $this->db->pdo()->rollBack();
+        }
+        $this->cleanReturn();
+        foreach ($this->ids as $id) {
+            $this->db->pdo()->prepare('DELETE FROM tax_submission_attempts WHERE tax_submission_id = ?')->execute([$id]);
+            $this->db->pdo()->prepare('DELETE FROM tax_submissions WHERE id = ?')->execute([$id]);
+        }
+    }
+
+    public static function changes(): array
+    {
+        return [
+            'předání, znovuotevření' => ['handoff', 'reopen', 'income_tax_filing_not_current'],
+            'předání, totéž XML z jiného řádku' => ['handoff', 'twin', 'submission_outcome_unresolved'],
+            'předání, souběh zámků' => ['handoff', 'lock', 'tax_return_busy'],
+            'přímé podání, znovuotevření' => ['direct', 'reopen', 'income_tax_filing_not_current'],
+            'přímé podání, totéž XML z jiného řádku' => ['direct', 'twin', 'submission_outcome_unresolved'],
+            'přímé podání, souběh zámků' => ['direct', 'lock', 'tax_return_busy'],
+        ];
+    }
+
+    #[DataProvider('changes')]
+    public function testChangeAfterTheFirstCheckStopsTheDispatch(string $channel, string $change, string $code): void
+    {
+        $id = $this->ids[0];
+        $twin = $this->archive();
+        $real = new TaxSubmissionEpoRepository($this->db);
+        $repo = $this->createStub(TaxSubmissionEpoRepository::class);
+        $repo->method('activeIsdsDispatch')->willReturn(null);
+        $repo->method('lockSubmission')->willReturnCallback(function (int $submissionId, int $supplierId) use ($real, $change, $twin): ?array {
+            match ($change) {
+                'reopen' => $this->other->prepare("UPDATE income_tax_returns SET status = 'draft' WHERE supplier_id = ? AND year = ? AND taxpayer_type = 'fo'")
+                    ->execute([$this->supplierId, self::YEAR]),
+                'twin' => $this->other->prepare("INSERT INTO tax_submission_attempts (supplier_id, tax_submission_id, idempotency_key, request_sha256, channel, status, epo_environment)
+                    SELECT supplier_id, id, 'f15-race', xml_sha256, 'epo_direct', 'submitting', 'production' FROM tax_submissions WHERE id = ?")->execute([$twin]),
+                'lock' => $this->holdReturn(),
+            };
+            return $real->lockSubmission($submissionId, $supplierId);
+        });
+
+        try {
+            $channel === 'handoff' ? $this->handoff($repo, $id) : $this->direct($repo, $id);
+            self::fail('Zastaralé nebo dvojí podání nesmí odejít.');
+        } catch (EpoSubmissionException $e) {
+            self::assertSame($code, $e->errorCode);
+            self::assertSame(409, $e->httpStatus);
+        } finally {
+            if ($this->other->inTransaction()) {
+                $this->other->rollBack();
+            }
+        }
+        self::assertFalse($this->db->pdo()->inTransaction());
+        self::assertSame([], $real->attempts($id, $this->supplierId));
+    }
+
+    private function holdReturn(): void
+    {
+        $this->db->pdo()->exec('SET SESSION innodb_lock_wait_timeout = 1');
+        $this->other->beginTransaction();
+        $this->other->prepare("SELECT id FROM income_tax_returns WHERE supplier_id = ? AND year = ? AND taxpayer_type = 'fo' FOR UPDATE")
+            ->execute([$this->supplierId, self::YEAR]);
+    }
+
+    private function handoff(TaxSubmissionEpoRepository $repo, int $id): void
+    {
+        // Prázdná fronta odpovědí: jakýkoli pokus o síť test shodí.
+        (new EpoSubmissionService($this->db, $repo, $this->createStub(TaxSubmissionDocumentService::class),
+            new EpoClient(new Client(['handler' => HandlerStack::create(new MockHandler([]))]))))->createHandoff($id, $this->supplierId, $this->userId);
+    }
+
+    private function direct(TaxSubmissionEpoRepository $repo, int $id): void
+    {
+        $submission = (new TaxSubmissionRepository($this->db))->find($id, $this->supplierId);
+        $attempts = $this->createMock(EpoDirectSubmissionRepository::class);
+        $attempts->method('findAttempt')->willReturn(['status' => 'test_passed', 'requested_by' => $this->userId,
+            'epo_environment' => 'production', 'request_sha256' => $submission['xml_sha256'], 'signing_credential_id' => 1]);
+        $attempts->expects(self::never())->method('claimTestPassedAttempt');
+        $client = new EpoDirectClient(new Client(['handler' => HandlerStack::create(new MockHandler([]))]), 'production');
+        $service = (new \ReflectionClass(EpoDirectSubmissionService::class))->newInstanceWithoutConstructor();
+        foreach (['db' => $this->db, 'submissions' => new TaxSubmissionRepository($this->db), 'epo' => $repo, 'direct' => $attempts,
+            'credentials' => $this->createStub(EpoSigningCredentialService::class), 'client' => $client] as $name => $value) {
+            (new \ReflectionProperty($service, $name))->setValue($service, $value);
+        }
+        $service->submit($id, $this->supplierId, $this->userId, 1);
+    }
+
+    private function archive(): int
+    {
+        return $this->ids[] = (new TaxSubmissionRepository($this->db))->archive($this->supplierId, 'dpfdp7', self::YEAR, null, null,
+            '<Pisemnost><DPFDP7><VetaD dap_typ="B" rok="2019"/></DPFDP7></Pisemnost>', [], 'passed', [], $this->userId);
+    }
+
+    private function cleanReturn(): void
+    {
+        $this->db->pdo()->exec('SET SESSION innodb_lock_wait_timeout = DEFAULT');
+        $this->db->pdo()->prepare("DELETE FROM income_tax_returns WHERE supplier_id = ? AND year = ? AND taxpayer_type = 'fo'")
+            ->execute([$this->supplierId, self::YEAR]);
+    }
+}

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Submission;
 
+use MyInvoice\Action\Tax\Return\TaxReturnBusyResponse;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\Submission\SubmissionOutboxAttemptRepository;
 use MyInvoice\Repository\Submission\SubmissionOutboxRepository;
 use MyInvoice\Support\PeriodFilter;
@@ -206,7 +208,14 @@ final readonly class SubmissionOutboxService
         // `claimForSending` má v UPDATE podmínku `dispatch_state = 'ready'`,
         // takže uspěje právě jednou. Druhý požadavek dostane null a odejde
         // s aktuálním stavem — bez druhého podání u úřadu.
-        $claimed = $this->outbox->claimForSending($supplierId, $id, $userId, $context->verifiedBoxId);
+        try {
+            if ((string) $row['dispatch_state'] === DispatchState::Ready->value) {
+                $this->assertNotBusy($supplierId, $row);
+            }
+            $claimed = $this->outbox->claimForSending($supplierId, $id, $userId, $context->verifiedBoxId);
+        } catch (\PDOException $e) {
+            throw self::busy($e) ?? $e;
+        }
         if ($claimed === null) {
             $current = $this->outbox->find($supplierId, $id);
             if ($current === null) {
@@ -288,6 +297,16 @@ final readonly class SubmissionOutboxService
             ];
         }
         $claimed = $gate;
+
+        // Ověření schránky příjemce je síťové volání, podklad se mohl mezitím změnit.
+        try {
+            $this->artifacts->assertStillDispatchable($supplierId, (string) $claimed['artifact_kind'], (int) $claimed['artifact_id']);
+        } catch (SubmissionChannelException $e) {
+            return [
+                'row' => $this->outbox->markFailed($supplierId, $id, $e->errorCode, $e->getMessage(), (int) $claimed['row_version']),
+                'dispatched' => false,
+            ];
+        }
 
         $attemptNo = $this->attempts->nextAttemptNo($supplierId, $id);
         // Pokus se zakládá PŘED voláním kanálu — jinak by přerušené volání
@@ -530,6 +549,12 @@ final readonly class SubmissionOutboxService
             );
         }
 
+        // Podklad se čte PŘED zabráním řádku: kdyby čtení selhalo až po něm, zpráva by uvázla v `sending`
+        // bez ID, dohledání by ji označilo za neodeslanou a navedlo k druhému podání.
+        $artifact = $row['artifact_validation_status'] === null
+            ? $this->artifacts->resolveForRecord($supplierId, (string) $row['artifact_kind'], (int) $row['artifact_id'])
+            : null;
+
         if ($state === DispatchState::Ready->value) {
             // `dispatch_mode` smí trigger změnit jen dokud je řádek `ready`,
             // takže přepnutí a zabrání musí být jeden UPDATE.
@@ -544,7 +569,7 @@ final readonly class SubmissionOutboxService
             $row = $claimed;
         }
 
-        $validation = $this->runValidationWithoutVeto($supplierId, $id, $row);
+        $validation = $this->runValidationWithoutVeto($supplierId, $id, $row, $artifact);
         $row = $validation['row'];
 
         $updated = $this->outbox->markSentManually(
@@ -991,7 +1016,7 @@ final readonly class SubmissionOutboxService
         if ($row === null) {
             throw new SubmissionChannelException('submission_not_found', 'Podání ve frontě není.', 404);
         }
-        $artifact = $this->artifacts->resolve(
+        $artifact = $this->artifacts->resolveForRecord(
             $supplierId,
             (string) $row['artifact_kind'],
             (int) $row['artifact_id'],
@@ -1102,6 +1127,31 @@ final readonly class SubmissionOutboxService
     }
 
     /**
+     * Souběh zámků nad přiznáním zjisti dřív, než se řádek zabere: ze `sending` už zpět do `ready` nejde
+     * a přechodná kolize by zprávu natrvalo uzavřela. Skutečné odmítnutí podkladu nechává až na kontrole
+     * po zabrání, která ho k podání zapíše.
+     *
+     * @param array<string,mixed> $row
+     */
+    private function assertNotBusy(int $supplierId, array $row): void
+    {
+        try {
+            $this->artifacts->resolve($supplierId, (string) $row['artifact_kind'], (int) $row['artifact_id']);
+        } catch (SubmissionChannelException $e) {
+            if ($e->errorCode === TaxReturnBusyResponse::CODE) {
+                throw $e;
+            }
+        }
+    }
+
+    private static function busy(\Throwable $failure): ?SubmissionChannelException
+    {
+        return TransactionFailure::lockConflict($failure)
+            ? new SubmissionChannelException(TaxReturnBusyResponse::CODE, TaxReturnBusyResponse::MESSAGE, 409, $failure)
+            : null;
+    }
+
+    /**
      * XSD kontrola u podání, které už odešlo mimo aplikaci.
      *
      * Kontrola proběhne vždy, ale nic nezastaví — zpráva je pryč. Když už
@@ -1114,9 +1164,10 @@ final readonly class SubmissionOutboxService
      * jako „zkontrolováno a v pořádku".
      *
      * @param array<string,mixed> $row
+     * @param array{filename:string,mime:string,bytes:string}|null $artifact
      * @return array{row:array<string,mixed>,status:string,checked:bool,errors:list<string>}
      */
-    private function runValidationWithoutVeto(int $supplierId, int $id, array $row): array
+    private function runValidationWithoutVeto(int $supplierId, int $id, array $row, ?array $artifact): array
     {
         if ($row['artifact_validation_status'] !== null) {
             return [
@@ -1127,7 +1178,6 @@ final readonly class SubmissionOutboxService
             ];
         }
 
-        $artifact = $this->artifacts->resolve($supplierId, (string) $row['artifact_kind'], (int) $row['artifact_id']);
         if ($artifact === null) {
             $this->logger->warning('Manually dispatched submission has no artifact to validate', [
                 'supplier_id' => $supplierId,

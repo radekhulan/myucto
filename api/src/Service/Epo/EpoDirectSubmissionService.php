@@ -237,6 +237,10 @@ final class EpoDirectSubmissionService
         $pdo = $this->db->pdo();
         $pdo->beginTransaction();
         try {
+            // Mezi kontrolou výš a zabráním pokusu mohl někdo přiznání znovu otevřít. První čtení transakce
+            // musí zamykat, jinak by kontrola viděla starý stav.
+            $this->epo->lockSubmission($submissionId, $supplierId);
+            (new IncomeTaxSubmissionGate($this->db))->assertStillCurrent($supplierId, $submission);
             $superseded = $supersedeHandoff
                 ? $this->direct->cancelOpenAssistedAttempts($submissionId, $supplierId, $environment)
                 : [];
@@ -253,7 +257,9 @@ final class EpoDirectSubmissionService
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            throw $e;
+            throw $e instanceof \MyInvoice\Service\Tax\Return\TaxReturnException
+                ? new EpoSubmissionException($e->errorCode, $e->getMessage(), $e->httpStatus)
+                : (EpoSubmissionException::busy($e) ?? $e);
         }
         if (!$claimed) {
             throw new EpoSubmissionException(
@@ -1658,6 +1664,8 @@ final class EpoDirectSubmissionService
                 (new VatAnnualFilingGuard($this->submissions))->assertCurrent($supplierId, $submission);
             } catch (\MyInvoice\Service\Tax\Return\TaxReturnException|PostingException $e) {
                 throw new EpoSubmissionException($e->errorCode, $e->getMessage(), $e->httpStatus);
+            } catch (\PDOException $e) {
+                throw EpoSubmissionException::busy($e) ?? $e;
             }
         }
         if (in_array($formCode, self::MOSS_OSS_FORMS, true)) {

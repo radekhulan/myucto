@@ -339,6 +339,13 @@ final class SubmissionOutboxDeletionTest extends TestCase
                     'bytes' => '<?xml version="1.0"?><podani/>',
                 ];
             }
+
+            public function resolveForRecord(int $supplierId, string $artifactKind, int $artifactId): ?array
+            {
+                return $this->resolve($supplierId, $artifactKind, $artifactId);
+            }
+
+            public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId): void {}
         };
     }
 

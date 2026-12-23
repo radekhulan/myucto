@@ -64,9 +64,10 @@ final class AccountingDecreeService
         return $decree;
     }
 
-    public function assertDppoSubmissionSupported(int $supplierId, array $submission, bool $requireCurrent = false): void
+    /** @return ?string vyhláška platná pro období v XML, null u jiného formuláře */
+    public function assertDppoSubmissionSupported(int $supplierId, array $submission, bool $requireCurrent = false): ?string
     {
-        $this->assertDppoArtifactSupported($supplierId, $submission, Dppo504CapabilityService::SUBMIT, $requireCurrent);
+        return $this->assertDppoArtifactSupported($supplierId, $submission, Dppo504CapabilityService::SUBMIT, $requireCurrent);
     }
 
     public function assertDppoExportSupported(int $supplierId, array $submission, bool $requireCurrent = false): void
@@ -74,10 +75,10 @@ final class AccountingDecreeService
         $this->assertDppoArtifactSupported($supplierId, $submission, Dppo504CapabilityService::EXPORT_XML, $requireCurrent);
     }
 
-    private function assertDppoArtifactSupported(int $supplierId, array $submission, string $operation, bool $requireCurrent): void
+    private function assertDppoArtifactSupported(int $supplierId, array $submission, string $operation, bool $requireCurrent): ?string
     {
         if (!in_array(strtolower((string) ($submission['form_code'] ?? '')), ['dppdp9', 'dppd10'], true)) {
-            return;
+            return null;
         }
         $submitting = $operation === Dppo504CapabilityService::SUBMIT;
         $dom = \MyInvoice\Service\Xml\SafeXmlLoader::tryLoad((string) ($submission['xml_content'] ?? ''));
@@ -113,7 +114,7 @@ final class AccountingDecreeService
                     }
                     (new NonprofitDppoFilingGate($this->db))->submission($supplierId, $submission, $requireCurrent);
                 }
-                return;
+                return $decree;
             }
             if ($declaredDecree === '504') {
                 throw new TaxReturnException('nonprofit_dppo_period_required', 'DPPO 504 vyžaduje platný skutečný interval účetního období.', 422);
@@ -122,7 +123,7 @@ final class AccountingDecreeService
         if ($submitting) {
             throw new TaxReturnException('dppo_form_period_required', 'Pro odeslání DPPO je nutná platná hlavička XML se začátkem a koncem zdaňovacího období.', 422);
         }
-        $this->assertDppoSupported($supplierId, (int) $submission['period_year'], $operation);
+        return $this->assertDppoSupported($supplierId, (int) $submission['period_year'], $operation);
     }
 
     private function assert504Capability(int $supplierId, string $operation, string $startsOn, string $endsOn, string $returnType): void

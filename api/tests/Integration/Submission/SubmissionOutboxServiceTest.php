@@ -20,6 +20,7 @@ use MyInvoice\Service\Submission\Channel\Epo\EpoChannel;
 use MyInvoice\Service\Submission\Channel\Isds\IsdsChannel;
 use MyInvoice\Service\Submission\SubmissionArtifactResolver;
 use MyInvoice\Service\Submission\SubmissionArtifactValidator;
+use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
 use MyInvoice\Service\Submission\SubmissionChannelRegistry;
 use MyInvoice\Service\Submission\SubmissionOutboxService;
 use MyInvoice\Service\Validation\XmlSchemaValidator;
@@ -367,6 +368,36 @@ final class SubmissionOutboxServiceTest extends TestCase
         self::assertSame('artifact_changed', $result['row']['last_error_code']);
     }
 
+    /** Ověření schránky je síťové volání: podklad změněný během něj neodejde a nezanechá pokus. */
+    public function testArtifactRejectedRightBeforeTheNetworkIsNotSent(): void
+    {
+        $id = (int) $this->enqueue()['row']['id'];
+        $this->artifactErrors['dispatch'] = 'income_tax_filing_not_current';
+        $result = $this->service->confirmAndSend($this->supplierId, $id, $this->userId, $this->context());
+        self::assertFalse($result['dispatched']);
+        self::assertSame('failed', $result['row']['dispatch_state']);
+        self::assertSame('income_tax_filing_not_current', $result['row']['last_error_code']);
+        self::assertSame([], $this->transport->sentMessages);
+        $attempts = $this->db->pdo()->prepare('SELECT COUNT(*) FROM submission_outbox_attempts WHERE outbox_id = ?');
+        $attempts->execute([$id]);
+        self::assertSame(0, (int) $attempts->fetchColumn());
+    }
+
+    /** Přechodný souběh nesmí zprávu uzavřít: ze `sending` se do `ready` vrátit nedá. */
+    public function testLockConflictBeforeClaimKeepsTheMessageReady(): void
+    {
+        $id = (int) $this->enqueue()['row']['id'];
+        $this->artifactErrors['resolve'] = 'tax_return_busy';
+        try {
+            $this->service->confirmAndSend($this->supplierId, $id, $this->userId, $this->context());
+            self::fail('Souběh musí skončit chybou k zopakování.');
+        } catch (SubmissionChannelException $e) {
+            self::assertSame(409, $e->httpStatus);
+        }
+        $this->artifactErrors = [];
+        self::assertTrue($this->service->confirmAndSend($this->supplierId, $id, $this->userId, $this->context())['dispatched']);
+    }
+
     /**
      * Dávkové odeslání v jedné relaci Mobilního klíče: víc podání se pošle
      * po jednom a pád jednoho nesmí zastavit ani schovat ostatní.
@@ -404,6 +435,8 @@ final class SubmissionOutboxServiceTest extends TestCase
     // ───────────────────────── pomocné ─────────────────────────
 
     private string $artifactBytes = '<neco/>';
+    /** @var array<string,string> */
+    private array $artifactErrors = [];
 
     /** @return array{row:array<string,mixed>,created:bool} */
     private function enqueue(string $agenda = 'HOZ'): array
@@ -433,13 +466,32 @@ final class SubmissionOutboxServiceTest extends TestCase
 
             public function resolve(int $supplierId, string $artifactKind, int $artifactId): ?array
             {
+                $this->test->assertArtifactAllowed('resolve');
+
                 return [
                     'filename' => 'podani.xml',
                     'mime' => 'application/xml',
                     'bytes' => $this->test->currentArtifactBytes(),
                 ];
             }
+
+            public function resolveForRecord(int $supplierId, string $artifactKind, int $artifactId): ?array
+            {
+                return $this->resolve($supplierId, $artifactKind, $artifactId);
+            }
+
+            public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId): void
+            {
+                $this->test->assertArtifactAllowed('dispatch');
+            }
         };
+    }
+
+    public function assertArtifactAllowed(string $step): void
+    {
+        if (($this->artifactErrors[$step] ?? null) !== null) {
+            throw new SubmissionChannelException($this->artifactErrors[$step], 'Podklad nesmí odejít.', 409);
+        }
     }
 
     public function currentArtifactBytes(): string

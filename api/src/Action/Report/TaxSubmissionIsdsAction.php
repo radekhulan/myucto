@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Action\Report;
 
+use MyInvoice\Action\Tax\Return\TaxReturnBusyResponse;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Middleware\AuthMiddleware;
@@ -100,6 +101,8 @@ final class TaxSubmissionIsdsAction
             $result = $this->service->enqueue($supplierId, $id, $this->userId($request));
         } catch (SubmissionChannelException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        } catch (\PDOException $e) {
+            return TaxReturnBusyResponse::from($response, $e) ?? throw $e;
         } catch (\DomainException $e) {
             return Json::error($response, 'submission_conflict', $e->getMessage(), 409);
         }
