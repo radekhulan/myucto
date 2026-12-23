@@ -18,7 +18,7 @@ vi.mock('../J6SourceGroups.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return { default: defineComponent({
     name: 'GroupsStub', props: ['draft', 'capabilities', 'editable', 'busy', 'reloadToken', 'resolvable', 'restoreDisabled', 'restoreReason'],
-    emits: ['changed', 'failed', 'running', 'show-rows', 'resolve'],
+    emits: ['changed', 'failed', 'running', 'show-rows', 'resolve', 'declare-activity'],
     setup: props => () => h('div', { 'data-test': 'groups-stub', 'data-token': props.reloadToken, 'data-revision': (props.draft as { revision_no: number }).revision_no }),
   }) }
 })
@@ -187,5 +187,13 @@ describe('J6 workspace source groups', () => {
     const w = render()
     const stub = await groupsMode(w)
     expect(stub.props('resolvable')).toContain('sourceIncomplete')
+  })
+
+  it('opens the activities to document the activity type of a refused group', async () => {
+    const w = render()
+    const stub = await groupsMode(w)
+    stub.vm.$emit('declare-activity')
+    await flushPromises()
+    expect(w.get('[data-test=tab-activities]').attributes('aria-selected')).toBe('true')
   })
 })

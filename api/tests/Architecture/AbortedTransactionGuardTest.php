@@ -72,6 +72,8 @@ final class AbortedTransactionGuardTest extends TestCase
             => 'ROLLBACK TO jen po úspěchu nebo PostingException; jiná chyba (i 1020/1213) z metody vyletí bez něj.',
         'Action/Bank/BankPaymentCandidatesAction.php::{closure}'
             => 'Náhled v savepointu: ROLLBACK TO jen v běžném toku, chyba vyletí bez něj.',
+        'Service/Accounting/Dimension/DimensionService.php::documentedPayments'
+            => 'Zkušební dopočet v savepointu: ROLLBACK TO jen v běžném toku, chyba vyletí bez něj.',
     ];
 
     public function testBroadCatchInOpenTransactionRethrowsOrAsksTransactionFailure(): void

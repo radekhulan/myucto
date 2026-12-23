@@ -6,6 +6,7 @@ import { useRoute, RouterLink, type RouteLocationRaw } from 'vue-router'
 import { accountingApi, postingErrorI18nKey, type ChartAccount } from '@/api/accounting'
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
 import { PENDING_RESULT_CODE } from '@/utils/resultDecisionLink'
+import { useReturnRefresh } from '@/composables/useReturnRefresh'
 import {
   closingApi,
   type ClosingState,
@@ -165,6 +166,8 @@ onMounted(async () => {
 })
 
 onActivated(() => { if (state.value?.stock_method === 'A') void load() })
+// Důvod, proč návrh daně nejde spočítat, se opravuje na jiné stránce: po návratu už nemusí platit.
+useReturnRefresh(() => { if (!busy.value && incomeTaxPreview.value?.suggested_unavailable) void loadIncomeTax(true, true) })
 
 function handleApiError(e: any) {
   const status = e?.response?.status
@@ -766,6 +769,8 @@ function runProvisions() {
 
 // ── D11: splatná daň z příjmů (591/341) ────────────────────────────────────
 const incomeTaxPreview = ref<IncomeTaxPreview | null>(null)
+/** Důvody, které řeší oprava podkladů nebo (nové) potvrzení daňového posouzení; u ostatních `nonprofit_*` by taková rada nepomohla. */
+const assessmentHintCodes = ['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_assessment_required', 'nonprofit_dppo_j6_receipt_invalid']
 const incomeTaxAmount = ref<number | null>(null)
 const incomeTaxActivity = ref<'main' | 'economic' | null>(null)
 const incomeTaxReturnRoute = (year: number) => ({ name: 'reports-income-tax', query: { year: String(year), type: 'po', tab: 'upravy' } })
@@ -791,9 +796,17 @@ async function onResultDecisionUpdated() {
   if (incomeTaxPreview.value) await loadIncomeTax(true)
 }
 
-async function loadIncomeTax(preserveEdits = false) {
+let incomeTaxRequest = 0
+let incomeTaxLoading = 0
+/** `background` = obnova bez akce uživatele: chybu nehlásí, platí dál poslední načtený návrh. */
+async function loadIncomeTax(preserveEdits = false, background = false) {
+  // Načtení vyvolané uživatelem obnova na pozadí nesmí zneplatnit.
+  if (background && incomeTaxLoading > 0) return
+  const request = ++incomeTaxRequest
+  incomeTaxLoading++
   try {
     const p = await closingApi.incomeTaxPreview(periodId)
+    if (request !== incomeTaxRequest) return
     const previous = incomeTaxPreview.value
     if (!preserveEdits || incomeTaxAmount.value === (previous?.existing_amount ?? previous?.suggested_amount ?? null)) {
       incomeTaxAmount.value = p.existing_amount ?? p.suggested_amount ?? null
@@ -803,7 +816,9 @@ async function loadIncomeTax(preserveEdits = false) {
     }
     incomeTaxPreview.value = p
   } catch (e: any) {
-    handleApiError(e)
+    if (!background && request === incomeTaxRequest) handleApiError(e)
+  } finally {
+    incomeTaxLoading--
   }
 }
 
@@ -1928,7 +1943,7 @@ const canOpenNextStage = computed(() => ['closed', 'reviewed', 'approved'].inclu
                   {{ t('accounting.closing.profit_distribution.open') }}
                 </button>
                 <template v-else-if="incomeTaxPreview.suggested_unavailable.code.startsWith('nonprofit_') && auth.can('accounting')">
-                  <p class="text-sm" data-test="income-tax-unavailable-hint">{{ t(incomeTaxPreview.suggested_unavailable.code === 'nonprofit_dppo_sources_incomplete'
+                  <p v-if="assessmentHintCodes.includes(incomeTaxPreview.suggested_unavailable.code)" class="text-sm" data-test="income-tax-unavailable-hint">{{ t(incomeTaxPreview.suggested_unavailable.code === 'nonprofit_dppo_sources_incomplete'
                     ? 'accounting.closing.income_tax.nonprofit_sources_hint' : 'accounting.closing.income_tax.nonprofit_assessment_hint') }}</p>
                   <RouterLink data-test="income-tax-unavailable-fix" class="whitespace-nowrap" :class="btnOutline('primary')"
                     :to="{ name: 'accounting-nonprofit-tax', params: { id: periodId }, query: incomeTaxPreview.suggested_unavailable.code === 'nonprofit_dppo_sources_incomplete' ? { findings: '1' } : {} }">

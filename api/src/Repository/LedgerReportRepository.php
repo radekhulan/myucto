@@ -1276,19 +1276,9 @@ final class LedgerReportRepository
         }
         if (isset($filters['without_reversed'])) {
             ['from' => $from, 'to' => $to, 'supplier_id' => $supplierId] = $filters['without_reversed'];
-            // Pár = originál a jeho storno celého zápisu (`reversed_by`). Vypadne jen pár, který
-            // se v knize s danými filtry přesně vyruší, takže se zůstatky nezmění nikdy:
-            // - oba zápisy leží v okně sestavy a ve stejném účetním období (pár přes hranici
-            //   okna nebo roku zůstává, jeho polovina je v PS nebo v uzávěrce),
-            // - originál není stornem zápisu z okna ani zápisu po něm (stornovaný zápis před oknem
-            //   je v PS) a storno nemá vlastní storno datované do konce okna, ani před oknem (bez
-            //   ohledu na účetní období, pojistky jen ponechávají víc řádků): řetězec A → B → C
-            //   zůstává celý; je-li A před oknem (v PS), vypadne B + C,
-            // - originál ani storno nemají storno vybraných dvojic (storno celého zápisu pak
-            //   zrcadlí jen zbylé dvojice) a nejsou samy stornem dvojic (storno storna dvojice
-            //   obnovuje dvojici, řetězec zůstává celý),
-            // - na storno neukazuje jiný zápis (vazbu 1 : 1 drží jen dnešní cesty, ne import),
-            // - nejde o otevírací ani závěrkový zápis (otevírací z `from` patří do PS),
+            // Pár = originál a jeho storno celého zápisu podle SSOT {@see ReversedJournalPairs} (okno sestavy,
+            // řetězec storen, storno dvojic, otevírací a závěrkový zápis). Vypadne jen pár, který se v knize
+            // s danými filtry přesně vyruší, takže se zůstatky nezmění nikdy:
             // - filtr protistrany (dodavatel, odběratel, položka) vidí oba zápisy: storno nemá
             //   zdrojový doklad, s tímto filtrem proto doklad i se stornem zůstává jako bez volby,
             // - pár se vyruší na každém účtu, s filtrem dimenze ve filtrovaných řádcích (dimenze
@@ -1297,26 +1287,8 @@ final class LedgerReportRepository
             // každý řádek deníku: s filtrem dimenze by korelovaná varianta nad odvozenou tabulkou
             // řádků trvala nad 100 000 zápisy desítky sekund.
             $counterparty = array_diff_key($filters, ['without_reversed' => true, 'dimension' => true]);
-            $pairSql = "SELECT o.id AS o_id, s.id AS s_id
-                  FROM journal_entries o
-                  JOIN journal_entries s ON s.supplier_id = o.supplier_id AND s.id = o.reversed_by
-                 WHERE o.supplier_id = ? AND o.reversed_by IS NOT NULL
-                   AND o.posted_at IS NOT NULL AND s.posted_at IS NOT NULL AND o.period_id = s.period_id
-                   AND o.entry_date >= ? AND o.entry_date <= ? AND s.entry_date >= ? AND s.entry_date <= ?
-                   AND o.source_type NOT IN ('opening', 'closing') AND s.source_type NOT IN ('opening', 'closing')
-                   AND NOT EXISTS (SELECT 1 FROM journal_entries x
-                                    WHERE x.supplier_id = o.supplier_id AND x.reversed_by = o.id AND x.posted_at IS NOT NULL
-                                      AND x.entry_date >= ?)
-                   AND NOT EXISTS (SELECT 1 FROM journal_entries y
-                                    WHERE y.supplier_id = s.supplier_id AND y.id = s.reversed_by AND y.posted_at IS NOT NULL
-                                      AND y.entry_date <= ?)
-                   AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals pr
-                                    WHERE pr.supplier_id = o.supplier_id AND pr.entry_id IN (o.id, s.id))
-                   AND NOT EXISTS (SELECT 1 FROM journal_pair_reversals pq
-                                    WHERE pq.supplier_id = o.supplier_id AND pq.reversal_entry_id IN (o.id, s.id))
-                   AND NOT EXISTS (SELECT 1 FROM journal_entries z
-                                    WHERE z.supplier_id = s.supplier_id AND z.reversed_by = s.id AND z.id <> o.id)";
-            $pairParams = [$supplierId, $from, $to, $from, $to, $from, $to];
+            $pairSql = ReversedJournalPairs::sql();
+            $pairParams = ReversedJournalPairs::params($supplierId, $from, $to);
             foreach (['o', 's'] as $side) {
                 [$cpSql, $cpParams] = $this->counterpartyFilter($counterparty, $side);
                 $pairSql .= $cpSql;

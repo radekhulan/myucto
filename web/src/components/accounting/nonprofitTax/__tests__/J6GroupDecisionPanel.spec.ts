@@ -26,10 +26,19 @@ const interest: J6DecisionTitleFields = { top: { ...top, deductible_cents: { ...
 const withheld: J6DecisionTitleFields = { top: { ...top, deductible_cents: { ...off, type: 'cents' },
   final_method: { required: true, allowed: true, type: 'enum', values: ['return', 'final_withholding'] } }, facts: [
   { key: 'gross_interest_cents', type: 'cents', required: true, requires: { final_method: 'final_withholding' } }] }
+// Úrok VPP s úzkým základem: údaje na řádek jen mimo nadační jistinu.
+const endowment: J6DecisionTitleFields = { ...interest, facts: [{ key: 'foundation_endowment', type: 'boolean', required: true },
+  ...interest.facts.map(field => ({ ...field, requires: { foundation_endowment: false } }))] }
+// Úrok podle schématu serveru (NonprofitTaxDecisionSchema::collectionInterest): údaje na řádek, jen když úrok není z veřejné sbírky.
+const collection = (requires: Record<string, boolean>): J6DecisionTitleFields => ({ ...interest, facts: [{ key: 'public_collection', type: 'boolean', required: false, requires },
+  { key: 'public_collection_purpose', type: 'boolean', required: true, requires: { ...requires, public_collection: true }, values: [true] },
+  ...interest.facts.map(field => ({ ...field, when: [{ requires: { ...requires, public_collection: null }, required: true },
+    { requires: { ...requires, public_collection: false }, required: true }] }))] })
 const membership: J6DecisionTitleFields = { top: { ...top, deductible_cents: { ...off, type: 'cents' } }, facts: [{ key: 'qualifying_membership', type: 'boolean', required: true }] }
 const kindSchema = (titles: string[], fields: Record<string, J6DecisionTitleFields>) => ({ titles, title_fields: fields })
 const schema = {
-  revenue: kindSchema(['membership', 'bank_interest', 'withheld_interest'], { membership, bank_interest: interest, withheld_interest: withheld }),
+  revenue: kindSchema(['membership', 'bank_interest', 'withheld_interest', 'endowment_interest', 'svj_interest', 'narrow_interest'], { endowment_interest: endowment,
+    svj_interest: collection({}), narrow_interest: collection({ foundation_endowment: false }), membership, bank_interest: interest, withheld_interest: withheld }),
   expense: kindSchema(['cost', 'excluded_cost'], { cost, excluded_cost: excluded }),
   fund_release: kindSchema([], {}), receipt: kindSchema([], {}), fund_decrease: kindSchema([], {}), svj_owner: { ...kindSchema([], {}), by_legal_basis: {} },
 } as J6DecisionSchema
@@ -47,12 +56,14 @@ async function fill(wrapper: ReturnType<typeof render>, title = 'cost') {
   await find(wrapper, 'group-title').setValue(title)
   await find(wrapper, 'decision-evidence').setValue('Synthetic evidence')
 }
+const interestDecision = (id: string, gross: number, withheld: number) => ({ source_id: id, payload: { title: 'bank_interest', evidence: 'Synthetic evidence',
+  facts: { gross_interest_cents: gross, withholding_cents: withheld } } })
 const decision = (id: string) => ({ source_id: id, payload: { title: 'cost', evidence: 'Synthetic evidence', deductible_cents: -100 } })
 
 // Na HTMLElement, ne na Element: jiné specy téhož workeru (vmThreads) tam mají vlastní scrollIntoView,
 // který by mock na Element zastínil (stejně jako v J6WorkspaceTables.spec.ts).
 const originalScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
-function mockScroll(scroll: () => void): void {
+function mockScroll(scroll: (this: HTMLElement) => void): void {
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: scroll, configurable: true, writable: true })
 }
 afterEach(() => {
@@ -123,13 +134,178 @@ describe('J6GroupDecisionPanel', () => {
     expect(mocks.sourceGroupCheck.mock.calls[0]![3]).toMatchObject({ deductible: null, template: { title: 'membership', facts: { qualifying_membership: true } } })
   })
 
-  it('offers no per-row fields: a title that needs them cannot be checked for the group', async () => {
+  it('offers no per-row amounts: the title needs to know what the selected rows are', async () => {
     const wrapper = render({ group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) })
-    await find(wrapper, 'group-title').setValue('bank_interest')
-    expect(find(wrapper, 'group-per-row').exists()).toBe(true)
+    await fill(wrapper, 'bank_interest')
     expect(find(wrapper, 'fact-gross_interest_cents').exists()).toBe(false)
     expect(find(wrapper, 'fact-withholding_cents').exists()).toBe(false)
-    expect(find(wrapper, 'group-check').attributes('disabled')).toBeDefined()
+    // Bez volby se nic neověří a chyba je u volby.
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupRows).not.toHaveBeenCalled()
+    expect(find(wrapper, 'group-interest-gross').attributes('aria-invalid')).toBe('true')
+    expect(find(wrapper, 'group-per-row').text()).toContain('nonprofitTaxJ6.fieldRequired')
+
+    for (const choice of ['gross', 'withheld']) {
+      await find(wrapper, 'group-interest-' + choice).setValue(true)
+      await find(wrapper, 'group-check').trigger('click')
+      await flushPromises()
+      const request = mocks.sourceGroupCheck.mock.calls.at(-1)![3]
+      expect(request.interest).toBe(choice)
+      expect(request.template.facts).toEqual({})
+    }
+    // Titul bez údaje na řádek volbu neposílá, i když ji uživatel předtím zvolil.
+    await find(wrapper, 'group-title').setValue('membership')
+    await find(wrapper, 'fact-qualifying_membership').setValue('true')
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupCheck.mock.calls.at(-1)![3]).not.toHaveProperty('interest')
+  })
+
+  it('names the rows with the opposite sign and writes them only after a confirmation', async () => {
+    mocks.sourceGroupCheck.mockResolvedValue({ revision: 4, checked: 2, refused: 0, errors: [], decisions: [interestDecision('line:1', 10000, 0), interestDecision('line:2', -10000, 0)], opposite_sign: ['line:2'],
+      lines: { 'line:2': { entry_id: 9, date: '2026-03-02', document_no: 'SYN-DOC-2', description: null, partner: 'Synthetic bank' } } })
+    mockScroll(vi.fn())
+    const wrapper = render({ group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) })
+    await fill(wrapper, 'bank_interest')
+    await find(wrapper, 'group-interest-gross').setValue(true)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-opposite').text()).toContain('nonprofitTaxJ6.groups.oppositeGross {"count":1}')
+    expect(find(wrapper, 'group-opposite').text()).toContain('SYN-DOC-2')
+    expect(find(wrapper, 'group-opposite').text().replace(/\s/g, '')).toContain('-100,00Kč')
+    expect(find(wrapper, 'group-write').attributes('disabled')).toBeDefined()
+    await find(wrapper, 'group-opposite-confirm').setValue(true)
+    expect(find(wrapper, 'group-write').attributes('disabled')).toBeUndefined()
+
+    // Jiná volba je jiná šablona: ověření i potvrzení padá.
+    await find(wrapper, 'group-interest-withheld').setValue(true)
+    expect(find(wrapper, 'group-write').exists()).toBe(false)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-opposite').text()).toContain('nonprofitTaxJ6.groups.oppositeWithheld {"count":1}')
+    expect((find(wrapper, 'group-opposite-confirm').element as HTMLInputElement).checked).toBe(false)
+    expect(find(wrapper, 'group-write').attributes('disabled')).toBeDefined()
+
+    await find(wrapper, 'group-opposite-confirm').setValue(true)
+    await find(wrapper, 'group-write').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts).toEqual([interestDecision('line:1', 10000, 0), interestDecision('line:2', -10000, 0)])
+  })
+
+  it('removes only the marked opposite rows: a tax row goes, a reversal of interest stays', async () => {
+    const rows = [interestDecision('line:1', 10000, 0), interestDecision('line:2', -10000, 0), interestDecision('line:3', -1900, 0)]
+    mocks.sourceGroupRows.mockResolvedValue({ revision: 4, rows: rows.map(row => ({ source_id: row.source_id, decision_hash: null, exception: null })), after: null })
+    mocks.sourceGroupCheck.mockResolvedValueOnce({ revision: 4, checked: 3, refused: 0, errors: [], decisions: rows, opposite_sign: ['line:2', 'line:3'], lines: {} })
+      .mockResolvedValueOnce({ revision: 4, checked: 2, refused: 0, errors: [], decisions: rows.slice(0, 2), opposite_sign: ['line:2'], lines: {} })
+    mockScroll(vi.fn())
+    const wrapper = render({ group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) })
+    await fill(wrapper, 'bank_interest')
+    await find(wrapper, 'group-interest-gross').setValue(true)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-opposite-exclude').attributes('disabled')).toBeDefined()
+    await wrapper.findAll('[data-test="group-opposite-row"]')[1]!.setValue(true)
+    // Označený řádek se nezapíše omylem spolu s potvrzením ostatních.
+    await find(wrapper, 'group-opposite-confirm').setValue(true)
+    expect(find(wrapper, 'group-write').attributes('disabled')).toBeDefined()
+    await find(wrapper, 'group-opposite-exclude').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupCheck.mock.calls.at(-1)![3]).toMatchObject({ source_ids: ['line:1', 'line:2'], interest: 'gross' })
+    expect(find(wrapper, 'group-opposite').text()).toContain('{"count":1}')
+    expect(find(wrapper, 'group-write').attributes('disabled')).toBeDefined()
+    await find(wrapper, 'group-opposite-confirm').setValue(true)
+    await find(wrapper, 'group-write').trigger('click')
+    await flushPromises()
+    expect(mocks.patchDecisions.mock.calls[0]![3].upserts).toEqual(rows.slice(0, 2))
+    expect(wrapper.emitted('written')!.at(-1)!.slice(1)).toEqual([true, 1])
+  })
+
+  it('keeps the marks of opposite rows when the refused rows are removed', async () => {
+    const tax = interestDecision('line:2', -1900, 0)
+    mocks.sourceGroupRows.mockResolvedValue({ revision: 4, rows: ['line:1', 'line:2'].map(id => ({ source_id: id, decision_hash: null, exception: null })), after: null })
+    mocks.sourceGroupCheck.mockResolvedValueOnce({ revision: 4, checked: 2, refused: 1, errors: [{ source_id: 'line:1', code: 'x', field: null, message: 'x' }], decisions: [tax], opposite_sign: ['line:2'], lines: {} })
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [tax], opposite_sign: ['line:2'], lines: {} })
+    mockScroll(vi.fn())
+    const wrapper = render({ group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) })
+    await fill(wrapper, 'bank_interest')
+    await find(wrapper, 'group-interest-gross').setValue(true)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    await find(wrapper, 'group-opposite-row').setValue(true)
+    mocks.getDraft.mockResolvedValue({ draft: { id: 11, revision_no: 4 }, capabilities: {} })
+    await find(wrapper, 'group-exclude-refused').trigger('click')
+    await flushPromises()
+    // Ověření spadlo na síti: Pokračovat označení nezahodí.
+    await find(wrapper, 'group-resume').trigger('click')
+    await flushPromises()
+    expect((find(wrapper, 'group-opposite-row').element as HTMLInputElement).checked).toBe(true)
+    expect(find(wrapper, 'group-write').attributes('disabled')).toBeDefined()
+  })
+
+  it('asks for the confirmation of opposite rows again when it continues after a conflict', async () => {
+    const reversal = interestDecision('line:2', -10000, 0)
+    mocks.sourceGroupCheck.mockResolvedValue({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [reversal], opposite_sign: ['line:2'], lines: {} })
+    mocks.patchDecisions.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_changed' } } } })
+    mocks.getDraft.mockResolvedValue({ draft: { id: 11, revision_no: 9 }, capabilities: {} })
+    mockScroll(vi.fn())
+    const wrapper = render({ group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) })
+    await fill(wrapper, 'bank_interest')
+    await find(wrapper, 'group-interest-gross').setValue(true)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    await find(wrapper, 'group-opposite-confirm').setValue(true)
+    await find(wrapper, 'group-write').trigger('click')
+    await flushPromises()
+    mocks.sourceGroupRows.mockResolvedValue({ revision: 9, rows: [{ source_id: 'line:2', decision_hash: null, exception: null }], after: null })
+    await find(wrapper, 'group-resume').trigger('click')
+    await flushPromises()
+    expect(mocks.sourceGroupCheck.mock.calls.at(-1)![3]).toMatchObject({ revision: 9, interest: 'gross' })
+    expect((find(wrapper, 'group-opposite-confirm').element as HTMLInputElement).checked).toBe(false)
+    expect(find(wrapper, 'group-write').attributes('disabled')).toBeDefined()
+  })
+
+  it('collects the opposite rows of every batch', async () => {
+    mocks.sourceGroupRows.mockResolvedValueOnce({ revision: 4, rows: [{ source_id: 'line:1', decision_hash: null, exception: null }], after: 'c1' })
+      .mockResolvedValueOnce({ revision: 4, rows: [{ source_id: 'line:2', decision_hash: null, exception: null }], after: null })
+    mocks.sourceGroupCheck.mockResolvedValueOnce({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [interestDecision('line:1', -100, 0)], opposite_sign: ['line:1'], lines: {} })
+      .mockResolvedValueOnce({ revision: 4, checked: 1, refused: 0, errors: [], decisions: [interestDecision('line:2', -200, 0)], opposite_sign: ['line:2'], lines: {} })
+    mockScroll(vi.fn())
+    const wrapper = render({ group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) })
+    await fill(wrapper, 'bank_interest')
+    await find(wrapper, 'group-interest-gross').setValue(true)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-opposite').text()).toContain('{"count":2}')
+    expect(wrapper.findAll('[data-test="group-opposite-row"]')).toHaveLength(2)
+  })
+
+  it('lists every opposite row, not only the first twenty, and scrolls to them', async () => {
+    const rows = Array.from({ length: 25 }, (_, index) => interestDecision(`line:${index + 1}`, -1900 - index, 0))
+    mocks.sourceGroupRows.mockResolvedValue({ revision: 4, rows: rows.map(row => ({ source_id: row.source_id, decision_hash: null, exception: null })), after: null })
+    mocks.sourceGroupCheck.mockResolvedValueOnce({ revision: 4, checked: 25, refused: 0, errors: [], decisions: rows, opposite_sign: rows.map(row => row.source_id), lines: {} })
+    const scrolled: (string | undefined)[] = []
+    mockScroll(function (this: HTMLElement) { scrolled.push(this.dataset.test) })
+    const wrapper = render({ group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) })
+    await fill(wrapper, 'bank_interest')
+    await find(wrapper, 'group-interest-gross').setValue(true)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="group-opposite-row"]')).toHaveLength(25)
+    expect(find(wrapper, 'group-opposite').text().replace(/\s/g, '')).toContain('-19,24Kč')
+    expect(scrolled.at(-1)).toBe('group-opposite')
+    expect(find(wrapper, 'group-gross-reminder').exists()).toBe(true)
+    expect(find(wrapper, 'group-opposite-blocked').text()).toBe('nonprofitTaxJ6.groups.oppositeBlocked')
+
+    // Vyřazení všech řádků: panel řekne, co dál, a zápis nenabídne.
+    await find(wrapper, 'group-opposite-mark-all').trigger('click')
+    expect(find(wrapper, 'group-opposite-blocked').text()).toBe('nonprofitTaxJ6.groups.oppositeBlockedMarked')
+    await find(wrapper, 'group-opposite-exclude').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-check-result').classes()).not.toContain('border-success-300')
+    expect(find(wrapper, 'group-nothing-left').text()).toBe('nonprofitTaxJ6.groups.nothingLeftInterest')
+    expect(find(wrapper, 'group-write').attributes('disabled')).toBeDefined()
   })
 
   it('keeps the choice that brought per-row fields so it can be taken back', async () => {
@@ -139,7 +315,6 @@ describe('J6GroupDecisionPanel', () => {
     await find(wrapper, 'decision-final_method').setValue('final_withholding')
     expect(find(wrapper, 'group-per-row').exists()).toBe(true)
     expect(find(wrapper, 'fact-gross_interest_cents').exists()).toBe(false)
-    expect(find(wrapper, 'group-check').attributes('disabled')).toBeDefined()
     expect((find(wrapper, 'decision-evidence').element as HTMLInputElement).value).toBe('Synthetic evidence')
     await find(wrapper, 'decision-final_method').setValue('return')
     expect(find(wrapper, 'group-per-row').exists()).toBe(false)
@@ -555,6 +730,45 @@ describe('J6GroupDecisionPanel', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
+  it.each(['period', 'unmount', 'both'] as const)('tells that the write left meanwhile did not finish (%s)', async (leave) => {
+    const report = vi.fn()
+    const leaveReport = vi.fn(() => report)
+    const wrapper = render({ leaveReport })
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    let refuse!: (value: unknown) => void
+    mocks.patchDecisions.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject }))
+    expect(leaveReport).not.toHaveBeenCalled()
+    await find(wrapper, 'group-write').trigger('click')
+    // Období hlášky se bere na začátku zápisu, ne až po odchodu.
+    expect(leaveReport).toHaveBeenCalledTimes(1)
+    if (leave !== 'unmount') await wrapper.setProps({ periodId: 8 } as never)
+    if (leave !== 'period') wrapper.unmount()
+    refuse(new Error('timeout'))
+    await flushPromises()
+    // Příčina zůstane: po výpadku spojení server dávku mohl zapsat.
+    expect(report.mock.calls).toEqual([['nonprofitTaxJ6.groups.leftUnfinished {"group":"501000","written":0,"total":2} timeout']])
+    expect(wrapper.emitted('written')).toBeUndefined()
+    expect(wrapper.emitted('failed')).toBeUndefined()
+    expect(mocks.getDraft).not.toHaveBeenCalled()
+  })
+
+  it('does not report a write that finished after leaving the page', async () => {
+    const report = vi.fn()
+    const wrapper = render({ leaveReport: () => report })
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    let accept!: (value: unknown) => void
+    mocks.patchDecisions.mockImplementationOnce(() => new Promise(resolve => { accept = resolve }))
+    await find(wrapper, 'group-write').trigger('click')
+    wrapper.unmount()
+    accept({ draft: { id: 11, revision_no: 5 } })
+    await flushPromises()
+    expect(report).not.toHaveBeenCalled()
+  })
+
   it('reports a stale source to the workspace', async () => {
     const stale = { response: { status: 409, data: { error: { code: 'nonprofit_tax_draft_source_stale' } } } }
     mocks.sourceGroupRows.mockRejectedValue(stale)
@@ -563,5 +777,69 @@ describe('J6GroupDecisionPanel', () => {
     await find(wrapper, 'group-check').trigger('click')
     await flushPromises()
     expect(wrapper.emitted('failed')).toEqual([[stale]])
+  })
+
+  it('says already in the title list that net interest is decided row by row', async () => {
+    const wrapper = render({ group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }) })
+    const label = (code: string) => find(wrapper, 'group-title').get(`option[value="${code}"]`).text()
+    expect(label('bank_interest')).toBe('nonprofitTaxJ6.groups.titleNetPerRow {"title":"bank_interest"}')
+    expect(label('endowment_interest')).toBe('nonprofitTaxJ6.groups.titleNetPerRow {"title":"endowment_interest"}')
+    // Podmínky pole nese i `when`, ne jen `requires`.
+    expect(label('svj_interest')).toBe('nonprofitTaxJ6.groups.titleNetPerRow {"title":"svj_interest"}')
+    expect(label('narrow_interest')).toBe('nonprofitTaxJ6.groups.titleNetPerRow {"title":"narrow_interest"}')
+    expect(label('membership')).toBe('membership')
+    // Údaj na řádek vyvolá až zvolený způsob zdanění: s jiným způsobem skupinu rozhodnout jde.
+    expect(label('withheld_interest')).toBe('withheld_interest')
+  })
+
+  it('moves to the first missing field when the template cannot be checked yet', async () => {
+    const scroll = vi.fn()
+    mockScroll(scroll)
+    const wrapper = mount(J6GroupDecisionPanel, { attachTo: document.body, props: { supplierId: 22, periodId: 7, draft: { id: 11, revision_no: 4 }, schema,
+      group: group({ branch: 'revenue', key: 'revenue|60|main|77|subject' }), declaredCohorts: [], label: '602000', editable: true, busy: false } as never })
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(find(wrapper, 'group-title').element)
+    await find(wrapper, 'group-title').setValue('membership')
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(find(wrapper, 'fact-qualifying_membership').element)
+    await find(wrapper, 'fact-qualifying_membership').setValue('true')
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(find(wrapper, 'decision-evidence').element)
+    expect(scroll).toHaveBeenCalledTimes(3)
+    expect(mocks.sourceGroupCheck).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('does not offer documenting for a group without an activity type', async () => {
+    mocks.sourceGroupCheck.mockResolvedValue({ revision: 4, checked: 2, refused: 2, decisions: [],
+      errors: [{ source_id: 'line:1', code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic refusal', field: 'activity_kind_id' }] })
+    const wrapper = render({ group: group({ activity_kind_id: null, key: 'expense|41|main||subject' }) })
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-check-error').exists()).toBe(true)
+    expect(find(wrapper, 'group-declare-activity').exists()).toBe(false)
+  })
+
+  it('names an undocumented activity type in words and leads to documenting it', async () => {
+    const refusal = (field: string) => ({ revision: 4, checked: 2, refused: 2, decisions: [],
+      errors: [{ source_id: 'line:1', code: 'nonprofit_tax_facts_incomplete', message: 'Synthetic refusal', field }] })
+    mocks.sourceGroupCheck.mockResolvedValueOnce(refusal('evidence')).mockResolvedValueOnce(refusal('activity_kind_id'))
+    const wrapper = render()
+    await fill(wrapper)
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    expect(find(wrapper, 'group-declare-activity').exists()).toBe(false)
+    await find(wrapper, 'decision-evidence').setValue('Other synthetic evidence')
+    await find(wrapper, 'group-check').trigger('click')
+    await flushPromises()
+    const error = find(wrapper, 'group-check-error').text()
+    expect(error).toContain('nonprofitTaxJ6.activityKind')
+    expect(error).not.toContain('activity_kind_id')
+    await find(wrapper, 'group-declare-activity').trigger('click')
+    expect(wrapper.emitted('declare-activity')).toHaveLength(1)
   })
 })

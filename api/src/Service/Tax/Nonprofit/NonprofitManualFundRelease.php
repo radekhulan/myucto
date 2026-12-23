@@ -27,6 +27,12 @@ final class NonprofitManualFundRelease
         return (new AccountingRoleProfile(AccountingFrameworkService::CZ_504))->account('result.funds');
     }
 
+    /** Účet fondu nebo zúčtování fondu (648); `$fundAccount` = {@see fundAccount()}, čte se jednou pro celou dávku řádků. */
+    public static function fundOrRelease(string $accountCode, string $fundAccount): bool
+    {
+        return str_starts_with($accountCode, $fundAccount) || str_starts_with($accountCode, self::RELEASE_ACCOUNT);
+    }
+
     /**
      * Zaznamená řádek fondu do rozsahu zápisu nebo dvojice: první (nejnižší) řádek fondu na každé straně.
      * Rozsah, který ještě nevznikl (`null`), založí.

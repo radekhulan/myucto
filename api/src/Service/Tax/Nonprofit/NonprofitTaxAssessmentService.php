@@ -32,7 +32,10 @@ final class NonprofitTaxAssessmentService
     public function preview(int $supplierId, int $periodId, array $assessment): array
     {
         $snapshot = $this->sources->snapshot($supplierId, $periodId);
-        return ['snapshot' => $snapshot, 'result' => $this->calculate($snapshot, $assessment),
+        $result = $this->calculate($snapshot, $assessment);
+        $interest = new J6InterestMismatch();
+        $interest->add($result['rows']);
+        return ['snapshot' => $snapshot, 'result' => $result, 'warnings' => $interest->warnings(),
             'previous_assessment_id' => $this->assessments->latest($supplierId, $periodId)['id'] ?? null];
     }
 
@@ -94,7 +97,10 @@ final class NonprofitTaxAssessmentService
 
     private function calculate(array $snapshot, array $assessment, bool $currentRead = false): array
     {
-        if ($snapshot['findings'] !== []) throw new NonprofitTaxAssessmentException('nonprofit_tax_sources_incomplete', 'Chybí průkazné sémantické členění nebo společná alokace účetních podkladů.');
+        foreach ($snapshot['findings'] as $finding) {
+            if (str_starts_with($finding['code'], 'fund_')) throw new NonprofitTaxAssessmentException('nonprofit_tax_sources_incomplete', NonprofitTaxAssessmentException::MSG_FUND_REQUIRES_PAGED);
+        }
+        if ($snapshot['findings'] !== []) throw new NonprofitTaxAssessmentException('nonprofit_tax_sources_incomplete', NonprofitTaxAssessmentException::MSG_SOURCES_INCOMPLETE);
         $result = $this->calculator->calculate($snapshot, $assessment);
         if ($result['accounting_result_cents'] !== $snapshot['accounting_result_cents']) {
             throw new NonprofitTaxAssessmentException('nonprofit_tax_reconciliation_failed', 'Posouzení nesouhlasí s výsledkem účetního deníku.');

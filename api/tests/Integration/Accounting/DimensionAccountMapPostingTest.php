@@ -242,6 +242,170 @@ final class DimensionAccountMapPostingTest extends TestCase
         self::assertSame(0, $restamp['lines']);
     }
 
+    public function testAccountDrivingChangeOfCancelledDocumentIsRefused(): void
+    {
+        $this->enableDriving();
+        $purchase = $this->purchase('F2-STORNO', [[800.00, 168.00]]);
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $purchase, [$this->centerType => $this->fve], []);
+        $entryId = $this->postPurchase($purchase);
+        Bootstrap::buildContainer()->get(\MyInvoice\Service\Accounting\DocumentJournalSync::class)
+            ->onCancel($this->supplierId, 'purchase_invoice', $purchase, ['user_id' => $this->userId, 'posted_by' => $this->userId]);
+        $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'cancelled' WHERE id = ?")->execute([$purchase]);
+        $reversalId = (int) $this->db->pdo()->query('SELECT reversed_by FROM journal_entries WHERE id = ' . $entryId)->fetchColumn();
+        $before = [$this->assignments->entryLineDimensions($this->supplierId, $entryId), $this->assignments->entryLineDimensions($this->supplierId, $reversalId)];
+
+        try {
+            $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $purchase, [$this->centerType => $this->office], []);
+            self::fail('Stornovaný zápis nejde přeúčtovat, změna účtotvorné dimenze se musí odmítnout.');
+        } catch (DimensionException $e) {
+            self::assertSame('cancelled_document_repost', $e->errorCode);
+            self::assertStringEndsWith('#' . $entryId, $e->getMessage());
+        }
+
+        self::assertSame([$this->centerType => $this->fve], $this->assignments->documentDimensions($this->supplierId, 'purchase_invoice', $purchase)['header']);
+        self::assertSame($before, [$this->assignments->entryLineDimensions($this->supplierId, $entryId), $this->assignments->entryLineDimensions($this->supplierId, $reversalId)]);
+    }
+
+    /**
+     * Dvojice přeúčtovaná opravným zápisem z účtu mimo mapu (042) na mapovanou syntetiku (518, změna
+     * peněz, proto opravný zápis a ne přeúčtování na místě):
+     * dimenze dokladu by na řádku nové dvojice chtěla analytiku 518.100. Opravný zápis se tiše
+     * nepřerazítkuje, uložení se odmítne celé s číslem opravného zápisu.
+     */
+    public function testAccountDrivingChangeOnPairCorrectionLineIsRefused(): void
+    {
+        $purchase = $this->purchase('F2-OPRAVA', [[800.00, 0.00]]);
+        $entryId = $this->posting->postDocument($this->supplierId, 'purchase_invoice', $purchase, [
+            ['account_code' => '042', 'side' => 'debit', 'amount' => 800.0],
+            ['account_code' => '321', 'side' => 'credit', 'amount' => 800.0],
+        ], ['entry_date' => self::YEAR . '-06-15', 'posted_by' => $this->userId]);
+        $this->db->pdo()->prepare('UPDATE journal_entry_lines SET pair_no = 1 WHERE supplier_id = ? AND entry_id = ?')->execute([$this->supplierId, $entryId]);
+        $lock = $this->db->pdo()->prepare('INSERT INTO accounting_supplier_settings (supplier_id, locked_until) VALUES (?, ?) ON DUPLICATE KEY UPDATE locked_until = VALUES(locked_until)');
+        $lock->execute([$this->supplierId, self::YEAR . '-06-30']);
+        $repost = Bootstrap::buildContainer()->get(\MyInvoice\Service\Accounting\Pair\JournalPairCorrectionService::class)
+            ->repostPair($this->supplierId, $entryId, 1, ['debit_account_code' => '518', 'credit_account_code' => '211'], ['entry_date' => self::YEAR . '-07-02', 'user_id' => $this->userId]);
+        self::assertSame('correction_entry', $repost['mode']);
+        $lock->execute([$this->supplierId, null]);
+        $this->enableDriving();
+        $before = [$this->assignments->entryLineDimensions($this->supplierId, $entryId), $this->assignments->entryLineDimensions($this->supplierId, (int) $repost['entry_id'])];
+
+        try {
+            $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $purchase, [$this->centerType => $this->fve], []);
+            self::fail('Účtotvorná změna na řádku opravného zápisu se musí odmítnout.');
+        } catch (DimensionException $e) {
+            self::assertSame('pair_correction_account', $e->errorCode);
+            self::assertStringEndsWith('#' . $entryId . ', #' . $repost['entry_id'], $e->getMessage());
+        }
+
+        self::assertSame($before, [$this->assignments->entryLineDimensions($this->supplierId, $entryId), $this->assignments->entryLineDimensions($this->supplierId, (int) $repost['entry_id'])]);
+    }
+
+    /**
+     * Nová dvojice leží na jediné analytice syntetiky s mapou. Středisko bez mapování by zaúčtování nechalo
+     * na syntetice a přesměrovalo na tutéž jedinou analytiku: účet se nemění, uložení proto projde.
+     */
+    public function testPairCorrectionOnSingleAnalyticAcceptsUnmappedCenter(): void
+    {
+        $this->db->pdo()->prepare("UPDATE chart_of_accounts SET is_active = 0 WHERE supplier_id = ? AND account_code LIKE '518.%' AND account_code <> '518.100'")->execute([$this->supplierId]);
+        self::assertSame('518.100', $this->posting->singleAnalyticRedirects($this->supplierId, null, true)['518'] ?? null);
+        $purchase = $this->purchase('F2-JEDINA', [[800.00, 0.00]]);
+        $entryId = $this->posting->postDocument($this->supplierId, 'purchase_invoice', $purchase, [
+            ['account_code' => '042', 'side' => 'debit', 'amount' => 800.0],
+            ['account_code' => '321', 'side' => 'credit', 'amount' => 800.0],
+        ], ['entry_date' => self::YEAR . '-06-15', 'posted_by' => $this->userId]);
+        $this->db->pdo()->prepare('UPDATE journal_entry_lines SET pair_no = 1 WHERE supplier_id = ? AND entry_id = ?')->execute([$this->supplierId, $entryId]);
+        $lock = $this->db->pdo()->prepare('INSERT INTO accounting_supplier_settings (supplier_id, locked_until) VALUES (?, ?) ON DUPLICATE KEY UPDATE locked_until = VALUES(locked_until)');
+        $lock->execute([$this->supplierId, self::YEAR . '-06-30']);
+        $repost = Bootstrap::buildContainer()->get(\MyInvoice\Service\Accounting\Pair\JournalPairCorrectionService::class)
+            ->repostPair($this->supplierId, $entryId, 1, ['debit_account_code' => '518.100', 'credit_account_code' => '211'], ['entry_date' => self::YEAR . '-07-02', 'user_id' => $this->userId]);
+        self::assertSame('correction_entry', $repost['mode']);
+        $lock->execute([$this->supplierId, null]);
+        $this->enableDriving(false);
+        $this->map->saveForValue($this->supplierId, $this->fve, [['synthetic_code' => '518', 'analytic_code' => '518.100']], $this->userId);
+
+        $this->dimensions->saveDocument($this->supplierId, 'purchase_invoice', $purchase, [$this->centerType => $this->office], []);
+
+        $lines = $this->assignments->entryLineDimensions($this->supplierId, (int) $repost['entry_id']);
+        self::assertCount(4, $lines);
+        foreach ($lines as $dims) self::assertSame([$this->centerType => $this->office], $dims);
+    }
+
+    /**
+     * Řádek povinné středisko před akcí nenesl a středisko dokladu by ho přesunulo na jiný účet. Vrácení se odmítne;
+     * hodnotu vracené akce za hodnotu dokladu nevydá.
+     */
+    public function testBulkRestoreDoesNotKeepActionValueWhenDocumentValueMovesAccount(): void
+    {
+        $this->dimensions->updateType($this->supplierId, $this->centerType, ['drives_accounts' => true]);
+        $purchase = $this->purchase('F2-VRACENI', [[500.00, 105.00]]);
+        $entryId = $this->postPurchase($purchase);
+        $this->map->saveForValue($this->supplierId, $this->fve, [['synthetic_code' => '518', 'analytic_code' => '518.100']], $this->userId);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $purchase, [$this->centerType => $this->fve], []);
+        $applied = $this->dimensions->bulkPatchDocument($this->supplierId, 'purchase_invoice', $purchase, [['type_id' => $this->centerType, 'mode' => 'set', 'value_id' => $this->office]], 'document', false);
+        $before = $this->assignments->entryLineDimensions($this->supplierId, $entryId);
+        self::assertNotSame([], $before);
+        (new \MyInvoice\Service\Accounting\Dimension\DimensionRuleService($this->db))->create($this->supplierId,
+            ['dimension_type_id' => $this->centerType, 'account_mask' => '5', 'enforcement' => 'error']);
+
+        try {
+            $this->dimensions->bulkRestoreDocument($this->supplierId, 'purchase_invoice', $purchase, $applied['before'], $applied['fingerprint_after'], $applied['after']);
+            self::fail('Povinné středisko nejde doplnit bez přeúčtování.');
+        } catch (DimensionException $e) {
+            self::assertSame('dimension_required', $e->errorCode);
+            self::assertStringEndsWith('Zápis: #' . $entryId, $e->getMessage());
+        }
+        self::assertSame($before, $this->assignments->entryLineDimensions($this->supplierId, $entryId));
+        self::assertSame([$this->centerType => $this->office], $this->assignments->documentDimensions($this->supplierId, 'purchase_invoice', $purchase)['header']);
+    }
+
+    /** @return array<string,array{0:bool}> */
+    public static function unmovableEntries(): array
+    {
+        return ['stornovaný pár' => [true], 'opravný zápis' => [false]];
+    }
+
+    /** Vracená hodnota mezitím dostala mapování na jiný účet: odmítnutí jmenuje zápis a neradí přeúčtovat, co přeúčtovat nejde. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('unmovableEntries')]
+    public function testBulkRestoreRefusesAccountChangeOfUnmovableEntry(bool $cancelled): void
+    {
+        $this->dimensions->updateType($this->supplierId, $this->centerType, ['drives_accounts' => true]);
+        $purchase = $this->purchase('F2-VRACENI-U', [[800.00, 0.00]]);
+        $this->assignments->replaceDocumentDimensions($this->supplierId, 'purchase_invoice', $purchase, [$this->centerType => $this->fve], []);
+        $container = Bootstrap::buildContainer();
+        $entryId = $this->posting->postDocument($this->supplierId, 'purchase_invoice', $purchase, [
+            ['account_code' => $cancelled ? '518' : '042', 'side' => 'debit', 'amount' => 800.0, 'dimensions' => [$this->centerType => $this->fve]],
+            ['account_code' => '321', 'side' => 'credit', 'amount' => 800.0, 'dimensions' => [$this->centerType => $this->fve]],
+        ], ['entry_date' => self::YEAR . '-06-15', 'posted_by' => $this->userId]);
+        if ($cancelled) {
+            $container->get(\MyInvoice\Service\Accounting\DocumentJournalSync::class)->onCancel($this->supplierId, 'purchase_invoice', $purchase, ['user_id' => $this->userId, 'posted_by' => $this->userId]);
+            $this->db->pdo()->prepare("UPDATE purchase_invoices SET status = 'cancelled' WHERE id = ?")->execute([$purchase]);
+            $blocked = $entryId;
+        } else {
+            $this->db->pdo()->prepare('UPDATE journal_entry_lines SET pair_no = 1 WHERE supplier_id = ? AND entry_id = ?')->execute([$this->supplierId, $entryId]);
+            $lock = $this->db->pdo()->prepare('INSERT INTO accounting_supplier_settings (supplier_id, locked_until) VALUES (?, ?) ON DUPLICATE KEY UPDATE locked_until = VALUES(locked_until)');
+            $lock->execute([$this->supplierId, self::YEAR . '-06-30']);
+            $repost = $container->get(\MyInvoice\Service\Accounting\Pair\JournalPairCorrectionService::class)
+                ->repostPair($this->supplierId, $entryId, 1, ['debit_account_code' => '518', 'credit_account_code' => '211'], ['entry_date' => self::YEAR . '-07-02', 'user_id' => $this->userId]);
+            self::assertSame('correction_entry', $repost['mode']);
+            $lock->execute([$this->supplierId, null]);
+            $blocked = (int) $repost['entry_id'];
+        }
+        $applied = $this->dimensions->bulkPatchDocument($this->supplierId, 'purchase_invoice', $purchase, [['type_id' => $this->centerType, 'mode' => 'set', 'value_id' => $this->office]], 'document', false);
+        $before = $this->assignments->entryLineDimensions($this->supplierId, $blocked);
+        self::assertContains([$this->centerType => $this->office], $before);
+        $this->map->saveForValue($this->supplierId, $this->fve, [['synthetic_code' => '518', 'analytic_code' => '518.100']], $this->userId);
+
+        try {
+            $this->dimensions->bulkRestoreDocument($this->supplierId, 'purchase_invoice', $purchase, $applied['before'], $applied['fingerprint_after'], $applied['after']);
+            self::fail('Vrácení by na řádku změnilo účet.');
+        } catch (DimensionException $e) {
+            self::assertSame($cancelled ? 'cancelled_document_repost' : 'pair_correction_account', $e->errorCode);
+            self::assertStringEndsWith('#' . $blocked, $e->getMessage());
+            self::assertStringNotContainsString('Přeúčtujte', $e->getMessage());
+        }
+        self::assertSame($before, $this->assignments->entryLineDimensions($this->supplierId, $blocked));
+    }
+
     public function testChangingDimensionOfPostedDocumentNeedsRepost(): void
     {
         $this->enableDriving();

@@ -177,6 +177,8 @@ final class J6SourceFindingsHttpTest extends TestCase
         $bank = $this->entry('2025-04-10', [['602', 'credit'], ['221', 'debit']], 'bank', $transaction);
         $reversal = $this->entry('2025-04-11', [['602', 'debit'], ['221', 'credit']], 'bank', null);
         $this->pdo->prepare('UPDATE journal_entries SET reversed_by=? WHERE id=?')->execute([$reversal, $bank]);
+        // Storno s jinou částkou: pár, který se vyruší, do podkladů nevstupuje (J6ReversedPairs) a řádky by zjištění neměly.
+        $this->pdo->prepare('UPDATE journal_entry_lines SET amount=amount+1 WHERE supplier_id=? AND entry_id=?')->execute([$this->supplier, $reversal]);
         $purchase = $this->entry('2025-04-12', [['518', 'debit'], ['221', 'credit']], 'purchase_invoice', 77);
 
         [, $page] = $this->http('GET', '/source-findings/lines', ['code' => 'missing_activity']);

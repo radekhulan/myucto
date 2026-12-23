@@ -321,16 +321,18 @@ final class J6NonprofitTaxAction
     /**
      * Ověření šablony rozhodnutí skupiny nad dávkou nejvýše 500 řádků ({@see J6GroupTemplateCheck}): tělo `revision`
      * (revize, ze které klient řádky načetl; jiná = 409), `group`, `template` (rozhodnutí bez uznatelné části),
-     * `deductible` (`full` / `none` u nákladu, jinak null) a `source_ids` (nerozhodnuté řádky skupiny bez výjimky, z jedné
-     * stránky seznamu skupiny). Vrací počet ověřených a odmítnutých řádků, prvních 20 chyb pravidel a rozhodnutí
-     * přijatých řádků k zápisu. Jen čte; zápis jde přes PATCH decisions.
+     * `deductible` (`full` / `none` u nákladu, jinak null), nepovinné `interest` (`gross` / `withheld` u titulu, který chce
+     * hrubý úrok a sraženou daň: co řádky dávky jsou) a `source_ids` (nerozhodnuté řádky skupiny bez výjimky, z jedné
+     * stránky seznamu skupiny). Vrací počet ověřených a odmítnutých řádků, prvních 20 chyb pravidel, rozhodnutí
+     * přijatých řádků k zápisu a `opposite_sign` (přijaté řádky se znaménkem opačným k volbě `interest`). Jen čte; zápis jde přes PATCH decisions.
      */
     public function sourceGroupCheck(Request $request, Response $response, array $args): Response
     {
         return $this->draftHandle($request, $response, false, function(int $supplier) use ($request, $args): array {
-            $body = $this->body($request, ['revision', 'group', 'template', 'deductible', 'source_ids'], ['revision', 'group', 'template', 'source_ids']);
+            $body = $this->body($request, ['revision', 'group', 'template', 'deductible', 'interest', 'source_ids'], ['revision', 'group', 'template', 'source_ids']);
             if (!is_string($body['group']) || !is_array($body['template']) || ($body['template'] !== [] && array_is_list($body['template']))
-                || !is_array($body['source_ids']) || !(($body['deductible'] ?? null) === null || is_string($body['deductible']))) {
+                || !is_array($body['source_ids']) || !(($body['deductible'] ?? null) === null || is_string($body['deductible']))
+                || !(($body['interest'] ?? null) === null || is_string($body['interest']))) {
                 throw new \InvalidArgumentException('Group check fields are invalid.');
             }
             $key = J6SourceGroupKey::decode($body['group']);
@@ -344,13 +346,15 @@ final class J6NonprofitTaxAction
             $state['rules_changed'] ??= false;
             J6DraftAvailability::assert('group', $state);
             $result = $this->groupCheck->check($context, $draft, $this->queries->sourceChunks($context), $key, $body['template'],
-                $body['deductible'] ?? null, $body['source_ids']);
+                $body['deductible'] ?? null, $body['source_ids'], $body['interest'] ?? null);
             $this->queries->assertCurrent($context);
             // Hlášky odmítnutých řádků jdou v odpovědi 200, ne přes Json::error: přeloží se stejně jako chyba náhledu.
             $result['errors'] = array_map(static fn (array $error): array => ['message' => ErrorCatalog::lookup($error['message'], Locale::current())] + $error,
                 $result['errors']);
-            // Odmítnuté řádky s dokladem, datem a protistranou (jako kolekce konceptu), ne jen s id řádku deníku.
-            return ['revision' => $draft['revision_no']] + $result + ['lines' => $this->lines($request, $supplier, $result['errors'], ['source_id'])];
+            // Odmítnuté řádky a řádky s opačným znaménkem s dokladem, datem a protistranou (jako kolekce konceptu), ne jen s id
+            // řádku deníku.
+            $named = [...$result['errors'], ...array_map(static fn (string $id): array => ['source_id' => $id], $result['opposite_sign'])];
+            return ['revision' => $draft['revision_no']] + $result + ['lines' => $this->lines($request, $supplier, $named, ['source_id'])];
         });
     }
 
@@ -463,7 +467,10 @@ final class J6NonprofitTaxAction
             return ['header' => $receipt->header->toArray(), 'root_hashes' => $receipt->rootHashes,
                 'counts' => $receipt->counts, 'evidence_root_hashes' => $receipt->evidenceRootHashes,
                 'evidence_counts' => $receipt->evidenceCounts, 'summary' => $receipt->summary,
-                'preview_token' => $receipt->previewToken, 'expires_in' => 900];
+                'preview_token' => $receipt->previewToken, 'expires_in' => 900,
+                // Upozornění a doklady jejich řádků jdou jen do odpovědi: do spoolu, otisků ani potvrzení nevstupují.
+                'warnings' => $receipt->warnings,
+                'lines' => $this->lines($request, $supplier, array_merge(...array_column($receipt->warnings, 'rows')), ['source_id'])];
         });
     }
 
@@ -860,7 +867,10 @@ final class J6NonprofitTaxAction
         if (!self::journalContext($request)) return [];
         $ids = [];
         foreach ($rows as $row) foreach ($columns as $column) if (is_string($row[$column] ?? null)) $ids[$row[$column]] = $row[$column];
-        return $this->sourceContext->forLines($supplier, array_values($ids));
+        // Kontext řádků přijme v jednom dotazu nejvýš 4 × MAX_ROWS řádků; ověření skupiny jich může mít celou dávku.
+        $lines = [];
+        foreach (array_chunk(array_values($ids), 4 * J6SourcePageContext::MAX_ROWS) as $chunk) $lines += $this->sourceContext->forLines($supplier, $chunk);
+        return $lines;
     }
 
     private function page(array $page, array $binding): array

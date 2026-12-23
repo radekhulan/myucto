@@ -136,7 +136,32 @@ final class ErrorCatalog
         'Veřejně prospěšný poplatník nemůže uplatnit odpočet podle § 20 odst. 8.' => 'A public-benefit taxpayer cannot claim the deduction under section 20(8).',
         'Výpočet 504 vyžaduje aktuální potvrzené posouzení, právní profil a konkrétní průkazné úpravy bez opakovaného uplatnění.' => 'The 504 calculation requires a current confirmed assessment, a legal profile and specific supported adjustments without duplicate deductions.',
         'DPPO 504 vyžaduje skutečné účetní období.' => 'The 504 corporate tax return requires an actual accounting period.',
-        'Účetní podklady vyžadují úplné průkazné sémantické členění.' => 'The accounting sources require complete and supported semantic classification.',
+        \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException::MSG_SOURCES_INCOMPLETE => 'Some accounting lines cannot be used for the tax assessment: their classification is incomplete, invalid or undocumented, or the entry is ambiguous. Source findings in the tax assessment of the period show which lines and how to fix them.',
+        \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException::MSG_DRAFT_SOURCES_INCOMPLETE => 'The sources captured in the draft contain lines that cannot be used for the tax assessment: their classification is incomplete, invalid or undocumented, or the entry is ambiguous. Fix them using Source findings and restore the draft. If the sources have no findings any more, just restore the draft.',
+        \MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException::MSG_FUND_REQUIRES_PAGED => 'The accounting sources contain fund lines (account 911) that this assessment does not support. Assess the period in the line-by-line tax assessment.',
+        'Účetní podklady obsahují řádky fondu (účet 911), které posouzení J6 tohoto období nezná. Potvrďte posouzení J6 období znovu. V uzavřeném období to jde až po jeho otevření; když už otevřít nejde, opravu řeší dodatečné přiznání připravené mimo tento výpočet.' => 'The accounting sources contain fund lines (account 911) unknown to the J6 assessment of this period. Confirm the J6 assessment of the period again. In a closed period this is possible only after reopening it; if it can no longer be reopened, use an additional tax return prepared outside this calculation.',
+        'Posouzení J6 tohoto období bylo potvrzeno podle dřívějších pravidel a současným podkladům neodpovídá. Potvrďte posouzení J6 období znovu. V uzavřeném období to jde až po jeho otevření; když už otevřít nejde, opravu řeší dodatečné přiznání připravené mimo tento výpočet.' => 'The J6 assessment of this period was confirmed under earlier rules and does not match the current sources. Confirm the J6 assessment of the period again. In a closed period this is possible only after reopening it; if it can no longer be reopened, use an additional tax return prepared outside this calculation.',
+        'Pro přesnou alokaci ztráty chybějí ověřené konstanty.' => 'Verified constants for the exact loss allocation are missing.',
+        'Vypočtený odpočet ztráty nelze celý přiřadit k evidovaným ztrátám. Opravte výši odpočtu nebo doplňte evidenci.' => 'The calculated loss deduction cannot be fully allocated to recorded losses. Correct the deduction amount or complete the records.',
+        'Přesná alokace ztráty vyžaduje doložený řetězec kalendářních zdaňovacích období. Hospodářská, zkrácená nebo neúplná období tato evidence zatím nerozlišuje.' => 'Exact loss allocation requires a documented chain of calendar tax periods. These records do not yet distinguish fiscal, shortened or incomplete periods.',
+        'Vlastník nebo stav uplatnění daňové ztráty není průkazný. Evidence se nezměnila.' => 'The owner or status of the tax loss use is not evidenced. The records were not changed.',
+        'Předchozí období je posouzené ve stránkovaném formátu. Navazující posouzení potvrďte také stránkovanou cestou.' => 'The previous period is assessed in the paged format. Confirm the following assessment in the paged format as well.',
+        'Posouzení má příliš mnoho řádků pro jeden výpočet DPPO 504.' => 'The assessment has too many lines for a single 504 corporate tax calculation.',
+        'DPPO 504 vyžaduje úplný aktuální a neměnný receipt potvrzeného posouzení J6.' => 'The 504 corporate tax return requires a complete, current and immutable receipt of the confirmed J6 assessment.',
+        'Náklad má nativní dobropis a vyžaduje průkazné vypořádání před financováním.' => 'The cost has a native credit note and requires an evidenced settlement before funding.',
+        'Součet potvrzeného financování převyšuje skutečný náklad po opravách a přímém krytí.' => 'The confirmed funding total exceeds the actual cost after corrections and direct coverage.',
+        'Dříve potvrzené financování nákladu vyžaduje nové posouzení účetních podkladů.' => 'The previously confirmed funding of the cost requires a new assessment of the accounting sources.',
+        'Potvrzené posouzení J6 neodpovídá aktuálním účetním podkladům nebo právnímu profilu období. Potvrďte posouzení znovu. V uzavřeném období to jde až po jeho otevření; když už otevřít nejde, opravu řeší dodatečné přiznání připravené mimo tento výpočet.' => 'The confirmed J6 assessment does not match the current accounting sources or the legal profile of the period. Confirm the assessment again. In a closed period this is possible only after reopening it; if it can no longer be reopened, use an additional tax return prepared outside this calculation.',
+        'Posouzení J6 je ruční (doložená metoda mimo ověřenou metodiku); DPPO 504 ho nepřevezme, ani když postavení odpovídá právnímu profilu.' => 'The J6 assessment is manual (a documented method outside the verified methodology); the 504 corporate tax return cannot take it over even if the status matches the legal profile.',
+        'Nativní výsledovka 504 neobsahuje řádek 62 výsledku hospodaření před zdaněním.' => 'The native 504 income statement does not contain line 62, the pre-tax result.',
+        'Výpočet z účetnictví a uložených údajů přiznání se nezdařil.' => 'The calculation from accounting and the saved tax return data failed.',
+        'DPPO vyžaduje stejný účetní rámec v celém skutečném zdaňovacím období.' => 'The corporate tax return requires the same accounting framework throughout the actual tax period.',
+        'DPPO 504 vyžaduje platný skutečný interval účetního období.' => 'The 504 corporate tax return requires a valid actual accounting period interval.',
+        'Nativní výpočet DPPO 504 je ověřen pouze pro období celé uvnitř právního rulesetu 2024 až 2026.' => 'The native 504 corporate tax calculation is verified only for periods entirely within the 2024 to 2026 legal ruleset.',
+        'Správce firmy musí akceptovat výpočet DPPO 504 pro formulář DPPDP9 před finalizací, exportem XML nebo podáním.' => 'The company administrator must accept the 504 corporate tax calculation for form DPPDP9 before finalization, XML export or filing.',
+        'Připnuté oficiální schéma DPPDP9 neodpovídá ověřenému otisku.' => 'The pinned official schema DPPDP9 does not match the verified fingerprint.',
+        'Správce firmy musí akceptovat výpočet DPPO 504 pro formulář DPPD10 před finalizací, exportem XML nebo podáním.' => 'The company administrator must accept the 504 corporate tax calculation for form DPPD10 before finalization, XML export or filing.',
+        'Připnuté oficiální schéma DPPD10 neodpovídá ověřenému otisku.' => 'The pinned official schema DPPD10 does not match the verified fingerprint.',
         'Pro období potvrďte doložený právní profil poplatníka.' => 'Confirm the documented legal taxpayer profile for this period.',
         'DPPO 504 vyžaduje aktuální potvrzené posouzení J6.' => 'The 504 corporate tax return requires a current confirmed J6 assessment.',
         'Posouzení J6 nesouhlasí s právním profilem období.' => 'The J6 assessment does not match the period legal profile.',
@@ -347,6 +372,7 @@ final class ErrorCatalog
         'Řádek nemá druh činnosti.' => 'The row has no activity kind.',
         'Řádky této skupiny se rozhodují jednotlivě.' => 'Rows of this group are decided one by one.',
         'Šablona vyžaduje údaj, který patří jednomu řádku. Rozhodněte tyto řádky jednotlivě.' => 'The template requires a value that belongs to a single row. Decide these rows one by one.',
+        'Titul vyžaduje hrubý úrok a sraženou daň. Zvolte, zda jsou řádky hrubý úrok, nebo sražená daň; čistý úrok rozhodněte po řádcích.' => 'The title requires gross interest and withheld tax. Choose whether the rows are gross interest or withheld tax; decide net interest row by row.',
         'Dávka obsahuje řádek, který do skupinového zápisu nepatří. Načtěte řádky skupiny znovu.' => 'The batch contains a row that does not belong to the group write. Load the rows of the group again.',
         'Druh činnosti řádku nemá v konceptu doložení.' => 'The activity kind of the row is not documented in the draft.',
         'Druh činnosti řádku nemá v konceptu průkazné doložení.' => 'The activity kind of the row has no supporting evidence in the draft.',
@@ -357,7 +383,6 @@ final class ErrorCatalog
         'Cenová kohorta musí mít textový identifikátor.' => 'The pricing cohort must have a text identifier.',
         'Cenové kohorty musí být strukturované.' => 'Pricing cohorts must be structured.',
         'Chybí platný otisk zkontrolovaných podkladů.' => 'A valid hash of the reviewed evidence is missing.',
-        'Chybí průkazné sémantické členění nebo společná alokace účetních podkladů.' => 'Documented semantic classification or joint allocation of the accounting evidence is missing.',
         'Daňové posouzení nebylo nalezeno.' => 'The tax assessment was not found.',
         'Daňově neuznatelný zdrojový náklad nelze potvrdit jako uznatelný.' => 'A non-deductible source expense cannot be confirmed as deductible.',
         'Deník nesouhlasí s neměnnou společnou alokací.' => 'The ledger does not match the immutable joint allocation.',
@@ -415,7 +440,8 @@ final class ErrorCatalog
         'Účetní období nebylo nalezeno.' => 'The accounting period was not found.',
         'Účetní podklady se změnily. Je nutné nové posouzení.' => 'The accounting evidence has changed. A new assessment is required.',
         'Čerpání překračuje čistý zdroj po vrácení a předchozím čerpání nebo čistý náklad po opravách.' => 'Drawdown exceeds the net source after refunds and prior drawdown, or the net expense after corrections.',
-        'Čistý bankovní úrok musí souhlasit s doloženým hrubým úrokem a sraženou daní.' => 'Net bank interest must reconcile to documented gross interest and withholding tax.',
+        'Částka řádku musí být hrubý úrok minus sražená daň na tomto řádku. Je-li daň na samostatném řádku, zadejte u úroku sraženou daň 0 a u řádku daně hrubý úrok 0.' => 'The row amount must equal the gross interest minus the tax withheld on this row. If the tax is on a separate row, enter withheld tax 0 on the interest row and gross interest 0 on the tax row.',
+        'Sražená daň nesmí být vyšší než hrubý úrok a musí mít stejné znaménko. Je-li na řádku jen sražená daň, zadejte hrubý úrok 0.' => 'The withheld tax must not exceed the gross interest and must have the same sign. If the row holds only the withheld tax, enter gross interest 0.',
         'Člen financování chybí, patří k jinému druhu nebo je použit opakovaně.' => 'A funding member is missing, belongs to another kind or is used more than once.',
         'Částka překračuje podporovaný rozsah.' => 'The amount exceeds the supported range.',
         'Částka zdroje musí být vyjádřena v celých haléřích.' => 'The source amount must be expressed in whole cents.',
@@ -428,7 +454,7 @@ final class ErrorCatalog
         \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6JointChangeDetails::MESSAGE_CHANGED => 'A joint allocation line in the ledger does not match the allocation (account, side or amount), so the sources of the tax assessment of activities cannot be compiled. The allocation state cannot be restored on the same line; only a data fix can repair the sources, please contact MyÚčto support. Affected: ',
         \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6JointChangeDetails::MESSAGE_MISSING => 'The source line of the joint allocation is no longer in the ledger (the entry was deleted or rewritten with new lines), so the sources of the tax assessment of activities cannot be compiled. It cannot be restored; only a data fix can repair the sources, please contact MyÚčto support. Affected: ',
         'Alokaci lze zrušit jen ke dni v účetním období alokace. Uzavřené období nejdřív znovu otevřete: vezměte zpět kroky Uzavření knih a Otevření nového roku. Schválené nebo uzamčené období ani období po lhůtě pro znovuotevření už otevřít nejde a alokace pak zůstává konečná.' => 'An allocation can only be cancelled as of a date in the accounting period of the allocation. Reopen a closed period first: revert the Close books and Open new year steps. An approved or locked period, or a period past the reopening deadline, cannot be reopened and the allocation then stays final.',
-        'Podklady konceptu vznikly podle dřívějších pravidel, období dnes obsahuje řádky fondu nebo alokaci zrušenou v témže období. Obnovte koncept.' => 'The draft sources were captured under earlier rules and the period now contains fund lines or an allocation cancelled within the same period. Restore the draft.',
+        'Pravidla pro výběr podkladů se změnila. Obnovte koncept a zkontrolujte převzatá rozhodnutí.' => 'The rules for selecting source entries have changed. Restore the draft and review the decisions carried over.',
         'Zadejte neprázdný seznam vah v rozhodném pořadí.' => 'Enter a non-empty list of weights in the required order.',
         'Částka musí být desetinné číslo nejvýše na dvě místa.' => 'The amount must be a decimal number with no more than two decimal places.',
         'Zadejte neprázdný seznam společných alokačních kombinací.' => 'Enter a non-empty list of joint allocation combinations.',
@@ -553,6 +579,9 @@ final class ErrorCatalog
         'Vlastní mapování účtu nesmí změnit předepsaný řádek výkazu 504.' => 'A 504 account override cannot change the prescribed statement row.',
         'Účetní rámec se mění uvnitř vykazovaného období.' => 'Accounting framework changes inside the reporting period.',
         'Účetní období neexistuje.' => 'Accounting period does not exist.',
+        'Mapování odporuje potvrzenému oddělenému vykázání vlastní metody odložené daně.' => 'The mapping conflicts with the confirmed separate reporting of the entity\'s own deferred tax method.',
+        'Ve výkazu chybí položka pro oddělený rozpis odložené daně.' => 'The statement has no item for the separate deferred tax breakdown.',
+        'Zůstatky a historie odložené daně neodpovídají doložené metodě. Obnovte podklady a zkontrolujte navazující zápisy.' => 'The deferred tax balances and history do not match the documented method. Refresh the source data and check the related entries.',
         'Účet nemá jednoznačné přiřazení k řádku výkazu 504: ' => 'An account is not uniquely mapped to the 504 statement: ',
         'Účet nemá jednoznačné přiřazení k řádku výkazu 504.' => 'An account is not uniquely mapped to the 504 statement.',
         'Neplatný rozsah účetního výkazu.' => 'Invalid statement scope.',
@@ -779,6 +808,11 @@ final class ErrorCatalog
         'Systémové dimenze patří jen k účetnictví podle vyhlášky 504. Firma k dnešnímu dni účtuje v jiném rámci.' => 'System dimensions belong to Decree 504 bookkeeping only. As of today the company keeps its books under another framework.',
         'Žádná hodnota dimenze nemá nastavenou odvozenou činnost. Nastavte ji u hodnot střediska ve Firma → Dimenze (pole Činnost (Rámec 504)).' => 'No dimension value has a derived activity. Set it on cost centre values in Company → Dimensions (the Activity (Framework 504) field).',
         'target_value_id musí být id hodnoty Činnosti nebo null.' => 'target_value_id must be the id of an Activity value or null.',
+        \MyInvoice\Service\Accounting\Dimension\CancelledDocumentPair::MISMATCH_MESSAGE => 'The reversing entry of the cancelled document does not match its entry (the lines differ in account or amount, e.g. an edited reversal), so the document dimensions cannot be carried into it. Edit the dimensions directly on the lines of both entries in the general journal. Entry and reversal: ',
+        \MyInvoice\Service\Accounting\Dimension\CancelledDocumentPair::CORRECTION_MISMATCH_MESSAGE => 'The correction entry of the pair does not match the pair it reposted (the lines differ in account, amount or side, e.g. an edited correction entry), so the document dimensions cannot be applied to it. Edit the dimensions directly on the lines of both entries in the general journal. Entry and correction entry: ',
+        \MyInvoice\Service\Accounting\Dimension\CancelledDocumentPair::CORRECTION_ACCOUNT_MESSAGE => 'The new document dimensions would change the analytical account on a line of a linked entry (correction entry of a pair or its reversal; account-driving dimension). Keep the current value of this dimension. Entry and linked entry: ',
+        \MyInvoice\Service\Accounting\Dimension\CancelledDocumentPair::REPOST_MESSAGE => 'The document is cancelled and the new item dimensions would require splitting the lines of its entry. A cancelled entry cannot be reposted: keep the current value, or edit the dimensions directly on the lines of the entry and its reversal in the general journal. Entry: ',
+        \MyInvoice\Service\Accounting\Dimension\CancelledDocumentPair::REPOST_ACCOUNT_MESSAGE => 'The document is cancelled and the new dimensions would change the analytical account of its entry (account-driving dimension). A cancelled entry cannot be reposted, keep the current value of this dimension. Entry: ',
     ];
 
     /**
@@ -797,6 +831,11 @@ final class ErrorCatalog
             if (str_ends_with($key, ': ') && str_starts_with($cs, $key)) {
                 return $en . substr($cs, strlen($key));
             }
+        }
+        // Hláška, ke které služba doplnila čísla dotčených účetních zápisů („… Zápis: #10, #11")
+        if (preg_match('/^(.+) Zápis: (#\d+(?:, #\d+)*)$/Du', $cs, $m) === 1) {
+            $base = self::lookup($m[1], $locale);
+            return $base === $m[1] ? $cs : $base . ' Entry: ' . $m[2];
         }
         return $cs;
     }

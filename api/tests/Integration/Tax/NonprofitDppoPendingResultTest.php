@@ -143,12 +143,15 @@ final class NonprofitDppoPendingResultTest extends TestCase
         \MyInvoice\I18n\Locale::set('en');
         try {
             [, $body] = $this->http('POST', '/api/accounting/periods/' . $this->period . '/nonprofit-legal-profile/readiness');
+            [$status, $estimate] = $this->http('GET', '/api/accounting/reports/statement-accounts/tax-estimate?period_id=' . $this->period);
         } finally {
             \MyInvoice\I18n\Locale::set($locale);
         }
         $step = array_column($body['capabilities']['readiness_steps'], null, 'step')['return_data'];
         self::assertStringContainsString('pending approval', $step['message']);
         self::assertStringContainsString('pending approval', $body['capabilities']['preparation_findings'][0]['message']);
+        self::assertSame([200, 'tax_unavailable'], [$status, $estimate['reason'] ?? null], json_encode($estimate));
+        self::assertStringContainsString('pending approval', $estimate['message']);
     }
 
     /** Odhad se vynechá u každé chyby podkladů (obě třídy výjimek), chyba serveru se neskryje. */

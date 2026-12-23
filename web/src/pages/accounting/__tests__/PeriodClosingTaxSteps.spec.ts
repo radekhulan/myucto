@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { h, KeepAlive, ref } from 'vue'
 import type { ClosingState, ClosingStep, DeferredTaxPreview, IncomeTaxPreview } from '@/api/closing'
 
 const m = vi.hoisted(() => ({
@@ -231,6 +232,104 @@ describe('PeriodClosing.vue - daň z příjmů a odložená daň', () => {
     expect(links.find(link => link.attributes('data-test') === 'income-tax-unavailable-dimensions')?.props('to')).toEqual({ name: 'company-dimensions' })
     expect(links.find(link => link.attributes('data-test') === 'income-tax-unavailable-bulk')?.props('to'))
       .toEqual({ name: 'accounting-nonprofit-tax', params: { id: 1 }, query: { findings: '1', bulk: '1' } })
+  })
+
+  it.each([
+    ['nonprofit_dppo_assessment_required', true], ['nonprofit_dppo_j6_receipt_invalid', true],
+    ['nonprofit_dppo_legal_profile_required', false], ['nonprofit_dppo_profile_conflict', false],
+    ['nonprofit_dppo_statement_reconciliation_failed', false],
+  ])('radu potvrdit posouzení ukáže jen u důvodu, který potvrzení řeší: %s', async (code, hint) => {
+    m.state.mockResolvedValue(makeState())
+    m.incomeTaxPreview.mockResolvedValue(taxPreview({ suggested_amount: null, suggested_source: null, has_finalized_return: false,
+      suggested_unavailable: { code, message: 'Synthetic' } }))
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    await select(wrapper, 'income_tax')
+    expect(wrapper.get('[data-test="income-tax-unavailable"]').text()).toContain('accounting.closing.income_tax.suggestion_unavailable')
+    const text = wrapper.find('[data-test="income-tax-unavailable-hint"]')
+    expect(text.exists() ? text.text() : null).toBe(hint ? 'accounting.closing.income_tax.nonprofit_assessment_hint' : null)
+    expect(wrapper.find('[data-test="income-tax-unavailable-fix"]').exists()).toBe(true)
+  })
+
+  it('po návratu z opravy podkladů obnoví návrh daně a zachová ruční částku', async () => {
+    m.state.mockResolvedValue(makeState())
+    const blocked = taxPreview({ suggested_amount: null, suggested_source: null, has_finalized_return: false,
+      suggested_unavailable: { code: 'nonprofit_dppo_sources_incomplete', message: 'Synthetic incomplete sources' } })
+    const ready = taxPreview({ suggested_amount: 2100, suggested_unavailable: null })
+    m.incomeTaxPreview.mockResolvedValueOnce(blocked).mockResolvedValueOnce(blocked).mockResolvedValue(ready)
+    const visible = ref(true)
+    const wrapper = mount({ render: () => h(KeepAlive, null, () => visible.value ? h(PeriodClosing) : null) })
+    const comeBack = async () => { visible.value = false; await flushPromises(); visible.value = true; await flushPromises() }
+    await flushPromises()
+    await comeBack()
+    expect(m.incomeTaxPreview).not.toHaveBeenCalled()
+    await select(wrapper, 'income_tax')
+    const amount = () => wrapper.get<HTMLInputElement>('input[type="number"]')
+    await amount().setValue(777)
+    await comeBack()
+    expect(wrapper.find('[data-test="income-tax-unavailable"]').exists()).toBe(true)
+    // Oprava v jiné záložce prohlížeče: stránka zůstala otevřená, vrátí se jen viditelnost.
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(wrapper.find('[data-test="income-tax-unavailable"]').exists()).toBe(false)
+    expect(Number(amount().element.value)).toBe(777)
+    await comeBack()
+    document.dispatchEvent(new Event('visibilitychange'))
+    visible.value = false
+    await flushPromises()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(m.incomeTaxPreview).toHaveBeenCalledTimes(3)
+    wrapper.unmount()
+  })
+
+  it('obnova návrhu daně na pozadí chybu nehlásí a běžící načtení nezneplatní', async () => {
+    m.state.mockResolvedValue(makeState())
+    const blocked = (message: string) => taxPreview({ suggested_amount: null, suggested_source: null, has_finalized_return: false,
+      suggested_unavailable: { code: 'nonprofit_dppo_sources_incomplete', message } })
+    m.incomeTaxPreview.mockResolvedValueOnce(blocked('Synthetic'))
+    const wrapper = mount(PeriodClosing)
+    const back = async () => { document.dispatchEvent(new Event('visibilitychange')); await flushPromises() }
+    await flushPromises()
+    await select(wrapper, 'income_tax')
+    m.state.mockClear()
+    m.incomeTaxPreview.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'version_conflict' } } } })
+    await back()
+    expect(m.state).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="income-tax-unavailable"]').exists()).toBe(true)
+    // Běžící načtení druhý návrat nezdvojí ani nezneplatní.
+    let release!: (value: IncomeTaxPreview) => void
+    m.incomeTaxPreview.mockClear().mockImplementationOnce(() => new Promise(resolve => { release = resolve })).mockRejectedValue({})
+    await back()
+    await back()
+    expect(m.incomeTaxPreview).toHaveBeenCalledTimes(1)
+    release(taxPreview({ suggested_amount: 2100, suggested_unavailable: null }))
+    await flushPromises()
+    expect(wrapper.find('[data-test="income-tax-unavailable"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each(['odpověď', 'chyba'])('pozdní %s obnovy na pozadí nepřepíše návrh načtený po akci uživatele', async (late) => {
+    m.state.mockResolvedValue(makeState())
+    const blocked = (message: string) => taxPreview({ suggested_amount: null, suggested_source: null, has_finalized_return: false,
+      suggested_unavailable: { code: 'nonprofit_dppo_sources_incomplete', message } })
+    m.incomeTaxPreview.mockResolvedValueOnce(blocked('Synthetic'))
+    const wrapper = mount(PeriodClosing)
+    await flushPromises()
+    await select(wrapper, 'income_tax')
+    let settle!: { resolve: (value: IncomeTaxPreview) => void; reject: (error: unknown) => void }
+    m.incomeTaxPreview.mockImplementationOnce(() => new Promise((resolve, reject) => { settle = { resolve, reject } }))
+      .mockResolvedValueOnce(taxPreview({ suggested_amount: 2100, suggested_unavailable: null }))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    await (wrapper.vm as unknown as { loadIncomeTax: () => Promise<void> }).loadIncomeTax()
+    m.state.mockClear()
+    if (late === 'chyba') settle.reject({ response: { status: 409, data: { error: { code: 'version_conflict' } } } })
+    else settle.resolve(blocked('Late'))
+    await flushPromises()
+    expect(m.state).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="income-tax-unavailable"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('jiný důvod bez návrhu daně mimo posouzení 504 proklik nenabízí', async () => {

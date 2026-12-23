@@ -101,7 +101,7 @@ final class DimensionAction
         try {
             return Json::ok($response, $this->accountMap->candidates($this->currentSupplierId($request), (int) ($args['id'] ?? 0)));
         } catch (DimensionException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
         }
     }
 
@@ -224,7 +224,7 @@ final class DimensionAction
         try {
             $this->dimensions->setEnabled($supplierId, $enabled);
         } catch (DimensionException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
         }
         if ($enabled && !empty($body['create_defaults'])) {
             $this->dimensions->ensureDefaultTypes($supplierId);
@@ -352,7 +352,7 @@ final class DimensionAction
                 (int) ($args['id'] ?? 0),
             )));
         } catch (DimensionException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
         }
     }
 
@@ -724,7 +724,7 @@ final class DimensionAction
         try {
             return Json::ok($response, $fn($this->currentSupplierId($request)), $status);
         } catch (DimensionException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
         } catch (PostingException $e) {
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
         } catch (\PDOException $e) {

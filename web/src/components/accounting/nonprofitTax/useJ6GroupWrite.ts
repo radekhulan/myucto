@@ -1,6 +1,7 @@
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
 import type { J6DraftEnvelope, J6LineContext, J6SourceGroupCheckError, J6TaxDecision } from '@/api/nonprofitTaxJ6Types'
+import type { J6InterestChoice } from './j6SourceGroups'
 import { contextMap } from './j6SourceView'
 
 /** Nejvýše tolik chyb pravidel ukáže panel skupiny (server vrací prvních 20 z každé dávky). */
@@ -23,22 +24,26 @@ export interface J6GroupCheckResult {
   exceptions: number
   /** Nerozhodnuté řádky bez výjimky, které uživatel do výběru nezahrnul. */
   unselected: number
-  /** Řádky vyřazené z tohoto ověření tlačítkem „Vyřadit odmítnuté“ (zůstávají na rozhodnutí po řádku). */
+  /** Řádky vyřazené z tohoto ověření (odmítnuté nebo s opačným znaménkem); zůstávají nerozhodnuté. */
   excluded: number
   /**
    * Všechny odmítnuté řádky: odeslané minus přijaté (rozhodnutí z ověření). `errors` jsou jen ukázka (server vrací
    * nejvýš 20 chyb na dávku), vyřazení odmítnutých proto stojí na této úplné množině.
    */
   refusedIds: string[]
+  /** Přijaté řádky se znaménkem opačným k volbě úroku nebo daně (s částkou řádku): před zápisem je uživatel potvrdí, nebo vyřadí. */
+  opposite: { id: string; amount: number }[]
 }
 
 export interface J6GroupTemplate {
   group: string
   template: J6TaxDecision
   deductible: 'full' | 'none' | null
+  /** Co řádky jsou u titulu s hrubým úrokem a sraženou daní; null = titul údaje nechce. */
+  interest?: J6InterestChoice | null
   /** Vybrané řádky (výběr řádků v panelu skupiny); null = všechny nerozhodnuté bez výjimky. */
   selected: ReadonlySet<string> | null
-  /** Řádky, které tato šablona odmítla a uživatel je z ověření vyřadil; výběr se tím nemění. */
+  /** Řádky, které uživatel z ověření této šablony vyřadil (odmítnuté, s opačným znaménkem); výběr se tím nemění. */
   excluded?: ReadonlySet<string> | null
 }
 
@@ -60,6 +65,12 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
   let cancelled = false
 
   function active(current: number) { return current === generation && !cancelled }
+  /** Firma, období a koncept běhu: plocha je může během něj změnit, další požadavek by šel na cizí období. */
+  function scope() {
+    const supplierId = context.supplierId()
+    const periodId = context.periodId()
+    return { supplierId, periodId, draftId: context.draftId(), left: () => supplierId !== context.supplierId() || periodId !== context.periodId() }
+  }
 
   /**
    * Načte nerozhodnuté řádky skupiny a ověří šablonu po stránkách. Stránka seznamu nese revizi konceptu: jiná než `revision`
@@ -73,12 +84,17 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
     result.value = null
     failure.value = null
     done.value = 0
-    const out: J6GroupCheckResult = { revision, batches: [], writable: 0, refused: 0, errors: [], lines: {}, exceptions: 0, unselected: 0, excluded: 0, refusedIds: [] }
+    const at = scope()
+    const ended = () => {
+      if (active(current) && at.left()) reset()
+      return !active(current)
+    }
+    const out: J6GroupCheckResult = { revision, batches: [], writable: 0, refused: 0, errors: [], lines: {}, exceptions: 0, unselected: 0, excluded: 0, refusedIds: [], opposite: [] }
     try {
       let after: string | null = null
       do {
-        const page = await nonprofitTaxJ6Api.sourceGroupRows(context.supplierId(), context.periodId(), context.draftId(), request.group, true, after)
-        if (!active(current)) return null
+        const page = await nonprofitTaxJ6Api.sourceGroupRows(at.supplierId, at.periodId, at.draftId, request.group, true, after)
+        if (ended()) return null
         if (page.revision !== revision) throw new Error('nonprofitTaxJ6.groupRevisionChanged')
         const ids: string[] = []
         for (const row of page.rows) {
@@ -88,13 +104,18 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
           else ids.push(row.source_id)
         }
         if (ids.length) {
-          const checked = await nonprofitTaxJ6Api.sourceGroupCheck(context.supplierId(), context.periodId(), context.draftId(),
-            { revision, group: request.group, template: request.template, deductible: request.deductible, source_ids: ids })
-          if (!active(current)) return null
+          const checked = await nonprofitTaxJ6Api.sourceGroupCheck(at.supplierId, at.periodId, at.draftId,
+            { revision, group: request.group, template: request.template, deductible: request.deductible, ...(request.interest ? { interest: request.interest } : {}), source_ids: ids })
+          if (ended()) return null
           out.refused += checked.refused
           const accepted = new Set(checked.decisions.map(decision => decision.source_id))
           out.refusedIds.push(...ids.filter(id => !accepted.has(id)))
           out.errors.push(...checked.errors.slice(0, GROUP_ERROR_LIMIT - out.errors.length))
+          // Částka řádku = hrubý úrok minus sražená daň, tak ji server rozhodnutí doplnil.
+          const signed = new Set(checked.opposite_sign ?? [])
+          for (const { source_id: id, payload } of checked.decisions) {
+            if (signed.has(id)) out.opposite.push({ id, amount: Number(payload.facts?.gross_interest_cents ?? 0) - Number(payload.facts?.withholding_cents ?? 0) })
+          }
           Object.assign(out.lines, contextMap(checked.lines))
           if (checked.decisions.length) out.batches.push(checked.decisions)
           out.writable += checked.decisions.length
@@ -107,7 +128,7 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
       phase.value = 'checked'
       return out
     } catch (value) {
-      if (!active(current)) return null
+      if (ended()) return null
       failure.value = value
       phase.value = 'stopped'
       return null
@@ -126,12 +147,13 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
     phase.value = 'writing'
     written.value = 0
     failure.value = null
+    const at = scope()
     let revision = plan.revision
     let envelope: J6DraftEnvelope | null = null
     try {
       for (const batch of plan.batches) {
-        if (!active(current)) break
-        envelope = await nonprofitTaxJ6Api.patchDecisions(context.supplierId(), context.periodId(), context.draftId(),
+        if (!active(current) || at.left()) break
+        envelope = await nonprofitTaxJ6Api.patchDecisions(at.supplierId, at.periodId, at.draftId,
           { expected_revision: revision, upserts: batch, deletes: [] })
         revision = envelope.draft.revision_no
         written.value += batch.length
@@ -168,7 +190,8 @@ export function useJ6GroupWrite(context: { supplierId: () => number; periodId: (
 
   onBeforeUnmount(() => {
     cancelled = true
-    ++generation
+    // Výsledek rozpracované dávky zápisu si volající přečte i po odpojení, aby mohl ohlásit nedokončený zápis.
+    if (phase.value !== 'writing') ++generation
   })
 
   return { phase, result, done, written, failure, check, write, cancel, reset }

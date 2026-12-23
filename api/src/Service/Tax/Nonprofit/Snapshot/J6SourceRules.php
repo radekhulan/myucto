@@ -20,7 +20,8 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
  * dřívější nenulové verze.
  *
  * Totéž platí pro rozepsaný koncept ({@see forDraft()}): ověřuje se ve verzi svých podkladů. Koncept podle dřívější
- * verze, jehož období nejnovější pravidla čtou jinak (řádky fondu u {@see BASE}, alokace zrušená v témže období),
+ * verze, jehož období nejnovější pravidla čtou jinak (řádky fondu u {@see BASE}, alokace zrušená nebo zápis či dvojice
+ * stornovaná v témže období),
  * potvrdit nejde; podklady se obnoví se zachováním použitelných rozhodnutí ({@see J6RevisionRules::forDraft()}).
  *
  * - {@see BASE}: podklady bez přijetí na fond a bez vazby zúčtování fondu (hlavička i snímek bez klíče {@see KEY}).
@@ -32,6 +33,14 @@ use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
  *   své verze; nejnovějšími pravidly jen v otevřeném období, kde podle své verze podklady sestavit nejde (změněný zdroj
  *   zrušené dávky, 409): pak zastará a potvrdí se znovu. Koncept podle dřívější verze v období se zrušenou alokací
  *   se obnoví; uzamčené období upozornění nedostane ({@see J6RevisionRules}).
+ * - {@see REVERSED_PAIRS}: navíc vyřadí zápis a jeho storno celého zápisu v témže období, které se vyruší na každém účtu
+ *   i v každé buňce členění, a stejně dvojici stornovanou opravným zápisem ({@see J6ReversedPairs}). Účetní částka žádné buňky se nemění, jen řádky, zjištění a otisk
+ *   podkladů. Daňový základ se změnit může: originál a storno mohly mít různou uznatelnost (definice účtu změněná mezi
+ *   nimi) nebo různé rozhodnutí v posouzení, a zrušený doklad tak základ ovlivňoval.
+ *   Řádek datovaný před první definicí svého účtu stránkovaná čtečka vynechá na každé stránce jako starší čtečka; dřívější
+ *   verze ho čtou, když stránka končí před touto definicí.
+ *   Revize podle dřívější verze čte pár jako dřív a platí dál; koncept podle dřívější verze v období s takovým párem
+ *   se obnoví ({@see J6RevisionRules}).
  *
  * Verze jsou kumulativní: každá obsahuje pravidla všech předchozích ({@see atLeast()}).
  */
@@ -41,9 +50,10 @@ final class J6SourceRules
     public const string BASE = 'base';
     public const string FUND_GIFTS = 'fund-gifts.v1';
     public const string CANCELLED_ALLOCATIONS = 'cancelled-allocations.v1';
-    public const string LATEST = self::CANCELLED_ALLOCATIONS;
+    public const string REVERSED_PAIRS = 'reversed-pairs.v1';
+    public const string LATEST = self::REVERSED_PAIRS;
     /** Podporované verze od nejstarší ({@see BASE} se do hlavičky nezapisuje). */
-    public const array VERSIONS = [self::BASE, self::FUND_GIFTS, self::CANCELLED_ALLOCATIONS];
+    public const array VERSIONS = [self::BASE, self::FUND_GIFTS, self::CANCELLED_ALLOCATIONS, self::REVERSED_PAIRS];
 
     /** Verze uložená v hlavičce stránkovaného snímku nebo v legacy snímku; bez klíče {@see BASE}. */
     public static function of(array $headerOrSnapshot): string
@@ -72,6 +82,24 @@ final class J6SourceRules
     public static function cancelledAllocations(string $rules): bool
     {
         return self::atLeast($rules, self::CANCELLED_ALLOCATIONS);
+    }
+
+    /** Zápis a jeho storno v témže období jsou neutrální ({@see REVERSED_PAIRS}). */
+    public static function reversedPairs(string $rules): bool
+    {
+        return self::atLeast($rules, self::REVERSED_PAIRS);
+    }
+
+    /**
+     * Zjištění legacy snímku bez řádků fondu, které tato cesta jen neumí posoudit (`fund_*_requires_paged`): členění
+     * jim nechybí a Zjištění podkladů je neukáže.
+     *
+     * @param list<array{line_id:int, code:string}> $findings
+     * @return list<array{line_id:int, code:string}>
+     */
+    public static function withoutUnsupportedFund(array $findings): array
+    {
+        return array_values(array_filter($findings, static fn (array $finding): bool => !str_starts_with($finding['code'], 'fund_')));
     }
 
     /** Obsahuje verze `$rules` pravidla verze `$version`? */

@@ -429,16 +429,22 @@ function save() {
   }
   const body = { expected_revision: props.draft.revision_no, upserts: [{ source_id: props.target.source_id, payload }], deletes: [] }
   savedHere = true
+  saving.value = true
   emit('busy', true)
   nonprofitTaxJ6Api.patchDecisions(props.supplierId, props.periodId, props.draft.id, body)
     // Zaneprázdnění uvolnit dřív než `saved`: plocha po uložení editor zavře a emit odpojené komponenty se ztratí,
     // plocha by pak zůstala zaneprázdněná (zakázaný náhled i další akce).
-    .then(envelope => { emit('busy', false); emit('saved', envelope) }, value => { emit('busy', false); emit('failed', value) })
+    .then(envelope => { saving.value = false; emit('busy', false); emit('saved', envelope) }, value => { saving.value = false; emit('busy', false); emit('failed', value) })
+}
+/** Zavřený editor by výsledek svého zápisu nepředal a plocha by zůstala zaneprázdněná. */
+const saving = ref(false)
+function close() {
+  if (!saving.value) emit('close')
 }
 </script>
 
 <template>
-  <Drawer :title="heading" :subtitle="subtitle" width-class="max-w-2xl" @close="emit('close')">
+  <Drawer :title="heading" :subtitle="subtitle" width-class="max-w-2xl" @close="close">
     <div class="space-y-4" data-test="decision-editor">
       <p v-if="sourceLoading" data-test="decision-source-loading" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.loading') }}</p>
       <p v-else-if="sourceMissing" data-test="decision-source-missing" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ t('nonprofitTaxJ6.decisionSourceMissing') }}</p>
@@ -518,7 +524,7 @@ function save() {
     </div>
     <template #footer>
       <div class="flex flex-wrap justify-end gap-2">
-        <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" @click="emit('close')">
+        <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="saving" data-test="decision-close" @click="close">
           <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t('nonprofitTaxJ6.close') }}
         </button>
         <button type="button" class="whitespace-nowrap" :class="btnFilled('success')" :disabled="!canSave" data-test="decision-save" @click="save">

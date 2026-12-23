@@ -144,7 +144,7 @@ final class JournalAction
         } catch (InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 422);
         } catch (DimensionException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
         }
         $filters['sort_key'] = is_scalar($q['sort_key'] ?? null) ? (string) $q['sort_key'] : '';
         $filters['sort_dir'] = is_scalar($q['sort_dir'] ?? null) ? (string) $q['sort_dir'] : '';
@@ -248,7 +248,7 @@ final class JournalAction
         } catch (InvalidArgumentException $e) {
             return Json::error($response, 'validation_failed', $e->getMessage(), 422);
         } catch (DimensionException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
         }
         if (!$this->applyDimensionFilter($request, $response, $supplierId, $filters, $err)) return $err;
         try {
@@ -781,7 +781,7 @@ final class JournalAction
                 $ownTx ? $pdo->rollBack() : $pdo->exec('ROLLBACK TO SAVEPOINT repost_with_dimensions');
             }
             if ($e instanceof DimensionException) {
-                return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+                return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
             }
             return $this->mapPostingError($response, $e);
         }
@@ -843,7 +843,7 @@ final class JournalAction
         try {
             $result = $this->repost->repost($supplierId, $sourceType, $docId, $lines, $meta, saveDimensions: $saveDimensions);
         } catch (DimensionException $e) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $e->context);
         } catch (\Throwable $e) {
             return $this->mapPostingError($response, $e);
         }

@@ -8,6 +8,8 @@ use MyInvoice\Action\Accounting\AccountingActionSupport;
 use MyInvoice\Http\GuardsAccountingMode;
 use MyInvoice\Http\IsoDate;
 use MyInvoice\Http\Json;
+use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Accounting\Reports\ReportException;
 use MyInvoice\Service\Accounting\Reports\YearEndTaxEstimateService;
@@ -68,6 +70,11 @@ final class YearEndTaxEstimateAction
         } catch (\Throwable $e) {
             $this->log->error('Odhad daně do konce roku se nepodařilo sestavit: ' . $e->getMessage(), ['exception' => $e]);
             return Json::error($response, 'build_failed', 'Odhad se nepodařilo sestavit.', 500);
+        }
+
+        // Důvod, proč daň nejde spočítat, jde v odpovědi 200, ne přes Json::error: přeloží se stejně.
+        if (is_string($data['message'] ?? null)) {
+            $data['message'] = ErrorCatalog::lookup($data['message'], Locale::current());
         }
 
         return Json::ok($response, $data);

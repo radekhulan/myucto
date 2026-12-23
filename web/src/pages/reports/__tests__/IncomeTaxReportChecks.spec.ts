@@ -8,8 +8,10 @@ const m = vi.hoisted(() => ({
   route: { query: {} as Record<string, unknown> },
   listPeriods: vi.fn(),
   canRead: true,
+  denied: '',
   deniedWrite: '',
   saveInputs: vi.fn(),
+  finalize: vi.fn(),
   taxpayerType: 'po' as 'po' | 'fo',
   get: vi.fn(),
   prefinalizeCheck: vi.fn<typeof taxReturnApi.prefinalizeCheck>(),
@@ -23,6 +25,7 @@ vi.mock('@/api/taxReturn', () => ({
   taxReturnApi: {
     get: m.get,
     saveInputs: m.saveInputs,
+    finalize: m.finalize,
     prefinalizeCheck: m.prefinalizeCheck,
     saveOpeningLoss: m.saveOpeningLoss,
     deleteOpeningLoss: vi.fn(),
@@ -47,7 +50,7 @@ vi.mock('@/stores/supplier', () => ({
   useSupplierStore: () => ({ currentSupplier: { taxpayer_type: m.taxpayerType } }),
 }))
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ canRead: () => m.canRead, canWrite: (key: string) => key !== m.deniedWrite }),
+  useAuthStore: () => ({ canRead: (key: string) => m.canRead && key !== m.denied, canWrite: (key: string) => key !== m.deniedWrite }),
 }))
 vi.mock('vue-router', () => ({
   useRoute: () => m.route,
@@ -124,8 +127,10 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     m.route = reactive({ query: { type: 'po', year: '2025' } })
     m.listPeriods.mockReset().mockResolvedValue([])
     m.canRead = true
+    m.denied = ''
     m.deniedWrite = ''
     m.saveInputs.mockReset()
+    m.finalize.mockReset()
     m.taxpayerType = 'po'
     m.get.mockReset()
     m.prefinalizeCheck.mockReset()
@@ -225,11 +230,92 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     expect(w.find('[data-testid="loss-exception-34-3"] select').exists()).toBe(true)
   })
 
-  it('points a nonprofit calculation error to the nonprofit corporate tax workspace', async () => {
-    m.get.mockRejectedValue({ message: 'Chybí posouzení', code: 'nonprofit_dppo_sources_incomplete' })
-    wrapper = mount(IncomeTaxReport, { attachTo: document.body })
-    await flushPromises()
-    expect(link(wrapper, 'nonprofit-dppo-link')?.props('to')).toMatchObject({ name: 'accounting-nonprofit-dppo' })
+  describe('chyba výpočtu neziskové organizace', () => {
+    const period = { id: 8, supplier_id: 1, fiscal_year: 2025, starts_on: '2025-01-01', ends_on: '2025-12-31', status: 'open' }
+    async function mountError(code: string) {
+      m.get.mockRejectedValue({ message: 'Chybí posouzení', code })
+      wrapper = mount(IncomeTaxReport, { attachTo: document.body })
+      await flushPromises()
+      return wrapper
+    }
+    beforeEach(() => { m.listPeriods.mockResolvedValue([{ ...period, id: 9, fiscal_year: 2026 }, period]) })
+
+    it('opens the nonprofit corporate tax workspace of the same period', async () => {
+      const w = await mountError('nonprofit_dppo_assessment_required')
+      expect(link(w, 'nonprofit-dppo-link')?.props('to')).toEqual({ name: 'accounting-nonprofit-dppo', query: { period: '8' } })
+      expect(link(w, 'nonprofit-findings-link')).toBeUndefined()
+    })
+
+    it('passes the year when the periods are not available', async () => {
+      m.listPeriods.mockRejectedValue(new Error('synthetic'))
+      const w = await mountError('nonprofit_dppo_sources_incomplete')
+      expect(link(w, 'nonprofit-dppo-link')?.props('to')).toEqual({ name: 'accounting-nonprofit-dppo', query: { year: '2025' } })
+      expect(link(w, 'nonprofit-findings-link')).toBeUndefined()
+    })
+
+    it('leads incomplete sources straight to the findings of the assessment', async () => {
+      const w = await mountError('nonprofit_dppo_sources_incomplete')
+      expect(link(w, 'nonprofit-findings-link')?.props('to')).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '8' }, query: { findings: '1' } })
+      expect(link(w, 'nonprofit-findings-link')?.attributes('target')).toBeUndefined()
+      expect(link(w, 'nonprofit-dppo-link')).toBeUndefined()
+    })
+
+    it.each(['save', 'finalize'] as const)('offers the same way out next to the kept inputs when %s fails', async (action) => {
+      m.saveInputs.mockReset().mockResolvedValue(makeState('po'))
+      const request = action === 'save' ? m.saveInputs : m.finalize
+      request.mockReset().mockRejectedValue({ message: 'Neúplné členění', code: 'nonprofit_dppo_sources_incomplete' })
+      const w = await mountPage(makeState('po'))
+      await (w.vm as unknown as Record<typeof action, () => Promise<void>>)[action]()
+      await flushPromises()
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(link(w, 'nonprofit-findings-link')?.props('to')).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '8' }, query: { findings: '1' } })
+      expect(link(w, 'nonprofit-findings-link')?.attributes('target')).toBe('_blank')
+    })
+
+    it.each([
+      ['save', 'nonprofit_dppo_j6_receipt_invalid'], ['finalize', 'nonprofit_dppo_j6_receipt_invalid'],
+      ['save', 'nonprofit_dppo_profile_conflict'], ['finalize', 'nonprofit_dppo_profile_conflict'],
+      ['save', 'loss_allocation_insufficient'], ['finalize', 'loss_already_applied'], ['save', 'nonprofit_tax_joint_changed'],
+    ] as const)('keeps the unsaved inputs when %s ends with the 409 calculation error %s', async (action, code) => {
+      const failure = { message: 'Synthetic calculation error', code, response: { status: 409 } }
+      const kept = makeState('po')
+      m.saveInputs.mockReset().mockResolvedValue({ ...kept, return: { ...kept.return, inputs: { notes: 'Synthetic unsaved note' } } })
+      const request = action === 'save' ? m.saveInputs : m.finalize
+      request.mockReset().mockRejectedValue(failure)
+      const w = await mountPage(makeState('po'))
+      const page = w.vm as unknown as Record<typeof action, () => Promise<void>> & { inputs: Record<string, unknown> }
+      page.inputs.notes = 'Synthetic unsaved note'
+      await flushPromises()
+      m.get.mockClear().mockRejectedValue(failure)
+      await page[action]()
+      await flushPromises()
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(m.get).not.toHaveBeenCalled()
+      expect(page.inputs.notes).toBe('Synthetic unsaved note')
+      expect(w.text()).toContain('Synthetic calculation error')
+      expect(link(w, 'nonprofit-dppo-link')?.attributes('target')).toBe(code.startsWith('nonprofit_dppo') ? '_blank' : undefined)
+    })
+
+    it.each([
+      ['save', 'version_conflict'], ['save', 'return_finalized'], ['finalize', 'already_final'], ['finalize', 'nonprofit_dppo_filing_proof_changed'],
+    ] as const)('still reloads the return when %s ends with %s', async (action, code) => {
+      m.saveInputs.mockReset().mockResolvedValue(makeState('po'))
+      const request = action === 'save' ? m.saveInputs : m.finalize
+      request.mockReset().mockRejectedValue({ message: 'Synthetic conflict', code, response: { status: 409 } })
+      const w = await mountPage(makeState('po'))
+      m.get.mockClear()
+      await (w.vm as unknown as Record<typeof action, () => Promise<void>>)[action]()
+      await flushPromises()
+      expect(m.get).toHaveBeenCalledTimes(1)
+    })
+
+    it.each(['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_assessment_required'])('offers no link without the accounting permission (%s)', async (code) => {
+      m.denied = 'accounting'
+      const w = await mountError(code)
+      expect(w.text()).toContain('Chybí posouzení')
+      expect(link(w, 'nonprofit-findings-link')).toBeUndefined()
+      expect(link(w, 'nonprofit-dppo-link')).toBeUndefined()
+    })
   })
 
   it('points a pending prior-year result to the result decision of the same year', async () => {
@@ -241,6 +327,7 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     wrapper = mount(IncomeTaxReport, { attachTo: document.body })
     await flushPromises()
     expect(link(wrapper, 'result-decision-link')?.props('to')).toEqual({ name: 'accounting-period-closing', params: { id: '9' }, query: { decision: '1' } })
+    expect(link(wrapper, 'result-decision-link')?.attributes('target')).toBeUndefined()
     expect(link(wrapper, 'nonprofit-dppo-link')).toBeUndefined()
   })
 
@@ -263,6 +350,23 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     }
   })
 
+  it.each(['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_j6_receipt_invalid', 'nonprofit_dppo_assessment_required'])('reloads a blocked return when returning from the nonprofit sources or assessment: %s', async (code) => {
+    m.get.mockRejectedValueOnce({ message: 'Podklady k opravě', code }).mockResolvedValue(makeState('po'))
+    m.listPeriods.mockResolvedValue([{ id: 9, fiscal_year: 2025, starts_on: '2025-01-01', ends_on: '2025-12-31' }])
+    const visible = ref(true)
+    wrapper = mount({ render: () => h(KeepAlive, null, () => visible.value ? h(IncomeTaxReport) : null) }, { attachTo: document.body })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Podklady k opravě')
+    for (let i = 0; i < 2; i++) {
+      visible.value = false
+      await flushPromises()
+      visible.value = true
+      await flushPromises()
+      expect(m.get).toHaveBeenCalledTimes(2)
+      expect(wrapper.text()).not.toContain('Podklady k opravě')
+    }
+  })
+
   it('keeps the reason but hides the result decision link without the closing permission', async () => {
     m.deniedWrite = 'accounting.periods.close'
     m.get.mockRejectedValue({ message: 'Výsledek čeká na rozhodnutí', code: 'statement_result_pending_approval_unresolved' })
@@ -271,6 +375,110 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Výsledek čeká na rozhodnutí')
     expect(link(wrapper, 'result-decision-link')).toBeUndefined()
+  })
+
+  it.each(['save', 'finalize'] as const)('keeps the unsaved inputs and opens the result decision in a new tab when %s fails', async (action) => {
+    const kept = makeState('po')
+    m.listPeriods.mockResolvedValue([{ id: 9, fiscal_year: 2025, starts_on: '2025-01-01', ends_on: '2025-12-31' }])
+    m.saveInputs.mockResolvedValue({ ...kept, return: { ...kept.return, inputs: { notes: 'Synthetic unsaved note' } } })
+    const request = action === 'save' ? m.saveInputs : m.finalize
+    request.mockReset().mockRejectedValue({ message: 'Výsledek čeká na rozhodnutí', code: 'statement_result_pending_approval_unresolved', response: { status: 422 } })
+    const w = await mountPage(makeState('po'))
+    const page = w.vm as unknown as Record<typeof action, () => Promise<void>> & { inputs: Record<string, unknown> }
+    page.inputs.notes = 'Synthetic unsaved note'
+    await flushPromises()
+    m.get.mockClear()
+    await page[action]()
+    await flushPromises()
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(m.get).not.toHaveBeenCalled()
+    expect(page.inputs.notes).toBe('Synthetic unsaved note')
+    expect(link(w, 'result-decision-link')?.attributes('target')).toBe('_blank')
+  })
+
+  it.each([
+    ['nonprofit_dppo_sources_incomplete', 'ok', null], ['statement_result_pending_approval_unresolved', 'ok', null],
+    ['nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_assessment_required', 'Aktuální důvod'],
+    ['nonprofit_tax_joint_changed', 'ok', null], ['nonprofit_dppo_sources_incomplete', 'loss_allocation_insufficient', 'Aktuální důvod'],
+    ['nonprofit_dppo_sources_incomplete', 'network', 'Původní důvod'], ['nonprofit_dppo_reduction_exceeded', 'ok', 'Původní důvod'],
+    ['nonprofit_dppo_notes_required', 'ok', 'Původní důvod'], ['nonprofit_tax_saving_already_used', 'ok', 'Původní důvod'],
+    ['nonprofit_tax_facts_incomplete', 'ok', 'Původní důvod'],
+  ] as const)('rechecks the reason after returning from the new tab and keeps the unsaved inputs: %s → %s', async (code, result, shown) => {
+    m.saveInputs.mockReset().mockRejectedValue({ message: 'Původní důvod', code, response: { status: 422 } })
+    const w = await mountPage(makeState('po'))
+    const page = w.vm as unknown as { save: () => Promise<void>; inputs: Record<string, unknown> }
+    page.inputs.notes = 'Synthetic unsaved note'
+    await flushPromises()
+    await page.save()
+    await flushPromises()
+    expect(w.text()).toContain('Původní důvod')
+    m.get.mockClear()
+    m.prefinalizeCheck.mockReset()
+    if (result === 'ok') m.prefinalizeCheck.mockResolvedValue(checks([]))
+    else m.prefinalizeCheck.mockRejectedValue(result === 'network' ? { message: 'Network' } : { message: 'Aktuální důvod', code: result })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(m.prefinalizeCheck).toHaveBeenCalledTimes(1)
+    for (const text of ['Původní důvod', 'Aktuální důvod', 'Network']) expect(w.text().includes(text)).toBe(text === shown)
+    expect(m.get).not.toHaveBeenCalled()
+    expect(page.inputs.notes).toBe('Synthetic unsaved note')
+  })
+
+  it('reloads the amounts and the filing proof after returning to a return without unsaved changes', async () => {
+    m.finalize.mockReset().mockRejectedValue({ message: 'Podklady k opravě', code: 'nonprofit_dppo_sources_incomplete', response: { status: 422 } })
+    m.saveInputs.mockReset().mockResolvedValue({ ...makeState('po'), nonprofit_filing_proof_hash: 'old-proof' })
+    const w = await mountPage(makeState('po'))
+    const page = w.vm as unknown as { finalize: () => Promise<void>; state: { nonprofit_filing_proof_hash?: string } }
+    await page.finalize()
+    await flushPromises()
+    expect(w.text()).toContain('Podklady k opravě')
+    m.prefinalizeCheck.mockReset().mockResolvedValue(checks([]))
+    m.get.mockClear().mockResolvedValue({ ...makeState('po'), nonprofit_filing_proof_hash: 'new-proof' })
+    const probe = w.findAll('input, textarea, select').at(-1)!.element
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(m.get).toHaveBeenCalledTimes(1)
+    expect(w.text()).not.toContain('Podklady k opravě')
+    expect(page.state.nonprofit_filing_proof_hash).toBe('new-proof')
+    // Stránka zůstala připojená: rozepsané formuláře mimo vstupy přiznání se obnovou neztratí.
+    expect(probe.isConnected).toBe(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(m.get).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an edit made while the new amounts are loading after the return', async () => {
+    m.finalize.mockReset().mockRejectedValue({ message: 'Podklady k opravě', code: 'nonprofit_dppo_sources_incomplete', response: { status: 422 } })
+    m.saveInputs.mockReset().mockResolvedValue(makeState('po'))
+    const w = await mountPage(makeState('po'))
+    const page = w.vm as unknown as { finalize: () => Promise<void>; inputs: Record<string, unknown> }
+    await page.finalize()
+    await flushPromises()
+    m.prefinalizeCheck.mockReset().mockResolvedValue(checks([]))
+    let release!: (value: TaxReturnState) => void
+    m.get.mockClear().mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(m.get).toHaveBeenCalledTimes(1)
+    page.inputs.notes = 'Synthetic late note'
+    release(makeState('po') as unknown as TaxReturnState)
+    await flushPromises()
+    expect(page.inputs.notes).toBe('Synthetic late note')
+    expect(w.text()).not.toContain('Podklady k opravě')
+  })
+
+  it('does not write a late check of another year into the loaded return', async () => {
+    const w = await mountPage(makeState('po'))
+    const page = w.vm as unknown as { load: () => Promise<void>; state: { prefinalize_check?: PreFinalizeCheckResult } }
+    let release!: (value: PreFinalizeCheckResult) => void
+    m.prefinalizeCheck.mockReset().mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    m.get.mockResolvedValue({ ...makeState('po'), prefinalize_check: checks([]) })
+    await page.load()
+    release({ ...checks([]), can_finalize: false })
+    await flushPromises()
+    expect(page.state.prefinalize_check?.can_finalize).toBe(true)
   })
 
   it('links the result decision also when the pending result appears while saving', async () => {
