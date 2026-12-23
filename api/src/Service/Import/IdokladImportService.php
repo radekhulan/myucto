@@ -491,7 +491,8 @@ final class IdokladImportService
             try {
                 $invoiceId = $this->storeIssued($idoklad, $supplierId, $userId, 'invoice', $idokladId, $outcome);
                 if ($downloadAttachments) {
-                    $this->archiveIssuedPdf($jobId, $supplierId, $invoiceId, $idokladId, $idoklad, $type);
+                    // Zdroj PDF podle endpointu, ze kterého doklad přišel, ne podle druhu u nás.
+                    $this->archiveIssuedPdf($jobId, $supplierId, $invoiceId, $idokladId, $idoklad, 'invoice');
                 }
                 $created++;
                 $outcomes[$outcome] = ($outcomes[$outcome] ?? 0) + 1;
@@ -563,8 +564,8 @@ final class IdokladImportService
                     $this->jobs->appendLog($jobId, "{$label} #{$idokladId}: ponechána jako koncept, {$reason}.");
                 }
             } catch (\Throwable $e) {
+                // Hranici synchronizace tento krok nepoužívá (stahuje vždy vše), tak ji chyba nedrží.
                 $failed++;
-                $this->failures++;
                 $this->jobs->appendLog($jobId, "{$label} #{$idokladId}: " . $e->getMessage());
             }
             foreach ($this->ossWarnings as $warning) {
@@ -620,6 +621,29 @@ final class IdokladImportService
             $this->touchedClientIds[$this->lastCreatedClientId] = true;
         }
         return $invoiceId;
+    }
+
+    /**
+     * Číslo dokladu je u nás jedinečné napříč druhy, v iDokladu má každá řada vlastní.
+     * Proforma nebo prodejka s obsazeným číslem dostane příponu; platební VS zůstane
+     * původní, aby se platba dál spárovala.
+     *
+     * @param array<string,mixed>  $payload
+     * @param 'proforma'|'receipt' $kind
+     * @return array<string,mixed>
+     */
+    private function avoidNumberCollision(array $payload, string $kind, int $supplierId): array
+    {
+        $number = (string) $payload['varsymbol'];
+        $stmt = $this->db->pdo()->prepare('SELECT 1 FROM invoices WHERE supplier_id = ? AND varsymbol = ? LIMIT 1');
+        $stmt->execute([$supplierId, $number]);
+        if ($stmt->fetchColumn() === false) {
+            return $payload;
+        }
+        $suffix = $kind === 'proforma' ? '-ZAL' : '-PD';
+        $payload['varsymbol'] = substr($number, 0, 20 - strlen($suffix)) . $suffix;
+        $payload['payment_variable_symbol'] ??= VariableSymbolNormalizer::digits($number) ?: null;
+        return $payload;
     }
 
     /**
@@ -714,10 +738,12 @@ final class IdokladImportService
     private function paymentOptionLabels(int $supplierId): array
     {
         if ($this->paymentOptions === null) {
-            $this->paymentOptions = [];
+            $options = [];
             foreach ($this->idoklad->getAll($supplierId, 'PaymentOptions') as $option) {
-                $this->paymentOptions[(int) ($option['Id'] ?? 0)] = ($option['Code'] ?? '') . ' ' . ($option['Name'] ?? '');
+                $options[(int) ($option['Id'] ?? 0)] = ($option['Code'] ?? '') . ' ' . ($option['Name'] ?? '');
             }
+            // Až po úplném stažení: nedotažený číselník by dalším prodejkám tiše dal `other`.
+            $this->paymentOptions = $options;
         }
         return $this->paymentOptions;
     }
@@ -795,6 +821,10 @@ final class IdokladImportService
             'payment_variable_symbol' => self::idokladPaymentVariableSymbol($i),
             'payment_method'   => $kind === 'receipt' ? $this->receiptPaymentMethod($i, $supplierId) : 'bank_transfer',
         ];
+
+        if ($kind !== 'invoice') {
+            $payload = $this->avoidNumberCollision($payload, $kind, $supplierId);
+        }
 
         $lines = [];
         foreach (($i['Items'] ?? []) as $idx => $line) {

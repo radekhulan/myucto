@@ -629,7 +629,7 @@ Client Secret se ukládá šifrovaně (AES-256-GCM) pro každou firmu zvlášť.
 | **Kontakty** | Klienti (IČO, název, adresa, DIČ, e-mail, telefon). ARES se nevolá, důvěřuje se datům z iDokladu. |
 | **Vydané faktury** | Faktury s položkami a klasifikací DPH. Stav viz [§ 21.9.11.3](#219113-platebni-stav). |
 | **Dobropisy** | Dobropisy navázané na původní fakturu. |
-| **Zálohové faktury (proformy)** | Proformy s položkami; stav se přebírá stejně jako u faktur. Proformy i prodejky mají vlastní volbu importu a stahují se vždy celé, i při přírůstkovém importu. |
+| **Zálohové faktury (proformy)** | Proformy s položkami; stav se přebírá stejně jako u faktur. Číslo, které už má jiný doklad, dostane příponu `-ZAL` nebo `-PD` (platební VS zůstane). Proformy i prodejky mají vlastní volbu importu a stahují se vždy celé, i při přírůstkovém importu. |
 | **Prodejky** | Prodejky jako faktury zaplacené k datu vystavení, způsob úhrady (hotově, kartou, převodem) podle plateb v iDokladu. Prodejka bez zákazníka se navěsí na anonymní kartu **Prodej v hotovosti** (jedna na firmu). |
 | **Přijaté faktury** | Přijaté faktury s položkami, dodavatel se založí jako klient s rolí dodavatele. |
 | **Přijaté účtenky a paragony** | Přijaté faktury druhu účtenka. Účtenka nemá splatnost ani DUZP, proto datum vystavení = DUZP = splatnost. Hrazená na místě se importuje rovnou jako **Zaplacená**. Hotovostní účtenka **bez dodavatele** viz [§ 21.9.11.3](#219113-platebni-stav). |
@@ -681,8 +681,10 @@ při souborovém importu platí [§ 21.9.4](#2194-stav-vydanych-faktur).
   Neuhrazený dobropis zůstává Koncept.
 - **Částečně uhrazený** doklad se vystaví a uhrazená částka z iDokladu se zapíše
   jako platba, k úhradě zbyde jen rozdíl. Bankovní pohyb přiřazený k dokladu,
-  který proběhl nejpozději v den importu, se na tuto platbu naváže a nezapočte
-  se podruhé. Nevrátí-li iDoklad uhrazenou částku, zůstane doklad Konceptem.
+  který proběhl před dnem importu (nebo v den poslední úhrady podle iDokladu),
+  se na tuto platbu naváže a nezapočte se podruhé. Platí pro pohyby z iDokladu;
+  při pozdějším importu výpisu z banky zkontrolujte, že se stará úhrada
+  nespárovala znovu. Nevrátí-li iDoklad uhrazenou částku, zůstane doklad Konceptem.
 - Doklad, jehož datum spadá do **uzavřeného nebo uzamčeného období** nebo do
   období s podaným výkazem DPH, se (mimo již uhrazené faktury) převezme jen
   jako **Koncept** a důvod je v logu. Netýká se proforem.

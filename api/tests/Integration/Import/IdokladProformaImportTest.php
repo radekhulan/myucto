@@ -215,6 +215,29 @@ final class IdokladProformaImportTest extends IdokladImportTestCase
         self::assertSame([4000.0, 1], $this->outstanding((int) $invoice['id']));
     }
 
+    public function testSameNumberAcrossSeriesGetsSuffixAndKeepsPaymentSymbol(): void
+    {
+        $this->api['IssuedInvoices'] = [self::tenThousand(1, '20260001', 0)];
+        $this->api['ProformaInvoices'] = [self::tenThousand(1, '20260001', 0)];
+
+        $this->runImport(self::ALL_SALES);
+
+        $invoices = array_column($this->rows('invoices'), null, 'invoice_type');
+        self::assertSame('20260001', $invoices['invoice']['varsymbol']);
+        self::assertSame('20260001-ZAL', $invoices['proforma']['varsymbol']);
+        self::assertSame('20260001', $invoices['proforma']['payment_variable_symbol']);
+    }
+
+    public function testIssuedInvoicePdfComesFromItsOwnEndpointEvenWhenTypedAsProforma(): void
+    {
+        $this->api['IssuedInvoices'] = [self::tenThousand(15, 'FV15', 0, 0.0, ['DocumentType' => 1])];
+        $this->api['IssuedInvoices/15/GetPdf'] = [];
+
+        $this->runImport(self::OFF + ['include_issued' => true, 'download_attachments' => true]);
+
+        self::assertContains('IssuedInvoices/15/GetPdf', $this->requests);
+        self::assertNotContains('ProformaInvoices/15/GetPdf', $this->requests);
+    }
     public function testSalesReceiptDistinguishesCardFromCash(): void
     {
         $this->api['PaymentOptions'] = [['Id' => 1, 'Name' => 'Hotově'], ['Id' => 2, 'Name' => 'Platební kartou']];
