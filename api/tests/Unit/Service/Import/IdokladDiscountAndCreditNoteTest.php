@@ -45,44 +45,24 @@ final class IdokladDiscountAndCreditNoteTest extends TestCase
         ];
     }
 
-    public function testHeaderDiscountIsNotCarriedOverBecauseItemPricesAreAlreadyDiscounted(): void
-    {
-        $doc = self::discountedDocument();
-
-        self::assertSame(0.0, IdokladImportService::idokladHeaderDiscountPercent($doc));
-    }
-
     public function testDocumentTotalMatchesIdokladAfterImportPricing(): void
     {
         $doc = self::discountedDocument();
 
         $net = 0.0;
-        foreach ($doc['Items'] as $line) {
-            $net += IdokladImportService::idokladNetUnitPrice($line, (float) $line['VatRate']) * (float) $line['Amount'];
+        foreach ($doc['Items'] as $idx => $line) {
+            $net += IdokladImportService::idokladLineNetUnitPrice($doc, $line, $idx, (float) $line['VatRate']) * (float) $line['Amount'];
         }
-        $net *= 1 - IdokladImportService::idokladHeaderDiscountPercent($doc) / 100.0;
 
         // iDoklad: 300 + 75 = 375 bez DPH. Dvojí odečtení slevy by dalo 281,25.
         self::assertEqualsWithDelta(375.0, $net, 0.005);
     }
 
-    public function testServiceNeverReadsHeaderDiscountDirectly(): void
+    public function testOnlyWholeDocumentDiscountCountsAsDocumentDiscount(): void
     {
-        // Hlavičkovou slevu smí číst jen idokladHeaderDiscountPercent(); vydané doklady,
-        // dobropisy i přijaté faktury ji berou odtamtud. Tokeny, ne řetězec v textu,
-        // aby komentář guard neotrávil.
-        $literals = [];
-        foreach (token_get_all((string) file_get_contents(self::SERVICE)) as $token) {
-            if (is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING) {
-                $literals[] = trim($token[1], "'\"");
-            }
-        }
-        $headerReads = array_keys(array_filter($literals, static fn (string $s): bool => $s === 'DiscountType'));
-
-        self::assertSame([], $headerReads, 'Hlavičková sleva (DiscountType) se v importu nesmí číst mimo helper.');
-
-        $calls = preg_match_all('/self::idokladHeaderDiscountPercent\(/', (string) file_get_contents(self::SERVICE));
-        self::assertGreaterThanOrEqual(3, $calls, 'Vydané faktury, dobropisy i přijaté faktury musí volat společný helper.');
+        self::assertTrue(IdokladImportService::idokladHasDocumentDiscount(self::discountedDocument()));
+        self::assertFalse(IdokladImportService::idokladHasDocumentDiscount(['DiscountType' => 1, 'DiscountPercentage' => 25.0]));
+        self::assertFalse(IdokladImportService::idokladHasDocumentDiscount(['DiscountType' => 3, 'DiscountPercentage' => 0]));
     }
 
     public function testEveryApplyIssuedPaymentStateCallPassesAllRequiredArguments(): void

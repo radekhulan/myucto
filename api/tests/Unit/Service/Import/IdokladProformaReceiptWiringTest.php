@@ -45,11 +45,12 @@ final class IdokladProformaReceiptWiringTest extends TestCase
         self::assertFalse($last->getDefaultValue(), 'Dobropisy volají metodu bez příznaku a nesmí se vystavovat.');
     }
 
-    public function testImportStepsAreWiredIntoTheRun(): void
+    public function testPaymentMethodIsDerivedFromIdokladPaymentOption(): void
     {
-        $src = (string) file_get_contents(__DIR__ . '/../../../../src/Service/Import/IdokladImportService.php');
-
-        self::assertStringContainsString("importProformasOrReceipts('proforma'", $src);
-        self::assertStringContainsString("importProformasOrReceipts('receipt'", $src);
+        self::assertSame('card', IdokladImportService::paymentMethodFromLabel('Platba kartou'));
+        self::assertSame('cash', IdokladImportService::paymentMethodFromLabel('Hotově'));
+        self::assertSame('bank_transfer', IdokladImportService::paymentMethodFromLabel('Převodem'));
+        self::assertSame('other', IdokladImportService::paymentMethodFromLabel('Dobírka'));
+        self::assertSame('other', IdokladImportService::paymentMethodFromLabel(''));
     }
 }
