@@ -119,6 +119,26 @@ final class NonprofitDppoFinancialArchiveCloneTest extends TestCase
         });
     }
 
+    /** Přiznání finalizované se záporným řádkem (dnes jde na ř. 62) kopie sestaví původním způsobem, s týmiž částkami. */
+    public function testCloneKeepsArchiveFinalizedWithNegativeLine(): void
+    {
+        $this->withOwnedSource(function (Config $config, string $source, string $target, PDO $server): void {
+            $fixture = new \MyInvoice\Tests\Integration\Tax\NonprofitDppoNegativeExclusionHttpTest('testReturnFinalizedWithNegativeLineStaysReadableButIsNotFiled');
+            (new \ReflectionMethod($fixture, 'setUp'))->invoke($fixture);
+            $stored = (new \ReflectionMethod($fixture, 'finalizeAsStoredBefore'))->invoke($fixture);
+            (new \ReflectionMethod($fixture, 'property'))->invoke($fixture, 'db')->pdo()->commit();
+
+            $target = CloneSandbox::anonymized($server, $config, $source, 'synthetic-dppo-negative-line-clone');
+
+            $row = $this->snapshots($server, $target)[$stored['snapshot_id']];
+            self::assertStringContainsString('kc_ii130_120="-19"', $row['xml_content']);
+            self::assertStringNotContainsString('kc_ii72_62="19"', $row['xml_content']);
+            $proof = NonprofitDppoStoredProof::verify(json_decode($row['snapshot_json'], true, 512, JSON_THROW_ON_ERROR),
+                json_decode($row['source_manifest'], true, 512, JSON_THROW_ON_ERROR), $row['xml_content']);
+            self::assertArrayHasKey('filing_proof_hash', $proof);
+        });
+    }
+
     /**
      * Archiv s přičteným nevyužitým snížením (§ 20 odst. 7) kopie odmítne dřív, než XML znovu sestaví: přičtení vzniká
      * jen z dorovnání úspory předchozího období a to anonymizace nepodporuje. Přiznání finalizované dřív, než aplikace

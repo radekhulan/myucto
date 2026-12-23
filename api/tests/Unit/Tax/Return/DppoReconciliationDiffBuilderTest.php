@@ -110,6 +110,25 @@ final class DppoReconciliationDiffBuilderTest extends TestCase
         self::assertFalse(self::rowFor($taxed['rows'], 330)['match']);
     }
 
+    /** Přesun záporné částky na ř. 62 porovnání vysvětlí jen u neziskovky a jen když částky sedí. */
+    public function testNegativeLineMovedToLine62IsExplained(): void
+    {
+        $notice = static fn (array $ours, array $filed, array $result = ['nonprofit' => []]): ?string => DppoReconciliationDiffBuilder::movedNegativeLinesNotice(
+            $result, (new DppoReconciliationDiffBuilder())->build($ours, $filed)['rows']);
+        self::assertStringContainsString('ř. 101, 120.', (string) $notice([$this->line(62, 24.0)], [101 => -5.0, 120 => -19.0]));
+        self::assertStringContainsString('ř. 120.', (string) $notice([$this->line(62, 119.0)], [62 => 100.0, 120 => -19.0]));
+        // Přesné částky −19,49 a třikrát −0,49: tři haléřové řádky jsou v podání nula, ř. 62 je 21.
+        $four = ['nonprofit' => ['bridge' => ['line62_items' => array_map(static fn (int $line): array => ['line' => $line], [101, 109, 110, 120])]]];
+        self::assertStringContainsString('ř. 120.', (string) $notice([$this->line(62, 21.0)], [120 => -19.0], $four));
+        self::assertNull($notice([$this->line(62, 22.0)], [120 => -19.0], $four), 'víc než zaokrouhlení');
+        self::assertNull($notice([$this->line(62, 21.0)], [120 => -19.0]), 'jediný řádek se liší nejvýš o korunu');
+        self::assertNull($notice([$this->line(62, 24.0)], [120 => 19.0]));
+        self::assertNull($notice([$this->line(62, 0.0), $this->line(120, -19.0)], [120 => -19.0]));
+        self::assertNull($notice([$this->line(62, 0.0)], [120 => -19.0]));
+        self::assertNull($notice([$this->line(62, 5000.0)], [120 => -19.0]), 'jiná změna na ř. 62');
+        self::assertNull($notice([$this->line(62, 19.0)], [120 => -19.0], []), 'mimo rámec 504');
+    }
+
     /** @param list<array<string,mixed>> $rows */
     private static function rowFor(array $rows, int $line): array
     {

@@ -914,9 +914,10 @@ final class DppoXmlBuilder
             if ($text === '' && $amount === 0.0) {
                 continue;
             }
-            $label = $text !== ''
-                ? $text . ' (' . number_format($amount, 0, ',', ' ') . ' Kč)'
+            $shown = is_int($item['exact_cents'] ?? null)
+                ? number_format($item['exact_cents'] / 100, 2, ',', ' ') . ' Kč'
                 : number_format($amount, 0, ',', ' ') . ' Kč';
+            $label = $text !== '' ? $text . ' (' . $shown . ')' : $shown;
 
             $vetaR = $dom->createElement('VetaR');
             $vetaR->setAttribute('c_radku', '62');

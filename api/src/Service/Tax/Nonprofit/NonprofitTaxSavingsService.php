@@ -139,7 +139,7 @@ final class NonprofitTaxSavingsService
     {
         $snapshot=(new TaxReturnRepository($this->db))->snapshot($supplier,$source['snapshot_id']);
         if($snapshot===null)$this->invalid();
-        (new NonprofitDppoFilingGate($this->db))->submission($supplier,['form_code'=>'dppdp9','xml_content'=>$snapshot['xml_content']],true);
+        (new NonprofitDppoFilingGate($this->db))->submission($supplier,['form_code'=>'dppdp9','xml_content'=>$snapshot['xml_content']],true,filing:false);
     }
 
     private function reversePlan(int $supplier,int $id,int $event,string $reason):array

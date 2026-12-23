@@ -17,8 +17,9 @@ final class NonprofitDppoComputation
         if(!is_array($context['legal_profile']['profile']??null)||!is_array($context['assessment']['result']??null)||!is_int($context['assessment']['id']??null)||$context['assessment']['id']<=0)self::invalid();
         $profile=NonprofitDppoLegalRules::profile($context['legal_profile']['profile']);
         if(($context['assessment']['result']['profile']??null)!==$profile['kind'])self::invalid();
-        $bridge=(new NonprofitDppoClassificationBridge())->build($context['assessment']['result'],$elections['documented_lines']??[]);
-        if(NonprofitTaxRules::hash($bridge)!==NonprofitTaxRules::hash($context['bridge']??[]))self::invalid();
+        $stored=$context['bridge']??[];if(!is_array($stored))self::invalid();
+        $bridge=(new NonprofitDppoClassificationBridge())->build($context['assessment']['result'],$elections['documented_lines']??[],NonprofitDppoClassificationBridge::keepsNegativeLines($stored));
+        if(NonprofitTaxRules::hash($bridge)!==NonprofitTaxRules::hash($stored))self::invalid();
         $lines=$bridge['line_cents']+[20=>0,30=>0,50=>0,62=>0,111=>0,112=>0,140=>0,150=>0,160=>0,162=>0];
         foreach($context['adjustments']??[]as$adjustment){
             if(!is_array($adjustment)||!in_array($adjustment['line']??null,[20,30,40,50,62,100,101,109,110,111,112,120,140,150,160,162],true)||!is_int($adjustment['amount_cents']??null)||!is_array($adjustment['proof']??null))self::invalid();

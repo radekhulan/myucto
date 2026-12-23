@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Return;
 
+use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoClassificationBridge;
+
 /**
  * Diff „náš výpočet vs. podané přiznání" (Featura A, `private/REAL_data_followup_UX.md` §A).
  * Čistá, testovatelná třída bez DB — vstup jsou řádky z {@see DppoReturnCalculator::compute()}
@@ -42,6 +44,33 @@ final class DppoReconciliationDiffBuilder
             $lines[self::LINE_CONTROL_TAX] = (float) $parsed['extra']['kc_ii320_330']['value'];
         }
         return $lines;
+    }
+
+    /**
+     * Podané přiznání neziskovky nese zápornou částku vyloučených příjmů, kterou výpočet převádí na ř. 62: rozdíl na obou
+     * řádcích je jen přesun, bez vysvětlení by vypadal jako chyba. Nesedí-li částky, změnilo se i něco jiného a nehlásí se nic.
+     *
+     * @param array<string,mixed> $result výstup {@see DppoReturnCalculator::compute()}
+     * @param list<array<string,mixed>> $rows řádky z {@see build()}
+     */
+    public static function movedNegativeLinesNotice(array $result, array $rows): ?string
+    {
+        if (!isset($result['nonprofit'])) {
+            return null;
+        }
+        $filed = array_column($rows, 'filed_value', 'line');
+        $ours = array_column($rows, 'our_value', 'line');
+        $moved = array_filter(array_intersect_key($filed, NonprofitDppoClassificationBridge::NEGATIVE_TEXTS),
+            static fn (float $value, int $line): bool => $value < 0.0 && $ours[$line] === 0.0, ARRAY_FILTER_USE_BOTH);
+        // Podané řádky se zaokrouhlily každý zvlášť, ř. 62 jednou ze součtu: nejvýš půl koruny na řádek a půl na součet.
+        // Řádek pod půl koruny je v podání nula, proto se počet řádků bere i z položek, které dnes na ř. 62 přešly.
+        $count = max(count($moved), count(array_intersect(array_keys(NonprofitDppoClassificationBridge::NEGATIVE_TEXTS),
+            array_column($result['nonprofit']['bridge']['line62_items'] ?? [], 'line'))));
+        if ($moved === [] || abs(($ours[62] ?? 0.0) - ($filed[62] ?? 0.0) + array_sum($moved)) > ($count + 1) / 2) {
+            return null;
+        }
+        return 'Podané přiznání má zápornou částku na ř. ' . implode(', ', array_keys($moved)) . '. Aplikace takovou částku uvádí na ř. 62'
+            . ' se zvláštní přílohou, rozdíl na těchto řádcích a v součtech na ř. 70 a 170 proto vzniká přesunem mezi řádky.';
     }
 
     /**

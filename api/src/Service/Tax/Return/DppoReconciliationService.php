@@ -84,7 +84,8 @@ final class DppoReconciliationService
             (array) ($parsed['table_b'] ?? []),
         );
 
-        $warnings = [];
+        $moved = DppoReconciliationDiffBuilder::movedNegativeLinesNotice($result, $diff['rows']);
+        $warnings = $moved === null ? [] : [$moved];
         // Při vadné příloze ztrát (`removal` je null) výpočet uložený odečet dál používá; bez uplatněného odečtu se porovnání netýká.
         $used = array_filter($invalid, static fn (array $item): bool => $item['removal'] === null);
         $omitted = array_diff_key($invalid, $used);

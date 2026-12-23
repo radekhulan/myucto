@@ -113,6 +113,8 @@ final class FiledDppoImporter
                 . ErrorCatalog::lookup($e->getMessage(), $locale), 409, previous: $e);
         }
         $diff = $this->diffBuilder->build((array) $result['lines'], DppoReconciliationDiffBuilder::filedLines($parsed));
+        $moved = DppoReconciliationDiffBuilder::movedNegativeLinesNotice($result, $diff['rows']);
+        if ($moved !== null) $notices[] = $moved;
         $inputMismatches = 0;
         foreach ($diff['rows'] as &$r) {
             $r['kind'] = in_array($r['line'], self::ACCOUNTING_LINES, true) ? 'accounting'
