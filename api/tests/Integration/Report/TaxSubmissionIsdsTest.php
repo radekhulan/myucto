@@ -352,6 +352,23 @@ final class TaxSubmissionIsdsTest extends TestCase
         $this->container->get(SubmissionArtifactValidator::class)
             ->assertTransportAuthority('tax_submission', $artifact, 'production', 'DPPDP9');
 
+        // Druhá zpráva se stejným přiznáním se právě odesílá: tahle skončí s důvodem a jde zařadit znovu.
+        $repo = new SubmissionOutboxRepository($this->db);
+        $twin = $this->submissions->archive($this->supplierId, 'dppdp9', 2026, null, null, $xml, [], 'passed', [], $this->userId);
+        $other = $this->isds->enqueue($this->supplierId, $twin, $this->userId);
+        $claimed = $repo->claimForSending($this->supplierId, $other['outbox_id'], $this->userId, null);
+        $stopped = $this->sender->confirmAndSend($this->supplierId, $queued['outbox_id'], $this->userId, $this->context());
+        self::assertFalse($stopped['dispatched']);
+        self::assertSame('failed', $stopped['row']['dispatch_state']);
+        self::assertSame('isds_dispatch_active', $stopped['row']['last_error_code']);
+        self::assertStringContainsString('Totéž přiznání se právě odesílá', (string) $stopped['row']['last_error_message']);
+        self::assertCount(0, $this->transport->sentMessages);
+        $repo->markFailed($this->supplierId, $other['outbox_id'], 'isds_dispatch_active', 'Syntetické vzájemné odmítnutí.', (int) $claimed['row_version']);
+        $again = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId);
+        self::assertTrue($again['created']);
+        self::assertNotSame($queued['outbox_id'], $again['outbox_id']);
+        $queued = $again;
+
         // Zabraná zpráva nesmí zablokovat sama sebe jako „právě odesílanou".
         $sent = $this->sender->confirmAndSend($this->supplierId, $queued['outbox_id'], $this->userId, $this->context());
         self::assertTrue($sent['dispatched'], (string) ($sent['row']['last_error_message'] ?? ''));

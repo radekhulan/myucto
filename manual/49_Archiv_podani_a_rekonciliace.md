@@ -617,6 +617,12 @@ Aplikace odeslání odmítne, když:
 
 Za podané se považuje přiznání s podacím číslem, s ručně zapsaným podáním, s potvrzením EPO nebo s ID odeslané datové zprávy. Odmítnuté, zrušené a zkušební podání novému odeslání nebrání. Podání, které už odešlo jinou cestou, zapíšete vždy, i když je přiznání mezitím odemčené.
 
+U přiznání převedeného z jiné instalace se historie verzí nepřenáší. Odeslat proto jde jen naposledy stažené XML. Aplikaci chybí i to? Vraťte přiznání do rozpracovaného stavu, znovu ho uzamkněte a stáhněte nové XML.
+
+Starší záznam může být označený jako podaný, i když jste ho nepodali. Aplikace ho znovu neodešle, stáhněte proto XML znovu a odešlete nový záznam.
+
+Otevřený odkaz do EPO u jiného záznamu odeslání nebrání, protože aplikace nepozná, zda jste podání na portálu dokončili. Pokud ano, nejdřív ho označte jako podané.
+
 Potřebujete-li přesto podat starší XML, stáhněte ho z archivu a nahrajte přímo na daňovém portálu.
 
 ### 49.9.12 Co systém nenahrazuje

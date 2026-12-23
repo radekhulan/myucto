@@ -55,6 +55,13 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
             return;
         }
         $pdo = $this->db->pdo();
+        // Druh formuláře se nemění a čte se ještě mimo transakci, aby její první čtení bylo zamykací.
+        $form = $pdo->prepare('SELECT form_code FROM tax_submissions WHERE id = ? AND supplier_id = ?');
+        $form->execute([$artifactId, $supplierId]);
+        $formCode = $form->fetchColumn();
+        if ($formCode !== false && !IncomeTaxSubmissionGate::covers((string) $formCode)) {
+            return;
+        }
         $ownsTransaction = !$pdo->inTransaction();
         if ($ownsTransaction) {
             $pdo->beginTransaction();

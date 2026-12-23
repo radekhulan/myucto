@@ -142,7 +142,7 @@ final readonly class IsdsGatewayDispatchService
                     }
                     throw new SubmissionChannelException(
                         $e->errorCode,
-                        $e->getMessage() . ' V datové schránce už na schválení čeká připravená zpráva s tímto podkladem. Neschvalujte ji.',
+                        'V datové schránce čeká na schválení zpráva se starším přiznáním. Neschvalujte ji. Přiznání už není aktuální, je podané, nebo se odesílá z jiného záznamu. Stav ověřte v archivu podání.',
                         $e->httpStatus,
                         $e,
                     );

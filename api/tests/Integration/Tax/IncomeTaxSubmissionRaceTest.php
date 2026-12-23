@@ -122,6 +122,30 @@ final class IncomeTaxSubmissionRaceTest extends TestCase
         self::assertSame([], $real->attempts($id, $this->supplierId));
     }
 
+    /** Skutečné čekání na zámek ve frontě datové schránky skončí opakovatelnou chybou, DPH přiznání k dani z příjmů nečeká. */
+    public function testLockConflictInTheDataBoxChannelIsRetryableAndOnlyForIncomeTax(): void
+    {
+        $resolver = Bootstrap::buildContainer()->get(\MyInvoice\Service\Submission\DefaultSubmissionArtifactResolver::class);
+        $own = new \ReflectionProperty($resolver, 'db');
+        $pdo = $own->getValue($resolver)->pdo();
+        $pdo->exec('SET SESSION innodb_lock_wait_timeout = 1');
+        $vat = $this->ids[] = (new TaxSubmissionRepository($this->db))->archive($this->supplierId, 'dphdp3', self::YEAR, 1, null, '<Pisemnost/>', [], 'passed', [], $this->userId);
+        $this->holdReturn();
+        $this->other->prepare('SELECT id FROM tax_submissions WHERE id = ? FOR UPDATE')->execute([$vat]);
+        $resolver->assertStillDispatchable($this->supplierId, 'tax_submission', $vat);
+        try {
+            $resolver->assertStillDispatchable($this->supplierId, 'tax_submission', $this->ids[0]);
+            self::fail('Souběh zámku musí odeslání zastavit.');
+        } catch (\MyInvoice\Service\Submission\Channel\SubmissionChannelException $e) {
+            self::assertSame('tax_return_busy', $e->errorCode);
+            self::assertSame(409, $e->httpStatus);
+        } finally {
+            $this->other->rollBack();
+        }
+        self::assertFalse($pdo->inTransaction());
+        $resolver->assertStillDispatchable($this->supplierId, 'tax_submission', $this->ids[0]);
+    }
+
     private function holdReturn(): void
     {
         $this->db->pdo()->exec('SET SESSION innodb_lock_wait_timeout = 1');

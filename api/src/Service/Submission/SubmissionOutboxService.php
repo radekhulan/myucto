@@ -20,6 +20,7 @@ use MyInvoice\Service\Submission\Channel\DispatchState;
 use MyInvoice\Service\Submission\Channel\OutboundSubmission;
 use MyInvoice\Service\Submission\Channel\SubmissionChannel;
 use MyInvoice\Service\Submission\Channel\SubmissionChannelException;
+use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -208,13 +209,14 @@ final readonly class SubmissionOutboxService
         // `claimForSending` má v UPDATE podmínku `dispatch_state = 'ready'`,
         // takže uspěje právě jednou. Druhý požadavek dostane null a odejde
         // s aktuálním stavem — bez druhého podání u úřadu.
+        $incomeTax = (string) $row['artifact_kind'] === 'tax_submission' && IncomeTaxSubmissionGate::covers((string) $row['agenda_code']);
         try {
-            if ((string) $row['dispatch_state'] === DispatchState::Ready->value) {
+            if ($incomeTax && (string) $row['dispatch_state'] === DispatchState::Ready->value) {
                 $this->assertNotBusy($supplierId, $row);
             }
             $claimed = $this->outbox->claimForSending($supplierId, $id, $userId, $context->verifiedBoxId);
         } catch (\PDOException $e) {
-            throw self::busy($e) ?? $e;
+            throw ($incomeTax ? self::busy($e) : null) ?? $e;
         }
         if ($claimed === null) {
             $current = $this->outbox->find($supplierId, $id);

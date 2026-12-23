@@ -61,6 +61,7 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
 
     private string $artifactBytes = '<podani/>';
     private ?string $rejectArtifactAt = null;
+    private string $rejectArtifactWith = 'income_tax_filing_not_current';
 
     protected function setUp(): void
     {
@@ -576,6 +577,26 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
         self::assertSame('ready', $this->outbox->find($this->supplierId, $outboxId)['dispatch_state']);
     }
 
+    /** Krátký souběh zámků není důvod relaci zavřít, uživatel krok zopakuje. */
+    public function testLockConflictKeepsTheWaitingSession(): void
+    {
+        $outboxId = $this->enqueue($this->supplierId, $this->recipientId);
+        $started = $this->service->start($this->supplierId, $outboxId, $this->userId);
+        $this->rejectArtifactAt = 'resolve';
+        $this->rejectArtifactWith = 'tax_return_busy';
+        foreach ([fn () => $this->service->start($this->supplierId, $outboxId, $this->userId),
+            fn () => $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1')] as $step) {
+            try {
+                $step();
+                self::fail('Souběh zámků musí krok zastavit.');
+            } catch (SubmissionChannelException $e) {
+                self::assertSame('tax_return_busy', $e->errorCode);
+            }
+            self::assertSame('awaiting_login', $this->sessions->findActiveForOutbox($this->supplierId, $outboxId)['state']);
+        }
+        self::assertSame([], $this->client->pushedConcepts);
+    }
+
     /** Vložený koncept už mohl uživatel schválit: odkaz se nevydá, ale výsledek se dál zapíše. */
     public function testStaleReturnDoesNotOfferPushedConceptButItsApprovalIsRecorded(): void
     {
@@ -696,7 +717,7 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
     public function assertArtifactAllowed(string $step): void
     {
         if ($this->rejectArtifactAt === $step) {
-            throw new SubmissionChannelException('income_tax_filing_not_current', 'XML neodpovídá aktuálnímu finálnímu přiznání.', 409);
+            throw new SubmissionChannelException($this->rejectArtifactWith, 'XML neodpovídá aktuálnímu finálnímu přiznání.', 409);
         }
     }
 

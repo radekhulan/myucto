@@ -95,7 +95,7 @@ final class EpoSubmissionService
             if (in_array((string) $submission['status'], ['submitted', 'accepted'], true)) {
                 throw new EpoSubmissionException(
                     'already_submitted',
-                    'Tento XML snapshot už je označen jako podaný.',
+                    'Tento XML snapshot je označený jako podaný. Pokud ve skutečnosti podaný nebyl, stáhněte XML znovu a odešlete nový záznam.',
                     409,
                 );
             }

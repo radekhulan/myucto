@@ -386,16 +386,22 @@ final class SubmissionOutboxServiceTest extends TestCase
     /** Přechodný souběh nesmí zprávu uzavřít: ze `sending` se do `ready` vrátit nedá. */
     public function testLockConflictBeforeClaimKeepsTheMessageReady(): void
     {
-        $id = (int) $this->enqueue()['row']['id'];
+        $id = (int) $this->outbox->enqueue([
+            'supplier_id' => $this->supplierId, 'environment' => 'test', 'channel' => 'isds', 'agenda_code' => 'DPPDP9',
+            'recipient_id' => $this->recipientId, 'recipient_box_id' => 'abcdefg', 'subject' => 'Syntetické DPPO',
+            'artifact_kind' => 'tax_submission', 'artifact_id' => 42, 'artifact_filename' => 'synthetic-dppo.xml',
+            'artifact_sha256' => hash('sha256', $this->artifactBytes), 'correlation_reference' => 'TEST-F15-BUSY', 'created_by' => $this->userId,
+        ], 'f15-busy')['row']['id'];
         $this->artifactErrors['resolve'] = 'tax_return_busy';
         try {
             $this->service->confirmAndSend($this->supplierId, $id, $this->userId, $this->context());
             self::fail('Souběh musí skončit chybou k zopakování.');
         } catch (SubmissionChannelException $e) {
+            self::assertSame('tax_return_busy', $e->errorCode);
             self::assertSame(409, $e->httpStatus);
         }
-        $this->artifactErrors = [];
-        self::assertTrue($this->service->confirmAndSend($this->supplierId, $id, $this->userId, $this->context())['dispatched']);
+        self::assertSame('ready', $this->outbox->find($this->supplierId, $id)['dispatch_state']);
+        self::assertSame([], $this->transport->sentMessages);
     }
 
     /**

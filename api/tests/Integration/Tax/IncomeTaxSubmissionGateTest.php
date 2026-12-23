@@ -200,6 +200,100 @@ final class IncomeTaxSubmissionGateTest extends TestCase
         $this->assertRejected($second, 'isds_dispatch_active');
     }
 
+    /** Schválení brány zná ID zprávy i tehdy, když se zápis do fronty nepovedl; čekající koncept blokuje jen do vypršení. */
+    public function testGatewaySessionProvesOrBlocksTheDispatch(): void
+    {
+        $first = $this->finalized('po', 'radne', 'A');
+        $second = $this->archive('po', (string) $this->submissions->find($first, $this->supplierId)['xml_content']);
+        $outbox = $this->queue($first, 'production');
+        $this->db->pdo()->prepare("INSERT INTO isds_gateway_sessions (supplier_id, environment, outbox_id, user_id, app_token, state, concept_id, concept_pushed_at, payload_sha256, correlation_reference, expires_at, started_at)
+            SELECT supplier_id, environment, id, created_by, '1234567890123', 'awaiting_approval', 'K-1', UTC_TIMESTAMP(), artifact_sha256, correlation_reference, UTC_TIMESTAMP() + INTERVAL 1 HOUR, UTC_TIMESTAMP()
+              FROM submission_outbox WHERE id = ?")->execute([$outbox]);
+        $session = fn (string $set) => $this->db->pdo()->prepare("UPDATE isds_gateway_sessions SET $set, row_version = row_version + 1 WHERE outbox_id = ?")->execute([$outbox]);
+        $this->assertRejected($second, 'isds_dispatch_active');
+        $session('expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE');
+        $this->assertAllowed($second);
+
+        $session("state = 'approved', concept_dm_id = 'DM-1', finished_at = UTC_TIMESTAMP()");
+        $this->assertRejected($second, 'already_submitted');
+        $rows = new SubmissionOutboxRepository($this->db);
+        $rows->cancel($this->supplierId, $outbox, (int) $rows->find($this->supplierId, $outbox)['row_version']);
+        $this->assertRejected($second, 'already_submitted');
+        $this->assertRejected($first, 'already_submitted');
+    }
+
+    /** Odmítnutí zprávy se do stavu archivu nepropisuje, její číslo proto samo podání nedokládá. */
+    public function testNumberOfRejectedDataMessageIsNotEvidence(): void
+    {
+        $first = $this->finalized('po', 'radne', 'A');
+        $second = $this->archive('po', (string) $this->submissions->find($first, $this->supplierId)['xml_content']);
+        $outbox = $this->queue($first, 'production');
+        $row = $this->container->get(SubmissionOutboxService::class)
+            ->markSentManually($this->supplierId, $outbox, $this->userId, '123456789', new \DateTimeImmutable('-1 hour'))['row'];
+        $this->submissions->markSubmitted($first, $this->supplierId, '2025-03-01 10:00:00', 'ISDS 123456789', $this->userId);
+        $this->assertRejected($second, 'already_submitted');
+        (new SubmissionOutboxRepository($this->db))->recordAcceptance($this->supplierId, $outbox, 'rejected', 'agency_protocol_message', null, (int) $row['row_version']);
+        $this->assertAllowed($second);
+        $this->submissions->markSubmitted($first, $this->supplierId, '2025-03-02 10:00:00', 'EPO-1', $this->userId);
+        $this->assertRejected($second, 'already_submitted');
+    }
+
+    /** Ručně doložené podání uzavírá i nejistý pokus, který by jinak nešel vyřešit a blokoval nové opravné. */
+    public function testUncertainAttemptOfFiledCorrectiveDoesNotBlockTheNextOne(): void
+    {
+        $filed = $this->finalized('po', 'opravne', 'A');
+        $this->db->pdo()->prepare("INSERT INTO tax_submission_attempts (supplier_id, tax_submission_id, idempotency_key, request_sha256, channel, status, epo_environment)
+            SELECT supplier_id, id, 'f15-known', xml_sha256, 'epo_direct', 'uncertain', 'production' FROM tax_submissions WHERE id = ?")->execute([$filed]);
+        $this->returns->reopen($this->supplierId, self::YEAR, 'po', $this->version('po', 'opravne'), 'opravne');
+        $next = $this->finalized('po', 'opravne', 'B');
+        $this->assertRejected($next, 'submission_outcome_unresolved');
+        $this->submissions->markSubmitted($filed, $this->supplierId, '2025-03-01 10:00:00', 'TEST-1', $this->userId);
+        $this->assertAllowed($next);
+    }
+
+    /** Podání z otevřeného odkazu dokončuje uživatel na portálu, aplikace neví, že něco odešlo. */
+    public function testOpenAssistedLinkOfAnotherRowDoesNotBlock(): void
+    {
+        $first = $this->finalized('po', 'radne', 'A');
+        $second = $this->archive('po', (string) $this->submissions->find($first, $this->supplierId)['xml_content']);
+        $this->db->pdo()->prepare("INSERT INTO tax_submission_attempts (supplier_id, tax_submission_id, idempotency_key, request_sha256, channel, status, epo_environment, handoff_expires_at)
+            SELECT supplier_id, id, 'f15-link', xml_sha256, 'epo_assisted', 'awaiting_confirmation', 'production', NOW() + INTERVAL 1 HOUR FROM tax_submissions WHERE id = ?")->execute([$first]);
+        $this->assertAllowed($second);
+    }
+
+    /** Řádek označený migrací 1110 se znovu neodešle, nové stažení téhož XML ano. */
+    public function testRowMarkedFiledWithoutProofPointsToNewDownload(): void
+    {
+        $marked = $this->finalized('po', 'radne', 'A');
+        $this->db->pdo()->prepare("UPDATE tax_submissions SET status = 'submitted', submitted_at = NOW() WHERE id = ?")->execute([$marked]);
+        try {
+            $this->container->get(\MyInvoice\Service\Epo\Isds\TaxSubmissionIsdsService::class)->enqueue($this->supplierId, $marked, $this->userId);
+            self::fail('Řádek označený jako podaný se do fronty nezařadí.');
+        } catch (SubmissionChannelException $e) {
+            self::assertSame('already_submitted', $e->errorCode);
+            self::assertStringContainsString('stáhněte XML znovu', $e->getMessage());
+        }
+        $this->assertAllowed($this->archive('po', (string) $this->submissions->find($marked, $this->supplierId)['xml_content']));
+    }
+
+    public function testConfirmedEpoAttemptIsEvidenceWithoutArchiveStatus(): void
+    {
+        $first = $this->finalized('po', 'radne', 'A');
+        $second = $this->archive('po', (string) $this->submissions->find($first, $this->supplierId)['xml_content']);
+        $this->db->pdo()->prepare(self::evidence()['potvrzený pokus EPO'][0])->execute([$first]);
+        self::assertNotSame('submitted', $this->submissions->find($first, $this->supplierId)['status']);
+        $this->assertRejected($second, 'already_submitted');
+    }
+
+    public function testOlderPersonalFormIsGatedToo(): void
+    {
+        $id = $this->finalized('fo', 'radne', 'A');
+        $this->db->pdo()->prepare("UPDATE tax_submissions SET form_code = 'dpfdp5' WHERE id = ?")->execute([$id]);
+        $this->assertAllowed($id);
+        $this->returns->reopen($this->supplierId, self::YEAR, 'fo', $this->version('fo', 'radne'), 'radne');
+        $this->assertRejected($id, 'income_tax_filing_not_current');
+    }
+
     /** Převod nepřenesl snímek podaného č. 1 a nové stažení přepsalo jeho vazbu: pořadí v XML není, přesto je jisté. */
     public function testFirstAdditionalReturnCannotBeRefiledEvenWithoutProofOfOrder(): void
     {

@@ -1710,7 +1710,7 @@ final class EpoDirectSubmissionService
         ) {
             throw new EpoSubmissionException(
                 'already_submitted',
-                'Tento XML snapshot už byl podán.',
+                'Tento XML snapshot je označený jako podaný. Pokud ve skutečnosti podaný nebyl, stáhněte XML znovu a odešlete nový záznam.',
                 409,
             );
         }

@@ -22,13 +22,19 @@ use PDO;
 final class IncomeTaxSubmissionGate
 {
     private const DPPO_FORMS = ['dppdp9', 'dppd10'];
-    private const DPFO_FORM = 'dpfdp7';
+    private const DPFO_FORMS = ['dpfdp5', 'dpfdp7'];
 
     /** Atribut věty D s druhem přiznání → druh přiznání v aplikaci. */
     private const VARIANT_BY_FORMA = ['B' => 'radne', 'O' => 'opravne', 'D' => 'dodatecne', 'E' => 'dodatecne'];
     private const VARIANT_ORDER = ['radne' => 0, 'opravne' => 1, 'dodatecne' => 2];
 
     public function __construct(private readonly Connection $db) {}
+
+    /** Řídí se odeslání formuláře touto bránou? Ostatní formuláře propouští bez kontroly. */
+    public static function covers(string $formCode): bool
+    {
+        return in_array(strtolower($formCode), [...self::DPPO_FORMS, ...self::DPFO_FORMS], true);
+    }
 
     /** Úplná kontrola před odesláním. U rámce 504 přepočítává podklady, proto ji nevolej uvnitř transakce, která zabírá pokus. */
     public function assertReady(int $supplierId, array $submission): void
@@ -44,7 +50,7 @@ final class IncomeTaxSubmissionGate
             $this->assertNotSentTwice($this->history($supplierId, (int) $submission['period_year'], 'po'), $submission, self::ownReturn($returns, $submission));
             return;
         }
-        if ($formCode !== self::DPFO_FORM) {
+        if (!in_array($formCode, self::DPFO_FORMS, true)) {
             return;
         }
 
@@ -79,7 +85,7 @@ final class IncomeTaxSubmissionGate
             throw new \LogicException('Kontrola aktuálnosti před odesláním vyžaduje transakci volajícího.');
         }
         $formCode = strtolower((string) ($submission['form_code'] ?? ''));
-        if ($formCode === self::DPFO_FORM) {
+        if (in_array($formCode, self::DPFO_FORMS, true)) {
             $this->assertCurrentFiling($supplierId, $submission, 'fo', true);
         } elseif (in_array($formCode, self::DPPO_FORMS, true)) {
             $returns = $this->returns($supplierId, (int) $submission['period_year'], 'po', true);
@@ -104,8 +110,8 @@ final class IncomeTaxSubmissionGate
         if ($own === null) {
             throw new TaxReturnException(
                 'income_tax_filing_not_current',
-                'XML neodpovídá aktuálnímu finálnímu přiznání, proto ho aplikace neodešle. Přiznání finalizujte, '
-                . 'stáhněte nové XML a odešlete to. Chcete-li podat právě toto XML, stáhněte ho a nahrajte přímo na daňovém portálu.',
+                'XML neodpovídá aktuálnímu finálnímu přiznání, proto ho aplikace neodešle. Není-li finální, finalizujte ho. '
+                . 'Potom stáhněte nové XML a odešlete to. Chcete-li podat právě toto XML, stáhněte ho a nahrajte přímo na daňovém portálu.',
                 409,
             );
         }
@@ -263,8 +269,12 @@ final class IncomeTaxSubmissionGate
      * Co se s XML přiznání daného roku dělo: jediný dotaz pro podané i rozjeté odeslání.
      *
      * Podané je XML přijaté, ručně zapsané (identifikátor nebo autor), s potvrzeným ostrým pokusem EPO nebo
-     * s ID odeslané ostré datové zprávy. Poslední dva důkazy platí i tehdy, když se zápis do archivu nepovedl.
+     * s ID odeslané ostré datové zprávy, i když ho zná jen relace odesílací brány. Poslední dva důkazy platí
+     * i tehdy, když se zápis do archivu nepovedl. Číslo zprávy, kterou úřad odmítl, důkazem není.
      * Samotný stav `submitted` důkazem není: migrace 1110 tak označila všechna dříve jen vygenerovaná XML.
+     *
+     * U podaného řádku se nedořešený pokus nehlásí: výsledek už je známý a ručně by uzavřít nešel.
+     * Otevřený odkaz asistovaného předání se za odeslání nepočítá, podání z něj dokončuje uživatel na portálu.
      *
      * Čti až po zámku přiznání: souběžné odeslání druhého řádku na něm čeká a jeho výsledek pak musí být vidět.
      *
@@ -272,27 +282,29 @@ final class IncomeTaxSubmissionGate
      */
     private function history(int $supplierId, int $year, string $type): array
     {
-        $forms = $type === 'po' ? self::DPPO_FORMS : ['dpfdp5', self::DPFO_FORM];
+        $forms = $type === 'po' ? self::DPPO_FORMS : self::DPFO_FORMS;
         $message = "FROM submission_outbox o
                     WHERE o.supplier_id = t.supplier_id AND o.artifact_kind = 'tax_submission' AND o.artifact_id = t.id
                       AND o.channel = 'isds' AND o.environment = 'production'";
+        $session = 'FROM isds_gateway_sessions g WHERE g.supplier_id = o.supplier_id AND g.outbox_id = o.id';
         $attempt = "FROM tax_submission_attempts a
                     WHERE a.tax_submission_id = t.id AND a.supplier_id = t.supplier_id AND a.epo_environment = 'production'";
         $stmt = $this->db->pdo()->prepare(
             "SELECT h.* FROM (
-                SELECT t.id, t.xml_sha256 AS sha,
+                SELECT t.id, t.xml_sha256 AS xml_hash,
                        (t.status = 'accepted'
-                        OR (t.status = 'submitted' AND (COALESCE(t.submission_ref, '') <> '' OR t.submitted_by IS NOT NULL))
+                        OR (t.status = 'submitted' AND (COALESCE(t.submission_ref, '') <> '' OR t.submitted_by IS NOT NULL)
+                            AND NOT EXISTS (SELECT 1 $message AND o.acceptance_state = 'rejected'
+                                               AND t.submission_ref IN (o.external_message_id, CONCAT('ISDS ', o.external_message_id))))
                         OR (t.status <> 'rejected' AND (
                               EXISTS (SELECT 1 $attempt AND a.status = 'confirmed')
-                              OR EXISTS (SELECT 1 $message AND o.dispatch_state IN ('sent','delivered')
-                                            AND o.acceptance_state <> 'rejected' AND o.external_message_id IS NOT NULL)))) AS filed,
+                              OR EXISTS (SELECT 1 $message AND o.acceptance_state <> 'rejected' AND (
+                                    (o.dispatch_state IN ('sent','delivered') AND o.external_message_id IS NOT NULL)
+                                    OR EXISTS (SELECT 1 $session AND g.state = 'approved' AND g.concept_dm_id IS NOT NULL)))))) AS filed,
                        CASE
                          WHEN EXISTS (SELECT 1 $attempt AND a.channel = 'epo_direct' AND a.status IN ('submitting','processing','uncertain')) THEN 'epo'
                          WHEN EXISTS (SELECT 1 $message AND (o.dispatch_state IN ('sending','send_uncertain')
-                              OR (o.dispatch_state = 'ready' AND EXISTS (
-                                    SELECT 1 FROM isds_gateway_sessions g
-                                     WHERE g.supplier_id = o.supplier_id AND g.outbox_id = o.id
+                              OR (o.dispatch_state = 'ready' AND EXISTS (SELECT 1 $session
                                        AND g.state = 'awaiting_approval' AND g.expires_at >= UTC_TIMESTAMP())))) THEN 'isds'
                        END AS pending
                   FROM tax_submissions t
@@ -311,7 +323,7 @@ final class IncomeTaxSubmissionGate
         // `form_variant` starších řádků má vždy výchozí B, proto poslední slovo má obsah XML.
         $marks = implode(',', array_fill(0, count($rows), '?'));
         $known = $this->db->pdo()->prepare(
-            "SELECT s.xml_sha256 AS sha, NULL AS submission_id, r.variant, r.variant_seq
+            "SELECT s.xml_sha256 AS xml_hash, NULL AS submission_id, r.variant, r.variant_seq
                FROM income_tax_return_snapshots s
                JOIN income_tax_returns r ON r.id = s.tax_return_id AND r.supplier_id = s.supplier_id
               WHERE s.supplier_id = ? AND r.year = ? AND r.taxpayer_type = ? AND s.xml_sha256 IN ($marks)
@@ -321,17 +333,17 @@ final class IncomeTaxSubmissionGate
               WHERE r.supplier_id = ? AND r.year = ? AND r.taxpayer_type = ? AND r.last_submission_id IN ($marks)"
         );
         $known->execute([
-            $supplierId, $year, $type, ...array_column($rows, 'sha'),
+            $supplierId, $year, $type, ...array_column($rows, 'xml_hash'),
             $supplierId, $year, $type, ...array_column($rows, 'id'),
         ]);
         $bySha = [];
         $byId = [];
         foreach ($known->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $origin = ['variant' => (string) $row['variant'], 'variant_seq' => (int) $row['variant_seq']];
-            $row['sha'] !== null ? $bySha[(string) $row['sha']] = $origin : $byId[(int) $row['submission_id']] = $origin;
+            $row['xml_hash'] !== null ? $bySha[(string) $row['xml_hash']] = $origin : $byId[(int) $row['submission_id']] = $origin;
         }
         $xml = $this->db->pdo()->prepare("SELECT id, xml_content FROM tax_submissions WHERE supplier_id = ? AND id IN ($marks)");
-        $unknown = array_filter($rows, static fn (array $row): bool => !isset($bySha[(string) $row['sha']]) && !isset($byId[(int) $row['id']]));
+        $unknown = array_filter($rows, static fn (array $row): bool => !isset($bySha[(string) $row['xml_hash']]) && !isset($byId[(int) $row['id']]));
         $contents = [];
         if ($unknown !== []) {
             $ids = array_pad(array_values(array_column($unknown, 'id')), count($rows), 0);
@@ -340,9 +352,9 @@ final class IncomeTaxSubmissionGate
         }
 
         return array_map(static function (array $row) use ($bySha, $byId, $contents): array {
-            $origin = $bySha[(string) $row['sha']] ?? $byId[(int) $row['id']]
+            $origin = $bySha[(string) $row['xml_hash']] ?? $byId[(int) $row['id']]
                 ?? ['variant' => self::variantFromXml((string) ($contents[(int) $row['id']] ?? '')), 'variant_seq' => null];
-            return ['id' => (int) $row['id'], 'sha' => (string) $row['sha'], 'filed' => (bool) $row['filed'], 'pending' => $row['pending']] + $origin;
+            return ['id' => (int) $row['id'], 'sha' => (string) $row['xml_hash'], 'filed' => (bool) $row['filed'], 'pending' => $row['filed'] ? null : $row['pending']] + $origin;
         }, $rows);
     }
 

@@ -36154,7 +36154,7 @@
       "direct_reason_moss_oss": "An OSS return cannot be filed through the direct EPO API. Download the XML and upload it in the MOSS/OSS application on the tax portal.",
       "direct_reason_no_credential": "No signing certificate is selected. Upload and enable a ZAREP certificate for this company first.",
       "direct_reason_validation": "The XML failed local XSD validation. Fix the data and regenerate the snapshot first.",
-      "direct_reason_already_submitted": "This XML snapshot has already been filed. Submitting again would create a duplicate.",
+      "direct_reason_already_submitted": "This XML snapshot is marked as filed, and submitting it again would create a duplicate. If it was not actually filed, download the XML again and send the new record.",
       "direct_reason_unresolved": "A previous direct attempt has an unresolved outcome. Refresh or resolve its status in the “…” menu first.",
       "direct_reason_test_missing": "Run “Check on EPO” first — live submission unlocks only after a successful test.",
       "direct_reason_test_required": "The latest direct attempt is in state “{status}”. Live submission unlocks only after a successful EPO test.",
