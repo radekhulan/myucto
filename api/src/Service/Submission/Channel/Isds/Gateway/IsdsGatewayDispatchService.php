@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Submission\Channel\Isds\Gateway;
 
+use MyInvoice\Action\Tax\Return\TaxReturnBusyResponse;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\Submission\IsdsGatewaySessionRepository;
@@ -127,6 +128,26 @@ final readonly class IsdsGatewayDispatchService
         $existing = $this->sessions->findActiveForOutbox($supplierId, $outboxId);
         if ($existing !== null) {
             $this->assertOwnership($existing, $supplierId, $userId);
+            // Přiznání se mohlo od zahájení změnit. Relace čekající na přihlášení se zavře, nic v ní není.
+            // Vložený koncept už ale uživatel mohl v ISDS schválit, proto jeho relace zůstane otevřená
+            // pro zápis výsledku a jen se k němu nevydá odkaz.
+            if ((string) $existing['state'] === 'awaiting_login') {
+                $this->messageOrClose($existing, $row);
+            } else {
+                try {
+                    $this->buildMessage($supplierId, $row);
+                } catch (SubmissionChannelException $e) {
+                    if ($e->errorCode === TaxReturnBusyResponse::CODE) {
+                        throw $e;
+                    }
+                    throw new SubmissionChannelException(
+                        $e->errorCode,
+                        $e->getMessage() . ' V datové schránce už na schválení čeká připravená zpráva s tímto podkladem. Neschvalujte ji.',
+                        $e->httpStatus,
+                        $e,
+                    );
+                }
+            }
 
             return [
                 'session_id' => (int) $existing['id'],
@@ -271,7 +292,7 @@ final readonly class IsdsGatewayDispatchService
             );
         }
 
-        $message = $this->buildMessage($supplierId, $row);
+        $message = $this->messageOrClose($session, $row);
         // Otisk z okamžiku zahájení. Kdyby se artefakt mezitím změnil, do ISDS
         // by šlo něco jiného, než co uživatel schvaloval v aplikaci.
         if (!hash_equals((string) $session['payload_sha256'], $message->payloadSha256())) {
@@ -293,6 +314,8 @@ final readonly class IsdsGatewayDispatchService
         $credential = $this->client->exchangeSession($registration, $sessionId);
 
         try {
+            // Výměna relace je síťové volání, podklad se mohl mezitím změnit.
+            $this->artifacts->assertStillDispatchable($supplierId, (string) $row['artifact_kind'], (int) $row['artifact_id']);
             $conceptId = $this->client->setConcept($registration, $credential, $message);
         } catch (IsdsTransportTimeout $e) {
             // Koncept mohl v ISDS vzniknout, ale bez schválení uživatelem
@@ -714,6 +737,26 @@ final readonly class IsdsGatewayDispatchService
     }
 
     // ───────────────────────── pomocné ─────────────────────────
+
+    /**
+     * Sestaví zprávu pro relaci, ve které ještě není koncept. Když podklad odejít nesmí, relaci zavře:
+     * jinak by držela podání až do vypršení a každý další pokus by skončil stejně až po přihlášení do ISDS.
+     *
+     * @param array<string,mixed> $session
+     * @param array<string,mixed> $row
+     */
+    private function messageOrClose(array $session, array $row): IsdsConceptMessage
+    {
+        try {
+            return $this->buildMessage((int) $session['supplier_id'], $row);
+        } catch (SubmissionChannelException $e) {
+            // Přechodný souběh relaci nezavírá: přihlášení ještě není spotřebované a návrat jde zopakovat.
+            if ($e->errorCode !== TaxReturnBusyResponse::CODE) {
+                $this->sessions->close((int) $session['supplier_id'], (int) $session['id'], 'awaiting_login', 'failed', $e->errorCode, $e->getMessage());
+            }
+            throw $e;
+        }
+    }
 
     /** @param array<string,mixed> $row */
     private function buildMessage(int $supplierId, array $row): IsdsConceptMessage

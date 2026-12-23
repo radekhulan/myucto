@@ -60,6 +60,7 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
     private int $otherRecipientId;
 
     private string $artifactBytes = '<podani/>';
+    private ?string $rejectArtifactAt = null;
 
     protected function setUp(): void
     {
@@ -547,6 +548,59 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
         }
     }
 
+    /** Přiznání znovu otevřené po zahájení: návrat do relace se odmítne a relace nezablokuje další pokus. */
+    public function testResumingWithStaleReturnClosesTheWaitingSession(): void
+    {
+        $outboxId = $this->enqueue($this->supplierId, $this->recipientId);
+        $first = $this->service->start($this->supplierId, $outboxId, $this->userId);
+        $this->rejectArtifactAt = 'resolve';
+        $this->assertStale(fn () => $this->service->start($this->supplierId, $outboxId, $this->userId));
+        self::assertNull($this->sessions->findActiveForOutbox($this->supplierId, $outboxId));
+
+        $this->rejectArtifactAt = null;
+        $second = $this->service->start($this->supplierId, $outboxId, $this->userId);
+        self::assertFalse($second['resumed']);
+        self::assertNotSame($first['session_id'], $second['session_id']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['resolve'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['dispatch'])]
+    public function testStaleReturnAfterLoginPushesNothingAndClosesTheSession(string $step): void
+    {
+        $outboxId = $this->enqueue($this->supplierId, $this->recipientId);
+        $started = $this->service->start($this->supplierId, $outboxId, $this->userId);
+        $this->rejectArtifactAt = $step;
+        $this->assertStale(fn () => $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1'));
+        self::assertSame([], $this->client->pushedConcepts);
+        self::assertNull($this->sessions->findActiveForOutbox($this->supplierId, $outboxId));
+        self::assertSame('ready', $this->outbox->find($this->supplierId, $outboxId)['dispatch_state']);
+    }
+
+    /** Vložený koncept už mohl uživatel schválit: odkaz se nevydá, ale výsledek se dál zapíše. */
+    public function testStaleReturnDoesNotOfferPushedConceptButItsApprovalIsRecorded(): void
+    {
+        $outboxId = $this->enqueue($this->supplierId, $this->recipientId);
+        $started = $this->service->start($this->supplierId, $outboxId, $this->userId);
+        $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-1');
+        $this->rejectArtifactAt = 'resolve';
+        $this->assertStale(fn () => $this->service->start($this->supplierId, $outboxId, $this->userId));
+        self::assertSame('awaiting_approval', $this->sessions->findActiveForOutbox($this->supplierId, $outboxId)['state']);
+
+        $this->client->conceptResolved = true;
+        $this->service->complete($this->supplierId, $this->userId, $started['app_token'], '01-session-2');
+        self::assertSame('sent', $this->outbox->find($this->supplierId, $outboxId)['dispatch_state']);
+    }
+
+    private function assertStale(callable $operation): void
+    {
+        try {
+            $operation();
+            self::fail('Zastaralé přiznání nesmí branou projít.');
+        } catch (SubmissionChannelException $e) {
+            self::assertSame('income_tax_filing_not_current', $e->errorCode);
+        }
+    }
+
     // ───────────────────────── pomocné ─────────────────────────
 
     private function enqueue(int $supplierId, int $recipientId): int
@@ -618,13 +672,32 @@ final class IsdsGatewayDispatchServiceTest extends TestCase
 
             public function resolve(int $supplierId, string $artifactKind, int $artifactId): ?array
             {
+                $this->test->assertArtifactAllowed('resolve');
+
                 return [
                     'filename' => 'podani.xml',
                     'mime' => 'application/xml',
                     'bytes' => $this->test->currentArtifactBytes(),
                 ];
             }
+
+            public function resolveForRecord(int $supplierId, string $artifactKind, int $artifactId): ?array
+            {
+                return $this->resolve($supplierId, $artifactKind, $artifactId);
+            }
+
+            public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId): void
+            {
+                $this->test->assertArtifactAllowed('dispatch');
+            }
         };
+    }
+
+    public function assertArtifactAllowed(string $step): void
+    {
+        if ($this->rejectArtifactAt === $step) {
+            throw new SubmissionChannelException('income_tax_filing_not_current', 'XML neodpovídá aktuálnímu finálnímu přiznání.', 409);
+        }
     }
 
     public function currentArtifactBytes(): string
