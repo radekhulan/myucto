@@ -216,6 +216,11 @@ final class IdokladBankTransactionImporter
             return true;
         }
         if (!in_array((string) $invoice['status'], ['issued', 'sent', 'reminded'], true)) return false;
+        if (ImportedPaidInvoicePayment::linkBankMovement($pdo, $invoiceId, $txId, round($amount, 2), $date)) {
+            $pdo->prepare("UPDATE bank_transactions SET matched_invoice_id = ?, match_status = 'auto_partial', matched_at = NOW() WHERE id = ?")
+                ->execute([$invoiceId, $txId]);
+            return true;
+        }
         $this->payments->recordPayment($invoiceId, $amount, $date, [
             'source' => 'bank', 'bank_transaction_id' => $txId,
             'variable_symbol' => self::text($movement['VariableSymbol'] ?? null, 20),
@@ -271,13 +276,17 @@ final class IdokladBankTransactionImporter
         $paired = is_array($movement['PairedDocument'] ?? null) ? $movement['PairedDocument'] : [];
         $documentId = (int) ($paired['DocumentId'] ?? 0);
         $type = (int) ($paired['DocumentType'] ?? -1);
+        // PairedDocument.DocumentType: 0 = vydaná faktura, 1 = zálohová faktura. Čísla obou
+        // řad se v iDokladu kryjí, proto o dokladu rozhoduje druh i ID.
         if ($amount <= 0 || $documentId <= 0 || !in_array($type, [0, 1], true)) return null;
         $s = $pdo->prepare(
             'SELECT i.id, i.status, c.code AS currency
                FROM invoices i JOIN currencies c ON c.id = i.currency_id
-              WHERE i.supplier_id = ? AND i.idoklad_id = ? LIMIT 2'
+              WHERE i.supplier_id = ? AND i.invoice_type = ? AND i.idoklad_id IN (?, ?) LIMIT 2'
         );
-        $s->execute([$supplierId, $documentId]);
+        $s->execute($type === 0
+            ? [$supplierId, 'invoice', $documentId, $documentId]
+            : [$supplierId, 'proforma', IdokladImportService::PROFORMA_ID_OFFSET + $documentId, $documentId]);
         $rows = $s->fetchAll(PDO::FETCH_ASSOC) ?: [];
         if (count($rows) !== 1) return null;
         if (strtoupper($movementCurrency) !== strtoupper((string) $rows[0]['currency'])) return null;
