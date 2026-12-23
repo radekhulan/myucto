@@ -198,7 +198,7 @@ final class TaxReturnService
             'snapshot' => $row['final_snapshot_id'] !== null
                 ? $this->snapshotMetadata($supplierId, (int) $row['final_snapshot_id'])
                 : null,
-            'constants_year' => $year,
+            'constants_year' => $type === 'po' ? TaxPeriodShape::constantsYear((new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->findByYear($supplierId, $year), $year) : $year,
             // Uložené vstupy, které zneplatnila pozdější změna jinde: `computed` je bez nich, tedy předběžný.
             ...isset($computation['podklady']['nonprofit_calculation']) ? [
                 'preliminary' => ($computation['podklady']['invalid_inputs'] ?? []) !== [],
@@ -2321,9 +2321,9 @@ final class TaxReturnService
         try {
             // DPPO: sazba a konstanty roku prvního dne zdaňovacího období (prodloužené první
             // období 10. 11. 2026 – 31. 12. 2027 s labelem 2027 bere konstanty 2026).
-            $const = $this->constants->forExactYear($type === 'po'
-                ? TaxPeriodShape::constantsYear((new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->findByYear($supplierId, $year), $year)
-                : $year);
+            $const = $type === 'po'
+                ? $this->constants->forTaxPeriod((new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->findByYear($supplierId, $year), $year)
+                : $this->constants->forExactYear($year);
         } catch (\OutOfRangeException $e) {
             throw new TaxReturnException('missing_tax_constants', $e->getMessage(), 422);
         }

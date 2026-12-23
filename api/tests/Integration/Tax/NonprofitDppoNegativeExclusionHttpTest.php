@@ -391,7 +391,9 @@ final class NonprofitDppoNegativeExclusionHttpTest extends TestCase
         self::assertSame('2000000', $due['sources'][0]['used_cents']);
 
         $db->pdo()->prepare('UPDATE supplier SET company_name=? WHERE id=?')->execute(['Synthetic changed entity', $this->supplier]);
-        self::assertSame('nonprofit_dppo_filing_sources_changed', $this->activeSaving($savings)['eligibility']['code']);
+        $eligibility = $this->activeSaving($savings)['eligibility'];
+        self::assertSame('nonprofit_dppo_filing_sources_changed', $eligibility['code']);
+        self::assertStringContainsString('Podané přiznání opravte opravným nebo dodatečným přiznáním.', (string) $eligibility['message']);
     }
 
     private function activeSaving(NonprofitTaxSavingsService $savings): array

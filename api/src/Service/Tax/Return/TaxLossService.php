@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Return;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
 
 /**
@@ -50,7 +51,7 @@ final class TaxLossService
     public function card(int $supplierId, int $year, string $type): array
     {
         $rows = $this->rows($supplierId, $type);
-        $c = $this->constants->forYear($year);
+        $c = $this->constants->forYear($this->constantsYear($supplierId, $type, $year));
         $carryYears = (int) ($c['tax_loss_carry_years'] ?? 5);
         $carrybackYears = (int) ($c['tax_loss_carryback_years'] ?? 0);
         $carrybackLimit = (float) ($c['tax_loss_carryback_limit'] ?? 0);
@@ -113,9 +114,33 @@ final class TaxLossService
         ];
     }
 
+    /**
+     * Pravidla odečtu ztráty (5 období vpřed, 2 zpět, limit 30 mil. Kč) se berou ze stejného roku jako sazba daně, tedy
+     * u DPPO podle prvního dne období ({@see TaxPeriodShape::constantsYear()}). Zákon rok na období uplatnění neváže:
+     * znění § 34 odst. 1 ZDP se volí podle KONCE období, za které ztráta VZNIKLA (čl. III zák. č. 299/2020 Sb., období
+     * skončená ode dne 30. 6. 2020), a hodnoty jsou ve všech podporovaných letech stejné, výběr roku tedy výsledek nemění.
+     * Změní-li je novela, rozhodne o výběru její přechodné ustanovení.
+     */
+    private function constantsYear(int $supplierId, string $type, int $year): int
+    {
+        return $type === 'po'
+            ? TaxPeriodShape::constantsYear((new AccountingPeriodRepository($this->db))->findByYear($supplierId, $year), $year)
+            : $year;
+    }
+
+    /** @return array<string,mixed> */
+    private function exactConstants(int $supplierId, string $type, int $year, bool $currentRead): array
+    {
+        try {
+            return $this->constants->forExactYear($this->constantsYear($supplierId, $type, $year), $currentRead);
+        } catch (\OutOfRangeException $e) {
+            throw new TaxReturnException('missing_tax_constants', $e->getMessage(), 422);
+        }
+    }
+
     public function dppoAppendixCard(int $supplierId, int $year, array $period, float $requested, float $yearLoss): array
     {
-        $constants = $this->constants->forExactYear($year, currentRead: $this->db->pdo()->inTransaction());
+        $constants = $this->exactConstants($supplierId, 'po', $year, $this->db->pdo()->inTransaction());
         $carryYears = (int) ($constants['tax_loss_carry_years'] ?? 0);
         $carrybackYears = (int) ($constants['tax_loss_carryback_years'] ?? 0);
         $carrybackLimit = (float) ($constants['tax_loss_carryback_limit'] ?? 0);
@@ -139,7 +164,7 @@ final class TaxLossService
      */
     public function dppoLedgerAppendixCard(int $supplierId, int $year, array $period, float $requested, float $yearLoss): array
     {
-        $constants = $this->constants->forExactYear($year);
+        $constants = $this->exactConstants($supplierId, 'po', $year, false);
         $carryYears = (int) ($constants['tax_loss_carry_years'] ?? 5);
         $carrybackYears = (int) ($constants['tax_loss_carryback_years'] ?? 0);
         $carrybackLimit = (float) ($constants['tax_loss_carryback_limit'] ?? 0);
@@ -355,7 +380,7 @@ final class TaxLossService
      */
     private function consumeFifo(int $supplierId, string $type, int $year, float $toApply, ?int $returnId): void
     {
-        $c = $this->constants->forYear($year);
+        $c = $this->constants->forYear($this->constantsYear($supplierId, $type, $year));
         $carryYears = (int) ($c['tax_loss_carry_years'] ?? 5);
         $carrybackYears = (int) ($c['tax_loss_carryback_years'] ?? 0);
         $carrybackLimit = (float) ($c['tax_loss_carryback_limit'] ?? 0);
@@ -438,8 +463,7 @@ final class TaxLossService
         unset($loss);
         $constants = []; $periods = [];
         if (bccomp(TaxLossAllocationPlan::cents($requested), '0', 0) > 0) {
-            try { $constants = $this->constants->forExactYear($year, $lock); }
-            catch (\OutOfRangeException $e) { throw new TaxReturnException('missing_tax_constants', $e->getMessage(), 422); }
+            $constants = $this->exactConstants($supplierId, $type, $year, $lock);
             foreach (['tax_loss_carry_years', 'tax_loss_carryback_years', 'tax_loss_carryback_limit'] as $key) if (!isset($constants[$key]) || !is_numeric($constants[$key]) || (float) $constants[$key] < 0) throw new TaxReturnException('missing_tax_constants', 'Pro přesnou alokaci ztráty chybějí ověřené konstanty.', 422);
             $q = $pdo->prepare('SELECT id,fiscal_year,starts_on,ends_on FROM accounting_periods WHERE supplier_id=? ORDER BY starts_on,id' . $forUpdate);
             $q->execute([$supplierId]); $periods = $q->fetchAll(\PDO::FETCH_ASSOC);

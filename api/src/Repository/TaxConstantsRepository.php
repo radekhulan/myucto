@@ -6,6 +6,7 @@ namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Service\Tax\PausalSchedule;
+use MyInvoice\Service\Tax\Return\TaxPeriodShape;
 use MyInvoice\Service\Tax\TaxConstants;
 
 /**
@@ -64,6 +65,19 @@ final class TaxConstantsRepository
             return $this->merge(['year' => $year], $override, $year);
         }
         throw new \OutOfRangeException('Pro rok ' . $year . ' nejsou ověřené daňové konstanty ani DB override.');
+    }
+
+    /**
+     * Konstanty, podle kterých se počítá DPPO za dané zdaňovací období: rok určuje
+     * {@see TaxPeriodShape::constantsYear()}, bez meziročního fallbacku. Volá ho výpočet
+     * přiznání i všechna místa, která ho opakují (porovnání s podaným přiznáním, převzetí,
+     * posouzení aktuálnosti), jinak by u období s jiným označením roku vyšla jiná daň.
+     *
+     * @param array<string,mixed>|null $period řádek účetního období; null = kalendářní rok `$fiscalYear`
+     */
+    public function forTaxPeriod(?array $period, int $fiscalYear, bool $currentRead = false): array
+    {
+        return $this->forExactYear(TaxPeriodShape::constantsYear($period, $fiscalYear), $currentRead);
     }
 
     /**

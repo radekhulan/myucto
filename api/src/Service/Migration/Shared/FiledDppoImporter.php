@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Migration\Shared;
 use MyInvoice\I18n\ErrorCatalog;
 use MyInvoice\I18n\Locale;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\AccountingPeriodRepository;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Repository\TaxReturnRepository;
 use MyInvoice\Service\Tax\Return\DppoDeductionAppendix;
@@ -94,7 +95,7 @@ final class FiledDppoImporter
         }
         $this->assertSameCompany($supplierId, $parsed);
         try {
-            $const = $this->constants->forExactYear($filedYear);
+            $const = $this->constants->forTaxPeriod((new AccountingPeriodRepository($this->db))->findByYear($supplierId, $filedYear), $filedYear);
         } catch (\OutOfRangeException $e) {
             throw new TaxReturnException('missing_tax_constants', $e->getMessage(), 422);
         }

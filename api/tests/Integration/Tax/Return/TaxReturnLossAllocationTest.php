@@ -178,9 +178,16 @@ final class TaxReturnLossAllocationTest extends TestCase
         self::assertSame([], $this->applications());
     }
 
-    public function testFiscalReturnWithoutLossDeductionDoesNotEnterUnsupportedAllocationPath(): void
+    /** Hospodářský rok 7/2048 – 6/2049: konstanty platí z roku prvního dne. */
+    private function fiscalYearPeriod(): void
     {
         $this->db->pdo()->prepare("UPDATE accounting_periods SET starts_on='2048-07-01',ends_on='2049-06-30' WHERE supplier_id=? AND fiscal_year=2049")->execute([$this->supplierId]);
+        $this->db->pdo()->exec('INSERT INTO tax_constants (year, data) SELECT 2048, data FROM tax_constants WHERE year = 2049 ON DUPLICATE KEY UPDATE data = VALUES(data)');
+    }
+
+    public function testFiscalReturnWithoutLossDeductionDoesNotEnterUnsupportedAllocationPath(): void
+    {
+        $this->fiscalYearPeriod();
         $final = $this->finish($this->draft(0));
         self::assertSame('final', $final['return']['status']);
         self::assertSame([], $this->applications());
@@ -188,7 +195,7 @@ final class TaxReturnLossAllocationTest extends TestCase
 
     public function testNative500FiscalYearLossReplacementAndReopenKeepLegacyUnknownPeriodProof(): void
     {
-        $this->db->pdo()->prepare("UPDATE accounting_periods SET starts_on='2048-07-01',ends_on='2049-06-30' WHERE supplier_id=? AND fiscal_year=2049")->execute([$this->supplierId]);
+        $this->fiscalYearPeriod();
         (new \ReflectionMethod($this->fixture,'postEntry'))->invoke($this->fixture,'2049-06-01',[['518','debit',2000000],['321','credit',2000000]]);
         $draft=$this->returns->getReturn($this->supplierId,2049,'po',$this->userId);self::assertLessThan(0,$draft['computed']['summary']['base']);
         $this->returns->finalize($this->supplierId,2049,'po',$draft['return']['row_version'],$this->userId);
