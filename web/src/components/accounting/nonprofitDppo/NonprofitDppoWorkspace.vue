@@ -5,6 +5,8 @@ import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import DateInput from '@/components/ui/DateInput.vue'
 import { formDateInput as dateInput, formInput as input, formLabel, formTextarea as textarea } from '@/components/ui/formStyles'
+import { apiErrorCode } from '@/api/errors'
+import InvalidReturnInputs from '@/components/tax/InvalidReturnInputs.vue'
 import NonprofitDppoReductionEditor from './NonprofitDppoReductionEditor.vue'
 import { nonprofitDppoApi as api } from '@/api/nonprofitDppo'
 import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionLink'
@@ -106,6 +108,20 @@ async function loadProfile() {
   await loadNativeIfReady(ticket, supplier)
  } catch (e) { if (current(ticket, supplier)) error.value = message(e) } finally { if (current(ticket, supplier)) busy.value = false }
 }
+// Odstranění neplatného uloženého vstupu přiznání po potvrzení uživatelem.
+async function removeInvalidInput(removal: Record<string, unknown>) {
+ if (!native.value || locked.value) return
+ const supplier = props.supplier, ticket = ++generation, current504 = native.value; busy.value = true; error.value = ''
+ try { const saved = await api.saveInputs(supplier, current504.return.year, current504.return.row_version, removal); if (current(ticket, supplier)) native.value = saved }
+ catch (e) {
+  if (!current(ticket, supplier)) return
+  error.value = message(e)
+  // Přiznání mezitím změněné jinde: bez nového načtení by opakování skončilo na staré revizi znovu.
+  if (apiErrorCode(e) === 'version_conflict') {
+   try { const fresh = await api.native(supplier, current504.return.year); if (current(ticket, supplier)) native.value = fresh } catch { /* platí původní chyba */ }
+  }
+ } finally { if (current(ticket, supplier)) busy.value = false }
+}
 async function checkReadiness() {
  if (!legal.value || locked.value) return
  const supplier = props.supplier, ticket = ++generation; busy.value = true; error.value = ''; native.value = null
@@ -176,8 +192,9 @@ const profileActions = computed<ActionItem[]>(() => [
 ])
 const savingActions = computed<ActionItem[]>(() => [{ key: 'preview-use', label: t('nonprofitDppo.previewUse'), icon: 'eye', variant: 'primary', tier: 'primary', disabled: locked.value || !savingsWritable.value || !source.value?.eligibility.ready || source.value?.void, run: () => reviewSaving() }, { key: 'preview-reverse', label: t('nonprofitDppo.previewReverse'), icon: 'uturn', variant: 'danger', tier: 'secondary', disabled: locked.value || !savingsWritable.value || !eventId.value, run: () => reviewSaving(true) }])
 const nativeProofMatches = computed(() => legal.value?.capabilities.native_dppo === true && Boolean(native.value?.nonprofit_filing_proof_hash && native.value.computed.nonprofit) && native.value?.return.type === 'po' && native.value.return.year === legal.value.period.fiscal_year && native.value.podklady.accounting_decree === '504' && (native.value.podklady.period as { id?: number } | undefined)?.id === legal.value.period.id)
-const filingReady = computed(() => Boolean(legal.value && nativeProofMatches.value && legal.value.capabilities.filing_ready === true && canFinalize(legal.value.capabilities)))
-const operations = computed(() => operationKeys.flatMap(key => { const op = legal.value?.capabilities.operations?.[key]; return op ? [{ key, ...op }] : [] }))
+const preliminary = computed(() => nativeProofMatches.value && native.value?.preliminary === true)
+const filingReady = computed(() => Boolean(legal.value && nativeProofMatches.value && !preliminary.value && legal.value.capabilities.filing_ready === true && canFinalize(legal.value.capabilities)))
+const operations = computed(() => operationKeys.flatMap(key => { const op = legal.value?.capabilities.operations?.[key]; return op ? [{ key, ...op, ...(preliminary.value && key !== 'compute' && op.allowed ? { allowed: false, message: t('nonprofitDppo.preliminaryBlocked') } : {}) }] : [] }))
 const formManifest = computed(() => legal.value?.capabilities.form_manifest || null)
 /** Zveřejněná struktura nepřijímá začátek období: chybu nejde opravit v datech, jen vysvětlit a odkázat na zdroj. */
 const formPeriodUnsupported = computed(() => operations.value.some(op => op.code === 'nonprofit_dppo_form_period_not_supported'))
@@ -201,7 +218,8 @@ function stepLink(step: ReadinessStepKey, code: string | null = null): RouteLoca
  if (step === 'profile_match') return { name: 'accounting-nonprofit-tax', params: { id: String(legal.value.period.id) } }
  return null
 }
-const filingActions = computed<ActionItem[]>(() => [{ key: 'open-filing', label: t('nonprofitDppo.openFiling'), icon: 'doc', variant: 'primary', tier: 'primary', show: filingReady.value, to: { name: 'reports-income-tax', query: { type: 'po', year: String(legal.value?.period.fiscal_year), tab: 'nahled' } } }])
+const filingActions = computed<ActionItem[]>(() => [{ key: 'open-filing', label: t('nonprofitDppo.openFiling'), icon: 'doc', variant: 'primary', tier: 'primary', show: filingReady.value, to: { name: 'reports-income-tax', query: { type: 'po', year: String(legal.value?.period.fiscal_year), tab: 'nahled' } } },
+ { key: 'open-preliminary', label: t('nonprofitDppo.openPreliminary'), icon: 'doc', variant: 'neutral', tier: 'secondary', show: preliminary.value, to: { name: 'reports-income-tax', query: { type: 'po', year: String(legal.value?.period.fiscal_year), tab: 'upravy' } } }])
 const sourceYear = computed(() => periods.value.find(p => p.id === source.value?.source.period_id)?.fiscal_year)
 function sourceLabel(s: SavingSource) { return `${s.source.basis.period.starts_on} - ${s.source.basis.period.ends_on} · ${money(s.remaining_cents)}` }
 function eventLabel(e: SavingEvent) {
@@ -246,8 +264,9 @@ function eventLabel(e: SavingEvent) {
      <a :href="formManifest.official_source" target="_blank" rel="noopener noreferrer" data-test="form-period-source" class="text-xs font-medium text-primary-600 hover:underline whitespace-nowrap">{{ t('nonprofitDppo.operations.form_period_link', { code: formManifest.form_code.toUpperCase() }) }} →</a>
     </div>
    </section>
-   <ActionBar :actions="filingActions" /><p v-if="!filingReady" class="text-sm text-neutral-500" data-test="not-ready">{{ t('nonprofitDppo.notReady') }}</p>
-   <dl v-if="native?.computed.nonprofit" class="grid gap-3 sm:grid-cols-2"><div><dt>{{ t('nonprofitDppo.filingObligation') }}</dt><dd>{{ t(native.computed.nonprofit.filing_obligation.required ? 'nonprofitDppo.required' : 'nonprofitDppo.notRequired') }} · {{ native.computed.nonprofit.filing_obligation.legal_basis }}</dd></div><div><dt>{{ t('nonprofitDppo.taxSaving') }}</dt><dd>{{ kc(native.computed.nonprofit.saving.saving_kc) }}</dd></div></dl>
+   <ActionBar :actions="filingActions" /><p v-if="!filingReady" class="text-sm text-neutral-500" data-test="not-ready">{{ t(preliminary ? 'nonprofitDppo.notReadyPreliminary' : 'nonprofitDppo.notReady') }}</p>
+   <dl v-if="native?.computed.nonprofit" class="grid gap-3 sm:grid-cols-2"><div><dt>{{ t('nonprofitDppo.filingObligation') }}</dt><dd>{{ t(native.computed.nonprofit.filing_obligation.required ? 'nonprofitDppo.required' : 'nonprofitDppo.notRequired') }} · {{ native.computed.nonprofit.filing_obligation.legal_basis }}</dd></div><div><dt>{{ t(preliminary ? 'nonprofitDppo.taxSavingPreliminary' : 'nonprofitDppo.taxSaving') }}</dt><dd>{{ kc(native.computed.nonprofit.saving.saving_kc) }}</dd></div></dl>
+   <InvalidReturnInputs v-if="native" :items="native.invalid_inputs ?? []" :can-edit="Boolean(canEditReturn && native.return.status === 'draft')" :busy="locked" @remove="removeInvalidInput" />
    <NonprofitDppoReductionEditor v-if="native?.computed.nonprofit" :supplier="supplier" :state="native" :next-period-missing="nextPeriodMissing" :can-edit="Boolean(nativeProofMatches && canEditReturn && legal.capabilities.can_edit_reduction)" @updated="native = $event" />
   </article>
   <article v-if="acceptance" class="space-y-4 rounded-xl border border-neutral-200 bg-surface p-5" data-test="acceptance">

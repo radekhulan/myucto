@@ -23,5 +23,6 @@ export const nonprofitDppoApi = {
  previewReverse: (supplier: number, id: number, event: number, reason: string) => api.post<SavingPlan>(`${source(id)}/events/${event}/reverse-preview`, { reason }, options(supplier)).then(r => r.data),
  confirmReverse: (supplier: number, id: number, event: number, body: SavingReverseConfirm) => api.post<SavingEvent>(`${source(id)}/events/${event}/reverse-confirm`, body, options(supplier)).then(r => r.data),
  saveReduction: (supplier: number, year: number, rowVersion: number, nonprofit: Record<string, unknown>) => api.put<NonprofitDppoState>(`/tax-return/po/${year}/inputs`, { row_version: rowVersion, inputs: { nonprofit } }, { ...options(supplier), params: { variant: 'radne' } }).then(r => r.data),
+ saveInputs: (supplier: number, year: number, rowVersion: number, inputs: Record<string, unknown>) => api.put<NonprofitDppoState>(`/tax-return/po/${year}/inputs`, { row_version: rowVersion, inputs }, { ...options(supplier), params: { variant: 'radne' } }).then(r => r.data),
  native: (supplier: number, year: number) => api.get<NonprofitDppoState>(`/tax-return/po/${year}`, { ...options(supplier), params: { variant: 'radne' } }).then(r => r.data),
 }

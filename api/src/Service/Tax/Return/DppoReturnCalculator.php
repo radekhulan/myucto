@@ -45,6 +45,9 @@ namespace MyInvoice\Service\Tax\Return;
  */
 final class DppoReturnCalculator
 {
+    /** Za textem následuje požadované snížení a limit. */
+    public const REDUCTION_EXCEEDED = 'Snížení podle § 20 odst. 7 překračuje zákonný limit po všech odpočtech podle § 34. Požadované snížení / limit v Kč: ';
+
     /**
      * Explicitní druh ruční položky § 23 — paušální výdaj na dopravu (§ 24/2/zt).
      *
@@ -375,7 +378,7 @@ final class DppoReturnCalculator
         if ($nonprofit !== null) {
             $limit=\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoReduction::limit((int)max(0,$baseAfterDeductions),$nonprofit['reduction_band'],$c);
             $reduction=$nonprofit['reduction_claim_kc'];
-            if ($reduction>$limit) throw new TaxReturnException('nonprofit_dppo_reduction_exceeded','Snížení podle §20 odst.7 překračuje zákonný limit po všech odpočtech§34.',422);
+            if ($reduction>$limit) throw new TaxReturnException('nonprofit_dppo_reduction_exceeded',self::REDUCTION_EXCEEDED.number_format($reduction,0,',',' ').' / '.number_format($limit,0,',',' '),422);
             $nonprofit['reduction_limit_kc']=$limit;
         }
 

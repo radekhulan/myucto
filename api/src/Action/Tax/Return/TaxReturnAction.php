@@ -67,7 +67,7 @@ final class TaxReturnAction
         return $this->run($response, function () use ($request, $year, $type, $session): array {
             $state = $this->service->getReturn(
                 SupplierGuard::currentId($request), $year, $type, $this->userId($request), $this->variant($request), $this->seq($request),
-                $session,
+                $session, tolerateInvalidInputs: true,
             );
             // API token a MCP dostanou z rodiny jen počty měsíců a částky (H28).
             return $session ? $state : TaxFamilyIdentifierService::bearerReturnState($state);

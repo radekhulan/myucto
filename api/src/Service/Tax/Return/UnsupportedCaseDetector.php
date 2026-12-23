@@ -98,7 +98,10 @@ final class UnsupportedCaseDetector
             }
             $native504 = ($podklady['accounting_decree'] ?? null) === '504' && is_array($podklady['nonprofit_calculation'] ?? null);
             if ($native504) {
-                \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoStoredProof::assertCalculation($result, $podklady['nonprofit_calculation']);
+                // Předběžný koncept bez přílohy ztrát není co ověřit; do finálního přiznání se taková karta nedostane.
+                if (!isset($podklady['nonprofit_calculation']['data']['loss_appendix']['unavailable'])) {
+                    \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoStoredProof::assertCalculation($result, $podklady['nonprofit_calculation']);
+                }
             } else {
                 self::checkTaxpayerType($supplier, $nace, $findings);
                 self::checkAccountingDecree($supplier, $findings);

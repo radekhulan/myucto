@@ -744,6 +744,17 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   kontrola tlačítko **Převzít podané přiznání**, které otevře na záložce Export převzetí přiznání
   podaného jinde. První zkrácený rok nové firmy ani přechodné období hospodářského roku blokaci
   nespouští, protože mají vlastní účetní období roku. U DPFO zůstává chybějící období upozorněním.
+- **Neplatné uložené údaje** (jen nezisková organizace v režimu 504) - uložené snížení základu podle § 20
+  odst. 7, dary, odečet ztráty, daňová úprava, doložený řádek nebo ruční úprava základu, která po pozdější změně účetnictví, daňového
+  posouzení, právního profilu, evidence ztrát nebo po převodu roku na režim 504 už neplatí. Přiznání se načte a daň spočítá **bez** tohoto
+  údaje, výpočet je proto jen **předběžný**. Nad kartami přiznání i v přehledu DPPO neziskové organizace je
+  vidět uložená částka a zákonný limit nebo důvod. Uložená hodnota se sama nezmění: opravte ji, nebo ji
+  odeberte tlačítkem **Odstranit z přiznání** a potvrzením. Když přílohu ztrát nejde
+  sestavit kvůli evidenci, výpočet uložený odečet použije dál a upozorní jen na evidenci. Ručně zaevidovanou ztrátu
+  pak smažte v kartě **Daňové ztráty** na záložce **Úpravy a odpočty**, její úprava nepomůže.
+  Dokud přílohu nejde sestavit, odečet ztráty nejde ani zvýšit. Pro jiné než kalendářní zdaňovací období aplikace
+  přílohu ztrát sestavit neumí: výpočet použijte jako podklad a přiznání podejte přímo na portálu Finanční správy. Ostatní pole můžete mezitím ukládat. Kontrola je
+  **blokující**: do opravy nejde přiznání finalizovat, vytvořit XML ani tiskovou sestavu, ani předepsat zálohy.
 - **Obrat účtu 551 = účetní odpisy** - obrat účtu 551 musí odpovídat účetním odpisům karet
   majetku, se kterými počítá rozdíl odpisů (ř. 50/150); rozdíl = zápisy na 551 mimo odpisy karet,
   například karty v konceptu, zůstatková cena vyřazeného majetku nebo ruční zápis. Upozorní i na
