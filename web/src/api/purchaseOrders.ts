@@ -286,14 +286,15 @@ export interface StockInTransitResponse {
   items: StockInTransitRow[]
 }
 
+/** Bez práva číst faktury server doklad i odběratele vynuluje, zůstane množství. */
 export interface StockReservationInvoiceRef {
-  invoice_id: number
-  invoice_item_id: number
+  invoice_id: number | null
+  invoice_item_id: number | null
   invoice_number: string | null
-  client_name: string
+  client_name: string | null
   qty: string
-  issue_date: string
-  due_date: string
+  issue_date: string | null
+  due_date: string | null
 }
 
 export interface StockReservationSalesOrderRef {

@@ -190,7 +190,7 @@ async function loadQuantities() {
 }
 
 /** Doklady, které zboží drží. Dotaz navíc jen u karty s rezervací. */
-const reservations = ref<Array<{ key: string; to: string | null; number: string; client: string; date: string | null; qty: string }>>([])
+const reservations = ref<Array<{ key: string; to: string | null; number: string; client: string | null; date: string | null; qty: string }>>([])
 async function loadReservations() {
   reservations.value = []
   if (Number(quantities.value?.reserved ?? 0) === 0) return
@@ -199,9 +199,10 @@ async function loadReservations() {
     const row = (await purchaseOrdersApi.reservations([itemId])).items[0]
     if (!row || itemId !== id.value) return
     reservations.value = [
-      ...row.invoices.map(i => ({
-        key: `i${i.invoice_id}-${i.invoice_item_id}`, to: auth.canRead('invoices') ? `/invoices/${i.invoice_id}` : null,
-        number: i.invoice_number ?? `#${i.invoice_id}`, client: i.client_name, date: i.issue_date, qty: i.qty,
+      ...row.invoices.map((i, index) => ({
+        key: `i${index}`, to: i.invoice_id === null ? null : `/invoices/${i.invoice_id}`,
+        number: i.invoice_id === null ? t('stock.quantities.reserved_invoice') : i.invoice_number ?? `#${i.invoice_id}`,
+        client: i.client_name, date: i.issue_date, qty: i.qty,
       })),
       ...row.sales_orders.map(o => ({
         key: `o${o.order_id}-${o.warehouse_id}`, to: `/stock/sales-orders/${o.order_id}`,
@@ -489,8 +490,8 @@ const openingBalanceNum = 0
         <ul class="mt-2 divide-y divide-neutral-100">
           <li v-for="row in reservations" :key="row.key" data-test="reservation" class="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5">
             <RouterLink v-if="row.to" :to="row.to" class="font-mono text-primary-700 hover:underline">{{ row.number }}</RouterLink>
-            <span v-else class="font-mono">{{ row.number }}</span>
-            <span class="min-w-0 truncate text-neutral-600">{{ row.client }}</span>
+            <span v-else>{{ row.number }}</span>
+            <span v-if="row.client" class="min-w-0 truncate text-neutral-600">{{ row.client }}</span>
             <span v-if="row.date" class="text-xs text-neutral-500">{{ formatDate(row.date) }}</span>
             <span class="ml-auto whitespace-nowrap font-mono">{{ row.qty }} {{ item.unit }}</span>
           </li>

@@ -18709,6 +18709,7 @@
       "reserved": "Rezervováno",
       "reserved_by": "Rezervaci drží",
       "reserved_by_hint": "Vystavené faktury bez výdejky a potvrzené prodejní objednávky. Koncept faktury nic nerezervuje.",
+      "reserved_invoice": "Vystavená faktura",
       "in_transit": "Na cestě",
       "at_vendor": "U dodavatele",
       "available_to_promise": "Volně k dispozici",

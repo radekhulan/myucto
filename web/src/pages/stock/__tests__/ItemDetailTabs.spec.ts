@@ -15,7 +15,6 @@ const m = vi.hoisted(() => ({
   listLocations: vi.fn(),
   quantities: [] as Array<Record<string, unknown>>,
   reservations: vi.fn(),
-  deniedRead: new Set<string>(),
 }))
 
 vi.mock('@/api/preferences', () => ({
@@ -73,7 +72,7 @@ vi.mock('@/composables/useFormat', () => ({
   formatDate: (value: string) => value,
 }))
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ canRead: (key: string) => !m.deniedRead.has(key), canWrite: (key: string) => !m.deniedWrite.has(key) }),
+  useAuthStore: () => ({ canRead: () => true, canWrite: (key: string) => !m.deniedWrite.has(key) }),
 }))
 const supplier = reactive({ currentSupplierId: 1, currentSupplier: { id: 1, is_vat_payer: true } })
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => supplier }))
@@ -379,11 +378,16 @@ describe('ItemDetail rezervace', () => {
     expect(rows[1]!.text()).toContain('PO-4')
     wrapper.unmount()
 
-    m.deniedRead.add('invoices')
+    // Bez práva k fakturám server doklad i odběratele vynuluje, zůstane množství.
+    m.reservations.mockResolvedValue({ items: [{
+      stock_item_id: 42, sku: 'ITEM-42', name: 'Synthetic item', qty_reserved: '3', sales_orders: [],
+      invoices: ['1', '2'].map(qty => ({ invoice_id: null, invoice_item_id: null, invoice_number: null, client_name: null, qty, issue_date: null, due_date: null })),
+    }] })
     const restricted = await open()
-    expect(restricted.findAll('[data-test="reservation"]')[0]!.find('a').exists()).toBe(false)
+    const hidden = restricted.findAll('[data-test="reservation"]')
+    expect(hidden.map(row => row.find('a').exists())).toEqual([false, false])
+    expect(hidden.map(row => row.text())).toEqual(['stock.quantities.reserved_invoice1 pcs', 'stock.quantities.reserved_invoice2 pcs'])
     restricted.unmount()
-    m.deniedRead.clear()
     m.quantities = []
   })
 

@@ -18709,6 +18709,7 @@
       "reserved": "Reserved",
       "reserved_by": "Reserved by",
       "reserved_by_hint": "Issued invoices without a stock issue and confirmed sales orders. A draft invoice does not reserve anything.",
+      "reserved_invoice": "Issued invoice",
       "in_transit": "In transit",
       "at_vendor": "At vendor",
       "available_to_promise": "Available to promise",
