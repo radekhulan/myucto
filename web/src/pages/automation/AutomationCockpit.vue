@@ -200,7 +200,12 @@ async function approve(item: AutomationFeedItem, overrides: Record<string, strin
   busy.value = true
   try {
     const result = await automationApi.approve(item, overrides)
-    toast.success(t('automation.undo_toast', { md: item.debit_account_code, d: item.credit_account_code, amount: new Intl.NumberFormat().format(item.amount) }), {
+    const md = result.debit_account_codes?.join(', ')
+    const d = result.credit_account_codes?.join(', ')
+    const message = md && d
+      ? t('automation.undo_toast', { md, d, amount: new Intl.NumberFormat().format(item.amount) })
+      : t('bank.posting.posted_done')
+    toast.success(message, {
       label: t('automation.undo'), handler: async () => { try { await automationApi.unpost(item, t('automation.reversal_reason', { rule: item.rule_name || t('automation.source.rule') })); await refresh() } catch { toast.error(t('automation.undo_period_closed')) } },
     })
     if (result.rule_progress?.promotion_candidate) {

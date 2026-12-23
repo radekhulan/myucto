@@ -7,11 +7,11 @@ const mocks = vi.hoisted(() => ({ sourceGroupRows: vi.fn(), sourceGroupCheck: vi
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
 
 type Writer = ReturnType<typeof useJ6GroupWrite>
-function host() {
+function host(period: { id: number } = { id: 7 }) {
   let writer!: Writer
   const wrapper = mount(defineComponent({
     setup() {
-      writer = useJ6GroupWrite({ supplierId: () => 22, periodId: () => 7, draftId: () => 11 })
+      writer = useJ6GroupWrite({ supplierId: () => 22, periodId: () => period.id, draftId: () => 11 })
       return () => h('div')
     },
   }))
@@ -174,5 +174,26 @@ describe('useJ6GroupWrite', () => {
     await flushPromises()
     expect(mocks.sourceGroupCheck).not.toHaveBeenCalled()
     expect(mocks.sourceGroupRows).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops at the next batch when the page moves to another period', async () => {
+    const period = { id: 7 }
+    mocks.sourceGroupRows.mockResolvedValueOnce({ revision: 4, rows: [row(1)], after: 'c1' }).mockResolvedValueOnce({ revision: 4, rows: [row(2)], after: null })
+    const { writer } = host(period)
+    await writer.check(template, 4)
+    mocks.patchDecisions.mockImplementation(() => { period.id = 8; return Promise.resolve({ draft: { id: 11, revision_no: 5 } }) })
+    await writer.write()
+    expect(mocks.patchDecisions.mock.calls.map(call => call[1])).toEqual([7])
+    expect(writer.phase.value).toBe('stopped')
+    expect(writer.written.value).toBe(1)
+  })
+
+  it('gives up the check of the period the page has left', async () => {
+    const period = { id: 7 }
+    mocks.sourceGroupRows.mockImplementation(() => { period.id = 8; return Promise.resolve({ revision: 4, rows: [row(1)], after: null }) })
+    const { writer } = host(period)
+    expect(await writer.check(template, 4)).toBeNull()
+    expect(mocks.sourceGroupCheck).not.toHaveBeenCalled()
+    expect(writer.phase.value).toBe('idle')
   })
 })

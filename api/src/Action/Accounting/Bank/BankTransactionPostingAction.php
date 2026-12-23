@@ -56,6 +56,8 @@ final class BankTransactionPostingAction
             'debit_account_code'  => trim((string) ($body['debit_account_code'] ?? '')),
             'credit_account_code' => trim((string) ($body['credit_account_code'] ?? '')),
             'description'         => isset($body['description']) ? (string) $body['description'] : null,
+            'from_match'          => ($body['from_match'] ?? false) === true,
+            'match_fingerprint'   => is_string($body['match_fingerprint'] ?? null) ? $body['match_fingerprint'] : '',
         ];
         // Rozúčtování na víc řádků; tvar řádků validuje až service (manualLines).
         if (isset($body['lines']) && is_array($body['lines']) && $body['lines'] !== []) {

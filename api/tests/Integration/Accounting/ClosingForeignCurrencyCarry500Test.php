@@ -128,6 +128,39 @@ final class ClosingForeignCurrencyCarry500Test extends TestCase
         }
     }
 
+    public function testMixedBankAccountIsNotRevaluedAsOneCurrency(): void
+    {
+        $sid = $this->supplierId;
+        $date = self::YEAR . '-04-01';
+        $this->foreign('221100', 'debit', 200.00, 5000.00, 25.00, $date);
+        $this->foreign('221200', 'debit', 100.00, 2500.00, 25.00, $date);
+        $pdo = $this->db->pdo();
+        foreach (['USD', 'CZK'] as $currency) {
+            $pdo->prepare(
+                "INSERT INTO bank_statements (supplier_id, source, file_name, file_hash, account_number, currency,
+                    statement_number, statement_date, prev_balance, curr_balance, transaction_count)
+                 VALUES (?, 'gpc', 'mixed.gpc', ?, '12341234', ?, '1', ?, 0, 10, 1)"
+            )->execute([$sid, bin2hex(random_bytes(32)), $currency, $date]);
+            $pdo->prepare(
+                "INSERT INTO bank_transactions (statement_id, posted_at, amount, currency, import_fingerprint)
+                 VALUES (?, ?, 10, ?, ?)"
+            )->execute([(int) $pdo->lastInsertId(), $date, $currency, bin2hex(random_bytes(32))]);
+            $this->posting->postDocument($sid, 'bank', (int) $pdo->lastInsertId(), [
+                self::l('221200', 'debit', 10.00), self::l('411', 'credit', 10.00),
+            ], ['entry_date' => $date, 'posted_by' => $this->userId]);
+        }
+        $preview = $this->closing->fxPreview($sid, $this->periodId);
+        self::assertSame([['account_code' => '221200', 'currencies' => ['CZK', 'EUR', 'USD'], 'missing_lines' => 1]], $preview['bank']['review']);
+        self::assertSame(['221100'], array_column($preview['proposals'], 'account_code'));
+        self::assertSame([], $this->closingRepo->bankCurrencyReview($sid, self::YEAR . '-03-31'));
+        try {
+            $this->closing->fxPreview($sid, $this->periodId, [['account_code' => '221200', 'currency_code' => 'EUR', 'foreign_balance' => 100]]);
+            self::fail('Přecenění celého smíšeného účtu podle EUR nesmí projít.');
+        } catch (\MyInvoice\Service\Accounting\Closing\ClosingException $e) {
+            self::assertSame('fx_mixed_bank_account', $e->errorCode);
+        }
+    }
+
     public function testClosingAndOpeningCarryForeignBalancesAndNextYearRevaluesThem(): void
     {
         $sid = $this->supplierId;

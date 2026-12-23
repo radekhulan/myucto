@@ -25,6 +25,10 @@ use PHPUnit\Framework\TestCase;
  * Vygenerovat ji jde jen kódem z doby před pravidly fondu: tento test s `J6_GOLDEN_WRITE=<soubor>` a voláním čtečky
  * bez argumentu pravidel. Změna fixtury znamená, že se rozepsané koncepty po upgradu zneplatní.
  *
+ * Druhá fixtura `j6-cancelled-allocations-golden.json` je výstup čtečky podle pravidel {@see J6SourceRules::CANCELLED_ALLOCATIONS}
+ * z `upstream/master` před neutrálním stornovaným párem (revize 31683fcd4) nad týmiž daty: storno celého zápisu v nich
+ * podle {@see J6SourceRules::REVERSED_PAIRS} do podkladů nevstupuje, podle dřívější verze musí zůstat beze změny.
+ *
  * Data: otevření s 961, náklad a výnos s dimenzemi, přijetí na 911, zúčtování 648, vrácení, převod 931, storno celého
  * zápisu i jedné dvojice, stránky po třech kurzorech. Zjištění čtečky ani fakta modulů v datech nejsou (náklad bez
  * povinných dimenzí zaúčtovat nejde).
@@ -34,15 +38,27 @@ final class J6BaseRulesGoldenTest extends TestCase
     use IsolatedSupplierTrait;
 
     private const string FIXTURE = __DIR__ . '/../../Fixtures/nonprofit-tax/j6-base-rules-golden.json';
+    private const string CANCELLED_ALLOCATIONS_FIXTURE = __DIR__ . '/../../Fixtures/nonprofit-tax/j6-cancelled-allocations-golden.json';
 
     public function testBaseRulesReaderMatchesSourcesCapturedBeforeFundRules(): void
+    {
+        $this->assertGolden(J6SourceRules::BASE, self::FIXTURE, 'Podklady podle pravidel BASE se liší od verze před pravidly fondu.');
+    }
+
+    public function testCancelledAllocationsReaderMatchesSourcesBeforeReversedPairs(): void
+    {
+        $this->assertGolden(J6SourceRules::CANCELLED_ALLOCATIONS, self::CANCELLED_ALLOCATIONS_FIXTURE,
+            'Podklady podle pravidel cancelled-allocations.v1 se liší od verze před neutrálním stornovaným párem.');
+    }
+
+    private function assertGolden(string $rules, string $fixture, string $message): void
     {
         $c = Bootstrap::buildContainer();
         $pdo = $c->get(Connection::class)->pdo();
         $pdo->beginTransaction();
         try {
             [$supplier, $period] = $this->dataset($c, $pdo);
-            $actual = J6GoldenNormalizer::normalize($this->read($c->get(NonprofitTaxSnapshotBatchReader::class), $supplier, $period));
+            $actual = J6GoldenNormalizer::normalize($this->read($c->get(NonprofitTaxSnapshotBatchReader::class), $supplier, $period, $rules));
         } finally {
             $pdo->rollBack();
         }
@@ -53,16 +69,16 @@ final class J6BaseRulesGoldenTest extends TestCase
             self::markTestIncomplete('Fixtura zapsána do ' . $write);
         }
         self::assertGreaterThan(0, count($actual['rows']), 'Data musí dát řádky podkladů, jinak test nic neověřuje.');
-        self::assertSame(file_get_contents(self::FIXTURE), $json, 'Podklady podle pravidel BASE se liší od verze před pravidly fondu.');
+        self::assertSame(file_get_contents($fixture), $json, $message);
     }
 
     /** @return array{header:array<string,mixed>, pages:list<array<string,mixed>>} */
-    private function read(NonprofitTaxSnapshotBatchReader $reader, int $supplier, int $period): array
+    private function read(NonprofitTaxSnapshotBatchReader $reader, int $supplier, int $period, string $rules): array
     {
-        $out = ['header' => $reader->header($supplier, $period, true, J6SourceRules::BASE)->data, 'pages' => []];
+        $out = ['header' => $reader->header($supplier, $period, true, $rules)->data, 'pages' => []];
         $cursor = null;
         do {
-            $page = $reader->page($supplier, $period, $cursor, 3, true, J6SourceRules::BASE);
+            $page = $reader->page($supplier, $period, $cursor, 3, true, $rules);
             $out['pages'][] = ['rows' => $page->rows, 'findings' => $page->findings, 'first' => $page->firstCursor?->toArray(),
                 'last' => $page->lastCursor?->toArray(), 'next' => $page->nextCursor?->toArray(), 'scanned' => $page->scannedCount];
             $cursor = $page->nextCursor;

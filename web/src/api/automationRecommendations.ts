@@ -93,6 +93,7 @@ export interface AutomationRecommendationsJob {
   current_step: string | null
   created_count: number
   skipped_count?: number
+  bank_evaluation?: { candidates: number; posted: number; suggested: number; skipped: number } | null
   last_error: string | null
   created_at: string
   finished_at: string | null
@@ -100,8 +101,8 @@ export interface AutomationRecommendationsJob {
 
 export const automationRecommendationsApi = {
   refresh: (suppliers: string) => api.post<{ queued: number }>('/automation/recommendations/refresh', null, { params: { suppliers } }).then(r => r.data),
-  getJob: (supplier: number) => api.get<{ job: AutomationRecommendationsJob | null }>('/automation/recommendations/job', { params: { suppliers: supplier } }).then(r => r.data.job),
-  startJob: (supplier: number, evaluateBank = false) => api.post<{ job: AutomationRecommendationsJob }>('/automation/recommendations/job', evaluateBank ? { evaluate_bank: true } : null, { params: { suppliers: supplier } }).then(r => r.data.job),
+  getJob: (supplier: number, jobId?: number) => api.get<{ job: AutomationRecommendationsJob | null }>('/automation/recommendations/job', { params: { suppliers: supplier, job_id: jobId } }).then(r => r.data.job),
+  startJob: (supplier: number, bankEvaluation?: { evaluate_bank: true; auto_post_bank?: true }) => api.post<{ job: AutomationRecommendationsJob }>('/automation/recommendations/job', bankEvaluation ?? null, { params: { suppliers: supplier } }).then(r => r.data.job),
   apply: (ids: string[], groups: Record<string, { mode: 'single' | 'members'; members?: string[]; name?: string }> = {}) =>
     api.post<RecommendationApplyResult>('/automation/recommendations/apply', { ids, groups }).then(r => r.data),
   dismiss: (ids: string[], status: 'dismissed' | 'snoozed', until?: string) =>

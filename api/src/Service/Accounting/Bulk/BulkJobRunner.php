@@ -148,6 +148,7 @@ final class BulkJobRunner
             throw new \RuntimeException('Vrátit lze jen dokončený ostrý běh téže akce.');
         }
         $items = $this->items->byStatus($ctx->supplierId, $applyJobId, 'applied');
+        if ($operation instanceof BulkReverseRollback) $items = array_reverse($items);
         $this->jobs->updateProgress($ctx->jobId, ['total_items' => count($items), 'current_step' => 'rollback']);
         foreach ($items as $i => $applied) {
             if ($this->jobs->isCancelRequested($ctx->jobId)) return true;

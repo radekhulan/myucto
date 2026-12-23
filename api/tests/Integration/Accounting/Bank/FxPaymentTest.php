@@ -282,6 +282,10 @@ final class FxPaymentTest extends BankPostingTestCase
         self::assertEqualsWithDelta(25000.00, $byAcc['311']['credit'], 0.001, '311 D = odúčtování pohledávky v kurzu předpisu.');
         self::assertEqualsWithDelta(1000.00, $byAcc['663']['credit'], 0.001, '663 D = kurzový zisk.');
         self::assertArrayNotHasKey('563', $byAcc, 'Zisk nemá kurzovou ztrátu.');
+        $bank = $this->lineForAccount($this->entryIdForBankTx($tx), '221');
+        self::assertSame('EUR', $bank['currency_code']);
+        self::assertSame(1000.00, (float) $bank['amount_foreign']);
+        self::assertSame(26.00, (float) $bank['fx_rate']);
         $this->assertBalanced($this->entryIdForBankTx($tx));
     }
 
@@ -692,6 +696,10 @@ final class FxPaymentTest extends BankPostingTestCase
         self::assertEqualsWithDelta(12000.00, $byAcc['221']['credit'], 0.001, '221 D = skutečná úhrada v CZK.');
         // Zaplaceno v CZK méně, než činil závazek → kurzový zisk.
         self::assertEqualsWithDelta(500.00, $byAcc['663']['credit'], 0.001, '663 D = kurzový zisk (zaplaceno méně CZK).');
+        $bank = $this->lineForAccount($this->entryIdForBankTx($tx), '221');
+        self::assertSame('EUR', $bank['currency_code']);
+        self::assertSame(500.00, (float) $bank['amount_foreign']);
+        self::assertSame(24.00, (float) $bank['fx_rate']);
         $this->assertBalanced($this->entryIdForBankTx($tx));
     }
 

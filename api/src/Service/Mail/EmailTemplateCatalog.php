@@ -36,7 +36,7 @@ final class EmailTemplateCatalog
     public function variables(string $code): array
     {
         $common = ['supplier.company_name', 'supplier.display_name', 'supplier.email', 'supplier.phone', 'supplier.web', 'subject'];
-        $invoice = ['invoice.varsymbol', 'invoice.currency', 'invoice.issue_date', 'invoice.due_date', 'client_name', 'amount_to_pay', 'payment_varsymbol', 'is_test', 'is_paid', 'payment_method', 'qr_data_uri'];
+        $invoice = ['invoice.varsymbol', 'invoice.currency', 'invoice.issue_date', 'invoice.due_date', 'client_name', 'amount_to_pay', 'payment_varsymbol', 'is_test', 'is_paid', 'payment_method', 'payment_gateway_name', 'qr_data_uri'];
         $specific = match ($code) {
             'invoice_send' => [...$invoice, 'greeting', 'intro_prefix', 'intro', 'note_lines', 'paid_amount', 'refund_amount', 'public_url'],
             'quote_send' => ['quote_number', 'quote_title', 'client_name', 'valid_until', 'message'],

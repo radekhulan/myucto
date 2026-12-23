@@ -405,6 +405,10 @@ final class J6SourceGroupsHttpTest extends TestCase
         $bank = ['title' => 'bank_interest', 'evidence' => 'Syntetický výpis', 'facts' => ['domestic_bank_account' => true, 'foundation_endowment' => false]];
         [$status, $body] = $this->check($path, $revision, $interest, $bank, null, $ids($interest));
         self::assertSame([422, 'nonprofit_tax_group_template_per_row', 'facts.gross_interest_cents'], [$status, $body['error']['code'], $body['error']['field'] ?? null]);
+        self::assertStringContainsString('Zvolte, zda jsou řádky hrubý úrok, nebo sražená daň', $body['error']['message']);
+        // Částky v šabloně neprojdou ani s volbou `interest`: hodnotu řádku doplňuje jen server.
+        [$status, $body] = $this->check($path, $revision, $interest, ['facts' => $bank['facts'] + ['withholding_cents' => 0]] + $bank, null, $ids($interest), interest: 'gross');
+        self::assertSame([422, 'nonprofit_tax_group_template_per_row', 'facts.withholding_cents'], [$status, $body['error']['code'], $body['error']['field'] ?? null]);
         // Úrok z veřejné sbírky je osvobozený, údaj na řádek nepotřebuje.
         $collection = ['facts' => $bank['facts'] + ['public_collection' => true, 'public_collection_purpose' => true]] + $bank;
         [$status, $body] = $this->check($path, $revision, $interest, $collection, null, $ids($interest));
@@ -466,6 +470,84 @@ final class J6SourceGroupsHttpTest extends TestCase
     }
 
     /**
+     * Hrubý úrok a sražená daň na samostatných řádcích: volba `interest` řekne, co vybrané řádky jsou, a server doplní obě
+     * částky podle řádku. Řádek s opačným znaménkem (storno, nebo daň omylem mezi úroky) ověření jmenuje v `opposite_sign`.
+     * Zapsaná rozhodnutí náhled pustí a ze základu daně vyloučí úrok i daň.
+     */
+    public function testInterestChoiceFillsGrossInterestAndWithheldTaxPerRow(): void
+    {
+        $this->bulk(5, fn (int $index): array => [$index < 4 ? '644' : '602', $this->kind]);
+        // Úrok +10 a jeho storno −10, sražená daň −1,90 a její částečné storno +0,90: součet −1,00 by v základu daně zůstal vidět.
+        foreach (['SYN-G-1' => ['debit', '10.00'], 'SYN-G-2' => ['debit', '1.90'], 'SYN-G-3' => ['credit', '0.90']] as $document => [$side, $amount]) {
+            $this->pdo->prepare("UPDATE journal_entry_lines l JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
+                SET l.amount=?, l.side=IF(l.account_id=?, ?, ?) WHERE l.supplier_id=? AND e.document_no=?")
+                ->execute([$amount, $this->accounts['644'], $side, $side === 'debit' ? 'credit' : 'debit', $this->supplier, $document]);
+        }
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        $revision = $this->patch($path, 'activities', $draft['revision_no'], [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetická činnost']]]);
+        $group = 'revenue|' . $this->accounts['644'] . '|main|' . $this->kind . '|out_of_scope';
+        $ids = array_column($this->rows($path, $group, true), 'source_id');
+        self::assertCount(4, $ids);
+        $bank = ['title' => 'bank_interest', 'evidence' => 'Syntetický výpis', 'facts' => ['domestic_bank_account' => true, 'foundation_endowment' => false]];
+        $amounts = static fn (array $body): array => array_map(static fn (array $item): array => [$item['payload']['facts']['gross_interest_cents'],
+            $item['payload']['facts']['withholding_cents']], $body['decisions']);
+
+        [$status, $gross] = $this->check($path, $revision, $group, $bank, null, [$ids[0], $ids[1]], interest: 'gross');
+        self::assertSame([200, 0, [[1000, 0], [-1000, 0]], [$ids[1]]], [$status, $gross['refused'] ?? null, $amounts($gross), $gross['opposite_sign']], json_encode($gross));
+        self::assertSame('SYN-G-1', $gross['lines'][$ids[1]]['document_no'] ?? null, 'Řádek s opačným znaménkem nese doklad.');
+        [$status, $withheld] = $this->check($path, $revision, $group, $bank, null, [$ids[2], $ids[3]], interest: 'withheld');
+        self::assertSame([200, 0, [[0, 190], [0, -90]], [$ids[3]]], [$status, $withheld['refused'] ?? null, $amounts($withheld), $withheld['opposite_sign']], json_encode($withheld));
+
+        // Volba bez pole na řádek (jiný titul, osvobozený úrok) a neznámá volba jsou chyba požadavku.
+        $endowment = ['facts' => ['domestic_bank_account' => true, 'foundation_endowment' => true, 'foundation_purpose_only' => true]] + $bank;
+        $membership = ['title' => 'membership', 'evidence' => 'Syntetické stanovy', 'facts' => ['qualifying_membership' => true]];
+        foreach ([[$endowment, 'gross'], [$membership, 'withheld'], [$bank, 'net'], [$bank, ''], [$bank, 1]] as [$template, $choice]) {
+            [$status, $body] = $this->check($path, $revision, $group, $template, null, $ids, interest: $choice);
+            self::assertSame([400, 'invalid_input'], [$status, $body['error']['code'] ?? null], json_encode([$template['title'], $choice]));
+        }
+        [$status, $body] = $this->check($path, $revision, $group, $membership, null, $ids);
+        self::assertSame([200, []], [$status, $body['opposite_sign']], 'Bez volby se znaménko neposuzuje.');
+
+        $revenue = 'revenue|' . $this->accounts['602'] . '|main|' . $this->kind . '|out_of_scope';
+        $revision = $this->patch($path, 'decisions', $revision, [...$gross['decisions'], ...$withheld['decisions'],
+            ['source_id' => $this->rows($path, $revenue, true)[0]['source_id'], 'payload' => $membership]]);
+        [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $revision]);
+        self::assertSame(200, $status, json_encode($preview));
+        // Výsledek 9 Kč = příspěvek 10 Kč a úrok s daní −1 Kč; ze základu se vyloučí obojí.
+        self::assertSame([900, 900, 0], [$preview['summary']['accounting_result_cents'] ?? null, $preview['summary']['excluded_revenue_cents'] ?? null,
+            $preview['summary']['assessed_result_cents'] ?? null], json_encode($preview['summary'] ?? null));
+        self::assertSame([[], []], [$preview['warnings'], $preview['lines']], 'Shodně posouzený úrok a daň upozornění nemají.');
+
+        // Daň posouzená jako výnos zdaněný v přiznání: náhled projde, základ klesne a upozornění řádek vyjmenuje s dokladem.
+        $revision = $this->patch($path, 'decisions', $revision, [['source_id' => $ids[2], 'payload' => ['title' => 'other_taxable', 'evidence' => 'Syntetický výpis']]]);
+        [$status, $preview] = $this->http('POST', $path . '/preview', ['expected_revision' => $revision]);
+        self::assertSame([200, -190], [$status, $preview['summary']['assessed_result_cents'] ?? null], json_encode($preview));
+        self::assertSame([['code' => 'interest_tax_in_base', 'account_code' => '644', 'count' => 1, 'amount_cents' => -190,
+            'rows' => [['source_id' => $ids[2], 'amount_cents' => -190]]]], $preview['warnings']);
+        self::assertSame('SYN-G-2', $preview['lines'][$ids[2]]['document_no'] ?? null);
+        self::assertArrayNotHasKey('warnings', $preview['summary']);
+        [$status, $confirmed] = $this->http('POST', $path . '/confirm', ['expected_revision' => $revision, 'expected_assessment_id' => null,
+            'reason' => 'Syntetická kontrola', 'idempotency_key' => 'syn-interest-' . bin2hex(random_bytes(8))]);
+        self::assertSame(200, $status, 'Upozornění potvrzení neblokuje: ' . json_encode($confirmed));
+    }
+
+    /** Řádků s opačným znaménkem může být celá dávka: každý nese doklad, i když jich je víc, než kontext řádků přijme v jednom dotazu. */
+    public function testEveryOppositeRowOfALargeBatchIsNamed(): void
+    {
+        $this->bulk(450, fn (int $index): array => ['644', $this->kind]);
+        $draft = $this->open()['draft'];
+        $path = $this->base() . '/drafts/' . $draft['id'];
+        $revision = $this->patch($path, 'activities', $draft['revision_no'], [['activity_kind_id' => (string) $this->kind, 'payload' => ['evidence' => 'Syntetická činnost']]]);
+        $group = 'revenue|' . $this->accounts['644'] . '|main|' . $this->kind . '|out_of_scope';
+        $ids = array_column($this->rows($path, $group, true), 'source_id');
+        [$status, $body] = $this->check($path, $revision, $group, ['title' => 'bank_interest', 'evidence' => 'Syntetický výpis',
+            'facts' => ['domestic_bank_account' => true, 'foundation_endowment' => false]], null, $ids, interest: 'withheld');
+        self::assertSame([200, 450, 0, 450], [$status, $body['checked'] ?? null, $body['refused'] ?? null, count($body['opposite_sign'] ?? [])], json_encode($body['error'] ?? null));
+        self::assertEqualsCanonicalizing($ids, array_keys($body['lines']));
+    }
+
+    /**
      * Dávka smí zasáhnout jen rozpočet chunků (dávka ze stránky seznamu skupiny se do něj vejde). Řádek, který ve snímku
      * chybí, protože se deník od snímku změnil, je zastaralý koncept (409), ne chyba dávky.
      */
@@ -522,6 +604,8 @@ final class J6SourceGroupsHttpTest extends TestCase
         [$status, $body] = $this->check($path, $revision, $revenue, $membership, null, array_column($this->rows($path, $revenue, true), 'source_id'));
         self::assertSame([409, 'nonprofit_tax_sources_incomplete', 'nonprofit_tax_sources_incomplete'], [$status, $body['error']['code'] ?? null,
             $this->http('GET', $path)[1]['capabilities']['actions']['group']['code'] ?? null], json_encode($body));
+        self::assertSame('Podklady zachycené v konceptu obsahují řádky, které nejdou použít pro daňové posouzení: jejich členění je neúplné, chybné nebo nedoložené, nebo je zápis nejednoznačný. Opravte je podle části Zjištění podkladů a koncept obnovte. Pokud už podklady žádná zjištění nemají, stačí koncept obnovit.',
+            $body['error']['message'] ?? null);
         // Druhá linie obrany pod podmínkami režimu: řádek se zjištěním (výjimka skupiny) do skupinové dávky nejde ani při
         // přímém volání ověření (kdyby se podmínka úplného podkladu jednou zúžila).
         $queries = $this->container->get(J6AssessmentDraftQueryService::class);
@@ -535,6 +619,11 @@ final class J6SourceGroupsHttpTest extends TestCase
         } catch (NonprofitTaxAssessmentException $error) {
             self::assertSame([422, 'nonprofit_tax_group_rows_invalid'], [$error->httpStatus, $error->errorCode]);
         }
+        // Náhled: v otevřeném období rada obnovit koncept, v uzamčeném obnovit nejde.
+        $preview = fn (): ?string => $this->http('GET', $path)[1]['capabilities']['actions']['preview']['code'] ?? null;
+        self::assertSame('nonprofit_tax_sources_incomplete', $preview());
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->period]);
+        self::assertSame('nonprofit_tax_period_locked', $preview());
     }
 
     /**
@@ -605,10 +694,10 @@ final class J6SourceGroupsHttpTest extends TestCase
         self::assertSame(['accounting', AccessLevel::READ], [$permission?->key, $permission?->minimum]);
     }
 
-    private function check(string $path, int $revision, string $group, array $template, ?string $deductible, array $ids, ?array $permissions = null): array
+    private function check(string $path, int $revision, string $group, array $template, ?string $deductible, array $ids, ?array $permissions = null, mixed $interest = null): array
     {
         return $this->http('POST', $path . '/source-groups/check', ['revision' => $revision, 'group' => $group, 'template' => $template]
-            + ($deductible === null ? [] : ['deductible' => $deductible]) + ['source_ids' => $ids], permissions: $permissions);
+            + ($deductible === null ? [] : ['deductible' => $deductible]) + ($interest === null ? [] : ['interest' => $interest]) + ['source_ids' => $ids], permissions: $permissions);
     }
 
     /** @return int nová revize konceptu */

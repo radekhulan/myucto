@@ -70,6 +70,7 @@ export interface SupplierBrief {
   default_prices_include_vat: boolean
   /** Výchozí zaokrouhlení nových faktur (migrace 2031); `undefined` = starší backend. */
   default_rounding_mode?: InvoiceRoundingMode
+  payment_gateway_name?: string | null
   /** Vyúčtování s výsledkem k vyplacení (migrace 1937): editor povolí zápornou fakturu. */
   allow_refund_invoices: boolean
   /** Výkazy práce (rozpracované koncepty) na úvodní stránce, výchozí zapnuto. */

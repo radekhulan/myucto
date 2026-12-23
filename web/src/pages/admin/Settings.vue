@@ -57,6 +57,7 @@ function syncSupplierStore(s: Supplier) {
     default_payment_due_unit: s.default_payment_due_unit,
     default_prices_include_vat: s.default_prices_include_vat,
     default_rounding_mode: s.default_rounding_mode ?? 'auto',
+    payment_gateway_name: s.payment_gateway_name ?? null,
     allow_refund_invoices: s.allow_refund_invoices ?? false,
     simplified_hide_customer_default: s.simplified_hide_customer_default ?? false,
     invoice_pdf_show_line_discount: s.invoice_pdf_show_line_discount ?? false,
@@ -603,6 +604,7 @@ async function saveSupplier() {
       legal_form: supplier.value.legal_form ?? null,
       default_prices_include_vat: supplier.value.default_prices_include_vat,
       default_rounding_mode: supplier.value.default_rounding_mode ?? 'auto',
+      payment_gateway_name: supplier.value.payment_gateway_name?.trim() || null,
       allow_refund_invoices: supplier.value.allow_refund_invoices ?? false,
       credit_note_auto_offset: supplier.value.credit_note_auto_offset ?? false,
       dashboard_work_reports: supplier.value.dashboard_work_reports ?? true,
@@ -1268,6 +1270,13 @@ async function confirmTaxRepDelete() {
               <option value="whole_czk_advance">{{ t('invoice.rounding.whole_czk_advance') }}</option>
             </select>
             <p class="text-xs text-neutral-500 mt-1">{{ t('settings.default_rounding_mode_hint') }}</p>
+          </div>
+          <div class="md:col-span-2">
+            <label for="settings-payment-gateway-name" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('settings.payment_gateway_name') }}</label>
+            <input id="settings-payment-gateway-name" v-model="supplier.payment_gateway_name" type="text" maxlength="80"
+              :placeholder="t('settings.payment_gateway_name_placeholder')" aria-describedby="settings-payment-gateway-name-hint"
+              class="w-full md:w-1/2 h-10 px-3 border border-neutral-300 rounded-md text-sm" />
+            <p id="settings-payment-gateway-name-hint" class="text-xs text-neutral-500 mt-1">{{ t('settings.payment_gateway_name_hint') }}</p>
           </div>
           <div class="md:col-span-2">
             <label class="flex items-center gap-2 text-sm">

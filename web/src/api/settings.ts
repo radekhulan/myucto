@@ -253,6 +253,7 @@ export interface Supplier {
   default_prices_include_vat: boolean
   /** Výchozí zaokrouhlení nových faktur (migrace 2031). */
   default_rounding_mode?: InvoiceRoundingMode
+  payment_gateway_name?: string | null
   /**
    * Výchozí poznámka pod položkami na nově zakládaných dokladech (#79, migrace 1855).
    * Vypnuto + prázdné texty = dnešní chování. Text se drží podle JAZYKA dokladu,

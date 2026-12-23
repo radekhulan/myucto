@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Integration\Invoice;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Service\Export\IsdocExporter;
 use MyInvoice\Service\Invoice\InvoiceCalculator;
+use MyInvoice\Service\Invoice\SnapshotBuilder;
 use MyInvoice\Service\Mail\InvoiceEmailVarsBuilder;
 use MyInvoice\Service\Pdf\InvoicePdfRenderer;
 use MyInvoice\Tests\Integration\Stock\StockTestCase;
@@ -72,6 +73,52 @@ final class RefundInvoiceOutputsTest extends StockTestCase
             ->execute([$id]);
 
         return $repo->find($id);
+    }
+
+    public function testGatewayNameIsFrozenOnIssueAcrossPublicInvoiceListPdfAndEmails(): void
+    {
+        $inv = $this->positiveInvoice();
+        $sid = (int) $inv['supplier_id'];
+        $id = (int) $inv['id'];
+        $pdo = $this->db->pdo();
+        $repo = $this->container->get(InvoiceRepository::class);
+        $setting = $pdo->prepare('UPDATE supplier SET payment_gateway_name = ? WHERE id = ?');
+        $setting->execute(['GoPay & Co', $sid]);
+        $pdo->prepare("UPDATE invoices SET payment_method = 'card_online' WHERE id = ?")->execute([$id]);
+        self::assertNull($repo->find($id)['payment_gateway_name']);
+        $pdo->prepare("UPDATE invoices SET status = 'draft' WHERE id = ?")->execute([$id]);
+        self::assertSame('GoPay & Co', $repo->find($id)['payment_gateway_name']);
+        $snapshot = $this->container->get(SnapshotBuilder::class)->build((int) $inv['client_id'], (int) $inv['currency_id'], $sid);
+        $token = bin2hex(random_bytes(16));
+        $pdo->prepare("UPDATE invoices SET status = 'issued', supplier_snapshot = ?, public_token = ? WHERE id = ?")
+            ->execute([json_encode($snapshot['supplier'], JSON_THROW_ON_ERROR), $token, $id]);
+        $setting->execute(['Stripe', $sid]);
+        $this->container->get(InvoicePdfRenderer::class)->rebuildSnapshots($id);
+        $list = $repo->listGroupedByMonth(['supplier_id' => $sid]);
+        self::assertSame('GoPay & Co', $list['data'][0]['invoices'][0]['payment_gateway_name']);
+        $inv = $repo->findByPublicToken($token);
+        self::assertSame('GoPay & Co', $inv['payment_gateway_name']);
+        foreach (['cs' => 'Platební brána', 'en' => 'Payment gateway'] as $locale => $label) {
+            $inv['language'] = $locale;
+            foreach (['issued', 'paid'] as $status) {
+                $inv['status'] = $status;
+                $inv['paid_total'] = $status === 'paid' ? $inv['amount_to_pay'] : 0;
+                $html = $this->container->get(InvoicePdfRenderer::class)->renderHtml($inv);
+                self::assertStringContainsString($label . ' (GoPay &amp; Co)', $html);
+                self::assertStringNotContainsString('<td class="pay-qr">', $html);
+                $vars = $this->container->get(InvoiceEmailVarsBuilder::class)->build($inv, true, $locale);
+                foreach (['html', 'txt'] as $format) {
+                    $body = $this->renderEmail("invoice_send.{$locale}.{$format}.twig", $vars);
+                    self::assertStringContainsString($label . ' (GoPay &amp; Co)', $body);
+                    if ($status === 'paid') {
+                        $body = $this->renderEmail("invoice_payment_thanks.{$locale}.{$format}.twig", $vars + [
+                            'paid_at' => '2099-06-11', 'amount_paid' => $inv['paid_total'],
+                        ]);
+                        self::assertStringContainsString($label . ' (GoPay &amp; Co)', $body);
+                    }
+                }
+            }
+        }
     }
 
     public function testPaidInvoiceEmailShowsPaidAmountNotZeroDueAcrossLocales(): void
@@ -294,6 +341,27 @@ final class RefundInvoiceOutputsTest extends StockTestCase
                 self::assertStringContainsString('607', $body);
                 self::assertStringNotContainsString('-607', $body);
                 self::assertStringContainsString($locale === 'en' ? 'under variable symbol' : 'pod variabilním symbolem', $body);
+            }
+        }
+    }
+
+    public function testGatewayRefundAndCreditNoteNameTheGatewayWithoutPromisingABankTransfer(): void
+    {
+        foreach (['invoice', 'credit_note'] as $type) {
+            $inv = $this->refundInvoice('card_online', $type);
+            $inv['payment_gateway_name'] = 'Comgate';
+            foreach (['cs' => 'Platební brána', 'en' => 'Payment gateway'] as $locale => $label) {
+                $inv['language'] = $locale;
+                $vars = $this->container->get(InvoiceEmailVarsBuilder::class)->build($inv, true, $locale);
+                foreach ([
+                    $this->container->get(InvoicePdfRenderer::class)->renderHtml($inv),
+                    $this->renderEmail("invoice_send.{$locale}.html.twig", $vars),
+                    $this->renderEmail("invoice_send.{$locale}.txt.twig", $vars),
+                ] as $body) {
+                    self::assertStringContainsString($label . ' (Comgate)', $body);
+                    self::assertStringNotContainsString('převodem', $body);
+                    self::assertStringNotContainsString('by bank transfer', $body);
+                }
             }
         }
     }

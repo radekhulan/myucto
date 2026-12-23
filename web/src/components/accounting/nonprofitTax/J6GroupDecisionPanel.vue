@@ -13,15 +13,17 @@ import { parseCents } from '@/utils/nonprofitTaxDraft'
 import J6DecisionFields from './J6DecisionFields.vue'
 import J6GroupRowPicker from './J6GroupRowPicker.vue'
 import { activeFacts, allowedValues, factsPayload, fieldsFor, missingRequired, ownControl, titlesFor, topField, type J6FormValues } from './j6DecisionForm'
-import { decisionFieldLabel, factFieldLabel, journalLineLabel, money, titleLabel } from './j6Labels'
-import { groupDecisionKind, PER_ROW_FACTS, type J6MergedGroup } from './j6SourceGroups'
+import { ACTIVITY_KIND_FIELD, decisionFieldLabel, journalLineLabel, money, titleLabel } from './j6Labels'
+import { groupDecisionKind, INTEREST_CHOICES, netInterestTitle, PER_ROW_FACTS, type J6InterestChoice, type J6MergedGroup } from './j6SourceGroups'
 import { useJ6GroupWrite } from './useJ6GroupWrite'
 
 /**
  * Rozhodnutí skupiny řádků podkladu jednou šablonou (#402 bod 6). Formulář nabízí jen pole, která mají všechny řádky
  * skupiny stejná: uznatelná část je volba celá částka / nula, pole patřící jednomu řádku (hrubý úrok, sražená daň,
- * odkaz na přijetí) šablona nenese. Před zápisem server šablonu ověří pravidly výpočtu nad každým řádkem; zapíše se
- * přesně to, co ověření vrátilo, a jen když žádný řádek neodmítlo. Vazby mezi řádky ověří až náhled.
+ * odkaz na přijetí) šablona nenese. Jsou-li úrok a daň na samostatných řádcích, uživatel zvolí, co vybrané řádky jsou,
+ * a částky doplní server podle řádku; řádky s opačným znaménkem před zápisem po jednom vyřadí a zbylé potvrdí.
+ * Před zápisem server šablonu ověří pravidly výpočtu nad každým řádkem; zapíše se přesně to, co ověření vrátilo, a jen
+ * když žádný řádek neodmítlo. Vazby mezi řádky ověří až náhled.
  */
 const props = defineProps<{
   supplierId: number
@@ -35,20 +37,25 @@ const props = defineProps<{
   label: string
   editable: boolean
   busy: boolean
+  /** Založí na začátku zápisu hlášku pro případ, že uživatel mezitím odejde (událost by odpojený panel nepředal). */
+  leaveReport?: () => (message: string) => void
 }>()
 const emit = defineEmits<{
   close: []
-  /** Zapsané dávky: obálka konceptu po poslední z nich; `complete` = zapsáno vše ověřené. */
-  /** `left` = nerozhodnuté řádky skupiny po zápisu (výjimky, nevybrané a vyřazené odmítnuté), které zbývá rozhodnout po řádku. */
+  /**
+   * Zapsané dávky: obálka konceptu po poslední z nich; `complete` = zapsáno vše ověřené; `left` = nerozhodnuté řádky
+   * skupiny po zápisu (výjimky, nevybrané a vyřazené); vyřazené řádky druhé volby jde zapsat další šablonou.
+   */
   written: [envelope: J6DraftEnvelope, complete: boolean, left: number]
   /** Obálka konceptu načtená znovu po souběžné změně. */
   changed: [envelope: J6DraftEnvelope]
   failed: [error: unknown]
   running: [value: boolean]
+  /** Druh činnosti řádků nemá doložení: plocha otevře záložku Činnosti. */
+  'declare-activity': []
 }>()
 const { t, te, locale } = useI18n()
 
-/** Fakta, jejichž hodnota patří jednomu řádku (J6GroupTemplateCheck::PER_ROW_FACTS). */
 const REGIMES = ['subject', 'exempt', 'out_of_scope']
 const METHODS = ['return', 'none', 'final_withholding', 'unbooked_addition', 'deferred']
 const INCOME_TREATMENTS = ['nonbusiness_activity', 'separate_taxable_income']
@@ -58,12 +65,17 @@ const writer = useJ6GroupWrite({ supplierId: () => props.supplierId, periodId: (
 const title = ref('')
 const values = ref<J6FormValues>({ evidence: '', legal_basis: '', cohort: '', final_regime: '', final_method: '' })
 const deductibleChoice = ref<'full' | 'none'>('full')
+const interestChoice = ref<J6InterestChoice | null>(null)
+/** Řádky s opačným znaménkem uživatel zkontroloval (platí jen pro poslední ověření). */
+const oppositeConfirmed = ref(false)
+/** Řádky s opačným znaménkem označené k vyřazení: storno do volby patří, řádek druhé volby ne, proto se vybírá po jednom. */
+const oppositeMarked = ref<string[]>([])
 /** Vybrané řádky; null = všechny nerozhodnuté bez výjimky. */
 const selected = ref<Set<string> | null>(null)
 const picking = ref(false)
 /**
- * Řádky vyřazené z ověření tlačítkem „Vyřadit odmítnuté“. Výběr nemění a platí jen pro šablonu a výběr, které je
- * odmítly: každá změna šablony nebo výběru vyřazení zruší (jiná šablona je může přijmout).
+ * Řádky vyřazené z ověření (odmítnuté nebo s opačným znaménkem). Výběr nemění a platí jen pro šablonu a výběr, se
+ * kterými je uživatel vyřadil: každá změna šablony nebo výběru vyřazení zruší (jiná šablona je může přijmout).
  */
 const excluded = ref<Set<string> | null>(null)
 const problems = ref<Record<string, string>>({})
@@ -75,16 +87,22 @@ let checkedSnapshot: string | undefined
 /** Otisk šablony posledního úspěšného ověření (zapsat jde jen ji). */
 const checkedKey = ref<string | null>(null)
 const resultBox = ref<HTMLElement | null>(null)
+const oppositeBox = ref<HTMLElement | null>(null)
+const form = ref<HTMLElement | null>(null)
 
 const kind = computed(() => groupDecisionKind(props.group))
 const expense = computed(() => kind.value === 'expense')
 const titles = computed(() => titlesFor(props.schema, kind.value))
 const fields = computed(() => fieldsFor(props.schema, kind.value, title.value))
 const facts = computed(() => activeFacts(fields.value, values.value, null))
-/** Pole na řádek, která šablona titulu vyžaduje: skupinu pak nejde rozhodnout jednou šablonou. */
-const perRow = computed(() => facts.value.filter(field => PER_ROW_FACTS.has(field.key)))
-// Pole na řádek se nevykreslí, místo nich je upozornění (`perRow`); ostatní pole zůstanou, aby šlo volbu, která pole
-// na řádek vyvolala (způsob zdanění, nadační jistina), vrátit.
+/** Titul, u kterého jde čistý úrok rozhodnout jen po řádcích, to řekne už ve výběru, ne až po vyplnění šablony. */
+function titleOption(code: string): string {
+  const label = titleLabel(t, te, code)
+  return netInterestTitle(fieldsFor(props.schema, kind.value, code)) ? t('nonprofitTaxJ6.groups.titleNetPerRow', { title: label }) : label
+}
+/** Titul chce hrubý úrok a sraženou daň řádku: místo polí se volí, co vybrané řádky jsou. */
+const perRow = computed(() => facts.value.some(field => PER_ROW_FACTS.has(field.key)))
+const interest = computed(() => perRow.value ? interestChoice.value : null)
 const plainFacts = computed(() => facts.value.filter(field => !ownControl(field) && !PER_ROW_FACTS.has(field.key)))
 const top = (key: J6DecisionTopKey) => topField(fields.value, key, values.value, null)
 const legalBasis = computed(() => top('legal_basis'))
@@ -108,9 +126,14 @@ const cohortRequired = computed(() => cohortField.value?.required_when_declared 
 const phase = writer.phase
 const running = computed(() => phase.value === 'checking' || phase.value === 'writing')
 const target = computed(() => selected.value ? selected.value.size : props.group.writable)
-const canCheck = computed(() => props.editable && !props.busy && !running.value && !!props.schema && !!kind.value && perRow.value.length === 0 && target.value > 0)
+const canCheck = computed(() => props.editable && !props.busy && !running.value && !!props.schema && !!kind.value && target.value > 0)
 const canWrite = computed(() => props.editable && !props.busy && phase.value === 'checked' && checkedKey.value === templateKey.value
-  && !!writer.result.value && writer.result.value.refused === 0 && writer.result.value.writable > 0)
+  && !!writer.result.value && writer.result.value.refused === 0 && writer.result.value.writable > 0
+  && (opposite.value.length === 0 || (oppositeConfirmed.value && oppositeMarked.value.length === 0)))
+/** Řádky posledního ověření se znaménkem opačným k volbě: storno, nebo řádek, který patří do druhé volby. */
+const opposite = computed(() => writer.result.value?.opposite ?? [])
+const oppositeRows = computed(() => opposite.value.map(({ id, amount }) => ({ id,
+  label: journalLineLabel(t, locale.value, id, writer.result.value?.lines[id]), amount: money(locale.value, amount) })))
 const subtitle = computed(() => t('nonprofitTaxJ6.groups.panelSubtitle', { rows: props.group.rows, decided: props.group.decided, amount: money(locale.value, props.group.amount_cents) }))
 
 function options(field: J6DecisionFactField | J6DecisionTopField, key: string): string[] {
@@ -149,7 +172,7 @@ const templateKey = computed(() => {
   if (legalBasis.value) sent.push('legal_basis')
   if (cohortField.value && props.declaredCohorts.length > 0) sent.push('cohort')
   return JSON.stringify([title.value, sent.sort().map(key => [key, values.value[key] ?? '']).filter(([, value]) => value !== ''),
-    deductibleValue.value, selected.value ? [...selected.value].sort() : null,
+    deductibleValue.value, interest.value, selected.value ? [...selected.value].sort() : null,
     // Povinné pole bez hodnoty (např. nový fakt převzatého schématu) je jiná šablona než ověřená.
     missingRequired(fields.value, values.value, null).filter(key => key !== 'deductible_cents').sort()])
 })
@@ -158,6 +181,7 @@ const templateKey = computed(() => {
 watch(templateKey, () => {
   problems.value = {}
   excluded.value = null
+  oppositeMarked.value = []
   if (running.value) return
   checkedSnapshot = undefined
   message.value = ''
@@ -166,7 +190,11 @@ watch(templateKey, () => {
 })
 watch(running, value => emit('running', value))
 // Zavřený panel smyčku ukončí (useJ6GroupWrite); plocha nesmí zůstat ve stavu „probíhá zápis“.
-onBeforeUnmount(() => { if (running.value) emit('running', false) })
+let gone = false
+onBeforeUnmount(() => {
+  gone = true
+  if (running.value) emit('running', false)
+})
 
 function messageOf(value: unknown): string {
   const code = apiErrorCode(value)
@@ -207,9 +235,10 @@ function template(): J6TaxDecision | null {
   const found: Record<string, string> = {}
   if (!title.value) found.title = t('nonprofitTaxJ6.decisionNeedsTitle')
   for (const key of missingRequired(fields.value, values.value, null)) {
-    if (key === 'deductible_cents') continue
+    if (key === 'deductible_cents' || PER_ROW_FACTS.has(key)) continue
     found[key] = t('nonprofitTaxJ6.fieldRequired')
   }
+  if (perRow.value && !interest.value) found.interest = t('nonprofitTaxJ6.fieldRequired')
   if (cohortRequired.value && !props.declaredCohorts.includes(values.value.cohort ?? '')) found.cohort = t('nonprofitTaxJ6.fieldRequired')
   const payload: J6TaxDecision = { title: title.value, evidence: (values.value.evidence ?? '').trim() }
   if (finalRegime.value && values.value.final_regime) payload.final_regime = values.value.final_regime as J6TaxDecision['final_regime']
@@ -229,31 +258,45 @@ function template(): J6TaxDecision | null {
   return Object.keys(found).length ? null : payload
 }
 
+/** První chybějící nebo chybné pole šablony: může být mimo viditelnou část panelu, tlačítko by jinak nic neudělalo. */
+async function focusFirstProblem() {
+  await nextTick()
+  const field = form.value?.querySelector<HTMLElement>('[aria-invalid="true"]')
+  field?.scrollIntoView?.({ block: 'center' })
+  field?.focus({ preventScroll: true })
+}
 async function check(revision = props.draft.revision_no, snapshot = props.draft.source_input_hash) {
   if (!canCheck.value) return
   const payload = template()
-  if (!payload) return
+  if (!payload) return focusFirstProblem()
   message.value = ''
+  oppositeConfirmed.value = false
   conflict.value = false
   // Otisk šablony, kterou ověření skutečně sestavilo: změna formuláře během běhu (převzaté schéma) zápis nepustí.
   const key = templateKey.value
-  const result = await writer.check({ group: props.group.key, template: payload, deductible: deductibleValue.value, selected: selected.value, excluded: excluded.value }, revision)
+  const result = await writer.check({ group: props.group.key, template: payload, deductible: deductibleValue.value, interest: interest.value, selected: selected.value, excluded: excluded.value }, revision)
   // Šablona se během ověření změnila (převzaté schéma): výsledek patří jiné šabloně, panel nabídne nové ověření
   // a snímek ani otisk zahozeného ověření si nepamatuje.
   if (result && key !== templateKey.value) return writer.reset()
-  if (result) { checkedSnapshot = snapshot; checkedKey.value = key }
+  if (result) {
+    checkedSnapshot = snapshot
+    checkedKey.value = key
+    // Označení řádků, které ve výsledku zůstaly, přežije nové ověření i pokračování po chybě; potvrzení se žádá znovu.
+    const kept = new Set(result.opposite.map(row => row.id))
+    oppositeMarked.value = oppositeMarked.value.filter(id => kept.has(id))
+  }
   if (!result && writer.failure.value) failedWith(writer.failure.value)
-  // Výsledek je pod formulářem: bez posunu by odmítnuté řádky zůstaly mimo viditelnou část panelu.
-  if (result) void nextTick(() => resultBox.value?.scrollIntoView?.({ block: 'nearest' }))
+  // Řádky s opačným znaménkem brání zápisu a jsou pod výsledkem, posun proto míří na ně. Výsledek je pod formulářem: bez posunu by odmítnuté řádky zůstaly mimo viditelnou část panelu.
+  if (result) void nextTick(() => (oppositeBox.value ?? resultBox.value)?.scrollIntoView?.({ block: 'nearest' }))
 }
 /**
- * Cesta ven z odmítnutých řádků (zápis jde jen bez nich): odmítnuté řádky se vyřadí z ověření této šablony a ověří se
- * znovu. Výběr zůstane beze změny, odmítnuté řádky zůstanou nerozhodnuté pro rozhodnutí po řádku.
+ * Cesta ven z odmítnutých řádků (zápis jde jen bez nich) a z řádků s opačným znaménkem, které do volby nepatří: vyřadí se
+ * z ověření této šablony a ověří se znovu. Výběr zůstane beze změny, vyřazené řádky zůstanou nerozhodnuté.
  */
-async function excludeRefused() {
+async function exclude(ids: string[]) {
   const result = writer.result.value
-  if (!result || !result.refused || !result.writable || running.value) return
-  excluded.value = new Set([...(excluded.value ?? []), ...result.refusedIds])
+  if (!result || !ids.length || running.value) return
+  excluded.value = new Set([...(excluded.value ?? []), ...ids])
   writer.reset()
   await check(result.revision, checkedSnapshot)
 }
@@ -261,7 +304,16 @@ async function write() {
   if (!canWrite.value) return
   message.value = ''
   conflict.value = false
+  const { supplierId, periodId, label } = props
+  const report = props.leaveReport?.()
   const envelope = await writer.write()
+  // Uživatel mezitím odešel ze stránky nebo plocha ukazuje jiné období: panel se zavře a jeho koncept ani chyba tam nepatří, nedokončený zápis ohlásí.
+  if (gone || supplierId !== props.supplierId || periodId !== props.periodId) {
+    if (phase.value === 'done') return
+    const message = t('nonprofitTaxJ6.groups.leftUnfinished', { group: label, written: writer.written.value, total: writer.result.value?.writable ?? 0 })
+    report?.(writer.failure.value ? message + ' ' + messageOf(writer.failure.value) : message)
+    return
+  }
   if (writer.failure.value) failedWith(writer.failure.value)
   const done = writer.result.value
   if (envelope) emit('written', envelope, phase.value === 'done', done ? done.exceptions + done.unselected + done.excluded : 0)
@@ -283,6 +335,8 @@ function pickDone(ids: Set<string> | null) {
   selected.value = ids
   picking.value = false
 }
+// Řádky bez druhu činnosti nemají co doložit: doplňuje se jim členění v dokladu.
+const undeclaredActivity = computed(() => props.group.activity_kind_id !== null && (writer.result.value?.errors ?? []).some(error => error.field === ACTIVITY_KIND_FIELD))
 const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error => ({
   ...error,
   line: journalLineLabel(t, locale.value, error.source_id, writer.result.value?.lines[error.source_id]),
@@ -294,22 +348,28 @@ const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error =
   <Drawer :title="t('nonprofitTaxJ6.groups.panelTitle', { group: label })" :subtitle="subtitle" width-class="max-w-2xl" @close="close">
     <J6GroupRowPicker v-if="picking" :supplier-id="supplierId" :period-id="periodId" :draft-id="draft.id" :group="group" :selected="selected"
       @done="pickDone" @cancel="picking = false" @failed="value => emit('failed', value)" />
-    <div v-else class="space-y-4" data-test="group-panel">
+    <div v-else ref="form" class="space-y-4" data-test="group-panel">
       <p v-if="!schema" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ t('nonprofitTaxJ6.decisionNeedsProfile') }}</p>
       <template v-else>
         <p class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.groups.panelHint') }}</p>
         <label :class="formLabel"><span>{{ t('nonprofitTaxJ6.titleField') }}<RequiredMark /></span>
           <select v-model="title" data-test="group-title" :class="formInput" class="mt-1" :disabled="!editable || running || titles.length === 1" :aria-invalid="problem('title') ? 'true' : undefined">
             <option value="">{{ t('nonprofitTaxJ6.choose') }}</option>
-            <option v-for="code in titles" :key="code" :value="code">{{ titleLabel(t, te, code) }}</option>
+            <option v-for="code in titles" :key="code" :value="code">{{ titleOption(code) }}</option>
           </select>
           <FieldNote :error="problem('title')" />
         </label>
-        <p v-if="perRow.length" data-test="group-per-row" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">
-          {{ t('nonprofitTaxJ6.groups.perRow', { fields: perRow.map(field => factFieldLabel(t, te, field.key)).join(', ') }) }}
-        </p>
         <J6DecisionFields v-if="fields" v-model:values="values" :facts="plainFacts" :legal-basis="legalBasis" :final-regime="finalRegime" :final-method="finalMethod"
           :editable="editable && !running" :problem="problem" :options="options">
+          <fieldset v-if="perRow" class="space-y-1" data-test="group-per-row">
+            <legend class="mb-1 text-sm">{{ t('nonprofitTaxJ6.groups.interestLegend') }}<RequiredMark /></legend>
+            <div class="flex flex-col gap-2 text-sm">
+              <label v-for="choice in INTEREST_CHOICES" :key="choice" class="inline-flex items-center gap-2"><input v-model="interestChoice" type="radio" :value="choice" :data-test="'group-interest-' + choice"
+                :disabled="!editable || running" :aria-invalid="problem('interest') ? 'true' : undefined" />{{ t('nonprofitTaxJ6.groups.interestChoices.' + choice) }}</label>
+            </div>
+            <FieldNote :error="problem('interest')" />
+            <p class="text-xs text-neutral-500">{{ t('nonprofitTaxJ6.groups.interestHint') }}</p>
+          </fieldset>
           <fieldset v-if="expense" class="space-y-1">
             <legend class="mb-1 text-sm">{{ t('nonprofitTaxJ6.deductibleBeforeFunding') }}<RequiredMark /></legend>
             <div class="flex flex-wrap gap-4 text-sm">
@@ -344,15 +404,17 @@ const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error =
 
         <p v-if="phase === 'checking'" role="status" data-test="group-checking" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.groups.checking', { count: writer.done.value }) }}</p>
         <div v-if="writer.result.value && phase !== 'checking'" ref="resultBox" data-test="group-check-result" class="space-y-2 rounded-lg border p-3 text-sm"
-          :class="writer.result.value.refused ? 'border-danger-300 bg-danger-50 text-danger-800' : 'border-success-300 bg-success-50 text-success-800'">
+          :class="writer.result.value.refused ? 'border-danger-300 bg-danger-50 text-danger-800' : !writer.result.value.writable ? 'border-neutral-200 bg-surface text-neutral-700' : 'border-success-300 bg-success-50 text-success-800'">
           <p data-test="group-check-counts">{{ t('nonprofitTaxJ6.groups.checkCounts', { writable: writer.result.value.writable, refused: writer.result.value.refused }) }}</p>
           <p v-if="writer.result.value.exceptions" class="text-neutral-700">{{ t('nonprofitTaxJ6.groups.checkExceptions', { count: writer.result.value.exceptions }) }}</p>
           <p v-if="writer.result.value.unselected" class="text-neutral-700">{{ t('nonprofitTaxJ6.groups.checkUnselected', { count: writer.result.value.unselected }) }}</p>
           <p v-if="writer.result.value.excluded" class="text-neutral-700" data-test="group-check-excluded">{{ t('nonprofitTaxJ6.groups.checkExcluded', { count: writer.result.value.excluded }) }}</p>
+          <p v-if="!writer.result.value.writable && !writer.result.value.refused" data-test="group-nothing-left">{{ t(interest ? 'nonprofitTaxJ6.groups.nothingLeftInterest' : 'nonprofitTaxJ6.groups.nothingLeft') }}</p>
+          <p v-else-if="interest === 'gross'" data-test="group-gross-reminder">{{ t('nonprofitTaxJ6.groups.grossReminder') }}</p>
           <template v-if="writer.result.value.refused">
             <p>{{ t('nonprofitTaxJ6.groups.refusedHint') }}</p>
             <button v-if="writer.result.value.writable" type="button" data-test="group-exclude-refused" class="whitespace-nowrap" :class="btnOutline('warning')"
-              :disabled="running || busy || !editable" @click="excludeRefused">
+              :disabled="running || busy || !editable" @click="exclude(writer.result.value.refusedIds)">
               <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.minus" /></svg>{{ t('nonprofitTaxJ6.groups.excludeRefused', { count: writer.result.value.refused }) }}
             </button>
             <ul class="space-y-1" data-test="group-check-errors">
@@ -360,8 +422,28 @@ const errorRows = computed(() => (writer.result.value?.errors ?? []).map(error =
                 <strong>{{ error.line }}</strong><template v-if="error.field"> · {{ error.field }}</template>: {{ error.message }}
               </li>
             </ul>
+            <button v-if="undeclaredActivity" type="button" data-test="group-declare-activity" class="text-sm font-medium text-primary-600 hover:underline" :disabled="running" @click="emit('declare-activity')">
+              {{ t('nonprofitTaxJ6.declareActivity') }} →
+            </button>
             <p v-if="writer.result.value.refused > errorRows.length" class="text-xs">{{ t('nonprofitTaxJ6.groups.moreErrors', { count: writer.result.value.refused - errorRows.length }) }}</p>
           </template>
+        </div>
+        <div v-if="writer.result.value && opposite.length && phase !== 'checking'" ref="oppositeBox" data-test="group-opposite" class="space-y-2 rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">
+          <p>{{ t(interest === 'withheld' ? 'nonprofitTaxJ6.groups.oppositeWithheld' : 'nonprofitTaxJ6.groups.oppositeGross', { count: opposite.length }) }}</p>
+          <button v-if="opposite.length > 1 && phase === 'checked'" type="button" data-test="group-opposite-mark-all" class="whitespace-nowrap" :class="btnOutline('neutral')" :disabled="busy || !editable"
+            @click="oppositeMarked = oppositeMarked.length === opposite.length ? [] : opposite.map(row => row.id)">
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="oppositeMarked.length === opposite.length ? ICONS.x : ICONS.check" /></svg>{{ t(oppositeMarked.length === opposite.length ? 'nonprofitTaxJ6.groups.oppositeUnmarkAll' : 'nonprofitTaxJ6.groups.oppositeMarkAll') }}
+          </button>
+          <ul class="max-h-80 space-y-1 overflow-y-auto">
+            <li v-for="row in oppositeRows" :key="row.id"><label class="flex items-start gap-2"><input v-model="oppositeMarked" type="checkbox" class="mt-0.5" :value="row.id" data-test="group-opposite-row"
+              :disabled="phase !== 'checked' || busy || !editable" /><span><strong class="whitespace-nowrap">{{ row.amount }}</strong> · {{ row.label }}</span></label></li>
+          </ul>
+          <button v-if="phase === 'checked'" type="button" data-test="group-opposite-exclude" class="whitespace-nowrap" :class="btnOutline('warning')"
+            :disabled="busy || !editable || !oppositeMarked.length" @click="exclude(oppositeMarked)">
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.minus" /></svg>{{ t('nonprofitTaxJ6.groups.oppositeExclude', { count: oppositeMarked.length }) }}
+          </button>
+          <label class="flex items-start gap-2"><input v-model="oppositeConfirmed" type="checkbox" class="mt-0.5" data-test="group-opposite-confirm" :disabled="phase !== 'checked' || busy || !editable" />{{ t('nonprofitTaxJ6.groups.oppositeConfirm') }}</label>
+          <p v-if="phase === 'checked' && (oppositeMarked.length || !oppositeConfirmed)" data-test="group-opposite-blocked" class="font-medium">{{ t(oppositeMarked.length ? 'nonprofitTaxJ6.groups.oppositeBlockedMarked' : 'nonprofitTaxJ6.groups.oppositeBlocked') }}</p>
         </div>
         <p v-if="phase === 'writing' || (phase === 'stopped' && writer.written.value > 0)" role="status" data-test="group-progress" class="text-sm text-neutral-700">
           {{ t('nonprofitTaxJ6.groups.written', { done: writer.written.value, total: writer.result.value?.writable ?? 0 }) }}

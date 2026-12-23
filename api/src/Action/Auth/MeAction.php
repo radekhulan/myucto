@@ -115,6 +115,8 @@ final class MeAction
                 ? 'stock_fifo_from' : 'NULL AS stock_fifo_from';
             $stockFifoAccountingSelect = $this->db->hasColumn('supplier', 'stock_fifo_accounting_from')
                 ? 'stock_fifo_accounting_from' : 'NULL AS stock_fifo_accounting_from';
+            $gatewaySelect = $this->db->hasColumn('supplier', 'payment_gateway_name')
+                ? 'payment_gateway_name' : 'NULL AS payment_gateway_name';
             $where  = '';
             $params = [];
             if ($allowed !== []) {
@@ -136,18 +138,19 @@ final class MeAction
                 . ':description-suggest:' . $descriptionSuggestSelect
                 . ':stock-fifo:' . $stockFifoSelect
                 . ':stock-fifo-accounting:' . $stockFifoAccountingSelect
+                . ':gateway:' . $gatewaySelect
                 . ':' . ($lineDiscountSelect === 'invoice_pdf_show_line_discount' ? '1' : '0');
             $suppliers = (array) $this->cache->remember(
                 EntityCache::GROUP_SUPPLIER,
                 $cacheKey,
-                function () use ($where, $params, $ossSelect, $simplifiedSelect, $lineDiscountSelect, $workReportSelect, $hourlyRateSelect, $dashboardWorkReportsSelect, $tagsSelect, $descriptionSuggestSelect, $stockFifoSelect, $stockFifoAccountingSelect): array {
+                function () use ($where, $params, $ossSelect, $simplifiedSelect, $lineDiscountSelect, $workReportSelect, $hourlyRateSelect, $dashboardWorkReportsSelect, $tagsSelect, $descriptionSuggestSelect, $stockFifoSelect, $stockFifoAccountingSelect, $gatewaySelect): array {
                     $stmt = $this->db->pdo()->prepare(
                         // dic + adresa: dashboard pod názvem firmy vypisuje identifikaci
                         // (IČ · DIČ · adresa) na jeden řádek — bez nich by musel dělat
                         // druhý dotaz jen kvůli hlavičce stránky.
                         'SELECT id, company_name, ic, dic, street, city, zip, legal_form,
                                 is_vat_payer, is_identified, taxpayer_type,
-                                default_payment_due_days, default_payment_due_unit, default_prices_include_vat, default_rounding_mode,
+                                default_payment_due_days, default_payment_due_unit, default_prices_include_vat, default_rounding_mode, ' . $gatewaySelect . ',
                                 allow_refund_invoices, auto_send_reminders, payment_thanks_enabled, payment_thanks_default_checked,
                                 ' . $lineDiscountSelect . ', ' . $workReportSelect . ', ' . $hourlyRateSelect . ', ' . $dashboardWorkReportsSelect . ', ' . $tagsSelect . ', ' . $descriptionSuggestSelect . ',
                                 ' . $simplifiedSelect . ',

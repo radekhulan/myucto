@@ -352,31 +352,32 @@ describe('PostTransactionModal — našeptávač účtů', () => {
     expect(m.postTransaction).toHaveBeenCalledWith(1, expect.objectContaining({ lines }))
   })
 
-  it('blocks complex foreign preview rather than discarding currency metadata', async () => {
-    m.previewTransaction.mockResolvedValue({ bank_account_code: '221.400', matched: true, resolved: true, reason: null, lines: [
+  it('submits the server-built posting for a foreign payment with an exchange difference', async () => {
+    m.previewTransaction.mockResolvedValue({ bank_account_code: '221.400', matched: true, resolved: true, reason: null, match_fingerprint: 'fingerprint', lines: [
       { account_code: '221.400', side: 'debit', amount: 250 },
       { account_code: '311.100', side: 'credit', amount: 240 },
       { account_code: '518', side: 'credit', amount: 10 },
     ] })
     const movement = { ...tx(10), currency: 'EUR', amount_czk: 250, fx_rate: 25 }
+    m.postTransaction.mockResolvedValue({ journal_entry_id: 1, document_no: 'TEST' })
     const wrapper = mount(PostTransactionModal, { props: { tx: movement, currency: 'EUR' } })
     await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toBe('err')
-    expect(wrapper.findAll('button').find(b => b.text() === 'bank.posting.action_post')!.attributes('disabled')).toBeDefined()
-    expect(m.postTransaction).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-test="posting-match-preview"]').text()).toContain('311.100')
+    await wrapper.findAll('button').find(b => b.text() === 'bank.posting.action_post')!.trigger('click')
+    expect(m.postTransaction).toHaveBeenCalledWith(1, { from_match: true, match_fingerprint: 'fingerprint', description: 'platba' })
   })
 
-  it('blocks CZK receipt with foreign invoice trace even when both lines are equal', async () => {
-    m.previewTransaction.mockResolvedValue({ bank_account_code: '221.400', matched: true, resolved: true, reason: null, lines: [
+  it('preserves the foreign invoice trace on a confirmed CZK receipt', async () => {
+    m.previewTransaction.mockResolvedValue({ bank_account_code: '221.400', matched: true, resolved: true, reason: null, match_fingerprint: 'fingerprint', lines: [
       { account_code: '221.400', side: 'debit', amount: 10 },
       { account_code: '311.100', side: 'credit', amount: 10, currency_code: 'EUR', fx_rate: 25, amount_foreign: 0.4 },
     ] })
+    m.postTransaction.mockResolvedValue({ journal_entry_id: 1, document_no: 'TEST' })
     const wrapper = await open(10)
-    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="posting-match-preview"]').text()).toContain('0.4')
     const submit = wrapper.findAll('button').find(b => b.text() === 'bank.posting.action_post')!
-    expect(submit.attributes('disabled')).toBeDefined()
     await submit.trigger('click')
-    expect(m.postTransaction).not.toHaveBeenCalled()
+    expect(m.postTransaction).toHaveBeenCalledWith(1, { from_match: true, match_fingerprint: 'fingerprint', description: 'platba' })
   })
 
   it('opens the rule dialog from the movement menu and applies the rule to that movement', async () => {

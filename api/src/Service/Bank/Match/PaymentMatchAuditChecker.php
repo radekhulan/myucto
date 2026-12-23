@@ -19,11 +19,9 @@ use PDO;
  * vymyšlenou kurzovou ztrátu 227,63 Kč na transakci, která je v korunách (žádná konverze
  * tam neměla co dělat). Tahle kontrola takové případy chytá TŘEMI nezávislými signály:
  *
- *   1. currency_mismatch  — měna transakce ≠ měna dokladu, A NENÍ to legitimní CZK úhrada
- *      cizoměnového dokladu (ta prochází konverzí kurzem dokladu, viz {@see StatementMatcher::expectedMatch()}
- *      LOCAL_CURRENCY větev — AVYX případ v REKONCILIACI-2026-07-15.md). Flaguje se tedy jen
- *      "cizí měna transakce ≠ cizí měna dokladu" (EUR tx na USD fakturu) nebo "cizí měna
- *      transakce na CZK doklad" — obojí bez konverzního základu, tedy podezřelé.
+ *   1. currency_mismatch  — měna transakce ≠ měna dokladu bez doložené konverze.
+ *      Konverzi může doložit kurz cizoměnového dokladu u CZK úhrady nebo původní částka
+ *      banky u plně alokované cizoměnové úhrady korunové přijaté faktury či zálohy.
  *   2. amount_mismatch    — částka spárování mimo toleranci (1 Kč u CZK, 1 % + 1 Kč FX floor
  *      u CZK↔cizí). Počítá se JEN pro doklady vypořádané JEDNÍM párováním (žádné částečné
  *      úhrady/přeplatky — vícero plateb na tentýž doklad se z tohoto srovnání vyjímá, aby
@@ -161,6 +159,18 @@ final class PaymentMatchAuditChecker
                     pi.exchange_rate AS doc_rate, pi.amount_to_pay AS doc_amount_to_pay,
                     pi.status AS doc_status, cur.code AS doc_currency, cl.company_name AS partner_name,
                     (SELECT COUNT(*) FROM payment_matches pm2 WHERE pm2.purchase_invoice_id = pi.id) AS payment_count,
+                    CASE WHEN cur.code = 'CZK'
+                            AND UPPER(COALESCE(NULLIF(bt.currency, ''), NULLIF(bs.currency, ''), 'CZK')) <> 'CZK'
+                            AND bt.source = 'statement' AND bt.amount < 0 AND pm.amount = -bt.amount
+                            AND pi.document_kind IN ('invoice', 'advance') AND pi.status = 'paid'
+                            AND pi.amount_to_pay > 0 AND UPPER(bt.original_currency) = 'CZK'
+                            AND ABS(bt.original_amount) = pi.amount_to_pay
+                            AND (SELECT COUNT(*) FROM payment_matches other_pm WHERE other_pm.bank_transaction_id = bt.id) = 1
+                            AND NOT EXISTS (SELECT 1 FROM invoice_payments ip WHERE ip.bank_transaction_id = bt.id)
+                            AND EXISTS (SELECT 1 FROM journal_entries e
+                                         WHERE e.supplier_id = pi.supplier_id AND e.source_type = 'bank'
+                                           AND e.source_id = bt.id AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL)
+                         THEN 1 ELSE 0 END AS proven_foreign_purchase_payment,
                     " . TakenOverRecord::liveBankEntrySql('pi.supplier_id', 'bt.id') . " AS taken_over
                FROM payment_matches pm
                JOIN bank_transactions bt ON bt.id = pm.bank_transaction_id
@@ -211,15 +221,15 @@ final class PaymentMatchAuditChecker
         $detail = [];
         $impact = 0.0;
 
-        // 1) Měnový nesoulad — legitimní jen "CZK tx hradí cizoměnový doklad" (konverze kurzem
-        // dokladu). Cizí měna tx na jinou cizí měnu dokladu, nebo cizí měna tx na CZK doklad,
-        // konverzní základ nemají → podezřelé.
+        // 1) Měnový nesoulad. Přímý přepočet kurzem dokladu se používá u CZK úhrady cizoměnového dokladu.
         $isLegitFxSettlement = $txCurrency === 'CZK' && $docCurrency !== 'CZK';
+        $isProvenForeignPurchasePayment = (bool) ($row['proven_foreign_purchase_payment'] ?? false)
+            && (int) $row['payment_count'] === 1;
         // Platba kartou: banka do pole protistrany dává sebe nebo popis terminálu, obchodník
         // tam nikdy není, a měnu účtu převádí sama (EUR účet, faktura v USD). Ani jedna neshoda
         // nic neznamená. Naměřeno na ostrých datech: 31 z 35 nálezů kontroly.
         $isCardPayment = trim((string) ($row['card_last4'] ?? '')) !== '';
-        if ($txCurrency !== $docCurrency && !$isLegitFxSettlement && !$isCardPayment) {
+        if ($txCurrency !== $docCurrency && !$isLegitFxSettlement && !$isProvenForeignPurchasePayment && !$isCardPayment) {
             $issues[] = 'currency_mismatch';
             $detail['currency_mismatch'] = ['tx_currency' => $txCurrency, 'doc_currency' => $docCurrency];
             // Odhad dopadu v CZK: nejlepší dostupný přepočet (kurz dokladu, jinak 1:1).

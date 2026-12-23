@@ -522,7 +522,7 @@ export interface FxSettlementWarning {
 export interface FxPreview {
   rate_info: FxRateInfo[]
   saldo: { lines: FxAggregateLine[]; detail: FxDetailRow[] }
-  bank: { lines: FxBankRow[] }
+  bank: { lines: FxBankRow[]; review?: { account_code: string; currencies: string[]; missing_lines: number }[] }
   ledger?: { lines: FxLedgerLine[] }
   other_items?: { lines: FxOtherItemLine[] }
   proposals?: FxBankProposal[]

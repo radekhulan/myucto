@@ -563,17 +563,39 @@ final class AdvanceSettlementEvidenceReader
             . ($asOf !== null ? " AND ore.entry_date <= {$asOf}" : '') . ')';
     }
 
-    public function postedAdvancePaid(int $supplierId, array $advance, \Closure $rateResolver): float
+    public function postedAdvancePaid(int $supplierId, array $advance, \Closure $rateResolver, ?string $czkAccount = null): float
     {
         $advanceId = (int) $advance['id'];
         $advanceCurrency = strtoupper((string) ($advance['currency_code'] ?? 'CZK'));
         $txCurrency = "UPPER(COALESCE(NULLIF(bt.currency, ''), NULLIF(bs.currency, ''), 'CZK'))";
+        $bank = $this->receiptSql('purchase', 'bank', "{$txCurrency} AS currency, COALESCE(SUM(pm.amount), 0) AS amount") . " GROUP BY {$txCurrency}";
+        $bankParams = [$supplierId, $advanceId];
+        if ($czkAccount !== null) {
+            $cardSource = Card\CardSettlementService::SOURCE_SETTLEMENT;
+            $proof = "{$txCurrency} <> 'CZK' AND bt.amount = -pm.amount
+                AND bt.original_currency = 'CZK' AND bt.original_amount <> 0 AND je.posted_at IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM payment_matches other
+                    WHERE other.supplier_id = pm.supplier_id AND other.bank_transaction_id = bt.id AND other.id <> pm.id)
+                AND EXISTS (SELECT 1 FROM journal_entry_lines l
+                    JOIN chart_of_accounts a ON a.id = l.account_id AND a.supplier_id = l.supplier_id
+                   WHERE l.supplier_id = pm.supplier_id AND a.account_code = ? AND l.side = 'debit'
+                     AND l.is_red_storno = 0 AND l.currency_code IS NULL AND l.amount = ABS(bt.original_amount)
+                     AND l.entry_id = COALESCE((SELECT card.id FROM journal_entries card
+                         WHERE card.supplier_id = pm.supplier_id AND card.source_type = '{$cardSource}' AND card.source_id = bt.id
+                           AND card.reversed_by IS NULL AND card.posted_at IS NOT NULL), je.id))";
+            $receipts = $this->receiptSql('purchase', 'bank',
+                "{$txCurrency} AS currency, pm.amount, ABS(bt.original_amount) AS original_amount, ({$proof}) AS proven_czk");
+            $bank = "SELECT CASE WHEN r.proven_czk THEN 'CZK' ELSE r.currency END AS currency,
+                            SUM(CASE WHEN r.proven_czk THEN r.original_amount ELSE r.amount END) AS amount
+                       FROM ({$receipts}) r GROUP BY CASE WHEN r.proven_czk THEN 'CZK' ELSE r.currency END";
+            array_unshift($bankParams, $czkAccount);
+        }
         $stmt = $this->db->pdo()->prepare(
-            $this->receiptSql('purchase', 'bank', "{$txCurrency} AS currency, COALESCE(SUM(pm.amount), 0) AS amount") . " GROUP BY {$txCurrency} UNION ALL "
+            $bank . ' UNION ALL '
             . $this->receiptSql('purchase', 'cash', "UPPER(COALESCE(NULLIF(cd.currency_code, ''), 'CZK')), COALESCE(SUM(cd.total_amount), 0)")
             . " GROUP BY UPPER(COALESCE(NULLIF(cd.currency_code, ''), 'CZK'))"
         );
-        $stmt->execute([$supplierId, $advanceId, $supplierId, $advanceId]);
+        $stmt->execute([...$bankParams, $supplierId, $advanceId]);
 
         $czk = (float) (OpeningBalanceDocuments::importedAccount($this->db->pdo(), $supplierId, 'purchase_invoice', $advanceId)['opening_amount'] ?? 0.0);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {

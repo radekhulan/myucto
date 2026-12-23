@@ -57,7 +57,7 @@ import PayAgainNotice from './PayAgainNotice.vue'
  * Náhled stavů (`?nahled=…`) je jen pro superadmina a mění POUZE zobrazení —
  * viz `@/api/instancePreview`.
  */
-const { t, te, tm, rt } = useI18n()
+const { t, te, tm, rt, locale } = useI18n()
 const route = useRoute()
 const auth = useAuthStore()
 
@@ -160,8 +160,8 @@ onMounted(async () => {
 
 // ─── Formátování ───────────────────────────────────────────────────────────
 
-function fmtDate(ts: number | null): string {
-  return ts ? new Date(ts * 1000).toLocaleDateString() : '—'
+function fmtDate(ts: number | null, language?: string): string {
+  return ts ? new Date(ts * 1000).toLocaleDateString(language) : '—'
 }
 function fmtDateTime(value: string | null): string {
   if (!value) return '—'
@@ -1089,9 +1089,13 @@ watch(previewScenario, (scenario) => {
                 {{ t('license.trial_ends') }}: {{ fmtDate(status.trial_ends_at) }}
               </template>
               <template v-else-if="status.perpetual">{{ t('license.perpetual_validity') }}</template>
-              <template v-else>{{ t('hosting.paid_until', { date: fmtDate(paidUntil) }) }}</template>
+              <template v-else>{{ t('hosting.paid_until', { date: fmtDate(paidUntil, subscription?.one_time_annual ? locale : undefined) }) }}</template>
             </p>
-            <div v-if="subscription" class="mt-1 text-sm" :class="subscription.auto_renew ? 'text-neutral-600' : 'text-warning-600'">
+            <div v-if="subscription?.one_time_annual" class="mt-1 text-sm text-neutral-600">
+              <p class="font-medium">{{ t('license.one_time_annual_title') }}</p>
+              <p class="mt-1">{{ t('license.one_time_annual_desc') }}</p>
+            </div>
+            <div v-else-if="subscription" class="mt-1 text-sm" :class="subscription.auto_renew ? 'text-neutral-600' : 'text-warning-600'">
               {{ subscription.auto_renew ? t('license.renewal_on') : t('license.renewal_off') }}
             </div>
           </li>

@@ -54,6 +54,7 @@
   <tr>
     <td style="padding:14px 18px;background:#E8F5E9;border-left:3px solid #2E7D32;border-radius:4px;font-size:14px;color:#1B5E20;">
       {% if payment_method == 'cash' %}{% if is_paid %}Vyplaceno v hotovosti.{% else %}Částku vám vyplatíme v hotovosti.{% endif %}
+      {% elseif payment_method == 'card_online' %}Platební brána{% if payment_gateway_name|default('') %} ({{ payment_gateway_name }}){% endif %}.
       {% elseif is_paid %}Částka vám byla vrácena převodem.
       {% else %}Částku vám vrátíme převodem pod variabilním symbolem <strong>{{ payment_varsymbol|default(invoice.varsymbol) }}</strong>.
       {% endif %}
@@ -65,14 +66,17 @@
   <tr>
     <td style="padding:14px 18px;background:#E8F5E9;border-left:3px solid #2E7D32;border-radius:4px;font-size:14px;color:#1B5E20;">
       <strong>Faktura již byla uhrazena.</strong>
-      {% if payment_method in ['card', 'card_online'] %} Platba proběhla platební kartou — neplaťte prosím znovu.
+      {% if payment_method == 'card_online' %} Platební brána{% if payment_gateway_name|default('') %} ({{ payment_gateway_name }}){% endif %}. Neplaťte prosím znovu.
+      {% elseif payment_method == 'card' %} Platba proběhla platební kartou — neplaťte prosím znovu.
       {% elseif payment_method == 'cash' %} Platba proběhla v hotovosti.
       {% else %} Neplaťte prosím znovu.
       {% endif %}
     </td>
   </tr>
 </table>
-{% elseif payment_method in ['card', 'card_online'] %}
+{% elseif payment_method == 'card_online' %}
+    <p><strong>Platební brána{% if payment_gateway_name|default('') %} ({{ payment_gateway_name }}){% endif %}</strong></p>
+{% elseif payment_method == 'card' %}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:24px 0 8px;">
   <tr>
     <td style="padding:14px 18px;background:#FFF8E1;border-left:3px solid #E8A547;border-radius:4px;font-size:14px;color:#5D4500;">

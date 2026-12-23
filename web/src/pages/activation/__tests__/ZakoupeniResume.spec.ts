@@ -111,12 +111,15 @@ beforeEach(() => {
 
 describe('obnova zrušeného předplatného', () => {
   it('zrušenému předplatnému nabídne cestu zpět', async () => {
-    api.status.mockResolvedValue(status(cancelled()))
+    api.status.mockResolvedValue(status(cancelled({ period: 'year' })))
 
     const wrapper = await mountPage()
 
     expect(wrapper.find('[data-renewal-resume]').exists()).toBe(true)
     expect(wrapper.find('[data-renewal-resume-cta]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('license.renewal_cancelled_at')
+    expect(wrapper.get('[data-renewal-resume]').text()).toContain('license.renewal_resume_desc')
+    expect(wrapper.find('[data-one-time-annual]').exists()).toBe(false)
   })
 
   it('běžícímu předplatnému ji nenabízí', async () => {
@@ -188,5 +191,49 @@ describe('obnova zrušeného předplatného', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Provoz už jsme ukončili.')
+  })
+})
+
+describe('jednorázové roční předplatné', () => {
+  it('ukáže datum zaplaceného období a možnost převodu bez textu o zrušení', async () => {
+    const paidUntil = new Date(2027, 11, 22, 12).getTime() / 1000
+    api.status.mockResolvedValue(status(cancelled({
+      period: 'year', one_time_annual: true, resumable: false, valid_until: paidUntil,
+    })))
+
+    const wrapper = await mountPage()
+
+    const annual = wrapper.get('[data-one-time-annual]')
+    expect(annual.text()).toContain('license.one_time_annual_title')
+    expect(annual.text()).toContain('22. 12. 2027')
+    expect(annual.text()).toContain('license.one_time_annual_desc')
+    expect(annual.find('button').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('license.renewal_cancelled_at')
+    expect(wrapper.text()).not.toContain('license.renewal_off_desc')
+    expect(wrapper.find('[data-renewal-resume]').exists()).toBe(false)
+  })
+
+  it('jakmile je další rok k úhradě, tlačítko otevře jednorázovou platbu', async () => {
+    api.status.mockResolvedValue(status(cancelled({ period: 'year', one_time_annual: true })))
+    api.resumeRenewal.mockResolvedValue({ pay_url: 'https://shop.example.test/gw/annual', valid_until: VALID_UNTIL })
+    const assign = vi.fn()
+    const original = Object.getOwnPropertyDescriptor(window, 'location')
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...window.location, assign, set href(url: string) { assign(url) } },
+    })
+
+    try {
+      const wrapper = await mountPage()
+      const pay = wrapper.get('[data-one-time-annual] button')
+      expect(pay.text()).toContain('license.one_time_annual_pay')
+      await pay.trigger('click')
+      await flushPromises()
+
+      expect(api.resumeRenewal).toHaveBeenCalledTimes(1)
+      expect(assign).toHaveBeenCalledWith('https://shop.example.test/gw/annual')
+    } finally {
+      if (original) Object.defineProperty(window, 'location', original)
+    }
   })
 })

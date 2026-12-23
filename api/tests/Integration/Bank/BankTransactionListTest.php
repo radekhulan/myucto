@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Integration\Bank;
 
 use MyInvoice\Action\Accounting\Bank\BankPostingSuggestionAction;
 use MyInvoice\Action\Bank\BankTransactionListAction;
+use MyInvoice\Action\Bank\BankTransactionOriginalAmountAction;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Middleware\AuthMiddleware;
@@ -36,6 +37,7 @@ final class BankTransactionListTest extends TestCase
 
     private Connection $db;
     private BankTransactionListAction $list;
+    private BankTransactionOriginalAmountAction $original;
     private BankPostingSuggestionAction $accounting;
     private JournalEntryRepository $journal;
     private AccountingPeriodRepository $periods;
@@ -63,6 +65,7 @@ final class BankTransactionListTest extends TestCase
         }
         // Akce mimo try: chybějící endpoint musí test shodit, ne tiše přeskočit.
         $this->list       = $container->get(BankTransactionListAction::class);
+        $this->original   = $container->get(BankTransactionOriginalAmountAction::class);
         $this->accounting = $container->get(BankPostingSuggestionAction::class);
         $this->journal    = $container->get(JournalEntryRepository::class);
         $this->periods    = $container->get(AccountingPeriodRepository::class);
@@ -169,6 +172,8 @@ final class BankTransactionListTest extends TestCase
         self::assertNotContains($this->foreignTx, array_keys($byId));
         self::assertSame('posted', $byId[$this->tx['income']]['posting']['status']);
         self::assertSame($entryId, $byId[$this->tx['income']]['posting']['journal_entry_id']);
+        self::assertSame(403, $this->writeOriginalAmount($this->tx['income'], ['currency' => 'EUR', 'amount' => 12])['status']);
+        self::assertNull($this->detail($this->tx['income'])['body']['original_amount']);
 
         $posted = $this->movements(['q' => self::MARK, 'posting_status' => 'posted']);
         self::assertSame([$this->tx['income']], array_column($posted['body']['items'], 'id'));
@@ -212,9 +217,38 @@ final class BankTransactionListTest extends TestCase
         self::assertSame(200, $own['status'], json_encode($own['body']));
         self::assertSame($this->tx['income'], $own['body']['id']);
         self::assertArrayHasKey('amount_czk', $own['body']);
+        self::assertArrayHasKey('original_amount', $own['body']);
+        self::assertNull($own['body']['original_currency']);
 
         self::assertSame(404, $this->detail($this->foreignTx)['status'], 'pohyb cizí firmy se nesmí vrátit');
         self::assertSame(404, $this->detail(0)['status']);
+    }
+
+    public function testOriginalAmountIsReadableButRestrictedTokenCannotReprocessMatchedPayment(): void
+    {
+        $this->setMode('double_entry');
+        $tx = $this->tx['expense'];
+        $input = ['currency' => 'EUR', 'amount' => '12.30'];
+        self::assertSame(404, $this->writeOriginalAmount($this->foreignTx, $input)['status']);
+        $saved = $this->writeOriginalAmount($tx, $input);
+        self::assertSame(200, $saved['status'], json_encode($saved['body']));
+        self::assertSame(-12.3, $this->detail($tx)['body']['original_amount']);
+        self::assertSame('EUR', $this->detail($tx)['body']['original_currency']);
+        self::assertSame(422, $this->writeOriginalAmount($tx, ['original_amount' => 14])['status']);
+        $this->addPaymentMatch($this->supplierId, $tx, $this->addPurchase($this->supplierId, 'FP-ORIG'));
+        self::assertSame(403, $this->writeOriginalAmount($tx, [])['status']);
+        self::assertSame(-12.3, $this->detail($tx)['body']['original_amount']);
+        self::assertSame(200, $this->writeOriginalAmount($tx, [], true)['status']);
+        self::assertNull($this->detail($tx)['body']['original_amount']);
+    }
+
+    private function writeOriginalAmount(int $id, array $body, bool $full = false): array
+    {
+        $request = \MyInvoice\Security\RequestAuthorization::asBearer($this->request([])->withMethod('PUT'))
+            ->withAttribute(AuthMiddleware::ATTR_API_TOKEN, ['scope' => 'read_write', 'system_write' => $full])
+            ->withAttribute('auth.effective_role', new \MyInvoice\Security\EffectiveRole(0, 'Synthetic staff', 'staff', true, ['bank' => 2, 'bank.match' => 2]))
+            ->withParsedBody($body);
+        return $this->decode(($this->original)($request, new Psr7Response(), ['id' => $id]));
     }
 
     public function testPurchaseMatchIsOldestOwnMatchAndForeignMatchDoesNotLeak(): void

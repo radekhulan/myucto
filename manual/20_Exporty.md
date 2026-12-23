@@ -283,18 +283,19 @@ a účetnictví**, sekce **Pohoda XML export (volitelné)**:
 | **Činnost** | `<inv:activity>` | Kód činnosti | `100` |
 | **Zakázka** | `<inv:contract>` | Kód zakázky | `ZAK1` |
 | **Předkontace** | `<inv:accounting>` | Zkratka předkontace | `300` |
-| **Forma úhrady kartou online** | `<inv:paymentType>` | Název formy úhrady z číselníku Pohody pro doklady se způsobem úhrady **Kartou online** | `GoPay` |
+| **Forma úhrady pro platební bránu** | `<inv:paymentType>` | Název formy úhrady z číselníku Pohody pro doklady se způsobem úhrady **Platební brána** | `GoPay` |
 
-Všechna pole jsou volitelná a kromě **Formy úhrady kartou online** platí pro
+Všechna pole jsou volitelná a kromě **Formy úhrady pro platební bránu** platí pro
 **celý export** (všechny doklady v balíčku). Nevyplněné pole se do XML nepošle a Pohoda si po importu dosadí
 **vlastní výchozí hodnotu z uživatelského nastavení cílové instalace**. U
 předkontace to znamená, že se pronájem i služby zaúčtují jako to, co má
 instalace nastavené jako výchozí, takže kdo předkontaci nevyplní, přepisuje ji
 po importu ručně u každého dokladu.
 
-Platba na terminálu i platba **Kartou online** se do Pohody posílají jako platba
+Platba na terminálu i platba přes **Platební bránu** se do Pohody posílají jako platba
 kartou. Aby je účetní rozlišila, založte v Pohodě vlastní formu úhrady a její
-název opište do pole **Forma úhrady kartou online**.
+název opište do pole **Forma úhrady pro platební bránu**. Název zobrazovaný
+na dokladu se nastavuje zvlášť na záložce **Fakturace**.
 
 #### 20.7.3.3 Číslo zakázky
 

@@ -39,6 +39,9 @@ final class NonprofitTaxSourceRepository
 
     private ?\MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules $revisionRules = null;
 
+    /** Neutrální stornovaný pár; jedna instance i pro snímky minulých období (paměť zdrojů zrušených dávek). */
+    private ?\MyInvoice\Service\Tax\Nonprofit\Snapshot\J6ReversedPairs $reversedPairs = null;
+
     /** Pravidla, ve kterých se ověřuje aktuálnost revize ({@see \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6RevisionRules::forRevision()}). */
     public function revisionRules(?array $revision, bool $currentRead = false): string
     {
@@ -102,6 +105,11 @@ final class NonprofitTaxSourceRepository
             }
         }
         $neutral = self::neutralJointLineIds($projections, $byId, $cancelled);
+        // Zápis a jeho storno v témže období (J6ReversedPairs) jsou neutrální stejně jako pool alokace.
+        // Jen řádky podkladu: pár s původem v uzávěrce čtečka nečte.
+        $neutral += J6SourceRules::reversedPairs($rules)
+            ? array_intersect_key(($this->reversedPairs ??= new \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6ReversedPairs($this->db))
+                ->neutralLineIds($supplierId, $period, null, null, $currentRead), $byId) : [];
         $sources = $findings = $references = [];
         $accountingResult = 0;
         foreach ($ledger as $line) {
@@ -308,11 +316,18 @@ final class NonprofitTaxSourceRepository
         return array_diff_key($out, $broken);
     }
 
+    /** Účet výnosů nebo nákladů, který čtečky J6 čtou (5 a 6 bez 59; stejný filtr jako {@see ledgerRows()}). */
+    public static function taxAccount(string $code): bool
+    {
+        return (str_starts_with($code, '5') || str_starts_with($code, '6')) && !str_starts_with($code, '59');
+    }
+
     /**
      * Buňka J6 řádku: hodnoty os činnost, druh a režim a rozpad členění podle podílů (kompenzace přebírá rozpad zdroje
-     * a zrcadlo zrušení rozpad svého řádku). Dva řádky se vyrovnají, jen když se shodují v obojím.
+     * a zrcadlo zrušení rozpad svého řádku). Dva řádky se vyrovnají, jen když se shodují v obojím. SSOT i pro neutrální
+     * stornovaný pár ({@see \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6ReversedPairs}).
      */
-    private static function jointCell(array $dimensions): string
+    public static function jointCell(array $dimensions): string
     {
         $cell = [];
         foreach (['activity', 'activity_kind', 'tax_regime'] as $axis) {

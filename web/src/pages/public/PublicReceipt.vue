@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { btnFilled } from '@/components/ui/buttonStyles'
 import { ensureLocaleLoaded } from '@/i18n'
+import { invoicePaymentMethodLabel } from '@/utils/invoicePaymentMethod'
 import { publicReceiptApi, type PublicReceiptData, type PublicReceiptItem } from '@/api/publicReceipt'
 
 const { t } = useI18n()
@@ -32,8 +33,11 @@ const docLabel = computed(() => {
 const paidLabel = computed(() => {
   switch (rcpt.value?.payment_method) {
     case 'cash': return tr('publicReceipt.paid_cash')
-    case 'card':
-    case 'card_online': return tr('publicReceipt.paid_card')
+    case 'card': return tr('publicReceipt.paid_card')
+    case 'card_online':
+      return tr('publicReceipt.paid_gateway', {
+        method: invoicePaymentMethodLabel(t, 'card_online', rcpt.value.payment_gateway_name, lang.value),
+      })
     case 'offset': return tr('publicReceipt.paid_voucher')
     default: return tr('publicReceipt.paid')
   }

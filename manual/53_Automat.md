@@ -40,7 +40,7 @@ Kapitolu otevřete, když:
 Vyhraďte si několik minut.
 
 1. Otevřete `Účetnictví → Automat` a v hlavní liště zkontrolujte firmu. Spravujete-li víc firem, rozbalte nahoře **Přehled firem kanceláře** a podle počtů zvolte, kde začít; tlačítko **Přepnout** změní firmu v hlavní liště.
-2. Ukazuje-li se box **Nevyhodnocené bankovní pohyby**, klikněte na **Vyhodnotit** ([§ 53.11.4.2](#531142-ke-schvaleni)).
+2. Ukazuje-li se box **Nevyhodnocené bankovní pohyby**, klikněte na **Vytvořit návrhy** ([§ 53.11.4.2](#531142-ke-schvaleni)).
 3. Otevřete záložku **Zaúčtováno dnes**. Zkontrolujte neobvyklé částky, nové protistrany a první použití nového pravidla. Je-li výsledek špatně, postupujte podle [§ 53.6](#536-krok-za-krokem-vraceni-a-storno-zapisu).
 4. Přejděte na **Vyžaduje zásah**. Vyřešte nejprve uzavřená období, duplicity a chybějící doklady, protože mohou blokovat další práci ([§ 53.5](#535-krok-za-krokem-vyreseni-polozky-ktera-vyzaduje-zasah)).
 5. Na záložce **Ke schválení** rozbalte návrhy, ověřte MD/D a schvalte je ([§ 53.4](#534-krok-za-krokem-schvaleni-uprava-a-zamitnuti-navrhu)).
@@ -154,7 +154,7 @@ Bankovní poplatky a převody mezi vlastními účty lze přepnout rychleji. Box
 ## 53.9 Krok za krokem: měsíční rutina před uzávěrkou
 
 1. V Automatu nastavte filtr **Od/Do** na uzavíraný měsíc.
-2. Je-li zobrazený box **Nevyhodnocené bankovní pohyby**, klikněte na **Vyhodnotit**, aby žádný pohyb nezůstal mimo frontu.
+2. Je-li zobrazený box **Nevyhodnocené bankovní pohyby**, klikněte na **Vytvořit návrhy**. Box vyhodnocuje otevřená a nezamčená období vybrané firmy bez ohledu na filtr **Od/Do**.
 3. Vyřešte všechny položky **Vyžaduje zásah**.
 4. Schvalte nebo zamítněte všechny návrhy **Ke schválení**.
 5. Projděte automatické zápisy s vyššími nebo neobvyklými částkami.
@@ -366,8 +366,9 @@ vytvoří účetní zápis, **Odmítnout** návrh zamítne.
 
 Pokud je návrh věcně správný, ale má chybné účty, použijte **Upravit kontaci**,
 doplňte správné účty MD/D a schvalte opravenou variantu. Automat si rozdíl mezi
-návrhem a výsledkem uloží jako učicí signál. Účty vždy zkontrolujte v kontextu
-firmy uvedené na řádku.
+návrhem a výsledkem uloží jako učicí signál. Potvrzovací hláška ukáže účty,
+které byly skutečně použity v deníku. Účty vždy zkontrolujte v kontextu firmy
+uvedené na řádku.
 
 Deterministické návrhy lze označit a schválit hromadně. Před potvrzením Automat
 zobrazí počet položek a firem i souhrn obratů MD/D po účtech a měnách. Po
@@ -387,11 +388,19 @@ položky každého pravidla. Hromadná akce je rozdělena po firmách, takže se
 různých účetních jednotek nesmísí. Vybrané návrhy lze také hromadně odmítnout;
 zvolený důvod se uloží pro další zlepšování pravidel.
 
-Box **Nevyhodnocené bankovní pohyby** nad frontou ukazuje, kolik pohybů
-v otevřeném období zatím nemá žádný návrh, a datum nejstaršího z nich. Fronta
-je proto nevidí. Tlačítko **Vyhodnotit** je projde stejně jako import výpisu:
-odpovídající pravidla vytvoří návrhy ke schválení, nic se nezaúčtuje samo.
-Pohyby, pro které se návrh nenajde, zaúčtujete tlačítkem **Zaúčtovat ručně**.
+Box **Nevyhodnocené bankovní pohyby** ukazuje počet pohybů bez návrhu v otevřených
+a nezamčených obdobích aktuální firmy a datum nejstaršího z nich. Nabízí dvě akce.
+
+- **Vytvořit návrhy** připraví návrhy ke kontrole, například u spárovaných úhrad
+  a pohybů, které odpovídají pravidlu. Účetní zápis vznikne až po schválení návrhu,
+  i když má firma zapnuté automatické účtování.
+- **Vyhodnotit a zaúčtovat…** otevře potvrzovací dialog. Po potvrzení vzniknou
+  účetní zápisy u pohybů, kterým to dovolí nastavení automatiky a kontrolní
+  podmínky, včetně spárovaných úhrad. U ostatních vhodných pohybů vznikne návrh.
+
+Po dokončení vidíte počet zaúčtovaných pohybů, nových návrhů a přeskočených
+pohybů. Rozpracované návrhy najdete v kartách **Ke schválení** a **Vyžaduje zásah**.
+Pohyby, pro které se návrh nenajde, vyřešíte přes **Zaúčtovat ručně**.
 
 #### 53.11.4.3 Vyžaduje zásah
 
@@ -484,7 +493,7 @@ Checklist nabízí tři pohledy:
 
 Řádek **Bankovní pohyby bez návrhu v otevřeném období** vede na frontu se
 zvýrazněným boxem **Nevyhodnocené bankovní pohyby**, kde je spustíte tlačítkem
-**Vyhodnotit**. Kliknutím na řádek checklistu přejdete přímo na odpovídající frontu. Zelená
+**Vytvořit návrhy**. Kliknutím na řádek checklistu přejdete přímo na odpovídající frontu. Zelená
 fajfka znamená splněnou kontrolu, nikoli automatické potvrzení účetní správnosti
 všech podkladů.
 

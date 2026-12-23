@@ -128,7 +128,8 @@ const tiles = computed(() => {
 const counts = computed(() => {
   const summary = props.summary
   if (!summary) return []
-  return (['source_row_count', 'decision_record_count', 'activity_group_count', 'funding_usage_count'] as const)
+  // Bez `decision_record_count`: sčítá řádky, činnosti i financování dohromady, takže vedle počtu řádků mátl.
+  return (['source_row_count', 'activity_group_count', 'funding_usage_count'] as const)
     .filter(key => typeof summary[key] === 'number')
     .map(key => t('nonprofitTaxJ6.summary.' + key, { count: summary[key] as number }, summary[key] as number))
 })

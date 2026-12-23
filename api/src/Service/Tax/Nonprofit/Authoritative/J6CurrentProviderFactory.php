@@ -57,6 +57,49 @@ final readonly class J6CurrentProviderFactory
     }
 
     /**
+     * Mají podklady období zjištění, které je třeba opravit? Zjištění jen podle dřívějších pravidel revize opravit nejde
+     * a Zjištění podkladů je neukáže: podle platných pravidel jsou podklady úplné, revize jen zastarala. Naopak zjištění,
+     * která dřívější pravidla neznala (nejednoznačný zápis fondu), nové potvrzení zastaví. Druhý průchod podklady jen
+     * u zastaralé revize podle dřívějších pravidel.
+     *
+     * @param J6CurrentSourceFingerprint $fingerprint otisk podkladů podle pravidel `$rules` revize
+     * @param string|null $revisionHash otisk podkladů, se kterým byla revize potvrzena
+     */
+    public function sourcesIncomplete(int $supplierId, int $periodId, J6CurrentSourceFingerprint $fingerprint, string $rules,
+        ?string $revisionHash, bool $currentRead = false): bool
+    {
+        if ($rules === J6SourceRules::LATEST || ($revisionHash !== null && hash_equals($revisionHash, $fingerprint->inputHash))) {
+            return $fingerprint->findingCount !== 0;
+        }
+        return $this->hasFindings($supplierId, $periodId, $currentRead);
+    }
+
+    /**
+     * Mají podklady období s řádky fondu zjištění k opravě? Legacy snímek o řádku fondu ví jen to, že ho neumí posoudit
+     * (`fund_*_requires_paged`), ne že je zápis nejednoznačný (`fund_entry_ambiguous`): s ním by nové potvrzení neprošlo.
+     * Rozhodnou proto stránkované podklady, které ukazuje i Zjištění podkladů; čtou se jen u snímku s řádky fondu.
+     *
+     * @param list<array{line_id:int, code:string}> $legacyFindings zjištění legacy snímku
+     */
+    public function fundSourcesIncomplete(int $supplierId, int $periodId, array $legacyFindings, bool $currentRead = false): bool
+    {
+        return count(J6SourceRules::withoutUnsupportedFund($legacyFindings)) !== count($legacyFindings)
+            && $this->hasFindings($supplierId, $periodId, $currentRead);
+    }
+
+    /** Mají podklady období podle platných pravidel zjištění, tedy ta, která ukazuje Zjištění podkladů a brání potvrzení? */
+    public function hasFindings(int $supplierId, int $periodId, bool $currentRead = false): bool
+    {
+        $after = null;
+        do {
+            $page = $this->page($supplierId, $periodId, $after, 500, $currentRead);
+            if ($page->findings !== []) return true;
+            $after = $page->nextCursor;
+        } while ($after !== null);
+        return false;
+    }
+
+    /**
      * Otisk dnešních podkladů období podle pravidel, se kterými vznikla revize (potvrzená revize se ověřuje
      * ve své verzi čtečky, jinak platí nejnovější pravidla).
      */

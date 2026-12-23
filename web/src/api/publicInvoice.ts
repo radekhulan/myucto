@@ -49,6 +49,7 @@ export interface PublicInvoiceHeader {
   due_date: string
   paid_at: string | null
   payment_method: PaymentMethod
+  payment_gateway_name?: string | null
   reverse_charge: boolean
   prices_include_vat: boolean
   note_above_items: string | null

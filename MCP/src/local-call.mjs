@@ -21,7 +21,7 @@ const FORBIDDEN_HINTS = {
   token_ip_forbidden: 'Token má nastavené omezení na IP adresy a tahle adresa mezi nimi není.',
   insufficient_scope: 'Token má rozsah jen pro čtení; zápis vyžaduje token „čtení a zápis".',
   token_endpoint_forbidden: 'Tenhle endpoint není přes API token dostupný.',
-  token_write_forbidden: 'Účetní a daňová vrstva je přes API token vždy jen ke čtení; krok dokončete v aplikaci.',
+  token_write_forbidden: 'Tento token účetní nebo daňový zápis nepovoluje. Krok dokončete v aplikaci.',
   // Modul je volitelný a pro danou firmu vypnutý — s oprávněními to nesouvisí,
   // takže obecná hláška „nemáte práva" by posílala uživatele špatným směrem.
   stock_disabled: 'Skladový a e-shopový modul není pro tuto firmu zapnutý — '

@@ -1432,7 +1432,8 @@
         "2526_purchase_approval_client_requests.sql",
         "2527_purchase_recurring_contracts.sql",
         "2528_invoice_payment_card_online.sql",
-        "2529_sales_quotes_idoklad_id.sql"
+        "2529_invoice_payment_gateway_name.sql",
+        "2530_sales_quotes_idoklad_id.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -27060,7 +27061,7 @@
                 "note_below_items": "text NULL DEFAULT NULL",
                 "payment_due_days": "int(10) unsigned NOT NULL DEFAULT 14",
                 "payment_due_unit": "enum('days','month') NULL DEFAULT NULL",
-                "payment_method": "enum('bank_transfer','card','cash','other') NOT NULL DEFAULT 'bank_transfer'",
+                "payment_method": "enum('bank_transfer','card','cash','other','card_online') NOT NULL DEFAULT 'bank_transfer'",
                 "payment_variable_symbol": "varchar(10) NULL DEFAULT NULL",
                 "prices_include_vat": "tinyint(1) NOT NULL DEFAULT 0",
                 "project_id": "bigint(20) unsigned NULL DEFAULT NULL",
@@ -31707,6 +31708,7 @@
                 "oss_return_currency": "char(3) NOT NULL DEFAULT 'EUR'",
                 "oss_valid_from": "date NULL DEFAULT NULL",
                 "oss_valid_to": "date NULL DEFAULT NULL",
+                "payment_gateway_name": "varchar(80) NULL DEFAULT NULL",
                 "payment_thanks_attach_paid_pdf": "tinyint(1) NOT NULL DEFAULT 0",
                 "payment_thanks_auto_send": "tinyint(1) NOT NULL DEFAULT 0",
                 "payment_thanks_default_checked": "tinyint(1) NOT NULL DEFAULT 0",

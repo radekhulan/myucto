@@ -123,6 +123,7 @@ final class SnapshotBuilder
             'phone'        => $row['phone'],
             'web'          => $row['web'],
             'tagline'      => $row['tagline'] ?? null,
+            'payment_gateway_name' => $row['payment_gateway_name'] ?? null,
             'commercial_register' => $row['commercial_register'] ?? null,
             'commercial_register_en' => $row['commercial_register_en'] ?? null,
         ];

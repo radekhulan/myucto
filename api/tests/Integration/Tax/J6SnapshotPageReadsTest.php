@@ -18,7 +18,7 @@ use Psr\Container\ContainerInterface;
  * Zachycení podkladů J6 čte deník po stránkách a každá stránka smí číst jen své řádky, ne celé indexy firmy:
  * jinak cena stránky roste s velikostí firmy a celé zachycení kvadraticky (50 000 řádků J6 četlo na každou stránku
  * 50 000 indexových záznamů v řádcích, členění i původu zápisů). Test projde všechny stránky dvou firem se stejnou
- * skladbou deníku (výnosy s členěním, přijetí na fond, ruční zúčtování fondu, storna celých zápisů i dvojic),
+ * skladbou deníku (výnosy s členěním, přijetí na fond, ruční zúčtování fondu, storna celých zápisů včetně neutrálního páru výnosu i storna dvojic),
  * které se liší jen velikostí, a porovná záznamy přečtené z indexů (Handler_read_key, _next, _prev, _first, _last)
  * na jeden řádek podkladu v průměru i na nejdražší stránce. Čtení dočasných tabulek (Handler_read_rnd*) se nepočítá:
  * záleží na tom, jak optimalizátor zrovna materializuje výrazy WITH, a při souběžné zátěži databázového serveru
@@ -42,6 +42,8 @@ final class J6SnapshotPageReadsTest extends TestCase
     private const DENSE_REVERSALS = 260;
     /** Storna dvojic jiné firmy: dotaz, který je čte všechna, zdraží stránku i malé firmě. */
     private const FOREIGN_PAIR_REVERSALS = 3000;
+    /** Storna celých zápisů další firmy v každém ze dvou let: dotaz na stornované páry nesmí procházet cizí storna. */
+    private const FOREIGN_REVERSALS = 1500;
 
     private ContainerInterface $container;
     private PDO $pdo;
@@ -65,6 +67,7 @@ final class J6SnapshotPageReadsTest extends TestCase
         [$smallAverage, $smallPage] = $this->readsPerLine(...$small);
         $large = $this->nonprofitWithLedger(self::LARGE);
         $this->pairReversalsOfAnotherCompany(self::FOREIGN_PAIR_REVERSALS);
+        $this->reversalsOfAnotherCompany(self::FOREIGN_REVERSALS);
         [$againAverage, $againPage] = $this->readsPerLine(...$small);
         [$largeAverage, $largePage] = $this->readsPerLine(...$large);
         $other = 'Stránka podkladů malé firmy čte na řádek %s %.1f záznamů a po založení dalších firem %.1f: některý dotaz stránky čte záznamy všech firem.';
@@ -79,9 +82,10 @@ final class J6SnapshotPageReadsTest extends TestCase
      * Projde všechny stránky zachycení (current read jako openCurrent) a ověří spárování storen z minulého období.
      *
      * @param array<int,int> $priorReversals řádek 648 storna z minulého období => řádek 648 stornovaného originálu
+     * @param int $revenueRows řádky výnosů 602 v podkladech (stornovaný pár výnosu nevstupuje)
      * @return array{float,float} přečtené záznamy na řádek podkladu v průměru a na nejdražší stránce
      */
-    private function readsPerLine(int $supplier, int $period, int $lines, array $priorReversals): array
+    private function readsPerLine(int $supplier, int $period, int $lines, array $priorReversals, int $revenueRows): array
     {
         $paired = [];
         $reader = $this->container->get(NonprofitTaxSnapshotBatchReader::class);
@@ -89,6 +93,7 @@ final class J6SnapshotPageReadsTest extends TestCase
         $worst = 0.0;
         $scanned = 0;
         $releases = 0;
+        $revenues = 0;
         $cursor = null;
         do {
             $before = $this->handlerReads();
@@ -98,6 +103,7 @@ final class J6SnapshotPageReadsTest extends TestCase
             $worst = max($worst, $reads / max(1, $page->scannedCount));
             $scanned += $page->scannedCount;
             foreach ($page->rows as $row) {
+                if ($row['account_code'] === '602') ++$revenues;
                 if (!isset($row['fund_release'])) continue;
                 ++$releases;
                 if ($row['fund_release']['prior_period_reversal'] ?? false) $paired[$row['line_id']] = $row['fund_release']['reversed_line_id'] ?? null;
@@ -105,6 +111,7 @@ final class J6SnapshotPageReadsTest extends TestCase
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
         self::assertSame($lines, $scanned, 'Zachycení prošlo všechny řádky období.');
+        self::assertSame($revenueRows, $revenues, 'Stornovaný pár výnosu do podkladu nevstupuje.');
         self::assertGreaterThanOrEqual(3 * self::DENSE_REVERSALS, $releases, 'Zúčtování fondu i jejich storna jsou vazbou čerpání podkladu.');
         ksort($paired);
         ksort($priorReversals);
@@ -125,9 +132,11 @@ final class J6SnapshotPageReadsTest extends TestCase
      * Firma rámce 504 s $revenues výnosovými zápisy (602 s členěním), desetinou přijetí na fond (221/911) a desetinou
      * ručních zúčtování fondu (911/648 s členěním), 2 % z nich stornovanými celým zápisem a 1 % zúčtování stornem dvojice;
      * navíc blok DENSE_REVERSALS zúčtování z prosince stornovaných posledního dne roku a blok DENSE_REVERSALS zúčtování
-     * z minulého období stornovaných na začátku roku.
+     * z minulého období stornovaných na začátku roku. V následujícím období je polovina $revenues výnosů, všechny
+     * stornované: podklady období nesmějí číst storna let po něm.
      *
-     * @return array{int,int,int,array<int,int>} firma, období, počet řádků deníku v období, storna z minulého období
+     * @return array{int,int,int,array<int,int>,int} firma, období, počet řádků deníku v období, storna z minulého období,
+     *         počet řádků výnosů v podkladech
      */
     private function nonprofitWithLedger(int $revenues): array
     {
@@ -136,6 +145,7 @@ final class J6SnapshotPageReadsTest extends TestCase
         $this->pdo->prepare("UPDATE supplier SET accounting_mode='double_entry' WHERE id=?")->execute([$supplier]);
         $prior = $this->container->get(AccountingPeriodRepository::class)->create($supplier, 2024, '2024-01-01', '2024-12-31');
         $period = $this->container->get(AccountingPeriodRepository::class)->create($supplier, 2025, '2025-01-01', '2025-12-31');
+        $next = $this->container->get(AccountingPeriodRepository::class)->create($supplier, 2026, '2026-01-01', '2026-12-31');
         $this->pdo->prepare("INSERT INTO supplier_accounting_frameworks(supplier_id,effective_from,accounting_framework) VALUES(?,'2025-01-01','cz_504')")
             ->execute([$supplier]);
         $axes = $this->container->get(SystemDimensionCatalog::class)->ensureForFramework($supplier, '2025-01-01');
@@ -156,13 +166,16 @@ final class J6SnapshotPageReadsTest extends TestCase
         $mirror = static fn (array $lines): array => array_map(static fn (array $l): array => [$l[0], $l[1] === 'debit' ? 'credit' : 'debit', $l[2], $l[3], $l[4]], $lines);
         $fund = intdiv($revenues, 10);
 
-        $this->post($supplier, $period, $values, array_map(static fn (int $i): array => [$date($i),
-            [[$account['602'], 'credit', '100.00', null, true], [$account['221'], 'debit', '100.00', null, false]]], range(0, $revenues - 1)));
+        $revenueLines = [[$account['602'], 'credit', '100.00', null, true], [$account['221'], 'debit', '100.00', null, false]];
+        $revenueEntries = $this->post($supplier, $period, $values, array_map(static fn (int $i): array => [$date($i), $revenueLines], range(0, $revenues - 1)));
         $receipts = $this->post($supplier, $period, $values, array_map(static fn (int $i): array => [$date($i * 7), $receiptLines], range(0, $fund - 1)));
         $releases = $this->post($supplier, $period, $values, array_map(static fn (int $i): array => [$date($i * 11), $releaseLines], range(0, $fund - 1)));
         // Storna celých zápisů ke dni originálu, aby padla na stránky v průběhu roku (zrcadlo řádků se stejným pořadím,
         // odkaz reversed_by na stornovaný zápis).
         $reversed = [];
+        // 2 % výnosů stornovaných celým zápisem: neutrální stornovaný pár (J6ReversedPairs), zrcadlo nese stejné členění.
+        foreach ($revenueEntries as $k => $entry) if ($k % 50 === 2) $reversed[$entry] = [$date($k), $revenueLines];
+        $revenuePairs = count(array_filter(array_keys($revenueEntries), static fn (int $k): bool => $k % 50 === 2));
         foreach ($receipts as $k => $entry) if ($k % 50 === 0) $reversed[$entry] = [$date($k * 7), $receiptLines];
         foreach ($releases as $k => $entry) if ($k % 50 === 1) $reversed[$entry] = [$date($k * 11), $releaseLines];
         $dense = $this->post($supplier, $period, $values, array_fill(0, self::DENSE_REVERSALS, ['2025-12-30', $releaseLines]));
@@ -172,12 +185,18 @@ final class J6SnapshotPageReadsTest extends TestCase
         $reversals = $this->post($supplier, $period, $values, array_map(static fn (array $spec): array => [$spec[0], $mirror($spec[1])], array_values($reversed)));
         $link = $this->pdo->prepare('UPDATE journal_entries SET reversed_by=? WHERE supplier_id=? AND id=?');
         foreach (array_keys($reversed) as $k => $original) $link->execute([$reversals[$k], $supplier, $original]);
+        $this->reversedEntries($supplier, $next, $values, 2026, intdiv($revenues, 2), $revenueLines);
+        // 2 % výnosů jako jednoduchý zápis stornovaný opravou dvojice: také neutrální, řádky obou zápisů čte J6ReversedPairs.
+        $pairLines = array_map(static fn (array $l): array => [$l[0], $l[1], $l[2], 1, $l[4]], $revenueLines);
+        $numbered = $this->post($supplier, $period, $values, array_map(static fn (int $i): array => [$date($i * 50), $pairLines], range(0, intdiv($revenues, 50) - 1)));
+        $fixes = $this->post($supplier, $period, $values, array_map(static fn (int $i): array => [$date($i * 50), $mirror($pairLines)], range(0, intdiv($revenues, 50) - 1)));
         // Storna dvojic zúčtování (opravný zápis se zrcadlem dvojice 1).
         $pairs = array_filter($releases, static fn (int $k): bool => $k % 100 === 3, ARRAY_FILTER_USE_KEY);
         $corrections = $this->post($supplier, $period, $values, array_map(static fn (int $k): array => [$date($k * 11), $mirror($releaseLines)], array_keys($pairs)));
         $pairs = array_values($pairs);
         $pair = $this->pdo->prepare('INSERT INTO journal_pair_reversals(supplier_id,entry_id,pair_no,reversal_entry_id,reversal_pair_no) VALUES(?,?,1,?,1)');
         foreach ($pairs as $k => $original) $pair->execute([$supplier, $original, $corrections[$k]]);
+        foreach ($numbered as $k => $original) $pair->execute([$supplier, $original, $fixes[$k]]);
 
         $count = $this->pdo->prepare('SELECT COUNT(*) FROM journal_entry_lines l JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
             WHERE l.supplier_id=? AND e.period_id=?');
@@ -189,7 +208,37 @@ final class J6SnapshotPageReadsTest extends TestCase
         $paired->execute([$supplier, $prior]);
         $priorReversals = array_map('intval', $paired->fetchAll(PDO::FETCH_KEY_PAIR));
         self::assertCount(self::DENSE_REVERSALS, $priorReversals);
-        return [$supplier, $period, (int) $count->fetchColumn(), $priorReversals];
+        // Řádky výnosů v podkladech: originály bez stornovaných (pár je neutrální, zrcadla nevstupují).
+        return [$supplier, $period, (int) $count->fetchColumn(), $priorReversals, $revenues - $revenuePairs];
+    }
+
+    /** Jiná firma s $count výnosy stornovanými celým zápisem v měřeném i následujícím roce. */
+    private function reversalsOfAnotherCompany(int $count): void
+    {
+        $seed = (int) $this->pdo->query('SELECT id FROM supplier ORDER BY id LIMIT 1')->fetchColumn();
+        $supplier = $this->createIsolatedSupplier($this->pdo, $seed);
+        $account = [];
+        foreach (['221' => 'asset', '602' => 'revenue'] as $code => $type) {
+            $this->pdo->prepare('INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES(?,?,?,?)')
+                ->execute([$supplier, (string) $code, 'Syntetický účet ' . $code, $type]);
+            $account[$code] = (int) $this->pdo->lastInsertId();
+        }
+        foreach ([2025, 2026] as $year) {
+            $period = $this->container->get(AccountingPeriodRepository::class)->create($supplier, $year, $year . '-01-01', $year . '-12-31');
+            $this->reversedEntries($supplier, $period, [], $year, $count,
+                [[$account['602'], 'credit', '100.00', null, false], [$account['221'], 'debit', '100.00', null, false]]);
+        }
+    }
+
+    /** $count zápisů rozložených do roku, každý stornovaný celým zápisem týž den. */
+    private function reversedEntries(int $supplier, int $period, array $values, int $year, int $count, array $lines): void
+    {
+        $date = static fn (int $i): string => (new \DateTimeImmutable($year . '-01-01'))->modify('+' . ($i % 340) . ' days')->format('Y-m-d');
+        $mirror = array_map(static fn (array $l): array => [$l[0], $l[1] === 'debit' ? 'credit' : 'debit', $l[2], $l[3], $l[4]], $lines);
+        $originals = $this->post($supplier, $period, $values, array_map(static fn (int $i): array => [$date($i), $lines], range(0, $count - 1)));
+        $reversals = $this->post($supplier, $period, $values, array_map(static fn (int $i): array => [$date($i), $mirror], range(0, $count - 1)));
+        $link = $this->pdo->prepare('UPDATE journal_entries SET reversed_by=? WHERE supplier_id=? AND id=?');
+        foreach ($originals as $k => $original) $link->execute([$reversals[$k], $supplier, $original]);
     }
 
     /** Jiná firma s $count zúčtováními fondu stornovanými stornem dvojice. */

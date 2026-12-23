@@ -33,10 +33,10 @@ final class IdokladQuoteImportTest extends StockTestCase
         return [
             'Id' => $id, 'DocumentNumber' => $number, 'PartnerId' => self::PARTNER,
             'DateOfIssue' => '2026-03-05T00:00:00', 'DateOfExpiration' => '2026-04-05T00:00:00',
-            'PurchaserSentStatus' => $sent, 'State' => 3, 'Description' => 'Syntetická nabídka', 'Note' => 'Poznámka k nabídce',
+            'PurchaserSentStatus' => $sent, 'State' => 0, 'Description' => 'Syntetická nabídka', 'Note' => 'Poznámka k nabídce',
             'Items' => [
                 ['Name' => 'Položka A', 'Amount' => 2.0, 'Unit' => 'ks', 'VatRate' => 21.0,
-                 'Prices' => ['TotalWithoutVat' => 1000.0, 'TotalWithVat' => 1210.0]],
+                 'Prices' => ['TotalWithoutVat' => 1000.0, 'TotalVat' => 210.0, 'TotalWithVat' => 1210.0]],
             ],
         ];
     }
@@ -103,5 +103,96 @@ final class IdokladQuoteImportTest extends StockTestCase
         $count = $this->db->pdo()->prepare('SELECT COUNT(*) FROM sales_quotes WHERE supplier_id = ?');
         $count->execute([$sid]);
         self::assertSame(0, (int) $count->fetchColumn());
+    }
+
+    /** @return array<string,mixed> běžná nabídka, jakou zakládá formulář */
+    private function ownQuote(int $sid, int $clientId): array
+    {
+        return [
+            'title' => 'Vlastní nabídka', 'client_id' => $clientId, 'currency_id' => $this->currencyIdFor($sid),
+            'valid_until' => '2099-01-31', 'language' => 'cs',
+            'sections' => [['title' => 'Cena', 'kind' => 'required', 'markdown' => 'Text', 'items' => [
+                ['kind' => 'work', 'description' => 'Práce', 'quantity' => 1, 'unit' => 'ks', 'unit_price' => 100, 'vat_rate' => 0],
+            ]]],
+        ];
+    }
+
+    public function testImportedSeriesNumberIsSkippedByNewQuotesIncludingConcurrentOnes(): void
+    {
+        $sid = $this->prepareSupplier();
+        $year = date('Y');
+        $this->importOne($sid, $this->order(9010, "NAB-{$year}-0001", 0));
+        $this->importOne($sid, $this->order(9011, "NAB-{$year}-0002", 0));
+        $clientId = (int) $this->db->pdo()->query("SELECT id FROM clients WHERE supplier_id = {$sid} AND idoklad_id = " . self::PARTNER)->fetchColumn();
+        $payload = (string) json_encode($this->ownQuote($sid, $clientId));
+
+        $startAt = (string) (microtime(true) + 3);
+        $workers = [];
+        foreach ([1, 2] as $ignored) {
+            $workers[] = [proc_open(
+                [PHP_BINARY, dirname(__DIR__, 2) . '/Support/quote-create-worker.php', (string) $sid, (string) $this->userId, $payload, $startAt],
+                [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                $pipes,
+            ), $pipes];
+        }
+        $numbers = [];
+        foreach ($workers as [$process, $pipes]) {
+            $output = stream_get_contents($pipes[1]);
+            $errors = stream_get_contents($pipes[2]);
+            self::assertSame(0, proc_close($process), $output . $errors);
+            $numbers[] = trim((string) $output);
+        }
+        sort($numbers);
+
+        self::assertSame(["NAB-{$year}-0003", "NAB-{$year}-0004"], $numbers);
+    }
+
+    public function testHistoricVatIsKeptWhenSupplierIsNoLongerVatPayer(): void
+    {
+        $sid = $this->prepareSupplier();
+        $this->db->pdo()->prepare('UPDATE supplier SET is_vat_payer = 0 WHERE id = ?')->execute([$sid]);
+
+        $id = $this->importOne($sid, $this->order(9012, 'CN12', 0));
+
+        $row = $this->db->pdo()->query("SELECT total_without_vat, total_with_vat FROM sales_quotes WHERE id = {$id}")->fetch(\PDO::FETCH_ASSOC);
+        self::assertSame(['total_without_vat' => '1000.00', 'total_with_vat' => '1210.00'], $row);
+    }
+
+    public function testNonPayerQuoteGetsNoVatAfterSupplierBecomesPayer(): void
+    {
+        $sid = $this->prepareSupplier();
+        $order = $this->order(9013, 'CN13', 0);
+        $order['Items'] = [['Name' => 'Položka', 'Amount' => 1.0, 'VatRate' => 0.0,
+            'Prices' => ['TotalWithoutVat' => 1000.0, 'TotalWithVat' => 1000.0]]];
+
+        $id = $this->importOne($sid, $order);
+
+        $row = $this->db->pdo()->query("SELECT total_without_vat, total_with_vat FROM sales_quotes WHERE id = {$id}")->fetch(\PDO::FETCH_ASSOC);
+        self::assertSame(['total_without_vat' => '1000.00', 'total_with_vat' => '1000.00'], $row);
+    }
+
+    public function testMismatchedSourceTotalsAreRejectedWithoutQuote(): void
+    {
+        $sid = $this->prepareSupplier();
+        $order = $this->order(9014, 'CN14', 0);
+        $order['Items'][0]['Prices']['TotalWithVat'] = 1500.0;
+
+        try {
+            $this->importOne($sid, $order);
+            self::fail('Nesouhlasící částky musí skončit chybou.');
+        } catch (\RuntimeException | \MyInvoice\Service\SalesQuote\QuoteException $e) {
+            self::assertStringContainsString('nesouhlasí', $e->getMessage());
+        }
+        self::assertSame(0, (int) $this->db->pdo()->query("SELECT COUNT(*) FROM sales_quotes WHERE supplier_id = {$sid}")->fetchColumn());
+    }
+
+    public function testStatusFollowsIdokladState(): void
+    {
+        $status = static fn (int $state, int $sent): array => IdokladImportService::idokladQuoteStatus(['State' => $state, 'PurchaserSentStatus' => $sent]);
+
+        self::assertSame(['draft', false], $status(0, 0));
+        self::assertSame(['sent', true], $status(0, 1));
+        self::assertSame(['accepted', false], $status(3, 1));
+        self::assertSame(['declined', false], $status(4, 0));
     }
 }

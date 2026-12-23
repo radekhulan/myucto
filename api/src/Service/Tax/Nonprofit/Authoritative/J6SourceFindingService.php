@@ -39,12 +39,14 @@ final readonly class J6SourceFindingService
         $groups = [];
         $lineCount = 0;
         $fingerprint = $this->current->fingerprint($supplierId, $periodId, false,
-            static function (array $rows, array $findings) use (&$groups, &$lineCount): void {
+            function (array $rows, array $findings) use ($supplierId, &$groups, &$lineCount): void {
                 if ($findings === []) return;
-                $accounts = array_column($rows, null, 'line_id');
+                $accounts = array_column([...$rows, ...$this->entryLines($supplierId, $rows, $findings)], null, 'line_id');
                 $lines = [];
                 foreach ($findings as $finding) {
-                    $row = $accounts[$finding['line_id']];
+                    // Zápis odúčtovaný v jiném okně během průchodu: stejně jako v seznamu řádků se vynechá.
+                    $row = $accounts[$finding['line_id']] ?? null;
+                    if ($row === null) continue;
                     $key = $row['account_code'] . "\0" . $finding['code'];
                     $groups[$key] ??= ['account_id' => $row['account_id'], 'account_code' => $row['account_code'],
                         'account_name' => null, 'code' => $finding['code'], 'line_count' => 0];
@@ -81,7 +83,14 @@ final readonly class J6SourceFindingService
             $codes = [];
             foreach ($page->findings as $finding) $codes[$finding['line_id']][] = $finding['code'];
             $last = null;
-            foreach ($page->rows as $row) {
+            $rows = $page->rows;
+            $extra = $this->entryLines($supplierId, $rows, $page->findings);
+            if ($extra !== []) {
+                // Pořadí podkladů (datum, zápis, řádek) je i pořadí kurzoru.
+                $rows = [...$rows, ...$extra];
+                usort($rows, static fn (array $a, array $b): int => [$a['date'], $a['entry_id'], $a['line_id']] <=> [$b['date'], $b['entry_id'], $b['line_id']]);
+            }
+            foreach ($rows as $row) {
                 $lineCodes = $codes[$row['line_id']] ?? [];
                 if ($lineCodes === [] || ($code !== null && !in_array($code, $lineCodes, true))
                     || ($account !== null && $row['account_code'] !== $account)) continue;
@@ -105,6 +114,31 @@ final readonly class J6SourceFindingService
         } while ($cursor !== null && $scanned < self::SCAN_BUDGET);
         if (count($out) < $limit) $next = $cursor;
         return ['rows' => $this->withEntries($supplierId, $out), 'next_cursor' => $next?->toArray()];
+    }
+
+    /**
+     * Řádky deníku se zjištěním, které podklad mezi svými řádky nemá: nejednoznačný složený zápis fondu
+     * (`fund_entry_ambiguous`) se nehádá ani jako přijetí, ani jako úbytek, uživatel ho ale musí najít a opravit.
+     * Částka má znaménko jako u řádků fondu (kredit kladně).
+     *
+     * @param list<array<string,mixed>> $rows
+     * @param list<array{line_id:int, code:string}> $findings
+     * @return list<array<string,mixed>>
+     */
+    private function entryLines(int $supplierId, array $rows, array $findings): array
+    {
+        $ids = array_values(array_diff(array_unique(array_column($findings, 'line_id')), array_column($rows, 'line_id')));
+        if ($ids === []) return [];
+        $stmt = $this->db->pdo()->prepare('SELECT l.id, l.entry_id, l.line_no, l.account_id, a.account_code, e.entry_date, l.side, l.signed_amount AS amount
+            FROM journal_entry_lines l
+            JOIN journal_entries e ON e.supplier_id=l.supplier_id AND e.id=l.entry_id
+            JOIN chart_of_accounts a ON a.supplier_id=l.supplier_id AND a.id=l.account_id
+            WHERE l.supplier_id=? AND l.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+        $stmt->execute([$supplierId, ...$ids]);
+        return array_map(static fn (array $line): array => ['line_id' => (int) $line['id'], 'entry_id' => (int) $line['entry_id'],
+            'line_no' => (int) $line['line_no'], 'account_id' => (int) $line['account_id'], 'account_code' => (string) $line['account_code'],
+            'date' => (string) $line['entry_date'], 'kind' => 'fund',
+            'amount_cents' => (int) round((float) $line['amount'] * 100) * ($line['side'] === 'credit' ? 1 : -1)], $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
     /** @param list<int> $ids @return array<int,string> */

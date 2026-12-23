@@ -49,6 +49,21 @@ describe('public receipt', () => {
     }
   })
 
+  it('uses the gateway from the receipt in its document language', async () => {
+    const data = receipt(false, null)
+    api.get.mockResolvedValue({
+      ...data,
+      receipt: { ...data.receipt, language: 'en', payment_method: 'card_online', payment_gateway_name: 'Comgate' },
+    })
+    const wrapper = mount(PublicReceipt, { global: { plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs, en } })] } })
+    await flushPromises()
+    try {
+      expect(wrapper.text()).toContain('Paid · Payment gateway (Comgate)')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('without POK says the sale awaits confirmation and has no playground label in production', async () => {
     api.get.mockResolvedValue(receipt(false, null))
     const wrapper = mount(PublicReceipt, { global: { plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs, en } })] } })

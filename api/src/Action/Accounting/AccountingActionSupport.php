@@ -11,6 +11,7 @@ use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\Accounting\Cash\CashException;
 use MyInvoice\Service\Accounting\Closing\ClosingException;
+use MyInvoice\Service\Accounting\Dimension\DimensionException;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Accounting\UnbalancedEntryException;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -119,8 +120,8 @@ trait AccountingActionSupport
     }
 
     /**
-     * Mapuje účetní výjimky na Json::error. UnbalancedEntry i PostingException jsou
-     * validační (422 default), s výjimkou 404 (neexistující doklad/zápis).
+     * Mapuje účetní výjimky na Json::error. UnbalancedEntry, PostingException i DimensionException
+     * (dimenze zapsaného dokladu se nedají promítnout do deníku) jsou validační (422 default), s výjimkou 404 (neexistující doklad/zápis).
      */
     protected function mapPostingError(Response $response, \Throwable $e): Response
     {
@@ -130,7 +131,7 @@ trait AccountingActionSupport
                 'credit' => $e->creditCents / 100,
             ]);
         }
-        if ($e instanceof PostingException) {
+        if ($e instanceof PostingException || $e instanceof DimensionException) {
             // `context` je strojová příloha chyby (viz docblock PostingException) —
             // rozhraní z ní staví proklik na místo nápravy (např. `fiscal_year`
             // u `no_accounting_period` → Uzávěrka s tím rokem). Doteď se zahazovala,

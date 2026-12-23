@@ -24,6 +24,7 @@ final class EmailTemplatePreviewData
             'message' => 'Dobrý den, v příloze posíláme ukázkovou nabídku.',
             'client_name' => 'Ukázkový odběratel', 'amount_to_pay' => 1210, 'paid_amount' => 1210,
             'days_overdue' => 7, 'payment_varsymbol' => '20260001', 'payment_method' => 'bank_transfer',
+            'payment_gateway_name' => null,
             'paid_at' => '2026-01-20', 'amount_paid' => 1210, 'is_proforma' => false, 'public_url' => 'https://preview.example.test/invoice/demo',
             'is_paid' => false, 'is_test' => false, 'is_reminder' => false, 'accent_soft' => '#F1EEF8', 'accent' => '#3B2D83',
             'approval_url' => 'https://preview.example.test/approve/synthetic-token',

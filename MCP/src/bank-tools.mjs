@@ -2,12 +2,11 @@
  * Bankovní pohyby: přehled, detail, kandidáti párování, ruční párování a jeho zrušení,
  * ignorování pohybu a vyřízení návrhů párování.
  *
- * ÚČETNÍ DENÍK ZŮSTÁVÁ JEN KE ČTENÍ. Párování tokenem server nezaúčtuje: odpověď nese
+ * Párování běžným tokenem server nezaúčtuje: odpověď nese
  * `posting: {action: "deferred", reason: "api_token"}` a pohyb zaúčtuje uživatel
  * v aplikaci nebo plánovaný přepočet fronty automatiky podle politiky firmy
  * (`BankPostingService::deferMatchedPosting`). Pohyb, který už má zápis v deníku,
- * token nepřepáruje ani neodpáruje (403 `token_write_forbidden`). Zaúčtování
- * (`post`), jeho zrušení (`unpost`), smazání výpisu a AI kontace v katalogu nejsou.
+ * běžný token nepřepáruje ani neodpáruje (403 `token_write_forbidden`).
  */
 import { CONFIRM, confirmed, requireConfirm, seg } from './tool-shared.mjs';
 import {
@@ -17,10 +16,11 @@ import {
 const MATCH_STATUS = str('Stav párování: unmatched = nespárovaný, auto_exact / auto_partial = spárovaný automaticky, '
   + 'manual = spárovaný ručně, ignored = ignorovaný.', { enum: ['unmatched', 'auto_exact', 'auto_partial', 'manual', 'ignored'] });
 
-const DEFERRED_POSTING = 'Spárování přes MCP do účetního deníku NEZAPISUJE: odpověď vrátí '
+const DEFERRED_POSTING = 'U běžného tokenu se účetní zápis odkládá: odpověď vrátí '
   + '`posting.action = "deferred"` a pohyb zaúčtuje uživatel v aplikaci (Automat, K zaúčtování) nebo ranní '
-  + 'přepočet fronty podle politiky automatického účtování firmy. Pohyb, který už má zápis v deníku, '
-  + 'nástroj nepřepáruje ani neodpáruje (chyba token_write_forbidden, změnu udělá účetní v aplikaci).';
+  + 'přepočet fronty podle politiky automatického účtování firmy. U tokenu s plným zápisem může párování '
+  + 'navazovat na zaúčtování podle politiky firmy. Pohyb, který už má zápis v deníku, běžný token nepřepáruje '
+  + 'ani neodpáruje (chyba token_write_forbidden).';
 
 const DOCUMENT_TARGET = {
   invoice_id: id('ID vystavené faktury.'),

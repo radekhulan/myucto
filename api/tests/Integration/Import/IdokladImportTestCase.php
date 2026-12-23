@@ -79,6 +79,9 @@ abstract class IdokladImportTestCase extends StockTestCase
             'include_issued' => false,
             'include_received' => false,
             'include_receipts' => false,
+            'include_proformas' => false,
+            'include_sales_receipts' => false,
+            'include_quotes' => false,
         ], $this->userId);
         $this->container->get(IdokladImportService::class)->run($jobId);
 

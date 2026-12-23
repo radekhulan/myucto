@@ -12,7 +12,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { cs, i18nMessages } from '../../../../tests/locales'
+import { cs, en, i18nMessages } from '../../../../tests/locales'
 import { buildPreviewStatus, stopPreview } from '@/api/instancePreview'
 
 const PAY_URL = 'https://myucto.cz/platba?t=abc123'
@@ -43,7 +43,7 @@ vi.mock('@/api/license', async (importOriginal) => {
 
 const Hosting = (await import('../Hosting.vue')).default
 
-async function mountHosting(path = '/hosting') {
+async function mountHosting(path = '/hosting', locale: 'cs' | 'en' = 'cs') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -54,7 +54,7 @@ async function mountHosting(path = '/hosting') {
   await router.push(path)
   await router.isReady()
 
-  const i18n = createI18n({ legacy: false, locale: 'cs', messages: { cs: i18nMessages.cs } })
+  const i18n = createI18n({ legacy: false, locale, messages: i18nMessages })
   const wrapper = mount(Hosting, { global: { plugins: [router, i18n, createPinia()] } })
   await flushPromises()
 
@@ -308,4 +308,30 @@ describe('Hosting — neúspěšná kontrola licence', () => {
 
     expect(wrapper.find('[data-hosting-check-failed]').exists()).toBe(false)
   })
+})
+
+it.each([
+  { locale: 'cs', label: 'Jednorázové roční předplatné', date: '22. 12. 2027', method: 'převodem nebo QR kódem přes GoPay' },
+  { locale: 'en', label: 'One-time annual subscription', date: '12/22/2027', method: 'bank transfer or QR code through GoPay' },
+] as const)('Hosting ukáže jednorázové roční předplatné, datum a další úhradu ($locale)', async ({ locale, label, date, method }) => {
+  mocks.status.mockResolvedValue({
+    ...previewStatus('manual_key'),
+    subscription: {
+      state: 'cancelled',
+      period: 'year',
+      one_time_annual: true,
+      auto_renew: false,
+      next_charge_at: null,
+      cancelled_at: null,
+      valid_until: new Date(2027, 11, 22, 12).getTime() / 1000,
+    },
+  })
+
+  const wrapper = await mountHosting('/hosting', locale)
+
+  const billing = wrapper.get('[data-hosting-row="billing"]').text()
+  expect(billing).toContain(label)
+  expect(billing).toContain(date)
+  expect(billing).toContain(method)
+  expect(billing).not.toContain((locale === 'cs' ? cs : en).license.renewal_off)
 })

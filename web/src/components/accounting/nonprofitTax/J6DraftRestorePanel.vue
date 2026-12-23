@@ -16,7 +16,9 @@ import { j6FieldLabel, j6MethodLabel } from '@/utils/nonprofitTaxRestore'
  * zneplatní zastaralý koncept nebo obnoví stav profilu; během požadavku hlásí busy.
  */
 const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; body: () => J6DraftOpenRequest; disabled: boolean }>()
-const emit = defineEmits<{ restored: [envelope: J6DraftEnvelope]; close: []; failed: [error: unknown]; busy: [busy: boolean] }>()
+const emit = defineEmits<{ restored: [envelope: J6DraftEnvelope]; close: []; failed: [error: unknown]; busy: [busy: boolean]
+  /** Běží zápis obnovy: plocha zatím nenačte přehled, odpojený panel by výsledek ani chybu nepředal. */
+  writing: [value: boolean] }>()
 const { t, te, locale } = useI18n()
 const toast = useToast()
 
@@ -32,6 +34,12 @@ const loading = ref(false)
 /** Obnova čeká na potvrzení v dialogu. */
 const asking = ref(false)
 let ticket = 0
+let writing = false
+function setWriting(value: boolean) {
+  if (writing === value) return
+  writing = value
+  emit('writing', value)
+}
 
 const visible = computed(() => CLASSES.filter(kind => (preview.value?.counts[kind] ?? 0) > 0))
 const proposalCount = computed(() => preview.value?.counts.proposals ?? 0)
@@ -40,12 +48,13 @@ const bodyKey = computed(() => {
   try { return JSON.stringify(props.body()) } catch { return '' }
 })
 
-watch(() => props.draft.id + ':' + props.draft.revision_no + ':' + bodyKey.value, () => { reset() })
+watch(() => props.draft.id + ':' + props.draft.revision_no + ':' + bodyKey.value, () => { if (!writing) reset() })
 watch(loading, value => emit('busy', value))
 // Pracovní plocha panel odpojí i uprostřed náhledu (nové načtení přehledu); bez ohlášení by zůstala zablokovaná.
 onBeforeUnmount(() => {
   ++ticket
   if (loading.value) emit('busy', false)
+  setWriting(false)
 })
 
 function reset() {
@@ -124,11 +133,16 @@ async function confirmRestore() {
   const plan = preview.value
   if (!plan || props.disabled || loading.value) return
   // Neúspěšná obnova starý náhled zneplatní (plán se změnil nebo koncept už je jiný).
+  setWriting(true)
   await run(() => nonprofitTaxJ6Api.restore(props.supplierId, props.periodId, props.draft.id,
     { expected_revision: props.draft.revision_no, plan_hash: plan.plan_hash, ...props.body() }), (envelope) => {
+    setWriting(false)
     toast.success(t('nonprofitTaxJ6.restore.done'))
     emit('restored', envelope)
-  }, () => { preview.value = null })
+  }, () => {
+    setWriting(false)
+    preview.value = null
+  })
   asking.value = false
 }
 </script>

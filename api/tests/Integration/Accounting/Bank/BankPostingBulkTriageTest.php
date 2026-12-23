@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\Accounting\Bank;
 
 use MyInvoice\Action\Accounting\Bank\BankPostingSuggestionAction;
+use MyInvoice\Tests\Support\AnalyticAccountFixture;
 use PHPUnit\Framework\Attributes\Group;
 
 #[Group('integration')]
 final class BankPostingBulkTriageTest extends BankPostingTestCase
 {
+    use AnalyticAccountFixture;
+
     private BankPostingSuggestionAction $action;
 
     protected function setUp(): void
@@ -81,6 +84,27 @@ final class BankPostingBulkTriageTest extends BankPostingTestCase
         self::assertCount(2, $undone['body']['reversal_entry_ids']);
         self::assertNull($this->journal->findBySource($this->supplierId, 'bank', $firstTx));
         self::assertNull($this->journal->findBySource($this->supplierId, 'bank', $secondTx));
+    }
+
+    public function testApproveReturnsActualPostedAccountCodesAfterAnOverride(): void
+    {
+        $this->seedAnalyticAccounts($this->db->pdo(), $this->supplierId, '336.200');
+        $tx = $this->transaction($this->statement(), -184.00);
+        $suggestionId = $this->suggestionForSupplier($this->supplierId, $tx, 184.00, '336');
+        $approved = $this->callAction(
+            $this->action,
+            'approve',
+            'POST',
+            'accountant',
+            ['debit_account_code' => '336.200', 'credit_account_code' => '221'],
+            ['id' => (string) $suggestionId],
+        );
+
+        self::assertSame(200, $approved['status']);
+        self::assertSame(['336.200'], $approved['body']['debit_account_codes'] ?? null);
+        $journal = $this->journal->linesForEntry($approved['body']['journal_entry_id'], $this->supplierId);
+        $creditLines = array_filter($journal, static fn (array $line): bool => $line['side'] === 'credit');
+        self::assertSame(array_values(array_unique(array_map(fn (array $line): string => $this->accountCode($line['account_id']), $creditLines))), $approved['body']['credit_account_codes']);
     }
 
     public function testSnoozeIsTenantScopedAndBulkRejectStoresStructuredReason(): void
@@ -166,14 +190,14 @@ final class BankPostingBulkTriageTest extends BankPostingTestCase
         return $this->suggestionForSupplier($this->supplierId, $transactionId, $amount);
     }
 
-    private function suggestionForSupplier(int $supplierId, int $transactionId, float $amount): int
+    private function suggestionForSupplier(int $supplierId, int $transactionId, float $amount, string $debitAccountCode = '568'): int
     {
         return $this->suggestionRepo->createIfNoPending([
             'supplier_id' => $supplierId,
             'bank_transaction_id' => $transactionId,
             'rule_id' => null,
             'source' => 'learned',
-            'debit_account_code' => '568',
+            'debit_account_code' => $debitAccountCode,
             'credit_account_code' => '221',
             'amount' => $amount,
             'description' => 'Syntetický návrh',

@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { J6PreviewWarning } from './nonprofitTaxJ6Types'
 
 export interface TaxSource {
   id: string
@@ -83,7 +84,7 @@ export interface TaxRevision {
   assessment: TaxAssessment
   result: TaxResult
 }
-export interface TaxPreview { snapshot: TaxSnapshot; result: TaxResult; previous_assessment_id: number | null }
+export interface TaxPreview { snapshot: TaxSnapshot; result: TaxResult; warnings?: J6PreviewWarning[]; previous_assessment_id: number | null }
 export interface TaxExport {
   revision: TaxRevision
   current_confirmed: boolean

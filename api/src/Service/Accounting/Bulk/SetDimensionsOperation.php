@@ -24,7 +24,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  *
  * Vrácení obnoví přesně předchozí hodnoty včetně „bez hodnoty" a rozpadů.
  */
-final class SetDimensionsOperation implements BulkOperation
+final class SetDimensionsOperation implements BulkOperation, BulkReverseRollback
 {
     public const KEY = 'set_dimensions';
     private const MODES = ['set', 'fill', 'clear'];
@@ -135,7 +135,7 @@ final class SetDimensionsOperation implements BulkOperation
         }
         $item['before'] = $result['before'];
         $item['after'] = $result['after'];
-        if (!$result['changed'] || $result['fingerprint_before'] === $result['fingerprint_after']) {
+        if (!$result['changed'] || ($result['fingerprint_before'] === $result['fingerprint_after'] && empty($result['aligned']))) {
             $noLines = ($result['matched'] ?? 1) === 0;
             return ['status' => 'unchanged', 'reason_code' => $noLines ? 'no_matching_lines' : null] + $item;
         }
@@ -162,7 +162,7 @@ final class SetDimensionsOperation implements BulkOperation
         try {
             $result = $applied['source_type'] === 'journal_entry'
                 ? $this->dimensions->bulkRestoreEntryLines($ctx->supplierId, (int) $applied['source_id'], (array) $applied['before'], (string) $applied['fingerprint'])
-                : $this->dimensions->bulkRestoreDocument($ctx->supplierId, (string) $applied['source_type'], (int) $applied['source_id'], (array) $applied['before'], (string) $applied['fingerprint']);
+                : $this->dimensions->bulkRestoreDocument($ctx->supplierId, (string) $applied['source_type'], (int) $applied['source_id'], (array) $applied['before'], (string) $applied['fingerprint'], (array) $applied['after']);
         } catch (DimensionException $e) {
             return ['status' => 'failed', 'reason_code' => self::reason($e), 'message' => $e->getMessage()] + $item;
         }
@@ -193,7 +193,8 @@ final class SetDimensionsOperation implements BulkOperation
         return match ($e->errorCode) {
             'not_found', 'period_not_open', 'dimensions_frozen', 'dimension_required', 'split_in_locked_period',
             'account_change_in_locked_period', 'account_change_needs_repost', 'changed_after_dry_run',
-            'changed_after_apply', 'entry_reversed', 'dimensions_disabled' => $e->errorCode,
+            'changed_after_apply', 'entry_reversed', 'dimensions_disabled', 'cancelled_pair_mismatch',
+            'cancelled_document_repost', 'pair_correction_mismatch', 'pair_correction_account' => $e->errorCode,
             default => $e->errorCode !== '' ? mb_substr($e->errorCode, 0, 80) : 'failed',
         };
     }

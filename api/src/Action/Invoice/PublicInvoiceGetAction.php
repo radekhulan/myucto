@@ -126,7 +126,7 @@ final class PublicInvoiceGetAction
             'varsymbol', 'payment_varsymbol', 'invoice_type', 'status', 'payment_status', 'language',
             'currency', 'currency_decimals',
             'issue_date', 'tax_date', 'due_date', 'paid_at',
-            'payment_method', 'reverse_charge', 'prices_include_vat',
+            'payment_method', 'payment_gateway_name', 'reverse_charge', 'prices_include_vat',
             'note_above_items', 'note_below_items',
             'amount_to_pay', 'paid_total',
             'totals', 'vat_breakdown', 'czk_recap',

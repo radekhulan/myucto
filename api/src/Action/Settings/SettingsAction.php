@@ -729,7 +729,7 @@ final class SettingsAction
             'invoice_qr_include_due_date', 'purchase_invoice_qr_include_due_date',
             'default_prices_include_vat',
             // Výchozí zaokrouhlení nových faktur (migrace 2031), viz InvoiceRounding::supplierDefault().
-            'default_rounding_mode',
+            'default_rounding_mode', 'payment_gateway_name',
             // Pohoda kódy; `pohoda_accounting_code` = předkontace (migrace 1376) — bez ní
             // si Pohoda po importu dosadí vlastní default a doklad se zaúčtuje jinam.
             'pohoda_account_code', 'pohoda_centre_code', 'pohoda_activity_code', 'pohoda_contract_code',
@@ -1293,10 +1293,17 @@ final class SettingsAction
                 $body['self_copy'] = $clean === [] ? null : json_encode($clean, JSON_UNESCAPED_UNICODE);
             }
         }
+        if (isset($body['payment_gateway_name'])) {
+            $name = $body['payment_gateway_name'];
+            if (!is_string($name) || mb_strlen(trim($name)) > 80 || preg_match('/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u', $name)) {
+                return Json::error($response, 'validation_failed', 'Název platební brány může mít nejvýše 80 znaků a nesmí obsahovat řídicí znaky.', 400);
+            }
+            $body['payment_gateway_name'] = trim($name) === '' ? null : trim($name);
+        }
         if (isset($body['pohoda_card_online_code'])) {
             $code = $body['pohoda_card_online_code'];
             if (!is_string($code) || mb_strlen($code) > 32 || preg_match('/[\x00-\x1F\x7F\x{FFFE}\x{FFFF}]/u', $code) !== 0) {
-                return Json::error($response, 'validation_failed', 'Forma úhrady kartou online pro Pohodu musí být text o nejvýše 32 znacích bez řídicích znaků.', 400);
+                return Json::error($response, 'validation_failed', 'Forma úhrady přes platební bránu pro Pohodu musí být text o nejvýše 32 znacích bez řídicích znaků.', 400);
             }
             $body['pohoda_card_online_code'] = trim($code) === '' ? null : trim($code);
         }

@@ -6,6 +6,7 @@ namespace MyInvoice\Service\Tax\Nonprofit;
 
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\DimensionRepository;
+use MyInvoice\Repository\JournalEntryDocuments;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationException;
 use MyInvoice\Service\Accounting\AccountingPeriodStatus;
 use MyInvoice\Service\Accounting\Closing\ClosingSourceId;
@@ -15,6 +16,7 @@ use MyInvoice\Service\Accounting\Dimension\DimensionRuleEngine;
 use MyInvoice\Service\Accounting\Dimension\DimensionRuleService;
 use MyInvoice\Service\Accounting\Dimension\DimensionService;
 use MyInvoice\Service\Accounting\PostingException;
+use MyInvoice\Service\Accounting\Reports\JournalSourceLabel;
 use MyInvoice\Service\Nonprofit\Membership\MembershipException;
 use MyInvoice\Service\Property\Charges\Issuance\IssuanceException;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory;
@@ -51,7 +53,7 @@ final class NonprofitSourceClassificationService
     private const PAGE = 500;
     private const SAMPLE = 20;
     private const PARTNER_SOURCES = ['invoice' => ['invoices', 'client_id'], 'purchase_invoice' => ['purchase_invoices', 'vendor_id'],
-        'other_item' => ['other_items', 'partner_id']];
+        'other_item' => ['other_items', 'partner_id'], JournalEntryDocuments::INTERNAL_DOCUMENT => ['internal_documents', 'partner_id']];
 
     public function __construct(
         private readonly Connection $db,
@@ -159,9 +161,11 @@ final class NonprofitSourceClassificationService
             $accounts[$account] = $account;
         }
         $sources = [];
-        foreach (is_array($raw['source_types'] ?? null) ? $raw['source_types'] : [] as $source) {
-            $source = (string) $source;
-            if (!preg_match('/^[a-z_]{1,40}$/D', $source)) throw new \InvalidArgumentException('Invalid source filter.');
+        $requested = $raw['source_types'] ?? [];
+        if (!is_array($requested)) throw new \InvalidArgumentException('Invalid source filter.');
+        foreach ($requested as $source) {
+            if (!is_string($source)) throw new \InvalidArgumentException('Invalid source filter.');
+            if ($source !== JournalEntryDocuments::INTERNAL_DOCUMENT && !in_array($source, JournalSourceLabel::known(), true)) throw new \InvalidArgumentException('Invalid source filter.');
             $sources[$source] = $source;
         }
         $partner = isset($raw['partner_id']) && $raw['partner_id'] !== null && $raw['partner_id'] !== '' ? (int) $raw['partner_id'] : null;
@@ -251,11 +255,10 @@ final class NonprofitSourceClassificationService
                     || ($row['allocation'] ?? null) !== null || !$this->matches($row, $filter)) continue;
                 $candidates[] = $row + ['codes' => $lineCodes];
             }
-            $partners = $filter['partner_id'] === null ? [] : $this->partners($supplierId, $candidates);
+            $candidates = $this->ofDocuments($supplierId, $candidates, $filter);
             $derived = $request['map'] === null ? [] : $this->implications()->deriveForLines($supplierId, array_values(array_map(static fn (array $row): int => (int) $row['line_id'],
                 array_filter($candidates, static fn (array $row): bool => isset($row['codes']['missing_activity'])))), $request['map']);
             foreach ($candidates as $row) {
-                if ($filter['partner_id'] !== null && ($partners[$row['source_type'] . ':' . $row['source_id']] ?? null) !== $filter['partner_id']) continue;
                 $axes = $this->lineAssignments($row, $request, $byAxis, $derived[(int) $row['line_id']] ?? null);
                 if ($axes === []) { ++$untouched; continue; }
                 ++$lineCount;
@@ -338,7 +341,6 @@ final class NonprofitSourceClassificationService
     private function matches(array $row, array $filter): bool
     {
         if ($row['date'] < $filter['date_from'] || $row['date'] > $filter['date_to']) return false;
-        if ($filter['source_types'] !== [] && !in_array((string) $row['source_type'], $filter['source_types'], true)) return false;
         if ($filter['accounts'] === []) return true;
         foreach ($filter['accounts'] as $prefix) {
             if (str_starts_with((string) $row['account_code'], $prefix)) return true;
@@ -346,12 +348,58 @@ final class NonprofitSourceClassificationService
         return false;
     }
 
-    /** @return array<string,int> 'typ:id' zdroje => partner (adresář) dokladu */
-    private function partners(int $supplierId, array $rows): array
+    /**
+     * Řádky zvolených druhů dokladu a partnera. Druh je zdroj zápisu v deníku nebo druh dokladu, kterému zápis
+     * patří: interní doklad i další zápisy převzaté faktury se účtují jako ruční, výběr ručních zápisů je proto
+     * zahrnuje také. Partner je partner dokladu, i když je zápis jeho storno nebo oprava.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @param array<string,mixed> $filter
+     * @return list<array<string,mixed>>
+     */
+    private function ofDocuments(int $supplierId, array $rows, array $filter): array
+    {
+        ['source_types' => $sources, 'partner_id' => $partner] = $filter;
+        $documents = new JournalEntryDocuments($this->db);
+        if ($sources !== []) {
+            $ofSource = static fn (array $row): bool => in_array((string) $row['source_type'], $sources, true);
+            $owners = array_intersect($sources, array_keys(self::PARTNER_SOURCES)) === [] ? []
+                : $documents->owners($supplierId, self::entries(array_filter($rows, static fn (array $row): bool => !$ofSource($row))));
+            $rows = array_values(array_filter($rows, static fn (array $row): bool => $ofSource($row)
+                || in_array($owners[(int) $row['entry_id']]['type'] ?? null, $sources, true)));
+        }
+        if ($partner === null) return $rows;
+        $owners = $documents->owners($supplierId, self::entries($rows), true);
+        $partners = $this->partners($supplierId, $owners);
+        return array_values(array_filter($rows, static function (array $row) use ($partner, $owners, $partners): bool {
+            $owner = $owners[(int) $row['entry_id']] ?? null;
+            return $owner !== null && ($partners[$owner['type'] . ':' . $owner['id']] ?? null) === $partner;
+        }));
+    }
+
+    /**
+     * @param array<array<string,mixed>> $rows
+     * @return array<int, array{source_type:string, source_id:?int}> zápisy řádků s vlastním zdrojem
+     */
+    private static function entries(array $rows): array
+    {
+        $entries = [];
+        foreach ($rows as $row) {
+            $entries[(int) $row['entry_id']] = ['source_type' => (string) $row['source_type'],
+                'source_id' => $row['source_id'] === null ? null : (int) $row['source_id']];
+        }
+        return $entries;
+    }
+
+    /**
+     * @param array<int, array{type:string, id:int}> $owners doklad zápisu
+     * @return array<string,int> 'typ:id' dokladu => partner (adresář)
+     */
+    private function partners(int $supplierId, array $owners): array
     {
         $ids = [];
-        foreach ($rows as $row) {
-            if (isset(self::PARTNER_SOURCES[$row['source_type']]) && $row['source_id'] !== null) $ids[$row['source_type']][(int) $row['source_id']] = (int) $row['source_id'];
+        foreach ($owners as $owner) {
+            if (isset(self::PARTNER_SOURCES[$owner['type']])) $ids[$owner['type']][$owner['id']] = $owner['id'];
         }
         $out = [];
         foreach ($ids as $source => $list) {

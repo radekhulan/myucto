@@ -294,7 +294,7 @@ function provenance(it: PostingSuggestion): AutomationProvenance {
 function noteText(item: PostingSuggestion): string {
   const note = item.note
   if (!note) return '—'
-  const code = note.replace(/:#\d+$/, '')
+  const code = note.replace(/:(?:#\d+|manual_evaluation)$/, '')
   const periodError = postingPeriodErrorKey(code)
   if (periodError) return t(periodError)
   if ((AUTOMATION_NOTE_CODES as readonly string[]).includes(code)) {
