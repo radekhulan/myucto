@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Architecture;
 
+use MyInvoice\Repository\JointAllocationReadRepository;
+use MyInvoice\Service\Accounting\Allocation\JointAllocationUseGuard;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6ReversedPairs;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -14,7 +17,8 @@ use PHPUnit\Framework\TestCase;
  * všechny zápisy firmy. Statistiky tabulek test v transakci neřídí, proto se hlídá text dotazů; počet přečtených záznamů
  * měří J6SnapshotPageReadsTest. Kontrola jde po řetězcích SQL v kódu čtečky: komentář ji nesplní ani neshodí; podmínky
  * vkládané z jiných tříd a názvy tabulek v proměnných nevidí. Bez pevného indexu zůstávají záměrně podmínka počátečního
- * stavu fondu (NonprofitFundOpening) a připojení účtu v NonprofitManualFundRelease: index by u nich čtení zvýšil.
+ * stavu fondu (NonprofitFundOpening) a připojení účtu v NonprofitManualFundRelease: při skutečných statistikách by
+ * index čtení zvýšil.
  */
 final class J6SnapshotReaderIndexGuardTest extends TestCase
 {
@@ -33,6 +37,52 @@ final class J6SnapshotReaderIndexGuardTest extends TestCase
         self::assertSame([], self::loose($code), 'Tabulka deníku nebo účtů bez pevného indexu po klíči nebo bez pevného pořadí spojení.');
         // Bez tabulek v kódu by kontrola nic nehlídala (přesun SQL jinam).
         foreach (array_keys(self::TABLES) as $table) self::assertMatchesRegularExpression("/JOIN\\s+{$table}\\b/", self::sql($code));
+    }
+
+    /** Dotazy na řádky zápisů mimo čtečku: `IN` nebo chybějící index by zámkem vzal celou tabulku, i řádky jiných firem. */
+    #[DataProvider('lines')]
+    public function testEntryLinesHaveFixedIndex(string $class, string $name): void
+    {
+        $code = self::method($class, $name);
+        self::assertMatchesRegularExpression('/(?:FROM|JOIN)\s+journal_entry_lines\b/', self::sql($code));
+        self::assertSame([], self::loose($code));
+    }
+
+    /** @return array<string,array{class-string,string}> */
+    public static function lines(): array
+    {
+        return [
+            'společný dotaz zámků' => [JointAllocationReadRepository::class, 'entryLinesSql'],
+            'řádky stornovaného páru' => [J6ReversedPairs::class, 'lines'],
+            'alokace stornovaného páru' => [J6ReversedPairs::class, 'jointLineIds'],
+        ];
+    }
+
+    /** Zachycení společné alokace i změna zápisu při účtování zamykají řádky jen společným dotazem po jednotlivých zápisech. */
+    #[DataProvider('locks')]
+    public function testEntryLineLocksUseSharedQuery(string $class, string $name): void
+    {
+        $code = self::method($class, $name);
+        self::assertDoesNotMatchRegularExpression('/\bjournal_entry_lines\b/', self::sql($code));
+        self::assertSame(1, preg_match_all('/prepare\((?:self|JointAllocationReadRepository)::entryLinesSql\(/', $code));
+        self::assertStringContainsString(' FOR UPDATE', self::sql($code), 'Bez zámku by řádky mezi kontrolou a zápisem změnil souběh.');
+        self::assertStringNotContainsString(' IN ', self::sql(self::method(JointAllocationReadRepository::class, 'entryLinesSql')));
+    }
+
+    /** @return array<string,array{class-string,string}> */
+    public static function locks(): array
+    {
+        return [
+            'zachycení společné alokace' => [JointAllocationReadRepository::class, 'lineIdsForEntries'],
+            'změna zápisu při účtování' => [JointAllocationUseGuard::class, 'assertEntriesMutableKeepingLegacySources'],
+        ];
+    }
+
+    private static function method(string $class, string $name): string
+    {
+        $method = new \ReflectionMethod($class, $name);
+        $lines = array_slice((array) file((string) $method->getFileName()), $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1);
+        return "<?php\n" . implode('', $lines);
     }
 
     #[DataProvider('samples')]

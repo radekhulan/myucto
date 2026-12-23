@@ -214,16 +214,27 @@ final class JointAllocationReadRepository
         return $out;
     }
 
+    /**
+     * Řádky zápisů firmy podle seznamu id; parametry jsou id zápisů a pak firma. Ke každému zápisu se jde zvlášť po celém
+     * klíči (firma, zápis): u delšího `IN` četla databáze při nulových statistikách celou tabulku a zámek tak vzal i řádky
+     * jiných firem.
+     */
+    public static function entryLinesSql(int $count): string
+    {
+        return 'WITH page(id) AS (VALUES ' . implode(',', array_fill(0, $count, '(CAST(? AS UNSIGNED))')) . ')
+            SELECT l.id, l.entry_id, l.line_no
+            FROM page p STRAIGHT_JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) ON l.supplier_id = ? AND l.entry_id = p.id
+            ORDER BY l.entry_id, l.line_no';
+    }
+
     /** @param list<int> $entryIds @return array<int,array<int,int>> */
     private function lineIdsForEntries(int $supplierId, array $entryIds, bool $currentRead): array
     {
         $entryIds = array_values(array_unique(array_map('intval', $entryIds)));
         if ($entryIds === []) return [];
         sort($entryIds, SORT_NUMERIC);
-        $marks = implode(',', array_fill(0, count($entryIds), '?'));
-        $stmt = $this->db->pdo()->prepare("SELECT entry_id, line_no, id FROM journal_entry_lines
-            WHERE supplier_id = ? AND entry_id IN ({$marks}) ORDER BY entry_id, line_no" . ($currentRead ? ' FOR UPDATE' : ''));
-        $stmt->execute([$supplierId, ...$entryIds]);
+        $stmt = $this->db->pdo()->prepare(self::entryLinesSql(count($entryIds)) . ($currentRead ? ' FOR UPDATE' : ''));
+        $stmt->execute([...$entryIds, $supplierId]);
         $out = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $out[(int) $row['entry_id']][(int) $row['line_no']] = (int) $row['id'];
         return $out;
