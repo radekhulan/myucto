@@ -517,6 +517,8 @@ Původní verzi z MyÚčta už znovu neposílejte.
   Při zjištěných nesrovnalostech zůstane stránka po stažení otevřená s varováním.
   U úspěšného finálního exportu aplikace otevře **Daně → EPO podání a archív**.
   Způsobilý archivovaný soubor lze předat do předvyplněného formuláře EPO a po odeslání k němu přetáhnout XML a potvrzení.
+  Po odemčení přiznání starší XML z archivu odeslat nejde, viz
+  [§ 49.9.11](49_Archiv_podani_a_rekonciliace.md#49911-radne-opravne-a-dodatecne-podani).
   Dokumenty DPFO a DPPO se ukládají pod samostatně konfigurovatelný kořen
   **Daň z příjmů** a dále podle roku a typu formuláře.
 - Finalizované **DPPO** si pamatuje stav účetnictví období, ze kterého vzniklo (výsledkové

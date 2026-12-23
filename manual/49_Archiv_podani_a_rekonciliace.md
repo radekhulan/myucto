@@ -604,6 +604,21 @@ Před vytvořením další varianty vždy určujte poslední účinné podání 
 správce daně, ne podle nejnovějšího souboru v archivu. Vygenerovaný, ale
 neodeslaný soubor se poslední známou daní nestává.
 
+#### Které přiznání k dani z příjmů lze odeslat
+
+Archiv uchovává všechna stažená XML, i ta, která přiznání mezitím překonalo. Přes EPO ani datovou schránku proto odejde jen XML, které odpovídá aktuálnímu uzamčenému přiznání svého druhu (řádné, opravné, dodatečné č. N). Totéž XML po odemčení a novém uzamčení projde, pokud se jeho obsah nezměnil.
+
+Aplikace odeslání odmítne, když:
+
+- přiznání je znovu odemčené nebo má novější obsah: přiznání uzamkněte, stáhněte nové XML a odešlete to,
+- za stejný rok už je podané pozdější opravné nebo dodatečné přiznání,
+- stejný druh přiznání už je podaný s jiným obsahem: podejte opravné, po lhůtě dodatečné přiznání. Znovu uzamčené opravné přiznání smí nahradit dřív podané opravné,
+- totéž XML už je podané z jiného záznamu archivu, nebo se z něj právě odesílá či má odeslání nejistý výsledek.
+
+Za podané se považuje přiznání s podacím číslem, s ručně zapsaným podáním, s potvrzením EPO nebo s ID odeslané datové zprávy. Odmítnuté, zrušené a zkušební podání novému odeslání nebrání. Podání, které už odešlo jinou cestou, zapíšete vždy, i když je přiznání mezitím odemčené.
+
+Potřebujete-li přesto podat starší XML, stáhněte ho z archivu a nahrajte přímo na daňovém portálu.
+
 ### 49.9.12 Co systém nenahrazuje
 
 - podání na ePortál ČSSZ nebo portály zdravotních pojišťoven,

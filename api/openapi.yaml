@@ -14872,7 +14872,14 @@ paths:
               schema: { $ref: '#/components/schemas/EpoHandoffResult' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: Aktivní předání již existuje nebo je snapshot podaný }
+        '409':
+          description: |
+            Aktivní předání již existuje, snapshot je podaný,
+            přiznání k dani z příjmů neodpovídá aktuálnímu finálnímu přiznání (`income_tax_filing_not_current`),
+            je podaná pozdější varianta (`income_tax_filing_superseded`) nebo jiný obsah téže varianty
+            (`income_tax_filing_variant_filed`), totéž XML už je podané z jiného záznamu (`already_submitted`),
+            jeho jiné odeslání běží nebo má nejistý výsledek (`submission_outcome_unresolved`, `isds_dispatch_active`),
+            nebo podklady právě mění jiná operace (`tax_return_busy`, akci lze zopakovat)
         '422': { description: 'Snapshot není podporovaný, XSD-validní nebo se změnil jeho hash' }
         '502': { description: EPO endpoint vrátil neplatnou odpověď }
         '503': { description: EPO endpoint není dostupný }
@@ -14918,6 +14925,14 @@ paths:
         '401': { description: Step-up autentizace selhala }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: Snapshot nebo certifikát není dostupný }
+        '409':
+          description: |
+            Snapshot nejde odeslat: už je podaný nebo má nevyřešený pokus,
+            přiznání k dani z příjmů neodpovídá aktuálnímu finálnímu přiznání (`income_tax_filing_not_current`),
+            je podaná pozdější varianta (`income_tax_filing_superseded`) nebo jiný obsah téže varianty
+            (`income_tax_filing_variant_filed`), totéž XML už je podané z jiného záznamu (`already_submitted`),
+            jeho jiné odeslání běží nebo má nejistý výsledek (`submission_outcome_unresolved`, `isds_dispatch_active`),
+            nebo podklady právě mění jiná operace (`tax_return_busy`, akci lze zopakovat)
         '422': { description: Neplatný snapshot nebo certifikát }
         '502': { description: Neplatná odpověď EPO }
         '503': { description: EPO nebo kryptografická konfigurace není dostupná }
@@ -14958,7 +14973,14 @@ paths:
               schema: { $ref: '#/components/schemas/EpoDirectSubmissionResult' }
         '401': { description: Step-up autentizace selhala }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { description: 'Chybí úspěšný test, snapshot už byl podán nebo se změnilo aktivní EPO prostředí' }
+        '409':
+          description: |
+            Chybí úspěšný test, snapshot už byl podán, změnilo se aktivní EPO prostředí,
+            přiznání k dani z příjmů neodpovídá aktuálnímu finálnímu přiznání (`income_tax_filing_not_current`),
+            je podaná pozdější varianta (`income_tax_filing_superseded`) nebo jiný obsah téže varianty
+            (`income_tax_filing_variant_filed`), totéž XML už je podané z jiného záznamu (`already_submitted`),
+            jeho jiné odeslání běží nebo má nejistý výsledek (`submission_outcome_unresolved`, `isds_dispatch_active`),
+            nebo podklady právě mění jiná operace (`tax_return_busy`, akci lze zopakovat)
         '422': { description: EPO podání odmítlo; odpověď obsahuje messages }
         '502': { description: Potvrzení EPO nelze bezpečně ověřit }
         '503': { description: Výsledek odeslání je nejistý nebo EPO nedostupné }
