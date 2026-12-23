@@ -10,6 +10,8 @@ use MyInvoice\Repository\ImportJobRepository;
 use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Repository\InvoiceRepository;
 use MyInvoice\Repository\PurchaseInvoiceRepository;
+use MyInvoice\Service\Accounting\DocumentLockService;
+use MyInvoice\Service\Vat\FiledVatPeriodLookup;
 use MyInvoice\Service\Bank\AccountNumberNormalizer;
 use MyInvoice\Service\Bank\VariableSymbolNormalizer;
 use MyInvoice\Service\Currency\ExchangeRateApplier;
@@ -72,7 +74,15 @@ final class IdokladImportService
         private readonly IssuedInvoiceOriginalPdfStore $originalPdfs,
         private readonly QuoteWorkflow $quotes,
         private readonly CommercialFeatureAccess $commercial,
+        private readonly DocumentLockService $documentLocks,
+        private readonly FiledVatPeriodLookup $filedPeriods,
     ) {}
+
+    /** Počet dokladů, které se v běhu nepodařilo převzít; s nenulovým se neposouvá hranice synchronizace. */
+    private int $failures = 0;
+
+    /** @var array<int,string>|null iDoklad PaymentOptionId => název a kód způsobu úhrady */
+    private ?array $paymentOptions = null;
 
     /**
      * Varování k OSS / párování sazby za PRÁVĚ ZPRACOVÁVANÝ doklad. Sbírá se do vlastnosti,
@@ -128,6 +138,9 @@ final class IdokladImportService
      *   - include_bank_accounts: bool (default true)
      *   - include_bank_transactions: bool (default false)
      *   - include_receipts: bool (default true) — přijaté účtenky/paragony
+     *   - include_proformas: bool (default true) — vydané zálohové faktury
+     *   - include_sales_receipts: bool (default true) — prodejky
+     *   - include_quotes: bool (default true) — cenové nabídky (jen s komerčním modulem)
      *   - dry_run: bool (default false)
      */
     public function run(int $jobId): void
@@ -148,6 +161,10 @@ final class IdokladImportService
             $downloadAttachments = !empty($params['download_attachments']);
             $bookmarkSince = $incremental ? $this->loadBookmark($supplierId) : null;
 
+            $this->failures = 0;
+            $this->paymentOptions = null;
+            $this->documentLocks->reset();
+
             $msg = 'Import zahájen' . ($dryRun ? ' (dry-run)' : '');
             if ($incremental && $bookmarkSince !== null) $msg .= ', incremental od ' . $bookmarkSince;
             if ($downloadAttachments) $msg .= ', s přílohami';
@@ -167,12 +184,6 @@ final class IdokladImportService
                 $this->checkCancel($jobId);
                 $this->importIssuedCorrections($jobId, $supplierId, $userId, $dryRun, $bookmarkSince, $downloadAttachments);
                 $this->checkCancel($jobId);
-                $this->importProformasOrReceipts('proforma', $jobId, $supplierId, $userId, $dryRun, $bookmarkSince, $downloadAttachments);
-                $this->checkCancel($jobId);
-                $this->importProformasOrReceipts('receipt', $jobId, $supplierId, $userId, $dryRun, $bookmarkSince, $downloadAttachments);
-                $this->checkCancel($jobId);
-                $this->importSalesQuotes($jobId, $supplierId, $userId, $dryRun, $bookmarkSince);
-                $this->checkCancel($jobId);
                 // Cache seznamu klientů je jen cache — selhání přepočtu nesmí shodit
                 // dokončený import, jen se zaloguje do úlohy (jinak by cache tiše
                 // zůstala stará).
@@ -184,6 +195,16 @@ final class IdokladImportService
                     }
                     $this->touchedClientIds = [];
                 }
+            }
+            foreach (['proforma' => 'include_proformas', 'receipt' => 'include_sales_receipts'] as $kind => $option) {
+                if (!empty($params[$option]) || ($params[$option] ?? null) === null) {
+                    $this->importProformasOrReceipts($kind, $jobId, $supplierId, $userId, $dryRun, $downloadAttachments);
+                    $this->checkCancel($jobId);
+                }
+            }
+            if (!empty($params['include_quotes']) || ($params['include_quotes'] ?? null) === null) {
+                $this->importSalesQuotes($jobId, $supplierId, $userId, $dryRun);
+                $this->checkCancel($jobId);
             }
             if (!empty($params['include_received']) || ($params['include_received'] ?? null) === null) {
                 $this->importReceived($jobId, $supplierId, $userId, $dryRun, $bookmarkSince, $downloadAttachments);
@@ -205,9 +226,13 @@ final class IdokladImportService
             // Mark completed + bookmark
             $this->jobs->appendLog($jobId, 'Import dokončen.');
             $this->jobs->markCompleted($jobId);
-            $this->db->pdo()->prepare(
-                'UPDATE supplier SET idoklad_last_imported_at = NOW() WHERE id = ?'
-            )->execute([$supplierId]);
+            // Hranici přírůstkového importu posouvá jen ostrý běh bez chyb: po náhledu
+            // nebo nepřevzatém dokladu by ho příští běh už nestáhl.
+            if (!$dryRun && $this->failures === 0) {
+                $this->db->pdo()->prepare(
+                    'UPDATE supplier SET idoklad_last_imported_at = NOW() WHERE id = ?'
+                )->execute([$supplierId]);
+            }
         } catch (CancelledException $e) {
             $this->jobs->appendLog($jobId, 'Import zrušen uživatelem.');
             $this->jobs->markCancelled($jobId);
@@ -391,6 +416,7 @@ final class IdokladImportService
                 )->execute([$idokladId, $clientId]);
                 $created++;
             } catch (\Throwable $e) {
+                $this->failures++;
                 $this->jobs->appendLog($jobId, "Kontakt {$idokladId}: " . $e->getMessage());
             }
         }
@@ -449,7 +475,7 @@ final class IdokladImportService
 
         $query = self::incrementalFilter($bookmarkSince);
 
-        $created = 0; $skipped = 0; $failed = 0; $processed = 0;
+        $created = 0; $skipped = 0; $failed = 0; $processed = 0; $outcomes = [];
         foreach ($this->idoklad->getAll($supplierId, 'IssuedInvoices', $query) as $idoklad) {
             $processed++;
             if ($processed % self::PROGRESS_FLUSH_EVERY === 0) {
@@ -467,24 +493,23 @@ final class IdokladImportService
             $stmt->execute([$supplierId, $idokladId]);
             if ($stmt->fetchColumn() !== false) { $skipped++; continue; }
 
-            if ($dryRun) { $created++; continue; }
+            $type = $this->mapIssuedDocumentType((int) ($idoklad['DocumentType'] ?? 0));
+            [$outcome, $reason] = $this->plannedOutcome($idoklad, 'invoice', $type, $supplierId);
+            if ($dryRun) { $created++; $outcomes[$outcome] = ($outcomes[$outcome] ?? 0) + 1; continue; }
 
             try {
-                $invoiceId = $this->createIssuedFromIdoklad($idoklad, $supplierId, $userId);
-                $this->db->pdo()->prepare(
-                    'UPDATE invoices SET idoklad_id = ? WHERE id = ?'
-                )->execute([$idokladId, $invoiceId]);
-                $this->invCalc->recompute($invoiceId);
-                ImportedPaidInvoicePayment::record($this->db->pdo(), $invoiceId);
+                $invoiceId = $this->storeIssued($idoklad, $supplierId, $userId, 'invoice', $idokladId, $outcome);
                 if ($downloadAttachments) {
-                    $this->archiveIssuedPdf($supplierId, $invoiceId, $idokladId, $idoklad);
-                }
-                if ($this->lastCreatedClientId !== null) {
-                    $this->touchedClientIds[$this->lastCreatedClientId] = true;
+                    $this->archiveIssuedPdf($jobId, $supplierId, $invoiceId, $idokladId, $idoklad, $type);
                 }
                 $created++;
+                $outcomes[$outcome] = ($outcomes[$outcome] ?? 0) + 1;
+                if ($reason !== null) {
+                    $this->jobs->appendLog($jobId, "Vydaná #{$idokladId}: ponechána jako koncept, {$reason}.");
+                }
             } catch (\Throwable $e) {
                 $failed++;
+                $this->failures++;
                 $this->jobs->appendLog($jobId, "Vydaná #{$idokladId}: " . $e->getMessage());
             }
             // I úspěšný doklad může mít co říct (nejednoznačné místo plnění, sazba mimo
@@ -495,7 +520,8 @@ final class IdokladImportService
             $this->ossWarnings = [];
         }
         $this->jobs->updateProgress($jobId, ['processed' => $processed, 'created_count' => $created, 'skipped_count' => $skipped, 'failed_count' => $failed]);
-        $this->jobs->appendLog($jobId, "Vydané faktury: vytvořeno {$created}, přeskočeno {$skipped}, chyby {$failed} (z {$processed}).");
+        $this->jobs->appendLog($jobId, "Vydané faktury: vytvořeno {$created}, přeskočeno {$skipped}, chyby {$failed} (z {$processed})."
+            . self::outcomeSummary($outcomes, $dryRun));
     }
 
     /**
@@ -504,7 +530,7 @@ final class IdokladImportService
      *
      * @param 'proforma'|'receipt' $kind
      */
-    private function importProformasOrReceipts(string $kind, int $jobId, int $supplierId, int $userId, bool $dryRun, ?string $bookmarkSince, bool $downloadAttachments): void
+    private function importProformasOrReceipts(string $kind, int $jobId, int $supplierId, int $userId, bool $dryRun, bool $downloadAttachments): void
     {
         $isProforma = $kind === 'proforma';
         $endpoint = $isProforma ? 'ProformaInvoices' : 'SalesReceipts';
@@ -513,13 +539,10 @@ final class IdokladImportService
         $this->jobs->updateProgress($jobId, ['current_step' => $isProforma ? 'Importing proforma invoices…' : 'Importing sales receipts…', 'processed' => 0]);
         $this->jobs->appendLog($jobId, 'Stahuji ' . ($isProforma ? 'zálohové faktury (proformy)' : 'prodejky') . ' z iDoklad…');
 
-        // Prodejky neumí filtr podle DateLastChange; dozbíráme je podle data vystavení.
-        $query = $isProforma
-            ? self::incrementalFilter($bookmarkSince)
-            : ($bookmarkSince !== null ? ['filter' => "DateOfIssue~gte~{$bookmarkSince}"] : []);
-
-        $created = 0; $skipped = 0; $failed = 0; $processed = 0;
-        foreach ($this->idoklad->getAll($supplierId, $endpoint, $query) as $idoklad) {
+        // Vždy se stahuje všechno (bez hranice přírůstkové synchronizace): tu mohl posunout
+        // import, který tyto druhy ještě nepřebíral. Duplicity vyřadí kontrola `idoklad_id`.
+        $created = 0; $skipped = 0; $failed = 0; $processed = 0; $outcomes = [];
+        foreach ($this->idoklad->getAll($supplierId, $endpoint) as $idoklad) {
             $processed++;
             if ($processed % self::PROGRESS_FLUSH_EVERY === 0) {
                 $this->jobs->updateProgress($jobId, ['processed' => $processed, 'created_count' => $created, 'skipped_count' => $skipped, 'failed_count' => $failed]);
@@ -534,22 +557,23 @@ final class IdokladImportService
             $stmt->execute([$supplierId, $storedId]);
             if ($stmt->fetchColumn() !== false) { $skipped++; continue; }
 
-            if ($dryRun) { $created++; continue; }
+            $type = $isProforma ? 'proforma' : 'invoice';
+            [$outcome, $reason] = $this->plannedOutcome($idoklad, $kind, $type, $supplierId);
+            if ($dryRun) { $created++; $outcomes[$outcome] = ($outcomes[$outcome] ?? 0) + 1; continue; }
 
             try {
-                $invoiceId = $this->createIssuedFromIdoklad($idoklad, $supplierId, $userId, $kind);
-                $this->db->pdo()->prepare('UPDATE invoices SET idoklad_id = ? WHERE id = ?')->execute([$storedId, $invoiceId]);
-                $this->invCalc->recompute($invoiceId);
-                ImportedPaidInvoicePayment::record($this->db->pdo(), $invoiceId);
-                if ($downloadAttachments && $isProforma) {
-                    $this->archiveIssuedPdf($supplierId, $invoiceId, $idokladId, $idoklad);
-                }
-                if ($this->lastCreatedClientId !== null) {
-                    $this->touchedClientIds[$this->lastCreatedClientId] = true;
+                $invoiceId = $this->storeIssued($idoklad, $supplierId, $userId, $kind, $storedId, $outcome);
+                if ($downloadAttachments) {
+                    $this->archiveIssuedPdf($jobId, $supplierId, $invoiceId, $idokladId, $idoklad, $kind === 'receipt' ? 'receipt' : $type);
                 }
                 $created++;
+                $outcomes[$outcome] = ($outcomes[$outcome] ?? 0) + 1;
+                if ($reason !== null) {
+                    $this->jobs->appendLog($jobId, "{$label} #{$idokladId}: ponechána jako koncept, {$reason}.");
+                }
             } catch (\Throwable $e) {
                 $failed++;
+                $this->failures++;
                 $this->jobs->appendLog($jobId, "{$label} #{$idokladId}: " . $e->getMessage());
             }
             foreach ($this->ossWarnings as $warning) {
@@ -558,7 +582,153 @@ final class IdokladImportService
             $this->ossWarnings = [];
         }
         $this->jobs->updateProgress($jobId, ['processed' => $processed, 'created_count' => $created, 'skipped_count' => $skipped, 'failed_count' => $failed]);
-        $this->jobs->appendLog($jobId, ($isProforma ? 'Proformy' : 'Prodejky') . ": vytvořeno {$created}, přeskočeno {$skipped}, chyby {$failed} (z {$processed}).");
+        if ($this->touchedClientIds !== []) {
+            try {
+                $this->stats->recomputeMany(array_keys($this->touchedClientIds));
+            } catch (\Throwable $e) {
+                $this->jobs->appendLog($jobId, 'Přepočet cache klientů selhal: ' . $e->getMessage());
+            }
+            $this->touchedClientIds = [];
+        }
+        $this->jobs->appendLog($jobId, ($isProforma ? 'Proformy' : 'Prodejky') . ": vytvořeno {$created}, přeskočeno {$skipped}, chyby {$failed} (z {$processed})."
+            . self::outcomeSummary($outcomes, $dryRun));
+    }
+
+    /**
+     * Doklad, jeho platební stav a případná částečná úhrada vzniknou naráz: přerušený
+     * import nenechá poloviční doklad, který by další běh podle `idoklad_id` přeskočil.
+     *
+     * @param array<string,mixed>          $idoklad
+     * @param 'invoice'|'proforma'|'receipt' $kind
+     */
+    private function storeIssued(array $idoklad, int $supplierId, int $userId, string $kind, int $storedId, string $outcome): int
+    {
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            $invoiceId = $this->createIssuedFromIdoklad($idoklad, $supplierId, $userId, $kind, $outcome);
+            $pdo->prepare('UPDATE invoices SET idoklad_id = ? WHERE id = ?')->execute([$storedId, $invoiceId]);
+            $this->invCalc->recompute($invoiceId);
+            ImportedPaidInvoicePayment::record($pdo, $invoiceId);
+            if ($outcome === 'partial') {
+                ImportedPaidInvoicePayment::recordPartial(
+                    $pdo,
+                    $invoiceId,
+                    (float) $idoklad['Prices']['TotalPaid'],
+                    ImportedPaymentStateMapper::normalizeDate($idoklad['DateOfPayment'] ?? null),
+                );
+            }
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+        if ($this->lastCreatedClientId !== null) {
+            $this->touchedClientIds[$this->lastCreatedClientId] = true;
+        }
+        return $invoiceId;
+    }
+
+    /**
+     * Jak doklad skončí. Náhled i ostrý import vycházejí ze stejného rozhodnutí.
+     *
+     * @param array<string,mixed>            $doc
+     * @param 'invoice'|'proforma'|'receipt' $kind
+     * @return array{0: 'paid'|'partial'|'issued'|'draft', 1: ?string} stav a důvod ponechaného konceptu
+     */
+    private function plannedOutcome(array $doc, string $kind, string $invoiceType, int $supplierId): array
+    {
+        $status = (int) ($doc['PaymentStatus'] ?? 0);
+        $paid = ImportedPaymentStateMapper::fromIdoklad($doc) !== null;
+        if ($kind === 'invoice' && $paid) {
+            return ['paid', null];
+        }
+        // Neuhrazený dobropis zůstává konceptem.
+        if ($invoiceType === 'credit_note') {
+            return ['draft', null];
+        }
+        if ($invoiceType !== 'proforma') {
+            $date = substr((string) ($doc['DateOfTaxing'] ?? $doc['DateOfIssue'] ?? date('Y-m-d')), 0, 10);
+            $lock = $this->documentLocks->forDate($supplierId, $date);
+            if ($lock->dateLocked || $lock->inClosedPeriod || $lock->inClosingPeriod) {
+                return ['draft', 'patří do uzavřeného nebo uzamčeného období'];
+            }
+            $filed = $this->filedPeriods->describe($supplierId, $date);
+            if ($filed !== null) {
+                return ['draft', 'období má podané ' . $filed];
+            }
+        }
+        if ($kind === 'receipt' || $paid) {
+            return ['paid', null];
+        }
+        if ($status === 2) {
+            return (float) ($doc['Prices']['TotalPaid'] ?? 0) > 0.0
+                ? ['partial', null]
+                : ['draft', 'je částečně uhrazená a iDoklad nevrátil uhrazenou částku'];
+        }
+        return ['issued', null];
+    }
+
+    /** @param array<string,int> $outcomes */
+    private static function outcomeSummary(array $outcomes, bool $dryRun): string
+    {
+        if ($outcomes === []) return '';
+        return sprintf(
+            $dryRun
+                ? ' Náhled: rovnou se vystaví %d (z toho částečně uhrazených %d), jako zaplacené %d, koncept %d.'
+                : ' Vystaveno %d (z toho částečně uhrazených %d), zaplacených %d, konceptů %d.',
+            ($outcomes['issued'] ?? 0) + ($outcomes['partial'] ?? 0),
+            $outcomes['partial'] ?? 0,
+            $outcomes['paid'] ?? 0,
+            $outcomes['draft'] ?? 0,
+        );
+    }
+
+    /**
+     * Způsob úhrady prodejky z jejích plateb a číselníku `PaymentOptions` účtu. Nejde-li
+     * určit (nebo jich je víc), je `other`.
+     *
+     * @param array<string,mixed> $receipt
+     * @return 'card'|'cash'|'bank_transfer'|'other'
+     */
+    private function receiptPaymentMethod(array $receipt, int $supplierId): string
+    {
+        $methods = [];
+        foreach ($receipt['Payments'] ?? [] as $payment) {
+            $option = $payment['PaymentOption'] ?? null;
+            $label = is_array($option) ? ($option['Code'] ?? '') . ' ' . ($option['Name'] ?? '') : '';
+            if (trim($label) === '') {
+                $label = $this->paymentOptionLabels($supplierId)[(int) ($payment['PaymentOptionId'] ?? 0)] ?? '';
+            }
+            $methods[self::paymentMethodFromLabel($label)] = true;
+        }
+        return count($methods) === 1 ? array_key_first($methods) : 'other';
+    }
+
+    /** @return 'card'|'cash'|'bank_transfer'|'other' */
+    public static function paymentMethodFromLabel(string $label): string
+    {
+        $label = mb_strtolower($label);
+        return match (true) {
+            str_contains($label, 'kart') || str_contains($label, 'card') => 'card',
+            str_contains($label, 'hotov') || str_contains($label, 'cash') => 'cash',
+            str_contains($label, 'převod') || str_contains($label, 'bank') => 'bank_transfer',
+            default => 'other',
+        };
+    }
+
+    /** @return array<int,string> */
+    private function paymentOptionLabels(int $supplierId): array
+    {
+        if ($this->paymentOptions === null) {
+            $this->paymentOptions = [];
+            foreach ($this->idoklad->getAll($supplierId, 'PaymentOptions') as $option) {
+                $this->paymentOptions[(int) ($option['Id'] ?? 0)] = ($option['Code'] ?? '') . ' ' . ($option['Name'] ?? '');
+            }
+        }
+        return $this->paymentOptions;
     }
 
     /**
@@ -567,12 +737,10 @@ final class IdokladImportService
      * jako přístup přes API.
      *
      * Klient se páruje přes aktuální kontakt iDokladu (`PartnerId`), ne podle historické
-     * adresy na nabídce (ta bývá jiná). Zachová se původní číslo a datum vystavení.
-     * Stav: odeslaná nabídka (`PurchaserSentStatus` = 1) se převezme jako odeslaná, ostatní
-     * jako koncept. Číselník `State` iDokladu se nepřekládá, protože jeho význam není
-     * v dokumentaci API; výsledek přijetí/zamítnutí si uživatel doplní v MyÚčtu.
+     * adresy na nabídce (ta bývá jiná). Zachová se původní číslo, datum vystavení i částky.
+     * Stahuje se vždy všechno, duplicity vyřadí kontrola `idoklad_id`.
      */
-    private function importSalesQuotes(int $jobId, int $supplierId, int $userId, bool $dryRun, ?string $bookmarkSince): void
+    private function importSalesQuotes(int $jobId, int $supplierId, int $userId, bool $dryRun): void
     {
         $this->jobs->updateProgress($jobId, ['current_step' => 'Importing quotes…', 'processed' => 0]);
         if (!$this->commercial->isAvailable()) {
@@ -581,9 +749,8 @@ final class IdokladImportService
         }
         $this->jobs->appendLog($jobId, 'Stahuji cenové nabídky z iDoklad…');
 
-        $query = $bookmarkSince !== null ? ['filter' => "DateOfIssue~gte~{$bookmarkSince}"] : [];
-        $created = 0; $skipped = 0; $failed = 0; $processed = 0;
-        foreach ($this->idoklad->getAll($supplierId, 'SalesOrders', $query) as $order) {
+        $created = 0; $skipped = 0; $failed = 0; $processed = 0; $statuses = [];
+        foreach ($this->idoklad->getAll($supplierId, 'SalesOrders') as $order) {
             $processed++;
             if ($processed % self::PROGRESS_FLUSH_EVERY === 0) {
                 $this->jobs->updateProgress($jobId, ['processed' => $processed, 'created_count' => $created, 'skipped_count' => $skipped, 'failed_count' => $failed]);
@@ -595,18 +762,52 @@ final class IdokladImportService
             $stmt = $this->db->pdo()->prepare('SELECT id FROM sales_quotes WHERE supplier_id = ? AND idoklad_id = ? LIMIT 1');
             $stmt->execute([$supplierId, $idokladId]);
             if ($stmt->fetchColumn() !== false) { $skipped++; continue; }
-            if ($dryRun) { $created++; continue; }
+            [$status, $uncertain] = self::idokladQuoteStatus($order);
+            if ($dryRun) { $created++; $statuses[$status] = ($statuses[$status] ?? 0) + 1; continue; }
 
             try {
                 $this->createQuoteFromIdoklad($order, $supplierId, $userId);
                 $created++;
+                $statuses[$status] = ($statuses[$status] ?? 0) + 1;
+                if ($uncertain) {
+                    $this->jobs->appendLog($jobId, 'Nabídka ' . self::idokladDocNumber($order)
+                        . ': převzata jako odeslaná, ověřte, jestli ji odběratel přijal nebo zamítl.');
+                }
             } catch (\Throwable $e) {
                 $failed++;
+                $this->failures++;
                 $this->jobs->appendLog($jobId, "Nabídka #{$idokladId} (" . self::idokladDocNumber($order) . '): ' . $e->getMessage());
             }
         }
         $this->jobs->updateProgress($jobId, ['processed' => $processed, 'created_count' => $created, 'skipped_count' => $skipped, 'failed_count' => $failed]);
-        $this->jobs->appendLog($jobId, "Cenové nabídky: vytvořeno {$created}, přeskočeno {$skipped}, chyby {$failed} (z {$processed}).");
+        $this->jobs->appendLog($jobId, "Cenové nabídky: vytvořeno {$created}, přeskočeno {$skipped}, chyby {$failed} (z {$processed})."
+            . sprintf(
+                ' %s: koncept %d, odeslané %d, přijaté %d, zamítnuté %d.',
+                $dryRun ? 'Náhled stavů' : 'Stavy',
+                $statuses['draft'] ?? 0,
+                $statuses['sent'] ?? 0,
+                $statuses['accepted'] ?? 0,
+                $statuses['declined'] ?? 0,
+            ));
+    }
+
+    /**
+     * Stav nabídky podle `SalesOrders.State` (0 vytvořená, 1 nabídnutá, 2 objednaná,
+     * 3 vyfakturovaná, 4 zamítnutá, 5 prošlá; SalesOrderState v iDoklad SDK) a
+     * `PurchaserSentStatus`. Prošlá je u nás odeslaná nabídka po platnosti.
+     *
+     * @param array<string,mixed> $order
+     * @return array{0:'draft'|'sent'|'accepted'|'declined', 1:bool} stav a zda je třeba ověřit reakci odběratele
+     */
+    public static function idokladQuoteStatus(array $order): array
+    {
+        $sent = (int) ($order['PurchaserSentStatus'] ?? 0) === 1;
+        return match ((int) ($order['State'] ?? 0)) {
+            2, 3    => ['accepted', false],
+            4       => ['declined', false],
+            1, 5    => ['sent', true],
+            default => $sent ? ['sent', true] : ['draft', false],
+        };
     }
 
     /** @param array<string,mixed> $order payload SalesOrders z iDokladu */
@@ -622,20 +823,29 @@ final class IdokladImportService
         $validUntil = substr((string) ($order['DateOfExpiration'] ?? ''), 0, 10) ?: $issueDate;
 
         $items = [];
+        $net = 0.0;
+        $gross = 0.0;
         foreach (($order['Items'] ?? []) as $idx => $line) {
             $rate = (float) ($line['VatRate'] ?? 0);
             $qty = (float) ($line['Amount'] ?? 1);
             if ($qty == 0.0) $qty = 1.0;
+            $prices = is_array($line['Prices'] ?? null) ? $line['Prices'] : [];
+            if (!isset($prices['TotalWithoutVat'], $prices['TotalWithVat'])) {
+                throw new \RuntimeException(sprintf('Řádek %d: iDoklad nevrátil cenu bez DPH a s DPH, částku nelze ověřit.', (int) $idx + 1));
+            }
+            $net += (float) $prices['TotalWithoutVat'];
+            $gross += (float) $prices['TotalWithVat'];
             $items[] = [
                 'kind'             => 'product',
                 'description'      => (string) ($line['Name'] ?? $line['Description'] ?? ''),
                 'unit'             => ImportedItemUnit::fit($line['Unit'] ?? 'ks', ''),
                 'quantity'         => $qty,
-                // Ceny z iDokladu jsou po slevě, viz idokladHeaderDiscountPercent().
-                'unit_price'       => round((float) (($line['Prices']['TotalWithoutVat'] ?? 0)) / $qty, 6),
+                // Ceny z iDokladu jsou po slevě, viz idokladLineNetUnitPrice().
+                'unit_price'       => round((float) $prices['TotalWithoutVat'] / $qty, 6),
                 'discount_percent' => 0,
                 'vat_rate'         => $rate,
-                'vat_rate_id'      => $this->requireVatRateId($supplierId, $rate, $issueDate, (int) $idx),
+                // Sazbu 0 % (doklad neplátce) číselník mít nemusí, stačí procento.
+                'vat_rate_id'      => $rate > 0.0 ? $this->requireVatRateId($supplierId, $rate, $issueDate, (int) $idx) : null,
             ];
         }
         if ($items === []) {
@@ -666,7 +876,8 @@ final class IdokladImportService
             'number'     => $number,
             'idoklad_id' => (int) $order['Id'],
             'created_at' => $issueDate . ' 12:00:00',
-            'status'     => (int) ($order['PurchaserSentStatus'] ?? 0) === 1 ? 'sent' : 'draft',
+            'status'     => self::idokladQuoteStatus($order)[0],
+            'totals'     => ['without_vat' => round($net, 2), 'with_vat' => round($gross, 2)],
         ]);
     }
 
@@ -680,7 +891,7 @@ final class IdokladImportService
      * Posun `idoklad_id` proforem a prodejek: jejich ID se v iDokladu kryje s ID faktur
      * a narazilo by na unikátní klíč `(supplier_id, idoklad_id)`.
      */
-    private const PROFORMA_ID_OFFSET = 1000000000000;
+    public const PROFORMA_ID_OFFSET = 1000000000000;
     private const RECEIPT_ID_OFFSET  = 2000000000000;
 
     private function cashSalesClientId(int $supplierId): int
@@ -710,7 +921,7 @@ final class IdokladImportService
      * @param 'invoice'|'proforma'|'receipt' $kind proformy (ProformaInvoices) a prodejky
      *        (SalesReceipts) nemají `DocumentType`, druh určuje endpoint
      */
-    private function createIssuedFromIdoklad(array $i, int $supplierId, int $userId, string $kind = 'invoice'): int
+    private function createIssuedFromIdoklad(array $i, int $supplierId, int $userId, string $kind, string $outcome): int
     {
         // Resolve client by PartnerId → idoklad_id v clients
         $partnerId = (int) ($i['PartnerId'] ?? 0);
@@ -728,16 +939,6 @@ final class IdokladImportService
             ? 'proforma'
             : ($kind === 'receipt' ? 'invoice' : $this->mapIssuedDocumentType((int) ($i['DocumentType'] ?? 0)));
 
-        // Sleva (issue #48/#50): iDoklad drží slevu na hlavičce (DiscountPercentage +
-        // DiscountType) i na položce (Items[].DiscountPercentage). Slevu na úrovni
-        // dokladu (DiscountType=OnDocument=3) mapujeme na naše invoices.discount_percent
-        // — InvoiceRepository::replaceItems z ní dopočítá zápornou položku „Sleva X %".
-        // Položkovou slevu (Individual/Grouped) zapečeme do jednotkové ceny, ať částka
-        // sedí i bez položkové slevy v našem modelu.
-        // Jednotkové ceny z Items[].Prices.TotalWithoutVat ale už slevu na celý doklad
-        // obsahují, proto se hlavičková sleva nepřenáší (viz idokladHeaderDiscountPercent()).
-        $docDiscountPercent = self::idokladHeaderDiscountPercent($i);
-
         $payload = [
             'invoice_type'     => $invoiceType,
             'client_id'        => $clientId,
@@ -751,8 +952,7 @@ final class IdokladImportService
             'varsymbol'        => $this->sanitizeVarsymbol(self::idokladDocNumber($i)),
             // Platební VS z iDokladu, liší-li se od čísla dokladu (#249).
             'payment_variable_symbol' => self::idokladPaymentVariableSymbol($i),
-            'payment_method'   => $kind === 'receipt' ? 'cash' : 'bank_transfer',
-            'discount_percent' => $docDiscountPercent,
+            'payment_method'   => $kind === 'receipt' ? $this->receiptPaymentMethod($i, $supplierId) : 'bank_transfer',
         ];
 
         $lines = [];
@@ -766,7 +966,7 @@ final class IdokladImportService
                     $line['Unit'] ?? 'ks',
                 ),
                 'unit'                   => ImportedItemUnit::fit($line['Unit'] ?? 'ks', ''),
-                'unit_price_without_vat' => self::idokladNetUnitPrice($line, $rate),
+                'unit_price_without_vat' => self::idokladLineNetUnitPrice($i, $line, (int) $idx, $rate),
                 'vat_rate'               => $rate,
                 'order_index'            => $idx,
             ];
@@ -797,11 +997,14 @@ final class IdokladImportService
 
         // #121: promítni platební stav z iDokladu (PaymentStatus 1=Paid / 3=Overpaid)
         // — zaplacené historické doklady nesmí zůstat viset jako nezaplacené pohledávky.
-        // Prodejka je vždy zaplacená (v hotovosti) k datu vystavení. Neuhrazený doklad se
-        // vystaví pod původním číslem z iDokladu bez upomínek ($issueUnpaid).
-        $paymentState = $kind === 'receipt'
-            ? ['status' => 'paid', 'paid_at' => ImportedPaymentStateMapper::normalizeDate($i['DateOfIssue'] ?? null)]
-            : ImportedPaymentStateMapper::fromIdoklad($i);
+        // Prodejka je zaplacená k datu vystavení. Neuhrazený nebo částečně uhrazený doklad
+        // se vystaví pod původním číslem z iDokladu bez upomínek ($issueUnpaid); koncept
+        // zůstane, kde to určil plannedOutcome().
+        $paymentState = match (true) {
+            $outcome !== 'paid' => null,
+            $kind === 'receipt' => ['status' => 'paid', 'paid_at' => ImportedPaymentStateMapper::normalizeDate($i['DateOfIssue'] ?? null)],
+            default             => ImportedPaymentStateMapper::fromIdoklad($i),
+        };
         $this->applyIssuedPaymentState(
             $invoiceId,
             $clientId,
@@ -811,7 +1014,7 @@ final class IdokladImportService
             (string) ($payload['tax_date'] ?? '') ?: (string) $payload['issue_date'],
             (string) $payload['issue_date'],
             (string) ($payload['tax_date'] ?? '') ?: (string) $payload['issue_date'],
-            true,
+            $outcome === 'issued' || $outcome === 'partial',
         );
         return $invoiceId;
     }
@@ -929,6 +1132,7 @@ final class IdokladImportService
                 $created++;
             } catch (\Throwable $e) {
                 $failed++;
+                $this->failures++;
                 $this->jobs->appendLog($jobId, "Přijatá #{$idokladId}: " . $e->getMessage());
             }
         }
@@ -955,20 +1159,12 @@ final class IdokladImportService
         $taxDate   = (string) ($i['DateOfTaxing'] ?? $issueDate);
         $dueDate   = (string) ($i['DateOfMaturity'] ?? $issueDate);
 
-        // Sleva (issue #48): přijaté faktury nemají header discount_percent. Jednotkové
-        // ceny z Items[].Prices.TotalWithoutVat jsou v iDokladu už PO slevě na celý doklad
-        // (DiscountType=OnDocument), proto zápornou položku „Sleva X %" nevytváříme,
-        // jinak by se sleva odečetla podruhé (viz idokladHeaderDiscountPercent()).
-        // Položkovou slevu (Individual/Grouped) zapečeme do jednotkové ceny.
-        $docDiscountPercent = self::idokladHeaderDiscountPercent($i);
-
         $items = [];
-        $discountBaseByRate = []; // vat_rate_id => ['rate_id' => int, 'base' => float]
         foreach (($i['Items'] ?? []) as $idx => $line) {
             $rate = (float) ($line['VatRate'] ?? 0);
             $vatRateId = $this->requireVatRateId($supplierId, $rate, $taxDate, (int) $idx);
             $qty = (float) ($line['Amount'] ?? 1);
-            $unitPrice = self::idokladNetUnitPrice($line, $rate);
+            $unitPrice = self::idokladLineNetUnitPrice($i, $line, (int) $idx, $rate);
             $durationMinutes = TimeBilling::inferDurationMinutes($qty, $line['Unit'] ?? 'ks');
             $items[] = [
                 'description'            => (string) ($line['Name'] ?? $line['Description'] ?? ''),
@@ -979,34 +1175,6 @@ final class IdokladImportService
                 'vat_rate_id'            => $vatRateId,
                 'order_index'            => $idx,
             ];
-            if ($docDiscountPercent > 0) {
-                if (!isset($discountBaseByRate[$vatRateId])) {
-                    $discountBaseByRate[$vatRateId] = ['rate_id' => $vatRateId, 'base' => 0.0];
-                }
-                $discountBaseByRate[$vatRateId]['base'] += TimeBilling::invoiceAmount([
-                    'quantity' => $qty,
-                    'duration_minutes' => $durationMinutes,
-                    'unit_price_without_vat' => $unitPrice,
-                ]);
-            }
-        }
-
-        if ($docDiscountPercent > 0 && $discountBaseByRate !== []) {
-            $order = count($items);
-            foreach ($discountBaseByRate as $g) {
-                $disc = round($g['base'] * $docDiscountPercent / 100.0, 2);
-                if ($disc == 0.0) {
-                    continue;
-                }
-                $items[] = [
-                    'description'            => InvoiceRepository::discountLabel($docDiscountPercent, 'cs'),
-                    'quantity'               => 1.0,
-                    'unit'                   => '',
-                    'unit_price_without_vat' => -$disc,
-                    'vat_rate_id'            => $g['rate_id'],
-                    'order_index'            => $order++,
-                ];
-            }
         }
 
         // Auto-detect reverse charge: vendor non-CZ + všechny items vat_rate=0
@@ -1075,26 +1243,22 @@ final class IdokladImportService
 
         // Seed override rekapitulace DPH dle dokladu (§ 73). iDoklad nevrací globální
         // rekapitulaci, ale per-řádek autoritativní Prices (TotalWithoutVat/TotalVat),
-        // takže ji poskládáme agregací po sazbě. Dokladovou slevu (materializovanou
-        // jako záporné řádky) přeskakujeme — per-řádkové Prices ji nezahrnují, takže
-        // by recap neseděl na náš (po-slevový) dopočet.
-        if ($docDiscountPercent <= 0.0) {
-            $docByRate = self::idokladVatRecap($i['Items'] ?? []);
-            if ($docByRate !== []) {
-                $this->purCalc->recompute($id);
-                $warning = (new PurchaseVatRecapSeeder($this->purchaseRepo, $this->purCalc))->seed(
-                    $id,
-                    $supplierId,
-                    $docByRate,
-                    $currencyCode,
-                    false,
-                );
-                if ($warning !== null) {
-                    try {
-                        $this->purchaseRepo->appendExtractionWarning($id, $supplierId, $warning);
-                    } catch (\Throwable) {
-                        // Varování je „nice to have".
-                    }
+        // takže ji poskládáme agregací po sazbě. Chybí-li u některého řádku, neseeduje se.
+        $docByRate = self::idokladVatRecap($i['Items'] ?? []);
+        if ($docByRate !== []) {
+            $this->purCalc->recompute($id);
+            $warning = (new PurchaseVatRecapSeeder($this->purchaseRepo, $this->purCalc))->seed(
+                $id,
+                $supplierId,
+                $docByRate,
+                $currencyCode,
+                false,
+            );
+            if ($warning !== null) {
+                try {
+                    $this->purchaseRepo->appendExtractionWarning($id, $supplierId, $warning);
+                } catch (\Throwable) {
+                    // Varování je „nice to have".
                 }
             }
         }
@@ -1160,6 +1324,7 @@ final class IdokladImportService
                 $created++;
             } catch (\Throwable $e) {
                 $failed++;
+                $this->failures++;
                 $this->jobs->appendLog($jobId, "Účtenka #{$idokladId}: " . $e->getMessage());
             }
         }
@@ -1578,20 +1743,40 @@ final class IdokladImportService
     }
 
     /**
-     * Hlavičková sleva, kterou import dokladu z iDokladu přenáší do MyÚčta
-     * (`invoices.discount_percent`, resp. záporná položka „Sleva X %" u přijatých faktur).
+     * Má doklad slevu na celý doklad (DiscountType=OnDocument=3)?
      *
-     * Vždy 0. iDoklad vrací `Items[].Prices.TotalWithoutVat` (z něj {@see idokladNetUnitPrice()}
-     * bere jednotkovou cenu) už PO slevě na celý doklad (`DiscountType = 3`, OnDocument).
-     * Přenesená hlavičková sleva by se odečetla podruhé a doklad by vyšel nižší než
-     * v iDokladu. Společné pro vydané faktury, dobropisy i přijaté faktury, ať se rozdíl
-     * nevrátí v jedné z větví.
+     * Ceny po slevě (`Items[].Prices.TotalWithoutVat` / `TotalWithVat`) ji už obsahují,
+     * zadaná jednotková cena ne. Hlavičková sleva se proto nikdy nepřenáší zvlášť.
      *
      * @param array<string,mixed> $doc payload dokladu z iDokladu
      */
-    public static function idokladHeaderDiscountPercent(array $doc): float
+    public static function idokladHasDocumentDiscount(array $doc): bool
     {
-        return 0.0;
+        return (int) ($doc['DiscountType'] ?? 0) === 3 && (float) ($doc['DiscountPercentage'] ?? 0) > 0.0;
+    }
+
+    /**
+     * Netto jednotková cena řádku pro import dokladu. U slevy na celý doklad přijímá jen
+     * cenu, která slevu prokazatelně obsahuje; z jednotkové ceny ji spolehlivě určit nejde,
+     * a tak doklad skončí chybou konkrétního řádku místo tichého převzetí plné ceny.
+     *
+     * @param array<string,mixed> $doc
+     * @param array<string,mixed> $line
+     */
+    public static function idokladLineNetUnitPrice(array $doc, array $line, int $index, float $vatRate): float
+    {
+        $prices = is_array($line['Prices'] ?? null) ? $line['Prices'] : [];
+        if (self::idokladHasDocumentDiscount($doc)
+            && ((float) ($line['Amount'] ?? 1) == 0.0 || !isset($prices['TotalWithoutVat']) && !isset($prices['TotalWithVat']))
+        ) {
+            throw new \RuntimeException(sprintf(
+                'Řádek %d „%s": doklad má slevu na celý doklad, ale iDoklad nevrátil cenu řádku po slevě. '
+                . 'Zadejte doklad ručně.',
+                $index + 1,
+                (string) ($line['Name'] ?? $line['Description'] ?? ''),
+            ));
+        }
+        return self::idokladNetUnitPrice($line, $vatRate);
     }
 
     /**
@@ -1613,6 +1798,11 @@ final class IdokladImportService
 
         if (isset($prices['TotalWithoutVat']) && $qty != 0.0) {
             return round((float) $prices['TotalWithoutVat'] / $qty, 4);
+        }
+
+        // Celkem s DPH je stejně jako základ po slevách.
+        if (isset($prices['TotalWithVat']) && $qty != 0.0) {
+            return round((float) $prices['TotalWithVat'] / (1 + max(0.0, $vatRate) / 100.0) / $qty, 4);
         }
 
         $unitPrice = (float) ($prices['UnitPrice'] ?? $line['UnitPrice'] ?? 0);
@@ -1718,7 +1908,20 @@ final class IdokladImportService
                 'SELECT id FROM invoices WHERE supplier_id = ? AND idoklad_id = ? LIMIT 1'
             );
             $stmt->execute([$supplierId, $idokladId]);
-            if ($stmt->fetchColumn() !== false) { $skipped++; continue; }
+            $existingId = $stmt->fetchColumn();
+            if ($existingId !== false) {
+                $skipped++;
+                if (!$dryRun) {
+                    try {
+                        $this->finishInterruptedCreditNote($jobId, $supplierId, (int) $existingId, $i, $downloadAttachments);
+                    } catch (\Throwable $e) {
+                        $failed++;
+                        $this->failures++;
+                        $this->jobs->appendLog($jobId, "Dobropis #{$idokladId}: " . $e->getMessage());
+                    }
+                }
+                continue;
+            }
 
             if ($dryRun) { $created++; continue; }
 
@@ -1743,8 +1946,6 @@ final class IdokladImportService
                 }
                 $this->touchedClientIds[$clientId] = true;
 
-                $docDiscountPercent = self::idokladHeaderDiscountPercent($i);
-
                 $payload = [
                     'invoice_type'      => 'credit_note',
                     'parent_invoice_id' => $parentInvoiceId,
@@ -1759,7 +1960,6 @@ final class IdokladImportService
                     'varsymbol'         => $this->sanitizeVarsymbol(self::idokladDocNumber($i)),
                     'payment_variable_symbol' => self::idokladPaymentVariableSymbol($i),
                     'payment_method'    => 'bank_transfer',
-                    'discount_percent'  => $docDiscountPercent,
                 ];
                 $lines = [];
                 foreach (($i['Items'] ?? []) as $idx => $line) {
@@ -1772,7 +1972,7 @@ final class IdokladImportService
                             $line['Unit'] ?? 'ks',
                         ),
                         'unit'                   => ImportedItemUnit::fit($line['Unit'] ?? 'ks', ''),
-                        'unit_price_without_vat' => self::idokladNetUnitPrice($line, $rate),
+                        'unit_price_without_vat' => self::idokladLineNetUnitPrice($i, $line, (int) $idx, $rate),
                         'vat_rate'               => $rate,
                         'order_index'            => $idx,
                     ];
@@ -1822,11 +2022,12 @@ final class IdokladImportService
                 );
                 $this->invCalc->recompute($invoiceId);
                 if ($downloadAttachments) {
-                    $this->archiveIssuedPdf($supplierId, $invoiceId, $idokladId, $i);
+                    $this->archiveIssuedPdf($jobId, $supplierId, $invoiceId, $idokladId, $i, 'credit_note');
                 }
                 $created++;
             } catch (\Throwable $e) {
                 $failed++;
+                $this->failures++;
                 $this->jobs->appendLog($jobId, "Dobropis #{$idokladId}: " . $e->getMessage());
             }
             foreach ($this->ossWarnings as $warning) {
@@ -1839,13 +2040,105 @@ final class IdokladImportService
     }
 
     /**
+     * Dokončí koncept dobropisu, jehož dřívější import spadl za založením dokladu
+     * (chybějící argument applyIssuedPaymentState()). Další běh ho podle `idoklad_id`
+     * přeskočí, takže by zůstal konceptem navždy.
+     *
+     * Jako přerušený se bere jen koncept, u kterého je ta chyba zapsaná v logu dřívější
+     * úlohy: z úspěšného importu se pozdější změny ze zdroje nepřebírají. Obsah se nepřepisuje.
+     * Liší-li se koncept od zdroje (ruční úprava, dvojí sleva z dřívější verze), zůstane
+     * beze změny a do logu se zapíše, co s ním.
+     *
+     * @param array<string,mixed> $i payload dobropisu z iDokladu
+     */
+    private function finishInterruptedCreditNote(int $jobId, int $supplierId, int $invoiceId, array $i, bool $downloadAttachments): void
+    {
+        $idokladId = (int) ($i['Id'] ?? 0);
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT client_id, currency_id, issue_date, tax_date, varsymbol
+               FROM invoices
+              WHERE id = ? AND supplier_id = ? AND invoice_type = 'credit_note' AND status = 'draft'"
+        );
+        $stmt->execute([$invoiceId, $supplierId]);
+        $draft = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($draft === false) return;
+
+        $log = $this->db->pdo()->prepare(
+            "SELECT 1 FROM import_jobs
+              WHERE supplier_id = ? AND source = 'idoklad' AND id <> ? AND INSTR(log_text, ?) > 0 LIMIT 1"
+        );
+        $log->execute([$supplierId, $jobId, "Dobropis #{$idokladId}: Too few arguments"]);
+        if ($log->fetchColumn() === false) return;
+
+        $items = $this->db->pdo()->prepare(
+            'SELECT quantity, unit_price_without_vat FROM invoice_items WHERE invoice_id = ? ORDER BY order_index, id'
+        );
+        $items->execute([$invoiceId]);
+        if (!self::creditNoteDraftMatchesSource($draft, $items->fetchAll(\PDO::FETCH_ASSOC), $i)) {
+            $this->jobs->appendLog($jobId, "Dobropis #{$idokladId}: koncept z přerušeného importu se liší od iDokladu, "
+                . 'ponechán beze změny. Zkontrolujte ho; po smazání konceptu ho úplný import převezme znovu.');
+            return;
+        }
+
+        $taxDate = (string) $draft['tax_date'] ?: (string) $draft['issue_date'];
+        $this->applyIssuedPaymentState(
+            $invoiceId,
+            (int) $draft['client_id'],
+            (int) $draft['currency_id'],
+            $supplierId,
+            ImportedPaymentStateMapper::fromIdoklad($i),
+            $taxDate,
+            (string) $draft['issue_date'],
+            $taxDate,
+        );
+        $this->invCalc->recompute($invoiceId);
+        $this->touchedClientIds[(int) $draft['client_id']] = true;
+        if ($downloadAttachments) {
+            $this->archiveIssuedPdf($jobId, $supplierId, $invoiceId, $idokladId, $i, 'credit_note');
+        }
+        $this->jobs->appendLog($jobId, "Dobropis #{$idokladId}: dokončen koncept z dřívějšího přerušeného importu.");
+    }
+
+    /**
+     * @param array<string,mixed>       $draft
+     * @param list<array<string,mixed>> $items řádky konceptu v pořadí
+     * @param array<string,mixed>       $source payload z iDokladu
+     */
+    private static function creditNoteDraftMatchesSource(array $draft, array $items, array $source): bool
+    {
+        $lines = array_values($source['Items'] ?? []);
+        $day = static fn (mixed $v): string => substr((string) $v, 0, 10);
+        if (count($items) !== count($lines)
+            || (isset($source['DateOfIssue']) && $day($draft['issue_date']) !== $day($source['DateOfIssue']))
+        ) {
+            return false;
+        }
+        foreach ($lines as $idx => $line) {
+            $price = self::idokladLineNetUnitPrice($source, $line, $idx, (float) ($line['VatRate'] ?? 0));
+            if (abs((float) $items[$idx]['quantity'] - (float) ($line['Amount'] ?? 1)) > 0.0005
+                || abs((float) $items[$idx]['unit_price_without_vat'] - $price) > 0.005
+            ) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Stáhne rendered PDF od iDoklad a uloží ho jako originál vydané faktury
      * (imported_pdf_*, odděleně od našeho renderu pdf_path) stejnou cestou jako ruční
      * nahrání ({@see IssuedInvoiceOriginalPdfStore}).
      */
-    private function archiveIssuedPdf(int $supplierId, int $invoiceId, int $idokladId, array $idoklad): void
+    private function archiveIssuedPdf(int $jobId, int $supplierId, int $invoiceId, int $idokladId, array $idoklad, string $type): void
     {
-        $pdf = $this->idoklad->downloadIssuedPdf($supplierId, $idokladId);
+        // Zdroj PDF určuje druh dokladu. ID různých druhů se v iDokladu kryjí, takže bez
+        // jistého zdroje by se mohl přiložit doklad jiného odběratele.
+        $resource = ['invoice' => 'IssuedInvoices', 'proforma' => 'ProformaInvoices', 'receipt' => 'SalesReceipts'][$type] ?? null;
+        if ($resource === null) {
+            $this->jobs->appendLog($jobId, "Doklad iDoklad #{$idokladId}: PDF dobropisu se nepřikládá, zdroj nelze jednoznačně určit.");
+            return;
+        }
+        $pdf = $this->idoklad->downloadIssuedPdf($supplierId, $idokladId, $resource);
         if ($pdf === null) return;
 
         $name = ($idoklad['DocumentNumber'] ?? 'invoice') . '.pdf';

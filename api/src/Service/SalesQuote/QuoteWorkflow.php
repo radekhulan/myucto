@@ -64,27 +64,48 @@ final class QuoteWorkflow
     }
 
     /**
-     * @param ?array{number:string, idoklad_id:int, created_at:string, status:string} $imported
-     *        nabídka převzatá z cizího systému: zachová původní číslo a datum vystavení
-     *        a nespotřebuje číslo z řady NAB-RRRR-NNNN
+     * @param ?array{number:string, idoklad_id:int, created_at:string, status:string, totals:array{without_vat:float, with_vat:float}} $imported
+     *        nabídka převzatá z cizího systému: zachová původní číslo, datum vystavení i DPH
+     *        (bez ohledu na dnešní plátcovství) a nespotřebuje číslo z řady NAB-RRRR-NNNN.
+     *        Neshodují-li se spočtené částky se zdrojem, nevznikne.
      */
     public function create(int $supplierId, int $userId, array $body, ?array $imported = null): int
     {
-        $data = $this->content->normalize($supplierId, $body);
+        $data = $this->content->normalize($supplierId, $body, keepSourceVat: $imported !== null);
         $data['totals'] = QuoteContent::totals($data);
+        if ($imported !== null) {
+            // iDoklad zaokrouhluje po řádcích, my po sazbách: haléř na řádek je v toleranci.
+            $tolerance = 0.01 * array_sum(array_map(static fn (array $section): int => count($section['items']), $data['sections'])) + 0.005;
+            foreach (['without_vat', 'with_vat'] as $key) {
+                if (abs($data['totals'][$key] - $imported['totals'][$key]) > $tolerance) {
+                    throw new QuoteException('quote_total', sprintf(
+                        'Částky nabídky nesouhlasí se zdrojem (%.2f místo %.2f), nabídka se nepřevzala.',
+                        $data['totals'][$key],
+                        $imported['totals'][$key],
+                    ));
+                }
+            }
+        }
         return $this->quotes->transaction(function () use ($supplierId, $userId, $data, $imported): int {
             $pdo = $this->db->pdo();
             if ($imported !== null) {
                 $number = $imported['number'];
             } else {
                 $year = (int) date('Y');
-                $pdo->prepare(
+                $increment = $pdo->prepare(
                     'INSERT INTO sales_quote_counters (supplier_id, series_year, last_number) VALUES (?, ?, 1)
                      ON DUPLICATE KEY UPDATE last_number = last_number + 1'
-                )->execute([$supplierId, $year]);
+                );
                 $sequence = $pdo->prepare('SELECT last_number FROM sales_quote_counters WHERE supplier_id = ? AND series_year = ?');
-                $sequence->execute([$supplierId, $year]);
-                $number = sprintf('NAB-%04d-%04d', $year, (int) $sequence->fetchColumn());
+                $taken = $pdo->prepare('SELECT 1 FROM sales_quotes WHERE supplier_id = ? AND quote_number = ?');
+                // Číslo z řady může držet převzatá nabídka. Přeskakuje se pod zámkem řádku
+                // čítače, který drží první zápis až do konce transakce.
+                do {
+                    $increment->execute([$supplierId, $year]);
+                    $sequence->execute([$supplierId, $year]);
+                    $number = sprintf('NAB-%04d-%04d', $year, (int) $sequence->fetchColumn());
+                    $taken->execute([$supplierId, $number]);
+                } while ($taken->fetchColumn() !== false);
             }
             $pdo->prepare(
                 'INSERT INTO sales_quotes (supplier_id, quote_number, idoklad_id, title, client_id, project_id, currency_id, valid_until, status, total_without_vat, total_with_vat, created_at)

@@ -311,16 +311,17 @@ final class IdokladClient
 
     /**
      * Stáhne PDF pro vydanou fakturu (rendered iDoklad PDF). Endpoint:
-     *   GET /v2/IssuedInvoices/{id}/GetPdf  (Accept: application/json).
+     *   GET /v2/{IssuedInvoices|ProformaInvoices|SalesReceipts}/{id}/GetPdf  (Accept: application/json).
+     * ID se mezi druhy dokladů kryjí, proto `$resource` musí odpovídat druhu.
      *
      * Pozn.: PDF render je dostupný JEN na v2 API — v3 vrací UnsupportedApiVersion,
      * a cesta je /GetPdf, ne /Document (/Document 404). Tělo je bare base64 JSON
      * string (celé tělo je "JVBERi0..."), tj. json_decode → base64 → %PDF bajty.
      */
-    public function downloadIssuedPdf(int $supplierId, int $idokladInvoiceId): ?string
+    public function downloadIssuedPdf(int $supplierId, int $idokladInvoiceId, string $resource = 'IssuedInvoices'): ?string
     {
         $token = $this->getToken($supplierId);
-        $url = str_replace('/v3', '/v2', self::API_BASE) . '/IssuedInvoices/' . $idokladInvoiceId . '/GetPdf';
+        $url = str_replace('/v3', '/v2', self::API_BASE) . '/' . $resource . '/' . $idokladInvoiceId . '/GetPdf';
         $this->throttle($supplierId);
         $resp = $this->http->get($url, [
             'headers' => ['Authorization' => 'Bearer ' . $token, 'Accept' => 'application/json'],

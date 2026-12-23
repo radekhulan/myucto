@@ -76,6 +76,9 @@ export interface IdokladStartParams {
   include_clients?: boolean
   include_issued?: boolean
   include_received?: boolean
+  include_proformas?: boolean
+  include_sales_receipts?: boolean
+  include_quotes?: boolean
   /** Incremental sync — jen DateLastChange >= idoklad_last_imported_at bookmark */
   incremental?: boolean
   /** Stáhne PDF přílohy (vydané: rendered; přijaté: první PDF attachment od dodavatele) */

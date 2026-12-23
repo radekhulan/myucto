@@ -177,8 +177,8 @@ s chybami** znamená, že část dokladů se nepřenesla. Důvody najdete v repo
 a v logu.
 
 > [!WARNING]
-> Doklady, které iDoklad vede jako neuhrazené nebo částečně uhrazené, se
-> importují jako **Vystavená** pod původním číslem z iDokladu a s **vypnutými
+> Vydané faktury a proformy, které iDoklad vede jako neuhrazené nebo částečně
+> uhrazené, se importují jako **Vystavená** pod původním číslem z iDokladu a s **vypnutými
 > automatickými upomínkami**, aby klientům nezačaly odcházet upomínky na reálně
 > nezaplacené historické faktury. Úhradu zadáte sami nebo ji spáruje banka.
 
@@ -629,9 +629,9 @@ Client Secret se ukládá šifrovaně (AES-256-GCM) pro každou firmu zvlášť.
 | **Kontakty** | Klienti (IČO, název, adresa, DIČ, e-mail, telefon). ARES se nevolá, důvěřuje se datům z iDokladu. |
 | **Vydané faktury** | Faktury s položkami a klasifikací DPH. Stav viz [§ 21.9.11.3](#219113-platebni-stav). |
 | **Dobropisy** | Dobropisy navázané na původní fakturu. |
-| **Zálohové faktury (proformy)** | Proformy s položkami; stav se přebírá stejně jako u faktur. |
-| **Prodejky** | Prodejky jako faktury s platbou **hotově**, zaplacené k datu vystavení. Prodejka bez zákazníka se navěsí na anonymní kartu **Prodej v hotovosti** (jedna na firmu). |
-| **Cenové nabídky** | Nabídky z iDokladu (jen s komerčním modulem Nabídky, bez něj se krok přeskočí) s původním číslem a datem vystavení; číslo se nebere z řady NAB-RRRR-NNNN. Klient se páruje přes aktuální kontakt iDokladu. Nabídka odeslaná v iDokladu se převezme jako **Odeslaná**, ostatní jako **Koncept**; přijetí nebo zamítnutí si doplníte sami. Ceny jsou po slevě, jako u faktur. |
+| **Zálohové faktury (proformy)** | Proformy s položkami; stav se přebírá stejně jako u faktur. Proformy i prodejky mají vlastní volbu importu a stahují se vždy celé, i při přírůstkovém importu. |
+| **Prodejky** | Prodejky jako faktury zaplacené k datu vystavení, způsob úhrady (hotově, kartou, převodem) podle plateb v iDokladu. Prodejka bez zákazníka se navěsí na anonymní kartu **Prodej v hotovosti** (jedna na firmu). |
+| **Cenové nabídky** | Nabídky z iDokladu (jen s komerčním modulem Nabídky, bez něj se krok přeskočí) s vlastní volbou importu, s původním číslem, datem vystavení a částkami včetně DPH, i když se plátcovství mezitím změnilo. Číslo se nebere z řady NAB-RRRR-NNNN a nové nabídky obsazená čísla přeskočí. Klient se páruje přes aktuální kontakt iDokladu. Objednaná nebo vyfakturovaná nabídka se převezme jako **Přijatá**, zamítnutá jako **Zamítnutá**, nabídnutá, odeslaná nebo prošlá jako **Odeslaná** (ověřte reakci odběratele, je v logu), ostatní jako **Koncept**. Nesouhlasí-li spočtené částky se zdrojem, nabídka se nepřevezme a důvod je v logu. |
 | **Přijaté faktury** | Přijaté faktury s položkami, dodavatel se založí jako klient s rolí dodavatele. |
 | **Přijaté účtenky a paragony** | Přijaté faktury druhu účtenka. Účtenka nemá splatnost ani DUZP, proto datum vystavení = DUZP = splatnost. Hrazená na místě se importuje rovnou jako **Zaplacená**. Hotovostní účtenka **bez dodavatele** viz [§ 21.9.11.3](#219113-platebni-stav). |
 | **Bankovní účty** a **Bankovní pohyby** | Výpisy a transakce se zachováním firmy, mapováním účtů a deduplikací proti GPC, PDF a e-mailovým avízům. |
@@ -676,10 +676,18 @@ při souborovém importu platí [§ 21.9.4](#2194-stav-vydanych-faktur).
 
 - Doklad v iDokladu **Uhrazeno / Přeplaceno** se importuje jako **Zaplacená**
   (datum úhrady z iDokladu; nepošle se na ni upomínka).
-- Vše ostatní (neuhrazeno, částečně uhrazeno) se importuje jako **Vystavená**
-  pod původním číslem z iDokladu, s **vypnutými automatickými upomínkami**
-  (aby na reálně nezaplacené historické faktury nezačaly klientům odcházet
-  upomínky). Platí pro faktury i proformy; neuhrazený dobropis zůstává Koncept.
+- **Neuhrazené** faktury a proformy se importují jako **Vystavená** pod původním
+  číslem z iDokladu, s **vypnutými automatickými upomínkami** (aby na reálně
+  nezaplacené historické faktury nezačaly klientům odcházet upomínky).
+  Neuhrazený dobropis zůstává Koncept.
+- **Částečně uhrazený** doklad se vystaví a uhrazená částka z iDokladu se zapíše
+  jako platba, k úhradě zbyde jen rozdíl. Bankovní pohyb přiřazený k dokladu,
+  který proběhl nejpozději v den importu, se na tuto platbu naváže a nezapočte
+  se podruhé. Nevrátí-li iDoklad uhrazenou částku, zůstane doklad Konceptem.
+- Doklad, jehož datum spadá do **uzavřeného nebo uzamčeného období** nebo do
+  období s podaným výkazem DPH, se (mimo již uhrazené faktury) převezme jen
+  jako **Koncept** a důvod je v logu. Netýká se proforem.
+- Kolik dokladů se vystaví, ukáže předem **testovací běh (dry-run)**.
 - U **přijatých faktur** platí, že uhrazeno je Zaplacená, jinak Koncept.
   Úhradu ze zdroje nese u přijaté faktury **úhrada mimo evidenci** ve výši částky
   k úhradě, takže ji párování banky nenabídne k zaplacení znovu.
@@ -700,6 +708,21 @@ na celý doklad, `DiscountType=OnDocument`), proto se importují tak, jak jsou,
 a sleva na celý doklad se u vydaných faktur, dobropisů ani přijatých faktur
 nepřidává podruhé. Doklad v MyÚčtu tak nemá samostatný řádek ani procento
 slevy, ale částka a DPH odpovídají iDokladu.
+
+**PDF přílohy** se stahují podle druhu dokladu (faktura, proforma, prodejka).
+U dobropisu se PDF nepřikládá, protože jeho zdroj nelze jednoznačně určit.
+
+Hranici přírůstkového importu posune jen ostrý běh bez chyb; po testovacím běhu
+nebo nepřevzatém dokladu se doklady stáhnou znovu.
+
+Pokud iDoklad u dokladu se slevou na celý doklad nevrátí cenu některého řádku
+po slevě, doklad se nepřevezme a v logu úlohy je číslo a název řádku. Takový
+doklad zadejte ručně.
+
+**Dobropis z přerušeného importu.** Zůstal-li dobropis konceptem po chybě
+`Too few arguments` v dřívější úloze, úplný (ne přírůstkový) import ho dokončí:
+převezme úhradu a přepočítá částky. Obsah nepřepisuje a druhý doklad nezaloží.
+Koncept, který se od iDokladu liší, nechá beze změny a zapíše to do logu.
 
 ### 21.9.12 API import z Fakturoidu
 
