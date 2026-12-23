@@ -48,10 +48,19 @@ final class IssuanceBatchLedgerProofTest extends TestCase
         $ids=array_column($this->post()['charges'],'journal_entry_id');$p=$this->db->pdo();$supplier=$this->f['supplier'];
         $plain=$p->prepare('SELECT l.*,a.account_code FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id=l.account_id AND a.supplier_id=l.supplier_id WHERE l.supplier_id=? AND l.entry_id IN ('.implode(',',array_fill(0,count($ids),'?')).') ORDER BY l.entry_id,l.line_no,l.id');
         $plain->execute([$supplier,...$ids]);$expected=$plain->fetchAll(PDO::FETCH_ASSOC);self::assertCount(12,array_unique(array_column($expected,'entry_id')));
-        $asked=[...array_reverse($ids),max($ids)+1000000];
-        foreach(['',' FOR UPDATE'] as $lock)foreach([[$supplier,$expected],[$supplier+1000000,[]]] as [$company,$rows]){
-            $q=$p->prepare(IssuanceJournalProof::ledgerLinesSql(count($asked)).$lock);$q->execute([...$asked,$company]);self::assertSame($rows,$q->fetchAll(PDO::FETCH_ASSOC));
+        $p->exec("INSERT INTO supplier(company_name,street,city,zip,country_id,email,default_currency_id,default_vat_rate_id) SELECT 'Synthetic other company','Synthetic 1','Synthetic','11000',country_id,'other@example.test',default_currency_id,default_vat_rate_id FROM supplier WHERE id=".$supplier);$other=(int)$p->lastInsertId();
+        $p->exec("INSERT INTO accounting_periods(supplier_id,fiscal_year,starts_on,ends_on) VALUES($other,2026,'2026-01-01','2026-12-31')");$period=(int)$p->lastInsertId();
+        $p->exec("INSERT INTO chart_of_accounts(supplier_id,account_code,name,account_type) VALUES($other,'315999','Synthetic account','asset')");$account=(int)$p->lastInsertId();
+        $p->exec("INSERT INTO journal_entries(supplier_id,period_id,entry_date,source_type,description,posted_at) VALUES($other,$period,'2026-01-01','manual','Synthetic other entry',NOW())");$foreign=(int)$p->lastInsertId();
+        $p->exec("INSERT INTO journal_entry_lines(supplier_id,entry_id,line_no,account_id,side,amount) VALUES($other,$foreign,1,$account,'debit',100),($other,$foreign,2,$account,'credit',100)");
+        $asked=[...array_reverse($ids),$foreign,max($foreign,...$ids)+1000000];
+        foreach(['',' FOR UPDATE'] as $lock){
+            $q=$p->prepare(IssuanceJournalProof::ledgerLinesSql(count($asked)).$lock);$q->execute([...$asked,$supplier]);self::assertSame($expected,$q->fetchAll(PDO::FETCH_ASSOC));
+            $q->execute([...$asked,$other]);self::assertSame([[$foreign,1],[$foreign,2]],array_map(static fn(array $row)=>[(int)$row['entry_id'],(int)$row['line_no']],$q->fetchAll(PDO::FETCH_ASSOC)));
         }
+        // Od 200 zápisů by se databáze rozhodovala podle statistik; pevný index platí pro každou délku seznamu.
+        $q=$p->prepare('EXPLAIN '.IssuanceJournalProof::ledgerLinesSql(250));$q->execute([...range(1,250),$supplier]);$plan=array_column(array_filter($q->fetchAll(PDO::FETCH_ASSOC),static fn(array $row)=>$row['table']!==null),null,'table');
+        self::assertSame(['ref','idx_jel_supplier_entry'],[$plan['l']['type'],$plan['l']['key']]);self::assertSame('uq_coa_supplier_id',$plan['a']['key']);
     }
 }
 final class IssuanceLateWriteStatement extends PDOStatement
