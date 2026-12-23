@@ -9,7 +9,9 @@ use MyInvoice\Infrastructure\Config\Config;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Infrastructure\Database\LoggingPdo;
 use MyInvoice\Infrastructure\Database\SchemaCache;
+use MyInvoice\Infrastructure\Database\SchemaMetadata;
 use MyInvoice\Infrastructure\Database\SchemaMetadataProvider;
+use MyInvoice\Service\System\Schema\SchemaSnapshot;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -122,5 +124,112 @@ final class SchemaMetadataProviderDatabaseTest extends TestCase
             }
             SchemaMetadataProvider::invalidate();
         }
+    }
+
+    public function testTemporaryTableIsNotPartOfLoadedSchema(): void
+    {
+        $this->inScratchDatabase(static function (Connection $db): void {
+            $pdo = $db->pdo();
+            $clean = $db->schemaSnapshot(true);
+            $captured = SchemaSnapshot::capture($pdo);
+            $pdo->exec('CREATE TEMPORARY TABLE only_temporary (id INT PRIMARY KEY, note INT, KEY (note))');
+            $pdo->exec('CREATE TEMPORARY SEQUENCE temporary_sequence');
+
+            self::assertEquals($clean, SchemaMetadataProvider::load($pdo));
+            self::assertEquals($clean, $db->schemaSnapshot(true));
+            self::assertEquals($captured, SchemaSnapshot::capture($pdo), 'Otisk struktury pro Diagnostiku.');
+            self::assertSame(['child' => 'BASE TABLE', 'history' => 'SYSTEM VERSIONED', 'parent' => 'BASE TABLE',
+                'parent_view' => 'VIEW', 'permanent_sequence' => 'SEQUENCE'],
+                self::sortedByKey($clean['tables']));
+            self::assertSame(['id'], array_keys($clean['columns']['parent_view']));
+        });
+    }
+
+    /** Zastíněná skutečná tabulka zůstává ve struktuře se svým typem, sloupci i cizími klíči. */
+    public function testTemporaryTableDoesNotReplaceRealTableOfTheSameName(): void
+    {
+        $this->inScratchDatabase(static function (Connection $db): void {
+            $pdo = $db->pdo();
+            $clean = $db->schemaSnapshot(true);
+            $captured = SchemaSnapshot::capture($pdo);
+            $pdo->exec('CREATE TEMPORARY TABLE parent (other INT, note INT) ENGINE=MEMORY DEFAULT CHARSET=ascii');
+            $pdo->exec('CREATE TEMPORARY TABLE child (other INT)');
+            $pdo->exec('CREATE TEMPORARY TABLE history (other INT)');
+
+            self::assertEquals($clean, SchemaMetadataProvider::load($pdo));
+            self::assertEquals($captured, SchemaSnapshot::capture($pdo));
+            $metadata = new SchemaMetadata($db);
+            self::assertSame(['child', 'history', 'parent'], $metadata->tablesWithColumn('supplier_id'));
+        });
+    }
+
+    public function testTemporaryTableDoesNotReachSharedCache(): void
+    {
+        $this->inScratchDatabase(static function (Connection $db): void {
+            $pdo = $db->pdo();
+            $pdo->exec('CREATE TEMPORARY TABLE only_temporary (id INT PRIMARY KEY)');
+            $pdo->exec('CREATE TEMPORARY TABLE parent (other INT)');
+            $directory = sys_get_temp_dir() . '/schema-temporary-cache-' . bin2hex(random_bytes(6));
+            $path = (string) SchemaCache::pathFor($directory, 'scratch');
+            try {
+                $writer = new SchemaCache($path, 'scratch');
+                $writer->putSnapshot(SchemaMetadataProvider::load($pdo), $writer->generation());
+                $writer->flush();
+                $stored = (new SchemaCache($path, 'scratch'))->snapshot();
+                self::assertNotNull($stored);
+                self::assertTrue(SchemaMetadataProvider::validSnapshot($stored));
+                self::assertSame('BASE TABLE', $stored['tables']['parent'] ?? null);
+                self::assertSame(['id', 'supplier_id'], array_keys($stored['columns']['parent']));
+                self::assertArrayNotHasKey('only_temporary', $stored['tables']);
+                self::assertArrayNotHasKey('only_temporary', $stored['columns']);
+            } finally {
+                foreach (glob($directory . '/storage/cache/*') ?: [] as $file) {
+                    @unlink($file);
+                }
+                @rmdir($directory . '/storage/cache');
+                @rmdir($directory . '/storage');
+                @rmdir($directory);
+            }
+        });
+    }
+
+    /** @param callable(Connection): void $body */
+    private function inScratchDatabase(callable $body): void
+    {
+        $data = Config::load(Bootstrap::rootDir())->all();
+        $server = new PDO(
+            'mysql:host=' . $data['db']['host'] . ';port=' . (int) ($data['db']['port'] ?? 3306),
+            (string) $data['db']['user'],
+            (string) ($data['db']['pass'] ?? ''),
+            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
+        );
+        $name = 'schema_temporary_' . bin2hex(random_bytes(6)) . '_test';
+        $connection = null;
+        try {
+            $server->exec("CREATE DATABASE `{$name}`");
+            $server->exec("CREATE TABLE `{$name}`.parent (id INT PRIMARY KEY, supplier_id INT)");
+            $server->exec("CREATE TABLE `{$name}`.child (id INT PRIMARY KEY, supplier_id INT, parent_id INT,
+                CONSTRAINT child_parent FOREIGN KEY (parent_id) REFERENCES parent (id))");
+            $server->exec("CREATE TABLE `{$name}`.history (id INT PRIMARY KEY, supplier_id INT) WITH SYSTEM VERSIONING");
+            $server->exec("CREATE SEQUENCE `{$name}`.permanent_sequence");
+            $server->exec("CREATE VIEW `{$name}`.parent_view AS SELECT id FROM `{$name}`.parent");
+            $data['db']['name'] = $name;
+            $connection = Connection::withoutSharedTestConnection(static fn () => new Connection(new Config($data)));
+            $body($connection);
+        } finally {
+            $connection?->close();
+            $server->exec("DROP DATABASE IF EXISTS `{$name}`");
+            SchemaMetadataProvider::invalidate();
+        }
+    }
+
+    /**
+     * @param array<string, string> $values
+     * @return array<string, string>
+     */
+    private static function sortedByKey(array $values): array
+    {
+        ksort($values);
+        return $values;
     }
 }
