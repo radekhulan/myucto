@@ -38457,6 +38457,18 @@
     "pdf_removed": "Přiznání opět používá přílohu z uzávěrky.",
     "puz_to_registry": "Požádat o předání Přílohy účetní závěrky do sbírky listin",
     "puz_to_registry_hint": "Ušetří samostatné podání u rejstříkového soudu - FÚ dokument (musí být přiložen jako soubor, viz Náhled) přepošle do sbírky listin veřejného rejstříku sám. Bez přiložené přílohy se žádost do přiznání nedostane, ať nesměřuje na neexistující dokument.",
+    "item_amount": "Částka položky",
+    "item_error": {
+      "negative_increase": "Zvyšující položku zadejte kladnou částkou. Opravujete-li jinou položku, upravte přímo její částku. Samostatnou úpravu, která základ daně snižuje, zadejte kladně mezi snižující položky.",
+      "negative_decrease": "Snižující položku zadejte kladnou částkou. Opravujete-li jinou položku, upravte přímo její částku. Samostatnou úpravu, která základ daně zvyšuje, zadejte kladně mezi zvyšující položky.",
+      "negative_donation": "Dar zadejte kladnou částkou. Vrátila-li se v témže období jeho část, snižte přímo částku daru. Omylem zadanou položku odeberte.",
+      "not_number": "Částku nešlo přečíst. Zadejte ji znovu jako číslo bez mezer.",
+      "not_saved": "Přiznání se neuložilo. Opravte označené ruční položky.",
+      "too_large": "Částka položky je příliš vysoká, nejvyšší možná je 1 000 000 000 000 Kč.",
+      "too_many_donations": "Dary zadejte nejvýš ve 200 položkách a neslučujte je, limit 2 000 Kč platí pro každý dar zvlášť. Máte-li jich víc, sečtěte si dary od 2 000 Kč, položky odeberte a součet zadejte do souhrnného pole Dary.",
+      "too_many": "Seznam může mít nejvýš 200 položek. Slučte je, nebo některé odeberte.",
+      "nonprofit": "Přiznání podle vyhlášky 504 ruční úpravy základu nepřijímá. Položku odeberte, úprava musí vycházet z posouzeného zdrojového řádku."
+    },
     "manual_increase": "Ostatní položky zvyšující základ (§23)",
     "manual_decrease": "Ostatní položky snižující základ (§23)",
     "add_item": "Přidat položku",

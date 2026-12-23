@@ -6,6 +6,8 @@ namespace MyInvoice\Action\Tax\Return;
 
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
+use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
@@ -832,7 +834,9 @@ final class TaxReturnAction
     private function failure(Response $response, \Throwable $e, string $serverErrorCode): Response
     {
         if ($e instanceof TaxReturnException || $e instanceof NonprofitTaxAssessmentException || $e instanceof PostingException) {
-            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+            $fields = $e instanceof TaxReturnException ? $e->fields : [];
+            return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus, $fields === [] ? []
+                : ['fields' => array_map(static fn (string $message): array => [ErrorCatalog::lookup($message, Locale::current())], $fields)]);
         }
         return TaxReturnBusyResponse::from($response, $e)
             ?? $this->packetLimit($response, $e)

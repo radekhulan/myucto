@@ -18,6 +18,19 @@ final class ErrorCatalog
 {
     /** @var array<string,string> CZ → EN */
     private const MAP = [
+        'Přiznání se neuložilo, zkontrolujte ruční položky' => 'The tax return was not saved, check the manual items',
+        'Částku položky zadejte jako číslo bez mezer, desetinná místa oddělte tečkou.' => 'Enter the item amount as a number without spaces, with a dot as the decimal separator.',
+        'Částka položky je příliš vysoká, nejvyšší možná je 1 000 000 000 000 Kč.' => 'The item amount is too high, the maximum is CZK 1,000,000,000,000.',
+        'Dary zadejte nejvýš ve 200 položkách a neslučujte je, limit 2 000 Kč platí pro každý dar zvlášť. Máte-li jich víc, sečtěte si dary od 2 000 Kč, položky odeberte a součet zadejte do souhrnného pole Dary.' => 'Enter donations in at most 200 items and do not merge them, the CZK 2,000 limit applies to each donation. If you have more, add up the donations of CZK 2,000 or more, remove the items and enter the total in the Donations total field.',
+        'Text položky zadejte jako prostý text do 255 znaků.' => 'Enter the item text as plain text of up to 255 characters.',
+        'Tento řádek přiznání u položky nelze použít. Zvolte jiný povolený řádek, nebo ho nevyplňujte.' => 'This return line cannot be used for the item. Choose another allowed line or leave it empty.',
+        'Neznámý druh položky. Použijte flat_rate_travel, nebo druh nevyplňujte.' => 'Unknown item kind. Use flat_rate_travel or leave the kind empty.',
+        'Ruční položky pošlete jako seznam.' => 'Send the manual items as a list.',
+        'Položka seznamu musí obsahovat text a částku.' => 'A list item must contain a text and an amount.',
+        'Seznam může mít nejvýš 200 položek. Slučte je, nebo některé odeberte.' => 'A list can have at most 200 items. Merge some of them or remove some.',
+        'Zvyšující položku zadejte kladnou částkou. Opravujete-li jinou položku, upravte přímo její částku. Samostatnou úpravu, která základ daně snižuje, zadejte kladně mezi snižující položky.' => 'Enter an increasing item as a positive amount. To correct another item, change its amount directly. Enter a separate adjustment that reduces the tax base as a positive amount under the decreasing items.',
+        'Snižující položku zadejte kladnou částkou. Opravujete-li jinou položku, upravte přímo její částku. Samostatnou úpravu, která základ daně zvyšuje, zadejte kladně mezi zvyšující položky.' => 'Enter a decreasing item as a positive amount. To correct another item, change its amount directly. Enter a separate adjustment that raises the tax base as a positive amount under the increasing items.',
+        'Dar zadejte kladnou částkou. Vrátila-li se v témže období jeho část, snižte přímo částku daru. Omylem zadanou položku odeberte.' => 'Enter the donation as a positive amount. If part of it was returned in the same period, reduce the donation amount directly. If you added it by mistake, remove the item.',
         'K nastavení způsobu zásob potřebujete oprávnění ke skladu, účetnictví a nastavení firmy.' => 'Changing the inventory accounting method requires permission for Stock, Accounting and Company Settings.',
         'Při nastavování zásob se změnila firma.' => 'The active company changed while setting the inventory accounting method.',
         'Nastavení způsobu zásob vyžaduje licenci účetnictví.' => 'Changing the inventory accounting method requires an accounting license.',

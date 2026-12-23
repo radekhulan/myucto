@@ -14,6 +14,7 @@ use MyInvoice\Service\Accounting\Reports\StatementSupplementPolicy;
 use MyInvoice\Service\Codebook\HealthInsurers;
 use MyInvoice\Service\Report\EpoEnvelope;
 use MyInvoice\Service\Report\TaxSubmissionArchiver;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoComputation;
 use MyInvoice\Service\Validation\XmlSchemaValidator;
 
 /**
@@ -77,6 +78,24 @@ final class TaxReturnService
 
     private const TYPES = ['fo', 'po'];
     private const VARIANTS = ['radne', 'opravne', 'dodatecne'];
+    // Bez tečky na konci: formulář za hlášku připojí dvojtečku a texty z `fields`.
+    private const INVALID_ITEMS = 'Přiznání se neuložilo, zkontrolujte ruční položky';
+    private const NEGATIVE_INCREASE_ITEM = 'Zvyšující položku zadejte kladnou částkou. Opravujete-li jinou položku, upravte přímo její částku. Samostatnou úpravu, která základ daně snižuje, zadejte kladně mezi snižující položky.';
+    private const NEGATIVE_DECREASE_ITEM = 'Snižující položku zadejte kladnou částkou. Opravujete-li jinou položku, upravte přímo její částku. Samostatnou úpravu, která základ daně zvyšuje, zadejte kladně mezi zvyšující položky.';
+    private const NEGATIVE_DONATION_ITEM = 'Dar zadejte kladnou částkou. Vrátila-li se v témže období jeho část, snižte přímo částku daru. Omylem zadanou položku odeberte.';
+    private const ITEM_NOT_NUMBER = 'Částku položky zadejte jako číslo bez mezer, desetinná místa oddělte tečkou.';
+    private const ITEM_TOO_LARGE = 'Částka položky je příliš vysoká, nejvyšší možná je 1 000 000 000 000 Kč.';
+    private const TOO_MANY_ITEMS = 'Seznam může mít nejvýš 200 položek. Slučte je, nebo některé odeberte.';
+    private const TOO_MANY_DONATIONS = 'Dary zadejte nejvýš ve 200 položkách a neslučujte je, limit 2 000 Kč platí pro každý dar zvlášť. Máte-li jich víc, sečtěte si dary od 2 000 Kč, položky odeberte a součet zadejte do souhrnného pole Dary.';
+    private const ITEM_TEXT_INVALID = 'Text položky zadejte jako prostý text do 255 znaků.';
+    private const ITEM_LINE_INVALID = 'Tento řádek přiznání u položky nelze použít. Zvolte jiný povolený řádek, nebo ho nevyplňujte.';
+    private const ITEM_KIND_INVALID = 'Neznámý druh položky. Použijte flat_rate_travel, nebo druh nevyplňujte.';
+    private const ITEMS_NOT_LIST = 'Ruční položky pošlete jako seznam.';
+    private const ITEM_NOT_OBJECT = 'Položka seznamu musí obsahovat text a částku.';
+    private const MAX_ITEMS = 200;
+    private const MAX_TEXT = 255;
+    /** Horní mez částky (kc_ii* XSD má totalDigits=14). */
+    private const MAX_AMOUNT = 1_000_000_000_000.0;
 
     /** Druh přiznání → hodnota atributu XML formuláře (PO dapdpp_forma / FO dap_typ). */
     private const FORMA = ['radne' => 'B', 'opravne' => 'O', 'dodatecne' => 'D'];
@@ -419,6 +438,9 @@ final class TaxReturnService
         $this->assertType($type);
         $this->assertSupplierType($supplierId, $type);
         $this->assertVariant($variant);
+        $nonprofit = $this->isNonprofit($supplierId, $year, $type);
+        // Před sloučením s uloženými vstupy: posuzuje se jen to, co přišlo teď.
+        self::assertItemsStorable($type, $inputs, $nonprofit);
         $seq = $this->resolveSeq($supplierId, $year, $type, $variant, $variantSeq);
         $existing = $this->returns->find($supplierId, $year, $type, $variant, $seq);
         if ($partial && $existing !== null) {
@@ -428,7 +450,7 @@ final class TaxReturnService
         if ($type === 'po' && isset($existing['inputs']['statement_pdf'])) {
             $clean['statement_pdf'] = $existing['inputs']['statement_pdf'];
         }
-        if ($type === 'po' && (new AccountingDecreeService($this->db))->forYear($supplierId, $year) === '504') {
+        if ($nonprofit) {
             if (($userId ?? 0) <= 0) throw new TaxReturnException('nonprofit_dppo_session_required', 'Přiznání 504 vyžaduje oprávněnou uživatelskou relaci.', 403);
             $clean['puz_to_registry'] = false;
             $this->assertNoNewInvalidInputs($supplierId, $year, $type, $clean, (array) ($existing['inputs'] ?? []), $variant);
@@ -2845,6 +2867,100 @@ final class TaxReturnService
     }
 
     /**
+     * Ruční položku, kterou nejde uložit beze změny, uložení odmítne: zápornou, nečíselnou nebo
+     * příliš vysokou částku, dlouhý text, neznámý řádek nebo druh, jiný tvar než seznam položek a seznam nad
+     * {@see MAX_ITEMS}. {@see money()} by částku tiše přepsala
+     * a přiznání by vyšlo jinak, než účetní zadal. Prázdná částka je nula.
+     *
+     * Odmítnutí záporné částky je volba programu, ne předpisu. Zahraniční příjmy sem nepatří,
+     * ztrátu provozovny přijímají záporně ({@see DppoForeignIncome::inputs()}).
+     *
+     * @param array<string,mixed> $inputs
+     */
+    private static function assertItemsStorable(string $type, array $inputs, bool $nonprofit): void
+    {
+        $negative = [
+            'manual_increase_items' => self::NEGATIVE_INCREASE_ITEM,
+            'manual_decrease_items' => self::NEGATIVE_DECREASE_ITEM,
+        ] + ($type === 'po' ? ['donation_items' => self::NEGATIVE_DONATION_ITEM] : []);
+        // Jen DPPO má u úprav základu řádek; dary a DPFO ho nemají.
+        $lines = $type === 'po' ? [
+            'manual_increase_items' => DppoReturnCalculator::INCREASE_ITEM_LINES,
+            'manual_decrease_items' => DppoReturnCalculator::DECREASE_ITEM_LINES,
+        ] : [];
+        $fields = [];
+        foreach ($negative as $list => $negativeMessage) {
+            $errors = [];
+            $count = 0;
+            $items = $inputs[$list] ?? [];
+            if (!is_array($items) || !array_is_list($items)) {
+                $errors[$list] = self::ITEMS_NOT_LIST;
+                $items = [];
+            }
+            foreach ($items as $i => $item) {
+                if (!is_array($item) || ($item !== [] && array_is_list($item))) {
+                    $errors[$list . '.' . $i] = self::ITEM_NOT_OBJECT;
+                    continue;
+                }
+                $error = self::itemAmountError($item['amount'] ?? null, $negativeMessage);
+                if ($error !== null) {
+                    $errors[$list . '.' . $i . '.amount'] = $error;
+                }
+                $text = $item['text'] ?? '';
+                if (!is_scalar($text) || mb_strlen(trim((string) $text)) > self::MAX_TEXT) {
+                    $errors[$list . '.' . $i . '.text'] = self::ITEM_TEXT_INVALID;
+                    $text = 'neplatný';
+                }
+                if (!self::itemLineAllowed($item['line'] ?? null, $lines[$list] ?? [])) {
+                    $errors[$list . '.' . $i . '.line'] = self::ITEM_LINE_INVALID;
+                }
+                $kind = $item['kind'] ?? '';
+                if (!is_string($kind) || !in_array(trim($kind), ['', DppoReturnCalculator::KIND_FLAT_RATE_TRAVEL], true)) {
+                    $errors[$list . '.' . $i . '.kind'] = self::ITEM_KIND_INVALID;
+                }
+                // Prázdné řádky formuláře se neukládají, do počtu nepatří.
+                $count += $error !== null || round((float) ($item['amount'] ?? 0), 2) !== 0.0 || trim((string) $text) !== '' ? 1 : 0;
+            }
+            if ($count > self::MAX_ITEMS) {
+                $errors[$list] = $list === 'donation_items' ? self::TOO_MANY_DONATIONS : self::TOO_MANY_ITEMS;
+            }
+            if ($errors !== [] && $nonprofit && $list !== 'donation_items') {
+                // Přiznání 504 ruční úpravy základu nepřijímá, opravená položka by neprošla také.
+                throw NonprofitDppoComputation::manualItemsUnsupported();
+            }
+            $fields += $errors;
+        }
+        if ($fields !== []) {
+            throw new TaxReturnException('tax_return_items_invalid', self::INVALID_ITEMS, 422, fields: $fields);
+        }
+    }
+
+    /** @param list<int> $lines */
+    private static function itemLineAllowed(mixed $line, array $lines): bool
+    {
+        if ($line === null || (is_string($line) && trim($line) === '')) {
+            return true;
+        }
+        return is_numeric($line) && (float) $line === (float) (int) $line && in_array((int) $line, $lines, true);
+    }
+
+    private static function itemAmountError(mixed $amount, string $negativeMessage): ?string
+    {
+        if ($amount === null || (is_string($amount) && trim($amount) === '')) {
+            return null;
+        }
+        if (!is_numeric($amount)) {
+            return self::ITEM_NOT_NUMBER;
+        }
+        $rounded = round((float) $amount, 2);
+        return match (true) {
+            $rounded < 0.0 => $negativeMessage,
+            $rounded > self::MAX_AMOUNT => self::ITEM_TOO_LARGE,
+            default => null,
+        };
+    }
+
+    /**
      * Ruční položky §23 (a dary §20/8) — text + částka, u položek §23 navíc explicitní
      * druh `kind`.
      *
@@ -2856,6 +2972,8 @@ final class TaxReturnService
      *
      * `line` je řádek přiznání, na který položka patří (u DPPO položek převzatých
      * z podaného přiznání); propouští se jen řádek z `$lines`.
+     *
+     * Neplatný vstup zastaví už {@see assertItemsStorable()}.
      *
      * @param mixed $items
      * @param list<int> $lines
@@ -2872,7 +2990,7 @@ final class TaxReturnService
                 continue;
             }
             $amount = $this->money($item['amount'] ?? 0);
-            $text = $this->text($item['text'] ?? '', 255);
+            $text = $this->text($item['text'] ?? '', self::MAX_TEXT);
             if ($amount === 0.0 && $text === '') {
                 continue;
             }
@@ -2886,7 +3004,7 @@ final class TaxReturnService
             }
             $out[] = $row;
         }
-        return array_slice($out, 0, 200);
+        return $out;
     }
 
     /**
@@ -2936,10 +3054,10 @@ final class TaxReturnService
         return array_slice($out, 0, 200);
     }
 
-    /** Nezáporná částka zaokrouhlená na haléře, shora omezená (kc_ii* XSD má totalDigits=14). */
+    /** Nezáporná částka zaokrouhlená na haléře, shora omezená. */
     private function money(mixed $v): float
     {
-        return min(1_000_000_000_000.0, max(0.0, round((float) $v, 2)));
+        return min(self::MAX_AMOUNT, max(0.0, round((float) $v, 2)));
     }
 
     private function text(mixed $v, int $max): string

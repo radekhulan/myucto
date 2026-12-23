@@ -168,6 +168,16 @@ final class ErrorCatalogTest extends TestCase
         foreach ($messages as $message) self::assertNotSame($message, ErrorCatalog::lookup($message, 'en'), $message);
     }
 
+    /** Hlášky neplatné ruční položky přiznání včetně textů, které jdou do `error.fields`. */
+    public function testInvalidTaxReturnItemMessagesAreBilingual(): void
+    {
+        $constants = (new \ReflectionClass(\MyInvoice\Service\Tax\Return\TaxReturnService::class))->getConstants();
+        foreach (['INVALID_ITEMS', 'NEGATIVE_INCREASE_ITEM', 'NEGATIVE_DECREASE_ITEM', 'NEGATIVE_DONATION_ITEM',
+            'ITEM_NOT_NUMBER', 'ITEM_TOO_LARGE', 'ITEMS_NOT_LIST', 'ITEM_NOT_OBJECT', 'TOO_MANY_ITEMS', 'TOO_MANY_DONATIONS', 'ITEM_TEXT_INVALID', 'ITEM_LINE_INVALID', 'ITEM_KIND_INVALID'] as $name) {
+            self::assertNotSame($constants[$name], ErrorCatalog::lookup($constants[$name], 'en'), $name);
+        }
+    }
+
     public function testStatement504MessagesAreBilingual(): void
     {
         $messages = [

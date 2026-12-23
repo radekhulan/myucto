@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, onMounted, onActivated, onBeforeUnmount, watch, computed, nextTick } from 'vue'
+import { ref, reactive, onMounted, onActivated, onBeforeUnmount, watch, computed, nextTick, toRaw, useId } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type ReconcileDiff, type FiledImportResult, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
@@ -355,6 +355,7 @@ function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | n
     merged.last_known_loss = suggestedLoss
   }
   for (const k of Object.keys(inputs)) delete inputs[k]
+  unreadableItems.clear()
   if (state.value?.podklady.accounting_decree === '504') { merged.nonprofit = JSON.parse(JSON.stringify(loaded.nonprofit ?? {})); merged.puz_to_registry = false }
   Object.assign(inputs, merged)
   dirty.value = false
@@ -477,6 +478,12 @@ async function save() {
   saving.value = true
   error.value = ''
   errorCode.value = ''
+  if (hasInvalidItems()) {
+    error.value = t('taxReturn.item_error.not_saved')
+    switchTab('upravy')
+    saving.value = false
+    return
+  }
   try {
     if (type.value === 'fo' && profileDirty.value) {
       const savedYear = year.value
@@ -499,7 +506,8 @@ async function save() {
 async function removeInvalidInput(removal: Record<string, unknown>) {
   if (!state.value || isFinal.value || saving.value) return
   const before = state.value
-  const kept = JSON.parse(JSON.stringify(Object.fromEntries(Object.keys(removal).map(key => [key, inputs[key]]))))
+  // Původní objekty, ne kopie: na položku se váže i označení nečitelné částky.
+  const kept = Object.fromEntries(Object.keys(removal).map(key => [key, inputs[key]]))
   for (const [key, value] of Object.entries(removal)) {
     inputs[key] = key === 'nonprofit' ? { ...(inputs.nonprofit ?? {}), ...(value as Record<string, unknown>) } : value
   }
@@ -1013,6 +1021,57 @@ function removeItem(list: ItemList, i: number | string) {
   inputs[list].splice(Number(i), 1)
 }
 
+const itemErrorId = useId()
+const MAX_ITEMS = 200
+const MAX_ITEM_AMOUNT = 1_000_000_000_000
+/** Položky s textem, který prohlížeč nepřečte jako číslo: pole hlásí prázdnou hodnotu a uložila by se nula. */
+const unreadableItems = reactive(new Set<object>())
+function trackReadable(item: object, event: Event) {
+  if ((event.target as HTMLInputElement).validity.badInput) unreadableItems.add(item)
+  else unreadableItems.delete(item)
+}
+/** Vue po opuštění pole přepíše jeho obsah načtenou hodnotou. U nečitelného textu by ho smazalo a zbyla by jen chyba u prázdného pole. */
+function keepUnreadable(event: Event) {
+  if ((event.target as HTMLInputElement).validity.badInput) event.stopImmediatePropagation()
+}
+/** Důvod, proč server položku neuloží, nebo ''. Hranice jsou stejné jako na serveru: částka zaokrouhlená na 0,00 záporná není. */
+function itemError(list: ItemList, item: { amount?: unknown }): string {
+  const amount = Number(item.amount)
+  const unreadable = unreadableItems.has(item)
+  const negative = amount <= -0.005
+  if (!unreadable && !negative && !(amount >= MAX_ITEM_AMOUNT + 0.005)) return ''
+  // Přiznání 504 ruční úpravy základu nepřijímá, opravená položka by neprošla také.
+  if (list !== 'donation_items' && state.value?.podklady.accounting_decree === '504') return t('taxReturn.item_error.nonprofit')
+  if (unreadable) return t('taxReturn.item_error.not_number')
+  if (!negative) return t('taxReturn.item_error.too_large')
+  return t(({ donation_items: 'taxReturn.item_error.negative_donation', manual_increase_items: 'taxReturn.item_error.negative_increase',
+    manual_decrease_items: 'taxReturn.item_error.negative_decrease' } as const)[list])
+}
+/** Prázdné řádky se neukládají, do počtu nepatří. */
+function tooManyItems(list: ItemList): boolean {
+  const items = (inputs[list] ?? []) as { text?: string; amount?: unknown }[]
+  return items.length > MAX_ITEMS && items.filter(item => Number(item.amount) || item.text?.trim()).length > MAX_ITEMS
+}
+
+/** Pole patří položce, ne pořadí: po odebrání řádku by jinak v sousedním poli zůstal cizí nečitelný text. */
+const itemKeys = new WeakMap<object, number>()
+let lastItemKey = 0
+function itemKey(item: object): number {
+  const raw = toRaw(item)
+  if (!itemKeys.has(raw)) itemKeys.set(raw, ++lastItemKey)
+  return itemKeys.get(raw)!
+}
+function listError(list: ItemList): string {
+  if (!tooManyItems(list)) return ''
+  if (list === 'donation_items') return t('taxReturn.item_error.too_many_donations')
+  return t(state.value?.podklady.accounting_decree === '504' ? 'taxReturn.item_error.nonprofit' : 'taxReturn.item_error.too_many')
+}
+/** Ruční položky má ve formuláři jen DPPO. */
+function hasInvalidItems(): boolean {
+  return type.value === 'po' && (['donation_items', 'manual_increase_items', 'manual_decrease_items'] as const)
+    .some(list => tooManyItems(list) || ((inputs[list] ?? []) as { amount?: unknown }[]).some(item => itemError(list, item) !== ''))
+}
+
 type DecreaseItem = { text: string; amount: number; kind?: string; line?: number }
 const line130 = computed(() => ((inputs.manual_decrease_items ?? []) as DecreaseItem[])
   .filter(item => item.line === 130).reduce((sum, item) => sum + Number(item.amount || 0), 0))
@@ -1021,7 +1080,10 @@ function setLine130(amount: number) {
   const items = (inputs.manual_decrease_items ?? []) as DecreaseItem[]
   const first = items.find(item => item.line === 130)
   inputs.manual_decrease_items = items.filter(item => item.line !== 130 || item === first)
-  if (first) first.amount = amount
+  if (first) {
+    first.amount = amount
+    unreadableItems.delete(first)
+  }
   else inputs.manual_decrease_items.push({ text: t('taxReturn.foreign.line130_text'), amount, kind: '', line: 130 })
 }
 
@@ -1551,11 +1613,14 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <button type="button" @click="addItem('donation_items')" class="text-xs text-primary-600">+ {{ t('taxReturn.add_item') }}</button>
               </div>
               <p class="text-[11px] text-neutral-400 mb-2">{{ t('taxReturn.donation_items_hint') }}</p>
-              <div v-for="(it, i) in inputs.donation_items" :key="'don'+i" class="flex gap-2 mb-2">
-                <input v-model="it.text" :placeholder="t('taxReturn.item_text')" class="flex-1 h-9 px-2 border border-neutral-300 rounded-md text-sm" />
-                <input type="number" v-model.number="it.amount" class="w-40 h-9 px-2 border border-neutral-300 rounded-md text-sm" />
+              <div v-for="(it, i) in inputs.donation_items" :key="itemKey(it)" class="flex flex-wrap gap-2 mb-2">
+                <input v-model="it.text" maxlength="255" :placeholder="t('taxReturn.item_text')" class="flex-1 h-9 px-2 border border-neutral-300 rounded-md text-sm" />
+                <input type="number" v-model.number="it.amount" @input="trackReadable(it, $event)" @change.capture="keepUnreadable" class="w-40 h-9 px-2 border rounded-md text-sm" :class="itemError('donation_items', it) ? 'border-danger-500' : 'border-neutral-300'"
+                  :aria-label="t('taxReturn.item_amount')" :aria-invalid="!!itemError('donation_items', it)" :aria-describedby="itemError('donation_items', it) ? `${itemErrorId}-donation_items-${i}` : undefined" />
                 <button type="button" @click="removeItem('donation_items', i)" class="text-danger-500 text-sm px-2">×</button>
+                <p v-if="itemError('donation_items', it)" :id="`${itemErrorId}-donation_items-${i}`" class="basis-full text-xs text-danger-500" data-testid="item-error">{{ itemError('donation_items', it) }}</p>
               </div>
+              <p v-if="listError('donation_items')" class="text-xs text-danger-500" data-testid="items-limit-error">{{ listError('donation_items') }}</p>
             </div>
             <div class="bg-surface border border-neutral-200 rounded-lg p-4">
               <div class="flex items-center justify-between mb-2">
@@ -1563,9 +1628,10 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <button type="button" @click="addItem('manual_increase_items')" class="text-xs text-primary-600">+ {{ t('taxReturn.add_item') }}</button>
               </div>
               <p v-if="filedSource" class="text-[11px] text-neutral-500 mb-2">{{ t('taxReturn.filed_import_source', { forma: filedSource.forma ?? '?', date: filedSource.imported_at ? formatDate(filedSource.imported_at.slice(0, 10)) : '?' }) }}</p>
-              <div v-for="(it, i) in inputs.manual_increase_items" :key="'inc'+i" class="flex flex-wrap items-center gap-2 mb-2">
-                <input v-model="it.text" :placeholder="t('taxReturn.item_text')" class="flex-1 min-w-[12rem] h-9 px-2 border border-neutral-300 rounded-md text-sm" />
-                <input type="number" v-model.number="it.amount" class="w-40 h-9 px-2 border border-neutral-300 rounded-md text-sm" />
+              <div v-for="(it, i) in inputs.manual_increase_items" :key="itemKey(it)" class="flex flex-wrap items-center gap-2 mb-2">
+                <input v-model="it.text" maxlength="255" :placeholder="t('taxReturn.item_text')" class="flex-1 min-w-[12rem] h-9 px-2 border border-neutral-300 rounded-md text-sm" />
+                <input type="number" v-model.number="it.amount" @input="trackReadable(it, $event)" @change.capture="keepUnreadable" class="w-40 h-9 px-2 border rounded-md text-sm" :class="itemError('manual_increase_items', it) ? 'border-danger-500' : 'border-neutral-300'"
+                  :aria-label="t('taxReturn.item_amount')" :aria-invalid="!!itemError('manual_increase_items', it)" :aria-describedby="itemError('manual_increase_items', it) ? `${itemErrorId}-manual_increase_items-${i}` : undefined" />
                 <select v-if="type === 'po'" v-model="it.line" :title="t('taxReturn.item_line_hint')" :aria-label="t('taxReturn.item_line')"
                   class="h-9 px-2 border border-neutral-300 rounded-md bg-surface text-xs">
                   <option :value="undefined">{{ t('taxReturn.item_line_default', { line: 62 }) }}</option>
@@ -1576,16 +1642,19 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   {{ t('taxReturn.item_flat_rate_travel') }}
                 </label>
                 <button type="button" @click="removeItem('manual_increase_items', i)" class="text-danger-500 text-sm px-2">×</button>
+                <p v-if="itemError('manual_increase_items', it)" :id="`${itemErrorId}-manual_increase_items-${i}`" class="basis-full text-xs text-danger-500" data-testid="item-error">{{ itemError('manual_increase_items', it) }}</p>
               </div>
+              <p v-if="listError('manual_increase_items')" class="text-xs text-danger-500" data-testid="items-limit-error">{{ listError('manual_increase_items') }}</p>
             </div>
             <div class="bg-surface border border-neutral-200 rounded-lg p-4">
               <div class="flex items-center justify-between mb-2">
                 <span class="text-sm font-semibold">{{ t('taxReturn.manual_decrease') }}</span>
                 <button type="button" @click="addItem('manual_decrease_items')" class="text-xs text-primary-600">+ {{ t('taxReturn.add_item') }}</button>
               </div>
-              <div v-for="(it, i) in inputs.manual_decrease_items" :key="'dec'+i" class="flex flex-wrap items-center gap-2 mb-2">
-                <input v-model="it.text" :placeholder="t('taxReturn.item_text')" class="flex-1 min-w-[12rem] h-9 px-2 border border-neutral-300 rounded-md text-sm" />
-                <input type="number" v-model.number="it.amount" class="w-40 h-9 px-2 border border-neutral-300 rounded-md text-sm" />
+              <div v-for="(it, i) in inputs.manual_decrease_items" :key="itemKey(it)" class="flex flex-wrap items-center gap-2 mb-2">
+                <input v-model="it.text" maxlength="255" :placeholder="t('taxReturn.item_text')" class="flex-1 min-w-[12rem] h-9 px-2 border border-neutral-300 rounded-md text-sm" />
+                <input type="number" v-model.number="it.amount" @input="trackReadable(it, $event)" @change.capture="keepUnreadable" class="w-40 h-9 px-2 border rounded-md text-sm" :class="itemError('manual_decrease_items', it) ? 'border-danger-500' : 'border-neutral-300'"
+                  :aria-label="t('taxReturn.item_amount')" :aria-invalid="!!itemError('manual_decrease_items', it)" :aria-describedby="itemError('manual_decrease_items', it) ? `${itemErrorId}-manual_decrease_items-${i}` : undefined" />
                 <select v-if="type === 'po'" v-model="it.line" :title="t('taxReturn.item_line_hint')" :aria-label="t('taxReturn.item_line')"
                   class="h-9 px-2 border border-neutral-300 rounded-md bg-surface text-xs">
                   <option :value="undefined">{{ t('taxReturn.item_line_default', { line: 162 }) }}</option>
@@ -1596,7 +1665,9 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                   {{ t('taxReturn.item_flat_rate_travel') }}
                 </label>
                 <button type="button" @click="removeItem('manual_decrease_items', i)" class="text-danger-500 text-sm px-2">×</button>
+                <p v-if="itemError('manual_decrease_items', it)" :id="`${itemErrorId}-manual_decrease_items-${i}`" class="basis-full text-xs text-danger-500" data-testid="item-error">{{ itemError('manual_decrease_items', it) }}</p>
               </div>
+              <p v-if="listError('manual_decrease_items')" class="text-xs text-danger-500" data-testid="items-limit-error">{{ listError('manual_decrease_items') }}</p>
             </div>
             <DppoForeignIncome v-if="state?.podklady.accounting_decree !== '504' && computed_?.summary?.partnership !== 'vos'"
               v-model:exempt="inputs.foreign_exempt_items" v-model:states="inputs.foreign_tax_states"
