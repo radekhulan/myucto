@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import WorkspaceTeleport from '@/components/workspace/WorkspaceTeleport.vue'
+import StockItemLink from '@/components/stock/StockItemLink.vue'
 
 /** `badge` = krátký stav vpravo (např. „skladem 12 ks"); `badgeTone: 'warning'` = nula, karta se nevydá. */
 type Option = { value: number; label: string; secondary?: string; badge?: string; badgeTone?: 'neutral' | 'warning' }
@@ -66,6 +67,8 @@ const emit = defineEmits<{
   'select': [value: number | null]
   /** Text pro našeptávač popisů (s prodlevou, nejméně dva znaky). */
   'suggest': [query: string]
+  /** Uživatel otevřel kartu v nové záložce, po návratu může být jiná. */
+  'open-item': []
 }>()
 
 const root = ref<HTMLDivElement | null>(null)
@@ -260,7 +263,7 @@ const controlClass = computed(() => [
     <div v-if="linked" class="mb-1 flex items-center gap-1 flex-wrap">
       <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-primary-200 bg-primary-50 text-primary-700 text-xs max-w-full">
         <span class="opacity-70">🔖</span>
-        <span class="font-medium truncate">{{ chipCode }}</span>
+        <span class="font-medium truncate"><StockItemLink :item-id="stockItemId" new-tab @open="emit('open-item')">{{ chipCode }}</StockItemLink></span>
         <span v-if="availabilityText" class="whitespace-nowrap" :class="availabilityInsufficient ? 'text-warning-600' : 'text-primary-600/70'">· {{ availabilityText }}</span>
         <button type="button" @click="unlink" :aria-label="unlinkLabel" :title="unlinkLabel"
           class="cursor-pointer ml-0.5 -mr-0.5 w-4 h-4 inline-flex items-center justify-center rounded hover:bg-primary-100 text-primary-500 hover:text-primary-700 leading-none">✕</button>

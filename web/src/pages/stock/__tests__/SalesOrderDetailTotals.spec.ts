@@ -49,11 +49,12 @@ const total = (w: VueWrapper) => w.find('[data-test="order-total"]').text()
 const rows = (w: VueWrapper) => w.findAll('[data-test="line-total"]').map(cell => cell.text())
 
 describe('SalesOrderDetail stock card links', () => {
-  it('links the lines of a confirmed order to their stock cards, a draft keeps the pickers', async () => {
+  it('links the lines of a confirmed order to their stock cards, a draft opens them in a new tab next to the pickers', async () => {
     const confirmed = await open(order('confirmed', '0.000', '0.000'))
     expect(confirmed.findAllComponents(StockItemLink).map(link => link.props('itemId'))).toEqual([1, 1, 1])
     const draft = await open(order('draft', '0.000', '0.000'))
-    expect(draft.findComponent(StockItemLink).exists()).toBe(false)
+    expect(confirmed.findComponent(StockItemLink).props('newTab')).toBe(false)
+    expect(draft.findAllComponents(StockItemLink).map(link => link.props('newTab'))).toEqual([true, true, true])
   })
 })
 

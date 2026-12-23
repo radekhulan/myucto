@@ -617,6 +617,7 @@ onMounted(async () => {
                 @search="(q: string) => onSearch(i, q)"
                 @update:model-value="(v: number | null) => onSelect(i, v)"
               />
+              <StockItemLink :item-id="row.stock_item_id" new-tab link-only class="mt-1 inline-block text-xs">{{ t('stock.items.open_card') }}</StockItemLink>
               <input v-model="row.description" type="text" :placeholder="t('stock.orders.col_description')"
                 class="mt-1 w-full h-8 px-2 border border-neutral-300 rounded-md text-xs" />
             </div>

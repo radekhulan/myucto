@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount, shallowMount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 // Celková hodnota dokladu na obrazovce: stejný součet jako řádek Celkem v PDF.
@@ -28,6 +28,7 @@ vi.mock('vue-i18n', async importOriginal => ({
   useI18n: () => ({ t: (key: string) => key, te: () => false, locale: { value: 'cs' } }),
 }))
 
+import StockItemLink from '@/components/stock/StockItemLink.vue'
 import DocumentEditor from '../DocumentEditor.vue'
 
 afterEach(() => { vi.clearAllMocks(); m.supplier.currentSupplier = null })
@@ -73,5 +74,17 @@ describe('DocumentEditor: celková hodnota dokladu', () => {
     const { vm, unmount } = await open({ id: 7, status: 'draft', doc_type: 'issue', ...base, lines: [line({ qty: '2' })] })
     expect(vm.documentTotal).toBeNull()
     unmount()
+  })
+})
+
+describe('DocumentEditor: karta z řádku', () => {
+  it.each([['draft', [true]], ['posted', []]] as const)('doklad ve stavu %s', async (status, expected) => {
+    m.getDocument.mockResolvedValue({ id: 5, status, doc_type: 'receipt', ...base, lines: [line({})] })
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/stock/documents/:id', component: { render: () => null } }] })
+    await router.push('/stock/documents/5')
+    const wrapper = shallowMount(DocumentEditor, { global: { plugins: [router], directives: { math: {}, 'select-on-focus': {} } } })
+    await flushPromises()
+    expect(wrapper.findAllComponents(StockItemLink).map(link => link.props('newTab'))).toEqual(expected)
+    wrapper.unmount()
   })
 })

@@ -1874,6 +1874,7 @@ function onImgError(e: Event) {
                 {{ t('eshop.item.field_export') }}
               </label>
             </div>
+            <p v-if="form.item_type !== 'service' && !eshop.is_stocked" data-test="not-stocked-hint" class="mt-2 text-xs text-neutral-500">{{ t('eshop.item.not_stocked_hint') }}</p>
             <!-- Poplatky karty (recyklační příspěvek aj.) -->
             <div v-if="isEdit && feesLoaded && (activeFeeTypes.length > 0 || feeRows.length > 0)" data-test="item-fees"
               class="mt-4 pt-4 border-t border-neutral-200 space-y-2">

@@ -161,7 +161,9 @@ describe('ItemEditor založení karty', () => {
     const { router, wrapper } = await mountNewItem()
     await wrapper.find('input[required]').setValue('Nová karta')
     const stocked = wrapper.findAll('label').find(label => label.text() === 'eshop.item.field_is_stocked')!
+    expect(wrapper.find('[data-test="not-stocked-hint"]').exists()).toBe(false)
     await stocked.find('input[type="checkbox"]').setValue(false)
+    expect(wrapper.find('[data-test="not-stocked-hint"]').exists()).toBe(true)
 
     await wrapper.find('form').trigger('submit')
     await flushPromises()

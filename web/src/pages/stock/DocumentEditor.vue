@@ -17,6 +17,7 @@ import { useToast } from '@/composables/useToast'
 import { useDemoMode } from '@/composables/useDemoMode'
 import { formatDate, formatMoney, formatUnitPrice, statusBadgeClass, statusLabel } from '@/composables/useFormat'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
+import StockItemLink from '@/components/stock/StockItemLink.vue'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import { ICONS, btnFilled, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
 import { appIsoDate } from '@/utils/date'
@@ -1083,6 +1084,7 @@ async function prepareForm() {
                 @search="(q: string) => onSearch(i, q)"
                 @update:model-value="(v: number | null) => onSelect(i, v)"
               />
+              <StockItemLink v-if="!readOnly" :item-id="row.stock_item_id" new-tab link-only class="mt-1 inline-block text-xs">{{ t('stock.items.open_card') }}</StockItemLink>
               <p v-if="!isReceipt && row.stock_item_id" class="text-xs mt-0.5 text-neutral-400">
                 {{ t(row.location_id !== null || isLocationTransfer ? 'stock.documents.col_available_warehouse' : 'stock.documents.col_available') }}: {{ rowAvailability(row) }}
               </p>
