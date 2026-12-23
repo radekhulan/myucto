@@ -629,9 +629,9 @@ Client Secret se ukládá šifrovaně (AES-256-GCM) pro každou firmu zvlášť.
 | **Kontakty** | Klienti (IČO, název, adresa, DIČ, e-mail, telefon). ARES se nevolá, důvěřuje se datům z iDokladu. |
 | **Vydané faktury** | Faktury s položkami a klasifikací DPH. Stav viz [§ 21.9.11.3](#219113-platebni-stav). |
 | **Dobropisy** | Dobropisy navázané na původní fakturu. |
-| **Zálohové faktury (proformy)** | Proformy s položkami; stav se přebírá stejně jako u faktur. Číslo, které už má jiný doklad, dostane příponu `-ZAL` nebo `-PD` (platební VS zůstane). Proformy i prodejky mají vlastní volbu importu a stahují se vždy celé, i při přírůstkovém importu. |
+| **Zálohové faktury (proformy)** | Proformy s položkami; stav se přebírá stejně jako u faktur. Číslo, které už má jiný doklad, dostane příponu `-ZAL` nebo `-PD` (platební VS zůstane). Před vystavením dokladu k úhradě ověřte původní vyúčtování v iDokladu. Vazba zálohy na konečnou fakturu se nepřenáší. Proformy i prodejky mají vlastní volbu importu a stahují se vždy celé, i při přírůstkovém importu. |
 | **Prodejky** | Prodejky jako faktury zaplacené k datu vystavení, způsob úhrady (hotově, kartou, převodem) podle plateb v iDokladu. Prodejka bez zákazníka se navěsí na anonymní kartu **Prodej v hotovosti** (jedna na firmu). |
-| **Cenové nabídky** | Nabídky z iDokladu (jen s komerčním modulem Nabídky, bez něj se krok přeskočí) s vlastní volbou importu, s původním číslem, datem vystavení a částkami včetně DPH, i když se plátcovství mezitím změnilo. Číslo se nebere z řady NAB-RRRR-NNNN a nové nabídky obsazená čísla přeskočí. Klient se páruje přes aktuální kontakt iDokladu. Objednaná nebo vyfakturovaná nabídka se převezme jako **Přijatá**, zamítnutá jako **Zamítnutá**, nabídnutá, odeslaná nebo prošlá jako **Odeslaná** (ověřte reakci odběratele, je v logu), ostatní jako **Koncept**. Nesouhlasí-li spočtené částky se zdrojem, nabídka se nepřevezme a důvod je v logu. |
+| **Cenové nabídky** | Nabídky z iDokladu (jen s komerčním modulem Nabídky, bez něj se krok přeskočí) s vlastní volbou importu, s původním číslem, datem vystavení a částkami včetně DPH, i když se plátcovství mezitím změnilo. Číslo se nebere z řady NAB-RRRR-NNNN a nové nabídky obsazená čísla přeskočí. Klient se páruje přes aktuální kontakt iDokladu. Objednaná nebo vyfakturovaná nabídka se převezme jako **Přijatá**, zamítnutá jako **Zamítnutá**, nabídnutá, odeslaná nebo prošlá jako **Odeslaná** (ověřte reakci odběratele, je v logu), ostatní jako **Koncept**. Už vyfakturovanou nabídku nelze znovu otevřít ani převést na fakturu, zálohu či objednávku. Nesouhlasí-li spočtené částky se zdrojem, nabídka se nepřevezme a důvod je v logu. |
 | **Přijaté faktury** | Přijaté faktury s položkami, dodavatel se založí jako klient s rolí dodavatele. |
 | **Přijaté účtenky a paragony** | Přijaté faktury druhu účtenka. Účtenka nemá splatnost ani DUZP, proto datum vystavení = DUZP = splatnost. Hrazená na místě se importuje rovnou jako **Zaplacená**. Hotovostní účtenka **bez dodavatele** viz [§ 21.9.11.3](#219113-platebni-stav). |
 | **Bankovní účty** a **Bankovní pohyby** | Výpisy a transakce se zachováním firmy, mapováním účtů a deduplikací proti GPC, PDF a e-mailovým avízům. |
@@ -644,7 +644,8 @@ nezakládá ani nepřepisuje místní bankovní účet.
 Volitelná sekce **Bankovní pohyby** se načítá až po synchronizaci dokladů.
 Importuje se pouze účet s jednoznačným mapováním. Stabilní ID pohybu z iDokladu
 brání duplicitám a vazba na konkrétní doklad z iDokladu má přednost před obecným
-párováním podle variabilního symbolu. Volba **Pouze změny od posledního importu**
+párováním podle variabilního symbolu. Pokud konkrétní odkaz nelze jednoznačně
+přiřadit, zkontrolujte pohyb ručně. Volba **Pouze změny od posledního importu**
 používá ID posledního uloženého pohybu; dry-run ukáže také přímé shody, ale
 platby nezapisuje.
 
@@ -667,7 +668,12 @@ z Pohody při migraci vydaných dokladů.
 
 Každý přenesený záznam si pamatuje své ID ze zdrojového systému. Druhý import
 téhož období záznamy **přeskočí** (žádné duplicity, žádná aktualizace
-existujících). Import je čistě aditivní.
+existujících). Výjimkou je dokončení nezměněného konceptu dobropisu po známé
+chybě staršího importu. Pokud se údaje liší, koncept zůstane ke kontrole.
+
+Společná hranice synchronizace se posune jen při úspěšném importu kontaktů,
+vydaných a přijatých faktur i přijatých účtenek v jednom běhu. Náhled ani
+dílčí výběr ji neposunou.
 
 #### 21.9.11.3 Platební stav
 
@@ -682,10 +688,11 @@ při souborovém importu platí [§ 21.9.4](#2194-stav-vydanych-faktur).
   Neuhrazený dobropis zůstává Koncept.
 - **Částečně uhrazený** doklad se vystaví a uhrazená částka z iDokladu se zapíše
   jako platba, k úhradě zbyde jen rozdíl. Bankovní pohyb přiřazený k dokladu,
-  který proběhl před dnem importu (nebo v den poslední úhrady podle iDokladu),
-  se na tuto platbu naváže a nezapočte se podruhé. Platí pro pohyby z iDokladu;
-  při pozdějším importu výpisu z banky zkontrolujte, že se stará úhrada
-  nespárovala znovu. Nevrátí-li iDoklad uhrazenou částku, zůstane doklad Konceptem.
+  který proběhl nejpozději v den importu nebo poslední úhrady podle iDokladu,
+  se na tuto platbu naváže, pokud ho převzatá částka pokryje. U pohybu bez
+  přímé vazby na doklad z iDokladu samotný VS nestačí. Starší pohyb, který
+  se může překrývat s převzatou částkou, zůstane ke kontrole. Pozdější
+  doplatek se dál páruje automaticky. Nevrátí-li iDoklad uhrazenou částku, zůstane doklad Konceptem.
 - Doklad, jehož datum spadá do **uzavřeného nebo uzamčeného období** nebo do
   období s podaným výkazem DPH, se (mimo již uhrazené faktury) převezme jen
   jako **Koncept** a důvod je v logu. Netýká se proforem.

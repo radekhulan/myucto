@@ -76,6 +76,7 @@ export interface IdokladStartParams {
   include_clients?: boolean
   include_issued?: boolean
   include_received?: boolean
+  include_receipts?: boolean
   include_proformas?: boolean
   include_sales_receipts?: boolean
   include_quotes?: boolean

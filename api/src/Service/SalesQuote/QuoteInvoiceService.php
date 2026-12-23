@@ -136,6 +136,9 @@ final class QuoteInvoiceService
 
     private function summarize(array $quote, array $rows): array
     {
+        if (!empty($quote['invoiced_in_idoklad'])) {
+            return ['billing' => null, 'documents' => [], 'quantities' => []];
+        }
         $items = self::acceptedItems($quote);
         $usage = self::usage($rows, $items);
         $documents = [];
@@ -328,7 +331,16 @@ final class QuoteInvoiceService
             throw new QuoteException('quote_version_not_found', 'Přijatá verze nabídky nebyla nalezena.', 409);
         }
         $header['accepted_section_ids'] = json_decode((string) ($header['accepted_section_ids'] ?? '[]'), true, flags: JSON_THROW_ON_ERROR);
-        return $header + json_decode((string) $data, true, flags: JSON_THROW_ON_ERROR);
+        $quote = $header + json_decode((string) $data, true, flags: JSON_THROW_ON_ERROR);
+        self::guardConversion($quote);
+        return $quote;
+    }
+
+    public static function guardConversion(array $quote): void
+    {
+        if (!empty($quote['invoiced_in_idoklad'])) {
+            throw new QuoteException('quote_invoiced_idoklad', 'Nabídka už byla vyfakturována v iDokladu.', 409);
+        }
     }
 
     private static function acceptedItems(array $quote): array

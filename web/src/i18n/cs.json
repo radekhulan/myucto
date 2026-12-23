@@ -32494,6 +32494,7 @@
       "other_item_candidates": "Možná ostatní pohledávka nebo závazek, vyberte ji ve Spárovat",
       "unknown_supplier_for_account": "Účet výpisu nepatří žádné firmě",
       "no_vs": "Chybí variabilní symbol",
+      "idoklad_partial_verify": "Faktura má částečnou úhradu z iDokladu. Ověřte, zda nejde o stejnou platbu.",
       "ambiguous_vs": "VS odpovídá více fakturám",
       "no_invoice_with_vs": "Žádná vydaná faktura s tímto VS",
       "currency_mismatch": "Měna platby nesedí s fakturou",
@@ -37650,6 +37651,8 @@
       "run_hint": "Import běží na pozadí. Stav se obnovuje každé 2 sekundy. Můžete ho kdykoli zrušit.",
       "include_clients": "Kontakty",
       "include_issued": "Vydané faktury",
+      "include_receipts": "Přijaté účtenky",
+      "proformas_hint": "Zálohy se automaticky nepropojí s vyúčtováním. Před vystavením dalšího dokladu ověřte, zda už nevznikl v iDokladu.",
       "include_proformas": "Zálohové faktury (proformy)",
       "include_sales_receipts": "Prodejky",
       "include_quotes": "Cenové nabídky",
@@ -53047,6 +53050,7 @@
     "items_load_more": "Načíst další"
   },
   "sales_quotes": {
+    "invoiced_in_idoklad": "Vyfakturováno v iDokladu. Tuto nabídku již nelze převést na další doklad.",
     "change_status": "Změnit stav",
     "state_action": "Změna stavu nabídky",
     "select_state_action": "Vyberte akci",

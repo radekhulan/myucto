@@ -97,7 +97,7 @@ final class IdokladBankTransactionImporter
                 } else {
                     if ($this->matchPairedIssuedInvoice($pdo, $txId, $supplierId, $movement, $amount, $date, (string) $account['currency'])) {
                         $result['matched']++;
-                    } else {
+                    } elseif (empty($movement['PairedDocument'])) {
                         $this->refreshStatement($pdo, $statementId);
                         $pdo->commit();
                         $committed = true;
@@ -221,6 +221,10 @@ final class IdokladBankTransactionImporter
                 ->execute([$invoiceId, $txId]);
             return true;
         }
+        if (ImportedPaidInvoicePayment::hasUnlinkedPartialOn($pdo, $invoiceId, $date)) {
+            $pdo->prepare("UPDATE bank_transactions SET match_reason = 'idoklad_partial_verify' WHERE id = ?")->execute([$txId]);
+            return false;
+        }
         $this->payments->recordPayment($invoiceId, $amount, $date, [
             'source' => 'bank', 'bank_transaction_id' => $txId,
             'variable_symbol' => self::text($movement['VariableSymbol'] ?? null, 20),
@@ -274,8 +278,12 @@ final class IdokladBankTransactionImporter
     private function pairedIssuedInvoice(PDO $pdo, int $supplierId, array $movement, float $amount, string $movementCurrency): ?array
     {
         $paired = is_array($movement['PairedDocument'] ?? null) ? $movement['PairedDocument'] : [];
-        $documentId = (int) ($paired['DocumentId'] ?? 0);
-        $type = (int) ($paired['DocumentType'] ?? -1);
+        $id = $paired['DocumentId'] ?? null;
+        $kind = $paired['DocumentType'] ?? null;
+        if ((!is_int($id) && !is_string($id)) || !in_array($kind, [0, 1, '0', '1'], true)) return null;
+        $documentId = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => IdokladImportService::PROFORMA_ID_OFFSET - 1]]);
+        if ($documentId === false) return null;
+        $type = (int) $kind;
         // PairedDocument.DocumentType: 0 = vydaná faktura, 1 = zálohová faktura. Čísla obou
         // řad se v iDokladu kryjí, proto o dokladu rozhoduje druh i ID.
         if ($amount <= 0 || $documentId <= 0 || !in_array($type, [0, 1], true)) return null;

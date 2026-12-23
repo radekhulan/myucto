@@ -58,13 +58,13 @@ final class QuoteWorkflow
             'billing' => $summary['billing'],
             'revisions' => $this->quotes->revisions($supplierId, $id),
             'reopen_blocked' => $quote['status'] === 'accepted' && $quote['version_id'] === $quote['current_version_id']
-                && $this->quotes->hasLinkedDocuments($supplierId, $id),
+                && (!empty($quote['invoiced_in_idoklad']) || $this->quotes->hasLinkedDocuments($supplierId, $id)),
             'send_pending' => array_any($history, static fn (array $event): bool => in_array($event['delivery_status'], ['pending', 'deferred'], true)),
         ];
     }
 
     /**
-     * @param ?array{number:string, idoklad_id:int, created_at:string, status:string, totals:array{without_vat:float, with_vat:float}} $imported
+     * @param ?array{number:string, idoklad_id:int, created_at:string, status:string, invoiced_in_idoklad?:bool, totals:array{without_vat:float, with_vat:float}} $imported
      *        nabídka převzatá z cizího systému: zachová původní číslo, datum vystavení i DPH
      *        (bez ohledu na dnešní plátcovství) a nespotřebuje číslo z řady NAB-RRRR-NNNN.
      *        Neshodují-li se spočtené částky se zdrojem, nevznikne.
@@ -72,6 +72,9 @@ final class QuoteWorkflow
     public function create(int $supplierId, int $userId, array $body, ?array $imported = null): int
     {
         $data = $this->content->normalize($supplierId, $body, keepSourceVat: $imported !== null);
+        if (!empty($imported['invoiced_in_idoklad'])) {
+            $data['invoiced_in_idoklad'] = true;
+        }
         $data['totals'] = QuoteContent::totals($data);
         if ($imported !== null) {
             // iDoklad zaokrouhluje po řádcích, my po sazbách: haléř na řádek je v toleranci.
@@ -135,7 +138,13 @@ final class QuoteWorkflow
                 throw new QuoteException('quote_edit_conflict', 'Nabídku mezitím někdo změnil. Načtěte aktuální údaje.', 409);
             }
             $version = $this->quotes->version($header);
-            $data = $this->content->normalize($supplierId, $body, QuoteRepository::decode($version['data_json']));
+            $previous = QuoteRepository::decode($version['data_json']);
+            $original = $header['idoklad_id'] !== null && (int) $version['revision'] === 1;
+            $data = $this->content->normalize($supplierId, $body, $previous, keepSourceVat: $original);
+            if ($original && ($data['client_id'] !== $previous['client_id'] || $data['currency_id'] !== $previous['currency_id']
+                || $data['prices_include_vat'] !== $previous['prices_include_vat'] || $data['sections'] != $previous['sections'])) {
+                $data = $this->content->normalize($supplierId, $body, $previous);
+            }
             $data['totals'] = QuoteContent::totals($data);
             $pdo = $this->db->pdo();
             $pdo->prepare('UPDATE sales_quote_versions SET data_json = ? WHERE supplier_id = ? AND id = ?')
@@ -193,10 +202,13 @@ final class QuoteWorkflow
             if (!$allowedTransition || (isset($body['row_version']) && (int) $body['row_version'] !== (int) $header['row_version'])) {
                 throw new QuoteException('quote_transition', 'Nabídku v tomto stavu nelze takto změnit.', 409);
             }
+            $version = $this->quotes->version($header);
+            if ($target === 'reopen') {
+                QuoteInvoiceService::guardConversion(QuoteRepository::decode($version['data_json']));
+            }
             if ($target === 'reopen' && $this->quotes->hasLinkedDocuments($supplierId, $id)) {
                 throw new QuoteException('quote_has_documents', 'Stav nabídky je uzamčený kvůli navázané faktuře, záloze nebo objednávce.', 409);
             }
-            $version = $this->quotes->version($header);
             $status = match ($target) {
                 'restore' => $version['pdf_key'] === null ? 'draft' : 'sent',
                 'reopen' => 'sent',

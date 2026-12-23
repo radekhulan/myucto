@@ -32494,6 +32494,7 @@
       "other_item_candidates": "Possibly another receivable or payable, pick it in Match",
       "unknown_supplier_for_account": "Statement account belongs to no company",
       "no_vs": "Missing variable symbol",
+      "idoklad_partial_verify": "This invoice has a partial payment from iDoklad. Check whether this is the same payment.",
       "ambiguous_vs": "VS matches several invoices",
       "no_invoice_with_vs": "No issued invoice with this VS",
       "currency_mismatch": "Payment currency differs from the invoice",
@@ -37650,6 +37651,8 @@
       "run_hint": "Import runs in background. Status polled every 2 seconds. Can be cancelled.",
       "include_clients": "Contacts (clients)",
       "include_issued": "Issued invoices",
+      "include_receipts": "Received receipts",
+      "proformas_hint": "Proformas are not automatically linked to final invoices. Check whether the document already exists in iDoklad before issuing another one.",
       "include_proformas": "Proforma invoices",
       "include_sales_receipts": "Sales receipts",
       "include_quotes": "Quotes",
@@ -53047,6 +53050,7 @@
     "items_load_more": "Load more"
   },
   "sales_quotes": {
+    "invoiced_in_idoklad": "Invoiced in iDoklad. This quote cannot be converted into another document.",
     "change_status": "Change status",
     "state_action": "Quote status change",
     "select_state_action": "Choose an action",

@@ -51,6 +51,8 @@ final class IdokladProformaImportTest extends IdokladImportTestCase
 
     private function withBankAccount(): void
     {
+        $this->db->pdo()->prepare("UPDATE currencies SET account_number = ?, bank_code = '0100' WHERE id = ?")
+            ->execute([(string) (1000000000 + $this->supplierId), $this->currencyIdFor($this->supplierId)]);
         $this->db->pdo()->prepare(
             "INSERT INTO external_bank_account_mappings (supplier_id, provider, external_account_id, currency_id, sync_status)
              VALUES (?, 'idoklad', '5', ?, 'matched')"
@@ -144,9 +146,66 @@ final class IdokladProformaImportTest extends IdokladImportTestCase
         self::assertSame([4000.0, 2], $this->outstanding($id), 's bankou');
 
         // Pozdější platba po importu je nová.
-        $this->api['BankStatements'] = [self::movement(3, 4000.0, 8, 0, '2027-01-05')];
+        $this->api['BankStatements'] = [self::movement(3, 4000.0, 8, 0, date('Y-m-d', strtotime('+1 day')))];
         $this->importBank();
         self::assertSame([0.0, 3], $this->outstanding($id));
+    }
+
+    public function testPartialPaymentOnImportDayWithoutPaymentDateIsCountedOnce(): void
+    {
+        $this->withBankAccount();
+        $this->api['IssuedInvoices'] = [self::tenThousand(8, 'FV2', 2, 6000.0, ['DateOfPayment' => null])];
+        $this->runImport(self::OFF + ['include_issued' => true]);
+        $this->api['BankStatements'] = [self::movement(1, 6000.0, 8, 0, date('Y-m-d'))];
+        $this->importBank();
+        self::assertSame([4000.0, 1], $this->outstanding((int) $this->rows('invoices')[0]['id']));
+    }
+
+    public function testExplicitLinkNeverFallsBackToAnotherInvoiceBySymbol(): void
+    {
+        $this->withBankAccount();
+        $this->api['IssuedInvoices'] = [self::tenThousand(7, '12345', 0)];
+        $this->runImport(self::OFF + ['include_issued' => true]);
+        $invalid = self::movement(1, 10000.0, 7);
+        $invalid['PairedDocument']['DocumentType'] = 'other';
+        $this->api['BankStatements'] = [
+            $invalid + ['VariableSymbol' => '12345'],
+            self::movement(2, 10000.0, 7, 1) + ['VariableSymbol' => '12345'],
+        ];
+        $this->importBank();
+        self::assertSame([10000.0, 0], $this->outstanding((int) $this->rows('invoices')[0]['id']));
+    }
+
+    public function testHistoricalBankMovementBySymbolDoesNotDoubleImportedPartialPayment(): void
+    {
+        $this->withBankAccount();
+        $this->api['IssuedInvoices'] = [self::tenThousand(7, '12345', 2, 5000.0)];
+        $this->runImport(self::OFF + ['include_issued' => true]);
+        $invoiceId = (int) $this->rows('invoices')[0]['id'];
+        $payment = self::movement(1, 5000.0, 7) + ['VariableSymbol' => '12345'];
+        unset($payment['PairedDocument']);
+        $this->api['BankStatements'] = [$payment];
+        $this->importBank();
+        self::assertSame([5000.0, 1], $this->outstanding($invoiceId));
+        $reason = $this->db->pdo()->prepare('SELECT match_reason FROM bank_transactions t JOIN bank_statements s ON s.id = t.statement_id WHERE s.supplier_id = ?');
+        $reason->execute([$this->supplierId]);
+        self::assertSame('idoklad_partial_verify', $reason->fetchColumn());
+
+        $payment['Id'] = 2;
+        $payment['DateOfTransaction'] = date('Y-m-d', strtotime('+1 day'));
+        $this->api['BankStatements'] = [$payment];
+        $this->importBank();
+        self::assertSame([0.0, 2], $this->outstanding($invoiceId));
+    }
+
+    public function testExplicitMovementLargerThanHistoricalPartialIsLeftForReview(): void
+    {
+        $this->withBankAccount();
+        $this->api['IssuedInvoices'] = [self::tenThousand(7, '12345', 2, 4000.0)];
+        $this->runImport(self::OFF + ['include_issued' => true]);
+        $this->api['BankStatements'] = [self::movement(1, 6000.0, 7)];
+        $this->importBank();
+        self::assertSame([6000.0, 1], $this->outstanding((int) $this->rows('invoices')[0]['id']));
     }
 
     public function testDryRunShowsOutcomesAndNeitherDryRunNorFailureMovesBookmark(): void
@@ -167,6 +226,13 @@ final class IdokladProformaImportTest extends IdokladImportTestCase
 
         array_pop($this->api['IssuedInvoices']);
         $this->runImport(self::OFF + ['include_issued' => true]);
+        self::assertNull($bookmark());
+        $this->runImport(['include_quotes' => true]);
+        self::assertNull($bookmark());
+        $all = ['include_clients' => true, 'include_issued' => true, 'include_received' => true, 'include_receipts' => true];
+        $this->runImport($all + ['dry_run' => true]);
+        self::assertNull($bookmark());
+        $this->runImport($all);
         self::assertNotNull($bookmark());
     }
 

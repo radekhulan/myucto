@@ -488,7 +488,10 @@ onActivated(() => { if (id.value && !loading.value && !busy.value && !dirty.valu
       </form>
 
       <template v-if="quote">
-        <QuoteBilling v-if="quote.status === 'accepted'" :key="quote.version_id" :quote="quote" :historical="historical"
+        <p v-if="quote.invoiced_in_idoklad" class="rounded-lg border border-neutral-200 bg-surface p-3 text-sm">
+          {{ t('sales_quotes.invoiced_in_idoklad') }}
+        </p>
+        <QuoteBilling v-else-if="quote.status === 'accepted'" :key="quote.version_id" :quote="quote" :historical="historical"
           :can-invoice="canWrite && auth.canWrite('invoices.create')" :can-read-invoices="auth.canRead('invoices')"
           :can-edit-invoices="auth.canWrite('invoices')"
           :can-order="canWrite && stockReadable && auth.canWrite('stock.orders.write')" :can-read-orders="stockReadable" @refresh="load(true)" />

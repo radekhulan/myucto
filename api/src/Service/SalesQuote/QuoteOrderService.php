@@ -41,6 +41,7 @@ final class QuoteOrderService
 
             $version = $this->quotes->version($header);
             $quote = $this->quotes->present($header, $version);
+            QuoteInvoiceService::guardConversion($quote);
             if ($quote['reverse_charge']) {
                 throw new QuoteException('quote_order_reverse_charge', 'Nabídku v režimu přenesení daňové povinnosti převeďte přímo do konceptu faktury.');
             }

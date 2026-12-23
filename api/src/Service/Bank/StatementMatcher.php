@@ -10,6 +10,7 @@ use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Repository\ClientBankAccountRepository;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\ActivityLogger;
+use MyInvoice\Service\Import\ImportedPaidInvoicePayment;
 use MyInvoice\Service\Invoice\AdvanceDrawLinks;
 use MyInvoice\Service\Invoice\FinalFromProformaCreator;
 use MyInvoice\Service\Invoice\ProformaPaymentDocuments;
@@ -992,6 +993,10 @@ final class StatementMatcher
         // Porovnáváme proti ZBÝVAJÍCÍ částce (amount_to_pay - paid_total) — dřívější
         // částečné úhrady (jiné transakce, ruční záznamy) match nesmí rozbít (#89).
         $alreadyPaid = ($inv['status'] === 'paid');
+        if (!$alreadyPaid && (float) ($inv['paid_total'] ?? 0) > 0
+            && ImportedPaidInvoicePayment::hasUnlinkedPartialOn($pdo, (int) $inv['id'], (string) $row['posted_at'])) {
+            return ['status' => 'unmatched', 'reason' => 'idoklad_partial_verify', 'tx_currency' => $txCurrency];
+        }
         $remaining = round((float) $inv['amount_to_pay'] - (float) ($inv['paid_total'] ?? 0), 2);
         // Už zaplacená faktura má remaining = 0 (paid_total pokrývá celou částku), takže
         // porovnání plné bankovní platby proti 0 by vždy selhalo a paid faktura by ve

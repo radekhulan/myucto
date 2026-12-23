@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace MyInvoice\Tests\Integration\SalesQuote;
 
 use MyInvoice\Service\Import\IdokladImportService;
+use MyInvoice\Service\SalesQuote\QuoteException;
+use MyInvoice\Service\SalesQuote\QuoteInvoiceService;
+use MyInvoice\Service\SalesQuote\QuoteOrderService;
+use MyInvoice\Service\SalesQuote\QuoteWorkflow;
 use MyInvoice\Tests\Integration\Stock\StockTestCase;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -153,6 +157,10 @@ final class IdokladQuoteImportTest extends StockTestCase
         $this->db->pdo()->prepare('UPDATE supplier SET is_vat_payer = 0 WHERE id = ?')->execute([$sid]);
 
         $id = $this->importOne($sid, $this->order(9012, 'CN12', 0));
+        $flow = $this->container->get(QuoteWorkflow::class);
+        $detail = $flow->detail($sid, $id, true);
+        $detail['title'] = 'Změněný název';
+        $flow->update($sid, $id, $detail);
 
         $row = $this->db->pdo()->query("SELECT total_without_vat, total_with_vat FROM sales_quotes WHERE id = {$id}")->fetch(\PDO::FETCH_ASSOC);
         self::assertSame(['total_without_vat' => '1000.00', 'total_with_vat' => '1210.00'], $row);
@@ -184,6 +192,32 @@ final class IdokladQuoteImportTest extends StockTestCase
             self::assertStringContainsString('nesouhlasí', $e->getMessage());
         }
         self::assertSame(0, (int) $this->db->pdo()->query("SELECT COUNT(*) FROM sales_quotes WHERE supplier_id = {$sid}")->fetchColumn());
+    }
+
+    public function testAlreadyInvoicedQuoteCannotBeReopenedOrConvertedAgain(): void
+    {
+        $sid = $this->prepareSupplier();
+        $order = $this->order(9015, 'CN15', 1);
+        $order['State'] = 3;
+        $id = $this->importOne($sid, $order);
+        $flow = $this->container->get(QuoteWorkflow::class);
+        $quote = $flow->detail($sid, $id, true);
+        self::assertSame('accepted', $quote['status']);
+        self::assertTrue($quote['reopen_blocked']);
+        self::assertNull($quote['billing']);
+        $body = ['idempotency_key' => 'imported-quote'];
+        foreach ([
+            fn () => $flow->state($sid, $id, $this->userId, ['status' => 'reopen']),
+            fn () => $this->container->get(QuoteInvoiceService::class)->convert($sid, $this->userId, $id, $body),
+            fn () => $this->container->get(QuoteOrderService::class)->convert($sid, $id, $this->userId, $body),
+        ] as $action) {
+            try {
+                $action();
+                self::fail('Vyfakturovanou nabídku nelze znovu použít.');
+            } catch (QuoteException $e) {
+                self::assertSame('quote_invoiced_idoklad', $e->errorCode);
+            }
+        }
     }
 
     public function testStatusFollowsIdokladState(): void

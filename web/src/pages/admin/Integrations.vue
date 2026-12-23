@@ -110,9 +110,10 @@ const startParams = ref({
   include_bank_transactions: false,
   include_clients: true,
   include_issued: true,
-  include_proformas: true,
-  include_sales_receipts: true,
-  include_quotes: true,
+  include_receipts: true,
+  include_proformas: false,
+  include_sales_receipts: false,
+  include_quotes: false,
   include_received: true,
   incremental: false,
   download_attachments: false,
@@ -833,7 +834,8 @@ onMounted(() => {
 
         <div v-if="!isJobRunning" class="space-y-3">
           <p class="text-sm text-neutral-600">{{ t('integrations.idoklad.run_hint') }}</p>
-          <p class="text-sm text-neutral-600">{{ t('integrations.idoklad.issued_status_hint') }}</p>
+          <p v-if="startParams.include_issued || startParams.include_proformas" class="text-sm text-neutral-600">{{ t('integrations.idoklad.issued_status_hint') }}</p>
+          <p v-if="startParams.include_proformas" class="text-sm text-warning-700">{{ t('integrations.idoklad.proformas_hint') }}</p>
           <div class="grid grid-cols-2 gap-3">
             <label class="flex items-center gap-2 text-sm">
               <input v-model="startParams.include_bank_accounts" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
@@ -866,6 +868,10 @@ onMounted(() => {
             <label class="flex items-center gap-2 text-sm">
               <input v-model="startParams.include_received" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
               {{ t('integrations.idoklad.include_received') }}
+            </label>
+            <label class="flex items-center gap-2 text-sm">
+              <input v-model="startParams.include_receipts" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
+              {{ t('integrations.idoklad.include_receipts') }}
             </label>
             <label class="flex items-center gap-2 text-sm">
               <input v-model="startParams.incremental" type="checkbox" class="rounded border-neutral-300 text-primary-600" />

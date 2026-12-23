@@ -72,6 +72,7 @@ export interface QuotePayload {
 }
 
 export interface QuoteListItem {
+  invoiced_in_idoklad?: boolean
   id: number
   number: string
   status: QuoteStatus

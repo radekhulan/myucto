@@ -28,6 +28,12 @@ final class IdokladQuoteRunTest extends IdokladImportTestCase
         }
         $this->api['SalesOrders'] = [self::document(1, 'CN1', [self::line('Zboží', 1.0, 100.0)], ['State' => 1])];
 
+        $valid = $this->api['SalesOrders'][0];
+        $this->api['SalesOrders'][0]['Prices']['TotalWithVat'] = 999;
+        $preview = $this->runImport(['include_quotes' => true, 'dry_run' => true]);
+        self::assertStringContainsString('nesouhlasí', $preview);
+        self::assertStringContainsString('odeslané 0', $preview);
+        $this->api['SalesOrders'] = [$valid];
         $this->runImport();
         self::assertSame([], $this->rows('sales_quotes'));
 

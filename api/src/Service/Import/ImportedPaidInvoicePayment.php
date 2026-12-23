@@ -37,9 +37,21 @@ final class ImportedPaidInvoicePayment
         self::refreshPaidTotal($pdo, $invoiceId);
     }
 
+    public static function hasUnlinkedPartialOn(PDO $pdo, int $invoiceId, string $postedAt): bool
+    {
+        $stmt = $pdo->prepare(
+            "SELECT 1 FROM invoice_payments
+              WHERE invoice_id = ? AND source = 'legacy' AND note = ? AND bank_transaction_id IS NULL
+                AND (DATE(?) <= DATE(created_at) OR DATE(?) <= paid_on)
+              LIMIT 1"
+        );
+        $stmt->execute([$invoiceId, self::PARTIAL_NOTE, $postedAt, $postedAt]);
+        return $stmt->fetchColumn() !== false;
+    }
+
     /**
      * Bankovní pohyb, který zdroj k dokladu přiřadil a který je už součástí převzaté
-     * částečné úhrady (proběhl před dnem importu, nebo nejpozději v den poslední
+     * částečné úhrady (proběhl nejpozději v den importu nebo nejpozději v den poslední
      * úhrady podle zdroje): naváže se na ni, místo aby se
      * zapsal podruhé. Zaplacená částka dokladu se tím nemění.
      *
@@ -50,7 +62,7 @@ final class ImportedPaidInvoicePayment
         $stmt = $pdo->prepare(
             "SELECT id, amount FROM invoice_payments
               WHERE invoice_id = ? AND source = 'legacy' AND note = ? AND bank_transaction_id IS NULL
-                AND amount + 0.005 >= ? AND (? < DATE(created_at) OR ? <= paid_on)
+                AND amount + 0.005 >= ? AND (? <= DATE(created_at) OR ? <= paid_on)
               LIMIT 1 FOR UPDATE"
         );
         $stmt->execute([$invoiceId, self::PARTIAL_NOTE, $amount, $paidOn, $paidOn]);

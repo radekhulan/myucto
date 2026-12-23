@@ -76,7 +76,7 @@ final class IdokladDiscountImportTest extends IdokladImportTestCase
     /** Stav po pádu starší verze: koncept s `idoklad_id` a chyba v logu úlohy. */
     private function crashedCreditNote(float $storedPrice): int
     {
-        $id = $this->invoiceDraft($this->supplierId, $this->clientId, 'credit_note', ['issue_date' => '2026-03-05']);
+        $id = $this->invoiceDraft($this->supplierId, $this->clientId, 'credit_note', ['issue_date' => '2026-03-05', 'due_date' => '2026-03-19', 'varsymbol' => 'D2026001']);
         $pdo = $this->db->pdo();
         $pdo->prepare('UPDATE invoices SET idoklad_id = 50 WHERE id = ?')->execute([$id]);
         $this->container->get(InvoiceRepository::class)->replaceItems($id, [[
@@ -108,6 +108,15 @@ final class IdokladDiscountImportTest extends IdokladImportTestCase
         self::assertSame('-121.00', $invoices[0]['total_with_vat']);
         self::assertStringContainsString('dokončen koncept', $first);
         self::assertStringNotContainsString('dokončen koncept', $second);
+    }
+
+    public function testEditedDescriptionPreventsAutomaticCompletion(): void
+    {
+        $id = $this->crashedCreditNote(100.0);
+        $this->db->pdo()->prepare('UPDATE invoice_items SET description = ? WHERE invoice_id = ?')->execute(['Ruční oprava', $id]);
+        $log = $this->runImport(['include_issued' => true]);
+        self::assertStringContainsString('ponechán beze změny', $log);
+        self::assertSame('draft', $this->rows('invoices')[0]['status']);
     }
 
     public function testManuallyChangedCrashedCreditNoteIsNotOverwritten(): void
