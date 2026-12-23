@@ -31144,9 +31144,9 @@
     "offset": "Zápočet",
     "other": "Jiný způsob",
     "paid_already": "Faktura již byla uhrazena",
-    "paid_by_card": "Uhrazeno platební kartou. Neplaťte prosím znovu.",
+    "paid_by_card": "Uhrazeno platební kartou. Neplaťte, prosím, znovu.",
     "paid_by_cash": "Uhrazeno v hotovosti.",
-    "paid_generic": "Neplaťte prosím znovu."
+    "paid_generic": "Neplaťte, prosím, znovu."
   },
   "supplier": {
     "active_label": "Pracujete jako",
