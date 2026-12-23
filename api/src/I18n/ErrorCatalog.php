@@ -69,6 +69,8 @@ final class ErrorCatalog
         'Podpis je až v pozdějším měsíci. Pro dřívější měsíce nedokládá podepsané prohlášení.' => 'The signature is from a later month and does not establish a signed declaration for the earlier months.',
         'Prohlášení se mezitím změnilo. Obnovte seznam a zkontrolujte data podpisu.' => 'The declaration has changed. Refresh the list and review the signature dates.',
         'Potvrďte, že zadané pozdější datum odpovídá skutečnému podpisu.' => 'Confirm that the later date is the actual date of signature.',
+        'S konstantami tohoto roku právě počítá jiná operace, změna se proto neuložila. Zkuste to za chvíli znovu.' => 'Another operation is using the constants for this year, so the change was not saved. Try again in a moment.',
+        'Podklady přiznání právě mění jiná operace, akce se proto neprovedla. Zkuste ji za chvíli znovu.' => 'Another operation is changing the data behind this return, so the action was not carried out. Try again in a moment.',
         'Bankovní pohyb už je spárován s ostatní položkou.' => 'The bank transaction has already been matched to another receivable or payable.',
         'Pokladní doklad už je spárován s ostatní položkou.' => 'The cash document has already been matched to another receivable or payable.',
         'Zrušte ignorování pohybu v Bance a pak jej spárujte ve mzdách.' => 'Unignore the transaction in Bank, then match it in Payroll.',

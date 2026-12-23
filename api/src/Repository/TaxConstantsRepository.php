@@ -105,7 +105,7 @@ final class TaxConstantsRepository
     {
         $dbYears = array_map(
             'intval',
-            $this->db->pdo()->query('SELECT year FROM tax_constants' . ($currentRead ? ' ORDER BY year FOR UPDATE' : ''))->fetchAll(\PDO::FETCH_COLUMN)
+            $this->db->pdo()->query('SELECT year FROM tax_constants' . ($currentRead ? ' ORDER BY year LOCK IN SHARE MODE' : ''))->fetchAll(\PDO::FETCH_COLUMN)
         );
         $known = array_unique([...TaxConstants::availableYears(), ...$dbYears]);
         $below = array_filter($known, static fn (int $y): bool => $y < $year);
@@ -170,7 +170,8 @@ final class TaxConstantsRepository
     public function override(int $year, bool $currentRead = false): ?array
     {
         if ($currentRead && !$this->db->pdo()->inTransaction()) throw new \LogicException('Current tax constants require a caller transaction.');
-        $stmt = $this->db->pdo()->prepare('SELECT data FROM tax_constants WHERE year = ?' . ($currentRead ? ' FOR UPDATE' : ''));
+        // Sdílený zámek: výpočet konstanty jen čte. Zápisy různých firem na sebe nečekají, změna konstant počká na všechny.
+        $stmt = $this->db->pdo()->prepare('SELECT data FROM tax_constants WHERE year = ?' . ($currentRead ? ' LOCK IN SHARE MODE' : ''));
         $stmt->execute([$year]);
         $json = $stmt->fetchColumn();
         if ($json === false || $json === null) {

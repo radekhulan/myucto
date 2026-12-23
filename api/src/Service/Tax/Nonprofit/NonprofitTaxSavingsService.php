@@ -28,14 +28,14 @@ final class NonprofitTaxSavingsService
     }
 
     public function previewUse(int $supplier,int $source,array $input):array
-    {return$this->transaction($supplier,fn()=>$this->usePlan($supplier,$source,$input));}
+    {return$this->transaction($supplier,fn()=>$this->usePlan($supplier,$source,$input,lockConstants:false));}
 
     public function confirmUse(int $supplier,int $source,array $input,string $previewHash,string $expectedHeadHash,string $key,int $actor):array
     {
         return$this->transaction($supplier,function()use($supplier,$source,$input,$previewHash,$expectedHeadHash,$key,$actor):array{
             $request=['operation'=>'use','source_id'=>$source,'input'=>$input,'preview_hash'=>$previewHash,'expected_head_hash'=>$expectedHeadHash];
             if($retry=$this->retry($supplier,$request,$key,$actor))return$retry;
-            $plan=$this->usePlan($supplier,$source,$input);$this->assertPreview($plan,$previewHash,$expectedHeadHash);
+            $plan=$this->usePlan($supplier,$source,$input,lockConstants:true);$this->assertPreview($plan,$previewHash,$expectedHeadHash);
             return$this->append($supplier,$request,$key,$actor,$plan['period_id'],$plan['cost_line_id'],$plan['amount_cents'],null,$plan['proof']);
         });
     }
@@ -76,10 +76,10 @@ final class NonprofitTaxSavingsService
         });
     }
 
-    private function usePlan(int $supplier,int $id,array $input):array
+    private function usePlan(int $supplier,int $id,array $input,bool $lockConstants):array
     {
         if(array_diff(array_keys($input),['cost_line_id','amount_cents','purpose','evidence','nonbusiness_confirmed','nonbusiness_reason'])!==[]||!is_int($input['cost_line_id']??null)||$input['cost_line_id']<=0||!is_string($input['amount_cents']??null)||preg_match('/^[1-9][0-9]{0,15}$/D',$input['amount_cents'])!==1)$this->invalid();
-        $evidence=NonprofitTaxRules::evidence($input['evidence']??null);$ledger=new NonprofitTaxSavingsLedger($this->db);$source=$ledger->source($supplier,$id);$events=$ledger->events($supplier,$id);if($ledger->isVoid($events))$this->invalid();$this->assertSourceCurrent($supplier,$source);
+        $evidence=NonprofitTaxRules::evidence($input['evidence']??null);$ledger=new NonprofitTaxSavingsLedger($this->db);$source=$ledger->source($supplier,$id);$events=$ledger->events($supplier,$id);if($ledger->isVoid($events))$this->invalid();$this->assertSourceCurrent($supplier,$source,$lockConstants);
         $period=$ledger->nextPeriod($supplier,$source);$this->openPeriod($supplier,$period['id']);$native=(new NativeCostCoverage($this->db))->financingCost($supplier,$input['cost_line_id']);
         if(!$native['eligible']||(int)$native['ledger']['entry']['period_id']!==$period['id'])$this->invalid();
         $assessment=$this->assessmentSource()->currentView($supplier,(int)$period['id']);
@@ -114,7 +114,7 @@ final class NonprofitTaxSavingsService
         try{
             $ledger=new NonprofitTaxSavingsLedger($this->db);
             if(!$ledger->hasNextPeriod($supplier,$source))$out['next_period_missing_from']=NonprofitTaxSavingsLedger::nextPeriodStart($source);
-            $this->assertSourceCurrent($supplier,$source);
+            $this->assertSourceCurrent($supplier,$source,lockConstants:false);
             $period=$ledger->nextPeriod($supplier,$source);$out['next_period']=$period;$this->openPeriod($supplier,$period['id']);
             $assessment=$this->assessmentSource()->currentView($supplier,(int)$period['id']);
             foreach($assessment['result']['rows']as$cost){
@@ -135,11 +135,11 @@ final class NonprofitTaxSavingsService
         }
     }
 
-    private function assertSourceCurrent(int $supplier,array $source):void
+    private function assertSourceCurrent(int $supplier,array $source,bool $lockConstants):void
     {
         $snapshot=(new TaxReturnRepository($this->db))->snapshot($supplier,$source['snapshot_id']);
         if($snapshot===null)$this->invalid();
-        (new NonprofitDppoFilingGate($this->db))->submission($supplier,['form_code'=>'dppdp9','xml_content'=>$snapshot['xml_content']],true,filing:false);
+        (new NonprofitDppoFilingGate($this->db))->submission($supplier,['form_code'=>'dppdp9','xml_content'=>$snapshot['xml_content']],true,filing:false,lockConstants:$lockConstants);
     }
 
     private function reversePlan(int $supplier,int $id,int $event,string $reason):array

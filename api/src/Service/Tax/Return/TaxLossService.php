@@ -119,7 +119,8 @@ final class TaxLossService
      * u DPPO podle prvního dne období ({@see TaxPeriodShape::constantsYear()}). Zákon rok na období uplatnění neváže:
      * znění § 34 odst. 1 ZDP se volí podle KONCE období, za které ztráta VZNIKLA (čl. III zák. č. 299/2020 Sb., období
      * skončená ode dne 30. 6. 2020), a hodnoty jsou ve všech podporovaných letech stejné, výběr roku tedy výsledek nemění.
-     * Změní-li je novela, rozhodne o výběru její přechodné ustanovení.
+     * Změní-li je novela, rozhodne o výběru její přechodné ustanovení. Jediný rok pro celé přiznání je důležitý i kvůli
+     * zámkům: druhý řádek konstant by různé firmy zamykaly v opačném pořadí.
      */
     private function constantsYear(int $supplierId, string $type, int $year): int
     {
@@ -138,9 +139,13 @@ final class TaxLossService
         }
     }
 
-    public function dppoAppendixCard(int $supplierId, int $year, array $period, float $requested, float $yearLoss): array
+    /**
+     * @param bool $lockConstants zamykající čtení konstant pro zápis přiznání, volající musí mít otevřenou transakci.
+     *        Řádek konstant je společný všem firmám: kdyby ho zamykalo i čtení, dvě firmy s opačným pořadím let by se zablokovaly.
+     */
+    public function dppoAppendixCard(int $supplierId, int $year, array $period, float $requested, float $yearLoss, bool $lockConstants = false): array
     {
-        $constants = $this->exactConstants($supplierId, 'po', $year, $this->db->pdo()->inTransaction());
+        $constants = $this->exactConstants($supplierId, 'po', $year, $lockConstants);
         $carryYears = (int) ($constants['tax_loss_carry_years'] ?? 0);
         $carrybackYears = (int) ($constants['tax_loss_carryback_years'] ?? 0);
         $carrybackLimit = (float) ($constants['tax_loss_carryback_limit'] ?? 0);

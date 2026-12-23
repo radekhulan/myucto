@@ -95,8 +95,8 @@ function showError(e: unknown, fallback?: string) {
   errorCode.value = apiErrorCode(e)
 }
 // Znovu načíst přiznání má smysl jen tam, kde se na serveru opravdu změnilo. Stejný stav 409 mají i chyby výpočtu
-// (neaktuální posouzení, nedostatečná ztráta, změněná alokace); u nich by načtení zahodilo rozepsané vstupy i hlášku.
-const RETURN_CHANGED = new Set(['version_conflict', 'return_finalized', 'already_final', 'nonprofit_dppo_filing_proof_changed'])
+// (neaktuální posouzení, nedostatečná ztráta, změněná alokace) a souběh (`tax_return_busy`, akci stačí zopakovat); u nich by načtení zahodilo rozepsané vstupy i hlášku.
+const RETURN_CHANGED = new Set(['version_conflict', 'return_finalized', 'already_final', 'not_final', 'nonprofit_dppo_filing_proof_changed'])
 function needsReload(e: unknown): boolean {
   return RETURN_CHANGED.has(apiErrorCode(e))
 }
@@ -510,6 +510,9 @@ async function removeInvalidInput(removal: Record<string, unknown>) {
 
 async function finalize() {
   if (!state.value) return
+  // Hláška předchozího pokusu (např. `tax_return_busy`) nesmí zablokovat opakování.
+  error.value = ''
+  errorCode.value = ''
   if (dirty.value) await save()
   if (error.value) return
   saving.value = true
@@ -527,12 +530,14 @@ async function finalize() {
 async function reopen() {
   if (!state.value) return
   saving.value = true
+  error.value = ''
+  errorCode.value = ''
   try {
     state.value = await taxReturnApi.reopen(type.value, year.value, state.value.return.row_version, variant.value, seqParam())
     hydrateInputs(state.value.return.inputs, state.value.last_known_tax_suggested)
   } catch (e: any) {
     showError(e)
-    if (e?.response?.status === 409) await load()
+    if (needsReload(e)) await load()
   } finally {
     saving.value = false
   }
