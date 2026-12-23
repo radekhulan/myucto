@@ -481,6 +481,7 @@ final class InvoicePdfRenderer
             'payment_varsymbol' => VariableSymbolNormalizer::forInvoicePayment($invoice),
             'is_paid'           => $isPaid,
             'payment_method'    => $paymentMethod,
+            'payment_gateway_name' => \MyInvoice\Support\PaymentMethods::gatewayName($invoice),
             // Vyúčtování s výsledkem k vyplacení: místo výzvy k úhradě „K vrácení"
             // s kladnou částkou. Dobropis má vlastní texty a sem nepatří.
             'refund_amount'     => self::refundInvoiceAmount($invoice),
@@ -1430,6 +1431,9 @@ final class InvoicePdfRenderer
             }
         }
 
+        if ($invoice['status'] !== 'draft' && $invoice['payment_method'] === 'card_online') {
+            $built['supplier']['payment_gateway_name'] = \MyInvoice\Support\PaymentMethods::gatewayName($invoice);
+        }
         $supplierJson = json_encode($built['supplier'], JSON_UNESCAPED_UNICODE);
         $clientJson   = json_encode($built['client'], JSON_UNESCAPED_UNICODE);
         $bankJson     = $built['bank'] !== null ? json_encode($built['bank'], JSON_UNESCAPED_UNICODE) : null;

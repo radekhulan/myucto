@@ -118,6 +118,8 @@ final class GoPayServiceTest extends TestCase
     {
         $ids = $this->configureAccounts();
         [$invoiceId, $creditNoteId] = $this->documents();
+        $this->db->pdo()->prepare("UPDATE invoices SET payment_method = 'card_online' WHERE id IN (?, ?)")
+            ->execute([$invoiceId, $creditNoteId]);
         [$invoiceEntryId] = $this->postDocuments($invoiceId, $creditNoteId);
         $this->payment($invoiceId);
         $bankTransactionId = $this->bankPayout();

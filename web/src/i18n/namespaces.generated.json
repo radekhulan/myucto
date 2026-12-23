@@ -271,7 +271,11 @@
     "payroll-document-access": [
       "payrollDocumentAccess"
     ],
+    "invoice-public": [
+      "payment_method"
+    ],
     "receipt-public": [
+      "payment_method",
       "publicReceipt"
     ],
     "not-found": [

@@ -88,6 +88,22 @@ final class PaymentMethods
         return $value === 'card' || $value === 'card_online';
     }
 
+    public static function gatewayName(array $invoice): ?string
+    {
+        if (($invoice['payment_method'] ?? null) !== 'card_online') {
+            return null;
+        }
+        $name = $invoice['payment_gateway_name'] ?? null;
+        if ($name === null && !empty($invoice['supplier_snapshot'])) {
+            $snapshot = $invoice['supplier_snapshot'];
+            if (is_string($snapshot)) {
+                $snapshot = json_decode($snapshot, true);
+            }
+            $name = $snapshot['payment_gateway_name'] ?? null;
+        }
+        return is_string($name) && trim($name) !== '' ? trim($name) : null;
+    }
+
     public static function normalizeSource(mixed $value): string
     {
         $v = is_string($value) ? trim($value) : '';

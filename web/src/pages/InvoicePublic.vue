@@ -6,6 +6,7 @@ import { btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { ensureLocaleLoaded } from '@/i18n'
 import { publicInvoiceApi, type PublicInvoiceData, type PublicInvoiceItem, type PublicInvoiceParty } from '@/api/publicInvoice'
 import { appIsoDate } from '@/utils/date'
+import { invoicePaymentMethodLabel } from '@/utils/invoicePaymentMethod'
 import { formatDuration, isPreciseUnitPrice, isTimeItem, itemQuantity } from '@/utils/timeBilling'
 
 const { t } = useI18n()
@@ -45,7 +46,8 @@ const typeLabel = computed(() => {
 // is_paid počítá server stejně jako PDF a e-mail (InvoicePaidState) — zaplacená
 // faktura s dodatečně přidanými položkami má doplatek. Status je jen fallback.
 const isPaid = computed(() => inv.value?.is_paid ?? inv.value?.status === 'paid')
-const paidByCard = computed(() => inv.value?.payment_method === 'card' || inv.value?.payment_method === 'card_online')
+const usesPaymentGateway = computed(() => inv.value?.payment_method === 'card_online')
+const paymentMethodLabel = computed(() => invoicePaymentMethodLabel(t, inv.value?.payment_method, inv.value?.payment_gateway_name, lang.value))
 const isCancelled = computed(() => inv.value?.status === 'cancelled')
 const remaining = computed(() => {
   if (!inv.value) return 0
@@ -254,6 +256,10 @@ onMounted(async () => {
                 <span class="text-neutral-500 text-xs block">{{ tt('Datum splatnosti', 'Due date') }}</span>
                 <span :class="isOverdue ? 'text-danger-500 font-semibold' : ''">{{ fmtDate(inv.due_date) }}</span>
               </div>
+              <div v-if="usesPaymentGateway" class="break-words">
+                <span class="text-neutral-500 text-xs block">{{ t('payment_method.label', {}, { locale: lang }) }}</span>
+                {{ paymentMethodLabel }}
+              </div>
             </div>
           </div>
 
@@ -293,7 +299,7 @@ onMounted(async () => {
           <div v-if="showPayPanel" class="bg-surface border rounded-xl p-6 shadow-sm"
             :class="isPaid ? 'border-success-500/40' : 'border-neutral-200'">
             <div class="flex flex-col sm:flex-row gap-6 items-start">
-              <div v-if="data.qr_data_uri && !isPaid" class="shrink-0 text-center mx-auto sm:mx-0">
+              <div v-if="data.qr_data_uri && !isPaid && !usesPaymentGateway" class="shrink-0 text-center mx-auto sm:mx-0">
                 <img :src="data.qr_data_uri" alt="QR" class="w-36 h-36 border border-neutral-200 rounded-lg bg-white" />
                 <div class="text-[11px] text-neutral-500 uppercase tracking-wide mt-1">{{ tt('QR platba', 'QR payment') }}</div>
               </div>
@@ -301,7 +307,7 @@ onMounted(async () => {
                 <template v-if="isPaid">
                   <h2 class="text-lg font-semibold text-success-600 mb-1">✓ {{ tt('Uhrazeno', 'Paid') }}</h2>
                   <p class="text-sm text-neutral-600">
-                    {{ paidByCard ? tt('Platba proběhla kartou.', 'Paid by card.')
+                    {{ inv.payment_method === 'card' ? tt('Platba proběhla kartou.', 'Paid by card.')
                       : inv.payment_method === 'cash' ? tt('Platba proběhla v hotovosti.', 'Paid in cash.')
                       : tt('Neplaťte prosím znovu.', 'Please do not pay again.') }}
                     <span v-if="inv.paid_at"> {{ tt('Datum úhrady', 'Paid on') }}: {{ fmtDate(inv.paid_at) }}</span>
@@ -316,7 +322,10 @@ onMounted(async () => {
                       {{ fmtMoney(payableHeadline) }}
                     </div>
                   </div>
-                  <div v-if="paidByCard" class="text-sm text-neutral-600">
+                  <div v-if="usesPaymentGateway" class="text-sm text-neutral-600">
+                    {{ t('payment_method.gateway_no_transfer', {}, { locale: lang }) }}
+                  </div>
+                  <div v-else-if="inv.payment_method === 'card'" class="text-sm text-neutral-600">
                     {{ tt('Úhrada platební kartou — bankovní převod se nepoužije.', 'Card payment — bank transfer is not used.') }}
                   </div>
                   <div v-else-if="inv.payment_method === 'cash'" class="text-sm text-neutral-600">

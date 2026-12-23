@@ -52,6 +52,7 @@ export interface PublicReceiptData {
     currency_decimals: number
     prices_include_vat: boolean
     payment_method: string | null
+    payment_gateway_name?: string | null
     paid_at: string | null
     totals: {
       without_vat: number

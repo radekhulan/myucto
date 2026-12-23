@@ -91,6 +91,7 @@ import { useOpeningBalanceDocument } from '@/composables/useOpeningBalanceDocume
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import PaymentTaxRateDialog from '@/components/invoices/PaymentTaxRateDialog.vue'
 import { codeLabel } from '@/utils/codeLabel'
+import { invoicePaymentMethodLabel } from '@/utils/invoicePaymentMethod'
 
 const PaymentMethodModal = defineAsyncComponent(() => import('@/components/invoices/PaymentMethodModal.vue'))
 const RefundPaymentDialog = defineAsyncComponent(() => import('@/components/invoices/RefundPaymentDialog.vue'))
@@ -3786,7 +3787,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
             </div>
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 [&>dd]:ml-auto [&>dd]:text-right">
               <dt class="text-neutral-500">{{ t('payment_method.label') }}</dt>
-              <dd>{{ t('payment_method.' + (invoice.payment_method ?? 'bank_transfer')) }}</dd>
+              <dd>{{ invoicePaymentMethodLabel(t, invoice.payment_method, invoice.payment_gateway_name) }}</dd>
             </div>
           </dl>
         </div>

@@ -230,6 +230,7 @@ final class PaymentThanksMailer
         $vars['amount_paid']    = (float) ($invoice['amount_to_pay'] ?? $invoice['total_with_vat'] ?? 0);
         $vars['currency']       = (string) ($invoice['currency'] ?? 'CZK');
         $vars['payment_method'] = (string) ($invoice['payment_method'] ?? 'bank_transfer');
+        $vars['payment_gateway_name'] = \MyInvoice\Support\PaymentMethods::gatewayName($invoice);
         $vars['is_proforma']    = ($invoice['invoice_type'] ?? '') === 'proforma';
         $vars['is_test']        = false;
         return $vars;

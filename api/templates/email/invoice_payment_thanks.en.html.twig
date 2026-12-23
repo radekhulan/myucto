@@ -22,7 +22,9 @@
           <td style="padding:4px 0;color:#7A748C;">Payment date</td>
           <td style="padding:4px 0;font-weight:600;">{{ paid_at|date('M j, Y') }}</td>
         </tr>
-        {% if payment_method in ['card', 'card_online'] %}
+        {% if payment_method == 'card_online' %}
+        <tr><td style="padding:4px 0;color:#7A748C;">Payment method</td><td style="padding:4px 0;">Payment gateway{% if payment_gateway_name|default('') %} ({{ payment_gateway_name }}){% endif %}</td></tr>
+        {% elseif payment_method == 'card' %}
         <tr><td style="padding:4px 0;color:#7A748C;">Payment method</td><td style="padding:4px 0;">card</td></tr>
         {% elseif payment_method == 'cash' %}
         <tr><td style="padding:4px 0;color:#7A748C;">Payment method</td><td style="padding:4px 0;">cash</td></tr>

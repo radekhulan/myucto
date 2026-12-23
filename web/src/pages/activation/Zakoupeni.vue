@@ -13,7 +13,7 @@ import { navigateFullPage } from '@/workspace/fullPageNavigation'
 import { useRoute, useRouter } from 'vue-router'
 import { pageLocation, replacePageLocation } from '@/workspace/pageLocation'
 
-const { t, te, tm, rt } = useI18n()
+const { t, te, tm, rt, locale } = useI18n()
 const auth = useAuthStore()
 const supplierStore = useSupplierStore()
 const route = useRoute()
@@ -190,9 +190,11 @@ const purchaseReturn = (() => {
 
 /** Stav předplatného z licenčního serveru; null = licence se neprodlužuje. */
 const subscription = computed(() => status.value?.subscription ?? null)
+const oneTimeAnnual = computed(() => subscription.value?.one_time_annual === true)
 const canStartPurchase = computed(() => subscription.value === null || subscription.value.state === 'expired')
 /** Konec zaplaceného období — do něj licence poběží i po zrušení obnovy. */
 const paidUntil = computed(() => subscription.value?.valid_until ?? status.value?.valid_until ?? null)
+const paidUntilLabel = computed(() => fmtDate(paidUntil.value, oneTimeAnnual.value ? locale.value : undefined))
 const hasPaidUntil = computed(() => subscription.value?.valid_until != null)
 const periodLabel = computed(() => {
   if (subscription.value?.period === 'year') return t('license.renewal_period_year')
@@ -333,9 +335,9 @@ async function completePurchase(): Promise<void> {
   }
 }
 
-function fmtDate(ts: number | null): string {
+function fmtDate(ts: number | null, language?: string): string {
   if (!ts) return '—'
-  return new Date(ts * 1000).toLocaleDateString()
+  return new Date(ts * 1000).toLocaleDateString(language)
 }
 function fmtDateTime(s: string | null): string {
   if (!s) return '—'
@@ -1089,14 +1091,14 @@ onMounted(async () => {
             <dd class="mt-0.5 font-medium text-neutral-900">
               <template v-if="status.state === 'trial'">{{ fmtDate(status.trial_ends_at) }}</template>
               <template v-else-if="status.perpetual">{{ t('license.perpetual_validity') }}</template>
-              <template v-else>{{ fmtDate(paidUntil) }}</template>
+              <template v-else>{{ paidUntilLabel }}</template>
             </dd>
           </div>
           <div v-if="managedSinceLabel">
             <dt class="text-xs uppercase tracking-wider text-neutral-500">{{ t('license.managed_since') }}</dt>
             <dd class="mt-0.5 text-neutral-700">{{ managedSinceLabel }}</dd>
           </div>
-          <div v-if="subscription">
+          <div v-if="subscription && !oneTimeAnnual">
             <dt class="text-xs uppercase tracking-wider text-neutral-500">{{ t('license.renewal_title') }}</dt>
             <dd class="mt-0.5 font-medium" :class="subscription.auto_renew ? 'text-success-700' : 'text-warning-800'">
               {{ subscription.auto_renew ? t('license.renewal_on') : t('license.renewal_off') }}
@@ -1192,7 +1194,7 @@ onMounted(async () => {
       </section>
 
       <section
-        v-if="subscription"
+        v-if="subscription && !oneTimeAnnual"
         class="rounded-lg border p-5"
         :class="subscription.auto_renew ? 'border-neutral-200 bg-surface' : 'border-warning-200 bg-warning-50/30'"
         data-managed-renewal
@@ -1314,7 +1316,7 @@ onMounted(async () => {
               {{ t(hasPaidUntil || status.perpetual ? 'license.valid_until' : 'license.token_valid_until') }}
             </dt>
             <dd class="mt-0.5 text-neutral-900 font-medium" data-license-valid-until>
-              {{ status.perpetual ? t('license.perpetual_validity') : fmtDate(paidUntil) }}
+              {{ status.perpetual ? t('license.perpetual_validity') : paidUntilLabel }}
             </dd>
           </div>
           <div v-if="status.overage_deadline">
@@ -1385,7 +1387,7 @@ onMounted(async () => {
 
       <!-- Automatické prodlužování předplatného -->
       <section
-        v-if="subscription"
+        v-if="subscription && !oneTimeAnnual"
         class="rounded-lg border p-5"
         :class="subscription.auto_renew ? 'border-neutral-200 bg-surface' : 'border-warning-200 bg-warning-50/30'"
       >
@@ -1464,6 +1466,31 @@ onMounted(async () => {
 
 
     </div>
+
+    <section
+      v-if="status && isAdmin && !loading && oneTimeAnnual"
+      class="mt-6 rounded-lg border border-neutral-200 bg-surface p-5"
+      data-one-time-annual
+    >
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <h2 class="text-lg font-semibold text-neutral-900">{{ t('license.one_time_annual_title') }}</h2>
+        <div v-if="paidUntil" class="text-sm sm:text-right">
+          <span class="block text-xs uppercase tracking-wider text-neutral-500">{{ t('license.valid_until') }}</span>
+          <span class="mt-0.5 block font-medium text-neutral-900">{{ paidUntilLabel }}</span>
+        </div>
+      </div>
+      <p class="mt-2 text-sm text-neutral-600">{{ t('license.one_time_annual_desc') }}</p>
+      <button
+        v-if="subscription?.resumable"
+        type="button" @click="resumeRenewal" :disabled="resumingRenewal" :class="[btnFilled('success'), 'mt-3']"
+      >
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.coin" /></svg>
+        {{ resumingRenewal ? t('license.renewal_resuming') : t('license.one_time_annual_pay') }}
+      </button>
+      <p v-if="renewalError" class="mt-3 rounded-md bg-danger-50 border border-danger-500/40 p-3 text-sm text-danger-600">
+        {{ renewalError }}
+      </p>
+    </section>
 
     <!-- ═══ Nákupní akce — pro OBĚ instalace ═══
          ⚠️ Spravovaná instalace znamená „server řešíme my", NE „nemůžete si

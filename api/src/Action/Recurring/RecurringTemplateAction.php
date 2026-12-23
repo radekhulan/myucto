@@ -665,7 +665,7 @@ final class RecurringTemplateAction
             $err['currency_id'][] = 'Neplatná měna';
         }
         $paymentMethod = (string) ($data['payment_method'] ?? 'bank_transfer');
-        if (!in_array($paymentMethod, ['bank_transfer', 'card', 'cash', 'other'], true)) {
+        if (!in_array($paymentMethod, ['bank_transfer', 'card', 'cash', 'other', 'card_online'], true)) {
             $err['payment_method'][] = 'Neplatný způsob úhrady';
         }
         if (array_key_exists('tax_date_mode', $data) && $data['tax_date_mode'] !== null && $data['tax_date_mode'] !== '') {

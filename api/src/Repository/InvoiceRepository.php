@@ -40,6 +40,17 @@ use MyInvoice\Service\Accounting\Dimension\DimensionFilter;
  */
 final class InvoiceRepository
 {
+    private function gatewayNameSql(): string
+    {
+        if (!$this->db->hasColumn('supplier', 'payment_gateway_name')) {
+            return 'NULL AS payment_gateway_name';
+        }
+        return "CASE WHEN i.payment_method = 'card_online' THEN
+                    CASE WHEN i.status = 'draft' THEN (SELECT s.payment_gateway_name FROM supplier s WHERE s.id = i.supplier_id)
+                         ELSE JSON_VALUE(i.supplier_snapshot, '$.payment_gateway_name') END
+                END AS payment_gateway_name";
+    }
+
     /**
      * Jednotka řádku, který klíč `unit` vůbec nepošle (nebo pošle null). Sdílí ji
      * kontrola desetinných míst ({@see \MyInvoice\Service\Codebook\UnitPrecision}),
@@ -290,7 +301,7 @@ final class InvoiceRepository
         $pdo = $this->db->pdo();
 
         $stmt = $pdo->prepare(
-            'SELECT i.*,
+            'SELECT i.*, ' . $this->gatewayNameSql() . ',
                     c.company_name AS client_company_name, c.main_email AS client_main_email,
                     c.ic AS client_ic, c.dic AS client_dic, c.is_vat_payer AS client_current_is_vat_payer,
                     c.language AS client_language,
@@ -1453,7 +1464,7 @@ final class InvoiceRepository
                        i.advance_paid_amount, i.amount_to_pay, i.paid_total,
                        i.retention_amount, i.retention_due_date,
                        " . self::remainingSql('i') . " AS remaining_amount,
-                       i.status, i.payment_method, i.revenue_category_id, i.exchange_rate,
+                       i.status, i.payment_method, " . $this->gatewayNameSql() . ", i.revenue_category_id, i.exchange_rate,
                        i.sent_at, i.last_reminder_at, i.reminder_count,
                        i.paid_at, i.cancelled_at, i.booked_at,
                        c.company_name AS client_company_name,
