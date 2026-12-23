@@ -309,6 +309,7 @@ final class PreFinalizeCheckServiceTest extends TestCase
         $this->mkPeriod('closed');
         $statements = $this->createStub(\MyInvoice\Service\Accounting\Reports\FinancialStatementService::class);
         $statements->method('incomeStatement')->willThrowException(new \RuntimeException('mapování výkazu chybí'));
+        $statements->method('balanceSheet')->willThrowException(new \RuntimeException('mapování výkazu chybí'));
         $service = new PreFinalizeCheckService(
             $this->db,
             $this->container->get(\MyInvoice\Repository\AccountingPeriodRepository::class),
@@ -426,6 +427,73 @@ final class PreFinalizeCheckServiceTest extends TestCase
             self::assertNotSame(PreFinalizeCheckService::BLOCKING, $check['severity']);
             $pdo->prepare('DELETE FROM accounting_periods WHERE supplier_id = ?')->execute([$this->supplierId]);
         }
+    }
+
+    public function testUnbalancedAppendixSheetPointsToUnfinishedPriorYear(): void
+    {
+        $sheet = static fn (int $id, int $year, float $assets, float $liabilities, float $profit, ?int $prev): array => [
+            'as_of' => $year . '-12-31',
+            'prev_period' => $prev === null ? null : ['id' => $prev, 'fiscal_year' => $year - 1],
+            'checks' => ['assets_net' => $assets, 'liabilities_total' => $liabilities, 'profit_current' => $profit],
+        ];
+        $check = function (array $sheets, string $type = 'po', array $podklady = []): array {
+            $statements = $this->createStub(\MyInvoice\Service\Accounting\Reports\FinancialStatementService::class);
+            $statements->method('incomeStatement')->willReturn(['checks' => ['profit_current' => 0.0]]);
+            $statements->method('balanceSheet')->willReturnCallback(
+                static fn (int $supplierId, int $periodId): array => $sheets[$periodId] ?? throw new \RuntimeException('mapování výkazu chybí')
+            );
+            $service = new PreFinalizeCheckService(
+                $this->db,
+                $this->container->get(\MyInvoice\Repository\AccountingPeriodRepository::class),
+                $statements,
+                $this->container->get(\MyInvoice\Repository\TaxConstantsRepository::class),
+                $this->container->get(\MyInvoice\Service\Tax\Return\UnsupportedCaseDetector::class),
+            );
+            $computation = $this->computation(0.0);
+            $computation['podklady'] = $podklady + $computation['podklady'];
+            $previous = ini_set('error_log', '/dev/null');
+            try {
+                $res = $service->run($this->supplierId, self::YEAR, $type, [], $computation);
+            } finally {
+                ini_set('error_log', (string) $previous);
+            }
+            return array_column($res['checks'], null, 'key')['balance_sheet_balanced'];
+        };
+        $this->mkPeriod('open');
+        $id = $this->periodId;
+
+        self::assertTrue($check([$id => $sheet($id, self::YEAR, 500.0, 500.0, 50.0, -1)])['ok']);
+
+        $one = $check([
+            $id => $sheet($id, self::YEAR, 500.0, 530.5, 50.0, -1),
+            -1 => $sheet(-1, self::YEAR - 1, 400.0, 400.0, -30.5, -2),
+        ]);
+        self::assertFalse($one['ok']);
+        self::assertSame('warning', $one['severity']);
+        self::assertSame(-30.5, $one['value']['diff']);
+        self::assertSame(self::YEAR - 1, $one['value']['prior_year']);
+        self::assertSame($id, $one['value']['period_id']);
+
+        $two = $check([
+            $id => $sheet($id, self::YEAR, 600.0, 500.0, 0.0, -1),
+            -1 => $sheet(-1, self::YEAR - 1, 440.0, 400.0, 60.0, -2),
+            -2 => $sheet(-2, self::YEAR - 2, 400.0, 400.0, 40.0, null),
+        ]);
+        self::assertSame(self::YEAR - 2, $two['value']['prior_year'], 'První na řadě je nejstarší neuzavřený rok.');
+
+        $other = $check([
+            $id => $sheet($id, self::YEAR, 600.0, 500.0, 0.0, -1),
+            -1 => $sheet(-1, self::YEAR - 1, 400.0, 400.0, 7.0, null),
+        ]);
+        self::assertFalse($other['ok']);
+        self::assertNull($other['value']['prior_year']);
+
+        $failed = $check([]);
+        self::assertFalse($failed['ok']);
+        self::assertSame('check_failed', $failed['value']['reason']);
+
+        self::assertFalse($check([$id => $sheet($id, self::YEAR, 2.0, 1.0, 0.0, null)], 'fo')['ok'], 'Přílohu nese i DPFO s účetnictvím.');
+        self::assertTrue($check([], 'fo', ['accounting_mode' => 'tax_evidence'])['na']);
     }
 
     private function computation(float $vh): array

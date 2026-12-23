@@ -95,4 +95,16 @@ final class TaxReturnServiceDppoAppendixWarningsTest extends TestCase
         self::assertStringContainsString('Příloha v účetní závěrce', $result['warning']);
         self::assertStringContainsString('/accounting/periods/42/statement-notes', $result['warning']);
     }
+
+    public function testUnbalancedSheetIsReported(): void
+    {
+        $method = new ReflectionMethod(TaxReturnService::class, 'unbalancedSheetWarnings');
+
+        $warnings = $method->invoke(null, ['checks' => ['balanced' => false, 'assets_net' => 1500.0, 'liabilities_total' => 1200.5]]);
+        self::assertCount(1, $warnings);
+        self::assertStringContainsString('aktiva 1 500,00 Kč, pasiva 1 200,50 Kč', $warnings[0]);
+
+        self::assertSame([], $method->invoke(null, ['checks' => ['balanced' => false, 'assets_net' => 10.03, 'liabilities_total' => 10.0]]), 'Haléřové rozdíly se nehlásí, stejně jako v kontrole před finalizací.');
+        self::assertSame([], $method->invoke(null, []));
+    }
 }

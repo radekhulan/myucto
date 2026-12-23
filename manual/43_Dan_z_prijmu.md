@@ -778,6 +778,10 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   Tlačítko otevře `Nastavení → Daně a účetnictví`.
 - **VH přiznání = VH výsledovky** - výsledek hospodaření z přiznání se porovná s výsledovkou
   (nezávislá cesta výpočtu přes výkaz zisku a ztráty); rozdíl signalizuje chybu v mapování osnovy.
+- **Rozvaha v příloze přiznání: aktiva = pasiva** (podvojné účetnictví podle vyhlášky 500/2002 Sb.) -
+  rozvaha, kterou přiznání nese v příloze, se musí rovnat. Nejčastěji v ní chybí výsledek hospodaření
+  minulého roku, jehož uzávěrka není dokončená. Kontrola tento rok pozná a tlačítko **Otevřít uzávěrku
+  roku** k němu vede. Jiný rozdíl prověřte tlačítkem **Otevřít rozvahu** (počáteční stavy, zařazení účtů).
 - **Nedaňové účty s obratem (ř. 40)** - informativní výčet nedaňových účtů s nenulovým obratem
   a částkami (drill-down do deníku), ať máte jistotu o řádku 40.
 - **Zásoby způsobem A**. Porovnejte přičtení na řádku 40 s protokoly a tabulkou A.

@@ -1289,6 +1289,7 @@ final class TaxReturnService
                 . '). Ověřte mapování výkazů v Účetnictví → Výkazy a přiznání vygenerujte znovu.',
             ]];
         }
+        array_push($appendix['warnings'], ...self::unbalancedSheetWarnings($appendix['balance_sheet']));
         // Opis přílohy v účetní závěrce (PP_OPISPUV) stejnou cestou jako u DPPO.
         $usedBytes = 0;
         $this->attachIfWithinBudget(
@@ -1858,6 +1859,8 @@ final class TaxReturnService
             ]];
         }
 
+        array_push($appendix['warnings'], ...self::unbalancedSheetWarnings($appendix['balance_sheet']));
+
         // Rok pro pojmenování/popis příloh — přednost má explicitně předaný rok podání
         // (zdaňovací období DPPO nemusí být kalendářní), fallback na rok konce účetního
         // období, když volající rok nepředal (zpětná kompatibilita se stávajícími testy
@@ -1893,6 +1896,26 @@ final class TaxReturnService
         }
 
         return $appendix;
+    }
+
+    /**
+     * @param array<string,mixed> $balanceSheet
+     * @return list<string>
+     */
+    private static function unbalancedSheetWarnings(array $balanceSheet): array
+    {
+        $checks = (array) ($balanceSheet['checks'] ?? []);
+        if (!isset($checks['assets_net'], $checks['liabilities_total'])
+            || abs((float) $checks['assets_net'] - (float) $checks['liabilities_total']) < PreFinalizeCheckService::EPS) {
+            return [];
+        }
+        return [sprintf(
+            'Rozvaha v příloze přiznání se nerovná (aktiva %s Kč, pasiva %s Kč). Obvykle v ní chybí výsledek '
+            . 'hospodaření předchozího roku, jehož uzávěrka není dokončená. Zkontrolujte ji v Účetnictví → Rozvaha, '
+            . 'uzavřete předchozí období a přiznání vygenerujte znovu.',
+            number_format((float) $checks['assets_net'], 2, ',', ' '),
+            number_format((float) $checks['liabilities_total'], 2, ',', ' '),
+        )];
     }
 
     /**

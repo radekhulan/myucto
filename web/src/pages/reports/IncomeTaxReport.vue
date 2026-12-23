@@ -1175,6 +1175,23 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             <template v-else-if="c.key === 'vh_vs_statement' && !c.na">
               {{ t('taxReturn.po_vh') }}: {{ formatMoney(Number(c.value?.return_vh ?? 0), 'CZK') }} · {{ t('taxReturn.check_statement_vh') }}: {{ formatMoney(Number(c.value?.statement_vh ?? 0), 'CZK') }}
             </template>
+            <template v-else-if="c.key === 'balance_sheet_balanced' && !c.na">
+              {{ t('taxReturn.check_balance_assets') }}: {{ formatMoney(Number(c.value?.assets ?? 0), 'CZK') }} · {{ t('taxReturn.check_balance_liabilities') }}: {{ formatMoney(Number(c.value?.liabilities ?? 0), 'CZK') }}
+              <template v-if="!c.ok">
+                · {{ t('taxReturn.check_diff') }}: {{ formatMoney(Number(c.value?.diff ?? 0), 'CZK') }}
+                <div>{{ c.value?.prior_year ? t('taxReturn.check_balance_prior_open', { year: String(c.value.prior_year) }) : t('taxReturn.check_balance_unknown') }}</div>
+                <div class="mt-1 flex flex-wrap gap-2">
+                  <RouterLink v-if="c.value?.prior_year" :to="accountingPeriodRoute(Number(c.value.prior_year))" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="balance-sheet-prior-period">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
+                    {{ t('taxReturn.check_balance_open_prior', { year: String(c.value.prior_year) }) }}
+                  </RouterLink>
+                  <RouterLink :to="{ name: 'accounting-balance-sheet', query: { period_id: String(c.value?.period_id ?? '') } }" :class="[btnOutline(c.value?.prior_year ? 'neutral' : 'primary'), 'whitespace-nowrap']" data-testid="balance-sheet-open">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.table" /></svg>
+                    {{ t('taxReturn.check_balance_open_sheet') }}
+                  </RouterLink>
+                </div>
+              </template>
+            </template>
             <template v-else-if="c.key === 'closing_entries_misclassified' && !c.na">
               <span v-if="!c.ok">{{ t('taxReturn.check_closing_entries_misclassified_detail', { count: Number(c.value?.count ?? 0), amount: formatMoney(Number(c.value?.amount ?? 0), 'CZK') }) }}</span>
               <ClosingEntriesMisclassified :value="c.value" :ok="c.ok" @changed="load" />

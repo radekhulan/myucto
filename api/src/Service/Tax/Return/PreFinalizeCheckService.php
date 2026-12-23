@@ -36,7 +36,7 @@ use MyInvoice\Service\Tax\TaxOfficeCatalog;
  */
 final class PreFinalizeCheckService
 {
-    private const EPS = 0.5; // tolerance shody v Kč (haléřové rozdíly zaokrouhlení)
+    public const EPS = 0.5; // tolerance shody v Kč (haléřové rozdíly zaokrouhlení)
 
     /** Závažnost kontroly, která při nesplnění blokuje finalizaci. */
     public const BLOCKING = 'blocker';
@@ -79,6 +79,7 @@ final class PreFinalizeCheckService
         $checks[] = $this->checkDraftAssets551($type, $booked, ($podklady['accounting_decree'] ?? null) === '504');
         $checks[] = $this->checkDonations543($supplierId, $type, $inputs, $startsOn, $endsOn, $year);
         $checks[] = $this->checkVhVsStatement($supplierId, $type, $period, $podklady, $isDoubleEntry);
+        $checks[] = $this->checkBalanceSheet($supplierId, $period, $podklady, $isDoubleEntry);
         $checks[] = $this->checkClosingEntriesMisclassified($supplierId, $period, $isDoubleEntry);
         $checks[] = $this->checkNonDeductibleAccounts($supplierId, $startsOn, $endsOn, $isDoubleEntry);
         $stockTax = $isDoubleEntry && $this->db->hasTable('stock_tax_assessments')
@@ -542,6 +543,42 @@ final class PreFinalizeCheckService
             'severity' => 'warning',
             'ok' => abs($diff) < self::EPS,
             'value' => ['return_vh' => $returnVh, 'statement_vh' => $statementVh, 'diff' => $diff],
+        ];
+    }
+
+    private function checkBalanceSheet(int $supplierId, ?array $period, array $podklady, bool $isDoubleEntry): array
+    {
+        if (!$isDoubleEntry || $period === null || ($podklady['accounting_decree'] ?? null) === '504') {
+            return ['key' => 'balance_sheet_balanced', 'severity' => 'info', 'ok' => true, 'na' => true, 'value' => null];
+        }
+        try {
+            $sheet = $this->statements->balanceSheet($supplierId, (int) $period['id'], null, 'auto');
+            $assets = round((float) $sheet['checks']['assets_net'], 2);
+            $liabilities = round((float) $sheet['checks']['liabilities_total'], 2);
+            $diff = round($assets - $liabilities, 2);
+            $priorYear = null;
+            $prevPeriod = abs($diff) < self::EPS ? null : $sheet['prev_period'];
+            $priorProfit = 0.0;
+            while ($prevPeriod !== null && $priorYear === null) {
+                $prior = $this->statements->balanceSheet($supplierId, (int) $prevPeriod['id'], null, 'auto');
+                $priorProfit += (float) ($prior['checks']['profit_current'] ?? 0.0);
+                if (abs($diff - $priorProfit) < self::EPS) {
+                    $priorYear = (int) $prevPeriod['fiscal_year'];
+                }
+                $prevPeriod = $prior['prev_period'] ?? null;
+            }
+        } catch (\Throwable $e) {
+            error_log(sprintf('Kontrola balance_sheet_balanced (supplier %d) selhala: %s: %s', $supplierId, $e::class, $e->getMessage()));
+            return ['key' => 'balance_sheet_balanced', 'severity' => 'warning', 'ok' => false, 'value' => ['reason' => 'check_failed']];
+        }
+        return [
+            'key' => 'balance_sheet_balanced',
+            'severity' => 'warning',
+            'ok' => abs($diff) < self::EPS,
+            'value' => [
+                'period_id' => (int) $period['id'], 'as_of' => (string) $sheet['as_of'],
+                'assets' => $assets, 'liabilities' => $liabilities, 'diff' => $diff, 'prior_year' => $priorYear,
+            ],
         ];
     }
 

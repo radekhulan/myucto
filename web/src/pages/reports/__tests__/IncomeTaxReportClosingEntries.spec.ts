@@ -36,6 +36,7 @@ vi.mock('@/api/tax', () => ({ taxApi: { saveProfile: vi.fn() } }))
 vi.mock('@/api/taxEvidence', () => ({ taxEvidenceApi: { closing: vi.fn().mockResolvedValue(null) } }))
 vi.mock('@/api/errors', () => ({
   apiErrorMessage: (e: unknown) => String((e as { message?: string })?.message ?? e),
+  accountingPeriodRoute: (fiscalYear?: number) => ({ name: 'accounting-periods', query: { fiscal_year: String(fiscalYear) } }),
 }))
 vi.mock('@/utils/downloadFile', () => ({ downloadApiFile: m.download }))
 vi.mock('@/stores/supplier', () => ({
@@ -146,5 +147,27 @@ describe('IncomeTaxReport.vue: uzávěrkové zápisy mimo uzávěrkový typ', ()
     await flushPromises()
     expect(m.relabel).toHaveBeenCalledWith(5, [41], 'Uzávěrka z původního programu')
     expect(m.get.mock.calls.length).toBeGreaterThan(calls)
+  })
+
+  it('u nevyrovnané rozvahy v příloze vede na neuzavřený rok i na rozvahu', async () => {
+    const balance = (prior_year: number | null): PreFinalizeCheckResult => ({
+      checks: [{ key: 'balance_sheet_balanced', severity: 'warning', ok: false, value: {
+        period_id: 7, as_of: '2025-12-31', assets: 500, liabilities: 530.5, diff: -30.5, prior_year,
+      } }],
+      summary: { ok: 0, warning: 1, blocker: 0, na: 0 },
+      can_finalize: true,
+    })
+    const target = (w: VueWrapper, id: string) => w.findAllComponents({ name: 'RouterLink' }).find(c => c.attributes('data-testid') === id)?.props('to')
+
+    let w = await mountPage({ ...makeState('po'), prefinalize_check: balance(2024) })
+    expect(w.text()).toContain('taxReturn.check_balance_prior_open')
+    expect(target(w, 'balance-sheet-prior-period')).toEqual({ name: 'accounting-periods', query: { fiscal_year: '2024' } })
+    expect(target(w, 'balance-sheet-open')).toEqual({ name: 'accounting-balance-sheet', query: { period_id: '7' } })
+    w.unmount()
+
+    w = await mountPage({ ...makeState('po'), prefinalize_check: balance(null) })
+    expect(w.text()).toContain('taxReturn.check_balance_unknown')
+    expect(target(w, 'balance-sheet-prior-period')).toBeUndefined()
+    expect(target(w, 'balance-sheet-open')).toEqual({ name: 'accounting-balance-sheet', query: { period_id: '7' } })
   })
 })
