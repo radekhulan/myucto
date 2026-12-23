@@ -21,6 +21,8 @@ import ApprovalCompanyOverview from '@/components/purchase/ApprovalCompanyOvervi
 import PurchaseApprovalNotificationSettings from '@/components/purchase/PurchaseApprovalNotificationSettings.vue'
 import ApprovalOtherWork from '@/components/purchase/ApprovalOtherWork.vue'
 import ApprovalWorkQueue from '@/components/purchase/ApprovalWorkQueue.vue'
+import ProcurementTasks from '@/components/procurement/ProcurementTasks.vue'
+import ProcurementAlertsLink from '@/components/procurement/ProcurementAlertsLink.vue'
 import PurchaseApprovalDiscussion from '@/components/purchase/PurchaseApprovalDiscussion.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Modal from '@/components/ui/Modal.vue'
@@ -125,7 +127,7 @@ function canDecide(row: PurchaseApprovalRow): boolean {
     && (!count.managedEnabled.value || auth.canRead('purchase_invoices.approve'))
 }
 function canRemind(row: PurchaseApprovalRow): boolean {
-  return row.status === 'pending' && isAccountant.value
+  return row.status === 'pending' && isAccountant.value && !row.workflow_step?.app_only
     && (!count.managedEnabled.value || canRemindInQueue.value)
 }
 function canPreview(row: PurchaseApprovalRow): boolean {
@@ -223,6 +225,7 @@ async function confirmReject(): Promise<void> {
         <p v-if="!count.managedEnabled.value" class="text-sm text-neutral-500 mt-1 max-w-3xl">{{ t('purchase_approval.subtitle') }}</p>
       </div>
       <div v-if="count.managedEnabled.value" class="flex flex-wrap gap-2">
+        <ProcurementAlertsLink v-if="count.procurementAlertsEnabled?.value && auth.canRead('purchase_invoices')" />
         <RouterLink v-if="count.canWorkQueue.value && auth.canRead('documents.inbox')" :to="{ name: 'purchase-invoice-submissions' }" :class="btnOutlineSm('neutral')">
           <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.clipboardCheck" /></svg>
           {{ t('flow_inbox.intake') }}
@@ -267,9 +270,13 @@ async function confirmReject(): Promise<void> {
       </div>
     </div>
 
+    <ProcurementTasks v-if="tab === 'pending' && canApprove && count.procurementEnabled?.value" @decided="count.refresh(true)" />
     <ApprovalWorkQueue v-if="workQueueTab" :key="workQueueTab" :state="workQueueTab" :can-remind="canRemindInQueue" :initial-due="linkedQueueDue" />
     <div v-else-if="loading && rows.length === 0" class="py-8 text-center text-sm text-neutral-500">{{ t('common.loading') }}</div>
     <EmptyState v-else-if="failed" variant="failed" boxed @action="load" />
+    <p v-else-if="!rows.length && tab === 'pending' && count.procurementEnabled?.value" class="text-sm text-neutral-500">
+      {{ t('procurement.tasks.no_invoices') }}
+    </p>
     <EmptyState v-else-if="rows.length === 0" boxed icon="checkCircle"
       :title="t(tab === 'pending' ? 'purchase_approval.empty_pending' : 'purchase_approval.empty_decided')"
       :message="tab === 'pending' ? t('purchase_approval.empty_pending_hint') : undefined" />

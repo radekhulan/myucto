@@ -33,6 +33,7 @@ interface InvoiceLine {
   stock_item_id: number | null
   unit: string
   quantity: number
+  managed_allocation?: boolean
   order_line_id: number | null
   comparison: Comparison | null
 }
@@ -159,13 +160,13 @@ watch(orderId, () => { choices.value = {}; void load() })
             <button type="submit" :class="btnOutlineSm('primary')" :disabled="saving || !assignment.buyer">{{ t('flow_procurement.assign_task') }}</button>
             <button type="button" :class="btnOutlineSm()" @click="assignment = null">{{ t('common.cancel') }}</button>
           </form>
-          <div v-if="editable" class="flex flex-wrap gap-2">
+          <div v-if="editable && !line.managed_allocation" class="flex flex-wrap gap-2">
             <button v-if="line.comparison.service_confirmed === false" type="button" :class="btnOutlineSm('primary')" :disabled="saving" @click="link(line, line.order_line_id, true)">{{ t('flow_procurement.confirm_service') }}</button>
             <button v-if="line.comparison.service_confirmed === true" type="button" :class="btnOutlineSm()" :disabled="saving" @click="link(line, line.order_line_id)">{{ t('flow_procurement.undo_service') }}</button>
             <button type="button" :class="btnOutlineSm()" :disabled="saving" @click="link(line, null)">{{ t('flow_procurement.unlink') }}</button>
           </div>
         </template>
-        <div v-else-if="editable && orderId && eligibleLines(line).length" class="flex flex-wrap items-center gap-2">
+        <div v-else-if="editable && !line.managed_allocation && orderId && eligibleLines(line).length" class="flex flex-wrap items-center gap-2">
           <select v-model="choices[line.invoice_item_id]" :aria-label="t('flow_procurement.choose_line', { line: line.description })" class="rounded border border-neutral-300 px-2 py-1.5">
             <option :value="undefined">{{ t('flow_procurement.select') }}</option>
             <option v-for="orderLine in eligibleLines(line)" :key="orderLine.id" :value="orderLine.id">{{ orderLine.description }} · {{ orderLine.unit }}</option>

@@ -54,8 +54,32 @@ final class PurchaseApprovalWorkflowPlanner
         ];
     }
 
-    private function compile(int $supplierId, array $settings, array $facts, ?int $submittedBy = null): ?array
-    {
+    public function planProcurement(
+        int $supplierId,
+        array $facts,
+        int $submittedBy,
+        array $excludedUsers,
+        array $scopeRequesters,
+        bool $lock = false,
+    ): ?array {
+        $settings = $this->settings->get($supplierId, $lock);
+        $plan = $this->compile($supplierId, $settings, $facts, $submittedBy, [
+            'excluded_users' => $excludedUsers, 'scope_requesters' => $scopeRequesters,
+        ]);
+        if ($plan === null) return null;
+        $used = array_fill_keys(array_filter(array_column($plan['groups'], 'rule_id')), true);
+        $plan['applied_rules'] = array_values(array_filter($settings['rules'], static fn (array $rule): bool => isset($used[$rule['id']])));
+        if ($plan['fallback_used']) $plan['fallback_steps'] = $settings['fallback_steps'];
+        return $plan;
+    }
+
+    private function compile(
+        int $supplierId,
+        array $settings,
+        array $facts,
+        ?int $submittedBy = null,
+        ?array $procurement = null,
+    ): ?array {
         $options = PurchaseApprovalWorkflowConfiguration::options($settings);
         $managed = $options['managed'];
         if (!$settings['enabled'] && !$managed) return null;
@@ -100,7 +124,7 @@ final class PurchaseApprovalWorkflowPlanner
                     'name' => $legacy['value_name'], 'mode' => 'all',
                     'approvers' => [['kind' => 'dimension_owner']],
                 ]],
-            ];
+            ] + ($procurement === null ? [] : ['min_amount_czk' => $types[$legacy['type_id']]['threshold']]);
         }
         $groups = array_column($settings['groups'], 'user_ids', 'id');
         $delegates = self::activeDelegates($settings['delegations'], date('Y-m-d'));
@@ -118,7 +142,7 @@ final class PurchaseApprovalWorkflowPlanner
         $errors = [];
         $resolvedGroups = [];
         $submitter = $submittedBy ?? ((int) ($facts['invoice']['created_by'] ?? 0) ?: null);
-        $excludedUser = $options['exclude_self'] ? $submitter : null;
+        $excluded = $procurement['excluded_users'] ?? ($options['exclude_self'] && $submitter !== null ? [$submitter] : []);
         $dimensionStages = $dimensionPaths === [] ? 0 : max(array_map(
             static fn (array $path): int => count($path['steps']), $dimensionPaths,
         ));
@@ -136,7 +160,8 @@ final class PurchaseApprovalWorkflowPlanner
             $fingerprint = $dimension === null ? $fingerprints['fingerprint'] : $fingerprints['dimension_fingerprints'][$dimension];
             foreach ($path['steps'] as $index => $step) {
                 $key = $branch . ':' . $index;
-                [$actors, $issues] = self::resolveStep($step, $path['owner_id'], $groups, $delegates, $users, $excludedUser);
+                $requesters = $procurement['scope_requesters'][$dimension ?? 0] ?? [];
+                [$actors, $issues] = self::resolveStep($step, $path['owner_id'], $groups, $delegates, $users, [...$excluded, ...$requesters]);
                 array_push($issues, ...$path['errors']);
                 foreach ($issues as $code) $errors[] = ['key' => $key, 'code' => $code];
                 $resolvedGroups[] = [
@@ -145,6 +170,13 @@ final class PurchaseApprovalWorkflowPlanner
                     'amount_czk' => $path['amount_czk'], 'fingerprint' => $fingerprint,
                     'participants' => $actors, 'rule_id' => $path['id'], 'rule_name' => $path['name'],
                 ];
+                if ($procurement !== null) {
+                    $resolvedGroups[array_key_last($resolvedGroups)]['rule_fingerprint'] =
+                        PurchaseApprovalRequirements::fingerprint([
+                            array_diff_key($path, array_flip(['owner_id', 'amount_czk', 'errors', 'dimension_name', 'steps'])), $step,
+                        ]);
+                    $resolvedGroups[array_key_last($resolvedGroups)]['threshold_czk'] = $path['min_amount_czk'] ?? null;
+                }
             }
         }
         if ($fallbackUsed && empty($settings['fallback_steps'])) $errors[] = ['key' => 'fallback', 'code' => 'workflow_no_matching_rule'];
@@ -303,7 +335,7 @@ final class PurchaseApprovalWorkflowPlanner
         };
     }
 
-    private static function resolveStep(array $step, ?int $ownerId, array $groups, array $delegates, array $users, ?int $excludedUser): array
+    private static function resolveStep(array $step, ?int $ownerId, array $groups, array $delegates, array $users, array $excludedUsers): array
     {
         $issues = [];
         $principals = [];
@@ -319,7 +351,7 @@ final class PurchaseApprovalWorkflowPlanner
         foreach ($principals as $principal) {
             $userId = $delegates[$principal]['user_id'] ?? $principal;
             $validUntil = $delegates[$principal]['valid_until'] ?? null;
-            if ($principal === $excludedUser || $userId === $excludedUser) {
+            if (in_array($principal, $excludedUsers, true) || in_array($userId, $excludedUsers, true)) {
                 $issues[] = 'self_approval_excluded';
                 continue;
             }

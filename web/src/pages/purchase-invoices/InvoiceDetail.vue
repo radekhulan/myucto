@@ -56,6 +56,7 @@ import ApprovalStatusBadge from '@/components/purchase/ApprovalStatusBadge.vue'
 import { usePurchaseApprovalCount } from '@/composables/usePurchaseApprovalCount'
 import RecurringPurchaseReview from '@/components/purchase/RecurringPurchaseReview.vue'
 import ProcurementReviewPanel from '@/components/purchase/ProcurementReviewPanel.vue'
+import ProcurementMatchingPanel from '@/components/purchase/ProcurementMatchingPanel.vue'
 import PurchaseIntakeEvidence from '@/components/purchase/PurchaseIntakeEvidence.vue'
 import PurchaseApprovalDiscussion from '@/components/purchase/PurchaseApprovalDiscussion.vue'
 import PurchaseApprovalPanel from '@/components/purchase/PurchaseApprovalPanel.vue'
@@ -619,6 +620,7 @@ const managedFlow = computed(() => !auth.isClientRole && approvalFlow.managedEna
 const approvalRequired = ref(false)
 const approvalQrAllowed = ref(true)
 const approvalRefreshKey = ref(0)
+const procurementRefreshKey = ref(0)
 const approvalStatus = computed(() => invoice.value?.approval_status ?? 'none')
 const approvalDisplayStatus = ref<string | null>(null)
 const approvalWorkflowBlocked = ref(false)
@@ -643,6 +645,13 @@ async function refreshInvoiceAfterApproval() {
   if (invoice.value?.id === fresh.id) invoice.value = fresh
   approvalRefreshKey.value++
   purchaseInvoicesApi.activity(id.value).then(a => { activity.value = a }).catch(() => {})
+}
+
+async function refreshAfterProcurementSave() {
+  procurementRefreshKey.value++
+  await refreshInvoiceAfterApproval()
+  postingPanelRef.value?.reload()
+  if (stockIntegrationVisible.value) void loadStockIntegration()
 }
 
 async function requestApprovalAgain() {
@@ -1891,7 +1900,9 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
         :approval-status="invoice.approval_status ?? 'none'" :refresh-key="approvalRefreshKey"
         :draft="invoice.status === 'draft'" @requires-approval="approvalRequired = $event" @qr-allowed="approvalQrAllowed = $event"
         @review-updated="refreshInvoiceAfterApproval" @display-status="approvalDisplayStatus = $event" @workflow-blocked="approvalWorkflowBlocked = $event" />
-      <ProcurementReviewPanel v-if="managedFlow && stockIntegrationVisible" :invoice-id="invoice.id" />
+      <ProcurementMatchingPanel v-if="managedFlow && approvalFlow.procurementEnabled?.value && auth.canRead('purchase_invoices')" :key="invoice.id" :invoice-id="invoice.id"
+        :refresh-key="approvalRefreshKey" :locked="lockedForMe" @saved="refreshAfterProcurementSave" />
+      <ProcurementReviewPanel v-if="managedFlow && stockIntegrationVisible" :key="`${invoice.id}:${procurementRefreshKey}`" :invoice-id="invoice.id" />
       <PurchaseIntakeEvidence v-if="managedFlow && auth.canRead('documents.inbox')" :invoice-id="invoice.id" />
       <RecurringPurchaseReview v-if="managedFlow && auth.canWrite('purchase_invoices')" :key="'repeat-' + invoice.id" :invoice-id="invoice.id" />
       <PurchaseApprovalDiscussion v-if="managedFlow && auth.canWrite('purchase_invoices')" :key="invoice.id" :invoice-id="invoice.id" />
@@ -1995,7 +2006,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
       </DocumentPostingPanel>
       <!-- Dimenze dokladu (Firma → Dimenze) — i u zaúčtovaného dokladu, řádky deníku
            se přerazítkují. Sbalené pod zaúčtováním, stejně jako u vydané faktury. -->
-      <DocumentDimensionsPanel v-show="!isPhone || phoneDetailsOpen" doc-type="purchase-invoices" :doc-id="invoice.id" collapsible :initially-open="missingDimensions(invoice).length > 0" @saved="postingPanelRef?.reload()" />
+      <DocumentDimensionsPanel v-show="!isPhone || phoneDetailsOpen" :key="`${invoice.id}:${procurementRefreshKey}`" doc-type="purchase-invoices" :doc-id="invoice.id" collapsible :initially-open="missingDimensions(invoice).length > 0" @saved="postingPanelRef?.reload()" />
       <!-- ═══ Položky ═══ -->
       <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-hidden">
         <h3 class="text-sm font-medium text-neutral-700 px-5 py-3 border-b border-neutral-100">{{ t('purchase_invoice.items.title') }}</h3>

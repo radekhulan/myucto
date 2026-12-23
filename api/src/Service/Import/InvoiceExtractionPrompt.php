@@ -391,6 +391,23 @@ DŮLEŽITÉ k polím `accrual_from` a `accrual_to` (OBDOBÍ PLNĚNÍ POLOŽKY):
 EOT;
     }
 
+    public static function procurementEnabled(Connection $db, int $supplierId, string $tenantRole = LlmGatewayInterface::TENANT_ROLE_BUYER): bool
+    {
+        if ($tenantRole !== LlmGatewayInterface::TENANT_ROLE_BUYER) return false;
+        $flow = new \MyInvoice\Repository\PurchaseApprovalWorkflowSettingsRepository($db, new \MyInvoice\Repository\DimensionRepository($db));
+        $settings = (new \MyInvoice\Service\Procurement\ProcurementSettings($db, $flow))->get($supplierId);
+        return $settings['enabled'] && $settings['ai_enabled'];
+    }
+
+    public static function procurementFieldRules(): string
+    {
+        return <<<'EOT'
+Doplň do JSON dvě pole v kořeni: `purchase_order_reference` a `purchase_contract_reference`, obě string|null.
+- Opiš číslo uvedené u odkazu na objednávku (Objednávka č., Purchase order, PO No.) nebo smlouvu (Smlouva č., Contract No.).
+- Zachovej nuly, pomlčky a lomítka. Bez samostatného čitelného čísla příslušného dokladu vrať null. Nepoužívej číslo faktury, variabilní symbol ani číslo dodacího listu.
+EOT;
+    }
+
     /**
      * Pravidla pro kód zboží na řádku — podle něj se řádek páruje se skladovou kartou.
      * Sdílí je všichni provideři včetně inline promptu {@see AnthropicClient}.
@@ -509,7 +526,7 @@ EOT;
      *
      * @return array<string,mixed>
      */
-    public static function invoiceJsonSchema(): array
+    public static function invoiceJsonSchema(bool $procurement = false): array
     {
         $party = [
             'type'       => 'object',
@@ -562,6 +579,10 @@ EOT;
                 ],
                 'vendor_invoice_number'  => ['type' => ['string', 'null']],
                 'corrected_invoice_number' => ['type' => ['string', 'null']],
+                ...($procurement ? [
+                    'purchase_order_reference' => ['type' => ['string', 'null']],
+                    'purchase_contract_reference' => ['type' => ['string', 'null']],
+                ] : []),
                 'varsymbol'              => ['type' => ['string', 'null']],
                 'document_kind'          => ['type' => 'string', 'enum' => ['invoice', 'credit_note', 'advance', 'receipt', 'tax_document']],
                 'issue_date'             => ['type' => 'string'],

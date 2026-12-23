@@ -175,3 +175,65 @@ Upozornění **Doklady těsně pod stejným limitem** prověřuje blízké dokla
 | Klient nevidí požadavek | Ověřte, že existuje samostatná klientská žádost se správným adresátem. Interní dotaz zůstává ve firmě. |
 
 Pro přenos změn do jiné aplikace lze v [nastavení webhooků](96_Nastaveni.md#961614-odchozi-webhooky) vybrat událost `purchase_invoice.flow_changed`. Popis obsahu a ověřování najdete v [API](103_API.md#103927-odchozi-webhooky).
+
+## 127.14 Řízený nákup od objednávky po úhradu
+
+Pokud firma rozhoduje o výdaji předem, předložte nejprve objednávku nebo smlouvu. Rozpočtář schválí konkrétní plnění a jeho cenu. Když následná faktura přesně odpovídá schválenému nákupu, mohou její věcnou správnost potvrdit jen žadatelé dotčených položek. Účetní kontrola a uvolnění platby se dál řídí pravidly firmy.
+
+### 127.14.1 Zapnutí a pravidla
+
+1. V **Firma → Nastavení → Schvalování dokladů** aktivujte a uložte řízený oběh. Připravte také záložní cestu pro doklady, které nevyhoví žádnému pravidlu.
+2. V přehledu otevřete část **Řízený nákup**. Zaškrtněte **Zapnout řízený nákup**. Samostatně zvolte smlouvy, potvrzování žadateli, rozpočty, výhled plateb, upozornění a návrhy při vytěžení. Stiskněte **Uložit nastavení nákupu**. Pro první vyzkoušení ponechte obě tolerance na nule.
+3. V pravidlech zvolte druh dokladu **Nákupní objednávka** nebo **Nákupní smlouva**. Zkontrolujte i pravidla platná pro všechny druhy. Pro souhlas vedoucího každého střediska použijte pravidlo podle typu dimenze s odpovědnou osobou. Pro nákup od 100 000 Kč bez DPH přidejte pravidlo za celý doklad s finančním ředitelem. Hranice se uplatní i při přesných 100 000 Kč.
+4. V **Nákup → Řízený nákup** zkontrolujte dostupné záložky. Nabídka závisí na aktivních volbách a právech pro přijaté faktury. Správce firmy může měnit rozpočty. Schvalovatel otevře vlastní úkol v **Nákup → Flow dokladů → Moje úkoly**.
+
+Nákupy jsou volitelné pro každou firmu. Před vypnutím dokončete nebo stornujte otevřené podklady, včetně konceptů a vrácených dokladů. Před vypnutím řízeného oběhu vypněte nejprve řízený nákup. Dřívější samostatná kontrola skladových objednávek je popsaná v § 127.10.
+
+### 127.14.2 Objednání služby a zboží
+
+**Bez skladu.** V záložce **Objednávky** založte nákupní objednávku. Vyberte dodavatele a uveďte účel. Číslo můžete převzít z vlastního systému, aby je dodavatel uvedl na faktuře. Při prázdném čísle jej aplikace přidělí. U cizí měny zadejte plánovací kurz v Kč za jednotku měny.
+
+- **Autor** je uživatel, který doklad pořídil. **Nákupčí** nákup zajišťuje. **Žadatel** potvrdí obsah dodávky a může být na každém řádku jiný. Vybírejte osoby s právem schvalovat přijaté faktury.
+- U paušálu použijte čerpání částkou a jako cenu zadejte celkový základ. U hodin nebo kusů vyberte množstevní čerpání a uveďte jednotku, množství a cenu za jednotku. Ověřte sazbu DPH, očekávané dodání a datum platby.
+- Výchozí dimenze použijte při přidávání položek. Na řádku lze spojit například středisko Výroba a zakázku A. Pro další středisko rozdělte nákup do samostatných řádků. Dva pohledy na stejnou částku se do firemního součtu promítnou jen jednou.
+- Do pole pro přílohu vložte HTTPS odkaz na dokument v úložišti, ke kterému mají schvalovatelé přístup. Prokazatelnou verzi uchovejte v úložišti, aplikace ukládá adresu.
+
+**Se skladem.** Pro zboží na skladové kartě začněte v **Sklad → Objednávky**. Uložte koncept. Před jeho běžným schválením vyberte **Uložit a předat do řízeného nákupu**. Doplňte odpovědné osoby, dimenze a termíny. Ceny a množství jsou převzaté ze skladového podkladu. Pokud potřebujete před odesláním opravit tyto údaje, stornujte nepoužitý podklad v řízeném nákupu, opravte skladový koncept a předejte jej znovu. Po schválení objednávku odešlete ze skladu. Příjemku založte z této objednávky a zaúčtujte ji.
+
+**Schválení.** Po uložení zvolte **Zobrazit schvalovací cestu**. Ověřte osoby, částky a kroky a zvolte **Předat ke schválení**. Vlastní výdaj nesmí žadatel schválit místo nezávislé odpovědné osoby. V **Moje úkoly → Objednávky a smlouvy k mému schválení** zvolte **Otevřít ke schválení**. Nákup můžete schválit, vrátit nebo zamítnout. V historii dokladu ověříte rozhodnutí i verze. U dosud nečerpaného nákupu použijte při změně **Připravit novou verzi** a předložte ji znovu. Přenést lze pouze souhlasy ke krokům, pro které se podklady a pravidla nezměnily.
+
+### 127.14.3 Smlouvy, dodatky a kalendář
+
+| Druh smlouvy | Jak ji zadat |
+|---|---|
+| Pevná částka | Zadejte sjednaná plnění a data očekávaných plateb. |
+| Pravidelná platba | Připravte první položku. V **Rozpis pravidelných plateb** vyberte první termín, počet a četnost. **Vytvořit rozpis** nahradí první řádek jednotlivými termíny. Ověřte poslední datum i součet za smlouvu. |
+| Platby za milníky | Zadejte samostatný řádek pro každý milník. Převzetí a fakturaci kontrolujte postupně. |
+| Rámcový limit | Zadejte strop a platnost rámce. Po schválení zvolte rámec na dílčí objednávce téhož dodavatele ve stejné měně. Čerpání a volný limit uvidíte v detailu smlouvy. Do plánu a rozpočtu vstupují objednávky, samotný rámec se k nim nepřičítá. |
+
+**Dodatek k již čerpané smlouvě.** Vytvořte novou smlouvu pro téhož dodavatele ve stejné měně. V poli **Dodatek ke smlouvě** zvolte původní nerámcovou smlouvu. Uveďte pouze nová plnění, vlastní číslo dodatku a odkaz na jeho znění. Dodatek má samostatné schválení a rozpočet. Při zmenšení rozsahu nejprve ukončete nahrazovaný zbytek původního plnění. Původní fakturace se tím nepřepíše. Před uzavřením smlouvy dořešte její otevřené dodatky nebo dílčí objednávky.
+
+### 127.14.4 Přiřazení faktury a návrhy AI
+
+1. Na konceptu přijaté faktury otevřete **Čerpání schválených nákupů**. Při povoleném vytěžení AI hledá číslo objednávky nebo smlouvy přímo na dokladu. Zkontrolujte je podle originálu. Přes **Upravit přiřazení** je můžete zadat či opravit ručně. Po uložení se návrhy vyhodnotí znovu.
+2. Aplikace porovná referenci, dodavatele, měnu a položky. U zboží využije také dostupné kódy skladových karet. U jednoznačné shody použijte **Použít návrh**. Více jednoznačných shod lze vložit najednou. Projděte částky i množství před uložením. Bez reference se podobné položky nabízejí k ruční kontrole. Pokud návrh chybí, vyhledejte podklad podle čísla.
+3. Souhrnnou položku faktury rozdělte na několik částí. Pro každou vyberte zdrojový řádek a zadejte částku bez DPH, při množstevním čerpání také množství. Součet částí musí pro zkrácení odpovídat celé položce. Zkontrolujte přenesená střediska a zakázky.
+4. U služby označte **Služba převzata** jen po ověření skutečného plnění. U skladového zboží se převzetí kontroluje proti příjemkám. Návrh AI sám žádnou část dodávky nepotvrzuje.
+5. Uložte přiřazení. Uvidíte schválenou hodnotu, dřívější čerpání, tuto fakturu, zbytek a případné překážky. Při splnění všech podmínek uvidíte jména žadatelů. Poté zahajte schvalování faktury. Každý dotčený žadatel rozhoduje přímo v aplikaci. Pokud firma vylučuje předkladatele ze schvalování a fakturu předloží některý z jejích žadatelů, použije se úplná cesta. Je-li aktivní závěrečná kontrola účetním, dokončete ji i u tohoto dokladu.
+
+**Kdy zůstane plná cesta.** Zkrácení vyžaduje běžnou kladnou fakturu ve stejné měně, úplné pokrytí všech položek platným schválením a oprávněné žadatele. Doprava bez podkladu, změněné dimenze, chybějící příjem, možné duplicity, nesprávná sazba nebo překročení limitu se musí prověřit. Tolerance dovoluje podle nastavení odchylku jednotkové ceny a přijatého množství. Nezvyšuje sjednaný finanční strop. Při změně podkladu či nastavení se při dalším rozhodnutí nebo přijetí znovu ověří, zda lze krátkou cestu použít.
+
+**Zvláštní doklady.** Zálohy, vyúčtování se zálohou, dobropisy, vratky a úhrady v jiné měně posuďte samostatně. Dobropis automaticky neobjedná náhradní plnění. Po stornu zkontrolujte saldo i historii čerpání před přiřazením náhradního dokladu. Pokud se závazek neuskuteční, ukončete nevyčerpaný zbytek. U náhradní dodávky zajistěte nové schválení. U nepřiřazené faktury a u záloh zkontrolujte ručně, zda plán nezůstal vedle skutečného výdaje.
+
+### 127.14.5 Rozpočet, saldo a výhled
+
+- **Rozpočty** se vedou měsíčně v Kč bez DPH za firmu nebo hodnotu dimenze. Zvolte vlastníka a limit. Vlastník je evidovaná odpovědná osoba, schvalovací právo určují pravidla Flow. U objednávek a pevných smluv rozhoduje měsíc dokladu. U pravidelných plateb a milníků se použije měsíc termínu platby, bez něj měsíc dokladu. Poslední souhlas ověřuje dostupné limity. Při překročení upravte rozsah nebo nechte správce opravit rozpočet.
+- **Saldo nákupů** rozlišuje objednanou hodnotu, čerpání a zbývající rezervaci. Čerpání vzniká při přijetí odpovídající faktury. Koncept zůstává návrhem. Filtrujte podle dodavatele, žadatele, dimenze a období. Ze zdrojové položky přejdete na nákup a z přiřazeného čísla na fakturu.
+- **Výhled plateb** ukazuje zbytek k fakturaci včetně DPH. Částka bez termínu je vyčíslená zvlášť. Týdenní prognóza obsahuje jen datované položky vybrané měny v daném časovém okně. Po přijetí faktury se za vyčerpanou část použije její skutečná splatnost a zbývající úhrada. Souhrn v Kč používá plánovací kurz z nákupu. Pro další práci použijte **Export CSV**.
+- **Ukončit zbytek položky** uvolní nevyčerpanou část konkrétní položky mimo sklad. U skladové objednávky nejdříve zavřete nedodaný zbytek ve skladu. Doručené, dosud nevyfakturované zboží před konečným ukončením prověřte. **Ukončit zbývající plnění** ukončí zbytek celého dokladu. Vždy uveďte důvod.
+
+**Příklad.** Dvě střediska objednala plnění za 60 000 a 40 000 Kč bez DPH. Při 21 % DPH činí plán 121 000 Kč. Po přijetí faktury za 20 000 a 10 000 Kč bez DPH zbývá 70 000 Kč rezervace. Týdenní výhled při splatnosti v jeho rozsahu obsahuje 36 300 Kč na faktuře a 84 700 Kč na nevyfakturovaném zbytku. Po úhradě zbývá 84 700 Kč. Ukončením nedodané části druhého střediska za 30 000 Kč bez DPH se plán sníží na 48 400 Kč.
+
+### 127.14.6 Upozornění
+
+V záložce **Upozornění** otevřete příslušnou položku. Kontrolujte čekající rozhodnutí, koncept faktury před převzetím, blížící se konec platnosti smlouvy, chybějící či uplynulý termín, očekávané dodání a dlouho nevyčerpaný nákup. U opakovaných objednávek téhož dodavatele aplikace upozorní na částky od 90 % do méně než 100 % hranice za celý doklad v období 30 dní. Prověřte, zda spolu nákupy věcně souvisejí. Upozornění samo platbu ani schválení nezastaví. Počty a upozornění najdete v aplikaci.

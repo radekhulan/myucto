@@ -82,6 +82,7 @@ export interface PurchaseOrderReceiptLink {
 
 export interface PurchaseOrderDetail extends PurchaseOrder {
   created_by?: number | null
+  procurement?: { id: number; status: string }
   approval?: {
     status: 'none' | 'pending' | 'approved' | 'rejected'
     version: number

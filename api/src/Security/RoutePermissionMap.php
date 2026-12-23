@@ -215,6 +215,11 @@ final class RoutePermissionMap
         ['GET', '#^/api/purchase-invoices/[0-9]+/workflow-recurring$#', 'purchase_invoices', AccessLevel::WRITE],
         ['GET', '#^/api/purchase-invoice-approvals/work-queue$#', 'purchase_invoices', AccessLevel::WRITE],
         ['*', '#^/api/purchase-invoice-approvals(/|$)#', 'purchase_invoices.approve', AccessLevel::READ],
+        ['PUT', '#^/api/procurement/(settings|budgets)$#', 'settings.company.write', AccessLevel::WRITE],
+        ['GET', '#^/api/procurement/tasks$#', 'purchase_invoices.approve', AccessLevel::READ],
+        ['POST', '#^/api/procurement/documents/[0-9]+/decide$#', 'purchase_invoices.approve', AccessLevel::READ],
+        ['GET', '#^/api/procurement/#', 'purchase_invoices', AccessLevel::READ],
+        ['*', '#^/api/procurement/#', 'purchase_invoices', AccessLevel::WRITE],
         ['*', '#^/api/purchase-approval-workflow/settings(/simulate|/history)?$#', 'settings.company.write', AccessLevel::WRITE],
         // Doklad převzatý z počátečních stavů: vazba na otevírací zápis je účetní úkon.
         ['GET', '#^/api/purchase-invoices/[0-9]+/opening-balance$#', 'purchase_invoices', AccessLevel::READ],
@@ -1338,6 +1343,12 @@ final class RoutePermissionMap
         $method = strtoupper($method);
         if (in_array($method, ['GET', 'HEAD', 'POST'], true) && preg_match('#^/api/purchase-invoices/[0-9]+/workflow-discussion$#D', $path)) {
             return new RoutePermission(self::PERMISSION, 'purchase_invoices.approve', AccessLevel::READ, ['purchase_invoices']);
+        }
+        if (in_array($method, ['GET', 'HEAD'], true) && $path === '/api/procurement/settings') {
+            return new RoutePermission(self::PERMISSION, 'purchase_invoices', AccessLevel::READ, ['purchase_invoices.approve', 'settings.company.write']);
+        }
+        if (in_array($method, ['GET', 'HEAD'], true) && preg_match('#^/api/procurement/documents/[0-9]+$#D', $path)) {
+            return new RoutePermission(self::PERMISSION, 'purchase_invoices', AccessLevel::READ, ['purchase_invoices.approve']);
         }
         if (in_array($method, ['GET', 'HEAD'], true) && $path === '/api/purchase-invoice-approvals/count') {
             return new RoutePermission(self::PERMISSION, 'purchase_invoices.approve', AccessLevel::READ, ['purchase_invoices']);

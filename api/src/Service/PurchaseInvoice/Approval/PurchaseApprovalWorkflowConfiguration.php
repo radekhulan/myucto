@@ -8,7 +8,8 @@ use MyInvoice\Http\IsoDate;
 
 final class PurchaseApprovalWorkflowConfiguration
 {
-    public const DOCUMENT_KINDS = ['invoice', 'receipt', 'credit_note', 'advance', 'tax_document'];
+    public const INVOICE_DOCUMENT_KINDS = ['invoice', 'receipt', 'credit_note', 'advance', 'tax_document'];
+    public const DOCUMENT_KINDS = [...self::INVOICE_DOCUMENT_KINDS, 'order', 'contract'];
     public const OPTIONS = ['managed', 'hold_payment', 'accountant_review', 'exclude_self'];
 
     public static function options(array $configuration): array

@@ -46,6 +46,8 @@ final class PurchaseInvoiceApprovalAction
         private readonly PurchaseApprovalWorkflowSettingsRepository $settings,
         private readonly PurchaseApprovalHandoff $handoffs,
         private readonly PurchaseApprovalRecurringReview $recurring,
+        private readonly \MyInvoice\Service\Procurement\ProcurementSettings $procurement,
+        private readonly \MyInvoice\Service\Procurement\ProcurementApprovalStore $purchases,
     ) {}
 
     public function list(Request $request, Response $response): Response
@@ -84,15 +86,22 @@ final class PurchaseInvoiceApprovalAction
         $canApprove = RequestAuthorization::allows($request, 'purchase_invoices.approve', AccessLevel::READ);
         $canWorkQueue = $this->canWorkQueue($request);
         if (!RequestAuthorization::actsAsSession($request) || RequestAuthorization::isClientType($request)
-            || (!$canApprove && !$canWorkQueue)) {
+            || (!$canApprove && !$canWorkQueue && !RequestAuthorization::allows($request, 'purchase_invoices', AccessLevel::READ))) {
             return Json::error($response, 'forbidden_permission', 'Schvalování dokladů není pro tuto roli dostupné.', 403);
         }
         $managed = $this->settings->options($supplierId)['managed'];
+        $procurement = $managed ? $this->procurement->get($supplierId) : null;
+        $pending = $canApprove ? $this->repo->pendingCountForApprover($supplierId, $this->userId($request)) : 0;
+        if ($canApprove && !empty($procurement['enabled'])) {
+            $pending += $this->purchases->taskCount($supplierId, $this->userId($request), $procurement['contracts_enabled']);
+        }
         return Json::ok($response, [
             'supplier_id' => $supplierId,
-            'pending' => $canApprove ? $this->repo->pendingCountForApprover($supplierId, $this->userId($request)) : 0,
+            'pending' => $pending,
             'workflow_enabled' => $this->service->workflowEnabledFor($supplierId),
             'managed_enabled' => $managed,
+            'procurement_enabled' => $procurement['enabled'] ?? false,
+            'procurement_alerts_enabled' => !empty($procurement['enabled']) && $procurement['alerts_enabled'],
             'can_work_queue' => $managed && $canWorkQueue,
         ]);
     }

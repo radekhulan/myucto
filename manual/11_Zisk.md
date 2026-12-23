@@ -208,7 +208,7 @@ V menu **Grafy** jsou vedle Zisku dvě podrobnější stránky:
 
 ### 11.6.13 Další přehledy na stránce
 
-- **Cash flow prognóza** - očekávané příjmy a výdaje po týdnech dopředu s kumulovaným zůstatkem.
+- **Cash flow prognóza** - očekávané příjmy a výdaje po týdnech dopředu s kumulovaným zůstatkem. Pokud v [řízeném nákupu](127_Flow_dokladu.md) povolíte výhled plateb, výdaje zahrnou i schválené, dosud nevyfakturované položky s termínem v daném týdnu a měně. Přijatá faktura nahradí odpovídající část plánu.
 - **Riziko zpoždění platby - klienti** - podíl faktur zaplacených po splatnosti a průměrné zpoždění. Klient potřebuje aspoň dvě zaplacené faktury.
 - **Doba inkasa - distribuce** - rozložení počtu dní do zaplacení s mediánem.
 - **Efektivita upomínek** - kolik faktur se zaplatilo bez upomínky, po první, druhé a třetí upomínce a kolik zůstává nezaplaceno.

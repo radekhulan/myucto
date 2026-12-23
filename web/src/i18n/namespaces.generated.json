@@ -164,6 +164,9 @@
     "portfolio",
     "premier",
     "price_list",
+    "procurement",
+    "procurement_match",
+    "procurement_stock",
     "product_posting",
     "profile_signing",
     "project",
@@ -528,7 +531,29 @@
       "vat_classifications"
     ],
     "purchase-approvals": [
-      "flow_inbox"
+      "errors",
+      "flow_inbox",
+      "procurement"
+    ],
+    "procurement": [
+      "errors",
+      "procurement",
+      "vendor"
+    ],
+    "procurement-new": [
+      "errors",
+      "procurement",
+      "vendor"
+    ],
+    "procurement-detail": [
+      "errors",
+      "flow_setup",
+      "procurement"
+    ],
+    "procurement-edit": [
+      "errors",
+      "procurement",
+      "vendor"
     ],
     "purchase-invoice-submissions": [
       "capture_photo",
@@ -693,6 +718,7 @@
       "other_items",
       "payment_method",
       "payment_order",
+      "procurement_match",
       "purchase_invoice",
       "stock",
       "vat_classifications",
@@ -1172,12 +1198,14 @@
     ],
     "stock-purchase-order-new": [
       "flow_procurement",
+      "procurement_stock",
       "purchase_invoice",
       "stock",
       "vendor"
     ],
     "stock-purchase-order-detail": [
       "flow_procurement",
+      "procurement_stock",
       "purchase_invoice",
       "stock",
       "vendor"
@@ -1394,10 +1422,12 @@
       "company_profile",
       "dimensions",
       "domains",
+      "errors",
       "flow_setup",
       "invoice_default_note",
       "number_series",
       "number_template",
+      "procurement",
       "purchase_invoice",
       "refundInvoice",
       "settings",
@@ -1499,7 +1529,8 @@
     "crm-dashboard": [
       "errors",
       "group_stats",
-      "other_items"
+      "other_items",
+      "procurement_stock"
     ],
     "portfolio-overview": [
       "portfolio"

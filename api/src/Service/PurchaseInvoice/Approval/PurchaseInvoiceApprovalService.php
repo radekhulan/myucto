@@ -275,6 +275,9 @@ final class PurchaseInvoiceApprovalService
         if ((string) $row['status'] !== 'pending' || (string) $row['invoice_status'] !== 'draft') {
             throw new PurchaseApprovalException('approval_already_decided', 'Schválení už nečeká na rozhodnutí.', 409);
         }
+        if (!empty($row['workflow_procurement_confirmation'])) {
+            throw new PurchaseApprovalException('workflow_app_only', 'Převzetí ze schváleného nákupu se potvrzuje v aplikaci.', 409);
+        }
         if (!empty($row['workflow_group_id']) && !$this->isWorkflowTokenCurrent($row)) {
             throw new PurchaseApprovalException('approval_document_changed', 'Schvalovací krok už neodpovídá aktuálnímu dokladu nebo přístupům.', 409);
         }
@@ -345,7 +348,7 @@ final class PurchaseInvoiceApprovalService
 
     private function isWorkflowTokenCurrent(array $row): bool
     {
-        if ($row['status'] === 'cancelled'
+        if ($row['status'] === 'cancelled' || !empty($row['workflow_procurement_confirmation'])
             || !PurchaseApprovalWorkflow::actorWithinDelegation($row)
             || !$this->workflowPlanner->canApprove((int) $row['supplier_id'], (int) $row['approver_user_id'])) {
             return false;
@@ -414,7 +417,7 @@ final class PurchaseInvoiceApprovalService
                 'name' => (string) $row['workflow_step_name'],
                 'stage' => (int) $row['workflow_stage'],
                 'mode' => (string) $row['workflow_mode'],
-            ],
+            ] + (!empty($row['workflow_procurement_confirmation']) ? ['app_only' => true] : []),
             'workflow_group_id' => (int) $row['workflow_group_id'],
             'workflow_run_id' => (int) $row['workflow_run_id'],
         ];

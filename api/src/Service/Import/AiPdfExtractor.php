@@ -266,6 +266,11 @@ final class AiPdfExtractor
             $this->accountingStart($supplierId),
         );
         $data = self::withIssueDateFallback($yearCheck['data'], date('Y-m-d'));
+        if (isset($data['purchase_order_reference']) || isset($data['purchase_contract_reference'])) {
+            if (!InvoiceExtractionPrompt::procurementEnabled($this->db, $supplierId)) {
+                unset($data['purchase_order_reference'], $data['purchase_contract_reference']);
+            }
+        }
         $data = (new AiExtractedDataClipper($this->db))->clipPurchase($data);
         // Chybějící měnu, popis, cenu nebo položky raději doplníme s upozorněním na konceptu,
         // než abychom doklad odmítli celý ({@see AiExtractedDocumentCompletion}).
@@ -1254,6 +1259,14 @@ final class AiPdfExtractor
             $supplierId, $vendorId, (string) $payload['vendor_invoice_number'], (string) $payload['issue_date'],
         );
         $id = $this->repo->createDraft($payload, $userId, $supplierId);
+        $orderReference = self::procurementReference($data['purchase_order_reference'] ?? null);
+        $contractReference = self::procurementReference($data['purchase_contract_reference'] ?? null);
+        if ($orderReference !== null || $contractReference !== null) {
+            $this->db->pdo()->prepare(
+                'UPDATE purchase_invoices SET procurement_order_reference = ?, procurement_contract_reference = ?
+                  WHERE supplier_id = ? AND id = ?'
+            )->execute([$orderReference, $contractReference, $supplierId, $id]);
+        }
         // Tentýž doklad už může být v evidenci s jinak přečteným datem vystavení (např.
         // převzatý z jiného systému). Neblokuje, ale doklad zůstane konceptem s varováním.
         $likelyDuplicates = VendorNumberDuplicates::likelyForInvoice($this->db->pdo(), $id, $supplierId);
@@ -1462,6 +1475,13 @@ final class AiPdfExtractor
         }
         $this->repo->refreshPaymentRegistryCheck($id, $supplierId);
         return $id;
+    }
+
+    private static function procurementReference(mixed $value): ?string
+    {
+        if (!is_string($value)) return null;
+        $value = trim($value);
+        return $value !== '' && mb_strlen($value) <= 120 ? $value : null;
     }
 
     /**

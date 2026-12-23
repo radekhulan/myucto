@@ -168,10 +168,12 @@ final class GeminiClient implements LlmGatewayInterface, PdfBundleBoundaryGatewa
 
     public function extractInvoice(int $supplierId, string $pdfBytes, ?string $modelOverride = null, string $tenantRole = self::TENANT_ROLE_BUYER): array
     {
+        $procurement = InvoiceExtractionPrompt::procurementEnabled($this->db, $supplierId, $tenantRole);
         $r = $this->generate($supplierId, $pdfBytes, $modelOverride,
-            InvoiceExtractionPrompt::tenantContext($this->db, $supplierId, $tenantRole) . InvoiceExtractionPrompt::invoiceSystem(),
+            InvoiceExtractionPrompt::tenantContext($this->db, $supplierId, $tenantRole) . InvoiceExtractionPrompt::invoiceSystem()
+                . ($procurement ? "\n\n" . InvoiceExtractionPrompt::procurementFieldRules() : ''),
             'Vytáhni strukturovaná data z této faktury podle JSON schema. Odpověz JEN samotným JSON.',
-            16384, self::geminiInvoiceSchema());
+            16384, self::geminiInvoiceSchema($procurement));
         if (!$r['ok']) return $r;
         $data = InvoiceExtractionPrompt::decodeJsonText($r['text']);
         if ($data === null) {
@@ -389,9 +391,9 @@ final class GeminiClient implements LlmGatewayInterface, PdfBundleBoundaryGatewa
     }
 
     /** @return array<string,mixed> */
-    private static function geminiInvoiceSchema(): array
+    private static function geminiInvoiceSchema(bool $procurement = false): array
     {
-        return self::toGeminiSchema(InvoiceExtractionPrompt::invoiceJsonSchema());
+        return self::toGeminiSchema(InvoiceExtractionPrompt::invoiceJsonSchema($procurement));
     }
 
     /** @param array<string,mixed> $schema @return array<string,mixed> */

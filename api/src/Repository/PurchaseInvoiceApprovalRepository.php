@@ -26,6 +26,7 @@ final class PurchaseInvoiceApprovalRepository
                 a.workflow_group_id, wg.workflow_run_id, wg.stage AS workflow_stage,
                 wg.name AS workflow_step_name, wg.quorum_mode AS workflow_mode, wg.participants AS workflow_participants,
                 wr.document_fingerprint AS workflow_fingerprint, wr.status AS workflow_run_status,
+                wr.procurement_match IS NOT NULL AS workflow_procurement_confirmation,
                 v.code AS dimension_value_code, v.name AS dimension_value_name, v.semantic_key AS dimension_value_semantic_key,
                 t.id AS dimension_type_id, t.name AS dimension_type_name,
                 u.name AS approver_name, u.email AS approver_email,
@@ -294,10 +295,13 @@ final class PurchaseInvoiceApprovalRepository
     {
         $ids = implode(',', array_fill(0, count($invoiceIds), '?'));
         $stmt = $this->db->pdo()->prepare("SELECT a.id, a.purchase_invoice_id, a.approver_user_id, a.workflow_group_id,
-                 COALESCE(NULLIF(u.name, ''), u.email) AS approver_name, wg.name AS step_name, a.requested_at, a.last_reminder_at
+                 COALESCE(NULLIF(u.name, ''), u.email) AS approver_name, wg.name AS step_name, a.requested_at, a.last_reminder_at,
+                 wr.procurement_match IS NOT NULL AS app_only
             FROM purchase_invoice_approvals a
             JOIN users u ON u.id = a.approver_user_id
             LEFT JOIN purchase_approval_workflow_groups wg ON wg.id = a.workflow_group_id AND wg.supplier_id = a.supplier_id
+            LEFT JOIN purchase_approval_workflow_runs wr ON wr.id = wg.workflow_run_id AND wr.supplier_id = a.supplier_id
+                AND wr.purchase_invoice_id = a.purchase_invoice_id
             WHERE a.supplier_id = ? AND a.purchase_invoice_id IN ($ids) AND a.status = 'pending'
             ORDER BY a.requested_at, a.id");
         $stmt->execute([$supplierId, ...$invoiceIds]);
@@ -308,10 +312,10 @@ final class PurchaseInvoiceApprovalRepository
                 'user_id' => (int) $task['approver_user_id'],
                 'name' => (string) $task['approver_name'],
                 'step' => $task['step_name'],
-                'supports_handoff' => $task['workflow_group_id'] !== null,
+                'supports_handoff' => $task['workflow_group_id'] !== null && !$task['app_only'],
                 'requested_at' => $task['requested_at'],
                 'last_reminder_at' => $task['last_reminder_at'],
-            ];
+            ] + ($task['app_only'] ? ['app_only' => true] : []);
         }
         return $tasks;
     }
@@ -473,7 +477,7 @@ final class PurchaseInvoiceApprovalRepository
     }
 
     /**
-     * @param list<array{group_id:int,dimension_value_id:?int,user_id:int,amount_czk:?float,token:string,hash:string,expires:string}> $tasks
+     * @param list<array{group_id:int,dimension_value_id:?int,user_id:int,amount_czk:?float,token:?string,hash:?string,expires:?string}> $tasks
      * @return list<array{id:int,token:string}>
      */
     public function createWorkflowApprovals(int $supplierId, int $invoiceId, int $round, ?int $requesterId, array $tasks): array
@@ -489,7 +493,7 @@ final class PurchaseInvoiceApprovalRepository
                 $parameters, $supplierId, $invoiceId, $task['dimension_value_id'], $task['user_id'], $round,
                 $task['amount_czk'] ?? 0, $task['hash'], $task['expires'], $requesterId, $task['group_id'],
             );
-            $tokensByHash[$task['hash']] = $task['token'];
+            if ($task['hash'] !== null) $tokensByHash[$task['hash']] = $task['token'];
         }
         $pdo->prepare(
             'INSERT INTO purchase_invoice_approvals
@@ -498,7 +502,9 @@ final class PurchaseInvoiceApprovalRepository
               VALUES ' . $values,
         )->execute($parameters);
 
-        $hashes = implode(', ', array_fill(0, count($tasks), '?'));
+        if ($tokensByHash === []) return [];
+
+        $hashes = implode(', ', array_fill(0, count($tokensByHash), '?'));
         $stmt = $pdo->prepare(
             "SELECT id, token_hash FROM purchase_invoice_approvals
               WHERE supplier_id = ? AND purchase_invoice_id = ? AND token_hash IN ({$hashes}) ORDER BY id",
@@ -626,6 +632,11 @@ final class PurchaseInvoiceApprovalRepository
                FROM purchase_invoice_approvals a
                JOIN purchase_invoices pi ON pi.id = a.purchase_invoice_id AND pi.supplier_id = a.supplier_id
               WHERE a.status = 'pending' AND pi.status = 'draft'
+                AND NOT EXISTS (
+                    SELECT 1 FROM purchase_approval_workflow_groups g
+                    JOIN purchase_approval_workflow_runs r ON r.supplier_id = g.supplier_id AND r.id = g.workflow_run_id
+                    WHERE g.supplier_id = a.supplier_id AND g.id = a.workflow_group_id AND r.procurement_match IS NOT NULL
+                )
                 AND a.reminders_sent < ?
                 AND (COALESCE(a.last_reminder_at, a.requested_at) <= DATE_SUB(NOW(), INTERVAL ? DAY)
                     OR (a.workflow_group_id IS NOT NULL AND pi.due_date <= CURRENT_DATE + INTERVAL 2 DAY

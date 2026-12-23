@@ -17,7 +17,7 @@ vi.mock('@/composables/useFormat', () => ({ formatDate: (v: string) => v, format
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }),
 }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isClientRole: false, canWrite: () => true }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isClientRole: false, canRead: () => false, canWrite: () => true }) }))
 vi.mock('@/composables/useDimensions', () => ({
   useDimensions: () => ({
     enabled: { value: false },

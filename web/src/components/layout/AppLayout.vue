@@ -549,6 +549,7 @@ const navSections = computed<NavSection[]>(() => {
         // Schvalování dokladů manažerem střediska (F6); badge = čeká na moje rozhodnutí.
         ...(dimensionsEnabled || approvalCount.workflowEnabled.value || approvalCount.pending.value > 0
           ? [{ to: '/purchase-approvals', label: t(approvalCount.managedEnabled.value ? 'flow_detail.menu' : 'nav.purchase_approvals'), icon: ICONS.approvals, badge: approvalCount.pending.value, permission: (approvalCount.canWorkQueue.value ? 'purchase_invoices' : 'purchase_invoices.approve') as PermissionKey }] : []),
+        ...(approvalCount.procurementEnabled.value ? [{ to: '/purchase/procurement', label: t('nav.procurement'), icon: ICONS.purchase, permission: 'purchase_invoices' as PermissionKey, access: 'read' as const }] : []),
         // 2) Dodavatelé a platby. Předěl nese položka bez zvláštního oprávnění, aby se nikomu neztratil.
         { to: '/clients?role=vendors',       label: t('nav.vendors'),            icon: ICONS.suppliers, newTo: '/clients/new?role=vendor', dividerBefore: true },
         { to: '/purchase-invoices/payment-orders', label: t('nav.payment_orders'), icon: ICONS.payment_orders },
@@ -1929,7 +1930,7 @@ onMounted(async () => {
   }
   try { versionInfo.value = await updateApi.publicVersion() } catch {}
 })
-watch([() => supplierStore.currentSupplierId, clientExperience, () => auth.canRead('purchase_invoices.approve') || auth.canWrite('purchase_invoices')], ([id, client, canApprove]) => {
+watch([() => supplierStore.currentSupplierId, clientExperience, () => auth.canRead('purchase_invoices.approve') || auth.canRead('purchase_invoices')], ([id, client, canApprove]) => {
   approvalCount.reset()
   if (id && !client && canApprove) void approvalCount.refresh()
 }, { immediate: true })
@@ -1937,7 +1938,7 @@ watch([() => supplierStore.currentSupplierId, clientExperience, () => auth.canRe
 function refreshNavigationAfterMutation(supplierId: number, path: string) {
   if (supplierId !== supplierStore.currentSupplierId || clientExperience.value) return
   if (path === '/settings/supplier') void auth.refresh({ reuseDomainContext: true })
-  if ((auth.canRead('purchase_invoices.approve') || auth.canWrite('purchase_invoices')) && /^\/(?:purchase-approval-workflow\/settings|purchase-invoice-approvals\/\d+\/decide|purchase-invoices\/\d+\/(?:transition|approvals\/(?:request|cancel)))$/.test(path)) {
+  if ((auth.canRead('purchase_invoices.approve') || auth.canRead('purchase_invoices')) && /^\/(?:procurement\/(?:settings|documents\/\d+\/(?:submit|decide|cancel))|purchase-approval-workflow\/settings|purchase-invoice-approvals\/\d+\/decide|purchase-invoices\/\d+\/(?:transition|approvals\/(?:request|cancel)))$/.test(path)) {
     void approvalCount.refresh(true)
   }
 }

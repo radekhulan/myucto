@@ -141,7 +141,9 @@ function dimensionName(id: number | null): string {
         <label :class="labelClass">
           {{ t('purchase_invoice.fields.document_kind') }}
           <select v-model="kind" :class="fieldClass">
-            <option v-for="item in settings.document_kinds" :key="item" :value="item">{{ t(`purchase_invoice.document_kind.${item}`) }}</option>
+            <option v-for="item in settings.document_kinds" :key="item" :value="item">
+              {{ t(item === 'order' || item === 'contract' ? `procurement.kind.${item}` : `purchase_invoice.document_kind.${item}`) }}
+            </option>
           </select>
         </label>
         <label :class="labelClass">

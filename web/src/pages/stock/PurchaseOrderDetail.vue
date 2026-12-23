@@ -8,6 +8,8 @@ import {
 } from '@/api/purchaseOrders'
 import { stockApi, type Warehouse, type StockItemSearchResult } from '@/api/stock'
 import { codebooksApi, type Currency, type VatRate, type Unit } from '@/api/codebooks'
+import { api } from '@/api/client'
+import { usePurchaseApprovalCount } from '@/composables/usePurchaseApprovalCount'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { apiErrorMessage } from '@/api/errors'
@@ -37,6 +39,7 @@ const loading = ref(false)
 const error = ref('')
 const saving = ref(false)
 const acting = ref(false)
+const { procurementEnabled } = usePurchaseApprovalCount()
 const approvalPolicy = ref<boolean | null>(null)
 const editingApproved = ref(false)
 const rejectionOpen = ref(false)
@@ -94,7 +97,7 @@ const itemsCache = new Map<number, StockItemSearchResult>()
 
 const isDraftMode = computed(() => !order.value || order.value.state === 'draft')
 const frozen = computed(() => order.value?.approval?.status === 'pending' || order.value?.approval?.status === 'approved')
-const readOnly = computed(() => !isDraftMode.value || (frozen.value && !editingApproved.value))
+const readOnly = computed(() => !!order.value?.procurement || !isDraftMode.value || (frozen.value && !editingApproved.value))
 
 const currencyCode = computed(() => currencies.value.find(c => c.id === form.currency_id)?.code ?? 'CZK')
 
@@ -246,13 +249,29 @@ async function saveDraft() {
   }
 }
 
+async function linkPurchase() {
+  if (!order.value || !validate() || acting.value || saving.value) return
+  acting.value = true
+  error.value = ''
+  try {
+    order.value = await purchaseOrdersApi.update(order.value.id, buildPayload())
+    const { data } = await api.post<{ id: number }>(`/procurement/stock/${order.value.id}`)
+    await loadOrder()
+    await router.push(`/purchase/procurement/${data.id}/edit`)
+  } catch (e) {
+    error.value = apiErrorMessage(e)
+  } finally {
+    acting.value = false
+  }
+}
+
 async function send() {
   if (!validate()) return
   acting.value = true
   error.value = ''
   try {
     let id = orderId.value
-    if (isDraftMode.value && !order.value?.approval) {
+    if (isDraftMode.value && !order.value?.approval && !order.value?.procurement) {
       const payload = buildPayload()
       if (id) {
         order.value = await purchaseOrdersApi.update(id, payload)
@@ -400,21 +419,22 @@ const actions = computed<ActionItem[]>(() => {
   const w = auth.canWrite('stock.orders.write')
   const st = order.value?.state
   const approval = order.value?.approval
+  const linked = order.value?.procurement
   const isProcurement = approval !== undefined || (isNew.value && approvalPolicy.value === true)
-  const mayDecide = auth.canWrite('stock.orders.approve') && approval?.status === 'pending'
+  const mayDecide = !linked && auth.canWrite('stock.orders.approve') && approval?.status === 'pending'
     && approval.requested_by !== auth.user?.id && order.value?.created_by !== auth.user?.id && !editingApproved.value
   const items: ActionItem[] = []
 
   items.push({ key: 'send', label: t('stock.orders.send'), icon: 'send', tier: 'primary', variant: 'primary',
-    show: isDraftMode.value && w && (isProcurement ? approval?.status === 'approved' && !editingApproved.value : !isNew.value || approvalPolicy.value === false), loading: acting.value, run: send })
+    show: isDraftMode.value && w && (linked ? linked.status === 'approved' : isProcurement ? approval?.status === 'approved' && !editingApproved.value : !isNew.value || approvalPolicy.value === false), loading: acting.value, run: send })
   items.push({ key: 'request-approval', label: t('flow_procurement.request'), icon: 'send', tier: 'primary', variant: 'primary',
-    show: isDraftMode.value && w && isProcurement && !frozen.value, loading: acting.value, run: () => submitApproval('request') })
+    show: isDraftMode.value && w && !linked && isProcurement && !frozen.value, loading: acting.value, run: () => submitApproval('request') })
   items.push({ key: 'approve', label: t('flow_procurement.approve'), icon: 'check', tier: 'primary', variant: 'success',
     show: isDraftMode.value && mayDecide, loading: acting.value, run: () => submitApproval('approve') })
   items.push({ key: 'reject', label: t('flow_procurement.reject'), icon: 'x', tier: 'secondary', variant: 'danger',
     show: isDraftMode.value && mayDecide, run: () => { rejectionReason.value = ''; rejectionOpen.value = true } })
   items.push({ key: 'edit-approved', label: t('flow_procurement.edit'), icon: 'edit', tier: 'overflow', variant: 'neutral',
-    show: isDraftMode.value && w && frozen.value && !editingApproved.value, run: () => { editingApproved.value = true } })
+    show: isDraftMode.value && w && !linked && frozen.value && !editingApproved.value, run: () => { editingApproved.value = true } })
 
   items.push({ key: 'confirm', label: t('stock.orders.confirm'), icon: 'check', tier: 'primary', variant: 'primary',
     show: st === 'sent' && w, run: openConfirmModal })
@@ -430,13 +450,13 @@ const actions = computed<ActionItem[]>(() => {
     run: () => openReasonModal('close') })
 
   items.push({ key: 'cancel', label: t('stock.orders.cancel'), icon: 'x', tier: 'overflow', variant: 'danger',
-    show: (st === 'draft' || st === 'sent' || st === 'confirmed') && w, run: () => openReasonModal('cancel') })
+    show: ((st === 'draft' && !linked) || st === 'sent' || st === 'confirmed') && w, run: () => openReasonModal('cancel') })
 
   items.push({ key: 'reopen', label: t('stock.orders.reopen'), icon: 'uturn', tier: 'overflow', variant: 'neutral',
-    show: st === 'closed' && w, disabled: acting.value, run: reopen })
+    show: st === 'closed' && (!linked || linked.status === 'approved') && w, disabled: acting.value, run: reopen })
 
   items.push({ key: 'delete', label: t('common.delete'), icon: 'trash', tier: 'overflow', variant: 'danger',
-    show: st === 'draft' && w, run: remove })
+    show: st === 'draft' && !linked && w, run: remove })
 
   return items
 })
@@ -477,7 +497,11 @@ onMounted(async () => {
       </div>
 
       <div v-if="error" class="rounded-md bg-danger-50 border border-danger-500/40 px-3 py-2 text-sm text-danger-500 mb-4">{{ error }}</div>
-      <section v-if="order?.approval" class="bg-surface border border-neutral-200 rounded-lg p-4 mb-4 text-sm space-y-2">
+      <section v-if="order?.procurement" class="bg-surface border border-neutral-200 rounded-lg p-4 mb-4 text-sm">
+        <RouterLink v-if="auth.canRead('purchase_invoices')" :to="`/purchase/procurement/${order.procurement.id}`" class="text-primary-600 font-medium hover:underline">{{ t('procurement_stock.open') }}</RouterLink>
+        <span v-else>{{ t('procurement_stock.linked') }}</span>
+      </section>
+      <section v-else-if="order?.approval" class="bg-surface border border-neutral-200 rounded-lg p-4 mb-4 text-sm space-y-2">
         <p class="font-semibold">{{ t(`flow_procurement.order_${order.approval.status}`) }}</p>
         <p v-if="order.approval.reason">{{ order.approval.reason }}</p>
         <p v-if="editingApproved">{{ t('flow_procurement.edit_resets') }}</p>
@@ -685,6 +709,8 @@ onMounted(async () => {
       <!-- Jediné sdílené „Uložit" — jen v konceptu -->
       <div v-if="!readOnly" class="sticky bottom-[var(--app-footer-height,0px)] mt-2 flex flex-wrap justify-end gap-2 border-t border-neutral-200 bg-surface py-3">
         <RouterLink to="/stock/purchase-orders" :class="btnOutline('neutral')">{{ t('common.cancel') }}</RouterLink>
+        <button v-if="order && procurementEnabled && auth.canWrite('purchase_invoices') && auth.canWrite('stock.orders.write') && !frozen"
+          type="button" :disabled="saving || acting" :class="btnOutline('primary')" @click="linkPurchase">{{ t('procurement_stock.link') }}</button>
         <button type="button" @click="saveDraft" :disabled="saving" :class="btnFilled('primary')">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.checkCircle" /></svg>
           {{ saving ? t('common.saving') : t('stock.orders.save') }}

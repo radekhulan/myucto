@@ -49,6 +49,9 @@ final class PurchaseApprovalHandoff
                     || $facts === null || !hash_equals($run['document_fingerprint'], $facts['fingerprint'])) {
                     throw self::changed();
                 }
+                if (isset($run['procurement_match'])) {
+                    throw new PurchaseApprovalException('workflow_app_only', 'Převzetí ze schváleného nákupu potvrzuje přiřazený žadatel.', 409);
+                }
                 $groups = $this->workflows->groups($supplierId, $run['id']);
                 $groupId = (int) $task['workflow_group_id'];
                 $active = array_column($groups, null, 'id')[$groupId] ?? null;

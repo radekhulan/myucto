@@ -32,7 +32,10 @@ final class PurchaseProcurementReview
         $orders = $candidate->fetchAll(PDO::FETCH_ASSOC);
         $items = $pdo->prepare(
             "SELECT i.id, i.description, i.stock_item_id, i.unit, i.quantity, i.total_without_vat, i.purchase_order_line_id,
-                    i.procurement_service_confirmed, pol.order_id
+                    i.procurement_service_confirmed, pol.order_id,
+                    EXISTS (SELECT 1 FROM procurement_allocations a
+                            WHERE a.supplier_id = pi.supplier_id AND a.purchase_invoice_id = pi.id
+                              AND a.purchase_invoice_item_id = i.id) AS managed_allocation
                FROM purchase_invoices pi JOIN purchase_invoice_items i ON i.purchase_invoice_id = pi.id
                LEFT JOIN purchase_order_lines pol ON pol.supplier_id = pi.supplier_id AND pol.id = i.purchase_order_line_id
               WHERE pi.supplier_id = ? AND pi.id = ? AND i.item_kind <> 'text' ORDER BY i.order_index, i.id"
@@ -58,6 +61,7 @@ final class PurchaseProcurementReview
             $comparisons[] = [
                 'invoice_item_id' => (int) $item['id'], 'description' => $item['description'], 'unit' => $item['unit'],
                 'quantity' => (float) $item['quantity'], 'stock_item_id' => $item['stock_item_id'],
+                'managed_allocation' => (bool) $item['managed_allocation'],
                 'order_line_id' => $line === null ? null : $id,
                 'comparison' => $line === null ? null : self::compare($invoice, $item, $line, (float) ($received[$id] ?? 0), $billed[$id] ?? 0.0, $current[$id] ?? 0.0, $policy),
             ];
@@ -85,6 +89,11 @@ final class PurchaseProcurementReview
             $itemQuery->execute([$invoiceId, $itemId]);
             $item = $itemQuery->fetch(PDO::FETCH_ASSOC);
             if ($item === false) throw new StockException('not_found', 'Řádek faktury nebyl nalezen.', 404);
+            $allocation = $pdo->prepare('SELECT id FROM procurement_allocations WHERE supplier_id = ? AND purchase_invoice_id = ? AND purchase_invoice_item_id = ? LIMIT 1 FOR UPDATE');
+            $allocation->execute([$supplierId, $invoiceId, $itemId]);
+            if ($allocation->fetchColumn() !== false) {
+                throw new StockException('procurement_invoice_locked', 'Přiřazení tohoto řádku spravujte v čerpání schválených nákupů.', 409);
+            }
             if ($lineId !== null) {
                 $lineQuery = $pdo->prepare(
                     "SELECT COALESCE(l.stock_item_id, 0) AS stock_item_id FROM purchase_order_lines l

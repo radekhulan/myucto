@@ -1432,7 +1432,11 @@
         "2526_purchase_approval_client_requests.sql",
         "2527_purchase_recurring_contracts.sql",
         "2528_invoice_payment_card_online.sql",
-        "2529_invoice_payment_gateway_name.sql"
+        "2529_invoice_payment_gateway_name.sql",
+        "2530_procurement.sql",
+        "2531_procurement_approval.sql",
+        "2532_procurement_invoice_matching.sql",
+        "2533_procurement_remainders.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -24340,6 +24344,288 @@
             },
             "checks": []
         },
+        "procurement_allocations": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "confirmed_at": "datetime NULL DEFAULT NULL",
+                "confirmed_by": "int(10) unsigned NULL DEFAULT NULL",
+                "consumed_at": "datetime NULL DEFAULT NULL",
+                "document_id": "bigint(20) unsigned NOT NULL",
+                "document_revision": "int(10) unsigned NOT NULL",
+                "gross_amount": "decimal(18,2) NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "item_fingerprint": "char(64) NOT NULL COLLATE ascii_bin",
+                "line_id": "bigint(20) unsigned NOT NULL",
+                "net_amount": "decimal(18,2) NOT NULL",
+                "purchase_invoice_id": "bigint(20) unsigned NOT NULL",
+                "purchase_invoice_item_id": "bigint(20) unsigned NOT NULL",
+                "quantity": "decimal(18,4) NULL DEFAULT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_procurement_allocation_document": "BTREE (supplier_id, document_id, consumed_at)",
+                "idx_procurement_allocation_invoice": "BTREE (supplier_id, purchase_invoice_id, purchase_invoice_item_id)",
+                "idx_procurement_allocation_line": "BTREE (supplier_id, line_id, consumed_at)",
+                "idx_procurement_allocation_piid": "BTREE (purchase_invoice_id)",
+                "uq_procurement_allocation_item_source": "UNIQUE BTREE (supplier_id, purchase_invoice_item_id, line_id)"
+            },
+            "foreign_keys": {
+                "fk_procurement_allocation_invoice": "(purchase_invoice_id) -> purchase_invoices (id) ON UPDATE RESTRICT ON DELETE CASCADE",
+                "fk_procurement_allocation_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "procurement_approval_groups": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "decisions": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "details": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "fingerprint": "char(64) NOT NULL COLLATE ascii_bin",
+                "group_key": "varchar(120) NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "reused_from_group_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "run_id": "bigint(20) unsigned NOT NULL",
+                "stage": "smallint(5) unsigned NOT NULL",
+                "status": "enum('queued','active','approved','rejected','returned','cancelled') NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_procurement_group_stage": "BTREE (supplier_id, run_id, stage, id)",
+                "uq_procurement_approval_group": "UNIQUE BTREE (supplier_id, run_id, group_key)",
+                "uq_procurement_group_supplier": "UNIQUE BTREE (supplier_id, id)"
+            },
+            "foreign_keys": {
+                "fk_procurement_group_run": "(supplier_id, run_id) -> procurement_approval_runs (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "decisions": "json_valid(`decisions`)",
+                "details": "json_valid(`details`)"
+            }
+        },
+        "procurement_approval_runs": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "document_id": "bigint(20) unsigned NOT NULL",
+                "finished_at": "datetime NULL DEFAULT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "issues": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "plan": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "requested_by": "bigint(20) unsigned NOT NULL",
+                "revision": "int(10) unsigned NOT NULL",
+                "round": "int(10) unsigned NOT NULL",
+                "snapshot": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "started_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "status": "enum('pending','approved','rejected','returned','blocked','superseded') NOT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_procurement_run_revision": "BTREE (supplier_id, document_id, revision, status)",
+                "uq_procurement_run_round": "UNIQUE BTREE (supplier_id, document_id, round)",
+                "uq_procurement_run_supplier": "UNIQUE BTREE (supplier_id, id)"
+            },
+            "foreign_keys": {
+                "fk_procurement_run_document": "(supplier_id, document_id) -> procurement_documents (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "issues": "json_valid(`issues`)",
+                "plan": "json_valid(`plan`)",
+                "snapshot": "json_valid(`snapshot`)"
+            }
+        },
+        "procurement_approval_tasks": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "approver_id": "bigint(20) unsigned NOT NULL",
+                "comment": "varchar(500) NULL DEFAULT NULL",
+                "decided_at": "datetime NULL DEFAULT NULL",
+                "group_id": "bigint(20) unsigned NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "requested_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "run_id": "bigint(20) unsigned NOT NULL",
+                "status": "enum('pending','approved','rejected','returned','cancelled') NOT NULL DEFAULT 'pending'",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "valid_until": "date NULL DEFAULT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_procurement_task_inbox": "BTREE (supplier_id, approver_id, status, id)",
+                "idx_procurement_task_run": "BTREE (supplier_id, run_id, status)",
+                "uq_procurement_approval_task": "UNIQUE BTREE (supplier_id, group_id, approver_id)"
+            },
+            "foreign_keys": {
+                "fk_procurement_task_group": "(supplier_id, group_id) -> procurement_approval_groups (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "procurement_budgets": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "dimension_id": "bigint(20) unsigned NOT NULL DEFAULT 0",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "limit_czk": "decimal(18,2) NOT NULL",
+                "owner_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "period": "char(7) NOT NULL",
+                "revision": "int(10) unsigned NOT NULL DEFAULT 1",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "uq_procurement_budget": "UNIQUE BTREE (supplier_id, period, dimension_id)"
+            },
+            "foreign_keys": {
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "procurement_changes": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "action": "varchar(30) NOT NULL",
+                "actor_id": "bigint(20) unsigned NOT NULL",
+                "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "document_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "note": "text NULL DEFAULT NULL",
+                "revision": "int(10) unsigned NOT NULL",
+                "snapshot": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_procurement_history": "BTREE (supplier_id, document_id, id)"
+            },
+            "foreign_keys": {
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "snapshot": "json_valid(`snapshot`)"
+            }
+        },
+        "procurement_documents": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "approved_at": "datetime NULL DEFAULT NULL",
+                "attachment_url": "varchar(1000) NULL DEFAULT NULL",
+                "buyer_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "contract_type": "enum('fixed','recurring','milestone','framework') NOT NULL DEFAULT 'fixed'",
+                "created_at": "datetime NOT NULL DEFAULT current_timestamp()",
+                "created_by": "bigint(20) unsigned NOT NULL",
+                "currency_id": "int(10) unsigned NOT NULL",
+                "document_date": "date NOT NULL",
+                "exchange_rate": "decimal(18,8) NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "kind": "enum('order','contract') NOT NULL",
+                "note": "text NULL DEFAULT NULL",
+                "number": "varchar(80) NOT NULL",
+                "parent_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "purchase_order_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "requester_id": "bigint(20) unsigned NOT NULL",
+                "revision": "int(10) unsigned NOT NULL DEFAULT 1",
+                "status": "enum('draft','pending','approved','rejected','closed','cancelled') NOT NULL DEFAULT 'draft'",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "title": "varchar(240) NOT NULL",
+                "total_gross": "decimal(18,2) NOT NULL DEFAULT 0.00",
+                "total_net": "decimal(18,2) NOT NULL DEFAULT 0.00",
+                "updated_at": "datetime NOT NULL DEFAULT current_timestamp() ON UPDATE CURRENT_TIMESTAMP()",
+                "valid_until": "date NULL DEFAULT NULL",
+                "vendor_id": "bigint(20) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_procurement_kind": "BTREE (supplier_id, kind, status, id)",
+                "idx_procurement_parent": "BTREE (supplier_id, parent_id, status)",
+                "idx_procurement_state": "BTREE (supplier_id, status, id)",
+                "idx_procurement_vendor": "BTREE (supplier_id, vendor_id, status)",
+                "idx_procurement_vendor_period": "BTREE (supplier_id, vendor_id, document_date, status)",
+                "uq_procurement_doc": "UNIQUE BTREE (supplier_id, id)",
+                "uq_procurement_number": "UNIQUE BTREE (supplier_id, kind, number)",
+                "uq_procurement_stock": "UNIQUE BTREE (supplier_id, purchase_order_id)"
+            },
+            "foreign_keys": {
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
+        "procurement_lines": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "closed_at": "datetime NULL DEFAULT NULL",
+                "delivery_date": "date NULL DEFAULT NULL",
+                "description": "varchar(500) NOT NULL",
+                "dimension_ids": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "document_id": "bigint(20) unsigned NOT NULL",
+                "due_date": "date NULL DEFAULT NULL",
+                "gross_amount": "decimal(18,2) NOT NULL",
+                "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "line_no": "int(10) unsigned NOT NULL",
+                "mode": "enum('amount','quantity') NOT NULL DEFAULT 'amount'",
+                "net_amount": "decimal(18,2) NOT NULL",
+                "purchase_order_line_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "quantity": "decimal(18,4) NOT NULL",
+                "requester_id": "bigint(20) unsigned NOT NULL",
+                "stock_item_id": "bigint(20) unsigned NULL DEFAULT NULL",
+                "supplier_id": "int(10) unsigned NOT NULL",
+                "unit": "varchar(32) NOT NULL",
+                "unit_price": "decimal(18,6) NOT NULL",
+                "vat_rate": "decimal(6,2) NOT NULL DEFAULT 0.00"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (id)",
+                "idx_procurement_due": "BTREE (supplier_id, due_date, document_id)",
+                "idx_procurement_requester": "BTREE (supplier_id, requester_id, document_id)",
+                "uq_procurement_line": "UNIQUE BTREE (supplier_id, document_id, line_no)"
+            },
+            "foreign_keys": {
+                "1": "(supplier_id, document_id) -> procurement_documents (supplier_id, id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": {
+                "dimension_ids": "json_valid(`dimension_ids`)"
+            }
+        },
+        "procurement_settings": {
+            "type": "BASE TABLE",
+            "engine": "InnoDB",
+            "collation": "utf8mb4_unicode_ci",
+            "columns": {
+                "ai_enabled": "tinyint(1) NOT NULL DEFAULT 0",
+                "alerts_enabled": "tinyint(1) NOT NULL DEFAULT 0",
+                "budget_enabled": "tinyint(1) NOT NULL DEFAULT 0",
+                "contracts_enabled": "tinyint(1) NOT NULL DEFAULT 0",
+                "enabled": "tinyint(1) NOT NULL DEFAULT 0",
+                "forecast_enabled": "tinyint(1) NOT NULL DEFAULT 0",
+                "price_tolerance": "decimal(6,2) NOT NULL DEFAULT 0.00",
+                "qty_tolerance": "decimal(6,2) NOT NULL DEFAULT 0.00",
+                "revision": "int(10) unsigned NOT NULL DEFAULT 0",
+                "short_approval": "tinyint(1) NOT NULL DEFAULT 0",
+                "supplier_id": "int(10) unsigned NOT NULL"
+            },
+            "indexes": {
+                "PRIMARY": "UNIQUE BTREE (supplier_id)"
+            },
+            "foreign_keys": {
+                "1": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
+            },
+            "checks": []
+        },
         "product_assemblies": {
             "type": "BASE TABLE",
             "engine": "InnoDB",
@@ -26013,6 +26299,7 @@
                 "hold_payment": "tinyint(1) NOT NULL DEFAULT 0",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
                 "issues": "longtext NOT NULL COLLATE utf8mb4_bin",
+                "procurement_match": "longtext NULL DEFAULT NULL COLLATE utf8mb4_bin",
                 "purchase_invoice_id": "bigint(20) unsigned NOT NULL",
                 "release_version": "char(64) NULL DEFAULT NULL COLLATE ascii_bin",
                 "released_at": "datetime NULL DEFAULT NULL",
@@ -26038,7 +26325,8 @@
                 "fk_purchase_approval_run_supplier": "(supplier_id) -> supplier (id) ON UPDATE RESTRICT ON DELETE CASCADE"
             },
             "checks": {
-                "issues": "json_valid(`issues`)"
+                "issues": "json_valid(`issues`)",
+                "procurement_match": "json_valid(`procurement_match`)"
             }
         },
         "purchase_approval_workflow_settings": {
@@ -26561,6 +26849,8 @@
                 "pdf_size_bytes": "int(10) unsigned NULL DEFAULT NULL",
                 "pdf_uploaded_at": "timestamp NULL DEFAULT NULL",
                 "prices_include_vat": "tinyint(1) NOT NULL DEFAULT 0",
+                "procurement_contract_reference": "varchar(120) NULL DEFAULT NULL",
+                "procurement_order_reference": "varchar(120) NULL DEFAULT NULL",
                 "project_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "received_at": "date NOT NULL",
                 "received_at_source": "enum('manual','import') NOT NULL DEFAULT 'import'",

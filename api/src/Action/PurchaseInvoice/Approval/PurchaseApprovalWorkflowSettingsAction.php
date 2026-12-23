@@ -7,12 +7,14 @@ namespace MyInvoice\Action\PurchaseInvoice\Approval;
 use MyInvoice\Http\Json;
 use MyInvoice\Http\SupplierGuard;
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Infrastructure\Database\TransactionFailure;
 use MyInvoice\Middleware\AuthMiddleware;
 use MyInvoice\Repository\PurchaseApprovalWorkflowSettingsRepository;
 use MyInvoice\Security\AccessLevel;
 use MyInvoice\Security\RequestAuthorization;
 use MyInvoice\Service\ActivityLogger;
 use MyInvoice\Service\IpMatcher;
+use MyInvoice\Service\Procurement\ProcurementSettings;
 use MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalException;
 use MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalWorkflowConfiguration;
 use MyInvoice\Service\PurchaseInvoice\Approval\PurchaseApprovalWorkflowPlanner;
@@ -28,13 +30,15 @@ final class PurchaseApprovalWorkflowSettingsAction
         private readonly ActivityLogger $logger,
         private readonly IpMatcher $ipMatcher,
         private readonly PurchaseApprovalWorkflowPlanner $planner,
+        private readonly ProcurementSettings $procurement,
     ) {}
 
     public function get(Request $request, Response $response): Response
     {
         if ($denied = $this->deny($request, $response)) return $denied;
         $supplierId = SupplierGuard::currentId($request);
-        return Json::ok($response, $this->settings->get($supplierId) + $this->lookups($supplierId));
+        $settings = $this->settings->get($supplierId);
+        return Json::ok($response, $settings + $this->lookups($supplierId, $settings));
     }
 
     public function save(Request $request, Response $response): Response
@@ -47,7 +51,7 @@ final class PurchaseApprovalWorkflowSettingsAction
             if ($current['managed'] && !array_key_exists('managed', $body)) {
                 throw new PurchaseApprovalException('workflow_settings_changed', 'Načtěte aktuální nastavení řízeného oběhu.', 409);
             }
-            $lookups = $this->lookups($supplierId);
+            $lookups = $this->lookups($supplierId, $current);
             $configuration = $current['managed'] && ($body['managed'] ?? null) === false
                 ? ['revision' => $body['revision'] ?? null, 'managed' => false] + $current
                 : $this->validateConfiguration($supplierId, $body, $lookups);
@@ -56,7 +60,7 @@ final class PurchaseApprovalWorkflowSettingsAction
             return Json::error($response, $exception->errorCode, $exception->getMessage(), $exception->httpStatus, $exception->details);
         }
 
-        return Json::ok($response, $saved + $lookups);
+        return Json::ok($response, $saved + array_replace($lookups, ['document_kinds' => $this->documentKinds($supplierId, $saved)]));
     }
 
     public function history(Request $request, Response $response): Response
@@ -87,9 +91,9 @@ final class PurchaseApprovalWorkflowSettingsAction
         }
 
         try {
-            $lookups = $this->lookups($supplierId);
-            $proposed = $this->validateConfiguration($supplierId, $body['configuration'], $lookups);
             $current = $this->settings->get($supplierId);
+            $lookups = $this->lookups($supplierId, $current);
+            $proposed = $this->validateConfiguration($supplierId, $body['configuration'], $lookups);
             $model = null;
             if ($isModel) {
                 $vendor = $body['model']['vendor_id'] ?? null;
@@ -134,39 +138,56 @@ final class PurchaseApprovalWorkflowSettingsAction
     private function persist(Request $request, int $supplierId, array $configuration, array $current): array
     {
         $pdo = $this->db->pdo();
-        $own = !$pdo->inTransaction();
-        if ($own) $pdo->beginTransaction();
-        try {
-            if ($current['revision'] !== $configuration['revision'] || !$this->settings->save($supplierId, $configuration)) {
-                throw new PurchaseApprovalException('workflow_settings_changed', 'Nastavení se mezitím změnilo. Načtěte aktuální verzi.', 409);
+        return TransactionFailure::retrying($pdo, function () use ($pdo, $request, $supplierId, $configuration, $current): array {
+            $own = !$pdo->inTransaction();
+            if ($own) $pdo->beginTransaction();
+            try {
+                if ($current['managed'] && !$configuration['managed'] && $this->procurement->get($supplierId, true)['enabled']) {
+                    throw new PurchaseApprovalException(
+                        'procurement_requires_managed_flow', 'Nejdříve vypněte řízený nákup v nastavení nákupu.', 409,
+                    );
+                }
+                if ($current['revision'] !== $configuration['revision'] || !$this->settings->save($supplierId, $configuration)) {
+                    throw new PurchaseApprovalException('workflow_settings_changed', 'Nastavení se mezitím změnilo. Načtěte aktuální verzi.', 409);
+                }
+                $saved = $this->settings->get($supplierId);
+                $this->logger->log(
+                    PurchaseApprovalWorkflowSettingsRepository::AUDIT_ACTION,
+                    (int) ($request->getAttribute(AuthMiddleware::ATTR_USER, [])['id'] ?? 0) ?: null,
+                    'supplier',
+                    $supplierId,
+                    ['revision' => $saved['revision'], 'enabled' => $saved['enabled'], 'managed' => $saved['managed'],
+                        'configuration' => $saved, 'previous_configuration' => $current],
+                    $this->ipMatcher->clientIpFromRequest($request->getServerParams()),
+                    $request->getHeaderLine('User-Agent'),
+                    $supplierId,
+                );
+                if ($own) $pdo->commit();
+                return $saved;
+            } finally {
+                if ($own && $pdo->inTransaction()) $pdo->rollBack();
             }
-            $saved = $this->settings->get($supplierId);
-            $this->logger->log(
-                PurchaseApprovalWorkflowSettingsRepository::AUDIT_ACTION,
-                (int) ($request->getAttribute(AuthMiddleware::ATTR_USER, [])['id'] ?? 0) ?: null,
-                'supplier',
-                $supplierId,
-                ['revision' => $saved['revision'], 'enabled' => $saved['enabled'], 'managed' => $saved['managed'],
-                    'configuration' => $saved, 'previous_configuration' => $current],
-                $this->ipMatcher->clientIpFromRequest($request->getServerParams()),
-                $request->getHeaderLine('User-Agent'),
-                $supplierId,
-            );
-            if ($own) $pdo->commit();
-            return $saved;
-        } finally {
-            if ($own && $pdo->inTransaction()) $pdo->rollBack();
-        }
+        });
     }
 
-    private function lookups(int $supplierId): array
+    private function lookups(int $supplierId, array $settings): array
     {
         return [
             'users' => array_values($this->settings->approvers($supplierId)),
             'dimension_values' => array_values($this->settings->dimensionValues($supplierId)),
             'dimension_types' => array_values($this->settings->dimensionTypes($supplierId)),
-            'document_kinds' => PurchaseApprovalWorkflowConfiguration::DOCUMENT_KINDS,
+            'document_kinds' => $this->documentKinds($supplierId, $settings),
         ];
+    }
+
+    private function documentKinds(int $supplierId, array $settings): array
+    {
+        $procurement = $this->procurement->get($supplierId);
+        $used = array_column($settings['rules'], 'document_kind');
+        $kinds = PurchaseApprovalWorkflowConfiguration::INVOICE_DOCUMENT_KINDS;
+        if ($procurement['enabled'] || in_array('order', $used, true)) $kinds[] = 'order';
+        if (($procurement['enabled'] && $procurement['contracts_enabled']) || in_array('contract', $used, true)) $kinds[] = 'contract';
+        return $kinds;
     }
 
     private function deny(Request $request, Response $response): ?Response

@@ -229,6 +229,7 @@ final class MarkPaidUnpostedByAccountingModeTest extends TestCase
             $this->container->get(NumberSeriesGapGuard::class),
             $access,
             $this->container->get(\MyInvoice\Service\Payment\VatRegistryAccountCheck::class),
+            $this->container->get(\MyInvoice\Service\Procurement\ProcurementMatching::class),
         );
     }
 

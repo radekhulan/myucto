@@ -15,6 +15,7 @@ export interface PurchaseApprovalWorkflowStep {
   name: string
   stage: number
   mode: ApprovalStepMode
+  app_only?: boolean
 }
 
 export interface PurchaseApprovalDimensionValue {
@@ -114,6 +115,7 @@ export interface PurchaseWorkQueueTask {
   name: string
   step: string | null
   supports_handoff: boolean
+  app_only?: boolean
   requested_at: string
   last_reminder_at: string | null
 }
@@ -266,9 +268,9 @@ export const purchaseApprovalsApi = {
   count: () =>
     api.get<{ pending: number }>('/purchase-invoice-approvals/count').then(r => r.data.pending ?? 0),
   countSummary: (supplierId?: number): Promise<{
-    supplier_id?: number; pending: number; workflow_enabled: boolean; managed_enabled?: boolean; can_work_queue?: boolean
+    supplier_id?: number; pending: number; workflow_enabled: boolean; managed_enabled?: boolean; can_work_queue?: boolean; procurement_enabled?: boolean; procurement_alerts_enabled?: boolean
   }> => api.get<{
-    supplier_id?: number; pending?: number; workflow_enabled?: boolean; managed_enabled?: boolean; can_work_queue?: boolean
+    supplier_id?: number; pending?: number; workflow_enabled?: boolean; managed_enabled?: boolean; can_work_queue?: boolean; procurement_enabled?: boolean; procurement_alerts_enabled?: boolean
   }>('/purchase-invoice-approvals/count', supplierId ? { headers: { 'X-Supplier-Id': String(supplierId) } } : {})
     .then(({ data }) => ({
       supplier_id: data.supplier_id,
@@ -276,6 +278,8 @@ export const purchaseApprovalsApi = {
       workflow_enabled: data.workflow_enabled ?? false,
       managed_enabled: data.managed_enabled ?? false,
       can_work_queue: data.can_work_queue ?? false,
+      procurement_enabled: data.procurement_enabled ?? false,
+      procurement_alerts_enabled: data.procurement_alerts_enabled ?? false,
     })),
   workQueue: (params: PurchaseWorkQueueParams) =>
     api.get<PurchaseWorkQueueResult>('/purchase-invoice-approvals/work-queue', { params }).then(r => r.data),

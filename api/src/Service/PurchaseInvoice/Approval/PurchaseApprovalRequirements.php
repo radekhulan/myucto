@@ -186,7 +186,7 @@ final class PurchaseApprovalRequirements
         foreach ($amounts as $byValue) {
             array_push($valueIds, ...array_keys($byValue));
         }
-        $values = $this->values($supplierId, $valueIds);
+        $values = $this->dimensionFacts($supplierId, $valueIds);
 
         return [
             'invoice' => $inv, 'items' => $items, 'amounts' => $amounts, 'values' => $values,
@@ -275,7 +275,7 @@ final class PurchaseApprovalRequirements
      * @param list<int> $ids
      * @return array<int,array{type_id:int, code:string, name:string, active:bool, approver_user_id:?int, approver_name:?string, approver_email:?string}>
      */
-    private function values(int $supplierId, array $ids): array
+    public function dimensionFacts(int $supplierId, array $ids): array
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
         if ($ids === []) {

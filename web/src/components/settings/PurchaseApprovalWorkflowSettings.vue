@@ -19,6 +19,7 @@ import {
   parseApprovalTemplate,
 } from './purchaseApprovalTemplate'
 import PurchaseIntakeAiSettings from './PurchaseIntakeAiSettings.vue'
+import ProcurementSettings from './ProcurementSettings.vue'
 import PurchaseApprovalStepsEditor from './PurchaseApprovalStepsEditor.vue'
 import PurchaseApprovalWorkflowSimulation from './PurchaseApprovalWorkflowSimulation.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
@@ -289,10 +290,20 @@ function ruleSummary(rule: ApprovalRule): string {
   return [
     rule.additional ? t('flow_setup.additional_short') : scope,
     rule.additional && (dimension || type) ? scope : null,
-    rule.document_kind ? t(`purchase_invoice.document_kind.${rule.document_kind}`) : null,
+    rule.document_kind === 'order' || rule.document_kind === 'contract' ? t(`procurement.kind.${rule.document_kind}`)
+      : rule.document_kind ? t(`purchase_invoice.document_kind.${rule.document_kind}`) : null,
     rule.vendor_id ? t('flow_setup.vendor_condition') : null,
     rule.min_amount_czk != null ? t('flow_setup.from_amount', { amount: formatMoney(rule.min_amount_czk, 'CZK') }) : null,
   ].filter(Boolean).join(' · ')
+}
+
+function procurementSaved(value: { enabled: boolean; contracts_enabled: boolean }) {
+  const current = settings.value
+  if (!current) return
+  const used = new Set(current.rules.map(rule => rule.document_kind))
+  current.document_kinds = current.document_kinds.filter(kind => kind !== 'order' && kind !== 'contract')
+  if (value.enabled || used.has('order')) current.document_kinds.push('order')
+  if ((value.enabled && value.contracts_enabled) || used.has('contract')) current.document_kinds.push('contract')
 }
 
 async function load(): Promise<void> {
@@ -863,6 +874,7 @@ async function save(action?: 'activate' | 'deactivate') {
         <p v-if="preparing" class="text-xs text-neutral-600">{{ t('flow_setup.draft_hint') }}</p>
       </fieldset>
     </form>
+    <ProcurementSettings v-if="settings?.managed && tab === 'overview' && canWrite" @saved="procurementSaved" />
     <ConfirmDialog v-if="confirmation" :title="t(`flow_setup.${confirmation}`)"
       :message="t(`flow_setup.confirm_${confirmation}`)" :confirm-label="t(`flow_setup.${confirmation}`)"
       :variant="confirmation === 'deactivate' ? 'warning' : 'primary'" :busy="saving"

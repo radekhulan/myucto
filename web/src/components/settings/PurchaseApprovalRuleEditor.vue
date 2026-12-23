@@ -58,7 +58,9 @@ function setMinimum(event: Event) {
       {{ t('purchase_invoice.fields.document_kind') }}
       <select v-model="rule.document_kind" :class="fieldClass">
         <option :value="null">{{ t('purchase_approval.workflow.all_document_kinds') }}</option>
-        <option v-for="kind in documentKinds" :key="kind" :value="kind">{{ t(`purchase_invoice.document_kind.${kind}`) }}</option>
+        <option v-for="kind in documentKinds" :key="kind" :value="kind">
+          {{ t(kind === 'order' || kind === 'contract' ? `procurement.kind.${kind}` : `purchase_invoice.document_kind.${kind}`) }}
+        </option>
       </select>
     </label>
     <label :class="labelClass">

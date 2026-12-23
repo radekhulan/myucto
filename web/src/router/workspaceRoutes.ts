@@ -49,6 +49,10 @@ export function createWorkspaceRoutes(): RouteRecordRaw[] {
       // Přijaté faktury (fáze 1 integrace forku)
       { path: 'purchase-invoices',                 name: 'purchase-invoices',        component: () => import('@/pages/purchase-invoices/InvoiceList.vue'), meta: {  } },
       { path: 'purchase-approvals',                 name: 'purchase-approvals',       component: () => import('@/pages/purchase-invoices/Approvals.vue'), meta: { requiresSupplier: true } },
+      { path: 'purchase/procurement', name: 'procurement', component: () => import('@/pages/procurement/ProcurementPage.vue'), meta: { requiresSupplier: true, staffOnly: true } },
+      { path: 'purchase/procurement/new', name: 'procurement-new', component: () => import('@/pages/procurement/ProcurementEditor.vue'), meta: { requiresSupplier: true, staffOnly: true } },
+      { path: 'purchase/procurement/:id(\\d+)', name: 'procurement-detail', component: () => import('@/pages/procurement/ProcurementDetail.vue'), meta: { requiresSupplier: true, staffOnly: true } },
+      { path: 'purchase/procurement/:id(\\d+)/edit', name: 'procurement-edit', component: () => import('@/pages/procurement/ProcurementEditor.vue'), meta: { requiresSupplier: true, staffOnly: true } },
       { path: 'purchase-invoices/incoming',        name: 'purchase-invoice-submissions', component: () => import('@/pages/purchase-invoices/IncomingDocumentsPage.vue'), meta: { requiresSupplier: true } },
       {
         path: 'purchase-invoices/email',

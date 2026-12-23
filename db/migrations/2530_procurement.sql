@@ -1,0 +1,100 @@
+CREATE TABLE IF NOT EXISTS procurement_settings (
+    supplier_id INT UNSIGNED NOT NULL PRIMARY KEY,
+    enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    contracts_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    short_approval BOOLEAN NOT NULL DEFAULT FALSE,
+    budget_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    forecast_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    ai_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    alerts_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    qty_tolerance DECIMAL(6,2) NOT NULL DEFAULT 0,
+    price_tolerance DECIMAL(6,2) NOT NULL DEFAULT 0,
+    revision INT UNSIGNED NOT NULL DEFAULT 0,
+    FOREIGN KEY (supplier_id) REFERENCES supplier(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS procurement_documents (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    supplier_id INT UNSIGNED NOT NULL,
+    kind ENUM('order','contract') NOT NULL,
+    number VARCHAR(80) NOT NULL,
+    title VARCHAR(240) NOT NULL,
+    vendor_id BIGINT UNSIGNED NOT NULL,
+    requester_id BIGINT UNSIGNED NOT NULL,
+    created_by BIGINT UNSIGNED NOT NULL,
+    buyer_id BIGINT UNSIGNED NULL,
+    currency_id INT UNSIGNED NOT NULL,
+    exchange_rate DECIMAL(18,8) NOT NULL,
+    document_date DATE NOT NULL,
+    valid_until DATE NULL,
+    contract_type ENUM('fixed','recurring','milestone','framework') NOT NULL DEFAULT 'fixed',
+    parent_id BIGINT UNSIGNED NULL,
+    purchase_order_id BIGINT UNSIGNED NULL,
+    status ENUM('draft','pending','approved','rejected','closed','cancelled') NOT NULL DEFAULT 'draft',
+    revision INT UNSIGNED NOT NULL DEFAULT 1,
+    note TEXT NULL,
+    attachment_url VARCHAR(1000) NULL,
+    total_net DECIMAL(18,2) NOT NULL DEFAULT 0,
+    total_gross DECIMAL(18,2) NOT NULL DEFAULT 0,
+    approved_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_procurement_number (supplier_id, kind, number),
+    UNIQUE KEY uq_procurement_stock (supplier_id, purchase_order_id),
+    UNIQUE KEY uq_procurement_doc (supplier_id,id),
+    KEY idx_procurement_kind (supplier_id, kind, status, id),
+    KEY idx_procurement_state (supplier_id, status, id),
+    KEY idx_procurement_vendor (supplier_id, vendor_id, status),
+    KEY idx_procurement_parent (supplier_id, parent_id, status),
+    FOREIGN KEY (supplier_id) REFERENCES supplier(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS procurement_lines (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    supplier_id INT UNSIGNED NOT NULL,
+    document_id BIGINT UNSIGNED NOT NULL,
+    line_no INT UNSIGNED NOT NULL,
+    description VARCHAR(500) NOT NULL,
+    unit VARCHAR(32) NOT NULL,
+    quantity DECIMAL(18,4) NOT NULL,
+    unit_price DECIMAL(18,6) NOT NULL,
+    vat_rate DECIMAL(6,2) NOT NULL DEFAULT 0,
+    net_amount DECIMAL(18,2) NOT NULL,
+    gross_amount DECIMAL(18,2) NOT NULL,
+    requester_id BIGINT UNSIGNED NOT NULL,
+    dimension_ids JSON NOT NULL,
+    due_date DATE NULL,
+    delivery_date DATE NULL,
+    stock_item_id BIGINT UNSIGNED NULL,
+    purchase_order_line_id BIGINT UNSIGNED NULL,
+    mode ENUM('amount','quantity') NOT NULL DEFAULT 'amount',
+    UNIQUE KEY uq_procurement_line (supplier_id,document_id,line_no),
+    KEY idx_procurement_due (supplier_id,due_date,document_id),
+    KEY idx_procurement_requester (supplier_id,requester_id,document_id),
+    FOREIGN KEY (supplier_id,document_id) REFERENCES procurement_documents(supplier_id,id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS procurement_changes (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    supplier_id INT UNSIGNED NOT NULL,
+    document_id BIGINT UNSIGNED NULL,
+    revision INT UNSIGNED NOT NULL,
+    actor_id BIGINT UNSIGNED NOT NULL,
+    action VARCHAR(30) NOT NULL,
+    note TEXT NULL,
+    snapshot JSON NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_procurement_history (supplier_id, document_id, id),
+    FOREIGN KEY (supplier_id) REFERENCES supplier(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS procurement_budgets (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    supplier_id INT UNSIGNED NOT NULL,
+    dimension_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    period CHAR(7) NOT NULL,
+    limit_czk DECIMAL(18,2) NOT NULL,
+    revision INT UNSIGNED NOT NULL DEFAULT 1,
+    UNIQUE KEY uq_procurement_budget (supplier_id,period,dimension_id),
+    FOREIGN KEY (supplier_id) REFERENCES supplier(id) ON DELETE CASCADE
+);

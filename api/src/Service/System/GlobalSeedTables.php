@@ -582,6 +582,7 @@ final class GlobalSeedTables
         'purchase_invoice_items', 'purchase_invoice_submission_dimensions', 'purchase_invoice_submissions',
         'purchase_invoice_vat_allocations',
         'purchase_invoices', 'purchase_order_invoice_links', 'purchase_order_lines', 'purchase_orders',
+        'procurement_approval_tasks', 'procurement_approval_groups', 'procurement_approval_runs', 'procurement_allocations', 'procurement_changes', 'procurement_lines', 'procurement_documents', 'procurement_budgets', 'procurement_settings',
         'purchase_procurement_tasks', 'purchase_recurring_contract_documents', 'purchase_recurring_contracts',
         'rate_limit_counters',
         'recurring_invoice_template_items', 'recurring_invoice_templates', 'recurring_template_tags',

@@ -3155,14 +3155,12 @@ proto vytvořte nový náhled a zkontrolujte, že odpovídá aktuálním paramet
 
 #### 37.12.16.1 Co objednávky ještě neumí
 
-Nákupní část modulu záměrně řeší jen evidenci objednaného zboží. Tohle v ní **není**:
+Přes [Flow dokladů](127_Flow_dokladu.md) lze v řízeném oběhu propojit koncept přijaté faktury s řádky objednávky a zkontrolovat množství, příjem i cenu. Pro víceúrovňové schválení zvolte v uloženém konceptu **Uložit a předat do řízeného nákupu**. Předpokladem je zapnutý řízený nákup a práva k zápisu objednávek a přijatých faktur. Podrobný postup najdete v § 127.14.
 
 <!-- cols: 34 66 -->
 | Chybí | Náhradní řešení |
 |---|---|
-| **Účetní zápis z objednávky** | Není chyba, ale záměr: objednávka není účetní případ. Do deníku vstoupí až zaúčtovaná příjemka. |
-| **Párování objednávka ↔ přijatá faktura** | Obrazovka ani akce pro spárování neexistuje. Objednávku a fakturu k sobě dohledáte ručně přes číslo objednávky (pole **Reference dodavatele** a popis příjemky). |
-| **Kontrola cenové odchylky** faktura vs. objednávka | Neprovádí se, cenu z faktury porovnejte ručně. |
+| **Účetní zápis z objednávky** | Do deníku vstoupí až příslušné účetní doklady. Schválení objednávky slouží k rezervaci rozpočtu a plánování výdajů. |
 | **Odeslání objednávky e-mailem** | Tlačítko **Odeslat** znamená „označ za odeslanou“, ne „odešli“. PDF stáhněte a pošlete dodavateli sami. |
 | **Automatické přecenění příjemky po doručení faktury** | Cenu v konceptu opravte před zaúčtováním. U způsobu A ověřte možnost vypořádat rozdíl při párování příjemky s fakturou ([§ 37.12.11.4](#3712114-prijem-zbozi-z-objednavky)). |
 | **Dropshipping**, objednávání zboží až na zakázku | Doplnění zásob pracuje jen s kartami, které mají **minimální zásobu**. Zboží na objednávku objednávejte ručně. Cenotvorbu pro dropshipping popisuje [kapitola E-shop](38_Eshop.md#381192-dropshipping-zbozi-bez-skladu). |

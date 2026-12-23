@@ -72,7 +72,7 @@ final class DashboardWidgetDataServiceTest extends TestCase
         self::assertSame(170.0, $result['forecast']['data']['total_in']);
         self::assertSame(50.0, $result['forecast']['data']['total_out']);
         self::assertSame(120.0, $result['forecast']['data']['total_net']);
-        self::assertCount(5, $this->queries, 'Kontext, dvě fakturační strany, ostatní položky a jejich splátky jako v portálu.');
+        self::assertCount(6, $this->queries, 'Kontext, dvě fakturační strany, nastavení nákupu, ostatní položky a jejich splátky.');
     }
 
     public function testCalendarRegistrationLinkRequiresItsActualTargetPermission(): void
@@ -134,6 +134,8 @@ final class DashboardWidgetDataServiceTest extends TestCase
             } elseif (str_starts_with($sql, 'SELECT is_vat_payer')) {
                 $stmt->method('fetchColumn')->willReturn(0);
             } elseif (str_contains($sql, 'AND EXISTS (SELECT 1 FROM other_item_installments')) {
+                $stmt->method('fetchAll')->willReturn([]);
+            } elseif (str_contains($sql, 'FROM procurement_settings')) {
                 $stmt->method('fetchAll')->willReturn([]);
             } elseif (str_contains($sql, 'FROM other_items')) {
                 $stmt->method('fetchAll')->willReturn([['id' => 1, 'currency' => 'CZK', 'status' => 'draft', 'side' => 'receivable', 'due_on' => date('Y-m-d'), 'remaining' => 20]]);

@@ -134,6 +134,8 @@ const routePermissions: Record<string, [PermissionKey | readonly PermissionKey[]
   'purchase-invoice-submissions': ['documents.inbox'],
   // Schvalovací schránka (F6): oprávnění lze přidělit i roli readonly, bez zápisu přijatých faktur.
   'purchase-approvals': [['purchase_invoices.approve', 'purchase_invoices']],
+  procurement: ['purchase_invoices'], 'procurement-detail': [['purchase_invoices', 'purchase_invoices.approve']],
+  'procurement-new': ['purchase_invoices', 'write'], 'procurement-edit': ['purchase_invoices', 'write'],
   'purchase-invoice-new': ['purchase_invoices.create', 'write'], 'purchase-invoice-detail': ['purchase_invoices'], 'purchase-invoice-edit': ['purchase_invoices', 'write'],
   // Export/Import přijatých (reorg UX 2026-07) — nav pod Nákup, viz AppLayout.vue.
   'purchase-invoices-export': ['purchase_invoices'], 'purchase-invoices-import': ['purchase_invoices'],

@@ -1243,6 +1243,9 @@ onMounted(async () => {
             </label>
           </div>
         </header>
+        <p v-if="cashFlow.total_procurement_out" class="px-5 py-3 text-xs text-neutral-500">
+          {{ t('procurement_stock.planned', { amount: formatMoneyWhole(cashFlow.total_procurement_out, cashFlow.currency) }) }}
+        </p>
         <div v-if="includeDrafts && cashFlow.total_draft_in !== undefined" class="px-5 py-3 text-xs text-neutral-500 space-y-2">
           <p>{{ t('crm.cash_flow.draft_hint') }}</p>
           <RouterLink v-if="cashFlow.unscheduled_draft_count && auth.canRead('invoices')"

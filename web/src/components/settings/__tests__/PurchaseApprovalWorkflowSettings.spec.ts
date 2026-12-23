@@ -3,11 +3,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 import type { PurchaseApprovalWorkflowSettings as Settings, PurchaseApprovalWorkflowInput } from '@/api/purchaseApprovalWorkflow'
 import PurchaseApprovalWorkflowSettings from '../PurchaseApprovalWorkflowSettings.vue'
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), simulate: vi.fn(), success: vi.fn(), refreshCount: vi.fn(), canWrite: true }))
+const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), simulate: vi.fn(), success: vi.fn(), refreshCount: vi.fn(), canWrite: true, getProcurement: vi.fn(), saveProcurement: vi.fn() }))
 
 vi.mock('@/api/purchaseApprovalWorkflow', () => ({
   purchaseApprovalWorkflowApi: { get: mocks.get, save: mocks.save, simulate: mocks.simulate },
 }))
+vi.mock('@/api/procurement', () => ({ procurementApi: { settings: mocks.getProcurement, saveSettings: mocks.saveProcurement } }))
 vi.mock('@/api/errors', () => ({
   apiErrorCode: () => '',
   apiErrorMessage: (error: Error) => error.message,
@@ -25,6 +26,12 @@ vi.mock('vue-i18n', async importOriginal => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
   useI18n: () => ({ t: (key: string) => key, te: () => true }),
 }))
+
+const procurement = {
+  managed: true, can_manage: true, enabled: false, contracts_enabled: false, budget_enabled: false,
+  forecast_enabled: false, alerts_enabled: false, ai_enabled: false, short_approval: false,
+  qty_tolerance: 0, price_tolerance: 0, revision: 5,
+}
 
 const settings: Settings = {
   enabled: true,
@@ -47,6 +54,7 @@ describe('Schvalovací cesty', () => {
     vi.clearAllMocks()
     mocks.canWrite = true
     mocks.get.mockResolvedValue(structuredClone(settings))
+    mocks.getProcurement.mockResolvedValue(structuredClone(procurement))
     mocks.save.mockImplementation(async (input: PurchaseApprovalWorkflowInput) => ({
       ...structuredClone(settings), ...input, revision: input.revision + 1,
     }))
@@ -124,6 +132,25 @@ describe('Schvalovací cesty', () => {
     expect(wrapper.find('[role="tablist"]').exists()).toBe(false)
     expect(wrapper.get<HTMLInputElement>('input[type=checkbox]').element.checked).toBe(true)
     expect(mocks.save).not.toHaveBeenCalled()
+    expect(mocks.getProcurement).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('přepínače nákupu ukládá v aktivním Flow s aktuální revizí', async () => {
+    mocks.get.mockResolvedValue({ ...structuredClone(settings), managed: true })
+    mocks.saveProcurement.mockResolvedValue({ ...procurement, enabled: true, contracts_enabled: true, revision: 6 })
+    const wrapper = mount(PurchaseApprovalWorkflowSettings, { global: { stubs: { PurchaseIntakeAiSettings: true } } })
+    await flushPromises()
+    const pane = wrapper.get('[data-test="procurement-settings"]')
+    await pane.get('input[type="checkbox"]').setValue(true)
+    const contracts = pane.findAll('label').find(label => label.text() === 'procurement.settings.contracts_enabled')
+    expect(contracts).toBeDefined()
+    await contracts?.get('input').setValue(true)
+    await pane.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.saveProcurement).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, contracts_enabled: true, revision: 5 }))
+    expect(mocks.save).not.toHaveBeenCalled()
+    expect(mocks.refreshCount).toHaveBeenCalledWith(true)
     wrapper.unmount()
   })
 

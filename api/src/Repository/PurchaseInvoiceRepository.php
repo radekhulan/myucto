@@ -68,6 +68,7 @@ final class PurchaseInvoiceRepository
         private readonly \MyInvoice\Service\Invoice\NumberSeriesGapGuard $gapGuard,
         private readonly CommercialFeatureAccess $commercialFeatures,
         private readonly \MyInvoice\Service\Payment\VatRegistryAccountCheck $vatRegistry,
+        private readonly \MyInvoice\Service\Procurement\ProcurementMatching $procurementMatching,
     ) {}
 
     /** @var array<int,bool> currency_id → je to CZK; viz isCzkCurrency() */
@@ -3501,9 +3502,13 @@ final class PurchaseInvoiceRepository
 
         $wasDraft = false;
         if ($newStatus === 'received') {
-            $lock = $this->db->pdo()->prepare('SELECT status FROM purchase_invoices WHERE supplier_id = ? AND id = ? FOR UPDATE');
+            $lock = $this->db->pdo()->prepare('SELECT status, booked_at FROM purchase_invoices WHERE supplier_id = ? AND id = ? FOR UPDATE');
             $lock->execute([$supplierId, $id]);
-            $wasDraft = $lock->fetchColumn() === 'draft';
+            $current = $lock->fetch(\PDO::FETCH_ASSOC);
+            $wasDraft = ($current['status'] ?? null) === 'draft';
+            if ($wasDraft && (!$requireUnbooked || $current['booked_at'] === null)) {
+                $this->procurementMatching->consume($supplierId, $id);
+            }
         }
 
         $sets = ['status = ?'];

@@ -169,10 +169,12 @@ final class OpenAiClient implements LlmGatewayInterface, PdfBundleBoundaryGatewa
 
     public function extractInvoice(int $supplierId, string $pdfBytes, ?string $modelOverride = null, string $tenantRole = self::TENANT_ROLE_BUYER): array
     {
+        $procurement = InvoiceExtractionPrompt::procurementEnabled($this->db, $supplierId, $tenantRole);
         $r = $this->chat($supplierId, $pdfBytes, $modelOverride,
-            InvoiceExtractionPrompt::tenantContext($this->db, $supplierId, $tenantRole) . InvoiceExtractionPrompt::invoiceSystem(),
+            InvoiceExtractionPrompt::tenantContext($this->db, $supplierId, $tenantRole) . InvoiceExtractionPrompt::invoiceSystem()
+                . ($procurement ? "\n\n" . InvoiceExtractionPrompt::procurementFieldRules() : ''),
             'Vytáhni strukturovaná data z této faktury podle JSON schema. Odpověz JEN samotným JSON.',
-            16384, InvoiceExtractionPrompt::invoiceJsonSchema());
+            16384, InvoiceExtractionPrompt::invoiceJsonSchema($procurement));
         if (!$r['ok']) return $r;
         $data = InvoiceExtractionPrompt::decodeJsonText($r['text']);
         if ($data === null) {

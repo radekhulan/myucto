@@ -264,6 +264,7 @@ export interface CashFlowResult {
   total_in: number
   total_out: number
   total_net: number
+  total_procurement_out?: number
   total_draft_in?: number
   total_outlook_net?: number
   unscheduled_draft_count?: number

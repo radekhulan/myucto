@@ -7,6 +7,7 @@ namespace MyInvoice\Service\PurchaseInvoice\Approval;
 use DateTimeImmutable;
 use MyInvoice\Repository\PurchaseApprovalWorkflowRepository;
 use MyInvoice\Repository\PurchaseInvoiceApprovalRepository;
+use MyInvoice\Service\Procurement\ProcurementMatching;
 
 /**
  * Volající drží zámek řádku faktury a vlastní transakci. Oznámení obsahují
@@ -18,6 +19,7 @@ final class PurchaseApprovalWorkflow
         private readonly PurchaseApprovalWorkflowRepository $workflows,
         private readonly PurchaseInvoiceApprovalRepository $approvals,
         private readonly PurchaseApprovalWorkflowPlanner $planner,
+        private readonly ProcurementMatching $procurement,
     ) {}
 
     public function hasRun(int $supplierId, int $invoiceId): bool
@@ -29,7 +31,14 @@ final class PurchaseApprovalWorkflow
     {
         $runs = $this->workflows->history($supplierId, $invoiceId);
         if (!empty($runs) && $runs[0]['status'] !== 'cancelled') $actorId = $runs[0]['requested_by'] ?? $actorId;
-        $preview = $this->planner->plan($supplierId, $invoiceId, $actorId);
+        $latest = $runs[0] ?? null;
+        $allowShort = $latest === null || $latest['status'] === 'cancelled' || isset($latest['procurement_match']);
+        $preview = $this->plan($supplierId, $invoiceId, $actorId, $allowShort);
+        if ($latest !== null && $latest['status'] !== 'cancelled' && isset($latest['procurement_match'], $preview['procurement_match'])
+            && ($latest['procurement_match']['fingerprint'] !== $preview['procurement_match']['fingerprint']
+                || $latest['document_fingerprint'] !== $preview['fingerprint'])) {
+            $preview = $this->planner->plan($supplierId, $invoiceId, $actorId);
+        }
         return $preview === null && $runs === [] ? null : ['preview' => $preview, 'runs' => $runs];
     }
 
@@ -53,12 +62,12 @@ final class PurchaseApprovalWorkflow
     {
         $run = $this->workflows->latest($supplierId, $invoiceId, true);
         if ($run === null || $run['status'] === 'cancelled') {
-            $plan = $this->planner->plan($supplierId, $invoiceId, $actorUserId);
+            $plan = $this->plan($supplierId, $invoiceId, $actorUserId, true, true);
             return $plan === null ? null : $this->start($supplierId, $invoiceId, $actorUserId, $plan, $run, []);
         }
 
         $facts = $this->facts($supplierId, $invoiceId);
-        $sameDocument = hash_equals($run['document_fingerprint'], $facts['fingerprint']);
+        $sameDocument = $this->sameDocument($supplierId, $invoiceId, $run, $facts);
         if ($sameDocument && $run['status'] === 'pending') {
             $issues = $this->checkActiveStage($supplierId, $run['id']);
             if ($issues !== []) {
@@ -84,7 +93,7 @@ final class PurchaseApprovalWorkflow
         if ($run === null || !in_array($run['status'], ['pending', 'approved', 'blocked'], true)) return null;
 
         $facts = $this->facts($supplierId, $invoiceId);
-        return hash_equals($run['document_fingerprint'], $facts['fingerprint'])
+        return $this->sameDocument($supplierId, $invoiceId, $run, $facts)
             ? null
             : $this->replan($supplierId, $invoiceId, $actorUserId, $run, $facts);
     }
@@ -119,11 +128,13 @@ final class PurchaseApprovalWorkflow
 
         $run = $this->workflows->latest($supplierId, $invoiceId, true);
         if ($run === null || $run['status'] !== 'pending') throw self::alreadyDecided();
+        $appOnly = isset($run['procurement_match']);
+        if ($appOnly && $via !== 'app') throw self::notFound();
         $runId = $run['id'];
         $group = $this->activeGroup($supplierId, $runId, (int) $row['workflow_group_id']);
         if (!self::assignmentIsCurrent($group['participants'], $approverId)) throw self::notFound();
         $facts = $this->facts($supplierId, $invoiceId);
-        if (!hash_equals($run['document_fingerprint'], $facts['fingerprint'])) {
+        if (!$this->sameDocument($supplierId, $invoiceId, $run, $facts)) {
             $updated = $this->replan($supplierId, $invoiceId, $actorUserId ?? $run['requested_by'], $run, $facts);
             return self::result('changed', $updated['notifications'], $updated['issues']);
         }
@@ -160,7 +171,7 @@ final class PurchaseApprovalWorkflow
             $this->workflows->cancelOtherGroupApprovals($supplierId, $group['id']);
         }
 
-        $updated = $this->advance($supplierId, $invoiceId, $runId, $run['round'], $run['requested_by']);
+        $updated = $this->advance($supplierId, $invoiceId, $runId, $run['round'], $run['requested_by'], $appOnly);
         return self::result($updated['state'] === 'clear' ? 'approved' : 'pending', $updated['notifications'], $updated['issues'])
             + ['accountant_review' => $run['accountant_review']];
     }
@@ -188,12 +199,34 @@ final class PurchaseApprovalWorkflow
             'revision' => $run['revision'], 'fingerprint' => $facts['fingerprint'], 'groups' => [],
             'errors' => [['key' => 'document', 'code' => 'workflow_no_matching_rule']],
         ];
-        $priorGroups = $this->workflows->groups($supplierId, $run['id']);
+        $short = isset($run['procurement_match']);
+        $priorGroups = $short ? [] : $this->workflows->groups($supplierId, $run['id']);
         $this->workflows->cancelOutstanding($supplierId, $run['id']);
         if (in_array($run['status'], ['pending', 'approved'], true)) {
-            $this->workflows->setRunStatus($supplierId, $run['id'], 'superseded');
+            $this->workflows->setRunStatus($supplierId, $run['id'], 'superseded',
+                $short ? [['key' => 'document', 'code' => 'procurement_confirmation_changed']] : null);
         }
         return $this->start($supplierId, $invoiceId, $actorUserId, $plan, $run, $priorGroups);
+    }
+
+    private function plan(int $supplierId, int $invoiceId, ?int $actorUserId, bool $allowShort, bool $lock = false): ?array
+    {
+        $full = $this->planner->plan($supplierId, $invoiceId, $actorUserId);
+        if (!$allowShort || empty($full['managed'])) return $full;
+        $short = $this->procurement->shortPlan($supplierId, $invoiceId, $lock, $full['submitted_by']);
+        if ($short === null || $short['groups'] === []) return $full;
+        return [
+            'groups' => $short['groups'], 'errors' => [], 'matches' => [], 'fallback_used' => false,
+            'procurement_match' => ['fingerprint' => $short['fingerprint'], 'evidence' => $short['evidence']],
+        ] + $full;
+    }
+
+    private function sameDocument(int $supplierId, int $invoiceId, array $run, array $facts): bool
+    {
+        if (!hash_equals($run['document_fingerprint'], $facts['fingerprint'])) return false;
+        if (!isset($run['procurement_match'])) return true;
+        $short = $this->procurement->shortPlan($supplierId, $invoiceId, true, $run['requested_by']);
+        return $short !== null && hash_equals($run['procurement_match']['fingerprint'], $short['fingerprint']);
     }
 
     private function start(
@@ -214,17 +247,18 @@ final class PurchaseApprovalWorkflow
             $issues === [] ? 'pending' : 'blocked', $issues, $actorUserId,
             !empty($plan['managed']) && !empty($plan['accountant_review']),
             !empty($plan['managed']) && !empty($plan['hold_payment']),
+            $plan['procurement_match'] ?? null,
         );
-        $this->workflows->createGroups($supplierId, $runId, $this->prepareGroups($plan['groups'], $priorGroups));
+        $this->workflows->createGroups($supplierId, $runId, self::prepareGroups($plan['groups'], $priorGroups));
         if ($issues !== []) {
             $this->approvals->setInvoiceStatus($supplierId, $invoiceId, 'pending');
             return self::result('blocked', [], $issues);
         }
-        return $this->advance($supplierId, $invoiceId, $runId, $round, $actorUserId);
+        return $this->advance($supplierId, $invoiceId, $runId, $round, $actorUserId, isset($plan['procurement_match']));
     }
 
     /** @param list<array<string,mixed>> $groups @param list<array<string,mixed>> $previous */
-    private function prepareGroups(array $groups, array $previous): array
+    public static function prepareGroups(array $groups, array $previous): array
     {
         usort($groups, static fn (array $a, array $b): int => [$a['stage'], $a['key']] <=> [$b['stage'], $b['key']]);
         $priorByKey = [];
@@ -249,10 +283,9 @@ final class PurchaseApprovalWorkflow
                 $participants[$participant['user_id']] = $principals;
             }
             ksort($participants, SORT_NUMERIC);
-            $group['fingerprint'] = hash('sha256', json_encode(
-                [$group['fingerprint'], $group['rule_id'], $group['mode'], $participants, $dependencies],
-                JSON_THROW_ON_ERROR,
-            ));
+            $material = [$group['fingerprint'], $group['rule_id'], $group['mode'], $participants, $dependencies];
+            if (isset($group['rule_fingerprint'])) $material[] = $group['rule_fingerprint'];
+            $group['fingerprint'] = hash('sha256', json_encode($material, JSON_THROW_ON_ERROR));
 
             $old = $priorByKey[$group['key']] ?? null;
             $reused = $old !== null && hash_equals($old['fingerprint'], $group['fingerprint']);
@@ -265,7 +298,7 @@ final class PurchaseApprovalWorkflow
         return $prepared;
     }
 
-    private function advance(int $supplierId, int $invoiceId, int $runId, int $round, ?int $requesterId): array
+    private function advance(int $supplierId, int $invoiceId, int $runId, int $round, ?int $requesterId, bool $appOnly): array
     {
         $remaining = array_values(array_filter(
             $this->workflows->groups($supplierId, $runId),
@@ -301,7 +334,7 @@ final class PurchaseApprovalWorkflow
                 continue;
             }
             foreach ($actors as $actor) {
-                [$token, $hash, $expires] = PurchaseInvoiceApprovalService::newToken();
+                [$token, $hash, $expires] = $appOnly ? [null, null, null] : PurchaseInvoiceApprovalService::newToken();
                 $tasks[] = [
                     'group_id' => $group['id'], 'dimension_value_id' => $group['dimension_value_id'],
                     'user_id' => $actor['user_id'], 'amount_czk' => $group['amount_czk'],

@@ -19,7 +19,7 @@ vi.mock('vue-router', () => ({
 }))
 vi.mock('@/composables/useFormat', () => ({ formatDate: (v: string) => v, formatMoney: (v: number) => String(v) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => m.toast }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isClientRole: false, canWrite: m.canWrite }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isClientRole: false, canRead: () => false, canWrite: m.canWrite }) }))
 vi.mock('@/composables/useDimensions', () => ({
   useDimensions: () => ({
     enabled: { value: false },

@@ -279,12 +279,12 @@ async function handoff(): Promise<void> {
             <li v-for="task in row.tasks" :key="task.id" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-neutral-700">
               <span><strong>{{ task.name }}</strong><template v-if="task.step"> · {{ task.step }}</template></span>
               <span v-if="task.last_reminder_at" class="text-xs text-neutral-500">{{ t('flow_inbox.reminded_on', { date: formatDate(task.last_reminder_at) }) }}</span>
-              <button v-if="canRemind" type="button" :disabled="busy !== null" :class="btnOutlineSm('warning')"
+              <button v-if="canRemind && !task.app_only" type="button" :disabled="busy !== null" :class="btnOutlineSm('warning')"
                 :aria-label="t('flow_inbox.remind_owner', { name: task.name })" data-test="work-queue-remind" @click="remind(task)">
                 <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.bell" /></svg>
                 {{ t('purchase_approval.action.remind') }}
               </button>
-              <button v-if="canRemind && task.supports_handoff" type="button" :disabled="busy !== null" :class="btnOutlineSm('primary')"
+              <button v-if="canRemind && task.supports_handoff && !task.app_only" type="button" :disabled="busy !== null" :class="btnOutlineSm('primary')"
                 data-test="work-queue-handoff" @click="openHandoff(task)">
                 <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.uturn" /></svg>
                 {{ t('flow_inbox.handoff.action') }}

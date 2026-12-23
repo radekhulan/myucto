@@ -59,12 +59,15 @@ final class PurchaseApprovalWorkflowRepository
         ?int $requesterId,
         bool $accountantReview = false,
         bool $holdPayment = false,
+        ?array $procurementMatch = null,
     ): int {
         $this->query(
             'INSERT INTO purchase_approval_workflow_runs
-                (supplier_id, purchase_invoice_id, round, settings_revision, document_fingerprint, status, issues, requested_by, accountant_review, hold_payment, finished_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(? = \'pending\', NULL, NOW()))',
-            [$supplierId, $invoiceId, $round, $revision, $fingerprint, $status, json_encode($issues, JSON_THROW_ON_ERROR), $requesterId, (int) $accountantReview, (int) $holdPayment, $status],
+                (supplier_id, purchase_invoice_id, round, settings_revision, document_fingerprint, status, issues, requested_by, accountant_review, hold_payment, procurement_match, finished_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(? = \'pending\', NULL, NOW()))',
+            [$supplierId, $invoiceId, $round, $revision, $fingerprint, $status, json_encode($issues, JSON_THROW_ON_ERROR), $requesterId,
+                (int) $accountantReview, (int) $holdPayment,
+                $procurementMatch === null ? null : json_encode($procurementMatch, JSON_THROW_ON_ERROR), $status],
         );
         $id = (int) $this->db->pdo()->lastInsertId();
         $this->notifyChange($supplierId, $invoiceId, $id, $status);
@@ -241,7 +244,9 @@ final class PurchaseApprovalWorkflowRepository
             'requested_by' => $row['requested_by'] === null ? null : (int) $row['requested_by'],
             'started_at' => $row['started_at'],
             'finished_at' => $row['finished_at'],
-        ];
+        ] + ($row['procurement_match'] === null ? [] : [
+            'procurement_match' => json_decode($row['procurement_match'], true, flags: JSON_THROW_ON_ERROR),
+        ]);
     }
 
     private function hydrateGroup(array $row): array

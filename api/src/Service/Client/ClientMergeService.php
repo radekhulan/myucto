@@ -85,6 +85,7 @@ final class ClientMergeService
         'property_opening_recipients.client_id' => ['mode' => self::BLOCK],
         'property_revision_members.client_id' => ['mode' => self::BLOCK],
         'property_revision_roles.client_id' => ['mode' => self::BLOCK],
+        'procurement_documents.vendor_id' => ['mode' => self::BLOCK],
         'purchase_invoices.vendor_id' => ['mode' => self::MOVE,
             'unique' => [['vendor_invoice_number', 'issue_date', 'vendor_number_seq']], 'conflict' => self::REFUSE],
         'purchase_orders.vendor_id' => ['mode' => self::MOVE],

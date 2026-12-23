@@ -743,6 +743,9 @@ Příklad — faktura autoservisu, struktura:
   K úhradě                   2 783.00 Kč      →  total_with_vat = 2783.00
 Výsledek: items = 4 řádky (NE 6 a NE 7); total_with_vat = 2783.00.
 EOT . "\n\n" . InvoiceExtractionPrompt::exchangeRateFieldRules() . "\n\n" . InvoiceExtractionPrompt::accrualFieldRules() . "\n\n" . InvoiceExtractionPrompt::itemCodeFieldRules() . "\n\n" . InvoiceExtractionPrompt::scanFieldRules();
+        if (InvoiceExtractionPrompt::procurementEnabled($this->db, $supplierId, $tenantRole)) {
+            $systemPrompt .= "\n\n" . InvoiceExtractionPrompt::procurementFieldRules();
+        }
 
         try {
             ['code' => $code, 'body' => $body] = $this->postWithRetry([

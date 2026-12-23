@@ -15,6 +15,7 @@ use MyInvoice\Service\Invoice\ProformaVatRates;
 use MyInvoice\Service\Invoice\TakenOverPayment;
 use MyInvoice\Service\Invoice\OverduePolicy;
 use MyInvoice\Service\Report\CzechWorkingDays;
+use MyInvoice\Service\Procurement\ProcurementReport;
 use MyInvoice\Service\Report\TaxReportLink;
 use MyInvoice\Service\Accounting\UnbookedDocumentsCounter;
 use MyInvoice\Service\License\CommercialFeatureAccess;
@@ -3718,6 +3719,16 @@ final class CrmAggregationService
             $outByBucket[(int) $r['bucket']] = (float) $r['amt'];
         }
 
+        $procurementOut = [];
+        foreach ((new ProcurementReport($this->db))->forecast($supplierId, $globalStart, $globalEnd, $currency) as $item) {
+            foreach ($bounds as $idx => [$start, $end]) {
+                if ($item['due_date'] < $start->format('Y-m-d') || $item['due_date'] > $end->format('Y-m-d')) continue;
+                $procurementOut[$idx] = ($procurementOut[$idx] ?? 0.0) + (float)$item['amount'];
+                $outByBucket[$idx] = ($outByBucket[$idx] ?? 0.0) + (float)$item['amount'];
+                break;
+            }
+        }
+
         foreach ((new OtherItemForecastService($this->db))->dueBetween($supplierId, $globalStart, $globalEnd, $currency) as $item) {
             foreach ($bounds as $idx => [$start, $end]) {
                 if ($item['due_on'] < $start->format('Y-m-d') || $item['due_on'] > $end->format('Y-m-d')) continue;
@@ -3756,6 +3767,10 @@ final class CrmAggregationService
             'total_out' => round($totalOut, 2),
             'total_net' => round($totalIn - $totalOut, 2),
         ];
+        if ($procurementOut) {
+            $forecast['total_procurement_out'] = round(array_sum($procurementOut), 2);
+            foreach ($procurementOut as $idx => $amount) $forecast['weeks'][$idx]['procurement_out'] = round($amount, 2);
+        }
         if ($includeDrafts) {
             foreach ($forecast['weeks'] as $idx => &$week) {
                 $week['draft_in'] = round($draftByBucket[$idx] ?? 0.0, 2);
