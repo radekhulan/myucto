@@ -43,6 +43,22 @@ final class StockStatusReportTest extends StockTestCase
         self::assertSame(['value_total' => '30.00', 'count' => 1], $data['totals']);
     }
 
+    public function testHideEmptyLeavesOutSoldOutItemsExceptThoseBelowMinimum(): void
+    {
+        $sid = $this->createSupplier();
+        $wh = $this->warehouse($sid);
+        foreach (['ST-HAS' => [1_000, 1_000], 'ST-SOLD-OUT' => [0, 0], 'ST-REORDER' => [0, 0], 'ST-VALUE-LEFT' => [0, 500]] as $sku => [$qty, $value]) {
+            $this->levels->setLevel($sid, $wh, $this->item($sid, $sku), $qty, $value);
+        }
+        $this->db->pdo()->prepare("UPDATE stock_items SET min_qty = 2 WHERE supplier_id = ? AND sku = 'ST-REORDER'")->execute([$sid]);
+
+        $all = $this->report()->status($sid, StockReportService::normalizeStatusFilters([]));
+        self::assertCount(4, $all['items'], 'Bez volby se nic neskrývá.');
+        $shown = $this->report()->status($sid, StockReportService::normalizeStatusFilters(['hide_empty' => '1']));
+        self::assertSame(['ST-HAS', 'ST-REORDER', 'ST-VALUE-LEFT'], array_column($shown['items'], 'sku'));
+        self::assertSame($all['totals']['value_total'], $shown['totals']['value_total']);
+    }
+
     public function testCategoryFilterIncludesSubcategoriesOnly(): void
     {
         $sid = $this->createSupplier();

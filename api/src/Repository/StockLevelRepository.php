@@ -149,6 +149,10 @@ final class StockLevelRepository
         if (!empty($filters['below_min'])) {
             $where[] = 'si.min_qty IS NOT NULL AND sl.qty < si.min_qty';
         }
+        if (!empty($filters['hide_empty'])) {
+            // Vyprodaná karta s minimem zůstává: je pod minimem a patří doobjednat.
+            $where[] = '(sl.qty <> 0 OR sl.value_total <> 0 OR si.min_qty > 0)';
+        }
         if (array_key_exists('active', $filters) && $filters['active'] !== null && $filters['active'] !== '') {
             $where[]  = 'si.is_active = ?';
             $params[] = (int) (bool) $filters['active'];

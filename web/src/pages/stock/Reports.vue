@@ -154,6 +154,7 @@ const statusTbl = useTablePrefs('stock-report-status', STATUS_COLUMNS)
 const statusFilters = reactive({
   category_id: '' as number | '',
   attribute_id: '' as number | '',
+  show_empty: false,
 })
 /** Výchozí průměrná cena + hodnota = bez parametru (odpověď beze změny), žádný sloupec = 'none'. */
 const statusColumnsParam = computed<string | undefined>(() => {
@@ -167,6 +168,7 @@ function statusParams() {
     category_id: statusFilters.category_id || undefined,
     columns: statusColumnsParam.value,
     attribute_id: statusFilters.attribute_id || undefined,
+    hide_empty: statusFilters.show_empty ? undefined : 1 as const,
   }
 }
 /** API vrací ano/ne neutrálně ('true'/'false'), překlad je až tady. */
@@ -183,9 +185,9 @@ const statusAttributeLabel = computed(() => {
 const statusLeadColumns = computed(() => 4 + (statusReport.value?.attribute ? 1 : 0) + (statusTbl.isVisible('avg_cost') ? 1 : 0))
 const statusTrailColumns = computed(() => (statusTbl.isVisible('sale_price') ? 1 : 0) + (statusTbl.isVisible('note') ? 1 : 0))
 const sales = ref<StockSalesReport | null>(null)
+const salesDefaults = () => ({ date_from: `${appIsoDate().slice(0, 4)}-01-01`, date_to: appIsoDate() })
 const salesFilters = reactive({
-  date_from: `${appIsoDate().slice(0, 4)}-01-01`,
-  date_to: appIsoDate(),
+  ...salesDefaults(),
   client_id: null as number | null,
   client_label: null as string | null,
   category_id: '' as number | '',
@@ -200,6 +202,8 @@ const salesFilters = reactive({
 const fifoAvailable = computed(() => canReadFifo.value && sales.value?.fifo_available === true)
 const fifoVisible = computed(() => fifoAvailable.value && salesFilters.include_fifo && !!sales.value?.fifo_summary)
 let salesSearchTimer: ReturnType<typeof setTimeout> | undefined
+/** Hledaný text posledního načtení; adresa se nemá přepisovat po každém písmenu. */
+const loadedSearch = ref('')
 
 function salesParams() {
   return {
@@ -221,8 +225,12 @@ let salesGeneration = 0
 async function loadSales() {
   const generation = ++salesGeneration
   const supplierId = suppliers.currentSupplierId
+  loadedSearch.value = salesFilters.q.trim()
   const result = await stockApi.reportSales({ ...salesParams(), page: salesFilters.page, per_page: 50 })
-  if (generation === salesGeneration && supplierId === suppliers.currentSupplierId) sales.value = result
+  if (generation !== salesGeneration || supplierId !== suppliers.currentSupplierId) return
+  sales.value = result
+  // Odběratel obnovený z adresy nemá název, řádky filtru patří jen jemu.
+  if (salesFilters.client_id && !salesFilters.client_label) salesFilters.client_label = result.items[0]?.client_name ?? null
 }
 
 watch(() => suppliers.currentSupplierId, () => {
@@ -271,6 +279,12 @@ function clearItemFilter() {
   reloadSales()
 }
 
+/** Součet v Kč má smysl jen vedle cizí měny; u samých korun by opakoval stejné číslo. */
+const salesForeign = computed(() => sales.value?.totals.amounts.some(a => a.currency !== 'CZK') ?? false)
+function czkText(value: string | null | undefined): string {
+  return value == null ? '—' : formatMoney(Number(value), 'CZK')
+}
+
 function amountText(amounts: StockSalesAmount[]): string[] {
   return amounts.map(a => formatMoney(Number(a.total_without_vat), a.currency))
 }
@@ -288,7 +302,8 @@ const salesQty = computed(() => {
 
 const statusReport = ref<StockStatusReport | null>(null)
 // Vývoj hodnoty: konce měsíců od data „od“ a samotné datum „do“ vedle sebe.
-const trendFilters = reactive({ from: `${new Date().getFullYear() - 1}-12-31`, to: appIsoDate() })
+const trendDefaults = () => ({ from: `${new Date().getFullYear() - 1}-12-31`, to: appIsoDate() })
+const trendFilters = reactive(trendDefaults())
 const trendReport = ref<StockValueTrendReport | null>(null)
 const trendGroup = ref<'' | number>('') // vlastní volba, aby se nepletla se seskupením ocenění
 let loadSeq = 0 // novější načtení nesmí přepsat starší odpověď
@@ -484,6 +499,89 @@ async function exportFile(format: 'pdf' | 'xlsx') {
   window.open(url, '_blank', 'noopener')
 }
 
+// Záložka a její filtry žijí v adrese: návrat z dokladu nebo karty otevře stejnou sestavu.
+const OWN_KEYS = ['tab', 'warehouse_id', 'category_id', 'attribute_id', 'empty', 'date_from', 'date_to', 'client_id', 'stock_item_id',
+  'q', 'group_by', 'imported', 'fifo', 'page', 'trend_from', 'trend_to', 'trend_group', 'trend_job', 'valuation_group', 'valuation_job']
+const ACCOUNTING_KEYS = ['accounting_tab', 'reconciliation', 'reconciliation_section', 'tax_from', 'tax_document', 'tax_revalued', 'tax_section']
+const ownPath = route.path
+
+const stateQuery = computed(() => {
+  const q: Record<string, string> = {}
+  const put = (key: string, value: unknown, skip: unknown = '') => {
+    if (value != null && value !== '' && value !== false && value !== skip) q[key] = value === true ? '1' : String(value)
+  }
+  put('tab', tab.value, 'status')
+  put('warehouse_id', filters.warehouse_id)
+  if (tab.value === 'status') {
+    put('category_id', statusFilters.category_id)
+    put('attribute_id', statusFilters.attribute_id)
+    put('empty', statusFilters.show_empty)
+  } else if (tab.value === 'sales') {
+    const period = salesDefaults()
+    put('date_from', salesFilters.date_from, period.date_from)
+    put('date_to', salesFilters.date_to, period.date_to)
+    put('client_id', salesFilters.client_id)
+    put('category_id', salesFilters.category_id)
+    put('stock_item_id', salesFilters.stock_item_id)
+    put('q', loadedSearch.value)
+    put('group_by', salesFilters.group_by, 'none')
+    put('imported', salesFilters.include_imported)
+    if (!salesFilters.include_fifo) q.fifo = '0'
+    put('page', salesFilters.page, 1)
+  } else if (tab.value === 'trend') {
+    const period = trendDefaults()
+    put('trend_from', trendFilters.from, period.from)
+    put('trend_to', trendFilters.to, period.to)
+    put('trend_group', trendGroup.value)
+    // Vlastní rozpracovaná úloha se odchodem zruší, vracet se k ní nemá smysl.
+    put('trend_job', trendReport.value?.job_id ?? (trendJobStarted.value ? null : trendJob.value?.id))
+  } else {
+    put('valuation_group', valuationGroup.value)
+    put('valuation_job', valuationJob.value?.id)
+  }
+  return q
+})
+
+watch(() => JSON.stringify(stateQuery.value), () => {
+  if (route.path !== ownPath) return
+  const query = Object.fromEntries(Object.entries(route.query).filter(([key]) =>
+    !OWN_KEYS.includes(key) && (extra.value || !selectedByUser || !ACCOUNTING_KEYS.includes(key))))
+  void router.replace({ query: { ...query, ...stateQuery.value } })
+})
+// Odkaz Sestavy z nabídky nad otevřenou sestavou vrací výchozí stav.
+watch(() => route.query, query => {
+  if (route.path !== ownPath || Object.keys(query).length > 0 || Object.keys(stateQuery.value).length === 0) return
+  applyQuery(query)
+  selectTab(tab.value)
+})
+
+function applyQuery(query: typeof route.query) {
+  const id = (key: string): number | null => {
+    const value = Number(query[key])
+    return Number.isSafeInteger(value) && value > 0 ? value : null
+  }
+  const date = (key: string, fallback: string) => typeof query[key] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(query[key]) ? query[key] : fallback
+  const requested = query.tab
+  tab.value = requested === 'valuation' || requested === 'trend' || (requested === 'sales' && canSeeSales.value) ? requested : 'status'
+  filters.warehouse_id = id('warehouse_id') ?? ''
+  statusFilters.category_id = tab.value === 'status' ? id('category_id') ?? '' : ''
+  statusFilters.attribute_id = id('attribute_id') ?? ''
+  statusFilters.show_empty = query.empty === '1'
+  const period = salesDefaults()
+  Object.assign(salesFilters, {
+    date_from: date('date_from', period.date_from), date_to: date('date_to', period.date_to),
+    client_id: id('client_id'), client_label: null, category_id: tab.value === 'sales' ? id('category_id') ?? '' : '',
+    stock_item_id: id('stock_item_id'), item_label: null, q: typeof query.q === 'string' ? query.q : '',
+    group_by: query.group_by === 'client' || query.group_by === 'item' ? query.group_by : 'none',
+    include_imported: query.imported === '1', include_fifo: query.fifo !== '0', page: id('page') ?? 1,
+  })
+  loadedSearch.value = salesFilters.q.trim()
+  const trend = trendDefaults()
+  Object.assign(trendFilters, { from: date('trend_from', trend.from), to: date('trend_to', trend.to) })
+  trendGroup.value = id('trend_group') ?? ''
+  valuationGroup.value = query.valuation_group === 'top' ? 'top' : id('valuation_group') ?? ''
+}
+
 const statusRows = computed(() => statusReport.value?.items ?? [])
 const valuationRows = computed(() => valuationResult.value?.items ?? valuationReport.value?.items ?? [])
 
@@ -492,6 +590,10 @@ watch(statusColumnsParam, () => { if (tab.value === 'status') void load() })
 
 onMounted(async () => {
   if (!optionsRequest) void options()
+  applyQuery(route.query)
+  // Odkazy ze seznamu úloh na pozadí a z detailu karty: ?trend_job=…, ?valuation_job=…, ?tab=sales&stock_item_id=…
+  const trendJobId = Number(route.query.trend_job)
+  const jobId = Number(route.query.valuation_job)
   try { warehouses.value = await stockApi.listWarehouses(true) } catch { warehouses.value = [] }
   // Kategorie a parametry čte jen uživatel s právem ke katalogu (jinak by šly zbytečné 403);
   // bez nich filtry kategorie, parametru a seskupení zůstanou skryté.
@@ -499,17 +601,9 @@ onMounted(async () => {
     eshopApi.listCategories().then(list => { categories.value = list.filter(x => !x.archived) }).catch(() => { categories.value = [] })
     eshopApi.listAttributes().then(list => { attributes.value = list.filter(x => !x.archived) }).catch(() => { attributes.value = [] })
   }
-  // Odkaz z detailu karty: /stock/reports?tab=sales&stock_item_id=…
-  const itemId = Number(route.query.stock_item_id)
-  if (route.query.tab === 'sales' && canSeeSales.value) {
-    tab.value = 'sales'
-    if (Number.isSafeInteger(itemId) && itemId > 0) {
-      salesFilters.stock_item_id = itemId
-      stockApi.getItem(itemId).then(item => { salesFilters.item_label = item.sku }).catch(() => {})
-    }
+  if (tab.value === 'sales' && salesFilters.stock_item_id) {
+    stockApi.getItem(salesFilters.stock_item_id).then(item => { salesFilters.item_label = item.sku }).catch(() => {})
   }
-  // Odkaz ze seznamu úloh na pozadí: /stock/reports?tab=trend&trend_job=… (hotový výsledek se jen načte, nepřepočítává)
-  const trendJobId = Number(route.query.trend_job)
   if (Number.isSafeInteger(trendJobId) && trendJobId > 0) {
     tab.value = 'trend'
     trendJobStarted.value = false
@@ -519,7 +613,6 @@ onMounted(async () => {
     } catch (e: any) { toast.error(e?.response?.data?.error?.message || t('common.error')) }
     return
   }
-  const jobId = Number(route.query.valuation_job)
   if (Number.isSafeInteger(jobId) && jobId > 0) {
     tab.value = 'valuation'
     try {
@@ -528,7 +621,7 @@ onMounted(async () => {
     } catch (e: any) { toast.error(e?.response?.data?.error?.message || t('common.error')) }
     return
   }
-  await load()
+  if (tab.value !== 'trend') await load() // vývoj hodnoty se počítá až tlačítkem
 })
 onBeforeUnmount(() => { clearValuationTimer(); ++valuationGeneration; void abandonTrend(); if (salesSearchTimer) clearTimeout(salesSearchTimer) })
 
@@ -633,6 +726,11 @@ const valuationMethod = computed(() => {
               <option v-for="a in attributes" :key="a.id" :value="a.id">{{ a.name }}</option>
             </select>
           </div>
+          <label class="inline-flex h-9 cursor-pointer items-center gap-2 text-sm text-neutral-700">
+            <input v-model="statusFilters.show_empty" data-test="status-show-empty" type="checkbox" @change="load"
+              class="h-4 w-4 rounded border-neutral-300 accent-primary-600" />
+            {{ t('stock.reports.show_empty') }}
+          </label>
           <ColumnPicker :ctrl="statusTbl" />
         </template>
         <template v-if="tab === 'sales'">
@@ -736,7 +834,9 @@ const valuationMethod = computed(() => {
             </thead>
             <tbody class="divide-y divide-neutral-100">
               <tr v-for="r in statusRows" :key="`${r.warehouse_id}-${r.stock_item_id}`" class="hover:bg-neutral-50" :class="{ 'bg-danger-50/40': r.min_qty != null && Number(r.qty) < Number(r.min_qty) }">
-                <td class="px-3 py-2 font-mono text-xs">{{ r.sku }}</td>
+                <td class="px-3 py-2 font-mono text-xs">
+                  <RouterLink :to="`/stock/items/${r.stock_item_id}`" class="text-primary-600 hover:text-primary-700">{{ r.sku }}</RouterLink>
+                </td>
                 <td class="px-3 py-2">{{ r.name }}</td>
                 <td v-if="statusReport?.attribute" class="px-3 py-2">{{ statusAttributeText(r.attribute_value) }}</td>
                 <td class="px-3 py-2">{{ r.warehouse_name }}</td>
@@ -766,7 +866,7 @@ const valuationMethod = computed(() => {
     <template v-else-if="tab === 'sales'">
       <template v-if="sales">
         <!-- Souhrn za celý filtr (ne jen stránku): řádky, množství, tržba po měnách. -->
-        <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm mb-4 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-neutral-200">
+        <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm mb-4 grid grid-cols-1 divide-y sm:divide-y-0 sm:divide-x divide-neutral-200" :class="salesForeign ? 'sm:grid-cols-4' : 'sm:grid-cols-3'">
           <div class="px-4 py-3">
             <div class="text-xs font-medium text-neutral-500">{{ t('stock.reports.sales.summary_lines') }}</div>
             <div class="font-mono text-lg">{{ sales.totals.lines }}</div>
@@ -779,6 +879,11 @@ const valuationMethod = computed(() => {
             <div class="text-xs font-medium text-neutral-500">{{ t('stock.reports.sales.summary_amount') }}</div>
             <div v-for="line in amountText(sales.totals.amounts)" :key="line" class="font-mono text-lg">{{ line }}</div>
             <div v-if="sales.totals.amounts.length === 0" class="font-mono text-lg">—</div>
+          </div>
+          <div v-if="salesForeign" class="px-4 py-3" data-test="sales-total-czk">
+            <div class="text-xs font-medium text-neutral-500">{{ t('stock.reports.sales.summary_czk') }}</div>
+            <div class="font-mono text-lg">{{ czkText(sales.totals.total_czk) }}</div>
+            <div class="text-xs text-neutral-500">{{ t(sales.totals.total_czk == null ? 'stock.reports.sales.czk_missing_rate' : 'stock.reports.sales.czk_hint') }}</div>
           </div>
         </div>
 
@@ -799,6 +904,7 @@ const valuationMethod = computed(() => {
                   <th class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.sales.col_lines') }}</th>
                   <th class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.col_qty') }}</th>
                   <th class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.sales.col_total') }}</th>
+                  <th v-if="salesForeign" class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.sales.col_total_czk') }}</th>
                   <th v-if="fifoVisible" class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.fifo.title') }}</th>
                 </tr>
               </thead>
@@ -815,6 +921,7 @@ const valuationMethod = computed(() => {
                   <td class="px-3 py-2 text-right font-mono whitespace-nowrap">
                     <div v-for="line in amountText(g.amounts)" :key="line">{{ line }}</div>
                   </td>
+                  <td v-if="salesForeign" data-test="group-total-czk" class="px-3 py-2 text-right font-mono whitespace-nowrap">{{ czkText(g.total_czk) }}</td>
                   <td v-if="fifoVisible" class="px-3 py-2 text-right text-xs">
                     <template v-if="g.fifo_summary && g.fifo_summary.complete_lines > 0">
                       <dl class="flex flex-wrap justify-end gap-x-3 gap-y-0.5" data-test="fifo-group-summary">
@@ -853,6 +960,7 @@ const valuationMethod = computed(() => {
                     <th class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.col_qty') }}</th>
                     <th class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.sales.col_unit_price') }}</th>
                     <th class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.sales.col_total') }}</th>
+                    <th v-if="salesForeign" class="px-3 py-2 text-right font-medium whitespace-nowrap">{{ t('stock.reports.sales.col_total_czk') }}</th>
                     <th v-if="fifoVisible" class="px-3 py-2 text-left font-medium whitespace-nowrap">{{ t('stock.reports.fifo.title') }}</th>
                   </tr>
                 </thead>
@@ -878,6 +986,7 @@ const valuationMethod = computed(() => {
                     <td class="px-3 py-2 text-right font-mono whitespace-nowrap" :class="Number(r.total_without_vat) < 0 ? 'text-danger-500' : ''">
                       {{ formatMoney(Number(r.total_without_vat), r.currency) }}
                     </td>
+                    <td v-if="salesForeign" data-test="row-total-czk" class="px-3 py-2 text-right font-mono whitespace-nowrap" :class="Number(r.total_czk) < 0 ? 'text-danger-500' : ''">{{ czkText(r.total_czk) }}</td>
                     <td v-if="fifoVisible" class="w-40 min-w-36 px-3 py-2">
                       <FifoMarginLine :fifo="r.fifo ?? null" :label="r.name" />
                     </td>
@@ -902,7 +1011,7 @@ const valuationMethod = computed(() => {
               <div class="text-sm text-neutral-600 mt-0.5">{{ r.client_name || t('stock.reports.sales.no_client') }}</div>
               <div class="flex items-center justify-between mt-1.5 text-sm font-mono" :class="Number(r.qty) < 0 ? 'text-danger-500' : ''">
                 <span>{{ qtyText(r.qty) }} {{ r.unit }}</span>
-                <span>{{ formatMoney(Number(r.total_without_vat), r.currency) }}</span>
+                <span>{{ formatMoney(Number(r.total_without_vat), r.currency) }}<template v-if="r.currency !== 'CZK'"> ({{ czkText(r.total_czk) }})</template></span>
               </div>
               <FifoMarginLine v-if="fifoVisible" :fifo="r.fifo ?? null" :label="r.name" class="mt-2 border-t border-neutral-100 pt-2" />
             </div>

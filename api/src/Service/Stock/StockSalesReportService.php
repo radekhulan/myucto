@@ -23,8 +23,8 @@ use PDO;
  * dobropisu); dobropis bez vratky, typicky dodatečná sleva, množství nemění. Období se
  * určuje podle DUZP (bez něj podle data vystavení), stejně jako prodej v přehledech tržeb.
  *
- * Částky jsou v měně dokladu a sčítají se po měnách; přepočet kurzem sestava
- * nedělá, aby se nemíchaly kurzy různých dnů.
+ * Částky jsou v měně dokladu a sčítají se po měnách. Vedle nich je částka v Kč,
+ * každý řádek kurzem svého dokladu; když jedinému řádku kurz chybí, součet v Kč není.
  *
  * Volba `include_imported` přidá řádky importovaných faktur (`import_batch_id`), které
  * kartu nemají, ale kód položky (`seller_item_code`) se shoduje s kódem karty. Typicky
@@ -73,6 +73,20 @@ final class StockSalesReportService
 
     /** Částka řádku bez DPH; dobropis vždy záporně. */
     private const TOTAL = "CASE WHEN i.invoice_type = 'credit_note' THEN -ABS(ii.total_without_vat) ELSE ii.total_without_vat END";
+
+    /** Kurz v okamžiku vystavení. Chybějící kurz nesmí vydávat cizí částku za Kč. */
+    private const RATE = "CASE WHEN cur.code = 'CZK' THEN 1 WHEN i.exchange_rate > 0 THEN i.exchange_rate END";
+
+    /**
+     * Částka řádku bez DPH v Kč. Převzatý řádek s korunovým základem z původního systému
+     * ho použije přednostně, stejně jako čtení marže FIFO (StockFifoSalesReader).
+     */
+    private const TOTAL_CZK = "CASE
+        WHEN ii.import_tax_base_czk IS NULL THEN ROUND((" . self::TOTAL . ") * (" . self::RATE . "), 2)
+        WHEN i.invoice_type = 'credit_note' THEN -ABS(ii.import_tax_base_czk) ELSE ii.import_tax_base_czk END";
+
+    /** Součet v Kč, nebo NULL, když některý řádek převést nejde. */
+    private const SUM_CZK = 'CASE WHEN COUNT(' . self::TOTAL_CZK . ') = COUNT(*) THEN SUM(' . self::TOTAL_CZK . ') END';
 
     /** Prodané množství; dobropis jen za zboží vrácené na sklad, u řádku bez karty (import) vždy. */
     private const QTY = "CASE WHEN i.invoice_type <> 'credit_note' THEN ii.quantity
@@ -294,14 +308,14 @@ final class StockSalesReportService
 
     /**
      * @param list<mixed> $params
-     * @return array{lines:int, qty:string, units:list<string>, amounts:list<array{currency:string,total_without_vat:string}>}
+     * @return array{lines:int, qty:string, units:list<string>, amounts:list<array{currency:string,total_without_vat:string}>, total_czk:?string}
      */
     private function totals(string $from, string $where, array $params): array
     {
         $stmt = $this->db->pdo()->prepare(
             'SELECT cur.code AS currency, ii.unit, COUNT(*) AS line_count,
                     SUM(' . self::QTY . ') AS qty,
-                    SUM(' . self::TOTAL . ') AS total'
+                    SUM(' . self::TOTAL . ') AS total, ' . self::SUM_CZK . ' AS total_czk'
             . $from . ' WHERE ' . $where . ' GROUP BY cur.code, ii.unit ORDER BY cur.code, ii.unit'
         );
         $stmt->execute($params);
@@ -309,7 +323,9 @@ final class StockSalesReportService
         $qty = '0';
         $units = [];
         $amounts = [];
+        $czk = '0';
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
+            $czk = self::addCzk($czk, $r['total_czk']);
             $lines += (int) $r['line_count'];
             $qty = bcadd($qty, (string) $r['qty'], 3);
             $units[(string) $r['unit']] = true;
@@ -320,7 +336,13 @@ final class StockSalesReportService
         foreach ($amounts as $currency => $total) {
             $out[] = ['currency' => $currency, 'total_without_vat' => $total];
         }
-        return ['lines' => $lines, 'qty' => $qty, 'units' => array_keys($units), 'amounts' => $out];
+        return ['lines' => $lines, 'qty' => $qty, 'units' => array_keys($units), 'amounts' => $out, 'total_czk' => $czk];
+    }
+
+    /** Součet v Kč platí jen úplný: jediná nepřevedená část ho zruší. */
+    private static function addCzk(?string $sum, mixed $part): ?string
+    {
+        return $sum === null || $part === null ? null : bcadd($sum, (string) $part, 2);
     }
 
     /**
@@ -332,17 +354,7 @@ final class StockSalesReportService
         $price = StockLevelRepository::netUnitPriceSql('i', 'ii');
         $extra = '';
         if ($export) {
-            // Kurz v okamžiku vystavení. Chybějící kurz nesmí vydávat cizí částku za Kč.
-            // Převzatý řádek s korunovým základem z původního systému ho použije
-            // přednostně, stejně jako čtení marže FIFO (StockFifoSalesReader).
-            $rate = "CASE WHEN cur.code = 'CZK' THEN 1 WHEN i.exchange_rate > 0 THEN i.exchange_rate END";
-            $importCzk = "CASE WHEN i.invoice_type = 'credit_note' THEN -ABS(ii.import_tax_base_czk) ELSE ii.import_tax_base_czk END";
-            $extra = ", CASE WHEN ii.import_tax_base_czk IS NOT NULL
-                             THEN ROUND(($price) * ABS(ii.import_tax_base_czk) / NULLIF(ABS(ii.total_without_vat), 0), 2)
-                             ELSE ROUND(($price) * ($rate), 2) END AS unit_czk,
-                       CASE WHEN ii.import_tax_base_czk IS NOT NULL THEN $importCzk
-                            ELSE ROUND((" . self::TOTAL . ") * ($rate), 2) END AS total_czk,
-                       (SELECT CASE WHEN COUNT(DISTINCT v.value_text) = 1 THEN MIN(v.value_text) END
+            $extra = ", (SELECT CASE WHEN COUNT(DISTINCT v.value_text) = 1 THEN MIN(v.value_text) END
                           FROM stock_item_attribute_values v
                           JOIN stock_attributes a ON a.id = v.attribute_id AND a.supplier_id = v.supplier_id
                          WHERE v.supplier_id = si.supplier_id AND v.stock_item_id = si.id
@@ -356,6 +368,10 @@ final class StockSalesReportService
                     ' . self::QTY . ' AS qty, ii.unit,
                     ' . $price . ' AS unit_price,
                     ' . self::TOTAL . ' AS total_without_vat,
+                    CASE WHEN ii.import_tax_base_czk IS NOT NULL
+                         THEN ROUND((' . $price . ') * ABS(ii.import_tax_base_czk) / NULLIF(ABS(ii.total_without_vat), 0), 2)
+                         ELSE ROUND((' . $price . ') * (' . self::RATE . '), 2) END AS unit_czk,
+                    ' . self::TOTAL_CZK . ' AS total_czk,
                     cur.code AS currency, ii.stock_item_id IS NULL AS matched_by_code' . $extra
             . $from . ' WHERE ' . $where
             . ' ORDER BY tax_date DESC, i.id DESC, ii.order_index ASC, ii.id ASC'
@@ -384,11 +400,11 @@ final class StockSalesReportService
             'unit_price'        => (string) $r['unit_price'],
             'total_without_vat' => (string) $r['total_without_vat'],
             'currency'          => (string) ($r['currency'] ?? ''),
+            'unit_czk'          => $r['unit_czk'],
+            'total_czk'         => $r['total_czk'],
             'identifiers'       => $identifiers[(int) $r['invoice_item_id']] ?? [],
             'matched_by_code'   => (bool) $r['matched_by_code'],
         ] + ($export ? [
-            'unit_czk' => $r['unit_czk'],
-            'total_czk' => $r['total_czk'],
             'card_vin' => $r['card_vin'],
         ] : []), $rows);
     }
@@ -524,7 +540,7 @@ final class StockSalesReportService
             'SELECT ' . $key . ' AS group_id, ' . $label . ' AS label, ' . $extra . 'AS code,
                     cur.code AS currency, COUNT(*) AS line_count, COUNT(DISTINCT i.id) AS documents,
                     SUM(' . self::QTY . ') AS qty,
-                    SUM(' . self::TOTAL . ') AS total'
+                    SUM(' . self::TOTAL . ') AS total, ' . self::SUM_CZK . ' AS total_czk'
             . $from . ' WHERE ' . $where
             . ' GROUP BY ' . $key . ', cur.code'
         );
@@ -540,7 +556,9 @@ final class StockSalesReportService
                 'documents' => 0,
                 'qty'       => '0',
                 'amounts'   => [],
+                'total_czk' => '0',
             ];
+            $groups[$id]['total_czk'] = self::addCzk($groups[$id]['total_czk'], $r['total_czk']);
             $groups[$id]['lines'] += (int) $r['line_count'];
             // Doklad v jedné měně → počty dokladů přes měny nekolidují.
             $groups[$id]['documents'] += (int) $r['documents'];

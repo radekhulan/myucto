@@ -353,6 +353,12 @@ final class StockReportXlsxExporter
             $this->boldRow($sheet, $r, $cols);
             $r++;
         }
+        if (isset($extra['total_czk'], $t['total_czk'])) {
+            $sheet->setCellValue([1, $r], 'CELKEM v Kč kurzem dokladů');
+            $sheet->setCellValue([$firstExtra + (int) array_search('total_czk', array_keys($extra), true), $r], (float) $t['total_czk']);
+            $this->boldRow($sheet, $r, $cols);
+            $r++;
+        }
         if ($fifo !== null) {
             $sheet->setCellValue([1, $r], 'FIFO · pouze úplné řádky');
             $this->salesFifoCells($sheet, $r, $firstFifoCol, $fifo, $this->salesFifoCoverage($fifo));
@@ -384,6 +390,10 @@ final class StockReportXlsxExporter
                 $groupHeaders = [...$groupHeaders, ...$fifoHeaders];
                 $summary->setCellValue('A2', 'Součty FIFO zahrnují pouze úplné řádky.');
             }
+            $czkCol = isset($extra['total_czk']) ? count($groupHeaders) + 1 : null;
+            if ($czkCol !== null) {
+                $groupHeaders[] = $extra['total_czk'];
+            }
             $this->headerRow($summary, 3, $groupHeaders);
             $r = 4;
             foreach ($data['groups'] as $group) {
@@ -397,6 +407,9 @@ final class StockReportXlsxExporter
                         $summary->setCellValue([$c, $r], (int) $group['documents']);
                         $summary->setCellValue([$c + 1, $r], (int) $group['lines']);
                         $summary->setCellValue([$c + 2, $r], (float) $group['qty']);
+                        if ($czkCol !== null && $group['total_czk'] !== null) {
+                            $summary->setCellValue([$czkCol, $r], (float) $group['total_czk']);
+                        }
                         if (isset($group['fifo_summary'])) {
                             $coverage = $group['fifo_summary'];
                             $this->salesFifoCells($summary, $r, $firstGroupFifoCol, $coverage, $this->salesFifoCoverage($coverage));
@@ -408,7 +421,11 @@ final class StockReportXlsxExporter
                 }
             }
             $groupCols = count($groupHeaders);
-            $this->finishTable($summary, 3, $r - 1, $groupCols, $firstGroupNum, $fifo === null ? null : $groupCols - 1);
+            $this->finishTable($summary, 3, $r - 1, $groupCols, $firstGroupNum, $fifo === null ? null : $firstGroupFifoCol + count($fifoHeaders) - 2);
+            if ($czkCol !== null) {
+                $letter = Coordinate::stringFromColumnIndex($czkCol);
+                $summary->getStyle("{$letter}3:{$letter}" . ($r - 1))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            }
             // Seskupení si uživatel vybral kvůli souhrnu, proto se sešit otevře na něm.
             $ss->setActiveSheetIndexByName('Souhrn');
         }

@@ -1114,6 +1114,8 @@ export interface StockStatusFilters extends StockLevelFilters {
   /** Volitelné sloupce oddělené čárkou, 'none' = žádný; bez parametru průměrná cena a hodnota. */
   columns?: string
   attribute_id?: number
+  /** Vynechá karty s nulovým stavem i hodnotou, pokud nejsou pod minimem. */
+  hide_empty?: 1
 }
 
 export interface StockStatusRow extends StockLevelRow {
@@ -1203,6 +1205,9 @@ export interface StockSalesRow {
   unit_price: string
   total_without_vat: string
   currency: string
+  /** Totéž v Kč kurzem dokladu; null, když doklad kurz nemá. */
+  unit_czk: string | null
+  total_czk: string | null
   /** Sériová čísla a šarže vydané k řádku faktury. */
   identifiers: string[]
   /** Řádek importované faktury bez karty, spárovaný podle kódu položky (jen s include_imported). */
@@ -1220,6 +1225,7 @@ export interface StockSalesGroup {
   documents: number
   qty: string
   amounts: StockSalesAmount[]
+  total_czk: string | null
   fifo_summary?: StockFifoSummary
 }
 
@@ -1227,7 +1233,7 @@ export interface StockSalesReport {
   filters: Required<Pick<StockSalesFilters, 'group_by'>> & StockSalesFilters
   items: StockSalesRow[]
   groups: StockSalesGroup[]
-  totals: { lines: number; qty: string; units: string[]; amounts: StockSalesAmount[] }
+  totals: { lines: number; qty: string; units: string[]; amounts: StockSalesAmount[]; total_czk: string | null }
   pagination: { page: number; per_page: number; total: number; pages: number }
   fifo_available?: boolean
   fifo_summary?: StockFifoSummary
