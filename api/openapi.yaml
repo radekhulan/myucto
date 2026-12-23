@@ -33198,6 +33198,10 @@ paths:
           name: active
           schema: { type: boolean }
         - in: query
+          name: hide_empty
+          schema: { type: boolean }
+          description: Vynechá řádky s nulovým množstvím i hodnotou, pokud karta nemá minimální zásobu. Platí i pro export.
+        - in: query
           name: q
           schema: { type: string }
         - in: query
@@ -33355,7 +33359,9 @@ paths:
         o zboží vrácené na sklad (vratka k řádku dobropisu). Filtr `warehouse_id`
         zahrne i řádky bez skladu, pokud je zvolený sklad výchozí.
         Období se určuje podle DUZP (bez něj podle data vystavení). Částky jsou
-        v měně dokladu a součty po měnách (`totals.amounts`), bez přepočtu kurzem.
+        v měně dokladu a součty po měnách (`totals.amounts`). `total_czk` na řádku,
+        v `totals` a ve skupinách je částka bez DPH v Kč kurzem každého dokladu;
+        chybí-li některému řádku kurz, je `null`.
         Řádek nese `identifiers` = sériová čísla a šarže vydané k řádku faktury
         (bez stornovaných výdejek).
         Vyžaduje právo ke skladu i ke čtení vydaných faktur.
