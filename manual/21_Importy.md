@@ -698,6 +698,15 @@ a sleva na celý doklad se u vydaných faktur, dobropisů ani přijatých faktur
 nepřidává podruhé. Doklad v MyÚčtu tak nemá samostatný řádek ani procento
 slevy, ale částka a DPH odpovídají iDokladu.
 
+Pokud iDoklad u dokladu se slevou na celý doklad nevrátí cenu některého řádku
+po slevě, doklad se nepřevezme a v logu úlohy je číslo a název řádku. Takový
+doklad zadejte ručně.
+
+**Dobropis z přerušeného importu.** Zůstal-li dobropis konceptem po chybě
+`Too few arguments` v dřívější úloze, úplný (ne přírůstkový) import ho dokončí:
+převezme úhradu a přepočítá částky. Obsah nepřepisuje a druhý doklad nezaloží.
+Koncept, který se od iDokladu liší, nechá beze změny a zapíše to do logu.
+
 ### 21.9.12 API import z Fakturoidu
 
 Stejný postup jako iDoklad, jiný zdroj. Podporují se dvě metody ověření: e-mail

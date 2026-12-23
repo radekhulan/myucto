@@ -503,16 +503,6 @@ final class IdokladImportService
 
         $invoiceType = $this->mapIssuedDocumentType((int) ($i['DocumentType'] ?? 0));
 
-        // Sleva (issue #48/#50): iDoklad drží slevu na hlavičce (DiscountPercentage +
-        // DiscountType) i na položce (Items[].DiscountPercentage). Slevu na úrovni
-        // dokladu (DiscountType=OnDocument=3) mapujeme na naše invoices.discount_percent
-        // — InvoiceRepository::replaceItems z ní dopočítá zápornou položku „Sleva X %".
-        // Položkovou slevu (Individual/Grouped) zapečeme do jednotkové ceny, ať částka
-        // sedí i bez položkové slevy v našem modelu.
-        // Jednotkové ceny z Items[].Prices.TotalWithoutVat ale už slevu na celý doklad
-        // obsahují, proto se hlavičková sleva nepřenáší (viz idokladHeaderDiscountPercent()).
-        $docDiscountPercent = self::idokladHeaderDiscountPercent($i);
-
         $payload = [
             'invoice_type'     => $invoiceType,
             'client_id'        => $clientId,
@@ -527,7 +517,6 @@ final class IdokladImportService
             // Platební VS z iDokladu, liší-li se od čísla dokladu (#249).
             'payment_variable_symbol' => self::idokladPaymentVariableSymbol($i),
             'payment_method'   => 'bank_transfer',
-            'discount_percent' => $docDiscountPercent,
         ];
 
         $lines = [];
@@ -541,7 +530,7 @@ final class IdokladImportService
                     $line['Unit'] ?? 'ks',
                 ),
                 'unit'                   => ImportedItemUnit::fit($line['Unit'] ?? 'ks', ''),
-                'unit_price_without_vat' => self::idokladNetUnitPrice($line, $rate),
+                'unit_price_without_vat' => self::idokladLineNetUnitPrice($i, $line, (int) $idx, $rate),
                 'vat_rate'               => $rate,
                 'order_index'            => $idx,
             ];
@@ -709,20 +698,12 @@ final class IdokladImportService
         $taxDate   = (string) ($i['DateOfTaxing'] ?? $issueDate);
         $dueDate   = (string) ($i['DateOfMaturity'] ?? $issueDate);
 
-        // Sleva (issue #48): přijaté faktury nemají header discount_percent. Jednotkové
-        // ceny z Items[].Prices.TotalWithoutVat jsou v iDokladu už PO slevě na celý doklad
-        // (DiscountType=OnDocument), proto zápornou položku „Sleva X %" nevytváříme,
-        // jinak by se sleva odečetla podruhé (viz idokladHeaderDiscountPercent()).
-        // Položkovou slevu (Individual/Grouped) zapečeme do jednotkové ceny.
-        $docDiscountPercent = self::idokladHeaderDiscountPercent($i);
-
         $items = [];
-        $discountBaseByRate = []; // vat_rate_id => ['rate_id' => int, 'base' => float]
         foreach (($i['Items'] ?? []) as $idx => $line) {
             $rate = (float) ($line['VatRate'] ?? 0);
             $vatRateId = $this->requireVatRateId($supplierId, $rate, $taxDate, (int) $idx);
             $qty = (float) ($line['Amount'] ?? 1);
-            $unitPrice = self::idokladNetUnitPrice($line, $rate);
+            $unitPrice = self::idokladLineNetUnitPrice($i, $line, (int) $idx, $rate);
             $durationMinutes = TimeBilling::inferDurationMinutes($qty, $line['Unit'] ?? 'ks');
             $items[] = [
                 'description'            => (string) ($line['Name'] ?? $line['Description'] ?? ''),
@@ -733,34 +714,6 @@ final class IdokladImportService
                 'vat_rate_id'            => $vatRateId,
                 'order_index'            => $idx,
             ];
-            if ($docDiscountPercent > 0) {
-                if (!isset($discountBaseByRate[$vatRateId])) {
-                    $discountBaseByRate[$vatRateId] = ['rate_id' => $vatRateId, 'base' => 0.0];
-                }
-                $discountBaseByRate[$vatRateId]['base'] += TimeBilling::invoiceAmount([
-                    'quantity' => $qty,
-                    'duration_minutes' => $durationMinutes,
-                    'unit_price_without_vat' => $unitPrice,
-                ]);
-            }
-        }
-
-        if ($docDiscountPercent > 0 && $discountBaseByRate !== []) {
-            $order = count($items);
-            foreach ($discountBaseByRate as $g) {
-                $disc = round($g['base'] * $docDiscountPercent / 100.0, 2);
-                if ($disc == 0.0) {
-                    continue;
-                }
-                $items[] = [
-                    'description'            => InvoiceRepository::discountLabel($docDiscountPercent, 'cs'),
-                    'quantity'               => 1.0,
-                    'unit'                   => '',
-                    'unit_price_without_vat' => -$disc,
-                    'vat_rate_id'            => $g['rate_id'],
-                    'order_index'            => $order++,
-                ];
-            }
         }
 
         // Auto-detect reverse charge: vendor non-CZ + všechny items vat_rate=0
@@ -829,26 +782,22 @@ final class IdokladImportService
 
         // Seed override rekapitulace DPH dle dokladu (§ 73). iDoklad nevrací globální
         // rekapitulaci, ale per-řádek autoritativní Prices (TotalWithoutVat/TotalVat),
-        // takže ji poskládáme agregací po sazbě. Dokladovou slevu (materializovanou
-        // jako záporné řádky) přeskakujeme — per-řádkové Prices ji nezahrnují, takže
-        // by recap neseděl na náš (po-slevový) dopočet.
-        if ($docDiscountPercent <= 0.0) {
-            $docByRate = self::idokladVatRecap($i['Items'] ?? []);
-            if ($docByRate !== []) {
-                $this->purCalc->recompute($id);
-                $warning = (new PurchaseVatRecapSeeder($this->purchaseRepo, $this->purCalc))->seed(
-                    $id,
-                    $supplierId,
-                    $docByRate,
-                    $currencyCode,
-                    false,
-                );
-                if ($warning !== null) {
-                    try {
-                        $this->purchaseRepo->appendExtractionWarning($id, $supplierId, $warning);
-                    } catch (\Throwable) {
-                        // Varování je „nice to have".
-                    }
+        // takže ji poskládáme agregací po sazbě. Chybí-li u některého řádku, neseeduje se.
+        $docByRate = self::idokladVatRecap($i['Items'] ?? []);
+        if ($docByRate !== []) {
+            $this->purCalc->recompute($id);
+            $warning = (new PurchaseVatRecapSeeder($this->purchaseRepo, $this->purCalc))->seed(
+                $id,
+                $supplierId,
+                $docByRate,
+                $currencyCode,
+                false,
+            );
+            if ($warning !== null) {
+                try {
+                    $this->purchaseRepo->appendExtractionWarning($id, $supplierId, $warning);
+                } catch (\Throwable) {
+                    // Varování je „nice to have".
                 }
             }
         }
@@ -1332,20 +1281,40 @@ final class IdokladImportService
     }
 
     /**
-     * Hlavičková sleva, kterou import dokladu z iDokladu přenáší do MyÚčta
-     * (`invoices.discount_percent`, resp. záporná položka „Sleva X %" u přijatých faktur).
+     * Má doklad slevu na celý doklad (DiscountType=OnDocument=3)?
      *
-     * Vždy 0. iDoklad vrací `Items[].Prices.TotalWithoutVat` (z něj {@see idokladNetUnitPrice()}
-     * bere jednotkovou cenu) už PO slevě na celý doklad (`DiscountType = 3`, OnDocument).
-     * Přenesená hlavičková sleva by se odečetla podruhé a doklad by vyšel nižší než
-     * v iDokladu. Společné pro vydané faktury, dobropisy i přijaté faktury, ať se rozdíl
-     * nevrátí v jedné z větví.
+     * Ceny po slevě (`Items[].Prices.TotalWithoutVat` / `TotalWithVat`) ji už obsahují,
+     * zadaná jednotková cena ne. Hlavičková sleva se proto nikdy nepřenáší zvlášť.
      *
      * @param array<string,mixed> $doc payload dokladu z iDokladu
      */
-    public static function idokladHeaderDiscountPercent(array $doc): float
+    public static function idokladHasDocumentDiscount(array $doc): bool
     {
-        return 0.0;
+        return (int) ($doc['DiscountType'] ?? 0) === 3 && (float) ($doc['DiscountPercentage'] ?? 0) > 0.0;
+    }
+
+    /**
+     * Netto jednotková cena řádku pro import dokladu. U slevy na celý doklad přijímá jen
+     * cenu, která slevu prokazatelně obsahuje; z jednotkové ceny ji spolehlivě určit nejde,
+     * a tak doklad skončí chybou konkrétního řádku místo tichého převzetí plné ceny.
+     *
+     * @param array<string,mixed> $doc
+     * @param array<string,mixed> $line
+     */
+    public static function idokladLineNetUnitPrice(array $doc, array $line, int $index, float $vatRate): float
+    {
+        $prices = is_array($line['Prices'] ?? null) ? $line['Prices'] : [];
+        if (self::idokladHasDocumentDiscount($doc)
+            && ((float) ($line['Amount'] ?? 1) == 0.0 || !isset($prices['TotalWithoutVat']) && !isset($prices['TotalWithVat']))
+        ) {
+            throw new \RuntimeException(sprintf(
+                'Řádek %d „%s": doklad má slevu na celý doklad, ale iDoklad nevrátil cenu řádku po slevě. '
+                . 'Zadejte doklad ručně.',
+                $index + 1,
+                (string) ($line['Name'] ?? $line['Description'] ?? ''),
+            ));
+        }
+        return self::idokladNetUnitPrice($line, $vatRate);
     }
 
     /**
@@ -1367,6 +1336,11 @@ final class IdokladImportService
 
         if (isset($prices['TotalWithoutVat']) && $qty != 0.0) {
             return round((float) $prices['TotalWithoutVat'] / $qty, 4);
+        }
+
+        // Celkem s DPH je stejně jako základ po slevách.
+        if (isset($prices['TotalWithVat']) && $qty != 0.0) {
+            return round((float) $prices['TotalWithVat'] / (1 + max(0.0, $vatRate) / 100.0) / $qty, 4);
         }
 
         $unitPrice = (float) ($prices['UnitPrice'] ?? $line['UnitPrice'] ?? 0);
@@ -1472,7 +1446,19 @@ final class IdokladImportService
                 'SELECT id FROM invoices WHERE supplier_id = ? AND idoklad_id = ? LIMIT 1'
             );
             $stmt->execute([$supplierId, $idokladId]);
-            if ($stmt->fetchColumn() !== false) { $skipped++; continue; }
+            $existingId = $stmt->fetchColumn();
+            if ($existingId !== false) {
+                $skipped++;
+                if (!$dryRun) {
+                    try {
+                        $this->finishInterruptedCreditNote($jobId, $supplierId, (int) $existingId, $i, $downloadAttachments);
+                    } catch (\Throwable $e) {
+                        $failed++;
+                        $this->jobs->appendLog($jobId, "Dobropis #{$idokladId}: " . $e->getMessage());
+                    }
+                }
+                continue;
+            }
 
             if ($dryRun) { $created++; continue; }
 
@@ -1497,8 +1483,6 @@ final class IdokladImportService
                 }
                 $this->touchedClientIds[$clientId] = true;
 
-                $docDiscountPercent = self::idokladHeaderDiscountPercent($i);
-
                 $payload = [
                     'invoice_type'      => 'credit_note',
                     'parent_invoice_id' => $parentInvoiceId,
@@ -1513,7 +1497,6 @@ final class IdokladImportService
                     'varsymbol'         => $this->sanitizeVarsymbol(self::idokladDocNumber($i)),
                     'payment_variable_symbol' => self::idokladPaymentVariableSymbol($i),
                     'payment_method'    => 'bank_transfer',
-                    'discount_percent'  => $docDiscountPercent,
                 ];
                 $lines = [];
                 foreach (($i['Items'] ?? []) as $idx => $line) {
@@ -1526,7 +1509,7 @@ final class IdokladImportService
                             $line['Unit'] ?? 'ks',
                         ),
                         'unit'                   => ImportedItemUnit::fit($line['Unit'] ?? 'ks', ''),
-                        'unit_price_without_vat' => self::idokladNetUnitPrice($line, $rate),
+                        'unit_price_without_vat' => self::idokladLineNetUnitPrice($i, $line, (int) $idx, $rate),
                         'vat_rate'               => $rate,
                         'order_index'            => $idx,
                     ];
@@ -1590,6 +1573,91 @@ final class IdokladImportService
         }
         $this->jobs->updateProgress($jobId, ['created_count' => $created, 'skipped_count' => $skipped, 'failed_count' => $failed]);
         $this->jobs->appendLog($jobId, "Dobropisy: vytvořeno {$created}, přeskočeno {$skipped}, chyby {$failed}.");
+    }
+
+    /**
+     * Dokončí koncept dobropisu, jehož dřívější import spadl za založením dokladu
+     * (chybějící argument applyIssuedPaymentState()). Další běh ho podle `idoklad_id`
+     * přeskočí, takže by zůstal konceptem navždy.
+     *
+     * Jako přerušený se bere jen koncept, u kterého je ta chyba zapsaná v logu dřívější
+     * úlohy: z úspěšného importu se pozdější změny ze zdroje nepřebírají. Obsah se nepřepisuje.
+     * Liší-li se koncept od zdroje (ruční úprava, dvojí sleva z dřívější verze), zůstane
+     * beze změny a do logu se zapíše, co s ním.
+     *
+     * @param array<string,mixed> $i payload dobropisu z iDokladu
+     */
+    private function finishInterruptedCreditNote(int $jobId, int $supplierId, int $invoiceId, array $i, bool $downloadAttachments): void
+    {
+        $idokladId = (int) ($i['Id'] ?? 0);
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT client_id, currency_id, issue_date, tax_date, varsymbol
+               FROM invoices
+              WHERE id = ? AND supplier_id = ? AND invoice_type = 'credit_note' AND status = 'draft'"
+        );
+        $stmt->execute([$invoiceId, $supplierId]);
+        $draft = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($draft === false) return;
+
+        $log = $this->db->pdo()->prepare(
+            "SELECT 1 FROM import_jobs
+              WHERE supplier_id = ? AND source = 'idoklad' AND id <> ? AND INSTR(log_text, ?) > 0 LIMIT 1"
+        );
+        $log->execute([$supplierId, $jobId, "Dobropis #{$idokladId}: Too few arguments"]);
+        if ($log->fetchColumn() === false) return;
+
+        $items = $this->db->pdo()->prepare(
+            'SELECT quantity, unit_price_without_vat FROM invoice_items WHERE invoice_id = ? ORDER BY order_index, id'
+        );
+        $items->execute([$invoiceId]);
+        if (!self::creditNoteDraftMatchesSource($draft, $items->fetchAll(\PDO::FETCH_ASSOC), $i)) {
+            $this->jobs->appendLog($jobId, "Dobropis #{$idokladId}: koncept z přerušeného importu se liší od iDokladu, "
+                . 'ponechán beze změny. Zkontrolujte ho; po smazání konceptu ho úplný import převezme znovu.');
+            return;
+        }
+
+        $taxDate = (string) $draft['tax_date'] ?: (string) $draft['issue_date'];
+        $this->applyIssuedPaymentState(
+            $invoiceId,
+            (int) $draft['client_id'],
+            (int) $draft['currency_id'],
+            $supplierId,
+            ImportedPaymentStateMapper::fromIdoklad($i),
+            $taxDate,
+            (string) $draft['issue_date'],
+            $taxDate,
+        );
+        $this->invCalc->recompute($invoiceId);
+        $this->touchedClientIds[(int) $draft['client_id']] = true;
+        if ($downloadAttachments) {
+            $this->archiveIssuedPdf($supplierId, $invoiceId, $idokladId, $i);
+        }
+        $this->jobs->appendLog($jobId, "Dobropis #{$idokladId}: dokončen koncept z dřívějšího přerušeného importu.");
+    }
+
+    /**
+     * @param array<string,mixed>       $draft
+     * @param list<array<string,mixed>> $items řádky konceptu v pořadí
+     * @param array<string,mixed>       $source payload z iDokladu
+     */
+    private static function creditNoteDraftMatchesSource(array $draft, array $items, array $source): bool
+    {
+        $lines = array_values($source['Items'] ?? []);
+        $day = static fn (mixed $v): string => substr((string) $v, 0, 10);
+        if (count($items) !== count($lines)
+            || (isset($source['DateOfIssue']) && $day($draft['issue_date']) !== $day($source['DateOfIssue']))
+        ) {
+            return false;
+        }
+        foreach ($lines as $idx => $line) {
+            $price = self::idokladLineNetUnitPrice($source, $line, $idx, (float) ($line['VatRate'] ?? 0));
+            if (abs((float) $items[$idx]['quantity'] - (float) ($line['Amount'] ?? 1)) > 0.0005
+                || abs((float) $items[$idx]['unit_price_without_vat'] - $price) > 0.005
+            ) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
