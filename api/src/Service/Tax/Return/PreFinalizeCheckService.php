@@ -756,7 +756,7 @@ final class PreFinalizeCheckService
     }
 
     /** Zápis nebo majetek, kterého se neplatná položka týká; bez něj by dvě úpravy téhož druhu nešly rozlišit. @param array<string,mixed> $item */
-    private static function invalidInputSource(array $item): string
+    public static function invalidInputSource(array $item): string
     {
         $source = (array) ($item['source'] ?? []);
         $date = ($source['date'] ?? null) === null ? null : (new \DateTimeImmutable((string) $source['date']))->format('j. n. Y');

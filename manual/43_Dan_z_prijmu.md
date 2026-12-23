@@ -131,7 +131,9 @@ Použijte u firmy převedené z jiného programu nebo od účetní kanceláře, 
 
 1. Otevřete `Daně → Daň z příjmů`, zvolte **DPPO** a rok, který chcete porovnat.
 2. Na kartě **Export** v části **Rekonciliace proti podanému přiznání** vyberte soubor s XML skutečně podaného přiznání DPPDP9 nebo DPPD10.
-3. Klikněte na **Porovnat**. Uvidíte shody, rozdíly a hodnoty přítomné jen v podaném souboru. Pod řádky II. oddílu je
+3. Klikněte na **Porovnat**. Uvidíte shody, rozdíly a hodnoty přítomné jen v podaném souboru. Uložené údaje přiznání
+   neziskové organizace, které už neplatí, porovnání vynechá stejně jako rozpracované přiznání a vypíše je v upozornění.
+   Odečet ztráty, ke kterému jen nejde sestavit příloha ztrát, dál používá. Pod řádky II. oddílu je
    zvlášť **tabulka B přílohy č. 1** (odpisy podle odpisových skupin, fotovoltaika § 30b, nehmotný majetek). Rozdíl v ní
    opravíte na kartě majetku: odpisová skupina, příznak fotovoltaiky § 30b, datum pořízení nehmotného majetku.
    Příznak fotovoltaiky jde změnit kdykoli. Odpisová skupina je po prvním potvrzeném daňovém odpisu zamčená a datum

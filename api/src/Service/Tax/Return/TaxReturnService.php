@@ -2504,6 +2504,18 @@ final class TaxReturnService
     }
 
     /**
+     * Stejný výpočet, jaký ukazuje rozpracované přiznání neziskovky v rámci 504, včetně vynechání neplatných uložených
+     * údajů (`podklady.invalid_inputs`). Mimo rámec 504 vrací null.
+     *
+     * @param array<string,mixed> $inputs
+     * @return array{result:array<string,mixed>,podklady:array<string,mixed>,warnings:list<string>}|null
+     */
+    public function nonprofitDraft(int $supplierId, int $year, array $inputs, string $variant = 'radne'): ?array
+    {
+        return $this->isNonprofit($supplierId, $year, 'po') ? $this->computeDraft($supplierId, $year, 'po', $inputs, $variant)[0] : null;
+    }
+
+    /**
      * Doplní, kterého zápisu nebo majetku se neplatná úprava či doložený řádek týká.
      *
      * @param list<array<string,mixed>> $invalid
