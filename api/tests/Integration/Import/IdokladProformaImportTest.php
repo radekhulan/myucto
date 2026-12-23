@@ -11,8 +11,8 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('integration')]
 final class IdokladProformaImportTest extends IdokladImportTestCase
 {
-    private const ALL_SALES = ['include_issued' => true, 'include_proformas' => true, 'include_sales_receipts' => true];
-    private const OFF = ['include_proformas' => false, 'include_sales_receipts' => false];
+    private const ALL_SALES = ['include_issued' => true, 'include_proformas' => true, 'include_sales_receipts' => true, 'include_quotes' => false];
+    private const OFF = ['include_proformas' => false, 'include_sales_receipts' => false, 'include_quotes' => false];
 
     protected function tearDown(): void
     {

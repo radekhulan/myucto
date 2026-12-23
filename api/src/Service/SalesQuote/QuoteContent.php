@@ -19,7 +19,8 @@ final class QuoteContent
         private readonly UnitPrecision $units,
     ) {}
 
-    public function normalize(int $supplierId, array $body, array $previous = []): array
+    /** @param bool $keepSourceVat převzatý doklad si nechává svou DPH bez ohledu na dnešní plátcovství a režim odběratele */
+    public function normalize(int $supplierId, array $body, array $previous = [], bool $keepSourceVat = false): array
     {
         $clientId = self::id($body['client_id'] ?? null, 'Vyberte odběratele.');
         $currencyId = self::id($body['currency_id'] ?? null, 'Vyberte měnu.');
@@ -66,7 +67,7 @@ final class QuoteContent
         [$cards, $warehouses, $rates] = $this->references($supplierId, $sections);
         $previousSections = array_column($previous['sections'] ?? [], null, 'id');
         $pricesIncludeVat = ($body['prices_include_vat'] ?? false) === true;
-        $reverseCharge = (bool) $client['is_vat_payer'] && (bool) $client['reverse_charge'];
+        $reverseCharge = !$keepSourceVat && (bool) $client['is_vat_payer'] && (bool) $client['reverse_charge'];
         $language = $body['language'] ?? $client['language'];
         if (!in_array($language, ['cs', 'en'], true)) {
             throw new QuoteException('quote_language', 'Vyberte jazyk nabídky.');
@@ -99,7 +100,7 @@ final class QuoteContent
                     throw new QuoteException('quote_items', 'Položka nabídky není platná.');
                 }
                 $id = self::stableId($item['id'] ?? null, $priorItems, $seenItems);
-                $normalizedItems[] = $this->item($item, $id, $cards, $warehouses, $rates, (bool) $client['is_vat_payer']);
+                $normalizedItems[] = $this->item($item, $id, $cards, $warehouses, $rates, $keepSourceVat || (bool) $client['is_vat_payer']);
             }
             if ($this->units->check($normalizedItems) !== []) {
                 throw new QuoteException('unit_precision', UnitPrecision::ERROR_MESSAGE);

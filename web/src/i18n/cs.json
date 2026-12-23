@@ -37652,6 +37652,8 @@
       "include_issued": "Vydané faktury",
       "include_proformas": "Zálohové faktury (proformy)",
       "include_sales_receipts": "Prodejky",
+      "include_quotes": "Cenové nabídky",
+      "include_quotes_hint": "Jen s komerčním modulem Nabídky.",
       "issued_status_hint": "Neuhrazené a částečně uhrazené faktury a zálohy se rovnou vystaví (bez automatických upomínek). Počty ukáže testovací běh (dry-run).",
       "include_received": "Přijaté faktury",
       "incremental": "Pouze změny od posledního importu",

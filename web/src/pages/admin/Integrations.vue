@@ -112,6 +112,7 @@ const startParams = ref({
   include_issued: true,
   include_proformas: true,
   include_sales_receipts: true,
+  include_quotes: true,
   include_received: true,
   incremental: false,
   download_attachments: false,
@@ -857,6 +858,10 @@ onMounted(() => {
             <label class="flex items-center gap-2 text-sm">
               <input v-model="startParams.include_sales_receipts" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
               <span :title="t('integrations.idoklad.issued_status_hint')">{{ t('integrations.idoklad.include_sales_receipts') }}</span>
+            </label>
+            <label class="flex items-center gap-2 text-sm">
+              <input v-model="startParams.include_quotes" type="checkbox" class="rounded border-neutral-300 text-primary-600" />
+              <span :title="t('integrations.idoklad.include_quotes_hint')">{{ t('integrations.idoklad.include_quotes') }}</span>
             </label>
             <label class="flex items-center gap-2 text-sm">
               <input v-model="startParams.include_received" type="checkbox" class="rounded border-neutral-300 text-primary-600" />

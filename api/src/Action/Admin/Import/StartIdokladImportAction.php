@@ -19,7 +19,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 /**
  * POST /api/admin/imports/idoklad/start
  *
- * Body: { include_bank_accounts?: bool, include_bank_transactions?: bool, include_clients?: bool, include_issued?: bool, include_received?: bool, include_receipts?: bool, include_proformas?: bool, include_sales_receipts?: bool, dry_run?: bool }
+ * Body: { include_bank_accounts?: bool, include_bank_transactions?: bool, include_clients?: bool, include_issued?: bool, include_received?: bool, include_receipts?: bool, include_proformas?: bool, include_sales_receipts?: bool, include_quotes?: bool, dry_run?: bool }
  *
  * Vytvoří import_jobs řádek se status='queued' a spustí background worker
  * (detached process — Windows DETACHED_PROCESS, Linux nohup). UI pak polluje
@@ -81,6 +81,7 @@ final class StartIdokladImportAction
             'include_receipts'     => $body['include_receipts']     ?? true,
             'include_proformas'    => $body['include_proformas']    ?? true,
             'include_sales_receipts' => $body['include_sales_receipts'] ?? true,
+            'include_quotes'       => $body['include_quotes']       ?? true,
             'incremental'          => !empty($body['incremental']),
             'download_attachments' => !empty($body['download_attachments']),
             'dry_run'              => !empty($body['dry_run']),

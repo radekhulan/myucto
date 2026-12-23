@@ -1436,7 +1436,8 @@
         "2530_procurement.sql",
         "2531_procurement_approval.sql",
         "2532_procurement_invoice_matching.sql",
-        "2533_procurement_remainders.sql"
+        "2533_procurement_remainders.sql",
+        "2534_sales_quotes_idoklad_id.sql"
     ],
     "tables": {
         "abra_flexi_connections": {
@@ -27987,6 +27988,7 @@
                 "currency_id": "int(10) unsigned NOT NULL",
                 "current_version_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "id": "bigint(20) unsigned NOT NULL AUTO_INCREMENT",
+                "idoklad_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "project_id": "bigint(20) unsigned NULL DEFAULT NULL",
                 "quote_number": "varchar(50) NOT NULL",
                 "row_version": "int(10) unsigned NOT NULL DEFAULT 1",
@@ -28007,6 +28009,7 @@
                 "ix_sales_quote_project": "BTREE (supplier_id, project_id, id)",
                 "ix_sales_quote_recent": "BTREE (supplier_id, id)",
                 "ix_sales_quote_status": "BTREE (supplier_id, status, valid_until, id)",
+                "uq_sales_quote_idoklad": "UNIQUE BTREE (supplier_id, idoklad_id)",
                 "uq_sales_quote_number": "UNIQUE BTREE (supplier_id, quote_number)"
             },
             "foreign_keys": {

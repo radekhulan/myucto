@@ -63,31 +63,65 @@ final class QuoteWorkflow
         ];
     }
 
-    public function create(int $supplierId, int $userId, array $body): int
+    /**
+     * @param ?array{number:string, idoklad_id:int, created_at:string, status:string, totals:array{without_vat:float, with_vat:float}} $imported
+     *        nabídka převzatá z cizího systému: zachová původní číslo, datum vystavení i DPH
+     *        (bez ohledu na dnešní plátcovství) a nespotřebuje číslo z řady NAB-RRRR-NNNN.
+     *        Neshodují-li se spočtené částky se zdrojem, nevznikne.
+     */
+    public function create(int $supplierId, int $userId, array $body, ?array $imported = null): int
     {
-        $data = $this->content->normalize($supplierId, $body);
+        $data = $this->content->normalize($supplierId, $body, keepSourceVat: $imported !== null);
         $data['totals'] = QuoteContent::totals($data);
-        return $this->quotes->transaction(function () use ($supplierId, $userId, $data): int {
+        if ($imported !== null) {
+            // iDoklad zaokrouhluje po řádcích, my po sazbách: haléř na řádek je v toleranci.
+            $tolerance = 0.01 * array_sum(array_map(static fn (array $section): int => count($section['items']), $data['sections'])) + 0.005;
+            foreach (['without_vat', 'with_vat'] as $key) {
+                if (abs($data['totals'][$key] - $imported['totals'][$key]) > $tolerance) {
+                    throw new QuoteException('quote_total', sprintf(
+                        'Částky nabídky nesouhlasí se zdrojem (%.2f místo %.2f), nabídka se nepřevzala.',
+                        $data['totals'][$key],
+                        $imported['totals'][$key],
+                    ));
+                }
+            }
+        }
+        return $this->quotes->transaction(function () use ($supplierId, $userId, $data, $imported): int {
             $pdo = $this->db->pdo();
-            $year = (int) date('Y');
+            if ($imported !== null) {
+                $number = $imported['number'];
+            } else {
+                $year = (int) date('Y');
+                $increment = $pdo->prepare(
+                    'INSERT INTO sales_quote_counters (supplier_id, series_year, last_number) VALUES (?, ?, 1)
+                     ON DUPLICATE KEY UPDATE last_number = last_number + 1'
+                );
+                $sequence = $pdo->prepare('SELECT last_number FROM sales_quote_counters WHERE supplier_id = ? AND series_year = ?');
+                $taken = $pdo->prepare('SELECT 1 FROM sales_quotes WHERE supplier_id = ? AND quote_number = ?');
+                // Číslo z řady může držet převzatá nabídka. Přeskakuje se pod zámkem řádku
+                // čítače, který drží první zápis až do konce transakce.
+                do {
+                    $increment->execute([$supplierId, $year]);
+                    $sequence->execute([$supplierId, $year]);
+                    $number = sprintf('NAB-%04d-%04d', $year, (int) $sequence->fetchColumn());
+                    $taken->execute([$supplierId, $number]);
+                } while ($taken->fetchColumn() !== false);
+            }
             $pdo->prepare(
-                'INSERT INTO sales_quote_counters (supplier_id, series_year, last_number) VALUES (?, ?, 1)
-                 ON DUPLICATE KEY UPDATE last_number = last_number + 1'
-            )->execute([$supplierId, $year]);
-            $sequence = $pdo->prepare('SELECT last_number FROM sales_quote_counters WHERE supplier_id = ? AND series_year = ?');
-            $sequence->execute([$supplierId, $year]);
-            $number = sprintf('NAB-%04d-%04d', $year, (int) $sequence->fetchColumn());
-            $pdo->prepare(
-                'INSERT INTO sales_quotes (supplier_id, quote_number, title, client_id, project_id, currency_id, valid_until, total_without_vat, total_with_vat)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO sales_quotes (supplier_id, quote_number, idoklad_id, title, client_id, project_id, currency_id, valid_until, status, total_without_vat, total_with_vat, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))'
             )->execute([
-                $supplierId, $number, $data['title'], $data['client_id'], $data['project_id'], $data['currency_id'], $data['valid_until'],
-                $data['totals']['without_vat'], $data['totals']['with_vat'],
+                $supplierId, $number, $imported['idoklad_id'] ?? null, $data['title'], $data['client_id'], $data['project_id'], $data['currency_id'], $data['valid_until'],
+                $imported['status'] ?? 'draft', $data['totals']['without_vat'], $data['totals']['with_vat'], $imported['created_at'] ?? null,
             ]);
             $id = (int) $pdo->lastInsertId();
-            $version = $this->insertVersion($supplierId, $id, 1, $data);
+            $version = $this->insertVersion($supplierId, $id, 1, $data, $imported['status'] ?? 'draft', $imported['created_at'] ?? null);
             $pdo->prepare('UPDATE sales_quotes SET current_version_id = ? WHERE supplier_id = ? AND id = ?')->execute([$version, $supplierId, $id]);
             $this->quotes->event($supplierId, $id, $version, $userId, 'created');
+            if ($imported !== null) {
+                // Událost vznikla při převzetí, ale historie nabídky má začínat původním datem vystavení.
+                $pdo->prepare('UPDATE sales_quote_events SET created_at = ? WHERE quote_id = ?')->execute([$imported['created_at'], $id]);
+            }
             return $id;
         });
     }
@@ -286,11 +320,11 @@ final class QuoteWorkflow
         return $row + ['path' => $this->storage->path($supplierId, $id, $row['storage_key'])];
     }
 
-    private function insertVersion(int $supplierId, int $id, int $revision, array $data): int
+    private function insertVersion(int $supplierId, int $id, int $revision, array $data, string $status = 'draft', ?string $createdAt = null): int
     {
         $pdo = $this->db->pdo();
-        $pdo->prepare('INSERT INTO sales_quote_versions (supplier_id, quote_id, revision, data_json) VALUES (?, ?, ?, ?)')
-            ->execute([$supplierId, $id, $revision, QuoteRepository::encode($data)]);
+        $pdo->prepare('INSERT INTO sales_quote_versions (supplier_id, quote_id, revision, status, data_json, created_at) VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))')
+            ->execute([$supplierId, $id, $revision, $status, QuoteRepository::encode($data), $createdAt]);
         return (int) $pdo->lastInsertId();
     }
 

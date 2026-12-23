@@ -37652,6 +37652,8 @@
       "include_issued": "Issued invoices",
       "include_proformas": "Proforma invoices",
       "include_sales_receipts": "Sales receipts",
+      "include_quotes": "Quotes",
+      "include_quotes_hint": "Requires the commercial Quotes module.",
       "issued_status_hint": "Unpaid and partially paid invoices and proformas are issued right away (without automatic reminders). A dry run shows the counts.",
       "include_received": "Received invoices",
       "incremental": "Only changes since last import",
