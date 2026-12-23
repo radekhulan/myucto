@@ -68,7 +68,17 @@ final class DimensionImporter
 
     public function run(ImportContext $ctx): void
     {
-        $this->periodGuard->transaction(fn () => $this->import($ctx));
+        try {
+            $this->periodGuard->transaction(fn () => $this->import($ctx));
+        } catch (\Throwable $e) {
+            // Až po návratu transakce, i odvolané (1020/1213). Dočasná tabulka rollback přežije
+            // a zůstala by ve spojení; chyba úklidu nesmí překrýt původní příčinu.
+            try {
+                $this->db->pdo()->exec('DROP TEMPORARY TABLE IF EXISTS tmp_money_s3_dimensions');
+            } catch (\Throwable) {
+            }
+            throw $e;
+        }
     }
 
     private function import(ImportContext $ctx): void
@@ -240,11 +250,13 @@ final class DimensionImporter
     {
         $pdo = $this->db->pdo();
         $pdo->exec('DROP TEMPORARY TABLE IF EXISTS tmp_money_s3_dimensions');
+        // Kolace střediska je kolace journal_entry_lines.cost_center. Bez ní by sloupec dostal
+        // výchozí kolaci databáze a porovnání s deníkem by na jiné než unicode_ci padalo (1267).
         $pdo->exec(
             'CREATE TEMPORARY TABLE tmp_money_s3_dimensions (
                 entry_id BIGINT UNSIGNED NOT NULL,
                 line_no INT UNSIGNED NOT NULL,
-                cost_center VARCHAR(50) NULL,
+                cost_center VARCHAR(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
                 center_type BIGINT UNSIGNED NULL,
                 center_value BIGINT UNSIGNED NULL,
                 job_type BIGINT UNSIGNED NULL,
