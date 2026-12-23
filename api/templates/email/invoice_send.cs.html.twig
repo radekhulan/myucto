@@ -66,10 +66,10 @@
   <tr>
     <td style="padding:14px 18px;background:#E8F5E9;border-left:3px solid #2E7D32;border-radius:4px;font-size:14px;color:#1B5E20;">
       <strong>Faktura již byla uhrazena.</strong>
-      {% if payment_method == 'card_online' %} Platební brána{% if payment_gateway_name|default('') %} ({{ payment_gateway_name }}){% endif %}. Neplaťte prosím znovu.
-      {% elseif payment_method == 'card' %} Platba proběhla platební kartou — neplaťte prosím znovu.
+      {% if payment_method == 'card_online' %} Platební brána{% if payment_gateway_name|default('') %} ({{ payment_gateway_name }}){% endif %}. Neplaťte, prosím, znovu.
+      {% elseif payment_method == 'card' %} Platba proběhla platební kartou — neplaťte, prosím, znovu.
       {% elseif payment_method == 'cash' %} Platba proběhla v hotovosti.
-      {% else %} Neplaťte prosím znovu.
+      {% else %} Neplaťte, prosím, znovu.
       {% endif %}
     </td>
   </tr>
