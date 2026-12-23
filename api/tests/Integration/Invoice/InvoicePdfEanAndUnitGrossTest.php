@@ -35,7 +35,7 @@ use Slim\Psr7\Response;
 final class InvoicePdfEanAndUnitGrossTest extends StockTestCase
 {
     /** Hlavička tabulky položek plátce bez voleb: stejné šířky jako před migrací 2480. */
-    private const DEFAULT_PAYER_HEADER = '~<tr>\s*<th style="width:26.5%">Popis</th>\s*<th class="num nowrap" style="width:10.5%">Mn\.</th>\s*'
+    private const DEFAULT_PAYER_HEADER = '~<tr>\s*<th style="width:30%">Popis</th>\s*<th class="num nowrap" style="width:7%">Mn\.</th>\s*'
         . '<th class="nowrap" style="width:7%">Jed\.</th>\s*<th class="num nowrap" style="width:15%">Cena/j</th>\s*'
         . '<th class="center nowrap vat" style="width:8%">DPH</th>\s*<th class="num nowrap" style="width:16%">Bez DPH</th>\s*'
         . '<th class="num nowrap" style="width:17%">S DPH</th>\s*</tr>~u';

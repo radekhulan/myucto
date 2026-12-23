@@ -72,6 +72,16 @@ final class NonprofitTaxDocumentRendererTest extends TestCase
         self::assertSame('2023-01-01 - 2023-12-31', $meta['Účinnost ruční metody']);
     }
 
+    /** Hrubý úrok a sražená daň platí za řádek: export to u obou údajů říká. */
+    public function testInterestFactsAreLabelledAsAmountsOfTheRow(): void
+    {
+        $payload = self::payload();
+        $payload['revision']['result']['rows'][0]['decision']['facts'] = ['gross_interest_cents' => 0, 'withholding_cents' => 1900];
+        $cells = array_merge(...array_merge(...array_column((new NonprofitTaxDocumentRenderer())->tables($payload), 1)));
+        self::assertContains('Hrubý úrok na tomto řádku v haléřích', $cells);
+        self::assertContains('Sražená daň na tomto řádku v haléřích', $cells);
+    }
+
     public function testMissingTotalCannotBecomeZeroInPdfOrWorkbook(): void
     {
         $payload = self::payload();

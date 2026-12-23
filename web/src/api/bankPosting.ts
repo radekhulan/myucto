@@ -201,6 +201,7 @@ export interface BankTransactionPostingPreview {
   resolved: boolean
   reason: string | null
   message?: string
+  match_fingerprint?: string
 }
 
 export const bankPostingApi = {
@@ -215,6 +216,8 @@ export const bankPostingApi = {
     lines?: Array<{ account_code: string; side: 'debit' | 'credit'; amount: number }>
     /** Částky `lines` jsou v měně pohybu; koruny dopočítá server (#59). */
     amounts_in_foreign?: boolean
+    from_match?: true
+    match_fingerprint?: string
     description?: string
     create_rule?: BankPostingRulePayload & { backfill_suggestions?: boolean }
   }) => api.post<PostResult>(`/bank-transactions/${txId}/post`, p).then(r => r.data),

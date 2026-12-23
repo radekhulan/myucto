@@ -51,9 +51,11 @@ function valueLabel(field: J6DecisionFactField | { type: string }, key: string, 
       <textarea v-else-if="field.type === 'text'" v-model="values[field.key]" :data-test="'fact-' + field.key" rows="2" maxlength="2000" :class="formTextarea" class="mt-1"
         :disabled="!props.editable" :aria-invalid="props.problem(field.key) ? 'true' : undefined" />
       <input v-else v-model="values[field.key]" :data-test="'fact-' + field.key" inputmode="decimal" :class="formInput" class="mt-1"
+        :aria-describedby="te('nonprofitTaxJ6.factHints.' + field.key) ? hintId + field.key : undefined"
         :disabled="!props.editable" :aria-invalid="props.problem(field.key) ? 'true' : undefined" />
       <FieldNote :error="props.problem(field.key)" />
     </label>
+    <p v-if="te('nonprofitTaxJ6.factHints.' + field.key)" :id="hintId + field.key" class="mt-1 text-xs text-neutral-500">{{ t('nonprofitTaxJ6.factHints.' + field.key) }}</p>
   </div>
 
   <slot />

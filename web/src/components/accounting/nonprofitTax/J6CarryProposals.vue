@@ -15,7 +15,9 @@ import { j6FieldLabel } from '@/utils/nonprofitTaxRestore'
  * zobrazené návrhy po dávkách nejvýše MAX_BATCH (limit serveru). Chyby hlásí pracovní plocha.
  */
 const props = defineProps<{ supplierId: number; periodId: number; draft: J6Draft; count: number; disabled: boolean; disabledReason?: string }>()
-const emit = defineEmits<{ resolved: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [busy: boolean] }>()
+const emit = defineEmits<{ resolved: [envelope: J6DraftEnvelope]; failed: [error: unknown]; busy: [busy: boolean]
+  /** Běží zápis návrhů: plocha zatím nenačte přehled, odpojený seznam by výsledek ani chybu nepředal. */
+  writing: [value: boolean] }>()
 const { t, te, locale } = useI18n()
 const toast = useToast()
 const MAX_BATCH = 500
@@ -26,6 +28,12 @@ const loading = ref(false)
 /** Návrhy čekající na potvrzení v dialogu (použít, nebo zahodit). */
 const pending = ref<{ apply: J6Proposal[]; dismiss: J6Proposal[] } | null>(null)
 let ticket = 0
+let writing = false
+function setWriting(value: boolean) {
+  if (writing === value) return
+  writing = value
+  emit('writing', value)
+}
 
 const applicableRows = computed(() => rows.value.filter(applicable).slice(0, MAX_BATCH))
 const shownBatch = computed(() => rows.value.slice(0, MAX_BATCH))
@@ -37,6 +45,7 @@ onMounted(() => { void load() })
 onBeforeUnmount(() => {
   ++ticket
   if (loading.value) emit('busy', false)
+  setWriting(false)
 })
 
 function money(cents: number | null | undefined): string {
@@ -84,14 +93,17 @@ async function confirmResolve() {
   if (!plan || props.disabled || loading.value) return
   const current = ++ticket
   loading.value = true
+  setWriting(true)
   try {
     const envelope = await nonprofitTaxJ6Api.resolveProposals(props.supplierId, props.periodId, props.draft.id,
       { expected_revision: props.draft.revision_no, apply: plan.apply.map(identity), dismiss: plan.dismiss.map(identity) })
+    setWriting(false)
     if (current !== ticket) return
     const count = plan.apply.length || plan.dismiss.length
     toast.success(t(plan.apply.length ? 'nonprofitTaxJ6.proposals.applied' : 'nonprofitTaxJ6.proposals.dismissed', { count }, count))
     emit('resolved', envelope)
   } catch (value) {
+    setWriting(false)
     if (current === ticket) emit('failed', value)
   } finally {
     if (current === ticket) loading.value = false

@@ -19,8 +19,9 @@ use PDO;
  * daru, roční test činnosti) ověří až náhled.
  *
  * Šablona nenese pole, která se liší řádek od řádku: uznatelnou část určí volba `full` (celá částka řádku) nebo `none`
- * (nula) a šablonu, které schéma rozhodnutí nabídne pole na řádek ({@see PER_ROW_FACTS}), odmítne celou
- * (`nonprofit_tax_group_template_per_row`). Rozhodují pole schématu pro titul a postavení ({@see NonprofitTaxDecisionSchema}),
+ * (nula). Titul, kterému schéma nabídne pole na řádek ({@see PER_ROW_FACTS}), vyžaduje volbu, co řádky skupiny jsou
+ * ({@see INTEREST}): hrubý úrok, nebo sražená daň; částky pak doplní služba podle řádku. Bez volby (čistý úrok v jedné
+ * částce) se šablona odmítne celá (`nonprofit_tax_group_template_per_row`). Rozhodují pole schématu pro titul a postavení ({@see NonprofitTaxDecisionSchema}),
  * ne seznam účtů. Ověřené rozhodnutí vrací služba po řádcích; klient zapíše právě je.
  */
 final readonly class J6GroupTemplateCheck
@@ -37,6 +38,12 @@ final readonly class J6GroupTemplateCheck
      * skupiny ({@see J6SourceGroupKey::ROW_ONLY_BRANCHES}).
      */
     public const array PER_ROW_FACTS = ['gross_interest_cents', 'withholding_cents'];
+
+    /**
+     * Úrok a daň na samostatných řádcích: `gross` = hrubý úrok (sražená daň 0), `withheld` = sražená daň (hrubý úrok 0).
+     * Volí uživatel pro vybrané řádky. Ze znaménka řádku volbu odvodit nejde: záporný řádek může být daň i storno úroku.
+     */
+    public const array INTEREST = ['gross', 'withheld'];
 
     /** Volby uznatelné části nákladu: celá částka řádku, nebo nula. */
     public const array DEDUCTIBLE = ['full', 'none'];
@@ -62,9 +69,11 @@ final readonly class J6GroupTemplateCheck
      * @param array<string,mixed> $template rozhodnutí bez uznatelné části
      * @param list<string> $sourceIds řádky skupiny, nerozhodnuté a bez výjimky
      * @return array{checked:int, refused:int, errors:list<array{source_id:string, code:string, field:?string, message:string}>,
-     *     decisions:list<array{source_id:string, payload:array<string,mixed>}>}
+     *     decisions:list<array{source_id:string, payload:array<string,mixed>}>, opposite_sign:list<string>} `opposite_sign` =
+     *     přijaté řádky se znaménkem opačným k volbě `$interest` (záporný úrok, kladná daň): storno, nebo řádek druhé volby
      */
-    public function check(J6DraftContext $context, array $draft, callable $chunk, array $key, array $template, ?string $deductible, array $sourceIds): array
+    public function check(J6DraftContext $context, array $draft, callable $chunk, array $key, array $template, ?string $deductible, array $sourceIds,
+        ?string $interest = null): array
     {
         if (in_array($key['branch'], J6SourceGroupKey::ROW_ONLY_BRANCHES, true)) {
             throw new NonprofitTaxAssessmentException('nonprofit_tax_group_template_per_row', 'Řádky této skupiny se rozhodují jednotlivě.', 422);
@@ -74,11 +83,12 @@ final readonly class J6GroupTemplateCheck
         if ($expense ? !in_array($deductible, self::DEDUCTIBLE, true) : $deductible !== null) {
             throw new \InvalidArgumentException('Deductible choice does not match the group.');
         }
+        if ($interest !== null && !in_array($interest, self::INTEREST, true)) throw new \InvalidArgumentException('Interest choice is invalid.');
         $lines = self::lines($sourceIds);
         $template = NonprofitTaxDecisionFields::normalize($template);
         // Postavení konceptu ověřilo jeho založení (J6AssessmentDraftService::capture), jako u náhledu se tu jen čte.
         $posture = J6DraftRestorePlanner::posture(is_array($draft['header'] ?? null) ? $draft['header'] : []);
-        self::rejectPerRowFields($expense ? 'expense' : $key['branch'], $template, $posture);
+        self::assertPerRowFields($expense ? 'expense' : $key['branch'], $template, $posture, $interest);
 
         $rows = $this->rows($context, $draft, $chunk, $lines, $key);
         // Doložení druhu činnosti z konceptu jako v náhledu (J6WorkingStore::activity); všechny řádky skupiny mají týž druh.
@@ -88,46 +98,59 @@ final readonly class J6GroupTemplateCheck
         $activity = static fn (string $kind): ?array => $declared;
 
         $refused = 0;
-        $errors = $decisions = [];
+        $errors = $decisions = $opposite = [];
         foreach ($sourceIds as $sourceId) {
             $row = $rows[$sourceId];
             $payload = $template;
             // Uznatelná část: celá částka řádku se znaménkem řádku (jako zdrojová částka ve výpočtu), nebo nula.
             if ($expense) $payload['deductible_cents'] = $deductible === 'full' ? $row['amount_cents'] : 0;
+            // Úrok nebo daň celou částkou řádku: storno úroku má hrubý úrok záporný, storno daně zápornou sraženou daň.
+            if ($interest !== null) {
+                $payload['facts']['gross_interest_cents'] = $interest === 'gross' ? $row['amount_cents'] : 0;
+                $payload['facts']['withholding_cents'] = $interest === 'withheld' ? -$row['amount_cents'] : 0;
+            }
             try {
                 J6AuthoritativeCalculator::classifyRow($row, $payload, $posture['profile'], $posture['manual'], $posture['asserted'], $activity);
                 $decisions[] = ['source_id' => $sourceId, 'payload' => $payload];
+                if ($interest !== null && ($interest === 'gross' ? $row['amount_cents'] < 0 : $row['amount_cents'] > 0)) $opposite[] = $sourceId;
             } catch (NonprofitTaxAssessmentException $error) {
                 $refused++;
                 if (count($errors) < self::MAX_ERRORS) $errors[] = ['source_id' => $sourceId, 'code' => $error->errorCode,
                     'field' => $error->field, 'message' => $error->getMessage()];
             }
         }
-        return ['checked' => count($sourceIds), 'refused' => $refused, 'errors' => $errors, 'decisions' => $decisions];
+        return ['checked' => count($sourceIds), 'refused' => $refused, 'errors' => $errors, 'decisions' => $decisions,
+            'opposite_sign' => $opposite];
     }
 
     /**
      * Šablona, které schéma pro titul a postavení nabídne pole na řádek (bez podmínky nebo s podmínkou splněnou hodnotami
-     * šablony), se skupinově zapsat nedá. Titul mimo schéma odmítnou pravidla u každého řádku.
+     * šablony), jde skupinově zapsat jen s volbou `$interest`; samotné hodnoty šablona nenese nikdy. Volba u šablony bez
+     * pole na řádek je chyba požadavku. Titul mimo schéma odmítnou pravidla u každého řádku.
      *
      * @param array{profile:string, manual:bool, asserted:string} $posture
      */
-    private static function rejectPerRowFields(string $kind, array $template, array $posture): void
+    private static function assertPerRowFields(string $kind, array $template, array $posture, ?string $interest): void
     {
         $schema = NonprofitTaxDecisionSchema::forPosture($posture['profile'], $posture['manual'], $posture['asserted'])[$kind] ?? null;
         $title = $template['title'] ?? null;
         $fields = is_array($schema) && is_string($title) ? ((array) $schema['title_fields'])[$title] ?? null : null;
-        if ($fields === null) return;
         $facts = is_array($template['facts'] ?? null) ? $template['facts'] : [];
-        foreach ($fields['facts'] as $fact) {
+        $offered = false;
+        foreach ($fields['facts'] ?? [] as $fact) {
             if (!in_array($fact['key'], self::PER_ROW_FACTS, true)) continue;
             // Údaj na řádek nepatří do šablony ani mimo podmínku: zapsal by se do všech řádků skupiny a pravidla by ho četla,
             // jakmile by se podmínka u jednoho řádku splnila.
-            if (array_key_exists($fact['key'], $facts) || self::offered($fact, $template)) {
-                throw new NonprofitTaxAssessmentException('nonprofit_tax_group_template_per_row', 'Šablona vyžaduje údaj, který patří jednomu řádku. Rozhodněte tyto řádky jednotlivě.',
+            $asked = self::offered($fact, $template);
+            $offered = $offered || $asked;
+            if (array_key_exists($fact['key'], $facts) || ($asked && $interest === null)) {
+                throw new NonprofitTaxAssessmentException('nonprofit_tax_group_template_per_row', array_key_exists($fact['key'], $facts)
+                    ? 'Šablona vyžaduje údaj, který patří jednomu řádku. Rozhodněte tyto řádky jednotlivě.'
+                    : 'Titul vyžaduje hrubý úrok a sraženou daň. Zvolte, zda jsou řádky hrubý úrok, nebo sražená daň; čistý úrok rozhodněte po řádcích.',
                     422, 'facts.' . $fact['key']);
             }
         }
+        if ($interest !== null && !$offered) throw new \InvalidArgumentException('Interest choice does not match the template.');
     }
 
     /** Schéma pole k hodnotám šablony nabízí: splněné `requires` a u pole s `when` aspoň jedna alternativa. */

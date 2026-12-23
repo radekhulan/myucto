@@ -18,9 +18,12 @@ export const methodLabel = (t: Translate, te: Exists, code: string | null | unde
 export function factFieldLabel(t: Translate, te: Exists, key: string): string {
   return te('nonprofitTax.facts.' + key) ? t('nonprofitTax.facts.' + key) : te('nonprofitTaxJ6.factFields.' + key) ? t('nonprofitTaxJ6.factFields.' + key) : key
 }
+/** Pole chyby řádku, jehož druh činnosti nemá v konceptu doložení: náprava je v záložce Činnosti, ne v rozhodnutí. */
+export const ACTIVITY_KIND_FIELD = 'activity_kind_id'
 const DECISION_FIELD_KEYS: Record<string, string> = {
   title: 'nonprofitTaxJ6.titleField', evidence: 'nonprofitTaxJ6.evidence', legal_basis: 'nonprofitTaxJ6.legalBasis', cohort: 'nonprofitTaxJ6.cohort',
   deductible_cents: 'nonprofitTaxJ6.deductibleBeforeFunding', final_regime: 'nonprofitTaxJ6.regime', final_method: 'nonprofitTaxJ6.finalMethod',
+  [ACTIVITY_KIND_FIELD]: 'nonprofitTaxJ6.activityKind',
 }
 /** Popisek pole rozhodnutí podle cesty z chyby serveru (`error.field`, např. `facts.claim_exemption`); null = bez pole. */
 export function decisionFieldLabel(t: Translate, te: Exists, path: string | null | undefined): string {

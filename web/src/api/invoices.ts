@@ -652,6 +652,7 @@ export interface Invoice {
   advance_paid_amount: number
   discount_percent: number
   payment_method: PaymentMethod
+  payment_gateway_name?: string | null
   rounding_mode?: InvoiceRoundingMode
   /** Pozastávka: null = bez pozastávky. */
   retention_mode?: RetentionMode | null
@@ -866,6 +867,7 @@ export interface InvoiceListItem {
   retention_state?: RetentionState | null
   status: InvoiceStatus
   payment_method: PaymentMethod
+  payment_gateway_name?: string | null
   /** Kurz CZK / 1 jednotka měny dokladu; null u CZK dokladů. */
   exchange_rate?: number | null
   sent_at: string | null

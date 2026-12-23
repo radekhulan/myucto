@@ -1302,7 +1302,7 @@ final class ClosingService
         }
         $otherItems = (new OtherItemForeignBalance($this->db))->closingPositions($supplierId, $period, false);
         $preview = $this->fx->preview($supplierId, $period, $bankRows, false, $otherItems);
-        $preview['proposals'] = $this->closing->bankProposals($supplierId, (string) $period['ends_on']);
+        $preview['proposals'] = $this->closing->bankProposals($supplierId, (string) $period['ends_on'], $preview['bank']['review']);
         return $preview;
     }
 

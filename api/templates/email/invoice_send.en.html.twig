@@ -54,6 +54,7 @@
   <tr>
     <td style="padding:14px 18px;background:#E8F5E9;border-left:3px solid #2E7D32;border-radius:4px;font-size:14px;color:#1B5E20;">
       {% if payment_method == 'cash' %}{% if is_paid %}Paid out in cash.{% else %}We will pay the amount out to you in cash.{% endif %}
+      {% elseif payment_method == 'card_online' %}Payment gateway{% if payment_gateway_name|default('') %} ({{ payment_gateway_name }}){% endif %}.
       {% elseif is_paid %}The amount has been refunded to you by bank transfer.
       {% else %}We will refund the amount by bank transfer under variable symbol <strong>{{ payment_varsymbol|default(invoice.varsymbol) }}</strong>.
       {% endif %}
@@ -65,14 +66,17 @@
   <tr>
     <td style="padding:14px 18px;background:#E8F5E9;border-left:3px solid #2E7D32;border-radius:4px;font-size:14px;color:#1B5E20;">
       <strong>This invoice has been paid.</strong>
-      {% if payment_method in ['card', 'card_online'] %} Payment was made by card — please do not pay again.
+      {% if payment_method == 'card_online' %} Payment gateway{% if payment_gateway_name|default('') %} ({{ payment_gateway_name }}){% endif %}. Please do not pay again.
+      {% elseif payment_method == 'card' %} Payment was made by card — please do not pay again.
       {% elseif payment_method == 'cash' %} Payment was made in cash.
       {% else %} Please do not pay again.
       {% endif %}
     </td>
   </tr>
 </table>
-{% elseif payment_method in ['card', 'card_online'] %}
+{% elseif payment_method == 'card_online' %}
+    <p><strong>Payment gateway{% if payment_gateway_name|default('') %} ({{ payment_gateway_name }}){% endif %}</strong></p>
+{% elseif payment_method == 'card' %}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:24px 0 8px;">
   <tr>
     <td style="padding:14px 18px;background:#FFF8E1;border-left:3px solid #E8A547;border-radius:4px;font-size:14px;color:#5D4500;">

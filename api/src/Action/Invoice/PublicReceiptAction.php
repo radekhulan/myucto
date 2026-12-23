@@ -125,6 +125,7 @@ final class PublicReceiptAction
                 'currency_decimals' => $invoice['currency_decimals'] ?? 2,
                 'prices_include_vat' => !empty($invoice['prices_include_vat']),
                 'payment_method' => $invoice['payment_method'] ?? null,
+                'payment_gateway_name' => $invoice['payment_gateway_name'] ?? null,
                 'paid_at' => $invoice['paid_at'] ?? null,
                 'totals' => $invoice['totals'] ?? null,
                 'vat_breakdown' => $isVatPayer ? ($invoice['vat_breakdown'] ?? []) : [],

@@ -9,6 +9,7 @@ use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
 use MyInvoice\Repository\NonprofitTaxSourceRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Accounting\Reports\ReportException;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 
 final class NonprofitDppoDataProvider
@@ -41,10 +42,24 @@ final class NonprofitDppoDataProvider
                 $accountingResult=(int)$assessment['result']['accounting_result_cents'];$ledgerHash=$assessment['input_hash'];
                 if($passed!==null)$passed('sources');
             }else{
-                $snapshot=$this->sources->snapshot($supplier,(int)$period['id'],true,$this->assessmentSource->currentRules($supplier,(int)$period['id']));
+                // Za stránkovaně posouzeným obdobím legacy snímek sestavit nejde: důvod (podklady k opravě, chybějící
+                // nebo starší posouzení) určí společná čtecí cesta výjimkou.
+                if(NonprofitDppoAssessmentSource::pagedHistory($this->db,$supplier,(int)$period['id'],true))$this->assessmentSource->currentView($supplier,(int)$period['id']);
+                $rules=$this->assessmentSource->currentRules($supplier,(int)$period['id']);
+                $snapshot=$this->sources->snapshot($supplier,(int)$period['id'],true,$rules);
+                // Zjištění jen podle dřívějších pravidel revize (alokace zrušená nebo zápis stornovaný v témže období) Zjištění podkladů neukáže:
+                // podle platných pravidel jsou podklady úplné, zastaralo posouzení.
+                $findings=J6SourceRules::withoutUnsupportedFund($snapshot['findings']);
+                $today=$findings!==[]&&$rules!==J6SourceRules::LATEST?$this->sources->snapshot($supplier,(int)$period['id'],true)['findings']:null;
+                $earlierOnly=$today!==null&&J6SourceRules::withoutUnsupportedFund($today)===[];
+                // Podklady k opravě mají přednost: bez ní by nové potvrzení neprošlo.
+                if(($findings!==[]&&!$earlierOnly)||$this->assessmentSource->fundSourcesIncomplete($supplier,(int)$period['id'],$today??$snapshot['findings']))throw NonprofitDppoAssessmentSource::sourcesIncomplete();
                 // Řádky fondu (911) legacy posouzení neumí: potvrzení podle dřívějších pravidel v otevřeném období zastaralo.
-                foreach($snapshot['findings'] as $finding)if(str_starts_with((string)($finding['code']??''),'fund_'))throw new TaxReturnException('nonprofit_dppo_assessment_required','Účetní podklady obsahují řádky fondu (účet 911), které posouzení J6 tohoto období nezná. Potvrďte posouzení J6 období znovu.',422);
-                if($snapshot['findings']!==[])throw new TaxReturnException('nonprofit_dppo_sources_incomplete','Účetní podklady vyžadují úplné průkazné sémantické členění.',422);
+                if(count($snapshot['findings'])!==count($findings)){
+                    if(!$this->assessmentSource->hasConfirmed($supplier,(int)$period['id']))throw NonprofitDppoAssessmentSource::assessmentRequired();
+                    throw new TaxReturnException('nonprofit_dppo_assessment_required','Účetní podklady obsahují řádky fondu (účet 911), které posouzení J6 tohoto období nezná. Potvrďte posouzení J6 období znovu. V uzavřeném období to jde až po jeho otevření; když už otevřít nejde, opravu řeší dodatečné přiznání připravené mimo tento výpočet.',422);
+                }
+                if($earlierOnly)throw new TaxReturnException('nonprofit_dppo_assessment_required','Posouzení J6 tohoto období bylo potvrzeno podle dřívějších pravidel a současným podkladům neodpovídá. Potvrďte posouzení J6 období znovu. V uzavřeném období to jde až po jeho otevření; když už otevřít nejde, opravu řeší dodatečné přiznání připravené mimo tento výpočet.',422);
                 $legal=$snapshot['legal_profile']??null;
                 $accountingResult=$snapshot['accounting_result_cents'];$ledgerHash=NonprofitTaxRules::hash($snapshot['ledger']);
             }

@@ -34,13 +34,29 @@ final class SystemDimensionWritePolicy
         } catch (\MyInvoice\Service\Property\PropertyException $e) { throw new PostingException($e->errorCode, $e->getMessage(), $e->httpStatus, $e->details); }
     }
 
-    public function assertJournal(array $header, array $lines, array $previousLines = []): void
+    /**
+     * Povinné typy, které řádkům chyběly ve výchozím stavu, takže jim smějí chybět dál ({@see assertJournal()}, `$keptEmpty`).
+     * Výchozí stav určuje volající: při uložení dokladu řádky před ním, při vrácení hromadné akce snímek před akcí.
+     * Předat smí jen řádky, na které se výjimka vztahuje; řádek, který ve výchozím stavu není, ji nedostane.
+     *
+     * @param array<int,array<int,mixed>> $baseline řádek => typ => hodnota nebo rozpad ve výchozím stavu
+     * @param array<int,mixed> $types typy, u kterých se výjimka připouští (klíč = id typu)
+     * @return array<int,array<int,true>> řádek => typy
+     */
+    public static function missingInBaseline(array $baseline, array $types): array
+    {
+        $types = array_fill_keys(array_keys($types), true);
+        return array_filter(array_map(static fn (array $had): array => array_diff_key($types, $had), $baseline));
+    }
+
+    /** @param array<int,array<int,true>> $keptEmpty viz {@see missingInBaseline()} */
+    public function assertJournal(array $header, array $lines, array $previousLines = [], array $keptEmpty = []): void
     {
         $context = $header['issuance_posting_batch_context'] ?? null;
         if ($context !== null && !$context instanceof \MyInvoice\Service\Property\Charges\Issuance\IssuancePostingBatchContext) {
             throw new \LogicException('Invalid issuance posting batch capability.');
         }
-        $this->assertJournalCore($header, $lines, $previousLines);
+        $this->assertJournalCore($header, $lines, $previousLines, keptEmpty: $keptEmpty);
         $context?->assertJournalAfterCore($this->db, $header, $lines, $previousLines);
     }
 
@@ -92,7 +108,7 @@ final class SystemDimensionWritePolicy
     public function assertNonprofitCapital(array $header,array $lines,\MyInvoice\Service\Nonprofit\Capital\CapitalJournalProof $proof):void
     {$this->assertJournalCore($header,$lines,[],capital:$proof);}
 
-    private function assertJournalCore(array $header, array $lines, array $previousLines, ?\MyInvoice\Service\Property\Payments\PaymentHistoricalCarrierProof $proof = null, \MyInvoice\Service\Accounting\Closing\ClosingCarryJournalProof|\MyInvoice\Service\Accounting\Conversion\FrameworkConversionJournalProof|null $closingCarry = null, \MyInvoice\Service\Accounting\Closing\ClosingLegal504Proof|\MyInvoice\Service\Accounting\Closing\AssetReserveCorrection504Proof|\MyInvoice\Service\Accounting\Closing\DeferredTax504Proof|null $assetCarry = null, ?\MyInvoice\Service\Accounting\Closing\Fx504JournalProof $fx = null, ?\MyInvoice\Service\Property\Opening\OpeningOwnerProof $opening = null, string $openingPart = 'journal', ?\MyInvoice\Service\Property\Services\Settlement\SettlementHistoricalCarrierProof $settlement = null, ?\MyInvoice\Service\Property\Services\Settlement\ServiceLifecycleProof $lifecycle = null, ?\MyInvoice\Service\Property\Funds\FundingProof $funding = null, ?\MyInvoice\Service\Nonprofit\Capital\CapitalJournalProof $capital = null): void
+    private function assertJournalCore(array $header, array $lines, array $previousLines, ?\MyInvoice\Service\Property\Payments\PaymentHistoricalCarrierProof $proof = null, \MyInvoice\Service\Accounting\Closing\ClosingCarryJournalProof|\MyInvoice\Service\Accounting\Conversion\FrameworkConversionJournalProof|null $closingCarry = null, \MyInvoice\Service\Accounting\Closing\ClosingLegal504Proof|\MyInvoice\Service\Accounting\Closing\AssetReserveCorrection504Proof|\MyInvoice\Service\Accounting\Closing\DeferredTax504Proof|null $assetCarry = null, ?\MyInvoice\Service\Accounting\Closing\Fx504JournalProof $fx = null, ?\MyInvoice\Service\Property\Opening\OpeningOwnerProof $opening = null, string $openingPart = 'journal', ?\MyInvoice\Service\Property\Services\Settlement\SettlementHistoricalCarrierProof $settlement = null, ?\MyInvoice\Service\Property\Services\Settlement\ServiceLifecycleProof $lifecycle = null, ?\MyInvoice\Service\Property\Funds\FundingProof $funding = null, ?\MyInvoice\Service\Nonprofit\Capital\CapitalJournalProof $capital = null, array $keptEmpty = []): void
     {
         if($capital===null)\MyInvoice\Service\Nonprofit\Capital\CapitalUseGuard::assertGenericInsert($header);
         $carried = $capital?->indices($this->db,$header,$lines) ?? $funding?->indices($this->db,$header,$lines) ?? $lifecycle?->indices($this->db,$header,$lines) ?? $settlement?->indices($this->db,$header,$lines) ?? $opening?->indices($this->db,$header,$lines,$openingPart) ?? $assetCarry?->indices($this->db, $header, $lines) ?? $closingCarry?->indices($this->db, $header, $lines) ?? $proof?->indices($this->db, $header, $lines) ?? [];
@@ -175,8 +191,13 @@ final class SystemDimensionWritePolicy
                 (string) ($header['source_type'] ?? 'manual'), $account['account_type'], $rule['enforcement'],
             )));
             $result = DimensionRuleEngine::apply($selected, [$line + ['account_code' => $account['account_code']]], (string) $header['entry_date'], null, false);
-            if ($result['violations'] !== []) {
-                throw new PostingException('dimension_required', $this->requiredMessage($supplierId, $result['violations']), 422, ['violations' => $result['violations']]);
+            $violations = array_values(array_filter($result['violations'], static fn (array $v): bool => !isset($keptEmpty[(int) ($line['id'] ?? 0)][(int) $v['type_id']])));
+            if ($violations !== []) {
+                // Změna dimenzí zaúčtovaného zápisu (živého i zápisu stornovaného páru) jmenuje
+                // zápis, aby uživatel věděl, který brání; nový zápis číslo ještě nemá.
+                $entryId = $previousLines !== [] && isset($header['id']) ? (int) $header['id'] : null;
+                throw new PostingException('dimension_required', $this->requiredMessage($supplierId, $violations, $entryId), 422,
+                    ['violations' => array_map(static fn (array $v): array => $v + ['line_id' => isset($line['id']) ? (int) $line['id'] : null], $violations)]);
             }
         }
     }
@@ -187,7 +208,7 @@ final class SystemDimensionWritePolicy
      *
      * @param list<array{account_code:string, type_id:int}> $violations
      */
-    private function requiredMessage(int $supplierId, array $violations): string
+    private function requiredMessage(int $supplierId, array $violations, ?int $entryId = null): string
     {
         $ids = array_values(array_unique(array_map(static fn (array $v): int => (int) $v['type_id'], $violations)));
         $stmt = $this->db->pdo()->prepare('SELECT id, name FROM dimension_types WHERE supplier_id = ? AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
@@ -198,7 +219,8 @@ final class SystemDimensionWritePolicy
             $parts[] = sprintf('řádek %s nemá dimenzi „%s"', $v['account_code'], (string) ($names[$v['type_id']] ?? ('#' . $v['type_id'])));
         }
         return 'Zápis nelze zaúčtovat bez povinných systémových dimenzí: ' . implode('; ', array_unique($parts))
-            . '. Doplňte dimenzi na doklad nebo zápis, nebo nastavte výchozí hodnotu v pravidle dimenze (Firma → Dimenze → Pravidla).';
+            . '. Doplňte dimenzi na doklad nebo zápis, nebo nastavte výchozí hodnotu v pravidle dimenze (Firma → Dimenze → Pravidla).'
+            . ($entryId === null ? '' : ' Zápis: #' . $entryId);
     }
 
     public function assertAssignments(int $supplierId, array $lines, ?string $date = null, array $previousLines = []): void
@@ -323,6 +345,9 @@ final class SystemDimensionWritePolicy
     /**
      * Přiřazení, která zápis časového rozlišení (odklad a rozpuštění 381/384, drobný majetek 381/501) převzal ze
      * živých výsledkových řádků dokladu ({@see \MyInvoice\Service\Accounting\Closing\AccrualDeferralService::dimensionAllocations()}).
+     * U faktur jsou to hodnoty, které přeúčtování přeneslo z převzatého zápisu ({@see DimensionStamper::carryTakenOver()}):
+     * stačí zaúčtovaný řádek firmy, i stornovaný a na kterémkoli účtu. Klíč z požadavku se u faktur zahazuje
+     * (PostingService::resolveLines()), nastavuje ho jen razítko.
      * Platí jako zachovaná: hodnotu uzavřenou až po zaúčtování dokladu smí odklad nést dál,
      * protože jen zrcadlí řádek, který ji už nese. Uznává se jen u zdrojů uzávěrky, a jen
      * pro dvojici typ–hodnota, kterou některý z uvedených řádků prokazatelně nese
@@ -336,7 +361,10 @@ final class SystemDimensionWritePolicy
      */
     private function carriedAccrualAssignments(array $header, array $lines): array
     {
-        if (!in_array((string) ($header['source_type'] ?? ''), ['deferred_revenue_accrual', 'prepaid_expense_accrual', 'small_asset_accrual'], true)) {
+        // Přeúčtovaná faktura přenáší hodnoty z převzatého zápisu ({@see DimensionStamper}): ten už může být
+        // stornovaný a nese je na kterémkoli účtu.
+        $repost = in_array((string) ($header['source_type'] ?? ''), ['invoice', 'purchase_invoice'], true);
+        if (!$repost && !in_array((string) ($header['source_type'] ?? ''), ['deferred_revenue_accrual', 'prepaid_expense_accrual', 'small_asset_accrual'], true)) {
             return [];
         }
         $ids = [];
@@ -352,6 +380,8 @@ final class SystemDimensionWritePolicy
         $ids = array_values($ids);
         sort($ids, SORT_NUMERIC);
         $live = [];
+        $scope = $repost ? '' : " AND (e.reversed_by IS NULL OR e.source_type = 'other_item')
+                    AND (a.account_code LIKE '5%' OR a.account_code LIKE '6%')";
         foreach (array_chunk($ids, 1000) as $chunk) {
             $marks = implode(',', array_fill(0, count($chunk), '?'));
             $stmt = $this->db->pdo()->prepare(
@@ -360,8 +390,7 @@ final class SystemDimensionWritePolicy
                    JOIN journal_entries e    ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
                    JOIN chart_of_accounts a  ON a.id = l.account_id
                   WHERE l.supplier_id = ? AND l.id IN ({$marks})
-                    AND e.posted_at IS NOT NULL AND (e.reversed_by IS NULL OR e.source_type = 'other_item')
-                    AND (a.account_code LIKE '5%' OR a.account_code LIKE '6%')
+                    AND e.posted_at IS NOT NULL{$scope}
                   ORDER BY l.id
                   LOCK IN SHARE MODE"
             );

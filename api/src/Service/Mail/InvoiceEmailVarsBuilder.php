@@ -69,6 +69,7 @@ final class InvoiceEmailVarsBuilder
             'is_test'        => false,
             'is_paid'        => $isPaid,
             'payment_method' => (string) ($invoice['payment_method'] ?? 'bank_transfer'),
+            'payment_gateway_name' => \MyInvoice\Support\PaymentMethods::gatewayName($invoice),
         ];
     }
 
@@ -142,6 +143,7 @@ final class InvoiceEmailVarsBuilder
             'supplier'       => $this->loadSupplierFooter($invoice),
             'is_paid'        => $isPaid,
             'payment_method' => (string) ($invoice['payment_method'] ?? 'bank_transfer'),
+            'payment_gateway_name' => \MyInvoice\Support\PaymentMethods::gatewayName($invoice),
             // Vyúčtování s výsledkem k vyplacení: šablona místo „K úhradě" tiskne
             // „K vrácení" s kladnou částkou (stejné pravidlo jako PDF).
             'refund_amount'  => InvoicePdfRenderer::refundInvoiceAmount($invoice),

@@ -38,7 +38,9 @@ Kapitolu otevřete, když:
   oprávněním automaticky nedisponují.
 - **Internet.** Instalace musí být online, aby mohla ověřit licenci na
   myucto.cz.
-- **Platební karta** pro předplatné a pro změny rozsahu za běhu.
+- **Platba.** Měsíční předplatné se platí kartou. Roční předplatné lze
+  zaplatit také jednorázově převodem nebo QR kódem přes GoPay. Kartou můžete
+  uhradit i změny rozsahu za běhu.
 - **Záloha před zrušením hostingu.** U spravovaného hostingu si před zrušením
   prodlužování stáhněte `Systém → Kompletní export dat`.
 
@@ -61,7 +63,8 @@ Správa licence je v menu `Systém` rozdělená do tří položek:
    - **počet uživatelů**,
    - volitelně **Mzdy**, mzdové pásmo a počet mzdových uživatelů,
    - **období**: měsíční, nebo roční.
-3. Zaplaťte první platbu.
+3. Zaplaťte první platbu. U roční objednávky můžete zvolit **Převodem nebo QR
+   přes GoPay na jeden rok**.
 4. Web vás vrátí přímo do aplikace. Ta bezpečně vyzvedne nový klíč a licenci
    sama aktivuje.
 
@@ -74,6 +77,12 @@ ukazuje stav **Aktivní**. Potvrzení a licenční klíč zároveň přijdou e-m
 
 Když se automatický návrat nepodaří, aplikace to oznámí a klíč z e-mailu
 aktivujete ručně podle [§ 104.4](#1044-krok-za-krokem-aktivace-licencnim-klicem).
+
+Po potvrzení úhrady převodem nebo QR kódem přes GoPay uvidíte v aplikaci v
+**Systém → Zakoupení** a na webu v **Moje předplatné** údaj **Jednorázové roční
+předplatné** a datum platnosti. Před koncem období vám přijde připomínka.
+Další rok můžete zaplatit tlačítkem **Zaplatit další rok**, jakmile se zobrazí,
+nebo odkazem z připomínky. V bráně GoPay znovu můžete zvolit převod nebo QR kód.
 
 ## 104.4 Krok za krokem: aktivace licenčním klíčem
 
@@ -170,6 +179,9 @@ Licenci lze přesunout nejvýše dvakrát za 30 dní.
 > myucto.cz).
 
 ## 104.8 Krok za krokem: zrušení automatického prodlužování
+
+Tento postup platí pro předplatné s automatickou obnovou z karty. Jednorázové
+roční předplatné po zaplaceném období samo doběhne.
 
 1. Otevřete `Systém → Zakoupení` a najděte sekci **Automatické prodlužování**.
    Vidíte v ní, zda se licence prodlužuje sama a kdy je **Další platba**.

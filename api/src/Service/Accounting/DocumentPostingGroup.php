@@ -167,6 +167,23 @@ final class DocumentPostingGroup
                  WHERE dpo.supplier_id = {$supplierId} AND dpo.doc_type = '{$docType}' AND dpm.source_id IS NULL{$lock})";
     }
 
+    /**
+     * Zápisy zdroje jakéhokoli typu: `entry_id`, `doc_id`. Faktury včetně vlastněných zápisů
+     * skupiny ({@see entriesSql()}), ostatní zdroje (banka, pokladna, majetek…) skupinu nemají.
+     */
+    public static function sourceEntriesSql(string $sourceType, int $supplierId): string
+    {
+        if (in_array($sourceType, ['invoice', 'purchase_invoice'], true)) {
+            return self::entriesSql($sourceType, $supplierId);
+        }
+        if (preg_match('/^[a-z_]+$/D', $sourceType) !== 1) {
+            throw new \InvalidArgumentException('Neplatný zdroj účetního zápisu.');
+        }
+        return "SELECT dpe.id AS entry_id, dpe.source_id AS doc_id
+                  FROM journal_entries dpe FORCE INDEX (idx_je_supplier_source)
+                 WHERE dpe.supplier_id = {$supplierId} AND dpe.source_type = '{$sourceType}' AND dpe.source_id IS NOT NULL";
+    }
+
     private static function directDocumentKeySql(string $alias): string
     {
         // Historické vlastnictví přežívá smazání dokladu. Smír pak musí nabídnout
@@ -297,6 +314,40 @@ final class DocumentPostingGroup
         $owned->execute([$supplierId, $docType, ...$docIds]);
         foreach ($owned->fetchAll(PDO::FETCH_ASSOC) as $entry) $result[(int) $entry['posting_doc_id']][(int) $entry['id']] = $entry;
         return array_map(array_values(...), $result);
+    }
+
+    /**
+     * Zápisy jednoho zdroje podle id, včetně stornovaných originálů a konceptů: přímý zápis
+     * a u faktur i zápisy, které doklad vlastní ve skupině zaúčtování. Jediné místo, odkud se
+     * dimenze a zámky ptají „které zápisy patří dokladu". Zápis má jediného vlastníka
+     * (uq_jdp_entry), takže dokladu patří všechny jeho řádky.
+     *
+     * `owned` = zápis bez vlastního zdroje, drží ho jen vazba skupiny. `taken_over` = zápis má vazbu
+     * převzatého zaúčtování (i přímý člen): řádky si nesou dimenze z původního programu.
+     *
+     * @return array<int,array{owned:bool, taken_over:bool}>
+     */
+    public function sourceEntries(int $supplierId, string $sourceType, int $sourceId, bool $lock = false, bool $liveOnly = false): array
+    {
+        $pdo = $this->db->pdo();
+        if ($lock && !$pdo->inTransaction()) throw new \LogicException('Zamčení zápisů dokladu vyžaduje transakci.');
+        $suffix = $lock ? ' FOR UPDATE' : '';
+        $live = $liveOnly ? ' AND e.reversed_by IS NULL' : '';
+        $direct = $pdo->prepare("SELECT e.id FROM journal_entries e FORCE INDEX (idx_je_supplier_source)
+            WHERE e.supplier_id = ? AND e.source_type = ? AND e.source_id = ?{$live}{$suffix}");
+        $direct->execute([$supplierId, $sourceType, $sourceId]);
+        $out = array_fill_keys(array_map('intval', $direct->fetchAll(PDO::FETCH_COLUMN)), ['owned' => false, 'taken_over' => false]);
+        if (in_array($sourceType, ['invoice', 'purchase_invoice'], true)) {
+            $owned = $pdo->prepare("SELECT e.id FROM journal_document_postings jdp FORCE INDEX (uq_jdp_doc_entry)
+                JOIN journal_entries e ON e.supplier_id = jdp.supplier_id AND e.id = jdp.entry_id
+                WHERE jdp.supplier_id = ? AND jdp.doc_type = ? AND jdp.doc_id = ?{$live}{$suffix}");
+            $owned->execute([$supplierId, $sourceType, $sourceId]);
+            foreach (array_map('intval', $owned->fetchAll(PDO::FETCH_COLUMN)) as $id) {
+                $out[$id] = ['owned' => !isset($out[$id]), 'taken_over' => true];
+            }
+        }
+        ksort($out);
+        return $out;
     }
 
     /**

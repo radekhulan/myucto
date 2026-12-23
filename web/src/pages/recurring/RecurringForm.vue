@@ -7,6 +7,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { recurringApi, type RecurringTemplate, type RecurringTemplatePayload, type Frequency, type OssRateType, type OssSupplyType } from '@/api/recurring'
 import type { PaymentMethod } from '@/api/invoices'
+import { invoicePaymentMethodLabel } from '@/utils/invoicePaymentMethod'
 import { apiErrorMessage } from '@/api/errors'
 import { clientsApi, type Client, type ViesLookupResult } from '@/api/clients'
 import { projectsApi, type Project } from '@/api/projects'
@@ -798,8 +799,7 @@ onMounted(async () => {
         form.value.invoice_type = inv.invoice_type === 'proforma' ? 'proforma' : 'invoice'
         form.value.currency_id = inv.currency_id
         form.value.language = inv.language
-        // Šablona nezná `card_online`, nejbližší je karta.
-        form.value.payment_method = inv.payment_method === 'card_online' ? 'card' : (inv.payment_method ?? 'bank_transfer')
+        form.value.payment_method = inv.payment_method ?? 'bank_transfer'
         form.value.reverse_charge = inv.reverse_charge
         form.value.prices_include_vat = (inv as { prices_include_vat?: boolean }).prices_include_vat ?? false
         form.value.discount_percent = inv.discount_percent ?? 0
@@ -1229,6 +1229,7 @@ async function submit() {
             <select v-model="form.payment_method" class="w-full h-10 px-3 border border-neutral-300 rounded-md bg-surface">
               <option value="bank_transfer">{{ t('payment_method.bank_transfer') }}</option>
               <option value="card">{{ t('payment_method.card') }}</option>
+              <option value="card_online">{{ invoicePaymentMethodLabel(t, 'card_online', supplierStore.currentSupplier?.payment_gateway_name) }}</option>
               <option value="cash">{{ t('payment_method.cash') }}</option>
               <option value="other">{{ t('payment_method.other') }}</option>
             </select>

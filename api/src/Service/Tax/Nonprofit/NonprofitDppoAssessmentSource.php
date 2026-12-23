@@ -6,10 +6,12 @@ namespace MyInvoice\Service\Tax\Nonprofit;
 
 use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
 use MyInvoice\Repository\NonprofitTaxPagedAssessmentRepository;
+use MyInvoice\Repository\NonprofitTaxSourceRepository;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6AssessmentGraphReceipt;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6HistoricProviderFactory;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReadMode;
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
 
 /**
@@ -31,6 +33,7 @@ final readonly class NonprofitDppoAssessmentSource
         private J6CurrentProviderFactory $current,
         private J6HistoricProviderFactory $historic,
         private \MyInvoice\Infrastructure\Database\Connection $db,
+        private NonprofitTaxSourceRepository $sources,
     ) {}
 
     /**
@@ -51,26 +54,63 @@ final readonly class NonprofitDppoAssessmentSource
         return $assessment !== null && $assessment['status'] === 'confirmed';
     }
 
+    /** Má období potvrzené posouzení (bez ohledu na aktuálnost)? */
+    public function hasConfirmed(int $supplierId, int $periodId): bool
+    {
+        return self::confirmed($this->legacy->latest($supplierId, $periodId, true));
+    }
+
     /** Období bez potvrzeného posouzení J6; sdílí ho výpočet i připravenost DPPO. */
     public static function assessmentRequired(): TaxReturnException
     {
         return new TaxReturnException('nonprofit_dppo_assessment_required', 'DPPO 504 vyžaduje aktuální potvrzené posouzení J6.', 422);
     }
 
+    /** Podklady období mají zjištění, které je třeba opravit; ukáže je Zjištění podkladů. */
+    public static function sourcesIncomplete(): TaxReturnException
+    {
+        return new TaxReturnException('nonprofit_dppo_sources_incomplete', NonprofitTaxAssessmentException::MSG_SOURCES_INCOMPLETE, 422);
+    }
+
+    /** Mají podklady s řádky fondu zjištění k opravě ({@see J6CurrentProviderFactory::fundSourcesIncomplete()})? */
+    public function fundSourcesIncomplete(int $supplierId, int $periodId, array $legacyFindings): bool
+    {
+        return $this->current->fundSourcesIncomplete($supplierId, $periodId, $legacyFindings, true);
+    }
+
     /**
      * Aktuální potvrzené posouzení období ve tvaru legacy (result.rows, snapshot.legal_profile),
      * ověřené proti dnešním účetním podkladům. Používá DPPO i použití daňové úspory.
+     * Podklady se zjištěním k opravě hlásí zvlášť, i když posouzení chybí: potvrzení by s nimi neprošlo.
      */
     public function currentView(int $supplierId, int $periodId): array
     {
         $assessment = $this->legacy->latest($supplierId, $periodId, true);
-        if (!self::confirmed($assessment)) throw self::assessmentRequired();
+        if (!self::confirmed($assessment)) {
+            throw $this->current->hasFindings($supplierId, $periodId, true) ? self::sourcesIncomplete() : self::assessmentRequired();
+        }
         if (!self::pagedOnly($assessment)) {
-            $this->fundingCapacity->assertCurrentReceipt($supplierId, $assessment);
+            try {
+                $this->fundingCapacity->assertCurrentReceipt($supplierId, $assessment);
+            } catch (NonprofitTaxAssessmentException $e) {
+                if (!in_array($e->errorCode, ['nonprofit_tax_funding_changed', 'nonprofit_tax_paged_history_required'], true)) throw $e;
+                // Legacy snímek za stránkovaně posouzeným obdobím nejde sestavit, revize aktuální být nemůže (stejně
+                // NonprofitTaxAssessmentGuard): o zjištěních rozhodnou stránkované podklady.
+                if (self::pagedHistory($this->db, $supplierId, $periodId, true)) {
+                    $incomplete = $this->current->hasFindings($supplierId, $periodId, true);
+                } else {
+                    $findings = $this->sources->snapshot($supplierId, $periodId, true)['findings'];
+                    $incomplete = J6SourceRules::withoutUnsupportedFund($findings) !== [] || $this->fundSourcesIncomplete($supplierId, $periodId, $findings);
+                }
+                if ($incomplete) throw self::sourcesIncomplete();
+                self::stale();
+            }
             return $assessment;
         }
         [$row, $receipt] = $this->pagedRow($supplierId, $assessment['id']);
-        $fingerprint = $this->current->revisionFingerprint($assessment, true);
+        $rules = $this->current->rules($assessment, true);
+        $fingerprint = $this->current->fingerprint($supplierId, $periodId, true, rules: $rules);
+        if ($this->current->sourcesIncomplete($supplierId, $periodId, $fingerprint, $rules, $receipt->snapshotInputHash, true)) throw self::sourcesIncomplete();
         if ($fingerprint->findingCount !== 0 || !hash_equals($fingerprint->inputHash, $receipt->snapshotInputHash)) self::stale();
         return $this->pagedView($row, $receipt);
     }
@@ -187,6 +227,6 @@ final readonly class NonprofitDppoAssessmentSource
     private static function stale(): never
     {
         throw new TaxReturnException('nonprofit_dppo_j6_receipt_invalid',
-            'Potvrzené posouzení J6 neodpovídá aktuálním účetním podkladům. Potvrďte posouzení znovu.', 409);
+            'Potvrzené posouzení J6 neodpovídá aktuálním účetním podkladům nebo právnímu profilu období. Potvrďte posouzení znovu. V uzavřeném období to jde až po jeho otevření; když už otevřít nejde, opravu řeší dodatečné přiznání připravené mimo tento výpočet.', 409);
     }
 }

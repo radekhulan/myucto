@@ -293,6 +293,31 @@ final class LicenseRenewTest extends TestCase
         $this->service->renewScheduled();
     }
 
+    public function testOneTimeAnnualSubscriptionSurvivesRenewalAndStatusSerialization(): void
+    {
+        $this->prime(null);
+        $subscription = [
+            'state'           => 'cancelled',
+            'period'          => 'year',
+            'auto_renew'      => false,
+            'one_time_annual' => true,
+            'cancelled_at'    => null,
+            'valid_until'     => strtotime('2027-12-22 12:00:00'),
+            'resumable'       => false,
+            'phase'           => 'active',
+        ];
+        $this->client->expects($this->once())->method('renew')->willReturn([
+            'ok'           => true,
+            'token'        => $this->token(['nonce' => 'renewed-annual-period']),
+            'subscription' => $subscription,
+        ]);
+
+        self::assertTrue($this->service->renewIfDue());
+
+        self::assertSame($subscription, json_decode((string) $this->row()['subscription_info'], true));
+        self::assertSame($subscription, $this->service->current()->toArray('')['subscription']);
+    }
+
     public function testNetworkErrorMarksCheckFailedButKeepsValidTokenActive(): void
     {
         $this->prime(null);

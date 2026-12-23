@@ -74,10 +74,16 @@ final class SettingsBlankFieldsAndCurrencyTest extends TestCase
         }
     }
 
-    public function testPohodaOnlineCardCodeIsValidatedBeforeUpdatingSettings(): void
+    public static function gatewaySettings(): iterable
     {
-        $key = 'pohoda_card_online_code';
-        $limit = str_repeat('ř', 32);
+        yield ['pohoda_card_online_code', 32];
+        yield ['payment_gateway_name', 80];
+    }
+
+    #[DataProvider('gatewaySettings')]
+    public function testGatewaySettingIsValidatedBeforeUpdatingSettings(string $key, int $length): void
+    {
+        $limit = str_repeat('ř', $length);
         self::assertSame(200, $this->saveSupplier([$key => $limit])->getStatusCode());
         self::assertSame($limit, $this->supplierRow()[$key]);
         foreach ([$limit . 'x', ['code'], 123, "x\x01y", "x\0"] as $invalid) {
@@ -379,7 +385,7 @@ final class SettingsBlankFieldsAndCurrencyTest extends TestCase
         $stmt = $this->db->pdo()->prepare(
             'SELECT display_name, default_hourly_rate, country_id, default_currency_id, default_vat_rate_id,
                     default_payment_due_days, reminder_days_after_due, fiscal_year_start_month,
-                    oss_valid_from, tax_entity_status_date, pohoda_card_online_code
+                    oss_valid_from, tax_entity_status_date, pohoda_card_online_code, payment_gateway_name
                FROM supplier WHERE id = ?'
         );
         $stmt->execute([$this->supplierId]);

@@ -71,7 +71,7 @@ describe('public invoice paid state', () => {
 describe('public invoice payment method without bank transfer', () => {
   it.each([
     { method: 'direct_debit', language: 'cs', label: 'Úhrada inkasem.' },
-    { method: 'card_online', language: 'cs', label: 'Úhrada platební kartou' },
+    { method: 'card', language: 'cs', label: 'Úhrada platební kartou' },
     { method: 'cash_on_delivery', language: 'cs', label: 'Úhrada na dobírku.' },
     { method: 'offset', language: 'cs', label: 'Úhrada zápočtem.' },
     { method: 'offset', language: 'en', label: 'Payment by offset.' },
@@ -98,6 +98,39 @@ describe('public invoice payment method without bank transfer', () => {
   })
 })
 
+
+describe('public invoice payment gateway', () => {
+  it.each([
+    { type: 'invoice', language: 'cs', paid: false, name: null, label: 'Platební brána' },
+    { type: 'invoice', language: 'en', paid: false, name: 'GoPay', label: 'Payment gateway (GoPay)' },
+    { type: 'invoice', language: 'cs', paid: true, name: 'Stripe', label: 'Platební brána (Stripe)' },
+    { type: 'credit_note', language: 'cs', paid: false, name: 'Comgate', label: 'Platební brána (Comgate)' },
+  ])('shows $label on a $type, paid=$paid', async ({ type, language, paid, name, label }) => {
+    api.get.mockResolvedValue({
+      invoice: {
+        invoice_type: type, status: paid ? 'paid' : 'issued', language, currency: 'CZK',
+        amount_to_pay: 100, paid_total: paid ? 100 : 0, due_date: '2099-01-01', prices_include_vat: false,
+        payment_method: 'card_online', payment_gateway_name: name,
+        totals: { without_vat: 100, vat: 0, with_vat: 100, amount_to_pay: 100 },
+        vat_breakdown: [], items: [],
+      },
+      supplier: { is_vat_payer: false, payment_gateway_name: 'Current supplier gateway' }, client: null,
+      bank: { account_number: '1000000005', bank_code: '0100' }, qr_data_uri: 'data:image/png;base64,QR',
+      attachments: [], oss_clause: null,
+    })
+    const wrapper = mount(InvoicePublic, { global: { plugins: [createI18n({ legacy: false, locale: 'cs', messages: { cs, en } })] } })
+    await flushPromises()
+    try {
+      expect(wrapper.text()).toContain(label)
+      expect(wrapper.text()).not.toContain('Current supplier gateway')
+      expect(wrapper.text()).not.toContain('1000000005')
+      expect(wrapper.text()).not.toContain('Platba proběhla kartou')
+      expect(wrapper.find('img[alt="QR"]').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
 
 describe('public invoice ISDOC download', () => {
   it.each([

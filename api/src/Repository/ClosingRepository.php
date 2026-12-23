@@ -1275,6 +1275,41 @@ final class ClosingRepository
         return (new FxSettlementEvidenceRepository($this->db, new SaldoRepository($this->db)))->read($supplierId, $item, $asOf, $currentRead);
     }
 
+    public function bankCurrencyReview(int $supplierId, string $asOf): array
+    {
+        [$window, $params] = $this->foreignWindow($supplierId, $asOf, 'e', 'l');
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT a.account_code,
+                    GROUP_CONCAT(DISTINCT COALESCE(t.currency, s.currency, l.currency_code)
+                                 ORDER BY COALESCE(t.currency, s.currency, l.currency_code)) AS currencies,
+                    SUM(CASE WHEN COALESCE(t.currency, s.currency) <> 'CZK'
+                                  AND (NOT (l.currency_code <=> COALESCE(t.currency, s.currency))
+                                       OR l.amount_foreign IS NULL)
+                             THEN 1 ELSE 0 END) AS missing_lines
+               FROM chart_of_accounts a
+               JOIN journal_entry_lines l ON l.account_id = a.id AND l.supplier_id = a.supplier_id
+               JOIN journal_entries e ON e.id = l.entry_id AND e.supplier_id = l.supplier_id
+          LEFT JOIN bank_transactions t ON e.source_type = 'bank' AND t.id = e.source_id
+          LEFT JOIN bank_statements s ON s.id = t.statement_id AND s.supplier_id = e.supplier_id
+              WHERE a.supplier_id = ? AND a.account_code LIKE '221%'
+                AND e.posted_at IS NOT NULL AND e.reversed_by IS NULL AND e.entry_date <= ?{$window}
+                AND (e.source_type <> 'bank' OR s.id IS NOT NULL)
+              GROUP BY a.account_code
+             HAVING COUNT(DISTINCT COALESCE(t.currency, s.currency, l.currency_code)) > 1 OR missing_lines > 0
+              ORDER BY a.account_code"
+        );
+        $stmt->execute([$supplierId, $asOf, ...$params]);
+        $result = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $result[] = [
+                'account_code' => (string) $row['account_code'],
+                'currencies' => explode(',', $row['currencies']),
+                'missing_lines' => (int) $row['missing_lines'],
+            ];
+        }
+        return $result;
+    }
+
     /**
      * Návrh devizových zůstatků pro FX krok banka/pokladna (R10b): per devizový
      * BANKOVNÍ/POKLADNÍ účet (211 valutová pokladna, 221 banka, 261 peníze na
@@ -1305,8 +1340,9 @@ final class ClosingRepository
      * @return list<array{account_code:string, currency_code:string, label:string,
      *                    foreign_balance:float, czk_balance:float}>
      */
-    public function bankProposals(int $supplierId, string $asOf): array
+    public function bankProposals(int $supplierId, string $asOf, ?array $bankReview = null): array
     {
+        $excluded = array_fill_keys(array_column($bankReview ?? $this->bankCurrencyReview($supplierId, $asOf), 'account_code'), true);
         [$window, $windowParams] = $this->foreignWindow($supplierId, $asOf, 'e', 'l');
         [$totalWindow, $totalParams] = $this->foreignWindow($supplierId, $asOf, 'et', 'lt');
         $stmt = $this->db->pdo()->prepare(
@@ -1333,11 +1369,16 @@ final class ClosingRepository
               ORDER BY a.account_code, l.currency_code"
         );
         $stmt->execute([$supplierId, $asOf, ...$windowParams, $supplierId, $asOf, ...$totalParams]);
-        return array_map(static function (array $r): array {
+        $proposals = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            if (isset($excluded[$r['account_code']])) {
+                continue;
+            }
             $r['foreign_balance'] = round((float) $r['foreign_balance'], 2);
             $r['czk_balance'] = round((float) $r['czk_balance'], 2);
-            return $r;
-        }, $stmt->fetchAll(PDO::FETCH_ASSOC));
+            $proposals[] = $r;
+        }
+        return $proposals;
     }
 
     /**

@@ -304,6 +304,13 @@ final class DimensionAccountRouter
         return self::project($lines, $context['type_id'], $context['mask'], $context['accounts'], $context['map'], self::origins($context['accounts'], $singleAnalytics), $old);
     }
 
+    /** Typ dimenze, který k datu určuje účet řádku; null = firma účtotvornou dimenzi s mapou nemá. */
+    public function drivingTypeId(int $supplierId, string $date, bool $currentRead = false): ?int
+    {
+        $context = $this->context($supplierId, $date, $currentRead);
+        return $context === null ? null : (int) $context['type_id'];
+    }
+
     /**
      * Analytika => syntetika pro řádky, které na analytiku poslala mapa nebo přesměr na
      * jedinou analytiku. Přerazítkování podle toho pozná řádky rozdělené při zaúčtování.

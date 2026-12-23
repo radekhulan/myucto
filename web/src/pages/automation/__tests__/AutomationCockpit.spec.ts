@@ -2,15 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { reactive } from 'vue'
 
-const m = vi.hoisted(() => ({ supplier: {} as any, automation: {} as any, route: {} as any, feed: vi.fn(), stats: vi.fn() }))
-vi.mock('@/api/automation', () => ({ automationApi: { feed: m.feed, stats: m.stats } }))
+const m = vi.hoisted(() => ({ supplier: {} as any, automation: {} as any, route: {} as any, feed: vi.fn(), stats: vi.fn(), approve: vi.fn(), success: vi.fn() }))
+vi.mock('@/api/automation', () => ({ automationApi: { feed: m.feed, stats: m.stats, approve: m.approve } }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => m.supplier }))
 vi.mock('@/stores/automation', () => ({ useAutomationStore: () => m.automation }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canWrite: () => false, clearPermissions: vi.fn(), refresh: vi.fn() }) }))
 vi.mock('vue-router', () => ({ useRoute: () => m.route, useRouter: () => ({ replace: vi.fn() }) }))
-vi.mock('vue-i18n', async importOriginal => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ locale: { value: 'cs' }, t: (key: string) => key }) }))
+vi.mock('vue-i18n', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-i18n')>(),
+  useI18n: () => ({ locale: { value: 'cs' }, t: (key: string, params?: { md: string; d: string }) => key === 'automation.undo_toast' ? `${params?.md}/${params?.d}` : key }),
+}))
 vi.mock('@/api/autoPosting', () => ({ autoPostingApi: { getPolicy: async () => ({ rows: [] }) } }))
-vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: m.success, error: vi.fn() }) }))
 vi.mock('@/composables/useHotkey', () => ({ useHotkey: () => {} }))
 import AutomationCockpit from '../AutomationCockpit.vue'
 
@@ -130,4 +133,19 @@ describe('needs input grouped by reason', () => {
     expect(wrapper.get('[data-test="cockpit-filters-toggle"]').attributes('aria-expanded')).toBe('true')
     wrapper.unmount()
   })
+})
+
+it('confirms the accounts posted to the journal after changing the proposed analytic account', async () => {
+  const proposal = { id: 'bank:8', supplier_id: 1, amount: 800, debit_account_code: '336', credit_account_code: '221.100' }
+  const override = { debit_account_code: '336.200', credit_account_code: '221.100' }
+  m.route = reactive({ query: { tab: 'pending' } })
+  m.feed.mockResolvedValue({ items: [proposal], total: 1 })
+  m.approve.mockResolvedValue({ debit_account_codes: ['336.200'], credit_account_codes: ['221.100'], rule_progress: null })
+  const wrapper = shallowMount(AutomationCockpit)
+  await flushPromises()
+  wrapper.findComponent({ name: 'FeedTable' }).vm.$emit('approve', proposal, override)
+  await flushPromises()
+  expect(m.approve).toHaveBeenCalledWith(proposal, override)
+  expect(m.success).toHaveBeenLastCalledWith('336.200/221.100', expect.objectContaining({ handler: expect.any(Function) }))
+  wrapper.unmount()
 })

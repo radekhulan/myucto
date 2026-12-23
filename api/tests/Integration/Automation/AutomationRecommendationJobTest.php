@@ -102,6 +102,40 @@ final class AutomationRecommendationJobTest extends BankPostingTestCase
         self::assertSame(403, $action->start($request->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'client']), new Response())->getStatusCode());
     }
 
+    public function testBankEvaluationCannotUpgradeAnActiveProposalJobToAutomaticPosting(): void
+    {
+        $generator = $this->createMock(AutomationRecommendationService::class);
+        $generator->expects(self::once())->method('snapshotForSupplier')->willReturn(['items' => [], 'coverage' => []]);
+        $launcher = $this->createMock(AutomationRecommendationWorkerLauncher::class);
+        $launcher->expects(self::exactly(2))->method('spawn')->willReturn(true);
+        $service = $this->serviceFor($generator, $launcher);
+        $action = new AutomationRecommendationJobAction($service, $this->container->get(AutomationFeedService::class), $this->container->get(AccountingModeRepository::class));
+        $request = (new ServerRequestFactory())->createServerRequest('POST', '/api/automation/recommendations/job')
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'admin'])
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $this->supplierId)
+            ->withQueryParams(['suppliers' => (string) $this->supplierId]);
+        self::assertSame(422, $action->start($request->withParsedBody(['evaluate_bank' => true, 'auto_post_bank' => 'true']), new Response())->getStatusCode());
+        self::assertSame(422, $action->start($request->withParsedBody(['auto_post_bank' => true]), new Response())->getStatusCode());
+
+        $createProposals = $request->withParsedBody(['evaluate_bank' => true]);
+        $requestAuto = $request->withParsedBody(['evaluate_bank' => true, 'auto_post_bank' => true]);
+        $started = $action->start($createProposals, new Response());
+        self::assertSame(202, $started->getStatusCode());
+        $jobId = json_decode((string) $started->getBody(), true)['job']['id'];
+        $again = $action->start($createProposals, new Response());
+        self::assertSame($jobId, json_decode((string) $again->getBody(), true)['job']['id']);
+        self::assertSame(409, $action->start($requestAuto, new Response())->getStatusCode());
+
+        $service->run($jobId);
+        self::assertSame(202, $action->start($requestAuto, new Response())->getStatusCode());
+        self::assertSame(409, $action->start($createProposals, new Response())->getStatusCode());
+        $status = $action->status($request->withQueryParams(['suppliers' => (string) $this->supplierId, 'job_id' => (string) $jobId]), new Response());
+        $completed = json_decode((string) $status->getBody(), true)['job'];
+        self::assertSame($jobId, $completed['id']);
+        self::assertSame('completed', $completed['status']);
+        self::assertSame(0, $completed['bank_evaluation']['posted']);
+    }
+
     private function serviceFor(AutomationRecommendationService $generator, AutomationRecommendationWorkerLauncher $launcher): AutomationRecommendationJobService
     {
         return new AutomationRecommendationJobService(

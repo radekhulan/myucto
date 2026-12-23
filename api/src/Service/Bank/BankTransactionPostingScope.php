@@ -22,18 +22,36 @@ final class BankTransactionPostingScope
             . self::MIGRATION_REVIEW_REASON . "')";
     }
 
-    public static function existsSql(int|string $supplierId, string $transactionIdSql): string
+    public static function unevaluatedSql(bool $currentRead = false): string
+    {
+        $lock = $currentRead ? ' FOR UPDATE' : '';
+        return "bt.source = 'statement' AND bt.match_status <> 'ignored'
+                AND " . self::noMigrationReviewSql('bt') . "
+                AND NOT " . self::existsSql('bs.supplier_id', 'bt.id', $currentRead) . "
+                AND NOT EXISTS (SELECT 1 FROM bank_posting_suggestions bps
+                                 WHERE bps.supplier_id = bs.supplier_id AND bps.bank_transaction_id = bt.id
+                                   AND bps.status IN ('pending', 'needs_input', 'blocked', 'approved', 'auto_posted'){$lock})
+                AND EXISTS (SELECT 1 FROM accounting_periods ap
+                             WHERE ap.supplier_id = bs.supplier_id AND ap.status = 'open'
+                               AND bt.posted_at BETWEEN ap.starts_on AND ap.ends_on{$lock})
+                AND NOT EXISTS (SELECT 1 FROM accounting_supplier_settings aset
+                                 WHERE aset.supplier_id = bs.supplier_id AND aset.locked_until IS NOT NULL
+                                   AND bt.posted_at <= aset.locked_until{$lock})";
+    }
+
+    public static function existsSql(int|string $supplierId, string $transactionIdSql, bool $currentRead = false): string
     {
         if ((!is_int($supplierId) && !preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*$/D', $supplierId))
             || !preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*$/D', $transactionIdSql)
         ) {
             throw new \InvalidArgumentException('Neplatný alias účetní vazby banky.');
         }
+        $lock = $currentRead ? ' FOR UPDATE' : '';
         return "(EXISTS (
             SELECT 1 FROM journal_entries bank_entry
              WHERE bank_entry.supplier_id = $supplierId
                AND bank_entry.source_type = 'bank' AND bank_entry.source_id = $transactionIdSql
-               AND bank_entry.reversed_by IS NULL
+               AND bank_entry.reversed_by IS NULL{$lock}
         ) OR EXISTS (
             SELECT 1 FROM payroll_payment_matches bank_payroll_match
               JOIN journal_entries payroll_entry
@@ -43,7 +61,7 @@ final class BankTransactionPostingScope
                AND payroll_entry.reversed_by IS NULL
              WHERE bank_payroll_match.supplier_id = $supplierId
                AND bank_payroll_match.bank_transaction_id = $transactionIdSql
-               AND " . self::payrollFullyPostedSql('bank_payroll_match.supplier_id', $transactionIdSql) . "))";
+               AND " . self::payrollFullyPostedSql('bank_payroll_match.supplier_id', $transactionIdSql) . "{$lock}))";
     }
 
     public static function payrollFullyPostedSql(string $supplierIdSql, string $transactionIdSql): string

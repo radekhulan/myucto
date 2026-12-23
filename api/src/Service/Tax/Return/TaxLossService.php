@@ -115,7 +115,10 @@ final class TaxLossService
 
     public function dppoAppendixCard(int $supplierId, int $year, array $period, float $requested, float $yearLoss): array
     {
-        $constants=$this->constants->forExactYear($year,true);$carryYears=(int)($constants['tax_loss_carry_years']??0);$carrybackYears=(int)($constants['tax_loss_carryback_years']??0);$carrybackLimit=(float)($constants['tax_loss_carryback_limit']??0);
+        $constants = $this->constants->forExactYear($year, currentRead: $this->db->pdo()->inTransaction());
+        $carryYears = (int) ($constants['tax_loss_carry_years'] ?? 0);
+        $carrybackYears = (int) ($constants['tax_loss_carryback_years'] ?? 0);
+        $carrybackLimit = (float) ($constants['tax_loss_carryback_limit'] ?? 0);
         $q=$this->db->pdo()->prepare('SELECT tl.id,tl.origin_year,tl.origin_starts_on,tl.origin_ends_on,tl.period_proof_kind,tl.period_proof_hash,tl.amount,tl.source_return_id,
                 COALESCE(SUM(CASE WHEN a.applied_year<? THEN a.amount ELSE 0 END),0) AS applied_before_period,
                 COALESCE(SUM(CASE WHEN a.applied_year<>? THEN a.amount ELSE 0 END),0) AS applied,

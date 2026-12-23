@@ -86,17 +86,39 @@ const podkladyPeriod = computed<{ starts_on: string; ends_on: string } | null>((
 })
 const saving = ref(false)
 const error = ref('')
-// Kód chyby načtení přiznání: chyby DPPO neziskové organizace (504) mají cestu do sekce DPPO neziskové.
+// Kód zobrazené chyby: chyby DPPO neziskové organizace (504) mají cestu do sekce DPPO neziskové.
 const errorCode = ref('')
 /** Hláška a kód vždy z téže chyby: podle kódu se nabízí proklik na nápravu. */
 function showError(e: unknown, fallback?: string) {
   error.value = apiErrorMessage(e, fallback)
   errorCode.value = apiErrorCode(e)
 }
+// Znovu načíst přiznání má smysl jen tam, kde se na serveru opravdu změnilo. Stejný stav 409 mají i chyby výpočtu
+// (neaktuální posouzení, nedostatečná ztráta, změněná alokace); u nich by načtení zahodilo rozepsané vstupy i hlášku.
+const RETURN_CHANGED = new Set(['version_conflict', 'return_finalized', 'already_final', 'nonprofit_dppo_filing_proof_changed'])
+function needsReload(e: unknown): boolean {
+  return RETURN_CHANGED.has(apiErrorCode(e))
+}
+// Důvody, které nezávisí na rozepsaných vstupech a opravují se na jiné stránce: po návratu se ověří novým výpočtem.
+// Jen kódy, které vyhodí i předfinalizační kontrola. Důvody až z finalizace (úplnost přílohy) nebo ze vstupů by smazala neprávem.
+const FIXED_ELSEWHERE = new Set([PENDING_RESULT_CODE, 'nonprofit_dppo_sources_incomplete', 'nonprofit_dppo_assessment_required',
+  'nonprofit_dppo_j6_receipt_invalid', 'nonprofit_dppo_legal_profile_required', 'nonprofit_dppo_profile_conflict',
+  'nonprofit_dppo_statement_reconciliation_failed', 'nonprofit_tax_joint_changed', 'nonprofit_tax_account_changed',
+  'nonprofit_tax_origin_ambiguous', 'nonprofit_tax_origin_cycle', 'nonprofit_tax_funding_changed', 'nonprofit_tax_paged_history_required'])
+// Při chybě výpočtu stav přiznání není; období pro odkazy neziskové organizace určuje zvolený účetní rok.
+const nonprofitPeriodId = computed(() => periods.value.find(p => p.fiscal_year === year.value)?.id)
+// Uložení ani finalizace při chybě výpočtu vstupy neuloží: u načteného přiznání se oprava otevře vedle, aby o ně uživatel nepřišel.
+const nonprofitLinkTarget = computed(() => state.value ? '_blank' : undefined)
 
 // Editovatelná kopie ručních vstupů (draft) + dirty tracking.
 const inputs = reactive<Record<string, any>>({})
 const dirty = ref(false)
+// Obsah při načtení. `dirty` zapne už samotné naplnění formuláře, skutečné rozepsané změny pozná jen porovnání.
+let loadedInputs = ''
+let loadedProfile = ''
+function hasUnsavedEdits(): boolean {
+  return JSON.stringify(inputs) !== loadedInputs || (type.value === 'fo' && JSON.stringify(profile) !== loadedProfile)
+}
 const profile = reactive<Partial<TaxProfile>>({})
 const profileDirty = ref(false)
 const closing = ref<TaxEvidenceClosing | null>(null)
@@ -331,6 +353,7 @@ function hydrateInputs(loaded: Record<string, unknown>, suggestedTax: number | n
   if (state.value?.podklady.accounting_decree === '504') { merged.nonprofit = JSON.parse(JSON.stringify(loaded.nonprofit ?? {})); merged.puz_to_registry = false }
   Object.assign(inputs, merged)
   dirty.value = false
+  loadedInputs = JSON.stringify(inputs)
 }
 
 // Rodná čísla rodiny (H28): profil je nese jen maskovaná. Plná hodnota se načte až
@@ -393,6 +416,7 @@ function hydrateProfile(loaded: Record<string, any>) {
     }))
   }
   profileDirty.value = false
+  loadedProfile = JSON.stringify(profile)
 }
 
 async function loadClosing() {
@@ -460,7 +484,7 @@ async function save() {
     hydrateInputs(s.return.inputs, s.last_known_tax_suggested)
   } catch (e: any) {
     showError(e)
-    if (e?.response?.status === 409) await load()
+    if (needsReload(e)) await load()
   } finally {
     saving.value = false
   }
@@ -476,7 +500,7 @@ async function finalize() {
     hydrateInputs(state.value.return.inputs, state.value.last_known_tax_suggested)
   } catch (e: any) {
     showError(e)
-    if (e?.response?.status === 409) await load()
+    if (needsReload(e)) await load()
   } finally {
     saving.value = false
   }
@@ -917,12 +941,35 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible
 // se načte znovu, aby tlačítko Finalizovat nezůstalo zakázané podle starého stavu.
 async function refreshPrefinalize() {
   if (loading.value || saving.value) return
-  if (!state.value && errorCode.value === PENDING_RESULT_CODE) return load()
+  // Důvod blokace se opravuje na jiné stránce (rozhodnutí o výsledku, zjištění podkladů, posouzení): po návratu už nemusí platit.
+  if (!state.value && (errorCode.value === PENDING_RESULT_CODE || errorCode.value.startsWith('nonprofit_'))) return load()
   if (!state.value || isFinal.value) return
+  const draft = state.value
+  const shown = FIXED_ELSEWHERE.has(errorCode.value) ? error.value : ''
+  const same = () => shown !== '' && state.value === draft && !saving.value && !loading.value && error.value === shown
   try {
     const check = await taxReturnApi.prefinalizeCheck(type.value, year.value, variant.value, seqParam())
-    if (state.value && !isFinal.value) state.value.prefinalize_check = check
-  } catch { /* kontrola zůstane podle posledního načtení */ }
+    // Mezitím načtenému přiznání jiného roku nebo varianty výsledek nepatří.
+    if (state.value !== draft || isFinal.value) return
+    draft.prefinalize_check = check
+    if (!same()) return
+    // Kontrola daň znovu spočítala, důvod tedy pominul. Bez rozepsaných změn se načtou i nové částky, jinak vstupy zůstávají.
+    // Načítá se bez `loading`, aby se neodpojila stránka s dalšími rozepsanými formuláři.
+    if (!hasUnsavedEdits()) {
+      const fresh = await taxReturnApi.get(type.value, year.value, variant.value, seqParam())
+      if (!same()) return
+      if (!hasUnsavedEdits()) {
+        state.value = fresh
+        hydrateInputs(fresh.return.inputs, fresh.last_known_tax_suggested)
+        hydrateProfile((fresh.podklady.profile as Record<string, any>) ?? {})
+      }
+    }
+    error.value = ''
+    errorCode.value = ''
+  } catch (e) {
+    // Kontrola zůstane podle posledního načtení. Skončila-li jiným důvodem, původní už neplatí; výpadek hlášku nemění.
+    if (same() && apiErrorCode(e) && ((e as { response?: { status?: number } }).response?.status ?? 400) < 500) showError(e)
+  }
 }
 function onVisible() {
   if (document.visibilityState === 'visible') void refreshPrefinalize()
@@ -1232,14 +1279,18 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
     <div v-if="loading" class="bg-surface border border-neutral-200 rounded-lg shadow-sm p-8 text-center text-neutral-400">{{ t('common.loading') }}…</div>
     <div v-else-if="error" class="bg-danger-50 border border-danger-500/40 text-danger-500 rounded-md p-3 text-sm mb-4">
       {{ error }}
-      <div v-if="errorCode.startsWith('nonprofit_dppo')" class="mt-2">
-        <RouterLink :to="{ name: 'accounting-nonprofit-dppo', query: { year: String(year) } }" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="nonprofit-dppo-link">
+      <div v-if="errorCode.startsWith('nonprofit_dppo') && auth.canRead('accounting')" class="mt-2">
+        <RouterLink v-if="errorCode === 'nonprofit_dppo_sources_incomplete' && nonprofitPeriodId" :to="{ name: 'accounting-nonprofit-tax', params: { id: String(nonprofitPeriodId) }, query: { findings: '1' } }" :target="nonprofitLinkTarget" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="nonprofit-findings-link">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.search" /></svg>
+          {{ t('accounting.closing.income_tax.nonprofit_sources_fix') }}
+        </RouterLink>
+        <RouterLink v-else :to="{ name: 'accounting-nonprofit-dppo', query: nonprofitPeriodId ? { period: String(nonprofitPeriodId) } : { year: String(year) } }" :target="nonprofitLinkTarget" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="nonprofit-dppo-link">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
           {{ t('taxReturn.open_nonprofit_dppo') }}
         </RouterLink>
       </div>
       <div v-else-if="decisionPeriodId !== null" class="mt-2">
-        <RouterLink :to="resultDecisionLink(decisionPeriodId)" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="result-decision-link">
+        <RouterLink :to="resultDecisionLink(decisionPeriodId)" :target="nonprofitLinkTarget" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="result-decision-link">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.link" /></svg>
           {{ t('taxReturn.open_result_decision') }}
         </RouterLink>

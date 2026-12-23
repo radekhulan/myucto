@@ -120,6 +120,54 @@ final class AutomationRecommendationStateTest extends BankPostingTestCase
         self::assertSame($before, $movements->countBySupplier([$this->supplierId])[$this->supplierId]['count']);
     }
 
+    public function testUnevaluatedMatchedPaymentRequiresApprovalEvenWithAutomaticPostingEnabled(): void
+    {
+        $client = $this->client('__TEST Vyhodnocení úhrady');
+        $invoice = $this->saleInvoice('FV-2099-EVALUATE', $client, 879.00);
+        $this->postPredpis('invoice', $invoice, '311', '602', 879.00);
+        $tx = $this->transaction($this->statement(), 879.00, ['match_status' => 'auto_exact', 'matched_invoice_id' => $invoice]);
+        $this->invoicePayment($invoice, $tx, 879.00);
+
+        $movements = $this->container->get(UnevaluatedBankMovements::class);
+        $movements->evaluate($this->supplierId, $this->userId);
+        self::assertSame(0, $this->entryCountForTx($tx));
+        $suggestion = $this->suggestionRepo->pendingForTx($this->supplierId, $tx);
+        self::assertSame('payment_match', $suggestion['source'] ?? null);
+        self::assertSame('pending', $suggestion['status']);
+
+        $movements->evaluate($this->supplierId, $this->userId, true);
+        self::assertSame(0, $this->entryCountForTx($tx), 'Výslovná automatika zpracuje jen pohyby bez uloženého návrhu.');
+        $entryId = $this->service->approveSuggestion($this->supplierId, (int) $suggestion['id'], ['user_id' => $this->userId]);
+        self::assertSame(1, $this->entryCountForTx($tx));
+        self::assertArrayHasKey('311', $this->linesByAccountCode($entryId));
+    }
+
+    public function testExplicitAutoEvaluationHonoursMatchedPaymentPolicy(): void
+    {
+        $client = $this->client('__TEST Potvrzené zaúčtování úhrady');
+        $statement = $this->statement();
+        $matched = function (string $number, float $amount) use ($client, $statement): int {
+            $invoice = $this->saleInvoice($number, $client, $amount);
+            $this->postPredpis('invoice', $invoice, '311', '602', $amount);
+            $tx = $this->transaction($statement, $amount, ['match_status' => 'auto_exact', 'matched_invoice_id' => $invoice]);
+            $this->invoicePayment($invoice, $tx, $amount);
+            return $tx;
+        };
+
+        $auto = $matched('FV2099-AUTO', 748.00);
+        $movements = $this->container->get(UnevaluatedBankMovements::class);
+        $movements->evaluate($this->supplierId, $this->userId, true);
+        self::assertSame(1, $this->entryCountForTx($auto));
+
+        $suggest = $matched('FV2099-NAVRH', 728.00);
+        $this->db->pdo()->prepare("UPDATE auto_posting_policy SET level = 'suggest' WHERE supplier_id = ? AND operation_type = 'bank.payment.matched'")
+            ->execute([$this->supplierId]);
+        $movements->evaluate($this->supplierId, $this->userId, true);
+        self::assertSame(1, $this->entryCountForTx($auto));
+        self::assertSame(0, $this->entryCountForTx($suggest));
+        self::assertSame('payment_match', $this->suggestionRepo->pendingForTx($this->supplierId, $suggest)['source'] ?? null);
+    }
+
     public function testRuleOriginIsReadFromAuditLog(): void
     {
         $origins = $this->container->get(BankRuleOrigin::class);

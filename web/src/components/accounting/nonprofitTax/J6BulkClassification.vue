@@ -17,7 +17,9 @@ import { journalEntryLink } from '@/utils/journalSourceLink'
  * doplní jen Činnost podle odvozené Činnosti hodnot jiné dimenze (Firma → Dimenze).
  */
 const props = defineProps<{ supplierId: number; periodId: number; account?: string | null }>()
-const emit = defineEmits<{ applied: [result: J6ClassificationResult]; close: [] }>()
+const emit = defineEmits<{ applied: [result: J6ClassificationResult]; close: []; running: [value: boolean]; /** Zápis skončil bez odpovědi serveru a mohl proběhnout. */ uncertain: [] }>()
+/** Zápis běží: zavřený panel by jeho výsledek nepředal a plocha by zůstala nad starými podklady. */
+const applying = ref(false)
 const { t, locale } = useI18n()
 
 const AXES: J6ClassificationAxis[] = ['activity', 'activity_kind', 'tax_regime']
@@ -116,12 +118,22 @@ async function loadPreview() {
 async function apply() {
   if (!canApply.value || !preview.value) return
   const body = { ...request.value, plan_hash: preview.value.plan_hash, reason: form.reason.trim(), confirm: true as const }
+  applying.value = true
+  emit('running', true)
+  let uncertain = false
   await run(async () => {
-    result.value = await nonprofitTaxJ6Api.classificationApply(props.supplierId, props.periodId, body)
+    result.value = await nonprofitTaxJ6Api.classificationApply(props.supplierId, props.periodId, body).catch((value: unknown) => {
+      const status = (value as { response?: { status?: number } } | null)?.response?.status
+      uncertain = !status || status >= 500
+      throw value
+    })
     preview.value = null
     form.confirmed = false
     emit('applied', result.value)
   })
+  applying.value = false
+  if (uncertain) emit('uncertain')
+  emit('running', false)
 }
 
 watch(() => props.account, value => { form.accounts = value ?? '' })
@@ -135,7 +147,7 @@ onMounted(loadDimensions)
         <h4 class="font-semibold">{{ t('nonprofitTaxJ6.bulk.title') }}</h4>
         <p class="max-w-3xl text-sm text-neutral-600">{{ t('nonprofitTaxJ6.bulk.help') }}</p>
       </div>
-      <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="bulk-close" @click="emit('close')">
+      <button type="button" class="whitespace-nowrap" :class="btnOutline('neutral')" data-test="bulk-close" :disabled="applying" @click="emit('close')">
         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS.x" /></svg>{{ t('nonprofitTaxJ6.bulk.close') }}
       </button>
     </div>
@@ -243,6 +255,7 @@ onMounted(loadDimensions)
         </RouterLink>
       </div>
       <p class="text-sm" data-test="bulk-preview-total">{{ t('nonprofitTaxJ6.bulk.previewTotal', { lines: preview.line_count, untouched: preview.untouched_lines }) }}</p>
+      <p v-if="previewCurrent && !preview.blocked && preview.line_count === 0" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800" data-test="bulk-nothing">{{ t('nonprofitTaxJ6.bulk.nothing') }}</p>
       <div class="bg-surface border border-neutral-200 rounded-lg shadow-sm overflow-x-auto">
         <table class="w-full text-sm">
           <thead class="bg-neutral-50 text-xs text-neutral-500 uppercase tracking-wide">

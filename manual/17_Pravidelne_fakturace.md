@@ -171,9 +171,10 @@ Tato sekce nastavuje metadata, která se zkopírují na každou vygenerovanou fa
 - **Jazyk** - čeština nebo angličtina (jazyk PDF i e-mailu).
 - **Vizuální identita** - brandingový profil, který se použije na všech fakturách
   vytvořených ze šablony. Bez výběru se použije **Výchozí identita dodavatele**.
-- **Způsob úhrady** - stejné volby jako v editoru faktury (např. Bankovní převod,
-  Platební karta, Hotově, Jiný způsob). QR platba se tiskne jen u bankovního převodu.
-  U platby kartou a v hotovosti se v PDF ani v e-mailu nezobrazí ani bankovní spojení.
+- **Způsob úhrady** - Bankovní převod, Platební karta, Platební brána, Hotově
+  nebo Jiný způsob. Název platební brány se použije z nastavení firmy při vystavení
+  každého dokladu. QR platba se tiskne jen u bankovního převodu. U platby kartou,
+  přes platební bránu a v hotovosti se v PDF ani v e-mailu nenabízí úhrada bankovním převodem.
 - **Splatnost** - počet dní od vystavení, případně kalendářní měsíce. Volba **Podle
   zákazníka** převezme jednotku z karty zákazníka (a ta případně z výchozího
   nastavení firmy). Kalendářní měsíc: 31. 1. se změní na 28. 2., ne pevných 30 dnů.

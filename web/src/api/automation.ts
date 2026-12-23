@@ -270,6 +270,8 @@ export const automationApi = {
   approve: (item: AutomationFeedItem, overrides: Record<string, string> = {}, selectedRuleId?: number) => api.post<{
     journal_entry_id: number
     document_no: string | null
+    debit_account_codes: string[]
+    credit_account_codes: string[]
     rule_progress: { rule_id: number; rule_name: string; approved_streak: number; promotion_candidate: boolean } | null
   }>(
     `/accounting/bank-posting-suggestions/${item.refs.suggestion_id}/approve`,

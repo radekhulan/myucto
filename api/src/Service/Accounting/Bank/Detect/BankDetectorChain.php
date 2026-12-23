@@ -24,7 +24,7 @@ final class BankDetectorChain
     ) {}
 
     /** @return DetectionResult|array{action:string,reason?:string,entry_id?:int,suggestion_id?:int}|null */
-    public function run(int $supplierId, array $tx, ?int $userId, bool $suggestOnly): DetectionResult|array|null
+    public function run(int $supplierId, array $tx, ?int $userId, bool $suggestOnly, bool $onlyCurrentMovement = false): DetectionResult|array|null
     {
         $direction = (float) ($tx['amount'] ?? 0) > 0 ? 'incoming' : 'outgoing';
         $currency = strtoupper((string) ($tx['currency'] ?? $tx['statement_currency'] ?? 'CZK'));
@@ -50,7 +50,7 @@ final class BankDetectorChain
                 return $detected;
             }
         }
-        $transfer = $this->transfers->handle($supplierId, $tx, $userId, $suggestOnly);
+        $transfer = $this->transfers->handle($supplierId, $tx, $userId, $suggestOnly, $onlyCurrentMovement);
         if ($transfer !== null) {
             return $transfer;
         }

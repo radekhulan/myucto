@@ -7,6 +7,7 @@ namespace MyInvoice\Tests\Integration\Accounting\Bank;
 use MyInvoice\Service\Accounting\AutoPostingPolicyService;
 use MyInvoice\Service\Accounting\Bank\StaleSuggestionSweep;
 use MyInvoice\Service\Accounting\OperationType;
+use MyInvoice\Service\Automation\UnevaluatedBankMovements;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -60,6 +61,41 @@ final class StaleSuggestionSweepTest extends BankPostingTestCase
         $second = $this->sweep->run(false, $this->supplierId);
         self::assertSame(0, $second['posted']);
         self::assertSame(0, $second['refreshed']);
+        self::assertSame(1, $this->entryCountForTx($txId));
+    }
+
+    public function testManualEvaluationProposalIsNotAutomaticallyPostedWhenTheLiabilityIsRecorded(): void
+    {
+        $txId = $this->liabilityPayment(10000.00);
+        $this->container->get(UnevaluatedBankMovements::class)->evaluate($this->supplierId, $this->userId);
+        $proposal = $this->suggestionRepo->pendingForTx($this->supplierId, $txId);
+        self::assertNotNull($proposal);
+        self::assertSame(0, $this->entryCountForTx($txId));
+        $this->postPredpis('manual', 990111, '548', self::LIABILITY_ACCOUNT, 10000.00);
+
+        $this->sweep->run(false, $this->supplierId);
+        self::assertSame(0, $this->entryCountForTx($txId));
+        self::assertSame('pending', $this->suggestionRow((int) $proposal['id'])['status']);
+        $this->service->approveSuggestion($this->supplierId, (int) $proposal['id'], ['user_id' => $this->userId]);
+        self::assertSame(1, $this->entryCountForTx($txId));
+    }
+
+    public function testManualEvaluationLeavesMatchedPaymentWithoutPostedInvoiceForReview(): void
+    {
+        $client = $this->client('__TEST Úhrada bez předpisu při vyhodnocení');
+        $invoiceId = $this->saleInvoice('FV2099-MISSING', $client, 879.00);
+        $txId = $this->transaction($this->statement(), 879.00, ['match_status' => 'auto_exact', 'matched_invoice_id' => $invoiceId]);
+        $this->invoicePayment($invoiceId, $txId, 879.00);
+
+        $this->container->get(UnevaluatedBankMovements::class)->evaluate($this->supplierId, $this->userId);
+        $proposal = $this->suggestionRepo->pendingForTx($this->supplierId, $txId);
+        self::assertSame('document_not_posted', $proposal['note'] ?? null);
+        self::assertSame('blocked', $proposal['status']);
+        $this->postPredpis('invoice', $invoiceId, '311', '602', 879.00);
+
+        $this->sweep->run(false, $this->supplierId);
+        self::assertSame(0, $this->entryCountForTx($txId));
+        $this->service->approveSuggestion($this->supplierId, (int) $proposal['id'], ['user_id' => $this->userId]);
         self::assertSame(1, $this->entryCountForTx($txId));
     }
 
@@ -181,6 +217,16 @@ final class StaleSuggestionSweepTest extends BankPostingTestCase
      */
     private function stalePayment(float $amount): array
     {
+        $txId = $this->liabilityPayment($amount);
+        $res = $this->service->handleTransaction($txId);
+        self::assertSame('suggested', $res['action'], 'Bez předpisu musí engine skončit návrhem.');
+        self::assertSame('liability_prescription_missing', $res['reason'] ?? null);
+
+        return [$txId, (int) $res['suggestion_id']];
+    }
+
+    private function liabilityPayment(float $amount): int
+    {
         $ruleId = $this->rule([
             'name' => 'Odvod DPH',
             'direction' => 'outgoing',
@@ -196,15 +242,10 @@ final class StaleSuggestionSweepTest extends BankPostingTestCase
         // degradovala na „suggest" z úplně jiného důvodu, než jaký test zkoumá.
         $this->db->pdo()->prepare('UPDATE bank_posting_rules SET hit_count = 5 WHERE id = ?')->execute([$ruleId]);
 
-        $txId = $this->transaction($this->statement(), -$amount, [
+        return $this->transaction($this->statement(), -$amount, [
             'counterparty_account' => '7777777777',
             'description' => 'Odvod DPH',
         ]);
-        $res = $this->service->handleTransaction($txId);
-        self::assertSame('suggested', $res['action'], 'Bez předpisu musí engine skončit návrhem.');
-        self::assertSame('liability_prescription_missing', $res['reason'] ?? null);
-
-        return [$txId, (int) $res['suggestion_id']];
     }
 
     private function currentNoteForTx(int $txId): ?string

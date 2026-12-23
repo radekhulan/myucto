@@ -14,7 +14,7 @@
      'bank_transfer': t('Bankovní převod', 'Bank transfer'),
      'direct_debit': t('Inkaso', 'Direct debit'),
      'card': t('Platební karta', 'Card'),
-     'card_online': t('Kartou online', 'Card online'),
+     'card_online': t('Platební brána', 'Payment gateway') ~ (payment_gateway_name ? ' (' ~ payment_gateway_name ~ ')' : ''),
      'cash': t('Hotově', 'Cash'),
      'cash_on_delivery': t('Dobírka', 'Cash on delivery'),
      'offset': t('Zápočet', 'Offset'),
@@ -562,6 +562,8 @@
               <div class="bank-meta-line">
                 {%- if payment_method == 'cash' -%}
                   {%- if is_paid %}{{ t('Vyplaceno v hotovosti.', 'Paid out in cash.') }}{% else %}{{ t('Částku vám vyplatíme v hotovosti.', 'We will pay the amount out to you in cash.') }}{% endif -%}
+                {%- elseif payment_method == 'card_online' -%}
+                  {{ payment_method_label }}
                 {%- elseif is_paid -%}
                   {{ t('Částka vám byla vrácena převodem.', 'The amount has been refunded to you by bank transfer.') }}
                 {%- else -%}
@@ -575,7 +577,7 @@
               <div class="bank-label paid-mark" style="margin-bottom:1.5mm;">{{ t('UHRAZENO', 'PAID') }}</div>
               <div class="bank-value paid-mark">
                 {%- if payment_method == 'card' -%}{{ t('Platba kartou', 'Paid by card') }}
-                {%- elseif payment_method == 'card_online' -%}{{ t('Platba kartou online', 'Paid online by card') }}
+                {%- elseif payment_method == 'card_online' -%}{{ payment_method_label }}
                 {%- elseif payment_method == 'cash' -%}{{ t('Hotově', 'Cash') }}
                 {%- else -%}{{ t('Neplaťte, prosím, znovu', 'Do not pay again') }}{%- endif -%}
               </div>
@@ -588,7 +590,9 @@
               <div class="spacer-3">&nbsp;</div>
               <div class="bank-value">{{ payment_method_label }}</div>
               <div class="spacer-2">&nbsp;</div>
-              <div class="bank-meta-line">{{ t('Bankovní převod ani QR se nepoužije.', 'Bank transfer and QR are not used.') }}</div>
+              {% if payment_method == 'card' %}
+                <div class="bank-meta-line">{{ t('Bankovní převod ani QR se nepoužije.', 'Bank transfer and QR are not used.') }}</div>
+              {% endif %}
             {% elseif pays_without_bank %}
               {# Hotově, inkaso (strhává se z účtu odběratele), dobírka, zápočet. #}
               <div class="bank-label">{{ t('Způsob úhrady', 'Payment method') }}</div>

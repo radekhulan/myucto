@@ -82,7 +82,7 @@ final class InvoicePdfCompactItemsTest extends TestCase
         $html = $this->renderer->renderHtml($this->invoice(), includeCss: false);
 
         self::assertStringContainsString('<table class="items">', $html);
-        self::assertStringContainsString('<th style="width:26.5%">Popis</th>', $html);
+        self::assertStringContainsString('<th style="width:30%">Popis</th>', $html);
         self::assertStringNotContainsString('items-compact', $html);
         self::assertStringContainsString('<br><span style="font-size:85%;color:#666666">Výr. č.: SN0001</span>', $html);
         self::assertStringContainsString('<br><span style="font-size:85%;color:#666666;white-space:nowrap">(celkem 20&nbsp;kus)</span>', $html);
@@ -98,7 +98,7 @@ final class InvoicePdfCompactItemsTest extends TestCase
         self::assertStringContainsString('<table class="items items-compact">', $html);
         self::assertMatchesRegularExpression('~Řetězová sada\s*<span style="font-size:85%;color:#666666"> · Výr\.&nbsp;č\.:&nbsp;SN0001</span>~u', $html);
         // Popis dostane šířku, kterou číselné sloupce v menším písmu nepotřebují.
-        self::assertStringContainsString('<th style="width:38.5%">Popis</th>', $html);
+        self::assertStringContainsString('<th style="width:42%">Popis</th>', $html);
         self::assertEqualsWithDelta(100.0, self::headerWidthSum($html), 0.001);
         self::assertMatchesRegularExpression('~Brzdové destičky\s*<span style="font-size:85%;color:#666666;white-space:nowrap"> · celkem&nbsp;20&nbsp;kus</span>~u', $html);
         self::assertStringContainsString('<td>bal</td>', $html);
@@ -128,7 +128,7 @@ final class InvoicePdfCompactItemsTest extends TestCase
             self::assertStringContainsString('<table class="items items-ld items-compact">', $html);
             self::assertMatchesRegularExpression('~<td class="num nowrap">125,00</td>\s*<td class="num nowrap">20&nbsp;%</td>~u', $html);
             self::assertStringContainsString('<span style="font-size:85%;color:#666666"> · Výr.&nbsp;č.:&nbsp;SN0001, SN0002</span>', $html);
-            self::assertMatchesRegularExpression('~<th style="width:(21.5|36.5)%">Popis</th>~u', $html);
+            self::assertMatchesRegularExpression('~<th style="width:(25|40)%">Popis</th>~u', $html);
             self::assertEqualsWithDelta(100.0, self::headerWidthSum($html), 0.001);
             self::assertMatchesRegularExpression('~<tr class="text-row">\s*<td colspan="\d+">Montáž na místě</td>~u', $html);
         } finally {

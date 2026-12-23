@@ -567,6 +567,21 @@ final class DeferredTax504Test extends TestCase
         self::assertFalse($service->closingCheck($this->supplier, $this->period)['complete']);
     }
 
+    /** Rozhodnutí uložené bez potvrzeného posouzení J6 podle předchozí verze pravidel čtečky platí, dokud se podklady nezmění. */
+    public function testDecisionStoredUnderEarlierJ6RulesStaysValid(): void
+    {
+        $service = Bootstrap::buildContainer()->get(DeferredTax504Service::class);
+        $this->postIncome('100.00');
+        $body = $this->body();
+        $body['source_hash'] = \MyInvoice\Service\Accounting\Closing\DeferredTax504Repository::sourceHash($this->db, $this->supplier, $this->period,
+            rules: \MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules::CANCELLED_ALLOCATIONS);
+        self::assertNotSame($this->body()['source_hash'], $body['source_hash']);
+        $service->run($this->supplier, $this->period, $body, $this->version());
+        self::assertTrue($service->closingCheck($this->supplier, $this->period)['complete']);
+        $this->postIncome('10.00');
+        self::assertFalse($service->closingCheck($this->supplier, $this->period)['complete']);
+    }
+
     private function postStock(string $amount): void
     {
         $origins = array_map(static fn (): array => ['origin' => 'explicit', 'ref' => 'synthetic-test'], $this->dimensions);

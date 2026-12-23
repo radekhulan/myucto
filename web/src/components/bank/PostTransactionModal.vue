@@ -10,7 +10,7 @@ import type { BankTransaction } from '@/api/bank'
 import { apiErrorCode, apiErrorMessage } from '@/api/errors'
 import {
   bankPostingApi, bankPostingErrorMessage,
-  type AiManualPostingSuggestion, type BankPostingRule, type BankPostingRulePayload, type PostResult,
+  type AiManualPostingSuggestion, type BankPostingRule, type BankPostingRulePayload, type BankTransactionPostingPreview, type PostResult,
 } from '@/api/bankPosting'
 import AutomationBadge from '@/components/automation/AutomationBadge.vue'
 import ConfidenceLabel from '@/components/automation/ConfidenceLabel.vue'
@@ -64,6 +64,8 @@ const debit = ref(props.tx.posting?.debit_account_code ?? '')
 const credit = ref(props.tx.posting?.credit_account_code ?? '')
 const previewLoading = ref(true)
 const previewError = ref<string | null>(null)
+const matchedLines = ref<BankTransactionPostingPreview['lines']>([])
+const matchFingerprint = ref<string | null>(null)
 const debitEdited = ref(false)
 const creditEdited = ref(false)
 const splitEdited = ref(false)
@@ -243,7 +245,8 @@ const splitValid = computed(() =>
 
 const canSubmit = computed(() =>
   !previewLoading.value && !previewError.value
-  && (splitMode.value ? splitValid.value : debitValid.value && creditValid.value && bankSideValid.value))
+  && (matchedLines.value.length > 0
+    || (splitMode.value ? splitValid.value : debitValid.value && creditValid.value && bankSideValid.value)))
 
 // Volitelné pravidlo z této platby
 const withRule = ref(false)
@@ -339,7 +342,9 @@ async function submit() {
   saving.value = true
   submitError.value = null
   try {
-    const payload = splitMode.value
+    const payload = matchedLines.value.length > 0
+      ? { from_match: true as const, match_fingerprint: matchFingerprint.value ?? undefined, description: description.value || undefined }
+      : splitMode.value
       ? {
           lines: splitLines.value.map(l => ({
             account_code: l.account_code, side: l.side, amount: l.amount ?? 0,
@@ -364,10 +369,11 @@ async function submit() {
         toast.error(e?.response?.data?.error?.message || t('bank.note.save_failed'))
       }
     }
-    const primary = splitMode.value
+    const primaryLines = matchedLines.value.length ? matchedLines.value : splitMode.value ? splitLines.value : null
+    const primary = primaryLines
       ? {
-          debit: splitLines.value.find(l => l.side === 'debit')?.account_code ?? '',
-          credit: splitLines.value.find(l => l.side === 'credit')?.account_code ?? '',
+          debit: primaryLines.find(l => l.side === 'debit')?.account_code ?? '',
+          credit: primaryLines.find(l => l.side === 'credit')?.account_code ?? '',
         }
       : { debit: debit.value, credit: credit.value }
     emit('posted', { result: res, ...primary })
@@ -394,9 +400,13 @@ async function loadPreview() {
     const samePaymentTrace = simple && isForeign.value && fxRate.value != null
       && preview.lines.every(line => line.currency_code === props.currency
         && line.fx_rate === fxRate.value && line.amount_foreign === absAmount.value)
-    if ((hasTrace && !samePaymentTrace)
-      || (preview.lines.length && !simple && isForeign.value)) {
-      previewError.value = bankPostingErrorMessage({ response: { data: { error: { code: 'cross_currency_manual_only' } } } }, t)
+    if (preview.matched && ((hasTrace && !samePaymentTrace) || (preview.lines.length && !simple && isForeign.value))) {
+      if (!preview.match_fingerprint) {
+        previewError.value = bankPostingErrorMessage({ response: { data: { error: { code: 'cross_currency_manual_only' } } } }, t)
+        return
+      }
+      matchedLines.value = preview.lines
+      matchFingerprint.value = preview.match_fingerprint
       return
     }
     applyingPreview = true
@@ -453,12 +463,12 @@ onMounted(async () => {
       <p v-if="previewLoading" role="status" class="text-xs text-neutral-500 mb-3">{{ t('common.loading') }}</p>
       <p v-if="previewError" role="alert" class="text-sm text-danger-600 mb-3">{{ previewError }}</p>
 
-      <p v-if="isForeign" class="text-xs text-neutral-500 mb-3">
+      <p v-if="isForeign && !matchedLines.length" class="text-xs text-neutral-500 mb-3">
         {{ t('bank.posting.foreign_hint') }}
       </p>
 
       <!-- Účty MD/D (jednoduchá dvojice) -->
-      <div v-if="!splitMode">
+      <div v-if="!splitMode && !matchedLines.length">
         <div class="grid grid-cols-2 gap-2">
           <div class="bank-posting-field">
             <label :for="`${idPrefix}-debit-account`" class="block text-sm font-medium text-neutral-700 mb-1">{{ t('bank.posting.debit') }}</label>
@@ -485,7 +495,7 @@ onMounted(async () => {
       </div>
 
       <!-- Rozúčtování na víc řádků -->
-      <div v-else class="space-y-2">
+      <div v-else-if="!matchedLines.length" class="space-y-2">
         <!-- U cizí měny ukaž, z čeho korunový základ vznikl — uživatel kurz nepočítá, ale musí ho vidět. -->
         <p v-if="isForeign && fxRate" class="text-xs text-neutral-500 font-mono">
           {{ t(splitInForeign ? 'bank.posting.split_fx_basis_foreign' : 'bank.posting.split_fx_basis', {
@@ -550,7 +560,7 @@ onMounted(async () => {
         </div>
       </div>
 
-      <button v-if="canSplit" type="button" class="mt-2 text-xs text-primary-600 hover:underline" @click="toggleSplit">
+      <button v-if="canSplit && !matchedLines.length" type="button" class="mt-2 text-xs text-primary-600 hover:underline" @click="toggleSplit">
         {{ splitMode ? t('bank.posting.split_off') : t('bank.posting.split_on') }}
       </button>
       <!-- Plná osnova (rozúčtování i protiúčet dvojice) — analytiky před svou syntetikou. -->
@@ -569,7 +579,7 @@ onMounted(async () => {
           {{ a.account_code }} - {{ a.name }}
         </option>
       </datalist>
-      <BankAppearanceHint v-if="!splitMode" class="text-xs text-neutral-500 mt-1">
+      <BankAppearanceHint v-if="!splitMode && !matchedLines.length" class="text-xs text-neutral-500 mt-1">
         {{ t('bank.posting.saldo_manual_hint') }}
       </BankAppearanceHint>
 
@@ -602,7 +612,7 @@ onMounted(async () => {
         </button>
       </section>
 
-      <section v-if="aiAvailable" class="mt-3 min-w-0 max-w-full whitespace-normal break-words rounded-md border border-neutral-200">
+      <section v-if="aiAvailable && !matchedLines.length" class="mt-3 min-w-0 max-w-full whitespace-normal break-words rounded-md border border-neutral-200">
         <button type="button" class="flex w-full cursor-pointer items-center justify-between gap-3 p-3 text-left hover:bg-neutral-50" :aria-expanded="aiOpen" @click="aiOpen = !aiOpen">
           <span class="flex min-w-0 flex-wrap items-center gap-2">
             <AutomationBadge variant="ai" />
@@ -642,7 +652,18 @@ onMounted(async () => {
       <div class="bank-posting-preview bank-posting-section mt-3 border border-neutral-200 rounded-md p-3">
         <div class="text-xs font-medium text-neutral-500 uppercase mb-1.5">{{ t('bank.posting.preview_title') }}</div>
         <table class="w-full text-sm">
-          <tbody v-if="splitMode">
+          <tbody v-if="matchedLines.length" data-test="posting-match-preview">
+            <tr v-for="(line, index) in matchedLines" :key="index" class="text-neutral-700">
+              <td class="py-0.5 font-mono text-left">{{ t(line.side === 'debit' ? 'bank.posting.debit' : 'bank.posting.credit') }} {{ line.account_code }}</td>
+              <td class="py-0.5 text-right font-mono">
+                {{ formatMoney(line.amount, 'CZK') }}
+                <span v-if="line.amount_foreign != null && line.currency_code" class="block text-xs text-neutral-500">
+                  {{ formatMoney(line.amount_foreign, line.currency_code) }}
+                </span>
+              </td>
+            </tr>
+          </tbody>
+          <tbody v-else-if="splitMode">
             <tr v-for="(line, index) in splitLines" :key="index">
               <td class="py-0.5 font-mono text-left" :class="accountByCode[line.account_code] ? 'text-neutral-700' : 'text-danger-500'">
                 {{ t(line.side === 'debit' ? 'bank.posting.debit' : 'bank.posting.credit') }} {{ line.account_code || '—' }}
@@ -669,13 +690,13 @@ onMounted(async () => {
       </div>
 
       <!-- Volitelné pravidlo — jen u dvojice MD/D bez saldokonta; jinak ho back-end založit nedovolí. -->
-      <label v-if="!splitMode" class="flex items-center gap-2 mt-3 text-sm cursor-pointer"
+      <label v-if="!splitMode && !matchedLines.length" class="flex items-center gap-2 mt-3 text-sm cursor-pointer"
         :class="counterIsSaldo ? 'text-neutral-400 cursor-not-allowed' : 'text-neutral-700'">
         <input type="checkbox" :checked="withRule" :disabled="counterIsSaldo" @change="toggleRule" class="rounded border-neutral-300" />
         {{ t('bank.posting.create_rule_checkbox') }}
       </label>
-      <p v-if="!splitMode && counterIsSaldo" class="text-xs text-neutral-500 mt-0.5">{{ t('bank.posting.saldo_hint') }}</p>
-      <div v-if="withRule && !splitMode" class="mt-3 border-t border-neutral-200 pt-3">
+      <p v-if="!splitMode && !matchedLines.length && counterIsSaldo" class="text-xs text-neutral-500 mt-0.5">{{ t('bank.posting.saldo_hint') }}</p>
+      <div v-if="withRule && !splitMode && !matchedLines.length" class="mt-3 border-t border-neutral-200 pt-3">
         <RuleForm :model-value="rulePayload" :accounts="accounts" mode="create" :base-amount="absAmount" @update:model-value="Object.assign(rulePayload, $event)" />
       </div>
 

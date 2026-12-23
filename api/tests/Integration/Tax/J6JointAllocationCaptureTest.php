@@ -245,6 +245,50 @@ final class J6JointAllocationCaptureTest extends TestCase
     }
 
     /**
+     * Zdroj alokace zrušené v dalším roce, který se po zrušení stornoval v roce alokace: v roce alokace zdroj s kompenzací
+     * tvoří neutrální pool, takže pár zdroje a jeho storna neutrální není (J6ReversedPairs vylučuje zdroj zrušené dávky).
+     * Zrcadlo zdroje zůstává řádkem a rok se čte stejně jako podle předchozí verze pravidel; jinak by se náklad odečetl.
+     */
+    public function testReversedSourceOfAllocationCancelledNextYearIsNotNeutralPair(): void
+    {
+        $source = $this->post('100.00', true);
+        $batch = $this->allocate($source, 'apply');
+        $this->cancelInNextYear($batch['id'], 'cancel');
+        $entry = (int) $this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id=' . $source)->fetchColumn();
+        $this->container->get(\MyInvoice\Service\Accounting\PostingService::class)->reverseManual($this->supplier, $entry,
+            ['entry_date' => '2026-12-31', 'posted_by' => $this->actor, 'user_id' => $this->actor]);
+
+        $this->assertSameAsLegacy(3);
+        self::assertSame($this->legacy(null, J6SourceRules::CANCELLED_ALLOCATIONS), $this->legacy());
+    }
+
+    /**
+     * Řádek storna z uzavřeného roku alokovaný až v dalším roce (a alokace pak zrušená): podklady roku páru se nemění, pár
+     * zůstává neutrální. Potvrzené posouzení by jinak zastaralo kvůli zápisu z dalšího roku.
+     */
+    public function testPairAllocatedNextYearStaysNeutral(): void
+    {
+        $source = $this->post('100.00', true);
+        $entry = (int) $this->pdo->query('SELECT entry_id FROM journal_entry_lines WHERE id=' . $source)->fetchColumn();
+        $reversal = $this->container->get(\MyInvoice\Service\Accounting\PostingService::class)->reverseManual($this->supplier, $entry,
+            ['entry_date' => '2026-12-31', 'posted_by' => $this->actor, 'user_id' => $this->actor]);
+        $mirror = (int) $this->pdo->query("SELECT id FROM journal_entry_lines WHERE entry_id={$reversal} AND account_id={$this->accounts['518']}")->fetchColumn();
+        $this->assertSameAsLegacy(0);
+        $before = [$this->paged(500), $this->legacySnapshot()['input_hash']];
+
+        $batch = $this->allocate($mirror, 'apply', '2027-01-05');
+        $this->assertSameAsLegacy(0);
+        self::assertSame($before, [$this->paged(500), $this->legacySnapshot()['input_hash']]);
+        $this->assertSameAsLegacy(3, $this->next);
+
+        $this->allocations->cancel($this->supplier, ['batch_id' => $batch['id'], 'target_date' => '2027-02-01',
+            'reason' => 'Syntetická oprava', 'idempotency_key' => 'cancel']);
+        $this->assertSameAsLegacy(0);
+        self::assertSame($before, [$this->paged(500), $this->legacySnapshot()['input_hash']]);
+        $this->assertSameAsLegacy(0, $this->next);
+    }
+
+    /**
      * Starší data: zdroj bez dimenzí alokovaný v roce 2026 a alokace zrušená v roce 2027. V roce zrušení vstupuje
      * zrušení kompenzace s dimenzemi převzatými ze zdroje (prázdnými), zjištění missing_* nese řádek protizápisu.
      * Nejnovější pravidla ho čtou stejně jako fund-gifts.v1 (dávka zrušená v jiném období se nevyrovná); nové takové

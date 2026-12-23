@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Nonprofit;
 
+use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
 use MyInvoice\Repository\NonprofitTaxAssessmentRepository;
 use MyInvoice\Repository\NonprofitTaxPagedAssessmentRepository;
 use MyInvoice\Repository\NonprofitTaxSourceRepository;
@@ -56,6 +57,23 @@ final class NonprofitTaxAssessmentGuard
         }
     }
 
+    /**
+     * Doplňující pohled na dnešní podklady nesmí shodit přehled uzávěrky: zápis modulu fondů bez události a porušený
+     * řetězec storen stránkovaná čtečka odmítne a Zjištění podkladů je neukáže. Zůstanou ostatní nálezy; přesnou chybu
+     * hlásí DPPO i potvrzení.
+     *
+     * @param callable(): bool $check
+     */
+    private function incomplete(callable $check): bool
+    {
+        try {
+            return $check();
+        } catch (NonprofitTaxAssessmentException $error) {
+            if (!in_array($error->errorCode, ['nonprofit_tax_account_changed', 'nonprofit_tax_origin_ambiguous', 'nonprofit_tax_origin_cycle'], true)) throw $error;
+            return false;
+        }
+    }
+
     private function assessmentCheck(int $supplierId, int $periodId, bool $currentRead): array
     {
         $period = $this->sources->period($supplierId, $periodId, $currentRead);
@@ -67,9 +85,11 @@ final class NonprofitTaxAssessmentGuard
             // Stránkovaná revize se ověří proti otisku podkladů; legacy snímek ji doložit neumí.
             // Legacy revize za stránkovaným obdobím aktuální být nemůže.
             // Potvrzená revize se ověřuje podle pravidel čtečky, se kterými vznikla (J6SourceRules).
-            $fingerprint = $this->current->fingerprint($supplierId, $periodId, $currentRead,
-                rules: $this->current->rules($latest, $currentRead));
-            $findings = $fingerprint->findingCount === 0 ? [] : [['code' => 'sources_incomplete']];
+            $rules = $this->current->rules($latest, $currentRead);
+            $fingerprint = $this->current->fingerprint($supplierId, $periodId, $currentRead, rules: $rules);
+            // Zjištění jen podle dřívějších pravidel revize znamená zastaralou revizi (otisk níže), ne podklady k opravě.
+            $findings = $this->incomplete(fn (): bool => $this->current->sourcesIncomplete($supplierId, $periodId, $fingerprint, $rules, $latest['input_hash'] ?? null, $currentRead))
+                ? [['code' => 'sources_incomplete']] : [];
             // Profil, který nejde doložit (např. modul SVJ zapnutý po potvrzení profilu jiného postavení),
             // je nález kontroly v každém stavu posouzení, ne chyba celého přehledu uzávěrky.
             $context = $this->legalContext($supplierId, $periodId, $currentRead);
@@ -91,8 +111,17 @@ final class NonprofitTaxAssessmentGuard
         }
         // Legacy snímek obsahuje právní profil; nedoložitelný profil jeho sestavení odmítne výjimkou jako před #451
         // (změna by u let převzatých z Money S3 ovlivnila převzetí uzávěrky v ClosingService, mimo rozsah).
-        $snapshot = $this->sources->snapshot($supplierId, $periodId, $currentRead, $this->current->rules($latest, $currentRead));
+        $rules = $this->current->rules($latest, $currentRead);
+        $snapshot = $this->sources->snapshot($supplierId, $periodId, $currentRead, $rules);
         $findings = $snapshot['findings'];
+        // Stejně jako u stránkované cesty výše: zjištění, která podle platných pravidel nejsou, znamenají jen zastaralou revizi.
+        $today = $findings;
+        if ($rules !== J6SourceRules::LATEST && !hash_equals((string) $latest['input_hash'], $snapshot['input_hash'])) {
+            $today = $this->sources->snapshot($supplierId, $periodId, $currentRead)['findings'];
+            if (J6SourceRules::withoutUnsupportedFund($today) === []) $findings = [];
+        }
+        // Nejednoznačný zápis fondu legacy snímek nepozná; nové potvrzení by bez jeho opravy neprošlo.
+        if ($this->incomplete(fn (): bool => $this->current->fundSourcesIncomplete($supplierId, $periodId, $today, $currentRead))) $findings[] = ['code' => 'sources_incomplete'];
         if ($latest === null) $findings[] = ['code' => 'assessment_missing'];
         elseif ($latest['status'] !== 'confirmed') $findings[] = ['code' => 'assessment_withdrawn'];
         elseif ($latest['ruleset'] !== NonprofitTaxRules::VERSION || !hash_equals($latest['input_hash'], $snapshot['input_hash'])) $findings[] = ['code' => 'assessment_stale'];

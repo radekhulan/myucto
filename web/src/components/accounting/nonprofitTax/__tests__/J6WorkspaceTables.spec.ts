@@ -97,6 +97,22 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
     expect(rows[1]).toMatch(/3\s?000,00\s?Kč/)
   })
 
+  it('warns about interest and its tax assessed differently, names the rows and still offers the confirmation', async () => {
+    const receipt = await api.preview()
+    api.preview.mockResolvedValue({ ...receipt, warnings: [{ code: 'interest_tax_in_base', account_code: '644', count: 21, amount_cents: -39900, rows: [{ source_id: 'line:5', amount_cents: -1900 }] }],
+      lines: { 'line:5': { entry_id: 3, date: '2026-05-31', document_no: 'SYN-5', description: 'Srážka', partner: null } } })
+    const w = render()
+    await flushPromises()
+    await w.get('[data-action=preview]').trigger('click')
+    await flushPromises()
+    const text = w.get('[data-test=preview-warning]').text()
+    expect(text).toContain('nonprofitTaxJ6.previewWarnings.interest_tax_in_base')
+    expect(text).toContain('SYN-5')
+    expect(text.replace(/\s/g, '')).toContain('-19,00Kč')
+    expect(text).toContain('nonprofitTaxJ6.previewWarnings.more {"count":20,"account":"644"}')
+    expect(w.find('[data-test=confirm]').exists()).toBe(true)
+  })
+
   it('opens the frozen evidence with the source through the workspace route and calculation pages as tables', async () => {
     const w = render()
     await flushPromises()

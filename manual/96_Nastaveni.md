@@ -980,6 +980,7 @@ Pouze ve společné správě jsou navíc `password_reset` (obnova hesla), `user_
 |---|---|
 | `{{ invoice.varsymbol }}` | Variabilní symbol |
 | `{{ amount_to_pay }}` | Částka k úhradě |
+| `{{ payment_gateway_name }}` | Název platební brány uložený na dokladu, pokud byl vyplněn |
 | `{{ invoice.currency }}` | Měna |
 | `{{ invoice.due_date }}` | Splatnost |
 | `{{ client_name }}` | Klient |

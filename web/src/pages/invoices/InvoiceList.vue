@@ -21,6 +21,7 @@ import { invoicesApi, type MonthGroup, type InvoiceListItem, type InvoiceItem,
   type OssBulkResult, type OssBulkScope, type OssBulkSet, type OssBulkFailure, type OssReviewScope } from '@/api/invoices'
 import { formatMoney, formatMoneyWhole, formatUnitPrice, formatDate, formatMonth, formatNumber, statusLabel, typeLabel, invoiceTypeLabel, statusBadgeClass, isOverdue, invoiceRowClass, displayStatus, taxDateClass } from '@/composables/useFormat'
 import { isCalendarType } from '@/utils/invoiceCalendar'
+import { invoicePaymentMethodLabel } from '@/utils/invoicePaymentMethod'
 import { bulkIssueConfirmMessage } from '@/pages/invoices/invoiceBulkIssue'
 import BulkDimensionsModal from '@/components/dimensions/BulkDimensionsModal.vue'
 import { bulkDimensionsSummary } from '@/components/dimensions/bulkDimensions'
@@ -1260,7 +1261,7 @@ function mobileExtraFields(inv: InvoiceListItem): Array<{ key: string; label: st
     payment_vs: inv.payment_varsymbol || '—',
     order_number: inv.supplier_order_number || '—',
     paid_at: inv.paid_at ? formatDate(inv.paid_at) : '—',
-    payment_method: t(`payment_method.${inv.payment_method || 'bank_transfer'}`),
+    payment_method: invoicePaymentMethodLabel(t, inv.payment_method, inv.payment_gateway_name),
     booked_at: inv.booked_at ? formatDate(inv.booked_at) : '—',
     exchange_rate: inv.currency !== 'CZK' && inv.exchange_rate ? formatRate(inv.exchange_rate) : '—',
     amount_czk: inv.currency === 'CZK' ? formatMoney(inv.total_with_vat, 'CZK') : inv.exchange_rate ? formatMoney(inv.total_with_vat * inv.exchange_rate, 'CZK') : '—',
@@ -1981,7 +1982,7 @@ const workRows = computed<DocumentWorkRow[]>(() => flatRows.value.map(inv => ({
                   <span v-else class="text-neutral-300">—</span>
                 </td>
                 <td v-else-if="c.key === 'payment_method'" :data-custom-color="!!colors.color('payment_method')" :style="colors.cellStyle('payment_method')" class="px-3 py-2.5 text-center text-xs text-neutral-600">
-                  {{ t(`payment_method.${inv.payment_method || 'bank_transfer'}`) }}
+                  {{ invoicePaymentMethodLabel(t, inv.payment_method, inv.payment_gateway_name) }}
                 </td>
                 <td v-else-if="c.key === 'booked_at'" :data-custom-color="!!colors.color('booked_at')" :style="colors.cellStyle('booked_at')" class="px-3 py-2.5 text-center text-xs text-neutral-600">
                   <span v-if="inv.booked_at">{{ formatDate(inv.booked_at) }}</span>

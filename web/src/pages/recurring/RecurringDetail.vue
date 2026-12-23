@@ -10,6 +10,7 @@ import {
 } from '@/api/recurring'
 import { useToast } from '@/composables/useToast'
 import { validateRescheduleDate } from '@/utils/recurringSchedule'
+import { invoicePaymentMethodLabel } from '@/utils/invoicePaymentMethod'
 import { useAuthStore } from '@/stores/auth'
 import { useSupplierStore } from '@/stores/supplier'
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
@@ -367,7 +368,7 @@ const recurringActions = computed<ActionItem[]>(() => {
             <div class="flex justify-between"><dt class="text-neutral-500">{{ t('recurring.invoice_type') }}</dt><dd>{{ t('type.' + tpl.invoice_type) }}</dd></div>
             <div class="flex justify-between"><dt class="text-neutral-500">{{ t('recurring.currency') }}</dt><dd class="font-mono">{{ tpl.currency }}</dd></div>
             <div class="flex justify-between"><dt class="text-neutral-500">{{ t('recurring.language') }}</dt><dd>{{ tpl.language.toUpperCase() }}</dd></div>
-            <div class="flex justify-between"><dt class="text-neutral-500">{{ t('payment_method.label') }}</dt><dd>{{ t('payment_method.' + tpl.payment_method) }}</dd></div>
+            <div class="flex justify-between"><dt class="text-neutral-500">{{ t('payment_method.label') }}</dt><dd>{{ invoicePaymentMethodLabel(t, tpl.payment_method, supplierStore.currentSupplier?.payment_gateway_name) }}</dd></div>
             <div class="flex justify-between"><dt class="text-neutral-500">{{ t('recurring.payment_due_days') }}</dt><dd>{{ tpl.payment_due_days }}</dd></div>
             <div v-if="tpl.discount_percent > 0" class="flex justify-between"><dt class="text-neutral-500">{{ t('invoice.discount.label') }}</dt><dd>{{ tpl.discount_percent }} %</dd></div>
             <div class="flex justify-between"><dt class="text-neutral-500">{{ t('recurring.revenue_category') }}</dt><dd>{{ tpl.revenue_category_id ? (tpl.revenue_category_label ?? `#${tpl.revenue_category_id}`) : t('recurring.revenue_category_fallback') }}</dd></div>

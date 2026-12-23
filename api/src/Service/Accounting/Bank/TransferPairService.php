@@ -57,10 +57,10 @@ final class TransferPairService
      *
      * @return array{action:string,reason?:string,entry_id?:int,suggestion_id?:int}|null
      */
-    public function handle(int $supplierId, array $tx, ?int $userId, bool $suggestOnly): ?array
+    public function handle(int $supplierId, array $tx, ?int $userId, bool $suggestOnly, bool $onlyCurrentMovement = false): ?array
     {
-        $result = $this->handleLeg($supplierId, $tx, $userId, $suggestOnly);
-        if ($result === null || $this->handlingPairedLeg) {
+        $result = $this->handleLeg($supplierId, $tx, $userId, $suggestOnly, !$onlyCurrentMovement || !$suggestOnly);
+        if ($result === null || $this->handlingPairedLeg || $onlyCurrentMovement) {
             return $result;
         }
         $pair = $this->pairRowForTx($supplierId, (int) $tx['id']);
@@ -106,7 +106,7 @@ final class TransferPairService
     }
 
     /** @return array{action:string,reason?:string,entry_id?:int,suggestion_id?:int}|null */
-    private function handleLeg(int $supplierId, array $tx, ?int $userId, bool $suggestOnly): ?array
+    private function handleLeg(int $supplierId, array $tx, ?int $userId, bool $suggestOnly, bool $pair = true): ?array
     {
         $detected = $this->detector->detect($supplierId, $tx);
         if ($detected === null) {
@@ -118,7 +118,9 @@ final class TransferPairService
         }
 
         $txId = (int) $tx['id'];
-        $this->pair($supplierId, $txId);
+        if ($pair) {
+            $this->pair($supplierId, $txId);
+        }
         $existing = $this->journal->findBySource($supplierId, 'bank', $txId);
         if ($existing !== null && ($existing['reversed_by'] ?? null) === null) {
             return ['action' => 'skipped', 'reason' => 'already_posted'];

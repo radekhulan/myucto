@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupplierBrief } from '@/api/auth'
 import { useSupplierStore } from '@/stores/supplier'
+import cs from '@/i18n/cs.json'
 
 // Otevření editoru nesmí řadit požadavky za sebe: doklad se načítá souběžně s číselníky
 // a ceník se volá jednou, až s parametry hotového formuláře.
@@ -65,7 +66,7 @@ import InvoiceEditor from '../InvoiceEditor.vue'
 
 const CURRENCIES = [{ id: 1, code: 'CZK', is_default: true }, { id: 2, code: 'EUR', is_default: false }]
 
-async function mountEditor(path: string) {
+async function mountEditor(path: string, gatewayName?: string) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -79,14 +80,15 @@ async function mountEditor(path: string) {
   const pinia = createPinia()
   setActivePinia(pinia)
   useSupplierStore().setAvailable(
-    [{ id: 1, company_name: 'Syntetická firma', accounting_mode: 'double_entry' } as unknown as SupplierBrief],
+    [{ id: 1, company_name: 'Syntetická firma', accounting_mode: 'double_entry', payment_gateway_name: gatewayName } as unknown as SupplierBrief],
     1,
     true,
   )
   return shallowMount(InvoiceEditor, {
     global: {
-      plugins: [router, pinia, createI18n({ legacy: false, locale: 'cs', messages: { cs: {} }, missingWarn: false, fallbackWarn: false })],
+      plugins: [router, pinia, createI18n({ legacy: false, locale: 'cs', messages: { cs: { payment_method: cs.payment_method } }, missingWarn: false, fallbackWarn: false })],
       directives: { math: {} },
+      renderStubDefaultSlot: true,
       stubs: { PartnerIdentityLine: { template: '<p><slot /></p>' } },
     },
   })
@@ -126,6 +128,27 @@ describe('InvoiceEditor.vue (vydané) - souběžné načtení při otevření', 
     expect(m.priceList).toHaveBeenCalledTimes(1)
     expect(m.priceList).toHaveBeenCalledWith(expect.objectContaining({ currency: 'EUR', client_id: 3, rate_date: '2026-11-03' }))
     wrapper.unmount()
+  })
+
+  it.each([
+    { status: 'draft', snapshot: null, label: 'Platební brána (Stripe)' },
+    { status: 'issued', snapshot: null, label: 'Platební brána' },
+    { status: 'issued', snapshot: 'GoPay', label: 'Platební brána (GoPay)' },
+  ])('na dokladu ($status) zobrazí $label', async ({ status, snapshot, label }) => {
+    m.get.mockResolvedValue({
+      id: 7, status, invoice_type: 'invoice', client_id: 3, currency_id: 1, currency: 'CZK',
+      issue_date: '2026-11-02', tax_date: '2026-11-02', due_date: '2026-11-16', items: [],
+      payment_method: 'card_online', payment_gateway_name: snapshot,
+    })
+    m.currencies.mockResolvedValue(CURRENCIES)
+
+    const wrapper = await mountEditor('/invoices/7/edit?force=1', 'Stripe')
+    await flushPromises()
+    try {
+      expect(wrapper.get('option[value="card_online"]').text()).toBe(label)
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('nový doklad: ceník se při otevření načte jen jednou', async () => {

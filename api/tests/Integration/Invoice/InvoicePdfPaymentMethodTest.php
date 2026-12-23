@@ -50,7 +50,7 @@ final class InvoicePdfPaymentMethodTest extends TestCase
         yield 'dobírka' => ['cash_on_delivery', 'Dobírka', 'Cash on delivery'];
         yield 'zápočet' => ['offset', 'Zápočet', 'Offset'];
         yield 'jiný'    => ['other', 'Jiný způsob', 'Other'];
-        yield 'karta online' => ['card_online', 'Kartou online', 'Card online'];
+        yield 'platební brána' => ['card_online', 'Platební brána', 'Payment gateway'];
     }
 
     public function testEveryPaymentMethodHasALabel(): void
@@ -72,7 +72,7 @@ final class InvoicePdfPaymentMethodTest extends TestCase
         yield 'dobírka' => ['cash_on_delivery', 'Dobírka'];
         yield 'zápočet' => ['offset', 'Zápočet'];
         yield 'karta'   => ['card', 'Platební karta'];
-        yield 'karta online' => ['card_online', 'Kartou online'];
+        yield 'platební brána' => ['card_online', 'Platební brána'];
     }
 
     #[DataProvider('methodsWithoutBankTransfer')]
@@ -93,7 +93,7 @@ final class InvoicePdfPaymentMethodTest extends TestCase
 
     public function testPaidPanelTellsTheTerminalFromTheOnlineCard(): void
     {
-        foreach (['card' => 'Platba kartou', 'card_online' => 'Platba kartou online'] as $method => $label) {
+        foreach (['card' => 'Platba kartou', 'card_online' => 'Platební brána'] as $method => $label) {
             $html = $this->render(['payment_method' => $method, 'status' => 'paid', 'paid_at' => '2026-10-02'] + $this->invoice());
             self::assertMatchesRegularExpression('~<div class="bank-value paid-mark">\s*' . $label . '\s*</div>~u', $html);
         }

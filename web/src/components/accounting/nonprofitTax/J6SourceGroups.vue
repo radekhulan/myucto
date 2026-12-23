@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DimensionValue } from '@/api/dimensions'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
@@ -37,13 +37,18 @@ const props = defineProps<{
   /** Obnova konceptu (náprava zastaralého snímku a pravidel) teď nejde; důvod ze serveru nebo null. */
   restoreDisabled?: boolean
   restoreReason?: string | null
+  /** Založí na začátku zápisu hlášku pro případ, že uživatel mezitím odejde (událost by odpojený panel nepředal). */
+  leaveReport?: () => (message: string) => void
 }>()
 const emit = defineEmits<{
   changed: [envelope: J6DraftEnvelope]
   failed: [error: unknown]
   running: [value: boolean]
+  /** Panel skupiny je otevřený: plocha zatím nenačítá přehled, který by šablonu zahodil. */
+  open: [value: boolean]
   'show-rows': [filter: J6SourceFilter]
   resolve: [block: J6GroupBlock]
+  'declare-activity': []
 }>()
 const { t, te, locale } = useI18n()
 const toast = useToast()
@@ -190,10 +195,17 @@ function written(envelope: J6DraftEnvelope, complete: boolean, left = 0) {
   // Zápis šablony skončil, ale skupina může mít řádky na rozhodnutí po řádku: hláška to řekne, ne „hotovo“.
   toast.success(left > 0 ? t('nonprofitTaxJ6.groups.writtenLeft', { count: left }) : t('nonprofitTaxJ6.groups.writtenAll'))
 }
+function declareActivity() {
+  openGroup.value = null
+  emit('declare-activity')
+}
 function showRows(group: J6MergedGroup) {
   emit('show-rows', groupSourceFilter(group))
 }
 watch(() => props.reloadToken, () => { void load() })
+// Hned: „Doložit činnost“ souhrn odpojí dřív, než by se odložený watcher spustil.
+watch(() => openGroup.value !== null, value => emit('open', value), { flush: 'sync' })
+onBeforeUnmount(() => { if (openGroup.value) emit('open', false) })
 onMounted(() => {
   void load()
   void loadActivityKinds().then(value => { activityKinds.value = value }).catch(() => undefined)
@@ -315,7 +327,7 @@ defineExpose({ reload: load })
     </div>
 
     <J6GroupDecisionPanel v-if="openGroup" :key="openGroup.key" :supplier-id="supplierId" :period-id="periodId" :draft="draft" :schema="schema" :group="openGroup"
-      :declared-cohorts="openCohorts" :label="groupLabel(openGroup)" :editable="editable && !block" :busy="busy && !running"
-      @close="openGroup = null" @written="written" @changed="envelope => emit('changed', envelope)" @failed="value => emit('failed', value)" @running="setRunning" />
+      :declared-cohorts="openCohorts" :label="groupLabel(openGroup)" :editable="editable && !block" :busy="busy && !running" :leave-report="leaveReport"
+      @close="openGroup = null" @written="written" @changed="envelope => emit('changed', envelope)" @failed="value => emit('failed', value)" @running="setRunning" @declare-activity="declareActivity" />
   </section>
 </template>

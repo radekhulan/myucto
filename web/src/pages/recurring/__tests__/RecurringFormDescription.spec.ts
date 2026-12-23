@@ -7,6 +7,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 const m = vi.hoisted(() => ({
   tagsEnabled: false,
   create: vi.fn(),
+  fromInvoice: undefined as string | undefined,
 }))
 
 function emptyApi(overrides: Record<string, unknown> = {}) {
@@ -16,6 +17,12 @@ function emptyApi(overrides: Record<string, unknown> = {}) {
 }
 
 vi.mock('@/api/recurring', () => ({ recurringApi: emptyApi({ create: m.create }) }))
+vi.mock('@/api/invoices', () => ({
+  invoicesApi: { get: vi.fn().mockResolvedValue({
+    client_id: 4, client_company_name: 'Syntetická firma', invoice_type: 'invoice',
+    currency_id: 1, language: 'cs', payment_method: 'card_online', items: [],
+  }) },
+}))
 vi.mock('@/api/clients', () => ({ clientsApi: emptyApi({ list: vi.fn().mockResolvedValue({ data: [], meta: {} }) }) }))
 vi.mock('@/api/projects', () => ({ projectsApi: emptyApi() }))
 vi.mock('@/api/codebooks', () => ({ codebooksApi: emptyApi() }))
@@ -45,7 +52,7 @@ vi.mock('@/stores/supplier', () => ({
 }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }) }))
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: {}, query: {} }),
+  useRoute: () => ({ params: {}, query: { from_invoice: m.fromInvoice } }),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   RouterLink: { template: '<a><slot /></a>' },
 }))
@@ -64,6 +71,7 @@ interface FormVm {
     client_id: number | null
     name: string
     invoice_description: string
+    payment_method: string
     items: Array<Record<string, unknown>>
   }
   submit: () => Promise<void>
@@ -88,6 +96,15 @@ async function submitWith(description: string) {
 describe('RecurringForm.vue - popis faktury', () => {
   it('pošle popis s placeholdery beze změny', async () => {
     expect((await submitWith(' Hosting {MMMM} {YYYY} '))?.invoice_description).toBe('Hosting {MMMM} {YYYY}')
+  })
+
+  it('zachová platební bránu při vytvoření šablony z faktury', async () => {
+    m.fromInvoice = '42'
+    try {
+      expect((await submitWith('Hosting'))?.payment_method).toBe('card_online')
+    } finally {
+      m.fromInvoice = undefined
+    }
   })
 
   it('prázdný popis pošle jako null', async () => {

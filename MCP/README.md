@@ -17,12 +17,12 @@ Uživatelský návod včetně příkladů dotazů je přímo v aplikaci:
 | Zakázky | čtení i zápis — založení, úprava, archivace a rozpočty; čtení ziskovosti a výchozích dimenzí |
 | Dokumenty | metadata, fulltext a omezené čtení vytěženého textu; úprava názvu, popisu, tagů, vazeb a složky; složky (seznam, založení, přejmenování a přesun), tagy, soubory dokumentu, našeptávač vazeb; nahrání a stažení originálu. Přesun do koše a obnova dokumentů i složek, stažení konkrétního souboru, změna primárního souboru |
 | Požadavky na doklady | čtení; založení (i k bankovnímu pohybu), uzavření, znovuotevření a potvrzené zrušení požadavku |
-| Banka | výpisy a jejich transakce, zůstatky účtů, přehled a detail pohybů napříč účty, kandidáti párování (i sloučená úhrada), volné platby k dokladu, náhled zaúčtování; **zápis jen párování**: spárování s jedním i více doklady, zrušení párování nezaúčtovaného pohybu, ignorování, přijetí a zamítnutí návrhu, koncept přijaté faktury z odchozí platby a skupina volných pohybů k jedné faktuře s verzovaným náhledem. Čtení zahrnuje vlastní účty, pravidla banky, vyúčtování GoPay a dostupná PDF výpisů (`src/bank-tools.mjs`). Párování do deníku nezapisuje, viz níže |
+| Banka | výpisy a jejich transakce, zůstatky účtů, přehled a detail pohybů napříč účty, kandidáti párování (i sloučená úhrada), volné platby k dokladu, náhled zaúčtování. Zápis zahrnuje spárování s jedním i více doklady, zrušení párování nezaúčtovaného pohybu, ignorování, přijetí a zamítnutí návrhu, koncept přijaté faktury z odchozí platby a skupinu volných pohybů k jedné faktuře s verzovaným náhledem. Čtení zahrnuje vlastní účty, pravidla banky, vyúčtování GoPay a dostupná PDF výpisů (`src/bank-tools.mjs`). Lokální plný zápis umožňuje po potvrzení zaúčtovat volný pohyb a uložit původní částku v jiné měně |
 | Partneři | čtení i zápis karty; bankovní účty partnera, ověření DIČ ve VIES a účtů zveřejněných v registru plátců DPH, zakázky klienta, duplicitní karty, archivace, čtení výchozích dimenzí (`src/client-tools.mjs`); smazání karty ne |
 | Kniha jízd | čtení i zápis — vozidla, jízdy, tankování, šablony cest a stavy tachometru. Čtení zahrnuje kontrolu návaznosti kilometrů, kandidáty na podklady tankování a daňový souhrn. Jednotlivá tankování lze přiřadit k existujícím dokladům |
 | Pohledávky a závazky | zaplacené / nezaplacené / po splatnosti, stáří pohledávek |
 | Daně | **jen čtení** — odhad DPH (měsíc i kvartál), KH, SH, daň z příjmů, kalendář, kontroly před podáním DPH (změny po podání, § 46, § 74b, koeficient, spojené osoby), detail podání s platebními údaji, odhad daně OSVČ, rozhodnutí FÚ o zálohách, roční daňové konstanty, evidence a archiv OSS s rekonciliací, doklady podaného KH a náhled obnovení daně podle § 46 |
-| Účetnictví | **jen čtení** — obratovka, rozvaha, výsledovka, hlavní kniha, saldo, deník a kontext zápisu, zápisy faktury, otevřené položky, fronty zaúčtování (ruční i banka), nálezy kontrol období, karty účtů, interní doklady, účetní šablony, související přílohy, plány časového rozlišení, náhledy uzávěrky a rozdělení výsledku, vypořádání DPH a měsíční přehled pro klienta (`src/accounting-read-tools.mjs`) |
+| Účetnictví | obratovka, rozvaha, výsledovka, hlavní kniha, saldo, deník a kontext zápisu, zápisy faktury, otevřené položky, fronty zaúčtování (ruční i banka), nálezy kontrol období, karty účtů, interní doklady, účetní šablony, související přílohy, plány časového rozlišení, náhledy uzávěrky a rozdělení výsledku, vypořádání DPH a měsíční přehled pro klienta (`src/accounting-read-tools.mjs`). Lokální plný zápis umožňuje po potvrzení vytvořit také ruční zápis deníku |
 | Pokladna a majetek | **jen čtení** — pokladny, pokladní doklady, pokladní kniha s průběžným zůstatkem; majetkové karty včetně inventární karty PDF a plánů odpisů, souhrny neodpisovaného majetku a drobný majetek (karty, soupis, pohyby, náklad 501), přijaté faktury na majetek bez karty |
 | Ostatní pohledávky a závazky | čtení včetně kandidátů banky, kontačních profilů a historie úhrad. Založení a úprava konceptů v CZK a EUR, splátkový kalendář, opakování a import EUR plánu z Dokumentů. Párování a storno EUR bankovní úhrady vyžadují výslovné potvrzení a token s plným zápisem `system_write` (`src/other-item-tools.mjs`) |
 | SVJ | **jen čtení**: registr a předpisy, karta jednotky s hrubými pohledávkami a oddělenými kredity, doložené role dlužníků a ručitelů, historie úhrad, osobní saldo a rekonciliace |
@@ -68,20 +68,23 @@ Klient skládá multipart v paměti a stažený soubor vrací jako obrázek, vlo
 prostředek nebo base64. Strop je `MYUCTO_MAX_FILE_MB` (výchozí 10 MB), serverový
 MCP 5 MB (`McpFileLimits` v PHP).
 
-Účetní a daňová vrstva je **jednosměrná**. Zaúčtování, storno zápisu, uzavření
-období, zaevidování opravy podle § 46 / § 74b a odeslání podání na EPO v katalogu
-nejsou a nesmí být: jsou to úkony s daňovou odpovědností, kde chyba znamená
-opravné podání, a model nemá jak doložit jejich správnost. Vynucuje to i server
-(`ApiScopeMiddleware::BEARER_READ_ONLY` → `403 token_write_forbidden`), takže
-i kdyby sem někdo takový nástroj přidal, dostane odmítnutí. Zdůvodnění je
-v hlavičce `src/tools.mjs`, při rozšiřování katalogu ho neobcházej. Výjimkou
-jsou koncepty ostatních pohledávek a závazků (včetně jejich dimenzí a připojené
+Přímé účetní a daňové mutace běžným tokenem omezuje server
+(`ApiScopeMiddleware::BEARER_READ_ONLY` → `403 token_write_forbidden`).
+Mezi povolené změny patří koncepty ostatních pohledávek a závazků (včetně jejich dimenzí a připojené
 smlouvy), dimenze konceptu vydané a přijaté faktury a analytické účty účtové osnovy
 (`create_analytic_account`, `update_analytic_account`), které server povoluje
 výčtem metoda a cesta (`BEARER_WRITE_EXCEPTIONS`); do deníku nic nezapisují.
 Syntetické účty a mazání účtů zůstávají ve webovém rozhraní. Storno a zrušení
 storna zaúčtované faktury odmítnou nástroje i server (`SessionOnlyAccountingAct`),
 protože by stornovaly nebo mazaly zápis v deníku.
+
+Lokální `.mjs` nabízí jednotlivé účetní zápisy z `src/local-accounting-tools.mjs`
+po zapnutí `MYUCTO_ENABLE_ACCOUNTING_WRITES=1` a se stávajícím tokenem s již
+povoleným plným zápisem (`system_write`). Firma je vázaná na token nebo zvolená
+pomocí `MYUCTO_SUPPLIER_ID`. Ruční zaúčtování bankovního pohybu, uložení původní
+částky v jiné měně a ruční zápis deníku vyžadují souhlas s konkrétním náhledem.
+Nástroj opakuje čtení podkladů při potvrzení a jednorázový náhled před zápisem
+spotřebuje. Podrobnosti jsou v [kapitole 105](../manual/105_MCP_server.md).
 
 Úprava konceptu faktury posílá položky zpět celé, server je nahrazuje (DELETE +
 INSERT). Seznamy polí položek (`INVOICE_ITEM_FIELDS`, `PURCHASE_ITEM_FIELDS`) proto musí znát každý sloupec, který server ukládá; hlídá
@@ -91,16 +94,15 @@ nesou i své `id`, podle kterého server drží vazbu na výkaz práce a dimenze
 po vložení nebo odebrání řádku. Úpravy poznámek, splatnosti, šablony pravidelné
 fakturace a samotného rozpisu plateb používají částečný PUT bez položek.
 
-Párování banky (`match_bank_transaction`, `resolve_bank_match_suggestion`) server
-povoluje, ale tokenem **nezaúčtuje**. V aplikaci po spárování automatika podle
-politiky firmy rovnou zaúčtuje úhradu. Pro API token bez plného zápisu
+V aplikaci a u tokenu s plným zápisem může na párování banky navázat
+zaúčtování úhrady podle politiky firmy. Pro API token bez plného zápisu
 (`RequestAuthorization::isRestrictedBearer`) vrátí `posting: {action: "deferred",
 reason: "api_token"}`, čekající návrhy kontace pohybu odloží a spárovaný pohyb
 zaúčtuje uživatel v aplikaci nebo ranní přepočet fronty (`cron-automation-digest`,
 `StaleSuggestionSweep`) podle politiky automatického účtování firmy. Pohyb, který
 už má zápis v deníku, token nepřepáruje ani neodpáruje (`403 token_write_forbidden`)
-a zrušení párování úhrady zálohy také ne. Zaúčtování (`post`), jeho zrušení
-(`unpost`), přepárování výpisu, nahrání a smazání výpisu ani AI kontace v katalogu nejsou.
+a zrušení párování úhrady zálohy také ne. Zrušení zaúčtování, přepárování výpisu,
+nahrání a smazání výpisu nebo hromadné vyhodnocení patří do aplikace.
 
 Karta SVJ (`property_receivable_card`) vyžaduje `unit_id`, `as_of` a `known_at` včetně
 času a offsetu. Vrací doložený historický stav podle tehdejší znalosti. Zachovejte
@@ -178,6 +180,7 @@ Token se generuje v aplikaci: **Nastavení firmy → API tokeny → Nový token*
 | `MYUCTO_API_TOKEN` | ano | — | Token `mi_pat_…` |
 | `MYUCTO_SUPPLIER_ID` | ne | — | Firma pro token nevázaný na jednu firmu |
 | `MYUCTO_READ_ONLY` | ne | `0` | `1` = zápisové nástroje se vůbec nenabídnou |
+| `MYUCTO_ENABLE_ACCOUNTING_WRITES` | ne | `0` | `1` = nabídne potvrzované účetní operace s již povoleným plným zápisem a určenou firmou |
 | `MYUCTO_MAX_RPS` | ne | `8` | Strop požadavků za sekundu |
 | `MYUCTO_MAX_CONCURRENT` | ne | `3` | Souběžná volání |
 | `MYUCTO_TIMEOUT_MS` | ne | `30000` | Timeout jednoho požadavku |

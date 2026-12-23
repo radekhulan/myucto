@@ -4,14 +4,15 @@
  *
  * Zpřístupní AI klientovi (Claude Code, Claude Desktop, IDE rozšíření) fakturaci,
  * zakázky, dokumenty, knihu jízd, e-shop se skladem a statistiku přes veřejné
- * REST API `/api/v1`. Účetní a daňová vrstva je dostupná jen ke čtení — viz
- * komentář v `tools.mjs`.
+ * REST API `/api/v1`. Pro jednotlivé účetní zápisy se zvlášť zapínají nástroje
+ * dostupné výhradně s již povoleným plným zápisem, viz kapitola 105 manuálu.
  *
  * Konfigurace přes proměnné prostředí:
  *   MYUCTO_API_URL         povinné, např. https://ucto.firma.cz/api/v1
  *   MYUCTO_API_TOKEN       povinné, token `mi_pat_…` z aplikace (API tokeny)
  *   MYUCTO_SUPPLIER_ID     volitelné, firma pro tokeny nevázané na jednu firmu
  *   MYUCTO_READ_ONLY       volitelné, "1" = zakázat všechny zápisové nástroje
+ *   MYUCTO_ENABLE_ACCOUNTING_WRITES  volitelné, "1" = nabídnout lokální účetní zápisy s plným zápisem
  *   MYUCTO_MAX_RPS         volitelné, strop požadavků za sekundu (výchozí 8)
  *   MYUCTO_MAX_CONCURRENT  volitelné, souběžná volání (výchozí 3)
  *   MYUCTO_TIMEOUT_MS      volitelné, timeout požadavku (výchozí 30000)
@@ -29,6 +30,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 
 import { MyUctoClient } from './client.mjs';
+import { createLocalAccountingTools, listLocalAccountingTools } from './local-accounting-tools.mjs';
 import { callLocalTool } from './local-call.mjs';
 import { TOOLS, TOOLS_BY_NAME } from './tools.mjs';
 import { UPDATE_TOOL, checkUpdate } from './update.mjs';
@@ -64,6 +66,7 @@ function readConfig(env) {
     token,
     supplierId: (env.MYUCTO_SUPPLIER_ID ?? '').trim() || null,
     readOnly: isTrue(env.MYUCTO_READ_ONLY),
+    enableAccountingWrites: isTrue(env.MYUCTO_ENABLE_ACCOUNTING_WRITES),
     maxRps: positiveNumber(env.MYUCTO_MAX_RPS, 8),
     maxConcurrent: positiveNumber(env.MYUCTO_MAX_CONCURRENT, 3),
     timeoutMs: positiveNumber(env.MYUCTO_TIMEOUT_MS, 30_000),
@@ -151,11 +154,14 @@ async function main() {
   // V režimu jen pro čtení zápisové nástroje vůbec nenabízíme — model si tak
   // nenaplánuje postup, který stejně nedokáže dokončit.
   const allTools = [...TOOLS, UPDATE_TOOL];
-  const toolsByName = new Map([...TOOLS_BY_NAME, [UPDATE_TOOL.name, UPDATE_TOOL]]);
+  const accountingTools = config.enableAccountingWrites && !config.readOnly ? createLocalAccountingTools() : [];
+  const toolsByName = new Map([
+    ...TOOLS_BY_NAME, [UPDATE_TOOL.name, UPDATE_TOOL], ...accountingTools.map((tool) => [tool.name, tool]),
+  ]);
   const exposed = config.readOnly ? allTools.filter((t) => !t.write) : allTools;
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: exposed.map((t) => ({
+    tools: [...exposed, ...await listLocalAccountingTools(client, accountingTools)].map((t) => ({
       name: t.name,
       title: t.title,
       description: t.write && t.mutatesData !== false
@@ -185,7 +191,7 @@ async function main() {
 
   await server.connect(new StdioServerTransport());
   process.stderr.write(
-    `MyÚčto MCP v${VERSION} připojen — ${exposed.length} nástrojů, API ${config.baseUrl}`
+    `MyÚčto MCP v${VERSION} připojen — ${exposed.length} ${accountingTools.length > 0 ? 'základních ' : ''}nástrojů, API ${config.baseUrl}`
     + `${config.readOnly ? ' (jen pro čtení)' : ''}; TLS: ${caStatus}\n`,
   );
   void checkUpdate()

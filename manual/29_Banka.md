@@ -69,6 +69,8 @@ Soubor má typicky příponu `.gpc` nebo `.abo`, někdy `.txt`, a velikost řád
 > Místo GPC můžete nahrát **PDF výpis**. Pro Creditas, ČSOB, Českou spořitelnu, KB, MONETA, Raiffeisenbank a Revolut Business stačí nahrát rovnou PDF: systém ho deterministicky rozparsuje na transakce (bez AI) a ověří, že součet sedí na počáteční a konečný zůstatek z hlavičky (na haléř přesně). Dál to funguje úplně stejně jako GPC. Je to užitečné u bank, které GPC/ABO export nenabízejí (Banka CREDITAS, Revolut), nebo u účtu, který ho nemá zapnutý.
 >
 > Výpis z **Revolut Business** (česky i anglicky) se přiřadí k účtu podle IBANu: u bankovního účtu firmy v záložce *Měny a účty* vyplňte IBAN (LT…), číslo účtu může zůstat prázdné. Revolut nemá variabilní symbol, reference platby zůstává v popisu pohybu. U platby kartou v cizí měně je částka v měně účtu, původní částka a kurz jsou v popisu.
+>
+> Samostatný řádek **FEE** ve výpisu Revolut Business se importuje jako samostatný pohyb. Je-li poplatek uvedený jen v popisu platby v PDF nebo jej lze odvodit jen z rozdílu částek v GPC, import ho automaticky neodděluje. Pro stejné období použijte jediný výpis a k již importovanému řádku FEE nezakládejte další bankovní pohyb. Pro vedení více měn pod jedním IBANem viz [§ 72.4.3](72_Uzaverka.md#7243-krok-3-kurzove-rozdily).
 
 Co aplikace při importu udělá, popisuje [§ 29.13.1](#29131-import-vypisu-kontroly-a-vysledek). Vypisuje-li aplikace po nahrání varování, že se párování nepodařilo dokončit, postupujte podle [§ 29.10](#2910-krok-za-krokem-vypis-s-nezpracovanymi-pohyby).
 
@@ -451,7 +453,7 @@ U cizoměnové faktury placené na **CZK účet** se přepočet kurzem dokladu p
 
 Ve stejné měně se zaeviduje platba ve výši transakce. Plné pokrytí označí fakturu jako zaplacenou (datum úhrady = datum transakce).
 
-**Částka v cizí měně.** U platby kartou z korunového účtu za službu v cizí měně (např. 5,00 USD) banka často uvádí, kolik v cizí měně skutečně odešlo. MyÚčto ji přebírá z API České spořitelny, MONETY, Raiffeisenbank, KB+, Fio a Creditas a z textu výpisů ČS, ČSOB, Raiffeisenbank a KB. Pod korunovou částkou pohybu ji pak uvidíte šedě. Úhrada cizoměnové faktury se počítá touto částkou, ne přepočtem korun kurzem faktury, takže fakturu lze uhradit i několika menšími platbami. Každá se zaúčtuje svou částkou kurzem předpisu a rozdíl jde na 563/663. Pokud ji banka neuvedla, doplňte ji ručně: v řádku pohybu otevřete nabídku **…**, zvolte **Částka v cizí měně** a zadejte částku a měnu z výpisu. Spárovaný pohyb se po uložení znovu zaúčtuje. Spárovanou, ale nezaúčtovanou platbu ukazuje i detail přijaté faktury v boxu Úhrady dokladu se štítkem **nezaúčtováno**.
+**Částka v cizí měně.** Banka může u platby uvést původní částku v jiné měně, než v jaké pohyb eviduje na účtu. Například u dolarové služby placené z korunového účtu uvede částku v USD. MyÚčto ji přebírá z API České spořitelny, MONETY, Raiffeisenbank, KB+, Fio a Creditas a z textu výpisů ČS, ČSOB, Raiffeisenbank a KB. Uvidíte ji šedě pod částkou pohybu. Podle částky v měně dokladu se určí, kolik platba uhradila. Pokud ji máte doloženou na výpisu nebo v potvrzení platby a u pohybu chybí, otevřete nabídku **…**, zvolte **Částka v cizí měně** a doplňte částku i měnu. U korunového dokladu placeného z eurového účtu zadejte původní částku v CZK. Po uložení MyÚčto znovu vyhodnotí zaúčtování. Spárovanou platbu čekající na zaúčtování uvidíte také v boxu Úhrady dokladu na detailu přijaté faktury se štítkem **nezaúčtováno**.
 
 ### 29.13.8 Ruční párování: pravidla a nespárované platby
 
@@ -582,11 +584,11 @@ U **sloučené úhrady** nebo částečných plateb rozdělených na víc faktur
 
 Než se zápis vytvoří, MyÚčto ověří:
 
-- transakce je buď v **CZK**, nebo (u spárované platby) ve **stejné cizí měně jako faktura** (viz [Cizoměnové spárované platby](#2913132-cizomenove-sparovane-platby-kurzovy-rozdil)),
+- měny pohybu a dokladu se shodují nebo úhrada splňuje podmínky pro zaúčtování v různých měnách (viz [Cizoměnové spárované platby](#2913132-cizomenove-sparovane-platby-kurzovy-rozdil)),
 - **běžná** faktura nebo přijatá faktura má svůj **vlastní zaúčtovaný předpis** v [Účetním deníku](52_Ucetni_denik.md) (a ten není stornovaný). Bez zaúčtovaného předpisu se platba jen spáruje, ale nezaúčtuje. **Faktura z minulých let převzatá do počátečních stavů** vlastní zápis nemá, jejím předpisem je počáteční stav: úhrada se odúčtuje na saldokontní účet, na kterém je v počátečních stavech (311/321 nebo jejich jediná analytika). Vedou-li počáteční stavy saldokonto na více analytikách, nebo jde-li o fakturu v cizí měně, zaúčtujte úhradu ručně. **Zálohová (proforma) faktura ani zálohová přijatá faktura** tuto podmínku nemají: nejsou daňový doklad, takže žádný „svůj“ předpis v deníku ani nemají, a účtují se rovnou podle výše,
 - **účetní období** transakce je otevřené.
 
-Když některá podmínka nesedí (uzavřené období, faktura označená jako uhrazená bez evidované platby k ověření apod.), zápis se nevytvoří rovnou, ale místo něj přibude **návrh** v záložce **K zaúčtování** s vysvětlením v poznámce (například „uzavřené období“, „faktura už je označena jako zaplacená, ověřte“). Platby bez zaúčtovaného předpisu **běžné** faktury (ne zálohy), stejně jako křížová měna nebo CZK doklad placený cizí měnou, se nezaúčtují automaticky. Nevyřešený skutečný pohyb zůstane dohledatelný ve **Všech pohybech** a v jednotné frontě `Účetnictví → K doúčtování`, i když pro něj nevznikla kontace.
+Když některá podmínka nesedí, například při uzavřeném období nebo nedoložené úhradě v jiné měně, v záložce **K zaúčtování** může přibýt návrh s vysvětlením v poznámce. Nevyřešený skutečný pohyb zůstane dohledatelný ve **Všech pohybech** a v jednotné frontě `Účetnictví → K doúčtování`, i když pro něj nevznikla kontace.
 
 > [!TIP]
 > **Vyúčtovací faktura ze zálohy.** Když později zaúčtujete finální (vyúčtovací) fakturu navázanou na zálohu (viz [§ 23.3.1](23_Prijate_faktury.md#231116-propojeni-zalohy-s-vyuctovaci-fakturou-proti-dvojimu-zapocteni) nebo [§ 15.8](15_Faktura_editor.md#154-krok-za-krokem-zalohova-faktura-a-danovy-doklad-k-ni)), zápis automaticky doplní i **zúčtovací řádek zálohy** (obvykle 324/311 nebo 321/314) ve výši skutečně přijaté nebo zaplacené zálohy, nejvýše však do celkové částky vyúčtovacího dokladu. Zúčtovací řádek vyrovnává účet z předpisu konečné faktury, například analytiku 311.300. Účet zálohy se řídí předkontací zúčtování. Případný přeplatek zůstane na 324/314 do vrácení nebo dalšího vyúčtování; částka se neodvozuje z nominální hodnoty proformy. Kombinace proforma s daňovým dokladem k přijaté platbě **a** vyúčtováním zároveň, nebo proforma s víc než jednou vyúčtovací fakturou, je mimo automatiku: takový zápis zaúčtujte ručně.
@@ -602,11 +604,28 @@ Faktura v cizí měně (EUR, USD …) placená **stejnou cizí měnou** bankovn�
 - banka (**221**) se zaúčtuje v **CZK hodnotě skutečné úhrady**, tedy cizí částka přepočtená pevným měsíčním nebo ročním kurzem firmy, pokud je zvolený, jinak kurzem ČNB ke dni bankovní transakce,
 - rozdíl mezi oběma jde na **563** (kurzová ztráta) nebo **663** (kurzový zisk), stejné účty jako u ročního [kurzového přecenění](52_Ucetni_denik.md).
 
-U platby stejnou cizí měnou fungují i částečné a sloučené úhrady (poměrná část na alokaci). Drobný nealokovaný zbytek do jedné jednotky cizí měny se vede odděleně jako provozní vyrovnání na **548/648**. Křížová úhrada běžné faktury se automaticky zaúčtuje jen tehdy, pokud lze jednoznačně doložit částku odúčtovaného saldokonta.
+U platby stejnou cizí měnou fungují i částečné a sloučené úhrady (poměrná část na alokaci). Drobný nealokovaný zbytek do jedné jednotky cizí měny se vede odděleně jako provozní vyrovnání na **548/648**.
+
+- **Přijatá faktura v USD placená z EUR účtu.** Závazek se odúčtuje v USD hodnotě předpisu přepočtené do Kč. Banka se zaúčtuje podle skutečně odepsaných EUR. Ke spárovanému pohybu musí být doloženo, že úhrada kryje celý zbytek faktury, buď původní částkou v USD, nebo shodou v kurzové toleranci. Kurzový rozdíl jde na 563/663.
+- **Přijatá faktura v CZK placená z EUR účtu.** Původní částka v CZK musí být doložena a celý pohyb spárován s jednou fakturou. Na 321 se odúčtuje doložená korunová částka až do výše otevřeného závazku. Banka se ocení kurzem úhrady a rozdíl se zaúčtuje na 563/663.
+- **Vydaná faktura v CZK placená na EUR účet.** Na 311 se odúčtuje evidovaná korunová úhrada. Na 221 se použije přepočet skutečně přijatých EUR a běžný kurzový rozdíl se zaúčtuje na 563/663. Velká odchylka vyžaduje kontrolu.
 
 Spárovaná **zálohová faktura placená ve stejné měně** se zaúčtuje kurzem platby na **221 MD / 324 Dal** u přijaté zálohy nebo **314 MD / 221 Dal** u poskytnuté zálohy. Oba řádky nesou měnu, kurz a částku v měně. Při platbě zálohy nevzniká kurzový rozdíl. Při odpočtu bankovní zálohy v hlavičce konečné faktury se případný rozdíl mezi hodnotou úhrady a hodnotou odpočtu účtuje na konečné faktuře.
 
-Spárovaná **poskytnutá záloha v jiné měně, než má účet** (eurová zálohová faktura zaplacená z korunového účtu, i jako část hromadné platby více dokladů) se zaúčtuje **314 MD / 221 Dal** částkou, která skutečně odešla z účtu (u cizoměnového účtu přepočtenou kurzem dne úhrady). Řádek 314 nese měnu zálohy, uhrazenou část zálohy v její měně a kurz jako poměr obou částek. Uhrazená část zálohy se počítá stejně jako u úhrady faktury: platba v kurzové toleranci uhradí celou zálohu, menší platba její část podle kurzu zálohy, a pokud banka uvádí původní částku v měně zálohy, platí ta. Úhrada zálohy kurzový rozdíl nevytváří. Ten vznikne až při čerpání zálohy konečnou fakturou, rozdíl mezi korunami úhrady a kurzem konečné faktury jde na 563/663 (viz [§ 23.11.16](23_Prijate_faktury.md#231116-propojeni-zalohy-s-vyuctovaci-fakturou-proti-dvojimu-zapocteni)). Přijatá záloha (proforma) v jiné měně, než má účet, zůstává v návrzích k ručnímu ověření.
+Spárovaná **poskytnutá záloha v cizí měně odlišné od měny účtu** (eurová zálohová faktura zaplacená z korunového účtu, i jako část hromadné platby více dokladů) se zaúčtuje **314 MD / 221 Dal** částkou, která skutečně odešla z účtu (u cizoměnového účtu přepočtenou kurzem dne úhrady). Řádek 314 nese měnu zálohy, uhrazenou část zálohy v její měně a kurz jako poměr obou částek. Uhrazená část zálohy se počítá stejně jako u úhrady faktury: platba v kurzové toleranci uhradí celou zálohu, menší platba její část podle kurzu zálohy, a pokud banka uvádí původní částku v měně zálohy, platí ta. Úhrada zálohy kurzový rozdíl nevytváří. Ten vznikne až při čerpání zálohy konečnou fakturou, rozdíl mezi korunami úhrady a kurzem konečné faktury jde na 563/663 (viz [§ 23.11.16](23_Prijate_faktury.md#231116-propojeni-zalohy-s-vyuctovaci-fakturou-proti-dvojimu-zapocteni)). Přijatá záloha (proforma) v jiné měně, než má účet, zůstává v návrzích k ručnímu ověření.
+
+U **korunové zálohové faktury od dodavatele zaplacené z devizového účtu** spárujte celý pohyb s jednou zálohou a ověřte původní částku v CZK z výpisu nebo potvrzení platby. Doložená částka určuje úhradu dokladu a vstupuje na **314 MD**. Na **221 Dal** jde korunová hodnota skutečně odepsané devizy podle kurzu úhrady. Řádek banky nese také částku a měnu výpisu. Rozdíl mezi oběma částkami se při úhradě zaúčtuje na **563** nebo **663**. Korunová vyúčtovací faktura zúčtuje zálohu v její korunové hodnotě.
+
+**Postup u dříve zablokované úhrady v EUR za korunový doklad**
+
+1. Zkontrolujte původní částku v CZK a její vazbu na doklad. Pokud už jsou v pořádku, párování ponechte a částku znovu neukládejte. Uložení může podle nastavení firmy spustit účtování.
+2. V části **Banka → Všechny pohyby** ověřte, že u úhrady ještě není zápis v deníku. Otevřete **Zaúčtovat…**. U návrhu čekajícího na schválení použijte jeho náhled.
+3. Porovnejte korunovou částku na 321 nebo 314 s dokladem a řádek 221 s výpisem včetně měny. Zkontrolujte kurzový rozdíl. Pokud platba obsahuje poplatek, ověřte jeho výši podle podkladu banky.
+4. Po potvrzení ověřte jediný zápis úhrady v deníku a zopakujte měsíční kontroly. Změnu původní korunové částky u zaúčtované devizové úhrady přijatého dokladu řešte až po kontrole a stornu jejího zaúčtování.
+
+Příklad pro běžnou fakturu na 569,99 Kč při úhradě 23,42 EUR a kurzu 24,345 Kč za EUR bez samostatného poplatku. V náhledu je **MD 321 ve výši 569,99 Kč**, **MD 563 ve výši 0,17 Kč** a **Dal 221 ve výši 570,16 Kč** s údajem 23,42 EUR. Použijí se odpovídající analytiky firmy.
+
+Chybějící doklad o původní částce, neobvykle velká odchylka nebo nedoložené rozdělení cizoměnového pohybu mezi více korunových dokladů vyžaduje kontrolu.
 
 Historické spárované transakce zaúčtuje správce příkazem `php api/bin/backfill-bank-posting.php --supplier=<ID> --apply`. Bez `--apply` se vypíše pouze dry-run. Back-fill respektuje existující párování i bez VS, bezpečně naváže jedinou odpovídající starší platbu a plně kryté položky označené jako částečné uzavře jako plné. Nejednoznačné nebo skutečně částečné vazby nechá k ruční kontrole.
 
@@ -674,7 +693,7 @@ U čekajícího návrhu vidíte datum, částku, protistranu, navrhované pravid
 - Upravená kontace se uloží jako učicí signál. Další naučený návrh u stejného protějšku ukáže, kdy a z jakých účtů byla kontace změněna.
 - Víc řádků najednou vyřídíte přes **Schválit vybrané**. Blokované a AI návrhy se nikdy neschvalují hromadně.
 
-Transakce v **cizí měně** bez vazby na fakturu se automaticky ani návrhem neúčtují (chybí řešení kurzových rozdílů). Takové řádky nesou štítek **Cizí měna** a řeší se ručně (viz [Předkontace](73_Ucetni_nastroje.md#735-krok-za-krokem-predkontace)).
+Štítek **Cizí měna** upozorňuje na měnu pohybu. U spárovaných úhrad se kurzový rozdíl vypočte podle [§ 29.13.13.2](#2913132-cizomenove-sparovane-platby-kurzovy-rozdil). U pohybu bez vazby na doklad, pro který se nenabídne vhodná kontace, zkontrolujte kurz a zadejte kontaci ručně (viz [Předkontace](73_Ucetni_nastroje.md#735-krok-za-krokem-predkontace)).
 
 U už **zaúčtovaných** položek (podzáložka **Zaúčtováno automaticky**) vidíte odkaz na zápis v deníku a tlačítko **Stornovat**: vytvoří opravný (storno) zápis a transakci vrátí mezi nezaúčtované, aniž by se mazala historie. Pokud zápis vytvořilo automatické pravidlo, storno ho zároveň vrátí do režimu **Návrh**. Nezvyšuje tím počet odmítnutí.
 

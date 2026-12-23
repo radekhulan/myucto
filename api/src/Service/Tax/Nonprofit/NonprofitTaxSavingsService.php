@@ -124,7 +124,15 @@ final class NonprofitTaxSavingsService
                 }catch(\MyInvoice\Service\Accounting\PostingException $e){$out['cost_findings'][]=['cost_line_id'=>(int)$row['line_id'],'code'=>$e->errorCode,'message'=>$e->getMessage()];}
             }
             $out['eligibility']['ready']=true;return$out;
-        }catch(TaxReturnException|NonprofitTaxAssessmentException $e){$out['eligibility']=['ready'=>false,'code'=>$e->errorCode,'message'=>$e->getMessage()];return$out;}
+        }catch(TaxReturnException|NonprofitTaxAssessmentException $e){
+            $out['eligibility']=['ready'=>false,'code'=>$e->errorCode,'message'=>$e->getMessage()];
+            // Podklady k opravě může mít období vzniku úspory (ověřuje se dřív) i období jejího použití.
+            if($e->errorCode==='nonprofit_dppo_sources_incomplete'){
+                $period=$out['next_period']??$source['basis']['period'];
+                $out['eligibility']['sources_period']=['id'=>(int)$period['id'],'starts_on'=>$period['starts_on'],'ends_on'=>$period['ends_on']];
+            }
+            return$out;
+        }
     }
 
     private function assertSourceCurrent(int $supplier,array $source):void

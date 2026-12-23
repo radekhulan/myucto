@@ -261,6 +261,14 @@ final class ForceEditReconcileTest extends TestCase
         $orig = $this->entryRow($originalId);
         self::assertNotNull($orig['reversed_by'], 'Původní zápis má reversed_by.');
         self::assertNull($orig['source_id'], 'Původní zápis odpojen (detachSource).');
+        $entries = [];
+        foreach ([$originalId, (int) $result['reversal_entry_id'], (int) $result['new_entry_id']] as $entry) {
+            $row = $this->entryRow($entry);
+            $entries[$entry] = ['source_type' => (string) $row['source_type'], 'source_id' => $row['source_id'] === null ? null : (int) $row['source_id']];
+        }
+        self::assertEquals(array_fill_keys(array_keys($entries), ['type' => 'invoice', 'id' => $invoiceId]),
+            (new \MyInvoice\Repository\JournalEntryDocuments($this->db))->owners($this->supplierId, $entries),
+            'Odpojený zápis i jeho storno dál patří faktuře.');
 
         // Přesně jeden AKTIVNÍ zápis pro doklad = nový, v aktuálním (otevřeném) roce.
         self::assertSame(1, $this->activeEntryCount('invoice', $invoiceId), 'Deník sedí na jeden aktivní zápis.');

@@ -303,13 +303,14 @@ final class BankPostingService
         ?int $userId = null,
         bool $suggestOnly = false,
         ?int $activationSupplierId = null,
+        ?int $evaluationSupplierId = null,
     ): array
     {
         // Odvolanou transakci (1020/1213) zopakuje, jen když ji vlastní. Jinak by pohyb
         // z importu zůstal nezaúčtovaný a výpis by hlásil přerušené zpracování.
         return TransactionFailure::retrying(
             $this->db->pdo(),
-            fn (): array => $this->handleTransactionOnce($txId, $userId, $suggestOnly, $activationSupplierId),
+            fn (): array => $this->handleTransactionOnce($txId, $userId, $suggestOnly, $activationSupplierId, $evaluationSupplierId),
         );
     }
 
@@ -319,6 +320,7 @@ final class BankPostingService
         ?int $userId,
         bool $suggestOnly,
         ?int $activationSupplierId,
+        ?int $evaluationSupplierId,
     ): array
     {
         $pdo = $this->db->pdo();
@@ -330,7 +332,11 @@ final class BankPostingService
             $pdo->exec('SAVEPOINT ' . $savepoint);
         }
         try {
-            $result = $this->handleTransactionInTransaction($txId, $userId, $suggestOnly, $activationSupplierId);
+            $result = $this->handleTransactionInTransaction($txId, $userId, $suggestOnly, $activationSupplierId, $evaluationSupplierId);
+            if ($evaluationSupplierId !== null && $suggestOnly && $result['action'] === 'suggested'
+                && in_array($result['reason'] ?? null, AutoPostingPolicyService::TRANSIENT_NOTES, true)) {
+                $this->suggestions->refreshNote($evaluationSupplierId, $result['suggestion_id'], $result['reason'] . ':manual_evaluation');
+            }
             if ($ownTx) {
                 $pdo->commit();
             } else {
@@ -365,10 +371,14 @@ final class BankPostingService
         ?int $userId,
         bool $suggestOnly,
         ?int $activationSupplierId,
+        ?int $evaluationSupplierId,
     ): array {
-            $tx = $this->loadTx($txId);
+            $tx = $evaluationSupplierId === null ? $this->loadTx($txId) : $this->lockTransaction($evaluationSupplierId, $txId);
             if ($tx === null) {
                 return ['action' => 'skipped', 'reason' => 'transaction_not_found'];
+            }
+            if ($evaluationSupplierId !== null && !$this->isStillUnevaluated($evaluationSupplierId, $txId)) {
+                return ['action' => 'skipped', 'reason' => 'already_evaluated'];
             }
 
             // 1) tenant z čísla účtu výpisu (M4 — kandidáti, nikdy „první vyhrává").
@@ -382,15 +392,20 @@ final class BankPostingService
                 return ['action' => 'skipped', 'reason' => 'ambiguous_supplier'];
             }
             $supplierId = $candidates[0];
+            if ($evaluationSupplierId !== null && $supplierId !== $evaluationSupplierId) {
+                return ['action' => 'skipped', 'reason' => 'unknown_supplier'];
+            }
 
             // 2) jen podvojné účetnictví (hook běží z cronů/importu → gate v service).
             $activationBackfill = $suggestOnly && $activationSupplierId === $supplierId;
             if ($this->supplierMode($supplierId) !== 'double_entry' && !$activationBackfill) {
                 return ['action' => 'skipped', 'reason' => 'not_double_entry'];
             }
-            $tx = $this->lockTransaction($supplierId, $txId);
-            if ($tx === null) {
-                return ['action' => 'skipped', 'reason' => 'transaction_not_found'];
+            if ($evaluationSupplierId === null) {
+                $tx = $this->lockTransaction($supplierId, $txId);
+                if ($tx === null) {
+                    return ['action' => 'skipped', 'reason' => 'transaction_not_found'];
+                }
             }
             // 3) avízo je provizorní duplikát — nikdy se neúčtuje (GPC takeover doúčtuje GPC tx).
             if ((string) ($tx['source'] ?? 'statement') !== 'statement') {
@@ -421,7 +436,13 @@ final class BankPostingService
             // přednost; stejnoměnný cizoměnový vlastní převod smí projít tierem 20.
             if (!$isMatched) {
                 // Pravidla s přednostní prioritou porovnává řetězec i podle vlastního účtu výpisu.
-                $detected = $this->detectors?->run($supplierId, (new StatementOwnAccount($this->db))->withOwnAccount($supplierId, $tx, $tx), $userId, $suggestOnly);
+                $detected = $this->detectors?->run(
+                    $supplierId,
+                    (new StatementOwnAccount($this->db))->withOwnAccount($supplierId, $tx, $tx),
+                    $userId,
+                    $suggestOnly,
+                    onlyCurrentMovement: $evaluationSupplierId !== null,
+                );
                 if ($detected !== null) {
                     return $detected instanceof DetectionResult
                         ? $this->applyDetection($supplierId, $tx, $detected, $userId, $suggestOnly)
@@ -447,9 +468,19 @@ final class BankPostingService
 
             // 7) matched → postMatched (idempotentní rewrite); jinak → applyRules.
             if ($isMatched) {
-                return $this->matchedOutcome($supplierId, $tx, $userId, $activationBackfill);
+                return $this->matchedOutcome($supplierId, $tx, $userId, $activationBackfill, $suggestOnly && $evaluationSupplierId !== null);
             }
             return $this->applyRules($supplierId, $txId, $userId, $suggestOnly);
+    }
+
+    private function isStillUnevaluated(int $supplierId, int $txId): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT 1 FROM bank_transactions bt JOIN bank_statements bs ON bs.id = bt.statement_id
+              WHERE bt.id = ? AND bs.supplier_id = ? AND ' . BankTransactionPostingScope::unevaluatedSql(true) . ' FOR UPDATE'
+        );
+        $stmt->execute([$txId, $supplierId]);
+        return $stmt->fetchColumn() !== false;
     }
 
     // ── spárované platby (guard H1 + M1) ────────────────────────────────────────
@@ -492,7 +523,7 @@ final class BankPostingService
      * @param array<string,mixed> $tx
      * @return array{action:string, reason?:string, entry_id?:int, suggestion_id?:int}
      */
-    private function matchedOutcome(int $supplierId, array $tx, ?int $userId, bool $activationBackfill = false): array
+    private function matchedOutcome(int $supplierId, array $tx, ?int $userId, bool $activationBackfill = false, bool $reviewOnly = false): array
     {
         $txId = (int) $tx['id'];
         if (BankTransactionPostingScope::requiresMigrationReview($tx)) {
@@ -512,17 +543,19 @@ final class BankPostingService
             return ['action' => 'skipped', 'reason' => 'zero_amount'];
         }
 
-        $this->reconcileLegacyIncoming($supplierId, $tx);
-
         // Haléřový nedoplatek/přeplatek (protistrana platí zaokrouhleně na koruny) → srovnat
         // alokaci na nominál předpisu, ať appendRounding() níž vytvoří 548/648 nohu a doklad
         // se uzavře. Idempotentní (po srovnání už alokace ≠ částka tx → no-op).
         // Obě větve, každá se guarduje sama podle znaménka pohybu.
-        $this->normalizeRoundingFullPurchase($supplierId, $txId);
-        $this->normalizeRoundingFullInvoice($supplierId, $txId);
+        if (!$reviewOnly) {
+            $this->reconcileLegacyIncoming($supplierId, $tx);
+            $this->normalizeRoundingFullPurchase($supplierId, $txId);
+            $this->normalizeRoundingFullInvoice($supplierId, $txId);
+        }
 
         try {
-            $build = $this->buildMatched($supplierId, $tx);
+            $build = $reviewOnly ? ['lines' => $this->previewMatchedLines($supplierId, $tx)] : $this->buildMatched($supplierId, $tx);
+            $lines = $build['lines'];
         } catch (PostingException $e) {
             if ($e->errorCode === 'already_paid_verify') {
                 return $this->paymentMatchSuggestion($supplierId, $tx, 'already_paid_verify');
@@ -543,14 +576,24 @@ final class BankPostingService
             if (in_array($e->errorCode, ['cross_currency', 'fx_revaluation_unproven'], true)) {
                 return $this->paymentMatchSuggestion($supplierId, $tx, $e->errorCode);
             }
-            // fx_not_supported / document_not_posted / allocation_mismatch → skip bez suggestion.
+            if ($reviewOnly && $e->errorCode === 'document_not_posted') {
+                return $this->paymentMatchSuggestion($supplierId, $tx, 'document_not_posted');
+            }
+            // Běžný import ponechá fx_not_supported / document_not_posted / allocation_mismatch bez návrhu.
             return ['action' => 'skipped', 'reason' => $e->errorCode];
+        }
+
+        if (!empty($build['preserve_existing'])) {
+            $existing = $this->journal->findBySource($supplierId, 'bank', $txId);
+            if ($existing !== null && ($existing['reversed_by'] ?? null) === null) {
+                return ['action' => 'posted', 'reason' => 'already_posted', 'entry_id' => (int) $existing['id']];
+            }
         }
 
         $debitCode = '';
         $creditCode = '';
         $debitTotal = 0.0;
-        foreach ($build['lines'] as $line) {
+        foreach ($lines as $line) {
             if (($line['side'] ?? null) === 'debit') {
                 $debitCode = $debitCode ?: (string) $line['account_code'];
                 $debitTotal += (float) $line['amount'];
@@ -571,8 +614,8 @@ final class BankPostingService
         // Guard je záměrně AŽ za buildMatched() (potřebuje řádky) a JEŠTĚ PŘED policy->decide():
         // jinak by tx, které se mezitím přepnula politika na `suggest`/`skip`, vyrobila
         // spurious návrh, resp. `policy_off` skip proti zápisu, který už existuje.
-        $postedLines = $this->withBankAnalytic($supplierId, $tx, $build['lines']);
-        $liveEntryId = $this->liveEntryMatching($supplierId, $txId, $postedLines);
+        $postedLines = $reviewOnly ? $lines : $this->withBankAnalytic($supplierId, $tx, $lines);
+        $liveEntryId = $reviewOnly ? null : $this->liveEntryMatching($supplierId, $txId, $postedLines);
         if ($liveEntryId !== null) {
             // 'posted' (ne 'skipped') — volající se ptá „ať je tahle tx zaúčtovaná takhle",
             // a ona je. postMatched() jinak vrátí null, což SampleDataGenerator bere jako
@@ -609,12 +652,18 @@ final class BankPostingService
                 return ['action' => 'skipped', 'reason' => 'policy_off'];
             }
             if ($policy->decision !== 'auto') {
-                $result = $this->paymentMatchSuggestion($supplierId, $tx, $policy->note ?? 'policy_suggest');
+                $result = $this->paymentMatchSuggestion(
+                    $supplierId, $tx, $policy->note ?? 'policy_suggest',
+                    $reviewOnly || !empty($build['preserve_existing']) ? [$debitCode, $creditCode, $debitTotal] : null,
+                );
                 if ($anomaly) {
                     $this->anomalies?->recordDegraded($supplierId);
                 }
                 return $result;
             }
+        }
+        if ($reviewOnly) {
+            return $this->paymentMatchSuggestion($supplierId, $tx, null, [$debitCode, $creditCode, $debitTotal]);
         }
 
         $postedAt = (string) $tx['posted_at'];
@@ -1549,7 +1598,7 @@ final class BankPostingService
 
         $paymentRate = $postedPaymentRate ?? $this->paymentRateForDay($supplierId, $currency, (string) $tx['posted_at']);
         $bankCzk = round($absForeign * $paymentRate, 2);
-        $lines = [$this->line($bankAcc, 'debit', $bankCzk)];
+        $lines = [$this->withFxTrace($this->line($bankAcc, 'debit', $bankCzk), $currency, $paymentRate, $absForeign)];
 
         $allocForeignSum = 0.0;
         $advanceForeign = 0.0;
@@ -1570,10 +1619,6 @@ final class BankPostingService
                 $currency, $fxRate, $allocForeign,
             );
         }
-        if ($advanceForeign > 0.0) {
-            $lines[0] = $this->withFxTrace($lines[0], $currency, $paymentRate, $absForeign);
-        }
-
         $this->assertFxAllocation($absForeign, round($allocForeignSum, 2));
         $remainderCzk = $this->fxAllocationRemainder($absForeign, $allocForeignSum, $advanceForeign, $paymentRate);
         $this->appendFxDifference($lines, $supplierId, (string) $tx['posted_at'], $remainderCzk, true);
@@ -1757,6 +1802,12 @@ final class BankPostingService
         if (count($allocations) === 1) {
             $purchase = $this->loadPurchase($supplierId, (int) $allocations[0]['purchase_invoice_id']);
             $purchaseCurrency = strtoupper((string) ($purchase['currency'] ?? ''));
+            if ($purchase !== null && $purchaseCurrency === 'CZK') {
+                return $this->buildOutgoingForeignCzk(
+                    $supplierId, $tx, $purchase, round((float) $allocations[0]['amount'], 2),
+                    $bankAcc, $payable, $postedPaymentRate,
+                );
+            }
             if ($purchase !== null && $purchaseCurrency !== 'CZK' && $purchaseCurrency !== $currency) {
                 return $this->buildOutgoingCrossCurrencyFx(
                     $supplierId, $tx, $purchase, round((float) $allocations[0]['amount'], 2),
@@ -1786,13 +1837,63 @@ final class BankPostingService
                 $currency, $fxRate, $allocForeign,
             );
         }
-        $bankLine = $this->line($bankAcc, 'credit', $bankCzk);
-        $lines[] = $advanceForeign > 0.0 ? $this->withFxTrace($bankLine, $currency, $paymentRate, $absForeign) : $bankLine;
+        $lines[] = $this->withFxTrace($this->line($bankAcc, 'credit', $bankCzk), $currency, $paymentRate, $absForeign);
 
         $this->assertFxAllocation($absForeign, round($allocForeignSum, 2));
         $remainderCzk = $this->fxAllocationRemainder($absForeign, $allocForeignSum, $advanceForeign, $paymentRate);
         $this->appendFxDifference($lines, $supplierId, (string) $tx['posted_at'], $remainderCzk, false);
         return ['lines' => $lines];
+    }
+
+    /** @return array{lines:list<array<string,mixed>>} */
+    private function buildOutgoingForeignCzk(
+        int $supplierId,
+        array $tx,
+        array $purchase,
+        float $allocated,
+        string $bankAcc,
+        string $payable,
+        ?float $postedPaymentRate,
+    ): array {
+        $purchaseId = (int) $purchase['id'];
+        $foreign = round(abs((float) $tx['amount']), 2);
+        $currency = $this->effectiveCurrency($tx);
+        $original = strtoupper((string) ($tx['original_currency'] ?? '')) === 'CZK'
+            ? round(abs((float) ($tx['original_amount'] ?? 0)), 2)
+            : 0.0;
+        if ($original <= 0.0 || $allocated !== $foreign) {
+            throw new PostingException('cross_currency', 'Doplňte původní částku v CZK podle výpisu. Alokace musí pokrývat celý pohyb.');
+        }
+        $isAdvance = $purchase['document_kind'] === 'advance';
+        if ((!$isAdvance && $purchase['document_kind'] !== 'invoice')
+            || in_array($purchase['status'], ['draft', 'cancelled'], true)) {
+            throw new PostingException('cross_currency', 'Křížová úhrada tohoto typu přijatého dokladu vyžaduje ruční ověření.');
+        }
+
+        $settled = PurchaseSettledExpr::settled('pi', excludeBankTransactionId: (int) $tx['id']);
+        $remainingStmt = $this->db->pdo()->prepare(
+            "SELECT pi.amount_to_pay - ({$settled}) FROM purchase_invoices pi WHERE pi.id = ? AND pi.supplier_id = ?"
+        );
+        $remainingStmt->execute([$purchaseId, $supplierId]);
+        $remaining = round((float) $remainingStmt->fetchColumn(), 2);
+        if ($original > $remaining) {
+            throw new PostingException('cross_currency', 'Původní částka platby v CZK převyšuje zbývající částku dokladu.');
+        }
+
+        $date = (string) $tx['posted_at'];
+        $paymentRate = $postedPaymentRate ?? $this->paymentRateForDay($supplierId, $currency, $date);
+        $bankCzk = round($foreign * $paymentRate, 2);
+        $this->assertCrossCurrencySane($bankCzk, $original);
+        $account = $isAdvance
+            ? $this->advancePaymentAccount($supplierId, false, $purchaseId)
+            : $this->outgoingCounterAccount($supplierId, $purchaseId, $payable);
+        $texts = $this->paymentTexts($supplierId, $date, [['purchase_invoice', $purchaseId]], []);
+        $lines = [
+            $this->line($account, 'debit', $original) + self::textOf($texts, 'purchase_invoice', $purchaseId),
+            $this->withFxTrace($this->line($bankAcc, 'credit', $bankCzk), $currency, $paymentRate, $foreign),
+        ];
+        $this->appendFxDifference($lines, $supplierId, $date, 0.0, false);
+        return ['lines' => $lines, 'preserve_existing' => true];
     }
 
     private function buildOutgoingIssuedRefundFx(int $supplierId, array $tx, ?string $cashAccount): array
@@ -2207,9 +2308,10 @@ final class BankPostingService
 
     /**
      * @param array<string,mixed> $tx
+     * @param array{string,string,float}|null $resolved
      * @return array{action:string, reason:string, suggestion_id:int}
      */
-    private function paymentMatchSuggestion(int $supplierId, array $tx, string $note): array
+    private function paymentMatchSuggestion(int $supplierId, array $tx, ?string $note, ?array $resolved = null): array
     {
         // Náhradní kontace pro návrh, když sestavení zápisu selhalo. Při schválení
         // se řádky znovu sestaví podle aktuálního párování a předpisů.
@@ -2221,6 +2323,15 @@ final class BankPostingService
         if ($card !== null) {
             [$debit, $credit] = (float) $tx['amount'] > 0 ? ['221', $card['code']] : [$card['code'], '221'];
         }
+        $amount = round(abs((float) $tx['amount']), 2);
+        if ($resolved !== null) {
+            [$debit, $credit, $amount] = $resolved;
+            $previous = $this->suggestions->pendingForTx($supplierId, (int) $tx['id']);
+            if (($previous['source'] ?? null) === 'payment_match' && ($previous['status'] ?? null) === 'blocked'
+                && ($previous['note'] ?? null) === 'cross_currency') {
+                $this->suggestions->supersedePendingForTx($supplierId, (int) $tx['id'], 'superseded');
+            }
+        }
         $res = $this->suggestions->createIfNoPending([
             'supplier_id'         => $supplierId,
             'bank_transaction_id' => (int) $tx['id'],
@@ -2228,15 +2339,15 @@ final class BankPostingService
             'source'              => 'payment_match',
             'debit_account_code'  => $debit,
             'credit_account_code' => $credit,
-            'amount'              => round(abs((float) $tx['amount']), 2),
+            'amount'              => round($amount, 2),
             'description'         => $this->entryDescription($tx),
             'note'                => $note,
             'confidence'          => 1.00,
             'operation_type'      => OperationType::BANK_PAYMENT_MATCHED,
-            'status'              => in_array($note, ['period_closed', 'period_before_start', 'period_after_horizon', 'period_gap', 'cross_currency', 'fx_revaluation_unproven'], true)
+            'status'              => in_array($note, ['period_closed', 'period_before_start', 'period_after_horizon', 'period_gap', 'cross_currency', 'fx_revaluation_unproven', 'document_not_posted'], true)
                 ? 'blocked' : (in_array($note, ['already_paid_verify', 'overpaid_verify'], true) ? 'needs_input' : 'pending'),
         ]);
-        return ['action' => 'suggested', 'reason' => $note, 'suggestion_id' => $res['id']];
+        return ['action' => 'suggested', 'reason' => $note ?? 'payment_match', 'suggestion_id' => $res['id']];
     }
 
     // ── platby kartou přes mezičlen (378.x) ─────────────────────────────────────
@@ -3299,11 +3410,44 @@ final class BankPostingService
                 $result['resolved'] = $result['resolved'] && ($preview['resolved'] ?? false);
             }
             $result['lines'] = JournalPairer::stripPairKeys($lines);
+            if ($result['lines'] !== []) {
+                $result['match_fingerprint'] = $this->matchedPreviewFingerprint($supplierId, $tx, $result['lines']);
+            }
         } catch (PostingException $e) {
             $result['reason'] = $e->errorCode;
             $result['message'] = $e->getMessage();
         }
         return $result;
+    }
+
+    private function matchedPreviewFingerprint(int $supplierId, array $tx, array $lines): string
+    {
+        $txId = (int) $tx['id'];
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT invoice_id, purchase_invoice_id, amount FROM payment_matches
+              WHERE supplier_id = ? AND bank_transaction_id = ? ORDER BY id'
+        );
+        $stmt->execute([$supplierId, $txId]);
+        $matches = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT invoice_id, amount, currency FROM invoice_payments
+              WHERE supplier_id = ? AND bank_transaction_id = ? ORDER BY id'
+        );
+        $stmt->execute([$supplierId, $txId]);
+        $payments = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return hash('sha256', json_encode([
+            $supplierId, $txId, $tx['posted_at'], $tx['amount'], $this->effectiveCurrency($tx),
+            $tx['original_amount'], $tx['original_currency'], $tx['matched_invoice_id'], $matches, $payments,
+            self::matchedPreviewLinesSignature($lines),
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    private static function matchedPreviewLinesSignature(array $lines): array
+    {
+        return array_map(static fn (array $line): array => [
+            $line['account_code'], $line['side'], round((float) $line['amount'], 2),
+            $line['currency_code'] ?? null, $line['fx_rate'] ?? null, $line['amount_foreign'] ?? null, $line['line_text'] ?? null,
+        ], $lines);
     }
 
     public function previewSuggestion(int $supplierId, int $suggestionId): array
@@ -3893,7 +4037,24 @@ final class BankPostingService
             $absAmount     = $fxRate === null ? $foreignAmount : round($foreignAmount * $fxRate, 2);
 
             $rawLines = $input['lines'] ?? null;
-            if (is_array($rawLines) && $rawLines !== []) {
+            $fromMatch = ($input['from_match'] ?? false) === true;
+            if ($fromMatch) {
+                if ($ruleData !== null || $rawLines !== null || ($input['debit_account_code'] ?? '') !== ''
+                    || ($input['credit_account_code'] ?? '') !== '') {
+                    throw new PostingException('override_not_allowed', 'Kontaci spárované platby nelze přepsat.', 422);
+                }
+                if (BankTransactionPostingScope::requiresMigrationReview($tx)
+                    || (empty($tx['has_explicit_allocation']) && empty($tx['matched_invoice_id']))) {
+                    throw new PostingException('document_not_posted', 'Pohyb nemá doložené párování, podle kterého by šel zaúčtovat.');
+                }
+                $preview = $this->previewTransaction($supplierId, $txId);
+                if (!isset($preview['match_fingerprint']) || ($input['match_fingerprint'] ?? '') !== $preview['match_fingerprint']) {
+                    throw new PostingException('match_preview_changed', 'Párování nebo kontace se změnily. Otevřete zaúčtování znovu a potvrďte aktuální náhled.', 409);
+                }
+                $this->reconcileLegacyIncoming($supplierId, $tx);
+                $lines = $this->buildMatched($supplierId, $tx, null, true)['lines'];
+                [$debit, $credit] = $this->primaryPair($lines, $signedAmount);
+            } elseif (is_array($rawLines) && $rawLines !== []) {
                 // Pravidlo z rozúčtování nelze založit: multi-line smí saldokonta (viz manualLines),
                 // pravidlo ne (H2) — jinak by se přes tuhle cestu dal blacklist obejít.
                 if (isset($input['create_rule']) && is_array($input['create_rule']) && $input['create_rule'] !== []) {
@@ -3942,7 +4103,10 @@ final class BankPostingService
             // vynechávalo, takže holé '221' z modalu skončilo na syntetice a rozbilo
             // jednoúčtovou (a tím jednoměnovou) analytiku, kterou zbytek systému udržuje.
             $lines = $this->withBankAnalytic($supplierId, $tx, $lines);
-            if (!is_array($rawLines) || $rawLines === []) {
+            if ($fromMatch && self::matchedPreviewLinesSignature($lines) !== self::matchedPreviewLinesSignature($preview['lines'])) {
+                throw new PostingException('match_preview_changed', 'Párování nebo kontace se změnily. Otevřete zaúčtování znovu a potvrďte aktuální náhled.', 409);
+            }
+            if (!$fromMatch && (!is_array($rawLines) || $rawLines === [])) {
                 self::assertDistinctPairAccounts($lines);
             }
             $entryId = $this->posting->postDocument($supplierId, 'bank', $txId, $lines, [
@@ -3983,6 +4147,12 @@ final class BankPostingService
                     'amount' => $absAmount,
                     'created_by' => $meta['user_id'] ?? null,
                 ]);
+            }
+
+            if ($fromMatch) {
+                $userId = $meta['user_id'] ?? null;
+                $this->afterCardBankPosted($supplierId, $txId, $userId);
+                $this->afterAdvancePaymentChanged($supplierId, $txId, $userId);
             }
 
             if ($ownTx) {

@@ -168,7 +168,7 @@ final class InvoicePdfItemCodeTest extends StockTestCase
         $html = $this->pdfHtml($id);
         self::assertStringNotContainsString('item-code', $html);
         self::assertStringNotContainsString('>Kód<', $html);
-        self::assertStringContainsString('<th style="width:26.5%">Popis</th>', $html);
+        self::assertStringContainsString('<th style="width:30%">Popis</th>', $html);
         self::assertStringContainsString('>S DPH</th>', $html);
     }
 
@@ -194,7 +194,7 @@ final class InvoicePdfItemCodeTest extends StockTestCase
         $html = $this->pdfHtml($id);
         self::assertStringNotContainsString('>S DPH</th>', $html);
         self::assertStringNotContainsString('<td class="num nowrap">121,00</td>', $html, 'Řádek netiskne cenu s DPH.');
-        self::assertStringContainsString('<th style="width:30.5%">Popis</th>', $html);
+        self::assertStringContainsString('<th style="width:34%">Popis</th>', $html);
         self::assertStringContainsString('<td colspan="7">Montáž na místě</td>', $html);
         self::assertMatchesRegularExpression('~Celkem.*?242,00~su', $html, 'Součet s DPH zůstává.');
         self::assertEqualsWithDelta(100.0, self::headerWidthSum($html), 0.05);
@@ -202,7 +202,7 @@ final class InvoicePdfItemCodeTest extends StockTestCase
         $this->enableOptions($sid, hideGross: true);
         $html = $this->pdfHtml($id);
         self::assertStringNotContainsString('>Kód<', $html);
-        self::assertStringContainsString('<th style="width:43.5%">Popis</th>', $html);
+        self::assertStringContainsString('<th style="width:47%">Popis</th>', $html);
     }
 
     public function testCompactRowsWithCodeKeepFullDescriptionAndTrackingDetails(): void

@@ -26,6 +26,7 @@ import { useToast } from '@/composables/useToast'
 import { useDemoMode } from '@/composables/useDemoMode'
 import { useI18n } from 'vue-i18n'
 import { eshopApi, type PriceLevel } from '@/api/eshop'
+import { invoicePaymentMethodLabel } from '@/utils/invoicePaymentMethod'
 
 const { t, locale } = useI18n()
 const toast = useToast()
@@ -167,6 +168,10 @@ const queryDocType = computed<'proforma' | 'credit_note' | null>(() => {
   return q === 'proforma' || q === 'credit_note' ? q : null
 })
 const editedStatus = ref<string>('draft')
+const issuedPaymentGatewayName = ref<string | null>(null)
+const paymentGatewayName = computed(() => editedStatus.value === 'draft'
+  ? supplierStore.currentSupplier?.payment_gateway_name
+  : issuedPaymentGatewayName.value)
 const editedVarsymbol = ref<string | null>(null)
 // Původní typ načtené faktury — pro detekci změny typu u vystavené (force-edit),
 // která backend přečísluje (uvolní staré číslo z řady, přidělí nové v řadě cílového typu).
@@ -1906,6 +1911,7 @@ onMounted(async () => {
     }
     setLoadedProjectBillingContext(inv)
     editedStatus.value = inv.status
+    issuedPaymentGatewayName.value = inv.payment_gateway_name ?? null
     editedVarsymbol.value = inv.varsymbol
     storedItemQuantities.value = inv.items.filter(i => i.item_kind !== 'discount').map(i => ({ quantity: i.quantity, unit: i.unit }))
     editedType.value = inv.invoice_type
@@ -3874,7 +3880,7 @@ const tipDismissed = ref(false)
                 <option value="bank_transfer">{{ t('payment_method.bank_transfer') }}</option>
                 <option value="direct_debit">{{ t('payment_method.direct_debit') }}</option>
                 <option value="card">{{ t('payment_method.card') }}</option>
-                <option value="card_online">{{ t('payment_method.card_online') }}</option>
+                <option value="card_online">{{ invoicePaymentMethodLabel(t, 'card_online', paymentGatewayName) }}</option>
                 <option value="cash">{{ t('payment_method.cash') }}</option>
                 <option value="cash_on_delivery">{{ t('payment_method.cash_on_delivery') }}</option>
                 <option value="offset">{{ t('payment_method.offset') }}</option>

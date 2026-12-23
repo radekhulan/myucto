@@ -63,6 +63,8 @@ export interface SubscriptionInfo {
   period: 'month' | 'year'
   /** Chystá se další stržení? */
   auto_renew: boolean
+  /** Zaplacené roční období s jednorázovou úhradou přes GoPay. */
+  one_time_annual?: boolean
   next_charge_at: number | null
   cancelled_at: number | null
   valid_until: number | null
