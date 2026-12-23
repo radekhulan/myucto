@@ -14,6 +14,7 @@ import DocumentPreviewSplit from '@/components/documents/DocumentPreviewSplit.vu
 import PdfDropzone from '@/components/purchase/PdfDropzone.vue'
 import ExtractionWarningText from '@/components/purchase/ExtractionWarningText.vue'
 import PurchaseItemMeta from '@/components/purchase/PurchaseItemMeta.vue'
+import StockItemLink from '@/components/stock/StockItemLink.vue'
 import AdvancePickerModal from '@/components/purchase/AdvancePickerModal.vue'
 import TaxDocumentAdvanceModal from '@/components/purchase/TaxDocumentAdvanceModal.vue'
 import CreditNoteOffsetNotice from '@/components/invoices/CreditNoteOffsetNotice.vue'
@@ -2028,7 +2029,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
               <td v-if="isTextItem(it)" colspan="6" class="py-2 px-5 whitespace-pre-wrap">{{ it.description }}</td>
               <template v-else>
               <td class="py-2 px-5">
-                {{ it.description }}
+                <StockItemLink :item-id="it.stock_item_id">{{ it.description }}</StockItemLink>
                 <!-- Daňové zařazení položky: druh nákladu (§DM — z něj se odvozuje
                      dlouhodobý/drobný majetek), klasifikace plnění a časové rozlišení
                      (§DČR), plus karta drobného majetku. Sdílené s mobilní kartou. -->
@@ -2048,7 +2049,7 @@ const { control: densityControl, density: documentDensity } = useDocumentDensity
         <!-- Mobil: stack karet (stejný vzor jako vydaná faktura) -->
         <div class="md:hidden divide-y divide-neutral-100">
           <div v-for="it in invoice.items" :key="`m-${it.id}`" class="p-3 space-y-1.5">
-            <div class="text-sm text-neutral-900 whitespace-pre-wrap">{{ it.description }}</div>
+            <div class="text-sm text-neutral-900 whitespace-pre-wrap"><StockItemLink :item-id="it.stock_item_id">{{ it.description }}</StockItemLink></div>
             <template v-if="!isTextItem(it)">
             <PurchaseItemMeta :item="it" :vat-state="itemVatStates.get(it.id ?? 0)" />
             <div class="flex items-baseline justify-between text-xs text-neutral-500">

@@ -14,6 +14,7 @@ import { enteredGrossPrice } from '@/utils/stockSalePrice'
 import QuoteMarkdownEditor from './QuoteMarkdownEditor.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import StockDescriptionField from '@/components/ui/StockDescriptionField.vue'
+import StockItemLink from '@/components/stock/StockItemLink.vue'
 import DurationInput from '@/components/ui/DurationInput.vue'
 import { btnOutlineSm, ICONS } from '@/components/ui/buttonStyles'
 import { addTotals, lineTotals, sectionTotals } from './quotePresentation'
@@ -305,7 +306,7 @@ function itemMetrics(item: QuoteItem) {
             </div>
           </template>
           <template v-else>
-            <p class="col-span-2 font-medium wrap-anywhere xl:col-span-1 xl:col-start-2 xl:row-start-1">{{ item.description }}</p>
+            <p class="col-span-2 font-medium wrap-anywhere xl:col-span-1 xl:col-start-2 xl:row-start-1"><StockItemLink :item-id="item.stock_item_id">{{ item.description }}</StockItemLink></p>
             <p class="col-span-2 text-xs text-neutral-600 xl:col-span-1 xl:col-start-1 xl:row-start-1">{{ t(`sales_quotes.item_kinds.${item.kind}`) }}</p>
             <div v-for="metric in itemMetrics(item)" :key="metric.label" class="min-w-0 tabular-nums wrap-anywhere">
               <span class="block text-xs text-neutral-600 xl:sr-only">{{ t(`sales_quotes.${metric.label}`) }}</span>
