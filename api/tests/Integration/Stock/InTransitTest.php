@@ -455,6 +455,22 @@ final class InTransitTest extends StockTestCase
         self::assertSame('Firma Držící Zboží', $rows[0]['invoices'][0]['client_name']);
     }
 
+    /** Služba se ze skladu nikdy nevydá, rezervace by na ní zůstala navždy. */
+    public function testServiceOnIssuedInvoiceDoesNotReserve(): void
+    {
+        $sid  = $this->createSupplier(autoIssue: false);
+        $whId = $this->warehouse($sid);
+        $service = $this->item($sid, 'IT-PRACE', 'service');
+
+        $invoiceId = $this->invoiceDraft($sid, $this->client($sid, 'Odběratel'));
+        $this->invoiceItem($invoiceId, $service, $whId, '1.200', 1000.0);
+        $this->db->pdo()->prepare("UPDATE invoices SET status = 'issued' WHERE id = ?")->execute([$invoiceId]);
+
+        self::assertSame('0.000', $this->reservedOf($sid, $service));
+        self::assertSame([], $this->quantities->reservations($sid, [$service]));
+        self::assertSame([], $this->inTransitRepo->reservationInvoices($sid, [$service]));
+    }
+
     public function testInTransitIsTenantScoped(): void
     {
         $sid   = $this->createSupplier();

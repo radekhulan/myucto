@@ -13,6 +13,9 @@ const m = vi.hoisted(() => ({
   assignmentStock: [] as SerialAssignmentStock[],
   assignSerialNumbers: vi.fn(),
   listLocations: vi.fn(),
+  quantities: [] as Array<Record<string, unknown>>,
+  reservations: vi.fn(),
+  deniedRead: new Set<string>(),
 }))
 
 vi.mock('@/api/preferences', () => ({
@@ -47,7 +50,7 @@ vi.mock('@/api/stock', () => ({
   },
 }))
 vi.mock('@/api/purchaseOrders', () => ({
-  purchaseOrdersApi: { quantities: vi.fn(async () => ({ items: [] })) },
+  purchaseOrdersApi: { quantities: vi.fn(async () => ({ items: m.quantities })), reservations: m.reservations },
 }))
 vi.mock('@/api/productMasters', () => ({
   productMastersApi: { getProductContext: vi.fn(async () => m.context) },
@@ -70,7 +73,7 @@ vi.mock('@/composables/useFormat', () => ({
   formatDate: (value: string) => value,
 }))
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({ canRead: () => true, canWrite: (key: string) => !m.deniedWrite.has(key) }),
+  useAuthStore: () => ({ canRead: (key: string) => !m.deniedRead.has(key), canWrite: (key: string) => !m.deniedWrite.has(key) }),
 }))
 const supplier = reactive({ currentSupplierId: 1, currentSupplier: { id: 1, is_vat_payer: true } })
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => supplier }))
@@ -349,6 +352,49 @@ describe('ItemDetail overview', () => {
     wrapper.unmount()
     m.item = {}
     m.vatRates = [{ id: 1, rate_percent: 21, is_reverse_charge: false }]
+  })
+})
+
+describe('ItemDetail rezervace', () => {
+  const open = async () => {
+    const wrapper = mount(ItemDetail, { global: { stubs: {
+      ActionBar: true, EmptyState: true, ItemDuplicateDialog: true, ItemTemplatesPanel: true, ProductRelationsPanel: true,
+    } } })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('ukáže doklady, které zboží drží, s odkazem na fakturu a prodejní objednávku', async () => {
+    m.quantities = [{ on_hand: '5', reserved: '3', in_transit: '0', at_vendor: '0' }]
+    m.reservations.mockResolvedValue({ items: [{
+      stock_item_id: 42, sku: 'ITEM-42', name: 'Synthetic item', qty_reserved: '3',
+      invoices: [{ invoice_id: 9, invoice_number: '2600009', client_name: 'Odběratel A', qty: '1', issue_date: '2099-01-05', due_date: '2099-01-19' }],
+      sales_orders: [{ order_id: 4, order_number: 'PO-4', client_name: 'Odběratel B', qty: '2', reservation_expires_at: null }],
+    }] })
+    const wrapper = await open()
+    const rows = wrapper.findAll('[data-test="reservation"]')
+    expect(rows.map(row => row.get('a').attributes('to'))).toEqual(['/invoices/9', '/stock/sales-orders/4'])
+    expect(rows[0]!.text()).toContain('2600009')
+    expect(rows[0]!.text()).toContain('Odběratel A')
+    expect(rows[1]!.text()).toContain('PO-4')
+    wrapper.unmount()
+
+    m.deniedRead.add('invoices')
+    const restricted = await open()
+    expect(restricted.findAll('[data-test="reservation"]')[0]!.find('a').exists()).toBe(false)
+    restricted.unmount()
+    m.deniedRead.clear()
+    m.quantities = []
+  })
+
+  it('bez rezervace se na rozpad neptá', async () => {
+    m.reservations.mockClear()
+    m.quantities = [{ on_hand: '5', reserved: '0', in_transit: '0', at_vendor: '0' }]
+    const wrapper = await open()
+    expect(m.reservations).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="reservation"]').exists()).toBe(false)
+    wrapper.unmount()
+    m.quantities = []
   })
 })
 
