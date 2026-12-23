@@ -5,7 +5,7 @@ namespace MyInvoice\Tests\Integration\Property;
 use MyInvoice\Bootstrap;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\Property\Charges\Issuance\IssuanceRepository;
-use MyInvoice\Service\Property\Charges\Issuance\{IssuanceException,IssuancePreviewService};
+use MyInvoice\Service\Property\Charges\Issuance\{IssuanceException,IssuanceJournalProof,IssuancePreviewService};
 use MyInvoice\Tests\Support\ChargeIssuanceFixture;
 use PDO;
 use PDOStatement;
@@ -41,6 +41,17 @@ final class IssuanceBatchLedgerProofTest extends TestCase
     {
         $posted=$this->post();self::assertSame($posted,$this->post());self::assertCount(12,$posted['charges']);$p=$this->db->pdo();$q=$p->prepare("UPDATE journal_entries SET entry_date='2026-01-02' WHERE supplier_id=? AND id=?");$q->execute([$this->f['supplier'],$posted['charges'][0]['journal_entry_id']]);
         try{$this->post();self::fail('Idempotent receipt must not authorize a changed physical ledger');}catch(IssuanceException $e){self::assertSame('property_charge_issue_ledger_mismatch',$e->errorCode);}
+    }
+    /** Dotaz po jednotlivých zápisech vrací totéž a ve stejném pořadí jako prostý `IN`, cizí firmě a neexistujícímu zápisu nic. */
+    public function testLedgerLinesQueryReturnsTheSameRowsAsPlainList():void
+    {
+        $ids=array_column($this->post()['charges'],'journal_entry_id');$p=$this->db->pdo();$supplier=$this->f['supplier'];
+        $plain=$p->prepare('SELECT l.*,a.account_code FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id=l.account_id AND a.supplier_id=l.supplier_id WHERE l.supplier_id=? AND l.entry_id IN ('.implode(',',array_fill(0,count($ids),'?')).') ORDER BY l.entry_id,l.line_no,l.id');
+        $plain->execute([$supplier,...$ids]);$expected=$plain->fetchAll(PDO::FETCH_ASSOC);self::assertCount(12,array_unique(array_column($expected,'entry_id')));
+        $asked=[...array_reverse($ids),max($ids)+1000000];
+        foreach(['',' FOR UPDATE'] as $lock)foreach([[$supplier,$expected],[$supplier+1000000,[]]] as [$company,$rows]){
+            $q=$p->prepare(IssuanceJournalProof::ledgerLinesSql(count($asked)).$lock);$q->execute([...$asked,$company]);self::assertSame($rows,$q->fetchAll(PDO::FETCH_ASSOC));
+        }
     }
 }
 final class IssuanceLateWriteStatement extends PDOStatement

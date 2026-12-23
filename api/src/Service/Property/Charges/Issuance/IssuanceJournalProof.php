@@ -63,7 +63,7 @@ final class IssuanceJournalProof
             $marks=implode(',',array_fill(0,count($chunk),'?'));
             $stmt=$this->db->pdo()->prepare('SELECT * FROM journal_entries WHERE supplier_id=? AND id IN ('.$marks.') ORDER BY id FOR UPDATE');$stmt->execute([$supplier,...$chunk]);
             foreach($stmt->fetchAll(PDO::FETCH_ASSOC) as $row)$entries[(int)$row['id']]=$row;
-            $stmt=$this->db->pdo()->prepare('SELECT l.*,a.account_code FROM journal_entry_lines l JOIN chart_of_accounts a ON a.id=l.account_id AND a.supplier_id=l.supplier_id WHERE l.supplier_id=? AND l.entry_id IN ('.$marks.') ORDER BY l.entry_id,l.line_no,l.id FOR UPDATE');$stmt->execute([$supplier,...$chunk]);
+            $stmt=$this->db->pdo()->prepare(self::ledgerLinesSql(count($chunk)).' FOR UPDATE');$stmt->execute([...$chunk,$supplier]);
             foreach($stmt->fetchAll(PDO::FETCH_ASSOC) as $row)$lines[(int)$row['entry_id']][]=$row;
         }
         $assignments=new DimensionAssignmentRepository($this->db);$lineIds=[];foreach($lines as $entryLines)array_push($lineIds,...array_column($entryLines,'id'));
@@ -86,6 +86,19 @@ final class IssuanceJournalProof
                     ||PropertyInput::hash($origins[$line['id']]??[])!==PropertyInput::hash($want['dimension_origins']))self::fail();
             }
         }
+    }
+
+    /**
+     * Řádky zápisů s účtem; parametry jsou id zápisů a pak firma. Ke každému zápisu se jde zvlášť po celém klíči (firma, zápis):
+     * od 200 hodnot v `IN` věří databáze statistikám, při nulových četla celou tabulku a zámek vzal i řádky jiných firem.
+     */
+    public static function ledgerLinesSql(int $count): string
+    {
+        return 'WITH page(id) AS (VALUES '.implode(',',array_fill(0,$count,'(CAST(? AS UNSIGNED))')).')
+            SELECT l.*,a.account_code
+            FROM page p STRAIGHT_JOIN journal_entry_lines l FORCE INDEX (idx_jel_supplier_entry) ON l.supplier_id=? AND l.entry_id=p.id
+            STRAIGHT_JOIN chart_of_accounts a FORCE INDEX (uq_coa_supplier_id) ON a.supplier_id=l.supplier_id AND a.id=l.account_id
+            ORDER BY l.entry_id,l.line_no,l.id';
     }
 
     private static function fail(): never

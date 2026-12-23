@@ -6,6 +6,7 @@ namespace MyInvoice\Tests\Architecture;
 
 use MyInvoice\Repository\JointAllocationReadRepository;
 use MyInvoice\Service\Accounting\Allocation\JointAllocationUseGuard;
+use MyInvoice\Service\Property\Charges\Issuance\IssuanceJournalProof;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6ReversedPairs;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotBatchReader;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -53,28 +54,37 @@ final class J6SnapshotReaderIndexGuardTest extends TestCase
     {
         return [
             'společný dotaz zámků' => [JointAllocationReadRepository::class, 'entryLinesSql'],
+            'řádky předpisů' => [IssuanceJournalProof::class, 'ledgerLinesSql'],
             'řádky stornovaného páru' => [J6ReversedPairs::class, 'lines'],
             'alokace stornovaného páru' => [J6ReversedPairs::class, 'jointLineIds'],
         ];
     }
 
-    /** Zachycení společné alokace i změna zápisu při účtování zamykají řádky jen společným dotazem po jednotlivých zápisech. */
+    /** Zachycení společné alokace, změna zápisu při účtování i kontrola předpisů zamykají řádky jen dotazem po jednotlivých zápisech. */
     #[DataProvider('locks')]
-    public function testEntryLineLocksUseSharedQuery(string $class, string $name): void
+    public function testEntryLineLocksUseQueryPerEntry(string $class, string $name, string $owner = JointAllocationReadRepository::class, string $query = 'entryLinesSql'): void
     {
         $code = self::method($class, $name);
         self::assertDoesNotMatchRegularExpression('/\bjournal_entry_lines\b/', self::sql($code));
-        self::assertSame(1, preg_match_all('/prepare\((?:self|JointAllocationReadRepository)::entryLinesSql\(/', $code));
-        self::assertStringContainsString(' FOR UPDATE', self::sql($code), 'Bez zámku by řádky mezi kontrolou a zápisem změnil souběh.');
-        self::assertStringNotContainsString(' IN ', self::sql(self::method(JointAllocationReadRepository::class, 'entryLinesSql')));
+        self::assertSame(1, preg_match_all('/prepare\((?:self|JointAllocationReadRepository)::' . $query . '\(/', $code));
+        // Zámek musí nést právě tento dotaz, ne jen jiný dotaz téže metody (hlavičky zápisů).
+        self::assertMatchesRegularExpression('/::' . $query . '\([^;]*\'\s*FOR UPDATE\'/', $code, 'Bez zámku by řádky mezi kontrolou a zápisem změnil souběh.');
+        self::assertStringNotContainsString(' IN ', self::sql(self::method($owner, $query)));
     }
 
-    /** @return array<string,array{class-string,string}> */
+    /**
+     * Prostý `IN` se zámkem zůstává záměrně ve dvou metodách. DocumentPostingGroup::lines dostává zápisy jednoho dokladu
+     * (jednotky, vedlejší náklady příjemky desítky), statistikám databáze věří až od 200. LegalClosing504Repository::verifiedSourceLineIds
+     * tolik zápisů mít může, před ní ale tytéž řádky zamyká dotaz saldokonta, takže pevný index by čekání jiné firmy neodstranil.
+     *
+     * @return array<string,array{0:class-string,1:string,2?:class-string,3?:string}>
+     */
     public static function locks(): array
     {
         return [
             'zachycení společné alokace' => [JointAllocationReadRepository::class, 'lineIdsForEntries'],
             'změna zápisu při účtování' => [JointAllocationUseGuard::class, 'assertEntriesMutableKeepingLegacySources'],
+            'kontrola zápisů předpisů' => [IssuanceJournalProof::class, 'assertEntries', IssuanceJournalProof::class, 'ledgerLinesSql'],
         ];
     }
 
