@@ -785,7 +785,7 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
 
         $outcome = $this->confirm([$economic => 1000], [[$cost, $main, $credit]], [$second]);
         $this->assertOutcome(self::NOT_POOLED, $outcome);
-        self::assertStringContainsString('Aplikace zatím takový náklad financovat neumí', $outcome[1]['error']['message']);
+        self::assertStringContainsString('Takový náklad financovat nejde', $outcome[1]['error']['message']);
         $this->assertOutcome(null, $this->confirm([$cost => 7000], [[$cost, $main, $credit]], [$second]));
 
         [$mainCredit, $economicCredit] = $this->allocate($credit, '2025-09-01', $second);
