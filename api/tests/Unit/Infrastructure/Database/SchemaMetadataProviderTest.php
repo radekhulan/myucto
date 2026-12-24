@@ -75,4 +75,66 @@ final class SchemaMetadataProviderTest extends TestCase
         $this->expectException(RuntimeException::class);
         SchemaMetadataProvider::load($pdo);
     }
+
+    /** Výsledek nesmí záviset na pořadí řádků: dočasná tabulka vrácená až po skutečné by jinak přepsala její typ. */
+    public function testTemporaryRowListedAfterRealTableDoesNotOverwriteItsType(): void
+    {
+        $pdo = $this->createStub(PDO::class);
+        $pdo->method('query')->willReturnCallback(function (string $sql): PDOStatement {
+            $rows = [];
+            if (str_contains($sql, 'information_schema.TABLES')) {
+                $rows[] = ['TABLE_NAME' => 'kept', 'TABLE_TYPE' => 'BASE TABLE'];
+                if (!str_contains($sql, "TABLE_TYPE NOT LIKE 'TEMPORARY%'")) {
+                    $rows[] = ['TABLE_NAME' => 'kept', 'TABLE_TYPE' => 'TEMPORARY'];
+                }
+            } elseif (str_contains($sql, 'information_schema.COLUMNS')) {
+                $rows[] = self::idColumn('kept');
+            }
+            $statement = $this->createStub(PDOStatement::class);
+            $statement->method('fetchAll')->willReturn($rows);
+            return $statement;
+        });
+        self::assertSame(['kept' => 'BASE TABLE'], SchemaMetadataProvider::load($pdo)['tables']);
+    }
+
+    /** @return array<string, mixed> */
+    private static function idColumn(string $table): array
+    {
+        return ['TABLE_NAME' => $table, 'COLUMN_NAME' => 'id', 'DATA_TYPE' => 'int', 'COLUMN_TYPE' => 'int(11)', 'IS_NULLABLE' => 'NO',
+            'COLUMN_KEY' => 'PRI', 'EXTRA' => '', 'GENERATION_EXPRESSION' => null, 'ORDINAL_POSITION' => 1, 'COLUMN_DEFAULT' => null];
+    }
+
+    /** Tabulka zrušená mezi dotazem na tabulky a dotazem na sloupce je skutečná změna struktury. */
+    public function testTableWithoutColumnsStillMeansSchemaChangedDuringLoad(): void
+    {
+        foreach (['BASE TABLE', 'SYSTEM VERSIONED', 'VIEW'] as $type) {
+            $sequence = [[['TABLE_NAME' => 'kept', 'TABLE_TYPE' => 'BASE TABLE'], ['TABLE_NAME' => 'dropped', 'TABLE_TYPE' => $type]], [self::idColumn('kept')], [], []];
+            $pdo = $this->createStub(PDO::class);
+            $pdo->method('query')->willReturnCallback(function () use (&$sequence): PDOStatement {
+                $statement = $this->createStub(PDOStatement::class);
+                $statement->method('fetchAll')->willReturn(array_shift($sequence));
+                return $statement;
+            });
+            try {
+                SchemaMetadataProvider::load($pdo);
+                self::fail('Chybějící sloupce typu ' . $type . ' prošly bez chyby.');
+            } catch (RuntimeException $e) {
+                self::assertSame('Databázové schéma se během načítání změnilo.', $e->getMessage());
+            }
+        }
+    }
+
+    /** Tabulka založená (nebo serverem při DDL přeskočená) v dotazu na tabulky nesmí ze struktury tiše vypadnout. */
+    public function testColumnsWithoutTableMeanSchemaChangedDuringLoad(): void
+    {
+        $sequence = [[['TABLE_NAME' => 'kept', 'TABLE_TYPE' => 'BASE TABLE']], [self::idColumn('kept'), self::idColumn('added')], [], []];
+        $pdo = $this->createStub(PDO::class);
+        $pdo->method('query')->willReturnCallback(function () use (&$sequence): PDOStatement {
+            $statement = $this->createStub(PDOStatement::class);
+            $statement->method('fetchAll')->willReturn(array_shift($sequence));
+            return $statement;
+        });
+        $this->expectExceptionObject(new RuntimeException('Databázové schéma se během načítání změnilo.'));
+        SchemaMetadataProvider::load($pdo);
+    }
 }

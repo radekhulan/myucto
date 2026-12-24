@@ -41,8 +41,9 @@ final class SchemaSnapshot
 
         $tables = [];
         foreach (self::rows($pdo,
-            'SELECT TABLE_NAME, TABLE_TYPE, ENGINE, TABLE_COLLATION
-               FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()'
+            // Dočasné tabulky spojení do struktury nepatří, viz SchemaMetadataProvider::load().
+            "SELECT TABLE_NAME, TABLE_TYPE, ENGINE, TABLE_COLLATION
+               FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE NOT LIKE 'TEMPORARY%'"
         ) as $row) {
             $tables[(string) $row['TABLE_NAME']] = [
                 'type'         => (string) $row['TABLE_TYPE'],

@@ -101,7 +101,12 @@ final class SchemaMetadataProvider
         $columns = [];
         $primaryKeys = [];
         $foreignKeys = [];
-        foreach (self::rows($pdo, 'SELECT TABLE_NAME, TABLE_TYPE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()') as $row) {
+        // MariaDB tu vrací i dočasné tabulky vlastního spojení (TEMPORARY, TEMPORARY SEQUENCE), v COLUMNS ale nejsou.
+        // Connection::hasTable() je záměrně nefiltruje a je jen pro jména trvalých tabulek: kvůli podmínce na TABLE_TYPE
+        // by server musel otevřít definici tabulky a při souběžném DDL v otevřené transakci ji smí přeskočit; falešné
+        // „neexistuje“ by pak zůstalo ve sdílené cache.
+        foreach (self::rows($pdo, "SELECT TABLE_NAME, TABLE_TYPE FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE NOT LIKE 'TEMPORARY%'") as $row) {
             $tables[$row['TABLE_NAME']] = $row['TABLE_TYPE'];
         }
         foreach (self::rows($pdo, 'SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, IS_NULLABLE, COLUMN_KEY, EXTRA, GENERATION_EXPRESSION, ORDINAL_POSITION, COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME, ORDINAL_POSITION') as $row) {
@@ -150,10 +155,9 @@ final class SchemaMetadataProvider
         if ($tables === []) {
             throw new RuntimeException('Databázové schéma je prázdné nebo není dostupné.');
         }
-        foreach ($tables as $table => $type) {
-            if (!isset($columns[$table])) {
-                throw new RuntimeException('Databázové schéma se během načítání změnilo.');
-            }
+        // Tabulka bez sloupců i sloupce bez tabulky: mezi dotazy ji jiné spojení zrušilo, založilo nebo měnilo.
+        if (array_diff_key($tables, $columns) !== [] || array_diff_key($columns, $tables) !== []) {
+            throw new RuntimeException('Databázové schéma se během načítání změnilo.');
         }
         return compact('tables', 'columns', 'primaryKeys', 'foreignKeys', 'foreignKeyRows', 'referentialRules');
     }
