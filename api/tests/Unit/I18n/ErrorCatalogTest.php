@@ -160,6 +160,7 @@ final class ErrorCatalogTest extends TestCase
             'Náklad je ke konci období stornovaný, takže na něj čerpat nejde. Financování přesuňte na nový zápis nákladu, nebo ho zrušte.',
             'Dobropis nebo storno nákladu má řádky ve více činnostech a jeden fond nákladů smí mít jen jednu. Aplikace zatím takový náklad financovat neumí, financování na něj zrušte.',
             'Faktura nákladu je rozdělená společnou alokací do více činností, její dobropis ale ne stejně. Rozdělte dobropis společnou alokací podle stejného klíče jako fakturu a jeho cílové řádky přidejte do fondů nákladů ke stejným činnostem.',
+            'Řádek jen přeřazuje společnou alokací náklad z jiného období, takže na něj v tomto období čerpat nejde. Financujte náklad v období jeho původního zápisu.',
             'Na tutéž fakturu nebo zápis čerpá i potvrzené posouzení pozdějšího období a dohromady je to víc, než z nich po opravách zbývá. Snižte čerpání, nebo nejdřív odvolejte pozdější posouzení.',
             'Náklad je na dobropisu k faktuře, která v tomto období nemá nákladový řádek, takže k němu do fondu nákladů není co přidat. Financování na něj zrušte.',
             'Řetěz storen nákladu je v deníku zacyklený. Opravte vazby storen v účetnictví.',

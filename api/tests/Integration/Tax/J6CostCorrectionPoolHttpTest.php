@@ -629,7 +629,7 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
 
         $pool = [[$main, $economic, $compensation, $credit, $foreign]];
 
-        $this->assertCeiling($this->confirm([$main => 1], $pool));
+        $this->assertMoved($this->confirm([$main => 1], $pool));
         $this->assertOutcome(null, $this->confirm([$foreign => 5000], $pool));
     }
 
@@ -684,7 +684,7 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         };
 
         if (!$laterFirst) $this->assertOutcome(null, $earlier());
-        $this->assertCeiling($later([$moved[0] => 1]));
+        $this->assertMoved($later([$moved[0] => 1]));
         $this->assertOutcome(null, $later([$foreign => 10000]));
         if ($laterFirst) $this->assertOutcome(null, $earlier());
     }
@@ -693,6 +693,68 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
     {
         return ['alokace až v dalším roce' => [false, false], 'alokace až v dalším roce, opačné pořadí' => [false, true],
             'zrušení v dalším roce' => [true, false], 'zrušení v dalším roce, opačné pořadí' => [true, true]];
+    }
+
+    /** Přesunuté řádky dobropisu a faktury s dobropisem mimo náklady nebrání financovat cizí náklad ve stejném fondu. */
+    #[DataProvider('movedCorrections')]
+    public function testMovedRowsDoNotBlockForeignCost(string $case): void
+    {
+        $this->account('648', 'revenue');
+        $invoice = $this->purchase();
+        $note = $this->purchase($invoice);
+        $current = $this->period;
+        $this->previousPeriod();
+        $cost = $this->post('518', '100.00', '2025-05-01');
+        $credit = $this->post($case === 'income' ? '648' : '518', $case === 'income' ? '30.00' : '-30.00', '2025-05-01');
+        $this->adopt($invoice, $cost);
+        $this->adopt($note, $credit);
+        [$main, $economic] = $this->allocate($case === 'income' ? $cost : $credit, $case === 'later' ? '2025-08-01' : '2025-05-01');
+        if ($case !== 'later') $this->cancelLater($main, '2025-05-02', '2025-08-01', $current);
+        $moved = $case === 'later' ? [$this->compensation($main), $main, $economic] : $this->cancellationLines($main);
+        $positive = array_values(array_filter($moved, fn (int $id): bool => $this->costCents($id) > 0));
+        $foreign = $this->post('518', '100.00');
+        $pool = [[$foreign, ...$moved]];
+
+        $this->assertMoved($this->confirm([$positive[0] => 1], $pool));
+        $this->assertOutcome(null, $this->confirm([$foreign => 10000], $pool));
+    }
+
+    public static function movedCorrections(): array
+    {
+        return ['zrušení alokace dobropisu' => ['note'], 'zrušení alokace faktury s dobropisem na 648' => ['income'], 'dobropis alokovaný až v dalším roce' => ['later']];
+    }
+
+    /** Loňské čerpání na cíle alokace se do stropu nepočítá, když je zdroj po jejím zrušení stornovaný; loňský náhled storno ohlásí. */
+    #[DataProvider('orders')]
+    public function testFundingOfTargetsEndsWithReversedSource(bool $laterFirst): void
+    {
+        $invoice = $this->purchase();
+        [$current, $grant] = [$this->period, $this->grant];
+        $previous = $this->previousPeriod();
+        $previousGrant = $this->post('602', '500.00', '2025-05-01');
+        $cost = $this->post('518', '100.00', '2025-05-01');
+        [$main, $economic] = $this->allocate($cost, '2025-05-01');
+        $this->cancelLater($main, '2025-05-02', '2025-08-01', $current);
+        $storno = $this->reverse($cost, '2025-08-02');
+        $second = $this->post('518', '100.00');
+        $this->adopt($invoice, $cost, $second);
+        $foreign = $this->post('518', '100.00');
+        $steps = ['earlier' => function () use ($previous, $previousGrant, $main, $economic, $storno): void {
+            [$this->period, $this->grant] = [$previous, $previousGrant];
+            $outcome = $this->confirm([$main => 6000, $economic => 4000]);
+            $this->assertOutcome(null, $outcome);
+            self::assertSame(['line:' . $storno], array_column($outcome[2]['warnings'][0]['rows'] ?? [], 'source_id'));
+        }, 'later' => function () use ($current, $grant, $second, $storno, $main, $foreign): void {
+            [$this->period, $this->grant] = [$current, $grant];
+            $this->assertOutcome(null, $this->confirm([$second => 10000], [[$second, $storno, ...$this->cancellationLines($main), $foreign]]));
+        }];
+
+        foreach ($laterFirst ? ['later', 'earlier'] : ['earlier', 'later'] as $step) $steps[$step]();
+    }
+
+    public static function orders(): array
+    {
+        return ['po sobě' => [false], 'opačné pořadí' => [true]];
     }
 
     /** Faktura rozdělená jen zčásti: rozdělením dobropisu by nešel financovat její nerozdělený řádek, hláška ho proto neradí. */
@@ -708,6 +770,9 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
         $this->assertOutcome(self::NOT_POOLED, $outcome);
         self::assertStringContainsString('Aplikace zatím takový náklad financovat neumí', $outcome[1]['error']['message']);
         $this->assertOutcome(null, $this->confirm([$cost => 7000], [[$cost, $main, $credit]], [$second]));
+
+        [$mainCredit, $economicCredit] = $this->allocate($credit, '2025-09-01', $second);
+        $this->assertOutcome(self::NOT_POOLED, $this->confirm([$cost => 1000], [[$cost, $main, $mainCredit], [$economic, $economicCredit]], [$second]));
     }
 
     /** Jedna alokace dvou faktur: dobropis patří jen k cílům své faktury a snižuje jen její strop. */
@@ -879,6 +944,13 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
     {
         self::assertSame($error === null ? 200 : ($error === self::NOT_POOLED ? 409 : 422), $outcome[0], json_encode($outcome[1], JSON_UNESCAPED_UNICODE));
         if ($error !== null) self::assertSame($error, $outcome[1]['error']['code'], json_encode($outcome[1], JSON_UNESCAPED_UNICODE));
+    }
+
+    /** Odmítl řádek, který alokace jen přesunula z jiného období. */
+    private function assertMoved(array $outcome): void
+    {
+        $this->assertOutcome(self::OVERCOVERED, $outcome);
+        self::assertStringContainsString('jen přeřazuje společnou alokací náklad z jiného období', $outcome[1]['error']['message']);
     }
 
     /** Odmítl strop faktury, ne kontrola řádku nebo fondu. */
@@ -1082,6 +1154,13 @@ final class J6CostCorrectionPoolHttpTest extends TestCase
     {
         return array_map(intval(...), $this->pdo->query("SELECT l.id FROM journal_entry_lines l JOIN joint_allocation_cancellations c ON c.reversal_entry_id=l.entry_id
             JOIN joint_allocation_batches b ON b.id=c.batch_id WHERE b.journal_entry_id={$this->entryOf($target)} ORDER BY l.line_no")->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /** Částka řádku na straně MD, červený řádek záporně. */
+    private function costCents(int $line): int
+    {
+        $row = $this->pdo->query("SELECT side, amount, is_red_storno FROM journal_entry_lines WHERE id={$line}")->fetch(PDO::FETCH_ASSOC);
+        return \MyInvoice\Service\Accounting\JournalLineAmount::signedCents($row) * ($row['side'] === 'debit' ? 1 : -1);
     }
 
     /** Řádek, kterým alokace odebrala částku zdroji. */
