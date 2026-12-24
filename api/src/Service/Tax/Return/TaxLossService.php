@@ -37,6 +37,8 @@ use MyInvoice\Repository\TaxConstantsRepository;
  */
 final class TaxLossService
 {
+    public const LOSS_USED = 'Převzatou ztrátu už uplatnilo pozdější přiznání. Nejdřív zrušte uplatnění v přiznání za rok: ';
+
     public function __construct(private readonly Connection $db, private readonly TaxConstantsRepository $constants) {}
 
     /**
@@ -373,6 +375,33 @@ final class TaxLossService
                 ->prepare('DELETE FROM tax_loss_applications WHERE supplier_id = ? AND taxpayer_type = ? AND applied_year = ?')
                 ->execute([$supplierId, $type, $year]);
         });
+    }
+
+    /**
+     * Uvolní ztrátu a uplatnění, které do evidence zapsalo zrušené převzetí podaného přiznání. Starší převzetí vlastníka
+     * nezapisovala: záznam roku bez vlastníka patří převzetí, jen když rok nemá finální přiznání a ztrátu nezadal uživatel ručně.
+     */
+    public function releaseFiledImport(int $supplierId, int $year, int $returnId, bool $includeUnowned): void
+    {
+        $this->lockNativeContext($supplierId, 'po');
+        $pdo = $this->db->pdo();
+        $pdo->prepare('DELETE FROM tax_loss_applications WHERE supplier_id = ? AND taxpayer_type = \'po\' AND applied_year = ? AND (applied_return_id = ?'
+                . ($includeUnowned ? ' OR applied_return_id IS NULL' : '') . ')')
+            ->execute([$supplierId, $year, $returnId]);
+        $q = $pdo->prepare('SELECT id FROM tax_losses WHERE supplier_id = ? AND taxpayer_type = \'po\' AND origin_year = ? AND (source_return_id = ?'
+            . ($includeUnowned ? ' OR (source_return_id IS NULL AND period_proof_kind IS NULL)' : '') . ')');
+        $q->execute([$supplierId, $year, $returnId]);
+        $lossId = $q->fetchColumn();
+        if ($lossId === false) {
+            return;
+        }
+        $q = $pdo->prepare('SELECT DISTINCT applied_year FROM tax_loss_applications WHERE loss_id = ? ORDER BY applied_year');
+        $q->execute([$lossId]);
+        $years = $q->fetchAll(\PDO::FETCH_COLUMN);
+        if ($years !== []) {
+            throw new TaxReturnException('loss_already_applied', self::LOSS_USED . implode(', ', $years), 409);
+        }
+        $pdo->prepare('DELETE FROM tax_losses WHERE id = ?')->execute([$lossId]);
     }
 
     /**

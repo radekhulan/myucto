@@ -39,6 +39,8 @@ use Psr\Http\Message\UploadedFileInterface;
  *                                                     EPO XML do vstupů (jen po, nic neukládá)
  *   POST   /api/tax-return/{type}/{year}/filed-import → převzetí podaného EPO XML do vstupů
  *                                                     a evidence ztrát (jen po)
+ *   POST   /api/tax-return/{type}/{year}/filed-import/cancel → zrušení převzetí: vyčistí převzaté
+ *                                                     vstupy a jejich zápisy v evidenci ztrát
  *
  * RBAC (defense-in-depth, zrcadlí PermissionMiddleware): čtení/XML admin|účetní|readonly,
  * zápis (vstupy/finalize/reopen) admin|účetní. Klient nemá přístup (CLIENT_DENY).
@@ -732,6 +734,34 @@ final class TaxReturnAction
             $result = $this->filedImporter->apply($supplierId, $xml, $userId, $year, $variant, $seq, true, true, $version);
             $this->logger->log('tax_return.filed_imported', $userId, null, null, [
                 'year' => $year, 'variant' => $variant, 'forma' => $result['filing']['dapdpp_forma'] ?? null, 'status' => $result['status'] ?? null,
+            ], $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
+            return $result;
+        });
+    }
+
+    /** Zrušení převzetí podaného přiznání k DPPO v rozpracovaném přiznání. */
+    public function filedImportCancel(Request $request, Response $response, array $args): Response
+    {
+        if (($err = $this->requireAccess($request, $response, AccessLevel::WRITE)) !== null) {
+            return $err;
+        }
+        [$type, $year, $bad] = $this->params($args);
+        if ($bad !== null) {
+            return $bad($response);
+        }
+        if ($type !== 'po') {
+            return Json::error($response, 'invalid_type', 'Převzetí podaného přiznání je jen pro DPPO (právnické osoby).', 400);
+        }
+        $version = filter_var(((array) $request->getParsedBody())['row_version'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($version === false) {
+            return Json::error($response, 'invalid_version', 'Chybí verze přiznání.', 400);
+        }
+        $variant = $this->variant($request);
+        $seq = $this->seq($request) ?: 1;
+        return $this->run($response, function () use ($request, $year, $variant, $seq, $version): array {
+            $result = $this->filedImporter->cancel(SupplierGuard::currentId($request), $year, $variant, $seq, $version);
+            $this->logger->log('tax_return.filed_import_cancelled', $this->userId($request), null, null, [
+                'year' => $year, 'variant' => $variant, 'variant_seq' => $result['variant_seq'],
             ], $this->ipMatcher->clientIpFromRequest($request->getServerParams()), $request->getHeaderLine('User-Agent'));
             return $result;
         });

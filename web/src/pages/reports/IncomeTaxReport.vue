@@ -2,7 +2,7 @@
 import { ref, reactive, onMounted, onActivated, onBeforeUnmount, watch, computed, nextTick, toRaw, useId } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type ReconcileDiff, type FiledImportResult, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
+import { taxReturnApi, type TaxpayerType, type TaxReturnVariant, type TaxReturnState, type InsuranceSummary, type AdvanceSchedule, type AdvanceOverride, type AdvancePeriodicity, type AdvanceKind, type TaxReturnProjection, type TaxReturnAddbackSuggestion, type TaxReturnDeductionSuggestion, type ReconcileResult, type ReconcileDiff, type FiledImportResult, type FiledImportConflict, type TaxReturnBankAccount, type PreFinalizeCheck } from '@/api/taxReturn'
 import { apiErrorMessage, apiErrorCode, accountingPeriodRoute } from '@/api/errors'
 import { formatMoney, formatDate } from '@/composables/useFormat'
 import { useYearOptions } from '@/composables/useYearOptions'
@@ -23,7 +23,7 @@ import { taxApi, type TaxProfile, type TaxActivity, type TaxChild, type SpouseCl
 import { taxEvidenceApi, type TaxEvidenceClosing, type TaxEvidenceAdjustment } from '@/api/taxEvidence'
 import { downloadApiFile } from '@/utils/downloadFile'
 import { PENDING_RESULT_CODE, resultDecisionLink } from '@/utils/resultDecisionLink'
-import { btnOutline, btnFilled, ICONS } from '@/components/ui/buttonStyles'
+import { btnOutline, btnFilled, BTN_DISABLED_NOTE, ICONS } from '@/components/ui/buttonStyles'
 import DateInput from '@/components/ui/DateInput.vue'
 import { closingProjectionLabelKey, closingProjectionSource, closingProjectionWarningLabelKey, type ClosingProjectionWarning } from '@/utils/closingProjection'
 
@@ -973,6 +973,32 @@ async function applyFiledImport() {
     filedImportApplying.value = false
   }
 }
+async function cancelFiledImport(target: Pick<FiledImportConflict, 'year' | 'variant' | 'variant_seq' | 'row_version'>) {
+  if (filedImportApplying.value || saving.value || loading.value || filingDirty.value) return
+  if (!window.confirm(t('taxReturn.filed_import_cancel_confirm', { year: target.year }))) return
+  const current = state.value?.return
+  const isCurrent = current?.year === target.year && current.variant === target.variant && current.variant_seq === target.variant_seq
+  const showPreview = !!filedImport.value && !filedImport.value.status
+  filedImportApplying.value = true
+  reconcileError.value = ''
+  try {
+    await taxReturnApi.cancelFiledImport(target.year, target.variant, target.variant_seq, target.row_version)
+    toast.success(t('taxReturn.filed_import_cancelled', { year: target.year }))
+    if (isCurrent) await load()
+  } catch (e) {
+    if (isCurrent && needsReload(e)) await load()
+    toast.error(apiErrorMessage(e))
+  } finally {
+    filedImportApplying.value = false
+  }
+  if (showPreview) await previewFiledImport()
+}
+function openConflict(target: FiledImportConflict) {
+  year.value = target.year
+  dodatecneSeq.value = target.variant === 'dodatecne' ? target.variant_seq : 0
+  variant.value = target.variant
+  activeTab.value = 'upravy'
+}
 type ProposedItem = { text: string; amount: number; line?: number }
 function proposedItems(key: 'manual_increase_items' | 'manual_decrease_items'): ProposedItem[] {
   const items = filedImport.value?.proposed[key]
@@ -1671,7 +1697,15 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
                 <span class="text-sm font-semibold">{{ t('taxReturn.manual_increase') }}</span>
                 <button type="button" @click="addItem('manual_increase_items')" class="text-xs text-primary-600">+ {{ t('taxReturn.add_item') }}</button>
               </div>
-              <p v-if="filedSource" class="text-[11px] text-neutral-500 mb-2">{{ t('taxReturn.filed_import_source', { forma: filedSource.forma ?? '?', date: filedSource.imported_at ? formatDate(filedSource.imported_at.slice(0, 10)) : '?' }) }}</p>
+              <div v-if="filedSource" class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <p class="text-[11px] text-neutral-500">{{ t('taxReturn.filed_import_source', { forma: filedSource.forma ?? '?', date: filedSource.imported_at ? formatDate(filedSource.imported_at.slice(0, 10)) : '?' }) }}</p>
+                <button v-if="!isFinal && auth.canWrite('reports')" type="button" @click="cancelFiledImport(state!.return)" :class="btnOutline('warning')" data-testid="filed-import-cancel"
+                  :disabled="filedImportApplying || saving || filingDirty" :title="filingDirty ? t('taxReturn.filed_import_dirty') : undefined">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
+                  {{ t('taxReturn.filed_import_cancel') }}
+                </button>
+                <p v-if="filingDirty && !isFinal && auth.canWrite('reports')" :class="BTN_DISABLED_NOTE">{{ t('taxReturn.filed_import_dirty') }}</p>
+              </div>
               <div v-for="(it, i) in inputs.manual_increase_items" :key="itemKey(it)" class="flex flex-wrap items-center gap-2 mb-2">
                 <input v-model="it.text" maxlength="255" :placeholder="t('taxReturn.item_text')" class="flex-1 min-w-[12rem] h-9 px-2 border border-neutral-300 rounded-md text-sm" />
                 <input type="number" v-model.number="it.amount" @input="trackReadable(it, $event)" @change.capture="keepUnreadable" class="w-40 h-9 px-2 border rounded-md text-sm" :class="itemError('manual_increase_items', it) ? 'border-danger-500' : 'border-neutral-300'"
@@ -2108,6 +2142,19 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             <ul v-if="filedImport.notices.length" class="bg-warning-50 border border-warning-500/40 rounded-md p-3 text-sm text-warning-700 mt-3 list-disc list-inside">
               <li v-for="n in filedImport.notices" :key="n">{{ n }}</li>
             </ul>
+            <div v-if="filedImport.conflicts?.length" class="mt-3 flex flex-wrap items-center gap-2" data-testid="filed-import-conflicts">
+              <template v-for="c in filedImport.conflicts" :key="`${c.year}-${c.variant}-${c.variant_seq}`">
+                <button v-if="c.filed && c.status === 'draft' && auth.canWrite('reports')" type="button" @click="cancelFiledImport(c)" :class="btnOutline('warning')"
+                  :disabled="filedImportApplying || filedImportLoading || saving || filingDirty" :title="filingDirty ? t('taxReturn.filed_import_dirty') : undefined">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.x" /></svg>
+                  {{ t('taxReturn.filed_import_cancel_year', { year: c.year, variant: t('taxReturn.variant_' + c.variant) }) }}
+                </button>
+                <button type="button" @click="openConflict(c)" :class="btnOutline('neutral')">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.eye" /></svg>
+                  {{ t('taxReturn.filed_import_open_year', { year: c.year, variant: t('taxReturn.variant_' + c.variant) }) }}
+                </button>
+              </template>
+            </div>
 
             <div class="mt-3 grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
               <div v-for="key in (['manual_increase_items', 'manual_decrease_items'] as const)" :key="key">

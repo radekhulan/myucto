@@ -16,6 +16,7 @@ const m = vi.hoisted(() => ({
   reconcile: vi.fn(),
   filedImportPreview: vi.fn(),
   filedImport: vi.fn(),
+  cancelFiledImport: vi.fn(),
 }))
 
 vi.mock('@/api/taxReturn', () => ({
@@ -26,6 +27,7 @@ vi.mock('@/api/taxReturn', () => ({
     reconcile: m.reconcile,
     filedImportPreview: m.filedImportPreview,
     filedImport: m.filedImport,
+    cancelFiledImport: m.cancelFiledImport,
     xmlUrl: () => '/api/tax-return/po/2025/xml',
     previewXmlUrl: () => '/api/tax-return/fo/2025/xml/preview',
     advanceOverrides: vi.fn().mockResolvedValue({ overrides: [], schedules: [] }),
@@ -38,6 +40,7 @@ vi.mock('@/api/tax', () => ({ taxApi: { saveProfile: vi.fn() } }))
 vi.mock('@/api/taxEvidence', () => ({ taxEvidenceApi: { closing: vi.fn().mockResolvedValue(null) } }))
 vi.mock('@/api/errors', () => ({
   apiErrorMessage: (e: unknown) => String((e as { message?: string })?.message ?? e),
+  apiErrorCode: () => '',
 }))
 vi.mock('@/utils/downloadFile', () => ({ downloadApiFile: m.download }))
 vi.mock('@/stores/supplier', () => ({
@@ -125,6 +128,8 @@ describe('IncomeTaxReport.vue: porovnání s podaným přiznáním', () => {
     m.reconcile.mockReset()
     m.filedImportPreview.mockReset()
     m.filedImport.mockReset()
+    m.cancelFiledImport.mockReset().mockResolvedValue({})
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
 
   afterEach(() => {
@@ -180,6 +185,40 @@ describe('IncomeTaxReport.vue: porovnání s podaným přiznáním', () => {
     await w.get('[data-testid="filed-import-preview"]').trigger('click')
     await flushPromises()
     expect(w.get('[data-testid="filed-import"]').text()).toContain('taxReturn.reconcile_all_match')
+  })
+
+  it('blokované převzetí jde uvolnit zrušením převzetí v jiném roce a náhled se obnoví', async () => {
+    const w = await mountPage(makeState('po'))
+    const conflicts = [
+      { year: 2026, variant: 'radne', variant_seq: 1, status: 'draft', row_version: 4, filed: true },
+      { year: 2024, variant: 'dodatecne', variant_seq: 2, status: 'final', row_version: 3, filed: true },
+    ]
+    m.filedImportPreview.mockResolvedValueOnce({ ...preview, blocked: 'Ztráta už je evidovaná', conflicts }).mockResolvedValueOnce({ ...preview, conflicts: [] })
+    await pick(w, 'ztrata.xml')
+    await w.get('[data-testid="filed-import-preview"]').trigger('click')
+    await flushPromises()
+    const buttons = w.get('[data-testid="filed-import-conflicts"]').findAll('button')
+    expect(buttons.map(b => b.text())).toEqual(['taxReturn.filed_import_cancel_year', 'taxReturn.filed_import_open_year', 'taxReturn.filed_import_open_year'])
+    await buttons[0].trigger('click')
+    await flushPromises()
+    expect(m.cancelFiledImport).toHaveBeenCalledWith(2026, 'radne', 1, 4)
+    expect(m.filedImportPreview).toHaveBeenCalledTimes(2)
+    expect(w.find('[data-testid="filed-import-conflicts"]').exists()).toBe(false)
+    expect(w.get('[data-testid="filed-import-apply"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('u převzatých vstupů nabídne zrušení jen v rozpracovaném přiznání', async () => {
+    const withSource = (status: 'draft' | 'final') => {
+      const state = makeState('po', status)
+      return { ...state, return: { ...state.return, inputs: { filed_source: { forma: 'B', imported_at: '2026-12-24T10:00:00' } } } }
+    }
+    const w = await mountPage(withSource('draft'))
+    await w.get('[data-testid="filed-import-cancel"]').trigger('click')
+    await flushPromises()
+    expect(m.cancelFiledImport).toHaveBeenCalledWith(2025, 'radne', 1, 1)
+    expect(m.get).toHaveBeenCalledTimes(2)
+    w.unmount()
+    expect((await mountPage(withSource('final'))).find('[data-testid="filed-import-cancel"]').exists()).toBe(false)
   })
 
   it('výměna XML zruší předchozí náhled i opožděnou odpověď', async () => {

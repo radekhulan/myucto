@@ -444,7 +444,44 @@ final class FiledDppoPeriodHttpTest extends TestCase
         [$code, $error] = $this->upload(2025, 'filed-import', $xml);
         self::assertSame('700000.00', $this->db->pdo()->query("SELECT SUM(amount) FROM tax_losses WHERE supplier_id = {$this->supplierId}")->fetchColumn());
         self::assertSame([409, 'filed_loss_duplicate'], [$code, $error['error']['code'] ?? null]);
-        self::assertStringContainsString('2026', $this->upload(2025, 'filed-import/preview', $xml)[1]['blocked']);
+        $preview = $this->upload(2025, 'filed-import/preview', $xml)[1];
+        self::assertStringContainsString('2026', $preview['blocked']);
+        self::assertSame([['year' => 2026, 'variant' => $variant, 'variant_seq' => 1, 'status' => 'draft', 'row_version' => 1, 'filed' => true]], $preview['conflicts']);
+
+        self::assertSame([409, 'version_conflict'], $this->cancel($preview['conflicts'][0], 7));
+        self::assertSame([200, null], $this->cancel($preview['conflicts'][0]));
+        self::assertSame([409, 'filed_import_missing'], $this->cancel($preview['conflicts'][0], 2));
+        [$code, $taken] = $this->upload(2025, 'filed-import', $xml);
+        self::assertSame([200, [], null], [$code, $taken['conflicts'] ?? null, $taken['blocked']], json_encode($taken, JSON_UNESCAPED_UNICODE));
+        self::assertSame([['origin_year' => 2025, 'amount' => '700000.00']], $this->db->pdo()->query("SELECT origin_year, amount FROM tax_losses WHERE supplier_id = {$this->supplierId}")->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    /** Zrušení odebere jen to, co patří převzetí: poznámky, zálohy z banky a ručně zapsaná ztráta zůstanou. */
+    public function testCancelKeepsWhatTheTakeoverDoesNotOwn(): void
+    {
+        $returns = $this->container->get(\MyInvoice\Repository\TaxReturnRepository::class);
+        $source = ['forma' => 'B', 'period_to' => '2025-12-31', 'file_sha1' => str_repeat('a', 40), 'year' => 2025];
+        $returns->create($this->supplierId, 2025, 'po', ['notes' => 'Poznámka', 'tax_paid_advances' => 5000, 'tax_paid_advances_auto' => 5000,
+            'loss_carryforward' => 100, 'donation_items' => [['text' => 'Dar', 'amount' => 3000]], 'filed_source' => $source], $this->userId);
+        $this->db->pdo()->exec("INSERT INTO tax_losses (supplier_id, taxpayer_type, origin_year, origin_starts_on, origin_ends_on, period_proof_kind, amount)
+            VALUES ({$this->supplierId}, 'po', 2025, '2025-01-01', '2025-12-31', 'opening_declared', 900)");
+        self::assertSame([200, null], $this->cancel(['year' => 2025, 'variant' => 'radne', 'variant_seq' => 1, 'row_version' => 1]));
+        $inputs = $returns->find($this->supplierId, 2025, 'po')['inputs'];
+        ksort($inputs);
+        self::assertEquals(['notes' => 'Poznámka', 'tax_paid_advances' => 5000, 'tax_paid_advances_auto' => 5000], $inputs);
+        self::assertSame('900.00', $this->db->pdo()->query("SELECT amount FROM tax_losses WHERE supplier_id = {$this->supplierId}")->fetchColumn());
+    }
+
+    public function testFinalReturnMustBeReopenedBeforeCancelling(): void
+    {
+        $this->profit = -1;
+        self::assertSame(200, $this->upload(2025, 'filed-import', $this->filedXml(2025, '2025-07-01', '2026-06-30'))[0]);
+        $service = $this->container->get(TaxReturnService::class);
+        $at = static fn (array $state): array => ['year' => 2025, 'variant' => 'radne', 'variant_seq' => 1, 'row_version' => (int) $state['return']['row_version']];
+        $final = $at($service->finalize($this->supplierId, 2025, 'po', $service->getReturn($this->supplierId, 2025, 'po', $this->userId)['return']['row_version'], $this->userId));
+        self::assertSame([409, 'return_finalized'], $this->cancel($final));
+        self::assertSame([200, null], $this->cancel($at($service->reopen($this->supplierId, 2025, 'po', $final['row_version'], $this->userId))));
+        self::assertSame(0, (int) $this->db->pdo()->query("SELECT COUNT(*) FROM tax_losses WHERE supplier_id = {$this->supplierId}")->fetchColumn());
     }
 
     public function testLossApplicationInLegacyPeriodCannotBeRepeated(): void
@@ -465,6 +502,35 @@ final class FiledDppoPeriodHttpTest extends TestCase
         [$code, $error] = $this->upload(2025, 'filed-import', $xml);
         self::assertSame([409, 'filed_loss_duplicate'], [$code, $error['error']['code'] ?? null]);
         self::assertSame('200000.00', $this->db->pdo()->query("SELECT SUM(amount) FROM tax_loss_applications WHERE supplier_id = {$this->supplierId}")->fetchColumn());
+
+        $origin = $this->container->get(\MyInvoice\Repository\TaxReturnRepository::class)->find($this->supplierId, 2024, 'po');
+        self::assertSame([409, 'loss_already_applied'], $this->cancel($origin));
+        self::assertSame('700000.00', $this->db->pdo()->query("SELECT SUM(amount) FROM tax_losses WHERE supplier_id = {$this->supplierId}")->fetchColumn());
+
+        $conflicts = $this->upload(2025, 'filed-import/preview', $xml)[1]['conflicts'];
+        self::assertSame([2026], array_column($conflicts, 'year'));
+        self::assertSame([200, null], $this->cancel($conflicts[0]));
+        self::assertSame(200, $this->upload(2025, 'filed-import', $xml)[0]);
+        self::assertSame([['applied_year' => 2025, 'amount' => '200000.00']], $this->db->pdo()->query("SELECT applied_year, amount FROM tax_loss_applications WHERE supplier_id = {$this->supplierId}")->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    /** Ztráta převzatá pod rok konce a z něj už uplatněná: náhled nabídne obě přiznání, uplatnění první. */
+    public function testChainOfLegacyTakeoversCanBeCancelledFromTheNewest(): void
+    {
+        $returns = $this->container->get(\MyInvoice\Repository\TaxReturnRepository::class);
+        $losses = $this->container->get(\MyInvoice\Service\Tax\Return\TaxLossService::class);
+        $this->profit = -1;
+        $xml = $this->filedXml(2024, '2024-07-01', '2025-06-30');
+        foreach ([[2025, 700000, 0], [2026, 0, 200000]] as [$year, $loss, $applied]) {
+            $legacy = $returns->create($this->supplierId, $year, 'po', ['filed_source' => ['forma' => 'B', 'period_to' => $year . '-06-30', 'file_sha1' => sha1((string) $year)]], $this->userId);
+            $losses->reconcileFinalize($this->supplierId, 'po', $year, $loss, $applied, (int) $legacy['id']);
+        }
+        $conflicts = $this->upload(2024, 'filed-import/preview', $xml)[1]['conflicts'];
+        self::assertSame([2026, 2025], array_column($conflicts, 'year'));
+        self::assertSame([409, 'loss_already_applied'], $this->cancel($conflicts[1]));
+        self::assertSame([200, null], $this->cancel($conflicts[0]));
+        self::assertSame([200, null], $this->cancel($conflicts[1]));
+        self::assertSame(200, $this->upload(2024, 'filed-import', $xml)[0]);
     }
 
     public static function importedVariants(): array
@@ -503,8 +569,24 @@ final class FiledDppoPeriodHttpTest extends TestCase
     private function upload(int $year, string $action, string $xml, array $body = []): array
     {
         $file = new UploadedFile((new StreamFactory())->createStream($xml), 'podani.xml', 'text/xml', strlen($xml), UPLOAD_ERR_OK);
-        $response = $this->app->handle((new ServerRequestFactory())->createServerRequest('POST', "/api/tax-return/po/{$year}/{$action}")
-            ->withUploadedFiles(['file' => $file])
+
+        return $this->post("{$year}/{$action}", $body, ['file' => $file]);
+    }
+
+    /** @return array{0:int,1:?string} stav odpovědi a kód chyby */
+    private function cancel(array $return, ?int $version = null): array
+    {
+        [$code, $answer] = $this->post("{$return['year']}/filed-import/cancel?variant={$return['variant']}&seq={$return['variant_seq']}",
+            ['row_version' => $version ?? (int) $return['row_version']]);
+
+        return [$code, $answer['error']['code'] ?? null];
+    }
+
+    /** @return array{0:int,1:array<string,mixed>} */
+    private function post(string $path, array $body, array $files = []): array
+    {
+        $response = $this->app->handle((new ServerRequestFactory())->createServerRequest('POST', "/api/tax-return/po/{$path}")
+            ->withUploadedFiles($files)
             ->withParsedBody($body)
             ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
             ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'accountant'])

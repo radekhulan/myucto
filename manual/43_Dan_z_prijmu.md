@@ -995,8 +995,17 @@ uplatněnou na ř. 230, takže ztráty navazují mezi převzatými roky. Přebí
 nejstaršího. Když podání uplatňuje ztrátu, jejíž rok vzniku v evidenci chybí, aplikace na to
 upozorní. Pokud jste například přiznání za období od července 2025 do června 2026 dříve převzali
 do roku 2026 a jeho ztráta nebo uplatnění je tam stále evidované, aplikace zabrání druhému
-zápisu při převzetí do roku 2025. Nejprve zkontrolujte původní přiznání a navazující
-uplatnění ztráty. Starší zápisy se samy nepřesunou.
+zápisu při převzetí do roku 2025. Starší zápisy se samy nepřesunou, postupujte takto:
+
+1. V náhledu převzetí použijte tlačítko **Zrušit převzetí za rok 2026**. Uplatnila-li ztrátu už další
+   přiznání, náhled je nabídne také; začněte nejnovějším rokem.
+2. Finální přiznání otevřete tlačítkem **Otevřít přiznání**, vraťte ho do rozpracovaného stavu
+   a převzetí zrušte v kartě **Úpravy a odpočty** u převzatých položek.
+3. Převezměte podání do správného roku.
+
+Tlačítko **Zrušit převzetí** najdete v kartě **Úpravy a odpočty** u každého rozpracovaného přiznání se vstupy z podání.
+Vymaže ruční položky, ztrátu, odečty, dary, slevy a ručně zadané zálohy přiznání a zápis ztráty, který
+převzetí udělalo. Zálohy předvyplněné z banky, poznámky, ostatní vstupy a ručně evidované ztráty zůstanou.
 
 Pro převod více let najednou slouží příkaz
 
