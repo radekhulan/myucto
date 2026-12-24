@@ -266,6 +266,16 @@ describe('akceptace', () => {
     expect((w.get('[data-field=acceptance-reference]').element as HTMLInputElement).value).toBe('Synthetic')
   })
 
+  it('box Postup u odmítnutého výpočtu formulář akceptace neotevře a zaměří kartu Přiznání', async () => {
+    api.native.mockRejectedValue({ response: { status: 409, data: { error: { message: 'Synthetic rejection' } } } })
+    await open(); await check(ready())
+    ;(w.vm as unknown as { openAcceptance: () => void }).openAcceptance()
+    await flushPromises()
+    expect(card('filing').find('[data-field=acceptance-reference]').exists()).toBe(false)
+    expect(document.activeElement).toBe(card('filing').get('h2').element)
+    expect(card('filing').text()).toContain('Synthetic rejection')
+  })
+
   it('stav hlásí zamčení, dokud ověření běží', async () => {
     await open()
     expect(status().locked).toBe(false)

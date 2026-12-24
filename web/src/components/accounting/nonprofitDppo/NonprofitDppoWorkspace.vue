@@ -501,8 +501,8 @@ function showError(card: CardKey | null) {
 }
 const errorIn = computed(() => errorCard.value && (errorCard.value === 'savings' ? savingsShown.value : legal.value) ? errorCard.value : null)
 const cardError = (card: CardKey) => errorIn.value === card ? error.value : ''
-/** Akceptace z boxu Postup: otevře formulář (tlačítko stojí v horní liště, ne v kartě), už otevřený jen zaměří. */
-function openAcceptance() { if (activeForm.value === 'accept') focusCard('filing', true); else void openForm('accept') }
+/** Akceptace z boxu Postup: formulář otevře, jen když ho nabízí i horní lišta; jinak zaměří kartu, kde je důvod, akce nebo už otevřený formulář. */
+function openAcceptance() { if (nextStep.value === 'accept') void openForm('accept'); else focusCard('filing', true) }
 defineExpose({ focusCard, checkReadiness, openAcceptance })
 
 const status = computed<NonprofitDppoStatus>(() => {
