@@ -163,7 +163,8 @@ final class J6FundingCapacity
                         $missing=array_values(array_filter($state['original'],$corrections->current(...)));
                         if($missing===[])throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_native_credit_note','Náklad je na dobropisu k faktuře, která v tomto období nemá nákladový řádek, takže k němu do fondu nákladů není co přidat. Financování na něj zrušte.',409,null,$id);
                     }
-                    if($missing!==[])$this->missingCorrection($supplier,$id,$missing,$corrections->fullyAllocated($line));
+                    if($missing!==[])$this->missingCorrection($supplier,$id,$missing,$corrections->fullyAllocated($line),
+                        fn():bool=>array_any(array_keys($byCost),static fn(string $costId):bool=>isset($rows[$costId]['line_id'])&&$corrections->of((int)$rows[$costId]['line_id'])['group']===$state['group']));
                     if($state['reversed']&&isset($byCost[$id]))throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Náklad je ke konci období stornovaný, takže na něj čerpat nejde. Financování přesuňte na nový zápis nákladu, nebo ho zrušte.',422,null,$id);
                     $use[$line]=bcadd($byCost[$id]??'0',$coverage->claimed($supplier,$line,['j6_period_id'=>$period]),0);
                     // Chybu stropu nese financovaný řádek faktury.
@@ -249,12 +250,19 @@ final class J6FundingCapacity
      * do téhož fondu nepatří, u rozdělené faktury ho ale do činností rozdělí stejná alokace dobropisu.
      * @param list<int> $missing
      */
-    private function missingCorrection(int $supplier,string $cost,array $missing,bool $allocated):never
+    /**
+     * Oprava ve více činnostech se do jednoho fondu nákladů nevejde. Nečerpá-li se na nákladový doklad nic, nemá ji co omezit
+     * a posouzení neblokuje; stropy čerpání platí dál.
+     *
+     * @param callable():bool $funded čerpá se na některý řádek téhož nákladového dokladu
+     */
+    private function missingCorrection(int $supplier,string $cost,array $missing,bool $allocated,callable $funded):void
     {
         $lines=[(int)substr($cost,strlen('line:')),...$missing];
         $q=$this->db->pdo()->prepare("SELECT COUNT(DISTINCT d.dimension_value_id) FROM journal_entry_line_dimensions d JOIN dimension_types t ON t.id=d.dimension_type_id AND t.system_key='activity_kind' WHERE t.supplier_id=? AND d.line_id IN (".implode(',',array_fill(0,count($lines),'?')).")");
         $q->execute([$supplier,...$lines]);
         $split=(int)$q->fetchColumn()>1;
+        if($split&&!$allocated&&!$funded())return;
         throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_native_credit_note',match(true){
             $split&&$allocated=>'Faktura nákladu je rozdělená společnou alokací do více činností, její dobropis ale ne stejně. Rozdělte dobropis společnou alokací podle stejného klíče jako fakturu a jeho cílové řádky přidejte do fondů nákladů ke stejným činnostem.',
             $split=>'Dobropis nebo storno nákladu má řádky ve více činnostech a jeden fond nákladů smí mít jen jednu. Takový náklad financovat nejde, financování na něj zrušte.',

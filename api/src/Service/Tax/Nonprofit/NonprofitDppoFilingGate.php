@@ -30,11 +30,11 @@ final class NonprofitDppoFilingGate
             if($requireCurrent){
                 $returns=new TaxReturnRepository($this->db);$effective=$returns->findLastFinalized($supplier,(int)$period['fiscal_year'],'po');
                 if($effective===null||(int)$effective['final_snapshot_id']!==(int)$stored['id'])throw new TaxReturnException('nonprofit_dppo_filing_snapshot_stale','K podání vyberte aktuální finální přiznání příslušného období.',409);
-                // Přiznání finalizované dřív, než záporný součet na ř. 100, 101, 109, 110 a 120 přecházel na ř. 62: podat ho nejde.
+                // Přiznání finalizované dřív, než záporný součet na ř. 100, 101, 109, 110 a 120 přecházel na ř. 62 a na ř. 40 na ř. 162: podat ho nejde.
                 // Podklady se porovnají v jeho podobě, jinak by vyšly jako změněné.
-                $bridge=$snapshot['podklady']['nonprofit_calculation']['data']['nonprofit']['bridge']??[];
-                if($filing&&NonprofitDppoClassificationBridge::reportsNegativeLine($bridge))throw new TaxReturnException('nonprofit_dppo_filing_negative_line','Přiznání má na řádku 100, 101, 109, 110 nebo 120 zápornou částku, kterou pokyny k DPPO nepřipouštějí. Vraťte ho do rozpracovaného stavu a znovu finalizujte. Aplikace částku převede na řádek 62.',409);
-                $c=Bootstrap::buildContainer();$c->set(Connection::class,$this->db);$inputs=(array)$effective['inputs'];$current=$c->get(TaxReturnService::class)->currentNonprofitProof($supplier,(int)$period['fiscal_year'],$inputs,NonprofitDppoClassificationBridge::keepsNegativeLines($bridge),$lockConstants);
+                $context=$snapshot['podklady']['nonprofit_calculation']['data']['nonprofit']??[];
+                if($filing&&NonprofitDppoClassificationBridge::reportsNegativeLine($context))throw new TaxReturnException('nonprofit_dppo_filing_negative_line','Přiznání má na řádku 40, 100, 101, 109, 110 nebo 120 zápornou částku, kterou pokyny k DPPO nepřipouštějí. Vraťte ho do rozpracovaného stavu a znovu finalizujte. Aplikace částku převede na řádek 62, z řádku 40 na řádek 162.',409);
+                $c=Bootstrap::buildContainer();$c->set(Connection::class,$this->db);$inputs=(array)$effective['inputs'];$current=$c->get(TaxReturnService::class)->currentNonprofitProof($supplier,(int)$period['fiscal_year'],$inputs,NonprofitDppoClassificationBridge::negativeLines($context['bridge']??[]),$lockConstants);
                 if(!hash_equals($proof['comparison_hash'],NonprofitDppoStoredProof::comparisonHash($current,$proof['comparison_profile'])))throw new TaxReturnException('nonprofit_dppo_filing_sources_changed','Účetní, právní nebo daňové podklady se po finalizaci změnily. Nepodané přiznání vraťte do rozpracovaného stavu, zkontrolujte ho a znovu finalizujte. Podané přiznání opravte opravným nebo dodatečným přiznáním.',409);
             }
             return$proof+['snapshot_id'=>(int)$stored['id']];

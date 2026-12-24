@@ -337,7 +337,19 @@ export interface FiledImportResult {
   input_mismatches: number
   notices: string[]
   blocked: string | null
+  /** Přiznání, u kterých je nejdřív potřeba převzetí zrušit, od nejnovějšího. */
+  conflicts?: FiledImportConflict[]
   status?: 'created' | 'replaced' | 'kept'
+}
+
+export interface FiledImportConflict {
+  year: number
+  variant: TaxReturnVariant
+  variant_seq: number
+  status: 'draft' | 'final'
+  row_version: number
+  /** Vstupy přiznání pocházejí z převzatého podání. */
+  filed: boolean
 }
 
 export interface InsuranceSummary {
@@ -561,4 +573,9 @@ export const taxReturnApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
     }).then(r => r.data)
   },
+
+  // Zrušení převzetí: vyčistí převzaté vstupy a jejich zápisy v evidenci ztrát.
+  cancelFiledImport: (year: number, variant: TaxReturnVariant, seq: number | undefined, rowVersion: number) =>
+    api.post<{ year: number; variant: TaxReturnVariant; variant_seq: number; row_version: number }>(
+      `/tax-return/po/${year}/filed-import/cancel${vsQuery(variant, seq)}`, { row_version: rowVersion }).then(r => r.data),
 }

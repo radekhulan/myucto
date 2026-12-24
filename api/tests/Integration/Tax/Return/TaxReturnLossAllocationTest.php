@@ -167,6 +167,26 @@ final class TaxReturnLossAllocationTest extends TestCase
         self::assertSame('final', $this->finish($this->draft(0))['return']['status']);
     }
 
+    /** Nová firma: zkrácený první rok končící 31. 12. je jedno zdaňovací období, jeho ztrátu lze uplatnit. */
+    public function testLossOfShortFirstYearOfNewCompanyIsApplied(): void
+    {
+        (new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->create($this->supplierId, 2048, '2048-08-20', '2048-12-31');
+        $this->losses()->registerOpeningLoss($this->supplierId, 'po', 2048, 100000);
+        self::assertSame('final', $this->finish($this->draft(80000))['return']['status']);
+        self::assertSame([80000.0], array_map(static fn (array $row): float => (float) $row['amount'], $this->applications()));
+    }
+
+    /** Ztráta starší než zkrácené první období v aplikaci: firma už existovala, počet zdaňovacích období doložený není. */
+    public function testShortFirstPeriodDoesNotProveOlderLoss(): void
+    {
+        (new \MyInvoice\Repository\AccountingPeriodRepository($this->db))->create($this->supplierId, 2048, '2048-08-20', '2048-12-31');
+        $this->losses()->registerOpeningLoss($this->supplierId, 'po', 2047, 100000);
+        $draft = $this->draft(80000);
+        try { $this->finish($draft); self::fail('Older loss must stay blocked.'); }
+        catch (TaxReturnException $e) { self::assertSame('loss_allocation_period_unsupported', $e->errorCode); }
+        self::assertSame([], $this->applications());
+    }
+
     public function testMissingIntermediatePeriodProofCannotBecomeAStatutoryYearWindow(): void
     {
         $this->losses()->registerOpeningLoss($this->supplierId, 'po', 2046, 100000);

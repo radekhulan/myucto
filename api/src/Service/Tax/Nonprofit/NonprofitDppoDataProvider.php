@@ -27,9 +27,9 @@ final class NonprofitDppoDataProvider
     /**
      * @param (callable(string $step): void)|null $passed hlásí splněné kroky připravenosti
      *        (NonprofitDppoReadiness::STEPS); výpočet zůstává fail-fast a jinak se nemění
-     * @param bool $keepNegativeLines podoba starších záznamů, viz NonprofitDppoClassificationBridge::keepsNegativeLines()
+     * @param list<int> $keepNegativeLines podoba starších záznamů, viz NonprofitDppoClassificationBridge::negativeLines()
      */
-    public function gather(int $supplier,int $fiscalYear,array $inputs=[],?callable $passed=null,?NonprofitDppoInputProblems $problems=null,bool $keepNegativeLines=false):array
+    public function gather(int $supplier,int $fiscalYear,array $inputs=[],?callable $passed=null,?NonprofitDppoInputProblems $problems=null,array $keepNegativeLines=[]):array
     {
         return(new DimensionPeriodGuard($this->db))->transaction(function()use($supplier,$fiscalYear,$inputs,$passed,$problems,$keepNegativeLines):array{
             (new DimensionPeriodGuard($this->db))->lockPeriods($supplier);

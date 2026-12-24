@@ -98,8 +98,8 @@ final class DppoReturnCalculator
         110 => 'Příjmy osvobozené podle § 19 (doložené posouzení)',
     ];
 
-    /** Varování u finálního přiznání z doby, kdy záporné vyloučené příjmy zůstávaly na svém řádku (uložené XML se nepřepočítává). */
-    public const NEGATIVE_LINE_STORED = 'Finální přiznání má na řádku 100, 101, 109, 110 nebo 120 zápornou částku, kterou pokyny k DPPO nepřipouštějí. Pokud ho teprve budete podávat, vraťte ho do rozpracovaného stavu a znovu finalizujte, aplikace částku převede na řádek 62. Pokud už je podané, základ daně se přesunem může lišit jen o zaokrouhlení na koruny. Vyjde-li daň i ztráta stejně, povinnost podat dodatečné přiznání kvůli němu nevzniká, opravit ho ale můžete: ve lhůtě pro podání opravným přiznáním, po ní dodatečným, kterým se mění jen údaje (§ 141 odst. 4 daňového řádu). Vyjdou-li jinak, posuďte dodatečné přiznání podle § 141 odst. 1 a 2.';
+    /** Varování u finálního přiznání z doby, kdy záporné vyloučené příjmy a neuznané náklady zůstávaly na svém řádku (uložené XML se nepřepočítává). */
+    public const NEGATIVE_LINE_STORED = 'Finální přiznání má na řádku 40, 100, 101, 109, 110 nebo 120 zápornou částku, kterou pokyny k DPPO nepřipouštějí. Pokud ho teprve budete podávat, vraťte ho do rozpracovaného stavu a znovu finalizujte, aplikace částku převede na řádek 62, z řádku 40 na řádek 162. Pokud už je podané, základ daně se přesunem může lišit jen o zaokrouhlení na koruny. Vyjde-li daň i ztráta stejně, povinnost podat dodatečné přiznání kvůli němu nevzniká, opravit ho ale můžete: ve lhůtě pro podání opravným přiznáním, po ní dodatečným, kterým se mění jen údaje (§ 141 odst. 4 daňového řádu). Vyjdou-li jinak, posuďte dodatečné přiznání podle § 141 odst. 1 a 2.';
 
     private const LINE62_SOURCE = 'ruční vstupy (mimo paušál dopravy)';
 
@@ -267,7 +267,7 @@ final class DppoReturnCalculator
         if ($nonprofit !== null) {
             $n=array_map(static fn(int $cents):float=>TaxFormAmount::kc($cents/100), $nonprofit['line_cents']);
             $line10=$n[10];$line40Reported=$n[40];$line50=$n[50];$line62Reported=$n[62];$line150=$n[150];$line160Reported=$n[160];$line162Reported=$n[162];$line112Reported=$n[112];
-            $increaseLines=[20=>$n[20],30=>$n[30],61=>0.0];$decreaseLines=array_intersect_key($n,array_flip([100,101,109,110,111,112,120,130,140,160,161,162]));
+            $increaseLines=[20=>$n[20],30=>$n[30],61=>0.0];$decreaseLines=array_intersect_key($n,array_flip([100,101,109,110,111,112,120,130,140,160,161]));
         }
         // Zahraniční příjmy a samostatný základ jen u společnosti: neziskové přiznání má řádky
         // z posouzení a v.o.s. daní příjmy u společníků.
@@ -563,7 +563,7 @@ final class DppoReturnCalculator
             $this->line(150, '150', 'Daňové odpisy převyšující účetní', $line150, 'rozdíl odpisů (snížení)'),
             $this->line(160, '160', 'Daňové výdaje převyšující účetní náklady (§24)', $line160Reported, 'daňová ZC vyřazeného majetku převyšující účetní'),
             $itemLine(161, $decreaseLines),
-            $this->line(162, '162', 'Ostatní částky snižující základ (§23)', $line162Reported, 'ruční vstupy (včetně paušálu na dopravu §24/2/zt)'),
+            $this->line(162, '162', 'Ostatní částky snižující základ (§23)', $line162Reported, ($nonprofit['bridge']['line_cents'][162] ?? 0) > 0 ? 'daňové posouzení neziskovky' : 'ruční vstupy (včetně paušálu na dopravu §24/2/zt)'),
             $itemLine(165, $decreaseLines),
             $this->line(170, '170', 'Souhrn částek snižujících výsledek hospodaření', $line170Reported, 'mezisoučet ř. 100–165'),
             $this->line(200, '200', 'Základ daně', $line200, 'mezisoučet'),
@@ -983,7 +983,7 @@ final class DppoReturnCalculator
     {
         return [
             ...(self::missesUnusedReductionAppendix($podklady, $xml) ? [self::UNUSED_REDUCTION_APPENDIX_MISSING] : []),
-            ...(\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoClassificationBridge::reportsNegativeLine((array) ($podklady['nonprofit_calculation']['data']['nonprofit']['bridge'] ?? [])) ? [self::NEGATIVE_LINE_STORED] : []),
+            ...(\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoClassificationBridge::reportsNegativeLine((array) ($podklady['nonprofit_calculation']['data']['nonprofit'] ?? [])) ? [self::NEGATIVE_LINE_STORED] : []),
         ];
     }
 
@@ -1006,7 +1006,7 @@ final class DppoReturnCalculator
     }
 
     /**
-     * Zvláštní příloha neziskového přiznání: položky ř. 30 a 140 z mostu (dary přes fond) a přičtené nevyužité snížení
+     * Zvláštní příloha neziskového přiznání: položky ř. 30 a 140 z mostu (dary přes fond), ř. 162 (záporný úhrn ř. 40) a přičtené nevyužité snížení
      * základu z dřívějších let na ř. 30 (§ 20 odst. 7 ZDP), které pokyny k DPPO chtějí na řádku 30 rozvést stejně.
      * Přičtení je v Kč a jde do průběžného součtu ř. 30 spolu s položkami mostu, takže součet přílohy odpovídá řádku.
      * Rozpis osvobozených příjmů na ř. 109 a 110 doplní {@see nonprofitExemptAppendix()}.

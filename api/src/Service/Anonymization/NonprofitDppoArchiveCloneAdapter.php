@@ -262,7 +262,7 @@ final class NonprofitDppoArchiveCloneAdapter
             $context['j6_receipt'] = $receipt;
         }
         $context['bridge'] = (new NonprofitDppoClassificationBridge())->build($assessment['result'], $inputs['nonprofit']['documented_lines'] ?? [],
-            NonprofitDppoClassificationBridge::keepsNegativeLines($nonprofit['bridge'] ?? []));
+            NonprofitDppoClassificationBridge::negativeLines($nonprofit['bridge'] ?? []));
         $context['adjustments'] = $adjustments;
         if (array_key_exists('saving_due', $nonprofit)) {
             $context['saving_due'] = $this->text($nonprofit['saving_due']);

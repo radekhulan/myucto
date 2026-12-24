@@ -134,6 +134,21 @@ final class DppoReconciliationDiffBuilderTest extends TestCase
         self::assertNull($notice([$this->line(62, 19.0)], [120 => -19.0], []), 'mimo rámec 504');
     }
 
+    public function testNegativeCostLineMovedToLine162IsExplained(): void
+    {
+        $notice = static fn (array $ours, array $filed, int $cost = 1900, array ...$items): ?string => DppoReconciliationDiffBuilder::movedNegativeLinesNotice(
+            ['nonprofit' => ['bridge' => ['line_cents' => [162 => $cost], 'line62_items' => $items]]], (new DppoReconciliationDiffBuilder())->build($ours, $filed)['rows']);
+        $sums = [$this->line(70, 0.0), $this->line(170, 19.0)];
+        self::assertStringContainsString('ř. 40. Aplikace takovou částku uvádí na ř. 162 ', (string) $notice([$this->line(162, 19.0), ...$sums], [40 => -19.0, 70 => -19.0]));
+        $interest = ['line' => 120, 'amount_cents' => 500, 'text' => NonprofitDppoClassificationBridge::NEGATIVE_TEXTS[120]];
+        self::assertStringContainsString('ř. 40, 120. Aplikace takovou částku uvádí na ř. 62, z ř. 40 na ř. 162,', (string) $notice(
+            [$this->line(62, 5.0), $this->line(70, 5.0), $this->line(162, 19.0), $this->line(170, 19.0)], [40 => -19.0, 70 => -19.0, 120 => -5.0, 170 => -5.0], 1900, $interest));
+        self::assertNull($notice([$this->line(162, 19.0)], [40 => -20.0]));
+        self::assertNull($notice([$this->line(162, 25.0)], [40 => -19.0]), 'jiná změna na ř. 162');
+        self::assertNull($notice([$this->line(162, 19.0), $this->line(70, 50.0)], [40 => -19.0, 70 => -19.0]));
+        self::assertNull($notice([$this->line(162, 0.0)], [40 => -19.0], 0));
+    }
+
     public function testUnrelatedDifferencesAreNotExplainedAsNegativeIncome(): void
     {
         $notice = static fn (array $ours, array $filed, array ...$items): ?string => DppoReconciliationDiffBuilder::movedNegativeLinesNotice(

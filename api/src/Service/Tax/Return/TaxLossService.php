@@ -37,6 +37,8 @@ use MyInvoice\Repository\TaxConstantsRepository;
  */
 final class TaxLossService
 {
+    public const LOSS_USED = 'Převzatou ztrátu už uplatnilo pozdější přiznání. Nejdřív zrušte uplatnění v přiznání za rok: ';
+
     public function __construct(private readonly Connection $db, private readonly TaxConstantsRepository $constants) {}
 
     /**
@@ -376,6 +378,33 @@ final class TaxLossService
     }
 
     /**
+     * Uvolní ztrátu a uplatnění, které do evidence zapsalo zrušené převzetí podaného přiznání. Starší převzetí vlastníka
+     * nezapisovala: záznam roku bez vlastníka patří převzetí, jen když rok nemá finální přiznání a ztrátu nezadal uživatel ručně.
+     */
+    public function releaseFiledImport(int $supplierId, int $year, int $returnId, bool $includeUnowned): void
+    {
+        $this->lockNativeContext($supplierId, 'po');
+        $pdo = $this->db->pdo();
+        $pdo->prepare('DELETE FROM tax_loss_applications WHERE supplier_id = ? AND taxpayer_type = \'po\' AND applied_year = ? AND (applied_return_id = ?'
+                . ($includeUnowned ? ' OR applied_return_id IS NULL' : '') . ')')
+            ->execute([$supplierId, $year, $returnId]);
+        $q = $pdo->prepare('SELECT id FROM tax_losses WHERE supplier_id = ? AND taxpayer_type = \'po\' AND origin_year = ? AND (source_return_id = ?'
+            . ($includeUnowned ? ' OR (source_return_id IS NULL AND period_proof_kind IS NULL)' : '') . ')');
+        $q->execute([$supplierId, $year, $returnId]);
+        $lossId = $q->fetchColumn();
+        if ($lossId === false) {
+            return;
+        }
+        $q = $pdo->prepare('SELECT DISTINCT applied_year FROM tax_loss_applications WHERE loss_id = ? ORDER BY applied_year');
+        $q->execute([$lossId]);
+        $years = $q->fetchAll(\PDO::FETCH_COLUMN);
+        if ($years !== []) {
+            throw new TaxReturnException('loss_already_applied', self::LOSS_USED . implode(', ', $years), 409);
+        }
+        $pdo->prepare('DELETE FROM tax_losses WHERE id = ?')->execute([$lossId]);
+    }
+
+    /**
      * FIFO spotřeba uplatňované ztráty. Okno zahrnuje jak DOPŘEDU přenášené ztráty
      * (origin_year < year), tak ZPĚTNÉ uplatnění ztráty vzniklé až po tomto roce
      * (§ 34 odst. 1, novela 299/2020) — u té se navíc hlídá souhrnný strop 30 mil. Kč.
@@ -582,15 +611,17 @@ final class TaxLossService
             if ($source['status'] !== 'final') $this->unsupportedPeriod();
             $snapshot = json_decode((string) ($source['computed'] ?? ''), true);
             $period = $snapshot['podklady']['period'] ?? null;
-            if (!is_array($period) || !self::wholeYearPeriod($period, $origin)) $this->unsupportedPeriod();
+            if (!is_array($period) || !(self::wholeYearPeriod($period, $origin) || self::firstShortPeriod($period, $origin, $periods))) $this->unsupportedPeriod();
         }
         // Zdaňovací období před prvním účetním obdobím v MyÚčtu (účetnictví se vedlo jinde)
         // evidence nezná; počet období mezi vznikem a uplatněním dokládá ručně zaevidovaná nebo
-        // převzatá ztráta. Mezery a zkrácená období UVNITŘ vedení účetnictví v MyÚčtu dál blokují.
+        // převzatá ztráta. Mezery a zkrácená období UVNITŘ vedení účetnictví v MyÚčtu dál blokují; zkrácený první rok
+        // firmy je jedno zdaňovací období téhož roku, řetěz jím proto smí začínat.
         $first = $periods === [] ? null : min(array_map(static fn (array $p): int => (int) $p['fiscal_year'], $periods));
         for ($item = min($origin, $year); $item <= max($origin, $year); ++$item) {
             $labelled = array_values(array_filter($periods, static fn (array $p): bool => (int) $p['fiscal_year'] === $item));
             if (count($labelled) === 1 && self::wholeYearPeriod($labelled[0], $item)) continue;
+            if (count($labelled) === 1 && $item === min($origin, $year) && self::firstShortPeriod($labelled[0], $item, $periods)) continue;
             $matches = array_values(array_filter($periods, static fn (array $p): bool => (int) $p['fiscal_year'] === $item || ($p['starts_on'] <= sprintf('%04d-12-31', $item) && $p['ends_on'] >= sprintf('%04d-01-01', $item))));
             if ($matches === [] && ($item === $origin || ($first !== null && $item < $first))) continue;
             $this->unsupportedPeriod();
@@ -608,6 +639,18 @@ final class TaxLossService
         $start = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) ($period['starts_on'] ?? ''));
         if ($start === false || (int) $start->format('Y') !== $year || $start->format('d') !== '01') return false;
         return ($period['ends_on'] ?? null) === $start->modify('+1 year -1 day')->format('Y-m-d');
+    }
+
+    /**
+     * Zkrácené první účetní období firmy, které začíná v roce `$year` a končí 31. 12. téhož roku.
+     *
+     * @param array<string,mixed> $period
+     * @param list<array<string,mixed>> $periods účetní období firmy seřazená od nejstaršího
+     */
+    private static function firstShortPeriod(array $period, int $year, array $periods): bool
+    {
+        $start = (string) ($period['starts_on'] ?? '');
+        return $start > sprintf('%04d-01-01', $year) && ($period['ends_on'] ?? null) === sprintf('%04d-12-31', $year) && $start === ($periods[0]['starts_on'] ?? null);
     }
 
     private function importedOwner(array $owner, int $year): bool

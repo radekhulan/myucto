@@ -67,8 +67,10 @@ final class FiledDppoImporter
     private const INFORMATIVE_EXTRA = ['kc_ii_220', 'kc_ii320_330', 'kc_ii270_280', 'kc_ii_332'];
 
     /** Převzetí před určením roku podle účetního období zapsalo hospodářský rok pod rok jeho konce. */
-    public const ALREADY_TAKEN = 'Podání za stejné období už je převzaté i do jiného roku. Opravte vstupy a daňovou ztrátu toho roku, jinak se ztráta uplatní dvakrát. Rok: ';
-    public const DUPLICATE_LOSS = 'Toto období už má zapsanou ztrátu nebo její uplatnění v jiném roce. Před převzetím opravte původní přiznání a evidenci ztrát za rok: ';
+    public const ALREADY_TAKEN = 'Podání za stejné období už je převzaté i do jiného roku. Zrušte tam převzetí, jinak se ztráta uplatní dvakrát. Rok: ';
+    public const DUPLICATE_LOSS = 'Toto období už má zapsanou ztrátu nebo její uplatnění v jiném roce. Před převzetím zrušte převzetí v původním přiznání, u finálního ho nejdřív vraťte do rozpracovaného. Rok: ';
+    public const CANCEL_MISSING = 'Toto přiznání nemá vstupy převzaté z podání.';
+    public const CANCEL_FINAL = 'Přiznání je finální. Nejdřív ho vraťte do rozpracovaného stavu, potom převzetí zrušte.';
     /** Začátek hlášení, že evidence ztrát uplatnění podle podání celé nepokrývá. */
     public const LOSS_NOT_COVERED = 'Podání uplatňuje na ř. 230 ztrátu ';
     private const REPLACED = 'Pozdější přiložené podání má stejný začátek nebo konec období a převzít nejde, toto starší proto nemusí platit. Důvod u pozdějšího podání: ';
@@ -182,7 +184,83 @@ final class FiledDppoImporter
             'input_mismatches' => $inputMismatches,
             'notices' => $notices,
             'blocked' => $blocked,
+            'conflicts' => $this->conflicts($supplierId, array_map(intval(...), array_unique(array_column($taken, 'year'))), (string) $parsed['zdobd_do']),
         ];
+    }
+
+    /**
+     * Přiznání, u kterých je potřeba převzetí zrušit, od nejnovějšího: převzetí stejného období pod jiným rokem a přiznání,
+     * která ztrátu odtud už uplatnila (ztrátu s uplatněním zrušit nejde).
+     *
+     * @param list<int> $years
+     * @return list<array{year:int,variant:string,variant_seq:int,status:string,row_version:int,filed:bool}>
+     */
+    private function conflicts(int $supplierId, array $years, string $periodTo): array
+    {
+        if ($years === []) {
+            return [];
+        }
+        $in = implode(',', array_fill(0, count($years), '?'));
+        $q = $this->db->pdo()->prepare("SELECT r.year, r.variant, r.variant_seq, r.status, r.row_version,
+                JSON_VALUE(r.inputs, '$.filed_source.period_to') IS NOT NULL AS filed
+            FROM income_tax_returns r
+            WHERE r.supplier_id = ? AND r.taxpayer_type = 'po' AND (
+                (r.year IN ({$in}) AND JSON_VALUE(r.inputs, '$.filed_source.period_to') = ?)
+                OR EXISTS (SELECT 1 FROM tax_loss_applications a JOIN tax_losses l ON l.id = a.loss_id
+                    WHERE l.supplier_id = r.supplier_id AND l.taxpayer_type = 'po' AND l.origin_year IN ({$in})
+                      AND (a.applied_return_id = r.id OR (a.applied_return_id IS NULL AND a.applied_year = r.year))))
+            ORDER BY r.year DESC, r.variant_seq DESC, r.id DESC");
+        $q->execute([$supplierId, ...$years, $periodTo, ...$years]);
+
+        return array_map(static fn (array $r): array => [
+            'year' => (int) $r['year'],
+            'variant' => (string) $r['variant'],
+            'variant_seq' => (int) $r['variant_seq'],
+            'status' => (string) $r['status'],
+            'row_version' => (int) $r['row_version'],
+            'filed' => (bool) $r['filed'],
+        ], $q->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    /**
+     * Zruší převzetí podání: z rozpracovaného přiznání odebere vstupy, které převzetí vlastní, a z evidence ztrát
+     * ztrátu a uplatnění zapsané tímto přiznáním. Zálohy předvyplněné z banky zůstanou.
+     *
+     * @return array{year:int,variant:string,variant_seq:int,row_version:int}
+     */
+    public function cancel(int $supplierId, int $year, string $variant, int $variantSeq, int $expectedRowVersion): array
+    {
+        return (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction(function () use ($supplierId, $year, $variant, $variantSeq, $expectedRowVersion): array {
+            if ($this->service->isNonprofit($supplierId, $year, 'po')) {
+                (new \MyInvoice\Service\Property\Payments\PaymentLocks($this->db))->acquire($supplierId);
+            }
+            $this->losses->lockNativeContext($supplierId, 'po');
+            $row = $this->returns->find($supplierId, $year, 'po', $variant, $variantSeq, true);
+            if ($row === null || (int) $row['row_version'] !== $expectedRowVersion) {
+                throw new TaxReturnException('version_conflict', 'Přiznání se změnilo. Načtěte ho znovu.', 409);
+            }
+            $inputs = (array) $row['inputs'];
+            if (!isset($inputs['filed_source'])) {
+                throw new TaxReturnException('filed_import_missing', self::CANCEL_MISSING, 409);
+            }
+            if ($row['status'] !== 'draft') {
+                throw new TaxReturnException('return_finalized', self::CANCEL_FINAL, 409);
+            }
+            foreach ([...self::OWNED_KEYS, 'filed_source'] as $key) {
+                unset($inputs[$key]);
+            }
+            if (!isset($inputs['tax_paid_advances_auto'])) {
+                unset($inputs['tax_paid_advances']);
+            }
+            $finals = array_filter($this->returns->listVariants($supplierId, $year, 'po'), static fn (array $v): bool => $v['status'] === 'final');
+            $this->losses->releaseFiledImport($supplierId, $year, (int) $row['id'], $finals === []);
+            $updated = $this->returns->updateInputs($supplierId, $year, 'po', $inputs, $expectedRowVersion, $variant, $variantSeq);
+            if ($updated === null) {
+                throw new TaxReturnException('version_conflict', 'Přiznání se změnilo. Načtěte ho znovu.', 409);
+            }
+
+            return ['year' => $year, 'variant' => $variant, 'variant_seq' => (int) $updated['variant_seq'], 'row_version' => (int) $updated['row_version']];
+        });
     }
 
     /**

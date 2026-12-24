@@ -5540,6 +5540,7 @@ final class Routes
             // Převzetí podaného přiznání (EPO XML) do vstupů přiznání a evidence ztrát.
             $g->post('/{type}/{year:[0-9]+}/filed-import/preview', [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'filedImportPreview']);
             $g->post('/{type}/{year:[0-9]+}/filed-import', [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'filedImportApply']);
+            $g->post('/{type}/{year:[0-9]+}/filed-import/cancel', [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'filedImportCancel']);
             $g->get('/{type}/{year:[0-9]+}/insurance/pdf', [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'insurancePdf']);
             // E11 (audit 2026-07): PDF Přehled OSVČ pro zdravotní pojišťovnu.
             $g->get('/{type}/{year:[0-9]+}/insurance/pdf/health', [\MyInvoice\Action\Tax\Return\TaxReturnAction::class, 'healthPdf']);
