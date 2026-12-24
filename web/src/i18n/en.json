@@ -47579,6 +47579,7 @@
     "errorRow": "(Source row {id}.)",
     "fundedCostRow": "Funded cost: {row}.",
     "missingCorrectionRows": "Missing in the pool: {rows}.",
+    "missingCorrectionMore": "Further missing rows: {count}.",
     "scope": "The workspace loads one evidence page at a time. Tax decisions are saved in bounded batches and confirmation is recomputed from the current accounting source.",
     "currentSource": "Current source evidence",
     "rows": "no accounting rows | 1 accounting row | {count} accounting rows",

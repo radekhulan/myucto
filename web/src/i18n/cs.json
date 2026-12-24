@@ -50357,6 +50357,7 @@
     "errorRow": "(Řádek podkladu {id}.)",
     "fundedCostRow": "Financovaný náklad: {row}.",
     "missingCorrectionRows": "Ve fondu chybí: {rows}.",
+    "missingCorrectionMore": "Další chybějící řádky: {count}.",
     "scope": "Pracovní plocha načítá vždy jen jednu stránku podkladů. Daňové posouzení ukládáte po dávkách a potvrzení se znovu vypočte z aktuálních účetních podkladů.",
     "currentSource": "Aktuální zdrojové podklady",
     "rows": "žádný účetní řádek | 1 účetní řádek | {count} účetní řádky | {count} účetních řádků",

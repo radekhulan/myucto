@@ -133,13 +133,14 @@ describe('J6 workspace headings, preview tables and frozen evidence', () => {
   it('names the funded cost and the missing rows of its credit note instead of internal ids', async () => {
     const context = (document_no: string) => ({ entry_id: 3, date: '2026-05-31', document_no, description: 'Synthetic', partner: null })
     api.preview.mockRejectedValue({ response: { status: 409, data: { error: { code: 'nonprofit_tax_funding_native_credit_note', message: 'Synthetic remedy.',
-      source_id: 'line:5', missing_source_ids: ['line:6'], lines: { 'line:5': context('SYN-5'), 'line:6': context('SYN-6') } } } } })
+      source_id: 'line:5', missing_source_ids: ['line:6'], missing_count: 3, lines: { 'line:5': context('SYN-5'), 'line:6': context('SYN-6') } } } } })
     const w = render()
     await flushPromises()
     await w.get('[data-action=preview]').trigger('click')
     await flushPromises()
     expect(w.text()).toContain('Synthetic remedy. nonprofitTaxJ6.fundedCostRow {"row":"SYN-5')
     expect(w.text()).toContain('nonprofitTaxJ6.missingCorrectionRows {"rows":"SYN-6')
+    expect(w.text()).toContain('nonprofitTaxJ6.missingCorrectionMore {"count":2}')
   })
 
   it('opens the frozen evidence with the source through the workspace route and calculation pages as tables', async () => {

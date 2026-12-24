@@ -103,6 +103,10 @@ final class NativeCostCoverageTest extends TestCase
         [$gift,$cost,$negative]=$this->creditedPurchase();$other=$this->ordinary('518','300.00');[$tax,$snapshot,$a]=$this->assessment($gift,$cost,40000);$a['funding_costs']=[['anchor'=>'line:'.$other,'members'=>['line:'.$other,'line:'.$negative],'evidence'=>'Synthetic pool without the credited cost']];
         try{$tax->confirm($this->supplier,$this->period,$a,$snapshot['input_hash'],'Synthetic unpooled corrected purchase','unpooled-credit',$this->actor);self::fail('Unpooled credit note must block funding.');}
         catch(\MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException $e){self::assertSame('nonprofit_tax_funding_native_credit_note',$e->errorCode);self::assertSame('line:'.$cost,$e->sourceId);}
+        // Odpověď původní cesty uvede doklad nákladu i chybějícího řádku opravy.
+        $request=(new \Slim\Psr7\Factory\ServerRequestFactory())->createServerRequest('POST','/api/accounting/periods/'.$this->period.'/nonprofit-tax/preview')->withAttribute(\MyInvoice\Middleware\SupplierScopeMiddleware::ATTR_CURRENT_ID,$this->supplier)->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_USER,['id'=>$this->actor,'role'=>'admin'])->withAttribute(\MyInvoice\Middleware\AuthMiddleware::ATTR_METHOD,'session')->withParsedBody(['assessment'=>$a]);
+        $response=Bootstrap::buildContainer()->get(\MyInvoice\Action\Accounting\Closing\NonprofitTaxAssessmentAction::class)->preview($request,new \Slim\Psr7\Response(),['id'=>(string)$this->period]);
+        $error=json_decode((string)$response->getBody(),true)['error'];self::assertSame(409,$response->getStatusCode());self::assertEqualsCanonicalizing(['line:'.$cost,'line:'.$negative],array_keys($error['lines']));
     }
     /** Náhled původní cesty posouzení ohlásí storno financovaného nákladu z dalšího roku stejně jako stránkovaný koncept. */
     public function testLegacyPreviewWarnsAboutLaterReversalOfFundedCost():void

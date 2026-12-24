@@ -344,11 +344,12 @@ function sourceIdOf(value: unknown): string | null {
 function fundingRowsOf(value: unknown): string {
   const id = sourceIdOf(value)
   if (id === null) return ''
-  const data = (value as { response: { data: { error: { missing_source_ids?: unknown; lines?: Record<string, J6LineContext> | [] } } } }).response.data.error
+  const data = (value as { response: { data: { error: { missing_source_ids?: unknown; missing_count?: unknown; lines?: Record<string, J6LineContext> | [] } } } }).response.data.error
   const label = (row: string) => journalLineLabel(t, locale.value, row, contextMap(data.lines)[row])
   const missing = Array.isArray(data.missing_source_ids) ? data.missing_source_ids.filter((row): row is string => typeof row === 'string') : []
   return ' ' + t('nonprofitTaxJ6.fundedCostRow', { row: label(id) })
     + (missing.length ? ' ' + t('nonprofitTaxJ6.missingCorrectionRows', { rows: missing.map(label).join('; ') }) : '')
+    + (typeof data.missing_count === 'number' && data.missing_count > missing.length ? ' ' + t('nonprofitTaxJ6.missingCorrectionMore', { count: data.missing_count - missing.length }) : '')
 }
 function report(value: unknown) {
   const code = codeOf(value)

@@ -62,6 +62,8 @@ final class CostCorrections
     private array $linesOf = [];
     /** @var list<int> */
     private array $requested = [];
+    /** @var array<int,true> řádky, jejichž částku převzaly cíle společné alokace */
+    private array $allocated = [];
 
     /** @param array{id:int|string,ends_on:string} $period */
     private function __construct(private readonly Connection $db, private readonly int $supplier, private readonly array $period, private readonly bool $lock) {}
@@ -86,42 +88,38 @@ final class CostCorrections
      * - `reversed`: řádek je k poslednímu dni období stornovaný,
      * - `required`: řádky oprav, které musí být ve stejném fondu,
      * - `original`: u řádku dobropisu nákladové řádky faktury, z nichž aspoň jeden musí být ve stejném fondu, jinak null,
-     * - `group`: skupina, na kterou platí strop {@see group()}; null = do konce období v ní žádná oprava není.
+     * - `restored`: řádek je storno storna, které obnovilo letošní náklad (přímé krytí už nese obnovený náklad),
+     * - `group`: skupina, na kterou platí stropy {@see limits()}; null = do konce období v ní žádná oprava není.
      *
-     * @return array{blocked:?string,reversed:bool,required:list<int>,original:?list<int>,group:?string}
+     * @return array{blocked:?string,reversed:bool,required:list<int>,original:?list<int>,restored:bool,group:?string}
      */
     public function of(int $lineId): array
     {
         $line = $this->lines[$lineId] ?? null;
-        if ($line === null) return ['blocked' => self::BLOCKED_DOCUMENT, 'reversed' => false, 'required' => [], 'original' => null, 'group' => null];
+        if ($line === null) return ['blocked' => self::BLOCKED_DOCUMENT, 'reversed' => false, 'required' => [], 'original' => null, 'restored' => false, 'group' => null];
         $entry = $this->entries[$line['entry_id']];
         $group = $this->groupOf[$entry['id']];
         $until = $this->period['ends_on'];
         $chain = $this->chain($entry['id'], $line['pair_no'], $until);
         $required = [];
         foreach ($chain as [$step, $pair]) foreach ($this->costLines([$step], $pair) as $id) if ($this->lines[$id]['cost_cents'] < 0) $required[] = $id;
-        $corrected = $earlier = false;
-        $original = $notes = $unpooled = [];
+        $corrected = false;
+        $original = $posted = $costed = [];
         foreach ($this->groups[$group] as $id) {
             if ($this->entries[$id]['entry_date'] > $until) continue;
             $correction = isset($this->reverses[$id]) || isset($this->mirrors[$id]);
-            if ($correction || isset($this->noteOf[$id])) $corrected = true;
-            if (isset($this->noteOf[$id])) {
-                $notes[] = $id;
+            $noteId = $this->noteOf[$id] ?? null;
+            if ($correction || $noteId !== null) $corrected = true;
+            if ($noteId === null) {
+                $original[] = $id;
                 continue;
             }
-            $original[] = $id;
-            if (!$correction && !$this->inPeriod($id)) $earlier = true;
-        }
-        foreach ($notes as $id) {
-            // Dobropis z dřívějšího období opravil tehdejší zápis faktury a do letošního fondu ho dát nejde. Není-li takový
-            // zápis, opravuje dobropis letošní náklad a faktura zůstává zablokovaná.
-            if ($earlier && !$this->inPeriod($id)) continue;
             $costs = $this->costLines([$id]);
-            foreach ($costs as $cost) if ($this->valid($cost, $until)) $required[] = $cost;
-            if (!isset($this->reverses[$id]) && !isset($this->mirrors[$id]) && count($this->chain($id, null, $until)) % 2 === 0) {
-                $unpooled[$this->noteOf[$id]] = ($unpooled[$this->noteOf[$id]] ?? true) && $costs === [];
-            }
+            // Dobropis z dřívějšího období do letošního fondu dát nejde, do celkového stropu se ale počítá.
+            if ($this->inPeriod($id)) foreach ($costs as $cost) if ($this->valid($cost, $until)) $required[] = $cost;
+            // Na náklady mohl dobropis přejít i přeúčtováním dvojice, rozhodují proto všechny jeho zápisy.
+            if ($costs !== []) $costed[$noteId] = true;
+            if (!$correction && count($this->chain($id, null, $until)) % 2 === 0) $posted[$noteId] = true;
         }
         $note = $this->corrected($lineId) === null && isset($this->noteOf[$entry['id']]);
         $kind = $this->kinds[$entry['source_id'] ?? 0] ?? null;
@@ -129,42 +127,72 @@ final class CostCorrections
             'blocked' => match (true) {
                 $entry['source_type'] === 'purchase_invoice' && $entry['source_id'] !== null && !$note && !in_array($kind, ['invoice', 'receipt'], true)
                     => $kind === 'credit_note' ? self::BLOCKED_UNLINKED : self::BLOCKED_DOCUMENT,
-                in_array(true, $unpooled, true) => self::BLOCKED_WITHOUT_COST,
+                array_diff_key($posted, $costed) !== [] => self::BLOCKED_WITHOUT_COST,
                 default => null,
             },
             'reversed' => count($chain) % 2 === 1,
             'required' => array_values(array_unique($required)),
             'original' => $note ? $this->costLines($original) : null,
+            'restored' => $line['cost_cents'] > 0 && $this->corrected($lineId) !== null && $this->inPeriod($this->root($lineId)),
             'group' => $corrected ? $group : null,
         ];
     }
 
     /**
-     * Strop skupiny: součet jejích nákladových řádků v období po opravách, přímé krytí ve vlastních zápisech a kladné řádky,
-     * jejichž krytí se do stropu počítá. Letošní opravy zápisů z dřívějšího období (storno, storno storna) se sčítají zvlášť
-     * a strop nesnižují: opravují náklad onoho roku a nový zápis téže faktury v tomto období by jinak financovat nešel.
+     * Stropy čerpání skupiny; platit musí oba.
      *
-     * @return array{net_cents:int,direct_cents:int,costs:list<int>}
+     * 1. Letošní: nákladové řádky období po opravách. Letošní opravy zápisů z dřívějšího období (storno, storno storna) se
+     *    sčítají zvlášť a strop nesnižují: opravují náklad onoho roku a nový zápis téže faktury by jinak financovat nešel.
+     * 2. Celkový: co z faktury nebo zápisu zbývá ke konci období ze všech let, takže nový zápis nejde financovat výš, než
+     *    kolik faktura po dřívějším dobropisu stojí. Počítá se i dřívější čerpání na řádky, které stále platí; čerpání
+     *    na řádek mezitím stornovaný uvolní storno v roce, ve kterém je zaúčtované.
+     *
+     * Řádky převzaté společnou alokací se nepočítají, jejich částku nesou cílové řádky a financují se samostatně.
+     *
+     * @return list<array{net_cents:int,direct_cents:int,costs:list<int>}> čistý náklad, přímé krytí ve vlastních zápisech
+     *     a kladné řádky, jejichž krytí se do stropu počítá
      */
-    public function group(string $group): array
+    public function limits(string $group): array
     {
         $net = $direct = ['current' => 0, 'earlier' => 0];
-        $costs = [];
+        $total = $totalDirect = 0;
+        $costs = $carried = [];
         foreach ($this->groups[$group] as $entry) {
-            if (!$this->inPeriod($entry)) continue;
+            if ($this->entries[$entry]['entry_date'] > $this->period['ends_on']) continue;
+            $current = $this->inPeriod($entry);
             foreach ($this->linesOf[$entry] ?? [] as $id) {
+                if (isset($this->allocated[$id])) continue;
                 $line = $this->lines[$id];
-                $year = $this->inPeriod($this->root($id)) ? 'current' : 'earlier';
+                $year = $current && $this->inPeriod($this->root($id)) ? 'current' : 'earlier';
                 if (self::cost($line)) {
-                    $net[$year] += $line['cost_cents'];
-                    if ($line['cost_cents'] > 0) $costs[] = $id;
+                    $total += $line['cost_cents'];
+                    if ($current) $net[$year] += $line['cost_cents'];
+                    if ($line['cost_cents'] <= 0) continue;
+                    if ($current) $costs[] = $id;
+                    elseif (count($this->chain($entry, $line['pair_no'], $this->period['ends_on'])) % 2 === 0) $carried[] = $id;
                 } elseif (NativeCostCoverage::isCoverageAccount($line['account_code'])) {
-                    $direct[$year] -= $line['cost_cents'];
+                    $totalDirect -= $line['cost_cents'];
+                    if ($current) $direct[$year] -= $line['cost_cents'];
                 }
             }
         }
-        return ['net_cents' => max(0, $net['current'] + max(0, $net['earlier'])),
-            'direct_cents' => max(0, $direct['current'] + max(0, $direct['earlier'])), 'costs' => $costs];
+        return [
+            ['net_cents' => max(0, $net['current'] + max(0, $net['earlier'])),
+                'direct_cents' => max(0, $direct['current'] + max(0, $direct['earlier'])), 'costs' => $costs],
+            ['net_cents' => max(0, $total), 'direct_cents' => max(0, $totalDirect), 'costs' => [...$costs, ...$carried]],
+        ];
+    }
+
+    /** Řádek patří posuzovanému období. */
+    public function current(int $line): bool
+    {
+        return $this->inPeriod($this->lines[$line]['entry_id']);
+    }
+
+    /** Částku řádku převzaly cíle společné alokace, v podkladech J6 řádek není. */
+    public function allocated(int $line): bool
+    {
+        return isset($this->allocated[$line]);
     }
 
     /**
@@ -300,6 +328,7 @@ final class CostCorrections
         }
         $this->assignGroups();
         $this->loadLines();
+        $this->loadAllocated();
     }
 
     /** Načte zápisy se všemi jejich storny a opravami oběma směry. @param list<int> $ids */
@@ -402,7 +431,7 @@ final class CostCorrections
             $document = $owner !== null && $owner['type'] === 'purchase_invoice' ? $owner['id'] : null;
             if ($document !== null && isset($this->roots[$document])) {
                 $group = 'purchase:' . $this->roots[$document];
-                if ($this->kinds[$document] === 'credit_note') $this->noteOf[$id] = $document;
+                if (($this->kinds[$document] ?? null) === 'credit_note') $this->noteOf[$id] = $document;
             } else {
                 $group = 'entry:' . $this->origin($id);
             }
@@ -433,6 +462,19 @@ final class CostCorrections
                     'account_code' => $row['account_code'], 'cost_cents' => JournalLineAmount::signedCents($row) * ($row['side'] === 'debit' ? 1 : -1)];
                 $this->linesOf[(int) $row['entry_id']][] = $id;
             }
+        }
+    }
+
+    /**
+     * Zdrojové řádky společných alokací platných ke konci období. Zrušení alokace nárok zdroje maže a jde provést jen
+     * v období alokace ({@see \MyInvoice\Service\Accounting\Allocation\JointAllocationSourceEligibility::assertCancelPeriod()}).
+     */
+    private function loadAllocated(): void
+    {
+        foreach (array_chunk(array_keys($this->lines), self::BATCH) as $chunk) {
+            foreach ($this->column('SELECT sc.line_id FROM joint_allocation_source_claims sc
+                JOIN joint_allocation_batches b ON b.supplier_id=sc.supplier_id AND b.id=sc.batch_id
+                WHERE sc.supplier_id=? AND sc.line_id IN (' . self::marks($chunk) . ') AND b.journal_entry_id IS NOT NULL AND b.target_date<=?', [...$chunk, $this->period['ends_on']]) as $id) $this->allocated[$id] = true;
         }
     }
 
