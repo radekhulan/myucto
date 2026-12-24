@@ -607,6 +607,17 @@ describe('rozepsané formuláře vedle sebe a výpadky', () => {
     discard.mockClear(); await w.get('[data-field=period]').setValue('2026'); await flushPromises()
     expect(discard).not.toHaveBeenCalled()
   })
+  it.each([
+    ['odmítnutém výpočtu', { response: { status: 409, data: { error: { message: 'Synthetic rejection' } } } }, 'Synthetic rejection', []],
+    ['výpadku výpočtu', new Error('x'), 'nonprofitDppo.error', ['nonprofitDppo.checkAgain']],
+  ] as const)('rozepsaná akceptace po %s zůstane vidět, ale uložit nejde', async (_name, failure, reason, main) => {
+    await openAccept()
+    api.native.mockRejectedValueOnce(failure); await check(ready())
+    expect(value('acceptance-reason')).toBe('Synthetic')
+    expect(button('nonprofitDppo.acceptance.accept', card('filing'))!.attributes('disabled')).toBeDefined()
+    expect(card('filing').get('[data-test=action-disabled-reason]').text()).toBe(reason)
+    expect(filled()).toEqual(main)
+  })
   it('rozepsaná akceptace zůstane vidět i bez platné kontroly, uložit nejde a hlavní je ověření', async () => {
     await openAccept()
     api.readiness.mockRejectedValueOnce(new Error('x')); await click('nonprofitDppo.checkAgain')

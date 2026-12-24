@@ -37,7 +37,7 @@ const acceptanceActions = computed<ActionItem[]>(() => {
  ]
 })
 const formActions = computed<ActionItem[]>(() => [
- { key: 'accept-calculation', label: t('nonprofitDppo.acceptance.accept'), icon: 'check', variant: 'success', tier: props.nextStep === 'acceptForm' ? 'primary' : 'secondary', show: props.open === 'accept', disabled: props.locked || !ready.value || !form.value.confirmed || !form.value.reference.trim() || !form.value.reason.trim(), disabledReason: ready.value ? undefined : t('nonprofitDppo.acceptance.notReady'), run: () => emit('change', 'accept') },
+ { key: 'accept-calculation', label: t('nonprofitDppo.acceptance.accept'), icon: 'check', variant: 'success', tier: props.nextStep === 'acceptForm' ? 'primary' : 'secondary', show: props.open === 'accept', disabled: props.locked || !ready.value || Boolean(props.nativeReason) || !form.value.confirmed || !form.value.reference.trim() || !form.value.reason.trim(), disabledReason: !ready.value ? t('nonprofitDppo.acceptance.notReady') : props.nativeReason || undefined, run: () => emit('change', 'accept') },
  { key: 'revoke-calculation', label: t('nonprofitDppo.acceptance.revoke'), icon: 'uturn', variant: 'warning', tier: props.nextStep === 'revokeForm' ? 'primary' : 'secondary', show: props.open === 'revoke', disabled: props.locked || !form.value.confirmed || !form.value.reason.trim(), run: () => emit('change', 'revoke') },
  { key: 'cancel-acceptance', label: t('common.cancel'), icon: 'x', variant: 'neutral', tier: 'secondary', disabled: props.locked, run: () => emit('open', null) },
 ])

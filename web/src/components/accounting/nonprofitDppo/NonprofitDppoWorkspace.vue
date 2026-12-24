@@ -322,7 +322,7 @@ async function confirm() {
 }
 async function changeAcceptance(operation: 'accept' | 'revoke') {
  const state = acceptance.value, form = acceptanceForm
- if (!state?.can_change || locked.value || !form.confirmed || !form.reason.trim() || (operation === 'accept' && (!form.reference.trim() || !legal.value || !calculationReady(legal.value.capabilities)))) return
+ if (!state?.can_change || locked.value || !form.confirmed || !form.reason.trim() || (operation === 'accept' && (!form.reference.trim() || !canSubmitAcceptance.value))) return
  const supplier = props.supplier, ticket = ++generation; busy.value = true; error.value = ''; notice.value = ''
  try {
   const next = await api.changeAcceptance(supplier, operation, { form_code: state.binding?.form_code, confirmed: form.confirmed, verification_reference: form.reference.trim(),
@@ -394,12 +394,16 @@ const nativeResult = computed<NativeResult>(() => {
 const activeForm = computed(() => openedForm.value === 'accept' ? (legal.value && acceptance.value && !acceptance.value.accepted && acceptance.value.can_change ? 'accept' : null)
  : openedForm.value === 'revoke' ? (acceptance.value?.accepted && acceptance.value.can_change ? 'revoke' : null)
  : openedForm.value === 'profile' && legal.value?.latest && props.canManage && !periodLocked(legal.value.period) ? 'profile' : null)
+/** Proč po ověření není k dispozici výpočet přiznání; kartu Snížení i Přiznání vysvětluje stejně. */
+const nativeReason = computed(() => nativeFailure.value?.message ?? (nativeResult.value === 'mismatch' ? t('nonprofitDppo.reductionState.mismatch') : ''))
+/** Akceptovat jde jen ověřený výpočet, který se podařilo načíst; rozepsaný formulář jinak zůstane vidět bez možnosti uložit. */
+const canSubmitAcceptance = computed(() => Boolean(legal.value && calculationReady(legal.value.capabilities) && !nativeReason.value))
 const nextStep = computed(() => {
  const caps = legal.value?.capabilities, finalize = caps?.operations?.finalize
  return nonprofitDppoNextStep({
   loading: !legal.value && !periodsFailed.value && !profileFailed.value && (busy.value || !periodsLoaded.value),
   uncertain: uncertain.value || reductionState.value.uncertain, loadFailed: periodsFailed.value || profileFailed.value, hasPeriods: periods.value.length > 0, periodSelected: Boolean(legal.value),
-  reviewOpen: Boolean(pending.value), form: activeForm.value === 'accept' && !(caps && calculationReady(caps)) ? null : activeForm.value, supported: supported.value, hasProfile: Boolean(legal.value?.latest), periodLocked: Boolean(legal.value && periodLocked(legal.value.period)),
+  reviewOpen: Boolean(pending.value), form: activeForm.value === 'accept' && !canSubmitAcceptance.value ? null : activeForm.value, supported: supported.value, hasProfile: Boolean(legal.value?.latest), periodLocked: Boolean(legal.value && periodLocked(legal.value.period)),
   readinessChecked: caps?.readiness_checked === true || Boolean(caps && calculationReady(caps)), calculationReady: Boolean(caps && calculationReady(caps)),
   failedStep: caps?.readiness_steps?.find(step => step.status === 'failed') ?? null, native: nativeResult.value,
   finalizeBlock: finalize && !finalize.allowed ? finalize.code ?? '' : null, accepted: acceptance.value ? acceptance.value.accepted : caps?.calculation_accepted !== false, filingReady: filingReady.value,
@@ -424,8 +428,6 @@ const actions = computed<ActionItem[]>(() => {
  return [...(main ? [{ ...main, tier: 'primary' as const, disabled: locked.value }] : []), refreshAction,
   { key: 'assessment', label: t('nonprofitDppo.assessment'), icon: 'clipboardCheck', variant: 'neutral', tier: 'secondary', show: Boolean(legal.value) && step !== 'assessment', disabled: locked.value, to: assessment }]
 })
-/** Proč po ověření není k dispozici výpočet přiznání; kartu Snížení i Přiznání vysvětluje stejně. */
-const nativeReason = computed(() => nativeFailure.value?.message ?? (nativeResult.value === 'mismatch' ? t('nonprofitDppo.reductionState.mismatch') : ''))
 /** Proč snížení zatím nejde zadat; výpočet, který k němu patří, se nenačetl. */
 const reductionBlock = computed(() => {
  const caps = legal.value?.capabilities
