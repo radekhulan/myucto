@@ -21,7 +21,7 @@ relaci, případně API token s [Plným zápisem](103_API.md#103973-plny-zapis-t
 
 ## 117.3 Skutečné použití
 
-Přes **Posoudit daň a použití zdroje** otevřete daňové posouzení vybraného období. Vazbou financování spojte zdroj s konkrétním kladným nákladem a doložte použitou částku. Posouzení kontroluje čistý zdroj po opravách, předchozí použití i čistou nákladovou částku.
+Přes **Posoudit daň a použití zdroje** otevřete daňové posouzení vybraného období. Vazbou financování spojte zdroj s konkrétním kladným nákladem a doložte použitou částku. Posouzení kontroluje čistý zdroj po opravách, předchozí použití i čistou nákladovou částku. Náklad s dobropisem nebo stornem spojte s jeho opravou ve fondu nákladů, postup je v [§ 72.13](72_Uzaverka.md#7213-danove-posouzeni-cinnosti-v-ramci-504).
 
 U evidovaného účelového zdroje se navíc kontroluje jeho rozpočet, datum nákladu, druh činnosti a účet. Rozpočet je společný pro všechna účetní období. Způsob vyloučení financované daňově uznatelné části nákladu vychází ze stejného potvrzeného posouzení.
 

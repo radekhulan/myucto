@@ -47703,6 +47703,7 @@
     "previewWarnings": {
       "interest_tax_in_base": "Account {account}: a separate row of interest or withheld tax is subject to final withholding, but negative rows ({count}, {amount} in total) stayed in the tax base. If the withheld tax is among them, it wrongly reduces the base: assess the interest and the tax under the same title and the same taxation method. Leave a reversal of other revenue unchanged.",
       "interest_gross_in_base": "Account {account}: the withheld tax (rows: {count}, {amount} in total) is subject to final withholding, but no interest in the period is. If the interest stayed in the tax base, it would be taxed twice: assess it under the same title and taxation method as the tax. A reversal of last year's interest is fine.",
+      "funding_later_correction": "Account {account}: a funded cost has a credit note or a reversal posted after the end of this period (rows: {count}, {amount} in total). This assessment does not change. The correction belongs to the assessment and tax return of the period in which it is posted.",
       "more": "More such rows: {count}. You will find them all in the source rows of account {account}."
     },
     "previewKinds": {

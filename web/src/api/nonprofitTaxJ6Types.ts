@@ -374,9 +374,9 @@ export interface J6SourceGroupCheck {
   /** Doklad, datum a protistrana odmítnutých řádků (`errors[].source_id`) a řádků `opposite_sign`; prázdná mapa přichází jako pole. */
   lines?: Record<string, J6LineContext> | []
 }
-/** Upozornění náhledu (J6InterestMismatch): úrok a sražená daň na jednom účtu posouzené rozdílně. Neblokuje; `rows` je nejvýš 20 řádků z `count`. */
+/** Upozornění náhledu: úrok a sražená daň na jednom účtu posouzené rozdílně (J6InterestMismatch), dobropis nebo storno financovaného nákladu z pozdějšího období (`funding_later_correction`). Neblokuje; `rows` je nejvýš 20 řádků z `count`. */
 export interface J6PreviewWarning {
-  code: 'interest_tax_in_base' | 'interest_gross_in_base'
+  code: 'interest_tax_in_base' | 'interest_gross_in_base' | 'funding_later_correction'
   account_code: string
   count: number
   amount_cents: number

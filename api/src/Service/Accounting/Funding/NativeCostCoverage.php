@@ -20,17 +20,31 @@ final class NativeCostCoverage
     public function forCost(int $supplier,int $line,bool $lock=true):array
     {
         return $this->periods($supplier,$lock,function()use($supplier,$line,$lock):array{
-            $native=$this->native($supplier,$line,$lock);$selected=null;$expenses=[];$direct=0;
-            foreach($native['lines']as$row){
-                if($row['id']===$line)$selected=$row;
-                if(str_starts_with($row['account_code'],'5'))$expenses[]=$row;
-                if(self::isCoverageAccount($row['account_code']))$direct+=JournalLineAmount::signedCents($row)*($row['side']==='credit'?1:-1);
-            }
-            if($selected===null||!str_starts_with($selected['account_code'],'5')||str_starts_with($selected['account_code'],'59')||$selected['side']!=='debit'||JournalLineAmount::signedCents($selected)<=0||in_array($native['entry']['source_type'],self::EXCLUDED_INCOME_SOURCES,true))self::reject('Náklad není způsobilý pro doložení přímého krytí.');
-            if($direct>0&&count($expenses)!==1)self::reject('Přímé krytí více nákladových řádků vyžaduje samostatné doložené rozdělení.');
+            $native=$this->native($supplier,$line,$lock);$covered=self::direct($native,$line);
             $credits=$this->creditNotes($supplier,$native['entry'],$lock);
-            return ['covered_cents'=>min(max($direct,0),JournalLineAmount::signedCents($selected)),'ledger'=>$native,'eligible'=>$credits===[],'review_reasons'=>$credits===[]?[]:['native_purchase_credit_note'],'credit_notes'=>$credits];
+            return ['covered_cents'=>$covered,'ledger'=>$native,'eligible'=>$credits===[],'review_reasons'=>$credits===[]?[]:['native_purchase_credit_note'],'credit_notes'=>$credits];
         });
+    }
+    /**
+     * Přímé krytí nákladu pro J6, které opravy nákladu posuzuje samo podle období ({@see CostCorrections}). Náklad stornovaný
+     * v období (`$reversed`) přímé krytí nemá, zrušilo ho totéž storno. Ostatní moduly volají {@see forCost()}.
+     */
+    public function periodCovered(int $supplier,int $line,bool $reversed):int
+    {
+        return $this->periods($supplier,true,fn():array=>[self::direct($this->ledger($supplier,$line),$line,$reversed)])[0];
+    }
+    private static function direct(array $native,int $line,bool $reversed=false):int
+    {
+        $selected=null;$expenses=[];$direct=0;
+        foreach($native['lines']as$row){
+            if($row['id']===$line)$selected=$row;
+            if(str_starts_with($row['account_code'],'5'))$expenses[]=$row;
+            if(self::isCoverageAccount($row['account_code']))$direct+=JournalLineAmount::signedCents($row)*($row['side']==='credit'?1:-1);
+        }
+        if($selected===null||!str_starts_with($selected['account_code'],'5')||str_starts_with($selected['account_code'],'59')||$selected['side']!=='debit'||JournalLineAmount::signedCents($selected)<=0||in_array($native['entry']['source_type'],self::EXCLUDED_INCOME_SOURCES,true))self::reject('Náklad není způsobilý pro doložení přímého krytí.');
+        if($reversed)return 0;
+        if($direct>0&&count($expenses)!==1)self::reject('Přímé krytí více nákladových řádků vyžaduje samostatné doložené rozdělení.');
+        return min(max($direct,0),JournalLineAmount::signedCents($selected));
     }
     public function financingCost(int $supplier,int $line,bool $lock=true):array
     {
@@ -85,8 +99,12 @@ final class NativeCostCoverage
     }
     private function native(int $supplier,int $line,bool $lock=true):array
     {
+        $native=$this->ledger($supplier,$line,$lock);if($native['entry']['reversed_by']!==null)self::reject('Zdrojový účetní řádek byl stornován.');return $native;
+    }
+    private function ledger(int $supplier,int $line,bool $lock=true):array
+    {
         $q=$this->db->pdo()->prepare('SELECT entry_id FROM journal_entry_lines WHERE supplier_id=? AND id=?'.($lock?' FOR UPDATE':''));$q->execute([$supplier,$line]);$entry=$q->fetchColumn();if($entry===false)self::reject('Zdrojový účetní řádek nebyl nalezen.');
-        $native=$this->proof($supplier,(int)$entry,$lock);if($native['entry']['reversed_by']!==null)self::reject('Zdrojový účetní řádek byl stornován.');return $native;
+        return $this->proof($supplier,(int)$entry,$lock);
     }
     /** Zamykací čtení běží pod zámkem období firmy, přehled čte snímek bez zámků. */
     private function periods(int $supplier,bool $lock,callable $work):array

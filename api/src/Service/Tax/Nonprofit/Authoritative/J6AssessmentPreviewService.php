@@ -7,6 +7,7 @@ namespace MyInvoice\Service\Tax\Nonprofit\Authoritative;
 use MyInvoice\Repository\NonprofitTaxDraftRepository;
 use MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard;
 use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
+use MyInvoice\Service\Tax\Nonprofit\J6FundingCapacity;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 
 final readonly class J6AssessmentPreviewService
@@ -19,6 +20,7 @@ final readonly class J6AssessmentPreviewService
         private J6PreviewCache $cache,
         private J6LegalProfileMatch $legalProfiles,
         private J6DraftGate $gate,
+        private J6FundingCapacity $funding,
     ) {}
 
     public function prepare(J6DraftContext $context): J6CalculationReceipt
@@ -32,8 +34,10 @@ final readonly class J6AssessmentPreviewService
             // Koncept podle dřívějších pravidel v období, které nejnovější pravidla čtou jinak, odmítne stejnou chybou jako příznak (rulesChangedError).
             $rules = $this->sources->draftRules($draft, true);
             try {
-                return $this->calculator->calculate($this->sources->create($context->supplierId, $context->periodId, true, $rules),
-                    new DraftJ6DecisionProvider($this->drafts, $context), $this->cache->createSink($identity));
+                $sink = $this->cache->createSink($identity);
+                $receipt = $this->calculator->calculate($this->sources->create($context->supplierId, $context->periodId, true, $rules),
+                    new DraftJ6DecisionProvider($this->drafts, $context), $sink);
+                return $receipt->withWarnings($this->funding->laterCorrections($context->supplierId, $context->periodId, $sink->fundedCosts()));
             } catch (NonprofitTaxAssessmentException $error) {
                 // Revizi a otisk konceptu ověřila brána; nesoulad otisku při výpočtu = změněné podklady.
                 if ($error->errorCode === 'nonprofit_tax_draft_changed') throw J6DraftAvailability::staleSources();
