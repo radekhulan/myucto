@@ -54,22 +54,30 @@ function progressChanged(state: J6WorkspaceProgress | null) {
 async function loadExtras() {
   const ticket = ++extrasTicket
   const supplierNow = supplierId.value
-  legal.value = acceptance.value = null
+  // Načtený profil platí, dokud nepřijde nový: bez něj by uzavřené období čtenáře na chvíli vypadalo jako otevřené.
+  acceptance.value = null
+  let profileRead = false
   try {
     const profile = await nonprofitDppoApi.profile(supplierNow, periodId.value)
     if (ticket !== extrasTicket) return
     legal.value = profile
+    profileRead = true
     // Akceptace se vede zvlášť pro každý formulář: bez kódu by server vrátil akceptaci staršího.
     const form = nonprofitDppoReturnBlock(profile.capabilities) ? null : profile.capabilities.form_manifest?.form_code
     if (!form) return
     const accepted = await nonprofitDppoApi.acceptance(supplierNow, form)
     if (ticket === extrasTicket) acceptance.value = accepted
-  } catch { /* Nenačtený údaj zůstává null, tedy neověřený; co se načetlo, platí dál. */ }
+  } catch {
+    // Nenačtený údaj je null, tedy neověřený. Výpadek samotné akceptace nesmí zahodit právě načtený profil.
+    if (ticket === extrasTicket && !profileRead) legal.value = null
+  }
 }
 const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null>(() => {
   const state = progress.value
   if (!state) return null
   const profile = legal.value
+  // Kdo nemá koncept, pozná uzavřené období jen z profilu. Bez něj by box nabízel, co server odmítne.
+  if (!canManage.value && !profile) return null
   return {
     page: 'assessment',
     canManage: canManage.value,

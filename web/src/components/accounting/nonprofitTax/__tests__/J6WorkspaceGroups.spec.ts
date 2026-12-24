@@ -1,3 +1,4 @@
+import { useToast } from '@/composables/useToast'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import J6AssessmentWorkspace from '../J6AssessmentWorkspace.vue'
@@ -308,6 +309,8 @@ describe('J6 workspace progress', () => {
     api.periodSummary.mockClear()
     await (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep('findings')
     expect(api.periodSummary).not.toHaveBeenCalled()
+    // Klik nesmí zůstat bez odezvy.
+    expect(useToast().toasts.value.map(item => item.text)).toContain('nonprofitTaxJ6.refreshAfterGroup')
     stub.vm.$emit('open', false)
     await flushPromises()
     expect(api.periodSummary).toHaveBeenCalledTimes(1)

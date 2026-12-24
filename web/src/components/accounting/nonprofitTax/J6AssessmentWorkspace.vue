@@ -143,6 +143,10 @@ function overviewAfterGroup() {
   if (sameContext() && stale.value) { overviewPending = false; return }
   void requestOverview()
 }
+/** Proč teď přehled nejde načíst znovu; stejný důvod ukáže lišta i box Postup. */
+function refreshBlock(): string | undefined {
+  return busy.value || childWriting.value || groupRunning.value ? t('nonprofitTaxJ6.refreshAfterWrite') : groupOpen.value ? t('nonprofitTaxJ6.refreshAfterGroup') : undefined
+}
 /** Nové načtení odpojí panely i editor, proto počká na konec zápisu a na zavření panelu skupiny. */
 function requestOverview() {
   if (groupRunning.value || childWriting.value || (groupOpen.value && sameContext())) { overviewPending = true; return }
@@ -1110,7 +1114,7 @@ const actions = computed<ActionItem[]>(() => [
   // Zastaralá plocha úpravy nepustí: jediný další krok je nové načtení.
   { key: 'refresh', label: t('nonprofitTaxJ6.reload'), icon: 'cycle', tier: stale.value ? 'primary' : 'secondary', ...(stale.value ? { variant: 'primary' as const } : {}),
     disabled: busy.value || childWriting.value || groupRunning.value || groupOpen.value,
-    disabledReason: busy.value || childWriting.value || groupRunning.value ? t('nonprofitTaxJ6.refreshAfterWrite') : groupOpen.value ? t('nonprofitTaxJ6.refreshAfterGroup') : undefined, run: () => { void requestOverview() } },
+    disabledReason: refreshBlock(), run: () => { void requestOverview() } },
 ])
 
 const groups = useJ6SourceGroups(() => ({ supplierId: props.supplierId, periodId: props.periodId, draft: draft.value }))
@@ -1185,7 +1189,11 @@ async function goToStep(action: NonprofitTaxStepAction) {
   if (action === 'count') return groups.ensureAll()
   if (action === 'findings') {
     // Zjištění našla až kontrola aktuálnosti: načtený přehled o nich ještě neví.
-    if (!current.value?.finding_count) await requestOverview()
+    if (!current.value?.finding_count) {
+      const reason = refreshBlock()
+      await requestOverview()
+      if (overviewPending && reason) toast.info(reason)
+    }
     return current.value?.finding_count ? showFindingRows() : undefined
   }
   if (action === 'proposals') return resolveGroupBlock('proposals')

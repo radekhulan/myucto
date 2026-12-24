@@ -752,6 +752,11 @@ describe('stav akceptace a úspor po každé cestě', () => {
     expect(w.get('[role=alert]').text()).toBe('Synthetic conflict')
     expect(status().readiness.checked).toBe(false)
   })
+  it('období bez pravidel pošle stavu stránky důvod serveru', async () => {
+    const blocked = { allowed: false, code: 'nonprofit_dppo_ruleset_not_supported', message: 'Synthetic year' }
+    api.profile.mockImplementation((_s: number, id: number) => Promise.resolve(overview(period(id), profile, { operations: { compute: blocked, finalize: blocked, export_xml: blocked, submit: blocked } }))); await open()
+    expect(status().returnBlock).toEqual({ code: 'nonprofit_dppo_ruleset_not_supported', message: 'Synthetic year' })
+  })
   it('období bez formuláře po odvolání s výpadkem dál nevyzývá k akceptaci', async () => {
     const blocked = { allowed: false, code: 'nonprofit_dppo_form_period_not_supported', message: 'Synthetic period' }
     api.acceptance.mockResolvedValue(acceptance({ accepted: true })); await open(); await check(ready({ operations: operations(blocked), preparation_findings: [] }))

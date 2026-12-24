@@ -550,6 +550,25 @@ describe('Nonprofit tax assessment progress box', () => {
     wrapper.unmount()
   })
 
+  it('shows a role without the draft no steps until it knows whether the period is open', async () => {
+    mocks.can.mockImplementation((permission: string, level?: string) => permission === 'accounting' || level !== 'write')
+    let send!: (value: unknown) => void
+    mocks.readerProfile.mockReturnValue(new Promise(resolve => { send = resolve }))
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.find('[data-test="nonprofit-tax-progress"]').exists()).toBe(false)
+    send({ period: { id: 7, status: 'closed' }, latest: { id: 1 }, capabilities: { form_manifest: { form_code: 'dppdp9' } } })
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="nonprofit-tax-progress"] [data-status="todo"]')).toHaveLength(0)
+    expect(step(wrapper, 'draft').attributes('data-status')).toBe('unavailable')
+    wrapper.unmount()
+    mocks.readerProfile.mockRejectedValue(new Error('offline'))
+    const failed = render()
+    await flushPromises()
+    expect(failed.find('[data-test="nonprofit-tax-progress"]').exists()).toBe(false)
+    failed.unmount()
+  })
+
   it('asks for the acceptance of the form of this period, not of another year', async () => {
     mocks.acceptance.mockImplementation((_supplier: number, form?: string) => Promise.resolve({ accepted: form !== 'dppd10', stale: false, can_change: true }))
     const profile = { period: { id: 7, status: 'open' }, latest: { id: 1 }, capabilities: { form_manifest: { form_code: 'dppd10' } } }
