@@ -17,7 +17,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('cs'), t: (key: strin
   te: (key: string) => /assessment_stale|sources_incomplete|mixed_framework|fund_rules_outdated/.test(key) }) }))
 
 const base: Omit<NonprofitTaxProgressState, 'verification'> = { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, locked: false,
-  profile: 'confirmed', findings: 0, draft: 'none', groups: { state: 'none' }, preview: false,
+  profile: 'confirmed', profileRevision: 31, formUnsupported: false, findings: 0, draft: 'none', groups: { state: 'none' }, preview: false,
   assessment: { revision: 2, status: 'confirmed', conversionRequired: false, sameSources: true }, acceptance: null, filing: null }
 function render(state: Partial<typeof base> = {}) {
   return mount(NonprofitTaxProgress, { props: { periodId: 7, state: { ...base, ...state }, signature: 'a' },
@@ -71,6 +71,23 @@ describe('NonprofitTaxProgress', () => {
     expect(w.get('[data-test="progress-error"]').text()).toBe('offline')
     expect(row(w, 'assessment').text()).not.toContain('assessment.verified')
     expect(w.get('[data-action="verify"]').text()).toBe('nonprofitTaxProgress.actions.retry')
+  })
+
+  it('treats an unfinished check as a failure and a missing one as not required', async () => {
+    const w = render()
+    await verify(w, { reason: 'check_failed' })
+    expect(w.get('[data-test="progress-error"]').text()).toBe('nonprofitTaxProgress.checkFailed')
+    expect(row(w, 'assessment').text()).not.toContain('assessment.verified')
+    mocks.checkFindings.mockRejectedValueOnce({ response: { status: 404 } })
+    await w.get('[data-action="verify"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-test="progress-banner"]').text()).toBe('nonprofitTaxProgress.notRequired')
+  })
+
+  it('tells the DPPO page which profile the server refused', () => {
+    const link = (state: Partial<typeof base>) => JSON.parse(row(render(state), 'profile').get('a').attributes('data-to')!).query
+    expect(link({ profile: 'unavailable' })).toEqual({ period: '7', rejected_profile: '31' })
+    expect(link({ profile: 'missing', profileRevision: null })).toEqual({ period: '7' })
   })
 
   it('ignores a check that ends after the state has changed', async () => {

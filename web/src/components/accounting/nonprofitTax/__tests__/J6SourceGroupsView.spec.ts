@@ -210,6 +210,17 @@ describe('J6SourceGroups', () => {
     expect(all(wrapper, 'group-row')[0]!.find('[data-test="group-state"]').text()).toBe('nonprofitTaxJ6.groups.states.decided')
   })
 
+  it('releases the postponed summary when it goes away during a group write', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await all(wrapper, 'group-row')[0]!.find('[data-test="group-decide"]').trigger('click')
+    wrapper.findComponent({ name: 'PanelStub' }).vm.$emit('running', true)
+    await wrapper.setProps({ reloadToken: 1 } as never)
+    const before = mocks.sourceGroups.mock.calls.length
+    wrapper.unmount()
+    expect(mocks.sourceGroups.mock.calls.length).toBe(before + 1)
+  })
+
   it('says how many rows are left for a row-by-row decision after the template is written', async () => {
     const wrapper = render()
     await flushPromises()

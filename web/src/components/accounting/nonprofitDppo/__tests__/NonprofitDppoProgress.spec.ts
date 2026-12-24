@@ -1,11 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h, KeepAlive, ref } from 'vue'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { NonprofitDppoStatus } from '../nonprofitDppoStatus'
 import View from '@/views/NonprofitDppoView.vue'
 
-const mocks = vi.hoisted(() => ({ history: vi.fn(), focusCard: vi.fn(), can: vi.fn() }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: vi.fn() }) }))
+const mocks = vi.hoisted(() => ({ query: {} as Record<string, string>, history: vi.fn(), focusCard: vi.fn(), can: vi.fn() }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: mocks.query }), useRouter: () => ({ replace: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: ref('cs'), t: (key: string) => key, te: () => false }) }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: { history: mocks.history } }))
 vi.mock('@/api/closing', () => ({ closingApi: {} }))
@@ -26,7 +26,7 @@ async function render(first: NonprofitDppoStatus) {
   await send(first)
   return { w, send, state: (key: string) => w.get(`[data-step="${key}"]`).attributes('data-status') }
 }
-beforeEach(() => { vi.resetAllMocks(); mocks.can.mockReturnValue(true) })
+beforeEach(() => { vi.resetAllMocks(); mocks.query = {}; mocks.can.mockReturnValue(true) })
 
 it('reads only the head of the history, again after a reload or a readiness check', async () => {
   mocks.history.mockResolvedValue(head('confirmed'))
@@ -77,10 +77,39 @@ it('returns to the assessment when the readiness check finds changed sources, ne
   expect(state('return')).toBe('unavailable')
 })
 
-it('leaves the steps unverified when their data cannot be read', async () => {
+it('leaves the steps unverified when their data cannot be read and offers no cards without the profile', async () => {
   mocks.history.mockRejectedValue(new Error('offline'))
-  const { state } = await render(status(7, { profile: null, profileError: true, acceptance: null, acceptanceError: true }))
-  expect([state('profile'), state('assessment'), state('acceptance'), state('return')]).toEqual(['unknown', 'unknown', 'unknown', 'unknown'])
+  const { w, send, state } = await render(status(7, { acceptance: null, acceptanceError: true }))
+  expect([state('assessment'), state('acceptance'), state('return')]).toEqual(['unknown', 'unknown', 'unknown'])
+  await send(status(7, { profile: null, profileError: true }))
+  expect(w.find('[data-test="nonprofit-tax-progress"]').exists()).toBe(false)
+})
+
+it('does not send a profile refused by the server back to the assessment', async () => {
+  mocks.history.mockResolvedValue(head(null))
+  mocks.query = { rejected_profile: '1' }
+  const { w, send, state } = await render(status(7))
+  expect([state('profile'), state('assessment')]).toEqual(['todo', 'waiting'])
+  await w.get('[data-step="profile"] button').trigger('click')
+  expect(mocks.focusCard).toHaveBeenCalledWith('profile')
+  // Nově potvrzený profil má jinou revizi, starý odkaz ho už nezpochybní.
+  await send(status(7, { profile: { id: 2 } as never }))
+  expect([state('profile'), state('assessment')]).toEqual(['done', 'todo'])
+  await send(status(7, { profile: { id: 2 } as never, readiness: { checked: true, calculationReady: false, steps: [{ step: 'legal_profile', status: 'failed', code: 'x', message: 'Profil neplatí.' } as never] } }))
+  expect(w.get('[data-step="profile"]').text()).toContain('Profil neplatí.')
+})
+
+it('reads the assessment again when the tab is shown again', async () => {
+  mocks.history.mockResolvedValue(head(null))
+  const shown = ref(true)
+  const w = mount(defineComponent({ setup: () => () => h(KeepAlive, () => shown.value ? h(View) : null) }), { global: { stubs: { RouterLink: true } } })
+  w.getComponent({ name: 'WorkspaceStub' }).vm.$emit('status', status(7))
+  await flushPromises()
+  shown.value = false
+  await flushPromises()
+  shown.value = true
+  await flushPromises()
+  expect(mocks.history).toHaveBeenCalledTimes(2)
 })
 
 it('leads incomplete sources to the rows and the acceptance to the readiness check first', async () => {

@@ -12,10 +12,11 @@ const mocks = vi.hoisted(() => ({
   patchFundingMembers: vi.fn(), preview: vi.fn(), previewPage: vi.fn(), confirm: vi.fn(), history: vi.fn(),
   assessment: vi.fn(), frozenSource: vi.fn(), frozenPage: vi.fn(), export: vi.fn(), can: vi.fn(),
   periodSummary: vi.fn(), currentDraft: vi.fn(), withdraw: vi.fn(), convert: vi.fn(), document: vi.fn(),
-  receiptCandidates: vi.fn(), sourceGroups: vi.fn(), acceptance: vi.fn(), readerProfile: vi.fn(), translations: {} as Record<string, string>,
+  receiptCandidates: vi.fn(), sourceGroups: vi.fn(), sourceFindings: vi.fn(), checkFindings: vi.fn(), acceptance: vi.fn(), readerProfile: vi.fn(), translations: {} as Record<string, string>,
 }))
 
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: mocks }))
+vi.mock('@/api/closing', async original => ({ ...(await original<object>()), closingApi: { checkFindings: mocks.checkFindings } }))
 vi.mock('@/api/nonprofitDppo', () => ({ nonprofitDppoApi: { acceptance: mocks.acceptance, profile: mocks.readerProfile } }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ params: { id: '7' }, query: {} }), useRouter: () => ({ replace: () => Promise.resolve() }) }))
 vi.mock('@/api/accounting', () => ({ accountingApi: { listAccounts: () => Promise.resolve([]) } }))
@@ -536,24 +537,43 @@ describe('Nonprofit tax assessment progress box', () => {
   it('shows a reader the period without asking for a draft or offering an action they may not do', async () => {
     mocks.can.mockImplementation((_permission: string, level?: string) => level !== 'write')
     mocks.acceptance.mockResolvedValue({ accepted: false, stale: false, can_change: false })
-    mocks.readerProfile.mockResolvedValue({ period: { id: 7, status: 'closed' }, latest: { id: 1 } })
+    mocks.readerProfile.mockResolvedValue({ period: { id: 7, status: 'closed' }, latest: { id: 1 }, capabilities: {} })
     const wrapper = render()
     await flushPromises()
     expect(mocks.currentDraft).not.toHaveBeenCalled()
     expect(mocks.sourceGroups).not.toHaveBeenCalled()
     expect(step(wrapper, 'profile').attributes('data-status')).toBe('done')
     expect(step(wrapper, 'draft').attributes('data-status')).toBe('unavailable')
-    expect(step(wrapper, 'acceptance').text()).toContain('nonprofitTaxProgress.who.admin')
+    expect(step(wrapper, 'acceptance').attributes('data-status')).toBe('unavailable')
     wrapper.unmount()
   })
 
+  it('asks for the acceptance of the form of this period, not of another year', async () => {
+    mocks.acceptance.mockImplementation((_supplier: number, form?: string) => Promise.resolve({ accepted: form !== 'dppd10', stale: false, can_change: true }))
+    const profile = { period: { id: 7, status: 'open' }, latest: { id: 1 }, capabilities: { form_manifest: { form_code: 'dppd10' } } }
+    mocks.readerProfile.mockResolvedValue(profile)
+    const wrapper = render()
+    await flushPromises()
+    expect(mocks.acceptance).toHaveBeenCalledWith(22, 'dppd10')
+    expect(step(wrapper, 'acceptance').attributes('data-status')).toBe('waiting')
+    wrapper.unmount()
+    mocks.readerProfile.mockResolvedValue({ ...profile, capabilities: { form_manifest: null, operations: { compute: { allowed: false, code: 'nonprofit_dppo_form_period_not_supported', message: null } } } })
+    const unsupported = render()
+    await flushPromises()
+    expect([step(unsupported, 'acceptance'), step(unsupported, 'return')].map(item => item.attributes('data-status'))).toEqual(['unavailable', 'unavailable'])
+    unsupported.unmount()
+  })
+
   it('leaves a step unverified when its data cannot be read', async () => {
+    mocks.readerProfile.mockResolvedValue({ period: { id: 7, status: 'open' }, latest: null, capabilities: {} })
     mocks.acceptance.mockRejectedValue(new Error('offline'))
     const wrapper = render()
     await flushPromises()
     expect(step(wrapper, 'acceptance').attributes('data-status')).toBe('unknown')
     expect(step(wrapper, 'return').attributes('data-status')).toBe('unknown')
-    expect(mocks.readerProfile).not.toHaveBeenCalled()
+    // Samo načtení stránky nic nekontroluje ani nepočítá.
+    for (const call of [mocks.sourceFindings, mocks.checkFindings, mocks.preview]) expect(call).not.toHaveBeenCalled()
+    expect(mocks.periodSummary).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 })

@@ -293,6 +293,23 @@ describe('J6 workspace progress', () => {
     expect(last(w).draft).toMatchObject({ unchangedSinceRevision: false })
   })
 
+  it('reloads the overview for findings that only the check has found', async () => {
+    const w = render()
+    await flushPromises()
+    api.periodSummary.mockClear()
+    await (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep('findings')
+    expect(api.periodSummary).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes the draft unchanged since the confirmation as covered whoever confirmed it', async () => {
+    api.periodSummary.mockResolvedValue({ source: { header: { period, ruleset: 'r' }, input_hash: 'h', row_count: 12, finding_count: 0 },
+      latest: { id: 4, revision_no: 2, status: 'confirmed', created_by: 99, created_at: '2026-12-02 10:00:00', snapshot_input_hash: 'h' } })
+    api.currentDraft.mockResolvedValue({ draft: { ...draft, updated_at: '2026-12-01 10:00:00' }, capabilities, legal_profile: legal, decision_schema: {} })
+    const w = render()
+    await flushPromises()
+    expect(last(w).draft).toMatchObject({ unchangedSinceRevision: true })
+  })
+
   it('takes the user to the undecided rows and to the activities', async () => {
     api.sourceGroups.mockResolvedValue(summary)
     const w = render()

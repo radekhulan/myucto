@@ -55,6 +55,8 @@ export interface NonprofitTaxProgressState {
   /** Uzavřené období: koncept ani potvrzení už server nepustí. */
   locked: boolean
   profile: NonprofitTaxProfileState | null
+  /** Číslo revize potvrzeného profilu; s ním box předá druhé stránce, že ho server odmítl použít. */
+  profileRevision: number | null
   findings: number | null
   /** null = nezjištěno, 'none' = uživatel koncept nemá. */
   draft: NonprofitTaxDraftState | 'none' | null
@@ -62,8 +64,10 @@ export interface NonprofitTaxProgressState {
   preview: boolean
   assessment: NonprofitTaxAssessmentState | null
   acceptance: { accepted: boolean; stale: boolean; canChange: boolean } | null
+  /** Pro začátek období zatím není formulář přiznání (hlásí server, neodvozuje se z roku). */
+  formUnsupported: boolean
   /** Jen stránka DPPO: `problem` = krok, u kterého ověření připravenosti selhalo, s hláškou serveru. */
-  filing: { checked: boolean; calculationReady: boolean; ready: boolean; unsupported: boolean; problem: { step: 'dimensions' | 'assessment'; text: string } | null } | null
+  filing: { checked: boolean; calculationReady: boolean; ready: boolean; problem: { step: 'profile' | 'dimensions' | 'assessment'; text: string } | null } | null
   verification: NonprofitTaxVerification | null
 }
 
@@ -72,7 +76,7 @@ type Raw = Omit<NonprofitTaxStep, 'status' | 'action'> & { state: 'done' | 'open
 const DRAFT_ACTIONS: Record<NonprofitTaxDraftIssue, NonprofitTaxStepAction> = {
   sourceStale: 'restore', rulesChanged: 'restore', notCaptured: 'restore', profileConflict: 'restore', proposals: 'proposals',
 }
-const LOCKABLE: ReadonlySet<NonprofitTaxStepKey> = new Set(['draft', 'activities', 'decisions', 'preview', 'assessment'])
+const DRAFT_STEPS: ReadonlySet<NonprofitTaxStepKey> = new Set(['draft', 'activities', 'decisions', 'preview', 'assessment'])
 
 function note(code: string, params?: Record<string, string | number>, count?: number): NonprofitTaxStepNote {
   return { code, ...(params ? { params } : {}), ...(count !== undefined ? { count } : {}) }
@@ -95,6 +99,7 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     ({ key, state, note: extra.note ?? null, action: extra.action ?? null, allowed: extra.allowed ?? s.canManage, who: extra.who ?? 'close' })
 
   function profile(): Raw {
+    if (problem?.step === 'profile') return raw('profile', 'open', { note: { text: problem.text }, action: 'profile' })
     if (check?.profile.length) return raw('profile', 'open', { note: texts(check.profile), action: 'profile' })
     if (s.profile === null) return raw('profile', 'unknown', { action: 'profile', allowed: true })
     if (s.profile === 'confirmed') return raw('profile', 'done')
@@ -164,21 +169,27 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     return raw('assessment', 'done', { ...verify,
       note: note(ownChanges ? 'assessment.ownChanges' : a.sameSources ? 'assessment.sourcesSame' : 'assessment.unverified') })
   }
+  function readinessNote(checked: boolean): NonprofitTaxStepNote {
+    return note(checked ? 'acceptance.readinessFailed' : 'acceptance.afterReadiness')
+  }
   function acceptance(): Raw {
+    // Akceptace se vede k formuláři; bez něj by se ukázala ta, která patří staršímu.
+    if (s.formUnsupported) return raw('acceptance', 'unavailable', { note: note('return.unsupported') })
     const a = s.acceptance
     if (a === null) return raw('acceptance', 'unknown', { action: 'acceptance', allowed: true })
     if (a.accepted && !a.stale) return raw('acceptance', 'done')
-    // Karta akceptaci pustí až s ověřeným výpočtem a u období, pro které existuje formulář.
-    if (s.filing?.unsupported) return raw('acceptance', 'unavailable', { note: note('return.unsupported') })
-    if (s.filing && !s.filing.calculationReady) return raw('acceptance', 'open', { note: note('acceptance.afterReadiness'), action: 'readiness', allowed: true })
+    // Karta akceptaci pustí až s ověřeným výpočtem.
+    if (s.filing && !s.filing.calculationReady) return raw('acceptance', 'open', { note: readinessNote(s.filing.checked), action: 'readiness', allowed: true })
     return raw('acceptance', 'open', { note: a.stale ? note('acceptance.stale') : null, action: 'acceptance', allowed: a.canChange, who: 'admin' })
   }
   function filing(): Raw {
     const f = s.filing
     const reader = { allowed: s.canReadReports, who: 'reports' } as const
+    if (s.formUnsupported) return raw('return', 'unavailable', { note: note('return.unsupported') })
     if (f === null) return raw('return', 'unknown', { ...reader, action: s.page === 'dppo' ? null : 'filing' })
-    if (f.unsupported) return raw('return', 'unavailable', { note: note('return.unsupported') })
     if (!f.checked) return raw('return', 'unknown', { ...reader, action: 'readiness' })
+    // Důvod neúspěšného ověření ukazuje karta připravenosti, ne karta přiznání.
+    if (!f.calculationReady) return raw('return', 'open', { allowed: true, note: readinessNote(true), action: 'readiness' })
     return raw('return', f.ready ? 'done' : 'open', { ...reader, action: 'filing' })
   }
 
@@ -188,17 +199,20 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     : [profile(), dimensions(), draft(), counted('activities'), counted('decisions'), preview(), assessment(), acceptance(), filing()]
 
   let blocked = false
+  // Uzavřené období nepustí ani profil a podklady; co na takovém kroku stojí, už také udělat nejde.
+  let closed = false
   return steps.map(step => {
-    // Převod staršího formátu nepotřebuje koncept; ostatní kroky posouzení uzavřené období nepustí.
-    // Neznámý koncept čtenáře v něm už také nic nezmění.
-    const locked = s.locked && LOCKABLE.has(step.key) && step.action !== 'convert'
-      && (step.state === 'open' || (step.state === 'unknown' && s.assessment !== null && !confirmed))
+    const convert = step.action === 'convert'
+    // Převod staršího formátu server v uzavřeném období pustí. Neznámý koncept čtenáře v něm už také nic nezmění.
+    const locked = s.locked && !convert && (step.state === 'open' ? closed || (step.key !== 'acceptance' && step.key !== 'return')
+      : step.state === 'unknown' && DRAFT_STEPS.has(step.key) && s.assessment !== null && !confirmed)
+    if (locked && step.state === 'open') closed = true
     const reason = step.note !== null && 'text' in step.note
     let status: NonprofitTaxStepStatus
     if (locked) status = 'unavailable'
     else if (step.state !== 'open') status = step.state
     else status = blocked ? 'waiting' : 'todo'
-    if (step.state === 'open') blocked = true
+    if (step.state === 'open' && !locked) blocked = true
     const offered = status === 'todo' || status === 'unknown' || step.action === 'verify'
     return { key: step.key, status, note: locked && !reason ? note(step.key === 'assessment' && s.assessment?.status === 'withdrawn' ? 'lockedWithdrawn' : 'locked') : step.note,
       action: offered && step.allowed ? step.action : null,

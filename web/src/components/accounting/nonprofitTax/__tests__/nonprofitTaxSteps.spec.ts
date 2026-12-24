@@ -10,7 +10,7 @@ const none = { revision: 0, status: null, conversionRequired: false, sameSources
 const confirmedRevision = { revision: 3, status: 'confirmed' as const, conversionRequired: false, sameSources: true }
 /** Nový uživatel s právem uzávěrky na začátku období. */
 function state(extra: Partial<NonprofitTaxProgressState> = {}): NonprofitTaxProgressState {
-  return { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, locked: false, profile: 'confirmed', findings: 0,
+  return { page: 'assessment', canManage: true, canClassify: true, canReadReports: true, locked: false, profile: 'confirmed', profileRevision: 31, formUnsupported: false, findings: 0,
     draft: { issue: null, unchangedSinceRevision: false }, groups: { state: 'complete', rows: 10, decided: 10, missingKinds: 0 }, preview: false,
     assessment: none, acceptance: { accepted: false, stale: false, canChange: true }, filing: null, verification: null, ...extra }
 }
@@ -111,9 +111,18 @@ describe('nonprofitTaxSteps', () => {
   it('closes the assessment steps of a locked period without a confirmed revision', () => {
     const s = state({ locked: true, draft: 'none' })
     expect(statuses(s)).toMatchObject({ profile: 'done', dimensions: 'done', draft: 'unavailable', activities: 'unavailable', decisions: 'unavailable', preview: 'unavailable',
-      assessment: 'unavailable', acceptance: 'waiting' })
+      assessment: 'unavailable', acceptance: 'unavailable', return: 'unknown' })
     expect(nonprofitTaxSteps(s).filter(item => item.status === 'unavailable').every(item => item.action === null)).toBe(true)
     expect(step({ ...s, assessment: { ...confirmedRevision, status: 'withdrawn' } }, 'assessment').note).toEqual({ code: 'lockedWithdrawn' })
+  })
+
+  it('offers nothing in a closed period the server would refuse', () => {
+    for (const extra of [{ profile: 'missing', draft: 'none' }, { findings: 2, draft: 'none', assessment: confirmedRevision }] as Partial<NonprofitTaxProgressState>[]) {
+      const steps = nonprofitTaxSteps(state({ locked: true, ...extra }))
+      expect(steps.filter(item => item.status === 'todo' || item.status === 'waiting').map(item => item.key)).toEqual([])
+      const key = extra.findings ? 'dimensions' : 'profile'
+      expect(steps.find(item => item.key === key)).toMatchObject({ status: 'unavailable', action: null, who: null, note: { code: 'locked' } })
+    }
   })
 
   it('compares the sources of the revision for free and warns only where something can be done', () => {
@@ -152,7 +161,7 @@ describe('nonprofitTaxSteps', () => {
   })
 
   it('collapses the assessment on the DPPO page until it is confirmed', () => {
-    const filing = { checked: false, calculationReady: false, ready: false, unsupported: false, problem: null }
+    const filing = { checked: false, calculationReady: false, ready: false, problem: null }
     const dppo = state({ page: 'dppo', findings: null, draft: null, groups: { state: 'none' }, filing })
     expect(nonprofitTaxSteps(dppo).map(item => [item.key, item.status, item.action])).toEqual([['profile', 'done', null], ['assessment', 'todo', 'continueAssessment'],
       ['acceptance', 'waiting', null], ['return', 'unknown', 'readiness']])
@@ -160,7 +169,7 @@ describe('nonprofitTaxSteps', () => {
     expect(nonprofitTaxSteps(confirmed).map(item => item.status)).toEqual([...Array(8).fill('done'), 'unknown'])
     // Aktuálnost na DPPO ověřuje připravenost, druhé tlačítko box nenabízí.
     expect(step(confirmed, 'assessment').action).toBeNull()
-    expect(step({ ...confirmed, filing: { ...filing, checked: true, ready: true } }, 'return').status).toBe('done')
+    expect(step({ ...confirmed, filing: { ...filing, checked: true, calculationReady: true, ready: true } }, 'return').status).toBe('done')
     // Neúspěšné ověření zneplatní i kroky 2–6, které jinak dokládá revize.
     const failed = (problem: 'dimensions' | 'assessment') => ({ ...confirmed, filing: { ...filing, checked: true, problem: { step: problem, text: 'Podklady se změnily.' } } })
     expect(step(failed('assessment'), 'assessment')).toMatchObject({ status: 'todo', action: 'continueAssessment', note: { text: 'Podklady se změnily.' } })
@@ -172,9 +181,16 @@ describe('nonprofitTaxSteps', () => {
     const open = { ...confirmed, acceptance: { accepted: false, stale: false, canChange: true } }
     expect(step(open, 'acceptance')).toMatchObject({ status: 'todo', action: 'readiness', note: { code: 'acceptance.afterReadiness' } })
     expect(step({ ...open, filing: { ...filing, checked: true, calculationReady: true } }, 'acceptance')).toMatchObject({ status: 'todo', action: 'acceptance' })
-    expect(step({ ...open, filing: { ...filing, unsupported: true } }, 'acceptance').status).toBe('unavailable')
+    expect(step({ ...open, formUnsupported: true }, 'acceptance').status).toBe('unavailable')
+    // Údaje přiznání chybí: ověřeno už je, důvod je u připravenosti.
+    const incomplete = { ...confirmed, filing: { ...filing, checked: true } }
+    expect(step(incomplete, 'return')).toMatchObject({ status: 'todo', action: 'readiness', note: { code: 'acceptance.readinessFailed' } })
+    expect(step({ ...incomplete, acceptance: open.acceptance }, 'acceptance')).toMatchObject({ status: 'todo', action: 'readiness', note: { code: 'acceptance.readinessFailed' } })
+    // Profil odmítnutý ověřením není hotový, ať je potvrzený nebo ne.
+    const rejected = { ...confirmed, filing: { ...filing, checked: true, problem: { step: 'profile' as const, text: 'Profil neplatí.' } } }
+    expect(step(rejected, 'profile')).toMatchObject({ status: 'todo', action: 'profile', note: { text: 'Profil neplatí.' } })
     // Období bez formuláře podání nikdy není „udělat teď“.
-    expect(step({ ...confirmed, filing: { ...filing, checked: true, unsupported: true } }, 'return')).toMatchObject({ status: 'unavailable', action: null, note: { code: 'return.unsupported' } })
+    expect(step({ ...confirmed, formUnsupported: true }, 'return')).toMatchObject({ status: 'unavailable', action: null, note: { code: 'return.unsupported' } })
   })
 
   it('has a translation for every code in both languages', () => {

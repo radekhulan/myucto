@@ -61,8 +61,10 @@ async function verify() {
   try {
     const { value } = await closingApi.checkFindings(props.periodId, 'nonprofit_tax_assessment')
     if (current !== ticket) return
-    const result = (value ?? {}) as { applicable?: boolean; findings?: unknown; warnings?: unknown }
+    const result = (value ?? {}) as { applicable?: boolean; complete?: boolean; findings?: unknown; warnings?: unknown }
     if (result.applicable === false) { banner.value = t('nonprofitTaxProgress.notRequired'); return }
+    // Nedokončená kontrola bez nálezů není potvrzení aktuálnosti.
+    if (result.complete !== true && codes(result.findings).length === 0) { verifyError.value = t('nonprofitTaxProgress.checkFailed'); return }
     const next: NonprofitTaxVerification = { at: new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit' }).format(new Date()),
       dimensions: [], profile: [], assessment: [], warnings: codes(result.warnings) }
     let mixed = false
@@ -105,7 +107,9 @@ const DPPO_ACTIONS: ReadonlySet<NonprofitTaxStepAction> = new Set(['profile', 'a
 function linkOf(action: NonprofitTaxStepAction): RouteLocationRaw | null {
   const onDppo = DPPO_ACTIONS.has(action)
   if (onDppo === (props.state.page === 'dppo')) return null
-  return onDppo ? { name: 'accounting-nonprofit-dppo', query: { period: String(props.periodId) } }
+  // Profil, který server odmítl použít, by druhá stránka bez ověření připravenosti ukázala jako hotový a poslala zpět.
+  const rejected = action === 'profile' && props.state.profile === 'unavailable' && props.state.profileRevision !== null
+  return onDppo ? { name: 'accounting-nonprofit-dppo', query: { period: String(props.periodId), ...(rejected ? { rejected_profile: String(props.state.profileRevision) } : {}) } }
     : { name: 'accounting-nonprofit-tax', params: { id: String(props.periodId) }, ...(action === 'findings' ? { query: { findings: '1' } } : {}) }
 }
 function run(action: NonprofitTaxStepAction) {

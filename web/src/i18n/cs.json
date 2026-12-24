@@ -50493,6 +50493,7 @@
     "title": "Postup",
     "stepOf": "Krok {step} z {total}:",
     "verifying": "Ověřuje se…",
+    "checkFailed": "Kontrolu se nepodařilo dokončit, zkuste to znovu.",
     "notRequired": "Období daňové posouzení nevyžaduje.",
     "steps": {
       "profile": "Právní profil",
@@ -50521,7 +50522,7 @@
       "lockedWithdrawn": "posouzení je odvolané a období je uzavřené",
       "profile": {
         "missing": "není potvrzený",
-        "unavailable": "profil období nejde načíst"
+        "unavailable": "potvrzený profil nejde použít, zkontrolujte ho a potvrďte znovu"
       },
       "draft": {
         "sourceStale": "podklady se od založení změnily, obnovte koncept",
@@ -50549,6 +50550,7 @@
       },
       "acceptance": {
         "afterReadiness": "nejdřív ověřte připravenost výpočtu",
+        "readinessFailed": "ověření připravenosti našlo nedostatky",
         "stale": "změnil se formulář nebo pravidla, akceptujte znovu"
       },
       "return": {

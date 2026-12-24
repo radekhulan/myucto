@@ -31,14 +31,14 @@ const workspace = ref<InstanceType<typeof J6AssessmentWorkspace> | null>(null)
 const progress = shallowRef<J6WorkspaceProgress | null>(null)
 const progressLoading = ref(true)
 const acceptance = shallowRef<AcceptanceState | null>(null)
-/** Právní profil pro čtenáře: plocha ho čte s konceptem, který čtenář nemá. */
-const readerProfile = shallowRef<LegalOverview | null>(null)
+/** Právní profil období: formulář přiznání pro akceptaci, u čtenáře i stav profilu (plocha ho čte s konceptem, který čtenář nemá). */
+const legal = shallowRef<LegalOverview | null>(null)
 let extrasTicket = 0
 
 watch([periodId, supplierId], () => {
   progress.value = null
   acceptance.value = null
-  readerProfile.value = null
+  legal.value = null
   extrasTicket++
 }, { flush: 'sync' })
 function progressChanged(state: J6WorkspaceProgress | null) {
@@ -52,31 +52,38 @@ function progressChanged(state: J6WorkspaceProgress | null) {
 /** Údaje, které plocha nemá; po každém načtení přehledu, aby se ukázala i změna z jiné stránky. Chyba = krok zůstane neověřený. */
 async function loadExtras() {
   const ticket = ++extrasTicket
-  const [accepted, profile] = await Promise.allSettled([
-    nonprofitDppoApi.acceptance(supplierId.value),
-    canManage.value ? Promise.resolve(null) : nonprofitDppoApi.profile(supplierId.value, periodId.value),
-  ])
-  if (ticket !== extrasTicket) return
-  acceptance.value = accepted.status === 'fulfilled' ? accepted.value : null
-  readerProfile.value = profile.status === 'fulfilled' ? profile.value : null
+  const supplierNow = supplierId.value
+  try {
+    const profile = await nonprofitDppoApi.profile(supplierNow, periodId.value)
+    if (ticket !== extrasTicket) return
+    // Akceptace se vede zvlášť pro každý formulář: bez kódu by server vrátil akceptaci staršího.
+    const accepted = await nonprofitDppoApi.acceptance(supplierNow, profile.capabilities.form_manifest?.form_code)
+    if (ticket !== extrasTicket) return
+    legal.value = profile
+    acceptance.value = accepted
+  } catch {
+    if (ticket === extrasTicket) legal.value = acceptance.value = null
+  }
 }
 const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null>(() => {
   const state = progress.value
   if (!state) return null
-  const reader = readerProfile.value
+  const profile = legal.value
   return {
     page: 'assessment',
     canManage: canManage.value,
     canClassify: auth.can('accounting', 'write'),
     canReadReports: auth.can('reports'),
-    locked: state.locked || (reader !== null && !['open', 'closing'].includes(reader.period.status)),
-    profile: state.profile ?? (reader ? (reader.latest ? 'confirmed' : 'missing') : null),
+    locked: state.locked || (profile !== null && !['open', 'closing'].includes(profile.period.status)),
+    profile: state.profile ?? (profile && !canManage.value ? (profile.latest ? 'confirmed' : 'missing') : null),
+    profileRevision: profile?.latest?.id ?? null,
     findings: state.findings,
     draft: state.draft,
     groups: state.groups,
     preview: state.preview,
     assessment: state.assessment,
     acceptance: acceptance.value ? { accepted: acceptance.value.accepted, stale: acceptance.value.stale, canChange: acceptance.value.can_change } : null,
+    formUnsupported: Object.values(profile?.capabilities.operations ?? {}).some(item => item?.code === 'nonprofit_dppo_form_period_not_supported'),
     filing: null,
   }
 })

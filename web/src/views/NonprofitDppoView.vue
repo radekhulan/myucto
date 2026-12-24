@@ -5,6 +5,7 @@ import { useSupplierStore } from '@/stores/supplier'
 import { useAuthStore } from '@/stores/auth'
 import { reportYearFromQuery } from '@/composables/useReportPeriodQuery'
 import { nonprofitTaxJ6Api } from '@/api/nonprofitTaxJ6'
+import type { ReadinessStep } from '@/api/nonprofitDppoTypes'
 import type { J6AssessmentHistoryPage } from '@/api/nonprofitTaxJ6Types'
 import NonprofitDppoWorkspace from '@/components/accounting/nonprofitDppo/NonprofitDppoWorkspace.vue'
 import { SOURCES_INCOMPLETE_CODE } from '@/components/accounting/nonprofitDppo/nonprofitDppoNextStep'
@@ -62,9 +63,16 @@ function statusChanged(next: NonprofitDppoStatus) {
 let activations = 0
 onActivated(() => { if (activations++ > 0) void loadHead() })
 
+function problemStep(step: ReadinessStep): 'profile' | 'dimensions' | 'assessment' {
+  if (step.step === 'legal_profile') return 'profile'
+  return step.code === SOURCES_INCOMPLETE_CODE ? 'dimensions' : 'assessment'
+}
 const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null>(() => {
   const s = status.value
-  if (!s?.period || s.loading) return null
+  // Bez načteného profilu stránka nemá karty, na které by tlačítka vedla; chybu ukazuje sama.
+  if (!s?.period || s.loading || s.profileError) return null
+  // Odkaz z posouzení nese revizi profilu, kterou server odmítl; nová revize nebo úspěšné ověření ho přebije.
+  const rejected = s.profile !== null && Number(route.query.rejected_profile) === s.profile.id && !s.readiness.calculationReady
   const failed = s.readiness.steps.find(step => step.status === 'failed')
   return {
     page: 'dppo',
@@ -72,17 +80,18 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     canClassify: canWriteAccounting.value,
     canReadReports: canReadReports.value,
     locked: !['open', 'closing'].includes(s.period.status),
-    profile: s.profileError ? null : s.profile ? 'confirmed' : 'missing',
+    profile: !s.profile ? 'missing' : rejected ? 'unavailable' : 'confirmed',
+    profileRevision: s.profile?.id ?? null,
+    formUnsupported: s.formPeriodUnsupported,
     findings: null,
     draft: null,
     groups: { state: 'none' },
     preview: false,
     assessment: head.value ? { revision: head.value.revision_no, status: head.value.status, conversionRequired: false, sameSources: null } : null,
     acceptance: s.acceptance && !s.acceptanceError ? { accepted: s.acceptance.accepted, stale: s.acceptance.stale, canChange: s.acceptance.can_change } : null,
-    filing: { checked: s.readiness.checked, calculationReady: s.readiness.calculationReady, ready: s.filingReady, unsupported: s.formPeriodUnsupported,
-      // Nesoulad posouzení s podklady nebo profilem patří ke kroku posouzení, ostatní důvody ukazuje karta připravenosti.
-      problem: failed && (failed.step === 'sources' || failed.step === 'profile_match')
-        ? { step: failed.code === SOURCES_INCOMPLETE_CODE ? 'dimensions' : 'assessment', text: failed.message ?? failed.code ?? '' } : null },
+    filing: { checked: s.readiness.checked, calculationReady: s.readiness.calculationReady, ready: s.filingReady,
+      // Údaje přiznání (return_data) nemají v boxu vlastní krok, důvod ukazuje karta připravenosti.
+      problem: failed && failed.step !== 'return_data' ? { step: problemStep(failed), text: failed.message ?? failed.code ?? '' } : null },
   }
 })
 function goToCard(action: NonprofitTaxStepAction) {

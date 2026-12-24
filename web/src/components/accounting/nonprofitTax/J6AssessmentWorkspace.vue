@@ -1183,7 +1183,11 @@ watch(progress, value => emit('progress', value), { immediate: true })
 /** Přejde na místo, kde se krok boxu „Postup“ dělá. */
 async function goToStep(action: NonprofitTaxStepAction) {
   if (action === 'count') return groups.ensureAll()
-  if (action === 'findings') return showFindingRows()
+  if (action === 'findings') {
+    // Zjištění našla až kontrola aktuálnosti: načtený přehled o nich ještě neví.
+    if (!current.value?.finding_count) await loadOverview()
+    return current.value?.finding_count ? showFindingRows() : undefined
+  }
   if (action === 'proposals') return resolveGroupBlock('proposals')
   if (action === 'restore') return canRestore.value && profileValid.value ? openRestore() : focusTarget(profileSection.value)
   // Bez doloženého postavení se koncept založit nedá: nejdřív pole postavení.

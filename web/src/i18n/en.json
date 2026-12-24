@@ -47649,6 +47649,7 @@
     "title": "Progress",
     "stepOf": "Step {step} of {total}:",
     "verifying": "Checking…",
+    "checkFailed": "The check could not be completed, try again.",
     "notRequired": "This period does not require a tax assessment.",
     "steps": {
       "profile": "Legal profile",
@@ -47677,7 +47678,7 @@
       "lockedWithdrawn": "the assessment is withdrawn and the period is closed",
       "profile": {
         "missing": "not confirmed",
-        "unavailable": "the period profile cannot be loaded"
+        "unavailable": "the confirmed profile cannot be used, review it and confirm it again"
       },
       "draft": {
         "sourceStale": "the sources have changed, restore the draft",
@@ -47705,6 +47706,7 @@
       },
       "acceptance": {
         "afterReadiness": "check the readiness of the calculation first",
+        "readinessFailed": "the readiness check found problems",
         "stale": "the form or the rules have changed, accept again"
       },
       "return": {
