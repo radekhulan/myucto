@@ -68,6 +68,16 @@ describe('další krok DPPO', () => {
     expect(step({ ...waiting, native: 'forbidden' })).toBe('accept')
   })
 
+  it('smíšená práva: každý krok drží jen své právo', () => {
+    const accountant = { ...none, writeAccounting: true, createPeriod: true }, manager = { ...none, manage: true }
+    expect(step({ hasPeriods: false, periodSelected: false, can: accountant })).toBe('createPeriod')
+    expect(step({ hasProfile: false, can: accountant })).toBe('none')
+    expect(step({ hasProfile: false, can: manager })).toBe('profileForm')
+    expect(failed('sources', SOURCES_INCOMPLETE_CODE, { can: manager })).toBe('none')
+    expect(failed('return_data', 'statement_result_pending_approval_unresolved', { can: accountant })).toBe('none')
+    expect(step({ ...waiting, can: manager })).toBe('none')
+  })
+
   it('nejistý výsledek má přednost před chybou načtení, rekapitulací i formulářem', () => {
     expect(step({ uncertain: true, loadFailed: true, reviewOpen: true, form: 'accept' })).toBe('retry')
     expect(step({ reviewOpen: true, form: 'profile' })).toBe('confirmForm')

@@ -49829,7 +49829,8 @@
         "finalize": "Dokončení přiznání",
         "export_xml": "Export XML",
         "submit": "Podání"
-      }
+      },
+      "unknown": "Dostupnost se nepodařilo ověřit. Obnovte podklady."
     },
     "title": "DPPO neziskové organizace",
     "intro": "Postup od právního profilu období přes ověření výpočtu k přiznání.",
@@ -49847,9 +49848,9 @@
     "reviewProfile": "Zkontrolovat právní profil",
     "openFiling": "Otevřít přiznání a podání",
     "notReady": "Přiznání bude dostupné po ověření právního profilu a daňových podkladů serverem.",
-    "notReadyPreliminary": "Výpočet je jen předběžný a přiznání zatím nejde dokončit. Důvody a další postup jsou níže.",
+    "notReadyPreliminary": "Výpočet je jen předběžný a přiznání zatím nejde dokončit. Důvody a další postup jsou v kartě Snížení základu daně.",
     "openPreliminary": "Otevřít přiznání",
-    "preliminaryBlocked": "Přiznání nejde dokončit z důvodů uvedených níže.",
+    "preliminaryBlocked": "Přiznání nejde dokončit z důvodů uvedených v kartě Snížení základu daně.",
     "filingObligation": "Povinnost podat přiznání",
     "required": "Podání je povinné",
     "notRequired": "Podání není podle ověřených podkladů povinné",

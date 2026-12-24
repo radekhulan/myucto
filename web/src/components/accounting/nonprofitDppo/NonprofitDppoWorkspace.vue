@@ -121,7 +121,9 @@ const nextPeriodMissing = computed(() => { const selected = selectedPeriod.value
 watch(usableSources, sources => {
  if (pending.value && pending.value.kind !== 'profile' && (sending.value || uncertain.value)) return
  if (!sources.some(s => s.source.id === savingsForm.sourceId)) { Object.assign(savingsForm, emptySavingsForm(sources.length === 1 ? sources[0]!.source.id : 0)); return }
- // Rozepsané použití zůstává, jen z něj zmizí volba, kterou nové podklady už nenabízejí.
+ // Rozepsané použití zůstává, jen z něj zmizí volba, kterou nové podklady už nenabízejí. Formulář nedostupné úspory není vidět, nesmí tedy zůstat rozepsaný.
+ if (!reversible.value.some(e => e.id === savingsForm.eventId)) savingsForm.eventId = 0
+ if (source.value?.void || !source.value?.eligibility.ready) { const { sourceId, eventId, reverseReason } = savingsForm; Object.assign(savingsForm, emptySavingsForm(sourceId), { eventId, reverseReason }); return }
  if (!cost.value) savingsForm.costId = 0
  else if (!cost.value.allowed_purposes.includes(savingsForm.purpose)) savingsForm.purpose = ''
 })
@@ -184,15 +186,15 @@ async function loadProfile(keepProfile = false) {
 async function loadAcceptance(ticket: number, supplier: number) {
  try {
   const accepted = await api.acceptance(supplier, legal.value?.capabilities.form_manifest?.form_code)
-  if (current(ticket, supplier)) { acceptance.value = accepted ?? null; acceptanceFailed.value = false }
+  if (current(ticket, supplier)) { acceptance.value = accepted ?? null; acceptanceFailed.value = false; dropSettledAcceptance() }
  } catch (e) { if (current(ticket, supplier)) { acceptance.value = null; acceptanceFailed.value = true; error.value = message(e) } }
 }
 /** Znovu načte jen akceptaci a dostupné operace, výsledek kontroly platí dál. */
 async function retryAcceptance() {
  if (locked.value) return
- const supplier = props.supplier, ticket = ++generation; busy.value = true; error.value = ''
+ const supplier = props.supplier, ticket = ++generation; busy.value = true; error.value = ''; notice.value = ''
  await loadAcceptance(ticket, supplier)
- if (current(ticket, supplier) && !acceptanceFailed.value) { dropSettledAcceptance(); await refreshOperations(ticket, supplier) }
+ if (current(ticket, supplier) && !acceptanceFailed.value) await refreshOperations(ticket, supplier)
  if (current(ticket, supplier)) busy.value = false
 }
 /** Rozepsaná akceptace nebo odvolání, které už platí, by zůstaly skryté a stránka by se na ně dál ptala. */
@@ -203,7 +205,7 @@ function dropSettledAcceptance() {
 // Odstranění neplatného uloženého vstupu přiznání po potvrzení uživatelem.
 async function removeInvalidInput(removal: Record<string, unknown>) {
  if (!native.value || locked.value) return
- const supplier = props.supplier, ticket = ++generation, current504 = native.value; busy.value = true; error.value = ''
+ const supplier = props.supplier, ticket = ++generation, current504 = native.value; busy.value = true; error.value = ''; notice.value = ''
  try { const saved = await api.saveInputs(supplier, current504.return.year, current504.return.row_version, removal); if (current(ticket, supplier)) native.value = saved }
  catch (e) {
   if (!current(ticket, supplier)) return
@@ -295,7 +297,7 @@ function profileReview() {
 async function reviewSaving(reverse = false) {
  const f = savingsForm, selected = source.value, amountCents = cents(f.amount)
  if (!selected || !savingsWritable.value || locked.value || (!reverse && (selected.void || !selected.eligibility.ready || !cost.value || !cost.value.allowed_purposes.includes(f.purpose) || !amountCents || !f.evidence.trim() || (cost.value.requires_nonbusiness_confirmation && (!f.activityConfirmed || !f.activityReason.trim())))) || (reverse && (!reversible.value.some(e => e.id === f.eventId) || !f.reverseReason.trim()))) return
- const supplier = props.supplier, ticket = ++generation, edit = revision; busy.value = true; error.value = ''; pending.value = null; acknowledged.value = false
+ const supplier = props.supplier, ticket = ++generation, edit = revision; busy.value = true; error.value = ''; notice.value = ''; pending.value = null; acknowledged.value = false
  const use: SavingUseInput = { cost_line_id: f.costId, amount_cents: amountCents || '0', purpose: f.purpose, evidence: f.evidence.trim(), ...(cost.value?.requires_nonbusiness_confirmation ? { nonbusiness_confirmed: true as const, nonbusiness_reason: f.activityReason.trim() } : {}) }, why = f.reverseReason.trim(), selectedEvent = f.eventId
  try { const preview = reverse ? await api.previewReverse(supplier, selected.source.id, selectedEvent, why) : await api.previewUse(supplier, selected.source.id, use); if (!current(ticket, supplier) || edit !== revision) return; if (preview.source_id !== selected.source.id || preview.head_hash !== selected.head_hash || preview.operation !== (reverse ? 'reverse_use' : 'use') || (!reverse && (preview.cost_line_id !== use.cost_line_id || preview.amount_cents !== use.amount_cents || preview.period_id !== cost.value?.period_id))) throw new Error('preview_changed'); plan.value = preview
   pending.value = reverse ? { kind: 'reverse', supplier, source: selected.source.id, event: selectedEvent, body: { reason: why, preview_hash: preview.preview_hash, expected_head_hash: preview.head_hash, idempotency_key: crypto.randomUUID() } } : { kind: 'use', supplier, source: selected.source.id, body: { input: use, preview_hash: preview.preview_hash, expected_head_hash: preview.head_hash, idempotency_key: crypto.randomUUID() } }
@@ -333,10 +335,11 @@ async function changeAcceptance(operation: 'accept' | 'revoke') {
   // Bez odpovědi není jisté, zda se akceptace uložila, a po souběžné změně platí jiný stav: rozhodne znovu načtený.
   if (status === 409) {
    await loadAcceptance(ticket, supplier)
-   if (current(ticket, supplier) && !acceptanceFailed.value) { dropSettledAcceptance(); await refreshOperations(ticket, supplier) }
+   if (current(ticket, supplier) && !acceptanceFailed.value) { error.value = message(e); await refreshOperations(ticket, supplier) }
   } else if (!status || status >= 500) {
    await loadAcceptance(ticket, supplier)
    if (current(ticket, supplier) && !acceptanceFailed.value && acceptance.value?.accepted === (operation === 'accept')) { error.value = ''; await acceptanceSaved(ticket, supplier); return }
+   if (current(ticket, supplier) && acceptanceFailed.value) distrustOperations()
   }
   if (current(ticket, supplier)) error.value = message(e)
  } finally { if (current(ticket, supplier)) busy.value = false }
@@ -353,7 +356,7 @@ async function refreshOperations(ticket: number, supplier: number) {
  try {
   const fresh = await api.profile(supplier, before.period.id)
   if (!current(ticket, supplier)) return
-  if (fresh.latest?.id !== before.latest?.id) { await loadProfile(); return }
+  if (fresh.latest?.id !== before.latest?.id) { const shown = error.value; await loadProfile(); if (alive && !error.value) error.value = shown; return }
   const { operations, calculation_accepted, form_manifest } = fresh.capabilities, ready = before.capabilities.calculation_ready === true, finalize = operations?.finalize
   const findings = before.capabilities.preparation_findings.filter(finding => finding.code !== NOT_ACCEPTED_CODE && finding.code !== finalize?.code)
   if (ready && finalize && !finalize.allowed) findings.push({ code: finalize.code ?? '', message: finalize.message ?? '' })
@@ -361,14 +364,20 @@ async function refreshOperations(ticket: number, supplier: number) {
  } catch (e) {
   if (!current(ticket, supplier)) return
   error.value = message(e)
-  // Bez nového stavu operací nesmí po změně akceptace zůstat přiznání nabídnuté jako připravené.
-  if (legal.value) legal.value = { ...legal.value, capabilities: { ...legal.value.capabilities, operations: undefined, filing_ready: false } }
+  distrustOperations()
  }
+}
+/** Bez nového stavu nesmí po změně akceptace zůstat operace nabídnuté jako dostupné. Důvody, které na akceptaci nezávisí, platí dál. */
+function distrustOperations() {
+ if (!legal.value) return
+ const caps = legal.value.capabilities, unknown = { allowed: false, code: null, message: t('nonprofitDppo.operations.unknown') }
+ const operations = caps.operations && Object.fromEntries(Object.entries(caps.operations).map(([key, op]) => [key, key !== 'compute' && op && (op.allowed || op.code === NOT_ACCEPTED_CODE) ? { ...op, ...unknown } : op]))
+ legal.value = { ...legal.value, capabilities: { ...caps, operations, filing_ready: false } }
 }
 
 const nativeProofMatches = computed(() => legal.value?.capabilities.native_dppo === true && Boolean(native.value?.nonprofit_filing_proof_hash && native.value.computed.nonprofit) && native.value?.return.type === 'po' && native.value.return.year === legal.value.period.fiscal_year && native.value.podklady.accounting_decree === '504' && (native.value.podklady.period as { id?: number } | undefined)?.id === legal.value.period.id)
 const preliminary = computed(() => nativeProofMatches.value && native.value?.preliminary === true)
-const filingReady = computed(() => Boolean(legal.value && !acceptanceFailed.value && nativeProofMatches.value && !preliminary.value && legal.value.capabilities.filing_ready === true && canFinalize(legal.value.capabilities)))
+const filingReady = computed(() => Boolean(legal.value && !acceptanceFailed.value && acceptance.value?.accepted !== false && nativeProofMatches.value && !preliminary.value && legal.value.capabilities.filing_ready === true && canFinalize(legal.value.capabilities)))
 /** Zveřejněná struktura nepřijímá začátek období: chybu nejde opravit v datech, jen vysvětlit a odkázat na zdroj. */
 const formPeriodUnsupported = computed(() => Object.values(legal.value?.capabilities.operations ?? {}).some(op => op?.code === 'nonprofit_dppo_form_period_not_supported'))
 const supported = computed(() => legal.value?.capabilities.operations?.compute?.allowed !== false)

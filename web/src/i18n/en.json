@@ -50818,7 +50818,8 @@
         "finalize": "Finalising the return",
         "export_xml": "XML export",
         "submit": "Filing"
-      }
+      },
+      "unknown": "The availability could not be verified. Use Refresh evidence."
     },
     "title": "Nonprofit corporate income tax",
     "intro": "From the legal profile of the period through the calculation check to the tax return.",
@@ -50836,9 +50837,9 @@
     "reviewProfile": "Review legal profile",
     "openFiling": "Open return and filing",
     "notReady": "The return becomes available after the server verifies the legal profile and tax evidence.",
-    "notReadyPreliminary": "The calculation is only preliminary and the return cannot be completed yet. The reasons and next steps are below.",
+    "notReadyPreliminary": "The calculation is only preliminary and the return cannot be completed yet. The reasons and next steps are in the tax base reduction card.",
     "openPreliminary": "Open the return",
-    "preliminaryBlocked": "The return cannot be completed for the reasons listed below.",
+    "preliminaryBlocked": "The return cannot be completed for the reasons listed in the tax base reduction card.",
     "filingObligation": "Return filing obligation",
     "required": "Filing is required",
     "notRequired": "Verified evidence does not require filing",
