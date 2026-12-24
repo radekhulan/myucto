@@ -15,7 +15,7 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [] }>()
 const auth = useAuthStore()
 const suppliers = useSupplierStore()
-const visible = computed(() => props.itemId != null && suppliers.currentSupplier?.stock_enabled === true && auth.canRead('stock'))
+const visible = computed(() => props.itemId != null && suppliers.currentSupplier?.stock_enabled === true && auth.hasCommercialFeatures && !auth.stockModuleDisabled && auth.canRead('stock'))
 </script>
 
 <template>

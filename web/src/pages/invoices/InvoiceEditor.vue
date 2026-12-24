@@ -776,7 +776,7 @@ async function quoteStockRows(rows: InvoiceItem[], mode: QuoteMode, requestUnit?
     stockQuoteStates.set(item, {
       seq,
       autoPrice: previous?.autoPrice ?? null,
-      fx: foreign || previous?.fx ? 'pending' : undefined,
+      fx: foreign || previous?.fx || (previous?.priceCurrency != null && previous.priceCurrency !== currency) ? 'pending' : undefined,
       source: previous?.source ?? null,
       discountPct: previous?.discountPct ?? null,
       priceLevel: previous?.priceLevel ?? null,
@@ -1056,45 +1056,57 @@ function rowAvailabilityText(item: InvoiceItem): string | null {
 // Karty otevřené z řádku v nové záložce. Po návratu se načtou znovu a automatická cena se
 // podle nich přepočte. Ruční cena, popis i ceny načteného dokladu zůstávají.
 const openedStockItems = new Set<number>()
+const stockLoads = new Map<number, symbol>()
 useReturnRefresh(async () => {
-  const opened = (item: InvoiceItem) => item.stock_item_id != null && openedStockItems.has(item.stock_item_id)
-  if (!form.value.items.some(opened)) return
-  await hydrateStockSelections(opened)
-  repriceAutomaticRows(form.value.items.filter(opened))
+  if (!openedStockItems.size) return
+  const opened = new Set(openedStockItems)
+  openedStockItems.clear()
+  const refreshed = await hydrateStockSelections(opened)
+  repriceAutomaticRows(refreshed)
 })
 
-/** Edit mode: dotáhne label (SKU — název) pro řádky, které už mají stock_item_id (B10: i deaktivovanou kartu). */
-async function hydrateStockSelections(only: (item: InvoiceItem) => boolean = () => true) {
-  if (!stockEnabled.value) return
-  const rows = form.value.items
-    .map((it, i) => ({ it, i }))
-    .filter(({ it }) => it.stock_item_id != null && only(it))
-  await Promise.all(rows.map(async ({ it }) => {
+async function hydrateStockSelections(only?: Set<number>): Promise<InvoiceItem[]> {
+  if (!stockEnabled.value) return []
+  const groups = new Map<number, InvoiceItem[]>()
+  for (const it of form.value.items) {
+    const id = it.stock_item_id
+    if (id == null || (only && !only.has(id))) continue
     if (it.warehouse_id == null) it.warehouse_id = defaultWarehouseId.value
+    if (!groups.has(id)) groups.set(id, [])
+    groups.get(id)!.push(it)
+  }
+  if (!groups.size) return []
+  const request = Symbol()
+  const refreshed: InvoiceItem[] = []
+  await Promise.all([...groups].map(async ([id, rows]) => {
+    stockLoads.set(id, request)
     try {
-      const [si, pack] = await Promise.all([
-        stockApi.getItem(it.stock_item_id!),
-        stockApi.getItemPackaging(it.stock_item_id!).catch(() => null),
-      ])
+      const si = await stockApi.getItem(id)
+      const units = si.units ?? (await stockApi.getItemPackaging(id)).units
+      if (stockLoads.get(id) !== request || !units) return
       stockItemsCache.set(si.id, {
         id: si.id, sku: si.sku, name: si.name, unit: si.unit, vat_rate_id: si.vat_rate_id,
         sale_price_without_vat: si.sale_price_without_vat, sale_price_with_vat: si.sale_price_with_vat ?? null,
         effective_price: si.effective_price, promo_price: si.promo_price,
         promo_label: si.promo_label, promo_qty_available: si.promo_qty_available,
-        units: pack?.units, default_sale_unit: pack?.default_sale_unit ?? si.default_sale_unit ?? null,
+        units, default_sale_unit: si.default_sale_unit ?? null,
         has_customer_prices: si.has_customer_prices, tracking_mode: si.tracking_mode, item_type: si.item_type,
         is_stocked: si.is_stocked,
       })
       rememberTrackingMode(si.id, si.tracking_mode)
-      rememberSelection(it)
-      void ensureRowTracking(it)
-      if (pack) stockPackagingById[si.id] = { base_unit: pack.base_unit, units: pack.units }
-      // Jen příznak pro řádky karet s novou logikou; jednotka ani cena načteného řádku se nemění.
-      stockFeaturesById[si.id] = usesStockPricingFeatures({ units: pack?.units, has_customer_prices: si.has_customer_prices })
+      rememberPackaging({ ...si, units })
+      for (const it of rows) {
+        if (it.stock_item_id !== id) continue
+        rememberSelection(it)
+        void ensureRowTracking(it)
+        if (it.unit === si.unit || units.some(u => u.unit_code === it.unit)) refreshed.push(it)
+      }
       stockOptionById[si.id] = { value: si.id, label: `${si.sku} - ${si.name}`, secondary: si.unit }
     } catch { /* karta smazána/nedostupná — necháme jen id, picker zůstane prázdný */ }
   }))
   await refreshAvailability()
+  const current = new Set(form.value.items)
+  return refreshed.filter(it => it.stock_item_id != null && stockLoads.get(it.stock_item_id) === request && current.has(it))
 }
 
 // ─── PRODEJ MAJETKU (1177) ──────────────────────────────────────────────

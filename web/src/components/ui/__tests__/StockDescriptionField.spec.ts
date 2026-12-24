@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ hasCommercialFeatures: true, canRead: () => true }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { stock_enabled: true } }) }))
 import StockDescriptionField from '../StockDescriptionField.vue'
 

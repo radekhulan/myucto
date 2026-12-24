@@ -221,11 +221,15 @@ const partnerOptions = ref<string[]>([])
 let partnerVersion = 0
 async function suggestPartners(q: string) {
   const version = ++partnerVersion
+  if (!auth.canRead('clients')) {
+    partnerOptions.value = []
+    return
+  }
   try {
     const query = q.trim()
     const res = await clientsApi.list({ q: query || undefined, role: query ? 'all' : isReceipt.value ? 'vendors' : 'customers', archived: false, per_page: 20 })
     if (version === partnerVersion) partnerOptions.value = [...new Set(res.data.map(client => client.company_name))]
-  } catch { /* bez práva na adresář zůstane volný text */ }
+  } catch { if (version === partnerVersion) partnerOptions.value = [] }
 }
 let partnerTimer: ReturnType<typeof setTimeout> | undefined
 function onPartnerInput() {

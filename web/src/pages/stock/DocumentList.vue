@@ -107,7 +107,9 @@ function clearFilter(key: string) {
   applyFilters()
 }
 
+let loadVersion = 0
 async function load() {
+  const version = ++loadVersion
   listQuery.sync()
   loading.value = true
   try {
@@ -120,13 +122,15 @@ async function load() {
       limit: perPage.value,
       offset: (page.value - 1) * perPage.value,
     })
+    if (version !== loadVersion) return
     documents.value = r.items
     total.value = r.total
     perPage.value = r.limit
+    if (page.value > totalPages.value) goToPage(totalPages.value)
   } catch (e: any) {
-    toast.error(e?.response?.data?.error?.message || t('common.error'))
+    if (version === loadVersion) toast.error(e?.response?.data?.error?.message || t('common.error'))
   } finally {
-    loading.value = false
+    if (version === loadVersion) loading.value = false
   }
 }
 
@@ -160,12 +164,13 @@ function buildQuery(): Record<string, string> {
 }
 function applyQueryToPage(q: Record<string, string>) {
   showImport.value = false
-  filters.doc_type = TABS.find(tab => tab.key === q.type)?.key ?? ''
+  filters.doc_type = TABS.find(tab => tab.key === (q.type ?? q.doc_type))?.key ?? ''
   filters.warehouse_id = q.warehouse_id ? Number(q.warehouse_id) : ''
   filters.status = (q.status as StockDocStatus) || ''
   filters.origin = ORIGINS.find(origin => origin === q.origin) ?? ''
   filters.q = q.q ?? ''
-  page.value = Math.max(1, Math.trunc(Number(q.page)) || 1)
+  const requestedPage = Number(q.page)
+  page.value = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1
   load()
 }
 const listQuery = useListQuery(() => page.value > 1 ? { ...buildQuery(), page: String(page.value) } : buildQuery(), applyQueryToPage)

@@ -276,6 +276,30 @@ final class ReplenishmentTest extends StockTestCase
         self::assertCount(5, $rows);
     }
 
+    public function testExportRespectsSelectedItemsAndExplicitFalseBelowMinimum(): void
+    {
+        $sid = $this->createSupplier();
+        $whId = $this->warehouse($sid);
+        $item = $this->itemWithMin($sid, 'RP-SELECTED', '10.000');
+        $this->receiveStock($sid, $whId, $item, '12.000', 20.0);
+        $this->itemWithMin($sid, 'RP-OTHER', '5.000');
+
+        $response = $this->export($sid, [
+            'format' => 'xlsx', 'coefficient' => '2', 'below_min' => 'false', 'item_ids' => (string) $item,
+        ]);
+        self::assertSame(200, $response->getStatusCode());
+        $file = tempnam(sys_get_temp_dir(), 'replenishment');
+        try {
+            file_put_contents($file, (string) $response->getBody());
+            $rows = IOFactory::load($file)->getActiveSheet()->toArray(null, true, false);
+        } finally {
+            unlink($file);
+        }
+        self::assertCount(4, $rows);
+        self::assertSame('RP-SELECTED', $rows[3][0]);
+        self::assertEquals(8, $rows[3][3]);
+    }
+
     public function testExportIsAvailableOnlyAsXlsx(): void
     {
         self::assertSame(422, $this->export($this->createSupplier(), ['format' => 'pdf'])->getStatusCode());

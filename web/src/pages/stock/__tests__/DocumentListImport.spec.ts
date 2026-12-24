@@ -140,6 +140,17 @@ describe('DocumentList filtry', () => {
     wrapper.unmount()
   })
 
+  it('po zániku poslední stránky načte dostupnou stránku a obnoví odkaz z importu', async () => {
+    m.listDocuments.mockResolvedValueOnce({ items: [], total: 1, limit: 50 })
+    m.route.query = { doc_type: 'receipt', page: '2' }
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(m.listDocuments).toHaveBeenLastCalledWith(expect.objectContaining({ doc_type: 'receipt', offset: 0 }))
+    expect(m.route.query).toEqual({ type: 'receipt' })
+    expect(wrapper.text()).toContain('SYN-1')
+    wrapper.unmount()
+  })
+
   it('po návratu z dokladu obnoví záložku, filtry i stránku', async () => {
     m.listDocuments.mockResolvedValue({ items: [], total: 120, limit: 50 })
     m.route.query = { type: 'issue', origin: 'manual', status: 'posted', warehouse_id: '3', q: 'SYN', page: '2' }

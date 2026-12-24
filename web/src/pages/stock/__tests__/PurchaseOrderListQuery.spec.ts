@@ -38,6 +38,16 @@ describe('PurchaseOrderList: filtry v adrese', () => {
     expect(wrapper.get('[data-test="chip"]').text()).toBe('A-1')
   })
 
+  it('po uzavření poslední otevřené objednávky na stránce se vrátí na předchozí stránku', async () => {
+    m.route = reactive({ query: { state: 'open', page: '3' } as Record<string, string> })
+    m.list.mockResolvedValue({ items: [], total: 100, limit: 50 })
+    const wrapper = open()
+    await flushPromises()
+    expect(m.list).toHaveBeenLastCalledWith(expect.objectContaining({ open: true, offset: 50 }))
+    expect(m.route.query).toEqual({ state: 'open', page: '2' })
+    wrapper.unmount()
+  })
+
   it('po návratu z objednávky obnoví filtry i stránku', async () => {
     m.route = reactive({ query: { state: 'open', warehouse_id: '3', page: '2' } as Record<string, string> })
     const wrapper = open()

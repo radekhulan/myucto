@@ -42,6 +42,7 @@ export interface StockSearchMatch {
 }
 
 export interface StockItem extends StockItemEffectivePrice {
+  units?: StockItemPackagingUnit[]
   id: number
   supplier_id: number
   sku: string

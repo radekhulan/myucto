@@ -4,6 +4,7 @@ import { ref } from 'vue'
 
 const m = vi.hoisted(() => ({
   toastError: vi.fn(),
+  replace: vi.fn(),
   reportStatus: vi.fn(),
   listWarehouses: vi.fn(),
   listCategories: vi.fn(),
@@ -34,7 +35,7 @@ vi.mock('@/composables/useTablePrefs', () => ({
 }))
 vi.mock('@/components/ui/buttonStyles', () => ({ ICONS: new Proxy({}, { get: () => 'M0 0' }), btnFilled: () => '', btnOutline: () => '' }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ replace: vi.fn() }), useRoute: () => ({ query: m.query }), RouterLink: { template: '<a><slot /></a>' } }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ replace: m.replace }), useRoute: () => ({ query: m.query }), RouterLink: { template: '<a><slot /></a>' } }))
 
 import Reports from '../Reports.vue'
 
@@ -75,6 +76,22 @@ describe('Reports – vývoj hodnoty', () => {
     wrapper.unmount()
     await flushPromises()
     expect(m.cancelValueTrend).not.toHaveBeenCalled()
+  })
+
+  it('po změně skladu odpojí hotový výsledek i odkaz na jeho úlohu', async () => {
+    m.query = { tab: 'trend', warehouse_id: '3', trend_job: '44' }
+    m.listWarehouses.mockResolvedValue([{ id: 3, name: 'Hlavní' }, { id: 4, name: 'Vedlejší' }])
+    m.getValueTrend.mockResolvedValue(report(44, '444'))
+    const wrapper = mount(Reports, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.get('[data-test="trend-table"]').text()).toContain('444')
+    await wrapper.get('#stock-report-warehouse').setValue('4')
+    await flushPromises()
+    expect(wrapper.find('[data-test="trend-table"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="trend-hint"]').exists()).toBe(true)
+    expect(m.replace).toHaveBeenLastCalledWith({ query: { tab: 'trend', warehouse_id: '4' } })
+    expect(m.createValueTrend).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('stará odpověď nepřepíše novější výsledek', async () => {

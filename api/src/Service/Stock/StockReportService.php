@@ -48,14 +48,14 @@ final class StockReportService
         if (!empty($q['item_type'])) {
             $filters['item_type'] = (string) $q['item_type'];
         }
-        if (!empty($q['below_min'])) {
+        if (filter_var($q['below_min'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
             $filters['below_min'] = true;
         }
-        if (!empty($q['hide_empty'])) {
+        if (filter_var($q['hide_empty'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
             $filters['hide_empty'] = true;
         }
         if (array_key_exists('active', $q) && $q['active'] !== '') {
-            $filters['active'] = (bool) (int) $q['active'];
+            $filters['active'] = filter_var($q['active'], FILTER_VALIDATE_BOOLEAN);
         }
         if (!empty($q['q'])) {
             $filters['q'] = (string) $q['q'];

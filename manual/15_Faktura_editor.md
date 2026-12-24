@@ -877,8 +877,9 @@ cena karty (standardní cena před individuální cenou, cenovou hladinou i akc�
 ceny řádku, ukáže se pod cenou „Ceník 1 000,00 · sleva 10 %“, u vyšší ceny „přirážka“. Ruční
 změna ceny ceníkovou cenu zachová a procento se přepočítá, jiná karta ji nahradí. Změna měny
 dokladu ceníkovou cenu zruší, protože platila v původní měně. Automaticky naceněný řádek ji
-dostane znovu v nové měně, u ručně zadané ceny slevu případně zadejte znovu. Je to jen
-informace: částky faktury počítá dál cena řádku. Na PDF ji rozepíše volba z
+dostane znovu v nové měně, u ručně zadané ceny slevu případně zadejte znovu. Pokud se po změně
+měny nepodaří získat novou automatickou cenu, editor vás vyzve k jejímu doplnění před uložením.
+Údaj o slevě je jen informace: částky faktury počítá dál cena řádku. Na PDF ji rozepíše volba z
 [§ 16.10.4](16_Faktura_PDF.md#16104-pdf-struktura). Se [slevou z celé faktury](#sleva-z-cele-faktury)
 se nesčítá.
 

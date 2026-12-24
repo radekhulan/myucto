@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   postDocument: vi.fn(),
   confirmDialog: vi.fn(),
   listClients: vi.fn(),
+  clientsRead: true,
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 
@@ -22,7 +23,7 @@ vi.mock('@/api/stock', async importOriginal => ({
 vi.mock('@/composables/useConfirmDialog', () => ({ confirmDialog: m.confirmDialog }))
 vi.mock('@/api/codebooks', () => ({ codebooksApi: { units: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/api/clients', () => ({ clientsApi: { list: m.listClients } }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, canWrite: () => true }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: (key: string) => key !== 'clients' || m.clientsRead, canWrite: () => true }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: null }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => m.toast }))
 vi.mock('vue-i18n', async importOriginal => ({
@@ -32,7 +33,7 @@ vi.mock('vue-i18n', async importOriginal => ({
 
 import DocumentEditor from '../DocumentEditor.vue'
 
-afterEach(() => { vi.clearAllMocks() })
+afterEach(() => { vi.clearAllMocks(); m.clientsRead = true })
 
 type Vm = {
   form: { warehouse_id: number | null; description: string }
@@ -108,6 +109,15 @@ describe('DocumentEditor: nákupní cena ruční příjemky', () => {
   it('v našeptávači karet příjemky neukazuje prodejní cenu', async () => {
     const { vm, unmount } = await openNewReceipt()
     expect(vm.rowOptions[0]![0]!.secondary).toBe('ks')
+    unmount()
+  })
+
+  it('bez práva na adresář nevolá jeho API', async () => {
+    m.clientsRead = false
+    const { vm, unmount } = await openNewReceipt()
+    await vm.suggestPartners('abc')
+    expect(m.listClients).not.toHaveBeenCalled()
+    expect(vm.partnerOptions).toEqual([])
     unmount()
   })
 

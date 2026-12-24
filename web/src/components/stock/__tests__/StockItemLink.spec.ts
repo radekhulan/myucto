@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 
-const m = vi.hoisted(() => ({ stockRead: true, stockEnabled: true }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: (key: string) => key !== 'stock' || m.stockRead }) }))
+const m = vi.hoisted(() => ({ stockRead: true, stockEnabled: true, hasCommercialFeatures: true, stockModuleDisabled: false }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ ...m, canRead: (key: string) => key !== 'stock' || m.stockRead }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplier: { stock_enabled: m.stockEnabled } }) }))
 
 import StockItemLink from '../StockItemLink.vue'
@@ -14,7 +14,15 @@ const open = (itemId: number | null | undefined, props = {}) => mount(StockItemL
 })
 
 describe('StockItemLink', () => {
-  beforeEach(() => { m.stockRead = true; m.stockEnabled = true })
+  beforeEach(() => { m.stockRead = true; m.stockEnabled = true; m.hasCommercialFeatures = true; m.stockModuleDisabled = false })
+
+  it('respektuje dostupnost modulu na instanci', () => {
+    m.stockModuleDisabled = true
+    expect(open(7).find('a').exists()).toBe(false)
+    m.stockModuleDisabled = false
+    m.hasCommercialFeatures = false
+    expect(open(7).find('a').exists()).toBe(false)
+  })
 
   it('vede z řádku dokladu na skladovou kartu', () => {
     const wrapper = open(7)

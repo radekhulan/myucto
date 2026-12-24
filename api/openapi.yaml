@@ -31000,7 +31000,8 @@ paths:
         výdej ze skladu, a aktivní rezervace prodejních objednávek — s rozpadem na
         konkrétní faktury (`invoices`) a objednávky (`sales_orders`), aby šlo
         dohledat, co který kus drží. Karta typu služba nerezervuje. Bez práva číst
-        vydané faktury je u řádku `invoices` jen množství, ostatní údaje jsou `null`.
+        vydané faktury jsou u řádku `invoices` identifikátory faktury a její položky,
+        číslo dokladu, odběratel, datum vystavení a splatnost `null`.
 
         Zálohová faktura nerezervuje (není závazek dodat), rozpracovaná ani
         stornovaná taky ne. Firmy se `stock_auto_issue = 1` tu z faktur mají trvale nulu.
@@ -33484,6 +33485,14 @@ paths:
         schema:
           type: boolean
         description: Jen u sestav status a replenishment.
+      - in: query
+        name: hide_empty
+        schema: { type: boolean, default: false }
+        description: U status vynechá řádky s nulovým množstvím i hodnotou, pokud karta nemá minimální zásobu.
+      - in: query
+        name: item_ids
+        schema: { type: string }
+        description: Jen u replenishment. Nejvýše 500 ID karet oddělených čárkami.
       - in: query
         name: active
         schema:

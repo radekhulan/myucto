@@ -108,11 +108,7 @@ final class StockQuantityAction
         $limit  = max(1, min(500, (int) ($q['limit'] ?? 100)));
         $offset = max(0, (int) ($q['offset'] ?? 0));
 
-        $result = $this->replenishment->suggest($supplierId, [
-            'warehouse_id' => self::warehouseId($q),
-            'below_min'    => !empty($q['below_min']),
-            'item_ids'     => self::itemIds($q),
-            'coefficient'  => isset($q['coefficient']) ? (float) $q['coefficient'] : null,
+        $result = $this->replenishment->suggest($supplierId, self::replenishmentFilters($q) + [
             'limit'        => $limit,
             'offset'       => $offset,
         ]);
@@ -123,6 +119,16 @@ final class StockQuantityAction
             'limit'  => $limit,
             'offset' => $offset,
         ]);
+    }
+
+    public static function replenishmentFilters(array $q): array
+    {
+        return [
+            'warehouse_id' => self::warehouseId($q),
+            'below_min'    => filter_var($q['below_min'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            'item_ids'     => self::itemIds($q),
+            'coefficient'  => isset($q['coefficient']) ? (float) $q['coefficient'] : null,
+        ];
     }
 
     /**

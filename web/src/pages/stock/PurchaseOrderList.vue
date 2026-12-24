@@ -91,7 +91,9 @@ function clearFilter(key: string) {
   applyFilters()
 }
 
+let loadVersion = 0
 async function load() {
+  const version = ++loadVersion
   listQuery.sync()
   loading.value = true
   try {
@@ -109,15 +111,17 @@ async function load() {
       limit: limit.value,
       offset: offset.value,
     })
+    if (version !== loadVersion) return
     orders.value = r.items
     approvalEnabled.value = r.approval_enabled === true
     if (!approvalEnabled.value && (filters.state === 'approval_pending' || filters.state === 'review_tasks')) filters.state = ''
     total.value = r.total
     limit.value = r.limit
+    if (page.value > totalPages.value) goToPage(totalPages.value)
   } catch (e: any) {
-    toast.error(e?.response?.data?.error?.message || t('common.error'))
+    if (version === loadVersion) toast.error(e?.response?.data?.error?.message || t('common.error'))
   } finally {
-    loading.value = false
+    if (version === loadVersion) loading.value = false
   }
 }
 
@@ -154,12 +158,16 @@ function applyQueryToPage(q: Record<string, string>) {
   filters.warehouse_id = q.warehouse_id ? Number(q.warehouse_id) : ''
   filters.stock_item_id = q.stock_item_id ? Number(q.stock_item_id) : ''
   itemSku.value = ''
-  if (filters.stock_item_id !== '') stockApi.getItem(filters.stock_item_id).then(item => { itemSku.value = item.sku }).catch(() => {})
+  const itemId = filters.stock_item_id
+  if (itemId !== '') stockApi.getItem(itemId).then(item => {
+    if (itemId === filters.stock_item_id) itemSku.value = item.sku
+  }).catch(() => {})
   filters.q = q.q ?? ''
   filters.from = q.from ?? ''
   filters.to = q.to ?? ''
   filters.expected_to = q.expected_to ?? ''
-  offset.value = (Math.max(1, Math.trunc(Number(q.page)) || 1) - 1) * limit.value
+  const requestedPage = Number(q.page)
+  offset.value = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? (requestedPage - 1) * limit.value : 0
   load()
 }
 const listQuery = useListQuery(() => page.value > 1 ? { ...buildQuery(), page: String(page.value) } : buildQuery(), applyQueryToPage)

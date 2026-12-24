@@ -19205,7 +19205,7 @@
       "allocation_by_qty": "Quantity",
       "post": "Post",
       "zero_cost_title": "Receipt without a purchase price",
-      "zero_cost_message": "These lines have no purchase price and will be received at zero value: {items}. Post anyway?",
+      "zero_cost_message": "These items have no purchase price: {items}. Without landed costs, they will be received at zero value. Post anyway?",
       "post_hint_way_b": "Way B — movements are not posted continuously, they flow into accounting at period closing.",
       "save_draft": "Save draft",
       "cancel": "Reverse",

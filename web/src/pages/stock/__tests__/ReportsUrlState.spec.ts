@@ -9,15 +9,17 @@ const m = vi.hoisted(() => ({
   replace: vi.fn(), route: undefined as any, readable: new Set<string>(),
 }))
 vi.mock('@/api/stock', () => ({ stockApi: {
+  accountingOptions: vi.fn().mockResolvedValue({ supplier_id: 1, features: { tax: true } }),
   reportStatus: m.reportStatus, reportSales: m.reportSales, getItem: m.getItem, listWarehouses: vi.fn().mockResolvedValue([{ id: 3, name: 'Hlavní' }]),
 } }))
 vi.mock('@/api/eshop', () => ({ eshopApi: {
   listCategories: vi.fn().mockResolvedValue([{ id: 12, name: 'Motocykly', path: '/12/', depth: 0, archived: false }]),
   listAttributes: vi.fn().mockResolvedValue([{ id: 14, name: 'Umístění', unit: null, data_type: 'text', archived: false }]),
 } }))
+vi.mock('@/components/stock/StockTaxPanel.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/api/catalogJobs', () => ({ catalogJobsApi: { createValuation: m.createValuation, createValueTrend: m.createValueTrend } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: (key: string) => m.readable.has(key), canWrite: () => true }) }))
-vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1, currentSupplier: { accounting_mode: 'tax_evidence' } }) }))
+vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => ({ currentSupplierId: 1, currentSupplier: { accounting_mode: 'double_entry' } }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: vi.fn(), warning: vi.fn() }) }))
 vi.mock('@/composables/useFormat', () => ({
   formatMoney: (value: number, currency = 'CZK') => `${value} ${currency}`, formatDate: (value: string) => value,
@@ -31,7 +33,7 @@ vi.mock('vue-router', () => ({
 
 import Reports from '../Reports.vue'
 
-const stubs = { ClientSearchSelect: true, PaginationBar: true, EmptyState: true, DateInput: true, CatalogJobProgress: true, ColumnPicker: true }
+const stubs = { StockTaxPanel: true, ClientSearchSelect: true, PaginationBar: true, EmptyState: true, DateInput: true, CatalogJobProgress: true, ColumnPicker: true }
 const open = async () => { const wrapper = mount(Reports, { global: { stubs } }); await flushPromises(); return wrapper }
 const click = async (wrapper: Awaited<ReturnType<typeof open>>, text: string) => {
   await wrapper.findAll('button').find(b => b.text() === text)!.trigger('click')
@@ -108,6 +110,16 @@ describe('Reports: stav sestavy v adrese', () => {
     await flushPromises()
     expect(m.reportStatus).toHaveBeenCalledTimes(1)
     expect(m.route.query).toEqual({})
+  })
+
+  it('návrat z účetní záložky na čistý odkaz otevře stav zásob', async () => {
+    m.readable.add('accounting')
+    m.route.query = { accounting_tab: 'tax' }
+    const wrapper = await open()
+    expect(wrapper.get('[data-test="tab-tax"]').attributes('aria-selected')).toBe('true')
+    m.route.query = {}
+    await flushPromises()
+    expect(wrapper.get('[data-test="tab-status"]').attributes('aria-selected')).toBe('true')
   })
 
   it('vývoj hodnoty po návratu sám nepočítá', async () => {

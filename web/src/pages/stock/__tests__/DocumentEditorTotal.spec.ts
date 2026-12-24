@@ -20,7 +20,7 @@ vi.mock('@/api/stock', async importOriginal => ({
   }),
 }))
 vi.mock('@/api/codebooks', () => ({ codebooksApi: { units: vi.fn().mockResolvedValue([]) } }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, canWrite: () => true }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ hasCommercialFeatures: true, canRead: () => true, canWrite: () => true }) }))
 vi.mock('@/stores/supplier', () => ({ useSupplierStore: () => m.supplier }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => m.toast }))
 vi.mock('vue-i18n', async importOriginal => ({

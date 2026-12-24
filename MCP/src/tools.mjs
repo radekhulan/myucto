@@ -5449,12 +5449,9 @@ export const TOOLS = [
     apiReason: NOT_IN_CLIENT_CATALOG,
     title: 'Rezervované zboží',
     description:
-      'Kusy, které jsou fyzicky skladem, ale drží je vystavená faktura bez zaúčtované '
-      + 'výdejky — s rozpadem na konkrétní faktury (číslo, odběratel, množství, datum), '
-      + 'aby šlo dohledat, co který kus drží.\n\n'
-      + 'Zálohová faktura nerezervuje (není závazek dodat), rozpracovaná a stornovaná '
-      + 'taky ne. Firmy, kde výdejka vzniká rovnou při vystavení faktury, tu budou mít '
-      + 'trvale nulu — u nich žádné okno mezi závazkem a výdejem není a je to správně.',
+      'Rezervace z vystavených faktur bez zaúčtované výdejky a z prodejních objednávek. '
+      + 'Bez práva číst faktury se u nich nezobrazují údaje o dokladu ani odběrateli. '
+      + 'Služby, zálohové faktury, koncepty a stornované faktury nerezervují.',
     inputSchema: schema({
       item_ids: arrayOf('ID zboží. Bez nich všechny rezervace.', undefined, [], {
         items: { type: 'integer' },

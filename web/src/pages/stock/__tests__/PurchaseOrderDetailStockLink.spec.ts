@@ -18,7 +18,7 @@ vi.mock('@/api/client', () => ({ api: { get: vi.fn(async () => ({ data: {} })) }
 vi.mock('@/api/codebooks', () => ({ codebooksApi: { currencies: vi.fn(async () => [{ id: 1, code: 'CZK' }]), vatRates: vi.fn(async () => []), units: vi.fn(async () => []) } }))
 vi.mock('@/composables/usePurchaseApprovalCount', () => ({ usePurchaseApprovalCount: () => ({ procurementEnabled: { value: false } }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canRead: () => true, canWrite: () => true, user: { id: 1 } }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ hasCommercialFeatures: true, canRead: () => true, canWrite: () => true, user: { id: 1 } }) }))
 vi.mock('vue-router', () => ({
   useRoute: () => ({ name: 'stock-purchase-order-detail', params: { id: '42' }, query: {} }),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),

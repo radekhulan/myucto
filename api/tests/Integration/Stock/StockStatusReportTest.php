@@ -59,6 +59,16 @@ final class StockStatusReportTest extends StockTestCase
         self::assertSame($all['totals']['value_total'], $shown['totals']['value_total']);
     }
 
+    public function testStatusBooleanFiltersAcceptTextAndNumbers(): void
+    {
+        foreach (['0' => false, '1' => true, 'false' => false, 'true' => true] as $input => $enabled) {
+            $filters = StockReportService::normalizeStatusFilters(array_fill_keys(['active', 'hide_empty', 'below_min'], (string) $input));
+            self::assertSame($enabled, $filters['active']);
+            self::assertSame($enabled, $filters['hide_empty'] ?? false);
+            self::assertSame($enabled, $filters['below_min'] ?? false);
+        }
+    }
+
     public function testCategoryFilterIncludesSubcategoriesOnly(): void
     {
         $sid = $this->createSupplier();

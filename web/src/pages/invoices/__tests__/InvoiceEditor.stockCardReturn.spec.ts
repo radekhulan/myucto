@@ -88,9 +88,37 @@ describe('Návrat ze skladové karty do rozepsané faktury', () => {
     stock.getItemPackaging.mockResolvedValue({ base_unit: 'h', units: [] })
     row().vm.$emit('open-item')
     await comeBack()
+    expect(stock.getItem).toHaveBeenCalledTimes(1)
     expect(vm.form.items.map(item => Number(item.unit_price_without_vat))).toEqual([1200, 17])
     expect(vm.form.items[0]!.description).toBe('Práce na motoru')
     expect(row().props('availabilityText')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('při nedostupném balení nezamění cenu kartonu za kusovou cenu', async () => {
+    const { wrapper, vm, row } = await mountEditor()
+    vm.form.items[0]!.unit = 'KT'
+    stock.getItem.mockResolvedValueOnce(card({ unit: 'ks', sale_price_without_vat: '100',
+      units: [{ unit_code: 'KT', numerator: 10, denominator: 1, factor: '10' }] }))
+    stock.getItemPackaging.mockRejectedValueOnce(new Error('offline'))
+    row().vm.$emit('open-item')
+    await comeBack()
+    expect(Number(vm.form.items[0]!.unit_price_without_vat)).toBe(1000)
+    wrapper.unmount()
+  })
+
+  it('při dvou návratech nepřevezme starší odpověď', async () => {
+    const { wrapper, vm, row } = await mountEditor()
+    let finish!: (item: ReturnType<typeof card>) => void
+    stock.getItem.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce(card({ sale_price_without_vat: '1300', units: [] }))
+    row().vm.$emit('open-item')
+    await comeBack()
+    row().vm.$emit('open-item')
+    await comeBack()
+    finish(card({ sale_price_without_vat: '1100', units: [] }))
+    await flushPromises()
+    expect(Number(vm.form.items[0]!.unit_price_without_vat)).toBe(1300)
     wrapper.unmount()
   })
 

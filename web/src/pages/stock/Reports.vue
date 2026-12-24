@@ -323,6 +323,12 @@ async function abandonTrend() {
   const job = trendJob.value
   if (job && trendJobStarted.value && ['queued', 'running'].includes(job.status)) await catalogJobsApi.cancelValueTrend(job.id).catch(() => {})
 }
+watch([() => filters.warehouse_id, () => trendFilters.from, () => trendFilters.to, trendGroup], () => {
+  void abandonTrend()
+  trendJob.value = null
+  trendReport.value = null
+  trendJobStarted.value = false
+}, { flush: 'sync' })
 async function startTrend(seq: number) {
   await abandonTrend()
   const generation = trendGeneration
@@ -410,7 +416,8 @@ async function load() {
   loading.value = true
   try {
     if (tab.value === 'status') {
-      statusReport.value = await stockApi.reportStatus(statusParams())
+      const report = await stockApi.reportStatus(statusParams())
+      if (seq === loadSeq) statusReport.value = report
     } else if (tab.value === 'sales') {
       await loadSales()
     } else if (tab.value === 'trend') {
@@ -433,6 +440,7 @@ function clearValuationTimer() { if (valuationTimer) clearTimeout(valuationTimer
 async function startValuation() {
   clearValuationTimer()
   const generation = ++valuationGeneration
+  valuationJob.value = null
   valuationResult.value = null
   valuationReport.value = null
   valuationPage.value = 1
@@ -550,7 +558,8 @@ watch(() => JSON.stringify(stateQuery.value), () => {
 })
 // Odkaz Sestavy z nabídky nad otevřenou sestavou vrací výchozí stav.
 watch(() => route.query, query => {
-  if (route.path !== ownPath || Object.keys(query).length > 0 || Object.keys(stateQuery.value).length === 0) return
+  if (route.path !== ownPath || Object.keys(query).length > 0 || (!extra.value && Object.keys(stateQuery.value).length === 0)) return
+  extra.value = undefined
   applyQuery(query)
   selectTab(tab.value)
 })
@@ -594,6 +603,8 @@ onMounted(async () => {
   // Odkazy ze seznamu úloh na pozadí a z detailu karty: ?trend_job=…, ?valuation_job=…, ?tab=sales&stock_item_id=…
   const trendJobId = Number(route.query.trend_job)
   const jobId = Number(route.query.valuation_job)
+  const initialTrend = trendGeneration
+  const initialValuation = valuationGeneration
   try { warehouses.value = await stockApi.listWarehouses(true) } catch { warehouses.value = [] }
   // Kategorie a parametry čte jen uživatel s právem ke katalogu (jinak by šly zbytečné 403);
   // bez nich filtry kategorie, parametru a seskupení zůstanou skryté.
@@ -605,18 +616,24 @@ onMounted(async () => {
     stockApi.getItem(salesFilters.stock_item_id).then(item => { salesFilters.item_label = item.sku }).catch(() => {})
   }
   if (Number.isSafeInteger(trendJobId) && trendJobId > 0) {
+    if (initialTrend !== trendGeneration) return
     tab.value = 'trend'
     trendJobStarted.value = false
     try {
-      trendJob.value = await catalogJobsApi.getValueTrendStatus(trendJobId)
+      const job = await catalogJobsApi.getValueTrendStatus(trendJobId)
+      if (initialTrend !== trendGeneration) return
+      trendJob.value = job
       await pollTrend()
     } catch (e: any) { toast.error(e?.response?.data?.error?.message || t('common.error')) }
     return
   }
   if (Number.isSafeInteger(jobId) && jobId > 0) {
+    if (initialValuation !== valuationGeneration) return
     tab.value = 'valuation'
     try {
-      valuationJob.value = await catalogJobsApi.getValuationStatus(jobId)
+      const job = await catalogJobsApi.getValuationStatus(jobId)
+      if (initialValuation !== valuationGeneration) return
+      valuationJob.value = job
       await pollValuation()
     } catch (e: any) { toast.error(e?.response?.data?.error?.message || t('common.error')) }
     return

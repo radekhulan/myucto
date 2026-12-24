@@ -134,6 +134,27 @@ describe('Nacenění běžné skladové karty v cizí měně', () => {
     wrapper.unmount()
   })
 
+  it('po změně z EUR do Kč nedovolí při výpadku uložit původní eurovou cenu jako koruny', async () => {
+    quoteItems.mockReset()
+    const { wrapper, vm } = await mountEurEditor()
+    vm.stockItemsCache.set(1, { id: 1, unit: 'ks', sku: 'A', name: 'Sada', has_customer_prices: true })
+    quoteItems.mockImplementationOnce(async ({ lines }) => ({
+      lines: [{ key: lines[0].key, unit: 'ks', unit_price: '40.00', list_unit_price: '50.00' }],
+    }))
+    vm.onStockSelect(0, 1)
+    await flushPromises()
+    const row = vm.form.items[0]!
+    expect(row.unit_price_without_vat).toBe(40)
+    quoteItems.mockRejectedValueOnce(new Error('offline'))
+    Object.assign(vm.form, { currency_id: 1, currency: 'CZK' })
+    await flushPromises()
+    expect(quoteItems).toHaveBeenLastCalledWith(expect.objectContaining({ currency: 'CZK' }))
+    expect(row.unit_price_without_vat).toBe(0)
+    expect(row.list_unit_price).toBeNull()
+    expect(vm.stockPriceFxKey(row)).toBe('invoice.stock_price_missing')
+    wrapper.unmount()
+  })
+
   it('ručně zadaná nula u skladové položky je záměr a uložení neblokuje', async () => {
     quoteItems.mockReset()
     const { wrapper, vm } = await mountEurEditor()

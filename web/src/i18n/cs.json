@@ -19205,7 +19205,7 @@
       "allocation_by_qty": "Množství",
       "post": "Zaúčtovat",
       "zero_cost_title": "Příjemka bez nákupní ceny",
-      "zero_cost_message": "Tyto řádky nemají nákupní cenu a naskladní se v nulové hodnotě: {items}. Zaúčtovat i tak?",
+      "zero_cost_message": "Chybí nákupní cena u těchto položek: {items}. Bez vedlejších nákladů se naskladní v nulové hodnotě. Zaúčtovat i tak?",
       "post_hint_way_b": "Způsob B - pohyby se neúčtují průběžně, promítnou se do účetnictví až v uzávěrce.",
       "save_draft": "Uložit koncept",
       "cancel": "Stornovat",

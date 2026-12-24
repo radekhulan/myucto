@@ -1834,8 +1834,9 @@ Pravidla účetního FIFO:
 **Vše**, **Příjemky**, **Výdejky** a **Převodky** (stránkovaný, nejvýše 500 řádků
 na stránku). Filtry: sklad, stav, původ a fulltext. Volba původu **Automaticky (mimo ruční)**
 ukáže vše, co vzniklo z faktur, dobropisů, objednávek a inventur, **Ručně** naopak jen doklady
-založené v editoru. Filtry a stránka jsou v adrese, po otevření dokladu a návratu zpět najdete
-seznam stejný (platí i pro `Skladové karty` a `Objednávky dodavatelům`). Sloupce zahrnují číslo dokladu, datum,
+založené v editoru. Po návratu z detailu se podle adresy obnoví filtry a stránka seznamu.
+Totéž platí pro `Objednávky dodavatelům`. U `Skladových karet` se obnoví filtry a seznam
+se načte od začátku. Sloupce zahrnují číslo dokladu, datum,
 typ, sklad (u převodky „odkud → kam"), partnera, popis, **původ** a **stav**.
 
 Doklad má tři podoby:

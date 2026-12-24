@@ -468,12 +468,8 @@ final class StockReportAction
                 $canReadMargin = RequestAuthorization::allows($request, 'accounting', AccessLevel::READ);
                 $out = $this->xlsx->sales($this->sales->export($supplierId, $filters, $canReadMargin));
             } elseif ($name === 'replenishment') {
-                $q = $request->getQueryParams();
-                $out = $this->xlsx->replenishment($this->replenishment->all($supplierId, [
-                    'warehouse_id' => $q['warehouse_id'] ?? null,
-                    'below_min'    => !empty($q['below_min']),
-                    'coefficient'  => $q['coefficient'] ?? null,
-                ]));
+                $filters = StockQuantityAction::replenishmentFilters($request->getQueryParams());
+                $out = $this->xlsx->replenishment($this->replenishment->all($supplierId, $filters));
             } elseif ($name === 'status') {
                 $data = $this->service->status($supplierId, $this->statusFilters($request));
                 $out = $format === 'pdf'
