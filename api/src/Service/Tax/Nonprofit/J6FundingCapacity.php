@@ -10,6 +10,7 @@ use MyInvoice\Service\Accounting\Funding\CostCoverage;
 use MyInvoice\Service\Accounting\Funding\NativeCostCoverage;
 use MyInvoice\Service\Accounting\PostingException;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\J6SourceRules;
+use MyInvoice\Service\Tax\Return\TaxReturnException;
 final class J6FundingCapacity
 {
     public function __construct(private readonly Connection $db,private readonly NonprofitTaxAssessmentRepository $assessments,private readonly NonprofitTaxSourceRepository $sources,private readonly J6FundingProjection $funding) {}
@@ -131,7 +132,7 @@ final class J6FundingCapacity
                 }
             }
             $corrections=$this->corrections($supplier,$period,$facts);
-            $use=$groups=[];
+            $use=$groups=$corrected=$funded=[];
             foreach($facts['cost_pools'] as $pool){
                 $total='0';
                 $net=0;
@@ -151,12 +152,17 @@ final class J6FundingCapacity
                         default=>'Financovat jde jen náklad z přijaté faktury nebo účtenky. Tento náklad je zaúčtovaný z jiného druhu dokladu, nebo jeho doklad už neexistuje.',
                     },409,null,$id);
                     $missing=array_values(array_diff($state['required'],array_keys($pooled)));
-                    if($missing===[]&&$state['original']!==null&&array_intersect($state['original'],array_keys($pooled))===[])$missing=$state['original'];
-                    if($missing!==[]||$state['original']===[])$this->missingCorrection($supplier,$corrections,$id,$missing);
-                    if($state['reversed']&&isset($byCost[$id]))throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Náklad je ke konci období stornovaný, takže na něj čerpat nejde. Financování přesuňte na nový zápis nákladu.',422,null,$id);
+                    if($missing===[]&&$state['original']!==null&&array_intersect($state['original'],array_keys($pooled))===[]){
+                        $missing=array_values(array_filter($state['original'],$corrections->current(...)));
+                        if($missing===[])throw new NonprofitTaxAssessmentException('nonprofit_tax_funding_native_credit_note','Náklad je na dobropisu k faktuře, která v tomto období nemá nákladový řádek, takže k němu do fondu nákladů není co přidat. Financování na něj zrušte.',409,null,$id);
+                    }
+                    if($missing!==[])$this->missingCorrection($supplier,$corrections,$id,$missing);
+                    if($state['reversed']&&isset($byCost[$id]))throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Náklad je ke konci období stornovaný, takže na něj čerpat nejde. Financování přesuňte na nový zápis nákladu, nebo ho zrušte.',422,null,$id);
                     $use[$line]=bcadd($byCost[$id]??'0',$coverage->claimed($supplier,$line,['j6_period_id'=>$period]),0);
                     // Chybu stropu nese financovaný řádek faktury.
-                    if($state['group']!==null&&(!isset($groups[$state['group']])||isset($byCost[$id])))$groups[$state['group']]=$id;
+                    if(!isset($groups[$state['group']])||isset($byCost[$id]))$groups[$state['group']]=$id;
+                    if($state['corrected'])$corrected[$state['group']]=true;
+                    if(isset($byCost[$id]))$funded[$state['group']]=true;
                     $rowUse=bcadd($use[$line],(string)$native->periodCovered($supplier,$line,$state['reversed']||$state['restored']),0);
                     if(bccomp($rowUse,(string)$cost['amount_cents'],0)>0)$this->overcovered();
                     $total=bcadd($total,$rowUse,0);
@@ -164,12 +170,21 @@ final class J6FundingCapacity
                 if(bccomp($total,(string)max(0,$net),0)>0)$this->overcovered();
             }
             // Cizí náklad ve fondu nezvyšuje, kolik jde čerpat na opravenou fakturu: strop platí na všechny její řádky ze všech fondů a modulů.
-            foreach($groups as $group=>$id)foreach($corrections->limits($group) as $limit){
+            $claimed=function(array $limit)use(&$use,$corrections,$coverage,$supplier,$period):string{
                 $total=(string)$limit['direct_cents'];
-                foreach($limit['costs'] as $line)$total=bcadd($total,$use[$line]??=$corrections->current($line)?$coverage->claimed($supplier,$line,['j6_period_id'=>$period]):$this->carriedClaims($supplier,$period,$line,$coverage),0);
-                if(bccomp($total,(string)$limit['net_cents'],0)>0)throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Na fakturu nebo zápis tohoto nákladu je čerpáno víc, než z nich po dobropisech a stornech zbývá. Do čerpání se počítají všechny jejich nákladové řádky, všechny fondy nákladů i krytí z jiných modulů. Snižte čerpání.',422,null,$id);
+                foreach($limit['costs'] as $line)$total=bcadd($total,$use[$line]??=$corrections->current($line)?$coverage->claimed($supplier,$line,['j6_period_id'=>$period]):$this->otherPeriodClaims($supplier,$period,$line,$coverage),0);
+                return $total;
+            };
+            foreach($groups as $group=>$id){
+                if(isset($corrected[$group]))foreach($corrections->limits($group) as $limit){
+                    if(bccomp($claimed($limit),(string)$limit['net_cents'],0)>0)throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Na fakturu nebo zápis tohoto nákladu je čerpáno víc, než z nich po dobropisech a stornech zbývá. Do čerpání se počítají všechny jejich nákladové řádky, všechny fondy nákladů i krytí z jiných modulů. Snižte čerpání.',422,null,$id);
+                }
+                if(isset($funded[$group]))foreach($corrections->laterLimits($group) as $limit){
+                    if(bccomp($claimed($limit),(string)$limit['net_cents'],0)<=0)continue;
+                    foreach($limit['later'] as $line)if(bccomp($use[$line],'0',0)>0)throw new NonprofitTaxAssessmentException('nonprofit_funding_cost_overcovered','Na tutéž fakturu nebo zápis čerpá i potvrzené posouzení pozdějšího období a dohromady je to víc, než z nich po opravách zbývá. Snižte čerpání, nebo nejdřív odvolejte pozdější posouzení.',422,null,$id);
+                }
             }
-        }catch(PostingException $e){throw new NonprofitTaxAssessmentException($e->errorCode,$e->getMessage(),$e->httpStatus);}
+        }catch(PostingException|TaxReturnException $e){throw new NonprofitTaxAssessmentException($e->errorCode,$e->getMessage(),$e->httpStatus,previous:$e);}
     }
     /**
      * Řádky opravy, které ve fondu nákladu chybí. Hláška poradí jen to, co jde udělat: řádek převzatý společnou alokací
@@ -188,10 +203,11 @@ final class J6FundingCapacity
         },409,null,$cost,context:['missing_source_ids'=>array_map(static fn(int $line):string=>'line:'.$line,array_slice($missing,0,J6InterestMismatch::MAX_ROWS)),'missing_count'=>count($missing)]);
     }
     /**
-     * Dřívější krytí řádku z jiného období, který dál platí. Potvrzené posouzení staršího roku se tu jen čte: jeho podklady
-     * neposuzuje nové potvrzení, takže na rozdíl od {@see costClaims()} nevyžaduje jejich shodu se současným deníkem.
+     * Krytí řádku z jiného období. Potvrzené posouzení J6 toho období se tu jen čte: jeho podklady neposuzuje nové potvrzení,
+     * takže na rozdíl od {@see costClaims()} nevyžaduje jejich shodu se současným deníkem. Nároky ostatních modulů si platnost
+     * ověřují samy.
      */
-    private function carriedClaims(int $supplier,int $period,int $line,CostCoverage $coverage):string
+    private function otherPeriodClaims(int $supplier,int $period,int $line,CostCoverage $coverage):string
     {
         $total='0';
         foreach($coverage->moduleClaims($supplier,$line) as $claims)foreach($claims as $claim)$total=bcadd($total,(string)$claim['amount_cents'],0);
