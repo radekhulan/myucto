@@ -94,7 +94,7 @@ final class DppoReturnDataProvider
      *   warnings: list<string>
      * }
      */
-    public function gather(int $supplierId, int $year, array $inputs = [], ?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $problems = null): array
+    public function gather(int $supplierId, int $year, array $inputs = [], ?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $problems = null, bool $keepNegativeLines = false): array
     {
         $decree = (new AccountingDecreeService($this->db))->assertDppoSupported($supplierId, $year);
         $warnings = [];
@@ -104,7 +104,7 @@ final class DppoReturnDataProvider
         array_push($warnings, ...$advanceWarnings);
         if ($decree === '504') {
             if ($this->nonprofit === null) throw new TaxReturnException('nonprofit_dppo_provider_required', 'Výpočet504 vyžaduje úplný nativní zdroj podkladů.', 422);
-            $gathered = $this->nonprofit->gather($supplierId, $year, $inputs, problems: $problems);
+            $gathered = $this->nonprofit->gather($supplierId, $year, $inputs, problems: $problems, keepNegativeLines: $keepNegativeLines);
             $gathered['warnings'] = [...(array) ($gathered['warnings'] ?? []), ...$advanceWarnings];
             return $gathered + ['bank_accounts'=>$bankAccounts,'bank_account'=>$bankAccount,'legal_form'=>LossDeductionEligibility::legalForm($this->db->pdo(), $supplierId)];
         }

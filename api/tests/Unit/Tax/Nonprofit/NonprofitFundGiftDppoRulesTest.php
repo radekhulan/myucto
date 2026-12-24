@@ -84,8 +84,8 @@ final class NonprofitFundGiftDppoRulesTest extends TestCase
             'classification' => ['regime' => 'subject', 'method' => 'unbooked_addition', 'legal_basis' => 'zdp_23_3a_14']];
     }
 
-    /** Na ř. 62 jde jen přebytek vzniklý stornem zúčtování z fondu; jiný záporný osvobozený výnos na ř. 109 zůstává. */
-    public function testOnlyReversalPartOfNegativeLineMovesToLine62(): void
+    /** Přebytek vzniklý stornem zúčtování z fondu a jiný záporný osvobozený výnos mají na ř. 62 každý svou položku, storno jen jednou. */
+    public function testReversalAndOtherNegativePartMoveToLine62Separately(): void
     {
         $exempt = ['regime' => 'exempt', 'method' => 'none', 'legal_basis' => 'zdp_19b_2b_1_3'];
         $result = ['accounting_result_cents' => -40000, 'excluded_revenue_cents' => -40000, 'assessed_result_cents' => 0] + self::j6Result([
@@ -94,8 +94,11 @@ final class NonprofitFundGiftDppoRulesTest extends TestCase
             ['id' => 'line:9', 'kind' => 'revenue', 'amount_cents' => -10000, 'adjustment_cents' => 10000, 'classification' => $exempt],
         ]);
         $bridge = (new NonprofitDppoClassificationBridge())->build($result);
-        self::assertSame([-40000, -10000, 30000], [$bridge['line_cents'][10], $bridge['line_cents'][109], $bridge['line_cents'][62]]);
-        self::assertSame(30000, $bridge['line62_items'][0]['amount_cents']);
+        self::assertSame([-40000, 0, 40000], [$bridge['line_cents'][10], $bridge['line_cents'][109], $bridge['line_cents'][62]]);
+        self::assertSame([
+            ['line' => 109, 'amount_cents' => 30000, 'text' => 'Storno zúčtování osvobozeného daru z fondu'],
+            ['line' => 109, 'amount_cents' => 10000, 'text' => 'Ostatní záporné vyloučené příjmy z ř. 109'],
+        ], $bridge['line62_items']);
     }
 
     /** Záporné storno zúčtování z dřívějšího roku povinnost nezakládá, kladné (storno protizápisu) ano. */

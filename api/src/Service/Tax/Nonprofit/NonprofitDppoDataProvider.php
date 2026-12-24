@@ -27,10 +27,11 @@ final class NonprofitDppoDataProvider
     /**
      * @param (callable(string $step): void)|null $passed hlásí splněné kroky připravenosti
      *        (NonprofitDppoReadiness::STEPS); výpočet zůstává fail-fast a jinak se nemění
+     * @param bool $keepNegativeLines podoba starších záznamů, viz NonprofitDppoClassificationBridge::keepsNegativeLines()
      */
-    public function gather(int $supplier,int $fiscalYear,array $inputs=[],?callable $passed=null,?NonprofitDppoInputProblems $problems=null):array
+    public function gather(int $supplier,int $fiscalYear,array $inputs=[],?callable $passed=null,?NonprofitDppoInputProblems $problems=null,bool $keepNegativeLines=false):array
     {
-        return(new DimensionPeriodGuard($this->db))->transaction(function()use($supplier,$fiscalYear,$inputs,$passed,$problems):array{
+        return(new DimensionPeriodGuard($this->db))->transaction(function()use($supplier,$fiscalYear,$inputs,$passed,$problems,$keepNegativeLines):array{
             (new DimensionPeriodGuard($this->db))->lockPeriods($supplier);
             $period=(new AccountingPeriodRepository($this->db))->findByYear($supplier,$fiscalYear)??throw new TaxReturnException('nonprofit_dppo_period_required','DPPO 504 vyžaduje skutečné účetní období.',422);
             if($this->assessmentSource->currentIsPagedOnly($supplier,(int)$period['id'])){
@@ -77,7 +78,7 @@ final class NonprofitDppoDataProvider
             // Tolerantní výpočet konceptu vynechá uložené volby, které posouzení nebo profil mezitím zneplatnily.
             if($problems!==null)$inputs=$problems->usable($assessment,$legal['profile'],fn(array $items):array=>$this->adjustments($supplier,$period,$assessment,$items));
             $elections=$inputs['nonprofit']??[];if(!is_array($elections))$this->invalid();
-            $bridge=(new NonprofitDppoClassificationBridge())->build($assessment['result'],$elections['documented_lines']??[]);
+            $bridge=(new NonprofitDppoClassificationBridge())->build($assessment['result'],$elections['documented_lines']??[],$keepNegativeLines);
             $adjustments=$this->adjustments($supplier,$period,$assessment,$elections['adjustments']??[]);
             $savingDue=(new NonprofitTaxSavingsLedger($this->db))->due($supplier,(int)$period['id']);
             $context=NonprofitDppoComputation::seal(['schema'=>NonprofitDppoLegalRules::VERSION,'legal_profile'=>$legal,

@@ -315,7 +315,7 @@ final class TaxReturnApiTest extends TestCase
         ], $amended['return']['row_version'], $this->userId, 'dodatecne');
         $block = $saved['computed']['amendment'];
         self::assertSame([320000.0, 300000.0, 20000.0], [$block['new_loss'], $block['last_known_loss'], $block['loss_difference']]);
-        self::assertStringNotContainsString('není důvod', implode("\n", $block['warnings']));
+        self::assertStringNotContainsString('nemění poslední známou daň', implode("\n", $block['warnings']));
 
         $args = ['type' => 'po', 'year' => (string) self::YEAR];
         [$req, $res] = $this->req('GET', '/api/tax-return/po/' . self::YEAR . '/xml');

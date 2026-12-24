@@ -3,13 +3,13 @@
 declare(strict_types=1);
 namespace MyInvoice\Service\Tax\Nonprofit;
 
-use MyInvoice\Service\Tax\Return\TaxReturnException;
+use MyInvoice\Service\Tax\Return\{TaxFormAmount,TaxReturnException};
 
 final class NonprofitDppoClassificationBridge
 {
     /**
      * Text zvláštní přílohy k ř. 62 podle řádku stornovaného zúčtování. XSD t_prilohy připouští 72 znaků a sestavení věty
-     * připojí „ (částka Kč)“ (až 21 znaků): texty mají nejvýš 50 znaků.
+     * připojí „ (částka Kč)“ (až 24 znaků, u ř. 62 s haléři): texty mají nejvýš 48 znaků.
      */
     public const REVERSAL_TEXTS = [
         101 => 'Storno zúčtování daru z fondu mimo předmět',
@@ -17,7 +17,19 @@ final class NonprofitDppoClassificationBridge
         140 => 'Storno zúčtování zdaněného daru z fondu',
     ];
 
-    /** Text zvláštní přílohy k řádkům darů přes fond (nejvýš 50 znaků, viz výše). */
+    /** Text zvláštní přílohy k ř. 62 podle řádku, na kterém vyloučené příjmy vyšly záporně (nejvýš 48 znaků, viz výše). */
+    public const NEGATIVE_TEXTS = [
+        100 => 'Záporný úhrn příjmů mimo předmět daně z ř. 100',
+        101 => 'Záporný úhrn příjmů mimo předmět daně z ř. 101',
+        109 => 'Záporný úhrn osvobozených příjmů z ř. 109',
+        110 => 'Záporný úhrn osvobozených příjmů z ř. 110',
+        120 => 'Záporný úhrn příjmů se srážkovou daní z ř. 120',
+    ];
+
+    /** Text zbytku záporného řádku, jehož část už na ř. 62 přešla jako storno zúčtování fondu (není to úhrn řádku). */
+    public const NEGATIVE_REST_TEXT = 'Ostatní záporné vyloučené příjmy z ř. ';
+
+    /** Text zvláštní přílohy k řádkům darů přes fond (nejvýš 48 znaků, viz výše). */
     public const APPENDIX_TEXTS = [
         30 => 'Neosvobozený dar přijatý na fond (§ 23/3/a/14)',
         140 => 'Zúčtování zdaněného daru z fondu (§ 23/4/d)',
@@ -48,7 +60,25 @@ final class NonprofitDppoClassificationBridge
         return $out;
     }
 
-    public function build(array $result,array $documentedLines=[]):array
+    /**
+     * Most uložený dřív, než se záporný řádek přesouval na ř. 62. Finalizovaná přiznání se při čtení ověřují novým
+     * sestavením mostu: takový záznam se sestaví původním způsobem, jinak by přestal být čitelný.
+     */
+    public static function keepsNegativeLines(array $bridge):bool
+    {
+        foreach(array_keys(self::NEGATIVE_TEXTS) as $line)if(($bridge['line_cents'][$line]??0)<0)return true;
+        return false;
+    }
+
+    /** Vykazuje uložené přiznání zápornou částku? Rozhodují celé koruny: −0,40 Kč je v přiznání nula a podat ho lze. */
+    public static function reportsNegativeLine(array $bridge):bool
+    {
+        foreach(array_keys(self::NEGATIVE_TEXTS) as $line)if(TaxFormAmount::kc(($bridge['line_cents'][$line]??0)/100)<0.0)return true;
+        return false;
+    }
+
+    /** @param bool $keepNegativeLines jen pro ověření a klon uloženého záznamu ({@see keepsNegativeLines()}) */
+    public function build(array $result,array $documentedLines=[],bool $keepNegativeLines=false):array
     {
         if(($result['ruleset']??null)!==NonprofitTaxRules::VERSION||($result['scope']??null)!=='classification_bridge_before_general_adjustments'||!is_array($result['rows']??null))self::invalid();
         foreach($documentedLines as $documented)if(!is_array($documented))self::invalid();
@@ -84,13 +114,21 @@ final class NonprofitDppoClassificationBridge
         // řádek podat nelze (pokyny k DPPO: ř. 20 až 170 nemohou být záporné): přebytek zvýší výsledek hospodaření
         // na ř. 62 (ostatní případy zvýšení) se zvláštní přílohou. Základ daně se tím nemění.
         $line62=[];
-        // Přesouvá se jen část vzniklá stornem; jiný záporný výnos na řádku zůstává (jeho text by příloha neuvedla). Na ř. 140
+        // Část vzniklá stornem má v příloze vlastní text, zbytek záporného řádku přesune následující krok. Na ř. 140
         // je jiný záporný výnos jen ruční protizápis bez storna: ten dál odmítne pojistka níže (opravuje se stornem).
         foreach($reversed as $fundLine=>$reversal)if(bccomp($lines[$fundLine],'0',0)<0){
             $excess=bcsub('0',$lines[$fundLine],0);$storno=bcsub('0',$reversal,0);if(bccomp($excess,$storno,0)>0)$excess=$storno;
             if(bccomp($excess,'0',0)<=0)continue;
             $lines[$fundLine]=bcadd($lines[$fundLine],$excess,0);$lines[62]=bcadd($lines[62]??'0',$excess,0);
             $line62[]=['line'=>$fundLine,'amount_cents'=>(int)$excess,'text'=>self::REVERSAL_TEXTS[$fundLine]];
+        }
+        // Jiný záporný úhrn vyloučených příjmů (oprava příjmu z dřívějška, záporný úrok): snížil ř. 10, vyloučením se proto
+        // výsledek hospodaření zvyšuje, a to stejně na ř. 62.
+        $stornoLines=array_column($line62,'line');
+        if(!$keepNegativeLines)foreach(self::NEGATIVE_TEXTS as $negativeLine=>$text)if(bccomp($lines[$negativeLine],'0',0)<0){
+            $excess=bcsub('0',$lines[$negativeLine],0);
+            $lines[$negativeLine]='0';$lines[62]=bcadd($lines[62]??'0',$excess,0);
+            $line62[]=['line'=>$negativeLine,'amount_cents'=>(int)$excess,'text'=>in_array($negativeLine,$stornoLines,true)?self::NEGATIVE_REST_TEXT.$negativeLine:$text];
         }
         // Storno přijetí z dřívějšího roku se na ř. 30 nepromítá; záporný součet zbývá jen u ruční opravy bez vazby
         // na stornovaný zápis, kterou most zařadit neumí.

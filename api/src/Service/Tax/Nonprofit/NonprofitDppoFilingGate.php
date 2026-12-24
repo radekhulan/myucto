@@ -15,9 +15,12 @@ final class NonprofitDppoFilingGate
 {
     public function __construct(private readonly Connection $db) {}
 
-    public function submission(int $supplier,array $submission,bool $requireCurrent):array
+    /**
+     * @param bool $filing false u použití daňové úspory: potřebuje jen nezměněné podklady finálního přiznání, nic nepodává
+     */
+    public function submission(int $supplier,array $submission,bool $requireCurrent,bool $filing=true):array
     {
-        return(new DimensionPeriodGuard($this->db))->transaction(function()use($supplier,$submission,$requireCurrent):array{
+        return(new DimensionPeriodGuard($this->db))->transaction(function()use($supplier,$submission,$requireCurrent,$filing):array{
             (new PaymentLocks($this->db))->acquire($supplier);$xml=$submission['xml_content']??null;if(!is_string($xml)||$xml==='')$this->invalid();
             $q=$this->db->pdo()->prepare('SELECT * FROM income_tax_return_snapshots WHERE supplier_id=? AND xml_sha256=? ORDER BY id DESC FOR UPDATE');$q->execute([$supplier,hash('sha256',$xml)]);$stored=$q->fetch(PDO::FETCH_ASSOC);
             if(!$stored||$stored['business_status']!=='passed'||$stored['xml_content']!==$xml||!hash_equals($stored['source_sha256'],hash('sha256',$stored['source_manifest'])))$this->invalid();
@@ -26,7 +29,11 @@ final class NonprofitDppoFilingGate
             if($requireCurrent){
                 $returns=new TaxReturnRepository($this->db);$effective=$returns->findLastFinalized($supplier,(int)$period['fiscal_year'],'po');
                 if($effective===null||(int)$effective['final_snapshot_id']!==(int)$stored['id'])throw new TaxReturnException('nonprofit_dppo_filing_snapshot_stale','K podání vyberte aktuální finální přiznání příslušného období.',409);
-                $c=Bootstrap::buildContainer();$c->set(Connection::class,$this->db);$inputs=(array)$effective['inputs'];$current=$c->get(TaxReturnService::class)->currentNonprofitProof($supplier,(int)$period['fiscal_year'],$inputs);
+                // Přiznání finalizované dřív, než záporný součet na ř. 100, 101, 109, 110 a 120 přecházel na ř. 62: podat ho nejde.
+                // Podklady se porovnají v jeho podobě, jinak by vyšly jako změněné.
+                $bridge=$snapshot['podklady']['nonprofit_calculation']['data']['nonprofit']['bridge']??[];
+                if($filing&&NonprofitDppoClassificationBridge::reportsNegativeLine($bridge))throw new TaxReturnException('nonprofit_dppo_filing_negative_line','Přiznání má na řádku 100, 101, 109, 110 nebo 120 zápornou částku, kterou pokyny k DPPO nepřipouštějí. Vraťte ho do rozpracovaného stavu a znovu finalizujte. Aplikace částku převede na řádek 62.',409);
+                $c=Bootstrap::buildContainer();$c->set(Connection::class,$this->db);$inputs=(array)$effective['inputs'];$current=$c->get(TaxReturnService::class)->currentNonprofitProof($supplier,(int)$period['fiscal_year'],$inputs,NonprofitDppoClassificationBridge::keepsNegativeLines($bridge));
                 if(!hash_equals($proof['comparison_hash'],NonprofitDppoStoredProof::comparisonHash($current,$proof['comparison_profile'])))throw new TaxReturnException('nonprofit_dppo_filing_sources_changed','Účetní nebo právní podklady se po finalizaci změnily. Zkontrolujte a znovu potvrďte přiznání.',409);
             }
             return$proof+['snapshot_id'=>(int)$stored['id']];

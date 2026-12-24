@@ -43,10 +43,11 @@ final class NonprofitDppoCalculatorTest extends TestCase
     /** Texty zvláštní přílohy se i s nejdelší částkou vejdou do 72 znaků atributu t_prilohy. */
     public function testAppendixTextsLeaveRoomForAmount():void
     {
-        foreach([...NonprofitDppoClassificationBridge::REVERSAL_TEXTS,...NonprofitDppoClassificationBridge::APPENDIX_TEXTS,DppoReturnCalculator::UNUSED_REDUCTION_TEXT,
+        foreach([...NonprofitDppoClassificationBridge::REVERSAL_TEXTS,...NonprofitDppoClassificationBridge::NEGATIVE_TEXTS,NonprofitDppoClassificationBridge::NEGATIVE_REST_TEXT.'109',...NonprofitDppoClassificationBridge::APPENDIX_TEXTS,DppoReturnCalculator::UNUSED_REDUCTION_TEXT,
             ...array_values(DppoReturnCalculator::EXEMPT_APPENDIX_TEXTS),...DppoReturnCalculator::EXEMPT_DOCUMENTED_TEXTS] as $text){
             self::assertLessThanOrEqual(72,mb_strlen($text.' (999 999 999 999 Kč)'),$text);
         }
+        foreach([...NonprofitDppoClassificationBridge::REVERSAL_TEXTS,...NonprofitDppoClassificationBridge::NEGATIVE_TEXTS,NonprofitDppoClassificationBridge::NEGATIVE_REST_TEXT.'109'] as $text)self::assertLessThanOrEqual(72,mb_strlen($text.' (999 999 999 999,99 Kč)'),$text);
     }
     /**
      * Pokyny k DPPO: věcnou náplň částek na ř. 109 a 110 je třeba rozvést na zvláštní příloze (zkušební EPO jinak hlásí

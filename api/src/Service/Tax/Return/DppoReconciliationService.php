@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Tax\Return;
 
+use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Repository\TaxReturnRepository;
@@ -36,6 +38,7 @@ final class DppoReconciliationService
         private readonly DppoReturnCalculator $calc,
         private readonly DppoEpoXmlParser $parser,
         private readonly DppoReconciliationDiffBuilder $diffBuilder,
+        private readonly TaxReturnService $service,
         private readonly Connection $db,
     ) {}
 
@@ -69,8 +72,11 @@ final class DppoReconciliationService
         $row = $this->returns->find($supplierId, $year, 'po', $variant, $variantSeq);
         $inputs = $row !== null ? (array) $row['inputs'] : [];
 
-        $gathered = $this->data->gather($supplierId, $year);
-        $result = $this->calc->compute($gathered, $inputs, $const);
+        // Přiznání 504 se porovnává stejným výpočtem, jaký ukazuje koncept: s uloženými volbami a bez údajů, které už neplatí.
+        $draft = $this->service->nonprofitDraft($supplierId, $year, $inputs, $variant);
+        $gathered = $draft['podklady'] ?? $this->data->gather($supplierId, $year);
+        $result = $draft['result'] ?? $this->calc->compute($gathered, $inputs, $const);
+        $invalid = $draft['podklady']['invalid_inputs'] ?? [];
 
         $diff = $this->diffBuilder->build((array) $result['lines'], DppoReconciliationDiffBuilder::filedLines($parsed));
         $tableB = $this->diffBuilder->buildTableB(
@@ -78,7 +84,17 @@ final class DppoReconciliationService
             (array) ($parsed['table_b'] ?? []),
         );
 
-        $warnings = [];
+        $moved = DppoReconciliationDiffBuilder::movedNegativeLinesNotice($result, $diff['rows']);
+        $warnings = $moved === null ? [] : [$moved];
+        // Při vadné příloze ztrát (`removal` je null) výpočet uložený odečet dál používá; bez uplatněného odečtu se porovnání netýká.
+        $used = array_filter($invalid, static fn (array $item): bool => $item['removal'] === null);
+        $omitted = array_diff_key($invalid, $used);
+        if ($omitted !== []) {
+            $warnings[] = self::invalidInputsNotice('Některé uložené údaje přiznání už neplatí, porovnání proto počítá bez nich: ', $omitted);
+        }
+        if ($used !== [] && (float) ($result['summary']['loss_applied'] ?? 0) > 0) {
+            $warnings[] = self::invalidInputsNotice('Přílohu daňových ztrát nejde sestavit, porovnání proto uložený odečet použilo bez ní: ', $used);
+        }
         $supplier = $this->loadSupplierIdentity($supplierId);
         if ($parsed['supplier']['ic'] !== '' && $supplier['ic'] !== '' && $parsed['supplier']['ic'] !== $supplier['ic']) {
             $warnings[] = sprintf(
@@ -130,6 +146,13 @@ final class DppoReconciliationService
             'variant_seq' => $variantSeq,
             'return_status' => $row['status'] ?? null,
         ];
+    }
+
+    /** @param array<int,array<string,mixed>> $items */
+    private static function invalidInputsNotice(string $intro, array $items): string
+    {
+        return ErrorCatalog::lookup($intro, Locale::current())
+            . implode(' ', array_map(static fn (array $item): string => PreFinalizeCheckService::invalidInputSource($item) . $item['message'], $items));
     }
 
     /**

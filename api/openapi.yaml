@@ -37143,6 +37143,9 @@ paths:
         Jen pro `type=po` (DPPO); pro `fo` vrací 400 `invalid_type`. Odpověď nese porovnání řádků
         II. oddílu (`diff`) a zvlášť tabulky B přílohy č. 1 – odpisy (`table_b`, řádky = čísla řádků tabulky).
         Rozpis odpočtů nahraného přiznání vrací v `deductions` a označení datové věty v `filing.dokument`.
+        U neziskové organizace v rámci 504 porovnává stejný výpočet, jaký ukazuje rozpracované přiznání: uložené
+        údaje, které už neplatí, vynechá a vypíše ve `warnings`. Odečet ztráty, ke kterému jen nejde sestavit
+        příloha ztrát, dál používá.
       requestBody:
         required: true
         content:
@@ -37170,7 +37173,9 @@ paths:
                   warnings: { type: array, items: { type: string } }
         '400': { description: "Neplatný typ (jen po) / chybí soubor" }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 'Podklady přiznání jsou v rozporu s posouzením nebo právním profilem.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '415': { description: Nepodporovaný formát souboru }
+        '422': { description: 'Přiznání je za jiný rok, nebo chybí podklady výpočtu.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/tax-return/{type}/{year}/insurance:
     parameters:

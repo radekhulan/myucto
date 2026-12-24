@@ -142,8 +142,8 @@ final class TaxReturnService
                 $this->resolvePaidAdvances($supplierId, $year, $type, (array) $row['inputs'])['mismatch'],
             ))));
         }
-        if ($native !== null && DppoReturnCalculator::missesUnusedReductionAppendix($computation['podklady'], (string) $native['xml_content'])) {
-            $computation['warnings'][] = DppoReturnCalculator::UNUSED_REDUCTION_APPENDIX_MISSING;
+        if ($native !== null) {
+            array_push($computation['warnings'], ...DppoReturnCalculator::storedReturnWarnings($computation['podklady'], (string) $native['xml_content']));
         }
 
         if ($type === 'po' && $row['status'] === 'final'
@@ -1445,8 +1445,8 @@ final class TaxReturnService
             $summary = (array) (($snapshot['computed']['summary'] ?? []));
             $summary['variant'] = $variant;
             $summary['warnings'] = (array) ($snapshot['warnings'] ?? []);
-            if ($type === 'po' && DppoReturnCalculator::missesUnusedReductionAppendix((array) ($snapshot['podklady'] ?? []), (string) $stored['xml_content'])) {
-                $summary['warnings'][] = DppoReturnCalculator::UNUSED_REDUCTION_APPENDIX_MISSING;
+            if ($type === 'po') {
+                array_push($summary['warnings'], ...DppoReturnCalculator::storedReturnWarnings((array) ($snapshot['podklady'] ?? []), (string) $stored['xml_content']));
             }
             $suffix = $variant === 'radne' ? '' : '-' . $variant . ($variant === 'dodatecne' && $seq > 1 ? '-' . $seq : '');
             return [
@@ -2265,9 +2265,10 @@ final class TaxReturnService
         return ['value' => $resolved['value'], 'source' => $resolved['source'], 'warning' => $resolved['warning']];
     }
 
-    public function currentNonprofitProof(int $supplierId,int $year,array $inputs):array
+    /** @param bool $keepNegativeLines důkaz v podobě starších záznamů se záporným řádkem (jen pro porovnání podkladů s takovým záznamem) */
+    public function currentNonprofitProof(int $supplierId,int $year,array $inputs,bool $keepNegativeLines=false):array
     {
-        $record=$this->compute($supplierId,$year,'po',$inputs)['podklady']['nonprofit_calculation']??null;if(!is_array($record))throw new TaxReturnException('nonprofit_dppo_stored_proof_invalid','Aktuální důkaz DPPO 504 nelze sestavit.',409);return$record;
+        $record=$this->compute($supplierId,$year,'po',$inputs,keepNegativeLines:$keepNegativeLines)['podklady']['nonprofit_calculation']??null;if(!is_array($record))throw new TaxReturnException('nonprofit_dppo_stored_proof_invalid','Aktuální důkaz DPPO 504 nelze sestavit.',409);return$record;
     }
 
     private function assertAccountingDecree(int $supplierId, int $year, string $type, string $operation = Dppo504CapabilityService::COMPUTE): void
@@ -2314,7 +2315,7 @@ final class TaxReturnService
      * @param array<string,mixed> $inputs
      * @return array{result:array<string,mixed>,podklady:array<string,mixed>,warnings:list<string>}
      */
-    private function compute(int $supplierId, int $year, string $type, array $inputs, string $variant = 'radne', ?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $problems = null): array
+    private function compute(int $supplierId, int $year, string $type, array $inputs, string $variant = 'radne', ?\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoInputProblems $problems = null, bool $keepNegativeLines = false): array
     {
         $this->assertAccountingDecree($supplierId, $year, $type);
         try {
@@ -2329,7 +2330,7 @@ final class TaxReturnService
 
         if ($type === 'po') {
             if ($problems === null) {
-                $data = $this->dppoData->gather($supplierId, $year, $inputs);
+                $data = $this->dppoData->gather($supplierId, $year, $inputs, keepNegativeLines: $keepNegativeLines);
             } else {
                 $data = $problems->gathered(fn (): array => $this->dppoData->gather($supplierId, $year, $problems->inputs(), $problems));
                 $inputs = $problems->inputs();
@@ -2504,6 +2505,18 @@ final class TaxReturnService
     }
 
     /**
+     * Stejný výpočet, jaký ukazuje rozpracované přiznání neziskovky v rámci 504, včetně vynechání neplatných uložených
+     * údajů (`podklady.invalid_inputs`). Mimo rámec 504 vrací null.
+     *
+     * @param array<string,mixed> $inputs
+     * @return array{result:array<string,mixed>,podklady:array<string,mixed>,warnings:list<string>}|null
+     */
+    public function nonprofitDraft(int $supplierId, int $year, array $inputs, string $variant = 'radne'): ?array
+    {
+        return $this->isNonprofit($supplierId, $year, 'po') ? $this->computeDraft($supplierId, $year, 'po', $inputs, $variant)[0] : null;
+    }
+
+    /**
      * Doplní, kterého zápisu nebo majetku se neplatná úprava či doložený řádek týká.
      *
      * @param list<array<string,mixed>> $invalid
@@ -2596,7 +2609,7 @@ final class TaxReturnService
                 . ' Kč) — lze podat jen za podmínek § 141 odst. 2 daňového řádu.';
         } elseif ($diff === 0.0 && $lossDiff === 0.0) {
             $warnings[] = 'Dodatečné přiznání nemění poslední známou daň' . ($loss !== [] ? ' ani ztrátu' : '') . ' (rozdíl 0 Kč) — bez rozdílu '
-                . 'není důvod k podání dodatečného přiznání; ověřte vstupy.';
+                . 'ho podejte, jen když měníte jiné údaje (§ 141 odst. 4 daňového řádu); jinak ověřte vstupy.';
         }
         $dZjist = $this->date($inputs['d_zjist'] ?? '');
         if ($dZjist === '') {

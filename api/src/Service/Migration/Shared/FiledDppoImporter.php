@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace MyInvoice\Service\Migration\Shared;
 
+use MyInvoice\I18n\ErrorCatalog;
+use MyInvoice\I18n\Locale;
 use MyInvoice\Infrastructure\Database\Connection;
 use MyInvoice\Repository\TaxConstantsRepository;
 use MyInvoice\Repository\TaxReturnRepository;
@@ -60,6 +62,8 @@ final class FiledDppoImporter
     /** Atributy mimo řádky II. oddílu, které jsou jen informativní (převzetí je nepotřebuje). */
     private const INFORMATIVE_EXTRA = ['kc_ii_220', 'kc_ii320_330', 'kc_ii270_280', 'kc_ii_332'];
 
+    public const FINAL_BLOCKED = 'Přiznání za tento rok je finální. Převzít lze jen do rozpracovaného přiznání; nejdřív ho vraťte do rozpracovaného stavu.';
+
     private const FORMA_VARIANT = ['B' => 'radne', 'O' => 'opravne', 'D' => 'dodatecne', 'E' => 'dodatecne'];
 
     public function __construct(
@@ -97,19 +101,20 @@ final class FiledDppoImporter
 
         $row = $this->returns->find($supplierId, $filedYear, 'po', $variant, $variantSeq);
         $current = $row !== null ? (array) $row['inputs'] : [];
-        $gathered = $this->data->gather($supplierId, $filedYear, $current);
-        $notices = [];
-        $proposed = $this->proposedInputs($parsed, $gathered, $const, $current, $notices);
-        $proposed['filed_source'] = [
-            'forma' => $parsed['dapdpp_forma'],
-            'verze_pis' => $parsed['verze_pis'],
-            'period_to' => (string) ($parsed['zdobd_do'] ?? ''),
-            'file_sha1' => sha1($xml),
-            'imported_at' => date('Y-m-d\TH:i:s'),
-        ];
-
-        $result = $this->calc->compute($gathered, $proposed, $const);
+        $final = $row !== null && $row['status'] === 'final';
+        try {
+            // Na rozdíl od porovnání neplatný uložený údaj 504 nevynechává: převzetí ho nemění a uložení by ho mohlo odmítnout.
+            // Zapisuje jen do konceptu, a tam jde údaj nejdřív opravit.
+            [$gathered, $proposed, $notices, $result] = $this->proposal($supplierId, $filedYear, $xml, $parsed, $const, $current);
+        } catch (TaxReturnException $e) {
+            if (!$final) throw $e;
+            $locale = Locale::current();
+            throw new TaxReturnException('return_finalized', ErrorCatalog::lookup(self::FINAL_BLOCKED, $locale) . ErrorCatalog::lookup(' Výpočet navíc hlásí: ', $locale)
+                . ErrorCatalog::lookup($e->getMessage(), $locale), 409, previous: $e);
+        }
         $diff = $this->diffBuilder->build((array) $result['lines'], DppoReconciliationDiffBuilder::filedLines($parsed));
+        $moved = DppoReconciliationDiffBuilder::movedNegativeLinesNotice($result, $diff['rows']);
+        if ($moved !== null) $notices[] = $moved;
         $inputMismatches = 0;
         foreach ($diff['rows'] as &$r) {
             $r['kind'] = in_array($r['line'], self::ACCOUNTING_LINES, true) ? 'accounting'
@@ -127,10 +132,7 @@ final class FiledDppoImporter
         }
 
         [$yearLoss, $appliedLoss] = $this->lossFigures($parsed);
-        $blocked = null;
-        if ($row !== null && $row['status'] === 'final') {
-            $blocked = 'Přiznání za tento rok je finální. Převzít lze jen do rozpracovaného přiznání; nejdřív ho vraťte do rozpracovaného stavu.';
-        }
+        $blocked = $final ? self::FINAL_BLOCKED : null;
 
         return [
             'year' => $filedYear,
@@ -157,6 +159,26 @@ final class FiledDppoImporter
             'notices' => $notices,
             'blocked' => $blocked,
         ];
+    }
+
+    /**
+     * Vstupy navržené z podání a výpočet s nimi.
+     *
+     * @return array{array<string,mixed>,array<string,mixed>,list<string>,array<string,mixed>} podklady, vstupy, hlášení, výsledek
+     */
+    private function proposal(int $supplierId, int $year, string $xml, array $parsed, array $const, array $current): array
+    {
+        $gathered = $this->data->gather($supplierId, $year, $current);
+        $notices = [];
+        $proposed = $this->proposedInputs($parsed, $gathered, $const, $current, $notices);
+        $proposed['filed_source'] = [
+            'forma' => $parsed['dapdpp_forma'],
+            'verze_pis' => $parsed['verze_pis'],
+            'period_to' => (string) ($parsed['zdobd_do'] ?? ''),
+            'file_sha1' => sha1($xml),
+            'imported_at' => date('Y-m-d\TH:i:s'),
+        ];
+        return [$gathered, $proposed, $notices, $this->calc->compute($gathered, $proposed, $const)];
     }
 
     /**

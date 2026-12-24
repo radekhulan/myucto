@@ -98,6 +98,11 @@ final class DppoReturnCalculator
         110 => 'Příjmy osvobozené podle § 19 (doložené posouzení)',
     ];
 
+    /** Varování u finálního přiznání z doby, kdy záporné vyloučené příjmy zůstávaly na svém řádku (uložené XML se nepřepočítává). */
+    public const NEGATIVE_LINE_STORED = 'Finální přiznání má na řádku 100, 101, 109, 110 nebo 120 zápornou částku, kterou pokyny k DPPO nepřipouštějí. Pokud ho teprve budete podávat, vraťte ho do rozpracovaného stavu a znovu finalizujte, aplikace částku převede na řádek 62. Pokud už je podané, základ daně se přesunem může lišit jen o zaokrouhlení na koruny. Vyjde-li daň i ztráta stejně, povinnost podat dodatečné přiznání kvůli němu nevzniká, opravit ho ale můžete: ve lhůtě pro podání opravným přiznáním, po ní dodatečným, kterým se mění jen údaje (§ 141 odst. 4 daňového řádu). Vyjdou-li jinak, posuďte dodatečné přiznání podle § 141 odst. 1 a 2.';
+
+    private const LINE62_SOURCE = 'ruční vstupy (mimo paušál dopravy)';
+
     /** Upozornění u finálního přiznání, jehož uložené XML přílohu k ř. 30 za přičtené nevyužité snížení nemá. */
     public const UNUSED_REDUCTION_APPENDIX_MISSING = 'XML finálního přiznání neobsahuje zvláštní přílohu k ř. 30 za přičtené nevyužité snížení'
         . ' základu (§ 20 odst. 7). Pokud jste přiznání ještě nepodali, vraťte ho do rozpracovaného stavu a znovu finalizujte.';
@@ -543,7 +548,7 @@ final class DppoReturnCalculator
                 . ($flatRateTravelAddback > 0 ? ' + add-back PHM při paušálu na dopravu (§24/2/zt)' : '')),
             $this->line(50, '50', 'Účetní odpisy převyšující daňové', $line50, 'rozdíl odpisů (zvýšení)'),
             $itemLine(61, $increaseLines),
-            $this->line(62, '62', 'Ostatní částky zvyšující základ (§23)', $line62Reported, 'ruční vstupy (mimo paušál dopravy)'),
+            $this->line(62, '62', 'Ostatní částky zvyšující základ (§23)', $line62Reported, $nonprofit === null ? self::LINE62_SOURCE : self::nonprofitLine62Source($nonprofit)),
             $itemLine(65, $increaseLines),
             $this->line(70, '70', 'Souhrn částek zvyšujících výsledek hospodaření', $line70Reported, 'mezisoučet ř. 20–65'),
             $itemLine(100, $decreaseLines),
@@ -629,7 +634,7 @@ final class DppoReturnCalculator
             'related_party_appendix' => (array) ($data['related_party_appendix'] ?? []),
             'legal_provisions' => (array) ($data['legal_provisions'] ?? LegalProvisionLedgerService::empty()),
             'bank_account' => $data['bank_account'] ?? null,
-            'manual_increase_items_line62' => $nonprofit !== null ? self::nonprofitItems($nonprofit['bridge']['line62_items'] ?? [], 62) : $line62Items,
+            'manual_increase_items_line62' => $nonprofit !== null ? self::nonprofitLine62Items($nonprofit['bridge']['line62_items'] ?? [], $line62Reported) : $line62Items,
             'manual_items_line_appendix' => $nonprofit !== null ? self::nonprofitAppendix($nonprofit) : [
                 ...$this->lineAppendixItems($inputs),
                 ...$stockRecoveryItems,
@@ -941,6 +946,45 @@ final class DppoReturnCalculator
             }
         }
         return $out;
+    }
+
+    /**
+     * Příloha k ř. 62 z daňového posouzení. Řádek se zaokrouhlí jednou z přesného součtu; má-li některá částka haléře,
+     * ukáže příloha přesné částky, aby byl součet zřejmý. Samotná storna zúčtování fondu si nechávají dosavadní podobu.
+     *
+     * @return list<array{line:int,text:string,amount:float,exact_cents?:int}>
+     */
+    private static function nonprofitLine62Items(array $items, float $reported): array
+    {
+        $out = self::nonprofitItems($items, 62);
+        if (array_diff(array_column($items, 'text'), \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoClassificationBridge::REVERSAL_TEXTS) === []) return $out;
+        if ($reported === 0.0) return [];
+        $cents = array_column($items, 'amount_cents');
+        if (array_filter($cents, static fn (int $amount): bool => $amount % 100 !== 0) === []) return $out;
+        return array_map(static fn (array $item, int $amount): array => $item + ['exact_cents' => $amount], $out, $cents);
+    }
+
+    /** Původ ř. 62 u neziskovky: částky převedené z daňového posouzení, průkazné ruční úpravy, nebo obojí. */
+    private static function nonprofitLine62Source(array $nonprofit): string
+    {
+        $assessment = $nonprofit['bridge']['line_cents'][62] ?? 0;
+        $manual = $nonprofit['line_cents'][62] - $assessment;
+        if ($manual === 0) return $assessment === 0 ? self::LINE62_SOURCE : 'daňové posouzení neziskovky';
+        return $assessment === 0 ? 'ruční vstupy' : 'daňové posouzení neziskovky + ruční vstupy';
+    }
+
+    /**
+     * Varování k uloženému finálnímu přiznání, které se už nepřepočítává (detail i stažené XML).
+     *
+     * @param array<string,mixed> $podklady uložené podklady finálního přiznání
+     * @return list<string>
+     */
+    public static function storedReturnWarnings(array $podklady, string $xml): array
+    {
+        return [
+            ...(self::missesUnusedReductionAppendix($podklady, $xml) ? [self::UNUSED_REDUCTION_APPENDIX_MISSING] : []),
+            ...(\MyInvoice\Service\Tax\Nonprofit\NonprofitDppoClassificationBridge::reportsNegativeLine((array) ($podklady['nonprofit_calculation']['data']['nonprofit']['bridge'] ?? [])) ? [self::NEGATIVE_LINE_STORED] : []),
+        ];
     }
 
     /**
