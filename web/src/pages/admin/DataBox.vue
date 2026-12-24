@@ -1067,15 +1067,16 @@ async function submitMarkSent(row: OutboxSubmission) {
   busyId.value = row.id
   try {
     const result = await dataBoxApi.markSentManually(row.id, messageId)
-    markSentFor.value = null
-    markSentMessageId.value = ''
-    await loadAll()
     if (result.validation?.status === 'failed') {
-      const current = outbox.value.find(item => item.id === row.id)
-      toast.error(t(current && provenSent(current) ? 'databox.outbox.provenValidationFailed' : 'databox.outbox.validationFailed'))
+      // Uzavřený zůstává po zápisu čísla jen řádek s přiznáním, viz provenSent().
+      const proven = ['failed', 'cancelled'].includes(result.row.dispatch_state)
+      toast.error(t(proven ? 'databox.outbox.provenValidationFailed' : 'databox.outbox.validationFailed'))
     } else {
       toast.success(t('databox.outbox.markedSent'))
     }
+    markSentFor.value = null
+    markSentMessageId.value = ''
+    await loadAll()
   } catch (e) {
     toast.error(apiErrorMessage(e))
   } finally {

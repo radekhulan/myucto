@@ -215,8 +215,8 @@ describe('DataBox — ruční odeslání a doručenka', () => {
   ])('po zápisu čísla zprávy s vadným podkladem u uzavřeného přiznání (%s) neradí podat ho znovu', async (closed, message) => {
     const row = submission({ dispatch_state: 'failed', resend_blocked: closed })
     const wrapper = await mountWith([row])
-    m.outbox.mockResolvedValue({ items: [{ ...row, dispatch_state: closed ? 'failed' : 'sent', external_message_id: 'DM-1' }], total: 1 })
-    m.markSentManually.mockResolvedValue({ row, recorded: true, validation: { status: 'failed', checked: true, errors: [] } })
+    m.outbox.mockResolvedValue({ items: [], total: 0 })
+    m.markSentManually.mockResolvedValue({ row: { ...row, dispatch_state: closed ? 'failed' : 'sent' }, recorded: true, validation: { status: 'failed', checked: true, errors: [] } })
     m.toastError.mockClear()
     const vm = wrapper.vm as any
     vm.markSentMessageId = 'DM-1'
