@@ -345,8 +345,11 @@ final class SubmissionOutboxRepository
      * Stav `send_uncertain` se tu VĚDOMĚ nebere: tam nevíme, jestli zpráva
      * odešla, a druhý pokus by mohl založit druhé podání. Ten se řeší
      * rekonciliací (`resolveUncertain`), ne opakováním.
+     *
+     * `$refuseAfterGateway` nevezme zprávu, která neprošla odesílací branou: režim `gateway` jí zůstává,
+     * takže by kanálem odešla bez ověření schránky příjemce.
      */
-    public function claimForSending(int $supplierId, int $id, int $confirmedBy, ?string $isdsSenderBoxId = null): ?array
+    public function claimForSending(int $supplierId, int $id, int $confirmedBy, ?string $isdsSenderBoxId = null, bool $refuseAfterGateway = false): ?array
     {
         $this->assertAvailable();
         $stmt = $this->db->pdo()->prepare(
@@ -354,6 +357,7 @@ final class SubmissionOutboxRepository
                 SET dispatch_state = \'sending\', confirmed_by = ?, confirmed_at = NOW(),
                     isds_sender_box_id = ?, row_version = row_version + 1
               WHERE supplier_id = ? AND id = ? AND dispatch_state IN (\'ready\', \'failed\')'
+            . ($refuseAfterGateway ? ' AND NOT (dispatch_state = \'failed\' AND dispatch_mode = \'gateway\')' : '')
         );
         $stmt->execute([$confirmedBy, $isdsSenderBoxId, $supplierId, $id]);
         if ($stmt->rowCount() !== 1) {
@@ -548,10 +552,9 @@ final class SubmissionOutboxRepository
     /**
      * Přechod `ready` → `sending` pro ODESÍLACÍ BRÁNU ISDS.
      *
-     * Volá se AŽ POTÉ, co uživatel koncept v ISDS schválil a brána vrátila
-     * `conceptStatusCode`. Do té doby řádek zůstává `ready` schválně: vložený
-     * koncept ještě není odeslaná zpráva a zamítnutí musí jít bez následků
-     * opakovat — a z `sending` se podle triggeru zpátky na `ready` nedostaneme.
+     * U přiznání k dani z příjmů se volá PŘED vložením konceptu: od té chvíle zprávu nemůže vzít fronta
+     * ani ji zrušit a ostatní odeslání téhož přiznání ji vidí. U ostatních podkladů až po schválení v ISDS,
+     * do té doby jejich řádek zůstává `ready` a zamítnutí jde bez následků opakovat.
      *
      * `dispatch_mode = 'gateway'` vypíná bránu ověření schránky v ISDS
      * (`chk_submission_outbox_box_verification_gate`, migrace 1413). Odesílací
@@ -708,54 +711,44 @@ final class SubmissionOutboxRepository
     }
 
     /**
-     * Zrušení, které neprojde, dokud v datové schránce čeká vložený koncept. Podmínka je součástí zápisu,
-     * aby se mezi ni a zrušení nevešlo vložení konceptu.
+     * Zpráva s neznámým osudem, kterou smí uživatel po vlastním ověření uzavřít jako neodeslanou. Alias je `o`.
      *
-     * @return array<string,mixed>|null null = koncept čeká na schválení
+     * Vedle nejisté i uvázlá v `sending`: z fronty po 15 minutách jako pokus EPO, z odesílací brány hned po
+     * skončení relace. Je-li známé číslo odeslané zprávy, je odeslání doložené a uzavřít nejde. Samotné číslo
+     * vloženého konceptu (`concept_id`) odeslání nedokládá.
      */
-    public function cancelWithoutConcept(int $supplierId, int $id, int $expectedVersion): ?array
-    {
-        $this->assertAvailable();
-        $concept = 'SELECT 1 FROM isds_gateway_sessions g WHERE g.supplier_id = ? AND g.outbox_id = ? AND ' . IsdsGatewaySessionRepository::LIVE_CONCEPT_SQL;
-        $stmt = $this->db->pdo()->prepare(
-            'UPDATE ' . self::TABLE . ' SET dispatch_state = \'cancelled\', row_version = row_version + 1
-              WHERE supplier_id = ? AND id = ? AND row_version = ? AND dispatch_state = \'ready\' AND NOT EXISTS (' . $concept . ')'
-        );
-        $stmt->execute([$supplierId, $id, $expectedVersion, $supplierId, $id]);
-        if ($stmt->rowCount() === 1) {
-            return $this->find($supplierId, $id);
-        }
-        $pending = $this->db->pdo()->prepare($concept);
-        $pending->execute([$supplierId, $id]);
-        if ($pending->fetchColumn() !== false) {
-            return null;
-        }
-        throw new \DomainException('Podání se mezitím změnilo.');
-    }
+    public const NOT_SENT_RESOLVABLE_SQL = "(o.channel = 'isds' AND o.external_message_id IS NULL
+        AND (o.dispatch_state = 'send_uncertain'
+             OR (o.dispatch_state = 'sending' AND (o.dispatch_mode = 'gateway' OR o.confirmed_at <= NOW() - INTERVAL 15 MINUTE)))
+        AND NOT EXISTS (SELECT 1 FROM submission_outbox_attempts a
+                         WHERE a.supplier_id = o.supplier_id AND a.outbox_id = o.id AND a.external_message_id IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM isds_gateway_sessions g
+                         WHERE g.supplier_id = o.supplier_id AND g.outbox_id = o.id
+                           AND (g.state = 'approved' OR g.concept_dm_id IS NOT NULL OR (" . IsdsGatewaySessionRepository::LIVE_SQL . '))))';
 
-    /**
-     * Nejistá zpráva, u které uživatel ověřil, že neodešla. Neprojde, je-li známé číslo odeslané zprávy
-     * ve frontě, v pokusu nebo ve schválené relaci brány: tam je odeslání doložené. Samotné číslo vloženého
-     * konceptu (`concept_id`) odeslání nedokládá.
-     *
-     * @return array<string,mixed>|null null = zprávu takto uzavřít nejde nebo se mezitím změnila
-     */
+    /** @return array<string,mixed>|null null = zprávu takto uzavřít nejde nebo se mezitím změnila */
     public function resolveAsNotSent(int $supplierId, int $id, string $message, int $expectedVersion): ?array
     {
         $this->assertAvailable();
         $stmt = $this->db->pdo()->prepare(
-            'UPDATE ' . self::TABLE . ' SET dispatch_state = \'failed\', failed_at = NOW(),
-                    last_error_code = \'verified_not_sent\', last_error_message = ?, row_version = row_version + 1
-              WHERE supplier_id = ? AND id = ? AND row_version = ? AND channel = \'isds\'
-                AND dispatch_state = \'send_uncertain\' AND external_message_id IS NULL
-                AND NOT EXISTS (SELECT 1 FROM submission_outbox_attempts a
-                                 WHERE a.supplier_id = ? AND a.outbox_id = ? AND a.external_message_id IS NOT NULL)
-                AND NOT EXISTS (SELECT 1 FROM isds_gateway_sessions g
-                                 WHERE g.supplier_id = ? AND g.outbox_id = ? AND (g.state = \'approved\' OR g.concept_dm_id IS NOT NULL))'
+            'UPDATE ' . self::TABLE . ' o SET o.dispatch_state = \'failed\', o.failed_at = NOW(),
+                    o.last_error_code = \'verified_not_sent\', o.last_error_message = ?, o.row_version = o.row_version + 1
+              WHERE o.supplier_id = ? AND o.id = ? AND o.row_version = ? AND ' . self::NOT_SENT_RESOLVABLE_SQL
         );
-        $stmt->execute([mb_substr($message, 0, 500), $supplierId, $id, $expectedVersion, $supplierId, $id, $supplierId, $id]);
+        $stmt->execute([mb_substr($message, 0, 500), $supplierId, $id, $expectedVersion]);
 
         return $stmt->rowCount() === 1 ? $this->find($supplierId, $id) : null;
+    }
+
+    /** Může zpráva ještě odejít z rozjeté relace odesílací brány? */
+    public function hasLiveGatewaySession(int $supplierId, int $id): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT 1 FROM isds_gateway_sessions g WHERE g.supplier_id = ? AND g.outbox_id = ? AND ' . IsdsGatewaySessionRepository::LIVE_SQL . ' LIMIT 1'
+        );
+        $stmt->execute([$supplierId, $id]);
+
+        return $stmt->fetchColumn() !== false;
     }
 
     /**

@@ -36053,6 +36053,7 @@
       "isds": {
         "send": "Send via data box",
         "finish_send": "Finish sending",
+        "resume": "Continue to approval",
         "page_hint": "VAT returns, control statements, recapitulative statements and income tax returns can also be sent through the company data box. Instead of the EPO confirmation you then get a delivery receipt.",
         "dialog_title": "Send via data box",
         "enqueueing": "Preparing the data box message…",
@@ -36094,6 +36095,7 @@
         "state_failed": "Failed",
         "state_cancelled": "Cancelled",
         "uncertain_hint": "The app does not know whether the message was really sent. Check the sent messages in your data box and resolve the state in the data box queue.",
+        "uncertain_hint_archive": "If you do not find the message among the sent ones, choose Message was not sent here in the archive.",
         "detail_title": "Sending via data box",
         "message_id": "Message ID",
         "correlation_reference": "Our reference",

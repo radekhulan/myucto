@@ -126,6 +126,9 @@ podání a archív a mzdová podání, takže zprávu odešlete stejně odkudkol
 Samotné přesměrování ani návrat na callback není potvrzením odeslání. Pokud je výsledek neurčitý, zprávu neposílejte
 znovu, dokud neověříte stav v datové schránce.
 
+Přiznání k dani z příjmů aplikace po dobu schvalování drží jako odesílané, aby neodešlo dvakrát. Když ho v datové
+schránce zamítnete, zařaďte ho k odeslání znovu v `Daně → EPO podání a archív`.
+
 **Mobilní klíč eGovernmentu:**
 
 1. Zvolte **Mobilní klíč eGovernmentu**.

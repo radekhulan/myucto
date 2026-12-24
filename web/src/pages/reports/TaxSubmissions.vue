@@ -3,6 +3,8 @@ import { computed, inject, onMounted, ref, watch } from 'vue'
 import { routeLocationKey, routerKey } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import EpoXmlCheck from '@/components/reports/EpoXmlCheck.vue'
+import { dataBoxApi } from '@/api/dataBox'
+import { navigateFullPage } from '@/workspace/fullPageNavigation'
 import { apiErrorMessage } from '@/api/errors'
 import {
   epoSubmissionsApi,
@@ -602,6 +604,8 @@ function isMossOssForm(item: TaxSubmission): boolean {
   return item.form_code === 'ossei1'
 }
 
+const isdsResumeBusy = ref(false)
+
 /** Stavy zprávy datové schránky, při kterých backend odmítne EPO (`isds_dispatch_active`). */
 const ISDS_ACTIVE_STATES = ['ready', 'sending', 'send_uncertain', 'sent', 'delivered']
 /** Zpráva už odešla nebo odchází — nové odeslání datovkou se nenabízí. */
@@ -661,6 +665,21 @@ function isdsOutboxLink(dispatch: TaxIsdsDispatch): string {
 function openIsdsDialog(item: TaxSubmission) {
   if (!canSendIsds(item)) return
   isdsDialogFor.value = item
+}
+
+/** Vrátí uživatele ke zprávě, která v datové schránce čeká na schválení. */
+async function resumeIsdsApproval(item: TaxSubmission) {
+  const dispatch = isdsDispatch(item)
+  if (!dispatch?.gateway_resumable || isdsResumeBusy.value) return
+  isdsResumeBusy.value = true
+  try {
+    navigateFullPage((await dataBoxApi.gatewayStartTax(dispatch.id)).redirect_url)
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+    await load(false)
+  } finally {
+    isdsResumeBusy.value = false
+  }
 }
 
 async function onIsdsSent() {
@@ -801,11 +820,10 @@ function canResolveDirectAttempt(attempt: EpoAttempt | null): boolean {
   return new Date(attempt.updated_at).getTime() + 15 * 60_000 <= Date.now()
 }
 
-/** Nejistou datovou zprávu s přiznáním k dani z příjmů smí uzavřít jen interní role, stejně jako pokus EPO. */
+/** Datovou zprávu s neznámým výsledkem smí uzavřít jen interní role, stejně jako pokus EPO. Kterou, určuje server. */
 function canResolveIsdsDispatch(item: TaxSubmission): boolean {
   return !clientScope.value && canWrite.value
-    && isdsDispatch(item)?.dispatch_state === 'send_uncertain'
-    && ['dppdp9', 'dppd10', 'dpfdp5', 'dpfdp7'].includes(item.form_code)
+    && isdsDispatch(item)?.not_sent_resolvable === true
 }
 
 /**
@@ -1771,6 +1789,16 @@ const submissionActions = computed<ActionItem[]>(() => {
       run: () => openIsdsDialog(s),
     },
     {
+      key: 'isds_resume',
+      label: t('reports.submissions.isds.resume'),
+      icon: 'inbox',
+      tier: 'primary',
+      variant: 'primary',
+      show: canWrite.value && isdsDispatch(s)?.gateway_resumable === true,
+      disabled: isdsResumeBusy.value,
+      run: () => resumeIsdsApproval(s),
+    },
+    {
       key: 'isds_outbox',
       label: t('reports.submissions.isds.open_outbox'),
       icon: 'link',
@@ -2395,6 +2423,7 @@ useWindowRefresh(refreshSilently, () => !loading.value
               class="mt-3 rounded border border-warning-500/30 bg-warning-50 px-3 py-2 text-xs text-warning-800"
             >
               {{ t('reports.submissions.isds.uncertain_hint') }}
+              <template v-if="canResolveIsdsDispatch(selected)">{{ t('reports.submissions.isds.uncertain_hint_archive') }}</template>
             </div>
 
             <div class="mt-3 flex flex-wrap gap-2">

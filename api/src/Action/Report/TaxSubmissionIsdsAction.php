@@ -196,7 +196,14 @@ final class TaxSubmissionIsdsAction
             $note = is_string($body['note'] ?? null) ? mb_substr(mb_trim($body['note']), 0, 400) : '';
             $this->outbox->resolveAsNotSent($supplierId, $id, $outboxId, $note, $version);
         } catch (EpoSubmissionException|SubmissionChannelException $e) {
+            $this->logger->log('report.submission_isds_resolution_failed', $userId, 'tax_submission', $id, [
+                'submission_id' => $id,
+                'error_code' => $e->errorCode,
+            ], null, null, $supplierId);
             return Json::error($response, $e->errorCode, $e->getMessage(), $e->httpStatus);
+        } catch (\PDOException $e) {
+            // Relaci téže zprávy právě uzavírá návrat z datové schránky.
+            return TaxReturnBusyResponse::from($response, $e) ?? throw $e;
         }
         $this->logger->log('report.submission_isds_resolved_not_sent', $userId, 'tax_submission', $id, [
             'submission_id' => $id,

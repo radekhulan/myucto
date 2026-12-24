@@ -198,6 +198,10 @@ export type TaxIsdsDispatchState =
 export interface TaxIsdsDispatch {
   id: number
   row_version: number
+  /** Zprávu jde po ověření uzavřít jako neodeslanou. Rozhoduje server. */
+  not_sent_resolvable: boolean
+  /** Zpráva čeká v datové schránce na schválení a jde se k ní vrátit. */
+  gateway_resumable: boolean
   dispatch_state: TaxIsdsDispatchState
   dispatch_mode: string | null
   recipient_id: number | null
@@ -720,7 +724,7 @@ export const epoSubmissionsApi = {
   enqueueIsds: (id: number) =>
     api.post<TaxIsdsEnqueueResult>(`/reports/submissions/${id}/isds`, {}).then(r => r.data),
 
-  /** Uzavře nejistou zprávu (`send_uncertain`), kterou uživatel v odeslaných zprávách nenašel. */
+  /** Uzavře zprávu s neznámým výsledkem (`not_sent_resolvable`), kterou uživatel v odeslaných zprávách nenašel. */
   resolveIsdsNotSent: (id: number, dispatch: Pick<TaxIsdsDispatch, 'id' | 'row_version'>, note: string, proof: EpoStepUpProof) =>
     api.post<TaxSubmission>(`/reports/submissions/${id}/isds-resolve-not-sent`, {
       outbox_id: dispatch.id,

@@ -36053,6 +36053,7 @@
       "isds": {
         "send": "Odeslat datovou schránkou",
         "finish_send": "Dokončit odeslání",
+        "resume": "Pokračovat ke schválení",
         "page_hint": "DPH, kontrolní a souhrnné hlášení a přiznání k dani z příjmů můžete poslat i datovou schránkou firmy. Místo potvrzení EPO pak dostanete doručenku.",
         "dialog_title": "Odeslat datovou schránkou",
         "enqueueing": "Připravuji zprávu do datové schránky…",
@@ -36094,6 +36095,7 @@
         "state_failed": "Selhalo",
         "state_cancelled": "Zrušeno",
         "uncertain_hint": "Aplikace neví, jestli zpráva opravdu odešla. Podívejte se do odeslaných zpráv své datové schránky a stav dořešte ve frontě datové schránky.",
+        "uncertain_hint_archive": "Když zprávu v odeslaných nenajdete, zvolte tady v archivu Zpráva neodešla.",
         "detail_title": "Odeslání datovou schránkou",
         "message_id": "ID zprávy",
         "correlation_reference": "Naše značka",

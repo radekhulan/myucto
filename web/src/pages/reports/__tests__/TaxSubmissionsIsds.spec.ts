@@ -14,6 +14,8 @@ const m = vi.hoisted(() => ({
   settings: vi.fn(),
   isdsInbox: vi.fn(),
   resolveIsdsNotSent: vi.fn(),
+  gatewayStartTax: vi.fn(),
+  navigateFullPage: vi.fn(),
   isClientRole: false,
   canWrite: true,
 }))
@@ -35,6 +37,12 @@ vi.mock('@/api/epoSubmissions', async (importOriginal) => {
     },
   }
 })
+
+vi.mock('@/api/dataBox', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/dataBox')>()
+  return { ...actual, dataBoxApi: { ...actual.dataBoxApi, gatewayStartTax: m.gatewayStartTax } }
+})
+vi.mock('@/workspace/fullPageNavigation', () => ({ navigateFullPage: m.navigateFullPage }))
 
 vi.mock('@/api/auth', () => ({ authApi: {} }))
 vi.mock('@/api/errors', () => ({ apiErrorMessage: (e: unknown) => String(e) }))
@@ -72,6 +80,8 @@ function dispatch(state: TaxIsdsDispatch['dispatch_state']): TaxIsdsDispatch {
   return {
     id: 501,
     row_version: 1,
+    not_sent_resolvable: false,
+    gateway_resumable: false,
     dispatch_state: state,
     dispatch_mode: null,
     recipient_id: 5,
@@ -162,7 +172,7 @@ describe('TaxSubmissions.vue — odeslání datovou schránkou', () => {
 
   it('nejistou zprávu s přiznáním k dani z příjmů uzavře interní role s poznámkou a ověřením', async () => {
     m.resolveIsdsNotSent.mockReset().mockResolvedValue({})
-    const uncertain = { ...dispatch('send_uncertain'), id: 77, row_version: 5 }
+    const uncertain = { ...dispatch('send_uncertain'), id: 77, row_version: 5, not_sent_resolvable: true }
     const item = submission({ form_code: 'dppdp9', isds_dispatch: uncertain })
     const { wrapper } = await mountWith(item)
     const vm = wrapper.vm as any
@@ -186,17 +196,30 @@ describe('TaxSubmissions.vue — odeslání datovou schránkou', () => {
     )
   })
 
-  it('uzavření nejisté zprávy se nenabízí klientovi, čtenáři, u DPH ani v jiném stavu', async () => {
-    const { vm } = await mountWith(submission({}))
-    const can = (vm as any).canResolveIsdsDispatch as (item: TaxSubmission) => boolean
-    expect(can(submission({ form_code: 'dphdp3', isds_dispatch: dispatch('send_uncertain') }))).toBe(false)
-    expect(can(submission({ form_code: 'dppdp9', isds_dispatch: dispatch('sent') }))).toBe(false)
-    for (const role of ['client', 'reader']) {
-      m.isClientRole = role === 'client'
-      m.canWrite = role !== 'reader'
-      const { vm: other } = await mountWith(submission({}))
-      expect((other as any).canResolveIsdsDispatch(submission({ form_code: 'dppdp9', isds_dispatch: dispatch('send_uncertain') })), role).toBe(false)
-    }
+  it('uzavření zprávy určuje server a klient ani čtenář ho nedostane', async () => {
+    const open = submission({ form_code: 'dppdp9', isds_dispatch: { ...dispatch('sending'), not_sent_resolvable: true } })
+    const can = async (item: TaxSubmission) => ((await mountWith(item)).vm as any).canResolveIsdsDispatch(item) as boolean
+    expect(await can(open)).toBe(true)
+    expect(await can(submission({ form_code: 'dppdp9', isds_dispatch: dispatch('send_uncertain') }))).toBe(false)
+    m.canWrite = false
+    expect(await can(open)).toBe(false)
+    m.canWrite = true
+    m.isClientRole = true
+    expect(await can(open)).toBe(false)
+  })
+
+  it('zpráva čekající na schválení nabídne návrat do datové schránky místo nového odeslání', async () => {
+    m.gatewayStartTax.mockReset().mockResolvedValue({ redirect_url: 'https://datovka.example.test/koncept' })
+    const item = submission({ form_code: 'dppdp9', isds_dispatch: { ...dispatch('sending'), id: 77, gateway_resumable: true } })
+    const { wrapper, vm } = await mountWith(item)
+    expect(vm.canSendIsds(item)).toBe(false)
+    ;(wrapper.vm as any).toggleDetail(item)
+    await flushPromises()
+    const action = (wrapper.vm as any).submissionActions.find((a: { key: string }) => a.key === 'isds_resume')
+    expect(action.show).toBe(true)
+    await action.run()
+    expect(m.gatewayStartTax).toHaveBeenCalledWith(77)
+    expect(m.navigateFullPage).toHaveBeenCalledWith('https://datovka.example.test/koncept')
   })
 
   it.each([false, true])('klient s právem odesílání %s nenačítá interní zprávy FÚ', async canWrite => {

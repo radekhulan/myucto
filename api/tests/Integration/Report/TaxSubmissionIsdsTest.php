@@ -344,52 +344,80 @@ final class TaxSubmissionIsdsTest extends TestCase
         self::assertSame($second, $this->epo->enrich([$this->submissions->find($submissionId, $this->supplierId)], $this->supplierId)[0]['isds_dispatch']['id']);
     }
 
-    /** Dokud v datové schránce čeká koncept, tatáž zpráva neodejde jinou cestou ani ji nejde zrušit. Po vypršení projde. */
-    public function testPendingConceptStopsTheQueueUntilItExpires(): void
+    /** Dokud v datové schránce čeká koncept, tatáž zpráva neodejde jinou cestou, nejde zrušit ani smazat a dohledání ji neuzavře. */
+    public function testClaimedConceptStopsEveryOtherWay(): void
     {
         [$submissionId] = $this->incomeTaxReturn();
         $outboxId = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
         $this->pendingConcept($outboxId);
-        foreach ([
-            fn () => $this->sender->confirmAndSend($this->supplierId, $outboxId, $this->userId, $this->context()),
-            fn () => $this->sender->cancel($this->supplierId, $outboxId),
-        ] as $step) {
-            try {
-                $step();
-                self::fail('Čekající koncept musí akci zastavit.');
-            } catch (SubmissionChannelException $e) {
-                self::assertSame('isds_concept_pending', $e->errorCode);
-            }
-            self::assertSame('ready', (new SubmissionOutboxRepository($this->db))->find($this->supplierId, $outboxId)['dispatch_state']);
-        }
+        self::assertFalse($this->sender->confirmAndSend($this->supplierId, $outboxId, $this->userId, $this->context())['dispatched']);
         self::assertSame([], $this->transport->sentMessages);
+        $this->assertCode('submission_not_cancellable', fn () => $this->sender->cancel($this->supplierId, $outboxId));
+        $this->assertCode('isds_dispatch_active', fn () => $this->isds->enqueue($this->supplierId, $submissionId, $this->userId));
+        self::assertSame('sending', $this->sender->resolveUncertain($this->supplierId, $outboxId, $this->context())['dispatch_state']);
+        self::assertNotNull($this->epo->deletionBlockers([$submissionId], $this->supplierId)[$submissionId]);
+        $dispatch = $this->dispatch($submissionId);
+        self::assertSame(['sending', false, true], [$dispatch['dispatch_state'], $dispatch['not_sent_resolvable'], $dispatch['gateway_resumable']]);
 
-        $this->db->pdo()->prepare('UPDATE isds_gateway_sessions SET expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE, row_version = row_version + 1 WHERE outbox_id = ?')->execute([$outboxId]);
-        self::assertTrue($this->sender->confirmAndSend($this->supplierId, $outboxId, $this->userId, $this->context())['dispatched']);
+        // Vypršelá relace je nejistá hned, i když ji úklid ještě neuzavřel.
+        $this->session($outboxId, 'expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE');
+        $dispatch = $this->dispatch($submissionId);
+        self::assertSame(['send_uncertain', true, false], [$dispatch['dispatch_state'], $dispatch['not_sent_resolvable'], $dispatch['gateway_resumable']]);
+        $row = $this->sender->resolveUncertain($this->supplierId, $outboxId, $this->context());
+        self::assertSame(['failed', 'not_sent'], [$row['dispatch_state'], $row['last_error_code']]);
+
+        $this->assertCode('isds_gateway_message_closed', fn () => $this->sender->confirmAndSend($this->supplierId, $outboxId, $this->userId, $this->context()));
+        self::assertTrue(array_column($this->sender->listForSupplier($this->supplierId, 'production'), 'resend_blocked', 'id')[$outboxId]);
+        $again = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        self::assertNotSame($outboxId, $again);
+        self::assertTrue($this->sender->confirmAndSend($this->supplierId, $again, $this->userId, $this->context())['dispatched']);
         self::assertCount(1, $this->transport->sentMessages);
     }
 
-    /** Souběh fronty a brány: odmítnou se navzájem, zpráva skončí s důvodem a po uzavření relace jde poslat znovu. */
-    public function testMutualRefusalCanBeRetriedAfterTheSessionEnds(): void
+    /** Podání nejde smazat, dokud je jeho zpráva nejistá, ani když schválení zná jen relace brány. */
+    public function testDeletionIsBlockedByUncertainMessageAndApprovedSession(): void
     {
         [$submissionId] = $this->incomeTaxReturn();
         $repo = new SubmissionOutboxRepository($this->db);
         $outboxId = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
-        $resolver = $this->container->get(SubmissionArtifactResolver::class);
-        $claimed = $repo->claimForSending($this->supplierId, $outboxId, $this->userId, null);
+        $blocker = fn () => $this->epo->deletionBlockers([$submissionId], $this->supplierId)[$submissionId];
         $this->pendingConcept($outboxId);
-        $session = (int) $this->db->pdo()->query("SELECT id FROM isds_gateway_sessions WHERE outbox_id = $outboxId")->fetchColumn();
-        foreach (['isds_concept_pending' => ['ownMessageId' => $outboxId], 'isds_dispatch_active' => ['ownSessionId' => $session]] as $code => $own) {
-            try {
-                $resolver->assertStillDispatchable($this->supplierId, 'tax_submission', $submissionId, ...$own);
-                self::fail('Každá strana musí vidět druhou.');
-            } catch (SubmissionChannelException $e) {
-                self::assertSame($code, $e->errorCode);
-            }
-        }
-        $repo->markFailed($this->supplierId, $outboxId, 'isds_concept_pending', 'Syntetické odmítnutí.', (int) $claimed['row_version']);
-        $this->db->pdo()->prepare("UPDATE isds_gateway_sessions SET state = 'rejected', finished_at = UTC_TIMESTAMP(), row_version = row_version + 1 WHERE id = ?")->execute([$session]);
-        self::assertTrue($this->sender->confirmAndSend($this->supplierId, $outboxId, $this->userId, $this->context())['dispatched']);
+        $row = $repo->markUncertain($this->supplierId, $outboxId, 'synthetic', 'Syntetická nejistota.', (int) $repo->find($this->supplierId, $outboxId)['row_version']);
+        self::assertSame(TaxSubmissionEpoRepository::BLOCK_ISDS_PENDING, $blocker());
+        $repo->markFailed($this->supplierId, $outboxId, 'synthetic', 'Syntetická chyba.', (int) $row['row_version']);
+        $this->session($outboxId, "state = 'uncertain', error_code = 'synthetic', finished_at = UTC_TIMESTAMP()");
+        self::assertNull($blocker());
+        $this->session($outboxId, "state = 'approved', concept_dm_id = 'DM-1'");
+        self::assertSame(TaxSubmissionEpoRepository::BLOCK_DELIVERED, $blocker());
+    }
+
+    /** Zpráva uvázlá po pádu procesu jde uzavřít až po 15 minutách, stejně jako pokus EPO. */
+    public function testMessageStuckInSendingIsResolvableAfterFifteenMinutes(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $repo = new SubmissionOutboxRepository($this->db);
+        $outboxId = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $repo->claimForSending($this->supplierId, $outboxId, $this->userId, null);
+        self::assertFalse($this->dispatch($submissionId)['not_sent_resolvable']);
+        $resolve = fn () => $this->sender->resolveAsNotSent($this->supplierId, $submissionId, $outboxId, 'V odeslaných zprávách není.', (int) $repo->find($this->supplierId, $outboxId)['row_version']);
+        $this->assertCode('isds_dispatch_not_resolvable', $resolve);
+        $this->db->pdo()->prepare('UPDATE submission_outbox SET confirmed_at = NOW() - INTERVAL 16 MINUTE, row_version = row_version + 1 WHERE id = ?')->execute([$outboxId]);
+        self::assertTrue($this->dispatch($submissionId)['not_sent_resolvable']);
+        self::assertSame('failed', $resolve()['dispatch_state']);
+    }
+
+    /** DPH se novými pravidly neřídí: archiv ukazuje poslední zprávu a neúspěšnou zprávu brány jde poslat znovu. */
+    public function testVatKeepsItsQueueBehaviour(): void
+    {
+        $vatId = $this->vatReturn();
+        $repo = new SubmissionOutboxRepository($this->db);
+        $first = $this->isds->enqueue($this->supplierId, $vatId, $this->userId)['outbox_id'];
+        $claimed = $repo->claimForGatewaySending($this->supplierId, $first, $this->userId);
+        $dispatch = $this->dispatch($vatId);
+        self::assertSame(['sending', false, false], [$dispatch['dispatch_state'], $dispatch['not_sent_resolvable'], $dispatch['gateway_resumable']]);
+        $repo->markFailed($this->supplierId, $first, 'synthetic', 'Syntetická chyba.', (int) $claimed['row_version']);
+        self::assertArrayNotHasKey('resend_blocked', array_column($this->sender->listForSupplier($this->supplierId, 'production'), null, 'id')[$first]);
+        self::assertTrue($this->sender->confirmAndSend($this->supplierId, $first, $this->userId, $this->context())['dispatched']);
     }
 
     /** Nejistou zprávu bez přístupu ke schránce uzavře uživatel sám, s poznámkou a jen dokud odeslání nic nedokládá. */
@@ -412,13 +440,14 @@ final class TaxSubmissionIsdsTest extends TestCase
         $refused('isds_dispatch_not_resolvable', 'Ověřeno.', $version - 1);
         $refused('submission_not_found', 'Ověřeno.', $version, $submissionId + 1);
         // Schválená relace zná číslo odeslané zprávy, i když se do fronty nezapsalo. Samotný koncept nevadí.
-        $this->pendingConcept($outboxId);
-        $session = fn (string $set) => $this->db->pdo()->prepare("UPDATE isds_gateway_sessions SET $set, finished_at = UTC_TIMESTAMP(), row_version = row_version + 1 WHERE outbox_id = ?")->execute([$outboxId]);
+        $this->pendingConcept($outboxId, claim: false);
+        $refused('isds_dispatch_not_resolvable', 'Ověřeno.', $version);
+        $session = fn (string $set) => $this->session($outboxId, "$set, finished_at = UTC_TIMESTAMP()");
         $this->db->pdo()->exec('SAVEPOINT approved');
         $session("state = 'approved', concept_dm_id = 'DM-1'");
         $refused('isds_dispatch_not_resolvable', 'Ověřeno.', $version);
         $this->db->pdo()->exec('ROLLBACK TO SAVEPOINT approved');
-        $session("state = 'uncertain'");
+        $session("state = 'uncertain', error_code = 'synthetic'");
 
         $row = $this->sender->resolveAsNotSent($this->supplierId, $submissionId, $outboxId, 'V odeslaných zprávách není.', $version);
         self::assertSame('failed', $row['dispatch_state']);
@@ -546,11 +575,36 @@ final class TaxSubmissionIsdsTest extends TestCase
     }
 
     /** Vložený koncept, který v datové schránce čeká na schválení. */
-    private function pendingConcept(int $outboxId): void
+    private function pendingConcept(int $outboxId, bool $claim = true): void
     {
+        if ($claim) {
+            self::assertNotNull((new SubmissionOutboxRepository($this->db))->claimForGatewaySending($this->supplierId, $outboxId, $this->userId));
+        }
         $this->db->pdo()->prepare("INSERT INTO isds_gateway_sessions (supplier_id, environment, outbox_id, user_id, app_token, state, concept_id, concept_pushed_at, payload_sha256, correlation_reference, expires_at, started_at)
             SELECT supplier_id, environment, id, created_by, '1234567890123', 'awaiting_approval', 'K-1', UTC_TIMESTAMP(), artifact_sha256, correlation_reference, UTC_TIMESTAMP() + INTERVAL 1 HOUR, UTC_TIMESTAMP()
               FROM submission_outbox WHERE id = ?")->execute([$outboxId]);
+    }
+
+    private function session(int $outboxId, string $set): void
+    {
+        $this->db->pdo()->prepare("UPDATE isds_gateway_sessions SET $set, row_version = row_version + 1 WHERE outbox_id = ?")->execute([$outboxId]);
+    }
+
+    /** @return array<string,mixed> */
+    private function dispatch(int $submissionId): array
+    {
+        return $this->epo->enrich([$this->submissions->find($submissionId, $this->supplierId)], $this->supplierId)[0]['isds_dispatch'];
+    }
+
+    private function assertCode(string $code, callable $step): void
+    {
+        try {
+            $step();
+        } catch (SubmissionChannelException $e) {
+            self::assertSame($code, $e->errorCode);
+            return;
+        }
+        self::fail("Mělo skončit chybou $code.");
     }
 
     private function uncertain(int $outboxId): array

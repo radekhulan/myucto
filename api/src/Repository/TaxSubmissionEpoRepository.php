@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace MyInvoice\Repository;
 
 use MyInvoice\Infrastructure\Database\Connection;
+use MyInvoice\Repository\Submission\IsdsGatewaySessionRepository;
+use MyInvoice\Repository\Submission\SubmissionOutboxRepository;
+use MyInvoice\Service\Tax\Return\IncomeTaxSubmissionGate;
 use PDO;
 
 final class TaxSubmissionEpoRepository
@@ -452,7 +455,13 @@ final class TaxSubmissionEpoRepository
         // Artefakty se schválně NEfiltrují přes `documents.deleted_at` — doručenka
         // přesunutá do koše je pořád důkaz, že podání odešlo.
         $stmt = $this->db->pdo()->prepare(
-            "SELECT s.id,
+            "SELECT s.id, s.form_code,
+                    EXISTS(
+                        SELECT 1 FROM isds_gateway_sessions g
+                          JOIN submission_outbox m ON m.supplier_id = g.supplier_id AND m.id = g.outbox_id
+                         WHERE m.supplier_id = s.supplier_id AND m.artifact_kind = 'tax_submission' AND m.artifact_id = s.id
+                           AND g.state = 'approved'
+                    ) AS gateway_approved,
                     (s.status IN ($submittedIn)) AS submitted_snapshot,
                     (EXISTS(
                         SELECT 1 FROM tax_submission_attempts a
@@ -505,6 +514,8 @@ final class TaxSubmissionEpoRepository
             $out[(int) $row['id']] = match (true) {
                 (bool) $row['submitted_snapshot'] => self::BLOCK_SUBMITTED,
                 (bool) $row['delivered'] => self::BLOCK_DELIVERED,
+                // Schválená relace brány dokládá odeslání, i když se do fronty nezapsalo. Bez záznamu by důkaz zmizel.
+                (bool) $row['gateway_approved'] && IncomeTaxSubmissionGate::covers((string) $row['form_code']) => self::BLOCK_DELIVERED,
                 (bool) $row['isds_pending'] => self::BLOCK_ISDS_PENDING,
                 (bool) $row['unresolved'] => self::BLOCK_UNRESOLVED,
                 default => null,
@@ -941,27 +952,42 @@ final class TaxSubmissionEpoRepository
         $blockers = $this->deletionBlockers($ids, $supplierId);
 
         // Poslední zpráva datové schránky ke snapshotu (i zrušená nebo neúspěšná — UI
-        // podle ní nabídne nové zařazení). Nedořešená zpráva má přednost: blokuje další odeslání, i když po ní
-        // vznikla novější. Stav drží fronta, tady se jen promítá.
+        // podle ní nabídne nové zařazení). U daně z příjmů má přednost nedořešená: blokuje další odeslání,
+        // i když po ní vznikla novější. Stav drží fronta, tady se jen promítá.
         $dispatchStmt = $this->db->pdo()->prepare(
-            "SELECT o.id, o.artifact_id, o.row_version, o.dispatch_state, o.dispatch_mode, o.recipient_id,
+            "SELECT o.id, o.artifact_id, o.agenda_code, o.row_version, o.dispatch_state, o.dispatch_mode, o.recipient_id,
                     o.recipient_box_id, r.name AS recipient_name, o.subject,
                     o.correlation_reference, o.external_message_id, o.sent_at, o.delivered_at,
                     o.receipt_document_id, o.receipt_attached_at,
-                    o.last_error_code, o.last_error_message, o.created_at
+                    o.last_error_code, o.last_error_message, o.created_at,
+                    " . SubmissionOutboxRepository::NOT_SENT_RESOLVABLE_SQL . " AS not_sent_resolvable,
+                    (SELECT g.state FROM isds_gateway_sessions g
+                      WHERE g.supplier_id = o.supplier_id AND g.outbox_id = o.id AND " . IsdsGatewaySessionRepository::LIVE_SQL . "
+                      LIMIT 1) AS live_session
                FROM submission_outbox o
                LEFT JOIN submission_recipients r ON r.id = o.recipient_id
               WHERE o.supplier_id = ? AND o.artifact_kind = 'tax_submission'
                 AND o.channel = 'isds' AND o.artifact_id IN ($placeholders)
-              ORDER BY o.dispatch_state IN ('sending','send_uncertain') DESC, o.id DESC"
+              ORDER BY o.id DESC"
         );
         $dispatchStmt->execute($params);
         $dispatches = [];
         foreach ($dispatchStmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $dispatch) {
             $submissionId = (int) $dispatch['artifact_id'];
-            if (isset($dispatches[$submissionId])) {
+            $incomeTax = IncomeTaxSubmissionGate::covers((string) $dispatch['agenda_code']);
+            $unresolved = $incomeTax && in_array((string) $dispatch['dispatch_state'], ['sending', 'send_uncertain'], true);
+            if (isset($dispatches[$submissionId])
+                && (!$unresolved || in_array($dispatches[$submissionId]['dispatch_state'], ['sending', 'send_uncertain'], true))) {
                 continue;
             }
+            $claimedByGateway = $incomeTax && $dispatch['dispatch_state'] === 'sending' && $dispatch['dispatch_mode'] === 'gateway';
+            // Vypršelá relace znamená neznámý výsledek hned, i když ji úklid ještě neuzavřel.
+            if ($claimedByGateway && $dispatch['live_session'] === null) {
+                $dispatch['dispatch_state'] = 'send_uncertain';
+            }
+            $dispatch['not_sent_resolvable'] = $incomeTax && (bool) $dispatch['not_sent_resolvable'];
+            $dispatch['gateway_resumable'] = $claimedByGateway && $dispatch['live_session'] === 'awaiting_approval';
+            unset($dispatch['agenda_code'], $dispatch['live_session']);
             $dispatch['id'] = (int) $dispatch['id'];
             $dispatch['row_version'] = (int) $dispatch['row_version'];
             $dispatch['recipient_id'] = $dispatch['recipient_id'] !== null ? (int) $dispatch['recipient_id'] : null;

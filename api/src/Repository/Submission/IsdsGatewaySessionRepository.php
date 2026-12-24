@@ -28,8 +28,12 @@ final class IsdsGatewaySessionRepository
         payload_sha256, correlation_reference, error_code, error_message,
         expires_at, started_at, concept_pushed_at, finished_at, row_version, created_at, updated_at';
 
-    /** Koncept vložený do datové schránky, který uživatel ještě může schválit. Alias tabulky je `g`. */
-    public const LIVE_CONCEPT_SQL = "g.state = 'awaiting_approval' AND g.expires_at >= UTC_TIMESTAMP()";
+    /** Relace, ze které zpráva ještě může odejít. Alias tabulky je `g`. */
+    public const LIVE_SQL = "g.state IN ('awaiting_login','awaiting_approval') AND g.expires_at >= UTC_TIMESTAMP()";
+
+    /** Zprávu už zabrala brána, její osud proto uzavírá {@see listStaleClaimed()}, ne hromadné vypršení. */
+    private const CLAIMED_SQL = "EXISTS (SELECT 1 FROM submission_outbox o
+        WHERE o.supplier_id = isds_gateway_sessions.supplier_id AND o.id = isds_gateway_sessions.outbox_id AND o.dispatch_mode = 'gateway')";
 
     public function __construct(private readonly Connection $db) {}
 
@@ -125,6 +129,35 @@ final class IsdsGatewaySessionRepository
         return array_map(self::normalize(...), $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
+    /** Platnost konceptu běží od jeho vložení, ne od zahájení odeslání. Vypršelou relaci neprodlouží. */
+    public function extendForConcept(int $supplierId, int $id, string $expiresAt): bool
+    {
+        $stmt = $this->db->pdo()->prepare(
+            'UPDATE ' . self::TABLE . ' SET expires_at = ?, row_version = row_version + 1
+              WHERE supplier_id = ? AND id = ? AND state = \'awaiting_login\' AND expires_at >= UTC_TIMESTAMP()'
+        );
+        $stmt->execute([$expiresAt, $supplierId, $id]);
+
+        return $stmt->rowCount() === 1;
+    }
+
+    /**
+     * Vypršelé relace, jejichž zprávu už zabrala brána. Koncept mohl být schválený, výsledek proto neznáme.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function listStaleClaimed(): array
+    {
+        $this->assertAvailable();
+        $rows = $this->db->pdo()->query(
+            'SELECT supplier_id, id FROM ' . self::TABLE . '
+              WHERE state IN (\'awaiting_login\',\'awaiting_approval\') AND expires_at < UTC_TIMESTAMP() AND ' . self::CLAIMED_SQL . '
+              ORDER BY id'
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        return array_values(array_filter(array_map(fn (array $row): ?array => $this->find((int) $row['supplier_id'], (int) $row['id']), $rows)));
+    }
+
     /**
      * `awaiting_login` → `awaiting_approval`. Zapíše dmID vloženého konceptu.
      *
@@ -152,11 +185,12 @@ final class IsdsGatewaySessionRepository
         string $messageId,
         string $statusCode,
         ?string $statusMessage,
+        string $fromState = 'awaiting_approval',
     ): ?array {
         return $this->transition(
             $supplierId,
             $id,
-            'awaiting_approval',
+            $fromState,
             'state = \'approved\', concept_dm_id = ?, concept_status_code = ?, concept_status_message = ?,
              finished_at = UTC_TIMESTAMP()',
             [$messageId, $statusCode, $statusMessage !== null ? mb_substr($statusMessage, 0, 500) : null],
@@ -209,7 +243,8 @@ final class IsdsGatewaySessionRepository
                 SET state = \'expired\', error_code = \'isds_gateway_expired\',
                     error_message = \'Uživatel se z datové schránky nevrátil včas.\',
                     finished_at = UTC_TIMESTAMP(), row_version = row_version + 1
-              WHERE state IN (\'awaiting_login\',\'awaiting_approval\') AND expires_at < UTC_TIMESTAMP()'
+              WHERE state IN (\'awaiting_login\',\'awaiting_approval\') AND expires_at < UTC_TIMESTAMP()
+                AND NOT ' . self::CLAIMED_SQL
         );
         $stmt->execute();
 

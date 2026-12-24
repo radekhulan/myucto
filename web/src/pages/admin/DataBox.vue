@@ -665,6 +665,7 @@ function primaryAction(row: OutboxSubmission): 'send' | 'confirm' | 'resolve' | 
   // na kterých odesílání padá, nastávají před zpracováním u úřadu, takže tam nic
   // neleží a zpráva je pořád platná. Bez toho zůstala připravená zpráva viset
   // bez jediného tlačítka.
+  if (row.resend_blocked) return null
   if (row.dispatch_state === 'ready' || row.dispatch_state === 'failed') {
     return row.channel === 'isds' ? 'send' : 'confirm'
   }
@@ -675,6 +676,7 @@ function primaryAction(row: OutboxSubmission): 'send' | 'confirm' | 'resolve' | 
 /** Ukazuje se u připraveného ISDS podání: konkrétní postup, ne obecná nápověda. */
 function needsManualSteps(row: OutboxSubmission): boolean {
   return row.channel === 'isds'
+    && !row.resend_blocked
     && (row.dispatch_state === 'ready' || row.dispatch_state === 'failed')
 }
 

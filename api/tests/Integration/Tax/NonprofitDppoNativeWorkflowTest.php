@@ -210,6 +210,15 @@ final class NonprofitDppoNativeWorkflowTest extends TestCase
         $rejected(fn () => $gate->assertStillCurrent($this->supplier, $row, 'epo'), 'submission_outcome_unresolved');
         $this->db->pdo()->prepare("UPDATE tax_submission_attempts SET status = 'cancelled' WHERE tax_submission_id = ?")->execute([$later]);
         $gate->assertStillCurrent($this->supplier, $row, 'epo');
+        // Podané opravné vrácené do konceptu a jiné XML podaného řádného: pro rámec 504 platí totéž co pro 500.
+        $other = $archive->archive($this->supplier, 'dppdp9', 2026, null, null, $xml . "\n", [], 'passed', [], null);
+        foreach ([$later => 'income_tax_filing_superseded', $other => 'income_tax_filing_variant_filed'] as $filed => $code) {
+            $this->db->pdo()->exec('SAVEPOINT f15_filed');
+            $archive->markSubmitted($filed, $this->supplier, '2026-10-01 10:00:00', 'TEST-2', $this->actor);
+            $rejected(fn () => $gate->assertReady($this->supplier, $row), $code);
+            $rejected(fn () => $gate->assertStillCurrent($this->supplier, $row, 'epo'), $code);
+            $this->db->pdo()->exec('ROLLBACK TO SAVEPOINT f15_filed');
+        }
 
         $archive->markSubmitted($first, $this->supplier, '2026-10-01 10:00:00', 'TEST-1', $this->actor);
         $rejected(fn () => $gate->assertReady($this->supplier, $row), 'already_submitted');

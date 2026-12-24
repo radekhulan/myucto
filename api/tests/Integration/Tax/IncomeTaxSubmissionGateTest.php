@@ -200,7 +200,7 @@ final class IncomeTaxSubmissionGateTest extends TestCase
         $this->assertRejected($second, 'isds_dispatch_active');
     }
 
-    /** Schválení brány zná ID zprávy i tehdy, když se zápis do fronty nepovedl; čekající koncept blokuje jen do vypršení. */
+    /** Schválení brány zná ID zprávy i tehdy, když se zápis do fronty nepovedl. */
     public function testGatewaySessionProvesOrBlocksTheDispatch(): void
     {
         $first = $this->finalized('po', 'radne', 'A');
@@ -208,27 +208,26 @@ final class IncomeTaxSubmissionGateTest extends TestCase
         $outbox = $this->queue($first, 'production');
         $this->gatewayAwaitingApproval($outbox);
         $session = fn (string $set) => $this->db->pdo()->prepare("UPDATE isds_gateway_sessions SET $set, row_version = row_version + 1 WHERE outbox_id = ?")->execute([$outbox]);
-        $this->assertRejected($second, 'isds_concept_pending');
-        $session('expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE');
-        $this->assertAllowed($second);
-
+        $this->assertRejected($second, 'isds_dispatch_active');
         $session("state = 'approved', concept_dm_id = 'DM-1', finished_at = UTC_TIMESTAMP()");
         $this->assertRejected($second, 'already_submitted');
         $rows = new SubmissionOutboxRepository($this->db);
-        $rows->cancel($this->supplierId, $outbox, (int) $rows->find($this->supplierId, $outbox)['row_version']);
+        $rows->markFailed($this->supplierId, $outbox, 'synthetic', 'Syntetická chyba.', (int) $rows->find($this->supplierId, $outbox)['row_version']);
         $this->assertRejected($second, 'already_submitted');
         $this->assertRejected($first, 'already_submitted');
     }
 
-    /** Relace vypršelá bez návratu uživatele odeslání nedokládá a uzavřít by nešla, proto neblokuje. */
-    public function testExpiredGatewaySessionDoesNotBlock(): void
+    /** Vypršení bez návratu je neznámý výsledek. Blokuje i před úklidem relací a uvolní ho až ruční uzavření. */
+    public function testExpiredGatewaySessionBlocksUntilResolved(): void
     {
         $first = $this->finalized('po', 'radne', 'A');
         $second = $this->archive('po', (string) $this->submissions->find($first, $this->supplierId)['xml_content']);
         $outbox = $this->queue($first, 'production');
         $this->gatewayAwaitingApproval($outbox);
-        $this->assertRejected($second, 'isds_concept_pending');
-        $this->db->pdo()->prepare("UPDATE isds_gateway_sessions SET state = 'expired', finished_at = UTC_TIMESTAMP(), row_version = row_version + 1 WHERE outbox_id = ?")->execute([$outbox]);
+        $this->db->pdo()->prepare('UPDATE isds_gateway_sessions SET expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE, row_version = row_version + 1 WHERE outbox_id = ?')->execute([$outbox]);
+        $this->assertRejected($second, 'isds_dispatch_active');
+        $rows = new SubmissionOutboxRepository($this->db);
+        self::assertNotNull($rows->resolveAsNotSent($this->supplierId, $outbox, 'Syntetická poznámka.', (int) $rows->find($this->supplierId, $outbox)['row_version']));
         $this->assertAllowed($second);
     }
 
@@ -306,30 +305,23 @@ final class IncomeTaxSubmissionGateTest extends TestCase
         self::assertSame('isds_dispatch_active', $code('epo'));
     }
 
-    /** Koncept v datové schránce může uživatel schválit bez ohledu na to, co se mezitím stalo se zprávou ve frontě. */
-    public function testLiveConceptBlocksEveryoneButItsOwnSession(): void
+    /** Zpráva zabraná branou zastaví EPO i jinou zprávu, vlastní kontrola brány projde. */
+    public function testMessageClaimedByGatewayBlocksEveryoneButItself(): void
     {
         $id = $this->finalized('po', 'radne', 'A');
         $row = $this->submissions->find($id, $this->supplierId);
         $gate = new IncomeTaxSubmissionGate($this->db);
         $outbox = $this->queue($id, 'production');
         $this->gatewayAwaitingApproval($outbox);
-        $session = (int) $this->db->pdo()->query("SELECT id FROM isds_gateway_sessions WHERE outbox_id = $outbox")->fetchColumn();
-        $gate->assertStillCurrent($this->supplierId, $row, 'isds', ownSessionId: $session);
-        $blocked = function () use ($gate, $row, $outbox): void {
-            foreach ([['isds', $outbox], ['epo', null]] as [$channel, $message]) {
-                try {
-                    $gate->assertStillCurrent($this->supplierId, $row, $channel, $message);
-                    self::fail('Čekající koncept musí odeslání zastavit.');
-                } catch (TaxReturnException $e) {
-                    self::assertSame('isds_concept_pending', $e->errorCode);
-                }
+        $gate->assertStillCurrent($this->supplierId, $row, 'isds', ownMessageId: $outbox);
+        foreach (['isds', 'epo'] as $channel) {
+            try {
+                $gate->assertStillCurrent($this->supplierId, $row, $channel);
+                self::fail('Čekající koncept musí odeslání zastavit.');
+            } catch (TaxReturnException $e) {
+                self::assertSame('isds_dispatch_active', $e->errorCode);
             }
-        };
-        $blocked();
-        $rows = new SubmissionOutboxRepository($this->db);
-        $rows->cancel($this->supplierId, $outbox, (int) $rows->find($this->supplierId, $outbox)['row_version']);
-        $blocked();
+        }
     }
 
     /** Odmítnutí zprávy se do stavu archivu nepropisuje, její číslo proto samo podání nedokládá. */
@@ -481,8 +473,10 @@ final class IncomeTaxSubmissionGateTest extends TestCase
         self::assertSame('987654321', (string) $row['external_message_id']);
     }
 
+    /** Stav po vložení konceptu: brána zprávu zabrala a relace čeká na schválení. */
     private function gatewayAwaitingApproval(int $outbox): void
     {
+        self::assertNotNull((new SubmissionOutboxRepository($this->db))->claimForGatewaySending($this->supplierId, $outbox, $this->userId));
         $this->db->pdo()->prepare("INSERT INTO isds_gateway_sessions (supplier_id, environment, outbox_id, user_id, app_token, state, concept_id, concept_pushed_at, payload_sha256, correlation_reference, expires_at, started_at)
             SELECT supplier_id, environment, id, created_by, '1234567890123', 'awaiting_approval', 'K-1', UTC_TIMESTAMP(), artifact_sha256, correlation_reference, UTC_TIMESTAMP() + INTERVAL 1 HOUR, UTC_TIMESTAMP()
               FROM submission_outbox WHERE id = ?")->execute([$outbox]);

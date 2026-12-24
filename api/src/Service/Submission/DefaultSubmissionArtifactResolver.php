@@ -49,7 +49,7 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
         return $this->read($supplierId, $artifactKind, $artifactId, false);
     }
 
-    public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId, ?int $ownMessageId = null, ?int $ownSessionId = null): void
+    public function assertStillDispatchable(int $supplierId, string $artifactKind, int $artifactId, ?int $ownMessageId = null): void
     {
         if ($artifactKind !== 'tax_submission') {
             return;
@@ -67,14 +67,14 @@ final readonly class DefaultSubmissionArtifactResolver implements SubmissionArti
             $pdo->beginTransaction();
         }
         try {
-            $this->gated(function () use ($pdo, $supplierId, $artifactId, $ownMessageId, $ownSessionId): void {
+            $this->gated(function () use ($pdo, $supplierId, $artifactId, $ownMessageId): void {
                 $stmt = $pdo->prepare('SELECT id, form_code, period_year, xml_content FROM tax_submissions WHERE id = ? AND supplier_id = ? FOR UPDATE');
                 $stmt->execute([$artifactId, $supplierId]);
                 $row = $stmt->fetch(PDO::FETCH_ASSOC);
                 if ($row === false) {
                     throw new SubmissionChannelException('artifact_missing', 'Podklad k odeslání už v aplikaci není. Vygenerujte ho znovu.', 409);
                 }
-                (new IncomeTaxSubmissionGate($this->db))->assertStillCurrent($supplierId, $row, 'isds', $ownMessageId, $ownSessionId);
+                (new IncomeTaxSubmissionGate($this->db))->assertStillCurrent($supplierId, $row, 'isds', $ownMessageId);
             });
             if ($ownsTransaction) {
                 $pdo->commit();
