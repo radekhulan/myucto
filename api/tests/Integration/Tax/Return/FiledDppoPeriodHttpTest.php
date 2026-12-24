@@ -114,7 +114,8 @@ final class FiledDppoPeriodHttpTest extends TestCase
     {
         return [
             'podání za hospodářský rok, firma vede kalendářní' => [[2025, '2025-07-01', '2026-06-30'], [2025, '2025-01-01', '2025-12-31'], '1. 7. 2025 – 30. 6. 2026', '1. 1. 2025 – 31. 12. 2025'],
-            'jiný den vzniku firmy' => [[2024, '2024-03-10', '2024-12-31'], [2024, '2024-01-01', '2024-12-31'], '10. 3. 2024 – 31. 12. 2024', '1. 1. 2024 – 31. 12. 2024'],
+            'prodloužené první období, firma vede kalendářní' => [[2024, '2023-11-10', '2024-12-31'], [2024, '2024-01-01', '2024-12-31'], '10. 11. 2023 – 31. 12. 2024', '1. 1. 2024 – 31. 12. 2024'],
+            'stejný začátek, jiný konec' => [[2024, '2024-01-01', '2024-12-31'], [2024, '2024-01-01', '2024-11-30'], '1. 1. 2024 – 31. 12. 2024', '1. 1. 2024 – 30. 11. 2024'],
             'rok má v aplikaci jiné období bez překryvu' => [[2024, '2024-06-01', '2024-12-31'], [2024, '2024-01-01', '2024-05-31'], '1. 6. 2024 – 31. 12. 2024', '1. 1. 2024 – 31. 5. 2024'],
         ];
     }
@@ -133,6 +134,42 @@ final class FiledDppoPeriodHttpTest extends TestCase
         $english = ErrorCatalog::lookup($answer['error']['message'], 'en');
         self::assertStringStartsWith('The tax period of the filed return', $english);
         self::assertStringEndsWith($filedRange . ' / ' . $ownRange, $english);
+    }
+
+    /** @return array<string,array{0:array{0:int,1:string,2:string},1:string,2:string}> podání, začátek v aplikaci, rozmezí */
+    public static function otherStarts(): array
+    {
+        return [
+            'vznik 15. 3., období od 1. 1.' => [[2024, '2024-03-15', '2024-12-31'], '2024-01-01', '15. 3. 2024 – 31. 12. 2024 / 1. 1. 2024 – 31. 12. 2024'],
+            'celý rok, období od prvního zápisu deníku' => [[2024, '2024-01-01', '2024-12-31'], '2024-01-05', '1. 1. 2024 – 31. 12. 2024 / 5. 1. 2024 – 31. 12. 2024'],
+            'hospodářský rok' => [[2025, '2025-08-20', '2026-06-30'], '2025-07-01', '20. 8. 2025 – 30. 6. 2026 / 1. 7. 2025 – 30. 6. 2026'],
+        ];
+    }
+
+    #[DataProvider('otherStarts')]
+    public function testOtherStartInTheSameYearPassesWithNotice(array $filed, string $ownStart, string $ranges): void
+    {
+        $xml = $this->filedXml(...$filed);
+        $this->db->pdo()->prepare('UPDATE accounting_periods SET starts_on = ? WHERE id = ?')->execute([$ownStart, $this->periodId]);
+
+        foreach (['reconcile' => 'warnings', 'filed-import/preview' => 'notices', 'filed-import' => 'notices'] as $action => $key) {
+            [$code, $answer] = $this->upload($filed[0], $action, $xml);
+            self::assertSame(200, $code, $action . ' ' . json_encode($answer, JSON_UNESCAPED_UNICODE));
+            self::assertCount(1, array_filter($answer[$key], static fn (string $n): bool => str_ends_with($n, 'účetní období: ' . $ranges)), $action);
+        }
+    }
+
+    /** Podání zasahuje do dvou období: rok není jednoznačný, ani když jedno z nich končí stejným dnem. */
+    public function testReturnAcrossTwoPeriodsIsRefusedWithAllRanges(): void
+    {
+        $xml = str_replace(['01.07.2024', '30.06.2025'], ['01.01.2025', '31.12.2025'], $this->filedXml(2024, '2024-07-01', '2025-06-30'));
+        $this->books(2025, '2025-07-01', '2025-12-31');
+
+        foreach (['reconcile', 'filed-import/preview', 'filed-import'] as $action) {
+            [$code, $answer] = $this->upload(2025, $action, $xml);
+            self::assertSame([422, 'filed_period_differs'], [$code, $answer['error']['code'] ?? null], $action);
+            self::assertStringEndsWith(': 1. 1. 2025 – 31. 12. 2025 / 1. 7. 2024 – 30. 6. 2025, 1. 7. 2025 – 31. 12. 2025', $answer['error']['message']);
+        }
     }
 
     /** @return array<string,array{0:int,1:string,2:string,3:?string}> označení, začátek, konec, chybové rozmezí */
@@ -198,7 +235,14 @@ final class FiledDppoPeriodHttpTest extends TestCase
         $this->db->pdo()->exec("UPDATE accounting_periods SET starts_on = '2025-01-01', ends_on = '2025-12-31' WHERE id = {$this->periodId}");
         $this->db->pdo()->exec("UPDATE supplier SET ic = '87654321' WHERE id = {$this->supplierId}");
 
-        self::assertSame('filed_other_company', $this->upload(2025, 'filed-import/preview', $xml)[1]['error']['code'] ?? null);
+        foreach (['reconcile', 'filed-import/preview', 'filed-import'] as $action) {
+            [$code, $answer] = $this->upload(2025, $action, $xml);
+            self::assertSame([422, 'filed_other_company'], [$code, $answer['error']['code'] ?? null], $action);
+        }
+        $this->db->pdo()->exec("UPDATE accounting_periods SET starts_on = '2025-07-01', ends_on = '2026-06-30' WHERE id = {$this->periodId}");
+        [$code, $answer] = $this->upload(2025, 'reconcile', $xml);
+        self::assertSame(200, $code, 'Porovnat cizí podání se stejným obdobím jde dál, s upozorněním.');
+        self::assertStringContainsString('patří IČO 12345679', implode(' ', $answer['warnings']));
     }
 
     /** Přechod na kalendářní rok: dvě období končí v roce 2025, hromadné převzetí nesmí žádné vynechat. */
@@ -210,12 +254,18 @@ final class FiledDppoPeriodHttpTest extends TestCase
         $prolonged = str_replace(['01.07.2025', '31.12.2025'], ['01.02.2020', '30.06.2021'], $short);
         $foreign = str_replace('12345679', '87654321', $short);
 
-        [$byYear, $failed] = $this->container->get(FiledDppoImporter::class)->latestPerYear($this->supplierId,
-            [$entry($short, 'b.xml'), $entry($fiscal, 'a.xml'), $entry($prolonged, 'c.xml'), $entry($foreign, 'd.xml')], '12345679');
+        // Podání s chybným obdobím nahrazené opravným se nehlásí.
+        $replaced = str_replace('31.12.2025', '30.11.2025', $short);
+        $corrected = preg_replace('/dapdpp_forma="B"/', 'dapdpp_forma="O"', $short, -1, $changed);
+        self::assertSame(1, $changed);
 
-        self::assertSame([2024 => 'a.xml', 2025 => 'b.xml'], array_map(static fn (array $e): string => $e['file'], $byYear));
+        [$byYear, $failed, $notices] = $this->container->get(FiledDppoImporter::class)->latestPerYear($this->supplierId,
+            [$entry($short, 'b.xml'), $entry($fiscal, 'a.xml'), $entry($prolonged, 'c.xml'), $entry($foreign, 'd.xml'), $entry($replaced, 'e.xml'), $entry($corrected, 'f.xml')], '12345679');
+
+        self::assertSame([2024 => 'a.xml', 2025 => 'f.xml'], array_map(static fn (array $e): string => $e['file'], $byYear));
         self::assertSame(['c.xml'], array_map(static fn (array $f): string => $f['entry']['file'], $failed));
         self::assertStringEndsWith('1. 2. 2020 – 30. 6. 2021', $failed[0]['reason']);
+        self::assertSame([], $notices);
     }
 
     /** @return array{0:int,1:array<string,mixed>} */

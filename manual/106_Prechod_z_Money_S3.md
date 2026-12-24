@@ -915,7 +915,9 @@ najde nebo založí.
   v archivu Money. Volbou *Všechny roky* převedete celou zálohu.
 - **Podaná přiznání k DPPO (volitelné).** Přiložte EPO XML podaných přiznání
   (DPPDP9). Přiřadí se podle IČO, za každý rok platí poslední podání (dodatečné
-  před opravným před řádným). Zakládaná firma z nich dostane NACE, kategorii
+  před opravným před řádným). Rok určuje převedené účetní období se stejnými daty
+  (viz [§ 43.7](43_Dan_z_prijmu.md#437-krok-za-krokem-kontrola-proti-podanemu-dppo-a-prevzeti-vstupu)). Podání, jehož období se neshoduje, dávka nepřevezme
+  a důvod uvede v upozornění, ostatní podání převezme. Zakládaná firma z nich dostane NACE, kategorii
   účetní jednotky, audit a začátek prvního účetního období u firmy vzniklé
   během roku. Po ostrém převodu dávka přiznání převezme do Daní a do evidence
   daňových ztrát stejným převzetím jako `api/bin/tax-return-import.php`; existující

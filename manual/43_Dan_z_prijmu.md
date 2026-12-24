@@ -928,7 +928,7 @@ V. oddíl a žádost o vrácení přeplatku se u dodatečného přiznání nevyp
 ### 43.11.14 Převzetí podaného DPPO do vstupů přiznání
 
 U DPPO lze v kartě **Export** v části **Rekonciliace proti podanému přiznání** nahrát XML DPPDP9 nebo DPPD10, které bylo skutečně podáno účetní nebo
-upraveno na EPO. Aplikace nejprve zkontroluje typ formuláře a rok a potom porovná
+upraveno na EPO. Aplikace nejprve zkontroluje typ formuláře a zdaňovací období (viz [§ 43.7](#437-krok-za-krokem-kontrola-proti-podanemu-dppo-a-prevzeti-vstupu)) a potom porovná
 formulářové řádky s aktuálním výpočtem. Zobrazí shody, rozdíly a hodnoty přítomné jen
 v podaném souboru. Jde o read-only kontrolu: nahrání nic nezaúčtuje, nepřepíše přiznání
 a soubor samo neoznačí jako přijatý finanční správou. Importní rekonciliace
@@ -963,7 +963,9 @@ a poznámky zůstanou. Finální přiznání převzetí nezmění. Převzít lze
 Rok podání se u porovnání i převzetí určuje podle účetního období se stejným začátkem a koncem. Přiznání za hospodářský
 rok 1. 7. 2025 – 30. 6. 2026 proto patří k roku, pod kterým toto období vedete (2025):
 
-- Liší-li se data v podání od účetního období, aplikace vypíše obě rozmezí a nic nepřevezme. Zkontrolujte, že jste
+- Liší-li se jen začátek a oba dny leží ve stejném kalendářním roce (podání od vzniku firmy 15. 3., účetní období
+  od 1. 1.), porovnání i převzetí projde a aplikace ukáže upozornění s oběma rozmezími.
+- Při jiné neshodě aplikace vypíše obě rozmezí a nic nepřevezme. Zkontrolujte, že jste
   nahráli správný soubor, případně opravte data účetního období.
 - Není-li pro podání účetní období založené, jde převzít jen celý nebo zkrácený kalendářní rok (konec 31. 12. téhož
   roku). U hospodářského roku nebo prodlouženého prvního období nejdřív založte účetní období se stejnými daty.

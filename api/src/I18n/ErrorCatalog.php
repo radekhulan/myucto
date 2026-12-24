@@ -142,6 +142,7 @@ final class ErrorCatalog
         \MyInvoice\Service\Tax\Return\FiledDppoPeriod::MISSING => 'The filed return has no start or end of the tax period, or the date is not valid (zdobd_od, zdobd_do). The year of the return cannot be determined.',
         \MyInvoice\Service\Tax\Return\FiledDppoPeriod::REVERSED => 'The tax period in the filed return ends before it starts (zdobd_od, zdobd_do).',
         \MyInvoice\Service\Tax\Return\FiledDppoPeriod::DIFFERS => 'The tax period of the filed return does not match the accounting period in the app. Check the file and the accounting period dates. Filed return / accounting period: ',
+        \MyInvoice\Service\Tax\Return\FiledDppoPeriod::OTHER_START => 'The filed return starts on a different day than the accounting period in the app, the end is the same. Check the date of incorporation and the start of the accounting period. Filed return / accounting period: ',
         \MyInvoice\Service\Tax\Return\FiledDppoPeriod::UNKNOWN => 'The app has no accounting period for the tax period of the filed return. First create an accounting period with these dates: ',
         \MyInvoice\Service\Migration\Shared\FiledDppoImporter::FINAL_BLOCKED => 'The tax return for this year is final. Filed data can only be taken over into a draft; reopen the return first.',
         ' Výpočet navíc hlásí: ' => ' The calculation also reports: ',

@@ -14,6 +14,9 @@ declare(strict_types=1);
  * dodatečných pozdější datum zjištění). Roky zpracuje vzestupně, aby ztráta vzniklá
  * v jednom roce navázala na její uplatnění v dalších letech.
  *
+ * Rok podání (i --year) je označení účetního období firmy se stejnými daty. Podání, jehož
+ * období se s účetním obdobím neshoduje, skript přeskočí a vypíše s důvodem, ostatní převezme.
+ *
  * Volby:
  *   --replace-draft    přepíše vstupy existujícího rozpracovaného přiznání (jen vstupy,
  *                      které převzetí vlastní); bez ní se existující přiznání nemění
@@ -138,22 +141,21 @@ $skipped = [];
 foreach (triFiles($filed) as $file) {
     $xml = (string) file_get_contents($file);
     try {
-        $parsed = $parser->parse($xml);
+        $parser->parse($xml);
         $filing = FiledDppoFiling::parse($xml);
-        if (!$filing->belongsTo($supplierIc)) {
-            continue;
-        }
-        $year = $importer->filedYear($supplierId, $parsed);
     } catch (TaxReturnException $e) {
         $skipped[] = ['file' => $file, 'reason' => $e->getMessage()];
         continue;
     }
-    if ($yearArg !== null && $year !== (int) $yearArg) {
-        continue;
-    }
     $entries[] = ['filing' => $filing, 'file' => $file, 'xml' => $xml];
 }
-[$byYear] = $importer->latestPerYear($supplierId, $entries, $supplierIc, static fn (array $e): string => $e['file']);
+[$byYear, $failed] = $importer->latestPerYear($supplierId, $entries, $supplierIc, static fn (array $e): string => $e['file']);
+foreach ($failed as $f) {
+    $skipped[] = ['file' => $f['entry']['file'], 'reason' => $f['reason']];
+}
+if ($yearArg !== null) {
+    $byYear = array_intersect_key($byYear, [(int) $yearArg => true]);
+}
 if ($byYear === []) {
     triFail('Žádné podané přiznání k DPPO této firmy' . ($yearArg !== null ? " za rok {$yearArg}" : '') . '.'
         . implode('', array_map(static fn (array $s): string => "\n" . basename($s['file']) . ': ' . $s['reason'], $skipped)));

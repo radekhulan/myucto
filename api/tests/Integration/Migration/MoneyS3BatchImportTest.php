@@ -342,6 +342,70 @@ final class MoneyS3BatchImportTest extends TestCase
         self::assertSame('B', $return['inputs']['filed_source']['forma']);
     }
 
+    /** Firma vznikla během roku, převedené období začíná 1. 1.: přiznání se převezme a dávka na rozdíl upozorní. */
+    public function testFiledDppoWithOtherStartIsTakenOverWithNotice(): void
+    {
+        $targetId = $this->existingSupplier(self::ICO_A);
+        $xml = str_replace('01.01.2024', '15.03.2024', $this->filedXml(2024, self::ICO_A));
+
+        $r = $this->runBatch(['alfa.lz'], $this->options(self::LIVE, ['existing' => MoneyS3BatchOptions::EXISTING_UPDATE]), null,
+            [['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => 'vznik.xml']])[0];
+
+        self::assertSame($targetId, (int) $r['target_supplier_id']);
+        self::assertSame([[2024, 'created']], array_map(static fn (array $f): array => [$f['year'], $f['status']], $r['summary']['filings']));
+        self::assertStringContainsString('15. 3. 2024 – 31. 12. 2024 / 1. 1. 2024 – 31. 12. 2024', implode(' ', $r['summary']['notices']));
+    }
+
+    /** Hospodářský rok: rok určí převedená období a odmítnuté podání nezastaví převzetí ostatních. */
+    public function testFiledDppoOfFiscalYearsIsTakenOverAndRefusedOneDoesNotStopTheRest(): void
+    {
+        [$targetId, $r] = $this->fiscalFilings(self::LIVE);
+
+        self::assertSame([[2025, 'failed'], [2024, 'created'], [2025, 'created']],
+            array_map(static fn (array $f): array => [$f['year'], $f['status']], $r['summary']['filings']));
+        foreach ([2024 => '2025-07-31', 2025 => '2026-07-31'] as $year => $end) {
+            self::assertSame($end, $this->container->get(TaxReturnRepository::class)->find($targetId, $year, 'po')['inputs']['filed_source']['period_to']);
+        }
+    }
+
+    /** Zkouška nanečisto ukáže stejný výběr podání i odmítnutí jako ostrý převod a nic nepřevezme. */
+    #[Group('fulltext-transactions')]
+    public function testDryRunShowsYearsAndRefusedFilingsOfFiscalYears(): void
+    {
+        $targetId = 0;
+        try {
+            [$targetId, $r] = $this->fiscalFilings(self::DRY);
+            self::assertArrayNotHasKey('filings', $r['summary']);
+            self::assertSame(0, $this->rows('income_tax_returns', $targetId));
+        } finally {
+            $this->db->pdo()->exec("DELETE FROM supplier WHERE TRIM(LEADING '0' FROM ic) = '" . self::ICO_A . "'");
+        }
+    }
+
+    /** @return array{0:int,1:array<string,mixed>} firma s rokem od srpna a výsledek dávky se čtyřmi podáními */
+    private function fiscalFilings(string $mode): array
+    {
+        SyntheticAgenda::writeLzFiles($this->tmp . '/hospodarsky.lz', SyntheticAgenda::forCompany(SyntheticAgenda::filesFiscalYearFromAugust(), self::ICO_A, 'Dávková alfa s.r.o.'));
+        $targetId = $this->existingSupplier(self::ICO_A);
+        $this->db->pdo()->prepare('UPDATE supplier SET fiscal_year_start_month = 8 WHERE id = ?')->execute([$targetId]);
+        $filings = [];
+        foreach (['odmitnute.xml' => ['01.07.2024', '30.06.2025'], 'prvni.xml' => ['01.08.2024', '31.07.2025'], 'druhe.xml' => ['01.08.2025', '31.07.2026'], 'bez-dat.xml' => ['', '']] as $file => $dates) {
+            $xml = str_replace(['01.01.2024', '31.12.2024'], $dates, $this->filedXml(2024, self::ICO_A));
+            $filings[] = ['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => $file];
+        }
+
+        $r = $this->runBatch(['hospodarsky.lz'], $this->options($mode, ['existing' => MoneyS3BatchOptions::EXISTING_UPDATE, 'from_year' => 2024]), null, $filings)[0];
+
+        self::assertTrue($r['summary']['converted'], json_encode($r, JSON_UNESCAPED_UNICODE) ?: '');
+        self::assertSame([2024, 2025], $r['summary']['filings_available']);
+        $notices = implode(' ', $r['summary']['notices']);
+        self::assertStringContainsString('odmitnute.xml se nepřevezme', $notices);
+        self::assertStringContainsString('1. 7. 2024 – 30. 6. 2025 / 1. 8. 2024 – 31. 7. 2025', $notices);
+        self::assertStringContainsString('bez-dat.xml se nepřevezme', $notices);
+
+        return [$targetId, $r];
+    }
+
     public function testBatchJobFromWizardRunsItemsAndKeepsSummary(): void
     {
         $tokenA = $this->stageUpload('alfa.lz');

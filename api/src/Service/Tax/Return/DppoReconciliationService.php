@@ -50,7 +50,21 @@ final class DppoReconciliationService
     {
         $parsed = $this->parser->parse($xml);
 
-        $uploadedYear = (new FiledDppoPeriod(new AccountingPeriodRepository($this->db)))->fiscalYear($supplierId, $parsed['zdobd_od'], $parsed['zdobd_do']);
+        $supplier = $this->loadSupplierIdentity($supplierId);
+        $otherCompany = $parsed['supplier']['ic'] !== '' && $supplier['ic'] !== '' && $parsed['supplier']['ic'] !== $supplier['ic']
+            ? sprintf(
+                'Nahrané přiznání patří IČO %s (%s), ale aktuální firma má IČO %s — zkontrolujte, že jste nahráli správný soubor.',
+                $parsed['supplier']['ic'],
+                $parsed['supplier']['name'] !== '' ? $parsed['supplier']['name'] : '?',
+                $supplier['ic']
+            )
+            : null;
+        try {
+            [$uploadedYear, $periodNotice] = (new FiledDppoPeriod(new AccountingPeriodRepository($this->db)))->resolve($supplierId, $parsed['zdobd_od'], $parsed['zdobd_do']);
+        } catch (TaxReturnException $e) {
+            // U cizího podání by hláška o období radila založit období, které firma nemá.
+            throw $otherCompany !== null ? new TaxReturnException('filed_other_company', $otherCompany, 422, previous: $e) : $e;
+        }
         if ($uploadedYear !== $year) {
             throw new TaxReturnException(
                 'reconcile_year_mismatch',
@@ -96,15 +110,7 @@ final class DppoReconciliationService
         if ($used !== [] && (float) ($result['summary']['loss_applied'] ?? 0) > 0) {
             $warnings[] = self::invalidInputsNotice('Přílohu daňových ztrát nejde sestavit, porovnání proto uložený odečet použilo bez ní: ', $used);
         }
-        $supplier = $this->loadSupplierIdentity($supplierId);
-        if ($parsed['supplier']['ic'] !== '' && $supplier['ic'] !== '' && $parsed['supplier']['ic'] !== $supplier['ic']) {
-            $warnings[] = sprintf(
-                'Nahrané přiznání patří IČO %s (%s), ale aktuální firma má IČO %s — zkontrolujte, že jste nahráli správný soubor.',
-                $parsed['supplier']['ic'],
-                $parsed['supplier']['name'] !== '' ? $parsed['supplier']['name'] : '?',
-                $supplier['ic']
-            );
-        }
+        array_push($warnings, ...array_filter([$otherCompany, $periodNotice]));
         if (in_array($parsed['dapdpp_forma'], ['D', 'E'], true)) {
             $warnings[] = 'Nahrané přiznání je DODATEČNÉ (forma ' . $parsed['dapdpp_forma'] . ') — řádky VetaO '
                 . 'už nesou PLNÉ přepočtené hodnoty (ne jen rozdíl); rozdílový blok V. oddílu '

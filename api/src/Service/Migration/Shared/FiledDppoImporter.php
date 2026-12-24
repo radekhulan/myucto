@@ -90,7 +90,7 @@ final class FiledDppoImporter
         $parsed = $this->parser->parse($xml);
         // Nejdřív firma: u cizího podání by hláška o období radila založit období, které firma nemá.
         $this->assertSameCompany($supplierId, $parsed);
-        $filedYear = $this->filedYear($supplierId, $parsed);
+        [$filedYear, $periodNotice] = (new FiledDppoPeriod(new AccountingPeriodRepository($this->db)))->resolve($supplierId, $parsed['zdobd_od'], $parsed['zdobd_do']);
         if ($year !== null && $filedYear !== $year) {
             throw new TaxReturnException('reconcile_year_mismatch', sprintf(
                 'Nahrané přiznání je za rok %d, ale přebíráte ho do roku %d. Nahrajte přiznání za rok %d.', $filedYear, $year, $year
@@ -118,6 +118,7 @@ final class FiledDppoImporter
         $diff = $this->diffBuilder->build((array) $result['lines'], DppoReconciliationDiffBuilder::filedLines($parsed));
         $moved = DppoReconciliationDiffBuilder::movedNegativeLinesNotice($result, $diff['rows']);
         if ($moved !== null) $notices[] = $moved;
+        if ($periodNotice !== null) $notices[] = $periodNotice;
         $inputMismatches = 0;
         foreach ($diff['rows'] as &$r) {
             $r['kind'] = in_array($r['line'], self::ACCOUNTING_LINES, true) ? 'accounting'
@@ -271,42 +272,45 @@ final class FiledDppoImporter
     }
 
     /**
-     * Rok aplikace, do kterého podání patří ({@see FiledDppoPeriod}).
-     *
-     * @param array<string,mixed> $parsed výstup {@see DppoEpoXmlParser::parse()}
-     */
-    public function filedYear(int $supplierId, array $parsed): int
-    {
-        return (new FiledDppoPeriod(new AccountingPeriodRepository($this->db)))->fiscalYear($supplierId, $parsed['zdobd_od'], $parsed['zdobd_do']);
-    }
-
-    /**
      * Pro hromadné převzetí: za každý rok firmy poslední podání, roky vzestupně. Podání, u kterého rok nejde určit,
-     * se vrací zvlášť s důvodem. Volat až ve chvíli, kdy má firma založená účetní období.
+     * ostatní nezastaví a vrací se zvlášť s důvodem; vynechá se jen to, které pro stejné dny nahradilo pozdější podání.
+     * Volat až ve chvíli, kdy má firma založená účetní období.
      *
      * @template T of array{filing:FiledDppoFiling}
      * @param list<T> $entries
      * @param (callable(T):string)|null $tieBreak
-     * @return array{0:array<int,T>,1:list<array{entry:T,reason:string}>}
+     * @return array{0:array<int,T>,1:list<array{entry:T,reason:string}>,2:array<int,string>} podání po letech, odmítnutá, upozornění k období po letech
      */
     public function latestPerYear(int $supplierId, array $entries, string $ic, ?callable $tieBreak = null): array
     {
         $period = new FiledDppoPeriod(new AccountingPeriodRepository($this->db));
-        $years = $usable = $failed = [];
+        $resolved = $usable = $failed = [];
         foreach ($entries as $entry) {
             $filing = $entry['filing'];
             if (!$filing->belongsTo($ic)) {
                 continue;
             }
             try {
-                $years[spl_object_id($filing)] = $period->fiscalYear($supplierId, $filing->periodFrom, $filing->periodTo);
+                $resolved[spl_object_id($filing)] = $period->resolve($supplierId, $filing->periodFrom, $filing->periodTo);
                 $usable[] = $entry;
             } catch (TaxReturnException $e) {
                 $failed[] = ['entry' => $entry, 'reason' => $e->getMessage()];
             }
         }
+        $failed = array_values(array_filter($failed, static function (array $f) use ($usable): bool {
+            $old = $f['entry']['filing'];
+            foreach ($usable as ['filing' => $new]) {
+                if ($new->rank() > $old->rank() && $old->periodFrom !== null && $old->periodTo !== null
+                    && $new->periodFrom <= $old->periodTo && $new->periodTo >= $old->periodFrom) {
+                    return false;
+                }
+            }
+            return true;
+        }));
+        $byYear = FiledDppoFiling::latestPerYear($usable, null, $tieBreak, static fn (FiledDppoFiling $filing): int => $resolved[spl_object_id($filing)][0]);
+        $notices = array_filter(array_map(static fn (array $entry): ?string => $resolved[spl_object_id($entry['filing'])][1], $byYear));
 
-        return [FiledDppoFiling::latestPerYear($usable, null, $tieBreak, static fn (FiledDppoFiling $filing): int => $years[spl_object_id($filing)]), $failed];
+        return [$byYear, $failed, $notices];
     }
 
     /**
