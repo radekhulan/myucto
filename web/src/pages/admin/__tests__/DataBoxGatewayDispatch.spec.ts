@@ -339,6 +339,20 @@ describe('návrat z datové schránky', () => {
     expect(assign).toHaveBeenCalledWith(expect.stringContaining('/as/koncept/view'))
   })
 
+  it('zpráva, kterou nejde poslat znovu, řekne u řádku, co dělat', async () => {
+    m.outbox.mockResolvedValue({
+      items: [
+        submission({ id: 91, dispatch_state: 'failed', resend_blocked: true }),
+        submission({ id: 92, dispatch_state: 'failed', resend_blocked: true, external_message_id: 'DM-1' }),
+        submission({ id: 93, dispatch_state: 'failed' }),
+      ],
+      total: 3,
+    })
+    const wrapper = await mountPage()
+    expect(wrapper.findAll('[data-test="outbox-resend-blocked"]').map(hint => hint.text()))
+      .toEqual(['databox.outbox.resendInArchive', 'databox.outbox.provenSent'])
+  })
+
   it('nenalezené přiznání nehlásí jako nedostupnou schránku a neúspěšné z brány nenabídne odeslat', async () => {
     const row = submission({ dispatch_state: 'send_uncertain', dispatch_mode: 'gateway' })
     m.resolve.mockResolvedValue({ ...row, lookup: 'not_found' })

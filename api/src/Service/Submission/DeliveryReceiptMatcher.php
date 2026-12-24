@@ -181,12 +181,11 @@ final readonly class DeliveryReceiptMatcher
 
         $subject = self::normalizeText($receipt->subject);
         $closed = [DispatchState::Failed->value, DispatchState::Cancelled->value];
-        $hasOpen = array_filter($rows, static fn (array $row): bool => !in_array((string) $row['dispatch_state'], $closed, true)) !== [];
 
         $described = [];
         foreach ($rows as $row) {
-            // Uzavřené přiznání se vedle čekajících podání nabídne jen při shodné věci, jinak by mátlo u doručenek jiných agend.
-            if ($hasOpen && in_array((string) $row['dispatch_state'], $closed, true)
+            // Uzavřené přiznání se nabídne jen při shodné věci, jinak by se nabízelo i u doručenek jiných agend.
+            if (in_array((string) $row['dispatch_state'], $closed, true)
                 && ($subject === '' || self::normalizeText((string) $row['subject']) !== $subject)) {
                 continue;
             }

@@ -30,11 +30,11 @@ final class IncomeTaxSubmissionGate
 
     public function __construct(private readonly Connection $db) {}
 
-    /** Stáhnout totéž XML znovu smí radit jen u daně z příjmů, jinde dvojí podání z jiného záznamu nic nehlídá. */
+    /** Rada musí platit i u doloženého podání, kde by brána nově stažené totéž XML odmítla. Proto vede na portál. */
     public static function alreadyMarkedMessage(string $formCode, string $otherwise): string
     {
         return self::covers($formCode)
-            ? 'Tento XML snapshot je označený jako podaný. Pokud ve skutečnosti podaný nebyl, stáhněte XML znovu a odešlete nový záznam.'
+            ? 'Tento XML snapshot je označený jako podaný. Pokud ve skutečnosti podaný nebyl, podejte XML na daňovém portálu.'
             : $otherwise;
     }
 

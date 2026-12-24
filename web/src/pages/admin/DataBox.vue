@@ -2452,6 +2452,13 @@ useWindowRefresh(refreshLists, () => !loading.value && !saving.value && !inboxLo
         >
           {{ row.last_error_message }}
         </p>
+        <p
+          v-if="row.resend_blocked && ['failed', 'cancelled'].includes(row.dispatch_state)"
+          data-test="outbox-resend-blocked"
+          class="mt-3 rounded-md bg-neutral-50 p-2 text-sm text-neutral-600"
+        >
+          {{ row.external_message_id ? t('databox.outbox.provenSent') : t('databox.outbox.resendInArchive') }}
+        </p>
 
         <!-- ── Zrušená zpráva ≠ smazané podání ──
              Kořen zmatku: „Zrušit" ruší odchozí zprávu, ale hlášení dál čeká

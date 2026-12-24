@@ -658,7 +658,8 @@ final class SubmissionOutboxRepository
             $params[] = self::appTime($around);
             $params[] = self::appTime($around);
         }
-        $sql .= ' ORDER BY created_at DESC, id DESC LIMIT ' . $limit;
+        // Uzavřená přiznání až za otevřená podání, aby je limit nevytlačil.
+        $sql .= " ORDER BY dispatch_state IN ('failed','cancelled'), created_at DESC, id DESC LIMIT " . $limit;
 
         $stmt = $this->db->pdo()->prepare($sql);
         $stmt->execute($params);

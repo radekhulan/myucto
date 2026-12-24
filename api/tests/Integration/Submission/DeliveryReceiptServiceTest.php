@@ -215,12 +215,45 @@ final class DeliveryReceiptServiceTest extends TestCase
         $first = $this->upload($bytes);
         self::assertNull($first['outbox_id']);
         self::assertSame([$id], array_column($first['candidates'], 'id'), 'Zrušená mzdová zpráva se nenabízí, zrušené přiznání ano.');
+        $vat = $this->upload($this->receiptFor($row, ['message_id' => '9900008', 'sender_ident' => null, 'annotation' => 'Přiznání k DPH']));
+        self::assertSame(['unmatched', []], [$vat['status'], $vat['candidates']], 'Doručenka jiné agendy zrušené přiznání nenabídne.');
         $open = (int) $this->enqueue(artifactId: 43)['row']['id'];
         $other = $this->upload($this->receiptFor($row, ['message_id' => '9900009', 'sender_ident' => null, 'annotation' => 'Jiná věc']));
         self::assertSame([$open], array_column($other['candidates'], 'id'), 'Vedle čekajícího podání se uzavřené přiznání nabídne jen při shodné věci.');
         $second = $this->upload($bytes, outboxId: $id);
         self::assertSame([$id, 'duplicate_upload_completed'], [$second['outbox_id'], $second['reason']]);
         self::assertSame('9900001', $this->outbox->knownMessageId($this->supplierId, $id));
+    }
+
+    /** Přiznání poslané znovu: doručenka první zprávy nesmí obsadit druhou, ať ji určí značka, nebo číslo. */
+    #[\PHPUnit\Framework\Attributes\TestWith([true, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false, false])]
+    public function testReceiptOfTheFirstMessageDoesNotOccupyTheSecondOne(bool $withReference, bool $knownNumber): void
+    {
+        $first = $this->enqueueReturn();
+        $firstRow = $this->outboxService->cancel($this->supplierId, $first);
+        if ($knownNumber) {
+            $this->outboxService->markSentManually($this->supplierId, $first, $this->userId, '9900001');
+        }
+        $second = $this->enqueueReturn('-2');
+        $row = $this->outbox->claimForGatewaySending($this->supplierId, $second, $this->userId);
+        $row = $this->outbox->markSent($this->supplierId, $second, '9900002', (int) $row['row_version']);
+
+        $result = $this->upload($this->receiptFor($firstRow, $withReference ? [] : ['sender_ident' => null]), outboxId: $second);
+        $matched = $withReference || $knownNumber;
+        if (!$matched) {
+            self::assertSame('receipt_not_attached', $result['reason']);
+            self::assertStringContainsString('9900002', $result['message']);
+        }
+        self::assertSame($matched ? $first : null, $result['outbox_id']);
+        self::assertSame($matched ? '9900001' : null, $this->outbox->knownMessageId($this->supplierId, $first));
+        $row = $this->outbox->find($this->supplierId, $second);
+        self::assertSame(['sent', null, null], [$row['dispatch_state'], $row['receipt_document_id'], $row['delivered_at']]);
+
+        $own = $this->upload($this->receiptFor($row, ['message_id' => '9900002']), outboxId: $second);
+        self::assertSame($second, $own['outbox_id']);
+        self::assertNotNull($this->outbox->find($this->supplierId, $second)['receipt_document_id'], 'Pravá doručenka druhé zprávy se připojí.');
     }
 
     /** Odeslání dohledané den po doručení nese pozdější čas. Doručenka se přesto připojí. */
@@ -239,14 +272,14 @@ final class DeliveryReceiptServiceTest extends TestCase
         self::assertSame(['sent', null], [$row['dispatch_state'], $row['delivered_at']]);
     }
 
-    private function enqueueReturn(): int
+    private function enqueueReturn(string $suffix = ''): int
     {
         return (int) $this->outbox->enqueue([
             'supplier_id' => $this->supplierId, 'environment' => 'test', 'channel' => 'isds', 'agenda_code' => 'DPPD10',
             'recipient_id' => $this->recipientId, 'recipient_box_id' => self::RECIPIENT_BOX, 'subject' => 'Syntetické přiznání',
             'artifact_kind' => 'tax_submission', 'artifact_id' => 42, 'artifact_filename' => 'podani.xml',
-            'artifact_sha256' => hash('sha256', $this->currentArtifactBytes()), 'correlation_reference' => 'TEST-F15-RECEIPT', 'created_by' => $this->userId,
-        ], 'f15-receipt')['row']['id'];
+            'artifact_sha256' => hash('sha256', $this->currentArtifactBytes()), 'correlation_reference' => 'TEST-F15-RECEIPT' . $suffix, 'created_by' => $this->userId,
+        ], 'f15-receipt' . $suffix)['row']['id'];
     }
 
     /**

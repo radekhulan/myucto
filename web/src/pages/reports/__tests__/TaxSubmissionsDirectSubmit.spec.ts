@@ -424,6 +424,14 @@ describe('TaxSubmissions.vue — dostupnost „Podepsat a podat"', () => {
       .toContain('reports.submissions.direct_reason_test_required')
   })
 
+  it('podané přiznání k dani z příjmů má vlastní důvod s cestou dál, ostatní formuláře obecný', async () => {
+    const { vm, item } = await mountWith([passedProductionTest()])
+    expect(vm.directSubmitDisabledReason({ ...item, form_code: 'dppdp9', status: 'submitted' }))
+      .toBe('reports.submissions.direct_reason_already_submitted_income_tax')
+    expect(vm.directSubmitDisabledReason({ ...item, status: 'submitted' }))
+      .toBe('reports.submissions.direct_reason_already_submitted')
+  })
+
   it('(f) asistované podání s dodejkou nabízí obnovu stavu jen jednou a bez přímého pokusu nic dalšího', async () => {
     const { wrapper, item } = await mountWith([
       attempt({

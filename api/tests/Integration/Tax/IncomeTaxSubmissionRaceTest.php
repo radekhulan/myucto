@@ -245,6 +245,24 @@ final class IncomeTaxSubmissionRaceTest extends TestCase
         }
     }
 
+    /** Chyba po založení pokusu ho uzavře: souběh jde zopakovat, ostatní se hlásí obecně a nic nezůstane rozjeté. */
+    public function testFailureAfterTheAttemptWasClaimedClosesIt(): void
+    {
+        $id = $this->ids[0];
+        $conflict = new \PDOException('synthetic');
+        $conflict->errorInfo = ['HY000', 1205, 'synthetic'];
+        $repo = new TaxSubmissionEpoRepository($this->db);
+        foreach ([[$conflict, 'tax_return_busy', 409], [new \RuntimeException('synthetic'), 'handoff_failed', 500]] as [$failure, $code, $status]) {
+            try {
+                $this->handoff($repo, $id, $failure);
+                self::fail('Předání nesmí vzniknout.');
+            } catch (EpoSubmissionException $e) {
+                self::assertSame([$code, $status], [$e->errorCode, $e->httpStatus]);
+            }
+            self::assertNull($repo->activeAttempt($id, $this->supplierId, 'test'));
+        }
+    }
+
     private function dataBoxMessage(int $submissionId, string $state): void
     {
         $this->other->prepare("INSERT INTO submission_outbox (supplier_id, environment, channel, agenda_code, recipient_box_id, subject, artifact_kind, artifact_id,
@@ -262,10 +280,14 @@ final class IncomeTaxSubmissionRaceTest extends TestCase
             ->execute([$this->supplierId, self::YEAR]);
     }
 
-    private function handoff(TaxSubmissionEpoRepository $repo, int $id): void
+    private function handoff(TaxSubmissionEpoRepository $repo, int $id, ?\Throwable $failure = null): void
     {
+        $documents = $this->createStub(TaxSubmissionDocumentService::class);
+        if ($failure !== null) {
+            $documents->method('ensureSourceXml')->willThrowException($failure);
+        }
         // Prázdná fronta odpovědí: jakýkoli pokus o síť test shodí.
-        (new EpoSubmissionService($this->db, $repo, $this->createStub(TaxSubmissionDocumentService::class),
+        (new EpoSubmissionService($this->db, $repo, $documents,
             new EpoClient(new Client(['handler' => HandlerStack::create(new MockHandler([]))]))))->createHandoff($id, $this->supplierId, $this->userId);
     }
 

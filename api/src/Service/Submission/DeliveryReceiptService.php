@@ -118,6 +118,9 @@ final readonly class DeliveryReceiptService
     ): array {
         $this->assertEnvironment($environment);
         $receipt = $this->reader->read($bytes);
+        if ($outboxId !== null) {
+            $outboxId = $this->receiptTarget($supplierId, $outboxId, $receipt);
+        }
 
         // ── Zámek idempotence č. 1 ──
         // Kontrola PŘED uložením do DMS. Kdyby byla až za ním, druhé nahrání
@@ -595,6 +598,13 @@ final readonly class DeliveryReceiptService
         if ($submission === null) {
             throw new SubmissionChannelException('submission_not_found', 'Podání ve frontě není.', 404);
         }
+        if (IncomeTaxSubmissionGate::coversMessage($submission)) {
+            // Doručenka je jednorázová: cizí by zabrala místo té pravé a přepsala čas doručení.
+            $known = $submission['external_message_id'] ?? $this->outbox->knownMessageId($supplierId, $outboxId);
+            if ($known !== null && (string) $known !== $receipt->messageId) {
+                throw new SubmissionChannelException('receipt_not_attached', 'Doručenka nepatří k odeslané zprávě s tímto přiznáním, která má číslo: ' . $known . '.', 409);
+            }
+        }
 
         $validation = null;
         $sentAt = $receipt->sentAt() ?? $receipt->deliveredAt();
@@ -711,6 +721,32 @@ final readonly class DeliveryReceiptService
         }
 
         return $sentence;
+    }
+
+    /**
+     * Přiznání k dani z příjmů může mít víc zpráv: první uzavřenou jako neodeslanou a druhou poslanou znovu.
+     * Nahraná doručenka patří té, kterou určuje naše značka nebo číslo zprávy, ne té, u které ji uživatel nahrál.
+     */
+    private function receiptTarget(int $supplierId, int $targetId, DeliveryReceipt $receipt): int
+    {
+        $target = $this->outbox->find($supplierId, $targetId);
+        if ($target === null || !IncomeTaxSubmissionGate::coversMessage($target)) {
+            return $targetId;
+        }
+        $owner = $receipt->hasSenderIdent() ? $this->outbox->findByCorrelation($supplierId, (string) $receipt->senderIdent) : null;
+        $owner ??= $this->outbox->findByExternalMessageId($supplierId, self::CHANNEL, $receipt->messageId);
+        if ($owner === null) {
+            // Číslo uzavřené zprávy je jen v pokusu nebo v relaci brány.
+            $siblings = array_column($this->outbox->listForArtifacts($supplierId, (string) $target['artifact_kind'], [(int) $target['artifact_id']]), 'id');
+            $known = array_search($receipt->messageId, $this->outbox->knownMessageIds($supplierId, array_map('intval', $siblings)), true);
+
+            return $known !== false ? $known : $targetId;
+        }
+        if ((string) $owner['artifact_kind'] !== (string) $target['artifact_kind'] || (int) $owner['artifact_id'] !== (int) $target['artifact_id']) {
+            throw new SubmissionChannelException('receipt_not_attached', 'Doručenka už patří k jinému podání, k tomuto přiznání se nepřipojila.', 409);
+        }
+
+        return (int) $owner['id'];
     }
 
     /**

@@ -364,7 +364,7 @@ final class IncomeTaxSubmissionGateTest extends TestCase
     }
 
     /** Řádek označený migrací 1110 se znovu neodešle, nové stažení téhož XML ano. */
-    public function testRowMarkedFiledWithoutProofPointsToNewDownload(): void
+    public function testRowMarkedFiledWithoutProofCanBeSentFromANewDownload(): void
     {
         $marked = $this->finalized('po', 'radne', 'A');
         $this->db->pdo()->prepare("UPDATE tax_submissions SET status = 'submitted', submitted_at = NOW() WHERE id = ?")->execute([$marked]);
@@ -373,7 +373,7 @@ final class IncomeTaxSubmissionGateTest extends TestCase
             self::fail('Řádek označený jako podaný se do fronty nezařadí.');
         } catch (SubmissionChannelException $e) {
             self::assertSame('already_submitted', $e->errorCode);
-            self::assertStringContainsString('stáhněte XML znovu', $e->getMessage());
+            self::assertStringContainsString('podejte XML na daňovém portálu', $e->getMessage());
         }
         $this->assertAllowed($this->archive('po', (string) $this->submissions->find($marked, $this->supplierId)['xml_content']));
     }

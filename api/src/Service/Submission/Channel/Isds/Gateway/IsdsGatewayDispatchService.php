@@ -85,7 +85,6 @@ final readonly class IsdsGatewayDispatchService
     /** Odpověď na vložení konceptu přišla, ale nedá se z ní poznat, jestli koncept vznikl. */
     private const UNKNOWN_INSERTION = ['isds_gateway_concept_malformed', 'isds_gateway_concept_response_too_large', 'isds_gateway_concept_status_missing'];
 
-
     public function __construct(
         private Connection $db,
         private SubmissionOutboxRepository $outbox,
@@ -968,7 +967,7 @@ final readonly class IsdsGatewayDispatchService
 
     private static function outcomeUnknown(): SubmissionChannelException
     {
-        return new SubmissionChannelException('submission_not_ready', 'Výsledek odeslání této zprávy není jistý. Dořešte ho v archivu podání.', 409);
+        return new SubmissionChannelException('submission_not_ready', 'Výsledek odeslání této zprávy není jistý. Až platnost zprávy v datové schránce vyprší, dořešte ho v archivu podání.', 409);
     }
 
     private static function insertionInProgress(): SubmissionChannelException
