@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { btnOutline } from '@/components/ui/buttonStyles'
+import { btnOutlineSmWrap } from '@/components/ui/buttonStyles'
 import NonprofitTaxProgress from '../NonprofitTaxProgress.vue'
 import type { NonprofitTaxProgressState } from '../nonprofitTaxSteps'
 import namespaces from '@/i18n/namespaces.generated.json'
@@ -112,21 +112,57 @@ describe('NonprofitTaxProgress', () => {
   it('asks the page for its own steps and links the steps of the DPPO page with the period', async () => {
     const w = render({ findings: 3, assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null } })
     expect(row(w, 'dimensions').attributes('aria-current')).toBe('step')
-    await row(w, 'dimensions').get('button').trigger('click')
+    await row(w, 'dimensions').get('[data-action]').trigger('click')
     expect(w.emitted('go')).toEqual([['findings']])
     expect(JSON.parse(row(w, 'return').get('a').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-dppo', query: { period: '7' } })
     await w.setProps({ loading: true })
-    expect(row(w, 'dimensions').get('button').attributes('disabled')).toBeDefined()
+    expect(row(w, 'dimensions').findAll('button').map(button => button.attributes('disabled'))).toEqual(['', ''])
+  })
+
+  it('opens the place of a step by its row and keeps the rows without one plain', async () => {
+    const w = render({ draft: 'none' })
+    const kinds = (keys: string[]) => keys.map(key => row(w, key).find('[data-row]').exists() ? row(w, key).get('[data-row]').element.tagName : null)
+    expect(kinds(['profile', 'dimensions', 'draft', 'activities', 'decisions', 'preview', 'assessment', 'acceptance', 'return'])).toEqual(['A', 'BUTTON', null, null, null, null, 'BUTTON', 'A', 'A'])
+    await row(w, 'dimensions').get('[data-row]').trigger('click')
+    await row(w, 'assessment').get('[data-row]').trigger('click')
+    // Klik na řádek jen ukáže místo, nic nespustí.
+    expect(w.emitted('open')).toEqual([['sources'], ['history']])
+    expect(w.emitted('go')).toBeUndefined()
+    expect(mocks.checkFindings).not.toHaveBeenCalled()
+    for (const key of ['draft', 'dimensions']) expect(row(w, key).classes().includes('hover:bg-neutral-50'), key).toBe(key === 'dimensions')
+    const dppo = render({ page: 'dppo' })
+    expect(JSON.parse(row(dppo, 'decisions').get('a').attributes('data-to')!)).toEqual({ name: 'accounting-nonprofit-tax', params: { id: '7' } })
+    await row(dppo, 'return').get('[data-row]').trigger('click')
+    expect(dppo.emitted('open')).toEqual([['filing']])
+  })
+
+  it('has a button only under the step to do and where a check has to be started', () => {
+    const buttons = (state: Partial<typeof base>) => render(state).findAll('[data-action]').map(item => item.attributes('data-action'))
+    expect(buttons({})).toEqual(['verify'])
+    expect(buttons({ findings: 2, assessment: { revision: 0, status: null, conversionRequired: false, sameSources: null } })).toEqual(['findings'])
+    const filing = { checked: true, calculationReady: true, ready: true, finalized: false, acceptanceHelps: true, problem: null }
+    const ready = { page: 'dppo' as const, acceptance: { accepted: true, stale: false, canChange: true } }
+    expect(buttons({ ...ready, filing: { ...filing, checked: false } })).toEqual(['readiness'])
+    expect(buttons({ ...ready, filing })).toEqual(['filing'])
+    expect(buttons({ ...ready, filing: { ...filing, finalized: true } })).toEqual([])
+  })
+
+  it('says that a prepared return is ready and a finished one done', () => {
+    const text = (finalized: boolean) => row(render({ page: 'dppo', acceptance: { accepted: true, stale: false, canChange: true },
+      filing: { checked: true, calculationReady: true, ready: true, finalized, acceptanceHelps: true, problem: null } }), 'return').text()
+    expect(text(false)).toContain('nonprofitTaxProgress.status.ready')
+    expect(text(false)).not.toContain('nonprofitTaxProgress.status.done')
+    expect(text(true)).toContain('nonprofitTaxProgress.status.done')
   })
 
   it('offers the current step as a button also when it is done on the other page', () => {
-    const link = row(render({ profile: 'missing', profileRevision: null }), 'profile').get('a')
-    expect(link.classes()).toEqual(expect.arrayContaining(btnOutline('primary').split(' ')))
+    const link = row(render({ profile: 'missing', profileRevision: null }), 'profile').get('a[data-action]')
+    expect(link.classes()).toEqual(expect.arrayContaining(btnOutlineSmWrap('primary').split(' ')))
     expect(link.find('svg').exists()).toBe(true)
   })
 
   it('numbers the steps only where the page has no numbered cards of its own', () => {
-    const marks = (page: 'assessment' | 'dppo') => render({ page, profile: 'missing' }).findAll('li > span[aria-hidden]').map(item => item.text())
+    const marks = (page: 'assessment' | 'dppo') => render({ page, profile: 'missing' }).findAll('li span[aria-hidden]').map(item => item.text())
     expect(marks('assessment')).toContain('1')
     expect(marks('dppo').filter(mark => /\d/.test(mark))).toEqual([])
   })

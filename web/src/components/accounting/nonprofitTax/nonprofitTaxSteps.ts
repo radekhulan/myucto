@@ -3,8 +3,10 @@
  * a dostanou kódy stavů, poznámek a akcí (texty skládá NonprofitTaxProgress). Co stránka neví, je `unknown`, nikdy `done`.
  */
 export type NonprofitTaxStepKey = 'profile' | 'dimensions' | 'draft' | 'activities' | 'decisions' | 'preview' | 'assessment' | 'acceptance' | 'return'
-/** `todo` = udělat teď (nejvýš jeden krok), `waiting` = čeká na dřívější krok. */
-export type NonprofitTaxStepStatus = 'done' | 'todo' | 'waiting' | 'unknown' | 'unavailable'
+/** `todo` = udělat teď (nejvýš jeden krok), `ready` = připraveno k dokončení (jen přiznání), `waiting` = čeká na dřívější krok. */
+export type NonprofitTaxStepStatus = 'done' | 'todo' | 'ready' | 'waiting' | 'unknown' | 'unavailable'
+/** Místo, kde krok leží, když na něj uživatel klikne; `draft` až `history` jsou na daňovém posouzení, `profile` a `filing` na DPPO. */
+export type NonprofitTaxStepPlace = 'profile' | 'sources' | 'draft' | 'activities' | 'decisions' | 'preview' | 'history' | 'assessment' | 'filing'
 export type NonprofitTaxStepAction = 'profile' | 'findings' | 'openDraft' | 'restore' | 'proposals' | 'activities' | 'decisions' | 'count' | 'preview'
   | 'confirm' | 'convert' | 'verify' | 'continueAssessment' | 'acceptance' | 'readiness' | 'readinessIssues' | 'filing'
 /** Kód poznámky (`nonprofitTaxProgress.notes.<code>`), nebo hotový text ze serveru či z číselníku nálezů. */
@@ -67,11 +69,11 @@ export interface NonprofitTaxProgressState {
   /** Období bez akceptace a přiznání podle serveru; `message` = nejde ani spočítat. */
   returnBlock: { message: string | null } | null
   /** Jen stránka DPPO: `problem` = krok, u kterého ověření připravenosti selhalo, s hláškou serveru. */
-  filing: { checked: boolean; calculationReady: boolean; ready: boolean; /** Přiznání neblokuje jiný důvod než chybějící akceptace. */ acceptanceHelps: boolean; problem: { step: 'profile' | 'dimensions' | 'assessment'; text: string } | null } | null
+  filing: { checked: boolean; calculationReady: boolean; ready: boolean; /** Přiznání je dokončené; bez načteného přiznání false. */ finalized: boolean; /** Přiznání neblokuje jiný důvod než chybějící akceptace. */ acceptanceHelps: boolean; problem: { step: 'profile' | 'dimensions' | 'assessment'; text: string } | null } | null
   verification: NonprofitTaxVerification | null
 }
 
-type Raw = Omit<NonprofitTaxStep, 'status' | 'action'> & { state: 'done' | 'open' | 'unknown' | 'unavailable'; action: NonprofitTaxStepAction | null; allowed: boolean }
+type Raw = Omit<NonprofitTaxStep, 'status' | 'action'> & { state: 'done' | 'ready' | 'open' | 'unknown' | 'unavailable'; action: NonprofitTaxStepAction | null; allowed: boolean }
 
 const DRAFT_ACTIONS: Record<NonprofitTaxDraftIssue, NonprofitTaxStepAction> = {
   sourceStale: 'restore', rulesChanged: 'restore', notCaptured: 'restore', profileConflict: 'restore', proposals: 'proposals',
@@ -198,8 +200,9 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     if (!f.calculationReady) return raw('return', 'open', { allowed: true, note: readinessNote(true), action: 'readinessIssues' })
     // Jiný důvod než chybějící akceptace stojí na kartě Přiznání a vidí ho i role bez výkazů.
     if (!f.ready && !f.acceptanceHelps) return raw('return', 'open', { action: 'filing', allowed: true })
-    // Hotová je příprava, ne podání: krok to řekne a cestu k přiznání nechá.
-    return raw('return', f.ready ? 'done' : 'open', { ...reader, action: 'filing', note: f.ready ? note('return.ready') : null })
+    if (f.finalized) return raw('return', 'done', { note: note('return.final') })
+    // Připravené přiznání ještě hotové není: zbývá ho dokončit a podat.
+    return raw('return', f.ready ? 'ready' : 'open', { ...reader, action: 'filing', note: f.ready ? note('return.ready') : null })
   }
 
   // DPPO bez potvrzeného posouzení neví nic o konceptu: kroky 2–6 jsou sbalené v posouzení.
@@ -223,19 +226,29 @@ export function nonprofitTaxSteps(s: NonprofitTaxProgressState): NonprofitTaxSte
     else if (step.state !== 'open') status = step.state
     else status = blocked ? 'waiting' : 'todo'
     if (step.state === 'open' && !locked) blocked = true
-    const offered = status === 'todo' || status === 'unknown' || step.action === 'verify' || step.action === 'filing' && status === 'done'
+    const offered = status === 'todo' || status === 'unknown' || status === 'ready' || step.action === 'verify'
     // Stejnou akci nabídne jen první krok, který ji potřebuje.
     const action = offered && step.allowed && step.action && !offeredActions.has(step.action) ? step.action : null
     if (action) offeredActions.add(action)
     return { key: step.key, status, note: locked && !reason ? note(step.key === 'assessment' && s.assessment?.status === 'withdrawn' ? 'lockedWithdrawn' : 'locked') : step.note,
       action,
-      who: (status === 'todo' || status === 'waiting') && !step.allowed ? step.who : null }
+      who: (status === 'todo' || status === 'ready' || status === 'waiting') && !step.allowed ? step.who : null }
   })
+}
+
+/** Kam vede klik na krok; null = pro krok teď na žádné stránce místo není a řádek nejde otevřít. */
+export function nonprofitTaxStepPlace(key: NonprofitTaxStepKey, s: Pick<NonprofitTaxProgressState, 'page' | 'draft' | 'assessment'>): NonprofitTaxStepPlace | null {
+  if (key === 'profile') return 'profile'
+  if (key === 'acceptance' || key === 'return') return 'filing'
+  if (s.page === 'dppo') return 'assessment'
+  if (key === 'dimensions') return 'sources'
+  if (key === 'assessment') return s.assessment?.status ? 'history' : null
+  return s.draft !== null && s.draft !== 'none' ? key : null
 }
 
 /** Krok pro sbalený box na telefonu: první k udělání, jinak první neověřený nebo nedostupný, jinak poslední. */
 export function currentStepIndex(steps: readonly Pick<NonprofitTaxStep, 'status'>[]): number {
-  const todo = steps.findIndex(step => step.status === 'todo')
+  const todo = steps.findIndex(step => step.status === 'todo' || step.status === 'ready')
   if (todo >= 0) return todo
   const pending = steps.findIndex(step => step.status !== 'done')
   return pending >= 0 ? pending : steps.length - 1

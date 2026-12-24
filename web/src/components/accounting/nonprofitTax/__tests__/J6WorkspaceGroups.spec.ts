@@ -361,6 +361,28 @@ describe('J6 workspace progress', () => {
     expect(tier(colleague, 'open')).toBe('secondary')
   })
 
+  it('only shows the place of a step opened from the progress box', async () => {
+    useToast().toasts.value = []
+    api.sourceGroups.mockResolvedValue(summary)
+    const w = render()
+    await flushPromises()
+    const open = (w.vm as unknown as { openStep: (place: string) => Promise<void> }).openStep
+    const selected = () => w.get('[data-test^="tab-"][aria-selected="true"]').attributes('data-test')
+    for (const [place, tab] of [['activities', 'activities'], ['preview', 'preview'], ['history', 'history'], ['decisions', 'source']] as const) {
+      await open(place)
+      await flushPromises()
+      expect(selected(), place).toBe('tab-' + tab)
+    }
+    expect(api.preview).not.toHaveBeenCalled()
+    // Během zápisu se záložka nepřepne, ale klik to vysvětlí.
+    const stub = await groupsMode(w)
+    stub.vm.$emit('running', true)
+    await flushPromises()
+    await open('preview')
+    expect(selected()).toBe('tab-source')
+    expect(useToast().toasts.value.map(item => item.text)).toEqual(['nonprofitTaxJ6.refreshAfterWrite'])
+  })
+
   it('leaves the profile alone when another action is running', async () => {
     useToast().toasts.value = []
     api.preview.mockReturnValue(new Promise(() => undefined))

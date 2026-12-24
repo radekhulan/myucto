@@ -50510,6 +50510,7 @@
     "status": {
       "done": "hotovo",
       "todo": "udělat teď",
+      "ready": "připraveno",
       "waiting": "čeká na dřívější krok",
       "unknown": "neověřeno",
       "unavailable": "nedostupné"
@@ -50556,7 +50557,8 @@
         "stale": "změnil se formulář nebo pravidla, akceptujte znovu"
       },
       "return": {
-        "ready": "připraveno k dokončení a podání",
+        "ready": "k dokončení a podání",
+        "final": "přiznání je dokončené",
         "unsupported": "výpočet je dostupný, podání zatím ne"
       }
     },

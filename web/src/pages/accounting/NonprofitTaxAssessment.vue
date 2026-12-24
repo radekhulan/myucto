@@ -119,7 +119,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
   >
     <template #progress>
       <NonprofitTaxProgress v-if="boxState" :key="supplierId + ':' + periodId" :period-id="periodId" :state="boxState" :signature="progress?.signature"
-        :loading="progressLoading" @go="action => workspace?.goToStep(action)" />
+        :loading="progressLoading" @go="action => workspace?.goToStep(action)" @open="place => workspace?.openStep(place)" />
       <p v-else-if="legalFailed" role="alert" data-test="progress-unavailable" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ t('nonprofitTaxProgress.loadFailed') }}</p>
     </template>
   </J6AssessmentWorkspace>

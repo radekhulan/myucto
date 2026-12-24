@@ -14,6 +14,7 @@ import type {
 import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import StepListLayout from '@/components/ui/StepListLayout.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { ICONS, btnFilled, btnOutline } from '@/components/ui/buttonStyles'
 import { useToast } from '@/composables/useToast'
@@ -34,7 +35,7 @@ import { mergeJ6Envelope } from './j6Envelope'
 import { ACTIVITY_KIND_FIELD, dateLabel, journalLineLabel, loadActivityKinds, regimeLabel, titleLabel } from './j6Labels'
 import { contextMap, sourceFilterToQuery, type J6SourceView } from './j6SourceView'
 import type { J6GroupBlock } from './j6SourceGroups'
-import type { NonprofitTaxDraftState, NonprofitTaxGroupsState, NonprofitTaxProfileState, NonprofitTaxStepAction } from './nonprofitTaxSteps'
+import type { NonprofitTaxDraftState, NonprofitTaxGroupsState, NonprofitTaxProfileState, NonprofitTaxStepAction, NonprofitTaxStepPlace } from './nonprofitTaxSteps'
 import { useJ6SourceGroups } from './useJ6SourceGroups'
 import type { J6WorkspaceProgress } from './j6WorkspaceProgress'
 
@@ -1215,6 +1216,19 @@ async function goToStep(action: NonprofitTaxStepAction) {
   if (action === 'preview' || action === 'confirm') return openTab('preview')
   if (action === 'convert') return draft.value ? openTab('history') : focusTarget(historySection.value)
 }
+/** Ukáže místo kroku a nic nespustí. */
+async function openStep(place: NonprofitTaxStepPlace) {
+  if (place === 'sources') return focusTarget(sourcesSection.value)
+  if (place === 'draft') return focusTarget(draftSection.value)
+  // Během zápisu se záložky nepřepínají: klik to řekne, místo aby nic neudělal.
+  if ((groupRunning.value || childWriting.value) && draft.value) return void toast.info(t('nonprofitTaxJ6.refreshAfterWrite'))
+  if (place === 'activities') return openActivities()
+  if (place === 'decisions') return openTab('source')
+  if (place === 'preview') return openTab('preview')
+  if (place === 'history') return draft.value ? openTab('history') : focusTarget(historySection.value)
+}
+const sourcesSection = ref<HTMLElement | null>(null)
+const draftSection = ref<HTMLElement | null>(null)
 const profileSection = ref<HTMLElement | null>(null)
 const historySection = ref<HTMLElement | null>(null)
 async function openTab(tab: Tab) {
@@ -1229,7 +1243,7 @@ async function showUndecided() {
   sourceMode.value = 'rows'
   await openTab('source')
 }
-defineExpose({ goToStep })
+defineExpose({ goToStep, openStep })
 
 watch(manualMethod, () => {
   // Bez konceptu nebo se zamčeným profilem ukáže výběr, co převezme založení nebo reset s ruční metodou.
@@ -1260,7 +1274,6 @@ onMounted(() => {
       <p class="mt-2 max-w-4xl text-sm text-neutral-600">{{ t('nonprofitTaxJ6.scope') }}</p>
     </header>
     <ActionBar :actions="actions" />
-    <slot name="progress" />
     <p v-if="error" role="alert" class="rounded-lg border border-danger-300 bg-danger-50 p-4 text-danger-700">{{ error }}</p>
     <button v-if="error && errorField && undeclaredActivity" type="button" data-test="error-declare-activity" class="text-sm font-medium text-primary-600 hover:underline" @click="openActivities">
       {{ t('nonprofitTaxJ6.declareActivity') }} →
@@ -1270,7 +1283,9 @@ onMounted(() => {
     <p v-if="overviewHeld && !stale" data-test="overview-held" role="status" class="rounded-lg border border-warning-300 bg-warning-50 p-4 text-warning-800">{{ t('nonprofitTaxJ6.overviewHeld') }}</p>
     <p v-if="rulesChanged && !stale" data-test="rules-changed" class="rounded-lg border border-warning-300 bg-warning-50 p-4 text-warning-800">{{ t('nonprofitTaxJ6.rulesChanged') }}</p>
 
-    <section v-if="current" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-4">
+    <StepListLayout>
+    <template #steps><slot name="progress" /></template>
+    <section v-if="current" ref="sourcesSection" tabindex="-1" class="rounded-lg border border-neutral-200 bg-surface p-4 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-lg font-semibold">{{ t('nonprofitTaxJ6.currentSource') }}</h2>
@@ -1362,7 +1377,7 @@ onMounted(() => {
     </section>
 
     <template v-if="draft">
-      <section class="rounded-lg border border-neutral-200 bg-surface p-4">
+      <section ref="draftSection" tabindex="-1" class="rounded-lg border border-neutral-200 bg-surface p-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div><h2 class="font-semibold">{{ t('nonprofitTaxJ6.draft', { id: draft.id }) }}</h2><p class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.revision', { revision: draft.revision_no }) }}</p></div>
           <span :class="capabilities?.source_complete ? 'text-success-800' : 'text-warning-700'">{{ capabilities?.source_complete ? t('nonprofitTaxJ6.sourceComplete') : t('nonprofitTaxJ6.sourceIncomplete') }}</span>
@@ -1445,6 +1460,7 @@ onMounted(() => {
     </div>
 
     <p v-if="loading" class="text-sm text-neutral-600">{{ t('nonprofitTaxJ6.loading') }}</p>
+    </StepListLayout>
     <J6DecisionEditor v-if="draft && editorTarget" :supplier-id="props.supplierId" :period-id="props.periodId" :draft="draft"
       :schema="envelope?.decision_schema ?? null" :editable="editable" :busy="busy" :target="editorTarget" :error="error" :error-field="errorField" :error-code="errorCode" :can-restore="canRestore && profileValid" @restore="restoreFromEditor"
       @saved="decisionSaved" @failed="report" @busy="childBusy" @close="editorTarget = null" />

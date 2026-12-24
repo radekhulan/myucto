@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import cs from '@/i18n/cs.json'
 import en from '@/i18n/en.json'
 import {
-  currentStepIndex, nonprofitTaxSteps, verificationStep,
+  currentStepIndex, nonprofitTaxSteps, nonprofitTaxStepPlace, verificationStep,
   type NonprofitTaxDraftIssue, type NonprofitTaxProgressState, type NonprofitTaxStep, type NonprofitTaxStepKey, type NonprofitTaxVerification,
 } from '../nonprofitTaxSteps'
 
@@ -134,7 +134,7 @@ describe('nonprofitTaxSteps', () => {
 
   it('offers the same action once and says on the assessment what the acceptance needs first', () => {
     const open = state({ draft: 'none', assessment: confirmedRevision, acceptance: { accepted: false, stale: false, canChange: true } })
-    const dppo = nonprofitTaxSteps({ ...open, page: 'dppo', filing: { checked: false, calculationReady: false, ready: false, acceptanceHelps: true, problem: null } })
+    const dppo = nonprofitTaxSteps({ ...open, page: 'dppo', filing: { checked: false, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, problem: null } })
     expect(dppo.filter(item => item.action === 'readiness').map(item => item.key)).toEqual(['acceptance'])
     expect(step(open, 'acceptance')).toMatchObject({ status: 'todo', action: 'acceptance', note: { code: 'acceptance.afterReadiness' } })
   })
@@ -180,7 +180,7 @@ describe('nonprofitTaxSteps', () => {
   })
 
   it('collapses the assessment on the DPPO page until it is confirmed', () => {
-    const filing = { checked: false, calculationReady: false, ready: false, acceptanceHelps: true, problem: null }
+    const filing = { checked: false, calculationReady: false, ready: false, finalized: false, acceptanceHelps: true, problem: null }
     const dppo = state({ page: 'dppo', findings: null, draft: null, groups: { state: 'none' }, filing })
     expect(nonprofitTaxSteps(dppo).map(item => [item.key, item.status, item.action])).toEqual([['profile', 'done', null], ['assessment', 'todo', 'continueAssessment'],
       ['acceptance', 'waiting', null], ['return', 'unknown', 'readiness']])
@@ -188,7 +188,12 @@ describe('nonprofitTaxSteps', () => {
     expect(nonprofitTaxSteps(confirmed).map(item => item.status)).toEqual([...Array(8).fill('done'), 'unknown'])
     // Aktuálnost na DPPO ověřuje připravenost, druhé tlačítko box nenabízí.
     expect(step(confirmed, 'assessment').action).toBeNull()
-    expect(step({ ...confirmed, filing: { ...filing, checked: true, calculationReady: true, ready: true } }, 'return')).toMatchObject({ status: 'done', action: 'filing', note: { code: 'return.ready' } })
+    // Připravené přiznání ještě není hotové, hotové je až dokončené; to už box znovu dokončovat nenabízí.
+    const ready = { ...confirmed, filing: { ...filing, checked: true, calculationReady: true, ready: true } }
+    expect(step(ready, 'return')).toMatchObject({ status: 'ready', action: 'filing', note: { code: 'return.ready' } })
+    expect(currentStepIndex(nonprofitTaxSteps(ready))).toBe(8)
+    expect(step({ ...ready, canReadReports: false }, 'return')).toMatchObject({ status: 'ready', action: null, who: 'reports' })
+    expect(step({ ...ready, filing: { ...ready.filing, finalized: true } }, 'return')).toMatchObject({ status: 'done', action: null, note: { code: 'return.final' } })
     // Ověřit připravenost smí i role bez výkazů, stejně jako v liště.
     expect(step({ ...confirmed, canReadReports: false, filing }, 'return')).toMatchObject({ action: 'readiness', who: null })
     // Neúspěšné ověření zneplatní i kroky 2–6, které jinak dokládá revize.
@@ -219,12 +224,23 @@ describe('nonprofitTaxSteps', () => {
     expect(step({ ...confirmed, returnBlock: { message: null } }, 'return')).toMatchObject({ status: 'unavailable', action: null, note: { code: 'return.unsupported' } })
   })
 
+  it('opens only a step that has its place on one of the pages', () => {
+    const places = (extra: Partial<NonprofitTaxProgressState>) => nonprofitTaxSteps(state(extra)).map(item => nonprofitTaxStepPlace(item.key, state(extra)))
+    // Bez konceptu nemají jeho kroky na stránce žádnou kartu a bez revize není co ukázat v historii.
+    expect(places({ draft: 'none' })).toEqual(['profile', 'sources', null, null, null, null, null, 'filing', 'filing'])
+    expect(places({ draft: null, assessment: confirmedRevision })).toEqual(['profile', 'sources', null, null, null, null, 'history', 'filing', 'filing'])
+    expect(places({})).toEqual(['profile', 'sources', 'draft', 'activities', 'decisions', 'preview', null, 'filing', 'filing'])
+    expect(places({ page: 'dppo', draft: null, assessment: confirmedRevision })).toEqual(['profile', ...Array(6).fill('assessment'), 'filing', 'filing'])
+  })
+
   it('has a translation for every code in both languages', () => {
     const lookup = (messages: unknown, path: string) => path.split('.').reduce<unknown>((value, key) => (value as Record<string, unknown> | undefined)?.[key], messages)
     const states = [state({ profile: 'missing', findings: 1, draft: 'none' }), state({ profile: 'unavailable' }), state({ locked: true, draft: 'none' }),
       ...(['sourceStale', 'rulesChanged', 'notCaptured', 'proposals', 'profileConflict'] as const).map(issue => state({ draft: { issue, unchangedSinceRevision: false } })),
       ...(['loading', 'partial', 'failed'] as const).map(groups => state({ groups: { state: groups } })), state({ groups: { state: 'complete', rows: 2, decided: 1, missingKinds: 1 } }),
-      state({ assessment: confirmedRevision }), state({ assessment: confirmedRevision, verification: verified() }), state({ assessment: { ...confirmedRevision, conversionRequired: true }, draft: 'none' })]
+      state({ assessment: confirmedRevision }), state({ assessment: confirmedRevision, verification: verified() }), state({ assessment: { ...confirmedRevision, conversionRequired: true }, draft: 'none' }),
+      ...[false, true].map(finalized => state({ page: 'dppo', assessment: confirmedRevision, acceptance: { accepted: true, stale: false, canChange: true },
+        filing: { checked: true, calculationReady: true, ready: true, finalized, acceptanceHelps: true, problem: null } }))]
     for (const item of states.flatMap(nonprofitTaxSteps)) {
       const paths = ['steps.' + item.key, 'status.' + item.status, ...(item.note && 'code' in item.note ? ['notes.' + item.note.code] : []),
         ...(item.action ? ['actions.' + item.action] : []), ...(item.who ? ['who.' + item.who] : [])]

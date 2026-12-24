@@ -6,11 +6,11 @@ import { closingApi } from '@/api/closing'
 import { apiErrorMessage } from '@/api/errors'
 import CollapsibleSection from '@/components/ui/CollapsibleSection.vue'
 import StepList, { type StepListItem } from '@/components/ui/StepList.vue'
-import { ICONS, btnOutline, btnOutlineSm } from '@/components/ui/buttonStyles'
+import { ICONS, btnOutlineSmWrap } from '@/components/ui/buttonStyles'
 import { useIsPhone } from '@/composables/useIsPhone'
 import {
-  currentStepIndex, nonprofitTaxSteps, verificationStep,
-  type NonprofitTaxProgressState, type NonprofitTaxStep, type NonprofitTaxStepAction, type NonprofitTaxStepKey, type NonprofitTaxStepNote, type NonprofitTaxVerification,
+  currentStepIndex, nonprofitTaxSteps, nonprofitTaxStepPlace, verificationStep,
+  type NonprofitTaxProgressState, type NonprofitTaxStep, type NonprofitTaxStepAction, type NonprofitTaxStepKey, type NonprofitTaxStepNote, type NonprofitTaxStepPlace, type NonprofitTaxVerification,
 } from './nonprofitTaxSteps'
 
 /**
@@ -27,8 +27,8 @@ const props = defineProps<{
   /** Stránka přiznání, když už ho jde dokončit. */
   returnLink?: RouteLocationRaw
 }>()
-/** Krok, který se dělá na této stránce; ostatní vedou odkazem na druhou. */
-const emit = defineEmits<{ go: [action: NonprofitTaxStepAction] }>()
+/** `go` = udělat krok, `open` = jen ukázat jeho místo. Obojí na této stránce; ostatní kroky vedou odkazem na druhou. */
+const emit = defineEmits<{ go: [action: NonprofitTaxStepAction]; open: [place: NonprofitTaxStepPlace] }>()
 const { t, te, locale } = useI18n()
 
 const verification = ref<NonprofitTaxVerification | null>(null)
@@ -97,11 +97,16 @@ function describe(step: NonprofitTaxStep): string {
   const extra = step.key === 'assessment' ? (verification.value?.warnings ?? []).map(code => te(`checks.nonprofit_tax_warning.${code}`) ? t(`checks.nonprofit_tax_warning.${code}`) : code) : []
   return [noteText(step.note), ...extra, step.who ? t('nonprofitTaxProgress.who.' + step.who) : ''].filter(Boolean).join(' · ')
 }
-const items = computed<StepListItem<NonprofitTaxStepKey>[]>(() => steps.value.map(step => ({
-  key: step.key, label: t('nonprofitTaxProgress.steps.' + step.key), status: step.status,
-  statusLabel: t('nonprofitTaxProgress.status.' + step.status), note: describe(step),
-})))
-const actionOf = computed(() => new Map(steps.value.map(step => [step.key, step.action])))
+const items = computed<StepListItem<NonprofitTaxStepKey>[]>(() => steps.value.map(step => {
+  const place = nonprofitTaxStepPlace(step.key, props.state)
+  const to = place ? placeLink(place) : undefined
+  return { key: step.key, label: t('nonprofitTaxProgress.steps.' + step.key), status: step.status,
+    statusLabel: t('nonprofitTaxProgress.status.' + step.status), note: describe(step), to, open: place !== null && !to }
+}))
+/** Tlačítko má krok na řadě a to, co se jinak než tlačítkem spustit nedá; jinam vede klik na řádek. */
+const RUNS: ReadonlySet<NonprofitTaxStepAction> = new Set(['verify', 'count', 'readiness'])
+const actionOf = computed(() => new Map(steps.value.map(step =>
+  [step.key, step.action && (step.status === 'todo' || step.status === 'ready' || RUNS.has(step.action)) ? step.action : null])))
 const current = computed(() => currentStepIndex(steps.value))
 
 const DPPO_ACTIONS: ReadonlySet<NonprofitTaxStepAction> = new Set(['profile', 'acceptance', 'readiness', 'readinessIssues', 'filing'])
@@ -110,18 +115,32 @@ function linkOf(action: NonprofitTaxStepAction): RouteLocationRaw | null {
   if (action === 'filing' && props.returnLink) return props.returnLink
   const onDppo = DPPO_ACTIONS.has(action)
   if (onDppo === (props.state.page === 'dppo')) return null
+  return onDppo ? dppoLink(action === 'profile') : assessmentLink(action === 'findings')
+}
+function dppoLink(profile: boolean): RouteLocationRaw {
   // Profil, který server odmítl použít, by druhá stránka bez ověření připravenosti ukázala jako hotový a poslala zpět.
-  const rejected = action === 'profile' && props.state.profileRevision !== null && (props.state.profile === 'unavailable' || (verification.value?.profile.length ?? 0) > 0)
-  return onDppo ? { name: 'accounting-nonprofit-dppo', query: { period: String(props.periodId), ...(rejected ? { rejected_profile: String(props.state.profileRevision) } : {}) } }
-    : { name: 'accounting-nonprofit-tax', params: { id: String(props.periodId) }, ...(action === 'findings' ? { query: { findings: '1' } } : {}) }
+  const rejected = profile && props.state.profileRevision !== null && (props.state.profile === 'unavailable' || (verification.value?.profile.length ?? 0) > 0)
+  return { name: 'accounting-nonprofit-dppo', query: { period: String(props.periodId), ...(rejected ? { rejected_profile: String(props.state.profileRevision) } : {}) } }
+}
+function assessmentLink(findings: boolean): RouteLocationRaw {
+  return { name: 'accounting-nonprofit-tax', params: { id: String(props.periodId) }, ...(findings ? { query: { findings: '1' } } : {}) }
+}
+/** Místo kroku na druhé stránce; undefined = je na této. */
+function placeLink(place: NonprofitTaxStepPlace): RouteLocationRaw | undefined {
+  if (place === 'assessment') return assessmentLink(false)
+  return props.state.page === 'assessment' && (place === 'profile' || place === 'filing') ? dppoLink(place === 'profile') : undefined
+}
+function openStep(key: NonprofitTaxStepKey) {
+  const place = nonprofitTaxStepPlace(key, props.state)
+  if (place) emit('open', place)
 }
 /** Stejné ikony jako u týchž akcí na stránce; přechod jinam má šipku. */
 const ACTION_ICON: Partial<Record<NonprofitTaxStepAction, keyof typeof ICONS>> = {
   verify: 'cycle', count: 'cycle', findings: 'eye', decisions: 'eye', preview: 'eye', openDraft: 'plus', restore: 'uturn', confirm: 'check', readiness: 'search',
 }
-/** Krok „udělat teď“ má plnohodnotné tlačítko, ať se dělá tady, nebo na druhé stránce. */
+/** Krok na řadě má barevné tlačítko, ostatní neutrální. V úzkém sloupci se delší popisek zalomí. */
 function buttonClass(status: StepListItem['status'], action: NonprofitTaxStepAction): string {
-  return 'whitespace-nowrap ' + (status === 'todo' ? btnOutline(action === 'confirm' ? 'success' : 'primary') : btnOutlineSm('neutral'))
+  return btnOutlineSmWrap(status !== 'todo' && status !== 'ready' ? 'neutral' : action === 'confirm' ? 'success' : 'primary')
 }
 function run(action: NonprofitTaxStepAction) {
   if (action === 'verify') void verify()
@@ -143,22 +162,21 @@ const title = computed(() => {
 </script>
 
 <template>
-  <CollapsibleSection :key="String(isPhone)" data-test="nonprofit-tax-progress" variant="card" :title="title" :default-open="!isPhone" :aria-busy="loading || undefined">
-   <div class="space-y-3">
-    <p v-if="banner" role="status" data-test="progress-banner" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ banner }}</p>
-    <p v-if="verifyError" role="alert" data-test="progress-error" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ verifyError }}</p>
-    <StepList :steps="items" :numbered="state.page !== 'dppo'">
+  <component :is="isPhone ? CollapsibleSection : 'section'" :key="String(isPhone)" data-test="nonprofit-tax-progress" :aria-busy="loading || undefined"
+    v-bind="isPhone ? { variant: 'card', title } : { 'aria-label': title, class: 'h-fit rounded-lg border border-neutral-200 bg-surface p-2 shadow-sm' }">
+    <p v-if="banner" role="status" data-test="progress-banner" class="mb-2 rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800">{{ banner }}</p>
+    <p v-if="verifyError" role="alert" data-test="progress-error" class="mb-2 rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ verifyError }}</p>
+    <StepList :steps="items" :numbered="state.page !== 'dppo'" :disabled="loading" @open="openStep">
       <template #action="{ step }">
         <template v-for="action in [actionOf.get(step.key)]" :key="action ?? ''">
-          <template v-if="action">
+          <div v-if="action" class="pb-2.5 pl-12 pr-3">
             <RouterLink v-if="linkOf(action)" :to="linkOf(action)!" :data-action="action" :class="buttonClass(step.status, action)"><svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS[ACTION_ICON[action] ?? 'chevronRight']" /></svg>{{ actionLabel(action) }}</RouterLink>
             <button v-else type="button" :data-action="action" :class="buttonClass(step.status, action)" :disabled="loading || (action === 'verify' && verifying)" @click="run(action)">
               <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="ICONS[ACTION_ICON[action] ?? 'chevronRight']" /></svg>{{ action === 'verify' && verifying ? t('nonprofitTaxProgress.verifying') : actionLabel(action) }}
             </button>
-          </template>
+          </div>
         </template>
       </template>
     </StepList>
-   </div>
-  </CollapsibleSection>
+  </component>
 </template>

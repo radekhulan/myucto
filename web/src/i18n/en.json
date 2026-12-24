@@ -47666,6 +47666,7 @@
     "status": {
       "done": "done",
       "todo": "do now",
+      "ready": "ready",
       "waiting": "waiting for an earlier step",
       "unknown": "not verified",
       "unavailable": "unavailable"
@@ -47712,7 +47713,8 @@
         "stale": "the form or the rules have changed, accept again"
       },
       "return": {
-        "ready": "ready to be finished and filed",
+        "ready": "to be finished and filed",
+        "final": "the return is finished",
         "unsupported": "the calculation is available, filing is not yet"
       }
     },
