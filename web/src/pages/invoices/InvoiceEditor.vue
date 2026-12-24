@@ -1510,6 +1510,9 @@ function recyclingFeeRateText(item: InvoiceItem): string {
 watch(() => form.value.currency, currency => {
   const stored = loadedRate.value
   form.value.exchange_rate = stored?.currency === currency ? stored.rate : null
+  // Ceníková cena platí v původní měně, proti ceně v nové by dala nesmyslnou slevu
+  // (500 000 Kč a 25 000 EUR = 95 %). Automaticky naceněné řádky ji dostanou znovu z karty.
+  if (loaded.value) for (const item of form.value.items) item.list_unit_price = null
 }, { flush: 'sync' })
 
 // Per-faktura přepínač automatických upomínek má smysl jen když je posílá dodavatel

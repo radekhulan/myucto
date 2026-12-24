@@ -33,7 +33,7 @@ import InvoiceEditor from './InvoiceEditor.vue'
 
 type Row = { stock_item_id: number | null; unit: string; quantity: number; unit_price_without_vat: number; list_unit_price?: number | null }
 type Vm = {
-  form: { currency: string; items: Row[] }
+  form: { currency: string; exchange_rate?: number | null; items: Row[] }
   quoteStockRows: (rows: Row[], mode: 'select' | 'unit_change' | 'context') => Promise<boolean>
   onStockSelect: (rowIndex: number, itemId: number | null) => void
   lineDiscountHint: (row: Row) => string | null
@@ -79,6 +79,44 @@ describe('InvoiceEditor: ceníková cena řádku', () => {
 
     row.unit_price_without_vat = 1000
     expect(vm.lineDiscountHint(row)).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('změna měny zruší ceníkovou cenu ručně oceněného řádku, cenu nechá', async () => {
+    const { wrapper, vm } = await mountEditor()
+    vm.loaded = true
+    Object.assign(vm.form.items[0], { unit_price_without_vat: 500000, list_unit_price: 500000 })
+
+    vm.form.currency = 'EUR'
+    await wrapper.vm.$nextTick()
+    expect(vm.form.items[0]).toMatchObject({ unit_price_without_vat: 500000, list_unit_price: null })
+
+    vm.form.items[0].unit_price_without_vat = 25000
+    expect(vm.lineDiscountHint(vm.form.items[0])).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('změna měny automaticky naceněnému řádku ceníkovou cenu znovu doplní', async () => {
+    const { wrapper, vm } = await mountEditor()
+    vm.loaded = true
+    const row = vm.form.items[0]
+    await vm.quoteStockRows([row], 'context')
+    quoteItems.mockClear()
+
+    vm.form.currency = 'EUR'
+    vm.form.exchange_rate = 25
+    await vi.waitFor(() => expect(quoteItems).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(row).toMatchObject({ unit_price_without_vat: 900, list_unit_price: 1000 }))
+    wrapper.unmount()
+  })
+
+  it('načtení dokladu v cizí měně ceníkovou cenu nechá', async () => {
+    const { wrapper, vm } = await mountEditor()
+    vm.loaded = false
+    vm.form.items[0].list_unit_price = 1000
+    vm.form.currency = 'EUR'
+    await wrapper.vm.$nextTick()
+    expect(vm.form.items[0].list_unit_price).toBe(1000)
     wrapper.unmount()
   })
 
