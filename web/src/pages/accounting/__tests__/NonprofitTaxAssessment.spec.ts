@@ -566,6 +566,7 @@ describe('Nonprofit tax assessment progress box', () => {
     const failed = render()
     await flushPromises()
     expect(failed.find('[data-test="nonprofit-tax-progress"]').exists()).toBe(false)
+    expect(failed.get('[data-test="progress-unavailable"]').text()).toBe('nonprofitTaxProgress.loadFailed')
     failed.unmount()
   })
 

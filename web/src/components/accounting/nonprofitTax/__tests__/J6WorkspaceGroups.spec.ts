@@ -4,7 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import J6AssessmentWorkspace from '../J6AssessmentWorkspace.vue'
 
 const api = vi.hoisted(() => ({
-  periodSummary: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), activities: vi.fn(), decisions: vi.fn(), proposals: vi.fn(), sourceGroups: vi.fn(),
+  periodSummary: vi.fn(), preview: vi.fn(), history: vi.fn(), currentDraft: vi.fn(), draftSource: vi.fn(), activities: vi.fn(), decisions: vi.fn(), proposals: vi.fn(), sourceGroups: vi.fn(),
 }))
 const router = vi.hoisted(() => ({ replace: vi.fn() }))
 vi.mock('@/api/nonprofitTaxJ6', () => ({ nonprofitTaxJ6Api: api }))
@@ -302,18 +302,34 @@ describe('J6 workspace progress', () => {
     expect(api.periodSummary).toHaveBeenCalledTimes(1)
   })
 
-  it('waits with that reload until the group panel is closed', async () => {
+  it.each([['open', 'refreshAfterGroup'], ['running', 'refreshAfterWrite']] as const)('postpones that reload while the group panel is %s and says why', async (event, reason) => {
+    useToast().toasts.value = []
     const w = render()
     const stub = await groupsMode(w)
-    stub.vm.$emit('open', true)
+    stub.vm.$emit(event, true)
     api.periodSummary.mockClear()
     await (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep('findings')
     expect(api.periodSummary).not.toHaveBeenCalled()
     // Klik nesmí zůstat bez odezvy.
-    expect(useToast().toasts.value.map(item => item.text)).toContain('nonprofitTaxJ6.refreshAfterGroup')
-    stub.vm.$emit('open', false)
+    expect(useToast().toasts.value.map(item => item.text)).toEqual(['nonprofitTaxJ6.' + reason])
+    stub.vm.$emit(event, false)
     await flushPromises()
     expect(api.periodSummary).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not throw away a running preview for that reload', async () => {
+    useToast().toasts.value = []
+    api.preview.mockReturnValue(new Promise(() => undefined))
+    const w = render()
+    await groupsMode(w)
+    const go = (w.vm as unknown as { goToStep: (action: string) => Promise<void> }).goToStep
+    void go('preview')
+    await flushPromises()
+    expect(api.preview).toHaveBeenCalledTimes(1)
+    api.periodSummary.mockClear()
+    await go('findings')
+    expect(api.periodSummary).not.toHaveBeenCalled()
+    expect(useToast().toasts.value.map(item => item.text)).toEqual(['nonprofitTaxJ6.refreshAfterWrite'])
   })
 
   it('takes the draft unchanged since the confirmation as covered whoever confirmed it', async () => {

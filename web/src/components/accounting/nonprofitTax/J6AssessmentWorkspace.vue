@@ -1191,8 +1191,10 @@ async function goToStep(action: NonprofitTaxStepAction) {
     // Zjištění našla až kontrola aktuálnosti: načtený přehled o nich ještě neví.
     if (!current.value?.finding_count) {
       const reason = refreshBlock()
-      await requestOverview()
-      if (overviewPending && reason) toast.info(reason)
+      // Zápis a otevřený panel obnovu odloží. Běžící náhled nebo potvrzení by zahodila, proto se při nich vůbec nespustí.
+      const postponed = childWriting.value || groupRunning.value || groupOpen.value
+      if (!reason || postponed) await requestOverview()
+      if (reason && (overviewPending || !postponed)) return void toast.info(reason)
     }
     return current.value?.finding_count ? showFindingRows() : undefined
   }

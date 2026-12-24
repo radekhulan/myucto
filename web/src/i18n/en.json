@@ -47649,6 +47649,7 @@
     "title": "Progress",
     "stepOf": "Step {step} of {total}:",
     "verifying": "Checking…",
+    "loadFailed": "The steps could not be loaded. Try loading the data again.",
     "checkFailed": "The check could not be completed, try again.",
     "notRequired": "This period does not require a tax assessment.",
     "steps": {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onActivated, ref, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { nonprofitDppoApi } from '@/api/nonprofitDppo'
 import type { AcceptanceState, LegalOverview } from '@/api/nonprofitDppoTypes'
@@ -12,6 +13,7 @@ import type { J6WorkspaceProgress } from '@/components/accounting/nonprofitTax/j
 import type { NonprofitTaxProgressState } from '@/components/accounting/nonprofitTax/nonprofitTaxSteps'
 
 const route = useRoute()
+const { t } = useI18n()
 const auth = useAuthStore()
 const supplier = useSupplierStore()
 const periodId = computed(() => Number(route.params.id))
@@ -34,12 +36,14 @@ const progressLoading = ref(true)
 const acceptance = shallowRef<AcceptanceState | null>(null)
 /** Právní profil období: formulář přiznání pro akceptaci, u čtenáře i stav profilu (plocha ho čte s konceptem, který čtenář nemá). */
 const legal = shallowRef<LegalOverview | null>(null)
+const legalFailed = ref(false)
 let extrasTicket = 0
 
 watch([periodId, supplierId], () => {
   progress.value = null
   acceptance.value = null
   legal.value = null
+  legalFailed.value = false
   extrasTicket++
 }, { flush: 'sync' })
 function progressChanged(state: J6WorkspaceProgress | null) {
@@ -61,6 +65,7 @@ async function loadExtras() {
     const profile = await nonprofitDppoApi.profile(supplierNow, periodId.value)
     if (ticket !== extrasTicket) return
     legal.value = profile
+    legalFailed.value = false
     profileRead = true
     // Akceptace se vede zvlášť pro každý formulář: bez kódu by server vrátil akceptaci staršího.
     const form = nonprofitDppoReturnBlock(profile.capabilities) ? null : profile.capabilities.form_manifest?.form_code
@@ -69,7 +74,9 @@ async function loadExtras() {
     if (ticket === extrasTicket) acceptance.value = accepted
   } catch {
     // Nenačtený údaj je null, tedy neověřený. Výpadek samotné akceptace nesmí zahodit právě načtený profil.
-    if (ticket === extrasTicket && !profileRead) legal.value = null
+    if (ticket !== extrasTicket || profileRead) return
+    legal.value = null
+    legalFailed.value = true
   }
 }
 const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null>(() => {
@@ -113,6 +120,7 @@ const boxState = computed<Omit<NonprofitTaxProgressState, 'verification'> | null
     <template #progress>
       <NonprofitTaxProgress v-if="boxState" :key="supplierId + ':' + periodId" :period-id="periodId" :state="boxState" :signature="progress?.signature"
         :loading="progressLoading" @go="action => workspace?.goToStep(action)" />
+      <p v-else-if="legalFailed" role="alert" data-test="progress-unavailable" class="rounded-lg border border-danger-300 bg-danger-50 p-3 text-sm text-danger-700">{{ t('nonprofitTaxProgress.loadFailed') }}</p>
     </template>
   </J6AssessmentWorkspace>
 </template>

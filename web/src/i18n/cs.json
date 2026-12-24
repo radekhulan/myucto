@@ -50493,6 +50493,7 @@
     "title": "Postup",
     "stepOf": "Krok {step} z {total}:",
     "verifying": "Ověřuje se…",
+    "loadFailed": "Postup se nepodařilo načíst. Zkuste údaje načíst znovu.",
     "checkFailed": "Kontrolu se nepodařilo dokončit, zkuste to znovu.",
     "notRequired": "Období daňové posouzení nevyžaduje.",
     "steps": {
