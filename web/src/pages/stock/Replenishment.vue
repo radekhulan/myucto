@@ -133,15 +133,17 @@ const groups = computed<VendorGroup[]>(() => {
   return [...map.values()].sort((a, b) => a.vendorName.localeCompare(b.vendorName, 'cs'))
 })
 
+/** Stejné filtry pro seznam i export. */
+const query = computed(() => ({
+  warehouse_id: filters.warehouse_id || undefined,
+  below_min: filters.below_min || undefined,
+  coefficient: filters.coefficient !== 1 ? filters.coefficient : undefined,
+}))
+
 async function load() {
   loading.value = true
   try {
-    const r = await purchaseOrdersApi.replenishment({
-      warehouse_id: filters.warehouse_id || undefined,
-      below_min: filters.below_min || undefined,
-      coefficient: filters.coefficient !== 1 ? filters.coefficient : undefined,
-      limit: 500,
-    })
+    const r = await purchaseOrdersApi.replenishment({ ...query.value, limit: 500 })
     rows.value = r.items
     total.value = r.total
     // Zaškrtnutí i ruční množství drž jen pro řádky, které v novém výsledku zůstaly.
@@ -201,6 +203,16 @@ const actions = computed<ActionItem[]>(() => [
     loading: submitting.value,
     title: selectedRows.value.length === 0 ? t('stock.replenishment.select_first') : undefined,
     run: createOrders,
+  },
+  {
+    key: 'export',
+    label: t('stock.reports.export_xlsx'),
+    icon: 'download',
+    tier: 'secondary',
+    variant: 'neutral',
+    href: stockApi.reportExportUrl('replenishment', 'xlsx', query.value),
+    download: true,
+    disabled: rows.value.length === 0,
   },
   {
     key: 'orders',

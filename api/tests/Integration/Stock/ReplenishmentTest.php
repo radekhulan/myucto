@@ -4,9 +4,16 @@ declare(strict_types=1);
 
 namespace MyInvoice\Tests\Integration\Stock;
 
+use MyInvoice\Action\Stock\StockReportAction;
+use MyInvoice\Middleware\AuthMiddleware;
+use MyInvoice\Middleware\SupplierScopeMiddleware;
 use MyInvoice\Service\Stock\PurchaseOrderService;
 use MyInvoice\Service\Stock\ReplenishmentService;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PHPUnit\Framework\Attributes\Group;
+use Psr\Http\Message\ResponseInterface;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response;
 
 /**
  * „Co objednat" (Epic SKLAD „na cestě", §5.6).
@@ -239,6 +246,41 @@ final class ReplenishmentTest extends StockTestCase
         self::assertSame('5.000', $result['items'][0]['suggested_qty']);
     }
 
+    /** Export je pro objednávku u dodavatele: jeho kód a množství musí být v souboru i bez stránkování. */
+    public function testExportListsEverySuggestionWithVendorCodeAndQuantity(): void
+    {
+        $sid  = $this->createSupplier();
+        $whId = $this->warehouse($sid);
+        $item = $this->itemWithMin($sid, '00123', '10.000');
+        $this->receiveStock($sid, $whId, $item, '3.000', 20.0);
+        $this->vendorOffer($sid, $item, $this->client($sid, 'Dodavatel A'), ['vendor_sku' => '0456', 'purchase_price' => '12.50']);
+        $this->itemWithMin($sid, 'BEZ-DODAVATELE', '2.000');
+
+        $response = $this->export($sid, ['format' => 'xlsx', 'coefficient' => '2']);
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+
+        $file = tempnam(sys_get_temp_dir(), 'replenishment');
+        file_put_contents($file, (string) $response->getBody());
+        $rows = IOFactory::load($file)->getActiveSheet()->toArray(null, true, false);
+        unlink($file);
+
+        self::assertSame(
+            ['SKU', 'Kód dodavatele', 'Název', 'Objednat', 'MJ', 'Skladem', 'Rezervováno', 'Na cestě', 'Minimum', 'Dodavatel', 'Nákupní cena', 'Měna'],
+            $rows[2],
+        );
+        self::assertSame(['00123', '0456'], [$rows[3][0], $rows[3][1]], 'Úvodní nuly kódů se nesmí ztratit.');
+        self::assertEquals(17, $rows[3][3]);
+        self::assertSame(['Dodavatel A', 'CZK'], [$rows[3][9], $rows[3][11]]);
+        self::assertSame('BEZ-DODAVATELE', $rows[4][0]);
+        self::assertNull($rows[4][9]);
+        self::assertCount(5, $rows);
+    }
+
+    public function testExportIsAvailableOnlyAsXlsx(): void
+    {
+        self::assertSame(422, $this->export($this->createSupplier(), ['format' => 'pdf'])->getStatusCode());
+    }
+
     public function testTenantIsolation(): void
     {
         $sid   = $this->createSupplier();
@@ -252,6 +294,18 @@ final class ReplenishmentTest extends StockTestCase
     }
 
     // ── pomocné ──────────────────────────────────────────────────────────────
+
+    /** @param array<string,string> $query */
+    private function export(int $supplierId, array $query): ResponseInterface
+    {
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/stock/reports/replenishment/export')
+            ->withQueryParams($query)
+            ->withAttribute(AuthMiddleware::ATTR_METHOD, 'session')
+            ->withAttribute(SupplierScopeMiddleware::ATTR_CURRENT_ID, $supplierId)
+            ->withAttribute(AuthMiddleware::ATTR_USER, ['id' => $this->userId, 'role' => 'admin']);
+
+        return $this->container->get(StockReportAction::class)->export($request, new Response(), ['name' => 'replenishment']);
+    }
 
     private function itemWithMin(int $supplierId, string $sku, string $minQty): int
     {

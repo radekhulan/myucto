@@ -36,6 +36,21 @@ final class ReplenishmentService
      */
     public function suggest(int $supplierId, array $filters = []): array
     {
+        $suggestions = $this->all($supplierId, $filters);
+        $offset = max(0, (int) ($filters['offset'] ?? 0));
+        $limit  = max(1, min(500, (int) ($filters['limit'] ?? 100)));
+
+        return ['items' => array_slice($suggestions, $offset, $limit), 'total' => count($suggestions)];
+    }
+
+    /**
+     * Celý návrh bez stránkování (export).
+     *
+     * @param array<string,mixed> $filters {warehouse_id?, below_min?, item_ids?, coefficient?}
+     * @return list<array<string,mixed>>
+     */
+    public function all(int $supplierId, array $filters = []): array
+    {
         $warehouseId = isset($filters['warehouse_id']) && (int) $filters['warehouse_id'] > 0
             ? (int) $filters['warehouse_id'] : null;
         $itemIds     = is_array($filters['item_ids'] ?? null) ? array_map('intval', $filters['item_ids']) : [];
@@ -52,11 +67,7 @@ final class ReplenishmentService
             }
         }
 
-        $total  = count($suggestions);
-        $offset = max(0, (int) ($filters['offset'] ?? 0));
-        $limit  = max(1, min(500, (int) ($filters['limit'] ?? 100)));
-
-        return ['items' => array_slice($suggestions, $offset, $limit), 'total' => $total];
+        return $suggestions;
     }
 
     /**
