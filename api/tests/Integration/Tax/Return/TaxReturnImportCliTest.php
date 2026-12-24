@@ -91,6 +91,20 @@ final class TaxReturnImportCliTest extends TestCase
         self::assertSame(2, $code, 'Náhled finálního roku končí stejným kódem jako převzetí. ' . $out);
     }
 
+    /** Jiný formulář v adresáři skript vypíše, převzetí tím ale neselže. */
+    public function testOtherFormIsListedWithoutChangingTheExitCode(): void
+    {
+        unlink($this->dir . '/c-odmitnute.xml');
+        file_put_contents($this->dir . '/dph.xml', '<Pisemnost><DPHDP3/></Pisemnost>');
+
+        [$code, $out] = $this->runScript('--dry-run', '--json');
+
+        self::assertSame(0, $code, $out);
+        $report = json_decode($out, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame([2024, 2025], array_column($report['years'], 'year'));
+        self::assertSame(['dph.xml'], array_map(static fn (array $s): string => basename($s['file']), $report['skipped']));
+    }
+
     /** Opravné přiznání, které nejde přečíst, nesmí skript nahradit starším řádným. */
     public function testUnreadableNewerFilingBlocksTheOlderOne(): void
     {

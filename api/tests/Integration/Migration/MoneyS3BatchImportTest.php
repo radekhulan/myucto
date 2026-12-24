@@ -418,6 +418,20 @@ final class MoneyS3BatchImportTest extends TestCase
         self::assertSame(0, $this->rows('income_tax_returns', (int) $r['target_supplier_id']));
     }
 
+    /** Zkouška převezme podání i u firmy, kterou sama zakládá, a nic po ní nezůstane. */
+    #[Group('fulltext-transactions')]
+    public function testDryRunTakesOverFilingOfNewCompanyAndRollsBack(): void
+    {
+        $tables = ['supplier', 'income_tax_returns', 'tax_losses', 'accounting_periods'];
+        $before = array_map(fn (string $table): int => $this->rows($table, null), $tables);
+        $xml = $this->filedXml(2024, self::ICO_A);
+
+        $r = $this->runBatch(['alfa.lz'], $this->options(self::DRY), null, [['filing' => FiledDppoFiling::parse($xml), 'xml' => $xml, 'file' => 'podani.xml']])[0];
+
+        self::assertSame([2024], $r['summary']['filings_available'], json_encode($r['summary']['notices'], JSON_UNESCAPED_UNICODE) ?: '');
+        self::assertSame($before, array_map(fn (string $table): int => $this->rows($table, null), $tables));
+    }
+
     /** @return array<string,array{0:string,1:string,2:string}> příprava firmy, stav v ostrém běhu, upozornění */
     public static function filingsNotTakenOver(): array
     {
