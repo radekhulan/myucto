@@ -50,6 +50,7 @@ final class PreFinalizeCheckService
         // existovala jen u DPFO, a to jen jako ruční volný text `unsupported_cases`
         // v roční uzávěrce daňové evidence; u DPPO nebyla vůbec.
         private readonly UnsupportedCaseDetector $unsupportedCases,
+        private readonly \MyInvoice\Service\Tax\Nonprofit\NonprofitDppoCorrectionCheck $costCorrections,
     ) {}
 
     /**
@@ -133,6 +134,9 @@ final class PreFinalizeCheckService
         $checks[] = $this->checkLossAllocation($podklady);
         if (($podklady['invalid_inputs'] ?? []) !== []) {
             $checks[] = $this->checkInvalidInputs((array) $podklady['invalid_inputs']);
+        }
+        if ($type === 'po' && isset($podklady['nonprofit']['assessment']['id'])) {
+            array_push($checks, ...$this->costCorrections->checks($supplierId, $podklady['nonprofit'], (string) ($period['status'] ?? '')));
         }
         if ($type === 'po') {
             $checks[] = $this->checkDeductionDeadline($supplierId, $startsOn, (array) ($computation['result']['deductions'] ?? []));

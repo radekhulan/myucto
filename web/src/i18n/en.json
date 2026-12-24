@@ -38808,6 +38808,9 @@
       }
     },
     "check_loss_allocation": "Loss deduction against the loss register",
+    "check_cost_corrections": "Cost corrections against the original cost",
+    "check_cost_corrections_review": "Cost corrections to check",
+    "check_cost_corrections_open": "Open tax assessment",
     "check_deduction_deadline": "Deadline for R&D and education deductions",
     "check_deduction_deadline_open": "Open table F",
     "check_loss_allocation_open": "Open the tax loss register",

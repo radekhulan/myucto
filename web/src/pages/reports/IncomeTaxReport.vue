@@ -1391,6 +1391,18 @@ function tabLabel(k: TabKey): string { return t('taxReturn.tab_' + k) }
             <template v-else-if="c.key === 'invalid_inputs' && !c.ok">
               <ul class="space-y-0.5"><li v-for="(issue, i) in ((c.value?.issues as string[]) || [])" :key="i">{{ issue }}</li></ul>
             </template>
+            <template v-else-if="(c.key === 'cost_corrections' || c.key === 'cost_corrections_review') && !c.ok">
+              <ul class="space-y-0.5"><li v-for="issue in ((c.value?.issues as string[]) || [])" :key="issue">{{ issue }}</li></ul>
+              <ul class="mt-1 space-y-0.5" data-testid="cost-corrections-items">
+                <li v-for="item in ((c.value?.items as any[]) || [])" :key="item.line_id">{{ [item.document, formatDate(item.date), item.account_code].filter(Boolean).join(' · ') }} · {{ formatMoney(item.amount, 'CZK') }}</li>
+              </ul>
+              <div class="mt-1">
+                <RouterLink :to="{ name: 'accounting-nonprofit-tax', params: { id: String(c.value?.period_id) } }" :class="[btnOutline('primary'), 'whitespace-nowrap']" data-testid="cost-corrections-open">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" :d="ICONS.edit" /></svg>
+                  {{ t('taxReturn.check_cost_corrections_open') }}
+                </RouterLink>
+              </div>
+            </template>
             <template v-else-if="c.key === 'deduction_deadline' && !c.ok">
               <ul class="space-y-0.5"><li v-for="issue in ((c.value?.issues as string[]) || [])" :key="issue">{{ issue }}</li></ul>
               <div class="mt-1">

@@ -2393,7 +2393,7 @@ final class TaxReturnService
                     : ($check['key'] === 'period_status'
                         ? 'Pro rok přiznání neexistuje účetní období, přiznání by neslo nuly nepodložené účetnictvím. '
                             . 'Založte účetní období roku, nebo přiznání podané jinde převezměte (záložka Export, Rekonciliace proti podanému přiznání).'
-                        : ($check['key'] === 'deduction_deadline'
+                        : (in_array($check['key'], ['deduction_deadline', 'cost_corrections'], true)
                             ? implode(' ', (array) ($value['issues'] ?? []))
                             : 'Předfinalizační kontrola ' . $check['key'] . ' blokuje finalizaci.')));
         }

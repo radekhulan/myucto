@@ -63,16 +63,25 @@ trait NonprofitDppoCorrectionScenario
         $this->invoke('tearDown');
     }
 
-    /** Nájem 1 000, dotace 100, letošní náklad 100 a dobropis 30 k loňské faktuře. @return array{int, int} náklad, oprava */
-    private function ledger(): array
+    /**
+     * Nájem 1 000, dotace, letošní náklad 100 a dobropis 30 k loňské faktuře na 100.
+     *
+     * @param ?int $original uznatelná část loňského nákladu v potvrzeném posouzení, null = loňský rok posouzení nemá
+     * @return array{int, int} náklad, oprava
+     */
+    private function ledger(?int $original = null, string $grant = '100.00'): array
     {
         $current = $this->period;
         $this->period = $this->previousPeriod();
         $invoice = $this->purchase();
-        $this->post('518', '100.00', '2025-06-01', $invoice);
+        $first = $this->post('518', '100.00', '2025-06-01', $invoice);
+        if ($original !== null) {
+            [$status, $body] = $this->assess([], [], [$first => $original]);
+            self::assertSame(200, $status, json_encode($body, JSON_UNESCAPED_UNICODE));
+        }
         $this->period = $current;
         $this->post('602', '1000.00');
-        $this->grant = $this->post('602', '100.00');
+        $this->grant = $this->post('602', $grant);
 
         return [$this->post('518', '100.00'), $this->post('518', '-30.00', source: $this->purchase($invoice))];
     }

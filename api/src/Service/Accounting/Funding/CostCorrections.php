@@ -17,7 +17,7 @@ use PDO;
  * i dvojice jednoduchého zápisu). Podle nich posouzení J6 pozná, zda fond nákladů obsahuje náklad i všechny jeho opravy,
  * a kolik z faktury nebo původního zápisu po opravách zbývá ({@see \MyInvoice\Service\Tax\Nonprofit\J6FundingCapacity}).
  *
- * Platí jen pro krytí v J6. Rozhoduje datum zápisu opravy. Oprava po konci období náklad posuzovaného roku nemění a vrací se zvlášť jako pozdější;
+ * Stropy platí jen pro krytí v J6; původní náklad opravy ({@see original()}) z týchž vazeb čte i kontrola přiznání 504. Rozhoduje datum zápisu opravy. Oprava po konci období náklad posuzovaného roku nemění a vrací se zvlášť jako pozdější;
  * dobropis stornovaný až po konci období v něm naopak platí. Doklad zápisu určuje {@see JournalEntryDocuments}, takže
  * se najde i u převzatých dokladů s více zápisy a u zápisu odpojeného při opravě v uzavřeném období.
  *
@@ -33,6 +33,11 @@ final class CostCorrections
     public const string BLOCKED_WITHOUT_COST = 'without_cost';
     /** Doklad jiného druhu než faktura a účtenka, nebo doklad, který už neexistuje. */
     public const string BLOCKED_DOCUMENT = 'document';
+
+    /** Opravu dokládá storno zápisu nebo dvojice. */
+    public const string REVERSAL = 'reversal';
+    /** Opravu dokládá dobropis k faktuře nebo účtence. */
+    public const string CREDIT_NOTE = 'credit_note';
 
     private const string FOREVER = '9999-12-31';
     private const int BATCH = 500;
@@ -75,6 +80,9 @@ final class CostCorrections
     private array $targets = [];
     /** @var array<int,true> zápisy platných společných alokací; jejich řádky mají skupinu podle zdroje, ne podle zápisu */
     private array $allocations = [];
+
+    /** @var ?array<int,string> faktura => druh, i když její zápis není mezi vyžádanými řádky */
+    private ?array $rootKinds = null;
 
     /** @param array{id:int|string,ends_on:string} $period */
     private function __construct(private readonly Connection $db, private readonly int $supplier, private readonly array $period, private readonly bool $lock) {}
@@ -238,6 +246,107 @@ final class CostCorrections
             }
         }
         return ['net_cents' => max(0, $net), 'direct_cents' => max(0, $direct), 'costs' => $costs];
+    }
+
+    /**
+     * Náklad, který řádek opravuje: storno určuje řádek se stejným účtem a opačnou částkou, dobropis jen doklad, tedy všechny
+     * jeho nákladové řádky platné ke konci období. Řádky převzaté společnou alokací zastupují její cíle.
+     *
+     * Null = původ z vazeb jednoznačně neplyne: řádek bez vazby, řádek přesunutý alokací z jiného období, storno obnoveného
+     * nákladu a náklad, jehož zrušení a obnovení je v různých obdobích.
+     *
+     * @return ?array{basis:string,lines:list<array{line_id:int,entry_id:int,period_id:int,entry_date:string,account_code:string,amount_cents:int}>,total_cents:int,corrected_cents:int}
+     *     `total_cents` = opravovaná částka před opravami, `corrected_cents` = všechny její opravy, i z jiných let
+     */
+    public function original(int $lineId): ?array
+    {
+        $source = $this->sourceOf[$lineId] ?? $lineId;
+        if (!isset($this->lines[$lineId], $this->lines[$source]) || $this->moved($lineId)) return null;
+        ['entry_id' => $entry, 'pair_no' => $pair, 'account_code' => $account, 'cost_cents' => $amount] = $this->lines[$source];
+        $until = $this->period['ends_on'];
+        $reversed = $this->corrected($source);
+        if ($reversed !== null) {
+            $basis = self::REVERSAL;
+            $found = array_filter($this->costLines([$reversed], isset($this->reverses[$entry]) ? null : $this->mirrors[$entry][$pair ?? 0][1]),
+                fn (int $id): bool => $this->lines[$id]['account_code'] === $account && $this->lines[$id]['cost_cents'] === -$amount);
+            if ($amount < 0) foreach ($found as $id) if ($this->corrected($id) !== null) return null;
+        } elseif ($amount < 0 && isset($this->noteOf[$entry]) && in_array($this->rootKind($this->roots[$this->noteOf[$entry]]), ['invoice', 'receipt'], true)) {
+            $basis = self::CREDIT_NOTE;
+            $found = [];
+            foreach ($this->costLines(array_filter($this->groups[$this->groupOf[$entry]], fn (int $id): bool => !isset($this->noteOf[$id]))) as $id) {
+                $origin = $this->entries[$this->lines[$id]['entry_id']];
+                if ($this->lines[$id]['cost_cents'] <= 0 || $origin['entry_date'] > $until || !$this->valid($id, $until)) continue;
+                foreach ($this->chain($origin['id'], $this->lines[$id]['pair_no'], $until) as [$step]) {
+                    if ($this->entries[$step]['period_id'] !== $origin['period_id']) return null;
+                }
+                $found[] = $id;
+            }
+        } else {
+            return null;
+        }
+        if ($found === []) return null;
+        $total = $basis === self::REVERSAL ? abs($amount) : array_sum(array_map(fn (int $id): int => $this->lines[$id]['cost_cents'], $found));
+        $corrected = $basis === self::REVERSAL ? $total : 0;
+        // Dobropis neurčuje řádek dokladu, porovnává se proto s celým dokladem.
+        foreach ($this->costLines(array_filter($this->groups[$this->groupOf[$entry]] ?? [], fn (int $id): bool => isset($this->noteOf[$id]))) as $id) {
+            if ($this->valid($id, self::FOREVER)) $corrected -= $this->lines[$id]['cost_cents'];
+        }
+        $lines = $this->allocatedTo(array_values($found), $lineId, $until);
+        foreach ($lines as $id) if ($this->moved($id)) return null;
+
+        return ['basis' => $basis, 'lines' => array_map(function (int $id): array {
+            $entry = $this->entries[$this->lines[$id]['entry_id']];
+
+            return ['line_id' => $id, 'entry_id' => $entry['id'], 'period_id' => $entry['period_id'], 'entry_date' => $entry['entry_date'],
+                'account_code' => $this->lines[$id]['account_code'], 'amount_cents' => $this->lines[$id]['cost_cents']];
+        }, $lines), 'total_cents' => $total, 'corrected_cents' => $corrected];
+    }
+
+    /** Řádky, kterými vyžádaný řádek vstupuje do podkladů J6: cíle společné alokace, jinak on sám. @return list<int> */
+    public function assessed(int $lineId): array
+    {
+        return isset($this->lines[$lineId]) ? $this->allocatedTo([$lineId], $lineId, $this->period['ends_on']) : [];
+    }
+
+    /**
+     * Kladné nákladové řádky storen v období, tedy i storna dřívějších oprav.
+     *
+     * @return array<int,bool> řádek => částku převzala společná alokace
+     */
+    public static function reversalCosts(Connection $db, int $supplier, int $period): array
+    {
+        $cost = 'c.supplier_id = ce.supplier_id AND c.entry_id = ce.id AND IF(c.side = \'debit\', c.signed_amount, -c.signed_amount) > 0
+                  JOIN chart_of_accounts a ON a.id = c.account_id AND a.supplier_id = c.supplier_id AND a.account_code LIKE \'5%\' AND a.account_code NOT LIKE \'59%\'';
+        $allocated = 'EXISTS (SELECT 1 FROM joint_allocation_source_claims sc WHERE sc.supplier_id = c.supplier_id AND sc.line_id = c.id) AS allocated';
+        // Čte se od storen, kterých je zlomek zápisů; od řádků by plán procházel celý deník.
+        $stmt = $db->pdo()->prepare('SELECT c.id, ' . $allocated . '
+                  FROM journal_entries oe FORCE INDEX (idx_je_supplier_reversed_by)
+                  STRAIGHT_JOIN journal_entries ce ON ce.supplier_id = oe.supplier_id AND ce.id = oe.reversed_by
+                  STRAIGHT_JOIN journal_entry_lines c FORCE INDEX (idx_jel_supplier_entry) ON ' . $cost . '
+                 WHERE oe.supplier_id = ? AND oe.reversed_by IS NOT NULL AND ce.period_id = ?
+                 UNION
+                SELECT c.id, ' . $allocated . '
+                  FROM journal_pair_reversals r
+                  STRAIGHT_JOIN journal_entries ce ON ce.supplier_id = r.supplier_id AND ce.id = r.reversal_entry_id
+                  STRAIGHT_JOIN journal_entry_lines c FORCE INDEX (idx_jel_supplier_entry) ON ' . $cost . ' AND c.pair_no = r.reversal_pair_no
+                 WHERE r.supplier_id = ? AND ce.period_id = ?');
+        $stmt->execute([$supplier, $period, $supplier, $period]);
+
+        return array_map(static fn (mixed $allocated): bool => (bool) $allocated, $stmt->fetchAll(PDO::FETCH_KEY_PAIR));
+    }
+
+    private function rootKind(int $document): ?string
+    {
+        if ($this->rootKinds === null) {
+            $this->rootKinds = [];
+            foreach (array_chunk(array_values(array_unique($this->roots)), self::BATCH) as $chunk) {
+                foreach ($this->links('SELECT id,document_kind FROM purchase_invoices FORCE INDEX (PRIMARY) WHERE supplier_id=? AND id IN (' . self::marks($chunk) . ')', $chunk) as $row) {
+                    $this->rootKinds[(int) $row['id']] = $row['document_kind'];
+                }
+            }
+        }
+
+        return $this->rootKinds[$document] ?? null;
     }
 
     /** Řádek patří posuzovanému období. */

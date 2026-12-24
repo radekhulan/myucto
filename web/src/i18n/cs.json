@@ -38808,6 +38808,9 @@
       }
     },
     "check_loss_allocation": "Odečet daňové ztráty proti evidenci",
+    "check_cost_corrections": "Opravy nákladů proti původnímu nákladu",
+    "check_cost_corrections_review": "Opravy nákladů k ověření",
+    "check_cost_corrections_open": "Otevřít daňové posouzení",
     "check_deduction_deadline": "Lhůta pro odpočty na výzkum, vývoj a vzdělávání",
     "check_deduction_deadline_open": "Otevřít tabulku F",
     "check_loss_allocation_open": "Otevřít evidenci daňových ztrát",

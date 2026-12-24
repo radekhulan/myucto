@@ -804,6 +804,17 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   uplatňuje nebo převádí po lhůtě § 34 odst. 4. Tlačítko **Otevřít tabulku F** vede k opravě:
   částku **Uplatněno nyní** vynulujte a zaškrtněte **Nárok na zbytek zanikl**
   (viz [Odečty § 34 odst. 4](#odecty-34-odst-4-dppo)).
+- **Opravy nákladů proti původnímu nákladu** (blokující, jen nezisková organizace v režimu 504) - dobropis nebo
+  storno má v daňovém posouzení jinou uznatelnou část, než jakou měl původní náklad, a základ daně kvůli tomu
+  vychází nižší. Příklad: ostatní zdanitelný výsledek je 1 000 Kč, letošní neuznaný náklad 500 Kč a dobropis 119 Kč k nákladu
+  loni uznanému. Zadáte-li dobropis jako neuznaný, vyjde základ 1 000 Kč, správně je 1 119 Kč. Původní náklad
+  kontrola najde podle vazby dobropisu na fakturu, storna zápisu nebo společné alokace, dřívější rok čte z finálního přiznání, bez něj
+  z potvrzeného daňového posouzení. Zastaví i opravu loňského nákladu ve stejném fondu nákladů s letošním nákladem
+  hrazeným z dotace nebo daru, pokud snížila částku, kterou na něj jde čerpat. Tlačítko **Otevřít daňové posouzení** vede
+  k opravě, posouzení pak znovu potvrďte. V uzavřeném období ho nejdřív v uzávěrce znovu otevřete.
+- **Opravy nákladů k ověření** (upozornění, jen režim 504) - rozpor, který základ nesnižuje, oprava zčásti uznaného
+  nákladu nebo odpisu a oprava, u které účetnictví původní náklad neprokazuje. Rezerv, opravných položek, aktivace
+  a změny stavu zásob se kontrola netýká.
 - **Právní forma firmy** (jen DPPO) - bez právní formy přiznání nepozná osobní společnost (ř. 201)
   ani obecně prospěšnou společnost. Tlačítko otevře **Nastavení → Firma**.
 - **Oprávněná osoba podepisující přiznání** (jen DPPO) - jméno, příjmení a vztah k firmě (např. jednatel).

@@ -424,6 +424,20 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
     expect(m.replace).toHaveBeenCalledWith({ query: expect.objectContaining({ tab: 'upravy' }) })
   })
 
+  it.each([['cost_corrections', 'blocker'], ['cost_corrections_review', 'warning']])('lists cost corrections of %s and links to the tax assessment', async (key, severity) => {
+    const w = await mountPage({ ...makeState('po'), prefinalize_check: checks([
+      { key, severity, ok: false, value: { issues: ['Nastavte uznatelnou část podle původního nákladu.'], period_id: 77, items: [
+        { reason: 'lowered', line_id: 5, document: 'PF-1', date: '2025-08-01', account_code: '518', amount: -119 },
+      ] } },
+    ]) })
+    expect(w.text()).toContain('Nastavte uznatelnou část podle původního nákladu.')
+    const items = w.find('[data-testid="cost-corrections-items"]').text()
+    expect(items).toContain('PF-1')
+    expect(items).toContain('518')
+    expect(items).toContain('119')
+    expect(w.find('[data-testid="cost-corrections-open"]').exists()).toBe(true)
+  })
+
   it('records a loss from the years before MyÚčto in the loss register', async () => {
     m.saveOpeningLoss.mockResolvedValue({ losses: [], available_total: 0, suggested: 0, carry_years: 5 })
     const w = await mountPage(makeState('po'))
