@@ -70,7 +70,7 @@ final readonly class NonprofitDppoCorrectionCheck
         self::PARTIAL => 'Původní náklad byl daňově uznaný jen zčásti nebo jde o odpis a uznatelná část opravy neodpovídá jeho poměru. Ověřte ji v daňovém posouzení podle toho, které části nákladu se oprava týká.',
         self::UNLINKED => 'Účetnictví neprokazuje, ke kterému nákladu oprava patří nebo jak byl daňově uznaný. Ověřte v daňovém posouzení, že uznatelná část opravy odpovídá původnímu nákladu.',
     ];
-    private const string LOCKED = 'Období je uzavřené: nejdřív ho v uzávěrce znovu otevřete, jinak daňové posouzení změnit nejde.';
+    private const string LOCKED = 'Období je uzavřené: nejdřív ho v uzávěrce znovu otevřete, jinak daňové posouzení změnit nejde. U zkontrolovaného období před tím zrušte kontrolu. Je-li uzavřené i následující období, otevřete nejdřív to.';
     private const string CLOSED_FOR_GOOD = 'Období už znovu otevřít nejde, protože je schválené nebo uplynula lhůta pro znovuotevření účetních knih. Daňové posouzení proto v aplikaci změnit nejde.';
     private const string OUTSIDE = 'Opravu řeší přiznání připravené mimo tento výpočet.';
     private const string FAILED = 'Opravy nákladů se nepodařilo zkontrolovat: vazby účetních zápisů nebo dřívější daňové posouzení jsou poškozené. Ověřte ručně, že dobropisy a storna mají v daňovém posouzení stejnou uznatelnou část jako původní náklady, a chybu nahlaste správci aplikace.';
@@ -95,7 +95,7 @@ final readonly class NonprofitDppoCorrectionCheck
         $periodId = $nonprofit['assessment']['period_id'];
         try {
             $findings = $this->findings($supplierId, $nonprofit);
-        } catch (JointAllocationException|PostingException|TaxReturnException|NonprofitTaxAssessmentException|\UnexpectedValueException $e) {
+        } catch (JointAllocationException|PostingException|TaxReturnException|NonprofitTaxAssessmentException|\UnexpectedValueException|\InvalidArgumentException|\OutOfBoundsException|\JsonException $e) {
             // Poškozená vazba dokladu nebo dřívější posouzení nesmí zabránit načtení přiznání; kontrola ale nesmí svítit jako splněná.
             error_log(sprintf('Kontrola oprav nákladů (supplier %d, období %d) selhala: %s: %s', $supplierId, $periodId, $e::class, $e->getMessage()));
 
@@ -258,6 +258,23 @@ final readonly class NonprofitDppoCorrectionCheck
         foreach ($wanted as $period => $ids) {
             $known += $period === $periodId ? self::deductible(array_intersect_key($rows, $ids), $adjustments, true) : $this->prior($supplierId, $period, $ids);
         }
+        // Storno letošní opravy přebírá její správné zacházení, ne to zadané: posuzuje se až po ní.
+        $chained = array_filter($originals, static fn (array $original): bool => array_intersect_key(array_flip(array_column($original['lines'], 'line_id')), $originals) !== []);
+        $out = self::targets($rows, $candidates, array_diff_key($originals, $chained), $known);
+        foreach ($out as $line => $target) if ($target['certain'] && isset($known['line:' . $line])) $known['line:' . $line][0] = $target['cents'];
+
+        return $out + self::targets($rows, $candidates, $chained, $known);
+    }
+
+    /**
+     * @param array<string,array<string,mixed>> $rows
+     * @param array<int,string> $candidates
+     * @param array<int,array<string,mixed>> $originals
+     * @param array<string,array{int,int,?string}> $known uznatelná část, částka a titul původních nákladů
+     * @return array<int,array{cents:int,certain:bool,title:?string}>
+     */
+    private static function targets(array $rows, array $candidates, array $originals, array $known): array
+    {
         $out = $notes = [];
         foreach ($originals as $line => $original) {
             $amount = $deductible = 0;
@@ -359,6 +376,9 @@ final readonly class NonprofitDppoCorrectionCheck
      * Opravy dřívějších nákladů ve fondech letošních nákladů, na které se čerpá. `drawn` = o kolik by šlo čerpat víc, kdyby
      * oprava čistý náklad fondu nesnížila; jak to náklad krátí, posoudí až J6. `limited` = opravy, které čerpání omezily.
      *
+     * Rozhoduje režim zdroje v uloženém výsledku, tedy po ročním testu. Začne-li zdroj náklad krátit až po opravě jiného
+     * rozporu, ohlásí omezené čerpání následující kontrola.
+     *
      * @param array<string,array<string,mixed>> $rows
      * @param array<int,array<string,mixed>> $originals
      * @param array<string,array{cents:int,certain:bool,title:?string}> $changes
@@ -372,6 +392,8 @@ final readonly class NonprofitDppoCorrectionCheck
             if (!in_array($periodId, array_column($original['lines'], 'period_id'), true) && $rows['line:' . $line]['amount_cents'] < 0) $prior['line:' . $line] = -$rows['line:' . $line]['amount_cents'];
         }
         if ($prior === []) return $out;
+        $period = $this->periods->findById($supplierId, $periodId);
+        if ($period === null) return $out;
         $revision = $this->assessments->find($supplierId, $assessmentId);
         $facts = $this->funding->coverageFacts($revision);
         $links = $used = $lines = $remaining = $pools = [];
@@ -390,10 +412,8 @@ final readonly class NonprofitDppoCorrectionCheck
             $release = $row['fund_release'] ?? null;
             if (is_array($release) && ($release['mode'] ?? null) === 'capital' && $release['cost_line_id'] !== null) $used['line:' . $release['cost_line_id']] = ($used['line:' . $release['cost_line_id']] ?? 0) + $row['amount_cents'];
         }
-        foreach ((new CostCoverage($this->db))->outsideAssessment($supplierId, $lines) as $line => $cents) $used['line:' . $line] = ($used['line:' . $line] ?? 0) + $cents;
+        foreach ((new CostCoverage($this->db))->outsideAssessment($supplierId, $lines, (string) $period['ends_on']) as $line => $cents) $used['line:' . $line] = ($used['line:' . $line] ?? 0) + $cents;
         foreach ($this->funding->usagePages($revision) as $page) foreach ($page as $usage) $remaining[$usage['anchor']] = $usage['remaining_cents'];
-        // Zdroj přijatý v dřívějším období mezi letošními řádky není.
-        $sources = $rows + $this->funding->rows($revision, array_values(array_diff(array_unique(array_column($facts['links'], 'source_id')), array_keys($rows))));
         $room = $options = [];
         foreach ($pools as $number => $members) {
             $corrections = array_intersect_key($prior, array_flip($members));
@@ -406,14 +426,16 @@ final readonly class NonprofitDppoCorrectionCheck
             foreach ($members as $id) {
                 // Vyšší čerpání nic nezmění, když náklad uznatelnou část nemá nebo ji už celou kryje.
                 if (($changes[$id]['cents'] ?? $rows[$id]['decision']['deductible_cents']) === (int) ($rows[$id]['funded_excluded_cents'] ?? 0)) continue;
-                foreach ($links[$id] ?? [] as $source) if (($remaining[$source] ?? 0) > 0) $available[] = [$source, $id];
+                foreach ($links[$id] ?? [] as $source) {
+                    // Letošní zdroj má režim vždy konečný, nevyřešený výpočet J6 odmítne. Zdroj z dřívějšího období mezi řádky
+                    // není, jeho režim tu známý není a posoudí ho J6.
+                    $regime = $rows[$source]['classification']['regime'] ?? null;
+                    if (($remaining[$source] ?? 0) > 0 && ($regime === null || NonprofitTaxRules::restrictsFundedCost($regime))) $available[] = [$source, $id];
+                }
             }
-            foreach ($available as [$source, $id]) {
-                $options[] = ['pool' => $number, 'source' => $source, 'cost' => $id,
-                    'order' => [NonprofitTaxRules::restrictsFundedCost($sources[$source]['classification']['regime'] ?? null) ? 0 : 1, count($available)]];
-            }
+            foreach ($available as [$source, $id]) $options[] = ['pool' => $number, 'source' => $source, 'cost' => $id, 'order' => count($available)];
         }
-        // Tentýž zbytek zdroje jde vyčerpat jen jednou: nejdřív zdrojem, který náklad krátí, a ve fondu, který má méně možností.
+        // Tentýž zbytek zdroje jde vyčerpat jen jednou: nejdřív ve fondu, který má méně možností.
         usort($options, static fn (array $a, array $b): int => $a['order'] <=> $b['order']);
         foreach ($options as ['pool' => $number, 'source' => $source, 'cost' => $id]) {
             $more = min($room[$number], $remaining[$source], $rows[$id]['amount_cents'] - ($used[$id] ?? 0));

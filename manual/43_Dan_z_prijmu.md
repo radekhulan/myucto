@@ -811,7 +811,8 @@ u problémů rovnou ukáže **částky a prokliknutelný rozpad**:
   kontrola najde podle vazby dobropisu na fakturu, storna zápisu nebo společné alokace, dřívější rok čte z finálního přiznání, bez něj
   z potvrzeného daňového posouzení. Zastaví i opravu loňského nákladu ve stejném fondu nákladů s letošním nákladem
   hrazeným z dotace nebo daru, pokud snížila částku, kterou na něj jde čerpat. Tlačítko **Otevřít daňové posouzení** vede
-  k opravě, posouzení pak znovu potvrďte. V uzavřeném období ho nejdřív v uzávěrce znovu otevřete. Schválené období
+  k opravě, posouzení pak znovu potvrďte. V uzavřeném období ho nejdřív v uzávěrce znovu otevřete
+  (u zkontrolovaného období před tím zrušte kontrolu, uzavřené následující období otevřete jako první). Schválené období
   a období po lhůtě pro znovuotevření knih otevřít nejde, opravu pak řeší přiznání připravené mimo tento výpočet.
   Rozhoduje společný výsledek: kontrola opraví všechny prokázané rozpory najednou a zastaví, jen když by
   základ vyšel vyšší. Zastaví i tehdy, když dopad nejde spočítat (například u hrazeného nákladu uznaného jen zčásti).
