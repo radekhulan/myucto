@@ -327,7 +327,7 @@ final class J6PeriodRecordsHttpTest extends TestCase
         $draft['revision_no'] = $first['revision'];
         $left = count($this->decisions($draft['id'])) - 1;
         self::assertGreaterThan(0, $left);
-        self::assertSame($this->invalidated($left), $this->plan('apply', $draft, ['source_ids' => ['line:' . $lines[0]]])['invalidated']);
+        self::assertSame($this->invalidated($left, false), $this->plan('apply', $draft, ['source_ids' => ['line:' . $lines[0]]])['invalidated']);
         $this->walk('apply', $draft);
         self::assertSame(['line:' . $lines[0]], array_keys($this->decisions($draft['id'])));
     }
@@ -418,7 +418,7 @@ final class J6PeriodRecordsHttpTest extends TestCase
             'Užší rozsah ohlásí převzaté řádky, které sám neopraví.');
         self::assertSame(['manual_refused' => 1], $narrow['counts']);
         $draft['revision_no'] = $this->walk('apply', $draft, ['source_ids' => ['line:' . $lines[1]]])['revision'];
-        self::assertSame($this->invalidated(1), $this->plan('apply', $draft, ['source_ids' => ['line:' . $lines[1]]])['invalidated'],
+        self::assertSame($this->invalidated(1, false), $this->plan('apply', $draft, ['source_ids' => ['line:' . $lines[1]]])['invalidated'],
             'Ohlášení trvá, i když už je činnost v konceptu aktuální.');
         $applied = $this->walk('apply', $draft);
         self::assertSame(['manual_refused' => 1, 'refused' => 1], $this->sorted($applied['counts']));
@@ -477,6 +477,37 @@ final class J6PeriodRecordsHttpTest extends TestCase
         self::assertSame([['Syntetický popis činnosti'], [1]], [array_column(array_column($list['rows'], 'payload'), 'evidence'), array_column($list['rows'], 'dependents')]);
     }
 
+    /** Použití úbytku fondu zrušenou činnost z konceptu neodebere, jiný řádek na ní stát může. */
+    public function testAppliedFundDecreaseLeavesTheActivity(): void
+    {
+        $lines = [$this->line('602', '100.00'), $this->line('911', '50.00', 'debit')];
+        $draft = $this->alenaDraft([$lines[0] => $this->business(), $lines[1] => ['title' => 'other_use', 'evidence' => 'Syntetické použití fondu']]);
+        $this->walk('save', $draft);
+        [, $list] = $this->http('GET', $this->base() . '/period-records', query: ['kind' => 'activity']);
+        $this->http('POST', $this->base() . '/period-records/cancel',
+            ['ids' => [$list['rows'][0]['id']], 'note' => 'Syntetický důvod', 'expected_head' => $list['head']]);
+        $applied = $this->walk('apply', $draft, ['source_ids' => ['line:' . $lines[1]]]);
+        self::assertSame([['same' => 1], [], $draft['revision_no']], [$applied['counts'], $applied['activities'], $applied['revision']]);
+        self::assertCount(1, $this->origins($draft['id'], 'activity'));
+    }
+
+    /** Přijetí na fond stojí na činnosti jen jako dar v ročním testu (úzké postavení, nepodnikatelská činnost). */
+    public function testFundReceiptDependsOnActivityOnlyInTheAnnualTest(): void
+    {
+        $receipt = $this->line('911', '100.00');
+        $facts = ['claim_exemption' => false, 'asset_purpose' => false, 'income_attribution_evidence' => 'Syntetický dar'];
+        foreach (['narrow_vpp' => ['nonbusiness_activity', 1], 'non_vpp' => ['separate_taxable_income', 0]] as $profile => [$treatment, $dependents]) {
+            $this->actor = $profile === 'narrow_vpp' ? $this->alena : $this->borek;
+            $draft = $this->patch($this->open(['kind' => $profile, 'evidence' => 'Syntetické stanovy']), 'activities', [$this->activity($this->kind)]);
+            $draft = $this->patch($draft, 'decisions', [['source_id' => 'line:' . $receipt,
+                'payload' => ['title' => 'gift', 'evidence' => 'Syntetický dar', 'facts' => $facts + ['income_treatment' => $treatment]]]]);
+            $posture = $this->plan('save', $draft)['posture'];
+            self::assertSame(['new' => 1], $this->walk('save', $draft)['counts'], $profile);
+            [, $list] = $this->http('GET', $this->base() . '/period-records', query: ['kind' => 'activity', 'posture' => $posture]);
+            self::assertSame($dependents === 0 ? [] : [$dependents], array_column($list['rows'], 'dependents'), $profile);
+        }
+    }
+
     /** Oddíl 9: zúčtování fondu, jehož přijetí zaniklo, použití převezme; přijetí vypíše jako zaniklé a posouzení nejde potvrdit. */
     public function testReleaseWithoutItsReceiptCannotBeConfirmed(): void
     {
@@ -487,15 +518,20 @@ final class J6PeriodRecordsHttpTest extends TestCase
                 + ['income_treatment' => 'separate_taxable_income', 'income_attribution_evidence' => 'Syntetický dar']],
             $release => ['title' => 'gift', 'evidence' => 'Syntetický dar', 'facts' => $facts + ['receipt' => ['line_id' => $receipt]]]]);
         self::assertSame(['new' => 2], $this->walk('save', $draft)['counts']);
+        $confirm = fn (array $of, int $revision): array => $this->http('POST', $this->path($of) . '/confirm', ['expected_revision' => $revision,
+            'expected_assessment_id' => null, 'reason' => 'Syntetické potvrzení', 'idempotency_key' => 'synthetic-lost-receipt-' . $this->supplier]);
+        $this->pdo->exec('SAVEPOINT k8_receipt');
+        self::assertSame(200, $confirm($draft, $draft['revision_no'])[0], 'S přijetím potvrdit jde.');
+        $this->pdo->exec('ROLLBACK TO SAVEPOINT k8_receipt');
         $this->deleteEntryOf($receipt);
         $this->actor = $this->borek;
         $other = $this->open();
         $applied = $this->walk('apply', $other);
         self::assertSame(['write' => 1], $applied['counts']);
         self::assertSame(['line:' . $receipt], array_column($this->http('GET', $this->path($other) . '/period-records/vanished')[1]['rows'], 'record_key'));
-        [$status, $body] = $this->http('POST', $this->path($other) . '/confirm', ['expected_revision' => $applied['revision'],
-            'expected_assessment_id' => null, 'reason' => 'Syntetické potvrzení', 'idempotency_key' => 'synthetic-lost-receipt-' . $this->supplier]);
-        self::assertSame([422, 'nonprofit_tax_facts_incomplete'], [$status, $body['error']['code'] ?? null], json_encode($body, JSON_UNESCAPED_UNICODE));
+        [$status, $body] = $confirm($other, $applied['revision']);
+        self::assertSame([422, 'nonprofit_tax_facts_incomplete', 'Odkaz na přijetí daru musí být kreditní řádek fondu.'],
+            [$status, $body['error']['code'] ?? null, $body['error']['message'] ?? null], json_encode($body, JSON_UNESCAPED_UNICODE));
     }
 
     /** Seznam jde omezit na skupinu řádků a postavení, aby šla zrušit celá skupina. */
@@ -511,7 +547,9 @@ final class J6PeriodRecordsHttpTest extends TestCase
         [, $one] = $this->http('GET', $this->base() . '/period-records', query: ['group' => $group, 'posture' => $posture]);
         self::assertSame(['line:' . $lines[1]], array_column($one['rows'], 'record_key'));
         self::assertSame([], $this->http('GET', $this->base() . '/period-records', query: ['posture' => 'jine'])[1]['rows']);
-        self::assertSame(400, $this->http('GET', $this->base() . '/period-records', query: ['group' => 'neplatna'])[0]);
+        foreach ([['group' => 'neplatna'], ['group' => [$group]], ['group' => $group, 'kind' => 'activity'], ['posture' => ''], ['posture' => [$posture]], ['posture' => 'č']] as $query) {
+            self::assertSame(400, $this->http('GET', $this->base() . '/period-records', query: $query)[0], json_encode($query));
+        }
     }
 
     /** První kohorta zneplatní rozhodnutí bez kohorty, i když se žádná neodebírá. */
@@ -751,7 +789,10 @@ final class J6PeriodRecordsHttpTest extends TestCase
     }
 
     /** Dotčená rozhodnutí zkušebního druhu činnosti v náhledu. */
-    private function invalidated(int $decisions): array { return [['activity_kind_id' => (string) $this->kind, 'decisions' => $decisions]]; }
+    private function invalidated(int $decisions, bool $pending = true): array
+    {
+        return [['activity_kind_id' => (string) $this->kind, 'decisions' => $decisions, 'pending' => $pending]];
+    }
 
     private function check(array $draft): string
     {

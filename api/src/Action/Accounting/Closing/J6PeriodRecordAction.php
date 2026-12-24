@@ -53,7 +53,10 @@ final class J6PeriodRecordAction
             if ($kind !== null && !is_string($kind)) throw new \InvalidArgumentException('Record kind is invalid.');
             $posture = self::filter($request, 'posture');
             $group = self::filter($request, 'group');
-            if ($group !== null) J6SourceGroupKey::decode($group);
+            if ($group !== null) {
+                J6SourceGroupKey::decode($group);
+                if ($kind === 'activity') throw new \InvalidArgumentException('Activities have no source group.');
+            }
             // Stav období před řádky: novější stav, než jaký nesou řádky, by dovolil přepsat neviděnou změnu.
             $head = $this->records->head($supplier, $period);
             $rows = $this->records->page($supplier, $period, $posture, $kind, self::queryInt($request, 'after', 0, 0, PHP_INT_MAX), $limit, $group);

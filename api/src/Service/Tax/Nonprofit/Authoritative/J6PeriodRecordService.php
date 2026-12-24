@@ -82,10 +82,11 @@ final readonly class J6PeriodRecordService
     /**
      * Rozhodnutí, která přestanou platit kvůli doložení činnosti: uložení počítá platná rozhodnutí období proti činnosti konceptu,
      * použití převzatá rozhodnutí konceptu proti činnosti, která v něm po použití bude. Počítá se jednou za průchod a za celé období
-     * i celý koncept, tedy včetně řádků, které průchod sám zpracuje. Ruční rozhodnutí konceptu ohlásí jen u řádků průchodu
+     * i celý koncept, tedy včetně řádků, které průchod sám zpracuje. `pending` = doložení se teprve změní, a to jen když ho průchod
+     * zapíše: první krok to neví, platí proto až s činností v `activities` některého kroku. Ruční rozhodnutí konceptu ohlásí jen u řádků průchodu
      * (`manual_refused`), ostatní náhled výpočtu.
      *
-     * @return list<array{activity_kind_id:string, decisions:int}>
+     * @return list<array{activity_kind_id:string, decisions:int, pending:bool}>
      */
     private function invalidated(string $mode, J6DraftContext $context, string $posture): array
     {
@@ -102,11 +103,13 @@ final readonly class J6PeriodRecordService
                 // Činnost, kterou uložení nezapíše, rozhodnutí období nemění.
                 if ($mine === null || !self::documented($mine['payload']) || self::outdated($mine, $theirs)) continue;
                 $payload = $mine['payload'];
+                $before = $theirs !== null && $theirs['state'] === 'active' ? $theirs['payload'] : null;
             } else {
                 $payload = self::effective($mine, $theirs);
+                $before = $mine['payload'] ?? null;
             }
             $broken = array_sum(array_diff_key($counts[$kind], array_fill_keys(self::accepted($payload), true)));
-            if ($broken > 0) $out[] = ['activity_kind_id' => $kind, 'decisions' => $broken];
+            if ($broken > 0) $out[] = ['activity_kind_id' => $kind, 'decisions' => $broken, 'pending' => $payload !== $before];
         }
         return $out;
     }
@@ -268,15 +271,18 @@ final readonly class J6PeriodRecordService
         $posture = self::posture($draft['header']);
         [$rows, $next] = $this->rows($context, $draft, $chunks, $scope, $after);
         $ids = array_keys($rows);
-        $kinds = [];
-        foreach ($rows as $row) if (isset($row['activity_kind_id'])) $kinds[(string) $row['activity_kind_id']] = (string) $row['activity_kind_id'];
         $own = $this->drafts->records($context->supplierId, $context->draftId, 'decision', $ids);
         $saved = $this->records->latest($context->supplierId, $context->periodId, $posture, 'decision', $ids, $lock);
+        $rules = J6DraftRestorePlanner::posture($draft['header']);
+        $kinds = [];
+        foreach ($rows as $id => $row) {
+            $kind = (string) ($row['activity_kind_id'] ?? '');
+            if ($kind !== '' && !isset($kinds[$kind]) && self::standsOnActivity($row, [$own[$id] ?? null, $saved[$id] ?? null], $rules)) $kinds[$kind] = $kind;
+        }
         $ownActivities = $this->drafts->records($context->supplierId, $context->draftId, 'activity', array_values($kinds));
         $savedActivities = $this->records->latest($context->supplierId, $context->periodId, $posture, 'activity', array_values($kinds), $lock);
         $step = ['posture' => $posture, 'counts' => [], 'items' => [], 'activity_items' => [], 'writes' => [], 'links' => [], 'deletes' => [],
             'activities' => [], 'activity_links' => [], 'activity_deletes' => [], 'next' => $next];
-        $rules = J6DraftRestorePlanner::posture($draft['header']);
         return $mode === 'save'
             ? $this->planSave($step, $rules, $rows, $own, $saved, $ownActivities, $savedActivities, $overwrite)
             : $this->planApply($step, $rules, $rows, $own, $saved, $ownActivities, $savedActivities, $replace);
@@ -484,6 +490,21 @@ final readonly class J6PeriodRecordService
         return $revision;
     }
 
+    /**
+     * Týká se doložení činnosti řádku? Výnosu a nákladu vždy, i nerozhodnutého; fondu jen když se na ně pravidla ptají
+     * (úbytek fondu nikdy, přijetí jen v ročním testu). Řádek fondu tak do konceptu činnost nepřinese ani ji neodebere.
+     *
+     * @param list<?array<string,mixed>> $records
+     */
+    private static function standsOnActivity(array $row, array $records, array $rules): bool
+    {
+        if (!in_array($row['kind'] ?? null, ['receipt', 'fund_decrease'], true)) return true;
+        foreach ($records as $record) {
+            if ($record !== null && self::judge($row, $record['payload'], $rules, static fn (): ?array => null)['kind'] !== null) return true;
+        }
+        return false;
+    }
+
     /** Záznam konceptu převzatý z verze, která u období už neplatí. */
     private static function outdated(array $mine, ?array $theirs): bool
     {
@@ -513,7 +534,9 @@ final readonly class J6PeriodRecordService
     {
         if (!self::proven($payload['evidence'] ?? null)) return [];
         $cohorts = (array) ($payload['cohorts'] ?? []);
-        return $cohorts === [] ? [''] : array_map('strval', array_keys(array_filter($cohorts, self::proven(...))));
+        if ($cohorts === []) return [''];
+        // Kohortu bez označení pravidla nepřijmou, i kdyby ji činnost nesla.
+        return array_values(array_diff(array_map('strval', array_keys(array_filter($cohorts, self::proven(...)))), ['']));
     }
 
     private static function proven(mixed $evidence): bool
