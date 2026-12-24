@@ -681,10 +681,9 @@ final class TaxReturnService
             // E9 — z finalizovaného řádného přiznání vygeneruj předpisy záloh na příští rok
             // (daň §38a / OSVČ soc.+zdrav.). Nikdy nesmí shodit finalizaci — best-effort.
             try {
-                // Vlastní savepoint: předpisy se nejdřív smažou, a selže-li pak vložení nových, musí zůstat původní.
-                (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction(fn () => $this->advanceSchedules->generateFromReturn(
+                $this->advanceSchedules->generateFromReturn(
                     $supplierId, $year, $type, (int) ($row['id'] ?? 0) ?: null, $computation['result']
-                ));
+                );
             } catch (\Throwable $e) {
                 // Předpisy záloh jsou pomůcka; selhání jejich generování neblokuje přiznání. Odvolaná transakce
                 // (1020/1213) ale vzala i finalizaci, tu musí dostat vlastník transakce.
@@ -866,17 +865,20 @@ final class TaxReturnService
     public function createAdvanceOverrideEntry(int $supplierId, string $type, array $body): array
     {
         $this->assertType($type);
-        $saved = $this->advanceSchedules->createTaxOverride(
-            $supplierId,
-            $type,
-            $this->requireDate($body['effective_from'] ?? ''),
-            $this->optionalDate($body['effective_to'] ?? null),
-            $this->money($body['amount'] ?? 0),
-            (string) ($body['periodicity'] ?? 'quarterly'),
-            $this->text($body['note'] ?? '', 255) ?: null,
-            (string) ($body['source'] ?? 'fu_decision'),
-        );
-        $this->rebuildOverrideRange($supplierId, $type, $saved);
+        $saved = $this->withAdvanceRebuild(function () use ($supplierId, $type, $body): array {
+            $saved = $this->advanceSchedules->createTaxOverride(
+                $supplierId,
+                $type,
+                $this->requireDate($body['effective_from'] ?? ''),
+                $this->optionalDate($body['effective_to'] ?? null),
+                $this->money($body['amount'] ?? 0),
+                (string) ($body['periodicity'] ?? 'quarterly'),
+                $this->text($body['note'] ?? '', 255) ?: null,
+                (string) ($body['source'] ?? 'fu_decision'),
+            );
+            $this->rebuildOverrideRange($supplierId, $type, $saved);
+            return $saved;
+        });
         return $this->advanceOverridesOverview($supplierId, $type) + ['override' => $saved];
     }
 
@@ -895,20 +897,23 @@ final class TaxReturnService
                 array_flip(['effective_from', 'effective_to', 'amount', 'periodicity', 'note', 'source']),
             );
         }
-        $saved = $this->advanceSchedules->updateTaxOverride(
-            $supplierId,
-            $id,
-            $this->requireDate($body['effective_from'] ?? ''),
-            $this->optionalDate($body['effective_to'] ?? null),
-            $this->money($body['amount'] ?? 0),
-            (string) ($body['periodicity'] ?? 'quarterly'),
-            $this->text($body['note'] ?? '', 255) ?: null,
-            (string) ($body['source'] ?? 'fu_decision'),
-        );
-        if ($before !== null) {
-            $this->rebuildOverrideRange($supplierId, $type, $before);
-        }
-        $this->rebuildOverrideRange($supplierId, $type, $saved);
+        $saved = $this->withAdvanceRebuild(function () use ($supplierId, $type, $id, $body, $before): array {
+            $saved = $this->advanceSchedules->updateTaxOverride(
+                $supplierId,
+                $id,
+                $this->requireDate($body['effective_from'] ?? ''),
+                $this->optionalDate($body['effective_to'] ?? null),
+                $this->money($body['amount'] ?? 0),
+                (string) ($body['periodicity'] ?? 'quarterly'),
+                $this->text($body['note'] ?? '', 255) ?: null,
+                (string) ($body['source'] ?? 'fu_decision'),
+            );
+            if ($before !== null) {
+                $this->rebuildOverrideRange($supplierId, $type, $before);
+            }
+            $this->rebuildOverrideRange($supplierId, $type, $saved);
+            return $saved;
+        });
         return $this->advanceOverridesOverview($supplierId, $type) + ['override' => $saved];
     }
 
@@ -920,17 +925,34 @@ final class TaxReturnService
     {
         $this->assertType($type);
         $before = $this->advanceSchedules->findTaxOverride($supplierId, $id);
-        $deleted = $this->advanceSchedules->deleteTaxOverrideById($supplierId, $id);
-        if ($before !== null) {
-            $this->rebuildOverrideRange($supplierId, $type, $before);
-        }
+        $deleted = $this->withAdvanceRebuild(function () use ($supplierId, $type, $id, $before): bool {
+            $deleted = $this->advanceSchedules->deleteTaxOverrideById($supplierId, $id);
+            if ($before !== null) {
+                $this->rebuildOverrideRange($supplierId, $type, $before);
+            }
+            return $deleted;
+        });
         return $this->advanceOverridesOverview($supplierId, $type) + ['deleted' => $deleted];
+    }
+
+    /**
+     * Zápis rozhodnutí FÚ a přepočet předpisů jsou jedna transakce: skončí-li přepočet na zámku,
+     * neuloží se ani rozhodnutí a celou akci jde zopakovat.
+     *
+     * @template T
+     * @param callable():T $work
+     * @return T
+     */
+    private function withAdvanceRebuild(callable $work): mixed
+    {
+        return (new \MyInvoice\Service\Accounting\Dimension\DimensionPeriodGuard($this->db))->transaction($work);
     }
 
     /**
      * Přepočítá předpisy pro každé zdaňovací období, které rozsah rozhodnutí protíná; u PO
      * s hospodářským rokem patří datum k roku, ve kterém období začalo
-     * (best-effort — přepočet je pomůcka, nesmí shodit zápis rozhodnutí).
+     * (best-effort — přepočet je pomůcka, nesmí shodit zápis rozhodnutí; výjimkou je souběh,
+     * viz {@see withAdvanceRebuild()}).
      * @param array<string,mixed> $override
      */
     private function rebuildOverrideRange(int $supplierId, string $type, array $override): void
@@ -949,8 +971,10 @@ final class TaxReturnService
         for ($year = $fromYear; $year <= $toYear; $year++) {
             try {
                 $this->rebuildAdvancesForPeriod($supplierId, $year, $type, false);
-            } catch (\Throwable) {
-                // přepočet je pomůcka; jeho selhání nesmí shodit CRUD rozhodnutí
+            } catch (\Throwable $e) {
+                // Přepočet je pomůcka; jeho selhání nesmí shodit CRUD rozhodnutí. Souběh ale jde zopakovat,
+                // a spolknutý by nechal staré předpisy s odpovědí, že je vše uložené.
+                if (\MyInvoice\Infrastructure\Database\TransactionFailure::lockConflict($e)) throw $e;
             }
         }
     }

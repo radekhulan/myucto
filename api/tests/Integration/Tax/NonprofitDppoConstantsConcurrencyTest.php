@@ -51,6 +51,9 @@ final class NonprofitDppoConstantsConcurrencyTest extends TestCase
         $this->server = new PDO('mysql:host=' . $config->get('db.host') . ';port=' . $config->get('db.port', 3306) . ';charset=utf8mb4',
             $config->get('db.user'), $config->get('db.pass', ''), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
         $this->select(CloneSandbox::acquire($this->server, $source, true));
+        // Trigger se zakládá z druhého spojení: zapomenutá transakce testu má skončit chybou, ne čekáním na zámek
+        // metadat. Až po acquire(), obnova sandboxu limit vrací na výchozí hodnotu.
+        $this->server->exec('SET SESSION lock_wait_timeout = 20');
 
         $this->fixture = new NonprofitDppoDataProviderTest('testCanonicalJ6AndNativeStatementsUseTrueFiscalInterval');
         $this->invoke('setUp');
@@ -89,6 +92,9 @@ final class NonprofitDppoConstantsConcurrencyTest extends TestCase
                 $this->invoke('tearDown');
             }
         } finally {
+            if ($this->server->inTransaction()) {
+                $this->server->rollBack();
+            }
             $this->select($this->previous);
             CloneSandbox::releaseAll($this->server);
         }
@@ -313,6 +319,88 @@ final class NonprofitDppoConstantsConcurrencyTest extends TestCase
         self::assertSame([$id], array_map('intval', $this->db->pdo()->query('SELECT id FROM tax_advance_schedules WHERE period_year = 2027 AND supplier_id = ' . $this->supplier)->fetchAll(PDO::FETCH_COLUMN)));
     }
 
+    /** Fyzická osoba má předpisy tří druhů: selže-li sociální pojištění, zůstanou původní i předpisy daně. */
+    #[\PHPUnit\Framework\Attributes\TestWith(['DELETE', 'OLD'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['INSERT', 'NEW'])]
+    public function testAdvancesOfAPersonAreReplacedTogether(string $event, string $row): void
+    {
+        $this->prepareReturn();
+        $pdo = $this->db->pdo();
+        $pdo->prepare("UPDATE supplier SET taxpayer_type = 'fo', accounting_mode = 'tax_evidence' WHERE id = ?")->execute([$this->supplier]);
+        $computed = json_encode(['computed' => ['summary' => ['total_tax' => 200000]]], JSON_THROW_ON_ERROR);
+        $pdo->prepare("INSERT INTO income_tax_returns (supplier_id, year, taxpayer_type, status, inputs, computed) VALUES (?, 2025, 'fo', 'final', '{}', ?)")
+            ->execute([$this->supplier, $computed]);
+        foreach (['tax', 'social', 'health'] as $kind) {
+            $pdo->prepare("INSERT INTO tax_advance_schedules (supplier_id, taxpayer_type, advance_kind, period_year, seq_no, amount, due_date) VALUES (?, 'fo', ?, 2026, 1, 1234, '2026-06-15')")
+                ->execute([$this->supplier, $kind]);
+        }
+        $schedules = fn (): array => $pdo->query('SELECT id, advance_kind, amount FROM tax_advance_schedules WHERE supplier_id = ' . $this->supplier . ' ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+        $before = $schedules();
+        $path = '/api/tax-return/fo/2025/advances/generate';
+        $this->useCloneOnServer();
+        $this->server->exec("CREATE TRIGGER synthetic_social_timeout BEFORE {$event} ON tax_advance_schedules FOR EACH ROW
+            IF {$row}.advance_kind = 'social' THEN SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1205, MESSAGE_TEXT = 'Synthetic timeout'; END IF");
+        try {
+            [$code, $answer] = $this->http('POST', $path, []);
+        } finally {
+            $this->server->exec('DROP TRIGGER synthetic_social_timeout');
+        }
+        self::assertSame([409, 'tax_return_busy'], [$code, $answer['error']['code'] ?? null], json_encode($answer, JSON_UNESCAPED_UNICODE));
+        self::assertSame($before, $schedules());
+        self::assertSame(200, $this->http('POST', $path, [])[0]);
+        self::assertNotSame($before, $schedules());
+    }
+
+    /** Rozhodnutí FÚ a přepočet předpisů: souběh vrátí obojí a jde zopakovat, jiná chyba přepočtu uložení nebrání. */
+    #[\PHPUnit\Framework\Attributes\TestWith(['POST', 'fo'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['PUT', 'fo'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['DELETE', 'fo'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['PUT', 'po'])]
+    public function testOfficeDecisionIsStoredTogetherWithTheAdvances(string $method, string $type): void
+    {
+        $this->prepareReturn();
+        $pdo = $this->db->pdo();
+        if ($type === 'fo') {
+            $pdo->prepare("UPDATE supplier SET taxpayer_type = 'fo', accounting_mode = 'tax_evidence' WHERE id = ?")->execute([$this->supplier]);
+        }
+        $path = "/api/tax-return/{$type}/2026/advances/overrides";
+        $decision = ['effective_from' => '2026-01-01', 'effective_to' => '2026-12-31', 'amount' => 20000, 'periodicity' => 'semiannual'];
+        if ($method === 'POST') {
+            $pdo->prepare("INSERT INTO tax_advance_schedules (supplier_id, taxpayer_type, advance_kind, period_year, seq_no, amount, due_date) VALUES (?, 'fo', 'tax', 2026, 1, 1234, '2026-06-15')")
+                ->execute([$this->supplier]);
+        } else {
+            [$code, $answer] = $this->http('POST', $path, $decision);
+            self::assertSame(200, $code, json_encode($answer, JSON_UNESCAPED_UNICODE));
+            $path .= '/' . $answer['override']['id'];
+            $decision['amount'] = 30000;
+        }
+        $rows = fn (string $table): array => $pdo->query("SELECT id, amount FROM {$table} WHERE supplier_id = {$this->supplier} ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+        [$decisions, $schedules] = [$rows('tax_advance_overrides'), $rows('tax_advance_schedules')];
+        self::assertNotSame([], $schedules);
+        $this->useCloneOnServer();
+        $attempt = function (int $errno, string $event) use ($method, $path, $decision): array {
+            $this->server->exec("CREATE TRIGGER synthetic_advance_failure BEFORE {$event} ON tax_advance_schedules FOR EACH ROW
+                SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = {$errno}, MESSAGE_TEXT = 'Synthetic failure'");
+            try {
+                return $this->http($method, $path, $decision);
+            } finally {
+                $this->server->exec('DROP TRIGGER synthetic_advance_failure');
+            }
+        };
+
+        foreach ([1205, 1213, 1020] as $errno) {
+            [$code, $answer] = $attempt($errno, 'DELETE');
+            self::assertSame([409, 'tax_return_busy'], [$code, $answer['error']['code'] ?? null], $errno . ' ' . json_encode($answer, JSON_UNESCAPED_UNICODE));
+            self::assertSame([$decisions, $schedules], [$rows('tax_advance_overrides'), $rows('tax_advance_schedules')], (string) $errno);
+        }
+
+        // Chyba až při vkládání nesmí nechat původní předpisy smazané; po smazání rozhodnutí se nic nevkládá.
+        [$code, $answer] = $attempt(1644, $method === 'DELETE' ? 'DELETE' : 'INSERT');
+        self::assertSame(200, $code, json_encode($answer, JSON_UNESCAPED_UNICODE));
+        self::assertNotSame($decisions, $rows('tax_advance_overrides'));
+        self::assertSame($schedules, $rows('tax_advance_schedules'));
+    }
+
     /** Uložení přiznání jedné firmy nečeká na jinou firmu, která konstanty téhož roku drží kvůli svému přiznání. */
     public function testSavesOfDifferentCompaniesShareTheConstants(): void
     {
@@ -468,6 +556,7 @@ final class NonprofitDppoConstantsConcurrencyTest extends TestCase
 
     private function useCloneOnServer(): void
     {
+        self::assertSame(20, (int) $this->server->query('SELECT @@SESSION.lock_wait_timeout')->fetchColumn());
         $this->server->exec('USE `' . $this->db->pdo()->query('SELECT DATABASE()')->fetchColumn() . '`');
     }
 

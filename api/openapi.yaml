@@ -15387,6 +15387,7 @@ paths:
                   is_override: { type: boolean, example: true }
                   data:        { type: object }
         '403': { description: Pouze admin }
+        '409': { description: '`tax_constants_busy`: konstanty právě používá jiná operace, například finalizace přiznání, změna se neuložila, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: Neplatný rok / validace selhala }
     delete:
       tags: [Codebooks]
@@ -15403,6 +15404,7 @@ paths:
                   is_override: { type: boolean, example: false }
                   data:        { type: object }
         '403': { description: Pouze admin }
+        '409': { description: '`tax_constants_busy`: konstanty právě používá jiná operace, například finalizace přiznání, změna se neuložila, požadavek zopakujte', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/v1/codebooks/oss-member-state-rates:
     get:

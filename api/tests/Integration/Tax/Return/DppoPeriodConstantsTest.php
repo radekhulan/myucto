@@ -128,6 +128,9 @@ final class DppoPeriodConstantsTest extends TestCase
         $state = $this->returns->getReturn($this->supplierId, 2023, 'po', $this->userId);
         self::assertSame(147000.0, (float) $state['computed']['summary']['total_tax']);
         self::assertSame(2024, $state['constants_year']);
+        // Návrh daně v uzávěrce vychází stejně jako přiznání.
+        $preview = $this->container->get(\MyInvoice\Service\Accounting\Closing\ClosingService::class)->incomeTaxPreview($this->supplierId, $this->periodId);
+        self::assertSame([147000.0, 0.21], [(float) $preview['suggested_amount'], $preview['rate_hint']]);
     }
 
     /** Daň i pravidla ztráty jsou z roku prvního dne, konstanty roku označení (2028) nejsou potřeba. */

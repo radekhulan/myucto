@@ -396,6 +396,35 @@ final class NonprofitDppoNegativeExclusionHttpTest extends TestCase
         self::assertStringContainsString('Podané přiznání opravte opravným nebo dodatečným přiznáním.', (string) $eligibility['message']);
     }
 
+    /** Podané přiznání s konstantami, které už neplatí: dodatečné přiznání projde a úsporu z něj jde použít, jak radí hláška. */
+    public function testAdditionalReturnMakesSavingUsableAfterConstantsChange(): void
+    {
+        $db = $this->property('db');
+        $savings = new NonprofitTaxSavingsService($db);
+        $this->finalizeAsStoredBefore(300000);
+        [$next, $cost] = $this->nextPeriodCost();
+        self::assertTrue($this->activeSaving($savings)['eligibility']['ready']);
+        $constants = $this->property('container')->get(\MyInvoice\Repository\TaxConstantsRepository::class);
+        $constants->upsert(2025, ['credit_taxpayer' => 30841] + $constants->forYear(2025));
+        self::assertSame('nonprofit_dppo_filing_sources_changed', $this->activeSaving($savings)['eligibility']['code']);
+
+        $service = $this->property('container')->get(TaxReturnService::class);
+        $draft = $service->getReturn($this->supplier, 2026, 'po', $this->actor, 'dodatecne');
+        $draft = $service->saveInputs($this->supplier, 2026, 'po', ['nonprofit' => ['reduction_kc' => 300000, 'reduction_evidence' => 'Synthetic reduction election'],
+            'd_zjist' => '2026-12-01', 'amend_reason' => 'Synthetic reason'], $draft['return']['row_version'], $this->actor, 'dodatecne', partial: true);
+        $final = $service->finalize($this->supplier, 2026, 'po', $draft['return']['row_version'], $this->actor, 'dodatecne',
+            expectedNonprofitFilingProofHash: $draft['nonprofit_filing_proof_hash']);
+        self::assertSame('final', $final['return']['status']);
+
+        $source = $this->activeSaving($savings);
+        self::assertSame((int) $final['return']['final_snapshot_id'], $source['source']['snapshot_id']);
+        self::assertTrue($source['eligibility']['ready'], (string) $source['eligibility']['message']);
+        $input = ['cost_line_id' => $cost, 'amount_cents' => '2000000', 'purpose' => 'nonbusiness', 'evidence' => 'Synthetic proven cost-use'];
+        $preview = $savings->previewUse($this->supplier, $source['source']['id'], $input);
+        $savings->confirmUse($this->supplier, $source['source']['id'], $input, $preview['preview_hash'], $preview['head_hash'], 'saving-use', $this->actor);
+        self::assertSame('2000000', $this->locked($savings, fn (): array => (new NonprofitTaxSavingsLedger($db))->due($this->supplier, $next))['sources'][0]['used_cents']);
+    }
+
     private function activeSaving(NonprofitTaxSavingsService $savings): array
     {
         return array_values(array_filter($savings->context($this->supplier)['sources'], static fn (array $row): bool => !$row['void']))[0];

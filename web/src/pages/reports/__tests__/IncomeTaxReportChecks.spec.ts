@@ -20,6 +20,10 @@ const m = vi.hoisted(() => ({
   replace: vi.fn(),
   download: vi.fn(),
   reportPdfUrl: vi.fn(),
+  generateAdvances: vi.fn(),
+  updateAdvanceAmount: vi.fn(),
+  unconfirmAdvance: vi.fn(),
+  matchAdvances: vi.fn(),
 }))
 
 vi.mock('@/api/taxReturn', () => ({
@@ -28,6 +32,10 @@ vi.mock('@/api/taxReturn', () => ({
     saveInputs: m.saveInputs,
     finalize: m.finalize,
     reopen: m.reopen,
+    generateAdvances: m.generateAdvances,
+    updateAdvanceAmount: m.updateAdvanceAmount,
+    unconfirmAdvance: m.unconfirmAdvance,
+    matchAdvances: m.matchAdvances,
     prefinalizeCheck: m.prefinalizeCheck,
     saveOpeningLoss: m.saveOpeningLoss,
     deleteOpeningLoss: vi.fn(),
@@ -43,7 +51,10 @@ vi.mock('@/api/accounting', () => ({ accountingApi: { listPeriods: m.listPeriods
 vi.mock('@/api/tax', () => ({ taxApi: { saveProfile: vi.fn() } }))
 vi.mock('@/api/taxEvidence', () => ({ taxEvidenceApi: { closing: vi.fn().mockResolvedValue(null) } }))
 vi.mock('@/api/errors', () => ({
-  apiErrorMessage: (e: unknown) => String((e as { message?: string })?.message ?? e),
+  apiErrorMessage: (e: unknown) => {
+    const err = e as { message?: string, response?: { data?: { error?: { message?: string } } } } | undefined
+    return String(err?.response?.data?.error?.message ?? err?.message ?? e)
+  },
   apiErrorCode: (e: unknown) => String((e as { code?: string })?.code ?? ''),
   accountingPeriodRoute: (fiscalYear?: number) => ({ name: 'accounting-periods', query: { fiscal_year: String(fiscalYear) } }),
 }))
@@ -369,6 +380,30 @@ describe('IncomeTaxReport.vue: cesta k vyřešení nálezů', () => {
       await (w.vm as unknown as Record<typeof action, () => Promise<void>>)[action]()
       await flushPromises()
       expect(m.get).toHaveBeenCalledTimes(1)
+    })
+
+    it.each(['generateAdvances', 'matchAdvances'] as const)('%s shows the server message, not the HTTP status', async (action) => {
+      m[action].mockReset().mockRejectedValue({
+        message: 'Request failed with status code 409',
+        response: { status: 409, data: { error: { code: 'tax_return_busy', message: 'Synthetic busy' } } },
+      })
+      const w = await mountPage(makeState('po'))
+      const page = w.vm as unknown as Record<typeof action, () => Promise<void>> & { advancesMsg: string }
+      await page[action]()
+      await flushPromises()
+      expect(page.advancesMsg).toBe('Synthetic busy')
+    })
+
+    it.each([['saveEditAmount', 'updateAdvanceAmount'], ['unconfirmAdvance', 'unconfirmAdvance']] as const)('%s clears the busy message when the repeated attempt succeeds', async (action, call) => {
+      m[call].mockReset()
+        .mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'tax_return_busy', message: 'Synthetic busy' } } } })
+        .mockResolvedValueOnce({ schedules: [] })
+      const w = await mountPage(makeState('po'))
+      const page = w.vm as unknown as Record<typeof action, (a: { id: number }) => Promise<void>> & { advancesMsg: string }
+      await page[action]({ id: 1 })
+      expect(page.advancesMsg).toBe('Synthetic busy')
+      await page[action]({ id: 1 })
+      expect(page.advancesMsg).toBe('')
     })
 
     it.each(['finalize', 'reopen'] as const)('clears the busy message when the repeated %s succeeds', async (action) => {

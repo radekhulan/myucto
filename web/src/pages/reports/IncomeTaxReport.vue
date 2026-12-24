@@ -695,7 +695,7 @@ async function generateAdvances() {
   try {
     await taxReturnApi.generateAdvances(type.value, year.value)
     await loadAdvances()
-  } catch (e) { advancesMsg.value = (e as Error).message } finally { advancesBusy.value = false }
+  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
 }
 async function matchAdvances() {
   advancesBusy.value = true
@@ -716,7 +716,7 @@ async function matchAdvances() {
     advancesMsg.value = parts.join(' ')
     await loadAdvances()
     if (res.return_prefilled) await load()
-  } catch (e) { advancesMsg.value = (e as Error).message } finally { advancesBusy.value = false }
+  } catch (e) { advancesMsg.value = apiErrorMessage(e) } finally { advancesBusy.value = false }
 }
 function advanceKindLabel(k: string): string {
   return t(`taxReturn.advance_kind_${k}`)
@@ -817,6 +817,7 @@ function startEditAmount(a: AdvanceSchedule) {
 }
 async function saveEditAmount(a: AdvanceSchedule) {
   advancesBusy.value = true
+  advancesMsg.value = ''
   try {
     const res = await taxReturnApi.updateAdvanceAmount(type.value, year.value, a.id, editAmountValue.value)
     advances.value = res.schedules
@@ -834,6 +835,7 @@ async function confirmAdvance(a: AdvanceSchedule) {
 }
 async function unconfirmAdvance(a: AdvanceSchedule) {
   advancesBusy.value = true
+  advancesMsg.value = ''
   try {
     const res = await taxReturnApi.unconfirmAdvance(type.value, year.value, a.id)
     advances.value = res.schedules
