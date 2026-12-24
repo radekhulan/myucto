@@ -373,7 +373,7 @@ final class IncomeTaxSubmissionGate
                               OR EXISTS (SELECT 1 $message AND o.acceptance_state <> 'rejected' AND (
                                     (o.dispatch_state IN ('sent','delivered') AND o.external_message_id IS NOT NULL)
                                     OR EXISTS (SELECT 1 $sent)
-                                    OR EXISTS (SELECT 1 $session AND g.state = 'approved' AND g.concept_dm_id IS NOT NULL)))))) AS filed,
+                                    OR EXISTS (SELECT 1 $session AND g.concept_dm_id IS NOT NULL)))))) AS filed,
                        EXISTS (SELECT 1 $attempt AND a.channel = 'epo_direct' AND a.status IN ('submitting','processing','uncertain')) AS pending_epo,
                        EXISTS (SELECT 1 $message AND o.dispatch_state IN ('sending','send_uncertain') AND o.id <> ?) AS pending_isds
                   FROM tax_submissions t

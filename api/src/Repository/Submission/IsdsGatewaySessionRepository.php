@@ -34,7 +34,7 @@ final class IsdsGatewaySessionRepository
      */
     public const LIVE_SQL = "g.state IN ('awaiting_login','awaiting_approval','uncertain') AND g.expires_at >= UTC_TIMESTAMP()";
 
-    /** Zprávu už zabrala brána, její osud proto uzavírá {@see listStaleClaimed()}, ne hromadné vypršení. */
+    /** Zprávu už zabrala brána, koncept může existovat. */
     private const CLAIMED_SQL = "EXISTS (SELECT 1 FROM submission_outbox o
         WHERE o.supplier_id = isds_gateway_sessions.supplier_id AND o.id = isds_gateway_sessions.outbox_id AND o.dispatch_mode = 'gateway')";
 
@@ -145,24 +145,6 @@ final class IsdsGatewaySessionRepository
     }
 
     /**
-     * Vypršelé relace, jejichž zprávu už zabrala brána. Koncept mohl být schválený, výsledek proto neznáme.
-     *
-     * @return list<array<string,mixed>>
-     */
-    public function listStaleClaimed(int $supplierId, int $outboxId): array
-    {
-        $this->assertAvailable();
-        $stmt = $this->db->pdo()->prepare(
-            'SELECT ' . self::COLUMNS . ' FROM ' . self::TABLE . '
-              WHERE supplier_id = ? AND outbox_id = ?
-                AND state IN (\'awaiting_login\',\'awaiting_approval\') AND expires_at < UTC_TIMESTAMP() AND ' . self::CLAIMED_SQL
-        );
-        $stmt->execute([$supplierId, $outboxId]);
-
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
-    }
-
-    /**
      * `awaiting_login` → `awaiting_approval`. Zapíše dmID vloženého konceptu.
      *
      * @return array<string,mixed>|null null, když relace už `awaiting_login` není
@@ -200,6 +182,16 @@ final class IsdsGatewaySessionRepository
              finished_at = UTC_TIMESTAMP()',
             [$messageId, $statusCode, $statusMessage !== null ? mb_substr($statusMessage, 0, 500) : null],
         );
+    }
+
+    /** Číslo odeslané zprávy, které přišlo až k uzavřené relaci. Stav už změnit nejde, důkaz se ale zapsat musí. */
+    public function recordLateMessageId(int $supplierId, int $id, string $messageId): void
+    {
+        $this->assertAvailable();
+        $this->db->pdo()->prepare(
+            'UPDATE ' . self::TABLE . ' SET concept_dm_id = ?, row_version = row_version + 1
+              WHERE supplier_id = ? AND id = ? AND concept_dm_id IS NULL AND state IN (\'expired\',\'rejected\',\'failed\')'
+        )->execute([$messageId, $supplierId, $id]);
     }
 
     /**
@@ -252,7 +244,8 @@ final class IsdsGatewaySessionRepository
     }
 
     /**
-     * Uzavře relace, ke kterým se uživatel nevrátil.
+     * Uzavře relace, ke kterým se uživatel nevrátil. Fronty se nedotýká: zpráva s přiznáním, kterou brána zabrala,
+     * se bez živé relace bere za nejistou už při čtení a pozdní výsledek jde zapsat i z vypršelé relace.
      *
      * Nemaže se nic: relace je auditní stopa a trigger mazání zakazuje.
      */
@@ -264,8 +257,7 @@ final class IsdsGatewaySessionRepository
                 SET state = \'expired\', error_code = \'isds_gateway_expired\',
                     error_message = \'Uživatel se z datové schránky nevrátil včas.\',
                     finished_at = UTC_TIMESTAMP(), row_version = row_version + 1
-              WHERE state IN (\'awaiting_login\',\'awaiting_approval\') AND expires_at < UTC_TIMESTAMP()
-                AND NOT ' . self::CLAIMED_SQL
+              WHERE state IN (\'awaiting_login\',\'awaiting_approval\') AND expires_at < UTC_TIMESTAMP()'
         );
         $stmt->execute();
 

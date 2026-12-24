@@ -127,20 +127,23 @@ final readonly class TaxSubmissionIsdsService
 
         $subject = $this->subject($submission);
         $waiting = $this->waitingFor($supplierId, $submissionId, (int) $recipient['id']);
-        $enqueued = $waiting !== null
-            ? ['row' => $waiting, 'created' => false]
-            : $this->outbox->enqueue(
-                $supplierId,
-                self::ENVIRONMENT,
-                self::CHANNEL,
-                strtoupper($formCode),
-                self::ARTIFACT_KIND,
-                $submissionId,
-                (int) $recipient['id'],
-                $subject,
-                $userId,
-                $generation,
-            );
+        $enqueue = fn (int $generation): array => $this->outbox->enqueue(
+            $supplierId,
+            self::ENVIRONMENT,
+            self::CHANNEL,
+            strtoupper($formCode),
+            self::ARTIFACT_KIND,
+            $submissionId,
+            (int) $recipient['id'],
+            $subject,
+            $userId,
+            $generation,
+        );
+        $enqueued = $waiting !== null ? ['row' => $waiting, 'created' => false] : $enqueue($generation);
+        // Smazaná zrušená zpráva sníží pořadí a vrátila by se uzavřená. Přiznání z ní po neúspěchu brány odeslat nejde.
+        while (IncomeTaxSubmissionGate::covers($formCode) && in_array((string) $enqueued['row']['dispatch_state'], ['failed', 'cancelled'], true)) {
+            $enqueued = $enqueue(++$generation);
+        }
         $row = $enqueued['row'];
 
         // Zdrojové XML do Dokumentů ke složce podání, stejně jako u předání do EPO.

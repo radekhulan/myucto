@@ -46,6 +46,9 @@ final class FakeIsdsGatewayClient implements IsdsGatewayClient
     public string $nextConceptId = 'KONCEPT-1';
     public string $nextMessageId = 'DM-9000';
 
+    /** Nestandardní odpověď: jednoprvkové pole s číslem zprávy bez ohledu na stav, null = podle stavu. */
+    public ?array $outcomeMessageId = null;
+
     /** Co vrátí druhé volání `exchangeSession` (po schválení uživatelem). */
     public ?string $outcomeStatusCode = IsdsGatewayCredential::STATUS_OK;
     public ?string $outcomeStatusMessage = 'Provedeno úspěšně.';
@@ -89,9 +92,8 @@ final class FakeIsdsGatewayClient implements IsdsGatewayClient
         return new IsdsGatewayCredential(
             timeLimitedId: SensitiveValue::fromProducer(static fn (): string => 'T01-tajne'),
             appToken: null,
-            conceptDmId: $resolved && $this->outcomeStatusCode === IsdsGatewayCredential::STATUS_OK
-                ? $this->nextMessageId
-                : null,
+            conceptDmId: $resolved && $this->outcomeMessageId !== null ? $this->outcomeMessageId[0]
+                : ($resolved && $this->outcomeStatusCode === IsdsGatewayCredential::STATUS_OK ? $this->nextMessageId : null),
             conceptStatusCode: $resolved ? $this->outcomeStatusCode : null,
             conceptStatusMessage: $resolved ? $this->outcomeStatusMessage : null,
         );

@@ -175,8 +175,10 @@ final class DeliveryReceiptServiceTest extends TestCase
         self::assertSame(DeliveryReceiptMatcher::BY_CORRELATION, $submission['receipt_matched_by']);
     }
 
-    /** Doručenka vyvrací, že přiznání neodešlo: omylem uzavřená zpráva se vrátí mezi odeslané. */
-    public function testReceiptReopensATaxReturnClosedAsNotSent(): void
+    /** Doručenka vyvrací, že přiznání neodešlo: číslo zprávy se zapíše jako důkaz, i když schránka příjemce ověřená nebyla. */
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    public function testReceiptProvesATaxReturnClosedAsNotSent(bool $gateway): void
     {
         $id = (int) $this->outbox->enqueue([
             'supplier_id' => $this->supplierId, 'environment' => 'test', 'channel' => 'isds', 'agenda_code' => 'DPPD10',
@@ -184,10 +186,18 @@ final class DeliveryReceiptServiceTest extends TestCase
             'artifact_kind' => 'tax_submission', 'artifact_id' => 42, 'artifact_filename' => 'podani.xml',
             'artifact_sha256' => hash('sha256', $this->currentArtifactBytes()), 'correlation_reference' => 'TEST-F15-RECEIPT', 'created_by' => $this->userId,
         ], 'f15-receipt')['row']['id'];
-        $row = $this->outbox->claimForGatewaySending($this->supplierId, $id, $this->userId);
+        $row = $gateway ? $this->outbox->claimForGatewaySending($this->supplierId, $id, $this->userId) : $this->outbox->claimForSending($this->supplierId, $id, $this->userId, null);
         $row = $this->outbox->markFailed($this->supplierId, $id, 'verified_not_sent', 'Ručně ověřeno.', (int) $row['row_version']);
         $this->upload($this->receiptFor($row));
-        self::assertContains($this->outbox->find($this->supplierId, $id)['dispatch_state'], ['sent', 'delivered']);
+        self::assertSame('9900001', $this->outbox->knownMessageId($this->supplierId, $id));
+        self::assertNotNull($this->outbox->find($this->supplierId, $id)['receipt_document_id']);
+        self::assertFalse($this->outboxService->markSentManually($this->supplierId, $id, $this->userId, '9900001')['recorded']);
+        try {
+            $this->outboxService->markSentManually($this->supplierId, $id, $this->userId, '9900002');
+            self::fail('Jiné číslo nesmí důkaz přepsat.');
+        } catch (SubmissionChannelException $e) {
+            self::assertSame('submission_already_sent', $e->errorCode);
+        }
     }
 
     /**

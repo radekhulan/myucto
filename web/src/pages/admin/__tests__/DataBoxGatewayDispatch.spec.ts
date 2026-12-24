@@ -339,10 +339,6 @@ describe('návrat z datové schránky', () => {
     expect(assign).toHaveBeenCalledWith(expect.stringContaining('/as/koncept/view'))
   })
 
-  /**
-   * ⚠️ Nejdůležitější případ. Zpráva MOHLA odejít; pokyn „neodesílejte znovu"
-   * nesmí zmizet s toastem.
-   */
   it('nenalezené přiznání nehlásí jako nedostupnou schránku a neúspěšné z brány nenabídne odeslat', async () => {
     const row = submission({ dispatch_state: 'send_uncertain', dispatch_mode: 'gateway' })
     m.resolve.mockResolvedValue({ ...row, lookup: 'not_found' })
@@ -356,6 +352,10 @@ describe('návrat z datové schránky', () => {
     expect(vm.primaryAction(submission({ dispatch_state: 'failed', resend_blocked: true }))).toBeNull()
   })
 
+  /**
+   * ⚠️ Nejdůležitější případ. Zpráva MOHLA odejít; pokyn „neodesílejte znovu"
+   * nesmí zmizet s toastem.
+   */
   it('nejistý konec zůstane na obrazovce', async () => {
     m.gatewayComplete.mockRejectedValue(new Error('Datová schránka neodpověděla a není jisté, jestli zpráva odešla.'))
 

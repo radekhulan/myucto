@@ -160,6 +160,22 @@ final class TaxSubmissionEpoRepository
         return $row !== false ? $row : null;
     }
 
+    /** Poslední neúspěšná zpráva s přiznáním k dani z příjmů. Odeslání nedrží, doručenka k ní ale patřit může. */
+    public function closedIncomeTaxDispatch(int $submissionId, int $supplierId): ?array
+    {
+        $stmt = $this->db->pdo()->prepare(
+            "SELECT id, artifact_kind, agenda_code, dispatch_state
+               FROM submission_outbox
+              WHERE supplier_id = ? AND artifact_kind = 'tax_submission' AND artifact_id = ?
+                AND channel = 'isds' AND environment = 'production' AND dispatch_state = 'failed'
+              ORDER BY id DESC
+              LIMIT 1"
+        );
+        $stmt->execute([$supplierId, $submissionId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row !== false && IncomeTaxSubmissionGate::coversMessage($row) ? $row : null;
+    }
+
     public function insertAttempt(
         int $supplierId,
         int $submissionId,
@@ -460,7 +476,7 @@ final class TaxSubmissionEpoRepository
                         SELECT 1 FROM submission_outbox m
                          WHERE m.supplier_id = s.supplier_id AND m.artifact_kind = 'tax_submission' AND m.artifact_id = s.id
                            AND (EXISTS(SELECT 1 FROM isds_gateway_sessions g
-                                        WHERE g.supplier_id = m.supplier_id AND g.outbox_id = m.id AND g.state = 'approved')
+                                        WHERE g.supplier_id = m.supplier_id AND g.outbox_id = m.id AND g.concept_dm_id IS NOT NULL)
                                 OR EXISTS(SELECT 1 FROM submission_outbox_attempts p
                                            WHERE p.supplier_id = m.supplier_id AND p.outbox_id = m.id AND p.external_message_id IS NOT NULL))
                     ) AS isds_sent,

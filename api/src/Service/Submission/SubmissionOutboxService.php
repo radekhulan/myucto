@@ -546,9 +546,10 @@ final readonly class SubmissionOutboxService
                 409,
             );
         }
-        // Přiznání označené omylem jako neodeslané: číslo zprávy je důkaz a rada odeslat znovu by vedla k dvojímu podání.
-        $wronglyClosed = $state === DispatchState::Failed->value && IncomeTaxSubmissionGate::coversMessage($row);
-        if (!$wronglyClosed && in_array($state, [DispatchState::Failed->value, DispatchState::Cancelled->value], true)) {
+        if ($state === DispatchState::Failed->value && IncomeTaxSubmissionGate::coversMessage($row)) {
+            return $this->recordLateEvidence($supplierId, $row, $userId, $externalMessageId, $sentAt ?? new \DateTimeImmutable('now'));
+        }
+        if (in_array($state, [DispatchState::Failed->value, DispatchState::Cancelled->value], true)) {
             throw new SubmissionChannelException(
                 'submission_closed',
                 'Tohle podání je uzavřené (' . $state . '). Zařaďte ho do fronty znovu a odešlete jako nové.',
@@ -601,6 +602,38 @@ final readonly class SubmissionOutboxService
                 'errors' => $validation['errors'],
             ],
         ];
+    }
+
+    /**
+     * Číslo zprávy k přiznání, které fronta vede jako neodeslané. Rada „odešlete jako nové“ by vedla k dvojímu podání.
+     *
+     * Řádek fronty zůstává uzavřený: databáze nedovolí vést jako odeslanou zprávu, u které aplikace neověřila
+     * schránku příjemce nebo podklad. Důkazem je číslo v historii pokusů, čte ho {@see IncomeTaxSubmissionGate},
+     * a archiv se označí jako podaný.
+     *
+     * @param array<string,mixed> $row
+     * @return array{row:array<string,mixed>,recorded:bool,validation:array{status:string,checked:bool,errors:list<string>}}
+     */
+    private function recordLateEvidence(int $supplierId, array $row, int $userId, string $messageId, \DateTimeImmutable $sentAt): array
+    {
+        $id = (int) $row['id'];
+        $known = $this->outbox->knownMessageId($supplierId, $id);
+        if ($known !== null && $known !== $messageId) {
+            throw new SubmissionChannelException(
+                'submission_already_sent',
+                'Podání už má přiřazené ID zprávy ' . $known . '. Jiné ID k němu zapsat nejde — zkontrolujte, jestli nejde o jiné podání.',
+                409,
+            );
+        }
+        if ($known === null) {
+            $attempt = $this->attempts->open($supplierId, $id, (string) $row['channel'], $this->attempts->nextAttemptNo($supplierId, $id),
+                (string) $row['artifact_sha256'], (string) $row['correlation_reference'], $userId);
+            $this->attempts->markSent($supplierId, (int) $attempt['id'], $messageId, (int) $attempt['row_version']);
+        }
+        $local = $sentAt->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s');
+        $this->taxProjection?->project($supplierId, ['sent_at' => $local] + $row, $messageId);
+
+        return ['row' => $row, 'recorded' => $known === null, 'validation' => $this->validationSnapshot($row)];
     }
 
     /**
@@ -995,7 +1028,13 @@ final readonly class SubmissionOutboxService
     private function annotate(int $supplierId, array $rows): array
     {
         foreach ($rows as $index => $row) {
-            if (self::resendBlocked($row)) {
+            $closedReturn = (string) $row['dispatch_state'] === DispatchState::Failed->value && IncomeTaxSubmissionGate::coversMessage($row);
+            $evidence = $closedReturn ? $this->outbox->knownMessageId($supplierId, (int) $row['id']) : null;
+            if ($evidence !== null) {
+                // Neúspěšná zpráva s doloženým odesláním: ukaž číslo a další odeslání nenabízej.
+                $rows[$index]['external_message_id'] = $evidence;
+            }
+            if ($evidence !== null || self::resendBlocked($row)) {
                 $rows[$index]['resend_blocked'] = true;
             }
             // Vypršelý koncept je nejistý hned, stejně jako v archivu podání.

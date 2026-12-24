@@ -413,16 +413,73 @@ final class TaxSubmissionIsdsTest extends TestCase
         self::assertSame(TaxSubmissionEpoRepository::BLOCK_DELIVERED, $this->epo->deletionBlockers([$submissionId], $this->supplierId)[$submissionId]);
     }
 
-    /** Přiznání omylem uzavřené jako neodeslané: zapsané číslo zprávy ho vrátí mezi podaná a druhé podání nepustí. */
-    public function testMessageIdReopensAWronglyClosedReturn(): void
+    /** Přiznání vedené jako neodeslané: zapsané číslo zprávy ho označí za podané a druhé podání nepustí. */
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    public function testMessageIdProvesAReturnClosedAsNotSent(bool $recipientVerified): void
     {
         [$submissionId] = $this->incomeTaxReturn();
+        $repo = new SubmissionOutboxRepository($this->db);
         $outboxId = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
-        $version = (int) $this->uncertain($outboxId)['row_version'];
-        $this->sender->resolveAsNotSent($this->supplierId, $submissionId, $outboxId, 'V odeslaných zprávách není.', $version);
+        if ($recipientVerified) {
+            $this->sender->resolveAsNotSent($this->supplierId, $submissionId, $outboxId, 'V odeslaných zprávách není.', (int) $this->uncertain($outboxId)['row_version']);
+        } else {
+            $claimed = $repo->claimForSending($this->supplierId, $outboxId, $this->userId, null);
+            $repo->markFailed($this->supplierId, $outboxId, 'synthetic', 'Syntetická chyba.', (int) $claimed['row_version']);
+        }
+        self::assertSame($outboxId, (int) $this->epo->closedIncomeTaxDispatch($submissionId, $this->supplierId)['id']);
         self::assertTrue($this->sender->markSentManually($this->supplierId, $outboxId, $this->userId, 'DM-88')['recorded']);
         self::assertSame('submitted', $this->submissions->find($submissionId, $this->supplierId)['status']);
+        $listed = array_column($this->sender->listForSupplier($this->supplierId, 'production'), null, 'id')[$outboxId];
+        self::assertSame(['DM-88', true], [$listed['external_message_id'], $listed['resend_blocked'] ?? false]);
         $this->assertCode('already_submitted', fn () => $this->isds->enqueue($this->supplierId, $submissionId, $this->userId));
+        $calls = count($this->transport->sentMessages);
+        try {
+            $this->sender->confirmAndSend($this->supplierId, $outboxId, $this->userId, $this->context());
+        } catch (SubmissionChannelException) {
+        }
+        self::assertCount($calls, $this->transport->sentMessages, 'Doložené přiznání nesmí odejít ani z téhož řádku.');
+    }
+
+    /** Smazaná zrušená zpráva nesmí při novém zařazení vrátit tu, která bránou neprošla. */
+    public function testRequeueAfterDeletingACancelledMessageCreatesANewOne(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $repo = new SubmissionOutboxRepository($this->db);
+        $first = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $this->sender->cancel($this->supplierId, $first);
+        $second = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $claimed = $repo->claimForGatewaySending($this->supplierId, $second, $this->userId);
+        $repo->markFailed($this->supplierId, $second, 'synthetic', 'Syntetická chyba.', (int) $claimed['row_version']);
+        $this->db->pdo()->prepare('DELETE FROM submission_outbox WHERE id = ?')->execute([$first]);
+        $third = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId);
+        self::assertTrue($third['created']);
+        self::assertNotSame($second, $third['outbox_id']);
+        self::assertSame('ready', $third['row']['dispatch_state']);
+    }
+
+    /** Zpráva z fronty, která po 15 minutách není mezi odeslanými, neodešla a jde poslat znovu. */
+    public function testLookupSettlesAnOldQueueMessage(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $repo = new SubmissionOutboxRepository($this->db);
+        $outboxId = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $repo->claimForSending($this->supplierId, $outboxId, $this->userId, null);
+        $this->db->pdo()->prepare('UPDATE submission_outbox SET confirmed_at = NOW() - INTERVAL 16 MINUTE, row_version = row_version + 1 WHERE id = ?')->execute([$outboxId]);
+        self::assertSame('failed', $this->sender->resolveUncertain($this->supplierId, $outboxId, $this->context())['dispatch_state']);
+        self::assertTrue($this->sender->confirmAndSend($this->supplierId, $outboxId, $this->userId, $this->context())['dispatched']);
+    }
+
+    /** Dohledaná zpráva z brány je odeslaná, i když se z ní uživatel do aplikace nevrátil. */
+    public function testLookupRecordsAFoundGatewayMessage(): void
+    {
+        [$submissionId] = $this->incomeTaxReturn();
+        $repo = new SubmissionOutboxRepository($this->db);
+        $gateway = $this->isds->enqueue($this->supplierId, $submissionId, $this->userId)['outbox_id'];
+        $this->pendingConcept($gateway);
+        $this->transport->sentMessages[] = ['sender_ident' => (string) $repo->find($this->supplierId, $gateway)['correlation_reference'], 'message_id' => 'DM-55', 'recipient' => 'abcdefg'];
+        $row = $this->sender->resolveUncertain($this->supplierId, $gateway, $this->context());
+        self::assertSame(['sent', 'DM-55'], [$row['dispatch_state'], $row['external_message_id']]);
     }
 
     /** Nedořešená zpráva má v archivu přednost před novější, jinak by nebylo vidět, co odeslání blokuje. */

@@ -746,7 +746,7 @@ final class SubmissionOutboxRepository
         $stmt = $this->db->pdo()->prepare(
             'SELECT external_message_id FROM submission_outbox_attempts WHERE supplier_id = ? AND outbox_id = ? AND external_message_id IS NOT NULL
              UNION ALL
-             SELECT concept_dm_id FROM isds_gateway_sessions WHERE supplier_id = ? AND outbox_id = ? AND state = \'approved\' LIMIT 1'
+             SELECT concept_dm_id FROM isds_gateway_sessions WHERE supplier_id = ? AND outbox_id = ? AND concept_dm_id IS NOT NULL LIMIT 1'
         );
         $stmt->execute([$supplierId, $id, $supplierId, $id]);
         $messageId = $stmt->fetchColumn();
