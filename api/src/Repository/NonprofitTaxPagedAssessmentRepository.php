@@ -240,7 +240,7 @@ final readonly class NonprofitTaxPagedAssessmentRepository
         $table = $alias === '' ? 'nonprofit_tax_assessments' : $alias;
         return implode(',', array_map(static fn (string $column): string => $prefix . $column,
             ['id', 'supplier_id', 'period_id', 'revision_no', 'previous_id', 'status', 'reason', 'ruleset', 'storage_version',
-                'input_hash', 'request_hash', 'idempotency_key', 'created_by', 'created_at', 'j6_receipt_json']))
+                'input_hash', 'legacy_input_hash', 'request_hash', 'idempotency_key', 'created_by', 'created_at', 'j6_receipt_json']))
             // Hlavička rozhodnutí z manifestu potvrzené revize, stejný zdroj jako dokument posouzení
             // (HistoricJ6DecisionProvider::header). assessment_json (u legacy celá rozhodnutí) se nečte vůbec;
             // odvolání odkazuje na manifest předchozí revize, hlavičku proto nenese.

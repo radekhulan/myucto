@@ -118,6 +118,22 @@ final class NonprofitTaxSnapshotManifestRepository
 
     public function verify(int $supplierId, int $manifestId, bool $currentRead = false): SnapshotManifestReference
     {
+        return $this->verified($supplierId, $manifestId, $currentRead)[0];
+    }
+
+    /**
+     * Obsahový otisk ({@see NonprofitTaxSnapshotHasher::contentInput()}) uložených podkladů. Manifest uložený před ním
+     * (#397) nese původní otisk nad kořenem stránek, který posune i zápis mimo posouzení; obsah tak jde porovnat
+     * s dnešními podklady i u něj.
+     */
+    public function contentInputHash(int $supplierId, int $manifestId, bool $currentRead = false): string
+    {
+        return $this->verified($supplierId, $manifestId, $currentRead)[1];
+    }
+
+    /** @return array{0:SnapshotManifestReference, 1:string} ověřený manifest a obsahový otisk jeho podkladů */
+    private function verified(int $supplierId, int $manifestId, bool $currentRead): array
+    {
         $manifest = $this->manifest($supplierId, $manifestId, $currentRead);
         $header = new SnapshotHeaderV2($manifest['header']);
         $headerHash = $this->hasher->header($header);
@@ -159,7 +175,7 @@ final class NonprofitTaxSnapshotManifestRepository
             || !hash_equals($manifest['root_hash'], $rootHash) || !$inputMatches) {
             throw new \UnexpectedValueException('Snapshot manifest totals or hashes do not match.');
         }
-        return $this->reference($manifest);
+        return [$this->reference($manifest), $inputHash];
     }
 
     /** @param list<array{0:int,1:int,2:int,3:int,4:string}> $batch */

@@ -29724,7 +29724,7 @@
       "sources_incomplete": "the sources have findings that need fixing",
       "mixed_framework": "mixed accounting frameworks",
       "svj_income_unclassified": "unclassified SVJ income",
-      "assessment_prior_year_stale": "an earlier year whose source this assessment draws on has changed – withdraw the assessment of this year and of any later years drawing on the same source, confirm the earlier years again starting with the oldest, and then the withdrawn assessments. Affected years and source entries",
+      "assessment_prior_year_stale": "an earlier year whose source this assessment draws on has changed – starting with the newest year, withdraw every assessment that draws on the listed years directly or through another year, including the listed years if they draw on earlier ones, and then confirm the assessments again starting with the oldest year. Affected years and source entries",
       "assessment_legal_profile_conflict": "the position of the confirmed assessment does not match the legal profile or the SVJ module – restore the draft and confirm the assessment again",
       "legal_profile_unavailable": "the legal profile of the period cannot be proven – fix it with a new confirmation",
       "posture": "assessment: {asserted}, profile: {expected}",

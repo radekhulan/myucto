@@ -31,14 +31,17 @@ use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentProviderFactory;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6CurrentSourceFingerprint;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6DraftContext;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ImmutableManifestSink;
+use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6LegacyAssessmentConversionService;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReadContext;
 use MyInvoice\Service\Tax\Nonprofit\Authoritative\J6ReadMode;
 use MyInvoice\Service\Tax\Nonprofit\J6AuthoritativeCalculator;
 use MyInvoice\Service\Tax\Nonprofit\J6FundingCapacity;
 use MyInvoice\Service\Tax\Nonprofit\J6FundingProjection;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitDppoAssessmentSource;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitLegalProfileService;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentException;
 use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentGuard;
+use MyInvoice\Service\Tax\Nonprofit\NonprofitTaxAssessmentService;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotHasher;
 use MyInvoice\Service\Tax\Nonprofit\Snapshot\NonprofitTaxSnapshotMaterializer;
 use MyInvoice\Service\Tax\Return\TaxReturnException;
@@ -229,13 +232,88 @@ final class J6PriorYearFundingTest extends TestCase
         $grant = $this->grant('2024-06-01', '100.00');
         $this->confirm(2024, [$grant]);
         $cost2025 = $this->cost('2025-06-01', '100.00');
-        $this->confirm(2025, [$cost2025], [[$grant, $cost2025, 7000]]);
+        $second = $this->confirm(2025, [$cost2025], [[$grant, $cost2025, 7000]]);
         $cost2026 = $this->cost('2026-06-01', '100.00');
         $third = $this->confirm(2026, [$cost2026], [[$grant, $cost2026, 3000]]);
         $this->assertCurrentEverywhere(2026, $third, $cost2026);
 
-        $this->cost('2025-07-01', '1.00');
+        $added2025 = $this->cost('2025-07-01', '1.00');
         $this->assertStalePriorYears(2026, $third, $cost2026, [[2025, [], 0]]);
+
+        // Změní se i rok přijetí: podle hlášky se odvolá 2026, potom vypsaný a sám čerpající 2025.
+        $added2024 = $this->cost('2024-07-01', '1.00');
+        $this->assertStalePriorYears(2026, $third, $cost2026, [[2024, [$grant], 1], [2025, [], 0]]);
+        $this->withdraw(2026, $third);
+        $this->withdraw(2025, $second);
+        $this->confirm(2024, [$grant, $added2024]);
+        $this->confirm(2025, [$cost2025, $added2025], [[$grant, $cost2025, 7000]]);
+        $this->assertCurrentEverywhere(2026, $this->confirm(2026, [$cost2026], [[$grant, $cost2026, 3000]]), $cost2026);
+    }
+
+    /** Rok potvrzený před obsahovým otiskem se po potvrzení uzavře: zápisy závěrky posunou stránky, podklady ne. */
+    public function testClosedRevisionWithOriginalPageHashStaysDrawable(): void
+    {
+        $grant = $this->grant('2024-06-01', '100.00');
+        $first = $this->confirmWithOriginalHash(2024, [$grant]);
+        $before = $this->fingerprint(2024);
+        $this->post('2024-12-31', [['591', 'debit', '21.00'], ['341', 'credit', '21.00']]);
+        $this->post('2024-12-31', [['691', 'debit', '100.00'], ['963', 'credit', '100.00']], 'closing');
+        self::assertNotSame($before->rootHash, $this->fingerprint(2024)->rootHash, 'Zápisy musí posunout stránky, jinak test nic neověřuje.');
+        $this->pdo->prepare("UPDATE accounting_periods SET status='closed' WHERE supplier_id=? AND id=?")->execute([$this->supplier, $this->periods[2024]]);
+        self::assertSame([[$first, true]], $this->referenceState(2025));
+        $cost = $this->cost('2025-06-01', '100.00');
+        $this->assertCurrentEverywhere(2025, $this->confirm(2025, [$cost], [[$grant, $cost, 7000]]), $cost);
+    }
+
+    /** Legacy posouzení převedené na stránkované jde čerpat, dokud se jeho podklady nezmění. */
+    public function testConvertedLegacyYearIsDrawnUntilItChanges(): void
+    {
+        $grant = $this->grant('2024-06-01', '100.00');
+        $legacy = $this->container->get(NonprofitTaxAssessmentService::class);
+        $assessment = ['profile' => self::HEADER, 'activities' => [(string) $this->kind => ['evidence' => self::EVIDENCE]],
+            'decisions' => [$grant[0] => $grant[1]], 'funding' => [], 'funding_sources' => [], 'funding_costs' => []];
+        $preview = $legacy->preview($this->supplier, $this->periods[2024], $assessment);
+        $confirmed = $legacy->confirm($this->supplier, $this->periods[2024], $assessment, $preview['snapshot']['input_hash'],
+            self::EVIDENCE, 'prior-legacy-' . $this->supplier, $this->actor);
+        $row = $this->pdo->prepare('SELECT id,storage_version,input_hash FROM nonprofit_tax_assessments WHERE supplier_id=? AND period_id=?');
+        $row->execute([$this->supplier, $this->periods[2024]]);
+        $row = $row->fetch(PDO::FETCH_ASSOC);
+        self::assertSame((int) $row['id'], (int) $confirmed['id']);
+        $this->container->get(J6LegacyAssessmentConversionService::class)->convert($this->supplier, $this->periods[2024], (int) $row['id'],
+            $row['storage_version'], $row['input_hash'], self::EVIDENCE, $this->actor);
+
+        $cost = $this->cost('2025-06-01', '100.00');
+        $drawing = $this->confirm(2025, [$cost], [[$grant, $cost, 7000]]);
+        self::assertSame([[10000, 0, 7000, 3000]], $this->usage($drawing));
+        $this->assertCurrentEverywhere(2025, $drawing, $cost);
+        $this->cost('2024-07-01', '1.00');
+        $this->assertStalePriorYears(2025, $drawing, $cost, [[2024, [$grant], 1]]);
+    }
+
+    /** Režim dotace závisí na postavení roku přijetí: po opravě jeho právního profilu z něj čerpat nejde. */
+    public function testChangedLegalProfileOfReceiptYearMakesDrawingYearStale(): void
+    {
+        $grant = $this->grant('2024-06-01', '100.00');
+        $first = $this->confirm(2024, [$grant]);
+        $cost = $this->cost('2025-06-01', '100.00');
+        $drawing = $this->confirm(2025, [$cost], [[$grant, $cost, 7000]]);
+        $this->legalProfile(2024, 'narrow_vpp', 0);
+        $this->assertCurrentEverywhere(2025, $drawing, $cost);
+
+        $this->legalProfile(2024, 'broad_vpp', 1);
+        $this->assertStalePriorYears(2025, $drawing, $cost, [[2024, [$grant], 1]]);
+        self::assertSame([[$first, false]], $this->referenceState(2025));
+    }
+
+    /** Odvolání roku přijetí pojistka navazujícího čerpání odmítá; starší data s takovým stavem se ohlásí jako neaktuální. */
+    public function testWithdrawnReceiptYearIsReportedAsStale(): void
+    {
+        $grant = $this->grant('2024-06-01', '100.00');
+        $first = $this->confirm(2024, [$grant]);
+        $cost = $this->cost('2025-06-01', '100.00');
+        $drawing = $this->confirm(2025, [$cost], [[$grant, $cost, 7000]]);
+        $this->withdrawDirectly($first);
+        $this->assertStalePriorYears(2025, $drawing, $cost, [[2024, [$grant], 1]]);
     }
 
     /** Rok 2026 čerpá z roku 2025, ten z roku 2024: změna roku 2024 se projeví v obou a nález pojmenuje i příčinu. */
@@ -357,6 +435,23 @@ final class J6PriorYearFundingTest extends TestCase
         $this->withdraw(2025, $drawing);
         $this->confirm(2024, [$grant, $added]);
         self::assertSame([[10000, 0, 7000, 3000]], $this->usage($this->confirm(2025, [$cost], [[$grant, $cost, 7000]])));
+    }
+
+    private function legalProfile(int $year, string $kind, int $expected): void
+    {
+        $this->container->get(NonprofitLegalProfileService::class)->confirm($this->supplier, $this->periods[$year],
+            ['expected_revision' => $expected, 'idempotency_key' => 'prior-legal-' . $year . '-' . $expected, 'reason' => self::EVIDENCE,
+                'profile' => ['kind' => $kind, 'entity_type' => $kind === 'broad_vpp' ? 'ustav' : 'association', 'main_activity_nonbusiness' => true,
+                    'legal_basis' => 'zdp_17a', 'evidence' => self::EVIDENCE]], $this->actor);
+    }
+
+    /** Odvolání mimo službu, tedy bez pojistky navazujícího čerpání. */
+    private function withdrawDirectly(int $assessment): void
+    {
+        $repository = $this->container->get(NonprofitTaxPagedAssessmentRepository::class);
+        $previous = $repository->find($this->supplier, $assessment);
+        $repository->appendWithdrawn($this->supplier, $previous['period_id'], $previous, 'Syntetické odvolání',
+            'prior-direct-' . $assessment, hash('sha256', 'prior-direct'), $this->actor);
     }
 
     /** Změna podkladů roku 2024; přidaný náklad vrací, aby ho šlo posoudit. @return array{0:string,1:array}|null */
