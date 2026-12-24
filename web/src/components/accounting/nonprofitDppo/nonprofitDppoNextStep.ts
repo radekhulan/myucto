@@ -1,0 +1,74 @@
+import type { ReadinessStep } from '@/api/nonprofitDppoTypes'
+import { PENDING_RESULT_CODE } from '@/utils/resultDecisionLink'
+
+export const NOT_ACCEPTED_CODE = 'nonprofit_dppo_calculation_not_accepted'
+export const SOURCES_INCOMPLETE_CODE = 'nonprofit_dppo_sources_incomplete'
+
+/** Výpočet přiznání: `mismatch` = důkaz nesouhlasí s obdobím, `rejected` = server ho odmítl (4xx), `forbidden` = chybí právo číst výkazy. */
+export type NativeResult = 'none' | 'ok' | 'preliminary' | 'mismatch' | 'network' | 'rejected' | 'forbidden'
+
+export interface NextStepState {
+  loading: boolean
+  /** Zápis s neznámým výsledkem: vše ostatní je zamčené. */
+  uncertain: boolean
+  loadFailed: boolean
+  hasPeriods: boolean
+  periodSelected: boolean
+  /** Otevřená rekapitulace profilu nebo úspory. */
+  reviewOpen: boolean
+  /** Formulář, který si uživatel sám otevřel. */
+  form: 'profile' | 'accept' | 'revoke' | null
+  /** Období leží v podporovaných pravidlech a má rámec 504. */
+  supported: boolean
+  hasProfile: boolean
+  periodLocked: boolean
+  readinessChecked: boolean
+  calculationReady: boolean
+  failedStep: Pick<ReadinessStep, 'step' | 'code'> | null
+  native: NativeResult
+  /** Kód, který blokuje dokončení přiznání; null = dokončení je povolené. */
+  finalizeBlock: string | null
+  accepted: boolean
+  filingReady: boolean
+  can: { manage: boolean; writeAccounting: boolean; createPeriod: boolean; accept: boolean }
+}
+
+/** Jediná plná akce obrazovky. Akce s koncovkou `Form` a `retry` stojí v kartě, ostatní v horní liště. */
+export type NextStep =
+  | 'none' | 'refresh' | 'createPeriod' | 'check' | 'findings' | 'assessment' | 'editProfile' | 'resultDecision' | 'accept' | 'openFiling'
+  | 'retry' | 'confirmForm' | 'profileForm' | 'acceptForm' | 'revokeForm'
+
+/**
+ * Další krok podle stavu; platí první vyhovující podmínka. Rozhoduje jen kód chyby, nikdy počet řádků, který dorazí později.
+ * Chybí-li ke kroku právo, plná akce není žádná a karta řekne, kdo krok udělá.
+ */
+export function nonprofitDppoNextStep(s: NextStepState): NextStep {
+  if (s.loading) return 'none'
+  if (s.uncertain) return 'retry'
+  if (s.loadFailed) return 'refresh'
+  if (!s.hasPeriods) return s.can.createPeriod ? 'createPeriod' : 'none'
+  if (!s.periodSelected) return 'none'
+  if (s.reviewOpen) return 'confirmForm'
+  if (s.form) return s.form === 'profile' ? 'profileForm' : s.form === 'accept' ? 'acceptForm' : 'revokeForm'
+  if (!s.supported) return 'none'
+  if (!s.hasProfile) return s.periodLocked || !s.can.manage ? 'none' : 'profileForm'
+  if (!s.readinessChecked) return 'check'
+  if (!s.calculationReady) return failedStepAction(s)
+  if (s.native === 'network' || s.native === 'mismatch') return 'check'
+  if (s.native === 'rejected' || s.native === 'preliminary') return 'none'
+  if (s.finalizeBlock !== null && s.finalizeBlock !== NOT_ACCEPTED_CODE) return 'none'
+  if (s.filingReady) return 'openFiling'
+  if (!s.accepted) return s.can.accept ? 'accept' : 'none'
+  return 'none'
+}
+
+function failedStepAction(s: NextStepState): NextStep {
+  const step = s.failedStep?.step
+  const assessment = step === 'sources' || step === 'profile_match'
+  if (assessment && s.periodLocked) return 'none'
+  if (s.failedStep?.code === SOURCES_INCOMPLETE_CODE) return s.can.writeAccounting ? 'findings' : 'none'
+  if (assessment) return s.can.manage ? 'assessment' : 'none'
+  if (step === 'legal_profile') return s.periodLocked || !s.can.manage ? 'none' : 'editProfile'
+  if (s.failedStep?.code === PENDING_RESULT_CODE) return s.can.manage ? 'resultDecision' : 'none'
+  return 'check'
+}

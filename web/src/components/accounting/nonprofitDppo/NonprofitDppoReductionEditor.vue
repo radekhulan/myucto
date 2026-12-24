@@ -6,7 +6,8 @@ import { formInput as input, formLabel, formTextarea as textarea } from '@/compo
 import { nonprofitDppoApi as api } from '@/api/nonprofitDppo'
 import type { NonprofitDppoState } from '@/api/nonprofitDppoTypes'
 const props = defineProps<{ supplier: number; state: NonprofitDppoState; canEdit: boolean; nextPeriodMissing?: boolean }>()
-const emit = defineEmits<{ updated: [state: NonprofitDppoState] }>()
+/** `state`: plocha podle něj zamkne ostatní zápisy a hlídá rozepsané snížení. */
+const emit = defineEmits<{ updated: [state: NonprofitDppoState]; state: [value: { locked: boolean; uncertain: boolean; dirty: boolean }] }>()
 const { t } = useI18n()
 const reduction = ref(''), evidence = ref(''), busy = ref(false), uncertain = ref(false), error = ref('')
 let pending: { supplier: number; year: number; rowVersion: number; nonprofit: Record<string, unknown> } | null = null, alive = true, generation = 0
@@ -21,6 +22,8 @@ watch(() => props.state, (state, previous) => {
  // Uložení jiného údaje téhož přiznání nesmí zahodit rozepsané snížení.
  if (before && boundSupplier.value === props.supplier && previous.return.year === state.return.year && before.reduction_kc === current.reduction_kc && before.reduction_evidence === current.reduction_evidence) { pending = null; return }
  boundSupplier.value = props.supplier; reduction.value = String(current.reduction_kc ?? 0); evidence.value = String(current.reduction_evidence ?? ''); pending = null }, { immediate: true })
+const dirty = computed(() => { const saved = nonprofit(props.state); return boundSupplier.value === props.supplier && (reduction.value !== String(saved.reduction_kc ?? 0) || evidence.value !== String(saved.reduction_evidence ?? '')) })
+watch([busy, uncertain, dirty], () => emit('state', { locked: busy.value || uncertain.value, uncertain: uncertain.value, dirty: dirty.value || uncertain.value }), { flush: 'sync' })
 onBeforeUnmount(() => { alive = false; generation++ })
 async function save() {
  if (!editable.value || busy.value) return
@@ -33,11 +36,11 @@ async function save() {
  } catch (e) { if (!alive || ticket !== generation) return; const r = (e as { response?: { status?: number; data?: { error?: { message?: string } } } }).response; uncertain.value = !r?.status || r.status >= 500; if (!uncertain.value) pending = null; error.value = uncertain.value ? t('nonprofitDppo.reductionUncertain') : r?.data?.error?.message || (r?.status === 409 ? t('nonprofitDppo.stale') : t('nonprofitDppo.error')) }
  finally { if (alive && ticket === generation) busy.value = false }
 }
-const actions = computed<ActionItem[]>(() => [{ key: 'save-reduction', label: t(uncertain.value ? 'nonprofitDppo.retryReduction' : 'nonprofitDppo.saveReduction'), icon: 'check', variant: 'success', tier: 'primary', disabled: busy.value || !editable.value, run: save }])
+const actions = computed<ActionItem[]>(() => [{ key: 'save-reduction', label: t(uncertain.value ? 'nonprofitDppo.retryReduction' : 'nonprofitDppo.saveReduction'), icon: 'check', variant: 'success', tier: uncertain.value ? 'primary' : 'secondary', disabled: busy.value || !editable.value, run: save }])
 </script>
 <template>
- <section class="space-y-3 rounded border p-4">
-  <h3 class="font-semibold">{{ t('nonprofitDppo.reduction') }}</h3><p class="text-sm text-neutral-500">{{ t('nonprofitDppo.reductionHelp') }}</p><p v-if="error" role="alert" class="text-danger">{{ error }}</p>
+ <section class="space-y-3">
+  <p class="text-sm text-neutral-500">{{ t('nonprofitDppo.reductionHelp') }}</p><p v-if="error" role="alert" class="text-danger">{{ error }}</p>
   <fieldset :disabled="!editable || busy || uncertain" class="grid gap-3 sm:grid-cols-2"><label :class="formLabel">{{ t('nonprofitDppo.reductionAmount') }}<input v-model="reduction" data-field="reduction" inputmode="numeric" :class="input" /></label><label :class="formLabel">{{ t('nonprofitDppo.reductionEvidence') }}<textarea v-model="evidence" data-field="reduction-evidence" :class="textarea" /></label></fieldset>
   <p v-if="nextPeriodMissing && Number(reduction) > 0" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="reduction-next-period">{{ t('nonprofitDppo.reductionNextPeriod') }}</p>
   <ActionBar :actions="actions" />

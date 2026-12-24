@@ -1225,7 +1225,27 @@ ještě před podáním.
 
 ### 43.11.20 Právní profil organizace v režimu 504
 
-V nabídce Účetnictví otevřete **DPPO neziskové organizace** a vyberte účetní období.
+V nabídce Účetnictví otevřete **DPPO neziskové organizace**. Obrazovka předvybere poslední
+ukončené období, které ještě není uzavřené. Uzavřené období předvybere, jen když má potvrzený
+právní profil, jinak otevře období, které právě běží. Odkaz z jiné stránky otevře své období
+a jiné období vyberete v poli **Účetní období**. Máte-li na stránce rozepsané údaje, změna období
+i **Obnovit podklady** se nejdřív zeptá, zda je zahodit.
+
+Karty jdou v pořadí, ve kterém přiznání připravujete:
+
+1. **Právní profil poplatníka:** potvrzený profil je sbalený do souhrnu, upravíte ho přes **Změnit profil**. Rekapitulace
+   s potvrzením se ukáže přímo pod formulářem. V uzavřeném období profil změnit nejde.
+2. **Připravenost výpočtu:** kontrola podkladů, viz níže.
+3. **Snížení základu daně podle § 20:** nepovinné. Dokud výpočet není k dispozici, karta řekne proč.
+4. **Přiznání:** akceptace výpočtu, dostupné operace a odkaz na přiznání.
+
+Karta **Použití daňové úspory podle § 20** se mezi snížením a přiznáním ukáže, jen když nějaká úspora existuje. Formulář nabídne
+v období, ve kterém se úspora používá, u ostatních úspor nabídne přepnutí na toto období. Úsporu použijte před
+dokončením přiznání, jinak se její nevyužitá část přičte k základu daně.
+
+Plné tlačítko je na stránce nejvýš jedno a ukazuje další krok. Když k němu nemáte právo,
+karta řekne, kdo ho udělá. Odkaz **Daňové posouzení** otevře posouzení stejného období.
+
 Právní profil obsahuje výslovně zvolené postavení poplatníka, druh organizace a doložené
 rozhodné skutečnosti. Oprávněný uživatel jej může potvrdit; předchozí potvrzení zůstávají
 v historii. Změna podkladů vyžaduje nové potvrzení profilu. Daňové posouzení přebírá postavení
@@ -1250,9 +1270,10 @@ tlačítkem **Ověřit připravenost výpočtu**. Obrazovka pak v části **Při
 výpočtu** ukáže samostatně čtyři kroky se stavem a důvodem:
 
 - **Podklady a daňové posouzení:** podklady bez zjištění a aktuální potvrzené
-  posouzení. Odkaz vede do daňového posouzení období. Přibude-li po potvrzení řádek bez
+  posouzení. Odkaz vede do daňového posouzení období. U neúplných podkladů krok ukáže i počet
+  řádků, které nejde použít. V uzavřeném období posouzení změnit nejde a krok to vysvětlí. Přibude-li po potvrzení řádek bez
   úplného členění, krok žádá nejdřív opravu podkladů, nové potvrzení by s nimi neprošlo.
-- **Právní profil:** potvrzený profil vybraného období.
+- **Právní profil:** potvrzený profil vybraného období. Chybí-li, odkaz vede na první kartu.
 - **Shoda profilu s posouzením:** postavení v posouzení odpovídá právnímu profilu.
   Krok ukáže také revizi profilu připnutou potvrzeným posouzením a aktuální revizi;
   jiná revize se stejným postavením chybou není. Odkaz vede do daňového posouzení.
@@ -1290,8 +1311,12 @@ někdo jiný, stránka načte jeho aktuální verzi. Odkazy vidí uživatel s p�
 Výpočet se zastaví na první chybě; kroky, ke kterým se nedostal, zůstanou
 neověřené. Chybějící právní profil a chybějící potvrzené posouzení se ale ukážou
 současně. Chyba, která nepatří žádnému kroku (například jiný účetní rámec v části
-období nebo období mimo podporovaná pravidla), se ukáže samostatně pod tlačítkem.
-Teprve po úspěšné kontrole obrazovka nabídne převzetí do přiznání.
+období nebo období mimo podporovaná pravidla), se ukáže samostatně pod kroky.
+
+Teprve po úspěšné kontrole jde zadat snížení a akceptovat výpočet. Akceptaci provede správce firmy
+v kartě **Přiznání**; odvolat ji může kdykoli. Akceptace ani její odvolání výsledek kontroly nemění,
+použití úspory ano a připravenost je pak potřeba ověřit znovu. Akceptované a připravené přiznání otevře
+**Otevřít přiznání a podání**. Samotný výpočet otevře už před akceptací odkaz **Zobrazit výpočet daně**.
 
 V **Uzávěrka → Daňové posouzení** zvolte u řádku podkladů **Posoudit**. Rozhodnutí se otevře v bočním panelu nad seznamem, takže v podkladech zůstanete na stejném místě. **Právní titul** vyberete ze seznamu titulů, které pravidla pro daný řádek a postavení poplatníka připouštějí. Podle titulu a dalších odpovědí panel nabídne jen rozhodné skutečnosti, které pravidla čtou; povinná pole mají hvězdičku a chybějící hodnotu aplikace označí přímo u pole. Skutečnosti, které nový titul nepoužívá, se po změně titulu neuloží. U nákladu zadejte **Uznatelnou část nákladu před vyloučením financování** v Kč. U záporného nákladu zadejte zápornou uznatelnou část nebo nulu. U povinně neuznatelného nebo vyloučeného nákladu aplikace nastaví nulu, stejně jako u nákladu, u kterého nulu určuje podklad (například náklad společenství vlastníků jednotek s podkladem z modulu nemovitostí), a u ruční metody při konečném režimu **Osvobozeno** nebo **Mimo předmět daně**. Má-li druh činnosti řádku na záložce **Činnosti** doložené cenové skupiny, je **Skupina činnosti** povinná u příjmu, nákladu i zúčtování fondu a u daru přijatého na fond, který vstupuje do ročního testu činnosti (viz níže); bez doložených skupin se neuvádí. U ruční metody panel nabídne jen **Způsob zdanění**, který pravidla ke zvolenému konečnému režimu připouštějí; má-li režim jediný způsob, doplní ho sám. Po uložení zůstanete na stejné stránce podkladů a uložené rozhodnutí uvidíte u řádku. Pak spusťte **Náhled**.
 

@@ -18,5 +18,8 @@ function syncPeriod(period: number) {
 }
 const canManage = computed(() => Boolean(auth.user && auth.csrfToken && auth.can('accounting.periods.close', 'write')))
 const canEditReturn = computed(() => Boolean(auth.user && auth.csrfToken && auth.can('reports', 'write')))
+const canWriteAccounting = computed(() => auth.can('accounting', 'write'))
+const canReadReports = computed(() => auth.can('reports', 'read'))
+const canCreatePeriod = computed(() => auth.can('accounting.periods.manage', 'write'))
 </script>
-<template><NonprofitDppoWorkspace v-if="id" :key="id" :supplier="id" :can-manage="canManage" :can-edit-return="canEditReturn" :initial-period="initialPeriod" :initial-year="initialYear" @period="syncPeriod" /></template>
+<template><NonprofitDppoWorkspace v-if="id" :key="id" :supplier="id" :can-manage="canManage" :can-edit-return="canEditReturn" :can-write-accounting="canWriteAccounting" :can-read-reports="canReadReports" :can-create-period="canCreatePeriod" :initial-period="initialPeriod" :initial-year="initialYear" @period="syncPeriod" /></template>

@@ -1591,6 +1591,7 @@
       "taxReturn"
     ],
     "accounting-nonprofit-dppo": [
+      "nonprofitTaxJ6",
       "taxReturn"
     ],
     "reports-cnb-rate-audit": [

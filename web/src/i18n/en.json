@@ -50800,7 +50800,9 @@
       "revokeConfirm": "I confirm the withdrawal of the acceptance; finalization, XML and filing will be blocked.",
       "accept": "Accept the calculation",
       "revoke": "Withdraw acceptance",
-      "adminOnly": "Only the company administrator can change the acceptance."
+      "adminOnly": "The calculation must be accepted by the company administrator.",
+      "notReady": "Only a checked calculation can be accepted.",
+      "uselessNow": "Acceptance would not unlock anything now. Come back to it once the tax administration publishes the new structure."
     },
     "operations": {
       "title": "Available return operations",
@@ -50818,11 +50820,9 @@
       }
     },
     "title": "Nonprofit corporate income tax",
-    "intro": "Period legal profile, verified return evidence and use of tax savings.",
+    "intro": "From the legal profile of the period through the calculation check to the tax return.",
     "period": "Accounting period",
     "choose": "Choose",
-    "from": "Period start",
-    "to": "Period end",
     "profile": "Taxpayer legal profile",
     "profileHelp": "Select the legal entity type and tax status supported by evidence. Confirmation applies to the selected period.",
     "revision": "Confirmed revision {n}",
@@ -50845,9 +50845,7 @@
     "taxSavingPreliminary": "Tax saving in the preliminary calculation",
     "savings": "Use of tax savings under section 20",
     "savingsHelp": "Assign an evidenced purpose to an eligible posted cost. The server verifies the cost selection and available amount.",
-    "noSavings": "No tax savings have been recorded.",
     "savingSource": "Source tax saving and remaining amount",
-    "nextPeriod": "Next accounting period",
     "savingSourcesPeriod": "The sources to correct are in the period {from} to {to}.",
     "nextPeriodMissing": {
       "title": "The following accounting period starting {date} is missing. Without it, the unused saving is not added back to the tax base.",
@@ -50942,9 +50940,62 @@
       },
       "links": {
         "sources": "Open the tax assessment",
-        "profile_match": "Open the tax assessment",
-        "return_data": "Record the result decision"
-      }
+        "return_data": "Record the result decision",
+        "complete": "Complete the classification",
+        "show_lines": "Show lines",
+        "legal_profile": "Go to the legal profile"
+      },
+      "findingCount": "{n} accounting line cannot be used for the tax assessment. | {n} accounting lines cannot be used for the tax assessment.",
+      "again": "After correcting the source data, check the readiness again.",
+      "recheckSavings": "Using the saving changed the tax base. Check the calculation readiness again.",
+      "closedPeriod": "The period is closed. The assessment can only be changed after the period is reopened in the closing.",
+      "approvedPeriod": "The period is approved, so the assessment can no longer be changed.",
+      "openClosing": "Open closing",
+      "assessmentNoRight": "A user with the right to close periods confirms the assessment.",
+      "finalReturnHint": "If the return is already finalized, changes to the source data will not affect it. You can find it under Income tax."
+    },
+    "editProfile": "Change profile",
+    "checkAgain": "Check again",
+    "assessment": "Tax assessment",
+    "createPeriod": "Create accounting period",
+    "noPeriods": "The company has no accounting period yet. Create one first.",
+    "noPeriodsNoRight": "The company has no accounting period yet. A user with the right to manage accounting periods can create one.",
+    "periodRunning": "The period has not ended yet, so the calculation may change.",
+    "optional": "optional",
+    "openCalculation": "Show tax calculation",
+    "profileState": {
+      "confirmed": "confirmed",
+      "missing": "not confirmed"
+    },
+    "profileClosed": "The period is closed, so the legal profile can no longer be changed.",
+    "profileNoRight": "The profile is not confirmed yet. A user with the right to close periods can confirm it.",
+    "profileIncomplete": "Fill in the legal form, tax status, legal basis, supporting documents and reason.",
+    "savingsFailed": "The tax savings could not be loaded. The rest of the page is valid.",
+    "savingsRetry": "Try again",
+    "savingsNoRight": "A user with the right to close periods confirms the use of the saving.",
+    "savingUseNow": "Saving from the period {from}. Use it for costs of the period {to}, otherwise the unused part is added to the tax base.",
+    "savingElsewhere": "The saving from the period {from} is used in the period {to}.",
+    "savingSwitch": "Switch period",
+    "reductionState": {
+      "profile": "Confirm the legal profile in card 1 first.",
+      "check": "Check the calculation readiness first.",
+      "fixFirst": "Resolve this first: {step}.",
+      "noRight": "The calculation is visible to users with the right to read reports.",
+      "noWrite": "The reduction can be changed by a user with the right to edit reports.",
+      "mismatch": "The loaded calculation does not match the selected period. Check the readiness again.",
+      "final": "The return is finalized, so the reduction can no longer be changed.",
+      "beforeAcceptance": "If you want to claim a reduction, enter it before accepting the calculation."
+    },
+    "filing": {
+      "title": "Tax return",
+      "state": {
+        "ready": "ready",
+        "preliminary": "preliminary calculation",
+        "acceptance": "waiting for acceptance",
+        "waiting": "not available yet"
+      },
+      "unusedSaving": "Unused savings of {amount} are added to the tax base. Once the return is finalized, they can no longer be used.",
+      "noRight": "A user with the right to read reports can open the return."
     }
   },
   "nonprofitTaxNative": {

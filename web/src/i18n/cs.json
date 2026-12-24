@@ -49811,7 +49811,9 @@
       "revokeConfirm": "Potvrzuji odvolání akceptace; finalizace, XML a podání se zablokují.",
       "accept": "Akceptovat výpočet",
       "revoke": "Odvolat akceptaci",
-      "adminOnly": "Akceptaci mění pouze správce firmy."
+      "adminOnly": "Výpočet musí akceptovat správce firmy.",
+      "notReady": "Akceptovat lze až ověřený výpočet.",
+      "uselessNow": "Akceptace teď nic neodemkne. Vrátíte se k ní, až finanční správa zveřejní novou strukturu."
     },
     "operations": {
       "title": "Dostupné operace přiznání",
@@ -49829,11 +49831,9 @@
       }
     },
     "title": "DPPO neziskové organizace",
-    "intro": "Právní profil období, ověřené podklady přiznání a použití daňové úspory.",
+    "intro": "Postup od právního profilu období přes ověření výpočtu k přiznání.",
     "period": "Účetní období",
     "choose": "Vyberte",
-    "from": "Začátek období",
-    "to": "Konec období",
     "profile": "Právní profil poplatníka",
     "profileHelp": "Zvolte právní formu a daňové postavení podle doložených skutečností. Profil potvrzujete pro konkrétní období.",
     "revision": "Potvrzená revize {n}",
@@ -49856,9 +49856,7 @@
     "taxSavingPreliminary": "Daňová úspora podle předběžného výpočtu",
     "savings": "Použití daňové úspory podle § 20",
     "savingsHelp": "Přiřaďte doložený účel k již zaúčtovanému způsobilému nákladu. Nabídku nákladů i dostupnou částku ověřuje server.",
-    "noSavings": "Dosud není evidována daňová úspora.",
     "savingSource": "Zdrojová úspora a zbývající částka",
-    "nextPeriod": "Následující účetní období",
     "savingSourcesPeriod": "Podklady k opravě jsou v období {from} až {to}.",
     "nextPeriodMissing": {
       "title": "Chybí navazující účetní období od {date}. Nevyužitá úspora se bez něj do základu daně nepřičte.",
@@ -49953,9 +49951,62 @@
       },
       "links": {
         "sources": "Otevřít daňové posouzení",
-        "profile_match": "Otevřít daňové posouzení",
-        "return_data": "Zapsat rozhodnutí o výsledku"
-      }
+        "return_data": "Zapsat rozhodnutí o výsledku",
+        "complete": "Doplnit členění",
+        "show_lines": "Zobrazit řádky",
+        "legal_profile": "Přejít na právní profil"
+      },
+      "findingCount": "0 řádků | {n} účetní řádek nejde použít pro daňové posouzení. | {n} účetní řádky nejdou použít pro daňové posouzení. | {n} účetních řádků nejde použít pro daňové posouzení.",
+      "again": "Po úpravě podkladů připravenost ověřte znovu.",
+      "recheckSavings": "Použití úspory změnilo základ daně. Ověřte připravenost výpočtu znovu.",
+      "closedPeriod": "Období je uzavřené. Posouzení jde změnit až po jeho znovuotevření v uzávěrce.",
+      "approvedPeriod": "Období je schválené, posouzení už změnit nejde.",
+      "openClosing": "Otevřít uzávěrku",
+      "assessmentNoRight": "Posouzení potvrdí uživatel s právem uzavírat období.",
+      "finalReturnHint": "Je-li přiznání už dokončené, změna podkladů ho nezmění. Najdete ho v Dani z příjmů."
+    },
+    "editProfile": "Změnit profil",
+    "checkAgain": "Ověřit znovu",
+    "assessment": "Daňové posouzení",
+    "createPeriod": "Založit účetní období",
+    "noPeriods": "Firma zatím nemá účetní období. Nejdřív ho založte.",
+    "noPeriodsNoRight": "Firma zatím nemá účetní období. Založí ho uživatel s právem spravovat účetní období.",
+    "periodRunning": "Období ještě neskončilo, výpočet se může změnit.",
+    "optional": "nepovinné",
+    "openCalculation": "Zobrazit výpočet daně",
+    "profileState": {
+      "confirmed": "potvrzený",
+      "missing": "nepotvrzený"
+    },
+    "profileClosed": "Období je uzavřené, právní profil už nejde změnit.",
+    "profileNoRight": "Profil zatím není potvrzený. Potvrdí ho uživatel s právem uzavírat období.",
+    "profileIncomplete": "Vyplňte právní formu, daňové postavení, právní základ, podklady a důvod.",
+    "savingsFailed": "Daňové úspory se nepodařilo načíst. Ostatní části stránky platí.",
+    "savingsRetry": "Zkusit znovu",
+    "savingsNoRight": "Použití úspory potvrdí uživatel s právem uzavírat období.",
+    "savingUseNow": "Úspora z období {from}. Použijte ji na náklady období {to}, jinak se nevyužitá část přičte k základu daně.",
+    "savingElsewhere": "Úspora z období {from} se používá v období {to}.",
+    "savingSwitch": "Přepnout období",
+    "reductionState": {
+      "profile": "Nejdřív potvrďte právní profil v kartě 1.",
+      "check": "Nejdřív ověřte připravenost výpočtu.",
+      "fixFirst": "Nejdřív vyřešte: {step}.",
+      "noRight": "Výpočet vidí uživatel s právem ke čtení výkazů.",
+      "noWrite": "Snížení mění uživatel s právem zápisu výkazů.",
+      "mismatch": "Načtený výpočet neodpovídá vybranému období. Ověřte připravenost znovu.",
+      "final": "Přiznání je dokončené, snížení už nejde změnit.",
+      "beforeAcceptance": "Chcete-li snížení uplatnit, zadejte ho před akceptací výpočtu."
+    },
+    "filing": {
+      "title": "Přiznání",
+      "state": {
+        "ready": "připraveno",
+        "preliminary": "předběžný výpočet",
+        "acceptance": "čeká na akceptaci",
+        "waiting": "zatím nedostupné"
+      },
+      "unusedSaving": "K základu daně se přičítá {amount} nevyužité úspory. Po dokončení přiznání už ji použít nepůjde.",
+      "noRight": "Přiznání otevře uživatel s právem ke čtení výkazů."
     }
   },
   "jointAllocations": {

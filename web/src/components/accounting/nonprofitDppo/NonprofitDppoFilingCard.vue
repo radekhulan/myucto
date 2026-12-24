@@ -1,0 +1,80 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import ActionBar, { type ActionItem } from '@/components/ui/ActionBar.vue'
+import { formLabel, formTextarea as textarea } from '@/components/ui/formStyles'
+import { formatDate } from '@/composables/useFormat'
+import type { AcceptanceState, LegalOverview, NonprofitDppoState, NonprofitOperationKey } from '@/api/nonprofitDppoTypes'
+import NonprofitDppoCard from './NonprofitDppoCard.vue'
+import type { AcceptanceForm } from './nonprofitDppoForms'
+import type { NativeResult, NextStep } from './nonprofitDppoNextStep'
+const props = defineProps<{ legal: LegalOverview; acceptance: AcceptanceState | null; native: NonprofitDppoState | null; nativeResult: NativeResult; filingReady: boolean; formPeriodUnsupported: boolean; canReadReports: boolean; /** Otevřený formulář akceptace nebo odvolání. */ open: 'accept' | 'revoke' | null; nextStep: NextStep; locked: boolean }>()
+const form = defineModel<AcceptanceForm>('form', { required: true })
+const emit = defineEmits<{ open: [form: 'accept' | 'revoke' | null]; change: [operation: 'accept' | 'revoke'] }>()
+const { t, locale } = useI18n()
+const caps = computed(() => props.legal.capabilities), ready = computed(() => caps.value.calculation_ready === true)
+const preliminary = computed(() => props.nativeResult === 'preliminary')
+const operationKeys: NonprofitOperationKey[] = ['compute', 'finalize', 'export_xml', 'submit']
+const operations = computed(() => operationKeys.flatMap(key => { const op = caps.value.operations?.[key]; return op ? [{ key, ...op, ...(preliminary.value && key !== 'compute' && op.allowed ? { allowed: false, message: t('nonprofitDppo.preliminaryBlocked') } : {}) }] : [] }))
+const formManifest = computed(() => caps.value.form_manifest || null)
+const addback = computed(() => props.native?.computed.nonprofit?.filing_obligation.unused_reduction_addback_kc ?? 0)
+function kc(value: number) { return new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'CZK' }).format(value) }
+/** Proč teď akceptovat nejde; platí první důvod. Odvolání na něm nezávisí. */
+const acceptBlock = computed(() => props.acceptance?.accepted ? null : props.formPeriodUnsupported ? 'uselessNow' : !ready.value ? 'notReady' : !props.acceptance?.can_change ? 'adminOnly' : null)
+const acceptanceActions = computed<ActionItem[]>(() => {
+ const a = props.acceptance
+ if (!a) return []
+ return [
+  { key: 'open-acceptance', label: t('nonprofitDppo.acceptance.accept'), icon: 'check', variant: 'success', tier: 'secondary', show: !a.accepted && a.can_change && !props.formPeriodUnsupported && !props.open && props.nextStep !== 'accept', disabled: props.locked || !ready.value, disabledReason: ready.value ? undefined : t('nonprofitDppo.acceptance.notReady'), run: () => emit('open', 'accept') },
+  { key: 'open-revoke', label: t('nonprofitDppo.acceptance.revoke'), icon: 'uturn', variant: 'warning', tier: 'secondary', show: a.accepted && a.can_change && !props.open, disabled: props.locked, run: () => emit('open', 'revoke') },
+ ]
+})
+const formActions = computed<ActionItem[]>(() => [
+ { key: 'accept-calculation', label: t('nonprofitDppo.acceptance.accept'), icon: 'check', variant: 'success', tier: 'primary', show: props.open === 'accept', disabled: props.locked || !form.value.confirmed || !form.value.reference.trim() || !form.value.reason.trim(), run: () => emit('change', 'accept') },
+ { key: 'revoke-calculation', label: t('nonprofitDppo.acceptance.revoke'), icon: 'uturn', variant: 'warning', tier: 'primary', show: props.open === 'revoke', disabled: props.locked || !form.value.confirmed || !form.value.reason.trim(), run: () => emit('change', 'revoke') },
+ { key: 'cancel-acceptance', label: t('common.cancel'), icon: 'x', variant: 'neutral', tier: 'secondary', disabled: props.locked, run: () => emit('open', null) },
+])
+const returnLink = (tab: string) => ({ name: 'reports-income-tax', query: { type: 'po', year: String(props.legal.period.fiscal_year), tab } })
+const filingActions = computed<ActionItem[]>(() => [
+ { key: 'open-filing', label: t('nonprofitDppo.openFiling'), icon: 'doc', variant: 'primary', tier: 'secondary', show: props.filingReady && props.nextStep !== 'openFiling', to: returnLink('nahled') },
+ { key: 'open-preliminary', label: t('nonprofitDppo.openPreliminary'), icon: 'doc', variant: 'neutral', tier: 'secondary', show: preliminary.value, to: returnLink('upravy') },
+ { key: 'open-calculation', label: t('nonprofitDppo.openCalculation'), icon: 'doc', variant: 'neutral', tier: 'secondary', show: props.nativeResult === 'ok' && !props.filingReady, to: returnLink('nahled') },
+])
+const state = computed(() => props.filingReady ? { state: 'done' as const, label: 'ready' } : preliminary.value ? { state: 'attention' as const, label: 'preliminary' } : ready.value && props.acceptance && !props.acceptance.accepted ? { state: 'attention' as const, label: 'acceptance' } : { state: 'idle' as const, label: 'waiting' })
+</script>
+<template>
+ <NonprofitDppoCard step="filing" :number="4" :title="t('nonprofitDppo.filing.title')" :state="state.state" :state-label="t(`nonprofitDppo.filing.state.${state.label}`)">
+  <section v-if="acceptance" class="space-y-3" data-test="acceptance">
+   <h3 class="font-semibold">{{ t('nonprofitDppo.acceptance.title') }}</h3>
+   <p class="text-sm text-neutral-500">{{ t('nonprofitDppo.acceptance.help') }}</p>
+   <p data-test="acceptance-state" class="flex flex-wrap items-center gap-2"><span :class="acceptance.accepted ? 'rounded-full bg-success-50 px-2 py-0.5 text-sm text-success-700' : 'rounded-full bg-warning-50 px-2 py-0.5 text-sm text-warning-800'">{{ t(acceptance.accepted ? 'nonprofitDppo.acceptance.accepted' : acceptance.stale ? 'nonprofitDppo.acceptance.stale' : 'nonprofitDppo.acceptance.notAccepted') }}</span> <span class="text-sm text-neutral-500">{{ t('nonprofitDppo.acceptance.binding', { ruleset: acceptance.binding.ruleset, version: acceptance.binding.form_version }) }}</span></p>
+   <p v-if="acceptance.head" class="break-words text-sm">{{ t('nonprofitDppo.acceptance.last', { date: formatDate(acceptance.head.created_at) }) }} · {{ acceptance.head.verification_reference || acceptance.head.reason }}</p>
+   <p v-if="acceptBlock && !(acceptBlock === 'notReady' && acceptance.can_change)" class="text-sm text-neutral-500" data-test="acceptance-block">{{ t(`nonprofitDppo.acceptance.${acceptBlock}`) }}</p>
+   <ActionBar v-if="!open" :actions="acceptanceActions" />
+   <div v-else class="space-y-3" data-test="acceptance-form">
+    <fieldset :disabled="locked" class="min-w-0 space-y-3">
+     <label v-if="open === 'accept'" :class="formLabel">{{ t('nonprofitDppo.acceptance.reference') }}<textarea v-model="form.reference" data-field="acceptance-reference" maxlength="500" :class="textarea" /></label>
+     <label :class="formLabel">{{ t('nonprofitDppo.reason') }}<textarea v-model="form.reason" data-field="acceptance-reason" maxlength="2000" :class="textarea" /></label>
+     <label class="flex items-start gap-2 text-sm"><input v-model="form.confirmed" data-field="acceptance-confirmed" type="checkbox" class="mt-1" />{{ t(open === 'revoke' ? 'nonprofitDppo.acceptance.revokeConfirm' : 'nonprofitDppo.acceptance.confirm') }}</label>
+    </fieldset>
+    <ActionBar :actions="formActions" />
+   </div>
+  </section>
+  <section v-if="operations.length || formManifest" class="space-y-2" data-test="operations">
+   <h3 class="font-semibold">{{ t('nonprofitDppo.operations.title') }}</h3>
+   <p v-if="formManifest" class="text-sm text-neutral-500" data-test="form-manifest">{{ t('nonprofitDppo.operations.form', { code: formManifest.form_code, version: formManifest.form_version, date: formManifest.form_date }) }}</p>
+   <ul v-if="operations.length" class="space-y-1 text-sm">
+    <li v-for="op in operations" :key="op.key" :data-operation="op.key" :data-allowed="String(op.allowed)"><span class="font-medium">{{ t(`nonprofitDppo.operations.labels.${op.key}`) }}</span> · <span :class="op.allowed ? 'text-success-700' : 'text-warning-700'">{{ t(op.allowed ? 'nonprofitDppo.operations.supported' : 'nonprofitDppo.operations.blocked') }}</span><span v-if="!op.allowed && op.message" data-test="operation-message"> - {{ op.message }}</span></li>
+   </ul>
+   <div v-if="formPeriodUnsupported && formManifest" class="space-y-1 rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="form-period-unsupported">
+    <p class="font-medium">{{ t('nonprofitDppo.operations.form_period_title') }}</p>
+    <p>{{ t('nonprofitDppo.operations.form_period_hint', { code: formManifest.form_code.toUpperCase(), version: formManifest.form_version, date: formManifest.form_date }) }}</p>
+    <a :href="formManifest.official_source" target="_blank" rel="noopener noreferrer" data-test="form-period-source" class="text-xs font-medium text-primary-600 hover:underline">{{ t('nonprofitDppo.operations.form_period_link', { code: formManifest.form_code.toUpperCase() }) }} →</a>
+   </div>
+  </section>
+  <p v-if="addback > 0" class="rounded-md bg-warning-50 px-3 py-2 text-sm text-warning-800" data-test="unused-saving">{{ t('nonprofitDppo.filing.unusedSaving', { amount: kc(addback) }) }}</p>
+  <p v-if="!canReadReports" class="text-sm text-neutral-500" data-test="filing-no-right">{{ t('nonprofitDppo.filing.noRight') }}</p>
+  <p v-else-if="!filingReady" class="text-sm text-neutral-500" data-test="not-ready">{{ t(preliminary ? 'nonprofitDppo.notReadyPreliminary' : 'nonprofitDppo.notReady') }}</p>
+  <ActionBar :actions="filingActions" />
+ </NonprofitDppoCard>
+</template>
